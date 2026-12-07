@@ -13,9 +13,10 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
-from synnax.opcua.server.types_gen import Server
+from synnax import certificate as certificate_
+from synnax.opcua.server.types_gen import SecurityPolicy, Server
 from x import patch
 
 
@@ -25,6 +26,46 @@ class CreatePayload(BaseModel):
     """
 
     server: Server
+
+
+class PinPayload(BaseModel):
+    """Trusts only the given server certificate on a connection that trusts the first
+    certificate it receives. The Driver dispatches it with the endpoint and policy that
+    it connected with, and it fails when either differs.
+    """
+
+    endpoint: str
+    policy: SecurityPolicy
+    certificate: certificate_.Key
+
+
+class DisableValidationPayload(BaseModel):
+    """Makes a secured connection accept any server certificate. It fails when the
+    connection is not secured.
+    """
+
+
+class ResetTrustPayload(BaseModel):
+    """Makes a secured connection trust the first certificate it receives again. It
+    fails when the connection is not secured.
+    """
+
+
+class ResolvePayload(BaseModel):
+    """Moves the unresolved binding with the key into the reads or writes, with node as
+    its node ID. It does nothing when no unresolved binding has the key, when the node
+    ID of that binding is no longer from, or when the endpoint of the server is no
+    longer endpoint, so an edit that a user made after the scan task read the server
+    survives. The dispatch fails when the moved binding duplicates a read or write of
+    the same node.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    key: str
+    from_: str = Field(alias="from")
+    node: str
+    endpoint: str
 
 
 # Replaces the value at a path. It creates the absent objects on the path, and
@@ -49,6 +90,26 @@ class CreateAction(BaseModel):
     create: CreatePayload
 
 
+class PinAction(BaseModel):
+    type: Literal["pin"] = "pin"
+    pin: PinPayload
+
+
+class DisableValidationAction(BaseModel):
+    type: Literal["disable_validation"] = "disable_validation"
+    disable_validation: DisableValidationPayload
+
+
+class ResetTrustAction(BaseModel):
+    type: Literal["reset_trust"] = "reset_trust"
+    reset_trust: ResetTrustPayload
+
+
+class ResolveAction(BaseModel):
+    type: Literal["resolve"] = "resolve"
+    resolve: ResolvePayload
+
+
 class SetAction(BaseModel):
     type: Literal["set"] = "set"
     set: SetPayload
@@ -71,13 +132,37 @@ class MoveAction(BaseModel):
 
 # Action is a discriminated union for all Server mutations.
 Action = Annotated[
-    CreateAction | SetAction | RemoveAction | InsertAction | MoveAction,
+    CreateAction
+    | PinAction
+    | DisableValidationAction
+    | ResetTrustAction
+    | ResolveAction
+    | SetAction
+    | RemoveAction
+    | InsertAction
+    | MoveAction,
     Field(discriminator="type"),
 ]
 
 
 def create(payload: CreatePayload) -> CreateAction:
     return CreateAction(create=payload)
+
+
+def pin(payload: PinPayload) -> PinAction:
+    return PinAction(pin=payload)
+
+
+def disable_validation(payload: DisableValidationPayload) -> DisableValidationAction:
+    return DisableValidationAction(disable_validation=payload)
+
+
+def reset_trust(payload: ResetTrustPayload) -> ResetTrustAction:
+    return ResetTrustAction(reset_trust=payload)
+
+
+def resolve(payload: ResolvePayload) -> ResolveAction:
+    return ResolveAction(resolve=payload)
 
 
 def set(payload: SetPayload) -> SetAction:

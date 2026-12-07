@@ -181,7 +181,7 @@ describe("range", () => {
         timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
       });
       await responded;
-      await client.labels.label(ranger.resourceID(key), [lbl.key]);
+      await client.ranges.editLabels(key, { added: [lbl.key] });
       await expect
         .poll(() => expectLive(local.ranges.watch(key).getCached()).labels)
         .toContain(lbl.key);
@@ -347,24 +347,24 @@ describe("range", () => {
   });
 
   describe("KV", () => {
-    it("should set, get, and delete a single key", async () => {
+    it("should create, get, and delete a single key", async () => {
       const rng = await client.ranges.create({
         name: "My New One Second Range",
         timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
       });
-      await rng.kv.set("foo", "bar");
+      await rng.kv.create("foo", "bar");
       const val = await rng.kv.get("foo");
       expect(val).toEqual("bar");
       await rng.kv.delete("foo");
       await expect(async () => await rng.kv.get("foo")).rejects.toThrow(NotFoundError);
     });
 
-    it("should set and get multiple keys", async () => {
+    it("should create and get multiple keys", async () => {
       const rng = await client.ranges.create({
         name: "My New One Second Range",
         timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
       });
-      await rng.kv.set({ foo: "bar", baz: "qux" });
+      await rng.kv.create({ foo: "bar", baz: "qux" });
       const res = await rng.kv.list();
       expect(res).toEqual({ foo: "bar", baz: "qux" });
     });
@@ -374,9 +374,57 @@ describe("range", () => {
         name: "My New One Second Range",
         timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
       });
-      await rng.kv.set({ foo: "bar", baz: "qux" });
+      await rng.kv.create({ foo: "bar", baz: "qux" });
       const res = await rng.kv.list();
       expect(res).toEqual({ foo: "bar", baz: "qux" });
+    });
+
+    it("should refuse to create a key that exists", async () => {
+      const rng = await client.ranges.create({
+        name: "My New One Second Range",
+        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      });
+      await rng.kv.create("foo", "bar");
+      await expect(rng.kv.create("foo", "other")).rejects.toThrow(ValidationError);
+      expect(await rng.kv.get("foo")).toEqual("bar");
+    });
+
+    it("should apply dispatched actions to a pair", async () => {
+      const rng = await client.ranges.create({
+        name: "My New One Second Range",
+        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      });
+      await rng.kv.create("foo", "bar");
+      await rng.kv.dispatch("foo", [ranger.kv.set({ path: ["value"], value: "baz" })]);
+      expect(await rng.kv.get("foo")).toEqual("baz");
+    });
+
+    it("should throw a NotFoundError for a dispatch to a missing pair", async () => {
+      const rng = await client.ranges.create({
+        name: "My New One Second Range",
+        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      });
+      await expect(
+        rng.kv.dispatch("missing", ranger.kv.set({ path: ["value"], value: "baz" })),
+      ).rejects.toThrow(NotFoundError);
+    });
+
+    it("should set the value of a pair", async () => {
+      const rng = await client.ranges.create({
+        name: "My New One Second Range",
+        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      });
+      await rng.kv.create("foo", "bar");
+      await rng.kv.set("foo", "baz");
+      expect(await rng.kv.get("foo")).toEqual("baz");
+    });
+
+    it("should refuse to set a key with no pair", async () => {
+      const rng = await client.ranges.create({
+        name: "My New One Second Range",
+        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      });
+      await expect(rng.kv.set("foo", "bar")).rejects.toThrow(NotFoundError);
     });
   });
 
@@ -631,7 +679,7 @@ describe("range", () => {
         const { rng, off } = await openRange();
         try {
           let duringWrite: ranger.kv.Pair[] = [];
-          await rng.kv.set("foo", "bar", {
+          await rng.kv.create("foo", "bar", {
             onOptimistic: () => {
               duringWrite = cachedPairs(rng.key);
             },
@@ -642,11 +690,11 @@ describe("range", () => {
         }
       });
 
-      it("should cache a keyed-object set before the write commits", async () => {
+      it("should cache a keyed-object create before the write commits", async () => {
         const { rng, off } = await openRange();
         try {
           let duringWrite: ranger.kv.Pair[] = [];
-          await rng.kv.set(
+          await rng.kv.create(
             { foo: "bar", baz: "qux" },
             {
               onOptimistic: () => {
@@ -666,7 +714,7 @@ describe("range", () => {
       it("should restore the previous pairs when the set fails", async () => {
         const { rng, off } = await openRange();
         try {
-          await rng.kv.set("foo", "bar");
+          await rng.kv.create("foo", "bar");
           await expect(
             rng.kv.set("foo", "replacement", { onOptimistic: fail }),
           ).rejects.toBe(WRITE_FAILED);
@@ -681,7 +729,7 @@ describe("range", () => {
       it("should drop a pair before the delete commits", async () => {
         const { rng, off } = await openRange();
         try {
-          await rng.kv.set("foo", "bar");
+          await rng.kv.create("foo", "bar");
           let duringWrite: ranger.kv.Pair[] = [];
           await rng.kv.delete("foo", {
             onOptimistic: () => {
@@ -697,7 +745,7 @@ describe("range", () => {
       it("should restore a pair when the delete fails", async () => {
         const { rng, off } = await openRange();
         try {
-          await rng.kv.set("foo", "bar");
+          await rng.kv.create("foo", "bar");
           await expect(rng.kv.delete("foo", { onOptimistic: fail })).rejects.toBe(
             WRITE_FAILED,
           );
@@ -916,7 +964,7 @@ describe("cached reads", () => {
       const off = client.ranges.watch(rng.key).onChange(vi.fn());
       try {
         await client.ranges.retrieve(rng.key);
-        await remote.labels.label(rng.resourceID, [lbl.key]);
+        await remote.ranges.editLabels(rng.key, { added: [lbl.key] });
         await expect
           .poll(() => {
             const cached = client.ranges.watch(rng.key).getCached();
@@ -1080,7 +1128,7 @@ describe("cached reads", () => {
         color: { type: "fixed", value: "#FF0000" },
       });
       const labeled = await createRange();
-      await client.labels.label(ranger.resourceID(labeled.key), [lbl.key]);
+      await client.ranges.editLabels(labeled.key, { added: [lbl.key] });
       const handler = vi.fn();
       const list = client.ranges.watch({ where: { labels: [lbl.key] } });
       const off = list.onChange(handler);
@@ -1088,11 +1136,11 @@ describe("cached reads", () => {
         const initial = await list.retrieve();
         expect(initial.records.map((r) => r.key)).toEqual([labeled.key]);
         const late = await createRange();
-        await client.labels.label(ranger.resourceID(late.key), [lbl.key]);
+        await client.ranges.editLabels(late.key, { added: [lbl.key] });
         await expect
           .poll(() => list.getCached()?.records.some((r) => r.key === late.key))
           .toBe(true);
-        await client.labels.remove(ranger.resourceID(labeled.key), [lbl.key]);
+        await client.ranges.editLabels(labeled.key, { removed: [lbl.key] });
         await expect
           .poll(() => list.getCached()?.records.every((r) => r.key !== labeled.key))
           .toBe(true);
@@ -1105,14 +1153,14 @@ describe("cached reads", () => {
   describe("kv", () => {
     it("retrieves a range's pairs and delivers remote sets to a subscription", async () => {
       const rng = await createRange();
-      await rng.kv.set("foo", "bar");
+      await rng.kv.create("foo", "bar");
       const handler = vi.fn();
       const off = client.ranges.kv.watch(rng.key).onChange(handler);
       try {
         const pairs = await client.ranges.kv.retrieve(rng.key);
         expect(pairs).toEqual([{ range: rng.key, key: "foo", value: "bar" }]);
         const remoteRng = await remote.ranges.retrieve(rng.key);
-        await remoteRng.kv.set("baz", "qux");
+        await remoteRng.kv.create("baz", "qux");
         await expect
           .poll(() => {
             const cached = client.ranges.kv.watch(rng.key).getCached();
@@ -1283,5 +1331,36 @@ describe("dispatch", () => {
         return query.isLive(cached) ? cached.name : undefined;
       })
       .toBe(rng.name);
+  });
+
+  describe("cache", () => {
+    it("should report a range that another client creates", async () => {
+      const other = createTestClient();
+      await other.connect();
+      await waitForStreamLive(other.connection);
+      const seen: string[] = [];
+      const stop = other.ranges.onSet((v) => seen.push(v.key));
+      const created = await client.ranges.create({
+        name: `on-set-${id.create()}`,
+        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      });
+      await expect.poll(() => seen).toContain(created.key);
+      stop();
+    });
+
+    it("should report a range that another client deletes", async () => {
+      const created = await client.ranges.create({
+        name: `on-delete-${id.create()}`,
+        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      });
+      const other = createTestClient();
+      await other.ranges.retrieve(created.key);
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.ranges.onDelete((key) => deleted.push(key));
+      await client.ranges.delete(created.key);
+      await expect.poll(() => deleted).toContain(created.key);
+      stop();
+    });
   });
 });

@@ -12,6 +12,7 @@
 import {
   border,
   color as xcolor,
+  control,
   filter,
   notation,
   spatial,
@@ -99,7 +100,7 @@ export const controlStateConfigZ = z.object({
    * authority is the control authority requested when the symbol acquires its command
    * channel. Defaults to absolute authority when unset.
    */
-  authority: zod.uint8.optional(),
+  authority: control.authorityZ.optional(),
   /** hidden hides the control state widget. */
   hidden: z.boolean().default(false),
   /** chipHidden hides the authority chip. */
@@ -181,9 +182,24 @@ export const commandBindingZ = z.object({
 });
 export interface CommandBinding extends z.infer<typeof commandBindingZ> {}
 
+/** EdgeLabelPosition is where one copy of an edge's label sits. */
+export const edgeLabelPositionZ = z.object({
+  /**
+   * along is where the copy sits along the edge, from 0 at the source to 1 at the
+   * target.
+   */
+  along: z.number().min(0).max(1),
+  /**
+   * below is true when the copy sits below the edge as its text reads, which is the
+   * right side of a vertical edge.
+   */
+  below: z.boolean().default(false),
+});
+export interface EdgeLabelPosition extends z.infer<typeof edgeLabelPositionZ> {}
+
 /** Order is a sort of schematics. */
 export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
+  /** field is the field to sort by. Records with equal values sort in storage order. */
   field: orderFieldZ,
   /** descending sorts from the greatest value to the least. */
   descending: z.boolean().default(false),
@@ -226,20 +242,6 @@ export const SOURCE_SCHEMAS: {
   local: localSourceZ,
 };
 
-/** SegmentedEdgeConfig is the configuration shared by every segmented edge variant. */
-export const segmentedEdgeConfigZ = z.object({
-  /** strokeColor is the stroke color of the edge, a named color or a fixed color. */
-  strokeColor: zod.nullToUndefined(color.refZ),
-  /**
-   * segments is the ordered list of orthogonal runs that trace the connector path from
-   * the source handle to the target handle.
-   */
-  segments: segmentZ.array().default(() => []),
-  /** strokeWidth is the stroke width of the edge in pixels. */
-  strokeWidth: zod.uint8.min(1).max(20).default(2),
-});
-export interface SegmentedEdgeConfig extends z.infer<typeof segmentedEdgeConfigZ> {}
-
 /** LabeledConfig is the base configuration for any symbol that carries a label. */
 export const labeledConfigZ = z.object({
   /** label is the symbol's label configuration. */
@@ -265,6 +267,20 @@ export const scaleIndicatorConfigZ = numericTelemConfigZ
     level: text.levelZ.default("small"),
   });
 export interface ScaleIndicatorConfig extends z.infer<typeof scaleIndicatorConfigZ> {}
+
+/** EdgeLabel is the text written along an edge. */
+export const edgeLabelZ = z.object({
+  /** text is the text of the label. Empty shows no label. */
+  text: z.string().default(""),
+  /** level is the typography level, and so the size, of the label text. */
+  level: text.levelZ.default("small"),
+  /**
+   * positions are the copies of the label that a person placed. Empty places one copy
+   * automatically.
+   */
+  positions: edgeLabelPositionZ.array().default(() => []),
+});
+export interface EdgeLabel extends z.infer<typeof edgeLabelZ> {}
 
 /** Where is a filter that selects schematics. */
 export type Where = {
@@ -321,93 +337,27 @@ export const stateBindingZ = formatConfigZ.extend({
 });
 export interface StateBinding extends z.infer<typeof stateBindingZ> {}
 
-/** PipeEdgeConfig is the configuration for pipe edges. */
-export const pipeEdgeConfigZ = segmentedEdgeConfigZ.extend({
-  variant: z.literal("pipe"),
+/** SegmentedEdgeConfig is the configuration shared by every segmented edge variant. */
+export const segmentedEdgeConfigZ = z.object({
+  /** strokeColor is the stroke color of the edge, a named color or a fixed color. */
+  strokeColor: zod.nullToUndefined(color.refZ),
+  /**
+   * segments is a path dragged before bends existed, as orthogonal runs from the source
+   * handle to the target handle. It draws only when bends is empty.
+   */
+  segments: segmentZ.array().default(() => []),
+  /** strokeWidth is the stroke width of the edge in pixels. */
+  strokeWidth: zod.uint8.min(1).max(20).default(2),
+  /**
+   * bends are the corners of a path a person drew, in order, in schematic space. The
+   * legs from each handle to its nearest corner are routed. Empty means the edge
+   * follows segments, or the router draws the whole edge when segments is empty too.
+   */
+  bends: spatial.xyZ.array().default(() => []),
+  /** label is the text written along the edge. */
+  label: edgeLabelZ.prefault({}),
 });
-export interface PipeEdgeConfig extends z.infer<typeof pipeEdgeConfigZ> {}
-
-/** ElectricEdgeConfig is the configuration for electrical edges. */
-export const electricEdgeConfigZ = segmentedEdgeConfigZ.extend({
-  variant: z.literal("electric"),
-});
-export interface ElectricEdgeConfig extends z.infer<typeof electricEdgeConfigZ> {}
-
-/** SecondaryEdgeConfig is the configuration for secondary edges. */
-export const secondaryEdgeConfigZ = segmentedEdgeConfigZ.extend({
-  variant: z.literal("secondary"),
-});
-export interface SecondaryEdgeConfig extends z.infer<typeof secondaryEdgeConfigZ> {}
-
-/** JacketedEdgeConfig is the configuration for jacketed edges. */
-export const jacketedEdgeConfigZ = segmentedEdgeConfigZ.extend({
-  variant: z.literal("jacketed"),
-});
-export interface JacketedEdgeConfig extends z.infer<typeof jacketedEdgeConfigZ> {}
-
-/** HydraulicEdgeConfig is the configuration for hydraulic edges. */
-export const hydraulicEdgeConfigZ = segmentedEdgeConfigZ.extend({
-  variant: z.literal("hydraulic"),
-});
-export interface HydraulicEdgeConfig extends z.infer<typeof hydraulicEdgeConfigZ> {}
-
-/** PneumaticEdgeConfig is the configuration for pneumatic edges. */
-export const pneumaticEdgeConfigZ = segmentedEdgeConfigZ.extend({
-  variant: z.literal("pneumatic"),
-});
-export interface PneumaticEdgeConfig extends z.infer<typeof pneumaticEdgeConfigZ> {}
-
-/** DataEdgeConfig is the configuration for data edges. */
-export const dataEdgeConfigZ = segmentedEdgeConfigZ.extend({
-  variant: z.literal("data"),
-});
-export interface DataEdgeConfig extends z.infer<typeof dataEdgeConfigZ> {}
-
-export const EDGE_CONFIG_TYPES = [
-  "pipe",
-  "electric",
-  "secondary",
-  "jacketed",
-  "hydraulic",
-  "pneumatic",
-  "data",
-] as const;
-export const edgeConfigTypeZ = z.enum(EDGE_CONFIG_TYPES);
-export type EdgeConfigType = z.infer<typeof edgeConfigTypeZ>;
-
-/**
- * EdgeConfig is the configuration of one edge. The variant selects the visual style of
- * the connection.
- */
-export const edgeConfigZ = z.discriminatedUnion("variant", [
-  pipeEdgeConfigZ,
-  electricEdgeConfigZ,
-  secondaryEdgeConfigZ,
-  jacketedEdgeConfigZ,
-  hydraulicEdgeConfigZ,
-  pneumaticEdgeConfigZ,
-  dataEdgeConfigZ,
-]);
-export type EdgeConfig =
-  | PipeEdgeConfig
-  | ElectricEdgeConfig
-  | SecondaryEdgeConfig
-  | JacketedEdgeConfig
-  | HydraulicEdgeConfig
-  | PneumaticEdgeConfig
-  | DataEdgeConfig;
-
-export const EDGE_CONFIG_SCHEMAS: {
-  [K in EdgeConfigType]: z.ZodType<Extract<EdgeConfig, { variant: K }>>;
-} = {
-  pipe: pipeEdgeConfigZ,
-  electric: electricEdgeConfigZ,
-  secondary: secondaryEdgeConfigZ,
-  jacketed: jacketedEdgeConfigZ,
-  hydraulic: hydraulicEdgeConfigZ,
-  pneumatic: pneumaticEdgeConfigZ,
-  data: dataEdgeConfigZ,
-};
+export interface SegmentedEdgeConfig extends z.infer<typeof segmentedEdgeConfigZ> {}
 
 /** RetrieveRequest is a request to retrieve schematics. */
 export const retrieveRequestZ = z.strictObject({
@@ -415,7 +365,7 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the schematics that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the schematics. An absent order sorts them by key. */
+  /** order sorts the schematics. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the schematics strictly past this position in their order. */
   after: cursorZ.optional(),
@@ -849,8 +799,8 @@ export interface TankNodeConfig extends z.infer<typeof tankNodeConfigZ> {}
  */
 export const groupBoxNodeConfigZ = z.object({
   variant: z.literal("group_box"),
-  /** locked pins the group and its members in place. */
-  locked: z.boolean().default(false),
+  /** name is the name of the group. Empty shows the default name. */
+  name: z.string().default(""),
 });
 export interface GroupBoxNodeConfig extends z.infer<typeof groupBoxNodeConfigZ> {}
 
@@ -878,6 +828,11 @@ export const symbolNodeConfigZ = labeledConfigZ
     commands: commandBindingZ.array().default(() => []),
     /** control is the control state display configuration. */
     control: controlStateConfigZ.optional(),
+    /**
+     * mirrored is true when the symbol draws flipped across its vertical axis, before its
+     * orientation turns it.
+     */
+    mirrored: z.boolean().default(false),
   });
 export interface SymbolNodeConfig extends z.infer<typeof symbolNodeConfigZ> {}
 
@@ -975,28 +930,132 @@ export const NODE_CONFIG_SCHEMAS: {
   symbol: symbolNodeConfigZ,
 };
 
-/** Edge is a connection between two nodes in the schematic. */
-export const edgeZ = z.object({
-  /** key is the unique edge identifier within the schematic. */
-  key: z.string(),
-  /** source is the source endpoint of the edge. */
-  source: handleZ,
-  /** target is the target endpoint of the edge. */
-  target: handleZ,
-  /** config is the style of the connection and the path it traces. */
-  config: edgeConfigZ,
+/** PipeEdgeConfig is the configuration for pipe edges. */
+export const pipeEdgeConfigZ = segmentedEdgeConfigZ.extend({
+  variant: z.literal("pipe"),
 });
-export interface Edge extends z.infer<typeof edgeZ> {}
+export interface PipeEdgeConfig extends z.infer<typeof pipeEdgeConfigZ> {}
+
+/** ElectricEdgeConfig is the configuration for electrical edges. */
+export const electricEdgeConfigZ = segmentedEdgeConfigZ.extend({
+  variant: z.literal("electric"),
+});
+export interface ElectricEdgeConfig extends z.infer<typeof electricEdgeConfigZ> {}
+
+/** JacketedEdgeConfig is the configuration for jacketed edges. */
+export const jacketedEdgeConfigZ = segmentedEdgeConfigZ.extend({
+  variant: z.literal("jacketed"),
+});
+export interface JacketedEdgeConfig extends z.infer<typeof jacketedEdgeConfigZ> {}
+
+/** HydraulicEdgeConfig is the configuration for hydraulic edges. */
+export const hydraulicEdgeConfigZ = segmentedEdgeConfigZ.extend({
+  variant: z.literal("hydraulic"),
+});
+export interface HydraulicEdgeConfig extends z.infer<typeof hydraulicEdgeConfigZ> {}
+
+/** PneumaticEdgeConfig is the configuration for pneumatic edges. */
+export const pneumaticEdgeConfigZ = segmentedEdgeConfigZ.extend({
+  variant: z.literal("pneumatic"),
+});
+export interface PneumaticEdgeConfig extends z.infer<typeof pneumaticEdgeConfigZ> {}
+
+/** DataEdgeConfig is the configuration for data edges. */
+export const dataEdgeConfigZ = segmentedEdgeConfigZ.extend({
+  variant: z.literal("data"),
+});
+export interface DataEdgeConfig extends z.infer<typeof dataEdgeConfigZ> {}
+
+/**
+ * ConnectionEdgeConfig is the configuration for connection edges, the thin plain lines
+ * that join an instrument to the process it measures.
+ */
+export const connectionEdgeConfigZ = segmentedEdgeConfigZ.extend({
+  variant: z.literal("connection"),
+});
+export interface ConnectionEdgeConfig extends z.infer<typeof connectionEdgeConfigZ> {}
+
+/**
+ * HoseEdgeConfig is the configuration for hose edges, flexible lines that carry fluid.
+ */
+export const hoseEdgeConfigZ = segmentedEdgeConfigZ.extend({
+  variant: z.literal("hose"),
+});
+export interface HoseEdgeConfig extends z.infer<typeof hoseEdgeConfigZ> {}
+
+/**
+ * CapillaryEdgeConfig is the configuration for capillary edges, the filled tubes that
+ * join a remote seal or thermal bulb to its instrument.
+ */
+export const capillaryEdgeConfigZ = segmentedEdgeConfigZ.extend({
+  variant: z.literal("capillary"),
+});
+export interface CapillaryEdgeConfig extends z.infer<typeof capillaryEdgeConfigZ> {}
+
+export const EDGE_CONFIG_TYPES = [
+  "pipe",
+  "electric",
+  "jacketed",
+  "hydraulic",
+  "pneumatic",
+  "data",
+  "connection",
+  "hose",
+  "capillary",
+] as const;
+export const edgeConfigTypeZ = z.enum(EDGE_CONFIG_TYPES);
+export type EdgeConfigType = z.infer<typeof edgeConfigTypeZ>;
+
+/**
+ * EdgeConfig is the configuration of one edge. The variant selects the visual style of
+ * the connection.
+ */
+export const edgeConfigZ = z.discriminatedUnion("variant", [
+  pipeEdgeConfigZ,
+  electricEdgeConfigZ,
+  jacketedEdgeConfigZ,
+  hydraulicEdgeConfigZ,
+  pneumaticEdgeConfigZ,
+  dataEdgeConfigZ,
+  connectionEdgeConfigZ,
+  hoseEdgeConfigZ,
+  capillaryEdgeConfigZ,
+]);
+export type EdgeConfig =
+  | PipeEdgeConfig
+  | ElectricEdgeConfig
+  | JacketedEdgeConfig
+  | HydraulicEdgeConfig
+  | PneumaticEdgeConfig
+  | DataEdgeConfig
+  | ConnectionEdgeConfig
+  | HoseEdgeConfig
+  | CapillaryEdgeConfig;
+
+export const EDGE_CONFIG_SCHEMAS: {
+  [K in EdgeConfigType]: z.ZodType<Extract<EdgeConfig, { variant: K }>>;
+} = {
+  pipe: pipeEdgeConfigZ,
+  electric: electricEdgeConfigZ,
+  jacketed: jacketedEdgeConfigZ,
+  hydraulic: hydraulicEdgeConfigZ,
+  pneumatic: pneumaticEdgeConfigZ,
+  data: dataEdgeConfigZ,
+  connection: connectionEdgeConfigZ,
+  hose: hoseEdgeConfigZ,
+  capillary: capillaryEdgeConfigZ,
+};
 
 /** Node is a diagram node representing a symbol in the schematic. */
 export const nodeZ = z.object({
-  /** key is the unique node identifier within the schematic. */
+  /** key is the key of the node, unique among the nodes and edges of the schematic. */
   key: z.string(),
   /** position is the top-left position of the node. */
   position: spatial.xyZ,
   /**
-   * zIndex is the stacking order of the node within the schematic. Higher values render
-   * above lower values. Set by the user via send-to-back / bring-to-front actions.
+   * zIndex is the level the node draws at. Nodes at 0 and above draw over the edges,
+   * group boxes draw at -1, and nodes at -2 and below draw under the edges. Higher
+   * values draw above lower values.
    */
   zIndex: zod.int16.default(0),
   /** config is the symbol the node draws and its settings. */
@@ -1006,8 +1065,32 @@ export const nodeZ = z.object({
    * node is at the top level.
    */
   parent: z.string().optional(),
+  /**
+   * locked is true when the node stays in place. A locked group box also holds its
+   * members in place.
+   */
+  locked: z.boolean().default(false),
 });
 export interface Node extends z.infer<typeof nodeZ> {}
+
+/** Edge is a connection between two nodes in the schematic. */
+export const edgeZ = z.object({
+  /** key is the key of the edge, unique among the nodes and edges of the schematic. */
+  key: z.string(),
+  /** source is the source endpoint of the edge. */
+  source: handleZ,
+  /** target is the target endpoint of the edge. */
+  target: handleZ,
+  /**
+   * zIndex is the stacking rank of the edge among the other edges. Where two edges
+   * cross, the edge of higher rank passes over. Between edges of equal rank, the wider
+   * edge passes over, then the flatter one.
+   */
+  zIndex: zod.int16.default(0),
+  /** config is the style of the connection and the path it traces. */
+  config: edgeConfigZ,
+});
+export interface Edge extends z.infer<typeof edgeZ> {}
 
 /**
  * Schematic is a visual diagram editor component for drawing system schematics, control
@@ -1035,6 +1118,11 @@ export interface New extends z.input<typeof schematicZ> {}
 export const retrieveResponseZ = z.object({
   /** schematics are the schematics the request selects. */
   schematics: schematicZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

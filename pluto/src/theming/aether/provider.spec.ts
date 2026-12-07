@@ -119,4 +119,27 @@ describe("theming.Provider", () => {
         weight: "100 900",
       });
   });
+
+  it("pins a font to the weight it is given", async () => {
+    const FontFace = vi.fn(
+      class {
+        load = async () => {};
+      },
+    );
+    vi.stubGlobal("FontFace", FontFace);
+    stubFontSet();
+    renderAether(Leaf, {
+      state: {},
+      theming: {
+        theme: theme.SYNNAX_LIGHT,
+        fontURLs: [{ name: "Inter Eight", url: "inter.woff2", weight: 800 }],
+      },
+    });
+    await expect
+      .poll(() => FontFace)
+      .toHaveBeenCalledWith("Inter Eight", "url(inter.woff2)", {
+        featureSettings: '"liga" 0',
+        weight: "800",
+      });
+  });
 });

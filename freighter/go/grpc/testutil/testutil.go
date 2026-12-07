@@ -96,7 +96,7 @@ func StartServer(
 		// that finishes before the server fully starts. That is the cleanup we asked
 		// for, not a failure.
 		if err := srv.Serve(lis); !errors.Is(err, grpc.ErrServerStopped) {
-			gomega.Expect(err).To(gomega.Succeed())
+			gomega.Expect(err).ToNot(gomega.HaveOccurred())
 		}
 	}()
 	ginkgo.DeferCleanup(srv.GracefulStop)

@@ -22,6 +22,7 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/enumeration/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/convert.h"
@@ -36,6 +37,13 @@
 #include "driver/codec/binding.h"
 
 namespace driver::codec {
+/// @brief Enumerations holds enumerations by key.
+using Enumerations = std::
+    map<synnax::enumeration::Key, synnax::enumeration::Enumeration>;
+
+/// @brief returns the states of f, or nullptr when f links no enumeration.
+[[nodiscard]] const synnax::icd::States *states_of(const synnax::icd::JSONField &f);
+
 /// @brief JSONMessage is a JSON message and the fields of its documents that take
 /// samples.
 struct JSONMessage {
@@ -45,6 +53,9 @@ struct JSONMessage {
     synnax::icd::JSONPayload payload;
     /// @brief bindings name the fields that take samples, in sample order.
     std::vector<Binding> bindings;
+    /// @brief enumerations holds the enumerations that the fields of payload link. A
+    /// field reads and writes each of its words as the value of the word's entry.
+    Enumerations enumerations;
 };
 
 /// @brief JSON decodes documents that each belong to one of several JSON messages into
@@ -133,11 +144,12 @@ class JSON {
         /// @brief fallback holds the one sample used when a document has no value, or
         /// nothing when the field requires one.
         std::optional<x::telem::Series> fallback;
-        /// @brief generate, when set, appends a new sample in place of fallback.
-        void (*generate)(x::telem::Series &dst) = nullptr;
 
-        static std::pair<Field, x::errors::Error>
-        create(const synnax::icd::JSONField &f, const x::telem::DataType &dt);
+        static std::pair<Field, x::errors::Error> create(
+            const synnax::icd::JSONField &f,
+            const x::telem::DataType &dt,
+            const Enumerations &enumerations
+        );
         x::errors::Error decode(std::string_view raw, x::telem::Series &dst);
         [[nodiscard]] x::errors::Error
         append_float(double v, x::telem::Series &dst) const;
@@ -179,8 +191,9 @@ public:
     /// @returns CONFIG_ERROR when two value rules test different pointers, one document
     /// value can meet two value rules, a present rule tests a pointer at or above the
     /// pointer of another rule, two messages have no match rule, a binding names no
-    /// field of its message, a bound field has a zero scale, or a field does not
-    /// convert to the data type of its binding.
+    /// field of its message, a bound field has a zero scale, a field does not convert
+    /// to the data type of its binding, or a field with states has no enumeration, no
+    /// entry for a word, or an entry value that its channel cannot hold.
     static std::pair<JSON, x::errors::Error>
     create(const std::vector<JSONMessage> &messages);
 
@@ -225,19 +238,25 @@ class JSONEncoder {
     struct Default {
         std::optional<std::string> text;
         Generator generator = Generator::NONE;
+        /// @brief err is why the field cannot send the default, such as NaN, or a value
+        /// that no word has.
+        x::errors::Error err;
         /// @brief now writes the time that NOW writes.
         x::json::Encoder now;
         /// @brief sample is scratch space for the time that NOW writes.
         x::telem::Series sample = x::telem::Series(x::telem::TimeStamp(0));
 
-        /// @brief returns the default of f, or no default when f has none. Its errors
-        /// do not name the default.
+        /// @brief returns the default of f, or no default when f has none. A field with
+        /// words sends the first word whose entry has the default's value. A default
+        /// that the field cannot send returns no error, and err holds it. Its errors do
+        /// not name the default.
         static std::pair<Default, x::errors::Error>
-        create(const synnax::icd::JSONField &f);
+        create(const synnax::icd::JSONField &f, const Enumerations &enumerations);
         [[nodiscard]] bool defined() const {
-            return this->text.has_value() || this->generator != Generator::NONE;
+            return this->text.has_value() || this->generator != Generator::NONE ||
+                   this->err;
         }
-        /// @returns VALIDATION when there is no default.
+        /// @returns VALIDATION when there is no default, or err under "default".
         [[nodiscard]] x::errors::Error append(std::string &out);
     };
 
@@ -250,6 +269,9 @@ class JSONEncoder {
         /// @brief converted is true when a numeric sample needs a scale, a rounding, a
         /// range check, or a change to a boolean before it is written.
         bool converted = false;
+        /// @brief worded is true when the field has words, so it writes only the word
+        /// of a sample.
+        bool worded = false;
         bool scaled = false;
         double scale = 1;
         double offset = 0;
@@ -265,8 +287,11 @@ class JSONEncoder {
         std::string sample;
         std::string text;
 
-        static std::pair<Field, x::errors::Error>
-        create(const synnax::icd::JSONField &f, const x::telem::DataType &dt);
+        static std::pair<Field, x::errors::Error> create(
+            const synnax::icd::JSONField &f,
+            const x::telem::DataType &dt,
+            const Enumerations &enumerations
+        );
         /// @brief appends JSON text to out: sample i of s.
         [[nodiscard]] x::errors::Error
         append(const x::telem::Series &s, std::size_t i, std::string &out) const;
@@ -314,8 +339,10 @@ public:
     /// field has no binding and no default, a default is not valid, a bound field has a
     /// zero scale, a binding's data type does not write to its field's kind, a scaled
     /// field's channel is not a float, two pointers are equal or one holds the other, a
-    /// pointer holds an array index, or no field is at or inside the pointer of a
-    /// present rule.
+    /// pointer holds an array index, no field is at or inside the pointer of a present
+    /// rule, a field with states has no enumeration, no entry for a word, or an entry
+    /// value that its channel cannot hold, or no word has the default of a field with
+    /// no binding.
     static std::pair<JSONEncoder, x::errors::Error> create(const JSONMessage &message);
 
     /// @brief encodes samples into payload, one document of the message. A scaled field
@@ -325,8 +352,9 @@ public:
     /// @param samples holds one series for each binding, in binding order. Each holds
     /// the field's sample at index 0 and has the data type of its binding, or is empty
     /// for a field that takes its default.
-    /// @returns VALIDATION when a field has no sample and no default, or a field cannot
-    /// hold its sample. The error names the message and the field.
+    /// @returns VALIDATION when a field has no sample and no default, a field cannot
+    /// hold its sample or send its default, or no word of a field has the value of its
+    /// sample. The error names the message and the field.
     x::errors::Error encode(
         std::span<const x::telem::Series> samples,
         std::vector<std::uint8_t> &payload

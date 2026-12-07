@@ -45,12 +45,14 @@ from x.fs import FilePath
 from x.params import deprecate_positional
 
 # A str is a Sequence[str], so a list or tuple of names keeps the overloads disjoint.
+# mypy types a list display against a union of sequences as list[object], so a list of
+# keys and paths takes an overload of its own.
 _FrameParams: TypeAlias = (
     channel.Payload
     | Sequence[channel.Key]
     | Sequence[channel.Payload]
     | list[str]
-    | tuple[str, ...]
+    | tuple[channel.Key | str, ...]
 )
 
 
@@ -121,7 +123,9 @@ class Client:
         authorities: The control authority to set for each channel on the writer.
         Defaults to absolute authority. If not working with concurrent control, it's
         best to leave this as the default.
-        :param name: The name of the writer used in control subject.
+        :param name: The name of the writer used in its control subject. Defaults to
+        "<owner> (<qualifier>)": the user or rack that logged in, and its API key name
+        or username.
         :param strict: Sets whether the writer will fail to write if the data for a
         particular channel does not exactly match this data type. When False, the
         default, the writer will automatically convert the data to the correct type if
@@ -191,6 +195,17 @@ class Client:
         :returns: An Iterator over the given channels within the provided time
         range. See the Iterator documentation for more.
         """
+        return self._open_iterator(tr, channels, chunk_size, reduction, untimed=False)
+
+    def _open_iterator(
+        self,
+        tr: TimeRange,
+        channels: channel.Params,
+        chunk_size: int,
+        reduction: Reduction | None,
+        *,
+        untimed: bool,
+    ) -> Iterator:
         adapter = ReadFrameAdapter(self._channels, reduction=reduction)
         adapter.update(channels)
         return Iterator(
@@ -200,6 +215,7 @@ class Client:
             chunk_size=chunk_size,
             reduction=reduction,
             instrumentation=self.instrumentation,
+            untimed=untimed,
         )
 
     @overload
@@ -231,9 +247,9 @@ class Client:
     ) -> None:
         parsed_channels: channel.Params
         if isinstance(channels, Mapping):
-            parsed_channels = _params(list(channels.keys()))
+            parsed_channels = list(channels.keys())
         elif isinstance(channels, Frame):
-            parsed_channels = _params(channels.channels)
+            parsed_channels = channels.channels
         elif isinstance(channels, FramePayload):
             parsed_channels = channels.keys
         elif is_dataframe(channels):
@@ -275,6 +291,15 @@ class Client:
         reduction: Reduction | None = None,
     ) -> Frame: ...
 
+    @overload
+    def read(
+        self,
+        tr: TimeRange | Sequence[TimeRange],
+        channels: list[channel.Key | str],
+        *,
+        reduction: Reduction | None = None,
+    ) -> Frame: ...
+
     @deprecate_positional("reduction")
     def read(
         self,
@@ -297,13 +322,18 @@ class Client:
         leaves out, after the requested channels. A channel with no data in the time
         range gives an empty series.
         """
-        normal = channel.normalize_params(channels)
+        single = isinstance(channels, (channel.Key, str))
         frame = self._reader.read(
-            tr, channels, reduction=reduction, timestamps_included=not normal.single
+            tr,
+            channels,
+            reduction=reduction,
+            timestamps_included=not single,
+            untimed=single,
         )
-        if not normal.single:
+        if not isinstance(channels, (channel.Key, str)):
             return frame
-        return frame[normal.channels[0]]
+        # A read of one channel holds only its series, however the lookup keyed them.
+        return MultiSeries(frame.series)
 
     @deprecate_positional("dest", "reduction")
     def read_csv(
@@ -366,6 +396,14 @@ class Client:
         n: int = 1,
     ) -> Frame: ...
 
+    @overload
+    def read_latest(
+        self,
+        channels: list[channel.Key | str],
+        *,
+        n: int = 1,
+    ) -> Frame: ...
+
     @deprecate_positional("n")
     def read_latest(
         self,
@@ -382,20 +420,18 @@ class Client:
         :returns: A MultiSeries for a single key or name. A Frame for a sequence, even
         a sequence with one item.
         """
-        normal = channel.normalize_params(channels)
+        single = isinstance(channels, (channel.Key, str))
         aggregate = Frame()
         if n > 0:
-            with self.open_iterator(
-                tr=TimeRange.MAX,
-                channels=channels,
-                chunk_size=n,
+            with self._open_iterator(
+                TimeRange.MAX, channels, n, None, untimed=single
             ) as i:
                 i.seek_last()
                 i.prev(AUTO_SPAN)
                 aggregate.append(i.value)
-        if not normal.single:
+        if not isinstance(channels, (channel.Key, str)):
             return aggregate
-        return aggregate[normal.channels[0]]
+        return MultiSeries(aggregate.series)
 
     @deprecate_positional(
         "downsample_factor", "throttle_rate", "exclude_groups", "keep_alive"
@@ -421,9 +457,11 @@ class Client:
         :param exclude_groups: Writer group IDs whose frames should be filtered out by
         the Core. Used for telemetry bypass deduplication.
         :param keep_alive: Deprecated and ignored. Set keep_alive on the client.
-        :param on_missed: Called when the Core drops frames because the streamer fell
-        behind. Called once for each run of drops, after a logged warning. The stream
-        continues, and the dropped frames never arrive.
+        :param on_missed: Called when the streamer misses changes, because the Core
+        dropped frames when the streamer fell behind or because the caller's access
+        changed. Called once for each run of drops, and once each time the Core finds
+        that the access changed, which can cover several access changes. Called after
+        a logged warning. The stream continues, and the missed changes never arrive.
         """
         _warn_streamer_keep_alive(keep_alive, stacklevel=4)
         adapter = ReadFrameAdapter(self._channels)
@@ -468,28 +506,12 @@ class Client:
     def delete(self, channels: channel.Params, tr: TimeRange) -> None:
         """
         delete deletes data in the specified channels in the specified time range.
-        Note that the time range is start-inclusive and end-exclusive.
-        Also note that deleting all data in a channel does not delete the channel; to
-        delete a channel, use client.channels.delete().
+        The time range is start-inclusive and end-exclusive. Deleting all data in a
+        channel does not delete the channel: use client.channels.delete() for that.
         :param channels: channels to delete data from.
         :param tr: time range to delete data from.
         """
         self._deleter.delete(channels, tr)
-
-
-def _params(
-    channels: Sequence[channel.Key | str | channel.Payload],
-) -> channel.Params:
-    keys = [c for c in channels if isinstance(c, channel.Key)]
-    if len(keys) == len(channels):
-        return keys
-    names = [c for c in channels if isinstance(c, str)]
-    if len(names) == len(channels):
-        return names
-    payloads = [c for c in channels if isinstance(c, channel.Payload)]
-    if len(payloads) == len(channels):
-        return payloads
-    raise TypeError("channel params must be all keys or all names, got a mix of both")
 
 
 def _warn_streamer_keep_alive(

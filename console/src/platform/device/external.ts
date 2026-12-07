@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/platform/device/adapter";
+export * from "@/platform/device/address";
 export * from "@/platform/device/ChangeIdentifierMenuItem";
 export * from "@/platform/device/checkConfigured";
 export * from "@/platform/device/checkFound";
@@ -16,6 +17,8 @@ export * from "@/platform/device/ConfigureMenuItem";
 export * from "@/platform/device/ConnectFooter";
 export * from "@/platform/device/ConnectFrame";
 export * from "@/platform/device/createConnectModal";
+export * from "@/platform/device/createSelect";
+export * from "@/platform/device/createStatusTreeItem";
 export * from "@/platform/device/EditConnectionMenuItem";
 export * from "@/platform/device/Empty";
 export * from "@/platform/device/Find";
@@ -25,6 +28,8 @@ export * from "@/platform/device/RackField";
 export * from "@/platform/device/Select";
 export * from "@/platform/device/setProperties";
 export * from "@/platform/device/TaskContextMenuItems";
+export * from "@/platform/device/TreeItemContent";
 export * from "@/platform/device/types";
+export * from "@/platform/device/useConfigureMany";
 export * from "@/platform/device/useFromConfig";
 export * from "@/platform/device/wrapTaskForm";

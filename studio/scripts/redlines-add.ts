@@ -22,7 +22,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const fixture = await fixtures.sineTelemetry({ prefix: "tank", base: 80, swing: 4 });
   try {
     const { page } = session;
-    await capture.login(session);
+    await capture.logIn(session);
     await capture.createComponent(session, "Table");
     await session.waitFor(page.locator(".console-table").first());
     const { setText, setValue } = cells(session, COLUMNS);

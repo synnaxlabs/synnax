@@ -188,7 +188,10 @@ describe("Label.Settings", () => {
       target: { value: "123456" },
     });
     await act(async () => {
-      fireEvent.keyDown(screen.getByLabelText("Hex"), { code: "Escape" });
+      fireEvent.keyDown(screen.getByLabelText("Hex"), {
+        key: "Escape",
+        code: "Escape",
+      });
     });
     await expect
       .poll(async () => (await client.labels.retrieve(l.key)).color)

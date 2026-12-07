@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v6 holds the version 6 format of a log, which is the current format. The Core
+// stores and exports logs in it, and its migration upgrades version 5 logs to it.
 package v6
 
 import (

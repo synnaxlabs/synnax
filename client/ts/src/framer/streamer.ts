@@ -10,7 +10,7 @@
 /// <reference lib="esnext.disposable" preserve="true" />
 
 import { EOF, type Stream, type WebSocketClient } from "@synnaxlabs/freighter";
-import { disposable, errors, Rate, TimeRange, zod } from "@synnaxlabs/x";
+import { array, disposable, errors, Rate, TimeRange, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { channel } from "@/channel";
@@ -22,6 +22,7 @@ import { StreamProxy } from "@/framer/streamProxy";
 
 const reqZ = z.object({
   keys: z.number().array(),
+  untimedKeys: z.number().array().optional(),
   downsampleFactor: z.uint32(),
   throttleRate: Rate.z.optional(),
   excludeGroups: z.uint32().array().optional(),
@@ -29,17 +30,17 @@ const reqZ = z.object({
   missedRequested: z.boolean().optional(),
 });
 
-/**
- * Request interface for streaming frames from a Synnax cluster.
- * Contains the keys of channels to stream from and a downsample factor.
- */
+/** A request that opens or updates a streamer on the Core. */
 export interface StreamerRequest extends z.infer<typeof reqZ> {}
 
 const resZ = z.object({
   frame: frameZ,
   /** Marks the empty response that answers a request with ackRequested set. */
   ack: z.boolean().optional(),
-  /** Marks the empty response the Core sends after it drops frames for the streamer. */
+  /**
+   * Marks the empty response the Core sends after it drops frames for the streamer or
+   * after the caller's access changes.
+   */
   missed: z.boolean().optional(),
   /** Maps each channel that lost samples in a missed marker to their time range. */
   missedRanges: z
@@ -51,8 +52,8 @@ const resZ = z.object({
 });
 
 /**
- * Response interface for streaming frames from a Synnax cluster.
- * Contains a frame of telemetry data.
+ * A response from the Core to a streamer: a frame of telemetry, an ack, or a missed
+ * marker.
  */
 export interface StreamerResponse extends z.infer<typeof resZ> {}
 
@@ -69,6 +70,11 @@ const intermediateStreamerConfigZ = z.object({
   /** excludeGroups sets writer group IDs whose frames should be filtered out by the
    Core. Used for telemetry bypass deduplication. */
   excludeGroups: z.uint32().array().default([]),
+  /**
+   * The keys among the channels whose samples the stream sends with no time. Every
+   * other channel's samples come with the time series of their clock.
+   */
+  untimedKeys: channel.keyZ.array().default([]),
 });
 
 /** Zod schema for {@link StreamerConfig}. A bare channel list parses as a config. */
@@ -81,9 +87,11 @@ export const streamerConfigZ = intermediateStreamerConfigZ.or(
 /** Callbacks a streamer config can carry beside its schema fields. */
 export interface StreamerCallbacks {
   /**
-   * Called when the Core drops frames because the streamer fell behind. The changes
-   * in those frames never arrive, so state built from the stream must be read again.
-   * Called once for each run of drops. The stream continues.
+   * Called when the streamer misses changes, because the Core dropped frames when the
+   * streamer fell behind or because the caller's access changed. The missed changes
+   * never arrive, so state built from the stream must be read again. Called once for
+   * each run of drops, and once each time the Core finds that the access changed, which
+   * can cover several access changes. The stream continues.
    * @param ranges - Maps each channel that lost samples to their time range. The zero
    * range means the time of the lost samples is unknown. Undefined when the Core sends
    * no ranges.
@@ -94,7 +102,7 @@ export interface StreamerCallbacks {
 /** Receives a missed marker. See {@link StreamerCallbacks.onMissed}. */
 export type MissedHandler = (ranges?: Map<channel.Key, TimeRange>) => void;
 
-/** Config for a streamer. Pass it to `client.telem.openStreamer`. */
+/** Config for a streamer. Pass it to `client.openStreamer`. */
 export type StreamerConfig =
   | (z.input<typeof intermediateStreamerConfigZ> & StreamerCallbacks)
   | z.input<typeof channel.paramsZ>;
@@ -108,6 +116,11 @@ export interface StreamerUpdateOptions {
    * Core that supports it.
    */
   waitForAck?: boolean;
+  /**
+   * The keys among the channels whose samples the stream sends with no time. Defaults
+   * to none.
+   */
+  untimedKeys?: channel.Key[];
 }
 
 /**
@@ -167,9 +180,11 @@ export const createStreamOpener =
       cfg.throttleRate,
       cfg.excludeGroups,
       onMissed,
+      cfg.untimedKeys,
     );
     await stream.send({
       keys: Array.from(adapter.keys),
+      untimedKeys: cfg.untimedKeys,
       downsampleFactor: cfg.downsampleFactor,
       throttleRate: cfg.throttleRate,
       excludeGroups: cfg.excludeGroups,
@@ -209,6 +224,7 @@ class BaseStreamer implements Streamer {
   private readonly throttleRate: Rate;
   private readonly excludeGroups: number[];
   private readonly onMissed?: MissedHandler;
+  private untimedKeys: channel.Key[];
   // Updates waiting on an ack, oldest first. The Core acks in request order.
   private readonly pendingAcks: PromiseWithResolvers<void>[] = [];
   private failure?: Error;
@@ -220,6 +236,7 @@ class BaseStreamer implements Streamer {
     throttleRate: Rate = new Rate(0),
     excludeGroups: number[] = [],
     onMissed?: MissedHandler,
+    untimedKeys: channel.Key[] = [],
   ) {
     this.stream = new StreamProxy("Streamer", stream);
     this.adapter = adapter;
@@ -227,6 +244,7 @@ class BaseStreamer implements Streamer {
     this.throttleRate = throttleRate;
     this.excludeGroups = excludeGroups;
     this.onMissed = onMissed;
+    this.untimedKeys = untimedKeys;
   }
 
   get keys(): channel.Key[] {
@@ -272,15 +290,18 @@ class BaseStreamer implements Streamer {
 
   async update(
     channels: channel.Params,
-    { waitForAck = false }: StreamerUpdateOptions = {},
+    { waitForAck = false, untimedKeys = [] }: StreamerUpdateOptions = {},
   ): Promise<void> {
     const hasChanged = await this.adapter.update(channels);
     // A read that failed while the channels resolved left no reader for the ack.
     if (this.failure != null) throw this.failure;
-    if (!hasChanged && !waitForAck) return;
+    const untimedChanged = !array.equalAsSets(untimedKeys, this.untimedKeys);
+    if (!hasChanged && !untimedChanged && !waitForAck) return;
+    this.untimedKeys = untimedKeys;
     this.adapter.advance();
     const sent = this.stream.send({
       keys: Array.from(this.adapter.keys),
+      untimedKeys,
       downsampleFactor: this.downsampleFactor,
       throttleRate: this.throttleRate,
       excludeGroups: this.excludeGroups,

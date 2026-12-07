@@ -395,10 +395,10 @@ class Cases:
                             skipped.setdefault(os_name, reason)
         tags = [
             "playwright" if "ConsoleCase" in names else "headless",
-            # Simulated devices connect through the Driver, a cRIO case starts one on
-            # the cRIO, and a configured task runs on one.
+            # Simulated devices connect through the Driver, a remote Driver case starts
+            # one on another machine, and a configured task runs on one.
             "driver"
-            if {"SimulatorCase", "CRIOCase"} & names
+            if {"SimulatorCase", "RemoteDriverCase"} & names
             or any(p in self.configures for p, _ in chain)
             else "no-driver",
         ]

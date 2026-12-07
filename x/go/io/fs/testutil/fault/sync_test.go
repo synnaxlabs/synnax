@@ -33,7 +33,10 @@ func faulty(cfg fault.Config) *fault.FS {
 }
 
 var _ = Describe("Sync errors", func() {
-	always := fault.Config{SyncErrorRate: 1}
+	var always fault.Config
+	BeforeEach(func() {
+		always = fault.Config{SyncErrorRate: 1}
+	})
 
 	It("Should fail once, drop the changes, and succeed on the next Sync", func() {
 		fs := faulty(always)
@@ -98,6 +101,15 @@ var _ = Describe("Sync errors", func() {
 		Expect(f.WriteAt([]byte("burritobowl"), 0)).To(Equal(11))
 		Expect(f.Sync()).To(MatchError(syscall.EIO))
 		Expect(read(fs, "f.txt")).To(Equal("tacocat\x00\x00\x00\x00"))
+	})
+
+	It("Should grow a file with zeros after a cut block was evicted", func() {
+		fs := faulty(fault.Config{SyncErrorRate: 1, EvictionRate: 1})
+		f := MustOpen(fs.Open("f.txt", os.O_WRONLY))
+		Expect(f.Truncate(4)).To(Succeed())
+		Expect(f.Sync()).To(MatchError(syscall.EIO))
+		Expect(f.Truncate(7)).To(Succeed())
+		Expect(read(fs, "f.txt")).To(Equal("taco\x00\x00\x00"))
 	})
 
 	It("Should keep a dropped tail as zeros once a later Sync succeeds", func() {

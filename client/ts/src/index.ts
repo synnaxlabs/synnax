@@ -17,6 +17,7 @@ export { actions } from "@/actions";
 export { arc } from "@/arc";
 export { auth } from "@/auth";
 export { batch } from "@/batch";
+export { bus } from "@/bus";
 export { certificate } from "@/certificate";
 export { channel } from "@/channel";
 export {
@@ -33,6 +34,7 @@ export { device } from "@/device";
 export { enumeration } from "@/enumeration";
 export {
   AccessDeniedError,
+  AccountLinkedError,
   APIKeyUnavailableError,
   AuthError,
   ContiguityError,
@@ -53,6 +55,8 @@ export {
   NotCachedError,
   NotFoundError,
   PathError,
+  PlanChangedError,
+  ProviderLinkedError,
   QueryError,
   RouteError,
   SessionEndedError,
@@ -67,6 +71,7 @@ export { group } from "@/group";
 export { http } from "@/http";
 export { icd } from "@/icd";
 export { imex } from "@/imex";
+export { impact } from "@/impact";
 export { kafka } from "@/kafka";
 export { label } from "@/label";
 export { labjack } from "@/labjack";

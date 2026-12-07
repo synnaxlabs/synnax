@@ -8,23 +8,21 @@
 #  included in the file licenses/APL.txt.
 
 
+from synnax.serial import port
+from synnax.serial.client import Client
 from synnax.serial.types import ReadTask, WriteTask
 from synnax.serial.types_gen import (
-    FlowControl,
-    Parity,
     Properties,
     ReadConfig,
-    StopBits,
     WriteConfig,
 )
 
 __all__ = [
-    "FlowControl",
-    "Parity",
+    "Client",
     "Properties",
     "ReadConfig",
     "ReadTask",
-    "StopBits",
     "WriteConfig",
     "WriteTask",
+    "port",
 ]

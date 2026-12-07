@@ -7,5 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export * from "@/http/server/actions.gen";
+export * from "@/http/server/client";
 export * from "@/http/server/types.gen";
 export type { WhereInput } from "@/http/server/where.gen";

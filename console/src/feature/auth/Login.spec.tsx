@@ -68,6 +68,21 @@ const client = createTestClient();
 const ALPHA = createCore("alpha", { name: "Alpha", port: 9098, username: "ada" });
 const BETA = createCore("beta", { name: "Beta", port: 9099, username: "grace" });
 
+const TWO_CORES = {
+  [Session.Core.SLICE_NAME]: {
+    ...Session.Core.ZERO_SLICE_STATE,
+    cores: { [ALPHA.key]: ALPHA, [BETA.key]: BETA },
+    order: [ALPHA.key, BETA.key],
+    selected: ALPHA.key,
+  },
+};
+
+const GUARDED = (
+  <Auth.ConnectionGuard>
+    <span>workspace</span>
+  </Auth.ConnectionGuard>
+);
+
 // No test Core turns passwords off or accepts a provider, so a local server answers the
 // methods request. The Console asks once for the methods and again for the providers;
 // null providers fail that second request, and null methods fail both, as a Core older
@@ -168,8 +183,8 @@ const renderLogin = async (
 
 // The desktop shell of a dev build: its main window, keychain, loopback listener, and
 // the browser a login hands the provider page to. The browser returns at once with the
-// state the Console waits for.
-const fakeDesktop = (onWait?: () => void, result = "code=abc") => {
+// state the Console waits for, after the given redirect query.
+const fakeDesktop = (onWait?: () => void, query = "code=abc") => {
   const ipc = { listens: 0, saved: new Map<string, string>() };
   mockWindows("main");
   mockIPC((cmd, args) => {
@@ -185,13 +200,29 @@ const fakeDesktop = (onWait?: () => void, result = "code=abc") => {
         return 4242;
       case "oidc_wait":
         onWait?.();
-        return `${result}&state=${state}`;
+        return `${query}&state=${state}`;
       default:
         return undefined;
     }
   });
   onTestFinished(clearMocks);
   return ipc;
+};
+
+const expectNotFinished = async (
+  statuses: () => Status.NotificationSpec[],
+  description: string,
+): Promise<void> => {
+  await vi.waitFor(() =>
+    expect(statuses()).toContainEqual(
+      expect.objectContaining({
+        variant: "info",
+        message: "Login not finished",
+        description,
+      }),
+    ),
+  );
+  expect(statuses().map((s) => s.variant)).not.toContain("error");
 };
 
 describe("Auth login", () => {
@@ -455,12 +486,7 @@ describe("Auth login", () => {
         },
       },
     });
-    const { container } = render(
-      <Auth.ConnectionGuard>
-        <span>workspace</span>
-      </Auth.ConnectionGuard>,
-      { wrapper },
-    );
+    const { container } = render(GUARDED, { wrapper });
     await screen.findByLabelText(USERNAME_LABEL);
     return container;
   };
@@ -496,9 +522,8 @@ describe("Auth login", () => {
     const note = getBySelector(container, ERROR);
     expect(note.textContent).toBe(message);
     expect(note.classList).not.toContain(GHOST);
-    expect(screen.getByRole("button", { name: /Log in/ }).nextElementSibling).toBe(
-      note,
-    );
+    const form = screen.getByRole("button", { name: /Log in/ }).closest("form");
+    expect(form?.nextElementSibling).toBe(note);
   });
 
   it("should explain a rejected provider login on a passwordless Core", async () => {
@@ -515,34 +540,17 @@ describe("Auth login", () => {
         },
       },
     });
-    render(
-      <Auth.ConnectionGuard>
-        <span>workspace</span>
-      </Auth.ConnectionGuard>,
-      { wrapper },
-    );
+    render(GUARDED, { wrapper });
     expect(await screen.findByText("Log in with company-sso")).toBeTruthy();
     expect(screen.getByText("invalid client secret")).toBeTruthy();
   });
 
   it("should show a Core's login error only on that Core's form", async () => {
-    const { store, setStatus } = await renderWithStatus(
-      <Auth.ConnectionGuard>
-        <span>workspace</span>
-      </Auth.ConnectionGuard>,
-      {
-        client,
-        status: rejected(new InvalidCredentialsError("invalid credentials")),
-        preloadedState: {
-          [Session.Core.SLICE_NAME]: {
-            ...Session.Core.ZERO_SLICE_STATE,
-            cores: { [ALPHA.key]: ALPHA, [BETA.key]: BETA },
-            order: [ALPHA.key, BETA.key],
-            selected: ALPHA.key,
-          },
-        },
-      },
-    );
+    const { store, setStatus } = await renderWithStatus(GUARDED, {
+      client,
+      status: rejected(new InvalidCredentialsError("invalid credentials")),
+      preloadedState: TWO_CORES,
+    });
     const note = () => getBySelector(document.body, ERROR);
     await screen.findByLabelText(USERNAME_LABEL);
     expect(note().textContent).toBe("Incorrect username or password.");
@@ -561,23 +569,11 @@ describe("Auth login", () => {
   });
 
   it("should clear a login error when the user leaves the form", async () => {
-    await renderWithStatus(
-      <Auth.ConnectionGuard>
-        <span>workspace</span>
-      </Auth.ConnectionGuard>,
-      {
-        client,
-        status: rejected(new InvalidCredentialsError("invalid credentials")),
-        preloadedState: {
-          [Session.Core.SLICE_NAME]: {
-            ...Session.Core.ZERO_SLICE_STATE,
-            cores: { [ALPHA.key]: ALPHA, [BETA.key]: BETA },
-            order: [ALPHA.key, BETA.key],
-            selected: ALPHA.key,
-          },
-        },
-      },
-    );
+    await renderWithStatus(GUARDED, {
+      client,
+      status: rejected(new InvalidCredentialsError("invalid credentials")),
+      preloadedState: TWO_CORES,
+    });
     const note = () => getBySelector(document.body, ERROR);
     await screen.findByLabelText(USERNAME_LABEL);
     expect(note().textContent).toBe("Incorrect username or password.");
@@ -600,6 +596,7 @@ describe("Auth login", () => {
       sessionStorage.setItem(
         "synnax-oidc-login",
         JSON.stringify({
+          purpose: "login",
           core: ALPHA.key,
           provider: "company-sso",
           verifier: "verifier",
@@ -612,22 +609,6 @@ describe("Auth login", () => {
         sessionStorage.clear();
         window.history.replaceState(null, "", "/");
       });
-    };
-
-    const expectNotFinished = async (
-      statuses: () => Status.NotificationSpec[],
-      description: string,
-    ): Promise<void> => {
-      await vi.waitFor(() =>
-        expect(statuses()).toContainEqual(
-          expect.objectContaining({
-            variant: "info",
-            message: "Login not finished",
-            description,
-          }),
-        ),
-      );
-      expect(statuses().map((s) => s.variant)).not.toContain("error");
     };
 
     it("should report the provider's reason as information", async () => {
@@ -680,23 +661,18 @@ describe("Auth login", () => {
       };
       let waited = false;
       fakeDesktop(() => (waited = true), "error=access_denied");
-      await renderWithStatus(
-        <Auth.ConnectionGuard>
-          <span>workspace</span>
-        </Auth.ConnectionGuard>,
-        {
-          client,
-          status: rejected(new InvalidCredentialsError("invalid credentials")),
-          preloadedState: {
-            [Session.Core.SLICE_NAME]: {
-              ...Session.Core.ZERO_SLICE_STATE,
-              cores: { [ALPHA.key]: ALPHA, [beta.key]: beta },
-              order: [ALPHA.key, beta.key],
-              selected: ALPHA.key,
-            },
+      await renderWithStatus(GUARDED, {
+        client,
+        status: rejected(new InvalidCredentialsError("invalid credentials")),
+        preloadedState: {
+          [Session.Core.SLICE_NAME]: {
+            ...Session.Core.ZERO_SLICE_STATE,
+            cores: { [ALPHA.key]: ALPHA, [beta.key]: beta },
+            order: [ALPHA.key, beta.key],
+            selected: ALPHA.key,
           },
         },
-      );
+      });
       await screen.findByLabelText(USERNAME_LABEL);
       fireEvent.click(getBySelector(document.body, BACK));
       fireEvent.click(await screen.findByText(BETA.name));
@@ -763,6 +739,20 @@ describe("Auth login", () => {
       expect(Object.fromEntries(saved)).toEqual({
         [`http://@127.0.0.1:${core.port}#${core.key}`]: "sys_token",
       });
+    });
+
+    it("should report a cancelled provider login as information", async () => {
+      const core = await serveAuth(["oidc"], [PROVIDER]);
+      const ipc = fakeDesktop(undefined, "error=access_denied");
+      const { store, statuses } = await renderLogin(core, createConsoleWrapper);
+      fireEvent.click(await screen.findByText(ALPHA.name));
+      fireEvent.click(await screen.findByText("Log in with company-sso"));
+      await expectNotFinished(
+        statuses,
+        "You cancelled the login, or the provider refused it.",
+      );
+      expect(ipc.saved.size).toBe(0);
+      expect(store.getState().core.cores[core.key].lastLogin).toBeUndefined();
     });
 
     it("should let the user retry a login the Core rejects", async () => {

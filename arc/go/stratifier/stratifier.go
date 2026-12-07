@@ -92,6 +92,8 @@ func stratifyScope(
 		}
 	case ir.ScopeModeUnspecified:
 		panic("scope " + s.Key + " has no mode")
+	default:
+		panic("unknown scope mode " + s.Mode.String())
 	}
 	return diag
 }

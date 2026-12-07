@@ -43,7 +43,7 @@ var _ = Describe("Where", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		whereDB = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(whereDB.Run)
-		e := openEnv(ctx, whereDB, nil)
+		e := openEnv(ctx, whereDB)
 		racks := e.racks
 		svc = e.svc
 		rackKeys := lo.Uniq(lo.MapToSlice(v.Records, func(

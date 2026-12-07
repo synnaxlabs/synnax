@@ -47,9 +47,9 @@ type additionalCodec struct {
 // stateful codecs whose state lives for the duration of a single WebSocket connection;
 // per-request construction is supported.
 type streamServerOptions struct {
-	// additionalCodecs are codecs registered alongside the defaults. They are matched
-	// by content type before the default registry, with a fresh codec instance
-	// constructed per request via the registered factory.
+	// additionalCodecs are the codecs the server can negotiate, matched by content type
+	// in order. JSON is registered first. Each connection gets a fresh codec from the
+	// registered factory.
 	additionalCodecs []additionalCodec
 }
 
@@ -277,10 +277,14 @@ func parseKeepAlive(params freighter.Params) (time.Duration, error) {
 	if !ok {
 		return 0, nil
 	}
-	str, _ := raw.(string)
+	str, isString := raw.(string)
 	ns, err := strconv.ParseInt(str, 10, 64)
 	v := validate.New("stream")
-	if v.Ternary(keepAliveParam, err != nil, "must be an integer of nanoseconds") {
+	if v.Ternary(
+		keepAliveParam,
+		!isString || err != nil,
+		"must be an integer of nanoseconds",
+	) {
 		return 0, v.Error()
 	}
 	interval := time.Duration(ns)
@@ -441,7 +445,7 @@ func (s *serverStream[RQ, RS]) close(err error) (closeErr error) {
 		}
 	}
 
-	s.peerCloseErr = freighter.ErrStreamClosed
+	s.setPeerError(freighter.ErrStreamClosed)
 
 	// Tell the client we're closing the connection. Make sure to include a write
 	// deadline here in-case the client is stuck.

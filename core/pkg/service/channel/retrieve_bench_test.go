@@ -18,6 +18,7 @@ import (
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -46,7 +47,8 @@ func newBenchEnv(b *testing.B, count int) *benchEnv {
 	gomega.RegisterTestingT(b)
 	node := testutil.OpenNode(b.Context())
 	groupSvc, err := group.OpenService(b.Context(), group.ServiceConfig{
-		DB: node.DB,
+		NameRules: channeltestutil.NameRules(),
+		DB:        node.DB,
 	})
 	if err != nil {
 		b.Fatalf("failed to open group service: %v", err)
@@ -66,9 +68,11 @@ func newBenchEnv(b *testing.B, count int) *benchEnv {
 	svc, err := channel.OpenService(b.Context(), channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	})
 	if err != nil {
 		b.Fatalf("failed to open channel service: %v", err)

@@ -140,6 +140,15 @@ const SymbolSummary = ({
   </Flex.Box>
 );
 
+const nameOf = (config: Schematic.ElementConfig): string | null => {
+  const name = Schematic.Edge.isConfig(config)
+    ? config.label.text
+    : "label" in config
+      ? config.label?.label
+      : undefined;
+  return name == null || name === "" ? null : name;
+};
+
 const Internal = (): ReactElement => {
   const key = Schematic.useKey();
   const dispatch = Session.useDispatch();
@@ -175,10 +184,8 @@ const Internal = (): ReactElement => {
       }
     : undefined;
   const singleSelectedName =
-    selected.length === 1 &&
-    singleSelectedConfig != null &&
-    "label" in singleSelectedConfig
-      ? (singleSelectedConfig.label?.label ?? null)
+    selected.length === 1 && singleSelectedConfig != null
+      ? nameOf(singleSelectedConfig)
       : null;
   const handleTabSelect = (tabKey: string): void => {
     dispatch(
@@ -270,7 +277,9 @@ export const Toolbar = (): ReactElement => {
   const { key } = PlutoPanel.useTabResource();
   return (
     <Schematic.Suspended schematicKey={key}>
-      <Internal />
+      <Schematic.DragScope>
+        <Internal />
+      </Schematic.DragScope>
     </Schematic.Suspended>
   );
 };

@@ -10,6 +10,7 @@
 import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import Schematic, Select, StateIndicator
+from framework.utils import create_indexed_channel, create_time_index
 from synnax import enumeration
 from x import random_name
 
@@ -38,17 +39,9 @@ class SelectStateIndicator(ConsoleCase):
         INDEX_NAME = f"idx_channel_{random_name()}"
 
         self.log("Creating channels")
-        index_ch = client.channels.create(
-            name=INDEX_NAME,
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
-        client.channels.create(
-            name=CHANNEL_NAME,
-            data_type=sy.DataType.FLOAT64,
-            is_index=False,
-            index=index_ch.key,
-            retrieve_if_name_exists=True,
+        index_ch = create_time_index(client, INDEX_NAME)
+        create_indexed_channel(
+            client, CHANNEL_NAME, data_type=sy.DataType.FLOAT64, index_key=index_ch.key
         )
 
         self.states = client.enumerations.create(

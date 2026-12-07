@@ -16,28 +16,6 @@ import "github.com/synnaxlabs/synnax/pkg/service/http/server/versions/v0"
 // Key uniquely identifies an HTTP server.
 type Key = v0.Key
 
-// Scheme is the URL scheme that the Driver reaches a server with.
-type Scheme = v0.Scheme
-
-// SchemeVariant is implemented by every Scheme variant.
-type SchemeVariant = v0.SchemeVariant
-
-// SchemeType is the "type" value that selects a variant of Scheme.
-type SchemeType = v0.SchemeType
-
-const (
-	// HTTPSSchemeType sends requests over TLS.
-	HTTPSSchemeType SchemeType = v0.HTTPSSchemeType
-	// HTTPSchemeType sends requests in plain text.
-	HTTPSchemeType SchemeType = v0.HTTPSchemeType
-)
-
-// HTTPSScheme sends requests over TLS.
-type HTTPSScheme = v0.HTTPSScheme
-
-// HTTPScheme sends requests in plain text.
-type HTTPScheme = v0.HTTPScheme
-
 // Auth holds the credentials that the Driver sends with each request.
 type Auth = v0.Auth
 

@@ -196,26 +196,6 @@ valid_value(x::json::Parser &ch, const ::synnax::modbus::RegisterValue &value) {
     return false;
 }
 
-/// @brief checks the length of a register string channel.
-/// @returns false and records a field error on ch if the length is out of range.
-inline bool
-valid_string(x::json::Parser &ch, const ::synnax::modbus::RegisterString &str) {
-    if (str.length > 0 && str.length <= channel::MAX_STRING_LENGTH) return true;
-    ch.field_err(
-        "length",
-        "must be from 1 to " + std::to_string(channel::MAX_STRING_LENGTH)
-    );
-    return false;
-}
-
-/// @brief checks the bit index of a register bit channel.
-/// @returns false and records a field error on ch if the bit is past 15.
-inline bool valid_bit(x::json::Parser &ch, const ::synnax::modbus::RegisterBit &bit) {
-    if (bit.bit < 16) return true;
-    ch.field_err("bit", "must be from 0 to 15");
-    return false;
-}
-
 /// @brief configuration for a Modbus read task.
 struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// @brief the total number of data channels in the task.
@@ -320,7 +300,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 const auto *c = std::get_if<
                     ::synnax::modbus::HoldingRegisterStringReadChannel>(&parsed)
             ) {
-                if (!valid_string(ch, *c)) return;
+                if (ch.field_has_err("length")) return;
                 channel::InputRegister reg(*c, this->props.connection);
                 if (!fits(ch, reg)) return;
                 bound = &strings;
@@ -329,7 +309,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 const auto *c = std::get_if<
                     ::synnax::modbus::InputRegisterStringReadChannel>(&parsed)
             ) {
-                if (!valid_string(ch, *c)) return;
+                if (ch.field_has_err("length")) return;
                 channel::InputRegister reg(*c, this->props.connection);
                 if (!fits(ch, reg)) return;
                 bound = &strings;
@@ -338,13 +318,13 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 const auto *c = std::get_if<
                     ::synnax::modbus::HoldingRegisterBitReadChannel>(&parsed)
             ) {
-                if (!valid_bit(ch, *c)) return;
+                if (ch.field_has_err("bit")) return;
                 holding_registers.emplace_back(*c);
             } else if (
                 const auto *c = std::get_if<
                     ::synnax::modbus::InputRegisterBitReadChannel>(&parsed)
             ) {
-                if (!valid_bit(ch, *c)) return;
+                if (ch.field_has_err("bit")) return;
                 input_registers.emplace_back(*c);
             } else if (
                 const auto *c = std::get_if<::synnax::modbus::CoilReadChannel>(&parsed)

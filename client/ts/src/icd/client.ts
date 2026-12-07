@@ -20,6 +20,7 @@ import {
 import { z } from "zod";
 
 import { actions } from "@/actions";
+import type { batch } from "@/batch";
 import { PathError, ValidationError } from "@/errors";
 import { createOf, encode, reduceAll } from "@/icd/actions";
 import {
@@ -40,6 +41,7 @@ import {
   type RetrieveRequest,
   retrieveRequestZ,
   retrieveResponseZ,
+  TYPE_RESOURCE_ID,
 } from "@/icd/types.gen";
 import {
   compareCursors,
@@ -49,6 +51,7 @@ import {
   serverComputed,
 } from "@/icd/where.gen";
 import { query } from "@/query";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_icd_action_set";
 export const DELETE_CHANNEL_NAME = "sy_icd_delete";
@@ -59,6 +62,12 @@ const retrieveMultiParamsZ = z.union([
   retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
 ]);
 export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
+/** Names one ICD. */
+export type RetrieveSingleParams = {
+  key: Key;
+  /** Fills `uses` with the tasks that use the ICD and that the caller can read. */
+  includeUses?: boolean;
+};
 
 const createReqZ = z.object({ icds: icdZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ icds: icdZ.array() });
@@ -82,10 +91,18 @@ export interface ClientConfig {
   cache: query.Cache;
 }
 
-export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, ICD> {
+export class Client extends query.Retriever<
+  typeof retrieveMultiParamsZ,
+  Key,
+  ICD,
+  ICD,
+  RetrieveSingleParams,
+  RetrieveSingleParams
+> {
   private readonly cfg: ClientConfig;
   private readonly store: query.Table<Key, ICD>;
   private readonly dispatcher: actions.Controller<Key, ICD, Action>;
+  private readonly uses: query.Uses<Key, ICD, RetrieveRequest>;
 
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
@@ -94,12 +111,22 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, IC
       fetch: async (keys) => await this.execRetrieve(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });
+    const uses = new query.Uses<Key, ICD, RetrieveRequest>({
+      name: "icd",
+      cache,
+      table: store,
+      key: keyZ,
+      retrieve: async (req) => await this.execRetrieve(req),
+      request: (key) => ({ where: { key }, includeUses: true }),
+      type: TYPE_RESOURCE_ID.type,
+    });
     // Every write to an ICD reaches the client as actions.
     const dispatcher = new actions.Controller<Key, ICD, Action>({
       store,
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(cfg.unary, "/icd/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       encode,
@@ -112,14 +139,19 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, IC
       request: {
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
-        fetch: async (req) => await this.execRetrieve(req),
-        matches: (icd, req) => matches(icd, req.where),
+        fetch: async (req) => await uses.fetch(req),
+        // A matching ICD whose uses the client does not hold fetches the query again.
+        matches: (icd, req) => uses.match(icd, req, matches(icd, req.where)),
         serverComputed: (req) => serverComputed(req.where),
+        triggers: [uses.trigger],
       },
+      compose: (record, q) => uses.compose(record, q),
+      single: uses.single,
     });
     this.cfg = cfg;
     this.store = store;
     this.dispatcher = dispatcher;
+    this.uses = uses;
   }
 
   /**
@@ -137,12 +169,14 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, IC
     const optimistic = array
       .toArray(icds)
       .map((i) => zod.parse(icdZ, i, { label: "icd" }));
+    const keys = optimistic.map(({ key }) => key);
     const res = await query.optimistic({
-      rollbacks: [this.store.set(optimistic)],
+      // The uses land first, so a query that asks for them lists each new ICD.
+      rollbacks: [this.uses.created(keys), this.store.set(optimistic)],
       onOptimistic: () => opts.onOptimistic?.(optimistic),
       commit: async () =>
         await this.dispatcher.create(
-          optimistic.map(({ key }) => key),
+          keys,
           async (dispatchKey) =>
             await this.cfg.unary.send(
               "/icd/create",
@@ -154,6 +188,57 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, IC
     });
     this.store.set(res.icds);
     return isMany ? res.icds : res.icds[0];
+  }
+
+  /**
+   * Builds a request that creates the ICDs, as create does, for `client.batch.send`. A
+   * batch that holds it and dispatch requests creates and changes the ICDs in one
+   * transaction. Its cache write holds the ICDs.
+   * @throws {ValidationError} if an ICD has a bad shape.
+   */
+  createRequest(icds: New | New[]): batch.Request<z.infer<typeof createReqZ>> {
+    const parsed = array.toArray(icds).map((i) => zod.parse(icdZ, i, { label: "icd" }));
+    const keys = parsed.map(({ key }) => key);
+    const req = this.dispatcher.createRequest("/icd/create", keys, (dispatchKey) => ({
+      icds: parsed,
+      dispatchKey,
+    }));
+    return {
+      ...req,
+      apply: () => {
+        // The uses land first, so a query that asks for them lists each new ICD.
+        const unuse = this.uses.created(keys);
+        const unset = this.store.set(parsed);
+        const untrack = req.apply();
+        return () => {
+          untrack();
+          unset();
+          unuse();
+        };
+      },
+      applyResponse: (res) => {
+        req.applyResponse(res);
+        this.store.set(zod.parse(createResZ, res, { label: "create response" }).icds);
+      },
+    };
+  }
+
+  /**
+   * Builds a request that applies actions to the cached ICD, as dispatch does, for
+   * `client.batch.send`. Paths and values take the camelCase form of the cached ICD. No
+   * undo entry records the actions.
+   * @throws {NotCachedError} if the ICD is not cached.
+   */
+  dispatchRequest(
+    key: Key,
+    acts: Action | Action[],
+  ): batch.Request<actions.DispatchPayload<Key, Action>> {
+    return this.dispatcher.request(
+      "/icd/dispatch",
+      key,
+      this.dispatcher.encode(key, array.toArray(acts)),
+      dispatchResZ,
+    );
   }
 
   /**
@@ -251,36 +336,27 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, IC
 
   /** Deletes the ICDs with the given keys. */
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/icd/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/icd/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
   /** Subscribes to every ICD delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
-  private async execRetrieve(req: RetrieveRequest): Promise<ICD[]> {
+  private async execRetrieve(req: RetrieveRequest): Promise<query.Answer<ICD>> {
     const res = await this.cfg.unary.send(
       "/icd/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.icds;
+    return { records: res.icds, seq: res.seq };
   }
 }

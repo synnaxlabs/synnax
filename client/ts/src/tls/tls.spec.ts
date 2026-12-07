@@ -39,3 +39,20 @@ describe("tlsZ", () => {
     ).toBe(false);
   });
 });
+
+describe("transportZ", () => {
+  it("should parse a plain text transport", () => {
+    expect(tls.transportZ.parse({ type: "plaintext" })).toEqual({ type: "plaintext" });
+  });
+
+  it("should fill the TLS defaults of a TLS transport", () => {
+    expect(tls.transportZ.parse({ type: "tls" })).toEqual({
+      type: "tls",
+      serverTrust: { type: "system_roots" },
+    });
+  });
+
+  it("should reject an unknown transport", () => {
+    expect(tls.transportZ.safeParse({ type: "quic" }).success).toBe(false);
+  });
+});

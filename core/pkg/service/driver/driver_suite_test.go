@@ -23,8 +23,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	kafkaversions "github.com/synnaxlabs/synnax/pkg/service/kafka/versions"
@@ -42,6 +44,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/content"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -66,6 +70,7 @@ var (
 
 func TestDriver(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Driver Suite", SuiteConfig())
 }
 
@@ -104,17 +109,24 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Status: statusSvc,
 		Rack:   rackService,
 	}))
+	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        node.DB,
+		NameRules: channeltestutil.NameRules(),
+	}))
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groups,
 	}))
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:      node.DB,
 		Channel: channelSvc,
 		Status:  statusSvc,
+		Group:   groups,
 	}))
 	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 		DB:           node.DB,
@@ -128,7 +140,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			Base: secret.Base{Key: uuid.MustParse(key), Name: key},
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return secrets.NewWriter(tx).Set(ctx, &s, []byte(key))
+			return secrets.NewWriter(tx).Create(ctx, &s, []byte(key))
 		})).To(Succeed())
 	}
 	pd := MustOpen(pagerduty.OpenService(ctx, pagerduty.ServiceConfig{
@@ -241,10 +253,13 @@ func (f *mockFactory) ConfigureTask(
 	tsk, err := f.configureFunc(ctx, t)
 	// Real factories answer their own failures. Mirror that so specs exercise the
 	// acknowledgment contract in driver.Factory.
-	if err != nil && !errors.Is(err, driver.ErrTaskNotHandled) {
-		writeConfigFailure(ctx, t, cmdKey, err)
+	if err != nil {
+		if !errors.Is(err, driver.ErrTaskNotHandled) {
+			writeConfigFailure(ctx, t, cmdKey, err)
+		}
+		return nil, err
 	}
-	return tsk, err
+	return tsk, nil
 }
 
 // writeConfigFailure writes the status a factory owes for a failed configure.
@@ -264,7 +279,8 @@ func (f *mockFactory) Name() string { return f.name }
 // mockTask is a test implementation of driver.Task.
 type mockTask struct {
 	execFunc func(context.Context, task.Command) error
-	stopFunc func(sendStatus bool) error
+	runFunc  func(context.Context) error
+	stopFunc func() error
 	key      task.Key
 }
 
@@ -275,9 +291,18 @@ func (t *mockTask) Exec(ctx context.Context, cmd task.Command) error {
 	return nil
 }
 
-func (t *mockTask) Stop(sendStatus bool) error {
-	if t.stopFunc != nil {
-		return t.stopFunc(sendStatus)
+func (t *mockTask) Run(ctx context.Context) error {
+	if t.runFunc != nil {
+		return t.runFunc(ctx)
 	}
 	return nil
 }
+
+func (t *mockTask) Stop() error {
+	if t.stopFunc != nil {
+		return t.stopFunc()
+	}
+	return nil
+}
+
+var testSubject = control.Subject{Name: "test_writer"}

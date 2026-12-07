@@ -49,6 +49,10 @@ namespace {
 namespace icd = synnax::icd;
 namespace payload = x::payload;
 
+x::errors::Error invalid(const std::string &message) {
+    return x::errors::Error(x::errors::VALIDATION, message);
+}
+
 /// @brief Variant is what the variant of a JSON field sets: the options of its samples
 /// and its default.
 struct Variant {
@@ -59,71 +63,120 @@ struct Variant {
     std::optional<std::string> fallback;
     std::optional<double> float_fallback;
     std::optional<x::telem::TimeStamp> timestamp_fallback;
-    void (*generate)(x::telem::Series &dst) = nullptr;
+    /// @brief entry_default is true when the default is an entry value, which takes no
+    /// scale.
+    bool entry_default = false;
 };
 
-void append_now(x::telem::Series &dst) {
-    dst.write(x::telem::TimeStamp::now());
+/// @brief returns the value of the entry of each word of st, in word order.
+/// @returns VALIDATION when enumerations lacks the enumeration of st, or the
+/// enumeration lacks the entry of a word.
+std::pair<std::vector<double>, x::errors::Error>
+word_values(const icd::States &st, const Enumerations &enumerations) {
+    const auto en = enumerations.find(st.enumeration);
+    if (en == enumerations.end())
+        return {
+            {},
+            invalid("enumeration " + st.enumeration.to_string() + " does not exist"),
+        };
+    std::vector<double> out;
+    out.reserve(st.words.size());
+    for (const auto &w: st.words) {
+        const auto &entries = en->second.entries;
+        const auto e = std::ranges::find(
+            entries,
+            w.entry,
+            &synnax::enumeration::Entry::key
+        );
+        if (e == entries.end())
+            return {
+                {},
+                invalid(
+                    "enumeration " + x::json::quote(en->second.name) +
+                    " has no entry " + x::json::quote(w.entry)
+                ),
+            };
+        out.push_back(e->value);
+    }
+    return {std::move(out), x::errors::NIL};
 }
 
-void append_random_uuid(x::telem::Series &dst) {
-    const auto id = x::uuid::create();
-    dst.write(id.data(), 1);
-}
-
-template<typename Entries, typename Convert>
-std::vector<x::json::Enum> enums_of(const Entries &entries, const Convert &convert) {
-    std::vector<x::json::Enum> out;
-    out.reserve(entries.size());
-    for (const auto &e: entries)
-        out.push_back({.label = e.label, .value = convert(e.value)});
-    return out;
-}
-
-std::pair<Variant, x::errors::Error>
-read_variant(const icd::JSONField &jf, const x::telem::DataType &dt) {
-    Variant out{.sample = {.data_type = dt}};
+/// @brief returns the default of f, a number or boolean field, as a number: 1 for true
+/// and 0 for false. It returns nothing when f has no default or is of another type.
+std::optional<double> number_default(const icd::JSONField &f) {
     return std::visit(
-        [&]<typename F>(const F &v) -> std::pair<Variant, x::errors::Error> {
+        []<typename F>(const F &v) -> std::optional<double> {
+            if constexpr (
+                std::is_same_v<F, icd::FloatJSONField> ||
+                std::is_same_v<F, icd::IntegerJSONField> ||
+                std::is_same_v<F, icd::UnsignedJSONField>
+            ) {
+                if (v.default_.has_value())
+                    return static_cast<double>(v.default_->value);
+            } else if constexpr (std::is_same_v<F, icd::BooleanJSONField>) {
+                if (v.default_.has_value()) return *v.default_ ? 1.0 : 0.0;
+            }
+            return std::nullopt;
+        },
+        f
+    );
+}
+
+/// @brief returns the JSON text of the first word of st whose entry has value v.
+std::pair<std::string, x::errors::Error>
+default_word(const icd::States &st, const double v, const Enumerations &enumerations) {
+    auto [values, err] = word_values(st, enumerations);
+    if (err) return {"", err.wrap("states")};
+    const auto found = std::ranges::find(values, v);
+    if (found == values.end())
+        return {"", invalid("no word has the value " + x::json::Number(v).to_string())};
+    std::string text;
+    const auto &word = st.words[static_cast<std::size_t>(found - values.begin())];
+    if (auto quote_err = x::json::append_quoted(word.text, text))
+        return {"", quote_err};
+    return {std::move(text), x::errors::NIL};
+}
+
+/// @brief returns what the variant of jf sets for a channel of dt. A field with states
+/// takes its words as labels, each with the value of its entry in enumerations.
+std::pair<Variant, x::errors::Error> read_variant(
+    const icd::JSONField &jf,
+    const x::telem::DataType &dt,
+    const Enumerations &enumerations
+) {
+    Variant out{.sample = {.data_type = dt}};
+    const auto err = std::visit(
+        [&]<typename F>(const F &v) -> x::errors::Error {
             if constexpr (std::is_same_v<F, icd::FloatJSONField>) {
                 out.kind = payload::KIND_FLOAT;
-                out.sample.enums = enums_of(v.enum_values, [](const auto &n) {
-                    return x::telem::SampleValue{n.value};
-                });
                 if (v.default_.has_value()) out.float_fallback = v.default_->value;
             } else if constexpr (std::is_same_v<F, icd::IntegerJSONField>) {
                 out.kind = payload::KIND_INTEGER;
                 out.sample.range = x::telem::INT64_T;
-                out.sample.enums = enums_of(v.enum_values, [](const auto &n) {
-                    return x::telem::SampleValue{n.value};
-                });
                 if (v.default_.has_value())
                     out.fallback = std::to_string(v.default_->value);
             } else if constexpr (std::is_same_v<F, icd::UnsignedJSONField>) {
                 out.kind = payload::KIND_UNSIGNED;
                 out.sample.range = x::telem::UINT64_T;
-                out.sample.enums = enums_of(v.enum_values, [](const auto &n) {
-                    return x::telem::SampleValue{n.value};
-                });
                 if (v.default_.has_value())
                     out.fallback = std::to_string(v.default_->value);
             } else if constexpr (std::is_same_v<F, icd::StringJSONField>) {
                 out.kind = payload::KIND_STRING;
-                out.sample.enums = enums_of(v.enum_values, [](const std::string &s) {
-                    return x::telem::SampleValue{s};
-                });
+                out.sample.enums.reserve(v.enum_values.size());
+                for (const auto &e: v.enum_values)
+                    out.sample.enums.push_back(
+                        {.label = e.label, .value = x::telem::SampleValue{e.value}}
+                    );
                 if (v.default_.has_value())
                     out.fallback = x::json::json(*v.default_).dump();
             } else if constexpr (std::is_same_v<F, icd::BooleanJSONField>) {
                 out.kind = payload::KIND_BOOLEAN;
-                out.sample.enums = enums_of(v.enum_values, [](const bool b) {
-                    return x::telem::SampleValue{static_cast<std::uint8_t>(b)};
-                });
                 if (v.default_.has_value())
                     out.fallback = *v.default_ ? "true" : "false";
             } else if constexpr (std::is_same_v<F, icd::TimestampJSONField>) {
                 out.kind = payload::KIND_TIMESTAMP;
                 out.sample.time_format = v.time_format;
+                // A now default is the time of a send, so a read ignores it.
                 if (v.default_.has_value())
                     std::visit(
                         [&]<typename D>(const D &d) {
@@ -131,12 +184,10 @@ read_variant(const icd::JSONField &jf, const x::telem::DataType &dt) {
                                 std::is_same_v<D, icd::ConstantTimestampDefault>
                             )
                                 out.timestamp_fallback = d.value;
-                            else {
+                            else
                                 static_assert(
                                     std::is_same_v<D, icd::NowTimestampDefault>
                                 );
-                                out.generate = append_now;
-                            }
                         },
                         *v.default_
                     );
@@ -144,29 +195,25 @@ read_variant(const icd::JSONField &jf, const x::telem::DataType &dt) {
                 out.kind = payload::KIND_JSON;
                 if (v.default_.has_value()) {
                     if (!x::json::valid(*v.default_))
-                        return {
-                            {},
-                            x::errors::Error(
-                                x::errors::VALIDATION,
-                                "default: not valid JSON"
-                            ),
-                        };
+                        return x::errors::Error(
+                            x::errors::VALIDATION,
+                            "default: not valid JSON"
+                        );
                     out.fallback = *v.default_;
                 }
             } else if constexpr (std::is_same_v<F, icd::UUIDJSONField>) {
                 out.kind = payload::KIND_UUID;
+                // A random default is a new UUID for each send, so a read ignores it.
                 if (v.default_.has_value())
                     std::visit(
                         [&]<typename D>(const D &d) {
                             if constexpr (std::is_same_v<D, icd::ConstantUUIDDefault>)
                                 out.fallback = x::json::json(d.value.to_string())
                                                    .dump();
-                            else {
+                            else
                                 static_assert(
                                     std::is_same_v<D, icd::RandomUUIDDefault>
                                 );
-                                out.generate = append_random_uuid;
-                            }
                         },
                         *v.default_
                     );
@@ -176,10 +223,21 @@ read_variant(const icd::JSONField &jf, const x::telem::DataType &dt) {
                 if (v.default_.has_value())
                     out.fallback = x::json::json(*v.default_).dump();
             }
-            return {std::move(out), x::errors::NIL};
+            return x::errors::NIL;
         },
         jf
     );
+    if (err) return {Variant{}, err};
+    const auto *st = states_of(jf);
+    if (st == nullptr) return {std::move(out), x::errors::NIL};
+    auto [values, words_err] = word_values(*st, enumerations);
+    if (words_err) return {Variant{}, words_err.wrap("states")};
+    for (std::size_t i = 0; i < values.size(); i++)
+        out.sample.enums.push_back(
+            {.label = st->words[i].text, .value = x::telem::SampleValue{values[i]}}
+        );
+    out.entry_default = !st->words.empty();
+    return {std::move(out), x::errors::NIL};
 }
 
 /// @brief returns a series of dt that has room for one sample.
@@ -198,8 +256,28 @@ bool absent(const std::string_view raw, const x::telem::DataType &dt) {
 }
 }
 
-std::pair<JSON::Field, x::errors::Error>
-JSON::Field::create(const icd::JSONField &f, const x::telem::DataType &dt) {
+const icd::States *states_of(const icd::JSONField &f) {
+    return std::visit(
+        []<typename F>(const F &v) -> const icd::States * {
+            if constexpr (
+                std::is_same_v<F, icd::FloatJSONField> ||
+                std::is_same_v<F, icd::IntegerJSONField> ||
+                std::is_same_v<F, icd::UnsignedJSONField> ||
+                std::is_same_v<F, icd::BooleanJSONField>
+            )
+                return v.states.has_value() ? &*v.states : nullptr;
+            else
+                return nullptr;
+        },
+        f
+    );
+}
+
+std::pair<JSON::Field, x::errors::Error> JSON::Field::create(
+    const icd::JSONField &f,
+    const x::telem::DataType &dt,
+    const Enumerations &enumerations
+) {
     const auto &b = icd::base(f);
     if (auto err = check_scale(b.scale)) return {Field{}, err};
     auto [pointer, ptr_err] = x::json::Pointer::parse(b.pointer);
@@ -210,7 +288,7 @@ JSON::Field::create(const icd::JSONField &f, const x::telem::DataType &dt) {
     field.data_type = dt;
     field.scale = b.scale;
     field.offset = b.offset;
-    auto [v, variant_err] = read_variant(f, dt);
+    auto [v, variant_err] = read_variant(f, dt, enumerations);
     if (variant_err) return {Field{}, variant_err};
     field.boolean = v.kind == payload::KIND_BOOLEAN;
     if (!converts(v.kind, dt))
@@ -240,15 +318,16 @@ JSON::Field::create(const icd::JSONField &f, const x::telem::DataType &dt) {
     auto [sample, sample_err] = x::json::Decoder::create(std::move(v.sample));
     if (sample_err) return {Field{}, sample_err};
     field.sample = std::move(sample);
-    field.generate = v.generate;
     auto dst = one_sample(dt);
     x::errors::Error err;
-    if (v.timestamp_fallback.has_value())
-        dst.write(*v.timestamp_fallback);
+    if (v.timestamp_fallback.has_value()) dst.write(*v.timestamp_fallback);
+    // The default of a field with words is an entry value, which takes no scale.
     else if (v.float_fallback.has_value())
-        err = field.append_float(*v.float_fallback, dst);
+        err = v.entry_default ? field.sample.append_float(*v.float_fallback, dst)
+                              : field.append_float(*v.float_fallback, dst);
     else if (v.fallback.has_value())
-        err = field.decode(*v.fallback, dst);
+        err = v.entry_default ? field.sample.append(*v.fallback, dst)
+                              : field.decode(*v.fallback, dst);
     else
         return {std::move(field), x::errors::NIL};
     if (err) return {Field{}, err.wrap("default")};
@@ -308,7 +387,11 @@ JSON::create(const std::vector<JSONMessage> &messages) {
                             " does not exist"
                     ),
                 };
-            auto [field, err] = Field::create(*found->second, b.data_type);
+            auto [field, err] = Field::create(
+                *found->second,
+                b.data_type,
+                m.enumerations
+            );
             if (err)
                 return {
                     JSON{},
@@ -366,8 +449,6 @@ void JSON::Message::decode(const std::vector<std::optional<std::string_view>> &v
         const bool missing = !raw.has_value() || absent(*raw, f.data_type);
         if (!missing)
             err = f.decode(*raw, dst);
-        else if (f.generate != nullptr)
-            f.generate(dst);
         else if (f.fallback.has_value())
             dst.write(*f.fallback);
         else
@@ -386,10 +467,6 @@ void JSON::Message::decode(const std::vector<std::optional<std::string_view>> &v
 }
 
 namespace {
-x::errors::Error invalid(const std::string &message) {
-    return x::errors::Error(x::errors::VALIDATION, message);
-}
-
 /// @brief reports whether k holds numbers or booleans.
 bool numeric(const std::string_view k) {
     return k == payload::KIND_FLOAT || k == payload::KIND_INTEGER ||
@@ -476,17 +553,20 @@ match_literal(const icd::JSONMatch &m) {
 }
 }
 
-std::pair<JSONEncoder::Default, x::errors::Error>
-JSONEncoder::Default::create(const icd::JSONField &f) {
+std::pair<JSONEncoder::Default, x::errors::Error> JSONEncoder::Default::create(
+    const icd::JSONField &f,
+    const Enumerations &enumerations
+) {
     Default d;
     const auto err = std::visit(
         [&d]<typename F>(const F &v) -> x::errors::Error {
             if (!v.default_.has_value()) return x::errors::NIL;
             std::string text;
             if constexpr (std::is_same_v<F, icd::FloatJSONField>) {
-                if (!std::isfinite(v.default_->value)) return invalid("must be finite");
-                if (auto err = x::json::append_float(v.default_->value, text))
-                    return err;
+                if (std::isinf(v.default_->value)) return invalid("cannot be infinite");
+                // JSON cannot hold NaN. A bound field fails only the payload with it.
+                d.err = x::json::append_float(v.default_->value, text);
+                if (d.err) return x::errors::NIL;
             } else if constexpr (
                 std::is_same_v<F, icd::IntegerJSONField> ||
                 std::is_same_v<F, icd::UnsignedJSONField>
@@ -543,10 +623,21 @@ JSONEncoder::Default::create(const icd::JSONField &f) {
         f
     );
     if (err) return {Default{}, err};
+    const auto *st = states_of(f);
+    if (st == nullptr || st->words.empty() || d.err)
+        return {std::move(d), x::errors::NIL};
+    if (const auto v = number_default(f); v.has_value()) {
+        auto [text, word_err] = default_word(*st, *v, enumerations);
+        if (word_err)
+            d.err = word_err;
+        else
+            d.text = std::move(text);
+    }
     return {std::move(d), x::errors::NIL};
 }
 
 x::errors::Error JSONEncoder::Default::append(std::string &out) {
+    if (this->err) return this->err.wrap("default");
     switch (this->generator) {
         case Generator::NOW:
             this->sample.set(0, x::telem::TimeStamp::now());
@@ -564,8 +655,11 @@ x::errors::Error JSONEncoder::Default::append(std::string &out) {
     return x::errors::NIL;
 }
 
-std::pair<JSONEncoder::Field, x::errors::Error>
-JSONEncoder::Field::create(const icd::JSONField &f, const x::telem::DataType &dt) {
+std::pair<JSONEncoder::Field, x::errors::Error> JSONEncoder::Field::create(
+    const icd::JSONField &f,
+    const x::telem::DataType &dt,
+    const Enumerations &enumerations
+) {
     const auto &b = icd::base(f);
     if (auto err = check_scale(b.scale)) return {Field{}, err};
     Field field;
@@ -575,9 +669,11 @@ JSONEncoder::Field::create(const icd::JSONField &f, const x::telem::DataType &dt
     field.offset = b.offset;
     field.base = static_cast<const icd::BaseField &>(b);
     field.density = dt.is_variable() ? 0 : dt.density();
-    auto [v, variant_err] = read_variant(f, dt);
+    auto [v, variant_err] = read_variant(f, dt, enumerations);
     if (variant_err) return {Field{}, variant_err};
     field.kind = v.kind;
+    const auto *st = states_of(f);
+    field.worded = st != nullptr && !st->words.empty();
     if (!writes(v.kind, dt))
         return {
             Field{},
@@ -635,7 +731,7 @@ x::errors::Error JSONEncoder::Field::append(
         out += text;
         return x::errors::NIL;
     }
-    if (!this->converted) return this->encoder.append(s, i, out);
+    if (!this->converted && !this->worded) return this->encoder.append(s, i, out);
     auto sample = s.at(static_cast<int>(i));
     // A boolean matches and converts as 0 or 1.
     if (s.data_type() == x::telem::BOOLEAN_T) sample = x::telem::BOOLEAN_T.cast(sample);
@@ -646,6 +742,9 @@ x::errors::Error JSONEncoder::Field::append(
     }
     const auto n = x::json::to_number(sample).value();
     const auto v = n.to_float64();
+    // A device that sends words misreads a bare number.
+    if (this->worded)
+        return invalid("no word has the value " + x::json::Number(v).to_string());
     if (!std::isfinite(v)) return invalid(n.to_string() + " is not a JSON number");
     if (this->kind == payload::KIND_INTEGER || this->kind == payload::KIND_UNSIGNED)
         return this->append_integer(n, out);
@@ -722,11 +821,13 @@ JSONEncoder::create(const JSONMessage &message) {
         const auto &b = icd::base(f);
         auto [pointer, ptr_err] = member_pointer(b.pointer);
         if (ptr_err) return fail(ptr_err.wrap("field " + b.name));
-        auto [fallback, def_err] = Default::create(f);
+        auto [fallback, def_err] = Default::create(f, message.enumerations);
         if (def_err) return fail(def_err.wrap("field " + b.name + ": default"));
         x::json::Template::Field tf{.label = "field " + b.name, .pointer = pointer};
         const auto binding = bound.find(b.key);
         if (binding == bound.end()) {
+            if (fallback.err)
+                return fail(fallback.err.wrap("field " + b.name + ": default"));
             if (!fallback.defined())
                 return fail(
                     invalid("field " + b.name + ": needs a channel or a default")
@@ -737,7 +838,11 @@ JSONEncoder::create(const JSONMessage &message) {
             continue;
         }
         const auto i = binding->second;
-        auto [field, err] = Field::create(f, message.bindings[i].data_type);
+        auto [field, err] = Field::create(
+            f,
+            message.bindings[i].data_type,
+            message.enumerations
+        );
         if (err) return fail(err.wrap("field " + b.name));
         field.fallback = std::move(fallback);
         e.fields[i] = std::move(field);

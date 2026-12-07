@@ -9,11 +9,12 @@
 
 import "@/platform/device/Select.css";
 
-import { device } from "@synnaxlabs/client";
+import { device, type resource } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Form } from "@synnaxlabs/lyra/form";
 import type { Icon } from "@synnaxlabs/lyra/icon";
+import type { Input } from "@synnaxlabs/lyra/input";
 import { Access, Device, type Location } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import { type ComponentType, type ReactElement, useState } from "react";
@@ -31,6 +32,8 @@ export interface SelectConnect {
   title: string;
   /** Opens the connect flow. Resolves with the device to select, or null. */
   open: () => Promise<device.Key | null>;
+  /** The type that the connect flow creates. Devices when absent. */
+  resource?: resource.ID;
 }
 
 interface ConnectButtonProps extends SelectConnect {
@@ -64,6 +67,7 @@ export interface SelectListProps extends Pick<
   | "emptyContent"
   | "resourceName"
   | "icon"
+  | "triggerProps"
 > {}
 
 /** Where a select lists and reads devices that live outside the generic table. */
@@ -74,7 +78,10 @@ export interface SelectSource {
   retrieve: RetrieveSelected;
 }
 
-export interface SelectProps extends Pick<Device.SelectSingleProps, "filter"> {
+export interface SelectProps
+  extends
+    Pick<Device.SelectSingleProps, "filter">,
+    Pick<Input.ItemProps, "showLabel" | "showHelpText"> {
   onConfigure: (deviceKey: device.Key) => void;
   emptyContent?: string;
   label?: string;
@@ -82,7 +89,7 @@ export interface SelectProps extends Pick<Device.SelectSingleProps, "filter"> {
   resourceName?: string;
   make: string;
   model?: string;
-  path?: deep.Target<device.Key>;
+  path?: deep.Target<device.Key | undefined>;
   icon: Icon.ReactElement;
   /** How the location of each listed device reads. */
   locationFormat?: Location.Format;
@@ -92,6 +99,10 @@ export interface SelectProps extends Pick<Device.SelectSingleProps, "filter"> {
   onChange?: (key: device.Key, ctx: Form.ContextValue) => void;
   /** Lists and reads the devices from another table. Absent for the generic table. */
   source?: SelectSource;
+  /** How the trigger looks, such as "shadow" in a table cell. */
+  variant?: Input.Variant;
+  /** Hides the status of each device, for devices with no connection to report. */
+  statusHidden?: boolean;
 }
 
 export const Select = ({
@@ -108,9 +119,15 @@ export const Select = ({
   connect,
   onChange,
   source,
+  showLabel,
+  showHelpText,
+  variant,
+  statusHidden,
 }: SelectProps) => {
-  const canConnect = Access.useCreateGranted(device.TYPE_RESOURCE_ID);
-  const handleChange = useHandleChange(onConfigure, source?.retrieve);
+  const canConnect = Access.useCreateGranted(
+    connect?.resource ?? device.TYPE_RESOURCE_ID,
+  );
+  const handleChange = useHandleChange(onConfigure, path, source?.retrieve);
   const [visible, setVisible] = useState(false);
   Form.useFocusHandler(path, () => setVisible(true));
   return (
@@ -118,7 +135,11 @@ export const Select = ({
       className={CSS.B("device-select")}
       grow
       label={label}
+      showLabel={showLabel}
+      showHelpText={showHelpText}
       onChange={(key, ctx) => {
+        // A cleared device has nothing to configure.
+        if (key == null) return;
         handleChange(key, ctx);
         onChange?.(key, ctx);
       }}
@@ -139,6 +160,7 @@ export const Select = ({
           emptyContent,
           resourceName,
           icon,
+          triggerProps: { variant },
         };
         if (source != null) return <source.List {...shared} />;
         return (
@@ -152,6 +174,7 @@ export const Select = ({
             }}
             filter={filterProp}
             locationFormat={locationFormat}
+            statusHidden={statusHidden}
           />
         );
       }}

@@ -106,7 +106,9 @@ func (o *overrides) node(
 	}
 	var state symbol.EnumerationState
 	if len(src.Data.States) > 0 {
-		state, _ = src.Data.States[0].Variant.(symbol.EnumerationState)
+		if s, ok := src.Data.States[0].Variant.(symbol.EnumerationState); ok {
+			state = s
+		}
 	}
 	if state.Enumeration != nil && !o.retrievable(
 		enumeration.Enumeration{Key: *state.Enumeration}.ResourceID(),
@@ -144,11 +146,11 @@ func (o *overrides) node(
 		return cfg, nil
 	}
 	name := src.Name + ": " + labelOr(cfg.Label.Label, schematic)
-	key, err := o.intern(ctx, name, recolored)
+	e, err := o.intern(ctx, name, recolored)
 	if err != nil {
 		return SymbolNodeConfig{}, err
 	}
-	cfg.States[0].Enumeration = &key
+	cfg.States[0].Enumeration = &e.Key
 	return cfg, nil
 }
 
@@ -224,7 +226,7 @@ func (o *overrides) enumerate(
 	if !ok {
 		return symbol.Spec{}, errors.New("a copy draws only an enumeration state")
 	}
-	state.Enumeration = &e
+	state.Enumeration = &e.Key
 	spec.States[0] = symbol.State{Variant: state}
 	return spec, nil
 }

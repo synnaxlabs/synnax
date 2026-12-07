@@ -185,6 +185,12 @@ func (d *delta[K, V]) unstage(key K) {
 	}
 }
 
+// changes reports whether the delta stages a change to key.
+func (d *delta[K, V]) changes(key K) bool {
+	_, ok := d.state[key]
+	return ok
+}
+
 // merge returns the keys holding any of values once the delta applies to committed.
 func (d *delta[K, V]) merge(committed set.Set[K], values []V) []K {
 	in := AnyOf(values)
@@ -310,18 +316,40 @@ func (o *overlay[S, D]) committing() (D, bool) {
 	return o.d, true
 }
 
-// mergeValues returns committed with the delta of scope applied for values. The result
-// is never nil.
-func mergeValues[S Scope, K, V comparable](
+// orderedKeys returns the keys that hold any of values once the delta of scope applies,
+// in the order of values. A key that holds more than one of values comes once, at the
+// first of them. committed appends to keys the keys that hold v in committed state. The
+// result is never nil.
+func orderedKeys[S Scope, K, V comparable](
 	o *overlay[S, *delta[K, V]],
 	scope S,
-	committed set.Set[K],
 	values []V,
+	committed func(keys []K, v V) []K,
 ) []K {
-	if d, ok := o.get(scope); ok {
-		return d.merge(committed, values)
+	keys := make([]K, 0, len(values))
+	seen := make(set.Set[K], len(values))
+	d, staged := o.get(scope)
+	for _, v := range values {
+		from := len(keys)
+		keys = committed(keys, v)
+		held := len(keys)
+		if staged {
+			keys = d.forward[v].appendTo(keys)
+		}
+		n := from
+		for i := from; i < len(keys); i++ {
+			k := keys[i]
+			// The delta decides the values of a key that it changes.
+			if i < held && staged && d.changes(k) || seen.Contains(k) {
+				continue
+			}
+			seen.Add(k)
+			keys[n] = k
+			n++
+		}
+		keys = keys[:n]
 	}
-	return committed.Slice()
+	return keys
 }
 
 // committingKeys returns the keys that the scope in its commit maps to any of values.
@@ -340,6 +368,25 @@ func committingKeys[S Scope, K, V comparable](
 		keys = d.forward[v].appendTo(keys)
 	}
 	return keys
+}
+
+// committingEach returns, at each position of values, the keys that the scope in its
+// commit maps to that value. It returns nil when no scope is committing.
+func committingEach[S Scope, K, V comparable](
+	o *overlay[S, *delta[K, V]],
+	values []V,
+) [][]K {
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	d, ok := o.committing()
+	if !ok {
+		return nil
+	}
+	out := make([][]K, len(values))
+	for i, v := range values {
+		out[i] = d.forward[v].appendTo(out[i])
+	}
+	return out
 }
 
 // holdersSetSize is the number of holders past which holders switches from a slice to

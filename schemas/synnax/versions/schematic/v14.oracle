@@ -23,21 +23,130 @@ import "schemas/x/versions/text/v0"
 
 Key = v0.Key
 
-Node struct extends v13.Node {}
+Node struct extends v13.Node {
+    key     string {
+        @doc value """
+            is the key of the node, unique among the nodes and edges of the schematic.
+        """
+    }
+    z_index int16 = 0 {
+        @doc value """
+            is the level the node draws at. Nodes at 0 and above draw over the edges,
+            group boxes draw at -1, and nodes at -2 and below draw under the edges.
+            Higher values draw above lower values.
+        """
+    }
+    parent
+    locked  bool = false {
+        @doc value """
+            is true when the node stays in place. A locked group box also holds its
+            members in place.
+        """
+    }
+}
 
 Handle = v7.Handle
 
-Edge struct extends v13.Edge {}
+Edge struct extends v13.Edge {
+    key     string {
+        @doc value """
+            is the key of the edge, unique among the nodes and edges of the schematic.
+        """
+    }
+    target
+    z_index int16 = 0 {
+        @doc value """
+            is the stacking rank of the edge among the other edges. Where two edges
+            cross, the edge of higher rank passes over. Between edges of equal rank, the
+            wider edge passes over, then the flatter one.
+        """
+    }
+}
 
 Segment = v9.Segment
 
 SegmentedEdgeConfig struct extends v13.SegmentedEdgeConfig {
-    stroke_color color.Ref? {
+    stroke_color color.Ref?   {
         @doc value "is the stroke color of the edge, a named color or a fixed color."
+    }
+    segments     Segment[]    {
+        @doc value """
+            is a path dragged before bends existed, as orthogonal runs from the source
+            handle to the target handle. It draws only when bends is empty.
+        """
+    }
+    stroke_width
+    bends        spatial.XY[] {
+        @doc value """
+            are the corners of a path a person drew, in order, in schematic space. The
+            legs from each handle to its nearest corner are routed. Empty means the edge
+            follows segments, or the router draws the whole edge when segments is empty
+            too.
+        """
+    }
+    label        EdgeLabel = {} {
+        @doc value "is the text written along the edge."
     }
 }
 
-EdgeConfig union on variant extends v13.EdgeConfig {}
+EdgeLabel struct {
+    text      string = "" {
+        @doc value "is the text of the label. Empty shows no label."
+    }
+    level     text.Level = text.LevelSmall {
+        @doc value "is the typography level, and so the size, of the label text."
+    }
+    positions EdgeLabelPosition[] = [] {
+        @doc value """
+            are the copies of the label that a person placed. Empty places one copy
+            automatically.
+        """
+    }
+
+    @doc value  "is the text written along an edge."
+    @go marshal
+}
+
+EdgeLabelPosition struct {
+    along float64 {
+        @doc value    """
+            is where the copy sits along the edge, from 0 at the source to 1 at the
+            target.
+        """
+        @validate max 1
+        @validate min 0
+    }
+    below bool = false {
+        @doc value """
+            is true when the copy sits below the edge as its text reads, which is the
+            right side of a vertical edge.
+        """
+    }
+
+    @doc value  "is where one copy of an edge's label sits."
+    @go marshal
+}
+
+EdgeConfig union on variant extends v13.EdgeConfig {
+    -secondary
+    connection SegmentedEdgeConfig {
+        @doc value """
+            is the configuration for connection edges, the thin plain lines that join an
+            instrument to the process it measures.
+        """
+    }
+    hose       SegmentedEdgeConfig {
+        @doc value """
+            is the configuration for hose edges, flexible lines that carry fluid.
+        """
+    }
+    capillary  SegmentedEdgeConfig {
+        @doc value """
+            is the configuration for capillary edges, the filled tubes that join a
+            remote seal or thermal bulb to its instrument.
+        """
+    }
+}
 
 FlexAlignment = v9.FlexAlignment
 
@@ -260,10 +369,10 @@ NodeConfig union on variant extends v13.NodeConfig {
         motion_disabled bool = false {
             @doc value "is true when the node draws no motion."
         }
-        on_click_delay  telem.TimeSpan = 0 {
+        on_click_delay  telem.TimeSpan = 0s {
             @doc value    "is the debounce delay applied to clicks."
-            @validate max 2147483647000000
-            @validate min 0
+            @validate max 2147483647ms
+            @validate min 0s
         }
         states          StateBinding[] = [] {
             @doc value "are how the node reads the states of its symbol."
@@ -274,8 +383,20 @@ NodeConfig union on variant extends v13.NodeConfig {
         control         ControlStateConfig? {
             @doc value "is the control state display configuration."
         }
+        mirrored        bool = false {
+            @doc value """
+                is true when the symbol draws flipped across its vertical axis, before
+                its orientation turns it.
+            """
+        }
 
         @doc value "is the configuration for a node that draws a symbol."
+    }
+    group_box {
+        -locked
+        name string = "" {
+            @doc value "is the name of the group. Empty shows the default name."
+        }
     }
     box {
         stroke_color color.Ref? {

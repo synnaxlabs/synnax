@@ -38,8 +38,8 @@ import (
 
 // Options configures the go/entry plugin.
 type Options struct {
-	// FileNamePattern is the basename written for each version package.
-	FileNamePattern string
+	// FilenamePattern is the basename written for each version package.
+	FilenamePattern string
 	// ResourceImportPath is the Go package supplying resource.ID and the resource.Type
 	// constants the generated ResourceID methods use. Its package name must be
 	// resource.
@@ -52,7 +52,7 @@ type Options struct {
 // DefaultOptions returns the default plugin options.
 func DefaultOptions() Options {
 	return Options{
-		FileNamePattern:    "entry.gen.go",
+		FilenamePattern:    "entry.gen.go",
 		ResourceImportPath: "github.com/synnaxlabs/synnax/pkg/service/resource",
 		ResourceType:       "resource.Type",
 	}
@@ -111,7 +111,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		candidates.Remove(path.Dir(f.Path))
 	}
 	for _, dir := range slices.Sorted(maps.Keys(candidates)) {
-		resp.Deletions = append(resp.Deletions, dir+"/"+p.options.FileNamePattern)
+		resp.Deletions = append(resp.Deletions, dir+"/"+p.options.FilenamePattern)
 	}
 	return resp, nil
 }
@@ -163,7 +163,7 @@ func (p *Plugin) versionFile(
 		return plugin.File{}, errors.Wrapf(err, "format entry methods for %s", vkPath)
 	}
 	return plugin.File{
-		Path:    vkPath + "/" + p.options.FileNamePattern,
+		Path:    vkPath + "/" + p.options.FilenamePattern,
 		Content: content,
 	}, nil
 }

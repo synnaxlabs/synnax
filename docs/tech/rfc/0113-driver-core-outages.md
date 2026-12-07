@@ -100,10 +100,27 @@ own checks.
 `spool::Spool` (NEW) is one per Driver, in the state directory
 (`driver/rack/state.h:17-28`), capped at 10 GB by default in the Driver config. A full
 spool refuses new frames and counts them, so each segment stays contiguous. A segment
-holds one forwarder's outage: the cluster key, the channels and subject, and the frames
-as length-prefixed `pb::Frame` (`x/cpp/telem/frame.h:185`). The forwarder spools
-`states->filter(fr, subject)`, the frame the bus publishes, and drops virtual calculated
-channels (`core/pkg/service/channel/writer.go:407-408`).
+holds one forwarder's outage: a header with the cluster key, the subject, and the
+channels with their data types, then the frames as `driver.spool.pb.Frame` records
+without data types, and a close record when its writer closes. A writer starts a new
+segment at 1 GiB, so space frees as segments drain. The spool syncs each second or each
+64 MB. A reader of a closed segment treats any damage as corrupt. At open, the spool
+cuts the damaged tail of a segment without a close record, syncs it, and closes it. The
+cap, a 1 GB free-space floor, the segment size, and both sync limits are Driver config
+settings. The forwarder spools `states->filter(fr, subject)`, the frame the bus
+publishes, and drops virtual calculated channels
+(`core/pkg/service/channel/writer.go:407-408`).
+
+The spool and the outbox (§3.4) share one file format, `journal` (NEW). A file starts
+with a magic for its kind, a format version, flags, a random salt, the sync size and
+largest payload of its writer, and a CRC-32C of the start. A reader refuses a file with
+an unknown flag in the high byte. Each record has a length, a CRC-32C seeded with the
+salt, a type, and a protobuf payload that the Driver owns. A writer syncs to disk each
+second or each sync size (1 MB by default), and refuses a payload over its largest
+payload (4 MiB by default); both are settings. After a crash, a record that is cut off
+or fails its CRC ends the file when it starts in the last sync size plus one largest
+record of the file start, which a crash can leave unsynced, and the writer cuts the rest
+and reports how much it cut. Damage before that fails the open as corrupt.
 
 The spool's own drainer thread sends segments whenever the Core is reachable, so a
 segment survives its task stopping, a config change, a second outage, and a restart. For
@@ -115,6 +132,8 @@ a commit succeeds (RFC 0095 §4.0 and §4.4).
   drainer retries with backoff.
 - **Commit reaches stored data**: The drainer drops the overlap and counts it.
 - **Segment from another cluster**: The drainer deletes and counts it.
+- **Segment fails its checks**: The spool renames it to `<key>.seg.bad`, keeps it, and
+  reports it in a rack status. A read error repeats, so the drainer never skips a frame.
 
 Frames the Core had not read when a Core writer fails are lost, because writes are not
 acked per frame (`client/cpp/framer/writer.cpp:57-60`). The forwarder reports the loss
@@ -123,9 +142,15 @@ with a count of the frames it knows were unsent, a lower bound.
 ### 3.4 Arc statuses and ranges
 
 `outbox::Outbox` (NEW) is a queue of Core calls on disk next to the spool, stored as
-length-prefixed request protos and sent in order by one thread. It holds 10,000 calls.
-Unlike `task::StatusCache` (`driver/task/status_cache.cpp:32-69`), which keeps the
-latest status per task, it keeps every call, so the Core sees what happened.
+request proto records in the journal format (§3.3) and sent in order by one thread. It
+holds 10,000 calls. Unlike `task::StatusCache` (`driver/task/status_cache.cpp:32-69`),
+which keeps the latest status per task, it keeps every call, so the Core sees what
+happened. It lives in `data/outbox` in the state directory. The Linux unit lists
+`synnax-driver/data` in `StateDirectory`, so the service user owns it and root keeps
+`/var/lib/synnax-driver`. A Driver run by root gives each file it creates there to the
+owner of `data`, so the service can open it. When the outbox fails to open, the Driver
+runs without it: the rack status shows the cause and the fix, and Arc tasks that set
+statuses or use ranges fail to start. The Driver config sets its limits in `outage`.
 
 - **`status.set`**: The node stamps the time, queues the call, and never blocks. It
   returns the key of the last resolved set of that name, or an empty string before the
@@ -137,7 +162,9 @@ latest status per task, it keeps every call, so the Core sees what happened.
 The outbox retries after a transient or interrupted Core error (§3.8), since each of its
 calls is safe to send twice. When a create fails validation, it retrieves the key, and a
 range that exists counts as sent. Any other error drops and counts the call. A full
-outbox refuses and counts new calls, except `range.end`.
+outbox refuses and counts new calls. It still takes the first `range.end` of one of the
+last `max_open_ranges` ranges whose create it took, while it holds fewer than
+`max_ends_when_full` such ends.
 
 `SetByKeyOrNameRequest` gains `time`
 (`core/pkg/transport/grpc/status/status.proto:56-60`). A zero time means now, and a set
@@ -156,6 +183,16 @@ Driver go stale during an outage. The Core keeps computing the channel for the C
 RFC 0120 §4.9 amends this section: the Driver pairs inputs through a C++ twin of the
 join node, and running operations keep `main`'s behavior.
 
+The modules run on the control task's streamer thread, before the frame reaches the
+runtime, at the C++ Arc runtime's cost of about 0.37 µs per sample per module. A
+10,000-sample frame holds the thread for about 3.7 ms per module, which delays commands
+to the Arc. SY-6901 cuts that cost. A module whose inputs are not in a frame does not
+run.
+
+When a channel a module uses changes, and on each reconnect, the task gets the modules
+again and swaps them in without a restart of the Arc. A failed reload keeps the old
+ones.
+
 ### 3.6 Reconnect and new minors
 
 After its first run, the rack breaker waits out a transient or interrupted Core error
@@ -172,7 +209,9 @@ the install steps of RFC 0102 §3.5 for a Driver that cannot update itself. This
 RFC 0102 decision 12: a Driver that keeps away from a newer Core cannot misread it.
 Between sequences, the operator restarts the Driver service or pod, it updates at that
 connect (RFC 0102 §3.5), and the new Driver drains the spool and outbox. Both files
-start with a format version, and a Driver reads every version a stable release wrote.
+start with a magic and a format version, and a Driver reads every version a stable
+release wrote. A reader skips an unknown record type only when the type is marked
+skippable.
 
 ### 3.7 Operators during an outage
 

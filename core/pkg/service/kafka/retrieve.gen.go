@@ -12,6 +12,7 @@
 package kafka
 
 import (
+	"context"
 	"slices"
 	"strconv"
 	"uuid"
@@ -42,10 +43,16 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					e.Device = ""
 				}
 			},
-			Retarget: func(e *ReadConfig, to map[device.Key]device.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[device.Key]device.Key,
+			) error {
 				if t, ok := to[e.Device]; ok {
 					e.Device = t
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, icd.Key]{
@@ -57,6 +64,9 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 				var targets []icd.Key
 				for _, v1 := range e.Topics {
 					for _, v2 := range v1.Records {
+						if targets == nil {
+							targets = make([]icd.Key, 0, len(e.Topics))
+						}
 						targets = append(targets, v2.ICD)
 					}
 				}
@@ -82,7 +92,22 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					})
 				}
 			},
-			Retarget: func(e *ReadConfig, to map[icd.Key]icd.Key) {
+			Drop: func(e *ReadConfig, t icd.Key) {
+				for i11 := range e.Topics {
+					e.Topics[i11].Records = slices.DeleteFunc(e.Topics[i11].Records, func(v12 ReadRecord) bool {
+						if v12.ICD == t {
+							return true
+						}
+						return false
+					})
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[icd.Key]icd.Key,
+			) error {
 				for i5 := range e.Topics {
 					for i6 := range e.Topics[i5].Records {
 						if t, ok := to[e.Topics[i5].Records[i6].ICD]; ok {
@@ -90,6 +115,7 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 						}
 					}
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, channel.Key]{
@@ -97,6 +123,7 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      2, // direction write
 			Targets: func(e *ReadConfig) []channel.Key {
 				var targets []channel.Key
 				for _, v1 := range e.Topics {
@@ -104,6 +131,9 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 						for _, v3 := range v2.Messages {
 							for _, v4 := range v3.Bindings {
 								if v4.Channel != 0 {
+									if targets == nil {
+										targets = make([]channel.Key, 0, len(e.Topics))
+									}
 									targets = append(targets, v4.Channel)
 								}
 							}
@@ -139,7 +169,26 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					}
 				}
 			},
-			Retarget: func(e *ReadConfig, to map[channel.Key]channel.Key) {
+			Drop: func(e *ReadConfig, t channel.Key) {
+				for i21 := range e.Topics {
+					for i22 := range e.Topics[i21].Records {
+						for i23 := range e.Topics[i21].Records[i22].Messages {
+							e.Topics[i21].Records[i22].Messages[i23].Bindings = slices.DeleteFunc(e.Topics[i21].Records[i22].Messages[i23].Bindings, func(v24 icd.ReadBinding) bool {
+								if v24.Channel == t {
+									return true
+								}
+								return false
+							})
+						}
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i9 := range e.Topics {
 					for i10 := range e.Topics[i9].Records {
 						for i11 := range e.Topics[i9].Records[i10].Messages {
@@ -151,6 +200,7 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 						}
 					}
 				}
+				return nil
 			},
 		}),
 	}
@@ -176,10 +226,16 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 					e.Device = ""
 				}
 			},
-			Retarget: func(e *WriteConfig, to map[device.Key]device.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *WriteConfig,
+				to map[device.Key]device.Key,
+			) error {
 				if t, ok := to[e.Device]; ok {
 					e.Device = t
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, icd.Key]{
@@ -190,6 +246,9 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 			Targets: func(e *WriteConfig) []icd.Key {
 				var targets []icd.Key
 				for _, v1 := range e.Targets {
+					if targets == nil {
+						targets = make([]icd.Key, 0, len(e.Targets))
+					}
 					targets = append(targets, v1.ICD)
 				}
 				return targets
@@ -210,12 +269,26 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 					return false
 				})
 			},
-			Retarget: func(e *WriteConfig, to map[icd.Key]icd.Key) {
+			Drop: func(e *WriteConfig, t icd.Key) {
+				e.Targets = slices.DeleteFunc(e.Targets, func(v6 WriteTarget) bool {
+					if v6.ICD == t {
+						return true
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *WriteConfig,
+				to map[icd.Key]icd.Key,
+			) error {
 				for i3 := range e.Targets {
 					if t, ok := to[e.Targets[i3].ICD]; ok {
 						e.Targets[i3].ICD = t
 					}
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, channel.Key]{
@@ -223,6 +296,7 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      1, // direction read
 			Targets: func(e *WriteConfig) []channel.Key {
 				var targets []channel.Key
 				for _, v1 := range e.Targets {
@@ -230,6 +304,9 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 						switch v3 := v2.Variant.(type) {
 						case icd.ChannelWriteBinding:
 							if v3.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Targets))
+								}
 								targets = append(targets, v3.Channel)
 							}
 						}
@@ -263,7 +340,25 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 					}
 				}
 			},
-			Retarget: func(e *WriteConfig, to map[channel.Key]channel.Key) {
+			Drop: func(e *WriteConfig, t channel.Key) {
+				for i15 := range e.Targets {
+					e.Targets[i15].Message.Bindings = slices.DeleteFunc(e.Targets[i15].Message.Bindings, func(v16 icd.WriteBinding) bool {
+						switch v17 := v16.Variant.(type) {
+						case icd.ChannelWriteBinding:
+							if v17.Channel == t {
+								return true
+							}
+						}
+						return false
+					})
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *WriteConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i7 := range e.Targets {
 					for i8 := range e.Targets[i7].Message.Bindings {
 						switch v9 := e.Targets[i7].Message.Bindings[i8].Variant.(type) {
@@ -275,51 +370,7 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 						}
 					}
 				}
-			},
-		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, channel.Key]{
-			Name:     "inline.channels.channel",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Targets: func(e *WriteConfig) []channel.Key {
-				var targets []channel.Key
-				if e.Inline != nil {
-					for _, v1 := range e.Inline.Channels {
-						if v1.Channel != 0 {
-							targets = append(targets, v1.Channel)
-						}
-					}
-				}
-				return targets
-			},
-			Locate: func(e *WriteConfig, t channel.Key) []string {
-				if e.Inline != nil {
-					for i4, v5 := range e.Inline.Channels {
-						if v5.Channel == t {
-							return []string{"inline", "channels", strconv.Itoa(i4), "channel"}
-						}
-					}
-				}
 				return nil
-			},
-			Detach: func(e *WriteConfig, t channel.Key) {
-				if e.Inline != nil {
-					for i2 := range e.Inline.Channels {
-						if e.Inline.Channels[i2].Channel == t {
-							e.Inline.Channels[i2].Channel = 0
-						}
-					}
-				}
-			},
-			Retarget: func(e *WriteConfig, to map[channel.Key]channel.Key) {
-				if e.Inline != nil {
-					for i3 := range e.Inline.Channels {
-						if t, ok := to[e.Inline.Channels[i3].Channel]; ok {
-							e.Inline.Channels[i3].Channel = t
-						}
-					}
-				}
 			},
 		}),
 	}

@@ -16,9 +16,14 @@ from uuid import UUID, uuid4
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from synnax import channel as channel_, rack as rack_, secret, status as status_
+from synnax import channel as channel_, rack as rack_, secret, status as status_, tls
 from synnax.resource import ID
-from x import filter, http, telem, validate
+from x import filter, http, net, payload, telem, validate
+
+ORDER_FIELD_NAME: Literal["name"] = "name"
+
+
+OrderField = Literal["name"]
 
 Key: TypeAlias = UUID
 
@@ -30,7 +35,7 @@ class BaseResponse(BaseModel):
         pointer: Is the JSON Pointer to the value in the response body.
     """
 
-    pointer: str
+    pointer: payload.Pointer
 
 
 class Request(BaseModel):
@@ -43,7 +48,7 @@ class Request(BaseModel):
     """
 
     method: http.Method = "POST"
-    path: str = ""
+    path: http.Path = ""
     query: list[http.QueryParam] = Field(default_factory=list)
 
 
@@ -57,28 +62,20 @@ class ReadRequest(BaseModel):
     """
 
     method: http.Method = "GET"
-    path: str = ""
+    path: http.Path = ""
     query: list[http.QueryParam] = Field(default_factory=list)
 
 
-class HTTPSScheme(BaseModel):
-    """Sends requests over TLS."""
+class Order(BaseModel):
+    """Is a sort of servers.
 
-    type: Literal["https"] = "https"
-    certificate_validation_disabled: bool = False
+    Attributes:
+        field: Is the field to sort by. Records with equal values sort in storage order.
+        descending: Sorts from the greatest value to the least.
+    """
 
-
-class HTTPScheme(BaseModel):
-    """Sends requests in plain text."""
-
-    type: Literal["http"] = "http"
-
-
-# Is the URL scheme that the Driver reaches a server with.
-Scheme = Annotated[
-    HTTPSScheme | HTTPScheme,
-    Field(discriminator="type"),
-]
+    field: OrderField
+    descending: bool = False
 
 
 class NoneAuth(BaseModel):
@@ -182,9 +179,11 @@ class Cursor(BaseModel):
 
     Attributes:
         key: Is the key of the server at the position.
+        name: Is the name of the server at the position, when the order sorts by it.
     """
 
     key: Key
+    name: str | None = None
 
 
 class StringResponse(BaseResponse):
@@ -225,10 +224,12 @@ class Write(BaseModel):
     """Binds a request to the channel whose commands send it.
 
     Attributes:
+        key: Uniquely identifies the binding within the server.
         request: Is the request that commands send.
         channel: Is the channel whose commands send the request.
     """
 
+    key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
     request: Request
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
@@ -237,14 +238,16 @@ class Read(BaseModel):
     """Binds a value in the responses of a request to a channel.
 
     Attributes:
+        key: Uniquely identifies the binding within the server.
         request: Is the request whose responses hold the value.
         pointer: Is the JSON Pointer to the value in the response body.
         index: Is the index channel of the channel.
         channel: Is the channel that holds the samples of the value.
     """
 
+    key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
     request: ReadRequest
-    pointer: str = ""
+    pointer: payload.Pointer = ""
     index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
@@ -258,6 +261,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the servers to retrieve. An absent where selects all of them.
         search_term: Keeps the servers that match the term, closest match first.
+        order: Sorts the servers. An absent order returns them in no set order.
         after: Starts the servers strictly past this position in their order.
         limit: Is the most servers to return.
         include_status: Includes the status of each record.
@@ -267,6 +271,7 @@ class RetrieveRequest(BaseModel):
 
     where: Where | None = None
     search_term: str = ""
+    order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_status: bool = False
@@ -286,23 +291,11 @@ class HealthCheck(BaseModel):
     """
 
     method: http.Method = "GET"
-    path: str = ""
+    path: http.Path = ""
     headers: list[http.Header] = Field(default_factory=list)
     query_params: list[http.QueryParam] = Field(default_factory=list)
     body: str = ""
     response: Response | None = None
-
-
-class Configuration(BaseModel):
-    """Holds the server fields that the task forms own.
-
-    Attributes:
-        reads: Bind the values that read tasks poll to channels.
-        writes: Bind the requests that write tasks send to channels.
-    """
-
-    reads: list[Read] = Field(default_factory=list)
-    writes: list[Write] = Field(default_factory=list)
 
 
 class Server(BaseModel):
@@ -312,9 +305,9 @@ class Server(BaseModel):
         key: Uniquely identifies the server.
         rack: Is the key of the rack whose Driver connects to the server.
         name: Is a human-readable name for the server.
-        scheme: Is the URL scheme that the Driver reaches the server with.
-        host: Is the hostname or IP address of the server.
-        port: Is the TCP port. Absent takes the default port of the scheme.
+        transport: Is how the Driver connects to the server: in plain text or over TLS.
+        address: Is the address of the server. An absent port takes 443 over TLS and 80
+            in plain text.
         base_path: Is the path that prefixes the path of every request.
         timeout: Is the timeout of each request.
         max_concurrent_requests: Is the largest number of requests in flight to the
@@ -329,9 +322,10 @@ class Server(BaseModel):
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key = Field(ge=0, le=4294967295)
     name: str = Field(min_length=1)
-    scheme: Scheme = Field(default_factory=lambda: HTTPSScheme(type="https"))
-    host: str = Field(min_length=1)
-    port: int | None = Field(default=None, ge=1, le=65535)
+    transport: tls.Transport = Field(
+        default_factory=lambda: tls.TLSTransport(type="tls")
+    )
+    address: net.Address
     base_path: str = ""
     timeout: telem.TimeSpan = Field(
         default=telem.TimeSpan(1000000000), ge=10000000, le=3600000000000
@@ -339,12 +333,16 @@ class Server(BaseModel):
     max_concurrent_requests: int = Field(default=6, ge=1, le=64)
     auth: Auth = Field(default_factory=lambda: NoneAuth(type="none"))
     health_check: HealthCheck = Field(default_factory=lambda: HealthCheck())
-    reads: Annotated[list[Read], AfterValidator(validate.unique("channel"))] = Field(
-        default_factory=list
-    )
-    writes: Annotated[list[Write], AfterValidator(validate.unique("channel"))] = Field(
-        default_factory=list
-    )
+    reads: Annotated[
+        list[Read],
+        AfterValidator(validate.unique("channel")),
+        AfterValidator(validate.unique("key")),
+    ] = Field(default_factory=list)
+    writes: Annotated[
+        list[Write],
+        AfterValidator(validate.unique("channel")),
+        AfterValidator(validate.unique("key")),
+    ] = Field(default_factory=list)
     status: Status | None = None
 
     @_override
@@ -352,66 +350,17 @@ class Server(BaseModel):
         return hash(self.key)
 
 
-class Identity(BaseModel):
-    """Holds the server fields that the connect form owns.
-
-    Attributes:
-        rack: Is the key of the rack whose Driver connects to the server.
-        name: Is a human-readable name for the server.
-        scheme: Is the URL scheme that the Driver reaches the server with.
-        host: Is the hostname or IP address of the server.
-        port: Is the TCP port. Absent takes the default port of the scheme.
-        base_path: Is the path that prefixes the path of every request.
-        timeout: Is the timeout of each request.
-        max_concurrent_requests: Is the largest number of requests in flight to the
-            server.
-        auth: Holds the credentials that the Driver sends with each request.
-        health_check: Is the request that the Driver checks the server with.
-    """
-
-    rack: rack_.Key = Field(gt=0, le=4294967295)
-    name: str = Field(min_length=1)
-    scheme: Scheme = Field(default_factory=lambda: HTTPSScheme(type="https"))
-    host: str = Field(min_length=1)
-    port: int | None = Field(default=None, ge=1, le=65535)
-    base_path: str = ""
-    timeout: telem.TimeSpan = Field(
-        default=telem.TimeSpan(1000000000), ge=10000000, le=3600000000000
-    )
-    max_concurrent_requests: int = Field(default=6, ge=1, le=64)
-    auth: Auth = Field(default_factory=lambda: NoneAuth(type="none"))
-    health_check: HealthCheck = Field(default_factory=lambda: HealthCheck())
-
-
 class RetrieveResponse(BaseModel):
     """Holds the servers a RetrieveRequest selects.
 
     Attributes:
         servers: Are the servers the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     servers: list[Server] = Field(default_factory=list)
-
-
-class IdentityUpdate(Identity):
-    """Writes the fields of the server that the connect form owns."""
-
-    group: Literal["identity"] = "identity"
-
-
-class ConfigurationUpdate(Configuration):
-    """Replaces the bindings of the server. A client sends the whole group, because a
-    field it leaves out is cleared.
-    """
-
-    group: Literal["configuration"] = "configuration"
-
-
-# Is a write to one field group of a server.
-Update = Annotated[
-    IdentityUpdate | ConfigurationUpdate,
-    Field(discriminator="group"),
-]
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

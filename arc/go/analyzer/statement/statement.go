@@ -124,9 +124,7 @@ func inferVarKind(ctx context.Context[parser.IVariableDeclarationContext]) {
 			return
 		}
 		if bound, _ := rhsBindsChannel(ctx, expr); bound {
-			ctx.Diagnostics.Add(
-				codes.StatefulVariable.Atf(ctx.AST, statefulChannelInitMsg),
-			)
+			rejectStatefulChannelInit(ctx.Diagnostics, ctx.AST.StatefulVariable())
 			return
 		}
 		flow.AnalyzeSingleExpression(ctx.Child(expr))
@@ -222,11 +220,19 @@ func CheckStatefulInitializers[T antlr.ParserRuleContext](ctx context.Context[T]
 			continue
 		}
 		if decl, ok := expr.GetParent().(parser.IStatefulVariableContext); ok {
-			ctx.Diagnostics.Add(
-				codes.StatefulVariable.Atf(decl, statefulChannelInitMsg),
-			)
+			rejectStatefulChannelInit(ctx.Diagnostics, decl)
 		}
 	}
+}
+
+func rejectStatefulChannelInit(
+	d *diagnostics.Diagnostics,
+	decl parser.IStatefulVariableContext,
+) {
+	d.Add(codes.StatefulVariable.Atf(decl, statefulChannelInitMsg).WithEdits(
+		"Change to `:=`",
+		formatter.ReplaceToken(decl.STATE_DECLARE().GetSymbol(), ":="),
+	))
 }
 
 // PromoteChannelReadLocals retypes a computed `:=` local as reactive when its
@@ -957,6 +963,25 @@ func analyzeContinueStatement(ctx context.Context[parser.IContinueStatementConte
 	}
 }
 
+// typeSource returns the source text of t, with the default type for a literal. It
+// returns false for a type that has no source text.
+func typeSource(t types.Type) (string, bool) {
+	prefix := ""
+	if t.Kind == types.KindSeries && t.Elem != nil {
+		prefix, t = "series ", *t.Elem
+	}
+	unit := t.Unit
+	t = defaultLiteralType(t)
+	t.Unit = unit
+	if t.Kind == types.KindVariable || t.Unit != nil && t.Unit.Name == "" {
+		return "", false
+	}
+	if !t.IsNumeric() && t.Kind != types.KindBool && t.Kind != types.KindString {
+		return "", false
+	}
+	return prefix + t.String(), true
+}
+
 func analyzeReturnStatement(ctx context.Context[parser.IReturnStatementContext]) {
 	enclosingScope, err := ctx.Scope.ClosestAncestorOfKind(symbol.KindFunction)
 	if err != nil {
@@ -984,10 +1009,20 @@ func analyzeReturnStatement(ctx context.Context[parser.IReturnStatementContext])
 		// Check for void function first - this error applies even in type inference
 		// mode
 		if !expectedReturnType.IsValid() && !ctx.InTypeInferenceMode {
-			ctx.Diagnostics.Add(codes.ReturnValue.Atf(
+			d := codes.ReturnValue.Atf(
 				ctx.AST,
 				"cannot return a value from a function with no return type",
-			))
+			).WithEdits("Remove value", formatter.Replace(ctx.AST, "return"))
+			fn, ok := enclosingScope.AST.(parser.IFunctionDeclarationContext)
+			if ok && fn.OutputType() == nil {
+				if source, ok := typeSource(actualReturnType); ok {
+					d = d.WithEdits(
+						"Add return type `"+source+"`",
+						formatter.InsertBefore(fn.Block(), source+" "),
+					)
+				}
+			}
+			ctx.Diagnostics.Add(d)
 			return
 		}
 
@@ -1370,11 +1405,11 @@ func analyzeSeriesCompoundAssignment(
 		return
 	}
 
-	if exprType.Kind == types.KindVariable || elemType.Kind == types.KindVariable {
-		valueType := exprType
-		if exprType.Kind == types.KindSeries {
-			valueType = *exprType.Elem
-		}
+	valueType := exprType
+	if exprType.Kind == types.KindSeries {
+		valueType = *exprType.Elem
+	}
+	if valueType.Kind == types.KindVariable || elemType.Kind == types.KindVariable {
 		if err := atypes.Check(ctx.Constraints, elemType, valueType, ctx.AST,
 			"series compound assignment type compatibility"); err != nil {
 			ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
@@ -1550,6 +1585,13 @@ func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 	varScope, err := ctx.ResolveName(target)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
+		return
+	}
+
+	if target.Tail != "" && varScope.Kind != symbol.KindChannel {
+		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(
+			ctx.AST, "cannot assign to module member '%s'", name,
+		))
 		return
 	}
 
@@ -1840,6 +1882,8 @@ func defaultLiteralType(t types.Type) types.Type {
 		types.KindF32, types.KindF64, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
 		types.KindVarRef, types.KindBool:
+	default:
+		panic("unknown type kind " + t.Constraint.Kind.String())
 	}
 	return t
 }
@@ -1966,6 +2010,8 @@ func getTypeBits(t types.Type) int {
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
 		types.KindBool:
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
 	return 0
 }
@@ -1991,6 +2037,8 @@ func resolveTypeVariableWithContext(
 		types.KindF32, types.KindF64, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
 		types.KindVarRef, types.KindBool:
+	default:
+		panic("unknown type kind " + tv.Constraint.Kind.String())
 	}
 	return tv
 }

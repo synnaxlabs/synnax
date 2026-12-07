@@ -44,13 +44,10 @@ ReadField struct {
         """
     }
     channel     channel.Key = 0 {
-        @doc value     "is the Synnax channel the extracted value is written to."
-        @ref kind      use
-        @ref on_delete restrict
+        @doc value "is the Synnax channel the extracted value is written to."
     }
-    pointer     string = "" {
-        @doc value   "is the JSON Pointer to the value within the response body."
-        @go validate pattern "^(/([^~/]|~[01])*)*$" "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1"
+    pointer     payload.Pointer = "" {
+        @doc value "is the JSON Pointer to the value within the response body."
     }
     data_type   telem.DataType = "float64" {
         @doc value "is the data type of the extracted value."
@@ -84,9 +81,8 @@ ReadEndpoint struct {
     method       http.Method = get {
         @doc value "is the HTTP method used to poll the endpoint."
     }
-    path         string = "" {
-        @doc value   "is the URL path appended to the device's base URL."
-        @go validate pattern "^[^?#[:space:]]*$" "Path must not hold a query, a fragment, or whitespace"
+    path         http.Path = "" {
+        @doc value "is the URL path appended to the device's base URL."
     }
     headers      http.Header[]     {
         @doc value "contains additional headers merged into the request."
@@ -119,12 +115,9 @@ ReadConfig struct extends task.PersistConfig {
         @ref kind      use
         @ref on_delete restrict
     }
-    rate             telem.Rate = 1 {
-        @doc value       "is the polling rate applied to all endpoints, in Hertz."
-        @ts type         "number"
-        @validate finite
-        @validate gt     0
-        @validate max    10000
+    rate             telem.Rate = 1Hz {
+        @doc value "is the polling rate applied to all endpoints, in Hertz."
+        @ts type   "number"
     }
     endpoints        ReadEndpoint[] {
         @doc value "contains the endpoints to poll."
@@ -160,21 +153,18 @@ ReadConfig struct extends task.PersistConfig {
 }
 
 ChannelField struct {
-    pointer     string = "" {
-        @doc value   """
+    pointer     payload.Pointer = "" {
+        @doc value """
             is the JSON Pointer where the channel value is placed in the body. An empty
             pointer sends the bare value as the entire body, in which case the endpoint
             may not declare any additional fields.
         """
-        @go validate pattern "^(/([^~/]|~[01])*)*$" "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1"
     }
     json_type   payload.JSONType = number {
         @doc value "is the JSON type the channel value is serialized as."
     }
     channel     channel.Key = 0 {
-        @doc value     "is the Synnax command channel that triggers the request."
-        @ref kind      use
-        @ref on_delete restrict
+        @doc value "is the Synnax command channel that triggers the request."
     }
     name        string = "" {
         @doc value "is the human-readable name of the command channel."
@@ -208,9 +198,8 @@ BaseWriteField struct {
         @doc value "uniquely identifies the field within the endpoint."
         @key
     }
-    pointer string = "" {
-        @doc value   "is the JSON Pointer where the value is placed in the body."
-        @go validate pattern "^(/([^~/]|~[01])*)*$" "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1"
+    pointer payload.Pointer = "" {
+        @doc value "is the JSON Pointer where the value is placed in the body."
     }
 
     @cpp omit
@@ -265,9 +254,8 @@ WriteEndpoint struct {
     method       http.Method = post {
         @doc value "is the HTTP method used to send the request."
     }
-    path         string = "" {
-        @doc value   "is the URL path appended to the device's base URL."
-        @go validate pattern "^[^?#[:space:]]*$" "Path must not hold a query, a fragment, or whitespace"
+    path         http.Path = "" {
+        @doc value "is the URL path appended to the device's base URL."
     }
     headers      http.Header[]     {
         @doc value "contains additional headers merged into the request."

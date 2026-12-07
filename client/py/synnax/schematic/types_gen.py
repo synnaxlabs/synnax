@@ -28,11 +28,12 @@ from synnax.schematic import symbol
 from x import (
     border,
     color as color__,
+    control as control_,
     filter,
     notation as notation_,
     spatial,
     telem,
-    text,
+    text as text_,
 )
 from x.filter import shorthand
 
@@ -127,7 +128,7 @@ class LabelConfig(BaseModel):
     """
 
     label: str = ""
-    level: text.Level = "h5"
+    level: text_.Level = "h5"
     orientation: spatial.Location = "top"
     direction: spatial.Direction = "x"
     max_inline_size: int = Field(default=150, ge=1, le=65535)
@@ -147,7 +148,7 @@ class ControlStateConfig(BaseModel):
             symbol.
     """
 
-    authority: int | None = Field(default=None, ge=0, le=255)
+    authority: control_.Authority | None = Field(default=None, ge=0, le=255)
     hidden: bool = False
     chip_hidden: bool = False
     indicator_hidden: bool = False
@@ -232,11 +233,25 @@ class CommandBinding(BaseModel):
     channel: channel_.Key = Field(ge=0, le=4294967295)
 
 
+class EdgeLabelPosition(BaseModel):
+    """Is where one copy of an edge's label sits.
+
+    Attributes:
+        along: Is where the copy sits along the edge, from 0 at the source to 1 at the
+            target.
+        below: Is true when the copy sits below the edge as its text reads, which is the
+            right side of a vertical edge.
+    """
+
+    along: float = Field(ge=0, le=1, allow_inf_nan=False)
+    below: bool = False
+
+
 class Order(BaseModel):
     """Is a sort of schematics.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -325,21 +340,6 @@ class Cursor(BaseModel):
     name: str | None = None
 
 
-class SegmentedEdgeConfig(BaseModel):
-    """Is the configuration shared by every segmented edge variant.
-
-    Attributes:
-        stroke_color: Is the stroke color of the edge, a named color or a fixed color.
-        segments: Is the ordered list of orthogonal runs that trace the connector path
-            from the source handle to the target handle.
-        stroke_width: Is the stroke width of the edge in pixels.
-    """
-
-    stroke_color: color_.Ref | None = None
-    segments: list[Segment] = Field(default_factory=list)
-    stroke_width: int = Field(default=2, ge=1, le=20)
-
-
 class LabeledConfig(BaseModel):
     """Is the base configuration for any symbol that carries a label.
 
@@ -384,7 +384,22 @@ class ScaleIndicatorConfig(NumericTelemConfig, StalenessConfig):
     scale_hidden: bool = False
     side: spatial.OuterLocation = "right"
     caret_side: spatial.OuterLocation = "right"
-    level: text.Level = "small"
+    level: text_.Level = "small"
+
+
+class EdgeLabel(BaseModel):
+    """Is the text written along an edge.
+
+    Attributes:
+        text: Is the text of the label. Empty shows no label.
+        level: Is the typography level, and so the size, of the label text.
+        positions: Are the copies of the label that a person placed. Empty places one
+            copy automatically.
+    """
+
+    text: str = ""
+    level: text_.Level = "small"
+    positions: list[EdgeLabelPosition] = Field(default_factory=list)
 
 
 class StateBinding(FormatConfig):
@@ -413,7 +428,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the schematics to retrieve. An absent where selects all of them.
         search_term: Keeps the schematics that match the term, closest match first.
-        order: Sorts the schematics. An absent order sorts them by key.
+        order: Sorts the schematics. An absent order returns them in no set order.
         after: Starts the schematics strictly past this position in their order.
         limit: Is the most schematics to return.
     """
@@ -427,60 +442,26 @@ class RetrieveRequest(BaseModel):
     limit: int | None = Field(default=None, ge=0, le=4294967295)
 
 
-class PipeEdgeConfig(SegmentedEdgeConfig):
-    """Is the configuration for pipe edges."""
+class SegmentedEdgeConfig(BaseModel):
+    """Is the configuration shared by every segmented edge variant.
 
-    variant: Literal["pipe"] = "pipe"
+    Attributes:
+        stroke_color: Is the stroke color of the edge, a named color or a fixed color.
+        segments: Is a path dragged before bends existed, as orthogonal runs from the
+            source handle to the target handle. It draws only when bends is empty.
+        stroke_width: Is the stroke width of the edge in pixels.
+        bends: Are the corners of a path a person drew, in order, in schematic space.
+            The legs from each handle to its nearest corner are routed. Empty means the
+            edge follows segments, or the router draws the whole edge when segments is
+            empty too.
+        label: Is the text written along the edge.
+    """
 
-
-class ElectricEdgeConfig(SegmentedEdgeConfig):
-    """Is the configuration for electrical edges."""
-
-    variant: Literal["electric"] = "electric"
-
-
-class SecondaryEdgeConfig(SegmentedEdgeConfig):
-    """Is the configuration for secondary edges."""
-
-    variant: Literal["secondary"] = "secondary"
-
-
-class JacketedEdgeConfig(SegmentedEdgeConfig):
-    """Is the configuration for jacketed edges."""
-
-    variant: Literal["jacketed"] = "jacketed"
-
-
-class HydraulicEdgeConfig(SegmentedEdgeConfig):
-    """Is the configuration for hydraulic edges."""
-
-    variant: Literal["hydraulic"] = "hydraulic"
-
-
-class PneumaticEdgeConfig(SegmentedEdgeConfig):
-    """Is the configuration for pneumatic edges."""
-
-    variant: Literal["pneumatic"] = "pneumatic"
-
-
-class DataEdgeConfig(SegmentedEdgeConfig):
-    """Is the configuration for data edges."""
-
-    variant: Literal["data"] = "data"
-
-
-# Is the configuration of one edge. The variant selects the visual style of the
-# connection.
-EdgeConfig = Annotated[
-    PipeEdgeConfig
-    | ElectricEdgeConfig
-    | SecondaryEdgeConfig
-    | JacketedEdgeConfig
-    | HydraulicEdgeConfig
-    | PneumaticEdgeConfig
-    | DataEdgeConfig,
-    Field(discriminator="variant"),
-]
+    stroke_color: color_.Ref | None = None
+    segments: list[Segment] = Field(default_factory=list)
+    stroke_width: int = Field(default=2, ge=1, le=20)
+    bends: list[spatial.XY] = Field(default_factory=list)
+    label: EdgeLabel = Field(default_factory=lambda: EdgeLabel())
 
 
 class BoxNodeConfig(LabeledConfig):
@@ -534,7 +515,7 @@ class GaugeNodeConfig(LabeledConfig, NumericTelemConfig, StalenessConfig):
         default_factory=lambda: spatial.LocationXY(x="left", y="center")
     )
     units: str = ""
-    level: text.Level = "h5"
+    level: text_.Level = "h5"
 
 
 class InputNodeConfig(LabeledConfig, StalenessConfig):
@@ -657,7 +638,7 @@ class StringDisplayNodeConfig(LabeledConfig, StalenessConfig):
     tooltip: list[str] = Field(default_factory=list)
     inline_size: int = Field(default=100, ge=1, le=65535)
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    level: text.Level = "h4"
+    level: text_.Level = "h4"
 
 
 class TextBoxNodeConfig(LabeledConfig):
@@ -668,7 +649,7 @@ class TextBoxNodeConfig(LabeledConfig):
     inline_size: int = Field(default=75, ge=1, le=65535)
     align: FlexAlignment = "center"
     auto_fit_disabled: bool = False
-    level: text.Level = "p"
+    level: text_.Level = "p"
     value: str = ""
 
 
@@ -684,7 +665,7 @@ class ValueNodeConfig(LabeledConfig, NumericTelemConfig, StalenessConfig):
     redline: color__.Scale = Field(default_factory=lambda: color__.Scale())
     units: str = ""
     inline_size: int = Field(default=70, ge=1, le=65535)
-    level: text.Level = "h4"
+    level: text_.Level = "h4"
     location: spatial.LocationXY = Field(
         default_factory=lambda: spatial.LocationXY(x="left", y="center")
     )
@@ -722,7 +703,7 @@ class TankNodeConfig(LabeledConfig):
     units: str = ""
     level_hidden: bool = False
     caret_side: spatial.OuterLocation = "right"
-    level: text.Level = "small"
+    level: text_.Level = "small"
     position: spatial.XY = Field(default_factory=lambda: spatial.XY(x=0, y=0))
     stroke_color: color_.Ref | None = None
     fill_color: color_.Ref | None = None
@@ -741,7 +722,7 @@ class GroupBoxNodeConfig(BaseModel):
     """
 
     variant: Literal["group_box"] = "group_box"
-    locked: bool = False
+    name: str = ""
 
 
 class SymbolNodeConfig(LabeledConfig, ScaledConfig, StalenessConfig):
@@ -758,6 +739,7 @@ class SymbolNodeConfig(LabeledConfig, ScaledConfig, StalenessConfig):
     states: list[StateBinding] = Field(default_factory=list)
     commands: list[CommandBinding] = Field(default_factory=list)
     control: ControlStateConfig | None = None
+    mirrored: bool = False
 
 
 # Is the configuration of one node. The variant selects the symbol rendered for
@@ -786,34 +768,94 @@ NodeConfig = Annotated[
 ]
 
 
-class Edge(BaseModel):
-    """Is a connection between two nodes in the schematic.
+class PipeEdgeConfig(SegmentedEdgeConfig):
+    """Is the configuration for pipe edges."""
 
-    Attributes:
-        key: Is the unique edge identifier within the schematic.
-        source: Is the source endpoint of the edge.
-        target: Is the target endpoint of the edge.
-        config: Is the style of the connection and the path it traces.
+    variant: Literal["pipe"] = "pipe"
+
+
+class ElectricEdgeConfig(SegmentedEdgeConfig):
+    """Is the configuration for electrical edges."""
+
+    variant: Literal["electric"] = "electric"
+
+
+class JacketedEdgeConfig(SegmentedEdgeConfig):
+    """Is the configuration for jacketed edges."""
+
+    variant: Literal["jacketed"] = "jacketed"
+
+
+class HydraulicEdgeConfig(SegmentedEdgeConfig):
+    """Is the configuration for hydraulic edges."""
+
+    variant: Literal["hydraulic"] = "hydraulic"
+
+
+class PneumaticEdgeConfig(SegmentedEdgeConfig):
+    """Is the configuration for pneumatic edges."""
+
+    variant: Literal["pneumatic"] = "pneumatic"
+
+
+class DataEdgeConfig(SegmentedEdgeConfig):
+    """Is the configuration for data edges."""
+
+    variant: Literal["data"] = "data"
+
+
+class ConnectionEdgeConfig(SegmentedEdgeConfig):
+    """Is the configuration for connection edges, the thin plain lines that join an
+    instrument to the process it measures.
     """
 
-    key: str
-    source: Handle
-    target: Handle
-    config: EdgeConfig
+    variant: Literal["connection"] = "connection"
+
+
+class HoseEdgeConfig(SegmentedEdgeConfig):
+    """Is the configuration for hose edges, flexible lines that carry fluid."""
+
+    variant: Literal["hose"] = "hose"
+
+
+class CapillaryEdgeConfig(SegmentedEdgeConfig):
+    """Is the configuration for capillary edges, the filled tubes that join a remote
+    seal or thermal bulb to its instrument.
+    """
+
+    variant: Literal["capillary"] = "capillary"
+
+
+# Is the configuration of one edge. The variant selects the visual style of the
+# connection.
+EdgeConfig = Annotated[
+    PipeEdgeConfig
+    | ElectricEdgeConfig
+    | JacketedEdgeConfig
+    | HydraulicEdgeConfig
+    | PneumaticEdgeConfig
+    | DataEdgeConfig
+    | ConnectionEdgeConfig
+    | HoseEdgeConfig
+    | CapillaryEdgeConfig,
+    Field(discriminator="variant"),
+]
 
 
 class Node(BaseModel):
     """Is a diagram node representing a symbol in the schematic.
 
     Attributes:
-        key: Is the unique node identifier within the schematic.
+        key: Is the key of the node, unique among the nodes and edges of the schematic.
         position: Is the top-left position of the node.
-        z_index: Is the stacking order of the node within the schematic. Higher values
-            render above lower values. Set by the user via send-to-back / bring-to-front
-            actions.
+        z_index: Is the level the node draws at. Nodes at 0 and above draw over the
+            edges, group boxes draw at -1, and nodes at -2 and below draw under the
+            edges. Higher values draw above lower values.
         config: Is the symbol the node draws and its settings.
         parent: Is the key of the group box node that contains the node. Absent when the
             node is at the top level.
+        locked: Is true when the node stays in place. A locked group box also holds its
+            members in place.
     """
 
     key: str
@@ -821,6 +863,27 @@ class Node(BaseModel):
     z_index: int = Field(default=0, ge=-32768, le=32767)
     config: NodeConfig
     parent: str | None = None
+    locked: bool = False
+
+
+class Edge(BaseModel):
+    """Is a connection between two nodes in the schematic.
+
+    Attributes:
+        key: Is the key of the edge, unique among the nodes and edges of the schematic.
+        source: Is the source endpoint of the edge.
+        target: Is the target endpoint of the edge.
+        z_index: Is the stacking rank of the edge among the other edges. Where two edges
+            cross, the edge of higher rank passes over. Between edges of equal rank, the
+            wider edge passes over, then the flatter one.
+        config: Is the style of the connection and the path it traces.
+    """
+
+    key: str
+    source: Handle
+    target: Handle
+    z_index: int = Field(default=0, ge=-32768, le=32767)
+    config: EdgeConfig
 
 
 class Schematic(BaseModel):
@@ -854,9 +917,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         schematics: Are the schematics the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     schematics: list[Schematic] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

@@ -59,10 +59,10 @@ const PermissionsFallback = ({
   retry,
   ...props
 }: Access.PermissionsFallbackProps): ReactElement => {
-  const logout = Core.useLogout();
+  const logOut = Core.useLogOut();
   return (
     <Errors.Fallback {...props}>
-      <Button.Button variant="outlined" onClick={logout}>
+      <Button.Button variant="outlined" onClick={logOut}>
         <Icon.Logout />
         Log out
       </Button.Button>
@@ -142,7 +142,7 @@ const Splash = ({ status }: SplashProps): ReactElement => {
 
 const Trouble = (): ReactElement => {
   const activeKey = Session.Core.useSelectSelectedKey();
-  const logout = Core.useLogout();
+  const logOut = Core.useLogOut();
   const openConnect = Core.useConnectModal();
   // a pinned dev Console logs in to its pinned Core, which would undo an edit
   const editable =
@@ -166,7 +166,7 @@ const Trouble = (): ReactElement => {
               Edit connection
             </Button.Button>
           )}
-          <Button.Button variant="outlined" grow justify="center" onClick={logout}>
+          <Button.Button variant="outlined" grow justify="center" onClick={logOut}>
             <Icon.Logout />
             Log out
           </Button.Button>

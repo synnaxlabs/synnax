@@ -41,7 +41,7 @@ func dirKey(id uint64) []byte {
 // open makes.
 type dirEngine struct {
 	layer *storage.Layer
-	stop  func() error
+	close func() error
 }
 
 func openDirLayer(
@@ -68,7 +68,11 @@ func openDirEngine(dirname string) func(context.Context, xfs.FS) (crash.Engine, 
 		if err != nil {
 			return nil, err
 		}
-		return &dirEngine{layer: layer, stop: GoRun(ctx, layer.Run)}, nil
+		stop := GoRun(ctx, layer.Run)
+		return &dirEngine{
+			layer: layer,
+			close: func() error { return errors.Join(stop(), layer.Close(ctx)) },
+		}, nil
 	}
 }
 
@@ -99,7 +103,7 @@ func (e *dirEngine) Recovered(context.Context) ([]crash.Record, error) {
 	return records, errors.Join(iter.Error(), iter.Close())
 }
 
-func (e *dirEngine) Close() error { return errors.Join(e.stop(), e.layer.Close()) }
+func (e *dirEngine) Close() error { return e.close() }
 
 var _ = Describe("Storage directory check", func() {
 	DescribeTable("Should keep the stores of a new storage directory after a crash "+
@@ -110,7 +114,7 @@ var _ = Describe("Storage directory check", func() {
 			stop := GoRun(ctx, layer.Run)
 			Expect(layer.KV.Set(ctx, dirKey(1), []byte{7})).To(Succeed())
 			image := MustSucceed(disk.Crash(fault.CrashConfig{}))
-			Expect(errors.Join(stop(), layer.Close())).To(Succeed())
+			Expect(errors.Join(stop(), layer.Close(ctx))).To(Succeed())
 			dirs := []string{
 				dirname,
 				path.Join(dirname, "kv"),
@@ -123,7 +127,7 @@ var _ = Describe("Storage directory check", func() {
 			stop = GoRun(ctx, layer.Run)
 			value, closer := MustSucceed2(layer.KV.Get(dirKey(1)))
 			Expect(value).To(Equal([]byte{7}))
-			Expect(errors.Join(closer.Close(), stop(), layer.Close())).To(Succeed())
+			Expect(errors.Join(closer.Close(), stop(), layer.Close(ctx))).To(Succeed())
 		},
 		Entry("in the root of the disk", "data"),
 		Entry("with a new parent", "parent/data"),

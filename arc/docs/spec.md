@@ -307,6 +307,39 @@ chars := len(msg) // 5 (i64)
 current := now() // current timestamp (i64 ns)
 ```
 
+### Stopping the task
+
+`program.exit(message="", variant="")` stops the task that runs the program. It is a
+member of the `program` module, so it needs `import program`. It is a flow sink: it is
+valid in a top-level flow, a stage, and a sequence step, but not in a function body.
+
+```arc
+import program
+
+burn_done => program.exit(message="Burn complete")
+pressure > 900 => program.exit(message="Over pressure", variant="error")
+
+sequence main {
+    stage burn {
+        burn_timer => next
+    }
+    program.exit(message="Sequence complete")
+}
+```
+
+**Rules**:
+
+- The stop acts like a stop from the Console. The writes of the cycle that calls
+  `program.exit` reach readers first, then the task releases control of its channels.
+- `message` and `variant` set the final task status. The default is a `success` status
+  with the message "Stopped task". `variant` is one of `success`, `info`, `warning`,
+  `error`, `loading`, or `disabled`; the compiler rejects any other literal.
+- Use `=>` to stop on a truthy value only. `->` stops on every value, `false` and `0`
+  included.
+- The first `program.exit` of a cycle sets the status. Later calls in the same cycle do
+  nothing.
+- Calculated channels do not have the `program` module.
+
 ## NaN and infinity
 
 A float can hold NaN or infinity. NaN fails every comparison except `!=`, so `x != x` is
@@ -338,6 +371,13 @@ sequence main {
     }
 }
 ```
+
+## Absolute value
+
+`math.abs(x)` returns the absolute value of `x` in the type of `x`. It takes any numeric
+type. An unsigned value does not change. The minimum of a signed integer type wraps and
+stays negative, so `math.abs` of an `i8` -128 is -128. A series argument is a compile
+error. In a flow it takes its value in the parentheses, as in `math.abs(x - y) -> z`.
 
 ## Functions
 
@@ -472,7 +512,8 @@ func threshold() {value f64} (above f64, below f64) {
 
 ### Stateful variables
 
-Functions can declare **stateful variables** using `$=` that persist across invocations:
+Functions can declare **stateful variables** using `$=` that persist across invocations.
+They reset each time the stage, sequence, or step that calls the function starts:
 
 ```arc
 func counter() i64 {
@@ -674,7 +715,8 @@ sequence main {
     }
 
     stage complete {
-        // terminal stage
+        igniter_cmd = false
+        true => next // completes main
     }
 }
 
@@ -687,42 +729,51 @@ sequence abort {
 
 ### Definition order and `next`
 
-The `next` keyword resolves to the next stage in definition order:
+The `next` keyword resolves to the next step in definition order. In the last step of a
+sequence, it completes the sequence (see [Step completion](#step-completion)):
 
 ```arc
-stage step1 {
-    true => next
-} // next = step2
-stage step2 {
-    true => next
-} // next = step3
-stage step3 {} // terminal (no outgoing transitions)
+sequence main {
+    stage step1 {
+        true => next
+    } // next = step2
+    stage step2 {
+        true => next
+    } // next = step3
+    stage step3 {
+        done => next
+    } // completes the sequence
+}
 ```
 
 **Rules**:
 
-- `next` is only valid within a stage (not in top-level flow statements)
-- Using `next` on the last stage in a sequence is a compile-time error
+- `next` is only valid within a sequence (not in top-level flow statements)
+- Because `next` follows definition order, moving a stage to the end of its sequence
+  changes its `next` from "go to the next stage" to "complete the sequence"
 
 ### Transition targets
 
-- `=> next` — Go to the next stage in definition order
+- `=> next` — Go to the next stage in definition order, or complete the sequence from
+  its last stage or step
 - `=> stage_name` — Jump to any stage in the same sequence
 - `=> sequence_name` — Jump to a different sequence (starts at its first stage)
 
 ### Step completion
 
 A sequence runs its steps in order. When a step completes, the sequence advances; when
-its last step completes, the sequence exits. A completed gated sequence can be triggered
-again.
+its last step completes, the sequence exits. A completed top-level sequence goes idle:
+the task keeps running, and the trigger of the sequence can start it again.
 
 A nested sequence is one step of its parent: when it completes, the parent advances or
 exits in turn. A sequence declared inside a stage does not advance anything when it
 completes. The stage leaves only through its own transition.
 
 A flow step completes when it writes any value to a channel or variable, when its final
-node emits a truthy output, or when that node runs without error and has no outputs.
-Stages do not complete; they leave only through an explicit `=>` or `->` transition.
+node emits a truthy output, or when that node runs without error and has no outputs. A
+stage completes only through `next` in the last stage of its sequence. Otherwise it
+leaves only through an explicit `=>` or `->` transition. Writes that the stage makes in
+the cycle it completes reach their channels.
 
 ### Reactive vs one-shot semantics
 
@@ -743,11 +794,14 @@ taking only `(...)` inputs.
 
 When entering a stage or a sequence:
 
-1. Local variables (`:=`) reset to their initial values; stateful variables (`$=`) keep
-   their state
+1. Local variables (`:=`) reset to their initial values. Stateful variables (`$=`) of
+   the stage or sequence keep their state, and the `$=` of each function that the scope
+   calls resets. The `$=` of a function that a step calls also resets each time that
+   step starts.
 2. Reactive flows start fresh; a sequence restarts at its first step
 
-Aside from stateful variables (`$=`), a scope keeps no memory between entries.
+Aside from the stateful variables (`$=`) of stages and sequences, a scope keeps no
+memory between entries.
 
 When a scope stops, every stage and sequence inside it stops too. A body that a trigger
 starts inside a stage runs again after the stage re-enters only when that trigger fires
@@ -802,10 +856,8 @@ These simplify implementation while maintaining expressiveness:
    time
 3. **No assignment in expressions**: Separate statements required
 4. **No partial function application**: Must provide all required arguments
-5. **Inputs are compile-time constants**: Only literals, global constants, or channel
-   IDs may be supplied in the `()` of a flow call
-6. **No closures**: Functions cannot capture variables from enclosing scope
-7. **No nested functions**: Functions cannot be defined inside other functions
+5. **No closures**: Functions cannot capture variables from enclosing scope
+6. **No nested functions**: Functions cannot be defined inside other functions
 
 ## Error handling
 

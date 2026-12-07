@@ -234,19 +234,21 @@ interface Search {
 /** @returns the variables under the folders, named from the folder and their path. */
 const findVariables = async (
   client: Synnax,
-  device: Device.Device,
+  target: Device.Target,
   folders: Device.ScannedNode[],
 ): Promise<Search> => {
   const search: Search = { nodes: [], truncated: false, skipped: [] };
+  const { args, ...grant } = await Device.targetParams(client, target);
   // The Driver runs one scan command at a time, so a search sent before the last one
   // ends would spend its timeout in the queue.
   for (const folder of folders) {
     const { channels, truncated, skipped } = await Device.executeScanCommand(
       client,
-      device.rack,
+      target.rack,
       {
         type: Device.BROWSE_VARIABLES_COMMAND_TYPE,
-        args: { device: device.key, node_id: folder.nodeId },
+        args: { ...args, node_id: folder.nodeId },
+        ...grant,
         schema: Device.browseVariablesResponseZ,
         timeout: SEARCH_TIMEOUT,
       },
@@ -289,7 +291,7 @@ interface ChannelListProps<C extends Channel> extends Pick<
   "contextMenuItems" | "path" | "resolve" | "tareable"
 > {
   children: Component.RenderProp<ExtraItemProps<C>>;
-  device: Device.Device;
+  target: Device.Target;
   /** @returns the channel of a node, or null if the task cannot hold it. */
   convertNodeToChannel: (node: Device.ScannedNode) => C | null;
   getChannelKeyAndID: ChannelKeyAndIDGetter<C>;
@@ -298,7 +300,7 @@ interface ChannelListProps<C extends Channel> extends Pick<
 }
 
 const ChannelList = <C extends Channel>({
-  device,
+  target: server,
   children,
   convertNodeToChannel,
   getChannelKeyAndID,
@@ -333,7 +335,7 @@ const ChannelList = <C extends Channel>({
       addStatus({ key, variant: "loading", name, message: "Searching for variables" });
       // Another device mounts another body, but this search still writes to the form.
       const moved = (): boolean => {
-        if (ctx.get(root.config.device).value === device.key) return false;
+        if (ctx.get(root.config.device).value === server.key) return false;
         addStatus({
           key,
           variant: "warning",
@@ -347,7 +349,7 @@ const ChannelList = <C extends Channel>({
       try {
         search = await findVariables(
           client,
-          device,
+          server,
           folders.map(({ data }) => data),
         );
       } catch (e) {
@@ -454,15 +456,15 @@ export interface FormProps<C extends Channel>
     Pick<ChannelListProps<C>, "indexed" | "tareable"> {
   children?: Component.RenderProp<ExtraItemProps<C>>;
   getChannelKeyAndID: ChannelKeyAndIDGetter<C>;
-  /** Returns the bindings the device holds for a channel's node. */
-  resolve: (device: Device.Device, channel: C) => Partial<C>;
+  /** Returns the bindings the server holds for a channel's node. */
+  resolve: (bindings: Device.Bindings, channel: C) => Partial<C>;
 }
 
 interface BodyProps<C extends Channel>
-  extends FormProps<C>, PlatformDevice.TaskFormContentProps<Device.Device> {}
+  extends FormProps<C>, PlatformDevice.TaskFormContentProps<Device.Target> {}
 
 const Body = <C extends Channel>({
-  device,
+  device: target,
   convertNodeToChannel,
   children = () => null,
   getChannelKeyAndID,
@@ -473,17 +475,17 @@ const Body = <C extends Channel>({
   tareable,
 }: BodyProps<C>) => {
   const isPreview = Task.useIsPreview();
-  const resolveOnDevice = (channel: C) => resolve(device, channel);
+  const resolveOnTarget = (channel: C) => resolve(target.bindings, channel);
   return (
     <>
-      {!isPreview && <Device.Browser device={device} />}
+      {!isPreview && <Device.Browser target={target} />}
       <ChannelList<C>
-        device={device}
+        target={target}
         convertNodeToChannel={convertNodeToChannel}
         getChannelKeyAndID={getChannelKeyAndID}
         contextMenuItems={contextMenuItems}
         path={path}
-        resolve={resolveOnDevice}
+        resolve={resolveOnTarget}
         indexed={indexed}
         tareable={tareable}
       >
@@ -494,13 +496,13 @@ const Body = <C extends Channel>({
 };
 
 export const createForm = <C extends Channel>(props: FormProps<C>): FC<{}> => {
-  const Content = ({ device }: PlatformDevice.TaskFormContentProps<Device.Device>) => (
+  const Content = ({ device }: PlatformDevice.TaskFormContentProps<Device.Target>) => (
     <Body<C> device={device} {...props} />
   );
   Content.displayName = "OPCTaskForm";
   return PlatformDevice.wrapTaskForm({
-    use: Device.use,
-    useConfigure: Device.useConnectModal,
+    use: Device.useTarget,
+    useConfigure: Device.useConfigure,
     useNoneSelected: Device.useNoneSelected,
     Content,
   });

@@ -23,8 +23,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -46,15 +44,11 @@ type target struct {
 	indexes channel.Keys
 }
 
-// newTarget returns the target of wt, whose message is in ic. channels holds the
-// command channels of wt.
-func newTarget(
-	wt WriteTarget,
-	ic icd.ICD,
-	channels map[channel.Key]icdv0.Channel,
-) (*target, error) {
+// newTarget returns the target of wt, built from the ICD and the command channels that
+// c holds.
+func newTarget(wt WriteTarget, c write.Checker) (*target, error) {
 	name := "target " + wt.Topic
-	payloads, err := write.NewPayloads(wt.Message, ic, channels, name)
+	payloads, err := c.Payloads(wt.Message, wt.ICD, name)
 	if err != nil {
 		return nil, errors.Wrap(err, name)
 	}
@@ -62,6 +56,7 @@ func newTarget(
 	if wt.RecordKey != "" {
 		t.key = []byte(wt.RecordKey)
 	}
+	channels := c.Channels()
 	for _, key := range payloads.Channels() {
 		t.indexes = append(t.indexes, channels[key].IndexKey)
 	}
@@ -158,12 +153,11 @@ func (s *writeSink) Open(
 	ctx context.Context,
 	skips *driver.Skips,
 ) (driver.Writer, error) {
-	props, err := resolveProperties(ctx, s.cfg.DB, s.cfg.Device, s.device)
+	conn, err := taskConnection(ctx, s.cfg, s.device)
 	if err != nil {
 		return nil, err
 	}
-	cl, err := openClient(
-		props,
+	cl, err := conn.open(
 		kgo.AllowAutoTopicCreation(),
 		// Without it, the client waits out a lost cluster for a record in flight.
 		kgo.AllowIdempotentProduceCancellation(),
@@ -244,27 +238,29 @@ func validateTopics(targets []WriteTarget) error {
 		if wt.Disabled {
 			continue
 		}
-		if problem := topicProblem(wt.Topic); problem != "" {
-			return validate.PathedError(
-				validate.Errorf("%s", problem), "targets", strconv.Itoa(i), "topic",
-			)
+		if err := validateTopic(wt.Topic); err != nil {
+			return validate.PathedError(err, "targets", strconv.Itoa(i), "topic")
 		}
 	}
 	return nil
 }
 
-// topicProblem returns why Kafka does not accept topic as a topic name, or "" when it
-// does.
-func topicProblem(topic string) string {
+// validateTopic returns a validation error that says why Kafka does not accept topic as
+// a topic name, or nil when it does.
+func validateTopic(topic string) error {
 	switch {
 	case topic == "":
-		return "required"
+		return validate.Errorf("the topic is empty")
 	case topic == "." || topic == "..":
-		return `cannot be "." or ".."`
+		return validate.Errorf(`the topic cannot be "." or ".."`)
 	case len(topic) > maxTopicLength || strings.ContainsFunc(topic, notTopicRune):
-		return "must be 1 to 249 letters, digits, periods, underscores, or hyphens"
+		return validate.Errorf(
+			"topic %q must be 1 to 249 letters, digits, periods, underscores, or "+
+				"hyphens",
+			topic,
+		)
 	}
-	return ""
+	return nil
 }
 
 // notTopicRune reports whether r cannot be in a topic name.
@@ -286,12 +282,7 @@ func (f *factory) configureWrite(
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, false, err
 	}
-	if _, err := resolveProperties(
-		ctx,
-		f.cfg.DB,
-		f.cfg.Device,
-		cfg.Device,
-	); err != nil {
+	if _, err := taskConnection(ctx, f.cfg, cfg.Device); err != nil {
 		return nil, false, err
 	}
 	if err := validateTopics(cfg.Targets); err != nil {
@@ -301,8 +292,8 @@ func (f *factory) configureWrite(
 		return !wt.Disabled
 	})
 	if len(enabled) == 0 {
-		return nil, false, errors.Wrap(
-			validate.ErrValidation, "targets: the task has no enabled targets",
+		return nil, false, validate.PathedError(
+			validate.Errorf("the task has no enabled targets"), "targets",
 		)
 	}
 	targets, streamed, err := f.buildWriteTargets(ctx, &cfg, enabled)
@@ -315,6 +306,7 @@ func (f *factory) configureWrite(
 		DB:              f.cfg.DB,
 		Status:          f.cfg.Status,
 		Framer:          f.cfg.Framer,
+		Channel:         f.cfg.Channel,
 		Channels:        streamed,
 		Task:            t,
 	})
@@ -336,16 +328,12 @@ func (f *factory) buildWriteTargets(
 		streamed channel.Keys
 	)
 	if err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		c, err := f.writes.NewChecker(ctx, snap, writesOf(cfg), nil, nil)
+		c, err := f.writes.NewChecker(ctx, snap, writesOf(cfg), nil, nil, nil)
 		if err != nil {
 			return err
 		}
 		for _, wt := range enabled {
-			ic, err := c.ICD(wt.ICD)
-			if err != nil {
-				return err
-			}
-			built, err := newTarget(wt, ic, c.Channels())
+			built, err := newTarget(wt, c)
 			if err != nil {
 				return err
 			}

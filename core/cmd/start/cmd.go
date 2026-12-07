@@ -18,12 +18,14 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/samber/lo"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/cert"
+	"github.com/synnaxlabs/synnax/cmd/duration"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start/internal/stdin"
@@ -72,7 +74,6 @@ func run(cmd *cobra.Command) error {
 	cmd.SilenceErrors = true
 	ctx := cmd.Context()
 	ins := instrumentation.Configure()
-	defer instrumentation.Cleanup(ctx, ins)
 
 	// sigC holds two signals, so a second signal sent right after the first is kept.
 	sigC := make(chan os.Signal, 2)
@@ -191,6 +192,20 @@ func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
 			return CoreConfig{}, errors.Wrapf(err, "invalid --%s", FlagSecretsKey)
 		}
 	}
+	durations := make(map[string]time.Duration)
+	for _, flag := range []string{
+		FlagSlowConsumerTimeout,
+		FlagSessionIdleTimeout,
+		FlagTaskOpTimeout,
+		FlagTaskPollInterval,
+		FlagTaskShutdownTimeout,
+	} {
+		d, err := duration.Parse(viper.GetString(flag))
+		if err != nil {
+			return CoreConfig{}, errors.Wrapf(err, "invalid --%s", flag)
+		}
+		durations[flag] = d
+	}
 	taskWorkerCount := viper.GetInt(FlagTaskWorkerCount)
 	if taskWorkerCount < 0 || taskWorkerCount > math.MaxUint8 {
 		return CoreConfig{}, errors.Wrapf(
@@ -217,18 +232,18 @@ func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
 		secretsKey:          secretsKey,
 		secretsKeyFile:      viper.GetString(FlagSecretsKeyFile),
 		secretsDir:          viper.GetString(FlagSecretsDir),
-		slowConsumerTimeout: viper.GetDuration(FlagSlowConsumerTimeout),
+		slowConsumerTimeout: durations[FlagSlowConsumerTimeout],
 		streamPartSize:      viper.GetInt(FlagStreamPartSize),
-		sessionIdleTimeout:  viper.GetDuration(FlagSessionIdleTimeout),
+		sessionIdleTimeout:  durations[FlagSessionIdleTimeout],
 		rootCredentials: auth.Credentials{
 			Username: viper.GetString(FlagUsername),
 			Password: viper.GetString(FlagPassword),
 		},
 		noDriver:             new(viper.GetBool(FlagNoDriver)),
 		updateBackupDisabled: new(viper.GetBool(FlagNoUpdateBackup)),
-		taskOpTimeout:        viper.GetDuration(FlagTaskOpTimeout),
-		taskPollInterval:     viper.GetDuration(FlagTaskPollInterval),
-		taskShutdownTimeout:  viper.GetDuration(FlagTaskShutdownTimeout),
+		taskOpTimeout:        durations[FlagTaskOpTimeout],
+		taskPollInterval:     durations[FlagTaskPollInterval],
+		taskShutdownTimeout:  durations[FlagTaskShutdownTimeout],
 		taskWorkerCount:      uint8(taskWorkerCount),
 		certFactoryConfig:    factoryCfg,
 		enabledIntegrations:  viper.GetStringSlice(FlagEnableIntegrations),
@@ -236,6 +251,9 @@ func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
 		validateChannelNames: new(!viper.GetBool(FlagDisableChannelNameValidation)),
 		oidcProviders:        oidcProviders,
 		authMethods:          authMethodsFromViper(),
+		hybridKeyExchangeRequired: new(
+			viper.GetBool(flagHybridKeyExchangeRequired),
+		),
 	}), nil
 }
 

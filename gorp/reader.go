@@ -116,7 +116,10 @@ func (r Reader[K, E]) OpenIterator(opts IterOptions) (iter *Iterator[E], err err
 		}
 	}
 	base, err := r.snap.OpenIterator(bounds)
-	return &Iterator[E]{Iterator: base, decoder: r.snap}, err
+	if err != nil {
+		return nil, err
+	}
+	return &Iterator[E]{Iterator: base, decoder: r.snap}, nil
 }
 
 // OpenNexter opens a new Nexter that can be used to iterate over the entries in the
@@ -155,9 +158,9 @@ type Iterator[E any] struct {
 	decoder encoding.Decoder
 }
 
-// Value returns the decoded value from the iterator. Iterate.Alive must be true
-// for calls to return a valid value. The returned pointer is reused across calls,
-// so callers must copy the value if they need it to persist.
+// Value returns the decoded value from the iterator. Iterator.Valid must be true for
+// calls to return a valid value. The returned pointer is reused across calls, so
+// callers must copy the value if they need it to persist.
 func (k *Iterator[E]) Value() (entry *E) {
 	if k.value == nil {
 		k.value = new(E)

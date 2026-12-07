@@ -29,7 +29,7 @@ func (p Properties) CheckLocal() error {
 	v.Ternary(
 		"local_port",
 		p.LocalPort == 0 && p.Remote == nil,
-		"required when the device has no remote",
+		"is required when the device has no remote",
 	)
 	return v.Error()
 }

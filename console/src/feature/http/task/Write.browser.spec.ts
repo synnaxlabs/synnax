@@ -26,14 +26,17 @@ import type { z } from "zod";
 
 import { HTTP } from "@/feature/http";
 import { createHTTPDevice } from "@/feature/http/testutil";
-import { pickMessageFormat } from "@/platform/icd/testutil";
+import { ICD } from "@/platform/icd";
+import { createICDReaderClient, pickMessageFormat } from "@/platform/icd/testutil";
 import {
   deployAndAwaitTask,
+  expectRedeployTooltip,
   findDetailsButton,
   findDetailsPane,
   findListButton,
   preloadForms,
   renderTaskFormTab,
+  reportTaskRunning,
 } from "@/platform/task/testutil";
 
 const client = createTestClient();
@@ -186,6 +189,22 @@ describe("Write", () => {
     });
   });
 
+  it("should name the ICD of each endpoint that sends a message in the redeploy tooltip", async () => {
+    const field = createField("open", "boolean");
+    const [first, second] = await Promise.all(
+      [0, 1].map(async () => await createFormat([field])),
+    );
+    const { draft } = await renderWrite([
+      createEndpoint("a", "/a", first.ic, first.message, [field]),
+      { ...http.writeEndpointZ.parse({}), key: "b", path: "/b" },
+      createEndpoint("c", "/c", second.ic, second.message, [field]),
+    ]);
+    await reportTaskRunning(client, draft, "stale");
+    await expectRedeployTooltip(
+      `This task or the ICDs ${first.ic.name} and ${second.ic.name} changed since deploy. Redeploy to apply.`,
+    );
+  });
+
   it("should add an endpoint from the empty details pane", async () => {
     await renderWrite();
     fireEvent.click(await findDetailsButton("Add endpoint"));
@@ -197,6 +216,37 @@ describe("Write", () => {
     const details = await findDetailsPane();
     await within(details).findByText("No endpoint selected");
     expect(within(details).queryByRole("button", { name: "Add endpoint" })).toBeNull();
+  });
+
+  it("should refuse to add an endpoint when the user cannot update the ICD of the endpoints", async () => {
+    const field = createField("value", "float");
+    const { ic, message } = await createFormat([field]);
+    const { draft } = await renderWrite(
+      [createEndpoint("e1", "/valve", ic, message, [field])],
+      undefined,
+      await createICDReaderClient(client),
+    );
+    // The tree selects the endpoint, so the empty pane and its link do not show.
+    await screen.findByText("Request");
+    expect(screen.queryByText("No endpoint selected")).toBeNull();
+    const add = await findListButton("Add endpoint");
+    expect(add.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.pointerOver(add, { pointerType: "mouse" });
+    expect((await screen.findByRole("tooltip")).textContent).toBe(
+      `New messages go to ${ic.name}, which you cannot edit`,
+    );
+    fireEvent.click(add);
+    expect(await retrieveEndpoints(draft.key)).toHaveLength(1);
+    const [saved] = await client.icds.retrieve([ic.key]);
+    expect(saved.messages.map(({ key }) => key)).toEqual([message.key]);
+  });
+
+  it("should focus the tree on a new endpoint", async () => {
+    await renderWrite();
+    await addEndpoint();
+    const item = await screen.findByRole("treeitem", { name: /New endpoint/ });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tree")));
+    expect(item.getAttribute("aria-selected")).toBe("true");
   });
 
   it("should rename the message of an endpoint after its new method and path", async () => {
@@ -237,6 +287,26 @@ describe("Write", () => {
     });
     await screen.findByDisplayValue("/speed");
     expect(screen.getByText("PUT /setpoint")).toBeTruthy();
+  });
+
+  it("should select the next endpoint when a user who cannot update the ICD removes the selected one", async () => {
+    const field = createField("value", "float");
+    const { ic, message } = await createFormat([field]);
+    const { draft } = await renderWrite(
+      [
+        createEndpoint("e1", "/valve", ic, message, [field]),
+        createEndpoint("e2", "/pump", ic, message, [field]),
+      ],
+      undefined,
+      await createICDReaderClient(client),
+    );
+    fireEvent.contextMenu(await screen.findByRole("treeitem", { name: /\/valve/ }));
+    fireEvent.click(await screen.findByText("Remove"));
+    await waitFor(async () =>
+      expect(await retrieveEndpoints(draft.key)).toHaveLength(1),
+    );
+    await screen.findByDisplayValue("/pump");
+    expect(screen.queryByText("No endpoint selected")).toBeNull();
   });
 
   it("should keep the name of a message that two endpoints send", async () => {
@@ -527,6 +597,92 @@ describe("Write", () => {
           bindings: [{ type: "channel", field: value.key, channel: 0 }],
         },
       });
+    });
+  });
+
+  it("should send the write time from a timestamp field with no default of the message picked for an endpoint", async () => {
+    const value = createField("value", "float");
+    const time = icd.jsonFieldZ.parse({
+      name: "time",
+      pointer: "/time",
+      type: "timestamp",
+      timeFormat: "unix_ms",
+    });
+    const { ic, message } = await createFormat([value, time]);
+    const { draft } = await renderWrite([
+      { ...http.writeEndpointZ.parse({}), key: "ep1", path: "/setpoint" },
+    ]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/setpoint/ }));
+    await pickMessageFormat("Select message format", message.name, ic.name);
+    await waitFor(async () => {
+      const [ep] = await retrieveEndpoints(draft.key);
+      expect(ep.message).toMatchObject({
+        message: message.key,
+        bindings: [{ type: "channel", field: value.key, channel: 0 }],
+      });
+    });
+    const [saved] = await client.icds.retrieve([ic.key]);
+    expect(ICD.jsonFields(saved.messages[0])[1]).toMatchObject({
+      key: time.key,
+      default: { type: "now" },
+    });
+  });
+
+  it("should send a text message picked in the pane of an endpoint", async () => {
+    const value = createField("value", "float");
+    const { ic, message } = await createFormat([value]);
+    const level = icd.textFieldZ.parse({
+      name: "level",
+      encoding: "delimited",
+      position: 1,
+    });
+    const text = icd.messageZ.parse({
+      name: uniqueName("line"),
+      payload: { format: "text", fields: [level] },
+    });
+    const textICD = await client.icds.create({
+      name: uniqueName("line"),
+      messages: [text],
+    });
+    const { draft } = await renderWrite([
+      createEndpoint("ep1", "/setpoint", ic, message, [value]),
+    ]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/setpoint/ }));
+    await pickMessageFormat(message.name, text.name, textICD.name);
+    await waitFor(async () => {
+      const [ep] = await retrieveEndpoints(draft.key);
+      expect(ep).toMatchObject({
+        icd: textICD.key,
+        message: {
+          message: text.key,
+          bindings: [{ type: "channel", field: level.key, channel: 0 }],
+        },
+      });
+    });
+  });
+
+  it("should send a text message picked for an endpoint that sends none", async () => {
+    const level = icd.textFieldZ.parse({
+      name: "level",
+      encoding: "delimited",
+      position: 1,
+    });
+    const text = icd.messageZ.parse({
+      name: uniqueName("line"),
+      payload: { format: "text", fields: [level] },
+    });
+    const textICD = await client.icds.create({
+      name: uniqueName("line"),
+      messages: [text],
+    });
+    const { draft } = await renderWrite([
+      { ...http.writeEndpointZ.parse({}), key: "ep1", path: "/setpoint" },
+    ]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/setpoint/ }));
+    await pickMessageFormat("Select message format", text.name, textICD.name);
+    await waitFor(async () => {
+      const [ep] = await retrieveEndpoints(draft.key);
+      expect(ep).toMatchObject({ icd: textICD.key, message: { message: text.key } });
     });
   });
 

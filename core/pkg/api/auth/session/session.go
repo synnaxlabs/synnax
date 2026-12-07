@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package session lets clients of the Core API log in, renew a session, and retrieve
+// and end sessions.
 package session
 
 import (
@@ -19,15 +21,12 @@ import (
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
-	"github.com/synnaxlabs/synnax/pkg/service/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -49,10 +48,6 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	User *user.Service
-	// Identity names the Core in login responses.
-	//
-	// [REQUIRED]
-	Identity cluster.Identity
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -63,11 +58,6 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Auth = override.Nil(c.Auth, other.Auth)
 	c.Password = override.Nil(c.Password, other.Password)
 	c.User = override.Nil(c.User, other.User)
-	c.Identity = override.If(
-		c.Identity,
-		other.Identity,
-		other.Identity != cluster.Identity{},
-	)
 	return c
 }
 
@@ -78,8 +68,6 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("auth", c.Auth)
 	v.NotNil("password", c.Password)
 	v.NotNil("user", c.User)
-	v.Ternary("identity.key", c.Identity.Key == uuid.Nil(), "must be set")
-	v.NonZero("identity.host_key", c.Identity.HostKey)
 	return v.Error()
 }
 
@@ -89,7 +77,6 @@ type Service struct {
 	auth     *auth.Service
 	password *password.Service
 	user     *user.Service
-	identity cluster.Identity
 }
 
 // NewService opens a new session API service.
@@ -103,7 +90,6 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		auth:     cfg.Auth,
 		password: cfg.Password,
 		user:     cfg.User,
-		identity: cfg.Identity,
 	}, nil
 }
 
@@ -118,51 +104,6 @@ type User struct {
 	FirstName string `json:"first_name"`
 	// LastName is always empty.
 	LastName string `json:"last_name"`
-}
-
-// LoginResponse is the session a password opened.
-type LoginResponse struct {
-	// User is the user the token is associated with.
-	User User `json:"user"`
-	// Token is the session token to send with every later request.
-	Token string `json:"token"`
-	// ClusterInfo is the information about the cluster.
-	ClusterInfo apiauth.ClusterInfo `json:"cluster_info"`
-}
-
-// LoginRequest logs a user in with a username and password.
-type LoginRequest struct{ auth.Credentials }
-
-// Login opens a session for the user with the provided credentials. If successful,
-// returns a response containing the session token along with the user's details. It
-// is kept for clients built before Create existed.
-func (s *Service) Login(
-	ctx context.Context,
-	req LoginRequest,
-) (LoginResponse, error) {
-	start := telem.Now()
-	res, err := s.Create(ctx, CreateRequest{Proof: auth.Proof{
-		Variant: auth.PasswordProof{Credentials: req.Credentials},
-	}})
-	if err != nil {
-		return LoginResponse{}, err
-	}
-	return LoginResponse{
-		User:        *res.User,
-		Token:       res.Token,
-		ClusterInfo: s.clusterInfo(start),
-	}, nil
-}
-
-// clusterInfo stamps the node time at the midpoint since start.
-func (s *Service) clusterInfo(start telem.TimeStamp) apiauth.ClusterInfo {
-	end := telem.Now()
-	return apiauth.ClusterInfo{
-		ClusterKey:  s.identity.Key.String(),
-		NodeKey:     s.identity.HostKey,
-		NodeVersion: version.Get(),
-		NodeTime:    start + (end-start)/2,
-	}
 }
 
 // CreateRequest logs a subject in with a proof.
@@ -191,7 +132,7 @@ func (s *Service) Create(
 	ctx context.Context,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	session, tk, err := s.auth.Login(ctx, req.Proof)
+	session, tk, err := s.auth.LogIn(ctx, req.Proof)
 	if err != nil {
 		return CreateResponse{}, err
 	}

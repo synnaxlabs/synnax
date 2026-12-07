@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package versions selects the current format of HTTP task configs. It holds the
+// migrations that lift stored configs to that format, and decodes imported configs of
+// any exported version.
 package versions
 
 import (

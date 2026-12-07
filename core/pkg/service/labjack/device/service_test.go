@@ -44,7 +44,10 @@ var _ = Describe("Service", func() {
 		rackKey    rack.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+		groups := MustOpen(group.OpenService(
+			ctx,
+			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+		))
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
@@ -58,9 +61,11 @@ var _ = Describe("Service", func() {
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      db,
 			HostKey: node.Identity.HostKey,
 			Status:  stat,
+			Group:   groups,
 		}))
 		svc = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     db,
@@ -73,10 +78,6 @@ var _ = Describe("Service", func() {
 	nextSerial := func() uint32 {
 		serial++
 		return serial
-	}
-	edit := func(d device.Device, change func(*device.Device)) device.Device {
-		change(&d)
-		return d
 	}
 	newModel := func(model device.Model, ports device.PortsVariant) device.Device {
 		return device.Device{
@@ -203,14 +204,14 @@ var _ = Describe("Service", func() {
 			}),
 			Entry("an output command", func(ch, _ channel.Key) device.T7Ports {
 				return device.T7Ports{
-					AnalogOutput: map[device.AnalogOutputPort]device.CommandStatePair{
+					AnalogOutput: map[device.AnalogOutputPort]channel.CommandStatePair{
 						device.AnalogOutputPortDac0: {Command: ch},
 					},
 				}
 			}),
 			Entry("an output state", func(ch, other channel.Key) device.T7Ports {
 				return device.T7Ports{
-					DigitalOutput: map[device.T7DigitalPort]device.CommandStatePair{
+					DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
 						device.T7DigitalPortDio0: {Command: other, State: new(ch)},
 					},
 				}
@@ -255,13 +256,13 @@ var _ = Describe("Service", func() {
 					device.T7AnalogInputPortAin0:  ch[0],
 					device.T7AnalogInputPortAin48: ch[1],
 				},
-				AnalogOutput: map[device.AnalogOutputPort]device.CommandStatePair{
+				AnalogOutput: map[device.AnalogOutputPort]channel.CommandStatePair{
 					device.AnalogOutputPortDac1: {Command: ch[2], State: new(ch[3])},
 				},
 				DigitalInput: map[device.T7DigitalPort]channel.Key{
 					device.T7DigitalPortDio0: ch[4],
 				},
-				DigitalOutput: map[device.T7DigitalPort]device.CommandStatePair{
+				DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
 					device.T7DigitalPortDio19: {Command: ch[5], State: new(ch[6])},
 				},
 			})
@@ -315,22 +316,20 @@ var _ = Describe("Service", func() {
 				},
 			}, "ports.digital_input: DIO20 addresses the attached Mux80"),
 			Entry("digital output", device.T7Ports{
-				DigitalOutput: map[device.T7DigitalPort]device.CommandStatePair{
+				DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
 					device.T7DigitalPortDio22: {Command: 1},
 				},
 			}, "ports.digital_output: DIO22 addresses the attached Mux80"),
 		)
 
-		It("Should refuse to replace a device of another model", func(ctx SpecContext) {
+		It("Should refuse a device whose key exists", func(ctx SpecContext) {
 			d := create(ctx)
-			replaced := d
-			replaced.Model = device.ModelT4
-			replaced.Ports = device.Ports{Variant: device.T4Ports{}}
-			Expect(svc.NewWriter(tx).Create(ctx, &replaced)).To(SatisfyAll(
+			d.Name = "Replaced"
+			Expect(svc.NewWriter(tx).Create(ctx, &d)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("model: cannot change from t7 to t4")),
+				MatchError(ContainSubstring("already exists")),
 			))
-			Expect(retrieve(ctx, d.Key).Model).To(Equal(device.ModelT7))
+			Expect(retrieve(ctx, d.Key).Name).ToNot(Equal("Replaced"))
 		})
 
 		It("Should keep a key the caller sets", func(ctx SpecContext) {
@@ -395,65 +394,15 @@ var _ = Describe("Service", func() {
 			),
 		)
 
-		It("Should write an unknown status", func(ctx SpecContext) {
+		It("Should write a pending status", func(ctx SpecContext) {
 			d := create(ctx)
 			s := retrieveStatus(ctx, d.Key)
 			Expect(s.Name).To(Equal(d.Name))
-			Expect(s.Variant).To(Equal(status.VariantWarning))
-			Expect(s.Message).To(Equal("Status unknown"))
+			Expect(s.Variant).To(Equal(status.VariantInfo))
+			Expect(s.Message).To(Equal("Waiting for the Driver"))
 			Expect(
 				s.Details,
 			).To(Equal(device.StatusDetails{Rack: rackKey, Device: d.Key}))
-		})
-
-		It(
-			"Should move an existing status to a replaced device",
-			func(ctx SpecContext) {
-				d := create(ctx)
-				s := retrieveStatus(ctx, d.Key)
-				s.Variant = status.VariantSuccess
-				Expect(stat.NewWriter(tx).Set(ctx, &s)).To(Succeed())
-				other := rack.Rack{Name: "Other"}
-				Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-				d = edit(d, func(b *device.Device) {
-					b.Rack = other.Key
-					b.Name = "Replaced"
-				})
-				Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
-				got := retrieveStatus(ctx, d.Key)
-				Expect(got.Name).To(Equal("Replaced"))
-				Expect(got.Details.Rack).To(Equal(other.Key))
-				Expect(got.Variant).To(Equal(status.VariantSuccess))
-			},
-		)
-
-		It("Should move the status when it moves the device to another rack", func(
-			ctx SpecContext,
-		) {
-			d := create(ctx)
-			s := retrieveStatus(ctx, d.Key)
-			s.Variant = status.VariantSuccess
-			s.Message = "Connected"
-			Expect(stat.NewWriter(tx).Set(ctx, &s)).To(Succeed())
-			other := rack.Rack{Name: "Other"}
-			Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-			moved := edit(d, func(b *device.Device) { b.Rack = other.Key })
-			Expect(svc.NewWriter(tx).Create(ctx, &moved)).To(Succeed())
-			got := retrieveStatus(ctx, d.Key)
-			Expect(got.Details.Rack).To(Equal(other.Key))
-			Expect(got.Variant).To(Equal(status.VariantSuccess))
-			Expect(got.Message).To(Equal("Connected"))
-		})
-
-		It("Should keep a status that already exists", func(ctx SpecContext) {
-			d := create(ctx)
-			s := retrieveStatus(ctx, d.Key)
-			s.Variant = status.VariantSuccess
-			Expect(stat.NewWriter(tx).Set(ctx, &s)).To(Succeed())
-			Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
-			Expect(
-				retrieveStatus(ctx, d.Key).Variant,
-			).To(Equal(status.VariantSuccess))
 		})
 
 		It("Should refuse a device on a rack that does not exist", func(
@@ -538,9 +487,9 @@ var _ = Describe("Service", func() {
 			Entry("T4", device.ModelT4, func(ch []channel.Key) device.PortsVariant {
 				return device.T4Ports{
 					AnalogInput:  map[device.T4AnalogInputPort]channel.Key{},
-					AnalogOutput: map[device.AnalogOutputPort]device.CommandStatePair{},
+					AnalogOutput: map[device.AnalogOutputPort]channel.CommandStatePair{},
 					DigitalInput: map[device.T4DigitalPort]channel.Key{},
-					DigitalOutput: map[device.T4DigitalPort]device.CommandStatePair{
+					DigitalOutput: map[device.T4DigitalPort]channel.CommandStatePair{
 						device.T4DigitalPortDio4: {Command: ch[0], State: new(ch[1])},
 					},
 				}
@@ -550,9 +499,9 @@ var _ = Describe("Service", func() {
 					AnalogInput: map[device.T7AnalogInputPort]channel.Key{
 						device.T7AnalogInputPortAin0: ch[0],
 					},
-					AnalogOutput:  map[device.AnalogOutputPort]device.CommandStatePair{},
+					AnalogOutput:  map[device.AnalogOutputPort]channel.CommandStatePair{},
 					DigitalInput:  map[device.T7DigitalPort]channel.Key{},
-					DigitalOutput: map[device.T7DigitalPort]device.CommandStatePair{},
+					DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{},
 				}
 			}),
 			Entry("T8", device.ModelT8, func(ch []channel.Key) device.PortsVariant {
@@ -560,9 +509,9 @@ var _ = Describe("Service", func() {
 					AnalogInput: map[device.T8AnalogInputPort]channel.Key{
 						device.T8AnalogInputPortAin7: ch[0],
 					},
-					AnalogOutput:  map[device.AnalogOutputPort]device.CommandStatePair{},
+					AnalogOutput:  map[device.AnalogOutputPort]channel.CommandStatePair{},
 					DigitalInput:  map[device.T8DigitalPort]channel.Key{},
-					DigitalOutput: map[device.T8DigitalPort]device.CommandStatePair{},
+					DigitalOutput: map[device.T8DigitalPort]channel.CommandStatePair{},
 				}
 			}),
 		)
@@ -593,7 +542,7 @@ var _ = Describe("Service", func() {
 				DigitalInput: map[device.T7DigitalPort]channel.Key{
 					device.T7DigitalPortDio0: 1,
 				},
-				DigitalOutput: map[device.T7DigitalPort]device.CommandStatePair{
+				DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
 					device.T7DigitalPortDio0: {Command: 2},
 				},
 			}, device.ModelT7, "ports.digital_output: DIO0 is also a digital input"),
@@ -601,7 +550,7 @@ var _ = Describe("Service", func() {
 				DigitalInput: map[device.T8DigitalPort]channel.Key{
 					device.T8DigitalPortDio0: 1,
 				},
-				DigitalOutput: map[device.T8DigitalPort]device.CommandStatePair{
+				DigitalOutput: map[device.T8DigitalPort]channel.CommandStatePair{
 					device.T8DigitalPortDio0: {Command: 2},
 				},
 			}, device.ModelT8, "ports.digital_output: DIO0 is also a digital input"),
@@ -652,8 +601,9 @@ var _ = Describe("Service", func() {
 		It("Should write the identity and keep the configuration", func(
 			ctx SpecContext,
 		) {
-			d := edit(create(ctx), func(b *device.Device) { b.Identifier = "dev1" })
-			Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
+			d := create(ctx)
+			Expect(svc.NewWriter(tx).Apply(ctx, d.Key, set("identifier", "dev1"))).
+				To(Succeed())
 			other := rack.Rack{Name: "Other"}
 			Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 			Expect(svc.NewWriter(tx).Apply(ctx, d.Key, identity(
@@ -695,7 +645,7 @@ var _ = Describe("Service", func() {
 			Expect(retrieveStatus(ctx, d.Key).Name).To(Equal("Renamed"))
 		})
 
-		It("Should write an unknown status when the status is missing", func(
+		It("Should write a pending status when the status is missing", func(
 			ctx SpecContext,
 		) {
 			d := create(ctx)
@@ -710,8 +660,8 @@ var _ = Describe("Service", func() {
 			)).To(Succeed())
 			s := retrieveStatus(ctx, d.Key)
 			Expect(s.Name).To(Equal("Renamed"))
-			Expect(s.Variant).To(Equal(status.VariantWarning))
-			Expect(s.Message).To(Equal("Status unknown"))
+			Expect(s.Variant).To(Equal(status.VariantInfo))
+			Expect(s.Message).To(Equal("Waiting for the Driver"))
 			Expect(
 				s.Details,
 			).To(Equal(device.StatusDetails{Rack: rackKey, Device: d.Key}))
@@ -841,7 +791,14 @@ var _ = Describe("Service", func() {
 		) {
 			other := rack.Rack{Name: "Other"}
 			Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-			d := edit(create(ctx), func(b *device.Device) { b.Rack = other.Key })
+			d := device.Device{
+				Rack:       other.Key,
+				Name:       "T7-0002",
+				Serial:     nextSerial(),
+				Connection: device.ConnectionUSB,
+				Model:      device.ModelT7,
+				Ports:      device.Ports{Variant: device.T7Ports{}},
+			}
 			Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
 			Expect(rackSvc.NewWriter(tx).Delete(ctx, nil, other.Key)).
 				To(MatchError(ContainSubstring("labjack_device")))

@@ -7,23 +7,28 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device, ni, type Synnax } from "@synnaxlabs/client";
-import { Device as PDevice, Flux } from "@synnaxlabs/pluto";
+import { ni, type Synnax } from "@synnaxlabs/client";
+import { Flux } from "@synnaxlabs/pluto";
 import { verbs } from "@synnaxlabs/x";
 
-import { type Device, SCHEMAS } from "@/feature/ni/device/types";
-import { Device as PlatformDevice } from "@/platform/device";
+import { suggestIdentifiers } from "@/feature/ni/device/identifier";
+import { Device } from "@/platform/device";
 
-const { useResult } = PDevice.createRetrieve(SCHEMAS);
+const { useResult: useTypedResult } = Flux.createRetrieve<
+  { keys: ni.device.Key[] },
+  ni.device.Device[]
+>({
+  name: "NI devices",
+  retrieve: async ({ client, query: { keys } }) =>
+    await client.ni.devices.retrieve(keys),
+  onChange: ({ client, query: { keys } }, handler) =>
+    client.ni.devices.watch(keys).onChange(handler),
+  getCached: ({ client, query: { keys } }) => client.ni.devices.watch(keys).getCached(),
+});
 
-/** The device the form's config names, or undefined until it resolves or on failure. */
-export const useFromConfig = PlatformDevice.createUseFromConfig(useResult);
-
-const { useResult: useResultMultiple } = PDevice.createRetrieveMultiple(SCHEMAS);
-
-/** The devices the keys name, or undefined until they resolve or on failure. */
-export const useByKeys = (keys: device.Key[]): Device[] | undefined =>
-  useResultMultiple(keys.length === 0 ? null : { where: { key: { in: keys } } }).data;
+/** The typed NI devices the keys name, or undefined until they resolve or fail. */
+export const useTypedByKeys = (keys: ni.device.Key[]): ni.device.Device[] | undefined =>
+  useTypedResult(keys.length === 0 ? null : { keys }).data;
 
 const RESOURCE_NAME = "NI device";
 
@@ -61,39 +66,34 @@ export const { useResult: useRetrieveMultiple } = Flux.createRetrieve<
 export interface RenameParams extends Pick<ni.device.Device, "key" | "name"> {}
 
 /**
- * Writes the fields of an NI device's configuration that change sets. The Core clears
- * each configuration field that an update leaves out, so the write sends the stored
- * configuration with the changes.
+ * Sets the name or identifier of an NI device. Each field is its own set action, so a
+ * concurrent write to another field survives.
  */
 const configure = async (
   client: Synnax,
   key: ni.device.Key,
-  change: Partial<ni.device.Configuration>,
-): Promise<void> => {
-  const stored = ni.device.configurationZ.parse(
-    await client.ni.devices.retrieve({ key }),
+  change: Partial<Pick<ni.device.Device, "name" | "identifier">>,
+): Promise<void> =>
+  await client.ni.devices.dispatch(
+    key,
+    Object.entries(change).map(([path, value]) =>
+      ni.device.set({ path: [path], value }),
+    ),
   );
-  await client.ni.devices.update(key, {
-    ...stored,
-    ...change,
-    group: "configuration",
-  });
-};
 
 export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   name: RESOURCE_NAME,
   verbs: verbs.RENAME,
   update: async ({ client, data }) => {
     const { key, name } = data;
-    await configure(client, key, { name });
+    await client.ni.devices.rename(key, name);
     return data;
   },
 });
 
-export interface SaveParams extends Pick<
-  ni.device.Device,
-  "key" | "name" | "identifier"
-> {}
+export interface SaveParams extends Pick<ni.device.Device, "key" | "name"> {
+  identifier: string;
+}
 
 /** Names an NI device and sets its identifier. */
 export const { useUpdate: useSave } = Flux.createUpdate<SaveParams>({
@@ -106,10 +106,49 @@ export const { useUpdate: useSave } = Flux.createUpdate<SaveParams>({
   },
 });
 
-export interface ChangeIdentifierParams extends Pick<
-  ni.device.Device,
-  "key" | "identifier"
-> {}
+const prefixOf = (identifier?: string): string | null =>
+  Device.channelPrefix({ properties: { identifier } });
+
+/**
+ * Gives each NI device with no identifier the first suggested identifier whose channel
+ * names no other device, legacy or NI, uses.
+ */
+export const { useUpdate: useConfigureMany } = Flux.createUpdate<ni.device.Key[]>({
+  name: "NI devices",
+  verbs: verbs.UPDATE,
+  update: async ({ client, data: keys }) => {
+    for (const key of keys) {
+      // A fresh read sees the identifiers that earlier keys saved.
+      const [niDevices, devices] = await Promise.all([
+        client.ni.devices.retrieve({}),
+        client.devices.retrieve({}),
+      ]);
+      const dev = niDevices.find((d) => d.key === key);
+      if (dev == null || dev.identifier != null) continue;
+      const taken = new Set(
+        [
+          ...niDevices.filter((d) => d.key !== key).map((d) => prefixOf(d.identifier)),
+          ...devices.map(Device.channelPrefix),
+        ].filter((prefix) => prefix != null),
+      );
+      const identifier = Device.firstFreeIdentifier(
+        suggestIdentifiers({ location: dev.alias, name: dev.name }),
+        taken,
+      );
+      if (identifier == null)
+        throw new Error(
+          `Synnax cannot suggest a free identifier for ${dev.name}. Configure the ` +
+            "device by hand.",
+        );
+      await configure(client, key, { identifier });
+    }
+    return keys;
+  },
+});
+
+export interface ChangeIdentifierParams extends Pick<ni.device.Device, "key"> {
+  identifier: string;
+}
 
 export const { useUpdate: useChangeIdentifier } =
   Flux.createUpdate<ChangeIdentifierParams>({

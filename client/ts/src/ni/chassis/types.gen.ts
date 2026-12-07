@@ -36,16 +36,9 @@ export const identityZ = z.object({
 });
 export interface Identity extends z.infer<typeof identityZ> {}
 
-/** Configuration holds the chassis fields that the user owns. */
-export const configurationZ = z.object({
-  /** name is a human-readable name for the chassis. */
-  name: z.string().min(1, "Name is required"),
-});
-export interface Configuration extends z.infer<typeof configurationZ> {}
-
 /** Order is a sort of chassis. */
 export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
+  /** field is the field to sort by. Records with equal values sort in storage order. */
   field: orderFieldZ,
   /** descending sorts from the greatest value to the least. */
   descending: z.boolean().default(false),
@@ -54,39 +47,6 @@ export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
-
-/** IdentityUpdate writes the fields that the scanner owns. */
-export const identityUpdateZ = identityZ.extend({
-  group: z.literal("identity"),
-});
-export interface IdentityUpdate extends z.infer<typeof identityUpdateZ> {}
-
-/**
- * ConfigurationUpdate replaces the fields that the user owns. A client sends the whole
- * group, because a field it leaves out is cleared.
- */
-export const configurationUpdateZ = configurationZ.extend({
-  group: z.literal("configuration"),
-});
-export interface ConfigurationUpdate extends z.infer<typeof configurationUpdateZ> {}
-
-export const UPDATE_TYPES = ["identity", "configuration"] as const;
-export const updateTypeZ = z.enum(UPDATE_TYPES);
-export type UpdateType = z.infer<typeof updateTypeZ>;
-
-/** Update is a write to one field group of a chassis. */
-export const updateZ = z.discriminatedUnion("group", [
-  identityUpdateZ,
-  configurationUpdateZ,
-]);
-export type Update = IdentityUpdate | ConfigurationUpdate;
-
-export const UPDATE_SCHEMAS: {
-  [K in UpdateType]: z.ZodType<Extract<Update, { group: K }>>;
-} = {
-  identity: identityUpdateZ,
-  configuration: configurationUpdateZ,
-};
 
 /** Where is a filter that selects NI chassis. */
 export type Where = {
@@ -156,7 +116,7 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the chassis that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the chassis. An absent order sorts them by key. */
+  /** order sorts the chassis. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the chassis strictly past this position in their order. */
   after: cursorZ.optional(),
@@ -194,6 +154,11 @@ export interface New extends z.input<typeof chassisZ> {}
 export const retrieveResponseZ = z.object({
   /** chassis are the chassis the request selects. */
   chassis: chassisZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

@@ -14,18 +14,6 @@
 #include "x/cpp/testutil/testutil.h"
 
 namespace synnax::ni::chassis {
-/// @brief it should keep the field group of an update through JSON.
-TEST(Update, RoundTripsGroup) {
-    ConfigurationUpdate configuration;
-    configuration.name = "PXIe-1071";
-    const auto j = to_json(Update(configuration));
-    ASSERT_EQ(j["group"], "configuration");
-    x::json::Parser parser(j);
-    const auto parsed = parse_update(parser);
-    ASSERT_TRUE(parser.ok());
-    ASSERT_EQ(std::get<ConfigurationUpdate>(parsed).name, "PXIe-1071");
-}
-
 /// @brief it should round trip a chassis through protobuf.
 TEST(Chassis, RoundTripsProto) {
     const Chassis chassis{

@@ -29,6 +29,8 @@ import {
   type Action,
   dispatchReqZ,
   dispatchResZ,
+  insert,
+  remove,
   scopedActionZ,
   set,
 } from "@/ranger/actions.gen";
@@ -73,7 +75,7 @@ interface Stores {
 /** Creates the range and range KV tables on the given cache. */
 const createTables = (
   cache: query.Cache,
-  fetch: (keys: Key[]) => Promise<Range[]>,
+  fetch: (keys: Key[]) => Promise<query.Answer<Range>>,
 ): Stores => {
   const ranges = cache.createTable<Key, Range>({
     name: "ranges",
@@ -191,11 +193,11 @@ export class Range {
   }
 
   async addLabel(...labels: label.Key[]): Promise<void> {
-    await this.labelClient.label(resourceID(this.key), labels);
+    await this.rangeClient.editLabels(this.key, { added: labels });
   }
 
   async removeLabel(...labels: label.Key[]): Promise<void> {
-    await this.labelClient.remove(resourceID(this.key), labels);
+    await this.rangeClient.editLabels(this.key, { removed: labels });
   }
 
   static sort(a: Range, b: Range): number {
@@ -204,6 +206,11 @@ export class Range {
 }
 
 export type RetrieveMultipleParams = z.infer<typeof retrieveRequestZ>;
+
+export interface EditLabelsParams {
+  added?: label.Key[];
+  removed?: label.Key[];
+}
 
 /**
  * Canonicalizes every retrieve shape addressing more than one range. The time range arm
@@ -266,6 +273,7 @@ export class Client extends query.Retriever<
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(cfg.unary, "/range/dispatch", dispatchReqZ, dispatchResZ),
       reduce: (range, acts) => {
         const { payload } = range;
@@ -360,7 +368,7 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates the ranges. Change labels with the label client.
+   * Creates the ranges. Change labels with {@link Client.editLabels}.
    * @throws {ValidationError} if a range with a carried key exists.
    */
   async create(range: New): Promise<Range>;
@@ -394,20 +402,21 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Changes the labels of the cached range under the key with update, and returns the
-   * rollback. It skips a range the cache does not hold.
+   * Adds and removes labels on the range in one dispatch. The labels it holds that the
+   * edit does not name stay in place.
    */
-  relabel(
+  async editLabels(
     key: Key,
-    update: (labels: label.Key[]) => label.Key[],
-  ): destructor.Destructor {
-    return this.store.set(key, (p) =>
-      p == null ? undefined : this.sugarOne({ ...p.payload, labels: update(p.labels) }),
-    );
+    { added = [], removed = [] }: EditLabelsParams,
+  ): Promise<void> {
+    await this.dispatcher.send(key, [
+      ...added.map((value) => insert({ path: ["labels"], value })),
+      ...removed.map((k) => remove({ path: ["labels"], key: k })),
+    ]);
   }
 
   private markParent(key: Key): void {
-    this.store.set(key, (p) =>
+    this.store.mirrorSet(key, (p) =>
       p == null || p.hasChildren
         ? p
         : this.sugarOne({ ...p.payload, hasChildren: true }),
@@ -464,28 +473,26 @@ export class Client extends query.Retriever<
     return await super.retrieve(params);
   }
 
-  private async execRetrieve(req: RetrieveMultipleParams): Promise<Range[]> {
-    const { ranges } = await this.cfg.unary.send(
+  private async execRetrieve(
+    req: RetrieveMultipleParams,
+  ): Promise<query.Answer<Range>> {
+    const { ranges, seq } = await this.cfg.unary.send(
       "/range/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return this.sugarMany(ranges);
+    return { records: this.sugarMany(ranges), seq };
   }
 
   /** Subscribes to every range set delivered to the cache. */
   onSet(handler: (range: Range) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
-    });
+    return util.onSet(this.store, (value) => handler(value));
   }
 
   /** Subscribes to every range delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   private createKVClient(key: Key): kv.Client {

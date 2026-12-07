@@ -47,7 +47,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     const [rack] = await client.racks.retrieve({ integrations: "arc" });
     await client.arcs.updateTask(key, { rack: rack.key });
 
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     await session.click(page.getByText("Automations", { exact: true }).first());
     await session.waitFor(
       page.locator(".pluto-mosaic__leaf:visible .monaco-editor").first(),

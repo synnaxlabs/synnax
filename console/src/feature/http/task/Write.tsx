@@ -18,8 +18,8 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
-import { deep, type http as xhttp, id, unique } from "@synnaxlabs/x";
-import { type Dispatch, type SetStateAction, useState } from "react";
+import { deep, type http as xhttp, id, payload, unique } from "@synnaxlabs/x";
+import { type Dispatch, type SetStateAction, useRef, useState } from "react";
 
 import { Device } from "@/feature/http/device";
 import { DEFAULT_WRITE_NAME } from "@/feature/http/task/create";
@@ -116,8 +116,8 @@ const icdPath = (key: string) => root.config.endpoints[key] as deep.Path<ICDEndp
 
 /**
  * Keys and names the command channels of fields of an endpoint, as deploying does. The
- * key holds the method and path, so each endpoint on the device that sends there shares
- * the channel.
+ * address holds the method and path, so each endpoint on the device that sends there
+ * shares the channel.
  */
 const namingOf = (
   device: string,
@@ -125,10 +125,24 @@ const namingOf = (
 ): ICD.Write.ChannelNaming => {
   const prefix = channel.escapeInvalidName(device) + channel.escapeInvalidName(path);
   return {
-    key: (field) => `${method} ${path}#${field.key}`,
+    address: `${method} ${path}`,
     name: (field) => ICD.Write.commandName(prefix, field),
   };
 };
+
+/** @returns the endpoints of a task that send ICD messages, as deploying keys them. */
+const commandTargets = (
+  device: string,
+  endpoints: WriteEndpoint[],
+): ICD.Write.CommandTarget[] =>
+  endpoints.filter(sendsICD).map((ep) => ({ ...ep, naming: namingOf(device, ep) }));
+
+/** Reads the endpoints of the other write tasks on a device. */
+const othersParams = (device: string) => ({
+  config: WRITE_SCHEMAS.config,
+  targetsOf: ({ endpoints }: { endpoints: WriteEndpoint[] }) =>
+    commandTargets(device, endpoints),
+});
 
 /** @returns the name that an endpoint gives the message it sends. */
 const messageName = ({ method, path }: RequestLine): string =>
@@ -143,14 +157,7 @@ const MessageMark = ({ itemKey }: { itemKey: string }) => {
   const icdKey = PForm.useFieldValue(path.icd, { optional: true });
   const message = PForm.useFieldValue(path.message.message, { optional: true });
   if (icdKey == null || message == null) return null;
-  return (
-    <ICD.MessageMark
-      icdKey={icdKey}
-      messages={[message]}
-      missingDescription={() => ICD.Write.MISSING_DESCRIPTION}
-      jsonOnly
-    />
-  );
+  return <ICD.MessageMark icdKey={icdKey} messages={[message]} written />;
 };
 
 const TargetItem = (props: Tree.ItemRenderProps<string>) => (
@@ -177,29 +184,23 @@ const MessageDetails = ({ epKey, onAddField }: DetailsProps) => {
   const isPreview = Task.useIsPreview();
   const ep = PForm.useFieldValue(path);
   const message = ICD.useMessage(ep.icd, ep.message.message);
+  const pick = ICD.Write.usePick();
   const handleFormatChange = (icdKey: icd.Key, picked: icd.Message) =>
-    set(path, { ...ep, icd: icdKey, message: ICD.Write.create(picked) });
+    pick(icdKey, picked, (sent) => set(path, { ...ep, icd: icdKey, message: sent }));
   return (
     <PForm.Section
       title="Message"
-      actions={
-        <ICD.AddField
-          onClick={onAddField}
-          disabled={message?.payload.format !== "json"}
-        />
-      }
+      actions={<ICD.AddField onClick={onAddField} disabled={message == null} />}
     >
       <ICD.MessageFormatField
         icdKey={ep.icd}
         message={ep.message.message}
         onChange={handleFormatChange}
+        formats={payload.FORMATS}
         preview={isPreview}
       />
-      <ICD.MessageWarning
-        message={message}
-        missingDescription={ICD.Write.MISSING_DESCRIPTION}
-        jsonOnly
-      />
+      <ICD.MessageError message={message} written />
+      <ICD.Write.ChannelError path={path.message.bindings} message={message} />
     </PForm.Section>
   );
 };
@@ -210,11 +211,16 @@ const MessagePick = ({ epKey }: { epKey: string }) => {
   const { set } = PForm.useContext();
   const isPreview = Task.useIsPreview();
   const ep = PForm.useFieldValue(path);
+  const pick = ICD.Write.usePick();
   const handleFormatChange = (icdKey: icd.Key, picked: icd.Message) =>
-    set(path, { ...ep, icd: icdKey, message: ICD.Write.create(picked) });
+    pick(icdKey, picked, (sent) => set(path, { ...ep, icd: icdKey, message: sent }));
   return (
     <PForm.Section title="Message">
-      <ICD.MessageFormatField onChange={handleFormatChange} preview={isPreview} />
+      <ICD.MessageFormatField
+        onChange={handleFormatChange}
+        formats={payload.FORMATS}
+        preview={isPreview}
+      />
     </PForm.Section>
   );
 };
@@ -299,10 +305,15 @@ const Endpoints = ({
   const list = PForm.useFieldListUtils(root.config.endpoints);
   const endpoints = PForm.useFieldValue(root.config.endpoints);
   const sending = endpoints.filter(sendsICD);
+  const addDisabledReason = ICD.useAddDisabledReason(sending);
+  const treeRef = useRef<HTMLDivElement>(null);
   const commandChannelsOf = ICD.Write.useCommandChannels();
-  const specs = sending
-    .filter(({ disabled }) => !disabled)
-    .flatMap((ep) => commandChannelsOf(ep, namingOf(device.name, ep)));
+  const others = ICD.Write.useOthers(device.key, othersParams(device.name));
+  const specs = commandChannelsOf(
+    commandTargets(device.name, endpoints),
+    device.properties.write,
+    others,
+  );
   const plans = Task.useCommandChannelPlans(device.properties.write, specs);
   const messageOf = (ep: WriteEndpoint): ICD.Write.TargetMessage | null => {
     if (!sendsICD(ep)) return null;
@@ -360,6 +371,7 @@ const Endpoints = ({
     list.push([added]);
     onSelect([added.key]);
     onExpand((prev) => unique.unique([...prev, ...ICD.Write.expandedOf([added])]));
+    treeRef.current?.focus();
   };
   // Adds run one at a time, so a second click cannot make a second ICD.
   const addExclusive = useExclusiveCallback(add);
@@ -372,11 +384,13 @@ const Endpoints = ({
       list={
         <Task.Views.TreeList
           {...tree}
+          ref={treeRef}
           onSelect={handleSelect}
           menu={contextMenu}
           emptyMessage="No endpoints"
           addLabel="Add endpoint"
           onAdd={handleAdd}
+          addDisabledReason={addDisabledReason}
         >
           {renderItem}
         </Task.Views.TreeList>
@@ -392,9 +406,6 @@ const Endpoints = ({
           onClick={handleAdd}
         />
       )}
-      {sending.map(({ key, icd: icdKey }) => (
-        <ICD.Write.Suit key={key} icdKey={icdKey} path={icdPath(key).message} />
-      ))}
     </Task.Views.Panes>
   );
 };
@@ -434,6 +445,8 @@ const Form = PlatformDevice.wrapTaskForm({
 const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
+  _,
+  task,
 ) => {
   const dev = await client.devices.retrieve({
     key: config.device,
@@ -441,19 +454,25 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   });
   const before = deep.copy(dev.properties);
   try {
-    for (const ep of config.endpoints.filter(sendsICD)) {
-      if (ep.disabled) continue;
-      await ICD.Write.configureChannels(
+    await ICD.Write.configureChannels(
+      client,
+      dev.properties.write,
+      commandTargets(dev.name, config.endpoints),
+      await ICD.Write.retrieveOthers(
         client,
-        dev.properties.write,
-        ep,
-        namingOf(dev.name, ep),
-      );
-    }
+        { type: WRITE_TYPE, task, device: dev.key },
+        othersParams(dev.name),
+      ),
+    );
   } finally {
     await PlatformDevice.setProperties(client, dev, before, Device.SCHEMAS);
   }
   return [config, dev.rack];
+};
+
+const useRedeployTooltip = () => {
+  const endpoints = PForm.useFieldValue(root.config.endpoints);
+  return ICD.useRedeployTooltip(endpoints.filter(sendsICD).map(({ icd }) => icd));
 };
 
 export const Write = Task.wrapForm({
@@ -463,4 +482,5 @@ export const Write = Task.wrapForm({
   deployConfigZ: deployWriteConfigZ,
   type: WRITE_TYPE,
   onConfigure,
+  useRedeployTooltip,
 });

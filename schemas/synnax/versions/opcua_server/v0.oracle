@@ -156,6 +156,9 @@ Connection struct {
 }
 
 Read struct {
+    key     string      {
+        @doc value "is the channel key as a string, which keys the binding in the list."
+    }
     node    string      {
         @doc value """
             is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
@@ -180,6 +183,9 @@ Read struct {
 }
 
 Write struct {
+    key     string      {
+        @doc value "is the channel key as a string, which keys the binding in the list."
+    }
     node    string      {
         @doc value """
             is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
@@ -208,6 +214,22 @@ StatusDetails struct {
     @doc value "identifies the server and rack that a status pertains to."
 }
 
+Unresolved union on kind {
+    read extends Read {
+        @doc value "is a read binding."
+    }
+    write extends Write {
+        @doc value "is a write binding."
+    }
+
+    @doc value  """
+        is a binding whose node ID names its namespace by index, as
+        ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI
+        when it connects to the server.
+    """
+    @go marshal
+}
+
 Status = status.Status<StatusDetails> {
     @doc value "is the connection status of a server."
 }
@@ -217,14 +239,14 @@ Server struct {
         @doc value "uniquely identifies the server."
         @key
     }
-    rack       rack.Key   {
+    rack       rack.Key     {
         @doc value "is the key of the rack whose Driver connects to the server."
     }
-    name       string     {
+    name       string       {
         @doc value   "is a human-readable name for the server."
         @go validate pattern "[^[:space:]]" "Name must contain a character that is not a space"
     }
-    connection Connection {
+    connection Connection   {
         @doc value "holds the settings that the Driver connects with."
     }
     reads      Read[] = [] {
@@ -233,7 +255,10 @@ Server struct {
     writes     Write[] = [] {
         @doc value "bind the nodes that write tasks command to channels."
     }
-    status     Status?    {
+    unresolved Unresolved[] = [] {
+        @doc value "hold the bindings that wait for the scan task to resolve them."
+    }
+    status     Status?      {
         @doc value  "is the current connection status of the server."
         @go marshal omit
     }

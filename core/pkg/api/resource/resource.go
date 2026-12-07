@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package resource lets clients of the Core API search for and retrieve resources of
+// any type.
 package resource
 
 import (

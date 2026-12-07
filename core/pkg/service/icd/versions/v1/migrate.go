@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v1 holds version 1 of the ICD format, the current one. Its migration lifts v0
+// ICDs, and task config migrations use it to move inline writes into ICD messages.
 package v1
 
 import (
@@ -14,7 +16,6 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/gorp/migrate"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/set"
@@ -35,15 +36,26 @@ func MigrateMessage(ctx context.Context, old v0.Message) (Message, error) {
 		return Message{}, err
 	}
 	oldBinary, ok := old.Payload.Variant.(v0.BinaryPayload)
-	if !ok {
+	binary, migrated := m.Payload.Variant.(BinaryPayload)
+	if !ok || !migrated {
 		return m, nil
 	}
-	m.Payload.Variant = BinaryPayload{
-		Length:     oldBinary.Length,
-		Identifier: oldBinary.Identifier,
-		Fields:     lo.Map(oldBinary.Fields, migrateBinaryField),
-	}
+	binary.Fields = lo.Map(oldBinary.Fields, migrateBinaryField)
+	m.Payload.Variant = binary
 	return m, nil
+}
+
+// MigrateIdentifier lifts a v0 identifier to v1. The value of a field identifier
+// becomes a signed integer.
+func MigrateIdentifier(ctx context.Context, old v0.Identifier) (Identifier, error) {
+	field, ok := old.Variant.(v0.FieldIdentifier)
+	if !ok {
+		return autoMigrateIdentifier(ctx, old)
+	}
+	return Identifier{Variant: FieldIdentifier{
+		Field: field.Field,
+		Value: RawValue{Variant: IntegerRawValue{Value: payload.Integer(field.Value)}},
+	}}, nil
 }
 
 func migrateBinaryField(old v0.BinaryField, _ int) BinaryField {
@@ -151,6 +163,3 @@ func migrateReadBinding(old v0.ReadBinding, _ int) ReadBinding {
 	}
 	return b
 }
-
-// Migration lifts stored ICDs from v0 to v1.
-var Migration = migrate.NewInstrumentedEntry("v63_message_cycle_time", migrateStored)

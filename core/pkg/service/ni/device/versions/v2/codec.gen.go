@@ -12,7 +12,7 @@
 package v2
 
 import (
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	chassis "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions/v0"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -45,7 +45,7 @@ func (aip AnalogInputPort) EncodeOrc(w *orc.Writer) error {
 	}
 	if aip.Negative != nil {
 		w.Bool(true)
-		w.Uint32(uint32(*aip.Negative))
+		w.Uint16(uint16(*aip.Negative))
 	} else {
 		w.Bool(false)
 	}
@@ -125,8 +125,8 @@ func (aip *AnalogInputPort) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		if present {
-			var hv uint32
-			if hv, err = r.Uint32(); err != nil {
+			var hv uint16
+			if hv, err = r.Uint16(); err != nil {
 				return err
 			}
 			aip.Negative = &hv
@@ -380,62 +380,6 @@ func (aop *AnalogOutputPort) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
-func (csp CommandStatePair) EncodeOrc(w *orc.Writer) error {
-	if csp.Command != nil {
-		w.Bool(true)
-		w.Uint32(uint32(*csp.Command))
-	} else {
-		w.Bool(false)
-	}
-	if csp.State != nil {
-		w.Bool(true)
-		w.Uint32(uint32(*csp.State))
-	} else {
-		w.Bool(false)
-	}
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (csp *CommandStatePair) DecodeOrc(r *orc.Reader) error {
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv channel.Key
-			{
-				rawV, err := r.Uint32()
-				if err != nil {
-					return err
-				}
-				hv = channel.Key(rawV)
-			}
-			csp.Command = &hv
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv channel.Key
-			{
-				rawV, err := r.Uint32()
-				if err != nil {
-					return err
-				}
-				hv = channel.Key(rawV)
-			}
-			csp.State = &hv
-		}
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
 func (cic CounterInputChannels) EncodeOrc(w *orc.Writer) error {
 	if cic.Index != nil {
 		w.Bool(true)
@@ -540,8 +484,14 @@ func (d Device) EncodeOrc(w *orc.Writer) error {
 	w.Write(d.Key[:])
 	w.Uint32(uint32(d.Rack))
 	w.String(d.Name)
-	w.String(d.Serial)
+	if d.Serial != nil {
+		w.Bool(true)
+		w.String(*d.Serial)
+	} else {
+		w.Bool(false)
+	}
 	w.String(d.ResourceName)
+	w.String(d.Alias)
 	w.String(d.Model)
 	if d.Chassis != nil {
 		w.Bool(true)
@@ -557,7 +507,12 @@ func (d Device) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
-	w.String(d.Identifier)
+	if d.Identifier != nil {
+		w.Bool(true)
+		w.String(*d.Identifier)
+	} else {
+		w.Bool(false)
+	}
 	if err := d.AnalogInput.EncodeOrc(w); err != nil {
 		return err
 	}
@@ -620,10 +575,23 @@ func (d *Device) DecodeOrc(r *orc.Reader) error {
 	if d.Name, err = r.String(); err != nil {
 		return err
 	}
-	if d.Serial, err = r.String(); err != nil {
-		return err
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv string
+			if hv, err = r.String(); err != nil {
+				return err
+			}
+			d.Serial = &hv
+		}
 	}
 	if d.ResourceName, err = r.String(); err != nil {
+		return err
+	}
+	if d.Alias, err = r.String(); err != nil {
 		return err
 	}
 	if d.Model, err = r.String(); err != nil {
@@ -655,8 +623,18 @@ func (d *Device) DecodeOrc(r *orc.Reader) error {
 			d.Hardware = &hv
 		}
 	}
-	if d.Identifier, err = r.String(); err != nil {
-		return err
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv string
+			if hv, err = r.String(); err != nil {
+				return err
+			}
+			d.Identifier = &hv
+		}
 	}
 	if err = d.AnalogInput.DecodeOrc(r); err != nil {
 		return err
@@ -879,10 +857,10 @@ func (doc *DigitalOutputChannels) DecodeOrc(r *orc.Reader) error {
 			if err != nil {
 				return err
 			}
-			doc.Lines = make(map[uint8]CommandStatePair, n)
+			doc.Lines = make(map[uint8]channel.CommandStatePair, n)
 			for range n {
 				var key uint8
-				var val CommandStatePair
+				var val channel.CommandStatePair
 				if key, err = r.Uint8(); err != nil {
 					return err
 				}
@@ -977,7 +955,12 @@ func (h Hardware) EncodeOrc(w *orc.Writer) error {
 			w.String(h.Terminals[i])
 		}
 	}
-	w.Float64(float64(h.AIMinRate))
+	if h.AIMinRate != nil {
+		w.Bool(true)
+		w.Float64(float64(*h.AIMinRate))
+	} else {
+		w.Bool(false)
+	}
 	if h.AIMaxSingleChannelRate != nil {
 		w.Bool(true)
 		w.Float64(float64(*h.AIMaxSingleChannelRate))
@@ -1142,11 +1125,21 @@ func (h *Hardware) DecodeOrc(r *orc.Reader) error {
 		}
 	}
 	{
-		rawV, err := r.Float64()
+		present, err := r.Bool()
 		if err != nil {
 			return err
 		}
-		h.AIMinRate = telem.Rate(rawV)
+		if present {
+			var hv telem.Rate
+			{
+				rawV, err := r.Float64()
+				if err != nil {
+					return err
+				}
+				hv = telem.Rate(rawV)
+			}
+			h.AIMinRate = &hv
+		}
 	}
 	{
 		present, err := r.Bool()

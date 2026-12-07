@@ -15,48 +15,63 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/validate"
 )
 
 // writeResolver resolves write configs against the ICDs and channels they write.
 type writeResolver struct {
-	icds     *icd.Service
-	channels icdv0.Channels
-	writes   write.Resolver
-	ins      alamos.Instrumentation
+	icds         *icd.Service
+	enumerations *enumeration.Service
+	channels     icdv0.Channels
+	writes       write.Resolver
+	ins          alamos.Instrumentation
 }
 
 // resolve moves the staged channel and fields of cfg, which a config from before ICDs
-// holds, into a new ICD named name, and returns the write that creates it. A stored or
-// imported config always converts, so only a config that stages nothing is checked:
-// each enabled endpoint against its ICD and its channels, read through snap.
+// holds, into a new ICD named name, and returns the write that creates it and the
+// enumerations of its fields. A stored or imported config always converts, so only a
+// config that stages nothing is checked: each enabled endpoint against its ICD and its
+// channels, read through snap, with the Keep that config.Ratchet returns for stored.
 func (r writeResolver) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	name string,
-	cfg *WriteConfig,
+	stored, cfg *WriteConfig,
 ) (func(context.Context, gorp.Tx) error, error) {
+	in := enumeration.NewPendingInterner()
 	ic, ok, err := v5.ResolveWriteConfig(
-		ctx, snap, r.channels, name, cfg, v5.NoteWriteLift(r.ins, cfg.Key),
+		ctx, snap, r.channels, name, cfg, in.Intern, v5.NoteWriteLift(r.ins, cfg.Key),
 	)
 	if err != nil {
 		return nil, err
 	}
 	if ok {
 		return func(ctx context.Context, tx gorp.Tx) error {
+			err := r.enumerations.NewWriter(tx).CreateMany(ctx, in.Pending())
+			if err != nil {
+				return err
+			}
 			return r.icds.NewWriter(tx).Create(ctx, &ic)
 		}, nil
 	}
-	writes, err := writesOf(cfg)
+	keep, err := config.Ratchet(
+		stored,
+		cfg,
+		func(c *WriteConfig, keep config.Keep) error {
+			return r.check(ctx, snap, c, keep)
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
-	return nil, r.writes.Check(ctx, snap, writes, nil)
+	return nil, r.check(ctx, snap, cfg, keep)
 }
 
 // hash writes to h the payload of the ICD message that each enabled endpoint of cfg
@@ -72,6 +87,64 @@ func (r writeResolver) hash(
 		return err
 	}
 	return r.writes.Hash(ctx, snap, h, writes)
+}
+
+// checkReferences checks each enabled endpoint of cfg against its ICD and its channels,
+// read through snap. It also refuses an endpoint with no bindings of a message with no
+// fields, which resolve saves.
+func (r writeResolver) checkReferences(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *WriteConfig,
+) error {
+	writes, err := writesOf(cfg)
+	if err != nil {
+		return err
+	}
+	if err = r.writes.Check(ctx, snap, writes, nil, nil, nil); err != nil {
+		return err
+	}
+	return r.writes.CheckBound(ctx, snap, writes)
+}
+
+// check checks each enabled endpoint of cfg against its ICD and its channels, read
+// through snap, and goes on past each error that keep keeps.
+func (r writeResolver) check(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *WriteConfig,
+	keep config.Keep,
+) error {
+	writes, err := writesOf(cfg)
+	if err != nil {
+		return err
+	}
+	return r.writes.Check(ctx, snap, writes, nil, nil, keep)
+}
+
+// detachReferences removes from the endpoints of cfg each binding of a field that its
+// ICD, read through snap, no longer holds.
+func (r writeResolver) detachReferences(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *WriteConfig,
+) (bool, error) {
+	return write.DetachEach(
+		ctx,
+		snap,
+		r.writes,
+		cfg.Endpoints,
+		func(ep WriteEndpoint) (icd.Key, icd.WriteMessage, bool) {
+			if ep.ICD == nil || ep.Message == nil {
+				return icd.Key{}, icd.WriteMessage{}, false
+			}
+			return *ep.ICD, *ep.Message, true
+		},
+		func(ep WriteEndpoint, wm icd.WriteMessage) WriteEndpoint {
+			ep.Message = &wm
+			return ep
+		},
+	)
 }
 
 // detachMessages clears the message of each endpoint of cfg that names no ICD, as a
@@ -106,6 +179,7 @@ func writesOf(cfg *WriteConfig) ([]write.Write, error) {
 		case ep.ICD != nil && !ep.Disabled:
 			writes = append(writes, write.Write{
 				Path:    path,
+				Name:    endpointName(string(ep.Method), ep.Path),
 				ICD:     *ep.ICD,
 				Message: *ep.Message,
 			})

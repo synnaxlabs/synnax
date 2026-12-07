@@ -8,6 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/versions/channel/v0"
+import "schemas/synnax/versions/enumeration/v0"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/x/versions/payload/v0"
 import "schemas/x/versions/telem/v0"
 
@@ -19,7 +21,36 @@ FieldKey = v0.FieldKey
 
 ByteOrder = v0.ByteOrder
 
-Identifier = v0.Identifier
+RawValue union on type {
+    integer {
+        value payload.Integer {
+            @doc value "is the signed value."
+        }
+
+        @doc value "is a signed integer."
+    }
+    unsigned {
+        value payload.Unsigned {
+            @doc value "is the unsigned value."
+        }
+
+        @doc value "is an unsigned integer."
+    }
+
+    @doc value  """
+        is a raw value of an integer binary field. It matches a decoded value that is
+        the same number, whatever its variant.
+    """
+    @go marshal
+}
+
+Identifier union on type extends v0.Identifier {
+    field {
+        value RawValue {
+            @doc value "is the raw value the field must hold."
+        }
+    }
+}
 
 BaseField = v0.BaseField
 
@@ -137,7 +168,7 @@ TimestampDefault union on type {
         @doc value "is one fixed timestamp."
     }
     now {
-        @doc value "is the time of each read or write."
+        @doc value "is the time of each write. A read ignores it."
     }
 
     @doc value  "is the default of a timestamp field."
@@ -153,7 +184,7 @@ UUIDDefault union on type {
         @doc value "is one fixed UUID."
     }
     random {
-        @doc value "is a new random UUID for each read or write."
+        @doc value "is a new random UUID for each write. A read ignores it."
     }
 
     @doc value  "is the default of a UUID field."
@@ -162,41 +193,73 @@ UUIDDefault union on type {
 
 JSONBaseField = v0.JSONBaseField
 
+Word struct {
+    text  string {
+        @doc value "is the word that the device sends or receives."
+    }
+    entry string {
+        @doc value """
+            is the key of the entry of the enumeration that the word stands for.
+        """
+    }
+
+    @doc value  "maps one device word to one entry of an enumeration."
+    @go marshal
+}
+
+States struct {
+    enumeration enumeration.Key {
+        @doc value "is the enumeration whose entries the field holds."
+    }
+    words       Word[] = [] {
+        @doc value """
+            are the words of the device. A read takes each word as the value of its
+            entry. A write sends the first word of the entry whose value it writes.
+        """
+    }
+
+    @doc value  "links a field to an enumeration and spells its entries for a device."
+    @go marshal
+}
+
 JSONField union on type payload.Kind extends JSONBaseField {
     float {
-        enum_values payload.FloatEntry[] {
-            @doc value "maps text labels in the document to values."
+        states  States?        {
+            @doc value "links the field to an enumeration."
         }
-        default     payload.Float?       {
+        default payload.Float? {
             @doc value """
                 is the raw value, before scale and offset, when a read finds none or no
-                channel is bound.
+                channel is bound. On a field with words, it is an entry value, which
+                takes no scale or offset.
             """
         }
 
         @doc value "is a JSON number read as a float."
     }
     integer {
-        enum_values payload.IntegerEntry[] {
-            @doc value "maps text labels in the document to values."
+        states  States?          {
+            @doc value "links the field to an enumeration."
         }
-        default     payload.Integer?       {
+        default payload.Integer? {
             @doc value """
                 is the raw value, before scale and offset, when a read finds none or no
-                channel is bound.
+                channel is bound. On a field with words, it is an entry value, which
+                takes no scale or offset.
             """
         }
 
         @doc value "is a JSON number read as a signed integer."
     }
     unsigned {
-        enum_values payload.UnsignedEntry[] {
-            @doc value "maps text labels in the document to values."
+        states  States?           {
+            @doc value "links the field to an enumeration."
         }
-        default     payload.Unsigned?       {
+        default payload.Unsigned? {
             @doc value """
                 is the raw value, before scale and offset, when a read finds none or no
-                channel is bound.
+                channel is bound. On a field with words, it is an entry value, which
+                takes no scale or offset.
             """
         }
 
@@ -213,10 +276,10 @@ JSONField union on type payload.Kind extends JSONBaseField {
         @doc value "is a JSON string."
     }
     boolean {
-        enum_values payload.BooleanEntry[] {
-            @doc value "maps text labels in the document to values."
+        states  States? {
+            @doc value "links the field to an enumeration."
         }
-        default     bool?                  {
+        default bool?   {
             @doc value "is the value when a read finds none or no channel is bound."
         }
 
@@ -261,8 +324,8 @@ JSONField union on type payload.Kind extends JSONBaseField {
     }
 
     @doc value  """
-        is a field read from a JSON document. With no default, a read needs its value
-        and a write needs a channel.
+        is a field read from a JSON document. With no default, or a now or random
+        default, a read needs its value. With no default, a write needs a channel.
     """
     @go marshal
 }
@@ -403,12 +466,21 @@ Framing union on type {
 }
 
 ICD struct extends v0.ICD {
-    framing Framing? {
+    framing Framing?       {
         @doc value """
             is how a byte stream splits into the ICD's messages, or absent when each
             message arrives whole.
         """
     }
+    uses    resource.ID[]? {
+        @doc value  """
+            are the tasks that use the ICD and that the caller can read, filled only
+            when a retrieve request asks for them.
+        """
+        @go marshal omit
+    }
+
+    @go imex hand
 }
 
 ReadBinding struct extends v0.ReadBinding {
@@ -550,59 +622,5 @@ WriteMessage struct {
     }
 
     @doc value  "sends one message of an ICD."
-    @go marshal
-}
-
-Poll struct {
-    query bytes      {
-        @doc value """
-            is the request that the device must receive before it answers. The task
-            frames it with the framing of the ICD.
-        """
-    }
-    rate  telem.Rate = 1 {
-        @doc value "is how often the task sends the query, in Hertz."
-    }
-
-    @doc value  "is a query that a read task sends at a fixed rate."
-    @go marshal
-}
-
-ReadEntry struct {
-    icd      Key           {
-        @doc value "is the key of the ICD that holds the messages of the entry."
-    }
-    messages ReadMessage[] = [] {
-        @doc value """
-            are the messages the device sends. Each frame is read as the message whose
-            match rule it meets.
-        """
-    }
-    poll     Poll?         {
-        @doc value """
-            is the query that asks the device to send. Absent when the device sends on
-            its own.
-        """
-    }
-
-    @doc value  "reads the messages of one device on a serial port or a socket."
-    @go marshal
-}
-
-WriteTarget struct {
-    icd     Key             {
-        @doc value "is the key of the ICD that holds the message."
-    }
-    message WriteMessage    {
-        @doc value "is the message the target sends."
-    }
-    period  telem.TimeSpan? {
-        @doc value """
-            is how often the target sends the message, with the last command of each
-            bound channel. Absent when the target sends one message for each command.
-        """
-    }
-
-    @doc value  "sends one message to one device on a serial port or a socket."
     @go marshal
 }

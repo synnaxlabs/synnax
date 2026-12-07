@@ -8,14 +8,19 @@
 // included in the file licenses/APL.txt.
 
 #include <condition_variable>
+#include <cstddef>
+#include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <string_view>
 #include <thread>
 
 #include "absl/log/log.h"
+#include <sys/socket.h>
 #include <sys/stat.h>
-#include <systemd/sd-daemon.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 #include "x/cpp/env/env.h"
@@ -57,8 +62,8 @@ AmbientCapabilities=CAP_NET_RAW
 # Watchdog configuration
 WatchdogSec=30s
 
-# State directory
-StateDirectory=synnax
+# State directory. The service user owns data, and root keeps synnax-driver.
+StateDirectory=synnax synnax-driver/data
 ConfigurationDirectory=synnax
 CacheDirectory=synnax
 LogsDirectory=synnax
@@ -240,6 +245,35 @@ x::errors::Error uninstall_service() {
     return x::errors::NIL;
 }
 
+/// @brief sends state to the service manager as one datagram on $NOTIFY_SOCKET, per
+/// sd_notify(3). A leading "@" names an abstract socket. Does nothing when the variable
+/// is unset, as when the Driver runs outside systemd.
+void notify(const std::string &state) {
+    const char *socket_path = std::getenv("NOTIFY_SOCKET");
+    if (socket_path == nullptr) return;
+    const std::string_view path = socket_path;
+    sockaddr_un addr{};
+    if (path.empty() || path.size() >= sizeof(addr.sun_path)) return;
+    if (path.front() != '/' && path.front() != '@') return;
+    addr.sun_family = AF_UNIX;
+    std::memcpy(addr.sun_path, path.data(), path.size());
+    if (path.front() == '@') addr.sun_path[0] = '\0';
+    const auto len = static_cast<socklen_t>(
+        offsetof(sockaddr_un, sun_path) + path.size()
+    );
+    const int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return;
+    sendto(
+        fd,
+        state.data(),
+        state.size(),
+        MSG_NOSIGNAL,
+        reinterpret_cast<const sockaddr *>(&addr),
+        len
+    );
+    close(fd);
+}
+
 void update_status(Status status, const std::string &message) {
     std::string status_msg = "STATUS=";
     switch (status) {
@@ -266,11 +300,11 @@ void update_status(Status status, const std::string &message) {
         status_msg += "\nREADY=1";
     else if (status == Status::STOPPING)
         status_msg += "\nSTOPPING=1";
-    sd_notify(0, status_msg.c_str());
+    notify(status_msg);
 }
 
 void notify_watchdog() {
-    sd_notify(0, "WATCHDOG=1");
+    notify("WATCHDOG=1");
 }
 
 int run(const Config &config) {
@@ -305,7 +339,7 @@ int run(const Config &config) {
     // Cleanup. On failure, send STOPPING=1 alone so the error stays visible as the
     // unit's STATUS instead of being overwritten with "Stopping".
     if (failed)
-        sd_notify(0, "STOPPING=1");
+        notify("STOPPING=1");
     else
         update_status(Status::STOPPING, "Stopping daemon");
     {

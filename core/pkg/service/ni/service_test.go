@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -36,7 +37,12 @@ var _ = Describe("Service", func() {
 		tasks *tasktestutil.Tasks
 	)
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+		MustOpen(
+			group.OpenService(
+				ctx,
+				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+			),
+		)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		svc = MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
@@ -421,9 +427,9 @@ var _ = Describe("Service", func() {
 				wantMin, wantMax float64,
 			) {
 				out := MustSucceed(
-					store().Normalize(ctx, db, version, msgpack.EncodedJSON{
+					MustSucceed(store().Decode(ctx, version, msgpack.EncodedJSON{
 						"channels": []any{ch},
-					}),
+					})).Normalize(ctx, db),
 				)
 				MustSucceed(store().Prepare(ctx, db, uuid.New(), "", out))
 				Expect(channel(out)).To(HaveKeyWithValue("range", SatisfyAll(
@@ -495,14 +501,31 @@ var _ = Describe("Service", func() {
 		It("Should give a v2 divisor of 0 the default on import", func(
 			ctx SpecContext,
 		) {
-			out := MustSucceed(svc.CounterRead.Normalize(ctx, db, v2.Version,
+			out := MustSucceed(MustSucceed(svc.CounterRead.Decode(ctx, v2.Version,
 				msgpack.EncodedJSON{"channels": []any{map[string]any{
 					"type":    "ci_frequency",
 					"key":     "ci",
 					"divisor": 0,
 				}}},
-			))
+			)).Normalize(ctx, db))
 			Expect(channel(out)).To(HaveKeyWithValue("divisor", BeNumerically("==", 4)))
+		})
+
+		It("Should clear a device the Core does not hold on import", func(
+			ctx SpecContext,
+		) {
+			out := MustSucceed(MustSucceed(svc.DigitalWrite.Decode(ctx, v3.Version,
+				msgpack.EncodedJSON{"device": "01BB4F2A", "channels": []any{}},
+			)).Normalize(ctx, db))
+			Expect(out["device"]).To(BeNil())
+			read := MustSucceed(MustSucceed(svc.AnalogRead.Decode(ctx, v3.Version,
+				msgpack.EncodedJSON{"channels": []any{map[string]any{
+					"type":   "ai_voltage",
+					"key":    "ai",
+					"device": "01BB4F2A",
+				}}},
+			)).Normalize(ctx, db))
+			Expect(channel(read)["device"]).To(BeNil())
 		})
 
 		It("Should fill the default range when an edit removes it", func(

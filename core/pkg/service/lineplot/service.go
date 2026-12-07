@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package lineplot stores the line plots that the Console displays, and lets clients
+// create, retrieve, and change them in the Core.
 package lineplot
 
 import (
@@ -42,7 +44,7 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	DB *gorp.DB
 	// Signals is the cluster signals provider. When set, every successful
-	// Writer.Apply broadcasts a ScopedAction onto the sy_lineplot_set channel, and
+	// Writer.Apply broadcasts an actions.Scoped onto the sy_lineplot_set channel, and
 	// deletes flow through sy_lineplot_delete.
 	//
 	// [OPTIONAL] - Defaults to nil, which disables signal broadcasting.

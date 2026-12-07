@@ -11,7 +11,6 @@ import "@/schematic/node/general/button/button.css";
 
 import type { schematic } from "@synnaxlabs/client";
 import { Button as Base } from "@synnaxlabs/lyra/button";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { color, TimeSpan } from "@synnaxlabs/x";
 import type { CSSProperties, MouseEventHandler, ReactElement } from "react";
 
@@ -21,6 +20,8 @@ import { Label } from "@/schematic/node/common/label";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { size as nodeSize } from "@/schematic/node/common/size";
 
+const LEFT_BUTTON = 0;
+
 // A context menu swallows a secondary press's release, so momentary would stay pressed.
 const primaryOnly = (
   handler?: MouseEventHandler<HTMLButtonElement>,
@@ -28,7 +29,7 @@ const primaryOnly = (
   handler == null
     ? undefined
     : (e) => {
-        if (e.button === Triggers.MOUSE_LEFT_NUMBER) handler(e);
+        if (e.button === LEFT_BUTTON) handler(e);
       };
 
 interface ButtonProps extends Partial<
@@ -37,6 +38,7 @@ interface ButtonProps extends Partial<
   label?: schematic.ButtonNodeConfig["label"];
   fillColor?: color.Crude;
   className?: string;
+  disabled?: boolean;
   onClick?: MouseEventHandler<HTMLButtonElement>;
   onMouseDown?: MouseEventHandler<HTMLButtonElement>;
   onMouseUp?: MouseEventHandler<HTMLButtonElement>;
@@ -52,6 +54,7 @@ export const Button = ({
   size = "medium",
   mode = "fire",
   onClickDelay: delay,
+  disabled,
 }: ButtonProps): ReactElement => {
   const symbolColor = color.rgbaString(fillColor);
   const style: CSSProperties = {
@@ -65,7 +68,9 @@ export const Button = ({
   // the hold is the actuation, so a hold delay has no meaning there.
   const delayed = (delay ?? 0) > 0;
   let handlers: Pick<ButtonProps, "onClick" | "onMouseDown" | "onMouseUp">;
-  if (mode === "momentary")
+  // A disabled Lyra button still passes a press and a release to their handlers.
+  if (disabled) handlers = {};
+  else if (mode === "momentary")
     handlers = {
       onMouseDown: primaryOnly(onMouseDown),
       onMouseUp: primaryOnly(onMouseUp),
@@ -79,9 +84,14 @@ export const Button = ({
     <Primitive.Div orientation={orientation}>
       <Base.Button
         variant="filled"
-        className={CSS.cls(CSS.symbolColored, CSS.B("symbol-button"))}
+        className={CSS.cls(
+          CSS.symbolColored,
+          CSS.B("symbol-button"),
+          disabled === true && CSS.BM("symbol-button", "disabled"),
+        )}
         style={style}
         {...handlers}
+        disabled={disabled}
         size={size}
         level={nodeSize.LEVELS[size]}
         direction={label?.direction}

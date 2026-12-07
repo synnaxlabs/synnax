@@ -47,8 +47,6 @@ const (
 	PipeEdgeConfigType EdgeConfigType = v14.PipeEdgeConfigType
 	// ElectricEdgeConfigType is the configuration for electrical edges.
 	ElectricEdgeConfigType EdgeConfigType = v14.ElectricEdgeConfigType
-	// SecondaryEdgeConfigType is the configuration for secondary edges.
-	SecondaryEdgeConfigType EdgeConfigType = v14.SecondaryEdgeConfigType
 	// JacketedEdgeConfigType is the configuration for jacketed edges.
 	JacketedEdgeConfigType EdgeConfigType = v14.JacketedEdgeConfigType
 	// HydraulicEdgeConfigType is the configuration for hydraulic edges.
@@ -57,6 +55,15 @@ const (
 	PneumaticEdgeConfigType EdgeConfigType = v14.PneumaticEdgeConfigType
 	// DataEdgeConfigType is the configuration for data edges.
 	DataEdgeConfigType EdgeConfigType = v14.DataEdgeConfigType
+	// ConnectionEdgeConfigType is the configuration for connection edges, the thin
+	// plain lines that join an instrument to the process it measures.
+	ConnectionEdgeConfigType EdgeConfigType = v14.ConnectionEdgeConfigType
+	// HoseEdgeConfigType is the configuration for hose edges, flexible lines that carry
+	// fluid.
+	HoseEdgeConfigType EdgeConfigType = v14.HoseEdgeConfigType
+	// CapillaryEdgeConfigType is the configuration for capillary edges, the filled
+	// tubes that join a remote seal or thermal bulb to its instrument.
+	CapillaryEdgeConfigType EdgeConfigType = v14.CapillaryEdgeConfigType
 )
 
 // PipeEdgeConfig is the configuration for pipe edges.
@@ -64,9 +71,6 @@ type PipeEdgeConfig = v14.PipeEdgeConfig
 
 // ElectricEdgeConfig is the configuration for electrical edges.
 type ElectricEdgeConfig = v14.ElectricEdgeConfig
-
-// SecondaryEdgeConfig is the configuration for secondary edges.
-type SecondaryEdgeConfig = v14.SecondaryEdgeConfig
 
 // JacketedEdgeConfig is the configuration for jacketed edges.
 type JacketedEdgeConfig = v14.JacketedEdgeConfig
@@ -79,6 +83,17 @@ type PneumaticEdgeConfig = v14.PneumaticEdgeConfig
 
 // DataEdgeConfig is the configuration for data edges.
 type DataEdgeConfig = v14.DataEdgeConfig
+
+// ConnectionEdgeConfig is the configuration for connection edges, the thin plain lines
+// that join an instrument to the process it measures.
+type ConnectionEdgeConfig = v14.ConnectionEdgeConfig
+
+// HoseEdgeConfig is the configuration for hose edges, flexible lines that carry fluid.
+type HoseEdgeConfig = v14.HoseEdgeConfig
+
+// CapillaryEdgeConfig is the configuration for capillary edges, the filled tubes that
+// join a remote seal or thermal bulb to its instrument.
+type CapillaryEdgeConfig = v14.CapillaryEdgeConfig
 
 // FlexAlignment is a flex alignment for laid-out content.
 type FlexAlignment = v14.FlexAlignment
@@ -312,3 +327,9 @@ type LocalSource = v14.LocalSource
 
 // CommandBinding is the channel of a command that has no state.
 type CommandBinding = v14.CommandBinding
+
+// EdgeLabel is the text written along an edge.
+type EdgeLabel = v14.EdgeLabel
+
+// EdgeLabelPosition is where one copy of an edge's label sits.
+type EdgeLabelPosition = v14.EdgeLabelPosition

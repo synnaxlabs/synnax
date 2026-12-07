@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/freighter/recovery"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/arc"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/x/control"
@@ -57,6 +58,7 @@ var _ = Describe("NewErrorCodec", func() {
 		Entry("unsupported", query.ErrUnsupported, "sy.query.unsupported"),
 		Entry("validation", validate.ErrValidation, "sy.validation"),
 		Entry("unauthorized", control.ErrUnauthorized, "sy.control.unauthorized"),
+		Entry("subject taken", control.ErrSubjectTaken, "sy.control.subject_taken"),
 		Entry(
 			"invalid credentials",
 			auth.ErrInvalidCredentials,
@@ -82,6 +84,40 @@ var _ = Describe("NewErrorCodec", func() {
 		Entry("license edition", license.ErrEdition, "sy.license.edition"),
 		Entry("license fingerprint", license.ErrFingerprint, "sy.license.fingerprint"),
 		Entry("too many channels", license.ErrTooMany, "sy.license.too_many"),
+	)
+	DescribeTable(
+		"Should keep the wire type of a link refusal",
+		func(pld errors.Payload) {
+			err := codec.Decode(pld)
+			Expect(err).To(MatchError(validate.ErrValidation))
+			Expect(codec.Encode(err, false)).To(Equal(pld))
+		},
+		Entry("provider linked", errors.Payload{
+			Type: "sy.validation.provider_linked",
+			Data: "user already has an account of the provider linked",
+		}),
+		Entry("account linked", errors.Payload{
+			Type: "sy.validation.account_linked",
+			Data: "provider account is linked to another user",
+		}),
+	)
+	It(
+		"Should encode a refused writer subject of one channel as subject taken",
+		func() {
+			err := channel.Error{
+				Key: 5,
+				Err: errors.Wrap(
+					control.ErrSubjectTaken,
+					"control subject [a]<a> is held",
+				),
+			}
+			pld := codec.Encode(err, false)
+			Expect(pld.Type).To(Equal("sy.control.subject_taken"))
+			Expect(codec.Decode(pld)).To(SatisfyAll(
+				MatchError(control.ErrSubjectTaken),
+				MatchError(ContainSubstring("channel <5>")),
+			))
+		},
 	)
 	It("Should encode an Arc compile error", func() {
 		Expect(codec.Encode(arc.CompileError{}, false).Type).To(Equal("arc"))

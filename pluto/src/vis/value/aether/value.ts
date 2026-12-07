@@ -215,8 +215,8 @@ export class Value
       const textColor = this.getTextColor();
       canvas.fillStyle = color.hex(textColor);
 
-      // If the value is negative, chop of the negative sign and draw it separately so
-      // that the first digit always stays in the same position, regardless of the sign.
+      // A negative sign draws apart from the digits, so the first digit stays in place
+      // for any sign.
       if (isNegative)
         canvas.fillText(
           "-",

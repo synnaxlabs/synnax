@@ -289,8 +289,9 @@ declared with `await using` closes when its block ends.
 </Field.Item>
 
 <Field.Item name="on_missed" id="python-on-missed" type="Callable[[], None]">
-  Called once each time the Core drops frames because the streamer fell behind. The
-  stream continues.
+  Called once each time the streamer misses changes, because the Core dropped frames
+  when the streamer fell behind or because the caller's access changed. The stream
+  continues.
 </Field.Item>
 
 </Field.List>

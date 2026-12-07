@@ -19,7 +19,6 @@ import (
 	"strings"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/utils/v2"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/x/address"
@@ -45,15 +44,11 @@ const (
 	authSubprotocolPrefix = "synnax.token."
 )
 
-func isFreighterQueryStringParam(key string) bool {
-	return strings.HasPrefix(key, freighterCtxPrefix)
-}
-
 func parseQueryString(ctx fiber.Ctx) map[string]string {
 	data := make(map[string]string)
 	for key, val := range ctx.RequestCtx().QueryArgs().All() {
-		k := utils.UnsafeString(key)
-		v := utils.UnsafeString(val)
+		k := string(key)
+		v := string(val)
 		data[k] = v
 	}
 	return data
@@ -101,9 +96,12 @@ func parseRequestCtx(
 	if cookies := fiberCtx.Get(fiber.HeaderCookie); cookies != "" {
 		freighterCtx.Params[fiber.HeaderCookie] = cookies
 	}
+	// A page picks its query string but not every header, such as Origin, so a query
+	// param never replaces a header the request carries.
 	for k, v := range parseQueryString(fiberCtx) {
-		if isFreighterQueryStringParam(k) {
-			freighterCtx.Params[strings.TrimPrefix(k, freighterCtxPrefix)] = v
+		if name, ok := strings.CutPrefix(k, freighterCtxPrefix); ok &&
+			fiberCtx.Get(name) == "" {
+			freighterCtx.Params[name] = v
 		}
 	}
 	if stream {

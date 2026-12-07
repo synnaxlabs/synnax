@@ -53,9 +53,11 @@
       "ignoreIssues": {
         "src/app/nav/{bar,drawer}/{Bottom,Left,Top}.tsx": ["exports"],
         "src/feature/*/{explorer,overview}/external.tsx": ["exports"],
+        "src/feature/sift/environment/Connect.tsx": ["exports"],
         "src/feature/sift/range/{UploadMenuItem,Uploads}.tsx": ["exports"],
         "src/platform/view/filter/{Chip,Chips,Menu}.tsx": ["exports"],
         "src/platform/icd/picker/*.tsx": ["exports"],
+        "src/platform/icd/reuse/*.tsx": ["exports"],
         "src/platform/icd/write/{*.tsx,Suit.ts}": ["exports"],
         "src/platform/task/{fields,payload,port,views}/*.tsx": ["exports"]
       }

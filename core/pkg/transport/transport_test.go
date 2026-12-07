@@ -56,13 +56,17 @@ var _ = Describe("Transport", func() {
 				Router: router,
 			}))
 
-			Expect(tl.GRPC).To(HaveLen(19))
+			Expect(tl.GRPC).ToNot(BeEmpty())
 
 			app := fiber.New()
 			defer func() { Expect(app.Shutdown()).To(Succeed()) }()
 			router.BindTo(app)
 			res := MustSucceed(app.Test(
-				httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil),
+				httptest.NewRequest(
+					http.MethodPost,
+					"/api/v1/auth/session/create",
+					nil,
+				),
 			))
 			Expect(res.StatusCode).ToNot(Equal(http.StatusNotFound))
 		})

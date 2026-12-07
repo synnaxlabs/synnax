@@ -22,6 +22,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/domain/doc"
+	refdomain "github.com/synnaxlabs/oracle/domain/ref"
 	"github.com/synnaxlabs/oracle/paths"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/domain"
@@ -35,12 +36,12 @@ import (
 
 // Options configures the ts/filter plugin.
 type Options struct {
-	// FileNamePattern is the basename written for each output package.
-	FileNamePattern string
+	// FilenamePattern is the basename written for each output package.
+	FilenamePattern string
 }
 
 // DefaultOptions returns the default plugin options.
-func DefaultOptions() Options { return Options{FileNamePattern: "where.gen.ts"} }
+func DefaultOptions() Options { return Options{FilenamePattern: "where.gen.ts"} }
 
 // Plugin generates the TypeScript matcher of each filter definition.
 type Plugin struct {
@@ -84,7 +85,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			return nil, err
 		}
 		resp.Files = append(resp.Files, plugin.File{
-			Path:    outputPath + "/" + p.Options.FileNamePattern,
+			Path:    outputPath + "/" + p.Options.FilenamePattern,
 			Content: content,
 		})
 	}
@@ -136,7 +137,7 @@ func listFields(fields, lines []resolution.Field) []string {
 	return lo.FilterMap(fields, func(f resolution.Field, _ int) (string, bool) {
 		read := domain.HasDomainFromField(f, "filter") ||
 			domain.HasDomainFromField(f, "search") ||
-			domain.HasDomainFromField(f, "ref") ||
+			refdomain.Declares(f) ||
 			domain.HasExprFromField(f, "index", "sorted") ||
 			lo.ContainsBy(lines, func(l resolution.Field) bool {
 				return !l.HasType() && l.Name == f.Name
@@ -307,6 +308,9 @@ func (b lineBuilder) addLines(
 		ld := lineData{Name: tstypes.FieldName(line.Name), Doc: doc.Get(field.Domains)}
 		if line.HasType() {
 			ld.Input = b.zodOf(field.Type)
+			if resolution.IsOperator(field.Type) {
+				ld.Input = b.operatorInput(field.Type)
+			}
 			if field.Type.Name == "Array" && field.Type.ArraySize == nil {
 				ld.Input = "filter.listInputZ(" + b.zodOf(field.Type.TypeArgs[0]) + ")"
 			}
@@ -385,11 +389,18 @@ func (b lineBuilder) bareLine(
 	ld.Field = tstypes.FieldName(recordField.Name)
 	ld.Optional = recordField.Optional
 	ld.Regex = lo.Contains(ms, "regex")
-	ld.Input = "filter." + inputs[op.QualifiedName]
-	if len(opRef.TypeArgs) == 1 {
-		ld.Input += "(" + b.zodOf(opRef.TypeArgs[0]) + ")"
-	}
+	ld.Input = b.operatorInput(opRef)
 	return op, nil
+}
+
+// operatorInput returns the Zod schema that reads the operator op from a partial
+// record, which takes a plain value or a list in its place.
+func (b lineBuilder) operatorInput(op resolution.TypeRef) string {
+	input := "filter." + inputs[op.Name]
+	if len(op.TypeArgs) == 1 {
+		input += "(" + b.zodOf(op.TypeArgs[0]) + ")"
+	}
+	return input
 }
 
 // addCursor sets up data to order records by the fields of cursor, the Cursor that the
@@ -620,7 +631,9 @@ const compareNumbers = (a: number | bigint, b: number | bigint): number =>
 {{- end }}
 {{- if .Orders }}
 
-/** @returns the position of record in order, or in key order when order is absent. */
+/**
+ * @returns the position of record in order, or in storage order when order is absent.
+ */
 export const cursor = (record: {{ .Record }}, order?: Order): Cursor => {
   if (order == null) return { key: record.key };
   switch (order.field) {
@@ -643,8 +656,8 @@ const compareValues = (field: OrderField, a: Cursor, b: Cursor): number => {
 };
 
 /**
- * Orders two positions as the Core walks them: by the order's field, then by key, or
- * by key alone when order is absent.
+ * Orders two positions as the Core walks them: by the order's field, then in storage
+ * order, or in storage order alone when order is absent.
  *
  * @returns a negative number if a comes before b, a positive number if after, and 0 if
  * they are the same position.
@@ -657,11 +670,11 @@ export const compareCursors = (a: Cursor, b: Cursor, order?: Order): number => {
 };
 {{- else }}
 
-/** @returns the position of record in key order. */
+/** @returns the position of record in storage order. */
 export const cursor = (record: {{ .Record }}): Cursor => ({ key: record.key });
 
 /**
- * Orders two positions by key, as the Core walks them.
+ * Orders two positions in storage order, as the Core walks them.
  *
  * @returns a negative number if a comes before b, a positive number if after, and 0 if
  * they are the same position.

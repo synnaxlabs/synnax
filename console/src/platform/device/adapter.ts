@@ -9,13 +9,16 @@
 
 import { actions, device, type resource } from "@synnaxlabs/client";
 import { Device, Flux } from "@synnaxlabs/pluto";
-import { deep, type record, verbs } from "@synnaxlabs/x";
+import { type record, verbs } from "@synnaxlabs/x";
+
+import { configuredProperties } from "@/platform/device/types";
 
 /** The fields of a found device that the configure form and menu items read. */
 export interface Configurable {
   key: string;
   name: string;
-  identifier: string;
+  /** The prefix of the device's channel names. Absent until the user sets it. */
+  identifier?: string;
   /**
    * Where the device sits, such as an NI-DAQmx alias. Empty when it has no location.
    */
@@ -56,6 +59,7 @@ export interface CreateLegacyAdapterArgs {
   make: string;
   /** The properties a device starts with when the user configures it. */
   zeroProperties: record.Unknown;
+  schemas: Pick<device.DeviceSchemas, "properties">;
   /**
    * @returns the identifiers that the form suggests for the device, which holds the
    * name that the user entered.
@@ -67,6 +71,7 @@ export interface CreateLegacyAdapterArgs {
 export const createLegacyAdapter = ({
   make,
   zeroProperties,
+  schemas,
   suggestIdentifiers,
 }: CreateLegacyAdapterArgs): Adapter => {
   const useConfigurable = (key: string): Configurable => {
@@ -95,7 +100,12 @@ export const createLegacyAdapter = ({
           ...prev,
           configured: true,
           name,
-          properties: { ...deep.copy(zeroProperties), ...prev.properties, identifier },
+          properties: configuredProperties(
+            prev.properties,
+            zeroProperties,
+            schemas,
+            identifier,
+          ),
         };
         const edits = actions.diffFields(device.deviceZ(), prev, next, [
           "name",

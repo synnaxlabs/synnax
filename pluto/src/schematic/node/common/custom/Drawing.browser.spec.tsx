@@ -11,6 +11,7 @@ import type { schematic } from "@synnaxlabs/client";
 import { computed, resolve } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { color, type dimensions, location, TimeSpan, type xy } from "@synnaxlabs/x";
+import { ReactFlow } from "@xyflow/react";
 import type { FC, ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -555,7 +556,7 @@ describe("Custom.Drawing hold fill", () => {
   });
 });
 
-const BUILT_IN_TOGGLE_SPEC = Custom.createBuiltIn({
+const BUILT_IN_TOGGLE_SPEC = Custom.createBuiltin({
   family: "valve",
   svg:
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
@@ -662,10 +663,11 @@ const renderMarkerCenter = async (
   spec: schematic.symbol.Spec,
   Container: FC<ContainerProps>,
   orientation: location.Outer,
+  mirrored = false,
 ): Promise<xy.XY> => {
   const { container } = await render(
     <Container orientation={orientation}>
-      <Custom.Drawing spec={spec} orientation={orientation} />
+      <Custom.Drawing spec={spec} orientation={orientation} mirrored={mirrored} />
     </Container>,
   );
   const svg = container.querySelector("svg");
@@ -717,6 +719,124 @@ describe("Custom.Drawing orientation", () => {
         },
       );
     });
+  });
+});
+
+// Where the marker's center lands when the drawing flips across its vertical axis, then
+// turns.
+const MIRRORED_MARKER_CENTERS: Record<location.Outer, xy.XY> = {
+  left: { x: 0.875, y: 0.25 },
+  right: { x: 0.125, y: 0.75 },
+  top: { x: 0.25, y: 0.125 },
+  bottom: { x: 0.75, y: 0.875 },
+};
+
+describe("Custom.Drawing mirrored", () => {
+  const spec = createOrientedSpec(`${BODY}${MARKER}`);
+
+  it.each(location.OUTER_LOCATIONS)(
+    "should flip the drawing before it turns to %s",
+    async (orientation) => {
+      const center = await renderMarkerCenter(spec, Primitive.Div, orientation, true);
+      expect(center.x).toBeCloseTo(MIRRORED_MARKER_CENTERS[orientation].x, 3);
+      expect(center.y).toBeCloseTo(MIRRORED_MARKER_CENTERS[orientation].y, 3);
+    },
+  );
+
+  it("should keep the text of a flipped drawing readable", async () => {
+    const withText = createOrientedSpec(`${BODY}<text x="5" y="10">PT</text>`);
+    const { container } = await render(
+      <Primitive.Div>
+        <Custom.Drawing spec={withText} mirrored />
+      </Primitive.Div>,
+    );
+    const text = container.querySelector("text");
+    if (!(text instanceof SVGGraphicsElement)) throw new Error("text not mounted");
+    const matrix = text.getScreenCTM();
+    if (matrix == null) throw new Error("text has no screen matrix");
+    expect(matrix.a).toBeGreaterThan(0);
+  });
+
+  it("should keep the transform of a text in a flipped drawing", async () => {
+    const withText = createOrientedSpec(
+      `${BODY}<text transform="translate(5 10)">PT</text>`,
+    );
+    const renderText = async (mirrored: boolean) => {
+      const { container } = await render(
+        <Primitive.Div>
+          <Custom.Drawing spec={withText} mirrored={mirrored} />
+        </Primitive.Div>,
+      );
+      const svg = container.querySelector("svg");
+      const text = container.querySelector("text");
+      if (svg == null || !(text instanceof SVGGraphicsElement))
+        throw new Error("text not mounted");
+      // The center of the text as fractions of the symbol's box.
+      const center = (): xy.XY => {
+        const box = svg.getBoundingClientRect();
+        const { left, top, width, height } = text.getBoundingClientRect();
+        return {
+          x: (left + width / 2 - box.left) / box.width,
+          y: (top + height / 2 - box.top) / box.height,
+        };
+      };
+      return { text, center };
+    };
+    const plain = (await renderText(false)).center();
+    const { text, center } = await renderText(true);
+    expect(text.getAttribute("transform")).toBe("translate(5 10)");
+    expect(text.getScreenCTM()?.a).toBeGreaterThan(0);
+    // WebKit lays out the glyphs of a text a few pixels apart from one render to the
+    // next, so the centers match to a twentieth of the box.
+    expect(center().x).toBeCloseTo(1 - plain.x, 1);
+    expect(center().y).toBeCloseTo(plain.y, 1);
+    // Motion writes the transform of a text, and the text still moves.
+    text.setAttribute("transform", "translate(15 10)");
+    expect(center().x).toBeCloseTo(1 - plain.x - 0.25, 1);
+  });
+
+  it("should draw the text as before once the drawing turns back", async () => {
+    const withText = createOrientedSpec(`${BODY}<text x="5" y="10">PT</text>`);
+    const { container, rerender } = await render(
+      <Primitive.Div>
+        <Custom.Drawing spec={withText} mirrored />
+      </Primitive.Div>,
+    );
+    await rerender(
+      <Primitive.Div>
+        <Custom.Drawing spec={withText} />
+      </Primitive.Div>,
+    );
+    const text = container.querySelector("text");
+    if (!(text instanceof SVGGraphicsElement)) throw new Error("text not mounted");
+    expect(container.querySelector(`.${CSS.BE("symbol", "text")}`)).toBeNull();
+    expect(text.getScreenCTM()?.a).toBeGreaterThan(0);
+  });
+
+  it("should move a handle to the mirrored spot and turn it to face out", async () => {
+    const withHandle: schematic.symbol.Spec = {
+      ...spec,
+      handles: [{ key: "in", position: { x: 0.25, y: 0.5 }, orientation: "left" }],
+    };
+    // Handles draw only inside a React Flow node.
+    const MirroredNode = (): ReactElement => (
+      <Primitive.Div>
+        <Custom.Drawing spec={withHandle} mirrored />
+      </Primitive.Div>
+    );
+    const { container } = await render(
+      <div style={{ width: 400, height: 400 }}>
+        <ReactFlow
+          nodes={[{ id: "n", type: "mirrored", position: { x: 0, y: 0 }, data: {} }]}
+          nodeTypes={{ mirrored: MirroredNode }}
+        />
+      </div>,
+    );
+    const handle = await vi.waitUntil(() =>
+      container.querySelector<HTMLElement>(".react-flow__handle"),
+    );
+    expect(handle.style.left).toBe("75%");
+    expect(handle.getAttribute("data-handlepos")).toBe("right");
   });
 });
 

@@ -135,36 +135,27 @@ func (e *env) createStored(ctx SpecContext, name, value string) secret.Secret {
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.StoredSecret{Base: secret.Base{Name: name}}}
 	Expect(e.write(ctx, func(w secret.Writer) error {
-		return w.Set(ctx, &s, []byte(value))
+		return w.Create(ctx, &s, []byte(value))
 	})).To(Succeed())
 	return s
 }
 
-// createFile creates a secret that names the file fileName on the rack r.
+// createFile creates a secret that names the file filename on the rack r.
 func (e *env) createFile(
 	ctx SpecContext,
-	name, fileName string,
+	name, filename string,
 	r rack.Key,
 ) secret.Secret {
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.FileSecret{
 		Base:     secret.Base{Name: name},
-		FileName: fileName,
+		Filename: filename,
 		Rack:     r,
 	}}
 	Expect(e.write(ctx, func(w secret.Writer) error {
-		return w.Set(ctx, &s, nil)
+		return w.Create(ctx, &s, nil)
 	})).To(Succeed())
 	return s
-}
-
-// fileOn returns the file secret s, moved to the rack r.
-func (e *env) fileOn(s secret.Secret, r rack.Key) secret.Secret {
-	GinkgoHelper()
-	file, ok := s.Variant.(secret.FileSecret)
-	Expect(ok).To(BeTrue())
-	file.Rack = r
-	return secret.Secret{Variant: file}
 }
 
 // write runs fn with a writer on a new transaction.
@@ -228,7 +219,7 @@ var _ = Describe("Service", func() {
 				Expect(e.retrieve(ctx, base.Key)).To(Equal(secret.Secret{
 					Variant: secret.FileSecret{
 						Base:     base,
-						FileName: "k",
+						Filename: "k",
 						Rack:     coreRack,
 					},
 				}))
@@ -335,7 +326,7 @@ var _ = Describe("Service", func() {
 					Variant: secret.StoredSecret{Base: secret.Base{Name: "Created"}},
 				}
 				Expect(e.write(ctx, func(w secret.Writer) error {
-					if err := w.Set(ctx, &created, []byte("c")); err != nil {
+					if err := w.Create(ctx, &created, []byte("c")); err != nil {
 						return err
 					}
 					if err := w.Rename(ctx, renamed.Base().Key, "After"); err != nil {

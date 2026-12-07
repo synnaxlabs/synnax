@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
 	oteltrace "go.opentelemetry.io/otel/trace"
 )
@@ -28,8 +29,6 @@ type Span interface {
 	// to Error if the error is non-nil. If exclude is provided, the status will only be
 	// set if the error is not one of the excluded errors.
 	Error(err error, exclude ...error) error
-	// Status sets the span's status.
-	Status(status Status)
 	// EndWith combines Error and End, and also returns the given err unmodified.
 	EndWith(err error, exclude ...error) error
 	// End ends the span.
@@ -82,9 +81,9 @@ type Tracer struct {
 	meta   InstrumentationMeta
 }
 
-// NewTracer initializes a new devTracer using the given configuration. If no
+// NewTracer initializes a new Tracer using the given configuration. If no
 // configuration is provided, NewTracer will return a validation error. If you want a
-// no-op devTracer, simply use a nil pointer.
+// no-op Tracer, use a nil pointer.
 func NewTracer(configs ...TracingConfig) (*Tracer, error) {
 	cfg, err := config.New(TracingConfig{
 		Filter: thresholdEnvFilter(EnvironmentBench),
@@ -135,9 +134,9 @@ func (t *Tracer) Trace(
 // Transfer should be used sparingly, and is typically only used when preventing
 // the propagation of context cancellation but the preservation of tracing:
 //
-//	def myFunc(ctx context.Context) {
+//	func myFunc(ctx context.Context) {
 //		// Transfer the trace so the given context cant be used for cancellation,
-//		ctx = alamos.Transfer(ctx, context.Background())
+//		ctx = ins.T.Transfer(ctx, context.Background())
 //		// Will never return.
 //		<-ctx.Done()
 //	}
@@ -173,14 +172,9 @@ func (s span) Error(err error, exclude ...error) error {
 	}
 	s.otel.RecordError(err)
 	if !errors.IsAny(err, exclude...) {
-		s.Status(statusError)
+		s.otel.SetStatus(codes.Error, "")
 	}
 	return err
-}
-
-// Status implements Span.
-func (s span) Status(status Status) {
-	s.otel.SetStatus(status.otel(), "")
 }
 
 // End implements Span.
@@ -195,16 +189,12 @@ func (s span) EndWith(err error, exclude ...error) error {
 	return err
 }
 
-// nopSpan is a span that does nothing.
 type nopSpan struct{}
 
 func (s nopSpan) Key() string { return "" }
 
 // Error implements Span.
 func (s nopSpan) Error(err error, _ ...error) error { return err }
-
-// Status implements Span.
-func (s nopSpan) Status(_ Status) {}
 
 // End implements Span.
 func (s nopSpan) End() {}

@@ -9,7 +9,6 @@
 
 import { type Middleware, trustCA } from "@synnaxlabs/freighter";
 import {
-  array,
   breaker,
   type CrudeTimeSpan,
   disposable,
@@ -37,15 +36,21 @@ import { device } from "@/device";
 import { enumeration } from "@/enumeration";
 import { env } from "@/env";
 import { errorsMiddleware, isConnectionError } from "@/errors";
+import { ethercat } from "@/ethercat";
 import { framer } from "@/framer";
 import { group } from "@/group";
+import { http } from "@/http";
 import { icd } from "@/icd";
 import { imex } from "@/imex";
+import { impact } from "@/impact";
+import { kafka } from "@/kafka";
 import { label } from "@/label";
 import { labjack } from "@/labjack";
 import { license } from "@/license";
 import { lineplot } from "@/lineplot";
 import { log } from "@/log";
+import { modbus } from "@/modbus";
+import { mqtt } from "@/mqtt";
 import { ni } from "@/ni";
 import { opcua } from "@/opcua";
 import { panel } from "@/panel";
@@ -56,10 +61,14 @@ import { ranger } from "@/ranger";
 import { resource } from "@/resource";
 import { schematic } from "@/schematic";
 import { secret } from "@/secret";
+import { serial } from "@/serial";
+import { sift } from "@/sift";
 import { status } from "@/status";
 import { table } from "@/table";
 import { task } from "@/task";
+import { tcp } from "@/tcp";
 import { Transport } from "@/transport";
+import { udp } from "@/udp";
 import { user } from "@/user";
 import { view } from "@/view";
 
@@ -227,20 +236,34 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     enumeration.ACTION_CHANNEL_NAME,
     enumeration.DELETE_CHANNEL_NAME,
   ),
-  ethercat_master: null,
-  ethercat_slave: null,
+  ethercat_master: changes(
+    ethercat.master.SET_CHANNEL_NAME,
+    ethercat.master.DELETE_CHANNEL_NAME,
+  ),
+  ethercat_slave: changes(
+    ethercat.slave.SET_CHANNEL_NAME,
+    ethercat.slave.DELETE_CHANNEL_NAME,
+  ),
   framer: null,
   group: changes(group.ACTION_CHANNEL_NAME, group.DELETE_CHANNEL_NAME),
-  http_server: null,
+  http_server: changes(http.server.SET_CHANNEL_NAME, http.server.DELETE_CHANNEL_NAME),
   icd: changes(icd.ACTION_CHANNEL_NAME, icd.DELETE_CHANNEL_NAME),
+  kafka_cluster: changes(
+    kafka.cluster.SET_CHANNEL_NAME,
+    kafka.cluster.DELETE_CHANNEL_NAME,
+  ),
   label: changes(label.ACTION_CHANNEL_NAME, label.DELETE_CHANNEL_NAME),
   labjack_device: changes(
-    labjack.device.SET_CHANNEL_NAME,
+    labjack.device.ACTION_CHANNEL_NAME,
     labjack.device.DELETE_CHANNEL_NAME,
   ),
   lineplot: changes(lineplot.SET_CHANNEL_NAME, lineplot.DELETE_CHANNEL_NAME),
   log: changes(log.SET_CHANNEL_NAME, log.DELETE_CHANNEL_NAME),
-  modbus_server: null,
+  modbus_server: changes(
+    modbus.server.SET_CHANNEL_NAME,
+    modbus.server.DELETE_CHANNEL_NAME,
+  ),
+  mqtt_broker: changes(mqtt.broker.SET_CHANNEL_NAME, mqtt.broker.DELETE_CHANNEL_NAME),
   ni_chassis: changes(ni.chassis.SET_CHANNEL_NAME, ni.chassis.DELETE_CHANNEL_NAME),
   ni_device: changes(ni.device.SET_CHANNEL_NAME, ni.device.DELETE_CHANNEL_NAME),
   node: null,
@@ -261,9 +284,16 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     schematic.symbol.DELETE_CHANNEL_NAME,
   ),
   secret: changes(secret.ACTION_CHANNEL_NAME, secret.DELETE_CHANNEL_NAME),
+  sift_environment: changes(
+    sift.environment.SET_CHANNEL_NAME,
+    sift.environment.DELETE_CHANNEL_NAME,
+  ),
+  serial_port: changes(serial.port.SET_CHANNEL_NAME, serial.port.DELETE_CHANNEL_NAME),
   status: changes(status.SET_CHANNEL_NAME, status.DELETE_CHANNEL_NAME),
   table: changes(table.SET_CHANNEL_NAME, table.DELETE_CHANNEL_NAME),
   task: changes(task.ACTION_CHANNEL_NAME, task.DELETE_CHANNEL_NAME),
+  tcp_server: changes(tcp.server.SET_CHANNEL_NAME, tcp.server.DELETE_CHANNEL_NAME),
+  udp_socket: changes(udp.socket.SET_CHANNEL_NAME, udp.socket.DELETE_CHANNEL_NAME),
   user: changes(user.ACTION_CHANNEL_NAME, user.DELETE_CHANNEL_NAME),
   view: changes(view.ACTION_CHANNEL_NAME, view.DELETE_CHANNEL_NAME),
 };
@@ -291,6 +321,7 @@ export default class Synnax extends framer.Client {
   readonly access: access.Client;
   readonly connection: connection.Handle;
   readonly resources: resource.Client;
+  readonly impact: impact.Client;
   readonly projects: project.Client;
   readonly labels: label.Client;
   readonly colors: color.Client;
@@ -300,9 +331,18 @@ export default class Synnax extends framer.Client {
   readonly tasks: task.Client;
   readonly racks: rack.Client;
   readonly devices: device.Client;
+  readonly ethercat: ethercat.Client;
+  readonly http: http.Client;
+  readonly kafka: kafka.Client;
   readonly labjack: labjack.Client;
+  readonly mqtt: mqtt.Client;
   readonly ni: ni.Client;
+  readonly modbus: modbus.Client;
   readonly opcua: opcua.Client;
+  readonly serial: serial.Client;
+  readonly sift: sift.Client;
+  readonly tcp: tcp.Client;
+  readonly udp: udp.Client;
   readonly control: control.Client;
   readonly arcs: arc.Client;
   readonly views: view.Client;
@@ -399,12 +439,15 @@ export default class Synnax extends framer.Client {
     const tokenless = new Transport({ url: address, secure, connector });
     tokenless.use(errorsMiddleware);
     // The arrow reads this.channels only when called, after construction completes.
-    const retrieveChannels: framer.ChannelRetriever = async (toRetrieve) => {
-      const result = await this.channels.retrieve(
-        array.toArray(toRetrieve) as channel.Key[] | channel.Name[],
-      );
-      return result.map((ch) => ch.payload);
-    };
+    const retrieveChannels: framer.ChannelRetriever = async (lookups) =>
+      (
+        await this.channels.lookUp(lookups, {
+          includePath: lookups.some((l) => typeof l === "string"),
+        })
+      ).map((ch) => ({
+        ...ch.payload,
+        path: ch.path,
+      }));
     super({
       stream: transport.stream,
       unary: transport.unary,
@@ -470,29 +513,39 @@ export default class Synnax extends framer.Client {
     const unary = this.transport.unary;
     this.batch = new batch.Client(unary);
     this.resources = new resource.Client({ unary, cache, channels: RESOURCE_CHANNELS });
+    this.impact = new impact.Client({
+      unary,
+      unaryNoRetry: this.transport.unaryNoRetry,
+    });
     this.license = new license.Client({ unary, connection: this.conn, cache });
-    this.labels = new label.Client({
-      unary,
-      cache,
-      relabel: {
-        [ranger.TYPE_RESOURCE_ID.type]: (key, update) =>
-          this.ranges.relabel(key, update),
-        [status.TYPE_RESOURCE_ID.type]: (key, update) =>
-          this.statuses.relabel(key, update),
-      },
-    });
+    this.labels = new label.Client({ unary, cache });
     this.colors = new color.Client({ unary, cache });
-    this.enumerations = new enumeration.Client({
-      unary,
-      cache,
-      usesChannels: [schematic.SET_CHANNEL_NAME, schematic.DELETE_CHANNEL_NAME],
-    });
+    this.enumerations = new enumeration.Client({ unary, cache });
     this.statuses = new status.Client({ unary, cache });
     this.ranges = new ranger.Client({
       framer: this,
       unary,
       labels: this.labels,
       cache,
+    });
+    this.groups = new group.Client({
+      unary,
+      cache,
+      batch: this.batch,
+      setGroup: {
+        channel: (keys, to) => this.channels.setGroupRequest(keys.map(Number), to),
+        color: (keys, to) => this.colors.setGroupRequest(keys, to),
+        device: (keys, to) => this.devices.setGroupRequest(keys, to),
+        lineplot: (keys, to) => this.lineplots.setGroupRequest(keys, to),
+        log: (keys, to) => this.logs.setGroupRequest(keys, to),
+        panel: (keys, to) => this.panels.setGroupRequest(keys, to),
+        project: (keys, to) => this.projects.setGroupRequest(keys, to),
+        rack: (keys, to) => this.racks.setGroupRequest(keys.map(Number), to),
+        schematic: (keys, to) => this.schematics.setGroupRequest(keys, to),
+        schematic_symbol: (keys, to) =>
+          this.schematics.symbols.setGroupRequest(keys, to),
+        table: (keys, to) => this.tables.setGroupRequest(keys, to),
+      },
     });
     this.channels = new channel.Client({
       framer: this,
@@ -501,6 +554,7 @@ export default class Synnax extends framer.Client {
       statuses: this.statuses,
       cache,
       batch: this.batch,
+      groups: this.groups,
     });
     this.control = new control.Client({ unary, cache });
     this.users = new user.Client({
@@ -538,9 +592,18 @@ export default class Synnax extends framer.Client {
       cache,
       statuses: this.statuses,
     });
+    this.ethercat = new ethercat.Client({ unary, cache, statuses: this.statuses });
+    this.http = new http.Client({ unary, cache, statuses: this.statuses });
+    this.kafka = new kafka.Client({ unary, cache, statuses: this.statuses });
     this.labjack = new labjack.Client({ unary, cache, statuses: this.statuses });
+    this.mqtt = new mqtt.Client({ unary, cache, statuses: this.statuses });
+    this.sift = new sift.Client({ unary, cache, statuses: this.statuses });
     this.ni = new ni.Client({ unary, cache, statuses: this.statuses });
+    this.modbus = new modbus.Client({ unary, cache, statuses: this.statuses });
     this.opcua = new opcua.Client({ unary, cache, statuses: this.statuses });
+    this.serial = new serial.Client({ unary, cache, statuses: this.statuses });
+    this.tcp = new tcp.Client({ unary, cache, statuses: this.statuses });
+    this.udp = new udp.Client({ unary, cache, statuses: this.statuses });
     this.arcs = new arc.Client({
       unary,
       stream: this.transport.stream,
@@ -553,29 +616,9 @@ export default class Synnax extends framer.Client {
     this.secrets = new secret.Client({
       unary,
       cache,
-      usesChannels: [task.ACTION_CHANNEL_NAME, task.DELETE_CHANNEL_NAME],
     });
     this.certificates = new certificate.Client({ unary, cache });
     this.icds = new icd.Client({ unary, cache });
-    this.groups = new group.Client({
-      unary,
-      cache,
-      batch: this.batch,
-      setGroup: {
-        channel: (keys, to) => this.channels.setGroupRequest(keys.map(Number), to),
-        color: (keys, to) => this.colors.setGroupRequest(keys, to),
-        device: (keys, to) => this.devices.setGroupRequest(keys, to),
-        lineplot: (keys, to) => this.lineplots.setGroupRequest(keys, to),
-        log: (keys, to) => this.logs.setGroupRequest(keys, to),
-        panel: (keys, to) => this.panels.setGroupRequest(keys, to),
-        project: (keys, to) => this.projects.setGroupRequest(keys, to),
-        rack: (keys, to) => this.racks.setGroupRequest(keys.map(Number), to),
-        schematic: (keys, to) => this.schematics.setGroupRequest(keys, to),
-        schematic_symbol: (keys, to) =>
-          this.schematics.symbols.setGroupRequest(keys, to),
-        table: (keys, to) => this.tables.setGroupRequest(keys, to),
-      },
-    });
     this.schematics = new schematic.Client({
       unary,
       file: this.transport.file,

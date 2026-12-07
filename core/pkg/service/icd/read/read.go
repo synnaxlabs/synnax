@@ -22,6 +22,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
@@ -37,6 +38,9 @@ import (
 type Read struct {
 	// Path is the path of the read in its config.
 	Path []string
+	// Name names the read in an error, such as topic "plant/x", or is empty for a read
+	// with no name.
+	Name string
 	// ICD is the key of the ICD that holds the messages.
 	ICD icd.Key
 	// Messages are the messages to read and the channel of each field.
@@ -44,18 +48,6 @@ type Read struct {
 	// Framed is true when the task splits a byte stream into messages with the framing
 	// of the ICD, so an edit to the framing changes the hash.
 	Framed bool
-}
-
-// Entries returns the framed read of each of entries, at entries.i of a config.
-func Entries(entries []icd.ReadEntry) []Read {
-	return lo.Map(entries, func(e icd.ReadEntry, i int) Read {
-		return Read{
-			Path:     []string{"entries", strconv.Itoa(i)},
-			ICD:      e.ICD,
-			Messages: e.Messages,
-			Framed:   true,
-		}
-	})
 }
 
 // Resolver checks and hashes reads against the ICDs and the channels that they name.
@@ -72,14 +64,17 @@ func NewResolver(icds *icd.Service, channels icdv0.Channels) Resolver {
 
 // NewChecker returns the Checker of reads and of tags, the channels that Tag takes
 // beyond the bindings of reads. It holds each ICD from icds or else retrieved through
-// snap, and the channels of the bindings and the tags. Read and Tag skip an ICD or a
-// channel that does not exist, which the reference check of the write reports.
+// snap, the enumerations that their fields link from enumerations or else retrieved
+// through snap, and the channels of the bindings and the tags. icds and enumerations
+// hold what a write has yet to create. Read and Tag skip an ICD or a channel that does
+// not exist, which the reference check of the write reports.
 func (r Resolver) NewChecker(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	reads []Read,
 	tags []channel.Key,
 	icds map[icd.Key]icd.ICD,
+	enumerations []enumeration.Enumeration,
 ) (Checker, error) {
 	c := Checker{
 		icds:    make(map[icd.Key]icd.ICD, len(icds)),
@@ -112,12 +107,23 @@ func (r Resolver) NewChecker(
 		}
 		maps.Copy(c.icds, found)
 	}
+	var err error
 	if len(channelKeys) > 0 {
-		var err error
 		if c.channels, err = r.channels(ctx, snap, lo.Uniq(channelKeys)); err != nil {
 			return Checker{}, err
 		}
 	}
+	held := slices.Collect(maps.Values(c.icds))
+	found, err := r.icds.Enumerations(ctx, snap, held...)
+	if err != nil {
+		return Checker{}, err
+	}
+	c.enumerations = lo.Assign(
+		found,
+		lo.KeyBy(enumerations, func(en enumeration.Enumeration) enumeration.Key {
+			return en.Key
+		}),
+	)
 	return c, nil
 }
 
@@ -139,6 +145,12 @@ func (r Resolver) Hash(
 	if err != nil {
 		return err
 	}
+	enumerations, err := r.icds.Enumerations(
+		ctx, snap, slices.Collect(maps.Values(icds))...,
+	)
+	if err != nil {
+		return err
+	}
 	for _, rd := range reads {
 		if rd.Framed {
 			if err = icd.HashFraming(h, icds[rd.ICD]); err != nil {
@@ -146,7 +158,8 @@ func (r Resolver) Hash(
 			}
 		}
 		for _, rm := range rd.Messages {
-			if err = icd.HashMessage(h, icds[rd.ICD], rm.Message); err != nil {
+			err = icd.HashMessage(h, icds[rd.ICD], rm.Message, enumerations)
+			if err != nil {
 				return err
 			}
 		}
@@ -155,51 +168,60 @@ func (r Resolver) Hash(
 }
 
 // Check checks each of reads, in order, against its ICD, from icds or else retrieved
-// through snap, and its channels, and claims the index channels that each read writes.
+// through snap, and its channels, and claims the channels that each read writes.
+// enumerations holds the enumerations that a write has yet to create, as in NewChecker.
 // The framed reads share one stream, so they must then frame it the same way, read each
-// message once, and read messages of one format. It returns the validation error of the
-// first problem.
+// message once, and read messages of one format. It checks each read fully, and returns
+// the first validation error that keep, when not nil, does not go on past.
 func (r Resolver) Check(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	reads []Read,
 	icds map[icd.Key]icd.ICD,
+	enumerations []enumeration.Enumeration,
+	keep func(err error) bool,
 ) error {
-	c, err := r.NewChecker(ctx, snap, reads, nil, icds)
+	c, err := r.NewChecker(ctx, snap, reads, nil, icds, enumerations)
 	if err != nil {
 		return err
 	}
+	stream := make([]Read, 0, len(reads))
 	for _, rd := range reads {
-		if err = c.Read(rd); err != nil {
+		if err = c.Read(rd, keep); err != nil {
 			return err
+		}
+		if _, held := c.icds[rd.ICD]; rd.Framed && held {
+			stream = append(stream, rd)
 		}
 	}
 	for _, rd := range reads {
-		if err = c.claimIndexes(rd); err != nil {
+		if err = c.claimIndexes(rd, keep); err != nil {
 			return err
 		}
 	}
-	return c.checkStream(lo.Filter(reads, func(rd Read, _ int) bool {
-		_, held := c.icds[rd.ICD]
-		return rd.Framed && held
-	}))
+	return c.checkStream(stream, keep)
 }
 
-// checkStream returns a validation error when reads, which share one stream and pass
-// Read, frame the stream differently, read one message twice, or read messages of
-// different formats. A message name includes its ICD when reads have more than one.
-func (c Checker) checkStream(reads []Read) error {
+// pass returns nil when keep, when not nil, goes on past err, and else err.
+func pass(keep func(error) bool, err error) error {
+	if err == nil || (keep != nil && keep(err)) {
+		return nil
+	}
+	return err
+}
+
+// checkStream returns a validation error when reads, which share one stream, frame the
+// stream differently, read one message twice, or read messages of different formats,
+// unless keep goes on past it. It leaves out a message that its ICD lacks, which Read
+// reports. A message name includes its ICD when reads have more than one.
+func (c Checker) checkStream(reads []Read, keep func(error) bool) error {
 	if len(reads) == 0 {
 		return nil
 	}
-	first := c.icds[reads[0].ICD]
-	for _, rd := range reads {
-		if ic := c.icds[rd.ICD]; !reflect.DeepEqual(ic.Framing, first.Framing) {
-			return validate.PathedError(validate.Errorf(
-				"ICDs %s and %s frame the stream differently", first.Name, ic.Name,
-			), slices.Concat(rd.Path, []string{"icd"})...)
-		}
+	if err := c.checkFraming(reads, keep); err != nil {
+		return err
 	}
+	first := c.icds[reads[0].ICD]
 	several := slices.ContainsFunc(reads, func(rd Read) bool {
 		return rd.ICD != first.Key
 	})
@@ -219,28 +241,51 @@ func (c Checker) checkStream(reads []Read) error {
 				rd.Path,
 				[]string{"messages", strconv.Itoa(j), "message"},
 			)
-			msg := ic.Messages[slices.IndexFunc(ic.Messages, func(m icd.Message) bool {
-				return m.Key == rm.Message
-			})]
+			msg, ok := ic.Message(rm.Message)
+			if !ok {
+				continue
+			}
 			name := msg.Name
 			if several {
 				name += " of ICD " + ic.Name
 			}
 			read := message{icd: ic.Key, key: rm.Message}
 			if seen.Contains(read) {
-				return validate.PathedError(
+				if err := pass(keep, validate.PathedError(
 					validate.Errorf("message %s is read twice", name),
 					path...,
-				)
+				)); err != nil {
+					return err
+				}
 			}
 			seen.Add(read)
 			if format := msg.Payload.Format(); firstFormat == "" {
 				firstName, firstFormat = name, format
 			} else if format != firstFormat {
-				return validate.PathedError(validate.Errorf(
+				if err := pass(keep, validate.PathedError(validate.Errorf(
 					"messages %s and %s have different formats", firstName, name,
-				), path...)
+				), path...)); err != nil {
+					return err
+				}
 			}
+		}
+	}
+	return nil
+}
+
+// checkFraming returns a validation error when the ICD of a read of reads frames the
+// stream differently than the ICD of the first read, unless keep goes on past it.
+func (c Checker) checkFraming(reads []Read, keep func(error) bool) error {
+	first := c.icds[reads[0].ICD]
+	for _, rd := range reads {
+		ic := c.icds[rd.ICD]
+		if reflect.DeepEqual(ic.Framing, first.Framing) {
+			continue
+		}
+		if err := pass(keep, validate.PathedError(validate.Errorf(
+			"ICDs %s and %s frame the stream differently", first.Name, ic.Name,
+		), slices.Concat(rd.Path, []string{"icd"})...)); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -252,31 +297,39 @@ func (c Checker) checkStream(reads []Read) error {
 type Checker struct {
 	icds     map[icd.Key]icd.ICD
 	channels map[channel.Key]icdv0.Channel
+	// enumerations holds the enumerations that the fields of icds link.
+	enumerations map[enumeration.Key]enumeration.Enumeration
 	// written holds the path of the binding or tag that writes to each channel.
 	written map[channel.Key]string
 }
 
 // Read checks each message of rd against its ICD and the channels of its bindings, and
-// claims each channel of a binding. It returns a validation error at the path of the
-// first problem, such as two messages of different formats.
-func (c Checker) Read(rd Read) error {
+// claims each channel of a binding. It checks rd fully, and returns the first
+// validation error that keep, when not nil, does not go on past, at the path of its
+// problem, such as two messages of different formats.
+func (c Checker) Read(rd Read, keep func(error) bool) error {
 	ic, ok := c.icds[rd.ICD]
 	if !ok {
 		return nil
 	}
-	var first icd.Message
+	var first *icd.Message
 	for j, rm := range rd.Messages {
 		path := slices.Concat(rd.Path, []string{"messages", strconv.Itoa(j)})
-		msg, err := c.message(rm, ic, path)
+		msg, found, err := c.message(rm, ic, rd.Name, path, keep)
 		if err != nil {
 			return err
 		}
-		if j == 0 {
-			first = msg
+		if !found {
+			continue
+		}
+		if first == nil {
+			first = &msg
 		} else if msg.Payload.Format() != first.Payload.Format() {
-			return validate.PathedError(validate.Errorf(
+			if err = pass(keep, validate.PathedError(validate.Errorf(
 				"messages %s and %s have different formats", first.Name, msg.Name,
-			), slices.Concat(path, []string{"message"})...)
+			), slices.Concat(path, []string{"message"})...)); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -322,12 +375,12 @@ func (c Checker) Tag(
 }
 
 // Bind returns the Source of rd, a read that passes Read and is not framed, and claims
-// each index channel whose timestamps rd writes. Run it after Read and Tag of the whole
-// config, so that a claim error is at the path of the message that does not bind the
-// index channel. Bind returns a validation error at the path of the problem when the
-// ICD of rd or the channel of a binding does not exist, a binding has no channel, rd
-// reads no messages, a message binds no fields, or the decoder cannot tell two messages
-// apart.
+// each index channel whose timestamps rd writes. Run Bind after Read and Tag of the
+// whole config, so that a claim error is at the path of the message that does not bind
+// the index channel. Bind returns a validation error at the path of the problem when
+// the ICD of rd or the channel of a binding does not exist, a binding has no channel,
+// rd reads no messages, it reads no fields of a message, or the decoder cannot tell two
+// messages apart.
 func (c Checker) Bind(rd Read) (*Source, error) {
 	ic, ok := c.icds[rd.ICD]
 	if !ok {
@@ -337,20 +390,22 @@ func (c Checker) Bind(rd Read) (*Source, error) {
 		)
 	}
 	if len(rd.Messages) == 0 {
-		return nil, validate.PathedError(
-			validate.Errorf("reads no messages"),
-			rd.Path...,
-		)
+		err := validate.Errorf("reads no messages")
+		if rd.Name != "" {
+			err = errors.Wrap(err, rd.Name)
+		}
+		return nil, validate.PathedError(err, rd.Path...)
 	}
-	if err := c.claimIndexes(rd); err != nil {
+	if err := c.claimIndexes(rd, nil); err != nil {
 		return nil, err
 	}
-	return newSource(rd, ic, c.channels)
+	return newSource(rd, ic, c.channels, c.enumerations)
 }
 
 // claimIndexes claims, for each message of rd, each index channel of its bound channels
-// that its index field does not bind, since the task writes its timestamps.
-func (c Checker) claimIndexes(rd Read) error {
+// that its index field does not bind, since the task writes its timestamps. It returns
+// the first claim error that keep, when not nil, does not go on past.
+func (c Checker) claimIndexes(rd Read, keep func(error) bool) error {
 	for j, rm := range rd.Messages {
 		path := slices.Concat(rd.Path, []string{"messages", strconv.Itoa(j)})
 		var (
@@ -372,7 +427,7 @@ func (c Checker) claimIndexes(rd Read) error {
 			if key == indexChannel {
 				continue
 			}
-			if err := c.claim(key, path); err != nil {
+			if err := pass(keep, c.claim(key, path)); err != nil {
 				return err
 			}
 		}
@@ -401,59 +456,97 @@ func (c Checker) BindTag(key channel.Key, path []string) (icdv0.Channel, error) 
 }
 
 // message checks rm, at path, against its message in ic and the channels of its
-// bindings, claims each channel of a binding, and returns the message.
+// bindings, claims each channel of a binding, and returns the message, or false when ic
+// lacks it. name names the read of rm in the error of a message that ic does not have.
+// It returns the first validation error that keep, when not nil, does not go on past.
 func (c Checker) message(
 	rm icd.ReadMessage,
 	ic icd.ICD,
+	name string,
 	path []string,
-) (icd.Message, error) {
-	at := func(err error, segment string) error {
-		return validate.PathedError(err, slices.Concat(path, []string{segment})...)
+	keep func(error) bool,
+) (icd.Message, bool, error) {
+	at := func(err error, segments ...string) error {
+		return pass(keep, validate.PathedError(err, slices.Concat(path, segments)...))
 	}
-	i := slices.IndexFunc(ic.Messages, func(m icd.Message) bool {
-		return m.Key == rm.Message
-	})
-	if i < 0 {
-		return icd.Message{}, at(validate.Errorf(
-			"message %s does not exist in ICD %s", rm.Message, ic.Name,
-		), "message")
+	msg, ok := ic.Message(rm.Message)
+	if !ok {
+		err := validate.Errorf("the ICD %s does not have the message", ic.Name)
+		if name != "" {
+			err = errors.Wrap(err, name)
+		}
+		if err = at(err, "message"); err != nil {
+			return icd.Message{}, false, err
+		}
+		for j, b := range rm.Bindings {
+			if _, ok = c.channels[b.Channel]; !ok {
+				continue
+			}
+			bindingPath := slices.Concat(path, []string{"bindings", strconv.Itoa(j)})
+			if err := c.claimBinding(b, bindingPath, keep); err != nil {
+				return icd.Message{}, false, err
+			}
+		}
+		return icd.Message{}, false, nil
 	}
-	msg := ic.Messages[i]
 	fields := fieldsOf(msg.Payload)
 	if rm.Index != nil {
 		if err := checkIndex(rm, fields, msg.Name); err != nil {
-			return icd.Message{}, at(err, "index")
+			if err = at(err, "index"); err != nil {
+				return icd.Message{}, false, err
+			}
 		}
 	}
 	for j, b := range rm.Bindings {
-		f, ok := fields[b.Field]
 		bindingPath := slices.Concat(path, []string{"bindings", strconv.Itoa(j)})
+		f, ok := fields[b.Field]
 		if !ok {
-			return icd.Message{}, validate.PathedError(validate.Errorf(
+			if err := at(validate.Errorf(
 				"field %s does not exist in message %s", b.Field, msg.Name,
-			), slices.Concat(bindingPath, []string{"field"})...)
+			), "bindings", strconv.Itoa(j), "field"); err != nil {
+				return icd.Message{}, false, err
+			}
+			if _, ok = c.channels[b.Channel]; !ok {
+				continue
+			}
+			if err := c.claimBinding(b, bindingPath, keep); err != nil {
+				return icd.Message{}, false, err
+			}
+			continue
 		}
 		isIndex := rm.Index != nil && *rm.Index == b.Field
-		if err := c.checkBinding(b, f, isIndex, bindingPath); err != nil {
-			return icd.Message{}, err
+		if err := c.checkBinding(b, f, isIndex, bindingPath, keep); err != nil {
+			return icd.Message{}, false, err
 		}
 	}
 	if p, ok := msg.Payload.Variant.(icd.BinaryPayload); ok {
-		if err := c.checkSelections(rm, p, path); err != nil {
-			return icd.Message{}, err
+		if err := c.checkSelections(rm, p, path, keep); err != nil {
+			return icd.Message{}, false, err
 		}
 	}
-	return msg, nil
+	return msg, true, nil
+}
+
+// claimBinding claims the channel of b, the binding at path, and returns the claim
+// error, unless keep, when not nil, goes on past it.
+func (c Checker) claimBinding(
+	b icd.ReadBinding,
+	path []string,
+	keep func(error) bool,
+) error {
+	return pass(keep, c.claim(b.Channel, slices.Concat(path, []string{"channel"})))
 }
 
 // checkSelections returns a validation error at the path of a binding of rm whose
 // channel shares an index channel with the channel of an earlier binding, when
-// different multiplexor values of p select their fields. A payload would then write the
-// index and one channel without the other.
+// different multiplexor values of p select their fields, unless keep, when not nil,
+// goes on past it. A payload would then write the index and one channel without the
+// other.
 func (c Checker) checkSelections(
 	rm icd.ReadMessage,
 	p icd.BinaryPayload,
 	path []string,
+	keep func(error) bool,
 ) error {
 	type selected struct {
 		name string
@@ -478,12 +571,14 @@ func (c Checker) checkSelections(
 		if seen.sel.equal(f.sel) {
 			continue
 		}
-		return validate.PathedError(validate.Errorf(
+		if err := pass(keep, validate.PathedError(validate.Errorf(
 			"fields %s and %s write to one index channel, but different multiplexor "+
 				"values select them",
 			seen.name,
 			f.name,
-		), slices.Concat(path, []string{"bindings", strconv.Itoa(j)})...)
+		), slices.Concat(path, []string{"bindings", strconv.Itoa(j)})...)); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -540,7 +635,9 @@ func checkIndex(
 	case f.kind != payload.KindTimestamp:
 		return validate.Errorf("the index field %s must be a timestamp field", f.name)
 	case f.defaulted:
-		return validate.Errorf("the index field %s cannot take a default", f.name)
+		return validate.Errorf(
+			"the index field %s cannot take a constant default", f.name,
+		)
 	case !slices.ContainsFunc(rm.Bindings, func(b icd.ReadBinding) bool {
 		return b.Field == *rm.Index
 	}):
@@ -550,59 +647,80 @@ func checkIndex(
 }
 
 // checkBinding checks b, at path, against f, the field it binds, and its channel, and
-// claims the channel. isIndex is true when f is the index field of its message.
+// claims the channel. isIndex is true when f is the index field of its message. It
+// returns the first validation error that keep, when not nil, does not go on past.
 func (c Checker) checkBinding(
 	b icd.ReadBinding,
 	f field,
 	isIndex bool,
 	path []string,
+	keep func(error) bool,
 ) error {
 	at := func(err error, segment string) error {
-		return validate.PathedError(err, slices.Concat(path, []string{segment})...)
+		return pass(
+			keep,
+			validate.PathedError(err, slices.Concat(path, []string{segment})...),
+		)
 	}
 	name := f.name
 	if err := icd.CheckScale(f.scale); err != nil {
-		return at(errors.Wrapf(err, "field %s", name), "field")
-	}
-	if f.unplaced {
-		return at(validate.Errorf(
+		if err = at(errors.Wrapf(err, "field %s", name), "field"); err != nil {
+			return err
+		}
+	} else if f.unplaced {
+		if err = at(validate.Errorf(
 			"bytes field %s requires a JSON pointer", name,
-		), "field")
+		), "field"); err != nil {
+			return err
+		}
 	}
 	if b.DataType != nil {
 		if err := f.check(*b.DataType, "data type "+string(*b.DataType)); err != nil {
-			return at(err, "data_type")
+			if err = at(err, "data_type"); err != nil {
+				return err
+			}
 		}
 	}
 	ch, ok := c.channels[b.Channel]
 	if !ok {
 		return nil
 	}
+	if err := checkChannel(f, ch, isIndex); err != nil {
+		if err = at(err, "channel"); err != nil {
+			return err
+		}
+	}
+	return c.claimBinding(b, path, keep)
+}
+
+// checkChannel returns a validation error when f, the index field of its message when
+// isIndex is true, cannot read into ch.
+func checkChannel(f field, ch icdv0.Channel, isIndex bool) error {
 	target := "channel " + ch.Name + " of data type " + string(ch.DataType)
 	if err := f.check(ch.DataType, target); err != nil {
-		return at(err, "channel")
+		return err
 	}
 	if isIndex && !ch.Index {
-		return at(validate.Errorf(
-			"the index field %s must write to an index channel", name,
-		), "channel")
+		return validate.Errorf(
+			"the index field %s must write to an index channel", f.name,
+		)
 	}
 	if !isIndex && ch.Index {
-		return at(validate.Errorf(
+		return validate.Errorf(
 			"field %s cannot write to index channel %s, because only the index field "+
 				"can. Bind field %s to a data channel",
-			name, ch.Name, name,
-		), "channel")
+			f.name, ch.Name, f.name,
+		)
 	}
-	return c.claim(b.Channel, slices.Concat(path, []string{"channel"}))
+	return nil
 }
 
 // field is the part of a message field that a read checks.
 type field struct {
 	name string
 	kind payload.Kind
-	// defaulted is true for a timestamp field with a default, which cannot be the
-	// index.
+	// defaulted is true for a timestamp field with a constant default, which cannot be
+	// the index. A now default is the time of a send, so a read ignores it.
 	defaulted bool
 	// unplaced is true for a JSON bytes field with no pointer, which a read cannot
 	// find.
@@ -652,11 +770,14 @@ func fieldsOf(p icd.Payload) map[icd.FieldKey]field {
 	case icd.JSONPayload:
 		for _, f := range v.Fields {
 			b := f.Base()
-			ts, isTimestamp := f.Variant.(icd.TimestampJSONField)
+			var defaulted bool
+			if ts, ok := f.Variant.(icd.TimestampJSONField); ok && ts.Default != nil {
+				_, defaulted = ts.Default.Variant.(icd.ConstantTimestampDefault)
+			}
 			fields[b.Key] = field{
 				name:      b.Name,
 				kind:      f.Type(),
-				defaulted: isTimestamp && ts.Default != nil,
+				defaulted: defaulted,
 				unplaced:  f.Type() == payload.KindBytes && b.Pointer == "",
 				scale:     b.Scale,
 				scaled:    b.Scale != 1 || b.Offset != 0,

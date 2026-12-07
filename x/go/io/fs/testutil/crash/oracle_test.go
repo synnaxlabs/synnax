@@ -261,10 +261,17 @@ func (s *spied) open(_ context.Context, root xfs.FS) (crash.Engine, error) {
 		}
 		return nil, errors.Combine(refusal, engine.Close())
 	}
-	if fresh {
-		err = errors.Join(metaFile.Sync(), fs.SyncDir(""), root.SyncDir(""))
+	if !fresh {
+		return engine, nil
 	}
-	return engine, err
+	if err = errors.Join(
+		metaFile.Sync(),
+		fs.SyncDir(""),
+		root.SyncDir(""),
+	); err != nil {
+		return nil, errors.Combine(err, engine.Close())
+	}
+	return engine, nil
 }
 
 // note counts the places where the log and the meta file of a crash image differ from
@@ -535,14 +542,17 @@ var _ = Describe("Events", func() {
 				if _, err = fs.Sub("d"); err != nil {
 					return nil, err
 				}
-				return &visible{}, errors.Join(
+				if err = errors.Join(
 					f.Truncate(1),
 					f.Sync(),
 					sub.SyncDir(""),
 					fs.Rename("a", "b"),
 					fs.Remove("b"),
 					f.Close(),
-				)
+				); err != nil {
+					return nil, err
+				}
+				return &visible{}, nil
 			}
 			Expect(violation(ctx, crash.Config{
 				Open:    open,

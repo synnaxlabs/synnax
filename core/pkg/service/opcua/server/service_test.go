@@ -38,7 +38,7 @@ var _ = Describe("Service", func() {
 		tx gorp.Tx
 	)
 	BeforeEach(func(ctx SpecContext) {
-		e = openEnv(ctx, db, nil)
+		e = openEnv(ctx, db)
 		tx = DeferClose(db.OpenTx())
 	})
 
@@ -84,7 +84,7 @@ var _ = Describe("Service", func() {
 			Base: certificate.Base{Name: "PLC"},
 			Pem:  certPEM,
 		}}
-		Expect(e.certs.NewWriter(tx).Set(ctx, &c, key)).To(Succeed())
+		Expect(e.certs.NewWriter(tx).Create(ctx, &c, key)).To(Succeed())
 		return c.Base().Key
 	}
 	createFileCertificate := func(ctx context.Context, privateKey bool) certificate.Key {
@@ -99,7 +99,7 @@ var _ = Describe("Service", func() {
 			PrivateKeyFile:  keyFile,
 			Rack:            e.racks.EmbeddedKey,
 		}}
-		Expect(e.certs.NewWriter(tx).Set(ctx, &c, nil)).To(Succeed())
+		Expect(e.certs.NewWriter(tx).Create(ctx, &c, nil)).To(Succeed())
 		return c.Base().Key
 	}
 	createSecret := func(ctx context.Context) secret.Key {
@@ -107,7 +107,7 @@ var _ = Describe("Service", func() {
 		s := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Name: "PLC password"},
 		}}
-		Expect(e.secret.NewWriter(tx).Set(ctx, &s, []byte("hunter2"))).To(Succeed())
+		Expect(e.secret.NewWriter(tx).Create(ctx, &s, []byte("hunter2"))).To(Succeed())
 		return s.Base().Key
 	}
 
@@ -145,15 +145,15 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
-		It("Should mint a key, store the server, and write an unknown status", func(
+		It("Should mint a key, store the server, and write a pending status", func(
 			ctx SpecContext,
 		) {
 			s := create(ctx)
 			Expect(s.Key).ToNot(Equal(uuid.Nil()))
 			Expect(retrieve(ctx, s.Key).Name).To(Equal("Boiler PLC"))
 			st := retrieveStatus(ctx, s.Key)
-			Expect(st.Variant).To(Equal(status.VariantWarning))
-			Expect(st.Message).To(Equal("Status unknown"))
+			Expect(st.Variant).To(Equal(status.VariantInfo))
+			Expect(st.Message).To(Equal("Waiting for the Driver"))
 			Expect(st.Details.Server).To(Equal(s.Key))
 			Expect(st.Details.Rack).To(Equal(s.Rack))
 		})
@@ -163,6 +163,16 @@ var _ = Describe("Service", func() {
 			s.Key = uuid.New()
 			Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 			Expect(retrieve(ctx, s.Key).Key).To(Equal(s.Key))
+		})
+
+		It("Should refuse a server whose key exists", func(ctx SpecContext) {
+			s := create(ctx)
+			s.Name = "Replaced"
+			Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already exists")),
+			))
+			Expect(retrieve(ctx, s.Key).Name).ToNot(Equal("Replaced"))
 		})
 
 		DescribeTable(
@@ -189,21 +199,27 @@ var _ = Describe("Service", func() {
 				s.Connection.Security = signed(pinned(uuid.New()))
 			}),
 			Entry("a node named by its namespace index", func(s *server.Server) {
-				s.Reads = []server.Read{{Node: "ns=2;s=Temp", Index: 1, Channel: 2}}
+				s.Reads = []server.Read{
+					{Key: "2", Node: "ns=2;s=Temp", Index: 1, Channel: 2},
+				}
 			}),
 			Entry("a malformed node", func(s *server.Server) {
-				s.Writes = []server.Write{{Node: "nsu=urn:plc;x=Valve", Channel: 2}}
+				s.Writes = []server.Write{
+					{Key: "2", Node: "nsu=urn:plc;x=Valve", Channel: 2},
+				}
 			}),
 			Entry(
 				"a byte string node that is not canonical base64",
 				func(s *server.Server) {
-					s.Writes = []server.Write{{Node: "nsu=urn:plc;b=AQI", Channel: 2}}
+					s.Writes = []server.Write{
+						{Key: "2", Node: "nsu=urn:plc;b=AQI", Channel: 2},
+					}
 				},
 			),
 			Entry("two reads of one node, field, and index", func(s *server.Server) {
 				s.Reads = []server.Read{
-					{Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 2},
-					{Node: "NSU=urn:plc;S=Temp", Index: 1, Channel: 3},
+					{Key: "2", Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 2},
+					{Key: "3", Node: "NSU=urn:plc;S=Temp", Index: 1, Channel: 3},
 				}
 			}),
 			Entry("an IPv6 host that is not an address", func(s *server.Server) {
@@ -214,35 +230,59 @@ var _ = Describe("Service", func() {
 			}),
 			Entry("a field path with an empty name", func(s *server.Server) {
 				s.Reads = []server.Read{
-					{Node: "nsu=urn:plc;s=Temp", Field: "a..b", Index: 1, Channel: 2},
+					{
+						Key:     "2",
+						Node:    "nsu=urn:plc;s=Temp",
+						Field:   "a..b",
+						Index:   1,
+						Channel: 2,
+					},
 				}
 			}),
 			Entry("a field path that ends in an escape", func(s *server.Server) {
 				s.Reads = []server.Read{
-					{Node: "nsu=urn:plc;s=Temp", Field: "a&", Index: 1, Channel: 2},
+					{
+						Key:     "2",
+						Node:    "nsu=urn:plc;s=Temp",
+						Field:   "a&",
+						Index:   1,
+						Channel: 2,
+					},
 				}
 			}),
 			Entry("two reads into one channel", func(s *server.Server) {
 				s.Reads = []server.Read{
-					{Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 2},
-					{Node: "nsu=urn:plc;s=Flow", Index: 1, Channel: 2},
+					{Key: "2", Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 2},
+					{Key: "2", Node: "nsu=urn:plc;s=Flow", Index: 1, Channel: 2},
 				}
 			}),
 			Entry("two writes from one channel", func(s *server.Server) {
 				s.Writes = []server.Write{
-					{Node: "nsu=urn:plc;s=Valve", Channel: 2},
-					{Node: "nsu=urn:plc;s=Pump", Channel: 2},
+					{Key: "2", Node: "nsu=urn:plc;s=Valve", Channel: 2},
+					{Key: "2", Node: "nsu=urn:plc;s=Pump", Channel: 2},
 				}
 			}),
 			Entry("a node ID over 4096 bytes", func(s *server.Server) {
 				s.Writes = []server.Write{
-					{Node: "nsu=urn:plc;s=" + strings.Repeat("a", 4083), Channel: 2},
+					{
+						Key:     "2",
+						Node:    "nsu=urn:plc;s=" + strings.Repeat("a", 4083),
+						Channel: 2,
+					},
 				}
+			}),
+			Entry("a read whose key is not its channel", func(s *server.Server) {
+				s.Reads = []server.Read{
+					{Key: "3", Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 2},
+				}
+			}),
+			Entry("a write whose key is not its channel", func(s *server.Server) {
+				s.Writes = []server.Write{{Key: "", Node: "i=85", Channel: 2}}
 			}),
 			Entry("two writes to one node", func(s *server.Server) {
 				s.Writes = []server.Write{
-					{Node: "i=85", Channel: 2},
-					{Node: "ns=0;i=85", Channel: 3},
+					{Key: "2", Node: "i=85", Channel: 2},
+					{Key: "3", Node: "ns=0;i=85", Channel: 3},
 				}
 			}),
 		)
@@ -252,13 +292,20 @@ var _ = Describe("Service", func() {
 		) {
 			s := newServer()
 			s.Reads = []server.Read{
-				{Node: "NSU=urn:plc%3Bline;S=Temp", Index: 1, Channel: 2},
-				{Node: "nsu=urn:plc;s=Temp", Field: "a.b", Index: 1, Channel: 3},
-				{Node: "ns=0;I=0085", Index: 1, Channel: 4},
-				{Node: "nsu=urn:plc;B=AQID", Index: 1, Channel: 6},
+				{Key: "2", Node: "NSU=urn:plc%3Bline;S=Temp", Index: 1, Channel: 2},
+				{
+					Key:     "3",
+					Node:    "nsu=urn:plc;s=Temp",
+					Field:   "a.b",
+					Index:   1,
+					Channel: 3,
+				},
+				{Key: "4", Node: "ns=0;I=0085", Index: 1, Channel: 4},
+				{Key: "6", Node: "nsu=urn:plc;B=AQID", Index: 1, Channel: 6},
 			}
 			s.Writes = []server.Write{
 				{
+					Key:     "5",
 					Node:    "nsu=http://opcfoundation.org/UA/;g=0E4B8F4C-6D2E-4B5A-9A63-2F9D8C7B1A00",
 					Channel: 5,
 				},
@@ -266,10 +313,16 @@ var _ = Describe("Service", func() {
 			Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 			got := retrieve(ctx, s.Key)
 			Expect(got.Reads).To(Equal([]server.Read{
-				{Node: "nsu=urn:plc%3Bline;s=Temp", Index: 1, Channel: 2},
-				{Node: "nsu=urn:plc;s=Temp", Field: "a.b", Index: 1, Channel: 3},
-				{Node: "i=85", Index: 1, Channel: 4},
-				{Node: "nsu=urn:plc;b=AQID", Index: 1, Channel: 6},
+				{Key: "2", Node: "nsu=urn:plc%3Bline;s=Temp", Index: 1, Channel: 2},
+				{
+					Key:     "3",
+					Node:    "nsu=urn:plc;s=Temp",
+					Field:   "a.b",
+					Index:   1,
+					Channel: 3,
+				},
+				{Key: "4", Node: "i=85", Index: 1, Channel: 4},
+				{Key: "6", Node: "nsu=urn:plc;b=AQID", Index: 1, Channel: 6},
 			}))
 			Expect(got.Writes[0].Node).
 				To(Equal("g=0e4b8f4c-6d2e-4b5a-9a63-2f9d8c7b1a00"))
@@ -283,14 +336,21 @@ var _ = Describe("Service", func() {
 				s := newServer()
 				s.Connection.Endpoint = "opc.tcp://[::ffff:192.168.1.10]:4840"
 				s.Reads = []server.Read{
-					{Node: "nsu=urn:HOST:CODESYS Control;s=Time", Index: 4, Channel: 4},
 					{
+						Key:     "4",
+						Node:    "nsu=urn:HOST:CODESYS Control;s=Time",
+						Index:   4,
+						Channel: 4,
+					},
+					{
+						Key:     "2",
 						Node:    "nsu=urn:plc;s=Temp",
 						Field:   "a&.b.c&&",
 						Index:   1,
 						Channel: 2,
 					},
 					{
+						Key:     "3",
 						Node:    "nsu=urn:plc;s=" + strings.Repeat("a", 4082),
 						Index:   1,
 						Channel: 3,
@@ -376,117 +436,150 @@ var _ = Describe("Service", func() {
 		)
 	})
 
-	Describe("ApplyUpdate", func() {
-		It("Should write the identity group and keep the bindings", func(
-			ctx SpecContext,
-		) {
-			s := newServer()
-			s.Reads = []server.Read{{Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 5}}
-			Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-			Expect(e.svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, server.Update{
-				Variant: server.IdentityUpdate{Identity: server.Identity{
-					Rack:       s.Rack,
-					Name:       "Renamed",
-					Connection: newConnection("opc.tcp://other:4840"),
-				}},
-			})).To(Succeed())
-			got := retrieve(ctx, s.Key)
-			Expect(got.Name).To(Equal("Renamed"))
-			Expect(got.Connection.Endpoint).To(Equal("opc.tcp://other:4840"))
-			Expect(got.Reads).To(Equal(s.Reads))
-			Expect(retrieveStatus(ctx, s.Key).Name).To(Equal("Renamed"))
-		})
+	Describe("Apply", func() {
+		set := func(path string, value any) server.Action {
+			return server.NewSetAction(
+				server.SetPayload{Path: []string{path}, Value: value},
+			)
+		}
 
-		It("Should write the configuration group and keep the connection", func(
+		It("Should refuse a connection whose certificate has no private key", func(
 			ctx SpecContext,
 		) {
 			s := create(ctx)
-			Expect(e.svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, server.Update{
-				Variant: server.ConfigurationUpdate{Configuration: server.Configuration{
-					Reads: []server.Read{
-						{Node: "NSU=urn:plc;s=Temp", Field: "a", Index: 1, Channel: 2},
-					},
-					Writes: []server.Write{{Node: "nsu=urn:plc;s=Valve", Channel: 4}},
-				}},
-			})).To(Succeed())
-			got := retrieve(ctx, s.Key)
-			Expect(got.Name).To(Equal(s.Name))
-			Expect(got.Connection).To(Equal(s.Connection))
-			Expect(got.Reads[0].Node).To(Equal("nsu=urn:plc;s=Temp"))
-			Expect(got.Writes).To(HaveLen(1))
+			key := createCertificate(ctx, false)
+			var channel server.SecuredChannel
+			channel.SetDefaults()
+			channel.Policy = server.SecurityPolicyBasic256Sha256
+			channel.ClientCertificate = &key
+			conn := s.Connection
+			conn.Security = server.Security{
+				Variant: server.SignSecurity{SecuredChannel: channel},
+			}
+			Expect(e.svc.NewWriter(tx).Apply(ctx, s.Key, set("connection", conn))).
+				Error().To(MatchError(ContainSubstring("has no private key")))
 		})
-
-		It(
-			"Should refuse an identity whose client certificate has no private key",
-			func(
-				ctx SpecContext,
-			) {
-				s := create(ctx)
-				key := createCertificate(ctx, false)
-				var channel server.SecuredChannel
-				channel.SetDefaults()
-				channel.Policy = server.SecurityPolicyBasic256Sha256
-				channel.ClientCertificate = &key
-				conn := s.Connection
-				conn.Security = server.Security{
-					Variant: server.SignSecurity{SecuredChannel: channel},
-				}
-				Expect(e.svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, server.Update{
-					Variant: server.IdentityUpdate{Identity: server.Identity{
-						Rack:       s.Rack,
-						Name:       s.Name,
-						Connection: conn,
-					}},
-				})).To(MatchError(ContainSubstring("has no private key")))
-			},
-		)
 
 		It("Should move the status with the rack", func(ctx SpecContext) {
 			s := create(ctx)
 			other := rack.Rack{Name: "Other"}
 			Expect(e.racks.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-			Expect(e.svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, server.Update{
-				Variant: server.IdentityUpdate{Identity: server.Identity{
-					Rack:       other.Key,
-					Name:       s.Name,
-					Connection: s.Connection,
-				}},
-			})).To(Succeed())
+			MustSucceed(e.svc.NewWriter(tx).Apply(ctx, s.Key, set("rack", other.Key)))
 			Expect(retrieveStatus(ctx, s.Key).Details.Rack).To(Equal(other.Key))
 		})
+	})
 
-		DescribeTable("Should reject an invalid update",
-			func(ctx SpecContext, update server.Update) {
-				s := create(ctx)
-				Expect(e.svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, update)).
-					To(MatchError(validate.ErrValidation))
-				Expect(retrieve(ctx, s.Key)).To(Equal(s))
+	Describe("Pin", func() {
+		firstUse := server.ServerTrust{Variant: server.FirstUseServerTrust{}}
+		// createSecured creates a server whose connection has the given security.
+		createSecured := func(ctx context.Context, sec server.Security) server.Server {
+			GinkgoHelper()
+			s := newServer()
+			s.Connection.Security = sec
+			s.Reads = []server.Read{
+				{Key: "5", Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 5},
+			}
+			Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+			return s
+		}
+		pinOf := func(s server.Server, cert certificate.Key) server.PinPayload {
+			return server.PinPayload{
+				Endpoint:    s.Connection.Endpoint,
+				Policy:      server.SecurityPolicyBasic256Sha256,
+				Certificate: cert,
+			}
+		}
+		pin := func(
+			ctx context.Context,
+			key server.Key,
+			p server.PinPayload,
+		) ([]server.Action, error) {
+			return e.svc.NewWriter(tx).Apply(ctx, key, server.NewPinAction(p))
+		}
+
+		DescribeTable("Should pin the certificate and keep every other field",
+			func(ctx SpecContext, secure func(server.ServerTrust) server.Security) {
+				s := createSecured(ctx, secure(firstUse))
+				cert := createCertificate(ctx, false)
+				Expect(MustSucceed(pin(ctx, s.Key, pinOf(s, cert)))).To(BeEmpty())
+				want := s
+				want.Connection.Security = secure(pinned(cert))
+				Expect(retrieve(ctx, s.Key)).To(Equal(want))
 			},
-			Entry("no group", server.Update{}),
-			Entry("an identity without a name", server.Update{
-				Variant: server.IdentityUpdate{Identity: server.Identity{
-					Rack:       1,
-					Connection: newConnection("opc.tcp://plc:4840"),
-				}},
-			}),
-			Entry("an identity with a name of only spaces", server.Update{
-				Variant: server.IdentityUpdate{Identity: server.Identity{
-					Rack:       1,
-					Name:       "  ",
-					Connection: newConnection("opc.tcp://plc:4840"),
-				}},
-			}),
-			Entry("a write to a node named by its namespace index", server.Update{
-				Variant: server.ConfigurationUpdate{Configuration: server.Configuration{
-					Writes: []server.Write{{Node: "ns=3;i=7", Channel: 1}},
-				}},
-			}),
+			Entry("signed", signed),
+			Entry("signed and encrypted", encrypted),
 		)
 
+		It("Should succeed again for the certificate it already pins", func(
+			ctx SpecContext,
+		) {
+			s := createSecured(ctx, encrypted(firstUse))
+			cert := createCertificate(ctx, false)
+			Expect(MustSucceed(pin(ctx, s.Key, pinOf(s, cert)))).To(BeEmpty())
+			Expect(MustSucceed(pin(ctx, s.Key, pinOf(s, cert)))).To(BeEmpty())
+			Expect(retrieve(ctx, s.Key).Connection.Security).
+				To(Equal(encrypted(pinned(cert))))
+		})
+
+		DescribeTable("Should refuse a pin that does not match the stored server",
+			func(
+				ctx SpecContext,
+				trust func(certificate.Key) server.ServerTrust,
+				change func(*server.PinPayload),
+				msg string,
+			) {
+				s := createSecured(ctx, encrypted(trust(createCertificate(ctx, false))))
+				p := pinOf(s, createCertificate(ctx, false))
+				change(&p)
+				Expect(pin(ctx, s.Key, p)).Error().To(And(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(msg)),
+				))
+				Expect(retrieve(ctx, s.Key)).To(Equal(s))
+			},
+			Entry("another pinned certificate", pinned, func(*server.PinPayload) {},
+				"pins another certificate"),
+			Entry(
+				"validation disabled",
+				func(certificate.Key) server.ServerTrust {
+					return server.ServerTrust{
+						Variant: server.ValidationDisabledServerTrust{},
+					}
+				},
+				func(*server.PinPayload) {},
+				"does not trust the first certificate",
+			),
+			Entry(
+				"another endpoint",
+				func(certificate.Key) server.ServerTrust { return firstUse },
+				func(p *server.PinPayload) { p.Endpoint = "opc.tcp://other:4840" },
+				"differs from the endpoint",
+			),
+			Entry(
+				"another policy",
+				func(certificate.Key) server.ServerTrust { return firstUse },
+				func(p *server.PinPayload) {
+					p.Policy = server.SecurityPolicyAes256Sha256RsaPss
+				},
+				"differs from the policy",
+			),
+		)
+
+		It("Should refuse a connection without security", func(ctx SpecContext) {
+			s := create(ctx)
+			Expect(pin(ctx, s.Key, pinOf(s, uuid.New()))).Error().
+				To(MatchError(ContainSubstring("is not secured")))
+		})
+
+		It("Should refuse a certificate that does not exist", func(ctx SpecContext) {
+			s := createSecured(ctx, signed(firstUse))
+			Expect(pin(ctx, s.Key, pinOf(s, uuid.New()))).Error().
+				To(MatchError(validate.ErrValidation))
+		})
+
 		It("Should return not found for a missing server", func(ctx SpecContext) {
-			Expect(e.svc.NewWriter(tx).ApplyUpdate(ctx, uuid.New(), server.Update{
-				Variant: server.ConfigurationUpdate{},
-			})).To(MatchError(query.ErrNotFound))
+			Expect(pin(ctx, uuid.New(), server.PinPayload{})).Error().
+				To(MatchError(query.ErrNotFound))
 		})
 	})
 
@@ -568,10 +661,10 @@ var _ = Describe("Service", func() {
 		Expect(e.racks.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 		file := secret.Secret{Variant: secret.FileSecret{
 			Base:     secret.Base{Name: "PLC password"},
-			FileName: "plc",
+			Filename: "plc",
 			Rack:     other.Key,
 		}}
-		Expect(e.secret.NewWriter(tx).Set(ctx, &file, nil)).To(Succeed())
+		Expect(e.secret.NewWriter(tx).Create(ctx, &file, nil)).To(Succeed())
 		s := newServer()
 		s.Connection.Auth = server.Auth{Variant: server.UsernameAuth{
 			Username: "op",

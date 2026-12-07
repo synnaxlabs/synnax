@@ -524,8 +524,8 @@ export abstract class Leaf<
     return this._internalState;
   }
 
-  /** State prior to the most recent update. Throws when accessed before the second
-   * update — first-update consumers should use {@link state} only. */
+  /** State prior to the most recent update. After the first update it equals
+   * {@link state}. Throws when accessed before any update. */
   get prevState(): z.infer<StateSchema> {
     if (this._prevState === undefined) throw new Error("prevState not defined");
     return this._prevState;

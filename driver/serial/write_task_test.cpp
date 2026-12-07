@@ -17,6 +17,7 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/serial/types.gen.h"
@@ -27,16 +28,18 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/bus/holders.h"
+#include "driver/bus/receiver.h"
+#include "driver/bus/sender.h"
+#include "driver/bus/tasks.h"
+#include "driver/bus/testutil/testutil.h"
 #include "driver/common/common.h"
 #include "driver/common/read_task.h"
 #include "driver/common/write_task.h"
-#include "driver/icd/receiver.h"
-#include "driver/icd/sender.h"
 #include "driver/pipeline/testutil/pipeline.h"
+#include "driver/serial/ports.h"
 #include "driver/serial/pty.h"
-#include "driver/serial/read_task.h"
 #include "driver/serial/serial.h"
-#include "driver/serial/write_task.h"
 #include "driver/task/task.h"
 
 namespace driver::serial {
@@ -45,31 +48,16 @@ namespace {
 /// of float64 channel 2 up to 100, or 7 before the first command.
 struct Command {
     synnax::icd::ICD ic;
-    synnax::icd::WriteTarget target;
+    synnax::bus::WriteTarget target;
     std::map<synnax::channel::Key, synnax::channel::Channel> channels;
 
     explicit Command(std::optional<x::telem::TimeSpan> period = std::nullopt) {
-        synnax::icd::DelimitedTextField v;
-        v.key = x::uuid::create();
-        v.name = "v";
+        auto v = bus::testutil::text_field("v");
         v.default_ = 7.0;
         v.max = 100.0;
-        synnax::icd::Message m;
-        m.key = x::uuid::create();
-        m.name = "setpoint";
-        m.payload = synnax::icd::TextPayload{.fields = {v}};
-        this->ic.key = x::uuid::create();
-        this->ic.name = "valve";
-        this->ic.framing = synnax::icd::DelimitedFraming{};
-        this->ic.messages = {m};
-        synnax::icd::ChannelWriteBinding b;
-        b.field = v.key;
-        b.channel = 2;
-        this->target = {
-            .icd = this->ic.key,
-            .message = {.message = m.key, .bindings = {b}},
-            .period = period,
-        };
+        this->ic = bus::testutil::text_icd(v, {.icd = "valve", .message = "setpoint"});
+        this->target = bus::testutil::write_target(this->ic, v, 2);
+        this->target.period = period;
         synnax::channel::Channel ch;
         ch.key = 2;
         ch.data_type = x::telem::FLOAT64_T;
@@ -96,7 +84,7 @@ protected:
         std::vector<x::telem::Frame> commands = {}
     ) {
         auto sender = ASSERT_NIL_P(
-            icd::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, false)
+            bus::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, {}, false)
         );
         synnax::task::Task t;
         t.key = x::uuid::create();
@@ -105,9 +93,8 @@ protected:
             t,
             this->ctx,
             common::unlimited_retry_config(t.name),
-            std::make_unique<Sink>(
-                this->ports,
-                Device{.key = "device", .name = "device", .props = props},
+            std::make_unique<bus::Sink>(
+                this->acquire(props),
                 std::move(sender),
                 std::vector<synnax::channel::Key>{2}
             ),
@@ -122,6 +109,15 @@ protected:
     void TearDown() override {
         if (this->task != nullptr) this->task->stop("", false);
         PtyTest::TearDown();
+    }
+
+    /// @returns the bus::Acquire of the device on the port of props.
+    [[nodiscard]] bus::Acquire acquire(const synnax::serial::Properties &props) const {
+        return [ports = this->ports, props] {
+            return ports->acquire(
+                Device{.key = "device", .name = "device", .props = props}
+            );
+        };
     }
 
     /// @returns the last status of the task, or an empty status before the first.
@@ -202,29 +198,18 @@ TEST_F(SerialWriteTask, SharesPortWithReadTask) {
     std::vector<x::telem::Frame> commands;
     commands.emplace_back(2, x::telem::Series(4.5));
     this->create(this->props(), Command(), std::move(commands));
-    synnax::icd::DelimitedTextField v;
-    v.key = x::uuid::create();
-    v.name = "v";
-    synnax::icd::Message m;
-    m.key = x::uuid::create();
-    m.name = "reading";
-    m.payload = synnax::icd::TextPayload{.fields = {v}};
-    synnax::icd::ICD ic;
-    ic.key = x::uuid::create();
-    ic.name = "sensor";
-    ic.framing = synnax::icd::DelimitedFraming{};
-    ic.messages = {m};
+    const auto v = bus::testutil::text_field("v");
+    const auto ic = bus::testutil::text_icd(v);
     synnax::channel::Channel ch;
     ch.key = 3;
     ch.data_type = x::telem::FLOAT64_T;
     ch.is_virtual = true;
     auto receiver = ASSERT_NIL_P(
-        icd::Receiver::create(
-            {{.icd = ic.key,
-              .messages =
-                  {{.message = m.key, .bindings = {{.field = v.key, .channel = 3}}}}}},
+        bus::Receiver::create(
+            {bus::testutil::read_entry(ic, v, 3)},
             {ic},
             {{3, ch}},
+            {},
             false
         )
     );
@@ -232,14 +217,14 @@ TEST_F(SerialWriteTask, SharesPortWithReadTask) {
     t.key = x::uuid::create();
     t.name = "serial read";
     const auto writes = std::make_shared<pipeline::testutil::WriterFactory>();
+    bus::ReadClaims claims(INTEGRATION_NAME);
     common::ReadTask reader(
         t,
         this->ctx,
         common::unlimited_retry_config(t.name),
-        std::make_unique<Source>(
-            this->ports,
-            Device{.key = "device", .name = "device", .props = this->props()},
-            ASSERT_NIL_P(this->ports->claim_read("device", t)),
+        std::make_unique<bus::Source>(
+            this->acquire(this->props()),
+            ASSERT_NIL_P(claims.claim("device", t)),
             std::move(receiver),
             std::vector{ch},
             true
@@ -283,10 +268,11 @@ TEST_F(SerialWriteTask, KeepsCommandOfPeriodicTargetWhilePortIsMissing) {
     auto props = this->props();
     props.port = link.path.string();
     const Command cmd(100 * x::telem::MILLISECOND);
-    Sink sink(
-        this->ports,
-        Device{.key = "device", .name = "device", .props = props},
-        ASSERT_NIL_P(icd::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, false)),
+    bus::Sink sink(
+        this->acquire(props),
+        ASSERT_NIL_P(
+            bus::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, {}, false)
+        ),
         {2}
     );
     ASSERT_NIL(sink.start("start", this->cancel));
@@ -301,10 +287,11 @@ TEST_F(SerialWriteTask, KeepsCommandOfPeriodicTargetWhilePortIsMissing) {
 /// of the earlier run.
 TEST_F(SerialWriteTask, SendsDefaultAfterRestart) {
     const Command cmd(50 * x::telem::MILLISECOND);
-    Sink sink(
-        this->ports,
-        Device{.key = "device", .name = "device", .props = this->props()},
-        ASSERT_NIL_P(icd::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, false)),
+    bus::Sink sink(
+        this->acquire(this->props()),
+        ASSERT_NIL_P(
+            bus::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, {}, false)
+        ),
         {2}
     );
     ASSERT_NIL(sink.start("start", this->cancel));
@@ -380,9 +367,9 @@ TEST_F(SerialWriteTask, WarnsWhilePortIsMissing) {
 TEST(SerialWriteConfigure, NamesMissingDeviceAndTargets) {
     x::breaker::Breaker cancel;
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
-    Factory factory;
+    const auto factory = create_factory();
     cancel.start();
-    const auto [tsk, handled] = factory.configure_task(
+    const auto [tsk, handled] = factory->configure_task(
         ctx,
         synnax::task::Task{.name = "t", .type = WRITE_TASK_TYPE},
         "start-cmd",
@@ -397,7 +384,7 @@ TEST(SerialWriteConfigure, NamesMissingDeviceAndTargets) {
     ASSERT_EQ(statuses[0].message, "Failed to configure task");
     ASSERT_EQ(
         statuses[0].description,
-        "device: this field is required\ntargets: at least one target is required"
+        "device: this field is required\ntargets: at least one target must be enabled"
     );
 }
 }

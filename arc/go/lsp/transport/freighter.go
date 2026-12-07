@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package transport serves the Arc LSP over a Freighter stream. The Core uses it to
+// give clients an Arc language server.
 package transport
 
 import (

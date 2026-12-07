@@ -81,6 +81,15 @@ inline Method parse_method(x::json::Parser &parser, const std::string &path) {
     return method;
 }
 
+/// @brief names an endpoint in an error as the task tree of the Console shows it.
+/// @param method the HTTP method of the endpoint.
+/// @param path the path of the endpoint, empty for the base URL of its device.
+/// @returns "endpoint GET /a", or "new GET endpoint" for an empty path.
+inline std::string endpoint_name(const std::string &method, const std::string &path) {
+    if (path.empty()) return "new " + method + " endpoint";
+    return "endpoint " + method + " " + path;
+}
+
 /// @brief returns true if the method allows a request body.
 constexpr bool has_request_body(const Method m) {
     switch (m) {
@@ -118,6 +127,19 @@ constexpr std::size_t DEFAULT_MAX_CONCURRENT_REQUESTS = 6;
 /// @brief default cap on the size of a response body in bytes.
 constexpr std::int64_t DEFAULT_MAX_RESPONSE_SIZE = std::int64_t{16} * 1024 * 1024;
 
+/// @brief the TLS settings of a request.
+struct TLSConfig {
+    /// @brief accepts any server certificate and host name.
+    bool verification_disabled = false;
+    /// @brief the PEM certificates that the server certificate must chain to, in place
+    /// of the system roots. Empty trusts the system roots.
+    std::string certificate_authority;
+    /// @brief the PEM certificate chain that the Driver presents. Empty presents none.
+    std::string certificate;
+    /// @brief the PEM private key of certificate. Empty reads the key from certificate.
+    std::string private_key;
+};
+
 /// @brief a fully resolved HTTP request.
 struct Request {
     /// @brief fully resolved URL (base + path + query params).
@@ -132,8 +154,8 @@ struct Request {
     Method method = Method::GET;
     /// @brief request timeout.
     x::telem::TimeSpan timeout;
-    /// @brief whether to verify SSL certificates.
-    bool verify_ssl;
+    /// @brief the TLS settings of an HTTPS request.
+    TLSConfig tls;
     /// @brief pre-formatted headers ("Key: Value"), merged from connection-level,
     /// per-request, and auth sources at build time.
     std::vector<std::string> headers;
@@ -141,8 +163,19 @@ struct Request {
     std::string body;
 };
 
-/// @brief the most bytes of a response body that Response::body_excerpt keeps.
+/// @brief the most bytes of text that excerpt keeps.
 constexpr std::size_t MAX_BODY_EXCERPT_SIZE = 500;
+
+/// @brief returns the start of text on one line, for quoting in a status. Text over
+/// MAX_BODY_EXCERPT_SIZE bytes is cut at a UTF-8 character boundary and ends in "...".
+[[nodiscard]] inline std::string excerpt(const std::string &text) {
+    if (text.size() <= MAX_BODY_EXCERPT_SIZE)
+        return x::strings::escape_line_breaks(text);
+    auto end = MAX_BODY_EXCERPT_SIZE;
+    while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80)
+        end--;
+    return x::strings::escape_line_breaks(text.substr(0, end)) + "...";
+}
 
 /// @brief an HTTP response.
 struct Response {
@@ -153,17 +186,8 @@ struct Response {
     /// @brief time range spanning the request.
     x::telem::TimeRange time_range;
 
-    /// @brief returns the start of the body on one line, for quoting in a status. A
-    /// body over MAX_BODY_EXCERPT_SIZE bytes is cut at a UTF-8 character boundary and
-    /// ends in "...".
-    [[nodiscard]] std::string body_excerpt() const {
-        if (this->body.size() <= MAX_BODY_EXCERPT_SIZE)
-            return x::strings::escape_line_breaks(this->body);
-        auto end = MAX_BODY_EXCERPT_SIZE;
-        while (end > 0 && (static_cast<unsigned char>(this->body[end]) & 0xC0) == 0x80)
-            end--;
-        return x::strings::escape_line_breaks(this->body.substr(0, end)) + "...";
-    }
+    /// @brief returns the excerpt of the body.
+    [[nodiscard]] std::string body_excerpt() const { return excerpt(this->body); }
 };
 
 /// @brief validates that str is a well-formed JSON Pointer, accumulating an error

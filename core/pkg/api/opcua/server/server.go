@@ -74,6 +74,9 @@ type (
 	CreateRequest struct {
 		// Servers are the servers to store. A nil key mints a new one.
 		Servers []server.Server `json:"servers"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
 	}
 	// CreateResponse carries the created servers with their keys.
 	CreateResponse struct {
@@ -88,48 +91,14 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Server.NewWriter(tx)
+	w := s.cfg.Server.NewWriter(tx).WithDispatchKey(req.DispatchKey)
 	for i := range req.Servers {
 		req.Servers[i].Status = nil
 		if err := w.Create(ctx, &req.Servers[i]); err != nil {
 			return CreateResponse{}, err
 		}
 	}
-	return CreateResponse(req), nil
-}
-
-// UpdateRequest carries one field group to write to a stored server.
-type UpdateRequest struct {
-	// Update is the field group to write.
-	Update server.Update `json:"update"`
-	// Key selects the server to update.
-	Key server.Key `json:"key"`
-}
-
-// UpdateResponse carries the server as stored after an update.
-type UpdateResponse struct {
-	// Server is the stored server, without its status.
-	Server server.Server `json:"server"`
-}
-
-// Update writes the field group of req to the server stored under req.Key, as
-// server.Writer.ApplyUpdate does. It returns the stored server, or a validation error
-// when the request carries no group.
-func (s *Service) Update(
-	ctx context.Context,
-	tx gorp.Tx,
-	req UpdateRequest,
-) (UpdateResponse, error) {
-	if err := s.cfg.Server.NewWriter(tx).
-		ApplyUpdate(ctx, req.Key, req.Update); err != nil {
-		return UpdateResponse{}, err
-	}
-	var res UpdateResponse
-	err := s.cfg.Server.NewRetrieve().
-		Where(server.MatchKeys(req.Key)).
-		Entry(&res.Server).
-		Exec(ctx, tx)
-	return res, err
+	return CreateResponse{Servers: req.Servers}, nil
 }
 
 // DispatchRequest carries an action sequence to apply to one server. DispatchKey is a
@@ -187,7 +156,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.cfg.Server.NewRetrieve().Entries(&res.Servers))
 	if err != nil {
 		return RetrieveResponse{}, err

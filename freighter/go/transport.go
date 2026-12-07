@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package freighter defines a protocol-agnostic transport for unary and streaming
+// requests between Synnax services and clients. Transport packages such as grpc and
+// http implement it.
 package freighter
 
 import "github.com/synnaxlabs/alamos"

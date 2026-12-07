@@ -57,8 +57,9 @@ func (m singleValue) Stage(s *scope, key int, value string) {
 	m.Multi.Stage(s, key, []string{value})
 }
 
-var _ = Describe("Index", func() {
-	engines := map[string]func() engine{
+// engines returns a constructor for each engine, keyed by engine name.
+func engines() map[string]func() engine {
+	return map[string]func() engine{
 		"Lookup": func() engine { return index.NewLookup[*scope, int, string]() },
 		"Sorted": func() engine {
 			return index.NewSorted[*scope, int, string](cmp.Compare[int])
@@ -67,7 +68,10 @@ var _ = Describe("Index", func() {
 			return singleValue{index.NewMulti[*scope, int, string]()}
 		},
 	}
-	for name, newEngine := range engines {
+}
+
+var _ = Describe("Index", func() {
+	for name, newEngine := range engines() {
 		Describe(name, func() {
 			Describe("Bulk load", func() {
 				It("Should serve the loaded mappings", func() {
@@ -126,6 +130,19 @@ var _ = Describe("Index", func() {
 					Expect(keys).To(BeEmpty())
 					Expect(keys).ToNot(BeNil())
 				})
+
+				It("Should return the keys in the order of the values", func() {
+					e := newEngine()
+					insert, finish := e.Populate()
+					for i, v := range []string{"a", "b", "c", "d", "e", "f"} {
+						insert(i+1, v)
+					}
+					finish(nil)
+					for range 20 {
+						Expect(e.Get(nil, "f", "b", "d", "a", "b", "e", "c")).
+							To(Equal([]int{6, 2, 4, 1, 5, 3}))
+					}
+				})
 			})
 
 			Describe("Committed writes", func() {
@@ -172,6 +189,14 @@ var _ = Describe("Index", func() {
 					e.Stage(txn, 1, "b")
 					Expect(e.Get(txn, "a")).To(ConsistOf(2))
 					Expect(e.Get(txn, "b")).To(ConsistOf(1, 3))
+				})
+
+				It("Should keep the order of the values with staged changes", func() {
+					e.Stage(txn, 4, "c")
+					e.Stage(txn, 1, "b")
+					e.StageDelete(txn, 2)
+					e.Stage(txn, 5, "d")
+					Expect(e.Get(txn, "d", "b", "a", "c")).To(Equal([]int{5, 3, 1, 4}))
 				})
 
 				It("Should keep the last staged change of a key", func() {

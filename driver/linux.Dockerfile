@@ -28,7 +28,7 @@ RUN apt-get update \
         /etc/apt/sources.list.d/ubuntu-toolchain-r-ubuntu-test-*.list \
     && apt-get update \
     && apt-get install -y --no-install-recommends autoconf automake curl gcc-13 g++-13 \
-        git libsystemd-dev libtool make python3 unzip xz-utils \
+        git libtool make python3 unzip xz-utils \
     && rm -rf /var/lib/apt/lists/* \
     && update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-13 100 \
         --slave /usr/bin/g++ g++ /usr/bin/g++-13 \

@@ -91,11 +91,11 @@ await client.devices.create({
   configured: true,
   properties: {
     secure: false,
-    verifySsl: true,
-    timeoutMs: 100,
-    maxConcurrentRequests: 6,
+    verify_ssl: true,
+    timeout_ms: 100,
+    max_concurrent_requests: 6,
     auth: { type: "none" },
-    healthCheck: { method: "GET", path: "/health", headers: [], queryParams: [] },
+    health_check: { method: "GET", path: "/health", headers: [], query_params: [] },
     read: {},
     write: {},
     version: 1,
@@ -103,7 +103,8 @@ await client.devices.create({
 });
 ```
 
-TypeScript does not send a test request.
+Write the keys of `properties` in snake case, as the Core stores them. TypeScript does
+not send a test request.
 
   </Fragment>
 </Client.Tabs>
@@ -126,7 +127,8 @@ result as the server status in the devices toolbar. For the messages, see
   pointer**, such as `/status`, the **Value type** (**String**, **Number**, **Boolean**,
   or **Null**), and the **Expected value**, such as `ok`. A **Null** value type expects
   `null` and has no expected value. The status is "Health check failed" when the value
-  is different.
+  is different. The Console requires a pointer. In Python, an empty pointer compares the
+  whole response body with the expected value.
 
 <Divider.Divider x />
 
@@ -142,7 +144,7 @@ result as the server status in the devices toolbar. For the messages, see
 | Authentication      | `auth`                    | None    | See [authentication](#authentication).                                                 |
 | Health check        | `health_check`            |         | See [health check](#health-check).                                                     |
 
-TypeScript uses the same fields in camel case, such as `verifySsl`.
+TypeScript uses the same fields, with the same snake case keys.
 
 <Divider.Divider x />
 

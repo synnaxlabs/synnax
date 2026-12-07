@@ -38,9 +38,10 @@ export interface RangeInputProps {
 }
 
 /**
- * Edits a range as its start and end on one line. Unless unordered, the input holds a
- * range whose start is not below its end with an error and saves nothing until it is
- * valid. A change to the stored range drops the held one.
+ * Edits a range as its start and end, with the end under the start in a column too
+ * narrow for both. Unless unordered, the input holds a range whose start is not below
+ * its end with an error and saves nothing until it is valid. A change to the stored
+ * range drops the held one.
  */
 export const RangeInput = ({
   label,
@@ -62,7 +63,7 @@ export const RangeInput = ({
   };
   const status = holding ? "error" : undefined;
   return (
-    <Flex.Box x align="center" gap="small" className={CSS.B("range-input")}>
+    <Flex.Box x align="center" gap="small" wrap className={CSS.B("range-input")}>
       <Input.Numeric
         aria-label={`${label} start`}
         value={shown.lower}

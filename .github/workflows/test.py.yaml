@@ -176,16 +176,16 @@ jobs:
           token: ${{ github.token }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: ./.github/actions/setup-uv
         with:
-          version: latest-known
           # A project outside the workspace, such as scripts/runners, has its own lock.
           cache-dependency-glob: |
             uv.lock
             ${{ inputs.directory }}/uv.lock
 
       # A locked run fails on a stale uv.lock instead of rewriting it. A lowest-direct
-      # resolution does not match uv.lock, so it relocks instead.
+      # resolution does not match uv.lock, so it relocks instead, and skips releases
+      # under a week old: one still uploading its wheels breaks the install.
       - name: Configure uv
         shell: bash
         env:
@@ -202,6 +202,7 @@ jobs:
           echo "UV_PYTHON=$PYTHON" >> "$GITHUB_ENV"
           if [ "$LOWEST" = true ]; then
             echo "UV_RESOLUTION=lowest-direct" >> "$GITHUB_ENV"
+            echo "UV_EXCLUDE_NEWER=7 days" >> "$GITHUB_ENV"
           else
             echo "UV_LOCKED=1" >> "$GITHUB_ENV"
           fi
@@ -210,6 +211,13 @@ jobs:
       - name: Lint
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest
         run: uv run ruff check .
+
+      # Fails on an import that pyproject.toml does not list, a listed dependency that
+      # nothing imports, and a dev dependency that shipped code imports. deptry is in
+      # its own group, because it has no free-threaded wheel to install on 3.14t.
+      - name: Check dependencies
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest
+        run: uv run --group deptry deptry .
 
       - name: Check docstrings
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest

@@ -27,7 +27,11 @@ func newProgramState(b *testing.B, g graph.Graph) *node.ProgramState {
 	if !diagnostics.Ok() {
 		b.Fatalf("Failed to analyze graph: %s", diagnostics.String())
 	}
-	return node.New(inter)
+	s, err := node.New(inter)
+	if err != nil {
+		b.Fatalf("Failed to create program state: %v", err)
+	}
+	return s
 }
 
 func BenchmarkRefreshInputsSingleInput(b *testing.B) {

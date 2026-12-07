@@ -9,11 +9,19 @@
 
 #include <atomic>
 #include <future>
+#include <memory>
+#include <mutex>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include "gtest/gtest.h"
 
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/testutil/pipe.h"
+#include "client/cpp/testutil/testutil.h"
+#include "freighter/cpp/freighter.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/sync/list.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -52,8 +60,167 @@ TEST(ControlPipeline, testHappyPath) {
         x::breaker::Config{}
     );
     control.start();
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(sink->writes->size(), 2);
+}
+
+/// @brief it should set the channels of the open streamer.
+TEST(ControlPipeline, SetChannelsReachesOpenStreamer) {
+    const auto sets = std::make_shared<testutil::ChannelSets>();
+    const auto factory = std::make_shared<testutil::StreamerFactory>(
+        std::vector<x::errors::Error>{},
+        std::make_shared<std::vector<testutil::StreamerConfig>>(
+            std::vector{testutil::StreamerConfig{
+                std::make_shared<std::vector<x::telem::Frame>>(),
+                {},
+                x::errors::NIL,
+                sets,
+            }}
+        )
+    );
+    const auto sink = std::make_shared<testutil::Sink>();
+    auto control = Control(factory, {.channels = {1}}, sink, x::breaker::Config{});
+    control.start();
+    ASSERT_EVENTUALLY_GE(factory->streamer_opens.load(), 1);
+    ASSERT_EVENTUALLY_TRUE(sink->opens.load() >= 1);
+    ASSERT_NIL(control.set_channels({2}));
+    ASSERT_EQ(sets->snapshot(), std::vector<std::vector<synnax::channel::Key>>{{2}});
     control.stop();
+}
+
+/// @brief it should open the next streamer with the channels that set_channels named.
+TEST(ControlPipeline, SetChannelsAppliesToNextOpen) {
+    const auto factory = testutil::simple_streamer_factory(
+        {1},
+        std::make_shared<std::vector<x::telem::Frame>>()
+    );
+    const auto sink = std::make_shared<testutil::Sink>();
+    auto control = Control(factory, {.channels = {1}}, sink, x::breaker::Config{});
+    ASSERT_NIL(control.set_channels({3}));
+    control.start();
+    ASSERT_EVENTUALLY_GE(factory->streamer_opens.load(), 1);
+    ASSERT_EQ(factory->config.channels, std::vector<synnax::channel::Key>{3});
+    control.stop();
+}
+
+/// @brief it should return the error of an open streamer that rejects the channels.
+TEST(ControlPipeline, SetChannelsReturnsRejection) {
+    const auto factory = std::make_shared<testutil::StreamerFactory>(
+        std::vector<x::errors::Error>{},
+        std::make_shared<std::vector<testutil::StreamerConfig>>(
+            std::vector{testutil::StreamerConfig{
+                .reads = std::make_shared<std::vector<x::telem::Frame>>(),
+                .set_channels_err = x::errors::VALIDATION,
+            }}
+        )
+    );
+    const auto sink = std::make_shared<testutil::Sink>();
+    auto control = Control(factory, {.channels = {1}}, sink, x::breaker::Config{});
+    control.start();
+    ASSERT_EVENTUALLY_GE(sink->opens.load(), 1);
+    ASSERT_OCCURRED_AS(control.set_channels({2}), x::errors::VALIDATION);
+    control.stop();
+}
+
+/// @brief it should stop with the error of a streamer that rejects channels set while
+/// it opened.
+TEST(ControlPipeline, StopsWhenReopenedStreamerRejectsChannels) {
+    const auto factory = std::make_shared<testutil::StreamerFactory>(
+        std::vector<x::errors::Error>{},
+        std::make_shared<std::vector<testutil::StreamerConfig>>(
+            std::vector{testutil::StreamerConfig{
+                .reads = std::make_shared<std::vector<x::telem::Frame>>(),
+                .set_channels_err = x::errors::VALIDATION,
+            }}
+        )
+    );
+    std::promise<void> release;
+    factory->open_gate = release.get_future().share();
+    const auto sink = std::make_shared<testutil::Sink>();
+    auto control = Control(factory, {.channels = {1}}, sink, x::breaker::Config{});
+    ASSERT_TRUE(control.start());
+    ASSERT_EVENTUALLY_GE(factory->open_calls.load(), 1);
+    ASSERT_NIL(control.set_channels({2}));
+    release.set_value();
+    ASSERT_EVENTUALLY_FALSE(control.running());
+    control.stop();
+    ASSERT_MATCHES(sink->stop_err, x::errors::VALIDATION);
+    EXPECT_EQ(sink->opens.load(), 0);
+}
+
+/// @brief it should open again when a streamer that opened while channels were set
+/// rejects them with an interrupted error.
+TEST(ControlPipeline, RetriesReopenedStreamerInterruptedOnSetChannels) {
+    const auto factory = std::make_shared<testutil::StreamerFactory>(
+        std::vector<x::errors::Error>{},
+        std::make_shared<std::vector<testutil::StreamerConfig>>(std::vector{
+            testutil::StreamerConfig{
+                .reads = std::make_shared<std::vector<x::telem::Frame>>(),
+                .set_channels_err = synnax::errors::INTERRUPTED,
+            },
+            testutil::StreamerConfig{
+                .reads = std::make_shared<std::vector<x::telem::Frame>>(),
+            },
+        })
+    );
+    std::promise<void> release;
+    factory->open_gate = release.get_future().share();
+    const auto sink = std::make_shared<testutil::Sink>();
+    auto control = Control(
+        factory,
+        {.channels = {1}},
+        sink,
+        x::breaker::Config{
+            .base_interval = 10 * x::telem::MILLISECOND,
+            .scale = 1,
+            .max_interval = 10 * x::telem::MILLISECOND,
+        }
+    );
+    ASSERT_TRUE(control.start());
+    ASSERT_EVENTUALLY_GE(factory->open_calls.load(), 1);
+    ASSERT_NIL(control.set_channels({2}));
+    release.set_value();
+    ASSERT_EVENTUALLY_GE(factory->streamer_opens.load(), 2);
+    EXPECT_TRUE(control.running());
+    control.stop();
+    ASSERT_EQ(factory->config.channels, std::vector<synnax::channel::Key>{2});
+    ASSERT_NIL(sink->stop_err);
+}
+
+/// @brief it should change only the channels of the next open while it waits for the
+/// Core, and not call a streamer that it closed.
+TEST(ControlPipeline, SetChannelsWhileWaitingForCore) {
+    const auto factory = std::make_shared<testutil::StreamerFactory>(
+        std::vector<x::errors::Error>{},
+        std::make_shared<std::vector<testutil::StreamerConfig>>(
+            std::vector{testutil::StreamerConfig{
+                .reads = std::make_shared<std::vector<x::telem::Frame>>(),
+                .read_errors = std::make_shared<std::vector<x::errors::Error>>(
+                    std::vector{freighter::UNREACHABLE}
+                ),
+                .close_err = freighter::UNREACHABLE,
+                .set_channels_err = x::errors::VALIDATION,
+            }}
+        )
+    );
+    const auto sink = std::make_shared<testutil::Sink>();
+    auto control = Control(
+        factory,
+        {.channels = {1}},
+        sink,
+        x::breaker::Config{
+            .base_interval = 200 * x::telem::MILLISECOND,
+            .max_retries = 1,
+            .scale = 1,
+            .max_interval = 200 * x::telem::MILLISECOND,
+        }
+    );
+    control.start();
+    ASSERT_EVENTUALLY_NIL(control.set_channels({2}));
+    const auto opens = factory->streamer_opens.load();
+    ASSERT_EVENTUALLY_GE(factory->streamer_opens.load(), opens + 1);
+    control.stop();
+    ASSERT_EQ(factory->config.channels, std::vector<synnax::channel::Key>{2});
 }
 
 /// @brief it should report missed commands to the sink and keep running.
@@ -76,6 +243,7 @@ TEST(ControlPipeline, ReportsMissedCommands) {
         x::breaker::Config{}
     );
     control.start();
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_GE(
         streamer_factory->streamer_opens.load(std::memory_order_acquire),
         1
@@ -83,7 +251,6 @@ TEST(ControlPipeline, ReportsMissedCommands) {
     streamer_factory->config.on_missed();
     ASSERT_EQ(sink->misses, 1);
     ASSERT_NIL(sink->stop_err);
-    control.stop();
 }
 
 /// @brief it should stop and report error when streamer open fails with unknown error.
@@ -100,6 +267,7 @@ TEST(ControlPipeline, testUnknownErrOnOpen) {
         x::breaker::Config{}
     );
     control.start();
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(sink->writes->size(), 0);
     control.stop();
     ASSERT_MATCHES(sink->stop_err, x::errors::UNKNOWN);
@@ -151,12 +319,12 @@ void assert_open_retries(const x::errors::Error &open_err) {
     );
 
     control.start();
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(
         streamer_factory->streamer_opens.load(std::memory_order_acquire),
         3
     );
     ASSERT_EVENTUALLY_EQ(sink->writes->size(), 2);
-    control.stop();
 }
 }
 
@@ -168,6 +336,12 @@ TEST(ControlPipeline, testOpenRetrySuccessful) {
 /// @brief it should wait out an unlicensed Core and succeed once it is licensed.
 TEST(ControlPipeline, testOpenRetryUnlicensed) {
     assert_open_retries(synnax::errors::LICENSE_MISSING);
+}
+
+/// @brief it should open the streamer again after an interrupted open, since a
+/// streamer only reads.
+TEST(ControlPipeline, RetriesOpenAfterInterruptedError) {
+    assert_open_retries(synnax::errors::INTERRUPTED);
 }
 /// @brief it should tell the sink once the streamer is open.
 TEST(ControlPipeline, OpenedFollowsStreamerOpen) {
@@ -185,11 +359,11 @@ TEST(ControlPipeline, OpenedFollowsStreamerOpen) {
         x::breaker::Config{}
     );
     ASSERT_TRUE(control.start());
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    x::defer::defer stop([&] { control.stop(); });
+    ASSERT_EVENTUALLY_GE(factory->open_calls.load(), 1);
     EXPECT_EQ(sink->opens.load(), 0);
     release.set_value();
     ASSERT_EVENTUALLY_EQ(sink->opens.load(), 1);
-    control.stop();
 }
 
 /// @brief it should not tell the sink the streamer is open when it fails to open.
@@ -206,6 +380,7 @@ TEST(ControlPipeline, OpenedSkippedOnOpenFailure) {
         x::breaker::Config{}
     );
     ASSERT_TRUE(control.start());
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(factory->streamer_opens.load(), 1);
     control.stop();
     ASSERT_MATCHES(sink->stop_err, x::errors::UNKNOWN);
@@ -223,8 +398,10 @@ public:
     explicit ScriptedStreamerFactory(std::vector<x::errors::Error> errors):
         errors(std::move(errors)) {}
 
-    std::pair<std::unique_ptr<Streamer>, x::errors::Error>
-    open_streamer(synnax::framer::StreamerConfig) override {
+    std::pair<std::unique_ptr<Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
         return {nullptr, this->errors.at(this->opens.fetch_add(1))};
     }
 };
@@ -250,6 +427,7 @@ TEST(ControlPipeline, RetriesOpenWhileCoreUnreachable) {
         }
     );
     ASSERT_TRUE(control.start());
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(factory->opens.load(), 4);
     control.stop();
     ASSERT_MATCHES(sink->stop_err, x::errors::UNKNOWN);
@@ -287,14 +465,15 @@ TEST(ControlPipeline, RetriesHardwareErrorAfterCoreOutage) {
         }
     );
     ASSERT_TRUE(control.start());
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(sink->writes->size(), 2);
     control.stop();
     ASSERT_NIL(sink->stop_err);
 }
 
-/// @brief it should stop with the license error when the Core stays unlicensed past
-/// the retry limit of the breaker.
-TEST(ControlPipeline, StopsOnLicenseErrorPastLimit) {
+/// @brief it should wait for an unlicensed Core past the retry limit of the breaker,
+/// and stop on the first error that is not transient.
+TEST(ControlPipeline, WaitsForLicensePastLimit) {
     const auto factory = std::make_shared<ScriptedStreamerFactory>(std::vector{
         synnax::errors::LICENSE_MISSING,
         synnax::errors::LICENSE_MISSING,
@@ -311,9 +490,129 @@ TEST(ControlPipeline, StopsOnLicenseErrorPastLimit) {
         }
     );
     ASSERT_TRUE(control.start());
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_FALSE(control.running());
     control.stop();
-    ASSERT_EQ(factory->opens.load(), 2);
-    ASSERT_MATCHES(sink->stop_err, synnax::errors::LICENSE_MISSING);
+    ASSERT_EQ(factory->opens.load(), 3);
+    ASSERT_MATCHES(sink->stop_err, x::errors::UNKNOWN);
+}
+
+namespace {
+/// @brief opens streamers through a frame client, as SynnaxStreamerFactory does.
+class ClientStreamerFactory final : public StreamerFactory {
+    synnax::framer::Client client;
+
+public:
+    explicit ClientStreamerFactory(synnax::framer::Client client):
+        client(std::move(client)) {}
+
+    std::pair<std::unique_ptr<Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
+        auto [streamer, err] = this->client.open_streamer(config, canceler);
+        if (err) return {nullptr, err};
+        return {std::make_unique<SynnaxStreamer>(std::move(streamer)), x::errors::NIL};
+    }
+};
+
+/// @brief opens mock streamers and keeps the canceler of the last open.
+class CancelerStreamerFactory final : public StreamerFactory {
+    std::mutex mu;
+    std::shared_ptr<freighter::Canceler> last;
+
+public:
+    testutil::StreamerFactory mock;
+
+    explicit CancelerStreamerFactory(
+        const x::errors::Error &close_err = x::errors::NIL
+    ):
+        mock(
+            {},
+            std::make_shared<std::vector<testutil::StreamerConfig>>(
+                std::vector{testutil::StreamerConfig{
+                    .reads = std::make_shared<std::vector<x::telem::Frame>>(),
+                    .close_err = close_err,
+                }}
+            )
+        ) {}
+
+    std::pair<std::unique_ptr<Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
+        {
+            std::lock_guard lock(this->mu);
+            this->last = canceler;
+        }
+        return this->mock.open_streamer(std::move(config), canceler);
+    }
+
+    std::shared_ptr<freighter::Canceler> canceler() {
+        std::lock_guard lock(this->mu);
+        return this->last;
+    }
+};
+}
+
+/// @brief it should stop with no error while its streamer open waits on a Core that
+/// does not answer.
+TEST(ControlPipeline, StopsDuringOpenToSilentCore) {
+    CorePipe pipe(test_client_config().port);
+    pipe.hold();
+    const auto sink = std::make_shared<testutil::Sink>();
+    auto control = Control(
+        std::make_shared<ClientStreamerFactory>(
+            unauthenticated_framer_client(pipe.port)
+        ),
+        synnax::framer::StreamerConfig{},
+        sink,
+        x::breaker::Config{.base_interval = x::telem::MICROSECOND * 10}
+    );
+    ASSERT_TRUE(control.start());
+    ASSERT_EVENTUALLY_TRUE(pipe.held() > 0);
+    control.stop();
+    ASSERT_NIL(sink->stop_err);
+}
+
+/// @brief it should stop with no error when the stop comes as the streamer opens, which
+/// also cancels the streamer.
+TEST(ControlPipeline, StopsWhenStopComesAsStreamerOpens) {
+    std::promise<void> release;
+    const auto factory = std::make_shared<CancelerStreamerFactory>(
+        x::errors::CANCELLED
+    );
+    factory->mock.open_gate = release.get_future().share();
+    const auto sink = std::make_shared<testutil::Sink>();
+    auto control = Control(
+        factory,
+        synnax::framer::StreamerConfig{},
+        sink,
+        x::breaker::Config{.base_interval = x::telem::MICROSECOND * 10}
+    );
+    ASSERT_TRUE(control.start());
+    ASSERT_EVENTUALLY_TRUE(factory->canceler() != nullptr);
+    auto stopped = std::async(std::launch::async, [&control] { control.stop(); });
+    ASSERT_EVENTUALLY_TRUE(factory->canceler()->is_cancelled());
+    release.set_value();
+    stopped.get();
+    ASSERT_NIL(sink->stop_err);
+}
+
+/// @brief it should not cancel a streamer that is open when the pipeline stops.
+TEST(ControlPipeline, KeepsOpenStreamerOnStop) {
+    const auto factory = std::make_shared<CancelerStreamerFactory>();
+    const auto sink = std::make_shared<testutil::Sink>();
+    auto control = Control(
+        factory,
+        synnax::framer::StreamerConfig{},
+        sink,
+        x::breaker::Config{.base_interval = x::telem::MICROSECOND * 10}
+    );
+    ASSERT_TRUE(control.start());
+    ASSERT_EVENTUALLY_GE(sink->opens.load(), 1);
+    control.stop();
+    ASSERT_NIL(sink->stop_err);
+    ASSERT_FALSE(factory->canceler()->is_cancelled());
 }
 }

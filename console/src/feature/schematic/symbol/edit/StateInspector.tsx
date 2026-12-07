@@ -8,17 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { Divider } from "@synnaxlabs/lyra/divider";
-import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Text } from "@synnaxlabs/lyra/text";
 import { Enumeration as PEnumeration, Schematic } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
+import { Pane } from "@/feature/schematic/symbol/edit/pane";
 import { useValues } from "@/feature/schematic/symbol/edit/useValues";
-import { CSS } from "@/platform/css";
 import { Enumeration } from "@/platform/enumeration";
 
 const path = Schematic.Symbol.formPath;
@@ -33,7 +30,7 @@ const EnumerationFields = ({ state, update }: EnumerationFieldsProps): ReactElem
   return (
     <>
       <Input.Item label="Enumeration" padHelpText={false}>
-        <Schematic.Node.Form.EnumerationSelect
+        <PEnumeration.Picker
           value={state.enumeration}
           onChange={(next) => update({ enumeration: next })}
           draft={() => ({
@@ -91,22 +88,25 @@ export const StateInspector = ({
       set(path.data.states[key], { ...current, ...next } as schematic.symbol.State);
   };
   return (
-    <Flex.Box y gap="medium" className={CSS.B("schematic-inspector")}>
-      <Text.Text level="h5">{state.name}</Text.Text>
-      <Divider.Divider x />
-      {state.type === "number" ? (
-        <Input.Item label="Range" padHelpText={false}>
-          <Schematic.Node.Form.RangeInput
-            label="Range"
-            value={state.bounds}
-            onChange={(b) => update({ bounds: b })}
-          />
-        </Input.Item>
-      ) : (
-        <Enumeration.CreatePromptProvider>
-          <EnumerationFields state={state} update={update} />
-        </Enumeration.CreatePromptProvider>
-      )}
-    </Flex.Box>
+    <Pane.Pane>
+      <Pane.Header title={state.name} detail="A node reads its value from a channel" />
+      <Pane.Body>
+        <Form.Section title="Values">
+          {state.type === "number" ? (
+            <Input.Item label="Range" padHelpText={false}>
+              <Schematic.Node.Form.RangeInput
+                label="Range"
+                value={state.bounds}
+                onChange={(b) => update({ bounds: b })}
+              />
+            </Input.Item>
+          ) : (
+            <Enumeration.CreatePromptProvider>
+              <EnumerationFields state={state} update={update} />
+            </Enumeration.CreatePromptProvider>
+          )}
+        </Form.Section>
+      </Pane.Body>
+    </Pane.Pane>
   );
 };

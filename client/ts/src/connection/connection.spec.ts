@@ -281,7 +281,7 @@ describe("connection", () => {
         port: testClientParams().port,
         secure: false,
       });
-      expect(status.details.clientVersion).toBeDefined();
+      expect(status.details.clientVersion).toBe(__VERSION__);
       expect(status.details.clientServerCompatible).toBe(true);
     });
 
@@ -1778,12 +1778,11 @@ describe("connection", () => {
       const mw = client.middleware();
       const next = vi.fn(async (ctx: Context) => ctx);
       await mw(createUnaryContext("/api/v1/connectivity/check"), next);
-      await mw(createUnaryContext("/api/v1/auth/login"), next);
       await mw(createUnaryContext("/api/v1/auth/session/create"), next);
       await mw(createUnaryContext("/api/v1/auth/session/renew"), next);
       await mw(createUnaryContext("/api/v1/auth/session/retrieve"), next);
       await mw(createUnaryContext("/api/v1/auth/session/delete"), next);
-      expect(next).toHaveBeenCalledTimes(6);
+      expect(next).toHaveBeenCalledTimes(5);
       await client.close();
     });
 

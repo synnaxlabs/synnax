@@ -39,16 +39,22 @@ type TableConfig[K Key, E Entry[K]] struct {
 	// References are the fields of E that hold the keys of other entries. See
 	// NewKeyReference and NewTargetReference.
 	References []Reference[K, E]
-	// OnRewrite runs in the transaction of each delete that detaches or inlines a
-	// target in an entry of the table, and of each Retarget that moves an entry to a
+	// OnRewrite runs in the transaction of each delete that detaches, drops, or inlines
+	// a target in an entry of the table, and of each Retarget that moves an entry to a
 	// new target, after Gorp writes the entry. It gets the entry as written. An error
 	// fails the delete or the Retarget.
 	OnRewrite func(ctx context.Context, tx Tx, e E) error
 	// OnTargetSet maps the name of a table to a hook. The hook runs in the transaction
 	// of each write that sets an entry of that table which an entry of this table holds
-	// through a Use reference, after Gorp writes it, with the holding entry. An error
+	// through a Use reference, or through a chain of them, after Gorp writes it, with
+	// the holding entry. Hooks of nearer holders run first. A holding entry's hook runs
+	// once for each entry that the write sets, so a hook must be idempotent. An error
 	// fails the write.
 	OnTargetSet map[string]func(ctx context.Context, tx Tx, e E) error
+	// Issued reports whether the table issued key k: a deleted entry's key counts, and
+	// a key the table has not issued yet does not. A Weak reference may point at the
+	// table only when Issued is set.
+	Issued func(k K) bool
 	// Instrumentation is used for migration and populate logging.
 	alamos.Instrumentation
 }
@@ -79,6 +85,8 @@ type Table[K Key, E Entry[K]] struct {
 	onRewrite func(ctx context.Context, tx Tx, e E) error
 	// onTargetSet is TableConfig.OnTargetSet.
 	onTargetSet map[string]func(ctx context.Context, tx Tx, e E) error
+	// issuedKey is TableConfig.Issued.
+	issuedKey func(k K) bool
 }
 
 // Close stops the populate of the indexes of the table, waits for it to return, and
@@ -122,6 +130,7 @@ func OpenTable[K Key, E Entry[K]](
 		references:  cfg.References,
 		onRewrite:   cfg.OnRewrite,
 		onTargetSet: cfg.OnTargetSet,
+		issuedKey:   cfg.Issued,
 	}
 	if t.name == "" {
 		t.name = types.Name[E]()

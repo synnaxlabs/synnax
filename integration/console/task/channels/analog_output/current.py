@@ -18,13 +18,9 @@ class Current(Analog):
     Current channel type for NI analog write/output tasks.
 
     Note: This is the output variant without terminal_config or shunt_resistor support.
-
-    Base kwargs:
-        port (int): Physical port number
-        min_val (float): Minimum current value
-        max_val (float): Maximum current value
-        custom_scale (str): "none", "Linear", "Map", "Table"
     """
+
+    chan_type = "Current"
 
     def __init__(
         self,
@@ -34,10 +30,4 @@ class Current(Analog):
         **kwargs: Unpack[OutputOptions],
     ) -> None:
         """Initialize current output channel with configuration."""
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Current",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)

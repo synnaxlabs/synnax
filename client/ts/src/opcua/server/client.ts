@@ -8,9 +8,17 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, type destructor, filter } from "@synnaxlabs/x";
+import { array, type destructor } from "@synnaxlabs/x";
 import { z } from "zod";
 
+import { actions } from "@/actions";
+import { createOf, reduceAll } from "@/opcua/server/actions";
+import {
+  type Action,
+  dispatchReqZ,
+  dispatchResZ,
+  scopedActionZ,
+} from "@/opcua/server/actions.gen";
 import {
   type Key,
   keyZ,
@@ -22,12 +30,11 @@ import {
   type Server,
   serverZ,
   statusZ,
-  type Update,
-  updateZ,
 } from "@/opcua/server/types.gen";
 import {
   compareCursors,
   cursor,
+  LIST_FIELDS,
   matches,
   retrieveInputZ,
   serverComputed,
@@ -38,53 +45,31 @@ import { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_opcua_server_set";
 export const DELETE_CHANNEL_NAME = "sy_opcua_server_delete";
+export const ACTION_CHANNEL_NAME = "sy_opcua_server_action_set";
 
 type Stored = Omit<Server, "status">;
 
-const createReqZ = z.object({ servers: serverZ.array() });
+const createReqZ = z.object({ servers: serverZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ servers: serverZ.array() });
-const updateReqZ = z.object({ key: keyZ, update: updateZ });
 const deleteReqZ = z.object({ keys: keyZ.array() });
-const updateResZ = z.object({ server: serverZ });
 const emptyResZ = z.object({});
 
 const filterParamsZ = retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape);
 type FilterParams = query.RequestInput<typeof filterParamsZ>;
-const requestParamsZ = filter.requestInputZ(retrieveRequestZ, filterParamsZ);
+const { requestParamsZ, retrieveParamsZ, singleQueryZ } =
+  util.createStatusRetrieveSchemas({
+    key: keyZ,
+    request: retrieveRequestZ,
+    filter: filterParamsZ,
+  });
 
 const retrieveMultiParamsZ = z.union([query.keysRequestZ(keyZ), requestParamsZ]);
 
 type OneParams = query.OneInput<typeof retrieveMultiParamsZ>;
 
-const singleRetrieveParamsZ = z
-  .strictObject({ key: keyZ, includeStatus: z.boolean().optional() })
-  .transform(({ key, includeStatus }): RetrieveRequest => ({
-    where: { key: { eq: key } },
-    includeStatus,
-  }));
-
-export type RetrieveSingleParams = z.input<typeof singleRetrieveParamsZ>;
-
-const retrieveParamsZ = z.union([singleRetrieveParamsZ, requestParamsZ]);
+export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
 type RetrieveParams = RetrieveSingleParams | RetrieveRequest;
-
-type SingleQuery = { key: Key; includeStatus?: boolean };
-
-const includesStatusZ = z.object({ includeStatus: z.literal(true) });
-
-const SERVER_FIELDS = ["searchTerm", "limit", "after"] as const;
-
-/** Drops includeStatus when unset so equivalent queries hash identically. */
-const normalizeSingle = ({ key, includeStatus }: RetrieveSingleParams): SingleQuery =>
-  includeStatus === true ? { key, includeStatus: true } : { key };
-
-const singleQueryZ = z
-  .union([
-    z.strictObject({ key: keyZ, includeStatus: z.boolean().optional() }),
-    keyZ.transform((key) => ({ key })),
-  ])
-  .transform(normalizeSingle);
 
 const stripStatus = ({ status: _, ...server }: Server): Stored => server;
 
@@ -94,17 +79,18 @@ export interface ClientConfig {
   statuses: status.Client;
 }
 
-/** Client creates, retrieves, updates, and deletes OPC UA servers. */
+/** Client creates, retrieves, dispatches to, and deletes OPC UA servers. */
 export class Client extends query.Retriever<
   typeof retrieveMultiParamsZ,
   Key,
   Stored,
   Server,
   RetrieveSingleParams,
-  SingleQuery
+  RetrieveSingleParams
 > {
   private readonly cfg: ClientConfig;
   private readonly store: query.Table<Key, Stored>;
+  private readonly dispatcher: actions.Controller<Key, Stored, Action>;
 
   constructor(cfg: ClientConfig) {
     const { cache, statuses } = cfg;
@@ -118,11 +104,29 @@ export class Client extends query.Retriever<
         (
           await this.fetchThrough({ ...query.keysRequest(keys), includeStatus: true })
         ).map(stripStatus),
-      listen: [
-        query.createSetListener(SET_CHANNEL_NAME, serverZ, { value: stripStatus }),
-        query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ),
-      ],
+      listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });
+    // Every write to a server reaches the client as actions.
+    const dispatcher = new actions.Controller<Key, Stored, Action>({
+      store,
+      listed: (action) => actions.changesField(action, LIST_FIELDS),
+      onError: cache.onError,
+      onEpoch: (callback) => cache.onEpoch(callback),
+      onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
+      send: actions.sender(
+        cfg.unary,
+        "/opcua/server/dispatch",
+        dispatchReqZ,
+        dispatchResZ,
+      ),
+      reduce: reduceAll,
+      createOf: (action) => {
+        const created = createOf(action);
+        return created == null ? undefined : stripStatus(created);
+      },
+    });
+    cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     const composed = cache.derive<Key, Stored, Server>({
       name: "opcua.server.composed",
       source: store,
@@ -130,10 +134,12 @@ export class Client extends query.Retriever<
       triggers: [query.deriveTrigger(statusStore, (event) => affectedKeys(event))],
     });
     statuses.holdOwned(store, resourceID);
-    const single = cache.queries<SingleQuery, Server, Key, Server>({
+    const single = cache.queries<RetrieveSingleParams, Server, Key, Server>({
       name: "opcua.server",
       table: composed,
-      fetch: async (q) => [(await this.fetchSingle(q)).key],
+      fetch: async (q) => [
+        (await util.retrieveSingleWithStatus(this.store, "OPC UA server", q)).key,
+      ],
       compose: (records, q) =>
         q.includeStatus === true ? records[0] : stripStatus(records[0]),
       keyOf: (q) => q.key,
@@ -150,7 +156,7 @@ export class Client extends query.Retriever<
         fetch: async (req) => (await this.fetchThrough(req)).map(stripStatus),
         matches: (d, req) => matches(d, req.where),
         serverComputed: (req) => serverComputed(req.where),
-        serverFields: SERVER_FIELDS,
+        serverFields: util.SERVER_FIELDS,
         triggers: [
           query.trigger(
             statusStore,
@@ -161,18 +167,18 @@ export class Client extends query.Retriever<
         ],
       },
       compose: (record, q) =>
-        this.compose(record, includesStatusZ.safeParse(q).success),
+        this.compose(record, util.includesStatusZ.safeParse(q).success),
       single: { schema: singleQueryZ, space: single },
     });
     this.cfg = cfg;
     this.store = store;
+    this.dispatcher = dispatcher;
   }
 
   /**
-   * Creates the servers, or replaces the servers whose keys exist. The Core gives each
-   * new server an unknown status.
-   * @throws {ValidationError} if a server is invalid, or if its rack, password, or
-   * certificates do not exist.
+   * Creates the servers. The Core gives each one a pending status.
+   * @throws {ValidationError} if a server is invalid or its key exists, or if its rack,
+   * password, or certificates do not exist.
    */
   async create(server: New, opts?: query.WriteOptions): Promise<Server>;
   async create(servers: New[], opts?: query.WriteOptions): Promise<Server[]>;
@@ -182,81 +188,68 @@ export class Client extends query.Retriever<
   ): Promise<Server | Server[]> {
     const isSingle = !Array.isArray(servers);
     const normalized = array.toArray(servers).map((s) => serverZ.parse(s));
-    const apply = () => [this.store.set(normalized.map(stripStatus))];
-    const { store: statuses } = this.cfg.statuses;
-    // A status streamed during the request is newer than the reply.
-    const res = await statuses.track(async (since) => {
-      const res = await query.optimistic({
-        rollbacks: apply(),
-        onOptimistic: opts.onOptimistic,
-        commit: async () =>
-          await this.cfg.unary.send(
-            "/opcua/server/create",
-            { servers: normalized },
-            createReqZ,
-            createResZ,
-          ),
-      });
-      res.servers.forEach(({ status: st }) => {
-        if (st != null) statuses.ingest(st, { since });
-      });
-      return res;
-    });
+    const rollbacks = [this.store.set(normalized.map(stripStatus))];
+    const res = await this.dispatcher.create(
+      normalized.map(({ key }) => key),
+      async (dispatchKey) =>
+        await query.optimistic({
+          rollbacks,
+          onOptimistic: opts.onOptimistic,
+          commit: async () =>
+            await this.cfg.unary.send(
+              "/opcua/server/create",
+              { servers: normalized, dispatchKey },
+              createReqZ,
+              createResZ,
+            ),
+        }),
+    );
     this.store.set(res.servers.map(stripStatus));
     return isSingle ? res.servers[0] : res.servers;
   }
 
   /**
-   * Writes one field group to the server and keeps the other as stored. The update
-   * replaces the whole group, so a field it leaves out is cleared, such as the writes
-   * of a configuration update that carries only reads.
-   * @returns the server as the Core stored it, without its status.
+   * Applies the actions to the cached server until the Core echoes them, and sends them
+   * to the Core to apply in one transaction. Each action edits only its path, so
+   * concurrent edits to different fields both survive. Paths and values take the
+   * snake_case form that the Core stores. An empty list does nothing and sends nothing.
+   * @throws {Error} if the cached server cannot hold an action, before any send.
    * @throws {NotFoundError} if the server does not exist.
-   * @throws {ValidationError} if the update is invalid.
+   * @throws {ValidationError} if an action fails or the result is invalid.
    */
-  async update(key: Key, update: Update): Promise<Server> {
-    const { server } = await this.cfg.unary.send(
-      "/opcua/server/update",
-      { key, update },
-      updateReqZ,
-      updateResZ,
-    );
-    // The reply replaces the cached server, even when an older stream set arrived
-    // during the request.
-    this.store.set([stripStatus(server)]);
-    return server;
+  async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
+    await this.dispatcher.send(key, array.toArray(actions));
   }
 
   /** Deletes the servers with their statuses. */
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
+      commit: async (keys) =>
         await this.cfg.unary.send(
           "/opcua/server/delete",
-          { keys: keysArr },
+          { keys },
           deleteReqZ,
           emptyResZ,
         ),
     });
-    drop();
   }
 
-  /** Subscribes to every server set delivered to the cache. Statuses excluded. */
-  onSet(handler: (server: Stored) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
-    });
+  /**
+   * Subscribes to every server set delivered to the cache, with where the set came
+   * from and whether the server is new to the cache. Statuses excluded.
+   */
+  onSet(
+    handler: (server: Stored, origin: query.SetOrigin, added: boolean) => void,
+  ): destructor.Destructor {
+    return util.onSet(this.store, handler);
   }
 
   /** Subscribes to every server delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   private compose(cached: Stored, includeStatus: boolean): Server {
@@ -268,36 +261,17 @@ export class Client extends query.Retriever<
   private async fetchThrough(
     req: RetrieveParams | OneParams | FilterParams,
   ): Promise<Server[]> {
-    const { store: statuses } = this.cfg.statuses;
-    return await this.store.track(
-      async (since) =>
-        await statuses.track(async (statusSince) => {
-          const { servers } = await this.cfg.unary.send(
-            "/opcua/server/retrieve",
-            req,
-            retrieveParamsZ,
-            retrieveResponseZ,
-          );
-          this.store.ingest(servers.map(stripStatus), { since });
-          servers.forEach(({ status: st }) => {
-            if (st != null) statuses.ingest(st, { since: statusSince });
-          });
-          return servers;
-        }),
+    return await util.fetchWithStatuses(
+      { store: this.store, statuses: this.cfg.statuses.store, strip: stripStatus },
+      async () => {
+        const { servers, seq } = await this.cfg.unary.send(
+          "/opcua/server/retrieve",
+          req,
+          retrieveParamsZ,
+          retrieveResponseZ,
+        );
+        return { records: servers, seq };
+      },
     );
-  }
-
-  private async fetchSingle(q: SingleQuery): Promise<Stored> {
-    // The refresh covers a cached server whose status has not synced.
-    const servers = await this.store.retrieve([q.key], {
-      refresh: q.includeStatus === true,
-    });
-    util.checkForMultipleOrNoResults(
-      "OPC UA server",
-      { where: { key: { eq: q.key } } },
-      servers,
-      true,
-    );
-    return servers[0];
   }
 }

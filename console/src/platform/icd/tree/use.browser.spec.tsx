@@ -48,13 +48,13 @@ const Sources: FC = () => {
   const [selected, setSelected] = useState<string[]>([]);
   const [expanded, setExpanded] = useState(() => ICD.Tree.initialExpanded(entries));
   const made = useRef(new Set<string>());
+  const treeRef = useRef<HTMLDivElement>(null);
   const { tree, handleSelect, contextMenu, renderItem, setNewMessage } =
     ICD.Tree.use<mqtt.ReadEntry>({
       sources: path.config.entries,
       sourceOf: (e) => (e.type === "plain" ? e : null),
       pathOf: topicPath,
       SourceItem,
-      missingDescription: () => "The ICD has no such message.",
       bindingOf: (_, __, { key }) => icd.readBindingZ.parse({ field: key }),
       tareable: true,
       messageName: () => "Message",
@@ -63,11 +63,13 @@ const Sources: FC = () => {
       onSelect: setSelected,
       expanded,
       onExpand: setExpanded,
+      treeRef,
     });
   return (
     <>
       <Task.Views.TreeList
         {...tree}
+        ref={treeRef}
         onSelect={handleSelect}
         menu={contextMenu}
         emptyMessage="No sources"
@@ -218,9 +220,9 @@ describe("ICD.Tree.use", () => {
           return found;
         });
         fireEvent.click(first);
-        fireEvent.keyDown(window, { code: "Shift" });
+        fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
         fireEvent.click(second, { shiftKey: true });
-        fireEvent.keyUp(window, { code: "Shift" });
+        fireEvent.keyUp(window, { key: "Shift" });
         fireEvent.contextMenu(second);
         fireEvent.click(await screen.findByText("Tare"));
       }, [false, true]);
@@ -283,9 +285,9 @@ describe("ICD.Tree.use", () => {
     // Chooses the items and opens the menu on the last of them.
     const openMenu = async (...items: HTMLElement[]): Promise<void> => {
       fireEvent.click(items[0]);
-      fireEvent.keyDown(window, { code: "Control" });
-      for (const item of items.slice(1)) fireEvent.click(item);
-      fireEvent.keyUp(window, { code: "Control" });
+      fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
+      for (const item of items.slice(1)) fireEvent.click(item, { ctrlKey: true });
+      fireEvent.keyUp(window, { key: "Control" });
       fireEvent.contextMenu(items.at(-1) as HTMLElement);
     };
 
@@ -457,6 +459,78 @@ describe("ICD.Tree.use", () => {
       await screen.findByText("Reload Console");
       expect(screen.queryByRole("menuitem", { name: "Delete from ICD" })).toBeNull();
       expect(screen.queryByRole("menuitem", { name: "Remove" })).toBeNull();
+    });
+  });
+
+  describe("addMessage", () => {
+    const client = createTestClient();
+
+    /** Renders a source that reads one message of payload. @returns its ICD. */
+    const renderSource = async (payload: icd.Payload): Promise<icd.Key> => {
+      const message: icd.Message = { key: uuid.create(), name: "Status", payload };
+      const ic = await client.icds.create({
+        name: uniqueName("icd"),
+        messages: [message],
+      });
+      const entry = mqtt.plainReadEntryZ.parse({
+        type: "plain",
+        key: "s0",
+        topic: "plant/oven",
+        icd: ic.key,
+        messages: [icd.readMessageZ.parse({ message: message.key })],
+      });
+      const rack = await client.racks.create({ name: uniqueName("rack") });
+      const tsk = await rack.createTask({
+        name: uniqueName("tsk"),
+        type: "mqtt_read",
+        config: mqtt.readConfigZ.parse({ entries: [entry] }),
+      });
+      await renderTaskFormTab(Renderer, { client, taskKey: tsk.key });
+      // The Core reads only JSON messages over MQTT, so it would undo the read of each
+      // new message. Held saves keep the reads in the form.
+      holdRequests(client, "/task/create");
+      return ic.key;
+    };
+
+    const addMessage = async () => {
+      fireEvent.contextMenu(await screen.findByRole("treeitem", { name: /^s0/ }));
+      fireEvent.click(await screen.findByText("Add message"));
+    };
+
+    const retrieveFormats = async (key: icd.Key) =>
+      (await client.icds.retrieve({ key })).messages.map(
+        ({ payload }) => payload.format,
+      );
+
+    it("should add a text message to a source that reads a text message", async () => {
+      const key = await renderSource(icd.textPayloadZ.parse({ format: "text" }));
+      await addMessage();
+      await waitFor(async () =>
+        expect(await retrieveFormats(key)).toEqual(["text", "text"]),
+      );
+    });
+
+    it("should split a text message added to a source on the delimiter of its text messages", async () => {
+      const key = await renderSource(
+        icd.textPayloadZ.parse({ format: "text", delimiter: ";", prefix: "$T" }),
+      );
+      await addMessage();
+      await waitFor(async () =>
+        expect(
+          (await client.icds.retrieve({ key })).messages.map(({ payload }) => payload),
+        ).toMatchObject([
+          { format: "text", delimiter: ";", prefix: "$T" },
+          { format: "text", delimiter: ";", prefix: "" },
+        ]),
+      );
+    });
+
+    it("should add a binary message to a source that reads a binary message", async () => {
+      const key = await renderSource(icd.binaryPayloadZ.parse({ format: "binary" }));
+      await addMessage();
+      await waitFor(async () =>
+        expect(await retrieveFormats(key)).toEqual(["binary", "binary"]),
+      );
     });
   });
 

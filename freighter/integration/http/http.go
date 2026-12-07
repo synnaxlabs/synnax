@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package http binds the HTTP endpoints of the Freighter integration server. The
+// TypeScript and Python Freighter clients run their specs against this server.
 package http
 
 import (
@@ -194,7 +196,9 @@ func unaryParamEcho(ctx context.Context, req message) (message, error) {
 	values := make([]string, len(keys))
 	for i, k := range keys {
 		if v, ok := freighter.MDFromContext(ctx).Get(k); ok {
-			values[i], _ = v.(string)
+			if s, ok := v.(string); ok {
+				values[i] = s
+			}
 		}
 	}
 	slices.Sort(values)

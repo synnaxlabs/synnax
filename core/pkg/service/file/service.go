@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package file runs the file browser task. The task lists the folders and files on the
+// Core's computer and reads the details of the certificates it finds.
 package file
 
 import (

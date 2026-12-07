@@ -18,9 +18,11 @@ import (
 	"github.com/synnaxlabs/oracle/analyzer"
 	"github.com/synnaxlabs/oracle/domain/doc"
 	"github.com/synnaxlabs/oracle/domain/omit"
+	"github.com/synnaxlabs/oracle/domain/validation"
 	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
 	"github.com/synnaxlabs/x/diagnostics"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -227,6 +229,55 @@ var _ = Describe("Analyzer", func() {
 			Expect(field.Domains["validate"].Expressions).To(HaveExactElements(
 				HaveField("Name", "min"),
 				HaveField("Name", "max"),
+			))
+		})
+
+		DescribeTable("Should keep a unique rule for each key",
+			func(items string) {
+				source := `
+					Item struct {
+						channel uint32
+						key     uint32
+					}
+					Entry struct {
+						` + items + `
+					}
+				`
+				table, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				entry := MustBeOk(table.Get("test.Entry"))
+				form, ok := entry.Form.(resolution.StructForm)
+				Expect(ok).To(BeTrue())
+				field := MustBeOk(form.Field("items"))
+				Expect(validation.Parse(field.Domains["validate"]).Unique).
+					To(HaveExactElements("channel", "key"))
+			},
+			Entry("on two lines", `items Item[] {
+				@validate unique channel
+				@validate unique key
+			}`),
+			Entry("in one block", `items Item[] {
+				@validate {
+					unique channel
+					unique key
+				}
+			}`),
+		)
+
+		It("Should reject a unique rule that a field declares twice", func() {
+			source := `
+				Item struct { channel uint32 }
+				Entry struct {
+					items Item[] {
+						@validate unique channel
+						@validate unique channel
+					}
+				}
+			`
+			_, diag := Analyze(source, "test", loader)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(diag.String()).To(ContainSubstring(
+				"field items declares @validate unique channel twice",
 			))
 		})
 	})
@@ -628,6 +679,18 @@ Node union on variant {
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 		})
 
+		It("Should accept @go imex hand", func() {
+			source := `
+				@go output "out"
+				Entry struct {
+					value int32
+					@go imex hand
+				}
+			`
+			_, diag := Analyze(source, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+		})
+
 		It("Should error when @go imex carries an unknown argument", func() {
 			source := `
 				@go output "out"
@@ -639,7 +702,7 @@ Node union on variant {
 			_, diag := Analyze(source, "test", loader)
 			Expect(diag.Ok()).To(BeFalse())
 			Expect(diag.String()).To(ContainSubstring(
-				"malformed @go imex; the marker takes no argument or body",
+				"malformed @go imex; the marker takes no argument, body, or hand",
 			))
 		})
 
@@ -1233,6 +1296,97 @@ Node union on variant {
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 		})
 
+		It(
+			"Should accept a finite rule on a type parameter with a float default",
+			func() {
+				_, diag := Analyze(`
+				Range struct<T extends numeric = float64> {
+					lower T { @validate finite }
+				}
+			`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+			},
+		)
+
+		DescribeTable(
+			"Should reject a restated field that loosens a parent rule",
+			func(typ, rule, own string) {
+				_, diag := Analyze(`
+					Base struct {
+						value `+typ+` { `+rule+` }
+					}
+					Child struct extends Base {
+						value `+typ+` { `+own+` }
+					}
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(
+					"test.Child.value restates the",
+				))
+			},
+			Entry("min", "int32", "@validate min 5", "@validate min 1"),
+			Entry("gt", "int32", "@validate gt 5", "@validate gt 1"),
+			Entry("max", "int32", "@validate max 5", "@validate max 9"),
+			Entry(
+				"multiple_of",
+				"int32",
+				"@validate multiple_of 4",
+				"@validate multiple_of 6",
+			),
+			Entry(
+				"min_length",
+				"string",
+				"@validate min_length 4",
+				"@validate min_length 2",
+			),
+			Entry(
+				"max_bytes",
+				"string",
+				"@validate max_bytes 4",
+				"@validate max_bytes 8",
+			),
+			Entry(
+				"pattern",
+				"string",
+				`@validate pattern "^a$"`,
+				`@validate pattern "^b$"`,
+			),
+		)
+
+		It("Should reject a union variant that loosens a base rule", func() {
+			_, diag := Analyze(`
+				Base struct {
+					name string { @validate max_length 4 }
+				}
+				Choice union on type extends Base {
+					first {
+						name string { @validate max_length 8 }
+					}
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(diag.String()).To(ContainSubstring("max_length rule of its parent"))
+		})
+
+		It(
+			"Should accept a restated field that tightens or keeps a parent rule",
+			func() {
+				_, diag := Analyze(`
+				Base struct {
+					value int32 { @validate min 1 }
+					step  int32 { @validate multiple_of 2 }
+					name  string { @validate required }
+				}
+				Child struct extends Base {
+					value int32 { @validate min 5 }
+					step  int32 { @validate multiple_of 4 }
+					name  string { @validate required }
+				}
+			`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+			},
+		)
+
 		DescribeTable(
 			"Should reject a finite rule on a type that is not a float",
 			func(source, want string) {
@@ -1253,6 +1407,11 @@ Node union on variant {
 			Entry("a distinct integer", `
 				Count int32 { @validate finite }
 			`, "test.Count has a finite rule, but its type is not a float"),
+			Entry("a type parameter with an integer default", `
+				Range struct<T extends numeric = int32> {
+					lower T { @validate finite }
+				}
+			`, "test.Range.lower has a finite rule, but its type is not a float"),
 		)
 
 		DescribeTable(
@@ -1315,6 +1474,15 @@ Node union on variant {
 					items Item[] { @validate unique index }
 				}
 			`, "test.Entry.items has a unique rule, but test.Item has no field index"),
+			Entry("with an unknown second key", `
+				Item struct { channel uint32 }
+				Entry struct {
+					items Item[] {
+						@validate unique channel
+						@validate unique key
+					}
+				}
+			`, "test.Entry.items has a unique rule, but test.Item has no field key"),
 			Entry("with a key path", `
 				Item struct { channel uint32 }
 				Entry struct {
@@ -1333,6 +1501,25 @@ Node union on variant {
 					items Item[] { @validate unique channels }
 				}
 			`, "its key channels is not a required scalar field"),
+		)
+
+		DescribeTable(
+			"Should accept a portable pattern",
+			func(pattern string) {
+				_, diag := Analyze(`
+					Device struct {
+						host string { @validate pattern "`+pattern+`" }
+					}
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+			},
+			Entry("with a non-capturing group", `^(?:[a-z0-9-]+[.])*[a-z]+$`),
+			Entry("with an escaped parenthesis before a ?", `^\\(?[0-9]{3}\\)?$`),
+			Entry("with (? in a class", `^[(?]+$`),
+			Entry("with an escaped backslash before d", `^\\\\d$`),
+			Entry("with counted repeats", `^[a-z]{2}[0-9]{1,}[a-f]{1,4}$`),
+			Entry("with braces in a class", `^[{}a-z]+$`),
+			Entry("with an escaped brace", `^\\{[a-z]+\\}$`),
 		)
 
 		It("Should accept a unique rule on a scalar field of the items", func() {
@@ -1465,6 +1652,151 @@ Node union on variant {
 					min float64 { @go validate max 3 }
 				}
 			`, "test.Range.min has a @go validate rule, but only lt <field> and"),
+			Entry("with a portable pattern that is not a regex", `
+				Device struct {
+					name string { @validate pattern "^(a$" }
+				}
+			`, "test.Device.name has a pattern rule that is not valid"),
+			Entry("with both a portable and a Go pattern", `
+				Device struct {
+					name string {
+						@validate pattern "^a$"
+						@go validate pattern "^b$"
+					}
+				}
+			`, "test.Device.name has both a @validate and a @go validate pattern rule"),
+			Entry("with a Go pattern that hides the pattern of its type", `
+				Host = string { @validate pattern "^h" }
+				Device struct {
+					host Host { @go validate pattern "^x" }
+				}
+			`, "test.Device.host has both a @validate and a @go validate pattern rule"),
+			Entry("with a portable pattern that its type's Go pattern hides", `
+				Pointer = string { @go validate pattern "^/" }
+				Device struct {
+					pointer Pointer { @validate pattern "^/a$" }
+				}
+			`, "test.Device.pointer has both a @validate and a @go validate pattern rule"),
+			Entry("with a portable pattern on a type whose base sets a Go one", `
+				Pointer = string { @go validate pattern "^/" }
+				Strict = Pointer { @validate pattern "^/a$" }
+			`, "test.Strict has both a @validate and a @go validate pattern rule"),
+			Entry("with a Go pattern on a type whose base sets a portable one", `
+				Host = string { @validate pattern "^h" }
+				Strict = Host { @go validate pattern "^x" }
+			`, "test.Strict has both a @validate and a @go validate pattern rule"),
+			Entry("with a Go pattern on a type whose base sets one", `
+				Pointer = string { @go validate pattern "^/" }
+				Strict = Pointer { @go validate pattern "^/a" }
+			`, "test.Strict has a pattern rule, but its type already sets one"),
+			Entry("with a portable pattern in RE2-only syntax", `
+				Device struct {
+					name string { @validate pattern "(?i)^a$" }
+				}
+			`, "test.Device.name has a pattern rule with (?i, which Go, JavaScript"),
+			Entry("with a portable pattern with a dot", `
+				Device struct {
+					name string { @validate pattern "^a.b$" }
+				}
+			`, "test.Device.name has a pattern rule with ., which Go, JavaScript"),
+			Entry("with a portable pattern with a negated class", `
+				Device struct {
+					name string { @validate pattern "^[^/]+$" }
+				}
+			`, "test.Device.name has a pattern rule with [^, which Go, JavaScript"),
+			Entry("with a portable pattern with non-ASCII text", `
+				Device struct {
+					name string { @validate pattern "^é+$" }
+				}
+			`, "test.Device.name has a pattern rule with é, which Go, JavaScript"),
+			Entry("with a portable pattern with a POSIX class", `
+				Device struct {
+					name string { @validate pattern "^[[:alpha:]]+$" }
+				}
+			`, "test.Device.name has a pattern rule with [:, which Go, JavaScript"),
+			Entry("with a portable pattern with a collating element", `
+				Device struct {
+					name string { @validate pattern "^[[.a-z]+$" }
+				}
+			`, "test.Device.name has a pattern rule with [., which Go, JavaScript"),
+			Entry("with a portable pattern with an equivalence class", `
+				Device struct {
+					name string { @validate pattern "^[[=a=]]+$" }
+				}
+			`, "test.Device.name has a pattern rule with [=, which Go, JavaScript"),
+			Entry("with a portable pattern with a Unicode class in a class", `
+				Device struct {
+					name string { @validate pattern "^[a\\s]+$" }
+				}
+			`, "test.Device.name has a pattern rule with \\s, which Go, JavaScript"),
+			Entry("with a portable pattern with a named group", `
+				Device struct {
+					name string { @validate pattern "^(?P<n>a)$" }
+				}
+			`, "test.Device.name has a pattern rule with (?P, which Go, JavaScript"),
+			Entry("with a portable pattern with a Unicode class", `
+				Device struct {
+					name string { @validate pattern "^\\d+$" }
+				}
+			`, "test.Device.name has a pattern rule with \\d, which Go, JavaScript"),
+			Entry("with a portable pattern with a literal brace", `
+				Device struct {
+					name string { @validate pattern "^{[a-z]+}$" }
+				}
+			`, "test.Device.name has a pattern rule with {, which Go, JavaScript"),
+			Entry("with a portable pattern with a repeat with no lower bound", `
+				Device struct {
+					name string { @validate pattern "^a{,3}$" }
+				}
+			`, "test.Device.name has a pattern rule with {, which Go, JavaScript"),
+			Entry("with a portable pattern with a lone closing brace", `
+				Device struct {
+					name string { @validate pattern "^a{2}}$" }
+				}
+			`, "test.Device.name has a pattern rule with }, which Go, JavaScript"),
+			Entry("with a portable pattern with a bell escape", `
+				Device struct {
+					name string { @validate pattern "^\\a$" }
+				}
+			`, "test.Device.name has a pattern rule with \\a, which Go, JavaScript"),
+			Entry("with a portable pattern with a word-boundary escape", `
+				Device struct {
+					name string { @validate pattern "^\\<[a-z]+$" }
+				}
+			`, "test.Device.name has a pattern rule with \\<, which Go, JavaScript"),
+			Entry("with a portable pattern with a hex escape", `
+				Device struct {
+					name string { @validate pattern "^[a-z\\xE0-\\xFF]+$" }
+				}
+			`, "test.Device.name has a pattern rule with \\x, which Go, JavaScript"),
+			Entry("with a portable pattern with an octal escape", `
+				Device struct {
+					name string { @validate pattern "^\\351$" }
+				}
+			`, "test.Device.name has a pattern rule with \\3, which Go, JavaScript"),
+			Entry("with a portable pattern on a number", `
+				Range struct {
+					min float64 { @validate pattern "^a$" }
+				}
+			`, "test.Range.min has a pattern rule, but only a string can"),
+			Entry("with a portable pattern on a uuid", `
+				Device struct {
+					key uuid { @validate pattern "^a$" }
+				}
+			`, "test.Device.key has a pattern rule, but only a string can"),
+			Entry("with an empty portable pattern", `
+				Device struct {
+					name string { @validate pattern "" }
+				}
+			`, "test.Device.name has a pattern rule, but it takes a"),
+			Entry("with a portable pattern that is not a string", `
+				Device struct {
+					name string { @validate pattern foo }
+				}
+			`, "test.Device.name has a pattern rule, but it takes a"),
+			Entry("with a portable pattern on a number alias", `
+				Count = int32 { @validate pattern "^1" }
+			`, "test.Count has a pattern rule, but only a string can"),
 			Entry("with a pattern on a number", `
 				Range struct {
 					min float64 { @go validate pattern "^a$" }
@@ -1496,6 +1828,27 @@ Node union on variant {
 					value T
 				}
 			`, "test.Device.name has a pattern rule, but test.Device is generic"),
+			Entry("with a pattern from its list item type in a generic struct", `
+				Name = string { @go validate pattern "^a$" }
+				Device struct<T> {
+					names Name[]
+					value T
+				}
+			`, "test.Device.names has a pattern rule from its type, but test.Device is generic"),
+			Entry("with a pattern from its map value type in a generic struct", `
+				Name = string { @go validate pattern "^a$" }
+				Device struct<T> {
+					names map<string, Name>
+					value T
+				}
+			`, "test.Device.names has a pattern rule from its type, but test.Device is generic"),
+			Entry("with a pattern from its type in a generic struct", `
+				Name = string { @go validate pattern "^a$" }
+				Device struct<T> {
+					name Name
+					value T
+				}
+			`, "test.Device.name has a pattern rule from its type, but test.Device is"),
 		)
 
 		DescribeTable(
@@ -1636,6 +1989,22 @@ Node union on variant {
 				Name = string { @validate pattern "^[a-z]+$" }
 				Short = Name { @validate pattern "^[a-c]+$" }
 			`, "test.Short has a pattern rule, but its type already sets one"),
+			Entry("on a field whose type sets a Go one", `
+				Pointer = string { @go validate pattern "^/" }
+				Entry struct {
+					value Pointer { @go validate pattern "^/a" }
+				}
+			`, "test.Entry.value has a pattern rule, but its type already sets one"),
+			Entry("on a type whose target sets a Go one", `
+				Pointer = string { @go validate pattern "^/" }
+				Short Pointer { @go validate pattern "^/a" }
+			`, "test.Short has a pattern rule, but its type already sets one"),
+			Entry("on a Go type that is not a string", `
+				Count = int32 { @go validate pattern "^1" }
+			`, "test.Count has a pattern rule, but only a string can"),
+			Entry("on a Go type with a regex that is not valid", `
+				Pointer = string { @go validate pattern "^(a" }
+			`, "test.Pointer has a pattern rule that is not valid"),
 		)
 
 		It("Should report an inherited pattern conflict once", func() {
@@ -1671,10 +2040,241 @@ Node union on variant {
 					value Name { @validate max_length 8 }
 				}
 			`),
+			Entry("on an alias that a field uses for Go", `
+				Pointer = string { @go validate pattern "^/" "starts with /" }
+				Entry struct {
+					value Pointer
+				}
+			`),
+			Entry("on a distinct type that a field uses for Go", `
+				Pointer string { @go validate pattern "^/" }
+				Entry struct {
+					value Pointer?
+				}
+			`),
 		)
+
+		Describe("References", func() {
+			typePattern := func(table *resolution.Table, name string) string {
+				return *validation.TypeRules(
+					[]resolution.Type{table.MustGet(name)},
+				).Pattern
+			}
+
+			It(
+				"Should expand a reference into the unanchored pattern as a group",
+				func() {
+					table, diag := Analyze(`
+					Digit = string { @validate pattern "^[0-9]$" }
+					Code = string { @validate pattern "^{Digit}{2,3}$" }
+				`, "test", loader)
+					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					Expect(
+						typePattern(table, "test.Code"),
+					).To(Equal("^(?:[0-9]){2,3}$"))
+				},
+			)
+
+			It("Should expand a reference declared later in the file", func() {
+				table, diag := Analyze(`
+					Host = string { @validate pattern "^([a-z]+|{IP})$" }
+					IP = string { @validate pattern "^[0-9.]+$" }
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(typePattern(table, "test.Host")).To(
+					Equal("^([a-z]+|(?:[0-9.]+))$"),
+				)
+			})
+
+			It("Should expand references through other references", func() {
+				table, diag := Analyze(`
+					A = string { @validate pattern "^a$" }
+					B = string { @validate pattern "^{A}b$" }
+					C = string { @validate pattern "^{B}c$" }
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(typePattern(table, "test.C")).To(Equal("^(?:(?:a)b)c$"))
+			})
+
+			It("Should take the pattern of an alias target", func() {
+				table, diag := Analyze(`
+					Lower = string { @validate pattern "^[a-z]+$" }
+					Name = Lower { @validate max_length 8 }
+					Pair = string { @validate pattern "^{Name}={Name}$" }
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(typePattern(table, "test.Pair")).To(
+					Equal("^(?:[a-z]+)=(?:[a-z]+)$"),
+				)
+			})
+
+			It("Should expand references in field and @go pattern rules", func() {
+				table, diag := Analyze(`
+					Lower = string { @validate pattern "^[a-z]+$" }
+					Entry struct {
+						a string { @validate pattern "^{Lower}!$" }
+						b string { @go validate pattern "^{Lower}?$" }
+					}
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				form, ok := table.MustGet("test.Entry").Form.(resolution.StructForm)
+				Expect(ok).To(BeTrue())
+				fields := form.Fields
+				Expect(*validation.Parse(
+					findField(fields, "a").Domains["validate"],
+				).Pattern).To(Equal("^(?:[a-z]+)!$"))
+				Expect(
+					validation.Matches(findField(fields, "b").Domains, "go").Pattern,
+				).
+					To(Equal("^(?:[a-z]+)?$"))
+			})
+
+			It("Should keep repeats, escaped braces, and an escaped final $", func() {
+				table, diag := Analyze(`
+					Cost = string { @validate pattern "^[0-9]+\\$$" }
+					Entry = string { @validate pattern "^\\{x\\}{Cost}{1,2}$" }
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(typePattern(table, "test.Entry")).To(
+					Equal(`^\{x\}(?:[0-9]+\$){1,2}$`),
+				)
+			})
+
+			It("Should not expand escapes with braces or character classes", func() {
+				table, diag := Analyze(`
+					A = string { @validate pattern "^a$" }
+					Entry struct {
+						value string { @go validate pattern "^\\p{Greek}[{A}]\\d{A}$" }
+					}
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				form, ok := table.MustGet("test.Entry").Form.(resolution.StructForm)
+				Expect(ok).To(BeTrue())
+				Expect(validation.Matches(form.Fields[0].Domains, "go").Pattern).
+					To(Equal(`^\p{Greek}[{A}]\d(?:a)$`))
+			})
+
+			DescribeTable(
+				"Should reject a reference to a pattern that is not one anchored match",
+				func(pattern string) {
+					_, diag := Analyze(`
+						A = string { @validate pattern "`+pattern+`" }
+						B = string { @validate pattern "^x{A}$" }
+					`, "test", loader)
+					Expect(diag.Ok()).To(BeFalse())
+					Expect(diag.String()).To(ContainSubstring(
+						"test.B has a pattern that references A, " +
+							"whose pattern is not one ^...$ match",
+					))
+				},
+				Entry("anchored at the start only", "^a"),
+				Entry("not anchored", "a"),
+				Entry("anchored per branch", "^$|^a$"),
+				Entry("a top-level alternation", "^a|b$"),
+			)
+
+			DescribeTable(
+				"Should reject a reference that does not name a pattern in the file",
+				func(source, want string) {
+					_, diag := Analyze(source, "test", loader)
+					Expect(diag.Ok()).To(BeFalse())
+					Expect(diag.String()).To(ContainSubstring(want))
+				},
+				Entry("an undeclared name", `
+					Code = string { @validate pattern "^{Digit}$" }
+				`, "test.Code has a pattern that references Digit, "+
+					"which this file does not declare"),
+				Entry("a type with no pattern", `
+					Digit = string { @validate max_length 1 }
+					Code = string { @validate pattern "^{Digit}$" }
+				`, "test.Code has a pattern that references Digit, which has no pattern"),
+				Entry("a cycle", `
+					A = string { @validate pattern "^{B}$" }
+					B = string { @validate pattern "^{A}$" }
+				`, "has a pattern that references itself"),
+			)
+		})
 	})
 
 	Describe("Length rules", func() {
+		DescribeTable(
+			"Should reject a length rule that a list cannot have",
+			func(field, want string) {
+				_, diag := Analyze(
+					"Entry struct {\n"+field+"\n}", "test", loader,
+				)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(want))
+			},
+			Entry("a max_length", `value string[] { @validate max_length 64 }`,
+				"test.Entry.value has a max_length rule, which a list cannot have"),
+			Entry("a min_length below 1", `value float64[] { @validate min_length 0 }`,
+				"test.Entry.value has a min_length rule below 1"),
+			Entry("a min_length with a default",
+				`value float64[] = [] { @validate min_length 2 }`,
+				"test.Entry.value has a min_length rule and a default"),
+		)
+
+		It("Should accept a min_length rule on a list", func() {
+			table, diag := Analyze(`
+				Entry struct {
+					value bytes[] { @validate min_length 2 }
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			entry := MustBeOk(table.Get("test.Entry"))
+			form := resolution.MustForm[resolution.StructForm](entry)
+			field := MustBeOk(form.Field("value"))
+			Expect(validation.NonEmpty(field)).To(BeTrue())
+		})
+
+		DescribeTable(
+			"Should reject an increasing rule that cannot apply",
+			func(source, want string) {
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(want))
+			},
+			Entry("on a field that is not a list", `
+				Entry struct { value float64 { @validate increasing } }
+			`, "test.Entry.value has an increasing rule, but only a T[] field"),
+			Entry("on a list of strings", `
+				Entry struct { names string[] { @validate increasing } }
+			`, "its items are not numbers, so it must name a field of the item"),
+			Entry("with an unknown key", `
+				Point struct { x float64 }
+				Entry struct { points Point[] { @validate increasing y } }
+			`, "test.Point has no field y"),
+			Entry("with a key that is not a number", `
+				Point struct { name string }
+				Entry struct { points Point[] { @validate increasing name } }
+			`, "its key name is not a required number field"),
+			Entry("with an optional key", `
+				Point struct { x float64? }
+				Entry struct { points Point[] { @validate increasing x } }
+			`, "its key x is not a required number field"),
+			Entry("with a key that TypeScript hand-writes", `
+				Stamp int64 { @ts hand }
+				Point struct { at Stamp }
+				Entry struct { points Point[] { @validate increasing at } }
+			`, "its key at has a hand-written TypeScript type"),
+			Entry("on items that TypeScript hand-writes", `
+				Stamp int64 { @ts hand }
+				Entry struct { stamps Stamp[] { @validate increasing } }
+			`, "its items are a hand-written TypeScript type"),
+		)
+
+		It("Should accept an increasing rule on numbers and on a number key", func() {
+			_, diag := Analyze(`
+				Point struct { x float64 }
+				Entry struct {
+					coeffs float64[] { @validate increasing }
+					points Point[] { @validate increasing x }
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+		})
+
 		DescribeTable(
 			"Should reject a length rule on a field that is not a string or bytes",
 			func(source string) {
@@ -1682,7 +2282,7 @@ Node union on variant {
 				Expect(diag.Ok()).To(BeFalse())
 				Expect(diag.String()).To(ContainSubstring(
 					"test.Entry.value has a length rule, " +
-						"but its type is not a string or bytes",
+						"but its type is not a string, bytes, or a list",
 				))
 			},
 			Entry("a uuid with max_length", `
@@ -1698,16 +2298,6 @@ Node union on variant {
 			Entry("a number", `
 				Entry struct {
 					value int32 { @validate min_length 2 }
-				}
-			`),
-			Entry("an array of strings", `
-				Entry struct {
-					value string[] { @validate max_length 64 }
-				}
-			`),
-			Entry("an array of bytes", `
-				Entry struct {
-					value bytes[] { @validate min_length 1 }
 				}
 			`),
 			Entry("an alias of uuid", `
@@ -1820,6 +2410,19 @@ Node union on variant {
 					ratio float64 = `+hugeFloat+`
 				}
 			`, "number "+hugeFloat+" does not fit in a float64"),
+		)
+
+		DescribeTable("Should reject a negative fixed array size",
+			func(source string) {
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(
+					"array size -1 is negative",
+				))
+			},
+			Entry("a field", "Item struct {\n\tcoords float64[-1]\n}"),
+			Entry("an alias", "Pair = uint8[-1]"),
+			Entry("a type argument", "Item struct {\n\tm map<string, uint8[-1]>\n}"),
 		)
 	})
 
@@ -1978,6 +2581,33 @@ Node union on variant {
 			Expect(form.IsIntEnum).To(BeFalse())
 			Expect(form.Values[0].StringValue()).To(Equal("float32"))
 		})
+
+		DescribeTable("Should reject an enum that mixes integer and string members",
+			func(source, msg string) {
+				_, diag := Analyze(source, "e", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.Error()).To(ContainSubstring(msg))
+			},
+			Entry("a string member after an integer one", `
+				Mode enum {
+					a = 1
+					b = "b"
+				}
+			`, `enum Mode: member b is a string, but member a is an integer`),
+			Entry("an integer member after a string one", `
+				Mode enum {
+					a = "a"
+					b = 1
+				}
+			`, `enum Mode: member b is an integer, but member a is a string`),
+			Entry("a mixed member in an extending enum", `
+				Base enum { a = "a" }
+				More enum extends Base {
+					b = "b"
+					c = 2
+				}
+			`, `enum More: member c is an integer, but member b is a string`),
+		)
 
 		It("Should collect enum value domains", func() {
 			source := `
@@ -2893,14 +3523,14 @@ Node union on variant {
 
 				// User should have overridden output
 				userType := table.MustGet("user.User")
-				userTsDomain := userType.Domains["ts"]
-				userOutput, _ := userTsDomain.Expressions.Find("output")
+				userTSDomain := userType.Domains["ts"]
+				userOutput, _ := userTSDomain.Expressions.Find("output")
 				Expect(userOutput.Values[0].StringValue).To(Equal("client/ts/src/user"))
 
 				// Admin should have file-level output
 				adminType := table.MustGet("user.Admin")
-				adminTsDomain := adminType.Domains["ts"]
-				adminOutput, _ := adminTsDomain.Expressions.Find("output")
+				adminTSDomain := adminType.Domains["ts"]
+				adminOutput, _ := adminTSDomain.Expressions.Find("output")
 				Expect(
 					adminOutput.Values[0].StringValue,
 				).To(Equal("client/ts/src/default"))
@@ -6568,10 +7198,75 @@ var _ = Describe("Analyze", func() {
 				name string
 			}
 		`)
-		table, diag := analyzer.Analyze([]string{"label", "ranger"}, loader)
+		table, diag := analyzer.Analyze([]string{"label", "ranger"}, loader, nil)
 		Expect(diag.Ok()).To(BeTrue())
 		Expect(table.MustGet("label.Label").Name).To(Equal("Label"))
 		Expect(table.MustGet("ranger.Range").Name).To(Equal("Range"))
+	})
+
+	Describe("Rules", func() {
+		BeforeEach(func() {
+			loader.Add("label", `
+				Source = string {
+					@validate pattern "^[a-z]+$"
+				}
+
+				Name = string
+
+				Label struct {
+					key uuid @key
+					tag string {
+						@validate pattern "^{Name}-x$"
+					}
+				}
+			`).Add("ranger", `
+				import "label"
+
+				Range struct {
+					key   uuid @key
+					label label.Name
+				}
+			`)
+		})
+
+		It("Should apply rules to each file before its patterns expand", func() {
+			var files []string
+			table, diag := analyzer.Analyze(
+				[]string{"ranger"},
+				loader,
+				func(t *resolution.Table, file string, _ *diagnostics.Files) error {
+					files = append(files, file)
+					if file != "label.oracle" {
+						return nil
+					}
+					for i := range t.Types {
+						if t.Types[i].QualifiedName == "label.Name" {
+							t.Types[i].Domains = t.MustGet("label.Source").Domains
+						}
+					}
+					return nil
+				},
+			)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(files).To(Equal([]string{"label.oracle", "ranger.oracle"}))
+			form, ok := table.MustGet("label.Label").Form.(resolution.StructForm)
+			Expect(ok).To(BeTrue())
+			tag := findField(form.Fields, "tag")
+			Expect(*validation.Parse(tag.Domains["validate"]).Pattern).
+				To(Equal("^(?:[a-z]+)-x$"))
+		})
+
+		It("Should report an error from the rules under the file", func() {
+			_, diag := analyzer.Analyze(
+				[]string{"ranger"},
+				loader,
+				func(*resolution.Table, string, *diagnostics.Files) error {
+					return errors.New("rules failed")
+				},
+			)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(diag.String()).To(ContainSubstring("rules failed"))
+		})
 	})
 
 	It("Should analyze a file only once when listed twice", func() {
@@ -6580,7 +7275,7 @@ var _ = Describe("Analyze", func() {
 				key uuid @key
 			}
 		`)
-		table, diag := analyzer.Analyze([]string{"label", "label.oracle"}, loader)
+		table, diag := analyzer.Analyze([]string{"label", "label.oracle"}, loader, nil)
 		Expect(diag.Ok()).To(BeTrue())
 		Expect(table.MustGet("label.Label").Name).To(Equal("Label"))
 	})
@@ -6606,20 +7301,20 @@ var _ = Describe("Analyze", func() {
 				key
 			}
 		`)
-		table, diag := analyzer.Analyze([]string{"schemas/synnax/color"}, loader)
+		table, diag := analyzer.Analyze([]string{"schemas/synnax/color"}, loader, nil)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		Expect(table.MustGet("color.RetrieveRequest").FilePath).
 			To(Equal("schemas/synnax/color.oracle"))
 	})
 
 	It("Should report a load failure under the requested file", func() {
-		Expect(analyzer.Analyze([]string{"missing"}, loader)).Error().
+		Expect(analyzer.Analyze([]string{"missing"}, loader, nil)).Error().
 			To(MatchError(ContainSubstring("failed to load file")))
 	})
 
 	It("Should report parse errors under the loaded file path", func() {
 		loader.Add("broken", "Label struct {{{{")
-		table, diag := analyzer.Analyze([]string{"broken"}, loader)
+		table, diag := analyzer.Analyze([]string{"broken"}, loader, nil)
 		Expect(table).To(BeNil())
 		Expect(diag.Ok()).To(BeFalse())
 		var files []string

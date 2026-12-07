@@ -12,6 +12,7 @@
 package sift
 
 import (
+	"context"
 	"slices"
 	"strconv"
 	"uuid"
@@ -42,10 +43,16 @@ func streamConfigReferences() []gorp.Reference[uuid.UUID, StreamConfig] {
 					e.Device = ""
 				}
 			},
-			Retarget: func(e *StreamConfig, to map[device.Key]device.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *StreamConfig,
+				to map[device.Key]device.Key,
+			) error {
 				if t, ok := to[e.Device]; ok {
 					e.Device = t
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, StreamConfig, channel.Key]{
@@ -53,6 +60,7 @@ func streamConfigReferences() []gorp.Reference[uuid.UUID, StreamConfig] {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      1, // direction read
 			Targets: func(e *StreamConfig) []channel.Key {
 				var targets []channel.Key
 				for _, k1 := range e.Channels {
@@ -73,7 +81,17 @@ func streamConfigReferences() []gorp.Reference[uuid.UUID, StreamConfig] {
 					return k2 == t
 				})
 			},
-			Retarget: func(e *StreamConfig, to map[channel.Key]channel.Key) {
+			Drop: func(e *StreamConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(k6 channel.Key) bool {
+					return k6 == t
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *StreamConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				e.Channels = gorp.RetargetEach(
 					e.Channels,
 					to,
@@ -84,6 +102,7 @@ func streamConfigReferences() []gorp.Reference[uuid.UUID, StreamConfig] {
 						*k3 = t
 					},
 				)
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, StreamConfig, label.Key]{
@@ -111,7 +130,12 @@ func streamConfigReferences() []gorp.Reference[uuid.UUID, StreamConfig] {
 					return k2 == t
 				})
 			},
-			Retarget: func(e *StreamConfig, to map[label.Key]label.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *StreamConfig,
+				to map[label.Key]label.Key,
+			) error {
 				e.Labels = gorp.RetargetEach(
 					e.Labels,
 					to,
@@ -122,6 +146,7 @@ func streamConfigReferences() []gorp.Reference[uuid.UUID, StreamConfig] {
 						*k3 = t
 					},
 				)
+				return nil
 			},
 		}),
 	}

@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { Serial } from "@/feature/serial";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { createRunningRack, createTestDevice } from "@/platform/device/testutil";
-import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { commitFieldInput, selectFromDropdown } from "@/platform/task/testutil";
 import { findDialogTriggerByText } from "@/testutil";
 
@@ -76,10 +76,10 @@ describe("Serial.Device.useConnectModal", () => {
     await selectFromDropdown("None", "Even");
     await selectFromDropdown("1", "2");
     await selectFromDropdown("None", "RTS/CTS");
-    pressSaveTrigger();
+    pressSubmit();
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
-    const dev = await client.devices.retrieve({ key });
+    const dev = await client.devices.retrieve({ key, schemas: Serial.Device.SCHEMAS });
     expect(dev).toMatchObject({
       name,
       make: "serial",
@@ -95,6 +95,38 @@ describe("Serial.Device.useConnectModal", () => {
     );
   });
 
+  it("should keep the channels that deploys stored when it saves an existing device", async () => {
+    const rack = await createRunningRack(client, Serial.Device.INTEGRATION_KEY);
+    const read = { "entry_1#message": { index: 7, channels: { "/flow_rate": 8 } } };
+    const write = { "target_1#field_1": 9 };
+    const dev = await createTestDevice(
+      client,
+      {
+        make: Serial.Device.MAKE,
+        model: Serial.Device.MAKE,
+        rack: rack.key,
+        properties: { ...PROPERTIES, read, write },
+      },
+      Serial.Device.SCHEMAS,
+    );
+    const { result } = await renderModalOpener(
+      Serial.Device.useConnectModal,
+      [{ deviceKey: dev.key }],
+      { client },
+    );
+    commitFieldInput(
+      await screen.findByDisplayValue<HTMLInputElement>("115200"),
+      "9600",
+    );
+    pressSubmit();
+    await result();
+    const saved = await client.devices.retrieve({
+      key: dev.key,
+      schemas: Serial.Device.SCHEMAS,
+    });
+    expect(saved.properties).toMatchObject({ baudRate: 9600, read, write });
+  });
+
   it("should show the schema error of a blank port at its input", async () => {
     const rack = await createRunningRack(client, Serial.Device.INTEGRATION_KEY);
     await renderModalOpener(Serial.Device.useConnectModal, [{ rack: rack.key }], {
@@ -106,7 +138,7 @@ describe("Serial.Device.useConnectModal", () => {
     fireEvent.change(screen.getByPlaceholderText("/dev/ttyUSB0"), {
       target: { value: "   " },
     });
-    pressSaveTrigger();
+    pressSubmit();
     expect(await screen.findByText("Port is required")).toBeTruthy();
   });
 

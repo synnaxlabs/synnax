@@ -55,9 +55,12 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // storedDetails returns the details of a stored rack status. A stored status can hold
 // any details, and details without a running flag read as not running.
 func storedDetails(details any) StatusDetails {
-	fields, _ := details.(map[string]any)
-	running, _ := fields["running"].(bool)
-	return StatusDetails{Running: running}
+	fields, ok := details.(map[string]any)
+	if !ok {
+		return StatusDetails{}
+	}
+	running, ok := fields["running"].(bool)
+	return StatusDetails{Running: ok && running}
 }
 
 // resolveStatus returns the status to persist for r. The owner selects the status, so a

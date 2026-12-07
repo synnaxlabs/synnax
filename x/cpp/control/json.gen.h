@@ -23,8 +23,8 @@ namespace x::control {
 
 inline Subject Subject::parse(x::json::Parser parser) {
     return Subject{
-        .key = parser.field<std::string>("key"),
-        .name = parser.field<std::string>("name"),
+        .key = parser.required_field<std::string>("key"),
+        .name = parser.required_field<std::string>("name"),
         .group = parser.field<std::uint32_t>("group", 0),
     };
 }

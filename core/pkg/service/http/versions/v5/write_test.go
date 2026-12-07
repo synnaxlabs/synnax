@@ -17,10 +17,12 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	icdv1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
+	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap"
@@ -40,6 +42,7 @@ func resolveWrite(
 	notes := make(map[string]string)
 	ic, ok := MustSucceed2(v5.ResolveWriteConfig(
 		ctx, nil, channelsOf(found), "Plant", &cfg,
+		enumeration.NewPendingInterner().Intern,
 		func(path, change string) { notes[path] = change },
 	))
 	Expect(ok).To(BeTrue())
@@ -53,7 +56,9 @@ var setpoint = map[channel.Key]icdv0.Channel{42: {DataType: telem.Float64T}}
 var _ = Describe("ResolveWriteConfig", func() {
 	It("Should return false for a config with nothing staged", func(ctx SpecContext) {
 		cfg := v5.WriteConfig{}
-		_, ok := MustSucceed2(v5.ResolveWriteConfig(ctx, nil, nil, "Plant", &cfg, nil))
+		_, ok := MustSucceed2(
+			v5.ResolveWriteConfig(ctx, nil, nil, "Plant", &cfg, nil, nil),
+		)
 		Expect(ok).To(BeFalse())
 	})
 
@@ -153,12 +158,38 @@ var _ = Describe("ResolveWriteConfig", func() {
 		},
 	)
 
+	It("Should give a channel with enum values states", func(ctx SpecContext) {
+		old := storedWriteConfig()
+		old.Endpoints = old.Endpoints[:1]
+		old.Endpoints[0].Channel.EnumValues = []payload.EnumEntry{
+			{Label: "LOW", Value: 10},
+			{Label: "HIGH", Value: 90},
+		}
+		cfg := MustSucceed(v5.MigrateWriteConfig(ctx, old))
+		in := enumeration.NewPendingInterner()
+		ic, ok := MustSucceed2(v5.ResolveWriteConfig(
+			ctx, nil, channelsOf(setpoint), "Plant", &cfg, in.Intern, nil,
+		))
+		Expect(ok).To(BeTrue())
+		value := as[icdv1.FloatJSONField](jsonFields(ic)[0].Variant)
+		pending := in.Pending()
+		Expect(pending).To(HaveLen(1))
+		Expect(pending[0].Name).To(Equal("Plant: value"))
+		Expect(value.States).To(Equal(&icdv1.States{
+			Enumeration: pending[0].Key,
+			Words: []icdv1.Word{
+				{Text: "LOW", Entry: pending[0].Entries[0].Key},
+				{Text: "HIGH", Entry: pending[0].Entries[1].Key},
+			},
+		}))
+	})
+
 	It("Should fail for a staged endpoint that the config does not hold",
 		func(ctx SpecContext) {
 			cfg := MustSucceed(v5.MigrateWriteConfig(ctx, storedWriteConfig()))
 			cfg.Endpoints = cfg.Endpoints[:1]
 			Expect(v5.ResolveWriteConfig(
-				ctx, nil, channelsOf(setpoint), "Plant", &cfg, nil,
+				ctx, nil, channelsOf(setpoint), "Plant", &cfg, nil, nil,
 			)).Error().To(MatchError(
 				"staged endpoint valve is not an endpoint of the config",
 			))

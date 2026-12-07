@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package auth authenticates requests to the Core API. It tells clients which login
+// methods the Core accepts, and its middleware puts the session of each request on the
+// request context.
 package auth
 
 import (

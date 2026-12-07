@@ -30,6 +30,7 @@ import (
 	"github.com/mochi-mqtt/server/v2/packets"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
@@ -324,8 +325,9 @@ var _ = Describe("Task benchmark", Serial, func() {
 			newFactory(64),
 		)
 		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-			Keys:  keys,
-			Start: telem.Now(),
+			Keys:           keys,
+			Start:          telem.Now(),
+			ControlSubject: testSubject,
 		}))
 		DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 		values := make([]float64, sc.samples)
@@ -423,4 +425,80 @@ var _ = Describe("Task benchmark", Serial, func() {
 			},
 		),
 	)
+})
+
+var _ = Describe("Start sync benchmark", Serial, func() {
+	BeforeEach(func() {
+		if os.Getenv("MQTT_BENCH") == "" {
+			Skip("set MQTT_BENCH to run the task benchmarks")
+		}
+	})
+
+	It("Should sync the configs of a thousand ICD-linked read tasks", func(
+		ctx SpecContext,
+	) {
+		const tasks, fields = 1000, 10
+		rackKey := createRack(ctx)
+		dev := createBrokerDevice(ctx, rackKey, 1883, nil)
+		list := make([]icd.JSONField, fields)
+		for i := range list {
+			list[i] = jsonField(
+				"f"+strconv.Itoa(i),
+				"/f"+strconv.Itoa(i),
+				icd.FloatJSONField{},
+			)
+		}
+		m := jsonMessage("Status", nil, list...)
+		ic := createICD(ctx, m)
+		dataTypes := make([]telem.DataType, fields)
+		for i := range dataTypes {
+			dataTypes[i] = telem.Float64T
+		}
+		_, data := createIndexed(ctx, dataTypes...)
+		bindings := make([]map[string]any, fields)
+		for i := range bindings {
+			bindings[i] = binding(m, i, data[i])
+		}
+		created := make([]task.Task, tasks)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := taskSvc.NewWriter(tx)
+			for i := range created {
+				created[i] = task.Task{
+					Name: "plant-" + strconv.Itoa(i),
+					Type: mqtt.ReadTaskType,
+					Rack: rackKey,
+					Config: readConfig(ctx, dev, icdEntry(
+						"plant/"+strconv.Itoa(i), ic, readMessage(m, bindings...),
+					)),
+				}
+				if err := w.Create(ctx, &created[i]); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := taskSvc.NewWriter(tx)
+				for _, t := range created {
+					if err := w.Delete(ctx, t.Key, true); err != nil {
+						return err
+					}
+				}
+				return nil
+			})).To(Succeed())
+		})
+		end := measure()
+		Expect(taskSvc.SyncConfigs(ctx)).To(Succeed())
+		c := end()
+		GinkgoWriter.Printf(
+			"BenchmarkSyncConfigs %d %.0f ns/task %.0f cpu-ns/task %.0f B/task "+
+				"%.1f allocs/task\n",
+			tasks,
+			float64(c.elapsed.Nanoseconds())/tasks,
+			float64(c.cpu.Nanoseconds())/tasks,
+			float64(c.bytes)/tasks,
+			float64(c.allocs)/tasks,
+		)
+	})
 })

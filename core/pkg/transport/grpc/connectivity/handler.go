@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package connectivity serves the connectivity check route over gRPC. Clients call it
+// to confirm that they can reach the Core.
 package connectivity
 
 import (

@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/telem"
 )
 
 // Writer creates, updates, and deletes NI devices in the transaction given to
@@ -45,13 +44,7 @@ func (w Writer) setStatus(ctx context.Context, d Device) error {
 		Entry(&s).
 		Exec(ctx, w.tx)
 	if errors.Is(err, query.ErrNotFound) {
-		s = Status{
-			Owner:   new(d.ResourceID()),
-			Time:    telem.Now(),
-			Variant: status.VariantWarning,
-			Message: "Status unknown",
-			Details: StatusDetails{Device: d.Key},
-		}
+		s = status.Pending(d.ResourceID(), StatusDetails{Device: d.Key})
 	} else if err != nil {
 		return err
 	}
@@ -60,10 +53,11 @@ func (w Writer) setStatus(ctx context.Context, d Device) error {
 	return w.status.Set(ctx, &s)
 }
 
-// Create stores d and writes an unknown status when it has none. An existing status
+// Create stores d and writes a pending status when it has none. An existing status
 // takes the name and rack of d. A device with a nil key gets a new one. It returns a
-// validation error when d is invalid or its rack does not exist. After the transaction
-// commits, Create broadcasts a create action that carries the stored device.
+// validation error when d is invalid, its key exists, or its rack does not exist.
+// After the transaction commits, Create broadcasts a create action that carries the
+// stored device.
 func (w Writer) Create(ctx context.Context, d *Device) error {
 	if d.Key == uuid.Nil() {
 		d.Key = uuid.New()
@@ -71,7 +65,7 @@ func (w Writer) Create(ctx context.Context, d *Device) error {
 	if err := d.Validate(); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Entry(d).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Exclusive().Entry(d).Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	if err := w.setStatus(ctx, *d); err != nil {

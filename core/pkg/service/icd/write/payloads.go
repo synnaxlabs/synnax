@@ -18,9 +18,9 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -30,13 +30,13 @@ import (
 // Payloads builds the payloads of one ICD message from the commands of its channel
 // bindings. Payload i of a frame holds command i of each bound channel, and the last
 // command of a channel with fewer. A field with no command since the last Reset sends
-// its default. Payloads builds nothing until each field with no default has a command.
+// its default. Payloads builds nothing until each field that needs a command has one.
 // A command that its field cannot hold is dropped, and the field keeps its last good
 // command. Payload i goes out only when one of its commands is good. Payloads is not
 // safe for concurrent use.
 type Payloads struct {
 	name    string
-	encoder *codec.JSONEncoder
+	encoder encoder
 	// channels holds the command channel of each binding.
 	channels channel.Keys
 	received []bool
@@ -52,14 +52,14 @@ type Payloads struct {
 	size int
 }
 
-// NewPayloads returns the Payloads of wm, the message of ic that a task sends. channels
-// holds the command channels of wm, and name names the sender in each skip description.
-// NewPayloads returns a validation error when a command channel does not exist or wm
-// does not build from ic.
-func NewPayloads(
+// newPayloads returns the Payloads of wm, the message of ic that a task sends. channels
+// holds the command channels of wm, enumerations the enumerations that the fields of ic
+// link, and name names the sender in each skip description.
+func newPayloads(
 	wm icd.WriteMessage,
 	ic icd.ICD,
 	channels map[channel.Key]icdv0.Channel,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
 	name string,
 ) (*Payloads, error) {
 	sampled := ChannelBindings(wm)
@@ -85,7 +85,7 @@ func NewPayloads(
 		p.last[i] = []byte{}
 	}
 	var err error
-	if p.encoder, err = newEncoder(wm, ic, dataTypes); err != nil {
+	if p.encoder, err = newEncoder(wm, ic, dataTypes, enumerations); err != nil {
 		return nil, err
 	}
 	return p, nil
@@ -168,17 +168,18 @@ func (p *Payloads) gather(fr framer.Frame) int {
 	return n
 }
 
-// fill fills next with the last good command of each binding, and reports whether each
-// field with no default has one.
+// fill fills next with the last good command of each binding, nil for a binding with
+// none, and reports whether the encoder is ready to encode next.
 func (p *Payloads) fill() bool {
-	ready := true
+	missing := false
 	for b := range p.next {
 		p.next[b] = nil
 		if p.received[b] {
 			p.next[b] = p.last[b]
-		} else if !p.encoder.HasDefault(b) {
-			ready = false
+		} else {
+			missing = true
 		}
 	}
-	return ready
+	// An encoder is always ready when each binding has a command.
+	return !missing || p.encoder.Ready(p.next)
 }

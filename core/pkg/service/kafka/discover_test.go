@@ -52,11 +52,14 @@ type browsedTopic struct {
 type sampledTopic struct {
 	Topic   string `json:"topic"`
 	Records []struct {
-		Offset  int64               `json:"offset"`
-		Key     string              `json:"key"`
-		Headers []map[string]string `json:"headers"`
-		Format  payload.Format      `json:"format"`
-		Payload string              `json:"payload"`
+		Partition int32               `json:"partition"`
+		Offset    int64               `json:"offset"`
+		Time      telem.TimeStamp     `json:"time"`
+		Key       string              `json:"key"`
+		Headers   []map[string]string `json:"headers"`
+		Format    payload.Format      `json:"format"`
+		Payload   string              `json:"payload"`
+		Truncated bool                `json:"truncated"`
 	} `json:"records"`
 	Shapes  []xjson.Shape `json:"shapes"`
 	Error   string        `json:"error"`
@@ -72,7 +75,8 @@ var _ = Describe("Discover", func() {
 	BeforeEach(func(ctx SpecContext) {
 		t = newTask(ctx, kafka.ScanTaskType, map[string]any{"disabled": true})
 		dt = MustSucceed(newFactory().ConfigureTask(ctx, t, driver.NoCommand))
-		DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		StartRun(dt.Run)
 	})
 
 	// command runs a command of typ with args, decodes the data that answers it into
@@ -140,7 +144,7 @@ var _ = Describe("Discover", func() {
 		GinkgoHelper()
 		Expect(stat.Variant).To(Equal(status.VariantError))
 		Expect(stat.Message).To(Equal("Invalid cluster settings"))
-		Expect(stat.Description).To(Equal("ca_certificate: must contain a " +
+		Expect(stat.Description).To(Equal("The CA certificate holds no " +
 			"PEM-encoded certificate. Edit the cluster settings."))
 	}
 
@@ -417,6 +421,19 @@ var _ = Describe("Discover", func() {
 	})
 
 	Describe("Sample", func() {
+		// sampleWith samples the suite's cluster with args and returns the data that
+		// answers it.
+		sampleWith := func(ctx context.Context, args map[string]any) ([]sampledTopic, bool) {
+			GinkgoHelper()
+			var res struct {
+				Topics    []sampledTopic `json:"topics"`
+				Truncated bool           `json:"truncated"`
+			}
+			args["device"] = createDevice(ctx, clusterProperties()).Key
+			expectAnswered(command(ctx, "sample", args, &res))
+			return res.Topics, res.Truncated
+		}
+
 		// sample samples topics of the suite's cluster and returns the data that
 		// answers it.
 		sample := func(
@@ -425,17 +442,31 @@ var _ = Describe("Discover", func() {
 			count int,
 		) ([]sampledTopic, bool) {
 			GinkgoHelper()
-			var res struct {
-				Topics    []sampledTopic `json:"topics"`
-				Truncated bool           `json:"truncated"`
-			}
-			stat := command(ctx, "sample", map[string]any{
-				"device": createDevice(ctx, clusterProperties()).Key,
-				"topics": topics,
+			return sampleWith(ctx, map[string]any{"topics": topics, "count": count})
+		}
+
+		// sampleNewest samples the newest count records of topic.
+		sampleNewest := func(
+			ctx context.Context,
+			topic string,
+			count int,
+		) (sampledTopic, bool) {
+			GinkgoHelper()
+			samples, truncated := sampleWith(ctx, map[string]any{
+				"topics": []string{topic},
 				"count":  count,
-			}, &res)
-			expectAnswered(stat)
-			return res.Topics, res.Truncated
+				"newest": true,
+			})
+			return samples[0], truncated
+		}
+
+		// offsetsOf returns the offset of each record of t.
+		offsetsOf := func(t sampledTopic) []int64 {
+			offsets := make([]int64, len(t.Records))
+			for i, r := range t.Records {
+				offsets[i] = r.Offset
+			}
+			return offsets
 		}
 
 		It("Should sample a cluster with a seed broker that does not answer",
@@ -506,7 +537,7 @@ var _ = Describe("Discover", func() {
 			shapes := samples[0].Shapes
 			Expect(shapes).To(HaveLen(2))
 			Expect(shapes[0].Sources).To(Equal([]string{"tank-1", "tank-2"}))
-			Expect(shapes[0].Fields[shapes[0].Index].Pointer.String()).To(Equal("/ts"))
+			Expect(shapes[0].Index).To(HaveValue(Equal("/ts")))
 			Expect(shapes[1].Sources).To(Equal([]string{"pump-1"}))
 		})
 
@@ -544,6 +575,30 @@ var _ = Describe("Discover", func() {
 			},
 		)
 
+		It("Should mark a record value that the sample cuts as truncated",
+			func(ctx SpecContext) {
+				topic := uniqueTopic()
+				Expect(cluster.CreateTopic(topic, 1, nil)).To(Succeed())
+				long := strings.Repeat("x", 17<<10)
+				Expect(newKafkaClient().ProduceSync(
+					ctx,
+					&kgo.Record{Topic: topic, Value: []byte(long)},
+					&kgo.Record{Topic: topic, Value: []byte("open")},
+				).FirstErr()).To(Succeed())
+				samples, _ := sample(ctx, []string{topic}, 0)
+				Expect(samples[0].Records).To(HaveExactElements(
+					SatisfyAll(
+						HaveField("Payload", long[:16<<10]),
+						HaveField("Truncated", BeTrue()),
+					),
+					SatisfyAll(
+						HaveField("Payload", "open"),
+						HaveField("Truncated", BeFalse()),
+					),
+				))
+			},
+		)
+
 		DescribeTable("Should read windows spread back in time",
 			func(ctx SpecContext, count int, expected []int64) {
 				topic := uniqueTopic()
@@ -553,11 +608,7 @@ var _ = Describe("Discover", func() {
 					produceJSON(ctx, cl, topic, "", map[string]int{"v": i})
 				}
 				samples, _ := sample(ctx, []string{topic}, count)
-				offsets := make([]int64, len(samples[0].Records))
-				for i, r := range samples[0].Records {
-					offsets[i] = r.Offset
-				}
-				Expect(offsets).To(Equal(expected))
+				Expect(offsetsOf(samples[0])).To(Equal(expected))
 			},
 			Entry("a count of one", 1, []int64{49}),
 			Entry("a count that splits evenly", 9,
@@ -565,6 +616,281 @@ var _ = Describe("Discover", func() {
 			Entry("a count that does not split evenly", 10,
 				[]int64{0, 1, 2, 3, 24, 25, 26, 47, 48, 49}),
 		)
+
+		Describe("Newest", func() {
+			It("Should read only the newest records of a partition, newest first",
+				func(ctx SpecContext) {
+					topic := uniqueTopic()
+					Expect(cluster.CreateTopic(topic, 1, nil)).To(Succeed())
+					cl := newKafkaClient()
+					for i := range 50 {
+						produceJSON(ctx, cl, topic, "", map[string]int{"v": i})
+					}
+					t, truncated := sampleNewest(ctx, topic, 10)
+					Expect(truncated).To(BeTrue())
+					Expect(offsetsOf(t)).
+						To(Equal([]int64{49, 48, 47, 46, 45, 44, 43, 42, 41, 40}))
+				},
+			)
+
+			It("Should keep the newest records in an answer that does not fit",
+				func(ctx SpecContext) {
+					topic := uniqueTopic()
+					Expect(cluster.CreateTopic(topic, 1, nil)).To(Succeed())
+					cl := newKafkaClient()
+					pad := strings.Repeat("x", 15<<10)
+					for i := range 80 {
+						produceJSON(
+							ctx,
+							cl,
+							topic,
+							"",
+							map[string]any{"v": i, "pad": pad},
+						)
+					}
+					t, truncated := sampleNewest(ctx, topic, 80)
+					Expect(truncated).To(BeTrue())
+					offsets := offsetsOf(t)
+					Expect(len(offsets)).To(BeNumerically("<", 80))
+					for i, offset := range offsets {
+						Expect(offset).To(Equal(int64(79 - i)))
+					}
+				},
+			)
+
+			It("Should list the records of every partition newest first",
+				func(ctx SpecContext) {
+					topic := uniqueTopic()
+					Expect(cluster.CreateTopic(topic, 2, nil)).To(Succeed())
+					cl := newKafkaClient(kgo.RecordPartitioner(kgo.ManualPartitioner()))
+					base := time.Now().Add(-time.Minute)
+					for i := range 6 {
+						Expect(cl.ProduceSync(ctx, &kgo.Record{
+							Topic:     topic,
+							Partition: int32(i % 2),
+							Timestamp: base.Add(time.Duration(i) * time.Second),
+							Value:     fmt.Appendf(nil, `{"v":%d}`, i),
+						}).FirstErr()).To(Succeed())
+					}
+					t, _ := sampleNewest(ctx, topic, 6)
+					placed := make([][2]int64, len(t.Records))
+					for i, r := range t.Records {
+						placed[i] = [2]int64{int64(r.Partition), r.Offset}
+					}
+					Expect(placed).To(Equal([][2]int64{
+						{1, 2}, {0, 2}, {1, 1}, {0, 1}, {1, 0}, {0, 0},
+					}))
+				},
+			)
+
+			It("Should read each partition when the count is below the partitions",
+				func(ctx SpecContext) {
+					topic := uniqueTopic()
+					Expect(cluster.CreateTopic(topic, 3, nil)).To(Succeed())
+					cl := newKafkaClient(kgo.RecordPartitioner(kgo.ManualPartitioner()))
+					base := time.Now().Add(-time.Minute)
+					for i := range 6 {
+						Expect(cl.ProduceSync(ctx, &kgo.Record{
+							Topic:     topic,
+							Partition: int32(i % 3),
+							Timestamp: base.Add(time.Duration(i) * time.Second),
+							Value:     fmt.Appendf(nil, `{"v":%d}`, i),
+						}).FirstErr()).To(Succeed())
+					}
+					t, truncated := sampleNewest(ctx, topic, 2)
+					Expect(truncated).To(BeTrue())
+					placed := make([][2]int64, len(t.Records))
+					for i, r := range t.Records {
+						placed[i] = [2]int64{int64(r.Partition), r.Offset}
+					}
+					Expect(placed).To(Equal([][2]int64{{2, 1}, {1, 1}}))
+					Expect(t.Shapes[0].Count).To(Equal(uint32(2)))
+				},
+			)
+
+			// produceTo writes count records to each partition of topic.
+			produceTo := func(ctx context.Context, topic string, counts ...int) {
+				GinkgoHelper()
+				partitions := int32(len(counts))
+				Expect(cluster.CreateTopic(topic, partitions, nil)).To(Succeed())
+				cl := newKafkaClient(kgo.RecordPartitioner(kgo.ManualPartitioner()))
+				for p, count := range counts {
+					for i := range count {
+						Expect(cl.ProduceSync(ctx, &kgo.Record{
+							Topic:     topic,
+							Partition: int32(p),
+							Value:     fmt.Appendf(nil, `{"v":%d}`, i),
+						}).FirstErr()).To(Succeed())
+					}
+				}
+			}
+
+			It("Should mark a sample that reads part of a long partition as truncated",
+				func(ctx SpecContext) {
+					topic := uniqueTopic()
+					produceTo(ctx, topic, 2, 10, 10)
+					t, truncated := sampleNewest(ctx, topic, 9)
+					Expect(truncated).To(BeTrue())
+					Expect(t.Records).To(HaveLen(8))
+				},
+			)
+
+			It("Should not mark a sample that reads each partition to its start",
+				func(ctx SpecContext) {
+					topic := uniqueTopic()
+					produceTo(ctx, topic, 3, 3)
+					t, truncated := sampleNewest(ctx, topic, 10)
+					Expect(truncated).To(BeFalse())
+					Expect(t.Records).To(HaveLen(6))
+				},
+			)
+
+			It("Should leave out each record older than one that does not fit",
+				func(ctx SpecContext) {
+					topic := uniqueTopic()
+					Expect(cluster.CreateTopic(topic, 1, nil)).To(Succeed())
+					cl := newKafkaClient()
+					for i := range 10 {
+						produceJSON(ctx, cl, topic, "", map[string]int{"v": i})
+					}
+					key := []byte(strings.Repeat("k", 400<<10))
+					for i := range 2 {
+						Expect(cl.ProduceSync(ctx, &kgo.Record{
+							Topic: topic,
+							Key:   key,
+							Value: fmt.Appendf(nil, `{"v":%d}`, 10+i),
+						}).FirstErr()).To(Succeed())
+					}
+					t, truncated := sampleNewest(ctx, topic, 12)
+					Expect(truncated).To(BeTrue())
+					Expect(offsetsOf(t)).To(Equal([]int64{11}))
+				},
+			)
+
+			It("Should hold the newest records at 16 MiB of keys, values, and headers",
+				func(ctx SpecContext) {
+					topic := uniqueTopic()
+					Expect(cluster.CreateTopic(topic, 1, nil)).To(Succeed())
+					cl := newKafkaClient()
+					pad := strings.Repeat("x", 300<<10)
+					for i := range 20 {
+						Expect(cl.ProduceSync(ctx, &kgo.Record{
+							Topic: topic,
+							Key:   []byte(pad),
+							Value: fmt.Appendf(nil, `{"v":%d,"pad":%q}`, i, pad),
+							Headers: []kgo.RecordHeader{
+								{Key: "pad", Value: []byte(pad)},
+							},
+						}).FirstErr()).To(Succeed())
+					}
+					t, truncated := sampleNewest(ctx, topic, 20)
+					Expect(truncated).To(BeTrue())
+					Expect(t.Shapes).To(HaveLen(1))
+					Expect(t.Shapes[0].Count).To(Equal(uint32(18)))
+					Expect(offsetsOf(t)).To(Equal([]int64{19}))
+				},
+			)
+
+			It("Should hold no record older than one over 16 MiB",
+				func(ctx SpecContext) {
+					topic := uniqueTopic()
+					Expect(cluster.CreateTopic(topic, 2, map[string]string{
+						"max.message.bytes": strconv.Itoa(32 << 20),
+					})).To(Succeed())
+					cl := newKafkaClient(
+						kgo.RecordPartitioner(kgo.ManualPartitioner()),
+						kgo.ProducerBatchMaxBytes(32<<20),
+					)
+					base := time.Now().Add(-time.Minute)
+					huge := strings.Repeat("x", 17<<20)
+					for i := range 6 {
+						value := fmt.Appendf(nil, `{"v":%d}`, i)
+						if i == 4 {
+							value = fmt.Appendf(nil, `{"huge":%q}`, huge)
+						}
+						Expect(cl.ProduceSync(ctx, &kgo.Record{
+							Topic:     topic,
+							Partition: int32(i % 2),
+							Timestamp: base.Add(time.Duration(i) * time.Second),
+							Value:     value,
+						}).FirstErr()).To(Succeed())
+					}
+					t, truncated := sampleNewest(ctx, topic, 10)
+					Expect(truncated).To(BeTrue())
+					Expect(t.Records).To(HaveLen(1))
+					Expect(t.Records[0].Partition).To(Equal(int32(1)))
+					Expect(t.Records[0].Offset).To(Equal(int64(2)))
+				},
+			)
+
+			It("Should hold no record older than one it drops at 16 MiB",
+				func(ctx SpecContext) {
+					topic := uniqueTopic()
+					Expect(cluster.CreateTopic(topic, 2, nil)).To(Succeed())
+					cl := newKafkaClient(kgo.RecordPartitioner(kgo.ManualPartitioner()))
+					base := time.Now().Add(-time.Minute)
+					big := strings.Repeat("x", 900<<10)
+					for i := range 40 {
+						value := fmt.Appendf(nil, `{"v":%d}`, i)
+						if i%2 == 0 {
+							value = fmt.Appendf(nil, `{"big":%q}`, big)
+						}
+						Expect(cl.ProduceSync(ctx, &kgo.Record{
+							Topic:     topic,
+							Partition: int32(i % 2),
+							Timestamp: base.Add(time.Duration(i) * time.Second),
+							Value:     value,
+						}).FirstErr()).To(Succeed())
+					}
+					t, truncated := sampleNewest(ctx, topic, 40)
+					Expect(truncated).To(BeTrue())
+					held := map[int32]int{}
+					for _, r := range t.Records {
+						held[r.Partition]++
+					}
+					Expect(held).To(Equal(map[int32]int{0: 18, 1: 19}))
+					Expect(t.Records[0].Partition).To(Equal(int32(1)))
+					Expect(t.Records[0].Offset).To(Equal(int64(19)))
+				},
+			)
+
+			It(
+				"Should drop records past 16 MiB from the topic that holds the most bytes",
+				func(ctx SpecContext) {
+					large, small := uniqueTopic(), uniqueTopic()
+					Expect(cluster.CreateTopic(large, 1, nil)).To(Succeed())
+					Expect(cluster.CreateTopic(small, 1, nil)).To(Succeed())
+					cl := newKafkaClient()
+					big := strings.Repeat("x", 900<<10)
+					for range 30 {
+						Expect(cl.ProduceSync(ctx, &kgo.Record{
+							Topic: large,
+							Value: fmt.Appendf(nil, `{"big":%q}`, big),
+						}).FirstErr()).To(Succeed())
+					}
+					for i := range 10 {
+						Expect(cl.ProduceSync(ctx, &kgo.Record{
+							Topic: small,
+							Value: fmt.Appendf(nil, `{"v":%d}`, i),
+						}).FirstErr()).To(Succeed())
+					}
+					samples, truncated := sampleWith(ctx, map[string]any{
+						"topics": []string{large, small},
+						"count":  40,
+						"newest": true,
+					})
+					Expect(truncated).To(BeTrue())
+					newest := make([]int64, 18)
+					for i := range newest {
+						newest[i] = int64(29 - i)
+					}
+					Expect(offsetsOf(samples[0])).To(Equal(newest))
+					Expect(offsetsOf(samples[1])).To(Equal([]int64{
+						9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
+					}))
+				},
+			)
+		})
 
 		It("Should not wait for the fetch timeout on a topic written in transactions",
 			func(ctx SpecContext) {
@@ -599,7 +925,7 @@ var _ = Describe("Discover", func() {
 				samples, truncated := sample(ctx, []string{topic}, 20)
 				Expect(truncated).To(BeTrue())
 				Expect(samples[0].Shapes).To(HaveLen(1))
-				Expect(samples[0].Shapes[0].Count).To(Equal(18))
+				Expect(samples[0].Shapes[0].Count).To(BeEquivalentTo(18))
 			},
 		)
 
@@ -719,7 +1045,7 @@ var _ = Describe("Discover", func() {
 				Expect(truncated).To(BeTrue())
 				Expect(len(samples[0].Records)).To(BeNumerically("<", 80))
 				Expect(samples[0].Shapes).To(HaveLen(1))
-				Expect(samples[0].Shapes[0].Count).To(Equal(80))
+				Expect(samples[0].Shapes[0].Count).To(BeEquivalentTo(80))
 			},
 		)
 	})

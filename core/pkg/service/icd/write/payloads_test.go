@@ -12,6 +12,7 @@ package write_test
 import (
 	"math"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -44,7 +45,10 @@ var _ = Describe("Payloads", func() {
 		x, y := jsonField("x", icd.FloatJSONField{}), jsonField("y", yField)
 		m := jsonMessage("Point", x, y)
 		ic := icd.ICD{Name: "Plant", Messages: []icd.Message{m}}
-		return MustSucceed(write.NewPayloads(
+		return MustSucceed(payloadsOf(
+			GinkgoT().Context(),
+			icdSvc,
+			db,
 			writeOf(
 				m,
 				channelOf(x.Base().Key, xKey, nil),
@@ -115,7 +119,10 @@ var _ = Describe("Payloads", func() {
 		)
 		m := jsonMessage("Mode", x, mode)
 		const modeKey channel.Key = 12
-		d := MustSucceed(write.NewPayloads(
+		d := MustSucceed(payloadsOf(
+			GinkgoT().Context(),
+			icdSvc,
+			db,
 			writeOf(
 				m,
 				channelOf(x.Base().Key, xKey, nil),
@@ -140,6 +147,47 @@ var _ = Describe("Payloads", func() {
 		Expect(skips.Warning(time.Now())).To(BeNil())
 		Expect(from(d, frame.NewUnary(yKey, telem.NewSeriesV(2.0)))).
 			To(HaveExactElements(`{"x":1,"y":2}`))
+	})
+
+	It("Should build a payload once each field that its multiplexor selects has a "+
+		"command", func() {
+		byteAt := func(name string, offset uint16) icd.BinaryBaseField {
+			return icd.BinaryBaseField{
+				Key:       uuid.New(),
+				Name:      name,
+				Scale:     1,
+				StartBit:  offset * 8,
+				BitLength: 8,
+				ByteOrder: icd.ByteOrderLittleEndian,
+			}
+		}
+		mode, a, b := byteAt("mode", 0), byteAt("a", 1), byteAt("b", 2)
+		a.Multiplexor, a.MultiplexValues = new(mode.Key), []int32{0}
+		b.Multiplexor, b.MultiplexValues = new(mode.Key), []int32{1}
+		m := icd.Message{
+			Key:  uuid.New(),
+			Name: "Muxed",
+			Payload: icd.Payload{Variant: icd.BinaryPayload{Fields: []icd.BinaryField{
+				{Variant: icd.UnsignedBinaryField{BinaryBaseField: mode}},
+				{Variant: icd.UnsignedBinaryField{BinaryBaseField: a}},
+				{Variant: icd.UnsignedBinaryField{
+					BinaryBaseField: b,
+					Default:         new(payload.Unsigned(9)),
+				}},
+			}}},
+		}
+		d := MustSucceed(payloadsOf(
+			GinkgoT().Context(),
+			icdSvc,
+			db,
+			writeOf(m, channelOf(mode.Key, xKey, nil), channelOf(a.Key, yKey, nil)),
+			icd.ICD{Name: "Plant", Messages: []icd.Message{m}},
+			channels,
+			"target plant/muxed",
+		))
+		Expect(from(d, frame.NewUnary(xKey, telem.NewSeriesV(0.0)))).To(BeEmpty())
+		Expect(from(d, frame.NewUnary(xKey, telem.NewSeriesV(1.0)))).
+			To(Equal([]string{"\x01\x00\x09"}))
 	})
 
 	It("Should forget every command on a reset", func() {
@@ -212,8 +260,17 @@ var _ = Describe("Payloads", func() {
 			x := jsonField("x", icd.FloatJSONField{})
 			m := jsonMessage("Point", x)
 			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{m}}
-			Expect(write.NewPayloads(
-				writeOf(m, channelOf(x.Base().Key, 99, nil)), ic, channels, "target",
+			Expect(payloadsOf(
+				GinkgoT().Context(),
+				icdSvc,
+				db,
+				writeOf(
+					m,
+					channelOf(x.Base().Key, 99, nil),
+				),
+				ic,
+				channels,
+				"target",
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("channel 99 does not exist")),

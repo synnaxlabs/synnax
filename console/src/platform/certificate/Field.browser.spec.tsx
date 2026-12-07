@@ -77,7 +77,7 @@ const DER = Uint8Array.from(
 );
 
 const createStored = async (): Promise<certificate.StoredCertificate> => {
-  const c = await client.certificates.set({
+  const c = await client.certificates.create({
     name: uniqueName("certificate"),
     source: "stored",
     pem: CERTIFICATE.pem,
@@ -352,7 +352,7 @@ describe("Certificate.Field", () => {
 
   it("shows the path of a file certificate under the field with no badge and no download", async () => {
     const r = await client.racks.create({ name: uniqueName("rack") });
-    const c = await client.certificates.set({
+    const c = await client.certificates.create({
       name: uniqueName("file"),
       source: "file",
       certificatePath: "/etc/synnax/client.crt",
@@ -602,7 +602,7 @@ describe("Certificate.Field", () => {
       client.racks.create({ name: uniqueName("rack") }),
       client.racks.create({ name: uniqueName("rack") }),
     ]);
-    const c = await client.certificates.set({
+    const c = await client.certificates.create({
       name: uniqueName("file"),
       source: "file",
       certificatePath: "/etc/synnax/client.crt",
@@ -726,7 +726,7 @@ describe("Certificate.Field", () => {
       r: rack.Rack,
       name: string,
     ): Promise<certificate.Certificate> => {
-      const c = await client.certificates.set({
+      const c = await client.certificates.create({
         name: `${prefix} ${name}`,
         source: "file",
         certificatePath: "/etc/ssl/client.crt",
@@ -752,7 +752,7 @@ describe("Certificate.Field", () => {
     const r = await client.racks.create({ name: uniqueName("rack") });
     const prefix = uniqueName("keyed certificate");
     const create = async (c: certificate.New): Promise<certificate.Certificate> => {
-      const saved = await client.certificates.set(c);
+      const saved = await client.certificates.create(c);
       created.push(saved.key);
       return saved;
     };

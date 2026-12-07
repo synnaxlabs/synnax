@@ -129,9 +129,22 @@ const createKinds = (kinds: Kind[]) => {
 
 /** Plans one message with what the Core holds, as a deploy does. */
 const planMessage = async (
-  ...args: Parameters<typeof ICD.planMessage> extends [unknown, ...infer A] ? A : never
-): Promise<ICD.MessagePlan> =>
-  await Task.planChannels(client, (planner) => ICD.planMessage(planner, ...args));
+  bound: ICD.BoundMessage<ICD.ReadSource>,
+  prefix: string,
+  props?: Task.ReadChannelProps,
+  written: ReadonlySet<channel.Key> = new Set(),
+): Promise<ICD.MessagePlan> => {
+  const [plan] = await Task.planChannels(client, (planner) =>
+    ICD.planMessages(
+      planner,
+      [bound],
+      new Set(written),
+      () => prefix,
+      () => props,
+    ),
+  );
+  return plan;
+};
 
 /**
  * Plans and then applies every message of bound with one planner, as a deploy does.
@@ -142,17 +155,15 @@ const deployKinds = async (
   prefix: string,
   bound: ICD.BoundMessage<ICD.ReadSource>[],
 ): Promise<string[][]> => {
-  const plans = await Task.planChannels(client, (planner) => {
-    const written = new Set(
-      bound
-        .flatMap(({ source, read }) => source.messages[read].bindings)
-        .map(({ channel }) => channel)
-        .filter((key) => key !== 0),
-    );
-    return bound.map((b) =>
-      ICD.planMessage(planner, b, prefix, undefined, written, bound),
-    );
-  });
+  const plans = await Task.planChannels(client, (planner) =>
+    ICD.planMessages(
+      planner,
+      bound,
+      ICD.writtenChannels(bound.map(({ source }) => source)),
+      () => prefix,
+      () => undefined,
+    ),
+  );
   for (const [i, b] of bound.entries()) await ICD.applyMessage(client, b, plans[i]);
   return await Promise.all(
     bound.map(
@@ -324,14 +335,15 @@ describe("planMessage", () => {
       { index: "time", fields: ["temp"], channels: { temp: temp.key } },
       { fields: ["flow"] },
     ]);
-    const [first] = await Task.planChannels(client, (planner) => {
-      const kept = new Set<channel.Key>();
-      return bound.map((b) => {
-        const plan = ICD.planMessage(planner, b, prefix, undefined, kept, bound);
-        ICD.keptChannels(plan).forEach((key) => kept.add(key));
-        return plan;
-      });
-    });
+    const [first] = await Task.planChannels(client, (planner) =>
+      ICD.planMessages(
+        planner,
+        bound,
+        new Set(),
+        () => prefix,
+        () => undefined,
+      ),
+    );
     expect(first.channels.props?.index).toBe(index.key);
   });
 
@@ -653,5 +665,28 @@ describe("planMessage", () => {
         [`${prefix}_plant_frame_level`],
       ]);
     });
+  });
+});
+
+describe("writtenChannels", () => {
+  const source = (disabled: boolean, ...channels: channel.Key[]) => ({
+    icd: uuid.create(),
+    disabled,
+    messages: [
+      {
+        message: uuid.create(),
+        bindings: channels.map((ch) => ({ field: uuid.create(), channel: ch })),
+      },
+    ],
+  });
+
+  it("should count the channels of a disabled source", () => {
+    expect(ICD.writtenChannels([source(false, 1), source(true, 2)])).toEqual(
+      new Set([1, 2]),
+    );
+  });
+
+  it("should add also and leave out unbound fields", () => {
+    expect(ICD.writtenChannels([source(false, 0, 3)], [4, 0])).toEqual(new Set([3, 4]));
   });
 });

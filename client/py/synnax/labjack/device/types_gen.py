@@ -38,6 +38,11 @@ MODEL_T8: Literal["t8"] = "t8"
 
 Model = Literal["t4", "t7", "t8"]
 
+ORDER_FIELD_NAME: Literal["name"] = "name"
+
+
+OrderField = Literal["name"]
+
 ANALOG_OUTPUT_PORT_DAC0: Literal["DAC0"] = "DAC0"
 
 ANALOG_OUTPUT_PORT_DAC1: Literal["DAC1"] = "DAC1"
@@ -584,16 +589,79 @@ T8DigitalPort = Literal[
 Key: TypeAlias = UUID
 
 
-class CommandStatePair(BaseModel):
-    """Is the pair of channels that writes to one port.
+class Order(BaseModel):
+    """Is a sort of devices.
 
     Attributes:
-        command: Is the channel that commands the port.
-        state: Is the channel that holds the state of the port.
+        field: Is the field to sort by. Records with equal values sort in storage order.
+        descending: Sorts from the greatest value to the least.
     """
 
-    command: channel.Key = Field(gt=0, le=4294967295)
-    state: channel.Key | None = Field(default=None, ge=0, le=4294967295)
+    field: OrderField
+    descending: bool = False
+
+
+class T4Ports(BaseModel):
+    """Are the ports of a T4."""
+
+    model: Literal["t4"] = "t4"
+    analog_input: dict[
+        T4AnalogInputPort, Annotated[channel.Key, Field(ge=0, le=4294967295)]
+    ] = Field(default_factory=dict)
+    analog_output: dict[AnalogOutputPort, channel.CommandStatePair] = Field(
+        default_factory=dict
+    )
+    digital_input: dict[
+        T4DigitalPort, Annotated[channel.Key, Field(ge=0, le=4294967295)]
+    ] = Field(default_factory=dict)
+    digital_output: dict[T4DigitalPort, channel.CommandStatePair] = Field(
+        default_factory=dict
+    )
+
+
+class T7Ports(BaseModel):
+    """Are the ports of a T7."""
+
+    model: Literal["t7"] = "t7"
+    mux80_attached: bool = False
+    analog_input: dict[
+        T7AnalogInputPort, Annotated[channel.Key, Field(ge=0, le=4294967295)]
+    ] = Field(default_factory=dict)
+    analog_output: dict[AnalogOutputPort, channel.CommandStatePair] = Field(
+        default_factory=dict
+    )
+    digital_input: dict[
+        T7DigitalPort, Annotated[channel.Key, Field(ge=0, le=4294967295)]
+    ] = Field(default_factory=dict)
+    digital_output: dict[T7DigitalPort, channel.CommandStatePair] = Field(
+        default_factory=dict
+    )
+
+
+class T8Ports(BaseModel):
+    """Are the ports of a T8."""
+
+    model: Literal["t8"] = "t8"
+    analog_input: dict[
+        T8AnalogInputPort, Annotated[channel.Key, Field(ge=0, le=4294967295)]
+    ] = Field(default_factory=dict)
+    analog_output: dict[AnalogOutputPort, channel.CommandStatePair] = Field(
+        default_factory=dict
+    )
+    digital_input: dict[
+        T8DigitalPort, Annotated[channel.Key, Field(ge=0, le=4294967295)]
+    ] = Field(default_factory=dict)
+    digital_output: dict[T8DigitalPort, channel.CommandStatePair] = Field(
+        default_factory=dict
+    )
+
+
+# Holds the configuration that depends on the model: the channel maps and the
+# accessories that add ports.
+Ports = Annotated[
+    T4Ports | T7Ports | T8Ports,
+    Field(discriminator="model"),
+]
 
 
 class StatusDetails(BaseModel):
@@ -602,10 +670,13 @@ class StatusDetails(BaseModel):
     Attributes:
         rack: Is the key of the rack the device belongs to.
         device: Is the key of the device.
+        connected: Is true while the Driver confirms that it can reach the device. A
+            device whose state is unknown is not connected.
     """
 
     rack: rack_.Key = Field(ge=0, le=4294967295)
     device: Key
+    connected: bool = False
 
 
 class Where(BaseModel):
@@ -657,66 +728,12 @@ class Cursor(BaseModel):
 
     Attributes:
         key: Is the key of the device at the position.
+        name: Is the name of the device at the position, when the order sorts by it.
     """
 
     key: Key
+    name: str | None = None
 
-
-class T4Ports(BaseModel):
-    """Are the ports of a T4."""
-
-    model: Literal["t4"] = "t4"
-    analog_input: dict[
-        T4AnalogInputPort, Annotated[channel.Key, Field(ge=0, le=4294967295)]
-    ] = Field(default_factory=dict)
-    analog_output: dict[AnalogOutputPort, CommandStatePair] = Field(
-        default_factory=dict
-    )
-    digital_input: dict[
-        T4DigitalPort, Annotated[channel.Key, Field(ge=0, le=4294967295)]
-    ] = Field(default_factory=dict)
-    digital_output: dict[T4DigitalPort, CommandStatePair] = Field(default_factory=dict)
-
-
-class T7Ports(BaseModel):
-    """Are the ports of a T7."""
-
-    model: Literal["t7"] = "t7"
-    mux80_attached: bool = False
-    analog_input: dict[
-        T7AnalogInputPort, Annotated[channel.Key, Field(ge=0, le=4294967295)]
-    ] = Field(default_factory=dict)
-    analog_output: dict[AnalogOutputPort, CommandStatePair] = Field(
-        default_factory=dict
-    )
-    digital_input: dict[
-        T7DigitalPort, Annotated[channel.Key, Field(ge=0, le=4294967295)]
-    ] = Field(default_factory=dict)
-    digital_output: dict[T7DigitalPort, CommandStatePair] = Field(default_factory=dict)
-
-
-class T8Ports(BaseModel):
-    """Are the ports of a T8."""
-
-    model: Literal["t8"] = "t8"
-    analog_input: dict[
-        T8AnalogInputPort, Annotated[channel.Key, Field(ge=0, le=4294967295)]
-    ] = Field(default_factory=dict)
-    analog_output: dict[AnalogOutputPort, CommandStatePair] = Field(
-        default_factory=dict
-    )
-    digital_input: dict[
-        T8DigitalPort, Annotated[channel.Key, Field(ge=0, le=4294967295)]
-    ] = Field(default_factory=dict)
-    digital_output: dict[T8DigitalPort, CommandStatePair] = Field(default_factory=dict)
-
-
-# Holds the configuration that depends on the model: the channel maps and the
-# accessories that add ports.
-Ports = Annotated[
-    T4Ports | T7Ports | T8Ports,
-    Field(discriminator="model"),
-]
 
 Status: TypeAlias = status_.Status[StatusDetails]
 
@@ -727,6 +744,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the devices to retrieve. An absent where selects all of them.
         search_term: Keeps the devices that match the term, closest match first.
+        order: Sorts the devices. An absent order returns them in no set order.
         after: Starts the devices strictly past this position in their order.
         limit: Is the most devices to return.
         include_status: Includes the status of each record.
@@ -736,6 +754,7 @@ class RetrieveRequest(BaseModel):
 
     where: Where | None = None
     search_term: str = ""
+    order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_status: bool = False
@@ -782,9 +801,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         devices: Are the devices the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     devices: list[Device] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

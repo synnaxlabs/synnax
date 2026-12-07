@@ -9,14 +9,40 @@
 
 import { Unreachable } from "@synnaxlabs/freighter";
 import { id, TimeRange, TimeSpan, TimeStamp, url } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { z } from "zod";
 
+import type { channel } from "@/channel";
 import { framer } from "@/framer";
 import { UnsupportedError } from "@/index";
 import { createTestClient, secondsLinspace, testCoreAddress } from "@/testutil";
 import { Transport } from "@/transport";
 
 const client = createTestClient();
+
+/** Creates an index channel and count data channels of dataType that it indexes. */
+const createIndexed = async (
+  dataType: channel.New["dataType"] = "float32",
+  count = 1,
+): Promise<channel.Channel[]> => {
+  const time = await client.channels.create({
+    name: id.create(),
+    dataType: "timestamp",
+    isIndex: true,
+  });
+  const data = await client.channels.create(
+    Array.from({ length: count }, () => ({
+      name: id.create(),
+      dataType,
+      index: time.key,
+    })),
+  );
+  return [time, ...data];
+};
+
+/** @returns count timestamps one second apart, from start. */
+const secondsAfter = (start: TimeStamp, count: number): TimeStamp[] =>
+  Array.from({ length: count }, (_, i) => start.add(TimeSpan.seconds(i)));
 
 describe("Client", () => {
   describe("openFeed", () => {
@@ -48,16 +74,7 @@ describe("Client", () => {
 
   describe("read + write", () => {
     it("should correctly write and read a frame of data", async () => {
-      const time = await client.channels.create({
-        name: id.create(),
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: "float32",
-        index: time.key,
-      });
+      const [time, data] = await createIndexed();
       const start = TimeStamp.now();
       await client.write(start, { [time.key]: [start], [data.key]: [1] });
       const frame = await client.read({ start, end: start.add(TimeSpan.seconds(1)) }, [
@@ -67,7 +84,16 @@ describe("Client", () => {
       expect(Array.from(frame.get(time.key))).toEqual([start.valueOf()]);
       expect(Array.from(frame.get(data.key))).toEqual([1]);
     });
-    it("should read under a reduction", async () => {
+    /** Creates an index at the top and a data channel on it in a new folder. */
+    const createInFolder = async (): Promise<{
+      time: channel.Channel;
+      data: channel.Channel;
+      path: string;
+    }> => {
+      const folder = await client.groups.create({
+        name: id.create(),
+        scope: "channel",
+      });
       const time = await client.channels.create({
         name: id.create(),
         dataType: "timestamp",
@@ -75,9 +101,39 @@ describe("Client", () => {
       });
       const data = await client.channels.create({
         name: id.create(),
-        dataType: "float64",
+        dataType: "float32",
         index: time.key,
+        group: folder.key,
       });
+      return { time, data, path: `${folder.name}.${data.name}` };
+    };
+
+    it("should key each column of a read by key when the first lookup is a key", async () => {
+      const { time, data } = await createInFolder();
+      const start = TimeStamp.now();
+      await client.write(start, { [time.key]: [start], [data.key]: [1] });
+      const frame = await client.read({ start, end: start.add(TimeSpan.seconds(1)) }, [
+        String(data.key),
+        time.name,
+      ]);
+      expect(Array.from(frame.get(data.key))).toEqual([1]);
+      expect(Array.from(frame.get(time.key))).toEqual([start.valueOf()]);
+    });
+
+    it("should label each column of a read by text when the first lookup is a path, and a key lookup by its channel's path", async () => {
+      const { time, data, path } = await createInFolder();
+      const start = TimeStamp.now();
+      await client.write(start, { [time.key]: [start], [data.key]: [1] });
+      const frame = await client.read({ start, end: start.add(TimeSpan.seconds(1)) }, [
+        time.name,
+        String(data.key),
+      ]);
+      expect(Array.from(frame.get(path))).toEqual([1]);
+      expect(Array.from(frame.get(time.name))).toEqual([start.valueOf()]);
+    });
+
+    it("should read under a reduction", async () => {
+      const [time, data] = await createIndexed("float64");
       await client.write(TimeStamp.seconds(1), {
         [time.key]: secondsLinspace(1, 8),
         [data.key]: new Float64Array([4, 1, 3, 8, 5, 2, 6, 7]),
@@ -91,16 +147,7 @@ describe("Client", () => {
       expect(frame.get(time.key).series[0].alignment).toEqual(series.alignment);
     });
     it("should read the samples of several time ranges in time order", async () => {
-      const time = await client.channels.create({
-        name: id.create(),
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: "float64",
-        index: time.key,
-      });
+      const [time, data] = await createIndexed("float64");
       await client.write(TimeStamp.seconds(1), {
         [time.key]: secondsLinspace(1, 8),
         [data.key]: new Float64Array([1, 2, 3, 4, 5, 6, 7, 8]),
@@ -116,19 +163,18 @@ describe("Client", () => {
       expect(Array.from(series)).toEqual([1, 2, 6, 7]);
     });
     it("should correctly write a single series of data", async () => {
-      const time = await client.channels.create({
-        name: id.create(),
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: "float32",
-        index: time.key,
-      });
+      const [time, data] = await createIndexed();
       const start = TimeStamp.now();
       await client.write(start, time.key, start);
       await client.write(start, data.key, 1);
+    });
+    it("should release control of the channels when a write fails", async () => {
+      const [time, data] = await createIndexed();
+      const start = TimeStamp.now();
+      await expect(
+        client.write(start, [time.key, data.key], [[start]]),
+      ).rejects.toThrow();
+      await client.write(start, { [time.key]: [start], [data.key]: [1] });
     });
     it("should reject a read of a calculation over a virtual channel", async () => {
       const source = await client.channels.create({
@@ -144,34 +190,16 @@ describe("Client", () => {
       });
       const read = client.read(TimeRange.MAX, calc.key);
       await expect(read).rejects.toThrow(UnsupportedError);
-      await expect(read).rejects.toThrow(/cannot open iterator on virtual channel/);
+      await expect(read).rejects.toThrow(
+        `channel "${source.name}": cannot open iterator on virtual channel`,
+      );
     });
   });
   describe("readLatestN", () => {
     it("should correctly read the latest N samples from a single channel", async () => {
-      const time = await client.channels.create({
-        name: id.create(),
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: "float32",
-        index: time.key,
-      });
+      const [time, data] = await createIndexed();
       const start = TimeStamp.now();
-      const timeData = [
-        start,
-        start.add(TimeSpan.seconds(1)),
-        start.add(TimeSpan.seconds(2)),
-        start.add(TimeSpan.seconds(3)),
-        start.add(TimeSpan.seconds(4)),
-        start.add(TimeSpan.seconds(5)),
-        start.add(TimeSpan.seconds(6)),
-        start.add(TimeSpan.seconds(7)),
-        start.add(TimeSpan.seconds(8)),
-        start.add(TimeSpan.seconds(9)),
-      ];
+      const timeData = secondsAfter(start, 10);
       const dataValues = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
       await client.write(start, { [time.key]: timeData, [data.key]: dataValues });
 
@@ -180,34 +208,9 @@ describe("Client", () => {
     });
 
     it("should correctly read the latest N samples from multiple channels", async () => {
-      const time = await client.channels.create({
-        name: id.create(),
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      const data1 = await client.channels.create({
-        name: id.create(),
-        dataType: "float32",
-        index: time.key,
-      });
-      const data2 = await client.channels.create({
-        name: id.create(),
-        dataType: "float32",
-        index: time.key,
-      });
+      const [time, data1, data2] = await createIndexed("float32", 2);
       const start = TimeStamp.now();
-      const timeData = [
-        start,
-        start.add(TimeSpan.seconds(1)),
-        start.add(TimeSpan.seconds(2)),
-        start.add(TimeSpan.seconds(3)),
-        start.add(TimeSpan.seconds(4)),
-        start.add(TimeSpan.seconds(5)),
-        start.add(TimeSpan.seconds(6)),
-        start.add(TimeSpan.seconds(7)),
-        start.add(TimeSpan.seconds(8)),
-        start.add(TimeSpan.seconds(9)),
-      ];
+      const timeData = secondsAfter(start, 10);
       const data1Values = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
       const data2Values = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
       await client.write(start, {
@@ -227,43 +230,70 @@ describe("Client", () => {
     });
 
     it("should return empty series when no data exists", async () => {
-      const time = await client.channels.create({
-        name: id.create(),
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: "float32",
-        index: time.key,
-      });
+      const [, data] = await createIndexed();
 
       const result = await client.readLatest(data.key, 5);
       expect(Array.from(result)).toEqual([]);
     });
 
     it("should correctly handle N larger than available data", async () => {
-      const time = await client.channels.create({
-        name: id.create(),
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: "float32",
-        index: time.key,
-      });
+      const [time, data] = await createIndexed();
       const start = TimeStamp.now();
-      const timeData = [
-        start,
-        start.add(TimeSpan.seconds(1)),
-        start.add(TimeSpan.seconds(2)),
-      ];
+      const timeData = secondsAfter(start, 3);
       const dataValues = [1, 2, 3];
       await client.write(start, { [time.key]: timeData, [data.key]: dataValues });
 
       const result = await client.readLatest(data.key, 10);
       expect(Array.from(result)).toEqual([1, 2, 3]);
+    });
+  });
+
+  describe("untimed keys", () => {
+    const readBodyZ = z.object({ untimed_keys: z.array(z.number()).optional() });
+
+    // untimedKeysOf returns the untimed keys of the read request that read sends.
+    const untimedKeysOf = async (
+      read: () => Promise<unknown>,
+    ): Promise<number[] | undefined> => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch");
+      onTestFinished(() => fetchSpy.mockRestore());
+      await read();
+      const call = fetchSpy.mock.calls.find(
+        ([input]) => typeof input === "string" && input.includes("frame/read"),
+      );
+      const body = call?.[1]?.body;
+      if (!(body instanceof Uint8Array)) throw new Error("no read request");
+      return readBodyZ.parse(JSON.parse(new TextDecoder().decode(body))).untimed_keys;
+    };
+
+    const createTimed = async (): Promise<[channel.Key, channel.Key]> => {
+      const [time, data] = await createIndexed();
+      await client.write(TimeStamp.now(), {
+        [time.key]: [TimeStamp.now()],
+        [data.key]: [1],
+      });
+      return [time.key, data.key];
+    };
+
+    it("should send the key of a single channel read as untimed", async () => {
+      const [, data] = await createTimed();
+      expect(
+        await untimedKeysOf(async () => await client.read(TimeRange.MAX, data)),
+      ).toEqual([data]);
+    });
+
+    it("should send the key of a single channel latest read as untimed", async () => {
+      const [, data] = await createTimed();
+      expect(await untimedKeysOf(async () => await client.readLatest(data, 1))).toEqual(
+        [data],
+      );
+    });
+
+    it("should send no untimed keys for a read of several channels", async () => {
+      const [time, data] = await createTimed();
+      expect(
+        await untimedKeysOf(async () => await client.read(TimeRange.MAX, [time, data])),
+      ).toBeUndefined();
     });
   });
 });

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package streamer streams live telemetry frames to clients, with calculated and
+// downsampled channels.
 package streamer
 
 import (
@@ -39,6 +41,10 @@ const MinKeepAlive = 2 * telem.Second
 type Config struct {
 	// Keys are the channels to stream live samples from.
 	Keys channel.Keys `json:"keys"`
+	// UntimedKeys are the keys among Keys whose samples the streamer needs with no
+	// time. A frame holds the time series of a clock only beside a series of a key
+	// outside them that names the clock.
+	UntimedKeys channel.Keys `json:"untimed_keys"`
 	// SendOpenAck sets whether an empty readiness response is sent once the relay has
 	// applied the streamer's demands.
 	SendOpenAck bool `json:"send_open_ack"`
@@ -47,7 +53,8 @@ type Config struct {
 	// leased to another node. Ignored on the open request; see SendOpenAck.
 	AckRequested bool `json:"ack_requested"`
 	// MissedRequested asks for a response with Missed set after the Core drops frames
-	// because the streamer fell behind. Applied at open; ignored on later requests.
+	// because the streamer fell behind, or after the subject's access changes. Applied
+	// at open; ignored on later requests.
 	MissedRequested bool `json:"missed_requested"`
 	// DownsampleFactor keeps the samples whose alignment is a multiple of n, and drops
 	// a frame left with no samples. Values below 2 keep every sample.
@@ -73,12 +80,26 @@ func (c Config) Validate() error {
 	if c.KeepAlive != 0 {
 		v.GreaterThanEq("keep_alive", c.KeepAlive, MinKeepAlive)
 	}
+	validateUntimed(v, c.Keys, c.UntimedKeys)
 	return v.Error()
+}
+
+// validateUntimed adds an error to v for each key of untimed that keys does not hold.
+func validateUntimed(v *validate.Validator, keys, untimed channel.Keys) {
+	for _, key := range untimed {
+		v.Ternaryf(
+			"untimed_keys",
+			!keys.Contains(key),
+			"channel %d is not requested",
+			key,
+		)
+	}
 }
 
 // Override implements config.Config.
 func (c Config) Override(other Config) Config {
 	c.Keys = override.Slice(c.Keys, other.Keys)
+	c.UntimedKeys = override.Slice(c.UntimedKeys, other.UntimedKeys)
 	c.SendOpenAck = other.SendOpenAck
 	c.MissedRequested = other.MissedRequested
 	c.DownsampleFactor = override.Numeric(c.DownsampleFactor, other.DownsampleFactor)
@@ -91,6 +112,7 @@ func (c Config) Override(other Config) Config {
 func (c Config) distribution() framer.StreamerConfig {
 	return framer.StreamerConfig{
 		Keys:            c.Keys,
+		UntimedKeys:     c.UntimedKeys,
 		SendOpenAck:     &c.SendOpenAck,
 		ExcludeGroups:   c.ExcludeGroups,
 		MissedRequested: &c.MissedRequested,
@@ -99,12 +121,11 @@ func (c Config) distribution() framer.StreamerConfig {
 
 // ServiceConfig is the configuration for opening a new streamer service.
 type ServiceConfig struct {
-	// Calculation is used to update the calculation request manager with the provided
-	// keys.
+	// Calculation updates the calculation request manager with the requested keys.
 	//
 	// [REQUIRED]
 	Calculation *calculation.Service
-	// Channel is used to retrieve channel information.
+	// Channel retrieves channels.
 	//
 	// [REQUIRED]
 	Channel *channel.Service
@@ -205,5 +226,8 @@ func (s *Service) newCalculationUpdaterTransform(
 		channelSvc:      s.cfg.Channel,
 	}
 	ut.Transform = ut.transform
-	return ut, ut.calcManager.Set(ctx, cfg.Keys)
+	if err := ut.calcManager.Set(ctx, cfg.Keys); err != nil {
+		return nil, err
+	}
+	return ut, nil
 }

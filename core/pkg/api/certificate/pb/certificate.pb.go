@@ -37,16 +37,19 @@ const (
 type OrderField int32
 
 const (
-	OrderField_ORDER_FIELD_NAME OrderField = 0
+	OrderField_ORDER_FIELD_UNSPECIFIED OrderField = 0
+	OrderField_ORDER_FIELD_NAME        OrderField = 1
 )
 
 // Enum value maps for OrderField.
 var (
 	OrderField_name = map[int32]string{
-		0: "ORDER_FIELD_NAME",
+		0: "ORDER_FIELD_UNSPECIFIED",
+		1: "ORDER_FIELD_NAME",
 	}
 	OrderField_value = map[string]int32{
-		"ORDER_FIELD_NAME": 0,
+		"ORDER_FIELD_UNSPECIFIED": 0,
+		"ORDER_FIELD_NAME":        1,
 	}
 )
 
@@ -136,7 +139,7 @@ func (x *Cursor) GetName() string {
 // Order is a sort of certificates.
 type Order struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// field is the field to sort by. Records with equal values sort by key.
+	// field is the field to sort by. Records with equal values sort in storage order.
 	Field OrderField `protobuf:"varint,1,opt,name=field,proto3,enum=api.certificate.pb.OrderField" json:"field,omitempty"`
 	// descending sorts from the greatest value to the least.
 	Descending    bool `protobuf:"varint,2,opt,name=descending,proto3" json:"descending,omitempty"`
@@ -178,7 +181,7 @@ func (x *Order) GetField() OrderField {
 	if x != nil {
 		return x.Field
 	}
-	return OrderField_ORDER_FIELD_NAME
+	return OrderField_ORDER_FIELD_UNSPECIFIED
 }
 
 func (x *Order) GetDescending() bool {
@@ -195,7 +198,7 @@ type RetrieveRequest struct {
 	Where *pb.Where `protobuf:"bytes,1,opt,name=where,proto3,oneof" json:"where,omitempty"`
 	// search_term keeps the certificates that match the term, closest match first.
 	SearchTerm string `protobuf:"bytes,2,opt,name=search_term,json=searchTerm,proto3" json:"search_term,omitempty"`
-	// order sorts the certificates. An absent order sorts them by key.
+	// order sorts the certificates. An absent order returns them in no set order.
 	Order *Order `protobuf:"bytes,3,opt,name=order,proto3,oneof" json:"order,omitempty"`
 	// after starts the certificates strictly past this position in their order.
 	After *Cursor `protobuf:"bytes,4,opt,name=after,proto3,oneof" json:"after,omitempty"`
@@ -283,7 +286,10 @@ func (x *RetrieveRequest) GetIncludeUses() bool {
 type RetrieveResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// certificates are the certificates the request selects.
-	Certificates  []*pb.Certificate `protobuf:"bytes,1,rep,name=certificates,proto3" json:"certificates,omitempty"`
+	Certificates []*pb.Certificate `protobuf:"bytes,1,rep,name=certificates,proto3" json:"certificates,omitempty"`
+	// seq is the number of the last commit that the retrieve reads. The response holds
+	// each action batch with a seq at or below it.
+	Seq           uint64 `protobuf:"varint,2,opt,name=seq,proto3" json:"seq,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -325,6 +331,13 @@ func (x *RetrieveResponse) GetCertificates() []*pb.Certificate {
 	return nil
 }
 
+func (x *RetrieveResponse) GetSeq() uint64 {
+	if x != nil {
+		return x.Seq
+	}
+	return 0
+}
+
 var File_core_pkg_api_certificate_pb_certificate_proto protoreflect.FileDescriptor
 
 const file_core_pkg_api_certificate_pb_certificate_proto_rawDesc = "" +
@@ -350,12 +363,14 @@ const file_core_pkg_api_certificate_pb_certificate_proto_rawDesc = "" +
 	"\x06_whereB\b\n" +
 	"\x06_orderB\b\n" +
 	"\x06_afterB\b\n" +
-	"\x06_limit\"[\n" +
+	"\x06_limit\"m\n" +
 	"\x10RetrieveResponse\x12G\n" +
-	"\fcertificates\x18\x01 \x03(\v2#.service.certificate.pb.CertificateR\fcertificates*\"\n" +
+	"\fcertificates\x18\x01 \x03(\v2#.service.certificate.pb.CertificateR\fcertificates\x12\x10\n" +
+	"\x03seq\x18\x02 \x01(\x04R\x03seq*?\n" +
 	"\n" +
-	"OrderField\x12\x14\n" +
-	"\x10ORDER_FIELD_NAME\x10\x00B\xc9\x01\n" +
+	"OrderField\x12\x1b\n" +
+	"\x17ORDER_FIELD_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10ORDER_FIELD_NAME\x10\x01B\xc9\x01\n" +
 	"\x16com.api.certificate.pbB\x10CertificateProtoP\x01Z3github.com/synnaxlabs/synnax/pkg/api/certificate/pb\xa2\x02\x03ACP\xaa\x02\x12Api.Certificate.Pb\xca\x02\x12Api\\Certificate\\Pb\xe2\x02\x1eApi\\Certificate\\Pb\\GPBMetadata\xea\x02\x14Api::Certificate::Pbb\x06proto3"
 
 var (

@@ -121,104 +121,6 @@ func (x *CreateResponse) GetChassis() []*pb.Chassis {
 	return nil
 }
 
-// UpdateRequest writes one field group to the chassis with the given key.
-type UpdateRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	Update        *pb.Update             `protobuf:"bytes,2,opt,name=update,proto3" json:"update,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *UpdateRequest) Reset() {
-	*x = UpdateRequest{}
-	mi := &file_core_pkg_transport_grpc_ni_chassis_chassis_proto_msgTypes[2]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *UpdateRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*UpdateRequest) ProtoMessage() {}
-
-func (x *UpdateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_ni_chassis_chassis_proto_msgTypes[2]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use UpdateRequest.ProtoReflect.Descriptor instead.
-func (*UpdateRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_ni_chassis_chassis_proto_rawDescGZIP(), []int{2}
-}
-
-func (x *UpdateRequest) GetKey() string {
-	if x != nil {
-		return x.Key
-	}
-	return ""
-}
-
-func (x *UpdateRequest) GetUpdate() *pb.Update {
-	if x != nil {
-		return x.Update
-	}
-	return nil
-}
-
-// UpdateResponse carries the chassis as stored after an update.
-type UpdateResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Chassis       *pb.Chassis            `protobuf:"bytes,1,opt,name=chassis,proto3" json:"chassis,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *UpdateResponse) Reset() {
-	*x = UpdateResponse{}
-	mi := &file_core_pkg_transport_grpc_ni_chassis_chassis_proto_msgTypes[3]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *UpdateResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*UpdateResponse) ProtoMessage() {}
-
-func (x *UpdateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_ni_chassis_chassis_proto_msgTypes[3]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use UpdateResponse.ProtoReflect.Descriptor instead.
-func (*UpdateResponse) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_ni_chassis_chassis_proto_rawDescGZIP(), []int{3}
-}
-
-func (x *UpdateResponse) GetChassis() *pb.Chassis {
-	if x != nil {
-		return x.Chassis
-	}
-	return nil
-}
-
 // DispatchRequest applies actions to one chassis.
 type DispatchRequest struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
@@ -233,7 +135,7 @@ type DispatchRequest struct {
 
 func (x *DispatchRequest) Reset() {
 	*x = DispatchRequest{}
-	mi := &file_core_pkg_transport_grpc_ni_chassis_chassis_proto_msgTypes[4]
+	mi := &file_core_pkg_transport_grpc_ni_chassis_chassis_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -245,7 +147,7 @@ func (x *DispatchRequest) String() string {
 func (*DispatchRequest) ProtoMessage() {}
 
 func (x *DispatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_ni_chassis_chassis_proto_msgTypes[4]
+	mi := &file_core_pkg_transport_grpc_ni_chassis_chassis_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -258,7 +160,7 @@ func (x *DispatchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DispatchRequest.ProtoReflect.Descriptor instead.
 func (*DispatchRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_ni_chassis_chassis_proto_rawDescGZIP(), []int{4}
+	return file_core_pkg_transport_grpc_ni_chassis_chassis_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *DispatchRequest) GetKey() string {
@@ -291,7 +193,7 @@ type DeleteRequest struct {
 
 func (x *DeleteRequest) Reset() {
 	*x = DeleteRequest{}
-	mi := &file_core_pkg_transport_grpc_ni_chassis_chassis_proto_msgTypes[5]
+	mi := &file_core_pkg_transport_grpc_ni_chassis_chassis_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -303,7 +205,7 @@ func (x *DeleteRequest) String() string {
 func (*DeleteRequest) ProtoMessage() {}
 
 func (x *DeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_ni_chassis_chassis_proto_msgTypes[5]
+	mi := &file_core_pkg_transport_grpc_ni_chassis_chassis_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -316,7 +218,7 @@ func (x *DeleteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRequest.ProtoReflect.Descriptor instead.
 func (*DeleteRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_ni_chassis_chassis_proto_rawDescGZIP(), []int{5}
+	return file_core_pkg_transport_grpc_ni_chassis_chassis_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *DeleteRequest) GetKeys() []string {
@@ -334,12 +236,7 @@ const file_core_pkg_transport_grpc_ni_chassis_chassis_proto_rawDesc = "" +
 	"\rCreateRequest\x128\n" +
 	"\achassis\x18\x01 \x03(\v2\x1e.service.ni_chassis.pb.ChassisR\achassis\"J\n" +
 	"\x0eCreateResponse\x128\n" +
-	"\achassis\x18\x01 \x03(\v2\x1e.service.ni_chassis.pb.ChassisR\achassis\"X\n" +
-	"\rUpdateRequest\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x125\n" +
-	"\x06update\x18\x02 \x01(\v2\x1d.service.ni_chassis.pb.UpdateR\x06update\"J\n" +
-	"\x0eUpdateResponse\x128\n" +
-	"\achassis\x18\x01 \x01(\v2\x1e.service.ni_chassis.pb.ChassisR\achassis\"`\n" +
+	"\achassis\x18\x01 \x03(\v2\x1e.service.ni_chassis.pb.ChassisR\achassis\"`\n" +
 	"\x0fDispatchRequest\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12!\n" +
 	"\fdispatch_key\x18\x02 \x01(\tR\vdispatchKey\x12\x18\n" +
@@ -349,9 +246,7 @@ const file_core_pkg_transport_grpc_ni_chassis_chassis_proto_rawDesc = "" +
 	"\x16NIChassisCreateService\x12G\n" +
 	"\x04Exec\x12\x1e.grpc.ni_chassis.CreateRequest\x1a\x1f.grpc.ni_chassis.CreateResponse2k\n" +
 	"\x18NIChassisRetrieveService\x12O\n" +
-	"\x04Exec\x12\".api.ni_chassis.pb.RetrieveRequest\x1a#.api.ni_chassis.pb.RetrieveResponse2a\n" +
-	"\x16NIChassisUpdateService\x12G\n" +
-	"\x04Exec\x12\x1e.grpc.ni_chassis.UpdateRequest\x1a\x1f.grpc.ni_chassis.UpdateResponse2\\\n" +
+	"\x04Exec\x12\".api.ni_chassis.pb.RetrieveRequest\x1a#.api.ni_chassis.pb.RetrieveResponse2\\\n" +
 	"\x18NIChassisDispatchService\x12@\n" +
 	"\x04Exec\x12 .grpc.ni_chassis.DispatchRequest\x1a\x16.google.protobuf.Empty2X\n" +
 	"\x16NIChassisDeleteService\x12>\n" +
@@ -370,40 +265,33 @@ func file_core_pkg_transport_grpc_ni_chassis_chassis_proto_rawDescGZIP() []byte 
 	return file_core_pkg_transport_grpc_ni_chassis_chassis_proto_rawDescData
 }
 
-var file_core_pkg_transport_grpc_ni_chassis_chassis_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_core_pkg_transport_grpc_ni_chassis_chassis_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_core_pkg_transport_grpc_ni_chassis_chassis_proto_goTypes = []any{
 	(*CreateRequest)(nil),        // 0: grpc.ni_chassis.CreateRequest
 	(*CreateResponse)(nil),       // 1: grpc.ni_chassis.CreateResponse
-	(*UpdateRequest)(nil),        // 2: grpc.ni_chassis.UpdateRequest
-	(*UpdateResponse)(nil),       // 3: grpc.ni_chassis.UpdateResponse
-	(*DispatchRequest)(nil),      // 4: grpc.ni_chassis.DispatchRequest
-	(*DeleteRequest)(nil),        // 5: grpc.ni_chassis.DeleteRequest
-	(*pb.Chassis)(nil),           // 6: service.ni_chassis.pb.Chassis
-	(*pb.Update)(nil),            // 7: service.ni_chassis.pb.Update
-	(*pb1.RetrieveRequest)(nil),  // 8: api.ni_chassis.pb.RetrieveRequest
-	(*pb1.RetrieveResponse)(nil), // 9: api.ni_chassis.pb.RetrieveResponse
-	(*emptypb.Empty)(nil),        // 10: google.protobuf.Empty
+	(*DispatchRequest)(nil),      // 2: grpc.ni_chassis.DispatchRequest
+	(*DeleteRequest)(nil),        // 3: grpc.ni_chassis.DeleteRequest
+	(*pb.Chassis)(nil),           // 4: service.ni_chassis.pb.Chassis
+	(*pb1.RetrieveRequest)(nil),  // 5: api.ni_chassis.pb.RetrieveRequest
+	(*pb1.RetrieveResponse)(nil), // 6: api.ni_chassis.pb.RetrieveResponse
+	(*emptypb.Empty)(nil),        // 7: google.protobuf.Empty
 }
 var file_core_pkg_transport_grpc_ni_chassis_chassis_proto_depIdxs = []int32{
-	6,  // 0: grpc.ni_chassis.CreateRequest.chassis:type_name -> service.ni_chassis.pb.Chassis
-	6,  // 1: grpc.ni_chassis.CreateResponse.chassis:type_name -> service.ni_chassis.pb.Chassis
-	7,  // 2: grpc.ni_chassis.UpdateRequest.update:type_name -> service.ni_chassis.pb.Update
-	6,  // 3: grpc.ni_chassis.UpdateResponse.chassis:type_name -> service.ni_chassis.pb.Chassis
-	0,  // 4: grpc.ni_chassis.NIChassisCreateService.Exec:input_type -> grpc.ni_chassis.CreateRequest
-	8,  // 5: grpc.ni_chassis.NIChassisRetrieveService.Exec:input_type -> api.ni_chassis.pb.RetrieveRequest
-	2,  // 6: grpc.ni_chassis.NIChassisUpdateService.Exec:input_type -> grpc.ni_chassis.UpdateRequest
-	4,  // 7: grpc.ni_chassis.NIChassisDispatchService.Exec:input_type -> grpc.ni_chassis.DispatchRequest
-	5,  // 8: grpc.ni_chassis.NIChassisDeleteService.Exec:input_type -> grpc.ni_chassis.DeleteRequest
-	1,  // 9: grpc.ni_chassis.NIChassisCreateService.Exec:output_type -> grpc.ni_chassis.CreateResponse
-	9,  // 10: grpc.ni_chassis.NIChassisRetrieveService.Exec:output_type -> api.ni_chassis.pb.RetrieveResponse
-	3,  // 11: grpc.ni_chassis.NIChassisUpdateService.Exec:output_type -> grpc.ni_chassis.UpdateResponse
-	10, // 12: grpc.ni_chassis.NIChassisDispatchService.Exec:output_type -> google.protobuf.Empty
-	10, // 13: grpc.ni_chassis.NIChassisDeleteService.Exec:output_type -> google.protobuf.Empty
-	9,  // [9:14] is the sub-list for method output_type
-	4,  // [4:9] is the sub-list for method input_type
-	4,  // [4:4] is the sub-list for extension type_name
-	4,  // [4:4] is the sub-list for extension extendee
-	0,  // [0:4] is the sub-list for field type_name
+	4, // 0: grpc.ni_chassis.CreateRequest.chassis:type_name -> service.ni_chassis.pb.Chassis
+	4, // 1: grpc.ni_chassis.CreateResponse.chassis:type_name -> service.ni_chassis.pb.Chassis
+	0, // 2: grpc.ni_chassis.NIChassisCreateService.Exec:input_type -> grpc.ni_chassis.CreateRequest
+	5, // 3: grpc.ni_chassis.NIChassisRetrieveService.Exec:input_type -> api.ni_chassis.pb.RetrieveRequest
+	2, // 4: grpc.ni_chassis.NIChassisDispatchService.Exec:input_type -> grpc.ni_chassis.DispatchRequest
+	3, // 5: grpc.ni_chassis.NIChassisDeleteService.Exec:input_type -> grpc.ni_chassis.DeleteRequest
+	1, // 6: grpc.ni_chassis.NIChassisCreateService.Exec:output_type -> grpc.ni_chassis.CreateResponse
+	6, // 7: grpc.ni_chassis.NIChassisRetrieveService.Exec:output_type -> api.ni_chassis.pb.RetrieveResponse
+	7, // 8: grpc.ni_chassis.NIChassisDispatchService.Exec:output_type -> google.protobuf.Empty
+	7, // 9: grpc.ni_chassis.NIChassisDeleteService.Exec:output_type -> google.protobuf.Empty
+	6, // [6:10] is the sub-list for method output_type
+	2, // [2:6] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_transport_grpc_ni_chassis_chassis_proto_init() }
@@ -417,9 +305,9 @@ func file_core_pkg_transport_grpc_ni_chassis_chassis_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_transport_grpc_ni_chassis_chassis_proto_rawDesc), len(file_core_pkg_transport_grpc_ni_chassis_chassis_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   4,
 			NumExtensions: 0,
-			NumServices:   5,
+			NumServices:   4,
 		},
 		GoTypes:           file_core_pkg_transport_grpc_ni_chassis_chassis_proto_goTypes,
 		DependencyIndexes: file_core_pkg_transport_grpc_ni_chassis_chassis_proto_depIdxs,

@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package migrate moves the metadata of a channel from an older format version to the
+// current one when Cesium opens it.
 package migrate
 
 import (
-	"fmt"
-
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/x/io/fs"
 )
@@ -37,9 +37,6 @@ func migrations() []migration {
 
 func migrateV0toV1(state DBState) DBState {
 	state.Channel.Version = channel.Version1
-	if state.Channel.Name == "" {
-		state.Channel.Name = fmt.Sprintf("Unknown %v", state.Channel.Key)
-	}
 	return state
 }
 

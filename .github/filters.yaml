@@ -32,6 +32,7 @@ cpp: &cpp
   - .clang-format
   - .clang-format-ignore
   - .clang-tidy
+  - .github/actions/setup-uv/**
   - .github/scripts/apt_install.sh
   - .github/workflows/test.cpp.yaml
   - BUILD.bazel
@@ -49,6 +50,7 @@ go: &go
   - scripts/check_go_generate.sh
 
 py: &py
+  - .github/actions/setup-uv/**
   - .github/workflows/test.py.yaml
   - .python-version
   - pyproject.toml
@@ -158,6 +160,8 @@ oracle_language:
 x_ts: &x_ts
   - *ts
   - x/ts/**
+  # The data type specs read the widening vectors that x_py shares.
+  - x/testdata/telem/**
 
 alamos_ts: &alamos_ts
   - *ts
@@ -186,9 +190,12 @@ client_ts: &client_ts
   - *ts
   - *x_ts
   - client/ts/**
-  # The client's filter and orphan specs read the Core's shared vectors.
+  # The client's filter, orphan, and path specs read the Core's shared vectors.
   - core/testdata/filter/**
   - core/testdata/orphans/**
+  - core/testdata/paths/**
+  # The codec specs read the golden frames that all four codecs share.
+  - core/testdata/framecodec/**
 
 pluto: &pluto
   - *alamos_ts
@@ -220,6 +227,10 @@ console: &console
   # The data type and route specs read the Core's shared tables.
   - core/pkg/service/icd/testdata/data_types.json
   - core/pkg/service/icd/testdata/routes.json
+
+desktop_shell:
+  - *console
+  - .github/scripts/apt_install.sh
 
 site_common: &site_common
   - *lyra
@@ -280,6 +291,8 @@ alamos_py: &alamos_py
 x_py: &x_py
   - *py
   - x/py/**
+  # The data type tests read the widening vectors that x_ts shares.
+  - x/testdata/telem/**
 
 freighter_py: &freighter_py
   - *alamos_py
@@ -293,6 +306,22 @@ client_py: &client_py
   - *py
   - *x_py
   - client/py/**
+  # The codec tests read the golden frames that all four codecs share.
+  - core/testdata/framecodec/**
+
+dead_code_go:
+  - *core
+  - *freighter_integration
+  - *oracle
+  - .github/actions/setup-uv/**
+  - .github/dead-code-go.json
+  - scripts/check_dead_code_go.py
+
+dead_code_py:
+  - "**/*.py"
+  - .github/actions/setup-uv/**
+  - .github/dead-code-py.json
+  - pyproject.toml
 
 exports_go:
   - *core
@@ -304,6 +333,7 @@ exports_go:
 exports_py:
   - *client_py
   - *py
+  - .github/exports-py.json
   - integration/**
   - scripts/check_exports_py.py
 
@@ -354,6 +384,8 @@ client_cpp: &client_cpp
   - core/**/*.proto
   - core/**/BUILD.bazel
   - vendor/wasmtime/**
+  # The codec tests read the golden frames that all four codecs share.
+  - core/testdata/framecodec/**
 
 driver: &driver
   - *arc_cpp
@@ -361,8 +393,11 @@ driver: &driver
   - *cpp
   - *freighter_cpp
   - *x_cpp
+  - core/pkg/service/bus/testdata/task/**
   - core/pkg/service/icd/testdata/decode/**
   - core/pkg/service/icd/testdata/encode/**
+  - core/pkg/service/icd/testdata/fixtures/**
+  - core/pkg/service/icd/testdata/task/**
   - driver/**
   - vendor/**
 
@@ -443,6 +478,7 @@ oracle_check:
   - .clang-format
   - .clang-format-ignore
   - .github/actions/setup-pnpm/**
+  - .github/actions/setup-uv/**
   - .github/workflows/check.oracle.yaml
   - .prettierignore
   - .prettierrc
@@ -465,6 +501,8 @@ protobuf:
 
 ci_scripts:
   - *py
+  - .agents/skills/**
+  - .github/agents/**
   - .github/scripts/**
   - .github/workflows/**
   - deploy/preview/**
@@ -478,6 +516,7 @@ scripts:
 
 suppressions_py:
   - "**/*.py"
+  - .github/actions/setup-uv/**
 
 runners:
   - *py
@@ -518,6 +557,11 @@ integration:
   - .github/workflows/test.integration.yaml
   - integration/**
 
+cpp_bench:
+  - *driver
+  - .github/scripts/compare_cpp_bench.py
+  - .github/workflows/bench.cpp.yaml
+
 core_image:
   - *arc_cpp
   - *client_cpp
@@ -527,10 +571,12 @@ core_image:
   - *core
   - *driver
   - *pluto
+  - .github/scripts/docker_source_tag.sh
   - .github/workflows/build.docker.yaml
 
 freighter_image:
   - *freighter_integration
   - *freighter_py
   - *freighter_ts
+  - .github/scripts/docker_source_tag.sh
   - .github/workflows/build.docker.yaml

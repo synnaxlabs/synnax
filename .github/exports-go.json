@@ -11,110 +11,6 @@
   ],
   "pending": [
     {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/icd/codec",
-      "name": "TextEncoder",
-      "caller": "sy-6979-text-binary-writes"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/icd/codec",
-      "name": "NewTextEncoder",
-      "caller": "sy-6979-text-binary-writes"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/icd/codec",
-      "receiver": "TextEncoder",
-      "name": "Encode",
-      "caller": "sy-6979-text-binary-writes"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/icd/codec",
-      "receiver": "TextEncoder",
-      "name": "Check",
-      "caller": "sy-6979-text-binary-writes"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/icd/codec",
-      "receiver": "TextEncoder",
-      "name": "HasDefault",
-      "caller": "sy-6979-text-binary-writes"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/icd/codec",
-      "name": "BinaryEncoder",
-      "caller": "sy-6979-text-binary-writes"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/icd/codec",
-      "name": "NewBinaryEncoder",
-      "caller": "sy-6979-text-binary-writes"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/icd/codec",
-      "receiver": "BinaryEncoder",
-      "name": "Encode",
-      "caller": "sy-6979-text-binary-writes"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/icd/codec",
-      "receiver": "BinaryEncoder",
-      "name": "Check",
-      "caller": "sy-6979-text-binary-writes"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/icd/codec",
-      "receiver": "BinaryEncoder",
-      "name": "Ready",
-      "caller": "sy-6979-text-binary-writes"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium",
-      "name": "ErrChannelNotFound",
-      "caller": "sy-6397-move-cesium-sessions-to-the-framer-and-fix-channel"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium",
-      "name": "Writer",
-      "caller": "sy-6397-move-cesium-sessions-to-the-framer-and-fix-channel"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium",
-      "name": "Iterator",
-      "caller": "sy-6397-move-cesium-sessions-to-the-framer-and-fix-channel"
-    },
-    {
-      "module": "x/go",
-      "package": "github.com/synnaxlabs/x/io/fs/testutil/crash",
-      "name": "Writeback",
-      "caller": "https://linear.app/synnax/issue/SY-6385"
-    },
-    {
-      "module": "gorp",
-      "package": "github.com/synnaxlabs/gorp",
-      "receiver": "UniqueIndex",
-      "name": "Holder",
-      "caller": "https://github.com/synnaxlabs/synnax/pull/8019"
-    },
-    {
-      "module": "gorp",
-      "package": "github.com/synnaxlabs/gorp",
-      "receiver": "UniqueIndex",
-      "name": "FilterFunc",
-      "caller": "https://github.com/synnaxlabs/synnax/pull/8019"
-    },
-    {
       "module": "arc/go",
       "package": "github.com/synnaxlabs/arc/join",
       "name": "Config",
@@ -179,53 +75,84 @@
       "caller": "https://linear.app/synnax/issue/SY-6396"
     },
     {
-      "module": "x/go",
-      "package": "github.com/synnaxlabs/x/query",
-      "name": "NotFound",
-      "caller": "sy-6599-name-every-path-describe-and-refuse-ambiguous-names"
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/log",
+      "name": "Check",
+      "caller": "sy-6575-18i-version0-check"
     },
     {
-      "module": "gorp",
-      "package": "github.com/synnaxlabs/gorp",
-      "name": "ReferenceID",
-      "caller": "https://linear.app/synnax/issue/SY-6526"
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/log",
+      "name": "Cut",
+      "caller": "sy-6568-18b-tombstones"
     },
     {
-      "module": "gorp",
-      "package": "github.com/synnaxlabs/gorp",
-      "name": "ReferenceInfo",
-      "caller": "https://linear.app/synnax/issue/SY-6526"
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/log",
+      "name": "Pointer",
+      "caller": "sy-6571-18e1-replace-state"
     },
     {
-      "module": "gorp",
-      "package": "github.com/synnaxlabs/gorp",
-      "receiver": "DB",
-      "name": "References",
-      "caller": "https://linear.app/synnax/issue/SY-6526"
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/log",
+      "name": "Replace",
+      "caller": "sy-6571-18e1-replace-state"
     },
     {
-      "module": "gorp",
-      "package": "github.com/synnaxlabs/gorp",
-      "name": "RetargetOnly",
-      "caller": "https://linear.app/synnax/issue/SY-6526"
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/log",
+      "name": "Tombstone",
+      "caller": "sy-6568-18b-tombstones"
     },
     {
-      "module": "x/go",
-      "package": "github.com/synnaxlabs/x/pb",
-      "name": "Enum",
-      "caller": "sy-5127-labjack-device-pb"
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/place",
+      "name": "Check",
+      "caller": "sy-6575-18i-version0-check"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/place",
+      "name": "Part",
+      "caller": "sy-6569-18c-parts"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/segment",
+      "name": "BlockSize",
+      "caller": "sy-6568-18b-tombstones"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/segment",
+      "name": "VariableTrailer",
+      "caller": "sy-6568-18b-tombstones"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/state",
+      "receiver": "State",
+      "name": "Err",
+      "caller": "sy-6571-18e2-compactor"
     },
     {
       "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/tls",
-      "name": "Validate",
-      "caller": "https://github.com/synnaxlabs/synnax/pull/7582"
+      "package": "github.com/synnaxlabs/synnax/pkg/service/http",
+      "receiver": "Service",
+      "name": "DeviceMigration",
+      "caller": "sy-5127-device-migration-cut"
     },
     {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/tls",
-      "name": "Certificates",
-      "caller": "https://github.com/synnaxlabs/synnax/pull/7582"
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/analyzers/wrapverb",
+      "name": "Analyzer",
+      "caller": "golangci-lint custom build (.custom-gcl.yaml)"
+    },
+    {
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/math",
+      "name": "ErrOverflow",
+      "caller": "sy-5707-g115-codecs"
     }
   ]
 }

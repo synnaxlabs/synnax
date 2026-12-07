@@ -35,9 +35,9 @@ TEST_F(PtyTest, AppliesTheLineSettings) {
     auto p = this->props();
     p.baud_rate = 19200;
     p.data_bits = 7;
-    p.parity = synnax::serial::PARITY_ODD_;
-    p.stop_bits = synnax::serial::STOP_BITS_TWO;
-    p.flow_control = synnax::serial::FLOW_CONTROL_HARDWARE;
+    p.parity = synnax::serial::port::PARITY_ODD_;
+    p.stop_bits = synnax::serial::port::STOP_BITS_TWO;
+    p.flow_control = synnax::serial::port::FLOW_CONTROL_HARDWARE;
     const auto port = ASSERT_NIL_P(Port::open(p));
     const auto tio = this->termios();
     EXPECT_EQ(cfgetospeed(&tio), static_cast<speed_t>(B19200));
@@ -53,7 +53,7 @@ TEST_F(PtyTest, AppliesTheLineSettings) {
 TEST_F(PtyTest, AppliesSoftwareFlowControlAndNoParity) {
     auto p = this->props();
     p.baud_rate = 115200;
-    p.flow_control = synnax::serial::FLOW_CONTROL_SOFTWARE;
+    p.flow_control = synnax::serial::port::FLOW_CONTROL_SOFTWARE;
     const auto port = ASSERT_NIL_P(Port::open(p));
     const auto tio = this->termios();
     EXPECT_EQ(cfgetospeed(&tio), static_cast<speed_t>(B115200));

@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/query"
 )
 
@@ -44,7 +45,7 @@ func NewCounter(
 		}
 		return nil, err
 	}
-	c.value.Store(int64(binary.LittleEndian.Uint64(b)))
+	c.value.Store(xmath.Reinterpret[int64](binary.LittleEndian.Uint64(b)))
 	if err := closer.Close(); err != nil {
 		return nil, err
 	}
@@ -62,7 +63,7 @@ func (c *AtomicInt64Counter) Add(ctx context.Context, delta int64) (int64, error
 	defer c.mu.Unlock()
 	next := c.value.Load() + delta
 	var buf [8]byte
-	binary.LittleEndian.PutUint64(buf[:], uint64(next))
+	binary.LittleEndian.PutUint64(buf[:], xmath.Reinterpret[uint64](next))
 	if err := c.db.Set(ctx, c.key, buf[:]); err != nil {
 		return 0, err
 	}

@@ -60,8 +60,9 @@ found_devices(const std::vector<Device> &scanned, const ChassisKey &chassis_key)
             synnax::ni::device::Device{
                 .rack = dev.rack,
                 .name = dev.name,
-                .serial = serial(dev).value_or(""),
+                .serial = serial(dev),
                 .resource_name = dev.resource_name,
+                .alias = dev.alias,
                 .model = dev.model,
                 .hardware = dev.hardware,
             }
@@ -88,6 +89,10 @@ Resources::Resources(
 ):
     chassis(std::move(chassis), rack, SCAN_LOG_PREFIX),
     devices(std::move(devices), rack, SCAN_LOG_PREFIX) {}
+
+x::errors::Error Resources::load() {
+    return this->devices.load();
+}
 
 x::errors::Error Resources::sync(const std::vector<Device> &scanned) {
     // A failed chassis sync can leave a chassis without a key, which would detach its

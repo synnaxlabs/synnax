@@ -77,7 +77,7 @@ declare -A BUILD_STEP=(
 )
 declare -A TOOLCHAIN=(
     [driver]="bazel-contrib/setup-bazel"
-    [console]="pnpm/setup"
+    [console]="pnpm/setup actions/setup-node"
     [core]="actions/setup-go"
 )
 WORKFLOW=.github/workflows/build.synnax.yaml

@@ -85,11 +85,14 @@ WriteTarget union on type extends BaseWriteTarget {
         message  icd.WriteMessage {
             @doc value """
                 is the message the target publishes. A command on any bound channel
-                publishes one document.
+                publishes one payload.
             """
         }
 
-        @doc value "publishes the JSON documents of one ICD message to one topic."
+        @doc value """
+            publishes the JSON, text, or binary payloads of one ICD message to one
+            topic.
+        """
     }
     sparkplug {
         group     string = "" {

@@ -7,7 +7,9 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import functools
 import ssl
+import warnings
 from collections.abc import Sequence
 from typing import Any
 
@@ -20,12 +22,15 @@ from freighter import (
     URL,
     AsyncMiddleware,
     AsyncWebsocketClient,
+    Context,
     Empty,
     FileTransport,
     HTTPClient,
     KeepAlive,
     Middleware,
+    Next,
     UnaryClient,
+    Unreachable,
     WebsocketClient,
     async_instrumentation_middleware,
     instrumentation_middleware,
@@ -33,6 +38,7 @@ from freighter import (
 from synnax.telem import CrudeTimeSpan, Size, TimeSpan
 from x.codec import JSONCodec
 from x.exceptions import Registry
+from x.net import host_port
 
 # A Core that sends no keep-alives gets WebSocket pings in their place. The timeout is
 # long because websockets stops reading pongs while a paused reader's queue is full.
@@ -40,6 +46,45 @@ _PING_INTERVAL = 30
 _PING_TIMEOUT = 180
 # The shortest keep-alive interval that the Core accepts.
 _MIN_KEEP_ALIVE = TimeSpan.SECOND
+# The first OpenSSL release that offers the hybrid X25519MLKEM768 key exchange group.
+_MIN_POST_QUANTUM_OPENSSL = (3, 5)
+
+
+class PostQuantumTLSWarning(UserWarning):
+    """Warns that the OpenSSL of this Python build cannot use post-quantum key exchange
+    with the Core."""
+
+
+# The cache warns once per process. The default warning filter cannot, because a
+# change to the warning filters clears its record of the warnings it showed.
+@functools.cache
+def _warn_post_quantum(openssl_version: tuple[int, ...]) -> None:
+    if openssl_version[:2] >= _MIN_POST_QUANTUM_OPENSSL:
+        return
+    found = ".".join(str(v) for v in openssl_version[:3])
+    warnings.warn(
+        "Post-quantum key exchange with the Core is not available. This Python "
+        f"links OpenSSL {found}, and the X25519MLKEM768 key exchange needs OpenSSL "
+        "3.5 or later, so the connection uses only classical key exchange. Use a "
+        "Python build that links OpenSSL 3.5 or later, such as python.org Python "
+        "3.13.16+ or 3.14.6+.",
+        PostQuantumTLSWarning,
+        stacklevel=1,
+    )
+
+
+def _unreachable_middleware(url: URL) -> Middleware:
+    """Names the Core in each Unreachable that a unary request raises, ahead of the
+    cause."""
+    prefix = f"Cannot reach Core at {host_port(url.host, url.port)}"
+
+    def middleware(ctx: Context, next_: Next) -> Context:
+        try:
+            return next_(ctx)
+        except Unreachable as e:
+            raise Unreachable(target=e.target, message=f"{prefix}: {e}") from e
+
+    return middleware
 
 
 class Transport:
@@ -62,6 +107,7 @@ class Transport:
         keep_alive_timeout: CrudeTimeSpan | None = None,
         max_retries: int = 3,
         ca_cert: str | None = None,
+        openssl_version: tuple[int, ...] = ssl.OPENSSL_VERSION_INFO,
     ) -> None:
         """
         :param registry: Decodes the errors that the Core returns.
@@ -81,6 +127,10 @@ class Transport:
             number is seconds.
         :param ca_cert: The path to a PEM file of CA certificates that sign the Core's
             certificate.
+        :param openssl_version: The version of the OpenSSL that Python links. When
+            secure is True and the version is before 3.5, the client warns once per
+            process with a PostQuantumTLSWarning, because it cannot use post-quantum
+            key exchange.
         :raises ValueError: If ca_cert is set and secure is False, if keep_alive is
             under one second but not zero, or if keep_alive_timeout is not longer than a
             nonzero keep_alive.
@@ -103,6 +153,8 @@ class Transport:
             ssl_context = ssl.create_default_context(cafile=ca_cert)
         elif secure:
             ssl_context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        if secure:
+            _warn_post_quantum(openssl_version)
         self.url = url.child("/api/v1/")
         codec = JSONCodec()
         max_message_size = int(Size.MB * 5)
@@ -140,6 +192,7 @@ class Transport:
         )
         self.unary = http
         self.file_transport = http
+        self.unary.use(_unreachable_middleware(url))
         self.use(instrumentation_middleware(instrumentation))
         self.use_async(async_instrumentation_middleware(instrumentation))
 

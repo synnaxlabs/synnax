@@ -1,5 +1,23 @@
 {
-  "description": "Numbers convert to their channels, with scaling and enum labels.",
+  "description": "Numbers convert to their channels, with scaling and words.",
+  "enumerations": [
+    {
+      "key": "00000000-0000-4000-8000-000000000101",
+      "name": "Level",
+      "entries": [
+        {
+          "key": "low",
+          "value": 1,
+          "name": "Low"
+        },
+        {
+          "key": "high",
+          "value": 2,
+          "name": "High"
+        }
+      ]
+    }
+  ],
   "messages": [
     {
       "name": "reading",
@@ -50,16 +68,19 @@
             "units": "",
             "pointer": "/level",
             "type": "float",
-            "enum_values": [
-              {
-                "label": "LOW",
-                "value": 1
-              },
-              {
-                "label": "HIGH",
-                "value": 2
-              }
-            ]
+            "states": {
+              "enumeration": "00000000-0000-4000-8000-000000000101",
+              "words": [
+                {
+                  "text": "LOW",
+                  "entry": "low"
+                },
+                {
+                  "text": "HIGH",
+                  "entry": "high"
+                }
+              ]
+            }
           },
           {
             "key": "00000000-0000-4000-8000-000000000006",

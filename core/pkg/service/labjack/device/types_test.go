@@ -37,13 +37,13 @@ var _ = Describe("Device", func() {
 			AnalogInput: map[device.T7AnalogInputPort]channel.Key{
 				device.T7AnalogInputPortAin48: 3,
 			},
-			AnalogOutput: map[device.AnalogOutputPort]device.CommandStatePair{
+			AnalogOutput: map[device.AnalogOutputPort]channel.CommandStatePair{
 				device.AnalogOutputPortDac0: {Command: 4, State: new(channel.Key(5))},
 			},
 			DigitalInput: map[device.T7DigitalPort]channel.Key{
 				device.T7DigitalPortDio0: 6,
 			},
-			DigitalOutput: map[device.T7DigitalPort]device.CommandStatePair{
+			DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
 				device.T7DigitalPortDio1: {Command: 7, State: new(channel.Key(8))},
 			},
 		}},
@@ -92,7 +92,7 @@ var _ = Describe("Device", func() {
 		}), "ports"),
 		Entry("with a command channel of zero", with(func(d *device.Device) {
 			d.Ports = device.Ports{Variant: device.T7Ports{
-				DigitalOutput: map[device.T7DigitalPort]device.CommandStatePair{
+				DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
 					device.T7DigitalPortDio1: {},
 				},
 			}}

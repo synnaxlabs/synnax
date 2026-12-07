@@ -8,8 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { color, type group } from "@synnaxlabs/client";
-import { array, color as xcolor, deep, verbs } from "@synnaxlabs/x";
-import { generateKeyBetween } from "fractional-indexing";
+import { array, color as xcolor, deep, fractional, verbs } from "@synnaxlabs/x";
 import z from "zod";
 
 import { color as aetherColor } from "@/color/aether";
@@ -160,7 +159,7 @@ export const { useUpdate: useCreate } = Flux.createUpdate<color.New, color.Named
       .at(-1);
     return await client.colors.create({
       ...data,
-      position: generateKeyBetween(last?.position ?? null, null),
+      position: fractional.keyBetween(last?.position ?? null, null),
     });
   },
 });

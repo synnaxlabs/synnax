@@ -52,7 +52,7 @@ var _ = Describe("Properties", func() {
 				LocalPort:    5032,
 			}, "local_address", "must be an IP address"),
 			Entry("port 0 with no remote", udp.Properties{LocalAddress: "127.0.0.1"},
-				"local_port", "required when the device has no remote"),
+				"local_port", "is required when the device has no remote"),
 		)
 	})
 })

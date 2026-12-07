@@ -18,13 +18,9 @@ class Voltage(Analog):
     Voltage channel type for NI analog write/output tasks.
 
     Note: This is the output variant without terminal_config support.
-
-    Base kwargs:
-        port (int): Physical port number
-        min_val (float): Minimum voltage value
-        max_val (float): Maximum voltage value
-        custom_scale (str): "none", "Linear", "Map", "Table"
     """
+
+    chan_type = "Voltage"
 
     def __init__(
         self,
@@ -34,10 +30,4 @@ class Voltage(Analog):
         **kwargs: Unpack[OutputOptions],
     ) -> None:
         """Initialize voltage output channel with configuration."""
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Voltage",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)

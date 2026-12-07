@@ -21,7 +21,7 @@
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/bench/alloc.h"
 #include "x/cpp/errors/errors.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -85,13 +85,13 @@ can(const std::uint32_t id,
 }
 
 /// @brief returns a message named name whose field kind, at byte 0, holds value.
-BinaryMessage tagged(const std::string &name, const std::int32_t value) {
+BinaryMessage tagged(const std::string &name, const std::uint64_t value) {
     auto m = identified(name, std::nullopt);
     const auto kind = field<icd::UnsignedBinaryField>("kind", 0, 8);
     m.payload.fields.emplace_back(kind);
     icd::FieldIdentifier id;
     id.field = kind.key;
-    id.value = value;
+    id.value = icd::UnsignedRawValue{.value = value};
     m.payload.identifier = id;
     return m;
 }

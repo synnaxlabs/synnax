@@ -935,11 +935,14 @@ var _ = Describe("Retrieve", func() {
 		})
 	})
 	Describe("Failing filter", func() {
-		failing := gorp.Match[int32](func(_ gorp.Context, e *entry) (bool, error) {
-			if e.ID == entries[1].ID {
-				return false, query.ErrNotFound
-			}
-			return true, nil
+		var failing gorp.Filter[int32, entry]
+		BeforeEach(func() {
+			failing = gorp.Match[int32](func(_ gorp.Context, e *entry) (bool, error) {
+				if e.ID == entries[1].ID {
+					return false, query.ErrNotFound
+				}
+				return true, nil
+			})
 		})
 		keys := func() gorp.Filter[int32, entry] {
 			return gorp.MatchKeys[int32, entry](
@@ -1021,9 +1024,13 @@ var _ = Describe("Retrieve", func() {
 
 		Context("WherePrefix", func() {
 			var (
+				r1 prefixEntry
+				r2 prefixEntry
+			)
+			BeforeEach(func() {
 				r1 = prefixEntry{ID: 123, Data: "data"}
 				r2 = prefixEntry{ID: 456, Data: "data"}
-			)
+			})
 			BeforeEach(func(ctx SpecContext) {
 				Expect(gorp.NewCreate[string, prefixEntry]().
 					Entry(&r1).

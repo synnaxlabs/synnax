@@ -11,27 +11,14 @@ import "schemas/synnax/versions/channel/v1"
 import "schemas/synnax/versions/rack/v3"
 import "schemas/synnax/versions/secret/v1"
 import "schemas/synnax/versions/status/v2"
+import "schemas/synnax/versions/tls/v0"
 import "schemas/x/versions/http/v0"
+import "schemas/x/versions/net/v0"
+import "schemas/x/versions/payload/v0"
 import "schemas/x/versions/telem/v0"
 
 Key = uuid {
     @doc value "uniquely identifies an HTTP server."
-}
-
-Scheme union on type {
-    https {
-        certificate_validation_disabled bool = false {
-            @doc value "is true when the Driver accepts any server certificate."
-        }
-
-        @doc value "sends requests over TLS."
-    }
-    http {
-        @doc value "sends requests in plain text."
-    }
-
-    @doc value  "is the URL scheme that the Driver reaches a server with."
-    @go marshal
 }
 
 Auth union on type {
@@ -81,7 +68,7 @@ Auth union on type {
 }
 
 BaseResponse struct {
-    pointer string {
+    pointer payload.Pointer {
         @doc value "is the JSON Pointer to the value in the response body."
     }
 
@@ -123,7 +110,7 @@ HealthCheck struct {
     method       http.Method = get {
         @doc value "is the method of the health check request."
     }
-    path         string = "" {
+    path         http.Path = "" {
         @doc value "is the path appended to the base URL. Empty requests the base URL."
     }
     headers      http.Header[] = [] {
@@ -150,7 +137,7 @@ Request struct {
     method http.Method = post {
         @doc value "is the method of the request."
     }
-    path   string = "" {
+    path   http.Path = "" {
         @doc value "is the path appended to the base URL. Empty requests the base URL."
     }
     query  http.QueryParam[] = [] {
@@ -165,7 +152,7 @@ ReadRequest struct {
     method http.Method = get {
         @doc value "is the method of the request."
     }
-    path   string = "" {
+    path   http.Path = "" {
         @doc value "is the path appended to the base URL. Empty requests the base URL."
     }
     query  http.QueryParam[] = [] {
@@ -177,16 +164,19 @@ ReadRequest struct {
 }
 
 Read struct {
-    request ReadRequest {
+    key     string = create {
+        @doc value "uniquely identifies the binding within the server."
+    }
+    request ReadRequest     {
         @doc value "is the request whose responses hold the value."
     }
-    pointer string = "" {
+    pointer payload.Pointer = "" {
         @doc value "is the JSON Pointer to the value in the response body."
     }
-    index   channel.Key {
+    index   channel.Key     {
         @doc value "is the index channel of the channel."
     }
-    channel channel.Key {
+    channel channel.Key     {
         @doc value "is the channel that holds the samples of the value."
     }
 
@@ -195,6 +185,9 @@ Read struct {
 }
 
 Write struct {
+    key     string = create {
+        @doc value "uniquely identifies the binding within the server."
+    }
     request Request     {
         @doc value "is the request that commands send."
     }
@@ -235,14 +228,16 @@ Server struct {
     name                    string         {
         @doc value "is a human-readable name for the server."
     }
-    scheme                  Scheme = https {
-        @doc value "is the URL scheme that the Driver reaches the server with."
+    transport               tls.Transport = tls {
+        @doc value """
+            is how the Driver connects to the server: in plain text or over TLS.
+        """
     }
-    host                    string         {
-        @doc value "is the hostname or IP address of the server."
-    }
-    port                    uint16?        {
-        @doc value "is the TCP port. Absent takes the default port of the scheme."
+    address                 net.Address    {
+        @doc value """
+            is the address of the server. An absent port takes 443 over TLS and 80 in
+            plain text.
+        """
     }
     base_path               string = "" {
         @doc value "is the path that prefixes the path of every request."
@@ -262,10 +257,12 @@ Server struct {
     reads                   Read[] = [] {
         @doc value       "bind the values that read tasks poll to channels."
         @validate unique channel
+        @validate unique key
     }
     writes                  Write[] = [] {
         @doc value       "bind the requests that write tasks send to channels."
         @validate unique channel
+        @validate unique key
     }
     status                  Status?        {
         @doc value  "is the current connection status of the server."

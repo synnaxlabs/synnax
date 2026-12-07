@@ -27,14 +27,13 @@
 namespace driver::common {
 const std::string SCAN_CMD_TYPE = "scan";
 /// @brief a utility structure for managing the state of tasks. A status that answers no
-/// command is sent at most once per window, and only when it changes.
+/// command is sent at most once per window, and only when it changes. Safe to call from
+/// any thread.
 struct StatusHandler {
     /// @brief the task context used to communicate state changes back to Synnax.
     const std::shared_ptr<driver::task::Context> ctx;
     /// @brief the raw synnax task.
     const synnax::task::Task task;
-    /// @brief the wrapped raw task state that will be sent back to Synnax.
-    synnax::task::Status status;
 
     StatusHandler(
         const std::shared_ptr<task::Context> &ctx,
@@ -77,25 +76,22 @@ struct StatusHandler {
 
     /// @brief resets the state handler to its initial state.
     void reset() {
-        this->status.variant = synnax::status::VARIANT_SUCCESS;
-        this->accumulated_err = x::errors::NIL;
-        this->accumulated_msg.clear();
+        std::lock_guard lock(this->mu);
+        this->reset_locked();
     }
 
     /// @brief registers err in the task state, with message saying what failed. A nil
     /// err is ignored and returns false. Otherwise, err overrides any accumulated error
     /// and the call returns true.
     bool error(const x::errors::Error &err, const std::string &message) {
-        if (!err) return false;
-        this->status.variant = synnax::status::VARIANT_ERROR;
-        this->accumulated_err = err;
-        this->accumulated_msg = message;
-        return true;
+        std::lock_guard lock(this->mu);
+        return this->error_locked(err, message);
     }
 
     /// @brief registers err like error(), then sends it right away.
     void send_error(const x::errors::Error &err, const std::string &message) {
-        if (!this->error(err, message)) return;
+        std::lock_guard lock(this->mu);
+        if (!this->error_locked(err, message)) return;
         this->status.details.running = false;
         this->status.details.data.reset();
         this->set_text(message, err.data());
@@ -105,6 +101,7 @@ struct StatusHandler {
     /// @brief sends a warning to the task. If the task is in error state, the error is
     /// communicated instead.
     void send_warning(const std::string &message, const std::string &description) {
+        std::lock_guard lock(this->mu);
         if (!this->accumulated_err) {
             this->status.variant = synnax::status::VARIANT_WARNING;
             this->set_text(message, description);
@@ -116,8 +113,7 @@ struct StatusHandler {
     /// @brief shows warning while the task runs with no warning or error of its own. An
     /// empty warning stops showing it. A warning or error of the task hides it, and
     /// clear_warning does not clear it. The flusher thread sends the change, so the
-    /// caller never writes to the Core, but it can wait for a write in progress. Safe
-    /// to call from any thread.
+    /// caller never writes to the Core, but it can wait for a write in progress.
     void set_background_warning(const Warning &warning) {
         std::lock_guard lock(this->mu);
         if (this->closed || this->background == warning) return;
@@ -134,11 +130,11 @@ struct StatusHandler {
         const std::string &description,
         x::json::json::object_t data
     ) {
+        std::lock_guard lock(this->mu);
         if (this->accumulated_err || !this->status.details.running) return;
         this->status.details.data = std::move(data);
         if (this->status.variant == synnax::status::VARIANT_SUCCESS)
             this->set_text(message, description);
-        std::lock_guard lock(this->mu);
         if (this->closed) return;
         this->last = this->status;
         this->defer(this->shown(this->status));
@@ -147,10 +143,12 @@ struct StatusHandler {
     /// @brief sets the task-specific data of the statuses sent after it, until an error
     /// clears it. It sends nothing by itself.
     void set_data(std::optional<x::json::json::object_t> data) {
+        std::lock_guard lock(this->mu);
         this->status.details.data = std::move(data);
     }
 
     void clear_warning() {
+        std::lock_guard lock(this->mu);
         if (this->status.variant != synnax::status::VARIANT_WARNING) return;
         this->status.variant = synnax::status::VARIANT_SUCCESS;
         this->set_text("Task running");
@@ -164,10 +162,11 @@ struct StatusHandler {
     /// keyed by cmd. A start that failed with x::errors::CANCELLED sends nothing and
     /// clears the error, since its operation answers it as stopped.
     void send_start(const std::string &cmd_key) {
+        std::lock_guard lock(this->mu);
         // A start ended by its cancel is answered as stopped, and its error must not
         // answer the stop that follows.
         if (this->accumulated_err.matches(x::errors::CANCELLED)) {
-            this->reset();
+            this->reset_locked();
             return;
         }
         this->status.details.cmd = cmd_key;
@@ -188,6 +187,7 @@ struct StatusHandler {
     /// not running. Skips the window because the Console waits for command
     /// acknowledgments keyed by cmd.
     void send_stop(const std::string &cmd_key) {
+        std::lock_guard lock(this->mu);
         this->status.details.cmd = cmd_key;
         this->status.details.running = false;
         if (this->accumulated_err) {
@@ -200,25 +200,47 @@ struct StatusHandler {
         this->set_status();
     }
 
+    /// @brief sends the final status of a task that stopped on its own, marked as not
+    /// running. An accumulated error of the run is sent instead of the given status.
+    /// Skips the window, since no later status of the run replaces it.
+    void send_stopped(
+        const std::string &variant,
+        const std::string &message,
+        const std::string &description
+    ) {
+        std::lock_guard lock(this->mu);
+        this->status.details.running = false;
+        if (this->accumulated_err) {
+            this->status.variant = synnax::status::VARIANT_ERROR;
+            this->set_text(this->accumulated_msg, this->accumulated_err.data());
+        } else {
+            this->status.variant = variant;
+            this->set_text(message, description);
+        }
+        this->set_status();
+    }
+
     /// @brief answers cmd_key by re-sending the current status unchanged, for a command
     /// that needs no work. Skips the window because the Console waits for command
     /// acknowledgments keyed by cmd.
     void ack(const std::string &cmd_key, const bool running) {
+        std::lock_guard lock(this->mu);
         this->status.details.running = running;
         this->status.details.cmd = cmd_key;
         this->set_status();
     }
 
 private:
+    /// @brief guards every field below except window and cv, and orders writes to ctx.
+    std::mutex mu;
+    /// @brief the wrapped raw task state that will be sent back to Synnax.
+    synnax::task::Status status;
     /// @brief the accumulated error in the task state.
     x::errors::Error accumulated_err = x::errors::NIL;
     /// @brief what failed when accumulated_err occurred, sent as the status message.
     std::string accumulated_msg;
     /// @brief the shortest time between two statuses that answer no command.
     const std::chrono::nanoseconds window;
-    /// @brief guards pending, sent, sent_at, closed, background, and last, and orders
-    /// writes to ctx.
-    std::mutex mu;
     /// @brief wakes the flusher when a status starts to wait or the handler closes.
     std::condition_variable cv;
     /// @brief the latest status that waits for the window to end.
@@ -236,8 +258,24 @@ private:
     /// @brief sends the pending status when its window ends. Started on first use.
     std::thread flusher;
 
+    /// @brief implements reset. Requires mu.
+    void reset_locked() {
+        this->status.variant = synnax::status::VARIANT_SUCCESS;
+        this->accumulated_err = x::errors::NIL;
+        this->accumulated_msg.clear();
+    }
+
+    /// @brief implements error. Requires mu.
+    bool error_locked(const x::errors::Error &err, const std::string &message) {
+        if (!err) return false;
+        this->status.variant = synnax::status::VARIANT_ERROR;
+        this->accumulated_err = err;
+        this->accumulated_msg = message;
+        return true;
+    }
+
     /// @brief sets the status text. Every transition sets both fields, so a stale
-    /// description never outlives the message it explained.
+    /// description never outlives the message it explained. Requires mu.
     void set_text(const std::string &message, const std::string &description = "") {
         this->status.message = message;
         this->status.description = description;
@@ -284,17 +322,14 @@ private:
 
     /// @brief sends the current status at once, outside the window, because the Console
     /// waits for command acknowledgments. The status carries the latest state, so it
-    /// replaces a pending one.
+    /// replaces a pending one. Requires mu.
     void set_status() {
-        {
-            std::lock_guard lock(this->mu);
-            this->pending.reset();
-            this->write(this->status);
-            this->last = this->status;
-            this->last->details.cmd = driver::task::NO_COMMAND;
-            // A command answer never shows background, so show it again after.
-            if (!this->closed) this->defer(this->shown(*this->last));
-        }
+        this->pending.reset();
+        this->write(this->status);
+        this->last = this->status;
+        this->last->details.cmd = driver::task::NO_COMMAND;
+        // A command answer never shows background, so show it again after.
+        if (!this->closed) this->defer(this->shown(*this->last));
         // The key answers one command. Later unsolicited updates reuse this status
         // object and must not claim it.
         this->status.details.cmd = driver::task::NO_COMMAND;
@@ -302,9 +337,8 @@ private:
 
     /// @brief sends the current status, at most once per window. A status inside the
     /// window waits for the window to end, and only the latest one is sent. A status
-    /// equal to the last one sent is not sent again.
+    /// equal to the last one sent is not sent again. Requires mu.
     void maybe_set_status() {
-        std::lock_guard lock(this->mu);
         if (this->closed) return;
         this->last = this->status;
         auto status = this->shown(this->status);

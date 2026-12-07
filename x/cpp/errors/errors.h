@@ -22,7 +22,7 @@ namespace x::errors {
 /// @brief the type of a nil error. Inline, so every file reads one string, set up
 /// before the error constants that follow it.
 inline const std::string TYPE_NIL = "nil";
-const std::string TYPE_UNKNOWN = "unknown";
+inline const std::string TYPE_UNKNOWN = "unknown";
 
 /// @brief a network transportable error with a type and string encoded data. Copies
 /// share one immutable payload. A nil error has empty data.
@@ -179,19 +179,22 @@ public:
     bool operator!=(const std::string &other) const { return this->type() != other; };
 };
 
-const Error UNKNOWN = {TYPE_UNKNOWN, ""};
-const Error NIL = {TYPE_NIL, ""};
-const Error SY("sy");
-const Error VALIDATION = SY.sub("validation");
-const Error QUERY = SY.sub("query");
-const Error MULTIPLE_RESULTS = QUERY.sub("multiple_results");
-const Error NOT_FOUND = QUERY.sub("not_found");
-const Error NOT_SUPPORTED = SY.sub("not_supported");
+inline const Error UNKNOWN = {TYPE_UNKNOWN, ""};
+inline const Error NIL = {TYPE_NIL, ""};
+inline const Error SY("sy");
+inline const Error VALIDATION = SY.sub("validation");
+inline const Error QUERY = SY.sub("query");
+inline const Error MULTIPLE_RESULTS = QUERY.sub("multiple_results");
+inline const Error NOT_FOUND = QUERY.sub("not_found");
+inline const Error NOT_SUPPORTED = SY.sub("not_supported");
 
-const Error INTERNAL = SY.sub("internal");
-const Error UNEXPECTED = SY.sub("unexpected");
+inline const Error INTERNAL = SY.sub("internal");
+inline const Error UNEXPECTED = SY.sub("unexpected");
 /// @brief work that stopped because its caller cancelled it.
-const Error CANCELLED = SY.sub("cancelled");
-const Error CONTROL = SY.sub("control");
-const Error UNAUTHORIZED = CONTROL.sub("unauthorized");
+inline const Error CANCELLED = SY.sub("cancelled");
+inline const Error CONTROL = SY.sub("control");
+inline const Error UNAUTHORIZED = CONTROL.sub("unauthorized");
+/// @brief the Core refused a writer, because another writer in the region holds its
+/// control subject.
+inline const Error SUBJECT_TAKEN = CONTROL.sub("subject_taken");
 }

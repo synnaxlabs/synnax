@@ -11,12 +11,9 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TypeAlias
 
 from pydantic import BaseModel, Field
-
-from x.payload.float import Float
-from x.payload.integer import Integer, Unsigned
 
 KIND_FLOAT: Literal["float"] = "float"
 
@@ -98,41 +95,7 @@ FORMAT_BINARY: Literal["binary"] = "binary"
 
 Format = Literal["json", "text", "binary"]
 
-
-class FloatEntry(BaseModel):
-    """Maps a payload label to a float channel value.
-
-    Attributes:
-        label: Is the label in the payload.
-        value: Is the channel value the label maps to.
-    """
-
-    label: str
-    value: Float
-
-
-class IntegerEntry(BaseModel):
-    """Maps a payload label to a signed integer channel value.
-
-    Attributes:
-        label: Is the label in the payload.
-        value: Is the channel value the label maps to.
-    """
-
-    label: str
-    value: Integer = Field(ge=-9223372036854775808, le=9223372036854775807)
-
-
-class UnsignedEntry(BaseModel):
-    """Maps a payload label to an unsigned integer channel value.
-
-    Attributes:
-        label: Is the label in the payload.
-        value: Is the channel value the label maps to.
-    """
-
-    label: str
-    value: Unsigned = Field(ge=0, le=18446744073709551615)
+Pointer: TypeAlias = str
 
 
 class StringEntry(BaseModel):
@@ -145,18 +108,6 @@ class StringEntry(BaseModel):
 
     label: str
     value: str
-
-
-class BooleanEntry(BaseModel):
-    """Maps a payload label to a boolean channel value.
-
-    Attributes:
-        label: Is the label in the payload.
-        value: Is the channel value the label maps to.
-    """
-
-    label: str
-    value: bool
 
 
 class EnumEntry(BaseModel):

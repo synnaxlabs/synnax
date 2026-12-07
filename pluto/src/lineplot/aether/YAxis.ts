@@ -27,9 +27,7 @@ type Children = line.Line | rule.Rule;
 
 const INVALID_SIZE_THRESHOLD = 2; // px;
 
-// There are certain cases where the plot box is too small or completely
-// negative. In these cases there is no visual area to render to the user,
-// so we can skip rendering the lines.
+// A plot box that is too small or negative has no area to render lines in.
 const invalidArea = (region: box.Box): boolean =>
   box.signedWidth(region) < INVALID_SIZE_THRESHOLD ||
   box.signedHeight(region) < INVALID_SIZE_THRESHOLD;
@@ -39,7 +37,7 @@ const invalidArea = (region: box.Box): boolean =>
 const lineProps = (
   layout: Layout,
   region: box.Box,
-  yScale: scale.Scale,
+  yScale: scale.Transform,
   key: string,
 ): line.LineProps => ({
   region,
@@ -73,19 +71,19 @@ export class YAxis extends BaseAxis<typeof baseAxisStateZ, Children> {
   render(props: YAxisProps, raised: Array<() => void>): void {
     if (this.deleted) return;
     const [dataToDecimalScale, error] = this.dataToDecimalScale(props);
-    // We need to invert scale because the y-axis is inverted in decimal space.
+    // The y-axis is inverted in decimal space.
     const decimalToDataScale = dataToDecimalScale.invert().reverse();
     this.renderAxis(props, decimalToDataScale);
     this.renderLines(props, dataToDecimalScale, raised);
     this.renderRules(props, decimalToDataScale);
 
-    // Throw the error we encounter here so that the user still has a visible axis.
+    // Throw after the render so that the user still has a visible axis.
     if (error != null) throw error;
   }
 
   private renderLines(
     { layout, plot, canvases }: YAxisProps,
-    yScale: scale.Scale,
+    yScale: scale.Transform,
     raised: Array<() => void>,
   ): void {
     if (!canvases.includes("gl") || invalidArea(plot)) return;
@@ -98,7 +96,7 @@ export class YAxis extends BaseAxis<typeof baseAxisStateZ, Children> {
 
   private renderRules(
     { container, plot, canvases }: YAxisProps,
-    decimalToDataScale: scale.Scale,
+    decimalToDataScale: scale.Transform,
   ): void {
     if (!canvases.includes("upper2d")) return;
     const { location } = this.state;
@@ -138,7 +136,7 @@ export class YAxis extends BaseAxis<typeof baseAxisStateZ, Children> {
     }));
   }
 
-  private yScale(props: Omit<YAxisProps, "canvases">): scale.Scale {
+  private yScale(props: Omit<YAxisProps, "canvases">): scale.Transform {
     const [s, error] = this.dataToDecimalScale(props);
     if (error != null) throw error;
     return s;
@@ -150,11 +148,11 @@ export class YAxis extends BaseAxis<typeof baseAxisStateZ, Children> {
     hold,
     layout,
     viewport,
-  }: Omit<YAxisProps, "canvases">): [scale.Scale, Error | null] {
+  }: Omit<YAxisProps, "canvases">): [scale.Transform, Error | null] {
     const [b, err] = this.iBounds(hold, () => this.dataBounds(layout));
     const dir = direction.swap(direction.construct(this.state.location));
     return [
-      scale.Scale.scale<number>(b)
+      scale.Transform.scale<number>(b)
         .scale(1)
         .translate(-box.root(viewport)[dir])
         .magnify(1 / box.dim(viewport, dir)),

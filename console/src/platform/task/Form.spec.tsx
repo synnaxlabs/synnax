@@ -118,6 +118,16 @@ const DEVICES = {
   remote: uniqueName("remote"),
 };
 
+const DeviceStatusProbe: FC = () => {
+  const { status, onChange } = PForm.useField(path.config.device);
+  return (
+    <button
+      onClick={() => onChange(DEVICES.dev)}
+    >{`device-status:${status.message}`}</button>
+  );
+};
+DeviceStatusProbe.displayName = "DeviceStatusProbe";
+
 describe("wrapForm", () => {
   // The Core refuses a config that names a device it does not hold.
   beforeAll(async () => {
@@ -239,16 +249,6 @@ describe("wrapForm", () => {
   });
 
   describe("deploy validation gate", () => {
-    const DeviceStatusProbe: FC = () => {
-      const { status, onChange } = PForm.useField(path.config.device);
-      return (
-        <button
-          onClick={() => onChange(DEVICES.dev)}
-        >{`device-status:${status.message}`}</button>
-      );
-    };
-    DeviceStatusProbe.displayName = "DeviceStatusProbe";
-
     const requiredDeviceZ = schemas.config.extend({
       device: z.string().min(1, "Device is required"),
     });
@@ -739,6 +739,9 @@ describe("wrapForm", () => {
       const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
       const other = createTestClient();
       await other.tasks.retrieve({ key: draft.key });
+      // A wait in onConfigure can overlap the act of the deploy click and leave the act
+      // environment on, so the spec waits for the form outside onConfigure.
+      const shown = Promise.withResolvers<void>();
       const Renderer = createRenderer({
         Form: DeviceProbe,
         onConfigure: async (_client, config) => {
@@ -748,7 +751,7 @@ describe("wrapForm", () => {
               task.set({ path: ["config", "device"], value: DEVICES.remote }),
             ),
           ).toBe(true);
-          await screen.findByText(`device:${DEVICES.remote}`);
+          await shown.promise;
           return [config, 0];
         },
       });
@@ -759,6 +762,8 @@ describe("wrapForm", () => {
           taskKey: draft.key,
         });
         await clickDeploy(container);
+        await screen.findByText(`device:${DEVICES.remote}`);
+        shown.resolve();
         const cmd = await awaitCommand(streamer, draft.key);
         const updated = await createTestClient().tasks.retrieve({ key: draft.key });
         expect(updated.config).toMatchObject({ device: DEVICES.remote });
@@ -962,11 +967,10 @@ describe("wrapForm", () => {
   });
 
   describe("deploy failure", () => {
-    const failing = createRenderer({
-      onConfigure: async () => {
-        throw new Error("The device has no port 7");
-      },
-    });
+    const failConfigure = async (): Promise<never> => {
+      throw new Error("The device has no port 7");
+    };
+    const failing = createRenderer({ onConfigure: failConfigure });
 
     it("should show a failed start in the footer until the task status changes", async () => {
       const client = createTestClient();
@@ -981,6 +985,48 @@ describe("wrapForm", () => {
       await reportTaskRunning(client, draft);
       await screen.findByText("Running smoothly");
       expect(screen.queryByText("Failed to start task")).toBeNull();
+    });
+
+    it("should clear a failed start from the footer once the config it tried changes", async () => {
+      const client = createTestClient();
+      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const Renderer = createRenderer({
+        Form: DeviceStatusProbe,
+        onConfigure: failConfigure,
+      });
+      const { container } = await renderTaskFormTab(Renderer, {
+        client,
+        taskKey: draft.key,
+      });
+      await clickDeploy(container);
+      await screen.findByText("Failed to start task");
+      await act(async () => screen.getByText("device-status:").click());
+      await waitFor(async () => {
+        const updated = await client.tasks.retrieve({ key: draft.key });
+        expect(updated.configHash).not.toBe(draft.configHash);
+      });
+      await waitFor(() =>
+        expect(screen.queryByText("Failed to start task")).toBeNull(),
+      );
+    });
+
+    it("should keep a failed start in the footer through a rename", async () => {
+      const client = createTestClient();
+      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const { container } = await renderTaskFormTab(failing, {
+        client,
+        taskKey: draft.key,
+      });
+      await clickDeploy(container);
+      await screen.findByText("Failed to start task");
+      await act(async () => commitFieldInput(findNameInput(), "Renamed Test Task"));
+      await waitFor(async () => {
+        const updated = await client.tasks.retrieve({ key: draft.key });
+        expect(updated.name).toBe("Renamed Test Task");
+      });
+      // The form reads the Core's echo of the rename before the footer is checked.
+      await act(async () => await client.tasks.settled(draft.key));
+      expect(screen.getByText("Failed to start task")).toBeTruthy();
     });
 
     // The footer shows a failed start, so a toast would cover the footer that shows it.

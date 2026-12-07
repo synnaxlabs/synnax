@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device, Synnax, task } from "@synnaxlabs/client";
-import type { payload } from "@synnaxlabs/x";
+import type { device, kafka, rack, Synnax, task } from "@synnaxlabs/client";
+import type { json, payload } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { onTestFinished } from "vitest";
 
@@ -25,18 +25,22 @@ export const createKafkaDevice = async (
   client: Synnax,
   { configured = true, properties }: CreateKafkaDeviceOptions = {},
 ): Promise<device.Device> =>
-  await createTestDevice(client, {
-    name: uniqueName("kafka_cluster"),
-    make: Device.MAKE,
-    model: "cluster",
-    configured,
-    properties: {
-      brokers: ["localhost:9092"],
-      secure: false,
-      sasl: { mechanism: "none" },
-      ...properties,
+  await createTestDevice(
+    client,
+    {
+      name: uniqueName("kafka_cluster"),
+      make: Device.MAKE,
+      model: "cluster",
+      configured,
+      properties: {
+        brokers: ["localhost:9092"],
+        secure: false,
+        sasl: { mechanism: "none" },
+        ...properties,
+      },
     },
-  });
+    Device.SCHEMAS,
+  );
 
 /** Creates a Kafka scan task on the rack of dev, with a heartbeat. */
 export const createScanTask = async (
@@ -81,11 +85,31 @@ export const createInferredField = (
   kind: payload.Kind,
   type: "number" | "boolean" | "string",
   timeFormat?: payload.TimeFormat,
-) => ({
+): json.InferredField => ({
   pointer,
   kind,
   type,
   timeFormat,
-  enum: [],
+  enumLabels: [],
   optional: false,
+  sample: "",
+  constant: false,
 });
+
+/** Creates a rack that runs the Kafka integration on the live Core. */
+export const createRack = async (client: Synnax): Promise<rack.Rack> =>
+  await client.racks.create({
+    name: uniqueName("kafka_rack"),
+    integrations: ["kafka"],
+  });
+
+/** Creates a typed Kafka cluster on the live Core. */
+export const createTypedCluster = async (
+  client: Synnax,
+  rack: rack.Key,
+): Promise<kafka.cluster.Cluster> =>
+  await client.kafka.clusters.create({
+    rack,
+    name: uniqueName("kafka_cluster"),
+    brokers: [{ host: "kafka.example.com" }],
+  });

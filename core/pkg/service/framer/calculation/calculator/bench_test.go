@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/calculator"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -43,7 +44,8 @@ func newBenchEnv(b *testing.B) *benchEnv {
 	gomega.RegisterTestingT(b)
 	node := testutil.OpenNode(b.Context())
 	groupSvc, err := group.OpenService(b.Context(), group.ServiceConfig{
-		DB: node.DB,
+		NameRules: channeltestutil.NameRules(),
+		DB:        node.DB,
 	})
 	if err != nil {
 		b.Fatalf("failed to open group service: %v", err)
@@ -58,9 +60,11 @@ func newBenchEnv(b *testing.B) *benchEnv {
 	channelSvc := MustSucceed(channel.OpenService(b.Context(), channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
 	return &benchEnv{
 		ctx:        b.Context(),
@@ -140,6 +144,41 @@ func BenchmarkCalculator_SingleInput(b *testing.B) {
 	}()
 
 	inputFrame := frame.NewUnary(base[0].Key(), telem.NewSeriesV[int64](10, 20, 30))
+	outputFrame := frame.Frame{}
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		advanceAlignment(inputFrame)
+		if _, _, err := c.Next(env.ctx, inputFrame, outputFrame); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.StopTimer()
+	b.ReportMetric(float64(3*b.N)/b.Elapsed().Seconds(), "samples/sec")
+}
+
+// BenchmarkCalculator_TypeChange runs a float64 calculation on an input whose series
+// come in int32, as after a type change, so each step converts its series.
+func BenchmarkCalculator_TypeChange(b *testing.B) {
+	env := newBenchEnv(b)
+	defer env.close(b)
+
+	base := []channel.Channel{{Name: "input", DataType: telem.Float64T, Virtual: true}}
+	calc := calctestutil.Calculation{
+		Name:       "output",
+		DataType:   telem.Float64T,
+		Expression: "return input",
+	}
+
+	c := env.openCalculator(b, base, calc)
+	defer func() {
+		if err := c.Close(); err != nil {
+			b.Errorf("failed to close calculator: %v", err)
+		}
+	}()
+
+	inputFrame := frame.NewUnary(base[0].Key(), telem.NewSeriesV[int32](10, 20, 30))
 	outputFrame := frame.Frame{}
 
 	b.ReportAllocs()
@@ -418,5 +457,55 @@ func BenchmarkCalculator_GroupScaling(b *testing.B) {
 			b.StopTimer()
 			b.ReportMetric(float64(3*b.N)/b.Elapsed().Seconds(), "samples/sec")
 		})
+	}
+}
+
+// BenchmarkCalculator_Chain runs a chain of depth int64 calculations, each the one
+// before it plus one, on frames of the given sample count. The Driver's
+// calculator_bench runs the same chain.
+func BenchmarkCalculator_Chain(b *testing.B) {
+	for _, depth := range []int{1, 3} {
+		for _, count := range []int{1, 40, 400} {
+			b.Run(fmt.Sprintf("samples=%d/depth=%d", count, depth), func(b *testing.B) {
+				env := newBenchEnv(b)
+				defer env.close(b)
+				base := []channel.Channel{
+					{Name: "chain_base", DataType: telem.Int64T, Virtual: true},
+				}
+				group := make(calculator.Group, depth)
+				prev := "chain_base"
+				for i := range depth {
+					var bases []channel.Channel
+					if i == 0 {
+						bases = base
+					}
+					name := fmt.Sprintf("chain_%d", i)
+					group[i] = env.openCalculator(b, bases, calctestutil.Calculation{
+						Name:       name,
+						DataType:   telem.Int64T,
+						Expression: "return " + prev + " + 1",
+					})
+					prev = name
+				}
+				defer func() {
+					if err := group.Close(); err != nil {
+						b.Errorf("failed to close calculator group: %v", err)
+					}
+				}()
+				data := make([]int64, count)
+				for i := range count {
+					data[i] = int64(i)
+				}
+				inputFrame := frame.NewUnary(base[0].Key(), telem.NewSeriesV(data...))
+				b.ReportAllocs()
+				b.ResetTimer()
+				for range b.N {
+					advanceAlignment(inputFrame)
+					_, _ = group.Next(env.ctx, inputFrame, saveReport)
+				}
+				b.StopTimer()
+				b.ReportMetric(float64(count*b.N)/b.Elapsed().Seconds(), "samples/sec")
+			})
+		}
 	}
 }

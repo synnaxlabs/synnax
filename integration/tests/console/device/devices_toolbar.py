@@ -157,8 +157,6 @@ class DevicesToolbar(ConsoleCase):
             location="0:1",
         )
 
-    # ── Helpers ────────────────────────────────────────────────────────
-
     def _create_device(
         self,
         *,
@@ -209,8 +207,6 @@ class DevicesToolbar(ConsoleCase):
             assert any(mod.name in child for child in children), (
                 f"Module '{mod.name}' should be under '{chassis_name}', got {children}"
             )
-
-    # ── Test Runner ────────────────────────────────────────────────────
 
     def run(self) -> None:
         self.test_devices_visible()
@@ -271,7 +267,7 @@ class DevicesToolbar(ConsoleCase):
             dev.name, device_name="LabJack T4", identifier="lt"
         )
 
-        props = self.console.devices.copy_properties("LabJack T4")
+        props = self.console.devices.copy_as_json("LabJack T4")
         assert props.configured, f"Expected configured=True, got {props.configured}"
         assert props.name == "LabJack T4", (
             f"Expected name 'LabJack T4', got '{props.name}'"

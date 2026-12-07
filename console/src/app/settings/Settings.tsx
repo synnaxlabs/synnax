@@ -12,6 +12,8 @@ import type { ReactElement } from "react";
 import { GROUPS } from "@/app/settings/sections";
 import { Page } from "@/platform/page";
 
-export const Settings = (): ReactElement => (
-  <Page.Frame page="settings" name="Settings" groups={GROUPS} />
+export interface SettingsProps extends Pick<Page.FrameProps, "back"> {}
+
+export const Settings = (props: SettingsProps): ReactElement => (
+  <Page.Frame page="settings" name="Settings" groups={GROUPS} {...props} />
 );

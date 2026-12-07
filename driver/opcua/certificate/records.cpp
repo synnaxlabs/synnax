@@ -8,6 +8,8 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -57,9 +59,10 @@ x::errors::Error Records::sync(const std::string &rack_name) {
     );
     if (retrieve_err) return retrieve_err;
     std::vector<synnax::certificate::Key> stale;
+    std::vector<std::pair<synnax::certificate::Key, std::string>> renamed;
     for (const auto &record: records) {
         const auto &file = std::get<synnax::certificate::FileCertificate>(record);
-        // A match by file name, not by folder, also finds the records of an earlier
+        // A match by filename, not by folder, also finds the records of an earlier
         // state directory.
         if (!Store::is_cert_file(file.certificate_path)) continue;
         const auto match = std::ranges::find(
@@ -69,16 +72,23 @@ x::errors::Error Records::sync(const std::string &rack_name) {
         );
         // A second record of one file, such as one from a save whose reply was lost,
         // is stale.
-        if (match == wanted.end() || !match->key.is_nil())
+        if (match == wanted.end() || !match->key.is_nil()) {
             stale.push_back(file.key);
-        else
-            match->key = file.key;
+            continue;
+        }
+        match->key = file.key;
+        if (match->name != file.name) renamed.emplace_back(file.key, match->name);
     }
     if (!stale.empty())
         if (const auto del_err = this->client->certificates.del(stale)) return del_err;
+    for (const auto &[key, name]: renamed)
+        if (const auto rename_err = this->client->certificates.rename(key, name))
+            return rename_err;
     for (auto &file: wanted) {
+        if (!file.key.is_nil()) continue;
         synnax::certificate::Certificate c = std::move(file);
-        if (const auto set_err = this->client->certificates.set(c)) return set_err;
+        if (const auto create_err = this->client->certificates.create(c))
+            return create_err;
     }
     this->synced = std::move(state);
     return x::errors::NIL;

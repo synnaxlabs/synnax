@@ -63,13 +63,13 @@ var _ = Describe("Dispatch", func() {
 	// Dispatch commits on its own, so the server commits too and is deleted after each
 	// spec.
 	BeforeEach(func(ctx SpecContext) {
-		e = openEnv(ctx, db, nil)
+		e = openEnv(ctx, db)
 		s = server.Server{
 			Rack:       e.racks.EmbeddedKey,
 			Name:       "Boiler PLC",
 			Connection: newConnection("opc.tcp://boiler:4840"),
 			Reads: []server.Read{
-				{Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 2},
+				{Key: "2", Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 2},
 			},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -113,10 +113,10 @@ var _ = Describe("Dispatch", func() {
 	It("Should store dispatched node IDs in the form the Driver writes", func(
 		ctx SpecContext,
 	) {
-		stored := []server.Write{{Node: "nsu=urn:plc;s=Valve", Channel: 4}}
+		stored := []server.Write{{Key: "4", Node: "nsu=urn:plc;s=Valve", Channel: 4}}
 		added := MustSucceed(apply(ctx, s.Key, set(
 			[]string{"writes"},
-			[]map[string]any{{"node": "NSU=urn:plc;s=Valve", "channel": 4}},
+			[]map[string]any{{"key": "4", "node": "NSU=urn:plc;s=Valve", "channel": 4}},
 		)))
 		Expect(retrieve(ctx).Writes).To(Equal(stored))
 		Expect(added).To(Equal([]server.Action{

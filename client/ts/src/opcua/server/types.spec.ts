@@ -54,8 +54,8 @@ describe("serverZ", () => {
         ...SERVER.connection,
         auth: { type: "username", username: "op" },
       },
-      reads: [{ node: "nsu=urn:plc;s=Temp", index: 1, channel: 2 }],
-      writes: [{ node: "nsu=urn:plc;s=Valve", channel: 3 }],
+      reads: [{ key: "2", node: "nsu=urn:plc;s=Temp", index: 1, channel: 2 }],
+      writes: [{ key: "3", node: "nsu=urn:plc;s=Valve", channel: 3 }],
     });
     expect(server.connection.auth).toEqual({ type: "username", username: "op" });
     expect(server.reads[0].field).toEqual("");
@@ -111,8 +111,8 @@ describe("serverZ", () => {
       "a negative read node timeout",
       { connection: { ...SERVER.connection, readNodeTimeout: -1 } },
     ],
-    ["a read without an index", { reads: [{ node: "i=85", channel: 2 }] }],
-    ["a write without a node", { writes: [{ node: "", channel: 3 }] }],
+    ["a read without an index", { reads: [{ key: "2", node: "i=85", channel: 2 }] }],
+    ["a write without a node", { writes: [{ key: "3", node: "", channel: 3 }] }],
   ];
   it.each(INVALID)("should reject %s", (_, change) => {
     expect(opcua.server.serverZ.safeParse({ ...SERVER, ...change }).success).toBe(

@@ -119,7 +119,7 @@ protected:
             file.private_key_file = "server-key.pem";
         }
         file.rack = r.key;
-        EXPECT_NIL(this->client->certificates.set(c));
+        EXPECT_NIL(this->client->certificates.create(c));
         return std::get<synnax::certificate::FileCertificate>(c).key;
     }
 

@@ -10,6 +10,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -38,13 +39,16 @@ Env create_env() {
 }
 
 /// @brief returns the device that a scan finds on the rack.
-synnax::ni::device::Device
-found_device(const synnax::rack::Key rack, const std::string &serial) {
+synnax::ni::device::Device found_device(
+    const synnax::rack::Key rack,
+    const std::optional<std::string> &serial,
+    const std::string &resource_name = x::uuid::create().to_string()
+) {
     return {
         .rack = rack,
         .name = "NI 9205",
         .serial = serial,
-        .resource_name = x::uuid::create().to_string(),
+        .resource_name = resource_name,
         .model = "NI 9205",
     };
 }
@@ -68,6 +72,7 @@ TEST(DeviceStore, CreatesFoundDevice) {
     ASSERT_EQ(got.rack, rack.key);
     ASSERT_EQ(got.status.value().message, "Device present");
     ASSERT_EQ(got.status.value().details.device, got.key);
+    ASSERT_TRUE(got.status.value().details.connected);
 }
 
 /// @brief it should write the identity group and keep the configuration that a user
@@ -86,10 +91,11 @@ TEST(DeviceStore, KeepsConfigurationOnRescan) {
         synnax::ni::device::Where{.serial = serial},
         x::filter::one
     ));
-    synnax::ni::device::ConfigurationUpdate config;
-    config.name = "Thermocouples";
-    config.identifier = "tc";
-    ASSERT_NIL_P(client->ni.devices.update(stored.key, config));
+    ASSERT_NIL(client->ni.devices.dispatch(
+        stored.key,
+        {synnax::ni::device::set({.path = {"name"}, .value = "Thermocouples"}),
+         synnax::ni::device::set({.path = {"identifier"}, .value = "tc"})}
+    ));
     found.model = "NI 9205 (rev B)";
     ASSERT_NIL(sync.sync({found}));
     const auto got = ASSERT_NIL_P(client->ni.devices.retrieve(stored.key));
@@ -115,13 +121,14 @@ TEST(DeviceStore, MarksMissingDevice) {
         {.include_status = true}
     ));
     ASSERT_EQ(got.status.value().message, "Device disconnected");
+    ASSERT_FALSE(got.status.value().details.connected);
 }
 
 /// @brief it should find simulated hardware, which has no serial number, by its
 /// resource name.
 TEST(DeviceStore, FindsByResourceName) {
     auto [client, rack] = create_env();
-    auto dev = found_device(rack.key, "");
+    auto dev = found_device(rack.key, std::nullopt);
     ASSERT_NIL(client->ni.devices.create(dev));
     DeviceStore store(client);
     ASSERT_EQ(store.match_key(dev), dev.resource_name);
@@ -130,19 +137,31 @@ TEST(DeviceStore, FindsByResourceName) {
 }
 
 /// @brief it should prefer the row on the rack of the scan when two rows hold the same
-/// hardware.
+/// simulated hardware.
 TEST(DeviceStore, PrefersRowOnScanRack) {
     auto [client, rack] = create_env();
     synnax::rack::Rack other{.name = "ni_store_other_rack"};
     ASSERT_NIL(client->racks.create(other));
-    const auto serial = x::uuid::create().to_string();
-    auto elsewhere = found_device(other.key, serial);
+    const auto resource_name = x::uuid::create().to_string();
+    auto elsewhere = found_device(other.key, std::nullopt, resource_name);
     ASSERT_NIL(client->ni.devices.create(elsewhere));
-    auto here = found_device(rack.key, serial);
+    auto here = found_device(rack.key, std::nullopt, resource_name);
     ASSERT_NIL(client->ni.devices.create(here));
     DeviceStore store(client);
-    const auto got = ASSERT_NIL_P(store.find(found_device(rack.key, serial)));
+    const auto got = ASSERT_NIL_P(
+        store.find(found_device(rack.key, std::nullopt, resource_name))
+    );
     ASSERT_EQ(got.value().key, here.key);
+}
+
+/// @brief it should refuse a second device with a serial that another device holds.
+TEST(DeviceStore, RefusesDuplicateSerial) {
+    auto [client, rack] = create_env();
+    const auto serial = x::uuid::create().to_string();
+    auto first = found_device(rack.key, serial);
+    ASSERT_NIL(client->ni.devices.create(first));
+    auto second = found_device(rack.key, serial);
+    ASSERT_OCCURRED_AS(client->ni.devices.create(second), x::errors::QUERY);
 }
 
 /// @brief it should find no device when none matches.
@@ -164,6 +183,42 @@ TEST(DeviceStore, KeepsHardwareTheScanDidNotRead) {
     ASSERT_EQ(merged.hardware.value().terminals.at(0), "PFI0");
     ASSERT_EQ(merged.serial, "01A");
     ASSERT_EQ(merged.identifier, "tc");
+}
+
+/// @brief it should set only the identity fields that differ from the stored ones.
+TEST(DeviceStore, SetsOnlyChangedIdentityFields) {
+    const synnax::ni::device::Device stored{
+        .serial = "01A",
+        .resource_name = "Dev1",
+        .model = "NI 9205",
+        .identifier = "tc",
+    };
+    auto merged = stored;
+    merged.model = "NI 9205 (rev B)";
+    merged.identifier = "other";
+    const auto sets = identity_sets(stored, merged);
+    ASSERT_EQ(sets.size(), 1);
+    ASSERT_EQ(sets[0].path, std::vector<std::string>{"model"});
+    ASSERT_EQ(sets[0].value, "NI 9205 (rev B)");
+}
+
+/// @brief it should set nothing when the identity is unchanged.
+TEST(DeviceStore, SetsNothingForUnchangedIdentity) {
+    const synnax::ni::device::Device stored{.serial = "01A", .model = "NI 9205"};
+    ASSERT_TRUE(identity_sets(stored, stored).empty());
+}
+
+/// @brief it should set a null value for an identity field that the merged device
+/// lacks.
+TEST(DeviceStore, SetsNullForRemovedIdentityField) {
+    synnax::ni::device::Device stored{.serial = "01A"};
+    stored.chassis = x::uuid::create();
+    auto merged = stored;
+    merged.chassis = std::nullopt;
+    const auto sets = identity_sets(stored, merged);
+    ASSERT_EQ(sets.size(), 1);
+    ASSERT_EQ(sets[0].path, std::vector<std::string>{"chassis"});
+    ASSERT_TRUE(sets[0].value.is_null());
 }
 
 /// @brief it should create the chassis that a scan finds, with a present status.
@@ -238,9 +293,10 @@ TEST(ChassisStore, KeepsConfigurationOnRescan) {
         synnax::ni::chassis::Where{.serial = serial},
         x::filter::one
     ));
-    synnax::ni::chassis::ConfigurationUpdate config;
-    config.name = "Bench chassis";
-    ASSERT_NIL_P(client->ni.chassis.update(stored.key, config));
+    ASSERT_NIL(client->ni.chassis.dispatch(
+        stored.key,
+        {synnax::ni::chassis::set({.path = {"name"}, .value = "Bench chassis"})}
+    ));
     found.model = "cDAQ-9189 (rev B)";
     ASSERT_NIL(sync.sync({found}));
     const auto got = ASSERT_NIL_P(client->ni.chassis.retrieve(stored.key));

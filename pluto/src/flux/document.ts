@@ -66,6 +66,8 @@ interface Edit {
   tx: actions.Transaction<patch.Action>;
   /** What the edit writes at each path. */
   writes: Map<string, Write>;
+  /** The values when the edit began, which show none of its writes. */
+  from: unknown;
   timer?: ReturnType<typeof setTimeout>;
 }
 
@@ -205,6 +207,8 @@ class DocumentStore<
   private readonly edits: Edit[] = [];
   private batched: actions.Transaction<patch.Action> | null = null;
   private readonly inFlight = new Set<Promise<boolean>>();
+  /** The echo waits of the transactions that the store committed. */
+  private readonly unsettled = new Set<Promise<void>>();
   /** Settles once the last send has waited for beforeSend. */
   private waited: Promise<unknown> = Promise.resolve();
 
@@ -334,6 +338,35 @@ class DocumentStore<
     return !held && sent.every(Boolean);
   }
 
+  /**
+   * Resolves once the Core echoed each edit that the store sent. See
+   * {@link actions.Transaction.settled} for when it resolves without an echo.
+   */
+  async settled(): Promise<void> {
+    await Promise.all(this.unsettled);
+  }
+
+  /**
+   * @returns the values without each edit the store holds because a value fails its
+   * schema. Every other edit sends, so these are the values the Core will hold.
+   */
+  savable(): V {
+    const values = this.get();
+    const held = this.edits.filter((edit) =>
+      [...edit.writes.values()].some(({ valid }) => !valid),
+    );
+    if (held.length === 0) return values;
+    const next = deep.copy(values);
+    for (const edit of held)
+      for (const at of edit.writes.keys()) {
+        if (!deep.canSet(next, at)) continue;
+        const before = deep.resolve(edit.from, at);
+        if (before == null) deep.remove(next, at);
+        else deep.set(next, at, before.value);
+      }
+    return next;
+  }
+
   /** Sends every valid edit and drops every invalid one. The store stays usable. */
   close(): void {
     void this.takeValid();
@@ -344,9 +377,18 @@ class DocumentStore<
     patch.diff(this.params.schema, this.get(), next).forEach((action) => {
       // A change of union member at the root has no field to write.
       if (action.type === "set" && action.set.path.length > 0)
-        this.set(action.set.path.join(deep.SEPARATOR), action.set.value);
+        this.setPath(action.set.path, action.set.value);
       else this.dispatch(action);
     });
+  }
+
+  /** Writes the value at a path whose segments into a list name entry keys. */
+  private setPath(path: string[], value: unknown): void {
+    const field = zod.getFieldSchema(this.params.schema, path, {
+      optional: true,
+      values: this.get(),
+    });
+    this.write(path, value, field == null || field.safeParse(value).success);
   }
 
   private locateList(values: V, formPath: string): string[] | null {
@@ -368,7 +410,11 @@ class DocumentStore<
       [...e.writes.keys()].some((p) => overlaps(p, at)),
     );
     if (edit == null) {
-      edit = { tx: this.params.domain.beginTransaction(this.key), writes: new Map() };
+      edit = {
+        tx: this.params.domain.beginTransaction(this.key),
+        writes: new Map(),
+        from: this.get(),
+      };
       this.edits.push(edit);
     }
     // A write replaces every earlier write below its path.
@@ -486,11 +532,14 @@ class DocumentStore<
     }
     try {
       await tx.commit();
-      return true;
     } catch (e) {
       this.params.onError(e);
       return false;
     }
+    const settled = tx.settled();
+    this.unsettled.add(settled);
+    void settled.then(() => this.unsettled.delete(settled));
+    return true;
   }
 }
 
@@ -543,6 +592,19 @@ export interface UseDocumentFormReturn<Schema extends z.ZodType> {
    * @returns false when a field holds a value that fails its schema, or a send failed.
    */
   flush: () => Promise<boolean>;
+  /**
+   * Resolves once the Core echoed each edit that the form sent, and the cache applied
+   * each change that came with those echoes, to any document. It does not wait for an
+   * edit that another form holds. It resolves without an echo, so the cache can miss
+   * those changes, when the change stream goes down, when the epoch changes, or when
+   * the echo is 10 seconds late.
+   */
+  settled: () => Promise<void>;
+  /**
+   * @returns the values without each edit the form holds because a value fails its
+   * schema, so a copy of them saves.
+   */
+  savable: () => z.infer<Schema>;
 }
 
 export interface UseDocumentForm<Query, Schema extends z.ZodType> {
@@ -629,7 +691,9 @@ export const createDocumentForm = <
     useEffect(() => () => store.close(), [store]);
     const form = Form.use<Schema>({ store, schema, mode, onHasTouched });
     const flush = async (): Promise<boolean> => await store.flush();
-    return { form, flush };
+    const settled = async (): Promise<void> => await store.settled();
+    const savable = (): z.infer<Schema> => store.savable();
+    return { form, flush, settled, savable };
   };
   return useDocumentForm;
 };

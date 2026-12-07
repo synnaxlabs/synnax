@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package mqtt stores MQTT brokers and the configs of MQTT read, write, scan, and
+// Sparkplug edge tasks. It also runs those tasks in the Core.
 package mqtt
 
 import (
@@ -14,13 +16,20 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/versions"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v3"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/signals"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	xconfig "github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
@@ -41,9 +50,9 @@ const (
 	EdgeTaskType = "mqtt_sparkplug_edge"
 )
 
-// ServiceConfig is the configuration for opening the MQTT task config service.
+// ServiceConfig is the configuration for opening the MQTT service.
 type ServiceConfig struct {
-	// DB is the database config records are stored in.
+	// DB is the database config records and brokers are stored in.
 	//
 	// [REQUIRED]
 	DB *gorp.DB
@@ -56,6 +65,31 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	ICD *icd.Service
+	// Enumeration holds the enumerations that a config from before ICDs gets for its
+	// enum values.
+	//
+	// [REQUIRED]
+	Enumeration *enumeration.Service
+	// Status stores the status of each broker.
+	//
+	// [REQUIRED]
+	Status *status.Service
+	// Secret holds the password of each broker.
+	//
+	// [REQUIRED]
+	Secret *secret.Service
+	// Certificate holds the TLS certificates of each broker.
+	//
+	// [REQUIRED]
+	Certificate *certificate.Service
+	// Rack holds the racks that connect to brokers.
+	//
+	// [REQUIRED]
+	Rack *rack.Service
+	// Signals publishes broker changes.
+	//
+	// [OPTIONAL]
+	Signals *signals.Provider
 	alamos.Instrumentation
 }
 
@@ -66,6 +100,12 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.ICD = override.Nil(c.ICD, other.ICD)
+	c.Enumeration = override.Nil(c.Enumeration, other.Enumeration)
+	c.Status = override.Nil(c.Status, other.Status)
+	c.Secret = override.Nil(c.Secret, other.Secret)
+	c.Certificate = override.Nil(c.Certificate, other.Certificate)
+	c.Rack = override.Nil(c.Rack, other.Rack)
+	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -76,11 +116,19 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("icd", c.ICD)
+	v.NotNil("enumeration", c.Enumeration)
+	v.NotNil("status", c.Status)
+	v.NotNil("secret", c.Secret)
+	v.NotNil("certificate", c.Certificate)
+	v.NotNil("rack", c.Rack)
 	return v.Error()
 }
 
-// Service owns the stored configuration records of the MQTT task types.
+// Service owns the MQTT brokers and the stored configuration records of the MQTT task
+// types.
 type Service struct {
+	// Brokers stores MQTT brokers.
+	Brokers *broker.Service
 	// Read stores mqtt_read task configuration records.
 	Read *config.Service[ReadConfig]
 	// Write stores mqtt_write task configuration records.
@@ -93,7 +141,7 @@ type Service struct {
 	closer xio.MultiCloser
 }
 
-// OpenService opens the MQTT task config service with the provided configuration.
+// OpenService opens the MQTT service with the provided configuration.
 // If error is nil, the service is ready for use and must be closed by calling Close
 // to prevent resource leaks.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
@@ -103,13 +151,25 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	channels := icd.ReadChannels(cfg.Channel)
 	s = &Service{writes: writeResolver{
-		icds:     cfg.ICD,
-		channels: channels,
-		writes:   write.NewResolver(cfg.ICD, channels),
-		ins:      cfg.Instrumentation,
+		icds:         cfg.ICD,
+		enumerations: cfg.Enumeration,
+		channels:     channels,
+		writes:       write.NewResolver(cfg.ICD, channels),
+		ins:          cfg.Instrumentation,
 	}}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
+	if s.Brokers, err = broker.OpenService(ctx, broker.ServiceConfig{
+		DB:              cfg.DB,
+		Status:          cfg.Status,
+		Secret:          cfg.Secret,
+		Certificate:     cfg.Certificate,
+		Rack:            cfg.Rack,
+		Signals:         cfg.Signals,
+		Instrumentation: cfg.Instrumentation,
+	}); !ok(err, s.Brokers) {
+		return nil, err
+	}
 	if s.Read, err = config.OpenService(ctx, readServiceConfig(cfg)); !ok(err, s.Read) {
 		return nil, err
 	}
@@ -141,10 +201,11 @@ func (s *Service) Stores() []config.Store {
 func readServiceConfig(cfg ServiceConfig) config.ServiceConfig[ReadConfig] {
 	channels := icd.ReadChannels(cfg.Channel)
 	resolver := readResolver{
-		icds:     cfg.ICD,
-		channels: channels,
-		reads:    read.NewResolver(cfg.ICD, channels),
-		ins:      cfg.Instrumentation,
+		icds:         cfg.ICD,
+		enumerations: cfg.Enumeration,
+		channels:     channels,
+		reads:        read.NewResolver(cfg.ICD, channels),
+		ins:          cfg.Instrumentation,
 	}
 	return config.ServiceConfig[ReadConfig]{
 		DB:              cfg.DB,
@@ -153,16 +214,21 @@ func readServiceConfig(cfg ServiceConfig) config.ServiceConfig[ReadConfig] {
 		Type:            ReadTaskType,
 		Ladder:          versions.ReadConfigLadder,
 		Migrations: []gorp.Migration{
-			v2.NewReadMigration(resolver.channels, createICD(cfg.ICD)),
+			v2.NewReadMigration(
+				resolver.channels,
+				createICD(cfg.ICD, cfg.Enumeration),
+			),
 			v3.ReadMigration,
 		},
-		SetEntryKey:    (*ReadConfig).SetKey,
-		PatchEntry:     (*ReadConfig).Patch,
-		HashEntry:      (*ReadConfig).HashContent,
-		HashReferences: resolver.hash,
-		HashedTables:   []string{"icd"},
-		ResolveEntry:   resolver.resolve,
-		ValidateEntry:  (*ReadConfig).Validate,
+		SetEntryKey:      (*ReadConfig).SetKey,
+		PatchEntry:       (*ReadConfig).Patch,
+		HashEntry:        (*ReadConfig).HashContent,
+		HashReferences:   resolver.hash,
+		CheckReferences:  resolver.checkReferences,
+		DetachReferences: resolver.detachReferences,
+		HashedTables:     icd.HashedTables(),
+		ResolveEntry:     resolver.resolve,
+		ValidateEntry:    (*ReadConfig).Validate,
 	}
 }
 
@@ -173,19 +239,21 @@ func writeServiceConfig(
 	resolver writeResolver,
 ) config.ServiceConfig[WriteConfig] {
 	return config.ServiceConfig[WriteConfig]{
-		DB:              cfg.DB,
-		References:      writeConfigReferences(),
-		Instrumentation: cfg.Instrumentation,
-		Type:            WriteTaskType,
-		Ladder:          versions.WriteConfigLadder,
-		Migrations:      []gorp.Migration{v3.WriteMigration},
-		SetEntryKey:     (*WriteConfig).SetKey,
-		PatchEntry:      (*WriteConfig).Patch,
-		HashEntry:       (*WriteConfig).HashContent,
-		HashReferences:  resolver.hash,
-		HashedTables:    []string{"icd"},
-		ResolveEntry:    resolver.resolve,
-		ValidateEntry:   (*WriteConfig).Validate,
+		DB:               cfg.DB,
+		References:       writeConfigReferences(),
+		Instrumentation:  cfg.Instrumentation,
+		Type:             WriteTaskType,
+		Ladder:           versions.WriteConfigLadder,
+		Migrations:       []gorp.Migration{v3.WriteMigration},
+		SetEntryKey:      (*WriteConfig).SetKey,
+		PatchEntry:       (*WriteConfig).Patch,
+		HashEntry:        (*WriteConfig).HashContent,
+		HashReferences:   resolver.hash,
+		CheckReferences:  resolver.checkReferences,
+		DetachReferences: resolver.detachReferences,
+		HashedTables:     icd.HashedTables(),
+		ResolveEntry:     resolver.resolve,
+		ValidateEntry:    (*WriteConfig).Validate,
 	}
 }
 

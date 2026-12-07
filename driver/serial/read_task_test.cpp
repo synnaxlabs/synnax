@@ -19,23 +19,28 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/serial/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/bus/holders.h"
+#include "driver/bus/receiver.h"
+#include "driver/bus/tasks.h"
+#include "driver/bus/testutil/testutil.h"
 #include "driver/common/common.h"
 #include "driver/common/read_task.h"
-#include "driver/icd/receiver.h"
 #include "driver/pipeline/testutil/pipeline.h"
 #include "driver/serial/port.h"
 #include "driver/serial/ports.h"
 #include "driver/serial/pty.h"
-#include "driver/serial/read_task.h"
+#include "driver/serial/serial.h"
 #include "driver/task/task.h"
 #include "driver/transport/connection.h"
 #include "driver/transport/errors.h"
@@ -67,19 +72,9 @@ struct Lines {
     };
 
     Lines() {
-        synnax::icd::DelimitedTextField v;
-        v.key = x::uuid::create();
-        v.name = "v";
-        v.position = 1;
-        synnax::icd::Message m;
-        m.key = x::uuid::create();
-        m.name = "reading";
-        m.payload = synnax::icd::TextPayload{.prefix = "T", .fields = {v}};
-        this->ic.key = x::uuid::create();
-        this->ic.name = "sensor";
-        this->ic.framing = synnax::icd::DelimitedFraming{};
-        this->ic.messages = {m};
-        this->read = {.message = m.key, .bindings = {{.field = v.key, .channel = 2}}};
+        const auto v = bus::testutil::text_field("v", 1);
+        this->ic = bus::testutil::text_icd(v, {.prefix = "T"});
+        this->read = bus::testutil::read_entry(this->ic, v, 2).messages[0];
     }
 };
 
@@ -93,6 +88,7 @@ protected:
     std::shared_ptr<pipeline::testutil::WriterFactory>
         writes = std::make_shared<pipeline::testutil::WriterFactory>();
     std::shared_ptr<Ports> ports = std::make_shared<Ports>();
+    bus::ReadClaims claims{INTEGRATION_NAME};
     Device device;
     std::unique_ptr<common::ReadTask> task;
 
@@ -100,16 +96,17 @@ protected:
     /// sends poll.
     void create(
         const synnax::serial::Properties &props,
-        std::optional<synnax::icd::Poll> poll = std::nullopt
+        std::optional<synnax::bus::Poll> poll = std::nullopt
     ) {
         const Lines lines;
         auto receiver = ASSERT_NIL_P(
-            icd::Receiver::create(
+            bus::Receiver::create(
                 {{.icd = lines.ic.key,
                   .messages = {lines.read},
                   .poll = std::move(poll)}},
                 {lines.ic},
                 lines.channels,
+                {},
                 false
             )
         );
@@ -117,14 +114,15 @@ protected:
         t.key = x::uuid::create();
         t.name = "serial read";
         this->device = Device{.key = "device", .name = "device", .props = props};
-        auto claim = ASSERT_NIL_P(this->ports->claim_read("device", t));
+        auto claim = ASSERT_NIL_P(this->claims.claim("device", t));
         this->task = std::make_unique<common::ReadTask>(
             t,
             this->ctx,
             common::unlimited_retry_config(t.name),
-            std::make_unique<Source>(
-                this->ports,
-                this->device,
+            std::make_unique<bus::Source>(
+                [ports = this->ports, dev = this->device] {
+                    return ports->acquire(dev);
+                },
                 std::move(claim),
                 std::move(receiver),
                 std::vector{lines.channels.at(2)},
@@ -165,7 +163,7 @@ TEST_F(SerialReadTask, DecodesFramedMessageIntoFrame) {
 TEST_F(SerialReadTask, SendsPollQueryOnItsRate) {
     this->create(
         this->props(),
-        synnax::icd::Poll{.query = {'?'}, .rate = x::telem::Rate(5)}
+        synnax::bus::Poll{.query = {'?'}, .rate = x::telem::Rate(5)}
     );
     ASSERT_TRUE(this->task->start("start", this->cancel));
     const x::telem::Stopwatch sw;

@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import { axis } from "@/vis/axis";
 
 const renderParams = (start: Date, end: Date, size: number) => ({
-  decimalToDataScale: scale.Scale.scale<number>(0, 1).scale(
+  decimalToDataScale: scale.Transform.scale<number>(0, 1).scale(
     Number(new TimeStamp(start).valueOf()),
     Number(new TimeStamp(end).valueOf()),
   ),
@@ -170,7 +170,7 @@ describe("TimeTickFactory", () => {
   describe("sub-5ms domains", () => {
     const preciseTicks = (spanNS: number, size: number): axis.Tick[] =>
       axis.newTickFactory({ type: "time" }).create({
-        decimalToDataScale: scale.Scale.scale<number>(0, 1).scale(0, spanNS),
+        decimalToDataScale: scale.Transform.scale<number>(0, 1).scale(0, spanNS),
         size,
       });
 
@@ -258,7 +258,7 @@ describe("TimeTickFactory", () => {
 describe("LinearTickFactory", () => {
   const linear = (lower: number, upper: number, size: number): axis.Tick[] =>
     axis.newTickFactory({}).create({
-      decimalToDataScale: scale.Scale.scale<number>(0, 1).scale(lower, upper),
+      decimalToDataScale: scale.Transform.scale<number>(0, 1).scale(lower, upper),
       size,
     });
 
@@ -315,7 +315,7 @@ describe("LinearTickFactory", () => {
   it("should return the cached array for an unchanged domain and size", () => {
     const factory = axis.newTickFactory({});
     const params = {
-      decimalToDataScale: scale.Scale.scale<number>(0, 1).scale(0, 100),
+      decimalToDataScale: scale.Transform.scale<number>(0, 1).scale(0, 100),
       size: 750,
     };
     expect(factory.create(params)).toBe(factory.create(params));
@@ -324,11 +324,11 @@ describe("LinearTickFactory", () => {
   it("should recompute when the domain changes", () => {
     const factory = axis.newTickFactory({});
     const first = factory.create({
-      decimalToDataScale: scale.Scale.scale<number>(0, 1).scale(0, 100),
+      decimalToDataScale: scale.Transform.scale<number>(0, 1).scale(0, 100),
       size: 750,
     });
     const second = factory.create({
-      decimalToDataScale: scale.Scale.scale<number>(0, 1).scale(0, 200),
+      decimalToDataScale: scale.Transform.scale<number>(0, 1).scale(0, 200),
       size: 750,
     });
     expect(second.map((t) => t.label)).not.toEqual(first.map((t) => t.label));
@@ -359,7 +359,7 @@ describe("against a live Core", () => {
     expect(series.length).toBe(timestamps.length);
 
     const ticks = axis.newTickFactory({ type: "time" }).create({
-      decimalToDataScale: scale.Scale.scale<number>(0, 1).scale(
+      decimalToDataScale: scale.Transform.scale<number>(0, 1).scale(
         Number(series.at(0, true)),
         Number(series.at(-1, true)),
       ),
@@ -380,7 +380,7 @@ describe("RelativeTickFactory", () => {
   const S = TimeSpan.SECOND.nanoseconds;
   const relative = (lower: number, upper: number, size: number): axis.Tick[] =>
     axis.newTickFactory({ type: "relative" }).create({
-      decimalToDataScale: scale.Scale.scale<number>(0, 1).scale(lower, upper),
+      decimalToDataScale: scale.Transform.scale<number>(0, 1).scale(lower, upper),
       size,
     });
 
@@ -423,11 +423,17 @@ describe("TimeTickFactory segments", () => {
   const segments = (seam = 0.5) => [
     {
       position: { lower: -Infinity, upper: seam },
-      decimalToDataScale: scale.Scale.scale<number>(0, seam).scale(ns(A[0]), ns(A[1])),
+      decimalToDataScale: scale.Transform.scale<number>(0, seam).scale(
+        ns(A[0]),
+        ns(A[1]),
+      ),
     },
     {
       position: { lower: seam, upper: Infinity },
-      decimalToDataScale: scale.Scale.scale<number>(seam, 1).scale(ns(B[0]), ns(B[1])),
+      decimalToDataScale: scale.Transform.scale<number>(seam, 1).scale(
+        ns(B[0]),
+        ns(B[1]),
+      ),
     },
   ];
   const create = (seam = 0.5, size = 800): axis.Tick[] =>

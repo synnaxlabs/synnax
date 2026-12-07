@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
@@ -55,6 +56,7 @@ func resolve(
 	var notes []string
 	ic, ok := MustSucceed2(v5.ResolveReadConfig(
 		ctx, nil, channelsOf(found), "Plant", &cfg,
+		enumeration.NewPendingInterner().Intern,
 		func(path, _ string) { notes = append(notes, path) },
 	))
 	Expect(ok).To(BeTrue())
@@ -103,10 +105,10 @@ func check(
 		}
 	}
 	c := MustSucceed(resolver.NewChecker(
-		ctx, nil, reads, nil, map[icdv1.Key]icdv1.ICD{ic.Key: ic},
+		ctx, nil, reads, nil, map[icdv1.Key]icdv1.ICD{ic.Key: ic}, nil,
 	))
 	for _, rd := range reads {
-		if err := c.Read(rd); err != nil {
+		if err := c.Read(rd, nil); err != nil {
 			return err
 		}
 	}
@@ -116,7 +118,9 @@ func check(
 var _ = Describe("ResolveReadConfig", func() {
 	It("Should return false for a config with no inline fields", func(ctx SpecContext) {
 		cfg := v5.ReadConfig{}
-		_, ok := MustSucceed2(v5.ResolveReadConfig(ctx, nil, nil, "Plant", &cfg, nil))
+		_, ok := MustSucceed2(
+			v5.ResolveReadConfig(ctx, nil, nil, "Plant", &cfg, nil, nil),
+		)
 		Expect(ok).To(BeFalse())
 	})
 
@@ -305,9 +309,83 @@ var _ = Describe("ResolveReadConfig", func() {
 			}},
 		}), nil)
 		f := as[icdv1.IntegerJSONField](jsonFields(ic)[0].Variant)
-		Expect(f.EnumValues).To(HaveLen(1))
+		Expect(f.States.Words).To(HaveExactElements(HaveField("Text", "on")))
 		Expect(f.Default).To(HaveValue(Equal(payload.Integer(1))))
 	})
+
+	It("Should give a field with enum values states, and read a fill value that is "+
+		"one of them", func(ctx SpecContext) {
+		cfg := staged(ctx, v4.ReadEndpoint{
+			Key: "ep",
+			Fields: []v4.ReadField{{
+				Key:      "mode",
+				Pointer:  "/mode",
+				Optional: true,
+				DataType: telem.Uint8T,
+				EnumValues: []payload.EnumEntry{
+					{Label: "faulted", Value: 3},
+					{Label: "idle", Value: 1},
+					{Label: "running", Value: 2},
+				},
+				FillValue: new(any("running")),
+			}},
+		})
+		in := enumeration.NewPendingInterner()
+		ic, ok := MustSucceed2(v5.ResolveReadConfig(
+			ctx, nil, channelsOf(nil), "Plant", &cfg, in.Intern, nil,
+		))
+		Expect(ok).To(BeTrue())
+		f := as[icdv1.UnsignedJSONField](jsonFields(ic)[0].Variant)
+		Expect(f.Default).To(HaveValue(Equal(payload.Unsigned(2))))
+		pending := in.Pending()
+		Expect(pending).To(HaveLen(1))
+		Expect(pending[0].Name).To(Equal("Plant: " + f.Name))
+		Expect(pending[0].Entries).To(HaveExactElements(
+			SatisfyAll(HaveField("Value", 3.0), HaveField("Name", "faulted")),
+			SatisfyAll(HaveField("Value", 1.0), HaveField("Name", "idle")),
+			SatisfyAll(HaveField("Value", 2.0), HaveField("Name", "running")),
+		))
+		Expect(f.States).To(Equal(&icdv1.States{
+			Enumeration: pending[0].Key,
+			Words: []icdv1.Word{
+				{Text: "faulted", Entry: pending[0].Entries[0].Key},
+				{Text: "idle", Entry: pending[0].Entries[1].Key},
+				{Text: "running", Entry: pending[0].Entries[2].Key},
+			},
+		}))
+	})
+
+	It("Should note a change to the states of a field at its path in the config",
+		func(ctx SpecContext) {
+			cfg := staged(ctx, v4.ReadEndpoint{
+				Key: "ep",
+				Fields: []v4.ReadField{{
+					Key:      "mode",
+					Pointer:  "/mode",
+					DataType: telem.Float64T,
+					EnumValues: []payload.EnumEntry{
+						{Label: "on", Value: 1},
+						{Label: "bad", Value: math.NaN()},
+					},
+				}},
+			})
+			cfg.Endpoints = append([]v5.ReadEndpoint{{Key: "other"}}, cfg.Endpoints...)
+			var changes []string
+			MustSucceed2(v5.ResolveReadConfig(
+				ctx,
+				nil,
+				channelsOf(nil),
+				"Plant",
+				&cfg,
+				enumeration.NewPendingInterner().Intern,
+				func(path, change string) { changes = append(changes, path+": "+change) },
+			))
+			Expect(changes).To(Equal([]string{
+				`endpoints.1.fields.0: enum label "bad" was dropped: its value NaN is ` +
+					"not finite",
+			}))
+		},
+	)
 
 	It("Should drop a fill value that does not convert", func(ctx SpecContext) {
 		ic, _, notes := resolve(ctx, staged(ctx, v4.ReadEndpoint{
@@ -423,6 +501,7 @@ var _ = Describe("ResolveReadConfig", func() {
 				channelsOf(nil),
 				"Plant",
 				&cfg,
+				nil,
 				func(path, change string) { changes = append(changes, path+": "+change) },
 			))
 			Expect(ok).To(BeTrue())
@@ -667,7 +746,9 @@ var _ = Describe("ResolveReadConfig", func() {
 		func(ctx SpecContext) {
 			cfg := staged(ctx, v4.ReadEndpoint{Key: "ep"})
 			cfg.Endpoints = nil
-			Expect(v5.ResolveReadConfig(ctx, nil, nil, "Plant", &cfg, nil)).Error().
+			Expect(
+				v5.ResolveReadConfig(ctx, nil, nil, "Plant", &cfg, nil, nil),
+			).Error().
 				To(MatchError("staged endpoint ep is not an endpoint of the config"))
 		},
 	)

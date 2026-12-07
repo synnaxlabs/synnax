@@ -8,6 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import {
+  type channel,
+  DataType,
   type group,
   project,
   schematic,
@@ -16,10 +18,9 @@ import {
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Panel as PlutoPanel, Schematic as PSchematic } from "@synnaxlabs/pluto";
-import type { aether } from "@synnaxlabs/pluto/ether";
-import { id } from "@synnaxlabs/x";
+import { aether } from "@synnaxlabs/pluto/ether";
+import { color, id, type runtime } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -37,12 +38,15 @@ import {
   Suspense,
 } from "react";
 import { beforeAll } from "vitest";
+import { z } from "zod";
 
 import { Project } from "@/feature/project";
 import { Schematic } from "@/feature/schematic";
+import { Command } from "@/platform/command";
 import { Modals } from "@/platform/modals";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
 import { Tree } from "@/platform/tree";
+import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 import { type ConsolePreloadedState, createConsoleWrapper } from "@/testutil";
 
@@ -58,6 +62,79 @@ export const preloadTab = (): void =>
   beforeAll(async () => {
     await Promise.all([TAB.Content.preload(), TAB.Toolbar.preload()]);
   });
+
+const stubStateZ = z.looseObject({});
+
+// The real diagram worker needs a canvas, and the published ether entry does not export
+// the control workers.
+class DiagramStub extends aether.Composite<typeof stubStateZ> {
+  static readonly TYPE = "Diagram";
+  override schema = stubStateZ;
+}
+
+class ControllerStub extends aether.Composite<typeof stubStateZ> {
+  static readonly TYPE = "Controller";
+  override schema = stubStateZ;
+}
+
+class LegendStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "Legend";
+  override schema = stubStateZ;
+}
+
+// Symbols draw through workers that the published ether entry does not export.
+class SymbolNodeStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "SymbolNode";
+  override schema = stubStateZ;
+}
+
+class ValueStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "value";
+  override schema = stubStateZ;
+}
+
+class StringValueStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "StringValue";
+  override schema = stubStateZ;
+}
+
+/**
+ * Stubs the Aether workers that a schematic on a visible canvas mounts, so its symbols
+ * and lines render with no GPU.
+ */
+export const STUB_REGISTRY: aether.ComponentRegistry = {
+  [DiagramStub.TYPE]: DiagramStub,
+  [ControllerStub.TYPE]: ControllerStub,
+  [LegendStub.TYPE]: LegendStub,
+  [SymbolNodeStub.TYPE]: SymbolNodeStub,
+  [ValueStub.TYPE]: ValueStub,
+  [StringValueStub.TYPE]: StringValueStub,
+};
+
+/**
+ * Mounts children inside the schematic of the tab in edit mode, with no toolbar and no
+ * session wiring, so a render count sees only what the children read.
+ */
+export const SchematicBench = ({ children }: PropsWithChildren): ReactElement => {
+  const { key } = PlutoPanel.useTabResource();
+  return (
+    <PSchematic.Suspended schematicKey={key}>
+      <PSchematic.Schematic
+        editable
+        visible
+        viewport={{ position: { x: 0, y: 0 }, zoom: 1 }}
+        onViewportChange={() => {}}
+        onEditableChange={() => {}}
+        fitViewOnResize={false}
+        setFitViewOnResize={() => {}}
+        viewportMode="select"
+        onViewportModeChange={() => {}}
+      >
+        {children}
+      </PSchematic.Schematic>
+    </PSchematic.Suspended>
+  );
+};
 
 let projectKey: string | undefined;
 
@@ -135,7 +212,16 @@ export interface RenderSchematicOptions {
    * contents.
    */
   visible?: boolean;
+  /** Keys bound beside the schematic's own commands, by command. */
+  bindings?: Record<string, string[]>;
+  /** The platform the keys show for. Defaults to the Console wrapper's. */
+  os?: runtime.OS;
 }
+
+const BINDINGS = Command.createBindings([
+  ...Schematic.COMMANDS,
+  ...Vis.DIAGRAM_COMMANDS,
+]);
 
 /**
  * renderSchematic creates a schematic on the server, mounts Component inside the panel
@@ -151,6 +237,8 @@ export const renderSchematic = async (
     additionalRegistry,
     as = client,
     visible = false,
+    bindings,
+    os,
   }: RenderSchematicOptions = {},
 ) => {
   const created = await createSchematic(overrides);
@@ -158,6 +246,8 @@ export const renderSchematic = async (
     client: as,
     preloadedState: createPreloadedState(created.key, sessionState),
     additionalRegistry,
+    bindings: { ...BINDINGS, ...bindings },
+    os,
   });
   await loadSchematic(Wrapper, created.key);
   const { panelKey, tabKey } = await createResourceTab(
@@ -206,9 +296,7 @@ export const renderSchematicTree = async (overrides: Partial<schematic.New> = {}
   const { wrapper: Console, store } = await createConsoleWrapper({ client });
   const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Console>
-      <Triggers.Provider>
-        <Haul.Provider>{children}</Haul.Provider>
-      </Triggers.Provider>
+      <Haul.Provider>{children}</Haul.Provider>
     </Console>
   );
   const items = { ...Project.TREE_ITEMS, ...Schematic.TREE_ITEMS };
@@ -222,40 +310,190 @@ export const renderSchematicTree = async (overrides: Partial<schematic.New> = {}
   return { schematic: created, rootID, result, store };
 };
 
+/** A drag on the handle of a number input, which {@link dragHandle} starts. */
+export interface HandleDrag {
+  /** Moves the pointer to dx right of the press. */
+  move: (dx: number) => void;
+  release: () => void;
+}
+
 /**
- * Finds the action button inside the symbol-edit sidebar section header with the
- * given title (e.g. the add button of the "Parts" or "Handles" section).
+ * Presses the drag handle of a number input and moves the pointer dx to the right.
+ * Each pointer event carries altKey.
  */
-export const getEditSectionHeaderButton = (title: string): HTMLButtonElement => {
-  const header = screen.getByText(title).closest("header");
-  const button = header?.querySelector("button");
-  assertDefined(button, `no button in section header ${title}`);
-  return button;
+export const dragHandle = (
+  input: HTMLElement,
+  dx: number,
+  { altKey = false } = {},
+): HandleDrag => {
+  const handle = input
+    .closest(".lyra-input__container")
+    ?.querySelector<HTMLElement>(".lyra-input__drag-btn");
+  assertDefined(handle, "no drag handle on the input");
+  const at = (x: number) => ({
+    pointerId: 1,
+    button: 0,
+    isPrimary: true,
+    clientX: x,
+    clientY: 0,
+    altKey,
+  });
+  let x = dx;
+  fireEvent.pointerDown(handle, at(0));
+  fireEvent.pointerMove(handle, at(x));
+  return {
+    move: (next) => {
+      x = next;
+      fireEvent.pointerMove(handle, at(x));
+    },
+    release: () => fireEvent.pointerUp(handle, at(x)),
+  };
+};
+
+const getEditorPart = (className: string, what: string): HTMLElement => {
+  const el = document.querySelector<HTMLElement>(`.${className}`);
+  assertDefined(el, `no symbol editor ${what}`);
+  return el;
 };
 
 /** Returns the inspector of the symbol editor. */
-export const getInspector = (): HTMLElement => {
-  const inspector = document.querySelector<HTMLElement>(".console-schematic-inspector");
-  assertDefined(inspector, "no symbol-edit inspector");
-  return inspector;
-};
+export const getInspector = (): HTMLElement =>
+  getEditorPart("console-symbol-editor__inspector", "inspector");
 
-/** Returns the preview bar of the symbol editor. */
-export const getValueBar = (): HTMLElement => {
-  const bar = document.querySelector<HTMLElement>(".console-schematic__value-bar");
-  assertDefined(bar, "no symbol-edit preview bar");
-  return bar;
-};
+/** Returns the state strip above the drawing of the symbol editor. */
+export const getStateStrip = (): HTMLElement =>
+  getEditorPart("console-symbol-editor__strip", "state strip");
 
-/** Returns the item in the symbol-edit part list that shows name. */
-export const getPartListItem = (name: string): HTMLElement => {
+/** Returns the open paint dialog of the symbol editor. */
+export const getPaintDialog = (): HTMLElement =>
+  getEditorPart("console-symbol-editor__paint-dialog", "paint dialog");
+
+const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// The name of a list or tree item of the symbol editor also holds the labels of its
+// buttons and its detail, so a query matches the start of the name.
+const nameStart = (name: string): RegExp => new RegExp(`^${escapeRegExp(name)}( |$)`);
+
+/**
+ * Returns the item of the symbol editor's part tree that shows name, at depth 1 for a
+ * part or the whole drawing and at depth 2 for a shape of a part.
+ */
+export const getTreeItem = (name: string, depth = 1): HTMLElement => {
   const item = screen
-    .getAllByText(name)
-    .map((el) => el.closest<HTMLElement>(".console-schematic-part-list-item"))
-    .find((el) => el != null);
-  assertDefined(item, `no part list item ${name}`);
+    .getAllByRole("treeitem", { name: nameStart(name) })
+    .find((el) => el.getAttribute("aria-level") === String(depth));
+  assertDefined(item, `no tree item ${name} at depth ${depth}`);
   return item;
 };
+
+/** Returns the item that shows name in a list of the open tab of the symbol editor. */
+export const getListItem = (name: string): HTMLElement =>
+  within(screen.getByRole("tabpanel")).getByRole("option", { name: nameStart(name) });
+
+/** Returns the list of the symbol editor that holds item. */
+export const getListOf = (item: HTMLElement): HTMLElement => {
+  const list = item.closest<HTMLElement>(".console-schematic__list");
+  assertDefined(list, "the item is in no symbol editor list");
+  return list;
+};
+
+/** Returns the header of the inspector section with the given title. */
+export const getInspectorSection = (title: string): HTMLElement => {
+  const header = within(getInspector()).getByRole("heading", {
+    name: title,
+  }).parentElement;
+  assertDefined(header, `no inspector section ${title}`);
+  return header;
+};
+
+/**
+ * Returns the hex of the color that a paint button of the inspector shows, or undefined
+ * when it shows an icon.
+ */
+export const getPaintHex = (label: string): string | undefined => {
+  const swatch = within(getInspector())
+    .getByRole("button", { name: label })
+    .querySelector<HTMLElement>(".console-symbol-editor__swatch");
+  return swatch == null
+    ? undefined
+    : color.hex(getComputedStyle(swatch).backgroundColor);
+};
+
+/** Reports whether the preview of the symbol editor marks shape as selected. */
+export const isShapeMarked = (shape: Element): boolean =>
+  shape.classList.contains("console-schematic__svg-region--selected");
+
+/** Reports whether the preview of the symbol editor marks shape as hovered. */
+export const isShapeHovered = (shape: Element): boolean =>
+  shape.classList.contains("console-schematic__svg-region--hovered");
+
+/** Returns the canvas of the rendered schematic, which takes the focus on a click. */
+export const getCanvas = (): HTMLElement => {
+  const el = document.querySelector<HTMLElement>(".pluto-diagram__container");
+  assertDefined(el, "no schematic canvas");
+  return el;
+};
+
+/** Returns the node or line of the rendered schematic with the given key. */
+export const getElement = (key: string): HTMLElement => {
+  const el = document.querySelector<HTMLElement>(
+    `.react-flow__node[data-id="${key}"], .react-flow__edge[data-id="${key}"]`,
+  );
+  assertDefined(el, `the schematic drew no element ${key}`);
+  return el;
+};
+
+/** Returns the empty area of the rendered schematic, behind every node and line. */
+export const getPane = (): HTMLElement => {
+  const el = document.querySelector<HTMLElement>(".react-flow__pane");
+  assertDefined(el, "the schematic drew no pane");
+  return el;
+};
+
+/** Reports whether the canvas controls keep control shown, as they do while its menu
+ * is open. */
+export const isControlPinned = (control: Element): boolean =>
+  control.closest(`.${Vis.CONTROLS_PINNED_CLASS}`) != null;
+
+/** An item of an open menu: its label, and whether it leads with an icon. */
+export interface MenuItem {
+  label: string;
+  icon: boolean;
+}
+
+/**
+ * Reads the open context menu, or the open submenu named title, as its groups: the
+ * items between the dividers that show.
+ */
+export const readMenu = (title?: string): MenuItem[][] => {
+  const surface =
+    title == null
+      ? document.querySelector<HTMLElement>(".lyra-menu-context")
+      : screen.getByRole("dialog", { name: title, hidden: true });
+  assertDefined(surface, "no open menu");
+  const groups: MenuItem[][] = [[]];
+  for (const child of Array.from(surface.children)) {
+    if (child.classList.contains("lyra-menu__divider")) {
+      if (getComputedStyle(child).display !== "none") groups.push([]);
+      continue;
+    }
+    const item = child.matches('[role="menuitem"]')
+      ? child
+      : child.querySelector('[role="menuitem"]');
+    if (item == null) continue;
+    const label = item.cloneNode(true) as Element;
+    label.querySelector('[aria-label="shortcut"]')?.remove();
+    groups[groups.length - 1].push({
+      label: (label.textContent ?? "").trim(),
+      icon: item.querySelector(":scope > svg:first-child") != null,
+    });
+  }
+  return groups;
+};
+
+/** Reads the labels of the open context menu or submenu, by group. */
+export const readMenuLabels = (title?: string): string[][] =>
+  readMenu(title).map((group) => group.map(({ label }) => label));
 
 /** Returns the symbol-edit preview overlay handles with the given orientation. */
 export const getOverlayHandles = (
@@ -266,19 +504,29 @@ export const getOverlayHandles = (
     container.querySelectorAll<HTMLElement>(`[data-orientation='${orientation}']`),
   );
 
-/**
- * Returns the symbol-edit preview wrapper element carrying the inline pan/zoom
- * transform style.
- */
+/** Returns the symbol-edit preview wrapper that carries the pan and zoom transform. */
 export const getPreviewTransformWrapper = (container: ParentNode): HTMLElement => {
-  const el = container.querySelector<HTMLElement>("[style*='transform']");
+  const el = container.querySelector<HTMLElement>(
+    ".console-schematic-preview-svg-wrapper",
+  );
   assertDefined(el, "preview transform wrapper not found");
   return el;
 };
 
+/** Returns the shape that selector picks in the drawing of the symbol-edit preview. */
+export const getPreviewShape = <E extends Element = Element>(selector: string): E => {
+  const shape = getPreviewTransformWrapper(document.body).querySelector<E>(selector);
+  assertDefined(shape, `no shape ${selector} in the preview`);
+  return shape;
+};
+
+/** Returns the boxes that pick the small shapes of the symbol-edit preview. */
+export const getPreviewHitBoxes = (): HTMLElement[] =>
+  Array.from(document.querySelectorAll<HTMLElement>(".console-symbol-editor__hit-box"));
+
 /** The prompt text of the symbol-edit modal's initial SVG file-drop stage. */
 export const SYMBOL_FILE_DROP_PROMPT =
-  "Click to select an SVG file or drag and drop it here";
+  "Drop an SVG file here, or choose one from your computer.";
 
 /** A minimal SVG whose single rect can act as a region selector target. */
 const SYMBOL_SVG =
@@ -353,10 +601,20 @@ export const pickSymbol = async (name: string): Promise<void> => {
   fireEvent.click(await within(symbols).findByText(name, { selector: "small" }));
 };
 
-/** A bound active state, which every clickable built-in has. */
-export const ACTIVE_BINDING: schematic.StateBinding = {
-  key: "active",
-  source: { type: "channel", key: 12, command: 13 },
+/** Creates a virtual channel on the test Core and returns its key. */
+export const createChannel = async (): Promise<channel.Key> =>
+  (
+    await client.channels.create({
+      name: uniqueName("channel"),
+      dataType: DataType.UINT8,
+      virtual: true,
+    })
+  ).key;
+
+/** Creates a bound active state, which every clickable built-in has. */
+export const createActiveBinding = async (): Promise<schematic.StateBinding> => {
+  const [key, command] = await Promise.all([createChannel(), createChannel()]);
+  return { key: "active", source: { type: "channel", key, command } };
 };
 
 /** Creates the config of a node that draws the built-in valve, labeled "Valve". */
@@ -373,3 +631,37 @@ export const createValveNode = (
 /** Returns the node configs of the schematic on the test Core, by node key. */
 export const retrieveConfigs = async (key: string) =>
   client.schematics.configsOf(await client.schematics.retrieve(key));
+
+/** Returns the layers panel of the rendered schematic, open or closed. */
+export const getLayers = (): HTMLElement => {
+  const el = document.querySelector<HTMLElement>(".console-schematic-layers");
+  assertDefined(el, "no layers panel");
+  return el;
+};
+
+/** Returns the item of the layers panel with the given key, or null. */
+export const queryLayer = (key: string): HTMLElement | null =>
+  getLayers().querySelector<HTMLElement>(`[role="treeitem"][id="${key}"]`);
+
+/** Returns the item of the layers panel with the given key. */
+export const getLayer = (key: string): HTMLElement => {
+  const item = queryLayer(key);
+  assertDefined(item, `the layers panel lists no item ${key}`);
+  return item;
+};
+
+/** Returns the caret that opens and closes the layers item with the given key. */
+export const getLayerCaret = (key: string): HTMLElement => {
+  const caret = getLayer(key).querySelector<HTMLElement>(
+    ".lyra-tree__expansion-indicator",
+  );
+  assertDefined(caret, `the layers item ${key} has no caret`);
+  return caret;
+};
+
+/** Returns the space of the layers panel that holds its items. */
+export const getLayersBody = (): HTMLElement => {
+  const el = getLayers().querySelector<HTMLElement>(".console-schematic-layers__body");
+  assertDefined(el, "the layers panel is closed");
+  return el;
+};

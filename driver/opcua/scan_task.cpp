@@ -283,7 +283,7 @@ x::errors::Error Scanner::check_device_health(synnax::device::Device &dev) {
                 auto &stored = std::get<synnax::certificate::StoredCertificate>(pinned);
                 stored.name = dev.name + " server certificate";
                 stored.pem = cert->pem();
-                if (const auto err = this->ctx->client->certificates.set(pinned)) {
+                if (const auto err = this->ctx->client->certificates.create(pinned)) {
                     status.variant = synnax::status::VARIANT_WARNING;
                     status.message = "Failed to save server certificate";
                     status.description = err.data();

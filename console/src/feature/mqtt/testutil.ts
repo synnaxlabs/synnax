@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device, type rack, type Synnax, task } from "@synnaxlabs/client";
+import {
+  type device,
+  type mqtt,
+  type rack,
+  type Synnax,
+  task,
+} from "@synnaxlabs/client";
 import { deep, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, within } from "@testing-library/react";
@@ -107,3 +113,18 @@ export const openAddData = async () => {
   fireEvent.click(await findListButton("Add data"));
   return within(await screen.findByRole("dialog"));
 };
+
+/** Creates a rack that runs the MQTT integration on the live Core. */
+export const createRack = async (client: Synnax): Promise<rack.Rack> =>
+  await client.racks.create({ name: uniqueName("mqtt_rack"), integrations: ["mqtt"] });
+
+/** Creates a typed MQTT broker on the live Core. */
+export const createTypedBroker = async (
+  client: Synnax,
+  rack: rack.Key,
+): Promise<mqtt.broker.Broker> =>
+  await client.mqtt.brokers.create({
+    rack,
+    name: uniqueName("mqtt_broker"),
+    address: { host: "mqtt.example.com" },
+  });

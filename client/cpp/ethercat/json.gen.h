@@ -17,11 +17,12 @@
 #include <vector>
 
 #include "client/cpp/channel/json.gen.h"
-#include "client/cpp/device/key.h"
+#include "client/cpp/ethercat/slave/json.gen.h"
 #include "client/cpp/ethercat/types.gen.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
+#include "x/cpp/telem/rate.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace synnax::ethercat {
@@ -35,7 +36,7 @@ inline BaseReadChannel BaseReadChannel::parse(x::json::Parser parser) {
             "channel",
             ::synnax::channel::Key(0)
         ),
-        .device = parser.field<::synnax::device::Key>("device", ""),
+        .device = parser.field<std::optional<::synnax::ethercat::slave::Key>>("device"),
     };
 }
 
@@ -45,7 +46,7 @@ inline x::json::json BaseReadChannel::to_json() const {
     j["name"] = this->name;
     j["disabled"] = this->disabled;
     j["channel"] = this->channel;
-    j["device"] = this->device;
+    if (this->device.has_value()) j["device"] = this->device->to_json();
     return j;
 }
 
@@ -64,7 +65,7 @@ inline BaseWriteChannel BaseWriteChannel::parse(x::json::Parser parser) {
         ),
         .cmd_channel_name = parser.field<std::string>("cmd_channel_name", ""),
         .state_channel_name = parser.field<std::string>("state_channel_name", ""),
-        .device = parser.field<::synnax::device::Key>("device", ""),
+        .device = parser.field<std::optional<::synnax::ethercat::slave::Key>>("device"),
     };
 }
 
@@ -77,7 +78,7 @@ inline x::json::json BaseWriteChannel::to_json() const {
     j["state_channel"] = this->state_channel;
     j["cmd_channel_name"] = this->cmd_channel_name;
     j["state_channel_name"] = this->state_channel_name;
-    j["device"] = this->device;
+    if (this->device.has_value()) j["device"] = this->device->to_json();
     return j;
 }
 
@@ -136,6 +137,10 @@ inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
             });
         return result;
     }();
+    if (!parser.field_has_err("state_rate") && result.state_rate.hz() <= 0)
+        parser.field_err("state_rate", "must be greater than 0");
+    if (!parser.field_has_err("execution_rate") && result.execution_rate.hz() <= 0)
+        parser.field_err("execution_rate", "must be greater than 0");
     return result;
 }
 
@@ -192,7 +197,7 @@ inline x::json::json StartupParameter::to_json() const {
 
 inline SlaveStartupParameters SlaveStartupParameters::parse(x::json::Parser parser) {
     return SlaveStartupParameters{
-        .device = parser.field<::synnax::device::Key>("device", ""),
+        .device = parser.field<std::optional<::synnax::ethercat::slave::Key>>("device"),
         .parameters = parser.field<std::vector<StartupParameter>>(
             "parameters",
             std::vector<StartupParameter>{}
@@ -202,7 +207,7 @@ inline SlaveStartupParameters SlaveStartupParameters::parse(x::json::Parser pars
 
 inline x::json::json SlaveStartupParameters::to_json() const {
     x::json::json j = x::json::json::object();
-    j["device"] = this->device;
+    if (this->device.has_value()) j["device"] = this->device->to_json();
     j["parameters"] = x::json::to_array(this->parameters);
     return j;
 }
@@ -216,8 +221,13 @@ inline EntryReadChannel EntryReadChannel::parse(x::json::Parser parser) {
     result.calibrated = parser.field<bool>("calibrated", false);
     result.scale = parser.has("scale")
                      ? ::synnax::task::parse_scale(parser.child("scale"))
-                     : ::synnax::task::Scale{::synnax::task::NoneScale{}};
+                     : ::synnax::task::Scale{
+                           std::in_place_type<::synnax::task::NoneScale>
+                       };
     result.type = parser.field<std::string>("type");
+    if (result.data_type.has_value() && !parser.field_has_err("data_type") &&
+        result.data_type->name().empty())
+        parser.field_err("data_type", "This field is required");
     return result;
 }
 
@@ -259,6 +269,9 @@ inline EntryWriteChannel EntryWriteChannel::parse(x::json::Parser parser) {
     result.data_type = parser.field<std::optional<::x::telem::DataType>>("data_type");
     result.stop_value = parser.field<double>("stop_value", 0);
     result.type = parser.field<std::string>("type");
+    if (result.data_type.has_value() && !parser.field_has_err("data_type") &&
+        result.data_type->name().empty())
+        parser.field_err("data_type", "This field is required");
     return result;
 }
 

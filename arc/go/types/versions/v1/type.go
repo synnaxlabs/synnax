@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v1 holds the version 1 format of Arc types, which is the current format. Its
+// migrations upgrade version 0 types and parameters.
 package v1
 
 import (
@@ -40,10 +42,15 @@ func (t Type) IntegerMaxValue() int64 {
 	case KindInvalid, KindF32, KindF64, KindString, KindChan, KindSeries, KindVariable,
 		KindNumericConstant, KindFloatConstant, KindExactIntegerFloatConstant,
 		KindFunction, KindSequence, KindStage, KindVarRef, KindBool:
+		fallthrough
+	default:
+		panic(
+			fmt.Sprintf(
+				"[type.IntegerMaxValue] attempted to call on non-integer %s",
+				t,
+			),
+		)
 	}
-	panic(
-		fmt.Sprintf("[type.IntegerMaxValue] attempted to call on non-integer %s", t),
-	)
 }
 
 // IntegerMinValue returns the minimum value representable by this integer type. Panics
@@ -63,10 +70,15 @@ func (t Type) IntegerMinValue() int64 {
 	case KindInvalid, KindF32, KindF64, KindString, KindChan, KindSeries, KindVariable,
 		KindNumericConstant, KindFloatConstant, KindExactIntegerFloatConstant,
 		KindFunction, KindSequence, KindStage, KindVarRef, KindBool:
+		fallthrough
+	default:
+		panic(
+			fmt.Sprintf(
+				"[types.IntegerMinValue] attempted to call on non-integer %s",
+				t,
+			),
+		)
 	}
-	panic(
-		fmt.Sprintf("[types.IntegerMinValue] attempted to call on non-integer %s", t),
-	)
 }
 
 // String returns the string representation of the type.
@@ -147,8 +159,10 @@ func numericName(k Kind) string {
 		KindNumericConstant, KindIntegerConstant, KindFloatConstant,
 		KindExactIntegerFloatConstant, KindFunction, KindSequence, KindStage,
 		KindVarRef, KindBool:
+		fallthrough
+	default:
+		panic(fmt.Sprintf("[types.numericName] %s is not a numeric kind", k))
 	}
-	panic(fmt.Sprintf("[types.numericName] %s is not a numeric kind", k))
 }
 
 // IsNumeric returns true if the type is a numeric type (integer or float).
@@ -175,8 +189,9 @@ func (t Type) IsNumeric() bool {
 	case KindInvalid, KindString, KindChan, KindSeries, KindVariable, KindFunction,
 		KindSequence, KindStage, KindVarRef, KindBool:
 		return false
+	default:
+		panic("unknown type kind " + unwrapped.Kind.String())
 	}
-	panic("unknown type kind " + unwrapped.Kind.String())
 }
 
 // IsInteger returns true if the type is an integer type (signed or unsigned) or an
@@ -191,8 +206,9 @@ func (t Type) IsInteger() bool {
 		KindNumericConstant, KindFloatConstant, KindExactIntegerFloatConstant,
 		KindFunction, KindSequence, KindStage, KindVarRef, KindBool:
 		return false
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
-	panic("unknown type kind " + t.Kind.String())
 }
 
 // IsSignedInteger returns true if the type is a signed integer type.
@@ -205,8 +221,9 @@ func (t Type) IsSignedInteger() bool {
 		KindFloatConstant, KindExactIntegerFloatConstant, KindFunction, KindSequence,
 		KindStage, KindVarRef, KindBool:
 		return false
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
-	panic("unknown type kind " + t.Kind.String())
 }
 
 // IsSigned returns true if the type is a signed type (integer or float).
@@ -222,8 +239,9 @@ func (t Type) IsUnsignedInteger() bool {
 		KindFloatConstant, KindExactIntegerFloatConstant, KindFunction, KindSequence,
 		KindStage, KindVarRef, KindBool:
 		return false
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
-	panic("unknown type kind " + t.Kind.String())
 }
 
 // IsFloat returns true if the type is a floating-point type.
@@ -236,8 +254,9 @@ func (t Type) IsFloat() bool {
 		KindIntegerConstant, KindFloatConstant, KindExactIntegerFloatConstant,
 		KindFunction, KindSequence, KindStage, KindVarRef, KindBool:
 		return false
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
-	panic("unknown type kind " + t.Kind.String())
 }
 
 // IsBool reports whether the type is boolean.
@@ -275,8 +294,9 @@ func (t Type) Is64Bit() bool {
 		KindIntegerConstant, KindFloatConstant, KindExactIntegerFloatConstant,
 		KindFunction, KindSequence, KindStage, KindVarRef, KindBool:
 		return false
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
-	panic("unknown type kind " + t.Kind.String())
 }
 
 // IsFixedWidth reports whether the type is a primitive occupying a fixed number of
@@ -292,8 +312,9 @@ func (t Type) IsFixedWidth() bool {
 		KindExactIntegerFloatConstant, KindFunction, KindSequence, KindStage,
 		KindVarRef:
 		return false
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
-	panic("unknown type kind " + t.Kind.String())
 }
 
 // Density returns the size in bytes of the primitive type.
@@ -311,8 +332,10 @@ func (t Type) Density() int {
 		KindNumericConstant, KindIntegerConstant, KindFloatConstant,
 		KindExactIntegerFloatConstant, KindFunction, KindSequence, KindStage,
 		KindVarRef:
+		fallthrough
+	default:
+		panic("Density: type is not a fixed-size primitive: " + t.String())
 	}
-	panic("Density: type is not a fixed-size primitive: " + t.String())
 }
 
 // ToTelem converts the Arc type to a telemetry data type. It returns false when the
@@ -351,6 +374,7 @@ func (t Type) ToTelem() (telem.DataType, bool) {
 		KindIntegerConstant, KindFloatConstant, KindExactIntegerFloatConstant,
 		KindFunction, KindSequence, KindStage, KindVarRef:
 		return "", false
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
-	panic("unknown type kind " + t.Kind.String())
 }

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, device, task } from "@synnaxlabs/client";
+import type { channel, ethercat, task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { strings } from "@synnaxlabs/x";
 
@@ -20,7 +20,10 @@ import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
 import { PagerDuty } from "@/feature/pagerduty";
+import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
+import { TCP } from "@/feature/tcp";
+import { UDP } from "@/feature/udp";
 import type { Task } from "@/platform/task";
 
 export const INTEGRATIONS: Task.Integration[] = [
@@ -34,6 +37,9 @@ export const INTEGRATIONS: Task.Integration[] = [
   OPCUA.Task.INTEGRATION,
   PagerDuty.Task.INTEGRATION,
   Sift.Task.INTEGRATION,
+  Serial.Task.INTEGRATION,
+  TCP.Task.INTEGRATION,
+  UDP.Task.INTEGRATION,
 ];
 
 const PLOT_CHANNELS: Record<string, Task.PlotChannels> = Object.fromEntries(
@@ -73,15 +79,15 @@ export const ownedChannelsOf = ({
 }: Pick<task.Payload, "type" | "config">): channel.Key[] =>
   OWNED_CHANNELS[type]?.(config) ?? [];
 
-// The task types whose restore checks that the devices their configs name exist.
-const DEVICES: Record<string, (config: unknown) => device.Key[]> = {
-  [EtherCAT.Task.READ_TYPE]: EtherCAT.Task.devicesOf,
-  [EtherCAT.Task.WRITE_TYPE]: EtherCAT.Task.devicesOf,
+// The task types whose restore checks that the EtherCAT slaves of their configs exist.
+const SLAVES: Record<string, (config: unknown) => ethercat.slave.Key[]> = {
+  [EtherCAT.Task.READ_TYPE]: EtherCAT.Task.slavesOf,
+  [EtherCAT.Task.WRITE_TYPE]: EtherCAT.Task.slavesOf,
 };
 
-/** @returns the keys of the devices that the config of the task names. */
-export const devicesOf = ({
+/** @returns the keys of the EtherCAT slaves that the config of the task names. */
+export const slavesOf = ({
   type,
   config,
-}: Pick<task.Payload, "type" | "config">): device.Key[] =>
-  DEVICES[type]?.(config) ?? [];
+}: Pick<task.Payload, "type" | "config">): ethercat.slave.Key[] =>
+  SLAVES[type]?.(config) ?? [];

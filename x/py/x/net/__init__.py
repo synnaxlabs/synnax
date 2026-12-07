@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from x.net.types_gen import Address
+from x.net.net import host_port
+from x.net.types_gen import Address, BindAddress, Endpoint
 
-__all__ = ["Address"]
+__all__ = ["Address", "BindAddress", "Endpoint", "host_port"]

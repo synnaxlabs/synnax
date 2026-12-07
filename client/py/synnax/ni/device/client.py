@@ -12,6 +12,7 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
+from synnax.ni.device.actions_gen import Action
 from synnax.ni.device.types_gen import (
     Cursor,
     Device,
@@ -19,10 +20,9 @@ from synnax.ni.device.types_gen import (
     Order,
     RetrieveRequest,
     RetrieveResponse,
-    Update,
     Where,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x.lists import normalize
 
 SET_CHANNEL = "sy_ni_device_set"
@@ -35,19 +35,6 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     devices: list[Device] = Field(default_factory=list)
-
-
-class _UpdateRequest(BaseModel):
-    key: Key
-    update: Update
-
-
-class _UpdateResponse(BaseModel):
-    device: Device
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class Client:
@@ -132,14 +119,14 @@ class Client:
         """Retrieves NI devices. With no arguments, retrieves every device.
 
         Each filter field (``key``, ``name``, ``serial``, ``resource_name``, ``model``,
-        and ``rack``) takes a value, a list of values, or an operator, and a device must
-        match every field.
+        ``alias``, and ``rack``) takes a value, a list of values, or an operator, and a
+        device must match every field.
 
         :param key: Retrieves the one device with this key.
         :param where: A filter tree that the devices must also match.
         :param search_term: A fuzzy search term matched against device names.
         :param limit: The maximum number of devices to retrieve.
-        :param order: The order of the devices. Defaults to key order.
+        :param order: The order of the devices. Defaults to no set order.
         :param after: Retrieves the devices past this position in the order.
         :param include_status: Whether to populate the status of each device.
         :param one: Returns one device for any filter.
@@ -162,23 +149,23 @@ class Client:
         res = self._client.send("/ni/device/retrieve", req, RetrieveResponse)
         return sole("NI device", req, res.devices) if single else res.devices
 
-    def update(self, key: Key, update: Update) -> Device:
-        """Writes one field group of an NI device and keeps the other group as stored.
-        The update replaces the whole group, so a field it leaves out is cleared, such
-        as the chassis of an identity update.
+    def dispatch(self, key: Key, actions: Action | list[Action]) -> None:
+        """Applies actions to an NI device, in order, in one transaction. Each action
+        edits only its path, so fields that no action names keep their stored values.
 
         :param key: The key of the device.
-        :param update: The identity or configuration group to write.
-        :returns: The device as stored after the update.
+        :param actions: The actions to apply, such as ``ni.device.set``. Paths take the
+            snake_case form that the Core stores.
         :raises NotFoundError: If no device has the key.
+        :raises ValidationError: If an action fails, or the result is invalid.
         """
-        req = _UpdateRequest(key=key, update=update)
-        return self._client.send("/ni/device/update", req, _UpdateResponse).device
+        req = DispatchRequest[Key, Action](key=key, actions=normalize(actions))
+        self._client.send("/ni/device/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Deletes NI devices.
 
         :param keys: The key of the device to delete, or a list of keys.
         """
-        req = _DeleteRequest(keys=normalize(keys))
+        req = DeleteRequest[Key](keys=normalize(keys))
         self._client.send("/ni/device/delete", req, Empty)

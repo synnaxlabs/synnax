@@ -8,10 +8,18 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, type destructor, filter, id } from "@synnaxlabs/x";
+import { array, type destructor, id } from "@synnaxlabs/x";
 import { z } from "zod";
 
-import { type Action, dispatchReqZ, dispatchResZ } from "@/ni/chassis/actions.gen";
+import { actions } from "@/actions";
+import { createOf, reduceAll } from "@/ni/chassis/actions";
+import {
+  type Action,
+  dispatchReqZ,
+  dispatchResZ,
+  scopedActionZ,
+  set,
+} from "@/ni/chassis/actions.gen";
 import {
   type Chassis,
   chassisZ,
@@ -23,12 +31,11 @@ import {
   retrieveRequestZ,
   retrieveResponseZ,
   statusZ,
-  type Update,
-  updateZ,
 } from "@/ni/chassis/types.gen";
 import {
   compareCursors,
   cursor,
+  LIST_FIELDS,
   matches,
   retrieveInputZ,
   serverComputed,
@@ -38,54 +45,32 @@ import type { status } from "@/status";
 import { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_ni_chassis_set";
+export const ACTION_CHANNEL_NAME = "sy_ni_chassis_action_set";
 export const DELETE_CHANNEL_NAME = "sy_ni_chassis_delete";
 
 type Stored = Omit<Chassis, "status">;
 
-const createReqZ = z.object({ chassis: chassisZ.array() });
+const createReqZ = z.object({ chassis: chassisZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ chassis: chassisZ.array() });
-const updateReqZ = z.object({ key: keyZ, update: updateZ });
 const deleteReqZ = z.object({ keys: keyZ.array() });
-const updateResZ = z.object({ chassis: chassisZ });
 const emptyResZ = z.object({});
 
 const filterParamsZ = retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape);
 type FilterParams = query.RequestInput<typeof filterParamsZ>;
-const requestParamsZ = filter.requestInputZ(retrieveRequestZ, filterParamsZ);
+const { requestParamsZ, retrieveParamsZ, singleQueryZ } =
+  util.createStatusRetrieveSchemas({
+    key: keyZ,
+    request: retrieveRequestZ,
+    filter: filterParamsZ,
+  });
 
 const retrieveMultiParamsZ = z.union([query.keysRequestZ(keyZ), requestParamsZ]);
 
 type OneParams = query.OneInput<typeof retrieveMultiParamsZ>;
 
-const singleRetrieveParamsZ = z
-  .strictObject({ key: keyZ, includeStatus: z.boolean().optional() })
-  .transform(({ key, includeStatus }): RetrieveRequest => ({
-    where: { key: { eq: key } },
-    includeStatus,
-  }));
-
-export type RetrieveSingleParams = z.input<typeof singleRetrieveParamsZ>;
-
-const retrieveParamsZ = z.union([singleRetrieveParamsZ, requestParamsZ]);
+export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
 type RetrieveParams = RetrieveSingleParams | RetrieveRequest;
-
-type SingleQuery = { key: Key; includeStatus?: boolean };
-
-const includesStatusZ = z.object({ includeStatus: z.literal(true) });
-
-const SERVER_FIELDS = ["searchTerm", "limit", "after"] as const;
-
-/** Drops includeStatus when unset so equivalent queries hash identically. */
-const normalizeSingle = ({ key, includeStatus }: RetrieveSingleParams): SingleQuery =>
-  includeStatus === true ? { key, includeStatus: true } : { key };
-
-const singleQueryZ = z
-  .union([
-    z.strictObject({ key: keyZ, includeStatus: z.boolean().optional() }),
-    keyZ.transform((key) => ({ key })),
-  ])
-  .transform(normalizeSingle);
 
 const stripStatus = ({ status: _, ...chassis }: Chassis): Stored => chassis;
 
@@ -102,10 +87,12 @@ export class Client extends query.Retriever<
   Stored,
   Chassis,
   RetrieveSingleParams,
-  SingleQuery
+  RetrieveSingleParams
 > {
   private readonly cfg: ClientConfig;
   private readonly store: query.Table<Key, Stored>;
+  private readonly send: actions.SendDispatch<Key, Action>;
+  private readonly dispatcher: actions.Controller<Key, Stored, Action>;
 
   constructor(cfg: ClientConfig) {
     const { cache, statuses } = cfg;
@@ -119,11 +106,30 @@ export class Client extends query.Retriever<
         (
           await this.fetchThrough({ ...query.keysRequest(keys), includeStatus: true })
         ).map(stripStatus),
-      listen: [
-        query.createSetListener(SET_CHANNEL_NAME, chassisZ, { value: stripStatus }),
-        query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ),
-      ],
+      listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });
+    const send = actions.sender(
+      cfg.unary,
+      "/ni/chassis/dispatch",
+      dispatchReqZ,
+      dispatchResZ,
+    );
+    // Every write to a chassis reaches the client as actions.
+    const dispatcher = new actions.Controller<Key, Stored, Action>({
+      store,
+      listed: (action) => actions.changesField(action, LIST_FIELDS),
+      onError: cache.onError,
+      onEpoch: (callback) => cache.onEpoch(callback),
+      onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
+      send,
+      reduce: reduceAll,
+      createOf: (action) => {
+        const created = createOf(action);
+        return created == null ? undefined : stripStatus(created);
+      },
+    });
+    cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     const composed = cache.derive<Key, Stored, Chassis>({
       name: "ni.chassis.composed",
       source: store,
@@ -131,10 +137,12 @@ export class Client extends query.Retriever<
       triggers: [query.deriveTrigger(statusStore, (event) => affectedKeys(event))],
     });
     statuses.holdOwned(store, resourceID);
-    const single = cache.queries<SingleQuery, Chassis, Key, Chassis>({
+    const single = cache.queries<RetrieveSingleParams, Chassis, Key, Chassis>({
       name: "ni.chassis",
       table: composed,
-      fetch: async (q) => [(await this.fetchSingle(q)).key],
+      fetch: async (q) => [
+        (await util.retrieveSingleWithStatus(this.store, "NI chassis", q)).key,
+      ],
       compose: (records, q) =>
         q.includeStatus === true ? records[0] : stripStatus(records[0]),
       keyOf: (q) => q.key,
@@ -151,7 +159,7 @@ export class Client extends query.Retriever<
         fetch: async (req) => (await this.fetchThrough(req)).map(stripStatus),
         matches: (d, req) => matches(d, req.where),
         serverComputed: (req) => serverComputed(req.where),
-        serverFields: SERVER_FIELDS,
+        serverFields: util.SERVER_FIELDS,
         triggers: [
           query.trigger(
             statusStore,
@@ -162,17 +170,19 @@ export class Client extends query.Retriever<
         ],
       },
       compose: (record, q) =>
-        this.compose(record, includesStatusZ.safeParse(q).success),
+        this.compose(record, util.includesStatusZ.safeParse(q).success),
       single: { schema: singleQueryZ, space: single },
     });
     this.cfg = cfg;
     this.store = store;
+    this.send = send;
+    this.dispatcher = dispatcher;
   }
 
   /**
-   * Creates the chassis, or replaces the chassis whose keys exist. The Core gives each
-   * new chassis an unknown status.
-   * @throws {ValidationError} if a chassis is invalid or its rack does not exist.
+   * Creates the chassis. The Core gives each one a pending status.
+   * @throws {ValidationError} if a chassis is invalid, its key exists, or its rack
+   * does not exist.
    */
   async create(chassis: New, opts?: query.WriteOptions): Promise<Chassis>;
   async create(chassis: New[], opts?: query.WriteOptions): Promise<Chassis[]>;
@@ -182,68 +192,49 @@ export class Client extends query.Retriever<
   ): Promise<Chassis | Chassis[]> {
     const isSingle = !Array.isArray(chassis);
     const normalized = array.toArray(chassis).map((c) => chassisZ.parse(c));
-    const apply = () => [this.store.set(normalized.map(stripStatus))];
-    const { store: statuses } = this.cfg.statuses;
-    // A status streamed during the request is newer than the reply.
-    const res = await statuses.track(async (since) => {
-      const res = await query.optimistic({
-        rollbacks: apply(),
-        onOptimistic: opts.onOptimistic,
-        commit: async () =>
-          await this.cfg.unary.send(
-            "/ni/chassis/create",
-            { chassis: normalized },
-            createReqZ,
-            createResZ,
-          ),
-      });
-      res.chassis.forEach(({ status: st }) => {
-        if (st != null) statuses.ingest(st, { since });
-      });
-      return res;
-    });
+    const rollbacks = [this.store.set(normalized.map(stripStatus))];
+    const res = await this.dispatcher.create(
+      normalized.map(({ key }) => key),
+      async (dispatchKey) =>
+        await query.optimistic({
+          rollbacks,
+          onOptimistic: opts.onOptimistic,
+          commit: async () =>
+            await this.cfg.unary.send(
+              "/ni/chassis/create",
+              { chassis: normalized, dispatchKey },
+              createReqZ,
+              createResZ,
+            ),
+        }),
+    );
     this.store.set(res.chassis.map(stripStatus));
     return isSingle ? res.chassis[0] : res.chassis;
   }
 
   /**
-   * Writes one field group to the chassis and keeps the other as stored. The update
-   * replaces the whole group, so a field it leaves out is cleared, such as the serial
-   * of an identity update.
-   * @returns the chassis as the Core stored it, without its status.
+   * Renames the chassis.
    * @throws {NotFoundError} if the chassis does not exist.
-   * @throws {ValidationError} if the update is invalid.
+   * @throws {PathError} if the name is empty.
    */
-  async update(key: Key, update: Update): Promise<Chassis> {
-    const { chassis } = await this.cfg.unary.send(
-      "/ni/chassis/update",
-      { key, update },
-      updateReqZ,
-      updateResZ,
-    );
-    // The reply replaces the cached chassis, even when an older stream set arrived
-    // during the request.
-    this.store.set([stripStatus(chassis)]);
-    return chassis;
+  async rename(key: Key, name: string): Promise<void> {
+    await this.dispatch(key, set({ path: ["name"], value: name }));
   }
 
   /**
-   * Applies the actions to the chassis in one transaction of the Core. Each action
-   * edits only its path, so concurrent edits to different fields both survive. Actions
-   * hold the snake_case form that the Core stores. The cache holds the result when
-   * dispatch resolves.
-   * @throws {NotFoundError} if the chassis does not exist.
-   * @throws {ValidationError} if the chassis cannot hold an action.
+   * Applies the actions to the cached chassis until the Core echoes them, and sends
+   * them to the Core to apply in one transaction. Each action edits only its path, so
+   * concurrent edits to different fields both survive. Paths and values take the
+   * snake_case form that the Core stores.
+   * @throws {Error} if the cached chassis cannot hold an action, before any send.
+   * @throws {NotFoundError} if the chassis does not exist, even for no actions.
+   * @throws {ValidationError} if an action fails or the result is invalid.
    */
   async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
-    await this.cfg.unary.send(
-      "/ni/chassis/dispatch",
-      { key, dispatchKey: id.create(), actions: array.toArray(actions) },
-      dispatchReqZ,
-      dispatchResZ,
-    );
-    // The fetch ingests the stored record unless a newer stream set arrived.
-    await this.fetchThrough({ key });
+    const acts = array.toArray(actions);
+    // The Controller skips an empty batch, but the Core checks that the key exists.
+    if (acts.length === 0) await this.send(key, acts, id.create());
+    else await this.dispatcher.send(key, acts);
   }
 
   /**
@@ -251,34 +242,33 @@ export class Client extends query.Retriever<
    * leave the device cache when their deletes stream in.
    */
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
+      commit: async (keys) =>
         await this.cfg.unary.send(
           "/ni/chassis/delete",
-          { keys: keysArr },
+          { keys },
           deleteReqZ,
           emptyResZ,
         ),
     });
-    drop();
   }
 
-  /** Subscribes to every chassis set delivered to the cache. Statuses excluded. */
-  onSet(handler: (chassis: Stored) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
-    });
+  /**
+   * Subscribes to every chassis set delivered to the cache, with where the set came
+   * from and whether the chassis is new to the cache. Statuses excluded.
+   */
+  onSet(
+    handler: (chassis: Stored, origin: query.SetOrigin, added: boolean) => void,
+  ): destructor.Destructor {
+    return util.onSet(this.store, handler);
   }
 
   /** Subscribes to every chassis delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   private compose(cached: Stored, includeStatus: boolean): Chassis {
@@ -290,36 +280,17 @@ export class Client extends query.Retriever<
   private async fetchThrough(
     req: RetrieveParams | OneParams | FilterParams,
   ): Promise<Chassis[]> {
-    const { store: statuses } = this.cfg.statuses;
-    return await this.store.track(
-      async (since) =>
-        await statuses.track(async (statusSince) => {
-          const { chassis } = await this.cfg.unary.send(
-            "/ni/chassis/retrieve",
-            req,
-            retrieveParamsZ,
-            retrieveResponseZ,
-          );
-          this.store.ingest(chassis.map(stripStatus), { since });
-          chassis.forEach(({ status: st }) => {
-            if (st != null) statuses.ingest(st, { since: statusSince });
-          });
-          return chassis;
-        }),
+    return await util.fetchWithStatuses(
+      { store: this.store, statuses: this.cfg.statuses.store, strip: stripStatus },
+      async () => {
+        const { chassis, seq } = await this.cfg.unary.send(
+          "/ni/chassis/retrieve",
+          req,
+          retrieveParamsZ,
+          retrieveResponseZ,
+        );
+        return { records: chassis, seq };
+      },
     );
-  }
-
-  private async fetchSingle(q: SingleQuery): Promise<Stored> {
-    // The refresh covers a cached chassis whose status has not synced.
-    const chassis = await this.store.retrieve([q.key], {
-      refresh: q.includeStatus === true,
-    });
-    util.checkForMultipleOrNoResults(
-      "NI chassis",
-      { where: { key: { eq: q.key } } },
-      chassis,
-      true,
-    );
-    return chassis[0];
   }
 }

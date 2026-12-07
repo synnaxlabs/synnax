@@ -16,6 +16,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
@@ -120,12 +121,14 @@ type sourceRead struct {
 }
 
 // newSource returns the Source of rd, a read of ic that passes Checker.Read. channels
-// holds the channels of the bindings. A field on an index channel and the fields on its
-// data channels make one group. Each field on a virtual channel is a group of its own.
+// holds the channels of the bindings, and enumerations the enumerations that the fields
+// of ic link. A field on an index channel and the fields on its data channels make one
+// group. Each field on a virtual channel is a group of its own.
 func newSource(
 	rd Read,
 	ic icd.ICD,
 	channels map[channel.Key]icdv0.Channel,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
 ) (*Source, error) {
 	s := &Source{
 		reads:   make([]sourceRead, len(rd.Messages)),
@@ -139,19 +142,13 @@ func newSource(
 	)
 	for r, rm := range rd.Messages {
 		path := slices.Concat(rd.Path, []string{"messages", strconv.Itoa(r)})
-		i := slices.IndexFunc(ic.Messages, func(m icd.Message) bool {
-			return m.Key == rm.Message
-		})
-		if i < 0 {
+		msg, ok := ic.Message(rm.Message)
+		if !ok {
 			panic(errors.Newf("read: message %s is not in ICD %s", rm.Message, ic.Name))
 		}
-		msg := ic.Messages[i]
 		s.format = msg.Payload.Format()
 		if len(rm.Bindings) == 0 {
-			return nil, validate.PathedError(
-				validate.Errorf("message %s binds no fields", msg.Name),
-				path...,
-			)
+			return nil, validate.PathedError(unbound(msg), path...)
 		}
 		bindings, err := s.add(r, rm, msg, channels)
 		if err != nil {
@@ -160,7 +157,10 @@ func newSource(
 		switch p := msg.Payload.Variant.(type) {
 		case icd.JSONPayload:
 			jsonMessages = append(jsonMessages, codec.JSONMessage{
-				Name: msg.Name, Payload: p, Bindings: bindings,
+				Name:         msg.Name,
+				Payload:      p,
+				Bindings:     bindings,
+				Enumerations: enumerations,
 			})
 		case icd.TextPayload:
 			textMessages = append(textMessages, codec.TextMessage{

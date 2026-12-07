@@ -91,7 +91,7 @@ describe("Settings", () => {
   });
 
   it("should show the Certificates page for a certificate that uses a secret", async () => {
-    const c = await client.certificates.set({
+    const c = await client.certificates.create({
       name: uniqueName("certificate"),
       source: "stored",
       ...CERTIFICATE,

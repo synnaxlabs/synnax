@@ -18,14 +18,15 @@
 
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/payload/types.gen.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 
 namespace x::json {
 
 /// @brief base error type for JSON errors.
-const errors::Error BASE_ERROR = errors::Error("x.json");
+inline const errors::Error BASE_ERROR = errors::Error("x.json");
 /// @brief error when conversion from JSON to a Synnax DataType fails.
-const errors::Error CONVERSION_ERROR = BASE_ERROR.sub("conversion");
+inline const errors::Error CONVERSION_ERROR = BASE_ERROR.sub("conversion");
 
 namespace details {
 /// @brief TimeFormat is a payload time format in the form that a conversion reads for

@@ -35,6 +35,7 @@ var _ = BeforeSuite(func() {
 
 func TestGorp(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Gorp Suite", SuiteConfig())
 }
 

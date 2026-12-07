@@ -38,6 +38,9 @@ const (
 	// Inline keeps the referencing entry and replaces the deleted target in it with a
 	// value read from the target.
 	Inline
+	// Weak keeps the referencing entry and the deleted target in it. A write checks
+	// only that the target table issued the key, through TableConfig.Issued.
+	Weak
 )
 
 // Target identifies an entry by the name of its table and its key in the text form
@@ -71,6 +74,9 @@ type Link struct {
 	Target Target
 	// Kind is what the link says about the record that holds it.
 	Kind LinkKind
+	// Tag is the tag of the reference that holds the link. Gorp gives it no meaning,
+	// but a change of the tag alone shows as a removed link and an added link.
+	Tag uint8
 }
 
 // FormatKey returns the text form of k: the string itself for a string key, base 10
@@ -80,9 +86,9 @@ func FormatKey[K Key](k K) string { return key.Format(k) }
 
 // Reference is a field of E that holds the keys of other entries. Register it on a
 // Table through TableConfig.References. Gorp then checks on every write that each
-// target exists, keeps an index from each target to the entries that hold it, and
-// applies its OnDelete when a target is deleted. All of it runs in the caller's
-// transaction.
+// target exists (for Weak, that it was issued), keeps an index from each target to the
+// entries that hold it, and applies its OnDelete when a target is deleted. All of it
+// runs in the caller's transaction.
 //
 // KeyReference and TargetReference implement Reference. Integrity holds within one
 // node only.
@@ -98,11 +104,12 @@ type Reference[K Key, E Entry[K]] interface {
 	// detachTarget removes target from e. It reports false when the reference has no
 	// Detach.
 	detachTarget(e *E, target Target) bool
-	// canDetach reports whether the reference has a Detach.
-	canDetach() bool
+	// dropTarget removes from e the part that holds target, through the reference's
+	// Drop. It does nothing when the reference has no Drop.
+	dropTarget(e *E, target Target)
 	// retargetTargets moves e from each target that moves holds to the target it maps
 	// to.
-	retargetTargets(e *E, moves map[Target]Target)
+	retargetTargets(ctx context.Context, tx Tx, e *E, moves map[Target]Target) error
 	// inlineTarget replaces target in e through the reference's Inline.
 	inlineTarget(ctx context.Context, tx Tx, e *E, target Target) error
 	// check validates the targets that e holds against tx, for a write of e to t. It
@@ -136,6 +143,7 @@ type referenceSpec struct {
 	kind     LinkKind
 	unique   bool
 	acyclic  bool
+	tag      uint8
 	// textKeys is true when a target names its key as caller-provided text, which a
 	// write must check against the text form of its table's keys.
 	textKeys bool
@@ -162,8 +170,8 @@ func (s *referenceSpec) validate(table string, targets bool) error {
 	v.Ternary("targets", !targets, "must be non-nil")
 	v.Ternary(
 		"on_delete",
-		s.onDelete < Restrict || s.onDelete > Inline,
-		"must be Restrict, Cascade, Detach, or Inline",
+		s.onDelete < Restrict || s.onDelete > Weak,
+		"must be Restrict, Cascade, Detach, Inline, or Weak",
 	)
 	v.Ternary("kind", s.kind < Place || s.kind > Use, "must be Place or Use")
 	v.Ternary(
@@ -207,19 +215,12 @@ type RestrictError struct {
 	Holder Target
 	// Reference is the name of the reference through which Holder holds Target.
 	Reference string
-	// Field is the field of Target that a write would change. It is empty for a delete.
-	Field string
 }
 
 // Error implements error.
 func (e RestrictError) Error() string {
-	change := "delete"
-	if e.Field != "" {
-		change = "change the " + e.Field + " of"
-	}
 	return fmt.Sprintf(
-		"cannot %s %s %s because %s %s references it through %s: %s",
-		change,
+		"cannot delete %s %s because %s %s references it through %s: %s",
 		e.Target.Table,
 		e.Target.Key,
 		e.Holder.Table,
@@ -262,10 +263,15 @@ type KeyReferenceConfig[K Key, E Entry[K], T Key] struct {
 	//
 	// [REQUIRED] when OnDelete is Detach.
 	Detach func(e *E, target T)
+	// Drop removes from e the part that holds the target with key target, such as its
+	// list entry or map entry. A delete calls it in place of failing on a Restrict
+	// reference for each holder that DeleteEffects.Drop picks. Without it,
+	// DeleteEffects.Drop fails for a holder of a deleted target.
+	Drop func(e *E, target T)
 	// Retarget moves e from each target whose key to holds to the target with the key
-	// that to maps it to, all at once. Without it, Table.Retarget fails when e holds a
-	// moved target.
-	Retarget func(e *E, to map[T]T)
+	// that to maps it to, all at once. It can read other entries in tx. Its error fails
+	// the retarget. Without it, Table.Retarget fails when e holds a moved target.
+	Retarget func(ctx context.Context, tx Tx, e *E, to map[T]T) error
 	// Inline replaces the target with key target in e with a value it reads from the
 	// target in tx. Gorp calls it before it deletes the target.
 	//
@@ -280,9 +286,13 @@ type KeyReferenceConfig[K Key, E Entry[K], T Key] struct {
 	// Acyclic rejects a write that makes a chain of references within the table return
 	// to its start. Table must be the table the reference is registered on.
 	Acyclic bool
+	// Tag is a value that Gorp stores and returns in each Dependent, and never reads.
+	Tag uint8
 	// Check returns an error when e may not hold target. A write of e calls it for each
 	// target that e holds after the write, and fails with its error at the path that
-	// Locate returns, or under Name when Locate is nil.
+	// Locate returns, or under Name when Locate is nil. An error that carries a
+	// validate.PathError keeps its path, read from the root of e, so Check must not
+	// pass on a pathed error from reading target.
 	Check func(ctx context.Context, tx Tx, e *E, target T) error
 }
 
@@ -305,11 +315,13 @@ func NewKeyReference[K Key, E Entry[K], T Key](
 		kind:        cfg.Kind,
 		unique:      cfg.Unique,
 		acyclic:     cfg.Acyclic,
+		tag:         cfg.Tag,
 		detachable:  cfg.Detach != nil,
 		inlinable:   cfg.Inline != nil,
 		targetsOf:   cfg.Targets,
 		locate:      cfg.Locate,
 		detach:      cfg.Detach,
+		drop:        cfg.Drop,
 		retarget:    cfg.Retarget,
 		inline:      cfg.Inline,
 		checkTarget: cfg.Check,
@@ -354,9 +366,12 @@ type TargetReferenceConfig[K Key, E Entry[K]] struct {
 	//
 	// [REQUIRED] when OnDelete is Detach.
 	Detach func(e *E, target Target)
+	// Drop removes from e the part that holds target. See KeyReferenceConfig.Drop.
+	Drop func(e *E, target Target)
 	// Retarget moves e from each target that to holds to the target that to maps it to,
-	// all at once. Without it, Table.Retarget fails when e holds a moved target.
-	Retarget func(e *E, to map[Target]Target)
+	// all at once. It can read other entries in tx. Its error fails the retarget.
+	// Without it, Table.Retarget fails when e holds a moved target.
+	Retarget func(ctx context.Context, tx Tx, e *E, to map[Target]Target) error
 	// Kind is the kind of the link from e to each of its targets.
 	//
 	// [REQUIRED]
@@ -366,6 +381,8 @@ type TargetReferenceConfig[K Key, E Entry[K]] struct {
 	// Acyclic rejects a write that makes a chain of references within the table return
 	// to its start. The table must be one of Tables.
 	Acyclic bool
+	// Tag is a value that Gorp stores and returns in each Dependent, and never reads.
+	Tag uint8
 }
 
 // TargetReference is a Reference to the entries of any of several tables, which holds
@@ -387,11 +404,13 @@ func NewTargetReference[K Key, E Entry[K]](
 		kind:        cfg.Kind,
 		unique:      cfg.Unique,
 		acyclic:     cfg.Acyclic,
+		tag:         cfg.Tag,
 		textKeys:    true,
 		detachable:  cfg.Detach != nil,
 		targetsOf:   cfg.Targets,
 		locate:      cfg.Locate,
 		detach:      cfg.Detach,
+		drop:        cfg.Drop,
 		retarget:    cfg.Retarget,
 		format:      func(t Target) Target { return t },
 		parse:       func(t Target) (Target, bool) { return t, true },
@@ -405,7 +424,8 @@ type reference[K Key, E Entry[K], T comparable] struct {
 	targetsOf   func(e *E) []T
 	locate      func(e *E, target T) []string
 	detach      func(e *E, target T)
-	retarget    func(e *E, to map[T]T)
+	drop        func(e *E, target T)
+	retarget    func(ctx context.Context, tx Tx, e *E, to map[T]T) error
 	inline      func(ctx context.Context, tx Tx, e *E, target T) error
 	checkTarget func(ctx context.Context, tx Tx, e *E, target T) error
 	// format returns the Target of t.
@@ -460,7 +480,7 @@ func (r *reference[K, E, T]) targets(e *E) []Target {
 
 func (r *reference[K, E, T]) links(out []Link, e *E) []Link {
 	for _, t := range r.targetsOf(e) {
-		out = append(out, Link{Target: r.format(t), Kind: r.kind})
+		out = append(out, Link{Target: r.format(t), Kind: r.kind, Tag: r.tag})
 	}
 	return out
 }
@@ -471,7 +491,7 @@ func (r *reference[K, E, T]) indexedLinks(out []Link, tx Tx, k K) ([]Link, bool)
 		return out, false
 	}
 	for _, t := range held {
-		out = append(out, Link{Target: r.format(t), Kind: r.kind})
+		out = append(out, Link{Target: r.format(t), Kind: r.kind, Tag: r.tag})
 	}
 	return out, true
 }
@@ -486,9 +506,25 @@ func (r *reference[K, E, T]) detachTarget(e *E, target Target) bool {
 	return true
 }
 
+func (r *reference[K, E, T]) dropTarget(e *E, target Target) {
+	if r.drop == nil {
+		return
+	}
+	if t, ok := r.parse(target); ok {
+		r.drop(e, t)
+	}
+}
+
+func (r *reference[K, E, T]) canDrop() bool { return r.drop != nil }
+
 func (r *reference[K, E, T]) canRetarget() bool { return r.retarget != nil }
 
-func (r *reference[K, E, T]) retargetTargets(e *E, moves map[Target]Target) {
+func (r *reference[K, E, T]) retargetTargets(
+	ctx context.Context,
+	tx Tx,
+	e *E,
+	moves map[Target]Target,
+) error {
 	to := make(map[T]T, len(moves))
 	for from, target := range moves {
 		f, fromOK := r.parse(from)
@@ -498,7 +534,7 @@ func (r *reference[K, E, T]) retargetTargets(e *E, moves map[Target]Target) {
 		}
 		to[f] = t
 	}
-	r.retarget(e, to)
+	return r.retarget(ctx, tx, e, to)
 }
 
 func (r *reference[K, E, T]) inlineTarget(
@@ -654,21 +690,90 @@ func (r *reference[K, E, T]) FilterAs[F Entry[K]](targets ...T) Filter[K, F] {
 func (r *reference[K, E, T]) dependents(
 	ctx context.Context,
 	snap Snapshot,
+	targets []Target,
+	typed any,
+) ([][]string, error) {
+	if err := checkOpen(snap); err != nil {
+		return nil, err
+	}
+	if r.store.Empty(scopeOf(snap)) {
+		return nil, nil
+	}
+	values, positions := r.values(targets, typed)
+	keys, err := probeEach(ctx, r.store, snap, values)
+	if err != nil || keys == nil {
+		return nil, err
+	}
+	out := make([][]string, len(targets))
+	formatted := make(map[K]string)
+	for j, held := range keys {
+		if len(held) == 0 {
+			continue
+		}
+		texts := make([]string, len(held))
+		for i, k := range held {
+			text, ok := formatted[k]
+			if !ok {
+				text = FormatKey(k)
+				formatted[k] = text
+			}
+			texts[i] = text
+		}
+		if positions != nil {
+			j = positions[j]
+		}
+		out[j] = texts
+	}
+	return out, nil
+}
+
+// dependentsOf implements registeredReference.
+func (r *reference[K, E, T]) dependentsOf(
+	ctx context.Context,
+	snap Snapshot,
 	target Target,
 ) ([]string, error) {
+	if err := checkOpen(snap); err != nil {
+		return nil, err
+	}
+	if r.store.Empty(scopeOf(snap)) {
+		return nil, nil
+	}
 	t, ok := r.parse(target)
 	if !ok {
 		return nil, nil
 	}
-	keys, err := probe(ctx, r.store, snap, []T{t})
-	if err != nil {
+	if err := r.store.Wait(ctx); err != nil {
 		return nil, err
 	}
-	out := make([]string, len(keys))
-	for i, k := range keys {
+	keys, err := r.store.GetEach(scopeOf(snap), []T{t})
+	if err != nil || keys == nil {
+		return nil, err
+	}
+	out := make([]string, len(keys[0]))
+	for i, k := range keys[0] {
 		out[i] = FormatKey(k)
 	}
+	slices.Sort(out)
 	return out, nil
+}
+
+// values returns the values of targets that the reference can hold, and the position
+// in targets of each, or nil positions when every target is a value. It reads typed
+// when it holds values of type T.
+func (r *reference[K, E, T]) values(targets []Target, typed any) ([]T, []int) {
+	if vs, ok := typed.([]T); ok {
+		return vs, nil
+	}
+	values := make([]T, 0, len(targets))
+	positions := make([]int, 0, len(targets))
+	for i, target := range targets {
+		if t, ok := r.parse(target); ok {
+			values = append(values, t)
+			positions = append(positions, i)
+		}
+	}
+	return values, positions
 }
 
 func (r *reference[K, E, T]) ownerTable() string       { return r.owner }
@@ -676,6 +781,7 @@ func (r *reference[K, E, T]) referenceName() string    { return r.name }
 func (r *reference[K, E, T]) index() int               { return r.position }
 func (r *reference[K, E, T]) onDeletePolicy() OnDelete { return r.onDelete }
 func (r *reference[K, E, T]) linkKind() LinkKind       { return r.kind }
+func (r *reference[K, E, T]) referenceTag() uint8      { return r.tag }
 func (r *reference[K, E, T]) targetTables() []string   { return r.tables }
 
 // check implements Reference.
@@ -717,6 +823,22 @@ func (r *reference[K, E, T]) check(
 				target.Table,
 			)
 		}
+		if r.onDelete == Weak {
+			issued, err := table.issued(target.Key)
+			if err != nil {
+				return false, err
+			}
+			if !issued {
+				return false, r.targetErr(
+					e,
+					v,
+					"%s %s was never issued",
+					target.Table,
+					target.Key,
+				)
+			}
+			continue
+		}
 		ok, err := table.exists(ctx, tx, target.Key)
 		if err != nil {
 			return false, err
@@ -734,6 +856,9 @@ func (r *reference[K, E, T]) check(
 	if r.checkTarget != nil {
 		for _, v := range held {
 			if err := r.checkTarget(ctx, tx, e, v); err != nil {
+				if _, pathed := errors.AsType[validate.PathError](err); pathed {
+					return false, err
+				}
 				return false, r.atTarget(e, v, err)
 			}
 		}

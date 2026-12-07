@@ -79,20 +79,31 @@ import {
 } from "react-icons/io5";
 import {
   LuBadgeCheck,
+  LuBringToFront,
   LuChartColumn,
   LuChartNoAxesGantt,
+  LuCircle,
+  LuCopy,
   LuFile,
   LuFileBadge,
   LuFolder,
   LuGlobe,
+  LuGroup,
+  LuImage,
   LuInfo,
   LuKeyRound,
   LuLock,
   LuLockOpen,
+  LuPentagon,
   LuPipette,
+  LuSlash,
+  LuSpline,
+  LuSquare,
   LuSquareAsterisk,
   LuSquareFunction,
+  LuType,
   LuUngroup,
+  LuWaypoints,
 } from "react-icons/lu";
 import {
   MdAccessTime,
@@ -244,13 +255,17 @@ import {
   SiYarn,
 } from "react-icons/si";
 import {
+  TbAngle,
   TbArrowAutofitWidth,
+  TbArrowBarToDown,
+  TbArrowBarToUp,
   TbArrowDown,
   TbArrowLeft,
   TbArrowRight,
   TbArrowsSplit,
   TbArrowUp,
   TbBaselineDensitySmall,
+  TbBorderCornerSquare,
   TbBoxAlignTopLeft,
   TbBoxModel2,
   TbChartArcs,
@@ -263,9 +278,12 @@ import {
   TbDatabaseOff,
   TbDecimal,
   TbEraser,
+  TbFlipHorizontal,
+  TbFlipVertical,
   TbLayoutSidebar,
   TbLetterE,
   TbLivePhoto,
+  TbMagnet,
   TbMathFunction,
   TbPlugConnected,
   TbPlugConnectedX,
@@ -273,7 +291,10 @@ import {
   TbRowInsertBottom,
   TbRowInsertTop,
   TbRowRemove,
+  TbShape,
+  TbStack2,
   TbStack2Filled,
+  TbStrokeStraight,
   TbVariable,
 } from "react-icons/tb";
 import {
@@ -525,6 +546,9 @@ export const Keyboard = {
   Shift: wrapSVGIcon(BsShift, "keyboard-shift"),
 };
 export const Tooltip = wrapSVGIcon(MdInsights, "tooltip");
+export const Snap = wrapSVGIcon(TbMagnet, "snap");
+export const Corner = wrapSVGIcon(TbBorderCornerSquare, "corner");
+export const Handles = wrapSVGIcon(TbShape, "handles");
 export const Annotate = wrapSVGIcon(MdLabel, "annotate");
 export const Zoom = wrapSVGIcon(PiMagnifyingGlassBold, "zoom");
 export const Selection = wrapSVGIcon(PiSelectionPlusBold, "selection");
@@ -538,6 +562,7 @@ export const Sync = wrapSVGIcon(AiOutlineSync, "sync");
 export const Search = wrapSVGIcon(PiMagnifyingGlassBold, "search");
 export const TreeView = wrapSVGIcon(PiTreeViewBold, "tree-view");
 export const Auto = wrapSVGIcon(MdAutoAwesome, "auto");
+export const Angle = wrapSVGIcon(TbAngle, "angle");
 export const Table = wrapSVGIcon(FiTable, "table");
 export const Insert = {
   Row: {
@@ -617,11 +642,39 @@ export const RotateGroup = {
   CW: wrapSVGIcon(MdRotateRight, "rotate-group-cw"),
   CCW: wrapSVGIcon(MdRotateLeft, "rotate-group-ccw"),
 };
+export const Layers = wrapSVGIcon(TbStack2, "layers");
+export const Arrange = wrapSVGIcon(LuBringToFront, "arrange");
 export const RotateAroundCenter = {
   CW: wrapSVGIcon(MdRotate90DegreesCw, "rotate-around-center-cw"),
   CCW: wrapSVGIcon(MdRotate90DegreesCcw, "rotate-around-center-ccw"),
 };
+export const Straighten = wrapSVGIcon(TbStrokeStraight, "straighten");
+// Tabler names a flip icon by its mirror axis, so a horizontal flip draws the vertical
+// axis.
+export const Flip = {
+  Horizontal: wrapSVGIcon(TbFlipVertical, "flip-horizontal"),
+  Vertical: wrapSVGIcon(TbFlipHorizontal, "flip-vertical"),
+};
+export const Order = {
+  Front: wrapSVGIcon(TbArrowBarToUp, "order-front"),
+  Forward: wrapSVGIcon(TbArrowUp, "order-forward"),
+  Backward: wrapSVGIcon(TbArrowDown, "order-backward"),
+  Back: wrapSVGIcon(TbArrowBarToDown, "order-back"),
+};
 export const Text = wrapSVGIcon(MdTextFields, "text");
+/** The kinds of shape in a drawing, in one outline style. */
+export const Shape = {
+  Path: wrapSVGIcon(LuSpline, "shape-path"),
+  Rectangle: wrapSVGIcon(LuSquare, "shape-rectangle"),
+  Circle: wrapSVGIcon(LuCircle, "shape-circle"),
+  Polygon: wrapSVGIcon(LuPentagon, "shape-polygon"),
+  Polyline: wrapSVGIcon(LuWaypoints, "shape-polyline"),
+  Line: wrapSVGIcon(LuSlash, "shape-line"),
+  Text: wrapSVGIcon(LuType, "shape-text"),
+  Image: wrapSVGIcon(LuImage, "shape-image"),
+  Copy: wrapSVGIcon(LuCopy, "shape-copy"),
+  Group: wrapSVGIcon(LuGroup, "shape-group"),
+};
 export const Value = wrapSVGIcon(GoNumber, "value");
 export const Calendar = wrapSVGIcon(MdCalendarToday, "calendar");
 export const Timeline = wrapSVGIcon(LuChartNoAxesGantt, "timeline");

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds version 0 of the stored HTTP server format, the current one.
 package v0
 
 import (
@@ -15,68 +16,6 @@ import (
 	"github.com/vmihailenco/msgpack/v5"
 	"github.com/vmihailenco/msgpack/v5/msgpcode"
 )
-
-var (
-	_ msgpack.CustomEncoder = Scheme{}
-	_ msgpack.CustomDecoder = (*Scheme)(nil)
-)
-
-// EncodeMsgpack implements msgpack.CustomEncoder. It writes the active variant's fields
-// with its type under "type", the same shape as the JSON encoding.
-func (u Scheme) EncodeMsgpack(enc *msgpack.Encoder) error {
-	switch v := u.Variant.(type) {
-	case nil:
-		return enc.EncodeNil()
-	case HTTPSScheme:
-		return enc.Encode(struct {
-			Type SchemeType `msgpack:"type"`
-			HTTPSScheme
-		}{Type: HTTPSSchemeType, HTTPSScheme: v})
-	case HTTPScheme:
-		return enc.Encode(struct {
-			Type SchemeType `msgpack:"type"`
-		}{Type: HTTPSchemeType})
-	default:
-		return errors.Newf("Scheme: unknown variant %T", v)
-	}
-}
-
-// DecodeMsgpack implements msgpack.CustomDecoder. A nil value clears the variant, and
-// an omitted field takes its default, as in the JSON encoding. It returns a validation
-// error for an unknown type.
-func (u *Scheme) DecodeMsgpack(dec *msgpack.Decoder) error {
-	raw, err := dec.DecodeRaw()
-	if err != nil {
-		return err
-	}
-	if len(raw) == 1 && raw[0] == msgpcode.Nil {
-		u.Variant = nil
-		return nil
-	}
-	var disc struct {
-		Type SchemeType `msgpack:"type"`
-	}
-	if err = msgpack.Unmarshal(raw, &disc); err != nil {
-		return err
-	}
-	switch disc.Type {
-	case HTTPSSchemeType:
-		var v HTTPSScheme
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
-			return err
-		}
-		u.Variant = v
-	case HTTPSchemeType:
-		u.Variant = HTTPScheme{}
-	default:
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"unknown scheme type %q",
-			disc.Type,
-		)
-	}
-	return nil
-}
 
 var (
 	_ msgpack.CustomEncoder = Auth{}

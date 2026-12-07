@@ -465,13 +465,19 @@ func (d *AttributeDef) parseFrom(p *parser) {
 	p.token(';')
 }
 
+// AttributeValue is a value of an attribute. An ENUM attribute holds the name of its
+// value in StringValue.
+type AttributeValue struct {
+	IntValue    int64
+	FloatValue  float64
+	StringValue string
+}
+
 // AttributeDefaultValueDef is the default value of an attribute.
 type AttributeDefaultValueDef struct {
-	Pos                scanner.Position
-	AttributeName      Identifier
-	DefaultIntValue    int64
-	DefaultFloatValue  float64
-	DefaultStringValue string
+	Pos           scanner.Position
+	AttributeName Identifier
+	AttributeValue
 }
 
 var _ Def = (*AttributeDefaultValueDef)(nil)
@@ -479,18 +485,7 @@ var _ Def = (*AttributeDefaultValueDef)(nil)
 func (d *AttributeDefaultValueDef) parseFrom(p *parser) {
 	d.Pos = p.keyword(KeywordAttributeDefault).pos
 	d.AttributeName = Identifier(p.string())
-	if def := p.attribute(d.AttributeName); def != nil {
-		switch def.Type {
-		case AttributeValueTypeInt, AttributeValueTypeHex:
-			d.DefaultIntValue = p.int()
-		case AttributeValueTypeFloat:
-			d.DefaultFloatValue = p.float()
-		case AttributeValueTypeString:
-			d.DefaultStringValue = p.string()
-		case AttributeValueTypeEnum:
-			d.DefaultStringValue = p.enumValue(def.EnumValues)
-		}
-	}
+	d.AttributeValue = p.attributeValue(d.AttributeName)
 	p.token(';')
 }
 
@@ -503,9 +498,7 @@ type AttributeValueForObjectDef struct {
 	SignalName              Identifier
 	NodeName                Identifier
 	EnvironmentVariableName Identifier
-	IntValue                int64
-	FloatValue              float64
-	StringValue             string
+	AttributeValue
 }
 
 var _ Def = (*AttributeValueForObjectDef)(nil)
@@ -526,19 +519,29 @@ func (d *AttributeValueForObjectDef) parseFrom(p *parser) {
 		d.EnvironmentVariableName = p.identifier()
 	case ObjectTypeUnspecified:
 	}
-	if def := p.attribute(d.AttributeName); def != nil {
-		switch def.Type {
-		case AttributeValueTypeInt, AttributeValueTypeHex:
-			d.IntValue = p.int()
-		case AttributeValueTypeFloat:
-			d.FloatValue = p.float()
-		case AttributeValueTypeString:
-			d.StringValue = p.string()
-		case AttributeValueTypeEnum:
-			d.StringValue = p.enumValue(def.EnumValues)
-		}
-	}
+	d.AttributeValue = p.attributeValue(d.AttributeName)
 	p.token(';')
+}
+
+// attributeValue reads a value of the attribute named name. It reads nothing when no
+// definition of the attribute precedes the current definition.
+func (p *parser) attributeValue(name Identifier) AttributeValue {
+	var v AttributeValue
+	def := p.attribute(name)
+	if def == nil {
+		return v
+	}
+	switch def.Type {
+	case AttributeValueTypeInt, AttributeValueTypeHex:
+		v.IntValue = p.int()
+	case AttributeValueTypeFloat:
+		v.FloatValue = p.float()
+	case AttributeValueTypeString:
+		v.StringValue = p.string()
+	case AttributeValueTypeEnum:
+		v.StringValue = p.enumValue(def.EnumValues)
+	}
+	return v
 }
 
 // attribute returns the first attribute definition named name, or nil when none

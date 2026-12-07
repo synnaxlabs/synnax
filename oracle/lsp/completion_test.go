@@ -474,33 +474,6 @@ var _ = Describe("SemanticTokensFull", func() {
 		))
 	}
 
-	It("should return empty tokens for unknown document", func(ctx SpecContext) {
-		Expect(tokensFor(ctx, "file:///unknown.oracle").Data).To(BeEmpty())
-	})
-
-	It(
-		"should return tokens for a schema with keywords and types",
-		func(ctx SpecContext) {
-			openDoc(ctx, "file:///tokens.oracle", "User struct {\n    name string\n}\n")
-			Expect(tokensFor(ctx, "file:///tokens.oracle").Data).ToNot(BeEmpty())
-		},
-	)
-
-	It("should tokenize comments", func(ctx SpecContext) {
-		openDoc(ctx, "file:///comments.oracle", "// a comment\nUser struct {}\n")
-		Expect(tokensFor(ctx, "file:///comments.oracle").Data).ToNot(BeEmpty())
-	})
-
-	It("should tokenize string literals", func(ctx SpecContext) {
-		openDoc(ctx, "file:///strings.oracle", "import \"common.oracle\"\n")
-		Expect(tokensFor(ctx, "file:///strings.oracle").Data).ToNot(BeEmpty())
-	})
-
-	It("should tokenize enum with number literals", func(ctx SpecContext) {
-		openDoc(ctx, "file:///enum.oracle", "Status enum {\n    Active = 1\n}\n")
-		Expect(tokensFor(ctx, "file:///enum.oracle").Data).ToNot(BeEmpty())
-	})
-
 	// tokenTypeAt decodes the delta-encoded token stream and returns the legend name of
 	// the type of the token starting at line and char.
 	tokenTypeAt := func(
@@ -528,6 +501,38 @@ var _ = Describe("SemanticTokensFull", func() {
 		Fail("no token starts at the given position")
 		return ""
 	}
+
+	It("should return empty tokens for unknown document", func(ctx SpecContext) {
+		Expect(tokensFor(ctx, "file:///unknown.oracle").Data).To(BeEmpty())
+	})
+
+	It(
+		"should return tokens for a schema with keywords and types",
+		func(ctx SpecContext) {
+			openDoc(ctx, "file:///tokens.oracle", "User struct {\n    name string\n}\n")
+			data := tokensFor(ctx, "file:///tokens.oracle").Data
+			Expect(tokenTypeAt(ctx, data, 0, 5)).To(Equal("keyword"))
+			Expect(tokenTypeAt(ctx, data, 1, 9)).To(Equal("type"))
+		},
+	)
+
+	It("should tokenize comments", func(ctx SpecContext) {
+		openDoc(ctx, "file:///comments.oracle", "// a comment\nUser struct {}\n")
+		data := tokensFor(ctx, "file:///comments.oracle").Data
+		Expect(tokenTypeAt(ctx, data, 0, 0)).To(Equal("comment"))
+	})
+
+	It("should tokenize string literals", func(ctx SpecContext) {
+		openDoc(ctx, "file:///strings.oracle", "import \"common.oracle\"\n")
+		data := tokensFor(ctx, "file:///strings.oracle").Data
+		Expect(tokenTypeAt(ctx, data, 0, 7)).To(Equal("string"))
+	})
+
+	It("should tokenize enum with number literals", func(ctx SpecContext) {
+		openDoc(ctx, "file:///enum.oracle", "Status enum {\n    Active = 1\n}\n")
+		data := tokensFor(ctx, "file:///enum.oracle").Data
+		Expect(tokenTypeAt(ctx, data, 1, 13)).To(Equal("number"))
+	})
 
 	DescribeTable(
 		"should color a name that matches a primitive type as a property",
@@ -557,6 +562,31 @@ var _ = Describe("SemanticTokensFull", func() {
 		Entry("enum member", "Kind enum {\n    uuid = 1\n}\n", uint32(1), uint32(4)),
 	)
 
+	It("should measure tokens in UTF-16 units", func(ctx SpecContext) {
+		openDoc(
+			ctx,
+			"file:///utf16.oracle",
+			"Cfg struct {\n    a string @doc value \"é😀\" @key\n}\n",
+		)
+		data := tokensFor(ctx, "file:///utf16.oracle").Data
+		var line, char uint32
+		lengths := make(map[uint32]uint32)
+		for i := 0; i+4 < len(data); i += 5 {
+			if data[i] > 0 {
+				char = 0
+			}
+			line += data[i]
+			char += data[i+1]
+			if line == 1 {
+				lengths[char] = data[i+2]
+			}
+		}
+		// The string literal is five UTF-16 units: two quotes, é, and a surrogate
+		// pair. The decorator after it starts one unit later.
+		Expect(lengths).To(HaveKeyWithValue(uint32(24), uint32(5)))
+		Expect(lengths).To(HaveKeyWithValue(uint32(30), uint32(1)))
+	})
+
 	It("should color a duration literal as a number", func(ctx SpecContext) {
 		openDoc(
 			ctx,
@@ -565,6 +595,16 @@ var _ = Describe("SemanticTokensFull", func() {
 		)
 		data := tokensFor(ctx, "file:///duration.oracle").Data
 		Expect(tokenTypeAt(ctx, data, 1, 23)).To(Equal("number"))
+	})
+
+	It("should color a rate literal as a number", func(ctx SpecContext) {
+		openDoc(
+			ctx,
+			"file:///rate.oracle",
+			"Cfg struct {\n    r telem.Rate = 1kHz\n}\n",
+		)
+		data := tokensFor(ctx, "file:///rate.oracle").Data
+		Expect(tokenTypeAt(ctx, data, 1, 19)).To(Equal("number"))
 	})
 
 	DescribeTable(

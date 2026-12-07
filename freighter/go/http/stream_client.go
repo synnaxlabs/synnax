@@ -112,7 +112,8 @@ func (s *streamClient[RQ, RS]) Stream(
 			if err != nil {
 				return freighter.Context{Target: target}, err
 			}
-			if err = res.Body.Close(); err != nil {
+			_, err = io.Copy(io.Discard, res.Body)
+			if err = errors.Combine(err, res.Body.Close()); err != nil {
 				err = errors.Combine(err, conn.Close())
 				return freighter.Context{Target: target}, err
 			}
@@ -140,7 +141,10 @@ func (s *streamClient[RQ, RS]) Stream(
 			return oCtx, nil
 		}),
 	)
-	return stream, err
+	if err != nil {
+		return nil, err
+	}
+	return stream, nil
 }
 
 func ctxToHeaders(ctx freighter.Context) http.Header {
@@ -167,8 +171,11 @@ func (s *clientStream[RQ, RS]) Send(req RQ) error {
 	if s.sendClosed {
 		return freighter.ErrStreamClosed
 	}
-	s.peerCloseErr = s.send(WSMessage[RQ]{Type: WSMessageTypeData, Payload: req})
-	return s.peerCloseErr
+	err := s.send(WSMessage[RQ]{Type: WSMessageTypeData, Payload: req})
+	if err != nil {
+		s.setPeerError(err)
+	}
+	return err
 }
 
 func (s *clientStream[RQ, RS]) Receive() (RS, error) {

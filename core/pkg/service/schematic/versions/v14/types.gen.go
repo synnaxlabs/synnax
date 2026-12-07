@@ -14,6 +14,7 @@ package v14
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"reflect"
 	"strconv"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
@@ -31,6 +32,7 @@ import (
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	text "github.com/synnaxlabs/x/text/versions/v0"
 	"github.com/synnaxlabs/x/validate"
+	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
 // Key is a unique identifier for a schematic, represented as a UUID.
@@ -38,19 +40,22 @@ type Key = v13.Key
 
 // Node is a diagram node representing a symbol in the schematic.
 type Node struct {
-	// Key is the unique node identifier within the schematic.
+	// Key is the key of the node, unique among the nodes and edges of the schematic.
 	Key string `json:"key" msgpack:"key"`
 	// Position is the top-left position of the node.
 	Position spatial.XY `json:"position" msgpack:"position"`
-	// ZIndex is the stacking order of the node within the schematic. Higher values
-	// render above lower values. Set by the user via send-to-back / bring-to-front
-	// actions.
+	// ZIndex is the level the node draws at. Nodes at 0 and above draw over the edges,
+	// group boxes draw at -1, and nodes at -2 and below draw under the edges. Higher
+	// values draw above lower values.
 	ZIndex int16 `json:"z_index" msgpack:"z_index"`
 	// Config is the symbol the node draws and its settings.
 	Config NodeConfig `json:"config" msgpack:"config"`
 	// Parent is the key of the group box node that contains the node. Absent when the
 	// node is at the top level.
 	Parent *string `json:"parent,omitzero" msgpack:"parent,omitempty"`
+	// Locked is true when the node stays in place. A locked group box also holds its
+	// members in place.
+	Locked bool `json:"locked" msgpack:"locked"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -67,12 +72,16 @@ type Handle = v13.Handle
 
 // Edge is a connection between two nodes in the schematic.
 type Edge struct {
-	// Key is the unique edge identifier within the schematic.
+	// Key is the key of the edge, unique among the nodes and edges of the schematic.
 	Key string `json:"key" msgpack:"key"`
 	// Source is the source endpoint of the edge.
 	Source Handle `json:"source" msgpack:"source"`
 	// Target is the target endpoint of the edge.
 	Target Handle `json:"target" msgpack:"target"`
+	// ZIndex is the stacking rank of the edge among the other edges. Where two edges
+	// cross, the edge of higher rank passes over. Between edges of equal rank, the
+	// wider edge passes over, then the flatter one.
+	ZIndex int16 `json:"z_index" msgpack:"z_index"`
 	// Config is the style of the connection and the path it traces.
 	Config EdgeConfig `json:"config" msgpack:"config"`
 }
@@ -92,15 +101,22 @@ type Segment = v13.Segment
 type SegmentedEdgeConfig struct {
 	// StrokeColor is the stroke color of the edge, a named color or a fixed color.
 	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
-	// Segments is the ordered list of orthogonal runs that trace the connector path
-	// from the source handle to the target handle.
+	// Segments is a path dragged before bends existed, as orthogonal runs from the
+	// source handle to the target handle. It draws only when bends is empty.
 	Segments []Segment `json:"segments" msgpack:"segments"`
 	// StrokeWidth is the stroke width of the edge in pixels.
 	StrokeWidth uint8 `json:"stroke_width" msgpack:"stroke_width"`
+	// Bends are the corners of a path a person drew, in order, in schematic space. The
+	// legs from each handle to its nearest corner are routed. Empty means the edge
+	// follows segments, or the router draws the whole edge when segments is empty too.
+	Bends []spatial.XY `json:"bends" msgpack:"bends"`
+	// Label is the text written along the edge.
+	Label EdgeLabel `json:"label" msgpack:"label"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
 func (s *SegmentedEdgeConfig) SetDefaults() {
+	s.Label.SetDefaults()
 	s.StrokeWidth = 2
 }
 
@@ -116,6 +132,72 @@ func (s SegmentedEdgeConfig) Validate() error {
 	for i := range s.Segments {
 		v.Exec(func() error { return validate.PathedError(s.Segments[i].Validate(), "segments", strconv.Itoa(i)) })
 	}
+	v.Exec(func() error { return validate.PathedError(s.Label.Validate(), "label") })
+	return v.Error()
+}
+
+// EdgeLabel is the text written along an edge.
+type EdgeLabel struct {
+	// Text is the text of the label. Empty shows no label.
+	Text string `json:"text" msgpack:"text"`
+	// Level is the typography level, and so the size, of the label text.
+	Level text.Level `json:"level" msgpack:"level"`
+	// Positions are the copies of the label that a person placed. Empty places one copy
+	// automatically.
+	Positions []EdgeLabelPosition `json:"positions" msgpack:"positions"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (e *EdgeLabel) SetDefaults() {
+	e.Level = text.LevelSmall
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (e *EdgeLabel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain EdgeLabel
+	if reflect.ValueOf(*e).IsZero() {
+		e.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(e))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (e *EdgeLabel) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain EdgeLabel
+	if reflect.ValueOf(*e).IsZero() {
+		e.SetDefaults()
+	}
+	return dec.Decode((*plain)(e))
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (e EdgeLabel) Validate() error {
+	v := validate.New("EdgeLabel")
+	v.Ternaryf("level", !e.Level.IsValid(), "invalid level: %v", e.Level)
+	for i := range e.Positions {
+		v.Exec(func() error { return validate.PathedError(e.Positions[i].Validate(), "positions", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}
+
+// EdgeLabelPosition is where one copy of an edge's label sits.
+type EdgeLabelPosition struct {
+	// Along is where the copy sits along the edge, from 0 at the source to 1 at the
+	// target.
+	Along float64 `json:"along" msgpack:"along"`
+	// Below is true when the copy sits below the edge as its text reads, which is the
+	// right side of a vertical edge.
+	Below bool `json:"below" msgpack:"below"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (e EdgeLabelPosition) Validate() error {
+	v := validate.New("EdgeLabelPosition")
+	v.GreaterThanEq("along", e.Along, 0)
+	v.LessThanEq("along", e.Along, 1)
 	return v.Error()
 }
 
@@ -127,8 +209,6 @@ const (
 	PipeEdgeConfigType EdgeConfigType = "pipe"
 	// ElectricEdgeConfigType is the configuration for electrical edges.
 	ElectricEdgeConfigType EdgeConfigType = "electric"
-	// SecondaryEdgeConfigType is the configuration for secondary edges.
-	SecondaryEdgeConfigType EdgeConfigType = "secondary"
 	// JacketedEdgeConfigType is the configuration for jacketed edges.
 	JacketedEdgeConfigType EdgeConfigType = "jacketed"
 	// HydraulicEdgeConfigType is the configuration for hydraulic edges.
@@ -137,6 +217,15 @@ const (
 	PneumaticEdgeConfigType EdgeConfigType = "pneumatic"
 	// DataEdgeConfigType is the configuration for data edges.
 	DataEdgeConfigType EdgeConfigType = "data"
+	// ConnectionEdgeConfigType is the configuration for connection edges, the thin
+	// plain lines that join an instrument to the process it measures.
+	ConnectionEdgeConfigType EdgeConfigType = "connection"
+	// HoseEdgeConfigType is the configuration for hose edges, flexible lines that carry
+	// fluid.
+	HoseEdgeConfigType EdgeConfigType = "hose"
+	// CapillaryEdgeConfigType is the configuration for capillary edges, the filled
+	// tubes that join a remote seal or thermal bulb to its instrument.
+	CapillaryEdgeConfigType EdgeConfigType = "capillary"
 )
 
 // EdgeConfigVariant is implemented by every EdgeConfig variant.
@@ -181,26 +270,6 @@ func (e *ElectricEdgeConfig) SetDefaults() {
 func (e ElectricEdgeConfig) Validate() error {
 	v := validate.New("ElectricEdgeConfig")
 	v.Exec(e.SegmentedEdgeConfig.Validate)
-	return v.Error()
-}
-
-// SecondaryEdgeConfig is the configuration for secondary edges.
-type SecondaryEdgeConfig struct {
-	SegmentedEdgeConfig
-}
-
-func (SecondaryEdgeConfig) isEdgeConfigVariant() {}
-
-// SetDefaults sets every field that has a schema default to that default.
-func (s *SecondaryEdgeConfig) SetDefaults() {
-	s.SegmentedEdgeConfig.SetDefaults()
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (s SecondaryEdgeConfig) Validate() error {
-	v := validate.New("SecondaryEdgeConfig")
-	v.Exec(s.SegmentedEdgeConfig.Validate)
 	return v.Error()
 }
 
@@ -284,6 +353,68 @@ func (d DataEdgeConfig) Validate() error {
 	return v.Error()
 }
 
+// ConnectionEdgeConfig is the configuration for connection edges, the thin plain lines
+// that join an instrument to the process it measures.
+type ConnectionEdgeConfig struct {
+	SegmentedEdgeConfig
+}
+
+func (ConnectionEdgeConfig) isEdgeConfigVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (c *ConnectionEdgeConfig) SetDefaults() {
+	c.SegmentedEdgeConfig.SetDefaults()
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c ConnectionEdgeConfig) Validate() error {
+	v := validate.New("ConnectionEdgeConfig")
+	v.Exec(c.SegmentedEdgeConfig.Validate)
+	return v.Error()
+}
+
+// HoseEdgeConfig is the configuration for hose edges, flexible lines that carry fluid.
+type HoseEdgeConfig struct {
+	SegmentedEdgeConfig
+}
+
+func (HoseEdgeConfig) isEdgeConfigVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (h *HoseEdgeConfig) SetDefaults() {
+	h.SegmentedEdgeConfig.SetDefaults()
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (h HoseEdgeConfig) Validate() error {
+	v := validate.New("HoseEdgeConfig")
+	v.Exec(h.SegmentedEdgeConfig.Validate)
+	return v.Error()
+}
+
+// CapillaryEdgeConfig is the configuration for capillary edges, the filled tubes that
+// join a remote seal or thermal bulb to its instrument.
+type CapillaryEdgeConfig struct {
+	SegmentedEdgeConfig
+}
+
+func (CapillaryEdgeConfig) isEdgeConfigVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (c *CapillaryEdgeConfig) SetDefaults() {
+	c.SegmentedEdgeConfig.SetDefaults()
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c CapillaryEdgeConfig) Validate() error {
+	v := validate.New("CapillaryEdgeConfig")
+	v.Exec(c.SegmentedEdgeConfig.Validate)
+	return v.Error()
+}
+
 // EdgeConfig is the configuration of one edge. The variant selects the visual style of
 // the connection.
 type EdgeConfig struct {
@@ -305,11 +436,6 @@ func (u EdgeConfig) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type EdgeConfigType `json:"variant"`
 			ElectricEdgeConfig
 		}{Type: ElectricEdgeConfigType, ElectricEdgeConfig: v})
-	case SecondaryEdgeConfig:
-		return json.MarshalEncode(enc, struct {
-			Type EdgeConfigType `json:"variant"`
-			SecondaryEdgeConfig
-		}{Type: SecondaryEdgeConfigType, SecondaryEdgeConfig: v})
 	case JacketedEdgeConfig:
 		return json.MarshalEncode(enc, struct {
 			Type EdgeConfigType `json:"variant"`
@@ -330,6 +456,21 @@ func (u EdgeConfig) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type EdgeConfigType `json:"variant"`
 			DataEdgeConfig
 		}{Type: DataEdgeConfigType, DataEdgeConfig: v})
+	case ConnectionEdgeConfig:
+		return json.MarshalEncode(enc, struct {
+			Type EdgeConfigType `json:"variant"`
+			ConnectionEdgeConfig
+		}{Type: ConnectionEdgeConfigType, ConnectionEdgeConfig: v})
+	case HoseEdgeConfig:
+		return json.MarshalEncode(enc, struct {
+			Type EdgeConfigType `json:"variant"`
+			HoseEdgeConfig
+		}{Type: HoseEdgeConfigType, HoseEdgeConfig: v})
+	case CapillaryEdgeConfig:
+		return json.MarshalEncode(enc, struct {
+			Type EdgeConfigType `json:"variant"`
+			CapillaryEdgeConfig
+		}{Type: CapillaryEdgeConfigType, CapillaryEdgeConfig: v})
 	default:
 		return errors.Newf("EdgeConfig: unknown variant %T", v)
 	}
@@ -375,16 +516,6 @@ func (u *EdgeConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.ElectricEdgeConfig
-	case SecondaryEdgeConfigType:
-		var v struct {
-			Type EdgeConfigType `json:"variant"`
-			SecondaryEdgeConfig
-		}
-		v.SecondaryEdgeConfig.SetDefaults()
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.SecondaryEdgeConfig
 	case JacketedEdgeConfigType:
 		var v struct {
 			Type EdgeConfigType `json:"variant"`
@@ -425,6 +556,36 @@ func (u *EdgeConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.DataEdgeConfig
+	case ConnectionEdgeConfigType:
+		var v struct {
+			Type EdgeConfigType `json:"variant"`
+			ConnectionEdgeConfig
+		}
+		v.ConnectionEdgeConfig.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.ConnectionEdgeConfig
+	case HoseEdgeConfigType:
+		var v struct {
+			Type EdgeConfigType `json:"variant"`
+			HoseEdgeConfig
+		}
+		v.HoseEdgeConfig.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.HoseEdgeConfig
+	case CapillaryEdgeConfigType:
+		var v struct {
+			Type EdgeConfigType `json:"variant"`
+			CapillaryEdgeConfig
+		}
+		v.CapillaryEdgeConfig.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.CapillaryEdgeConfig
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -445,8 +606,6 @@ func (u EdgeConfig) Validate() error {
 		v.Exec(variant.Validate)
 	case ElectricEdgeConfig:
 		v.Exec(variant.Validate)
-	case SecondaryEdgeConfig:
-		v.Exec(variant.Validate)
 	case JacketedEdgeConfig:
 		v.Exec(variant.Validate)
 	case HydraulicEdgeConfig:
@@ -454,6 +613,12 @@ func (u EdgeConfig) Validate() error {
 	case PneumaticEdgeConfig:
 		v.Exec(variant.Validate)
 	case DataEdgeConfig:
+		v.Exec(variant.Validate)
+	case ConnectionEdgeConfig:
+		v.Exec(variant.Validate)
+	case HoseEdgeConfig:
+		v.Exec(variant.Validate)
+	case CapillaryEdgeConfig:
 		v.Exec(variant.Validate)
 	}
 	return v.Error()
@@ -1683,8 +1848,8 @@ func (t TankNodeConfig) Validate() error {
 // GroupBoxNodeConfig is the configuration for a group box, the symbol that bounds a set
 // of grouped symbols. Groups nest: a member may itself be a group.
 type GroupBoxNodeConfig struct {
-	// Locked pins the group and its members in place.
-	Locked bool `json:"locked" msgpack:"locked"`
+	// Name is the name of the group. Empty shows the default name.
+	Name string `json:"name" msgpack:"name"`
 }
 
 func (GroupBoxNodeConfig) isNodeConfigVariant() {}
@@ -1710,6 +1875,9 @@ type SymbolNodeConfig struct {
 	Commands []CommandBinding `json:"commands" msgpack:"commands"`
 	// Control is the control state display configuration.
 	Control *ControlStateConfig `json:"control,omitzero" msgpack:"control,omitempty"`
+	// Mirrored is true when the symbol draws flipped across its vertical axis, before
+	// its orientation turns it.
+	Mirrored bool `json:"mirrored" msgpack:"mirrored"`
 }
 
 func (SymbolNodeConfig) isNodeConfigVariant() {}

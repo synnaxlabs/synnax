@@ -11,11 +11,11 @@ import { license } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access } from "@synnaxlabs/pluto";
 
-import { LICENSE_SECTION, useOpen } from "@/app/settings/tab";
+import { KEYBOARD_SECTION, LICENSE_SECTION, useOpen } from "@/app/settings/tab";
 import { Command } from "@/platform/command";
 
 const OpenCommand = Command.create({
-  key: "open_settings",
+  key: "settings_open",
   name: "Open settings",
   icon: <Icon.Settings />,
   useOnSelect: useOpen,
@@ -26,11 +26,23 @@ const useLicenseVisible = (): boolean => Access.useRetrieveGranted(license.RESOU
 const useOpenLicense = (): (() => void) => useOpen(LICENSE_SECTION);
 
 const ShowLicenseCommand = Command.create({
-  key: "open_license_info",
+  key: "license_info_show",
   name: "Show license info",
   icon: <Icon.License />,
   useVisible: useLicenseVisible,
   useOnSelect: useOpenLicense,
 });
 
-export const COMMANDS = [OpenCommand, ShowLicenseCommand];
+const useOpenKeyboard = (): (() => void) => useOpen(KEYBOARD_SECTION);
+
+/** Opens the keyboard settings, where a person changes the keys of each command. */
+export const OPEN_KEYBOARD_COMMAND = "keyboard_settings_open";
+
+const OpenKeyboardCommand = Command.create({
+  key: OPEN_KEYBOARD_COMMAND,
+  name: "Change keyboard shortcuts",
+  icon: <Icon.Keyboard.Command />,
+  useOnSelect: useOpenKeyboard,
+});
+
+export const COMMANDS = [OpenCommand, OpenKeyboardCommand, ShowLicenseCommand];

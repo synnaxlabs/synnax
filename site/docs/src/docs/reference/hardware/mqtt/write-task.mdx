@@ -24,9 +24,12 @@ value back from the device with a [read task](/reference/hardware/mqtt/read-task
 
 ## Message formats
 
-A plain target publishes the JSON payload of one message of an
-[interface control document (ICD)](/reference/hardware/icds) to one topic. Each field of
-the message sends a command from a command channel, a fixed value, or its
+A plain target publishes the payload of one message of an
+[interface control document (ICD)](/reference/hardware/icds) to one topic. A message can
+be [JSON](/reference/hardware/icds/reference#json-messages),
+[text](/reference/hardware/icds/reference#text-messages), or
+[binary](/reference/hardware/icds/reference#binary-messages). Each field of the message
+sends a command from a command channel, a fixed value, or its
 [default](/reference/hardware/icds/reference#defaults).
 
 - **Commands** -> commands written at the same time go out in one payload. A field with
@@ -34,8 +37,10 @@ the message sends a command from a command channel, a fixed value, or its
 - **First commands** -> the target sends nothing until each field with a channel and no
   default has a command.
 - **Dropped commands** -> the task drops a command that its field cannot hold, such as
-  NaN in a JSON number or a value outside the min and max of its field, and shows a
-  warning.
+  NaN in a JSON number, a value outside the min and max of its field, or a value with no
+  [word](/reference/hardware/icds/reference#words), and shows a warning.
+- **Text and binary fields** -> a channel of numbers fills a text or binary field. The
+  identifier field of a binary message sends the value of the identifier.
 
 For a message where `/position` has a command channel, `/source` has the fixed value
 `synnax`, and `/id` has a random UUID default, a command of 42 publishes:
@@ -56,18 +61,34 @@ UUID default.
 <Client.Tabs exclude={["typescript"]}>
   <Fragment slot="console">
 
-In the Console, a write task commands
-[Sparkplug B tags](/reference/hardware/mqtt/sparkplug#command-tags). To publish an ICD
-message to a plain topic, create the task in Python. The Console lists the plain targets
-of a task with their topic settings.
+In the Console, a write task publishes ICD messages to plain topics and commands
+[Sparkplug B tags](/reference/hardware/mqtt/sparkplug#command-tags).
 
 1. In the devices toolbar, right-click the broker and select **Create write task**. You
    can also run the "Create MQTT write task" command.
-2. Click **Add targets**. Select an edge node, then select the tags to command.
-3. Click **Add** _N_ **targets**.
-4. Click <Icon.Play /> (**Start**).
+2. Click **Add targets**. Under **Topics**, select the topics to write. Under
+   **Sparkplug B**, select an edge node, then select the tags to command.
+3. Click **Add** _N_ **targets**. Each topic and each tag becomes a target.
+4. Select a plain target to set its **Topic**, **Quality of service**, and **Retain**.
+   Under **Message**, click **Add field** to add a field to its message, when the
+   message is JSON.
+5. Select a field to set its **Name**, **Pointer**, and **Type**. Under **Source**,
+   select **Channel** to send the commands of a channel, **Value** to send a fixed
+   value, or **Default** to send the default of the field, when it has one.
+6. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates a command channel for each target.
+A command topic often does not show under **Topics**. To add one, click **Add a topic by
+name**, enter the topic, and click **Add**. If the search box holds the topic, click
+**Add "_topic_" as a topic** instead. The Console adds the target at once.
+
+To send a message that an ICD already holds, set **Message format** in the dialog. With
+no message format, each topic gets a new message named after the topic, with a field for
+each value of the message that the topic sends most. A topic added by name gets a new
+message with no fields. The Console adds new messages to the ICD that most targets send,
+or to a new ICD named after the broker.
+
+The Console creates a command channel for each Sparkplug B target and for each field on
+a channel. A message needs at least one field on a channel.
 
   </Fragment>
   <Fragment slot="python">
@@ -185,7 +206,7 @@ Core connects again on its own, and the warning clears when the connection retur
 </Problem.Cause>
 </Problem.Item>
 
-<Problem.Item message={"targets: the task has no enabled targets"}>
+<Problem.Item message={"The task has no enabled targets"}>
 <Problem.Cause>
 
 The task has no targets, or each target is disabled.
@@ -198,7 +219,7 @@ Add a target, or enable one.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"target ...: channel ... does not exist"}>
+<Problem.Item message={"Target ...: channel ... does not exist"}>
 <Problem.Cause>
 
 The command channel of a target was deleted, or a channel binding of a plain target has

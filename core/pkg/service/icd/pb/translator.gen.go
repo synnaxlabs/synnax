@@ -16,6 +16,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	resourcepb "github.com/synnaxlabs/synnax/pkg/service/resource/pb"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
@@ -462,6 +463,13 @@ func ICDToPB(r icd.ICD) (*ICD, error) {
 			return nil, err
 		}
 	}
+	if r.Uses != nil {
+		vals, err := resourcepb.IDSToPB(r.Uses)
+		if err != nil {
+			return nil, err
+		}
+		pb.Uses = &ResourceIdList{Values: vals}
+	}
 	return pb, nil
 }
 
@@ -491,6 +499,13 @@ func ICDFromPB(pb *ICD) (icd.ICD, error) {
 			return icd.ICD{}, err
 		}
 		r.Framing = &val
+	}
+	if pb.Uses != nil {
+		vals, err := resourcepb.IDSFromPB(pb.Uses.Values)
+		if err != nil {
+			return icd.ICD{}, err
+		}
+		r.Uses = xpb.ListValues(vals)
 	}
 	defaults.FillGroups(&r)
 	return r, nil
@@ -796,6 +811,114 @@ func BinaryBaseFieldsFromPB(pbs []*BinaryBaseField) ([]icd.BinaryBaseField, erro
 	return result, nil
 }
 
+// WordToPB converts Word to Word.
+func WordToPB(r icd.Word) (*Word, error) {
+	pb := &Word{
+		Text:  r.Text,
+		Entry: r.Entry,
+	}
+	return pb, nil
+}
+
+// WordFromPB converts Word to Word.
+func WordFromPB(pb *Word) (icd.Word, error) {
+	var r icd.Word
+	if pb == nil {
+		return r, nil
+	}
+	r.Text = pb.Text
+	r.Entry = pb.Entry
+	return r, nil
+}
+
+// WordsToPB converts a slice of Word to Word.
+func WordsToPB(rs []icd.Word) ([]*Word, error) {
+	result := make([]*Word, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = WordToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// WordsFromPB converts a slice of Word to Word.
+func WordsFromPB(pbs []*Word) ([]icd.Word, error) {
+	result := make([]icd.Word, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = WordFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// StatesToPB converts States to States.
+func StatesToPB(r icd.States) (*States, error) {
+	wordsVal, err := WordsToPB(r.Words)
+	if err != nil {
+		return nil, err
+	}
+	pb := &States{
+		Enumeration: r.Enumeration.String(),
+		Words:       wordsVal,
+	}
+	return pb, nil
+}
+
+// StatesFromPB converts States to States.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
+func StatesFromPB(pb *States) (icd.States, error) {
+	var r icd.States
+	if pb == nil {
+		return r, nil
+	}
+	defaults.Prefill(&r)
+	var err error
+	r.Enumeration, err = uuid.Parse(pb.Enumeration)
+	if err != nil {
+		return icd.States{}, err
+	}
+	r.Words, err = WordsFromPB(pb.Words)
+	if err != nil {
+		return icd.States{}, err
+	}
+	defaults.FillGroups(&r)
+	return r, nil
+}
+
+// StatesListToPB converts a slice of States to States.
+func StatesListToPB(rs []icd.States) ([]*States, error) {
+	result := make([]*States, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = StatesToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// StatesListFromPB converts a slice of States to States.
+func StatesListFromPB(pbs []*States) ([]icd.States, error) {
+	result := make([]icd.States, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = StatesFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
 // CANIdentifierToPB converts CANIdentifier to IdentifierCanPayload.
 func CANIdentifierToPB(r icd.CANIdentifier) (*IdentifierCanPayload, error) {
 	pb := &IdentifierCanPayload{
@@ -859,30 +982,32 @@ func CANIdentifiersFromPB(pbs []*IdentifierCanPayload) ([]icd.CANIdentifier, err
 
 // FieldIdentifierToPB converts FieldIdentifier to IdentifierFieldPayload.
 func FieldIdentifierToPB(r icd.FieldIdentifier) (*IdentifierFieldPayload, error) {
+	valueVal, err := RawValueToPB(r.Value)
+	if err != nil {
+		return nil, err
+	}
 	pb := &IdentifierFieldPayload{
-		Value: r.Value,
 		Field: r.Field.String(),
+		Value: valueVal,
 	}
 	return pb, nil
 }
 
 // FieldIdentifierFromPB converts IdentifierFieldPayload to FieldIdentifier.
-//
-// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
-// from a zero one, so a scalar keeps the value that pb holds.
 func FieldIdentifierFromPB(pb *IdentifierFieldPayload) (icd.FieldIdentifier, error) {
 	var r icd.FieldIdentifier
 	if pb == nil {
 		return r, nil
 	}
-	defaults.Prefill(&r)
 	var err error
 	r.Field, err = uuid.Parse(pb.Field)
 	if err != nil {
 		return icd.FieldIdentifier{}, err
 	}
-	r.Value = pb.Value
-	defaults.FillGroups(&r)
+	r.Value, err = RawValueFromPB(pb.Value)
+	if err != nil {
+		return icd.FieldIdentifier{}, err
+	}
 	return r, nil
 }
 
@@ -1328,12 +1453,13 @@ func RandomUUIDDefaultsFromPB(pbs []*UUIDDefaultRandomPayload) ([]icd.RandomUUID
 
 // FloatJSONFieldToPB converts FloatJSONField to JSONFieldFloatPayload.
 func FloatJSONFieldToPB(r icd.FloatJSONField) (*JSONFieldFloatPayload, error) {
-	enumValuesVal, err := payloadpb.FloatEntriesToPB(r.EnumValues)
-	if err != nil {
-		return nil, err
-	}
-	pb := &JSONFieldFloatPayload{
-		EnumValues: enumValuesVal,
+	pb := &JSONFieldFloatPayload{}
+	if r.States != nil {
+		var err error
+		pb.States, err = StatesToPB(*r.States)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if r.Default != nil {
 		v := float64(*r.Default)
@@ -1348,10 +1474,12 @@ func FloatJSONFieldFromPB(pb *JSONFieldFloatPayload) (icd.FloatJSONField, error)
 	if pb == nil {
 		return r, nil
 	}
-	var err error
-	r.EnumValues, err = payloadpb.FloatEntriesFromPB(pb.EnumValues)
-	if err != nil {
-		return icd.FloatJSONField{}, err
+	if pb.States != nil {
+		val, err := StatesFromPB(pb.States)
+		if err != nil {
+			return icd.FloatJSONField{}, err
+		}
+		r.States = &val
 	}
 	if pb.Default != nil {
 		v := payload.Float(*pb.Default)
@@ -1388,12 +1516,13 @@ func FloatJSONFieldsFromPB(pbs []*JSONFieldFloatPayload) ([]icd.FloatJSONField, 
 
 // IntegerJSONFieldToPB converts IntegerJSONField to JSONFieldIntegerPayload.
 func IntegerJSONFieldToPB(r icd.IntegerJSONField) (*JSONFieldIntegerPayload, error) {
-	enumValuesVal, err := payloadpb.IntegerEntriesToPB(r.EnumValues)
-	if err != nil {
-		return nil, err
-	}
-	pb := &JSONFieldIntegerPayload{
-		EnumValues: enumValuesVal,
+	pb := &JSONFieldIntegerPayload{}
+	if r.States != nil {
+		var err error
+		pb.States, err = StatesToPB(*r.States)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if r.Default != nil {
 		v := int64(*r.Default)
@@ -1408,10 +1537,12 @@ func IntegerJSONFieldFromPB(pb *JSONFieldIntegerPayload) (icd.IntegerJSONField, 
 	if pb == nil {
 		return r, nil
 	}
-	var err error
-	r.EnumValues, err = payloadpb.IntegerEntriesFromPB(pb.EnumValues)
-	if err != nil {
-		return icd.IntegerJSONField{}, err
+	if pb.States != nil {
+		val, err := StatesFromPB(pb.States)
+		if err != nil {
+			return icd.IntegerJSONField{}, err
+		}
+		r.States = &val
 	}
 	if pb.Default != nil {
 		v := payload.Integer(*pb.Default)
@@ -1448,12 +1579,13 @@ func IntegerJSONFieldsFromPB(pbs []*JSONFieldIntegerPayload) ([]icd.IntegerJSONF
 
 // UnsignedJSONFieldToPB converts UnsignedJSONField to JSONFieldUnsignedPayload.
 func UnsignedJSONFieldToPB(r icd.UnsignedJSONField) (*JSONFieldUnsignedPayload, error) {
-	enumValuesVal, err := payloadpb.UnsignedEntriesToPB(r.EnumValues)
-	if err != nil {
-		return nil, err
-	}
-	pb := &JSONFieldUnsignedPayload{
-		EnumValues: enumValuesVal,
+	pb := &JSONFieldUnsignedPayload{}
+	if r.States != nil {
+		var err error
+		pb.States, err = StatesToPB(*r.States)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if r.Default != nil {
 		v := uint64(*r.Default)
@@ -1468,10 +1600,12 @@ func UnsignedJSONFieldFromPB(pb *JSONFieldUnsignedPayload) (icd.UnsignedJSONFiel
 	if pb == nil {
 		return r, nil
 	}
-	var err error
-	r.EnumValues, err = payloadpb.UnsignedEntriesFromPB(pb.EnumValues)
-	if err != nil {
-		return icd.UnsignedJSONField{}, err
+	if pb.States != nil {
+		val, err := StatesFromPB(pb.States)
+		if err != nil {
+			return icd.UnsignedJSONField{}, err
+		}
+		r.States = &val
 	}
 	if pb.Default != nil {
 		v := payload.Unsigned(*pb.Default)
@@ -1566,12 +1700,13 @@ func StringJSONFieldsFromPB(pbs []*JSONFieldStringPayload) ([]icd.StringJSONFiel
 
 // BooleanJSONFieldToPB converts BooleanJSONField to JSONFieldBooleanPayload.
 func BooleanJSONFieldToPB(r icd.BooleanJSONField) (*JSONFieldBooleanPayload, error) {
-	enumValuesVal, err := payloadpb.BooleanEntriesToPB(r.EnumValues)
-	if err != nil {
-		return nil, err
-	}
-	pb := &JSONFieldBooleanPayload{
-		EnumValues: enumValuesVal,
+	pb := &JSONFieldBooleanPayload{}
+	if r.States != nil {
+		var err error
+		pb.States, err = StatesToPB(*r.States)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if r.Default != nil {
 		pb.Default = r.Default
@@ -1585,10 +1720,12 @@ func BooleanJSONFieldFromPB(pb *JSONFieldBooleanPayload) (icd.BooleanJSONField, 
 	if pb == nil {
 		return r, nil
 	}
-	var err error
-	r.EnumValues, err = payloadpb.BooleanEntriesFromPB(pb.EnumValues)
-	if err != nil {
-		return icd.BooleanJSONField{}, err
+	if pb.States != nil {
+		val, err := StatesFromPB(pb.States)
+		if err != nil {
+			return icd.BooleanJSONField{}, err
+		}
+		r.States = &val
 	}
 	if pb.Default != nil {
 		r.Default = pb.Default
@@ -2573,6 +2710,94 @@ func SlipFramingsFromPB(pbs []*FramingSlipPayload) ([]icd.SlipFraming, error) {
 	for i, pb := range pbs {
 		var err error
 		result[i], err = SlipFramingFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// IntegerRawValueToPB converts IntegerRawValue to RawValueIntegerPayload.
+func IntegerRawValueToPB(r icd.IntegerRawValue) (*RawValueIntegerPayload, error) {
+	pb := &RawValueIntegerPayload{
+		Value: int64(r.Value),
+	}
+	return pb, nil
+}
+
+// IntegerRawValueFromPB converts RawValueIntegerPayload to IntegerRawValue.
+func IntegerRawValueFromPB(pb *RawValueIntegerPayload) (icd.IntegerRawValue, error) {
+	var r icd.IntegerRawValue
+	if pb == nil {
+		return r, nil
+	}
+	r.Value = payload.Integer(pb.Value)
+	return r, nil
+}
+
+// IntegerRawValuesToPB converts a slice of IntegerRawValue to RawValueIntegerPayload.
+func IntegerRawValuesToPB(rs []icd.IntegerRawValue) ([]*RawValueIntegerPayload, error) {
+	result := make([]*RawValueIntegerPayload, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = IntegerRawValueToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// IntegerRawValuesFromPB converts a slice of RawValueIntegerPayload to IntegerRawValue.
+func IntegerRawValuesFromPB(pbs []*RawValueIntegerPayload) ([]icd.IntegerRawValue, error) {
+	result := make([]icd.IntegerRawValue, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = IntegerRawValueFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// UnsignedRawValueToPB converts UnsignedRawValue to RawValueUnsignedPayload.
+func UnsignedRawValueToPB(r icd.UnsignedRawValue) (*RawValueUnsignedPayload, error) {
+	pb := &RawValueUnsignedPayload{
+		Value: uint64(r.Value),
+	}
+	return pb, nil
+}
+
+// UnsignedRawValueFromPB converts RawValueUnsignedPayload to UnsignedRawValue.
+func UnsignedRawValueFromPB(pb *RawValueUnsignedPayload) (icd.UnsignedRawValue, error) {
+	var r icd.UnsignedRawValue
+	if pb == nil {
+		return r, nil
+	}
+	r.Value = payload.Unsigned(pb.Value)
+	return r, nil
+}
+
+// UnsignedRawValuesToPB converts a slice of UnsignedRawValue to RawValueUnsignedPayload.
+func UnsignedRawValuesToPB(rs []icd.UnsignedRawValue) ([]*RawValueUnsignedPayload, error) {
+	result := make([]*RawValueUnsignedPayload, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = UnsignedRawValueToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// UnsignedRawValuesFromPB converts a slice of RawValueUnsignedPayload to UnsignedRawValue.
+func UnsignedRawValuesFromPB(pbs []*RawValueUnsignedPayload) ([]icd.UnsignedRawValue, error) {
+	result := make([]icd.UnsignedRawValue, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = UnsignedRawValueFromPB(pb)
 		if err != nil {
 			return nil, err
 		}
@@ -3683,6 +3908,84 @@ func FramingsFromPB(pbs []*Framing) ([]icd.Framing, error) {
 	for i, pb := range pbs {
 		var err error
 		result[i], err = FramingFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// RawValueToPB converts RawValue to RawValue.
+func RawValueToPB(r icd.RawValue) (*RawValue, error) {
+	if r.Variant == nil {
+		return nil, nil
+	}
+	pb := &RawValue{}
+	switch v := r.Variant.(type) {
+	case icd.IntegerRawValue:
+		inner, err := IntegerRawValueToPB(v)
+		if err != nil {
+			return nil, err
+		}
+		pb.Variant = &RawValue_Integer{Integer: inner}
+	case icd.UnsignedRawValue:
+		inner, err := UnsignedRawValueToPB(v)
+		if err != nil {
+			return nil, err
+		}
+		pb.Variant = &RawValue_Unsigned{Unsigned: inner}
+	default:
+		return nil, errors.Newf("RawValue: unknown variant %T", r.Variant)
+	}
+	return pb, nil
+}
+
+// RawValueFromPB converts RawValue to RawValue.
+func RawValueFromPB(pb *RawValue) (icd.RawValue, error) {
+	var r icd.RawValue
+	if pb == nil {
+		return r, nil
+	}
+	switch v := pb.Variant.(type) {
+	case *RawValue_Integer:
+		inner, err := IntegerRawValueFromPB(v.Integer)
+		if err != nil {
+			return r, err
+		}
+		m := inner
+		r.Variant = m
+	case *RawValue_Unsigned:
+		inner, err := UnsignedRawValueFromPB(v.Unsigned)
+		if err != nil {
+			return r, err
+		}
+		m := inner
+		r.Variant = m
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "RawValue: no variant set")
+	}
+	return r, nil
+}
+
+// RawValuesToPB converts a slice of RawValue to RawValue.
+func RawValuesToPB(rs []icd.RawValue) ([]*RawValue, error) {
+	result := make([]*RawValue, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = RawValueToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// RawValuesFromPB converts a slice of RawValue to RawValue.
+func RawValuesFromPB(pbs []*RawValue) ([]icd.RawValue, error) {
+	result := make([]icd.RawValue, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = RawValueFromPB(pb)
 		if err != nil {
 			return nil, err
 		}

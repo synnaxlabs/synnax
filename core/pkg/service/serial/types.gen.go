@@ -14,6 +14,9 @@ package serial
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"github.com/synnaxlabs/synnax/pkg/service/bus"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/serial/port"
 	"github.com/synnaxlabs/synnax/pkg/service/serial/versions"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
@@ -28,102 +31,24 @@ type ReadConfig = versions.ReadConfig
 // from the commands of channels.
 type WriteConfig = versions.WriteConfig
 
-// Parity is the parity bit of each character on a serial port.
-type Parity string
-
-const (
-	// ParityNone sends no parity bit.
-	ParityNone Parity = "none"
-	// ParityEven makes the count of 1 bits in each character even.
-	ParityEven Parity = "even"
-	// ParityOdd makes the count of 1 bits in each character odd.
-	ParityOdd Parity = "odd"
-	// ParityMark always sets the parity bit to 1.
-	ParityMark Parity = "mark"
-	// ParitySpace always sets the parity bit to 0.
-	ParitySpace Parity = "space"
-)
-
-// IsValid reports whether p is one of the defined Parity
-// values.
-func (p Parity) IsValid() bool {
-	switch p {
-	case ParityNone, ParityEven, ParityOdd, ParityMark, ParitySpace:
-		return true
-	default:
-		return false
-	}
-}
-
-// StopBits is the number of stop bits that end each character on a serial port.
-type StopBits string
-
-const (
-	// StopBitsOne ends each character with one stop bit.
-	StopBitsOne StopBits = "1"
-	// StopBitsOneAndHalf ends each character with one and a half stop bits.
-	StopBitsOneAndHalf StopBits = "1.5"
-	// StopBitsTwo ends each character with two stop bits.
-	StopBitsTwo StopBits = "2"
-)
-
-// IsValid reports whether s is one of the defined StopBits
-// values.
-func (s StopBits) IsValid() bool {
-	switch s {
-	case StopBitsOne, StopBitsOneAndHalf, StopBitsTwo:
-		return true
-	default:
-		return false
-	}
-}
-
-// FlowControl is how a serial port stops a sender that is too fast.
-type FlowControl string
-
-const (
-	// FlowControlNone uses no flow control.
-	FlowControlNone FlowControl = "none"
-	// FlowControlHardware uses the RTS and CTS lines.
-	FlowControlHardware FlowControl = "hardware"
-	// FlowControlSoftware uses the XON and XOFF characters.
-	FlowControlSoftware FlowControl = "software"
-)
-
-// IsValid reports whether f is one of the defined FlowControl
-// values.
-func (f FlowControl) IsValid() bool {
-	switch f {
-	case FlowControlNone, FlowControlHardware, FlowControlSoftware:
-		return true
-	default:
-		return false
-	}
-}
-
 // Properties configures the serial port of a serial device.
 type Properties struct {
+	port.Line
 	// Port is the path of the port, such as /dev/ttyUSB0 or COM3.
 	Port string `json:"port" msgpack:"port"`
-	// BaudRate is the speed of the port, in bits per second.
-	BaudRate uint32 `json:"baud_rate" msgpack:"baud_rate"`
-	// DataBits is the number of data bits in each character, from 5 to 8.
-	DataBits uint8 `json:"data_bits" msgpack:"data_bits"`
-	// Parity is the parity bit of each character.
-	Parity Parity `json:"parity" msgpack:"parity"`
-	// StopBits is the number of stop bits that end each character.
-	StopBits StopBits `json:"stop_bits" msgpack:"stop_bits"`
-	// FlowControl is how the port stops a sender that is too fast.
-	FlowControl FlowControl `json:"flow_control" msgpack:"flow_control"`
+	// Read holds the channels that deploying read tasks made for each message, keyed by
+	// the key of the read entry and the key of the message joined as <entry>#<message>.
+	// The next deploy reuses them.
+	Read map[string]bus.ReadChannels `json:"read" msgpack:"read"`
+	// Write holds the command channel that deploying write tasks made for each bound
+	// field, keyed by the key of the write target and the key of the field joined as
+	// <target>#<field>. The next deploy reuses them.
+	Write map[string]channel.Key `json:"write" msgpack:"write"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
 func (p *Properties) SetDefaults() {
-	p.BaudRate = 9600
-	p.DataBits = 8
-	p.Parity = ParityNone
-	p.StopBits = StopBitsOne
-	p.FlowControl = FlowControlNone
+	p.Line.SetDefaults()
 }
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
@@ -149,12 +74,7 @@ func (p *Properties) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (p Properties) Validate() error {
 	v := validate.New("Properties")
-	v.Ternaryf("parity", !p.Parity.IsValid(), "invalid parity: %v", p.Parity)
-	v.Ternaryf("stop_bits", !p.StopBits.IsValid(), "invalid stop_bits: %v", p.StopBits)
-	v.Ternaryf("flow_control", !p.FlowControl.IsValid(), "invalid flow_control: %v", p.FlowControl)
 	v.NotEmptyString("port", p.Port)
-	v.GreaterThan("baud_rate", p.BaudRate, 0)
-	v.GreaterThanEq("data_bits", p.DataBits, 5)
-	v.LessThanEq("data_bits", p.DataBits, 8)
+	v.Exec(p.Line.Validate)
 	return v.Error()
 }

@@ -18,9 +18,11 @@ import { deep, payload, type record, uuid } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useRef, useState } from "react";
 
 import { CSS } from "@/platform/css";
-import { EnumValues } from "@/platform/icd/EnumValues";
 import { binaryOptionsOf, numberOptionsOf } from "@/platform/icd/number";
 import { Optional, Options } from "@/platform/icd/Options";
+import { within } from "@/platform/icd/pointer";
+import { Mapping } from "@/platform/icd/States";
+import { isLinkable } from "@/platform/icd/words";
 
 type Field = icd.BinaryField | icd.TextField | icd.JSONField;
 type Encoding = "binary" | icd.TextFieldType | "json";
@@ -228,12 +230,13 @@ const withBinaryKind = (field: icd.BinaryField, kind: NumberKind): icd.BinaryFie
 
 /**
  * Only a number field scales, so a field that stops being one drops its scaling. A
- * number field that becomes another number kind keeps each mapping and the default
- * that the new kind holds exactly.
+ * number field that becomes another number kind keeps the default that the new kind
+ * holds exactly. A number or boolean field keeps its enumeration.
  */
 const withJSONType = (field: icd.JSONField, type: JSONType): icd.JSONField => {
   const { key, name, pointer, units } = field;
   const base = { key, name, pointer, units, scale: 1, offset: 0 };
+  const states = isLinkable(field) ? field.states : undefined;
   if (isTimeFormat(type))
     return {
       ...base,
@@ -244,9 +247,18 @@ const withJSONType = (field: icd.JSONField, type: JSONType): icd.JSONField => {
     };
   if (isNumberKind(type)) {
     const { scale, offset, min, max } = field;
-    return { ...base, scale, offset, min, max, ...numberOptionsOf(field, type) };
+    return {
+      ...base,
+      scale,
+      offset,
+      min,
+      max,
+      ...numberOptionsOf(field, type),
+      states,
+    };
   }
-  if (type === "string" || type === "boolean") return { ...base, type, enumValues: [] };
+  if (type === "boolean") return { ...base, type, states };
+  if (type === "string") return { ...base, type, enumValues: [] };
   return { ...base, type };
 };
 
@@ -358,7 +370,6 @@ const createJSON = (name: string, pointer: string): icd.JSONField => ({
   units: "",
   type: "float",
   pointer,
-  enumValues: [],
 });
 
 const createBase = (name: string) => ({
@@ -403,7 +414,7 @@ const namePointer = (name: string): string => {
 
 /** @returns whether a field at one of pointers reads the value at pointer or in it. */
 const pointerTaken = (pointers: string[], pointer: string): boolean =>
-  pointers.some((p) => p === pointer || p.startsWith(`${pointer}/`));
+  pointers.some((p) => within(p, pointer));
 
 /**
  * @returns a numbered name that no field takes, and the pointer of the same number,
@@ -448,7 +459,7 @@ export const renamedPointer = (
 };
 
 /** @returns a float field named apart from fields, at a pointer none of them reads. */
-export const createJSONField = (fields: icd.JSONField[]): icd.JSONField => {
+const createJSONField = (fields: icd.JSONField[]): icd.JSONField => {
   const { name, pointer } = freeNameAndPointer(
     fields.map((f) => f.name),
     fields.map((f) => f.pointer),
@@ -794,11 +805,13 @@ export interface JSONFieldProps {
   onNameChange?: (name: string) => void;
   /** A command channel fills the field, so the scale and offset convert in reverse. */
   commanded?: boolean;
+  /** A write task sends the field, so its default can be now or random. */
+  written?: boolean;
 }
 
 /**
  * Edits one field of a JSON message: its name, pointer, type, and conversion, then its
- * default and enum mapping when its kind has them.
+ * default and its enum mapping or enumeration when its kind has them.
  */
 export const JSONField = ({
   path,
@@ -806,6 +819,7 @@ export const JSONField = ({
   autoFocus = false,
   onNameChange,
   commanded = false,
+  written = false,
 }: JSONFieldProps): ReactElement => {
   const { get, set, mode } = Form.useContext();
   const field = Form.useFieldValue(path);
@@ -838,17 +852,20 @@ export const JSONField = ({
         />
       </Input.Item>
       {isNumberKind(type) && <Conversion path={path} commanded={commanded} />}
-      <Optional path={path} field={field} />
-      <EnumValues path={path} label="Enum mapping" />
+      <Optional path={path} field={field} direction={written ? "write" : "read"} />
+      <Mapping path={path} />
     </Form.Section>
   );
 };
 
-export interface TextFieldProps {
+export interface TextFieldProps extends Pick<
+  JSONFieldProps,
+  "actions" | "autoFocus" | "commanded"
+> {
   /** The form path of the field. */
   path: deep.Path<icd.TextField>;
-  /** Actions in the header of the field's section. */
-  actions?: ReactNode;
+  /** A write task sends the field, so its labels say how the task writes it. */
+  written?: boolean;
 }
 
 /** A text field read the other way keeps its name, conversion, and limits. */
@@ -864,7 +881,13 @@ const withTextEncoding = (
 };
 
 /** Edits one field of a text message: its name, where it sits, and its conversion. */
-export const TextField = ({ path, actions }: TextFieldProps): ReactElement => {
+export const TextField = ({
+  path,
+  actions,
+  autoFocus = false,
+  commanded = false,
+  written = false,
+}: TextFieldProps): ReactElement => {
   const { get, set, mode } = Form.useContext();
   const encoding = Form.useFieldValue(path.encoding);
   const handleEncoding = (next: icd.TextFieldType) => {
@@ -872,8 +895,13 @@ export const TextField = ({ path, actions }: TextFieldProps): ReactElement => {
   };
   return (
     <Form.Section title="Field" actions={actions}>
-      <Form.TextField path={path.name} label="Name" padHelpText={false} />
-      <Input.Item label="Read by" padHelpText={false}>
+      <Form.TextField
+        path={path.name}
+        label="Name"
+        padHelpText={false}
+        inputProps={autoFocus ? FOCUSED_NAME_INPUT_PROPS : undefined}
+      />
+      <Input.Item label={written ? "Written by" : "Read by"} padHelpText={false}>
         <Select.Buttons<icd.TextFieldType>
           value={encoding}
           onChange={handleEncoding}
@@ -896,20 +924,26 @@ export const TextField = ({ path, actions }: TextFieldProps): ReactElement => {
           padHelpText={false}
         />
       )}
-      <Conversion path={path} />
+      <Conversion path={path} commanded={commanded} />
     </Form.Section>
   );
 };
 
-export interface BinaryFieldProps {
+export interface BinaryFieldProps extends Pick<
+  JSONFieldProps,
+  "actions" | "autoFocus" | "commanded"
+> {
   /** The form path of the field. */
   path: deep.Path<icd.BinaryField>;
-  /** Actions in the header of the field's section. */
-  actions?: ReactNode;
 }
 
 /** Edits one field of a binary message: its name, bits, type, and conversion. */
-export const BinaryField = ({ path, actions }: BinaryFieldProps): ReactElement => {
+export const BinaryField = ({
+  path,
+  actions,
+  autoFocus = false,
+  commanded = false,
+}: BinaryFieldProps): ReactElement => {
   const { get, set, mode } = Form.useContext();
   const kind = Form.useFieldValue(path.kind);
   const handleKind = (next: NumberKind) => {
@@ -917,7 +951,12 @@ export const BinaryField = ({ path, actions }: BinaryFieldProps): ReactElement =
   };
   return (
     <Form.Section title="Field" actions={actions}>
-      <Form.TextField path={path.name} label="Name" padHelpText={false} />
+      <Form.TextField
+        path={path.name}
+        label="Name"
+        padHelpText={false}
+        inputProps={autoFocus ? FOCUSED_NAME_INPUT_PROPS : undefined}
+      />
       <Form.NumericField path={path.startBit} label="Start bit" padHelpText={false} />
       <Form.NumericField path={path.bitLength} label="Bit length" padHelpText={false} />
       <Form.Field<icd.ByteOrder>
@@ -938,7 +977,7 @@ export const BinaryField = ({ path, actions }: BinaryFieldProps): ReactElement =
           preview={mode === "preview"}
         />
       </Input.Item>
-      <Conversion path={path} />
+      <Conversion path={path} commanded={commanded} />
     </Form.Section>
   );
 };

@@ -13,7 +13,8 @@ import type { Draft } from "immer";
 import { z } from "zod";
 
 import { actions } from "@/actions";
-import { keyZ, type Server, serverZ } from "@/opcua/server/types.gen";
+import { certificate } from "@/certificate";
+import { keyZ, securityPolicyZ, type Server, serverZ } from "@/opcua/server/types.gen";
 
 /**
  * Create replaces the server with the given created state. Emitted by the Core when a
@@ -24,6 +25,52 @@ export const createPayloadZ = z.object({
 });
 
 export type CreatePayload = z.infer<typeof createPayloadZ>;
+
+/**
+ * Pin trusts only the given server certificate on a connection that trusts the first
+ * certificate it receives. The Driver dispatches it with the endpoint and policy that
+ * it connected with, and it fails when either differs.
+ */
+export const pinPayloadZ = z.object({
+  endpoint: z.string(),
+  policy: securityPolicyZ,
+  certificate: certificate.keyZ,
+});
+
+export type PinPayload = z.infer<typeof pinPayloadZ>;
+
+/**
+ * DisableValidation makes a secured connection accept any server certificate. It fails
+ * when the connection is not secured.
+ */
+export const disableValidationPayloadZ = z.object({});
+
+export type DisableValidationPayload = z.infer<typeof disableValidationPayloadZ>;
+
+/**
+ * ResetTrust makes a secured connection trust the first certificate it receives again.
+ * It fails when the connection is not secured.
+ */
+export const resetTrustPayloadZ = z.object({});
+
+export type ResetTrustPayload = z.infer<typeof resetTrustPayloadZ>;
+
+/**
+ * Resolve moves the unresolved binding with the key into the reads or writes, with node
+ * as its node ID. It does nothing when no unresolved binding has the key, when the node
+ * ID of that binding is no longer from, or when the endpoint of the server is no longer
+ * endpoint, so an edit that a user made after the scan task read the server survives.
+ * The dispatch fails when the moved binding duplicates a read or write of the same
+ * node.
+ */
+export const resolvePayloadZ = z.object({
+  key: z.string(),
+  from: z.string(),
+  node: z.string(),
+  endpoint: z.string(),
+});
+
+export type ResolvePayload = z.infer<typeof resolvePayloadZ>;
 
 /**
  * Set replaces the value at a path. It creates the absent objects on the path, and does
@@ -53,6 +100,10 @@ export type MovePayload = patch.Move;
 
 export type Action =
   | { type: "create"; create: CreatePayload }
+  | { type: "pin"; pin: PinPayload }
+  | { type: "disable_validation"; disableValidation: DisableValidationPayload }
+  | { type: "reset_trust"; resetTrust: ResetTrustPayload }
+  | { type: "resolve"; resolve: ResolvePayload }
   | { type: "set"; set: SetPayload }
   | { type: "remove"; remove: RemovePayload }
   | { type: "insert"; insert: InsertPayload }
@@ -60,6 +111,13 @@ export type Action =
 
 export const actionZ: z.ZodType<Action> = z.discriminatedUnion("type", [
   z.object({ type: z.literal("create"), create: createPayloadZ }),
+  z.object({ type: z.literal("pin"), pin: pinPayloadZ }),
+  z.object({
+    type: z.literal("disable_validation"),
+    disableValidation: disableValidationPayloadZ,
+  }),
+  z.object({ type: z.literal("reset_trust"), resetTrust: resetTrustPayloadZ }),
+  z.object({ type: z.literal("resolve"), resolve: resolvePayloadZ }),
   z.object({ type: z.literal("set"), set: setPayloadZ }),
   z.object({ type: z.literal("remove"), remove: removePayloadZ }),
   z.object({ type: z.literal("insert"), insert: insertPayloadZ }),
@@ -70,6 +128,36 @@ export const create = (payload: z.input<typeof createPayloadZ>): Action => ({
   type: "create",
   create: zod.parse(createPayloadZ, payload, {
     label: "server create action payload",
+  }),
+});
+
+export const pin = (payload: z.input<typeof pinPayloadZ>): Action => ({
+  type: "pin",
+  pin: zod.parse(pinPayloadZ, payload, {
+    label: "server pin action payload",
+  }),
+});
+
+export const disableValidation = (
+  payload: z.input<typeof disableValidationPayloadZ>,
+): Action => ({
+  type: "disable_validation",
+  disableValidation: zod.parse(disableValidationPayloadZ, payload, {
+    label: "server disable_validation action payload",
+  }),
+});
+
+export const resetTrust = (payload: z.input<typeof resetTrustPayloadZ>): Action => ({
+  type: "reset_trust",
+  resetTrust: zod.parse(resetTrustPayloadZ, payload, {
+    label: "server reset_trust action payload",
+  }),
+});
+
+export const resolve = (payload: z.input<typeof resolvePayloadZ>): Action => ({
+  type: "resolve",
+  resolve: zod.parse(resolvePayloadZ, payload, {
+    label: "server resolve action payload",
   }),
 });
 
@@ -107,6 +195,13 @@ export type ReduceAllResult = actions.ReduceAllResult<Server, Action>;
 
 export interface Handlers {
   create: (state: Draft<Server>, payload: CreatePayload) => HandlerResult;
+  pin: (state: Draft<Server>, payload: PinPayload) => HandlerResult;
+  disableValidation: (
+    state: Draft<Server>,
+    payload: DisableValidationPayload,
+  ) => HandlerResult;
+  resetTrust: (state: Draft<Server>, payload: ResetTrustPayload) => HandlerResult;
+  resolve: (state: Draft<Server>, payload: ResolvePayload) => HandlerResult;
   set: (state: Draft<Server>, payload: SetPayload) => HandlerResult;
   remove: (state: Draft<Server>, payload: RemovePayload) => HandlerResult;
   insert: (state: Draft<Server>, payload: InsertPayload) => HandlerResult;
@@ -118,6 +213,14 @@ export const createReduceAll = (handlers: Handlers) =>
     switch (action.type) {
       case "create":
         return handlers.create(state, action.create);
+      case "pin":
+        return handlers.pin(state, action.pin);
+      case "disable_validation":
+        return handlers.disableValidation(state, action.disableValidation);
+      case "reset_trust":
+        return handlers.resetTrust(state, action.resetTrust);
+      case "resolve":
+        return handlers.resolve(state, action.resolve);
       case "set":
         return handlers.set(state, action.set);
       case "remove":

@@ -23,8 +23,11 @@ import (
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
+	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	http "github.com/synnaxlabs/x/http/versions/v0"
+	net "github.com/synnaxlabs/x/net/versions/v0"
+	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
@@ -38,134 +41,10 @@ var validatePattern2 = regexp.MustCompile("^(/([^~/]|~[01])*)*$")
 
 var validatePattern3 = regexp.MustCompile("^[^?#[:space:]]*$")
 
-var validatePattern4 = regexp.MustCompile("^$|^([A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?([.][A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?)*|[0-9A-Fa-f:.]*::[0-9A-Fa-f:.]*|([0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|([0-9A-Fa-f]{1,4}:){6}[0-9.]+)$")
-
-var validatePattern5 = regexp.MustCompile("^$|^/[^?#[:space:]]*$")
+var validatePattern4 = regexp.MustCompile("^$|^/[^?#[:space:]]*$")
 
 // Key uniquely identifies an HTTP server.
 type Key = uuid.UUID
-
-// SchemeType is the "type" value that selects a variant of Scheme.
-type SchemeType string
-
-const (
-	// HTTPSSchemeType sends requests over TLS.
-	HTTPSSchemeType SchemeType = "https"
-	// HTTPSchemeType sends requests in plain text.
-	HTTPSchemeType SchemeType = "http"
-)
-
-// SchemeVariant is implemented by every Scheme variant.
-type SchemeVariant interface {
-	isSchemeVariant()
-}
-
-// HTTPSScheme sends requests over TLS.
-type HTTPSScheme struct {
-	// CertificateValidationDisabled is true when the Driver accepts any server
-	// certificate.
-	CertificateValidationDisabled bool `json:"certificate_validation_disabled" msgpack:"certificate_validation_disabled"`
-}
-
-func (HTTPSScheme) isSchemeVariant() {}
-
-// HTTPScheme sends requests in plain text.
-type HTTPScheme struct {
-}
-
-func (HTTPScheme) isSchemeVariant() {}
-
-// Scheme is the URL scheme that the Driver reaches a server with.
-type Scheme struct {
-	Variant SchemeVariant
-}
-
-// MarshalJSONTo encodes the active variant with its "type" tag injected.
-func (u Scheme) MarshalJSONTo(enc *jsontext.Encoder) error {
-	switch v := u.Variant.(type) {
-	case nil:
-		return enc.WriteToken(jsontext.Null)
-	case HTTPSScheme:
-		return json.MarshalEncode(enc, struct {
-			Type SchemeType `json:"type"`
-			HTTPSScheme
-		}{Type: HTTPSSchemeType, HTTPSScheme: v})
-	case HTTPScheme:
-		return json.MarshalEncode(enc, struct {
-			Type SchemeType `json:"type"`
-			HTTPScheme
-		}{Type: HTTPSchemeType, HTTPScheme: v})
-	default:
-		return errors.Newf("Scheme: unknown variant %T", v)
-	}
-}
-
-// UnmarshalJSONFrom decodes the variant selected by the "type" field.
-func (u *Scheme) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	data, err := dec.ReadValue()
-	if err != nil {
-		return err
-	}
-	if data.Kind() == 'n' {
-		u.Variant = nil
-		return nil
-	}
-	opts := dec.Options()
-	var disc struct {
-		Type SchemeType `json:"type"`
-	}
-	if err := json.Unmarshal(
-		data, &disc, opts, json.RejectUnknownMembers(false),
-	); err != nil {
-		return err
-	}
-	switch disc.Type {
-	case HTTPSSchemeType:
-		var v struct {
-			Type SchemeType `json:"type"`
-			HTTPSScheme
-		}
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.HTTPSScheme
-	case HTTPSchemeType:
-		var v struct {
-			Type SchemeType `json:"type"`
-			HTTPScheme
-		}
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.HTTPScheme
-	default:
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"Scheme: unknown type %q",
-			disc.Type,
-		)
-	}
-	return nil
-}
-
-// Type returns the type of the active variant, or an empty type when there is none.
-func (u Scheme) Type() SchemeType {
-	switch u.Variant.(type) {
-	case HTTPSScheme:
-		return HTTPSSchemeType
-	case HTTPScheme:
-		return HTTPSchemeType
-	}
-	return ""
-}
-
-// Validate returns an error wrapping validate.ErrValidation if no variant is active or
-// the active variant violates its schema constraints.
-func (u Scheme) Validate() error {
-	v := validate.New("Scheme")
-	v.Ternary("type", u.Variant == nil, "required")
-	return v.Error()
-}
 
 // AuthType is the "type" value that selects a variant of Auth.
 type AuthType string
@@ -225,7 +104,9 @@ func (BasicAuth) isAuthVariant() {}
 func (b BasicAuth) Validate() error {
 	v := validate.New("BasicAuth")
 	v.NotEmptyString("username", b.Username)
-	v.Ternary("username", !validatePattern0.MatchString(string(b.Username)), "User name must not contain a colon or a control character")
+	if b.Username != "" {
+		v.Ternary("username", !validatePattern0.MatchString(string(b.Username)), "User name must not contain a colon or a control character")
+	}
 	v.NonZero("password", b.Password)
 	return v.Error()
 }
@@ -246,7 +127,9 @@ func (a APIKeyHeaderAuth) Validate() error {
 	v := validate.New("APIKeyHeaderAuth")
 	v.NonZero("key", a.Key)
 	v.NotEmptyString("header", a.Header)
-	v.Ternary("header", !validatePattern1.MatchString(string(a.Header)), "Header must be a token, with no spaces or separators")
+	if a.Header != "" {
+		v.Ternary("header", !validatePattern1.MatchString(string(a.Header)), "Header must be a token, with no spaces or separators")
+	}
 	return v.Error()
 }
 
@@ -422,7 +305,7 @@ func (u Auth) Validate() error {
 // BaseResponse carries the fields that every expected response shares.
 type BaseResponse struct {
 	// Pointer is the JSON Pointer to the value in the response body.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -694,7 +577,7 @@ type HealthCheck struct {
 	// Method is the method of the health check request.
 	Method http.Method `json:"method" msgpack:"method"`
 	// Path is the path appended to the base URL. Empty requests the base URL.
-	Path string `json:"path" msgpack:"path"`
+	Path http.Path `json:"path" msgpack:"path"`
 	// Headers are the headers sent with the request.
 	Headers []http.Header `json:"headers" msgpack:"headers"`
 	// QueryParams are the query parameters sent with the request.
@@ -755,7 +638,7 @@ type Request struct {
 	// Method is the method of the request.
 	Method http.Method `json:"method" msgpack:"method"`
 	// Path is the path appended to the base URL. Empty requests the base URL.
-	Path string `json:"path" msgpack:"path"`
+	Path http.Path `json:"path" msgpack:"path"`
 	// Query are the query parameters of the request, in sorted order.
 	Query []http.QueryParam `json:"query" msgpack:"query"`
 }
@@ -801,7 +684,7 @@ type ReadRequest struct {
 	// Method is the method of the request.
 	Method http.Method `json:"method" msgpack:"method"`
 	// Path is the path appended to the base URL. Empty requests the base URL.
-	Path string `json:"path" msgpack:"path"`
+	Path http.Path `json:"path" msgpack:"path"`
 	// Query are the query parameters of the request, in sorted order.
 	Query []http.QueryParam `json:"query" msgpack:"query"`
 }
@@ -844,10 +727,12 @@ func (r ReadRequest) Validate() error {
 
 // Read binds a value in the responses of a request to a channel.
 type Read struct {
+	// Key uniquely identifies the binding within the server.
+	Key string `json:"key" msgpack:"key"`
 	// Request is the request whose responses hold the value.
 	Request ReadRequest `json:"request" msgpack:"request"`
 	// Pointer is the JSON Pointer to the value in the response body.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
 	// Index is the index channel of the channel.
 	Index channel.Key `json:"index" msgpack:"index"`
 	// Channel is the channel that holds the samples of the value.
@@ -882,6 +767,7 @@ func (r *Read) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (r Read) Validate() error {
 	v := validate.New("Read")
+	v.NotEmptyString("key", r.Key)
 	v.Ternary("pointer", !validatePattern2.MatchString(string(r.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
 	v.NonZero("index", r.Index)
 	v.NonZero("channel", r.Channel)
@@ -891,6 +777,8 @@ func (r Read) Validate() error {
 
 // Write binds a request to the channel whose commands send it.
 type Write struct {
+	// Key uniquely identifies the binding within the server.
+	Key string `json:"key" msgpack:"key"`
 	// Request is the request that commands send.
 	Request Request `json:"request" msgpack:"request"`
 	// Channel is the channel whose commands send the request.
@@ -925,6 +813,7 @@ func (w *Write) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (w Write) Validate() error {
 	v := validate.New("Write")
+	v.NotEmptyString("key", w.Key)
 	v.NonZero("channel", w.Channel)
 	v.Exec(func() error { return validate.PathedError(w.Request.Validate(), "request") })
 	return v.Error()
@@ -951,12 +840,11 @@ type Server struct {
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the server.
 	Name string `json:"name" msgpack:"name"`
-	// Scheme is the URL scheme that the Driver reaches the server with.
-	Scheme Scheme `json:"scheme" msgpack:"scheme"`
-	// Host is the hostname or IP address of the server.
-	Host string `json:"host" msgpack:"host"`
-	// Port is the TCP port. Absent takes the default port of the scheme.
-	Port *uint16 `json:"port,omitzero" msgpack:"port,omitempty"`
+	// Transport is how the Driver connects to the server: in plain text or over TLS.
+	Transport tls.Transport `json:"transport" msgpack:"transport"`
+	// Address is the address of the server. An absent port takes 443 over TLS and 80 in
+	// plain text.
+	Address net.Address `json:"address" msgpack:"address"`
 	// BasePath is the path that prefixes the path of every request.
 	BasePath string `json:"base_path" msgpack:"base_path"`
 	// Timeout is the timeout of each request.
@@ -978,7 +866,11 @@ type Server struct {
 // SetDefaults sets every field that has a schema default to that default.
 func (s *Server) SetDefaults() {
 	s.HealthCheck.SetDefaults()
-	s.Scheme.Variant = HTTPSScheme{}
+	{
+		v0 := tls.TLSTransport{}
+		v0.SetDefaults()
+		s.Transport.Variant = v0
+	}
 	s.Timeout = 1000000000
 	s.MaxConcurrentRequests = 6
 	s.Auth.Variant = NoneAuth{}
@@ -1008,19 +900,17 @@ func (s *Server) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (s Server) Validate() error {
 	v := validate.New("Server")
 	v.NotEmptyString("name", s.Name)
-	v.NotEmptyString("host", s.Host)
-	v.Ternary("host", !validatePattern4.MatchString(string(s.Host)), "Host must be a hostname or an IP address, with no scheme, port, or path")
-	if s.Port != nil {
-		v.GreaterThanEq("port", *s.Port, 1)
-	}
-	v.Ternary("base_path", !validatePattern5.MatchString(string(s.BasePath)), "Base path must be empty or start with /, with no query, fragment, or whitespace")
+	v.Ternary("base_path", !validatePattern4.MatchString(string(s.BasePath)), "Base path must be empty or start with /, with no query, fragment, or whitespace")
 	v.GreaterThanEq("timeout", s.Timeout, 10000000)
 	v.LessThanEq("timeout", s.Timeout, 3600000000000)
 	v.GreaterThanEq("max_concurrent_requests", s.MaxConcurrentRequests, 1)
 	v.LessThanEq("max_concurrent_requests", s.MaxConcurrentRequests, 64)
 	v.Unique("reads", "channel", len(s.Reads), func(i int) any { return s.Reads[i].Channel })
+	v.Unique("reads", "key", len(s.Reads), func(i int) any { return s.Reads[i].Key })
 	v.Unique("writes", "channel", len(s.Writes), func(i int) any { return s.Writes[i].Channel })
-	v.Exec(func() error { return validate.PathedError(s.Scheme.Validate(), "scheme") })
+	v.Unique("writes", "key", len(s.Writes), func(i int) any { return s.Writes[i].Key })
+	v.Exec(func() error { return validate.PathedError(s.Transport.Validate(), "transport") })
+	v.Exec(func() error { return validate.PathedError(s.Address.Validate(), "address") })
 	v.Exec(func() error { return validate.PathedError(s.Auth.Validate(), "auth") })
 	v.Exec(func() error { return validate.PathedError(s.HealthCheck.Validate(), "health_check") })
 	for i := range s.Reads {

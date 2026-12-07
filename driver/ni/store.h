@@ -20,6 +20,7 @@
 #include "client/cpp/ni/device/types.gen.h"
 #include "client/cpp/synnax.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/patch/types.gen.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/common/sync.h"
@@ -41,10 +42,18 @@ inline synnax::ni::device::Identity identity(const synnax::ni::device::Device &d
         .rack = d.rack,
         .serial = d.serial,
         .resource_name = d.resource_name,
+        .alias = d.alias,
         .model = d.model,
         .chassis = d.chassis,
         .hardware = d.hardware,
     };
+}
+
+/// @brief returns a set of each identity field that differs between stored and merged.
+/// A field that merged lacks gets a null value.
+template<typename D>
+std::vector<x::patch::Set> identity_sets(const D &stored, const D &merged) {
+    return common::diff_sets(identity(stored).to_json(), identity(merged).to_json());
 }
 
 /// @brief returns stored with the identity group of found.
@@ -69,6 +78,7 @@ inline synnax::ni::device::Device merge_identity(
     stored.rack = found.rack;
     stored.serial = found.serial;
     stored.resource_name = found.resource_name;
+    stored.alias = found.alias;
     stored.model = found.model;
     stored.chassis = found.chassis;
     if (found.hardware.has_value()) stored.hardware = found.hardware;
@@ -85,12 +95,18 @@ struct Resource<synnax::ni::chassis::Chassis> {
     using Where = synnax::ni::chassis::Where;
     /// @brief the options of a retrieve.
     using RetrieveOptions = synnax::ni::chassis::RetrieveOptions;
-    /// @brief the write of the identity group.
-    using IdentityUpdate = synnax::ni::chassis::IdentityUpdate;
+    /// @brief an edit of the resource.
+    using Action = synnax::ni::chassis::Action;
     /// @brief the status of the resource.
     using Status = synnax::ni::chassis::Status;
     /// @brief the member of synnax::ni::Client that holds the client of the resource.
     static constexpr auto client = &synnax::ni::Client::chassis;
+
+    /// @brief returns the serial number of c, or nothing on simulated hardware.
+    static std::optional<std::string> serial(const synnax::ni::chassis::Chassis &c) {
+        if (c.serial.empty()) return std::nullopt;
+        return c.serial;
+    }
 
     /// @brief sets the owner and the details of status from the resource, replacing
     /// the details it held.
@@ -106,18 +122,24 @@ struct Resource<synnax::ni::device::Device> {
     using Where = synnax::ni::device::Where;
     /// @brief the options of a retrieve.
     using RetrieveOptions = synnax::ni::device::RetrieveOptions;
-    /// @brief the write of the identity group.
-    using IdentityUpdate = synnax::ni::device::IdentityUpdate;
+    /// @brief an edit of the resource.
+    using Action = synnax::ni::device::Action;
     /// @brief the status of the resource.
     using Status = synnax::ni::device::Status;
     /// @brief the member of synnax::ni::Client that holds the client of the resource.
     static constexpr auto client = &synnax::ni::Client::devices;
 
-    /// @brief sets the owner and the details of status from the resource, replacing
-    /// the details it held.
+    /// @brief returns the serial number of d, or nothing on simulated hardware.
+    static std::optional<std::string> serial(const synnax::ni::device::Device &d) {
+        return d.serial;
+    }
+
+    /// @brief sets the owner and the details of status from the resource, and keeps
+    /// whether the device is connected.
     static void set_owner(Status &status, const synnax::ni::device::Device &d) {
         status.owner = synnax::ni::device::resource_id(d.key);
-        status.details = {.rack = d.rack, .device = d.key};
+        status.details.rack = d.rack;
+        status.details.device = d.key;
     }
 };
 
@@ -136,7 +158,7 @@ public:
     explicit Store(std::shared_ptr<synnax::Synnax> client): client(std::move(client)) {}
 
     [[nodiscard]] std::string match_key(const D &resource) const override {
-        return resource.serial.empty() ? resource.resource_name : resource.serial;
+        return R::serial(resource).value_or(resource.resource_name);
     }
 
     [[nodiscard]] D merge_identity(D stored, const D &found) const override {
@@ -153,10 +175,10 @@ public:
 
     std::pair<std::optional<D>, x::errors::Error> find(const D &found) override {
         typename R::Where where;
-        if (found.serial.empty())
-            where.resource_name = found.resource_name;
+        if (const auto serial = R::serial(found); serial.has_value())
+            where.serial = *serial;
         else
-            where.serial = found.serial;
+            where.resource_name = found.resource_name;
         auto [matches, err] = this->resources().retrieve(
             where,
             typename R::RetrieveOptions{.include_status = true}
@@ -180,10 +202,11 @@ public:
         return this->resources().create(created);
     }
 
-    x::errors::Error update_identity(const D &resource) override {
-        typename R::IdentityUpdate update;
-        static_cast<decltype(identity(resource)) &>(update) = identity(resource);
-        return this->resources().update(resource.key, update).second;
+    x::errors::Error update_identity(const D &stored, const D &merged) override {
+        const auto sets = identity_sets(stored, merged);
+        if (sets.empty()) return x::errors::NIL;
+        const std::vector<typename R::Action> actions(sets.begin(), sets.end());
+        return this->resources().dispatch(merged.key, actions);
     }
 
     x::errors::Error set_statuses(const std::vector<D> &present) override {

@@ -13,7 +13,12 @@ import { describe, expect, it, test } from "vitest";
 import { NotFoundError } from "@/index";
 import { query } from "@/query";
 import { schematic } from "@/schematic";
-import { createTestClient, expectDeleted } from "@/testutil";
+import {
+  createTestClient,
+  expectDeleted,
+  expectLive,
+  waitForStreamLive,
+} from "@/testutil";
 
 const newProjectSchematic = async (client: ReturnType<typeof createTestClient>) => {
   const proj = await client.projects.create({ name: "dispatch" });
@@ -33,7 +38,7 @@ const node = (
   key: string,
   config: schematic.NodeConfig = nodeCfg({ variant: "box" }),
   position = { x: 0, y: 0 },
-): schematic.Node => ({ key, position, zIndex: 0, config });
+): schematic.Node => ({ key, position, zIndex: 0, locked: false, config });
 
 const edge = (
   key: string,
@@ -45,6 +50,7 @@ const edge = (
   key,
   source: { node: srcNode, param: srcParam },
   target: { node: tgtNode, param: tgtParam },
+  zIndex: 0,
   config: schematic.edgeConfigZ.parse({ variant: "pipe" }),
 });
 
@@ -53,6 +59,9 @@ const setNodes = (...keys: string[]): schematic.Action[] =>
 
 const setParent = (key: string, parent: string): schematic.Action =>
   schematic.set({ path: ["nodes", key, "parent"], value: parent });
+
+const move = (key: string, x: number): schematic.Action =>
+  schematic.setNodePosition({ key, position: { x, y: 0 } });
 
 const client = createTestClient();
 
@@ -148,6 +157,11 @@ describe("Schematic", () => {
 
   describe("config case preservation", () => {
     test("preserves element key casing and round-trips telem args", async () => {
+      const ch = await client.channels.create({
+        name: `value_${id.create()}`,
+        dataType: "float32",
+        virtual: true,
+      });
       const proj = await client.projects.create({ name: "CaseTest" });
       const schem = await client.schematics.create({
         project: proj.key,
@@ -156,7 +170,7 @@ describe("Schematic", () => {
           {
             key: "myNode_A1",
             position: { x: 0, y: 0 },
-            config: { variant: "value", channel: 42, rollingAverage: 5 },
+            config: { variant: "value", channel: ch.key, rollingAverage: 5 },
           },
         ],
       });
@@ -165,7 +179,7 @@ describe("Schematic", () => {
       const { config } = retrieved.nodes[0];
       expect(config.variant).toBe("value");
       if (config.variant !== "value") return;
-      expect(config.channel).toBe(42);
+      expect(config.channel).toBe(ch.key);
       expect(config.rollingAverage).toBe(5);
     });
   });
@@ -200,24 +214,6 @@ describe("Schematic", () => {
         client.schematics.configsOf(s),
       );
       expect(client.schematics.configsOf(next)).not.toHaveProperty("n2");
-    });
-  });
-
-  describe("copy", () => {
-    test("copy one", async () => {
-      const proj = await client.projects.create({
-        name: "Schematic",
-      });
-      const schem = await client.schematics.create({
-        project: proj.key,
-        name: "Schematic",
-      });
-      const schem2 = await client.schematics.copy({
-        key: schem.key,
-        name: "Schematic2",
-      });
-      expect(schem2.name).toEqual("Schematic2");
-      expect(schem2.key).not.toEqual(uuid.ZERO);
     });
   });
 
@@ -492,7 +488,67 @@ describe("Schematic", () => {
       expect(res.nodes[0].position).toEqual({ x: 29, y: 58 });
     });
 
+    describe("undo with two clients", () => {
+      // Clients a and b each hold the schematic, with nodes n1 and n2 at x 0.
+      const setUp = async () => {
+        const { schem } = await newProjectSchematic(client);
+        const a = createTestClient();
+        const b = createTestClient();
+        // A stream that goes live after the retrieve fetches the schematic again. That
+        // fetch can hold the nodes before their frame arrives, and the late frame
+        // makes the first edit of a look like an edit that another client changed.
+        await Promise.all(
+          [a, b].map(async (c) => await waitForStreamLive(c.connection)),
+        );
+        await a.schematics.retrieve(schem.key);
+        await b.schematics.retrieve(schem.key);
+        // xOf reads where the client's cache holds a node.
+        const xOf = (c: typeof a, node: string): number | undefined =>
+          expectLive(c.schematics.watch(schem.key).getCached()).nodes.find(
+            (n) => n.key === node,
+          )?.position.x;
+        // Each client sees the nodes arrive before it edits, as a person who opened
+        // the schematic does.
+        await client.schematics.dispatch(schem.key, setNodes("n1", "n2"));
+        for (const c of [a, b])
+          await expect.poll(() => [xOf(c, "n1"), xOf(c, "n2")]).toEqual([0, 0]);
+        // A new client reads what the Core holds, not a cache.
+        const stored = async (): Promise<Record<string, number>> =>
+          Object.fromEntries(
+            (await createTestClient().schematics.retrieve(schem.key)).nodes.map((n) => [
+              n.key,
+              n.position.x,
+            ]),
+          );
+        return { key: schem.key, a, b, xOf, stored };
+      };
+
+      test("an undo takes back the client's own edit and keeps another's", async () => {
+        const { key, a, b, xOf, stored } = await setUp();
+        await a.schematics.dispatch(key, [move("n1", 10)]);
+        await b.schematics.dispatch(key, [move("n2", 20)]);
+        await expect.poll(() => xOf(a, "n2")).toBe(20);
+        expect(await a.schematics.undo(key)).toBe(true);
+        await expect.poll(stored).toEqual({ n1: 0, n2: 20 });
+      });
+
+      test("an undo skips an edit that another client changed since", async () => {
+        const { key, a, b, xOf, stored } = await setUp();
+        await a.schematics.dispatch(key, [move("n1", 10)]);
+        await a.schematics.dispatch(key, [move("n2", 10)]);
+        await expect.poll(() => xOf(b, "n2")).toBe(10);
+        await b.schematics.dispatch(key, [move("n2", 20)]);
+        await expect.poll(() => xOf(a, "n2")).toBe(20);
+        expect(await a.schematics.undo(key)).toBe(true);
+        await expect.poll(stored).toEqual({ n1: 0, n2: 20 });
+      });
+    });
+
     test("round-trips telem args through dispatch", async () => {
+      const [state, command] = await client.channels.create([
+        { name: `state_${id.create()}`, dataType: "float32", virtual: true },
+        { name: `command_${id.create()}`, dataType: "float32", virtual: true },
+      ]);
       const { schem } = await newProjectSchematic(client);
       await client.schematics.dispatch(schem.key, [
         schematic.setNode({
@@ -503,7 +559,10 @@ describe("Schematic", () => {
               variant: "symbol",
               spec: { type: "builtin", name: "valve" },
               states: [
-                { key: "active", source: { type: "channel", key: 12, command: 13 } },
+                {
+                  key: "active",
+                  source: { type: "channel", key: state.key, command: command.key },
+                },
               ],
             },
           },
@@ -516,8 +575,8 @@ describe("Schematic", () => {
       if (config.variant !== "symbol") return;
       expect(config.states[0].source).toEqual({
         type: "channel",
-        key: 12,
-        command: 13,
+        key: state.key,
+        command: command.key,
       });
     });
   });

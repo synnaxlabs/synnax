@@ -19,7 +19,11 @@ import {
   type Synnax as Client,
   task,
 } from "@synnaxlabs/client";
-import { createPanelProject, createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  createPanelProject,
+  createTestClient,
+  waitForStreamLive,
+} from "@synnaxlabs/client/testutil";
 import { Drift } from "@synnaxlabs/drift";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -47,6 +51,8 @@ import type { z } from "zod";
 
 import { Analytics } from "@/platform/analytics";
 import { Modals } from "@/platform/modals";
+import type { Notifications } from "@/platform/notifications";
+import { Forward } from "@/platform/notifications/testutil";
 import type { Forms, FormTabProps } from "@/platform/task/Form";
 import type { Integration } from "@/platform/task/integration";
 import type { PlotChannels } from "@/platform/task/plot";
@@ -62,7 +68,6 @@ import {
   findDialogTriggerByText,
   getBySelector,
   getIconButton,
-  getSwitchInput,
   HaulProvider,
   renderHookWithConsole,
   renderLazy,
@@ -455,6 +460,11 @@ export interface RenderTaskFormTabOptions extends Pick<RenderOptions, "onCaughtE
    * callback receives the notification list on every change.
    */
   onStatuses?: (statuses: Status.NotificationSpec[]) => void;
+  /**
+   * When provided, the Console notifies the status writes of the Core by these rules,
+   * as the main window does.
+   */
+  forward?: Notifications.Rules;
   /** Receives every event the form reports; discards them by default. */
   analytics?: Analytics.Sink;
 }
@@ -524,12 +534,14 @@ const renderTaskFormTabSteps = async (
   Form: FC<FormTabProps>,
   options: RenderTaskFormTabOptions,
 ): Promise<RenderTaskFormTabResult> => {
-  const { onStatuses, onCaughtError, analytics = Analytics.NOOP } = options;
+  const { onStatuses, forward, onCaughtError, analytics = Analytics.NOOP } = options;
   const client = options.client ?? defaultClient;
   const as = options.as ?? client;
   const taskKey =
     options.taskKey ??
     (options.task == null ? "" : (await client.tasks.create(options.task)).key);
+  // The forwarder misses a status that the Core writes before its stream is live.
+  if (forward != null) await waitForStreamLive(as.connection);
   const store = await createTestStore();
   const { wrapper } = await createConsoleWrapper({ client: as, store });
   const tab: panel.Tab = {
@@ -554,6 +566,7 @@ const renderTaskFormTabSteps = async (
               <Form taskKey={taskKey} />
               {onStatuses != null && <CaptureStatuses onStatuses={onStatuses} />}
             </PanelScopes>
+            {forward != null && <Forward rules={forward} />}
           </Tree.Provider>
         </HaulProvider>
       </RegistryProvider>
@@ -636,20 +649,6 @@ export const countFailedSaves = (statuses: Status.NotificationSpec[]): number =>
   statuses
     .filter(({ message }) => message === "Failed to save change")
     .reduce((n, { count }) => n + count, 0);
-
-/**
- * Toggles the switch labeled label, then waits for the Core to refuse the save, the
- * form to undo it, and the failure to show. The form sends its edits in order, so each
- * earlier edit has saved or failed by then.
- */
-export const toggleRefused = async (label: string): Promise<void> => {
-  const before = getSwitchInput(label).checked;
-  fireEvent.click(getSwitchInput(label));
-  expect(getSwitchInput(label).checked).toBe(!before);
-  await waitFor(() => expect(getSwitchInput(label).checked).toBe(before));
-  // The form undoes the edit before it reports the failure.
-  await act(async () => {});
-};
 
 /**
  * Finds the channel list row showing the text, such as a port or a channel name. The
@@ -955,4 +954,13 @@ export const clickRedeploy = async (): Promise<void> => {
     return b;
   });
   fireEvent.click(button);
+};
+
+/** Hovers Redeploy once it shows, then waits for its tooltip to read text. */
+export const expectRedeployTooltip = async (text: string): Promise<void> => {
+  const button = await waitFor(() => screen.getByRole("button", { name: "Redeploy" }));
+  fireEvent.pointerOver(button, { pointerType: "mouse" });
+  await waitFor(async () =>
+    expect((await screen.findByRole("tooltip")).textContent).toBe(text),
+  );
 };

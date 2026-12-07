@@ -19,6 +19,7 @@
 #include "open62541/types.h"
 
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/opcua/connection/connection.h"
@@ -38,7 +39,7 @@ std::string to_string(const Path &path);
 
 /// @brief the server gives no definition of a data type, so the Driver cannot read its
 /// values as structures.
-const x::errors::Error UNDEFINED = x::errors::VALIDATION.sub("undefined");
+inline const x::errors::Error UNDEFINED = x::errors::VALIDATION.sub("undefined");
 
 /// @brief a member of a structure type.
 struct Member {

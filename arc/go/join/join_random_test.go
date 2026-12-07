@@ -50,22 +50,22 @@ var _ = Describe("Join", func() {
 					step := telem.TimeStamp(1+r.IntN(10)) * ms
 					ts[i] = gen(200+r.IntN(400), step)
 					n := len(ts[i])
-					random := map[telem.DataType]func() telem.Series{
-						telem.Float64T: func() telem.Series {
+					random := [...]func() telem.Series{
+						func() telem.Series {
 							vs := make([]float64, n)
 							for k := range vs {
 								vs[k] = r.Float64()
 							}
 							return telem.NewSeriesV(vs...)
 						},
-						telem.Int8T: func() telem.Series {
+						func() telem.Series {
 							vs := make([]int8, n)
 							for k := range vs {
 								vs[k] = int8(r.IntN(256) - 128)
 							}
 							return telem.NewSeriesV(vs...)
 						},
-						telem.Uint32T: func() telem.Series {
+						func() telem.Series {
 							vs := make([]uint32, n)
 							for k := range vs {
 								vs[k] = r.Uint32()
@@ -73,7 +73,7 @@ var _ = Describe("Join", func() {
 							return telem.NewSeriesV(vs...)
 						},
 					}
-					data[i] = random[dts[i]]()
+					data[i] = random[i]()
 				}
 				// Primary alignments: a jump to a new domain now and then.
 				align := make([]telem.Alignment, len(ts[p]))

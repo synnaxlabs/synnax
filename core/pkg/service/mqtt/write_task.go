@@ -18,8 +18,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/x/errors"
@@ -54,12 +52,11 @@ type messageTarget struct {
 
 var _ target = (*messageTarget)(nil)
 
-// newMessageTarget validates target against ic, the ICD that holds its message.
-// channels holds its command channels.
+// newMessageTarget validates target against its ICD and its command channels, which c
+// holds.
 func newMessageTarget(
 	target PlainWriteTarget,
-	ic icd.ICD,
-	channels map[channel.Key]icdv0.Channel,
+	c write.Checker,
 ) (*messageTarget, error) {
 	path := "target " + target.Topic
 	qos, err := qosLevel(target.Qos)
@@ -69,7 +66,7 @@ func newMessageTarget(
 	if err = validateTopic(target.Topic); err != nil {
 		return nil, err
 	}
-	payloads, err := write.NewPayloads(target.Message, ic, channels, path)
+	payloads, err := c.Payloads(target.Message, target.ICD, path)
 	if err != nil {
 		return nil, errors.Wrap(err, path)
 	}

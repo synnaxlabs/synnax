@@ -87,15 +87,6 @@ export const ORDER_FIELDS = ["name"] as const;
 export const orderFieldZ = z.enum(ORDER_FIELDS);
 export type OrderField = z.infer<typeof orderFieldZ>;
 
-/** CommandStatePair is the pair of channels that writes to one port. */
-export const commandStatePairZ = z.object({
-  /** command is the channel that commands the port. */
-  command: channel.keyZ.optional(),
-  /** state is the channel that holds the state of the port. */
-  state: channel.keyZ.optional(),
-});
-export interface CommandStatePair extends z.infer<typeof commandStatePairZ> {}
-
 /** AnalogInputPorts holds the channels that a device reads analog input into. */
 export const analogInputPortsZ = z.object({
   /** index is the index channel of the analog input channels. */
@@ -136,6 +127,15 @@ export const digitalInputChannelsZ = z.object({
 });
 export interface DigitalInputChannels extends z.infer<typeof digitalInputChannelsZ> {}
 
+/** DigitalOutputChannels holds the channels of one digital output port. */
+export const digitalOutputChannelsZ = z.object({
+  /** stateIndex is the index channel of the state channels. */
+  stateIndex: channel.keyZ.optional(),
+  /** lines maps a line number to the channels that write to it. */
+  lines: z.record(zod.uint8, channel.commandStatePairZ).default(() => ({})),
+});
+export interface DigitalOutputChannels extends z.infer<typeof digitalOutputChannelsZ> {}
+
 /** AnalogInputPort is an analog input port of an NI device. */
 export const analogInputPortZ = z.object({
   /** port is the number in the DAQmx name of the port, such as 3 for ai3. */
@@ -153,7 +153,7 @@ export const analogInputPortZ = z.object({
    * negative is the port that a differential channel on this port uses as its negative
    * input. Absent when the port has no pair.
    */
-  negative: z.uint32().optional(),
+  negative: zod.uint16.optional(),
 });
 export interface AnalogInputPort extends z.infer<typeof analogInputPortZ> {}
 
@@ -192,7 +192,7 @@ export interface DigitalPort extends z.infer<typeof digitalPortZ> {}
 
 /** Order is a sort of devices. */
 export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
+  /** field is the field to sort by. Records with equal values sort in storage order. */
   field: orderFieldZ,
   /** descending sorts from the greatest value to the least. */
   descending: z.boolean().default(false),
@@ -202,14 +202,27 @@ export interface Order extends z.infer<typeof orderZ> {}
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
 
-/** DigitalOutputChannels holds the channels of one digital output port. */
-export const digitalOutputChannelsZ = z.object({
-  /** stateIndex is the index channel of the state channels. */
-  stateIndex: channel.keyZ.optional(),
-  /** lines maps a line number to the channels that write to it. */
-  lines: z.record(zod.uint8, commandStatePairZ).default(() => ({})),
+/** Configuration holds the device fields that the user owns. */
+export const configurationZ = z.object({
+  /** name is a human-readable name for the device. */
+  name: z.string().min(1, "Name is required"),
+  /**
+   * identifier is the prefix of the device's channel names. Absent while the device is
+   * unconfigured.
+   */
+  identifier: z.string().optional(),
+  /** analogInput are the channels of the analog input ports. */
+  analogInput: analogInputPortsZ.prefault({}),
+  /** analogOutput maps an analog output port number to its channels. */
+  analogOutput: z.record(zod.uint16, analogOutputChannelsZ).default(() => ({})),
+  /** counterInput maps a counter number to its channels. */
+  counterInput: z.record(zod.uint16, counterInputChannelsZ).default(() => ({})),
+  /** digitalInput maps a digital port number to its input channels. */
+  digitalInput: z.record(zod.uint16, digitalInputChannelsZ).default(() => ({})),
+  /** digitalOutput maps a digital port number to its output channels. */
+  digitalOutput: z.record(zod.uint16, digitalOutputChannelsZ).default(() => ({})),
 });
-export interface DigitalOutputChannels extends z.infer<typeof digitalOutputChannelsZ> {}
+export interface Configuration extends z.infer<typeof configurationZ> {}
 
 /**
  * Hardware is what the Driver reads from DAQmx about the ports, rates, and ranges of an
@@ -234,10 +247,10 @@ export const hardwareZ = z.object({
     .array()
     .default(() => []),
   /**
-   * aiMinRate is the lowest analog input sample rate. 0 means that the device has no
+   * aiMinRate is the lowest analog input sample rate. Absent when the device has no
    * minimum.
    */
-  aiMinRate: z.number().min(0).default(0),
+  aiMinRate: z.number().gt(0).optional(),
   /**
    * aiMaxSingleChannelRate is the highest analog input sample rate of one channel.
    * Absent when the device does not support the attribute.
@@ -286,6 +299,7 @@ export type Where = {
   name?: filter.String;
   serial?: filter.String;
   resourceName?: filter.String;
+  alias?: filter.String;
   model?: filter.String;
   rack?: filter.Set<typeof rack.keyZ>;
 };
@@ -310,6 +324,8 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
   serial: filter.stringZ.optional(),
   /** resourceName selects by resource_name. */
   resourceName: filter.stringZ.optional(),
+  /** alias selects by alias. */
+  alias: filter.stringZ.optional(),
   /** model selects by model. */
   model: filter.stringZ.optional(),
   /** rack selects by rack. */
@@ -322,10 +338,7 @@ export const statusDetailsZ = z.object({
   rack: rack.keyZ,
   /** device is the key of the device. */
   device: keyZ,
-  /**
-   * connected is true while the Driver confirms that it can reach the device. A device
-   * whose state is unknown is not connected.
-   */
+  /** connected is true when the latest Driver scan found the device. */
   connected: z.boolean().default(false),
 });
 export interface StatusDetails extends z.infer<typeof statusDetailsZ> {}
@@ -341,47 +354,24 @@ export const cursorZ = z.object({
 });
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
-/** Configuration holds the device fields that the user owns. */
-export const configurationZ = z.object({
-  /** name is a human-readable name for the device. */
-  name: z.string().min(1, "Name is required"),
-  /**
-   * identifier is the prefix of the device's channel names. The device is unconfigured
-   * while it is empty.
-   */
-  identifier: z.string().default(""),
-  /** analogInput are the channels of the analog input ports. */
-  analogInput: analogInputPortsZ.prefault({}),
-  /** analogOutput maps an analog output port number to its channels. */
-  analogOutput: z.record(zod.uint16, analogOutputChannelsZ).default(() => ({})),
-  /** counterInput maps a counter number to its channels. */
-  counterInput: z.record(zod.uint16, counterInputChannelsZ).default(() => ({})),
-  /** digitalInput maps a digital port number to its input channels. */
-  digitalInput: z.record(zod.uint16, digitalInputChannelsZ).default(() => ({})),
-  /** digitalOutput maps a digital port number to its output channels. */
-  digitalOutput: z.record(zod.uint16, digitalOutputChannelsZ).default(() => ({})),
-});
-export interface Configuration extends z.infer<typeof configurationZ> {}
-
 /** Identity holds the device fields that the scanner owns. */
 export const identityZ = z.object({
   /** rack is the key of the rack the device is connected to. */
   rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
-  /** serial is the serial number of the device. Empty on simulated hardware. */
-  serial: z.string().default(""),
+  /** serial is the serial number of the device. Absent on simulated hardware. */
+  serial: z.string().min(1).optional(),
   /**
    * resourceName is the NI-MAX resource name of the device, a GUID that survives
    * renames.
    */
   resourceName: z.string().min(1, "Resource name is required"),
+  /** alias is the NI-MAX alias of the device, such as cDAQ1Mod1. */
+  alias: z.string().default(""),
   /** model is the product name of the device. */
   model: z.string().min(1, "Model is required"),
   /** chassis is the chassis that holds the device. Absent for a standalone device. */
   chassis: niChassis.keyZ.optional(),
-  /**
-   * hardware is what the Driver read from DAQmx about the device. An update without it
-   * keeps the stored value.
-   */
+  /** hardware is what the Driver read from DAQmx about the device. */
   hardware: hardwareZ.optional(),
 });
 export interface Identity extends z.infer<typeof identityZ> {}
@@ -395,7 +385,7 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the devices that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the devices. An absent order sorts them by key. */
+  /** order sorts the devices. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the devices strictly past this position in their order. */
   after: cursorZ.optional(),
@@ -406,39 +396,6 @@ export const retrieveRequestZ = z.strictObject({
 });
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 
-/** IdentityUpdate writes the fields that the scanner owns. */
-export const identityUpdateZ = identityZ.extend({
-  group: z.literal("identity"),
-});
-export interface IdentityUpdate extends z.infer<typeof identityUpdateZ> {}
-
-/**
- * ConfigurationUpdate replaces the fields that the user owns. A client sends the whole
- * group, because a field it leaves out is cleared.
- */
-export const configurationUpdateZ = configurationZ.extend({
-  group: z.literal("configuration"),
-});
-export interface ConfigurationUpdate extends z.infer<typeof configurationUpdateZ> {}
-
-export const UPDATE_TYPES = ["identity", "configuration"] as const;
-export const updateTypeZ = z.enum(UPDATE_TYPES);
-export type UpdateType = z.infer<typeof updateTypeZ>;
-
-/** Update is a write to one field group of a device. */
-export const updateZ = z.discriminatedUnion("group", [
-  identityUpdateZ,
-  configurationUpdateZ,
-]);
-export type Update = IdentityUpdate | ConfigurationUpdate;
-
-export const UPDATE_SCHEMAS: {
-  [K in UpdateType]: z.ZodType<Extract<Update, { group: K }>>;
-} = {
-  identity: identityUpdateZ,
-  configuration: configurationUpdateZ,
-};
-
 /** Device is an NI module in a chassis, or a standalone USB or PCIe device. */
 export const deviceZ = z.object({
   /** key uniquely identifies the device. */
@@ -447,13 +404,18 @@ export const deviceZ = z.object({
   rack: rack.keyZ,
   /** name is a human-readable name for the device. */
   name: z.string().min(1, "Name is required"),
-  /** serial is the serial number of the device. Empty on simulated hardware. */
-  serial: z.string().default(""),
+  /** serial is the serial number of the device. Absent on simulated hardware. */
+  serial: z.string().min(1).optional(),
   /**
    * resourceName is the NI-MAX resource name of the device, a GUID that survives
    * renames.
    */
   resourceName: z.string().min(1, "Resource name is required"),
+  /**
+   * alias is the NI-MAX alias of the device, such as cDAQ1Mod1. The scanner sets it on
+   * every scan, so it follows a rename.
+   */
+  alias: z.string().default(""),
   /** model is the product name of the device. */
   model: z.string().min(1, "Model is required"),
   /** chassis is the chassis that holds the device. Absent for a standalone device. */
@@ -464,10 +426,10 @@ export const deviceZ = z.object({
    */
   hardware: hardwareZ.optional(),
   /**
-   * identifier is the prefix of the device's channel names. The device is unconfigured
-   * while it is empty.
+   * identifier is the prefix of the device's channel names. Absent while the device is
+   * unconfigured.
    */
-  identifier: z.string().default(""),
+  identifier: z.string().optional(),
   /** analogInput are the channels of the analog input ports. */
   analogInput: analogInputPortsZ.prefault({}),
   /** analogOutput maps an analog output port number to its channels. */
@@ -488,6 +450,11 @@ export interface New extends z.input<typeof deviceZ> {}
 export const retrieveResponseZ = z.object({
   /** devices are the devices the request selects. */
   devices: deviceZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

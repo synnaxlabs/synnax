@@ -23,7 +23,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await client.auth.apiKeys.create({ name: "Sequence runner" });
     await client.auth.apiKeys.create({ name: "Nightly report" });
     const { page } = session;
-    await capture.login(session);
+    await capture.logIn(session);
     await capture.clearPanel(session);
     await capture.openSettings(session, "Users");
     const item = page.getByRole("option", { name: "synnax", exact: true });

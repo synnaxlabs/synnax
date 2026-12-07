@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package http stores HTTP servers and the configs of HTTP read, write, and scan tasks.
+// It also migrates stored configs and moves their inline fields into ICDs.
 package http
 
 import (
@@ -15,6 +17,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/http/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/http/versions/legacy"
@@ -46,6 +49,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	ICD *icd.Service
+	// Enumeration holds the enumerations that a config from before ICDs gets for its
+	// enum values.
+	//
+	// [REQUIRED]
+	Enumeration *enumeration.Service
 	// Status stores the status of each server.
 	//
 	// [REQUIRED]
@@ -68,6 +76,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.ICD = override.Nil(c.ICD, other.ICD)
+	c.Enumeration = override.Nil(c.Enumeration, other.Enumeration)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Secret = override.Nil(c.Secret, other.Secret)
 	c.Signals = override.Nil(c.Signals, other.Signals)
@@ -81,6 +90,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("icd", c.ICD)
+	v.NotNil("enumeration", c.Enumeration)
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
 	return v.Error()
@@ -100,6 +110,7 @@ type Service struct {
 	resolver readResolver
 	writes   writeResolver
 	closer   xio.MultiCloser
+	cfg      ServiceConfig
 }
 
 // OpenService opens the HTTP service with the provided configuration.
@@ -111,16 +122,18 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	channels := icd.ReadChannels(cfg.Channel)
-	s = &Service{resolver: readResolver{
-		icds:     cfg.ICD,
-		channels: channels,
-		reads:    read.NewResolver(cfg.ICD, channels),
-		ins:      cfg.Instrumentation,
+	s = &Service{cfg: cfg, resolver: readResolver{
+		icds:         cfg.ICD,
+		enumerations: cfg.Enumeration,
+		channels:     channels,
+		reads:        read.NewResolver(cfg.ICD, channels),
+		ins:          cfg.Instrumentation,
 	}, writes: writeResolver{
-		icds:     cfg.ICD,
-		channels: channels,
-		writes:   write.NewResolver(cfg.ICD, channels),
-		ins:      cfg.Instrumentation,
+		icds:         cfg.ICD,
+		enumerations: cfg.Enumeration,
+		channels:     channels,
+		writes:       write.NewResolver(cfg.ICD, channels),
+		ins:          cfg.Instrumentation,
 	}}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
@@ -135,44 +148,48 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	if s.Read, err = config.OpenService(
 		ctx, config.ServiceConfig[ReadConfig]{
-			DB:              cfg.DB,
-			References:      readConfigReferences(),
-			Instrumentation: cfg.Instrumentation,
-			Type:            "http_read",
-			Migrations:      versions.ReadMigrations,
-			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.ReadConfigLadder,
-			Legacy:          &legacy.Read,
-			SetEntryKey:     (*ReadConfig).SetKey,
-			PatchEntry:      (*ReadConfig).Patch,
-			HashEntry:       (*ReadConfig).HashContent,
-			HashReferences:  s.resolver.hash,
-			HashedTables:    []string{"icd"},
-			ResolveEntry:    s.resolver.resolve,
-			ValidateEntry:   (*ReadConfig).Validate,
-			ReconcileEntry:  reconcileRead,
+			DB:               cfg.DB,
+			References:       readConfigReferences(),
+			Instrumentation:  cfg.Instrumentation,
+			Type:             "http_read",
+			Migrations:       versions.ReadMigrations,
+			LegacyVersion:    legacy.LastVersion,
+			Ladder:           versions.ReadConfigLadder,
+			Legacy:           &legacy.Read,
+			SetEntryKey:      (*ReadConfig).SetKey,
+			PatchEntry:       (*ReadConfig).Patch,
+			HashEntry:        (*ReadConfig).HashContent,
+			HashReferences:   s.resolver.hash,
+			CheckReferences:  s.resolver.checkReferences,
+			DetachReferences: s.resolver.detachReferences,
+			HashedTables:     icd.HashedTables(),
+			ResolveEntry:     s.resolver.resolve,
+			ValidateEntry:    (*ReadConfig).Validate,
+			ReconcileEntry:   reconcileRead,
 		},
 	); !ok(err, s.Read) {
 		return nil, err
 	}
 	if s.Write, err = config.OpenService(
 		ctx, config.ServiceConfig[WriteConfig]{
-			DB:              cfg.DB,
-			References:      writeConfigReferences(),
-			Instrumentation: cfg.Instrumentation,
-			Type:            "http_write",
-			Migrations:      versions.WriteMigrations,
-			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.WriteConfigLadder,
-			Legacy:          &legacy.Write,
-			SetEntryKey:     (*WriteConfig).SetKey,
-			PatchEntry:      (*WriteConfig).Patch,
-			HashEntry:       (*WriteConfig).HashContent,
-			HashReferences:  s.writes.hash,
-			HashedTables:    []string{"icd"},
-			ResolveEntry:    s.writes.resolve,
-			ValidateEntry:   (*WriteConfig).Validate,
-			ReconcileEntry:  reconcileWrite,
+			DB:               cfg.DB,
+			References:       writeConfigReferences(),
+			Instrumentation:  cfg.Instrumentation,
+			Type:             "http_write",
+			Migrations:       versions.WriteMigrations,
+			LegacyVersion:    legacy.LastVersion,
+			Ladder:           versions.WriteConfigLadder,
+			Legacy:           &legacy.Write,
+			SetEntryKey:      (*WriteConfig).SetKey,
+			PatchEntry:       (*WriteConfig).Patch,
+			HashEntry:        (*WriteConfig).HashContent,
+			HashReferences:   s.writes.hash,
+			CheckReferences:  s.writes.checkReferences,
+			DetachReferences: s.writes.detachReferences,
+			HashedTables:     icd.HashedTables(),
+			ResolveEntry:     s.writes.resolve,
+			ReconcileEntry:   reconcileWrite,
+			ValidateEntry:    (*WriteConfig).Validate,
 		},
 	); !ok(err, s.Write) {
 		return nil, err

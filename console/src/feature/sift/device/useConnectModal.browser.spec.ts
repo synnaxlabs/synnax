@@ -17,7 +17,7 @@ import { Sift } from "@/feature/sift";
 import { createAPIKey, createSiftDevice } from "@/feature/sift/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { createRunningRack } from "@/platform/device/testutil";
-import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
 import { createFileSecret } from "@/platform/secret/testutil";
 import { answerNextCommand } from "@/platform/task/testutil";
@@ -67,7 +67,7 @@ describe("Sift.Device.useConnectModal", () => {
     await createRunningRack(client, "sift");
     await renderModalOpener(Sift.Device.useConnectModal, [{}], { client });
     await screen.findByRole("dialog");
-    pressSaveTrigger();
+    pressSubmit();
     expect(await screen.findByText("URI is required")).toBeTruthy();
     expect(screen.getByText("API key is required")).toBeTruthy();
   });
@@ -86,7 +86,7 @@ describe("Sift.Device.useConnectModal", () => {
     });
     await screen.findByDisplayValue(dev.name);
     const { answered } = await answerNextCommand(client, scan);
-    pressSaveTrigger();
+    pressSubmit();
     const cmd = await answered;
     expect(cmd.type).toBe(Sift.Device.TEST_CONNECTION_COMMAND_TYPE);
     expect(cmd.args).toEqual({ grant: expect.any(String) });
@@ -115,7 +115,7 @@ describe("Sift.Device.useConnectModal", () => {
     fireEvent.click(await findDialogTriggerByText("Select a secret"));
     fireEvent.click(await findOption("secret", apiKey.name));
     const { answered } = await answerNextCommand(client, scan);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     await waitFor(() =>
       expect(analytics.capture).toHaveBeenCalledWith("device_connected", {
@@ -136,7 +136,7 @@ describe("Sift.Device.useConnectModal", () => {
       message: "Sift rejected the API key",
       description: "Check the API key and try again.",
     });
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     expect(
       await screen.findByText(

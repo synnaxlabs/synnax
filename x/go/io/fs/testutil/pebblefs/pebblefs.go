@@ -69,8 +69,11 @@ func (f *fs) open(name string, flag int, opts []vfs.OpenOption) (vfs.File, error
 func (f *fs) Create(name string, _ vfs.DiskWriteCategory) (vfs.File, error) {
 	const flag = os.O_CREATE | os.O_EXCL | os.O_RDWR
 	out, err := f.open(name, flag, nil)
+	if err == nil {
+		return out, nil
+	}
 	if !errors.Is(err, os.ErrExist) {
-		return out, err
+		return nil, err
 	}
 	if err = f.Remove(name); err != nil {
 		return nil, err

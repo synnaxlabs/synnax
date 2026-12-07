@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -20,7 +21,7 @@
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/http/json.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/rate.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace synnax::http {
@@ -30,7 +31,7 @@ inline ReadEndpoint ReadEndpoint::parse(x::json::Parser parser) {
         .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .disabled = parser.field<bool>("disabled", false),
         .method = parser.field<std::string>("method", "GET"),
-        .path = parser.field<std::string>("path", ""),
+        .path = parser.field<::x::http::Path>("path", ""),
         .headers = parser.field<std::vector<::x::http::Header>>(
             "headers",
             std::vector<::x::http::Header>{}
@@ -74,6 +75,12 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
         std::vector<ReadEndpoint>{}
     );
     result.nan_fill_enabled = parser.field<bool>("nan_fill_enabled", false);
+    if (!parser.field_has_err("rate") && result.rate.hz() <= 0)
+        parser.field_err("rate", "must be greater than 0");
+    if (!parser.field_has_err("rate") && result.rate.hz() > 10000)
+        parser.field_err("rate", "must be less than or equal to 10000");
+    if (!parser.field_has_err("rate") && !std::isfinite(result.rate.hz()))
+        parser.field_err("rate", "must be finite");
     return result;
 }
 
@@ -94,7 +101,7 @@ inline WriteEndpoint WriteEndpoint::parse(x::json::Parser parser) {
         .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .disabled = parser.field<bool>("disabled", false),
         .method = parser.field<std::string>("method", "POST"),
-        .path = parser.field<std::string>("path", ""),
+        .path = parser.field<::x::http::Path>("path", ""),
         .headers = parser.field<std::vector<::x::http::Header>>(
             "headers",
             std::vector<::x::http::Header>{}

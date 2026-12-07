@@ -9,13 +9,21 @@
 
 #pragma once
 
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
 #include "absl/log/log.h"
 
+#include "client/cpp/synnax.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/lib/lazy.h"
 
 #include "driver/common/common.h"
 #include "driver/common/sample_clock.h"
 #include "driver/ni/daqmx/sugared.h"
+#include "driver/ni/hardware/hardware.h"
 #include "driver/ni/names.h"
 #include "driver/ni/syscfg/sugared.h"
 #include "driver/task/task.h"
@@ -44,6 +52,94 @@ inline x::errors::Error translate_error(const x::errors::Error &err) {
             "higher multiple of the stream rate."
         )};
     return err.skip(daqmx::ANALOG_WRITE_OUT_OF_BOUNDS);
+}
+
+/// @brief groups the positions of keys by key, in order of first appearance.
+inline std::vector<std::vector<std::size_t>>
+group_by_key(const std::vector<std::string> &keys) {
+    std::vector<std::vector<std::size_t>> groups;
+    std::unordered_map<std::string, std::size_t> group_of;
+    for (std::size_t i = 0; i < keys.size(); i++) {
+        const auto [it, added] = group_of.try_emplace(keys[i], groups.size());
+        if (added) groups.emplace_back();
+        groups[it->second].push_back(i);
+    }
+    return groups;
+}
+
+/// @brief creates and configures one DAQmx task for each group of channels in
+/// cfg.daqmx_tasks(). More than one task runs behind SourceSinkT::Split as one.
+/// @returns the hardware, or the first DAQmx error. A failure clears the tasks it
+/// created.
+template<typename HardwareT, typename SourceSinkT, typename ConfigT>
+std::pair<std::unique_ptr<typename SourceSinkT::Hardware>, x::errors::Error>
+make_hardware(
+    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
+    const std::string &name,
+    const ConfigT &cfg
+) {
+    const auto groups = cfg.daqmx_tasks();
+    auto split = std::make_unique<typename SourceSinkT::Split>();
+    for (std::size_t i = 0; i < groups.size(); i++) {
+        // DAQmx rejects two live tasks with one name.
+        const auto task_name = groups.size() == 1
+                                 ? name
+                                 : name + " [" + std::to_string(i) + "]";
+        TaskHandle handle = nullptr;
+        if (const auto err = dmx->CreateTask(task_name.c_str(), &handle))
+            return {nullptr, err};
+        // The hardware owns the handle from here, so a failed apply still clears it.
+        auto hw = std::make_unique<HardwareT>(dmx, handle);
+        if (const auto err = cfg.apply(dmx, handle, groups[i])) return {nullptr, err};
+        split->parts.push_back({std::move(hw), groups[i]});
+    }
+    if (split->parts.size() == 1)
+        return {std::move(split->parts[0].hw), x::errors::NIL};
+    return {std::move(split), x::errors::NIL};
+}
+
+/// @brief retrieves the alias of the device of each channel, in channel order.
+/// @param keys the device key of each channel.
+/// @returns the aliases, or an empty vector after adding a field error to cfg.
+inline std::vector<std::string> retrieve_aliases(
+    const std::shared_ptr<synnax::Synnax> &client,
+    x::json::Parser &cfg,
+    const std::vector<std::optional<::synnax::ni::device::Key>> &keys
+) {
+    std::vector<::synnax::ni::device::Key> dev_keys;
+    dev_keys.reserve(keys.size());
+    for (const auto &key: keys) {
+        if (!key.has_value()) {
+            cfg.field_err("device", "every channel must name a device");
+            return {};
+        }
+        dev_keys.push_back(*key);
+    }
+    auto [devices, err] = client->ni.devices.retrieve(
+        ::synnax::ni::device::Where{.key = dev_keys}
+    );
+    if (err) {
+        cfg.field_err("device", "failed to retrieve devices for task: " + err.data());
+        return {};
+    }
+    std::unordered_map<::synnax::ni::device::Key, std::string> by_key;
+    for (const auto &dev: devices)
+        by_key[dev.key] = dev.alias;
+    std::vector<std::string> aliases;
+    aliases.reserve(dev_keys.size());
+    for (const auto &key: dev_keys) {
+        const auto it = by_key.find(key);
+        if (it == by_key.end()) {
+            cfg.field_err(
+                "device",
+                "failed to retrieve devices for task: device " + key.to_string() +
+                    " not found"
+            );
+            return {};
+        }
+        aliases.push_back(it->second);
+    }
+    return aliases;
 }
 
 /// @brief a factory for instantiating and operating NI data acquisition, control,
@@ -96,19 +192,10 @@ public:
         auto [dmx, dmx_err] = this->dmx->get();
         if (dmx_err) return {std::move(result), dmx_err};
         const std::string dmx_task_name = task.name + " (" + task.key.to_string() + ")";
-        using Hardware = SourceSinkT::Hardware;
-        typename SourceSinkT::MakeHardware make_hw =
-            [dmx, dmx_task_name](
-                const ConfigT &run_cfg
-            ) -> std::pair<std::unique_ptr<Hardware>, x::errors::Error> {
-            TaskHandle handle = nullptr;
-            if (const auto err = dmx->CreateTask(dmx_task_name.c_str(), &handle))
-                return {nullptr, err};
-            // The hardware owns the handle from here, so a failed apply still
-            // clears it.
-            auto hw = std::make_unique<HardwareT>(dmx, handle);
-            if (const auto err = run_cfg.apply(dmx, handle)) return {nullptr, err};
-            return {std::move(hw), x::errors::NIL};
+        typename SourceSinkT::MakeHardware make_hw = [dmx, dmx_task_name](
+                                                         const ConfigT &run_cfg
+                                                     ) {
+            return make_hardware<HardwareT, SourceSinkT>(dmx, dmx_task_name, run_cfg);
         };
         result.task = std::make_unique<TaskT>(
             task,

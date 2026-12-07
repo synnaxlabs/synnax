@@ -54,6 +54,15 @@ jobs:
       rust: ${{ steps.filter.outputs.codeql_rust }}
     timeout-minutes: 10
     steps:
+      # GitHub can send the event after the pull request merges, with the base branch as
+      # the ref. The analyses would then replace those of the base branch.
+      - name: Fail without the merge ref
+        if: ${{ !startsWith(github.ref, 'refs/pull/') }}
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          echo "::error::The run is on $REF, not on the merge ref of a pull request."
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -136,6 +145,7 @@ jobs:
       actions: write
       checks: read
       contents: read
+      issues: read
       pull-requests: read
     timeout-minutes: 10
     steps:
@@ -149,6 +159,7 @@ jobs:
       - name: Start Agent - Shepherd when the CodeQL check or gate fails
         shell: bash
         env:
+          AGENT_LOGINS: ${{ vars.AGENT_LOGINS }}
           GATE: ${{ needs.gate.result }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -156,6 +167,9 @@ jobs:
           REF: ${{ github.event.repository.default_branch }}
           SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd 1)
+          echo "Gate: $verdict"
+          [ "${verdict%% *}" != skip ] || exit 0
           CHECKS="repos/$GH_REPO/commits/$SHA/check-runs?check_name=CodeQL"
           for _ in {1..30}; do
             CHECK=$(.github/scripts/gh_api.sh "$CHECKS" \

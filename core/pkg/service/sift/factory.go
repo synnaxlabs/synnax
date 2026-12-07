@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -24,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
@@ -59,10 +61,18 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
-	// Secret reads the API keys of Sift devices.
+	// Secret reads the API keys of Sift devices and environments.
 	//
 	// [REQUIRED]
 	Secret *secret.Service
+	// Environments holds the typed Sift environments that a typed scan task checks.
+	//
+	// [REQUIRED]
+	Environments *environment.Service
+	// Certificate reads the TLS certificates of typed environments.
+	//
+	// [REQUIRED]
+	Certificate *certificate.Service
 	// Ranger retrieves the ranges that uploads send and that streams make runs of.
 	//
 	// [REQUIRED]
@@ -93,6 +103,11 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 10 s.
 	CheckpointInterval telem.TimeSpan
+	// Typed is true when the scan task checks the typed Sift environments of its rack
+	// in place of the Sift devices.
+	//
+	// [OPTIONAL] - Defaults to false.
+	Typed bool
 }
 
 var _ config.Config[FactoryConfig] = FactoryConfig{}
@@ -110,6 +125,9 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.Device = override.Nil(c.Device, other.Device)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Secret = override.Nil(c.Secret, other.Secret)
+	c.Environments = override.Nil(c.Environments, other.Environments)
+	c.Certificate = override.Nil(c.Certificate, other.Certificate)
+	c.Typed = c.Typed || other.Typed
 	c.Ranger = override.Nil(c.Ranger, other.Ranger)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Framer = override.Nil(c.Framer, other.Framer)
@@ -130,6 +148,8 @@ func (c FactoryConfig) Validate() error {
 	v.NotNil("device", c.Device)
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
+	v.NotNil("environments", c.Environments)
+	v.NotNil("certificate", c.Certificate)
 	v.NotNil("ranger", c.Ranger)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("framer", c.Framer)
@@ -144,9 +164,8 @@ func (c FactoryConfig) Validate() error {
 // status of each stream task as the task is deleted or renamed, whether or not the task
 // runs, and repairs the changes it missed when it opens. Safe for concurrent use.
 type Factory struct {
-	cfg FactoryConfig
-	mu  sync.Mutex
-	// uploads holds the uploads of each rack.
+	cfg     FactoryConfig
+	mu      sync.Mutex
 	uploads map[rack.Key]*rackUploads
 	// stopping holds, for each rack whose scan task stops, a channel that closes when
 	// the task releases the rack.
@@ -266,7 +285,7 @@ func (f *Factory) repairProgress(ctx context.Context) {
 }
 
 // Name implements driver.Factory.
-func (f *Factory) Name() string { return Make }
+func (f *Factory) Name() string { return environment.Integration }
 
 // InitialTasks implements driver.Factory.
 func (f *Factory) InitialTasks() []task.Task {
@@ -453,9 +472,9 @@ type scanTask struct {
 }
 
 // Stop implements driver.Task.
-func (t scanTask) Stop(sendStatus bool) error {
+func (t scanTask) Stop() error {
 	t.releasing()
-	return errors.Combine(t.ScanTask.Stop(sendStatus), t.release())
+	return errors.Combine(t.ScanTask.Stop(), t.release())
 }
 
 func validateScanConfig(cfg *ScanConfig) error {
@@ -463,7 +482,7 @@ func validateScanConfig(cfg *ScanConfig) error {
 		return err
 	}
 	v := validate.New("sift.scan")
-	v.Ternaryf("rate", cfg.Rate.Period() <= 0, "%s is too high", cfg.Rate)
+	v.Ternaryf("rate", cfg.Rate.Period() <= 0, "the rate %v is too high", cfg.Rate)
 	return v.Error()
 }
 
@@ -476,13 +495,36 @@ func (f *Factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 	if err := validateScanConfig(&cfg); err != nil {
 		return nil, false, err
 	}
-	st, err := driver.NewScanTask(driver.ScanTaskConfig{
+	if f.cfg.Typed {
+		st, err := driver.NewScanTask(driver.ScanTaskConfig[
+			environment.Key,
+			environment.Environment,
+			environment.StatusDetails,
+		]{
+			Instrumentation:    f.cfg.Child("scan"),
+			Scanner:            environmentScanner{cfg: f.cfg},
+			DB:                 f.cfg.DB,
+			Status:             f.cfg.Status,
+			Channel:            f.cfg.Channel,
+			Resources:          environmentResources(f.cfg.Environments, t.Rack),
+			ReachableMessage:   "Connected to Sift",
+			UnreachableMessage: "Failed to connect to Sift",
+			Task:               t,
+			Interval:           cfg.Rate.Period().Duration(),
+			CheckTimeout:       f.cfg.Timeout.Duration(),
+		})
+		if err != nil {
+			return nil, false, err
+		}
+		return st, !cfg.Disabled, nil
+	}
+	st, err := driver.NewScanTask(driver.DeviceScanTaskConfig{
 		Instrumentation:    f.cfg.Child("scan"),
 		Scanner:            scanner{cfg: f.cfg, rack: t.Rack},
 		DB:                 f.cfg.DB,
 		Status:             f.cfg.Status,
-		Device:             f.cfg.Device,
-		Make:               Make,
+		Channel:            f.cfg.Channel,
+		Resources:          driver.DeviceResources(f.cfg.Device, Make, t.Rack),
 		ReachableMessage:   "Connected to Sift",
 		UnreachableMessage: "Failed to connect to Sift",
 		Task:               t,

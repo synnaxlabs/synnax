@@ -11,7 +11,6 @@ import { id, type patch, type record } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { access } from "@/access";
 import { arc } from "@/arc";
 import { device } from "@/device";
 import { group } from "@/group";
@@ -142,28 +141,6 @@ const CASES: Case[] = [
     (c) => c.views,
     view.set,
     async (c) => await c.views.create({ name: uniqueName("dispatch"), type: "range" }),
-    "name: required",
-  ),
-  defineCase(
-    "policy",
-    (c) => c.access.policies,
-    access.policy.set,
-    async (c) => {
-      const role = await c.access.roles.create({ name: uniqueName("dispatch") });
-      return await c.access.policies.create({
-        name: uniqueName("dispatch"),
-        role: role.key,
-        objects: [],
-        actions: ["retrieve"],
-      });
-    },
-    "name: required",
-  ),
-  defineCase(
-    "role",
-    (c) => c.access.roles,
-    access.role.set,
-    async (c) => await c.access.roles.create({ name: uniqueName("dispatch") }),
     "name: required",
   ),
   defineCase(

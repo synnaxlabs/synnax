@@ -11,7 +11,7 @@
 export type Value = string | number | bigint | boolean | Stringer | null | undefined;
 
 /**
- * Stringer is a type that implements a toString() method in order to return a string
+ * Stringer is a type that implements a toString() method to return a string
  * representation of itself.
  */
 export interface Stringer {

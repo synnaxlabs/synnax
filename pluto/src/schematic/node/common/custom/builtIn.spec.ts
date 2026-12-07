@@ -13,9 +13,9 @@ import { Custom } from "@/schematic/node/common/custom";
 
 const svg = "<svg/>";
 
-describe("Custom.createBuiltIn", () => {
+describe("Custom.createBuiltin", () => {
   it("should give a symbol with no family no states or clicks", () => {
-    expect(Custom.createBuiltIn({ svg, handles: [] })).toMatchObject({
+    expect(Custom.createBuiltin({ svg, handles: [] })).toMatchObject({
       parts: [],
       states: [],
       commands: [],
@@ -25,20 +25,20 @@ describe("Custom.createBuiltIn", () => {
   });
 
   it("should give a family with no commands a state but no click", () => {
-    const spec = Custom.createBuiltIn({ svg, handles: [], family: "light" });
+    const spec = Custom.createBuiltin({ svg, handles: [], family: "light" });
     expect(spec).toMatchObject({ commands: [], interactions: [] });
     expect(spec.states.map((s) => s.key)).toEqual(["active"]);
   });
 
   it("should give a family that clicks a next between its two commands", () => {
-    const spec = Custom.createBuiltIn({ svg, handles: [], family: "valve" });
+    const spec = Custom.createBuiltin({ svg, handles: [], family: "valve" });
     expect(spec.interactions).toEqual([
       { type: "next", key: "click", commands: ["deactivate", "activate"] },
     ]);
   });
 
   it("should keep the looks and interactions that the params set", () => {
-    const spec = Custom.createBuiltIn({
+    const spec = Custom.createBuiltin({
       svg,
       handles: [],
       family: "valve",

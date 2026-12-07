@@ -18,6 +18,7 @@ import (
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	http "github.com/synnaxlabs/x/http/versions/v0"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -113,5 +114,28 @@ var _ = Describe("Repair", func() {
 		Expect(gotWrite.Endpoints[0].Path).To(Equal("/cmd"))
 		Expect(gotWrite.Endpoints[0].QueryParams).
 			To(Equal([]http.QueryParam{{Parameter: "id", Value: "7"}}))
+	})
+
+	It("Should lower a stored read rate above the maximum", func(ctx SpecContext) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		fast := v5.ReadConfig{Key: uuid.New(), Rate: 50000}
+		slow := v5.ReadConfig{Key: uuid.New(), Rate: 20}
+		Expect(gorp.WrapWriter[uuid.UUID, v5.ReadConfig](db).Set(ctx, fast, slow)).
+			To(Succeed())
+		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+			DB:         db,
+			Namespace:  "http_read_config",
+			Migrations: []gorp.Migration{v5.ReadRepairMigration},
+		})).To(Succeed())
+		var got []v5.ReadConfig
+		Expect(gorp.NewRetrieve[uuid.UUID, v5.ReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, v5.ReadConfig](fast.Key, slow.Key)).
+			Entries(&got).
+			Exec(ctx, db)).To(Succeed())
+		rates := map[uuid.UUID]telem.Rate{}
+		for _, c := range got {
+			rates[c.Key] = c.Rate
+		}
+		Expect(rates).To(Equal(map[uuid.UUID]telem.Rate{fast.Key: 10000, slow.Key: 20}))
 	})
 })

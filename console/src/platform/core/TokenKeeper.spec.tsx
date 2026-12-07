@@ -202,7 +202,7 @@ describe("Core.TokenKeeper", () => {
     const core = createCore("Local");
     await renderKeeper(core);
     await waitFor(() => expect(sessionStorage).toHaveLength(1));
-    const { result } = await renderHookWithConsole(() => Core.useLogout(), {
+    const { result } = await renderHookWithConsole(() => Core.useLogOut(), {
       preloadedState: createCoreState([core], core.key),
     });
     act(() => result.current());
@@ -655,6 +655,26 @@ describe("Core.TokenKeeper", () => {
       expect(await race.deleted.promise).toBe(token);
       expect(keychain.get(keychainAccount(core))).toBe(fresh);
       expect(windows.map((w) => w.client)).toEqual(clients);
+    });
+
+    it("should resume a session another window saves after this window deleted the dead one", async () => {
+      const { a, b, windows, keychain, race, core, clients, token } =
+        await openWindows();
+      race.armed = true;
+      await a.auth.passwords.set({ password: "new", currentPassword: "old" });
+      const fresh = a.auth.token;
+      b.auth.sessions.retrieve().catch(() => undefined);
+      await Promise.all([race.read.promise, race.write.promise]);
+      race.releaseRead.resolve();
+      expect(await race.deleted.promise).toBe(token);
+      expect(keychain.has(keychainAccount(core))).toBe(false);
+      race.releaseWrite.resolve();
+      await waitFor(() => {
+        expect(b.auth.token).toBe(fresh);
+        expect(windows[1].status?.details.authenticated).toBe(true);
+      });
+      expect(windows.map((w) => w.client)).toEqual(clients);
+      expect(keychain.get(keychainAccount(core))).toBe(fresh);
     });
 
     it("should resume the session under the new username after a rename", async () => {

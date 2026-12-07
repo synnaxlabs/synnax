@@ -24,6 +24,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
 	xjson "github.com/synnaxlabs/x/json"
@@ -36,12 +37,13 @@ import (
 
 // decodeFixture is the messages of one source from testdata/decode and the documents
 // they decode. A fixture with an error names the error that creating the decoder must
-// return, and has no cases.
+// return, and has no cases. Enumerations are the enumerations that each message holds.
 type decodeFixture struct {
-	Description string           `json:"description"`
-	Messages    []fixtureMessage `json:"messages"`
-	Error       string           `json:"error"`
-	Cases       []decodeCase     `json:"cases"`
+	Description  string                    `json:"description"`
+	Enumerations []enumeration.Enumeration `json:"enumerations"`
+	Messages     []fixtureMessage          `json:"messages"`
+	Error        string                    `json:"error"`
+	Cases        []decodeCase              `json:"cases"`
 }
 
 type fixtureMessage struct {
@@ -231,7 +233,18 @@ func (m fixtureMessage) jsonMessage() codec.JSONMessage {
 func (f decodeFixture) messages() []codec.JSONMessage {
 	GinkgoHelper()
 	return lo.Map(f.Messages, func(m fixtureMessage, _ int) codec.JSONMessage {
-		return m.jsonMessage()
+		jm := m.jsonMessage()
+		jm.Enumerations = byKey(f.Enumerations)
+		return jm
+	})
+}
+
+// byKey returns enumerations by key.
+func byKey(
+	enumerations []enumeration.Enumeration,
+) map[enumeration.Key]enumeration.Enumeration {
+	return lo.KeyBy(enumerations, func(e enumeration.Enumeration) enumeration.Key {
+		return e.Key
 	})
 }
 
@@ -377,41 +390,17 @@ var _ = Describe("JSON", func() {
 		}}))
 	}
 
-	Describe("Generated defaults", func() {
-		It("Should fill a missing timestamp with the time of the read", func() {
-			dec := decoder(icd.JSONField{Variant: icd.TimestampJSONField{
-				Key: uuid.New(), Name: "ts", Scale: 1, Pointer: "/ts",
-				TimeFormat: payload.TimeFormatUnixMs,
-				Default:    &icd.TimestampDefault{Variant: icd.NowTimestampDefault{}},
-			}}, telem.TimestampT)
-			samples := [][][]byte{make([][]byte, 1)}
-			before := telem.Now()
-			_, ok := decode(dec, []byte(`{}`), samples)
-			after := telem.Now()
-			Expect(ok).To(BeTrue())
-			read := telem.TimeStamp(telem.ByteOrder.Uint64(samples[0][0]))
-			Expect(read).To(BeNumerically(">=", before))
-			Expect(read).To(BeNumerically("<=", after))
-		})
+	It("Should decode a null on a JSON channel as a value", func() {
+		dec := decoder(icd.JSONField{Variant: icd.JSONJSONField{
+			Key: uuid.New(), Name: "doc", Scale: 1, Pointer: "/doc",
+		}}, telem.JSONT)
+		samples := [][][]byte{make([][]byte, 1)}
+		_, ok := decode(dec, []byte(`{"doc": null}`), samples)
+		Expect(ok).To(BeTrue())
+		Expect(string(samples[0][0][4:])).To(Equal("null"))
+	})
 
-		It("Should fill a missing UUID with a new random UUID on each read", func() {
-			dec := decoder(icd.JSONField{Variant: icd.UUIDJSONField{
-				Key: uuid.New(), Name: "id", Scale: 1, Pointer: "/id",
-				Default: &icd.UUIDDefault{Variant: icd.RandomUUIDDefault{}},
-			}}, telem.UUIDT)
-			samples := [][][]byte{make([][]byte, 1)}
-			for range 2 {
-				_, ok := decode(dec, []byte(`{}`), samples)
-				Expect(ok).To(BeTrue())
-			}
-			read := samples[0][0]
-			Expect(read).To(HaveLen(32))
-			first, second := uuid.UUID(read[:16]), uuid.UUID(read[16:])
-			Expect(first).ToNot(Equal(second))
-			Expect(first[6] >> 4).To(Equal(byte(4)))
-			Expect(second[6] >> 4).To(Equal(byte(4)))
-		})
-
+	Describe("Defaults", func() {
 		It("Should fill a missing JSON value with every digit of its default", func() {
 			dec := decoder(icd.JSONField{Variant: icd.JSONJSONField{
 				Key: uuid.New(), Name: "doc", Scale: 1, Pointer: "/doc",
@@ -646,12 +635,12 @@ var _ = Describe("JSON", func() {
 			for i, shape := range shapes {
 				key, field := uuid.New(), shape.Fields[0]
 				var match *icd.JSONMatch
-				if shape.Present >= 0 {
-					field = shape.Fields[shape.Present]
+				if shape.Present != nil {
+					field, _ = lo.Find(shape.Fields, func(f xjson.InferredField) bool {
+						return f.Pointer == *shape.Present
+					})
 					match = &icd.JSONMatch{Variant: icd.PresentJSONMatch{
-						JSONBaseMatch: icd.JSONBaseMatch{
-							Pointer: field.Pointer.String(),
-						},
+						JSONBaseMatch: icd.JSONBaseMatch{Pointer: field.Pointer},
 					}}
 				}
 				messages[i] = codec.JSONMessage{
@@ -662,7 +651,7 @@ var _ = Describe("JSON", func() {
 							Key:     key,
 							Name:    "v",
 							Scale:   1,
-							Pointer: field.Pointer.String(),
+							Pointer: field.Pointer,
 						}}},
 					},
 					Bindings: []codec.Binding{{Field: key, DataType: telem.StringT}},

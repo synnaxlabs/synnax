@@ -7,18 +7,24 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package icd exposes interface control documents (ICDs) to clients of the Core API.
+// Clients also check and import ICDs through it.
 package icd
 
 import (
 	"context"
+	"maps"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/driver"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -101,16 +107,22 @@ func (s *Service) Create(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[icd.Key, icd.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[icd.Action]
+
 // Dispatch applies the action sequence to the target ICD in tx. Subscribers to the ICD
 // action channel receive the sequence after tx commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[icd.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -124,13 +136,14 @@ func (r RetrieveRequest) Named() []resource.ID {
 	return bind.Keys(r.Where.Key, icd.ResourceID)
 }
 
-// Retrieve returns the ICDs that req selects and that the subject can retrieve.
+// Retrieve returns the ICDs that req selects and that the subject can retrieve, with
+// their uses when the request asks for them.
 func (s *Service) Retrieve(
 	ctx context.Context,
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.ICDs))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -138,7 +151,29 @@ func (s *Service) Retrieve(
 	if err = q.Where(bind.Filter(snap, icd.Match)).Exec(ctx, snap); err != nil {
 		return RetrieveResponse{}, err
 	}
+	if req.IncludeUses {
+		if err = s.fillUses(ctx, snap, res.ICDs); err != nil {
+			return RetrieveResponse{}, err
+		}
+	}
 	return res, nil
+}
+
+// fillUses sets the uses of each ICD to the tasks that use it, leaving out the tasks
+// that the subject cannot retrieve. An ICD with no readable uses gets empty uses.
+func (s *Service) fillUses(
+	ctx context.Context,
+	snap bind.Snapshot,
+	icds []icd.ICD,
+) error {
+	for i := range icds {
+		uses, err := s.internal.Uses(ctx, snap, icds[i].Key)
+		if err != nil {
+			return err
+		}
+		icds[i].Uses = snap.Visible(uses)
+	}
+	return nil
 }
 
 type CheckRequest struct {
@@ -150,20 +185,46 @@ type CheckResponse struct {
 	Problems []errors.Payload `json:"problems"`
 }
 
-// Check returns every problem in an ICD without storing it. The subject needs retrieve
-// on that ICD.
+// Check returns every problem in an ICD without storing it, against the enumerations
+// that its fields link and that the subject can retrieve. The subject needs retrieve on
+// that ICD.
 func (s *Service) Check(
-	_ context.Context,
+	ctx context.Context,
 	snap bind.Snapshot,
 	req CheckRequest,
 ) (CheckResponse, error) {
 	if err := snap.Enforce(req.ICD.ResourceID()); err != nil {
 		return CheckResponse{}, err
 	}
-	problems := icd.Check(req.ICD)
+	enumerations, err := s.internal.Enumerations(ctx, snap, req.ICD)
+	if err != nil {
+		return CheckResponse{}, err
+	}
+	maps.DeleteFunc(
+		enumerations,
+		func(k enumeration.Key, _ enumeration.Enumeration) bool {
+			return !snap.Allowed(enumeration.ResourceID(k))
+		},
+	)
+	problems := icd.Check(req.ICD, enumerations)
 	res := CheckResponse{Problems: make([]errors.Payload, len(problems))}
 	for i, p := range problems {
 		res.Problems[i] = s.errors.Encode(p, false)
+	}
+	return res, nil
+}
+
+// Shapes returns each document of the request as a person reads it, and the shapes of
+// its JSON documents. It reads no resource, so any signed-in subject can call it.
+func (s *Service) Shapes(_ context.Context, req ShapesRequest) (ShapesResponse, error) {
+	docs := make([]json.Document, len(req.Documents))
+	for i, d := range req.Documents {
+		docs[i] = json.Document{Data: d}
+	}
+	shapes, samples := driver.Infer(docs, driver.FormatOf)
+	res := ShapesResponse{Samples: make([]Sample, len(samples)), Shapes: shapes}
+	for i, s := range samples {
+		res.Samples[i] = Sample(s)
 	}
 	return res, nil
 }

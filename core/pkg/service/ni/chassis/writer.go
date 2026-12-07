@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/telem"
 )
 
 // Writer creates, updates, and deletes NI chassis in the transaction given to
@@ -46,13 +45,7 @@ func (w Writer) setStatus(ctx context.Context, c Chassis) error {
 		Entry(&s).
 		Exec(ctx, w.tx)
 	if errors.Is(err, query.ErrNotFound) {
-		s = Status{
-			Owner:   new(c.ResourceID()),
-			Time:    telem.Now(),
-			Variant: status.VariantWarning,
-			Message: "Status unknown",
-			Details: StatusDetails{Chassis: c.Key},
-		}
+		s = status.Pending(c.ResourceID(), StatusDetails{Chassis: c.Key})
 	} else if err != nil {
 		return err
 	}
@@ -61,10 +54,11 @@ func (w Writer) setStatus(ctx context.Context, c Chassis) error {
 	return w.status.Set(ctx, &s)
 }
 
-// Create stores c and writes an unknown status when it has none. An existing status
+// Create stores c and writes a pending status when it has none. An existing status
 // takes the name and rack of c. A chassis with a nil key gets a new one. It returns a
-// validation error when c is invalid or its rack does not exist. After the transaction
-// commits, Create broadcasts a create action that carries the stored chassis.
+// validation error when c is invalid, its key exists, or its rack does not exist.
+// After the transaction commits, Create broadcasts a create action that carries the
+// stored chassis.
 func (w Writer) Create(ctx context.Context, c *Chassis) error {
 	if c.Key == uuid.Nil() {
 		c.Key = uuid.New()
@@ -72,7 +66,7 @@ func (w Writer) Create(ctx context.Context, c *Chassis) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Entry(c).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Exclusive().Entry(c).Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	if err := w.setStatus(ctx, *c); err != nil {
@@ -84,11 +78,10 @@ func (w Writer) Create(ctx context.Context, c *Chassis) error {
 
 // Apply applies the actions to the chassis stored under key and attaches them to the
 // transaction of w, so its commit broadcasts them with the dispatch key of w. Each
-// action edits only its path, so concurrent edits to different fields both survive. The
-// scanner writes only the identity paths (rack, serial, resource_name, and model), and
-// users write the name. Apply returns an error wrapping validate.ErrValidation when an
-// action is a create or the result is invalid, and an error wrapping query.ErrNotFound
-// when no chassis is stored under key.
+// action edits only its path, so concurrent edits to different fields both survive.
+// Apply returns an error wrapping validate.ErrValidation when an action is a create or
+// the result is invalid, and an error wrapping query.ErrNotFound when no chassis is
+// stored under key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err := w.Update(ctx, key, func(c Chassis) (Chassis, error) {
 		return Reduce(c, acts...)

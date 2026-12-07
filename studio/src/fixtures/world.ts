@@ -324,19 +324,19 @@ const hardware = async (
       is_simulated: false,
       resource_name: "PXI1Slot2",
       identifier: "daq",
-      analogInput: {
-        portCount: 32,
+      analog_input: {
+        port_count: 32,
         index: daq,
         channels: Object.fromEntries(SENSORS.map((s, port) => [String(port), key(s)])),
       },
-      analogOutput: { portCount: 4, stateIndex: 0, channels: {} },
-      counterInput: { portCount: 4, index: 0, channels: {} },
-      digitalInputOutput: { portCount: 3, lineCounts: [32, 8, 8] },
-      digitalInput: { portCount: 3, lineCounts: [32, 8, 8], index: 0, channels: {} },
-      digitalOutput: {
-        portCount: 3,
-        lineCounts: [32, 8, 8],
-        stateIndex: 0,
+      analog_output: { port_count: 4, state_index: 0, channels: {} },
+      counter_input: { port_count: 4, index: 0, channels: {} },
+      digital_input_output: { port_count: 3, line_counts: [32, 8, 8] },
+      digital_input: { port_count: 3, line_counts: [32, 8, 8], index: 0, channels: {} },
+      digital_output: {
+        port_count: 3,
+        line_counts: [32, 8, 8],
+        state_index: 0,
         channels: {},
       },
     },
@@ -509,7 +509,7 @@ export const testStand = async ({
     }),
   );
   const bundle = new Uint8Array(await new Response(zip.create(files)).arrayBuffer());
-  const imported = await client.projects.import(bundle, { fileName: "TPC.zip" });
+  const imported = await client.projects.import(bundle, { filename: "TPC.zip" });
   const daqHardware = await hardware(client, imported.key, daq, key);
 
   const task = await startArc(

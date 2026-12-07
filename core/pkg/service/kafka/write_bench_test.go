@@ -97,7 +97,8 @@ func runWriteBench(ctx SpecContext, sc writeBenchScenario) {
 	cfg, byName := writeBenchConfig(ctx, data, topic, sc.fields)
 	t := newTask(ctx, kafka.WriteTaskType, cfg)
 	dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
-	DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+	DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+	StartRun(dt.Run)
 	Expect(dt.Exec(ctx, task.Command{Task: t.Key, Type: "start", Key: "cmd-2"})).
 		To(Succeed())
 
@@ -107,8 +108,9 @@ func runWriteBench(ctx SpecContext, sc writeBenchScenario) {
 		return base + telem.TimeStamp(frameI*sc.samples+sampleI)*telem.MillisecondTS
 	}
 	w := MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-		Keys:  keys,
-		Start: base,
+		Keys:           keys,
+		Start:          base,
+		ControlSubject: testSubject,
 	}))
 	stamps := make([]telem.TimeStamp, sc.samples)
 	values := make([]float64, sc.samples)
@@ -201,6 +203,7 @@ func liftWrite(ctx context.Context, in kafka.InlineWrite) []kafka.WriteTarget {
 			icd.ReadChannels(channelSvc),
 			"Plant",
 			&cfg,
+			enumerationSvc.NewWriter(tx).NewInterner().Intern,
 			func(string, string) {},
 		)
 		if err != nil {

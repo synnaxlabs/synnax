@@ -296,6 +296,23 @@ protected:
         this->mock->register_writes.clear();
     }
 
+    /// @brief activates the master with two slaves that show a clock in their ESC
+    /// features: an EL2008 with no SYNC unit, which refuses reads and writes of 0x0980,
+    /// then an EL3104.
+    void activate_behind_a_slave_without_a_sync_unit() {
+        MockSlaveInfo slave;
+        slave.state = EC_STATE_PRE_OP;
+        slave.hasdc = true;
+        slave.name = "EL2008";
+        this->add_slave(slave);
+        slave.name = "EL3104";
+        this->add_slave(slave);
+        ASSERT_NIL_P(this->master->scan());
+        this->mock->refused_reads.insert({1, 0x0980});
+        this->mock->unwritable_slaves = {1};
+        this->activate_master();
+    }
+
     /// @brief returns the offset (0x0920) that the master wrote to a slave.
     int64_t written_offset(const uint16_t slave) const {
         const auto it = std::ranges::find_if(
@@ -1846,6 +1863,41 @@ TEST_F(SOEMMasterTest, ActivateReportsADCWriteThatGotNoReply) {
     );
 }
 
+/// @brief it should take the clock from a slave that refuses a read of 0x0980, since it
+/// has no SYNC unit, and make the next slave with a clock the reference clock.
+TEST_F(SOEMMasterTest, ActivateTakesTheClockFromASlaveWithoutASyncUnit) {
+    this->activate_behind_a_slave_without_a_sync_unit();
+    EXPECT_EQ(this->mock->context.slavelist[1].hasdc, 0);
+    EXPECT_EQ(this->mock->context.slavelist[2].hasdc, 1);
+    EXPECT_EQ(this->image.reference_clock, 2);
+    const std::vector<RegisterWrite> expected = {
+        {.slave = 2, .address = 0x0980, .value = 0, .size = 1},
+        {.slave = 2, .address = 0x0981, .value = 0, .size = 1},
+    };
+    EXPECT_EQ(this->mock->register_writes, expected);
+}
+
+/// @brief it should fail activation, before it maps the slaves, when a slave with a
+/// clock does not reply to the read of 0x0980.
+TEST_F(SOEMMasterTest, ActivateFailsWhenASlaveDoesNotReplyToTheSyncUnitCheck) {
+    MockSlaveInfo dc;
+    dc.state = EC_STATE_PRE_OP;
+    dc.hasdc = true;
+    dc.name = "EL3104";
+    this->add_slave(dc);
+    ASSERT_NIL_P(this->master->scan());
+    this->mock->unanswered_reads.insert({1, 0x0980});
+    const auto err = this->activate();
+    ASSERT_OCCURRED_AS(err, errors::ACTIVATION_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "module 1 (EL3104) did not reply to a read of DC register 0x0980"
+    );
+    EXPECT_EQ(this->mock->context.slavelist[1].hasdc, 1);
+    EXPECT_TRUE(this->mock->register_writes.empty());
+    EXPECT_EQ(this->mock->mapped_group, std::nullopt);
+}
+
 /// @brief it should give each read and write of a DC register the SOEM timeout that
 /// sends the frame up to three times.
 TEST_F(SOEMMasterTest, ActivateGivesEachDCRegisterAccessThreeTries) {
@@ -2123,7 +2175,7 @@ TEST_F(SOEMMasterTest, ActivateReadsTheSignOfTheClockDifference) {
 /// difference.
 TEST_F(SOEMMasterTest, ActivateFailsWhenADCClockCannotBeRead) {
     this->initialize_with_dc_slave({DC_ONLY});
-    this->mock->read_register_return = 0;
+    this->mock->refused_reads.insert({1, 0x092C});
     const auto err = this->activate();
     ASSERT_OCCURRED_AS(err, errors::ACTIVATION_ERROR);
     EXPECT_EQ(err.data(), "module 1 (16xAO) refused a read of DC register 0x092C");
@@ -2138,6 +2190,19 @@ TEST_F(SOEMMasterTest, DeactivateClearsDCActivation) {
     const std::vector<RegisterWrite> expected = {
         {.slave = 1, .address = 0x0980, .value = 0, .size = 1, .mapped = true},
         {.slave = 1, .address = 0x0981, .value = 0, .size = 1, .mapped = true},
+    };
+    EXPECT_EQ(this->mock->register_writes, expected);
+}
+
+/// @brief it should leave the DC registers of a slave without a SYNC unit alone when it
+/// stops the bus.
+TEST_F(SOEMMasterTest, DeactivateLeavesASlaveWithoutASyncUnitAlone) {
+    this->activate_behind_a_slave_without_a_sync_unit();
+    this->mock->register_writes.clear();
+    this->master->deactivate();
+    const std::vector<RegisterWrite> expected = {
+        {.slave = 2, .address = 0x0980, .value = 0, .size = 1, .mapped = true},
+        {.slave = 2, .address = 0x0981, .value = 0, .size = 1, .mapped = true},
     };
     EXPECT_EQ(this->mock->register_writes, expected);
 }
@@ -3200,6 +3265,19 @@ TEST_F(SOEMMasterTest, CheckRestoresNoClockOnASlaveWithoutDC) {
     this->activate_master();
     this->mock->slave_infos[0].state = EC_STATE_INIT;
     this->supervise();
+    EXPECT_EQ(this->mock->reconfigured_slaves, std::vector<uint16_t>{1});
+    EXPECT_TRUE(this->mock->register_writes.empty());
+    EXPECT_EQ(this->mock->latch_count, 0);
+}
+
+/// @brief it should restore no clock on a slave without a SYNC unit that comes back
+/// from a power loss, though it comes first on the bus.
+TEST_F(SOEMMasterTest, CheckRestoresNoClockOnASlaveWithoutASyncUnit) {
+    this->activate_behind_a_slave_without_a_sync_unit();
+    this->mock->register_writes.clear();
+    this->mock->slave_infos[0].state = EC_STATE_INIT;
+    this->mock->slave_infos[1].state = EC_STATE_OPERATIONAL;
+    this->supervise_while_cycling();
     EXPECT_EQ(this->mock->reconfigured_slaves, std::vector<uint16_t>{1});
     EXPECT_TRUE(this->mock->register_writes.empty());
     EXPECT_EQ(this->mock->latch_count, 0);

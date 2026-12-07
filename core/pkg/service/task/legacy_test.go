@@ -31,9 +31,15 @@ import (
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -41,6 +47,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
+	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -120,6 +127,18 @@ var legacyDiscarded = map[string]set.Set[string]{
 var legacySecrets = map[string]struct{ key, plain string }{
 	"pagerduty_alert": {key: "routing_key", plain: "plain_routing_key"},
 }
+
+// legacyRekeyed lists the task types whose import rekeys each device to the key that
+// the device cutover gives it.
+var legacyRekeyed = set.New(
+	"ethercat_read",
+	"ethercat_write",
+	"ni_analog_read",
+	"ni_analog_write",
+	"ni_counter_read",
+	"ni_digital_read",
+	"ni_digital_write",
+)
 
 // legacyICD describes a task type whose import moves fields into the messages of a new
 // ICD, named after the task.
@@ -435,13 +454,14 @@ func rekeyed(raw []byte, keys map[float64]float64) []byte {
 // createFixtureTargets creates the channels, devices, and statuses that the fixtures in
 // testdata reference, so an import keeps every key. The channel of the index field of a
 // record is an index channel, and every other channel is virtual. It returns the key of
-// the channel created for each channel key in the fixtures.
+// the channel created for each channel key in the fixtures, and the device keys in the
+// fixtures.
 func createFixtureTargets(
 	ctx context.Context,
 	db *gorp.DB,
 	channels *channel.Service,
 	targets *tasktestutil.Targets,
-) map[float64]float64 {
+) (map[float64]float64, set.Set[device.Key]) {
 	GinkgoHelper()
 	var (
 		fixtureChannels = make(set.Set[float64])
@@ -453,10 +473,14 @@ func createFixtureTargets(
 	walk = func(v any) {
 		switch v := v.(type) {
 		case map[string]any:
-			if index, ok := v["index"].(string); ok && index != "" {
-				fields, _ := v["fields"].([]any)
+			index, ok := v["index"].(string)
+			fields, hasFields := v["fields"].([]any)
+			if ok && index != "" && hasFields {
 				for _, f := range fields {
-					field, _ := f.(map[string]any)
+					field, ok := f.(map[string]any)
+					if !ok {
+						continue
+					}
 					if ch, ok := field["channel"].(float64); ok &&
 						field["key"] == index {
 						indexes.Add(ch)
@@ -528,7 +552,7 @@ func createFixtureTargets(
 	for st := range statuses {
 		Expect(targets.CreateStatus(ctx, st)).To(Succeed())
 	}
-	return keys
+	return keys, devices
 }
 
 var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
@@ -542,6 +566,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		toCreated, toFixture map[float64]float64
 		secretSvc            *secret.Service
 		icdSvc               *icd.Service
+		enumerationSvc       *enumeration.Service
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -571,6 +596,13 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			Rack:   rackSvc,
 		}))
 		secretSvc = secrettestutil.OpenService(ctx, db)
+		certSvc := MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
+			DB:      db,
+			Secret:  secretSvc,
+			Status:  statusSvc,
+			Rack:    rackSvc.EmbeddedKey,
+			HostKey: 1,
+		}))
 		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
 		// The Arcs the Arc fixtures run.
 		Expect(gorp.NewCreate[arc.Key, arc.Arc]().Entries(&[]arc.Arc{
@@ -585,14 +617,21 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				Source: arc.Source{Variant: arc.TextSource{}},
 			}}},
 		}).Exec(ctx, db)).To(Succeed())
+		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        db,
+			NameRules: channeltestutil.NameRules(),
+		}))
 		channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      db,
 			HostKey: node.Identity.HostKey,
 			Status:  statusSvc,
+			Group:   groupSvc,
 		}))
-		toCreated = createFixtureTargets(
+		var devices set.Set[device.Key]
+		toCreated, devices = createFixtureTargets(
 			ctx,
 			db,
 			channelSvc,
@@ -607,51 +646,102 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		for fixture, created := range toCreated {
 			toFixture[created] = fixture
 		}
+		enumerationSvc = MustOpen(enumeration.OpenService(
+			ctx,
+			enumeration.ServiceConfig{DB: db},
+		))
 		icdSvc = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
-			DB:   db,
-			ImEx: imex.NewService(),
+			DB:          db,
+			ImEx:        imex.NewService(),
+			Enumeration: enumerationSvc,
 		}))
+		niSvc := MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
+			DB:     db,
+			Status: statusSvc,
+		}))
+		// NI configs key each device by its typed key, so the NI fixtures need the NI
+		// devices that the device cutover makes.
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := niSvc.Devices.NewWriter(tx)
+			for d := range devices {
+				dev := nidevice.Device{
+					Key:          device.TypedKey(d),
+					Rack:         rackSvc.EmbeddedKey,
+					Name:         d,
+					ResourceName: d,
+					Model:        "PXI-6255",
+				}
+				if err := w.Create(ctx, &dev); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
+		ethercatSvc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
+			DB:     db,
+			Status: statusSvc,
+		}))
+		// EtherCAT configs key each slave by its typed key, so the EtherCAT fixtures
+		// need the slaves that the device cutover makes.
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			m := master.Master{
+				Rack:      rackSvc.EmbeddedKey,
+				Name:      "Bus",
+				Interface: "eth0",
+			}
+			if err := ethercatSvc.Masters.NewWriter(tx).Create(ctx, &m); err != nil {
+				return err
+			}
+			w := ethercatSvc.Slaves.NewWriter(tx)
+			for d := range devices {
+				s := slave.Slave{
+					Key:    device.TypedKey(d),
+					Rack:   rackSvc.EmbeddedKey,
+					Name:   d,
+					Master: m.Key,
+				}
+				if err := w.Create(ctx, &s); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
 		stores := slices.Concat(
 			MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{DB: db})).Stores(),
-			MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
-				DB:     db,
-				Device: deviceSvc,
-			})).Stores(),
+			ethercatSvc.Stores(),
 			MustOpen(http.OpenService(ctx, http.ServiceConfig{
-				DB:      db,
-				Channel: channelSvc,
-				ICD:     icdSvc,
-				Status:  statusSvc,
-				Secret:  secretSvc,
+				DB:          db,
+				Channel:     channelSvc,
+				ICD:         icdSvc,
+				Enumeration: enumerationSvc,
+				Status:      statusSvc,
+				Secret:      secretSvc,
 			})).Stores(),
 			MustOpen(kafka.OpenService(ctx, kafka.ServiceConfig{
-				DB:      db,
-				Channel: channelSvc,
-				ICD:     icdSvc,
+				DB:          db,
+				Channel:     channelSvc,
+				ICD:         icdSvc,
+				Enumeration: enumerationSvc,
+				Status:      statusSvc,
+				Secret:      secretSvc,
+				Certificate: certSvc,
+				Rack:        rackSvc,
 			})).Stores(),
 			MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 				DB:     db,
 				Status: statusSvc,
 				Device: deviceSvc,
 			})).Stores(),
-			MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{DB: db})).Stores(),
-			MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
+			MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{
 				DB:     db,
 				Status: statusSvc,
 			})).Stores(),
+			niSvc.Stores(),
 			MustOpen(opcua.OpenService(ctx, opcua.ServiceConfig{
-				DB:     db,
-				Status: statusSvc,
-				Secret: secretSvc,
-				Certificate: MustOpen(
-					certificate.OpenService(ctx, certificate.ServiceConfig{
-						DB:      db,
-						Secret:  secretSvc,
-						Status:  statusSvc,
-						Rack:    rackSvc.EmbeddedKey,
-						HostKey: 1,
-					}),
-				),
+				DB:          db,
+				Status:      statusSvc,
+				Secret:      secretSvc,
+				Certificate: certSvc,
 			})).Stores(),
 			MustOpen(pagerduty.OpenService(ctx, pagerduty.ServiceConfig{
 				DB:     db,
@@ -733,7 +823,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		var id resource.ID
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			id, err = imexSvc.Import(ctx, tx, env, imex.ImportOptions{
-				FileName: name + ".json",
+				Filename: name + ".json",
 			})
 			return err
 		})).To(Succeed())
@@ -879,7 +969,9 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			Expect(json.Unmarshal(raw, &legacy)).To(Succeed())
 			deleteEnvelope(legacy)
 			store := MustBeOk(configs.Store(env.Type))
-			expected := MustSucceed(store.Normalize(ctx, db, 0, legacy))
+			expected := MustSucceed(
+				MustSucceed(store.Decode(ctx, 0, legacy)).Normalize(ctx, db),
+			)
 			// The store assigns the key on write.
 			delete(expected, "key")
 			l, icds := legacyICDs[env.Type]
@@ -890,19 +982,28 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			expectSubset("config", map[string]any(expected), revealed)
 
 			// The rewrite and the ladder must leave their own output unchanged. An
-			// unversioned copy of a config reads each secret key as a plain value, and
-			// stages again the fields that the import moved into an ICD.
+			// unversioned copy of a config reads each secret key as a plain value,
+			// reads each typed device key as a legacy key, and stages again the fields
+			// that the import moved into an ICD.
 			reimportErr, unreadable := legacyReimportErrors[fixture]
 			if unreadable {
-				Expect(store.Normalize(ctx, db, 0, imported.Config)).Error().
+				Expect(store.Decode(ctx, 0, imported.Config)).Error().
 					To(MatchError(ContainSubstring(reimportErr)))
 			}
 			_, moved := legacySecrets[env.Type]
-			if unreadable || moved || icds {
-				Expect(store.Normalize(ctx, db, store.Version(), imported.Config)).
+			if unreadable || moved || icds || legacyRekeyed.Contains(env.Type) {
+				Expect(
+					MustSucceed(
+						store.Decode(ctx, store.Version(), imported.Config),
+					).Normalize(ctx, db),
+				).
 					To(Equal(imported.Config))
 			} else {
-				Expect(store.Normalize(ctx, db, 0, imported.Config)).
+				Expect(
+					MustSucceed(
+						store.Decode(ctx, 0, imported.Config),
+					).Normalize(ctx, db),
+				).
 					To(Equal(imported.Config))
 			}
 
@@ -1088,6 +1189,41 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		},
 		Entry(nil, "http_read"),
 		Entry(nil, "http_read_list"),
+	)
+
+	It("gives the enum values of a released 0.62 HTTP read field states",
+		func(ctx SpecContext) {
+			raw := rekeyed(MustSucceed(fs.ReadFile(
+				os.DirFS("testdata"), "released/v0.62.0/http_read.json",
+			)), toCreated)
+			_, imported := importFile(ctx, raw, "http_read")
+			stored := as[map[string]any](as[[]any](imported.Config["endpoints"])[0])
+			var ic icd.ICD
+			Expect(icdSvc.NewRetrieve().
+				Where(icd.MatchKeys(uuid.MustParse(as[string](stored["icd"])))).
+				Entry(&ic).
+				Exec(ctx, db)).To(Succeed())
+			var mode icd.JSONField
+			for _, m := range ic.Messages {
+				for _, f := range as[icd.JSONPayload](m.Payload.Variant).Fields {
+					if f.Base().Name == "fixture_http_mode" {
+						mode = f
+					}
+				}
+			}
+			// The fixture channels are float64, so the field lifts as a float.
+			Expect(mode.Variant).To(BeAssignableToTypeOf(icd.FloatJSONField{}))
+			icdtestutil.ExpectStates(
+				ctx,
+				db,
+				enumerationSvc,
+				mode,
+				ic.Name+": fixture_http_mode",
+				enumeration.Entry{Value: 3, Name: "faulted"},
+				enumeration.Entry{Value: 1, Name: "idle"},
+				enumeration.Entry{Value: 2, Name: "running"},
+			)
+		},
 	)
 })
 

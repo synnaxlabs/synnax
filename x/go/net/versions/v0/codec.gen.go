@@ -46,3 +46,70 @@ func (a *Address) DecodeOrc(r *orc.Reader) error {
 	}
 	return nil
 }
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (ba BindAddress) EncodeOrc(w *orc.Writer) error {
+	if ba.Host != nil {
+		w.Bool(true)
+		w.String(*ba.Host)
+	} else {
+		w.Bool(false)
+	}
+	if ba.Port != nil {
+		w.Bool(true)
+		w.Uint16(uint16(*ba.Port))
+	} else {
+		w.Bool(false)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (ba *BindAddress) DecodeOrc(r *orc.Reader) error {
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv IP
+			if hv, err = r.String(); err != nil {
+				return err
+			}
+			ba.Host = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv uint16
+			if hv, err = r.Uint16(); err != nil {
+				return err
+			}
+			ba.Port = &hv
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (e Endpoint) EncodeOrc(w *orc.Writer) error {
+	w.String(e.Host)
+	w.Uint16(uint16(e.Port))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (e *Endpoint) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if e.Host, err = r.String(); err != nil {
+		return err
+	}
+	if e.Port, err = r.Uint16(); err != nil {
+		return err
+	}
+	return nil
+}

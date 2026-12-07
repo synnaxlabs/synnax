@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package server stores the OPC UA servers that OPC UA tasks connect to, with their
+// security and login settings.
 package server
 
 import (

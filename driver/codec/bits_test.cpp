@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <optional>
 #include <random>
 #include <string>
 #include <vector>
@@ -84,6 +86,74 @@ struct Walker {
         }
     }
 };
+
+/// @brief returns an integer binary field of kind F and the given bit length.
+template<typename F>
+icd::BinaryField integer_field(const std::uint8_t length) {
+    F f;
+    f.bit_length = length;
+    return f;
+}
+
+icd::RawValue integer(const std::int64_t v) {
+    return icd::IntegerRawValue{.value = v};
+}
+
+icd::RawValue unsigned_value(const std::uint64_t v) {
+    return icd::UnsignedRawValue{.value = v};
+}
+}
+
+/// @brief it should give the 64-bit two's complement bits of a value of either variant
+/// that its field holds.
+TEST(RawBits, GiveTwosComplementBits) {
+    using Signed = icd::IntegerBinaryField;
+    using Unsigned = icd::UnsignedBinaryField;
+    constexpr auto max = std::numeric_limits<std::uint64_t>::max();
+    EXPECT_EQ(raw_bits(integer_field<Signed>(8), integer(-1)), max);
+    EXPECT_EQ(
+        raw_bits(integer_field<Signed>(8), unsigned_value(127)),
+        std::uint64_t{127}
+    );
+    EXPECT_EQ(raw_bits(integer_field<Unsigned>(8), integer(255)), std::uint64_t{255});
+    EXPECT_EQ(
+        raw_bits(integer_field<Unsigned>(32), unsigned_value(std::uint64_t{1} << 31)),
+        std::uint64_t{1} << 31
+    );
+    EXPECT_EQ(raw_bits(integer_field<Unsigned>(64), unsigned_value(max)), max);
+    EXPECT_EQ(
+        raw_bits(
+            integer_field<Signed>(64),
+            integer(std::numeric_limits<std::int64_t>::min())
+        ),
+        std::uint64_t{1} << 63
+    );
+}
+
+/// @brief it should give nothing for a value that its field cannot hold.
+TEST(RawBits, RefuseValueFieldCannotHold) {
+    using Signed = icd::IntegerBinaryField;
+    using Unsigned = icd::UnsignedBinaryField;
+    EXPECT_EQ(raw_bits(integer_field<Unsigned>(8), unsigned_value(256)), std::nullopt);
+    EXPECT_EQ(raw_bits(integer_field<Unsigned>(8), integer(-1)), std::nullopt);
+    EXPECT_EQ(raw_bits(integer_field<Signed>(8), integer(-129)), std::nullopt);
+    EXPECT_EQ(raw_bits(integer_field<Signed>(8), unsigned_value(128)), std::nullopt);
+    EXPECT_EQ(
+        raw_bits(integer_field<Signed>(64), unsigned_value(std::uint64_t{1} << 63)),
+        std::nullopt
+    );
+}
+
+/// @brief it should give a value of either variant in decimal.
+TEST(RawValue, ToStringInDecimal) {
+    EXPECT_EQ(
+        to_string(integer(std::numeric_limits<std::int64_t>::min())),
+        "-9223372036854775808"
+    );
+    EXPECT_EQ(
+        to_string(unsigned_value(std::numeric_limits<std::uint64_t>::max())),
+        "18446744073709551615"
+    );
 }
 
 /// @brief it should read and write the same bits as a walk of the DBC rules, for any
@@ -102,7 +172,7 @@ TEST(BitRange, MatchDBCWalk) {
             "start " + std::to_string(start) + ", length " + std::to_string(length) +
             (big ? ", big-endian" : ", little-endian")
         );
-        const auto r = ASSERT_NIL_P(BitRange::create(field(start, length, big)));
+        const auto r = BitRange::create(field(start, length, big));
         ASSERT_EQ(r.end(), ref.end());
         std::vector<std::uint8_t> payload(size);
         for (auto &b: payload)

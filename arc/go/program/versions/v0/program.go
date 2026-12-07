@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the frozen version 0 format of a compiled Arc program. The Core
+// reads it to decode Arcs in its version 0 storage format.
 package v0
 
 import (

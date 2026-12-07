@@ -104,9 +104,9 @@ var _ = Describe("Dispatch", func() {
 		transport.DeviceDispatch.BindHandler(func(
 			_ context.Context,
 			req device.DispatchRequest,
-		) (struct{}, error) {
+		) (device.DispatchResponse, error) {
 			received = req
-			return struct{}{}, nil
+			return device.DispatchResponse{}, nil
 		})
 	})
 
@@ -144,7 +144,7 @@ var _ = Describe("Dispatch", func() {
 		server, ok := transport.DeviceDispatch.(*fgrpc.UnaryServer[
 			device.DispatchRequest,
 			*grpcdevice.DispatchRequest,
-			struct{},
+			device.DispatchResponse,
 			*emptypb.Empty,
 		])
 		Expect(ok).To(BeTrue())

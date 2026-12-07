@@ -16,10 +16,12 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/common/scan_task.h"
+#include "driver/outbox/testutil/testutil.h"
 #include "driver/task/task.h"
 
 namespace driver::common {
@@ -142,7 +144,10 @@ TEST(TestScanTask, testWritesDeviceHierarchyOnce) {
 
     ScanTask scan_task(
         std::move(scanner),
-        std::make_shared<task::MockContext>(client),
+        std::make_shared<task::MockContext>(
+            client,
+            ::driver::outbox::testutil::open(client->statuses)
+        ),
         task,
         x::breaker::Config{},
         cfg,
@@ -150,6 +155,7 @@ TEST(TestScanTask, testWritesDeviceHierarchyOnce) {
     );
 
     scan_task.start();
+    x::defer::defer stop([&] { scan_task.stop(); });
     ASSERT_EVENTUALLY_GE(scanner_ptr->reload_count.load(), 2);
     const auto scans = scanner_ptr->scan_count.load();
     ASSERT_EVENTUALLY_GE(scanner_ptr->scan_count.load(), scans + 10);
@@ -191,7 +197,10 @@ TEST(TestScanTask, testSendsTheStatusOfANewDevice) {
     cfg.rate = x::telem::HERTZ * 100;
     ScanTask scan_task(
         std::make_unique<FixedScanner>(std::vector{dev}),
-        std::make_shared<task::MockContext>(client),
+        std::make_shared<task::MockContext>(
+            client,
+            ::driver::outbox::testutil::open(client->statuses)
+        ),
         task,
         x::breaker::Config{},
         cfg,
@@ -218,7 +227,10 @@ std::unique_ptr<ScanTask> new_scan_task(
     cfg.rate = x::telem::HERTZ * 100;
     return std::make_unique<ScanTask>(
         std::make_unique<FixedScanner>(std::move(devices)),
-        std::make_shared<task::MockContext>(client),
+        std::make_shared<task::MockContext>(
+            client,
+            ::driver::outbox::testutil::open(client->statuses)
+        ),
         task,
         x::breaker::Config{},
         cfg,

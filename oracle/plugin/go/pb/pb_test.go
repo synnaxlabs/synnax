@@ -907,6 +907,25 @@ var _ = Describe("Go PB Plugin", func() {
 		})
 
 		Context("enum translation", func() {
+			It("Should translate an enum value that a platform macro names", func() {
+				source := `
+					@go output "core/test"
+					@pb
+
+					Parity enum {
+						none = "none"
+						even = "even"
+					}
+
+					Port struct {
+						parity Parity
+					}
+				`
+				resp := MustGenerate(source, "test", loader, pbPlugin)
+				ExpectContent(resp, "translator.gen.go").
+					ToContain("Parity_PARITY_NONE_VALUE", "Parity_PARITY_EVEN_VALUE")
+			})
+
 			It(
 				"Should generate enum ToPB and FromPB functions that return errors",
 				func() {
@@ -971,6 +990,9 @@ var _ = Describe("Go PB Plugin", func() {
 					Expect(
 						content,
 					).ToNot(ContainSubstring("default:\n\t\treturn status.Status"))
+					// An unset field reads as the zero member, which only the default
+					// case handles.
+					Expect(content).ToNot(ContainSubstring("STATUS_UNSPECIFIED"))
 				},
 			)
 
@@ -3322,7 +3344,7 @@ var _ = Describe("Go PB Plugin", func() {
 			)
 
 			It(
-				"Should import enum translators from a schema with the same file name",
+				"Should import enum translators from a schema with the same filename",
 				func() {
 					loader.Add("schemas/x/color", `
 					@go output "x/go/color"

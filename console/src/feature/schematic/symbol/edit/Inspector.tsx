@@ -10,6 +10,7 @@
 import "@/feature/schematic/symbol/edit/Edit.css";
 
 import { schematic } from "@synnaxlabs/client";
+import { Badge } from "@synnaxlabs/lyra/badge";
 import { Button } from "@synnaxlabs/lyra/button";
 import { context } from "@synnaxlabs/lyra/context";
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -20,19 +21,23 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { Schematic } from "@synnaxlabs/pluto";
+import { Enumeration, Schematic } from "@synnaxlabs/pluto";
 import { type bounds, type color, TimeSpan } from "@synnaxlabs/x";
-import { Fragment, type PropsWithChildren, type ReactElement, useState } from "react";
+import pluralize from "pluralize";
+import { Fragment, type PropsWithChildren, type ReactElement } from "react";
 
+import { ClickFields } from "@/feature/schematic/symbol/edit/ClickFields";
 import { Paint } from "@/feature/schematic/symbol/edit/Paint";
+import { Pane } from "@/feature/schematic/symbol/edit/pane";
+import { PartMenu } from "@/feature/schematic/symbol/edit/PartMenu";
+import { type Scope, scopeAt } from "@/feature/schematic/symbol/edit/scope";
+import type { Actions } from "@/feature/schematic/symbol/edit/Selection";
 import {
   useEntryColor,
   useValues,
   type Values,
 } from "@/feature/schematic/symbol/edit/useValues";
 import { Spec } from "@/feature/schematic/symbol/spec";
-import { FLAGS } from "@/flags";
 import { CSS } from "@/platform/css";
 
 const path = Schematic.Symbol.formPath;
@@ -40,9 +45,9 @@ type Look = schematic.symbol.Look;
 
 interface InspectorContextValue {
   part: Spec.Target;
-  /** preview is the state that the inspector edits, at the value on the canvas. */
-  preview: Spec.At;
+  scope: Scope;
   values: Values;
+  onScopeChange: (scope: Scope) => void;
 }
 
 const [InspectorContext, useInspectorContext] = context.create<InspectorContextValue>({
@@ -50,180 +55,181 @@ const [InspectorContext, useInspectorContext] = context.create<InspectorContextV
   providerName: "Symbol.Edit.Inspector",
 });
 
-interface FieldContextValue {
-  field: Spec.Field;
+// ownsAt is true for a look of target on every value when at is undefined, or on at.
+const ownsAt = (look: Look, target: Spec.Target, at?: Spec.At): boolean =>
+  look.part === target &&
+  (at == null
+    ? look.when == null
+    : look.when?.state === at.state && look.when.values.includes(at.value));
+
+// Source is what gives a target a field that it does not set in the scope.
+type Source =
+  | { type: "drawing" }
+  | { type: "all" }
+  | { type: "state"; state: schematic.symbol.State };
+
+const NOUNS: Record<Spec.Field, string> = {
+  fill: "paint",
+  stroke: "paint",
+  hidden: "visibility",
+  blink: "blink",
+  motion: "motion",
+};
+
+// sourceOf returns what gives target the look from, which target does not own.
+const sourceOf = (
+  from: Look,
+  target: Spec.Target,
+  states: schematic.symbol.State[],
+): Source => {
+  if (from.part == null && target != null) return { type: "drawing" };
+  if (from.when == null) return { type: "all" };
+  const key = from.when.state;
+  const state = states.find((s) => s.key === key);
+  if (state == null) throw new Error(`look ${from.key} is on missing state ${key}`);
+  return { type: "state", state };
+};
+
+// lockReason says why the target cannot clear a field that source gives it.
+const lockReason = (source: Source, field: Spec.Field): string => {
+  const noun = NOUNS[field];
+  switch (source.type) {
+    case "drawing":
+      return `The whole drawing has this ${noun}.`;
+    case "all":
+      return `All states set this ${noun}. Change it there.`;
+    case "state":
+      return `${source.state.name} sets this ${noun}.`;
+  }
+};
+
+interface FieldScope<F extends Spec.Field = Spec.Field> extends InspectorContextValue {
+  field: F;
   label: string;
-  /** at is the value that the control edits, or undefined for every value. */
-  at?: number;
-}
-
-const [FieldContext, useFieldContext] = context.create<FieldContextValue>({
-  displayName: "Symbol.Edit.FieldContext",
-  providerName: "Symbol.Edit.Property",
-});
-
-interface Scope<F extends Spec.Field> extends InspectorContextValue, FieldContextValue {
-  /** shown is the value of a state whose looks the control shows. */
-  shown: Spec.At;
+  at?: Spec.At;
   looks: Look[];
   states: schematic.symbol.State[];
+  /** value is what the target draws in the scope. */
   value: Look[F] | undefined;
-  /** inherited is what a look of the whole drawing, or of another state, gives. */
-  inherited: Look[F] | undefined;
-  /** inheritedFrom names the other state whose look gives inherited, if one does. */
-  inheritedFrom?: string;
-  /** own is what a look of the target with no condition or on the shown state gives. */
+  /** own is what the target sets in the scope itself. */
   own: Look[F] | undefined;
-  /** lock says why the control cannot change its field, if it cannot. */
+  /** inherited is what the target draws in the scope without its own look. */
+  inherited: Look[F] | undefined;
+  /** lock says why the target cannot clear the field it inherits, if it cannot. */
   lock?: string;
+  /** variedIn holds the values that change the field, in a scope of every value. */
+  variedIn: number[];
   onChange: (value: Look[F] | undefined) => void;
 }
 
-// useScope returns the field that a control edits, at its value or at every value.
-const useScope = <F extends Spec.Field>(name: string): Scope<F> => {
-  const inspector = useInspectorContext(name);
-  const field = useFieldContext(name);
+const [FieldContext, useFieldContext] = context.create<FieldScope>({
+  displayName: "Symbol.Edit.FieldContext",
+  providerName: "Symbol.Edit.Row",
+});
+
+const useFieldScope = (field: Spec.Field, label: string): FieldScope => {
+  const inspector = useInspectorContext("Row");
   const looks = Form.useFieldValue(path.data.looks);
   const states = Form.useFieldValue(path.data.states);
   const { get, set } = Form.useContext();
-  const { part, preview } = inspector;
-  const { at } = field;
-  // A control for every value shows what the canvas draws at the preview value.
-  const shown: Spec.At = at == null ? preview : { ...preview, value: at };
-  const f = field.field as F;
-  const symbol = { looks, states };
-  const source = Spec.source(symbol, part, f, shown);
-  const inherited = Spec.inheritedSource(symbol, part, f, shown);
-  const other = (look?: Look): string | undefined => {
-    const key = look?.when?.state;
-    return key == null || key === shown.state
-      ? undefined
-      : states.find((s) => s.key === key)?.name;
-  };
-  // An edit at every value adds a look that a look of the target on a value hides.
-  const covering = at == null && source?.part === part ? other(source) : undefined;
-  // On a state with one value, the edit goes in at that value, after the covering look.
-  const { list } = inspector.values;
-  const one = covering != null && list.length === 1 ? list[0].value : undefined;
-  const edited = at ?? one;
-  // Property offers By state only for a state with more than one value.
-  const orByState = list.length > 1 ? ", or set it by state" : "";
+  const { part, scope } = inspector;
+  const at = scopeAt(scope);
+  const mine = looks.filter((l) => ownsAt(l, part, at));
+  const from = Spec.source(
+    { looks: looks.filter((l) => !ownsAt(l, part, at)), states },
+    part,
+    field,
+    at,
+  );
+  const own = Spec.effective({ looks: mine, states }, part, field, at);
+  const variedIn =
+    at != null
+      ? []
+      : [
+          ...new Set(
+            looks.flatMap((l) =>
+              l.part === part && l.when?.state === scope.state && l[field] != null
+                ? l.when.values
+                : [],
+            ),
+          ),
+        ].sort((a, b) => a - b);
   return {
     ...inspector,
-    ...field,
-    shown,
+    field,
+    label,
+    at,
     looks,
     states,
-    value: source?.[f],
-    inherited: inherited?.[f],
-    inheritedFrom: other(inherited),
-    own: Spec.own(symbol, part, f, shown),
+    value: Spec.effective({ looks, states }, part, field, at),
+    own,
+    inherited: from?.[field],
     lock:
-      covering == null || one != null
-        ? undefined
-        : `${covering} gives this. Change it there${orByState}.`,
-    onChange: (v) => {
-      const spec = get(path.data).value;
-      const to = edited == null ? undefined : { ...shown, value: edited };
-      set(path.data, Spec.setOwn(spec, part, f, v, to));
-    },
+      from != null && own == null
+        ? lockReason(sourceOf(from, part, states), field)
+        : undefined,
+    variedIn,
+    onChange: (v) =>
+      set(path.data, Spec.setOwn(get(path.data).value, part, field, v, at)),
   };
 };
 
-interface PropertyProps extends PropsWithChildren {
+interface RowProps extends PropsWithChildren {
   field: Spec.Field;
   label: string;
-  icon: ReactElement;
-  /** wide puts the control for every value under the label. */
-  wide?: boolean;
 }
 
-// Property shows its control once for every value, or once for each value when the
-// field varies by state. A symbol with one value has one control.
-const Property = ({
-  field,
-  label,
-  icon,
-  wide = false,
-  children,
-}: PropertyProps): ReactElement => {
-  const { part, values } = useInspectorContext("Property");
-  const looks = Form.useFieldValue(path.data.looks);
-  const { get, set } = Form.useContext();
-  const { state } = values;
-  const [split, setSplit] = useState(() =>
-    Spec.variesByValue({ looks }, part, field, state),
-  );
-  const several = values.list.length > 1;
-  // A symbol with no states has one value, so it ends By state.
-  if (split && !several) setSplit(false);
-  const varies =
-    several && (split || Spec.variesByValue({ looks }, part, field, state));
-  const handleVariesChange = (next: boolean) => {
-    set(
-      path.data,
-      Spec.setVariesByValue(
-        get(path.data).value,
-        part,
-        field,
-        state,
-        values.list.map((v) => v.value),
-        next,
-      ),
-    );
-    setSplit(next);
-  };
-  const name = label.toLowerCase();
-  const control = varies ? null : (
-    <FieldContext value={{ field, label }}>{children}</FieldContext>
-  );
+// Row shows the control of one field in the scope, marks a field that the scope
+// changes, and lists the values that change it.
+const Row = ({ field, label, children }: RowProps): ReactElement => {
+  const fieldScope = useFieldScope(field, label);
+  const { at, own, variedIn, values, scope, onScopeChange, onChange } = fieldScope;
+  const name = (v: number): string =>
+    values.list.find((l) => l.value === v)?.name ?? String(v);
+  const overridden = at != null && own != null;
   return (
-    <Flex.Box y gap="small">
-      <Flex.Box x align="center" justify="between">
-        <Text.Text level="small" gap="small">
-          {icon}
-          {label}
-        </Text.Text>
-        <Flex.Box x align="center" gap="small">
-          {!wide && control}
-          {several && (
-            <Button.Toggle
-              size="small"
-              value={varies}
-              onChange={handleVariesChange}
-              aria-label={`${label} by state`}
-              tooltip={
-                varies
-                  ? `Use one ${name} in every state`
-                  : `Set the ${name} of each state`
-              }
-            >
-              <Icon.Enumeration />
-            </Button.Toggle>
+    <FieldContext value={fieldScope}>
+      <Input.Item label={label} className={CSS.BE("symbol-inspector", "field")}>
+        <Flex.Box y gap="small">
+          <Flex.Box x align="center" gap="small">
+            {children}
+            {overridden && (
+              <Button.Button
+                variant="text"
+                size="small"
+                textColor={9}
+                onClick={() => onChange(undefined)}
+                aria-label={`Reset ${label}`}
+                tooltip="Reset"
+              >
+                <Icon.Reset />
+              </Button.Button>
+            )}
+          </Flex.Box>
+          {variedIn.length > 0 && (
+            <Flex.Box x wrap align="center" gap="small">
+              <Text.Text level="small" color={9}>
+                Changes in
+              </Text.Text>
+              {variedIn.map((v) => (
+                <Button.Button
+                  key={v}
+                  size="tiny"
+                  variant="outlined"
+                  onClick={() => onScopeChange({ state: scope.state, value: v })}
+                  tooltip={`Edit ${name(v)}`}
+                >
+                  <Enumeration.Colors
+                    entries={values.entries.filter((e) => e.value === v)}
+                  />
+                  {name(v)}
+                </Button.Button>
+              ))}
+            </Flex.Box>
           )}
         </Flex.Box>
-      </Flex.Box>
-      {wide && control}
-      {varies &&
-        values.list.map((v) => (
-          <Flex.Box
-            key={v.key}
-            x
-            align="center"
-            justify="between"
-            className={CSS.BE("schematic-inspector", "value")}
-          >
-            <Text.Text level="small" color={9}>
-              {v.name}
-            </Text.Text>
-            <FieldContext
-              value={{ field, label: `${label} while ${v.name}`, at: v.value }}
-            >
-              {children}
-            </FieldContext>
-          </Flex.Box>
-        ))}
-    </Flex.Box>
+      </Input.Item>
+    </FieldContext>
   );
 };
 
@@ -232,22 +238,20 @@ interface PaintControlProps {
 }
 
 const PaintControl = ({ drawingColor }: PaintControlProps): ReactElement => {
-  const { value, inherited, inheritedFrom, own, lock, onChange, label, shown, values } =
-    useScope<"fill" | "stroke">("PaintControl");
+  const { value, lock, onChange, label, at, values } = useFieldContext(
+    "PaintControl",
+  ) as FieldScope<"fill" | "stroke">;
   // An entry paint stores its own state, which can differ from the state shown.
   const entryColor = useEntryColor(
     value?.type === "entry"
       ? values.states.find((s) => s.key === value.state)
       : undefined,
-    Spec.stateValues(shown),
+    at == null ? new Map() : Spec.stateValues(at),
   );
   return (
     <Paint
       aria-label={label}
       value={value}
-      inherited={inherited}
-      inheritedFrom={inheritedFrom}
-      own={own}
       lock={lock}
       onChange={onChange}
       entryState={values.entryState}
@@ -258,21 +262,10 @@ const PaintControl = ({ drawingColor }: PaintControlProps): ReactElement => {
 };
 
 const VisibleControl = (): ReactElement => {
-  const {
-    value,
-    inherited,
-    part,
-    at,
-    values,
-    preview,
-    looks,
-    states,
-    lock,
-    onChange,
-    label,
-  } = useScope<"hidden">("VisibleControl");
+  const { value, inherited, part, at, scope, values, looks, states, onChange, label } =
+    useFieldContext("VisibleControl") as FieldScope<"hidden">;
   // Showing stores false when an inherited look hides the target here, or when the
-  // drawing hides a part shown at every value at any value.
+  // drawing hides a part shown in all states in any state.
   const drawingHides =
     inherited === true ||
     (part != null &&
@@ -280,7 +273,7 @@ const VisibleControl = (): ReactElement => {
       values.list.some(
         (v) =>
           Spec.effective({ looks, states }, undefined, "hidden", {
-            ...preview,
+            state: scope.state,
             value: v.value,
           }) === true,
       ));
@@ -289,8 +282,6 @@ const VisibleControl = (): ReactElement => {
       aria-label={label}
       value={value !== true}
       onChange={(shown) => onChange(shown ? (drawingHides ? false : undefined) : true)}
-      disabled={lock != null}
-      tooltip={lock}
     />
   );
 };
@@ -298,24 +289,16 @@ const VisibleControl = (): ReactElement => {
 const BLINK: schematic.symbol.Blink = { period: TimeSpan.SECOND.nanoseconds };
 
 const BlinkControl = (): ReactElement => {
-  const { value, inherited, inheritedFrom, own, lock, onChange, label } =
-    useScope<"blink">("BlinkControl");
-  // The whole drawing blinks as one shape, so a part can stop only its own blink.
-  const locked = inherited != null && own == null;
-  const why =
-    lock ??
-    (!locked
-      ? undefined
-      : inheritedFrom == null
-        ? "The whole drawing blinks, and this part with it."
-        : `${inheritedFrom} blinks this part.`);
+  const { value, lock, onChange, label } = useFieldContext(
+    "BlinkControl",
+  ) as FieldScope<"blink">;
   return (
     <Input.Checkbox
       aria-label={label}
       value={value != null}
       onChange={(on) => onChange(on ? BLINK : undefined)}
-      disabled={why != null}
-      tooltip={why}
+      disabled={lock != null}
+      tooltip={lock}
     />
   );
 };
@@ -350,26 +333,13 @@ const MOTIONS: MotionGroup[] = [
 const isLoop = (kind: schematic.symbol.MotionType): kind is Loop =>
   kind === "spin" || kind === "flow";
 
-// The picker sets only loops. It shows a motion that follows a value, so a pick
-// replaces it in sight.
 const FOLLOWS = "Only a client can set a motion that follows a value.";
 
-// A part under a motion of the whole drawing takes no new motion of its own.
-const MOVES_WITH_DRAWING = "The whole drawing moves, and this part with it.";
-
 const MotionControl = (): ReactElement => {
-  const { value, inherited, inheritedFrom, own, lock, onChange, label } =
-    useScope<"motion">("MotionControl");
-  const locked = inherited != null && own == null;
-  const why =
-    lock ??
-    (!locked
-      ? undefined
-      : inheritedFrom == null
-        ? MOVES_WITH_DRAWING
-        : `${inheritedFrom} moves this part.`);
+  const { value, lock, onChange, label } = useFieldContext(
+    "MotionControl",
+  ) as FieldScope<"motion">;
   const moving = value?.type === "spin" || value?.type === "flow" ? value : undefined;
-  // A group names itself only beside another group, where the name tells them apart.
   const groups = MOTIONS.map(({ name, kinds }) => ({
     name,
     offered: kinds.filter((k) => isLoop(k.kind) || k.kind === value?.type),
@@ -384,32 +354,24 @@ const MotionControl = (): ReactElement => {
     );
   };
   return (
-    <Flex.Box y align="end" gap="small">
+    <Flex.Box y gap="small" grow>
       <Select.Buttons<schematic.symbol.MotionType | "none">
         aria-label={label}
         value={value?.type ?? "none"}
         onChange={handleKindChange}
-        size="small"
-        align="center"
       >
-        <Select.Item itemKey="none" size="small" disabled={why != null} tooltip={why}>
+        <Select.Item itemKey="none" disabled={lock != null} tooltip={lock}>
           None
         </Select.Item>
         {groups.map(({ name, offered }) => (
           <Fragment key={name}>
-            <Divider.Divider y />
-            {groups.length > 1 && (
-              <Text.Text level="small" color={8}>
-                {name}
-              </Text.Text>
-            )}
+            {groups.length > 1 && <Divider.Divider y />}
             {offered.map((k) => (
               <Select.Item
                 key={k.kind}
                 itemKey={k.kind}
-                size="small"
-                disabled={why != null || !isLoop(k.kind)}
-                tooltip={!isLoop(k.kind) ? FOLLOWS : why}
+                disabled={lock != null || !isLoop(k.kind)}
+                tooltip={!isLoop(k.kind) ? FOLLOWS : lock}
               >
                 {k.name}
               </Select.Item>
@@ -420,24 +382,16 @@ const MotionControl = (): ReactElement => {
       {moving != null && (
         <Input.Numeric
           aria-label={`${label} rate`}
-          size="small"
           value={moving.rate}
           onChange={(rate) => onChange({ ...moving, rate })}
-          disabled={why != null}
+          disabled={lock != null}
           showDragHandle={false}
           endContent="/s"
-          className={CSS.BE("schematic-inspector", "rate")}
         />
       )}
     </Flex.Box>
   );
 };
-
-export interface InspectorProps {
-  part: Spec.Target;
-  /** preview is the state and value that the canvas draws, from Spec.resolvePreview. */
-  preview: Spec.At;
-}
 
 const LEVEL_ISSUES: Record<
   Spec.LevelIssue,
@@ -455,164 +409,139 @@ const LEVEL_ISSUES: Record<
   },
 };
 
-const SELECT_PARENT_TOOLTIP = (
-  <Triggers.Text trigger={["Alt", "MouseLeft"]} level="small">
-    Select parent group
-  </Triggers.Text>
-);
-
-interface SelectParentProps {
-  part: schematic.symbol.Part;
-}
-
-const SelectParent = ({ part }: SelectParentProps): ReactElement => {
-  const { get, set } = Form.useContext();
-  const drawing = Form.useFieldValue(path.data.drawing);
-  const group = Spec.parentGroup({ drawing }, part.selectors);
-  const handleClick = () => {
-    if (group == null) return;
-    const { markup } = drawing;
-    const named = Schematic.Node.Region.name(
-      markup,
-      group.ownerDocument.documentElement,
-      group,
-    );
-    if (named.markup !== markup) set(path.data.drawing.markup, named.markup);
-    set(
-      path.data.parts,
-      Spec.toggleSelector(get(path.data).value, part.key, named.selector),
-    );
-  };
-  return (
-    <Button.Button
-      size="small"
-      variant="outlined"
-      tooltip={
-        group == null
-          ? "The shapes of this part sit in no group"
-          : SELECT_PARENT_TOOLTIP
-      }
-      disabled={group == null}
-      onClick={handleClick}
-    >
-      Select parent group
-    </Button.Button>
-  );
-};
-
 const SCALE_BOUNDS: bounds.Bounds = { lower: 5, upper: 1000 };
 
 // SizeFields edit the size of a new node, and whether its strokes scale with it.
 const SizeFields = (): ReactElement => (
   <>
-    <Form.Field<number> path={path.data.scale} showLabel={false} padHelpText={false}>
+    <Form.Field<number> path={path.data.scale} label="Scale" padHelpText={false}>
       {({ value, onChange }) => (
-        <Flex.Box x align="center" justify="between">
-          <Text.Text level="small" gap="small">
-            <Icon.Expand />
-            Scale
-          </Text.Text>
-          <Input.Numeric
-            size="small"
-            aria-label="Scale"
-            value={Math.round(value * 100)}
-            onChange={(v) => onChange(v / 100)}
-            bounds={SCALE_BOUNDS}
-            dragScale={0.5}
-            endContent="%"
-            tooltip="The scale of a new node"
-            className={CSS.BE("schematic-inspector", "rate")}
-          />
-        </Flex.Box>
+        <Input.Numeric
+          aria-label="Scale"
+          value={Math.round(value * 100)}
+          onChange={(v) => onChange(v / 100)}
+          bounds={SCALE_BOUNDS}
+          dragScale={0.5}
+          endContent="%"
+          tooltip="The scale of a new node"
+        />
       )}
     </Form.Field>
-    <Form.Field<boolean>
+    <Form.CheckboxField
       path={path.data.strokeScaled}
-      showLabel={false}
+      label="Scale stroke"
       padHelpText={false}
-    >
-      {({ value, onChange }) => (
-        <Flex.Box x align="center" justify="between">
-          <Text.Text level="small" gap="small">
-            <Icon.StrokeWidth />
-            Scale stroke
-          </Text.Text>
-          <Input.Checkbox
-            aria-label="Scale stroke"
-            value={value}
-            onChange={onChange}
-            tooltip="Strokes grow and shrink with the node"
-          />
-        </Flex.Box>
-      )}
-    </Form.Field>
+      inputProps={{ tooltip: "Strokes grow and shrink with the node" }}
+    />
   </>
 );
 
-/** Inspector edits the looks of one part, or of the whole drawing. */
-export const Inspector = ({ part: key, preview }: InspectorProps): ReactElement => {
+// countShapes returns how many shapes in markup the selectors reach. A group counts as
+// each shape inside it.
+const countShapes = (markup: string, selectors: string[]): number => {
+  const drawing = new DOMParser().parseFromString(
+    markup,
+    "image/svg+xml",
+  ).documentElement;
+  return new Set(Schematic.Node.Region.graphics(drawing, selectors)).size;
+};
+
+export interface InspectorProps {
+  part: Spec.Target;
+  scope: Scope;
+  onScopeChange: (scope: Scope) => void;
+  actions: Actions;
+  onAddCommand: () => void;
+}
+
+/** Inspector edits the looks and click of one part, or of the whole drawing. */
+export const Inspector = ({
+  part: key,
+  scope,
+  onScopeChange,
+  actions,
+  onAddCommand,
+}: InspectorProps): ReactElement => {
   const parts = Form.useFieldValue(path.data.parts);
   const drawing = Form.useFieldValue(path.data.drawing);
   const looks = Form.useFieldValue(path.data.looks);
-  const values = useValues(preview.state);
+  const values = useValues(scope.state);
   const part = parts.find((p) => p.key === key);
+  const picked = values.list.find((v) => v.value === scope.value);
   const drawn =
     part == null
       ? undefined
       : Schematic.Node.Region.paint(drawing.markup, part.selectors);
   const issue =
-    FLAGS.symbolMotion && part != null
-      ? Spec.levelIssues({ drawing, parts, looks }).get(part.key)
-      : undefined;
+    part == null
+      ? undefined
+      : Spec.levelIssues({ drawing, parts, looks }).get(part.key);
+  const shapes =
+    part == null
+      ? "Every shape"
+      : pluralize("shape", countShapes(drawing.markup, part.selectors), true);
   return (
-    <InspectorContext
-      value={{
-        part: part?.key,
-        preview,
-        values,
-      }}
-    >
-      <Flex.Box y gap="medium" className={CSS.B("schematic-inspector")}>
-        <Flex.Box y gap={0}>
-          <Text.Text level="h5">{part?.name ?? "Whole drawing"}</Text.Text>
-          <Text.Text level="small" color={9}>
-            {part == null
-              ? "Looks here reach every shape. Click a shape to select its part or add one."
-              : "Click shapes in the drawing to add or remove them."}
-          </Text.Text>
-        </Flex.Box>
-        {part != null && <SelectParent part={part} />}
-        <Divider.Divider x />
-        <Property field="fill" label="Fill" icon={<Icon.FillColor />}>
-          <PaintControl drawingColor={drawn?.fill} />
-        </Property>
-        <Property field="stroke" label="Stroke" icon={<Icon.StrokeColor />}>
-          <PaintControl drawingColor={drawn?.stroke} />
-        </Property>
-        <Divider.Divider x />
-        <Property field="hidden" label="Visible" icon={<Icon.Visible />}>
-          <VisibleControl />
-        </Property>
-        {FLAGS.symbolMotion && (
-          <>
-            <Property field="blink" label="Blink" icon={<Icon.Dot />}>
+    <InspectorContext value={{ part: part?.key, scope, values, onScopeChange }}>
+      <Pane.Pane>
+        {part == null ? (
+          <Pane.NameHeader
+            path={path.name}
+            placeholder="Symbol name"
+            detail={`Whole drawing · ${shapes}`}
+          />
+        ) : (
+          <Pane.NameHeader
+            path={path.data.parts[part.key].name}
+            placeholder="Part name"
+            detail={shapes}
+            actions={<PartMenu part={part.key} actions={actions} />}
+          />
+        )}
+        <Pane.Body>
+          <Form.Section
+            title="Look"
+            actions={
+              picked != null && (
+                <Badge.Badge>
+                  <Flex.Box el="span" x align="center" gap="small">
+                    <Enumeration.Colors
+                      entries={values.entries.filter((e) => e.value === picked.value)}
+                    />
+                    {picked.name}
+                  </Flex.Box>
+                </Badge.Badge>
+              )
+            }
+          >
+            <Row field="fill" label="Fill">
+              <PaintControl drawingColor={drawn?.fill} />
+            </Row>
+            <Row field="stroke" label="Stroke">
+              <PaintControl drawingColor={drawn?.stroke} />
+            </Row>
+            <Row field="hidden" label="Visible">
+              <VisibleControl />
+            </Row>
+            <Row field="blink" label="Blink">
               <BlinkControl />
-            </Property>
-            <Property field="motion" label="Motion" icon={<Icon.Rotate />} wide>
+            </Row>
+            <Row field="motion" label="Motion">
               <MotionControl />
-            </Property>
+            </Row>
             {issue != null && (
               <Status.Summary level="small" variant="error" {...LEVEL_ISSUES[issue]} />
             )}
-          </>
-        )}
-        {part == null && (
-          <>
-            <Divider.Divider x />
-            <SizeFields />
-          </>
-        )}
-      </Flex.Box>
+          </Form.Section>
+          <Form.Section title="Click">
+            <ClickFields part={part?.key} onAddCommand={onAddCommand} />
+          </Form.Section>
+          {part == null && (
+            <Form.Section title="Node">
+              <SizeFields />
+            </Form.Section>
+          )}
+        </Pane.Body>
+      </Pane.Pane>
     </InspectorContext>
   );
 };

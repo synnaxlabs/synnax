@@ -104,37 +104,44 @@ namespace line {
 x::errors::Error apply(const synnax::serial::Properties &props, Settings &settings) {
     if (auto err = check(props)) return err;
     const bool five = props.data_bits == 5;
-    if (props.stop_bits == synnax::serial::STOP_BITS_ONE_AND_HALF && !five)
+    if (props.stop_bits == synnax::serial::port::STOP_BITS_ONE_AND_HALF && !five)
         return {transport::CONFIG_ERROR, "Windows needs 5 data bits for 1.5 stop bits"};
-    if (props.stop_bits == synnax::serial::STOP_BITS_TWO && five)
+    if (props.stop_bits == synnax::serial::port::STOP_BITS_TWO && five)
         return {
             transport::CONFIG_ERROR,
             "Windows does not support 2 stop bits with 5 data bits"
         };
+    // Windows keeps a port's settings after another program closes it. fNull drops
+    // each 0x00 byte, fErrorChar replaces each byte with a parity error, and
+    // fAbortOnError fails every read after a line error.
+    settings.fBinary = TRUE;
+    settings.fNull = FALSE;
+    settings.fErrorChar = FALSE;
+    settings.fAbortOnError = FALSE;
     settings.BaudRate = props.baud_rate;
     settings.ByteSize = props.data_bits;
     const auto &parity = props.parity;
-    settings.fParity = parity != synnax::serial::PARITY_NONE_;
-    if (parity == synnax::serial::PARITY_NONE_) settings.Parity = NOPARITY;
-    if (parity == synnax::serial::PARITY_EVEN_) settings.Parity = EVENPARITY;
-    if (parity == synnax::serial::PARITY_ODD_) settings.Parity = ODDPARITY;
-    if (parity == synnax::serial::PARITY_MARK_) settings.Parity = MARKPARITY;
-    if (parity == synnax::serial::PARITY_SPACE_) settings.Parity = SPACEPARITY;
-    if (props.stop_bits == synnax::serial::STOP_BITS_ONE)
+    settings.fParity = parity != synnax::serial::port::PARITY_NONE_;
+    if (parity == synnax::serial::port::PARITY_NONE_) settings.Parity = NOPARITY;
+    if (parity == synnax::serial::port::PARITY_EVEN_) settings.Parity = EVENPARITY;
+    if (parity == synnax::serial::port::PARITY_ODD_) settings.Parity = ODDPARITY;
+    if (parity == synnax::serial::port::PARITY_MARK_) settings.Parity = MARKPARITY;
+    if (parity == synnax::serial::port::PARITY_SPACE_) settings.Parity = SPACEPARITY;
+    if (props.stop_bits == synnax::serial::port::STOP_BITS_ONE)
         settings.StopBits = ONESTOPBIT;
-    if (props.stop_bits == synnax::serial::STOP_BITS_ONE_AND_HALF)
+    if (props.stop_bits == synnax::serial::port::STOP_BITS_ONE_AND_HALF)
         settings.StopBits = ONE5STOPBITS;
-    if (props.stop_bits == synnax::serial::STOP_BITS_TWO)
+    if (props.stop_bits == synnax::serial::port::STOP_BITS_TWO)
         settings.StopBits = TWOSTOPBITS;
     const auto &flow = props.flow_control;
     settings.fOutxDsrFlow = FALSE;
     settings.fDsrSensitivity = FALSE;
     settings.fDtrControl = DTR_CONTROL_ENABLE;
     settings.fTXContinueOnXoff = TRUE;
-    settings.fOutX = flow == synnax::serial::FLOW_CONTROL_SOFTWARE;
-    settings.fInX = flow == synnax::serial::FLOW_CONTROL_SOFTWARE;
-    settings.fOutxCtsFlow = flow == synnax::serial::FLOW_CONTROL_HARDWARE;
-    settings.fRtsControl = flow == synnax::serial::FLOW_CONTROL_HARDWARE
+    settings.fOutX = flow == synnax::serial::port::FLOW_CONTROL_SOFTWARE;
+    settings.fInX = flow == synnax::serial::port::FLOW_CONTROL_SOFTWARE;
+    settings.fOutxCtsFlow = flow == synnax::serial::port::FLOW_CONTROL_HARDWARE;
+    settings.fRtsControl = flow == synnax::serial::port::FLOW_CONTROL_HARDWARE
                              ? RTS_CONTROL_HANDSHAKE
                              : RTS_CONTROL_ENABLE;
     return x::errors::NIL;

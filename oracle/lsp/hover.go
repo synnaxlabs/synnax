@@ -59,7 +59,10 @@ var hoverDocs = map[string]string{
 		"`required`, `skip`, `min_length`, `max_length`, `max_bytes`, `min`, " +
 		"`gt`, `max`, `multiple_of`, `pattern`, `finite`, `unique`",
 	"@filter": "**@filter**\n\nRetrieve requests can filter on this field.",
-	"@search": "**@search**\n\nRetrieve requests can search the text of this field.",
+	"@search": "**@search**\n\nRetrieve requests can search the text of this field." +
+		"\n\nExpressions: `secondary` (its matches rank below the other @search fields)",
+	"@request": "**@request**\n\nAdds a retrieve option to a filter's request: a " +
+		"bool that is false by default.\n\nUse `@request <name> \"<doc>\"`.",
 	"@response": "**@response**\n\nSets the record type of a filter's retrieve " +
 		"response.\n\nUse `@response type <Type>`.",
 	"@include": "**@include**\n\nRetrieve requests can ask the Core to fill this " +
@@ -67,9 +70,10 @@ var hoverDocs = map[string]string{
 	"@index": "**@index**\n\nIndex configuration for the field.\n\n" +
 		"Expressions: `lookup`, `sorted`, `unique`",
 	"@ref": "**@ref**\n\nThe field holds the keys of other resources.\n\n" +
-		"Expressions: `on_delete cascade|restrict|detach|inline` (required), " +
+		"Expressions: `on_delete cascade|restrict|detach|inline|weak` (required), " +
 		"`kind place|use` (required), `types` (required for resource IDs), " +
-		"`unique`, `acyclic`",
+		"`unique`, `acyclic`, `direction read|write`. A `@ref` with only a " +
+		"`direction` sets it for the references below the field.",
 	"@resource": "**@resource**\n\nResource type.\n\nUse `@resource type \"name\"`.",
 	"@go": "**@go**\n\nGo output configuration.\n\nUse `output \"path\"` " +
 		"to set the output directory; `marshal` to generate a codec; " +
@@ -83,9 +87,12 @@ var hoverDocs = map[string]string{
 	"@cpp": "**@cpp**\n\nC++ output configuration.",
 	"@pb":  "**@pb**\n\nProtobuf output configuration.",
 
-	"required":   "**required**\n\nField must be set.",
-	"skip":       "**skip**\n\nSkip validation for this field.",
-	"min_length": "**min_length** *value*\n\nMinimum string length.",
+	"required": "**required**\n\nField must be set.",
+	"skip":     "**skip**\n\nSkip validation for this field.",
+	"min_length": "**min_length** *value*\n\nMinimum string length, or minimum " +
+		"number of items of a list.",
+	"increasing": "**increasing** *[field]*\n\nEach item of a list is greater than " +
+		"the item before it, compared by the named field of a struct item.",
 	"max_length": "**max_length** *value*\n\nMaximum string length.",
 	"max_bytes":  "**max_bytes** *value*\n\nMaximum UTF-8 byte length of a string.",
 	"multiple_of": "**multiple_of** *value*\n\nAn integer or a telem.TimeSpan must be " +

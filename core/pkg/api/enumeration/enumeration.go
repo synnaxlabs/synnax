@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package enumeration exposes enumerations to clients of the Core API. An enumeration
+// maps values to the names and colors of states.
 package enumeration
 
 import (
@@ -106,7 +108,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Enumerations))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -162,16 +164,22 @@ func (s *Service) RetrieveBuiltins(
 // is echoed on the broadcast so the sender recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[enumeration.Key, enumeration.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[enumeration.Action]
+
 // Dispatch applies the actions to the enumeration atomically. Subscribers to the
 // enumeration action signals receive them after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[enumeration.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 // ReplaceRequest names the enumeration to replace and the one that replaces it.

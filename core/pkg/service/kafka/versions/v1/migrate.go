@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v1 holds version 1 of the Kafka task config format, the current one. Its
+// migrations lift v0 read and write configs and stage their inline records and
+// channels.
 package v1
 
 import (

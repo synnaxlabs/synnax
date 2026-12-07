@@ -62,6 +62,9 @@ func newIndexes() indexes {
 					if v1.Color != nil {
 						switch v2 := v1.Color.Variant.(type) {
 						case color.NamedRef:
+							if targets == nil {
+								targets = make([]color.Key, 0, len(e.Entries))
+							}
 							targets = append(targets, v2.Key)
 						}
 					}
@@ -90,7 +93,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Enumeration, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Enumeration,
+				to map[color.Key]color.Key,
+			) error {
 				for i7 := range e.Entries {
 					if e.Entries[i7].Color != nil {
 						switch v8 := e.Entries[i7].Color.Variant.(type) {
@@ -102,6 +110,7 @@ func newIndexes() indexes {
 						}
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -169,7 +178,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then by key.
+// OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, Enumeration] {
 		return r.indexes.name.Ordered(dir)
@@ -289,8 +298,8 @@ func (r Retrieve) Entries(es *[]Enumeration) Retrieve {
 // Limit sets the maximum number of enumerations to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

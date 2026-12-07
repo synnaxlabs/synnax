@@ -190,6 +190,29 @@ var _ = Describe("Python Types Plugin", func() {
 					ToNotContain("field_validator")
 			})
 
+			It("Should take the operator input on a typed line of an operator", func() {
+				resp := MustGenerate(thing+`
+					Where filter Thing {
+						key
+						built_in filter.Bool
+					}
+				`, "thing", loader, typesPlugin)
+				ExpectContent(resp, "thing/types_gen.py").
+					ToContain("\"built_in\": filter.BoolInput},").
+					ToNotContain("field_validator")
+			})
+
+			It("Should pass the type argument of a typed operator line", func() {
+				resp := MustGenerate(thing+`
+					Where filter Thing {
+						key
+						owners filter.Set<uuid>
+					}
+				`, "thing", loader, typesPlugin)
+				ExpectContent(resp, "thing/types_gen.py").
+					ToContain("\"owners\": filter.SetInput[UUID]},")
+			})
+
 			It("Should read a typed list line from one value", func() {
 				resp := MustGenerate(thing+`
 					Where filter Thing {
@@ -474,6 +497,51 @@ var _ = Describe("Python Types Plugin", func() {
 			},
 		)
 
+		It("Should check a pattern with a Field constraint", func() {
+			source := `
+				@py output "out"
+
+				Device struct {
+					name string {
+						@validate pattern "^[a-z]+[.]d$"
+					}
+					tag string? {
+						@validate pattern "^t"
+					}
+				}
+			`
+			table, diag := Analyze(source, "device", loader)
+			Expect(diag.Ok()).To(BeTrue())
+			resp := MustSucceed(
+				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+			)
+			content := string(resp.Files[0].Content)
+			Expect(content).To(ContainSubstring(
+				`name: str = Field(pattern="^[a-z]+[.]d$")`,
+			))
+			Expect(content).To(ContainSubstring(`pattern="^t"`))
+		})
+
+		It("Should check the pattern of a field's type", func() {
+			source := `
+				@py output "out"
+
+				Host = string { @validate pattern "^[a-z]+$" }
+
+				Device struct {
+					host Host
+				}
+			`
+			table, diag := Analyze(source, "device", loader)
+			Expect(diag.Ok()).To(BeTrue())
+			resp := MustSucceed(
+				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+			)
+			Expect(string(resp.Files[0].Content)).To(ContainSubstring(
+				`pattern="^[a-z]+$"`,
+			))
+		})
+
 		It(
 			"Should apply validation rules with Field constraints",
 			func() {
@@ -613,6 +681,66 @@ var _ = Describe("Python Types Plugin", func() {
 			},
 		)
 
+		It("Should check a list length and increasing items", func() {
+			source := `
+				@py output "out"
+
+				Point struct {
+					x float64
+				}
+
+				Server struct {
+					points Point[] {
+						@validate min_length 2
+						@validate increasing x
+					}
+					coeffs float64[] {
+						@validate increasing
+					}
+				}
+			`
+			table, diag := Analyze(source, "server", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			resp := MustSucceed(
+				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+			)
+			content := string(resp.Files[0].Content)
+			Expect(content).To(ContainSubstring(
+				`points: Annotated[list[Point], ` +
+					`AfterValidator(validate.increasing("x"))] = Field(min_length=2)`,
+			))
+			Expect(content).To(ContainSubstring(
+				`coeffs: Annotated[list[float], AfterValidator(validate.increasing())]`,
+			))
+		})
+
+		It("Should check each unique rule of a list", func() {
+			source := `
+				@py output "out"
+
+				Read struct {
+					key     string
+					channel uint32
+				}
+
+				Server struct {
+					reads Read[] {
+						@validate unique channel
+						@validate unique key
+					}
+				}
+			`
+			table, diag := Analyze(source, "server", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			resp := MustSucceed(
+				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+			)
+			Expect(string(resp.Files[0].Content)).To(ContainSubstring(
+				`reads: Annotated[list[Read], AfterValidator(validate.unique("channel")), ` +
+					`AfterValidator(validate.unique("key"))]`,
+			))
+		})
+
 		It(
 			"Should apply an exclusive lower bound in place of the implied one",
 			func() {
@@ -711,6 +839,26 @@ var _ = Describe("Python Types Plugin", func() {
 			))
 			Expect(string(resp.Files[0].Content)).To(ContainSubstring(
 				`value: float = Field(allow_inf_nan=False)`,
+			))
+		})
+
+		It("Should bound a field typed by a defaulted type parameter", func() {
+			source := `
+				@py output "out"
+
+				Range struct<T extends numeric = float64> {
+					lower T {
+						@validate min 0
+					}
+				}
+			`
+			table, diag := Analyze(source, "range", loader)
+			Expect(diag.Ok()).To(BeTrue())
+			resp := MustSucceed(typesPlugin.Generate(
+				&plugin.Request{Resolutions: table},
+			))
+			Expect(string(resp.Files[0].Content)).To(ContainSubstring(
+				`lower: float = Field(ge=0, allow_inf_nan=False)`,
 			))
 		})
 
@@ -2534,7 +2682,7 @@ var _ = Describe("Python Types Plugin", func() {
 							arc_key arc.Key
 						}
 					`
-					custom := types.New(types.Options{FileNamePattern: "models.py"})
+					custom := types.New(types.Options{FilenamePattern: "models.py"})
 					resp := MustGenerate(source, "arc_task", loader, custom)
 					ExpectContent(resp, "arc/task/models.py").ToContain(
 						`from synnax.arc import models`,
@@ -2767,8 +2915,8 @@ var _ = Describe("Python Types Plugin", func() {
 			})
 		})
 
-		Context("schemas with the same file name", func() {
-			It("Should import types from a schema with the same file name", func() {
+		Context("schemas with the same filename", func() {
+			It("Should import types from a schema with the same filename", func() {
 				loader.Add("schemas/x/color", `
 					@py output "x/py/x/color"
 
@@ -4216,6 +4364,87 @@ var _ = Describe("Collection type aliases and maps", func() {
 			ExpectContent(resp, "types_gen.py").ToNotContain("model_rebuild()")
 		},
 	)
+})
+
+var _ = Describe("Python rule parity", func() {
+	var (
+		loader *MockFileLoader
+		p      *types.Plugin
+	)
+
+	BeforeEach(func() {
+		loader = NewMockFileLoader()
+		p = types.New(types.DefaultOptions())
+	})
+
+	Describe("Restated fields", func() {
+		const base = `
+			@py output "out"
+
+			Base struct {
+				rate float64 = 10 { @validate gt 0 }
+			}
+		`
+
+		It("Should keep the parent rules when a subclass changes the default", func() {
+			resp := MustGenerate(base+`
+				Child struct extends Base {
+					rate float64 = 50 { @validate max 100 }
+				}
+			`, "item", loader, p)
+			ExpectContent(resp, "types_gen.py").ToContain(
+				`rate: float = Field(default=50, gt=0, le=100, allow_inf_nan=False)`,
+			)
+		})
+
+		It("Should keep the parent rules when an inlined parent is restated", func() {
+			resp := MustGenerate(base+`
+				Child struct extends Base {
+					rate float64?
+				}
+			`, "item", loader, p)
+			ExpectContent(resp, "types_gen.py").ToContain(
+				`rate: float | None = Field(default=None, gt=0, allow_inf_nan=False)`,
+			)
+		})
+
+		It(
+			"Should keep the base rules when a union variant changes the default",
+			func() {
+				resp := MustGenerate(base+`
+				Choice union on type extends Base {
+					first {
+						rate float64 = 7
+					}
+				}
+			`, "item", loader, p)
+				ExpectContent(resp, "types_gen.py").ToContain(
+					`rate: float = Field(default=7, gt=0, allow_inf_nan=False)`,
+				)
+			},
+		)
+	})
+
+	It("Should check the rules of an aliased item type", func() {
+		resp := MustGenerate(`
+			@py output "out"
+
+			Pos = int32 { @validate min 1 }
+			Slug = string { @validate max_length 4 }
+			Ref = uuid { @validate required }
+
+			Item struct {
+				positions Pos[]
+				slugs     map<string, Slug>
+				refs      Ref[]
+			}
+		`, "item", loader, p)
+		ExpectContent(resp, "types_gen.py").ToContain(
+			`positions: list[Annotated[Pos, Field(ge=1, le=2147483647)]]`,
+			`slugs: dict[str, Annotated[Slug, Field(max_length=4)]]`,
+			`refs: list[Annotated[Ref, AfterValidator(validate.non_nil_uuid)]]`,
+		)
+	})
 })
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

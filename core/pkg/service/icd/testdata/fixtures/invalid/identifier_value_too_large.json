@@ -34,7 +34,10 @@
           "identifier": {
             "type": "field",
             "field": "00000000-0000-4000-8000-00000000000a",
-            "value": 256
+            "value": {
+              "type": "unsigned",
+              "value": "256"
+            }
           }
         }
       }

@@ -205,15 +205,15 @@ func (g *gain) DefaultGroups() {
 	}
 }
 
-func (gv *gain) Patch(c patch.Cursor) error {
+func (g *gain) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "factor":
-		return patch.Defaulted(&gv.Factor, c.Next(), func(def *gain) {
-			gv.Factor = def.Factor
+		return patch.Defaulted(&g.Factor, c.Next(), func(def *gain) {
+			g.Factor = def.Factor
 		})
 	case "upper":
-		return patch.Defaulted(&gv.Upper, c.Next(), func(def *gain) {
-			gv.Upper = def.Upper
+		return patch.Defaulted(&g.Upper, c.Next(), func(def *gain) {
+			g.Upper = def.Upper
 		})
 	default:
 		return c.UnknownField()

@@ -54,7 +54,7 @@ const beforeValidate = ({
   set(path.location, port);
 };
 
-const PARITY_NAMES: Record<serial.Parity, string> = {
+const PARITY_NAMES: Record<serial.port.Parity, string> = {
   none: "None",
   even: "Even",
   odd: "Odd",
@@ -62,45 +62,45 @@ const PARITY_NAMES: Record<serial.Parity, string> = {
   space: "Space",
 };
 
-const FLOW_CONTROL_NAMES: Record<serial.FlowControl, string> = {
+const FLOW_CONTROL_NAMES: Record<serial.port.FlowControl, string> = {
   none: "None",
   hardware: "RTS/CTS",
   software: "XON/XOFF",
 };
 
-const ParityField = Form.buildSelectField<serial.Parity>({
+const ParityField = Form.buildSelectField<serial.port.Parity>({
   fieldProps: { label: "Parity", padHelpText: false },
   inputProps: {
     resourceName: "parity",
     allowNone: false,
-    children: serial.PARITYS.map((parity) => (
-      <Select.Item<serial.Parity> key={parity} itemKey={parity}>
+    children: serial.port.PARITYS.map((parity) => (
+      <Select.Item<serial.port.Parity> key={parity} itemKey={parity}>
         {PARITY_NAMES[parity]}
       </Select.Item>
     )),
   },
 });
 
-const StopBitsField = Form.buildSelectField<serial.StopBits>({
+const StopBitsField = Form.buildSelectField<serial.port.StopBits>({
   fieldProps: { label: "Stop bits", padHelpText: false },
   inputProps: {
     resourceName: "stop bits",
     allowNone: false,
-    children: serial.STOP_BITS.map((bits) => (
-      <Select.Item<serial.StopBits> key={bits} itemKey={bits}>
+    children: serial.port.STOP_BITS.map((bits) => (
+      <Select.Item<serial.port.StopBits> key={bits} itemKey={bits}>
         {bits}
       </Select.Item>
     )),
   },
 });
 
-const FlowControlField = Form.buildSelectField<serial.FlowControl>({
+const FlowControlField = Form.buildSelectField<serial.port.FlowControl>({
   fieldProps: { label: "Flow control", padHelpText: false },
   inputProps: {
     resourceName: "flow control",
     allowNone: false,
-    children: serial.FLOW_CONTROLS.map((flow) => (
-      <Select.Item<serial.FlowControl> key={flow} itemKey={flow}>
+    children: serial.port.FLOW_CONTROLS.map((flow) => (
+      <Select.Item<serial.port.FlowControl> key={flow} itemKey={flow}>
         {FLOW_CONTROL_NAMES[flow]}
       </Select.Item>
     )),

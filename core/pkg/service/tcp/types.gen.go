@@ -12,6 +12,8 @@
 package tcp
 
 import (
+	"github.com/synnaxlabs/synnax/pkg/service/bus"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp/versions"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -30,6 +32,14 @@ type Properties struct {
 	Host string `json:"host" msgpack:"host"`
 	// Port is the TCP port of the server.
 	Port uint16 `json:"port" msgpack:"port"`
+	// Read holds the channels that deploying read tasks made for each message, keyed by
+	// the key of the read entry and the key of the message joined as <entry>#<message>.
+	// The next deploy reuses them.
+	Read map[string]bus.ReadChannels `json:"read" msgpack:"read"`
+	// Write holds the command channel that deploying write tasks made for each bound
+	// field, keyed by the key of the write target and the key of the field joined as
+	// <target>#<field>. The next deploy reuses them.
+	Write map[string]channel.Key `json:"write" msgpack:"write"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

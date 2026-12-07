@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -109,6 +110,27 @@ var _ = Describe("Unique names", Ordered, func() {
 		Expect(ok).To(BeTrue())
 		Expect(pathErr.Path).To(Equal([]string{"1", "name"}))
 	})
+
+	It("Should refuse two new channels of one name in two folders before any key",
+		func(ctx SpecContext) {
+			first := virtual(UniqueChannelName())
+			Expect(create(ctx, &first)).To(Succeed())
+			name := UniqueChannelName()
+			inFolder := virtual(name)
+			inFolder.Group = &folder.Key
+			chs := []channel.Channel{inFolder, virtual(name)}
+			err := db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).CreateMany(ctx, &chs)
+			})
+			Expect(err).To(MatchError(ContainSubstring(
+				fmt.Sprintf("duplicate channel name '%s' in request", name),
+			)))
+			pathErr := MustBeOk(errors.AsType[validate.PathError](err))
+			Expect(pathErr.Path).To(Equal([]string{"1", "name"}))
+			next := virtual(UniqueChannelName())
+			Expect(create(ctx, &next)).To(Succeed())
+			Expect(next.LocalKey).To(Equal(first.LocalKey + 1))
+		})
 
 	It("Should use no channel key on a create into a taken name", func(
 		ctx SpecContext,
@@ -246,4 +268,52 @@ var _ = Describe("Unique names", Ordered, func() {
 			ContainSubstring("channel with name 'dup_flag' already exists"),
 		))
 	})
+})
+
+var _ = Describe("Name normalization", func() {
+	const decomposed, composed = "cafe\u0301", "caf\u00e9"
+	byName := func(f filter.String) channel.Where { return channel.Where{Name: &f} }
+	DescribeTable("NormalizeWhere",
+		func(in, expected channel.Where) {
+			Expect(channel.NormalizeWhere(in)).To(Equal(expected))
+		},
+		Entry(
+			"a contains match",
+			byName(filter.String{Contains: new(decomposed)}),
+			byName(filter.String{Contains: new(composed)}),
+		),
+		Entry(
+			"a starts-with match",
+			byName(filter.String{StartsWith: new(decomposed)}),
+			byName(filter.String{StartsWith: new(composed)}),
+		),
+		Entry(
+			"a regular expression, which stays as it is",
+			byName(filter.String{Regex: new(decomposed)}),
+			byName(filter.String{Regex: new(decomposed)}),
+		),
+		Entry(
+			"a name in an and",
+			channel.Where{
+				And: []channel.Where{byName(filter.String{Eq: new(decomposed)})},
+			},
+			channel.Where{
+				And: []channel.Where{byName(filter.String{Eq: new(composed)})},
+			},
+		),
+		Entry(
+			"a name in an or",
+			channel.Where{
+				Or: []channel.Where{byName(filter.String{Eq: new(decomposed)})},
+			},
+			channel.Where{
+				Or: []channel.Where{byName(filter.String{Eq: new(composed)})},
+			},
+		),
+		Entry(
+			"a name in a not",
+			channel.Where{Not: new(byName(filter.String{Eq: new(decomposed)}))},
+			channel.Where{Not: new(byName(filter.String{Eq: new(composed)}))},
+		),
+	)
 })

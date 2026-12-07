@@ -10,13 +10,23 @@
 import "@/code/Editor.css";
 
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import {
   computed,
   renderThemed,
   resolve,
   selectedByTripleClick,
 } from "@synnaxlabs/lyra/styletest";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactElement } from "react";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
 import { Code } from "@/code";
@@ -32,30 +42,58 @@ type MarkerCode = Code.Monaco.editor.IMarkerData["code"];
 // Monaco takes the opener of the first provider of the page, so every editor gets it.
 const openLink = vi.fn(async (_: string) => {});
 
-/** Renders a real editor and resolves once Monaco has created it. */
-const renderEditor = async (
+type Bindings = Record<string, string[]>;
+
+interface MountedEditor {
+  editor: Code.Monaco.editor.IStandaloneCodeEditor;
+  /** Renders the editor again under a shortcut provider with the bindings. */
+  rebind: (bindings: Bindings) => Promise<void>;
+}
+
+/**
+ * Renders a real editor, under a shortcut provider when bindings are given, and
+ * resolves once Monaco has created it.
+ */
+const mountEditor = async (
   props: Partial<Code.EditorProps> = {},
-): Promise<Code.Monaco.editor.IStandaloneCodeEditor> => {
+  bindings?: Bindings,
+): Promise<MountedEditor> => {
   let editor: Code.Monaco.editor.IStandaloneCodeEditor | undefined;
   const capture: Code.EditorExtension = (e) => {
     editor = e;
     return { dispose: () => {} };
   };
-  await renderThemed(
-    <Code.Provider openLink={openLink}>
-      <Code.Editor
-        language="plaintext"
-        initialValue={CODE}
-        extensions={[capture]}
-        style={{ width: 600, height: 300 }}
-        {...props}
-      />
-    </Code.Provider>,
-  );
+  // New extensions create a new editor, so every render passes the same ones.
+  const extensions = [capture];
+  const element = (b?: Bindings): ReactElement => {
+    const code = (
+      <Code.Provider openLink={openLink}>
+        <Code.Editor
+          language="plaintext"
+          initialValue={CODE}
+          extensions={extensions}
+          style={{ width: 600, height: 300 }}
+          {...props}
+        />
+      </Code.Provider>
+    );
+    return b == null ? (
+      code
+    ) : (
+      <Shortcut.Provider bindings={b}>{code}</Shortcut.Provider>
+    );
+  };
+  const { rerender } = await renderThemed(element(bindings));
   await expect.poll(() => editor, { timeout: MONACO_TIMEOUT }).toBeDefined();
   if (editor == null) throw new Error("editor was not created");
-  return editor;
+  return { editor, rebind: async (b) => await rerender(element(b)) };
 };
+
+/** Renders a real editor and resolves once Monaco has created it. */
+const renderEditor = async (
+  props: Partial<Code.EditorProps> = {},
+): Promise<Code.Monaco.editor.IStandaloneCodeEditor> =>
+  (await mountEditor(props)).editor;
 
 const codeLine = (): Element => {
   const line = document.querySelector(".monaco-editor .view-line > span");
@@ -122,15 +160,20 @@ const linkedCode = async (): Promise<MarkerCode> => {
   return { value: "W2000", target: Uri.parse("https://example.com/w2000") };
 };
 
-/** @returns the marker row of the hover that a real editor opens on a warning. */
-const hoverWarning = async (code?: MarkerCode): Promise<Element> => {
-  await renderWarning(code);
+/** @returns the marker row of the hover that opens on the code of a real editor. */
+const hoverCode = async (): Promise<Element> => {
   const text = () => document.querySelector(".monaco-editor .view-line > span");
   await expect.poll(text).not.toBeNull();
   await userEvent.hover(text() as Element);
   const row = () => document.querySelector(".monaco-hover .marker.hover-contents");
   await expect.poll(row, { timeout: 5000 }).not.toBeNull();
   return row() as Element;
+};
+
+/** @returns the marker row of the hover that a real editor opens on a warning. */
+const hoverWarning = async (code?: MarkerCode): Promise<Element> => {
+  await renderWarning(code);
+  return await hoverCode();
 };
 
 /** @returns the message of the "View Problem" widget of a warning that has a link. */
@@ -141,6 +184,55 @@ const viewProblem = async (): Promise<Element> => {
     document.querySelector(".marker-widget .descriptioncontainer .message");
   await expect.poll(message, { timeout: 5000 }).not.toBeNull();
   return message() as Element;
+};
+
+/** Gives each marker a quick fix of the title until the test finishes. */
+const registerQuickFix = async (title: string): Promise<void> => {
+  const monaco = await import("@codingame/monaco-vscode-editor-api");
+  const registration = monaco.languages.registerCodeActionProvider("plaintext", {
+    provideCodeActions: (_, __, { markers }) => ({
+      actions: [{ title, kind: "quickfix", diagnostics: markers, edit: { edits: [] } }],
+      dispose: () => {},
+    }),
+  });
+  onTestFinished(() => registration.dispose());
+};
+
+/** @returns the action of the name in the hover that a real editor opens on a fix. */
+const hoverAction = async (name: string): Promise<Element> => {
+  const action = () =>
+    Array.from(
+      document.querySelectorAll(".monaco-hover .status-bar .actions > div"),
+    ).find((e) => e.textContent.includes(name));
+  await expect.poll(action, { timeout: 5000 }).toBeDefined();
+  return action() as Element;
+};
+
+/** @returns the title of the fix that the quick fix menu of a real editor shows. */
+const quickFixTitle = async (title: string): Promise<Element> => {
+  const editor = await renderWarning();
+  await registerQuickFix(title);
+  // Monaco measures the row with its icon, so the icon font must load first.
+  await document.fonts.load("12px codicon");
+  editor.focus();
+  const shown = () =>
+    document.querySelector(".action-widget .monaco-list-row.action .title");
+  await expect
+    .poll(
+      () => {
+        if (shown() == null) editor.trigger("spec", "editor.action.quickFix", null);
+        return shown();
+      },
+      { timeout: 10_000, interval: 1000 },
+    )
+    .not.toBeNull();
+  // WebKit keeps the menu open after the editor unmounts, and the open menu takes
+  // Mod+Enter in the next editor.
+  onTestFinished(async () => {
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(shown).toBeNull();
+  });
+  return shown() as Element;
 };
 
 const expectColors = (row: Element, token: string): void => {
@@ -199,6 +291,113 @@ describe("Editor", () => {
     );
   });
 
+  describe("keys", () => {
+    // Monaco reads Mod as Cmd on macOS and as Ctrl elsewhere.
+    const MOD = navigator.userAgent.includes("Macintosh") ? "Meta" : "Control";
+
+    // Keys of the page around the editor. Monaco binds Mod+P and Mod+Shift+P to
+    // workbench commands.
+    const PAGE_BINDINGS: Bindings = { search: ["Mod+P"], commands: ["Mod+Shift+P"] };
+
+    /** @returns the key downs of the code that the window sees while keys are typed. */
+    const recordKeyDowns = async (
+      editor: Code.Monaco.editor.IStandaloneCodeEditor,
+      keys: string,
+      code: string,
+    ): Promise<KeyboardEvent[]> => {
+      editor.focus();
+      const seen: KeyboardEvent[] = [];
+      const record = (e: KeyboardEvent): void => {
+        if (e.code === code) seen.push(e);
+      };
+      window.addEventListener("keydown", record);
+      onTestFinished(() => window.removeEventListener("keydown", record));
+      await userEvent.keyboard(keys);
+      window.removeEventListener("keydown", record);
+      return seen;
+    };
+
+    const keyDowns = async (
+      keys: string,
+      code: string,
+      bindings: Bindings = PAGE_BINDINGS,
+    ): Promise<KeyboardEvent[]> => {
+      const { editor } = await mountEditor({}, bindings);
+      return await recordKeyDowns(editor, keys, code);
+    };
+
+    it.each([
+      ["p", "p", "KeyP"],
+      ["Shift+P", "{Shift>}p{/Shift}", "KeyP"],
+      ["s", "s", "KeyS"],
+      ["=", "=", "Equal"],
+    ])(
+      "should send Mod+%s to the window once",
+      async (_, keys, code) => {
+        expect(await keyDowns(`{${MOD}>}${keys}{/${MOD}}`, code)).toHaveLength(1);
+      },
+      MONACO_TIMEOUT,
+    );
+
+    it(
+      "should send the repeats of a held Mod+P to the window as repeats",
+      async () => {
+        const seen = await keyDowns(`{${MOD}>}{p>3}{/p}{/${MOD}}`, "KeyP");
+        expect(seen.map((e) => e.repeat)).toEqual([false, true, true]);
+      },
+      MONACO_TIMEOUT,
+    );
+
+    it(
+      "should send a key that a person changes to the window",
+      async () => {
+        const { editor, rebind } = await mountEditor({}, PAGE_BINDINGS);
+        await rebind({ search: ["Mod+Shift+O"] });
+        const changed = await recordKeyDowns(
+          editor,
+          `{${MOD}>}{Shift>}o{/Shift}{/${MOD}}`,
+          "KeyO",
+        );
+        expect(changed).toHaveLength(1);
+        const old = await recordKeyDowns(editor, `{${MOD}>}p{/${MOD}}`, "KeyP");
+        expect(old).toHaveLength(0);
+      },
+      MONACO_TIMEOUT,
+    );
+
+    it(
+      "should keep a page key that the editing of the editor binds",
+      async () => {
+        const seen = await keyDowns(`{${MOD}>}/{/${MOD}}`, "Slash", {
+          sheet: ["Mod+/"],
+        });
+        expect(seen).toHaveLength(0);
+      },
+      MONACO_TIMEOUT,
+    );
+
+    it(
+      "should keep a key the editor binds from the window",
+      async () => expect(await keyDowns("{Tab}", "Tab")).toHaveLength(0),
+      MONACO_TIMEOUT,
+    );
+
+    it(
+      "should give Mod+Enter to the page around the editor",
+      async () => {
+        const { editor } = await mountEditor({}, PAGE_BINDINGS);
+        const reached = vi.fn();
+        window.addEventListener("keydown", reached);
+        onTestFinished(() => window.removeEventListener("keydown", reached));
+        editor.focus();
+        await userEvent.keyboard(`{${MOD}>}{Enter}{/${MOD}}`);
+        expect(reached).toHaveBeenCalledWith(expect.objectContaining({ key: "Enter" }));
+        expect(editor.getValue()).toBe(CODE);
+      },
+      MONACO_TIMEOUT,
+    );
+  });
+
   describe("view problem", () => {
     it(
       "should show the linked code before the message",
@@ -250,6 +449,38 @@ describe("Editor", () => {
         await expect
           .poll(() => openLink)
           .toHaveBeenCalledExactlyOnceWith("https://example.com/w2000");
+      },
+      MONACO_TIMEOUT,
+    );
+  });
+
+  describe("hover actions", () => {
+    it(
+      "should show Quick Fix before View Problem",
+      async () => {
+        await renderWarning();
+        await registerQuickFix("Remove value");
+        await hoverCode();
+        const quickFix = await hoverAction("Quick Fix");
+        const viewProblem = await hoverAction("View Problem");
+        expect(quickFix.getBoundingClientRect().right).toBeLessThanOrEqual(
+          viewProblem.getBoundingClientRect().left,
+        );
+      },
+      MONACO_TIMEOUT,
+    );
+  });
+
+  describe("quick fix menu", () => {
+    it(
+      "should show a long title in full",
+      async () => {
+        const title = await quickFixTitle('Change to `"pressure is high" -> log`');
+        const text = document.createRange();
+        text.selectNodeContents(title);
+        expect(title.getBoundingClientRect().width).toBeGreaterThanOrEqual(
+          text.getBoundingClientRect().width,
+        );
       },
       MONACO_TIMEOUT,
     );

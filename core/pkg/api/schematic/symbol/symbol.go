@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package symbol exposes schematic symbols to clients of the Core API. Clients manage
+// custom symbols, retrieve the symbols that the Core ships, and import and export
+// symbol groups through it.
 package symbol
 
 import (
@@ -68,6 +71,9 @@ type (
 	CreateRequest struct {
 		// Symbols are the symbols to create. The Core mints a key for each.
 		Symbols []symbol.Symbol `json:"symbols"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
 	}
 	// CreateResponse carries the created symbols with their keys stamped.
 	CreateResponse struct {
@@ -83,10 +89,12 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	if err := s.internal.NewWriter(tx).CreateMany(ctx, &req.Symbols); err != nil {
+	if err := s.internal.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		CreateMany(ctx, &req.Symbols); err != nil {
 		return CreateResponse{}, err
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Symbols: req.Symbols}, nil
 }
 
 // DispatchRequest carries an action sequence to apply to a single symbol. DispatchKey
@@ -94,16 +102,22 @@ func (s *Service) Create(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[symbol.Key, symbol.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[symbol.Action]
+
 // Dispatch applies the action sequence to the target symbol atomically. Subscribers to
 // the symbol action signals receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[symbol.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -124,7 +138,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Symbols))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -200,7 +214,7 @@ type (
 		// only supported value.
 		Encoding string `json:"encoding"`
 	}
-	// ExportGroupResponse holds the bundle's contents keyed by file name. The HTTP
+	// ExportGroupResponse holds the bundle's contents keyed by filename. The HTTP
 	// transport encodes it as a zip archive.
 	ExportGroupResponse = zip.Files
 )
@@ -234,7 +248,7 @@ func (s *Service) ExportGroup(
 }
 
 type (
-	// ImportGroupRequest holds a bundle's contents keyed by file name. The HTTP
+	// ImportGroupRequest holds a bundle's contents keyed by filename. The HTTP
 	// transport decodes it from a zip archive.
 	ImportGroupRequest = zip.Files
 	// ImportGroupResponse carries the group the import created.

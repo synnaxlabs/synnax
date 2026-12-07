@@ -73,17 +73,37 @@ var _ = Describe("Parse", func() {
 				Kind:       resolution.ValueKindIdent,
 				IdentValue: "channel",
 			}}},
+			{Name: "unique", Values: []resolution.ExpressionValue{{
+				Kind:       resolution.ValueKindIdent,
+				IdentValue: "key",
+			}}},
 			{Name: "multiple_of", Values: []resolution.ExpressionValue{{
-				Kind:     resolution.ValueKindInt,
-				IntValue: 1_000_000_000,
-				Duration: "1s",
+				Kind:        resolution.ValueKindInt,
+				IntValue:    1_000_000_000,
+				UnitLiteral: "1s",
 			}}},
 		}}
 		rules := validation.Parse(domain)
 		Expect(*rules.MaxBytes).To(Equal(int64(4096)))
-		Expect(*rules.Unique).To(Equal("channel"))
+		Expect(rules.Unique).To(Equal([]string{"channel", "key"}))
 		Expect(rules.MultipleOf.Int).To(Equal(int64(1_000_000_000)))
 		Expect(rules.MultipleOf.IsInt).To(BeTrue())
+	})
+
+	It("should parse a bare and a keyed increasing expression", func() {
+		bare := validation.Parse(resolution.Domain{Expressions: []resolution.Expression{
+			{Name: "increasing"},
+		}})
+		Expect(*bare.Increasing).To(BeEmpty())
+		keyed := validation.Parse(
+			resolution.Domain{Expressions: []resolution.Expression{
+				{Name: "increasing", Values: []resolution.ExpressionValue{{
+					Kind:       resolution.ValueKindIdent,
+					IdentValue: "x",
+				}}},
+			}},
+		)
+		Expect(*keyed.Increasing).To(Equal("x"))
 	})
 
 	It("should parse min expression with int", func() {
@@ -249,6 +269,16 @@ var _ = Describe("NonEmpty", func() {
 		Entry("a required list", resolution.Field{Type: list, Domains: required}, true),
 		Entry("a list without a rule", resolution.Field{Type: list}, false),
 		Entry(
+			"a list with a positive min_length",
+			resolution.Field{Type: list, Domains: map[string]resolution.Domain{
+				"validate": {Expressions: []resolution.Expression{{
+					Name:   "min_length",
+					Values: []resolution.ExpressionValue{{IntValue: 2}},
+				}}},
+			}},
+			true,
+		),
+		Entry(
 			"an optional list",
 			resolution.Field{Type: list, Optional: true, Domains: required},
 			false,
@@ -379,6 +409,10 @@ var _ = Describe("IsEmpty", func() {
 			IdentValue: "channel",
 		}))).To(BeFalse())
 		Expect(validation.IsEmpty(parse("multiple_of", intValue(5)))).To(BeFalse())
+	})
+
+	It("should return false when only an increasing rule is set", func() {
+		Expect(validation.IsEmpty(&validation.Rules{Increasing: new("")})).To(BeFalse())
 	})
 
 	It("should return false when any field is set", func() {
@@ -516,15 +550,27 @@ var _ = Describe("Merge", func() {
 		Expect(*merged.MaxBytes).To(Equal(int64(4)))
 	})
 
-	It("should keep a unique key from either side", func() {
-		key := resolution.ExpressionValue{
-			Kind:       resolution.ValueKindIdent,
-			IdentValue: "channel",
+	It("should keep the unique keys of both sides once each", func() {
+		ident := func(name string) resolution.ExpressionValue {
+			return resolution.ExpressionValue{
+				Kind:       resolution.ValueKindIdent,
+				IdentValue: name,
+			}
 		}
-		Expect(*validation.Merge(parse("unique", key), &validation.Rules{}).Unique).
-			To(Equal("channel"))
-		Expect(*validation.Merge(&validation.Rules{}, parse("unique", key)).Unique).
-			To(Equal("channel"))
+		channel := parse("unique", ident("channel"))
+		key := parse("unique", ident("key"))
+		Expect(validation.Merge(channel, &validation.Rules{}).Unique).
+			To(Equal([]string{"channel"}))
+		Expect(validation.Merge(key, channel).Unique).
+			To(Equal([]string{"channel", "key"}))
+		Expect(validation.Merge(channel, channel).Unique).
+			To(Equal([]string{"channel"}))
+	})
+
+	It("should keep an increasing rule from either side", func() {
+		x := &validation.Rules{Increasing: new("x")}
+		Expect(*validation.Merge(&validation.Rules{}, x).Increasing).To(Equal("x"))
+		Expect(*validation.Merge(x, &validation.Rules{}).Increasing).To(Equal("x"))
 	})
 
 	It("should keep a multiple_of step from either side", func() {
@@ -639,5 +685,103 @@ var _ = Describe("Number", func() {
 	It("should compare an integer with a float", func() {
 		one := validation.Number{Int: 1, IsInt: true}
 		Expect(one.Compare(validation.Number{Float: 0.5})).To(Equal(1))
+	})
+})
+
+var _ = Describe("FieldMatches", func() {
+	pattern := resolution.ExpressionValue{
+		Kind:       resolution.ValueKindIdent,
+		IdentValue: "pattern",
+	}
+	str := func(v string) resolution.ExpressionValue {
+		return resolution.ExpressionValue{
+			Kind:        resolution.ValueKindString,
+			StringValue: v,
+		}
+	}
+	newTable := func() *resolution.Table {
+		GinkgoHelper()
+		table := resolution.NewTable()
+		Expect(table.Add(resolution.Type{
+			Name:          "Pointer",
+			QualifiedName: "Pointer",
+			Form: resolution.AliasForm{
+				Target: resolution.TypeRef{Name: "string"},
+			},
+			Domains: map[string]resolution.Domain{
+				"go": rule("validate", pattern, str("^/"), str("starts with /")),
+			},
+		})).To(Succeed())
+		Expect(table.Add(resolution.Type{
+			Name:          "Path",
+			QualifiedName: "Path",
+			Form: resolution.AliasForm{
+				Target: resolution.TypeRef{Name: "Pointer"},
+			},
+		})).To(Succeed())
+		return table
+	}
+
+	It("should read the rule of the field", func() {
+		field := resolution.Field{
+			Type: resolution.TypeRef{Name: "Pointer"},
+			Domains: map[string]resolution.Domain{
+				"go": rule("validate", pattern, str("^a")),
+			},
+		}
+		Expect(validation.FieldMatches(field, newTable(), "go")).To(Equal(
+			&validation.Match{Pattern: "^a"},
+		))
+	})
+
+	It("should read the rule of the type chain", func() {
+		field := resolution.Field{Type: resolution.TypeRef{Name: "Path"}}
+		Expect(validation.FieldMatches(field, newTable(), "go")).To(Equal(
+			&validation.Match{Pattern: "^/", Message: "starts with /"},
+		))
+	})
+
+	It("should return nil when neither sets a rule", func() {
+		field := resolution.Field{Type: resolution.TypeRef{Name: "string"}}
+		Expect(validation.FieldMatches(field, newTable(), "go")).To(BeNil())
+	})
+
+	It("should only read the rule of the given language", func() {
+		field := resolution.Field{Type: resolution.TypeRef{Name: "Pointer"}}
+		Expect(validation.FieldMatches(field, newTable(), "ts")).To(BeNil())
+	})
+})
+
+var _ = Describe("TypeMatches", func() {
+	pattern := resolution.ExpressionValue{
+		Kind:       resolution.ValueKindIdent,
+		IdentValue: "pattern",
+	}
+	str := func(v string) resolution.ExpressionValue {
+		return resolution.ExpressionValue{
+			Kind:        resolution.ValueKindString,
+			StringValue: v,
+		}
+	}
+	withRule := func(lang, regex string) resolution.Type {
+		return resolution.Type{Domains: map[string]resolution.Domain{
+			lang: rule("validate", pattern, str(regex)),
+		}}
+	}
+
+	It("should return the first rule in the chain", func() {
+		chain := []resolution.Type{{}, withRule("go", "^a"), withRule("go", "^b")}
+		Expect(validation.TypeMatches(chain, "go")).To(Equal(
+			&validation.Match{Pattern: "^a"},
+		))
+	})
+
+	It("should return nil for an empty chain", func() {
+		Expect(validation.TypeMatches(nil, "go")).To(BeNil())
+	})
+
+	It("should only read the rule of the given language", func() {
+		chain := []resolution.Type{withRule("ts", "^a")}
+		Expect(validation.TypeMatches(chain, "go")).To(BeNil())
 	})
 })

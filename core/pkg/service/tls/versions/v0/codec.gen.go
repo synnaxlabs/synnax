@@ -93,3 +93,41 @@ func (tls *TLS) DecodeOrc(r *orc.Reader) error {
 	}
 	return nil
 }
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (t Transport) EncodeOrc(w *orc.Writer) error {
+	switch v := t.Variant.(type) {
+	case PlaintextTransport:
+		w.String("plaintext")
+	case TLSTransport:
+		w.String("tls")
+		if err := v.TLS.EncodeOrc(w); err != nil {
+			return err
+		}
+	default:
+		return errors.Newf("Transport: nil or unknown variant %T", t.Variant)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (t *Transport) DecodeOrc(r *orc.Reader) error {
+	tag, err := r.StringBytes()
+	if err != nil {
+		return err
+	}
+	switch string(tag) {
+	case "plaintext":
+		var v PlaintextTransport
+		t.Variant = v
+	case "tls":
+		var v TLSTransport
+		if err := v.TLS.DecodeOrc(r); err != nil {
+			return err
+		}
+		t.Variant = v
+	default:
+		return errors.Newf("Transport: unknown variant %q", tag)
+	}
+	return nil
+}

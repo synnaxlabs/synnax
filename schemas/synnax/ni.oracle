@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
-import "schemas/synnax/device"
 import "schemas/synnax/ni_device"
 import "schemas/synnax/task"
 import "schemas/x/spatial"
@@ -653,14 +652,15 @@ BaseAIChannel struct {
     }
     channel  channel.Key = 0 {
         @doc value     "is the Synnax channel that raw samples are written to."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
     port     uint16 = 0 {
         @doc value "is the physical port the channel reads from."
     }
-    device   device.Key = "" {
-        @doc value     "is the key of the device the channel belongs to."
+    device   ni_device.Key? {
+        @doc value     "is the key of the device the channel belongs to, if any."
         @ref kind      use
         @ref on_delete restrict
     }
@@ -1175,14 +1175,15 @@ BaseCIChannel struct {
     }
     channel  channel.Key = 0 {
         @doc value     "is the Synnax channel that raw samples are written to."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
     port     uint16 = 0 {
         @doc value "is the physical counter the channel uses."
     }
-    device   device.Key = "" {
-        @doc value     "is the key of the device the counter belongs to."
+    device   ni_device.Key? {
+        @doc value     "is the key of the device the counter belongs to, if any."
         @ref kind      use
         @ref on_delete restrict
     }
@@ -1203,17 +1204,14 @@ CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
             @doc value "selects the measurement method."
         }
         meas_time   telem.TimeSpan = 6us {
-            @doc value    "is the averaging window for high-frequency measurement."
-            @ts type      telem.NumericTimeSpan
-            @validate max 9007199254740991
-            @validate min 1
+            @doc value "is the averaging window for high-frequency measurement."
+            @ts type   telem.NumericTimeSpan
         }
         range       spatial.ClosedBounds = { lower = 2, upper = 100 } {
             @doc value "is the expected frequency range."
         }
         divisor     uint32 = 4 {
-            @doc value    "is the counter divisor for large-range measurement."
-            @validate min 1
+            @doc value "is the counter divisor for large-range measurement."
         }
         terminal    string = "" {
             @doc value "is the terminal the counter signal is wired to."
@@ -1248,17 +1246,14 @@ CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
             @doc value "selects the measurement method."
         }
         meas_time     telem.TimeSpan = 1ms {
-            @doc value    "is the averaging window for high-frequency measurement."
-            @ts type      telem.NumericTimeSpan
-            @validate max 9007199254740991
-            @validate min 1
+            @doc value "is the averaging window for high-frequency measurement."
+            @ts type   telem.NumericTimeSpan
         }
         range         spatial.ClosedBounds = { lower = 0.000001, upper = 0.1 } {
             @doc value "is the expected period range, in the selected units."
         }
         divisor       uint32 = 4 {
-            @doc value    "is the counter divisor for large-range measurement."
-            @validate min 1
+            @doc value "is the counter divisor for large-range measurement."
         }
         terminal      string = "" {
             @doc value "is the terminal the counter signal is wired to."
@@ -1347,8 +1342,7 @@ CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
             @doc value "selects the encoder decoding type."
         }
         pulses_per_rev uint32 = 24 {
-            @doc value    "is the number of encoder pulses per revolution."
-            @validate min 1
+            @doc value "is the number of encoder pulses per revolution."
         }
         terminal_a     string = "" {
             @doc value "is the terminal for encoder channel A."
@@ -1392,8 +1386,7 @@ CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
             @doc value "selects the encoder decoding type."
         }
         pulses_per_rev uint32 = 24 {
-            @doc value    "is the number of encoder pulses per revolution."
-            @validate min 1
+            @doc value "is the number of encoder pulses per revolution."
         }
         initial_angle  float64 = 0 {
             @doc value "is the angle the encoder starts at."
@@ -1456,6 +1449,11 @@ BaseAOChannel struct {
     port     uint16 = 0 {
         @doc value "is the physical port the channel writes to."
     }
+    device   ni_device.Key? {
+        @doc value     "is the key of the device the channel belongs to, if any."
+        @ref kind      use
+        @ref on_delete restrict
+    }
 
     @doc value  "carries the fields every NI analog output channel shares."
     @go marshal
@@ -1470,8 +1468,7 @@ AOChannel union on type ni_device.AOChannelType extends BaseAOChannel {
             @doc value "selects the waveform to generate."
         }
         frequency float64  {
-            @doc value   "is the waveform frequency, in Hertz."
-            @validate gt 0
+            @doc value "is the waveform frequency, in Hertz."
         }
         amplitude float64 = 0 {
             @doc value "is the waveform amplitude."
@@ -1508,15 +1505,20 @@ DIChannel struct {
     }
     channel  channel.Key = 0 {
         @doc value     "is the Synnax channel that raw samples are written to."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
     port     uint16 = 0 {
         @doc value "is the physical port the channel reads from."
     }
+    device   ni_device.Key? {
+        @doc value     "is the key of the device the channel belongs to, if any."
+        @ref kind      use
+        @ref on_delete restrict
+    }
     line     uint8 = 0 {
-        @doc value    "is the digital line within the port the channel reads from."
-        @validate max 31
+        @doc value "is the digital line within the port the channel reads from."
     }
 
     @doc value  "is a digital input channel the task acquires from."
@@ -1533,11 +1535,13 @@ DOChannel struct {
     }
     cmd_channel        channel.Key = 0 {
         @doc value     "is the Synnax channel commands are read from."
+        @ref direction read
         @ref kind      use
         @ref on_delete restrict
     }
     state_channel      channel.Key = 0 {
         @doc value     "is the Synnax channel the output state is written to."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -1550,9 +1554,13 @@ DOChannel struct {
     port               uint16 = 0 {
         @doc value "is the physical port the channel writes to."
     }
+    device             ni_device.Key? {
+        @doc value     "is the key of the device the channel belongs to, if any."
+        @ref kind      use
+        @ref on_delete restrict
+    }
     line               uint8 = 0 {
-        @doc value    "is the digital line within the port the channel writes to."
-        @validate max 31
+        @doc value "is the digital line within the port the channel writes to."
     }
 
     @doc value  "is a digital output channel the task drives."
@@ -1591,13 +1599,10 @@ CounterReadConfig struct extends task.ReadConfig {
     @retrieve references
 }
 
-WriteConfig struct extends task.WriteConfig {
-    state_rate telem.Rate = 10 {
-        @doc value   """
-            is the rate at which output state is reported to Synnax, in Hertz.
-        """
-        @ts type     "number"
-        @validate gt 0
+WriteConfig struct extends task.PersistConfig {
+    state_rate telem.Rate = 10Hz {
+        @doc value "is the rate at which output state is reported to Synnax, in Hertz."
+        @ts type   "number"
     }
 
     @doc value  "carries the configuration fields shared by NI write tasks."
@@ -1619,11 +1624,6 @@ AnalogWriteConfig struct extends WriteConfig {
 }
 
 DigitalReadConfig struct extends task.ReadConfig {
-    device   device.Key = "" {
-        @doc value     "is the key of the device the task acquires from."
-        @ref kind      use
-        @ref on_delete restrict
-    }
     channels DIChannel[] {
         @doc value "are the digital input channels the task acquires."
     }
@@ -1677,11 +1677,13 @@ AccelChargeSensitivityUnits enum {
 CommandedAOChannel struct {
     cmd_channel        channel.Key = 0 {
         @doc value     "is the Synnax channel commands are read from."
+        @ref direction read
         @ref kind      use
         @ref on_delete restrict
     }
     state_channel      channel.Key = 0 {
         @doc value     "is the Synnax channel the output state is written to."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }

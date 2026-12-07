@@ -12,20 +12,18 @@ package release
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
-	"aead.dev/minisign"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
+	"golang.org/x/crypto/blake2b"
 )
 
 // Config sets where Download gets release files and the keys that check them.
@@ -58,10 +56,10 @@ func (c Config) Validate() error {
 	v.NotEmptyString("url", c.URL)
 	v.NotEmptySlice("public_keys", c.PublicKeys)
 	for i, text := range c.PublicKeys {
-		var key minisign.PublicKey
+		_, err := parsePublicKey(text)
 		v.Ternary(
 			fmt.Sprintf("public_keys.%d", i),
-			key.UnmarshalText([]byte(text)) != nil,
+			err != nil,
 			"must be a minisign public key",
 		)
 	}
@@ -135,9 +133,9 @@ func Download(ctx context.Context, cfg Config, file File, dst string) (err error
 	if err = cfg.Validate(); err != nil {
 		return err
 	}
-	keys := make([]minisign.PublicKey, len(cfg.PublicKeys))
+	keys := make([]publicKey, len(cfg.PublicKeys))
 	for i, text := range cfg.PublicKeys {
-		if err = keys[i].UnmarshalText([]byte(text)); err != nil {
+		if keys[i], err = parsePublicKey(text); err != nil {
 			return err
 		}
 	}
@@ -151,11 +149,13 @@ func Download(ctx context.Context, cfg Config, file File, dst string) (err error
 	if err = errors.Combine(err, sigBody.Close()); err != nil {
 		return err
 	}
-	signature, err := base64.StdEncoding.DecodeString(
-		strings.TrimSpace(string(encoded)),
-	)
-	if err != nil || !names(signature, name) {
+	sig, err := decodeSignature(encoded)
+	if err != nil || !sig.names(name) {
 		return errors.Wrapf(ErrSignature, "%s", url)
+	}
+	hash, err := blake2b.New512(nil)
+	if err != nil {
+		return err
 	}
 	body, err := fetch(ctx, url, cfg.StallTimeout)
 	if err != nil {
@@ -175,28 +175,17 @@ func Download(ctx context.Context, cfg Config, file File, dst string) (err error
 			err = errors.Combine(err, os.Remove(dst))
 		}
 	}()
-	r := minisign.NewReader(body)
-	_, err = io.Copy(f, r)
+	_, err = io.Copy(f, io.TeeReader(body, hash))
 	if err = errors.Combine(err, f.Close()); err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(keys, func(key minisign.PublicKey) bool {
-		return r.Verify(key, signature)
+	sum := hash.Sum(nil)
+	if !slices.ContainsFunc(keys, func(key publicKey) bool {
+		return sig.verify(key, sum)
 	}) {
 		return errors.Wrapf(ErrSignature, "%s", url)
 	}
 	return nil
-}
-
-// names reports whether the trusted comment of signature names the file name, so a
-// signed file of another product, platform, or version fails. Verify authenticates the
-// comment.
-func names(signature []byte, name string) bool {
-	var s minisign.Signature
-	if s.UnmarshalText(signature) != nil {
-		return false
-	}
-	return slices.Contains(strings.Split(s.TrustedComment, "\t"), "file:"+name)
 }
 
 // fetch returns the body of url. The request fails when no data arrives for stall.

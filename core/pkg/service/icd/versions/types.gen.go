@@ -121,14 +121,14 @@ type TimestampDefaultType = v1.TimestampDefaultType
 const (
 	// ConstantTimestampDefaultType is one fixed timestamp.
 	ConstantTimestampDefaultType TimestampDefaultType = v1.ConstantTimestampDefaultType
-	// NowTimestampDefaultType is the time of each read or write.
+	// NowTimestampDefaultType is the time of each write. A read ignores it.
 	NowTimestampDefaultType TimestampDefaultType = v1.NowTimestampDefaultType
 )
 
 // ConstantTimestampDefault is one fixed timestamp.
 type ConstantTimestampDefault = v1.ConstantTimestampDefault
 
-// NowTimestampDefault is the time of each read or write.
+// NowTimestampDefault is the time of each write. A read ignores it.
 type NowTimestampDefault = v1.NowTimestampDefault
 
 // UUIDDefault is the default of a UUID field.
@@ -143,21 +143,21 @@ type UUIDDefaultType = v1.UUIDDefaultType
 const (
 	// ConstantUUIDDefaultType is one fixed UUID.
 	ConstantUUIDDefaultType UUIDDefaultType = v1.ConstantUUIDDefaultType
-	// RandomUUIDDefaultType is a new random UUID for each read or write.
+	// RandomUUIDDefaultType is a new random UUID for each write. A read ignores it.
 	RandomUUIDDefaultType UUIDDefaultType = v1.RandomUUIDDefaultType
 )
 
 // ConstantUUIDDefault is one fixed UUID.
 type ConstantUUIDDefault = v1.ConstantUUIDDefault
 
-// RandomUUIDDefault is a new random UUID for each read or write.
+// RandomUUIDDefault is a new random UUID for each write. A read ignores it.
 type RandomUUIDDefault = v1.RandomUUIDDefault
 
 // JSONBaseField carries the parts every JSON field shares.
 type JSONBaseField = v1.JSONBaseField
 
-// JSONField is a field read from a JSON document. With no default, a read needs its
-// value and a write needs a channel.
+// JSONField is a field read from a JSON document. With no default, or a now or random
+// default, a read needs its value. With no default, a write needs a channel.
 type JSONField = v1.JSONField
 
 // JSONFieldVariant is implemented by every JSONField variant.
@@ -401,14 +401,34 @@ type ValueWriteBinding = v1.ValueWriteBinding
 // WriteMessage sends one message of an ICD.
 type WriteMessage = v1.WriteMessage
 
-// Poll is a query that a read task sends at a fixed rate.
-type Poll = v1.Poll
-
-// ReadEntry reads the messages of one device on a serial port or a socket.
-type ReadEntry = v1.ReadEntry
-
-// WriteTarget sends one message to one device on a serial port or a socket.
-type WriteTarget = v1.WriteTarget
-
 // BinaryBaseField carries the parts every binary field shares.
 type BinaryBaseField = v1.BinaryBaseField
+
+// RawValue is a raw value of an integer binary field. It matches a decoded value that
+// is the same number, whatever its variant.
+type RawValue = v1.RawValue
+
+// RawValueVariant is implemented by every RawValue variant.
+type RawValueVariant = v1.RawValueVariant
+
+// RawValueType is the "type" value that selects a variant of RawValue.
+type RawValueType = v1.RawValueType
+
+const (
+	// IntegerRawValueType is a signed integer.
+	IntegerRawValueType RawValueType = v1.IntegerRawValueType
+	// UnsignedRawValueType is an unsigned integer.
+	UnsignedRawValueType RawValueType = v1.UnsignedRawValueType
+)
+
+// IntegerRawValue is a signed integer.
+type IntegerRawValue = v1.IntegerRawValue
+
+// UnsignedRawValue is an unsigned integer.
+type UnsignedRawValue = v1.UnsignedRawValue
+
+// Word maps one device word to one entry of an enumeration.
+type Word = v1.Word
+
+// States links a field to an enumeration and spells its entries for a device.
+type States = v1.States

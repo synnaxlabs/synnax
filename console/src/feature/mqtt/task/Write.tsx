@@ -16,12 +16,13 @@ import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
-import { deep, id, primitive, unique } from "@synnaxlabs/x";
+import { deep, id, payload, primitive, unique } from "@synnaxlabs/x";
 import {
   type Dispatch,
   type FC,
   type ReactElement,
   type SetStateAction,
+  useRef,
   useState,
 } from "react";
 
@@ -48,6 +49,7 @@ import {
   type SparkplugTag,
   type SparkplugWriteTarget,
   WRITE_SCHEMAS,
+  WRITE_TYPE,
   type WriteSchemas,
   type WriteTarget,
 } from "@/feature/mqtt/task/types";
@@ -72,10 +74,26 @@ const plainNaming = (
 ): ICD.Write.ChannelNaming => {
   const prefix = namePrefix(devName, topic);
   return {
-    key: (field) => `${topic}#${field.key}`,
+    address: topic,
     name: (field) => ICD.Write.commandName(prefix, field),
   };
 };
+
+/** @returns the plain targets of a task, keyed and named as deploying does. */
+const plainTargets = (
+  devName: string,
+  targets: WriteTarget[],
+): ICD.Write.CommandTarget[] =>
+  targets.flatMap((t) =>
+    t.type === "plain" ? [{ ...t, naming: plainNaming(devName, t) }] : [],
+  );
+
+/** Reads the plain targets of the other write tasks on a device. */
+const othersParams = (devName: string) => ({
+  config: WRITE_SCHEMAS.config,
+  targetsOf: ({ targets }: { targets: WriteTarget[] }) =>
+    plainTargets(devName, targets),
+});
 
 /** What the command channel of a tag needs from deploying. */
 const sparkplugCommand = (
@@ -153,8 +171,11 @@ const PlainTargetPane = ({
   const formats = ICD.useFormats();
   const target = PForm.useFieldValue(path);
   const message = ICD.useMessage(target.icd, target.message.message);
+  const pick = ICD.Write.usePick();
   const handleFormatChange = (icdKey: icd.Key, picked: icd.Message) =>
-    set(path, { ...target, icd: icdKey, message: ICD.Write.create(picked) });
+    pick(icdKey, picked, (sent) =>
+      set(path, { ...target, icd: icdKey, message: sent }),
+    );
   // A message that this form created and no other target sends follows its topic while
   // it keeps the name that the topic gave it.
   const follow = (topic: string) => {
@@ -187,7 +208,7 @@ const PlainTargetPane = ({
           path={path.topic}
           label="Topic"
           padHelpText={false}
-          inputProps={target.topic === "" ? EMPTY_TOPIC_INPUT_PROPS : TOPIC_INPUT_PROPS}
+          inputProps={TOPIC_INPUT_PROPS}
           onChange={handleTopicChange}
         />
         <QoSField path={path.qos} />
@@ -195,32 +216,23 @@ const PlainTargetPane = ({
       </PForm.Section>
       <PForm.Section
         title="Message"
-        actions={
-          <ICD.AddField
-            onClick={onAddField}
-            disabled={message?.payload.format !== "json"}
-          />
-        }
+        actions={<ICD.AddField onClick={onAddField} disabled={message == null} />}
       >
         <ICD.MessageFormatField
           icdKey={target.icd}
           message={target.message.message}
           onChange={handleFormatChange}
+          formats={payload.FORMATS}
           preview={isPreview}
         />
-        <ICD.MessageWarning
-          message={message}
-          missingDescription={ICD.Write.MISSING_DESCRIPTION}
-          jsonOnly
-        />
+        <ICD.MessageError message={message} written />
+        <ICD.Write.ChannelError path={path.message.bindings} message={message} />
       </PForm.Section>
     </PForm.Sections>
   );
 };
 
 const TOPIC_INPUT_PROPS = { placeholder: "plant/line1/valve/set" } as const;
-// A topic added by name has no topic yet, so its details open on the topic.
-const EMPTY_TOPIC_INPUT_PROPS = { ...TOPIC_INPUT_PROPS, autoFocus: true } as const;
 
 interface TargetPaneProps
   extends
@@ -262,22 +274,23 @@ const createSparkplugTarget = (tag?: SparkplugTag): SparkplugWriteTarget => {
   return { ...target, ...tagID, tagType: toSparkplugDataType(dataType) };
 };
 
-const createPlainTarget = (topic: string, { icd, message }: Format): PlainWriteTarget =>
-  mqtt.plainWriteTargetZ.parse({
-    type: "plain",
-    topic,
-    icd,
-    message: ICD.Write.create(message),
-  });
+const createPlainTarget = (
+  topic: string,
+  icdKey: icd.Key,
+  message: icd.WriteMessage,
+): PlainWriteTarget =>
+  mqtt.plainWriteTargetZ.parse({ type: "plain", topic, icd: icdKey, message });
 
 /** A topic to write, and the message format of its target. */
 interface Draft {
   type: "plain";
   topic: string;
-  /** The fields of the format that the task infers, when the dialog picked none. */
+  /** The fields that the topic sends, as the task infers them, with no format. */
   fields: icd.JSONField[];
   /** The message that the target sends, when the dialog picked one. */
   format: Format | null;
+  /** The held message that the target sends. Absent, it sends a new message. */
+  fit?: ICD.Reuse.HeldFit;
 }
 
 /** What the discovery dialog adds: topics to write and Sparkplug B tags. */
@@ -285,11 +298,17 @@ type Addition = Draft | SparkplugWriteTarget;
 
 const isDraft = (addition: Addition): addition is Draft => addition.type === "plain";
 
-const createDraft = (topic: string, leaves: Leaf[], format: Format | null): Draft => ({
+const createDraft = (
+  topic: string,
+  leaves: Leaf[],
+  format: Format | null,
+  fit?: ICD.Reuse.HeldFit,
+): Draft => ({
   type: "plain",
   topic,
   fields: format == null ? ICD.createFields(leaves) : [],
   format,
+  fit,
 });
 
 /** @returns the picked leaves of the shape that sets the format of a topic. */
@@ -307,9 +326,9 @@ const DISCOVER_KIND: Kind<Addition> = {
   noun: "target",
   whole: true,
   formatPickable: true,
-  create: ({ topics, tags, format }) => [
+  create: ({ topics, tags, format, held }) => [
     ...[...topics].map(([topic, pick]) =>
-      createDraft(topic, formatLeaves(pick), format),
+      createDraft(topic, formatLeaves(pick), format, held.get(topic)),
     ),
     ...[...tags.values()].map((t) => createSparkplugTarget(t)),
   ],
@@ -319,7 +338,7 @@ const DISCOVER_KIND: Kind<Addition> = {
 
 const heldEntry = (target: WriteTarget): HeldEntry =>
   target.type === "plain"
-    ? { type: "plain", topic: target.topic, messages: [] }
+    ? { type: "plain", topic: target.topic, icd: target.icd, messages: [] }
     : target;
 
 const useDiscoverModal = createDiscoverModal(DISCOVER_KIND);
@@ -359,15 +378,22 @@ const Targets = ({
   const list = PForm.useFieldListUtils(root.config.targets);
   const targets = PForm.useFieldValue(root.config.targets);
   const plain = targets.filter((t) => t.type === "plain");
+  const newMessageDisabledReason = ICD.useAddDisabledReason(plain);
   const discover = useDiscoverModal();
+  const treeRef = useRef<HTMLDivElement>(null);
   const commandChannelsOf = ICD.Write.useCommandChannels();
-  const specs = targets
-    .filter(({ disabled }) => !disabled)
-    .flatMap((t) =>
-      t.type === "plain"
-        ? commandChannelsOf(t, plainNaming(device.name, t))
-        : [sparkplugCommand(device.name, t)],
-    );
+  const others = ICD.Write.useOthers(device.key, othersParams(device.name));
+  // Deploying gives plain targets their channels before Sparkplug B targets.
+  const specs = [
+    ...commandChannelsOf(
+      plainTargets(device.name, targets),
+      device.properties.write,
+      others,
+    ),
+    ...targets.flatMap((t) =>
+      t.type === "sparkplug" && !t.disabled ? [sparkplugCommand(device.name, t)] : [],
+    ),
+  ];
   const plans = Task.useCommandChannelPlans(device.properties.write, specs);
   const messageOf = (target: WriteTarget): ICD.Write.TargetMessage | null => {
     if (target.type !== "plain") return null;
@@ -414,10 +440,25 @@ const Targets = ({
     const additions = await discover({
       device,
       entries: list.value().map(heldEntry),
+      // A topic with no picked format and no held message sends a new message.
+      addDisabledReason: (picked) =>
+        picked.some((a) => isDraft(a) && a.format == null && a.fit == null)
+          ? newMessageDisabledReason
+          : undefined,
+      formats,
+      home: ICD.mostRead(plain),
     });
     if (additions == null || additions.length === 0) return;
-    const inferred = additions.filter(isDraft).filter(({ format }) => format == null);
-    const made: Format[] = [];
+    const drafts = additions.filter(isDraft);
+    const writes = new Map<Draft, { icd: icd.Key; message: icd.WriteMessage }>();
+    // A picked format sends before any edit, so a failed send leaves nothing behind.
+    for (const d of drafts)
+      if (d.format != null)
+        writes.set(d, {
+          icd: d.format.icd,
+          message: await ICD.Write.send({ client, formats, ...d.format }),
+        });
+    const inferred = drafts.filter(({ format, fit }) => format == null && fit == null);
     if (inferred.length > 0) {
       const { icd: key, messages } = await ICD.Write.addMessages({
         client,
@@ -426,17 +467,28 @@ const Targets = ({
         name: device.name,
         messages: inferred.map(({ topic, fields }) => ({ name: topic, fields })),
       });
-      made.push(...messages.map((message) => ({ icd: key, message })));
+      inferred.forEach((d, i) =>
+        writes.set(d, { icd: key, message: ICD.Write.create(messages[i]) }),
+      );
       onCreate((prev) => [...prev, ...messages.map(({ key }) => key)]);
     }
-    const created = additions.map((a) =>
-      isDraft(a)
-        ? createPlainTarget(a.topic, a.format ?? made[inferred.indexOf(a)])
-        : a,
-    );
+    // One at a time, so each reuse of a message sees the edits of the last.
+    for (const d of drafts)
+      if (d.format == null && d.fit != null) {
+        const { fit, fields } = d;
+        const message = await ICD.Write.reuse({ client, formats, fit, fields });
+        writes.set(d, { icd: fit.icd, message });
+      }
+    const created = additions.map((a): PlainWriteTarget | SparkplugWriteTarget => {
+      if (!isDraft(a)) return a;
+      const write = writes.get(a);
+      if (write == null) throw new Error(`No write was made for ${a.topic}`);
+      return createPlainTarget(a.topic, write.icd, write.message);
+    });
     list.push(created);
     onSelect([created[0].key]);
     onExpand((prev) => unique.unique([...prev, ...ICD.Write.expandedOf(created)]));
+    treeRef.current?.focus();
   };
   // Adds run one at a time, so a second click cannot make a second ICD.
   const addExclusive = useExclusiveCallback(add);
@@ -449,6 +501,7 @@ const Targets = ({
       list={
         <Task.Views.TreeList
           {...tree}
+          ref={treeRef}
           onSelect={handleSelect}
           menu={contextMenu}
           emptyMessage="No targets"
@@ -469,9 +522,6 @@ const Targets = ({
           onClick={handleAdd}
         />
       )}
-      {plain.map(({ key, icd: icdKey }) => (
-        <ICD.Write.Suit key={key} icdKey={icdKey} path={plainPath(key).message} />
-      ))}
     </Task.Views.Panes>
   );
 };
@@ -516,6 +566,8 @@ const Form = PlatformDevice.wrapTaskForm({
 const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
+  _,
+  task,
 ) => {
   const dev = await client.devices.retrieve({
     key: config.device,
@@ -523,17 +575,18 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   });
   const before = deep.copy(dev.properties);
   try {
+    await ICD.Write.configureChannels(
+      client,
+      dev.properties.write,
+      plainTargets(dev.name, config.targets),
+      await ICD.Write.retrieveOthers(
+        client,
+        { type: WRITE_TYPE, task, device: dev.key },
+        othersParams(dev.name),
+      ),
+    );
     for (const target of config.targets) {
-      if (target.disabled) continue;
-      if (target.type === "plain") {
-        await ICD.Write.configureChannels(
-          client,
-          dev.properties.write,
-          target,
-          plainNaming(dev.name, target),
-        );
-        continue;
-      }
+      if (target.disabled || target.type !== "sparkplug") continue;
       target.channel = await Task.configureCommandChannel(
         client,
         dev.properties.write,
@@ -546,6 +599,13 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   return [config, dev.rack];
 };
 
+const useRedeployTooltip = () => {
+  const targets = PForm.useFieldValue(root.config.targets);
+  return ICD.useRedeployTooltip(
+    targets.flatMap((t) => (t.type === "plain" ? [t.icd] : [])),
+  );
+};
+
 export const Write = Task.wrapForm({
   Properties,
   Form,
@@ -553,4 +613,5 @@ export const Write = Task.wrapForm({
   deployConfigZ: deployWriteConfigZ,
   type: "mqtt_write",
   onConfigure,
+  useRedeployTooltip,
 });

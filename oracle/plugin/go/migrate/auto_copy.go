@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/schemadiff"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
+	gotypes "github.com/synnaxlabs/oracle/plugin/go/types"
 	"github.com/synnaxlabs/oracle/plugin/gomod"
 	"github.com/synnaxlabs/oracle/plugin/output"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
@@ -395,20 +396,83 @@ func (c *collector) ensureFunc(typ resolution.Type) {
 
 func (c *collector) structFunc(typ resolution.Type, sf resolution.StructForm) funcData {
 	newType, _ := c.newCounterpart(typ)
-	newSF, _ := newType.Form.(resolution.StructForm)
+	var newSF resolution.StructForm
+	if form, ok := newType.Form.(resolution.StructForm); ok {
+		newSF = form
+	}
 	// Substitute defaulted type params (e.g., V extends Variant = Variant) so
 	// fields referencing them resolve to concrete types. The types plugin
 	// performs the same substitution for the struct definition; matching it
 	// here keeps the migration's per-field classification aligned with the
 	// generated struct shape.
-	return decorateWithTypeParams(c.structFuncFromForms(
+	return decorateWithTypeParams(c.flatStructFunc(
 		naming.GetGoName(typ),
 		c.resolveTypeName(typ, c.oldTable),
 		c.resolveNewTypeName(typ),
-		"old",
 		substituteTypeParams(sf, nil),
 		substituteTypeParams(newSF, nil),
 	), sf.TypeParams)
+}
+
+// flatStructFunc builds the conversion from oldSF to newSF as structFuncFromForms
+// does, and first flattens the parents that the Go struct of either side does not
+// embed.
+func (c *collector) flatStructFunc(
+	goName, oldTypeName, newTypeName string,
+	oldSF, newSF resolution.StructForm,
+) funcData {
+	// When the new struct flattens a parent, each kept field copies through the old
+	// struct's promoted field, so both sides flatten.
+	oldForm, newForm := oldSF, newSF
+	oldFlat := !embedsParents(oldForm, c.oldTable)
+	if !embedsParents(newForm, c.newTable) {
+		newForm = flattenParents(newForm, c.newTable)
+		oldFlat = true
+	}
+	if oldFlat {
+		oldForm = flattenParents(oldForm, c.oldTable)
+	}
+	fn := c.structFuncFromForms(
+		goName, oldTypeName, newTypeName, "old", oldForm, newForm,
+	)
+	// A Go composite literal cannot set promoted fields, so a parent the new version
+	// embeds and the old version flattens needs a hand-written step.
+	if len(oldForm.Extends) == 0 && len(oldSF.Extends) > 0 {
+		flattened := make(set.Set[string], len(oldSF.Extends))
+		for _, ext := range oldSF.Extends {
+			if parent, ok := c.resolveRef(ext); ok {
+				flattened.Add(naming.GetGoName(parent))
+			}
+		}
+		for _, ext := range newForm.Extends {
+			parent, ok := ext.Resolve(c.newTable)
+			if ok && flattened.Contains(naming.GetGoName(parent)) {
+				c.addHandField(&fn, goName, "old", naming.GetGoName(parent))
+			}
+		}
+	}
+	return fn
+}
+
+// embedsParents reports whether the Go struct of form embeds each of its parents.
+func embedsParents(form resolution.StructForm, table *resolution.Table) bool {
+	return len(form.Extends) == 0 || gotypes.CanEmbed(form, table)
+}
+
+// flattenParents returns form with its inherited fields declared in place of its
+// parents.
+func flattenParents(
+	form resolution.StructForm,
+	table *resolution.Table,
+) resolution.StructForm {
+	if len(form.Extends) == 0 {
+		return form
+	}
+	flat := form
+	flat.Fields = resolution.UnifiedFields(resolution.Type{Form: form}, table)
+	flat.Extends = nil
+	flat.OmittedFields = nil
+	return flat
 }
 
 func (c *collector) aliasFunc(typ resolution.Type, form resolution.AliasForm) funcData {
@@ -430,11 +494,14 @@ func (c *collector) aliasFunc(typ resolution.Type, form resolution.AliasForm) fu
 	}
 	if sf, isStruct := targetResolved.Form.(resolution.StructForm); isStruct {
 		newTarget, _ := c.newCounterpart(targetResolved)
-		newSF, _ := newTarget.Form.(resolution.StructForm)
+		var newSF resolution.StructForm
+		if form, ok := newTarget.Form.(resolution.StructForm); ok {
+			newSF = form
+		}
 		oldSF := substituteTypeParams(sf, targetRef.TypeArgs)
 		return decorateWithTypeParams(
-			c.structFuncFromForms(
-				goName, oldName, newName, "old", oldSF, c.newAliasForm(typ, newSF),
+			c.flatStructFunc(
+				goName, oldName, newName, oldSF, c.newAliasForm(typ, newSF),
 			),
 			form.TypeParams,
 		)
@@ -594,7 +661,10 @@ func (c *collector) unionFunc(
 	}
 	c.imports[errorsImportPath] = importEntry{Path: errorsImportPath}
 	newType, _ := c.newCounterpart(typ)
-	newUF, _ := newType.Form.(resolution.UnionForm)
+	var newUF resolution.UnionForm
+	if form, ok := newType.Form.(resolution.UnionForm); ok {
+		newUF = form
+	}
 	oldPrefix := strings.TrimSuffix(oldName, goName)
 	newPrefix := strings.TrimSuffix(newName, goName)
 	for _, ov := range oldUF.Variants {
@@ -635,7 +705,10 @@ func variantForm(
 	if !ok {
 		return resolution.StructForm{}
 	}
-	pform, _ := payload.Form.(resolution.StructForm)
+	var pform resolution.StructForm
+	if form, ok := payload.Form.(resolution.StructForm); ok {
+		pform = form
+	}
 	inherited, declared := resolver.VariantBases(uf, v, "go", table)
 	defaultOnly := resolver.DefaultOnlyOverrides(inherited, pform.Fields, table)
 	fields := slices.Clone(declared)
@@ -923,8 +996,13 @@ func (c *collector) requireMovedFunc(oldT, newT resolution.Type) string {
 		return name
 	}
 	c.generated.Add(key)
-	oldSF, _ := oldT.Form.(resolution.StructForm)
-	newSF, _ := newT.Form.(resolution.StructForm)
+	var oldSF, newSF resolution.StructForm
+	if form, ok := oldT.Form.(resolution.StructForm); ok {
+		oldSF = form
+	}
+	if form, ok := newT.Form.(resolution.StructForm); ok {
+		newSF = form
+	}
 	c.funcs = append(c.funcs, c.structFuncFromForms(
 		goName,
 		oldName,

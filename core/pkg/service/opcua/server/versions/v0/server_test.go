@@ -32,8 +32,10 @@ var _ = Describe("Server", func() {
 			Rack:       1,
 			Name:       "PLC",
 			Connection: c,
-			Reads:      []v0.Read{{Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 2}},
-			Writes:     []v0.Write{{Node: "nsu=urn:plc;s=Valve", Channel: 3}},
+			Reads: []v0.Read{
+				{Key: "2", Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 2},
+			},
+			Writes: []v0.Write{{Key: "3", Node: "nsu=urn:plc;s=Valve", Channel: 3}},
 		}
 	}
 	secured := func() v0.SecuredChannel {
@@ -158,7 +160,7 @@ var _ = Describe("Server", func() {
 			func(s *v0.Server) {
 				s.Reads = append(
 					s.Reads,
-					v0.Read{Node: "nsu=urn:plc;s=Flow", Index: 1, Channel: 2},
+					v0.Read{Key: "2", Node: "nsu=urn:plc;s=Flow", Index: 1, Channel: 2},
 				)
 			},
 			"reads.1.channel: must be unique",
@@ -168,7 +170,7 @@ var _ = Describe("Server", func() {
 			func(s *v0.Server) {
 				s.Writes = append(
 					s.Writes,
-					v0.Write{Node: "nsu=urn:plc;s=Pump", Channel: 3},
+					v0.Write{Key: "3", Node: "nsu=urn:plc;s=Pump", Channel: 3},
 				)
 			},
 			"writes.1.channel: must be unique",

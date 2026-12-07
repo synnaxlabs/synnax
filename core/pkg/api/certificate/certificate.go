@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package certificate exposes certificates to clients of the Core API. Devices use
+// these certificates to secure their connections.
 package certificate
 
 import (
@@ -76,7 +78,7 @@ type (
 	Certificate = certificate.Certificate
 )
 
-// Input is a certificate to create or replace.
+// Input is a certificate to create.
 type Input struct {
 	// PrivateKeyFile is the name of the private key file of a file certificate, in the
 	// secrets folder of the rack.
@@ -94,7 +96,8 @@ type Input struct {
 	PrivateKeyPem string `json:"private_key_pem"`
 	// CertificatePath is the path of a file certificate on the computer that uses it.
 	CertificatePath string `json:"certificate_path"`
-	// Key selects the certificate to replace. A zero key creates a new certificate.
+	// Key is the key of the new certificate, and create fails when it exists. A zero
+	// key gives the certificate a new one.
 	Key Key `json:"key"`
 	// Rack is the rack that reads the files of a file certificate.
 	Rack rack.Key `json:"rack"`
@@ -129,34 +132,35 @@ func (in Input) certificate() (Certificate, error) {
 	return c, nil
 }
 
-// SetRequest holds the certificates to create or replace.
-type SetRequest struct {
-	// Certificates are the certificates to create or replace.
+// CreateRequest holds the certificates to create.
+type CreateRequest struct {
+	// Certificates are the certificates to create.
 	Certificates []Input `json:"certificates"`
 }
 
-// SetResponse holds the saved certificates.
-type SetResponse struct {
-	// Certificates are the saved certificates, with their keys.
+// CreateResponse holds the created certificates.
+type CreateResponse struct {
+	// Certificates are the created certificates, with their keys.
 	Certificates []Certificate `json:"certificates"`
 }
 
-// Set creates the certificates, or replaces those whose key exists. A private key is
-// saved as a secret that the certificate uses.
-func (s *Service) Set(
+// Create creates the certificates. A private key is saved as a secret that the
+// certificate uses. It returns a validation error when a certificate with one of the
+// keys exists.
+func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
-	req SetRequest,
-) (SetResponse, error) {
+	req CreateRequest,
+) (CreateResponse, error) {
 	w := s.internal.NewWriter(tx)
-	res := SetResponse{Certificates: make([]Certificate, len(req.Certificates))}
+	res := CreateResponse{Certificates: make([]Certificate, len(req.Certificates))}
 	for i, in := range req.Certificates {
 		c, err := in.certificate()
 		if err != nil {
-			return SetResponse{}, err
+			return CreateResponse{}, err
 		}
-		if err = w.Set(ctx, &c, []byte(in.PrivateKeyPem)); err != nil {
-			return SetResponse{}, err
+		if err = w.Create(ctx, &c, []byte(in.PrivateKeyPem)); err != nil {
+			return CreateResponse{}, err
 		}
 		res.Certificates[i] = c
 	}
@@ -181,7 +185,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Certificates))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -221,6 +225,10 @@ func (s *Service) fillUses(
 // so the sender recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[certificate.Key, certificate.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are the PEM changes that
+// the Core broadcasts in place of each replace.
+type DispatchResponse = actions.DispatchResponse[certificate.Action]
+
 // Dispatch applies the action sequence to the target certificate atomically.
 // Subscribers to the certificate action signals receive the sequence after the
 // transaction commits.
@@ -228,10 +236,12 @@ func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.Added(
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 // DeleteRequest selects the certificates to delete.
@@ -285,18 +295,8 @@ func (s *Service) Refresh(
 		Exec(ctx, tx); err != nil {
 		return struct{}{}, err
 	}
-	file, ok := c.Variant.(certificate.FileCertificate)
-	if !ok {
-		v := validate.New("refresh")
-		v.Ternaryf(
-			"key",
-			true,
-			"certificate %q is stored, so the Core reads its details",
-			c.Base().Name,
-		)
-		return struct{}{}, v.Error()
-	}
-	if file.Rack.ResourceID() != subject {
+	if file, ok := c.Variant.(certificate.FileCertificate); ok &&
+		file.Rack.ResourceID() != subject {
 		return struct{}{}, errors.Wrapf(
 			access.ErrDenied,
 			"certificate %q is read by %s, not %s",
@@ -305,7 +305,5 @@ func (s *Service) Refresh(
 			subject,
 		)
 	}
-	file.Details = &req.Details
-	c.Variant = file
-	return struct{}{}, s.internal.NewWriter(tx).Set(ctx, &c, nil)
+	return struct{}{}, s.internal.NewWriter(tx).Refresh(ctx, req.Key, req.Details)
 }

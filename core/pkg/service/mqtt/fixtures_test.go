@@ -247,7 +247,8 @@ func newTask(
 func boot(ctx context.Context, f driver.Factory, t task.Task) driver.Task {
 	GinkgoHelper()
 	configured := MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
-	DeferCleanup(func() { Expect(configured.Stop(false)).To(Succeed()) })
+	DeferCleanup(func() { Expect(configured.Stop()).To(Succeed()) })
+	StartRun(configured.Run)
 	return configured
 }
 
@@ -256,7 +257,8 @@ func boot(ctx context.Context, f driver.Factory, t task.Task) driver.Task {
 func configure(ctx context.Context, f driver.Factory, t task.Task) driver.Task {
 	GinkgoHelper()
 	configured := MustSucceed(f.ConfigureTask(ctx, t, "configure"))
-	DeferCleanup(func() { Expect(configured.Stop(false)).To(Succeed()) })
+	DeferCleanup(func() { Expect(configured.Stop()).To(Succeed()) })
+	StartRun(configured.Run)
 	return configured
 }
 
@@ -298,14 +300,22 @@ func answered(ctx context.Context, t task.Task, cmdKey string) task.Status {
 	return stat
 }
 
-// publishUntilDone publishes payload to topic every 10 ms until the spec ends.
+// publishUntilDone publishes payload to topic every 10 ms until the spec ends. It
+// starts once the broker has sent the first network client that subscribes its retained
+// messages, so that client hears them before any message published here.
 func publishUntilDone(b *testBroker, topic, payload string) {
 	GinkgoHelper()
+	b.watching.Store(true)
 	done := make(chan struct{})
 	stopped := make(chan struct{})
 	go func() {
 		defer GinkgoRecover()
 		defer close(stopped)
+		select {
+		case <-done:
+			return
+		case <-b.subscribed:
+		}
 		ticker := time.NewTicker(10 * time.Millisecond)
 		defer ticker.Stop()
 		for {
@@ -354,8 +364,9 @@ func stream(ctx context.Context, keys channel.Keys) testStreamer {
 	})
 	// A streamer misses the frames written before it connects.
 	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-		Keys:  channel.Keys{probe},
-		Start: telem.Now(),
+		Keys:           channel.Keys{probe},
+		Start:          telem.Now(),
+		ControlSubject: testSubject,
 	}))
 	Eventually(func(g Gomega) {
 		g.Expect(w.Write(frame.NewUnary(probe, telem.NewSeriesV[int64](1)))).

@@ -12,8 +12,8 @@ import "@/feature/log/Controls.css";
 import { Badge } from "@synnaxlabs/lyra/badge";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Log as Base } from "@synnaxlabs/pluto";
 import { location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -42,7 +42,7 @@ export const Controls = (): ReactElement => {
         tooltip={
           <Text.Text level="small" color={11}>
             {`${hold ? "Resume" : "Pause"} scrolling`}
-            <Triggers.Text trigger={Base.PAUSE_TRIGGER} level="small" />
+            <Shortcut.Text command={Base.HOLD_COMMAND} level="small" />
           </Text.Text>
         }
       >

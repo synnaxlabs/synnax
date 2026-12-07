@@ -14,6 +14,7 @@ package validation
 
 import (
 	"cmp"
+	"slices"
 
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/set"
@@ -25,11 +26,16 @@ type Rules struct {
 	MaxLength *int64
 	// MaxBytes bounds the UTF-8 byte length of a string.
 	MaxBytes *int64
-	// Unique names the field of a list item that no two items may share.
-	Unique *string
-	Min    *Number
-	GT     *Number
-	Max    *Number
+	// Unique names the fields of a list item that no two items may share, one rule
+	// each.
+	Unique []string
+	// Increasing requires each item of a list to be greater than the item before it,
+	// compared by the named field of a struct item, or by the item itself when the
+	// name is empty. Nil sets no rule.
+	Increasing *string
+	Min        *Number
+	GT         *Number
+	Max        *Number
 	// MultipleOf requires a number to be a whole multiple of a positive step.
 	MultipleOf     *Number
 	Pattern        *string
@@ -87,6 +93,8 @@ func Parse(domain resolution.Domain) *Rules {
 				rules.Finite = true
 			case "skip":
 				rules.Skip = true
+			case "increasing":
+				rules.Increasing = new("")
 			}
 			continue
 		}
@@ -99,7 +107,9 @@ func Parse(domain resolution.Domain) *Rules {
 		case "max_bytes":
 			rules.MaxBytes = &v.IntValue
 		case "unique":
-			rules.Unique = &v.IdentValue
+			rules.Unique = append(rules.Unique, v.IdentValue)
+		case "increasing":
+			rules.Increasing = new(v.IdentValue)
 		case "min":
 			rules.Min = newNumber(v)
 		case "gt":
@@ -119,11 +129,12 @@ func Parse(domain resolution.Domain) *Rules {
 }
 
 // NonEmpty reports whether field must hold at least one element: a field that is not
-// optional, has a T[] type, and has a required rule. The analyzer rejects a required
-// rule on any other collection.
+// optional, has a T[] type, and has a required rule or a positive min_length rule. The
+// analyzer rejects either rule on any other collection.
 func NonEmpty(field resolution.Field) bool {
+	rules := Parse(field.Domains["validate"])
 	return !field.Optional && IsList(field.Type) &&
-		Parse(field.Domains["validate"]).Required
+		(rules.Required || (rules.MinLength != nil && *rules.MinLength > 0))
 }
 
 // IsList reports whether ref is a variable-size array written as T[].
@@ -157,6 +168,26 @@ func Matches(domains map[string]resolution.Domain, lang string) *Match {
 		m.Message = expr.Values[2].StringValue
 	}
 	return m
+}
+
+// FieldMatches returns the pattern rule that field sets for lang, or the first one its
+// type chain sets when it sets none. It returns nil when neither sets one.
+func FieldMatches(field resolution.Field, table *resolution.Table, lang string) *Match {
+	if m := Matches(field.Domains, lang); m != nil {
+		return m
+	}
+	return TypeMatches(TypeChain(field.Type, table), lang)
+}
+
+// TypeMatches returns the first pattern rule that a type of chain sets for lang, or nil
+// when none sets one.
+func TypeMatches(chain []resolution.Type, lang string) *Match {
+	for _, t := range chain {
+		if m := Matches(t.Domains, lang); m != nil {
+			return m
+		}
+	}
+	return nil
 }
 
 // FieldRules returns the rules that apply to field: its own rules merged with the
@@ -217,11 +248,15 @@ func Merge(a, b *Rules) *Rules {
 	out.MinLength = tighterLength(a.MinLength, b.MinLength, true)
 	out.MaxLength = tighterLength(a.MaxLength, b.MaxLength, false)
 	out.MaxBytes = tighterLength(a.MaxBytes, b.MaxBytes, false)
-	if out.Unique == nil {
-		out.Unique = b.Unique
-	}
+	out.Unique = slices.Compact(slices.Sorted(slices.Values(append(
+		slices.Clone(a.Unique),
+		b.Unique...,
+	))))
 	if out.MultipleOf == nil {
 		out.MultipleOf = b.MultipleOf
+	}
+	if out.Increasing == nil {
+		out.Increasing = b.Increasing
 	}
 	out.Min = tighterNumber(a.Min, b.Min, true)
 	out.GT = tighterNumber(a.GT, b.GT, true)
@@ -275,6 +310,6 @@ func IsEmpty(r *Rules) bool {
 		return true
 	}
 	return !r.Required && !r.Finite && r.MinLength == nil && r.MaxLength == nil &&
-		r.MaxBytes == nil && r.Unique == nil && r.Min == nil && r.GT == nil &&
-		r.Max == nil && r.MultipleOf == nil && r.Pattern == nil
+		r.MaxBytes == nil && len(r.Unique) == 0 && r.Increasing == nil && r.Min == nil &&
+		r.GT == nil && r.Max == nil && r.MultipleOf == nil && r.Pattern == nil
 }

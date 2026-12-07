@@ -11,4 +11,6 @@ export * from "@/status/actions.gen";
 export * from "@/status/client";
 export * from "@/status/payload";
 export * from "@/status/status";
+// The action constructor of the same name builds a Core-only action.
+export { create } from "@/status/status";
 export * from "@/status/types.gen";

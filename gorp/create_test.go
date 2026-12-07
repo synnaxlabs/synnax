@@ -104,10 +104,15 @@ var _ = Describe("Create", Ordered, func() {
 				Exec(ctx, tx)).To(Succeed())
 			return e
 		}
-		exists := SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("%s 7 already exists", types.Name[entry]())),
-		)
+		var exists OmegaMatcher
+		BeforeEach(func() {
+			exists = SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(
+					ContainSubstring("%s 7 already exists", types.Name[entry]()),
+				),
+			)
+		})
 		It("Should create an entry whose key does not exist", func(ctx SpecContext) {
 			Expect(create(ctx, "first")).To(Succeed())
 			Expect(stored(ctx).Data).To(Equal("first"))

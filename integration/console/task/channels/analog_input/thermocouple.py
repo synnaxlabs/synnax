@@ -24,14 +24,9 @@ class Thermocouple(Analog):
         cjc_source (str): "built_in", "const_val", "chan"
         cjc_value (float): CJC value when using "const_val" source
         cjc_port (int): CJC port when using "chan" source
-
-    Base kwargs from Analog:
-        port (int): Physical port number
-        terminal_config (str): "Cfg_Default", "Diff", etc.
-        min_val (float): Minimum value
-        max_val (float): Maximum value
-        custom_scale (str): "none", "linear", "map", "table"
     """
+
+    chan_type = "Thermocouple"
 
     def __init__(
         self,
@@ -46,13 +41,7 @@ class Thermocouple(Analog):
         cjc_port: int | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Thermocouple",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Temperature units", temperature_units)
         self._configure_dropdown("Thermocouple type", thermocouple_type)

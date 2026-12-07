@@ -76,7 +76,12 @@ func newIndexes() indexes {
 					e.Variant = v2
 				}
 			},
-			Retarget: func(e *Certificate, to map[secret.Key]secret.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Certificate,
+				to map[secret.Key]secret.Key,
+			) error {
 				switch v3 := e.Variant.(type) {
 				case StoredCertificate:
 					if v3.PrivateKey != nil {
@@ -86,6 +91,7 @@ func newIndexes() indexes {
 					}
 					e.Variant = v3
 				}
+				return nil
 			},
 		}),
 		rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Certificate, rack.Key]{
@@ -101,7 +107,12 @@ func newIndexes() indexes {
 				}
 				return targets
 			},
-			Retarget: func(e *Certificate, to map[rack.Key]rack.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Certificate,
+				to map[rack.Key]rack.Key,
+			) error {
 				switch v2 := e.Variant.(type) {
 				case FileCertificate:
 					if t, ok := to[v2.Rack]; ok {
@@ -109,6 +120,7 @@ func newIndexes() indexes {
 					}
 					e.Variant = v2
 				}
+				return nil
 			},
 		}),
 		search: gorp.NewSearchIndex[Key, Certificate](
@@ -155,7 +167,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then by key.
+// OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, Certificate] {
 		return r.indexes.name.Ordered(dir)
@@ -287,8 +299,8 @@ func (r Retrieve) Entries(es *[]Certificate) Retrieve {
 // Limit sets the maximum number of certificates to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

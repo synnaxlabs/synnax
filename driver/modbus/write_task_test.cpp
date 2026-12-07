@@ -17,6 +17,7 @@
 #include "driver/modbus/modbus.h"
 #include "driver/modbus/testutil/slave.h"
 #include "driver/modbus/write_task.h"
+#include "driver/outbox/testutil/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
 
 namespace driver::modbus {
@@ -37,7 +38,10 @@ protected:
     void setup_task_config() {
         this->client = std::make_shared<synnax::Synnax>(new_test_client());
         this->devs = std::make_shared<device::Manager>();
-        this->ctx = std::make_shared<task::MockContext>(client);
+        this->ctx = std::make_shared<task::MockContext>(
+            client,
+            ::driver::outbox::testutil::open(client->statuses)
+        );
         if (this->coil_ch.name.empty())
             this->coil_ch.name = make_unique_channel_name("coil");
         if (this->coil_ch.data_type.name().empty())
@@ -76,6 +80,42 @@ protected:
             .type = "modbus_write",
         };
     }
+
+    /// @brief parses a config that writes coil_ch to coil 0 and reg_ch to holding
+    /// register 1.
+    void parse_coil_and_register() {
+        x::json::json task_cfg{
+            {"device", this->dev.key},
+            {"channels",
+             x::json::json::array(
+                 {{{"type", "coil"},
+                   {"address", 0},
+                   {"disabled", false},
+                   {"channel", this->coil_ch.key}},
+                  {{"type", "holding_register"},
+                   {"address", 1},
+                   {"disabled", false},
+                   {"channel", this->reg_ch.key},
+                   {"data_type", "uint16"}}}
+             )}
+        };
+        auto p = x::json::Parser(task_cfg);
+        this->cfg = std::make_unique<WriteTaskConfig>(this->client, p);
+        ASSERT_NIL(p.error());
+    }
+
+    /// @brief creates a write task of the parsed config that streams its commands from
+    /// the mock streamer factory.
+    std::unique_ptr<common::WriteTask> create_write_task() {
+        return std::make_unique<common::WriteTask>(
+            this->task,
+            this->ctx,
+            x::breaker::default_config(this->task.name),
+            std::make_unique<WriteTaskSink>(this->devs, std::move(*this->cfg)),
+            nullptr,
+            this->mock_streamer_factory
+        );
+    }
 };
 
 /// @brief it should take the device's order for a register with no override and
@@ -113,32 +153,12 @@ TEST(ModbusChannels, OutputRegisterResolvesDeviceOrder) {
 TEST_F(ModbusWriteTest, testBasicWrite) {
     this->setup_task_config();
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.host = "127.0.0.1";
-    slave_cfg.port = 1502;
 
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
-    x::json::json task_cfg{
-        {"device", this->dev.key},
-        {"channels",
-         x::json::json::array(
-             {{{"type", "coil"},
-               {"address", 0},
-               {"disabled", false},
-               {"channel", coil_ch.key}},
-              {{"type", "holding_register"},
-               {"address", 1},
-               {"disabled", false},
-               {"channel", reg_ch.key},
-               {"data_type", "uint16"}}}
-         )}
-    };
-
-    auto p = x::json::Parser(task_cfg);
-    cfg = std::make_unique<WriteTaskConfig>(client, p);
-    ASSERT_NIL(p.error());
+    ASSERT_NO_FATAL_FAILURE(this->parse_coil_and_register());
     const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame fr(2);
     fr.emplace(coil_ch.key, x::telem::Series(static_cast<uint8_t>(1)));
@@ -150,31 +170,22 @@ TEST_F(ModbusWriteTest, testBasicWrite) {
         reads
     );
 
-    auto wt = std::make_unique<common::WriteTask>(
-        task,
-        ctx,
-        x::breaker::default_config(task.name),
-        std::make_unique<WriteTaskSink>(devs, std::move(*cfg)),
-        nullptr,
-        mock_streamer_factory
-    );
+    auto wt = this->create_write_task();
 
     wt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(
         mock_streamer_factory->streamer_opens.load(std::memory_order_acquire),
         1
     );
     ASSERT_EVENTUALLY_EQ(slave.get_coil(0), 1);
     ASSERT_EVENTUALLY_EQ(slave.get_holding_register(1), 12345);
-    wt->stop("stop_cmd", true);
 }
 
 /// @brief it should write multiple data types to holding registers.
 TEST_F(ModbusWriteTest, testMultipleDataTypes) {
     this->setup_task_config();
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.host = "127.0.0.1";
-    slave_cfg.port = 1502;
 
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
@@ -256,16 +267,10 @@ TEST_F(ModbusWriteTest, testMultipleDataTypes) {
         reads
     );
 
-    auto wt = std::make_unique<common::WriteTask>(
-        task,
-        ctx,
-        x::breaker::default_config(task.name),
-        std::make_unique<WriteTaskSink>(devs, std::move(*cfg)),
-        nullptr,
-        mock_streamer_factory
-    );
+    auto wt = this->create_write_task();
 
     wt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(
         mock_streamer_factory->streamer_opens.load(std::memory_order_acquire),
         1
@@ -274,7 +279,6 @@ TEST_F(ModbusWriteTest, testMultipleDataTypes) {
     uint32_t uint32_val = (static_cast<uint32_t>(slave.get_holding_register(2)) << 16) |
                           slave.get_holding_register(1);
     ASSERT_EVENTUALLY_EQ(uint32_val, 0xDEADBEEF);
-    wt->stop("stop_cmd", true);
 }
 
 /// @brief it should return validation errors for invalid configurations.
@@ -344,8 +348,6 @@ TEST_F(ModbusWriteTest, testUnboundDisabledChannel) {
 TEST_F(ModbusWriteTest, testConcurrentWrites) {
     this->setup_task_config();
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.host = "127.0.0.1";
-    slave_cfg.port = 1502;
 
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
@@ -414,16 +416,10 @@ TEST_F(ModbusWriteTest, testConcurrentWrites) {
         reads
     );
 
-    auto wt = std::make_unique<common::WriteTask>(
-        task,
-        ctx,
-        x::breaker::default_config(task.name),
-        std::make_unique<WriteTaskSink>(devs, std::move(*cfg)),
-        nullptr,
-        mock_streamer_factory
-    );
+    auto wt = this->create_write_task();
 
     wt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(
         mock_streamer_factory->streamer_opens.load(std::memory_order_acquire),
         1
@@ -432,15 +428,12 @@ TEST_F(ModbusWriteTest, testConcurrentWrites) {
     ASSERT_EVENTUALLY_EQ(slave.get_coil(1), 0);
     ASSERT_EVENTUALLY_EQ(slave.get_holding_register(0), 1000);
     ASSERT_EVENTUALLY_EQ(slave.get_holding_register(1), 2000);
-    wt->stop("stop_cmd", true);
 }
 
 /// @brief it should verify written values match expected values.
 TEST_F(ModbusWriteTest, testWriteVerification) {
     this->setup_task_config();
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.host = "127.0.0.1";
-    slave_cfg.port = 1502;
     slave_cfg.coils[0] = 0;
     slave_cfg.holding_registers[0] = 0;
     slave_cfg.holding_registers[1] = 0;
@@ -449,25 +442,7 @@ TEST_F(ModbusWriteTest, testWriteVerification) {
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
-    x::json::json task_cfg{
-        {"device", this->dev.key},
-        {"channels",
-         x::json::json::array(
-             {{{"type", "coil"},
-               {"address", 0},
-               {"disabled", false},
-               {"channel", coil_ch.key}},
-              {{"type", "holding_register"},
-               {"address", 1},
-               {"disabled", false},
-               {"channel", reg_ch.key},
-               {"data_type", "uint16"}}}
-         )}
-    };
-
-    auto p = x::json::Parser(task_cfg);
-    cfg = std::make_unique<WriteTaskConfig>(client, p);
-    ASSERT_NIL(p.error());
+    ASSERT_NO_FATAL_FAILURE(this->parse_coil_and_register());
 
     const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame fr(2);
@@ -480,19 +455,13 @@ TEST_F(ModbusWriteTest, testWriteVerification) {
         reads
     );
 
-    auto wt = std::make_unique<common::WriteTask>(
-        task,
-        ctx,
-        x::breaker::default_config(task.name),
-        std::make_unique<WriteTaskSink>(devs, std::move(*cfg)),
-        nullptr,
-        mock_streamer_factory
-    );
+    auto wt = this->create_write_task();
 
     ASSERT_EQ(slave.get_coil(0), 0);
     ASSERT_EQ(slave.get_holding_register(1), 0);
 
     wt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(
         mock_streamer_factory->streamer_opens.load(std::memory_order_acquire),
         1
@@ -521,32 +490,12 @@ TEST_F(ModbusWriteTest, testWriteVerification) {
 TEST_F(ModbusWriteTest, testLastWriteWins) {
     this->setup_task_config();
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.host = "127.0.0.1";
-    slave_cfg.port = 1502;
 
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
-    x::json::json task_cfg{
-        {"device", this->dev.key},
-        {"channels",
-         x::json::json::array(
-             {{{"type", "coil"},
-               {"address", 0},
-               {"disabled", false},
-               {"channel", coil_ch.key}},
-              {{"type", "holding_register"},
-               {"address", 1},
-               {"disabled", false},
-               {"channel", reg_ch.key},
-               {"data_type", "uint16"}}}
-         )}
-    };
-
-    auto p = x::json::Parser(task_cfg);
-    cfg = std::make_unique<WriteTaskConfig>(client, p);
-    ASSERT_NIL(p.error());
+    ASSERT_NO_FATAL_FAILURE(this->parse_coil_and_register());
 
     const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame fr(2);
@@ -559,23 +508,16 @@ TEST_F(ModbusWriteTest, testLastWriteWins) {
         reads
     );
 
-    auto wt = std::make_unique<common::WriteTask>(
-        task,
-        ctx,
-        x::breaker::default_config(task.name),
-        std::make_unique<WriteTaskSink>(devs, std::move(*cfg)),
-        nullptr,
-        mock_streamer_factory
-    );
+    auto wt = this->create_write_task();
 
     wt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(
         mock_streamer_factory->streamer_opens.load(std::memory_order_acquire),
         1
     );
     ASSERT_EVENTUALLY_EQ(slave.get_coil(0), 1);
     ASSERT_EVENTUALLY_EQ(slave.get_holding_register(1), 300);
-    wt->stop("stop_cmd", true);
 }
 
 /// Regression test for buffer size calculation bug with UINT8 holding registers.
@@ -586,8 +528,6 @@ TEST_F(ModbusWriteTest, testLastWriteWins) {
 TEST_F(ModbusWriteTest, testMultipleUint8HoldingRegisters) {
     this->setup_task_config();
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.host = "127.0.0.1";
-    slave_cfg.port = 1502;
 
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
@@ -648,16 +588,10 @@ TEST_F(ModbusWriteTest, testMultipleUint8HoldingRegisters) {
         reads
     );
 
-    auto wt = std::make_unique<common::WriteTask>(
-        task,
-        ctx,
-        x::breaker::default_config(task.name),
-        std::make_unique<WriteTaskSink>(devs, std::move(*cfg)),
-        nullptr,
-        mock_streamer_factory
-    );
+    auto wt = this->create_write_task();
 
     wt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(
         mock_streamer_factory->streamer_opens.load(std::memory_order_acquire),
         1
@@ -666,7 +600,6 @@ TEST_F(ModbusWriteTest, testMultipleUint8HoldingRegisters) {
     ASSERT_EVENTUALLY_EQ(slave.get_holding_register(0), 50);
     ASSERT_EVENTUALLY_EQ(slave.get_holding_register(1), 100);
     ASSERT_EVENTUALLY_EQ(slave.get_holding_register(2), 150);
-    wt->stop("stop_cmd", true);
 }
 
 /// @brief it should retry a command on a new connection after the server drops the old
@@ -796,7 +729,7 @@ TEST_F(ModbusWriteTest, testRegisterBitOverlaps) {
     EXPECT_EQ(errors[1]["path"], "channels.4.bit");
     EXPECT_EQ(errors[1]["message"], "another channel writes this bit of the register");
     EXPECT_EQ(errors[2]["path"], "channels.5.bit");
-    EXPECT_EQ(errors[2]["message"], "must be from 0 to 15");
+    EXPECT_EQ(errors[2]["message"], "must be less than or equal to 15");
 }
 
 /// @brief it should set one bit of a holding register and keep its other bits.

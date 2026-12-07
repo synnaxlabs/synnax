@@ -86,11 +86,11 @@ interface Frames {
  * drawing to a region, and erasing portions of the canvas.
  */
 export class Context {
-  /* The canvas element used by WebGL. */
+  /** The canvas of the WebGL context. */
   readonly glCanvas: OffscreenCanvas;
-  /** The canvas element used by the 2D canvas. */
+  /** The canvas of the 2D context that sits above the WebGL canvas. */
   readonly upper2dCanvas: OffscreenCanvas;
-  /** The canvas element used by the 2D canvas. */
+  /** The canvas of the 2D context that sits below the WebGL canvas. */
   readonly lower2dCanvas: OffscreenCanvas;
   /** The WebGL rendering context.  */
   readonly gl: WebGL2RenderingContext;
@@ -102,7 +102,7 @@ export class Context {
   region: box.Box;
   /** The device pixel ratio of the canvas */
   dpr: number;
-  /** queue render transitions onto the stack */
+  /** Runs render requests on each animation frame. */
   readonly loop: Loop;
   /** See the @link{clear.Program} for why this is necessary. */
   private clearProgram?: clear.Program;
@@ -329,8 +329,8 @@ export class Context {
   }
 
   /**
-   * Resizes the canvas to the given region and device pixel ratio. Ensuring
-   * that all drawing operations and viewports are scaled correctly.
+   * Resizes the canvases to the given region and device pixel ratio, so that drawing
+   * and viewports scale with them.
    */
   resize(region: box.Box, dpr: number): void {
     if (box.equals(this.region, region) && this.dpr === dpr) return;
@@ -445,12 +445,12 @@ export class Context {
    */
   scaleRegion(b: box.Box): scale.XY {
     return new scale.XY(
-      scale.Scale.scale<number>(0, 1)
+      scale.Transform.scale<number>(0, 1)
         .scale(box.width(b))
         .translate(box.left(b))
         .reBound(box.width(this.region))
         .scale(-1, 1),
-      scale.Scale.scale<number>(0, 1)
+      scale.Transform.scale<number>(0, 1)
         .scale(box.height(b))
         // Invert the scale since we read pixels from the top.
         .invert()

@@ -93,9 +93,9 @@ await client.devices.create({
     version: "2.0.0",
     connection: {
       endpoint: "opc.tcp://192.168.1.50:4840",
-      securityMode: "None",
-      securityPolicy: "None",
-      certificateValidationDisabled: false,
+      security_mode: "None",
+      security_policy: "None",
+      certificate_validation_disabled: false,
     },
     read: { indexes: [], channels: {} },
     write: { channels: {} },
@@ -103,7 +103,8 @@ await client.devices.create({
 });
 ```
 
-TypeScript does not test the connection.
+Write the keys of `properties` in snake case, as the Core stores them. TypeScript does
+not test the connection.
 
   </Fragment>
 </Client.Tabs>
@@ -228,16 +229,15 @@ plain text. The Driver cannot log in with a user certificate.
 | Policy                      | `security_policy`                 | None                       | `"None"` goes only with the mode `"None"`. See [security policies](#security-policies).   |
 | Certificate                 | `client_certificate`              | Empty                      | The key of a certificate with a private key. Empty uses the Driver certificate.           |
 | Server certificate          | `server_certificate`              | Empty                      | The key of the trusted certificate. Empty trusts the certificate of the first connection. |
-| Validate server certificate | `certificate_validation_disabled` | `False`                    | The switch shows the opposite value.                                                      |
+| Validate server certificate | `certificate_validation_disabled` | `False`                    | The checkbox shows the opposite value.                                                    |
 | Request timeout             | `client_timeout_ms`               | 5,000 ms                   | The wait for a reply to each request and connection attempt.                              |
 | Session timeout             | `session_timeout_ms`              | 1,200,000 ms (20 minutes)  | How long the server keeps a session that gets no requests.                                |
 | Channel lifetime            | `secure_channel_lifetime_ms`      | 600,000 ms (10 minutes)    | How long the keys of the connection last before the Driver renews them.                   |
 | Node read timeout           |                                   | 20 s                       | The longest time to read the details of one node. The Python client cannot set it.        |
 
 The timeouts are in the **Advanced** section of the dialog. In TypeScript, the fields
-are in `properties.connection` in camel case, such as `securityMode`,
-`clientCertificate`, `serverCertificate`, `certificateValidationDisabled`, and
-`clientTimeoutMs`. `readNodeTimeout` is in nanoseconds, not milliseconds.
+are in `properties.connection`, with the same snake case keys. `read_node_timeout` is in
+nanoseconds, not milliseconds.
 
 ### Security policies
 

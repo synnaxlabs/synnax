@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -49,7 +48,9 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 
 // prepare validates s and normalizes the node ID of each binding. Beyond the schema
 // rules, it refuses a bracketed endpoint host that is not an IPv6 address, a malformed
-// field path, two reads on one node, field, and index, and two writes to one node.
+// field path, two reads on one node, field, and index, two writes to one node, a
+// binding whose key is not its channel key, two unresolved bindings with one key, and
+// an unresolved binding whose node ID does not name its namespace by index.
 func prepare(s *Server) error {
 	if err := s.Validate(); err != nil {
 		return err
@@ -62,6 +63,7 @@ func prepare(s *Server) error {
 	)
 	prepareReads(v, s.Reads)
 	prepareWrites(v, s.Writes)
+	prepareUnresolved(v, s)
 	return v.Error()
 }
 
@@ -77,15 +79,17 @@ func validIPv6Host(endpoint string) bool {
 	return ok && ip != nil && strings.Contains(host, ":")
 }
 
+type readKey struct {
+	node, field string
+	index       channel.Key
+}
+
 func prepareReads(v *validate.Validator, reads []Read) {
-	type readKey struct {
-		node, field string
-		index       channel.Key
-	}
 	keys := make(set.Set[readKey], len(reads))
 	for i := range reads {
 		r := &reads[i]
 		path := fmt.Sprintf("reads.%d", i)
+		checkKey(v, path, r.Key, r.Channel)
 		v.Ternary(path+".field", !validFieldPath(r.Field), "is not a valid field path")
 		node, err := normalizeNode(r.Node)
 		if err != nil {
@@ -104,6 +108,7 @@ func prepareWrites(v *validate.Validator, writes []Write) {
 	for i := range writes {
 		w := &writes[i]
 		path := fmt.Sprintf("writes.%d", i)
+		checkKey(v, path, w.Key, w.Channel)
 		node, err := normalizeNode(w.Node)
 		if err != nil {
 			v.Exec(func() error { return validate.PathedError(err, path+".node") })
@@ -113,6 +118,78 @@ func prepareWrites(v *validate.Validator, writes []Write) {
 		v.Ternaryf(path, nodes.Contains(node), "duplicates the write to %s", node)
 		nodes.Add(node)
 	}
+}
+
+// prepareUnresolved refuses the unresolved bindings that would fail as reads or writes
+// after the scan task resolves them. It compares node IDs in canonical form but stores
+// them as sent.
+func prepareUnresolved(v *validate.Validator, s *Server) {
+	reads := make(set.Set[readKey], len(s.Unresolved))
+	writes := make(set.Set[string], len(s.Unresolved))
+	readChannels := make(set.Set[channel.Key], len(s.Reads))
+	for _, r := range s.Reads {
+		readChannels.Add(r.Channel)
+	}
+	writeChannels := make(set.Set[channel.Key], len(s.Writes))
+	for _, w := range s.Writes {
+		writeChannels.Add(w.Channel)
+	}
+	keys := make(set.Set[string], len(s.Unresolved))
+	for i, u := range s.Unresolved {
+		path := fmt.Sprintf("unresolved.%d", i)
+		key := u.PatchKey()
+		v.Ternary(path+".key", keys.Contains(key), "must be unique")
+		keys.Add(key)
+		switch b := u.Variant.(type) {
+		case ReadUnresolved:
+			checkKey(v, path, b.Key, b.Channel)
+			v.Ternary(
+				path+".field",
+				!validFieldPath(b.Field),
+				"is not a valid field path",
+			)
+			node, err := normalizeUnresolvedNode(b.Node)
+			if err != nil {
+				v.Exec(func() error { return validate.PathedError(err, path+".node") })
+				continue
+			}
+			k := readKey{node: node, field: b.Field, index: b.Index}
+			v.Ternaryf(path, reads.Contains(k), "duplicates the read of %s", b.Node)
+			v.Ternary(
+				path+".channel",
+				readChannels.Contains(b.Channel),
+				"must be unique",
+			)
+			reads.Add(k)
+			readChannels.Add(b.Channel)
+		case WriteUnresolved:
+			checkKey(v, path, b.Key, b.Channel)
+			node, err := normalizeUnresolvedNode(b.Node)
+			if err != nil {
+				v.Exec(func() error { return validate.PathedError(err, path+".node") })
+				continue
+			}
+			v.Ternaryf(
+				path,
+				writes.Contains(node),
+				"duplicates the write to %s",
+				b.Node,
+			)
+			v.Ternary(
+				path+".channel",
+				writeChannels.Contains(b.Channel),
+				"must be unique",
+			)
+			writes.Add(node)
+			writeChannels.Add(b.Channel)
+		}
+	}
+}
+
+// checkKey refuses a binding whose key is not its channel key, so that patch actions
+// address each binding by its channel.
+func checkKey(v *validate.Validator, path, key string, ch channel.Key) {
+	v.Ternary(path+".key", key != ch.String(), "must be the channel key")
 }
 
 // validFieldPath reports whether field is empty or is names joined by '.', where each
@@ -189,13 +266,7 @@ func (w Writer) setStatus(ctx context.Context, s Server) error {
 		Entry(&st).
 		Exec(ctx, w.tx)
 	if errors.Is(err, query.ErrNotFound) {
-		st = Status{
-			Owner:   new(s.ResourceID()),
-			Time:    telem.Now(),
-			Variant: status.VariantWarning,
-			Message: "Status unknown",
-			Details: StatusDetails{Server: s.Key},
-		}
+		st = status.Pending(s.ResourceID(), StatusDetails{Server: s.Key})
 	} else if err != nil {
 		return err
 	}
@@ -204,11 +275,11 @@ func (w Writer) setStatus(ctx context.Context, s Server) error {
 	return w.status.Set(ctx, &st)
 }
 
-// Create stores s and writes an unknown status when it has none. An existing status
+// Create stores s and writes a pending status when it has none. An existing status
 // takes the name and rack of s. A server with a nil key gets a new one. It returns a
-// validation error when s is invalid, or when its rack, password, or certificates do
-// not exist. After the transaction commits, Create broadcasts a create action that
-// carries the stored server.
+// validation error when s is invalid or its key exists, or when its rack, password, or
+// certificates do not exist. After the transaction commits, Create broadcasts a create
+// action that carries the stored server.
 func (w Writer) Create(ctx context.Context, s *Server) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
@@ -216,7 +287,7 @@ func (w Writer) Create(ctx context.Context, s *Server) error {
 	if err := prepare(s); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Entry(s).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	if err := w.checkPrivateKeys(ctx, *s); err != nil {
@@ -232,13 +303,15 @@ func (w Writer) Create(ctx context.Context, s *Server) error {
 // Apply applies the actions to the server stored under key and attaches them to the
 // transaction of w, so its commit broadcasts them with the dispatch key of w. Each
 // action edits only its path of the server that the transaction reads, so edits to
-// other paths that committed before it survive. The scanner writes only the identity
-// paths (rack, name, and connection), and the task forms write reads and writes. When
-// the Core stores a node ID in another form than an action set it, Apply adds a set of
-// the stored reads or writes after the actions and returns the sets it added. An empty
-// action list does nothing. Apply returns an error wrapping validate.ErrValidation when
-// an action is a create or the result is invalid, and an error wrapping
-// query.ErrNotFound when no server is stored under key.
+// other paths that committed before it survive. A set of a whole list replaces edits to
+// that list that committed before it. An insert or remove by key does not check the
+// content of the entry. A resolve does nothing to a binding that a user removed, or
+// whose node ID a user edited, after the scan read it. When the Core stores a read or
+// write node ID in another form than an action set it, Apply adds a set of the stored
+// reads or writes after the actions and returns the sets it added. Unresolved node IDs
+// are stored as sent. An empty action list does nothing. Apply returns an error
+// wrapping validate.ErrValidation when an action is a create or the result is invalid,
+// and an error wrapping query.ErrNotFound when no server is stored under key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	if len(acts) == 0 {
 		return nil, nil

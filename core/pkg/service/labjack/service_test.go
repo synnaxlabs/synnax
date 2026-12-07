@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -42,12 +43,18 @@ var _ = Describe("Service", func() {
 		deviceKeys map[string]device.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
+		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        db,
+			NameRules: channeltestutil.NameRules(),
+		}))
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      db,
 			HostKey: node.Identity.HostKey,
 			Status:  statusSvc,
+			Group:   groupSvc,
 		}))
 		models := []device.Device{
 			{Name: "T4", Model: "LJM_dtT4"},
@@ -235,7 +242,7 @@ var _ = Describe("Service", func() {
 		It("Should lower a stored range to the largest range of the model", func(
 			ctx SpecContext,
 		) {
-			out := MustSucceed(svc.Read.Normalize(ctx, db, v2.Version,
+			out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, v2.Version,
 				msgpack.EncodedJSON{
 					"device": deviceKeys["T7"],
 					"channels": []any{map[string]any{
@@ -243,7 +250,7 @@ var _ = Describe("Service", func() {
 						"scale": map[string]any{"type": "none"},
 					}},
 				},
-			))
+			)).Normalize(ctx, db))
 			Expect(out["channels"]).To(ConsistOf(
 				HaveKeyWithValue("range", BeNumerically("==", 10)),
 			))
@@ -355,9 +362,9 @@ var _ = Describe("Service", func() {
 				ch["type"], ch["key"], ch["scale"] = "analog", "ai", map[string]any{
 					"type": "none",
 				}
-				out := MustSucceed(svc.Read.Normalize(ctx, db, v2.Version,
+				out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, v2.Version,
 					msgpack.EncodedJSON{"channels": []any{ch}},
-				))
+				)).Normalize(ctx, db))
 				Expect(out["channels"]).To(ConsistOf(expected))
 			},
 			Entry("ground", map[string]any{"neg_chan": 199}, Not(HaveKey("neg_chan"))),
@@ -375,9 +382,9 @@ var _ = Describe("Service", func() {
 				ch["type"], ch["key"], ch["scale"] = "analog", "ai", map[string]any{
 					"type": "none",
 				}
-				out := MustSucceed(svc.Read.Normalize(ctx, db, v2.Version,
+				out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, v2.Version,
 					msgpack.EncodedJSON{"channels": []any{ch}},
-				))
+				)).Normalize(ctx, db))
 				Expect(out["channels"]).To(ConsistOf(expected))
 			},
 			Entry(
@@ -398,18 +405,18 @@ var _ = Describe("Service", func() {
 		)
 
 		It("Should map a v2 backlog count of 0 to absent", func(ctx SpecContext) {
-			out := MustSucceed(svc.Read.Normalize(ctx, db, v2.Version,
+			out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, v2.Version,
 				msgpack.EncodedJSON{"device_scan_backlog_warn_on_count": 0},
-			))
+			)).Normalize(ctx, db))
 			Expect(out).ToNot(HaveKey("device_scan_backlog_warn_on_count"))
 		})
 
 		It("Should give an absent v2 TCP scan multiplier the default", func(
 			ctx SpecContext,
 		) {
-			out := MustSucceed(svc.Scan.Normalize(ctx, db, v2.Version,
+			out := MustSucceed(MustSucceed(svc.Scan.Decode(ctx, v2.Version,
 				msgpack.EncodedJSON{},
-			))
+			)).Normalize(ctx, db))
 			Expect(out["tcp_scan_multiplier"]).To(BeNumerically("==", 10))
 		})
 
@@ -475,9 +482,9 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should keep a linear scale slope of 0 on import", func(ctx SpecContext) {
-			out := MustSucceed(svc.Read.Normalize(ctx, db, svc.Read.Version(),
+			out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(),
 				analog(linear(0)),
-			))
+			)).Normalize(ctx, db))
 			Expect(scaleOf(out)).To(HaveKeyWithValue("slope", BeNumerically("==", 0)))
 		})
 

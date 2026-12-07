@@ -161,6 +161,7 @@ func (c *Connection) DecodeOrc(r *orc.Reader) error {
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (rv Read) EncodeOrc(w *orc.Writer) error {
+	w.String(rv.Key)
 	w.String(rv.Node)
 	w.String(rv.Field)
 	w.Uint32(uint32(rv.Index))
@@ -171,6 +172,9 @@ func (rv Read) EncodeOrc(w *orc.Writer) error {
 // DecodeOrc reads the value from r in the Orc binary format.
 func (rv *Read) DecodeOrc(r *orc.Reader) error {
 	var err error
+	if rv.Key, err = r.String(); err != nil {
+		return err
+	}
 	if rv.Node, err = r.String(); err != nil {
 		return err
 	}
@@ -313,6 +317,15 @@ func (s Server) EncodeOrc(w *orc.Writer) error {
 			}
 		}
 	}
+	w.Bool(s.Unresolved != nil)
+	if s.Unresolved != nil {
+		w.Uint32(uint32(len(s.Unresolved)))
+		for i := range s.Unresolved {
+			if err := s.Unresolved[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
@@ -371,6 +384,24 @@ func (s *Server) DecodeOrc(r *orc.Reader) error {
 			}
 		}
 	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			s.Unresolved = make([]Unresolved, n)
+			for i := range s.Unresolved {
+				if err = s.Unresolved[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	return nil
 }
 
@@ -416,7 +447,52 @@ func (st *ServerTrust) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (u Unresolved) EncodeOrc(w *orc.Writer) error {
+	switch v := u.Variant.(type) {
+	case ReadUnresolved:
+		w.String("read")
+		if err := v.Read.EncodeOrc(w); err != nil {
+			return err
+		}
+	case WriteUnresolved:
+		w.String("write")
+		if err := v.Write.EncodeOrc(w); err != nil {
+			return err
+		}
+	default:
+		return errors.Newf("Unresolved: nil or unknown variant %T", u.Variant)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (u *Unresolved) DecodeOrc(r *orc.Reader) error {
+	tag, err := r.StringBytes()
+	if err != nil {
+		return err
+	}
+	switch string(tag) {
+	case "read":
+		var v ReadUnresolved
+		if err := v.Read.DecodeOrc(r); err != nil {
+			return err
+		}
+		u.Variant = v
+	case "write":
+		var v WriteUnresolved
+		if err := v.Write.DecodeOrc(r); err != nil {
+			return err
+		}
+		u.Variant = v
+	default:
+		return errors.Newf("Unresolved: unknown variant %q", tag)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (wv Write) EncodeOrc(w *orc.Writer) error {
+	w.String(wv.Key)
 	w.String(wv.Node)
 	w.Uint32(uint32(wv.Channel))
 	return nil
@@ -425,6 +501,9 @@ func (wv Write) EncodeOrc(w *orc.Writer) error {
 // DecodeOrc reads the value from r in the Orc binary format.
 func (wv *Write) DecodeOrc(r *orc.Reader) error {
 	var err error
+	if wv.Key, err = r.String(); err != nil {
+		return err
+	}
 	if wv.Node, err = r.String(); err != nil {
 		return err
 	}

@@ -214,6 +214,7 @@ func (hc *HealthCheck) DecodeOrc(r *orc.Reader) error {
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (rv Read) EncodeOrc(w *orc.Writer) error {
+	w.String(rv.Key)
 	if err := rv.Request.EncodeOrc(w); err != nil {
 		return err
 	}
@@ -226,6 +227,9 @@ func (rv Read) EncodeOrc(w *orc.Writer) error {
 // DecodeOrc reads the value from r in the Orc binary format.
 func (rv *Read) DecodeOrc(r *orc.Reader) error {
 	var err error
+	if rv.Key, err = r.String(); err != nil {
+		return err
+	}
 	if err = rv.Request.DecodeOrc(r); err != nil {
 		return err
 	}
@@ -428,55 +432,15 @@ func (rv *Response) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
-func (s Scheme) EncodeOrc(w *orc.Writer) error {
-	switch v := s.Variant.(type) {
-	case HTTPSScheme:
-		w.String("https")
-		w.Bool(v.CertificateValidationDisabled)
-	case HTTPScheme:
-		w.String("http")
-	default:
-		return errors.Newf("Scheme: nil or unknown variant %T", s.Variant)
-	}
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (s *Scheme) DecodeOrc(r *orc.Reader) error {
-	tag, err := r.StringBytes()
-	if err != nil {
-		return err
-	}
-	switch string(tag) {
-	case "https":
-		var v HTTPSScheme
-		if v.CertificateValidationDisabled, err = r.Bool(); err != nil {
-			return err
-		}
-		s.Variant = v
-	case "http":
-		var v HTTPScheme
-		s.Variant = v
-	default:
-		return errors.Newf("Scheme: unknown variant %q", tag)
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
 func (s Server) EncodeOrc(w *orc.Writer) error {
 	w.Write(s.Key[:])
 	w.Uint32(uint32(s.Rack))
 	w.String(s.Name)
-	if err := s.Scheme.EncodeOrc(w); err != nil {
+	if err := s.Transport.EncodeOrc(w); err != nil {
 		return err
 	}
-	w.String(s.Host)
-	if s.Port != nil {
-		w.Bool(true)
-		w.Uint16(uint16(*s.Port))
-	} else {
-		w.Bool(false)
+	if err := s.Address.EncodeOrc(w); err != nil {
+		return err
 	}
 	w.String(s.BasePath)
 	w.Int64(int64(s.Timeout))
@@ -524,24 +488,11 @@ func (s *Server) DecodeOrc(r *orc.Reader) error {
 	if s.Name, err = r.String(); err != nil {
 		return err
 	}
-	if err = s.Scheme.DecodeOrc(r); err != nil {
+	if err = s.Transport.DecodeOrc(r); err != nil {
 		return err
 	}
-	if s.Host, err = r.String(); err != nil {
+	if err = s.Address.DecodeOrc(r); err != nil {
 		return err
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv uint16
-			if hv, err = r.Uint16(); err != nil {
-				return err
-			}
-			s.Port = &hv
-		}
 	}
 	if s.BasePath, err = r.String(); err != nil {
 		return err
@@ -603,6 +554,7 @@ func (s *Server) DecodeOrc(r *orc.Reader) error {
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (wv Write) EncodeOrc(w *orc.Writer) error {
+	w.String(wv.Key)
 	if err := wv.Request.EncodeOrc(w); err != nil {
 		return err
 	}
@@ -613,6 +565,9 @@ func (wv Write) EncodeOrc(w *orc.Writer) error {
 // DecodeOrc reads the value from r in the Orc binary format.
 func (wv *Write) DecodeOrc(r *orc.Reader) error {
 	var err error
+	if wv.Key, err = r.String(); err != nil {
+		return err
+	}
 	if err = wv.Request.DecodeOrc(r); err != nil {
 		return err
 	}

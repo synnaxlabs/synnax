@@ -60,15 +60,12 @@ const oidcLoginZ = z.object({
 /** OIDCLogin is where to send a person to log in through a provider. */
 export interface OIDCLogin extends z.infer<typeof oidcLoginZ> {}
 
-// the login route a Core without sessions serves; kept for one release
 const METHODS_ENDPOINT = "/auth/methods";
-const LEGACY_LOGIN_ENDPOINT = "/auth/login";
 const SESSION_CREATE_ENDPOINT = "/auth/session/create";
 const SESSION_RENEW_ENDPOINT = "/auth/session/renew";
 
 /** The routes the client sends to as it opens, keeps, and ends a session. */
 export const SESSION_ENDPOINTS = [
-  LEGACY_LOGIN_ENDPOINT,
   SESSION_CREATE_ENDPOINT,
   SESSION_RENEW_ENDPOINT,
   session.RETRIEVE_ENDPOINT,
@@ -76,11 +73,7 @@ export const SESSION_ENDPOINTS = [
 ] as const;
 
 // routes the Core serves without a token, so a request to one never logs in
-const TOKENLESS_ENDPOINTS = [
-  METHODS_ENDPOINT,
-  SESSION_CREATE_ENDPOINT,
-  LEGACY_LOGIN_ENDPOINT,
-];
+const TOKENLESS_ENDPOINTS = [METHODS_ENDPOINT, SESSION_CREATE_ENDPOINT];
 
 // a newer Core may accept methods this client does not know, so they are dropped, and
 // a Core older than OpenID Connect sends no providers
@@ -173,13 +166,6 @@ const MAX_RETRIES = 3;
 // marks a request that carries its own token and never logs in: a logout or a resume.
 // The middleware strips it before the request leaves.
 const OWN_TOKEN_PARAM = "synnax-own-token";
-
-const changePasswordReqZ = z.object({
-  username: z.string(),
-  password: z.string(),
-  newPassword: z.string().min(1),
-});
-const changePasswordResZ = z.object({});
 
 const RETRY_ON = [InvalidTokenError, ExpiredTokenError, SessionEndedError] as const;
 
@@ -289,8 +275,9 @@ export class Client {
   }
 
   private replaceSession(token: string, replacement: Session): void {
-    if (this.ownedSession != null && this.session?.key === this.ownedSession)
-      this.ownedSession = replacement.key;
+    // with no session held, the request's session ended and this one succeeds it
+    const succeeds = this.session == null || this.session.key === this.ownedSession;
+    if (this.ownedSession != null && succeeds) this.ownedSession = replacement.key;
     this.authState = { authenticated: true, token, session: replacement };
     if (this.resumeToken != null) this.resumeToken = token;
     this.observer.onSuccess?.(replacement.key);
@@ -348,28 +335,6 @@ export class Client {
   }
 
   /**
-   * Changes the logged-in user's password.
-   * @throws {Error} if the client is not logged in, or holds no current password
-   * because it logged in with an API key or resumed a session from a token or cookie.
-   */
-  async changePassword(newPassword: string): Promise<void> {
-    if (!this.authenticated) throw new Error("Not authenticated");
-    if (this.credentials == null)
-      throw new Error("Cannot change a password without the current one");
-    await this.client.send(
-      "/auth/change-password",
-      {
-        username: this.credentials.username,
-        password: this.credentials.password,
-        newPassword,
-      },
-      changePasswordReqZ,
-      changePasswordResZ,
-    );
-    this.credentials.password = newPassword;
-  }
-
-  /**
    * Reports activity on the session so it does not idle out, and returns the session
    * the Core sees.
    * @throws {AuthError} when the login before the request fails.
@@ -400,7 +365,7 @@ export class Client {
    * @throws {Error} when the Core cannot be reached or rejects the delete for another
    * reason.
    */
-  async logout(): Promise<void> {
+  async logOut(): Promise<void> {
     // a login still in flight would open a session this logout never ends
     if (!this.authState.authenticated) await this.authenticating;
     const { authState } = this;
@@ -431,6 +396,11 @@ export class Client {
     }
   }
 
+  /** @deprecated Use `logOut`. The next minor release removes it. */
+  async logout(): Promise<void> {
+    await this.logOut();
+  }
+
   private forget(): void {
     this.credentials = undefined;
     this.apiKey = undefined;
@@ -450,7 +420,7 @@ export class Client {
     if (!this.authState.authenticated) await this.authenticating;
     const owned =
       this.authState.authenticated && this.authState.session.key === this.ownedSession;
-    if (owned && !this.persistent) return await this.logout();
+    if (owned && !this.persistent) return await this.logOut();
     this.authState = { authenticated: false };
     this.authenticating = undefined;
   }
@@ -474,9 +444,10 @@ export class Client {
    * attempt needs a proof; a Core that cannot be reached has not rejected it.
    */
   private async login(): Promise<Error | null> {
-    // a login issued before a setCredentials is stale: its result must not touch the
-    // state or reach the observer
+    // a login is stale once a setCredentials or the new session of a password change
+    // overtakes it: its result must not touch the state or reach the observer
     const generation = this.generation;
+    const stale = (): boolean => generation !== this.generation || this.authenticated;
     try {
       let state: AuthState;
       let owned: string | undefined;
@@ -490,7 +461,7 @@ export class Client {
           const err = errors.fromUnknown(e);
           throw new APIKeyUnavailableError(err.message, { cause: err });
         }
-        if (generation !== this.generation) return null;
+        if (stale()) return null;
         this.apiKey = key;
       }
       const proof = this.proof();
@@ -523,7 +494,7 @@ export class Client {
         throw new MissingCredentialsError(
           "no credentials, API key, token, or cookie to log in with",
         );
-      if (generation !== this.generation) return null;
+      if (stale()) return null;
       // a code works once, so a later login resumes the session it opened
       if (spentCode) {
         this.oidcCredentials = undefined;
@@ -536,7 +507,7 @@ export class Client {
       return null;
     } catch (err) {
       const parsed = errors.fromUnknown(err);
-      if (generation !== this.generation) return null;
+      if (stale()) return null;
       this.authState = { authenticated: false };
       if (AuthError.matches(parsed)) {
         // the Core spent or refused the code; a Core that was not reached did neither

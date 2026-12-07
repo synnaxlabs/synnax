@@ -49,6 +49,11 @@ SecurityPolicy = Literal[
     "Aes256_Sha256_RsaPss",
 ]
 
+ORDER_FIELD_NAME: Literal["name"] = "name"
+
+
+OrderField = Literal["name"]
+
 Key: TypeAlias = UUID
 
 
@@ -56,6 +61,7 @@ class Read(BaseModel):
     """Binds a node, or a member of its structure value, to a channel.
 
     Attributes:
+        key: Is the channel key as a string, which keys the binding in the list.
         node: Is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or
             the identifier alone in namespace 0.
         field: Is the path to a member of the node's structure value. Names join with
@@ -64,6 +70,7 @@ class Read(BaseModel):
         channel: Is the channel that holds the samples of the node.
     """
 
+    key: str
     node: Annotated[str, AfterValidator(validate.max_bytes(4096))] = Field(min_length=1)
     field: str = ""
     index: channel_.Key = Field(gt=0, le=4294967295)
@@ -74,13 +81,27 @@ class Write(BaseModel):
     """Binds a node to the channel that commands it.
 
     Attributes:
+        key: Is the channel key as a string, which keys the binding in the list.
         node: Is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or
             the identifier alone in namespace 0.
         channel: Is the channel that commands the node.
     """
 
+    key: str
     node: Annotated[str, AfterValidator(validate.max_bytes(4096))] = Field(min_length=1)
     channel: channel_.Key = Field(gt=0, le=4294967295)
+
+
+class Order(BaseModel):
+    """Is a sort of servers.
+
+    Attributes:
+        field: Is the field to sort by. Records with equal values sort in storage order.
+        descending: Sorts from the greatest value to the least.
+    """
+
+    field: OrderField
+    descending: bool = False
 
 
 class AnonymousAuth(BaseModel):
@@ -196,25 +217,32 @@ class Cursor(BaseModel):
 
     Attributes:
         key: Is the key of the server at the position.
+        name: Is the name of the server at the position, when the order sorts by it.
     """
 
     key: Key
+    name: str | None = None
 
 
-class Configuration(BaseModel):
-    """Holds the server fields that the task forms own.
+class ReadUnresolved(Read):
+    """Is a read binding."""
 
-    Attributes:
-        reads: Bind the nodes that read tasks sample to channels.
-        writes: Bind the nodes that write tasks command to channels.
-    """
+    kind: Literal["read"] = "read"
 
-    reads: Annotated[list[Read], AfterValidator(validate.unique("channel"))] = Field(
-        default_factory=list
-    )
-    writes: Annotated[list[Write], AfterValidator(validate.unique("channel"))] = Field(
-        default_factory=list
-    )
+
+class WriteUnresolved(Write):
+    """Is a write binding."""
+
+    kind: Literal["write"] = "write"
+
+
+# Is a binding whose node ID names its namespace by index, as
+# ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI
+# when it connects to the server.
+Unresolved = Annotated[
+    ReadUnresolved | WriteUnresolved,
+    Field(discriminator="kind"),
+]
 
 
 class SecuredChannel(BaseModel):
@@ -243,6 +271,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the servers to retrieve. An absent where selects all of them.
         search_term: Keeps the servers that match the term, closest match first.
+        order: Sorts the servers. An absent order returns them in no set order.
         after: Starts the servers strictly past this position in their order.
         limit: Is the most servers to return.
         include_status: Includes the status of each record.
@@ -252,6 +281,7 @@ class RetrieveRequest(BaseModel):
 
     where: Where | None = None
     search_term: str = ""
+    order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_status: bool = False
@@ -325,6 +355,7 @@ class Server(BaseModel):
         connection: Holds the settings that the Driver connects with.
         reads: Bind the nodes that read tasks sample to channels.
         writes: Bind the nodes that write tasks command to channels.
+        unresolved: Hold the bindings that wait for the scan task to resolve them.
         status: Is the current connection status of the server.
     """
 
@@ -338,6 +369,7 @@ class Server(BaseModel):
     writes: Annotated[list[Write], AfterValidator(validate.unique("channel"))] = Field(
         default_factory=list
     )
+    unresolved: list[Unresolved] = Field(default_factory=list)
     status: Status | None = None
 
     @_override
@@ -345,50 +377,17 @@ class Server(BaseModel):
         return hash(self.key)
 
 
-class Identity(BaseModel):
-    """Holds the server fields that the connect form and the scanner's certificate pin
-    own.
-
-    Attributes:
-        rack: Is the key of the rack whose Driver connects to the server.
-        name: Is a human-readable name for the server.
-        connection: Holds the settings that the Driver connects with.
-    """
-
-    rack: rack_.Key = Field(gt=0, le=4294967295)
-    name: str = Field(min_length=1)
-    connection: Connection
-
-
 class RetrieveResponse(BaseModel):
     """Holds the servers a RetrieveRequest selects.
 
     Attributes:
         servers: Are the servers the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     servers: list[Server] = Field(default_factory=list)
-
-
-class IdentityUpdate(Identity):
-    """Writes the rack, name, and connection of the server."""
-
-    group: Literal["identity"] = "identity"
-
-
-class ConfigurationUpdate(Configuration):
-    """Replaces the bindings of the server. A client sends the whole group, because a
-    field it leaves out is cleared.
-    """
-
-    group: Literal["configuration"] = "configuration"
-
-
-# Is a write to one field group of a server.
-Update = Annotated[
-    IdentityUpdate | ConfigurationUpdate,
-    Field(discriminator="group"),
-]
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

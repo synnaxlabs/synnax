@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
@@ -37,12 +38,18 @@ var _ = Describe("Service", func() {
 		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 			DB: db,
 		}))
+		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        db,
+			NameRules: channeltestutil.NameRules(),
+		}))
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      db,
 			HostKey: node.Identity.HostKey,
 			Status:  statusSvc,
+			Group:   groupSvc,
 		}))
 		secrets := secrettestutil.OpenService(
 			ctx,
@@ -86,7 +93,9 @@ var _ = Describe("Service", func() {
 	Describe("Normalize", func() {
 		DescribeTable("Should lift an unversioned read config to array sampling",
 			func(ctx SpecContext, in msgpack.EncodedJSON, size int) {
-				out := MustSucceed(svc.Read.Normalize(ctx, db, 0, in))
+				out := MustSucceed(
+					MustSucceed(svc.Read.Decode(ctx, 0, in)).Normalize(ctx, db),
+				)
 				Expect(out["sampling"]).To(And(
 					HaveKeyWithValue("type", "array"),
 					HaveKeyWithValue("size", BeNumerically("==", size)),
@@ -124,7 +133,7 @@ var _ = Describe("Service", func() {
 		It("Should reject an unversioned read config with an unknown sampling", func(
 			ctx SpecContext,
 		) {
-			Expect(svc.Read.Normalize(ctx, db, 0, msgpack.EncodedJSON{
+			Expect(svc.Read.Decode(ctx, 0, msgpack.EncodedJSON{
 				"sampling": map[string]any{"type": "burst"},
 			})).Error().To(MatchError(validate.ErrValidation))
 		})

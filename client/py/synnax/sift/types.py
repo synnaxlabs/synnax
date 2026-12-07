@@ -70,7 +70,7 @@ class Device(device.Device):
     Sift tasks run inside the Core. Create the device on the rack of the Core::
 
         rack = client.racks.retrieve(embedded=True, integrations=sy.sift.INTEGRATION)[0]
-        key = client.secrets.set(name="Sift API key", value="...").key
+        key = client.secrets.create(name="Sift API key", value="...").key
         dev = sy.sift.Device(
             uri="grpc-api.siftstack.com:443", api_key=key, rack=rack.key, name="Sift"
         )

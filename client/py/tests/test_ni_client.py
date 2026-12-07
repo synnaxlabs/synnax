@@ -28,18 +28,18 @@ def _create_device(client: sy.Synnax, rack: sy.Rack) -> ni.device.Device:
 
 @pytest.mark.ni
 class TestNIDeviceClient:
-    def test_create_and_retrieve_by_key(self, client: sy.Synnax) -> None:
+    def test_create_and_retrieve_by_key(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should create a device and retrieve it by key with its status."""
-        rack = client.racks.create(name="ni_device_rack")
         dev = _create_device(client, rack)
         got = client.ni.devices.retrieve(dev.key, include_status=True)
         assert got.name == "NI 9205"
         assert got.rack == rack.key
         assert got.status is not None
+        assert got.status.details is not None
+        assert got.status.details.device == dev.key
 
-    def test_retrieve_by_filter(self, client: sy.Synnax) -> None:
+    def test_retrieve_by_filter(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should retrieve the devices that a filter field selects."""
-        rack = client.racks.create(name="ni_device_rack")
         first = _create_device(client, rack)
         second = _create_device(client, rack)
         got = client.ni.devices.retrieve(rack=rack.key)
@@ -47,45 +47,63 @@ class TestNIDeviceClient:
         one = client.ni.devices.retrieve(resource_name=first.resource_name, one=True)
         assert one.key == first.key
 
-    def test_update_configuration(self, client: sy.Synnax) -> None:
-        """Should write the configuration group and keep the identity group."""
-        rack = client.racks.create(name="ni_device_rack")
+    def test_dispatch(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should apply the actions and keep the other fields."""
         dev = _create_device(client, rack)
-        got = client.ni.devices.update(
+        client.ni.devices.dispatch(
             dev.key,
-            ni.device.ConfigurationUpdate(name="Thermocouples", identifier="tc"),
+            [
+                ni.device.set(ni.device.SetPayload(path=["name"], value="R")),
+                ni.device.set(ni.device.SetPayload(path=["identifier"], value="tc")),
+            ],
         )
-        assert got.name == "Thermocouples"
+        got = client.ni.devices.retrieve(dev.key)
+        assert got.name == "R"
         assert got.identifier == "tc"
         assert got.resource_name == dev.resource_name
 
-    def test_delete(self, client: sy.Synnax) -> None:
+    def test_dispatch_none_on_failure(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should apply none of the actions when one fails."""
+        dev = _create_device(client, rack)
+        with pytest.raises(sy.ValidationError):
+            client.ni.devices.dispatch(
+                dev.key,
+                [
+                    ni.device.set(ni.device.SetPayload(path=["name"], value="R")),
+                    ni.device.set(
+                        ni.device.SetPayload(path=["identifier"], value="1dev")
+                    ),
+                ],
+            )
+        assert client.ni.devices.retrieve(dev.key).name == "NI 9205"
+
+    def test_dispatch_missing(self, client: sy.Synnax) -> None:
+        """Should raise a NotFoundError for a key no device has."""
+        with pytest.raises(sy.NotFoundError):
+            client.ni.devices.dispatch(
+                uuid4(), ni.device.set(ni.device.SetPayload(path=["name"], value="R"))
+            )
+
+    def test_delete(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should delete a device."""
-        rack = client.racks.create(name="ni_device_rack")
         dev = _create_device(client, rack)
         client.ni.devices.delete(dev.key)
         with pytest.raises(sy.NotFoundError):
             client.ni.devices.retrieve(dev.key)
 
-    def test_update_identity(self, client: sy.Synnax) -> None:
-        """Should write the identity group and keep the configuration group."""
-        rack = client.racks.create(name="ni_device_rack")
+    def test_dispatch_identity(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should set an identity field and keep the name."""
         dev = _create_device(client, rack)
-        got = client.ni.devices.update(
-            dev.key,
-            ni.device.IdentityUpdate(
-                rack=rack.key,
-                serial="01A",
-                resource_name=dev.resource_name,
-                model="9205",
-            ),
+        serial = str(uuid4())
+        client.ni.devices.dispatch(
+            dev.key, ni.device.set(ni.device.SetPayload(path=["serial"], value=serial))
         )
-        assert got.serial == "01A"
+        got = client.ni.devices.retrieve(dev.key)
+        assert got.serial == serial
         assert got.name == "NI 9205"
 
-    def test_retrieve_one_by_name(self, client: sy.Synnax) -> None:
+    def test_retrieve_one_by_name(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should return one device for a plain name, and refuse two matches."""
-        rack = client.racks.create(name="ni_device_rack")
         name = f"NI {uuid4()}"
         devs = client.ni.devices.create(
             [
@@ -118,9 +136,10 @@ def _create_chassis(client: sy.Synnax, rack: sy.Rack) -> ni.chassis.Chassis:
 
 @pytest.mark.ni
 class TestNIChassisClient:
-    def test_retrieve_by_key_with_status(self, client: sy.Synnax) -> None:
+    def test_retrieve_by_key_with_status(
+        self, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
         """Should retrieve a chassis by key with its status."""
-        rack = client.racks.create(name="ni_chassis_rack")
         chassis = _create_chassis(client, rack)
         got = client.ni.chassis.retrieve(chassis.key, include_status=True)
         assert got.name == "NI cDAQ-9189"
@@ -128,9 +147,8 @@ class TestNIChassisClient:
         assert got.status.details is not None
         assert got.status.details.chassis == chassis.key
 
-    def test_retrieve_by_filter(self, client: sy.Synnax) -> None:
+    def test_retrieve_by_filter(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should retrieve the chassis that a filter field selects."""
-        rack = client.racks.create(name="ni_chassis_rack")
         chassis = _create_chassis(client, rack)
         assert [c.key for c in client.ni.chassis.retrieve(rack=rack.key)] == [
             chassis.key
@@ -138,43 +156,65 @@ class TestNIChassisClient:
         one = client.ni.chassis.retrieve(resource_name=chassis.resource_name, one=True)
         assert one.key == chassis.key
 
-    def test_retrieve_one_by_name(self, client: sy.Synnax) -> None:
+    def test_retrieve_one_by_name(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should return one chassis for a plain name."""
-        rack = client.racks.create(name="ni_chassis_rack")
         chassis = _create_chassis(client, rack)
         name = f"NI {uuid4()}"
-        client.ni.chassis.update(chassis.key, ni.chassis.ConfigurationUpdate(name=name))
+        client.ni.chassis.dispatch(
+            chassis.key,
+            ni.chassis.set(ni.chassis.SetPayload(path=["name"], value=name)),
+        )
         assert client.ni.chassis.retrieve(name=name).key == chassis.key
 
-    def test_update_identity(self, client: sy.Synnax) -> None:
-        """Should write the identity group and keep the name."""
-        rack = client.racks.create(name="ni_chassis_rack")
+    def test_dispatch_identity(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should set an identity field and keep the name."""
         chassis = _create_chassis(client, rack)
-        got = client.ni.chassis.update(
+        client.ni.chassis.dispatch(
             chassis.key,
-            ni.chassis.IdentityUpdate(
-                rack=rack.key,
-                serial="01A",
-                resource_name=chassis.resource_name,
-                model="cDAQ-9189",
-            ),
+            ni.chassis.set(ni.chassis.SetPayload(path=["serial"], value="01A")),
         )
+        got = client.ni.chassis.retrieve(chassis.key)
         assert got.serial == "01A"
         assert got.name == "NI cDAQ-9189"
 
-    def test_update_configuration(self, client: sy.Synnax) -> None:
-        """Should write the configuration group and keep the identity group."""
-        rack = client.racks.create(name="ni_chassis_rack")
+    def test_dispatch(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should apply the actions and keep the other fields."""
         chassis = _create_chassis(client, rack)
-        got = client.ni.chassis.update(
-            chassis.key, ni.chassis.ConfigurationUpdate(name="Chassis A")
+        client.ni.chassis.dispatch(
+            chassis.key,
+            [
+                ni.chassis.set(ni.chassis.SetPayload(path=["name"], value="R")),
+                ni.chassis.set(ni.chassis.SetPayload(path=["model"], value="Rev B")),
+            ],
         )
-        assert got.name == "Chassis A"
+        got = client.ni.chassis.retrieve(chassis.key)
+        assert got.name == "R"
+        assert got.model == "Rev B"
         assert got.resource_name == chassis.resource_name
 
-    def test_delete(self, client: sy.Synnax) -> None:
+    def test_dispatch_none_on_failure(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should apply none of the actions when one fails."""
+        chassis = _create_chassis(client, rack)
+        with pytest.raises(sy.ValidationError):
+            client.ni.chassis.dispatch(
+                chassis.key,
+                [
+                    ni.chassis.set(ni.chassis.SetPayload(path=["model"], value="B")),
+                    ni.chassis.set(ni.chassis.SetPayload(path=["name"], value="")),
+                ],
+            )
+        assert client.ni.chassis.retrieve(chassis.key).model == "cDAQ-9189"
+
+    def test_dispatch_missing(self, client: sy.Synnax) -> None:
+        """Should raise a NotFoundError for a key no chassis has."""
+        with pytest.raises(sy.NotFoundError):
+            client.ni.chassis.dispatch(
+                uuid4(),
+                ni.chassis.set(ni.chassis.SetPayload(path=["name"], value="R")),
+            )
+
+    def test_delete(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should delete a chassis."""
-        rack = client.racks.create(name="ni_chassis_rack")
         chassis = _create_chassis(client, rack)
         client.ni.chassis.delete([chassis.key])
         with pytest.raises(sy.NotFoundError):

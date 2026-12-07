@@ -41,10 +41,12 @@ Device struct {
         @search
         @validate required
     }
-    serial         string = "" {
-        @doc value    "is the serial number of the device. Empty on simulated hardware."
+    serial         string?                            {
+        @doc value    """
+            is the serial number of the device. Absent on simulated hardware.
+        """
         @filter
-        @index lookup
+        @index unique
         @patch
     }
     resource_name  string                             {
@@ -55,6 +57,15 @@ Device struct {
         @index lookup
         @patch
         @validate required
+    }
+    alias          string = "" {
+        @doc value    """
+            is the NI-MAX alias of the device, such as cDAQ1Mod1. The scanner sets it on
+            every scan, so it follows a rename.
+        """
+        @filter
+        @index lookup
+        @patch
     }
     model          string                             {
         @doc value         "is the product name of the device."
@@ -77,12 +88,12 @@ Device struct {
         """
         @patch
     }
-    identifier     string = "" {
+    identifier     string?                            {
         @doc value   """
-            is the prefix of the device's channel names. The device is unconfigured
-            while it is empty.
+            is the prefix of the device's channel names. Absent while the device is
+            unconfigured.
         """
-        @go validate pattern "^$|^[A-Za-z][A-Za-z0-9_]{1,11}$" "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores"
+        @go validate pattern "^[A-Za-z][A-Za-z0-9_]{1,11}$" "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores"
         @patch
     }
     analog_input   AnalogInputPorts = {} {
@@ -146,6 +157,7 @@ Where filter Device {
     name
     serial
     resource_name
+    alias
     model
     rack
 
@@ -153,25 +165,10 @@ Where filter Device {
     @go request_output "core/pkg/api/ni/device"
 }
 
-CommandStatePair struct {
-    command channel.Key? {
-        @doc value     "is the channel that commands the port."
-        @ref kind      use
-        @ref on_delete restrict
-    }
-    state   channel.Key? {
-        @doc value     "is the channel that holds the state of the port."
-        @ref kind      use
-        @ref on_delete restrict
-    }
-
-    @doc value  "is the pair of channels that writes to one port."
-    @go marshal
-}
-
 AnalogInputPorts struct {
     index       channel.Key?             {
         @doc value     "is the index channel of the analog input channels."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -179,11 +176,13 @@ AnalogInputPorts struct {
         @doc value     """
             is the channel that holds the built-in temperature of the device.
         """
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
     channels    map<uint16, channel.Key> = {} {
         @doc value     "maps a port number to the channel that holds its samples."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -195,16 +194,19 @@ AnalogInputPorts struct {
 AnalogOutputChannels struct {
     state_index channel.Key? {
         @doc value     "is the index channel of the state channel."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
     command     channel.Key? {
         @doc value     "is the channel that commands the port."
+        @ref direction read
         @ref kind      use
         @ref on_delete restrict
     }
     state       channel.Key? {
         @doc value     "is the channel that holds the state of the port."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -216,11 +218,13 @@ AnalogOutputChannels struct {
 CounterInputChannels struct {
     index   channel.Key? {
         @doc value     "is the index channel of the counter."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
     channel channel.Key? {
         @doc value     "is the channel that holds the samples of the counter."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -232,11 +236,13 @@ CounterInputChannels struct {
 DigitalInputChannels struct {
     index channel.Key?            {
         @doc value     "is the index channel of the port."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
     lines map<uint8, channel.Key> = {} {
         @doc value     "maps a line number to the channel that holds its samples."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -246,12 +252,13 @@ DigitalInputChannels struct {
 }
 
 DigitalOutputChannels struct {
-    state_index channel.Key?                 {
+    state_index channel.Key?                         {
         @doc value     "is the index channel of the state channels."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
-    lines       map<uint8, CommandStatePair> = {} {
+    lines       map<uint8, channel.CommandStatePair> = {} {
         @doc value "maps a line number to the channels that write to it."
     }
 
@@ -267,10 +274,7 @@ StatusDetails struct {
         @doc value "is the key of the device."
     }
     connected bool = false {
-        @doc value """
-            is true while the Driver confirms that it can reach the device. A device
-            whose state is unknown is not connected.
-        """
+        @doc value "is true when the latest Driver scan found the device."
     }
 
     @doc value "identifies the device and rack that a status pertains to."
@@ -285,14 +289,20 @@ Identity struct {
         @doc value         "is the key of the rack the device is connected to."
         @validate required
     }
-    serial        string = "" {
-        @doc value "is the serial number of the device. Empty on simulated hardware."
+    serial        string?         {
+        @doc value           """
+            is the serial number of the device. Absent on simulated hardware.
+        """
+        @validate min_length 1
     }
     resource_name string          {
         @doc value         """
             is the NI-MAX resource name of the device, a GUID that survives renames.
         """
         @validate required
+    }
+    alias         string = "" {
+        @doc value "is the NI-MAX alias of the device, such as cDAQ1Mod1."
     }
     model         string          {
         @doc value         "is the product name of the device."
@@ -304,10 +314,7 @@ Identity struct {
         """
     }
     hardware      Hardware?       {
-        @doc value """
-            is what the Driver read from DAQmx about the device. An update without it
-            keeps the stored value.
-        """
+        @doc value "is what the Driver read from DAQmx about the device."
     }
 
     @doc value "holds the device fields that the scanner owns."
@@ -318,12 +325,12 @@ Configuration struct {
         @doc value         "is a human-readable name for the device."
         @validate required
     }
-    identifier     string = "" {
+    identifier     string?                            {
         @doc value   """
-            is the prefix of the device's channel names. The device is unconfigured
-            while it is empty.
+            is the prefix of the device's channel names. Absent while the device is
+            unconfigured.
         """
-        @go validate pattern "^$|^[A-Za-z][A-Za-z0-9_]{1,11}$" "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores"
+        @go validate pattern "^[A-Za-z][A-Za-z0-9_]{1,11}$" "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores"
     }
     analog_input   AnalogInputPorts = {} {
         @doc value "are the channels of the analog input ports."
@@ -342,20 +349,6 @@ Configuration struct {
     }
 
     @doc value "holds the device fields that the user owns."
-}
-
-Update union on group {
-    identity      Identity {
-        @doc value "writes the fields that the scanner owns."
-    }
-    configuration Configuration {
-        @doc value """
-            replaces the fields that the user owns. A client sends the whole group,
-            because a field it leaves out is cleared.
-        """
-    }
-
-    @doc value "is a write to one field group of a device."
 }
 
 TerminalConfig enum {
@@ -453,7 +446,7 @@ AnalogInputPort struct {
     types                   AIChannelType[] = [] {
         @doc value "are the channel types that the port accepts, such as ai_voltage."
     }
-    negative                uint32?          {
+    negative                uint16?          {
         @doc value """
             is the port that a differential channel on this port uses as its negative
             input. Absent when the port has no pair.
@@ -533,40 +526,36 @@ Hardware struct {
             are the terminals of the device, such as PFI0, without the device name.
         """
     }
-    ai_min_rate                telem.Rate = 0 {
-        @doc value """
-            is the lowest analog input sample rate. 0 means that the device has no
-            minimum.
-        """
-        @ts type   "number"
-    }
-    ai_max_single_channel_rate telem.Rate?            {
+    ai_min_rate                telem.Rate?            {
         @doc value       """
-            is the highest analog input sample rate of one channel. Absent when the
-            device does not support the attribute.
+            is the lowest analog input sample rate. Absent when the device has no
+            minimum.
         """
         @ts type         "number"
         @validate finite
-        @validate gt     0
+        @validate gt     0Hz
+    }
+    ai_max_single_channel_rate telem.Rate?            {
+        @doc value """
+            is the highest analog input sample rate of one channel. Absent when the
+            device does not support the attribute.
+        """
+        @ts type   "number"
     }
     ai_max_multi_channel_rate  telem.Rate?            {
-        @doc value       """
+        @doc value """
             is the highest analog input sample rate of the device. A task with several
             channels divides it by the channel count. Absent when the device does not
             support the attribute.
         """
-        @ts type         "number"
-        @validate finite
-        @validate gt     0
+        @ts type   "number"
     }
     ao_max_rate                telem.Rate?            {
-        @doc value       """
+        @doc value """
             is the highest analog output sample rate. Absent when the device does not
             support the attribute.
         """
-        @ts type         "number"
-        @validate finite
-        @validate gt     0
+        @ts type   "number"
     }
     ai_voltage_ranges          spatial.ClosedBounds[] = [] {
         @doc value "are the analog input voltage ranges of the device."

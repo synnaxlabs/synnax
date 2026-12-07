@@ -77,12 +77,12 @@ func benchSource(b *testing.B, n int, stamped bool) (*read.Source, []byte) {
 		return channels, nil
 	})
 	c, err := resolver.NewChecker(
-		b.Context(), nil, []read.Read{rd}, nil, map[icd.Key]icd.ICD{ic.Key: ic},
+		b.Context(), nil, []read.Read{rd}, nil, map[icd.Key]icd.ICD{ic.Key: ic}, nil,
 	)
 	if err != nil {
 		b.Fatal(err)
 	}
-	if err = c.Read(rd); err != nil {
+	if err = c.Read(rd, nil); err != nil {
 		b.Fatal(err)
 	}
 	s, err := c.Bind(rd)

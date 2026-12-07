@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -56,33 +57,8 @@ var _ = Describe("Validate", func() {
 		certs *certificate.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db := DeferClose(gorp.Wrap(memkv.New()))
-		StartRun(db.Run)
-		MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:      db,
-			HostKey: 1,
-			Status:  statuses,
-			DriverRole: MustSucceed(
-				racktestutil.CreateDriverRole(ctx, db, roles),
-			),
-			HealthCheckInterval: telem.Hour,
-		}))
-		secrets := secrettestutil.OpenService(
-			ctx,
-			db,
-			secret.ServiceConfig{EncryptionKey: secret.NewEncryptionKey()},
-		)
-		certs = MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
-			DB:      db,
-			Secret:  secrets,
-			Status:  statuses,
-			Rack:    racks.EmbeddedKey,
-			HostKey: 1,
-		}))
+		var db *gorp.DB
+		db, certs, _ = openCertificates(ctx)
 		tx = DeferClose(db.OpenTx())
 	})
 
@@ -97,7 +73,7 @@ var _ = Describe("Validate", func() {
 			Base: certificate.Base{Name: "Broker"},
 			Pem:  certPEM,
 		}}
-		Expect(certs.NewWriter(tx).Set(ctx, &c, key)).To(Succeed())
+		Expect(certs.NewWriter(tx).Create(ctx, &c, key)).To(Succeed())
 		return c.Base().Key
 	}
 
@@ -121,3 +97,43 @@ var _ = Describe("Validate", func() {
 			))
 	})
 })
+
+// openCertificates opens a certificate service and the services it needs on a new
+// in-memory DB, and returns the rack of the Core. Each of secretCfgs overrides the
+// config of the secret service.
+func openCertificates(
+	ctx SpecContext,
+	secretCfgs ...secret.ServiceConfig,
+) (*gorp.DB, *certificate.Service, rack.Key) {
+	GinkgoHelper()
+	db := DeferClose(gorp.Wrap(memkv.New()))
+	StartRun(db.Run)
+	MustOpen(group.OpenService(
+		ctx,
+		group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+	))
+	MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
+	statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+	roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
+	racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+		DB:      db,
+		HostKey: 1,
+		Status:  statuses,
+		DriverRole: MustSucceed(
+			racktestutil.CreateDriverRole(ctx, db, roles),
+		),
+		HealthCheckInterval: telem.Hour,
+	}))
+	secrets := secrettestutil.OpenService(ctx, db, append(
+		[]secret.ServiceConfig{{EncryptionKey: secret.NewEncryptionKey()}},
+		secretCfgs...,
+	)...)
+	certs := MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
+		DB:      db,
+		Secret:  secrets,
+		Status:  statuses,
+		Rack:    racks.EmbeddedKey,
+		HostKey: 1,
+	}))
+	return db, certs, racks.EmbeddedKey
+}

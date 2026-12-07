@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v5 holds version 5 of the HTTP task config format, the current one. Its
+// migrations lift v4 configs, stage their inline fields for ICDs, and repair stored
+// requests.
 package v5
 
 import (

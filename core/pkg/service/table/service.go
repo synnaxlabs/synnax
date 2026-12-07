@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package table stores the tables that the Console displays, and lets clients create,
+// retrieve, and change them in the Core.
 package table
 
 import (
@@ -40,9 +42,9 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Signals is used to propagate changes to tables throughout the cluster. When nil,
-	// the service does not broadcast action sequences and Gorp delete events are not
-	// published. Dispatch still applies actions to local state.
+	// Signals propagates table changes through the cluster. When nil, the service does
+	// not broadcast action sequences and Gorp delete events are not published. Dispatch
+	// still applies actions to local state.
 	//
 	// [OPTIONAL] - Defaults to nil, which disables signal broadcasting.
 	Signals *signals.Provider

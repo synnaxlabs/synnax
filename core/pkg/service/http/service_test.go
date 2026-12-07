@@ -16,11 +16,13 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/http/versions/legacy"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
@@ -43,11 +45,12 @@ var _ = Describe("Service", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		svc = MustOpen(http.OpenService(ctx, http.ServiceConfig{
-			DB:      db,
-			Channel: channelSvc,
-			ICD:     icdSvc,
-			Status:  statusSvc,
-			Secret:  secretSvc,
+			DB:          db,
+			Channel:     channelSvc,
+			ICD:         icdSvc,
+			Enumeration: enumerationSvc,
+			Status:      statusSvc,
+			Secret:      secretSvc,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
@@ -61,11 +64,12 @@ var _ = Describe("Service", func() {
 			"Should reject a config with a missing service",
 			func(ctx SpecContext, unset func(*http.ServiceConfig), msg string) {
 				cfg := http.ServiceConfig{
-					DB:      db,
-					Channel: channelSvc,
-					ICD:     icdSvc,
-					Status:  statusSvc,
-					Secret:  secretSvc,
+					DB:          db,
+					Channel:     channelSvc,
+					ICD:         icdSvc,
+					Enumeration: enumerationSvc,
+					Status:      statusSvc,
+					Secret:      secretSvc,
 				}
 				unset(&cfg)
 				Expect(http.OpenService(ctx, cfg)).Error().To(MatchError(msg))
@@ -84,6 +88,11 @@ var _ = Describe("Service", func() {
 				"icd",
 				func(c *http.ServiceConfig) { c.ICD = nil },
 				"icd: must be non-nil",
+			),
+			Entry(
+				"enumeration",
+				func(c *http.ServiceConfig) { c.Enumeration = nil },
+				"enumeration: must be non-nil",
 			),
 			Entry(
 				"status",
@@ -108,15 +117,21 @@ var _ = Describe("Service", func() {
 				}}}
 				Expect(gorp.WrapWriter[uuid.UUID, v4.WriteConfig](db).Set(ctx, old)).
 					To(Succeed())
+				enumerations := MustOpen(enumeration.OpenService(
+					ctx,
+					enumeration.ServiceConfig{DB: db},
+				))
 				MustOpen(http.OpenService(ctx, http.ServiceConfig{
 					DB:      db,
 					Channel: channelSvc,
 					ICD: MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
-						DB:   db,
-						ImEx: imex.NewService(),
+						DB:          db,
+						ImEx:        imex.NewService(),
+						Enumeration: enumerations,
 					})),
-					Status: statusSvc,
-					Secret: secretSvc,
+					Enumeration: enumerations,
+					Status:      statusSvc,
+					Secret:      secretSvc,
 				}))
 				_, closer := MustSucceed2(db.Get(v5.StagedWriteFieldsKVKey(old.Key)))
 				Expect(closer.Close()).To(Succeed())
@@ -132,15 +147,21 @@ var _ = Describe("Service", func() {
 				statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 					DB: db,
 				}))
+				enumerations := MustOpen(enumeration.OpenService(
+					ctx,
+					enumeration.ServiceConfig{DB: db},
+				))
 				svc := MustOpen(http.OpenService(ctx, http.ServiceConfig{
 					DB:      db,
 					Channel: channelSvc,
 					ICD: MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
-						DB:   db,
-						ImEx: imex.NewService(),
+						DB:          db,
+						ImEx:        imex.NewService(),
+						Enumeration: enumerations,
 					})),
-					Status: statuses,
-					Secret: secretSvc,
+					Enumeration: enumerations,
+					Status:      statuses,
+					Secret:      secretSvc,
 				}))
 				row := v2.Task{
 					Key:  uuid.New(),
@@ -195,7 +216,9 @@ var _ = Describe("Service", func() {
 				dev := uuid.New().String()
 				Expect(tasks.CreateDevice(ctx, dev)).To(Succeed())
 				data["device"] = dev
-				out := MustSucceed(svc.Read.Normalize(ctx, db, 2, data))
+				out := MustSucceed(
+					MustSucceed(svc.Read.Decode(ctx, 2, data)).Normalize(ctx, db),
+				)
 				Expect(out).To(HaveKeyWithValue("nan_fill_enabled", nanFill))
 				Expect(out).To(HaveKeyWithValue("device", dev))
 			},
@@ -281,28 +304,30 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
 				value := createChannel(ctx, telem.Float32T, idx)
-				data := MustSucceed(svc.Read.Normalize(ctx, db, 4, msgpack.EncodedJSON{
-					"endpoints": []any{map[string]any{
-						"key":    "ep",
-						"method": "POST",
-						"path":   "/values",
-						"index":  "t",
-						"fields": []any{
-							map[string]any{
-								"key":       "t",
-								"channel":   idx.Key(),
-								"pointer":   "/t",
-								"data_type": "timestamp",
+				data := MustSucceed(
+					MustSucceed(svc.Read.Decode(ctx, 4, msgpack.EncodedJSON{
+						"endpoints": []any{map[string]any{
+							"key":    "ep",
+							"method": "POST",
+							"path":   "/values",
+							"index":  "t",
+							"fields": []any{
+								map[string]any{
+									"key":       "t",
+									"channel":   idx.Key(),
+									"pointer":   "/t",
+									"data_type": "timestamp",
+								},
+								map[string]any{
+									"key":       "p",
+									"channel":   value.Key(),
+									"pointer":   "/p",
+									"data_type": "float32",
+								},
 							},
-							map[string]any{
-								"key":       "p",
-								"channel":   value.Key(),
-								"pointer":   "/p",
-								"data_type": "float32",
-							},
-						},
-					}},
-				}))
+						}},
+					})).Normalize(ctx, db),
+				)
 				key := MustSucceed(tasks.Create(ctx, svc.Read, data))
 				stored := MustSucceed(svc.Read.Read(ctx, db, key))
 				Expect(stored).ToNot(HaveKey("inline"))
@@ -339,25 +364,27 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
 				cmd := createChannel(ctx, telem.Float64T, idx)
-				data := MustSucceed(svc.Write.Normalize(ctx, db, 4, msgpack.EncodedJSON{
-					"endpoints": []any{map[string]any{
-						"key":    "sp",
-						"method": "PUT",
-						"path":   "/setpoint",
-						"channel": map[string]any{
-							"pointer":   "/value",
-							"channel":   cmd.Key(),
-							"data_type": "float64",
-						},
-						"fields": []any{map[string]any{
-							"type":      "static",
-							"key":       "u",
-							"pointer":   "/unit",
-							"json_type": "string",
-							"value":     "psi",
+				data := MustSucceed(
+					MustSucceed(svc.Write.Decode(ctx, 4, msgpack.EncodedJSON{
+						"endpoints": []any{map[string]any{
+							"key":    "sp",
+							"method": "PUT",
+							"path":   "/setpoint",
+							"channel": map[string]any{
+								"pointer":   "/value",
+								"channel":   cmd.Key(),
+								"data_type": "float64",
+							},
+							"fields": []any{map[string]any{
+								"type":      "static",
+								"key":       "u",
+								"pointer":   "/unit",
+								"json_type": "string",
+								"value":     "psi",
+							}},
 						}},
-					}},
-				}))
+					})).Normalize(ctx, db),
+				)
 				key := MustSucceed(tasks.Create(ctx, svc.Write, data))
 				stored := MustSucceed(svc.Write.Read(ctx, db, key))
 				Expect(stored).ToNot(HaveKey("inline"))
@@ -388,6 +415,47 @@ var _ = Describe("Service", func() {
 			},
 		)
 
+		It(
+			"Should give the channel of a v4 write config with enum values states of an "+
+				"enumeration it creates",
+			func(ctx SpecContext) {
+				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
+				cmd := createChannel(ctx, telem.Float64T, idx)
+				data := MustSucceed(
+					MustSucceed(svc.Write.Decode(ctx, 4, msgpack.EncodedJSON{
+						"endpoints": []any{map[string]any{
+							"key":    "sp",
+							"method": "PUT",
+							"path":   "/valve",
+							"channel": map[string]any{
+								"pointer":   "/value",
+								"channel":   cmd.Key(),
+								"data_type": "float64",
+								"enum_values": []any{
+									map[string]any{"label": "OPEN", "value": 1},
+									map[string]any{"label": "SHUT", "value": 0},
+								},
+							},
+						}},
+					})).Normalize(ctx, db),
+				)
+				key := MustSucceed(tasks.Create(ctx, svc.Write, data))
+				var cfg http.WriteConfig
+				Expect(MustSucceed(svc.Write.Read(ctx, db, key)).Unmarshal(&cfg)).
+					To(Succeed())
+				m := retrieveICD(ctx, *cfg.Endpoints[0].ICD).Messages[0]
+				icdtestutil.ExpectStates(
+					ctx,
+					db,
+					enumerationSvc,
+					as[icd.JSONPayload](m.Payload.Variant).Fields[0],
+					"http_write: value",
+					enumeration.Entry{Value: 1, Name: "OPEN"},
+					enumeration.Entry{Value: 0, Name: "SHUT"},
+				)
+			},
+		)
+
 		DescribeTable(
 			"Should return the write config it stores, with its fields in an ICD",
 			func(ctx SpecContext, version int) {
@@ -400,8 +468,8 @@ var _ = Describe("Service", func() {
 					"name":      cmd.Name,
 					"data_type": "float64",
 				}
-				data := MustSucceed(svc.Write.Normalize(
-					ctx, db, imex.Version(version), msgpack.EncodedJSON{
+				data := MustSucceed(MustSucceed(svc.Write.Decode(
+					ctx, imex.Version(version), msgpack.EncodedJSON{
 						"endpoints": []any{map[string]any{
 							"key":     "sp",
 							"method":  "PUT",
@@ -416,7 +484,7 @@ var _ = Describe("Service", func() {
 							}},
 						}},
 					},
-				))
+				)).Normalize(ctx, db))
 				Expect(data).To(HaveKey("inline"))
 				key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{}))
 				rec := MustSucceed(svc.Write.Prepare(ctx, db, key, "Pump", data))

@@ -11,7 +11,6 @@ import type { schematic } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
-import { Header } from "@synnaxlabs/lyra/header";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
@@ -22,6 +21,7 @@ import { type deep, strings } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import type { ReactElement, ReactNode } from "react";
 
+import { Group } from "@/feature/schematic/symbol/edit/Group";
 import { Scroll } from "@/feature/schematic/symbol/edit/Scroll";
 import type { Spec } from "@/feature/schematic/symbol/spec";
 import { Modals } from "@/platform/modals";
@@ -55,19 +55,12 @@ export interface ItemListProps<T extends Item> extends Input.Control<
   items: T[];
   /** label returns the name of an item. */
   label: (item: T) => string;
-  /** name returns the path of the name of an item, which makes the name editable. */
-  name?: (key: string) => deep.Target<string>;
-  /**
-   * removeLabel returns the label of the remove button and confirm of an item. It
-   * defaults to Remove and the label.
-   */
-  removeLabel?: (item: T) => string;
+  /** name returns the path of the name of an item. */
+  name: (key: string) => deep.Target<string>;
   /** detail returns the second line of an item. */
   detail: (item: T) => ReactNode;
   /** add returns spec with a new item, and the key of the item. */
   add: (spec: schematic.symbol.Spec) => [schematic.symbol.Spec, string];
-  /** addDisabledReason, when set, turns off the add button and says why. */
-  addDisabledReason?: string;
   /** remove returns spec without an item, and what goes with it. */
   remove: (
     spec: schematic.symbol.Spec,
@@ -85,17 +78,15 @@ export const ItemList = <T extends Item>({
   items,
   label,
   name,
-  removeLabel,
   detail,
   add,
-  addDisabledReason,
   remove,
   value,
   onChange,
 }: ItemListProps<T>): ReactElement => {
   const { get, set } = Form.useContext();
   const confirm = Modals.useConfirm();
-  const removeText = (item: T) => removeLabel?.(item) ?? `Remove ${label(item)}`;
+  const removeText = (item: T) => `Remove ${label(item)}`;
   const handleRemove = async (item: T) => {
     const [next, removed] = remove(get(path.data).value, item.key);
     const uses = describeUses(removed);
@@ -114,28 +105,11 @@ export const ItemList = <T extends Item>({
   const handleAdd = () => {
     const [next, key] = add(get(path.data).value);
     set(path.data, next);
-    if (name != null) Text.edit(nameID(key));
-    else onChange(key);
+    Text.edit(nameID(key));
   };
   const keys = items.map((item) => item.key);
   return (
-    <Flex.Box y gap={1}>
-      <Header.Header level="p" bordered={false}>
-        <Header.Title level="p" weight={500}>
-          {title}
-        </Header.Title>
-        <Header.Actions>
-          <Button.Button
-            onClick={handleAdd}
-            size="small"
-            variant="text"
-            tooltip={addDisabledReason ?? `Add ${noun}`}
-            disabled={addDisabledReason != null}
-          >
-            <Icon.Add />
-          </Button.Button>
-        </Header.Actions>
-      </Header.Header>
+    <Group title={title} noun={noun} count={items.length} onAdd={handleAdd}>
       <Select.Frame
         value={value}
         onChange={onChange}
@@ -151,24 +125,20 @@ export const ItemList = <T extends Item>({
               return (
                 <Select.Item key={key} itemKey={itemKey} {...rest} justify="between">
                   <Flex.Box y gap={0}>
-                    {name == null ? (
-                      <Text.Text level="small">{label(item)}</Text.Text>
-                    ) : (
-                      <Form.Field
-                        path={name(item.key)}
-                        showLabel={false}
-                        padHelpText={false}
-                      >
-                        {({ onChange: onRename, value: itemName }) => (
-                          <Text.MaybeEditable
-                            id={nameID(item.key)}
-                            level="small"
-                            value={itemName}
-                            onChange={onRename}
-                          />
-                        )}
-                      </Form.Field>
-                    )}
+                    <Form.Field
+                      path={name(item.key)}
+                      showLabel={false}
+                      padHelpText={false}
+                    >
+                      {({ onChange: onRename, value: itemName }) => (
+                        <Text.MaybeEditable
+                          id={nameID(item.key)}
+                          level="small"
+                          value={itemName}
+                          onChange={onRename}
+                        />
+                      )}
+                    </Form.Field>
                     <Text.Text level="small" color={9}>
                       {detail(item)}
                     </Text.Text>
@@ -192,6 +162,6 @@ export const ItemList = <T extends Item>({
           </List.Items>
         </Scroll>
       </Select.Frame>
-    </Flex.Box>
+    </Group>
   );
 };

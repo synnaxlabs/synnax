@@ -67,11 +67,12 @@ func (db *DB) Delete(
 	ctx, span := db.cfg.T.Bench(ctx, "Delete")
 	defer span.End()
 
+	// Pin before the check, so that a Drop in between holds its free for this call.
+	db.resourceCount.Add(1)
+	defer db.unpin()
 	if db.closed.Load() {
 		return nil, ErrDBClosed
 	}
-	db.resourceCount.Add(1)
-	defer db.resourceCount.Add(-1)
 
 	// Ensure that there cannot be deletion operations on the index between index lookup
 	// as that would invalidate the offsets. However, we cannot lock the index as a
@@ -285,11 +286,12 @@ func (db *DB) GarbageCollect(ctx context.Context) error {
 	_, span := db.cfg.T.Bench(ctx, "garbage_collect")
 	defer span.End()
 
+	// Pin before the check, so that a Drop in between holds its free for this call.
+	db.resourceCount.Add(1)
+	defer db.unpin()
 	if db.closed.Load() {
 		return ErrDBClosed
 	}
-	db.resourceCount.Add(1)
-	defer db.resourceCount.Add(-1)
 
 	if err := db.fc.gcWriters(); err != nil {
 		return span.Error(err)
@@ -324,6 +326,10 @@ func (db *DB) GarbageCollect(ctx context.Context) error {
 	var collected bool
 	for fileKey := 1; fileKey <= int(db.fc.counter.Value()); fileKey++ {
 		s, err := db.cfg.FS.Stat(fileKeyToName(uint16(fileKey)))
+		// A crash or a failed open after the counter moves leaves a key with no file.
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return span.Error(err)
 		}

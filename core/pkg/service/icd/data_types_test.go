@@ -113,7 +113,7 @@ func checkRead(
 		// Only a framed read takes a message that is not JSON.
 		Framed:   format != "json",
 		Messages: []icd.ReadMessage{rm},
-	}}, map[icd.Key]icd.ICD{ic.Key: ic})
+	}}, map[icd.Key]icd.ICD{ic.Key: ic}, nil, nil)
 }
 
 // checkWrite returns the error of an encoder of the JSON field of c from a channel of
@@ -161,7 +161,7 @@ var _ = Describe("Data types", func() {
 		func(ctx SpecContext, format string, c dataTypeCase) {
 			err := checkRead(ctx, t, format, c, false)
 			if c.Accepted {
-				Expect(err).To(Succeed())
+				Expect(err).ToNot(HaveOccurred())
 				return
 			}
 			Expect(err).To(SatisfyAll(
@@ -178,7 +178,7 @@ var _ = Describe("Data types", func() {
 		func(c dataTypeCase) {
 			err := checkWrite(t, c)
 			if c.Accepted {
-				Expect(err).To(Succeed())
+				Expect(err).ToNot(HaveOccurred())
 				return
 			}
 			Expect(err).To(SatisfyAll(
@@ -207,7 +207,7 @@ var _ = Describe("Data types", func() {
 			c.DataType = telem.TimestampT
 			err := checkRead(ctx, t, format, c, true)
 			if c.Accepted {
-				Expect(err).To(Succeed())
+				Expect(err).ToNot(HaveOccurred())
 				return
 			}
 			Expect(err).To(SatisfyAll(

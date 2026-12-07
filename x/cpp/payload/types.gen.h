@@ -17,18 +17,13 @@
 
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/payload/number.h"
 
 #include "x/go/payload/pb/payload.pb.h"
 
 namespace x::payload {
 
 struct StringEntry;
-struct BooleanEntry;
 struct EnumEntry;
-struct FloatEntry;
-struct IntegerEntry;
-struct UnsignedEntry;
 
 constexpr const char *KIND_FLOAT = "float";
 constexpr const char *KIND_INTEGER = "integer";
@@ -62,6 +57,8 @@ constexpr const char *FORMAT_JSON = "json";
 constexpr const char *FORMAT_TEXT = "text";
 constexpr const char *FORMAT_BINARY = "binary";
 
+using Pointer = std::string;
+
 /// @brief StringEntry maps a payload label to a string channel value.
 struct StringEntry {
     /// @brief label is the label in the payload.
@@ -79,23 +76,6 @@ struct StringEntry {
     from_proto(const ::x::payload::pb::StringEntry &pb);
 };
 
-/// @brief BooleanEntry maps a payload label to a boolean channel value.
-struct BooleanEntry {
-    /// @brief label is the label in the payload.
-    std::string label;
-    /// @brief value is the channel value the label maps to.
-    bool value = false;
-
-    static BooleanEntry parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::x::payload::pb::BooleanEntry;
-    [[nodiscard]] std::pair<::x::payload::pb::BooleanEntry, x::errors::Error>
-    to_proto() const;
-    static std::pair<BooleanEntry, x::errors::Error>
-    from_proto(const ::x::payload::pb::BooleanEntry &pb);
-};
-
 /// @brief EnumEntry maps a string label in a payload to a numeric channel value for
 /// enum-style parsing (e.g. "ON" -> 1, "OFF" -> 0).
 struct EnumEntry {
@@ -106,57 +86,6 @@ struct EnumEntry {
 
     static EnumEntry parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief FloatEntry maps a payload label to a float channel value.
-struct FloatEntry {
-    /// @brief label is the label in the payload.
-    std::string label;
-    /// @brief value is the channel value the label maps to.
-    Float value = 0;
-
-    static FloatEntry parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::x::payload::pb::FloatEntry;
-    [[nodiscard]] std::pair<::x::payload::pb::FloatEntry, x::errors::Error>
-    to_proto() const;
-    static std::pair<FloatEntry, x::errors::Error>
-    from_proto(const ::x::payload::pb::FloatEntry &pb);
-};
-
-/// @brief IntegerEntry maps a payload label to a signed integer channel value.
-struct IntegerEntry {
-    /// @brief label is the label in the payload.
-    std::string label;
-    /// @brief value is the channel value the label maps to.
-    Integer value = 0;
-
-    static IntegerEntry parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::x::payload::pb::IntegerEntry;
-    [[nodiscard]] std::pair<::x::payload::pb::IntegerEntry, x::errors::Error>
-    to_proto() const;
-    static std::pair<IntegerEntry, x::errors::Error>
-    from_proto(const ::x::payload::pb::IntegerEntry &pb);
-};
-
-/// @brief UnsignedEntry maps a payload label to an unsigned integer channel value.
-struct UnsignedEntry {
-    /// @brief label is the label in the payload.
-    std::string label;
-    /// @brief value is the channel value the label maps to.
-    Unsigned value = 0;
-
-    static UnsignedEntry parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::x::payload::pb::UnsignedEntry;
-    [[nodiscard]] std::pair<::x::payload::pb::UnsignedEntry, x::errors::Error>
-    to_proto() const;
-    static std::pair<UnsignedEntry, x::errors::Error>
-    from_proto(const ::x::payload::pb::UnsignedEntry &pb);
 };
 
 /// @brief NumberScalar is a JSON number.

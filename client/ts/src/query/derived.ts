@@ -86,7 +86,7 @@ export const bindDerived = <
     source.subscribeBatch((events) =>
       into.batch(() =>
         events.forEach((event) => {
-          if (event.variant === "set") into.set(compose(event.value));
+          if (event.variant === "set") into.relay(compose(event.value), event.origin);
           // A source that keeps no corpse never held the record: mirroring that keeps a
           // derived tombstone from outliving a deletion that never was.
           else if (source.status(event.key) === "tombstoned") into.delete(event.key);

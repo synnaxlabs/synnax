@@ -19,15 +19,19 @@
 #include <vector>
 
 #include "client/cpp/channel/types.gen.h"
+#include "client/cpp/enumeration/types.gen.h"
 #include "client/cpp/resource/id.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/json/types.gen.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/payload/number.h"
 #include "x/cpp/payload/types.gen.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
+#include "x/cpp/telem/time_span.h"
+#include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/api/icd/pb/icd.pb.h"
@@ -36,21 +40,24 @@
 namespace synnax::icd {
 
 struct JSONBaseMatch;
-struct Poll;
+struct Word;
+struct Sample;
+struct ShapesRequest;
 struct Where;
 struct Cursor;
 struct BaseField;
 struct ReadBinding;
 struct WriteBaseBinding;
+struct States;
+struct ShapesResponse;
 struct Checksum;
-struct RetrieveRequest;
+struct Order;
 struct TextBaseField;
 struct JSONBaseField;
 struct BinaryBaseField;
 struct ReadMessage;
-struct ReadEntry;
+struct RetrieveRequest;
 struct WriteMessage;
-struct WriteTarget;
 struct Message;
 struct ICD;
 struct RetrieveResponse;
@@ -61,6 +68,8 @@ constexpr const char *CHECKSUM_ALGORITHM_CRC_32 = "crc32";
 
 constexpr const char *BYTE_ORDER_LITTLE_ENDIAN = "little_endian";
 constexpr const char *BYTE_ORDER_BIG_ENDIAN = "big_endian";
+
+constexpr const char *ORDER_FIELD_NAME = "name";
 
 constexpr const char *IMPORT_FORMAT_DBC = "dbc";
 constexpr const char *IMPORT_FORMAT_CSV = "csv";
@@ -91,16 +100,57 @@ struct JSONBaseMatch {
     from_proto(const ::service::icd::pb::JSONBaseMatch &pb);
 };
 
-/// @brief Poll is a query that a read task sends at a fixed rate.
-struct Poll {
-    /// @brief query is the request that the device must receive before it answers. The
-    /// task frames it with the framing of the ICD.
-    std::vector<std::uint8_t> query;
-    /// @brief rate is how often the task sends the query, in Hertz.
-    ::x::telem::Rate rate = ::x::telem::Rate(1);
+/// @brief Word maps one device word to one entry of an enumeration.
+struct Word {
+    /// @brief text is the word that the device sends or receives.
+    std::string text;
+    /// @brief entry is the key of the entry of the enumeration that the word stands
+    /// for.
+    std::string entry;
 
-    static Poll parse(x::json::Parser parser);
+    static Word parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::icd::pb::Word;
+    [[nodiscard]] std::pair<::service::icd::pb::Word, x::errors::Error>
+    to_proto() const;
+    static std::pair<Word, x::errors::Error>
+    from_proto(const ::service::icd::pb::Word &pb);
+};
+
+/// @brief Sample is a document that a sample read, as a person reads it.
+struct Sample {
+    /// @brief format is the format of the whole document.
+    std::string format;
+    /// @brief payload is the start of the document, from at most 16 KiB: text when the
+    /// format is json or text, and hex digits otherwise.
+    std::string payload;
+    /// @brief truncated is true when the Core cut the document at the sample limit.
+    bool truncated = false;
+
+    static Sample parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::icd::pb::Sample;
+    [[nodiscard]] std::pair<::api::icd::pb::Sample, x::errors::Error> to_proto() const;
+    static std::pair<Sample, x::errors::Error>
+    from_proto(const ::api::icd::pb::Sample &pb);
+};
+
+/// @brief ShapesRequest asks for the shapes of documents that a client read from a
+/// device.
+struct ShapesRequest {
+    /// @brief documents are the documents, such as the bodies of responses, in order.
+    std::vector<std::vector<std::uint8_t>> documents;
+
+    static ShapesRequest parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::icd::pb::ShapesRequest;
+    [[nodiscard]] std::pair<::api::icd::pb::ShapesRequest, x::errors::Error>
+    to_proto() const;
+    static std::pair<ShapesRequest, x::errors::Error>
+    from_proto(const ::api::icd::pb::ShapesRequest &pb);
 };
 
 /// @brief ConstantTimestampDefault is one fixed timestamp.
@@ -120,7 +170,7 @@ struct ConstantTimestampDefault {
     from_proto(const ::service::icd::pb::TimestampDefaultConstantPayload &pb);
 };
 
-/// @brief NowTimestampDefault is the time of each read or write.
+/// @brief NowTimestampDefault is the time of each write. A read ignores it.
 struct NowTimestampDefault {
     std::string type = "now";
 
@@ -162,7 +212,7 @@ struct ConstantUUIDDefault {
     from_proto(const ::service::icd::pb::UUIDDefaultConstantPayload &pb);
 };
 
-/// @brief RandomUUIDDefault is a new random UUID for each read or write.
+/// @brief RandomUUIDDefault is a new random UUID for each write. A read ignores it.
 struct RandomUUIDDefault {
     std::string type = "random";
 
@@ -293,6 +343,51 @@ using WriteValue = std::variant<
 WriteValue parse_write_value(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const WriteValue &value);
 
+/// @brief IntegerRawValue is a signed integer.
+struct IntegerRawValue {
+    std::string type = "integer";
+    /// @brief value is the signed value.
+    ::x::payload::Integer value = 0;
+
+    static IntegerRawValue parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::icd::pb::RawValueIntegerPayload;
+    [[nodiscard]] std::
+        pair<::service::icd::pb::RawValueIntegerPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<IntegerRawValue, x::errors::Error>
+    from_proto(const ::service::icd::pb::RawValueIntegerPayload &pb);
+};
+
+/// @brief UnsignedRawValue is an unsigned integer.
+struct UnsignedRawValue {
+    std::string type = "unsigned";
+    /// @brief value is the unsigned value.
+    ::x::payload::Unsigned value = 0;
+
+    static UnsignedRawValue parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::icd::pb::RawValueUnsignedPayload;
+    [[nodiscard]] std::
+        pair<::service::icd::pb::RawValueUnsignedPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<UnsignedRawValue, x::errors::Error>
+    from_proto(const ::service::icd::pb::RawValueUnsignedPayload &pb);
+};
+
+/// @brief RawValue is a raw value of an integer binary field. It matches a decoded
+/// value that is the same number, whatever its variant.
+using RawValue = std::variant<IntegerRawValue, UnsignedRawValue>;
+
+RawValue parse_raw_value(x::json::Parser parser);
+[[nodiscard]] x::json::json to_json(const RawValue &value);
+[[nodiscard]] std::pair<::service::icd::pb::RawValue, x::errors::Error>
+to_proto(const RawValue &value);
+std::pair<RawValue, x::errors::Error>
+raw_value_from_proto(const ::service::icd::pb::RawValue &pb);
+
 /// @brief Where is a filter that selects ICDs.
 struct Where {
     /// @brief and_ matches when every child matches.
@@ -344,6 +439,8 @@ struct Where {
 struct Cursor {
     /// @brief key is the key of the icd at the position.
     Key key;
+    /// @brief name is the name of the icd at the position, when the order sorts by it.
+    std::optional<std::string> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -406,61 +503,6 @@ struct WriteBaseBinding {
     static WriteBaseBinding parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
-
-/// @brief CANIdentifier matches a CAN frame by arbitration identifier.
-struct CANIdentifier {
-    std::string type = "can";
-    /// @brief id is the CAN arbitration identifier.
-    std::uint32_t id = 0;
-    /// @brief extended is true when the identifier is a 29-bit extended identifier.
-    bool extended = false;
-    /// @brief fd is true when the message is sent as a CAN FD frame.
-    bool fd = false;
-    /// @brief bitrate_switched is true when a CAN FD frame switches to the data
-    /// bitrate.
-    bool bitrate_switched = false;
-    /// @brief mask is the bit mask applied to both identifiers before matching. When
-    /// absent the identifiers must match exactly.
-    std::optional<std::uint32_t> mask;
-
-    static CANIdentifier parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::icd::pb::IdentifierCanPayload;
-    [[nodiscard]] std::pair<::service::icd::pb::IdentifierCanPayload, x::errors::Error>
-    to_proto() const;
-    static std::pair<CANIdentifier, x::errors::Error>
-    from_proto(const ::service::icd::pb::IdentifierCanPayload &pb);
-};
-
-/// @brief FieldIdentifier matches a binary frame by the raw value of one of its fields.
-struct FieldIdentifier {
-    std::string type = "field";
-    /// @brief field is the key of the message field that holds the identifier.
-    FieldKey field;
-    /// @brief value is the raw value the field must hold.
-    std::int32_t value = 0;
-
-    static FieldIdentifier parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::icd::pb::IdentifierFieldPayload;
-    [[nodiscard]] std::
-        pair<::service::icd::pb::IdentifierFieldPayload, x::errors::Error>
-        to_proto() const;
-    static std::pair<FieldIdentifier, x::errors::Error>
-    from_proto(const ::service::icd::pb::IdentifierFieldPayload &pb);
-};
-
-/// @brief Identifier selects which frames on a bus belong to a binary message.
-using Identifier = std::variant<CANIdentifier, FieldIdentifier>;
-
-Identifier parse_identifier(x::json::Parser parser);
-[[nodiscard]] x::json::json to_json(const Identifier &value);
-[[nodiscard]] std::pair<::service::icd::pb::Identifier, x::errors::Error>
-to_proto(const Identifier &value);
-std::pair<Identifier, x::errors::Error>
-identifier_from_proto(const ::service::icd::pb::Identifier &pb);
 
 /// @brief FloatJSONMatch matches a JSON number equal to a float.
 struct FloatJSONMatch : public JSONBaseMatch {
@@ -583,6 +625,43 @@ json_match_from_proto(const ::service::icd::pb::JSONMatch &pb);
     return std::visit([](const auto &v) -> const JSONBaseMatch & { return v; }, value);
 }
 
+/// @brief States links a field to an enumeration and spells its entries for a device.
+struct States {
+    /// @brief enumeration is the enumeration whose entries the field holds.
+    ::synnax::enumeration::Key enumeration;
+    /// @brief words are the words of the device. A read takes each word as the value of
+    /// its entry. A write sends the first word of the entry whose value it writes.
+    std::vector<Word> words = {};
+
+    static States parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::icd::pb::States;
+    [[nodiscard]] std::pair<::service::icd::pb::States, x::errors::Error>
+    to_proto() const;
+    static std::pair<States, x::errors::Error>
+    from_proto(const ::service::icd::pb::States &pb);
+};
+
+/// @brief ShapesResponse holds the documents of a request and the shapes of its JSON
+/// documents.
+struct ShapesResponse {
+    /// @brief samples are the documents as a person reads them, in the order of the
+    /// request.
+    std::vector<Sample> samples;
+    /// @brief shapes are the shapes of the JSON documents.
+    std::vector<::x::json::Shape> shapes;
+
+    static ShapesResponse parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::icd::pb::ShapesResponse;
+    [[nodiscard]] std::pair<::api::icd::pb::ShapesResponse, x::errors::Error>
+    to_proto() const;
+    static std::pair<ShapesResponse, x::errors::Error>
+    from_proto(const ::api::icd::pb::ShapesResponse &pb);
+};
+
 /// @brief Checksum is the CRC that ends a sync frame and covers every byte before it.
 struct Checksum {
     /// @brief algorithm is the CRC that the checksum holds.
@@ -600,45 +679,76 @@ struct Checksum {
     from_proto(const ::service::icd::pb::Checksum &pb);
 };
 
-/// @brief RetrieveOptions holds every field of a RetrieveRequest except where.
-struct RetrieveOptions {
-    /// @brief search_term keeps the icds that match the term, closest match first.
-    std::string search_term = "";
-    /// @brief after starts the icds strictly past this position in their order.
-    std::optional<Cursor> after;
-    /// @brief limit is the most icds to return.
-    std::optional<std::uint32_t> limit;
-};
+/// @brief CANIdentifier matches a CAN frame by arbitration identifier.
+struct CANIdentifier {
+    std::string type = "can";
+    /// @brief id is the CAN arbitration identifier.
+    std::uint32_t id = 0;
+    /// @brief extended is true when the identifier is a 29-bit extended identifier.
+    bool extended = false;
+    /// @brief fd is true when the message is sent as a CAN FD frame.
+    bool fd = false;
+    /// @brief bitrate_switched is true when a CAN FD frame switches to the data
+    /// bitrate.
+    bool bitrate_switched = false;
+    /// @brief mask is the bit mask applied to both identifiers before matching. When
+    /// absent the identifiers must match exactly.
+    std::optional<std::uint32_t> mask;
 
-/// @brief RetrieveRequest is a request to retrieve icds.
-struct RetrieveRequest {
-    /// @brief where selects the icds to retrieve. An absent where selects all of them.
-    std::optional<Where> where;
-    /// @brief search_term keeps the icds that match the term, closest match first.
-    std::string search_term = "";
-    /// @brief after starts the icds strictly past this position in their order.
-    std::optional<Cursor> after;
-    /// @brief limit is the most icds to return.
-    std::optional<std::uint32_t> limit;
-
-    /// @brief returns a request for the records that where selects.
-    static RetrieveRequest from(Where where, const RetrieveOptions &options = {}) {
-        return {
-            .where = std::move(where),
-            .search_term = options.search_term,
-            .after = options.after,
-            .limit = options.limit,
-        };
-    }
-
-    static RetrieveRequest parse(x::json::Parser parser);
+    static CANIdentifier parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 
-    using proto_type = ::api::icd::pb::RetrieveRequest;
-    [[nodiscard]] std::pair<::api::icd::pb::RetrieveRequest, x::errors::Error>
+    using proto_type = ::service::icd::pb::IdentifierCanPayload;
+    [[nodiscard]] std::pair<::service::icd::pb::IdentifierCanPayload, x::errors::Error>
     to_proto() const;
-    static std::pair<RetrieveRequest, x::errors::Error>
-    from_proto(const ::api::icd::pb::RetrieveRequest &pb);
+    static std::pair<CANIdentifier, x::errors::Error>
+    from_proto(const ::service::icd::pb::IdentifierCanPayload &pb);
+};
+
+/// @brief FieldIdentifier matches a binary frame by the raw value of one of its fields.
+struct FieldIdentifier {
+    std::string type = "field";
+    /// @brief field is the key of the message field that holds the identifier.
+    FieldKey field;
+    /// @brief value is the raw value the field must hold.
+    RawValue value;
+
+    static FieldIdentifier parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::icd::pb::IdentifierFieldPayload;
+    [[nodiscard]] std::
+        pair<::service::icd::pb::IdentifierFieldPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<FieldIdentifier, x::errors::Error>
+    from_proto(const ::service::icd::pb::IdentifierFieldPayload &pb);
+};
+
+/// @brief Identifier selects which frames on a bus belong to a binary message.
+using Identifier = std::variant<CANIdentifier, FieldIdentifier>;
+
+Identifier parse_identifier(x::json::Parser parser);
+[[nodiscard]] x::json::json to_json(const Identifier &value);
+[[nodiscard]] std::pair<::service::icd::pb::Identifier, x::errors::Error>
+to_proto(const Identifier &value);
+std::pair<Identifier, x::errors::Error>
+identifier_from_proto(const ::service::icd::pb::Identifier &pb);
+
+/// @brief Order is a sort of icds.
+struct Order {
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
+    std::string field;
+    /// @brief descending sorts from the greatest value to the least.
+    bool descending = false;
+
+    static Order parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::icd::pb::Order;
+    [[nodiscard]] std::pair<::api::icd::pb::Order, x::errors::Error> to_proto() const;
+    static std::pair<Order, x::errors::Error>
+    from_proto(const ::api::icd::pb::Order &pb);
 };
 
 /// @brief TextBaseField carries the parts every text field shares.
@@ -863,6 +973,57 @@ to_proto(const Framing &value);
 std::pair<Framing, x::errors::Error>
 framing_from_proto(const ::service::icd::pb::Framing &pb);
 
+/// @brief RetrieveOptions holds every field of a RetrieveRequest except where.
+struct RetrieveOptions {
+    /// @brief search_term keeps the icds that match the term, closest match first.
+    std::string search_term = "";
+    /// @brief order sorts the icds. An absent order returns them in no set order.
+    std::optional<Order> order;
+    /// @brief after starts the icds strictly past this position in their order.
+    std::optional<Cursor> after;
+    /// @brief limit is the most icds to return.
+    std::optional<std::uint32_t> limit;
+    /// @brief include_uses includes the uses of each record.
+    bool include_uses = false;
+};
+
+/// @brief RetrieveRequest is a request to retrieve icds.
+struct RetrieveRequest {
+    /// @brief where selects the icds to retrieve. An absent where selects all of them.
+    std::optional<Where> where;
+    /// @brief search_term keeps the icds that match the term, closest match first.
+    std::string search_term = "";
+    /// @brief order sorts the icds. An absent order returns them in no set order.
+    std::optional<Order> order;
+    /// @brief after starts the icds strictly past this position in their order.
+    std::optional<Cursor> after;
+    /// @brief limit is the most icds to return.
+    std::optional<std::uint32_t> limit;
+    /// @brief include_uses includes the uses of each record.
+    bool include_uses = false;
+
+    /// @brief returns a request for the records that where selects.
+    static RetrieveRequest from(Where where, const RetrieveOptions &options = {}) {
+        return {
+            .where = std::move(where),
+            .search_term = options.search_term,
+            .order = options.order,
+            .after = options.after,
+            .limit = options.limit,
+            .include_uses = options.include_uses,
+        };
+    }
+
+    static RetrieveRequest parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::icd::pb::RetrieveRequest;
+    [[nodiscard]] std::pair<::api::icd::pb::RetrieveRequest, x::errors::Error>
+    to_proto() const;
+    static std::pair<RetrieveRequest, x::errors::Error>
+    from_proto(const ::api::icd::pb::RetrieveRequest &pb);
+};
+
 /// @brief DelimitedTextField is a field read from one item of a delimited text line.
 struct DelimitedTextField : public TextBaseField {
     std::string encoding = "delimited";
@@ -916,10 +1077,11 @@ text_field_from_proto(const ::service::icd::pb::TextField &pb);
 /// @brief FloatJSONField is a JSON number read as a float.
 struct FloatJSONField : public JSONBaseField {
     std::string type = ::x::payload::KIND_FLOAT;
-    /// @brief enum_values maps text labels in the document to values.
-    std::vector<::x::payload::FloatEntry> enum_values;
+    /// @brief states links the field to an enumeration.
+    std::optional<States> states;
     /// @brief default_ is the raw value, before scale and offset, when a read finds
-    /// none or no channel is bound.
+    /// none or no channel is bound. On a field with words, it is an entry value, which
+    /// takes no scale or offset.
     std::optional<::x::payload::Float> default_;
 
     static FloatJSONField parse(x::json::Parser parser);
@@ -935,10 +1097,11 @@ struct FloatJSONField : public JSONBaseField {
 /// @brief IntegerJSONField is a JSON number read as a signed integer.
 struct IntegerJSONField : public JSONBaseField {
     std::string type = ::x::payload::KIND_INTEGER;
-    /// @brief enum_values maps text labels in the document to values.
-    std::vector<::x::payload::IntegerEntry> enum_values;
+    /// @brief states links the field to an enumeration.
+    std::optional<States> states;
     /// @brief default_ is the raw value, before scale and offset, when a read finds
-    /// none or no channel is bound.
+    /// none or no channel is bound. On a field with words, it is an entry value, which
+    /// takes no scale or offset.
     std::optional<::x::payload::Integer> default_;
 
     static IntegerJSONField parse(x::json::Parser parser);
@@ -955,10 +1118,11 @@ struct IntegerJSONField : public JSONBaseField {
 /// @brief UnsignedJSONField is a JSON number read as an unsigned integer.
 struct UnsignedJSONField : public JSONBaseField {
     std::string type = ::x::payload::KIND_UNSIGNED;
-    /// @brief enum_values maps text labels in the document to values.
-    std::vector<::x::payload::UnsignedEntry> enum_values;
+    /// @brief states links the field to an enumeration.
+    std::optional<States> states;
     /// @brief default_ is the raw value, before scale and offset, when a read finds
-    /// none or no channel is bound.
+    /// none or no channel is bound. On a field with words, it is an entry value, which
+    /// takes no scale or offset.
     std::optional<::x::payload::Unsigned> default_;
 
     static UnsignedJSONField parse(x::json::Parser parser);
@@ -994,8 +1158,8 @@ struct StringJSONField : public JSONBaseField {
 /// @brief BooleanJSONField is a JSON boolean.
 struct BooleanJSONField : public JSONBaseField {
     std::string type = ::x::payload::KIND_BOOLEAN;
-    /// @brief enum_values maps text labels in the document to values.
-    std::vector<::x::payload::BooleanEntry> enum_values;
+    /// @brief states links the field to an enumeration.
+    std::optional<States> states;
     /// @brief default_ is the value when a read finds none or no channel is bound.
     std::optional<bool> default_;
 
@@ -1079,8 +1243,8 @@ struct BytesJSONField : public JSONBaseField {
     from_proto(const ::service::icd::pb::JSONFieldBytesPayload &pb);
 };
 
-/// @brief JSONField is a field read from a JSON document. With no default, a read needs
-/// its value and a write needs a channel.
+/// @brief JSONField is a field read from a JSON document. With no default, or a now or
+/// random default, a read needs its value. With no default, a write needs a channel.
 using JSONField = std::variant<
     FloatJSONField,
     IntegerJSONField,
@@ -1179,21 +1343,6 @@ binary_field_from_proto(const ::service::icd::pb::BinaryField &pb);
     );
 }
 
-/// @brief ReadEntry reads the messages of one device on a serial port or a socket.
-struct ReadEntry {
-    /// @brief icd is the key of the ICD that holds the messages of the entry.
-    Key icd;
-    /// @brief messages are the messages the device sends. Each frame is read as the
-    /// message whose match rule it meets.
-    std::vector<ReadMessage> messages = {};
-    /// @brief poll is the query that asks the device to send. Absent when the device
-    /// sends on its own.
-    std::optional<Poll> poll;
-
-    static ReadEntry parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
 /// @brief WriteMessage sends one message of an ICD.
 struct WriteMessage {
     /// @brief message is the key of the ICD message to send.
@@ -1278,21 +1427,6 @@ to_proto(const Payload &value);
 std::pair<Payload, x::errors::Error>
 payload_from_proto(const ::service::icd::pb::Payload &pb);
 
-/// @brief WriteTarget sends one message to one device on a serial port or a socket.
-struct WriteTarget {
-    /// @brief icd is the key of the ICD that holds the message.
-    Key icd;
-    /// @brief message is the message the target sends.
-    WriteMessage message;
-    /// @brief period is how often the target sends the message, with the last command
-    /// of each bound channel. Absent when the target sends one message for each
-    /// command.
-    std::optional<::x::telem::TimeSpan> period;
-
-    static WriteTarget parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
 /// @brief Message is the layout of one message a system sends or receives.
 struct Message {
     /// @brief key is the unique identifier for the message within its ICD.
@@ -1327,6 +1461,9 @@ struct ICD {
     /// @brief framing is how a byte stream splits into the ICD's messages, or absent
     /// when each message arrives whole.
     std::optional<Framing> framing;
+    /// @brief uses are the tasks that use the ICD and that the caller can read, filled
+    /// only when a retrieve request asks for them.
+    std::optional<std::vector<::synnax::resource::ID>> uses;
 
     static ICD parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -1341,6 +1478,9 @@ struct ICD {
 struct RetrieveResponse {
     /// @brief icds are the icds the request selects.
     std::vector<ICD> icds;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

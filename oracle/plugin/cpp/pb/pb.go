@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package pb is the Oracle plugin that generates C++ functions to convert between
+// generated C++ types and their Protocol Buffers messages.
 package pb
 
 import (
 	"bytes"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/samber/lo"
@@ -29,6 +30,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/enum"
 	"github.com/synnaxlabs/oracle/plugin/internal/arrays"
+	"github.com/synnaxlabs/oracle/plugin/internal/literal"
 	"github.com/synnaxlabs/oracle/plugin/output"
 	"github.com/synnaxlabs/oracle/plugin/pb/instance"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
@@ -42,12 +44,12 @@ var primitiveMapper = cppprimitives.Mapper()
 type Plugin struct{ Options Options }
 
 type Options struct {
-	FileNamePattern string
+	FilenamePattern string
 }
 
 func DefaultOptions() Options {
 	return Options{
-		FileNamePattern: "proto.gen.h",
+		FilenamePattern: "proto.gen.h",
 	}
 }
 
@@ -81,7 +83,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		}
 		if len(content) > 0 {
 			resp.Files = append(resp.Files, plugin.File{
-				Path:    fmt.Sprintf("%s/%s", outputPath, p.Options.FileNamePattern),
+				Path:    fmt.Sprintf("%s/%s", outputPath, p.Options.FilenamePattern),
 				Content: content,
 			})
 		}
@@ -396,14 +398,17 @@ func (p *Plugin) addEnumTranslators(
 		}
 		data.processedEnums.Add(e.QualifiedName)
 		enumTranslator := p.processEnumForTranslation(e, data)
-		if enumTranslator != nil {
-			data.EnumTranslators = append(data.EnumTranslators, *enumTranslator)
+		if enumTranslator == nil {
+			continue
 		}
-	}
-	// String enums use unordered_map.
-	if len(data.EnumTranslators) > 0 {
+		data.EnumTranslators = append(data.EnumTranslators, *enumTranslator)
+		addProtoIncludes(data, []resolution.Type{e})
 		data.AddSystem("string")
-		data.AddSystem("unordered_map")
+		if enumTranslator.IsIntEnum {
+			data.AddSystem("cstdint")
+		} else {
+			data.AddSystem("unordered_map")
+		}
 	}
 }
 
@@ -795,7 +800,6 @@ func (p *Plugin) generateNamedConversion(
 	case resolution.EnumForm:
 		return p.generateEnumConversion(
 			resolved,
-			form,
 			field.Optional,
 			cppFieldName,
 			pbAccessorName,
@@ -1291,47 +1295,26 @@ func (p *Plugin) generateTypeParamConversion(
 
 func (p *Plugin) generateEnumConversion(
 	resolved resolution.Type,
-	form resolution.EnumForm,
 	isOptional bool,
 	cppFieldName, pbAccessorName, pbSetter string,
 	data *templateData,
 ) (forward, backward string) {
-	cppEnumType, funcNamespace := enumCppNames(resolved, data)
+	funcNamespace := enumFuncNamespace(resolved, data)
 	value := "this->" + cppFieldName
 	if isOptional {
 		value = "*" + value
 	}
-	if form.IsIntEnum {
-		pbNamespace := naming.PBNamespace(
-			enum.FindPBOutputPath(resolved, data.table),
-			resolved.Namespace,
-		)
-		forward = fmt.Sprintf(
-			"%s(static_cast<%s::%s>(%s))",
-			pbSetter,
-			pbNamespace,
-			resolved.Name,
-			value,
-		)
-		backward = fmt.Sprintf(
-			"cpp.%s = static_cast<%s>(pb.%s());",
-			cppFieldName,
-			cppEnumType,
-			pbAccessorName,
-		)
-	} else {
-		funcName := funcNamespace + casing.TypeSnake(resolved.Name)
-		forward = fmt.Sprintf(`{
+	funcName := funcNamespace + casing.TypeSnake(resolved.Name)
+	forward = fmt.Sprintf(`{
         auto [v, err] = %s_to_pb(%s);
         if (err) return {{}, err};
         %s(v);
     }`, funcName, value, pbSetter)
-		backward = fmt.Sprintf(`{
+	backward = fmt.Sprintf(`{
         auto [v, err] = %s_from_pb(pb.%s());
         if (err) return {{}, err};
         cpp.%s = v;
     }`, funcName, pbAccessorName, cppFieldName)
-	}
 	if isOptional {
 		forward = fmt.Sprintf("if (this->%s.has_value()) %s", cppFieldName, forward)
 		backward = fmt.Sprintf("if (pb.has_%s()) %s", pbAccessorName, backward)
@@ -1339,22 +1322,19 @@ func (p *Plugin) generateEnumConversion(
 	return forward, backward
 }
 
-// enumCppNames returns the C++ type of the enum and the namespace prefix of its
-// translator functions, both qualified when the enum lives in another file.
-func enumCppNames(
-	resolved resolution.Type,
-	data *templateData,
-) (cppEnumType, funcNamespace string) {
-	cppEnumType = domain.GetName(resolved, "cpp")
+// enumFuncNamespace returns the namespace prefix of an enum's translator functions,
+// qualified when the enum lives in another file. It registers the include the foreign
+// translators need.
+func enumFuncNamespace(resolved resolution.Type, data *templateData) string {
 	if resolved.FilePath == data.filePath {
-		return cppEnumType, ""
+		return ""
 	}
 	targetOutputPath := output.GetPath(resolved, "cpp")
 	if targetOutputPath == "" {
-		return cppEnumType, ""
+		return ""
 	}
-	ns := naming.Namespace(targetOutputPath)
-	return fmt.Sprintf("::%s::%s", ns, cppEnumType), fmt.Sprintf("::%s::", ns)
+	data.addConversionIncludes(resolved, targetOutputPath)
+	return fmt.Sprintf("::%s::", naming.Namespace(targetOutputPath))
 }
 
 // generateHandWrittenConversion converts a type hand-written in C++ through its
@@ -1638,15 +1618,16 @@ func primitiveArrayConversion(
 }
 
 // elementConversion returns the per-item statements that translate an array element
-// that proto cannot hold as is: a uuid (directly or through aliases and distinct
-// types), a type hand-written in C++, or an enum. toPB takes the proto adder and fromPB
-// takes the C++ container prefix ("cpp.field." or "cpp.field->"). Both read the loop
-// variable item.
+// that proto cannot hold as is: a uuid or bytes (directly or through aliases and
+// distinct types), a type hand-written in C++, or an enum. toPB takes the proto adder
+// and fromPB takes the C++ container prefix ("cpp.field." or "cpp.field->"). Both read
+// the loop variable item.
 func (p *Plugin) elementConversion(
 	elemType resolution.TypeRef,
 	data *templateData,
 ) (toPB, fromPB func(string) string, ok bool) {
-	if key.ResolvePrimitive(elemType, data.table) == "uuid" {
+	switch key.ResolvePrimitive(elemType, data.table) {
+	case "uuid":
 		toPB = func(add string) string {
 			return add + "(item.to_string());"
 		}
@@ -1654,6 +1635,14 @@ func (p *Plugin) elementConversion(
 			return fmt.Sprintf(`auto [v, err] = x::uuid::UUID::parse(item);
             if (err) return {{}, err};
             %spush_back(v);`, dst)
+		}
+		return toPB, fromPB, true
+	case "bytes":
+		toPB = func(add string) string {
+			return add + "(item.data(), item.size());"
+		}
+		fromPB = func(dst string) string {
+			return dst + "emplace_back(item.begin(), item.end());"
 		}
 		return toPB, fromPB, true
 	}
@@ -1672,11 +1661,10 @@ func (p *Plugin) elementConversion(
 		}
 		return toPB, fromPB, true
 	}
-	form, ok := resolved.Form.(resolution.EnumForm)
-	if !ok {
+	if _, ok := resolved.Form.(resolution.EnumForm); !ok {
 		return nil, nil, false
 	}
-	toPB, fromPB = enumElementConversion(resolved, form, data)
+	toPB, fromPB = enumElementConversion(resolved, data)
 	return toPB, fromPB, true
 }
 
@@ -1684,19 +1672,9 @@ func (p *Plugin) elementConversion(
 // element.
 func enumElementConversion(
 	resolved resolution.Type,
-	form resolution.EnumForm,
 	data *templateData,
 ) (toPB, fromPB func(string) string) {
-	cppEnumType := domain.GetName(resolved, "cpp")
-	funcNamespace := ""
-	if resolved.FilePath != data.filePath {
-		if target := output.GetPath(resolved, "cpp"); target != "" {
-			data.addConversionIncludes(resolved, target)
-			ns := naming.Namespace(target)
-			cppEnumType = fmt.Sprintf("::%s::%s", ns, cppEnumType)
-			funcNamespace = fmt.Sprintf("::%s::", ns)
-		}
-	}
+	funcNamespace := enumFuncNamespace(resolved, data)
 	pbEnumType := fmt.Sprintf(
 		"%s::%s",
 		naming.PBNamespace(
@@ -1705,15 +1683,6 @@ func enumElementConversion(
 		),
 		resolved.Name,
 	)
-	if form.IsIntEnum {
-		toPB = func(add string) string {
-			return fmt.Sprintf("%s(static_cast<%s>(item));", add, pbEnumType)
-		}
-		fromPB = func(dst string) string {
-			return fmt.Sprintf("%spush_back(static_cast<%s>(item));", dst, cppEnumType)
-		}
-		return toPB, fromPB
-	}
 	funcName := funcNamespace + casing.TypeSnake(resolved.Name)
 	toPB = func(add string) string {
 		return fmt.Sprintf(`auto [v, err] = %s_to_pb(item);
@@ -1804,7 +1773,7 @@ func narrowMapKey(backward, keyType string) string {
 func checkMapKey(backward string, members []string) string {
 	quoted := make([]string, len(members))
 	for i, m := range members {
-		quoted[i] = strconv.Quote(m)
+		quoted[i] = literal.CppString(m)
 	}
 	check := fmt.Sprintf(`
         if (auto key_err = x::pb::member(k, {%s}); key_err) return {{}, key_err};`,
@@ -2060,21 +2029,17 @@ func (p *Plugin) processEnumForTranslation(
 		return nil
 	}
 
-	if form.IsIntEnum {
-		return nil
-	}
-
 	pbOutputPath := enum.FindPBOutputPath(e, data.table)
 	pbNamespace := naming.PBNamespace(pbOutputPath, e.Namespace)
+	cppName := domain.GetName(e, "cpp")
 
 	values := make([]enumValueTranslatorData, 0, len(form.Values))
 	for _, v := range form.Values {
 		cppValueName := naming.EnumConstant(e.Name, v.Name)
-		pbValueName := fmt.Sprintf(
-			"%s_%s",
-			naming.ScreamingSnake(e.Name),
-			naming.ScreamingSnake(v.Name),
-		)
+		if form.IsIntEnum {
+			cppValueName = cppName + "::" + keywords.Escape(lo.PascalCase(v.Name))
+		}
+		pbValueName := enum.PBValueName(e.Name, v.Name)
 
 		values = append(values, enumValueTranslatorData{
 			CppValue: cppValueName,
@@ -2084,8 +2049,10 @@ func (p *Plugin) processEnumForTranslation(
 
 	return &enumTranslatorData{
 		Name:        e.Name,
+		CppName:     cppName,
 		FuncName:    casing.TypeSnake(e.Name),
 		PBNamespace: pbNamespace,
+		IsIntEnum:   form.IsIntEnum,
 		Values:      values,
 	}
 }
@@ -2261,8 +2228,10 @@ type fieldTranslatorData struct {
 
 type enumTranslatorData struct {
 	Name        string
+	CppName     string
 	FuncName    string
 	PBNamespace string
+	IsIntEnum   bool
 	Values      []enumValueTranslatorData
 }
 

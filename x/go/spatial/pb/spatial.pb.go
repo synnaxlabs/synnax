@@ -36,19 +36,22 @@ const (
 type XLocation int32
 
 const (
-	XLocation_X_LOCATION_LEFT  XLocation = 0
-	XLocation_X_LOCATION_RIGHT XLocation = 1
+	XLocation_X_LOCATION_UNSPECIFIED XLocation = 0
+	XLocation_X_LOCATION_LEFT        XLocation = 1
+	XLocation_X_LOCATION_RIGHT       XLocation = 2
 )
 
 // Enum value maps for XLocation.
 var (
 	XLocation_name = map[int32]string{
-		0: "X_LOCATION_LEFT",
-		1: "X_LOCATION_RIGHT",
+		0: "X_LOCATION_UNSPECIFIED",
+		1: "X_LOCATION_LEFT",
+		2: "X_LOCATION_RIGHT",
 	}
 	XLocation_value = map[string]int32{
-		"X_LOCATION_LEFT":  0,
-		"X_LOCATION_RIGHT": 1,
+		"X_LOCATION_UNSPECIFIED": 0,
+		"X_LOCATION_LEFT":        1,
+		"X_LOCATION_RIGHT":       2,
 	}
 )
 
@@ -203,10 +206,11 @@ const file_x_go_spatial_pb_spatial_proto_rawDesc = "" +
 	"\x01y\x18\x02 \x01(\x01R\x01y\":\n" +
 	"\fClosedBounds\x12\x14\n" +
 	"\x05lower\x18\x01 \x01(\x01R\x05lower\x12\x14\n" +
-	"\x05upper\x18\x02 \x01(\x01R\x05upper*6\n" +
-	"\tXLocation\x12\x13\n" +
-	"\x0fX_LOCATION_LEFT\x10\x00\x12\x14\n" +
-	"\x10X_LOCATION_RIGHT\x10\x01B\x96\x01\n" +
+	"\x05upper\x18\x02 \x01(\x01R\x05upper*R\n" +
+	"\tXLocation\x12\x1a\n" +
+	"\x16X_LOCATION_UNSPECIFIED\x10\x00\x12\x13\n" +
+	"\x0fX_LOCATION_LEFT\x10\x01\x12\x14\n" +
+	"\x10X_LOCATION_RIGHT\x10\x02B\x96\x01\n" +
 	"\x10com.x.spatial.pbB\fSpatialProtoP\x01Z\"github.com/synnaxlabs/x/spatial/pb\xa2\x02\x03XSP\xaa\x02\fX.Spatial.Pb\xca\x02\fX\\Spatial\\Pb\xe2\x02\x18X\\Spatial\\Pb\\GPBMetadata\xea\x02\x0eX::Spatial::Pbb\x06proto3"
 
 var (

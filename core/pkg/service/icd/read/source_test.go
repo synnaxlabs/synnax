@@ -18,6 +18,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
@@ -91,9 +92,9 @@ var _ = Describe("Source", func() {
 		GinkgoHelper()
 		rd := readAt(0, ic.Key, rms...)
 		c := MustSucceed(resolver.NewChecker(
-			ctx, db, []read.Read{rd}, nil, map[icd.Key]icd.ICD{ic.Key: ic},
+			ctx, db, []read.Read{rd}, nil, map[icd.Key]icd.ICD{ic.Key: ic}, nil,
 		))
-		Expect(c.Read(rd)).To(Succeed())
+		Expect(c.Read(rd, nil)).To(Succeed())
 		return MustSucceed(c.Bind(rd))
 	}
 	newSource := func(ctx context.Context, rms ...icd.ReadMessage) *read.Source {
@@ -286,6 +287,53 @@ var _ = Describe("Source", func() {
 			twoReads(ctx, typeMatch("alarm")).Groups(),
 			func(g read.Group, _ int) string { return g.Message },
 		)).To(Equal([]string{"Reading", "Alarm"}))
+	})
+
+	Describe("A field with words", func() {
+		var source *read.Source
+		BeforeEach(func(ctx SpecContext) {
+			created := []enumeration.Enumeration{{
+				Name: "Valve",
+				Entries: []enumeration.Entry{
+					{Key: "closed", Value: 0, Name: "Closed"},
+					{Key: "open", Value: 1, Name: "Open"},
+				},
+			}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return enums.NewWriter(tx).CreateMany(ctx, created)
+			})).To(Succeed())
+			pos := jsonField("pos", "/pos", icd.IntegerJSONField{
+				Default: new(payload.Integer(1)),
+				States: &icd.States{
+					Enumeration: created[0].Key,
+					Words: []icd.Word{
+						{Text: "SHUT", Entry: "closed"},
+						{Text: "OPEN", Entry: "open"},
+					},
+				},
+			})
+			b := pos.Base()
+			b.Scale = 2
+			pos.SetBase(b)
+			m := jsonMessage("Valve", pos)
+			valves := icd.ICD{
+				Key:      uuid.New(),
+				Name:     "Valves",
+				Messages: []icd.Message{m},
+			}
+			source = bindRead(ctx, valves, readOf(m, bind(pos, flowCh)))
+		})
+
+		DescribeTable("Should decode the value of the field",
+			func(doc string, value float64) {
+				samples, ok := MustSucceed2(source.Decode([]byte(doc)))
+				Expect(ok).To(BeTrue())
+				Expect(samples).To(Equal([]read.Sample{{Data: [][]byte{f64(value)}}}))
+			},
+			Entry("a word, as the value of its entry", `{"pos":"OPEN"}`, 1.0),
+			Entry("a number, scaled", `{"pos":3}`, 6.0),
+			Entry("no value, as the default entry value", `{}`, 1.0),
+		)
 	})
 
 	Describe("Text and binary messages", func() {

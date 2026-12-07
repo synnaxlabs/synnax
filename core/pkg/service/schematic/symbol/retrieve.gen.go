@@ -13,6 +13,7 @@ package symbol
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	"github.com/synnaxlabs/gorp"
@@ -67,12 +68,18 @@ func newIndexes() indexes {
 				return []group.Key{*e.Group}
 			},
 			Detach: func(e *Symbol, _ group.Key) { e.Group = nil },
-			Retarget: func(e *Symbol, to map[group.Key]group.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Symbol,
+				to map[group.Key]group.Key,
+			) error {
 				if e.Group != nil {
 					if t, ok := to[*e.Group]; ok {
 						*e.Group = t
 					}
 				}
+				return nil
 			},
 		}),
 		dataStatesEnumeration: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Symbol, enumeration.Key]{
@@ -86,6 +93,9 @@ func newIndexes() indexes {
 					switch v2 := v1.Variant.(type) {
 					case EnumerationState:
 						if v2.Enumeration != nil {
+							if targets == nil {
+								targets = make([]enumeration.Key, 0, len(e.Data.States))
+							}
 							targets = append(targets, *v2.Enumeration)
 						}
 					}
@@ -114,7 +124,23 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Symbol, to map[enumeration.Key]enumeration.Key) {
+			Drop: func(e *Symbol, t enumeration.Key) {
+				e.Data.States = slices.DeleteFunc(e.Data.States, func(v10 State) bool {
+					switch v11 := v10.Variant.(type) {
+					case EnumerationState:
+						if v11.Enumeration != nil && *v11.Enumeration == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Symbol,
+				to map[enumeration.Key]enumeration.Key,
+			) error {
 				for i5 := range e.Data.States {
 					switch v6 := e.Data.States[i5].Variant.(type) {
 					case EnumerationState:
@@ -126,6 +152,7 @@ func newIndexes() indexes {
 						e.Data.States[i5].Variant = v6
 					}
 				}
+				return nil
 			},
 		}),
 		dataLooksFillValueKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Symbol, color.Key]{
@@ -141,6 +168,9 @@ func newIndexes() indexes {
 						case ColorPaint:
 							switch v3 := v2.Value.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Data.Looks))
+								}
 								targets = append(targets, v3.Key)
 							}
 						}
@@ -164,7 +194,12 @@ func newIndexes() indexes {
 				}
 				return nil
 			},
-			Retarget: func(e *Symbol, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Symbol,
+				to map[color.Key]color.Key,
+			) error {
 				for i7 := range e.Data.Looks {
 					if e.Data.Looks[i7].Fill != nil {
 						switch v8 := e.Data.Looks[i7].Fill.Variant.(type) {
@@ -180,6 +215,7 @@ func newIndexes() indexes {
 						}
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -221,6 +257,9 @@ func newIndexes() indexes {
 						case ColorPaint:
 							switch v3 := v2.Value.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Data.Looks))
+								}
 								targets = append(targets, v3.Key)
 							}
 						}
@@ -244,7 +283,12 @@ func newIndexes() indexes {
 				}
 				return nil
 			},
-			Retarget: func(e *Symbol, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Symbol,
+				to map[color.Key]color.Key,
+			) error {
 				for i7 := range e.Data.Looks {
 					if e.Data.Looks[i7].Stroke != nil {
 						switch v8 := e.Data.Looks[i7].Stroke.Variant.(type) {
@@ -260,6 +304,7 @@ func newIndexes() indexes {
 						}
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -334,7 +379,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then by key.
+// OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, Symbol] {
 		return r.indexes.name.Ordered(dir)
@@ -467,8 +512,8 @@ func (r Retrieve) Entries(es *[]Symbol) Retrieve {
 // Limit sets the maximum number of symbols to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

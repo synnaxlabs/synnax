@@ -12,6 +12,7 @@
 package status
 
 import (
+	"context"
 	"slices"
 	"strconv"
 
@@ -66,7 +67,12 @@ func newIndexes() indexes {
 					return v == t
 				})
 			},
-			Retarget: func(e *Status[any], to map[label.Key]label.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Status[any],
+				to map[label.Key]label.Key,
+			) error {
 				e.Labels = gorp.RetargetEach(
 					e.Labels,
 					to,
@@ -77,11 +83,12 @@ func newIndexes() indexes {
 						*k1 = t
 					},
 				)
+				return nil
 			},
 		}),
 		owner: gorp.NewTargetReference(gorp.TargetReferenceConfig[Key, Status[any]]{
 			Name:     "owner",
-			Tables:   []string{"rack", "task", "device", "channel", "arc", "ni_device", "ni_chassis", "opcua_server", "labjack_device", "http_server", "certificate"},
+			Tables:   []string{"rack", "task", "device", "channel", "arc", "ni_device", "ni_chassis", "opcua_server", "labjack_device", "http_server", "ethercat_master", "ethercat_slave", "mqtt_broker", "sift_environment", "kafka_cluster", "modbus_server", "tcp_server", "udp_socket", "serial_port", "certificate"},
 			OnDelete: gorp.Cascade,
 			Kind:     gorp.Place,
 			Unique:   true,
@@ -91,12 +98,18 @@ func newIndexes() indexes {
 				}
 				return []gorp.Target{resourceTarget(*e.Owner)}
 			},
-			Retarget: func(e *Status[any], to map[gorp.Target]gorp.Target) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Status[any],
+				to map[gorp.Target]gorp.Target,
+			) error {
 				if e.Owner != nil {
 					if t, ok := to[gorp.Target{Table: string((*e.Owner).Type), Key: (*e.Owner).Key}]; ok {
 						e.Owner.Key = t.Key
 					}
 				}
+				return nil
 			},
 		}),
 		search: gorp.NewSearchIndex[Key, Status[any]](
@@ -148,7 +161,7 @@ func (r Retrieve[Details]) OrderBy(o Order[Details]) Retrieve[Details] {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then by key.
+// OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order[any] {
 	return func(r Retrieve[any]) gorp.OrderQuery[Key, Status[any]] {
 		return r.indexes.name.Ordered(dir)

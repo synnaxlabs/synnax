@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v1 holds the version 1 format of the Arc IR types, which is the current
+// format. Its migrations upgrade version 0 functions.
 package v1
 
 import (

@@ -16,7 +16,7 @@ const SERVER = {
   key: "22222222-2222-4222-8222-222222222222",
   rack: 1,
   name: "Weather API",
-  host: "api.example.com",
+  address: { host: "api.example.com" },
 } as const;
 
 const SECRET = "33333333-3333-4333-8333-333333333333";
@@ -24,11 +24,11 @@ const SECRET = "33333333-3333-4333-8333-333333333333";
 describe("serverZ", () => {
   it("should parse a server and apply the defaults", () => {
     const server = http.server.serverZ.parse(SERVER);
-    expect(server.scheme).toEqual({
-      type: "https",
-      certificateValidationDisabled: false,
+    expect(server.transport).toEqual({
+      type: "tls",
+      serverTrust: { type: "system_roots" },
     });
-    expect(server.port).toBeUndefined();
+    expect(server.address.port).toBeUndefined();
     expect(server.basePath).toEqual("");
     expect(server.timeout).toEqual(TimeSpan.SECOND.nanoseconds);
     expect(server.maxConcurrentRequests).toEqual(6);
@@ -65,11 +65,21 @@ describe("serverZ", () => {
     });
   });
 
+  it("should give each binding its own key", () => {
+    const server = http.server.serverZ.parse({
+      ...SERVER,
+      reads: [{ request: {}, index: 1, channel: 2 }],
+      writes: [{ request: {}, channel: 3 }],
+    });
+    expect(server.reads[0].key).not.toEqual("");
+    expect(server.reads[0].key).not.toEqual(server.writes[0].key);
+  });
+
   const INVALID: [string, Record<string, unknown>][] = [
     ["an empty name", { name: "" }],
-    ["an empty host", { host: "" }],
-    ["an unknown scheme", { scheme: { type: "ftp" } }],
-    ["port 0", { port: 0 }],
+    ["an empty host", { address: { host: "" } }],
+    ["an unknown transport", { transport: { type: "ftp" } }],
+    ["port 0", { address: { host: "api.example.com", port: 0 } }],
     ["a timeout under 10 ms", { timeout: TimeSpan.milliseconds(9).nanoseconds }],
     ["more than 64 concurrent requests", { maxConcurrentRequests: 65 }],
     ["a read with no index", { reads: [{ request: {}, index: 0, channel: 2 }] }],

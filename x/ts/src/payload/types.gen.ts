@@ -11,8 +11,6 @@
 
 import { z } from "zod";
 
-import { floatZ, integerZ, unsignedZ } from "@/payload/number";
-
 export const KINDS = [
   "float",
   "integer",
@@ -53,33 +51,6 @@ export const FORMATS = ["json", "text", "binary"] as const;
 export const formatZ = z.enum(FORMATS);
 export type Format = z.infer<typeof formatZ>;
 
-/** FloatEntry maps a payload label to a float channel value. */
-export const floatEntryZ = z.object({
-  /** label is the label in the payload. */
-  label: z.string(),
-  /** value is the channel value the label maps to. */
-  value: floatZ,
-});
-export interface FloatEntry extends z.infer<typeof floatEntryZ> {}
-
-/** IntegerEntry maps a payload label to a signed integer channel value. */
-export const integerEntryZ = z.object({
-  /** label is the label in the payload. */
-  label: z.string(),
-  /** value is the channel value the label maps to. */
-  value: integerZ,
-});
-export interface IntegerEntry extends z.infer<typeof integerEntryZ> {}
-
-/** UnsignedEntry maps a payload label to an unsigned integer channel value. */
-export const unsignedEntryZ = z.object({
-  /** label is the label in the payload. */
-  label: z.string(),
-  /** value is the channel value the label maps to. */
-  value: unsignedZ,
-});
-export interface UnsignedEntry extends z.infer<typeof unsignedEntryZ> {}
-
 /** StringEntry maps a payload label to a string channel value. */
 export const stringEntryZ = z.object({
   /** label is the label in the payload. */
@@ -88,15 +59,6 @@ export const stringEntryZ = z.object({
   value: z.string(),
 });
 export interface StringEntry extends z.infer<typeof stringEntryZ> {}
-
-/** BooleanEntry maps a payload label to a boolean channel value. */
-export const booleanEntryZ = z.object({
-  /** label is the label in the payload. */
-  label: z.string(),
-  /** value is the channel value the label maps to. */
-  value: z.boolean(),
-});
-export interface BooleanEntry extends z.infer<typeof booleanEntryZ> {}
 
 /**
  * EnumEntry maps a string label in a payload to a numeric channel value for enum-style
@@ -109,6 +71,9 @@ export const enumEntryZ = z.object({
   value: z.number().default(0),
 });
 export interface EnumEntry extends z.infer<typeof enumEntryZ> {}
+
+export const pointerZ = z.string();
+export type Pointer = z.infer<typeof pointerZ>;
 
 /** NumberScalar is a JSON number. */
 export const numberScalarZ = z.object({

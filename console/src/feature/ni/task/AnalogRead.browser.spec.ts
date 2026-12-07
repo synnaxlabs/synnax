@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type ni, task } from "@synnaxlabs/client";
+import { type ni, type rack, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id, sleep, TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -16,9 +16,9 @@ import { assert, describe, expect, it, vi } from "vitest";
 
 import { NI } from "@/feature/ni";
 import {
-  awaitStatusDescription,
   createHardware,
   createNIDevice,
+  createTypedNIDevice,
   renderNITaskForm,
 } from "@/feature/ni/task/testutil";
 import {
@@ -56,7 +56,6 @@ const createChannel = (
     ...NI.Task.createAIChannel(type),
     key: id.create(),
     port,
-    device: "",
     ...overrides,
   }) as NI.Task.AIChannel;
 
@@ -249,6 +248,41 @@ describe("AnalogRead", () => {
     await waitFor(() => expect(screen.getAllByText("V/V")).toHaveLength(2));
   });
 
+  it("should convert a voltage range typed in another unit", async () => {
+    await renderAnalogRead({
+      ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
+      channels: [createChannel("ai_voltage", 0, { name: "chan_volts" })],
+    });
+    fireEvent.click(await findChannelListItem("chan_volts"));
+    const min = await screen.findByLabelText<HTMLInputElement>("Minimum value");
+    await waitFor(() => expect(screen.getAllByText("V")).toHaveLength(2));
+    commitFieldInput(min, "500 mV");
+    await waitFor(() => expect(min.value).toBe("0.5"));
+  });
+
+  it("should revert a unit typed into a range in a custom scale's units", async () => {
+    await renderAnalogRead({
+      ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
+      channels: [
+        createChannel("ai_voltage", 0, {
+          name: "chan_scaled",
+          customScale: {
+            type: "linear",
+            slope: 10,
+            yIntercept: 0,
+            preScaledUnits: "Volts",
+            scaledUnits: "psi",
+          },
+        }),
+      ],
+    });
+    fireEvent.click(await findChannelListItem("chan_scaled"));
+    const min = await screen.findByLabelText<HTMLInputElement>("Minimum value");
+    const before = min.value;
+    commitFieldInput(min, "500 mV");
+    await waitFor(() => expect(min.value).toBe(before));
+  });
+
   it("should render the scale form matching each channel's custom scale", async () => {
     const cases = [
       ["linear", "Slope"],
@@ -354,14 +388,11 @@ describe("AnalogRead", () => {
     const named = await client.channels.retrieve(c1.channel);
     expect(named.name).toBe(namedChannel);
 
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: NI.Device.SCHEMAS,
-    });
-    expect(updated.properties.analogInput.index).not.toBe(0);
-    expect(updated.properties.analogInput.channels["0"]).toBe(c0.channel);
-    expect(updated.properties.analogInput.channels["1"]).toBe(c1.channel);
-    const index = await client.channels.retrieve(updated.properties.analogInput.index);
+    const [updated] = await NI.Device.retrieveTargets(client, [dev.key], "analogInput");
+    expect(updated.channels.index).not.toBe(0);
+    expect(updated.channels.channels["0"]).toBe(c0.channel);
+    expect(updated.channels.channels["1"]).toBe(c1.channel);
+    const index = await client.channels.retrieve(updated.channels.index);
     expect(index.name).toBe(`${identifier}_ai_time`);
     expect(index.isIndex).toBe(true);
   });
@@ -453,27 +484,8 @@ describe("AnalogRead", () => {
         firstTask.config.channels[0].channel,
       );
     });
-    const dvc = await client.devices.retrieve({
-      key: dev.key,
-      schemas: NI.Device.SCHEMAS,
-    });
-    expect(dvc.properties.analogInput.channels["0"]).toBe(
-      firstTask.config.channels[0].channel,
-    );
-  });
-
-  it("should surface an error when channels span devices on different racks", async () => {
-    const devA = await createNIDevice(client);
-    const devB = await createNIDevice(client);
-    const { statuses, container } = await renderAnalogRead({
-      ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
-      channels: [
-        createChannel("ai_voltage", 0, { device: devA.key }),
-        createChannel("ai_voltage", 1, { device: devB.key }),
-      ],
-    });
-    await clickDeploy(container);
-    await awaitStatusDescription(statuses, /are on different racks/);
+    const [dvc] = await NI.Device.retrieveTargets(client, [dev.key], "analogInput");
+    expect(dvc.channels.channels["0"]).toBe(firstTask.config.channels[0].channel);
   });
 
   it("should mark the channel list when the task has no channels", async () => {
@@ -490,7 +502,7 @@ describe("AnalogRead", () => {
   it("should mark the device field when a channel has no device", async () => {
     const { container } = await renderAnalogRead({
       ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
-      channels: [createChannel("ai_voltage", 0, { device: "" })],
+      channels: [createChannel("ai_voltage", 0, { device: undefined })],
     });
     await clickDeploy(container);
     expect(await screen.findByText("Device is required")).toBeTruthy();
@@ -522,9 +534,15 @@ describe("AnalogRead", () => {
         { lower: -upper, upper },
       ],
     });
+    const first = await createNIDevice(client, {
+      properties: { hardware: hardware(5) },
+    });
     const devices = [
-      await createNIDevice(client, { properties: { hardware: hardware(5) } }),
-      await createNIDevice(client, { properties: { hardware: hardware(60) } }),
+      first,
+      await createNIDevice(client, {
+        rack: first.rack,
+        properties: { hardware: hardware(60) },
+      }),
     ];
     const tsk = await createWithHook(
       NI.Task.useCreateAnalogRead,
@@ -542,7 +560,8 @@ describe("AnalogRead", () => {
   });
 
   it("should create the task with a channel on each of the given devices", async () => {
-    const devices = [await createNIDevice(client), await createNIDevice(client)];
+    const first = await createNIDevice(client);
+    const devices = [first, await createNIDevice(client, { rack: first.rack })];
     const keys = devices.map((d) => d.key);
     const tsk = await createWithHook(
       NI.Task.useCreateAnalogRead,
@@ -556,8 +575,11 @@ describe("AnalogRead", () => {
 });
 
 describe("AnalogRead ports", () => {
-  const createDevice = async () =>
-    await createNIDevice(client, { properties: { hardware: createHardware() } });
+  const createDevice = async (rackKey?: rack.Key) =>
+    await createNIDevice(client, {
+      rack: rackKey,
+      properties: { hardware: createHardware() },
+    });
 
   const renderWith = async (channels: NI.Task.AIChannel[]) =>
     await renderAnalogRead({
@@ -1096,7 +1118,7 @@ describe("AnalogRead ports", () => {
 
   it("should not mark a low sample rate on a device with no minimum", async () => {
     const hardware = createHardware();
-    hardware.aiMinRate = 0;
+    hardware.aiMinRate = undefined;
     const dev = await createNIDevice(client, { properties: { hardware } });
     await renderAnalogRead({
       ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
@@ -1121,7 +1143,7 @@ describe("AnalogRead ports", () => {
 
   it("should not mark the sample rate of a device that reports no rates", async () => {
     const hardware = createHardware();
-    hardware.aiMinRate = 0;
+    hardware.aiMinRate = undefined;
     hardware.aiMaxSingleChannelRate = undefined;
     hardware.aiMaxMultiChannelRate = undefined;
     const dev = await createNIDevice(client, { properties: { hardware } });
@@ -1298,7 +1320,7 @@ describe("AnalogRead ports", () => {
 
   it("should add a channel on the lowest free port of the selected channel's device", async () => {
     const devA = await createNIDevice(client);
-    const devB = await createNIDevice(client);
+    const devB = await createNIDevice(client, { rack: devA.rack });
     const { container, draft } = await renderWith([
       createChannel("ai_voltage", 0, { device: devA.key }),
       createChannel("ai_voltage", 1, { device: devA.key }),
@@ -1360,7 +1382,7 @@ describe("AnalogRead ports", () => {
 
   it("should not mark one port that channels on two devices use", async () => {
     const devA = await createDevice();
-    const devB = await createDevice();
+    const devB = await createDevice(devA.rack);
     await renderWith([
       createChannel("ai_voltage", 0, { device: devA.key }),
       createChannel("ai_voltage", 0, { device: devB.key }),
@@ -1457,6 +1479,26 @@ describe("AnalogRead ports", () => {
     fireEvent.click(cell(grid, "ai3"));
     await waitFor(async () => expect(await savedPorts(draft.key)).toEqual([0, 3]));
     expect(cell(grid, "ai3").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("should add a channel on a typed NI device of the rack from the ports view", async () => {
+    const dev = await createDevice();
+    const other = await createTypedNIDevice(client, dev.rack);
+    const { draft } = await renderWith([
+      createChannel("ai_voltage", 0, { device: dev.key }),
+    ]);
+    fireEvent.click(await screen.findByText("Ports"));
+    await selectFromDropdown("Add device", other.name);
+    await waitFor(async () => {
+      const saved = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: NI.Task.ANALOG_READ_SCHEMAS,
+      });
+      expect(saved.config.channels.map(({ device }) => device)).toEqual([
+        dev.key,
+        other.key,
+      ]);
+    });
   });
 
   it("should add a channel on the clicked port when the first channel has no port", async () => {

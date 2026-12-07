@@ -17,12 +17,6 @@ import (
 )
 
 // HashContent writes the content of the value to h, without its keys.
-func (p *Poll) HashContent(h *content.Hash) {
-	h.Bytes(p.Query)
-	h.Float(float64(p.Rate))
-}
-
-// HashContent writes the content of the value to h, without its keys.
 func (rb *ReadBinding) HashContent(h *content.Hash) {
 	h.Bytes(rb.Field[:])
 	h.Uint(uint64(rb.Channel))
@@ -31,21 +25,6 @@ func (rb *ReadBinding) HashContent(h *content.Hash) {
 	} else {
 		h.Bool(true)
 		h.String(string(*rb.DataType))
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (re *ReadEntry) HashContent(h *content.Hash) {
-	h.Bytes(re.ICD[:])
-	h.Len(len(re.Messages))
-	for i0 := range re.Messages {
-		re.Messages[i0].HashContent(h)
-	}
-	if re.Poll == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		re.Poll.HashContent(h)
 	}
 }
 
@@ -82,18 +61,6 @@ func (wm *WriteMessage) HashContent(h *content.Hash) {
 	h.Len(len(wm.Bindings))
 	for i0 := range wm.Bindings {
 		wm.Bindings[i0].HashContent(h)
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (wt *WriteTarget) HashContent(h *content.Hash) {
-	h.Bytes(wt.ICD[:])
-	wt.Message.HashContent(h)
-	if wt.Period == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Uint(uint64(*wt.Period))
 	}
 }
 

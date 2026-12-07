@@ -256,7 +256,7 @@ find current IDs.
 
 ### Read channels
 
-- **InputChannel**: Generic read channel for any OPC UA variable
+- **ReadChannel**: Generic read channel for any OPC UA variable
   - `channel`: Synnax channel key
   - `node_id`: OPC UA node identifier (e.g., `"NS=2;I=8"`)
   - `data_type`: Synnax data type (e.g., `"float32"`, `"uint16"`, `"boolean"`)
@@ -264,7 +264,7 @@ find current IDs.
 
 ### Write channels
 
-- **OutputChannel**: Generic write channel for any writable OPC UA variable
+- **WriteChannel**: Generic write channel for any writable OPC UA variable
   - `cmd_channel`: Synnax command channel key
   - `node_id`: OPC UA node identifier
   - Use for any writable OPC UA variable

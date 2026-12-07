@@ -27,11 +27,10 @@ Label struct {
         @key
     }
     name  string    {
-        @doc value           "is a human-readable name for the label."
+        @doc value    "is a human-readable name for the label."
         @index sorted
         @patch
         @search
-        @validate min_length 1
     }
     color color.Ref {
         @doc value """

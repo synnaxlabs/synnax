@@ -23,18 +23,22 @@
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
 #include "client/cpp/status/types.gen.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "core/pkg/api/labjack/device/pb/labjack_device.pb.h"
+#include "core/pkg/service/labjack/device/pb/labjack_device.pb.h"
+
 namespace synnax::labjack::device {
 
-struct CommandStatePair;
 struct StatusDetails;
 struct Cursor;
 struct Where;
+struct Order;
 struct RetrieveRequest;
 struct Device;
 struct RetrieveResponse;
@@ -46,6 +50,8 @@ constexpr const char *CONNECTION_WIFI = "LJM_ctWIFI";
 constexpr const char *MODEL_T_4 = "t4";
 constexpr const char *MODEL_T_7 = "t7";
 constexpr const char *MODEL_T_8 = "t8";
+
+constexpr const char *ORDER_FIELD_NAME = "name";
 
 constexpr const char *ANALOG_OUTPUT_PORT_DAC_0 = "DAC0";
 constexpr const char *ANALOG_OUTPUT_PORT_DAC_1 = "DAC1";
@@ -231,26 +237,25 @@ constexpr const char *T_8_DIGITAL_PORT_DIO_19 = "DIO19";
 
 using Key = x::uuid::UUID;
 
-/// @brief CommandStatePair is the pair of channels that writes to one port.
-struct CommandStatePair {
-    /// @brief command is the channel that commands the port.
-    ::synnax::channel::Key command = 0;
-    /// @brief state is the channel that holds the state of the port.
-    std::optional<::synnax::channel::Key> state;
-
-    static CommandStatePair parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
 /// @brief StatusDetails identifies the device and rack that a status pertains to.
 struct StatusDetails {
     /// @brief rack is the key of the rack the device belongs to.
     ::synnax::rack::Key rack = 0;
     /// @brief device is the key of the device.
     Key device;
+    /// @brief connected is true while the Driver confirms that it can reach the device.
+    /// A device whose state is unknown is not connected.
+    bool connected = false;
 
     static StatusDetails parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::labjack_device::pb::StatusDetails;
+    [[nodiscard]] std::
+        pair<::service::labjack_device::pb::StatusDetails, x::errors::Error>
+        to_proto() const;
+    static std::pair<StatusDetails, x::errors::Error>
+    from_proto(const ::service::labjack_device::pb::StatusDetails &pb);
 };
 
 /// @brief Cursor is a position in an order of devices: the sort value and the key of a
@@ -258,9 +263,18 @@ struct StatusDetails {
 struct Cursor {
     /// @brief key is the key of the device at the position.
     Key key;
+    /// @brief name is the name of the device at the position, when the order sorts by
+    /// it.
+    std::optional<std::string> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::labjack_device::pb::Cursor;
+    [[nodiscard]] std::pair<::api::labjack_device::pb::Cursor, x::errors::Error>
+    to_proto() const;
+    static std::pair<Cursor, x::errors::Error>
+    from_proto(const ::api::labjack_device::pb::Cursor &pb);
 };
 
 /// @brief Where is a filter that selects LabJack devices.
@@ -309,6 +323,12 @@ struct Where {
 
     static Where parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::labjack_device::pb::Where;
+    [[nodiscard]] std::pair<::service::labjack_device::pb::Where, x::errors::Error>
+    to_proto() const;
+    static std::pair<Where, x::errors::Error>
+    from_proto(const ::service::labjack_device::pb::Where &pb);
 };
 
 /// @brief T4Ports are the ports of a T4.
@@ -319,14 +339,23 @@ struct T4Ports {
     std::unordered_map<std::string, ::synnax::channel::Key> analog_input = {};
     /// @brief analog_output maps an analog output port to the channels that write to
     /// it.
-    std::unordered_map<std::string, CommandStatePair> analog_output = {};
+    std::unordered_map<std::string, ::synnax::channel::CommandStatePair> analog_output =
+        {};
     /// @brief digital_input maps a digital port to the channel that holds its samples.
     std::unordered_map<std::string, ::synnax::channel::Key> digital_input = {};
     /// @brief digital_output maps a digital port to the channels that write to it.
-    std::unordered_map<std::string, CommandStatePair> digital_output = {};
+    std::unordered_map<std::string, ::synnax::channel::CommandStatePair>
+        digital_output = {};
 
     static T4Ports parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::labjack_device::pb::PortsT4Payload;
+    [[nodiscard]] std::
+        pair<::service::labjack_device::pb::PortsT4Payload, x::errors::Error>
+        to_proto() const;
+    static std::pair<T4Ports, x::errors::Error>
+    from_proto(const ::service::labjack_device::pb::PortsT4Payload &pb);
 };
 
 /// @brief T7Ports are the ports of a T7.
@@ -340,14 +369,23 @@ struct T7Ports {
     std::unordered_map<std::string, ::synnax::channel::Key> analog_input = {};
     /// @brief analog_output maps an analog output port to the channels that write to
     /// it.
-    std::unordered_map<std::string, CommandStatePair> analog_output = {};
+    std::unordered_map<std::string, ::synnax::channel::CommandStatePair> analog_output =
+        {};
     /// @brief digital_input maps a digital port to the channel that holds its samples.
     std::unordered_map<std::string, ::synnax::channel::Key> digital_input = {};
     /// @brief digital_output maps a digital port to the channels that write to it.
-    std::unordered_map<std::string, CommandStatePair> digital_output = {};
+    std::unordered_map<std::string, ::synnax::channel::CommandStatePair>
+        digital_output = {};
 
     static T7Ports parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::labjack_device::pb::PortsT7Payload;
+    [[nodiscard]] std::
+        pair<::service::labjack_device::pb::PortsT7Payload, x::errors::Error>
+        to_proto() const;
+    static std::pair<T7Ports, x::errors::Error>
+    from_proto(const ::service::labjack_device::pb::PortsT7Payload &pb);
 };
 
 /// @brief T8Ports are the ports of a T8.
@@ -358,14 +396,23 @@ struct T8Ports {
     std::unordered_map<std::string, ::synnax::channel::Key> analog_input = {};
     /// @brief analog_output maps an analog output port to the channels that write to
     /// it.
-    std::unordered_map<std::string, CommandStatePair> analog_output = {};
+    std::unordered_map<std::string, ::synnax::channel::CommandStatePair> analog_output =
+        {};
     /// @brief digital_input maps a digital port to the channel that holds its samples.
     std::unordered_map<std::string, ::synnax::channel::Key> digital_input = {};
     /// @brief digital_output maps a digital port to the channels that write to it.
-    std::unordered_map<std::string, CommandStatePair> digital_output = {};
+    std::unordered_map<std::string, ::synnax::channel::CommandStatePair>
+        digital_output = {};
 
     static T8Ports parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::labjack_device::pb::PortsT8Payload;
+    [[nodiscard]] std::
+        pair<::service::labjack_device::pb::PortsT8Payload, x::errors::Error>
+        to_proto() const;
+    static std::pair<T8Ports, x::errors::Error>
+    from_proto(const ::service::labjack_device::pb::PortsT8Payload &pb);
 };
 
 /// @brief Ports holds the configuration that depends on the model: the channel maps and
@@ -374,6 +421,28 @@ using Ports = std::variant<T4Ports, T7Ports, T8Ports>;
 
 Ports parse_ports(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const Ports &value);
+[[nodiscard]] std::pair<::service::labjack_device::pb::Ports, x::errors::Error>
+to_proto(const Ports &value);
+std::pair<Ports, x::errors::Error>
+ports_from_proto(const ::service::labjack_device::pb::Ports &pb);
+
+/// @brief Order is a sort of devices.
+struct Order {
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
+    std::string field;
+    /// @brief descending sorts from the greatest value to the least.
+    bool descending = false;
+
+    static Order parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::labjack_device::pb::Order;
+    [[nodiscard]] std::pair<::api::labjack_device::pb::Order, x::errors::Error>
+    to_proto() const;
+    static std::pair<Order, x::errors::Error>
+    from_proto(const ::api::labjack_device::pb::Order &pb);
+};
 
 using Status = ::synnax::status::Status<StatusDetails>;
 
@@ -381,6 +450,8 @@ using Status = ::synnax::status::Status<StatusDetails>;
 struct RetrieveOptions {
     /// @brief search_term keeps the devices that match the term, closest match first.
     std::string search_term = "";
+    /// @brief order sorts the devices. An absent order returns them in no set order.
+    std::optional<Order> order;
     /// @brief after starts the devices strictly past this position in their order.
     std::optional<Cursor> after;
     /// @brief limit is the most devices to return.
@@ -396,6 +467,8 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the devices that match the term, closest match first.
     std::string search_term = "";
+    /// @brief order sorts the devices. An absent order returns them in no set order.
+    std::optional<Order> order;
     /// @brief after starts the devices strictly past this position in their order.
     std::optional<Cursor> after;
     /// @brief limit is the most devices to return.
@@ -408,6 +481,7 @@ struct RetrieveRequest {
         return {
             .where = std::move(where),
             .search_term = options.search_term,
+            .order = options.order,
             .after = options.after,
             .limit = options.limit,
             .include_status = options.include_status,
@@ -416,6 +490,13 @@ struct RetrieveRequest {
 
     static RetrieveRequest parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::labjack_device::pb::RetrieveRequest;
+    [[nodiscard]] std::
+        pair<::api::labjack_device::pb::RetrieveRequest, x::errors::Error>
+        to_proto() const;
+    static std::pair<RetrieveRequest, x::errors::Error>
+    from_proto(const ::api::labjack_device::pb::RetrieveRequest &pb);
 };
 
 /// @brief Device is a LabJack T-series device.
@@ -448,15 +529,31 @@ struct Device {
 
     static Device parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::labjack_device::pb::Device;
+    [[nodiscard]] std::pair<::service::labjack_device::pb::Device, x::errors::Error>
+    to_proto() const;
+    static std::pair<Device, x::errors::Error>
+    from_proto(const ::service::labjack_device::pb::Device &pb);
 };
 
 /// @brief RetrieveResponse holds the devices a RetrieveRequest selects.
 struct RetrieveResponse {
     /// @brief devices are the devices the request selects.
     std::vector<Device> devices;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::labjack_device::pb::RetrieveResponse;
+    [[nodiscard]] std::
+        pair<::api::labjack_device::pb::RetrieveResponse, x::errors::Error>
+        to_proto() const;
+    static std::pair<RetrieveResponse, x::errors::Error>
+    from_proto(const ::api::labjack_device::pb::RetrieveResponse &pb);
 };
 
 const synnax::resource::ID TYPE_RESOURCE_ID("labjack_device", "");

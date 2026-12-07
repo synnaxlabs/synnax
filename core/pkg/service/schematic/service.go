@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package schematic stores the schematics that the Console draws, and lets clients
+// create, retrieve, and change them in the Core.
 package schematic
 
 import (
@@ -43,12 +45,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Group is used to create and manage groups for symbols.
+	// Group creates and manages symbol groups.
 	//
 	// [REQUIRED]
 	Group *group.Service
-	// Signals is used to propagate changes to schematics and symbols throughout the
-	// cluster.
+	// Signals propagates schematic and symbol changes through the cluster.
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider

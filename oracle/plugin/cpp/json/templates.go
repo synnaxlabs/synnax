@@ -18,7 +18,19 @@ var jsonTemplate = template.Must(
 {{- if .HasIncludes}}
 
 {{range .SystemIncludes -}}
+{{if eq . "regex" -}}
+// GCC 13 reports a false maybe-uninitialized warning in <regex>.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+#include <regex>
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+{{else -}}
 #include <{{.}}>
+{{end -}}
 {{end -}}
 {{if .SystemIncludes}}
 {{end -}}
@@ -32,16 +44,19 @@ namespace {{.Namespace}} {
 
 template <typename {{.TypeParamNames}}>
 {{.Name}}<{{.TypeParamNames}}> {{.Name}}<{{.TypeParamNames}}>::parse(x::json::Parser parser) {
-    {{if .LessThans}}{{.Name}}<{{.TypeParamNames}}> result{{else}}return {{.Name}}<{{.TypeParamNames}}>{{end}}{
+    {{if .Checks}}{{.Name}}<{{.TypeParamNames}}> result{{else}}return {{.Name}}<{{.TypeParamNames}}>{{end}}{
 {{- range $j, $f := .Fields}}
         .{{$f.Name}} = {{$f.ParseExpr}},
 {{- end}}
     };
-{{- range .LessThans}}
-    if (!(result.{{.Member}} < result.{{.OtherMember}}))
-        parser.field_err("{{.Key}}", {{.Message}});
+{{- range .Checks}}
+{{- if .Pattern}}
+    static const std::regex {{.PatternVar}}({{.Pattern}});
 {{- end}}
-{{- if .LessThans}}
+    if ({{.Invalid}})
+        {{if .Call}}{{.Call}}{{else}}parser.field_err("{{.Key}}", {{.Message}}){{end}};
+{{- end}}
+{{- if .Checks}}
     return result;
 {{- end}}
 }
@@ -64,9 +79,12 @@ inline {{.Name}} {{.Name}}::parse(x::json::Parser parser) {
 {{- range .Fields}}
     result.{{.Name}} = {{.ParseExpr}};
 {{- end}}
-{{- range .LessThans}}
-    if (!(result.{{.Member}} < result.{{.OtherMember}}))
-        parser.field_err("{{.Key}}", {{.Message}});
+{{- range .Checks}}
+{{- if .Pattern}}
+    static const std::regex {{.PatternVar}}({{.Pattern}});
+{{- end}}
+    if ({{.Invalid}})
+        {{if .Call}}{{.Call}}{{else}}parser.field_err("{{.Key}}", {{.Message}}){{end}};
 {{- end}}
     return result;
 }
@@ -84,16 +102,19 @@ inline x::json::json {{.Name}}::to_json() const {
 {{- else}}
 
 inline {{.Name}} {{.Name}}::parse(x::json::Parser{{ if .Fields }} parser{{ end }}) {
-    {{if .LessThans}}{{.Name}} result{{else}}return {{.Name}}{{end}}{
+    {{if .Checks}}{{.Name}} result{{else}}return {{.Name}}{{end}}{
 {{- range .Fields}}
         .{{.Name}} = {{.ParseExpr}},
 {{- end}}
     };
-{{- range .LessThans}}
-    if (!(result.{{.Member}} < result.{{.OtherMember}}))
-        parser.field_err("{{.Key}}", {{.Message}});
+{{- range .Checks}}
+{{- if .Pattern}}
+    static const std::regex {{.PatternVar}}({{.Pattern}});
 {{- end}}
-{{- if .LessThans}}
+    if ({{.Invalid}})
+        {{if .Call}}{{.Call}}{{else}}parser.field_err("{{.Key}}", {{.Message}}){{end}};
+{{- end}}
+{{- if .Checks}}
     return result;
 {{- end}}
 }

@@ -74,7 +74,8 @@ class ReadRecord(BaseModel):
 
 
 class WriteTarget(BaseModel):
-    """Produces the JSON documents of one ICD message as records of a topic.
+    """Produces the JSON, text, or binary payloads of one ICD message as records of a
+    topic.
 
     Attributes:
         key: Uniquely identifies the target within the task.

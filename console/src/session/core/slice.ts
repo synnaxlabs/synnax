@@ -31,6 +31,11 @@ export const coreZ = synnaxParamsZ.pick({ host: true }).extend({
    * again, and on desktop reads the keychain again, when it changes.
    */
   lastLogin: z.number().optional(),
+  /**
+   * When a window last saved a session token for the Core. A window whose session
+   * ended reads the saved token again when it changes.
+   */
+  lastTokenSave: z.number().optional(),
   key: z.string(),
   name: z.string().min(1, { message: "Name is required" }),
   // Coerced because the connect form's port field yields a string. One type reaches
@@ -144,6 +149,12 @@ export interface RecordLoginPayload {
   at: number;
 }
 
+export interface RecordTokenSavePayload {
+  key: string;
+  /** When the save finished, in milliseconds since the Unix epoch. */
+  at: number;
+}
+
 export interface SetClusterKeyPayload {
   key: string;
   clusterKey: string;
@@ -207,6 +218,13 @@ const { actions, reducer } = createSlice({
       core.lastLogin = at;
       state.selected = key;
     },
+    recordTokenSave: (
+      state,
+      { payload: { key, at } }: PayloadAction<RecordTokenSavePayload>,
+    ) => {
+      const core = state.cores[key];
+      if (core != null) core.lastTokenSave = at;
+    },
     setUser: (state, { payload: { key, user } }: PayloadAction<SetUserPayload>) => {
       const core = state.cores[key];
       if (core != null) core.user = user;
@@ -229,6 +247,7 @@ export const {
   rename,
   reorder,
   recordLogin,
+  recordTokenSave,
   setClusterKey,
   setUser,
 } = actions;

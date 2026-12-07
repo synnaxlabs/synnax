@@ -8,47 +8,54 @@
 // included in the file licenses/APL.txt.
 
 import type { icd } from "@synnaxlabs/client";
-import { json, type payload } from "@synnaxlabs/x";
+import type { json, payload } from "@synnaxlabs/x";
+
+import { fillsOnRead } from "@/platform/icd/read";
+import { meets } from "@/platform/icd/route";
 
 /** A field of the documents of a shape, as a sample shows it. */
 export interface Field extends Pick<
   json.InferredField,
   "pointer" | "kind" | "type" | "timeFormat" | "optional"
 > {
-  /** The JSON text of the value that every document holds, when the sample tells. */
+  /** The JSON text of the value that every document holds, when they all hold one. */
   value?: string;
 }
 
 /** The documents of a source that hold the same fields, as a sample shows them. */
 export interface Shape {
   fields: Field[];
-  /** The pointer of the field that only this shape holds. Absent for an only shape. */
+  /**
+   * The pointers of the containers that every document holds: arrays, and objects that
+   * hold no field or container.
+   */
+  containers: string[];
+  /**
+   * The pointer of the field or container that only this shape holds. Absent for an
+   * only shape.
+   */
   present?: string;
 }
 
-/** @returns the value at pointer in doc, or undefined when doc holds none. */
-const valueAt = (doc: unknown, pointer: string): unknown => {
-  let value = doc;
-  for (const token of json.parsePointer(pointer)) {
-    if (value == null || typeof value !== "object") return undefined;
-    value = (value as Record<string, unknown>)[token];
-  }
-  return value;
-};
-
 /**
- * @returns shape as reuse reads it. A field gets the value that each of documents holds
- * when they all hold one.
- * @param documents - The sampled documents of the shape.
+ * @returns shape as reuse reads it. A field gets its sample as its value when every
+ * document holds that value, and a container stays when every document holds it.
  */
-export const shapeOf = (shape: json.Shape, documents: unknown[]): Shape => ({
-  fields: shape.fields.map(({ pointer, kind, type, timeFormat, optional }) => {
-    const values = new Set(documents.map((d) => JSON.stringify(valueAt(d, pointer))));
-    const [value] = values;
-    const one = values.size === 1 && value != null;
-    return { pointer, kind, type, timeFormat, optional, ...(one ? { value } : {}) };
-  }),
-  present: shape.present == null ? undefined : shape.fields[shape.present].pointer,
+export const shapeOf = (shape: json.Shape): Shape => ({
+  fields: shape.fields.map(
+    ({ pointer, kind, type, timeFormat, optional, constant, sample }) => ({
+      pointer,
+      kind,
+      type,
+      timeFormat,
+      optional,
+      ...(constant ? { value: sample } : {}),
+    }),
+  ),
+  containers: shape.containers
+    .filter(({ optional }) => !optional)
+    .map(({ pointer }) => pointer),
+  present: shape.present,
 });
 
 /** A message that fits a shape. */
@@ -88,19 +95,18 @@ const takes = (shape: Shape, rule?: icd.JSONMatch): boolean => {
   if (rule == null) return shape.present == null;
   const held = shape.fields.filter(({ optional }) => optional !== true);
   if (rule.type === "present")
-    return held.some(
-      ({ pointer }) =>
-        pointer === rule.pointer || pointer.startsWith(`${rule.pointer}/`),
+    return [...held.map(({ pointer }) => pointer), ...shape.containers].some(
+      (pointer) => pointer === rule.pointer || pointer.startsWith(`${rule.pointer}/`),
     );
   const value = held.find(({ pointer }) => pointer === rule.pointer)?.value;
-  return value != null && value === JSON.stringify(rule.value);
+  return value != null && meets(rule, JSON.parse(value));
 };
 
 /**
  * @returns how message fits shape, or nothing when it does not. A JSON message fits
  * when its match rule takes every document of the shape, each of its fields with no
- * default is in every document, each of its fields reads the values it holds, and it
- * holds a field of the shape. It may lack fields of the shape.
+ * default that a read fills is in every document, each of its fields reads the values
+ * it holds, and it holds a field of the shape. It may lack fields of the shape.
  */
 const fit = (shape: Shape, message: icd.Message): Fit | undefined => {
   const { payload } = message;
@@ -108,7 +114,7 @@ const fit = (shape: Shape, message: icd.Message): Fit | undefined => {
   for (const field of payload.fields) {
     const held = shape.fields.filter(({ pointer }) => covers(field, pointer));
     const everywhere = held.some(({ optional }) => optional !== true);
-    if (!everywhere && field.default == null) return undefined;
+    if (!everywhere && !fillsOnRead(field)) return undefined;
     if (!held.every((sampled) => reads(field, sampled))) return undefined;
   }
   const missing = shape.fields

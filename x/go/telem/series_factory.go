@@ -82,8 +82,8 @@ func NewSeries[T Sample](data []T) Series {
 // NewSeriesV is a variadic version of NewSeries.
 func NewSeriesV[T Sample](data ...T) Series { return NewSeries(data) }
 
-// MakeSeries allocates a new Series with the specified DataType and length. Note that
-// this function allocates a length and not a capacity.
+// MakeSeries allocates a new Series with the specified DataType and length. It
+// allocates a length, not a capacity.
 func MakeSeries(dt DataType, length int) Series {
 	return Series{DataType: dt, Data: make([]byte, length*int(dt.Density()))}
 }
@@ -189,39 +189,39 @@ func marshalFixed[T FixedSample](data []T) []byte {
 
 // Unmarshal converts the Series back into a slice of the specified data type. Unmarshal
 // does NOT check the Series' DataType; it unmarshals the data according to type T.
-func (series Series) Unmarshal[T Sample]() []T {
+func (s Series) Unmarshal[T Sample]() []T {
 	var t T
 	switch any(t).(type) {
 	case uint8:
-		return castSamples[T](unmarshalFixed[uint8](series.Data))
+		return castSamples[T](unmarshalFixed[uint8](s.Data))
 	case uint16:
-		return castSamples[T](unmarshalFixed[uint16](series.Data))
+		return castSamples[T](unmarshalFixed[uint16](s.Data))
 	case uint32:
-		return castSamples[T](unmarshalFixed[uint32](series.Data))
+		return castSamples[T](unmarshalFixed[uint32](s.Data))
 	case uint64:
-		return castSamples[T](unmarshalFixed[uint64](series.Data))
+		return castSamples[T](unmarshalFixed[uint64](s.Data))
 	case int8:
-		return castSamples[T](unmarshalFixed[int8](series.Data))
+		return castSamples[T](unmarshalFixed[int8](s.Data))
 	case int16:
-		return castSamples[T](unmarshalFixed[int16](series.Data))
+		return castSamples[T](unmarshalFixed[int16](s.Data))
 	case int32:
-		return castSamples[T](unmarshalFixed[int32](series.Data))
+		return castSamples[T](unmarshalFixed[int32](s.Data))
 	case int64:
-		return castSamples[T](unmarshalFixed[int64](series.Data))
+		return castSamples[T](unmarshalFixed[int64](s.Data))
 	case float32:
-		return castSamples[T](unmarshalFixed[float32](series.Data))
+		return castSamples[T](unmarshalFixed[float32](s.Data))
 	case float64:
-		return castSamples[T](unmarshalFixed[float64](series.Data))
+		return castSamples[T](unmarshalFixed[float64](s.Data))
 	case TimeStamp:
-		return castSamples[T](unmarshalFixed[TimeStamp](series.Data))
+		return castSamples[T](unmarshalFixed[TimeStamp](s.Data))
 	case uuid.UUID:
-		return castSamples[T](unmarshalFixed[uuid.UUID](series.Data))
+		return castSamples[T](unmarshalFixed[uuid.UUID](s.Data))
 	case bool:
-		return castSamples[T](unmarshalFixed[bool](series.Data))
+		return castSamples[T](unmarshalFixed[bool](s.Data))
 	case string:
-		return castSamples[T](unmarshalVariable[string](series.Data))
+		return castSamples[T](unmarshalVariable[string](s.Data))
 	case []byte:
-		return castSamples[T](unmarshalVariable[[]byte](series.Data))
+		return castSamples[T](unmarshalVariable[[]byte](s.Data))
 	}
 	// degenerate case, should never hit this path.
 	panic(fmt.Sprintf("unsupported sample type %T", t))

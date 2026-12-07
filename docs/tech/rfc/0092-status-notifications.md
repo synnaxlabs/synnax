@@ -337,8 +337,8 @@ Phases 8 to 12 change the status shape, the toast model, and the UI.
 - **Replies that reach every Console**: A start reply toasts on every Console, not only
   on the one that sent the command.
 - **PagerDuty**: Its key allowlist stays as it is. It does not use the 5 s wait.
-- **"Status unknown" placeholders**: They stay warnings
-  (`core/pkg/service/task/writer.go:45`).
+- **Placeholders**: A new typed hardware resource holds an info "Waiting for the Driver"
+  status until the Driver reports. It is not a problem, so it never notifies.
 
 ## 7 Open questions
 

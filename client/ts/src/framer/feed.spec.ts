@@ -273,7 +273,9 @@ describe("Feed", () => {
       } finally {
         await w.close();
       }
-      const tr = new TimeRange(start, TimeStamp.now());
+      // The clock stamps writes in one millisecond microseconds apart, past the wall
+      // clock, so only the clock gives an end after the last write.
+      const tr = new TimeRange(start, next());
       const sub = short.subscribe(raw([data.key], staticWindow(tr)));
       try {
         expect(holdsWritten(await loaded(sub, data.key), value)).toBe(true);

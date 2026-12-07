@@ -49,8 +49,12 @@ export const TokenKeeper = (): null => {
     current && status.variant === "error" && status.details.reason === "auth";
   const token = current && status.details.authenticated ? client.auth.token : undefined;
   // a later change to the record, such as a login in another window, must not replay an
-  // old rejection or save over the token that login just saved
-  const handledRejection = useRef<typeof status>(undefined);
+  // old rejection or save over the token that login just saved. A token another window
+  // saves later replays it, since that window may save it after this one read the dead
+  // one.
+  const handledRejection = useRef<{ status: typeof status; lastTokenSave?: number }>(
+    undefined,
+  );
   const savedToken = useRef<string>(undefined);
   // the last token this client held, to tell a rejected token from a newer saved one
   const held = useRef<{ client: Client; token: string }>(undefined);
@@ -66,8 +70,10 @@ export const TokenKeeper = (): null => {
       return;
     }
     if (rejected && client != null) {
-      if (handledRejection.current === status) return;
-      handledRejection.current = status;
+      const { lastTokenSave } = core;
+      const handled = handledRejection.current;
+      if (handled?.status === status && handled.lastTokenSave === lastTokenSave) return;
+      handledRejection.current = { status, lastTokenSave };
       const last = held.current?.client === client ? held.current.token : undefined;
       handleError(async () => {
         const saved = await readToken(core);
@@ -89,6 +95,7 @@ export const TokenKeeper = (): null => {
           if (savedToken.current === token) savedToken.current = undefined;
           throw errors.fromUnknown(e);
         }
+        dispatch(Session.Core.recordTokenSave({ key: core.key, at: Date.now() }));
         // a spent code outranks a saved token, so the next client would log in with it
         if (core.oidc != null)
           dispatch(Session.Core.recordLogin({ key: core.key, at: Date.now() }));

@@ -208,18 +208,6 @@ OrderField = Literal["name"]
 Key: TypeAlias = UUID
 
 
-class CommandStatePair(BaseModel):
-    """Is the pair of channels that writes to one port.
-
-    Attributes:
-        command: Is the channel that commands the port.
-        state: Is the channel that holds the state of the port.
-    """
-
-    command: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    state: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-
-
 class AnalogInputPorts(BaseModel):
     """Holds the channels that a device reads analog input into.
 
@@ -278,6 +266,20 @@ class DigitalInputChannels(BaseModel):
     ] = Field(default_factory=dict)
 
 
+class DigitalOutputChannels(BaseModel):
+    """Holds the channels of one digital output port.
+
+    Attributes:
+        state_index: Is the index channel of the state channels.
+        lines: Maps a line number to the channels that write to it.
+    """
+
+    state_index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
+    lines: dict[Annotated[int, Field(ge=0, le=255)], channel_.CommandStatePair] = Field(
+        default_factory=dict
+    )
+
+
 class AnalogInputPort(BaseModel):
     """Is an analog input port of an NI device.
 
@@ -295,7 +297,7 @@ class AnalogInputPort(BaseModel):
     terminal_configs: list[TerminalConfig] = Field(default_factory=list)
     default_terminal_config: TerminalConfig | None = None
     types: list[AIChannelType] = Field(default_factory=list)
-    negative: int | None = Field(default=None, ge=0, le=4294967295)
+    negative: int | None = Field(default=None, ge=0, le=65535)
 
 
 class AnalogOutputPort(BaseModel):
@@ -344,7 +346,7 @@ class Order(BaseModel):
     """Is a sort of devices.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -363,6 +365,7 @@ class Where(BaseModel):
         name: Selects by name.
         serial: Selects by serial.
         resource_name: Selects by resource_name.
+        alias: Selects by alias.
         model: Selects by model.
         rack: Selects by rack.
     """
@@ -376,6 +379,7 @@ class Where(BaseModel):
     name: filter.String | None = None
     serial: filter.String | None = None
     resource_name: filter.String | None = None
+    alias: filter.String | None = None
     model: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
 
@@ -392,6 +396,7 @@ WhereInput = TypedDict(
         "name": filter.StringInput,
         "serial": filter.StringInput,
         "resource_name": filter.StringInput,
+        "alias": filter.StringInput,
         "model": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
     },
@@ -405,8 +410,7 @@ class StatusDetails(BaseModel):
     Attributes:
         rack: Is the key of the rack the device belongs to.
         device: Is the key of the device.
-        connected: Is true while the Driver confirms that it can reach the device. A
-            device whose state is unknown is not connected.
+        connected: Is true when the latest Driver scan found the device.
     """
 
     rack: rack_.Key = Field(ge=0, le=4294967295)
@@ -426,18 +430,35 @@ class Cursor(BaseModel):
     name: str | None = None
 
 
-class DigitalOutputChannels(BaseModel):
-    """Holds the channels of one digital output port.
+class Configuration(BaseModel):
+    """Holds the device fields that the user owns.
 
     Attributes:
-        state_index: Is the index channel of the state channels.
-        lines: Maps a line number to the channels that write to it.
+        name: Is a human-readable name for the device.
+        identifier: Is the prefix of the device's channel names. Absent while the device
+            is unconfigured.
+        analog_input: Are the channels of the analog input ports.
+        analog_output: Maps an analog output port number to its channels.
+        counter_input: Maps a counter number to its channels.
+        digital_input: Maps a digital port number to its input channels.
+        digital_output: Maps a digital port number to its output channels.
     """
 
-    state_index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    lines: dict[Annotated[int, Field(ge=0, le=255)], CommandStatePair] = Field(
-        default_factory=dict
+    name: str = Field(min_length=1)
+    identifier: str | None = None
+    analog_input: AnalogInputPorts = Field(default_factory=lambda: AnalogInputPorts())
+    analog_output: dict[Annotated[int, Field(ge=0, le=65535)], AnalogOutputChannels] = (
+        Field(default_factory=dict)
     )
+    counter_input: dict[Annotated[int, Field(ge=0, le=65535)], CounterInputChannels] = (
+        Field(default_factory=dict)
+    )
+    digital_input: dict[Annotated[int, Field(ge=0, le=65535)], DigitalInputChannels] = (
+        Field(default_factory=dict)
+    )
+    digital_output: dict[
+        Annotated[int, Field(ge=0, le=65535)], DigitalOutputChannels
+    ] = Field(default_factory=dict)
 
 
 class Hardware(BaseModel):
@@ -452,7 +473,7 @@ class Hardware(BaseModel):
         digital_ports: Are the digital ports of the device.
         terminals: Are the terminals of the device, such as PFI0, without the device
             name.
-        ai_min_rate: Is the lowest analog input sample rate. 0 means that the device has
+        ai_min_rate: Is the lowest analog input sample rate. Absent when the device has
             no minimum.
         ai_max_single_channel_rate: Is the highest analog input sample rate of one
             channel. Absent when the device does not support the attribute.
@@ -473,7 +494,7 @@ class Hardware(BaseModel):
     counter_outputs: list[CounterPort] = Field(default_factory=list)
     digital_ports: list[DigitalPort] = Field(default_factory=list)
     terminals: list[str] = Field(default_factory=list)
-    ai_min_rate: telem.Rate = Field(default=telem.Rate(0), ge=0, allow_inf_nan=False)
+    ai_min_rate: telem.Rate | None = Field(default=None, gt=0, allow_inf_nan=False)
     ai_max_single_channel_rate: telem.Rate | None = Field(
         default=None, gt=0, allow_inf_nan=False
     )
@@ -496,7 +517,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the devices to retrieve. An absent where selects all of them.
         search_term: Keeps the devices that match the term, closest match first.
-        order: Sorts the devices. An absent order sorts them by key.
+        order: Sorts the devices. An absent order returns them in no set order.
         after: Starts the devices strictly past this position in their order.
         limit: Is the most devices to return.
         include_status: Includes the status of each record.
@@ -512,54 +533,24 @@ class RetrieveRequest(BaseModel):
     include_status: bool = False
 
 
-class Configuration(BaseModel):
-    """Holds the device fields that the user owns.
-
-    Attributes:
-        name: Is a human-readable name for the device.
-        identifier: Is the prefix of the device's channel names. The device is
-            unconfigured while it is empty.
-        analog_input: Are the channels of the analog input ports.
-        analog_output: Maps an analog output port number to its channels.
-        counter_input: Maps a counter number to its channels.
-        digital_input: Maps a digital port number to its input channels.
-        digital_output: Maps a digital port number to its output channels.
-    """
-
-    name: str = Field(min_length=1)
-    identifier: str = ""
-    analog_input: AnalogInputPorts = Field(default_factory=lambda: AnalogInputPorts())
-    analog_output: dict[Annotated[int, Field(ge=0, le=65535)], AnalogOutputChannels] = (
-        Field(default_factory=dict)
-    )
-    counter_input: dict[Annotated[int, Field(ge=0, le=65535)], CounterInputChannels] = (
-        Field(default_factory=dict)
-    )
-    digital_input: dict[Annotated[int, Field(ge=0, le=65535)], DigitalInputChannels] = (
-        Field(default_factory=dict)
-    )
-    digital_output: dict[
-        Annotated[int, Field(ge=0, le=65535)], DigitalOutputChannels
-    ] = Field(default_factory=dict)
-
-
 class Identity(BaseModel):
     """Holds the device fields that the scanner owns.
 
     Attributes:
         rack: Is the key of the rack the device is connected to.
-        serial: Is the serial number of the device. Empty on simulated hardware.
+        serial: Is the serial number of the device. Absent on simulated hardware.
         resource_name: Is the NI-MAX resource name of the device, a GUID that survives
             renames.
+        alias: Is the NI-MAX alias of the device, such as cDAQ1Mod1.
         model: Is the product name of the device.
         chassis: Is the chassis that holds the device. Absent for a standalone device.
-        hardware: Is what the Driver read from DAQmx about the device. An update without
-            it keeps the stored value.
+        hardware: Is what the Driver read from DAQmx about the device.
     """
 
     rack: rack_.Key = Field(gt=0, le=4294967295)
-    serial: str = ""
+    serial: str | None = Field(default=None, min_length=1)
     resource_name: str = Field(min_length=1)
+    alias: str = ""
     model: str = Field(min_length=1)
     chassis: chassis_.Key | None = None
     hardware: Hardware | None = None
@@ -572,15 +563,17 @@ class Device(BaseModel):
         key: Uniquely identifies the device.
         rack: Is the key of the rack the device is connected to.
         name: Is a human-readable name for the device.
-        serial: Is the serial number of the device. Empty on simulated hardware.
+        serial: Is the serial number of the device. Absent on simulated hardware.
         resource_name: Is the NI-MAX resource name of the device, a GUID that survives
             renames.
+        alias: Is the NI-MAX alias of the device, such as cDAQ1Mod1. The scanner sets it
+            on every scan, so it follows a rename.
         model: Is the product name of the device.
         chassis: Is the chassis that holds the device. Absent for a standalone device.
         hardware: Is what the Driver read from DAQmx about the device. Absent until the
             Driver reads it.
-        identifier: Is the prefix of the device's channel names. The device is
-            unconfigured while it is empty.
+        identifier: Is the prefix of the device's channel names. Absent while the device
+            is unconfigured.
         analog_input: Are the channels of the analog input ports.
         analog_output: Maps an analog output port number to its channels.
         counter_input: Maps a counter number to its channels.
@@ -592,12 +585,13 @@ class Device(BaseModel):
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key = Field(ge=0, le=4294967295)
     name: str = Field(min_length=1)
-    serial: str = ""
+    serial: str | None = Field(default=None, min_length=1)
     resource_name: str = Field(min_length=1)
+    alias: str = ""
     model: str = Field(min_length=1)
     chassis: chassis_.Key | None = None
     hardware: Hardware | None = None
-    identifier: str = ""
+    identifier: str | None = None
     analog_input: AnalogInputPorts = Field(default_factory=lambda: AnalogInputPorts())
     analog_output: dict[Annotated[int, Field(ge=0, le=65535)], AnalogOutputChannels] = (
         Field(default_factory=dict)
@@ -618,35 +612,17 @@ class Device(BaseModel):
         return hash(self.key)
 
 
-class IdentityUpdate(Identity):
-    """Writes the fields that the scanner owns."""
-
-    group: Literal["identity"] = "identity"
-
-
-class ConfigurationUpdate(Configuration):
-    """Replaces the fields that the user owns. A client sends the whole group, because a
-    field it leaves out is cleared.
-    """
-
-    group: Literal["configuration"] = "configuration"
-
-
-# Is a write to one field group of a device.
-Update = Annotated[
-    IdentityUpdate | ConfigurationUpdate,
-    Field(discriminator="group"),
-]
-
-
 class RetrieveResponse(BaseModel):
     """Holds the devices a RetrieveRequest selects.
 
     Attributes:
         devices: Are the devices the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     devices: list[Device] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

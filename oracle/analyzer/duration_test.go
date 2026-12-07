@@ -40,7 +40,7 @@ var _ = Describe("Duration defaults", func() {
 			)
 			Expect(form.Fields[0].Default.Kind).To(Equal(resolution.ValueKindInt))
 			Expect(form.Fields[0].Default.IntValue).To(Equal(want))
-			Expect(form.Fields[0].Default.Duration).To(Equal(lit))
+			Expect(form.Fields[0].Default.UnitLiteral).To(Equal(lit))
 		},
 		Entry("nanoseconds", "250ns", int64(250)),
 		Entry("microseconds", "500us", int64(500_000)),
@@ -137,7 +137,7 @@ var _ = Describe("Duration defaults", func() {
 			)
 			step := form.Fields[0].Domains["validate"].Expressions[0].Values[0]
 			Expect(step.IntValue).To(Equal(int64(1_000_000_000)))
-			Expect(step.Duration).To(Equal("1s"))
+			Expect(step.UnitLiteral).To(Equal("1s"))
 		})
 
 		It("Should accept a step on an integer", func() {

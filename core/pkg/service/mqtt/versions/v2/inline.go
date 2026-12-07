@@ -61,7 +61,7 @@ func ResolveReadConfig(
 			lo.Map(e.Fields, toInline),
 			e.Index,
 			found,
-			"entries."+strconv.Itoa(int(e.At)),
+			entryPath(e, i),
 			note,
 		)
 		msg.Name = icd.UniqueName(names, lo.CoalesceOrEmpty(e.Topic, "Untitled"))
@@ -81,6 +81,11 @@ func ResolveReadConfig(
 	}
 	cfg.Inline = nil
 	return ic, true, nil
+}
+
+// entryPath returns the path of e in its v1 config.
+func entryPath(e InlineEntry, _ int) string {
+	return "entries." + strconv.Itoa(int(e.At))
 }
 
 func toInline(f ReadField, _ int) icd.InlineField {

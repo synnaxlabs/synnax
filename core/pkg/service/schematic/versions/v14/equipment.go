@@ -260,11 +260,11 @@ func linkActuatorEntries(
 				Entry(&e).
 				Exec(ctx, tx)
 		}
-		key, err := intern(ctx, sym.Name, entries)
+		interned, err := intern(ctx, sym.Name, entries)
 		if err != nil {
 			return err
 		}
-		state.Enumeration = &key
+		state.Enumeration = &interned.Key
 		sym.Data.States[i] = symbol.State{Variant: state}
 	}
 	return nil
@@ -424,14 +424,14 @@ func InternLights(
 			return err
 		}
 		name := "Light: " + labelOr(light.Label.Label, s.Name)
-		k, err := intern(ctx, name, []enumeration.Entry{
+		e, err := intern(ctx, name, []enumeration.Entry{
 			{Key: "off", Value: 0, Name: "Off"},
 			{Key: "on", Value: 1, Name: "On", Color: fixed(on)},
 		})
 		if err != nil {
 			return errors.Wrapf(err, "node %s", n.Key)
 		}
-		cfg.States[0].Enumeration = &k
+		cfg.States[0].Enumeration = &e.Key
 		s.Nodes[i].Config.Variant = cfg
 	}
 	return nil

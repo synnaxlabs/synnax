@@ -240,10 +240,7 @@ struct WriteTaskConfig : common::BaseWriteTaskConfig {
             }
             if (const auto *c = std::get_if<
                     ::synnax::modbus::HoldingRegisterBitWriteChannel>(&parsed)) {
-                if (c->bit > 15) {
-                    ch.field_err("bit", "must be from 0 to 15");
-                    return;
-                }
+                if (ch.field_has_err("bit")) return;
                 const channel::OutputRegisterBit bit(*c);
                 if (const auto *other = find_overlap(registers, bit)) {
                     ch.field_err(

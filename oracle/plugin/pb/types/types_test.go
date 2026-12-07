@@ -396,49 +396,99 @@ var _ = Describe("Plugin", func() {
 				)))
 			})
 
-			It("Should fail on an integer enum member outside int32", func() {
-				req := MustGenerateRequest(`
-					@go output "core/pkg/service/serial"
-					@pb
-
-					Rate enum {
-						none = 0
-						huge = 2147483648
-					}
-
-					Port struct {
-						rate Rate
-					}
-				`, "test", loader)
-				Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
-					"its member huge has value 2147483648, and proto3 needs every " +
-						"member to fit in int32",
-				)))
-			})
-
-			It(
-				"Should keep a uint32 integer enum's values as proto enum numbers",
-				func() {
-					req := MustGenerateRequest(`
+			It("Should number an integer enum by position after a zero", func() {
+				resp := MustGenerate(`
 					@go output "core/pkg/service/serial"
 					@pb
 
 					Rate enum {
 						none = 0
 						baud_230400 = 230400
+						huge = 2147483648
 					}
 
 					Port struct {
 						rate Rate
 					}
-				`, "test", loader)
-					resp := MustSucceed(p.Generate(req))
-					ExpectContent(
-						resp,
-						".proto",
-					).ToContain("RATE_BAUD_230400 = 230400;")
+				`, "test", loader, p)
+				ExpectContent(resp, ".proto").ToContain(
+					"RATE_UNSPECIFIED = 0;",
+					"RATE_NONE = 1;",
+					"RATE_BAUD_230400 = 2;",
+					"RATE_HUGE = 3;",
+				)
+			})
+
+			It("Should escape an enum value that a platform macro names", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/service/serial"
+					@pb
+
+					Parity enum {
+						none = "none"
+						even = "even"
+					}
+
+					Port struct {
+						parity Parity
+					}
+				`, "test", loader, p)
+				ExpectContent(resp, ".proto").ToContain(
+					"PARITY_UNSPECIFIED = 0;",
+					"PARITY_NONE_VALUE = 1;",
+					"PARITY_EVEN_VALUE = 2;",
+				)
+			})
+
+			DescribeTable("Should keep shipped numbers for @pb legacy_numbers",
+				func(enum string, expected ...string) {
+					resp := MustGenerate(`
+					@go output "core/pkg/service/status"
+					@pb
+
+					`+enum+`
+
+					Status struct {
+						variant Variant
+					}
+				`, "test", loader, p)
+					ExpectContent(resp, ".proto").
+						ToContain(expected...).
+						ToNotContain("VARIANT_UNSPECIFIED")
 				},
+				Entry("a string enum by position", `Variant enum {
+						success = "success"
+						error = "error"
+						@pb legacy_numbers
+					}`, "VARIANT_SUCCESS = 0;", "VARIANT_ERROR = 1;"),
+				Entry("an int enum by value", `Variant enum {
+						success = 0
+						error = 3
+						@pb legacy_numbers
+					}`, "VARIANT_SUCCESS = 0;", "VARIANT_ERROR = 3;"),
 			)
+
+			It("Should keep an enum's own unspecified first member at zero", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/service/arc"
+					@pb
+
+					EdgeKind enum {
+						unspecified = 0
+						continuous = 1
+					}
+
+					Edge struct {
+						kind EdgeKind
+					}
+				`, "test", loader, p)
+				ExpectContent(resp, ".proto").
+					ToContain(
+						"EDGE_KIND_UNSPECIFIED = 0;",
+						"EDGE_KIND_CONTINUOUS = 1;",
+					).
+					ToNotContain("EDGE_KIND_CONTINUOUS = 2;")
+			})
 
 			It("Should fail when a field takes a reserved number", func() {
 				req := MustGenerateRequest(`
@@ -569,10 +619,11 @@ var _ = Describe("Plugin", func() {
 					resp := MustGenerate(source, "test", loader, p)
 					content := ExpectContent(resp, "test.proto")
 					content.ToContain("enum AxisKey")
-					// The union enum gets its own positional numbering starting at 0,
-					// so the generated enum satisfies proto3's mandatory zero member.
-					content.ToContain("AXIS_KEY_X_1 = 0;")
-					content.ToContain("AXIS_KEY_Y_2 = 3;")
+					content.ToContain(
+						"AXIS_KEY_UNSPECIFIED = 0;",
+						"AXIS_KEY_X_1 = 1;",
+						"AXIS_KEY_Y_2 = 4;",
+					)
 				},
 			)
 
@@ -690,10 +741,9 @@ var _ = Describe("Plugin", func() {
 
 				content := string(resp.Files[0].Content)
 				Expect(content).To(ContainSubstring("enum Role"))
-				// Enum values should be prefixed with enum name per protobuf style
-				// guide
-				Expect(content).To(ContainSubstring("ROLE_ADMIN = 0;"))
-				Expect(content).To(ContainSubstring("ROLE_USER = 1;"))
+				Expect(content).To(ContainSubstring("ROLE_UNSPECIFIED = 0;"))
+				Expect(content).To(ContainSubstring("ROLE_ADMIN = 1;"))
+				Expect(content).To(ContainSubstring("ROLE_USER = 2;"))
 			},
 		)
 
@@ -965,8 +1015,8 @@ var _ = Describe("Plugin", func() {
 				Expect(content).NotTo(ContainSubstring(`DebugLevel`))
 			})
 
-			It("Should refuse an int enum whose first member is not 0", func() {
-				source := `
+			It("Should give an int enum that starts above 0 a zero member", func() {
+				resp := MustGenerate(`
 					@go output "core/pkg/api/grpc/v1"
 					@pb
 
@@ -978,13 +1028,11 @@ var _ = Describe("Plugin", func() {
 					Task struct {
 						size Size
 					}
-				`
-				req := MustGenerateRequest(source, "size", loader)
-				Expect(p.Generate(req)).Error().To(
-					MatchError(ContainSubstring(
-						"enum Size cannot be written to protobuf: its first member one " +
-							"has value 1, and proto3 needs the first member to be 0",
-					)),
+				`, "size", loader, p)
+				ExpectContent(resp, ".proto").ToContain(
+					"SIZE_UNSPECIFIED = 0;",
+					"SIZE_ONE = 1;",
+					"SIZE_FOUR = 2;",
 				)
 			})
 
@@ -1451,8 +1499,8 @@ var _ = Describe("Plugin", func() {
 			)
 		})
 
-		Context("schemas with the same file name", func() {
-			It("Should import the enum of a schema with the same file name", func() {
+		Context("schemas with the same filename", func() {
+			It("Should import the enum of a schema with the same filename", func() {
 				loader.Add("schemas/x/color", `
 					@go output "x/go/color"
 					@pb

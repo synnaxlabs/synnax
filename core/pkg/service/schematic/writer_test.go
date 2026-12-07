@@ -125,6 +125,49 @@ var _ = Describe("Writer", func() {
 			Expect(res).To(Equal(stored))
 		})
 
+		DescribeTable("Should refuse a schematic whose elements share a key",
+			func(ctx SpecContext, nodes, edges []string, msg string) {
+				tx := DeferClose(db.OpenTx())
+				s := schematic.Schematic{Project: &proj.Key, Name: "shared"}
+				for _, k := range nodes {
+					s.Nodes = append(
+						s.Nodes,
+						schematic.Node{Key: k, Config: groupCfg()},
+					)
+				}
+				for _, k := range edges {
+					s.Edges = append(s.Edges, schematic.Edge{
+						Key:    k,
+						Source: schematic.Handle{Node: nodes[0]},
+						Target: schematic.Handle{Node: nodes[1]},
+						Config: electricCfg(),
+					})
+				}
+				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(msg)),
+				))
+			},
+			Entry(
+				"a node and an edge",
+				[]string{"a", "b"},
+				[]string{"b"},
+				"edges.0.key: b is the key of another element of the schematic",
+			),
+			Entry(
+				"two nodes",
+				[]string{"a", "b", "a"},
+				nil,
+				"nodes.2.key: a is the key of another element of the schematic",
+			),
+			Entry(
+				"two edges",
+				[]string{"a", "b"},
+				[]string{"e1", "e2", "e1"},
+				"edges.2.key: e1 is the key of another element of the schematic",
+			),
+		)
+
 		It(
 			"Should broadcast the create with the writer's dispatch key after commit",
 			func(ctx SpecContext) {
@@ -409,6 +452,50 @@ var _ = Describe("Writer", func() {
 				})
 			}
 
+			DescribeTable("Should refuse an element with the key of another element",
+				func(ctx SpecContext, a schematic.Action, msg string) {
+					Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{a})).
+						To(SatisfyAll(
+							MatchError(validate.ErrValidation),
+							MatchError(ContainSubstring(msg)),
+						))
+				},
+				Entry(
+					"in a node set with the key of an edge",
+					schematic.NewSetNodeAction(schematic.SetNodePayload{
+						Node: schematic.Node{Key: "e1", Config: groupCfg()},
+					}),
+					"edges.0.key: e1 is the key of another element of the schematic",
+				),
+				Entry(
+					"in an edge added with the key of a node",
+					schematic.NewAddEdgeAction(schematic.AddEdgePayload{
+						Edge: schematic.Edge{
+							Key:    "a",
+							Source: schematic.Handle{Node: "a", Param: "o"},
+							Target: schematic.Handle{Node: "b", Param: "i"},
+							Config: electricCfg(),
+						},
+					}),
+					"edges.1.key: a is the key of another element of the schematic",
+				),
+			)
+
+			It("Should set the stacking rank of the edge", func(ctx SpecContext) {
+				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+					schematic.NewSetAction(schematic.SetPayload{
+						Path:  []string{"edges", "e1", "z_index"},
+						Value: 3,
+					}),
+				})).To(Succeed())
+				var res schematic.Schematic
+				Expect(svc.NewRetrieve().
+					Where(schematic.MatchKeys(s.Key)).
+					Entry(&res).
+					Exec(ctx, db)).To(Succeed())
+				Expect(res.Edges[0].ZIndex).To(BeEquivalentTo(3))
+			})
+
 			It("Should store the default stroke width", func(ctx SpecContext) {
 				Expect(retrieve(ctx).StrokeWidth).To(BeEquivalentTo(2))
 			})
@@ -439,7 +526,7 @@ var _ = Describe("Writer", func() {
 			)
 
 			It("Should clear the stroke color", func(ctx SpecContext) {
-				Expect(retrieve(ctx).StrokeColor).ToNot(BeNil())
+				Expect(retrieve(ctx).StrokeColor).To(Equal(fixedColor("#ff0000")))
 				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
 					schematic.NewSetAction(schematic.SetPayload{
 						Path: []string{"edges", "e1", "config", "stroke_color"},
@@ -447,6 +534,40 @@ var _ = Describe("Writer", func() {
 				})).To(Succeed())
 				Expect(retrieve(ctx).StrokeColor).To(BeNil())
 			})
+
+			setLabelPosition := func(along float64) schematic.Action {
+				return schematic.NewSetAction(schematic.SetPayload{
+					Path:  []string{"edges", "e1", "config", "label", "positions"},
+					Value: []schematic.EdgeLabelPosition{{Along: along}},
+				})
+			}
+
+			DescribeTable("Should set a label position on the edge",
+				func(ctx SpecContext, along float64) {
+					Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+						setLabelPosition(along),
+					})).To(Succeed())
+					Expect(retrieve(ctx).Label.Positions).To(Equal(
+						[]schematic.EdgeLabelPosition{{Along: along}},
+					))
+				},
+				Entry("at the source", 0.0),
+				Entry("at the target", 1.0),
+			)
+
+			DescribeTable("Should reject a label position off the edge",
+				func(ctx SpecContext, along float64) {
+					Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+						setLabelPosition(along),
+					})).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring("along")),
+					))
+					Expect(retrieve(ctx).Label.Positions).To(BeEmpty())
+				},
+				Entry("before the source", -0.1),
+				Entry("past the target", 1.1),
+			)
 		})
 
 		Describe("A dispatch to a stored group", func() {
@@ -471,6 +592,26 @@ var _ = Describe("Writer", func() {
 					Value: parent,
 				})
 			}
+
+			It("Should lock and unlock a group box", func(ctx SpecContext) {
+				lock := func(locked bool) bool {
+					GinkgoHelper()
+					Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+						schematic.NewSetAction(schematic.SetPayload{
+							Path:  []string{"nodes", "g1", "locked"},
+							Value: locked,
+						}),
+					})).To(Succeed())
+					var res schematic.Schematic
+					Expect(svc.NewRetrieve().
+						Where(schematic.MatchKeys(s.Key)).
+						Entry(&res).
+						Exec(ctx, db)).To(Succeed())
+					return res.Nodes[0].Locked
+				}
+				Expect(lock(true)).To(BeTrue())
+				Expect(lock(false)).To(BeFalse())
+			})
 
 			It("Should accept a parent that is a group box", func(ctx SpecContext) {
 				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
@@ -867,24 +1008,6 @@ var _ = Describe("Writer", func() {
 					}),
 				).To(MatchError(query.ErrNotFound))
 				Expect(rec.Snapshot()).To(BeEmpty())
-			},
-		)
-	})
-
-	Describe("Copy", func() {
-		It(
-			"Should copy a Schematic with a new name under the same project",
-			func(ctx SpecContext) {
-				tx := DeferClose(db.OpenTx())
-				s := schematic.Schematic{Project: &proj.Key, Name: "test"}
-				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-				var cpy schematic.Schematic
-				Expect(
-					svc.NewWriter(tx).Copy(ctx, s.Key, "test2", &cpy),
-				).To(Succeed())
-				Expect(cpy.Key).ToNot(Equal(s.Key))
-				Expect(cpy.Name).To(Equal("test2"))
-				Expect(cpy.Project).To(HaveValue(Equal(proj.Key)))
 			},
 		)
 	})

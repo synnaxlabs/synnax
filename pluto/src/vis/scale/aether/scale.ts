@@ -162,8 +162,8 @@ export class Scale
     i.tickLevel = this.state.level;
 
     const { lower, upper } = this.state.bounds;
-    const decimal = scale.Scale.scale<number>(0, 1);
-    // Scale.scale orders its bounds, so an inverted scale flips the decimal first.
+    const decimal = scale.Transform.scale<number>(0, 1);
+    // Transform.scale orders its bounds, so an inverted scale flips the decimal first.
     const decimalToDataScale = (lower > upper ? decimal.invert() : decimal).scale(
       lower,
       upper,
@@ -302,7 +302,7 @@ export class Scale
     const draw = new Draw2D(i.render.upper2d.applyScale(viewportScale), i.theme);
 
     const bar = this.barRegion;
-    const value = i.telem.value().data;
+    const { data: value, status } = i.telem.value();
     const { lower, upper } = this.state.bounds;
     const range = upper - lower;
     const ratio =
@@ -325,7 +325,9 @@ export class Scale
         width: 1,
       });
     if (this.state.showScale) this.renderTicks(draw, bar);
-    if (this.state.showCaret) this.renderValue(draw, bar, ratio, this.valueText(value));
+    // A deleted channel has no value to point at.
+    if (this.state.showCaret && status !== telem.DELETED_STATUS)
+      this.renderValue(draw, bar, ratio, this.valueText(value));
   }
 
   private renderFill(draw: Draw2D, bar: box.Box, ratio: number): void {

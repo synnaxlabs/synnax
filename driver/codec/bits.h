@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <utility>
 
 #include "client/cpp/icd/types.gen.h"
@@ -44,10 +45,9 @@ class BitRange {
 public:
     /// @brief creates the bit range of a field from its start bit, bit length, and byte
     /// order. The start bit is numbered as in a DBC file.
-    /// @returns CONFIG_ERROR when the bit length is not from 1 to 64, or the byte order
-    /// is unknown.
-    static std::pair<BitRange, x::errors::Error>
-    create(const synnax::icd::BinaryBaseField &field);
+    /// @param field the field. Its bit length must be from 1 to 64, which the Core
+    /// checks when it saves the ICD.
+    static BitRange create(const synnax::icd::BinaryBaseField &field);
 
     /// @brief returns the raw bits of the field. payload must hold at least end()
     /// bytes.
@@ -101,4 +101,12 @@ std::pair<Encoding, x::errors::Error> encoding_of(const synnax::icd::BinaryField
 /// default overflows float32 or is out of range for its bits.
 std::pair<std::optional<std::uint64_t>, x::errors::Error>
 default_raw(const synnax::icd::BinaryField &f);
+
+/// @brief returns value as 64-bit two's complement bits, or nothing when f, an integer
+/// field of a valid bit length, cannot hold it.
+std::optional<std::uint64_t>
+raw_bits(const synnax::icd::BinaryField &f, const synnax::icd::RawValue &value);
+
+/// @brief returns value in decimal.
+std::string to_string(const synnax::icd::RawValue &value);
 }

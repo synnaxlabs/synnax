@@ -19,6 +19,10 @@ import (
 )
 
 var _ = Describe("CheckDefault", func() {
+	// worded links an enumeration and gives one entry a word, so a default is an entry
+	// value.
+	worded := &icd.States{Words: []icd.Word{{Text: "ON", Entry: "on"}}}
+
 	DescribeTable("Should accept a default that its field can hold",
 		func(v icd.JSONFieldVariant) {
 			Expect(icd.CheckDefault(icd.JSONField{Variant: v})).To(Succeed())
@@ -41,6 +45,12 @@ var _ = Describe("CheckDefault", func() {
 		Entry("a NaN float", icd.FloatJSONField{
 			Scale: 1, Default: new(payload.Float(math.NaN())),
 		}),
+		Entry("an entry value at the max, which the scale of a field with words skips",
+			icd.IntegerJSONField{
+				Scale: 10, Max: new(2.0), Default: new(payload.Integer(2)),
+				States: worded,
+			},
+		),
 	)
 
 	DescribeTable("Should refuse a default that its field cannot hold",
@@ -83,6 +93,19 @@ var _ = Describe("CheckDefault", func() {
 			},
 			"3.000001 decodes to 0.30000010000000005, which is above the max 0.3: "+
 				"validation error",
+		),
+		Entry("an entry value above the max, with no scale or offset",
+			icd.IntegerJSONField{
+				Scale: 0.5, Offset: -10, Max: new(1.0),
+				Default: new(payload.Integer(2)), States: worded,
+			},
+			"2 is above the max 1: validation error",
+		),
+		Entry("an infinite entry value",
+			icd.FloatJSONField{
+				Scale: 1, Default: new(payload.Float(math.Inf(-1))), States: worded,
+			},
+			"cannot be infinite: validation error",
 		),
 	)
 })

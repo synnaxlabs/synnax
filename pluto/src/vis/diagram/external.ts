@@ -12,11 +12,12 @@ import type { diagram } from "@/vis/diagram/aether";
 export * from "@/vis/diagram/align";
 export * from "@/vis/diagram/Background";
 export * from "@/vis/diagram/clipboard";
+export * from "@/vis/diagram/Commands";
 export * from "@/vis/diagram/Context";
 export * from "@/vis/diagram/controls";
 export * from "@/vis/diagram/Diagram";
 export * from "@/vis/diagram/menu";
-export * from "@/vis/diagram/useTriggers";
+export * from "@/vis/diagram/snap";
 export * from "@/vis/diagram/util";
 
 export type ConnectionLineProps = diagram.ConnectionLineProps;

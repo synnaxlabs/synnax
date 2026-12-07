@@ -14,8 +14,9 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import {
-  ACTIVE_BINDING,
   client,
+  createActiveBinding,
+  createChannel,
   createValveNode,
   pickSymbol,
   preloadTab,
@@ -37,8 +38,9 @@ preloadTab();
 
 describe("Toolbar symbol change", () => {
   it("should ask before it removes the bindings the new symbol lacks", async () => {
+    const active = await createActiveBinding();
     const { key } = await renderSelected({
-      n1: createValveNode({ states: [ACTIVE_BINDING] }),
+      n1: createValveNode({ states: [active] }),
     });
     await pickSymbol("Cap");
     await screen.findByText(LOSS);
@@ -52,8 +54,9 @@ describe("Toolbar symbol change", () => {
   });
 
   it("should ask before a change to an item that takes no bindings", async () => {
+    const active = await createActiveBinding();
     const { key } = await renderSelected({
-      n1: createValveNode({ states: [ACTIVE_BINDING] }),
+      n1: createValveNode({ states: [active] }),
     });
     await pickSymbol("Value");
     await screen.findByText(VALVE_TO_VALUE_LOSS);
@@ -64,8 +67,9 @@ describe("Toolbar symbol change", () => {
   });
 
   it("should ask again when another client changes what a change removes", async () => {
+    const active = await createActiveBinding();
     const { key } = await renderSelected({
-      n1: createValveNode({ states: [ACTIVE_BINDING] }),
+      n1: createValveNode({ states: [active] }),
       n2: createValveNode({ label: { label: "Spare" } }),
     });
     await pickSymbol("Cap");
@@ -77,7 +81,7 @@ describe("Toolbar symbol change", () => {
         key,
         schematic.set({
           path: ["nodes", "n2", "config", "states"],
-          value: [ACTIVE_BINDING],
+          value: [active],
         }),
       );
     });
@@ -86,11 +90,11 @@ describe("Toolbar symbol change", () => {
       const cached = client.schematics.watch({ key }).getCached();
       if (!query.isLive(cached)) throw new Error("the schematic is not live");
       const n2 = cached.nodes.find((n) => n.key === "n2");
-      expect(n2?.config).toMatchObject({ states: [ACTIVE_BINDING] });
+      expect(n2?.config).toMatchObject({ states: [active] });
     });
     fireEvent.click(findLastButton("Change"));
     expect(await screen.findByText(SPARE_LOSS)).toBeDefined();
-    expect((await retrieveConfigs(key)).n2).toMatchObject({ states: [ACTIVE_BINDING] });
+    expect((await retrieveConfigs(key)).n2).toMatchObject({ states: [active] });
     fireEvent.click(findLastButton("Change"));
     await waitFor(async () =>
       expect((await retrieveConfigs(key)).n2).toMatchObject({
@@ -141,8 +145,9 @@ describe("Toolbar symbol change", () => {
   });
 
   it("should keep the symbol and bindings when the confirm is canceled", async () => {
+    const active = await createActiveBinding();
     const { key, store } = await renderSelected({
-      n1: createValveNode({ states: [ACTIVE_BINDING] }),
+      n1: createValveNode({ states: [active] }),
     });
     await pickSymbol("Cap");
     await screen.findByText(LOSS);
@@ -154,16 +159,17 @@ describe("Toolbar symbol change", () => {
     ).toMatchObject({ selectedTab: "symbols", changing: true });
     expect((await retrieveConfigs(key)).n1).toMatchObject({
       spec: { type: "builtin", name: "valve" },
-      states: [ACTIVE_BINDING],
+      states: [active],
     });
   });
 
   it("should ask before it changes a value node to a valve", async () => {
+    const channel = await createChannel();
     const { key } = await renderSelected({
       n1: Schematic.Node.createConfig({
         variant: "value",
         label: { label: "Pressure" },
-        channel: 12,
+        channel,
       }),
     });
     await pickSymbol("Ball");
@@ -173,8 +179,48 @@ describe("Toolbar symbol change", () => {
     await act(async () => {});
     expect((await retrieveConfigs(key)).n1).toMatchObject({
       variant: "value",
-      channel: 12,
+      channel,
     });
+  });
+
+  it("should keep the channel of a value that changes to a valve", async () => {
+    const channel = await createChannel();
+    const { key } = await renderSelected({
+      n1: Schematic.Node.createConfig({
+        variant: "value",
+        label: { label: "Pressure" },
+        channel,
+      }),
+    });
+    await pickSymbol("Ball");
+    await screen.findByText(VALUE_LOSS);
+    fireEvent.click(findLastButton("Change"));
+    await waitFor(async () =>
+      expect((await retrieveConfigs(key)).n1).toMatchObject({
+        variant: "symbol",
+        spec: { type: "builtin", name: "ball_valve" },
+        states: [{ key: "active", source: { type: "channel", key: channel } }],
+      }),
+    );
+  });
+
+  it("should not count a binding as lost when the new item keeps its channel", async () => {
+    const channel = await createChannel();
+    const { key } = await renderSelected({
+      n1: createValveNode({
+        states: [{ key: "active", source: { type: "channel", key: channel } }],
+      }),
+    });
+    await pickSymbol("Value");
+    await screen.findByText(VALVE_LOSS);
+    expect(screen.queryByText(VALVE_TO_VALUE_LOSS)).toBeNull();
+    fireEvent.click(findLastButton("Change"));
+    await waitFor(async () =>
+      expect((await retrieveConfigs(key)).n1).toMatchObject({
+        variant: "value",
+        channel,
+      }),
+    );
   });
 
   it("should show the form of the new item after the change", async () => {

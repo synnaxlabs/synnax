@@ -58,10 +58,37 @@ claim(Writers &writers, const synnax::channel::Key key, const std::string &name)
     );
 }
 
-/// @brief reports whether the field f, a variant of field kinds, takes a default.
+/// @brief reports whether a read fills a missing value of the field f, a variant of
+/// field kinds, from its default. A now or random default is the value of a send, so a
+/// read ignores it.
 template<typename Field>
-bool has_default(const Field &f) {
-    return std::visit([](const auto &v) { return v.default_.has_value(); }, f);
+bool has_read_default(const Field &f) {
+    return std::visit(
+        []<typename F>(const F &v) {
+            if (!v.default_.has_value()) return false;
+            if constexpr (std::is_same_v<F, synnax::icd::TimestampJSONField>)
+                return std::holds_alternative<synnax::icd::ConstantTimestampDefault>(
+                    *v.default_
+                );
+            else if constexpr (std::is_same_v<F, synnax::icd::UUIDJSONField>)
+                return std::holds_alternative<synnax::icd::ConstantUUIDDefault>(
+                    *v.default_
+                );
+            else
+                return true;
+        },
+        f
+    );
+}
+
+/// @brief returns the error text of a read of msg that reads no fields. It says whether
+/// msg has no fields or the read reads none of them. of names the ICD of msg, or is
+/// empty.
+std::string unbound(const synnax::icd::Message &msg, const std::string &of) {
+    const auto quoted = "message \"" + msg.name + "\"" + of;
+    if (std::visit([](const auto &p) { return p.fields.empty(); }, msg.payload))
+        return quoted + " has no fields";
+    return "the task reads no fields of " + quoted;
 }
 
 /// @brief returns the name of the field of payload with key, or key when payload has no
@@ -73,8 +100,8 @@ std::string field_name(const Payload &payload, const synnax::icd::FieldKey &key)
     return key.to_string();
 }
 
-/// @brief rejects an index field that takes a default, since each payload that leaves
-/// it out would then write the same timestamp.
+/// @brief rejects an index field that takes a constant default, since each payload that
+/// leaves it out would then write the same timestamp.
 template<typename Payload>
 x::errors::Error
 check_index(const synnax::icd::ReadMessage &rm, const Payload &payload) {
@@ -82,10 +109,10 @@ check_index(const synnax::icd::ReadMessage &rm, const Payload &payload) {
     for (const auto &f: payload.fields) {
         const auto &b = synnax::icd::base(f);
         if (b.key != *rm.index) continue;
-        if (has_default(f))
+        if (has_read_default(f))
             return x::errors::Error(
                 driver::errors::CONFIGURATION_ERROR,
-                "the index field " + b.name + " cannot take a default"
+                "the index field " + b.name + " cannot take a constant default"
             );
     }
     return x::errors::NIL;
@@ -98,7 +125,7 @@ using Selection = std::optional<
 
 Selection selection(const synnax::icd::BinaryField &f) {
     const auto &b = synnax::icd::base(f);
-    if (!b.multiplexor.has_value() || has_default(f)) return std::nullopt;
+    if (!b.multiplexor.has_value() || has_read_default(f)) return std::nullopt;
     auto values = b.multiplex_values;
     std::ranges::sort(values);
     return std::pair{*b.multiplexor, std::move(values)};
@@ -236,7 +263,8 @@ std::pair<std::vector<codec::Binding>, x::errors::Error> Reader::bind(
 
 std::pair<Reader, x::errors::Error> Reader::create(
     const std::vector<Source> &sources,
-    const std::map<synnax::channel::Key, synnax::channel::Channel> &channels
+    const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
+    const codec::Enumerations &enumerations
 ) {
     Reader r;
     Decoded decoded;
@@ -259,8 +287,7 @@ std::pair<Reader, x::errors::Error> Reader::create(
                     Reader{},
                     x::errors::Error(
                         driver::errors::CONFIGURATION_ERROR,
-                        "message " + rm.message.to_string() +
-                            " does not exist in ICD " + ic.name
+                        "the ICD " + ic.name + " does not have the message"
                     ),
                 };
             const auto name = several ? msg->name + " of ICD " + ic.name : msg->name;
@@ -291,7 +318,7 @@ std::pair<Reader, x::errors::Error> Reader::create(
                     Reader{},
                     x::errors::Error(
                         driver::errors::CONFIGURATION_ERROR,
-                        "message " + name + " binds no fields"
+                        unbound(*msg, several ? " of ICD " + ic.name : "")
                     ),
                 };
             Message m;
@@ -336,7 +363,8 @@ std::pair<Reader, x::errors::Error> Reader::create(
                         decoded.json.push_back(
                             {.name = name,
                              .payload = p,
-                             .bindings = std::move(bindings)}
+                             .bindings = std::move(bindings),
+                             .enumerations = enumerations}
                         );
                 },
                 msg->payload

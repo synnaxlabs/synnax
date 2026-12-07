@@ -22,7 +22,7 @@
 #include "client/cpp/secret/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/timestamp.h"
 
 namespace synnax::certificate {
 
@@ -144,14 +144,16 @@ inline x::json::json RetrieveRequest::to_json() const {
 
 inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
     return RetrieveResponse{
-        .certificates = [&] {
-            std::vector<Certificate> result;
-            if (parser.has("certificates"))
-                parser.iter("certificates", [&result](x::json::Parser &p) {
-                    result.push_back(parse_certificate(p));
-                });
-            return result;
-        }(),
+        .certificates =
+            [&] {
+                std::vector<Certificate> result;
+                if (parser.has("certificates"))
+                    parser.iter("certificates", [&result](x::json::Parser &p) {
+                        result.push_back(parse_certificate(p));
+                    });
+                return result;
+            }(),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
@@ -163,6 +165,7 @@ inline x::json::json RetrieveResponse::to_json() const {
             arr.push_back(::synnax::certificate::to_json(item));
         j["certificates"] = arr;
     }
+    j["seq"] = this->seq;
     return j;
 }
 

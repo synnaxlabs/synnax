@@ -38,6 +38,11 @@ export interface Integration {
 /** An integration the user connects to by address. */
 export interface Network extends Integration {
   Connect: ComponentType<ConnectProps>;
+  /**
+   * True when the Driver cannot tell whether it reaches a device, as for UDP. Its
+   * selects show no connection state.
+   */
+  connectionless?: boolean;
 }
 
 /** A device that the find view lists. */
@@ -71,7 +76,8 @@ export interface Hardware extends Integration {
   Configure: ComponentType<ConfigureProps>;
   /**
    * Returns where a found device is in the words of the user, such as "Ethernet 2, slot
-   * 3". Without it, the find view shows the location of the device.
+   * 3". The device holds its properties in the form that the Core stores them in.
+   * Without it, the find view shows the location of the device.
    */
   formatLocation?: (device: device.Device) => string;
   /**

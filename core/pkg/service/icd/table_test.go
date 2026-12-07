@@ -326,11 +326,12 @@ var _ = Describe("Import CSV", func() {
 		Expect(withoutKeys(messages)).To(Equal(tableMessages))
 	})
 
-	It("Should give every message and field a key", func(ctx SpecContext) {
+	It("Should give every message and field a distinct key", func(ctx SpecContext) {
 		messages := MustSucceed(importFile(ctx, icd.ImportFormatCSV, toCSV(tableRows)))
-		m := messages[0]
-		Expect(m.Key).ToNot(Equal(uuid.Nil()))
-		Expect(binaryFields(m)[0].Base().Key).ToNot(Equal(uuid.Nil()))
+		Expect(messageKeys(messages)).To(SatisfyAll(
+			HaveLen(3+4),
+			Not(HaveKey(uuid.Nil())),
+		))
 	})
 
 	It("Should skip a leading byte order mark", func(ctx SpecContext) {

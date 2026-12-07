@@ -25,3 +25,5 @@ export * from "@/schematic/node/group";
 export * from "@/schematic/node/groupBox";
 export * from "@/schematic/node/registry";
 export * from "@/schematic/node/spec";
+export * from "@/schematic/node/Thumbnail";
+export { Junction, JUNCTION_SIZE } from "@/schematic/node/vessels/Junction";

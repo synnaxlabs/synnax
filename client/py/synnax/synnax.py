@@ -33,16 +33,20 @@ from synnax import (
     control as control_,
     device,
     enumeration,
+    ethercat as ethercat_,
     exceptions,
     framer,
     group,
+    http as http_,
     icd,
     imex as imex_,
+    impact as impact_,
     label,
     labjack as labjack_,
     license as license_,
     lineplot,
     log,
+    modbus as modbus_,
     ni as ni_,
     opcua as opcua_,
     panel,
@@ -52,10 +56,14 @@ from synnax import (
     resource,
     schematic,
     secret,
+    serial as serial_,
+    sift as sift_,
     signals as signals_,
     status,
     table,
     task,
+    tcp as tcp_,
+    udp as udp_,
     user,
     view,
 )
@@ -222,7 +230,7 @@ class Synnax(framer.Client):
             ca_cert=ca_cert,
             api_key=api_key,
         )
-        registry = exceptions.create_registry()
+        registry = exceptions.create_registry(impact_.EXCEPTION_PROVIDER)
         self._registry = registry
         self._transport = _configure_transport(
             opts=opts,
@@ -337,6 +345,16 @@ class Synnax(framer.Client):
         return device.Client(client=self._transport.unary)
 
     @_Lazy
+    def ethercat(self) -> ethercat_.Client:
+        """The clients of the EtherCAT resources in the Core."""
+        return ethercat_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def http(self) -> http_.Client:
+        """The clients of the HTTP resources in the Core."""
+        return http_.Client(client=self._transport.unary)
+
+    @_Lazy
     def ni(self) -> ni_.Client:
         """The clients of the NI resources in the Core."""
         return ni_.Client(client=self._transport.unary)
@@ -353,6 +371,10 @@ class Synnax(framer.Client):
     @_Lazy
     def resources(self) -> resource.Client:
         return resource.Client(self._transport.unary)
+
+    @_Lazy
+    def impact(self) -> impact_.Client:
+        return impact_.Client(self._transport.unary)
 
     @_Lazy
     def license(self) -> license_.Client:
@@ -399,9 +421,34 @@ class Synnax(framer.Client):
         return labjack_.Client(client=self._transport.unary)
 
     @_Lazy
+    def modbus(self) -> modbus_.Client:
+        """The clients of the Modbus resources in the Core."""
+        return modbus_.Client(client=self._transport.unary)
+
+    @_Lazy
     def opcua(self) -> opcua_.Client:
         """The clients of the OPC UA resources in the Core."""
         return opcua_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def serial(self) -> serial_.Client:
+        """The clients of the serial resources in the Core."""
+        return serial_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def sift(self) -> sift_.Client:
+        """The clients of the Sift resources in the Core."""
+        return sift_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def tcp(self) -> tcp_.Client:
+        """The clients of the TCP resources in the Core."""
+        return tcp_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def udp(self) -> udp_.Client:
+        """The clients of the UDP resources in the Core."""
+        return udp_.Client(client=self._transport.unary)
 
     @_Lazy
     def icds(self) -> icd.Client:
@@ -448,7 +495,7 @@ class Synnax(framer.Client):
         # again and leave that session open.
         self._finalizer()
         try:
-            self.auth.logout()
+            self.auth.log_out()
         except (Unreachable, Timeout):
             pass
 

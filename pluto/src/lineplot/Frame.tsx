@@ -225,7 +225,7 @@ export const Frame = ({
   children,
   hold = false,
   onHold,
-  visible,
+  visible = true,
   breaksHidden = false,
   loadingMessage,
   ref,
@@ -261,9 +261,8 @@ export const Frame = ({
   });
   const { grid, loading, fetching, breaks, openBreaks } = state;
 
-  // We use a single resize handler for both the container and plotting region because
-  // the container is guaranteed to only resize if the plotting region does. This allows
-  // us to save a window observer.
+  // One resize handler serves the container and the plotting region. The container
+  // resizes only when the plotting region does, so this saves an observer.
   const handleResize = (container: box.Box) => {
     if (visible) setState((prev) => ({ ...prev, container }));
   };

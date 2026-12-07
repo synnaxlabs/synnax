@@ -750,15 +750,15 @@ class TestHTTPServerResource:
     SERVER: ClassVar[dict[str, Any]] = {
         "rack": 1,
         "name": "Weather API",
-        "host": "api.example.com",
+        "address": {"host": "api.example.com"},
     }
 
     def test_applies_the_defaults(self) -> None:
         """Should parse a server and fill in its defaults."""
         server = sy.http.server.Server.model_validate(self.SERVER)
-        assert isinstance(server.scheme, sy.http.server.HTTPSScheme)
-        assert server.scheme.certificate_validation_disabled is False
-        assert server.port is None
+        assert isinstance(server.transport, sy.tls.TLSTransport)
+        assert isinstance(server.transport.server_trust, sy.tls.SystemRootsServerTrust)
+        assert server.address.port is None
         assert server.base_path == ""
         assert server.timeout == sy.TimeSpan.SECOND
         assert server.max_concurrent_requests == 6
@@ -788,6 +788,34 @@ class TestHTTPServerResource:
         assert server.reads[0].request.query == []
         assert server.writes[0].request.method == "POST"
 
+    def test_builds_a_set_action(self) -> None:
+        """Should build a set action from the package exports."""
+        action = sy.http.server.set(
+            sy.http.server.SetPayload(path=["name"], value="Other API")
+        )
+        assert isinstance(action, sy.http.server.SetAction)
+        assert action.set.path == ["name"]
+        assert action.set.value == "Other API"
+
+    def test_builds_a_move_action(self) -> None:
+        """Should build a move action that names a binding by its key."""
+        action = sy.http.server.move(
+            sy.http.server.MovePayload(path=["reads"], key="temp")
+        )
+        assert action.move.key == "temp"
+
+    def test_gives_each_binding_a_key(self) -> None:
+        """Should give each binding its own key when it has none."""
+        server = sy.http.server.Server.model_validate(
+            {
+                **self.SERVER,
+                "reads": [{"request": {}, "index": 1, "channel": 2}],
+                "writes": [{"request": {}, "channel": 3}],
+            }
+        )
+        assert server.reads[0].key != ""
+        assert server.reads[0].key != server.writes[0].key
+
     def test_parses_secret_credentials(self) -> None:
         """Should parse an API key auth that names its key by secret."""
         key = uuid4()
@@ -804,8 +832,8 @@ class TestHTTPServerResource:
     @pytest.mark.parametrize(
         "change",
         [
-            {"scheme": {"type": "ftp"}},
-            {"port": 0},
+            {"transport": {"type": "ftp"}},
+            {"address": {"host": "api.example.com", "port": 0}},
             {"timeout": 9 * sy.TimeSpan.MILLISECOND},
             {"max_concurrent_requests": 0},
             {"max_concurrent_requests": 65},
@@ -816,7 +844,7 @@ class TestHTTPServerResource:
         ],
     )
     def test_rejects_an_invalid_server(self, change: dict[str, Any]) -> None:
-        """Should reject an unknown scheme, a zero port, a timeout under 10 ms, a
+        """Should reject an unknown transport, a zero port, a timeout under 10 ms, a
         request cap out of range, a binding with no channel, a plaintext token, and an
         unknown auth type."""
         with pytest.raises(ValidationError):

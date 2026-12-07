@@ -1,0 +1,83 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Requeues the pull request of a merge group for which GitHub started no workflow, so
+# the queue does not wait 120 minutes for checks that never come. requeue_stalled.py
+# holds the rule. It runs apart from Relay - Sweep, which runs only every 15 minutes.
+
+name: Relay - Queue
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: relay-queue
+  cancel-in-progress: false
+
+jobs:
+  requeue:
+    name: Requeue stalled merge groups
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # A queue add by GITHUB_TOKEN starts no workflow for the new merge group.
+      - name: Create an App token
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CLAUDE_CODE_CLIENT_ID }}
+          private-key: ${{ secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
+          permission-checks: read
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Checkout the default branch scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Requeue the first stalled merge group
+        # An explicit bash sets pipefail, so tee keeps the script's exit code.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: python3 -I .github/scripts/requeue_stalled.py | tee "$RUNNER_TEMP/line.txt"
+
+      # It also runs after a failure, which can print the pull request it left out of
+      # the queue.
+      - name: Post the requeue to Slack
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
+          RUN_URL:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
+            github.run_id }}
+        run: |
+          line=$(cat "$RUNNER_TEMP/line.txt" 2> /dev/null || true)
+          [ -n "$line" ] || exit 0
+          jq --null-input --arg text "$line $RUN_URL" '{text: $text}' |
+            curl --fail --silent --show-error \
+              --header "Content-Type: application/json" --data @- "$SLACK_WEBHOOK_URL"
+
+  relay-failure:
+    name: Relay the failure
+    needs: requeue
+    if:
+      always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure')
+    permissions:
+      actions: write
+    uses: ./.github/workflows/relay.failure.yaml
+    with:
+      report: true

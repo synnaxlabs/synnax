@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package symbol stores the custom symbols that schematics draw, and lets clients
+// create, retrieve, and change them in the Core.
 package symbol
 
 import (
@@ -43,7 +45,7 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Group *group.Service
-	// Signals is used to propagate changes to symbols throughout the cluster.
+	// Signals propagates symbol changes through the cluster.
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider

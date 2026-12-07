@@ -47,7 +47,7 @@ class SecretLifecycle(ConsoleCase):
         super().setup()
         self.secret_name = random_name()
         self.certificate_name = random_name()
-        c = self.client.certificates.set(
+        c = self.client.certificates.create(
             certificate.NewStored(
                 name=self.certificate_name, pem=PEM, private_key_pem=PRIVATE_KEY
             )

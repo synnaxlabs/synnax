@@ -35,7 +35,7 @@ var _ = Describe("Device properties", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpen(svctestutil.OpenLayer(ctx, node))
+		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	})
 
 	newDevice := func(deviceMake string, props msgpack.EncodedJSON) device.Device {
@@ -88,24 +88,89 @@ var _ = Describe("Device properties", Ordered, func() {
 			"properties.local_address", "must be an IP address"),
 		Entry("UDP with no local port and no remote", udp.Make, msgpack.EncodedJSON{
 			"local_address": "127.0.0.1",
-		}, "properties.local_port", "required when the device has no remote"),
+		}, "properties.local_port", "is required when the device has no remote"),
 	)
 
-	It("Should create bus devices whose properties validate", func(ctx SpecContext) {
-		Expect(create(ctx, newDevice(serial.Make, msgpack.EncodedJSON{
+	DescribeTable("Should refuse malformed read channels on a TCP or UDP device",
+		func(ctx SpecContext, deviceMake string, props msgpack.EncodedJSON) {
+			props["read"] = map[string]any{
+				"entry#message": map[string]any{"index": "seven"},
+			}
+			err := create(ctx, newDevice(deviceMake, props))
+			Expect(err).To(MatchError(validate.ErrValidation))
+			Expect(err).To(MatchError(ContainSubstring(`"/read/entry#message/index"`)))
+		},
+		Entry("TCP", tcp.Make, msgpack.EncodedJSON{"host": "127.0.0.1", "port": 502}),
+		Entry("UDP", udp.Make, msgpack.EncodedJSON{"local_port": 5032}),
+	)
+
+	DescribeTable("Should refuse malformed write channels on a bus device",
+		func(ctx SpecContext, deviceMake string, props msgpack.EncodedJSON) {
+			props["write"] = map[string]any{"target#field": "seven"}
+			err := create(ctx, newDevice(deviceMake, props))
+			Expect(err).To(MatchError(validate.ErrValidation))
+			Expect(err).To(MatchError(ContainSubstring(`"/write/target#field"`)))
+		},
+		Entry("serial", serial.Make, msgpack.EncodedJSON{
 			"port":      "/dev/ttyUSB0",
 			"baud_rate": 9600,
 			"data_bits": 8,
-		}))).To(Succeed())
-		Expect(create(ctx, newDevice(tcp.Make, msgpack.EncodedJSON{
+		}),
+		Entry("TCP", tcp.Make, msgpack.EncodedJSON{"host": "127.0.0.1", "port": 502}),
+		Entry("UDP", udp.Make, msgpack.EncodedJSON{"local_port": 5032}),
+	)
+
+	write := map[string]any{"target#field": 9}
+
+	read := map[string]any{
+		"entry#message": map[string]any{
+			"index":    7,
+			"channels": map[string]any{"/flow": 8},
+		},
+	}
+
+	DescribeTable(
+		"Should create a bus device whose properties validate",
+		func(ctx SpecContext, deviceMake string, props msgpack.EncodedJSON) {
+			Expect(create(ctx, newDevice(deviceMake, props))).To(Succeed())
+		},
+		Entry("serial", serial.Make, msgpack.EncodedJSON{
+			"port":      "/dev/ttyUSB0",
+			"baud_rate": 9600,
+			"data_bits": 8,
+		}),
+		Entry("serial with write channels", serial.Make, msgpack.EncodedJSON{
+			"port":      "/dev/ttyUSB0",
+			"baud_rate": 9600,
+			"data_bits": 8,
+			"write":     write,
+		}),
+		Entry("TCP", tcp.Make, msgpack.EncodedJSON{"host": "127.0.0.1", "port": 502}),
+		Entry("TCP with write channels", tcp.Make, msgpack.EncodedJSON{
+			"host":  "127.0.0.1",
+			"port":  502,
+			"write": write,
+		}),
+		Entry("TCP with read channels", tcp.Make, msgpack.EncodedJSON{
 			"host": "127.0.0.1",
 			"port": 502,
-		}))).To(Succeed())
-		Expect(create(ctx, newDevice(udp.Make, msgpack.EncodedJSON{
+			"read": read,
+		}),
+		Entry(
+			"UDP with a local port",
+			udp.Make,
+			msgpack.EncodedJSON{"local_port": 5032},
+		),
+		Entry("UDP with read channels", udp.Make, msgpack.EncodedJSON{
 			"local_port": 5032,
-		}))).To(Succeed())
-		Expect(create(ctx, newDevice(udp.Make, msgpack.EncodedJSON{
+			"read":       read,
+		}),
+		Entry("UDP with write channels", udp.Make, msgpack.EncodedJSON{
+			"local_port": 5032,
+			"write":      write,
+		}),
+		Entry("UDP with a remote", udp.Make, msgpack.EncodedJSON{
 			"remote": map[string]any{"host": "127.0.0.1", "port": 5031},
-		}))).To(Succeed())
-	})
+		}),
+	)
 })
