@@ -227,103 +227,48 @@ caller may retry a `REJECTED` error that it knows clears, as the drainer of §3.
 
 ### 3.9 End-to-end tests
 
-The unit specs prove each part alone, over `CorePipe` and in the rack, task manager,
-spool, outbox, and Arc outage specs. `arc/core_restart` proves that an Arc keeps its
-stage over a clean Core restart, and `hitl/server2_network` proves only that a read task
-streams again after a cut. No test proves that the data, commands, statuses, and ranges
-of an outage reach the Core whole. Phase 14 adds these tests.
+Phase 14 tests that the data, commands, statuses, and ranges of an outage reach the
+Core. Today only unit specs, `arc/core_restart`, and `hitl/server2_network` test
+outages.
 
-Each integration test runs its own Core and standalone Driver, as `arc/core_restart`
-does, so it never stops the shared Core. The tests run from `driver_tests.json` on the
-Linux and Windows runners, which also covers the spool and outbox files on Windows. A
-parameter selects the fault: a Core restart, a Core kill (SIGKILL or `TerminateProcess`,
-with no clean close), or a silent network loss through `SeverableProxy`
-(`integration/framework/proxy.py`). The outage length is the stimulus, so it is a `hold`
-with a reason. Each wait for an effect polls a rack status, a task status, or a sample
-count after a timestamp. The framework changes:
+Integration tests run their own Core and Driver on Linux and Windows, under a Core
+restart, a Core kill, and a proxy stall. Only the outage length is a `hold`.
 
-- **`cores.Process`**: Gets `kill`, `stop`, and `start`, because `restart` cannot keep
-  the Core down while the test acts. The tests construct it with `persisted=True`.
-  `stop` and `kill` keep the log and the data directory, and `start` takes an optional
-  binary for a swap onto another Core.
-- **`drivers.Process`**: Gets a `restart` that keeps the state directory, which holds
-  the spool, the outbox, and the rack key, and takes an optional binary. It takes the
-  `outage` settings of the Driver config.
-- **`SeverableProxy`**: Gets `stall` and `resume`, and a bind address. From `stall` to
-  `resume`, it accepts new connections and forwards no byte on any connection, old or
-  new. It does not pass a close from either side through, so a Core that drops the dead
-  connection does not tell the Driver. It sets the flag under its lock, as `sever` does,
-  and on `resume` a pump sends the chunk it holds, so a connection that outlives a short
-  stall keeps its HTTP/2 framing. A Driver reconnect therefore cannot end the outage,
-  and only the keepalive of §3.0 finds the loss.
+- **`cores.Process`**: Adds `kill`, `stop`, and `start(binary)`. Tests set
+  `persisted=True`, and `stop` and `kill` keep the data directory.
+- **`drivers.Process`**: Adds `restart(binary)`, which keeps the state directory, and
+  takes the `outage` settings.
+- **`SeverableProxy`**: Adds a bind address, `stall`, and `resume`. A stall holds old
+  and new connections, forwards no byte, and passes no close. `resume` sends held
+  chunks.
 
-Every data check asserts the guarantee of §3.3, not more. Frames the Core had not read
-when its writer failed are lost, so each outage may leave one gap, at its start: after
-the last sample the Core held before the fault, and before the time the Driver found the
-fault, which is at once for a kill and about 30 s later (§3.0) for a silent loss. The
-task status reports a loss count that is at most the samples missing from the gap. The
-spooled span and the live span after reconnect have no gap, and no sample repeats.
+Per §3.3, an outage may leave one gap at its start, ending when the Driver finds the
+fault (about 30 s for a stall). The reported loss is at most the gap. No other gap or
+repeat is allowed.
 
-- **`driver/outage_data`** (phases 5 and 7): An Arc counts on a 10 ms interval into a
-  persisted channel, and a Modbus read task reads the simulator at 100 Hz. A second Arc
-  copies the Modbus channel from the bus into its own channel. After the drain, the
-  counts and indexes increase and hold no gap but the one above. Each of the Modbus and
-  copy channels holds rate × span samples within one period, less that gap.
-- **`driver/outage_control`** (phases 3 and 4): Two Arc tasks write one Modbus coil, at
-  authority 200 and 100. During the outage the first closes and the second takes the
-  coil. The test reads the coil from the simulator, not through the Core. After the
-  drain, the Core holds the commands of both writers in order, less the gap above.
-- **`driver/outage_effects`** (phases 9 and 11): During the outage an Arc moves a stage
-  on a calculated channel of two inputs, sets a status, and creates and ends a range.
-  After reconnect, the Core holds the status and the range with times in the outage, and
-  the range has the key that the Arc returned. The outbox keeps every call on disk, so
-  this check allows no loss.
-- **`driver/outage_spool_full`** (phase 7): The test sets the byte settings of
-  `spool::Config` in the Driver config: `cap` to 256 kB, `segment_bytes` to 64 kB, and
-  `sync_bytes` to 16 kB. `sync_interval` stays at 1 s. The counting Arc runs on a 1 ms
-  interval, so the spool fills in about 15 s. An outage long enough to fill the default
-  cap takes hours, and the rack spec `WaitsForAnUnreachableCorePastTheRetryLimit` covers
-  the wait with no limit. The drained span has no gap but the one at its start. The
-  samples missing between its end and the first live sample equal the refused count in
-  the task status.
-- **`driver/outage_restart`** (principle 2): The test restarts the Driver during the
-  outage. The Driver runs no task until the Core returns, then drains the spool and
-  outbox from before the restart.
-- **`driver/outage_new_minor`** (phase 12): A dev build (0.0) pairs with every version,
-  and a Core refuses data that a newer release opened, so the test uses versions that
-  avoid both. CI builds a Driver stamped with a release minor through the
-  `SYNNAX_DRIVER_VERSION` define, and a Core stamped one minor up through `-ldflags -X`.
-  The test starts on the dev Core, which pairs with the stamped Driver, then starts the
-  stamped Core on the same data directory. The rack shows "Driver needs an update", the
-  Driver takes no start command, and the counting Arc keeps running. The test then
-  replaces the stamped Driver with the dev Driver on the same state directory, as an
-  operator updates one. The new Driver starts with no tasks (principle 2), so the
-  counting Arc starts again at 1 once the Core deploys it. The test checks two spans
-  apart. The span of the old Driver drains into the newer Core with no gap after the
-  minor change and ends at the last count before the swap. The span of the new Driver
-  starts at 1 with no gap. The time between them is at most the time from the stop of
-  the old Driver to the next running status of the Arc task. The test never goes back to
-  an older Core. It proves that tasks run on past a new minor and that the updated
-  Driver drains what the old one kept.
+| Test                       | Fault and setup                                                                               | Checks                                                                      |
+| -------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `driver/outage_data`       | Arc counter at 10 ms, Modbus read at 100 Hz, Arc copy of it from the bus                      | All counts and samples arrive, less the gap                                 |
+| `driver/outage_control`    | Two Arcs write one Modbus coil at authority 200 and 100; the first closes                     | The coil follows the second; the Core gets the commands of both in order    |
+| `driver/outage_effects`    | Arc reads a calculated channel, sets a status, creates and ends a range                       | The stage moves; the status and range arrive with outage times; no loss     |
+| `driver/outage_spool_full` | `cap` 256 kB, `segment_bytes` 64 kB, `sync_bytes` 16 kB, `sync_interval` 1 s, counter at 1 ms | Samples missing after the spool fills equal the refused count               |
+| `driver/outage_restart`    | Driver restart during the outage                                                              | No task runs until the Core returns; the spool and outbox drain             |
+| `driver/outage_new_minor`  | Release-stamped Driver on the dev Core, then a Core one minor up on the same data             | "Driver needs an update"; the Arc runs on; then the dev Driver on its state |
 
-The HITL tests prove the same on real hardware, whose vendor drivers and timing a
-simulator does not copy. They never stop the shared Core, so they cut the network
-between a remote Driver and the Core. They assert the gap rule above.
+`outage_new_minor` never starts an older Core, which refuses newer data. The swap
+restarts the counter at 1: the old span drains with no gap, and the gap before the new
+span is at most the time from the old Driver's stop to the next running status. A rack
+spec covers an outage of hours.
 
-- **`hitl/server2_outage`**: Replaces `hitl/server2_network`. It cuts server-2 with the
-  existing `iptables` reset rule and with a `DROP` rule, a silent loss. The Arduino
-  sends consecutive counts, so the drained count channel measures each gap exactly. The
-  LabJack T7 read holds rate × span samples within one period, less the gap. An Arc on
-  server-2 sets a LabJack digital output from the Arduino count during the cut, and the
-  Core gets those commands after the drain.
-- **`hitl/crio_outage`**: An NI analog read on the cRIO across a cut. The cRIO dials the
-  Core through a `SeverableProxy` that listens on the runner's address on the rig
-  network, and the runner's firewall allows its port. The proxy needs nothing on the
-  cRIO, where the `iptables` rule of server-2 may not apply. The drained index has no
-  gap at the task's rate but the one above.
+HITL tests cut the network to a remote Driver:
 
-On the rig, Windows runs only the Core, whose embedded Driver stops with it, so the
-Windows Driver gets its outage tests from the integration suite alone.
+- **`hitl/server2_outage`**: Replaces `hitl/server2_network`. `iptables` reset and
+  `DROP` cuts. Arduino counts measure each gap, the LabJack T7 count is rate × span less
+  the gap, and an Arc's LabJack commands arrive.
+- **`hitl/crio_outage`**: An NI analog read. The cRIO dials through a `SeverableProxy`
+  on the runner's rig address, with the port open in its firewall.
+
+The rig runs Windows only as the Core, so Windows Driver outages run only in CI.
 
 ## 4 What this RFC does not cover
 
