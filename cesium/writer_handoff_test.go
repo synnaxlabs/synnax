@@ -98,26 +98,34 @@ var _ = Describe("Handoff", func() {
 		cfg.Start = 13*telem.SecondTS + 1
 		return cfg
 	}
-	It(
-		"Should start a new stretch after a handoff",
-		func(ctx SpecContext) {
-			first := committedFirst(ctx, clock)
-			w := MustSucceed(db.Handoff(ctx, first, next(clock)))
-			mustWrite(
-				ctx,
-				w,
-				telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(14)),
-			)
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
-			series := MustSucceed(
-				db.Read(ctx, telem.TimeRangeMax, clock),
-			).Get(clock).
-				Series
-			Expect(series).To(HaveLen(2))
-			Expect(series[1].Alignment.DomainIndex()).
-				ToNot(Equal(series[0].Alignment.DomainIndex()))
-		},
+	DescribeTable("Should go on with the stretch of the clock after a handoff only "+
+		"when the next write starts within 3 steps of its last stamp", func(
+		ctx SpecContext,
+		at telem.TimeStamp,
+		continues bool,
+	) {
+		first := committedFirst(ctx, clock)
+		w := MustSucceed(db.Handoff(ctx, first, next(clock)))
+		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(at)))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
+		of := make(map[telem.TimeStamp]telem.Alignment)
+		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, clock))
+		for _, s := range fr.Get(clock).Series {
+			for i, stamp := range s.Unmarshal[telem.TimeStamp]() {
+				of[stamp] = s.Alignment.AddSamples(uint32(i))
+			}
+		}
+		last, written := of[13*telem.SecondTS], of[at*telem.SecondTS]
+		if continues {
+			Expect(written).To(Equal(last.AddSamples(1)))
+			return
+		}
+		Expect(written.SampleIndex()).To(BeZero())
+		Expect(written.DomainIndex()).ToNot(Equal(last.DomainIndex()))
+	},
+		Entry("within 3 steps", telem.TimeStamp(14), true),
+		Entry("past 3 steps", telem.TimeStamp(20), false),
 	)
 
 	It(

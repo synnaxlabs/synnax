@@ -48,8 +48,16 @@ type logWriter struct {
 	// number is the alignment number of the stretch, or zero before its first write,
 	// and next the index of the next sample in it.
 	number, next uint32
-	// last is the last stamp written.
-	last telem.TimeStamp
+	// last is the last stamp of the clock that w wrote or that the clock kept, and
+	// known
+	// is true once last is set. step is the time from the stamp before last, or zero
+	// while the clock has one known stamp.
+	last  telem.TimeStamp
+	step  telem.TimeSpan
+	known bool
+	// fresh is true until the first stretch of the session, which may go on with the
+	// stretch that the clock kept.
+	fresh bool
 	// The uncommitted range: the index of its first sample, its first and last stamps,
 	// and its sample count.
 	from       uint32
@@ -125,6 +133,7 @@ func (db *DB) openLogWriter(ctx context.Context, cfg WriterConfig) (*logWriter, 
 		byKey:      make(map[ChannelKey]*logKey, len(cfg.Channels)),
 		unstored:   cfg.Unstored,
 		lastCommit: cfg.Start,
+		fresh:      true,
 	}
 	stateCfg, err := db.readLogChannels(w, cfg)
 	if err != nil {
@@ -342,7 +351,7 @@ func (w *logWriter) write(
 	if err != nil {
 		return fr, false, err
 	}
-	if refused, err := w.stretch(ctx, n, skip); err != nil || refused {
+	if refused, err := w.stretch(ctx, n, first, skip); err != nil || refused {
 		return fr, refused, err
 	}
 	alignment := telem.NewAlignment(w.number, w.next)
@@ -371,18 +380,33 @@ func (w *logWriter) write(
 	if w.samples == 0 {
 		w.from, w.first = w.next, first
 	}
-	w.end, w.last = last, last
+	w.end = last
+	w.advance(clock, n, first, last)
 	w.samples += uint32(n)
 	w.next += uint32(n)
 	return fr.ExcludeKeys(w.excluded), len(w.excluded) > 0, nil
 }
 
-// stretch makes room for n samples in the stretch of w. It starts a new stretch when w
-// has none, or when n samples would pass the 2^32 - 1 samples of one, after a commit of
-// the uncommitted range with skip. It returns true when skip refuses that commit.
+// advance makes last, the last of the n stamps of clock from first, the last stamp of
+// w, and sets the step of w from the stamp before it.
+func (w *logWriter) advance(clock telem.Series, n int64, first, last telem.TimeStamp) {
+	if n > 1 {
+		w.step = telem.TimeSpan(last - clock.ValueAt[telem.TimeStamp](int(n)-2))
+	} else if w.known {
+		w.step = telem.TimeSpan(first - w.last)
+	}
+	w.last, w.known = last, true
+}
+
+// stretch makes room for n samples from the stamp first in the stretch of w. It starts
+// a new stretch when w has none, or when n samples would pass the 2^32 - 1 samples of
+// one, after a commit of the uncommitted range with skip. The first stretch of a
+// session goes on with the stretch that the clock kept when the state allows it and the
+// kept stretch has room for n samples. It returns true when skip refuses that commit.
 func (w *logWriter) stretch(
 	ctx context.Context,
 	n int64,
+	first telem.TimeStamp,
 	skip func(ChannelKey) bool,
 ) (bool, error) {
 	if w.number != 0 && uint64(w.next)+uint64(n) > math.MaxUint32 {
@@ -399,6 +423,20 @@ func (w *logWriter) stretch(
 		a, err := w.e.unstored.Next()
 		w.number = a.DomainIndex()
 		return false, err
+	}
+	if w.fresh {
+		w.fresh = false
+		kept, continues, err := w.st.Continue(first)
+		if err != nil {
+			return false, err
+		}
+		if kept.Number != 0 {
+			w.last, w.step, w.known = kept.Last, kept.Step, true
+		}
+		if continues && uint64(kept.Next)+uint64(n) <= math.MaxUint32 {
+			w.number, w.next, w.since = kept.Number, kept.Next, kept.Last+1
+			return false, nil
+		}
 	}
 	var err error
 	w.number, err = w.st.NewAlignment()
@@ -888,7 +926,8 @@ func (w *logWriter) flush() error {
 // close syncs, releases the claims of w, and closes its segment files. An unstored
 // writer holds none of them. After the engine closes, close only closes the files, and
 // returns ErrDBClosed. A failed unlink of a dead segment goes to the error handler,
-// since no write of w depends on it.
+// since no write of w depends on it. After a sync with every sample committed, the
+// clock keeps the stretch of w for the next session.
 func (w *logWriter) close() error {
 	if w.e.closed.Load() {
 		return errors.Join(ErrDBClosed, w.closeFiles())
@@ -897,6 +936,14 @@ func (w *logWriter) close() error {
 		return nil
 	}
 	err := w.sync(context.Background())
+	if err == nil && w.samples == 0 {
+		err = w.st.Keep(state.Stretch{
+			Number: w.number,
+			Next:   w.next,
+			Last:   w.last,
+			Step:   w.step,
+		})
+	}
 	err = errors.Join(err, w.st.Close(), w.closeFiles())
 	// A Delete of a key that w claims waits for this close.
 	w.e.askDelete()

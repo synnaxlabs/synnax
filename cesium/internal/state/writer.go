@@ -103,6 +103,8 @@ type Writer struct {
 	// stretch is the alignment number of the writer's last commit, or zero before its
 	// first.
 	stretch uint32
+	// kept is the stretch that the Close of w keeps for its clock, or a zero Stretch.
+	kept Stretch
 }
 
 // call queues r for the owner and waits for its error.
@@ -916,10 +918,73 @@ func (r *closeRequest) run(s *State) {
 	for _, seg := range r.w.held {
 		seg.holder = nil
 	}
+	if r.w.kept.Number != 0 {
+		s.core.stretches[r.w.cfg.Clock] = r.w.kept
+	}
 	clear(r.w.held)
 	clear(r.w.claims)
 	r.w.done <- nil
 }
+
+// Stretch is the stretch of a clock that a later writer session may go on with.
+type Stretch struct {
+	// Number is the alignment number of the stretch, and Next the index of its next
+	// sample.
+	Number, Next uint32
+	// Last is the last stamp of the clock, and Step the time from the stamp before it,
+	// or zero when the clock has one stamp.
+	Last telem.TimeStamp
+	Step telem.TimeSpan
+}
+
+// continues returns true when a session whose first stamp is first goes on with s:
+// first comes after the last stamp of s by at most 3 steps.
+func (s Stretch) continues(first telem.TimeStamp) bool {
+	return first > s.Last && telem.TimeSpan(first-s.Last) <= 3*s.Step
+}
+
+type continueRequest struct {
+	w         *Writer
+	first     telem.TimeStamp
+	stretch   Stretch
+	continues bool
+}
+
+func (r *continueRequest) fail(err error) { r.w.done <- err }
+
+func (r *continueRequest) run(s *State) {
+	r.stretch = s.core.stretches[r.w.cfg.Clock]
+	r.continues = r.stretch.continues(r.first)
+	delete(s.core.stretches, r.w.cfg.Clock)
+	r.w.done <- nil
+}
+
+// Continue returns the stretch that the clock of w kept, or a zero Stretch, and true
+// when a session whose first stamp is first goes on with it. The clock then keeps no
+// stretch until a Keep, so only the session right after a clean one goes on.
+func (w *Writer) Continue(first telem.TimeStamp) (Stretch, bool, error) {
+	r := &continueRequest{w: w, first: first}
+	if err := w.call(r); err != nil {
+		return Stretch{}, false, err
+	}
+	return r.stretch, r.continues, nil
+}
+
+type keepRequest struct {
+	w       *Writer
+	stretch Stretch
+}
+
+func (r *keepRequest) fail(err error) { r.w.done <- err }
+
+func (r *keepRequest) run(*State) {
+	r.w.kept = r.stretch
+	r.w.done <- nil
+}
+
+// Keep makes the Close of w keep s as the stretch of its clock, for a later session to
+// go on with. Call it only when every alignment of s that w gave out is committed.
+func (w *Writer) Keep(s Stretch) error { return w.call(&keepRequest{w: w, stretch: s}) }
 
 // Close releases the claims of w and the open segments it holds, which a later writer
 // may take over. Call it once the last entry of w is durable.

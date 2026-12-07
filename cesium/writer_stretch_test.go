@@ -1,0 +1,193 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cesium_test
+
+import (
+	"context"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	. "github.com/synnaxlabs/cesium/internal/testutil"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Writer stretches on the pointer log", func() {
+	var (
+		fs        xfs.FS
+		db        *cesium.DB
+		stop      func()
+		idx, data cesium.ChannelKey
+		keys      []cesium.ChannelKey
+	)
+	open := func(ctx context.Context) {
+		GinkgoHelper()
+		db = MustOpen(cesium.Open(ctx, "", cesium.WithFS(fs), cesium.WithPointerLog()))
+		stop = StartRun(db.Run)
+	}
+	BeforeEach(func(ctx SpecContext) {
+		fs = xfs.NewMem()
+		open(ctx)
+		DeferCleanup(func() {
+			stop()
+			Expect(db.Close()).To(Succeed())
+		})
+		idx, data = GenerateChannelKey(), GenerateChannelKey()
+		keys = []cesium.ChannelKey{idx, data}
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{
+				Key: idx, IsIndex: true, DataType: telem.TimestampT,
+			},
+			cesium.Channel{
+				Key: data, Index: idx, DataType: telem.Int64T,
+			},
+		)).To(Succeed())
+	})
+	second := func(n telem.TimeStamp) telem.TimeStamp { return n * telem.SecondTS }
+	// write writes a sample of each key at each of stamps.
+	write := func(ctx context.Context, w *cesium.Writer, stamps ...telem.TimeStamp) {
+		GinkgoHelper()
+		values := make([]int64, len(stamps))
+		for i, s := range stamps {
+			values[i] = int64(s)
+		}
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeries(stamps),
+			telem.NewSeries(values),
+		}), nil))
+	}
+	// session writes a sample of each key at each of stamps in one writer, then commits
+	// and closes.
+	session := func(ctx context.Context, stamps ...telem.TimeStamp) {
+		GinkgoHelper()
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    idx,
+			Start:    stamps[0],
+		}))
+		write(ctx, w, stamps...)
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
+	}
+	// alignments returns the alignment of each stored stamp of the clock, and checks
+	// that
+	// each data sample has the alignment of its stamp.
+	alignments := func(ctx context.Context) map[telem.TimeStamp]telem.Alignment {
+		GinkgoHelper()
+		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx, data))
+		of := make(map[telem.TimeStamp]telem.Alignment)
+		for _, s := range fr.Get(idx).Series {
+			for i, stamp := range s.Unmarshal[telem.TimeStamp]() {
+				of[stamp] = s.Alignment.AddSamples(uint32(i))
+			}
+		}
+		for _, s := range fr.Get(data).Series {
+			for i, value := range s.Unmarshal[int64]() {
+				Expect(s.Alignment.AddSamples(uint32(i))).
+					To(Equal(of[telem.TimeStamp(value)]), "data at %d", value)
+			}
+		}
+		return of
+	}
+	// expectNew expects the stamp at to start a stretch with a new number after the
+	// stretch of the stamp before.
+	expectNew := func(of map[telem.TimeStamp]telem.Alignment, before, at telem.TimeStamp) {
+		GinkgoHelper()
+		Expect(of[at].SampleIndex()).To(BeZero())
+		Expect(of[at].DomainIndex()).ToNot(Equal(of[before].DomainIndex()))
+	}
+
+	It("Should go on with the stretch of the clock in a session that starts within 3 "+
+		"steps of its last stamp", func(ctx SpecContext) {
+		session(ctx, second(10), second(11), second(12))
+		session(ctx, second(15), second(16))
+		of := alignments(ctx)
+		Expect(of).To(HaveLen(5))
+		Expect(of[second(10)].SampleIndex()).To(BeZero())
+		for i, stamp := range []telem.TimeStamp{11, 12, 15, 16} {
+			Expect(
+				of[second(stamp)],
+			).To(Equal(of[second(10)].AddSamples(uint32(i + 1))))
+		}
+	})
+
+	It(
+		"Should take a new number for a session that starts more than 3 steps after the "+
+			"last stamp",
+		func(ctx SpecContext) {
+			session(ctx, second(10), second(11), second(12))
+			session(ctx, second(15)+1)
+			expectNew(alignments(ctx), second(12), second(15)+1)
+		},
+	)
+
+	It("Should take a new number for the first session after a restart", func(
+		ctx SpecContext,
+	) {
+		session(ctx, second(10), second(11), second(12))
+		stop()
+		Expect(db.Close()).To(Succeed())
+		open(ctx)
+		session(ctx, second(13))
+		expectNew(alignments(ctx), second(12), second(13))
+	})
+
+	It("Should take a new number after a session that closed with uncommitted samples",
+		func(ctx SpecContext) {
+			session(ctx, second(10), second(11), second(12))
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    idx,
+				Start:    second(13),
+			}))
+			write(ctx, w, second(13))
+			MustSucceed2(w.Commit(ctx, nil))
+			write(ctx, w, second(14))
+			Expect(w.Close()).To(Succeed())
+			session(ctx, second(15))
+			of := alignments(ctx)
+			Expect(of[second(13)]).To(Equal(of[second(10)].AddSamples(3)))
+			expectNew(of, second(13), second(15))
+		})
+
+	It("Should take a new number after a session that ended its stretch", func(
+		ctx SpecContext,
+	) {
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    idx,
+			Start:    second(10),
+		}))
+		write(ctx, w, second(10), second(11))
+		Expect(w.EndDomain(ctx, nil)).To(BeFalse())
+		write(ctx, w, second(12))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
+		session(ctx, second(13))
+		of := alignments(ctx)
+		expectNew(of, second(11), second(12))
+		Expect(of[second(13)]).To(Equal(of[second(12)].AddSamples(1)))
+	})
+
+	It("Should take a number in a loop of one-sample sessions at its first two "+
+		"sessions only", func(ctx SpecContext) {
+		for stamp := range telem.TimeStamp(6) {
+			session(ctx, second(10+stamp))
+		}
+		of := alignments(ctx)
+		expectNew(of, second(10), second(11))
+		for stamp := telem.TimeStamp(12); stamp < 16; stamp++ {
+			Expect(of[second(stamp)]).To(Equal(of[second(stamp-1)].AddSamples(1)))
+		}
+	})
+})
