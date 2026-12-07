@@ -101,9 +101,7 @@ var _ = Describe(
 %s}
 %s => main
 sequence main {
-	stage first {
-		%s > 25.0 => count(%s)
-	}
+	%s > 25.0 => count(%s)
 }`,
 				strings.Join(params, ", "),
 				strings.Join(writes, ""),
@@ -155,13 +153,7 @@ sequence main {
 		It("Should list a free channel that is the only channel of an automation", func(
 			ctx SpecContext,
 		) {
-			key := create(ctx, arc.TypeAutomation, `func count(t0 chan f64) {
-	t0 = 1.0
-}
-sk_free => main
-sequence main {
-	sk_free > 25.0 => count(t0=sk_free)
-}`)
+			key := create(ctx, arc.TypeAutomation, counter("sk_free", "sk_free", 0))
 			want := [2][]channel.Key{listed(&free), listed(&free)}
 			Eventually(lists(ctx, key)).Should(Equal(want))
 			deploy(ctx, key)
