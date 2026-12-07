@@ -47,7 +47,7 @@ func AnalyzeProgram(ctx acontext.Context[parser.IProgramContext]) {
 	statement.PromoteChannelReadLocals(ctx)
 	statement.CheckStatefulInitializers(ctx)
 	liftReassignedVarReads(ctx)
-	detectCallCycles(ctx.CallEdges, ctx.Diagnostics)
+	detectCallCycles(ctx.CallEdges, ctx.TypeMap, ctx.Diagnostics)
 	reportUnusedImports(ctx)
 	if ctx.Constraints.HasTypeVariables() {
 		if err := ctx.Constraints.Unify(); err != nil {
@@ -176,7 +176,11 @@ type callEdgeInfo struct {
 // function body has at least one execution path that calls no other SCC member.
 // O(V + E) for SCC detection, then O(|SCC| * S * K * D) per SCC for exit-path
 // analysis where S = statements, K = call sites, D = AST depth.
-func detectCallCycles(edges *[]acontext.CallEdge, diag *diagnostics.Diagnostics) {
+func detectCallCycles(
+	edges *[]acontext.CallEdge,
+	typeMap map[antlr.ParserRuleContext]types.Type,
+	diag *diagnostics.Diagnostics,
+) {
 	callGraph := make(map[string][]callEdgeInfo)
 	for _, edge := range *edges {
 		callGraph[edge.Caller.Name] = append(callGraph[edge.Caller.Name], callEdgeInfo{
@@ -232,7 +236,7 @@ func detectCallCycles(edges *[]acontext.CallEdge, diag *diagnostics.Diagnostics)
 				anySafe = true
 				break
 			}
-			if !blockAlwaysCalls(body, sites) {
+			if !blockAlwaysCalls(body, sites, typeMap, false) {
 				anySafe = true
 				break
 			}
@@ -304,42 +308,54 @@ func findCycleInSCC(
 }
 
 // blockAlwaysCalls returns true if every execution path through the block reaches at
-// least one of the given call sites. Mirrors function.BlockAlwaysReturns.
-// O(S * K * D) where S = statements, K = call sites, D = AST depth.
+// least one of the given call sites. When loop is true, the block is the body of a
+// loop,
+// and a 'break' or 'continue' also ends the path. O(S * K * D) where S = statements,
+// K = call sites, D = AST depth.
 func blockAlwaysCalls(
 	block parser.IBlockContext,
 	sites []antlr.ParserRuleContext,
+	typeMap map[antlr.ParserRuleContext]types.Type,
+	loop bool,
 ) bool {
 	if block == nil {
 		return false
 	}
 	for _, stmt := range block.AllStatement() {
 		if stmt.ReturnStatement() != nil {
-			return containsSite(stmt, sites)
+			return containsSite(stmt, sites, typeMap)
+		}
+		if stmt.BreakStatement() != nil || stmt.ContinueStatement() != nil {
+			return false
 		}
 		if ifStmt := stmt.IfStatement(); ifStmt != nil {
-			if containsSite(ifStmt.Expression(), sites) {
+			if containsSite(ifStmt.Expression(), sites, typeMap) ||
+				ifAlwaysCalls(ifStmt, sites, typeMap, loop) {
 				return true
 			}
-			if function.IfStmtAlwaysReturns(ifStmt) {
-				return false
-			}
-			if ifAlwaysCalls(ifStmt, sites) {
-				return true
-			}
-			if ifSometimesReturns(ifStmt) {
+			if canExit(ifStmt, loop) {
 				return false
 			}
 			continue
 		}
 		if forStmt := stmt.ForStatement(); forStmt != nil {
-			// The loop body can run zero times, so only its clause counts.
-			if containsSite(forStmt.ForClause(), sites) {
+			clause := forStmt.ForClause()
+			if containsSite(clause, sites, typeMap) {
 				return true
+			}
+			// A loop with no clause runs its body at least once. Any other loop can
+			// run its body zero times.
+			if clause == nil || clause.GetChildCount() == 0 {
+				if blockAlwaysCalls(forStmt.Block(), sites, typeMap, true) {
+					return true
+				}
+			}
+			if canExit(forStmt, false) {
+				return false
 			}
 			continue
 		}
-		if containsSite(stmt, sites) {
+		if containsSite(stmt, sites, typeMap) {
 			return true
 		}
 	}
@@ -347,49 +363,60 @@ func blockAlwaysCalls(
 }
 
 // ifAlwaysCalls returns true if all branches of the if-statement always reach a call
-// site. Mirrors function.IfStmtAlwaysReturns.
+// site.
 func ifAlwaysCalls(
 	ifStmt parser.IIfStatementContext,
 	sites []antlr.ParserRuleContext,
+	typeMap map[antlr.ParserRuleContext]types.Type,
+	loop bool,
 ) bool {
-	if ifStmt.ElseClause() == nil || !blockAlwaysCalls(ifStmt.Block(), sites) {
+	if !blockAlwaysCalls(ifStmt.Block(), sites, typeMap, loop) {
 		return false
 	}
 	for _, elseIf := range ifStmt.AllElseIfClause() {
-		if !blockAlwaysCalls(elseIf.Block(), sites) {
+		if containsSite(elseIf.Expression(), sites, typeMap) {
+			return true
+		}
+		if !blockAlwaysCalls(elseIf.Block(), sites, typeMap, loop) {
 			return false
 		}
 	}
-	return blockAlwaysCalls(ifStmt.ElseClause().Block(), sites)
+	return ifStmt.ElseClause() != nil &&
+		blockAlwaysCalls(ifStmt.ElseClause().Block(), sites, typeMap, loop)
 }
 
-// ifSometimesReturns returns true if any branch of the if-statement contains a return,
-// meaning some execution paths exit early and subsequent statements are not on all
-// paths.
-func ifSometimesReturns(ifStmt parser.IIfStatementContext) bool {
-	if function.BlockAlwaysReturns(ifStmt.Block()) {
+// canExit returns true if node holds a 'return' at any depth. When loop is true, a
+// 'break' or 'continue' at any depth also counts.
+func canExit(node antlr.Tree, loop bool) bool {
+	switch node.(type) {
+	case parser.IReturnStatementContext:
 		return true
-	}
-	for _, elseIf := range ifStmt.AllElseIfClause() {
-		if function.BlockAlwaysReturns(elseIf.Block()) {
+	case parser.IBreakStatementContext, parser.IContinueStatementContext:
+		if loop {
 			return true
 		}
 	}
-	if ifStmt.ElseClause() != nil {
-		return function.BlockAlwaysReturns(ifStmt.ElseClause().Block())
+	for i := range node.GetChildCount() {
+		if canExit(node.GetChild(i), loop) {
+			return true
+		}
 	}
 	return false
 }
 
 // containsSite returns true if node always evaluates at least one call site when it
-// runs. A site in a right operand of 'and' or 'or' does not count, since short-circuit
-// evaluation can skip it.
-func containsSite(node antlr.Tree, sites []antlr.ParserRuleContext) bool {
+// runs. A site in a right operand of a boolean 'and' or 'or' does not count, since
+// short-circuit evaluation can skip it.
+func containsSite(
+	node antlr.Tree,
+	sites []antlr.ParserRuleContext,
+	typeMap map[antlr.ParserRuleContext]types.Type,
+) bool {
 	if node == nil {
 		return false
 	}
 	for _, site := range sites {
-		if alwaysEvaluated(site, node) {
+		if alwaysEvaluated(site, node, typeMap) {
 			return true
 		}
 	}
@@ -398,12 +425,15 @@ func containsSite(node antlr.Tree, sites []antlr.ParserRuleContext) bool {
 
 // alwaysEvaluated returns true if child is a descendant of ancestor in the AST and
 // no short-circuit operator between them can skip child. O(D).
-func alwaysEvaluated(child, ancestor antlr.Tree) bool {
+func alwaysEvaluated(
+	child, ancestor antlr.Tree,
+	typeMap map[antlr.ParserRuleContext]types.Type,
+) bool {
 	prev, node := child, child.GetParent()
 	for node != nil {
 		switch node.(type) {
 		case parser.ILogicalOrExpressionContext, parser.ILogicalAndExpressionContext:
-			if node.GetChild(0) != prev {
+			if node.GetChild(0) != prev && !leftIsSeries(node, typeMap) {
 				return false
 			}
 		}
@@ -411,6 +441,29 @@ func alwaysEvaluated(child, ancestor antlr.Tree) bool {
 			return true
 		}
 		prev, node = node, node.GetParent()
+	}
+	return false
+}
+
+// leftIsSeries returns true if the left operand of an 'and' or 'or' is a series. The
+// compiler evaluates every operand of a series 'and' or 'or'.
+func leftIsSeries(
+	node antlr.Tree,
+	typeMap map[antlr.ParserRuleContext]types.Type,
+) bool {
+	var eqs []parser.IEqualityExpressionContext
+	switch n := node.(type) {
+	case parser.ILogicalOrExpressionContext:
+		eqs = n.LogicalAndExpression(0).AllEqualityExpression()
+	case parser.ILogicalAndExpressionContext:
+		eqs = []parser.IEqualityExpressionContext{n.EqualityExpression(0)}
+	}
+	for _, eq := range eqs {
+		for _, rel := range eq.AllRelationalExpression() {
+			if typeMap[rel].Kind == types.KindSeries {
+				return true
+			}
+		}
 	}
 	return false
 }
