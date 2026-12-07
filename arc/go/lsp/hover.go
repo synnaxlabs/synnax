@@ -112,7 +112,9 @@ func (s *Server) Hover(
 		} else {
 			scopeAtCursor = s.cfg.NewRoot()
 		}
-		contents = s.getUserSymbolHover(ctx, scopeAtCursor, qualifiedWord)
+		contents = s.getUserSymbolHover(
+			ctx, scopeAtCursor, qualifiedWord, d.callFollowsAt(params.Position),
+		)
 	}
 
 	if contents == "" {
@@ -539,15 +541,20 @@ func cleanDocComment(comments []string) string {
 	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
-// resolveDotted resolves a possibly-qualified name like "time.now". Resolution mirrors
-// user-code resolution (no IncludeInternal), so hovering a member of a module the
-// document has not imported returns nothing, matching the analyzer's diagnostic.
+// resolveDotted resolves a possibly-qualified name like "time.now", as a callee when
+// callee is true. Resolution mirrors user-code resolution (no IncludeInternal), so
+// hovering a member of a module the document has not imported returns nothing,
+// matching the analyzer's diagnostic.
 func resolveDotted(
 	ctx context.Context,
 	scope *symbol.Symbol,
 	name string,
+	callee bool,
 ) (*symbol.Symbol, error) {
 	head, tail, _ := strings.Cut(name, ".")
+	if callee {
+		return scope.ResolveCallee(ctx, head, tail, symbol.WithoutUsageTracking)
+	}
 	return scope.ResolveMember(ctx, head, tail, symbol.WithoutUsageTracking)
 }
 
@@ -594,8 +601,9 @@ func (s *Server) getUserSymbolHover(
 	ctx context.Context,
 	scope *symbol.Symbol,
 	name string,
+	callee bool,
 ) string {
-	sym, err := resolveDotted(ctx, scope, name)
+	sym, err := resolveDotted(ctx, scope, name, callee)
 	if err != nil {
 		return ""
 	}

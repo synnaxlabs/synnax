@@ -261,5 +261,22 @@ func (d *document) resolveSymbolAtPosition(
 	if word == "" {
 		return nil, nil
 	}
-	return scope.Resolve(ctx, word, symbol.WithoutUsageTracking)
+	return scope.ResolveName(
+		ctx,
+		parser.Name{Head: word, Callee: d.callFollowsAt(pos)},
+		symbol.WithoutUsageTracking,
+	)
+}
+
+// callFollowsAt reports whether a call follows the token of code that holds pos.
+func (d *document) callFollowsAt(pos protocol.Position) bool {
+	tokens := d.tokens.of(d.displayContent()).tokens
+	for i, t := range tokens {
+		col := uint32(t.GetColumn())
+		if uint32(t.GetLine()-1) == pos.Line && col <= pos.Character &&
+			pos.Character <= col+uint32(len(t.GetText())) {
+			return callFollows(tokens, i)
+		}
+	}
+	return false
 }

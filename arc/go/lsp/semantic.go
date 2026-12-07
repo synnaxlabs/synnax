@@ -444,7 +444,15 @@ func classifyTokenAt(
 		return &tokenType
 	}
 	if antlrType == parser.ArcLexerIDENTIFIER && docIR.Symbols != nil {
-		return classifyIdentifierAt(ctx, t.GetText(), line1, col0, docIR.Symbols)
+		callee := nextTokenType == parser.ArcLexerLPAREN
+		return classifyIdentifierAt(
+			ctx,
+			t.GetText(),
+			callee,
+			line1,
+			col0,
+			docIR.Symbols,
+		)
 	}
 	return mapLexerTokenType(antlrType)
 }
@@ -452,11 +460,14 @@ func classifyTokenAt(
 func classifyIdentifierAt(
 	ctx context.Context,
 	name string,
+	callee bool,
 	line1, col0 int,
 	rootScope *symbol.Symbol,
 ) *uint32 {
 	scope := symbol.ScopeAt(rootScope, line1, col0)
-	sym, err := scope.Resolve(ctx, name, symbol.WithoutUsageTracking)
+	sym, err := scope.ResolveName(
+		ctx, parser.Name{Head: name, Callee: callee}, symbol.WithoutUsageTracking,
+	)
 	if err != nil || sym == nil {
 		return nil
 	}

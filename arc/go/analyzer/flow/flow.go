@@ -535,15 +535,11 @@ func flowSourceType(
 		return srcValueType, fmt.Sprintf("%s value type %s", srcName, srcValueType)
 	}
 	if prevFn := prevNode.Function(); prevFn != nil {
-		// Resolve without ctx.Resolve: the call node already resolved this
-		// name, and resolving it again would duplicate deprecation warnings.
+		// Resolve through Scope, not ctx: the call node already resolved this name, and
+		// resolving it again would duplicate deprecation warnings.
 		head, tail := parser.FunctionNameParts(prevFn)
-		fnName := head
-		fnSym, err := ctx.Scope.Resolve(ctx, head)
-		if err == nil && tail != "" {
-			fnName = head + "." + tail
-			fnSym, err = fnSym.Resolve(ctx, tail)
-		}
+		fnName := parser.FunctionName(prevFn)
+		fnSym, err := ctx.Scope.ResolveCallee(ctx, head, tail)
 		if err != nil || fnSym.Kind != symbol.KindFunction {
 			return types.Type{}, ""
 		}
@@ -756,10 +752,7 @@ func resolveNextFunc(
 			continue
 		}
 		head, tail := parser.FunctionNameParts(fn)
-		scope, err := ctx.Scope.Resolve(ctx, head)
-		if err == nil && tail != "" {
-			scope, err = scope.Resolve(ctx, tail)
-		}
+		scope, err := ctx.Scope.ResolveCallee(ctx, head, tail)
 		if err == nil && scope.Kind == symbol.KindFunction {
 			return fn, scope.Type
 		}
