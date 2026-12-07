@@ -474,14 +474,13 @@ var _ = Describe("Create over stored duplicates", func() {
 			inDir.Group = &dir.Key
 			missing := byName
 			missing.Name = "pt_02"
-			var existing map[int]channel.Channel
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				existing, err = svc.NewWriter(tx).Existing(
-					ctx,
-					[]channel.Channel{byKey, byName, inDir, missing},
-				)
-				return err
-			})).To(Succeed())
+			renamed := atTop
+			renamed.Name = "pt_03"
+			existing := MustSucceed(svc.Existing(
+				ctx,
+				db,
+				[]channel.Channel{byKey, byName, inDir, missing, renamed},
+			))
 			keys := make(map[int]channel.Key, len(existing))
 			for i, ch := range existing {
 				keys[i] = ch.Key()

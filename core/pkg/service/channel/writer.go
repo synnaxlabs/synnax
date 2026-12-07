@@ -488,7 +488,7 @@ func (w Writer) create(
 	// Reset channels that already exist to their stored records before index
 	// synthesis, so an existing channel keeps its stored index.
 	if opts.retrieveIfNameExists {
-		if stored, err = w.resetStored(ctx, channels, keys); err != nil {
+		if stored, err = w.svc.resetStored(ctx, w.tx, channels, keys); err != nil {
 			return err
 		}
 	}
@@ -645,12 +645,13 @@ func addPosition(positions set.Set[int], at int) set.Set[int] {
 	return positions
 }
 
-// resetStored resets each channel that exists to its stored record. keys holds the key
-// that the request gave each channel, or is nil when the request gave none. A channel
-// whose key holds a stored channel of the same name resets to that channel. Any other
-// resets to the channel that holds its name in its folder.
-func (w Writer) resetStored(
+// resetStored resets each channel that exists in snap to its stored record. keys holds
+// the key that the request gave each channel, or is nil when the request gave none. A
+// channel whose key holds a stored channel of the same name resets to that channel. Any
+// other resets to the channel that holds its name in its folder.
+func (s *Service) resetStored(
 	ctx context.Context,
+	snap gorp.Snapshot,
 	channels []Channel,
 	keys Keys,
 ) (set.Set[int], error) {
@@ -662,11 +663,11 @@ func (w Writer) resetStored(
 	keyed := lo.Filter(keys, func(k Key, _ int) bool { return k.LocalKey() != 0 })
 	if len(keyed) > 0 {
 		var byKey []Channel
-		if err := w.svc.table.NewRetrieve().
+		if err := s.table.NewRetrieve().
 			Where(gorp.MatchKeys[Key, Channel](keyed...)).
 			SkipMissingKeys().
 			Entries(&byKey).
-			Exec(ctx, w.tx); err != nil {
+			Exec(ctx, snap); err != nil {
 			return nil, err
 		}
 		keyPositions := positions(keys)
@@ -678,10 +679,10 @@ func (w Writer) resetStored(
 		}
 	}
 	var existing []Channel
-	if err := w.svc.table.NewRetrieve().
-		Where(w.svc.indexes.sibling.Filter(places...)).
+	if err := s.table.NewRetrieve().
+		Where(s.indexes.sibling.Filter(places...)).
 		Entries(&existing).
-		Exec(ctx, w.tx); err != nil {
+		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
 	at := positions(places)
@@ -694,16 +695,17 @@ func (w Writer) resetStored(
 	return reset, nil
 }
 
-// Existing returns, by position in channels, the stored channel that a create with
-// RetrieveIfNameExists returns for each of channels that exists. A channel whose key
-// holds a stored channel of the same name finds that channel. Any other finds the
+// Existing returns, by position in channels, the stored channel in snap that a create
+// with RetrieveIfNameExists returns for each of channels that exists. A channel whose
+// key holds a stored channel of the same name finds that channel. Any other finds the
 // channel that holds its name in its folder.
-func (w Writer) Existing(
+func (s *Service) Existing(
 	ctx context.Context,
+	snap gorp.Snapshot,
 	channels []Channel,
 ) (map[int]Channel, error) {
 	found := slices.Clone(channels)
-	reset, err := w.resetStored(ctx, found, KeysFromChannels(channels))
+	reset, err := s.resetStored(ctx, snap, found, KeysFromChannels(channels))
 	if err != nil {
 		return nil, err
 	}

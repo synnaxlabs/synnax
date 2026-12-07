@@ -58,7 +58,7 @@ func (s *Service) createChannels(
 			outputs[k] = u.Output
 		}
 		var err error
-		if existing, err = s.internal.NewWriter(tx).Existing(ctx, outputs); err != nil {
+		if existing, err = s.internal.Existing(ctx, tx, outputs); err != nil {
 			return nil, err
 		}
 	}
