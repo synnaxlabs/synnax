@@ -108,6 +108,12 @@ var _ = Describe("Channel loops", func() {
 				Type: types.Chan(types.Bool()),
 				ID:   201,
 			},
+			&symbol.Symbol{
+				Name: "valve_cmd",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.U8()),
+				ID:   202,
+			},
 		)
 	}
 	newRoot := func() *symbol.Symbol {
@@ -677,6 +683,12 @@ var _ = Describe("Channel loops", func() {
 				program(bumpFunc, `tick -> bump()`)),
 			Entry("a channel runs a function that writes its channel input",
 				program(clampEachFunc, `tick -> clamp(cmd_ch)`)),
+			Entry("a channel changes the authority of the task on that channel",
+				program(
+					`import control`,
+					``,
+					`valve_cmd -> control.set_authority(value=200, channel=valve_cmd)`,
+				)),
 			Entry("a function body reads one channel and writes a different one",
 				program(
 					`func regulate() {p f32} {`,

@@ -82,6 +82,10 @@ func newLoopGraph(i *ir.IR) *loopGraph {
 				g.next[channels[key]] = append(g.next[channels[key]], n)
 			}
 		}
+		// set_authority takes control of its channel and writes no value to it.
+		if node.Type == "set_authority" || node.Type == "control.set_authority" {
+			continue
+		}
 		for key := range node.Channels.Write {
 			g.next[n] = append(g.next[n], channels[key])
 		}
