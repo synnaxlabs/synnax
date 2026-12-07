@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type resource, status } from "@synnaxlabs/client";
+import { type resource, status, task } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
@@ -17,6 +17,7 @@ import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { Access, type Flux, Status } from "@synnaxlabs/pluto";
 
 import { ContextMenu } from "@/platform/context-menu";
+import type { TaskContextMenuItem } from "@/platform/device/TaskContextMenuItems";
 import type { ConnectParams } from "@/platform/device/types";
 import type { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
@@ -32,6 +33,8 @@ export interface CreateStatusTreeItemParams {
   useDelete: Flux.UseUpdate<string | string[]>;
   /** Opens the connect form from an edit connection item. Without it, no item. */
   useConnectModal?: Modals.PromptHook<ConnectParams, string>;
+  /** Items that create a task for the resource when one resource is selected. */
+  taskItems?: TaskContextMenuItem[];
   linkable?: boolean;
 }
 
@@ -46,6 +49,7 @@ export const createStatusTreeItem = ({
   useRetrieve,
   useDelete,
   useConnectModal,
+  taskItems = [],
   linkable,
 }: CreateStatusTreeItemParams): Tree.Item => {
   const useDeleteResource = Tree.createUseDelete({
@@ -63,6 +67,7 @@ export const createStatusTreeItem = ({
     const resourceIDs = ids.map((id) => resourceID(id.key));
     const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
     const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
+    const hasCreateTaskPermission = Access.useCreateGranted(task.TYPE_RESOURCE_ID);
     const handleDelete = useDeleteResource(props);
     const resources = Tree.useResources(props.state, ids);
     const connect = useConnect();
@@ -77,6 +82,19 @@ export const createStatusTreeItem = ({
             <Icon.Edit />
             Edit connection
           </Menu.Item>
+        )}
+        {taskItems.length > 0 && ids.length === 1 && hasCreateTaskPermission && (
+          <>
+            <Menu.Divider />
+            {taskItems.map((Item) => (
+              <Item
+                key={Item.itemKey}
+                deviceKeys={[ids[0].key]}
+                beforeCreate={() => {}}
+              />
+            ))}
+            <Menu.Divider />
+          </>
         )}
         <Tree.CopyContextMenuItem resources={resources} />
         <Menu.Divider />
