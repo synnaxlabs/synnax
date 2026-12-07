@@ -4,7 +4,7 @@
   "type": "module",
   "sideEffects": false,
   "description": "Distributed instrumentation for Synnax",
-  "license": "MIT",
+  "license": "BUSL-1.1",
   "keywords": [
     "synnax",
     "instrumentation",
@@ -26,6 +26,7 @@
     "node": "^22.20 || >=24.5"
   },
   "scripts": {
+    "prepack": "node ../../scripts/pack_licenses_ts.mjs",
     "check-types": "tsc --noEmit",
     "build": "vite build",
     "watch": "vite build --watch",
@@ -51,6 +52,7 @@
   },
   "files": [
     "dist",
+    "licenses",
     "src",
     "!**/*.spec.*",
     "!**/*.bench.*",

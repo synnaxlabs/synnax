@@ -28,6 +28,7 @@
     "node": "^22.20 || >=24.5"
   },
   "scripts": {
+    "prepack": "node ../../scripts/pack_licenses_ts.mjs",
     "build": "vite build",
     "check-types": "tsc --noEmit",
     "test": "vitest",
@@ -61,6 +62,7 @@
   },
   "files": [
     "dist",
+    "licenses",
     "src",
     "!**/*.spec.*",
     "!**/*.bench.*",
