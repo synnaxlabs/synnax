@@ -10,6 +10,11 @@
 package rack_test
 
 import (
+	"context"
+	"sync"
+	"sync/atomic"
+	"time"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -37,18 +42,29 @@ var _ = Describe("CopyOutages", func() {
 		sockets       *udpsocket.Service
 		modbusServers *modbusserver.Service
 		r             rack.Rack
+		roles         *role.Service
+		// frozenNow is the time of the rack clock, or zero for the wall clock.
+		frozenNow atomic.Int64
 	)
+	clock := func() telem.TimeStamp {
+		if now := frozenNow.Load(); now != 0 {
+			return telem.TimeStamp(now)
+		}
+		return telem.Now()
+	}
 	BeforeEach(func(ctx SpecContext) {
+		frozenNow.Store(0)
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
+		roles = MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
 		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
 			DB:                  db,
 			HostKey:             1,
 			Status:              stat,
 			HealthCheckInterval: 10 * telem.Millisecond,
+			Now:                 clock,
 			DriverRole: MustSucceed(
 				racktestutil.CreateDriverRole(ctx, db, roles),
 			),
@@ -198,4 +214,129 @@ var _ = Describe("CopyOutages", func() {
 			g.Expect(after.Time).To(Equal(before.Time))
 		}).WithTimeout(100 * telem.Millisecond.Duration()).Should(Succeed())
 	})
+	createServer := func(ctx SpecContext) tcpserver.Server {
+		GinkgoHelper()
+		s := tcpserver.Server{
+			Rack:    r.Key,
+			Name:    "PLC",
+			Address: net.Endpoint{Host: "10.0.0.5", Port: 502},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return servers.NewWriter(tx).Create(ctx, &s)
+		})).To(Succeed())
+		return s
+	}
+	connected := func(s tcpserver.Server, at telem.TimeStamp) *status.Status[any] {
+		return &status.Status[any]{
+			Name:    s.Name,
+			Variant: status.VariantSuccess,
+			Message: "Connected",
+			Time:    at,
+			Owner:   new(tcpserver.ResourceID(s.Key)),
+			Details: map[string]any{"rack": r.Key, "server": s.Key.String()},
+		}
+	}
+	retrieveStatus := func(ctx SpecContext, g Gomega, s tcpserver.Server) []status.Status[any] {
+		var out []status.Status[any]
+		g.Expect(stat.NewRetrieve[any]().
+			Where(status.MatchOwners[any](tcpserver.ResourceID(s.Key))).
+			Entries(&out).
+			Exec(ctx, db)).To(Succeed())
+		return out
+	}
+
+	It("Should keep a status that the Driver reports after the outage", func(
+		ctx SpecContext,
+	) {
+		now := telem.Now().Add(2 * telem.Hour)
+		frozenNow.Store(int64(now))
+		DeferCleanup(rackSvc.CopyOutages(resource.TypeTCPServer))
+		s := createServer(ctx)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return stat.NewWriter(tx).Set(ctx, connected(s, now))
+		})).To(Succeed())
+		// The report commits in a transaction that blocks the copy, so it lands after
+		// the monitor captures the outage and before the copy reads.
+		reported := make(chan struct{})
+		var once sync.Once
+		DeferCleanup(stat.Observe().OnChange(func(
+			_ context.Context,
+			changes gorp.TxReader[status.Key, status.Status[any]],
+		) {
+			for ch := range changes {
+				if ch.Value.Owner == nil || *ch.Value.Owner != r.ResourceID() ||
+					ch.Value.Message != "Driver not running" {
+					continue
+				}
+				once.Do(func() {
+					held := make(chan struct{})
+					go func() {
+						defer GinkgoRecover()
+						defer close(reported)
+						tx := db.OpenTx()
+						close(held)
+						time.Sleep(50 * time.Millisecond)
+						Expect(stat.NewWriter(tx).Set(
+							ctx,
+							connected(s, now.Add(telem.Millisecond)),
+						)).To(Succeed())
+						Expect(tx.Commit(ctx)).To(Succeed())
+						Expect(tx.Close()).To(Succeed())
+					}()
+					<-held
+				})
+			}
+		}))
+		StartRun(rackSvc.Run)
+		frozenNow.Store(int64(now.Add(rackSvc.HealthCheckInterval)))
+		Eventually(reported).Should(BeClosed())
+		Consistently(func(g Gomega) {
+			statuses := retrieveStatus(ctx, g, s)
+			g.Expect(statuses).To(HaveLen(1))
+			g.Expect(statuses[0].Message).To(Equal("Connected"))
+		}, 100*time.Millisecond, 5*time.Millisecond).Should(Succeed())
+	})
+
+	It("Should give no status to a record that has none", func(ctx SpecContext) {
+		DeferCleanup(rackSvc.CopyOutages(resource.TypeTCPServer))
+		s := createServer(ctx)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return stat.NewWriter(tx).DeleteOwned(ctx, tcpserver.ResourceID(s.Key))
+		})).To(Succeed())
+		StartRun(rackSvc.Run)
+		Eventually(func(g Gomega) {
+			var rs status.Status[any]
+			g.Expect(stat.NewRetrieve[any]().
+				Where(status.MatchOwners[any](r.ResourceID())).
+				Entry(&rs).
+				Exec(ctx, db)).To(Succeed())
+			g.Expect(rs.Message).To(Equal("Driver not running"))
+		}).Should(Succeed())
+		Consistently(func(g Gomega) {
+			g.Expect(retrieveStatus(ctx, g, s)).To(BeEmpty())
+		}, 100*time.Millisecond, 5*time.Millisecond).Should(Succeed())
+	})
+
+	It("Should copy the outage onto a status stored before the rack service opened",
+		func(ctx SpecContext) {
+			s := createServer(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return stat.NewWriter(tx).Set(ctx, connected(s, telem.Now()))
+			})).To(Succeed())
+			Expect(rackSvc.Close()).To(Succeed())
+			reopened := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+				DB:                  db,
+				HostKey:             1,
+				Status:              stat,
+				HealthCheckInterval: 10 * telem.Millisecond,
+				DriverRole: MustSucceed(
+					racktestutil.CreateDriverRole(ctx, db, roles),
+				),
+			}))
+			DeferCleanup(reopened.CopyOutages(resource.TypeTCPServer))
+			StartRun(reopened.Run)
+			Eventually(outageOf(ctx, tcpserver.ResourceID(s.Key), "server")).
+				Should(Succeed())
+		},
+	)
 })
