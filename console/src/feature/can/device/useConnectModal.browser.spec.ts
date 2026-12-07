@@ -93,7 +93,7 @@ describe("CAN.Device.useConnectModal", () => {
     );
   });
 
-  it("should remove CAN FD from a device when it is switched off", async () => {
+  it("should remove CAN FD from a device when it is cleared", async () => {
     const rack = await createRunningRack(client, CAN.Device.INTEGRATION_KEY);
     const dev = await createTestDevice(
       client,

@@ -73,14 +73,14 @@ const BackendField = Form.buildSelectField<can.Backend>({
 
 const FD = can.fdZ.parse({});
 
-/** The CAN FD switch, and the bitrate of the data phase while it is on. */
+/** The CAN FD checkbox, and the bitrate of the data phase while it is on. */
 const FDFields = (): ReactElement => {
   const { set } = Form.useContext();
   const fd = Form.useFieldValue(path.properties.fd, { optional: true });
   return (
     <Flex.Box x>
       <Input.Item label="CAN FD" padHelpText={false}>
-        <Input.Switch
+        <Input.Checkbox
           value={fd != null}
           onChange={(on) => set(path.properties.fd, on ? FD : undefined)}
         />
@@ -157,7 +157,7 @@ export const Connect = ({
                   padHelpText={false}
                   inputProps={BITRATE_INPUT_PROPS}
                 />
-                <Form.SwitchField
+                <Form.CheckboxField
                   path={path.properties.listenOnly}
                   label="Listen only"
                   padHelpText={false}
