@@ -306,6 +306,7 @@ var _ = Describe("setNode.Next", func() {
 		func(ctx SpecContext) {
 			name := "next_new_" + uuid.New().String()
 			n, state := build(name, "All good", "success")
+			before := telem.Now()
 			n.Next(nodeCtx(ctx))
 
 			out := *state.Output(0)
@@ -326,7 +327,7 @@ var _ = Describe("setNode.Next", func() {
 			Expect(s.Name).To(Equal(name))
 			Expect(s.Variant).To(Equal(status.VariantSuccess))
 			Expect(s.Message).To(Equal("All good"))
-			Expect(s.Time).ToNot(BeZero())
+			Expect(s.Time).To(BeNumerically(">=", before))
 
 			outTime := *state.OutputTime(0)
 			Expect(outTime.Len()).To(Equal(int64(1)))
