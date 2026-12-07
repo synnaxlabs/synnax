@@ -534,6 +534,21 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 			Expect(d.Fixes[0].Edits[0].NewText).To(Equal("inline "))
 		})
 
+		It("Should add the call in the fix for a body with parameters", func(
+			bCtx SpecContext,
+		) {
+			ctx, _ := analyze(bCtx, "stage holder {\nmain\n}")
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(
+				d.Message,
+			).To(Equal("missing inline: 'main' needs a trigger or inline"))
+			Expect(d.Fixes).To(HaveLen(1))
+			Expect(d.Fixes[0].Title).To(Equal("Add inline"))
+			Expect(d.Fixes[0].Edits).To(HaveLen(1))
+			Expect(d.Fixes[0].Edits[0].NewText).To(Equal("inline main()"))
+		})
+
 		It("Should report the name of a step of the sequence", func(bCtx SpecContext) {
 			ctx, _ := analyze(bCtx, `
 				sequence outer {

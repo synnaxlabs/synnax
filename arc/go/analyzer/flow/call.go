@@ -14,6 +14,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/expression"
+	"github.com/synnaxlabs/arc/formatter"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
@@ -107,7 +108,12 @@ func AnalyzeBodyName(ctx context.Context[parser.IExpressionContext]) bool {
 		)
 		return true
 	}
-	ctx.Diagnostics.Add(MissingInline(ctx.AST, "'%s' needs a trigger or inline", name))
+	diag := MissingInline(ctx.AST, "'%s' needs a trigger or inline", name)
+	if body.IsParameterized() {
+		// A body with parameters needs a call, so the fix writes it too.
+		diag.Fixes[0].Edits[0] = formatter.Replace(ctx.AST, "inline "+name+"()")
+	}
+	ctx.Diagnostics.Add(diag)
 	return true
 }
 
