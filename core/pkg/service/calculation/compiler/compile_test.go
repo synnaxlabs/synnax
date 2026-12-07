@@ -184,6 +184,7 @@ var _ = Describe("Compile", func() {
 		mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
 			ChannelService: channelSvc,
 			Channel:        calc,
+			Calculation:    MustSucceed(creator.CalculationOf(ctx, calc.Key())),
 		}))
 		Expect(mod.Dependencies.Reads.Slice()).To(ContainElements(
 			channels[1].Key(), channels[2].Key(),
