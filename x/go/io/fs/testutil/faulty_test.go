@@ -199,11 +199,23 @@ var _ = Describe("FaultyFS", func() {
 		Expect(fs.OpenFiles()).To(Equal(0))
 	})
 
-	It("Should carry its failures and handle count into a sub FS", func() {
+	It("Should count the file syncs through it, failed ones included", func() {
+		fs, f := openWrapped()
+		DeferClose(f)
+		Expect(fs.Syncs()).To(BeZero())
+		Expect(f.Sync()).To(Succeed())
+		fs.SetOptions(WithFailSync("a.bin"))
+		Expect(f.Sync()).To(MatchError(ErrFault))
+		Expect(fs.Syncs()).To(Equal(2))
+	})
+
+	It("Should carry its failures and its counts into a sub FS", func() {
 		fs := WrapFaultyFS(FileSystems["memFS"](), WithFailStat("a.bin"))
 		sub := MustSucceed(fs.Sub("nested"))
 		f := MustSucceed(sub.Open("b.bin", os.O_CREATE|os.O_RDWR))
 		Expect(fs.OpenFiles()).To(Equal(1))
+		Expect(f.Sync()).To(Succeed())
+		Expect(fs.Syncs()).To(Equal(1))
 		Expect(f.Close()).To(Succeed())
 		Expect(sub.Stat("a.bin")).Error().To(MatchError(ErrFault))
 	})

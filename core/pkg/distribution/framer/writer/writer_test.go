@@ -942,12 +942,56 @@ var _ = Describe("Writer", func() {
 					Sync:             new(true),
 				}))
 			}
+			// openLazy opens a writer that commits each write and syncs at most once an
+			// hour, so its commits stay in memory.
+			openLazy := func(
+				ctx SpecContext,
+				key string,
+				authority control.Authority,
+			) *writer.Writer {
+				GinkgoHelper()
+				return MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+					ControlSubject:           control.Subject{Key: key, Name: key},
+					Keys:                     keys,
+					Start:                    10 * telem.SecondTS,
+					Authorities:              []control.Authority{authority},
+					EnableAutoCommit:         new(true),
+					AutoIndexPersistInterval: telem.Hour,
+					Sync:                     new(true),
+				}))
+			}
 			write := func(w *writer.Writer, at ...telem.TimeStamp) {
 				GinkgoHelper()
 				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesSecondsTSV(at...),
 					telem.NewSeries(make([]int64, len(at))),
 				}))).To(BeTrue())
+			}
+			// stored opens Cesium on a copy of tsFS as a crash leaves it at this step,
+			// and returns the number of samples of each key.
+			stored := func(ctx SpecContext, tsFS xfs.FS) []int64 {
+				GinkgoHelper()
+				image := xfs.NewMem()
+				Expect(xfs.CopyDir(tsFS, image, "")).To(Succeed())
+				db := MustSucceed(cesium.Open(
+					ctx,
+					"cesium",
+					cesium.WithFS(image),
+					cesium.WithPointerLog(),
+				))
+				stop := StartRun(db.Run)
+				tsKeys := make([]cesium.ChannelKey, len(keys))
+				for i, key := range keys {
+					tsKeys[i] = cesium.ChannelKey(key)
+				}
+				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, tsKeys...))
+				stop()
+				Expect(db.Close()).To(Succeed())
+				lengths := make([]int64, len(keys))
+				for i, key := range tsKeys {
+					lengths[i] = fr.Get(key).Len()
+				}
+				return lengths
 			}
 			It(
 				"Should hand off a clock on the pointer log while both writers write "+
@@ -1090,45 +1134,137 @@ var _ = Describe("Writer", func() {
 							telem.NewSeries(values),
 						}))).To(BeTrue())
 					}
-					// stored opens Cesium on a copy of the disk as a crash leaves it at
-					// this step, and returns the number of samples of each key.
-					stored := func() []int64 {
-						GinkgoHelper()
-						image := xfs.NewMem()
-						Expect(xfs.CopyDir(tsFS, image, "")).To(Succeed())
-						db := MustSucceed(cesium.Open(
-							ctx,
-							"cesium",
-							cesium.WithFS(image),
-							cesium.WithPointerLog(),
-						))
-						stop := StartRun(db.Run)
-						tsKeys := make([]cesium.ChannelKey, len(keys))
-						for i, key := range keys {
-							tsKeys[i] = cesium.ChannelKey(key)
-						}
-						fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, tsKeys...))
-						stop()
-						Expect(db.Close()).To(Succeed())
-						lengths := make([]int64, len(keys))
-						for i, key := range tsKeys {
-							lengths[i] = fr.Get(key).Len()
-						}
-						return lengths
-					}
 					holder := open(ctx, "holder", 100)
 					writeAll(holder, 10, 11, 12, 13)
 					taker := open(ctx, "taker", 200)
-					Expect(stored()).To(Equal([]int64{0, 0, 0}))
+					Expect(stored(ctx, tsFS)).To(Equal([]int64{0, 0, 0}))
 					writeAll(taker, 14)
-					Expect(stored()).To(
+					Expect(stored(ctx, tsFS)).To(
 						Equal([]int64{0, 0, 0}),
 						"the commit of the last holder waits for the next sync",
 					)
 					Expect(MustCommit(taker)).To(Equal(14*telem.SecondTS + 1))
-					Expect(stored()).To(Equal([]int64{5, 5, 5}))
+					Expect(stored(ctx, tsFS)).To(Equal([]int64{5, 5, 5}))
 					Expect(taker.Close()).To(Succeed())
 					Expect(holder.Close()).To(Succeed())
+				},
+			)
+			It(
+				"Should make the samples of the last holder of a clock durable at its "+
+					"own sync, before the next holder syncs",
+				func(ctx SpecContext) {
+					tsFS := xfs.NewMem()
+					openNode(ctx, true, alamos.Instrumentation{}, tsFS)
+					holder := open(ctx, "holder", 100)
+					write(holder, 10, 11, 12, 13)
+					taker := open(ctx, "taker", 200)
+					write(taker, 14)
+					Expect(stored(ctx, tsFS)).To(Equal([]int64{0, 0}))
+					end, authorized := MustSucceed2(holder.Commit())
+					Expect(authorized).To(BeTrue())
+					Expect(end).To(Equal(13*telem.SecondTS + 1))
+					Expect(stored(ctx, tsFS)).To(Equal([]int64{4, 4}))
+					Expect(MustCommit(taker)).To(Equal(14*telem.SecondTS + 1))
+					Expect(taker.Close()).To(Succeed())
+					Expect(holder.Close()).To(Succeed())
+				},
+			)
+			DescribeTable(
+				"Should not sync the writer of a clock",
+				func(
+					ctx SpecContext,
+					before func(ctx SpecContext, taker *writer.Writer),
+					step func(holder, taker *writer.Writer),
+				) {
+					tsFS := WrapFaultyFS(xfs.NewMem())
+					openNode(ctx, true, alamos.Instrumentation{}, tsFS)
+					holder := open(ctx, "holder", 100)
+					write(holder, 10, 11, 12, 13)
+					taker := open(ctx, "taker", 200)
+					before(ctx, taker)
+					syncs := tsFS.Syncs()
+					step(holder, taker)
+					Expect(tsFS.Syncs()).To(Equal(syncs))
+					Expect(taker.Close()).To(Succeed())
+					Expect(holder.Close()).To(Succeed())
+				},
+				Entry(
+					"at the first write of its next holder",
+					func(SpecContext, *writer.Writer) {},
+					func(_, taker *writer.Writer) { write(taker, 14) },
+				),
+				Entry(
+					"at the sync of its last holder, once the next holder synced",
+					func(ctx SpecContext, taker *writer.Writer) {
+						write(taker, 14)
+						Expect(MustCommit(taker)).To(Equal(14*telem.SecondTS + 1))
+						// A third holder leaves a commit that no sync made durable.
+						third := openLazy(ctx, "third", 250)
+						DeferClose(third)
+						write(third, 15)
+					},
+					func(holder, _ *writer.Writer) {
+						Expect(MustCommit(holder)).To(Equal(13*telem.SecondTS + 1))
+					},
+				),
+			)
+			It(
+				"Should make the commits of the owner of a clock's writer durable "+
+					"when it leaves the clock",
+				func(ctx SpecContext) {
+					tsFS := xfs.NewMem()
+					openNode(ctx, true, alamos.Instrumentation{}, tsFS)
+					owner := openLazy(ctx, "owner", 100)
+					write(owner, 10, 11, 12, 13)
+					taker := open(ctx, "taker", 200)
+					Expect(stored(ctx, tsFS)).To(Equal([]int64{0, 0}))
+					Expect(owner.Close()).To(Succeed())
+					Expect(stored(ctx, tsFS)).To(Equal([]int64{4, 4}))
+					Expect(taker.Close()).To(Succeed())
+				},
+			)
+			It(
+				"Should warn once when the next holder of a clock drops the "+
+					"uncommitted samples of a session that left it",
+				func(ctx SpecContext) {
+					core, logs := observer.New(zapcore.WarnLevel)
+					logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+						ZapLogger: zap.New(core),
+					}))
+					openNode(
+						ctx,
+						true,
+						alamos.New("test", alamos.WithLogger(logger)),
+						nil,
+					)
+					holder := open(ctx, "holder", 100)
+					write(holder, 10, 11, 12, 13)
+					taker := open(ctx, "taker", 200)
+					Expect(holder.Close()).To(Succeed())
+					write(taker, 14)
+					Expect(MustCommit(taker)).To(Equal(14*telem.SecondTS + 1))
+					Expect(taker.Close()).To(Succeed())
+					Expect(logs.All()).To(HaveLen(1))
+					entry := logs.All()[0]
+					Expect(
+						entry.Message,
+					).To(Equal("dropped the uncommitted samples of " +
+						"a session that left a clock"))
+					Expect(entry.ContextMap()).To(SatisfyAll(
+						HaveKeyWithValue("clock", uint32(idx.Key())),
+						HaveKeyWithValue("error", ContainSubstring(
+							"does not move uncommitted samples",
+						)),
+					))
+					iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{
+						Keys:   keys,
+						Bounds: telem.TimeRangeMax,
+					}))
+					Expect(iter.SeekFirst()).To(BeTrue())
+					Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
+					Expect(iter.Value().Get(idx.Key()).Len()).To(Equal(int64(1)))
+					Expect(iter.Value().Get(data.Key()).Len()).To(Equal(int64(1)))
+					Expect(iter.Close()).To(Succeed())
 				},
 			)
 			It(

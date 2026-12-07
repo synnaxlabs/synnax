@@ -149,10 +149,11 @@ func WithBeforeRemove(f func()) FaultyFSOption {
 
 // FaultyFS wraps an FS to fail the operations its options select. It also counts the
 // file handles open against it, so a test can assert that a failed operation left none
-// behind.
+// behind, and the file syncs through it.
 type FaultyFS struct {
 	wrapped xfs.FS
 	open    *atomic.Int64
+	syncs   *atomic.Int64
 	mu      *faultState
 }
 
@@ -170,6 +171,7 @@ func WrapFaultyFS(fs xfs.FS, opts ...FaultyFSOption) *FaultyFS {
 	return &FaultyFS{
 		wrapped: fs,
 		open:    &atomic.Int64{},
+		syncs:   &atomic.Int64{},
 		mu:      &faultState{opts: newOptions(opts...), ran: make(set.Set[FaultOp])},
 	}
 }
@@ -183,6 +185,9 @@ func (fs *FaultyFS) SetOptions(opts ...FaultyFSOption) {
 
 // OpenFiles returns the number of handles opened through the FS and not yet closed.
 func (fs *FaultyFS) OpenFiles() int { return int(fs.open.Load()) }
+
+// Syncs returns the number of File.Sync calls through the FS, failed ones included.
+func (fs *FaultyFS) Syncs() int { return int(fs.syncs.Load()) }
 
 func (fs *FaultyFS) fault(op FaultOp, name string) error {
 	fs.mu.Lock()
@@ -205,7 +210,7 @@ func (fs *FaultyFS) Sub(name string) (xfs.FS, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &FaultyFS{wrapped: sub, open: fs.open, mu: fs.mu}, nil
+	return &FaultyFS{wrapped: sub, open: fs.open, syncs: fs.syncs, mu: fs.mu}, nil
 }
 
 // Open returns ErrFault when WithFailOpen covers name, and opens the file otherwise,
@@ -301,6 +306,7 @@ func (f *faultyFile) WriteAt(p []byte, off int64) (int, error) {
 }
 
 func (f *faultyFile) Sync() error {
+	f.fs.syncs.Add(1)
 	if err := f.fs.fault(FaultOpSync, f.name); err != nil {
 		return err
 	}
