@@ -1,0 +1,201 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#include <atomic>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <vector>
+
+#include "gtest/gtest.h"
+
+#include "client/cpp/testutil/testutil.h"
+#include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
+
+#include "driver/spool/drainer.h"
+
+namespace driver::spool {
+class DrainerTest : public ::testing::Test {
+protected:
+    std::filesystem::path dir;
+    std::shared_ptr<Spool> spool;
+    std::shared_ptr<synnax::Synnax> client;
+    x::uuid::UUID cluster;
+    synnax::channel::Channel index;
+    synnax::channel::Channel data;
+
+    void SetUp() override {
+        this->dir = std::filesystem::temp_directory_path() /
+                    ("drainer_test_" + x::uuid::create().to_string());
+        this->spool = ASSERT_NIL_P(Spool::open({.dir = this->dir}));
+        this->client = std::make_shared<synnax::Synnax>(new_test_client());
+        this->cluster = ASSERT_NIL_P(
+            x::uuid::UUID::parse(this->client->connectivity->check().cluster_key)
+        );
+        std::tie(this->index, this->data) = create_indexed_pair(*this->client);
+    }
+
+    void TearDown() override {
+        this->spool = nullptr;
+        std::filesystem::remove_all(this->dir);
+    }
+
+    [[nodiscard]] Header header(const x::uuid::UUID &cluster) const {
+        return {
+            .cluster = cluster,
+            .channels = {this->index.key, this->data.key},
+            .indexes = {this->index.key, this->index.key},
+            .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
+            .subject = {.key = "drainer_test", .name = "drainer_test"},
+        };
+    }
+
+    /// @brief writes a closed segment with one frame at each of the times.
+    void write_segment(
+        const std::vector<x::telem::TimeStamp> &times,
+        const x::uuid::UUID &cluster
+    ) const {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(this->header(cluster)));
+        for (const auto &t: times) {
+            x::telem::Frame fr;
+            fr.emplace(this->index.key, x::telem::Series(t));
+            fr.emplace(this->data.key, x::telem::Series(1.5f));
+            ASSERT_NIL(writer->write(fr));
+        }
+        ASSERT_NIL(writer->close());
+    }
+
+    void write_segment(const std::vector<x::telem::TimeStamp> &times) const {
+        this->write_segment(times, this->cluster);
+    }
+
+    [[nodiscard]] std::unique_ptr<Drainer> drainer() const {
+        return std::make_unique<Drainer>(DrainerConfig{
+            .spool = this->spool,
+            .client = this->client,
+            .cluster = this->cluster,
+            .poll_interval = x::telem::MILLISECOND * 5,
+            .retry = {.base_interval = x::telem::MILLISECOND * 5},
+        });
+    }
+};
+
+/// @brief it should store a segment in the Core and remove it, so the same frames
+/// later reach stored data and drop as overlaps.
+TEST_F(DrainerTest, DrainsASegmentToTheCore) {
+    const auto start = x::telem::TimeStamp::now() - x::telem::HOUR;
+    const std::vector times{start, start + x::telem::SECOND, start + 2 * x::telem::SECOND};
+    this->write_segment(times);
+    const auto drainer = this->drainer();
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 0);
+    this->write_segment(times);
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 3);
+}
+
+/// @brief it should drop only the frames of a commit that reach stored data, and store
+/// the rest.
+TEST_F(DrainerTest, DropsOnlyTheFramesThatReachStoredData) {
+    const auto start = x::telem::TimeStamp::now() - x::telem::HOUR;
+    const auto drainer = this->drainer();
+    this->write_segment({start, start + x::telem::SECOND});
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    this->write_segment(
+        {start, start + x::telem::SECOND, start + 10 * x::telem::SECOND}
+    );
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 2);
+    this->write_segment({start + 10 * x::telem::SECOND});
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 3);
+}
+
+/// @brief it should delete and count a segment of another cluster.
+TEST_F(DrainerTest, DeletesASegmentOfAnotherCluster) {
+    this->write_segment({x::telem::TimeStamp::now()}, x::uuid::create());
+    const auto drainer = this->drainer();
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().segments, 1);
+    ASSERT_EQ(drainer->lost().frames, 0);
+}
+
+/// @brief it should drop and count a frame that the Core rejects as not valid.
+TEST_F(DrainerTest, CountsFramesTheCoreRejects) {
+    const auto writer = ASSERT_NIL_P(this->spool->open_writer({
+        .cluster = this->cluster,
+        .channels = {this->index.key, this->data.key},
+        .indexes = {this->index.key, this->index.key},
+        .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
+    }));
+    x::telem::Frame fr;
+    // Two samples of the index and one of its data channel, which the Core rejects.
+    fr.emplace(
+        this->index.key,
+        x::telem::Series(std::vector{
+            x::telem::TimeStamp::now() - x::telem::HOUR,
+            x::telem::TimeStamp::now() - x::telem::HOUR + x::telem::SECOND,
+        })
+    );
+    fr.emplace(this->data.key, x::telem::Series(1.5f));
+    ASSERT_NIL(writer->write(fr));
+    ASSERT_NIL(writer->close());
+    const auto drainer = this->drainer();
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 1);
+}
+
+/// @brief it should set aside a segment that fails its checks.
+TEST_F(DrainerTest, SetsAsideABadSegment) {
+    this->write_segment({x::telem::TimeStamp::now() - x::telem::HOUR});
+    const auto key = this->spool->segments().at(0);
+    const auto path = this->dir / (std::to_string(key) + ".seg");
+    {
+        std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
+        file.seekp(-20, std::ios::end);
+        file.put('\xff');
+    }
+    auto reported = std::make_shared<std::atomic<std::size_t>>(0);
+    const Drainer drainer({
+        .spool = this->spool,
+        .client = this->client,
+        .cluster = this->cluster,
+        .poll_interval = x::telem::MILLISECOND * 5,
+        .on_loss = [reported](const Losses &, const std::vector<BadSegment> &bad) {
+            reported->store(bad.size());
+        },
+    });
+    ASSERT_EVENTUALLY_EQ(reported->load(), 1);
+    ASSERT_EQ(this->spool->bad_segments().size(), 1);
+    ASSERT_TRUE(this->spool->segments().empty());
+}
+
+/// @brief it should find the first timestamp of a frame in its index channels, or in
+/// the time ranges of its series without one.
+TEST(FirstTimestampTest, ReadsTheIndexOrTheTimeRange) {
+    const Header header{
+        .channels = {1, 2},
+        .indexes = {1, 1},
+        .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
+    };
+    x::telem::Frame indexed;
+    indexed.emplace(1, x::telem::Series(x::telem::TimeStamp(30)));
+    indexed.emplace(2, x::telem::Series(1.5f));
+    ASSERT_EQ(first_timestamp(header, indexed), x::telem::TimeStamp(30));
+    x::telem::Frame unindexed;
+    auto series = x::telem::Series(1.5f);
+    series.time_range.start = x::telem::TimeStamp(20);
+    unindexed.emplace(2, std::move(series));
+    ASSERT_EQ(first_timestamp(header, unindexed), x::telem::TimeStamp(20));
+    x::telem::Frame bare;
+    bare.emplace(2, x::telem::Series(1.5f));
+    ASSERT_FALSE(first_timestamp(header, bare).has_value());
+}
+}
