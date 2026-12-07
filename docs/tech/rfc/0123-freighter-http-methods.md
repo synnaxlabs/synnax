@@ -83,10 +83,12 @@ the mark with `errors.Is` before it encodes, and sends a marked error as
 type. The codec's `CheapIs` does not see marks, so `/api/v1` keeps `sy.validation` and
 `400`. `PUT /{collection}/{key}` is only for a service that upserts by a client key,
 because `PUT` creates or replaces its target and is idempotent (RFC 9110 §9.3.4). Only a
-status with no owner does this, and `PUT /statuses/{key}` fails with `422` when the body
-carries an owner. With no owner, `Set` keeps the path key (§2.3). A `PUT` keeps the
-stored labels (`status/writer.go:146`), because labels change through their own routes.
-An owned status is a singleton under its owner, by the nesting rule above: `GET` and
+status with no owner does this. `PUT /statuses/{key}` writes the status at the path key
+(§2.3) and replaces every field but its labels, which change through their own routes
+(`status/writer.go:146`). A body with an owner fails with `422`. A stored status at that
+key with an owner fails with `409`, and the problem body names
+`/{owner collection}/{key}/status`. So a `PUT` never writes the status of an owner. An
+owned status is a singleton under its owner, by the nesting rule above: `GET` and
 `PUT /{owner collection}/{key}/status`, such as `/tasks/{key}/status`. The owners are
 tasks, racks, devices and each typed device collection, Arcs, channels for calculations,
 and certificates. `POST /statuses:batchSet` keeps today's owner lookup for the
@@ -264,11 +266,16 @@ the browser uses 5 s (Fetch §4.8). The web Console that the Core serves is same
   Frame writes use streams, with their own 256 MiB limit (`router.go:49`). Only imports
   need more: the largest schematic in the fixtures is 222 kB
   (`schematic/versions/v7/testdata/v5_operator.json`), and a project holds many. The
-  Core sets `StreamRequestBody`, so a larger body reaches the handler as a stream, and
-  every other route still applies the app limit. Each import route reads the stream
+  Core sets `StreamRequestBody`, so a larger body reaches the handler as a stream. Fiber
+  v3.7.0 `BodyRaw`, which the unary server uses, still reads a stream through a limit
+  reader at the app limit (`req.go:1865`, `internal/bodystream/bodystream.go:21`), so a
+  chunked body with no `Content-Length` is cut off while it is read. On that failure,
+  `BodyRaw` returns the error text as the body (`req.go:1868`), so the unary server
+  checks for it and answers `content_too_large`. Each import route reads the stream
   after auth, up to `--http-import-body-limit` (default 64 MiB). The phase measures a
   large real project export before it fixes that default. A larger body gets `413` (RFC
-  9110 §15.5.14) with a problem body.
+  9110 §15.5.14) with a problem body. A spec sends a body over 4 MiB, with and without
+  `Content-Length`, to the login route and to another route that is not an import.
 - **ETag and If-Match**: A `GET`, `PUT`, or `PATCH` response sends a strong `ETag` (RFC
   9110 §8.8.3), a hash of the stored encoding of the record, since Gorp keeps no record
   version. A `PUT`, `PATCH`, or `DELETE` with `If-Match` compares it in the write
