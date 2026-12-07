@@ -49,9 +49,8 @@ type logWriter struct {
 	// and next the index of the next sample in it.
 	number, next uint32
 	// last is the last stamp of the clock that w wrote or that the clock kept, and
-	// known
-	// is true once last is set. step is the time from the stamp before last, or zero
-	// while the clock has one known stamp.
+	// known is true once last is set. step is the time from the stamp before last, or
+	// zero while the clock has one known stamp.
 	last  telem.TimeStamp
 	step  telem.TimeSpan
 	known bool
@@ -866,6 +865,17 @@ func (w *logWriter) endStretch(
 	}
 	w.number = 0
 	return false, nil
+}
+
+// dropKept takes the stretch that the clock kept when w has not written, so no later
+// writer of the clock goes on with it.
+func (w *logWriter) dropKept() error {
+	if !w.fresh || w.unstored {
+		return nil
+	}
+	w.fresh = false
+	_, _, err := w.st.Continue(0)
+	return err
 }
 
 // sync syncs every segment with unsynced bytes, then logs the records since the last

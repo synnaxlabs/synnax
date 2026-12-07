@@ -98,11 +98,10 @@ var _ = Describe("Handoff", func() {
 		cfg.Start = 13*telem.SecondTS + 1
 		return cfg
 	}
-	It(
+	DescribeTable(
 		"Should start a new stretch after a handoff",
-		func(ctx SpecContext) {
-			first := committedFirst(ctx, clock)
-			w := MustSucceed(db.Handoff(ctx, first, next(clock)))
+		func(ctx SpecContext, open func(SpecContext) *cesium.Writer) {
+			w := MustSucceed(db.Handoff(ctx, open(ctx), next(clock)))
 			mustWrite(
 				ctx,
 				w,
@@ -118,6 +117,16 @@ var _ = Describe("Handoff", func() {
 			Expect(series[1].Alignment.DomainIndex()).
 				ToNot(Equal(series[0].Alignment.DomainIndex()))
 		},
+		Entry("from a writer that committed", func(ctx SpecContext) *cesium.Writer {
+			return committedFirst(ctx, clock)
+		}),
+		Entry(
+			"from a writer that wrote nothing after a clean close",
+			func(ctx SpecContext) *cesium.Writer {
+				Expect(committedFirst(ctx, clock).Close()).To(Succeed())
+				return MustSucceed(db.OpenWriter(ctx, next(clock)))
+			},
+		),
 	)
 
 	It(
