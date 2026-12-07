@@ -225,6 +225,70 @@ caller may retry a `REJECTED` error that it knows clears, as the drainer of §3.
 | `REJECTED`    | `freighter.resource_exhausted` (a message over the size limit), other `sy.license` and `sy.auth`, `sy.validation`, `sy.query`, `sy.control`, `sy.not_supported`, `arc` | Reports it, no retry                               |
 | `BUG`         | Any other type: `unknown`, `freighter.unknown`, `sy.internal`                                                                                                          | Fails loud, no retry                               |
 
+### 3.9 End-to-end tests
+
+The unit specs prove each part alone, over `CorePipe` and in the rack, task manager,
+spool, outbox, and Arc outage specs. `arc/core_restart` proves that an Arc keeps its
+stage over a clean Core restart, and `hitl/server2_network` proves only that a read task
+streams again after a cut. No test proves that the data, commands, statuses, and ranges
+of an outage reach the Core whole. Phase 14 adds these tests.
+
+Each integration test runs its own Core and standalone Driver, as `arc/core_restart`
+does, so it never stops the shared Core. The tests run from `driver_tests.json` on the
+Linux and Windows runners, which also covers the spool and outbox files on Windows. A
+parameter selects the fault: a Core restart, a Core kill (SIGKILL or `TerminateProcess`,
+with no clean close), or a silent network loss through `SeverableProxy`
+(`integration/framework/proxy.py`). `cores.Process` gets `kill`, `stop`, and `start`,
+because `restart` cannot keep the Core down while the test acts. The proxy gets `stall`,
+which keeps the sockets open and forwards nothing, so only the keepalive of §3.0 finds
+the loss. The outage length is the stimulus, so it is a `hold` with a reason. Each wait
+for an effect polls a rack status, a task status, or a sample count after a timestamp.
+
+- **`driver/outage_data`** (phases 5 and 7): An Arc counts on a 10 ms interval into a
+  persisted channel, and a Modbus read task reads the simulator at 100 Hz. A second Arc
+  copies the Modbus channel from the bus into its own channel. After the drain, the
+  counts have no gap and no repeat, each index increases, and the Modbus and copy
+  channels hold rate × span samples within one period.
+- **`driver/outage_control`** (phases 3 and 4): Two Arc tasks write one Modbus coil, at
+  authority 200 and 100. During the outage the first closes and the second takes the
+  coil. The test reads the coil from the simulator, not through the Core. After the
+  drain, the Core holds the commands of both writers in order.
+- **`driver/outage_effects`** (phases 9 and 11): During the outage an Arc moves a stage
+  on a calculated channel of two inputs, sets a status, and creates and ends a range.
+  After reconnect, the Core holds the status and the range with times in the outage, and
+  the range has the key that the Arc returned.
+- **`driver/outage_spool_full`** (phase 7): The Driver config caps the spool at 16 MB,
+  so it fills in seconds. An outage long enough to fill the default cap takes hours, and
+  the rack spec `WaitsForAnUnreachableCorePastTheRetryLimit` covers the wait with no
+  limit. The task status reports the refused frames with a count, the drained data is
+  one span with no gap, and live data follows it after reconnect.
+- **`driver/outage_restart`** (principle 2): The test restarts the Driver during the
+  outage. The Driver runs no task until the Core returns, then drains the spool and
+  outbox from before the restart.
+- **`driver/outage_new_minor`** (phase 12): CI builds a second Core with its version one
+  minor up through `-ldflags -X`, and the test restarts its Core onto it on the same
+  data directory. The rack shows "Driver needs an update", the Driver takes no start
+  command, and the counting Arc keeps running. When the first binary runs again, the
+  counts drain with no gap. Both binaries come from one commit, so each reads the data
+  directory.
+
+The HITL tests prove the same on real hardware, whose vendor drivers and timing a
+simulator does not copy. They never stop the shared Core, so they cut the network
+between a remote Driver and the Core.
+
+- **`hitl/server2_outage`**: Replaces `hitl/server2_network`. It cuts server-2 with the
+  existing `iptables` reset rule and with a `DROP` rule, a silent loss. The Arduino
+  sends consecutive counts, so a drained count channel with no gap proves no loss
+  exactly. The LabJack T7 read holds rate × span samples within one period. An Arc on
+  server-2 sets a LabJack digital output from the Arduino count during the cut, and the
+  Core gets those commands after the drain.
+- **`hitl/crio_outage`**: An NI analog read on the cRIO across a cut. The cRIO dials the
+  Core through a `SeverableProxy` on the runner, because the proxy needs nothing on the
+  target. The drained index has no gap at the task's rate.
+
+On the rig, Windows runs only the Core, whose embedded Driver stops with it, so the
+Windows Driver gets its outage tests from the integration suite alone.
+
 ## 4 What this RFC does not cover
 
 - **Running tasks after a restart during an outage**: See principle 2.
@@ -246,21 +310,22 @@ Running control logic offline needs no new model, because Arc already runs in th
 Phases 1 and 2 help today on their own. After phases 3 and 5, tasks run through an
 outage and offline data is dropped with a count; phase 7 keeps it.
 
-| Phase | Scope                                                      | Touches                                                                                                                      | Depends on |
-| ----- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Set the `status.set` time in the Driver                    | `core/pkg/transport/grpc/status`, `core/pkg/api/status`, `core/pkg/service/status`, `client/cpp/status`, `driver/arc/status` | -          |
-| 2     | Wait out a transient Core error with no limit in the rack  | `driver/rack`                                                                                                                | -          |
-| 3     | Deliver bypass writer frames to the Core in the background | `driver/bypass/pipeline`, `freighter/cpp/grpc`, `core/pkg/server`                                                            | -          |
-| 4     | Hand off authority locally while the Core is down          | `driver/control`, `driver/bypass/pipeline`, `driver/task`                                                                    | 3          |
-| 5     | Read the bypass bus while the Core is down                 | `driver/bypass/pipeline`                                                                                                     | -          |
-| 6     | Add the outage spool                                       | `driver/spool`                                                                                                               | -          |
-| 7     | Spool and drain frames the Core could not take             | `driver/spool`, `driver/bypass/pipeline`, `driver/rack`                                                                      | 3, 6       |
-| 8     | Queue Arc statuses in an outbox                            | `driver/outbox`, `driver/arc/status`                                                                                         | 1          |
-| 9     | Create and end Arc ranges through the outbox               | `driver/arc/ranges`, `driver/outbox`                                                                                         | 8          |
-| 10    | Return compiled calculated channels with an Arc            | `schemas`, `core/pkg/api/arc`, `client/cpp/arc`                                                                              | -          |
-| 11    | Compute calculated channels in the Arc task                | `driver/arc`                                                                                                                 | 5, 10      |
-| 12    | Keep tasks running when the Core is on a new minor         | `driver/rack`, `driver/task`, `driver/bypass/pipeline`, `driver/outbox`                                                      | 4, 5, 7, 9 |
-| 13    | Document Driver behavior during a Core outage              | `site/docs`                                                                                                                  | 12         |
+| Phase | Scope                                                      | Touches                                                                                                                      | Depends on         |
+| ----- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| 1     | Set the `status.set` time in the Driver                    | `core/pkg/transport/grpc/status`, `core/pkg/api/status`, `core/pkg/service/status`, `client/cpp/status`, `driver/arc/status` | -                  |
+| 2     | Wait out a transient Core error with no limit in the rack  | `driver/rack`                                                                                                                | -                  |
+| 3     | Deliver bypass writer frames to the Core in the background | `driver/bypass/pipeline`, `freighter/cpp/grpc`, `core/pkg/server`                                                            | -                  |
+| 4     | Hand off authority locally while the Core is down          | `driver/control`, `driver/bypass/pipeline`, `driver/task`                                                                    | 3                  |
+| 5     | Read the bypass bus while the Core is down                 | `driver/bypass/pipeline`                                                                                                     | -                  |
+| 6     | Add the outage spool                                       | `driver/spool`                                                                                                               | -                  |
+| 7     | Spool and drain frames the Core could not take             | `driver/spool`, `driver/bypass/pipeline`, `driver/rack`                                                                      | 3, 6               |
+| 8     | Queue Arc statuses in an outbox                            | `driver/outbox`, `driver/arc/status`                                                                                         | 1                  |
+| 9     | Create and end Arc ranges through the outbox               | `driver/arc/ranges`, `driver/outbox`                                                                                         | 8                  |
+| 10    | Return compiled calculated channels with an Arc            | `schemas`, `core/pkg/api/arc`, `client/cpp/arc`                                                                              | -                  |
+| 11    | Compute calculated channels in the Arc task                | `driver/arc`                                                                                                                 | 5, 10              |
+| 12    | Keep tasks running when the Core is on a new minor         | `driver/rack`, `driver/task`, `driver/bypass/pipeline`, `driver/outbox`                                                      | 4, 5, 7, 9         |
+| 13    | Document Driver behavior during a Core outage              | `site/docs`                                                                                                                  | 12                 |
+| 14    | Test Driver behavior across Core outages end to end        | `integration/framework`, `integration/tests/driver`, `integration/tests/hitl`, `.github/workflows`                           | 4, 5, 7, 9, 11, 12 |
 
 Compatibility: an older Driver sends no `status.set` time, and the Core uses now. An
 older Driver ignores the new Arc response field.
