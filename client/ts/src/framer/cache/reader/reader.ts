@@ -287,41 +287,82 @@ export class Reader {
     const stopWatching = store.onInvalidate((ch, changed) => {
       if (changed.overlapsWith(span)) rewritten.add(ch);
     });
-    let frame: Frame;
+    const grouped = new Map<channel.Key, Series[]>();
+    const group = (frame: Frame): void =>
+      frame.forEach((k, s) => {
+        map.getOrInsert(grouped, k as channel.Key, () => []).push(s);
+      });
     try {
-      frame = await this.timed(
-        readRemote(tr, [...indexOf.keys()]),
-        `block read for ${tr.toString()}`,
+      group(
+        await this.timed(
+          readRemote(tr, [...indexOf.keys()]),
+          `block read for ${tr.toString()}`,
+        ),
       );
+      // A series on a clock the read did not name pairs with that clock's stamps, so
+      // the clock is read whole, as an index is.
+      const unread = new Set<number>();
+      indexOf.forEach((_, key) =>
+        grouped.get(key)?.forEach((s) => {
+          if (s.clock !== 0 && !indexOf.has(s.clock)) unread.add(s.clock);
+        }),
+      );
+      if (unread.size > 0 && !this.closed) {
+        group(
+          await this.timed(
+            readRemote(tr, [...unread]),
+            `clock read for ${tr.toString()}`,
+          ),
+        );
+        unread.forEach((c) => indexOf.set(c, c));
+      }
     } finally {
       stopWatching();
     }
     if (this.closed) return refetch;
     const stale = (k: channel.Key): boolean => rewritten.has(null) || rewritten.has(k);
-    const grouped = new Map<channel.Key, Series[]>();
-    frame.forEach((k, s) => {
-      map.getOrInsert(grouped, k as channel.Key, () => []).push(s);
-    });
     indexOf.forEach((idx, key) => {
       const series = grouped.get(key) ?? [];
-      const timestamps = idx === 0 ? [] : (grouped.get(idx) ?? []);
-      const parts = cacheBlock.split(timestamps, series);
+      // Each series pairs with the stamps of its own clock. The index's clock counts
+      // even with no series on it, as the join numbers the stream's samples by it.
+      const clocks = new Set<number>();
+      if (idx !== 0) clocks.add(idx);
+      series.forEach((s) => {
+        if (s.clock !== 0) clocks.add(s.clock);
+      });
+      const partsOf = new Map<number, Map<number, cacheBlock.Part>>();
+      clocks.forEach((c) =>
+        partsOf.set(
+          c,
+          cacheBlock.split(
+            grouped.get(c) ?? [],
+            series.filter((s) => s.clock === c),
+          ),
+        ),
+      );
+      const tiles = new Set<number>();
+      partsOf.forEach((parts) => parts.forEach((_, i) => tiles.add(i)));
       const targets = [...(requested.get(key) ?? [])];
-      // A read fills the blocks of the index it reads along with a channel, and a
+      // A read fills the blocks of the clocks it reads along with a channel, and a
       // catch-up fills the blocks of the newer samples it read.
-      const extra = [...parts.keys()].filter((i) => i > last);
+      const extra = [...tiles].filter((i) => i > last);
       if (targets.length === 0) for (let i = first; i <= last; i++) extra.push(i);
       extra.forEach((i) =>
         targets.push({ block: store.raw(key, i), end: tr.end, catchUp }),
       );
-      const trusted = catchUp ? newestEnd([...parts.values()], start) : committed;
+      const trusted = catchUp
+        ? [...partsOf.values()].reduce(
+            (end, parts) => TimeStamp.max(end, newestEnd([...parts.values()], start)),
+            start,
+          )
+        : committed;
       // The Core stamps a series with the span of its domain inside the read, so the
       // channel's samples reach seen.
       const seen = series.reduce(
         (end, s) => TimeStamp.max(end, s.timeRange.end),
         TimeStamp.ZERO,
       );
-      const rewrote = stale(key) || (idx !== 0 && stale(idx));
+      const rewrote = stale(key) || [...clocks].some((c) => stale(c));
       targets.forEach((r) => {
         const { block } = r;
         if (block.joined) return;
@@ -335,21 +376,22 @@ export class Reader {
           if (catchUp && requested.has(key)) refetch.add(r);
           return;
         }
-        const part = parts.get(block.tile) ?? { timestamps: [], series: [] };
         const end = TimeStamp.max(from, TimeStamp.min(block.range.end, trusted));
-        const base = merged ? 0 : block.coveredCount;
-        const aligned = cacheBlock.align(
-          block.tile,
-          base,
-          part.timestamps,
-          part.series,
-        );
+        const aligned: Series[] = [];
+        const counts = new Map<number, number>();
+        partsOf.forEach((parts, clock) => {
+          const part = parts.get(block.tile) ?? { timestamps: [], series: [] };
+          const base = merged ? 0 : block.count(clock);
+          aligned.push(
+            ...cacheBlock.align(block.tile, base, part.timestamps, part.series),
+          );
+          counts.set(clock, base + cacheBlock.countBefore(part.timestamps, end));
+        });
         // An older read can end inside the coverage of a newer one, which then keeps
-        // its end, count, and seal.
-        if (block.coveredEnd.after(end))
-          block.fill(aligned, block.coveredEnd, block.coveredCount);
+        // its end, counts, and seal.
+        if (block.coveredEnd.after(end)) block.fill(aligned, block.coveredEnd);
         else {
-          block.fill(aligned, end, base + cacheBlock.countBefore(part.timestamps, end));
+          block.fill(aligned, end, counts);
           block.sealed = !seen.before(end);
         }
         // A pin before the set, since the set can evict the blocks filled before it.

@@ -262,7 +262,7 @@ export class Points {
     this.cutoff(home);
     const view = this.view(home);
     // advance finds where tiles end from the raw samples, so they update first.
-    const fillingBlocks = this.refreshRaw(home, this.index);
+    const fillingBlocks = this.refreshRaw(home);
     const next = this.advance(view, home);
     const extremesKept = this.limit.extremesKept === true;
     const targets = this.targets(view, home, extremesKept);
@@ -726,7 +726,7 @@ export class Points {
   // for their samples. While the window streams, the join fills the blocks from the
   // commit point on, and reads fill the rest. A block being filled shows the samples it
   // showed before, and so does a span the store dropped until its tiles land.
-  private refreshRaw(home: TimeRange, index: channel.Key): Set<number> {
+  private refreshRaw(home: TimeRange): Set<number> {
     if (this.parked != null) return new Set();
     const tr = this.rawRange(home);
     if (!tr.start.before(tr.end)) {
@@ -760,7 +760,7 @@ export class Points {
       this.readRaw(new TimeRange(unread[0].range.start, unread.at(-1)!.range.end));
     const fresh = blocks
       .filter((b) => !filling.has(b.tile))
-      .flatMap((b) => b.seriesIn(stored, store.findRaw(index, b.tile)));
+      .flatMap((b) => b.seriesIn(stored, (clock) => store.findRaw(clock, b.tile)));
     const standIns = this.raw.filter(
       (s) =>
         (filling.has(cacheBlock.rawTile(s.timeRange.start)) ||

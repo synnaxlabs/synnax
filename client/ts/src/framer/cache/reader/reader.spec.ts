@@ -13,6 +13,7 @@ import {
   id,
   MultiSeries,
   Rate,
+  Series,
   Size,
   sleep,
   TimeRange,
@@ -80,6 +81,8 @@ interface SetupProps extends Partial<cacheReader.Props> {
   beforeRetrieve?: () => Promise<void>;
   /** The stale threshold of the store, on the Core's clock. */
   staleThreshold?: TimeSpan;
+  /** Adds the Core's calculated channel and its index. */
+  derived?: boolean;
 }
 
 // Returns a reader over a Core with one index channel (1) and two data channels (2 and
@@ -90,6 +93,7 @@ const createReader = ({
   answer = (frame) => frame,
   beforeRetrieve,
   staleThreshold,
+  derived,
   ...props
 }: SetupProps = {}): Setup => {
   const core = new SyntheticCore({
@@ -97,6 +101,7 @@ const createReader = ({
     start: START,
     now: at(elapsed),
     channels: 2,
+    derived,
   });
   const fetches: Fetch[] = [];
   const store = props.store ?? new cacheStore.Store({ staleThreshold, now: core.now });
@@ -227,9 +232,43 @@ describe("Reader", () => {
           ),
       });
       await Promise.all([reader.catchUp(1, 100), reader.catchUp(2, 100)]);
-      expect(store.raw(1, 100).coveredCount).toBe(20);
-      expect(store.raw(2, 100).coveredCount).toBe(18);
+      expect(store.raw(1, 100).count(1)).toBe(20);
+      expect(store.raw(2, 100).count(1)).toBe(18);
       expect(store.raw(2, 100).coveredEnd).toEqual(at(17).add(1));
+    });
+  });
+
+  describe("clocks", () => {
+    it("should pair a series with the stamps of a clock the read did not name", async () => {
+      // The Core stamps channel 2 with the calculation's index, which its retrieval
+      // does not name. That index's Core numbers are twice those of index 1.
+      let clock = 0;
+      const { core, store, fetches, read } = createReader({
+        elapsed: 30,
+        derived: true,
+        answer: (frame) =>
+          new framer.Frame(
+            frame.map((k, s) => [
+              k,
+              k === 2
+                ? new Series({
+                    data: s.data,
+                    dataType: s.dataType,
+                    timeRange: s.timeRange,
+                    alignment: s.alignment * 2n,
+                    clock,
+                  })
+                : s,
+            ]),
+          ),
+      });
+      clock = core.calculatedIndex!.key;
+      const data = await read(new TimeRange(at(0), at(10)), 2);
+      expect(fetches.map((f) => f.keys)).toEqual([[2, 1], [clock]]);
+      expect(data.series.map((s) => s.clock)).toEqual([clock]);
+      expect(data.length).toBe(30);
+      expect(store.raw(2, 100).count(clock)).toBeGreaterThan(0);
+      expect(store.raw(2, 100).count(clock)).toBe(store.raw(clock, 100).count(clock));
     });
   });
 
@@ -281,7 +320,7 @@ describe("Reader", () => {
       expect(timestamps(new MultiSeries([...(block?.fetched ?? [])]))).toEqual(
         expected,
       );
-      expect(block?.coveredCount).toBe(expected.length);
+      expect(block?.count(1)).toBe(expected.length);
       expect(block?.coveredEnd).toEqual(range.end);
     });
 
@@ -304,10 +343,10 @@ describe("Reader", () => {
       core.advance(TimeSpan.seconds(20));
       await read(new TimeRange(at(70), at(80)), 1);
       const block = store.raw(1, 101);
-      const newer = [block.coveredEnd, block.coveredCount, block.sealed];
+      const newer = [block.coveredEnd, block.count(1), block.sealed];
       gate.open();
       await caught;
-      expect([block.coveredEnd, block.coveredCount, block.sealed]).toEqual(newer);
+      expect([block.coveredEnd, block.count(1), block.sealed]).toEqual(newer);
     });
   });
 
