@@ -161,6 +161,7 @@ class TestTask:
 OUTAGE_ERRORS = [
     ConnectionError("refused"),
     TimeoutError("connect timed out"),
+    freighter.Interrupted(),
     freighter.StreamClosed(),
     freighter.Timeout(),
     freighter.Unreachable(target="core", message="down"),

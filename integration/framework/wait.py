@@ -30,6 +30,7 @@ _INTERVAL = 100 * sy.TimeSpan.MILLISECOND
 _OUTAGE_ERRORS = (
     ConnectionError,
     TimeoutError,
+    freighter.Interrupted,
     freighter.StreamClosed,
     freighter.Timeout,
     freighter.Unreachable,
