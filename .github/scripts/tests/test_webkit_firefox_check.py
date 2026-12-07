@@ -88,8 +88,9 @@ echo "Mem:           15990        3000         500          10        5000      
 echo "Swap:              0           0           0"
 """
 
+# Prints the number of WebKit pages that the step opens: $PAGES, or 2.
 NODE = """#!/usr/bin/env bash
-echo 2
+echo "${PAGES:-2}"
 """
 
 # Takes the memory samples every 0.1 s instead of every 5 s.
@@ -188,6 +189,50 @@ def test_runs_each_file_once_across_the_shards(
     for shard in range(1, shards + 1):
         result = harness.run(listed, SHARDS=str(shards), SHARD=str(shard))
         assert result.returncode == 0, result.stdout + result.stderr
+    assert sorted(harness.ran()) == sorted(listed)
+
+
+@pytest.mark.parametrize(
+    ("shards", "webkit", "page_files", "pages", "calls"),
+    [
+        (3, 2, "0", "2", [["WEBKIT --shard=1/2"], ["WEBKIT --shard=2/2"], []]),
+        (
+            3,
+            4,
+            "1",
+            "1",
+            [
+                ["WEBKIT --shard=1/4", "WEBKIT --shard=2/4"],
+                ["WEBKIT --shard=3/4", "WEBKIT --shard=4/4"],
+                [],
+            ],
+        ),
+        (3, 1, "0", "2", [["WEBKIT"], [], []]),
+    ],
+)
+def test_runs_webkit_in_no_more_runs_than_files(
+    tmp_path: Path,
+    shards: int,
+    webkit: int,
+    page_files: str,
+    pages: str,
+    calls: list[list[str]],
+) -> None:
+    """Should run each WebKit file once in no more runs than files, with no WebKit call
+    on a shard past them"""
+    harness = Harness(tmp_path)
+    listed = files("webkit", webkit)
+    for shard, expected in enumerate(calls, start=1):
+        made = len(harness.calls())
+        result = harness.run(
+            listed,
+            SHARDS=str(shards),
+            SHARD=str(shard),
+            PAGE_FILES=page_files,
+            PAGES=pages,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert harness.calls()[made:] == expected
     assert sorted(harness.ran()) == sorted(listed)
 
 
