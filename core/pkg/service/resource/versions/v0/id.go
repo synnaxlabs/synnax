@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the version 0 format of a resource ID, which is the current format.
+// It also holds the name rules and staged renames that upgrade migrations use.
 package v0
 
 // String returns a string representation of the ID in the format "Type:Key".

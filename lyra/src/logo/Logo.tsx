@@ -9,13 +9,14 @@
 
 import "@/logo/Logo.css";
 
-import clsx from "clsx";
 import type {
   ComponentPropsWithoutRef,
   ComponentType,
   HTMLAttributes,
   ReactElement,
 } from "react";
+
+import { CSS } from "@/css";
 
 export type LogoVariant = "icon" | "title";
 
@@ -90,7 +91,7 @@ export const Logo = ({
   const Internal = VARIANTS[variant];
   return (
     <Internal
-      className={clsx(
+      className={CSS.cls(
         "synnax-logo",
         `synnax-logo--${color}`,
         `synnax-logo--${variant}`,

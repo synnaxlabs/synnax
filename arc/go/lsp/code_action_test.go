@@ -21,6 +21,7 @@ import (
 	. "github.com/synnaxlabs/arc/lsp/testutil"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
+	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
@@ -717,6 +718,34 @@ var _ = Describe("CodeAction", func() {
 				Expect(
 					edits[0].Range.Start,
 				).To(Equal(protocol.Position{Line: 0, Character: 0}))
+			},
+		)
+
+		It(
+			"should add an import when a channel has the name of the module",
+			func(ctx SpecContext) {
+				server, uri, client = SetupTestServerWithClient(lsp.Config{
+					NewRoot: func() *symbol.Symbol {
+						return NewRoot(StaticResolver{{
+							Name: "math",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F64()),
+							ID:   44,
+						}})
+					},
+				})
+				OpenArcDocument(
+					server,
+					ctx,
+					uri,
+					"sequence main {\n    math.avg()\n}\n",
+				)
+				diags := client.Diagnostics()
+				Expect(diags).ToNot(BeEmpty())
+				actions := asCodeActions(
+					MustSucceed(server.CodeAction(ctx, codeActionParams(diags))),
+				)
+				Expect(findActionByTitle(actions, "Add import 'math'")).ToNot(BeNil())
 			},
 		)
 

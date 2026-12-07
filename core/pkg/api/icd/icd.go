@@ -7,18 +7,24 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package icd exposes interface control documents (ICDs) to clients of the Core API.
+// Clients also check and import ICDs through it.
 package icd
 
 import (
 	"context"
+	"maps"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/driver"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -73,13 +79,13 @@ type (
 )
 
 type CreateRequest struct {
-	ICDs []ICD `json:"icds" msgpack:"icds"`
+	ICDs []ICD `json:"icds"`
 	// DispatchKey is stamped onto the create broadcasts so the sender skips its echo.
-	DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+	DispatchKey string `json:"dispatch_key"`
 }
 
 type CreateResponse struct {
-	ICDs []ICD `json:"icds" msgpack:"icds"`
+	ICDs []ICD `json:"icds"`
 }
 
 // Create creates the given ICDs in tx. It refuses an ICD whose key exists.
@@ -101,16 +107,22 @@ func (s *Service) Create(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[icd.Key, icd.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[icd.Action]
+
 // Dispatch applies the action sequence to the target ICD in tx. Subscribers to the ICD
 // action channel receive the sequence after tx commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[icd.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -124,13 +136,14 @@ func (r RetrieveRequest) Named() []resource.ID {
 	return bind.Keys(r.Where.Key, icd.ResourceID)
 }
 
-// Retrieve returns the ICDs that req selects and that the subject can retrieve.
+// Retrieve returns the ICDs that req selects and that the subject can retrieve, with
+// their uses when the request asks for them.
 func (s *Service) Retrieve(
 	ctx context.Context,
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.ICDs))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -138,29 +151,62 @@ func (s *Service) Retrieve(
 	if err = q.Where(bind.Filter(snap, icd.Match)).Exec(ctx, snap); err != nil {
 		return RetrieveResponse{}, err
 	}
+	if req.IncludeUses {
+		if err = s.fillUses(ctx, snap, res.ICDs); err != nil {
+			return RetrieveResponse{}, err
+		}
+	}
 	return res, nil
 }
 
+// fillUses sets the uses of each ICD to the tasks that use it, leaving out the tasks
+// that the subject cannot retrieve. An ICD with no readable uses gets empty uses.
+func (s *Service) fillUses(
+	ctx context.Context,
+	snap bind.Snapshot,
+	icds []icd.ICD,
+) error {
+	for i := range icds {
+		uses, err := s.internal.Uses(ctx, snap, icds[i].Key)
+		if err != nil {
+			return err
+		}
+		icds[i].Uses = snap.Visible(uses)
+	}
+	return nil
+}
+
 type CheckRequest struct {
-	ICD ICD `json:"icd" msgpack:"icd"`
+	ICD ICD `json:"icd"`
 }
 
 type CheckResponse struct {
 	// Problems holds each problem as an encoded validate.PathError.
-	Problems []errors.Payload `json:"problems" msgpack:"problems"`
+	Problems []errors.Payload `json:"problems"`
 }
 
-// Check returns every problem in an ICD without storing it. The subject needs retrieve
-// on that ICD.
+// Check returns every problem in an ICD without storing it, against the enumerations
+// that its fields link and that the subject can retrieve. The subject needs retrieve on
+// that ICD.
 func (s *Service) Check(
-	_ context.Context,
+	ctx context.Context,
 	snap bind.Snapshot,
 	req CheckRequest,
 ) (CheckResponse, error) {
 	if err := snap.Enforce(req.ICD.ResourceID()); err != nil {
 		return CheckResponse{}, err
 	}
-	problems := icd.Check(req.ICD)
+	enumerations, err := s.internal.Enumerations(ctx, snap, req.ICD)
+	if err != nil {
+		return CheckResponse{}, err
+	}
+	maps.DeleteFunc(
+		enumerations,
+		func(k enumeration.Key, _ enumeration.Enumeration) bool {
+			return !snap.Allowed(enumeration.ResourceID(k))
+		},
+	)
+	problems := icd.Check(req.ICD, enumerations)
 	res := CheckResponse{Problems: make([]errors.Payload, len(problems))}
 	for i, p := range problems {
 		res.Problems[i] = s.errors.Encode(p, false)
@@ -168,28 +214,54 @@ func (s *Service) Check(
 	return res, nil
 }
 
+// Shapes returns each document of the request as a person reads it, and the shapes of
+// its JSON documents. It reads no resource, so any signed-in subject can call it.
+func (s *Service) Shapes(_ context.Context, req ShapesRequest) (ShapesResponse, error) {
+	docs := make([]json.Document, len(req.Documents))
+	for i, d := range req.Documents {
+		docs[i] = json.Document{Data: d}
+	}
+	shapes, samples := driver.Infer(docs, driver.FormatOf)
+	res := ShapesResponse{Samples: make([]Sample, len(samples)), Shapes: shapes}
+	for i, s := range samples {
+		res.Samples[i] = Sample(s)
+	}
+	return res, nil
+}
+
 type ImportRequest struct {
-	Key    Key              `json:"key"    msgpack:"key"`
-	Format icd.ImportFormat `json:"format" msgpack:"format"`
-	Data   []byte           `json:"data"   msgpack:"data"`
+	// Key is the ICD to import into. With Name, it is the key of the new ICD.
+	Key Key `json:"key"`
+	// Name, when not empty, creates an ICD with this name and imports into it in the
+	// same transaction, so a bad file leaves no ICD.
+	Name   string           `json:"name"`
+	Format icd.ImportFormat `json:"format"`
+	Data   []byte           `json:"data"`
 	// DispatchKey is stamped onto the create broadcast so the sender skips its echo.
-	DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+	DispatchKey string `json:"dispatch_key"`
 }
 
 type ImportResponse struct {
-	ICD ICD `json:"icd" msgpack:"icd"`
+	ICD ICD `json:"icd"`
 }
 
 // Import replaces the messages of an ICD in tx with those parsed from a DBC file or a
-// field table.
+// field table. With a name, it creates the ICD that holds them.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,
 	req ImportRequest,
 ) (ImportResponse, error) {
-	ic, err := s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Import(ctx, req.Key, req.Format, req.Data)
+	var (
+		w   = s.internal.NewWriter(tx).WithDispatchKey(req.DispatchKey)
+		ic  ICD
+		err error
+	)
+	if req.Name == "" {
+		ic, err = w.Import(ctx, req.Key, req.Format, req.Data)
+	} else {
+		ic, err = w.ImportNew(ctx, req.Key, req.Name, req.Format, req.Data)
+	}
 	if err != nil {
 		return ImportResponse{}, err
 	}
@@ -197,7 +269,7 @@ func (s *Service) Import(
 }
 
 type DeleteRequest struct {
-	Keys []Key `json:"keys" msgpack:"keys"`
+	Keys []Key `json:"keys"`
 }
 
 // Delete deletes the ICDs with the given keys in tx. A key that matches no ICD is

@@ -174,7 +174,7 @@ describe("get", () => {
   });
 
   it("should not throw for a path the object does not hold", () => {
-    expect(() => deep.get({ a: { b: 1 } }, "a.c.d")).not.toThrow();
+    expect(deep.get({ a: { b: 1 } }, "a.c.d")).toBeNull();
   });
 });
 

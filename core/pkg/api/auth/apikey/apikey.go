@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package apikey lets clients of the Core API create, retrieve, and delete API keys.
 package apikey
 
 import (
@@ -22,6 +23,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -70,28 +72,37 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 func apiKey(k apikey.APIKey) APIKey {
-	return APIKey{Key: k.Key, Subject: k.Subject, Name: k.Name, Created: k.Created}
+	return APIKey{
+		Key:     k.Key,
+		Subject: k.Subject,
+		Name:    k.Name,
+		Created: k.Created,
+		Expires: k.Expires,
+	}
 }
 
 // CreateRequest creates an API key.
 type CreateRequest struct {
 	// Subject is the user or rack the key logs in as. Empty means the caller.
-	Subject resource.ID `json:"subject" msgpack:"subject"`
+	Subject resource.ID `json:"subject"`
 	// Name is a label that tells the subject's keys apart.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
+	// Expires is when the key stops logging in. Zero or [telem.TimeStampMax] means
+	// never.
+	Expires telem.TimeStamp `json:"expires"`
 }
 
 // CreateResponse is a new API key.
 type CreateResponse struct {
 	// Token is the API key to log in with. It is the only copy of its secret.
-	Token string `json:"token" msgpack:"token"`
+	Token string `json:"token"`
 	// Key is the stored key.
-	Key APIKey `json:"key" msgpack:"key"`
+	Key APIKey `json:"key"`
 }
 
 // Create creates an API key for the caller, or for another user or rack. It returns a
-// validation error when the API key method is off or the subject is not a user or rack
-// that exists.
+// validation error when the API key method is off, the name is empty, the subject is
+// not a user or rack that exists, or the expiry is not in the future.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -101,7 +112,7 @@ func (s *Service) Create(
 		return CreateResponse{}, err
 	}
 	subject := lo.Ternary(req.Subject.IsZero(), apiauth.GetSubject(ctx), req.Subject)
-	k, token, err := s.apiKey.NewWriter(tx).Create(ctx, subject, req.Name)
+	k, token, err := s.apiKey.NewWriter(tx).Create(ctx, subject, req.Name, req.Expires)
 	if err != nil {
 		return CreateResponse{}, err
 	}
@@ -111,13 +122,13 @@ func (s *Service) Create(
 // RetrieveRequest selects API keys to list.
 type RetrieveRequest struct {
 	// Subjects limits the result to these subjects' keys. Empty means the caller.
-	Subjects []resource.ID `json:"subjects" msgpack:"subjects"`
+	Subjects []resource.ID `json:"subjects"`
 }
 
 // RetrieveResponse lists API keys without their hashes.
 type RetrieveResponse struct {
 	// Keys are the keys that matched.
-	Keys []APIKey `json:"keys" msgpack:"keys"`
+	Keys []APIKey `json:"keys"`
 }
 
 // Holders implements bind.Held.
@@ -151,7 +162,7 @@ func (s *Service) Retrieve(
 // DeleteRequest names API keys to delete.
 type DeleteRequest struct {
 	// Keys are the API keys to delete.
-	Keys []apikey.Key `json:"keys" msgpack:"keys"`
+	Keys []apikey.Key `json:"keys"`
 }
 
 // Delete deletes the given API keys and ends the sessions they opened. Unknown keys are

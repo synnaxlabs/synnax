@@ -66,15 +66,15 @@ interface Group {
 }
 
 export interface Props {
-  /** Function used to read remote data from the server. */
+  /** Reads data from the Core. */
   readRemote: Remote;
   /** Looks up the index of each channel a fetch reads. */
   retrieveChannels: ChannelRetriever;
   /** Caches fetched blocks, and holds the blocks the stream writes into. */
   store: cacheStore.Store;
   /**
-   * Used to batch read requests to the server to minimize traffic. The window is not
-   * extended by later reads, so it is also the maximum wait before a batch fires.
+   * Batches read requests to the Core to cut traffic. Later reads do not extend the
+   * window, so it is also the longest wait before a batch fires.
    * @default TimeSpan.milliseconds(50)
    */
   batchDebounce?: TimeSpan;
@@ -129,7 +129,7 @@ export class Reader {
   async fill(tr: TimeRange, ch: channel.Key): Promise<void> {
     if (this.closed) throw new UnexpectedError("telemetry reader is closed");
     const blocks = grid
-      .indexes(tr, cacheBlock.RAW_LEVEL)
+      .tiles(tr, cacheBlock.RAW_LEVEL)
       .map((i) => this.props.store.raw(ch, i));
     const waits: Array<Promise<void>> = [];
     for (const b of blocks) {
@@ -246,9 +246,8 @@ export class Reader {
   // Reads the channels and their indexes over tr, and fills the blocks. A block after
   // the first merges the read with its samples. The first block takes the read only
   // while its coverage ends at the read's start. The result holds the requests to fetch
-  // again: a first block that a new data type reset, a first catch-up block that
-  // another fetch filled with newest samples it did not trust, and a block whose
-  // history changed while the read ran.
+  // again: a first catch-up block that another fetch filled with newest samples it did
+  // not trust, and a block whose history changed while the read ran.
   private async load(
     { first, last, start, catchUp, entries }: Group,
     tr: TimeRange,
@@ -282,7 +281,7 @@ export class Reader {
     // it ran, and null when every channel's did.
     const rewritten = new Set<channel.Key | null>();
     const span = new TimeRange(
-      grid.tileRange({ level: cacheBlock.RAW_LEVEL, index: first }).start,
+      grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile: first }).start,
       tr.end,
     );
     const stopWatching = store.onInvalidate((ch, changed) => {
@@ -305,8 +304,6 @@ export class Reader {
     });
     indexOf.forEach((idx, key) => {
       const series = grouped.get(key) ?? [];
-      const changed =
-        series.length > 0 && store.retainDataType(key, series[0].dataType);
       const timestamps = idx === 0 ? [] : (grouped.get(idx) ?? []);
       const parts = cacheBlock.split(timestamps, series);
       const targets = [...(requested.get(key) ?? [])];
@@ -332,24 +329,17 @@ export class Reader {
           if (requested.has(key)) refetch.add(r);
           return;
         }
-        const from = block.index === first ? start : block.range.start;
-        if (changed) {
-          block.expire();
-          if (!from.equals(block.range.start)) {
-            refetch.add(r);
-            return;
-          }
-        }
-        const merged = block.index !== first;
+        const from = block.tile === first ? start : block.range.start;
+        const merged = block.tile !== first;
         if (!merged && !block.coveredEnd.equals(from)) {
           if (catchUp && requested.has(key)) refetch.add(r);
           return;
         }
-        const part = parts.get(block.index) ?? { timestamps: [], series: [] };
+        const part = parts.get(block.tile) ?? { timestamps: [], series: [] };
         const end = TimeStamp.max(from, TimeStamp.min(block.range.end, trusted));
         const base = merged ? 0 : block.coveredCount;
         const aligned = cacheBlock.align(
-          block.index,
+          block.tile,
           base,
           part.timestamps,
           part.series,
@@ -368,7 +358,7 @@ export class Reader {
           pinned.add(block);
           store.repin(new Set(), new Set([block]));
         });
-        store.set(cacheBlock.rawKey(key, block.index), block);
+        store.set(cacheBlock.rawKey(key, block.tile), block);
       });
     });
     return refetch;
@@ -413,23 +403,23 @@ const newestEnd = (parts: cacheBlock.Part[], start: TimeStamp): TimeStamp => {
 // can fill: a run starts at the coverage end of its first block, and every later block
 // in it has no coverage.
 const runs = (entries: Array<scheduler.BatcherEntry<Request>>): Group[] => {
-  const sorted = [...entries].sort((a, b) => a.req.block.index - b.req.block.index);
+  const sorted = [...entries].sort((a, b) => a.req.block.tile - b.req.block.tile);
   const out: Group[] = [];
   for (const entry of sorted) {
-    const { index, coveredEnd, range } = entry.req.block;
+    const { tile, coveredEnd, range } = entry.req.block;
     const run = out.at(-1);
     const joins =
       run != null &&
-      index <= run.last + 1 &&
-      coveredEnd.equals(index === run.first ? run.start : range.start);
+      tile <= run.last + 1 &&
+      coveredEnd.equals(tile === run.first ? run.start : range.start);
     if (joins) {
-      run.last = Math.max(run.last, index);
+      run.last = Math.max(run.last, tile);
       run.end = TimeStamp.max(run.end, entry.req.end, range.end);
       run.entries.push(entry);
     } else
       out.push({
-        first: index,
-        last: index,
+        first: tile,
+        last: tile,
         start: coveredEnd,
         end: TimeStamp.max(entry.req.end, range.end),
         catchUp: entry.req.catchUp,

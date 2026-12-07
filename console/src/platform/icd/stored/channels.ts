@@ -10,22 +10,23 @@
 import { type channel, icd } from "@synnaxlabs/client";
 
 import { converts } from "@/platform/icd/dataType";
+import { type Field, storedKey } from "@/platform/icd/read";
 import type { Task } from "@/platform/task";
 
 /**
- * @returns the bindings of fields, each to the channel stored for its pointer. A field
- * gets no channel when its stored channel is in written, as the Core refuses a channel
- * that two bindings write, or when it does not convert to the data type of the channel
- * in dataTypes. Adds the channels it binds to written.
+ * @returns the bindings of fields, each to the channel stored for it. A field gets no
+ * channel when its stored channel is in written, as the Core refuses a channel that two
+ * bindings write, or when it does not convert to the data type of the channel in
+ * dataTypes. Adds the channels it binds to written.
  */
 export const bindingsOf = (
   stored: Record<string, channel.Key>,
-  fields: icd.JSONField[],
+  fields: Field[],
   written: Set<channel.Key>,
   dataTypes: ReadonlyMap<channel.Key, string>,
 ): icd.ReadBinding[] =>
   fields.map((f) => {
-    const ch = stored[f.pointer] ?? 0;
+    const ch = stored[storedKey(f)] ?? 0;
     const dataType = dataTypes.get(ch);
     if (written.has(ch) || dataType == null || !converts(f, dataType))
       return icd.readBindingZ.parse({ field: f.key });
@@ -60,6 +61,20 @@ const inSource = (at: string, source: string): boolean => {
   const message = at.slice(source.length + 1);
   return at.startsWith(`${source}#`) && message !== "" && !message.includes("#");
 };
+
+/**
+ * @returns the keys of the messages that stored holds channels for at the source with
+ * key source.
+ */
+export const messagesAt = (
+  stored: Record<string, unknown>,
+  source: string,
+): icd.MessageKey[] =>
+  Object.keys(stored)
+    .filter((at) => inSource(at, source))
+    .map((at) => at.slice(source.length + 1))
+    // A legacy key whose record key holds "#" can pass as one.
+    .filter((message) => icd.messageKeyZ.safeParse(message).success);
 
 /**
  * @returns stored with the channels under each legacy key of sources moved to the keys

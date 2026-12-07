@@ -22,6 +22,14 @@ TEST(TimeFormat, RejectsOutOfRangeFromProto) {
     );
 }
 
+/// @brief it should reject a protobuf time format that was never set.
+TEST(TimeFormat, RejectsUnspecifiedFromProto) {
+    ASSERT_OCCURRED_AS_P(
+        time_format_from_pb(pb::TIME_FORMAT_UNSPECIFIED),
+        x::errors::Error("unrecognized TimeFormat protobuf value")
+    );
+}
+
 /// @brief it should reject an unknown kind.
 TEST(Kind, RejectsUnknownToProto) {
     ASSERT_OCCURRED_AS_P(

@@ -14,12 +14,14 @@ import { Button } from "@synnaxlabs/lyra/button";
 import type { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree } from "@synnaxlabs/lyra/tree";
 import { Channel } from "@synnaxlabs/pluto";
 import { type deep, primitive, type record } from "@synnaxlabs/x";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement, ReactNode, Ref } from "react";
 
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
@@ -40,6 +42,8 @@ export interface ChannelIconProps {
   skipped: boolean;
   /** Deploying the task replaces the channel with a new one. */
   replaced?: boolean;
+  /** The stored channel that deploying keeps when the form has none, or 0. */
+  stored?: channel.Key;
 }
 
 /** Marks a tree item whose channel deploying creates, or whose channel is gone. */
@@ -47,8 +51,10 @@ export const ChannelIcon = ({
   channel,
   skipped,
   replaced = false,
+  stored = 0,
 }: ChannelIconProps): ReactElement | null => {
-  const key = Form.useFieldValue(channel);
+  const own = Form.useFieldValue(channel);
+  const key = primitive.isNonZero(own) ? own : stored;
   const result = Channel.useResultName(primitive.isNonZero(key) ? { key } : null);
   if (replaced || !primitive.isNonZero(key))
     return skipped ? null : (
@@ -71,6 +77,20 @@ export const ChannelIcon = ({
     </Message>
   );
 };
+
+export interface TreeErrorProps {
+  message: string;
+  description: string;
+}
+
+/** Marks a tree item with an error, which its tooltip explains. */
+export const TreeError = ({ message, description }: TreeErrorProps): ReactElement => (
+  <Message variant="error" message={message} description={description}>
+    <Status.Indicator variant="error" role="img" aria-label={message}>
+      <Icon.Warning />
+    </Status.Indicator>
+  </Message>
+);
 
 export interface TreeGroupItemProps extends Tree.ItemRenderProps<string> {
   /** Names the group. */
@@ -123,6 +143,8 @@ export interface TreeFieldItemProps extends Tree.ItemRenderProps<string> {
   skipped: boolean;
   /** Deploying the task replaces the channel with a new one. */
   replaced?: boolean;
+  /** The stored channel that deploying keeps when the form has none, or 0. */
+  stored?: channel.Key;
   /** Trails the label, such as an enabled checkbox. */
   children?: ReactNode;
 }
@@ -135,6 +157,7 @@ export const TreeFieldItem = ({
   off,
   skipped,
   replaced,
+  stored,
   children,
   ...props
 }: TreeFieldItemProps): ReactElement => (
@@ -149,13 +172,20 @@ export const TreeFieldItem = ({
       {label === "" ? emptyLabel : label}
     </Text.Text>
     {channel != null && (
-      <ChannelIcon channel={channel} skipped={skipped} replaced={replaced} />
+      <ChannelIcon
+        channel={channel}
+        skipped={skipped}
+        replaced={replaced}
+        stored={stored}
+      />
     )}
     {children}
   </Tree.Item>
 );
 
 export interface TreeListProps extends Tree.UseReturn<string> {
+  /** The tree, which takes focus for its items. */
+  ref?: Ref<HTMLDivElement>;
   onSelect: Tree.TreeProps<string, record.Keyed<string>>["onSelect"];
   /** The menu of a right click on the selected items. */
   menu: Component.RenderProp<Menu.ContextMenuMenuProps>;
@@ -165,6 +195,8 @@ export interface TreeListProps extends Tree.UseReturn<string> {
   addLabel: string;
   onAdd: () => void;
   addDisabled?: boolean;
+  /** Set, turns off the add button and says why. */
+  addDisabledReason?: string;
   children: Component.RenderProp<Tree.ItemRenderProps<string>>;
 }
 
@@ -180,6 +212,7 @@ export const TreeList = ({
   addLabel,
   onAdd,
   addDisabled = false,
+  addDisabledReason,
   children,
   ...props
 }: TreeListProps): ReactElement => {
@@ -204,7 +237,8 @@ export const TreeList = ({
         <Button.CreateListItem
           size="small"
           onClick={onAdd}
-          disabled={addDisabled}
+          disabled={addDisabled || addDisabledReason != null}
+          tooltip={addDisabledReason}
           className={CSS.BE("panes", "create")}
         >
           {addLabel}

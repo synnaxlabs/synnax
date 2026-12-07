@@ -12,7 +12,8 @@
 # repository. GitHub sends no event when a pull request becomes conflicted, so a push to
 # main, an hourly schedule, and a dispatch with no pull request scan for conflicted
 # ones. Every wake runs Agent - Shepherd run, which finds the work left and calls the
-# agent. Every trigger runs this file from main, so no pull request code runs with
+# agent. A dispatcher first asks agent_gate.sh, so a pull request the gate skips starts
+# no run. Every trigger runs this file from main, so no pull request code runs with
 # secrets outside the agent workflow, which runs only for what agent_gate.sh allows.
 
 name: Agent - Shepherd
@@ -32,9 +33,11 @@ on:
 
 permissions: {}
 
-# A burst of pushes to main queues one pending scan instead of one per push.
+# A burst of pushes to main queues one pending scan instead of one per push, and a burst
+# of wakes for a pull request queues one pending run. A pending run reads the pull
+# request when it starts, so the run it replaces loses no work.
 concurrency:
-  group: ${{ !inputs.pr && 'agent-shepherd-scan' || github.run_id }}
+  group: agent-shepherd-${{ inputs.pr && format('pr-{0}', inputs.pr) || 'scan' }}
   cancel-in-progress: false
 
 jobs:

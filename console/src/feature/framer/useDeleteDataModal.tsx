@@ -19,6 +19,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import type { Select } from "@synnaxlabs/lyra/select";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel, Synnax } from "@synnaxlabs/pluto";
@@ -28,7 +29,6 @@ import { z } from "zod";
 
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
 
 const path = deep.path<z.infer<typeof formSchema>>();
 
@@ -88,8 +88,8 @@ const FormStep = ({ onNext }: FormStepProps): ReactElement => {
         variant="filled"
         disabled={channelKeys.length === 0}
         onClick={handleNext}
-        trigger={Triggers.SAVE}
-        triggerIndicator
+        command={Shortcut.SUBMIT_COMMAND}
+        shortcut
       >
         Next
       </Button.Button>
@@ -236,8 +236,8 @@ const ConfirmStep = ({ onBack, onClose }: ConfirmStepProps): ReactElement => {
           variant="filled"
           status="error"
           onClick={handleDelete}
-          trigger={Triggers.SAVE}
-          triggerIndicator
+          command={Shortcut.SUBMIT_COMMAND}
+          shortcut
         >
           <Icon.Delete />
           Delete

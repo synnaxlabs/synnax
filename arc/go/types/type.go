@@ -30,7 +30,7 @@
 //   - Type variables with optional constraints (numeric, integer, float)
 //
 // Function Types:
-//   - Functions with named inputs, outputs, and configuration parameters
+//   - Functions with named inputs and outputs
 //
 // # Usage
 //
@@ -62,7 +62,7 @@
 // Converting to/from telemetry types:
 //
 //	arcType := types.FromTelem(telem.Float64T)
-//	telemType := types.F64().ToTelem()
+//	telemType, ok := types.F64().ToTelem()
 package types
 
 import (
@@ -268,9 +268,11 @@ func FromTelem(t telem.DataType) Type {
 		return String()
 	case telem.TimestampT:
 		return TimeStamp()
-	case telem.UnknownT, telem.BytesT:
+	case telem.BytesT:
+		fallthrough
+	default:
+		return Type{Kind: KindInvalid}
 	}
-	return Type{Kind: KindInvalid}
 }
 
 // Zero returns the value a Param carries for the zero of t: 0 for numeric kinds,
@@ -305,6 +307,7 @@ func Zero(t Type) any {
 		KindIntegerConstant, KindFloatConstant, KindExactIntegerFloatConstant,
 		KindFunction, KindSequence, KindStage, KindVarRef:
 		return nil
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
-	panic("unknown type kind " + t.Kind.String())
 }

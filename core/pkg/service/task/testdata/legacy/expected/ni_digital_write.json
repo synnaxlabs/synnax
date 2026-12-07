@@ -4,6 +4,7 @@
     {
       "cmd_channel": 4010,
       "cmd_channel_name": "fixture_do_cmd_0",
+      "device": "3f4cdbb5-889b-5232-a456-817002c588ec",
       "disabled": false,
       "key": "ch-do-0",
       "line": 2,
@@ -14,6 +15,7 @@
     {
       "cmd_channel": 4020,
       "cmd_channel_name": "fixture_do_cmd_1",
+      "device": "3f4cdbb5-889b-5232-a456-817002c588ec",
       "disabled": true,
       "key": "ch-do-1",
       "line": 5,
@@ -23,6 +25,5 @@
     }
   ],
   "data_saving_disabled": true,
-  "device": "fixture-ni-digital-write-device",
   "state_rate": 76.5
 }

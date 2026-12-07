@@ -17,6 +17,7 @@ import {
   type Action,
   dispatchReqZ,
   dispatchResZ,
+  replacePem,
   scopedActionZ,
   set,
 } from "@/certificate/actions.gen";
@@ -64,14 +65,14 @@ const newStoredZ = storedCertificateZ
 const newFileZ = fileCertificateZ.omit({ uses: true });
 
 /**
- * A certificate to create, or to replace when its key exists. The Core reads the
- * details of a stored certificate from its PEM.
+ * A certificate to create. The Core reads the details of a stored certificate from its
+ * PEM.
  */
 export const newZ = z.discriminatedUnion("source", [newStoredZ, newFileZ]);
 export type New = z.input<typeof newZ>;
 
-const setReqZ = z.object({ certificates: newZ.array() });
-const setResZ = z.object({ certificates: certificateZ.array() });
+const createReqZ = z.object({ certificates: newZ.array() });
+const createResZ = z.object({ certificates: certificateZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
 
@@ -124,6 +125,7 @@ export class Client extends query.Retriever<
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(
         cfg.unary,
         "/certificate/dispatch",
@@ -142,11 +144,12 @@ export class Client extends query.Retriever<
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await this.fetchThrough(req),
-        // A certificate whose uses the client does not hold fetches the query again.
-        matches: (certificate, req) =>
-          req.includeUses === true && !uses.has(certificate.key)
-            ? null
-            : matches(LINES, certificate, req.where),
+        // A matching certificate whose uses the client does not hold fetches the query
+        // again.
+        matches: (certificate, req) => {
+          if (!matches(LINES, certificate, req.where)) return false;
+          return req.includeUses === true && !uses.has(certificate.key) ? null : true;
+        },
         serverComputed: (req) => serverComputed(LINES, req.where),
       },
       compose: (certificate, q) =>
@@ -161,23 +164,22 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates certificates, or replaces the certificates whose keys exist.
-   * @throws {PathError} if a certificate has no name, a PEM does not parse, a private
-   * key does not match its certificate, or a replace adds a private key to a
-   * certificate saved without one.
-   * @throws {AccessDeniedError} if the caller may not create certificates, create
-   * secrets for private keys, or update a certificate it replaces and the secret of its
-   * private key.
+   * Creates certificates.
+   * @throws {PathError} if a certificate has no name, a PEM does not parse, or a
+   * private key does not match its certificate.
+   * @throws {ValidationError} if a certificate with one of the keys exists.
+   * @throws {AccessDeniedError} if the caller may not create certificates, or create
+   * secrets for private keys.
    */
-  async set(certificate: New): Promise<Certificate>;
-  async set(certificates: New[]): Promise<Certificate[]>;
-  async set(certificates: New | New[]): Promise<Certificate | Certificate[]> {
+  async create(certificate: New): Promise<Certificate>;
+  async create(certificates: New[]): Promise<Certificate[]>;
+  async create(certificates: New | New[]): Promise<Certificate | Certificate[]> {
     const isMany = Array.isArray(certificates);
     const res = await this.cfg.unary.send(
-      "/certificate/set",
+      "/certificate/create",
       { certificates: array.toArray(certificates) },
-      setReqZ,
-      setResZ,
+      createReqZ,
+      createResZ,
     );
     this.store.set(res.certificates);
     return isMany ? res.certificates : res.certificates[0];
@@ -192,6 +194,18 @@ export class Client extends query.Retriever<
    */
   async rename(key: Key, name: string): Promise<void> {
     await this.dispatch(key, set({ path: ["name"], value: name }));
+  }
+
+  /**
+   * Replaces the PEM of a stored certificate. The Core broadcasts the new PEM and the
+   * details of its leaf.
+   * @throws {ValidationError} if the PEM is invalid, the certificate is a file
+   * certificate, or the new leaf does not match the saved private key.
+   * @throws {NotFoundError} if no certificate has the key.
+   * @throws {AccessDeniedError} if the caller may not update the certificate.
+   */
+  async replacePem(key: Key, pem: string): Promise<void> {
+    await this.dispatch(key, replacePem({ pem }));
   }
 
   /**
@@ -214,38 +228,39 @@ export class Client extends query.Retriever<
    * secret of its private key.
    */
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
+      commit: async (keys) =>
         await this.cfg.unary.send(
           "/certificate/delete",
-          { keys: keysArr },
+          { keys },
           deleteReqZ,
           emptyResZ,
         ),
     });
-    drop();
   }
 
-  private async fetchThrough(req: RetrieveRequest): Promise<Certificate[]> {
-    const certificates = await this.execRetrieve(req);
-    if (req.includeUses !== true) return certificates;
-    return certificates.map(({ uses, ...certificate }) => {
-      this.uses.set(certificate.key, uses);
-      return certificate;
-    });
+  private async fetchThrough(req: RetrieveRequest): Promise<query.Answer<Certificate>> {
+    const answer = await this.execRetrieve(req);
+    if (req.includeUses !== true) return answer;
+    return {
+      records: answer.records.map(({ uses, ...certificate }) => {
+        this.uses.set(certificate.key, uses);
+        return certificate;
+      }),
+      seq: answer.seq,
+    };
   }
 
-  private async execRetrieve(req: RetrieveRequest): Promise<Certificate[]> {
+  private async execRetrieve(req: RetrieveRequest): Promise<query.Answer<Certificate>> {
     const res = await this.cfg.unary.send(
       "/certificate/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.certificates;
+    return { records: res.certificates, seq: res.seq };
   }
 }

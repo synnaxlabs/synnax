@@ -13,9 +13,13 @@ package server
 
 import (
 	"context"
+	"slices"
+	"strconv"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -35,8 +39,15 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	rack   *gorp.KeyReference[Key, Server, rack.Key]
-	search *gorp.SearchIndex[Key, Server]
+	name                   *gorp.SortedIndex[Key, Server, string]
+	rack                   *gorp.KeyReference[Key, Server, rack.Key]
+	readsIndex             *gorp.KeyReference[Key, Server, channel.Key]
+	readsChannel           *gorp.KeyReference[Key, Server, channel.Key]
+	writesChannel          *gorp.KeyReference[Key, Server, channel.Key]
+	unresolvedIndex        *gorp.KeyReference[Key, Server, channel.Key]
+	unresolvedReadChannel  *gorp.KeyReference[Key, Server, channel.Key]
+	unresolvedWriteChannel *gorp.KeyReference[Key, Server, channel.Key]
+	search                 *gorp.SearchIndex[Key, Server]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -44,6 +55,10 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
+		name: gorp.NewSortedIndex[Key, Server, string](
+			"name",
+			func(e *Server) string { return compare.TextKey(string(e.Name)) },
+		),
 		rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Server, rack.Key]{
 			Name:     "rack",
 			Table:    "rack",
@@ -52,10 +67,388 @@ func newIndexes() indexes {
 			Targets: func(e *Server) []rack.Key {
 				return []rack.Key{e.Rack}
 			},
-			Retarget: func(e *Server, from, to rack.Key) {
-				if e.Rack == from {
-					e.Rack = to
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Server,
+				to map[rack.Key]rack.Key,
+			) error {
+				if t, ok := to[e.Rack]; ok {
+					e.Rack = t
 				}
+				return nil
+			},
+		}),
+		readsIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Server, channel.Key]{
+			Name:     "reads.index",
+			Table:    "channel",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *Server) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Reads {
+					if targets == nil {
+						targets = make([]channel.Key, 0, len(e.Reads))
+					}
+					targets = append(targets, v1.Index)
+				}
+				return targets
+			},
+			Locate: func(e *Server, t channel.Key) []string {
+				for i4, v5 := range e.Reads {
+					if v5.Index == t {
+						return []string{"reads", strconv.Itoa(i4), "index"}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Server, t channel.Key) {
+				e.Reads = slices.DeleteFunc(e.Reads, func(v2 Read) bool {
+					if v2.Index == t {
+						return true
+					}
+					return false
+				})
+			},
+			Drop: func(e *Server, t channel.Key) {
+				e.Reads = slices.DeleteFunc(e.Reads, func(v6 Read) bool {
+					if v6.Index == t {
+						return true
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Server,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i3 := range e.Reads {
+					if t, ok := to[e.Reads[i3].Index]; ok {
+						e.Reads[i3].Index = t
+					}
+				}
+				return nil
+			},
+		}),
+		readsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Server, channel.Key]{
+			Name:     "reads.channel",
+			Table:    "channel",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *Server) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Reads {
+					if targets == nil {
+						targets = make([]channel.Key, 0, len(e.Reads))
+					}
+					targets = append(targets, v1.Channel)
+				}
+				return targets
+			},
+			Locate: func(e *Server, t channel.Key) []string {
+				for i4, v5 := range e.Reads {
+					if v5.Channel == t {
+						return []string{"reads", strconv.Itoa(i4), "channel"}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Server, t channel.Key) {
+				e.Reads = slices.DeleteFunc(e.Reads, func(v2 Read) bool {
+					if v2.Channel == t {
+						return true
+					}
+					return false
+				})
+			},
+			Drop: func(e *Server, t channel.Key) {
+				e.Reads = slices.DeleteFunc(e.Reads, func(v6 Read) bool {
+					if v6.Channel == t {
+						return true
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Server,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i3 := range e.Reads {
+					if t, ok := to[e.Reads[i3].Channel]; ok {
+						e.Reads[i3].Channel = t
+					}
+				}
+				return nil
+			},
+		}),
+		writesChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Server, channel.Key]{
+			Name:     "writes.channel",
+			Table:    "channel",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Tag:      1, // direction read
+			Targets: func(e *Server) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Writes {
+					if targets == nil {
+						targets = make([]channel.Key, 0, len(e.Writes))
+					}
+					targets = append(targets, v1.Channel)
+				}
+				return targets
+			},
+			Locate: func(e *Server, t channel.Key) []string {
+				for i4, v5 := range e.Writes {
+					if v5.Channel == t {
+						return []string{"writes", strconv.Itoa(i4), "channel"}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Server, t channel.Key) {
+				e.Writes = slices.DeleteFunc(e.Writes, func(v2 Write) bool {
+					if v2.Channel == t {
+						return true
+					}
+					return false
+				})
+			},
+			Drop: func(e *Server, t channel.Key) {
+				e.Writes = slices.DeleteFunc(e.Writes, func(v6 Write) bool {
+					if v6.Channel == t {
+						return true
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Server,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i3 := range e.Writes {
+					if t, ok := to[e.Writes[i3].Channel]; ok {
+						e.Writes[i3].Channel = t
+					}
+				}
+				return nil
+			},
+		}),
+		unresolvedIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Server, channel.Key]{
+			Name:     "unresolved.index",
+			Table:    "channel",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *Server) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Unresolved {
+					switch v2 := v1.Variant.(type) {
+					case ReadUnresolved:
+						if targets == nil {
+							targets = make([]channel.Key, 0, len(e.Unresolved))
+						}
+						targets = append(targets, v2.Index)
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Server, t channel.Key) []string {
+				for i7, v8 := range e.Unresolved {
+					switch v9 := v8.Variant.(type) {
+					case ReadUnresolved:
+						if v9.Index == t {
+							return []string{"unresolved", strconv.Itoa(i7), "index"}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Server, t channel.Key) {
+				e.Unresolved = slices.DeleteFunc(e.Unresolved, func(v3 Unresolved) bool {
+					switch v4 := v3.Variant.(type) {
+					case ReadUnresolved:
+						if v4.Index == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Drop: func(e *Server, t channel.Key) {
+				e.Unresolved = slices.DeleteFunc(e.Unresolved, func(v10 Unresolved) bool {
+					switch v11 := v10.Variant.(type) {
+					case ReadUnresolved:
+						if v11.Index == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Server,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i5 := range e.Unresolved {
+					switch v6 := e.Unresolved[i5].Variant.(type) {
+					case ReadUnresolved:
+						if t, ok := to[v6.Index]; ok {
+							v6.Index = t
+						}
+						e.Unresolved[i5].Variant = v6
+					}
+				}
+				return nil
+			},
+		}),
+		unresolvedReadChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Server, channel.Key]{
+			Name:     "unresolved.read.channel",
+			Table:    "channel",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *Server) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Unresolved {
+					switch v2 := v1.Variant.(type) {
+					case ReadUnresolved:
+						if targets == nil {
+							targets = make([]channel.Key, 0, len(e.Unresolved))
+						}
+						targets = append(targets, v2.Channel)
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Server, t channel.Key) []string {
+				for i7, v8 := range e.Unresolved {
+					switch v9 := v8.Variant.(type) {
+					case ReadUnresolved:
+						if v9.Channel == t {
+							return []string{"unresolved", strconv.Itoa(i7), "channel"}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Server, t channel.Key) {
+				e.Unresolved = slices.DeleteFunc(e.Unresolved, func(v3 Unresolved) bool {
+					switch v4 := v3.Variant.(type) {
+					case ReadUnresolved:
+						if v4.Channel == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Drop: func(e *Server, t channel.Key) {
+				e.Unresolved = slices.DeleteFunc(e.Unresolved, func(v10 Unresolved) bool {
+					switch v11 := v10.Variant.(type) {
+					case ReadUnresolved:
+						if v11.Channel == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Server,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i5 := range e.Unresolved {
+					switch v6 := e.Unresolved[i5].Variant.(type) {
+					case ReadUnresolved:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Unresolved[i5].Variant = v6
+					}
+				}
+				return nil
+			},
+		}),
+		unresolvedWriteChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Server, channel.Key]{
+			Name:     "unresolved.write.channel",
+			Table:    "channel",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Tag:      1, // direction read
+			Targets: func(e *Server) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Unresolved {
+					switch v2 := v1.Variant.(type) {
+					case WriteUnresolved:
+						if targets == nil {
+							targets = make([]channel.Key, 0, len(e.Unresolved))
+						}
+						targets = append(targets, v2.Channel)
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Server, t channel.Key) []string {
+				for i7, v8 := range e.Unresolved {
+					switch v9 := v8.Variant.(type) {
+					case WriteUnresolved:
+						if v9.Channel == t {
+							return []string{"unresolved", strconv.Itoa(i7), "channel"}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Server, t channel.Key) {
+				e.Unresolved = slices.DeleteFunc(e.Unresolved, func(v3 Unresolved) bool {
+					switch v4 := v3.Variant.(type) {
+					case WriteUnresolved:
+						if v4.Channel == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Drop: func(e *Server, t channel.Key) {
+				e.Unresolved = slices.DeleteFunc(e.Unresolved, func(v10 Unresolved) bool {
+					switch v11 := v10.Variant.(type) {
+					case WriteUnresolved:
+						if v11.Channel == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Server,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i5 := range e.Unresolved {
+					switch v6 := e.Unresolved[i5].Variant.(type) {
+					case WriteUnresolved:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Unresolved[i5].Variant = v6
+					}
+				}
+				return nil
 			},
 		}),
 		search: gorp.NewSearchIndex[Key, Server](
@@ -71,6 +464,7 @@ func newIndexes() indexes {
 // via gorp.TableConfig.Indexes when opening the underlying table.
 func (i indexes) all() []gorp.Index[Key, Server] {
 	return []gorp.Index[Key, Server]{
+		i.name,
 		i.search,
 	}
 }
@@ -80,6 +474,12 @@ func (i indexes) all() []gorp.Index[Key, Server] {
 func (i indexes) references() []gorp.Reference[Key, Server] {
 	return []gorp.Reference[Key, Server]{
 		i.rack,
+		i.readsIndex,
+		i.readsChannel,
+		i.writesChannel,
+		i.unresolvedIndex,
+		i.unresolvedReadChannel,
+		i.unresolvedWriteChannel,
 	}
 }
 
@@ -88,6 +488,37 @@ func (i indexes) references() []gorp.Reference[Key, Server] {
 func MatchSearch(term string) Filter {
 	return func(r Retrieve) gorp.Filter[Key, Server] {
 		return r.indexes.search.Filter(term)
+	}
+}
+
+// Order is a sort that OrderBy applies. An OrderBy function builds one.
+type Order func(r Retrieve) gorp.OrderQuery[Key, Server]
+
+// OrderBy walks the servers in the order o defines.
+func (r Retrieve) OrderBy(o Order) Retrieve {
+	r.gorp = r.gorp.OrderBy(o(r))
+	return r
+}
+
+// OrderByName returns an Order by name in lower case, then in storage order.
+func OrderByName(dir gorp.Direction) Order {
+	return func(r Retrieve) gorp.OrderQuery[Key, Server] {
+		return r.indexes.name.Ordered(dir)
+	}
+}
+
+// OrderByNameAfter returns an Order like OrderByName that starts strictly past the
+// position of value and key.
+func OrderByNameAfter(
+	dir gorp.Direction,
+	value string,
+	key Key,
+) Order {
+	return func(r Retrieve) gorp.OrderQuery[Key, Server] {
+		return r.indexes.name.Ordered(dir).After(
+			compare.TextKey(string(value)),
+			key,
+		)
 	}
 }
 
@@ -156,11 +587,18 @@ func MatchRacks(vals ...rack.Key) Filter {
 // servers whose Name matches any of the
 // provided values.
 func MatchNames(vals ...string) Filter {
-	return func(Retrieve) gorp.Filter[Key, Server] {
+	return func(r Retrieve) gorp.Filter[Key, Server] {
+		keys := make([]string, len(vals))
+		for i, v := range vals {
+			keys[i] = compare.TextKey(string(v))
+		}
 		want := set.New(vals...)
-		return gorp.Match(func(_ gorp.Context, e *Server) (bool, error) {
-			return want.Contains(e.Name), nil
-		})
+		return gorp.And(
+			r.indexes.name.Filter(keys...),
+			gorp.Match(func(_ gorp.Context, e *Server) (bool, error) {
+				return want.Contains(e.Name), nil
+			}),
+		)
 	}
 }
 
@@ -191,10 +629,17 @@ func (r Retrieve) Entries(es *[]Server) Retrieve {
 // Limit sets the maximum number of servers to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
+	return r
+}
+
+// SkipMissingKeys makes Exec treat a key with no server as a
+// non-match instead of returning query.ErrNotFound.
+func (r Retrieve) SkipMissingKeys() Retrieve {
+	r.gorp = r.gorp.SkipMissingKeys()
 	return r
 }
 

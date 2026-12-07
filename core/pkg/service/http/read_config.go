@@ -15,32 +15,47 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/content"
 )
 
 // readResolver resolves read configs against the ICDs and channels they read.
 type readResolver struct {
-	icds     *icd.Service
-	channels icdv0.Channels
-	reads    read.Resolver
-	ins      alamos.Instrumentation
+	icds         *icd.Service
+	enumerations *enumeration.Service
+	channels     icdv0.Channels
+	reads        read.Resolver
+	ins          alamos.Instrumentation
 }
 
 // resolve moves the inline fields of cfg into a new ICD named name, then checks each
 // endpoint of cfg against its ICD and its channels, read through snap. It returns the
-// write that creates the ICD, or nil when cfg holds no inline fields.
+// write that creates the ICD and the enumerations of its fields, or nil when cfg holds
+// no inline fields.
 func (r readResolver) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	name string,
-	cfg *ReadConfig,
+	stored, cfg *ReadConfig,
 ) (func(context.Context, gorp.Tx) error, error) {
+	keep, err := config.Ratchet(
+		stored,
+		cfg,
+		func(c *ReadConfig, keep config.Keep) error {
+			return r.reads.Check(ctx, snap, readsOf(c), nil, nil, keep)
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
+	in := enumeration.NewPendingInterner()
 	ic, ok, err := v5.ResolveReadConfig(
-		ctx, snap, r.channels, name, cfg, v5.NoteLift(r.ins, cfg.Key),
+		ctx, snap, r.channels, name, cfg, in.Intern, v5.NoteLift(r.ins, cfg.Key),
 	)
 	if err != nil {
 		return nil, err
@@ -49,10 +64,15 @@ func (r readResolver) resolve(
 	if ok {
 		icds[ic.Key] = ic
 	}
-	if err = r.check(ctx, snap, cfg, icds); err != nil || !ok {
+	err = r.reads.Check(ctx, snap, readsOf(cfg), icds, in.Pending(), keep)
+	if err != nil || !ok {
 		return nil, err
 	}
 	return func(ctx context.Context, tx gorp.Tx) error {
+		err := r.enumerations.NewWriter(tx).CreateMany(ctx, in.Pending())
+		if err != nil {
+			return err
+		}
 		return r.icds.NewWriter(tx).Create(ctx, &ic)
 	}, nil
 }
@@ -68,25 +88,54 @@ func (r readResolver) hash(
 	return r.reads.Hash(ctx, snap, h, readsOf(cfg))
 }
 
-// check checks each enabled endpoint of cfg that names an ICD, in order, against that
-// ICD, from icds or else read through snap, and its channels.
-func (r readResolver) check(
+// checkReferences checks each enabled endpoint of cfg against its ICD and its channels,
+// read through snap, as resolve does for a config that lifts nothing. It also checks
+// that each message of the endpoint binds a field.
+func (r readResolver) checkReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg *ReadConfig,
-	icds map[icd.Key]icd.ICD,
 ) error {
 	reads := readsOf(cfg)
-	c, err := r.reads.NewChecker(ctx, snap, reads, icds)
-	if err != nil {
+	if err := r.reads.Check(ctx, snap, reads, nil, nil, nil); err != nil {
 		return err
 	}
-	for _, rd := range reads {
-		if err = c.Read(rd); err != nil {
-			return err
-		}
+	return r.reads.CheckBound(ctx, snap, reads)
+}
+
+// detachReferences removes from the endpoints of cfg each binding of a field that its
+// ICD, read through snap, no longer holds.
+func (r readResolver) detachReferences(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *ReadConfig,
+) (bool, error) {
+	return read.DetachEach(
+		ctx,
+		snap,
+		r.reads,
+		cfg.Endpoints,
+		func(ep ReadEndpoint) (icd.Key, []icd.ReadMessage, bool) {
+			if ep.ICD == nil {
+				return icd.Key{}, nil, false
+			}
+			return *ep.ICD, ep.Messages, true
+		},
+		func(ep ReadEndpoint, msgs []icd.ReadMessage) ReadEndpoint {
+			ep.Messages = msgs
+			return ep
+		},
+	)
+}
+
+// endpointName names an endpoint in an error as the task tree of the Console shows it:
+// "endpoint GET /a", or "new GET endpoint" for an empty path, which reads the base URL
+// of the device.
+func endpointName(method, path string) string {
+	if path == "" {
+		return "new " + method + " endpoint"
 	}
-	return nil
+	return "endpoint " + method + " " + path
 }
 
 // readsOf returns the read of each enabled endpoint of cfg that names an ICD.
@@ -96,6 +145,7 @@ func readsOf(cfg *ReadConfig) []read.Read {
 		if !ep.Disabled && ep.ICD != nil {
 			reads = append(reads, read.Read{
 				Path:     []string{"endpoints", strconv.Itoa(i)},
+				Name:     endpointName(string(ep.Method), ep.Path),
 				ICD:      *ep.ICD,
 				Messages: ep.Messages,
 			})

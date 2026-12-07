@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <optional>
 #include <random>
 #include <string>
 #include <vector>
@@ -20,7 +22,6 @@
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/codec/bits.h"
-#include "driver/codec/errors.h"
 
 namespace driver::codec {
 namespace {
@@ -85,67 +86,74 @@ struct Walker {
         }
     }
 };
+
+/// @brief returns an integer binary field of kind F and the given bit length.
+template<typename F>
+icd::BinaryField integer_field(const std::uint8_t length) {
+    F f;
+    f.bit_length = length;
+    return f;
 }
 
-/// @brief it should read a little-endian field that crosses a byte boundary.
-TEST(BitRange, ReadLittleEndianAcrossBytes) {
-    const auto r = ASSERT_NIL_P(BitRange::create(field(4, 12, false)));
-    const std::vector<std::uint8_t> payload = {0xB0, 0xCA};
-    EXPECT_EQ(r.read(payload.data()), 0xCAB);
-    EXPECT_EQ(r.end(), 2);
+icd::RawValue integer(const std::int64_t v) {
+    return icd::IntegerRawValue{.value = v};
 }
 
-/// @brief it should read a big-endian field from its most significant start bit into
-/// the next byte.
-TEST(BitRange, ReadBigEndianAcrossBytes) {
-    const auto r = ASSERT_NIL_P(BitRange::create(field(3, 12, true)));
-    const std::vector<std::uint8_t> payload = {0x0A, 0xBC};
-    EXPECT_EQ(r.read(payload.data()), 0xABC);
-    EXPECT_EQ(r.end(), 2);
+icd::RawValue unsigned_value(const std::uint64_t v) {
+    return icd::UnsignedRawValue{.value = v};
+}
 }
 
-/// @brief it should read a field as a two's complement integer of its bit length.
-TEST(BitRange, ReadSigned) {
-    const auto r = ASSERT_NIL_P(BitRange::create(field(0, 12, false)));
-    const std::vector<std::uint8_t> negative = {0xFF, 0x0F};
-    EXPECT_EQ(r.read_signed(negative.data()), -1);
-    const std::vector<std::uint8_t> positive = {0xFF, 0x07};
-    EXPECT_EQ(r.read_signed(positive.data()), 2047);
+/// @brief it should give the 64-bit two's complement bits of a value of either variant
+/// that its field holds.
+TEST(RawBits, GiveTwosComplementBits) {
+    using Signed = icd::IntegerBinaryField;
+    using Unsigned = icd::UnsignedBinaryField;
+    constexpr auto max = std::numeric_limits<std::uint64_t>::max();
+    EXPECT_EQ(raw_bits(integer_field<Signed>(8), integer(-1)), max);
+    EXPECT_EQ(
+        raw_bits(integer_field<Signed>(8), unsigned_value(127)),
+        std::uint64_t{127}
+    );
+    EXPECT_EQ(raw_bits(integer_field<Unsigned>(8), integer(255)), std::uint64_t{255});
+    EXPECT_EQ(
+        raw_bits(integer_field<Unsigned>(32), unsigned_value(std::uint64_t{1} << 31)),
+        std::uint64_t{1} << 31
+    );
+    EXPECT_EQ(raw_bits(integer_field<Unsigned>(64), unsigned_value(max)), max);
+    EXPECT_EQ(
+        raw_bits(
+            integer_field<Signed>(64),
+            integer(std::numeric_limits<std::int64_t>::min())
+        ),
+        std::uint64_t{1} << 63
+    );
 }
 
-/// @brief it should write a 64-bit field across nine bytes and keep the bits next to
-/// it.
-TEST(BitRange, Write64BitsAcrossNineBytes) {
-    const auto r = ASSERT_NIL_P(BitRange::create(field(4, 64, false)));
-    std::vector<std::uint8_t> payload(9, 0xFF);
-    r.write(payload.data(), 0xFEDCBA9876543210);
-    EXPECT_EQ(r.read(payload.data()), 0xFEDCBA9876543210);
-    EXPECT_EQ(r.end(), 9);
-    EXPECT_EQ(payload[0] & 0x0F, 0x0F);
-    EXPECT_EQ(payload[8] & 0xF0, 0xF0);
+/// @brief it should give nothing for a value that its field cannot hold.
+TEST(RawBits, RefuseValueFieldCannotHold) {
+    using Signed = icd::IntegerBinaryField;
+    using Unsigned = icd::UnsignedBinaryField;
+    EXPECT_EQ(raw_bits(integer_field<Unsigned>(8), unsigned_value(256)), std::nullopt);
+    EXPECT_EQ(raw_bits(integer_field<Unsigned>(8), integer(-1)), std::nullopt);
+    EXPECT_EQ(raw_bits(integer_field<Signed>(8), integer(-129)), std::nullopt);
+    EXPECT_EQ(raw_bits(integer_field<Signed>(8), unsigned_value(128)), std::nullopt);
+    EXPECT_EQ(
+        raw_bits(integer_field<Signed>(64), unsigned_value(std::uint64_t{1} << 63)),
+        std::nullopt
+    );
 }
 
-/// @brief it should reject a bit length of zero.
-TEST(BitRange, RejectZeroLength) {
-    const auto [r, err] = BitRange::create(field(0, 0, false));
-    ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
-    EXPECT_EQ(err.data, "bit length must be from 1 to 64, got 0");
-}
-
-/// @brief it should reject a bit length over 64.
-TEST(BitRange, RejectLengthOver64) {
-    const auto [r, err] = BitRange::create(field(0, 65, false));
-    ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
-    EXPECT_EQ(err.data, "bit length must be from 1 to 64, got 65");
-}
-
-/// @brief it should reject an unknown byte order.
-TEST(BitRange, RejectUnknownByteOrder) {
-    auto f = field(0, 8, false);
-    f.byte_order = "middle_endian";
-    const auto [r, err] = BitRange::create(f);
-    ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
-    EXPECT_EQ(err.data, "unknown byte order middle_endian");
+/// @brief it should give a value of either variant in decimal.
+TEST(RawValue, ToStringInDecimal) {
+    EXPECT_EQ(
+        to_string(integer(std::numeric_limits<std::int64_t>::min())),
+        "-9223372036854775808"
+    );
+    EXPECT_EQ(
+        to_string(unsigned_value(std::numeric_limits<std::uint64_t>::max())),
+        "18446744073709551615"
+    );
 }
 
 /// @brief it should read and write the same bits as a walk of the DBC rules, for any
@@ -164,7 +172,7 @@ TEST(BitRange, MatchDBCWalk) {
             "start " + std::to_string(start) + ", length " + std::to_string(length) +
             (big ? ", big-endian" : ", little-endian")
         );
-        const auto r = ASSERT_NIL_P(BitRange::create(field(start, length, big)));
+        const auto r = BitRange::create(field(start, length, big));
         ASSERT_EQ(r.end(), ref.end());
         std::vector<std::uint8_t> payload(size);
         for (auto &b: payload)

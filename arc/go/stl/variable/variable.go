@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package variable creates the runtime nodes that hold the values of Arc variables and
+// stateful variables.
 package variable
 
 import (
@@ -52,6 +54,16 @@ func stampNow(ts *telem.Series, now telem.TimeStamp) {
 	ts.SetValueAt(0, now)
 }
 
+// stampEach overwrites ts with a distinct stamp for each of n samples, reserved
+// from the cycle, reusing its buffer.
+func stampEach(ts *telem.Series, n int, ctx node.Context) {
+	first := ctx.ReserveStamps(n)
+	*ts = ts.Resized(int64(n))
+	for i := range n {
+		ts.SetValueAt(i, first+telem.TimeStamp(i))
+	}
+}
+
 // register holds what its variable is mapped to: a value, a channel key, or a
 // derivation index. Writes are last-wins. f0 holds the initial value, edge-fed for a
 // computed `$=`.
@@ -84,7 +96,7 @@ func (v *register) Next(ctx node.Context) {
 	// them.
 	out := v.Output(0)
 	*out = out.CopiedFrom(data)
-	stampNow(v.OutputTime(0), ctx.Now)
+	stampEach(v.OutputTime(0), int(out.Len()), ctx)
 	v.Emit(ctx, 0)
 }
 
@@ -115,6 +127,6 @@ func (v *exprRead) Next(ctx node.Context) {
 	}
 	out := v.Output(0)
 	*out = out.CopiedFrom(data)
-	stampNow(v.OutputTime(0), ctx.Now)
+	stampEach(v.OutputTime(0), int(out.Len()), ctx)
 	v.Emit(ctx, 0)
 }

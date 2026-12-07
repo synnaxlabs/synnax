@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { color, direction, location, type text } from "@synnaxlabs/x";
-import clsx, { type ClassValue } from "clsx";
 import type { CSSProperties } from "react";
 
 import { newBEM } from "@/css/bem";
@@ -40,8 +39,35 @@ export const {
   variable,
 } = newBEM(PROPERTY_PREFIX);
 
-/** Joins class values into a single class name, dropping the falsy ones. */
-export const cls = (...classes: ClassValue[]): string => clsx(...classes);
+type ClassValue =
+  | string
+  | number
+  | bigint
+  | boolean
+  | null
+  | undefined
+  | ClassValue[]
+  | Record<string, unknown>;
+
+const appendClasses = (out: string[], value: ClassValue): void => {
+  if (!value || value === true) return;
+  if (Array.isArray(value)) value.forEach((v) => appendClasses(out, v));
+  else if (typeof value === "object")
+    Object.entries(value).forEach(([name, on]) => {
+      if (on) out.push(name);
+    });
+  else out.push(value.toString());
+};
+
+/**
+ * Joins class values into a single class name, dropping the falsy ones. An array joins
+ * its items, and an object adds each key whose value is truthy.
+ */
+export const cls = (...classes: ClassValue[]): string => {
+  const out: string[] = [];
+  appendClasses(out, classes);
+  return out.join(" ");
+};
 
 export const visible = (visible: boolean): string => M(visible ? "visible" : "hidden");
 

@@ -168,7 +168,7 @@ class Loop:
         self._restart()
         return self
 
-    def __exit__(self, exc_type: object, exc_val: object, exc_tb: object) -> None:
+    def __exit__(self, *_: object) -> None:
         pass
 
     def __iter__(self) -> Loop:

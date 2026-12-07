@@ -39,7 +39,7 @@ export interface TickSegment {
   /** The decimal positions across the axis that the segment fills. */
   position: bounds.Bounds;
   /** Takes a decimal position across the axis and returns the value there. */
-  decimalToDataScale: scale.Scale;
+  decimalToDataScale: scale.Transform;
 }
 
 export interface TickFactory {
@@ -60,7 +60,7 @@ type ParsedTickFactoryProps = z.infer<typeof tickFactoryProps>;
 
 export interface TickFactoryRenderParams {
   /** Scale takes a value in decimal space and returns the corresponding data value. */
-  decimalToDataScale: scale.Scale;
+  decimalToDataScale: scale.Transform;
   /** Size is the length of the axis in pixels. */
   size: number;
   /**
@@ -183,7 +183,7 @@ class TimeTickFactory implements TickFactory {
     const ms = date.getMilliseconds();
     if (date.getSeconds() !== 0 || ms !== 0)
       return `${date.getSeconds()}${ms !== 0 ? `.${fraction(ms)}` : ""}s`;
-    // If we're on the minute, show the hour and minute in military time
+    // A tick on the minute shows the hour and minute in military time.
     if (date.getHours() !== 0 || date.getMinutes() !== 0) return hourMinute(date);
     // Midnight ticks label the finest calendar unit that changed instead.
     const month = MONTH_FORMAT.format(date);

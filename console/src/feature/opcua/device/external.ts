@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export * from "@/feature/opcua/device/bindings";
 export * from "@/feature/opcua/device/Browser";
 export * from "@/feature/opcua/device/commands";
 export * from "@/feature/opcua/device/haul";

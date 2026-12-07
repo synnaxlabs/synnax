@@ -236,21 +236,19 @@ class ErrorBoundary extends Component<
   }
 }
 
+/** A leaf that only registers itself with the initial state `{ x: 0 }`. */
+const MinimalLeaf = (): null => {
+  Aether.use({ type: ExampleLeaf.TYPE, schema: exampleProps, initialState: { x: 0 } });
+  return null;
+};
+
 describe("Aether Main", () => {
   describe("leaf", () => {
     it("should set the initial state correctly", async () => {
       const [Provider, root] = await newProvider();
-      const ExampleLeafC = () => {
-        Aether.use({
-          type: ExampleLeaf.TYPE,
-          schema: exampleProps,
-          initialState: { x: 0 },
-        });
-        return null;
-      };
       render(
         <Provider>
-          <ExampleLeafC />
+          <MinimalLeaf />
         </Provider>,
       );
       await waitFor(() => expect(root.children.length).toBe(1));
@@ -285,17 +283,9 @@ describe("Aether Main", () => {
     });
     it("should trigger afterDelete on unmount", async () => {
       const [Provider, root] = await newProvider();
-      const ExampleLeafC = () => {
-        Aether.use({
-          type: ExampleLeaf.TYPE,
-          schema: exampleProps,
-          initialState: { x: 0 },
-        });
-        return null;
-      };
       const { unmount } = render(
         <Provider>
-          <ExampleLeafC />
+          <MinimalLeaf />
         </Provider>,
       );
       await waitFor(() => expect(root.children.length).toBe(1));
@@ -1810,20 +1800,12 @@ describe("Aether Main", () => {
         if (!resolved) throw gate;
         return null;
       };
-      const Leaf = () => {
-        Aether.use({
-          type: ExampleLeaf.TYPE,
-          schema: exampleProps,
-          initialState: { x: 0 },
-        });
-        return null;
-      };
       render(
         <Provider>
           <Suspense fallback={null}>
-            <Leaf />
-            <Leaf />
-            <Leaf />
+            <MinimalLeaf />
+            <MinimalLeaf />
+            <MinimalLeaf />
             <Suspender />
           </Suspense>
         </Provider>,
@@ -1867,21 +1849,13 @@ describe("Aether Main", () => {
         },
         handle: (handler) => mainSide.handle(handler),
       };
-      const Leaf = () => {
-        Aether.use({
-          type: ExampleLeaf.TYPE,
-          schema: exampleProps,
-          initialState: { x: 0 },
-        });
-        return null;
-      };
       render(
         <Aether.Provider worker={counted}>
-          <Leaf />
-          <Leaf />
-          <Leaf />
-          <Leaf />
-          <Leaf />
+          <MinimalLeaf />
+          <MinimalLeaf />
+          <MinimalLeaf />
+          <MinimalLeaf />
+          <MinimalLeaf />
         </Aether.Provider>,
       );
       await waitFor(() => expect(root.children.length).toBe(5));
@@ -1901,14 +1875,6 @@ describe("Aether Main", () => {
         },
         handle: (handler) => mainSide.handle(handler),
       };
-      const Leaf = () => {
-        Aether.use({
-          type: ExampleLeaf.TYPE,
-          schema: exampleProps,
-          initialState: { x: 0 },
-        });
-        return null;
-      };
       const Nested = () => {
         const [{ path }] = Aether.use({
           type: ExampleComposite.TYPE,
@@ -1917,7 +1883,7 @@ describe("Aether Main", () => {
         });
         return (
           <Aether.Composite path={path}>
-            <Leaf />
+            <MinimalLeaf />
           </Aether.Composite>
         );
       };

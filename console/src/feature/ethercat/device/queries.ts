@@ -8,120 +8,39 @@
 // included in the file licenses/APL.txt.
 
 import {
-  device,
-  type ethercat,
+  ethercat,
   type rack,
   status,
   type Synnax,
   type task,
 } from "@synnaxlabs/client";
-import { Device, Flux, Task } from "@synnaxlabs/pluto";
-import { array, deep, primitive, TimeSpan, unique, verbs } from "@synnaxlabs/x";
+import { Flux, Task } from "@synnaxlabs/pluto";
+import { array, strings, TimeSpan, unique, verbs } from "@synnaxlabs/x";
 
+import { findClash, retrieveHolders } from "@/feature/ethercat/device/identifier";
 import { canReplace } from "@/feature/ethercat/device/replace";
-import {
-  MAKE,
-  SLAVE_MODEL,
-  SLAVE_SCHEMAS,
-  type SlaveDevice,
-  type SlaveOnRack,
-  toSlaveOnRack,
-} from "@/feature/ethercat/device/types";
-import { devicesOf, READ_TYPE, SCAN_TYPE, WRITE_TYPE } from "@/feature/ethercat/types";
+import { isConfigured, MAKE } from "@/feature/ethercat/device/types";
+import { useRetrieveMultiple } from "@/feature/ethercat/slave/queries";
+import { READ_TYPE, SCAN_TYPE, slavesOf, WRITE_TYPE } from "@/feature/ethercat/types";
+import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
-
-export const { useResult: useResultSlave } = Device.createRetrieve(SLAVE_SCHEMAS);
-
-const {
-  use: useSlaves,
-  useResult: useResultSlaves,
-  createResultSelector,
-} = Device.createRetrieveMultiple(SLAVE_SCHEMAS);
-
-/** The query for the slaves the keys name, with its state. */
-export const useResultSlavesByKeys = (keys: device.Key[]): Flux.Result<SlaveDevice[]> =>
-  useResultSlaves(keys.length === 0 ? null : { where: { key: { in: keys } } });
-
-/** The slaves the keys name, or undefined until they resolve or on failure. */
-export const useSlavesByKeys = (keys: device.Key[]): SlaveDevice[] | undefined =>
-  useResultSlavesByKeys(keys).data;
-
-// A status heartbeat changes no slave unless it connects or disconnects.
-const useResultSlavesOnRack = createResultSelector(
-  (slaves) => slaves.map(toSlaveOnRack),
-  deep.equal,
-);
-
-/**
- * The slaves on the rack, or undefined until they resolve, on failure, or without a
- * rack.
- */
-export const useSlavesOnRack = (rack: number | undefined): SlaveOnRack[] | undefined =>
-  useResultSlavesOnRack(
-    rack == null
-      ? null
-      : {
-          where: { make: { eq: MAKE }, model: { eq: SLAVE_MODEL }, rack: { eq: rack } },
-          includeStatus: true,
-        },
-  ).data;
-
-/** Every slave, or undefined until they resolve or on failure. */
-export const useEverySlave = (): SlaveOnRack[] | undefined =>
-  useResultSlavesOnRack({
-    where: { make: { eq: MAKE }, model: { eq: SLAVE_MODEL } },
-    includeStatus: true,
-  }).data;
-
-export interface EnabledState {
-  allEnabled: boolean;
-  allDisabled: boolean;
-}
-
-export interface EnabledStateParams {
-  keys: device.Key[];
-}
-
-export const useEnabledState = ({ keys }: EnabledStateParams): EnabledState => {
-  const slaves = useSlaves({ where: { key: { in: keys } } });
-  const disabledCount = slaves.filter((d) => !d.properties?.enabled).length;
-  return {
-    allDisabled: disabledCount === slaves.length,
-    allEnabled: disabledCount === 0,
-  };
-};
-
-export const useCommonNetwork = (
-  channels: (ethercat.ReadChannel | ethercat.WriteChannel)[],
-) => {
-  const keys = channels.map((ch) => ch.device).filter((c) => c != null);
-  const firstDeviceKey = keys.length > 0 ? keys[0] : "";
-  const { data: slave } = useResultSlave(
-    primitive.isZero(firstDeviceKey) ? null : { key: firstDeviceKey },
-  );
-  return slave?.properties?.network ?? "";
-};
+import { identifierZ } from "@/platform/device/types";
 
 export interface ToggleEnabledParams {
-  keys: device.Key | device.Key[];
-  enabled?: boolean;
+  keys: ethercat.slave.Key | ethercat.slave.Key[];
+  enabled: boolean;
 }
 
 export const { useUpdate: useToggleEnabled } = Flux.createUpdate<ToggleEnabledParams>({
   name: "toggle enabled",
   verbs: verbs.UPDATE,
   update: async ({ data, client }) => {
-    const keys = array.toArray(data.keys);
-    let { enabled } = data;
-    if (enabled == null) {
-      const first = await client.devices.retrieve({
-        key: keys[0],
-        schemas: SLAVE_SCHEMAS,
-      });
-      enabled = !first.properties.enabled;
-    }
-    const set = device.set({ path: ["properties", "enabled"], value: enabled });
-    await Promise.all(keys.map(async (key) => await client.devices.dispatch(key, set)));
+    const set = ethercat.slave.set({ path: ["disabled"], value: !data.enabled });
+    await Promise.all(
+      array
+        .toArray(data.keys)
+        .map(async (key) => await client.ethercat.slaves.dispatch(key, set)),
+    );
     return data;
   },
 });
@@ -136,7 +55,7 @@ const SWITCH: verbs.Verbs = {
 };
 
 export interface SetStandaloneParams {
-  slave: SlaveDevice;
+  slave: ethercat.slave.Slave;
 }
 
 export interface SetStandaloneResult extends SetStandaloneParams {
@@ -161,38 +80,33 @@ const startTasks = async (tasks: task.Task[]): Promise<void> => {
 const isRunning = (t: task.Task): boolean =>
   (t.type === READ_TYPE || t.type === WRITE_TYPE) && t.status?.details.running === true;
 
-/** @returns the tasks with a channel on a slave of the network. */
-const onNetwork = (
+/** @returns the tasks with a channel on a slave of the master. */
+const onMaster = (
   tasks: task.Task[],
-  slaves: SlaveDevice[],
-  network: string,
+  slaves: ethercat.slave.Slave[],
+  master: ethercat.master.Key,
 ): task.Task[] => {
-  const keys = new Set(
-    slaves.filter((s) => s.properties.network === network).map((s) => s.key),
-  );
-  return tasks.filter((t) => devicesOf(t.config).some((k) => keys.has(k)));
+  const keys = new Set(slaves.filter((s) => s.master === master).map((s) => s.key));
+  return tasks.filter((t) => slavesOf(t.config).some((k) => keys.has(k)));
 };
 
 /**
- * Stops each EtherCAT read and write task that runs on the network of the rack. When a
+ * Stops each EtherCAT read and write task that runs on the bus of the master. When a
  * stop fails, starts the tasks again.
  * @returns the stopped tasks.
  * @throws {Error} if a task fails to stop.
  */
-const stopTasksOnNetwork = async (
+const stopTasksOnMaster = async (
   client: Synnax,
   rack: rack.Key,
-  network: string,
+  master: ethercat.master.Key,
 ): Promise<task.Task[]> => {
   const running = (await client.tasks.retrieve({ rack, includeStatus: true })).filter(
     isRunning,
   );
-  const keys = unique.unique(running.flatMap((t) => devicesOf(t.config)));
-  const slaves =
-    keys.length === 0
-      ? []
-      : await client.devices.retrieve({ key: keys, schemas: SLAVE_SCHEMAS });
-  const tasks = onNetwork(running, slaves, network);
+  const keys = unique.unique(running.flatMap((t) => slavesOf(t.config)));
+  const slaves = keys.length === 0 ? [] : await client.ethercat.slaves.retrieve(keys);
+  const tasks = onMaster(running, slaves, master);
   let stopped = false;
   try {
     await Promise.all(
@@ -208,19 +122,21 @@ const stopTasksOnNetwork = async (
   return tasks;
 };
 
-/** The EtherCAT read and write tasks that run on the network of the rack, kept live. */
-export const useRunningOnNetwork = (
+/** The EtherCAT read and write tasks that run on the bus of the master, kept live. */
+export const useRunningOnMaster = (
   rackKey: rack.Key,
-  network: string,
+  master: ethercat.master.Key,
 ): task.Task[] => {
   const tasks =
     Task.useResultMultiple({
       where: { rack: { eq: rackKey }, type: { in: [READ_TYPE, WRITE_TYPE] } },
     }).data ?? [];
   const running = tasks.filter(isRunning);
+  const keys = unique.unique(running.flatMap((t) => slavesOf(t.config)));
   const slaves =
-    useSlavesByKeys(unique.unique(running.flatMap((t) => devicesOf(t.config)))) ?? [];
-  return onNetwork(running, slaves, network);
+    useRetrieveMultiple(keys.length === 0 ? null : { where: { key: { in: keys } } })
+      .data ?? [];
+  return onMaster(running, slaves, master);
 };
 
 const RESTART: verbs.Verbs = {
@@ -231,12 +147,12 @@ const RESTART: verbs.Verbs = {
 
 export interface RestartTasksParams {
   rack: rack.Key;
-  network: string;
+  master: ethercat.master.Key;
 }
 
 /**
- * Stops each EtherCAT read and write task that runs on the network of the rack, then
- * starts the tasks again, so that the network starts with the saved settings of its
+ * Stops each EtherCAT read and write task that runs on the bus of the master, then
+ * starts the tasks again, so that the bus starts with the saved settings of its
  * slaves. A task that fails to start shows its own error.
  * @throws {Error} if a task fails to stop, after the tasks start again.
  */
@@ -244,13 +160,13 @@ export const { useUpdate: useRestartTasks } = Flux.createUpdate<RestartTasksPara
   name: "tasks",
   verbs: RESTART,
   update: async ({ client, data }) => {
-    await startTasks(await stopTasksOnNetwork(client, data.rack, data.network));
+    await startTasks(await stopTasksOnMaster(client, data.rack, data.master));
     return data;
   },
 });
 
 /**
- * Stops each EtherCAT task that runs on the network of the slave, then switches the
+ * Stops each EtherCAT task that runs on the bus of the slave, then switches the
  * slave to Synnax only. When a stop fails or the Driver refuses the switch, starts the
  * tasks again. Else the tasks stay stopped, and the answer tells the user to start
  * them.
@@ -262,9 +178,9 @@ export const { useUpdate: useSetStandalone } = Flux.createUpdate<
   name: "EtherCAT module",
   verbs: SWITCH,
   update: async ({ client, data }) => {
-    const { rack, key } = data.slave;
+    const { rack, key, master } = data.slave;
     const scanTask = await client.tasks.retrieve({ type: SCAN_TYPE, rack, one: true });
-    const tasks = await stopTasksOnNetwork(client, rack, data.slave.properties.network);
+    const tasks = await stopTasksOnMaster(client, rack, master);
     const res = await scanTask
       .executeCommandSync({
         type: SET_STANDALONE_COMMAND,
@@ -282,8 +198,8 @@ export const { useUpdate: useSetStandalone } = Flux.createUpdate<
       await startTasks(tasks);
       throw status.toError(res);
     }
-    // The scan task writes the properties and status of each device at a scan. It also
-    // scans every 5 s, so a failed scan command only delays them.
+    // The scan task writes each slave and its status at a scan. It also scans every
+    // 5 s, so a failed scan command only delays them.
     await scanTask
       .executeCommand({ type: PlatformDevice.SCAN_COMMAND })
       .catch(() => undefined);
@@ -330,14 +246,14 @@ export const { useUpdate: useDisableFilter } = Flux.createUpdate<
 
 export interface ReplaceParams {
   /** The disconnected slave that keeps its key, name, settings, and tasks. */
-  old: device.Key;
+  old: ethercat.slave.Key;
   /** The new slave whose module the old slave takes. The replace deletes it. */
-  slave: device.Key;
+  slave: ethercat.slave.Key;
 }
 
 export interface ReplaceResult {
   /** The old slave as the replace found it. */
-  old: SlaveDevice;
+  old: ethercat.slave.Slave;
   /** The EtherCAT tasks that the replace stopped. They stay stopped. */
   stopped: task.Task[];
 }
@@ -349,12 +265,12 @@ const REPLACE: verbs.Verbs = {
 };
 
 /**
- * Gives the old slave the serial number, network, and position of the new slave, so
- * the next scan finds the module as the old slave. Then deletes the new slave. Stops
- * each EtherCAT task that runs on the network first, and leaves the tasks stopped.
+ * Gives the old slave the serial number, master, and slot of the new slave, so the next
+ * scan finds the module as the old slave. Then deletes the new slave. Stops each
+ * EtherCAT task that runs on the bus first, and leaves the tasks stopped.
  * @throws {Error} if the new slave can no longer replace the old slave, a task fails to
- * stop, or the write to the old slave fails. The slaves then stay as they are, and the
- * stopped tasks start again.
+ * stop, or a write fails. The slaves then stay as they are, and the stopped tasks start
+ * again.
  * @throws {Error} if the delete of the new slave fails. The error tells the user to
  * delete the new slave and start the stopped tasks.
  */
@@ -368,38 +284,52 @@ export const { useUpdate: useReplace } = Flux.createUpdate<
     const [old, slave] = await Promise.all(
       [data.old, data.slave].map(
         async (key) =>
-          await client.devices.retrieve({
-            key,
-            schemas: SLAVE_SCHEMAS,
-            includeStatus: true,
-          }),
+          await client.ethercat.slaves.retrieve({ key, includeStatus: true }),
       ),
     );
-    if (!canReplace(toSlaveOnRack(old), toSlaveOnRack(slave)))
+    if (!canReplace(old, slave))
       throw new Error(`${slave.name} can no longer take the place of ${old.name}.`);
-    const stopped = await stopTasksOnNetwork(client, old.rack, old.properties.network);
-    // A scan between the two writes would make the new slave again if the delete went
-    // first.
+    const stopped = await stopTasksOnMaster(client, old.rack, old.master);
+    const master = await client.ethercat.masters.retrieve({ key: slave.master });
+    // A scan between the writes and the delete would make the new slave again if the
+    // delete went first.
     let moved = false;
     try {
-      await client.devices.dispatch(old.key, [
-        device.set({ path: ["properties", "serial"], value: slave.properties.serial }),
-        device.set({
-          path: ["properties", "network"],
-          value: slave.properties.network,
-        }),
-        device.set({
-          path: ["properties", "position"],
-          value: slave.properties.position,
-        }),
-        // The Driver stores this key in snake case. The switch was of the old module.
-        device.remove({ path: ["properties"], key: "switched_at" }),
+      await client.ethercat.slaves.dispatch(old.key, [
+        ethercat.slave.set({ path: ["serial"], value: slave.serial }),
+        ethercat.slave.set({ path: ["master"], value: slave.master }),
+        // The switch was of the old module.
+        ethercat.slave.remove({ path: [], key: "switched_at" }),
       ]);
-      moved = true;
+      try {
+        await client.ethercat.masters.dispatch(
+          master.key,
+          ethercat.master.set({
+            path: ["slaves"],
+            value: master.slaves.map((k) => (k === slave.key ? old.key : k)),
+          }),
+        );
+        moved = true;
+      } finally {
+        // Put the old slave back, so a failed move changes neither slave.
+        if (!moved)
+          await client.ethercat.slaves.dispatch(old.key, [
+            ethercat.slave.set({ path: ["serial"], value: old.serial }),
+            ethercat.slave.set({ path: ["master"], value: old.master }),
+            ...(old.switchedAt == null
+              ? []
+              : [
+                  ethercat.slave.set({
+                    path: ["switched_at"],
+                    value: old.switchedAt,
+                  }),
+                ]),
+          ]);
+      }
     } finally {
       if (!moved) await startTasks(stopped);
     }
-    await client.devices.delete(slave.key).catch((e: unknown) => {
+    await client.ethercat.slaves.delete(slave.key).catch((e: unknown) => {
       const then = stopped.length === 0 ? "" : " Then start your tasks again.";
       throw new Error(
         `Failed to delete ${slave.name} after the move. Delete it yourself.${then}`,
@@ -409,3 +339,59 @@ export const { useUpdate: useReplace } = Flux.createUpdate<
     return { old, stopped };
   },
 });
+
+export interface ConfigureManyParams {
+  keys: ethercat.slave.Key[];
+}
+
+interface ConfigureManyUpdateParams extends ConfigureManyParams {
+  capture: Analytics.Sink["capture"];
+}
+
+const { useUpdate: useConfigureManyUpdate } =
+  Flux.createUpdate<ConfigureManyUpdateParams>({
+    name: "EtherCAT slaves",
+    verbs: verbs.UPDATE,
+    update: async ({ client, data }) => {
+      for (const key of data.keys) {
+        const slave = await client.ethercat.slaves.retrieve({ key });
+        if (isConfigured(slave)) continue;
+        // A fresh read sees the identifiers that earlier slaves of the loop took.
+        const holders = await retrieveHolders(client);
+        let identifier: string | undefined;
+        for (const idea of strings.createShortIdentifiers(slave.name)) {
+          for (let n = 1; identifier == null; n++) {
+            const candidate = n === 1 ? idea : `${idea}_${n}`;
+            if (!identifierZ.safeParse(candidate).success) break;
+            if (findClash({ key, identifier: candidate }, holders) == null)
+              identifier = candidate;
+          }
+          if (identifier != null) break;
+        }
+        if (identifier == null)
+          throw new Error(
+            `Synnax cannot suggest a free identifier for ${slave.name}. Configure the ` +
+              "module by hand.",
+          );
+        await client.ethercat.slaves.dispatch(
+          key,
+          ethercat.slave.set({ path: ["identifier"], value: identifier }),
+        );
+        data.capture("device_configured", { make: MAKE });
+      }
+      return data;
+    },
+  });
+
+/**
+ * Gives each slave that is not configured the first identifier from its name that no
+ * other device or slave holds, such as `iol` or `iol_2`.
+ */
+export const useConfigureMany = () => {
+  const { capture } = Analytics.use();
+  const { updateAsync } = useConfigureManyUpdate();
+  return {
+    updateAsync: async (params: ConfigureManyParams) =>
+      await updateAsync({ ...params, capture }),
+  };
+};

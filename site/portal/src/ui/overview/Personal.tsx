@@ -140,7 +140,7 @@ const Recent = ({ machines, devices, now }: RecentProps): ReactElement => {
               {clock.date(a.lastSeen)}
             </Text.Text>
             <Flex.Box justify="end">
-              <Devices.LogOutDialog activation={a} />
+              <Devices.LogoutDialog activation={a} />
             </Flex.Box>
           </Row>
         ))}

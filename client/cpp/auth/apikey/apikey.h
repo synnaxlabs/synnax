@@ -48,6 +48,7 @@ inline std::pair<APIKey, x::errors::Error> from_pb(const grpc::auth::APIKey &pb)
             .subject = subject_from_pb(pb.subject()),
             .name = pb.name(),
             .created = x::telem::TimeStamp(pb.created()),
+            .expires = x::telem::TimeStamp(pb.expires()),
         },
         x::errors::NIL,
     };
@@ -78,12 +79,18 @@ public:
         delete_client(std::move(delete_client)) {}
 
     /// @brief creates an API key for the subject, or for the caller when the subject
-    /// is empty.
-    [[nodiscard]] std::pair<New, x::errors::Error>
-    create(const std::string &name, const resource::ID &subject = {}) const {
+    /// is empty. The key never expires when expires is TIME_STAMP_MAX, the default.
+    /// Returns a validation error when the name is empty or expires is not in the
+    /// future.
+    [[nodiscard]] std::pair<New, x::errors::Error> create(
+        const std::string &name,
+        const resource::ID &subject = {},
+        const x::telem::TimeStamp &expires = x::telem::TIME_STAMP_MAX
+    ) const {
         grpc::auth::APIKeyCreateRequest req;
         req.set_name(name);
         if (!subject.is_zero()) subject_to_pb(subject, req.mutable_subject());
+        req.set_expires(expires.nanoseconds());
         auto [res, err] = this->create_client->send("/auth/api-key/create", req);
         if (err) return {{}, err};
         auto [key, key_err] = from_pb(res.key());

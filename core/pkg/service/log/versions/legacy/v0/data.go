@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the frozen wire format for Console log state at version 0.
+// Migrations read it to upgrade stored and imported logs.
 package v0
 
 import (

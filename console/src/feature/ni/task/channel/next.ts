@@ -51,8 +51,10 @@ export interface Placement {
 const template = <C extends Task.Channel>(channels: C[], zero: C, copy?: string): C =>
   deep.copy(Task.channelToCopy(channels, copy) ?? zero);
 
-const hardwareOf = (devices: Device.Device[], key: string): ni.Hardware | undefined =>
-  devices.find((d) => d.key === key)?.properties.hardware;
+const hardwareOf = (
+  devices: Device.View[],
+  key: string | undefined,
+): ni.device.Hardware | undefined => devices.find((d) => d.key === key)?.hardware;
 
 /**
  * Creates an analog input channel. Without a port, it takes the lowest port on its
@@ -63,7 +65,7 @@ const hardwareOf = (devices: Device.Device[], key: string): ni.Hardware | undefi
 export const createNextAI = (
   channels: AIChannel[],
   { copy, device, port }: Placement = {},
-  devices: Device.Device[] = [],
+  devices: Device.View[] = [],
 ): AIChannel => {
   const source = Task.channelToCopy(channels, copy);
   const next: AIChannel = {
@@ -73,12 +75,10 @@ export const createNextAI = (
   };
   if (device != null) next.device = device;
   const hardware = hardwareOf(devices, next.device);
-  const sameDevice = source?.device === next.device;
-  if (next.type === "ai_voltage" && next.customScale.type === "none" && !sameDevice) {
-    const { lower, upper } = defaultAIVoltageRange(hardware);
-    next.minVal = lower;
-    next.maxVal = upper;
-  }
+  const sameDevice = source != null && source.device === next.device;
+  if (next.type === "ai_voltage" && next.customScale.type === "none" && !sameDevice)
+    next.range = defaultAIVoltageRange(hardware);
+
   if (!("port" in next)) return next;
   if (port != null) return { ...next, port };
   const own = channels.filter((c) => c.device === next.device);
@@ -90,22 +90,27 @@ export const createNextAI = (
   return { ...next, port: free };
 };
 
-/** Creates an analog output channel on the lowest free port, or on the given one. */
+/**
+ * Creates an analog output channel on the lowest free port of its device, or on the
+ * given one.
+ */
 export const createNextAO = (
   channels: AOChannel[],
-  { copy, port }: Omit<Placement, "device"> = {},
-  device?: Device.Device,
+  { copy, device, port }: Placement = {},
+  devices: Device.View[] = [],
 ): AOChannel => {
-  const hardware = device?.properties.hardware;
   const base = template(channels, createAOChannel(), copy);
   const next: AOChannel = isGenerated(base)
     ? { ...base, key: id.create() }
     : { ...base, key: id.create(), ...Task.WRITE_CHANNEL_OVERRIDE };
+  if (device != null) next.device = device;
+  const hardware = hardwareOf(devices, next.device);
+  const own = channels.filter((c) => c.device === next.device);
   next.port =
     port ??
     lowestFreePort(
       hardware == null ? null : ANALOG_OUTPUT.ports(hardware),
-      claimsOf(ANALOG_OUTPUT, channels, hardware),
+      claimsOf(ANALOG_OUTPUT, own, hardware),
       (p) => ANALOG_OUTPUT.holds({ ...next, port: p.port }),
     );
   return next;
@@ -115,7 +120,7 @@ export const createNextAO = (
 export const createNextCI = (
   channels: CIChannel[],
   { copy, device, port }: Placement = {},
-  devices: Device.Device[] = [],
+  devices: Device.View[] = [],
 ): CIChannel => {
   const next: CIChannel = {
     ...template(channels, createCIChannel(), copy),
@@ -139,8 +144,10 @@ export const createNextCI = (
 export interface LinePlacement {
   port?: number;
   line?: number;
-  /** The channel whose port to fill without port data. Defaults to the last channel. */
+  /** The channel to copy. Defaults to the last channel. */
   copy?: string;
+  /** Defaults to the copied channel's device. */
+  device?: string;
 }
 
 const createDigitalChannel = <C extends DigitalChannel>(
@@ -148,20 +155,24 @@ const createDigitalChannel = <C extends DigitalChannel>(
   zero: C,
   direction: "input" | "output",
   placement: LinePlacement,
-  device?: Device.Device,
+  devices: Device.View[],
 ): C => {
-  const next = { ...zero, key: id.create() };
+  const source = Task.channelToCopy(channels, placement.copy);
+  const next = {
+    ...zero,
+    key: id.create(),
+    device: placement.device ?? source?.device,
+  };
   if (placement.port != null && placement.line != null)
     return { ...next, port: placement.port, line: placement.line };
-  const taken = lineClaims(channels);
-  const hardware = device?.properties.hardware;
+  const taken = lineClaims(channels.filter((c) => c.device === next.device));
+  const hardware = hardwareOf(devices, next.device);
   const ports = hardware == null ? [] : digitalPorts(hardware, direction);
   for (const { port, lines } of ports) {
     if (placement.port != null && port !== placement.port) continue;
     for (let line = 0; line < lines; line++)
       if (!taken.has(lineName(port, line))) return { ...next, port, line };
   }
-  const source = Task.channelToCopy(channels, placement.copy);
   const port = placement.port ?? source?.port ?? next.port;
   let line = 0;
   while (taken.has(lineName(port, line))) line++;
@@ -169,20 +180,20 @@ const createDigitalChannel = <C extends DigitalChannel>(
 };
 
 /**
- * Creates a digital input channel on the lowest free line of the device. Without port
+ * Creates a digital input channel on the lowest free line of its device. Without port
  * data, it takes the lowest free line of the copied channel's port.
  */
 export const createNextDI = (
   channels: DIChannel[],
   placement: LinePlacement = {},
-  device?: Device.Device,
+  devices: Device.View[] = [],
 ): DIChannel =>
-  createDigitalChannel(channels, createDIChannel(), "input", placement, device);
+  createDigitalChannel(channels, createDIChannel(), "input", placement, devices);
 
 /** Creates a digital output channel, as createNextDI does. */
 export const createNextDO = (
   channels: DOChannel[],
   placement: LinePlacement = {},
-  device?: Device.Device,
+  devices: Device.View[] = [],
 ): DOChannel =>
-  createDigitalChannel(channels, createDOChannel(), "output", placement, device);
+  createDigitalChannel(channels, createDOChannel(), "output", placement, devices);

@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	namedcolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -53,19 +54,23 @@ var _ = Describe("Dispatch", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+		groupSvc = MustOpen(
+			group.OpenService(
+				ctx,
+				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+			),
+		)
 		svc = MustOpen(symbol.OpenService(ctx, symbol.ServiceConfig{
 			DB:            db,
 			Group:         groupSvc,
 			ImEx:          imex.NewService(),
 			Enumeration:   openEnumerations(ctx, db),
-			Actuators:     noActuators,
 			RemoveOrphans: noOrphans,
 		}))
 		g = createGroup(ctx, resource.TypeSchematicSymbol)
 		sym = symbol.Symbol{
 			Name: "Before",
-			Data: symbol.Spec{Drawing: svg("<svg/>"), Variant: "static", Scale: 1},
+			Data: symbol.Spec{Drawing: svg("<svg/>"), Scale: 1},
 		}
 		Expect(write(ctx, func(w symbol.Writer) error { return w.Create(ctx, &sym) })).
 			To(Succeed())
@@ -104,7 +109,6 @@ var _ = Describe("Dispatch", func() {
 			Commands:     []symbol.Command{},
 			Looks:        []symbol.Look{},
 			Interactions: []symbol.Interaction{},
-			Variant:      "actuator",
 			Scale:        2,
 		}
 		Expect(apply(
@@ -145,7 +149,7 @@ var _ = Describe("Dispatch", func() {
 		Expect(
 			apply(
 				ctx,
-				set("data", symbol.Spec{Drawing: svg("<svg/>"), Variant: "static"}),
+				set("data", symbol.Spec{Drawing: svg("<svg/>")}),
 			),
 		).
 			To(MatchError(ContainSubstring("data.scale: must be positive, got 0")))
@@ -165,7 +169,7 @@ var _ = Describe("Dispatch", func() {
 
 	It("Should refuse an invalid data", func(ctx SpecContext) {
 		// Generated validators return errors that do not wrap validate.ErrValidation.
-		Expect(apply(ctx, set("data", symbol.Spec{Variant: "static"}))).
+		Expect(apply(ctx, set("data", symbol.Spec{}))).
 			To(MatchError(ContainSubstring("data.drawing.type: required")))
 		Expect(retrieve(ctx)).To(Equal(sym))
 	})
@@ -174,7 +178,7 @@ var _ = Describe("Dispatch", func() {
 		rec := record()
 		created := symbol.Symbol{
 			Name: "Created",
-			Data: symbol.Spec{Drawing: svg("<svg/>"), Variant: "static", Scale: 1},
+			Data: symbol.Spec{Drawing: svg("<svg/>"), Scale: 1},
 		}
 		Expect(write(ctx, func(w symbol.Writer) error {
 			return w.Create(ctx, &created)
@@ -224,7 +228,7 @@ var _ = Describe("Dispatch", func() {
 	) {
 		other := symbol.Symbol{
 			Name: "Other",
-			Data: symbol.Spec{Drawing: svg("<svg/>"), Variant: "static", Scale: 1},
+			Data: symbol.Spec{Drawing: svg("<svg/>"), Scale: 1},
 		}
 		Expect(write(ctx, func(w symbol.Writer) error {
 			return w.Create(ctx, &other)
@@ -272,8 +276,7 @@ var _ = Describe("Dispatch", func() {
 						Part: new("body"),
 						Fill: paint(namedcolor.NamedRef{Key: trip.Key}),
 					}},
-					Variant: "static",
-					Scale:   1,
+					Scale: 1,
 				},
 			}
 			Expect(write(ctx, func(w symbol.Writer) error {

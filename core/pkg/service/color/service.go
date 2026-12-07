@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package color stores named colors. A record refers to a named color by key, so an
+// edit to the color changes each record that uses it.
 package color
 
 import (

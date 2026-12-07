@@ -1,0 +1,71 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Keeps the agent runner group's workflow list in step with the release branches, so the
+# migration audit of a release from a new branch gets a runner.
+
+name: Sync - Agent runner group
+
+on:
+  create:
+  delete:
+  schedule:
+    - cron: "30 6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency: sync-runner-group
+
+env:
+  GROUP: 5
+
+jobs:
+  sync:
+    name: Sync the agent runner group
+    if:
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event.ref_type == 'branch' && startsWith(github.event.ref, 'release/'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      # GITHUB_TOKEN cannot manage the organization's runner groups.
+      - name: Create an App token
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RUNNERS_GH_CLIENT_ID }}
+          private-key: ${{ secrets.RUNNERS_GH_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-organization-self-hosted-runners: write
+
+      - name: Sync
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: .github/scripts/sync_runner_group.sh "$GROUP"
+
+  relay-failure:
+    name: Relay the failure
+    needs: [sync]
+    if:
+      always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure')
+    permissions:
+      actions: write
+    uses: ./.github/workflows/relay.failure.yaml
+    with:
+      report: true

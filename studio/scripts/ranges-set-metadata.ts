@@ -30,7 +30,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     },
   ]);
   const { page } = session;
-  await capture.login(session);
+  await capture.logIn(session);
 
   await capture.searchPalette(session, "My Range");
   // A range with no metadata shows one line in place of the section.

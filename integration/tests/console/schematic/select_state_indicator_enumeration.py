@@ -10,6 +10,7 @@
 import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import Schematic, Select, StateIndicator
+from framework.utils import create_indexed_channel, create_time_index
 from synnax import enumeration
 from x import random_name
 
@@ -20,8 +21,8 @@ class SelectStateIndicatorEnumeration(ConsoleCase):
     Both symbols name one enumeration. The test sends an entry through the Select and
     reads it on the State Indicator, then renames an entry in the Core and checks that
     both symbols draw the new name with no edit to the schematic. It then renames an
-    entry from the symbol's own Options tab, and moves the options of a third symbol
-    into a new enumeration from its picker.
+    entry from the Edit view of the symbol's picker, and creates a new enumeration for
+    a third symbol in the create modal of its picker.
     """
 
     created: list[str]
@@ -45,17 +46,9 @@ class SelectStateIndicatorEnumeration(ConsoleCase):
         INDEX_NAME = f"idx_channel_{random_name()}"
 
         self.log("Creating channels")
-        index_ch = client.channels.create(
-            name=INDEX_NAME,
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
-        client.channels.create(
-            name=CHANNEL_NAME,
-            data_type=sy.DataType.FLOAT64,
-            is_index=False,
-            index=index_ch.key,
-            retrieve_if_name_exists=True,
+        index_ch = create_time_index(client, INDEX_NAME)
+        create_indexed_channel(
+            client, CHANNEL_NAME, data_type=sy.DataType.FLOAT64, index_key=index_ch.key
         )
 
         self.log("Creating enumeration")
@@ -111,7 +104,7 @@ class SelectStateIndicatorEnumeration(ConsoleCase):
         indicator.wait_for_label("Shut")
 
         self.log("Renaming 'Shut' to 'Sealed' from the State Indicator")
-        indicator.rename_entry(2, "Sealed")
+        indicator.rename_entry(valve.name, row=2, name="Sealed")
         indicator.wait_for_label("Sealed")
 
         def renamed() -> list[str] | None:
@@ -123,31 +116,31 @@ class SelectStateIndicatorEnumeration(ConsoleCase):
         names = sy.poll(renamed, timeout=5, interval=0.25)
         assert names is not None, "The Core never held the renamed entry"
 
-        offset = indicator.used_by_offset()
-        assert abs(offset) < 1, f"Used by starts {offset} px right of the picker"
-
-        self.log("Moving the options of a new State Indicator into an enumeration")
+        self.log("Creating an enumeration from a new State Indicator")
         PUMP_NAME = f"pump_state_{random_name()}"
         self.created.append(PUMP_NAME)
-        pump = StateIndicator(
-            label="Pump Display",
-            channel_name=CHANNEL_NAME,
-            options=[
-                sy.schematic.StateMapping(key="off", name="Off", value=0),
-                sy.schematic.StateMapping(key="on", name="On", value=1),
-            ],
-        )
+        pump = StateIndicator(label="Pump Display", channel_name=CHANNEL_NAME)
         schematic.create_symbol(pump)
         pump.move(delta_x=0, delta_y=150)
-        pump.create_enumeration(PUMP_NAME)
+        pump.create_enumeration(
+            PUMP_NAME,
+            [
+                enumeration.Entry(key="off", name="Off", value=0),
+                enumeration.Entry(key="on", name="On", value=1),
+            ],
+        )
 
-        def created() -> list[tuple[str, float]] | None:
+        want = [("Off", 0), ("On", 1)]
+
+        def held() -> list[tuple[str, float]]:
             found = client.enumerations.retrieve(names=[PUMP_NAME])
             if len(found) == 0:
-                return None
+                return []
             return [(e.name, e.value) for e in found[0].entries]
 
-        entries = sy.poll(created, timeout=5, interval=0.25)
-        assert entries == [("Off", 0), ("On", 1)], f"Core holds entries {entries}"
+        saved = sy.poll(
+            lambda: want if held() == want else None, timeout=5, interval=0.25
+        )
+        assert saved is not None, f"Core holds entries {held()}"
 
         schematic.screenshot()

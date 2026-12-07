@@ -59,7 +59,6 @@ class WriterOpenCloseStress(TestCase):
         self._stop = threading.Event()
         threads: list[threading.Thread] = []
 
-        # Start writer threads
         for _ in range(NUM_THREADS):
             t = threading.Thread(target=self._stress_loop, daemon=True)
             t.start()

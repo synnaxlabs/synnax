@@ -42,6 +42,7 @@ import {
 } from "@/lineplot/where.gen";
 import { project } from "@/project";
 import { query } from "@/query";
+import { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_lineplot_set";
 export const DELETE_CHANNEL_NAME = "sy_lineplot_delete";
@@ -107,6 +108,7 @@ export class Client extends query.Retriever<
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       reduce: reduceAll,
       send: actions.sender(cfg.unary, "/lineplot/dispatch", dispatchReqZ, dispatchResZ),
       kindOf,
@@ -171,7 +173,8 @@ export class Client extends query.Retriever<
 
   /**
    * Applies actions to the cached line plot and sends them to the server, recording an
-   * undoable entry. Rolls back the local apply and rethrows on send failure.
+   * undoable entry unless `opts.unrecorded` is true. Rolls back the local apply and
+   * rethrows on send failure.
    * @throws {NotCachedError} if the line plot isn't cached, before any change.
    */
   async dispatch(
@@ -234,36 +237,27 @@ export class Client extends query.Retriever<
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/lineplot/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/lineplot/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
   /** Subscribes to every line plot delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
-  private async execRetrieve(params: RetrieveRequest): Promise<LinePlot[]> {
+  private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<LinePlot>> {
     const res = await this.cfg.unary.send(
       "/lineplot/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.linePlots;
+    return { records: res.linePlots, seq: res.seq };
   }
 }

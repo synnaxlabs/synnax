@@ -16,7 +16,7 @@ import { MQTT } from "@/feature/mqtt";
 import { createBroker, openScanner } from "@/feature/mqtt/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { createRunningRack } from "@/platform/device/testutil";
-import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { getSwitchInput } from "@/testutil";
 
 const client = createTestClient();
@@ -106,7 +106,7 @@ describe("MQTT.Device.useConnectModal", () => {
     await renderConnectModal();
     const input = screen.getByPlaceholderText("Passive host");
     fireEvent.change(input, { target: { value: "core/1" } });
-    pressSaveTrigger();
+    pressSubmit();
     expect(await screen.findByText("Host ID must not hold /, +, or #")).toBeTruthy();
   });
 
@@ -117,7 +117,7 @@ describe("MQTT.Device.useConnectModal", () => {
     fireEvent.change(input, { target: { value: " plant ,, line#1" } });
     fireEvent.blur(input);
     await waitFor(() => expect(input.value).toBe("plant, line#1"));
-    pressSaveTrigger();
+    pressSubmit();
     expect(
       await screen.findByText('Group "line#1" must not hold /, +, or #'),
     ).toBeTruthy();
@@ -133,7 +133,7 @@ describe("MQTT.Device.useConnectModal", () => {
     fireEvent.change(keepAlive, { target: { value: "0" } });
     fireEvent.blur(keepAlive);
     await waitFor(() => expect(keepAlive.value).toBe("0s"));
-    pressSaveTrigger();
+    pressSubmit();
     expect(await screen.findByText("Port must be 1 to 65535")).toBeTruthy();
     expect(screen.getByText("Keep alive must be 1 to 65535")).toBeTruthy();
   });
@@ -142,9 +142,8 @@ describe("MQTT.Device.useConnectModal", () => {
     const { result, rack } = await renderConnectModal();
     const scanner = await openScanner(client, rack.key);
     fillHost();
-    pressSaveTrigger();
+    pressSubmit();
     await scanner.answer({});
-    scanner.close();
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
     expect((await client.devices.retrieve({ key })).rack).toBe(rack.key);
@@ -154,9 +153,8 @@ describe("MQTT.Device.useConnectModal", () => {
     const { result, rack } = await renderConnectModal();
     const scanner = await openScanner(client, rack.key);
     fillHost();
-    pressSaveTrigger();
+    pressSubmit();
     await scanner.answer({});
-    scanner.close();
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
     const dev = await client.devices.retrieve({ key, includeStatus: true });
@@ -172,9 +170,8 @@ describe("MQTT.Device.useConnectModal", () => {
       analytics,
     });
     fillHost();
-    pressSaveTrigger();
+    pressSubmit();
     const cmd = await scanner.answer({});
-    scanner.close();
     expect(cmd.args.properties).not.toHaveProperty("port");
     expect(cmd.args.properties).not.toHaveProperty("keep_alive");
     await waitFor(() =>
@@ -200,9 +197,8 @@ describe("MQTT.Device.useConnectModal", () => {
       fireEvent.blur(input);
       await waitFor(() => expect(screen.queryByDisplayValue(shown)).toBeNull());
     }
-    pressSaveTrigger();
+    pressSubmit();
     const cmd = await scanner.answer({});
-    scanner.close();
     expect(cmd.args.properties).not.toHaveProperty("port");
     expect(cmd.args.properties).not.toHaveProperty("keep_alive");
   });
@@ -217,9 +213,8 @@ describe("MQTT.Device.useConnectModal", () => {
       analytics,
     });
     await screen.findByDisplayValue(dev.name);
-    pressSaveTrigger();
+    pressSubmit();
     await scanner.answer({});
-    scanner.close();
     await waitFor(() => expect(screen.queryByDisplayValue(dev.name)).toBeNull());
     expect(analytics.capture).not.toHaveBeenCalled();
   });
@@ -228,21 +223,9 @@ describe("MQTT.Device.useConnectModal", () => {
     const { rack } = await renderConnectModal();
     const scanner = await openScanner(client, rack.key);
     fillHost();
-    pressSaveTrigger();
+    pressSubmit();
     await scanner.answer({ variant: "error", message: "Connection refused" });
-    scanner.close();
     expect(await screen.findByText("Connection refused")).toBeTruthy();
-  });
-
-  // Two running racks leave the rack field empty, so the save fails validation. That
-  // error proves the keys reached the Connect button's save path.
-  it("should submit on the shortcut its footer advertises", async () => {
-    await createRack();
-    await createRack();
-    await renderModalOpener(MQTT.Device.useConnectModal, [{}], { client });
-    await screen.findByRole("dialog");
-    pressSaveTrigger();
-    expect(await screen.findByText(/rack is required/i)).toBeTruthy();
   });
 
   it("should surface a missing scan task on the rack of the broker", async () => {
@@ -250,7 +233,7 @@ describe("MQTT.Device.useConnectModal", () => {
     const dev = await createBroker(client, { rack: rack.key });
     await renderEditModal(dev.key);
     await screen.findByDisplayValue(dev.name);
-    pressSaveTrigger();
+    pressSubmit();
     const missing = `Found no task where rack = ${rack.key} and type = "mqtt_scan"`;
     expect(await screen.findByText(new RegExp(missing))).toBeTruthy();
   });

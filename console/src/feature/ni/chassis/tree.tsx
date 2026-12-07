@@ -14,7 +14,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { Access, Device } from "@synnaxlabs/pluto";
+import { Access, Status } from "@synnaxlabs/pluto";
 
 import { useDelete, useRename, useRetrieve } from "@/feature/ni/chassis/queries";
 import { ContextMenu } from "@/platform/context-menu";
@@ -41,15 +41,19 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
   const handleDelete = useDeleteChassis(props);
-  const rename = useRenameChassis(props);
+  const resources = Tree.useResources(props.state, ids);
+  const rename = useRenameChassis();
   if (ids.length === 0) return null;
   return (
     <ContextMenu.Menu>
       {hasUpdatePermission && ids.length === 1 && (
-        <ContextMenu.RenameItem onClick={rename} />
+        <ContextMenu.RenameItem
+          onClick={() => rename(resources[0])}
+          shortcut={ContextMenu.RENAME_COMMAND}
+        />
       )}
       <Menu.Divider />
-      <Tree.CopyContextMenuItem {...props} />
+      <Tree.CopyContextMenuItem resources={resources} />
       <Menu.Divider />
       {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
       <Menu.Divider />
@@ -77,12 +81,13 @@ const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
         />
         <Tree.MatchGroup id={resource.id} />
       </Flex.Box>
-      <Device.StatusIndicator status={chassis?.status} />
+      <Status.Indicator status={chassis?.status} />
     </PTree.Item>
   );
 };
 
 const TreeItem = Tree.createItem({
+  useRename: useRenameChassis,
   icon: <Icon.Logo.NI />,
   typeName: "NI chassis",
   Content,

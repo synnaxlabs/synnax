@@ -25,7 +25,7 @@ export type OrderField = z.infer<typeof orderFieldZ>;
 
 /** Order is a sort of secrets. */
 export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
+  /** field is the field to sort by. Records with equal values sort in storage order. */
   field: orderFieldZ,
   /** descending sorts from the greatest value to the least. */
   descending: z.boolean().default(false),
@@ -40,7 +40,7 @@ export const baseZ = z.object({
   /** key is the unique identifier for this secret. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the secret. */
-  name: z.string().min(1, "name is required"),
+  name: z.string().min(1, "Name is required"),
   /** updated is when the value or file name of the secret last changed. */
   updated: telem.timeStampZ,
   /**
@@ -107,10 +107,10 @@ export interface StoredSecret extends z.infer<typeof storedSecretZ> {}
  */
 export const fileSecretZ = baseZ.extend({
   source: z.literal("file"),
-  /** fileName is the name of the file in the secrets folder of the rack. */
-  fileName: z.string(),
+  /** filename is the name of the file in the secrets folder of the rack. */
+  filename: z.string(),
   /** rack is the rack that reads the file. */
-  rack: rack.keyZ.refine((v) => v !== 0, "rack is required"),
+  rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
 });
 export interface FileSecret extends z.infer<typeof fileSecretZ> {}
 
@@ -134,7 +134,7 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the secrets that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the secrets. An absent order sorts them by key. */
+  /** order sorts the secrets. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the secrets strictly past this position in their order. */
   after: cursorZ.optional(),
@@ -149,6 +149,11 @@ export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 export const retrieveResponseZ = z.object({
   /** secrets are the secrets the request selects. */
   secrets: secretZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

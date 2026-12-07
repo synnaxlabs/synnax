@@ -18,7 +18,7 @@ import type { Releases } from "@/util/releases";
 export const RELEASE_NOTES_DIR = path.join(import.meta.dirname, "../releases");
 
 export interface Notes {
-  /** The file name without its extension, which was the notes' route before. */
+  /** The filename without its extension, which was the notes' route before. */
   name: string;
   version: string;
   /** The id of the notes on /releases. */

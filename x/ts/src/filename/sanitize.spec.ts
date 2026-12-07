@@ -79,15 +79,15 @@ describe("sanitize", () => {
       expect(filename.sanitize("...", ".json")).toEqual("_.json");
     });
 
-    it("throws when the extension fills a file name by itself", () => {
+    it("throws when the extension fills a filename by itself", () => {
       expect(() => filename.sanitize("report", "a".repeat(255))).toThrow(
-        "leaves no room for a file name",
+        "leaves no room for a filename",
       );
     });
   });
 
   describe("length", () => {
-    it("shortens a name too long for a file name", () => {
+    it("shortens a name too long for a filename", () => {
       expect(filename.sanitize("a".repeat(400))).toEqual("a".repeat(255));
     });
 

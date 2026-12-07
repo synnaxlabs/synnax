@@ -125,13 +125,15 @@ var _ = Describe("WriteTask", func() {
 	open := func(cfgs ...driver.WriteTaskConfig) *driver.WriteTask {
 		GinkgoHelper()
 		wt := MustSucceed(driver.NewWriteTask(append([]driver.WriteTaskConfig{{
-			Sink: sink,
-			DB:   db, Status: statusSvc,
+			Channel: channelSvc,
+			Sink:    sink,
+			DB:      db, Status: statusSvc,
 			Framer:   framerSvc,
 			Channels: channel.Keys{cmdCh.Key()},
 			Task:     t,
 		}}, cfgs...)...))
-		DeferCleanup(func() { Expect(wt.Stop(false)).To(Succeed()) })
+		DeferCleanup(func() { Expect(wt.Stop()).To(Succeed()) })
+		StartRun(wt.Run)
 		return wt
 	}
 
@@ -144,8 +146,9 @@ var _ = Describe("WriteTask", func() {
 	command := func(ctx context.Context, value float32, check func(g Gomega)) {
 		GinkgoHelper()
 		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-			Keys:  channel.Keys{cmdCh.Key()},
-			Start: telem.Now(),
+			Keys:           channel.Keys{cmdCh.Key()},
+			Start:          telem.Now(),
+			ControlSubject: testSubject,
 		}))
 		defer func() { Expect(w.Close()).To(Succeed()) }()
 		Expect(w.Write(frame.NewUnary(cmdCh.Key(), telem.NewSeriesV(value)))).
@@ -156,6 +159,7 @@ var _ = Describe("WriteTask", func() {
 	Describe("NewWriteTask", func() {
 		It("Should reject a configuration with no sink", func() {
 			Expect(driver.NewWriteTask(driver.WriteTaskConfig{
+				Channel:  channelSvc,
 				DB:       db,
 				Status:   statusSvc,
 				Framer:   framerSvc,
@@ -166,6 +170,7 @@ var _ = Describe("WriteTask", func() {
 
 		It("Should reject a skip hold that is not positive", func() {
 			Expect(driver.NewWriteTask(driver.WriteTaskConfig{
+				Channel:  channelSvc,
 				Sink:     sink,
 				DB:       db,
 				Status:   statusSvc,
@@ -220,12 +225,14 @@ var _ = Describe("WriteTask", func() {
 		It("Should close the writer of the sink when the streamer fails to open",
 			func(ctx SpecContext) {
 				wt := MustSucceed(driver.NewWriteTask(driver.WriteTaskConfig{
-					Sink: sink,
-					DB:   db, Status: statusSvc,
+					Channel: channelSvc,
+					Sink:    sink,
+					DB:      db, Status: statusSvc,
 					Framer:   framerSvc,
 					Channels: channel.Keys{channel.Key(1<<31 - 1)},
 					Task:     t,
 				}))
+				StartRun(wt.Run)
 				Expect(wt.Start(ctx, "cmd-4")).To(MatchError(query.ErrNotFound))
 				Expect(sink.closes.Load()).To(BeEquivalentTo(1))
 				stat := retrieve(ctx)
@@ -238,7 +245,7 @@ var _ = Describe("WriteTask", func() {
 			wt := open()
 			for range 50 {
 				Expect(wt.Start(ctx, driver.NoCommand)).To(Succeed())
-				Expect(wt.Stop(false)).To(Succeed())
+				Expect(wt.Stop()).To(Succeed())
 			}
 		})
 

@@ -7,9 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package secret exposes secrets to clients of the Core API. Devices and tasks use
+// these secrets to connect.
 package secret
 
 import (
+	"cmp"
 	"context"
 	"uuid"
 
@@ -44,6 +47,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	RBAC *rbac.Service
+	// Holders maps the holder of each use to the record it stands for, so a use that a
+	// task's records hold names the task.
+	//
+	// [REQUIRED]
+	Holders *taskconfig.Holders
 	// Task finds the rack of the task that a grant's command targets.
 	//
 	// [REQUIRED]
@@ -68,6 +76,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Secret = override.Nil(c.Secret, other.Secret)
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
+	c.Holders = override.Nil(c.Holders, other.Holders)
 	c.Task = override.Nil(c.Task, other.Task)
 	c.Rack = override.Nil(c.Rack, other.Rack)
 	c.Certificate = override.Nil(c.Certificate, other.Certificate)
@@ -80,6 +89,7 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New("api.secret")
 	v.NotNil("secret", c.Secret)
 	v.NotNil("rbac", c.RBAC)
+	v.NotNil("holders", c.Holders)
 	v.NotNil("task", c.Task)
 	v.NotNil("rack", c.Rack)
 	v.NotNil("certificate", c.Certificate)
@@ -92,6 +102,7 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	access   *rbac.Service
 	internal *secret.Service
+	holders  *taskconfig.Holders
 	task     *task.Service
 	racks    *rack.Service
 	certs    *certificate.Service
@@ -107,6 +118,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	return &Service{
 		access:   cfg.RBAC,
 		internal: cfg.Secret,
+		holders:  cfg.Holders,
 		task:     cfg.Task,
 		racks:    cfg.Rack,
 		certs:    cfg.Certificate,
@@ -121,28 +133,34 @@ type (
 	Secret = secret.Secret
 )
 
-// Input is a secret to create or replace.
+// Input is a secret to create.
 type Input struct {
 	// Source is where the value lives: stored or file.
-	Source secret.Source `json:"source" msgpack:"source"`
+	Source secret.Source `json:"source"`
 	// Name is the name of the secret.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Value is the plain text value of a stored secret.
-	Value string `json:"value" msgpack:"value"`
-	// FileName is the name of a file secret's file in the secrets folder of the rack.
-	FileName string `json:"file_name" msgpack:"file_name"`
+	Value string `json:"value"`
+	// Filename is the name of a file secret's file in the secrets folder of the rack.
+	Filename string `json:"filename"`
+	// LegacyFilename is the key that clients before v0.63 send for Filename.
+	//
+	// Deprecated: remove in v0.64.
+	LegacyFilename string `json:"file_name"`
 	// Rack is the rack that reads the file of a file secret.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
-	// Key selects the secret to replace. A zero key creates a new secret.
-	Key Key `json:"key" msgpack:"key"`
+	Rack rack.Key `json:"rack"`
+	// Key is the key of the new secret, and create fails when it exists. A zero key
+	// gives the secret a new one.
+	Key Key `json:"key"`
 }
 
 func (in Input) secret() (Secret, error) {
 	base := secret.Base{Key: in.Key, Name: in.Name}
+	filename := cmp.Or(in.Filename, in.LegacyFilename)
 	v := validate.New("secret")
 	switch in.Source {
 	case secret.SourceStored:
-		v.Ternary("file_name", in.FileName != "", "must be empty for a stored secret")
+		v.Ternary("filename", filename != "", "must be empty for a stored secret")
 		v.Ternary("rack", in.Rack != 0, "must be empty for a stored secret")
 		if err := v.Error(); err != nil {
 			return Secret{}, err
@@ -151,7 +169,7 @@ func (in Input) secret() (Secret, error) {
 	case secret.SourceFile:
 		return Secret{Variant: secret.FileSecret{
 			Base:     base,
-			FileName: in.FileName,
+			Filename: filename,
 			Rack:     in.Rack,
 		}}, nil
 	}
@@ -159,31 +177,32 @@ func (in Input) secret() (Secret, error) {
 	return Secret{}, v.Error()
 }
 
-// SetRequest holds the secrets to create or replace.
-type SetRequest struct {
-	Secrets []Input `json:"secrets" msgpack:"secrets"`
+// CreateRequest holds the secrets to create.
+type CreateRequest struct {
+	Secrets []Input `json:"secrets"`
 }
 
-// SetResponse holds the set secrets, without their values.
-type SetResponse struct {
-	Secrets []Secret `json:"secrets" msgpack:"secrets"`
+// CreateResponse holds the created secrets, without their values.
+type CreateResponse struct {
+	Secrets []Secret `json:"secrets"`
 }
 
-// Set creates the secrets, or replaces those whose key exists.
-func (s *Service) Set(
+// Create creates the secrets. It returns a validation error when a secret with one of
+// the keys exists.
+func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
-	req SetRequest,
-) (SetResponse, error) {
+	req CreateRequest,
+) (CreateResponse, error) {
 	w := s.internal.NewWriter(tx)
-	res := SetResponse{Secrets: make([]Secret, len(req.Secrets))}
+	res := CreateResponse{Secrets: make([]Secret, len(req.Secrets))}
 	for i, in := range req.Secrets {
 		sec, err := in.secret()
 		if err != nil {
-			return SetResponse{}, err
+			return CreateResponse{}, err
 		}
-		if err = w.Set(ctx, &sec, []byte(in.Value)); err != nil {
-			return SetResponse{}, err
+		if err = w.Create(ctx, &sec, []byte(in.Value)); err != nil {
+			return CreateResponse{}, err
 		}
 		res.Secrets[i] = sec
 	}
@@ -208,7 +227,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Secrets))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -250,21 +269,29 @@ func (s *Service) fillUses(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[secret.Key, secret.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are the value changes
+// that the Core broadcasts in place of each replace.
+type DispatchResponse = actions.DispatchResponse[secret.Action]
+
 // Dispatch applies the action sequence to the target secret atomically. Subscribers to
 // the secret action signals receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
+) (DispatchResponse, error) {
+	added, err := s.internal.NewWriter(tx).
 		WithDispatchKey(req.DispatchKey).
 		Apply(ctx, req.Key, req.Actions...)
+	if err != nil {
+		return DispatchResponse{}, err
+	}
+	return DispatchResponse{Actions: added}, nil
 }
 
 // DeleteRequest selects the secrets to delete.
 type DeleteRequest struct {
-	Keys []Key `json:"keys" msgpack:"keys"`
+	Keys []Key `json:"keys"`
 }
 
 // Delete deletes the secrets. It refuses while anything uses one.
@@ -280,20 +307,20 @@ func (s *Service) Delete(
 // certificates it reads to run it.
 type GrantCreateRequest struct {
 	// Subject is the subject that may run the command. It must be a rack.
-	Subject resource.ID `json:"subject" msgpack:"subject"`
+	Subject resource.ID `json:"subject"`
 	// Secrets are the secrets the subject reads to run the command. The private key of
 	// a stored certificate is a secret.
-	Secrets []Key `json:"secrets" msgpack:"secrets"`
+	Secrets []Key `json:"secrets"`
 	// Certificates are the file certificates the subject reads to run the command.
 	// Each must be a file of the subject rack.
-	Certificates []certificate.Key `json:"certificates" msgpack:"certificates"`
+	Certificates []certificate.Key `json:"certificates"`
 	// Command is the command the subject runs. Its task must be on the subject rack.
-	Command task.Command `json:"command" msgpack:"command"`
+	Command task.Command `json:"command"`
 }
 
 // GrantCreateResponse holds the key of a grant to send to the task of the command.
 type GrantCreateResponse struct {
-	Grant grant.Key `json:"grant" msgpack:"grant"`
+	Grant grant.Key `json:"grant"`
 }
 
 // CreateGrant creates a grant that lets the subject run the command once with the
@@ -432,13 +459,13 @@ func (s *Service) checkCertificates(
 // a grant, the secrets to read.
 type ResolveRequest struct {
 	// Grant is the key of a grant for the calling rack.
-	Grant grant.Key `json:"grant" msgpack:"grant"`
+	Grant grant.Key `json:"grant"`
 	// Task is the task that runs the command. It must be the task of the grant's
 	// command, and empty without a grant.
-	Task task.Key `json:"task" msgpack:"task"`
+	Task task.Key `json:"task"`
 	// Secrets are the secrets to read without a grant. A device or task on the calling
 	// rack must use each one. Empty with a grant.
-	Secrets []Key `json:"secrets" msgpack:"secrets"`
+	Secrets []Key `json:"secrets"`
 }
 
 func (r ResolveRequest) validate() error {
@@ -456,25 +483,25 @@ func (r ResolveRequest) validate() error {
 // Value is the plain text value of a secret.
 type Value struct {
 	// Value is the plain text value.
-	Value string `json:"value" msgpack:"value"`
+	Value string `json:"value"`
 	// Key is the key of the secret.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 }
 
 // ResolveResponse holds the command of a grant, the secrets it names, and their values.
 type ResolveResponse struct {
 	// Command is the command to run, in place of the arguments of the command that
 	// carried the grant.
-	Command task.Command `json:"command" msgpack:"command"`
+	Command task.Command `json:"command"`
 	// Secrets holds the keys of the secrets that the grant names, file secrets
 	// included. Empty without a grant.
-	Secrets []Key `json:"secrets" msgpack:"secrets"`
+	Secrets []Key `json:"secrets"`
 	// Certificates holds the keys of the file certificates that the grant names. Empty
 	// without a grant.
-	Certificates []certificate.Key `json:"certificates" msgpack:"certificates"`
+	Certificates []certificate.Key `json:"certificates"`
 	// Values holds one value for each secret, except a file secret of a calling rack
 	// that is not the Core's, which the rack reads from its own secrets folder.
-	Values []Value `json:"values" msgpack:"values"`
+	Values []Value `json:"values"`
 }
 
 var errResolveSubject = errors.Wrap(access.ErrDenied, "only a rack can resolve secrets")
@@ -560,7 +587,10 @@ func (s *Service) resolveUsed(
 		values, err = s.internal.RevealTo(ctx, snap, reader, keys...)
 		return err
 	})
-	return values, err
+	if err != nil {
+		return nil, err
+	}
+	return values, nil
 }
 
 // usedOn returns true when a record in on uses the secret with key, directly or through
@@ -575,7 +605,7 @@ func (s *Service) usedOn(
 	if err != nil {
 		return false, err
 	}
-	onRack := func(id resource.ID) bool { return on.Contains(taskOf(id)) }
+	onRack := func(id resource.ID) bool { return on.Contains(s.taskOf(id)) }
 	for _, id := range uses {
 		if onRack(id) {
 			return true, nil
@@ -599,8 +629,8 @@ func (s *Service) usedOn(
 }
 
 // taskOf returns the task of a config record, and any other ID as it is.
-func taskOf(id resource.ID) resource.ID {
-	if t, ok := taskconfig.TaskOf(
+func (s *Service) taskOf(id resource.ID) resource.ID {
+	if t, ok := s.holders.TaskOf(
 		gorp.Target{Table: string(id.Type), Key: id.Key},
 	); ok {
 		return t

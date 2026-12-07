@@ -206,7 +206,7 @@ class Client:
         :param names: Keeps named colors with one of these names.
         :param search_term: A fuzzy search term matched against the names.
         :param limit: The maximum number of named colors to retrieve.
-        :param order: The order of the named colors. Defaults to key order.
+        :param order: The order of the named colors. Defaults to no set order.
         :param after: Retrieves the named colors past this position in the order: the
             key of the last named color of the page before, and its value of the order
             field.

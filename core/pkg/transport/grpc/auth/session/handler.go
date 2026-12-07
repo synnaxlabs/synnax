@@ -7,18 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package session serves the session routes over gRPC. Clients use them to log in and
+// log out.
 package session
 
 import (
 	"context"
 	"uuid"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	grpcauth "github.com/synnaxlabs/synnax/pkg/transport/grpc/auth"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
@@ -26,70 +26,11 @@ import (
 )
 
 type (
-	loginServer = grpc.UnaryServer[
-		session.LoginRequest,
-		*grpcauth.LoginRequest,
-		session.LoginResponse,
-		*grpcauth.LoginResponse,
-	]
-)
-
-type (
-	loginRequestTranslator  struct{}
-	loginResponseTranslator struct{}
-)
-
-var (
-	_ grpc.BackwardTranslator[session.LoginRequest, *grpcauth.LoginRequest] = (*loginRequestTranslator)(
-		nil,
-	)
-	_ grpc.ForwardTranslator[session.LoginResponse, *grpcauth.LoginResponse] = (*loginResponseTranslator)(
-		nil,
-	)
-)
-
-func (loginRequestTranslator) Backward(
-	_ context.Context,
-	req *grpcauth.LoginRequest,
-) (session.LoginRequest, error) {
-	creds := auth.Credentials{Username: req.Username, Password: req.Password}
-	return session.LoginRequest{Credentials: creds}, nil
-}
-
-func (loginResponseTranslator) Forward(
-	_ context.Context,
-	r session.LoginResponse,
-) (*grpcauth.LoginResponse, error) {
-	return &grpcauth.LoginResponse{
-		Token: r.Token,
-		User:  &grpcauth.User{Key: r.User.Key.String()},
-		ClusterInfo: &grpcauth.ClusterInfo{
-			ClusterKey:  r.ClusterInfo.ClusterKey,
-			NodeVersion: r.ClusterInfo.NodeVersion,
-			NodeKey:     uint32(r.ClusterInfo.NodeKey),
-			NodeTime:    int64(r.ClusterInfo.NodeTime),
-		},
-	}, nil
-}
-
-type (
 	createServer = grpc.UnaryServer[
 		session.CreateRequest,
 		*grpcauth.SessionCreateRequest,
 		session.CreateResponse,
 		*grpcauth.SessionCreateResponse,
-	]
-	renewServer = grpc.UnaryServer[
-		struct{},
-		*emptypb.Empty,
-		session.RenewResponse,
-		*grpcauth.SessionRenewResponse,
-	]
-	retrieveServer = grpc.UnaryServer[
-		session.RetrieveRequest,
-		*grpcauth.SessionRetrieveRequest,
-		session.RetrieveResponse,
-		*grpcauth.SessionRetrieveResponse,
 	]
 	deleteServer = grpc.UnaryServer[
 		session.DeleteRequest,
@@ -100,28 +41,16 @@ type (
 )
 
 type (
-	createRequestTranslator    struct{}
-	createResponseTranslator   struct{}
-	renewResponseTranslator    struct{}
-	retrieveRequestTranslator  struct{}
-	retrieveResponseTranslator struct{}
-	deleteRequestTranslator    struct{}
+	createRequestTranslator  struct{}
+	createResponseTranslator struct{}
+	deleteRequestTranslator  struct{}
 )
 
 var (
 	_ grpc.BackwardTranslator[session.CreateRequest, *grpcauth.SessionCreateRequest] = (*createRequestTranslator)(
 		nil,
 	)
-	_ grpc.ForwardTranslator[session.RenewResponse, *grpcauth.SessionRenewResponse] = (*renewResponseTranslator)(
-		nil,
-	)
 	_ grpc.ForwardTranslator[session.CreateResponse, *grpcauth.SessionCreateResponse] = (*createResponseTranslator)(
-		nil,
-	)
-	_ grpc.BackwardTranslator[session.RetrieveRequest, *grpcauth.SessionRetrieveRequest] = (*retrieveRequestTranslator)(
-		nil,
-	)
-	_ grpc.ForwardTranslator[session.RetrieveResponse, *grpcauth.SessionRetrieveResponse] = (*retrieveResponseTranslator)(
 		nil,
 	)
 	_ grpc.BackwardTranslator[session.DeleteRequest, *grpcauth.SessionDeleteRequest] = (*deleteRequestTranslator)(
@@ -201,38 +130,6 @@ func (createResponseTranslator) Forward(
 	}, nil
 }
 
-func (renewResponseTranslator) Forward(
-	_ context.Context,
-	r session.RenewResponse,
-) (*grpcauth.SessionRenewResponse, error) {
-	return &grpcauth.SessionRenewResponse{
-		Session: sessionForward(r.Session),
-		User:    userForward(r.User),
-	}, nil
-}
-
-func (retrieveRequestTranslator) Backward(
-	_ context.Context,
-	r *grpcauth.SessionRetrieveRequest,
-) (session.RetrieveRequest, error) {
-	return session.RetrieveRequest{
-		Subjects: lo.Map(r.Subjects, func(s *grpcauth.Subject, _ int) resource.ID {
-			return grpcauth.SubjectBackward(s)
-		}),
-	}, nil
-}
-
-func (retrieveResponseTranslator) Forward(
-	_ context.Context,
-	r session.RetrieveResponse,
-) (*grpcauth.SessionRetrieveResponse, error) {
-	return &grpcauth.SessionRetrieveResponse{
-		Sessions: lo.Map(r.Sessions, func(s auth.Session, _ int) *grpcauth.Session {
-			return sessionForward(s)
-		}),
-	}, nil
-}
-
 func (deleteRequestTranslator) Backward(
 	_ context.Context,
 	r *grpcauth.SessionDeleteRequest,
@@ -248,30 +145,12 @@ func (deleteRequestTranslator) Backward(
 	return session.DeleteRequest{Keys: keys}, nil
 }
 
-// New binds the login and session servers onto t. The servers encode errors with errs.
+// New binds the session servers onto t. The servers encode errors with errs.
 func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
-	login := &loginServer{
-		RequestTranslator:  loginRequestTranslator{},
-		ResponseTranslator: loginResponseTranslator{},
-		ServiceDesc:        &grpcauth.AuthLoginService_ServiceDesc,
-		Errors:             errs,
-	}
 	create := &createServer{
 		RequestTranslator:  createRequestTranslator{},
 		ResponseTranslator: createResponseTranslator{},
 		ServiceDesc:        &grpcauth.AuthSessionCreateService_ServiceDesc,
-		Errors:             errs,
-	}
-	renew := &renewServer{
-		RequestTranslator:  grpc.EmptyTranslator{},
-		ResponseTranslator: renewResponseTranslator{},
-		ServiceDesc:        &grpcauth.AuthSessionRenewService_ServiceDesc,
-		Errors:             errs,
-	}
-	retrieve := &retrieveServer{
-		RequestTranslator:  retrieveRequestTranslator{},
-		ResponseTranslator: retrieveResponseTranslator{},
-		ServiceDesc:        &grpcauth.AuthSessionRetrieveService_ServiceDesc,
 		Errors:             errs,
 	}
 	del := &deleteServer{
@@ -280,10 +159,7 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		ServiceDesc:        &grpcauth.AuthSessionDeleteService_ServiceDesc,
 		Errors:             errs,
 	}
-	t.AuthLogin = login
 	t.AuthSessionCreate = create
-	t.AuthSessionRenew = renew
-	t.AuthSessionRetrieve = retrieve
 	t.AuthSessionDelete = del
-	return grpc.CompoundBindableTransport{login, create, renew, retrieve, del}
+	return grpc.CompoundBindableTransport{create, del}
 }

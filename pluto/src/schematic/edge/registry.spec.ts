@@ -1,0 +1,74 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { schematic } from "@synnaxlabs/client";
+import { describe, expect, it } from "vitest";
+
+import { Edge } from "@/schematic/edge";
+
+const STROKES: Array<[Edge.Variant, Edge.Draw]> = [
+  ["connection", {}],
+  ["capillary", { glyph: "cross" }],
+  ["electric", { dashed: true }],
+  ["pneumatic", { glyph: "slash" }],
+  ["hydraulic", { glyph: "foot" }],
+  ["data", { glyph: "circle" }],
+];
+
+const DRAWN = STROKES.map(([variant]) => variant);
+
+describe("Schematic.Edge.isConfig", () => {
+  it("should accept an edge config", () => {
+    expect(Edge.isConfig(schematic.edgeConfigZ.parse({ variant: "hose" }))).toBe(true);
+  });
+
+  it("should reject a node config", () => {
+    expect(Edge.isConfig(schematic.nodeConfigZ.parse({ variant: "tank" }))).toBe(false);
+  });
+});
+
+describe("edge registry", () => {
+  it.each(STROKES)("should draw a %s as a stroke", (variant, draw) => {
+    expect(Edge.REGISTRY[variant].draw).toEqual(draw);
+  });
+
+  it.each([
+    ["pipe", "tube"],
+    ["jacketed", "jacketed"],
+    ["hose", "hose"],
+  ] satisfies Array<[Edge.Variant, Edge.Draw]>)(
+    "should draw a %s as a tube",
+    (variant, draw) => {
+      expect(Edge.REGISTRY[variant].draw).toBe(draw);
+      expect(Edge.tubular(Edge.REGISTRY[variant].draw)).toBe(true);
+    },
+  );
+});
+
+describe("renderedWidth", () => {
+  it.each(DRAWN)("should be the stroke width for a %s edge", (variant) => {
+    expect(Edge.REGISTRY[variant].renderedWidth(6)).toBe(6);
+  });
+
+  it.each(["pipe", "hose"] satisfies Edge.Variant[])(
+    "should be the tube width for a %s",
+    (variant) => {
+      expect(Edge.REGISTRY[variant].renderedWidth(6)).toBe(Edge.Lines.tubeWidth(6));
+    },
+  );
+
+  it.each([2, 8, 20])(
+    "should be the jacket width for a jacketed edge at %i px",
+    (strokeWidth) => {
+      const width = Edge.REGISTRY.jacketed.renderedWidth(strokeWidth);
+      expect(width).toBe(Edge.Lines.jacketWidth(strokeWidth));
+      expect(width).toBeGreaterThan(Edge.Lines.tubeWidth(strokeWidth));
+    },
+  );
+});

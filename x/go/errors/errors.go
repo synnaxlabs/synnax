@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package errors wraps cockroachdb/errors for use across Synnax. It also encodes errors
+// into payloads so that they can go over a network and decodes them back.
 package errors
 
 import (
@@ -50,8 +52,8 @@ func Is(err, ref error) bool { return errors.Is(err, ref) }
 // IsAny determines whether any causes the given error or any of its causes is
 // equivalent to one of the reference errors.
 //
-// Note that IsAny returns true if err matches errors.Is for ANY of the reference
-// errors, i.e., this is an OR operation, not an AND operation.
+// IsAny returns true if err matches errors.Is for any of the reference errors, not all
+// of them.
 //
 // As in the Go standard library, an error is considered to match a reference error if
 // it is equal to that target or if it implements a method Is(error) bool such that
@@ -199,9 +201,10 @@ func UnwrapMulti(err error) []error {
 
 // MessageWithout returns the message of err without the message of ref or the ": "
 // before it. A join drops each member left with no message. A wrapper whose message
-// does not end with the message of its cause keeps its whole message. A nil ref removes
-// nothing. A panic in the Error method of err or a cause shows as text, as it does in
-// the message of a join.
+// does not end with the message of its cause keeps its whole message. An error with a
+// MessageWithout(ref error) string method returns its result in place of its message. A
+// nil ref removes nothing. A panic in the Error method of err or a cause shows as text,
+// as it does in the message of a join.
 func MessageWithout(err, ref error) string {
 	if err == nil {
 		return ""
@@ -210,6 +213,9 @@ func MessageWithout(err, ref error) string {
 	if ref != nil && reflect.TypeOf(ref).Comparable() &&
 		reflect.ValueOf(err).Equal(reflect.ValueOf(ref)) {
 		return ""
+	}
+	if w, ok := err.(messageWithout); ok {
+		return w.MessageWithout(ref)
 	}
 	if members, ok := joinMembers(err); ok {
 		messages := make([]string, 0, len(members))
@@ -239,6 +245,10 @@ func MessageWithout(err, ref error) string {
 	}
 	return prefix + causeMsg
 }
+
+// messageWithout is an error that removes ref from its own message, such as an error
+// that rewrites the message of the error it wraps.
+type messageWithout interface{ MessageWithout(ref error) string }
 
 // messageOf returns the message of err through the formatter, which recovers a panic.
 func messageOf(err error) string { return joinText{err}.Error() }
@@ -284,7 +294,7 @@ func AsType[E error](err error) (E, bool) {
 // tree.
 //
 // Use this in error encode functions where the reference is always a sentinel. If
-// CheapIs returns a false negative the error simply falls through to roach encoding, so
+// CheapIs returns a false negative the error falls through to roach encoding, so
 // correctness is preserved.
 func CheapIs(err, ref error) bool { return stderrors.Is(err, ref) }
 

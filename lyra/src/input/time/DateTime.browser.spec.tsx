@@ -12,8 +12,9 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Input } from "@/input";
+import { Shortcut } from "@/shortcut";
+import { renderThemed, treatment } from "@/styletest";
 import { preloadTimeLanguage } from "@/testutil";
-import { Triggers } from "@/triggers";
 
 const local = (...args: [number, number, number, number, number]): number =>
   new TimeStamp(new Date(...args)).nanoseconds;
@@ -72,9 +73,9 @@ describe("Input.DateTime", () => {
   it("should discard an edit on Escape when triggers are listening", () => {
     const onChange = vi.fn();
     const { container } = render(
-      <Triggers.Provider>
+      <Shortcut.Provider>
         <Input.DateTime value={VALUE} onChange={onChange} />
-      </Triggers.Provider>,
+      </Shortcut.Provider>,
     );
     const field = open(container);
     type(field, "2026-08-23 15:30");
@@ -276,6 +277,28 @@ describe("Input.DateTime", () => {
     const { container } = render(<Input.DateTime value={VALUE} onChange={vi.fn()} />);
     open(container);
     expect(screen.getByRole("menuitem", { name: "Now" }).textContent).toBe("Now");
+  });
+
+  it("should draw an action hint in the text font", async () => {
+    const parent = { start: local(2026, 7, 20, 9, 0), end: local(2026, 7, 21, 9, 0) };
+    const { container } = await renderThemed(
+      <Input.DateTime value={VALUE} onChange={vi.fn()} anchors={{ parent }} />,
+    );
+    open(container);
+    expect(treatment(screen.getByText("T+0"))).toBe("prose");
+  });
+
+  it("should draw the value and its readings with tabular digits", async () => {
+    const { container } = await renderThemed(
+      <Input.DateTime value={VALUE} onChange={vi.fn()} />,
+    );
+    const trigger = container.querySelector(".lyra-time-editor__trigger");
+    if (trigger == null) throw new Error("no time editor trigger");
+    expect(treatment(trigger)).toBe("numeric");
+    type(open(container), "2h");
+    const reading = document.querySelector(".lyra-time-editor__suggestion");
+    if (reading == null) throw new Error("no reading");
+    expect(treatment(reading)).toBe("numeric");
   });
 
   describe("readings", () => {

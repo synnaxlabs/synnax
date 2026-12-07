@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { act, fireEvent, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { Settings } from "@/app/settings";
@@ -17,16 +18,25 @@ import { renderWithConsole } from "@/testutil";
 
 beforeAll(Settings.TABS.settings.Content.preload);
 
+const Guarded = (): ReactElement => {
+  const [settingsOpen, setSettingsOpen] = Project.useSettingsOpen();
+  return (
+    <Project.Guard
+      Settings={Settings.Splash}
+      settingsOpen={settingsOpen}
+      onSettingsOpenChange={setSettingsOpen}
+    >
+      <div>protected content</div>
+    </Project.Guard>
+  );
+};
+
 describe("Settings.Splash", () => {
   const querySplash = (container: HTMLElement): Element | null =>
     container.querySelector(".console-project-splash");
 
   it("should open Settings in place of the splash and go back", async () => {
-    const { container } = await renderWithConsole(
-      <Project.Guard Settings={Settings.Splash}>
-        <div>protected content</div>
-      </Project.Guard>,
-    );
+    const { container } = await renderWithConsole(<Guarded />);
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(await screen.findByRole("navigation", { name: "Settings" })).toBeDefined();
     expect(querySplash(container)).toBeNull();
@@ -37,11 +47,7 @@ describe("Settings.Splash", () => {
   });
 
   it("should show the splash, not Settings, when the next project closes", async () => {
-    const { container, store } = await renderWithConsole(
-      <Project.Guard Settings={Settings.Splash}>
-        <div>protected content</div>
-      </Project.Guard>,
-    );
+    const { container, store } = await renderWithConsole(<Guarded />);
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(await screen.findByRole("navigation", { name: "Settings" })).toBeDefined();
     act(() => {

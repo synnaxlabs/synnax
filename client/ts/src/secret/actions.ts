@@ -28,6 +28,12 @@ const applyPath = (state: Draft<Secret>, action: patch.Action): HandlerResult =>
 
 const handlers: Handlers = {
   create: (state, { secret }) => actions.replace(state, secret),
+  // The cache holds no value, and the Core echoes value_changed in place of this.
+  replaceValue: () => actions.NO_OP_RESULT,
+  valueChanged: (state, { updated }) => {
+    state.updated = updated;
+    return { inverse: [], targets: [String(state.key)] };
+  },
   ...actions.createPathHandlers(applyPath),
 };
 

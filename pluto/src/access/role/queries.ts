@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type access, query, type Synnax, type user } from "@synnaxlabs/client";
-import { type destructor, verbs } from "@synnaxlabs/x";
+import type { destructor } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
 
@@ -103,32 +103,4 @@ export const { useResult: useResultForUser } = Flux.createRetrieve<
     };
   },
   getCached: ({ client, query: { user: key } }) => getCachedForUser(client, key),
-});
-
-export type DeleteParams = access.role.Key | access.role.Key[];
-
-export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
-  name: RESOURCE_NAME,
-  verbs: verbs.DELETE,
-  update: async ({ client, data, onOptimisticComplete }) => {
-    await client.access.roles.delete(data, {
-      onOptimistic: async () => await onOptimisticComplete(data),
-    });
-    return data;
-  },
-});
-
-export interface RenameParams {
-  key: access.role.Key;
-  name: string;
-}
-
-export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
-  name: RESOURCE_NAME,
-  verbs: verbs.RENAME,
-  update: async ({ client, data }) => {
-    const { key, name } = data;
-    await client.access.roles.rename(key, name);
-    return data;
-  },
 });

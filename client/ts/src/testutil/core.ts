@@ -26,6 +26,7 @@ import {
 import { channel } from "@/channel";
 import { AccessDeniedError, NotFoundError, ValidationError } from "@/errors";
 import { framer } from "@/framer";
+import { query } from "@/query";
 
 // Samples per series in an unreduced read, matching an iterator response.
 const CHUNK = 1e5;
@@ -109,9 +110,18 @@ export class SyntheticCore {
   readonly channels = {
     retrieve: async (key: channel.Key | channel.Name): Promise<channel.Channel> => {
       const ch = this.all().find((c) => c.key === key || c.name === key);
-      if (ch == null) throw new NotFoundError(`channel ${key} not found`);
+      if (ch == null || this.deleted.has(ch.key))
+        throw new NotFoundError(`channel ${key} not found`);
       return ch;
     },
+    /** Watches a channel. Only a {@link SyntheticCore.delete} of it changes it. */
+    watch: (key: channel.Key): Pick<query.Live<channel.Channel>, "onChange"> => ({
+      onChange: (handler) => {
+        const handlers = this.watchers.get(key) ?? new Set();
+        this.watchers.set(key, handlers.add(handler));
+        return () => handlers.delete(handler);
+      },
+    }),
   };
 
   private readonly start: bigint;
@@ -131,6 +141,11 @@ export class SyntheticCore {
   private readonly lag: TimeSpan;
   private end?: TimeStamp;
   private readonly denied = new Set<channel.Key>();
+  private readonly deleted = new Set<channel.Key>();
+  private readonly watchers = new Map<
+    channel.Key,
+    Set<query.ChangeHandler<channel.Channel>>
+  >();
 
   constructor({
     rate,
@@ -209,17 +224,30 @@ export class SyntheticCore {
   /** @returns the time on the Core's clock. */
   now = (): TimeStamp => this.clock;
 
-  /** Retrieves the payloads of the Core's channels with the given keys or names. */
-  retrieveChannels: framer.ChannelRetriever = async (params) => {
-    const keys = array.toArray(params) as unknown[];
-    return this.all()
-      .filter((c) => keys.includes(c.key) || keys.includes(c.name))
-      .map((c) => c.payload);
-  };
+  /**
+   * Looks up the payload of each of the Core's channels with the given keys or names,
+   * in order. A string is the name of a channel.
+   * @throws {NotFoundError} if a lookup finds no channel.
+   */
+  retrieveChannels: framer.ChannelRetriever = async (lookups) =>
+    lookups.map((l) => {
+      const ch = this.all().find((c) => c.key === l || c.name === l);
+      if (ch == null) throw new NotFoundError(`channel ${l} not found`);
+      return ch.payload;
+    });
 
   /** Changes the data type of every sample of a channel, as a recalculation does. */
   retype(key: channel.Key, dataType: DataType): void {
     this.dataTypes.set(key, dataType);
+  }
+
+  /** Deletes a channel. A watch of it receives its corpse, and a retrieve rejects. */
+  delete(key: channel.Key): void {
+    const ch = this.all().find((c) => c.key === key);
+    if (ch == null) throw new NotFoundError(`channel ${key} not found`);
+    this.deleted.add(key);
+    const corpse = new query.Deleted(ch, this.clock);
+    this.watchers.get(key)?.forEach((handler) => handler(corpse));
   }
 
   /** Rejects each stream of the channel, as the Core does for a user without access. */
@@ -526,6 +554,7 @@ export class SyntheticCore {
         dataType: DataType.STRING,
         timeRange,
         alignment,
+        clock: this.clockOf(key),
       });
     let data:
       | BigInt64Array<ArrayBuffer>
@@ -545,7 +574,20 @@ export class SyntheticCore {
       for (let i = 0; i < n; i++) values[i] = this.value(key, from + i);
       data = values;
     }
-    return new Series({ data, dataType, timeRange, alignment });
+    return new Series({
+      data,
+      dataType,
+      timeRange,
+      alignment,
+      clock: this.clockOf(key),
+    });
+  }
+
+  // Returns the clock that the Core stamps the series of key with: its index.
+  private clockOf(key: channel.Key): number {
+    const ch = this.all().find((c) => c.key === key);
+    if (ch == null) return 0;
+    return ch.isIndex ? ch.key : ch.index;
   }
 
   // reduced returns the samples in [first, last) in groups of size samples anchored at
@@ -587,6 +629,7 @@ export class SyntheticCore {
       timeRange: bound(this.range(0, this.written()), tr),
       alignment: DOMAIN + BigInt(head * size),
       alignmentMultiple: BigInt(minMax ? size / 2 : size),
+      clock: this.clockOf(key),
     });
   }
 }
@@ -685,6 +728,7 @@ const seriesProps = (s: Series) => ({
   dataType: s.dataType,
   timeRange: s.timeRange,
   alignment: s.alignment,
+  clock: s.clock,
 });
 
 const toKeys = (channels: channel.Params): channel.Key[] =>

@@ -138,6 +138,56 @@ TEST_F(TareTests, BasicTare) {
     ASSERT_EQ(new_frame.at<float>(2, 1), 5.0f); // 35 - 30
 }
 
+/// @brief it should keep a tare request until a frame holds a value of the channel.
+TEST_F(TareTests, TareWaitsForChannel) {
+    Tare tare(channels);
+    x::json::json::object_t tare_args = {{"keys", {2}}};
+    ASSERT_NIL(tare.tare(tare_args));
+
+    x::telem::Frame other(1);
+    auto s1 = x::telem::Series(x::telem::FLOAT64_T, 1);
+    s1.write(10.0);
+    other.emplace(1, std::move(s1));
+    ASSERT_NIL(tare.transform(other));
+    ASSERT_EQ(other.at<double>(1, 0), 10.0);
+
+    ASSERT_NIL(tare.transform(frame));
+    ASSERT_EQ(frame.at<float>(2, 0), -5.0f);
+    ASSERT_EQ(frame.at<double>(1, 0), 10.0);
+}
+
+/// @brief it should tare every channel of a tare all across separate frames.
+TEST_F(TareTests, TareAllWaitsForEachChannel) {
+    Tare tare(channels);
+    x::json::json::object_t tare_args;
+    ASSERT_NIL(tare.tare(tare_args));
+
+    x::telem::Frame first(1);
+    auto s1 = x::telem::Series(x::telem::FLOAT64_T, 1);
+    s1.write(10.0);
+    first.emplace(1, std::move(s1));
+    ASSERT_NIL(tare.transform(first));
+    ASSERT_EQ(first.at<double>(1, 0), 0.0);
+
+    ASSERT_NIL(tare.transform(frame));
+    ASSERT_EQ(frame.at<float>(2, 0), -5.0f);
+}
+
+/// @brief it should not tare from an empty series.
+TEST_F(TareTests, TareSkipsEmptySeries) {
+    Tare tare(channels);
+    x::json::json::object_t tare_args;
+    ASSERT_NIL(tare.tare(tare_args));
+
+    x::telem::Frame empty(1);
+    empty.emplace(1, x::telem::Series(x::telem::FLOAT64_T, 2));
+    ASSERT_NIL(tare.transform(empty));
+
+    ASSERT_NIL(tare.transform(frame));
+    ASSERT_EQ(frame.at<double>(1, 0), -5.0);
+    ASSERT_EQ(frame.at<double>(1, 1), 5.0);
+}
+
 /// @brief it should tare all channels without taring the index of the frame.
 TEST_F(TareTests, TareAllSkipsIndex) {
     Tare tare(channels);

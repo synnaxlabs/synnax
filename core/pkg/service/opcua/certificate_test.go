@@ -43,10 +43,10 @@ var _ = Describe("Certificate", func() {
 			Exec(ctx, e.db)).To(Succeed())
 		return c
 	}
-	set := func(ctx SpecContext, c *certificate.Certificate) {
+	create := func(ctx SpecContext, c *certificate.Certificate) {
 		GinkgoHelper()
 		Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-			return e.certs.NewWriter(tx).Set(ctx, c, nil)
+			return e.certs.NewWriter(tx).Create(ctx, c, nil)
 		})).To(Succeed())
 	}
 	// devicesUsing returns the devices that use the certificate with key.
@@ -194,13 +194,13 @@ var _ = Describe("Certificate", func() {
 				Base: certificate.Base{Name: "Server"},
 				Pem:  pem,
 			}}
-			set(ctx, &server)
+			create(ctx, &server)
 			client := certificate.Certificate{Variant: certificate.FileCertificate{
 				Base:            certificate.Base{Name: "Client"},
 				CertificatePath: "/pki/client.der",
 				Rack:            e.racks.EmbeddedKey,
 			}}
-			set(ctx, &client)
+			create(ctx, &client)
 			dev := e.create(ctx, opcMake, map[string]any{
 				"server_certificate": server.Base().Key.String(),
 				"client_certificate": client.Base().Key.String(),
@@ -221,7 +221,7 @@ var _ = Describe("Certificate", func() {
 				CertificatePath: "/pki/client.der",
 				Rack:            other.Key,
 			}}
-			set(ctx, &client)
+			create(ctx, &client)
 			dev := device.Device{
 				Key:      uuid.New().String(),
 				Rack:     e.racks.EmbeddedKey,
@@ -251,7 +251,7 @@ var _ = Describe("Certificate", func() {
 				CertificatePath: "/pki/client.der",
 				Rack:            e.racks.EmbeddedKey,
 			}}
-			set(ctx, &client)
+			create(ctx, &client)
 			e.create(ctx, "modbus", map[string]any{
 				"client_certificate": client.Base().Key.String(),
 			})

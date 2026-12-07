@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package keywords escapes Oracle field names that collide with Python keywords or
+// Pydantic model attributes, so the Python plugins emit valid code.
 package keywords
 
 import (

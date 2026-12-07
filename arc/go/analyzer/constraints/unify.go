@@ -22,7 +22,6 @@ import (
 
 // Sentinel errors for type unification failures.
 var (
-	// errConstraints is the base constraints error type.
 	errConstraints = errors.New("constraints")
 	// errCyclicType indicates a type variable occurs within its own substitution.
 	errCyclicType = codes.UnresolvedType.Mark(
@@ -182,6 +181,8 @@ func concreteTypeForHint(t types.Type) string {
 			types.KindF32, types.KindF64, types.KindString, types.KindChan,
 			types.KindSeries, types.KindVariable, types.KindFunction,
 			types.KindSequence, types.KindStage, types.KindVarRef, types.KindBool:
+		default:
+			panic("unknown type kind " + t.Constraint.Kind.String())
 		}
 	}
 	if t.Kind == types.KindIntegerConstant {
@@ -476,6 +477,8 @@ func defaultTypeForConstraint(constraint types.Type) types.Type {
 		types.KindF64, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
 		types.KindVarRef, types.KindBool:
+	default:
+		panic("unknown type kind " + constraint.Kind.String())
 	}
 	return constraint
 }

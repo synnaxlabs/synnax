@@ -7,11 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, rack, status, type Synnax, task } from "@synnaxlabs/client";
+import {
+  device,
+  rack,
+  type resource,
+  status,
+  type Synnax,
+  task,
+} from "@synnaxlabs/client";
+import { waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Menu as PMenu } from "@synnaxlabs/lyra/menu";
-import { Errors } from "@synnaxlabs/pluto";
-import { deep, id, narrow, TimeSpan } from "@synnaxlabs/x";
+import type { Status } from "@synnaxlabs/lyra/status";
+import { Access, Errors } from "@synnaxlabs/pluto";
+import { deep, id, narrow, record, TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -25,15 +34,53 @@ import { z } from "zod";
 
 import { Analytics } from "@/platform/analytics";
 import { wrapWithSink } from "@/platform/analytics/testutil";
+import { createLegacyAdapter } from "@/platform/device/adapter";
+import { createChangeIdentifierMenuItem } from "@/platform/device/ChangeIdentifierMenuItem";
+import { createConfigureMenuItem } from "@/platform/device/ConfigureMenuItem";
 import type { Hardware } from "@/platform/device/integration";
 import { Modals } from "@/platform/modals";
 import { createTaskStatus } from "@/platform/task/testutil";
 import type { Tree } from "@/platform/tree";
 import { createResource } from "@/platform/tree/testutil";
 import { Session } from "@/session";
-import { createConsoleWrapper, renderSuspended, type TestStore } from "@/testutil";
+import {
+  CaptureStatuses,
+  createConsoleWrapper,
+  renderSuspended,
+  type TestStore,
+} from "@/testutil";
 
 const path = deep.path<z.infer<typeof deviceFormSchema>>();
+
+const ACME_ADAPTER = createLegacyAdapter({
+  make: "acme",
+  zeroProperties: {},
+  schemas: { properties: record.unknownZ() },
+  suggestIdentifiers: () => [],
+});
+
+/** The configure menu item of devices of make `acme`. */
+export const ConfigureMenuItem = createConfigureMenuItem(ACME_ADAPTER);
+
+/** The change identifier menu item of devices of make `acme`. */
+export const ChangeIdentifierMenuItem = createChangeIdentifierMenuItem({
+  adapter: ACME_ADAPTER,
+  icon: "Hardware",
+});
+
+export interface CreateGrantProbeProps {
+  resource: resource.ID;
+}
+
+/**
+ * Shows whether the client may create the resource, or "pending" while the query
+ * loads. A spec waits for its text before it asserts that a gated action is absent.
+ */
+export const CreateGrantProbe = ({ resource }: CreateGrantProbeProps): ReactElement => {
+  const { data } = Access.useResultGranted({ objects: resource, action: "create" });
+  return <div>{`create granted:${data ?? "pending"}`}</div>;
+};
+CreateGrantProbe.displayName = "CreateGrantProbe";
 
 export interface CreateTestDeviceOptions extends Partial<
   Pick<
@@ -203,7 +250,7 @@ export const createDeviceResource = (
 ): Tree.Resource => createResource(device.resourceID(dev.key), dev.name);
 
 export interface RenderMenuItemOptions {
-  /** Client backing the console wrapper; null (default) for Core-free specs. */
+  /** Client backing the Console wrapper; null (default) for Core-free specs. */
   client?: Synnax | null;
   /** Receives every event the item reports; discards them by default. */
   analytics?: Analytics.Sink;
@@ -217,8 +264,43 @@ export interface MenuItemHandle extends RenderResult {
   modals: Session.Modals.Store;
 }
 
+const rackPath = deep.path<{ rack: number }>().rack;
+
+/** Shows the rack of the device form, so a spec can wait for a select to set it. */
+export const RackProbe = (): ReactElement => {
+  const value = Form.useFieldValue(rackPath, { optional: true });
+  return <div>{`rack:${value ?? "none"}`}</div>;
+};
+RackProbe.displayName = "RackProbe";
+
 /**
- * Renders a device context-menu item inside the full console provider stack, a pluto
+ * Mounts a device change listener hook in the Console provider stack of the client,
+ * and waits until its change stream is live. statuses returns the notifications the
+ * listener has raised.
+ */
+export const renderListener = async (
+  useListen: () => void,
+  client: Synnax,
+): Promise<{ statuses: () => Status.NotificationSpec[] }> => {
+  const { wrapper } = await createConsoleWrapper({ client });
+  const Listener = (): null => {
+    useListen();
+    return null;
+  };
+  let latest: Status.NotificationSpec[] = [];
+  render(
+    <>
+      <Listener />
+      <CaptureStatuses onStatuses={(s) => (latest = s)} />
+    </>,
+    { wrapper },
+  );
+  await waitForStreamLive(client.connection);
+  return { statuses: () => latest };
+};
+
+/**
+ * Renders a device context-menu item inside the full Console provider stack, a Pluto
  * menu, and a mounted modal stack, so items can open prompts and place layouts.
  */
 export const renderMenuItem = async (
@@ -306,7 +388,7 @@ export interface RenderWithDeviceFormOptions extends Pick<
 }
 
 /**
- * Renders ui inside the console provider stack and a Form context shaped like a task
+ * Renders ui inside the Console provider stack and a Form context shaped like a task
  * config: config.device holds the selected device key, and config.channels holds the
  * channels.
  */

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package label stores labels, which tag resources such as ranges with a name and a
+// color for organization and filtering.
 package label
 
 import (
@@ -101,8 +103,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	return s, nil
 }
 
-// Close closes the label service and releases any resources that it may have acquired.
-// Close must be called when the service is no longer needed to prevent resource leaks.
+// Close releases the resources of the service. Call it when the service is done.
 func (s *Service) Close() error { return s.closer.Close() }
 
 // Changes returns the changes that c made to labels.

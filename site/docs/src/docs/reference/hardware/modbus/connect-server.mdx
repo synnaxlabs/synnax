@@ -135,7 +135,12 @@ await client.devices.create({
   model: "Modbus",
   configured: true,
   properties: {
-    connection: { host: "192.168.1.20", port: 502, swapBytes: false, swapWords: false },
+    connection: {
+      host: "192.168.1.20",
+      port: 502,
+      swap_bytes: false,
+      swap_words: false,
+    },
     read: { index: 0, channels: {} },
     write: { channels: {} },
   },
@@ -147,17 +152,18 @@ For a serial device, set `connection` to the serial fields:
 ```typescript
 connection: {
   transport: "rtu",
-  serialPort: "/dev/ttyUSB0",
-  baudRate: 9600,
+  serial_port: "/dev/ttyUSB0",
+  baud_rate: 9600,
   parity: "none",
-  stopBits: 1,
-  unitId: 3,
-  swapBytes: false,
-  swapWords: false,
+  stop_bits: 1,
+  unit_id: 3,
+  swap_bytes: false,
+  swap_words: false,
 },
 ```
 
-TypeScript does not test the connection.
+Write the keys of `properties` in snake case, as the Core stores them. TypeScript does
+not test the connection.
 
   </Fragment>
 </Client.Tabs>

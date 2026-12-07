@@ -9,24 +9,27 @@
 
 import base64
 from typing import Any, Literal, overload
+from uuid import uuid4
 
 from pydantic import BaseModel, field_serializer
 
 from alamos import NOOP, Instrumentation
 from freighter import Empty, UnaryClient
 from synnax.exceptions import PathError, UnexpectedError
+from synnax.icd import actions_gen
 from synnax.icd.types_gen import (
     ICD,
     Cursor,
     ImportFormat,
     Key,
     Message,
+    Order,
     RetrieveRequest,
     RetrieveResponse,
     Where,
     WhereInput,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.exceptions import ExceptionPayload, Registry
 from x.lists import normalize
@@ -47,28 +50,9 @@ class _CheckResponse(BaseModel):
     problems: list[ExceptionPayload]
 
 
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
-
-
-class _SetPayload(BaseModel):
-    path: list[str]
-    value: str
-
-
-class _SetAction(BaseModel):
-    type: Literal["set"] = "set"
-    set: _SetPayload
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[_SetAction]
-
-
 class _ImportRequest(BaseModel):
     key: Key
+    name: str = ""
     format: ImportFormat
     data: bytes
 
@@ -166,7 +150,9 @@ class Client:
 
         :param keys: A single ICD key or a list of keys to delete.
         """
-        self._client.send("/icd/delete", _DeleteRequest(keys=normalize(keys)), Empty)
+        self._client.send(
+            "/icd/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
+        )
 
     def rename(self, key: Key, name: str) -> None:
         """Rename an ICD.
@@ -174,23 +160,46 @@ class Client:
         :param key: The key of the ICD to rename.
         :param name: The new name for the ICD.
         """
-        req = _DispatchRequest(
+        req = DispatchRequest[Key, actions_gen.Action](
             key=key,
-            actions=[_SetAction(set=_SetPayload(path=["name"], value=name))],
+            actions=[
+                actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
+            ],
         )
         self._client.send("/icd/dispatch", req, Empty)
 
-    def import_file(self, key: Key, data: bytes, format: ImportFormat) -> ICD:
-        """Import an interface control document file into an ICD. Messages and fields
-        that match existing ones by name keep their keys.
+    def import_file(
+        self,
+        data: bytes,
+        format: ImportFormat,
+        *,
+        key: Key | None = None,
+        name: str | None = None,
+    ) -> ICD:
+        """Import an interface control document file into an ICD. Give exactly one of
+        key and name.
 
-        :param key: The key of the ICD to import into.
         :param data: The contents of the file.
         :param format: The format of the file: "dbc", "csv", or "xlsx".
+        :param key: The key of an existing ICD, whose messages the import replaces.
+            Messages and fields that match existing ones by name keep their keys.
+        :param name: The name of a new ICD that the import creates to hold the
+            messages. A file that fails to import creates no ICD.
         :returns: The ICD after the import.
+        :raises ValueError: If neither or both of key and name are given, or the name
+            is empty.
         :raises ValidationError: If the file cannot be parsed or the result is invalid.
         """
-        req = _ImportRequest(key=key, format=format, data=data)
+        if (key is None) == (name is None):
+            raise ValueError("import_file takes exactly one of key and name")
+        if name == "":
+            raise ValueError("import_file takes a name that is not empty")
+        req = _ImportRequest(
+            key=uuid4() if key is None else key,
+            name=name or "",
+            format=format,
+            data=data,
+        )
         return self._client.send("/icd/import", req, _ImportResponse).icd
 
     @overload
@@ -203,6 +212,7 @@ class Client:
         not_: WhereInput = ...,
         where: Where | None = ...,
         search_term: str = ...,
+        include_uses: bool = ...,
         one: bool = ...,
     ) -> ICD: ...
 
@@ -217,6 +227,7 @@ class Client:
         where: Where | None = ...,
         keys: list[Key] | None = ...,
         search_term: str = ...,
+        include_uses: bool = ...,
         one: Literal[True],
     ) -> ICD: ...
 
@@ -231,8 +242,10 @@ class Client:
         where: Where | None = ...,
         keys: list[Key] | None = ...,
         search_term: str = ...,
+        order: Order | None = ...,
         limit: int | None = ...,
         after: Cursor | None = ...,
+        include_uses: bool = ...,
         one: Literal[False] = ...,
     ) -> list[ICD]: ...
 
@@ -242,8 +255,10 @@ class Client:
         where: Where | None = None,
         keys: list[Key] | None = None,
         search_term: str = "",
+        order: Order | None = None,
         limit: int | None = None,
         after: Cursor | None = None,
+        include_uses: bool = False,
         one: bool = False,
         **fields: Any,
     ) -> ICD | list[ICD]:
@@ -258,10 +273,15 @@ class Client:
         :param not_: Keeps ICDs that do not match the filter.
         :param where: A filter tree that the ICDs must also match.
         :param keys: Keeps ICDs with one of these keys.
-        :param search_term: A fuzzy search term matched against ICD names.
+        :param search_term: A fuzzy search term matched against ICD names and the names
+            of their messages. A match in an ICD name ranks above the same match in a
+            message name.
+        :param order: Sorts the ICDs. With no order, they come in no set order.
         :param limit: The maximum number of ICDs to retrieve.
-        :param after: Retrieves the ICDs past this position in key order: the key of
-            the last ICD of the page before.
+        :param after: Retrieves the ICDs strictly past this position in their order.
+        :param include_uses: Whether to fill each ICD's uses with the resource IDs of
+            the tasks that use it and that the caller can read. ICDs come back with no
+            uses when false.
         :param one: Returns one ICD for any filter.
         :returns: One ICD for a plain ``key`` or when ``one`` is set, otherwise a list
             of ICDs. The list leaves out keys that do not exist.
@@ -275,8 +295,10 @@ class Client:
         req = RetrieveRequest(
             where=request_where(Where, filter.merge(where, flat), fields),
             search_term=search_term,
+            order=order,
             limit=limit,
             after=after,
+            include_uses=include_uses,
         )
         res = self._client.send("/icd/retrieve", req, RetrieveResponse)
         return sole("ICD", req, res.icds) if single else res.icds

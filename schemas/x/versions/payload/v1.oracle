@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+Pointer = v0.Pointer
+
 Kind = v0.Kind
 
 TimeFormat = v0.TimeFormat
@@ -19,18 +21,48 @@ Integer = v0.Integer
 
 Unsigned = v0.Unsigned
 
-FloatEntry = v0.FloatEntry
-
-IntegerEntry = v0.IntegerEntry
-
-UnsignedEntry = v0.UnsignedEntry
-
 StringEntry = v0.StringEntry
-
-BooleanEntry = v0.BooleanEntry
 
 EnumEntry = v0.EnumEntry
 
 JSONType = v0.JSONType
+
+ScalarType enum extends JSONType {
+    null = "null" {
+        @doc value "is JSON null."
+    }
+
+    @doc value "is the type of a JSON scalar."
+}
+
+Scalar union on type ScalarType {
+    number {
+        value float64 {
+            @doc value "is the number."
+        }
+
+        @doc value "is a JSON number."
+    }
+    string {
+        value string {
+            @doc value "is the string."
+        }
+
+        @doc value "is a JSON string."
+    }
+    boolean {
+        value bool {
+            @doc value "is the boolean."
+        }
+
+        @doc value "is a JSON boolean."
+    }
+    null {
+        @doc value "is JSON null."
+    }
+
+    @doc value  "is a JSON scalar: a number, a string, a boolean, or null."
+    @go marshal
+}
 
 GeneratorType = v0.GeneratorType

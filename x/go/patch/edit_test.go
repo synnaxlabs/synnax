@@ -24,7 +24,10 @@ type device struct {
 }
 
 var _ = Describe("Edit", func() {
-	doc := device{Name: "dev", Ports: []port{{Key: "a", Port: 1}}}
+	var doc device
+	BeforeEach(func() {
+		doc = device{Name: "dev", Ports: []port{{Key: "a", Port: 1}}}
+	})
 
 	It("Should apply the action to the JSON form of the document", func() {
 		next := MustSucceed(patch.Edit(doc, patch.Set{
@@ -112,7 +115,10 @@ var _ = Describe("Edit", func() {
 })
 
 var _ = Describe("EditMap", func() {
-	root := []string{"ports"}
+	var root []string
+	BeforeEach(func() {
+		root = []string{"ports"}
+	})
 	var (
 		ports   map[string]port
 		checked []string

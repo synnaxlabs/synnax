@@ -472,12 +472,15 @@ func pending(receiver, name string) exports.Pending {
 }
 
 var _ = Describe("Check with pending entries", func() {
-	newTestedAndSide := []edit{
-		{libGo, "func Tested() {}\n", ""},
-		{libTestGo, "lib.Tested", "lib.Used"},
-		{libGo, "func (Square) Side()", "func (Op) Side()"},
-		{libGo, "Square{}.Side()", "Op{}.Side()"},
-	}
+	var newTestedAndSide []edit
+	BeforeEach(func() {
+		newTestedAndSide = []edit{
+			{libGo, "func Tested() {}\n", ""},
+			{libTestGo, "lib.Tested", "lib.Used"},
+			{libGo, "func (Square) Side()", "func (Op) Side()"},
+			{libGo, "Square{}.Side()", "Op{}.Side()"},
+		}
+	})
 
 	DescribeTable("Should drop the findings that pending entries name beside a base",
 		func(ctx SpecContext, entries []exports.Pending, expected []finding) {

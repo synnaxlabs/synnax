@@ -48,7 +48,7 @@ TEST(ResourceID, testParseMalformed) {
     const auto [_, err] = ID::parse("malformed");
     ASSERT_MATCHES(err, x::errors::VALIDATION);
     EXPECT_EQ(
-        err.data,
+        err.data(),
         "[resource] - failed to parse id 'malformed': expected format 'type:key'"
     );
 }
@@ -57,14 +57,14 @@ TEST(ResourceID, testParseMalformed) {
 TEST(ResourceID, testParseOnlyColon) {
     const auto [_, err] = ID::parse(":");
     ASSERT_MATCHES(err, x::errors::VALIDATION);
-    EXPECT_EQ(err.data, "[resource] - failed to parse id ':': type is empty");
+    EXPECT_EQ(err.data(), "[resource] - failed to parse id ':': type is empty");
 }
 
 /// @brief it should fail to parse an ID with empty type.
 TEST(ResourceID, testParseEmptyType) {
     const auto [_, err] = ID::parse(":42");
     ASSERT_MATCHES(err, x::errors::VALIDATION);
-    EXPECT_EQ(err.data, "[resource] - failed to parse id ':42': type is empty");
+    EXPECT_EQ(err.data(), "[resource] - failed to parse id ':42': type is empty");
 }
 
 /// @brief it should support round-trip string conversion: parse(id.string()) == id.
@@ -119,7 +119,7 @@ TEST(ResourceID, testParseIDsWithInvalid) {
     const auto [_, err] = parse_ids(strs);
     ASSERT_MATCHES(err, x::errors::VALIDATION);
     EXPECT_EQ(
-        err.data,
+        err.data(),
         "[resource] - failed to parse id 'malformed': expected format 'type:key'"
     );
 }
@@ -202,11 +202,17 @@ TEST(ResourceID, testProtoRoundTripTypedDevices) {
          {TYPE_ETHERCAT_MASTER,
           TYPE_ETHERCAT_SLAVE,
           TYPE_HTTP_SERVER,
+          TYPE_MQTT_BROKER,
+          TYPE_KAFKA_CLUSTER,
           TYPE_LABJACK_DEVICE,
           TYPE_MODBUS_SERVER,
           TYPE_NI_CHASSIS,
           TYPE_NI_DEVICE,
-          TYPE_OPCUA_SERVER}) {
+          TYPE_OPCUA_SERVER,
+          TYPE_SIFT_ENVIRONMENT,
+          TYPE_TCP_SERVER,
+          TYPE_UDP_SOCKET,
+          TYPE_SERIAL_PORT}) {
         const ID original{.type = type, .key = "key"};
         const auto pb = ASSERT_NIL_P(original.to_proto());
         const auto parsed = ASSERT_NIL_P(ID::from_proto(pb));

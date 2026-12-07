@@ -62,7 +62,7 @@ var _ = Describe("RequireFields", func() {
 		func(body msgpack.EncodedJSON, ok bool) {
 			err := imex.RequireFields(body, "a symbol", "data.svg")
 			if ok {
-				Expect(err).To(Succeed())
+				Expect(err).ToNot(HaveOccurred())
 				return
 			}
 			Expect(err).To(MatchError(

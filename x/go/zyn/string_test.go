@@ -293,9 +293,9 @@ var _ = Describe("String", func() {
 			})
 
 			Specify("complex type", func() {
-				type Complex struct{ x int }
+				type Complex struct{}
 				Expect(
-					zyn.String().Dump(Complex{42}),
+					zyn.String().Dump(Complex{}),
 				).Error().
 					To(MatchError(ContainSubstring("expected string or convertible to string")))
 			})

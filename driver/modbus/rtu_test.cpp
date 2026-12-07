@@ -11,6 +11,7 @@
 #include <cerrno>
 #include <chrono>
 #include <filesystem>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -27,9 +28,18 @@
 #include "driver/modbus/device/device.h"
 #include "driver/modbus/scan_task.h"
 #include "driver/modbus/testutil/slave.h"
+#include "driver/outbox/testutil/testutil.h"
 
 namespace driver::modbus {
 namespace {
+/// @returns a context of a scan task with no client and an empty outbox.
+std::shared_ptr<task::MockContext> scan_context() {
+    return std::make_shared<task::MockContext>(
+        nullptr,
+        ::driver::outbox::testutil::open({})
+    );
+}
+
 testutil::SlaveConfig serial_slave() {
     testutil::SlaveConfig cfg;
     cfg.serial = true;
@@ -169,7 +179,7 @@ TEST(RTU, LocksPortToOneConnection) {
     ASSERT_NIL(by_path->read_registers(device::HoldingRegister, 0, 1, &reg));
     const auto err = by_link->read_registers(device::HoldingRegister, 0, 1, &reg);
     ASSERT_OCCURRED_AS(err, device::UNREACHABLE);
-    EXPECT_EQ(err.data, "serial port is in use by another connection");
+    EXPECT_EQ(err.data(), "serial port is in use by another connection");
     by_path.reset();
     ASSERT_NIL(by_link->read_registers(device::HoldingRegister, 0, 1, &reg));
 }
@@ -238,7 +248,7 @@ TEST(RTU, DemotesSilentUnitWhileOthersAnswer) {
     const auto err = silent->read_registers(device::HoldingRegister, 0, 1, &reg);
     ASSERT_OCCURRED_AS(err, device::UNREACHABLE);
     EXPECT_EQ(
-        err.data,
+        err.data(),
         "unit 3 timed out 3 times in a row, so its requests fail for 10s"
     );
     EXPECT_EQ(slave.unit_requests(3), device::DEMOTE_AFTER);
@@ -259,7 +269,7 @@ TEST(RTU, InterruptEndsWaitForReply) {
     auto dev = ASSERT_NIL_P(manager.acquire(conn));
 
     x::errors::Error err;
-    std::thread reading([&] {
+    std::jthread reading([&] {
         uint16_t reg = 0;
         err = dev->read_registers(device::HoldingRegister, 0, 1, &reg);
     });
@@ -288,7 +298,7 @@ TEST(RTU, WaitsForReplyOfInterruptedRequest) {
 
     slave.stall_next(1, std::chrono::milliseconds(300));
     x::errors::Error err;
-    std::thread reading([&] {
+    std::jthread reading([&] {
         uint16_t reg = 0;
         err = stopped->read_registers(device::HoldingRegister, 0, 1, &reg);
     });
@@ -313,7 +323,7 @@ TEST(RTU, RejectsReplyFromOtherUnit) {
     uint16_t reg = 0;
     const auto err = dev->read_registers(device::HoldingRegister, 0, 1, &reg);
     ASSERT_OCCURRED_AS(err, device::UNREACHABLE);
-    EXPECT_EQ(err.data, modbus_strerror(EMBBADSLAVE));
+    EXPECT_EQ(err.data(), modbus_strerror(EMBBADSLAVE));
 }
 
 /// @brief it should leave a silence of 3.5 characters between two frames.
@@ -352,7 +362,7 @@ TEST(RTU, RecoversFromDamagedReply) {
     slave.damage_next(1);
     const auto err = dev->read_registers(device::HoldingRegister, 0, 1, &reg);
     ASSERT_OCCURRED_AS(err, device::TEMPORARY_ERROR);
-    EXPECT_EQ(err.data, modbus_strerror(EMBBADCRC));
+    EXPECT_EQ(err.data(), modbus_strerror(EMBBADCRC));
     ASSERT_NIL(dev->read_registers(device::HoldingRegister, 0, 1, &reg));
     EXPECT_EQ(reg, 1234);
 }
@@ -380,7 +390,7 @@ TEST(RTU, RecoversAfterUnplug) {
     std::filesystem::remove(link);
     const auto err = dev->read_registers(device::HoldingRegister, 0, 1, &reg);
     ASSERT_OCCURRED_AS(err, device::UNREACHABLE);
-    EXPECT_EQ(err.data, modbus_strerror(ENOENT));
+    EXPECT_EQ(err.data(), modbus_strerror(ENOENT));
 
     ASSERT_NIL(slave.start());
     std::filesystem::create_symlink(slave.serial_port(), link);
@@ -449,7 +459,7 @@ TEST(RTU, KeepsPathOnPortWhenLinkMoves) {
     EXPECT_EQ(reg, 1);
     const auto err = direct->read_registers(device::HoldingRegister, 0, 1, &reg);
     ASSERT_OCCURRED_AS(err, device::UNREACHABLE);
-    EXPECT_EQ(err.data, "serial port is in use by another connection");
+    EXPECT_EQ(err.data(), "serial port is in use by another connection");
 
     std::filesystem::remove(link);
     std::filesystem::create_symlink(after.serial_port(), link);
@@ -468,7 +478,7 @@ TEST(RTU, MissingPortIsUnreachable) {
     uint16_t reg = 0;
     const auto err = dev->read_registers(device::HoldingRegister, 0, 1, &reg);
     ASSERT_OCCURRED_AS(err, device::UNREACHABLE);
-    EXPECT_EQ(err.data, modbus_strerror(ENOENT));
+    EXPECT_EQ(err.data(), modbus_strerror(ENOENT));
 }
 
 /// @brief it should pass a connection test of an RTU unit.
@@ -476,7 +486,7 @@ TEST(RTU, ScannerTestsConnection) {
     testutil::Slave slave(serial_slave());
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto ctx = scan_context();
     synnax::task::Task t;
     t.key = x::uuid::create();
     Scanner scanner(ctx, t, std::make_shared<device::Manager>());
@@ -494,7 +504,7 @@ TEST(RTU, ScannerAcceptsNewLineSettings) {
     testutil::Slave slave(serial_slave());
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto ctx = scan_context();
     synnax::task::Task t;
     t.key = x::uuid::create();
     Scanner scanner(ctx, t, std::make_shared<device::Manager>());
@@ -530,7 +540,7 @@ TEST(RTU, ScannerAcceptsNewPathToPort) {
                       ("modbus-rtu-" + x::uuid::create().to_string());
     std::filesystem::create_symlink(slave.serial_port(), link);
     x::defer::defer remove_link([&link] { std::filesystem::remove(link); });
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto ctx = scan_context();
     synnax::task::Task t;
     t.key = x::uuid::create();
     Scanner scanner(ctx, t, std::make_shared<device::Manager>());
@@ -564,7 +574,7 @@ TEST(RTU, ScannerTestsNewLineSettingsDuringProbe) {
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto ctx = scan_context();
     synnax::task::Task t;
     t.key = x::uuid::create();
     Scanner scanner(ctx, t, std::make_shared<device::Manager>());
@@ -594,7 +604,7 @@ TEST(RTU, ScannerRejectsLineSettingsOfOpenPort) {
     testutil::Slave slave(serial_slave());
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto ctx = scan_context();
     synnax::task::Task t;
     t.key = x::uuid::create();
     auto manager = std::make_shared<device::Manager>();
@@ -621,7 +631,7 @@ TEST(RTU, ScannerKeepsPortForFirstServer) {
     testutil::Slave slave(serial_slave());
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto ctx = scan_context();
     synnax::task::Task t;
     Scanner scanner(ctx, t, std::make_shared<device::Manager>());
     auto slow = rtu(slave, 2);
@@ -669,7 +679,7 @@ TEST(RTU, ScannerChecksEachUnit) {
     testutil::Slave slave(cfg);
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto ctx = scan_context();
     synnax::task::Task t;
     Scanner scanner(ctx, t, std::make_shared<device::Manager>());
     std::unordered_map<std::string, synnax::device::Device> devices{

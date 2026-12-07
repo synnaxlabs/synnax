@@ -26,6 +26,9 @@ def sy_env(home: Path) -> dict[str, str]:
         **os.environ,
         "HOME": str(home),
         "USERPROFILE": str(home),
+        "APPDATA": str(home / "AppData" / "Roaming"),
+        "LOCALAPPDATA": str(home / "AppData" / "Local"),
+        "XDG_CONFIG_HOME": str(home / ".config"),
         "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring",
     }
 
@@ -80,7 +83,7 @@ class TestCommand:
         assert result.returncode == 1
         assert "Traceback" not in result.stderr
         assert result.stderr.strip().splitlines()[-1] == (
-            f"Cannot reach Synnax server at 127.0.0.1:{port}"
+            f"Cannot reach Core at 127.0.0.1:{port}"
         )
 
     @pytest.mark.skipif(sys.platform == "win32", reason="SIGINT needs a POSIX signal")

@@ -42,6 +42,7 @@ const liveUnary = (): UnaryClient => {
       host: testClientParams().host,
       port: Number(testClientParams().port),
     }),
+    secure: false,
   });
   const client = new auth.Client(transport.unary, { credentials: TEST_CREDENTIALS });
   transport.use(client.middleware());
@@ -266,6 +267,7 @@ describe("connection", () => {
       const status = await connection.check({
         host: testClientParams().host,
         port: testClientParams().port,
+        secure: false,
         name: "test-cluster",
       });
       expect(status.variant).toEqual("success");
@@ -277,8 +279,9 @@ describe("connection", () => {
       const status = await connection.check({
         host: testClientParams().host,
         port: testClientParams().port,
+        secure: false,
       });
-      expect(status.details.clientVersion).toBeDefined();
+      expect(status.details.clientVersion).toBe(__VERSION__);
       expect(status.details.clientServerCompatible).toBe(true);
     });
 
@@ -295,7 +298,14 @@ describe("connection", () => {
       const status = await connection.check({
         host: testClientParams().host,
         port: 9999,
+        secure: false,
       });
+      expect(status.variant).toEqual("error");
+    });
+
+    it("should use TLS when secure is left out", async () => {
+      const { host, port } = testClientParams();
+      const status = await connection.check({ host, port });
       expect(status.variant).toEqual("error");
     });
   });
@@ -1768,12 +1778,11 @@ describe("connection", () => {
       const mw = client.middleware();
       const next = vi.fn(async (ctx: Context) => ctx);
       await mw(createUnaryContext("/api/v1/connectivity/check"), next);
-      await mw(createUnaryContext("/api/v1/auth/login"), next);
       await mw(createUnaryContext("/api/v1/auth/session/create"), next);
       await mw(createUnaryContext("/api/v1/auth/session/renew"), next);
       await mw(createUnaryContext("/api/v1/auth/session/retrieve"), next);
       await mw(createUnaryContext("/api/v1/auth/session/delete"), next);
-      expect(next).toHaveBeenCalledTimes(6);
+      expect(next).toHaveBeenCalledTimes(5);
       await client.close();
     });
 

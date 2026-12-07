@@ -12,7 +12,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Control, Diagram, Schematic } from "@synnaxlabs/pluto";
 import { location } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { Framer } from "@/platform/framer";
@@ -57,14 +57,42 @@ const TooltipsToggleButton = (): ReactElement => {
   );
 };
 
+// Each pack stays shown while its menu is open, as the menu draws outside the tab.
+const SnapControls = (): ReactElement => {
+  const { disabled } = Session.Schematic.useSelectSnap();
+  const [modeVisible, setModeVisible] = useState(false);
+  // The mode button hides while snapping is off, so its menu closes with it.
+  if (disabled && modeVisible) setModeVisible(false);
+  return (
+    <Flex.Box x pack className={CSS.cls(modeVisible && Vis.CONTROLS_PINNED_CLASS)}>
+      <Diagram.Controls.SnapMode
+        visible={modeVisible}
+        onVisibleChange={setModeVisible}
+      />
+      <Diagram.Controls.ToggleSnap />
+    </Flex.Box>
+  );
+};
+
+const ZoomControls = (): ReactElement => {
+  const [zoomVisible, setZoomVisible] = useState(false);
+  return (
+    <Flex.Box x pack className={CSS.cls(zoomVisible && Vis.CONTROLS_PINNED_CLASS)}>
+      <Diagram.Controls.FitView />
+      <Diagram.Controls.Zoom visible={zoomVisible} onVisibleChange={setZoomVisible} />
+    </Flex.Box>
+  );
+};
+
 export const Controls = (): ReactElement => {
   const isAcquired = Session.Schematic.useSelectControlIsAcquired();
   const { canEdit, isCurrentlyEditable } = Session.Schematic.useSelectEditable();
   const canControl = Framer.useCanCommand();
   return (
     <Vis.Controls x>
+      {isCurrentlyEditable && <SnapControls />}
       {isCurrentlyEditable && <Diagram.Controls.SelectViewportMode />}
-      <Diagram.Controls.FitView />
+      <ZoomControls />
       <TooltipsToggleButton />
       <Flex.Box x pack className={CSS.cls(isAcquired && Vis.CONTROLS_PINNED_CLASS)}>
         {canEdit && <Diagram.Controls.ToggleEdit disabled={isAcquired} />}
