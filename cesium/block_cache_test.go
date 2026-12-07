@@ -128,8 +128,8 @@ var _ = Describe("Block cache", func() {
 		Expect(reads.Load()).To(BeZero())
 	})
 
-	It("Should keep the block of a point read, and add only the first block of a scan "+
-		"over many pointers", func(ctx SpecContext) {
+	It("Should keep the block of a point read, and add one block per scan, its first, "+
+		"for a scan over many pointers", func(ctx SpecContext) {
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		reads := &atomic.Int64{}
 		db := openCounted(ctx, idx, data, data, reads)
