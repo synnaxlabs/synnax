@@ -9,28 +9,17 @@
 
 import { ethercat, status } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Form } from "@synnaxlabs/lyra/form";
-import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { EtherCAT } from "@/feature/ethercat";
 import { createMaster, createSlave } from "@/feature/ethercat/testutil";
 import { Device } from "@/platform/device";
-import { renderWithDeviceForm } from "@/platform/device/testutil";
+import { RackProbe, renderWithDeviceForm } from "@/platform/device/testutil";
 import { findDialogTrigger, pickOption } from "@/testutil";
 
-const path = deep.path<{ rack: number }>();
-
 const client = createTestClient();
-
-const RackProbe = (): ReactElement => {
-  const value = Form.useFieldValue(path.rack, { optional: true });
-  return <div>{`rack:${value ?? "none"}`}</div>;
-};
-RackProbe.displayName = "RackProbe";
 
 const renderSelect = async (
   onConfigure: (key: string) => void,

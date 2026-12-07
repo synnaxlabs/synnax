@@ -245,6 +245,15 @@ export interface MenuItemHandle extends RenderResult {
   modals: Session.Modals.Store;
 }
 
+const rackPath = deep.path<{ rack: number }>().rack;
+
+/** Shows the rack of the device form, so a spec can wait for a select to set it. */
+export const RackProbe = (): ReactElement => {
+  const value = Form.useFieldValue(rackPath, { optional: true });
+  return <div>{`rack:${value ?? "none"}`}</div>;
+};
+RackProbe.displayName = "RackProbe";
+
 /**
  * Mounts a device change listener hook in the Console provider stack of the client,
  * and waits until its change stream is live. statuses returns the notifications the
