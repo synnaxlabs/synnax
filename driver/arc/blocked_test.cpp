@@ -56,7 +56,7 @@ TEST(ArcBlockedWrites, TrackerReportsEachChangeWhileStarted) {
     ASSERT_EQ(changes.size(), 2);
     EXPECT_EQ(changes[1][0].authority, 150);
 
-    states->set_authority(arc, 2, 60);
+    states->set_authority(arc, 1, 2, 60);
     ASSERT_EQ(changes.size(), 3);
     ASSERT_EQ(changes[2].size(), 1);
     EXPECT_EQ(changes[2][0].resource, 1);
