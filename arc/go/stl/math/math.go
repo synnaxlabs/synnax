@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lsp/doc"
-	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/telem/op"
@@ -686,30 +685,48 @@ type i64Powable interface {
 	uint64 | int64
 }
 
-// bindI32Pow binds an integer power function for a WASM i32-compatible type.
-// The exponent arrives as uint32 from WASM, so negative Arc exponents appear as
-// large positive values (e.g. -1 becomes 4294967295). On 64-bit platforms,
-// int(uint32(x)) is always non-negative, making the 0^(-n) panic in IntPow
-// unreachable through this interface.
+// intPow returns x^n in O(log n) steps, and wraps on overflow. A negative n truncates
+// 1/x^-n toward zero, and 0 to a negative n gives 0.
+func intPow[T i32Powable | i64Powable](x, n T) T {
+	if n < 0 {
+		if x == 1 || (x+1 == 0 && n%2 == 0) {
+			return 1
+		}
+		if x+1 == 0 {
+			return x
+		}
+		return 0
+	}
+	result := T(1)
+	for ; n > 0; n >>= 1 {
+		if n&1 != 0 {
+			result *= x
+		}
+		x *= x
+	}
+	return result
+}
+
+// bindI32Pow binds an integer power function for a WASM i32-compatible type. WASM
+// passes the exponent as a uint32, so it is converted to T to restore its sign.
 func bindI32Pow[T i32Powable](
 	builder wazero.HostModuleBuilder,
 	suffix string,
 ) wazero.HostModuleBuilder {
 	return builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, base, exp uint32) uint32 {
-			return uint32(xmath.IntPow(T(base), int(exp)))
+			return uint32(intPow(T(base), T(exp)))
 		}).Export("pow_" + suffix)
 }
 
 // bindI64Pow binds an integer power function for a WASM i64-compatible type.
-// Same unsigned exponent representation as bindI32Pow.
 func bindI64Pow[T i64Powable](
 	builder wazero.HostModuleBuilder,
 	suffix string,
 ) wazero.HostModuleBuilder {
 	return builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, base, exp uint64) uint64 {
-			return uint64(xmath.IntPow(T(base), int(exp)))
+			return uint64(intPow(T(base), T(exp)))
 		}).Export("pow_" + suffix)
 }
 
