@@ -187,8 +187,10 @@ client = sy.Synnax(
 ```
 
 With an API key and no host, the client connects to the saved Core: the `sy login`
-login, else Synnax Desktop. The key replaces the saved key. When no Core is saved, the
-client raises `sy.ValidationError`.
+login, else Synnax Desktop. The key replaces the saved key, but the client still reads
+the saved login. When it cannot read it, the client raises the same errors as with no
+key: see [Connect without a keychain](#connect-without-a-keychain). When no Core is
+saved, the client raises `sy.ValidationError`.
 
   </Fragment>
 
