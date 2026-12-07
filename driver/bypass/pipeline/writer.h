@@ -75,14 +75,11 @@ public:
     [[nodiscard]] x::errors::Error
     set_authority(const ::driver::pipeline::Authorities &authorities) override {
         if (auto err = authorities.validate()) return err;
-        auto keys = authorities.keys;
-        if (keys.empty()) keys = this->cfg.channels;
-        for (size_t i = 0; i < keys.size(); i++) {
-            auto auth = authorities.authorities.size() == 1
-                          ? authorities.authorities[0]
-                          : authorities.authorities[i];
-            this->states->apply_increase(this->cfg.subject, keys[i], auth);
-        }
+        this->states->apply_increase(
+            this->cfg.subject,
+            authorities.keys.empty() ? this->cfg.channels : authorities.keys,
+            authorities.authorities
+        );
         return this->forwarder->set_authority(authorities);
     }
 
@@ -182,12 +179,7 @@ public:
         );
         if (auto err = forwarder->opened()) return {nullptr, err};
         // The Core gives control at open, before its control update reaches the mirror.
-        for (size_t i = 0; i < cfg.channels.size(); i++) {
-            auto auth = x::control::AUTHORITY_ABSOLUTE;
-            if (cfg.authorities.size() == 1) auth = cfg.authorities[0];
-            if (cfg.authorities.size() > 1) auth = cfg.authorities[i];
-            this->states->apply_increase(cfg.subject, cfg.channels[i], auth);
-        }
+        this->states->apply_increase(cfg.subject, cfg.channels, cfg.authorities);
         VLOG(1) << "[bus.writer_factory] opened writer for " << cfg.channels.size()
                 << " channels, group=" << this->group;
         return {

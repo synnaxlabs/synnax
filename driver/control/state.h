@@ -394,20 +394,40 @@ public:
     /// will eventually overwrite with the authoritative state from the Core.
     void apply_increase(
         const x::control::Subject &subject,
-        synnax::channel::Key channel,
-        x::control::Authority authority
+        const synnax::channel::Key channel,
+        const x::control::Authority authority
     ) {
+        this->apply_increase(subject, std::vector{channel}, std::vector{authority});
+    }
+
+    /// @brief applies an increase to each channel under one lock, as the single channel
+    /// form does: authorities[0] on all when it holds one, else the one at the same
+    /// index. An empty list means absolute authority.
+    void apply_increase(
+        const x::control::Subject &subject,
+        const std::vector<synnax::channel::Key> &channels,
+        const std::vector<x::control::Authority> &authorities
+    ) {
+        bool changed = false;
         {
             std::unique_lock lock(this->mu);
-            auto it = this->states.find(channel);
-            if (it != this->states.end() && it->second.authority >= authority) return;
-            this->states[channel] = x::control::State<synnax::channel::Key>{
-                .subject = subject,
-                .resource = channel,
-                .authority = authority,
-            };
+            for (size_t i = 0; i < channels.size(); i++) {
+                auto authority = x::control::AUTHORITY_ABSOLUTE;
+                if (authorities.size() == 1)
+                    authority = authorities[0];
+                else if (i < authorities.size())
+                    authority = authorities[i];
+                const auto [it, added] = this->states.try_emplace(channels[i]);
+                if (!added && it->second.authority >= authority) continue;
+                it->second = x::control::State<synnax::channel::Key>{
+                    .subject = subject,
+                    .resource = channels[i],
+                    .authority = authority,
+                };
+                changed = true;
+            }
         }
-        this->notify();
+        if (changed) this->notify();
     }
 
     /// @brief filters a frame, keeping only channels where subject holds authority or
