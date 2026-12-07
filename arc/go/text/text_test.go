@@ -12006,6 +12006,120 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		return entries
 	}
 
+	// back is an abort that goes back to main, and the line that starts main.
+	const back = `
+		sequence abort(x f64) {
+			stage hold {
+				pressure > x => next
+				start => main
+			}
+			stage over {
+				0.0 -> valve
+			}
+		}
+		start => main
+	`
+
+	DescribeTable("Should lower a loop with an argument that changes at run time",
+		func(ctx SpecContext, source string) {
+			analyze(ctx, source)
+		},
+		Entry("an expression over a variable of the body", `
+			sequence main {
+				limit := 5.0
+				stage run {
+					pressure > 1.0 => abort(limit * 2.0)
+				}
+			}
+		`+back),
+		Entry("a variable that the body computes", `
+			sequence main {
+				limit := 2.0 * 3.0
+				stage run {
+					pressure > 1.0 => abort(limit)
+				}
+			}
+		`+back),
+		Entry("a variable that a flow writes", `
+			sequence main {
+				limit $= 5.0
+				stage run {
+					pressure -> limit
+					pressure > 1.0 => abort(limit)
+				}
+			}
+		`+back),
+		Entry("an expression over a top-level variable", `
+			top := 2.0 * 3.0
+			sequence main {
+				stage run {
+					pressure > 1.0 => abort(top * 2.0)
+				}
+			}
+		`+back),
+		Entry("two lines that go back", `
+			sequence main {
+				limit := 5.0
+				stage run {
+					pressure > 1.0 => abort(limit * 2.0)
+				}
+			}
+			sequence abort(x f64) {
+				stage hold {
+					pressure > x => main
+					start => main
+				}
+			}
+			start => main
+		`),
+		Entry("a top-level variable on the way back", `
+			top := 2.0 * 3.0
+			sequence fill(target f64) {
+				stage open {
+					pressure > target => drain(target * 0.5)
+				}
+			}
+			sequence drain(target f64) {
+				stage open {
+					pressure < target => fill(top)
+				}
+			}
+			start => fill(top)
+		`),
+	)
+
+	DescribeTable("Should reject a line that needs a new copy with no end",
+		func(ctx SpecContext, source, message string) {
+			parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+			_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+			Expect(diagnostics.Errors()).To(HaveLen(1), diagnostics.String())
+			Expect(diagnostics.Errors()[0].Message).To(Equal(message))
+		},
+		Entry("a sequence that starts itself", `
+			sequence double(n f64) {
+				stage run {
+					pressure > n => double(n * 2.0)
+				}
+			}
+			start => double(1.0)
+		`, "circular function call: sequence 'double' cannot start itself with a "+
+			"different argument"),
+		Entry("two sequences that start each other", `
+			sequence fill(n f64) {
+				stage run {
+					pressure > n => drain(n * 2.0)
+				}
+			}
+			sequence drain(n f64) {
+				stage run {
+					pressure < n => fill(n * 2.0)
+				}
+			}
+			start => fill(1.0)
+		`, "circular function call: sequence 'drain' cannot start itself with a "+
+			"different argument"),
+	)
+
 	DescribeTable("Should place a copy in the scope that holds its use",
 		func(
 			ctx SpecContext,

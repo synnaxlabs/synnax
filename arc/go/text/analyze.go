@@ -203,6 +203,16 @@ func (s *shellBuilder) registerVar(sym *symbol.Symbol, e varEntry) {
 // enter starts the lowering of an instance and returns the function that ends it.
 func (s *shellBuilder) enter(key string, args map[*symbol.Symbol]argument) func() {
 	outerKey, outerArgs, outerVars := s.instanceKey, s.args, s.varNodes
+	// A node made before the first copy of a run is the same for each copy.
+	if r := s.run; r != nil && r.outside == nil {
+		r.outside = set.Set[*ir.Node]{}
+		for _, e := range s.varNodes {
+			r.outside.Add(e.register)
+		}
+		for _, arg := range args {
+			r.outside.Add(arg.variable)
+		}
+	}
 	// The body reads the variables declared outside it through the copy.
 	s.instanceKey, s.varNodes = key, maps.Clone(s.varNodes)
 	s.args = make(map[*symbol.Symbol]argument, len(args))
@@ -342,8 +352,37 @@ type run struct {
 	copies map[copyID]string
 	// exited holds each copy that a line exits to.
 	exited []ir.Scope
-	// lowering holds each line whose copy is being lowered.
-	lowering set.Set[antlr.ParserRuleContext]
+	// lowering maps each line whose copy is being lowered to settled at its start.
+	lowering map[antlr.ParserRuleContext]int
+	// outside holds each variable node made before the first copy of the run.
+	outside set.Set[*ir.Node]
+	// settled counts the copies with arguments that are the same in each holder copy.
+	settled int
+}
+
+// lower marks line as being lowered with args and returns the function that ends it.
+func (r *run) lower(
+	line antlr.ParserRuleContext,
+	args map[*symbol.Symbol]argument,
+) func() {
+	settled := true
+	for _, arg := range args {
+		if arg.variable != nil && !r.outside.Contains(arg.variable) {
+			settled = false
+		}
+	}
+	if settled {
+		r.settled++
+	}
+	at, again := r.lowering[line]
+	r.lowering[line] = r.settled
+	return func() {
+		if again {
+			r.lowering[line] = at
+			return
+		}
+		delete(r.lowering, line)
+	}
 }
 
 // copyID identifies the copy that a line exits to.
@@ -363,7 +402,7 @@ func (s *shellBuilder) topLevel(
 	}
 	s.run = &run{
 		copies:   map[copyID]string{},
-		lowering: set.Set[antlr.ParserRuleContext]{},
+		lowering: map[antlr.ParserRuleContext]int{},
 	}
 	defer func() { s.run = nil }()
 	first, ok := lower()
@@ -699,8 +738,8 @@ func exitTo[T antlr.ParserRuleContext](
 	if key, lowered := r.copies[id]; lowered {
 		return flowNodeResult{transition: &transitionIntent{exitKey: key}}, true
 	}
-	// A line that reaches itself with other arguments would make copies with no end.
-	if r.lowering.Contains(ctx.AST) {
+	// A line that reaches itself with no settled copy in between has no end.
+	if at, again := r.lowering[ctx.AST]; again && at == r.settled {
 		ctx.Diagnostics.Add(codes.CircularCall.Atf(
 			ctx.AST, "%s '%s' cannot start itself with a different argument",
 			flow.BodyNoun(body), body.Name,
@@ -710,13 +749,13 @@ func exitTo[T antlr.ParserRuleContext](
 	// A declared name has no "$", so the key cannot match one.
 	key := kg.generate("$"+body.QualifiedName(), "")
 	r.copies[id] = key
-	r.lowering.Add(ctx.AST)
+	done := r.lower(ctx.AST, args)
 	// The copy is no part of the stage or sequence that holds the line.
 	stack, outer, exits := shell.stack, shell.outer, shell.exits
 	shell.stack, shell.outer, shell.exits = nil, nil, nil
 	scope, ok := instantiate(ctx, body, args, key, false, kg, shell)
 	shell.stack, shell.outer, shell.exits = stack, outer, exits
-	r.lowering.Remove(ctx.AST)
+	done()
 	if !ok {
 		return flowNodeResult{}, false
 	}

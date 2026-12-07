@@ -11707,6 +11707,53 @@ var _ = Describe("Sequence", func() {
 			}
 		})
 
+		It("Should run a loop with an argument that changes at run time", func(
+			ctx SpecContext,
+		) {
+			h := open(ctx, `
+			sequence main {
+			    limit f32 $= 5
+			    stage press {
+			        1 -> valve_a
+			        override -> limit
+			        gate == 1 => abort(limit * 2)
+			    }
+			}
+			sequence abort(x f32) {
+			    stage hold {
+			        0 -> valve_a
+			        tank > x => next
+			        start_b == 1 => main
+			    }
+			    stage over {
+			        2 -> valve_a
+			        start_b == 1 => main
+			    }
+			}
+			start_a == 1 => main`)
+			trigger(h, ctx, startA)
+			trigger(h, ctx, gate)
+			level(h, ctx, 9)
+			out, _ := h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			level(h, ctx, 11)
+			out, _ = h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(2)))
+
+			trigger(h, ctx, startB)
+			h.Ingest(override, telem.NewSeriesV[float32](20))
+			for range 5 {
+				advance(h, ctx, telem.Millisecond)
+			}
+			trigger(h, ctx, gate)
+			level(h, ctx, 11)
+			out, _ = h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			level(h, ctx, 41)
+			out, _ = h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(2)))
+		})
+
 		It("Should start a line again while a copy of its body runs", func(
 			ctx SpecContext,
 		) {
