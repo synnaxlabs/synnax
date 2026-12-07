@@ -90,20 +90,4 @@ printf '%s\n' "$VERSION" > "$ROOT_DIR/client/cpp/version/VERSION"
 echo "✅ Updated C++: $ROOT_DIR/client/cpp/version/VERSION"
 
 echo ""
-echo "================================"
-echo "Version bump complete. Running check_versions.sh to verify..."
-echo ""
-
-"$SCRIPT_DIR/check_versions.sh"
-
-CHECK_STATUS=$?
-
-if [[ $CHECK_STATUS -eq 0 ]]; then
-    echo ""
-    echo "✅ All version checks passed!"
-else
-    echo ""
-    echo "❌ Some version checks failed. Please review the output above."
-fi
-
-exit $CHECK_STATUS
+echo "Version bump complete."

@@ -175,9 +175,23 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      # GitHub refuses the Actions token when a release points at a commit whose
+      # workflow files differ from main's, as on a release branch. So each job that
+      # creates or publishes a release mints this token.
+      - &mint
+        name: Mint the release token
+        id: mint
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_PRIVATE_KEY }}
+          permission-contents: write
+          permission-workflows: write
+
       - name: Draft release
         uses: ./.github/actions/draft-release
         with:
+          token: ${{ steps.mint.outputs.token }}
           tag: ${{ needs.resolve.outputs.console_tag }}
           title: Console v${{ needs.resolve.outputs.console_version }}
           previous_tag: ${{ needs.resolve.outputs.console_previous_tag }}
@@ -205,9 +219,52 @@ jobs:
       updater_channel: ${{ inputs.prerelease && 'next' || 'stable' }}
     secrets: inherit
 
+  # The builds run many npm, Cargo, and Bazel build scripts, so they never get the
+  # updater key. Only this job reads it, from the release-signing environment, and it
+  # builds nothing. A bundle signature carries the app version, which the updater
+  # compares with the manifest.
+  sign-console:
+    name: Sign Console bundles
+    needs: [resolve, build-console]
+    environment: release-signing
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ needs.resolve.outputs.console_tag }}
+      VERSION: ${{ needs.resolve.outputs.console_version }}
+    steps:
+      - name: Download updater bundles
+        run: |
+          APP_VERSION="${VERSION/-rc./-}"
+          echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
+          gh release download "$TAG" --dir files --pattern Synnax.app.tar.gz \
+            --pattern "Synnax_${APP_VERSION}_x64-setup.exe" \
+            --pattern "Synnax_${APP_VERSION}_x64_en-US.msi"
+
+      - name: Sign files
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::release-signing has no TAURI_PRIVATE_KEY"
+            exit 1
+          fi
+          for FILE in files/*; do
+            # A rerun downloads the signatures of the first run too.
+            case "$FILE" in *.sig) continue ;; esac
+            npx --yes @tauri-apps/cli@2.12.6 signer sign --app-version "$APP_VERSION" \
+              "$FILE"
+          done
+
+      - name: Upload signatures
+        run: gh release upload --clobber "$TAG" files/*.sig
+
   publish-console:
     name: Publish Console
-    needs: [resolve, build-console]
+    needs: [resolve, sign-console]
     runs-on: ubuntu-latest
     env:
       TAG: ${{ needs.resolve.outputs.console_tag }}
@@ -222,7 +279,11 @@ jobs:
           version: ${{ needs.resolve.outputs.console_version }}
           app: Synnax
 
+      - *mint
+
       - name: Publish release
+        env:
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
         run: gh release edit "$TAG" --draft=false --latest=false
 
   draft-driver:
@@ -234,9 +295,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      - *mint
+
       - name: Draft release
         uses: ./.github/actions/draft-release
         with:
+          token: ${{ steps.mint.outputs.token }}
           tag: ${{ needs.resolve.outputs.driver_tag }}
           title: Driver v${{ needs.resolve.outputs.driver_version }}
           previous_tag: ${{ needs.resolve.outputs.driver_previous_tag }}
@@ -270,7 +334,11 @@ jobs:
     env:
       TAG: ${{ needs.resolve.outputs.driver_tag }}
     steps:
+      - *mint
+
       - name: Publish release
+        env:
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
         run: gh release edit "$TAG" --draft=false --latest=false
 
   # The Core embeds the Console and Driver, so it waits for the ones this run releases
@@ -287,9 +355,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      - *mint
+
       - name: Draft release
         uses: ./.github/actions/draft-release
         with:
+          token: ${{ steps.mint.outputs.token }}
           tag: ${{ needs.resolve.outputs.core_tag }}
           title: Core v${{ needs.resolve.outputs.core_version }}
           previous_tag: ${{ needs.resolve.outputs.core_previous_tag }}
@@ -394,8 +465,11 @@ jobs:
     steps:
       # The repo has one Latest badge, and a publish takes it by default. It belongs to
       # the newest stable Core, so a Console, Driver, or Desktop publish declines it.
+      - *mint
+
       - name: Publish release
         env:
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
           LATEST:
             ${{ inputs.prerelease && 'false' || needs.resolve.outputs.core_latest }}
         run: gh release edit "$TAG" --draft=false --latest="$LATEST"
