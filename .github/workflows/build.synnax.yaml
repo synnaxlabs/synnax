@@ -237,6 +237,12 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v7
 
+      # Other jobs on the bots clean only to 25 GB free. A Driver and Core build can
+      # need more.
+      - name: Free disk space (Ubuntu)
+        if: matrix.os == 'ubuntu-build-bot'
+        run: integration/scripts/clean_build_caches.sh 40
+
       - name: Update Submodules
         run: git submodule update --init --recursive
 

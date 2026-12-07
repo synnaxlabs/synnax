@@ -104,10 +104,16 @@ jobs:
           APP_VERSION: ${{ inputs.app_version }}
           CHANNEL: ${{ inputs.updater_channel == 'next' && 'next' || 'latest' }}
         run: |
-          ENDPOINT="https://docs.synnaxlabs.com/releases/${PRODUCT}/${CHANNEL}.json"
           if [ -z "$APP_VERSION" ]; then
             APP_VERSION=$(grep -m1 '^version = ' src-tauri/Cargo.toml | cut -d'"' -f2)
           fi
+          # A Console polls the feed of its own train, so it never updates to a newer
+          # minor that its Core does not support.
+          FEED="$PRODUCT"
+          if [ "$PRODUCT" = console ]; then
+            FEED="console/$(echo "$APP_VERSION" | cut -d. -f1,2)"
+          fi
+          ENDPOINT="https://docs.synnaxlabs.com/releases/${FEED}/${CHANNEL}.json"
           APP_VERSION="${APP_VERSION/-rc./-}"
           BASE='{}'
           if [ "$PRODUCT" = desktop ]; then
