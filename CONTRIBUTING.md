@@ -116,14 +116,13 @@ its own change touches only unit tests. The queue merges an entry only after it 
 every entry ahead of it pass. GitHub refuses a queue on a wildcard branch pattern, so a
 `release/**` merge goes in directly, and CI runs again on the pushed commit. A pull
 request into a `release/**` branch must be up to date with that branch before it merges.
-Auto-merge does not update a branch, so after a push to a release branch, a bot updates
-each behind pull request that has auto-merge on. A person updates the others. The queue
-also runs the gate again on each entry. A release runs the integration suite itself.
-Nobody bypasses the rules on `main`: when Sedosaur is down, pull requests wait for it.
-The gate script is `.github/scripts/check_review.sh`, the rulesets
-`.github/rulesets/main.json` and `.github/rulesets/release.json`. An admin applies a
-changed ruleset file by hand; the `Check - Rulesets` workflow fails each day until
-GitHub matches the files.
+Auto-merge does not update a branch, so a bot updates each behind release pull request
+that has auto-merge on. A person updates the others. The queue also runs the gate again
+on each entry. A release runs the integration suite itself. Nobody bypasses the rules on
+`main`: when Sedosaur is down, pull requests wait for it. The gate script is
+`.github/scripts/check_review.sh`, the rulesets `.github/rulesets/main.json` and
+`.github/rulesets/release.json`. An admin applies a changed ruleset file by hand; the
+`Check - Rulesets` workflow fails each day until GitHub matches the files.
 
 A pull request into `main` also cannot merge while CodeQL finds a new alert in its
 changes with a security severity of medium or higher, or a severity of error. Alerts

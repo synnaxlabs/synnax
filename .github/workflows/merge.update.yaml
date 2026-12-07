@@ -8,10 +8,11 @@
 # included in the file licenses/APL.txt.
 
 # Updates the auto-merge pull requests that a push to a release branch leaves behind;
-# update_behind.sh holds the rule. A release branch requires a pull request to be up to
-# date, and auto-merge never updates one. A push that GITHUB_TOKEN makes triggers no
-# workflows, so an App token updates the branch and CI runs on the new head. Runs on one
-# branch go one at a time, and the script reads the pull requests live.
+# update_behind.sh holds the rule. Merge - Auto updates one that is behind when its
+# auto-merge turns on. A release branch requires a pull request to be up to date, and
+# auto-merge never updates one. A push that GITHUB_TOKEN makes triggers no workflows, so
+# an App token updates the branch and CI runs on the new head. Runs on one branch go one
+# at a time, and the script reads the pull requests live.
 
 name: Merge - Update
 
@@ -52,5 +53,4 @@ jobs:
         env:
           BRANCH: ${{ github.ref_name }}
           GH_TOKEN: ${{ steps.token.outputs.token }}
-          SHA: ${{ github.sha }}
-        run: .github/scripts/update_behind.sh "$BRANCH" "$SHA"
+        run: .github/scripts/update_behind.sh "$BRANCH"

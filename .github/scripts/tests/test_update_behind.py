@@ -17,7 +17,6 @@ from scripts_common import FakeGH
 
 SCRIPT = Path(__file__).resolve().parents[1] / "update_behind.sh"
 BRANCH = "release/0.62"
-SHA = "b" * 40
 
 
 def pull(
@@ -50,9 +49,9 @@ def env(gh: FakeGH) -> dict[str, str]:
     }
 
 
-def run(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+def run(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [str(SCRIPT), BRANCH, SHA], env=env, capture_output=True, text=True
+        [str(SCRIPT), BRANCH, *args], env=env, capture_output=True, text=True
     )
 
 
@@ -85,8 +84,8 @@ class TestUpdateBehind:
     def test_lists_open_pull_requests_into_the_branch(
         self, gh: FakeGH, env: dict[str, str]
     ) -> None:
-        """Should read only open pull requests whose base is the pushed branch, and
-        compare each head with the pushed commit."""
+        """Should read only open pull requests whose base is the branch, and compare
+        each head with the branch."""
         gh.serve("api */pulls", [pull(7)])
         gh.serve("api */compare/*", {"behind_by": 1})
         run(env)
@@ -94,7 +93,7 @@ class TestUpdateBehind:
         assert f"base={BRANCH}" in listed
         assert "state=open" in listed
         assert "--paginate" in listed
-        assert compared[1] == f"repos/synnaxlabs/synnax/compare/{SHA}...head7"
+        assert compared[1] == f"repos/synnaxlabs/synnax/compare/{BRANCH}...head7"
 
     def test_leaves_an_up_to_date_pull_request(
         self, gh: FakeGH, env: dict[str, str]
@@ -166,3 +165,16 @@ class TestUpdateBehind:
         out = run(env)
         assert out.returncode == 0
         assert out.stdout == ""
+
+    def test_checks_only_the_given_pull_request(
+        self, gh: FakeGH, env: dict[str, str]
+    ) -> None:
+        """Should update only the given pull request when a number is passed."""
+        gh.serve("api */pulls", [pull(7), pull(8)])
+        gh.serve("api */compare/*", {"behind_by": 1})
+        out = run(env, "8")
+        assert out.returncode == 0
+        assert out.stdout == "#8 updated\n"
+        assert [c[1] for c in updates(gh)] == [
+            "repos/synnaxlabs/synnax/pulls/8/update-branch"
+        ]
