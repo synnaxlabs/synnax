@@ -7558,6 +7558,56 @@ var _ = Describe("Removed enum members", func() {
 		Entry("a key that is not a string", "@removed write 1"),
 	)
 
+	It("Should refuse a union that borrows an enum with @removed", func() {
+		Expect(analyze(`Mode enum {
+    read = "read"
+
+    @removed write "v1_drop_write_modes"
+}
+
+Read struct {
+    path string
+}
+
+Op union on mode Mode {
+    read Read
+}`).Error()).To(ContainSubstring(
+			"union Op borrows enum Mode, which has @removed",
+		))
+	})
+
+	DescribeTable("Should check whether an imex type reaches an enum with @removed",
+		func(field string, ok bool) {
+			diag := analyze(`Mode enum {
+    read = "read"
+
+    @removed write "v1_drop_write_modes"
+}
+
+Access struct {
+    mode Mode
+}
+
+Doc struct {
+    key  uuid
+    ` + field + `
+
+    @go imex
+}`)
+			if ok {
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				return
+			}
+			Expect(diag.Error()).To(ContainSubstring(
+				"Doc has @go imex and reaches enum test.Mode, which has @removed",
+			))
+		},
+		Entry("a direct field", "mode Mode", false),
+		Entry("a nested struct", "access Access", false),
+		Entry("an array", "modes Mode[]", false),
+		Entry("an omit field", "mode Mode { @go marshal omit }", true),
+	)
+
 	It("Should refuse @removed on a type that is not an enum", func() {
 		Expect(analyze(`Mode struct {
     read string

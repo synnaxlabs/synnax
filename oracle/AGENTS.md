@@ -100,10 +100,11 @@ or generator logic and schemas disagree.
   file in place and declare `@removed <member> "<migration key>"` on the enum, naming
   each Core migration that deletes or rewrites the stored values. No version is minted,
   so no pin goes stale. The `versions` gate passes the shipped file without the member,
-  and fails a key that no non-test Go file holds as a string literal. A
+  and fails a key that no non-test Core Go file holds as a string literal. A
   `@pb legacy_numbers` string enum also declares `@pb reserved <n>` with the member's
-  old position, so later members keep their numbers. An `imex` export can still hold the
-  member: its `Migrate<Type>` step must drop it too.
+  old position, so later members keep their numbers. The analyzer refuses `@removed` on
+  an enum that a union borrows or that an `@go imex` type reaches through a stored
+  field: no Core migration rewrites an export file, so mint a new version there.
 - `oracle check`'s blocking `versions` gate enforces: live-file consistency (on-disk
   live file == merged projection), import placement, stored-pin currency, and delta
   minimality (a redeclaration structurally identical to its resolved predecessor must be

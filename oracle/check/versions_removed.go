@@ -33,9 +33,9 @@ type removedKey struct {
 }
 
 // checkRemovedMigrations fails each migration key that a `@removed` expression of a
-// version file names when no Go file under repoRoot, tests aside, holds it as a string
-// literal. The key is the evidence that a Core migration deletes the member's stored
-// values.
+// version file names when no Go file of the Core module, tests aside, holds it as a
+// string literal. The key is the evidence that a Core migration deletes the member's
+// stored values.
 func checkRemovedMigrations(
 	r *GateReport,
 	repoRoot string,
@@ -68,7 +68,7 @@ func checkRemovedMigrations(
 		return
 	}
 	keys := set.New(slices.Collect(maps.Keys(wanted))...)
-	found, err := goStringLiterals(repoRoot, keys)
+	found, err := goStringLiterals(filepath.Join(repoRoot, "core"), keys)
 	if err != nil {
 		r.fail(Finding{Severity: SeverityError, Message: err.Error()})
 		return
@@ -103,8 +103,7 @@ func goStringLiterals(root string, keys set.Set[string]) (set.Set[string], error
 			return err
 		}
 		if d.IsDir() {
-			if path != "." &&
-				(strings.HasPrefix(d.Name(), ".") || d.Name() == "node_modules") {
+			if path != "." && strings.HasPrefix(d.Name(), ".") {
 				return fs.SkipDir
 			}
 			return nil
