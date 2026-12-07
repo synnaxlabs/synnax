@@ -11,6 +11,7 @@ import { status } from "@synnaxlabs/client";
 import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Size, TimeSpan } from "@synnaxlabs/x";
+import { Channel, invoke, Resource } from "@tauri-apps/api/core";
 import { relaunch } from "@tauri-apps/plugin-process";
 import type { DownloadEvent, Update } from "@tauri-apps/plugin-updater";
 import {
@@ -77,6 +78,39 @@ Context.displayName = "Version.Context";
 export type InstallMiddleware = (install: () => Promise<void>) => Promise<void>;
 
 const runInstall: InstallMiddleware = async (install) => await install();
+
+/**
+ * Downloads update and checks its minisign and ML-DSA signatures.
+ * @returns the resource id of the verified file.
+ */
+const downloadVerified = async (
+  update: Update,
+  onEvent: (event: DownloadEvent) => void,
+): Promise<number> => {
+  const channel = new Channel<DownloadEvent>(onEvent);
+  return await invoke<number>("updater_download", {
+    rid: update.rid,
+    onEvent: channel,
+  });
+};
+
+/** Installs the file at bytes through middleware, then releases the file. */
+const installVerified = async (
+  update: Update,
+  bytes: number,
+  middleware: InstallMiddleware,
+): Promise<void> => {
+  // updater_install releases the file whether it passes or fails.
+  let released = false;
+  try {
+    await middleware(async () => {
+      released = true;
+      await invoke("updater_install", { rid: update.rid, bytesRid: bytes });
+    });
+  } finally {
+    if (!released) await new Resource(bytes).close().catch(console.error);
+  }
+};
 
 export interface ProviderProps extends PropsWithChildren {
   /** Wraps the install of each update. */
@@ -173,8 +207,8 @@ export const Provider = ({
     let failed = false;
     let error: unknown;
     try {
-      await update.download(onEvent);
-      await installMiddleware(async () => await update.install());
+      const bytes = await downloadVerified(update, onEvent);
+      await installVerified(update, bytes, installMiddleware);
     } catch (e) {
       failed = true;
       error = e;

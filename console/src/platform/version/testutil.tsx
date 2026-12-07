@@ -78,7 +78,7 @@ export const mockUpdater = ({
       }
       case "plugin:updater|check":
         return latest == null ? null : createMetadata(latest);
-      case "plugin:updater|download": {
+      case "updater_download": {
         const { onEvent } = args as { onEvent: Channel<DownloadEvent> };
         await download((event) => onEvent.onmessage(event));
         return ++rid;
