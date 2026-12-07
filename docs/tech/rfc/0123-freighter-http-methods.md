@@ -29,18 +29,13 @@ every error is a `400` (`freighter/go/http/unary_server.go:182`).
   the 198 paths by hand.
 - **Errors hide their class**: RFC 9205 §4.6 asks for "the most applicable status code".
 
-## 2 Principles
+## 2 Design
 
-1. **The URL names the resource, and the method states the operation**: RFC 9110
-   meanings only, and registered methods, status codes, and header fields only (RFC 9205
-   §3.1, §4.5, §4.7).
-2. **One declaration per route**: Oracle declares each route, and every side uses the
-   generated binding. No hand-written path stays.
-3. **One break per client**: The old routes stay for one minor, then go.
+### 2.0 URL scheme
 
-## 3 Design
-
-### 3.0 URL scheme
+The URL names the resource, and the method states the operation. The design uses only
+RFC 9110 meanings and registered methods, status codes, and header fields (RFC 9205
+§3.1, §4.5, §4.7).
 
 A collection is a plural kebab-case noun: `/channels`, `/api-keys`, `/ni-devices`. A
 record is `/{collection}/{key}`. A record owned by another nests under it:
@@ -61,35 +56,35 @@ A create keeps its list body, since RFC 9110 §9.3.3 lets one `POST` create seve
 records. It sets `Location` when it creates one. A delete answers `200` with its
 response, such as the cascaded keys of a channel delete, and `204` when that is empty. A
 `GET` sends the request's scalar options in the query string
-(`GET /channels/12?include_status=true`); anything structured uses `QUERY`. A custom
+(`GET /channels/12?include_status=true`). Structured options use `QUERY`. A custom
 method is a `:verb` suffix in camel case (Google AIP-136, AIP-235): `POST` when it
-writes, `GET` or `QUERY` when it only reads. Appendix §7 maps every current route.
+writes, `GET` or `QUERY` when it only reads. Appendix §6 maps every current route.
 
 `QUERY` (RFC 10008) carries the filter in the body, since filters are structured and
 URLs get logged (RFC 10008 §4). `PUT` fits only a full replace by key:
-`PUT /statuses/{key}`. `/api/v2` lets old and new paths coexist for a minor; after that,
-versions follow the Core minor again.
+`PUT /statuses/{key}`. The `/api/v2` prefix lets old and new paths run together for one
+minor. After that, versions follow the Core minor again.
 
-### 3.1 Routes that do not fit
+### 2.1 Routes that do not fit
 
 - **Dispatch**: An action sequence with a `dispatch_key` echo. RFC 7396 cannot state
   array moves, inserts, or renames, and RFC 5789 §2.2 would need a registered media type
   for our format. It is the custom method `POST /{collection}/{key}:dispatch`.
 - **Batch**: `POST /batch` stays one transaction over many routes. An entry names its
   route by its Oracle route name, such as `channel.dispatch`. `/api/v1/batch` keeps its
-  path-named entries until phase 11.
+  path-named entries until Phase 11.
 - **Streams**: `GET /frames:write`, `GET /frames:iterate`, `GET /frames:stream`, and
   `GET /arcs:lsp`. A WebSocket opens with a `GET` upgrade (RFC 6455), whatever the
-  stream writes. Fiber serves HTTP/1.1 only; a Core on HTTP/2 or HTTP/3 needs extended
+  stream writes. Fiber serves HTTP/1.1 only. A Core on HTTP/2 or HTTP/3 needs extended
   `CONNECT` (RFC 8441, RFC 9220). The design sets no HTTP version (RFC 9205 §4.1).
 - **`connectivity/check`**: Every client minor sends it to learn the Core version and
   report "incompatible". `POST /api/v1/connectivity/check` stays with no end date,
   beside `GET /connectivity`.
 - **Singletons and actions**: `GET /auth-methods`, `QUERY /license`,
   `POST /license:activate`, `POST /sessions:renew` (the caller's session), and the rest
-  in §7.
+  in §6.
 
-### 3.2 `PATCH`
+### 2.2 `PATCH`
 
 `PATCH /{collection}/{key}` takes `application/merge-patch+json` (RFC 7396) on each
 record that has a dispatch route and a `Set` action that is or extends `patch.Set`.
@@ -104,30 +99,28 @@ A `415` carries `Accept-Patch: application/merge-patch+json` (RFC 5789 §2.2), a
 does an `OPTIONS` on the record (RFC 5789 §3.1). A merge patch sets values outright, so
 it needs no `If-Match`.
 
-### 3.3 Path parameters
+### 2.3 Path parameters
 
 A route template names its parameters with a type: `/channels/{key}`,
 `/ranges/{range}/kv/{key}`. Each parameter is a field of the request type.
 
 - **Encoding**: A client writes integers in decimal and UUIDs in lowercase canonical
-  form, and percent-encodes every other byte outside RFC 3986 `unreserved`, `:` and `/`
+  form. It percent-encodes every other byte outside RFC 3986 `unreserved`, `:` and `/`
   included. TypeScript uses `encodeURIComponent`, Python `quote(value, safe="")`, and Go
   a Freighter helper, because `url.PathEscape` keeps `:`.
 - **Composite keys**: Nested segments, never a separator in one segment. A resource ID
   `channel:12` is `/resources/channel/12`.
 - **Server**: Freighter maps `{key}` to Fiber's `:key` and escapes a custom method's `:`
-  as `\:`; a Fiber v3.7.0 test routes `/channels/12:dispatch` and
-  `/channels:batchDelete` as intended. Fiber passes parameters raw, and
+  as `\:`. A Fiber v3.7.0 test routes `/channels/12:dispatch` and
+  `/channels:batchDelete` correctly. Fiber passes parameters raw, and
   `GET /channels/12:dispatch` matches `GET /channels/{key}`, so Freighter rejects a raw
-  `:` or `/` in a parameter with `404`. It unescapes once and decodes the values onto
-  the request after the body, so a path value wins.
+  `:` or `/` in a parameter with `404`. It unescapes each parameter once and decodes it
+  onto the request after the body, so a path value wins.
 - **Clients**: The generated binding reads each parameter from the request, writes it to
   the path, and leaves it out of the body. A `GET` or `DELETE` sends no body and no
   `Content-Type`.
-- **C++**: The C++ client and the Driver use gRPC (`client/cpp/transport.h:34`), so no
-  change. A future C++ HTTP client uses the generated table.
 
-### 3.4 Route declarations in Oracle
+### 2.4 Route declarations in Oracle
 
 A new `routes` declaration names each route, its method, its path template, and its
 request and response types:
@@ -143,11 +136,11 @@ routes channel {
 The nearest analog is `filter`, which already generates retrieve requests
 (`schemas/synnax/channel.oracle:489`). Oracle generates the Go route table that
 `core/pkg/transport/http/http.go` holds by hand, and typed TypeScript and Python
-bindings. Handlers stay hand-written and bind by route name. Oracle checks path
-parameters against request types it owns; the Go table checks hand-written ones at
-startup. gRPC is out of scope.
+bindings, so no path stays hand-written. Handlers stay hand-written and bind by route
+name. Oracle checks path parameters against request types it owns. The Go table checks
+hand-written request types at startup. gRPC is out of scope.
 
-### 3.5 Responses
+### 2.5 Responses
 
 - **Status codes**: The status function of RFC 0122 maps Freighter error types:
   `sy.validation` to `400`, `sy.auth` to `401` or `403`, a not-found `sy.query` to
@@ -156,11 +149,11 @@ startup. gRPC is out of scope.
   gets one, answers `429` with `Retry-After` (RFC 6585 §4).
 - **Problem details**: A `/api/v2` error body is `application/problem+json` (RFC 9457).
   `type` is `tag:synnaxlabs.com,2026:<freighter type>`, an absolute URI (RFC 9457
-  §3.1.1); `status` equals the response status (RFC 9457 §3.1.2); the Freighter `data`
-  is an extension member. Clients decode it on every non-2xx status and strip the prefix
-  to find the Freighter error. `/api/v1` keeps its `400` and `{type, data}` body.
-- **Method and media type**: Fiber answers `405` with `Allow` (RFC 9110 §15.5.6), which
-  the router gives a problem body. The unary server answers `415` and `406`
+  §3.1.1). `status` equals the response status (RFC 9457 §3.1.2). The Freighter `data`
+  is an extension member. Clients decode the body on every non-2xx status and strip the
+  prefix to find the Freighter error. `/api/v1` keeps its `400` and `{type, data}` body.
+- **Method and media type**: Fiber answers `405` with `Allow` (RFC 9110 §15.5.6), and
+  the router gives it a problem body. The unary server answers `415` and `406`
   (`unary_server.go:130`, `134`). A `QUERY` route sends `Accept-Query` (RFC 10008 §3)
   and fails a request with no `Content-Type` (RFC 10008 §2). The router answers
   `OPTIONS` with `Allow`, `Accept-Query`, and `Accept-Patch`.
@@ -168,49 +161,50 @@ startup. gRPC is out of scope.
   depends on the session. The Core sends `Cache-Control: no-store` (RFC 9111 §5.2.2.5),
   no `ETag`, and no `Content-Location` for `QUERY` results.
 
-### 3.6 Clients and CORS
+### 2.6 Clients and CORS
 
 - **TypeScript**: Sends methods in uppercase, because fetch normalizes `PUT` and
   `DELETE` but not `PATCH`. Fetch allows any token method, so `QUERY` works.
-- **Python**: urllib3 2.8 accepts any method. Freighter sets `Retry(read=False)`:
-  urllib3 retries `GET`, `PUT`, and `DELETE` by default, and a resent request after a
-  read timeout runs twice. A read timeout stays `Timeout`.
+- **Python**: urllib3 2.8 accepts any method. By default it retries `GET`, `PUT`, and
+  `DELETE` after a read timeout, while the Core still runs the first request. Freighter
+  sets `Retry(read=False)`, so a read timeout stays `Timeout` and runs once.
 - **`queryDisabled`**: For a proxy that rejects `QUERY`, this client option sends
   `QUERY /channels` as `POST /channels:query` with the same body. The Core binds that
   alias on every `QUERY` route (RFC 9205 §4.5.1). A `QUERY` with a `:verb`, such as
   `/resources:search`, falls back to `POST` on the same path.
 
 The Tauri Console is cross-origin, and its `Content-Type` and `Authorization` are not
-CORS-safelisted, so every request is preflighted, and the cache is keyed by URL and
-method. Today the 198 fixed paths each pay it once per cache lifetime. Resource URLs add
-one per record: the first `GET /channels/12` or `:dispatch` on a record pays one more
-round trip, under 1 ms on a LAN and 20 to 100 ms to a remote Core. The Console keeps its
-hot paths on fixed URLs: `QUERY` on a collection for reads, and `POST /batch` for
-dispatches. The Core sets `Access-Control-Max-Age` to 7200 s, the Chromium limit
-(`core/pkg/server/http.go:62` sets none, so it is 5 s today), and lists the seven
-methods it binds. The web Console that the Core serves is same-origin.
+CORS-safelisted, so the browser preflights every request. The preflight cache is keyed
+by URL and method. Each of the 198 fixed paths pays one preflight per cache lifetime.
+Resource URLs add one per record: the first `GET /channels/12` or `:dispatch` on a
+record costs one more round trip, under 1 ms on a LAN and 20 to 100 ms to a remote Core.
+The Console keeps its hot paths on fixed URLs: `QUERY` on a collection for reads, and
+`POST /batch` for dispatches. The Core sets `Access-Control-Max-Age` to 7200 s, the
+Chromium limit, and lists the seven methods it binds. Today `core/pkg/server/http.go:62`
+sets no max age, so the browser uses 5 s. The web Console that the Core serves is
+same-origin.
 
-## 4 Compatibility
+## 3 Compatibility
 
 - **Release N**: The Core serves `/api/v1` and `/api/v2`. Each `/api/v1` response sends
   `Deprecation` with the build date of release N (RFC 9745 §2.1), and `Sunset` 90 days
-  later (RFC 8594), which RFC 9745 §4 lets be no earlier. The TypeScript and Python
-  clients of N use `/api/v2` only.
+  later (RFC 8594, RFC 9745 §4). The TypeScript and Python clients of N use `/api/v2`
+  only.
 - **Release N+1**: The first minor after the `Sunset` date removes `/api/v1`, except
   `connectivity/check`. A client of N-1 then gets `404` and reports the Core as
   incompatible.
 - **New clients against an old Core**: `/api/v2` is a `404`, and the version check
   already reports that Core as incompatible.
-- **Drivers**: Not affected, since they use gRPC.
+- **Driver and C++ client**: No change. They use gRPC (`client/cpp/transport.h:34`).
 
-## 5 Prior art
+## 4 Prior art
 
 Google AIP-131 to AIP-136 and AIP-231 to AIP-235 give the collection scheme and `:verb`
-methods, and `google.api.http` declares routes in the schema, as §3.4 does. Microsoft
+methods, and `google.api.http` declares routes in the schema, as §2.4 does. Microsoft
 uses `PATCH` with JSON Merge Patch. Zalando requires verb-free URLs (rule 141), problem
 JSON (rule 176), and `Deprecation` and `Sunset` (rule 189).
 
-## 6 Implementation phases
+## 5 Implementation phases
 
 Phases 1 to 4 add machinery that nothing uses yet. Phase 5 binds `/api/v2` beside
 `/api/v1`. Phase 11 merges in the N+1 cycle.
@@ -237,9 +231,9 @@ connection with each method. Phase 5 splits by service when it passes a few hund
 lines. Phase 9 checks a `QUERY` with a body in each Tauri webview (WebView2, WKWebView,
 WebKitGTK).
 
-## 7 Appendix: route map
+## 6 Appendix: route map
 
-`/api/v2` replaces `/api/v1`. "CRUD" is the §3.0 set: create, get, retrieve, and both
+`/api/v2` replaces `/api/v1`. "CRUD" is the §2.0 set: create, get, retrieve, and both
 deletes. "Dispatch" adds `PATCH` and `:dispatch`.
 
 | Today (`/api/v1/...`)                                                                                                                                                                | `/api/v2` collection                        | Standard                         | Other routes                                                                    |
@@ -270,4 +264,4 @@ deletes. "Dispatch" adds `PATCH` and `:dispatch`.
 | `resource`                                                                                                                                                                           | `/resources/{type}/{key}`                   | get, retrieve                    | `QUERY :search`                                                                 |
 | `impact`                                                                                                                                                                             | `/impact`                                   |                                  | `QUERY :plan`, `POST :apply`                                                    |
 | `imex`                                                                                                                                                                               | `/imex`                                     |                                  | `QUERY :export`, `POST :import`                                                 |
-| `batch`, `connectivity/check`                                                                                                                                                        | `/batch`, `/connectivity`                   |                                  | `POST /batch`; `GET /connectivity` (§3.1)                                       |
+| `batch`, `connectivity/check`                                                                                                                                                        | `/batch`, `/connectivity`                   |                                  | `POST /batch`; `GET /connectivity` (§2.1)                                       |
