@@ -287,7 +287,7 @@ describe("Read", () => {
   });
 
   it("should focus the tree on a new endpoint", async () => {
-    await renderWithDevice();
+    await renderWithServer();
     await addEndpoint();
     const item = await screen.findByRole("treeitem", { name: /New endpoint/ });
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tree")));
