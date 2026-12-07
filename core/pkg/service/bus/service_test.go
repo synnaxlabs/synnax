@@ -935,7 +935,8 @@ var _ = Describe("Hooks", func() {
 						}},
 					}},
 				}
-				entries := readConfig(nil)["entries"].([]any)
+				entries, ok := readConfig(nil)["entries"].([]any)
+				Expect(ok).To(BeTrue())
 				MustSucceed(svc.Read.Prepare(
 					ctx, db, uuid.New(), "Pump",
 					msgpack.EncodedJSON{"entries": append(entries, second)},

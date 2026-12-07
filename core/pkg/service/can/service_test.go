@@ -73,18 +73,19 @@ var _ = Describe("Service", func() {
 		commands []channel.Key
 	)
 
-	// createDevice creates a device of make with props and returns its key.
+	// createDevice creates a device of the make deviceMake with props and returns its
+	// key.
 	createDevice := func(
 		ctx context.Context,
-		name, make string,
+		name, deviceMake string,
 		props msgpack.EncodedJSON,
 	) device.Key {
 		GinkgoHelper()
 		dev := device.Device{
 			Key:        uuid.New().String(),
 			Name:       name,
-			Make:       make,
-			Model:      make,
+			Make:       deviceMake,
+			Model:      deviceMake,
 			Location:   "can0",
 			Rack:       rackSvc.EmbeddedKey,
 			Properties: props,
@@ -175,7 +176,8 @@ var _ = Describe("Service", func() {
 		return msgpack.EncodedJSON{
 			"device": dev,
 			"targets": lo.Map(msgs, func(m icd.Message, i int) any {
-				value := m.Payload.Variant.(icd.BinaryPayload).Fields[0]
+				payload, ok := m.Payload.Variant.(icd.BinaryPayload)
+				value := MustBeOk(payload, ok).Fields[0]
 				return map[string]any{
 					"icd": ic.Key,
 					"message": map[string]any{
