@@ -458,15 +458,15 @@ jobs:
           read -ra specs <<< "$SPECS"
           list=$(cd "$DIRECTORY" && pnpm -s test list --filesOnly \
             --project '*webkit' --project '*firefox' "${specs[@]}")
-          webkit=$(grep -c -E '^\[[^] ]*webkit[] ]' <<< "$list" || true)
-          firefox=$(grep -c -E '^\[[^] ]*firefox[] ]' <<< "$list" || true)
+          webkit_files=$(grep -c -E '^\[[^] ]*webkit[] ]' <<< "$list" || true)
+          firefox_files=$(grep -c -E '^\[[^] ]*firefox[] ]' <<< "$list" || true)
           runs=1
           if ((PAGE_FILES > 0)); then
             # Vitest opens one page per worker: one per core but one, and at least one.
             pages=$(node -p 'Math.max(os.availableParallelism() - 1, 1)')
             per_run=$((SHARDS * pages * PAGE_FILES))
-            runs=$(((webkit + per_run - 1) / per_run))
-            echo "$webkit WebKit spec files in $((SHARDS * runs)) runs"
+            runs=$(((webkit_files + per_run - 1) / per_run))
+            echo "$webkit_files WebKit spec files in $((SHARDS * runs)) runs"
           fi
           status=0
           total=$((SHARDS * runs))
@@ -478,7 +478,7 @@ jobs:
             pnpm test:"$PACKAGE" --log-order=stream --log-prefix=none -- --run \
               --project '*webkit' "${args[@]}" "${specs[@]}" || status=1
           done
-          if ((firefox > 0)); then
+          if ((firefox_files > 0)); then
             args=()
             if ((SHARDS > 1)); then
               args=(--shard="$SHARD/$SHARDS")
