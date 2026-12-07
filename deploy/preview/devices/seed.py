@@ -23,6 +23,8 @@ import common
 import synnax as sy
 from synnax import http, modbus, mqtt, opcua
 
+from x import net
+
 DRIVER_TIMEOUT = 90 * sy.TimeSpan.SECOND
 SIM_TIMEOUT = 60 * sy.TimeSpan.SECOND
 TASK_TIMEOUT = 30 * sy.TimeSpan.SECOND
@@ -142,15 +144,13 @@ def seed_opcua(client: sy.Synnax, host: str) -> None:
 
 
 def seed_modbus(client: sy.Synnax, host: str) -> None:
-    dev = client.devices.create(
-        modbus.Device(
-            host=host,
-            port=common.MODBUS_PORT,
+    server = client.modbus.servers.create(
+        modbus.server.Server(
             name="Modbus Simulator",
-            location=f"{host}:{common.MODBUS_PORT}",
             rack=running_rack(client, "modbus").key,
-            swap_bytes=False,
-            swap_words=False,
+            connection=modbus.server.TCPConnection(
+                address=net.Address(host=host, port=common.MODBUS_PORT)
+            ),
         )
     )
     channels = create_channels(
@@ -160,7 +160,7 @@ def seed_modbus(client: sy.Synnax, host: str) -> None:
         client,
         modbus.ReadTask(
             name="Modbus Read",
-            device=dev.key,
+            device=server.key,
             sample_rate=10 * sy.Rate.HZ,
             stream_rate=10 * sy.Rate.HZ,
             data_saving_disabled=True,
