@@ -14,7 +14,7 @@ from datetime import timedelta
 import pytest
 
 from x.telem import Rate, TimeSpan
-from x.timing import Loop, Timer, poll, sleep
+from x.timing import SYSTEM_CLOCK, Loop, Timer, poll, sleep
 
 
 class FakeClock:
@@ -276,3 +276,16 @@ class TestLoop:
                 loop.wait()
         assert loop.counter == 3
         assert loop.average == interval
+
+
+class TestSystemClock:
+    def test_should_tell_the_time_on_a_monotonic_scale(self) -> None:
+        """Should never go back in time."""
+        first = SYSTEM_CLOCK.now()
+        assert SYSTEM_CLOCK.now() >= first
+
+    def test_should_sleep_for_at_least_the_span(self) -> None:
+        """Should block for at least the span."""
+        start = SYSTEM_CLOCK.now()
+        SYSTEM_CLOCK.sleep(TimeSpan.MILLISECOND.nanoseconds)
+        assert SYSTEM_CLOCK.now() - start >= TimeSpan.MILLISECOND.nanoseconds
