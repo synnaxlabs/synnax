@@ -8,10 +8,12 @@
 #  included in the file licenses/APL.txt.
 
 import os
+import runpy
 import signal
 import socket
 import subprocess
 import sys
+from importlib.metadata import version
 from pathlib import Path
 
 import pytest
@@ -55,6 +57,54 @@ class TestCommand:
     def test_lists_login(self) -> None:
         """Should list login as a command."""
         assert "login" in parser().format_help()
+
+    def test_lists_logout(self) -> None:
+        """Should list logout as a command."""
+        assert "logout" in parser().format_help()
+
+    def test_prints_the_version(self, capsys: pytest.CaptureFixture[str]) -> None:
+        """Should print the version of the installed client and exit with 0."""
+        with pytest.raises(SystemExit) as exc:
+            parser().parse_args(["--version"])
+        assert exc.value.code == 0
+        assert capsys.readouterr().out == f"synnax {version('synnax')}\n"
+
+    def test_runs_as_a_module(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Should run the sy command through python -m synnax."""
+        monkeypatch.setattr(sys, "argv", ["synnax", "--version"])
+        with pytest.raises(SystemExit) as exc:
+            runpy.run_module("synnax", run_name="__main__")
+        assert exc.value.code == 0
+        assert capsys.readouterr().out == f"synnax {version('synnax')}\n"
+
+    def test_python_m_synnax(self, tmp_path: Path) -> None:
+        """Should run the sy command in a new interpreter with python -m synnax."""
+        result = subprocess.run(
+            [sys.executable, "-m", "synnax", "logout"],
+            capture_output=True,
+            text=True,
+            env=sy_env(tmp_path),
+            timeout=60,
+        )
+        assert result.returncode == 0
+        assert result.stdout == "No Core is saved. Nothing to log out of.\n"
+
+    def test_logout_rejects_arguments(self, tmp_path: Path) -> None:
+        """Should exit with a usage error when logout gets an argument."""
+        result = run_sy("logout", "extra", home=tmp_path)
+        assert result.returncode == 2
+        assert "unrecognized arguments: extra" in result.stderr
+
+    def test_logout_fails_on_an_unreadable_config(self, tmp_path: Path) -> None:
+        """Should exit with 1 and one line when the config file cannot be read."""
+        config = tmp_path / ".synnax" / "config.json"
+        config.mkdir(parents=True)
+        result = run_sy("logout", home=tmp_path)
+        assert result.returncode == 1
+        assert "Traceback" not in result.stderr
+        assert str(config) in result.stderr.strip().splitlines()[-1]
 
     def test_login_fails_without_input(self, tmp_path: Path) -> None:
         """Should exit non-zero with one line and no traceback when input ends."""

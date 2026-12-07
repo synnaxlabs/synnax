@@ -391,3 +391,81 @@ class TestLogin:
             "Cannot read the login saved for core.lab:9090. " + KEYCHAIN_UNAVAILABLE_MSG
         )
         assert {k.key for k in client.auth.api_keys.retrieve()} == before
+
+
+@pytest.mark.cli
+class TestDelete:
+    def test_deletes_options_and_api_key(
+        self, clusters: Clusters, keyring: MemoryKeyring
+    ) -> None:
+        """Should delete the saved options and their API key, and return the
+        address."""
+        clusters.set(Cluster(options=Options(host="h", port=1, api_key="syk_k")))
+        assert clusters.delete() == "h:1"
+        assert clusters.get() is None
+        assert keyring.values == {}
+
+    def test_keeps_other_clusters(
+        self, clusters: Clusters, keyring: MemoryKeyring
+    ) -> None:
+        """Should leave the clusters saved under other keys."""
+        opts = Options(host="other", port=2, api_key="syk_other")
+        clusters.set(Cluster(options=Options(host="h", port=1, api_key="syk_k")))
+        clusters.set(Cluster(options=opts), key="other")
+        clusters.delete()
+        got = clusters.get("other")
+        assert got is not None
+        assert got.options == opts
+
+    def test_deletes_legacy_password(
+        self, clusters: Clusters, keyring: MemoryKeyring
+    ) -> None:
+        """Should delete a password that an older CLI saved."""
+        save_legacy_password(
+            clusters, keyring, Options(host="h", port=1, username="u", password="p")
+        )
+        assert clusters.delete() == "h:1"
+        assert clusters.get() is None
+        assert keyring.values == {}
+
+    def test_nothing_saved(self, tmp_path: Path) -> None:
+        """Should return None without using the keychain when nothing is saved."""
+        assert Clusters(File(config_dir=tmp_path), NoKeychain()).delete() is None
+
+    def test_failed_write_keeps_api_key(
+        self, clusters: Clusters, keyring: MemoryKeyring
+    ) -> None:
+        """Should put the API key back when the config file cannot be written."""
+        opts = Options(host="h", port=1, api_key="syk_k")
+        clusters.set(Cluster(options=opts))
+        block_config_writes(clusters)
+        with pytest.raises((IsADirectoryError, PermissionError)):
+            clusters.delete()
+        assert keyring.values == {("synnax.api_key", "default@h:1"): "syk_k"}
+        got = clusters.get()
+        assert got is not None
+        assert got.options == opts
+
+    def test_without_a_keychain(self, tmp_path: Path) -> None:
+        """Should name the saved Core, point to the environment variables, and keep
+        the saved options."""
+        config = File(config_dir=tmp_path)
+        Clusters(config, MemoryKeyring()).set(
+            Cluster(options=Options(host="core.lab", port=9090, api_key="syk_k"))
+        )
+        with pytest.raises(ConfigurationError) as e:
+            Clusters(config, NoKeychain()).delete()
+        assert str(e.value) == (
+            "Cannot delete the login saved for core.lab:9090. "
+            + KEYCHAIN_UNAVAILABLE_MSG
+        )
+        assert config.get("clusters.default") is not None
+
+    def test_other_errors_propagate(self, tmp_path: Path) -> None:
+        """Should leave a keychain error that is not about availability as it is."""
+        config = File(config_dir=tmp_path)
+        Clusters(config, MemoryKeyring()).set(
+            Cluster(options=Options(host="h", port=1, api_key="syk_k"))
+        )
+        with pytest.raises(WinError):
+            Clusters(config, NoLogonSessionKeyring(5)).delete()
