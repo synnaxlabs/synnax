@@ -15,7 +15,6 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
-import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import { box, TimeSpan, unique, xy } from "@synnaxlabs/x";
 import type { IsValidConnection } from "@xyflow/react";
 import {
@@ -54,12 +53,13 @@ import {
   useUngroup,
 } from "@/schematic/queries";
 import { Select } from "@/schematic/select";
-import { BOX_SELECTOR, type Hits, SelectionClicks } from "@/schematic/SelectionClicks";
+import { SelectionClicks } from "@/schematic/SelectionClicks";
 import { useKey } from "@/schematic/Suspended";
 import { Tooltip } from "@/schematic/tooltip";
 import { useConvert } from "@/schematic/useConvert";
 import { useDropChannels } from "@/schematic/useDropChannels";
 import { useDuplicate } from "@/schematic/useDuplicate";
+import type { Hits } from "@/schematic/useHits";
 import { Diagram as BaseDiagram } from "@/vis/diagram";
 import { Staleness } from "@/vis/staleness";
 
@@ -83,7 +83,6 @@ export interface SchematicProps extends Omit<
   | "onSelectionDragStop"
 > {
   onSelectionChange?: (selected: string[], options?: SelectionOptions) => void;
-  enableTriggers?: Triggers.Condition;
   /**
    * The items of the context menu, built from the parts in `Schematic.Menu` and the
    * caller's own. Each part reads what the menu acts on from
@@ -144,7 +143,6 @@ export const Schematic = ({
   onNodeDoubleClick,
   onSelectionChange,
   selected,
-  enableTriggers,
   menu,
   editable,
   emptyContent,
@@ -242,7 +240,7 @@ export const Schematic = ({
   // The box around a selection covers its items, so a press in the box finds the node
   // under it by position.
   const nodeInBox = (target: Element | null, client: xy.XY): string | null => {
-    if (target?.closest(BOX_SELECTOR) == null) return null;
+    if (target?.closest(BaseDiagram.BOX_SELECTOR) == null) return null;
     const key = hitsRef.current?.itemAt(client) ?? null;
     return key != null && nodesRef.current.some((n) => n.key === key) ? key : null;
   };
@@ -278,7 +276,9 @@ export const Schematic = ({
     onDrop: handleDrop,
   });
 
-  // Inside a group, Escape selects the whole group and leaves it.
+  // Inside a group, Escape selects the whole group and leaves it. With nothing
+  // selected, Escape goes on to the next area.
+  const hasSelection = (selected?.length ?? 0) > 0;
   const handleClearSelection = () => {
     const f = focusRef.current;
     if (f == null) select([]);
@@ -502,7 +502,7 @@ export const Schematic = ({
   const handleContextMenu = (e: MouseEvent): void => {
     const target = e.target instanceof Element ? e.target : null;
     const client = { x: e.clientX, y: e.clientY };
-    const inBox = target?.closest(BOX_SELECTOR) != null;
+    const inBox = target?.closest(BaseDiagram.BOX_SELECTOR) != null;
     const hit = inBox
       ? (hitsRef.current?.itemAt(client) ?? null)
       : (target
@@ -664,13 +664,12 @@ export const Schematic = ({
             onSelectAll={handleSelectAll}
             onDuplicate={duplicating.duplicate}
             onSelectKind={handleSelectKind}
-            onClearSelection={handleClearSelection}
+            onClearSelection={hasSelection ? handleClearSelection : undefined}
             onUndo={undo}
             onRedo={redo}
             onGroup={handleGroup}
             onUngroup={handleUngroup}
             onToggleLock={handleToggleLock}
-            enabled={enableTriggers}
             editable={editable}
             menuKeys={editable ? (selected ?? []) : []}
             onOpenMenu={menu == null ? undefined : handleOpenMenu}
@@ -678,7 +677,6 @@ export const Schematic = ({
           <SelectionClicks
             ref={hitsRef}
             editable={editable === true}
-            pinned={pinned}
             onClick={handleSelectionClick}
           />
           <SelectContext value={handleSelect}>

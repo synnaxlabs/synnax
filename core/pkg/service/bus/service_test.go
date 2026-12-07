@@ -351,10 +351,11 @@ var _ = Describe("Service", func() {
 					levelField.Base().Key.String(),
 					"messages", reading.Key.String(), "payload", "fields",
 				)
-			}, "entries.0.messages.0: binds no fields"),
+			}, `Message "Reading" has no fields. Change the config, then deploy the task.`),
 			Entry("removing the message that it reads", func() icd.Action {
 				return remove(reading.Key.String(), "messages")
-			}, "entries.0.messages.0.message: message "),
+			}, "The ICD Pump does not have the message. Change the config, then "+
+				"deploy the task."),
 		)
 
 		Describe("A save after an ICD edit removes the message of an entry", func() {
@@ -387,8 +388,8 @@ var _ = Describe("Service", func() {
 				)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(
-						ContainSubstring("entries.1.messages.0.message: message "+
-							reading.Key.String()+" does not exist in ICD Pump"),
+						ContainSubstring("entries.1.messages.0.message: the ICD Pump "+
+							"does not have the message"),
 					),
 				))
 			})
@@ -431,8 +432,8 @@ var _ = Describe("Service", func() {
 			)))
 			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "Pump", data)).Error().
 				To(MatchError(ContainSubstring(
-					"entries.0.messages.0.message: message " + gone.String() +
-						" does not exist in ICD Pump",
+					"entries.0.messages.0.message: the ICD Pump does not have the " +
+						"message",
 				)))
 		})
 
@@ -595,6 +596,36 @@ var _ = Describe("Service", func() {
 			return t
 		}
 
+		It("Should save a target of a message with no fields and report it on the "+
+			"task status", func(ctx SpecContext) {
+			ping := icd.Message{
+				Key:     uuid.New(),
+				Name:    "Ping",
+				Payload: icd.Payload{Variant: icd.BinaryPayload{}},
+			}
+			pings := icd.ICD{
+				Name:     "Pings",
+				Messages: []icd.Message{ping},
+				Framing:  &icd.Framing{Variant: icd.CobsFraming{}},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icdSvc.NewWriter(tx).Create(ctx, &pings)
+			})).To(Succeed())
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"targets": []any{map[string]any{
+					"icd":     pings.Key,
+					"message": map[string]any{"message": ping.Key, "bindings": []any{}},
+				}},
+			}))
+			Expect(MustSucceed(svc.Write.Read(ctx, db, key))["targets"]).To(HaveLen(1))
+			st := taskStatus(ctx, key)
+			Expect(st.Variant).To(Equal(status.VariantError))
+			Expect(st.Message).To(Equal("Task cannot start"))
+			Expect(st.Description).To(ContainSubstring(
+				`Message "Ping" has no fields. Change the config, then deploy the task.`,
+			))
+		})
+
 		It("Should save a target that sends a binary message on a period", func(
 			ctx SpecContext,
 		) {
@@ -649,7 +680,8 @@ var _ = Describe("Service", func() {
 				)))
 			st := taskStatus(ctx, key)
 			Expect(st.Variant).To(Equal(status.VariantError))
-			Expect(st.Description).To(ContainSubstring("binds no channels"))
+			Expect(st.Description).To(Equal(`Message "Command" has no field on a ` +
+				"channel. Change the config, then deploy the task."))
 		})
 
 		Describe("A save after an ICD edit removes the only field on a channel",
@@ -718,7 +750,7 @@ var _ = Describe("Service", func() {
 						)).Error().To(SatisfyAll(
 							MatchError(validate.ErrValidation),
 							MatchError(ContainSubstring("targets.0.message.message: "+
-								"message Command binds no channels")),
+								`message "Command" has no field on a channel`)),
 						))
 					},
 				)
@@ -737,8 +769,8 @@ var _ = Describe("Service", func() {
 			st := taskStatus(ctx, key)
 			Expect(st.Variant).To(Equal(status.VariantError))
 			Expect(st.Description).To(ContainSubstring(
-				"targets.0.message.message: message " + command.Key.String() +
-					" does not exist in ICD",
+				"The ICD Pump does not have the message. Change the config, then " +
+					"deploy the task.",
 			))
 		})
 
@@ -761,8 +793,8 @@ var _ = Describe("Service", func() {
 			Expect(st.Variant).To(Equal(status.VariantError))
 			Expect(st.Message).To(Equal("Task cannot start"))
 			Expect(st.Description).To(ContainSubstring(
-				"targets.0.message.bindings." + mode.Base().Key.String() +
-					": message Command: field mode: needs a channel or a default",
+				"Message Command: field mode: needs a channel or a default. Change " +
+					"the config, then deploy the task.",
 			))
 		})
 
@@ -820,8 +852,10 @@ var _ = Describe("Service", func() {
 					},
 				)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError("targets.1.message.message: message "+gone.String()+
-						" does not exist in ICD Pump"),
+					MatchError(
+						"targets.1.message.message: the ICD Pump does not have the "+
+							"message",
+					),
 				))
 			},
 		)

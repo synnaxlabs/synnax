@@ -121,6 +121,7 @@ export class Client extends query.Retriever<
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(unary, "/enumeration/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       encode,
@@ -310,13 +311,15 @@ export class Client extends query.Retriever<
     return res.enumerations;
   }
 
-  private async execRetrieve(params: RetrieveRequest): Promise<Enumeration[]> {
+  private async execRetrieve(
+    params: RetrieveRequest,
+  ): Promise<query.Answer<Enumeration>> {
     const res = await this.unary.send(
       "/enumeration/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.enumerations;
+    return { records: res.enumerations, seq: res.seq };
   }
 }

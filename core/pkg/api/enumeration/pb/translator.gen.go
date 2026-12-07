@@ -239,22 +239,29 @@ func RetrieveResponseToPB(r enumeration.RetrieveResponse) (*RetrieveResponse, er
 		return nil, err
 	}
 	pb := &RetrieveResponse{
+		Seq:          r.Seq,
 		Enumerations: enumerationsVal,
 	}
 	return pb, nil
 }
 
 // RetrieveResponseFromPB converts RetrieveResponse to RetrieveResponse.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
 func RetrieveResponseFromPB(pb *RetrieveResponse) (enumeration.RetrieveResponse, error) {
 	var r enumeration.RetrieveResponse
 	if pb == nil {
 		return r, nil
 	}
+	defaults.Prefill(&r)
 	var err error
 	r.Enumerations, err = enumerationpb.EnumerationsFromPB(pb.Enumerations)
 	if err != nil {
 		return enumeration.RetrieveResponse{}, err
 	}
+	r.Seq = pb.Seq
+	defaults.FillGroups(&r)
 	return r, nil
 }
 

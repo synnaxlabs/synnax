@@ -288,8 +288,14 @@ cc_test(
     name = "line_test",
     size = "small",
     srcs = ["line_test.cpp"] + select({
-        "@platforms//os:linux": ["line_linux_test.cpp"],
-        "@platforms//os:macos": ["line_macos_test.cpp"],
+        "@platforms//os:linux": [
+            "line_linux_test.cpp",
+            "line_posix_test.cpp",
+        ],
+        "@platforms//os:macos": [
+            "line_macos_test.cpp",
+            "line_posix_test.cpp",
+        ],
         "@platforms//os:windows": ["line_windows_test.cpp"],
     }),
     deps = [

@@ -38,6 +38,9 @@ import (
 type Read struct {
 	// Path is the path of the read in its config.
 	Path []string
+	// Name names the read in an error, such as topic "plant/x", or is empty for a read
+	// with no name.
+	Name string
 	// ICD is the key of the ICD that holds the messages.
 	ICD icd.Key
 	// Messages are the messages to read and the channel of each field.
@@ -312,7 +315,7 @@ func (c Checker) Read(rd Read, keep func(error) bool) error {
 	var first *icd.Message
 	for j, rm := range rd.Messages {
 		path := slices.Concat(rd.Path, []string{"messages", strconv.Itoa(j)})
-		msg, found, err := c.message(rm, ic, path, keep)
+		msg, found, err := c.message(rm, ic, rd.Name, path, keep)
 		if err != nil {
 			return err
 		}
@@ -372,12 +375,12 @@ func (c Checker) Tag(
 }
 
 // Bind returns the Source of rd, a read that passes Read and is not framed, and claims
-// each index channel whose timestamps rd writes. Run it after Read and Tag of the whole
-// config, so that a claim error is at the path of the message that does not bind the
-// index channel. Bind returns a validation error at the path of the problem when the
-// ICD of rd or the channel of a binding does not exist, a binding has no channel, rd
-// reads no messages, a message binds no fields, or the decoder cannot tell two messages
-// apart.
+// each index channel whose timestamps rd writes. Run Bind after Read and Tag of the
+// whole config, so that a claim error is at the path of the message that does not bind
+// the index channel. Bind returns a validation error at the path of the problem when
+// the ICD of rd or the channel of a binding does not exist, a binding has no channel,
+// rd reads no messages, it reads no fields of a message, or the decoder cannot tell two
+// messages apart.
 func (c Checker) Bind(rd Read) (*Source, error) {
 	ic, ok := c.icds[rd.ICD]
 	if !ok {
@@ -387,10 +390,11 @@ func (c Checker) Bind(rd Read) (*Source, error) {
 		)
 	}
 	if len(rd.Messages) == 0 {
-		return nil, validate.PathedError(
-			validate.Errorf("reads no messages"),
-			rd.Path...,
-		)
+		err := validate.Errorf("reads no messages")
+		if rd.Name != "" {
+			err = errors.Wrap(err, rd.Name)
+		}
+		return nil, validate.PathedError(err, rd.Path...)
 	}
 	if err := c.claimIndexes(rd, nil); err != nil {
 		return nil, err
@@ -453,11 +457,12 @@ func (c Checker) BindTag(key channel.Key, path []string) (icdv0.Channel, error) 
 
 // message checks rm, at path, against its message in ic and the channels of its
 // bindings, claims each channel of a binding, and returns the message, or false when ic
-// lacks it. It returns the first validation error that keep, when not nil, does not go
-// on past.
+// lacks it. name names the read of rm in the error of a message that ic does not have.
+// It returns the first validation error that keep, when not nil, does not go on past.
 func (c Checker) message(
 	rm icd.ReadMessage,
 	ic icd.ICD,
+	name string,
 	path []string,
 	keep func(error) bool,
 ) (icd.Message, bool, error) {
@@ -466,9 +471,11 @@ func (c Checker) message(
 	}
 	msg, ok := ic.Message(rm.Message)
 	if !ok {
-		if err := at(validate.Errorf(
-			"message %s does not exist in ICD %s", rm.Message, ic.Name,
-		), "message"); err != nil {
+		err := validate.Errorf("the ICD %s does not have the message", ic.Name)
+		if name != "" {
+			err = errors.Wrap(err, name)
+		}
+		if err = at(err, "message"); err != nil {
 			return icd.Message{}, false, err
 		}
 		for j, b := range rm.Bindings {

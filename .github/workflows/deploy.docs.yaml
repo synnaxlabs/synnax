@@ -182,9 +182,11 @@ jobs:
               2>&1 > "$deployment" | tee "$log" >&2; then
               break
             fi
-            # A build failure repeats, so only a dropped connection gets a retry.
-            grep -q "fetch failed" "$log" && [ "$attempt" -lt 3 ] || exit 1
-            echo "Deploy attempt $attempt lost its connection"
+            # A build failure repeats, so only a dropped connection or a Vercel fault
+            # gets a retry.
+            grep -qE "fetch failed|Unexpected error. Please try again later" "$log" &&
+              [ "$attempt" -lt 3 ] || exit 1
+            echo "Deploy attempt $attempt failed with a transient error"
             sleep 10
           done
           url=$(jq -er '.deployment.url // .url' "$deployment")

@@ -1787,7 +1787,7 @@ var _ = Describe("Read task", func() {
 					ic := createICD(ctx, stampedMessage("Other", nil))
 					return []kafka.ReadRecord{record("", ic, read(m, index, data))}
 				},
-				"does not exist in ICD Plant",
+				"the ICD Plant does not have the message",
 			),
 			Entry(
 				"an ICD that does not exist",
@@ -1804,7 +1804,14 @@ var _ = Describe("Read task", func() {
 					m := stampedMessage("Reading", nil)
 					return []kafka.ReadRecord{record("", createICD(ctx, m))}
 				},
-				"topics.0.records.0: reads no messages",
+				`topics.0.records.0: topic "t": reads no messages`,
+			),
+			Entry("a record with a key that reads no messages",
+				func(ctx context.Context, _, _ channel.Channel) []kafka.ReadRecord {
+					m := stampedMessage("Reading", nil)
+					return []kafka.ReadRecord{record("k", createICD(ctx, m))}
+				},
+				`topics.0.records.0: topic "t": record key "k": reads no messages`,
 			),
 			Entry("a binding with no channel",
 				func(ctx context.Context, index, _ channel.Channel) []kafka.ReadRecord {
@@ -1830,7 +1837,8 @@ var _ = Describe("Read task", func() {
 					return []kafka.ReadRecord{record(
 						"", createICD(ctx, m), icd.ReadMessage{Message: m.Key},
 					)}
-				}, "topics.0.records.0.messages.0: message Reading binds no fields"),
+				}, "topics.0.records.0.messages.0: the task reads no fields of message "+
+					`"Reading"`),
 			Entry("a field whose kind does not convert to its channel",
 				func(ctx context.Context, _, data channel.Channel) []kafka.ReadRecord {
 					m := jsonMessage("Reading", nil,
@@ -1988,7 +1996,7 @@ var _ = Describe("Read task", func() {
 
 		DescribeTable(
 			"Should reject invalid topics",
-			func(ctx SpecContext, names []string, msg string) {
+			func(ctx SpecContext, names []string, msg, description string) {
 				index, data := createIndexed(ctx, telem.Float64T)
 				m := stampedMessage("Reading", nil)
 				ic := createICD(ctx, m)
@@ -2001,28 +2009,27 @@ var _ = Describe("Read task", func() {
 				}
 				dev := createDevice(ctx, clusterProperties())
 				cfg := kafka.ReadConfig{Device: dev.Key, Topics: topics}
-				Expect(
-					f.ConfigureTask(
-						ctx,
-						newTask(ctx, kafka.ReadTaskType, cfg),
-						"cmd-1",
-					),
-				).
+				t := newTask(ctx, kafka.ReadTaskType, cfg)
+				Expect(f.ConfigureTask(ctx, t, "cmd-1")).
 					Error().
 					To(SatisfyAll(
 						MatchError(validate.ErrValidation),
 						MatchError(ContainSubstring(msg)),
 					))
+				Expect(taskStatus(ctx, t).Description).To(Equal(description))
 			},
 			Entry(
 				"a topic with no name",
 				[]string{"t", ""},
-				"topics.1.name: must not be empty",
+				"topics.1.name: a topic has no name",
+				"A topic has no name. Change the config, then deploy the task.",
 			),
 			Entry(
 				"a repeated topic",
 				[]string{"t", "t"},
 				`topic "t": listed more than once`,
+				`Topic "t": listed more than once. Change the config, then deploy the `+
+					"task.",
 			),
 		)
 

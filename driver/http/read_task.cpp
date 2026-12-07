@@ -67,7 +67,7 @@ std::pair<Readers, x::errors::Error> build_readers(
     // Every endpoint writes into one frame, so no two may write one channel.
     std::map<synnax::channel::Key, std::string> writers;
     for (const auto &ep: endpoints) {
-        const auto name = "endpoint " + ep.method + " " + ep.path;
+        const auto name = endpoint_name(ep.method, ep.path);
         if (!ep.icd.has_value() || ep.messages.empty())
             return {
                 Readers{},

@@ -63,6 +63,7 @@ describe("Panel tab", () => {
       });
       await primePanel(Base, existing.key);
       const renderer: Panel.Tab = {
+        title: "Custom",
         Content: () => <>content</>,
         Name: () => <>name</>,
         Icon: () => <>icon</>,
@@ -128,6 +129,7 @@ describe("Panel tab", () => {
 
       const renderers: Panel.Tabs = {
         [schematic.TYPE_RESOURCE_ID.type]: {
+          title: "Schematic",
           Content: () => <>content</>,
           Name: () => <>name</>,
           Icon: () => <>icon</>,

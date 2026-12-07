@@ -617,16 +617,16 @@ var _ = Describe("Read task ICD messages", func() {
 			}, "must not hold the wildcards + or #"),
 			Entry("a topic that reads no message", func(f format) []map[string]any {
 				return []map[string]any{icdEntry("plant/status", f.ic)}
-			}, "entries.0: reads no messages"),
+			}, `entries.0: topic "plant/status": reads no messages`),
 			Entry("a message that the ICD lacks", func(f format) []map[string]any {
 				other := jsonMessage(
 					"Other", nil, jsonField("v", "/v", icd.FloatJSONField{}),
 				)
 				return status(f, readMessage(other, binding(other, 0, f.data[0])))
-			}, "does not exist in ICD Plant"),
+			}, `topic "plant/status": the ICD Plant does not have the message`),
 			Entry("a message that binds no field", func(f format) []map[string]any {
 				return status(f, readMessage(f.m))
-			}, "entries.0.messages.0: message Status binds no fields"),
+			}, `entries.0.messages.0: the task reads no fields of message "Status"`),
 			Entry("a channel that does not exist", func(f format) []map[string]any {
 				missing := map[string]any{"field": fieldKey(f.m, 1), "channel": 1 << 30}
 				return status(f, readMessage(f.m, missing))

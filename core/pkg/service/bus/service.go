@@ -182,18 +182,16 @@ func OpenService[
 		return nil, err
 	}
 	if s.Write, err = config.OpenService(ctx, config.ServiceConfig[W]{
-		DB:              cfg.DB,
-		References:      cfg.WriteReferences,
-		Instrumentation: cfg.Instrumentation,
-		Type:            cfg.Make + "_write",
-		Ladder:          cfg.WriteLadder,
-		SetEntryKey:     func(c *W, key uuid.UUID) { PW(c).SetKey(key) },
-		PatchEntry:      func(c *W, at patch.Cursor) error { return PW(c).Patch(at) },
-		HashEntry:       func(c *W, h *content.Hash) { PW(c).HashContent(h) },
-		HashReferences:  s.hashWrite,
-		CheckReferences: func(ctx context.Context, snap gorp.Snapshot, c *W) error {
-			return s.checkWrite(ctx, snap, c, nil)
-		},
+		DB:               cfg.DB,
+		References:       cfg.WriteReferences,
+		Instrumentation:  cfg.Instrumentation,
+		Type:             cfg.Make + "_write",
+		Ladder:           cfg.WriteLadder,
+		SetEntryKey:      func(c *W, key uuid.UUID) { PW(c).SetKey(key) },
+		PatchEntry:       func(c *W, at patch.Cursor) error { return PW(c).Patch(at) },
+		HashEntry:        func(c *W, h *content.Hash) { PW(c).HashContent(h) },
+		HashReferences:   s.hashWrite,
+		CheckReferences:  s.checkWriteStart,
 		DetachReferences: s.detachWrite,
 		HashedTables:     icd.HashedTables(),
 		ResolveEntry:     s.resolveWrite,
@@ -238,8 +236,8 @@ func (s *Service[R, W]) checkRead(
 	return s.reads.Check(ctx, snap, framedReads(s.entries(cfg)), nil, nil, keep)
 }
 
-// checkReadStart checks cfg as checkRead does, and that each message of an entry with
-// fields binds one, which the task needs to start.
+// checkReadStart checks cfg as checkRead does, and that each message of an entry binds
+// a field, which the task needs to start.
 func (s *Service[R, W]) checkReadStart(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -294,6 +292,19 @@ func (s *Service[R, W]) checkWrite(
 	keep config.Keep,
 ) error {
 	return s.writes.Check(ctx, snap, framedWrites(s.targets(cfg)), nil, nil, keep)
+}
+
+// checkWriteStart checks cfg as checkWrite does, and refuses a target of a message with
+// no fields, which the task cannot start with.
+func (s *Service[R, W]) checkWriteStart(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *W,
+) error {
+	if err := s.checkWrite(ctx, snap, cfg, nil); err != nil {
+		return err
+	}
+	return s.writes.CheckBound(ctx, snap, framedWrites(s.targets(cfg)))
 }
 
 // hashWrite writes to h the framing and the payload of the ICD message that each

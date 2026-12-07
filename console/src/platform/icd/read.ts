@@ -43,6 +43,20 @@ export const fieldsPath = (key: icd.MessageKey): deep.Path<Field[]> =>
 export const jsonFields = (message?: icd.Message | null): icd.JSONField[] =>
   message?.payload.format === "json" ? message.payload.fields : [];
 
+/** @returns message with fields after its own fields. */
+export const withFields = (
+  message: icd.Message,
+  fields: icd.JSONField[],
+): icd.Message => {
+  const { payload } = message;
+  if (payload.format !== "json")
+    throw new Error(`Message ${message.key} is not a JSON message`);
+  return {
+    ...message,
+    payload: { ...payload, fields: [...payload.fields, ...fields] },
+  };
+};
+
 /**
  * @returns the fields of message that a write binds. The identifier field of a binary
  * message takes no binding.

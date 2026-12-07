@@ -38,6 +38,7 @@ import {
   resourceID,
   type RetrieveRequest,
   retrieveRequestZ,
+  retrieveResponseZ,
   statusZ,
 } from "@/device/types.gen";
 import { LINES } from "@/device/where";
@@ -101,7 +102,7 @@ type OneParams = query.OneInput<typeof retrieveMultiParamsZ>;
 const isOneParams = (params: object): params is RetrieveSingleParams | OneParams =>
   query.addressesOne(params);
 
-const retrieveResZ = z.object({
+const retrieveResZ = retrieveResponseZ.extend({
   devices: deviceZ()
     .array()
     .default(() => []),
@@ -210,6 +211,7 @@ export class Client extends query.Retriever<
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(cfg.unary, "/device/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       createOf,
@@ -462,14 +464,14 @@ export class Client extends query.Retriever<
 
   private async execRetrieve(
     params: RetrieveParams | OneParams | FilterParams,
-  ): Promise<Device[]> {
+  ): Promise<query.Answer<Device>> {
     const res = await this.cfg.unary.send(
       "/device/retrieve",
       params,
       retrieveParamsZ,
       retrieveResZ,
     );
-    return res.devices;
+    return { records: res.devices, seq: res.seq };
   }
 
   private async fetchThrough(
@@ -480,11 +482,11 @@ export class Client extends query.Retriever<
     return await this.store.track(
       async (since) =>
         await statuses.track(async (statusSince) => {
-          const devices = await this.execRetrieve(req);
+          const { records: devices, seq } = await this.execRetrieve(req);
           // A caller that edits a returned device must not edit the cached one.
           this.store.ingest(
             devices.map((d) => deep.copy(stripStatus(d))),
-            { since },
+            { since, seq },
           );
           devices.forEach(({ status: st }) => {
             if (st != null) statuses.ingest(st, { since: statusSince });

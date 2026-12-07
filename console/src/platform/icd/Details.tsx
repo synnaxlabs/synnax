@@ -355,15 +355,11 @@ export interface MessageSectionsProps extends Omit<
   "encoding" | "fields" | "plan"
 > {
   format: FormatForm;
-  /** Says why the ICD has no message for the read, and what to do now. */
-  missingDescription: string;
 }
 
 export interface MessageErrorProps {
   /** The message in the ICD, or null when the ICD has no message with its key. */
   message: icd.Message | null;
-  /** Says why the ICD has no such message, and what to do now. */
-  missingDescription: string;
   /** A write task sends the message, so a binary identifier field is not a field. */
   written?: boolean;
 }
@@ -372,6 +368,12 @@ interface Problem {
   message: string;
   description: string;
 }
+
+const MISSING: Problem = {
+  message: "Message not found",
+  description:
+    "The ICD no longer has this message. Pick another message format, or remove it from the task.",
+};
 
 const NO_FIELDS: Problem = {
   message: "Message has no fields",
@@ -388,11 +390,9 @@ const ONLY_IDENTIFIER: Problem = {
 /** @returns what is wrong with the message, or null when nothing is. */
 const problemOf = ({
   message,
-  missingDescription,
   written = false,
 }: MessageErrorProps): Problem | null => {
-  if (message == null)
-    return { message: "Message not found", description: missingDescription };
+  if (message == null) return MISSING;
   if (message.payload.fields.length === 0) return NO_FIELDS;
   return written && writeFields(message).length === 0 ? ONLY_IDENTIFIER : null;
 };
@@ -416,8 +416,6 @@ export interface MessageMarkProps {
   icdKey: icd.Key;
   /** The messages of the item. The mark shows the problem of the first bad one. */
   messages: icd.MessageKey[];
-  /** @returns why the ICD lacks the message at the index, and what to do now. */
-  missingDescription: (index: number) => string;
   /** A write task sends the messages, so a binary identifier field is not a field. */
   written?: boolean;
 }
@@ -429,7 +427,6 @@ export interface MessageMarkProps {
 export const MessageMark = ({
   icdKey,
   messages,
-  missingDescription,
   written = false,
 }: MessageMarkProps): ReactElement | null => {
   const held = PForm.useFieldValue(PICD.formPath.messages, {
@@ -438,12 +435,8 @@ export const MessageMark = ({
   });
   const problem =
     messages
-      .map((key, i) =>
-        problemOf({
-          message: held?.find((m) => m.key === key) ?? null,
-          missingDescription: missingDescription(i),
-          written,
-        }),
+      .map((key) =>
+        problemOf({ message: held?.find((m) => m.key === key) ?? null, written }),
       )
       .find((p) => p != null) ?? null;
   return problem == null ? null : <Task.Views.TreeError {...problem} />;
@@ -520,11 +513,7 @@ export const MessageFrame = ({ format, message }: MessageFrameProps): ReactEleme
 );
 
 /** The timestamp of a message that a source reads, and the problems of its format. */
-export const MessageSections: FC<MessageSectionsProps> = ({
-  format,
-  missingDescription,
-  ...rest
-}) => {
+export const MessageSections: FC<MessageSectionsProps> = ({ format, ...rest }) => {
   const { path, read } = rest;
   const plan = usePlan(path, read);
   const readMessage = PForm.useFieldValue(path.messages[read]);
@@ -535,7 +524,7 @@ export const MessageSections: FC<MessageSectionsProps> = ({
   const fields = jsonFields(message);
   return (
     <>
-      <MessageStatus message={message} missingDescription={missingDescription} />
+      <MessageStatus message={message} />
       {message != null && <MessageFrame format={format} message={message} />}
       <PForm.Section title="Timestamp">
         <TimestampFields

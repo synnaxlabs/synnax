@@ -215,6 +215,29 @@ var _ = Describe("Read config", func() {
 		))
 	})
 
+	It("Should name an endpoint with an empty path that reads a message its ICD lacks "+
+		"as a new endpoint",
+		func(ctx SpecContext) {
+			f := createFormat(ctx)
+			lacked := jsonMessage("Lacked", jsonField("v", "/v", icd.FloatJSONField{}))
+			ep := endpointOf(f.ic, readMessage(lacked, binding(lacked, 0, f.value)))
+			ep["path"] = ""
+			Expect(svc.Read.Prepare(
+				ctx,
+				db,
+				uuid.New(),
+				"Pump",
+				msgpack.EncodedJSON{"endpoints": []any{ep}},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(HavePrefix(
+					"endpoints.0.messages.0.message: new GET endpoint: the ICD Plant "+
+						"does not have the message",
+				)),
+			))
+		},
+	)
+
 	DescribeTable("Should reject an endpoint with the path of the problem",
 		func(
 			ctx SpecContext,
@@ -234,7 +257,8 @@ var _ = Describe("Read config", func() {
 		Entry("a message that the ICD lacks", func(f format) []map[string]any {
 			lacked := jsonMessage("Lacked", jsonField("v", "/v", icd.FloatJSONField{}))
 			return []map[string]any{readMessage(lacked, binding(lacked, 0, f.value))}
-		}, "endpoints.0.messages.0.message", "does not exist in ICD Plant"),
+		}, "endpoints.0.messages.0.message",
+			"endpoint GET /values: the ICD Plant does not have the message"),
 		Entry("a field that the message lacks", func(f format) []map[string]any {
 			return []map[string]any{readMessage(f.m, map[string]any{
 				"field": uuid.New(), "channel": f.value.Key(),
@@ -323,8 +347,8 @@ var _ = Describe("Read config", func() {
 			Expect(svc.Read.Edit(ctx, db, key, "", setEndpoints(stored, added))).
 				Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("endpoints.1.messages.0.message: message "+
-					f.m.Key.String()+" does not exist in ICD Plant")),
+				MatchError(ContainSubstring("endpoints.1.messages.0.message: "+
+					"endpoint GET /values: the ICD Plant does not have the message")),
 			))
 		})
 	})
@@ -423,12 +447,14 @@ var _ = Describe("Read config", func() {
 					Path: []string{"messages", f.m.Key.String(), "payload", "fields"},
 					Key:  fieldKey(f.m, 1).String(),
 				})
-			}, "endpoints.0.messages.0: binds no fields"),
+			}, `The task reads no fields of message "Status". Change the config, `+
+				"then deploy the task."),
 			Entry("removing the message that it reads", func() icd.Action {
 				return icd.NewRemoveAction(icd.RemovePayload{
 					Path: []string{"messages"}, Key: f.m.Key.String(),
 				})
-			}, "endpoints.0.messages.0.message: message "),
+			}, "Endpoint GET /values: the ICD Plant does not have the message. Change "+
+				"the config, then deploy the task."),
 		)
 
 		It("Should not change when the name of the ICD changes", func(ctx SpecContext) {

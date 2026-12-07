@@ -42,7 +42,7 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	DB *gorp.DB
 	// Signals is the optional cluster signals provider. When set, every successful
-	// Writer.Apply broadcasts a ScopedAction onto the sy_log_set channel, and
+	// Writer.Apply broadcasts an actions.Scoped onto the sy_log_set channel, and
 	// deletes flow through sy_log_delete.
 	//
 	// [OPTIONAL]

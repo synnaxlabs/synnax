@@ -334,6 +334,10 @@ Transport::Transport(
         ::api::icd::pb::RetrieveRequest,
         ::api::icd::pb::RetrieveResponse,
         grpc::icd::ICDRetrieveService>>(pool, base_target);
+    this->icd_shapes = std::make_shared<freighter::grpc::UnaryClient<
+        ::api::icd::pb::ShapesRequest,
+        ::api::icd::pb::ShapesResponse,
+        grpc::icd::ICDShapesService>>(pool, base_target);
     this->enumeration_retrieve = std::make_shared<freighter::grpc::UnaryClient<
         ::api::enumeration::pb::RetrieveRequest,
         ::api::enumeration::pb::RetrieveResponse,
@@ -411,6 +415,7 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     arc_calculations->use(mw);
     icd_create->use(mw);
     icd_retrieve->use(mw);
+    icd_shapes->use(mw);
     enumeration_retrieve->use(mw);
 }
 }

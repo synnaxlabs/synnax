@@ -347,9 +347,15 @@ export interface MoveTabToPanelParams extends Pick<
   tab: panel.Tab;
 }
 
-// Inserting a resource tab whose resource already backs a tab in the destination is a
-// no-op, so the tab that landed can be the one that was already there.
-const landedTabKey = (root: panel.Node, tab: panel.Tab): panel.TabKey | undefined => {
+/**
+ * @returns the key of the tab that holds the given inserted tab in root, or undefined
+ * when no tab holds it. Inserting a resource tab whose resource already backs a tab is
+ * a no-op, so the tab that holds it can be the one that was already there.
+ */
+export const landedTabKey = (
+  root: panel.Node,
+  tab: panel.Tab,
+): panel.TabKey | undefined => {
   if (panel.findTab(root, tab.key) != null) return tab.key;
   if (tab.variant !== "resource") return undefined;
   return panel.findTabByResource(root, tab.resource)?.key;

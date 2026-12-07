@@ -90,13 +90,18 @@ func (r writeResolver) hash(
 }
 
 // checkReferences checks each enabled target of cfg against its ICD and its channels,
-// read through snap, as resolve does for a config that lifts nothing.
+// read through snap, as resolve does for a config that lifts nothing. It also refuses a
+// target with no bindings of a message with no fields, which resolve saves.
 func (r writeResolver) checkReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg *WriteConfig,
 ) error {
-	return r.writes.Check(ctx, snap, writesOf(cfg), nil, nil, nil)
+	writes := writesOf(cfg)
+	if err := r.writes.Check(ctx, snap, writes, nil, nil, nil); err != nil {
+		return err
+	}
+	return r.writes.CheckBound(ctx, snap, writes)
 }
 
 // detachReferences removes from the targets of cfg each binding of a field that its
@@ -126,11 +131,15 @@ func writesOf(cfg *WriteConfig) []write.Write {
 	var writes []write.Write
 	for i, t := range cfg.Targets {
 		if !t.Disabled {
-			writes = append(writes, write.Write{
+			w := write.Write{
 				Path:    []string{"targets", strconv.Itoa(i)},
 				ICD:     t.ICD,
 				Message: t.Message,
-			})
+			}
+			if t.Topic != "" {
+				w.Name = "target " + t.Topic
+			}
+			writes = append(writes, w)
 		}
 	}
 	return writes

@@ -20,12 +20,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/defaults"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("ItKeepsConcurrentMoves", Ordered, func() {
+var _ = Describe("Moves", Ordered, func() {
 	var (
 		db    *gorp.DB
 		layer *service.Layer
@@ -41,48 +42,71 @@ var _ = Describe("ItKeepsConcurrentMoves", Ordered, func() {
 			return layer.Project.NewWriter(tx).Create(ctx, &proj)
 		})).To(Succeed())
 	})
-	testutil.ItKeepsConcurrentMoves(
-		"log",
-		func() testutil.Moves[log.Key, log.Log, log.Action, log.Writer] {
-			return testutil.Moves[log.Key, log.Log, log.Action, log.Writer]{
-				DB:        db,
-				Groups:    layer.Group,
-				Projects:  layer.Project,
-				Project:   proj.Key,
-				NewWriter: layer.Log.NewWriter,
-				New: func(name string, p project.Key) log.Log {
-					return defaults.Fill(log.Log{Name: name, Project: &p})
-				},
-				Retrieve: func(
-					ctx context.Context,
-					snap gorp.Snapshot,
-					key log.Key,
-				) (l log.Log, err error) {
-					err = layer.Log.NewRetrieve().
-						Where(log.MatchKeys(key)).
-						Entry(&l).
-						Exec(ctx, snap)
-					return l, err
-				},
-				Location: func(l log.Log) (*group.Key, *project.Key) {
-					return l.Group, l.Project
-				},
-				SetGroup: func(g group.Key) log.Action {
-					return log.NewSetAction(
-						log.SetPayload{Path: []string{"group"}, Value: g},
-					)
-				},
-				SetProject: func(p project.Key) log.Action {
-					return log.NewSetAction(
-						log.SetPayload{Path: []string{"project"}, Value: p},
-					)
-				},
-				SetName: func(name string) log.Action {
-					return log.NewSetAction(
-						log.SetPayload{Path: []string{"name"}, Value: name},
-					)
-				},
-			}
-		},
-	)
+	moves := func() testutil.Moves[log.Key, log.Log, log.Action, log.Writer] {
+		return testutil.Moves[log.Key, log.Log, log.Action, log.Writer]{
+			DB:        db,
+			Groups:    layer.Group,
+			Projects:  layer.Project,
+			Project:   proj.Key,
+			NewWriter: layer.Log.NewWriter,
+			New: func(name string, p project.Key) log.Log {
+				return defaults.Fill(log.Log{Name: name, Project: &p})
+			},
+			Retrieve: func(
+				ctx context.Context,
+				snap gorp.Snapshot,
+				key log.Key,
+			) (l log.Log, err error) {
+				err = layer.Log.NewRetrieve().
+					Where(log.MatchKeys(key)).
+					Entry(&l).
+					Exec(ctx, snap)
+				return l, err
+			},
+			Location: func(l log.Log) (*group.Key, *project.Key) {
+				return l.Group, l.Project
+			},
+			SetGroup: func(g group.Key) log.Action {
+				return log.NewSetAction(
+					log.SetPayload{Path: []string{"group"}, Value: g},
+				)
+			},
+			SetProject: func(p project.Key) log.Action {
+				return log.NewSetAction(
+					log.SetPayload{Path: []string{"project"}, Value: p},
+				)
+			},
+			SetName: func(name string) log.Action {
+				return log.NewSetAction(
+					log.SetPayload{Path: []string{"name"}, Value: name},
+				)
+			},
+			Resource: resource.TypeLog,
+			HasGroup: func(
+				ctx context.Context,
+				snap gorp.Snapshot,
+				keys []log.Key,
+				grouped bool,
+			) (logs []log.Log, err error) {
+				err = layer.Log.NewRetrieve().
+					Where(log.MatchKeys(keys...)).
+					Where(log.MatchHasGroup(grouped)).
+					Entries(&logs).
+					Exec(ctx, snap)
+				return logs, err
+			},
+			OnAction:    layer.Log.OnAction,
+			MoveGroups:  layer.Log.MoveGroups,
+			RemoveGroup: log.NewRemoveAction(log.RemovePayload{Key: "group"}),
+			RemoveProject: log.NewRemoveAction(
+				log.RemovePayload{Key: "project"},
+			),
+		}
+	}
+	Describe("ItKeepsConcurrentMoves", func() {
+		testutil.ItKeepsConcurrentMoves("log", moves)
+	})
+	Describe("DescribeAppliedMoves", func() {
+		testutil.DescribeAppliedMoves("log", "logs", moves)
+	})
 })

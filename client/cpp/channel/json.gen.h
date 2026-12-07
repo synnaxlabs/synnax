@@ -207,12 +207,14 @@ inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
             "channels",
             std::vector<Channel>{}
         ),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
 inline x::json::json RetrieveResponse::to_json() const {
     x::json::json j = x::json::json::object();
     j["channels"] = x::json::to_array(this->channels);
+    j["seq"] = this->seq;
     return j;
 }
 

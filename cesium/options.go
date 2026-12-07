@@ -10,15 +10,21 @@
 package cesium
 
 import (
+	crand "crypto/rand"
+	"encoding/binary"
 	jsonv2 "encoding/json/v2"
+	"math/rand/v2"
 	"time"
 
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
+	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -41,6 +47,13 @@ type options struct {
 	restartInterval time.Duration
 	// errorHandler receives each error that no call returns.
 	errorHandler func(error)
+	// logFileSize is the size of each new log file of the pointer log layout.
+	logFileSize int64
+	clock       xtime.Clock
+	random      rand.Source
+	executor    func(f func())
+	// pointerLog opens the database on the pointer log layout.
+	pointerLog bool
 }
 
 func (o *options) Report() alamos.Report { return alamos.Report{"dirname": o.dirname} }
@@ -67,9 +80,38 @@ func newMetaCodec() encoding.Codec {
 	return json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true))
 }
 
+// maxSegmentSize is the largest file size cap of the pointer log layout. A segment
+// holds its length and its sample count in 32 bits.
+const maxSegmentSize = 1 << 30
+
 func mergeAndValidateOptions(o *options) error {
 	o.metaCodec = override.Nil[encoding.Codec](newMetaCodec(), o.metaCodec)
 	o.fs = override.Nil(xfs.Default, o.fs)
+	o.clock = override.Nil(xtime.Real, o.clock)
+	if o.random == nil {
+		var entropy [16]byte
+		if _, err := crand.Read(entropy[:]); err != nil {
+			return err
+		}
+		o.random = rand.NewPCG(
+			binary.LittleEndian.Uint64(entropy[:8]),
+			binary.LittleEndian.Uint64(entropy[8:]),
+		)
+	}
+	if o.executor == nil {
+		o.executor = func(f func()) { go f() }
+	}
+	o.logFileSize = override.Numeric(int64(log.FileSize), o.logFileSize)
+	if o.logFileSize < log.MinFileSize || o.logFileSize%log.BlockSize != 0 {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"log file size %d is not a whole number of %d-byte blocks of at least %d "+
+				"bytes",
+			o.logFileSize,
+			log.BlockSize,
+			log.MinFileSize,
+		)
+	}
 	gcCfg := GCConfig{
 		MaxGoroutine: 10,
 		TryInterval:  30 * time.Second,
@@ -80,6 +122,14 @@ func mergeAndValidateOptions(o *options) error {
 	}
 	o.gcCfg = gcCfg
 	o.fileSize = override.Numeric(1*telem.Gigabyte, o.fileSize)
+	if o.pointerLog && o.fileSize > maxSegmentSize {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"file size cap %d is above the %d-byte limit of the pointer log layout",
+			o.fileSize,
+			maxSegmentSize,
+		)
+	}
 	if o.errorHandler == nil {
 		o.errorHandler = func(err error) {
 			o.L.Error("cesium background error", zap.Error(err))
@@ -94,6 +144,25 @@ func mergeAndValidateOptions(o *options) error {
 // OS file system.
 func WithFS(fs xfs.FS) Option { return func(o *options) { o.fs = fs } }
 
+// WithClock sets the clock that Cesium reads the time from. It must be monotonic. This
+// defaults to the system clock.
+func WithClock(clock xtime.Clock) Option { return func(o *options) { o.clock = clock } }
+
+// WithRandom sets the source of every random choice of the DB, such as its identity.
+// This defaults to a source that starts from random bytes of the operating system.
+func WithRandom(src rand.Source) Option { return func(o *options) { o.random = src } }
+
+// WithExecutor sets the executor that runs each step of the owners of the DB and each
+// sync of its segment files. It must run every function it gets, and no function may
+// wait for another that it runs. This defaults to one goroutine per function.
+func WithExecutor(exec func(f func())) Option {
+	return func(o *options) { o.executor = exec }
+}
+
+// WithPointerLog opens the DB on the pointer log layout, which commits writes through
+// one log and syncs them, in place of the old layout.
+func WithPointerLog() Option { return func(o *options) { o.pointerLog = true } }
+
 // WithGCConfig sets the garbage collection configuration for the DB. See the GCConfig
 // struct for more details.
 func WithGCConfig(gcCfg GCConfig) Option { return func(o *options) { o.gcCfg = gcCfg } }
@@ -104,20 +173,26 @@ func WithInstrumentation(i alamos.Instrumentation) Option {
 	return func(o *options) { o.Instrumentation = i }
 }
 
-// WithFileSizeCap sets the FileSize parameter of the database. FileSize is the maximum
-// size, in bytes, for a writer to be created on a file. Note while that a file's size
-// may still exceed this value, it is not likely to exceed by much with frequent
-// commits. Defaults to 1GB.
+// WithFileSizeCap sets the size of a file of a channel at which the DB starts another.
+// On the old layout, a writer opens only on a file under the cap, and frequent commits
+// keep a file close to it. On the pointer log layout, a commit seals each segment that
+// reached the cap, and Open refuses a cap above 1 GiB. Defaults to 1 GB.
 func WithFileSizeCap(size telem.Size) Option {
 	return func(o *options) { o.fileSize = size }
 }
 
-// WithErrorHandler sets the handler of the errors that Open and the removals of deleted
-// channels cannot return, such as a skipped channel directory or a failed removal. Open
-// and background routines call it, so it must not call into the DB. Defaults to logging
-// the error.
+// WithErrorHandler sets the handler of the errors that no call returns, such as a
+// skipped channel directory, a failed removal, or a storage fault of the pointer log
+// that the DB survives. Open, background routines, and Writer.Close call it, so it must
+// not block or call into the DB. Defaults to logging the error.
 func WithErrorHandler(h func(error)) Option {
 	return func(o *options) { o.errorHandler = h }
+}
+
+// WithLogFileSize sets the size of each new log file of the pointer log layout, a whole
+// number of 4 KiB blocks of at least 8 MiB. Defaults to 64 MiB.
+func WithLogFileSize(size telem.Size) Option {
+	return func(o *options) { o.logFileSize = int64(size) }
 }
 
 // WithChunkSize sets the most samples, summed over an iterator's channels, that one

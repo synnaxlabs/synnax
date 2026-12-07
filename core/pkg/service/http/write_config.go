@@ -90,13 +90,21 @@ func (r writeResolver) hash(
 }
 
 // checkReferences checks each enabled endpoint of cfg against its ICD and its channels,
-// read through snap.
+// read through snap. It also refuses an endpoint with no bindings of a message with no
+// fields, which resolve saves.
 func (r writeResolver) checkReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg *WriteConfig,
 ) error {
-	return r.check(ctx, snap, cfg, nil)
+	writes, err := writesOf(cfg)
+	if err != nil {
+		return err
+	}
+	if err = r.writes.Check(ctx, snap, writes, nil, nil, nil); err != nil {
+		return err
+	}
+	return r.writes.CheckBound(ctx, snap, writes)
 }
 
 // check checks each enabled endpoint of cfg against its ICD and its channels, read
@@ -171,6 +179,7 @@ func writesOf(cfg *WriteConfig) ([]write.Write, error) {
 		case ep.ICD != nil && !ep.Disabled:
 			writes = append(writes, write.Write{
 				Path:    path,
+				Name:    endpointName(string(ep.Method), ep.Path),
 				ICD:     *ep.ICD,
 				Message: *ep.Message,
 			})

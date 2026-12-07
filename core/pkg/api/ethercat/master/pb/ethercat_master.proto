@@ -59,4 +59,7 @@ message RetrieveRequest {
 message RetrieveResponse {
   // masters are the masters the request selects.
   repeated .service.ethercat_master.pb.Master masters = 1;
+  // seq is the number of the last commit that the retrieve reads. The response holds
+  // each action batch with a seq at or below it.
+  uint64 seq = 2;
 }

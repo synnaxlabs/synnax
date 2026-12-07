@@ -42,17 +42,10 @@ import {
   type MessagesOf,
   readsOf,
   sourceKey,
-  uniqueName,
 } from "@/feature/kafka/task/additions";
 import { createDiscoverModal } from "@/feature/kafka/task/Discover";
 import { RecordLabel, TopicLabel } from "@/feature/kafka/task/Labels";
-import {
-  findProblem,
-  type Plan,
-  planAdd,
-  type TopicPick,
-  withFields,
-} from "@/feature/kafka/task/plan";
+import { type Plan, planAdd, type TopicPick } from "@/feature/kafka/task/plan";
 import { lastRecord } from "@/feature/kafka/task/scan";
 import {
   deployReadConfigZ,
@@ -185,9 +178,6 @@ const TopicItem = (props: Tree.ItemRenderProps<string>) => {
   return <Task.Views.TreeGroupItem {...props} label={<TopicLabel name={name} />} />;
 };
 
-const MISSING_DESCRIPTION =
-  "The ICD no longer has this message. Add a message to the record, then remove this one.";
-
 const RecordItem = (props: Tree.ItemRenderProps<string>) => {
   const ctx = PForm.useContext();
   const topic = topicOf(ctx.get(root.config.topics).value, props.itemKey);
@@ -214,7 +204,6 @@ const RecordItem = (props: Tree.ItemRenderProps<string>) => {
         <ICD.MessageMark
           icdKey={icdKey}
           messages={messages.map(({ message }) => message)}
-          missingDescription={() => MISSING_DESCRIPTION}
         />
       )}
       <Task.EnabledCheckbox path={path.disabled} />
@@ -238,7 +227,6 @@ const useMessageProps = (
     // A new index field keeps the channel of the old one.
     indexChannel: bindings.find(({ field }) => field === index)?.channel ?? 0,
     sourceLabel: "Kafka timestamp",
-    missingDescription: MISSING_DESCRIPTION,
   };
 };
 
@@ -511,7 +499,7 @@ const writeAdditions = (
     const prior = messages.get(message.key);
     if (prior == null) return null;
     const placed = ICD.appendFields(to, prior, appended);
-    const now = withFields(prior, placed);
+    const now = ICD.withFields(prior, placed);
     messages.set(message.key, now);
     if (placed.length === appended.length) return addition;
     const bound = (key: icd.FieldKey) =>
@@ -575,7 +563,6 @@ const Records: FC<RecordsProps> = ({
     sourceOf: (r) => r,
     pathOf,
     SourceItem: RecordItem,
-    missingDescription: () => MISSING_DESCRIPTION,
     // Starting reuses the channel that the device stores for the field's pointer,
     // unless a record reads it, disabled ones too. A record that reads one message also
     // reuses the channels of its earlier messages, so a new message format keeps its
@@ -601,7 +588,7 @@ const Records: FC<RecordsProps> = ({
       const all = ctx.get(root.config.topics).value;
       const topic = ctx.get(topicPath(topicOf(all, key))).value.name;
       const rec = ctx.get(pathOf(key)).value;
-      return uniqueName(
+      return ICD.availableName(
         `${topicMessageName(topic, rec.recordKey)} ${rec.messages.length + 1}`,
         held,
       );
@@ -833,7 +820,7 @@ const Records: FC<RecordsProps> = ({
     if (result == null) return;
     const planned = plan(result.topics, result.holders, result.record);
     // The dialog closes only when every Default input spells a default.
-    const problem = findProblem(planned);
+    const problem = ICD.Reuse.findProblem(planned.inputs);
     if (problem != null)
       throw new Error(
         `The default of ${problem.pointer} in ${problem.topic} is invalid: ${problem.message}`,
@@ -1134,6 +1121,11 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   return [config, dev.rack];
 };
 
+const useRedeployTooltip = () => {
+  const topics = PForm.useFieldValue(root.config.topics);
+  return ICD.useRedeployTooltip(topics.flatMap((t) => t.records).map(({ icd }) => icd));
+};
+
 export const Read = Task.wrapForm({
   Properties,
   Form,
@@ -1141,4 +1133,5 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: READ_TYPE,
   onConfigure,
+  useRedeployTooltip,
 });

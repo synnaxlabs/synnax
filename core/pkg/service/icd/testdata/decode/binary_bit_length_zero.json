@@ -1,5 +1,6 @@
 {
   "description": "A field must have at least 1 bit.",
+  "parse_rejects_at": "messages.0.payload.fields.0.bit_length",
   "messages": [
     {
       "name": "frame",

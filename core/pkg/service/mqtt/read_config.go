@@ -11,6 +11,7 @@ package mqtt
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 
 	"github.com/synnaxlabs/alamos"
@@ -128,7 +129,7 @@ func (r readResolver) hash(
 
 // checkReferences checks each enabled entry of cfg against its ICD and its channels,
 // read through snap, as resolve does for a config that lifts nothing. It also checks
-// that each message of the entry with fields binds one.
+// that each message of the entry binds a field.
 func (r readResolver) checkReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -239,9 +240,13 @@ func tagsOf(cfg *ReadConfig) []channel.Key {
 
 // readOf returns the read of e, the plain entry at i of a config.
 func readOf(i int, e PlainReadEntry) read.Read {
-	return read.Read{
+	rd := read.Read{
 		Path:     []string{"entries", strconv.Itoa(i)},
 		ICD:      e.ICD,
 		Messages: e.Messages,
 	}
+	if e.Topic != "" {
+		rd.Name = fmt.Sprintf("topic %q", e.Topic)
+	}
+	return rd
 }
