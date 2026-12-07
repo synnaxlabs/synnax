@@ -14,7 +14,8 @@ import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { binary } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { page, server } from "vitest/browser";
 
 import { OPCUA } from "@/feature/opcua";
 import { createOPCDevice, SERVER_CERTIFICATE } from "@/feature/opcua/testutil";
@@ -64,6 +65,9 @@ const NEXT_DRIVER_CERTIFICATE: OPCUA.Device.CertificateInfo = {
 };
 
 const TEST_CONNECTION = { type: OPCUA.Device.TEST_CONNECTION_COMMAND_TYPE };
+
+const DEPRECATED_POLICY_WARNING =
+  "This policy uses SHA-1, which is not safe. Select a SHA-256 policy if the server supports one.";
 
 const ENDPOINTS: OPCUA.Device.Endpoint[] = [
   {
@@ -233,6 +237,41 @@ describe("OPCUA.Device.useConnectModal", () => {
     await waitFor(() => expect(screen.queryByText("Client certificate")).toBeNull());
   });
 
+  it("should put the validation checkbox on the line of its label", async () => {
+    const { width, height } = server.config.browser.viewport;
+    onTestFinished(async () => await page.viewport(width, height));
+    // The connect dialog is wider than the default viewport.
+    await page.viewport(1200, 1000);
+    await renderModalOpener(OPCUA.Device.useConnectModal, [{}], { client });
+    fireEvent.click(await screen.findByText("Sign"));
+    const label = (
+      await screen.findByText("Validate server certificate")
+    ).getBoundingClientRect();
+    const box = getSwitch("Validate server certificate").getBoundingClientRect();
+    expect(box.left).toBeGreaterThan(label.right);
+    expect(box.top).toBeLessThan(label.bottom);
+    expect(box.bottom).toBeGreaterThan(label.top);
+  });
+
+  it("should put the server certificate note under the certificate control", async () => {
+    const { width, height } = server.config.browser.viewport;
+    onTestFinished(async () => await page.viewport(width, height));
+    await page.viewport(1200, 1000);
+    await renderModalOpener(OPCUA.Device.useConnectModal, [{}], { client });
+    fireEvent.click(await screen.findByText("Sign"));
+    const note = (
+      await screen.findByText("No certificate yet. Connect to get one from the server.")
+    ).getBoundingClientRect();
+    const certificate = getInputItem("Server certificate")
+      .querySelector(".lyra-input-label + *")!
+      .getBoundingClientRect();
+    const policy = getInputItem("Policy")
+      .querySelector(".lyra-input-label + *")!
+      .getBoundingClientRect();
+    expect(note.left).toBe(policy.left);
+    expect(note.top).toBeGreaterThanOrEqual(certificate.bottom);
+  });
+
   it("should save a policy other than None with a security mode", async () => {
     const rack = await createRunningRack(client, "opc");
     const scan = await createScanTask(rack);
@@ -396,7 +435,7 @@ describe("OPCUA.Device.useConnectModal", () => {
     expect(await screen.findByText("Connection refused")).toBeTruthy();
   });
 
-  it("should caution against a deprecated security policy", async () => {
+  it("should warn against a deprecated security policy", async () => {
     const dev = await createOPCDevice(client, {
       properties: {
         connection: {
@@ -409,9 +448,7 @@ describe("OPCUA.Device.useConnectModal", () => {
     await renderModalOpener(OPCUA.Device.useConnectModal, [{ deviceKey: dev.key }], {
       client,
     });
-    expect(
-      await screen.findByText("Use only if the server supports nothing newer."),
-    ).toBeTruthy();
+    expect(await screen.findByText(DEPRECATED_POLICY_WARNING)).toBeTruthy();
   });
 
   it("should show the thumbprint of the Driver certificate of the selected rack", async () => {

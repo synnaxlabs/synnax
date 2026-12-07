@@ -370,7 +370,9 @@ type RetrieveRequest struct {
 	// after starts the icds strictly past this position in their order.
 	After *Cursor `protobuf:"bytes,4,opt,name=after,proto3,oneof" json:"after,omitempty"`
 	// limit is the most icds to return.
-	Limit         *uint32 `protobuf:"varint,5,opt,name=limit,proto3,oneof" json:"limit,omitempty"`
+	Limit *uint32 `protobuf:"varint,5,opt,name=limit,proto3,oneof" json:"limit,omitempty"`
+	// include_uses includes the uses of each record.
+	IncludeUses   bool `protobuf:"varint,6,opt,name=include_uses,json=includeUses,proto3" json:"include_uses,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -438,6 +440,13 @@ func (x *RetrieveRequest) GetLimit() uint32 {
 		return *x.Limit
 	}
 	return 0
+}
+
+func (x *RetrieveRequest) GetIncludeUses() bool {
+	if x != nil {
+		return x.IncludeUses
+	}
+	return false
 }
 
 // RetrieveResponse holds the icds a RetrieveRequest selects.
@@ -519,14 +528,15 @@ const file_core_pkg_api_icd_pb_icd_proto_rawDesc = "" +
 	"\x05field\x18\x01 \x01(\x0e2\x16.api.icd.pb.OrderFieldR\x05field\x12\x1e\n" +
 	"\n" +
 	"descending\x18\x02 \x01(\bR\n" +
-	"descending\"\x84\x02\n" +
+	"descending\"\xa7\x02\n" +
 	"\x0fRetrieveRequest\x120\n" +
 	"\x05where\x18\x01 \x01(\v2\x15.service.icd.pb.WhereH\x00R\x05where\x88\x01\x01\x12\x1f\n" +
 	"\vsearch_term\x18\x02 \x01(\tR\n" +
 	"searchTerm\x12,\n" +
 	"\x05order\x18\x03 \x01(\v2\x11.api.icd.pb.OrderH\x01R\x05order\x88\x01\x01\x12-\n" +
 	"\x05after\x18\x04 \x01(\v2\x12.api.icd.pb.CursorH\x02R\x05after\x88\x01\x01\x12\x19\n" +
-	"\x05limit\x18\x05 \x01(\rH\x03R\x05limit\x88\x01\x01B\b\n" +
+	"\x05limit\x18\x05 \x01(\rH\x03R\x05limit\x88\x01\x01\x12!\n" +
+	"\finclude_uses\x18\x06 \x01(\bR\vincludeUsesB\b\n" +
 	"\x06_whereB\b\n" +
 	"\x06_orderB\b\n" +
 	"\x06_afterB\b\n" +

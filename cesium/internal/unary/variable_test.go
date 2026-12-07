@@ -10,6 +10,8 @@
 package unary_test
 
 import (
+	"context"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/channel"
@@ -184,26 +186,8 @@ var _ = Describe("Variable-length channel", func() {
 					"Should serve reads from cache after commit without scanning length prefixes",
 					func(ctx SpecContext) {
 						subFS := MustSucceed(fs.Sub("flush-on-commit"))
-						idx := MustSucceed(unary.Open(ctx, unary.Config{
-							FS: MustSucceed(subFS.Sub("idx")),
-							Channel: channel.Channel{
-								Key:      GenerateChannelKey(),
-								DataType: telem.TimestampT,
-								IsIndex:  true,
-							},
-						}))
-						defer func() { Expect(idx.Close()).To(Succeed()) }()
 						rec := NewRecorder(MustSucceed(subFS.Sub("data")))
-						data := MustSucceed(unary.Open(ctx, unary.Config{
-							FS: rec,
-							Channel: channel.Channel{
-								Key:      GenerateChannelKey(),
-								DataType: telem.StringT,
-								Index:    idx.Channel().Key,
-							},
-						}))
-						defer func() { Expect(data.Close()).To(Succeed()) }()
-						data.SetIndex(idx.Index())
+						idx, data := openPair(ctx, subFS, rec, 0)
 
 						const sampleCount = 100
 						indexSeries := make([]telem.TimeStamp, sampleCount)
@@ -330,28 +314,8 @@ var _ = Describe("Variable-length channel", func() {
 					"Should populate the cache for both domains across a writer file rollover",
 					func(ctx SpecContext) {
 						subFS := MustSucceed(fs.Sub("rollover-flush"))
-						idx := MustSucceed(unary.Open(ctx, unary.Config{
-							FS: MustSucceed(subFS.Sub("idx")),
-							Channel: channel.Channel{
-								Key:      GenerateChannelKey(),
-								DataType: telem.TimestampT,
-								IsIndex:  true,
-							},
-							FileSize: 40 * telem.Byte,
-						}))
-						defer func() { Expect(idx.Close()).To(Succeed()) }()
 						rec := NewRecorder(MustSucceed(subFS.Sub("data")))
-						data := MustSucceed(unary.Open(ctx, unary.Config{
-							FS: rec,
-							Channel: channel.Channel{
-								Key:      GenerateChannelKey(),
-								DataType: telem.StringT,
-								Index:    idx.Channel().Key,
-							},
-							FileSize: 40 * telem.Byte,
-						}))
-						defer func() { Expect(data.Close()).To(Succeed()) }()
-						data.SetIndex(idx.Index())
+						idx, data := openPair(ctx, subFS, rec, 40*telem.Byte)
 
 						// Seed the index with enough timestamps to back two data
 						// domains.
@@ -411,26 +375,8 @@ var _ = Describe("Variable-length channel", func() {
 					"Should serve reads from cache after a second commit on the same domain without rebuilding",
 					func(ctx SpecContext) {
 						subFS := MustSucceed(fs.Sub("multi-commit-flush"))
-						idx := MustSucceed(unary.Open(ctx, unary.Config{
-							FS: MustSucceed(subFS.Sub("idx")),
-							Channel: channel.Channel{
-								Key:      GenerateChannelKey(),
-								DataType: telem.TimestampT,
-								IsIndex:  true,
-							},
-						}))
-						defer func() { Expect(idx.Close()).To(Succeed()) }()
 						rec := NewRecorder(MustSucceed(subFS.Sub("data")))
-						data := MustSucceed(unary.Open(ctx, unary.Config{
-							FS: rec,
-							Channel: channel.Channel{
-								Key:      GenerateChannelKey(),
-								DataType: telem.StringT,
-								Index:    idx.Channel().Key,
-							},
-						}))
-						defer func() { Expect(data.Close()).To(Succeed()) }()
-						data.SetIndex(idx.Index())
+						idx, data := openPair(ctx, subFS, rec, 0)
 
 						Expect(unary.Write(ctx, idx, 1000*telem.SecondTS,
 							telem.NewSeriesSecondsTSV(1000, 1001, 1002, 1003, 1004),
@@ -474,25 +420,12 @@ var _ = Describe("Variable-length channel", func() {
 					"Should rebuild the cached offset table after the domain grows",
 					func(ctx SpecContext) {
 						subFS := MustSucceed(fs.Sub("cache-refresh"))
-						idx2 := MustSucceed(unary.Open(ctx, unary.Config{
-							FS: MustSucceed(subFS.Sub("idx")),
-							Channel: channel.Channel{
-								Key:      GenerateChannelKey(),
-								DataType: telem.TimestampT,
-								IsIndex:  true,
-							},
-						}))
-						defer func() { Expect(idx2.Close()).To(Succeed()) }()
-						data2 := MustSucceed(unary.Open(ctx, unary.Config{
-							FS: MustSucceed(subFS.Sub("data")),
-							Channel: channel.Channel{
-								Key:      GenerateChannelKey(),
-								DataType: telem.StringT,
-								Index:    idx2.Channel().Key,
-							},
-						}))
-						defer func() { Expect(data2.Close()).To(Succeed()) }()
-						data2.SetIndex(idx2.Index())
+						idx2, data2 := openPair(
+							ctx,
+							subFS,
+							MustSucceed(subFS.Sub("data")),
+							0,
+						)
 
 						// Seed the index across both commits so both resolve against
 						// the same domain.
@@ -584,26 +517,8 @@ var _ = Describe("Variable-length channel", func() {
 					"Should preserve byte offsets, alignment, and cached offsets when a higher-authority writer takes control",
 					func(ctx SpecContext) {
 						subFS := MustSucceed(fs.Sub("handoff-basic"))
-						idx := MustSucceed(unary.Open(ctx, unary.Config{
-							FS: MustSucceed(subFS.Sub("idx")),
-							Channel: channel.Channel{
-								Key:      GenerateChannelKey(),
-								DataType: telem.TimestampT,
-								IsIndex:  true,
-							},
-						}))
-						defer func() { Expect(idx.Close()).To(Succeed()) }()
 						rec := NewRecorder(MustSucceed(subFS.Sub("data")))
-						data := MustSucceed(unary.Open(ctx, unary.Config{
-							FS: rec,
-							Channel: channel.Channel{
-								Key:      GenerateChannelKey(),
-								DataType: telem.StringT,
-								Index:    idx.Channel().Key,
-							},
-						}))
-						defer func() { Expect(data.Close()).To(Succeed()) }()
-						data.SetIndex(idx.Index())
+						idx, data := openPair(ctx, subFS, rec, 0)
 
 						Expect(unary.Write(ctx, idx, 700*telem.SecondTS,
 							telem.NewSeriesSecondsTSV(700, 701, 702, 703, 704),
@@ -663,25 +578,12 @@ var _ = Describe("Variable-length channel", func() {
 					"Should pick up the prior writer's uncommitted bytes when a higher-authority writer takes control",
 					func(ctx SpecContext) {
 						subFS := MustSucceed(fs.Sub("handoff-uncommitted"))
-						idx := MustSucceed(unary.Open(ctx, unary.Config{
-							FS: MustSucceed(subFS.Sub("idx")),
-							Channel: channel.Channel{
-								Key:      GenerateChannelKey(),
-								DataType: telem.TimestampT,
-								IsIndex:  true,
-							},
-						}))
-						defer func() { Expect(idx.Close()).To(Succeed()) }()
-						data := MustSucceed(unary.Open(ctx, unary.Config{
-							FS: MustSucceed(subFS.Sub("data")),
-							Channel: channel.Channel{
-								Key:      GenerateChannelKey(),
-								DataType: telem.StringT,
-								Index:    idx.Channel().Key,
-							},
-						}))
-						defer func() { Expect(data.Close()).To(Succeed()) }()
-						data.SetIndex(idx.Index())
+						idx, data := openPair(
+							ctx,
+							subFS,
+							MustSucceed(subFS.Sub("data")),
+							0,
+						)
 
 						Expect(unary.Write(ctx, idx, 800*telem.SecondTS,
 							telem.NewSeriesSecondsTSV(800, 801, 802, 803),
@@ -722,25 +624,12 @@ var _ = Describe("Variable-length channel", func() {
 					"Should preserve tracker state when control returns to the original writer",
 					func(ctx SpecContext) {
 						subFS := MustSucceed(fs.Sub("handoff-roundtrip"))
-						idx := MustSucceed(unary.Open(ctx, unary.Config{
-							FS: MustSucceed(subFS.Sub("idx")),
-							Channel: channel.Channel{
-								Key:      GenerateChannelKey(),
-								DataType: telem.TimestampT,
-								IsIndex:  true,
-							},
-						}))
-						defer func() { Expect(idx.Close()).To(Succeed()) }()
-						data := MustSucceed(unary.Open(ctx, unary.Config{
-							FS: MustSucceed(subFS.Sub("data")),
-							Channel: channel.Channel{
-								Key:      GenerateChannelKey(),
-								DataType: telem.StringT,
-								Index:    idx.Channel().Key,
-							},
-						}))
-						defer func() { Expect(data.Close()).To(Succeed()) }()
-						data.SetIndex(idx.Index())
+						idx, data := openPair(
+							ctx,
+							subFS,
+							MustSucceed(subFS.Sub("data")),
+							0,
+						)
 
 						Expect(unary.Write(ctx, idx, 900*telem.SecondTS,
 							telem.NewSeriesSecondsTSV(900, 901, 902, 903, 904, 905),
@@ -939,3 +828,34 @@ var _ = Describe("Variable-length channel", func() {
 		})
 	}
 })
+
+// openPair opens a timestamp index in the idx directory of dir and a string channel on
+// it in dataFS, both with the given file size, and closes them when the spec ends.
+func openPair(
+	ctx context.Context,
+	dir xfs.FS,
+	dataFS xfs.FS,
+	fileSize telem.Size,
+) (*unary.DB, *unary.DB) {
+	GinkgoHelper()
+	idx := MustOpen(unary.Open(ctx, unary.Config{
+		FS: MustSucceed(dir.Sub("idx")),
+		Channel: channel.Channel{
+			Key:      GenerateChannelKey(),
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		},
+		FileSize: fileSize,
+	}))
+	data := MustOpen(unary.Open(ctx, unary.Config{
+		FS: dataFS,
+		Channel: channel.Channel{
+			Key:      GenerateChannelKey(),
+			DataType: telem.StringT,
+			Index:    idx.Channel().Key,
+		},
+		FileSize: fileSize,
+	}))
+	data.SetIndex(idx.Index())
+	return idx, data
+}

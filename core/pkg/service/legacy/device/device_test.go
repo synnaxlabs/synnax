@@ -1613,5 +1613,4 @@ func (p checkedProperties) CheckUnreserved() error {
 	return v.Error()
 }
 
-// labelColor is the color of the labels that the specs create.
 var labelColor = servicecolor.Ref{Variant: servicecolor.FixedRef{}}

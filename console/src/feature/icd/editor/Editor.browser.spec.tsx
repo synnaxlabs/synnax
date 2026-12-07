@@ -11,6 +11,7 @@ import { type enumeration, icd, type Synnax } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
+  failRequests,
   spyOnSend,
 } from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
@@ -28,6 +29,7 @@ import {
   client,
   createICD,
   createUsedICD,
+  createWriteTask,
   ENGINE_CSV,
   failTaskLookup,
 } from "@/feature/icd/testutil";
@@ -66,6 +68,7 @@ const renderEditor = async (
   selected: icd.MessageKey[] = [],
   focused?: icd.FieldKey,
   created = false,
+  usesLoaded = true,
 ) => {
   // A task opens from a confirm into the active project.
   const proj = await client.projects.create({ name: uniqueName("project") });
@@ -75,6 +78,8 @@ const renderEditor = async (
   });
   store.dispatch(Session.ICD.setSelected({ key: ic.key, selected, focused }));
   if (created) store.dispatch(Session.ICD.setCreated({ key: ic.key, created }));
+  // Until the editor knows which tasks use the ICD, a remove or a format change asks.
+  if (usesLoaded) await as.icds.retrieve({ key: ic.key, includeUses: true });
   const { panelKey, tabKey } = await createResourceTab(client, icd.resourceID(ic.key));
   await primePanel(wrapper, panelKey);
   const ui = (
@@ -104,6 +109,28 @@ const renderEditor = async (
   };
   const host = async (hosted: boolean) => await act(async () => rerender(tree(hosted)));
   return { store, reopen, host };
+};
+
+/**
+ * Renders the editor for a client whose reads of the tasks that use an ICD fail until
+ * the test finishes. Returns once the editor logged the failed read.
+ */
+const renderWithoutUses = async (ic: icd.ICD): Promise<void> => {
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const failed = new Error("uses lookup failed");
+  const c = createTestClient();
+  failRequests(
+    c,
+    (target, req) =>
+      target === "/icd/retrieve" &&
+      icd.retrieveRequestZ.parse(req).includeUses === true,
+    failed,
+  );
+  await renderEditor(ic, c, [], undefined, false, false);
+  await screen.findByRole("button", { name: "Import" });
+  await waitFor(() =>
+    expect(error).toHaveBeenCalledWith(expect.objectContaining({ cause: failed })),
+  );
 };
 
 const cell = (column: string, row: number): HTMLInputElement =>
@@ -420,6 +447,86 @@ describe("ICD editor", () => {
     await waitFor(() => expect(screen.queryByText("A")).toBeNull());
     expect(screen.queryByText("C")).toBeNull();
     await waitFor(async () => expect(await retrieveNames(ic.key)).toEqual(["B"]));
+  });
+
+  describe("tasks that use the ICD", () => {
+    it("should count them in the header and list them on a click", async () => {
+      const { ic, used } = await createUsedICD();
+      await renderEditor(ic);
+      const count = await screen.findByRole("button", { name: "Used by 1" });
+      await act(async () => {
+        fireEvent.click(count);
+      });
+      const dialog = await screen.findByRole("dialog");
+      await within(dialog).findByText(used.name);
+    });
+
+    it("should count a task that comes to use the ICD while it is open", async () => {
+      const ic = await createICD([createMessage([], "A")]);
+      await renderEditor(ic);
+      await findMessageItem("A");
+      expect(screen.queryByRole("button", { name: /^Used by/ })).toBeNull();
+      await createWriteTask(ic.key, ic.messages[0].key);
+      await screen.findByRole("button", { name: "Used by 1" });
+    });
+
+    it("should ask before it removes a message, and keep it on cancel", async () => {
+      const { ic, used } = await createUsedICD([createMessage([], "A")]);
+      await renderEditor(ic);
+      const a = await findMessageItem("A");
+      fireEvent.click(a);
+      await removeFromContextMenu(a);
+      await screen.findByText("Remove A?");
+      screen.getByText(
+        "A task that uses it shows an error until someone changes the task.",
+      );
+      await screen.findByText(used.name);
+      fireEvent.click(findLastButton("Cancel"));
+      await waitFor(() => expect(screen.queryByText("Remove A?")).toBeNull());
+      expect(await retrieveNames(ic.key)).toEqual(["Command", "A"]);
+    });
+
+    it("should ask before it removes a message while the tasks cannot load", async () => {
+      const ic = await createICD([createMessage([], "A"), createMessage([], "B")]);
+      await renderWithoutUses(ic);
+      const a = await findMessageItem("A");
+      fireEvent.click(a);
+      await removeFromContextMenu(a);
+      await screen.findByText("Remove A?");
+      fireEvent.click(findLastButton("Cancel"));
+      await waitFor(() => expect(screen.queryByText("Remove A?")).toBeNull());
+      expect(await retrieveNames(ic.key)).toEqual(["A", "B"]);
+    });
+
+    it("should ask before it changes a format while the tasks cannot load", async () => {
+      const ic = await createICD([createMessage([], "A")]);
+      await renderWithoutUses(ic);
+      fireEvent.click(await screen.findByRole("button", { name: "JSON" }));
+      await screen.findByText("Change A to JSON?");
+      fireEvent.click(findLastButton("Cancel"));
+      await waitFor(() => expect(screen.queryByText("Change A to JSON?")).toBeNull());
+      expect((await retrieveMessage(ic.key)).payload.format).toBe("binary");
+    });
+
+    it("should remove the messages once the user confirms", async () => {
+      const { ic } = await createUsedICD([
+        createMessage([], "A"),
+        createMessage([], "B"),
+      ]);
+      await renderEditor(ic);
+      fireEvent.click(await findMessageItem("A"));
+      const b = await findMessageItem("B");
+      selectAlso(b);
+      await removeFromContextMenu(b);
+      await screen.findByText("Remove 2 messages?");
+      screen.getByText(
+        "A task that uses one of them shows an error until someone changes the task.",
+      );
+      fireEvent.click(findLastButton("Remove"));
+      await waitFor(async () =>
+        expect(await retrieveNames(ic.key)).toEqual(["Command"]),
+      );
+    });
   });
 
   it("should rename a message in the list from the context menu", async () => {
@@ -845,7 +952,7 @@ describe("ICD editor", () => {
       await renderEditor(ic);
       fireEvent.click(await screen.findByRole("button", { name: "JSON" }));
       await screen.findByText(CONFIRM);
-      screen.getByText("This removes its field. Tasks that bind it lose that channel.");
+      screen.getByText("This removes its field.");
       fireEvent.click(findLastButton("Cancel"));
       await waitFor(() => expect(screen.queryByText(CONFIRM)).toBeNull());
       expect((await retrieveMessage(ic.key)).payload).toMatchObject({
@@ -859,9 +966,7 @@ describe("ICD editor", () => {
       const ic = await createICD([createMessage(fields)]);
       await renderEditor(ic);
       fireEvent.click(await screen.findByRole("button", { name: "JSON" }));
-      await screen.findByText(
-        "This removes its 2 fields. Tasks that bind them lose those channels.",
-      );
+      await screen.findByText("This removes its 2 fields.");
     });
 
     it("should change the format of a message with no fields without asking", async () => {
@@ -874,13 +979,35 @@ describe("ICD editor", () => {
       expect(screen.queryByText(CONFIRM)).toBeNull();
     });
 
-    it("should list the tasks that use the ICD", async () => {
+    it("should list the tasks that use the ICD and say what they show", async () => {
       const engine = createMessage([createBinaryField("Rpm", 0)]);
       const { ic, used } = await createUsedICD([engine]);
       await renderEditor(ic, client, [engine.key]);
       fireEvent.click(await screen.findByRole("button", { name: "JSON" }));
       await screen.findByText(`Tasks that use ${ic.name}`);
       await screen.findByText(used.name);
+      screen.getByText(
+        "This removes its field. A task that uses the message shows an error " +
+          "until someone changes it.",
+      );
+    });
+
+    it("should ask before it changes a message with no fields of an ICD that tasks use", async () => {
+      const engine = createMessage([]);
+      const { ic } = await createUsedICD([engine]);
+      await renderEditor(ic, client, [engine.key]);
+      fireEvent.click(await screen.findByRole("button", { name: "JSON" }));
+      await screen.findByText(CONFIRM);
+      screen.getByText(
+        "A task that uses the message shows an error until someone changes it.",
+      );
+      fireEvent.click(findLastButton("Change format"));
+      await waitFor(async () => {
+        const { messages } = await client.icds.retrieve({ key: ic.key });
+        expect(messages.find(({ key }) => key === engine.key)?.payload.format).toBe(
+          "json",
+        );
+      });
     });
 
     it("should open a task from it, close, and keep the format", async () => {
@@ -917,9 +1044,7 @@ describe("ICD editor", () => {
       );
       await screen.findByLabelText("Name 2");
       fireEvent.click(findLastButton("Change format"));
-      await screen.findByText(
-        "This removes its 2 fields. Tasks that bind them lose those channels.",
-      );
+      await screen.findByText("This removes its 2 fields.");
       expect((await retrieveMessage(ic.key)).payload.format).toBe("binary");
       fireEvent.click(findLastButton("Change format"));
       await waitFor(async () =>

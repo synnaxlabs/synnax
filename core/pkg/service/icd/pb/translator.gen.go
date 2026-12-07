@@ -16,6 +16,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	resourcepb "github.com/synnaxlabs/synnax/pkg/service/resource/pb"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
@@ -462,6 +463,13 @@ func ICDToPB(r icd.ICD) (*ICD, error) {
 			return nil, err
 		}
 	}
+	if r.Uses != nil {
+		vals, err := resourcepb.IDSToPB(r.Uses)
+		if err != nil {
+			return nil, err
+		}
+		pb.Uses = &ResourceIdList{Values: vals}
+	}
 	return pb, nil
 }
 
@@ -491,6 +499,13 @@ func ICDFromPB(pb *ICD) (icd.ICD, error) {
 			return icd.ICD{}, err
 		}
 		r.Framing = &val
+	}
+	if pb.Uses != nil {
+		vals, err := resourcepb.IDSFromPB(pb.Uses.Values)
+		if err != nil {
+			return icd.ICD{}, err
+		}
+		r.Uses = xpb.ListValues(vals)
 	}
 	defaults.FillGroups(&r)
 	return r, nil

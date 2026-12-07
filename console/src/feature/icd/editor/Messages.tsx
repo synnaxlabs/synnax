@@ -17,12 +17,13 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { ICD as PICD } from "@synnaxlabs/pluto";
+import { ICD as PICD, Panel } from "@synnaxlabs/pluto";
 import { type payload, uuid } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import type { ReactElement } from "react";
 import type { z } from "zod";
 
+import { useUses } from "@/feature/icd/editor/useUses";
 import { ContextMenu as PlatformContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { ICD } from "@/platform/icd";
@@ -103,6 +104,11 @@ const Item = (props: List.ItemRenderProps<string>): ReactElement | null => {
   );
 };
 
+const REMOVE_ONE_DESCRIPTION =
+  "A task that uses it shows an error until someone changes the task.";
+const REMOVE_MANY_DESCRIPTION =
+  "A task that uses one of them shows an error until someone changes the task.";
+
 interface ContextMenuProps extends Menu.ContextMenuMenuProps {
   onDuplicate: (keys: string[]) => void;
   onRemove: (keys: string[]) => void;
@@ -150,8 +156,9 @@ export interface MessagesProps {
 /**
  * Lists the messages of the ICD and adds them. Shift selects a range and Cmd toggles a
  * message. The context menu renames a message, and duplicates or removes the selected
- * messages. Each copy follows its message, named "<name> copy". A copy leaves out each
- * edit that the form holds because it fails, so the copy saves.
+ * messages. A remove asks first when tasks use the ICD. Each copy follows its message,
+ * named "<name> copy". A copy leaves out each edit that the form holds because it
+ * fails, so the copy saves.
  */
 export const Messages = ({
   selected,
@@ -160,9 +167,32 @@ export const Messages = ({
   savable,
 }: MessagesProps): ReactElement => {
   const messages = Form.useFieldList(PICD.formPath.messages);
-  const { mode, batch, insert } = Form.useContext();
+  const { mode, get, batch, insert } = Form.useContext();
   const menuProps = Menu.useContextMenu();
-  const handleRemove = (keys: string[]) => onSelect(messages.remove(keys).slice(0, 1));
+  const { key: icdKey } = Panel.useTabResource();
+  const uses = useUses(icdKey);
+  const confirm = ICD.useConfirm();
+  const handleRemove = async (keys: string[]): Promise<void> => {
+    // Uses that did not load can hold tasks, so the remove asks then too.
+    if (uses?.length !== 0) {
+      const name = get<string>(PICD.formPath.messages[keys[0]].name, {
+        optional: true,
+      })?.value;
+      let shown = pluralize("message", keys.length, true);
+      if (keys.length === 1)
+        shown = name == null || name.trim() === "" ? "this message" : name;
+      const confirmed = await confirm({
+        icd: { key: icdKey, name: get<string>(PICD.formPath.name).value },
+        title: `ICD.Remove ${pluralize("message", keys.length)}`,
+        message: `Remove ${shown}?`,
+        description:
+          keys.length === 1 ? REMOVE_ONE_DESCRIPTION : REMOVE_MANY_DESCRIPTION,
+        confirm: { label: "Remove" },
+      });
+      if (confirmed !== true) return;
+    }
+    onSelect(messages.remove(keys).slice(0, 1));
+  };
   const handleDuplicate = (keys: string[]) => {
     const current = savable().messages;
     const taken = new Set(current.map(({ name }) => name));
@@ -184,7 +214,11 @@ export const Messages = ({
       <Menu.ContextMenu
         {...menuProps}
         menu={(p) => (
-          <ContextMenu {...p} onDuplicate={handleDuplicate} onRemove={handleRemove} />
+          <ContextMenu
+            {...p}
+            onDuplicate={handleDuplicate}
+            onRemove={(keys) => void handleRemove(keys)}
+          />
         )}
       >
         <Select.Frame<string, icd.Message>

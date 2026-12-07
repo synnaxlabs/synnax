@@ -8,32 +8,20 @@
 // included in the file licenses/APL.txt.
 
 import { act, renderHook } from "@testing-library/react";
-import type { FC, PropsWithChildren, ReactElement } from "react";
-import { Provider } from "react-redux";
 import { describe, expect, it } from "vitest";
 
 import { Link } from "@/session/link";
-import { createMinimalStore } from "@/testutil";
+import { createMinimalStore, createStoreWrapper } from "@/testutil";
 
 const createStore = () =>
   createMinimalStore({ reducer: { [Link.SLICE_NAME]: Link.reducer } });
-
-const createWrapper = (
-  store: ReturnType<typeof createStore>,
-): FC<PropsWithChildren> => {
-  const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
-    <Provider store={store}>{children}</Provider>
-  );
-  Wrapper.displayName = "Wrapper";
-  return Wrapper;
-};
 
 describe("link selectors", () => {
   describe("useSelectAwaitingProject", () => {
     it("should be false by default", () => {
       const store = createStore();
       const { result } = renderHook(() => Link.useSelectAwaitingProject(), {
-        wrapper: createWrapper(store),
+        wrapper: createStoreWrapper(store),
       });
       expect(result.current).toBe(false);
     });
@@ -41,7 +29,7 @@ describe("link selectors", () => {
     it("should track the project wait across begin and end", () => {
       const store = createStore();
       const { result } = renderHook(() => Link.useSelectAwaitingProject(), {
-        wrapper: createWrapper(store),
+        wrapper: createStoreWrapper(store),
       });
       act(() => {
         store.dispatch(Link.beginProjectWait());

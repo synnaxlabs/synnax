@@ -29,6 +29,7 @@ import {
 import { matches } from "@/app/command/sections";
 import { Command } from "@/feature/command";
 import { CSS } from "@/platform/css";
+import { Empty } from "@/platform/empty";
 import { Modals } from "@/platform/modals";
 import { Page } from "@/platform/page";
 import { Settings } from "@/platform/settings";
@@ -426,9 +427,10 @@ export const Keyboard = (): ReactElement => {
               );
             })}
             {shown.length === 0 && (
-              <Text.Text color={9} className={CSS.BE("keyboard", "empty")}>
-                No shortcuts match
-              </Text.Text>
+              <Empty.Action
+                className={CSS.BE("keyboard", "empty")}
+                message="No shortcuts match"
+              />
             )}
           </Flex.Box>
         </Page.Card>

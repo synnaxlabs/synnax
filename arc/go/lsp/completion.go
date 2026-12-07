@@ -119,7 +119,7 @@ var completions = []completionInfo{
 		Category: categoryType,
 	},
 	{
-		Label:    "string",
+		Label:    parser.LiteralSTR,
 		Detail:   "String type",
 		Doc:      "Immutable UTF-8 string",
 		Kind:     protocol.CompletionItemKindClass,
@@ -143,12 +143,6 @@ var completions = []completionInfo{
 		Detail:   "Boolean false",
 		Kind:     protocol.CompletionItemKindConstant,
 		Category: categoryValue,
-	},
-	{
-		Label:    "timestamp",
-		Detail:   "Timestamp type",
-		Kind:     protocol.CompletionItemKindClass,
-		Category: categoryType,
 	},
 	{
 		Label:    parser.LiteralSERIES,

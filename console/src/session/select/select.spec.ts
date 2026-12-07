@@ -9,12 +9,10 @@
 
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { act, renderHook } from "@testing-library/react";
-import type { PropsWithChildren, ReactElement } from "react";
-import { Provider } from "react-redux";
 import { describe, expect, it } from "vitest";
 
 import { Select } from "@/session/select";
-import { createMinimalStore } from "@/testutil";
+import { createMinimalStore, createStoreWrapper } from "@/testutil";
 
 interface Item {
   key: string;
@@ -53,20 +51,13 @@ const { setTracked, setUntracked, setItem } = testSlice.actions;
 
 const createStore = () => createMinimalStore({ reducer: testSlice.reducer });
 
-const wrapperFor = (store: ReturnType<typeof createStore>) => {
-  const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
-    <Provider store={store}>{children}</Provider>
-  );
-  return Wrapper;
-};
-
 describe("Select.Select.useMemo", () => {
   it("returns a stable reference across a dispatch that does not touch the accessed state", () => {
     const store = createStore();
     const { result } = renderHook(
       () => Select.useMemo((s: TestState) => s.tracked, []),
       {
-        wrapper: wrapperFor(store),
+        wrapper: createStoreWrapper(store),
       },
     );
     const first = result.current;
@@ -81,7 +72,7 @@ describe("Select.Select.useMemo", () => {
     const { result } = renderHook(
       () => Select.useMemo((s: TestState) => s.tracked, []),
       {
-        wrapper: wrapperFor(store),
+        wrapper: createStoreWrapper(store),
       },
     );
     const first = result.current;
@@ -96,7 +87,7 @@ describe("Select.Select.useMemo", () => {
     const store = createStore();
     const { result } = renderHook(
       () => Select.useMemo((s: TestState) => ({ doubled: s.tracked.value * 2 }), []),
-      { wrapper: wrapperFor(store) },
+      { wrapper: createStoreWrapper(store) },
     );
     const first = result.current;
     expect(first).toEqual({ doubled: 2 });
@@ -116,7 +107,7 @@ describe("Select.Select.useMemo", () => {
     const { result } = renderHook(
       () => Select.useMemo((s: TestState) => s.items.a, []),
       {
-        wrapper: wrapperFor(store),
+        wrapper: createStoreWrapper(store),
       },
     );
     const first = result.current;
@@ -135,7 +126,7 @@ describe("Select.Select.useMemo", () => {
     const { result, rerender } = renderHook(
       ({ key }: { key: string }) =>
         Select.useMemo((s: TestState) => s.items[key], [key]),
-      { wrapper: wrapperFor(store), initialProps: { key: "a" } },
+      { wrapper: createStoreWrapper(store), initialProps: { key: "a" } },
     );
     expect(result.current).toEqual({ key: "a", value: 1 });
     rerender({ key: "b" });

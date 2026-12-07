@@ -139,6 +139,13 @@ jobs:
             echo "found=true" >> "$GITHUB_OUTPUT"
           fi
 
+      # A build bot keeps the caches and leftovers of earlier jobs on its disk.
+      - name: Free disk space
+        if:
+          runner.environment == 'self-hosted' && (steps.check.outputs.found != 'true' ||
+          github.ref == 'refs/heads/main')
+        run: integration/scripts/clean_build_caches.sh 25
+
       # Main builds the binary even when it finds the image, to save the Go cache that
       # pull requests and merge groups restore.
       - name: Set up Go
