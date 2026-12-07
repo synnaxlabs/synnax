@@ -60,12 +60,38 @@ var _ = Describe("RangeAliasMigration", func() {
 		}))
 	})
 
-	It("Should drop an owners filter that holds only range aliases", func(
-		ctx SpecContext,
-	) {
-		Expect(migrate(ctx, &statusv2.Where{
-			And: []statusv2.Where{{Owners: []resource.ID{alias}}},
-		})).To(Equal(&statusv2.Where{And: []statusv2.Where{{}}}))
+	none := statusv2.Where{Not: &statusv2.Where{}}
+
+	DescribeTable("Should keep an owners filter of only range aliases matching nothing",
+		func(ctx SpecContext, before, after statusv2.Where) {
+			Expect(migrate(ctx, &before)).To(Equal(&after))
+		},
+		Entry("at the root, beside other fields",
+			statusv2.Where{
+				Owners: []resource.ID{alias},
+				Labels: []uuid.UUID{{1}},
+			},
+			statusv2.Where{Labels: []uuid.UUID{{1}}, And: []statusv2.Where{none}},
+		),
+		Entry("under not",
+			statusv2.Where{Not: &statusv2.Where{Owners: []resource.ID{alias}}},
+			statusv2.Where{Not: &statusv2.Where{And: []statusv2.Where{none}}},
+		),
+		Entry("in one branch of or",
+			statusv2.Where{Or: []statusv2.Where{
+				{Owners: []resource.ID{alias}},
+				{Owners: []resource.ID{task}},
+			}},
+			statusv2.Where{Or: []statusv2.Where{
+				{And: []statusv2.Where{none}},
+				{Owners: []resource.ID{task}},
+			}},
+		),
+	)
+
+	It("Should leave a where with no range alias unchanged", func(ctx SpecContext) {
+		where := &statusv2.Where{Owners: []resource.ID{task}}
+		Expect(migrate(ctx, where)).To(Equal(where))
 	})
 
 	It("Should keep a view with no where", func(ctx SpecContext) {

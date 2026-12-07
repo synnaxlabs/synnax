@@ -23,8 +23,8 @@ import (
 const rangeAliasType resource.Type = "range-alias"
 
 // RangeAliasMigration removes the range aliases from the owners that each stored status
-// view filters by. An owners filter left empty is dropped, so it no longer narrows the
-// view.
+// view filters by. A where whose owners held only range aliases still matches no
+// status.
 var RangeAliasMigration = migrate.NewEntry(
 	"v63_drop_range_alias_view_owners",
 	func(_ context.Context, v View) (View, error) {
@@ -46,10 +46,14 @@ func stripRangeAliasOwners(w *status.Where) {
 	if w.Not != nil {
 		stripRangeAliasOwners(w.Not)
 	}
+	n := len(w.Owners)
 	w.Owners = slices.DeleteFunc(w.Owners, func(id resource.ID) bool {
 		return id.Type == rangeAliasType
 	})
-	if len(w.Owners) == 0 {
+	if n > 0 && len(w.Owners) == 0 {
+		// An empty owners list encodes as an absent one, which matches every status.
+		// The negation of an empty where matches none.
 		w.Owners = nil
+		w.And = append(w.And, status.Where{Not: &status.Where{}})
 	}
 }
