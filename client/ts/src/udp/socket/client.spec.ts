@@ -43,6 +43,24 @@ describe("UDP socket", async () => {
       expect(await client.udp.sockets.retrieve({ key: s.key })).toEqual(s);
     });
 
+    it("should keep the channels that deploys made", async () => {
+      const [index, lat, cmd] = await client.channels.create([
+        { name: uuid.create(), dataType: "timestamp", isIndex: true },
+        { name: uuid.create(), dataType: "float64", virtual: true },
+        { name: uuid.create(), dataType: "float64", virtual: true },
+      ]);
+      const s = await client.udp.sockets.create({
+        ...createNew(),
+        reads: { "entry#message": { index: index.key, channels: { "/lat": lat.key } } },
+        writes: { "target#cmd": { channel: cmd.key } },
+      });
+      const retrieved = await client.udp.sockets.retrieve({ key: s.key });
+      expect(retrieved.reads).toEqual({
+        "entry#message": { index: index.key, channels: { "/lat": lat.key } },
+      });
+      expect(retrieved.writes).toEqual({ "target#cmd": { channel: cmd.key } });
+    });
+
     it("should create several sockets", async () => {
       const sockets = await client.udp.sockets.create([createNew("A"), createNew("B")]);
       expect(sockets.map((s) => s.name)).toEqual(["A", "B"]);

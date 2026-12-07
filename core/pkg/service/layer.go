@@ -1607,6 +1607,7 @@ var typedDevices = []resource.Type{
 	resource.TypeMqttBroker,
 	resource.TypeTCPServer,
 	resource.TypeSerialPort,
+	resource.TypeUDPSocket,
 }
 
 // channelPolicies returns what a heal does with each reference to the channel table:
