@@ -1186,6 +1186,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Sift) {
 		return nil, err
 	}
+	ok(nil, io.NoFailCloserFunc(l.Rack.CopyOutages(rackedDevices...)))
 	if l.File, err = file.OpenService(ctx, file.ServiceConfig{
 		Instrumentation: cfg.Child("file"),
 		DB:              cfg.Distribution.DB,
@@ -1520,6 +1521,25 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		func(ctx context.Context, _ string) { reportLimit(ctx) },
 	)))
 	return l, nil
+}
+
+// rackedDevices are the resource types of the records that a rack's Driver connects
+// to. When the Driver stops reporting, each of them gets the outage of its rack.
+var rackedDevices = []resource.Type{
+	resource.TypeNIChassis,
+	resource.TypeNIDevice,
+	resource.TypeOPCUAServer,
+	resource.TypeModbusServer,
+	resource.TypeLabjackDevice,
+	resource.TypeHTTPServer,
+	resource.TypeEtherCATMaster,
+	resource.TypeEtherCATSlave,
+	resource.TypeMqttBroker,
+	resource.TypeKafkaCluster,
+	resource.TypeSiftEnvironment,
+	resource.TypeTCPServer,
+	resource.TypeUDPSocket,
+	resource.TypeSerialPort,
 }
 
 // movedDevices are the resource types that legacy devices move into when their
