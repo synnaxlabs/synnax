@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/builtin"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
 // MigrationConfig is the configuration for NewMigration.
@@ -36,9 +37,10 @@ var formerNames = map[string][]string{"Driver": {"Host"}}
 
 // NewMigration returns the migration that replaces each internal role stored under a
 // built-in role's name with the built-in role at its fixed key. Every user, rack, and
-// custom policy that held the stored role moves to the fixed one, and the stored role
-// and its internal policies are deleted. The built-in roles and policies must exist at
-// their fixed keys before it runs.
+// custom policy that held the stored role moves to the fixed one, each policy object
+// that names the stored role names the fixed one, and the stored role and its internal
+// policies are deleted. The built-in roles and policies must exist at their fixed keys
+// before it runs.
 //
 // The fixed records hold the shipped values. A stored built-in held shipped values too,
 // because earlier Cores reset them on each start and refused edits to them.
@@ -46,12 +48,13 @@ func NewMigration(cfg MigrationConfig) gorp.Migration {
 	return migrate.New(
 		"v2.builtin_keys",
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+			moves := make(map[role.Key]role.Key)
 			for _, b := range builtin.Roles() {
-				if err := replace(ctx, tx, cfg, b.Role); err != nil {
+				if err := replace(ctx, tx, cfg, b.Role, moves); err != nil {
 					return err
 				}
 			}
-			return nil
+			return renameObjects(ctx, tx, cfg.Policy, moves)
 		},
 	)
 }
@@ -61,6 +64,7 @@ func replace(
 	tx gorp.Tx,
 	cfg MigrationConfig,
 	fixed role.Role,
+	moves map[role.Key]role.Key,
 ) error {
 	var (
 		names  = append([]string{fixed.Name}, formerNames[fixed.Name]...)
@@ -74,6 +78,7 @@ func replace(
 		return err
 	}
 	roles := cfg.Role.NewWriter(tx, true)
+	policies := cfg.Policy.NewWriter(tx, true)
 	for _, r := range stored {
 		if r.Key == fixed.Key {
 			continue
@@ -86,13 +91,55 @@ func replace(
 			Exec(ctx, tx); err != nil {
 			return err
 		}
-		if err := cfg.Policy.NewWriter(tx, true).Delete(
+		if err := policies.Delete(
 			ctx,
 			lo.Map(internal, func(p policy.Policy, _ int) policy.Key { return p.Key })...,
 		); err != nil {
 			return err
 		}
 		if err := roles.Replace(ctx, r.Key, fixed.Key); err != nil {
+			return err
+		}
+		moves[r.Key] = fixed.Key
+	}
+	return nil
+}
+
+// renameObjects points each policy object that names a moved role at the role that it
+// moved to.
+func renameObjects(
+	ctx context.Context,
+	tx gorp.Tx,
+	policies *policy.Service,
+	moves map[role.Key]role.Key,
+) error {
+	if len(moves) == 0 {
+		return nil
+	}
+	ids := make(map[resource.ID]resource.ID, len(moves))
+	for from, to := range moves {
+		ids[role.ResourceID(from)] = role.ResourceID(to)
+	}
+	var all []policy.Policy
+	if err := policies.NewRetrieve().Entries(&all).Exec(ctx, tx); err != nil {
+		return err
+	}
+	w := policies.NewWriter(tx, true)
+	for _, p := range all {
+		objects := make([]resource.ID, len(p.Objects))
+		changed := false
+		for i, o := range p.Objects {
+			to, ok := ids[o]
+			changed = changed || ok
+			objects[i] = lo.Ternary(ok, to, o)
+		}
+		if !changed {
+			continue
+		}
+		if err := w.Apply(ctx, p.Key, policy.NewSetAction(policy.SetPayload{
+			Path:  []string{"objects"},
+			Value: objects,
+		})); err != nil {
 			return err
 		}
 	}

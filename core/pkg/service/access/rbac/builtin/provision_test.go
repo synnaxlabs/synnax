@@ -164,56 +164,81 @@ var _ = Describe("Provision", func() {
 		Expect(provision(ctx)).To(Equal(provision(ctx)))
 	})
 
-	It("Should rename a stored Host role and its policies", func(ctx SpecContext) {
-		first := provision(ctx)
-		var edit policy.Policy
-		Expect(policySvc.NewRetrieve().
-			Where(policy.MatchNames("Driver Edit Access")).
-			Entry(&edit).
-			Exec(ctx, db)).To(Succeed())
-		Expect(gorp.NewUpdate[role.Key, role.Role]().
-			Where(gorp.MatchKeys[role.Key, role.Role](first.DriverKey)).
-			Change(func(_ gorp.Context, r role.Role) role.Role {
-				r.Name = "Host"
-				return r
-			}).Exec(ctx, db)).To(Succeed())
-		Expect(gorp.NewUpdate[policy.Key, policy.Policy]().
-			Where(gorp.MatchKeys[policy.Key, policy.Policy](edit.Key)).
-			Change(func(_ gorp.Context, p policy.Policy) policy.Policy {
-				p.Name = "Host Edit Access"
-				return p
-			}).Exec(ctx, db)).To(Succeed())
-		second := provision(ctx)
-		Expect(second.DriverKey).To(Equal(first.DriverKey))
-		Expect(retrieveRole(ctx, second.DriverKey).Name).To(Equal("Driver"))
-		var renamed policy.Policy
-		Expect(policySvc.NewRetrieve().
-			Where(policy.MatchKeys(edit.Key)).
-			Entry(&renamed).
-			Exec(ctx, db)).To(Succeed())
-		Expect(renamed.Name).To(Equal("Driver Edit Access"))
+	It("Should give each built-in role its fixed key", func(ctx SpecContext) {
+		Expect(provision(ctx)).To(Equal(builtin.ProvisionResult{
+			OwnerKey:    builtin.OwnerKey,
+			EngineerKey: builtin.EngineerKey,
+			OperatorKey: builtin.OperatorKey,
+			DriverKey:   builtin.DriverKey,
+			ViewerKey:   builtin.ViewerKey,
+		}))
+		for _, b := range builtin.Roles() {
+			Expect(retrieveRole(ctx, b.Role.Key)).To(Equal(b.Role))
+			for _, p := range b.Policies {
+				var stored policy.Policy
+				Expect(policySvc.NewRetrieve().
+					Where(policy.MatchKeys(p.Key)).
+					Entry(&stored).
+					Exec(ctx, db)).To(Succeed())
+				Expect(stored).To(Equal(p))
+			}
+		}
 	})
 
-	It("Should restore the actions of a stored built-in policy", func(ctx SpecContext) {
+	It("Should not change an edited built-in role or policy", func(ctx SpecContext) {
+		result := provision(ctx)
+		var edit policy.Policy
+		Expect(policySvc.NewRetrieve().
+			Where(policy.MatchNames("Driver Edit Access")).
+			Entry(&edit).
+			Exec(ctx, db)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := roleSvc.NewWriter(tx, true).Apply(
+				ctx,
+				result.DriverKey,
+				role.NewSetAction(role.SetPayload{
+					Path:  []string{"description"},
+					Value: "edited",
+				}),
+			); err != nil {
+				return err
+			}
+			return policySvc.NewWriter(tx, true).Apply(
+				ctx,
+				edit.Key,
+				policy.NewSetAction(policy.SetPayload{
+					Path:  []string{"actions"},
+					Value: []access.Action{access.ActionRetrieve},
+				}),
+			)
+		})).To(Succeed())
+		provision(ctx)
+		Expect(retrieveRole(ctx, result.DriverKey).Description).To(Equal("edited"))
+		var stored policy.Policy
+		Expect(policySvc.NewRetrieve().
+			Where(policy.MatchKeys(edit.Key)).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		Expect(stored.Actions).To(Equal([]access.Action{access.ActionRetrieve}))
+	})
+
+	It("Should create a missing built-in policy", func(ctx SpecContext) {
 		provision(ctx)
 		var edit policy.Policy
 		Expect(policySvc.NewRetrieve().
 			Where(policy.MatchNames("Driver Edit Access")).
 			Entry(&edit).
 			Exec(ctx, db)).To(Succeed())
-		Expect(gorp.NewUpdate[policy.Key, policy.Policy]().
-			Where(gorp.MatchKeys[policy.Key, policy.Policy](edit.Key)).
-			Change(func(_ gorp.Context, p policy.Policy) policy.Policy {
-				p.Actions = []access.Action{access.ActionRetrieve}
-				return p
-			}).Exec(ctx, db)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return policySvc.NewWriter(tx, true).Delete(ctx, edit.Key)
+		})).To(Succeed())
 		provision(ctx)
-		var restored policy.Policy
+		var stored policy.Policy
 		Expect(policySvc.NewRetrieve().
 			Where(policy.MatchKeys(edit.Key)).
-			Entry(&restored).
+			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
-		Expect(restored).To(Equal(edit))
+		Expect(stored).To(Equal(edit))
 	})
 
 	It("Should leave a custom role named Driver alone", func(ctx SpecContext) {
