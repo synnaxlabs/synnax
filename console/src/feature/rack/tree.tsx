@@ -287,6 +287,15 @@ const TreeItem = Tree.createItem({
           ),
         ]
       : []),
+    ...(FLAGS.typedTCPServers
+      ? [
+          Tree.createSource(
+            client.tcp.servers,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("tcp_server"),
+          ),
+        ]
+      : []),
   ],
   canDrop: (props) =>
     props.moved.every(({ id }) => DROPPABLE_TYPES.has(id.type)) &&
