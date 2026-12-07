@@ -60,8 +60,8 @@ func Route[RQ, RS any](handle func(context.Context, gorp.Tx, RQ) (RS, error)) Ha
 }
 
 // RouteRetrievable returns a Handler that decodes a payload into the request of handle
-// and runs it with what the subject of the batch can retrieve, as
-// bind.WriteRetrievable runs handle on its own route.
+// and runs it with what the subject of the batch can retrieve, as bind.WriteRetrievable
+// runs handle on its own route.
 func RouteRetrievable[RQ, RS any](
 	handle func(context.Context, gorp.Tx, bind.Retrievable, RQ) (RS, error),
 ) Handler {

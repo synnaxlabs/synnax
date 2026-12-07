@@ -494,8 +494,8 @@ func (w Writer) newAnalyzer() *compiler.Analyzer {
 	return w.svc.newAnalyzer(symbols)
 }
 
-// suggesting resolves as its SymbolResolver does and searches as search does, so a
-// "did you mean" hint names only a channel that search finds.
+// suggesting resolves as its SymbolResolver does and searches as search does, so a "did
+// you mean" hint names only a channel that search finds.
 type suggesting struct {
 	arc.SymbolResolver
 	search arc.SymbolResolver

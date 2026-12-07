@@ -27,11 +27,10 @@ import (
 // createChannels creates channels in tx. The channel at each position of unsavedAt is
 // the output of the unsaved calculation at the same position of unsaved, made through
 // calculation.Writer.CreateOutput for a subject with allowed. When retrieveIfExists is
-// true, a channel whose name
-// or key is stored is found as channel.RetrieveIfNameExists finds it, and no
-// calculation is made for it. It returns the stored channels in the order of channels,
-// then the index channels of the new outputs. The error of a failed channel has its
-// position in channels as the first segment of its path.
+// true, a channel whose name or key is stored is found as channel.RetrieveIfNameExists
+// finds it, and no calculation is made for it. It returns the stored channels in the
+// order of channels, then the index channels of the new outputs. The error of a failed
+// channel has its position in channels as the first segment of its path.
 func (s *Service) createChannels(
 	ctx context.Context,
 	tx gorp.Tx,
