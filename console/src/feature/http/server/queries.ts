@@ -68,7 +68,7 @@ const PICKED = {
 
 /** The fields of a server that its connect form edits. An empty key is a new server. */
 export const formSchema = http.server.serverZ.pick(PICKED).extend({
-  rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
+  rack: rack.keyZ.refine((v) => v !== 0, "Driver is required"),
   key: http.server.keyZ.or(z.literal("")),
   status: http.server.statusZ.optional(),
 });
