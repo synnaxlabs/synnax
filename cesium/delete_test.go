@@ -54,15 +54,33 @@ func (f holdRootSyncFS) SyncDir(name string) error {
 
 var _ = Describe("Delete", func() {
 	for fsName, openFS := range FileSystems {
-		Context("FS: "+fsName, Ordered, func() {
+		Context("FS: "+fsName, func() {
+			// Each spec opens its own DB, and Close waits for each removal, so no
+			// removal outlives its spec. A spec checks that a removal ended only after
+			// closeDB. Once a spec arms hold, each removal holds at its root sync until
+			// closeDB.
 			var (
-				db *cesium.DB
-				fs fs.FS
+				db      *cesium.DB
+				fs      holdRootSyncFS
+				hold    *syncHold
+				closeDB func()
 			)
-			BeforeAll(func(ctx SpecContext) {
-				ShouldNotLeakGoroutines()
-				fs = openFS()
-				db = mustOpenDBOnFS(ctx, fs)
+			BeforeEach(func(ctx SpecContext) {
+				hold = &syncHold{
+					held:    make(chan struct{}),
+					release: make(chan struct{}),
+				}
+				fs = holdRootSyncFS{FS: openFS(), h: hold}
+				db = DeferClose(openDBOnFS(ctx, fs))
+				stop := StartRun(db.Run)
+				release := sync.OnceFunc(func() { close(hold.release) })
+				DeferCleanup(release)
+				closeDB = func() {
+					GinkgoHelper()
+					release()
+					stop()
+					Expect(db.Close()).To(Succeed())
+				}
 			})
 			// createAgain creates ch once the delete of its key that an earlier step
 			// started has finished, since a create refuses a key whose delete has not.
@@ -133,7 +151,7 @@ var _ = Describe("Delete", func() {
 					})
 					Describe("Deleting a channel that is being written to", func() {
 						Specify("Unary Channel", func(ctx SpecContext) {
-							createAgain(ctx, uChannel)
+							Expect(db.CreateChannel(ctx, uChannel)).To(Succeed())
 							w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 								Channels: []cesium.ChannelKey{uChannelKey},
 								Clock:    uChannelKey,
@@ -161,7 +179,7 @@ var _ = Describe("Delete", func() {
 						Specify(
 							"Two writers on a unary channel",
 							func(ctx SpecContext) {
-								createAgain(ctx, uChannel)
+								Expect(db.CreateChannel(ctx, uChannel)).To(Succeed())
 								cfg := cesium.WriterConfig{
 									Start:    10 * telem.SecondTS,
 									Channels: []cesium.ChannelKey{uChannelKey},
@@ -190,7 +208,7 @@ var _ = Describe("Delete", func() {
 							}))
 						}
 						Specify("Unary Channel", func(ctx SpecContext) {
-							createAgain(ctx, uChannel)
+							Expect(db.CreateChannel(ctx, uChannel)).To(Succeed())
 							Expect(writeSeries(
 								ctx, db,
 								uChannelKey,
@@ -214,7 +232,7 @@ var _ = Describe("Delete", func() {
 						Specify(
 							"Unary Channel double reader",
 							func(ctx SpecContext) {
-								createAgain(ctx, uChannel)
+								Expect(db.CreateChannel(ctx, uChannel)).To(Succeed())
 								i, i2 := iterate(), iterate()
 								Expect(db.Delete([]cesium.ChannelKey{uChannelKey})).
 									To(Succeed())
@@ -256,6 +274,7 @@ var _ = Describe("Delete", func() {
 								},
 							))).To(Succeed())
 
+							hold.armed.Store(true)
 							By("Deleting the index")
 							Expect(db.Delete([]cesium.ChannelKey{dependent})).
 								To(Succeed())
@@ -275,9 +294,8 @@ var _ = Describe("Delete", func() {
 							Eventually(fs.Exists).
 								WithArguments(channelKeyToPath(dependee)).
 								Should(BeFalse())
-							Eventually(fs.Exists).
-								WithArguments(channelKeyToPath(dependent)).
-								Should(BeFalse())
+							closeDB()
+							Expect(fs.Exists(channelKeyToPath(dependent))).To(BeFalse())
 						},
 					)
 				})
@@ -456,9 +474,6 @@ var _ = Describe("Delete", func() {
 			})
 
 			Describe("Delete Channels", func() {
-				// Each spec opens its own DB, which holds each removal at its root sync
-				// until closeDB. Close waits for each removal, so a spec checks that a
-				// removal ended only after closeDB.
 				var (
 					index1   = GenerateChannelKey()
 					data1    = GenerateChannelKey()
@@ -497,28 +512,10 @@ var _ = Describe("Delete", func() {
 							DataType: telem.TimestampT,
 						},
 					}
-					db      *cesium.DB
-					fs      holdRootSyncFS
-					closeDB func()
 				)
 				BeforeEach(func(ctx SpecContext) {
-					h := &syncHold{
-						held:    make(chan struct{}),
-						release: make(chan struct{}),
-					}
-					fs = holdRootSyncFS{FS: openFS(), h: h}
-					db = DeferClose(openDBOnFS(ctx, fs))
-					stop := StartRun(db.Run)
-					release := sync.OnceFunc(func() { close(h.release) })
-					DeferCleanup(release)
-					closeDB = func() {
-						GinkgoHelper()
-						release()
-						stop()
-						Expect(db.Close()).To(Succeed())
-					}
 					Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
-					h.armed.Store(true)
+					hold.armed.Store(true)
 				})
 				Describe("Happy paths", func() {
 					It("Should be idempotent", func() {
