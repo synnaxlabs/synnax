@@ -331,22 +331,22 @@ var _ = Describe("Service", func() {
 			))
 		})
 
+		// keyedEntry returns the entry of the messages msgs of ic under key, so that a
+		// save meets the same entry.
+		keyedEntry := func(key string, ic icd.ICD, msgs ...icd.Message) map[string]any {
+			e := entry(ic, msgs...)
+			e["key"] = key
+			return e
+		}
+
 		Describe(
 			"After an ICD edit makes a message a CAN FD frame on a device with no "+
 				"CAN FD",
 			func() {
 				var key task.Key
-				// engineEntry returns the entry of the messages msgs of Engine, under
-				// one
-				// key, so that a save meets the same entry.
-				engineEntry := func(msgs ...icd.Message) map[string]any {
-					e := entry(engine, msgs...)
-					e["key"] = "engine"
-					return e
-				}
 				BeforeEach(func(ctx SpecContext) {
 					key = MustSucceed(tasks.Create(ctx, svc.Read, readConfig(
-						classic, engineEntry(speed),
+						classic, keyedEntry("engine", engine, speed),
 					)))
 					makeSpeedFD(ctx)
 				})
@@ -367,7 +367,9 @@ var _ = Describe("Service", func() {
 					"Should accept a save that keeps the problem",
 					func(ctx SpecContext) {
 						MustSucceed2(svc.Read.Edit(ctx, db, key, "", setList(
-							"entries", engineEntry(speed), entry(body, window),
+							"entries",
+							keyedEntry("engine", engine, speed),
+							entry(body, window),
 						)))
 					},
 				)
@@ -376,7 +378,7 @@ var _ = Describe("Service", func() {
 					ctx SpecContext,
 				) {
 					Expect(svc.Read.Edit(ctx, db, key, "", setList(
-						"entries", engineEntry(speed, torque),
+						"entries", keyedEntry("engine", engine, speed, torque),
 					))).Error().To(SatisfyAll(
 						MatchError(validate.ErrValidation),
 						MatchError(ContainSubstring(
@@ -387,6 +389,58 @@ var _ = Describe("Service", func() {
 				})
 			},
 		)
+
+		Describe("After an ICD edit gives two messages one CAN ID", func() {
+			var (
+				key     task.Key
+				gearbox icd.ICD
+				gear    icd.Message
+			)
+			BeforeEach(func(ctx SpecContext) {
+				gear = canMessage("Gear", canID(0x300, false))
+				gearbox = createICD(ctx, "Gearbox", gear)
+				key = MustSucceed(tasks.Create(ctx, svc.Read, readConfig(
+					classic,
+					keyedEntry("engine", engine, speed),
+					keyedEntry("gearbox", gearbox, gear),
+				)))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return icdSvc.NewWriter(tx).
+						Apply(ctx, gearbox.Key, icd.NewSetAction(
+							icd.SetPayload{
+								Path: []string{
+									"messages",
+									gear.Key.String(),
+									"payload",
+									"identifier",
+								},
+								Value: map[string]any{"type": "can", "id": 0x100},
+							},
+						))
+				})).To(Succeed())
+			})
+
+			It("Should accept a save that keeps the problem", func(ctx SpecContext) {
+				MustSucceed2(svc.Read.Edit(ctx, db, key, "", nil))
+			})
+
+			It("Should refuse a save that reads another message of the CAN ID", func(
+				ctx SpecContext,
+			) {
+				Expect(svc.Read.Edit(ctx, db, key, "", setList(
+					"entries",
+					keyedEntry("engine", engine, speed),
+					keyedEntry("gearbox", gearbox, gear),
+					keyedEntry("body", body, door),
+				))).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"entries.2.messages.0.message: message Door of ICD Body matches "+
+							"the same CAN ID 0x100 as message Speed of ICD Engine",
+					)),
+				))
+			})
+		})
 
 		It("Should keep the hash when the framing of the ICD changes", func(
 			ctx SpecContext,

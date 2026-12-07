@@ -43,8 +43,8 @@ type bound struct {
 	icd     icd.ICD
 }
 
-// read checks cfg. A CAN device sends frames on its own, so an entry cannot poll it.
-// A CAN FD message needs a device with CAN FD, and no two messages can match the same
+// read checks cfg. A CAN device sends frames on its own, so an entry cannot poll it. A
+// CAN FD message needs a device with CAN FD, and no two messages can match the same
 // frame. A message with no CAN identifier passes, and readStart refuses it. read goes
 // on past each error that keep, when not nil, keeps.
 func (c checker) read(
