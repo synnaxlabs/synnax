@@ -2152,9 +2152,8 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						),
 					)
 
-					// This spec was added due to a bug in the line plotting mechanics
-					// due to misalignment between actually-related domains. Let's say
-					// you create an index and write a domain to it
+					// A data domain must take the alignment of the index domain that it
+					// aligns with. Write a domain to an index:
 					//
 					// idx [1, 2, 3, 4]
 					//
