@@ -35,14 +35,13 @@ var _ = Describe("CancelOnClose", func() {
 		"Should return the error from next unchanged when end stays open",
 		func(ctx SpecContext) {
 			errNext := errors.New("next failed")
-			_, err := mw.Exec(
+			Expect(mw.Exec(
 				freighter.Context{Context: ctx},
 				func(fCtx freighter.Context) (freighter.Context, error) {
-					Expect(fCtx.Err()).ToNot(HaveOccurred())
-					return fCtx, errNext
+					Expect(fCtx.Err()).To(Succeed())
+					return freighter.Context{}, errNext
 				},
-			)
-			Expect(err).To(Equal(errNext))
+			)).Error().To(MatchError(errNext))
 		},
 	)
 
@@ -61,16 +60,15 @@ var _ = Describe("CancelOnClose", func() {
 	It(
 		"Should cancel the request with cause and return cause when end closes",
 		func(ctx SpecContext) {
-			_, err := mw.Exec(
+			Expect(mw.Exec(
 				freighter.Context{Context: ctx},
 				func(fCtx freighter.Context) (freighter.Context, error) {
 					close(end)
-					<-fCtx.Done()
+					Eventually(fCtx.Done()).Should(BeClosed())
 					Expect(context.Cause(fCtx)).To(MatchError(cause))
-					return fCtx, fCtx.Err()
+					return freighter.Context{}, fCtx.Err()
 				},
-			)
-			Expect(err).To(MatchError(cause))
+			)).Error().To(MatchError(cause))
 		},
 	)
 })
