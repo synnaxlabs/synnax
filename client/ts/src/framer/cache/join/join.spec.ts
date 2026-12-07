@@ -745,6 +745,43 @@ describe("Joins", () => {
         expect(block.fetched).toEqual([]);
         expect(block.coveredEnd).toEqual(RANGE.start);
       });
+
+      it("should send back a waiting join whose read began before the span", () => {
+        const { store, joins } = createJoins();
+        const waits = waitsOf(joins, INDEX, DATA);
+        joins.write(
+          createFrame(
+            [INDEX, createIndex([1, 2], 0n)],
+            [DATA, createData([10, 20], 0n)],
+          ),
+        );
+        joins.write(
+          createFrame(
+            [INDEX, createIndex([5, 6], 4n)],
+            [DATA, createData([50, 60], 4n)],
+          ),
+        );
+        expect(joins.invalidate(INDEX, new TimeRange(at(3), at(5)), true)).toEqual(
+          new Set([INDEX]),
+        );
+        joins.landed(INDEX, waits);
+        expect(keysOf(joins)).toEqual([INDEX, DATA]);
+        expect(store.raw(INDEX, BLOCK).fetched).toEqual([]);
+      });
+
+      it.each([
+        ["its index is joined", INDEX],
+        ["its index waits", DATA],
+      ])("should send back a data member that waits while %s", (_, landed) => {
+        const { joins } = createJoins();
+        joins.landed(INDEX, waitsOf(joins, landed));
+        const waits = waitsOf(joins, DATA);
+        expect(joins.invalidate(DATA, new TimeRange(at(3), at(5)), true)).toEqual(
+          new Set([INDEX]),
+        );
+        joins.landed(INDEX, waits);
+        expect(keysOf(joins)).toContain(DATA);
+      });
     });
   });
 
