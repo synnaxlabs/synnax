@@ -11,7 +11,7 @@ import { EOF } from "@synnaxlabs/freighter";
 import { type breaker, caseconv, DataType, errors, zod } from "@synnaxlabs/x";
 import type z from "zod";
 
-import { NotFoundError } from "@/errors";
+import { InternalError, NotFoundError } from "@/errors";
 import type { framer } from "@/framer";
 import { HardenedStreamer, ObservableStreamer } from "@/framer/hardened";
 import { isOffline } from "@/query/offline";
@@ -135,7 +135,7 @@ export const createStreamer = ({
   const report = (exc: unknown, message: string) => {
     if (NotFoundError.matches(exc)) return;
     if (isOffline(exc)) return;
-    onError(new Error(message, { cause: exc }));
+    onError(new InternalError("notify", { cause: new Error(message, { cause: exc }) }));
   };
   const deliver = async (fn: () => unknown, message: string) => {
     try {

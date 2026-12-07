@@ -10,7 +10,7 @@
 import { type destructor, type record, scheduler, sync, TimeSpan } from "@synnaxlabs/x";
 import { z } from "zod";
 
-import { NotFoundError } from "@/errors";
+import { InternalError, NotFoundError } from "@/errors";
 import type { Cache } from "@/query/cache";
 import { isOffline } from "@/query/offline";
 import { type Retrieves, type Trigger, trigger } from "@/query/query";
@@ -162,7 +162,11 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
       }).catch((exc: unknown) => {
         // The refetch after the next reconnect fetches the uses again.
         if (isOffline(exc)) return;
-        cache.onError(new Error(`failed to refetch ${name} uses`, { cause: exc }));
+        cache.onError(
+          new InternalError("cacheRefresh", {
+            cause: new Error(`failed to refetch ${name} uses`, { cause: exc }),
+          }),
+        );
       });
     }, REFETCH_INTERVAL);
     const onChange = (keys: Set<string> | "all"): void => {

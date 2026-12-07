@@ -73,7 +73,7 @@ import {
   serverComputed,
 } from "@/channel/where.gen";
 import type { Writer } from "@/channel/writer";
-import { NotFoundError, ValidationError } from "@/errors";
+import { InternalError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
 import { group } from "@/group";
 import { query } from "@/query";
@@ -464,7 +464,11 @@ export class Client extends query.Retriever<
         .catch((exc: unknown) => {
           // The next connection fetches the built-in keys again.
           if (query.isOffline(exc)) return;
-          cache.onError(new Error("failed to fetch built-in channels", { cause: exc }));
+          cache.onError(
+            new InternalError("recordLoad", {
+              cause: new Error("failed to fetch built-in channels", { cause: exc }),
+            }),
+          );
         });
     });
     const lines = createLines(() => builtIns);

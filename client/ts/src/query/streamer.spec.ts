@@ -17,6 +17,7 @@ import { framer } from "@/framer";
 import {
   AccessDeniedError,
   DisconnectedError,
+  InternalError,
   MissingCredentialsError,
   NotFoundError,
 } from "@/index";
@@ -246,9 +247,10 @@ describe("openStreamer", () => {
         [{ name: 2 }, expect.any(Error)],
       ]);
       expect(onError).toHaveBeenCalledOnce();
-      expect(onError.mock.calls[0][0].message).toBe(
-        "failed to parse streamer change for test",
-      );
+      const [err] = onError.mock.calls[0];
+      expect(InternalError.matches(err)).toBe(true);
+      expect(err.message).toBe("Failed to show a change");
+      expect(err.cause.message).toBe("failed to parse streamer change for test");
     });
 
     it("fetches the key of an invalid record and keeps the frame's valid records", async () => {
@@ -362,7 +364,16 @@ describe("openStreamer", () => {
 
       await expect.poll(() => listener2.mock.calls.length).toBe(2);
       expect(listener1).toHaveBeenCalledTimes(1);
-      expect(onError.mock.calls.length).toBeGreaterThan(0);
+      expect(onError).toHaveBeenCalledOnce();
+      const [err] = onError.mock.calls[0];
+      expect(InternalError.matches(err)).toBe(true);
+      expect(err.message).toBe("Failed to show a change");
+      expect(err.cause).toEqual(
+        expect.objectContaining({
+          message: "failed to handle streamer change for test",
+          cause: expect.objectContaining({ message: "Listener 1 error" }),
+        }),
+      );
       await closeStreamer();
     });
 
