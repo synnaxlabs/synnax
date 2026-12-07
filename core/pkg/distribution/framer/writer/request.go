@@ -46,7 +46,6 @@ const (
 	ModeStreamOnly
 )
 
-// stream returns true when the mode streams written frames.
 func (m Mode) stream() bool { return m != ModePersistOnly }
 
 // AlwaysIndexPersistOnAutoCommit is the AutoIndexPersistInterval of a writer that syncs
