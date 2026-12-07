@@ -105,9 +105,6 @@ func (db *DB) handoffLog(
 	if _, err := w.log.endStretch(ctx, nil); err != nil {
 		return nil, errors.Mark(err, ErrHandoffRefused)
 	}
-	if err := w.log.dropKept(); err != nil {
-		return nil, errors.Mark(err, ErrHandoffRefused)
-	}
 	if err := w.Close(); err != nil {
 		return nil, errors.Mark(err, ErrHandoffRefused)
 	}

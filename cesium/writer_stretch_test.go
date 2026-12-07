@@ -80,8 +80,7 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 		Expect(w.Close()).To(Succeed())
 	}
 	// alignments returns the alignment of each stored stamp of the clock, and checks
-	// that
-	// each data sample has the alignment of its stamp.
+	// that each data sample has the alignment of its stamp.
 	alignments := func(ctx context.Context) map[telem.TimeStamp]telem.Alignment {
 		GinkgoHelper()
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx, data))
@@ -177,6 +176,21 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 		of := alignments(ctx)
 		expectNew(of, second(11), second(12))
 		Expect(of[second(13)]).To(Equal(of[second(12)].AddSamples(1)))
+	})
+
+	It("Should take a new number for a session that ends its stretch before its "+
+		"first write", func(ctx SpecContext) {
+		session(ctx, second(10), second(11))
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    idx,
+			Start:    second(12),
+		}))
+		Expect(w.EndDomain(ctx, nil)).To(BeFalse())
+		write(ctx, w, second(12))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
+		expectNew(alignments(ctx), second(11), second(12))
 	})
 
 	It("Should take a number in a loop of one-sample sessions at its first two "+
