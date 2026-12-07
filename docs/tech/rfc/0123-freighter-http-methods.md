@@ -72,15 +72,17 @@ URLs get logged (RFC 10008 §4).
 fails on a key that exists. Each create uses Gorp `Exclusive()`
 (`core/pkg/service/ranger/writer.go:53`). API keys, OIDC links, and sessions get a new
 UUID on each create, so they cannot collide. A channel create with
-`retrieve_if_name_exists` returns the existing record. Thus a create that a client
-retries after a lost response gets `409`, unless it sends an `Idempotency-Key` (RFC
-0122). Today `Exclusive()` fails with `sy.validation` (`gorp/create.go:55`), so Phase 6
-makes it wrap `query.ErrUniqueViolation`, which the status function maps to `409` (RFC
-9110 §15.5.10). `PUT /{collection}/{key}` is only for a service that upserts by a client
-key, because `PUT` creates or replaces its target and is idempotent (RFC 9110 §9.3.4).
-Only statuses do this (`status.Writer.Set`). §6 lists each upsert. The `/api/v2` prefix
-lets old and new paths run together for one minor. After that, versions follow the Core
-minor again.
+`retrieve_if_name_exists` returns the existing record. When a client retries a create
+after a lost response, a client-assigned key gets `409`, and a server-assigned key makes
+a second record. The `Idempotency-Key` of RFC 0122 prevents both. `Exclusive()` fails
+with `sy.validation` (`gorp/create.go:55`). Phase 6 adds `errors.Mark` with
+`query.ErrUniqueViolation` to that error. The `/api/v2` status function finds the mark
+with `errors.Is` and answers `409` (RFC 9110 §15.5.10). The codec's `CheapIs` does not
+see marks, so the wire type stays `sy.validation`, and `/api/v1` keeps its `400`.
+`PUT /{collection}/{key}` is only for a service that upserts by a client key, because
+`PUT` creates or replaces its target and is idempotent (RFC 9110 §9.3.4). Only statuses
+do this (`status.Writer.Set`). §6 lists each upsert. The `/api/v2` prefix lets old and
+new paths run together for one minor. After that, versions follow the Core minor again.
 
 ### 2.1 Routes that do not fit
 
