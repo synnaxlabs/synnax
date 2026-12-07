@@ -160,6 +160,43 @@ var _ = Describe("Paths", Ordered, func() {
 		))).To(BeEmpty())
 	})
 
+	Describe("MatchSiblings", func() {
+		It("Should match a channel at the top by its name", func(ctx SpecContext) {
+			Expect(keysAt(ctx, db, channel.MatchSiblings(
+				group.Sibling{Name: nameOf(ctx, root)},
+			))).To(ConsistOf(root))
+		})
+
+		It("Should match a channel in a folder by the folder and its name", func(
+			ctx SpecContext,
+		) {
+			Expect(keysAt(ctx, db, channel.MatchSiblings(
+				group.Sibling{Parent: standKey, Name: nameOf(ctx, top)},
+			))).To(ConsistOf(top))
+		})
+
+		It("Should match a name in another normal form", func(ctx SpecContext) {
+			suffix := UniqueChannelName()
+			var k channel.Key
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				k = create(tx, ctx, "caf\u00e9_"+suffix, nil)
+				return nil
+			})).To(Succeed())
+			Expect(keysAt(ctx, db, channel.MatchSiblings(
+				group.Sibling{Name: "cafe\u0301_" + suffix},
+			))).To(ConsistOf(k))
+		})
+
+		It("Should match no channel of the name in another folder", func(
+			ctx SpecContext,
+		) {
+			Expect(keysAt(ctx, db, channel.MatchSiblings(
+				group.Sibling{Parent: standKey, Name: nameOf(ctx, root)},
+				group.Sibling{Name: nameOf(ctx, top)},
+			))).To(BeEmpty())
+		})
+	})
+
 	It("Should find a channel and a folder that its transaction staged", func(
 		ctx SpecContext,
 	) {

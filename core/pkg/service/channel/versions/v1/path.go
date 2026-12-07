@@ -77,6 +77,60 @@ func (r *Renames) Path(key Key) (string, bool) {
 	return path, ok
 }
 
+// unreadable returns the path of the channel in a folder that name reads, and false
+// when the channel is not in a folder or the upgrade renamed it.
+func (r *Renames) unreadable(name string) (string, bool) {
+	b, ok := r.bound[name]
+	if !ok || b.renamed {
+		return "", false
+	}
+	return r.Path(b.key)
+}
+
+// Unreadable returns each reference of the text of src that reads, by a bare name, a
+// channel in a folder that a PathRename did not rename, because Arc cannot read its
+// path with w.Config. Each is kept, with the path as its new name. When the text does
+// not parse or bind, it returns each bare identifier that holds such a name.
+func (w Rewriter) Unreadable(ctx context.Context, src Source) ([]Reference, error) {
+	// The analysis looks the new name up, so it holds the old name until the end.
+	candidates, spans := w.find(src.Text, func(name string) (string, bool) {
+		_, ok := w.Renames.unreadable(name)
+		return name, ok
+	})
+	if len(candidates) == 0 {
+		return nil, nil
+	}
+	base, parsed, err := w.parse(ctx, src, src.Text, names{renames: w.Renames})
+	if err != nil {
+		return nil, err
+	}
+	refs := candidates
+	if parsed {
+		base.analyze()
+		reads, err := w.readsOf(ctx, src, candidates, spans)
+		if err != nil {
+			return nil, err
+		}
+		refs = nil
+		for i, r := range candidates {
+			if len(reads[i]) == 0 {
+				continue
+			}
+			if r, err = bind(ctx, base, r, reads[i]); err != nil {
+				return nil, err
+			}
+			if r.Bound && r.Binding == symbol.KindChannel {
+				refs = append(refs, r)
+			}
+		}
+	}
+	for i, r := range refs {
+		refs[i].NewName, _ = w.Renames.unreadable(r.Name)
+		refs[i].Kept = true
+	}
+	return refs, nil
+}
+
 // Channels returns the channels that the text of src reads and writes as w.Renames
 // binds its names, each sorted with no repeats: of a program, those of its nodes and
 // functions, and of a graph function, those of its body. It returns none when the text

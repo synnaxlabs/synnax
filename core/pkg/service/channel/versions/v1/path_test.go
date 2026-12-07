@@ -309,4 +309,41 @@ var _ = Describe("Path rename", func() {
 			Expect(w.Bare(res, []v1.Key{3, 2, 1})).To(Equal([]v1.Key{3, 1}))
 		})
 	})
+
+	Describe("Unreadable", func() {
+		w := pathRewriter(
+			map[v1.Key]v1.TextChannel{1: f64("ox"), 2: f64("pt"), 3: f64("top")},
+			map[v1.Key]string{1: "Stand A.ox", 2: "plant.pt"},
+		)
+
+		It("Should keep a name whose path Arc cannot read, with the path as its new "+
+			"name", func(ctx SpecContext) {
+			Expect(MustSucceed(w.Unreadable(ctx, calculation(
+				"return pt + top +\n  ox * 2",
+			)))).To(ConsistOf(SatisfyAll(
+				HaveField("Name", "ox"),
+				HaveField("NewName", "Stand A.ox"),
+				HaveField("Line", 2),
+				HaveField("Column", 2),
+				HaveField("Kept", true),
+			)))
+		})
+
+		It("Should leave out a name that a local holds", func(ctx SpecContext) {
+			Expect(MustSucceed(w.Unreadable(ctx, calculation(
+				"ox := 2.0\nreturn ox * 2",
+			)))).To(BeEmpty())
+		})
+
+		It("Should keep each such name of a text that does not parse", func(
+			ctx SpecContext,
+		) {
+			Expect(MustSucceed(w.Unreadable(ctx, calculation("return ox +")))).
+				To(ConsistOf(SatisfyAll(
+					HaveField("Name", "ox"),
+					HaveField("NewName", "Stand A.ox"),
+					HaveField("Kept", true),
+				)))
+		})
+	})
 })

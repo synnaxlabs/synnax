@@ -37,9 +37,10 @@ import (
 // read any one of them, in no fixed order. When that channel is in a folder, the name
 // becomes its path, read with cfg. The name stays bare when Arc cannot read the path,
 // or when the text cannot take it, and then an Arc adds the channel to its lists, which
-// its compile checks. A warning status reports each name kept bare, and each name read
-// in a folder that channels in other folders also hold. It runs after newRenameReport,
-// so text holds the new names.
+// its compile checks. A warning status reports each name kept bare, except an Arc name
+// whose path Arc cannot read, which the lists of the Arc keep. It also reports each
+// name read in a folder that channels in other folders also hold. It runs after
+// newRenameReport, so text holds the new names.
 func newPathMigration(cfg parser.Config, statuses *status.Service) gorp.Migration {
 	return migrate.New(
 		"v63_channel_paths",
@@ -189,16 +190,21 @@ func (p *pathPass) calculations(
 	}
 	var changed []calculation.Calculation
 	for _, c := range calcs {
-		res, err := rw.Rewrite(
-			ctx,
-			channelv1.Source{Text: c.Expression, Form: channelv1.FormCalculation},
-		)
+		src := channelv1.Source{Text: c.Expression, Form: channelv1.FormCalculation}
+		res, err := rw.Rewrite(ctx, src)
+		if err != nil {
+			return err
+		}
+		// A calculation has no list of channels to keep reading such a channel by.
+		unreadable, err := rw.Unreadable(ctx, src)
 		if err != nil {
 			return err
 		}
 		const noun = "calculated channel"
 		name := names[c.Output]
-		if err = p.reportKept(ctx, w, noun, name, "", res); err != nil {
+		kept := res
+		kept.References = slices.Concat(res.References, unreadable)
+		if err = p.reportKept(ctx, w, noun, name, "", kept); err != nil {
 			return err
 		}
 		read := make(set.Set[channel.Key])
@@ -235,7 +241,9 @@ func (p *pathPass) reportKept(
 			continue
 		}
 		why := "the text does not parse, or its names do not bind"
-		if r.Captured {
+		if _, unreadable := parser.UnreadableHint(r.NewName, p.cfg); unreadable {
+			why = "Arc cannot read a folder name of the path"
+		} else if r.Captured {
 			why = "a symbol that the text declares holds the name there, or the " +
 				"path names a member of an imported module"
 		}

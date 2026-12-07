@@ -154,6 +154,31 @@ var _ = Describe("Path upgrade", func() {
 		Expect(statusDescriptions(ctx, n, kept)).To(BeEmpty())
 	})
 
+	It("Should report a bare name of a calculation that reads a channel in a folder "+
+		"that Arc cannot read", func(ctx SpecContext) {
+		n := testutil.NewNode(ctx)
+		stand := folder("Stand A")
+		stored := storeV062(
+			ctx,
+			n,
+			[]string{"pt", "pt", "doubled"},
+			func(cs []channelv1.Channel) {
+				cs[1].Group = &stand.Key
+				cs[2].Expression = "return pt * 2"
+			},
+			stand,
+		)
+		MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		Expect(expressionOf(ctx, n, stored[2].Key())).To(Equal("return pt * 2"))
+		Expect(statusDescriptions(ctx, n, kept)).To(ConsistOf(
+			`The text of calculated channel "doubled" reads channel "pt" at line 1, ` +
+				`column 8. A bare name now reads only a channel that is not in a ` +
+				`folder, but the upgrade did not write the path "Stand A.pt", because ` +
+				`Arc cannot read a folder name of the path. Edit the text, or rename ` +
+				`a folder of the path, so that the text reads the path.`,
+		))
+	})
+
 	It("Should warn for a name that channels in other folders also hold", func(
 		ctx SpecContext,
 	) {

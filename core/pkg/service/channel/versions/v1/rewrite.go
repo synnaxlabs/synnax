@@ -197,7 +197,7 @@ type Rewriter struct {
 // reference that it could not write as kept. For a PathRename, Rewrite keeps only each
 // captured reference and writes the others.
 func (w Rewriter) Rewrite(ctx context.Context, src Source) (Result, error) {
-	candidates, spans := w.find(src.Text)
+	candidates, spans := w.find(src.Text, w.Renames.Rename)
 	base, parsed, err := w.parse(ctx, src, src.Text, names{renames: w.Renames})
 	if err != nil {
 		return Result{}, err
@@ -265,16 +265,19 @@ func write(text string, refs []Reference, spans []span) string {
 // span is the byte range [start, end) of a reference in a text.
 type span struct{ start, end int }
 
-// find returns each bare identifier of text that holds the old name of a renamed
-// channel, and the span of each.
-func (w Rewriter) find(text string) ([]Reference, []span) {
+// find returns each bare identifier of text whose name rename gives a new name, and the
+// span of each.
+func (w Rewriter) find(
+	text string,
+	rename func(name string) (string, bool),
+) ([]Reference, []span) {
 	var (
 		refs  []Reference
 		spans []span
 	)
 	identity := func(i int) int { return i }
 	identifiers(text, w.Config, identity, func(start, end int, name string) {
-		to, ok := w.Renames.Rename(name)
+		to, ok := rename(name)
 		if !ok {
 			return
 		}
