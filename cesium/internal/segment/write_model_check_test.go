@@ -146,7 +146,7 @@ var _ = Describe("Write model check", func() {
 				sfs := &shortFS{FS: mem, fail: -1}
 				b := MustSucceed(segment.NewBudget(1, 1, goExec))
 				h := MustSucceed(b.Create(sfs, "1.seg"))
-				w := segment.NewWriter(h, c)
+				w := MustSucceed(segment.NewWriter(h, c))
 				// The committed stream and starts are always a prefix of stream and
 				// starts, so the spec keeps only their lengths.
 				var (

@@ -35,7 +35,10 @@ func BenchmarkWrite(b *testing.B) {
 					b.Error(err)
 				}
 			})
-			w := segment.NewWriter(h, cfg)
+			w, err := segment.NewWriter(h, cfg)
+			if err != nil {
+				b.Fatal(err)
+			}
 			data := pattern(size)
 			b.SetBytes(int64(size))
 			b.ReportAllocs()
@@ -61,7 +64,10 @@ func readSegment(b *testing.B, size int) (*segment.Handle, segment.Committed) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	w := segment.NewWriter(h, cfg)
+	w, err := segment.NewWriter(h, cfg)
+	if err != nil {
+		b.Fatal(err)
+	}
 	if err = w.Write(pattern(size)); err != nil {
 		b.Fatal(err)
 	}
