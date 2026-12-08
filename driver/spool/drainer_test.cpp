@@ -319,12 +319,11 @@ TEST_F(DrainerTest, CountsAnOverlapOfSentFramesAsDelivered) {
     }
     this->write_segment(times);
     {
-        const auto [reader, err] = this->spool->open_reader(
-            this->spool->segments().at(0)
+        const auto reader = ASSERT_NIL_P(
+            this->spool->open_reader(this->spool->segments().at(0))
         );
-        ASSERT_NIL(err);
         for (int i = 0; i < 2; i++)
-            ASSERT_NIL(reader->read().second);
+            ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
         reader->mark_sent();
     }
     const auto drainer = this->drainer();
@@ -350,12 +349,11 @@ TEST_F(DrainerTest, CountsAnotherRefusalOfSentFramesAsLost) {
         ASSERT_NIL(writer->close());
     }
     {
-        const auto [reader, err] = this->spool->open_reader(
-            this->spool->segments().at(0)
+        const auto reader = ASSERT_NIL_P(
+            this->spool->open_reader(this->spool->segments().at(0))
         );
-        ASSERT_NIL(err);
         for (int i = 0; i < 2; i++)
-            ASSERT_NIL(reader->read().second);
+            ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
         reader->mark_sent();
     }
     const auto drainer = this->drainer();
