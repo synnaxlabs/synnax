@@ -619,6 +619,24 @@ describe("actions.Controller", () => {
       expect(controller.hasUndo("k")).toBe(false);
     });
 
+    it("keeps a redo entry after the walk drops an undo entry it shares a target with", () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, c: 0 });
+      controller.recordEntry(
+        "k",
+        [{ type: "set", key: "c", value: 1 }],
+        [{ type: "set", key: "c", value: 0 }],
+        ["a", "c"],
+      );
+      recordSet(controller, "k", "a", 1, 0);
+      controller.prepareUndo("k")?.commit();
+      controller.markRemoteTouched("k", ["c"]);
+      expect(controller.prepareUndo("k")).toBeNull();
+      expect(controller.prepareRedo("k")?.actions).toEqual([
+        { type: "set", key: "a", value: 1 },
+      ]);
+    });
+
     it("ignores a remote touch older than the entry", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });

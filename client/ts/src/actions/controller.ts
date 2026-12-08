@@ -49,6 +49,8 @@ export interface StackEntry<Action> {
   ts: TimeStamp;
   /** Tick of the earliest push, used to order the entry against remote touches. */
   tick: number;
+  /** Tick at which the entry last went onto its stack. */
+  placed: number;
   targets: readonly string[];
 }
 
@@ -56,9 +58,16 @@ interface UndoState<Action> {
   undo: StackEntry<Action>[];
   redo: StackEntry<Action>[];
   remoteTouched: Record<string, number>;
+  /** Targets of entries a walk dropped from each stack, at the tick of the drop. */
+  dropped: Record<"undo" | "redo", Record<string, number>>;
 }
 
-const ZERO_UNDO = <A>(): UndoState<A> => ({ undo: [], redo: [], remoteTouched: {} });
+const ZERO_UNDO = <A>(): UndoState<A> => ({
+  undo: [],
+  redo: [],
+  remoteTouched: {},
+  dropped: { undo: {}, redo: {} },
+});
 
 const join = <A>(top: StackEntry<A>, next: StackEntry<A>): StackEntry<A> => ({
   key: top.key,
@@ -67,6 +76,7 @@ const join = <A>(top: StackEntry<A>, next: StackEntry<A>): StackEntry<A> => ({
   kind: next.kind,
   ts: next.ts,
   tick: top.tick,
+  placed: top.placed,
   targets: [...new Set([...top.targets, ...next.targets])],
 });
 
@@ -130,6 +140,7 @@ const gatherOnto = <A>(
       forward: under.forward.slice(below.forward.length),
       inverse: under.inverse.slice(0, under.inverse.length - below.inverse.length),
       tick: tick + 1,
+      placed: tick + 1,
     });
   }
   const gathered = next == null ? since : [...since, next];
@@ -946,13 +957,15 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     if (targets.length === 0) return { rollback: destructor.NOOP };
     const undoableForward = forward.filter(this.params.isUndoable);
     if (undoableForward.length === 0) return { rollback: destructor.NOOP };
+    const tick = ++this.tick;
     const entry: StackEntry<Action> = {
       key: remakeOf ?? id.create(),
       forward: undoableForward,
       inverse,
       kind: kindOverride ?? this.params.kindOf(forward),
       ts: this.params.now(),
-      tick: ++this.tick,
+      tick,
+      placed: tick,
       targets,
     };
     const rollback = this.updateUndo(key, (s) => ({
@@ -968,6 +981,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
             )
           : gatherOnto(s.undo, entry, opened, this.params.stackCap),
       redo: [],
+      dropped: { ...s.dropped, redo: {} },
     }));
     return { rollback, entryKey: this.undos.get(key)?.undo.at(-1)?.key };
   }
@@ -997,7 +1011,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
 
   // Walks the chosen stack from the top, skipping entries whose targets were
   // remote-touched after the entry was pushed. A skipped entry is dropped, so an entry
-  // that shares a target with it is stale too, in this walk and in later ones. Caps the
+  // under it on the same stack that shares a target with it is stale too, in this walk
+  // and in later ones. Caps the
   // walk at STALE_AUTO_ADVANCE_CAP and drops a fully stale tail. On hit, returns the
   // entry's reversal actions (inverse for undo, forward for redo) and a commit that
   // moves the entry to the other stack.
@@ -1015,7 +1030,12 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     for (let i = stack.length - 1; i >= 0; i--) {
       const e = stack[i];
       if (
-        e.targets.some((t) => skipped.has(t) || (state.remoteTouched[t] ?? 0) > e.tick)
+        e.targets.some(
+          (t) =>
+            skipped.has(t) ||
+            (state.remoteTouched[t] ?? 0) > e.tick ||
+            (state.dropped[side][t] ?? 0) > e.placed,
+        )
       ) {
         stale++;
         for (const t of e.targets) skipped.add(t);
@@ -1031,7 +1051,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         this.updateUndo(key, (s) => ({
           ...s,
           [side]: s[side].slice(0, s[side].length - stale),
-          remoteTouched: this.markDropped(s.remoteTouched, dropped),
+          dropped: this.markDropped(s.dropped, side, dropped),
         }));
       }
       return null;
@@ -1054,23 +1074,25 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         this.updateUndo(key, (s) => ({
           ...s,
           [side]: s[side].slice(0, idx),
-          [other]: [...s[other], entry],
-          remoteTouched: this.markDropped(s.remoteTouched, stack.slice(idx + 1)),
+          [other]: [...s[other], { ...entry, placed: ++this.tick }],
+          dropped: this.markDropped(s.dropped, side, stack.slice(idx + 1)),
         })),
     };
   }
 
-  // Marks the targets of dropped entries at a new tick, so each entry left on either
-  // stack that shares a target with them stays stale.
+  // Marks the targets of entries dropped from the side at a new tick, so each entry
+  // left on that side that shares a target with them stays stale. The other side keeps
+  // its entries: each was made on top of the dropped edits, or before them.
   private markDropped(
-    remoteTouched: Record<string, number>,
+    marks: UndoState<Action>["dropped"],
+    side: "undo" | "redo",
     dropped: StackEntry<Action>[],
-  ): Record<string, number> {
-    if (dropped.length === 0) return remoteTouched;
+  ): UndoState<Action>["dropped"] {
+    if (dropped.length === 0) return marks;
     const tick = ++this.tick;
-    const next = { ...remoteTouched };
+    const next = { ...marks[side] };
     for (const e of dropped) for (const t of e.targets) next[t] = tick;
-    return next;
+    return { ...marks, [side]: next };
   }
 
   // Makes the edit on the cached doc and queues its send. Returns false when there is
