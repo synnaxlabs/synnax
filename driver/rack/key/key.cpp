@@ -97,13 +97,14 @@ Renewer::rotate(const synnax::auth::apikey::APIKey &key) {
         if (!rotated) {
             auto [res, err] = this->client->api_keys.rotate();
             if (err.matches(synnax::auth::ERR_INVALID_CREDENTIALS)) {
-                LOG(ERROR) << "[api_key] the API key expired before it was rotated";
+                LOG(ERROR) << "[api_key] the Core no longer accepts the API key";
                 this->set_health(
                     status::Health{
                         .variant = synnax::status::VARIANT_ERROR,
-                        .message = "API key expired",
-                        .description = "The Driver could not rotate its API key "
-                                       "before it expired. " +
+                        .message = "API key not accepted",
+                        .description = "The Core no longer accepts the Driver's API "
+                                       "key. The key expired, was deleted, or was "
+                                       "rotated by another client. " +
                                        LOGIN_HINT,
                     }
                 );

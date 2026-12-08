@@ -59,10 +59,9 @@ struct Saved {
     }
 };
 
-/// @brief returns a client that logs in as a new rack with a key that expires after
-/// lifetime, or never when lifetime is empty.
-std::shared_ptr<synnax::Synnax>
-rack_client(const std::optional<x::telem::TimeSpan> &lifetime) {
+/// @brief returns the token of a new rack's key that expires after lifetime, or never
+/// when lifetime is empty.
+std::string rack_token(const std::optional<x::telem::TimeSpan> &lifetime) {
     const auto admin = new_test_client();
     const auto rack = ASSERT_NIL_P(admin.racks.create("key renewal"));
     auto expires = x::telem::TIME_STAMP_MAX;
@@ -70,9 +69,20 @@ rack_client(const std::optional<x::telem::TimeSpan> &lifetime) {
     const auto created = ASSERT_NIL_P(
         admin.api_keys.create("renewed", synnax::rack::resource_id(rack.key), expires)
     );
+    return created.token;
+}
+
+std::shared_ptr<synnax::Synnax> token_client(const std::string &token) {
     auto cfg = test_client_config();
-    cfg.api_key = created.token;
+    cfg.api_key = token;
     return std::make_shared<synnax::Synnax>(cfg);
+}
+
+/// @brief returns a client that logs in as a new rack with a key that expires after
+/// lifetime, or never when lifetime is empty.
+std::shared_ptr<synnax::Synnax>
+rack_client(const std::optional<x::telem::TimeSpan> &lifetime) {
+    return token_client(rack_token(lifetime));
 }
 
 /// @brief returns the message of the key problem raised on alert, or "" for none.
@@ -173,6 +183,29 @@ TEST(KeyRenewerTest, WarnsWhenItCannotSave) {
         synnax::status::VARIANT_WARNING
     );
     ASSERT_EQ(client->auth->current_session().credential, credential);
+}
+
+/// @brief it should report an error and stop rotating when the Core refuses the key
+/// because another client rotated it.
+TEST(KeyRenewerTest, ReportsRefusedKey) {
+    const auto token = rack_token(2 * x::telem::SECOND);
+    const auto client = token_client(token);
+    ASSERT_NIL(client->auth->authenticate());
+    ASSERT_NIL(token_client(token)->api_keys.rotate().second);
+    Saved saved;
+    const auto alert = std::make_shared<status::Alert>();
+    const Renewer renewer(FAST, client, saved.save(), alert);
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        health_message(alert),
+        std::string("API key not accepted"),
+        std::chrono::seconds(3),
+        std::chrono::milliseconds(20)
+    );
+    ASSERT_EQ(
+        alert->get().value_or(status::Health{}).variant,
+        synnax::status::VARIANT_ERROR
+    );
+    ASSERT_EQ(saved.count(), 0);
 }
 
 /// @brief it should stop without waiting for the key to expire.

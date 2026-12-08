@@ -89,7 +89,7 @@ class Renewer {
     /// Returns nothing when stopped first.
     std::optional<synnax::auth::apikey::APIKey> own_key();
     /// @brief rotates the key, saves the new one, and returns it. Retries until it
-    /// succeeds. Returns nothing when stopped first or when the key has expired.
+    /// succeeds. Returns nothing when stopped first or when the Core refuses the key.
     std::optional<synnax::auth::apikey::APIKey>
     rotate(const synnax::auth::apikey::APIKey &key);
     /// @brief waits the backoff interval after the given number of failures.
