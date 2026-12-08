@@ -276,7 +276,8 @@ TEST(TestCommonWriteTask, ReadWaitsForNextCommandAfterReport) {
 }
 
 /// @brief it should echo the command of a channel that two outputs share to the state
-/// channel of each output, as the data type of each output.
+/// channel of each output, as the data type of each output, and skip only the state of
+/// the output whose data type cannot hold the command.
 TEST(TestCommonWriteTask, SharedCommandChannelEchoesEachState) {
     synnax::channel::Channel precise;
     precise.key = 3;
@@ -303,6 +304,16 @@ TEST(TestCommonWriteTask, SharedCommandChannelEchoesEachState) {
     ASSERT_NIL(sink.write(fr));
     EXPECT_EQ(std::get<double>(sink.chan_state.at(3)), 2.5);
     EXPECT_EQ(std::get<uint8_t>(sink.chan_state.at(5)), 2);
+    x::telem::Frame wide(1, x::telem::Series(300.0));
+    ASSERT_NIL(sink.write(wide));
+    EXPECT_EQ(std::get<double>(sink.chan_state.at(3)), 300.0);
+    EXPECT_EQ(std::get<uint8_t>(sink.chan_state.at(5)), 2);
+    const auto warning = sink.take_warning();
+    EXPECT_EQ(warning.message, "Skipped invalid command");
+    EXPECT_EQ(
+        warning.description,
+        "channel cmd: value 300 of a float64 series is out of range of uint8."
+    );
 }
 
 /// @brief it should stream every command channel but report state only for the outputs

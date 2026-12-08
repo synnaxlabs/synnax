@@ -57,8 +57,8 @@ public:
         synnax::channel::Key command = 0;
         /// @brief the channel the output writes its state to, if it has one.
         std::optional<synnax::channel::Channel> state;
-        /// @brief the data type that the hardware takes. The sink reads each command
-        /// of the output as this type from convert().
+        /// @brief the data type that the hardware takes. The sink reads each command of
+        /// the output as this type from convert().
         x::telem::DataType data_type;
         /// @brief the name of the command channel, which warnings show.
         std::string name;
