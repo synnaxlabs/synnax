@@ -35,7 +35,7 @@ var _ = Describe("Check: the second read of a frame at open", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+			cesium.WithLogFileSize(telem.Size(8*log.DeleteReserve)),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		)
 	}
