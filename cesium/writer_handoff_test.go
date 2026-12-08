@@ -149,22 +149,49 @@ var _ = Describe("Handoff", func() {
 		})
 
 	DescribeTable("Should close a writer and open the next at a handoff that changes",
-		func(ctx SpecContext, cfg func() cesium.WriterConfig) {
-			first := committedFirst(ctx, clock)
-			w := MustSucceed(db.Handoff(ctx, first, cfg()))
+		func(
+			ctx SpecContext,
+			change func(SpecContext) (*cesium.Writer, cesium.WriterConfig),
+		) {
+			first, cfg := change(ctx)
+			w := MustSucceed(db.Handoff(ctx, first, cfg))
 			Expect(w).ToNot(BeIdenticalTo(first))
 			Expect(syncs.Load()).To(BeNumerically(">", 0))
 			Expect(first.Write(ctx, telem.Frame[cesium.ChannelKey]{}, nil)).Error().
 				To(MatchError(cesium.ErrWriterClosed))
 			Expect(w.Close()).To(Succeed())
 		},
-		Entry("its keys", func() cesium.WriterConfig { return next(clock, data) }),
-		Entry("its bound", func() cesium.WriterConfig {
+		Entry("its keys", func(ctx SpecContext) (*cesium.Writer, cesium.WriterConfig) {
+			return committedFirst(ctx, clock), next(clock, data)
+		}),
+		Entry(
+			"its keys to as many others",
+			func(ctx SpecContext) (*cesium.Writer, cesium.WriterConfig) {
+				other := GenerateChannelKey()
+				Expect(db.CreateChannel(ctx, cesium.Channel{
+					Key:      other,
+					Index:    clock,
+					DataType: telem.Int64T,
+				})).To(Succeed())
+				return committedFirst(ctx, clock, data), next(clock, other)
+			},
+		),
+		Entry("its bound", func(ctx SpecContext) (*cesium.Writer, cesium.WriterConfig) {
 			cfg := next(clock)
 			cfg.Bounded = true
-			return cfg
+			return committedFirst(ctx, clock), cfg
 		}),
 	)
+
+	It("Should hand an unstored writer on in place", func(ctx SpecContext) {
+		cfg := config(clock)
+		cfg.Unstored = true
+		first := MustSucceed(db.OpenWriter(ctx, cfg))
+		mustWrite(ctx, first, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(10)))
+		MustSucceed2(first.Commit(ctx, nil))
+		Expect(db.Handoff(ctx, first, cfg)).To(BeIdenticalTo(first))
+		Expect(first.Close()).To(Succeed())
+	})
 
 	It("Should go on after an in-place handoff as a writer that opened at its start",
 		func(ctx SpecContext) {
