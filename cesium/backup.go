@@ -13,13 +13,11 @@ import (
 	"context"
 	"fmt"
 	"path"
-	"slices"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/meta"
-	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
@@ -56,10 +54,9 @@ func MetaFiles(fs xfs.FS) ([]string, error) {
 // database in hex, so the old layout opens fs again and a later restore keeps these
 // files. It then removes the files of each channel whose delete has not finished, so a
 // channel that backup knows comes back with no data. As Open does, it keeps the files
-// of
-// such a channel that a kept channel names as its index. It moves the directory of each
-// channel that backup has no metadata for into the directory orphans in fs, which it
-// creates when needed. It then clears the deletes. Its changes are durable when it
+// of such a channel that a kept channel names as its index. It moves the directory of
+// each channel that backup has no metadata for into the directory orphans in fs, which
+// it creates when needed. It then clears the deletes. Its changes are durable when it
 // returns, and a power loss before then loses no channel. No DB may be open on fs.
 func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
 	if err = undoPointerLog(fs); err != nil {
@@ -159,35 +156,6 @@ func undoPointerLog(fs xfs.FS) error {
 	}
 	heads := lo.Map(r.heads, func(g uint64, _ int) string { return checkpoint.Name(g) })
 	return renameAll(fs, "", heads, suffix)
-}
-
-// identity returns the identity of the database whose heads and logs r lists: that of
-// the newest head that passes its checks, else that of the newest log whose header
-// passes, else 0.
-func (r *recovery) identity() (uint64, error) {
-	for _, g := range slices.Backward(r.heads) {
-		h, _, err := checkpoint.Read(r.fs, g)
-		if err == nil {
-			return h.DB, nil
-		}
-		if !errors.Is(err, checkpoint.ErrIncomplete) &&
-			!errors.Is(err, place.ErrCorrupt) {
-			return 0, err
-		}
-	}
-	b := make([]byte, log.FramesStart)
-	for _, g := range slices.Backward(r.logs) {
-		clear(b)
-		if err := r.reread(g, b, 0); err != nil {
-			return 0, err
-		}
-		if db, ok := log.HeaderDB(b); ok {
-			if _, _, ok = r.header(b, db, g); ok {
-				return db, nil
-			}
-		}
-	}
-	return 0, nil
 }
 
 // renameAll renames each of names, in directory dir of fs, to the name with suffix

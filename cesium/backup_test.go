@@ -425,6 +425,24 @@ var _ = Describe("Meta backup", func() {
 			expectOld(ctx, fs)
 		})
 
+		It("Should rename with identity 0 when no head or log header passes", func(
+			ctx SpecContext,
+		) {
+			writeOld(ctx, fs)
+			files := convert(ctx, fs, rand.NewPCG(1, 2), 10)
+			for _, file := range []string{"0000000000000001.head", "0000000000000001.log"} {
+				f := MustSucceed(fs.Open(file, os.O_RDWR))
+				MustSucceed(f.WriteAt(make([]byte, 8192), 0))
+				Expect(f.Close()).To(Succeed())
+			}
+
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+			expectUndone(fs, lo.Map(files, func(file string, _ int) string {
+				return file + ".0000000000000000.undone"
+			}))
+			expectOld(ctx, fs)
+		})
+
 		It("Should keep the files of an earlier undo", func(ctx SpecContext) {
 			writeOld(ctx, fs)
 			first := undone(convert(ctx, fs, rand.NewPCG(1, 2), 10), rand.NewPCG(1, 2))
