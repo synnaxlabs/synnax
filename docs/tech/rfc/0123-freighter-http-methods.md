@@ -111,7 +111,7 @@ each upsert. The `/api/v2` prefix lets old and new paths run together until §3 
   `GET /arcs:lsp`. A WebSocket opens with a `GET` upgrade on HTTP/1.1 (RFC 6455 §4.1)
   and with an extended `CONNECT` on HTTP/2 and HTTP/3 (RFC 8441 §5, RFC 9220 §3),
   whatever the stream writes. The router binds both on each stream path, and no `HEAD`,
-  so a `HEAD` gets `405` with `Allow: GET` (§2.8).
+  so a `HEAD` gets `405` with `Allow: GET, CONNECT` (§2.8).
 - **`connectivity/check`**: Every client minor sends it to learn the Core version and
   report "incompatible". `POST /api/v1/connectivity/check` stays with no end date,
   beside `GET /connectivity`.
@@ -461,10 +461,11 @@ clients' stream code stay. Only the handshake changes.
   is already open and sent the setting, and opens a new HTTP/1.1 connection otherwise
   (chromestatus 6251293127475200). It retries over HTTP/1.1 only after `RST_STREAM` with
   `HTTP_1_1_REQUIRED`, and fails the WebSocket on any other answer
-  (`http_network_transaction.cc`, `websocket_http2_handshake_stream.cc`). So the stream
-  server answers an extended `CONNECT` it cannot serve with that reset, never with a
-  status. Browsers without RFC 9220 never send a WebSocket over HTTP/3. So the HTTP/1.1
-  WebSocket on TCP stays for every client.
+  (`http_network_transaction.cc`, `websocket_http2_handshake_stream.cc`). A Go handler
+  cannot send that code, so the stream server answers an extended `CONNECT` as it
+  answers an upgrade, and a `415` or `404` fails the WebSocket as on HTTP/1.1. Browsers
+  without RFC 9220 never send a WebSocket over HTTP/3. So the HTTP/1.1 WebSocket on TCP
+  stays for every client.
 
 #### 2.8.2 Limits
 
