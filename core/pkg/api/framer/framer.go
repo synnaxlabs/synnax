@@ -907,9 +907,10 @@ const (
 
 // Write exposes a high-level API for writing segmented telemetry to a Core. The client
 // is expected to send an initial request containing the keys of the channels to write
-// to. The server opens the writer with the given control authorities. A writer that
-// lacks control of a channel opens, and its writes to that channel are not
-// authorized. After sending the initial request, the client is free to send segments.
+// to. The server opens the writer with the given control authorities. Unless
+// ErrOnUnauthorized is set, a writer that lacks control of a channel opens, and its
+// writes to that channel are not authorized. After sending the initial request, the
+// client is free to send segments.
 // The server will persist the segments to disk.
 //
 // If the client cancels the provided context, the server will immediately abort all

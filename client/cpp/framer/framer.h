@@ -439,8 +439,9 @@ public:
     /// For more information, see
     /// https://docs.synnaxlabs.com/reference/client/write-data.
     ///
-    /// @returns an error if the write failed. After an error, every later call
-    /// returns it, and the caller must close the writer.
+    /// @returns an error if the write failed. A write is asynchronous, so a failure
+    /// in the Core surfaces on a later call. After an error, every later call returns
+    /// it, and the caller must close the writer.
     x::errors::Error write(const x::telem::Frame &fr);
 
     /// @brief changes the authority of all channels in the writer to the given
@@ -486,7 +487,8 @@ public:
 
     /// @brief closes the writer and releases any resources associated with it. A
     /// writer MUST be closed after use, or the caller risks leaking resources.
-    /// Every method of a closed writer returns the close error, or WRITER_CLOSED.
+    /// Later calls to write, commit, and set_authority return the close error, or
+    /// WRITER_CLOSED. A second close returns the close error, or nil.
     [[nodiscard]] x::errors::Error close();
 
 private:

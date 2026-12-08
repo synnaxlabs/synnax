@@ -63,9 +63,9 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	AllowDashedNames bool
-	// OnRename is invoked when a rename request targets a symbol the LSP itself cannot
-	// fully relocate by text edits alone (e.g., a channel). When nil, a rename changes
-	// only the source text.
+	// OnRename is invoked after the text edits of each rename, so the caller can rename
+	// the resource that the symbol refers to (e.g., a channel). When nil, a rename
+	// changes only the source text.
 	//
 	// [OPTIONAL]
 	OnRename OnRename
