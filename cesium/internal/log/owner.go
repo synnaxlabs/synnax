@@ -148,8 +148,8 @@ type Config struct {
 	// DeleteReserve is the space at the end of the log file that only deletes,
 	// Restarts, and take-back Seals may use, a whole number of blocks from
 	// MinDeleteReserve to MaxDeleteReserve. Start and Resume refuse a log file smaller
-	// than MinFileSizeAt of it, so a reserve larger than the one a live log was made
-	// with refuses to resume that log.
+	// than MinFileSizeAt of it, so a live log smaller than that does not resume at a
+	// larger reserve.
 	//
 	// [OPTIONAL] Default: DeleteReserve
 	DeleteReserve int64

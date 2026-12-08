@@ -137,8 +137,8 @@ type LayerConfig struct {
 	LogFileSize telem.Size
 	// LogDeleteReserve is the space at the end of each log file of the pointer log
 	// layout that only deletes, Restarts, and take-back Seals may use, a whole number
-	// of 4 KiB blocks from 64 KiB to 1 GiB. A reserve larger than the one a live log
-	// was made with refuses to open that log. Reserves under 1 MiB are for tests.
+	// of 4 KiB blocks from 64 KiB to 1 GiB. A live log smaller than 8 times the
+	// reserve does not open. Reserves under 1 MiB are for tests.
 	//
 	// [OPTIONAL] - Defaults to 1 MiB.
 	LogDeleteReserve telem.Size
