@@ -900,15 +900,17 @@ through the log (`cesium/internal/state/writer.go:398-409`).
   between those two stamps. In the same state step, the claim of the new session moves
   back to the start of the gap, and the gap becomes part of the stretch, as the pause of
   one open session is: a later write into it is refused as an overlap. So two stretches
-  of a clock never cross in time. After a backfill, a live session fails the gap. A
-  close keeps its stretch only when its last stamp is after the one that the clock
-  keeps. A range delete leaves the kept stretch as it is: a session after a delete of
-  the stretch's tail goes on, and its line crosses the deleted span (RFC 0120 §4.4). A
-  reader draws one line through a stretch, so the gap rule keeps a task stop out of a
-  line, and a loop at a steady rate stays in one. The state owner keeps the last number,
-  the next index, and the last two stamps of each clock in memory only, so after a
-  restart each clock takes a new number at its next session. A `client.write` loop takes
-  a number at its first two calls only.
+  of a clock never cross in time. A gap that breaks a stretch is never a step: a stretch
+  that a break starts has no step until its second stamp, so a one-stamp session after
+  it takes a new number. After a backfill, a live session fails the gap. A close keeps
+  its stretch only when its last stamp is after the one that the clock keeps. A range
+  delete leaves the kept stretch as it is: a session after a delete of the stretch's
+  tail goes on, and its line crosses the deleted span (RFC 0120 §4.4). A reader draws
+  one line through a stretch, so the gap rule keeps a task stop out of a line, and a
+  loop at a steady rate stays in one. The state owner keeps the last number, the next
+  index, and the last two stamps of each clock in memory only, so after a restart each
+  clock takes a new number at its next session. A `client.write` loop takes a number at
+  its first two calls only.
 - **Data follows its clock**: The channels of a clock write take the alignment of the
   clock, and data written against stored stamps takes the alignment of the stamp at its
   start. Each pointer stores the alignment of its first sample, so a live stream and
