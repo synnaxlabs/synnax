@@ -181,6 +181,9 @@ public:
     /// sync_interval() when no frames come, so the last frames reach the disk in time.
     x::errors::Error sync_if_due();
 
+    /// @brief syncs the segment now.
+    x::errors::Error sync();
+
     /// @returns the longest time between a write and the sync after it,
     /// Config::sync_interval.
     [[nodiscard]] x::telem::TimeSpan sync_interval() const;

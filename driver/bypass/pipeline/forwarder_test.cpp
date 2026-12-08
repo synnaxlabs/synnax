@@ -1482,4 +1482,149 @@ TEST_F(ForwarderSpoolTest, CountsFramesItCannotSpool) {
     ASSERT_EQ(forwarder.dropped().unspooled, 3);
     ASSERT_EQ(forwarder.dropped().total(), 3);
 }
+
+/// @brief it should spool only the frames that its filter keeps.
+TEST_F(ForwarderSpoolTest, SpoolsOnlyWhatItsFilterKeeps) {
+    const auto server = factory({freighter::UNREACHABLE});
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .open_segment = this->open_segment(),
+         .filter = [](const x::telem::Frame &fr) {
+             if (fr.at<float>(1, 0) == 1) return x::telem::Frame();
+             return fr.shallow_copy();
+         }}
+    );
+    ASSERT_NIL(forwarder.opened());
+    for (int i = 0; i < 3; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(this->spooled(), (std::vector<float>{0, 2}));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should start a new segment after the spool refuses a frame, so it spools
+/// the frames after it.
+TEST_F(ForwarderSpoolTest, StartsANewSegmentAfterARefusedFrame) {
+    this->spool = nullptr;
+    this->spool = ASSERT_NIL_P(
+        spool::Spool::open({.dir = this->dir, .max_payload = 64})
+    );
+    const auto server = factory({freighter::UNREACHABLE});
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .open_segment = this->open_segment()}
+    );
+    ASSERT_NIL(forwarder.opened());
+    ASSERT_NIL(forwarder.write(frame(0)));
+    x::telem::Frame large;
+    large.emplace(1, x::telem::Series(std::vector<float>(100, 1)));
+    ASSERT_NIL(forwarder.write(large));
+    ASSERT_NIL(forwarder.write(frame(2)));
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(this->spooled(), (std::vector<float>{0, 2}));
+    ASSERT_EQ(this->spool->segments().size(), 2);
+    ASSERT_EQ(forwarder.dropped().unspooled, 1);
+}
+
+/// @brief it should keep its queue for the Core while another writer holds its
+/// control subject.
+TEST_F(ForwarderSpoolTest, KeepsItsQueueWhileTheSubjectIsTaken) {
+    const auto server = factory({x::errors::SUBJECT_TAKEN});
+    std::promise<void> gate;
+    server->open_gate = gate.get_future().share();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::MILLISECOND},
+         .open_segment = this->open_segment()}
+    );
+    for (int i = 0; i < 3; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    gate.set_value();
+    ASSERT_EVENTUALLY_EQ(server->writes->size(), 3);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should open the next writer with an authority change that it took from
+/// the queue during a spooled backoff, and report that open.
+TEST_F(ForwarderSpoolTest, OpensWithTheAuthoritiesOfASpooledBackoff) {
+    const auto server = factory({freighter::UNREACHABLE});
+    std::promise<void> gate;
+    server->open_gate = gate.get_future().share();
+    std::atomic<size_t> opens = 0;
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.on_open = [&] { opens++; },
+         .breaker = {.base_interval = x::telem::MILLISECOND},
+         .open_segment = this->open_segment()}
+    );
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_NIL(forwarder.set_authority({.keys = {1}, .authorities = {100}}));
+    gate.set_value();
+    ASSERT_EVENTUALLY_EQ(opens.load(), 1);
+    ASSERT_EQ(server->writer_opens.load(), 2);
+    ASSERT_EQ(server->config.authorities, (std::vector<x::control::Authority>{100}));
+    ASSERT_TRUE(server->authority_changes->empty());
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(this->spooled(), (std::vector<float>{0}));
+}
+
+/// @brief it should sync its segment before each reopen, also when no sync is due.
+TEST_F(ForwarderSpoolTest, SyncsItsSegmentBeforeEachReopen) {
+    const auto syncs = std::make_shared<std::atomic<size_t>>(0);
+    this->spool = nullptr;
+    this->spool = ASSERT_NIL_P(
+        spool::Spool::open({
+            .dir = this->dir,
+            .sync_interval = x::telem::HOUR,
+            .on_sync = [syncs](const x::errors::Error &err) {
+                ++*syncs;
+                return err;
+            },
+        })
+    );
+    const auto server = factory(
+        std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)
+    );
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = 20 * x::telem::MILLISECOND},
+         .open_segment = this->open_segment()}
+    );
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_GE(syncs->load(), 1);
+    const auto before = syncs->load();
+    ASSERT_NIL(forwarder.write(frame(1)));
+    ASSERT_EVENTUALLY_GE(syncs->load(), before + 1);
+    ASSERT_NIL(forwarder.close());
+}
+
+/// @brief it should spool what is left of its queue once the drain timeout passes
+/// while the Core is reachable.
+TEST_F(ForwarderSpoolTest, SpoolsWhatIsLeftAtTheDrainTimeout) {
+    const auto server = std::make_shared<SlowFactory>(std::chrono::milliseconds(20));
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.drain_timeout = 100 * x::telem::MILLISECOND,
+         .open_segment = this->open_segment()}
+    );
+    constexpr size_t frames = 100;
+    for (size_t i = 0; i < frames; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    ASSERT_NIL(forwarder.close());
+    const auto spooled = this->spooled();
+    ASSERT_FALSE(spooled.empty());
+    ASSERT_EQ(server->written.load() + spooled.size(), frames);
+    ASSERT_EQ(spooled.back(), static_cast<float>(frames - 1));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
 }
