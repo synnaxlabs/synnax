@@ -26,16 +26,16 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.hold(1800);
 
     await capture.clickButton(session, "Register user");
-    const name = page.getByPlaceholder("Richard Feynman").first();
+    const name = page.getByPlaceholder("Full name").first();
     await session.waitFor(name);
     await session.hold(600);
     await session.zoom(page.locator(capture.MODAL).first());
 
     await session.click(name);
     await session.type("Grace Hopper");
-    await session.click(page.getByPlaceholder("username").first());
+    await session.click(page.getByLabel(/^Username/).first());
     await session.type("grace");
-    await session.click(page.getByPlaceholder("password").first());
+    await session.click(page.getByLabel(/^Password/).first());
     await session.type("flow-rate-9");
     await session.hold(400);
 

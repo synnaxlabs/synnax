@@ -155,6 +155,7 @@ export class Client extends query.Retriever<
     this.owners = owners;
     cache.listen({
       channel: SET_CHANNEL_NAME,
+      records: store.name,
       schema: statusZ(),
       onChange: (written) =>
         written.forEach((status) =>

@@ -111,54 +111,52 @@ describe("useConnectModal", () => {
   it("should reveal the token field for bearer auth", async () => {
     await renderConnectModal();
     clickButton("Bearer token");
-    await screen.findByPlaceholderText(/eyJhbGciOi/);
+    await screen.findByLabelText(/^Token/);
     clickButton("None");
-    await waitFor(() => expect(screen.queryByPlaceholderText(/eyJhbGciOi/)).toBeNull());
+    await waitFor(() => expect(screen.queryByLabelText(/^Token/)).toBeNull());
   });
 
   it("should switch API key auth between header and query parameter delivery", async () => {
     await renderConnectModal();
     clickButton("API key");
-    await screen.findByPlaceholderText("X-API-Key");
-    expect(screen.getByPlaceholderText(/sk_live/)).toBeTruthy();
+    await screen.findByLabelText(/^Header( \*)?$/);
+    expect(screen.getByLabelText(/^Key( \*)?$/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Query parameter" }));
-    await screen.findByPlaceholderText("key");
-    expect(screen.queryByPlaceholderText("X-API-Key")).toBeNull();
+    await screen.findByLabelText(/^Parameter/);
+    expect(screen.queryByLabelText(/^Header( \*)?$/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Header" }));
-    await screen.findByPlaceholderText("X-API-Key");
+    await screen.findByLabelText(/^Header( \*)?$/);
   });
 
   it("should reveal username and password fields for basic auth", async () => {
     await renderConnectModal();
     clickButton("Basic");
-    await screen.findByPlaceholderText("user@example.com");
+    await screen.findByLabelText(/^Username/);
     expect(screen.getByText("Password")).toBeTruthy();
   });
 
   it("should reveal the body field for a POST health check", async () => {
     await renderConnectModal();
     clickTab("Health check");
-    expect(screen.queryByPlaceholderText('{"check": "ping"}')).toBeNull();
+    expect(screen.queryByLabelText(/^Body/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "POST" }));
-    await screen.findByPlaceholderText('{"check": "ping"}');
+    await screen.findByLabelText(/^Body/);
     fireEvent.click(screen.getByRole("button", { name: "GET" }));
-    await waitFor(() =>
-      expect(screen.queryByPlaceholderText('{"check": "ping"}')).toBeNull(),
-    );
+    await waitFor(() => expect(screen.queryByLabelText(/^Body/)).toBeNull());
   });
 
   it("should reveal typed expected-value inputs when response validation is enabled", async () => {
     await renderConnectModal();
     clickTab("Health check");
     fireEvent.click(getSwitchInput("Validate body"));
-    await screen.findByPlaceholderText("/status");
-    await screen.findByPlaceholderText("ok");
+    await screen.findByLabelText(/^JSON pointer/);
+    const text = await screen.findByLabelText(/^Expected value/);
     fireEvent.click(screen.getByRole("button", { name: "Number" }));
-    await waitFor(() => expect(screen.queryByPlaceholderText("ok")).toBeNull());
+    await waitFor(() => expect(text.isConnected).toBe(false));
     fireEvent.click(screen.getByRole("button", { name: "Boolean" }));
     await waitFor(() => expect(getSwitchInput("Expected value")).toBeTruthy());
     fireEvent.click(getSwitchInput("Validate body"));
-    await waitFor(() => expect(screen.queryByPlaceholderText("/status")).toBeNull());
+    await waitFor(() => expect(screen.queryByLabelText(/^JSON pointer/)).toBeNull());
   });
 
   it("should open the tab with the field that failed validation", async () => {
@@ -166,7 +164,7 @@ describe("useConnectModal", () => {
     await renderModalOpener(HTTP.Device.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    fireEvent.change(screen.getByPlaceholderText("www.example.com"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "localhost:8080" },
     });
     clickButton("API key");
@@ -181,12 +179,12 @@ describe("useConnectModal", () => {
     await renderModalOpener(HTTP.Device.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    fireEvent.change(screen.getByPlaceholderText("www.example.com"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "localhost:8080" },
     });
     clickTab("Health check");
     fireEvent.click(getSwitchInput("Validate body"));
-    fireEvent.change(await screen.findByPlaceholderText("/status"), {
+    fireEvent.change(await screen.findByLabelText(/^JSON pointer/), {
       target: { value: "status" },
     });
     // The error on the health check comes before the errors on the open tab.
@@ -207,12 +205,12 @@ describe("useConnectModal", () => {
     await renderModalOpener(HTTP.Device.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    fireEvent.change(screen.getByPlaceholderText("www.example.com"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "localhost:8080" },
     });
     clickTab("Health check");
     fireEvent.click(getSwitchInput("Validate body"));
-    await screen.findByPlaceholderText("/status");
+    await screen.findByLabelText(/^JSON pointer/);
     pressSubmit();
     expect(await screen.findByText("JSON pointer is required")).toBeTruthy();
   });
@@ -248,14 +246,14 @@ describe("useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(screen.getByPlaceholderText("www.example.com"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "localhost:8080" },
     });
     clickTab("Health check");
     clickButton("Add header");
     clickButton("Add header");
-    const names = screen.getAllByPlaceholderText("Content-Type");
-    const values = screen.getAllByPlaceholderText("application/json");
+    const names = screen.getAllByPlaceholderText("Key");
+    const values = screen.getAllByPlaceholderText("Value");
     fireEvent.change(names[0], { target: { value: "X-Key" } });
     fireEvent.change(values[1], { target: { value: "abc" } });
     expect(values[0].getAttribute("aria-invalid")).toBeNull();
@@ -293,7 +291,7 @@ describe("useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(screen.getByPlaceholderText("www.example.com"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "localhost:8080" },
     });
     const { answered } = await answerNextCommand(client, scan);
@@ -316,7 +314,7 @@ describe("useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(screen.getByPlaceholderText("www.example.com"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "localhost:8080" },
     });
     const { answered } = await answerNextCommand(client, scan);
@@ -340,7 +338,7 @@ describe("useConnectModal", () => {
       client,
       analytics,
     });
-    fireEvent.change(screen.getByPlaceholderText("www.example.com"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "localhost:8080" },
     });
     const { answered } = await answerNextCommand(client, scan);
@@ -384,7 +382,7 @@ describe("useConnectModal", () => {
     await renderModalOpener(HTTP.Device.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    fireEvent.change(screen.getByPlaceholderText("www.example.com"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "localhost:8080" },
     });
     const { answered } = await answerNextCommand(client, scan, {

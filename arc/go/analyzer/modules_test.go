@@ -144,11 +144,27 @@ var _ = Describe("Modules", func() {
 			),
 		)
 
-		It("Should give no fix for an export in a module", func(bCtx SpecContext) {
-			ctx := analyze(bCtx, "export sequence { stage s {} }", true)
-			Expect(*ctx.Diagnostics).To(HaveLen(1))
-			Expect((*ctx.Diagnostics)[0].Fixes).To(BeEmpty())
-		})
+		DescribeTable(
+			"Should give a fix that removes export from a declaration with no name",
+			func(bCtx SpecContext, source, fixed string) {
+				ctx := analyze(bCtx, source, true)
+				Expect(*ctx.Diagnostics).To(HaveLen(1))
+				Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.UnnamedExport.Code))
+				fixes := (*ctx.Diagnostics)[0].Fixes
+				Expect(fixes).To(HaveLen(1))
+				Expect(fixes[0].Title).To(Equal("Remove export"))
+				result := testutil.ApplyFix(source, fixes[0])
+				Expect(result).To(Equal(fixed))
+				after := analyze(bCtx, result, true)
+				Expect(after.Diagnostics.Ok()).To(BeTrue(), after.Diagnostics.String())
+			},
+			Entry(
+				"sequence",
+				"export sequence { stage s {} }",
+				"sequence { stage s {} }",
+			),
+			Entry("stage", "export stage {}", "stage {}"),
+		)
 
 		It("Should reject an unnamed exported declaration", func(bCtx SpecContext) {
 			ctx := analyze(bCtx, "export sequence { stage s {} }", true)

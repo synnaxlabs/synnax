@@ -85,7 +85,10 @@ var _ = Describe(
 					Name:       "txitem",
 					References: []gorp.Reference[int32, txItem]{labels},
 				}))
-				const n = 50_000
+				// Four times the room that an index keeps for staged changes between
+				// transactions. Each structure that would pin these keys alone holds
+				// more than the 16 KiB limit below.
+				const n = 4096
 				entries := make([]txItem, n)
 				keys := make([]int32, n)
 				for i := range n {
@@ -121,7 +124,7 @@ var _ = Describe(
 					})).To(Succeed())
 				}
 				after := inUseFrom("gorp/internal/index.")
-				Expect(after - before).To(BeNumerically("<", 64<<10))
+				Expect(after - before).To(BeNumerically("<", 16<<10))
 			},
 		)
 	},

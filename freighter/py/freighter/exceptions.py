@@ -32,6 +32,12 @@ class Unreachable(Error):
         return self.message
 
 
+class NoTLS(Unreachable):
+    """Raised when a client that uses TLS reaches a target that does not."""
+
+    TYPE = _FREIGHTER_EXCEPTION_TYPE + "no_tls"
+
+
 class Timeout(Error):
     """Raised when a target sends no response within the timeout. The target may still
     run the request, so a retry is not safe.
@@ -69,6 +75,8 @@ class EOF(Error):
 
 
 def _freighter_encode(exc: Exception) -> ExceptionPayload | None:
+    if isinstance(exc, NoTLS):
+        return ExceptionPayload(type=NoTLS.TYPE, data=exc.message)
     if isinstance(exc, Unreachable):
         return ExceptionPayload(type=Unreachable.TYPE, data=exc.message)
     if isinstance(exc, Timeout):
@@ -85,6 +93,8 @@ def _freighter_encode(exc: Exception) -> ExceptionPayload | None:
 def _freighter_decode(exc: ExceptionPayload) -> Exception | None:
     if exc.type == Unreachable.TYPE:
         return Unreachable(message=exc.data) if exc.data is not None else Unreachable()
+    if exc.type == NoTLS.TYPE:
+        return NoTLS(message=exc.data) if exc.data is not None else NoTLS()
     if exc.type == Timeout.TYPE:
         return Timeout(exc.data) if exc.data is not None else Timeout()
     if exc.type == Interrupted.TYPE:

@@ -102,6 +102,7 @@ jobs:
   # edit to this file or the change map selects. spec_only is true when the change
   # touches only unit tests.
   changes:
+    name: Changes
     # paths-filter lists the changed files of a pull request through the API.
     permissions:
       contents: read
@@ -220,6 +221,7 @@ jobs:
           echo "spec_only=$spec_only" >> "$GITHUB_OUTPUT"
 
   actionlint:
+    name: GitHub Actions
     needs: changes
     if:
       inputs.full || needs.changes.outputs.actionlint == 'true' ||
@@ -227,6 +229,7 @@ jobs:
     uses: ./.github/workflows/lint.actionlint.yaml
 
   alamos-go:
+    name: Alamos (Go)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.alamos_go == 'true' ||
@@ -241,6 +244,7 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   alamos-py:
+    name: Alamos (Python)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.alamos_py == 'true' ||
@@ -258,6 +262,7 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   alamos-py-lowest:
+    name: Alamos (Python, lowest)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.alamos_py == 'true' ||
@@ -271,6 +276,7 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   alamos-ts:
+    name: Alamos (TypeScript)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.alamos_ts == 'true' ||
@@ -290,6 +296,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   arc-cpp:
+    name: Arc (C++)
     needs: [changes, core-image]
     if:
       inputs.full || needs.changes.outputs.arc_cpp == 'true' || ((github.event_name !=
@@ -312,6 +319,7 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   arc-go:
+    name: Arc (Go)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.arc_go == 'true' ||
@@ -327,6 +335,7 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   arc-ts:
+    name: Arc (TypeScript)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.arc_ts == 'true' ||
@@ -344,6 +353,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   buildifier:
+    name: Buildifier
     needs: changes
     if:
       inputs.full || needs.changes.outputs.buildifier == 'true' ||
@@ -351,6 +361,7 @@ jobs:
     uses: ./.github/workflows/lint.buildifier.yaml
 
   cesium:
+    name: Cesium
     needs: changes
     if:
       inputs.full || needs.changes.outputs.cesium == 'true' ||
@@ -365,6 +376,7 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   ci-scripts:
+    name: CI scripts
     needs: changes
     if:
       inputs.full || needs.changes.outputs.ci_scripts == 'true' ||
@@ -379,6 +391,7 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   client-cpp:
+    name: C++ client
     needs: [changes, core-image]
     if:
       inputs.full || needs.changes.outputs.client_cpp == 'true' || ((github.event_name
@@ -401,6 +414,7 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   client-py:
+    name: Python client
     needs: [changes, core-image]
     if:
       inputs.full || needs.changes.outputs.client_py == 'true' ||
@@ -415,15 +429,16 @@ jobs:
       free_threaded: true
       macos: *full
       type_check_dir: ./synnax ./examples ./tests
-      # Not Windows on ARM: cryptography, which asyncua needs, has no wheel for it.
       ubuntu_arm: *full
       windows: *full
+      windows_arm: *full
       windows_supported: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   client-py-lowest:
+    name: Python client (lowest)
     needs: [changes, core-image]
     if:
       inputs.full || needs.changes.outputs.client_py == 'true' ||
@@ -440,6 +455,7 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   client-ts:
+    name: TypeScript client
     needs: [changes, core-image]
     if:
       inputs.full || needs.changes.outputs.client_ts == 'true' ||
@@ -470,6 +486,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   console:
+    name: Console
     needs: [changes, core-image]
     if:
       inputs.full || needs.changes.outputs.console == 'true' ||
@@ -492,9 +509,11 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   copyright:
+    name: Copyright
     uses: ./.github/workflows/test.copyright.yaml
 
   core:
+    name: Core
     needs: changes
     if:
       inputs.full || needs.changes.outputs.core == 'true' ||
@@ -514,6 +533,7 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   core-image:
+    name: Core image
     needs: changes
     if:
       inputs.full || needs.changes.outputs.core_image == 'true' ||
@@ -536,6 +556,7 @@ jobs:
   # Pull requests only: a merge group's change already passed it, and a full run has no
   # base to compare against. The bench/accepted label turns a regression into a warning.
   cpp-bench:
+    name: C++ benchmarks
     needs: changes
     if:
       github.event_name == 'pull_request' && (needs.changes.outputs.cpp_bench == 'true'
@@ -551,6 +572,7 @@ jobs:
   # Fails on a Go function that no main package or test of any module reaches, unless
   # .github/dead-code-go.json lists it, and on a listed function that is no longer dead.
   dead-code-go:
+    name: Dead code (Go)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.dead_code_go == 'true' ||
@@ -588,6 +610,7 @@ jobs:
   # Fails on dead Python code that vulture finds with high confidence, unless
   # .github/dead-code-py.json lists it, and on a listed finding that is gone.
   dead-code-py:
+    name: Dead code (Python)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.dead_code_py == 'true' ||
@@ -627,7 +650,7 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.desktop_shell == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'desktop-shell')
-    name: desktop-shell (${{ matrix.os }})
+    name: Desktop shell (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -724,16 +747,19 @@ jobs:
 
       - name: Upload coverage
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        timeout-minutes: 10
+        continue-on-error: ${{ github.event_name == 'merge_group' }}
         env:
           CURL_HOME: ${{ github.workspace }}/.github/codecov
         with:
           disable_search: true
-          fail_ci_if_error: ${{ github.event_name != 'merge_group' }}
+          fail_ci_if_error: true
           files: console/src-tauri/lcov.info
           flags: desktop-shell
           token: ${{ secrets.CODECOV_TOKEN }}
 
   desktop-shell-audit:
+    name: Desktop shell audit
     needs: changes
     if:
       inputs.full || needs.changes.outputs.console_deps == 'true' ||
@@ -754,6 +780,7 @@ jobs:
         run: cargo audit
 
   docs:
+    name: Docs
     needs: changes
     if:
       inputs.full || needs.changes.outputs.docs == 'true' ||
@@ -773,6 +800,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   docs-site:
+    name: Docs site
     needs: changes
     if:
       inputs.full || needs.changes.outputs.docs == 'true' ||
@@ -784,6 +812,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   drift:
+    name: Drift
     needs: changes
     if:
       inputs.full || needs.changes.outputs.drift == 'true' ||
@@ -801,6 +830,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   driver:
+    name: Driver
     needs: [changes, core-image]
     if:
       inputs.full || needs.changes.outputs.driver == 'true' || ((github.event_name !=
@@ -816,6 +846,7 @@ jobs:
       targets: //driver/... //vendor/open62541:patch_test
       test_flags: --spawn_strategy=local --local_test_jobs=1
       test_tags: -hardware
+      vcan: true
       windows:
         ${{ github.event_name != 'merge_group' && (inputs.full ||
         needs.changes.outputs.driver == 'true') }}
@@ -828,6 +859,7 @@ jobs:
   # TSan. The GCC TSan runtime on the build bots aborts on the kernel's address
   # randomization, so the tests run with it off.
   driver-tsan:
+    name: Driver (TSan)
     needs: [changes, core-image]
     if:
       inputs.full || needs.changes.outputs.driver == 'true' ||
@@ -845,6 +877,7 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   eslint-config:
+    name: ESLint config
     needs: changes
     if:
       inputs.full || needs.changes.outputs.eslint_config == 'true' ||
@@ -865,6 +898,7 @@ jobs:
   # of each pending entry as changed, so the change that adds its caller fails on the
   # entry. Check - Go exports reports every finding each night.
   exports-go:
+    name: Exports (Go)
     needs: changes
     if:
       ${{ !inputs.full && (needs.changes.outputs.exports_go == 'true' ||
@@ -957,6 +991,7 @@ jobs:
           exit "$status"
 
   exports-py:
+    name: Exports (Python)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.exports_py == 'true' ||
@@ -978,6 +1013,7 @@ jobs:
   # Fails on any Python suppression in the repository: `# type: ignore`, `# noqa`,
   # `# pyright: ignore`, `cast` calls, and `TYPE_CHECKING`.
   suppressions-py:
+    name: Suppressions (Python)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.suppressions_py == 'true' ||
@@ -997,9 +1033,11 @@ jobs:
         run: uv run --project scripts scripts/check_suppressions_py.py
 
   format:
+    name: Format
     uses: ./.github/workflows/test.format.yaml
 
   foundation:
+    name: Foundation
     needs: changes
     if:
       inputs.full || needs.changes.outputs.foundation == 'true' ||
@@ -1017,6 +1055,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   foundation-site:
+    name: Foundation build
     needs: changes
     if:
       inputs.full || needs.changes.outputs.foundation == 'true' ||
@@ -1030,6 +1069,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   freighter-cpp:
+    name: Freighter (C++)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.freighter_cpp == 'true' ||
@@ -1047,6 +1087,7 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   freighter-go:
+    name: Freighter (Go)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.freighter_go == 'true' ||
@@ -1061,6 +1102,7 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   freighter-image:
+    name: Freighter image
     needs: changes
     if:
       inputs.full || needs.changes.outputs.freighter_image == 'true' ||
@@ -1074,6 +1116,7 @@ jobs:
       repository: ghcr.io/synnaxlabs/freighter-go-integration
 
   freighter-integration:
+    name: Freighter (integration)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.freighter_integration == 'true' ||
@@ -1088,6 +1131,7 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   freighter-py:
+    name: Freighter (Python)
     needs: [changes, freighter-image]
     if:
       inputs.full || needs.changes.outputs.freighter_py == 'true' ||
@@ -1107,6 +1151,7 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   freighter-py-lowest:
+    name: Freighter (Python, lowest)
     needs: [changes, freighter-image]
     if:
       inputs.full || needs.changes.outputs.freighter_py == 'true' ||
@@ -1122,6 +1167,7 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   freighter-ts:
+    name: Freighter (TypeScript)
     needs: [changes, freighter-image]
     if:
       inputs.full || needs.changes.outputs.freighter_ts == 'true' ||
@@ -1141,6 +1187,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   gorp:
+    name: Gorp
     needs: changes
     if:
       inputs.full || needs.changes.outputs.gorp == 'true' ||
@@ -1157,6 +1204,7 @@ jobs:
   # A merge group that changes only unit tests skips integration. A merge group tests on
   # Ubuntu alone, as Windows runners cost about twice as much. A full run adds Windows.
   integration:
+    name: Integration
     needs: changes
     if:
       inputs.full || (github.event_name == 'merge_group' &&
@@ -1190,6 +1238,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   knip:
+    name: Knip
     needs: changes
     if:
       inputs.full || needs.changes.outputs.knip == 'true' ||
@@ -1217,6 +1266,7 @@ jobs:
         run: python3 scripts/check_exports_ts.py
 
   lint-integration:
+    name: Integration lint
     needs: changes
     if:
       inputs.full || needs.changes.outputs.lint_integration == 'true' ||
@@ -1231,6 +1281,7 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   lyra:
+    name: Lyra
     needs: changes
     if:
       inputs.full || needs.changes.outputs.lyra == 'true' ||
@@ -1250,6 +1301,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   oracle:
+    name: Oracle
     needs: changes
     if:
       inputs.full || needs.changes.outputs.oracle == 'true' ||
@@ -1266,6 +1318,7 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   oracle-check:
+    name: Oracle codegen
     needs: changes
     if:
       inputs.full || needs.changes.outputs.oracle_check == 'true' ||
@@ -1273,6 +1326,7 @@ jobs:
     uses: ./.github/workflows/check.oracle.yaml
 
   oracle-language:
+    name: Oracle language
     needs: changes
     if:
       inputs.full || needs.changes.outputs.oracle_language == 'true' ||
@@ -1290,6 +1344,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   pluto:
+    name: Pluto
     needs: [changes, core-image]
     if:
       inputs.full || needs.changes.outputs.pluto == 'true' || needs.changes.outputs.core
@@ -1308,6 +1363,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   portal:
+    name: Portal
     needs: changes
     if:
       inputs.full || needs.changes.outputs.portal == 'true' ||
@@ -1327,6 +1383,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   portal-site:
+    name: Portal build
     needs: changes
     if:
       inputs.full || needs.changes.outputs.portal == 'true' ||
@@ -1340,6 +1397,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   protobuf:
+    name: Protobuf
     needs: changes
     if:
       inputs.full || needs.changes.outputs.protobuf == 'true' ||
@@ -1347,6 +1405,7 @@ jobs:
     uses: ./.github/workflows/test.protobuf.yaml
 
   py-packages:
+    name: Python packages
     needs: changes
     if:
       inputs.full || needs.changes.outputs.py_packages == 'true' ||
@@ -1354,6 +1413,7 @@ jobs:
     uses: ./.github/workflows/test.py.packages.yaml
 
   scripts:
+    name: Scripts
     needs: changes
     if:
       inputs.full || needs.changes.outputs.scripts == 'true' ||
@@ -1368,6 +1428,7 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   runners:
+    name: Runners
     needs: changes
     if:
       inputs.full || needs.changes.outputs.runners == 'true' ||
@@ -1382,6 +1443,7 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   site-common:
+    name: Site common
     needs: changes
     if:
       inputs.full || needs.changes.outputs.site_common == 'true' ||
@@ -1399,6 +1461,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   soem:
+    name: SOEM
     needs: changes
     # SOEM tests run only on macOS, so only a full run starts the job.
     if: inputs.full
@@ -1412,6 +1475,7 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   studio:
+    name: Studio
     needs: changes
     if:
       inputs.full || needs.changes.outputs.studio == 'true' ||
@@ -1426,6 +1490,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   stylelint:
+    name: Stylelint
     needs: changes
     if:
       inputs.full || needs.changes.outputs.stylelint == 'true' ||
@@ -1450,6 +1515,7 @@ jobs:
           "./site/*" exec stylelint "src/**/*.{css,astro}" --allow-empty-input
 
   stylelint-config:
+    name: Stylelint config
     needs: changes
     if:
       inputs.full || needs.changes.outputs.stylelint_config == 'true' ||
@@ -1464,6 +1530,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   tls:
+    name: TLS
     needs: changes
     if:
       inputs.full || needs.changes.outputs.tls == 'true' || needs.changes.outputs.core
@@ -1474,6 +1541,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   vite-plugin:
+    name: Vite plugin
     needs: changes
     if:
       inputs.full || needs.changes.outputs.vite_plugin == 'true' ||
@@ -1491,6 +1559,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   www:
+    name: Website
     needs: changes
     if:
       inputs.full || needs.changes.outputs.www == 'true' ||
@@ -1508,6 +1577,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   www-site:
+    name: Website build
     needs: changes
     if:
       inputs.full || needs.changes.outputs.www == 'true' ||
@@ -1521,6 +1591,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   x-cpp:
+    name: X (C++)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.x_cpp == 'true' ||
@@ -1538,6 +1609,7 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   x-go:
+    name: X (Go)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.x_go == 'true' ||
@@ -1554,6 +1626,7 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   x-py:
+    name: X (Python)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.x_py == 'true' ||
@@ -1572,6 +1645,7 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   x-py-lowest:
+    name: X (Python, lowest)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.x_py == 'true' ||
@@ -1585,6 +1659,7 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   x-ts:
+    name: X (TypeScript)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.x_ts == 'true' ||

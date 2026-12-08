@@ -18,6 +18,7 @@ export { arc } from "@/arc";
 export { auth } from "@/auth";
 export { batch } from "@/batch";
 export { bus } from "@/bus";
+export { can } from "@/can";
 export { certificate } from "@/certificate";
 export { channel } from "@/channel";
 export {
@@ -42,6 +43,7 @@ export {
   DisconnectedError,
   ExpiredLicenseError,
   ExpiredTokenError,
+  InternalError,
   InvalidCredentialsError,
   InvalidLicenseError,
   InvalidTokenError,

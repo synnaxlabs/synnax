@@ -116,8 +116,9 @@ var _ = Describe("Reads", func() {
 		It("Should read the samples of a source with the stamps of an index", func(
 			ctx SpecContext,
 		) {
-			reads := unary.NewReads(PanicLogger(), data, dataDB)
+			reads := unary.NewReads(PanicLogger(), data)
 			i := MustSucceed(reads.OpenIterator(
+				dataDB,
 				&index.Domain{DB: idxDB, Channel: idx},
 				unary.IterRange(telem.TimeRangeMax),
 			))
@@ -133,8 +134,9 @@ var _ = Describe("Reads", func() {
 		})
 
 		It("Should refuse a config that is not valid", func() {
-			reads := unary.NewReads(PanicLogger(), data, dataDB)
+			reads := unary.NewReads(PanicLogger(), data)
 			Expect(reads.OpenIterator(
+				dataDB,
 				&index.Domain{DB: idxDB, Channel: idx},
 				unary.IteratorConfig{AutoChunkSize: -1},
 			)).Error().To(SatisfyAll(
@@ -172,6 +174,7 @@ var _ = Describe("Reads", func() {
 			GinkgoHelper()
 			src.opens, src.lowest = 0, math.MaxInt64
 			i := MustSucceed(reads.OpenIterator(
+				src,
 				&index.Domain{DB: idxDB, Channel: idx},
 				unary.IterRange(start.Range(telem.TimeStampMax)),
 			))
@@ -186,7 +189,7 @@ var _ = Describe("Reads", func() {
 			shortDB = openDB(ctx, "alpha", "be")
 			longDB = openDB(ctx, "alpha", "be", "gamma")
 			src = &locatedSource{db: shortDB}
-			reads = unary.NewReads(PanicLogger(), str, src)
+			reads = unary.NewReads(PanicLogger(), str)
 		})
 
 		It("Should scan the offsets of a range once for every iterator", func(

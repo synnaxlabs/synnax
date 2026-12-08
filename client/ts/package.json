@@ -4,8 +4,6 @@
   "description": "The Synnax Client Library",
   "keywords": [
     "synnax",
-    "grpc",
-    "transport",
     "client",
     "data acquisition",
     "big data",
@@ -26,6 +24,7 @@
     "node": "^22.20 || >=24.5"
   },
   "scripts": {
+    "prepack": "node ../../scripts/pack_licenses_ts.mjs",
     "build": "vite build",
     "check-types": "tsc --noEmit",
     "watch": "vite build --watch",
@@ -35,7 +34,8 @@
     "lint": "eslint",
     "fix": "eslint --fix",
     "install-browsers": "playwright install chromium firefox webkit",
-    "smoke": "smoke/run.sh"
+    "smoke": "smoke/run.sh",
+    "size": "node smoke/size.mjs"
   },
   "dependencies": {
     "@synnaxlabs/alamos": "catalog:",
@@ -72,10 +72,11 @@
   "type": "module",
   "files": [
     "dist",
+    "licenses",
     "src",
     "!**/*.spec.*",
     "!**/*.bench.*",
-    "!dist/eslint.config.*"
+    "!**/testutil/setup.*"
   ],
   "exports": {
     ".": {
@@ -86,5 +87,9 @@
       "types": "./dist/src/testutil/index.d.ts",
       "default": "./dist/testutil.js"
     }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   }
 }

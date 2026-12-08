@@ -12,6 +12,7 @@ import { sleep, TimeSpan } from "@synnaxlabs/x";
 import { afterAll, expect, onTestFinished, TestRunner, vi } from "vitest";
 
 import Synnax, { type SynnaxParams } from "@/client";
+import { AccessDeniedError } from "@/errors";
 import { testCoreAddress } from "@/testutil/address";
 import { createSeverableProxy, type SeverableProxy } from "@/testutil/proxy";
 
@@ -51,15 +52,39 @@ afterAll(async () => {
     );
 });
 
+/** Reports whether the error, or any error in its cause chain, is an access denial. */
+const isDenial = (err: unknown): boolean =>
+  AccessDeniedError.matches(err) ||
+  (err instanceof Error && err.cause != null && isDenial(err.cause));
+
+const logAllButDenials = (err: Error): void => {
+  if (!isDenial(err)) console.error(err);
+};
+
+// The Core refuses a restricted user by design, and work the client runs on its own
+// reports each refusal as an internal error. Root is never refused, so only a client of
+// another user drops denials.
+const createClient = ({
+  onInternalError,
+  ...params
+}: Partial<SynnaxParams> = {}): Synnax => {
+  const restricted =
+    params.username != null && params.username !== TEST_CREDENTIALS.username;
+  if (onInternalError == null && restricted) onInternalError = logAllButDenials;
+  return new Synnax({ ...testClientParams(), ...params, onInternalError });
+};
+
 /**
  * Creates a client connected to the local test cluster. A client made inside a test or
  * its hooks closes when that test finishes, and any other closes once every test in the
- * spec file has finished, so callers do not need to close it themselves.
+ * spec file has finished, so callers do not need to close it themselves. Unless params
+ * give a handler, a client that signs in as a user other than root logs every internal
+ * error but an access denial.
  */
 export const createTestClient = (params?: Partial<SynnaxParams>): Synnax => {
   // An open client keeps its change stream, so later tests would pay for its frames.
   if (TestRunner.getCurrentTest() == null) return createFileTestClient(params);
-  const client = new Synnax({ ...testClientParams(), ...params });
+  const client = createClient(params);
   onTestFinished(async () => await client.close());
   return client;
 };
@@ -67,9 +92,10 @@ export const createTestClient = (params?: Partial<SynnaxParams>): Synnax => {
 /**
  * Creates a client connected to the local test cluster that stays open until every test
  * in the current spec file has finished, for a client that a spec reuses across tests.
+ * It handles internal errors as {@link createTestClient} does.
  */
 export const createFileTestClient = (params?: Partial<SynnaxParams>): Synnax => {
-  const client = new Synnax({ ...testClientParams(), ...params });
+  const client = createClient(params);
   openClients.push(client);
   return client;
 };

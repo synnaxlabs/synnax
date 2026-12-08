@@ -94,14 +94,16 @@ variable "ttl_days" {
   default     = 2
 }
 
-# The defaults fit a t3.large (2 vCPUs, 8 GiB). Twenty previews may take 6400 MiB and
-# one simulator container 256 MiB. A deploy also runs the sample or the seed container,
-# one at a time, for up to 320 MiB. That leaves about 1.2 GiB for Caddy, Docker, and the
-# SSM agent. Each other simulator version that a preview uses takes 256 MiB more. An
-# idle Core uses about 65 MiB and 1% of a vCPU, so the CPU limit is a ceiling for a
-# starting Core. The embedded Driver uses about 50 MiB outside the Go heap, and the
-# seeded tasks add about 30 MiB to the heap. The sample simulator stores about 16 MiB a
-# day in memory, and the seeded tasks store nothing. GOMEMLIMIT makes the Go GC hold the
+# The defaults fit a t3.large (2 vCPUs, 8 GiB). A memory limit is a cap, not a
+# reservation. Twenty previews may take 6400 MiB, or 12800 MiB with devices, so the caps
+# fit only while most previews stay idle. An idle Core uses about 45 MiB and 1% of a
+# vCPU, so the limits are a ceiling for a starting Core. A Core with devices also maps
+# its binary, about 205 MiB of page cache that previews of one image share, and its
+# Driver uses about 50 MiB outside the Go heap. One simulator container may take 384
+# MiB, and a deploy runs the sample or the seed container, one at a time, for up to 384
+# MiB. Each other simulator version that a preview uses takes 384 MiB more. The seeded
+# tasks add about 30 MiB to the heap while they run, and store nothing. The sample
+# simulator stores about 16 MiB a day in memory. GOMEMLIMIT makes the Go GC hold the
 # heap under 200 MiB, so a Core with devices keeps about 6 days of sample data, and one
 # without keeps about 8.
 variable "max_previews" {
@@ -118,11 +120,20 @@ variable "preview_cpus" {
 
 variable "preview_memory" {
   description = <<-EOT
-    Memory each preview Core and its embedded Driver may use, as docker run --memory
-    takes it.
+    Memory each preview Core without devices may use, as docker run --memory takes
+    it.
   EOT
   type        = string
   default     = "320m"
+}
+
+variable "preview_devices_memory" {
+  description = <<-EOT
+    Memory each preview Core with devices and its embedded Driver may use, as docker
+    run --memory takes it.
+  EOT
+  type        = string
+  default     = "640m"
 }
 
 variable "sim_cpus" {
@@ -134,7 +145,7 @@ variable "sim_cpus" {
 variable "sim_memory" {
   description = "Memory the shared device simulators may use."
   type        = string
-  default     = "256m"
+  default     = "384m"
 }
 
 variable "preview_go_memory" {
@@ -348,6 +359,7 @@ locals {
     PREVIEW_MAX=${var.max_previews}
     PREVIEW_CPUS=${var.preview_cpus}
     PREVIEW_MEMORY=${var.preview_memory}
+    PREVIEW_DEVICES_MEMORY=${var.preview_devices_memory}
     PREVIEW_GO_MEMORY=${var.preview_go_memory}
     PREVIEW_SIM_CPUS=${var.sim_cpus}
     PREVIEW_SIM_MEMORY=${var.sim_memory}

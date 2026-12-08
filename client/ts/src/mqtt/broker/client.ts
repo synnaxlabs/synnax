@@ -99,7 +99,7 @@ export class Client extends query.Retriever<
       statuses.ownerKeys(event, "mqtt_broker");
     // The status table is the single home of statuses.
     const store = cache.createTable<Key, Stored>({
-      name: "mqtt.brokers",
+      name: "MQTT brokers",
       fetch: async (keys) =>
         (
           await this.fetchThrough({ ...query.keysRequest(keys), includeStatus: true })
@@ -128,7 +128,7 @@ export class Client extends query.Retriever<
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     const composed = cache.derive<Key, Stored, Broker>({
-      name: "mqtt.broker.composed",
+      name: "MQTT brokers",
       source: store,
       compose: (record) => this.compose(record, true),
       triggers: [query.deriveTrigger(statusStore, (event) => affectedKeys(event))],

@@ -395,7 +395,8 @@ export class Multiplexed {
     const untimed = new Set<channel.Key>();
     desired.forEach((key) => {
       const entries = this.entriesByKey.get(key);
-      if (entries != null && entries.values().every((e) => e.untimed)) untimed.add(key);
+      if (entries != null && [...entries.values()].every((e) => e.untimed))
+        untimed.add(key);
     });
     return untimed;
   }
@@ -484,7 +485,12 @@ export class Multiplexed {
     store.restartSignals();
     const missed = this.missed;
     this.missed = new Map();
-    for (const [key, tr] of missed) onWait(joins.invalidate(key, tr, true));
+    // The joins wake once every span is applied, so no catch-up round takes its waits
+    // between the spans of one index's channels.
+    const waiting = new Set<channel.Key>();
+    for (const [key, tr] of missed)
+      joins.invalidate(key, tr, true).forEach((index) => waiting.add(index));
+    onWait(waiting);
     // A latest reader reads the samples after its newest one again on a drop, which
     // also reaches a stored channel that has no open block.
     this.entries.forEach((e) => {

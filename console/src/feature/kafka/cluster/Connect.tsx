@@ -74,7 +74,6 @@ const BrokersField = (): ReactElement => {
               <Address.Field
                 path={path.brokers[i]}
                 defaultPort={DEFAULT_PORT}
-                hostPlaceholder="broker.example.com"
                 autoFocus={focused}
               />
             </Flex.Box>
@@ -185,7 +184,6 @@ const AuthFields = (): ReactElement => {
             padHelpText={false}
             grow
             required
-            inputProps={USERNAME_INPUT_PROPS}
           />
           <Flex.Box grow>
             <Secret.Field
@@ -265,5 +263,3 @@ const NAME_INPUT_PROPS = {
   "aria-label": "Name",
   autoFocus: true,
 } as const;
-
-const USERNAME_INPUT_PROPS = { placeholder: "username" } as const;

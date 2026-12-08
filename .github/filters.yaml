@@ -511,6 +511,7 @@ ci_scripts:
 
 scripts:
   - *py
+  - .github/workflows/ci.yaml
   - client/py/**
   - scripts/**
 

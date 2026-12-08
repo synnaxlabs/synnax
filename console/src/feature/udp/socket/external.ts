@@ -7,5 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export * from "@/feature/udp/socket/commands";
+export * from "@/feature/udp/socket/Connect";
+export * from "@/feature/udp/socket/form";
+export * from "@/feature/udp/socket/link";
 export * from "@/feature/udp/socket/queries";
 export * from "@/feature/udp/socket/tree";

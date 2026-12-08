@@ -68,6 +68,11 @@ on:
         required: false
         type: boolean
         default: true
+      vcan:
+        description: Whether to bring up the vcan0 virtual CAN interface on Ubuntu
+        required: false
+        type: boolean
+        default: false
       windows:
         description: Whether to test on Windows
         required: false
@@ -147,6 +152,16 @@ jobs:
           read -ra packages <<< "$PACKAGES"
           .github/scripts/apt_install.sh "${packages[@]}"
 
+      # The SocketCAN specs skip without vcan0. MTU 72 carries CAN FD frames, and vcan
+      # takes a new MTU only while it is down.
+      - name: Bring up the virtual CAN interface
+        if: runner.os == 'Linux' && inputs.vcan
+        run: |
+          sudo modprobe vcan
+          ip link show vcan0 || sudo ip link add dev vcan0 type vcan
+          sudo ip link set vcan0 down
+          sudo ip link set vcan0 mtu 72 up
+
       - name: Update submodules
         shell: bash
         run: .github/scripts/update_submodules.sh
@@ -207,9 +222,9 @@ jobs:
           exec bazel test ${{ inputs.sanitizers && '--config=asan' || '' }} \
             --test_output=errors "${args[@]}"
 
-      # The Ubuntu C++ bots have 4 vCPUs, 32 GB, and no swap. A sanitized compile takes
-      # up to 3.5 GB and the Bazel server up to 4 GB, so four compiles fit beside the
-      # Core service container.
+      # The Ubuntu C++ bots have 4 vCPUs, 32 GB, and swap only in RAM. A sanitized
+      # compile takes up to 3.5 GB and the Bazel server up to 4 GB, so four compiles fit
+      # beside the Core service container.
       - name: Test (Ubuntu)
         if: runner.os == 'Linux'
         shell: bash
@@ -245,11 +260,13 @@ jobs:
       - name: Upload coverage
         if: runner.os == 'Linux' && inputs.coverage_flag != ''
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        timeout-minutes: 10
+        continue-on-error: ${{ github.event_name == 'merge_group' }}
         env:
           CURL_HOME: ${{ github.workspace }}/.github/codecov
         with:
           disable_search: true
-          fail_ci_if_error: ${{ github.event_name != 'merge_group' }}
+          fail_ci_if_error: true
           files: ${{ runner.temp }}/coverage.lcov
           flags: ${{ inputs.coverage_flag }}
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -310,8 +327,8 @@ jobs:
           repository-cache: false
 
       # A clang-tidy action peaks near 2.7 GB and the Bazel server near 1 GB. The build
-      # bots have no swap and other processes can hold memory, so the job count comes
-      # from the memory free at the start, up to four.
+      # bots swap only in RAM and other processes can hold memory, so the job count
+      # comes from the memory free at the start, up to four.
       - name: Lint
         env:
           TARGETS: ${{ inputs.targets }}

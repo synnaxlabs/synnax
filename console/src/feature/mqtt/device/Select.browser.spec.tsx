@@ -33,7 +33,7 @@ describe("MQTT.Device.Select", () => {
     await renderSelect();
     fireEvent.click(await findDialogTrigger());
     fireEvent.click(await screen.findByText("Connect MQTT broker"));
-    expect(await screen.findByPlaceholderText("broker.example.com")).toBeTruthy();
+    expect(await screen.findByLabelText(/^Host( \*)?$/)).toBeTruthy();
   });
 
   it("should open the connect modal when an unconfigured broker is selected", async () => {
@@ -41,7 +41,7 @@ describe("MQTT.Device.Select", () => {
     await renderSelect();
     fireEvent.click(await findDialogTrigger());
     await pickOption(dev.name, "Search devices...");
-    await screen.findByPlaceholderText("broker.example.com");
+    await screen.findByLabelText(/^Host( \*)?$/);
     await waitFor(() => expect(screen.getByDisplayValue(dev.name)).toBeTruthy());
   });
 });

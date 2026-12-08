@@ -583,12 +583,12 @@ var _ = Describe("Text", func() {
 					"of 'wait' (ns)"),
 			Entry("a literal for a function in a flow",
 				"func hold(x i64 ns) i64 ns {\nreturn x\n}\n"+
-					"count_ch -> hold(x=10hz) -> count_ch",
+					"count_ch -> hold(x=10hz) -> sink_ch",
 				"incompatible dimensions: cannot write hz to parameter 'x' of 'hold' "+
 					"(ns)"),
 			Entry("a variable for a function in a flow",
 				"r := 10hz\nfunc hold(x i64 ns) i64 ns {\nreturn x\n}\n"+
-					"count_ch -> hold(x=r) -> count_ch",
+					"count_ch -> hold(x=r) -> sink_ch",
 				"incompatible dimensions: cannot write hz to parameter 'x' of 'hold' "+
 					"(ns)"),
 			Entry("a literal for a function in a function",
@@ -739,10 +739,10 @@ var _ = Describe("Text", func() {
 				"func f(x i64 min) i64 s {\nreturn x\n}", 0),
 			Entry("a literal with a remainder as an input",
 				"func hold(x i64 min) i64 min {\nreturn x\n}\n"+
-					"count_ch -> hold(x=90s) -> count_ch", 1),
+					"count_ch -> hold(x=90s) -> sink_ch", 1),
 			Entry("a constant with a remainder as an input",
 				"d := 1500us\nfunc hold(x i64 ms) i64 ms {\nreturn x\n}\n"+
-					"count_ch -> hold(x=d) -> count_ch", 1),
+					"count_ch -> hold(x=d) -> sink_ch", 1),
 			Entry("a typed declaration at the top level", "d i64 s := 1500ms", 1),
 			Entry(
 				"a typed declaration in a sequence",
@@ -756,7 +756,7 @@ var _ = Describe("Text", func() {
 			),
 			Entry("a calculation as an input",
 				"d := 90s\nfunc hold(x i64 min) i64 min {\nreturn x\n}\n"+
-					"count_ch -> hold(x=d * 2) -> count_ch", 1),
+					"count_ch -> hold(x=d * 2) -> sink_ch", 1),
 			Entry("a rate with a period that rounds to 0 in a function",
 				"func f() i64 s {\ny i64 s := 10hz\nreturn y\n}", 1),
 			Entry("a rate with a period that rounds in a function",
@@ -1025,12 +1025,12 @@ var _ = Describe("Text", func() {
 					"func g() i64 {\nreturn f(i64(time.now()))\n}"),
 			Entry("a parameter of a flow call",
 				"d := 5s\nfunc f(x i64) i64 {\nreturn i64(x)\n}\n"+
-					"count_ch -> f(x=d) -> count_ch",
+					"count_ch -> f(x=d) -> sink_ch",
 				"parameter 'x' of 'f' has no unit and cannot take a value in s",
 				"d := 5s\nfunc f(x i64 s) i64 {\nreturn i64(x)\n}\n"+
-					"count_ch -> f(x=d) -> count_ch",
+					"count_ch -> f(x=d) -> sink_ch",
 				"d := 5s\nfunc f(x i64) i64 {\nreturn i64(x)\n}\n"+
-					"count_ch -> f(x=i64(d)) -> count_ch"),
+					"count_ch -> f(x=i64(d)) -> sink_ch"),
 			Entry("a parameter in braces",
 				"func f() {x i64} i64 {\nreturn i64(x)\n}\n"+
 					"func g(t i64 s) i64 {\nreturn f(t)\n}",
@@ -1183,13 +1183,13 @@ var _ = Describe("Text", func() {
 				Expect(found).To(HaveLen(1), diagnostics.String())
 			},
 			Entry("a write before the call", "min",
-				"d = 100s\ncount_ch -> hold(x=d) -> count_ch", true),
+				"d = 100s\ncount_ch -> hold(x=d) -> sink_ch", true),
 			Entry("a write after the call", "min",
-				"count_ch -> hold(x=d) -> count_ch\nd = 100s", true),
+				"count_ch -> hold(x=d) -> sink_ch\nd = 100s", true),
 			Entry("an input in a smaller unit", "ms",
-				"d = 100s\ncount_ch -> hold(x=d) -> count_ch", false),
+				"d = 100s\ncount_ch -> hold(x=d) -> sink_ch", false),
 			Entry("a variable that is set one time", "min",
-				"count_ch -> hold(x=d) -> count_ch", false),
+				"count_ch -> hold(x=d) -> sink_ch", false),
 		)
 
 		DescribeTable("Should not convert a write that needs no conversion",
@@ -1245,7 +1245,7 @@ var _ = Describe("Text", func() {
 				"float is not compatible with i64 ns"),
 			Entry("a time span for a rate",
 				"d := 5s\nfunc pace(x i64 hz) i64 hz {\nreturn x\n}\n"+
-					"count_ch -> pace(x=d) -> count_ch",
+					"count_ch -> pace(x=d) -> sink_ch",
 				"incompatible dimensions: cannot write s to parameter 'x' of 'pace' "+
 					"(hz)"),
 		)
@@ -1261,7 +1261,7 @@ var _ = Describe("Text", func() {
 			    d := 5s
 			    stage s1 {
 			        d = 6s
-			        count_ch -> hold(x=d) -> count_ch
+			        count_ch -> hold(x=d) -> sink_ch
 			    }
 			}`
 			inter, diagnostics := analyzeText(ctx, source)
@@ -3405,7 +3405,7 @@ var _ = Describe("Text", func() {
 			)
 			Expect(diagnostics.Ok()).To(BeFalse(), diagnostics.String())
 			Expect(diagnostics.String()).To(ContainSubstring(
-				"compound and indexed assignment to a variable are not yet supported",
+				"compound assignment to a variable is not supported",
 			))
 		})
 
@@ -5856,12 +5856,12 @@ time.wait(duration=500ms) -> output`
 				    }
 				}
 
-				func increment(ch chan u32) {
-				    ch = ch + 1
+				func mark(ch chan u32) {
+				    ch = 1
 				}
 
 				signal -> demux(threshold=100.0) -> {
-				    high: stage { increment(ch=counter) }
+				    high: stage { mark(ch=counter) }
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(

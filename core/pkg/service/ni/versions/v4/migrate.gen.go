@@ -985,8 +985,6 @@ func autoMigrateCJC(_ context.Context, old v3.CJC) (CJC, error) {
 	switch variant := old.Variant.(type) {
 	case nil:
 		return CJC{}, nil
-	case v3.BuiltInCJC:
-		return CJC{Variant: BuiltInCJC{}}, nil
 	case v3.ConstValCJC:
 		return CJC{Variant: ConstValCJC{
 			Val: variant.Val,

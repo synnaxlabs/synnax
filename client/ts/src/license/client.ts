@@ -60,7 +60,7 @@ export class Client {
     this.unary = unary;
     this.connection = connection;
     const table = cache.createTable<typeof KEY, Entry>({
-      name: "license",
+      name: "licenses",
       fetch: async () => [await this.fetch()],
       listen: [query.createFetchListener(SET_CHANNEL_NAME, z.literal(KEY))],
     });

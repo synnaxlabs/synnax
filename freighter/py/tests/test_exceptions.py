@@ -49,6 +49,15 @@ class TestEncode:
 
 
 class TestRoundTrip:
+    def test_no_tls(self, registry: Registry) -> None:
+        """Should keep NoTLS and its message through an encode and a decode."""
+        pld = registry.encode(freighter.NoTLS(message="no TLS"))
+        assert pld == ExceptionPayload(type="freighter.no_tls", data="no TLS")
+        exc = registry.decode(pld)
+        assert isinstance(exc, freighter.NoTLS)
+        assert isinstance(exc, freighter.Unreachable)
+        assert str(exc) == "no TLS"
+
     def test_timeout(self, registry: Registry) -> None:
         """Should decode an encoded Timeout into a Timeout with its message."""
         pld = registry.encode(freighter.Timeout("no response"))

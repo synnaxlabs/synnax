@@ -20,8 +20,7 @@ import { Connection } from "@/platform/connection";
  */
 export const Indicator = (): ReactElement | null => {
   const { variant } = Synnax.useConnectionStatus();
-  if (variant === "success" || variant === "info" || variant === "disabled")
-    return null;
+  if (variant !== "loading" && variant !== "error") return null;
   return (
     <Flex.Box x align="center" gap="small" role="status">
       <Connection.Indicator />

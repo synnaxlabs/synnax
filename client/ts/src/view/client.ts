@@ -71,7 +71,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Vi
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
     const store = cache.createTable<Key, View>({
-      name: "views",
+      name: "saved views",
       fetch: async (keys) => await this.execRetrieve(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });

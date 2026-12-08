@@ -20,9 +20,11 @@ from urllib.error import HTTPError, URLError
 import pytest
 
 import wait_for_turn
-from wait_for_turn import GATE, INTEGRATION, GitHub, Http, Transient
+from wait_for_turn import GitHub, Http, Transient
 
-CONSOLE = "integration / Test (ubuntu) / console"
+INTEGRATION = "Integration"
+GATE = "Integration / Wait for turn"
+CONSOLE = "Integration / Test (ubuntu) / console"
 
 
 def entry(position: int, *, sha: str, state: str = "AWAITING_CHECKS") -> dict[str, Any]:
@@ -118,6 +120,28 @@ class TestReady:
     def test_should_admit_a_group_behind_one_whose_gate_was_cancelled(self) -> None:
         api = FakeAPI([entry(1, sha="a"), entry(2, sha="b")])
         api.set_job("a", name=GATE, status="completed", conclusion="cancelled")
+        assert wait_for_turn.ready(github(api), sha="b", slots=0)
+
+    def test_should_hold_a_group_behind_one_that_runs_the_old_job_names(
+        self,
+    ) -> None:
+        api = FakeAPI([entry(1, sha="a"), entry(2, sha="b")])
+        api.set_job(
+            "a",
+            name="integration / Wait for turn",
+            status="completed",
+            conclusion="success",
+        )
+        api.set_job("a", name="integration / Test (ubuntu) / console", status="pending")
+        assert not wait_for_turn.ready(github(api), sha="b", slots=0)
+        api.set_job("a", name="integration / Test (ubuntu) / console", status="queued")
+        assert wait_for_turn.ready(github(api), sha="b", slots=0)
+
+    def test_should_admit_a_group_behind_one_with_no_old_integration_job(
+        self,
+    ) -> None:
+        api = FakeAPI([entry(1, sha="a"), entry(2, sha="b")])
+        api.set_job("a", name="integration", status="completed", conclusion="skipped")
         assert wait_for_turn.ready(github(api), sha="b", slots=0)
 
     def test_should_admit_a_group_behind_one_with_no_integration_suite(self) -> None:

@@ -8,11 +8,19 @@
 // included in the file licenses/APL.txt.
 
 import { opcua } from "@synnaxlabs/client";
-import { uniqueName } from "@synnaxlabs/x/testutil";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
 import { Tree } from "@/platform/tree";
-import { describeResourceItem } from "@/platform/tree/testutil";
+import {
+  createResource,
+  describeResourceItem,
+  renderTreeContextMenu,
+} from "@/platform/tree/testutil";
 
 describeResourceItem("OPC UA server tree item", {
   noun: "server",
@@ -38,4 +46,30 @@ describeResourceItem("OPC UA server tree item", {
       key,
       opcua.server.set({ path: ["name"], value: name }),
     ),
+});
+
+describe("OPC UA server tree context menu", () => {
+  it("should copy the server as JSON", async () => {
+    const client = createTestClient();
+    const writeText = stubClipboardWriteText();
+    const rack = await client.racks.create({ name: uniqueName("opcua_rack") });
+    const server = await client.opcua.servers.create({
+      rack: rack.key,
+      name: uniqueName("opcua_server"),
+      connection: { endpoint: "opc.tcp://localhost:4840" },
+    });
+    const { ContextMenu } = OPCUA.Server.TREE_ITEMS.opcua_server;
+    assertDefined(ContextMenu);
+    await renderTreeContextMenu(ContextMenu, {
+      client,
+      resources: [createResource(opcua.server.resourceID(server.key), server.name)],
+    });
+    fireEvent.click(await screen.findByText("Copy as JSON"));
+    expect(screen.queryByText("Copy link")).toBeNull();
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    expect(JSON.parse(String(writeText.mock.calls[0][0]))).toMatchObject({
+      key: server.key,
+      name: server.name,
+    });
+  });
 });

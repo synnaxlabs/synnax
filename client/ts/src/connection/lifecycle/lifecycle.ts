@@ -57,8 +57,11 @@ const RECONNECTING = "Reconnecting";
 const UNREACHABLE = "Cannot reach Core";
 const INCOMPATIBLE = "Core version not supported";
 const AUTH_FAILED = "Failed to authenticate";
-const STREAM_DENIED =
-  "Live updates are unavailable. This user cannot read the change channels.";
+const STREAM_DENIED = "No live updates";
+const STREAM_DENIED_DESCRIPTION =
+  "This user cannot receive live updates, so lists and statuses do not change on " +
+  "their own. Reload the window to see the latest data, and ask an Owner for " +
+  "access to live updates.";
 
 const licenseError = (state: Exclude<license.State, "ok">): Error =>
   state === "missing"
@@ -162,7 +165,7 @@ const enterStreamDenied = (
   enter(
     prev,
     "warning",
-    CONNECTED,
+    STREAM_DENIED,
     {
       ...details,
       streamDenied: true,
@@ -170,7 +173,7 @@ const enterStreamDenied = (
       error: undefined,
       retry: null,
     },
-    STREAM_DENIED,
+    STREAM_DENIED_DESCRIPTION,
   );
 
 const reduceCheckSuccess = (prev: Status, info: Info, config: Config): Status => {

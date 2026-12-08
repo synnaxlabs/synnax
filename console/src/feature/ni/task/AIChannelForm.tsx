@@ -398,7 +398,7 @@ const RTDTypeField = Form.buildSelectField<RTDType>({
 });
 
 const ZERO_CJCS: Record<CJCType, CJC> = {
-  built_in: { source: "built_in" },
+  builtin: { source: "builtin" },
   const_val: { source: "const_val", val: 0 },
   chan: { source: "chan", port: 0 },
 };
@@ -409,7 +409,7 @@ const SelectCJCSource = Form.buildSelectField<CJCType>({
     resourceName: "CJC source",
     children: (
       <>
-        <PSelect.Item itemKey="built_in">
+        <PSelect.Item itemKey="builtin">
           <Icon.Device />
           Built in
         </PSelect.Item>

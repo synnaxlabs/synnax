@@ -120,7 +120,7 @@ export class Client extends query.Retriever<
       statuses.ownerKeys(event, "serial_port");
     // The status table is the single home of statuses.
     const store = cache.createTable<Key, Stored>({
-      name: "serial.ports",
+      name: "serial ports",
       fetch: async (keys) =>
         (
           await this.fetchThrough({ ...query.keysRequest(keys), includeStatus: true })
@@ -149,7 +149,7 @@ export class Client extends query.Retriever<
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     const composed = cache.derive<Key, Stored, Port>({
-      name: "serial.port.composed",
+      name: "serial ports",
       source: store,
       compose: (record) => this.compose(record, true),
       triggers: [query.deriveTrigger(statusStore, (event) => affectedKeys(event))],

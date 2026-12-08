@@ -14,7 +14,6 @@ import (
 	"io"
 	"math/rand/v2"
 	"os"
-	"slices"
 	"sync"
 	"syscall"
 
@@ -24,6 +23,10 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// variableTrailer is the stored size of the trailer of each block of a variable
+// density segment.
+const variableTrailer = 16
 
 // shortFS fails the next write after it writes a prefix of fail bytes, when fail is
 // zero or more.
@@ -144,21 +147,22 @@ var _ = Describe("Write model check", func() {
 				b := MustSucceed(segment.NewBudget(1, 1, goExec))
 				h := MustSucceed(b.Create(sfs, "1.seg"))
 				w := segment.NewWriter(h, c)
+				// The committed stream and starts are always a prefix of stream and
+				// starts, so the spec keeps only their lengths.
 				var (
-					stream, committed       []byte
-					starts, committedStarts []int64
-					count                   int
+					stream                   []byte
+					starts                   []int64
+					count, committed, nStart int
 				)
 				for range 60 {
 					batch, bStarts := batchOf(r, c, len(stream), &count)
 					// An empty write writes nothing, so no fault can cut it short.
 					if len(batch) > 0 && r.IntN(5) == 0 {
 						sfs.mu.Lock()
-						sfs.fail = r.IntN(len(batch) + segment.VariableTrailer + 1)
+						sfs.fail = r.IntN(len(batch) + variableTrailer + 1)
 						sfs.mu.Unlock()
 						Expect(w.Write(batch)).To(MatchError(syscall.ENOSPC))
-						stream = slices.Clone(committed)
-						starts = slices.Clone(committedStarts)
+						stream, starts = stream[:committed], starts[:nStart]
 						Expect(
 							w.Len(),
 						).To(Equal(int64(len(stream))), "run key %d", runKey)
@@ -171,12 +175,10 @@ var _ = Describe("Write model check", func() {
 					case 0, 1:
 						length, _ := w.Commit()
 						Expect(length).To(Equal(uint32(len(stream))))
-						committed = slices.Clone(stream)
-						committedStarts = slices.Clone(starts)
+						committed, nStart = len(stream), len(starts)
 					case 2:
 						w.PutBack()
-						stream = slices.Clone(committed)
-						starts = slices.Clone(committedStarts)
+						stream, starts = stream[:committed], starts[:nStart]
 					}
 				}
 				length, tail := w.Commit()

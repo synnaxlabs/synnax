@@ -133,14 +133,14 @@ class TestCertificate:
         c = client.certificates.create(
             certificate.FileCertificate(
                 name="On disk",
-                certificate_path="/etc/synnax/client.crt",
+                path="/etc/synnax/client.crt",
                 private_key_file="client.key",
                 rack=r.key,
             )
         )
         assert isinstance(c, certificate.FileCertificate)
         assert c.rack == r.key
-        assert c.certificate_path == "/etc/synnax/client.crt"
+        assert c.path == "/etc/synnax/client.crt"
         assert c.private_key_file == "client.key"
 
     def test_retrieve(self, client: sy.Synnax) -> None:

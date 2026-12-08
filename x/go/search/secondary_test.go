@@ -92,7 +92,7 @@ func (o weightedOracle) search(term string) []int {
 // order the oracle accepts.
 func (o weightedOracle) expectRanked(keys []int, term string) {
 	GinkgoHelper()
-	Expect(keys).To(ConsistOf(o.search(term)), "term %q", term)
+	expectSameKeys(keys, o.search(term), term)
 	words := oracleWords(term)
 	for i := 1; i < len(keys); i++ {
 		prev, _, _ := o.match(keys[i-1], words)
