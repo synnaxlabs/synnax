@@ -66,6 +66,7 @@ cc_library(
         "//client/cpp/errors",
         "//freighter/cpp:freighter",
         "//x/cpp/breaker",
+        "//x/cpp/control",
         "//x/cpp/errors",
         "//x/cpp/telem",
         "//x/cpp/thread",

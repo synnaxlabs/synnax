@@ -17,6 +17,7 @@
 
 #include "client/cpp/auth/auth.h"
 #include "client/cpp/errors/errors.h"
+#include "x/cpp/control/control.h"
 #include "x/cpp/thread/thread.h"
 
 #include "driver/spool/drainer.h"
@@ -29,6 +30,9 @@ std::uint64_t byte_size(const x::telem::Frame &fr) {
         size += fr.series->at(i).byte_size();
     return size;
 }
+
+/// @brief the authority of a drain writer. Any live writer takes control from it.
+constexpr x::control::Authority DRAIN_AUTHORITY = 0;
 
 /// @returns false when the Core refuses the frames for good, so the drainer drops
 /// them. A refusal for control that an old live writer still holds, a login or access
@@ -144,6 +148,7 @@ Drainer::open(const Header &header, const x::telem::TimeStamp start) const {
         {
             .channels = header.channels,
             .start = start,
+            .authorities = {DRAIN_AUTHORITY},
             .subject =
                 {
                     .key = x::uuid::create().to_string(),
