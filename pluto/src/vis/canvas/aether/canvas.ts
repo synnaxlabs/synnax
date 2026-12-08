@@ -56,6 +56,7 @@ export class Canvas
   override schema = canvasStateZ;
   override methods = canvasMethodsZ;
   renderCtx: render.Context | null = null;
+  private pointer: PointerContext | null = null;
 
   wake(): void {
     // Publishing the render context again re-runs each component that reads it.
@@ -64,6 +65,9 @@ export class Canvas
   }
 
   override afterUpdate(ctx: aether.Context): void {
+    // A store that attaches again builds the canvas with bootstrapped set, so the
+    // pointer must not wait for the bootstrap.
+    if (this.pointer == null) this.pointer = PointerContext.create(ctx);
     if (!this.state.bootstrapped) {
       if (!this.state.bootstrap) return;
       const { os, framePort } = this.state;
@@ -73,7 +77,6 @@ export class Canvas
         throw new UnexpectedError(
           "[vis.worker.Canvas] - expected render context bootstrap to include all canvases",
         );
-      PointerContext.create(ctx);
       this.renderCtx = render.Context.create(
         ctx,
         glCanvas as OffscreenCanvas,

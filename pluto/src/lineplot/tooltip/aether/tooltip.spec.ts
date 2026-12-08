@@ -16,6 +16,7 @@ import { aether } from "@/aether/aether";
 import { tooltip } from "@/lineplot/tooltip/aether";
 import { renderAether } from "@/testutil/internal";
 import { theming } from "@/theming/aether";
+import type { canvas } from "@/vis/canvas/aether";
 import type { line } from "@/vis/line/aether";
 import { render } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
@@ -67,6 +68,7 @@ const mount = (
   recorder: canvasTest.Recorder;
   component: tooltip.Tooltip;
   point: (position: xy.XY | null) => void;
+  pointer: canvas.PointerContext | undefined;
 } => {
   const recorder = canvasTest.record();
   const h = renderAether(Requestor, {
@@ -86,6 +88,7 @@ const mount = (
     recorder,
     component: h.child<tooltip.Tooltip>(TOOLTIP_KEY),
     point: h.point,
+    pointer: h.providers.render?.pointer,
   };
 };
 
@@ -218,6 +221,17 @@ describe("Tooltip", () => {
     });
     expect(texts(recorder)).toEqual([]);
     expect(component.state.hovered).toBeNull();
+  });
+
+  it("should draw nothing for a pointer over another component", () => {
+    const { recorder, component, pointer } = mount();
+    pointer?.set({ position: CURSOR, target: ["other"] });
+    component.render({
+      hiddenAt: noBreak,
+      findByXDecimal: () => [FOUND],
+      region: REGION,
+    });
+    expect(texts(recorder)).toEqual([]);
   });
 
   it("should draw values with tabular digits and labels without", () => {

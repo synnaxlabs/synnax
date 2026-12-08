@@ -81,17 +81,12 @@ export class PointerContext implements observe.Observable<PointerState> {
   }
 }
 
-interface InternalState {
-  pointer: PointerContext;
-}
-
 /** Carries the pointer that main sends into the canvas's {@link PointerContext}. */
-export class Pointer extends aether.Leaf<typeof pointerStateZ, InternalState> {
+export class Pointer extends aether.Leaf<typeof pointerStateZ> {
   static readonly TYPE = "canvas.Pointer";
   override schema = pointerStateZ;
 
   override afterUpdate(ctx: aether.Context): void {
-    this.internal.pointer = PointerContext.use(ctx);
-    this.internal.pointer.set(this.state);
+    PointerContext.use(ctx).set(this.state);
   }
 }
