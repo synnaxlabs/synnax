@@ -114,6 +114,12 @@ var _ = Describe("Sift cut", func() {
 		storeStream := func(ctx SpecContext, dev device.Key) uuid.UUID {
 			GinkgoHelper()
 			markTaskChain(ctx, node.DB, "v62_task_drop_snapshot")
+			markApplied(
+				ctx,
+				node.DB,
+				types.Name[sift.StreamConfig](),
+				"v61_dangling_references",
+			)
 			cfg := siftv0.StreamConfig{Key: uuid.New(), Device: dev, Asset: "rig"}
 			key := cfg.Key
 			Expect(
