@@ -70,7 +70,7 @@ export const SIFT: Server = {
   },
 };
 
-/** createEnvironment creates a Sift environment for the fake on the rack of the Core. */
+/** createEnvironment creates a Sift environment for the fake on the Core rack. */
 const createEnvironment = async (): Promise<void> => {
   const client = fixtures.connect();
   try {
