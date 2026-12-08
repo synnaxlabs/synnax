@@ -84,7 +84,6 @@ func wrapText(text string, firstLineWidth, subsequentLineWidth int) []string {
 			lines = append(lines, currentLine.String())
 		}
 
-		// Add paragraph separator if not the first paragraph
 		if pIdx > 0 && len(lines) > 0 {
 			allLines = append(allLines, "")
 		}
