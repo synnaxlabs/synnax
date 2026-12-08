@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// auto_copy.go generates migrate_auto.gen.go files containing autoMigrateX
-// functions that convert between frozen and live type versions.
+// auto_copy.go generates the autoMigrateX functions of migrate.gen.go files, which
+// convert between frozen and live type versions.
 
 package migrate
 
