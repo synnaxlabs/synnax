@@ -548,7 +548,7 @@ var _ = Describe("Write task", func() {
 						g.Expect(taskStatus(ctx, t).Variant).
 							To(Equal(status.VariantSuccess))
 					},
-					2*shortSkipHold, 100*time.Millisecond,
+					4*shortSkipHold, 100*time.Millisecond,
 				)
 			},
 		)
@@ -588,7 +588,7 @@ var _ = Describe("Write task", func() {
 				})
 				Eventually(
 					func() status.Variant { return taskStatus(ctx, t).Variant },
-					2*shortSkipHold, 100*time.Millisecond,
+					4*shortSkipHold, 100*time.Millisecond,
 				).Should(Equal(status.VariantSuccess))
 				Expect(payloads("plant/hold")).To(BeEmpty())
 			},

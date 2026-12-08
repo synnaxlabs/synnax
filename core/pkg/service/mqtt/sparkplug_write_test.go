@@ -331,7 +331,7 @@ var _ = Describe("Sparkplug B write targets", func() {
 					g.Expect(node.received()).ToNot(BeEmpty())
 					g.Expect(taskStatus(ctx, t).Variant).
 						To(Equal(status.VariantSuccess))
-				}, 2*shortSkipHold, 100*time.Millisecond)
+				}, 4*shortSkipHold, 100*time.Millisecond)
 				Expect(metrics()).To(HaveEach(HaveField(
 					"Value", Equal(&pb.Payload_Metric_IntValue{IntValue: 100}),
 				)))

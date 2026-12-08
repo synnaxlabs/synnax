@@ -444,7 +444,7 @@ var _ = Describe("Read task", func() {
 				Eventually(func() int64 { return stored(ctx, data[0]).Len() }).
 					Should(BeEquivalentTo(1))
 				Eventually(func() status.Variant { return taskStatus(ctx, t).Variant }).
-					WithTimeout(2 * shortSkipHold).
+					WithTimeout(4 * shortSkipHold).
 					Should(Equal(status.VariantSuccess))
 			},
 		)

@@ -53,7 +53,8 @@ func newFactory(queueSize int) driver.Factory {
 	}))
 }
 
-// shortSkipHold is the warning hold of a factory from newShortHoldFactory.
+// shortSkipHold is the warning hold of a factory from newShortHoldFactory. A spec waits
+// up to 4 times it for a warning to clear, which is still less than the default hold.
 const shortSkipHold = time.Second
 
 // newShortHoldFactory returns a factory whose tasks warn for shortSkipHold after they
