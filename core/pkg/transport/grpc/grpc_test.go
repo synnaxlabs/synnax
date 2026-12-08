@@ -92,6 +92,8 @@ var expectedServiceNames = []string{
 	"grpc.ranger.RangeRetrieveService",
 	"grpc.secret.SecretResolveService",
 	"grpc.secret.SecretRetrieveService",
+	"grpc.serial_port.SerialPortCreateService",
+	"grpc.serial_port.SerialPortRetrieveService",
 	"grpc.status.StatusDeleteService",
 	"grpc.status.StatusRetrieveService",
 	"grpc.status.StatusSetByKeyOrNameService",
