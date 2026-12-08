@@ -242,7 +242,8 @@ public:
         rt_manager(std::move(rt_manager)),
         buf(this->cfg.channels.size() + this->cfg.generators.size()),
         written(this->buf.size()),
-        active(this->buf.size()) {}
+        active(this->buf.size()),
+        staged(this->buf.size()) {}
 
     ~WriteTaskSink() override { this->stop_loop(); }
 
@@ -262,8 +263,11 @@ private:
     std::vector<T> written;
     /// @brief the values the loop thread writes. Owned by the loop thread.
     std::vector<T> active;
+    /// @brief marks each output of buf that a command set after the loop thread
+    /// copied buf to active. A failed write keeps these outputs. Guarded by mu.
+    std::vector<bool> staged;
 
-    /// @brief guards buf, pending, stopping, held_err, and late.
+    /// @brief guards buf, staged, pending, stopping, held_err, and late.
     std::mutex mu;
     /// @brief wakes the loop thread when values are pending or the sink stops.
     std::condition_variable cv;
@@ -294,6 +298,7 @@ private:
         {
             std::lock_guard lock(this->mu);
             this->buf = this->written;
+            std::ranges::fill(this->staged, false);
             this->pending = false;
             this->stopping = false;
             this->held_err = x::errors::NIL;
@@ -353,34 +358,42 @@ private:
         return x::errors::NIL;
     }
 
-    /// @brief copies the latest value of each commanded output in frame into buf.
+    /// @brief copies the latest value of each commanded output in frame into buf. A
+    /// clocked sink also marks each output it copies as staged.
     void copy_commands(const x::telem::Frame &frame) {
-        for (const auto &[cmd_key, series]: frame)
-            if (auto it = this->cfg.buf_indexes.find(cmd_key);
-                it != this->cfg.buf_indexes.end())
-                this->buf[it->second] = x::telem::cast<T>(series.at(-1));
+        for (const auto &[cmd_key, series]: frame) {
+            const auto it = this->cfg.buf_indexes.find(cmd_key);
+            if (it == this->cfg.buf_indexes.end()) continue;
+            this->buf[it->second] = x::telem::cast<T>(series.at(-1));
+            if (this->cfg.clocked()) this->staged[it->second] = true;
+        }
     }
 
     /// @brief stages the commands in frame for the next tick of a clocked sink.
+    /// @returns the held error of the loop thread, if any.
     x::errors::Error stage(const x::telem::Frame &frame) {
+        x::errors::Error err;
         {
             std::lock_guard lock(this->mu);
-            if (this->held_err) return std::exchange(this->held_err, x::errors::NIL);
             this->copy_commands(frame);
             this->pending = true;
             // Under mu, so that a failed write puts back a state set before it.
             this->set_state(frame);
+            err = std::exchange(this->held_err, x::errors::NIL);
         }
         this->cv.notify_one();
-        return x::errors::NIL;
+        return err;
     }
 
-    /// @brief sets the state of each commanded output to its value in written.
-    /// Requires mu.
-    void restore_state_locked() {
+    /// @brief puts each output that is not staged back to its value in written, and
+    /// its state with it. Requires mu.
+    void roll_back_locked() {
         x::telem::Frame frame(this->cfg.buf_indexes.size());
-        for (const auto &[cmd_key, i]: this->cfg.buf_indexes)
+        for (const auto &[cmd_key, i]: this->cfg.buf_indexes) {
+            if (this->staged[i]) continue;
+            this->buf[i] = this->written[i];
             frame.emplace(cmd_key, x::telem::Series(this->written[i]));
+        }
         this->set_state(frame);
     }
 
@@ -409,6 +422,7 @@ private:
                 this->cv.wait(lock, [this] { return this->pending || this->stopping; });
                 if (!this->pending) break;
                 std::ranges::copy(this->buf, this->active.begin());
+                std::ranges::fill(this->staged, false);
                 this->pending = false;
             }
             bool flagged = false;
@@ -434,10 +448,7 @@ private:
             if (!err) continue;
             {
                 std::lock_guard lock(this->mu);
-                if (!this->pending) {
-                    std::ranges::copy(this->written, this->buf.begin());
-                    this->restore_state_locked();
-                }
+                this->roll_back_locked();
                 this->held_err = translate_error(err);
             }
             this->warning_changed();

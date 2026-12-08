@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <future>
 #include <memory>
 #include <string>
@@ -779,7 +780,7 @@ WriteTaskConfig two_output_config(const x::telem::Rate execution_rate) {
 
 /// @brief returns a sink that writes to hw at 1 kHz.
 std::unique_ptr<WriteTaskSink<double>>
-clocked_sink(const std::shared_ptr<hardware::mock::Writer<double>> &hw) {
+clocked_sink(const std::shared_ptr<hardware::Writer<double>> &hw) {
     return std::make_unique<WriteTaskSink<double>>(
         two_output_config(x::telem::Rate(1000)),
         [hw](const WriteTaskConfig &)
@@ -803,10 +804,36 @@ double state_of(common::Sink &sink, const synnax::channel::Key key) {
     std::lock_guard lock(sink.chan_state_lock);
     return std::get<double>(sink.chan_state.at(key));
 }
+
+/// @brief forwards to a mock writer, and calls during_write inside each write after
+/// the mock takes the values.
+class HookedWriter final : public hardware::Writer<double> {
+    std::shared_ptr<hardware::mock::Writer<double>> mock;
+    std::function<void()> during_write;
+
+public:
+    HookedWriter(
+        std::shared_ptr<hardware::mock::Writer<double>> mock,
+        std::function<void()> during_write
+    ):
+        mock(std::move(mock)), during_write(std::move(during_write)) {}
+
+    x::errors::Error start() override { return this->mock->start(); }
+    x::errors::Error stop() override { return this->mock->stop(); }
+    x::errors::Error abort() override { return this->mock->abort(); }
+    x::errors::Error write(const std::vector<double> &data) override {
+        auto err = this->mock->write(data);
+        this->during_write();
+        return err;
+    }
+    std::pair<bool, x::errors::Error> wait(const x::telem::TimeSpan timeout) override {
+        return this->mock->wait(timeout);
+    }
+};
 }
 
-/// @brief a clocked task should run all its outputs as one DAQmx task, so that one
-/// clock applies them together.
+/// @brief it should run all the outputs of a clocked task as one DAQmx task, so that
+/// one clock applies them together.
 TEST(WriteTaskConfigTest, testClockedOutputsShareOneDAQmxTask) {
     EXPECT_EQ(
         two_output_config(x::telem::Rate(1000)).daqmx_tasks(),
@@ -818,8 +845,8 @@ TEST(WriteTaskConfigTest, testClockedOutputsShareOneDAQmxTask) {
     );
 }
 
-/// @brief a clocked task should configure a hardware timed single point sample clock
-/// at its execution rate.
+/// @brief it should give a clocked task a hardware timed single point sample clock at
+/// its execution rate.
 TEST(WriteTaskConfigTest, testClockedTaskConfiguresSampleClock) {
     const auto api = std::make_shared<daqmx::MockAPI>();
     const auto dmx = std::make_shared<daqmx::SugaredAPI>(api);
@@ -833,8 +860,8 @@ TEST(WriteTaskConfigTest, testClockedTaskConfiguresSampleClock) {
     EXPECT_EQ(api->calls_to("CfgSampClkTiming").size(), 1);
 }
 
-/// @brief a clocked sink should write a command once, wait for the tick that applies
-/// it, and report the commanded state.
+/// @brief it should write a command to a clocked sink once, wait for the tick that
+/// applies it, and report the commanded state.
 TEST(WriteTaskSinkTest, testClockedWriteWaitsForTickAfterEachWrite) {
     const auto written = std::make_shared<std::vector<std::vector<double>>>();
     const auto hw = std::make_shared<hardware::mock::Writer<double>>(written);
@@ -852,8 +879,8 @@ TEST(WriteTaskSinkTest, testClockedWriteWaitsForTickAfterEachWrite) {
     EXPECT_EQ(written->at(0), (std::vector<double>{3, 0}));
 }
 
-/// @brief a clocked sink should write the latest value of each output once per tick,
-/// so commands that one tick replaces never reach the outputs.
+/// @brief it should write the latest value of each output of a clocked sink once per
+/// tick, so commands that one tick replaces never reach the outputs.
 TEST(WriteTaskSinkTest, testClockedWriteSendsLatestValuesOncePerTick) {
     const auto written = std::make_shared<std::vector<std::vector<double>>>();
     const auto hw = std::make_shared<hardware::mock::Writer<double>>(written);
@@ -880,8 +907,9 @@ TEST(WriteTaskSinkTest, testClockedWriteSendsLatestValuesOncePerTick) {
     EXPECT_EQ(written->at(1), (std::vector<double>{3, 5}));
 }
 
-/// @brief a clocked sink should show a failed write at once, put the state back to
-/// the last written values, and return the error from the next write.
+/// @brief it should show a failed clocked write at once, put the state back to the
+/// last written values, and return the error from the next write, which it still
+/// stages.
 TEST(WriteTaskSinkTest, testClockedWriteErrorShowsAtOnce) {
     const auto written = std::make_shared<std::vector<std::vector<double>>>();
     const auto hw = std::make_shared<hardware::mock::Writer<double>>(
@@ -901,19 +929,55 @@ TEST(WriteTaskSinkTest, testClockedWriteErrorShowsAtOnce) {
     ASSERT_NIL(s.write(refused));
     ASSERT_EVENTUALLY_EQ(s.held_warning().message, "Failed to write commands");
     EXPECT_EQ(state_of(s, 11), 1);
-    auto dropped = command(1, 4);
-    ASSERT_OCCURRED_AS(s.write(dropped), daqmx::TEMPORARILY_UNREACHABLE);
+    auto next = command(1, 4);
+    ASSERT_OCCURRED_AS(s.write(next), daqmx::TEMPORARILY_UNREACHABLE);
     EXPECT_TRUE(s.held_warning().empty());
-    auto retried = command(1, 4);
-    ASSERT_NIL(s.write(retried));
+    EXPECT_EQ(state_of(s, 11), 4);
     ASSERT_EVENTUALLY_EQ(hw->wait_call_count.load(), 2);
     ASSERT_NIL(s.stop());
     ASSERT_EQ(written->size(), 3);
     EXPECT_EQ(written->at(2), (std::vector<double>{4, 0}));
 }
 
-/// @brief a clocked sink should show a missed tick of a write that came right after
-/// the last tick until it restarts.
+/// @brief it should put back the value and state of an output that a clocked write
+/// refused, and write a command staged during that write with the last written values
+/// of the other outputs.
+TEST(WriteTaskSinkTest, testClockedRefusedValueIsNotWrittenAgain) {
+    const auto written = std::make_shared<std::vector<std::vector<double>>>();
+    const auto mock = std::make_shared<hardware::mock::Writer<double>>(
+        written,
+        std::vector{x::errors::NIL},
+        std::vector{x::errors::NIL},
+        std::vector{x::errors::NIL, daqmx::ANALOG_WRITE_OUT_OF_BOUNDS, x::errors::NIL}
+    );
+    common::Sink *sp = nullptr;
+    const auto hooked = std::make_shared<HookedWriter>(mock, [&sp, &mock] {
+        if (mock->write_call_count.load() != 2) return;
+        auto fr = command(2, 5);
+        EXPECT_NIL(sp->write(fr));
+    });
+    const auto sink = clocked_sink(hooked);
+    common::Sink &s = *sink;
+    sp = &s;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    auto accepted = command(1, 1);
+    ASSERT_NIL(s.write(accepted));
+    ASSERT_EVENTUALLY_EQ(mock->wait_call_count.load(), 1);
+    auto refused = command(1, 99);
+    ASSERT_NIL(s.write(refused));
+    ASSERT_EVENTUALLY_EQ(mock->wait_call_count.load(), 2);
+    EXPECT_TRUE(s.held_warning().empty());
+    EXPECT_EQ(state_of(s, 11), 1);
+    EXPECT_EQ(state_of(s, 12), 5);
+    ASSERT_NIL(s.stop());
+    ASSERT_EQ(written->size(), 3);
+    EXPECT_EQ(written->at(1), (std::vector<double>{99, 0}));
+    EXPECT_EQ(written->at(2), (std::vector<double>{1, 5}));
+}
+
+/// @brief it should show a missed tick of a clocked write that came right after the
+/// last tick until the sink restarts.
 TEST(WriteTaskSinkTest, testClockedLateBackToBackWriteHoldsMissedTicks) {
     const auto hw = std::make_shared<hardware::mock::Writer<double>>();
     hw->wait_responses = {{.blocks = true}, {.late = true}, {}};
@@ -938,8 +1002,8 @@ TEST(WriteTaskSinkTest, testClockedLateBackToBackWriteHoldsMissedTicks) {
     ASSERT_NIL(s.stop());
 }
 
-/// @brief a clocked sink should keep the values of a write that DAQmx flags as late
-/// after an idle stretch, with no warning, since DAQmx still applies them.
+/// @brief it should keep the values of a clocked write that DAQmx flags as late after
+/// an idle stretch, with no warning, since DAQmx still applies them.
 TEST(WriteTaskSinkTest, testClockedLateWriteAfterIdleIsNotMissed) {
     const auto written = std::make_shared<std::vector<std::vector<double>>>();
     const auto hw = std::make_shared<hardware::mock::Writer<double>>(
@@ -964,8 +1028,8 @@ TEST(WriteTaskSinkTest, testClockedLateWriteAfterIdleIsNotMissed) {
     EXPECT_EQ(written->at(0), (std::vector<double>{0, 7}));
 }
 
-/// @brief a clocked sink should write a pending command before it stops, and wait
-/// for the tick that applies it.
+/// @brief it should write the pending command of a clocked sink before it stops, and
+/// wait for the tick that applies it.
 TEST(WriteTaskSinkTest, testClockedStopWritesPendingCommand) {
     const auto written = std::make_shared<std::vector<std::vector<double>>>();
     const auto hw = std::make_shared<hardware::mock::Writer<double>>(written);
@@ -1058,8 +1122,8 @@ TEST_F(SplitWriteTest, testWriteRunsOneDAQmxTaskPerDevice) {
     EXPECT_EQ(this->mock->calls_to("WriteAnalogF64").size(), 2);
 }
 
-/// @brief a clocked write should run its outputs on two devices as one DAQmx task with
-/// one sample clock.
+/// @brief it should run the outputs of a clocked write on two devices as one DAQmx
+/// task with one sample clock.
 TEST_F(SplitWriteTest, testClockedWriteRunsOneDAQmxTask) {
     const std::vector devices{this->create_device("dev1"), this->create_device("dev2")};
     auto state_idx = synnax::channel::Channel{
