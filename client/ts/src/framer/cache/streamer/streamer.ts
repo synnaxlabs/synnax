@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { alamos } from "@synnaxlabs/alamos";
+import type { alamos } from "@synnaxlabs/alamos";
 import {
   breaker,
   type CrudeTimeSpan,
@@ -151,10 +151,11 @@ const RECONNECTING: status.Crude = { variant: "warning", message: "reconnecting"
  */
 export class Multiplexed {
   private readonly props: Required<
-    Omit<MultiplexedProps, "removalDelay" | "breaker">
-  > & {
-    removalDelay: TimeSpan;
-  };
+    Omit<MultiplexedProps, "removalDelay" | "breaker" | "instrumentation">
+  > &
+    Pick<MultiplexedProps, "instrumentation"> & {
+      removalDelay: TimeSpan;
+    };
 
   // Serializes stream open, update, and close against each other. An open or update
   // retries while holding it, so close() interrupts them before acquiring it.
@@ -202,7 +203,7 @@ export class Multiplexed {
       joins,
       onWait,
       openStreamer,
-      instrumentation = alamos.NOOP,
+      instrumentation,
       removalDelay = TimeSpan.seconds(5),
     } = props;
     this.props = {
@@ -241,7 +242,7 @@ export class Multiplexed {
   ): Demand {
     if (this.connMu.closed)
       throw new UnexpectedError("demand() called on a closed telemetry streamer");
-    this.props.instrumentation.L.debug("adding stream demand", { keys });
+    this.props.instrumentation?.L.debug("adding stream demand", { keys });
     const entry: Entry = {
       handler,
       keys: new Set(keys),
@@ -335,7 +336,7 @@ export class Multiplexed {
       try {
         await this.releaseStream();
       } catch (e) {
-        ins.L.error("failed to close streamer", { error: e });
+        ins?.L.error("failed to close streamer", { error: e });
       }
     });
   }
@@ -412,7 +413,7 @@ export class Multiplexed {
         try {
           handler(key, next);
         } catch (err) {
-          this.props.instrumentation.L.error(
+          this.props.instrumentation?.L.error(
             "status handler failed",
             { error: err },
             true,
@@ -441,7 +442,11 @@ export class Multiplexed {
       try {
         handler();
       } catch (err) {
-        this.props.instrumentation.L.error("drop handler failed", { error: err }, true);
+        this.props.instrumentation?.L.error(
+          "drop handler failed",
+          { error: err },
+          true,
+        );
       }
     });
   }
@@ -526,7 +531,7 @@ export class Multiplexed {
           await this.releaseStream();
           this.flushBuffers(removed);
           this.breaker.reset();
-          ins.L.info("streamer closed, no keys to stream");
+          ins?.L.info("streamer closed, no keys to stream");
           this.releaseDeferred();
           return;
         }
@@ -540,7 +545,7 @@ export class Multiplexed {
           return this.releaseDeferred();
         const removed = Array.from(this.sentKeys).filter((k) => !desired.has(k));
         if (this.streamer == null) {
-          ins.L.info("creating new streamer", { keys: arrKeys });
+          ins?.L.info("creating new streamer", { keys: arrKeys });
           this.streamAbort = new AbortController();
           const streamer = await this.props.openStreamer(
             { channels: arrKeys, untimedKeys, throttleRate: THROTTLE_RATE },
@@ -565,7 +570,7 @@ export class Multiplexed {
           this.refresh();
           this.runLoop = this.run(streamer);
         } else {
-          ins.L.debug("updating streamer", () => ({
+          ins?.L.debug("updating streamer", () => ({
             prev: Array.from(this.sentKeys),
             next: arrKeys,
           }));
@@ -589,7 +594,7 @@ export class Multiplexed {
         this.breaker.reset();
         this.releaseDeferred();
       } catch (e) {
-        ins.L.error("failed to update streamer", { error: e });
+        ins?.L.error("failed to update streamer", { error: e });
         const failure = status.fromException(e, "Failed to stream channel");
         if (isDefinitive(e) && !this.connMu.closed && fresh.length > 0) {
           // One of the new keys caused the rejection. Retry with one of them, and
@@ -653,12 +658,12 @@ export class Multiplexed {
             try {
               e.handler(grouped);
             } catch (err) {
-              ins.L.error("stream handler failed", { error: err }, true);
+              ins?.L.error("stream handler failed", { error: err }, true);
             }
           });
       }
     } catch (e) {
-      ins.L.error("streamer run loop failed", { error: e }, true);
+      ins?.L.error("streamer run loop failed", { error: e }, true);
     } finally {
       // A loop that ends while demand remains is an outage, not a shutdown.
       if (!this.connMu.closed && this.streamer === streamer) {
