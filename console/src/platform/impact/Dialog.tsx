@@ -108,7 +108,6 @@ const kindOf = (e: impact.Entry): PickKind => {
   return "stuck";
 };
 
-/** Reports whether the caller may pick to delete the record of e with the change. */
 const deletable = (e: impact.Entry): boolean => e.choices.includes("delete");
 
 const picksOf = (picks: Picks): impact.Pick[] =>
