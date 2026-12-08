@@ -447,22 +447,22 @@ export class Multiplexed {
   }
 
   // Records the span a marker outdates for each streamed channel that the Core stores:
-  // the time range of the lost samples of its index's channels, or from the start of
+  // the time range of the lost samples of its clock's channels, or from the start of
   // its open block on when the range is zero or the Core sent none. A cut renumbers the
-  // samples a read places after it, so every channel of an index takes one span. The
+  // samples a read places after it, so every channel of a clock takes one span. The
   // open block is read now, since the stream can move to the next block before the
   // throttled outdate runs.
   private recordMiss(ranges?: Map<channel.Key, TimeRange>): void {
     const { store } = this.props;
-    const byIndex = new Map<channel.Key, TimeRange>();
+    const byClock = new Map<number, TimeRange>();
     ranges?.forEach((tr, key) => {
-      const index = store.index(key) ?? key;
-      const held = byIndex.get(index);
-      byIndex.set(index, held == null ? tr : mergeLost(held, tr));
+      const clock = store.clock(key) ?? key;
+      const held = byClock.get(clock);
+      byClock.set(clock, held == null ? tr : mergeLost(held, tr));
     });
     for (const key of this.sentKeys) {
       if (!store.stored(key)) continue;
-      let tr = byIndex.get(store.index(key) ?? key);
+      let tr = byClock.get(store.clock(key) ?? key);
       if (ranges != null && tr == null) continue;
       if (tr == null || tr.isZero) {
         const start = store.open(key)?.range.start;

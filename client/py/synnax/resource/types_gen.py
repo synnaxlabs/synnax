@@ -43,8 +43,6 @@ TYPE_RACK: Literal["rack"] = "rack"
 
 TYPE_RANGE: Literal["range"] = "range"
 
-TYPE_RANGE_ALIAS: Literal["range-alias"] = "range-alias"
-
 TYPE_ROLE: Literal["role"] = "role"
 
 TYPE_SCHEMATIC: Literal["schematic"] = "schematic"
@@ -118,7 +116,6 @@ Type = Literal[
     "project",
     "rack",
     "range",
-    "range-alias",
     "role",
     "schematic",
     "schematic_symbol",
