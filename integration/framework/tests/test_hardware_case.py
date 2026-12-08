@@ -176,6 +176,7 @@ class Case(HardwareCase):
         self._test_http_server_keys = []
         self._test_serial_port_keys = []
         self._test_tcp_server_keys = []
+        self._test_udp_socket_keys = []
         self._test_task_keys = []
         self._test_icd_keys = []
 
