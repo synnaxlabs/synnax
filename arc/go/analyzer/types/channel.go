@@ -10,6 +10,8 @@
 package types
 
 import (
+	"slices"
+
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
@@ -65,8 +67,10 @@ func KeyOnly(fn types.Type, name string) bool {
 }
 
 func usesVariable(t types.Type, name string) bool {
-	if t.Kind == types.KindVariable {
-		return t.Name == name
-	}
-	return t.Elem != nil && usesVariable(*t.Elem, name)
+	uses := func(p types.Param) bool { return usesVariable(p.Type, name) }
+	return (t.Kind == types.KindVariable && t.Name == name) ||
+		(t.Elem != nil && usesVariable(*t.Elem, name)) ||
+		(t.Constraint != nil && usesVariable(*t.Constraint, name)) ||
+		slices.ContainsFunc(t.Inputs, uses) ||
+		slices.ContainsFunc(t.Outputs, uses)
 }
