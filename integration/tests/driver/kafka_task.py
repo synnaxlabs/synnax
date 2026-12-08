@@ -29,6 +29,7 @@ from tests.driver.task import (
     WriteTaskCase,
     create_json_read,
     create_json_write,
+    delete_channels,
 )
 from x import net
 
@@ -203,12 +204,14 @@ class KafkaCase(SimulatorCase):
         if sys.platform == "win32":
             self.skip("The Kafka broker of the simulator runs only on POSIX hosts")
         super().setup()
-        self.cluster = self._connect_cluster()
 
     @override
     def _connect_device_for(self, sim_cls: type[DeviceSim]) -> None:
-        # setup connects the typed cluster of the Kafka sim, which has no device.
-        if not issubclass(sim_cls, KafkaSim):
+        # The Kafka sim has a typed cluster, not a device. It connects here, before the
+        # task setup that needs the cluster.
+        if issubclass(sim_cls, KafkaSim):
+            self.cluster = self._connect_cluster()
+        else:
             super()._connect_device_for(sim_cls)
 
     def _connect_cluster(self) -> kafka.cluster.Cluster:
@@ -238,15 +241,37 @@ class KafkaCase(SimulatorCase):
         assert self.cluster is not None
         return self.cluster.key
 
+    def delete_cluster(self) -> None:
+        """Delete the cluster of the simulator and the channels that its reads hold.
+        The tasks that name the cluster must be gone."""
+        if self.cluster is None:
+            return
+        key = self.cluster.key
+        try:
+            reads = self.client.kafka.clusters.retrieve(key).reads
+        except sy.NotFoundError:
+            reads = []
+        self.client.kafka.clusters.delete(key)
+        self.cluster = None
+        delete_channels(self.client, [k for r in reads for k in (r.channel, r.index)])
+
+    def release_channels(self) -> None:
+        """Delete the cluster, whose reads keep the task channels from deletion."""
+        self.delete_cluster()
+
+    @override
+    def delete_test_servers(self) -> None:
+        super().delete_test_servers()
+        self.delete_cluster()
+
     def teardown(self) -> None:
         """Run the remaining teardown, which deletes the tasks, then delete the
         cluster."""
         try:
             super().teardown()
         finally:
-            if self.cluster is not None:
-                with self._try_to("delete the Kafka cluster"):
-                    self.client.kafka.clusters.delete(self.cluster.key)
+            with self._try_to("delete the Kafka cluster"):
+                self.delete_cluster()
 
 
 class KafkaReadTaskCase(KafkaCase, ReadTaskCase[kafka.ReadTask]):
@@ -263,16 +288,10 @@ class KafkaReadTaskCase(KafkaCase, ReadTaskCase[kafka.ReadTask]):
         """Create the channels of the task and return its topics."""
         ...
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> kafka.ReadTask:
+    @override
+    def create_task(self) -> kafka.ReadTask:
         return kafka.ReadTask(
-            name=task_name,
+            name=self.task_name,
             device=self.cluster_key(),
             topics=self.create_channels(self.client),
         )
@@ -318,16 +337,10 @@ class KafkaWriteTaskCase(KafkaCase, WriteTaskCase[kafka.WriteTask]):
         """Create the command channels of the task and return its targets."""
         ...
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> kafka.WriteTask:
+    @override
+    def create_task(self) -> kafka.WriteTask:
         return kafka.WriteTask(
-            name=task_name,
+            name=self.task_name,
             device=self.cluster_key(),
             targets=self.create_channels(self.client),
         )
