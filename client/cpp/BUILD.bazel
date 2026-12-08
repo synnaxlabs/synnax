@@ -12,10 +12,7 @@ load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 cc_library(
     name = "synnax",
-    srcs = [
-        "transport.cpp",
-        "//client/cpp/version",
-    ],
+    srcs = ["transport.cpp"],
     hdrs = [
         "synnax.h",
         "transport.h",
@@ -57,6 +54,7 @@ cc_library(
         "//client/cpp/tcp/server",
         "//client/cpp/udp:client",
         "//client/cpp/udp/socket",
+        "//client/cpp/version",
         "//core/pkg/transport/grpc:api_grpc",
         "//freighter/cpp:freighter",
         "//freighter/cpp/grpc",
