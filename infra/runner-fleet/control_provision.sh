@@ -32,6 +32,11 @@ apt-get install -y gh nodejs
 npm install -g "pnpm@$PNPM_VERSION"
 curl -LsSf "https://astral.sh/uv/$UV_VERSION/install.sh" \
     | env UV_INSTALL_DIR=/usr/local/bin sh
+# Check - Runners reads the seats and logins with the AWS CLI.
+curl -fsSL -o /tmp/awscli.zip https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
+unzip -q /tmp/awscli.zip -d /tmp
+/tmp/aws/install
+rm -rf /tmp/awscli.zip /tmp/aws
 
 # Many runners start a job at once, so swap absorbs a burst of memory use.
 if [ ! -e /swapfile ]; then
