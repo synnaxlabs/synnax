@@ -230,10 +230,14 @@ class OutageCase(TestCase):
             timeout=_START_TIMEOUT,
         )
 
-    def outage(self, length: sy.TimeSpan) -> Outage:
+    def outage(
+        self, length: sy.TimeSpan, during: Callable[[], None] | None = None
+    ) -> Outage:
         """Cuts the Driver from the Core by the fault of the case for length, then
         joins them and waits until the Driver reports itself running again.
 
+        :param during: Runs once the Driver may have found the fault, at the gap bound
+            after the start. The outage lasts at least as long as it runs.
         :returns: The times the outage started and ended.
         """
         assert self._core is not None and self._proxy is not None
@@ -245,7 +249,13 @@ class OutageCase(TestCase):
             self._core.kill()
         else:
             self._proxy.stall()
-        hold(length, reason="the length of the outage")
+        if during is not None:
+            hold(gap_bound(self.fault), reason="until the Driver finds the fault")
+            during()
+        hold(
+            max(sy.TimeSpan(0), length - (sy.Timestamp.now() - start)),
+            reason="the length of the outage",
+        )
         if self.fault is Fault.STALL:
             self._proxy.resume()
         else:
