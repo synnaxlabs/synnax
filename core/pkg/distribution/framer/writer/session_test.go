@@ -10,6 +10,7 @@
 package writer_test
 
 import (
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -234,15 +235,25 @@ var _ = Describe("Session", func() {
 					Keys:                     keysA,
 					Start:                    10 * telem.SecondTS,
 					AutoIndexPersistInterval: writer.AlwaysIndexPersistOnAutoCommit,
+					Sync:                     new(true),
 					ControlSubject:           testSubject,
 				}))
-				// The first write of a stretch waits for the log.
+				release := sync.OnceFunc(func() { close(gated.release) })
+				DeferCleanup(release)
+				// The first write of a stretch waits for the log. A writer that syncs
+				// returns once the sync of its write has returned.
 				write(w, 10)
 				Eventually(writes.Outlet()).Should(Receive())
 				gated.held.Store(true)
-				write(w, 11)
+				written := make(chan struct{})
+				go func() {
+					defer GinkgoRecover()
+					defer close(written)
+					write(w, 11)
+				}()
 				Eventually(writes.Outlet()).Should(Receive())
-				close(gated.release)
+				release()
+				Eventually(written).Should(BeClosed())
 				Expect(w.Close()).To(Succeed())
 			},
 		)
