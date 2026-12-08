@@ -61,7 +61,7 @@ const RemoteFields = () => {
 };
 
 /** The connect form of a typed UDP socket. Closes with the key of the socket. */
-const Connect = ({
+export const Connect = ({
   deviceKey,
   rack: defaultRack,
   close,
