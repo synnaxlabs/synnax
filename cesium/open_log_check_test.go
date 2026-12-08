@@ -52,7 +52,7 @@ func openLog(
 }
 
 // minLog keeps each crash image small: an open writes its whole log file as zeros.
-var minLog = cesium.WithLogFileSize(telem.Size(log.MinFileSize))
+var minLog = cesium.WithLogFileSize(minLogFileSize)
 
 // durableFS calls onEvent after each call that changes what a crash keeps: a create, a
 // truncate, a sync, a remove, a rename, and a directory sync. It calls onWrite, when
