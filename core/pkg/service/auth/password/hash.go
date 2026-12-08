@@ -38,8 +38,9 @@ type verifier interface {
 type hasher interface {
 	verifier
 	hash(plaintext string) ([]byte, error)
-	// weaker returns true when hash, which the hasher made, takes less work than the
-	// hashes the hasher makes now.
+	// weaker returns true when hash, which the hasher made, has weaker parameters
+	// than the hashes the hasher makes now: for Argon2id, less memory, or the same
+	// memory and less time; for PBKDF2, fewer iterations.
 	weaker(hash []byte) bool
 }
 
@@ -163,7 +164,8 @@ func (a argon2id) weaker(hash []byte) bool {
 		return false
 	}
 	memory, time, _, err := argon2idParams(params)
-	return err == nil && (memory < a.memory || time < a.time)
+	return err == nil &&
+		(memory < a.memory || (memory == a.memory && time < a.time))
 }
 
 // pbkdf2SHA256 is the one password hash NIST approves. It makes hashes with its

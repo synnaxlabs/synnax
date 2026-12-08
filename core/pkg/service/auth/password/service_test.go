@@ -11,6 +11,8 @@ package password_test
 
 import (
 	"context"
+	"encoding/base64"
+	"fmt"
 	"strings"
 	"uuid"
 
@@ -24,6 +26,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
+	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -385,6 +388,30 @@ var _ = Describe("Weak hashes", func() {
 		},
 		Entry("Argon2id", false, "m=19456,t=2,p=1"),
 		Entry("PBKDF2", true, "i=600000"),
+	)
+
+	DescribeTable(
+		"Should keep an Argon2id hash that is not weaker than a current one",
+		func(ctx SpecContext, memory, time uint32) {
+			svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
+			salt := []byte("0123456789abcdef")
+			key := argon2.IDKey([]byte("p"), salt, time, memory, 1, 32)
+			stored := fmt.Appendf(nil,
+				"$argon2id$v=%d$m=%d,t=%d,p=1$%s$%s",
+				argon2.Version,
+				memory,
+				time,
+				base64.RawStdEncoding.EncodeToString(salt),
+				base64.RawStdEncoding.EncodeToString(key),
+			)
+			alice := subject()
+			name := uuid.New().String()
+			createHash(ctx, db, alice, name, stored)
+			MustSucceed(svc.Authenticate(ctx, proof(name, "p")))
+			Expect(storedHash(ctx, svc, alice)).To(Equal(stored))
+		},
+		Entry("more memory and less time", uint32(64*1024), uint32(1)),
+		Entry("the same memory and more time", uint32(19*1024), uint32(3)),
 	)
 
 	It("Should keep a hash that takes more work than a current one", func(
