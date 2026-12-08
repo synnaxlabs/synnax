@@ -75,13 +75,17 @@ Each deployment records its version and commit. Before a deploy, while it holds 
 host's queue, the deploy job reads what the host serves. It refuses a commit that lacks
 the commit the host serves for the same version, because the deploy would remove live
 pages. When a new train takes the root, the train it replaces moves to its own host, so
-the job also refuses when that train's ref lacks the commit the root serves. Set `force`
-to replace the pages anyway, such as to roll back a bad deploy. A ref that holds the
-same changes under other commits, such as a cherry-pick of a branch that a deploy built,
-also needs `force`.
+the job also refuses when that train's ref lacks the commit the root serves. It refuses
+a host that serves a train the plan does not know, such as a train that shipped while
+the deploy waited, so dispatch the deploy again. Set `force` to replace the pages
+anyway, such as to roll back a bad deploy. A ref that holds the same changes under other
+commits, such as a cherry-pick of a branch that a deploy built, also needs `force`.
 
 To change the docs of a released train, such as to add a blog post, merge the change
 into `main`, then cherry-pick it onto the train's release branch in a pull request. The
 merge deploys the train. If the branch does not exist, first cut `release/X.Y` from the
-train's newest stable Core tag. Only the root serves the blog and release notes, so a
-post or a note for a patch of an older train also goes onto the newest train's branch.
+train's newest stable Core tag. A push deploys only from the branch, so it fails while
+the branch lacks that tag, such as when the Core's `X.Y.0` shipped from `main` after
+another product cut the branch. Merge the tag into the branch, and the next push
+deploys. Only the root serves the blog and release notes, so a post or a note for a
+patch of an older train also goes onto the newest train's branch.
