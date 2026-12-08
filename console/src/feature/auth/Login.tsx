@@ -467,14 +467,15 @@ export const Login = (): ReactElement => {
                       </Icon.Colored>
                     </Flex.Box>
                     {inviteRevealed ? (
-                      <Input.Text
-                        value={inviteCode}
-                        onChange={setInviteCode}
-                        placeholder="Invite code"
-                        size="large"
-                        full="x"
-                        autoFocus
-                      />
+                      <Input.Item label="Invite code" full="x">
+                        <Input.Text
+                          value={inviteCode}
+                          onChange={setInviteCode}
+                          size="large"
+                          full="x"
+                          autoFocus
+                        />
+                      </Input.Item>
                     ) : (
                       <Button.Button
                         variant="text"

@@ -148,7 +148,7 @@ const rejected = (error: Error): connection.Status => ({
 });
 
 const INVITE_CONTROL = "I have an invite code";
-const INVITE_PLACEHOLDER = "Invite code";
+const INVITE_LABEL = "Invite code";
 const INVITE_CODE = "syi_code";
 
 // a server that also answers invites, and the record of a Core that reaches it
@@ -167,7 +167,7 @@ const typeInviteCode = async (): Promise<void> => {
   fireEvent.click(await screen.findByText(ALPHA.name));
   fireEvent.click(await screen.findByText(INVITE_CONTROL));
   // a space comes along with a pasted code
-  fireEvent.change(await screen.findByPlaceholderText(INVITE_PLACEHOLDER), {
+  fireEvent.change(await screen.findByLabelText(INVITE_LABEL), {
     target: { value: ` ${INVITE_CODE}\n` },
   });
 };
@@ -510,7 +510,7 @@ describe("Auth login", () => {
     await renderLogin(core);
     fireEvent.click(await screen.findByText(ALPHA.name));
     fireEvent.click(await screen.findByText(INVITE_CONTROL));
-    expect(await screen.findByPlaceholderText(INVITE_PLACEHOLDER)).toBeTruthy();
+    expect(await screen.findByLabelText(INVITE_LABEL)).toBeTruthy();
     expect(screen.queryByText(INVITE_CONTROL)).toBeNull();
   });
 
