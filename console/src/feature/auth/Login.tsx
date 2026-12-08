@@ -37,7 +37,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Shell } from "@/feature/shell";
 import { Core } from "@/platform/core";

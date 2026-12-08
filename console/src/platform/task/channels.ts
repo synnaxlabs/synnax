@@ -9,7 +9,7 @@
 
 import { channel, NotFoundError, type Synnax as Client } from "@synnaxlabs/client";
 import { caseconv, DataType, deep, errors, primitive } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 /** @returns the channel with the given key, or null when it does not exist or is 0. */
 const retrieveChannel = async (

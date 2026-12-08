@@ -9,7 +9,7 @@
 
 import { type Middleware, Timeout, Unreachable } from "@synnaxlabs/freighter";
 import { array, errors, strings } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 export class SynnaxError extends errors.createTyped("sy") {}
 

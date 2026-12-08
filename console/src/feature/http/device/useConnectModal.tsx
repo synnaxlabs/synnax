@@ -20,7 +20,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Device as PDevice, type Flux } from "@synnaxlabs/pluto";
 import { deep, json } from "@synnaxlabs/x";
 import { useRef, useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { connectionOf } from "@/feature/http/device/sample";
 import {

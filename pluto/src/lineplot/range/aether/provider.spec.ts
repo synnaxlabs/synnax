@@ -18,7 +18,7 @@ import {
   TimeStamp,
 } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { lineplot } from "@/lineplot/aether";

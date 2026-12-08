@@ -9,7 +9,7 @@
 
 import { mqtt, status, type Synnax } from "@synnaxlabs/client";
 import { json, TimeSpan } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { retrieveScanTask } from "@/feature/mqtt/device/retrieveScanTask";
 import {

@@ -9,7 +9,7 @@
 
 import { channel, type device } from "@synnaxlabs/client";
 import { caseconv } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Task } from "@/platform/task";
 

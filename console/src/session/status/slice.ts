@@ -10,7 +10,7 @@
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { status } from "@synnaxlabs/client";
 import { array, uuid } from "@synnaxlabs/x";
-import z from "zod";
+import * as z from "zod";
 
 export const SLICE_NAME = "status";
 

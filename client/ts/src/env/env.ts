@@ -10,7 +10,7 @@
 import type { ChildProcess } from "node:child_process";
 
 import { errors, TimeSpan } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { ValidationError } from "@/errors";
 

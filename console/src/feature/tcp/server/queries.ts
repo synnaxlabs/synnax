@@ -10,7 +10,7 @@
 import { actions, rack, resource, tcp } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
 import { deep, primitive, type record, uuid, verbs } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 const RESOURCE_NAME = "TCP server";
 

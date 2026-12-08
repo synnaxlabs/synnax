@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type device, status, type Synnax, TimeSpan } from "@synnaxlabs/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Device } from "@/feature/sift/device";
 

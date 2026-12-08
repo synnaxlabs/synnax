@@ -30,7 +30,7 @@ import {
 } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Analytics } from "@/platform/analytics";
 import { wrapWithSink } from "@/platform/analytics/testutil";

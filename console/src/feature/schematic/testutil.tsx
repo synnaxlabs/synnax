@@ -38,7 +38,7 @@ import {
   Suspense,
 } from "react";
 import { beforeAll } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Project } from "@/feature/project";
 import { Schematic } from "@/feature/schematic";

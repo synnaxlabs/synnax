@@ -18,7 +18,7 @@ import {
   TimeStamp,
   xy,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { theming } from "@/theming/aether";

@@ -9,7 +9,7 @@
 
 import type { Instrumentation } from "@synnaxlabs/alamos";
 import { type bounds, box, type destructor, xy } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { alamos } from "@/alamos/aether";

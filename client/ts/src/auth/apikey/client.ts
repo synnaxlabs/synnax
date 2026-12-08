@@ -9,7 +9,7 @@
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
 import { binary, type CrudeTimeStamp, TimeStamp, uuid } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { type APIKey, apiKeyZ, type Key, keyZ } from "@/auth/apikey/types.gen";
 import { InvalidTokenError } from "@/errors";

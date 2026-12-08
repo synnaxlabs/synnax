@@ -9,7 +9,7 @@
 
 import { theme } from "@synnaxlabs/lyra/theme";
 import { border, box, color, location, notation, scale, text, xy } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";

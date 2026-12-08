@@ -12,7 +12,7 @@ import type { AddressInfo } from "node:net";
 
 import { binary, type CrudeTimeSpan, TimeSpan, url, zod } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   type FetchResponse,

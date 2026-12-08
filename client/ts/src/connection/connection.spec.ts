@@ -15,7 +15,7 @@ import {
 } from "@synnaxlabs/freighter";
 import { type breaker, observe, sleep, TimeSpan, TimeStamp, url } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { auth } from "@/auth";
 import { connection } from "@/connection";

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type device, tcp } from "@synnaxlabs/client";
-import { z } from "zod";
+import * as z from "zod";
 
 export const MAKE = "tcp";
 

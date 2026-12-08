@@ -9,7 +9,7 @@
 
 import { channel, type icd, mqtt, type task } from "@synnaxlabs/client";
 import { zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Device } from "@/feature/mqtt/device";
 import { Task } from "@/platform/task";

@@ -18,7 +18,7 @@ import {
   unique,
   uuid,
 } from "@synnaxlabs/x";
-import z from "zod";
+import * as z from "zod";
 
 import type { batch } from "@/batch";
 import type { label } from "@/label";

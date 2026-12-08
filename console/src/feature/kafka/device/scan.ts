@@ -9,7 +9,7 @@
 
 import type { task } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 export const SCAN_TYPE = "kafka_scan";
 

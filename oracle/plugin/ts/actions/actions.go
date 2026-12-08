@@ -126,7 +126,7 @@ func (p *Plugin) generateFile(
 		data.Actions = append(data.Actions, a)
 	}
 
-	mgr.AddImport("zod", "z")
+	mgr.AddNamespaceImport("zod", "z")
 	mgr.AddImport("immer", "Draft")
 	sameDir := paths.CalculateImport(outputPath, outputPath)
 	mgr.AddImport(sameDir+"/types.gen", tsName)

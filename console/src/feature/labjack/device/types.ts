@@ -9,7 +9,7 @@
 
 import { channel, type device } from "@synnaxlabs/client";
 import { bounds, type record } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Device } from "@/platform/device";
 

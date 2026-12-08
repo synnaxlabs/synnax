@@ -9,7 +9,7 @@
 
 import { type color, ranger, type Synnax } from "@synnaxlabs/client";
 import { bounds, box, TimeRange, TimeStamp, xy } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { color as aetherColor } from "@/color/aether";
