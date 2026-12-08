@@ -249,12 +249,12 @@ type ReadRequest struct {
 	// leaves them out. A CSV read fails without it unless Keys holds every index.
 	TimestampsIncluded bool `json:"timestamps_included"`
 	// Latest reads only the newest Latest samples of each channel, when it is above 0.
-	// A CSV or TDMS read takes the newest Latest rows of each index instead. A read
-	// cannot combine it with Earliest, Reduction, or more than one range.
+	// A CSV or TDMS read takes the newest Latest rows of its time column instead. A
+	// read cannot combine it with Earliest, Reduction, or more than one range.
 	Latest uint32 `json:"latest"`
 	// Earliest reads only the oldest Earliest samples of each channel, when it is above
-	// 0. A CSV or TDMS read takes the oldest Earliest rows of each index instead. A
-	// read cannot combine it with Latest, Reduction, or more than one range.
+	// 0. A CSV or TDMS read takes the oldest Earliest rows of its time column instead.
+	// A read cannot combine it with Latest, Reduction, or more than one range.
 	Earliest uint32 `json:"earliest"`
 }
 

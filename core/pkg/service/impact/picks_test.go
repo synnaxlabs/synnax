@@ -21,11 +21,7 @@ import (
 )
 
 var _ = Describe("Picks", func() {
-	var (
-		seen   = resource.ID{Type: "panel", Key: "seen"}
-		unseen = resource.ID{Type: "panel", Key: "unseen"}
-	)
-	visible := func(id resource.ID) bool { return id != unseen }
+	seen := resource.ID{Type: "panel", Key: "seen"}
 	healEntry := func(record resource.ID) impact.Entry {
 		return impact.Entry{
 			Record:  record,
@@ -36,20 +32,14 @@ var _ = Describe("Picks", func() {
 	}
 
 	Describe("NewPicks", func() {
-		DescribeTable("Should refuse a pick that is not a choice",
-			func(opts impact.PlanOptions, message string) {
-				Expect(impact.NewPicks(opts)).Error().To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(message)),
-				))
-			},
-			Entry("named", impact.PlanOptions{
+		It("Should refuse a pick that is not a choice", func() {
+			Expect(impact.NewPicks(impact.PlanOptions{
 				Picks: map[resource.ID]impact.Effect{seen: impact.EffectRestrict},
-			}, "restrict is not a choice"),
-			Entry("hidden", impact.PlanOptions{
-				Hidden: new(impact.EffectCascade),
-			}, "cascade is not a choice"),
-		)
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("restrict is not a choice")),
+			))
+		})
 	})
 
 	Describe("Of", func() {
@@ -63,29 +53,10 @@ var _ = Describe("Picks", func() {
 				To(Equal(impact.EffectRetarget))
 		})
 
-		It("Should return the pick that names a visible entry", func() {
+		It("Should return the pick that names an entry", func() {
 			Expect(of(impact.PlanOptions{
-				Picks:   map[resource.ID]impact.Effect{seen: impact.EffectKeep},
-				Visible: visible,
+				Picks: map[resource.ID]impact.Effect{seen: impact.EffectKeep},
 			}, healEntry(seen))).To(Equal(impact.EffectKeep))
-		})
-
-		It("Should give a hidden entry the hidden pick, not a named one", func() {
-			Expect(of(impact.PlanOptions{
-				Picks:   map[resource.ID]impact.Effect{unseen: impact.EffectKeep},
-				Visible: visible,
-			}, healEntry(unseen))).To(Equal(impact.EffectRetarget))
-			Expect(of(impact.PlanOptions{
-				Hidden:  new(impact.EffectKeep),
-				Visible: visible,
-			}, healEntry(unseen))).To(Equal(impact.EffectKeep))
-		})
-
-		It("Should leave a hidden entry that does not offer the hidden pick", func() {
-			Expect(of(impact.PlanOptions{
-				Hidden:  new(impact.EffectCancel),
-				Visible: visible,
-			}, healEntry(unseen))).To(Equal(impact.EffectRetarget))
 		})
 
 		It("Should return nothing for an entry that offers no pick", func() {

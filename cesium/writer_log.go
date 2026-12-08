@@ -450,7 +450,11 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 		if err != nil {
 			return err
 		}
-		lk.h, lk.w, lk.id, lk.committed = h, segment.NewWriter(h, cfg), id, 0
+		sw, err := segment.NewWriter(h, cfg)
+		if err != nil {
+			return errors.Join(err, h.Close())
+		}
+		lk.h, lk.w, lk.id, lk.committed = h, sw, id, 0
 	}
 	if err := lk.w.Write(p); err != nil {
 		return err

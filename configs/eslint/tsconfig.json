@@ -3,6 +3,8 @@
   "compilerOptions": { "composite": true, "types": ["node"] },
   "include": [
     "index.ts",
+    "browsers.ts",
+    "browsers.spec.ts",
     "compiler.ts",
     "compiler.spec.ts",
     "eslint.config.ts",

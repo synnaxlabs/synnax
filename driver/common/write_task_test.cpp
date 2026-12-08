@@ -104,6 +104,23 @@ public:
     }
 };
 
+/// @brief holds the opens of a test factory until release.
+class Gate {
+    std::promise<void> promise;
+    bool released = false;
+
+public:
+    /// @brief the future that the factory waits on before each open.
+    std::shared_future<void> future = this->promise.get_future().share();
+
+    /// @brief lets the opens through. Later calls do nothing.
+    void release() {
+        if (this->released) return;
+        this->released = true;
+        this->promise.set_value();
+    }
+};
+
 /// @brief set_state should use the last sample from a multi-sample series.
 TEST(TestCommonWriteTask, testSetStateUsesLastSample) {
     x::breaker::Breaker cancel;
@@ -477,26 +494,20 @@ TEST(TestCommonWriteTask, StartAnsweredAfterStreamerOpens) {
         std::vector<synnax::channel::Key>{1},
         std::make_shared<std::vector<x::telem::Frame>>()
     );
-    std::promise<void> open;
-    streamer_factory->open_gate = open.get_future().share();
+    Gate open;
+    streamer_factory->open_gate = open.future;
     auto ctx = create_context();
     MockSink *sink = nullptr;
     auto write_task = create_write_task(ctx, streamer_factory, sink);
 
-    bool released = false;
-    const auto release = [&] {
-        if (released) return;
-        released = true;
-        open.set_value();
-    };
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
     x::defer::defer stop([&] {
-        release();
+        open.release();
         write_task->stop("", false);
     });
     ASSERT_FALSE(write_task->start("start_cmd_2", cancel));
     EXPECT_TRUE(ctx->snapshot().empty());
-    release();
+    open.release();
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     const auto statuses = ctx->snapshot();
     EXPECT_EQ(statuses[0].details.cmd, "start_cmd");
@@ -823,12 +834,12 @@ std::unique_ptr<WriteTask> create_state_write_task(
 TEST(TestCommonWriteTask, StateWriterOpenErrorFailsStart) {
     x::breaker::Breaker cancel;
     auto ctx = create_context();
-    std::promise<void> open;
+    Gate open;
     const auto writer_factory = std::make_shared<pipeline::testutil::WriterFactory>(
         std::make_shared<x::sync::List<x::telem::Frame>>(),
         std::vector{OPEN_ERR}
     );
-    writer_factory->open_gate = open.get_future().share();
+    writer_factory->open_gate = open.future;
     auto write_task = create_state_write_task(
         ctx,
         writer_factory,
@@ -837,20 +848,14 @@ TEST(TestCommonWriteTask, StateWriterOpenErrorFailsStart) {
         std::make_shared<std::vector<x::errors::Error>>()
     );
 
-    bool released = false;
-    const auto release = [&] {
-        if (released) return;
-        released = true;
-        open.set_value();
-    };
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
     x::defer::defer stop([&] {
-        release();
+        open.release();
         write_task->stop("stop_cmd", true);
     });
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
     EXPECT_EQ(ctx->snapshot()[0].message, "Started task");
-    release();
+    open.release();
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     const auto status = ctx->snapshot()[1];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
@@ -862,12 +867,12 @@ TEST(TestCommonWriteTask, StateWriterOpenErrorFailsStart) {
 TEST(TestCommonWriteTask, CommandErrorWhileStateWriterOpens) {
     x::breaker::Breaker cancel;
     auto ctx = create_context();
-    std::promise<void> open;
+    Gate open;
     const auto cmd_reads = std::make_shared<std::vector<x::telem::Frame>>();
     cmd_reads->emplace_back(1, x::telem::Series(static_cast<uint8_t>(1)));
     const auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
     const auto writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
-    writer_factory->open_gate = open.get_future().share();
+    writer_factory->open_gate = open.future;
     auto write_task = create_state_write_task(
         ctx,
         writer_factory,
@@ -878,20 +883,14 @@ TEST(TestCommonWriteTask, CommandErrorWhileStateWriterOpens) {
         )
     );
 
-    bool released = false;
-    const auto release = [&] {
-        if (released) return;
-        released = true;
-        open.set_value();
-    };
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
     x::defer::defer stop([&] {
-        release();
+        open.release();
         write_task->stop("stop_cmd", true);
     });
     ASSERT_EVENTUALLY_GE(writes->size(), 1);
     // The failed command stops the task, which waits for the state writer to open.
-    release();
+    open.release();
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     const auto status = ctx->snapshot()[1];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
@@ -914,8 +913,8 @@ TEST(TestCommonWriteTask, StateWriterReopenErrorFailsWrite) {
     );
     // A writer error before the command streamer opens fails the start, so the writer
     // opens only after the start answer.
-    std::promise<void> open;
-    writer_factory->open_gate = open.get_future().share();
+    Gate open;
+    writer_factory->open_gate = open.future;
     auto write_task = create_state_write_task(
         ctx,
         writer_factory,
@@ -924,20 +923,14 @@ TEST(TestCommonWriteTask, StateWriterReopenErrorFailsWrite) {
         std::make_shared<std::vector<x::errors::Error>>()
     );
 
-    bool released = false;
-    const auto release = [&] {
-        if (released) return;
-        released = true;
-        open.set_value();
-    };
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
     x::defer::defer stop([&] {
-        release();
+        open.release();
         write_task->stop("stop_cmd", true);
     });
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
     EXPECT_EQ(ctx->snapshot()[0].message, "Started task");
-    release();
+    open.release();
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     const auto status = ctx->snapshot()[1];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
@@ -1603,10 +1596,8 @@ TEST(TestCommonWriteTask, WarnsWhileStateWriterWaitsForALicense) {
         std::make_shared<std::vector<x::errors::Error>>()
     );
     auto writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
-    writer_factory->open_errors = {
-        synnax::errors::LICENSE_MISSING,
-        synnax::errors::LICENSE_MISSING,
-    };
+    // Enough failed opens that the wait outlasts the status flusher.
+    writer_factory->open_errors = std::vector(300, synnax::errors::LICENSE_MISSING);
     auto streamer_factory = pipeline::testutil::simple_streamer_factory(
         std::vector<synnax::channel::Key>{1},
         std::make_shared<std::vector<x::telem::Frame>>()
@@ -1629,6 +1620,7 @@ TEST(TestCommonWriteTask, WarnsWhileStateWriterWaitsForALicense) {
         streamer_factory
     );
     ASSERT_TRUE(write_task.start("cmd", cancel));
+    x::defer::defer stop([&] { write_task.stop("stop", true); });
     const auto showed = [&] {
         return std::ranges::any_of(ctx->snapshot(), [](const auto &s) {
             return s.message == "Waiting for a license";
@@ -1649,7 +1641,6 @@ TEST(TestCommonWriteTask, WarnsWhileStateWriterWaitsForALicense) {
         std::chrono::seconds(5),
         std::chrono::milliseconds(10)
     );
-    ASSERT_TRUE(write_task.stop("stop", true));
 }
 
 /// @brief it should show a license warning while its command streamer reopens into a
@@ -1712,6 +1703,7 @@ TEST(TestCommonWriteTask, WarnsWhileCommandStreamerWaitsForALicense) {
         streamer_factory
     );
     ASSERT_TRUE(write_task.start("cmd", cancel));
+    x::defer::defer stop([&] { write_task.stop("stop", true); });
     const auto showed = [&] {
         return std::ranges::any_of(ctx->snapshot(), [](const auto &s) {
             return s.message == "Waiting for a license";
@@ -1731,7 +1723,6 @@ TEST(TestCommonWriteTask, WarnsWhileCommandStreamerWaitsForALicense) {
         std::chrono::seconds(5),
         std::chrono::milliseconds(10)
     );
-    ASSERT_TRUE(write_task.stop("stop", true));
 }
 
 /// @brief it should keep the Core warning of a task with no state channels while its

@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use keyring_core::{Entry, Error};
-use serde::{Deserialize, Serialize};
+use serde::ser::{Serialize, SerializeStruct, Serializer};
 use serde_json::{Map, Value};
 
 /// The keychain service and account of the API key.
@@ -33,13 +33,27 @@ pub const KEY_HELPER: &str = if cfg!(windows) {
 };
 
 /// What the discovery file holds. It holds no secret.
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, PartialEq)]
 pub struct File {
     pub host: String,
     pub port: u16,
-    pub secure: bool,
+    pub insecure: bool,
     /// The absolute path of the program that prints the API key.
     pub api_key_helper: PathBuf,
+}
+
+impl Serialize for File {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut file = serializer.serialize_struct("File", 5)?;
+        file.serialize_field("host", &self.host)?;
+        file.serialize_field("port", &self.port)?;
+        file.serialize_field("insecure", &self.insecure)?;
+        // Some clients read only `secure`. Drop it when no supported client reads only
+        // `secure`.
+        file.serialize_field("secure", &!self.insecure)?;
+        file.serialize_field("api_key_helper", &self.api_key_helper)?;
+        file.end()
+    }
 }
 
 /// The field where Synnax Desktop 1.1 saved the API key in the discovery file.
@@ -206,7 +220,7 @@ mod tests {
         File {
             host: "127.0.0.1".to_string(),
             port: 4321,
-            secure: false,
+            insecure: true,
             api_key_helper: PathBuf::from("/opt/synnax").join(KEY_HELPER),
         }
     }
@@ -248,10 +262,21 @@ mod tests {
                 serde_json::json!({
                     "host": "127.0.0.1",
                     "port": 4321,
+                    "insecure": true,
                     "secure": false,
                     "api_key_helper": file().api_key_helper,
                 })
             );
+        }
+    }
+
+    #[test]
+    fn writes_secure_as_the_inverse_of_insecure() {
+        for insecure in [true, false] {
+            let file = File { insecure, ..file() };
+            let fields = serde_json::to_value(&file).unwrap();
+            assert_eq!(fields["insecure"], insecure);
+            assert_eq!(fields["secure"], !insecure);
         }
     }
 

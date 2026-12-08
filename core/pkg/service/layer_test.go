@@ -32,8 +32,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	sectestutil "github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
+	policyversions "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	roleversions "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
+	oidctestutil "github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
 	authv0 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -140,6 +146,53 @@ func markApplied(ctx context.Context, db *gorp.DB, namespace string, keys ...str
 			)
 		}),
 	})).To(Succeed())
+}
+
+// storeRetrievePolicy stores, on a store that has not opened a layer, a policy that
+// lets a new role retrieve objects.
+func storeRetrievePolicy(
+	ctx context.Context,
+	db *gorp.DB,
+	objects ...resource.ID,
+) policy.Key {
+	GinkgoHelper()
+	chainKeys := func(chain []gorp.Migration) []string {
+		return lo.Map(chain, func(m gorp.Migration, _ int) string { return m.Key() })
+	}
+	markApplied(ctx, db, types.Name[role.Role](), chainKeys(roleversions.Migrations)...)
+	markApplied(
+		ctx,
+		db,
+		types.Name[policy.Policy](),
+		chainKeys(policyversions.Migrations)...,
+	)
+	r := role.Role{Key: uuid.New(), Name: "Operator"}
+	Expect(gorp.WrapWriter[role.Key, role.Role](db).Set(ctx, r)).To(Succeed())
+	p := policy.Policy{
+		Key:     uuid.New(),
+		Name:    "Retrieve",
+		Role:    r.Key,
+		Objects: objects,
+		Actions: []access.Action{access.ActionRetrieve},
+	}
+	Expect(gorp.WrapWriter[policy.Key, policy.Policy](db).Set(ctx, p)).To(Succeed())
+	return p.Key
+}
+
+// policyObjects returns the objects of the policy stored under key.
+func policyObjects(
+	ctx context.Context,
+	layer *service.Layer,
+	db *gorp.DB,
+	key policy.Key,
+) []resource.ID {
+	GinkgoHelper()
+	var p policy.Policy
+	Expect(layer.RBAC.Policy.NewRetrieve().
+		Where(policy.MatchKeys(key)).
+		Entry(&p).
+		Exec(ctx, db)).To(Succeed())
+	return p.Objects
 }
 
 // readConfigV4 returns an HTTP read config with one field, as Core v0.61 and v0.62
@@ -2055,12 +2108,15 @@ var _ = Describe("Auth methods", func() {
 		),
 	)
 	It("Should accept OIDC with a provider", func(ctx SpecContext) {
+		// a local provider, as a DNS lookup outlives the layer's close
+		idp := oidctestutil.NewProvider()
+		DeferCleanup(idp.Close)
 		node := testutil.NewNode(ctx)
 		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
 			OIDCProviders: []oidc.Provider{{
 				Name:     "idp",
-				Issuer:   "https://idp.example.com",
-				ClientID: "synnax",
+				Issuer:   idp.Issuer(),
+				ClientID: oidctestutil.ClientID,
 			}},
 		}))
 		Expect(layer.Auth.Methods()).To(Equal([]auth.Method{

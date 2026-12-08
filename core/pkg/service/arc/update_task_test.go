@@ -412,16 +412,6 @@ var _ = Describe("Task sync", func() {
 		})
 	}
 
-	retrieveTask := func(ctx SpecContext, tx gorp.Tx, key task.Key) task.Task {
-		GinkgoHelper()
-		var tsk task.Task
-		Expect(taskSvc.NewRetrieve().
-			Where(task.MatchKeys(key)).
-			Entry(&tsk).
-			Exec(ctx, tx)).To(Succeed())
-		return tsk
-	}
-
 	// taskConfigHash returns a poll function for Eventually/Consistently: the task
 	// sync runs on a debouncer, so hash assertions after a dispatch must wait.
 	taskConfigHash := func(ctx SpecContext, key task.Key) func() string {

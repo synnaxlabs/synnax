@@ -23,14 +23,14 @@ export default serverTaskScript(HTTP, {
     await session.click(form.getByText("Add endpoint", { exact: true }).first(), {
       text: true,
     });
-    const path = form.getByPlaceholder("/api/data").first();
+    const path = form.getByLabel(/^Path/).first();
     await session.waitFor(path);
     await session.hold(500);
     await session.click(path);
     await session.type("/api/v1/data");
     await session.hold(600);
     await session.click(form.getByRole("button", { name: "Add field" }).first());
-    const pointer = form.getByPlaceholder("/temperature").first();
+    const pointer = form.getByLabel(/^Pointer/).first();
     await session.waitFor(pointer);
     await session.hold(500);
     await session.click(pointer);

@@ -87,21 +87,17 @@ const RequestSection = ({ path, onChange }: RequestSectionProps) => (
       resourceName="parameter"
       label="Query parameters"
       keyField="parameter"
-      keyPlaceholder="limit"
-      valuePlaceholder="100"
     />
     <PlatformForm.KeyValueEditor
       path={path.headers}
       resourceName="header"
       label="Headers"
       keyField="name"
-      keyPlaceholder="Content-Type"
-      valuePlaceholder="application/json"
     />
   </PForm.Section>
 );
 
-const PATH_INPUT_PROPS = { placeholder: "/api/control" } as const;
+const PATH_INPUT_PROPS = { placeholder: "None" } as const;
 
 /** An endpoint whose request body is a message of an ICD. */
 interface ICDEndpoint extends WriteEndpoint {

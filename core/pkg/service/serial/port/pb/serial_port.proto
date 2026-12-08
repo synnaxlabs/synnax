@@ -68,6 +68,7 @@ message StatusDetails {
 
 // Port is a serial port that a rack's Driver opens.
 message Port {
+  reserved 6, 7;
   // key uniquely identifies the port.
   string key = 1;
   // rack is the key of the rack whose Driver opens the port.
@@ -79,7 +80,7 @@ message Port {
   // line is the framing and speed of the characters on the port.
   Line line = 5;
   // status is the current status of the port.
-  optional .service.status.pb.Status status = 6;
+  optional .service.status.pb.Status status = 8;
 }
 message WhereList {
   repeated Where values = 1;

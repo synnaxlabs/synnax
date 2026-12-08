@@ -100,7 +100,7 @@ export class Client extends query.Retriever<
       statuses.ownerKeys(event, "labjack_device");
     // The status table is the single home of statuses.
     const store = cache.createTable<Key, Stored>({
-      name: "labjack.devices",
+      name: "LabJack devices",
       fetch: async (keys) =>
         (
           await this.fetchThrough({ ...query.keysRequest(keys), includeStatus: true })
@@ -129,7 +129,7 @@ export class Client extends query.Retriever<
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     const composed = cache.derive<Key, Stored, Device>({
-      name: "labjack.device.composed",
+      name: "LabJack devices",
       source: store,
       compose: (record) => this.compose(record, true),
       triggers: [query.deriveTrigger(statusStore, (event) => affectedKeys(event))],

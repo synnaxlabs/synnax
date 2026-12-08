@@ -486,8 +486,8 @@ private:
                 MODULE_NAME,
                 "write_str",
                 [ch, ss](uint32_t channel_id, uint32_t str_handle) {
+                    if (!ss->exists(str_handle)) return;
                     std::string str_value = ss->get(str_handle);
-                    if (str_value.empty()) return;
                     const auto data = x::mem::make_local_shared<x::telem::Series>(
                         str_value
                     );

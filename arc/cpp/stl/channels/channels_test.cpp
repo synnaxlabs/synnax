@@ -1282,6 +1282,65 @@ TEST(ChannelStateTest, MixedWrites_BodyAfterPreviousFramesLastStamp) {
     EXPECT_EQ(out.at<int64_t>(2, 0), LATER + 1);
 }
 
+/// @brief it should start a group after the last timestamp of the shared index.
+TEST(ChannelStateTest, MixedWrites_GroupStartsAfterLastStampOfIndex) {
+    State state(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
+            {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 2}
+        }
+    );
+    write_stamped(state, 1, 1.0f, LATER);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    state.write_channel_f32(1, 2.0f);
+    state.write_channel_f32(1, 3.0f);
+    state.write_channel_f32(3, 4.0f);
+    state.write_channel_f32(3, 5.0f);
+    x::telem::Frame out;
+    const auto highest = state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), LATER + 1);
+    EXPECT_EQ(out.at<int64_t>(2, 1), LATER + 2);
+    EXPECT_EQ(highest.nanoseconds(), LATER + 2);
+}
+
+/// @brief it should start a group after the timestamps an earlier group supplied.
+TEST(ChannelStateTest, MixedWrites_GroupStartsAfterSuppliedGroupStamps) {
+    State state(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
+            {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 2}
+        }
+    );
+    write_stamped(state, 1, 1.0f, LATER);
+    write_stamped(state, 3, 2.0f, LATER);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    state.write_channel_f32(1, 3.0f);
+    state.write_channel_f32(3, 4.0f);
+    x::telem::Frame out;
+    state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), LATER + 1);
+}
+
+/// @brief it should stamp a channel alone after the timestamps a group supplied.
+TEST(ChannelStateTest, MixedWrites_AloneStartsAfterSuppliedGroupStamps) {
+    State state(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
+            {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 2}
+        }
+    );
+    write_stamped(state, 1, 1.0f, LATER);
+    write_stamped(state, 3, 2.0f, LATER);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    state.write_channel_f32(1, 3.0f);
+    x::telem::Frame out;
+    state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), LATER + 1);
+}
+
 TEST(ChannelStateTest, MixedWrites_OrdersStringChannelByTimeThenWriteOrder) {
     State state(
         std::vector<Digest>{
@@ -1846,6 +1905,26 @@ TEST(WriteTest, ReportsBatchThatDoesNotConvert) {
     x::telem::Frame out;
     w.s->flush_into(out, FLUSH_NOW);
     EXPECT_FALSE(out.contains(100));
+}
+
+const std::string_view STR_CHANNEL_WAT = R"wat(
+(module
+  (import "channels" "write_str" (func $write_str (param i32 i32)))
+  (func (export "write_str") (param i32 i32)
+    (call $write_str (local.get 0) (local.get 1)))
+)
+)wat";
+
+/// @brief it should write an empty string, which the program passes as handle 0.
+TEST(StrChannelTest, WritesAnEmptyString) {
+    WasmFixture f(std::string(STR_CHANNEL_WAT), {{4, ::x::telem::STRING_T, 0}});
+    (void) f.get("write_str")
+        .call(f.store, {wasmtime::Val(int32_t{4}), wasmtime::Val(int32_t{0})})
+        .unwrap();
+    ::x::telem::Frame frame(1);
+    f.state->flush_into(frame, FLUSH_NOW);
+    ASSERT_EQ(frame.size(), 1);
+    EXPECT_EQ(frame.at<std::string>(4, 0), "");
 }
 
 ::x::telem::Series aligned_at(::x::telem::Series s, const uint64_t a) {

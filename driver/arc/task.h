@@ -377,10 +377,18 @@ class Task final : public task::Task {
                 return errors::NOMINAL_SHUTDOWN_ERROR;
             }
             fr = std::move(out.frame);
-            for (auto &c: out.authority_changes) {
-                if (c.channel_key.has_value())
+            // A cycle can mix changes with and without a channel, so a change without
+            // one sets each write channel, and every authority has a key.
+            for (const auto &c: out.authority_changes) {
+                if (c.channel_key.has_value()) {
                     authorities.keys.push_back(*c.channel_key);
-                authorities.authorities.push_back(c.authority);
+                    authorities.authorities.push_back(c.authority);
+                    continue;
+                }
+                for (const auto key: this->task.runtime->write_channels) {
+                    authorities.keys.push_back(key);
+                    authorities.authorities.push_back(c.authority);
+                }
             }
             if (this->task.blocked != nullptr && !authorities.empty() &&
                 !authorities.validate())

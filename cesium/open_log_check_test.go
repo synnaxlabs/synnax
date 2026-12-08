@@ -51,6 +51,9 @@ func openLog(
 	}, nil
 }
 
+// minLog keeps each crash image small: an open writes its whole log file as zeros.
+var minLog = cesium.WithLogFileSize(telem.Size(log.MinFileSize))
+
 // durableFS calls onEvent after each call that changes what a crash keeps: a create, a
 // truncate, a sync, a remove, a rename, and a directory sync. It calls onWrite, when
 // set, after each write.
@@ -144,7 +147,7 @@ func (im *images) take() {
 		EntrySurvivalRate: 0.5,
 		DataSurvivalRate:  0.5,
 	}))
-	_, closeImage, err := openLog(im.ctx, image)
+	_, closeImage, err := openLog(im.ctx, image, minLog)
 	if err == nil {
 		err = closeImage()
 	}
@@ -181,7 +184,7 @@ var _ = Describe("Pointer log open check", func() {
 			}
 			im.taking.Store(true)
 			_, closeDB := MustSucceed2(
-				openLog(ctx, durableFS{FS: im.disk, onEvent: im.take}),
+				openLog(ctx, durableFS{FS: im.disk, onEvent: im.take}, minLog),
 			)
 			Expect(closeDB()).To(Succeed())
 			im.taking.Store(false)
@@ -204,7 +207,7 @@ var _ = Describe("Pointer log open check", func() {
 				FS:      im.disk,
 				onEvent: im.take,
 				onWrite: im.take,
-			}))
+			}, minLog))
 			im.taking.Store(true)
 			Expect(db.CreateChannel(ctx, cesium.Channel{
 				Key: 1, IsIndex: true, DataType: telem.TimestampT,
@@ -224,7 +227,7 @@ var _ = Describe("Pointer log open check", func() {
 			Key: 1, IsIndex: true, DataType: telem.TimestampT,
 		}
 		disk := MustSucceed(fault.New(fault.Config{}))
-		db, closeDB := MustSucceed2(openLog(ctx, disk))
+		db, closeDB := MustSucceed2(openLog(ctx, disk, minLog))
 		Expect(db.CreateChannel(ctx, ch)).To(Succeed())
 		ch = MustSucceed(db.RetrieveChannel(ctx, 1))
 		Expect(closeDB()).To(Succeed())
@@ -236,7 +239,7 @@ var _ = Describe("Pointer log open check", func() {
 			image := MustSucceed(disk.Crash(fault.CrashConfig{
 				Image: fault.Config{RunKey: runKey, ReadCorruptionRate: 1},
 			}))
-			db, closeImage, err := openLog(ctx, image)
+			db, closeImage, err := openLog(ctx, image, minLog)
 			if err != nil {
 				failures = append(failures, fmt.Sprintf("run key %d: %v", runKey, err))
 				continue

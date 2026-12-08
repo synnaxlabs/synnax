@@ -113,7 +113,7 @@ protected:
         synnax::certificate::Certificate c = synnax::certificate::FileCertificate{};
         auto &file = std::get<synnax::certificate::FileCertificate>(c);
         file.name = "server";
-        file.certificate_path = (this->dir / "server.pem").string();
+        file.path = (this->dir / "server.pem").string();
         if (key_file) {
             write(this->secrets / "server-key.pem", x::x509::testutil::KEY);
             file.private_key_file = "server-key.pem";

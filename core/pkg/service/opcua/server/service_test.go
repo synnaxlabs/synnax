@@ -94,10 +94,10 @@ var _ = Describe("Service", func() {
 			keyFile = new("plc.key")
 		}
 		c := certificate.Certificate{Variant: certificate.FileCertificate{
-			Base:            certificate.Base{Name: "PLC file"},
-			CertificatePath: "/etc/plc.pem",
-			PrivateKeyFile:  keyFile,
-			Rack:            e.racks.EmbeddedKey,
+			Base:           certificate.Base{Name: "PLC file"},
+			Path:           "/etc/plc.pem",
+			PrivateKeyFile: keyFile,
+			Rack:           e.racks.EmbeddedKey,
 		}}
 		Expect(e.certs.NewWriter(tx).Create(ctx, &c, nil)).To(Succeed())
 		return c.Base().Key
