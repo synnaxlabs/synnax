@@ -17,6 +17,7 @@ import (
 	"path"
 	"regexp"
 	"strconv"
+	"strings"
 	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -381,6 +382,16 @@ var _ = Describe("Meta backup", func() {
 				Expect(fs.Exists(file)).To(BeTrue(), file)
 			}
 		}
+		// tear zeroes the first head and log of the pointer log in fs, so no head or
+		// log header passes.
+		tear := func(fs xfs.FS) {
+			GinkgoHelper()
+			for _, file := range []string{"0000000000000001.head", "0000000000000001.log"} {
+				f := MustSucceed(fs.Open(file, os.O_RDWR))
+				MustSucceed(f.WriteAt(make([]byte, 8192), 0))
+				Expect(f.Close()).To(Succeed())
+			}
+		}
 		// writeOld writes three samples at 1 second to metaIndexCh and metaDataCh on
 		// the old layout in fs, and backs up their metadata.
 		writeOld := func(ctx context.Context, fs xfs.FS) {
@@ -430,11 +441,7 @@ var _ = Describe("Meta backup", func() {
 		) {
 			writeOld(ctx, fs)
 			files := convert(ctx, fs, rand.NewPCG(1, 2), 10)
-			for _, file := range []string{"0000000000000001.head", "0000000000000001.log"} {
-				f := MustSucceed(fs.Open(file, os.O_RDWR))
-				MustSucceed(f.WriteAt(make([]byte, 8192), 0))
-				Expect(f.Close()).To(Succeed())
-			}
+			tear(fs)
 
 			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 			expectUndone(fs, lo.Map(files, func(file string, _ int) string {
@@ -460,17 +467,45 @@ var _ = Describe("Meta backup", func() {
 			expectOld(ctx, fs)
 		})
 
+		It("Should take the next identity up when the files of an earlier undo have "+
+			"the names of its identity", func(ctx SpecContext) {
+			writeOld(ctx, fs)
+			first := convert(ctx, fs, rand.NewPCG(1, 2), 10)
+			tear(fs)
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+			first = lo.Map(first, func(file string, _ int) string {
+				return file + ".0000000000000000.undone"
+			})
+			kept := lo.Map(first, func(file string, _ int) []byte {
+				return MustSucceed(xfs.ReadFile(fs, file))
+			})
+
+			second := convert(ctx, fs, rand.NewPCG(3, 4), 20)
+			tear(fs)
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+			expectUndone(fs, lo.Map(second, func(file string, _ int) string {
+				return file + ".0000000000000001.undone"
+			}))
+			for i, file := range first {
+				Expect(xfs.ReadFile(fs, file)).To(Equal(kept[i]), file)
+			}
+			expectOld(ctx, fs)
+		})
+
 		DescribeTable("Should rename again with the same identity at the next restore "+
 			"after a crash in the middle of the renames", func(
 			ctx SpecContext,
-			damage func(fs xfs.FS),
+			damage func(ctx SpecContext, fs xfs.FS),
+			identity uint64,
 		) {
 			base := MustSucceed(fault.New(fault.Config{}))
 			data := MustSucceed(base.Sub("db"))
 			writeOld(ctx, data)
 			convert(ctx, data, rand.NewPCG(1, 2), 10)
-			damage(data)
-			want := undone(logFiles(data), rand.NewPCG(1, 2))
+			damage(ctx, data)
+			want := lo.Map(logFiles(data), func(file string, _ int) string {
+				return fmt.Sprintf("%s.%016x.undone", file, identity)
+			})
 			base.Writeback()
 			// Fail the first sync, then the second, and so on, until RestoreMeta
 			// succeeds. A crash at each failure keeps each rename since the last
@@ -498,16 +533,57 @@ var _ = Describe("Meta backup", func() {
 				Expect(err).To(MatchError(syscall.EIO))
 			}
 		},
-			Entry("when every head passes", func(xfs.FS) {}),
-			Entry("when only an older head passes", func(fs xfs.FS) {
+			Entry(
+				"when every head passes",
+				func(SpecContext, xfs.FS) {},
+				rand.NewPCG(1, 2).Uint64(),
+			),
+			Entry("when only an older head passes", func(_ SpecContext, fs xfs.FS) {
 				Expect(xfs.WriteFile(fs, "0000000000000002.head", make([]byte, 4096))).
 					To(Succeed())
-			}),
-			Entry("when no head passes", func(fs xfs.FS) {
+			}, rand.NewPCG(1, 2).Uint64()),
+			Entry("when no head passes", func(_ SpecContext, fs xfs.FS) {
 				head := MustSucceed(fs.Open("0000000000000001.head", os.O_RDWR))
 				MustSucceed(head.WriteAt(make([]byte, 64), 0))
 				Expect(head.Close()).To(Succeed())
-			}),
+			}, rand.NewPCG(1, 2).Uint64()),
+			Entry(
+				"when an earlier undo has the names of identity 0",
+				func(ctx SpecContext, fs xfs.FS) {
+					tear(fs)
+					Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+					convert(ctx, fs, rand.NewPCG(3, 4), 20)
+					tear(fs)
+				},
+				uint64(1),
+			),
+			Entry(
+				"when an earlier undo has the names of identity 0 for the channel files "+
+					"only",
+				func(ctx SpecContext, fs xfs.FS) {
+					tear(fs)
+					Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+					for _, info := range MustSucceed(fs.List("")) {
+						if strings.HasSuffix(info.Name(), ".undone") {
+							Expect(fs.Remove(info.Name())).To(Succeed())
+						}
+					}
+					convert(ctx, fs, rand.NewPCG(3, 4), 20)
+					tear(fs)
+				},
+				uint64(1),
+			),
+			Entry(
+				"when an earlier undo of the same identity has every name but that of "+
+					"the head",
+				func(ctx SpecContext, fs xfs.FS) {
+					Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+					head := undone([]string{"0000000000000001.head"}, rand.NewPCG(1, 2))
+					Expect(fs.Remove(head[0])).To(Succeed())
+					convert(ctx, fs, rand.NewPCG(1, 2), 20)
+				},
+				rand.NewPCG(1, 2).Uint64()+1,
+			),
 		)
 	})
 
