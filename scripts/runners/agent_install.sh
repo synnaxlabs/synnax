@@ -103,10 +103,13 @@ EOF
 #!/usr/bin/env bash
 set -euo pipefail
 swapon --show=NAME --noheadings | grep -q '^/dev/zram' && exit 0
+# udev can hold a new zram0 open, which fails the reset that zramctl does first, so
+# sysfs sets the device up.
 modprobe zram
-dev=$(zramctl --find --algorithm zstd --size "$(free -b | awk '/^Mem/ {print $2}')")
-mkswap "$dev" > /dev/null
-swapon --priority 100 "$dev"
+echo zstd > /sys/block/zram0/comp_algorithm
+free -b | awk '/^Mem/ {print $2}' > /sys/block/zram0/disksize
+mkswap /dev/zram0 > /dev/null
+swapon --priority 100 /dev/zram0
 EOF
     chmod 755 /usr/local/sbin/zram-swap
     echo "vm.swappiness = 180" > /etc/sysctl.d/90-zram-swap.conf
