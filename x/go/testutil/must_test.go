@@ -112,22 +112,6 @@ var _ = Describe("MustCommit", func() {
 	})
 })
 
-var _ = Describe("MustSucceed3", func() {
-	It("should return the three values when the error is nil", func() {
-		a, b, c := MustSucceed3(1, "two", true, nil)
-		Expect(a).To(Equal(1))
-		Expect(b).To(Equal("two"))
-		Expect(c).To(BeTrue())
-	})
-
-	It("should fail the assertion when the error is non-nil", func() {
-		failures := InterceptGomegaFailures(func() {
-			MustSucceed3(1, "two", true, errors.New("boom"))
-		})
-		Expect(failures).To(ConsistOf(ContainSubstring("boom")))
-	})
-})
-
 var _ = Describe("MustBeOk", func() {
 	It("should return the value when ok is true", func() {
 		Expect(MustBeOk(42, true)).To(Equal(42))

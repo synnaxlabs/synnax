@@ -558,10 +558,10 @@ func (w *Writer) commitTo(
 	g *domain.Group,
 ) (telem.TimeStamp, error) {
 	if end.IsZero() && !w.Channel.IsIndex {
-		// Subtract 1 because we want the timestamp of the last written sample.
-		// Anchor on the session start with the cumulative session sample count,
-		// since after a rollover the per-domain start is "previous commit end +
-		// 1ns" which is not a sample boundary in the index.
+		// Subtract 1 because we want the timestamp of the last written sample. Anchor
+		// on the session start with the cumulative session sample count, since after a
+		// rollover the per-domain start is "previous commit end + 1ns" which is not a
+		// sample boundary in the index.
 		approx, err := w.idx.Stamp(
 			ctx,
 			dw.sessionStart,
