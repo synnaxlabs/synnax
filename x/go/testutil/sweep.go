@@ -9,15 +9,28 @@
 
 package testutil
 
-import "os"
+import (
+	"fmt"
+	"os"
+	"strconv"
+)
 
 const fullSweepEnv = "SYNNAX_TEST_FULL_SWEEP"
 
 // Sweep returns the size of a sweep of a check, such as its count of run keys: n, or
-// full when the environment variable SYNNAX_TEST_FULL_SWEEP is "true". A scheduled CI
-// run sets it.
+// full when the environment variable SYNNAX_TEST_FULL_SWEEP is true, as
+// strconv.ParseBool reads it. Nightly and Release CI set it. Sweep panics on a value
+// that strconv.ParseBool refuses.
 func Sweep(n, full int) int {
-	if os.Getenv(fullSweepEnv) == "true" {
+	value := os.Getenv(fullSweepEnv)
+	if value == "" {
+		return n
+	}
+	on, err := strconv.ParseBool(value)
+	if err != nil {
+		panic(fmt.Sprintf("%s: %v", fullSweepEnv, err))
+	}
+	if on {
 		return full
 	}
 	return n
