@@ -205,7 +205,7 @@ TEST(RackFactoriesTest, IncompatibleCoreRefusesEveryIntegration) {
         EXPECT_EQ(stat.message, "Failed to configure task");
         EXPECT_EQ(
             stat.description,
-            "Driver " + std::string(SYNNAX_DRIVER_VERSION) +
+            "Driver " + std::string(driver::version::get()) +
                 " cannot work with Core 99.1.0. Install the Driver release that "
                 "matches the Core, then restart the Driver."
         );
@@ -237,7 +237,7 @@ TEST(RackFactoriesTest, IncompatibleCoreStopsTasksAtBoot) {
     EXPECT_FALSE(statuses[0].details.running);
     EXPECT_EQ(
         statuses[0].description,
-        "Driver " + std::string(SYNNAX_DRIVER_VERSION) +
+        "Driver " + std::string(driver::version::get()) +
             " cannot work with Core 99.1.0. Install the Driver release that matches "
             "the Core, then restart the Driver."
     );
