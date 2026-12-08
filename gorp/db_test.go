@@ -82,6 +82,9 @@ func (f gatedFile) SyncData() error {
 	return f.File.SyncData()
 }
 
+// waitWarning is the wait past which the DBs of these specs warn.
+const waitWarning = 100 * time.Millisecond
+
 var _ = Describe("DB", func() {
 	Describe("Run", func() {
 		var (
@@ -153,13 +156,14 @@ var _ = Describe("DB", func() {
 				memkv.New(),
 				gorp.WithCodec(msgpack.Codec),
 				gorp.WithInstrumentation(ins),
+				gorp.WithWaitWarning(waitWarning),
 			))
 			opened := make(chan error, 1)
 			go func() {
 				_, err := openTable(ctx)
 				opened <- err
 			}()
-			Consistently(opened, 600*time.Millisecond).ShouldNot(Receive())
+			Consistently(opened, 2*waitWarning).ShouldNot(Receive())
 			StartRun(runDB.Run)
 			Eventually(opened).Should(Receive(BeNil()))
 			Expect(logs.FilterMessage(
@@ -308,6 +312,7 @@ var _ = Describe("DB", func() {
 				memkv.New(),
 				gorp.WithCodec(msgpack.Codec),
 				gorp.WithInstrumentation(ins),
+				gorp.WithWaitWarning(waitWarning),
 			))
 			StartRun(lockDB.Run)
 		})
@@ -444,7 +449,7 @@ var _ = Describe("DB", func() {
 		It("Should warn when a transaction waits long for the lock", func() {
 			first := lockDB.OpenTx()
 			opened := openAsync()
-			Consistently(opened, 600*time.Millisecond).ShouldNot(Receive())
+			Consistently(opened, 2*waitWarning).ShouldNot(Receive())
 			Expect(first.Close()).To(Succeed())
 			var second gorp.Tx
 			Eventually(opened).Should(Receive(&second))
@@ -467,7 +472,7 @@ var _ = Describe("DB", func() {
 						Entry(&entry{ID: 1, Data: "One"}).
 						Exec(ctx, lockDB)
 				}()
-				Consistently(committed, 600*time.Millisecond).ShouldNot(Receive())
+				Consistently(committed, 2*waitWarning).ShouldNot(Receive())
 				close(release)
 				Eventually(committed).Should(Receive(Succeed()))
 				Expect(logs.FilterMessage(
@@ -475,6 +480,30 @@ var _ = Describe("DB", func() {
 				).Len()).To(Equal(1))
 			},
 		)
+
+		It("Should warn about a wait past 500 ms by default", func() {
+			core, logs := observer.New(zap.WarnLevel)
+			ins := alamos.New("gorp", alamos.WithLogger(MustSucceed(
+				alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
+			)))
+			db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithInstrumentation(ins)))
+			wait := func(d time.Duration) {
+				first := db.OpenTx()
+				opened := make(chan gorp.Tx, 1)
+				go func() { opened <- db.OpenTx() }()
+				Consistently(opened, d).ShouldNot(Receive())
+				Expect(first.Close()).To(Succeed())
+				var second gorp.Tx
+				Eventually(opened).Should(Receive(&second))
+				Expect(second.Close()).To(Succeed())
+			}
+			wait(200 * time.Millisecond)
+			Expect(logs.Len()).To(BeZero())
+			wait(time.Second)
+			Expect(logs.FilterMessage(
+				"gorp transaction waited long for the write lock",
+			).Len()).To(Equal(1))
+		})
 
 		It("Should not warn when a transaction gets the lock at once", func() {
 			Expect(lockDB.OpenTx().Close()).To(Succeed())
@@ -740,7 +769,7 @@ var _ = Describe("DB", func() {
 							return nil
 						})
 					}()
-					Consistently(done, 600*time.Millisecond).ShouldNot(Receive())
+					Consistently(done, 2*waitWarning).ShouldNot(Receive())
 					Expect(tx.Close()).To(Succeed())
 					Eventually(done).Should(Receive(Succeed()))
 					Expect(logs.FilterMessage(

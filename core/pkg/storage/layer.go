@@ -28,6 +28,7 @@ import (
 	"math/rand/v2"
 	"path"
 	"syscall"
+	"time"
 
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/cockroachdb/pebble/v2/bloom"
@@ -159,6 +160,12 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	UpdateDisabled *bool
+	// GorpWaitWarning is the wait for a lock, a commit delivery, or the start of the
+	// index populates past which the key-value layer logs a warning. It must not be
+	// negative.
+	//
+	// [OPTIONAL] - Defaults to 500 ms. Zero means the default.
+	GorpWaitWarning time.Duration
 	// ErrorHandler gets each error that the time-series engine survives and no call
 	// returns. It must not block.
 	//
@@ -204,6 +211,7 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 	)
 	cfg.UpdateDisabled = override.Nil(cfg.UpdateDisabled, other.UpdateDisabled)
 	cfg.ErrorHandler = override.Nil(cfg.ErrorHandler, other.ErrorHandler)
+	cfg.GorpWaitWarning = override.Numeric(cfg.GorpWaitWarning, other.GorpWaitWarning)
 	if cfg.InMemory != nil && *cfg.InMemory {
 		cfg.Dirname = ""
 	}
@@ -227,6 +235,7 @@ func (cfg LayerConfig) Validate() error {
 		cfg.TSEngine,
 	)
 	v.Ternary("permissions", cfg.Perm == 0, "insufficient permission bits on directory")
+	v.Ternary("gorp_wait_warning", cfg.GorpWaitWarning < 0, "must not be negative")
 	v.Ternaryf(
 		"version",
 		!*cfg.InMemory && !version.IsDev(cfg.Version) && !version.Valid(cfg.Version),
@@ -353,6 +362,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		l.KV,
 		gorp.WithCodec(encoding.NewDecodeFallbackCodec(orc.Codec, msgpack.Codec)),
 		gorp.WithInstrumentation(cfg.Child("gorp")),
+		gorp.WithWaitWarning(cfg.GorpWaitWarning),
 	)
 
 	// Open the time-series engine.
