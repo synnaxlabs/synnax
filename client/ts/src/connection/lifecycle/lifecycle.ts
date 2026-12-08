@@ -57,10 +57,11 @@ const RECONNECTING = "Reconnecting";
 const UNREACHABLE = "Cannot reach Core";
 const INCOMPATIBLE = "Core version not supported";
 const AUTH_FAILED = "Failed to authenticate";
-const STREAM_DENIED = "Live updates unavailable";
+const STREAM_DENIED = "No live updates";
 const STREAM_DENIED_DESCRIPTION =
-  "This user cannot read the stream of changes, so lists and statuses update only " +
-  "when they are fetched again. Ask an Owner for access.";
+  "This user cannot receive live updates, so lists and statuses do not change on " +
+  "their own. Reload the window to see the latest data, and ask an Owner for " +
+  "access to live updates.";
 
 const licenseError = (state: Exclude<license.State, "ok">): Error =>
   state === "missing"
