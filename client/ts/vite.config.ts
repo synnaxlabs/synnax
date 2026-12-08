@@ -100,7 +100,7 @@ const vendorImmer = (): Plugin => ({
       );
       const vendored = path.join(outDir, "immer.js");
       const code = readFileSync(path.join(immer, "dist/immer.production.mjs"), "utf8");
-      writeFileSync(vendored, code.replace(/\n\/\/# sourceMappingURL=.*$/, "\n"));
+      writeFileSync(vendored, code.replace(/\n\/\/# sourceMappingURL=.*\s*$/, "\n"));
       for (const file of globSync("**/*.js", { cwd: outDir })) {
         const full = path.join(outDir, file);
         const src = readFileSync(full, "utf8");
