@@ -42,49 +42,44 @@ func applyShared(sd *structData, entry resolution.Type, table *resolution.Table)
 	if sd.IsGeneric || sd.HasExtends || sd.Refines != "" || len(sd.Fields) == 0 {
 		return
 	}
-	schema := casing.CamelAcronym(sd.TSName) + "Z"
 	switch {
 	case entry.Filter != nil:
-		if len(sd.Fields) < 3 || !sd.IsRecursive || !sd.Strict {
-			return
+		if holdsTree(sd) {
+			sd.Shared, sd.SharedFields = sharedWhere, sd.Fields[3:]
 		}
-		tree := sd.Fields[:3]
-		self := "zod.nullToUndefined(" + schema + ".array())"
-		if tree[0].TSName != "and" || tree[0].ZodType != self ||
-			tree[1].TSName != "or" || tree[1].ZodType != self ||
-			tree[2].TSName != "not" || tree[2].ZodType != schema+".optional()" {
-			return
-		}
-		sd.Shared, sd.SharedFields = sharedWhere, sd.Fields[3:]
 	case derivedOrder(entry, table):
-		if len(sd.Fields) != 2 || sd.Fields[0].TSName != "field" ||
-			sd.Fields[1].TSName != "descending" ||
-			sd.Fields[1].ZodType != descendingZod {
-			return
+		if len(sd.Fields) == 2 && sd.Fields[0].TSName == "field" &&
+			sd.Fields[1].TSName == "descending" &&
+			sd.Fields[1].ZodType == descendingZod {
+			sd.Shared, sd.SharedArg = sharedOrder, sd.Fields[0].ZodType
 		}
-		sd.Shared, sd.SharedArg = sharedOrder, sd.Fields[0].ZodType
 	case sd.Request:
-		where := sd.Fields[0]
 		limit := slices.IndexFunc(sd.Fields, func(f fieldData) bool {
 			return f.TSName == "limit"
 		})
-		if where.TSName != "where" || limit < 0 ||
-			sd.Fields[limit].ZodType != limitZod {
-			return
+		arg, optional := strings.CutSuffix(sd.Fields[0].ZodType, ".optional()")
+		if sd.Fields[0].TSName == "where" && optional && limit >= 0 &&
+			sd.Fields[limit].ZodType == limitZod {
+			sd.Shared, sd.SharedArg = sharedRequest, arg
+			sd.SharedFields = slices.Delete(slices.Clone(sd.Fields), limit, limit+1)[1:]
 		}
-		arg, ok := strings.CutSuffix(where.ZodType, ".optional()")
-		if !ok {
-			return
-		}
-		sd.Shared, sd.SharedArg = sharedRequest, arg
-		sd.SharedFields = slices.Delete(slices.Clone(sd.Fields), limit, limit+1)[1:]
 	case derivedResponse(entry, table):
 		last := sd.Fields[len(sd.Fields)-1]
-		if last.TSName != "seq" || last.ZodType != seqZod {
-			return
+		if last.TSName == "seq" && last.ZodType == seqZod {
+			sd.Shared, sd.SharedFields = sharedResponse, sd.Fields[:len(sd.Fields)-1]
 		}
-		sd.Shared, sd.SharedFields = sharedResponse, sd.Fields[:len(sd.Fields)-1]
 	}
+}
+
+// holdsTree reports whether the first fields of sd are the and, or, and not of a
+// recursive, strict Where, as the shared helper builds them.
+func holdsTree(sd *structData) bool {
+	schema := casing.CamelAcronym(sd.TSName) + "Z"
+	self := "zod.nullToUndefined(" + schema + ".array())"
+	return len(sd.Fields) >= 3 && sd.IsRecursive && sd.Strict &&
+		sd.Fields[0].TSName == "and" && sd.Fields[0].ZodType == self &&
+		sd.Fields[1].TSName == "or" && sd.Fields[1].ZodType == self &&
+		sd.Fields[2].TSName == "not" && sd.Fields[2].ZodType == schema+".optional()"
 }
 
 // derivedOrder reports whether entry is the Order that a filter of its namespace
