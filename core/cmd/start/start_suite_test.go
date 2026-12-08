@@ -24,6 +24,7 @@ import (
 	"github.com/onsi/gomega/gbytes"
 	"github.com/onsi/gomega/gexec"
 	"github.com/synnaxlabs/synnax/cmd"
+	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -36,7 +37,11 @@ const coreEnv = "SYNNAX_START_TEST_CORE"
 // from this binary without building one.
 func TestMain(m *testing.M) {
 	if os.Getenv(coreEnv) != "" {
-		cmd.Run(start.Options{WeakPasswordHashes: true})
+		msgpack.RegisterUUID()
+		err := cmd.NewCmd(start.Options{WeakPasswordHashes: true}).Execute()
+		if err != nil {
+			os.Exit(exit.Code(err))
+		}
 		os.Exit(0)
 	}
 	os.Exit(m.Run())

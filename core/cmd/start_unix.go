@@ -13,8 +13,12 @@ package cmd
 
 import (
 	"github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 )
 
 // RunMain is the entry point for the Synnax CLI on non-Windows platforms. It registers
 // the UUID encoding, then runs the command, since Windows Service mode does not apply.
-func RunMain() { Run(start.Options{}) }
+func RunMain() {
+	msgpack.RegisterUUID()
+	execute(start.Options{})
+}

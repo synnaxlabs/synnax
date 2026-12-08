@@ -26,17 +26,9 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/update"
 	"github.com/synnaxlabs/synnax/cmd/version"
 	"github.com/synnaxlabs/synnax/pkg/release"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
-
-// Run runs the synnax command with opts and exits with the code of the error that
-// ends it.
-func Run(opts start.Options) {
-	msgpack.RegisterUUID()
-	execute(opts)
-}
 
 func execute(opts start.Options) {
 	if err := NewCmd(opts).Execute(); err != nil {
