@@ -433,19 +433,25 @@ class _ClockTimes:
         adjacent time series.
         """
         held, starts = self._steps.get(series.alignment_multiple, ([], []))
-        for i in range(bisect_right(starts, int(series.alignment)) - 1, -1, -1):
-            pieces = _pieces(held, starts, i, series)
-            if pieces is None:
-                continue
-            if len(pieces) == 1:
-                return pieces[0]
-            return Series(
-                np.concatenate([p.to_numpy() for p in pieces]),
-                data_type=pieces[0].data_type,
-                alignment=series.alignment,
-                alignment_multiple=series.alignment_multiple,
-                clock=pieces[0].clock,
-            )
+        end = bisect_right(starts, int(series.alignment))
+        # Time series that start at the same alignment keep the order they were
+        # appended in, and the first one that holds the series wins.
+        while end > 0:
+            first = bisect_left(starts, starts[end - 1])
+            for i in range(first, end):
+                pieces = _pieces(held, starts, i, series)
+                if pieces is None:
+                    continue
+                if len(pieces) == 1:
+                    return pieces[0]
+                return Series(
+                    np.concatenate([p.to_numpy() for p in pieces]),
+                    data_type=pieces[0].data_type,
+                    alignment=series.alignment,
+                    alignment_multiple=series.alignment_multiple,
+                    clock=pieces[0].clock,
+                )
+            end = first
         return None
 
 
