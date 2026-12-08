@@ -50,7 +50,7 @@ const (
 	// retained is the room for staged changes that the indexes of big transactions
 	// keep.
 	retained = 16
-	bigTx    = 4096
+	bigTx    = 5000
 	// pinLimit is the most heap that one big transaction may leave behind.
 	pinLimit = 16 << 10
 	// steadyTx is the number of keys that each transaction of a steady load stages.
