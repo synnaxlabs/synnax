@@ -531,7 +531,7 @@ class Controller:
             raise KeyError(f"""
             Channel {ch} not found in controller state. This is for one of two reasons:
 
-            1. The channel was not included in the read_from argument passed to
+            1. The channel was not included in the read argument passed to
             client.control.acquire.
 
             2. No data has been received for the channel yet. If you'd like to block

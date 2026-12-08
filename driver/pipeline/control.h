@@ -27,8 +27,9 @@ class Sink {
 public:
     /// @brief writes the given frame to the sink, returning an error if one occurs. On
     /// an error that matches driver::errors::TEMPORARY_HARDWARE_ERROR, the pipeline
-    /// backs off and goes on with the next frame. It does not write the failed frame
-    /// again. Any other error stops the pipeline.
+    /// backs off and goes on with the next frame, until the breaker runs out of
+    /// retries. It does not write the failed frame again. Any other error, or a
+    /// temporary error once the breaker runs out, stops the pipeline.
     virtual x::errors::Error write(x::telem::Frame &frame) = 0;
 
     /// @brief communicates an error encountered by the control pipeline that occurred
