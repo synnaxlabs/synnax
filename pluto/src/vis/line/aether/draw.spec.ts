@@ -510,9 +510,12 @@ describe("bridgeVertices", () => {
         expect(vertices([of(0, 10, 1n), of(30, 40, 1n)])).toEqual([10, 2, 30, 1]);
       });
 
-      it("should not join ops of two stretches, even when they touch", () => {
+      it("should join ops of two stretches when they touch", () => {
+        expect(vertices([of(0, 10, 1n), of(10, 20, 2n)])).toEqual([10, 2, 10, 1]);
+      });
+
+      it("should not join ops of two stretches across a gap", () => {
         expect(vertices([of(0, 10, 1n), of(30, 40, 2n)])).toEqual([]);
-        expect(vertices([of(0, 10, 1n), of(10, 20, 2n)])).toEqual([]);
       });
 
       it("should not join ops of two clocks", () => {

@@ -110,19 +110,18 @@ export const touching = (a: DrawOperation, b: DrawOperation): boolean =>
   a.span.end.equals(b.span.start);
 
 // Returns true when a line may join b to a, where b starts after a in time.
-const joins = (a: DrawOperation, b: DrawOperation): boolean => {
-  if (a.stretch == null || b.stretch == null) return touching(a, b);
-  return (
-    a.clock === b.clock && a.stretch === b.stretch && a.span.end.beforeEq(b.span.start)
-  );
-};
+const joins = (a: DrawOperation, b: DrawOperation): boolean =>
+  touching(a, b) ||
+  (a.stretch != null &&
+    a.clock === b.clock &&
+    a.stretch === b.stretch &&
+    a.span.end.beforeEq(b.span.start));
 
 /**
  * @returns interleaved decimal x and y of the segments joining each op to the next in
- * time, leaving out any segment with a non-finite end. Ops of one clock and one known
- * stretch join when the next starts at or after the end of the one before. Ops of an
- * unknown stretch join only when they touch. Ops that overlap hold the same span twice,
- * so a joining segment would run back in time.
+ * time, leaving out any segment with a non-finite end. Ops that touch always join. Ops
+ * of one clock and one known stretch also join across a gap. Ops that overlap hold the
+ * same span twice, so a joining segment would run back in time.
  */
 export const bridgeVertices = (ops: DrawOperation[], s: scale.XY): Float32Array => {
   const vertices: number[] = [];
