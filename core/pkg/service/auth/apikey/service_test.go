@@ -163,6 +163,49 @@ var _ = Describe("Service", func() {
 				Error().To(MatchError(validate.ErrValidation))
 		})
 	})
+	Describe("Verify", func() {
+		It("Should prove the key that a transaction created", func(ctx SpecContext) {
+			sub := subject()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				k, token, err := svc.NewWriter(tx).Create(ctx, sub, "ci", 0)
+				if err != nil {
+					return err
+				}
+				Expect(svc.Verify(ctx, tx, token)).To(Equal(auth.Identity{
+					Subject:    sub,
+					Credential: k.Key,
+					Version:    k.Created,
+				}))
+				return nil
+			})).To(Succeed())
+		})
+		It("Should reject a malformed token", func(ctx SpecContext) {
+			Expect(svc.Verify(ctx, db, "not-a-token")).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should reject an unknown key", func(ctx SpecContext) {
+			token, _ := MustSucceed2(auth.NewToken("syk_", uuid.New()))
+			Expect(svc.Verify(ctx, db, token)).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should reject a wrong secret", func(ctx SpecContext) {
+			k, _ := create(ctx, svc, subject(), "ci")
+			wrong, _ := MustSucceed2(auth.NewToken("syk_", k.Key))
+			Expect(svc.Verify(ctx, db, wrong)).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should reject an expired key", func(ctx SpecContext) {
+			sub, expires := subject(), telem.NewTimeStamp(clock.Now().Add(time.Hour))
+			var token string
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				_, token, err = svc.NewWriter(tx).Create(ctx, sub, "ci", expires)
+				return err
+			})).To(Succeed())
+			clock.Advance(time.Hour)
+			Expect(svc.Verify(ctx, db, token)).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		})
+	})
 	Describe("Version", func() {
 		It("Should return when the key was created", func(ctx SpecContext) {
 			k, _ := create(ctx, svc, subject(), "ci")
