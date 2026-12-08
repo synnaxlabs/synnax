@@ -97,9 +97,7 @@ inline synnax::opcua::server::Connection
 secured_connection(const std::string &endpoint, const synnax::certificate::Key &cert) {
     synnax::opcua::server::SignAndEncryptSecurity security;
     security.policy = synnax::opcua::server::SECURITY_POLICY_BASIC_256_SHA_256;
-    security.server_trust = synnax::opcua::server::PinnedTrust{
-        .certificate = cert
-    };
+    security.server_trust = synnax::opcua::server::PinnedTrust{.certificate = cert};
     return {.endpoint = endpoint, .security = security};
 }
 }
