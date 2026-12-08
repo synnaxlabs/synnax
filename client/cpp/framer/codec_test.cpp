@@ -129,23 +129,28 @@ TEST(CodecTests, FlagsEncodingDecoding) {
     ASSERT_EQ(decoded.extended, flags.extended);
 }
 
-/// @brief it should reject a frame that carries alignment multiples.
-TEST(CodecTests, RejectsAlignmentMultiples) {
-    const std::vector<channel::Key> channels = {1};
-    const std::vector data_types = {x::telem::UINT8_T};
+/// @brief it should carry the alignment multiple of each series.
+TEST(CodecTests, AlignmentMultiples) {
+    const std::vector<channel::Key> channels = {1, 2};
+    const std::vector data_types = {x::telem::UINT8_T, x::telem::UINT8_T};
     std::vector<uint8_t> encoded;
     Codec codec(channels, data_types);
-    codec.encode(
-        x::telem::Frame(1, x::telem::Series(std::vector<uint8_t>{1, 2})),
-        encoded
-    );
-    encoded[0] = x::binary::set_bit(encoded[0], FlagPosition::MultiplesPresent, true);
-    const auto [_, err] = codec.decode(encoded);
-    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
-    ASSERT_EQ(
-        err.data(),
-        "remote sent alignment multiples, which this codec does not support"
-    );
+    auto downsampled = x::telem::Series(std::vector<uint8_t>{1, 2});
+    downsampled.alignment = x::telem::Alignment(3, 4);
+    downsampled.alignment_multiple = 2;
+    auto plain = x::telem::Series(std::vector<uint8_t>{3, 4});
+    plain.alignment = x::telem::Alignment(3, 4);
+    x::telem::Frame frame(2);
+    frame.emplace(1, std::move(downsampled));
+    frame.emplace(2, std::move(plain));
+    ASSERT_NIL(codec.encode(frame, encoded));
+    ASSERT_TRUE(x::binary::get_bit(encoded[0], FlagPosition::MultiplesPresent));
+    const auto decoded = ASSERT_NIL_P(codec.decode(encoded));
+    ASSERT_EQ(decoded.at<uint8_t>(1, 1), 2);
+    ASSERT_EQ(decoded.series->at(0).alignment, x::telem::Alignment(3, 4));
+    ASSERT_EQ(decoded.series->at(0).alignment_multiple, 2);
+    ASSERT_EQ(decoded.series->at(1).alignment_multiple, 0);
+    ASSERT_EQ(decoded.at<uint8_t>(2, 0), 3);
 }
 
 /// @brief it should set the extended bit, which shipped decoders reject, in the first

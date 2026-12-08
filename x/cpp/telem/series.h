@@ -145,6 +145,8 @@ public:
     /// a logical group. This is typically used to define the location of the series
     /// within a channel's data.
     Alignment alignment;
+    /// @brief the number of alignment steps between two samples. Zero means one.
+    std::uint32_t alignment_multiple = 0;
     /// @brief the key of the clock that timed the samples. Zero means no clock.
     std::uint32_t clock = 0;
 
@@ -183,6 +185,7 @@ private:
         buffer(alloc(other.byte_cap())),
         time_range(other.time_range),
         alignment(other.alignment),
+        alignment_multiple(other.alignment_multiple),
         clock(other.clock) {
         memcpy(this->buffer.get(), other.buffer.get(), other.byte_size());
     }
@@ -199,6 +202,7 @@ private:
         buffer(other.buffer),
         time_range(other.time_range),
         alignment(other.alignment),
+        alignment_multiple(other.alignment_multiple),
         clock(other.clock) {}
 
     /// @brief division that wraps a signed minimum divided by -1, which would
@@ -589,6 +593,7 @@ public:
         buffer(std::move(other.buffer)),
         time_range(other.time_range),
         alignment(other.alignment),
+        alignment_multiple(other.alignment_multiple),
         clock(other.clock) {
         other.buffer = nullptr;
     }
@@ -604,6 +609,7 @@ public:
             this->buffer = std::move(other.buffer);
             time_range = other.time_range;
             alignment = other.alignment;
+            alignment_multiple = other.alignment_multiple;
             clock = other.clock;
             other.buffer = nullptr;
         }
@@ -858,6 +864,7 @@ private:
         sample_count(0),
         time_range(tr),
         alignment(pb.alignment()),
+        alignment_multiple(pb.alignment_multiple()),
         clock(pb.clock()) {
         // Calculate size based on data type
         if (!this->type.is_variable()) {
@@ -1746,6 +1753,7 @@ public:
             this->alignment.sample_index() + offset
         );
         out.time_range = this->time_range;
+        out.alignment_multiple = this->alignment_multiple;
         out.clock = this->clock;
         return out;
     }
@@ -1800,6 +1808,7 @@ public:
                            : this->cached_byte_cap / this->type.density();
         this->time_range = src.time_range;
         this->alignment = src.alignment;
+        this->alignment_multiple = src.alignment_multiple;
         this->clock = src.clock;
     }
 
