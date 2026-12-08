@@ -44,7 +44,7 @@ def _high_source(hold: sy.TimeSpan) -> str:
     return f"""
 import control
 import time
-authority 200
+authority 0
 
 {TRIGGER} => main
 
@@ -54,6 +54,7 @@ func high() {{
 
 sequence main {{
     stage active {{
+        control.set_authority(200)
         time.interval(period=100ms) -> high()
         time.wait(duration={hold.milliseconds_int}ms) => release
     }}
