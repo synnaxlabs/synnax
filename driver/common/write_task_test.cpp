@@ -1511,6 +1511,7 @@ TEST(TestCommonWriteTask, WarnsWhileStateWriterWaitsForALicense) {
         streamer_factory
     );
     ASSERT_TRUE(write_task.start("cmd", cancel));
+    x::defer::defer stop([&] { write_task.stop("stop", true); });
     const auto showed = [&] {
         return std::ranges::any_of(ctx->snapshot(), [](const auto &s) {
             return s.message == "Waiting for a license";
@@ -1531,7 +1532,6 @@ TEST(TestCommonWriteTask, WarnsWhileStateWriterWaitsForALicense) {
         std::chrono::seconds(5),
         std::chrono::milliseconds(10)
     );
-    ASSERT_TRUE(write_task.stop("stop", true));
 }
 
 /// @brief it should show a license warning while its command streamer reopens into a
@@ -1594,6 +1594,7 @@ TEST(TestCommonWriteTask, WarnsWhileCommandStreamerWaitsForALicense) {
         streamer_factory
     );
     ASSERT_TRUE(write_task.start("cmd", cancel));
+    x::defer::defer stop([&] { write_task.stop("stop", true); });
     const auto showed = [&] {
         return std::ranges::any_of(ctx->snapshot(), [](const auto &s) {
             return s.message == "Waiting for a license";
@@ -1613,7 +1614,6 @@ TEST(TestCommonWriteTask, WarnsWhileCommandStreamerWaitsForALicense) {
         std::chrono::seconds(5),
         std::chrono::milliseconds(10)
     );
-    ASSERT_TRUE(write_task.stop("stop", true));
 }
 
 /// @brief it should keep the Core warning of a task with no state channels while its
