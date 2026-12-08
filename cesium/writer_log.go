@@ -521,13 +521,6 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 		if err != nil {
 			return err
 		}
-		w.entry.Add(&log.Create{
-			Segment:  id,
-			Key:      lk.ch.Key,
-			Clock:    w.clock,
-			Version:  segmentVersion,
-			DataType: uint8(lk.code),
-		})
 		h, err := w.e.budget.CreateHeld(w.e.fs, segmentName(lk.ch.Key, id))
 		if err != nil {
 			return err
@@ -536,6 +529,14 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 		if err != nil {
 			return errors.Join(err, h.Close())
 		}
+		// The log holds no Create of a segment whose file the writer cannot use.
+		w.entry.Add(&log.Create{
+			Segment:  id,
+			Key:      lk.ch.Key,
+			Clock:    w.clock,
+			Version:  segmentVersion,
+			DataType: uint8(lk.code),
+		})
 		lk.h, lk.w, lk.id, lk.committed = h, sw, id, 0
 	}
 	if err := lk.w.Write(p); err != nil {

@@ -292,6 +292,25 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		expectWritten(ctx, 0)
 	})
 
+	It("Should log no segment whose file it cannot create, so the next writer neither "+
+		"takes it over nor reports it", func(ctx SpecContext) {
+		opens.err = xerrors.New("create failed")
+		opens.failCreate.Store(true)
+		w := openWriter(ctx, 10*telem.SecondTS)
+		Expect(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(10),
+			telem.NewSeriesV[int64](10),
+			telem.NewSeriesV("a"),
+		}), nil)).Error().To(MatchError(opens.err))
+		Expect(w.Close()).To(MatchError(opens.err))
+		opens.failCreate.Store(false)
+		reopen(ctx)
+		session(ctx, 20*telem.SecondTS, 100)
+		Expect(errs()).To(BeEmpty())
+		expectSegments(1)
+		expectWritten(ctx, 0)
+	})
+
 	It("Should roll a segment at the commit that reaches 7 days from its first stamp",
 		func(ctx SpecContext) {
 			start := 10 * telem.SecondTS
@@ -405,7 +424,9 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 // existing segment files, the open numbered failAt of which fails with err.
 type segmentOpens struct {
 	open, resumes, failAt atomic.Int64
-	err                   error
+	// failCreate makes every create of a segment file fail with err.
+	failCreate atomic.Bool
+	err        error
 }
 
 type segmentOpenFS struct {
@@ -424,6 +445,9 @@ func (f segmentOpenFS) Sub(name string) (xfs.FS, error) {
 func (f segmentOpenFS) Open(name string, flag int) (xfs.File, error) {
 	if !strings.HasSuffix(name, ".seg") {
 		return f.FS.Open(name, flag)
+	}
+	if flag&os.O_CREATE != 0 && f.opens.failCreate.Load() {
+		return nil, f.opens.err
 	}
 	if flag&os.O_CREATE == 0 && f.opens.resumes.Add(1) == f.opens.failAt.Load() {
 		return nil, f.opens.err
