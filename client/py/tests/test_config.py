@@ -178,198 +178,130 @@ class TestConfigDirs:
 
 
 class TestFile:
+    def test_login_writes_only_the_config_dir(self, tmp_path: Path) -> None:
+        """Should save a login only in the config directory."""
+        current, legacy = tmp_path / "current", tmp_path / "legacy"
+        keyring = MemoryKeyring()
+        clusters = Clusters(File(config_dir=current, legacy_dir=legacy), keyring)
+        clusters.set(Cluster(options=Options(host="a.lab", port=9090, api_key="syk_a")))
+        assert [p.name for p in current.iterdir()] == ["config.json"]
+        assert not legacy.exists()
+
     def test_reads_the_legacy_file(self, tmp_path: Path) -> None:
-        """Should load the legacy file when the config directory holds none, and
-        write both files on the first write.
+        """Should load the legacy file when the config directory holds none."""
+        current, legacy = tmp_path / "current", tmp_path / "legacy"
+        keyring = MemoryKeyring()
+        old = Clusters(File(config_dir=legacy), keyring)
+        old.set(Cluster(options=Options(host="old.lab", port=9090, api_key="syk_o")))
+        cluster = Clusters(File(config_dir=current, legacy_dir=legacy), keyring).get()
+        assert cluster is not None
+        assert cluster.options.host == "old.lab"
+        assert cluster.options.api_key == "syk_o"
+        assert not current.exists()
+
+    def test_moves_the_legacy_file_on_a_write(self, tmp_path: Path) -> None:
+        """Should keep the legacy values in the config directory and remove the
+        legacy file on the first write.
         """
         current, legacy = tmp_path / "current", tmp_path / "legacy"
         legacy.mkdir()
         (legacy / "config.json").write_text('{"a": 1}', encoding="utf-8")
         config = File(config_dir=current, legacy_dir=legacy)
-        assert config.config == {"a": 1}
         config.set("b", 2)
         assert File(config_dir=current).config == {"a": 1, "b": 2}
-        assert File(config_dir=legacy).config == {"a": 1, "b": 2}
+        assert list(legacy.iterdir()) == []
 
-    def test_prefers_the_config_dir(self, tmp_path: Path) -> None:
-        """Should load the file in the config directory over the legacy file."""
+    def test_write_keeps_a_legacy_file_that_cannot_be_removed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should save when the legacy file cannot be removed, and read the config
+        directory after.
+        """
         current, legacy = tmp_path / "current", tmp_path / "legacy"
         File(config_dir=legacy).set("a", 1)
-        File(config_dir=current).set("a", 2)
-        assert File(config_dir=current, legacy_dir=legacy).config == {"a": 2}
-
-    def test_reads_the_legacy_file_when_the_config_dir_fails(
-        self, tmp_path: Path
-    ) -> None:
-        """Should load the legacy file when the file in the config directory exists
-        but cannot be read.
-        """
-        current, legacy = tmp_path / "current", tmp_path / "legacy"
-        (current / "config.json").mkdir(parents=True)
-        File(config_dir=legacy).set("a", 1)
-        assert File(config_dir=current, legacy_dir=legacy).config == {"a": 1}
-
-    def test_names_both_files_when_neither_can_be_read(self, tmp_path: Path) -> None:
-        """Should name each file and its reason when no file can be read."""
-        current, legacy = tmp_path / "current", tmp_path / "legacy"
-        (current / "config.json").mkdir(parents=True)
-        (legacy / "config.json").mkdir(parents=True)
-        with pytest.raises(ConfigurationError) as e:
-            File(config_dir=current, legacy_dir=legacy)
-        assert str(current / "config.json") in str(e.value)
-        assert str(legacy / "config.json") in str(e.value)
-
-    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
-    def test_failed_legacy_write_changes_nothing(self, tmp_path: Path) -> None:
-        """Should leave both files and the keyring as they were when the legacy file
-        cannot be written.
-        """
-        if sys.platform != "win32" and os.geteuid() == 0:
-            pytest.skip("root writes to a read-only directory")
-        current, legacy = tmp_path / "current", tmp_path / "legacy"
-        keyring = MemoryKeyring()
-        clusters = Clusters(File(config_dir=current, legacy_dir=legacy), keyring)
-        clusters.set(Cluster(options=Options(host="a.lab", port=9090, api_key="syk_a")))
-        before = {p: p.read_bytes() for p in (current, legacy) for p in p.iterdir()}
-        legacy.chmod(0o500)
-        try:
-            with pytest.raises(PermissionError):
-                clusters.set(
-                    Cluster(options=Options(host="b.lab", port=9090, api_key="syk_b"))
-                )
-        finally:
-            legacy.chmod(0o700)
-        after = {p: p.read_bytes() for p in (current, legacy) for p in p.iterdir()}
-        assert after == before
-        for d in (current, legacy):
-            cluster = Clusters(File(config_dir=d), keyring).get()
-            assert cluster is not None
-            assert cluster.options.host == "a.lab"
-            assert cluster.options.api_key == "syk_a"
-
-    def test_failed_replace_changes_nothing(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Should put both files and the keyring back, and leave no other file, when
-        the second file cannot be replaced.
-        """
-        current, legacy = tmp_path / "current", tmp_path / "legacy"
-        keyring = MemoryKeyring()
-        clusters = Clusters(File(config_dir=current, legacy_dir=legacy), keyring)
-        clusters.set(Cluster(options=Options(host="a.lab", port=9090, api_key="syk_a")))
-        before = {p: p.read_bytes() for d in (current, legacy) for p in d.iterdir()}
-        replace = file._replace
-        calls: list[Path] = []
-
-        def fail_second(src: str, dst: Path) -> None:
-            calls.append(dst)
-            if len(calls) == 2:
-                raise PermissionError("replace")
-            replace(src, dst)
-
-        monkeypatch.setattr(file, "_replace", fail_second)
-        with pytest.raises(PermissionError):
-            clusters.set(
-                Cluster(options=Options(host="b.lab", port=9090, api_key="syk_b"))
-            )
-        after = {p: p.read_bytes() for d in (current, legacy) for p in d.iterdir()}
-        assert after == before
-        for d in (current, legacy):
-            cluster = Clusters(File(config_dir=d), keyring).get()
-            assert cluster is not None
-            assert cluster.options.host == "a.lab"
-            assert cluster.options.api_key == "syk_a"
-
-    def test_failed_first_replace_restores_nothing(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Should replace and restore no file, and leave no other file, when the first
-        file cannot be replaced.
-        """
-        current, legacy = tmp_path / "current", tmp_path / "legacy"
         config = File(config_dir=current, legacy_dir=legacy)
-        config.set("a", 1)
-        calls: list[Path] = []
-
-        def fail(src: str, dst: Path) -> None:
-            calls.append(dst)
-            raise PermissionError("replace")
-
-        monkeypatch.setattr(file, "_replace", fail)
-        with pytest.raises(PermissionError):
-            config.set("a", 2)
-        assert calls == [(current / "config.json").resolve()]
-        for d in (current, legacy):
-            assert [p.name for p in d.iterdir()] == ["config.json"]
-            assert File(config_dir=d).config == {"a": 1}
-
-    def test_backup_left_behind_after_a_save(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Should save when a backup cannot be removed, and remove it on the next
-        save.
-        """
-        current, legacy = tmp_path / "current", tmp_path / "legacy"
-        config = File(config_dir=current, legacy_dir=legacy)
-        config.set("a", 1)
         unlink = Path.unlink
 
-        def keep_backups(self: Path, missing_ok: bool = False) -> None:
-            if self.name.endswith(".bak"):
+        def keep_legacy(self: Path, missing_ok: bool = False) -> None:
+            if self == legacy / "config.json":
                 raise PermissionError("in use")
             unlink(self, missing_ok=missing_ok)
 
         with monkeypatch.context() as m:
-            m.setattr(Path, "unlink", keep_backups)
+            m.setattr(Path, "unlink", keep_legacy)
             config.set("a", 2)
-        for d in (current, legacy):
-            assert File(config_dir=d).config == {"a": 2}
-        config.set("a", 3)
-        for d in (current, legacy):
-            assert [p.name for p in d.iterdir()] == ["config.json"]
-
-    def test_reads_a_newer_legacy_login(self, tmp_path: Path) -> None:
-        """Should read the legacy file when a 0.62 client saved a login to another Core
-        there after a new login.
-        """
-        current, legacy = tmp_path / "current", tmp_path / "legacy"
-        keyring = MemoryKeyring()
-        new = Clusters(File(config_dir=current, legacy_dir=legacy), keyring)
-        new.set(Cluster(options=Options(host="a.lab", port=9090, api_key="syk_a")))
-        old = Clusters(File(config_dir=legacy), keyring)
-        old.set(Cluster(options=Options(host="b.lab", port=9090, api_key="syk_b")))
-        stamp = (current / "config.json").stat().st_mtime_ns
-        os.utime(legacy / "config.json", ns=(stamp + 10**9, stamp + 10**9))
-        cluster = Clusters(File(config_dir=current, legacy_dir=legacy), keyring).get()
-        assert cluster is not None
-        assert cluster.options.host == "b.lab"
-        assert cluster.options.api_key == "syk_b"
-
-    def test_reads_the_config_dir_on_a_tie(self, tmp_path: Path) -> None:
-        """Should read the file in the config directory when both files have the same
-        modified time.
-        """
-        current, legacy = tmp_path / "current", tmp_path / "legacy"
-        File(config_dir=legacy).set("a", 1)
-        File(config_dir=current).set("a", 2)
-        stamp = (current / "config.json").stat().st_mtime_ns
-        os.utime(legacy / "config.json", ns=(stamp, stamp))
+        assert (legacy / "config.json").exists()
         assert File(config_dir=current, legacy_dir=legacy).config == {"a": 2}
 
-    def test_legacy_reader_sees_a_new_login(self, tmp_path: Path) -> None:
-        """Should keep the legacy file current, so an older client reads the Core of
-        the last login.
+    def test_prefers_the_config_dir(self, tmp_path: Path) -> None:
+        """Should load the file in the config directory over a newer legacy file,
+        and leave the legacy file on a write.
+        """
+        current, legacy = tmp_path / "current", tmp_path / "legacy"
+        File(config_dir=current).set("a", 2)
+        File(config_dir=legacy).set("a", 1)
+        stamp = (current / "config.json").stat().st_mtime_ns
+        os.utime(legacy / "config.json", ns=(stamp + 10**9, stamp + 10**9))
+        config = File(config_dir=current, legacy_dir=legacy)
+        assert config.config == {"a": 2}
+        config.set("a", 3)
+        assert File(config_dir=legacy).config == {"a": 1}
+
+    def test_logout_removes_a_legacy_login(self, tmp_path: Path) -> None:
+        """Should remove a login that only the legacy file holds when a logout
+        deletes it.
         """
         current, legacy = tmp_path / "current", tmp_path / "legacy"
         keyring = MemoryKeyring()
         old = Clusters(File(config_dir=legacy), keyring)
         old.set(Cluster(options=Options(host="old.lab", port=9090, api_key="syk_o")))
-        new = Clusters(File(config_dir=current, legacy_dir=legacy), keyring)
-        new.set(Cluster(options=Options(host="new.lab", port=9090, api_key="syk_n")))
-        cluster = Clusters(File(config_dir=legacy), keyring).get()
-        assert cluster is not None
-        assert cluster.options.host == "new.lab"
-        assert cluster.options.api_key == "syk_n"
+        config = File(config_dir=current, legacy_dir=legacy)
+        config.set("clusters", {})
+        assert not (legacy / "config.json").exists()
+        after = Clusters(File(config_dir=current, legacy_dir=legacy), keyring)
+        assert after.get() is None
+
+    def test_does_not_read_the_legacy_file_when_the_config_dir_fails(
+        self, tmp_path: Path
+    ) -> None:
+        """Should name the file in the config directory when it exists but cannot be
+        read, and not load the legacy file.
+        """
+        current, legacy = tmp_path / "current", tmp_path / "legacy"
+        (current / "config.json").mkdir(parents=True)
+        File(config_dir=legacy).set("a", 1)
+        with pytest.raises(ConfigurationError, match="Cannot read") as e:
+            File(config_dir=current, legacy_dir=legacy)
+        assert str(current / "config.json") in str(e.value)
+        assert str(legacy / "config.json") not in str(e.value)
+
+    def test_names_an_unreadable_legacy_file(self, tmp_path: Path) -> None:
+        """Should name the legacy file when only it exists and it cannot be read."""
+        current, legacy = tmp_path / "current", tmp_path / "legacy"
+        (legacy / "config.json").mkdir(parents=True)
+        with pytest.raises(ConfigurationError, match="Cannot read") as e:
+            File(config_dir=current, legacy_dir=legacy)
+        assert str(legacy / "config.json") in str(e.value)
+
+    def test_failed_replace_changes_nothing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should leave the saved file, the legacy file, and no other file when the
+        file cannot be replaced.
+        """
+        current, legacy = tmp_path / "current", tmp_path / "legacy"
+        File(config_dir=legacy).set("a", 1)
+        config = File(config_dir=current, legacy_dir=legacy)
+
+        def fail(src: str, dst: Path) -> None:
+            raise PermissionError("replace")
+
+        monkeypatch.setattr(file, "_replace", fail)
+        with pytest.raises(PermissionError):
+            config.set("a", 2)
+        assert list(current.iterdir()) == []
+        assert File(config_dir=legacy).config == {"a": 1}
+        assert config.config == {"a": 1}
 
     def test_missing_file(self, tmp_path: Path) -> None:
         """Should load an empty config, and write nothing, when no file exists."""

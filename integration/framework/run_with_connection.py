@@ -13,7 +13,7 @@ This module serves two roles:
 
 1. **As a subprocess entry point** (``python -m framework.run_with_connection
    <module>``): patches the Synnax client so ``sy.Synnax()`` uses connection
-   parameters from environment variables instead of ~/.synnax / system keyring.
+   parameters from environment variables instead of the saved login and keyring.
 
 2. **As a library** (``from framework.run_with_connection import run_scripts``):
    spawns subprocesses that run the given modules with the connection parameters
