@@ -387,6 +387,36 @@ describe("http", () => {
       expect(requests).toBe(1);
     });
 
+    test("fetches in the same tick when the connector has no setup", async () => {
+      const order: string[] = [];
+      const connector: Connector = {
+        fetch: async () => {
+          order.push("fetch");
+          return {
+            ok: true,
+            status: 200,
+            statusText: "OK",
+            body: null,
+            arrayBuffer: async () => new TextEncoder().encode("{}").buffer,
+          };
+        },
+        dial: async () => {
+          throw new Error("no dial");
+        },
+      };
+      const c = new HTTPClient({
+        endpoint: ENDPOINT,
+        codec: new binary.JSONCodec(),
+        connector,
+      });
+      c.use(async (ctx, next) => {
+        queueMicrotask(() => order.push("tick"));
+        return await next(ctx);
+      });
+      await c.send("/", {}, messageZ, messageZ);
+      expect(order).toEqual(["fetch", "tick"]);
+    });
+
     test("starts the timeout after the connector is set up", async () => {
       const base = defaultConnector();
       // A setup that takes longer than the timeout, as a cold Node connector can.

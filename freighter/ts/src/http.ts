@@ -258,7 +258,8 @@ export class HTTPClient
       { ...this.context(url), params: { ...params } },
       async (ctx: Context): Promise<Context> => {
         const outCtx: Context = { ...ctx, params: {} };
-        await this.connector.ready?.();
+        // A connector with no setup adds no tick, so requests keep their order.
+        if (this.connector.ready != null) await this.connector.ready();
         const { timeout } = this;
         const signal =
           timeout == null ? undefined : AbortSignal.timeout(timeout.milliseconds);
