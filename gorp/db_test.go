@@ -82,6 +82,9 @@ func (f gatedFile) SyncData() error {
 	return f.File.SyncData()
 }
 
+// waitWarning is the wait past which the DBs of these specs warn.
+const waitWarning = 100 * time.Millisecond
+
 var _ = Describe("DB", func() {
 	Describe("Run", func() {
 		var (
@@ -153,13 +156,14 @@ var _ = Describe("DB", func() {
 				memkv.New(),
 				gorp.WithCodec(msgpack.Codec),
 				gorp.WithInstrumentation(ins),
+				gorp.WithWaitWarning(waitWarning),
 			))
 			opened := make(chan error, 1)
 			go func() {
 				_, err := openTable(ctx)
 				opened <- err
 			}()
-			Consistently(opened, 600*time.Millisecond).ShouldNot(Receive())
+			Consistently(opened, 2*waitWarning).ShouldNot(Receive())
 			StartRun(runDB.Run)
 			Eventually(opened).Should(Receive(BeNil()))
 			Expect(logs.FilterMessage(
@@ -308,6 +312,7 @@ var _ = Describe("DB", func() {
 				memkv.New(),
 				gorp.WithCodec(msgpack.Codec),
 				gorp.WithInstrumentation(ins),
+				gorp.WithWaitWarning(waitWarning),
 			))
 			StartRun(lockDB.Run)
 		})
@@ -444,7 +449,7 @@ var _ = Describe("DB", func() {
 		It("Should warn when a transaction waits long for the lock", func() {
 			first := lockDB.OpenTx()
 			opened := openAsync()
-			Consistently(opened, 600*time.Millisecond).ShouldNot(Receive())
+			Consistently(opened, 2*waitWarning).ShouldNot(Receive())
 			Expect(first.Close()).To(Succeed())
 			var second gorp.Tx
 			Eventually(opened).Should(Receive(&second))
@@ -467,7 +472,7 @@ var _ = Describe("DB", func() {
 						Entry(&entry{ID: 1, Data: "One"}).
 						Exec(ctx, lockDB)
 				}()
-				Consistently(committed, 600*time.Millisecond).ShouldNot(Receive())
+				Consistently(committed, 2*waitWarning).ShouldNot(Receive())
 				close(release)
 				Eventually(committed).Should(Receive(Succeed()))
 				Expect(logs.FilterMessage(
@@ -740,7 +745,7 @@ var _ = Describe("DB", func() {
 							return nil
 						})
 					}()
-					Consistently(done, 600*time.Millisecond).ShouldNot(Receive())
+					Consistently(done, 2*waitWarning).ShouldNot(Receive())
 					Expect(tx.Close()).To(Succeed())
 					Eventually(done).Should(Receive(Succeed()))
 					Expect(logs.FilterMessage(
