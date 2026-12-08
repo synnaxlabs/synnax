@@ -7,9 +7,9 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""The runners seen so far and their last labels, remembered across restarts so a
-removed runner keeps reporting, the scaler can start a runner whose registration it
-deleted, and dispatch.py knows which runners exist."""
+"""The runners GitHub lists or whose instance exists and their last labels, kept across
+restarts so an unlisted runner keeps reporting, the scaler can start a runner whose
+registration it deleted, and dispatch.py knows which runners exist."""
 
 import json
 import threading
@@ -21,8 +21,8 @@ STATE_FILE = Path(__file__).with_name("registry.json")
 
 
 class RunnerRegistry:
-    """Runners seen so far and their last labels, shared between the poll threads and
-    persisted to path so other scripts can read the names with known_runners()."""
+    """Runners GitHub lists or whose instance exists, and their last labels, shared
+    between the poll threads and persisted to path, which known_runners() reads."""
 
     def __init__(self, path: Path = STATE_FILE) -> None:
         self.path = path

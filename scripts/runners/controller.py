@@ -14,8 +14,6 @@ plus the agents' channels, for each new runner too, unless --no-create-channels.
 Per-runner channels, written on change:
 
     <runner>_gh            int8 on gh_time:
-                               -1  channel exists but neither GitHub nor EC2 lists the
-                                   runner
                                 0  offline, or deleted from GitHub by the scaler
                                 1  online and idle
                                 2  online and busy
@@ -66,7 +64,7 @@ Sums, errors, and month projections are calculated channels, see cost.calculated
 Job starts and finishes arrive as workflow_job webhooks on --webhook-port (9091),
 checked against GH_WEBHOOK_SECRET; steps are polled from five running runs per
 cycle, and the queue is rebuilt from the API every 5 minutes. Runner names and labels
-persist in registry.json so a removed runner keeps reporting.
+persist in registry.json so a removed runner with an instance keeps reporting.
 
 Scaler (scaler.py): starts stopped runners when jobs queue in their pool, deletes the
 GitHub registration of runners idle past --idle-cooldown (1 min) and drains them, and
@@ -110,7 +108,6 @@ from aws import AWS
 from common import (
     BUSY,
     IDLE,
-    MISSING,
     OFFLINE,
     ChannelCreateError,
     Channels,
@@ -286,7 +283,7 @@ class Controller:
         # Stamped once every call that can block is done, so the samples cannot land
         # before the writer this frame opens.
         now = sy.TimeStamp.now()
-        states = {r: status.get(r, MISSING) for r in self.known}
+        states = {r: status[r] for r in self.known}
         values = {channel_name("gh", runner=r): v for r, v in states.items()}
         counts = {v: list(states.values()).count(v) for v in states.values()}
         ec2_values = {
@@ -330,7 +327,6 @@ class Controller:
         self.log(
             f"busy={counts.get(BUSY, 0)} "
             f"idle={counts.get(IDLE, 0)} offline={counts.get(OFFLINE, 0)} "
-            f"missing={counts.get(MISSING, 0)} "
             f"ec2_running={sum(ec2_values.values())} "
             f"queued={sum(queued.values())} "
             f"events={sum(len(v) for v in events.values())} "
