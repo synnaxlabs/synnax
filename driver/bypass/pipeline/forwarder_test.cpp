@@ -138,6 +138,7 @@ public:
 private:
     std::vector<float> values;
     std::vector<x::telem::TimeStamp> opened_starts;
+    x::telem::TimeStamp held_end = x::telem::TimeStamp(0);
 
 public:
     void allow(const size_t frames) {
@@ -169,6 +170,17 @@ public:
         this->unreachable = false;
     }
 
+    /// @brief makes the Core hold the frames of values, which end at end. An open
+    /// that starts at or before end then fails as an overlap.
+    void hold(const std::vector<float> &held, const x::telem::TimeStamp end) {
+        std::lock_guard lock(this->mu);
+        this->values.insert(this->values.end(), held.begin(), held.end());
+        this->held_end = end;
+    }
+
+    /// @brief the opens that failed as an overlap of held frames.
+    std::atomic<size_t> overlapped_opens = 0;
+
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
     open_writer(
         const synnax::framer::WriterConfig &config,
@@ -176,6 +188,10 @@ public:
     ) override {
         std::lock_guard lock(this->mu);
         if (this->unreachable) return {nullptr, freighter::UNREACHABLE};
+        if (config.start != x::telem::TimeStamp(0) && config.start <= this->held_end) {
+            this->overlapped_opens++;
+            return {nullptr, x::errors::Error(x::errors::OVERLAP, "")};
+        }
         this->opened_starts.push_back(config.start);
         return {std::make_unique<Writer>(*this), x::errors::NIL};
     }
@@ -2646,6 +2662,43 @@ TEST_F(ForwarderSpoolTest, SendsTheSegmentsOfItsTaskFromBeforeARestart) {
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->written_values(), (std::vector<float>{100, 101, 0}));
     ASSERT_EQ(this->spooled(), std::vector<float>{200});
+}
+
+/// @brief it should go on when the Core already holds the first frames of a segment
+/// that its task left before a restart, and count them as delivered.
+TEST_F(ForwarderSpoolTest, GoesOnPastFramesTheCoreHoldsAfterARestart) {
+    const spool::Header header{
+        .cluster = x::uuid::create(),
+        .channels = {1},
+        .indexes = {0},
+        .data_types = {x::telem::FLOAT32_T},
+        .task = x::uuid::create(),
+    };
+    {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+        for (int i = 0; i < 4; i++)
+            ASSERT_NIL(writer->write(stamped(static_cast<float>(i))));
+        ASSERT_NIL(writer->close());
+    }
+    const auto server = std::make_shared<GatedFactory>();
+    server->hold({0, 1}, stamp(1));
+    server->allow(1000);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.forward_interval = x::telem::TimeSpan(0),
+         .spool = this->spool,
+         .segment_header = [header] {
+             return std::pair<spool::Header, x::errors::Error>{header, x::errors::NIL};
+         }}
+    );
+    ASSERT_NIL(forwarder.write(stamped(4)));
+    ASSERT_EVENTUALLY_EQ(server->written_values().size(), 5);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->written_values(), (std::vector<float>{0, 1, 2, 3, 4}));
+    ASSERT_GE(server->overlapped_opens.load(), 1);
+    ASSERT_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
 /// @brief it should spill only the channels that its filter keeps.
