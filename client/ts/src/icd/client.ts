@@ -107,7 +107,7 @@ export class Client extends query.Retriever<
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
     const store = cache.createTable<Key, ICD>({
-      name: "icds",
+      name: "ICDs",
       fetch: async (keys) => await this.execRetrieve(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });

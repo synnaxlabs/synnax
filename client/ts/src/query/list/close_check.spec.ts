@@ -28,7 +28,7 @@ const compare = (a: Cursor, b: Cursor): number =>
   (a.name ?? "").localeCompare(b.name ?? "") || a.key.localeCompare(b.key);
 
 const setup = () => {
-  const table = new query.Table<string, Rec>({ onError: () => {} });
+  const table = new query.Table<string, Rec>({ name: "documents", onError: () => {} });
   const records = [rec("1", "a")];
   const fetch = vi.fn(async (q: Q): Promise<Rec[]> => {
     const held = records.filter(

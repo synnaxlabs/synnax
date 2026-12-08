@@ -14,6 +14,7 @@ import { channel } from "@/channel";
 import { group } from "@/group";
 import {
   DisconnectedError,
+  InternalError,
   NotFoundError,
   PathError,
   type Synnax,
@@ -240,8 +241,18 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
     await expect
       .poll(() => onInternalError.mock.calls.map(([err]) => err))
       .toContainEqual(
-        new Error("failed to read the folders of channel paths", { cause: refused }),
+        expect.objectContaining({
+          message: "Failed to load some records",
+          subject: "Channels",
+          cause: new Error("failed to read the folders of channel paths", {
+            cause: refused,
+          }),
+        }),
       );
+    const reported = onInternalError.mock.calls
+      .map(([err]) => err)
+      .find((err) => err.message === "Failed to load some records");
+    expect(InternalError.matches(reported)).toBe(true);
   });
 
   it("should send a lookup to the Core when two cached channels match it", async () => {
