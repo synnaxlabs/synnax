@@ -163,6 +163,34 @@ var _ = Describe("Discover", func() {
 			"Check that the TLS and SASL settings match the listener of the broker."))
 	}
 
+	DescribeTable("Should say that authentication failed with a wrong password",
+		func(ctx SpecContext, typ string) {
+			c := MustSucceed(kfake.NewCluster(
+				kfake.NumBrokers(1),
+				kfake.EnableSASL(),
+				kfake.Superuser("PLAIN", "plain-user", "plain-pass"),
+			))
+			DeferCleanup(c.Close)
+			dev := createCluster(ctx, kafka.Properties{
+				Brokers: c.ListenAddrs(),
+				Sasl: kafka.SASL{
+					Variant: kafka.PlainSASL{Username: "plain-user", Password: "wrong"},
+				},
+			})
+			stat := command(ctx, typ, map[string]any{
+				"cluster": dev.Key,
+				"topics":  []string{"plant"},
+			}, nil)
+			Expect(stat.Variant).To(Equal(status.VariantError))
+			Expect(stat.Message).To(Equal("Authentication failed"))
+			Expect(stat.Description).To(HaveSuffix(
+				". Check the username, the password, and the SASL mechanism.",
+			))
+		},
+		Entry("browse", "browse"),
+		Entry("sample", "sample"),
+	)
+
 	Describe("Browse", func() {
 		// browse returns the topics of the cluster of props.
 		browse := func(ctx context.Context, props kafka.Properties) []browsedTopic {
