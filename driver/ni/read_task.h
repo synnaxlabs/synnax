@@ -196,7 +196,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 static_cast<bool32>(false)
             ))
             return err;
-        if (const auto err = this->apply_timing(dmx, handle, positions)) return err;
+        if (const auto err = this->apply_timing(dmx, handle)) return err;
         if (const auto err = channel::verify(dmx, handle, applied)) return err;
         return this->check_rate(dmx, handle);
     }
@@ -231,8 +231,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
 private:
     [[nodiscard]] x::errors::Error apply_timing(
         const std::shared_ptr<daqmx::SugaredAPI> &dmx,
-        TaskHandle handle,
-        const std::vector<std::size_t> &positions
+        TaskHandle handle
     ) const {
         if (this->software_timed) return x::errors::NIL;
         return channel::at_task(dmx->CfgSampClkTiming(

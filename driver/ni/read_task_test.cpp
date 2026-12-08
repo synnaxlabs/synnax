@@ -2006,6 +2006,18 @@ TEST(ReadTaskConfigTest, testApplyFailsOnMovedSampleRate) {
     EXPECT_EQ(fields[0]["message"], "Device would run at 1612.903226 Hz");
 }
 
+/// @brief it should fail on a rate that moved by more than one step of the timebase
+/// but less than 0.1 % of the rate. 10000 Hz is 50 kHz / 5, so a 12.8 MHz timebase
+/// gives a 7.8 Hz step, and 9991 Hz is 9 Hz away.
+TEST(ReadTaskConfigTest, testApplyFailsOnRateMovedByMoreThanOneStep) {
+    const auto err = apply_at_rate(9991, 10000, 12.8e6);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    const auto fields = x::json::json::parse(err.data())["errors"];
+    ASSERT_EQ(fields.size(), 1);
+    EXPECT_EQ(fields[0]["path"], "sample_rate");
+    EXPECT_EQ(fields[0]["message"], "Device would run at 10000 Hz");
+}
+
 /// @brief it should accept the nearest rate of the timebase, as an X Series device
 /// runs 30000 Hz at 30003.0003 Hz.
 TEST(ReadTaskConfigTest, testApplyAcceptsNearestTimebaseRate) {
