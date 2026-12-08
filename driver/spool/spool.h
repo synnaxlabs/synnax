@@ -227,6 +227,15 @@ public:
     /// later starts from it.
     /// @returns BASE_ERROR when the spool removed the segment.
     x::errors::Error commit();
+
+    /// @brief persists offset as the read offset, so a reader opened later starts from
+    /// it.
+    /// @param offset a value of offset() of this reader.
+    /// @returns BASE_ERROR when the spool removed the segment.
+    x::errors::Error commit(std::uint64_t offset);
+
+    /// @returns the read offset after the last frame read.
+    [[nodiscard]] std::uint64_t offset() const;
 };
 
 /// @brief stores frames that a Driver cannot deliver to the Core in segments on disk,

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <set>
+#include <sstream>
 #include <string>
 #include <utility>
 
@@ -28,14 +29,12 @@ std::uint64_t byte_size(const x::telem::Frame &fr) {
     return size;
 }
 
-/// @returns true when the Core refuses err only for now, so the drainer sends the
-/// frames again later: a transient or interrupted Core error, or a refusal for control
-/// that an old live writer still holds.
+/// @returns false when the Core refuses the frames for good, so the drainer drops
+/// them. A refusal for control that an old live writer still holds, and every error
+/// that is not a refusal, sends the frames again later.
 bool retries(const x::errors::Error &err) {
-    const auto kind = synnax::errors::classify(err);
-    return kind == synnax::errors::Kind::TRANSIENT ||
-           kind == synnax::errors::Kind::INTERRUPTED ||
-           err.matches(x::errors::UNAUTHORIZED) || err.matches(x::errors::CANCELLED);
+    return synnax::errors::classify(err) != synnax::errors::Kind::REJECTED ||
+           err.matches(x::errors::UNAUTHORIZED);
 }
 }
 
@@ -96,7 +95,8 @@ void Drainer::run() {
     while (true) {
         x::errors::Error err;
         for (const auto key: this->cfg.spool->segments()) {
-            err = this->drain(key);
+            err = this->check_cluster();
+            if (!err) err = this->drain(key);
             if (err) break;
         }
         const auto lost = this->lost();
@@ -121,6 +121,17 @@ void Drainer::run() {
     }
 }
 
+x::errors::Error Drainer::check_cluster() const {
+    const auto state = this->cfg.client->connectivity->check();
+    if (state.error) return state.error;
+    auto [cluster, err] = x::uuid::UUID::parse(state.cluster_key);
+    if (err) return err;
+    if (cluster == this->cfg.cluster) return x::errors::NIL;
+    std::ostringstream msg;
+    msg << "the Core is cluster " << cluster << ", not " << this->cfg.cluster;
+    return x::errors::Error(BASE_ERROR, msg.str());
+}
+
 std::pair<synnax::framer::Writer, x::errors::Error>
 Drainer::open(const Header &header, const x::telem::TimeStamp start) const {
     return this->cfg.client->telem.open_writer(
@@ -135,30 +146,41 @@ Drainer::open(const Header &header, const x::telem::TimeStamp start) const {
                 },
             .mode = synnax::framer::PersistOnly,
             .enable_auto_commit = false,
+            .err_on_unauthorized = true,
         },
         this->canceler
     );
 }
 
-x::errors::Error
-Drainer::flush_each(const Header &header, std::vector<x::telem::Frame> &frames) {
-    for (const auto &fr: frames) {
+x::errors::Error Drainer::flush_each(
+    const Header &header,
+    std::vector<x::telem::Frame> &frames,
+    const std::vector<std::uint64_t> &ends,
+    Reader &reader
+) {
+    for (std::size_t i = 0; i < frames.size(); i++) {
+        const auto &fr = frames[i];
         const auto start = first_timestamp(header, fr);
-        if (!start) {
+        x::errors::Error err;
+        if (start) {
+            auto [writer, open_err] = this->open(header, *start);
+            err = open_err;
+            if (!err) {
+                err = writer.write(fr);
+                if (!err) err = writer.commit().second;
+                if (const auto close_err = writer.close(); !err) err = close_err;
+            }
+        }
+        if (!start)
             this->count(&Losses::frames, 1);
-            continue;
+        else if (err) {
+            if (retries(err)) return err;
+            LOG(WARNING) << "[spool.drainer] the Core refused a frame of "
+                         << header.subject.name << ": " << err;
+            this->count(&Losses::frames, 1);
         }
-        auto [writer, err] = this->open(header, *start);
-        if (!err) {
-            err = writer.write(fr);
-            if (!err) err = writer.commit().second;
-            if (const auto close_err = writer.close(); !err) err = close_err;
-        }
-        if (!err) continue;
-        if (retries(err)) return err;
-        LOG(WARNING) << "[spool.drainer] the Core refused a frame of "
-                     << header.subject.name << ": " << err;
-        this->count(&Losses::frames, 1);
+        // A retry starts after the frames that are done.
+        if (const auto commit_err = reader.commit(ends[i])) return commit_err;
     }
     frames.clear();
     return x::errors::NIL;
@@ -167,16 +189,18 @@ Drainer::flush_each(const Header &header, std::vector<x::telem::Frame> &frames) 
 x::errors::Error Drainer::flush(
     const Header &header,
     std::optional<synnax::framer::Writer> &writer,
-    std::vector<x::telem::Frame> &frames
+    std::vector<x::telem::Frame> &frames,
+    const std::vector<std::uint64_t> &ends,
+    Reader &reader
 ) {
     if (frames.empty()) return x::errors::NIL;
     if (!writer) {
         const auto start = first_timestamp(header, frames.front());
-        if (!start) return this->flush_each(header, frames);
+        if (!start) return this->flush_each(header, frames, ends, reader);
         auto [opened, open_err] = this->open(header, *start);
         if (open_err) {
             if (retries(open_err)) return open_err;
-            return this->flush_each(header, frames);
+            return this->flush_each(header, frames, ends, reader);
         }
         writer = std::move(opened);
     }
@@ -192,7 +216,7 @@ x::errors::Error Drainer::flush(
     static_cast<void>(w.close());
     writer.reset();
     if (retries(err)) return err;
-    return this->flush_each(header, frames);
+    return this->flush_each(header, frames, ends, reader);
 }
 
 x::errors::Error Drainer::drain(const std::uint64_t key) {
@@ -200,6 +224,13 @@ x::errors::Error Drainer::drain(const std::uint64_t key) {
     if (err) {
         if (!is_bad(err)) return err;
         return this->cfg.spool->set_aside(key, err);
+    }
+    if (reader->header.cluster.is_nil()) {
+        reader.reset();
+        return this->cfg.spool->set_aside(
+            key,
+            x::errors::Error(CORRUPT, "segment has no cluster")
+        );
     }
     if (reader->header.cluster != this->cfg.cluster) {
         LOG(WARNING) << "[spool.drainer] deleting a segment of "
@@ -213,10 +244,12 @@ x::errors::Error Drainer::drain(const std::uint64_t key) {
     const auto header = reader->header;
     std::optional<synnax::framer::Writer> writer;
     std::vector<x::telem::Frame> frames;
+    std::vector<std::uint64_t> ends;
     std::uint64_t bytes = 0;
     const auto commit = [&]() -> x::errors::Error {
-        if (const auto flush_err = this->flush(header, writer, frames))
+        if (const auto flush_err = this->flush(header, writer, frames, ends, *reader))
             return flush_err;
+        ends.clear();
         bytes = 0;
         return reader->commit();
     };
@@ -244,6 +277,7 @@ x::errors::Error Drainer::drain(const std::uint64_t key) {
         if (!fr) break;
         bytes += byte_size(*fr);
         frames.push_back(std::move(*fr));
+        ends.push_back(reader->offset());
         if (bytes < this->cfg.commit_bytes) continue;
         if (const auto commit_err = commit()) return finish(commit_err);
     }
