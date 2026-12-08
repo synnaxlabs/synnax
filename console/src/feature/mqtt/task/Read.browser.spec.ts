@@ -4342,7 +4342,7 @@ describe("MQTT read form", () => {
         holdRequests(client, "/task/dispatch");
         for (const topic of ["plant/a", "plant/ab", "plant/abc"])
           await edit("Topic", topic);
-        await screen.findByText("Listening for 3 seconds");
+        await screen.findByText("Listening for up to 3 seconds");
         expect(screen.queryByText("1.5")).toBeNull();
         const cmd = await scanner.answer(sampled("text", "7,8"));
         expect(cmd.args).toMatchObject({ topics: ["plant/abc"] });

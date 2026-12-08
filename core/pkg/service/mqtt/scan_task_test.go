@@ -1163,6 +1163,30 @@ var _ = Describe("Scan task", func() {
 			Expect(stat.Details.Data["topics"]).To(HaveLen(2))
 		})
 
+		It("Should listen for the whole duration when the answer is not full",
+			func(ctx SpecContext) {
+				broker.publish("plant/a", "1", true)
+				start := time.Now()
+				stat := browse(ctx, msgpack.EncodedJSON{"duration": 1500})
+				Expect(time.Since(start)).To(BeNumerically(">=", 1500*time.Millisecond))
+				Expect(stat.Details.Data).To(HaveKeyWithValue("truncated", false))
+				Expect(stat.Details.Data["topics"]).To(HaveLen(1))
+			},
+		)
+
+		It("Should listen for the whole of a duration under 1 s when the list is full",
+			func(ctx SpecContext) {
+				broker.publish("plant/a", "1", true)
+				broker.publish("plant/b", "2", true)
+				broker.publish("plant/c", "3", true)
+				start := time.Now()
+				stat := browse(ctx, msgpack.EncodedJSON{"duration": 500, "limit": 2})
+				Expect(time.Since(start)).To(BeNumerically(">=", 500*time.Millisecond))
+				Expect(stat.Details.Data).To(HaveKeyWithValue("truncated", true))
+				Expect(stat.Details.Data["topics"]).To(HaveLen(2))
+			},
+		)
+
 		It("Should cut a long payload and leave out one that is not text",
 			func(ctx SpecContext) {
 				broker.publish("plant/long", strings.Repeat("é", 200), true)

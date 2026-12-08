@@ -12,6 +12,8 @@ package mqtt
 import (
 	"cmp"
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"net"
@@ -251,26 +253,37 @@ func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 		mu  sync.Mutex
 		res heard
 		by  = make(map[string]*heardTopic)
-		// changed is true when a message changed the answer since the last check.
-		changed bool
+		// changed holds the topics that a message changed since the last check.
+		changed = make(map[*heardTopic]struct{})
+		// encoded holds the answer of each topic as of the last check.
+		encoded = make(map[*heardTopic]jsontext.Value)
 	)
-	full := func() bool {
+	// full reports whether the answer is full. It encodes only the topics that changed
+	// since the last check, and fits their encodings outside the lock.
+	full := func() (bool, error) {
 		mu.Lock()
-		defer mu.Unlock()
 		if res.truncated {
-			return true
+			mu.Unlock()
+			return true, nil
 		}
-		if !changed {
-			return false
+		if len(changed) == 0 {
+			mu.Unlock()
+			return false, nil
 		}
-		changed = false
-		topics := make([]browsedTopic, 0, len(by))
-		for _, t := range by {
+		for t := range changed {
 			t.infer()
-			topics = append(topics, t.browsedTopic)
+			b, err := json.Marshal(t.browsedTopic)
+			if err != nil {
+				mu.Unlock()
+				return false, err
+			}
+			encoded[t] = b
 		}
-		_, cut, err := driver.Fit(browseResult{}, [][]browsedTopic{topics})
-		return err == nil && cut
+		clear(changed)
+		answers := slices.Collect(maps.Values(encoded))
+		mu.Unlock()
+		_, cut, err := driver.Fit(browseResult{}, [][]jsontext.Value{answers})
+		return cut, err
 	}
 	listened, err := s.listen(
 		ctx,
@@ -308,7 +321,7 @@ func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 			if t.Format != payload.FormatBinary {
 				t.Payload = driver.CutText(p, browsePayloadLimit)
 			}
-			changed = true
+			changed[t] = struct{}{}
 			return false
 		},
 		full,
@@ -526,15 +539,16 @@ func newSampleResult(by map[string][]heardMessage) (sampleResult, [][]sampledMes
 // listen subscribes a client of its own to filters on the broker device key, and passes
 // each message to handle until duration passes, ctx ends, handle returns true, or full
 // returns true. A nil full is never true. listen checks full each fullCheckInterval,
-// once it has listened for min(duration, minBrowseListen). It returns how long it
-// listened, from the subscribe request to its end.
+// once it has listened for min(duration, minBrowseListen) after the broker took the
+// subscription, and returns the error of full. It returns how long it listened, from
+// the subscribe request to its end, so that a rate covers every message it counts.
 func (s *scanner) listen(
 	ctx context.Context,
 	key device.Key,
 	filters []string,
 	duration time.Duration,
 	handle func(paho.Message) (stop bool),
-	full func() bool,
+	full func() (bool, error),
 ) (time.Duration, error) {
 	_, cfg, err := s.browseConfig(ctx, key)
 	if err != nil {
@@ -563,6 +577,7 @@ func (s *scanner) listen(
 	if err = waitSubscribe(ctx, client.SubscribeMultiple(subs, nil)); err != nil {
 		return 0, err
 	}
+	subscribed := time.Now()
 	earliest := min(duration, minBrowseListen)
 	timer := time.NewTimer(duration)
 	defer timer.Stop()
@@ -577,8 +592,11 @@ func (s *scanner) listen(
 		case <-stopped:
 			return time.Since(start), nil
 		case <-ticker.C:
-			if full != nil && time.Since(start) >= earliest && full() {
-				return time.Since(start), nil
+			if full == nil || time.Since(subscribed) < earliest {
+				continue
+			}
+			if done, err := full(); err != nil || done {
+				return time.Since(start), err
 			}
 		}
 	}
