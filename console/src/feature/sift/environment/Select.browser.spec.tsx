@@ -37,7 +37,7 @@ describe("Sift.Environment.Select", () => {
   it("should show the selected environment and its status in the trigger", async () => {
     const env = await createSiftEnvironment(client);
     await renderSelect(env.key);
-    expect(screen.getByText("Sift connection")).toBeTruthy();
+    expect(screen.getByText("Sift environment")).toBeTruthy();
     const trigger = await findDialogTrigger();
     await waitFor(() => {
       expect(trigger.textContent).toContain(env.name);
@@ -71,7 +71,7 @@ describe("Sift.Environment.Select", () => {
     await awaitGranted(restricted, device.TYPE_RESOURCE_ID);
     await renderSelect("", restricted);
     fireEvent.click(await findDialogTrigger());
-    expect(await screen.findByPlaceholderText("Search connections...")).toBeTruthy();
+    expect(await screen.findByPlaceholderText("Search environments...")).toBeTruthy();
     expect(screen.queryByText("Connect Sift")).toBeNull();
   });
 });

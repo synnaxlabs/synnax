@@ -22,7 +22,7 @@ import { NETWORK, useConnectModal } from "@/feature/sift/environment/Connect";
 import { CSS } from "@/platform/css";
 import { Device } from "@/platform/device";
 
-const EMPTY_CONTENT = "No Sift connections";
+const EMPTY_CONTENT = "No Sift environments";
 
 const addressLabel = ({ host, port }: net.Address): string =>
   port == null ? host : `${host}:${port}`;
@@ -132,8 +132,8 @@ export const Select = ({ onChange }: SelectProps) => {
       onChange={onChange}
       onConfigure={(key) => void openConnect({ deviceKey: key })}
       emptyContent={EMPTY_CONTENT}
-      label="Sift connection"
-      resourceName="connection"
+      label="Sift environment"
+      resourceName="environment"
       make={NETWORK.make}
       icon={NETWORK.icon}
       connect={connect}

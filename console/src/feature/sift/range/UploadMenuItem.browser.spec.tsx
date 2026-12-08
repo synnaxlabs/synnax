@@ -19,7 +19,7 @@ import { renderMenuItem } from "@/platform/device/testutil";
 
 const client = createTestClient();
 
-// The items show only once the Core has a Sift connection.
+// The items show only once the Core has a Sift environment.
 beforeAll(async () => {
   await createSiftEnvironment(client);
 });
