@@ -26,7 +26,7 @@ from synnax.config.clusters import (
 )
 from synnax.config.file import File, read_latest
 from synnax.exceptions import ConfigurationError, ValidationError
-from synnax.options import Options
+from synnax.options import Options, from_stored, without_secure
 
 __all__ = [
     "KEYCHAIN_UNAVAILABLE_MSG",
@@ -196,7 +196,7 @@ def load_desktop_options(
         raise ConfigurationError(NO_KEY_HELPER_MSG)
     target = f"{raw.get('host')}:{raw.get('port')}"
     api_key = _read_key(Path(helper), run, target)
-    return Options.model_validate({**raw, "api_key": api_key})
+    return Options.model_validate({**from_stored(raw), "api_key": api_key})
 
 
 _TRUE = ("1", "true", "yes")
@@ -213,7 +213,9 @@ class PartialOptions(TypedDict, total=False):
     username: str
     password: str
     api_key: str
+    insecure: bool
     secure: bool
+    """Deprecated: the inverse of insecure."""
     ca_cert: str
 
 
@@ -223,15 +225,31 @@ def _env(env: Mapping[str, str], name: str) -> str:
     return env.get(name, "").strip()
 
 
+def _env_bool(env: Mapping[str, str], name: str) -> bool | None:
+    if not (raw := _env(env, name)):
+        return None
+    if raw.lower() not in _TRUE + _FALSE:
+        raise ValidationError(f"{name} must be true or false, not {raw!r}")
+    return raw.lower() in _TRUE
+
+
 def load_env_options(env: Mapping[str, str]) -> PartialOptions:
-    """Loads the options in the SYNNAX_HOST, SYNNAX_PORT, SYNNAX_API_KEY, SYNNAX_SECURE,
-    and SYNNAX_CA_CERT environment variables. Values are stripped, and an empty value
-    counts as unset.
+    """Loads the options in the SYNNAX_HOST, SYNNAX_PORT, SYNNAX_API_KEY,
+    SYNNAX_CLIENT_INSECURE, and SYNNAX_CA_CERT environment variables. The deprecated
+    SYNNAX_SECURE applies only when SYNNAX_CLIENT_INSECURE is unset. Values are
+    stripped, and an empty value counts as unset.
 
     :param env: The environment variables, such as os.environ.
     :returns: The options that the variables set.
-    :raises ValidationError: If SYNNAX_PORT or SYNNAX_SECURE is not valid.
+    :raises ValidationError: If SYNNAX_PORT, SYNNAX_CLIENT_INSECURE, or SYNNAX_SECURE is
+        not valid, or if SYNNAX_CA_CERT is set and the variables turn TLS off.
     """
+    opts = _load_env(env)
+    _check_env_tls(opts)
+    return opts
+
+
+def _load_env(env: Mapping[str, str]) -> PartialOptions:
     opts = PartialOptions()
     if host := _env(env, "SYNNAX_HOST"):
         opts["host"] = host
@@ -247,15 +265,27 @@ def load_env_options(env: Mapping[str, str]) -> PartialOptions:
                 f"SYNNAX_PORT must be a port from 1 to 65535, not {raw_port!r}"
             )
         opts["port"] = port
-    if raw_secure := _env(env, "SYNNAX_SECURE"):
-        if raw_secure.lower() not in _TRUE + _FALSE:
-            raise ValidationError(
-                f"SYNNAX_SECURE must be true or false, not {raw_secure!r}"
-            )
-        opts["secure"] = raw_secure.lower() in _TRUE
+    if (insecure := _env_bool(env, "SYNNAX_CLIENT_INSECURE")) is not None:
+        opts["insecure"] = insecure
+    # The Core reads SYNNAX_ variables as its own flags, so in a shared shell the old
+    # name can hold a value meant for the Core.
+    elif (secure := _env_bool(env, "SYNNAX_SECURE")) is not None:
+        opts["secure"] = secure
     if ca_cert := _env(env, "SYNNAX_CA_CERT"):
         opts["ca_cert"] = os.path.expanduser(ca_cert)
     return opts
+
+
+def _check_env_tls(opts: PartialOptions) -> None:
+    if "ca_cert" not in opts:
+        return
+    if opts.get("insecure"):
+        fix = "leave SYNNAX_CLIENT_INSECURE out or set it to false"
+    elif opts.get("secure") is False:
+        fix = "leave SYNNAX_SECURE out or set it to true"
+    else:
+        return
+    raise ValidationError(f"SYNNAX_CA_CERT requires TLS; {fix}")
 
 
 def _saved_by_desktop(opts: Options, path: Path | None) -> bool:
@@ -286,6 +316,8 @@ NO_CREDENTIALS_MSG = (
 
 DEFAULT_PORT = 9090
 
+_CA_NEEDS_TLS_MSG = "ca_cert requires TLS; leave {} out or set it to {}"
+
 
 def load_options(
     *,
@@ -293,6 +325,7 @@ def load_options(
     port: int = 0,
     username: str = "",
     password: str = "",
+    insecure: bool | None = None,
     secure: bool | None = None,
     ca_cert: str | None = None,
     api_key: str = "",
@@ -305,17 +338,20 @@ def load_options(
     SYNNAX_* environment variable, then the default. When no argument or variable gives
     a host, the Core that `sy login` saved, or else the Core that Synnax Desktop saved,
     comes before the default. The credentials (api_key, username, password) and the TLS
-    options (secure, ca_cert) each come whole from the first source that sets one of
-    them. When no source sets secure, the client uses TLS.
+    options (insecure, ca_cert) each come whole from the first source that sets one of
+    them. When no source sets insecure, the client uses TLS.
 
+    :param secure: Deprecated: the inverse of insecure. SYNNAX_SECURE is the same.
     :param env: The environment variables, such as os.environ. Defaults to none.
     :param clusters: The saved logins. Defaults to those of the current user.
     :param desktop_file: The file where Synnax Desktop saves its options. Defaults to
         the newer desktop.json in config_dirs(local=True).
     :param run_desktop_helper: Runs the key helper of Synnax Desktop.
-    :returns: The options, and whether they connect to the Core of Synnax Desktop.
-    :raises ValidationError: If the environment variables are not valid, or if no source
-        gives a host or credentials.
+    :returns: The options, and whether they connect to the Core of Synnax Desktop
+        other than through a saved login.
+    :raises ValidationError: If the environment variables are not valid, if one source
+        gives insecure and secure that disagree, if the ca_cert argument comes with an
+        argument that turns TLS off, or if no source gives a host or credentials.
     :raises ConfigurationError: If no source gives a host and the home directory is
         unknown, if no OS keychain is available to read the key of the saved login, if
         a saved file exists but cannot be read, if the key helper of Synnax Desktop
@@ -333,13 +369,29 @@ def load_options(
         given["password"] = password
     if api_key:
         given["api_key"] = api_key
+    if insecure is not None:
+        given["insecure"] = insecure
     if secure is not None:
         given["secure"] = secure
     if ca_cert:
         given["ca_cert"] = ca_cert
-    from_env = load_env_options(env or {})
-    sources: list[Mapping[str, Any]] = [given, from_env]
-    if "host" not in given and "host" not in from_env:
+        if insecure:
+            raise ValidationError(_CA_NEEDS_TLS_MSG.format("insecure", "False"))
+        if secure is False:
+            raise ValidationError(_CA_NEEDS_TLS_MSG.format("secure", "True"))
+    args = without_secure(given, warn_always=True)
+    from_env = _load_env(env or {})
+    # The TLS options come whole from the arguments when they set any of them, so the
+    # variables of the group go unused and are not checked.
+    if "insecure" in args or "ca_cert" in args:
+        from_env.pop("insecure", None)
+        from_env.pop("secure", None)
+        from_env.pop("ca_cert", None)
+    else:
+        _check_env_tls(from_env)
+    sources: list[Mapping[str, Any]] = [args, from_env]
+    cluster = None
+    if "host" not in args and "host" not in from_env:
         if clusters is None:
             clusters = default_clusters()
         cluster = clusters.get()
@@ -351,20 +403,20 @@ def load_options(
         if saved is None:
             raise ValidationError(NO_OPTIONS_MSG)
         sources.append(saved.model_dump())
-    opts = Options.model_validate(
-        {"port": DEFAULT_PORT, "secure": True, **_merge(sources)}
-    )
+    opts = Options.model_validate({"port": DEFAULT_PORT, **_merge(sources)})
     if not opts.api_key and not opts.username:
         raise ValidationError(NO_CREDENTIALS_MSG)
-    return opts, _saved_by_desktop(opts, desktop_file)
+    # A saved login at the address of Synnax Desktop is still a login.
+    return opts, cluster is None and _saved_by_desktop(opts, desktop_file)
 
 
 # Each group comes whole from one source, so a password never pairs with another
 # source's key, and a CA certificate never outlives the TLS choice of its source.
-_GROUPS = (("api_key", "username", "password"), ("secure", "ca_cert"))
+_GROUPS = (("api_key", "username", "password"), ("insecure", "ca_cert"))
 
 
 def _merge(sources: list[Mapping[str, Any]]) -> dict[str, Any]:
+    sources = [without_secure(s) for s in sources]
     merged: dict[str, Any] = {}
     for source in reversed(sources):
         merged.update(source)
