@@ -1,0 +1,229 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// Measures the spill of a Forwarder whose queue is full: the time a write holds the
+// task thread, and the frames per second that the forwarder sends back from the spool
+// compared to frames from its queue.
+
+#include <chrono>
+#include <condition_variable>
+#include <filesystem>
+#include <memory>
+#include <mutex>
+#include <vector>
+
+#include "benchmark/benchmark.h"
+
+#include "x/cpp/uuid/uuid.h"
+
+#include "driver/bypass/pipeline/forwarder.h"
+#include "driver/spool/spool.h"
+
+namespace driver::bypass::pipeline {
+namespace {
+/// @brief opens Core writers that take frames only once open, and count them.
+class GateFactory final : public ::driver::pipeline::WriterFactory {
+    std::mutex mu;
+    std::condition_variable cv;
+    bool open = false;
+    size_t written = 0;
+
+    class Writer final : public ::driver::pipeline::Writer {
+        GateFactory &factory;
+
+    public:
+        explicit Writer(GateFactory &factory): factory(factory) {}
+
+        x::errors::Error write(const x::telem::Frame &) override {
+            std::unique_lock lock(this->factory.mu);
+            this->factory.cv.wait(lock, [this] { return this->factory.open; });
+            this->factory.written++;
+            this->factory.cv.notify_all();
+            return x::errors::NIL;
+        }
+
+        x::errors::Error close() override { return x::errors::NIL; }
+    };
+
+public:
+    void set_open() {
+        {
+            std::lock_guard lock(this->mu);
+            this->open = true;
+        }
+        this->cv.notify_all();
+    }
+
+    void wait_for(const size_t frames) {
+        std::unique_lock lock(this->mu);
+        this->cv.wait(lock, [&] { return this->written >= frames; });
+    }
+
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        return {std::make_unique<Writer>(*this), x::errors::NIL};
+    }
+};
+
+x::telem::Frame make_frame(const size_t channels, const size_t samples) {
+    x::telem::Frame fr(channels);
+    for (size_t c = 0; c < channels; c++)
+        fr.emplace(
+            static_cast<synnax::channel::Key>(c + 1),
+            x::telem::Series(std::vector<float>(samples, 1.5f))
+        );
+    return fr;
+}
+
+struct Fixture {
+    std::filesystem::path dir;
+    std::shared_ptr<spool::Spool> spool;
+    std::shared_ptr<GateFactory> server = std::make_shared<GateFactory>();
+    std::unique_ptr<Forwarder> forwarder;
+
+    Fixture(const size_t channels, const bool spilled) {
+        this->dir = std::filesystem::temp_directory_path() /
+                    ("spill_bench_" + x::uuid::create().to_string());
+        auto [opened, err] = spool::Spool::open({.dir = this->dir});
+        if (err) throw std::runtime_error(err.message());
+        this->spool = std::move(opened);
+        spool::Header header{.cluster = x::uuid::create()};
+        for (size_t c = 0; c < channels; c++) {
+            header.channels.push_back(static_cast<std::uint32_t>(c + 1));
+            header.indexes.push_back(0);
+            header.data_types.push_back(x::telem::FLOAT32_T);
+        }
+        std::vector<synnax::channel::Key> keys(header.channels.begin(), header.channels.end());
+        this->forwarder = std::make_unique<Forwarder>(
+            this->server,
+            synnax::framer::WriterConfig{.channels = keys},
+            ForwarderConfig{
+                .budget = std::make_shared<Budget>(spilled ? 1 : size_t{1} << 34),
+                .spool = this->spool,
+                .segment_header =
+                    [header] {
+                        return std::pair<spool::Header, x::errors::Error>{
+                            header,
+                            x::errors::NIL
+                        };
+                    },
+                .spill_size = size_t{1} << 34,
+            }
+        );
+    }
+
+    ~Fixture() {
+        this->server->set_open();
+        this->forwarder = nullptr;
+        this->spool = nullptr;
+        std::filesystem::remove_all(this->dir);
+    }
+};
+
+/// @brief the time that a write holds the task thread while the queue is full.
+void spill_write(benchmark::State &state) {
+    const auto channels = static_cast<size_t>(state.range(0));
+    const auto samples = static_cast<size_t>(state.range(1));
+    Fixture fx(channels, true);
+    const auto fr = make_frame(channels, samples);
+    for (auto _: state) {
+        auto copy = fr.shallow_copy();
+        static_cast<void>(fx.forwarder->write(copy));
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+
+/// @brief the frames per second that the forwarder sends to the Core once it opens,
+/// from the spool when spilled and from its queue when not.
+void send_back(benchmark::State &state) {
+    const auto channels = static_cast<size_t>(state.range(0));
+    const auto samples = static_cast<size_t>(state.range(1));
+    const bool spilled = state.range(2) != 0;
+    constexpr size_t frames = 20000;
+    const auto fr = make_frame(channels, samples);
+    for (auto _: state) {
+        Fixture fx(channels, spilled);
+        for (size_t i = 0; i < frames; i++) {
+            auto copy = fr.shallow_copy();
+            static_cast<void>(fx.forwarder->write(copy));
+        }
+        const auto start = std::chrono::steady_clock::now();
+        fx.server->set_open();
+        fx.server->wait_for(frames);
+        state.SetIterationTime(
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+                .count()
+        );
+    }
+    state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * frames));
+}
+
+/// @brief the frames per second that a held spool segment stores, and reads back.
+void spool_codec(benchmark::State &state) {
+    const auto channels = static_cast<size_t>(state.range(0));
+    const auto samples = static_cast<size_t>(state.range(1));
+    const bool read = state.range(2) != 0;
+    constexpr size_t frames = 20000;
+    const auto fr = make_frame(channels, samples);
+    for (auto _: state) {
+        const auto dir = std::filesystem::temp_directory_path() /
+                         ("spool_codec_" + x::uuid::create().to_string());
+        auto [sp, err] = spool::Spool::open({.dir = dir});
+        if (err) throw std::runtime_error(err.message());
+        spool::Header header{.cluster = x::uuid::create()};
+        for (size_t c = 0; c < channels; c++) {
+            header.channels.push_back(static_cast<std::uint32_t>(c + 1));
+            header.indexes.push_back(0);
+            header.data_types.push_back(x::telem::FLOAT32_T);
+        }
+        auto start = std::chrono::steady_clock::now();
+        {
+            auto [writer, w_err] = sp->open_writer(header, true);
+            for (size_t i = 0; i < frames; i++)
+                static_cast<void>(writer->write(fr));
+            static_cast<void>(writer->close());
+        }
+        if (read) {
+            start = std::chrono::steady_clock::now();
+            auto [reader, r_err] = sp->open_reader(0);
+            while (reader->read().first.has_value()) {}
+        }
+        state.SetIterationTime(
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+                .count()
+        );
+        sp = nullptr;
+        std::filesystem::remove_all(dir);
+    }
+    state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * frames));
+}
+}
+
+BENCHMARK(spool_codec)
+    ->Args({10, 1, 0})
+    ->Args({10, 1, 1})
+    ->Args({100, 4, 0})
+    ->Args({100, 4, 1})
+    ->Unit(benchmark::kMillisecond)
+    ->UseManualTime()
+    ->Iterations(3);
+BENCHMARK(spill_write)->Args({10, 1})->Args({100, 4})->Iterations(100000);
+BENCHMARK(spill_write)->Args({100, 1000})->Iterations(2000);
+BENCHMARK(send_back)
+    ->Args({10, 1, 0})
+    ->Args({10, 1, 1})
+    ->Args({100, 4, 0})
+    ->Args({100, 4, 1})
+    ->Unit(benchmark::kMillisecond)
+    ->UseManualTime()
+    ->Iterations(3);
+}
