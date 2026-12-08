@@ -1974,8 +1974,9 @@ TEST_F(ForwarderSpoolTest, WaitsForTheDiskWhenTheSpillIsFull) {
          .forward_interval = x::telem::TimeSpan(0),
          .spool = this->spool,
          .segment_header =
-             [disk_ready] {
-                 disk_ready.wait();
+             [disk_ready, calls = std::make_shared<std::atomic<int>>(0)] {
+                 // The first call is the claim at the open, before any spill.
+                 if ((*calls)++ > 0) disk_ready.wait();
                  return segment_header()();
              },
          .spill_size = 2 * FRAME_SIZE}
@@ -2079,15 +2080,16 @@ TEST_F(ForwarderSpoolTest, CountsASpillThatTheSpoolRefuses) {
 /// deliver what it spilled.
 TEST_F(ForwarderSpoolTest, SpillsAgainOnceTheSpoolTakesFrames) {
     const auto server = std::make_shared<GatedFactory>();
-    auto refused = std::make_shared<std::atomic<bool>>(false);
+    auto calls = std::make_shared<std::atomic<int>>(0);
     Forwarder forwarder(
         server,
         {.channels = {1}},
         {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
          .forward_interval = x::telem::TimeSpan(0),
          .spool = this->spool,
-         .segment_header = [refused, header = segment_header()] {
-             if (!refused->exchange(true))
+         .segment_header = [calls, header = segment_header()] {
+             // The first call is the claim at the open, before the spill.
+             if ((*calls)++ == 1)
                  return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
              return header();
          }}
@@ -2531,6 +2533,44 @@ TEST_F(ForwarderSpoolTest, GoesOnAfterAnOverlapOfSentFrames) {
         expected[i] = static_cast<float>(i);
     ASSERT_EQ(server->written_values(), expected);
     ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should send the segments that its task left before a restart through its
+/// first writer, before newer frames, and leave the segments of other tasks.
+TEST_F(ForwarderSpoolTest, SendsTheSegmentsOfItsTaskFromBeforeARestart) {
+    const spool::Header header{
+        .cluster = x::uuid::create(),
+        .channels = {1},
+        .indexes = {0},
+        .data_types = {x::telem::FLOAT32_T},
+        .task = x::uuid::create(),
+    };
+    auto other = header;
+    other.task = x::uuid::create();
+    const auto write_segment = [&](const spool::Header &h, const float value) {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(h));
+        ASSERT_NIL(writer->write(frame(value)));
+        ASSERT_NIL(writer->close());
+    };
+    write_segment(header, 100);
+    write_segment(other, 200);
+    write_segment(header, 101);
+    const auto server = std::make_shared<GatedFactory>();
+    server->allow(1000);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.forward_interval = x::telem::TimeSpan(0),
+         .spool = this->spool,
+         .segment_header = [header] {
+             return std::pair<spool::Header, x::errors::Error>{header, x::errors::NIL};
+         }}
+    );
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->written.load(), 3);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->written_values(), (std::vector<float>{100, 101, 0}));
+    ASSERT_EQ(this->spooled(), std::vector<float>{200});
 }
 
 /// @brief it should spill only the channels that its filter keeps.

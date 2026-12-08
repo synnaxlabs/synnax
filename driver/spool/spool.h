@@ -239,6 +239,10 @@ class Reader {
     Reader(Spool &spool, std::uint64_t key);
 
 public:
+    ~Reader();
+    Reader(const Reader &) = delete;
+    Reader &operator=(const Reader &) = delete;
+
     /// @brief the header of the segment.
     Header header;
 
@@ -307,6 +311,8 @@ class Spool {
     std::set<std::uint64_t> cut_segments;
     /// @brief the offset of Reader::mark_sent of each segment.
     std::map<std::uint64_t, std::uint64_t> sent;
+    /// @brief the number of open readers of each segment.
+    std::map<std::uint64_t, std::size_t> readers;
     std::vector<BadSegment> bad;
 
     Spool(Config cfg, std::unique_ptr<x::fs::Lock> lock);
@@ -361,6 +367,15 @@ public:
     /// @brief lists a held segment in segments().
     /// @param key a key from Writer::segments().
     void share(std::uint64_t key);
+
+    /// @brief holds each closed segment that is not held, has no open reader, and has
+    /// a header that match accepts, so segments() leaves it out until share.
+    /// @returns the keys of the held segments, oldest first.
+    [[nodiscard]] std::vector<std::uint64_t>
+    claim(const std::function<bool(const Header &)> &match);
+
+    /// @returns true when the segment key is held.
+    [[nodiscard]] bool is_held(std::uint64_t key) const;
 
     /// @brief opens a reader on a closed segment. The readers of a segment share its
     /// read offset, and the last commit of any of them wins.

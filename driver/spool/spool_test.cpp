@@ -858,6 +858,28 @@ TEST_F(SpoolTest, MarksSentFramesUntilRemove) {
     ASSERT_FALSE(next->sent(0));
 }
 
+/// @brief it should hold the shared segments whose header matches and that no reader
+/// has open.
+TEST_F(SpoolTest, ClaimsTheSegmentsThatMatch) {
+    const auto spool = this->open_spool();
+    const auto mine = header_of(1);
+    this->write_frames(*spool, mine, 1);
+    this->write_frames(*spool, header_of(1), 1);
+    this->write_frames(*spool, mine, 1);
+    this->write_frames(*spool, mine, 1);
+    const auto open = ASSERT_NIL_P(spool->open_reader(3));
+    const auto keys = spool->claim([&](const Header &h) {
+        return h.task == mine.task;
+    });
+    ASSERT_EQ(keys, (std::vector<std::uint64_t>{0, 2}));
+    ASSERT_EQ(spool->segments(), (std::vector<std::uint64_t>{1, 3}));
+    ASSERT_TRUE(spool->is_held(0));
+    ASSERT_FALSE(spool->is_held(3));
+    ASSERT_TRUE(spool->claim([](const Header &) { return true; }).size() == 1);
+    spool->share(0);
+    ASSERT_FALSE(spool->is_held(0));
+}
+
 /// @brief it should leave no read offset when a commit races the remove of its segment.
 TEST_F(SpoolTest, LeavesNoOffsetWhenCommitRacesRemove) {
     const auto spool = this->open_spool();

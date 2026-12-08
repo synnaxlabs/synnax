@@ -812,7 +812,16 @@ x::errors::Error Writer::remove_segment() {
     return this->failed;
 }
 
-Reader::Reader(Spool &spool, const std::uint64_t key): spool(spool), key(key) {}
+Reader::Reader(Spool &spool, const std::uint64_t key): spool(spool), key(key) {
+    std::lock_guard lock(this->spool.mu);
+    this->spool.readers[key]++;
+}
+
+Reader::~Reader() {
+    std::lock_guard lock(this->spool.mu);
+    const auto it = this->spool.readers.find(this->key);
+    if (--it->second == 0) this->spool.readers.erase(it);
+}
 
 std::pair<std::optional<x::telem::Frame>, x::errors::Error> Reader::read() {
     if (this->failed) return {std::nullopt, this->failed};
@@ -1032,6 +1041,26 @@ void Spool::close(const std::uint64_t key, const std::uint64_t size, const bool 
 void Spool::share(const std::uint64_t key) {
     std::lock_guard lock(this->mu);
     this->held.erase(key);
+}
+
+bool Spool::is_held(const std::uint64_t key) const {
+    std::lock_guard lock(this->mu);
+    return this->held.contains(key);
+}
+
+std::vector<std::uint64_t>
+Spool::claim(const std::function<bool(const Header &)> &match) {
+    std::vector<std::uint64_t> claimed;
+    for (const auto key: this->segments()) {
+        auto [reader, err] = this->open_reader(key);
+        // The drainer handles a segment that cannot open.
+        if (err || !match(reader->header)) continue;
+        std::lock_guard lock(this->mu);
+        if (this->held.contains(key) || this->readers[key] > 1) continue;
+        this->held.insert(key);
+        claimed.push_back(key);
+    }
+    return claimed;
 }
 
 x::errors::Error Spool::remove_files(const std::uint64_t key) {
