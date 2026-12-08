@@ -59,16 +59,21 @@ jobs:
         working-directory: ${{ runner.temp }}/wheels
         run: uvx twine@7.0.0 check --strict dist/*
 
-      # Each package holds a copy of the repo license notice and texts, since PEP 639
-      # only takes license files inside the package. A copy that differs from the repo
-      # fails here.
+      # hatch_build.py copies these files into each package, and license-files skips a
+      # file that is missing.
       - name: Check the licenses in the packages
         working-directory: ${{ runner.temp }}/wheels
         run: |
-          for wheel in dist/*.whl; do
+          for package in dist/*.whl dist/*.tar.gz; do
+            case "$package" in
+              *.whl) files=$(unzip -Z1 "$package") ;;
+              *) files=$(tar -tzf "$package") ;;
+            esac
             for license in LICENSE licenses/BSL.txt licenses/APL.txt; do
-              unzip -p "$wheel" "*.dist-info/licenses/$license" |
-                cmp - "$GITHUB_WORKSPACE/$license"
+              if ! grep -q "/$license\$" <<< "$files"; then
+                echo "::error::$package has no $license."
+                exit 1
+              fi
             done
           done
 

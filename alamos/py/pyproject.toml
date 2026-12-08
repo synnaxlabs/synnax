@@ -10,13 +10,14 @@
 [project]
 name = "alamos"
 version = "0.0.0"
+# hatch_build.py sets license-files.
+dynamic = ["license-files"]
 readme = "README.md"
 description = "Instrumentation library for the Synnax Python client"
 keywords = ["synnax"]
 authors = [{ name = "Synnax Labs", email = "support@synnaxlabs.com" }]
 requires-python = ">=3.13,<4"
 license = "BUSL-1.1"
-license-files = ["LICENSE", "licenses/BSL.txt", "licenses/APL.txt"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Operating System :: OS Independent",
@@ -41,6 +42,7 @@ Issues = "https://github.com/synnaxlabs/synnax/issues"
 
 [dependency-groups]
 dev = [
+    "hatchling>=1.33.0,<2",
     "mypy>=2.4.1,<3",
     "opentelemetry-sdk>=1.45.2,<2",
     "ruff>=0.17.6,<1",
@@ -52,7 +54,9 @@ dev = [
 deptry = ["deptry>=0.25.1,<1"]
 
 [tool.hatch.build.targets.sdist]
-only-include = ["alamos"]
+only-include = ["alamos", "hatch_build.py"]
+
+[tool.hatch.metadata.hooks.custom]
 
 [tool.ruff]
 extend = "../../pyproject.toml"
@@ -64,6 +68,10 @@ extend-select = ["PLW1514"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["alamos"]
+
+[tool.deptry]
+# The build runs hatch_build.py, so its hatchling import is a build dependency.
+extend_exclude = ["hatch_build.py"]
 
 [tool.mypy]
 python_version = "3.13"
