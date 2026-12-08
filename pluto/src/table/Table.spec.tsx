@@ -417,6 +417,85 @@ describe("Table", () => {
       await waitFor(() => expect(c.queryByText("before")).toBeNull());
     });
 
+    it("should leave arrow keys to the text of a cell under edit", async () => {
+      const project = await client.projects.create({ name: "arrows" });
+      const created = await client.tables.create({
+        project: project.key,
+        name: "arrows_table",
+        rows: [
+          {
+            key: "r0",
+            size: ROW_SIZE,
+            cells: [
+              { key: "a", config: { variant: "text", value: "left" } },
+              { key: "b", config: { variant: "text", value: "right" } },
+            ],
+          },
+        ],
+        columns: [{ size: COL_SIZE }, { size: COL_SIZE }],
+      });
+      await loadTable(wrapper, created.key);
+      const onSelectionChange = vi.fn();
+      const c = render(
+        <Table.Suspended tableKey={created.key}>
+          <Table.Table editable visible onSelectionChange={onSelectionChange} />
+        </Table.Suspended>,
+        { wrapper },
+      );
+      const text = await c.findByText("left");
+      fireEvent.click(text);
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["a"]);
+      fireEvent.dblClick(text);
+      onSelectionChange.mockClear();
+      const notPrevented = fireEvent.keyDown(text, { key: "ArrowRight" });
+      expect(notPrevented).toBe(true);
+      expect(onSelectionChange).not.toHaveBeenCalled();
+    });
+
+    it("should move to the next cell on Tab from the text of a cell under edit", async () => {
+      const project = await client.projects.create({ name: "tab" });
+      const created = await client.tables.create({
+        project: project.key,
+        name: "tab_table",
+        rows: [
+          {
+            key: "r0",
+            size: ROW_SIZE,
+            cells: [
+              { key: "a", config: { variant: "text", value: "left" } },
+              { key: "b", config: { variant: "text", value: "right" } },
+            ],
+          },
+        ],
+        columns: [{ size: COL_SIZE }, { size: COL_SIZE }],
+      });
+      await loadTable(wrapper, created.key);
+      const onSelectionChange = vi.fn();
+      const c = render(
+        <Table.Suspended tableKey={created.key}>
+          <Table.Table editable visible onSelectionChange={onSelectionChange} />
+        </Table.Suspended>,
+        { wrapper },
+      );
+      const text = await c.findByText("left");
+      fireEvent.click(text);
+      fireEvent.dblClick(text);
+      await waitFor(() => expect(text.getAttribute("contenteditable")).toBe("true"));
+      const send = spyOnSend(client);
+      text.innerText = "edited";
+      const notPrevented = fireEvent.keyDown(text, { key: "Tab" });
+      expect(notPrevented).toBe(false);
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["b"]);
+      expect(document.activeElement).toBe(c.container.querySelector("table"));
+      await waitFor(() =>
+        expect(
+          send.mock.calls.find(([target]) => target === "/table/dispatch")?.[1],
+        ).toMatchObject({
+          actions: [{ type: "set", set: { value: "edited" } }],
+        }),
+      );
+    });
+
     it("should leave the cells alone on Delete while the focus is elsewhere", async () => {
       const c = await renderSelected();
       act(() => c.getByText("Outside").focus());
