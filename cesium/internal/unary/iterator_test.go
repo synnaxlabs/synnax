@@ -1767,9 +1767,10 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								MustSucceed2(dw.WriteAtUnless(
 									telem.NewSeriesV[int64](0, 1, 2, 3, 4),
 									align,
+									0,
 									nil,
 								))
-								_, left, skipped := MustSucceed3(dw.CommitHeldUnless(
+								left, skipped := MustSucceed2(dw.CommitHeldUnless(
 									ctx,
 									12*telem.SecondTS+1,
 									nil,

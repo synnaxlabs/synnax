@@ -103,8 +103,11 @@ func (w *idxWriter) resolveAlignment() (telem.Alignment, error) {
 type indexWrite struct {
 	alignment telem.Alignment
 	timeRange telem.TimeRange
-	written   bool
-	skipped   bool
+	// last is the last stamp of the index series, or zero when the group did not write
+	// it.
+	last    telem.TimeStamp
+	written bool
+	skipped bool
 }
 
 func (w *idxWriter) write(
@@ -152,11 +155,21 @@ func (w *idxWriter) write(
 		if idx.written {
 			uWriter.SetDomainStart(idx.timeRange.Start)
 		}
-		_, keySkipped, err := uWriter.WriteAtUnless(series, alignment, skip)
+		_, keySkipped, err := uWriter.WriteAtUnless(
+			series,
+			alignment,
+			idx.last,
+			skip,
+		)
 		if errors.Is(err, unary.ErrMisaligned) {
 			keySkipped, err = w.restartDomain(ctx, uWriter, skip)
 			if err == nil && !keySkipped {
-				_, keySkipped, err = uWriter.WriteAtUnless(series, alignment, skip)
+				_, keySkipped, err = uWriter.WriteAtUnless(
+					series,
+					alignment,
+					idx.last,
+					skip,
+				)
 			}
 		}
 		if err != nil {
@@ -186,20 +199,16 @@ func (w *idxWriter) write(
 // restartDomain commits and ends the domain of the data channel of uWriter, so that a
 // write that does not start at the domain's next position starts a new domain at its
 // first stamp. A group that writes its index commits the index first, so that the data
-// domain ends inside committed stamps. It returns true when skip holds a channel.
+// domain ends inside committed stamps. Readers see each commit at once, as the data
+// commit finds its end through the committed index. It returns true when skip holds a
+// channel.
 func (w *idxWriter) restartDomain(
 	ctx context.Context,
 	uWriter *unaryWriterState,
 	skip func(ChannelKey) bool,
 ) (bool, error) {
-	defer w.group.Publish()
 	if w.writingToIdx {
-		_, _, skipped, err := w.internal[w.idx.ch.Key].CommitHeldUnless(
-			ctx,
-			0,
-			&w.group,
-			skip,
-		)
+		_, skipped, err := w.internal[w.idx.ch.Key].CommitHeldUnless(ctx, 0, nil, skip)
 		if err != nil || skipped {
 			return skipped, err
 		}
@@ -210,7 +219,7 @@ func (w *idxWriter) restartDomain(
 		}
 		uWriter.SetDomainStart(start)
 	}
-	_, _, skipped, err := uWriter.CommitHeldUnless(ctx, 0, &w.group, skip)
+	_, skipped, err := uWriter.CommitHeldUnless(ctx, 0, nil, skip)
 	if err != nil || skipped {
 		return skipped, err
 	}
@@ -280,6 +289,7 @@ func (w *idxWriter) writeIndex(
 		}
 		idx.written = true
 		w.idx.highWaterMark = series.ValueAt[telem.TimeStamp](-1)
+		idx.last = w.idx.highWaterMark
 		w.sampleCount = int64(idx.alignment.SampleIndex()) + series.Len()
 		w.landed()
 		series.Alignment = idx.alignment
@@ -345,17 +355,16 @@ func (w *idxWriter) Commit(
 	var indexSkipped, dataSkipped, committed bool
 	if w.writingToIdx {
 		// The data commits run under the index claim's lock, so no holder writes the
-		// index between the two. The data domains end where the index domain does, so
-		// they cover the stamps that the other holders of the index wrote. A stored
-		// index is left before skip is asked, so its data commits while skip holds it.
+		// index between the two. A stored index is left before skip is asked, so its
+		// data commits while skip holds it.
 		var left bool
-		_, left, indexSkipped, err = w.internal[w.idx.ch.Key].CommitThenUnless(
+		left, indexSkipped, err = w.internal[w.idx.ch.Key].CommitIndexHeldUnless(
 			ctx,
 			end.Lower,
 			&w.group,
 			skip,
-			func(reached telem.TimeStamp) (err error) {
-				dataSkipped, committed, err = w.commitData(ctx, reached, skip)
+			func() (err error) {
+				dataSkipped, committed, err = w.commitData(ctx, end.Lower, skip)
 				return err
 			},
 		)
@@ -383,8 +392,8 @@ func (w *idxWriter) Commit(
 
 // commitData commits every data channel of the group with end, except the channels for
 // which skip returns true. It leaves a channel as Commit does. It returns true for
-// skipped when it skipped a channel, and true for committed when it committed one.
-// Every channel shares the same end, so their errors repeat. It returns the first.
+// skipped when it skipped a channel, and true for committed when it committed one. It
+// commits every channel, and returns the first error.
 func (w *idxWriter) commitData(
 	ctx context.Context,
 	end telem.TimeStamp,
@@ -394,7 +403,7 @@ func (w *idxWriter) commitData(
 		if key == w.idx.ch.Key {
 			continue
 		}
-		_, left, keySkipped, cErr := chW.CommitHeldUnless(ctx, end, &w.group, skip)
+		left, keySkipped, cErr := chW.CommitHeldUnless(ctx, end, &w.group, skip)
 		skipped = skipped || keySkipped
 		committed = committed || cErr == nil && !left && !keySkipped
 		if err == nil {
