@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"iter"
 	"math"
+	"strconv"
 	"time"
 
 	"github.com/samber/lo"
@@ -231,33 +232,32 @@ func (p *Payloads) appendCommands(dst []command, b int, s telem.Series) []comman
 }
 
 // convert returns s converted to dt by telem.Convert. It returns the error of
-// checkWhole for a float with a fraction and an integer dt, which telem.Convert
-// truncates.
+// checkWhole first.
 func convert(s telem.Series, dt telem.DataType) (telem.Series, error) {
-	if integral(dt) {
-		var err error
-		if s.DataType == telem.Float64T {
-			err = checkWhole[float64](s, dt)
-		} else if s.DataType == telem.Float32T {
-			err = checkWhole[float32](s, dt)
-		}
-		if err != nil {
-			return telem.Series{}, err
-		}
+	if err := checkWhole(s, dt); err != nil {
+		return telem.Series{}, err
 	}
 	return telem.Convert(s, dt)
 }
 
-// checkWhole returns an error that wraps validate.ErrValidation for the first sample of
-// s with a fraction, which dt cannot hold. A NaN passes: telem.Convert refuses it.
-func checkWhole[F float32 | float64](s telem.Series, dt telem.DataType) error {
+// checkWhole returns an error that wraps validate.ErrValidation for the first float
+// sample of s with a fraction when dt holds integers, since telem.Convert would
+// truncate it. A NaN passes: telem.Convert refuses it.
+func checkWhole(s telem.Series, dt telem.DataType) error {
+	if !integral(dt) || (s.DataType != telem.Float64T && s.DataType != telem.Float32T) {
+		return nil
+	}
+	bits := int(s.DataType.Density()) * 8
 	for i := range int(s.Len()) {
-		v := s.ValueAt[F](i)
-		if f := float64(v); !math.IsNaN(f) && f != math.Trunc(f) {
+		f, err := telem.ValueAs[float64](s, i)
+		if err != nil {
+			return err
+		}
+		if !math.IsNaN(f) && f != math.Trunc(f) {
 			return errors.Wrapf(
 				validate.ErrValidation,
-				"value %v of a %s series is not a whole number, so %s cannot hold it",
-				v,
+				"value %s of a %s series is not a whole number, so %s cannot hold it",
+				strconv.FormatFloat(f, 'g', -1, bits),
 				s.DataType,
 				dt,
 			)
