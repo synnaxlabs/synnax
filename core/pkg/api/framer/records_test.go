@@ -1100,20 +1100,6 @@ var _ = Describe("Change channels", func() {
 
 		Describe("Channel actions", func() {
 			type batch = actions.Scoped[channel.Key, channel.Action]
-			// batches returns the channel action batches in the next frame.
-			batches := func() []batch {
-				GinkgoHelper()
-				res := MustSucceed(client.Receive())
-				var out []batch
-				for _, series := range res.Frame.Get(ch.Key()).Series {
-					for sample := range series.Samples() {
-						var b batch
-						Expect(json.Unmarshal(sample, &b)).To(Succeed())
-						out = append(out, b)
-					}
-				}
-				return out
-			}
 			setsExpression := func(b batch) bool {
 				return slices.ContainsFunc(b.Actions, func(a channel.Action) bool {
 					return a.Set != nil &&
@@ -1138,18 +1124,59 @@ var _ = Describe("Change channels", func() {
 						Rename(ctx, witness.Key(), UniqueChannelName(), false)
 				})).To(Succeed())
 			}
+			// through receives up to a rename of witness, and returns the batches
+			// before it. The stream can receive the batches of a commit from before it
+			// opened, such as the create of witness, so only a rename marks a point in
+			// the stream.
+			through := func(witness channel.Channel) []batch {
+				GinkgoHelper()
+				var out []batch
+				for {
+					res := MustSucceed(client.Receive())
+					for _, series := range res.Frame.Get(ch.Key()).Series {
+						for sample := range series.Samples() {
+							var b batch
+							Expect(json.Unmarshal(sample, &b)).To(Succeed())
+							if b.Key == witness.Key() && slices.ContainsFunc(
+								b.Actions,
+								func(a channel.Action) bool { return a.Rename != nil },
+							) {
+								return out
+							}
+							out = append(out, b)
+						}
+					}
+				}
+			}
+			// streamPast streams the channel action channel as a new user that can
+			// retrieve witness and the granted records, then receives up to a rename of
+			// witness, so that the stream holds no batch of a commit from before it
+			// opened.
+			streamPast := func(
+				ctx SpecContext,
+				witness channel.Channel,
+				granted ...resource.ID,
+			) {
+				GinkgoHelper()
+				stream(
+					ctx,
+					"sy_channel_action_set",
+					append(granted, channel.ResourceID(witness.Key()))...,
+				)
+				rename(ctx, witness)
+				through(witness)
+			}
 
 			It(
 				"Should send only the calculated flag of an existing output to a "+
 					"subject that cannot read its calculation",
 				func(ctx SpecContext) {
 					in, output, witness := virtual(ctx), virtual(ctx), virtual(ctx)
-					stream(
+					streamPast(
 						ctx,
-						"sy_channel_action_set",
+						witness,
 						channel.ResourceID(in.Key()),
 						channel.ResourceID(output.Key()),
-						channel.ResourceID(witness.Key()),
 					)
 					key := createOn(ctx, output, in)
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1157,23 +1184,15 @@ var _ = Describe("Change channels", func() {
 					})).To(Succeed())
 					rename(ctx, witness)
 					var calculated []any
-					for {
-						received := batches()
-						for _, b := range received {
-							Expect(setsExpression(b)).To(BeFalse())
-							if b.Key != output.Key() {
-								continue
-							}
-							for _, a := range b.Actions {
-								Expect(a.Set).ToNot(BeNil())
-								Expect(a.Set.Path).To(Equal([]string{"calculated"}))
-								calculated = append(calculated, a.Set.Value)
-							}
+					for _, b := range through(witness) {
+						Expect(setsExpression(b)).To(BeFalse())
+						if b.Key != output.Key() {
+							continue
 						}
-						if slices.ContainsFunc(received, func(b batch) bool {
-							return b.Key == witness.Key()
-						}) {
-							break
+						for _, a := range b.Actions {
+							Expect(a.Set).ToNot(BeNil())
+							Expect(a.Set.Path).To(Equal([]string{"calculated"}))
+							calculated = append(calculated, a.Set.Value)
 						}
 					}
 					Expect(calculated).To(Equal([]any{true, false}))
@@ -1185,16 +1204,17 @@ var _ = Describe("Change channels", func() {
 				"Should send the calculation of an existing output to a subject that "+
 					"reads its calculation",
 				func(ctx SpecContext) {
-					in, output := virtual(ctx), virtual(ctx)
-					stream(
+					in, output, witness := virtual(ctx), virtual(ctx), virtual(ctx)
+					streamPast(
 						ctx,
-						"sy_channel_action_set",
+						witness,
 						resource.ID{Type: resource.TypeCalculation},
 						channel.ResourceID(in.Key()),
 						channel.ResourceID(output.Key()),
 					)
 					createOn(ctx, output, in)
-					Expect(batches()).To(ContainElement(SatisfyAll(
+					rename(ctx, witness)
+					Expect(through(witness)).To(ContainElement(SatisfyAll(
 						HaveField("Key", output.Key()),
 						Satisfy(setsExpression),
 					)))
@@ -1206,14 +1226,11 @@ var _ = Describe("Change channels", func() {
 				"Should send the create of a new output with no expression to a subject "+
 					"that cannot read its calculation",
 				func(ctx SpecContext) {
-					in := virtual(ctx)
-					stream(
-						ctx,
-						"sy_channel_action_set",
-						resource.ID{Type: resource.TypeChannel},
-					)
+					in, witness := virtual(ctx), virtual(ctx)
+					streamPast(ctx, witness, resource.ID{Type: resource.TypeChannel})
 					c := calculate(ctx, times(in, 2))
-					received := batches()
+					rename(ctx, witness)
+					received := through(witness)
 					Expect(received).To(ContainElement(SatisfyAll(
 						HaveField("Key", c.Output),
 						HaveField("Actions", ContainElement(HaveField(
