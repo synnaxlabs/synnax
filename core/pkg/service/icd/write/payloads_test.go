@@ -250,6 +250,86 @@ var _ = Describe("Payloads", func() {
 		Expect(w.Description).To(HavePrefix("Command for target plant/point: "))
 	})
 
+	DescribeTable("Series of another data type than the channel's",
+		func(
+			dt telem.DataType,
+			field icd.JSONFieldVariant,
+			commands telem.Series,
+			payloads []string,
+			skipped string,
+		) {
+			x := jsonField("x", field)
+			m := jsonMessage("Command", x)
+			d := MustSucceed(payloadsOf(
+				GinkgoT().Context(),
+				icdSvc,
+				db,
+				writeOf(m, channelOf(x.Base().Key, xKey, nil)),
+				icd.ICD{Name: "Plant", Messages: []icd.Message{m}},
+				map[channel.Key]icdv0.Channel{xKey: {Name: "x_cmd", DataType: dt}},
+				"target plant/x",
+			))
+			Expect(from(d, frame.NewUnary(xKey, commands))).To(ConsistOf(payloads))
+			w := skips.Warning(time.Now())
+			if skipped == "" {
+				Expect(w).To(BeNil())
+				return
+			}
+			Expect(w).ToNot(BeNil())
+			Expect(w.Description).To(Equal("Command for target plant/x: " + skipped))
+		},
+		Entry(
+			"Should encode an int32 series on a float64 channel",
+			telem.Float64T,
+			icd.FloatJSONField{},
+			telem.NewSeriesV[int32](3),
+			[]string{`{"x":3}`},
+			"",
+		),
+		Entry(
+			"Should encode a float64 series on a uint8 channel",
+			telem.Uint8T,
+			icd.UnsignedJSONField{},
+			telem.NewSeriesV(1.0),
+			[]string{`{"x":1}`},
+			"",
+		),
+		Entry(
+			"Should skip a command that the channel's data type cannot hold and send the "+
+				"rest of its series",
+			telem.Uint8T,
+			icd.UnsignedJSONField{},
+			telem.NewSeriesV(300.0, 2.0),
+			[]string{`{"x":2}`},
+			"channel x_cmd: value 300 of a float64 series is out of range of uint8",
+		),
+		Entry(
+			"Should skip a float with a fraction on an integer channel and send the "+
+				"rest of its series",
+			telem.Int32T,
+			icd.IntegerJSONField{},
+			telem.NewSeriesV(2.7, 2.0),
+			[]string{`{"x":2}`},
+			"channel x_cmd: value 2.7 of a float64 series is out of range of int32",
+		),
+		Entry(
+			"Should skip each command of a series that does not convert",
+			telem.Uint8T,
+			icd.UnsignedJSONField{},
+			telem.NewSeriesV("open"),
+			[]string{},
+			"channel x_cmd: cannot convert a string series to uint8",
+		),
+		Entry(
+			"Should encode a series of the channel's own data type",
+			telem.Uint8T,
+			icd.UnsignedJSONField{},
+			telem.NewSeriesV[uint8](5),
+			[]string{`{"x":5}`},
+			"",
+		),
+	)
+
 	It("Should return the command channel of each channel binding in order", func() {
 		Expect(point(icd.FloatJSONField{}).Channels()).
 			To(Equal(channel.Keys{xKey, yKey}))
