@@ -125,11 +125,12 @@ interface Installing {
 
 /**
  * Checks for an update now and every 30 seconds until it finds one, then adds a status.
- * The checks also stop when an insecure connection blocks a downgrade. A change of the
- * Core, its version, or the grant starts the checks again. The found update stays open
- * for {@link useCheck} until the checks start again or the Provider unmounts, and while
- * {@link useDownload} installs it. A status also tells a user who may take the Console
- * past the Core about a newer Core release.
+ * The checks also stop when the Console blocks the update: a downgrade over an insecure
+ * connection, or a release with no ML-DSA signature. A change of the Core, its version,
+ * or the grant starts the checks again. The found update stays open for {@link useCheck}
+ * until the checks start again or the Provider unmounts, and while {@link useDownload}
+ * installs it. A status also tells a user who may take the Console past the Core about a
+ * newer Core release.
  */
 export const Provider = ({
   installMiddleware = runInstall,
