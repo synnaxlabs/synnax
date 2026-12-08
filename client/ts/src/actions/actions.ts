@@ -21,6 +21,12 @@ import { z } from "zod";
 export interface HandlerResult<A> {
   inverse: A[];
   targets: readonly string[];
+  /**
+   * Keys that the handler's effect needs but does not change. An undo entry that
+   * targets one of them goes stale when another session applies the handler, or when
+   * undo drops the handler's entry. The keys never make the handler's own entry stale.
+   */
+  dependencies?: readonly string[];
 }
 
 /**
@@ -32,12 +38,14 @@ export const NO_OP_RESULT: HandlerResult<never> = { inverse: [], targets: [] };
 
 /**
  * Result returned by a reduceAll application: the new state, the inverse
- * sequence that reverts the whole batch, and the union of all targets touched.
+ * sequence that reverts the whole batch, and the unions of all targets and
+ * dependencies.
  */
 export interface ReduceAllResult<S, A> {
   next: S;
   inverse: A[];
   targets: readonly string[];
+  dependencies: readonly string[];
 }
 
 /**
@@ -255,14 +263,15 @@ const copyPlain = <T>(value: T): T => {
  * createReduceAll lifts a per-variant `reduceOne` switch into a batched
  * reducer. The returned function applies each action against an Immer draft of
  * `state` in order, accumulates the inverses in reverse application order so a
- * single undo replays them correctly, and unions the touched targets. The caller's
- * actions stay unchanged.
+ * single undo replays them correctly, and unions the targets and dependencies. The
+ * caller's actions stay unchanged.
  */
 export const createReduceAll =
   <S, A>(reduceOne: (draft: Draft<S>, action: A) => HandlerResult<A>) =>
   (state: S, actions: A[]): ReduceAllResult<S, A> => {
     const inverse: A[] = [];
     const targetsSet = new Set<string>();
+    const dependencies = new Set<string>();
     const next = produce(state, (draft) => {
       for (const action of actions) {
         // Immer does not draft an object that an action puts into the draft, so a later
@@ -271,9 +280,15 @@ export const createReduceAll =
         const result = reduceOne(draft, copyPlain(action));
         if (result.inverse.length > 0) inverse.unshift(...result.inverse);
         for (const t of result.targets) targetsSet.add(t);
+        for (const d of result.dependencies ?? []) dependencies.add(d);
       }
     });
-    return { next, inverse, targets: Array.from(targetsSet) };
+    return {
+      next,
+      inverse,
+      targets: Array.from(targetsSet),
+      dependencies: Array.from(dependencies),
+    };
   };
 
 /**

@@ -52,6 +52,8 @@ export interface StackEntry<Action> {
   /** Tick at which the entry last went onto its stack. */
   placed: number;
   targets: readonly string[];
+  /** Keys that the entry needs but does not change. They never make it stale. */
+  dependencies: readonly string[];
 }
 
 interface UndoState<Action> {
@@ -78,6 +80,7 @@ const join = <A>(top: StackEntry<A>, next: StackEntry<A>): StackEntry<A> => ({
   tick: top.tick,
   placed: top.placed,
   targets: [...new Set([...top.targets, ...next.targets])],
+  dependencies: [...new Set([...top.dependencies, ...next.dependencies])],
 });
 
 const capped = <A>(stack: StackEntry<A>[], cap: number): StackEntry<A>[] =>
@@ -153,8 +156,24 @@ export interface Reducer<State extends query.Data, Action> {
   (
     state: State,
     actions: Action[],
-  ): { next: State; inverse: Action[]; targets: readonly string[] };
+  ): {
+    next: State;
+    inverse: Action[];
+    targets: readonly string[];
+    dependencies?: readonly string[];
+  };
 }
+
+// The keys that an edit of another writer, or a dropped entry, marks: an entry on the
+// stack that targets one of them goes stale.
+const touchedBy = ({
+  targets,
+  dependencies = [],
+}: {
+  targets: readonly string[];
+  dependencies?: readonly string[];
+}): readonly string[] =>
+  dependencies.length === 0 ? targets : [...targets, ...dependencies];
 
 /** Result of preparing to undo or redo. The caller applies `actions` and runs
  *  `commit` on success (which itself returns a destructor for failure-rollback). */
@@ -373,6 +392,7 @@ interface Applied<Action> {
   processed: Action[];
   inverse: Action[];
   targets: readonly string[];
+  dependencies?: readonly string[];
 }
 
 /** A queued edit and the actions it sends. */
@@ -816,7 +836,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * Applies actions that the Core applied to the base, and removes the pending entry
    * with the dispatch key. When the base cannot hold the actions, it reports the error,
    * keeps the base, and fetches the doc again. Returns whether an entry had the key,
-   * and the targets.
+   * and the keys that the actions touch.
    */
   private settle(
     key: Key,
@@ -825,7 +845,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     actions: Action[],
     // Applies to a foreign frame. The echo of an entry of this client is local.
     origin: query.SetOrigin = "local",
-  ): { own: boolean; targets: readonly string[] } {
+  ): { own: boolean; touched: readonly string[] } {
     const i = r.pending.findIndex((p) => p.dispatchKey === dispatchKey);
     let applied: ReturnType<Reducer<State, Action>> | null = null;
     try {
@@ -849,7 +869,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       this.docs.renotify(key);
     } else this.write(key, r, i === -1 ? origin : "local");
     if (r.pending.length === 0) this.release(key);
-    return { own: i !== -1, targets: applied?.targets ?? [] };
+    return { own: i !== -1, touched: applied == null ? [] : touchedBy(applied) };
   }
 
   /**
@@ -940,7 +960,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     targets: readonly string[],
     kindOverride?: string,
   ): destructor.Destructor {
-    return this.record(key, forward, inverse, targets, kindOverride).rollback;
+    return this.record(key, forward, inverse, { targets }, kindOverride).rollback;
   }
 
   // Pushes an entry as recordEntry does. With remakeOf, makes the entry with that key
@@ -949,7 +969,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     key: Key,
     forward: Action[],
     inverse: Action[],
-    targets: readonly string[],
+    { targets, dependencies = [] }: Pick<Applied<Action>, "targets" | "dependencies">,
     kindOverride?: string,
     remakeOf?: string,
     opened?: Opened<Action>,
@@ -967,6 +987,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       tick,
       placed: tick,
       targets,
+      dependencies,
     };
     const rollback = this.updateUndo(key, (s) => ({
       ...s,
@@ -994,12 +1015,12 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     opened?: Opened<Action>,
   ): (applied: Applied<Action>) => destructor.Destructor {
     let entryKey: string | undefined;
-    return ({ processed, inverse, targets }) => {
+    return ({ processed, inverse, ...keys }) => {
       const recorded = this.record(
         key,
         processed,
         inverse,
-        targets,
+        keys,
         kind,
         entryKey,
         opened,
@@ -1011,11 +1032,10 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
 
   // Walks the chosen stack from the top, skipping entries whose targets were
   // remote-touched after the entry was pushed. A skipped entry is dropped, so an entry
-  // under it on the same stack that shares a target with it is stale too, in this walk
-  // and in later ones. Caps the
-  // walk at STALE_AUTO_ADVANCE_CAP and drops a fully stale tail. On hit, returns the
-  // entry's reversal actions (inverse for undo, forward for redo) and a commit that
-  // moves the entry to the other stack.
+  // under it on the same stack that targets one of its targets or dependencies is stale
+  // too, in this walk and in later ones. Caps the walk at STALE_AUTO_ADVANCE_CAP and
+  // drops a fully stale tail. On hit, returns the entry's reversal actions (inverse for
+  // undo, forward for redo) and a commit that moves the entry to the other stack.
   private prepareReversal(
     key: Key,
     side: "undo" | "redo",
@@ -1038,7 +1058,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         )
       ) {
         stale++;
-        for (const t of e.targets) skipped.add(t);
+        for (const t of touchedBy(e)) skipped.add(t);
         if (stale >= STALE_AUTO_ADVANCE_CAP) break;
       } else {
         idx = i;
@@ -1080,9 +1100,9 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     };
   }
 
-  // Marks the targets of entries dropped from the side at a new tick, so each entry
-  // left on that side that shares a target with them stays stale. The other side keeps
-  // its entries: each was made on top of the dropped edits, or before them.
+  // Marks the targets and dependencies of entries dropped from the side at a new tick,
+  // so each entry left on that side that targets one of them stays stale. The other
+  // side keeps its entries: each was made on top of the dropped edits, or before them.
   private markDropped(
     marks: UndoState<Action>["dropped"],
     side: "undo" | "redo",
@@ -1091,7 +1111,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     if (dropped.length === 0) return marks;
     const tick = ++this.tick;
     const next = { ...marks[side] };
-    for (const e of dropped) for (const t of e.targets) next[t] = tick;
+    for (const e of dropped) for (const t of touchedBy(e)) next[t] = tick;
     return { ...marks, [side]: next };
   }
 
@@ -1121,8 +1141,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const prepared = prepare(current);
     if (prepared == null) return null;
     const { actions } = prepared;
-    const { next, inverse, targets } = this.params.reduce(current, actions);
-    const rollback = prepared.commitStack({ processed: actions, inverse, targets });
+    const { next, ...applied } = this.params.reduce(current, actions);
+    const rollback = prepared.commitStack({ processed: actions, ...applied });
     return {
       edit: { actions, rollback, remake: () => this.make(key, prepare) },
       doc: { current, next },
@@ -1166,7 +1186,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     if (actions.length === 0) return true;
     const { preprocess, unrecorded = false } = opts;
     const commitStack: Prepared<Action>["commitStack"] = unrecorded
-      ? ({ targets }) => this.markRemoteTouched(key, targets)
+      ? (applied) => this.markRemoteTouched(key, touchedBy(applied))
       : this.stackRecorder(key);
     return await this.applySend(key, (current) => ({
       actions: this.encodeOn(
@@ -1444,11 +1464,11 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
           // The commit fails before it sends, so the entry must not stay pending.
           if (applied == null) this.discard(key, entry.dispatchKey);
         }
-        const { inverse, targets } = applied;
+        const { inverse, targets, dependencies } = applied;
         const commitStack = this.stackRecorder(key, kind, gathers ? opened : undefined);
         const edit: Queued<State, Action> = {
           actions,
-          rollback: commitStack({ processed: actions, inverse, targets }),
+          rollback: commitStack({ processed: actions, inverse, targets, dependencies }),
           remake: () => this.make(key, () => ({ actions, commitStack })),
         };
         sent = await this.enqueue(key, (queue, result) =>
@@ -1614,14 +1634,14 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     // doc as it was holds it.
     const at = this.reads.get(key)?.[0].tick;
     if (at == null || !this.undos.has(key)) return;
-    let targets: readonly string[];
+    let touched: readonly string[];
     try {
-      targets = this.params.reduce(doc, actions).targets;
+      touched = touchedBy(this.params.reduce(doc, actions));
     } catch {
       // A later change in the doc can remove what the frame edited.
       return;
     }
-    this.touchRemote(key, targets, at);
+    this.touchRemote(key, touched, at);
   }
 
   // Records a read that wrote the doc. A read at or below the seq of an earlier read
@@ -1664,13 +1684,13 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     }
     const r = this.rebases.get(key);
     if (r == null) {
-      const { next, targets } = this.params.reduce(doc, actions);
-      this.docs.mirrorSet(key, next);
-      this.markRemoteTouched(key, targets);
+      const applied = this.params.reduce(doc, actions);
+      this.docs.mirrorSet(key, applied.next);
+      this.markRemoteTouched(key, touchedBy(applied));
       return;
     }
-    const { own, targets } = this.settle(key, r, dispatchKey, actions, "stream");
-    if (!own) this.markRemoteTouched(key, targets);
+    const { own, touched } = this.settle(key, r, dispatchKey, actions, "stream");
+    if (!own) this.markRemoteTouched(key, touched);
   }
 
   // A fetch in flight may answer from before a frame or a write, so it runs again.

@@ -46,6 +46,7 @@ interface Doc {
 
 type Action =
   | { type: "set"; key: string; value: number }
+  | { type: "use"; key: string; value: number; on: string }
   | { type: "tag"; key: string; tag: string }
   | { type: "child"; key: string; value: number }
   | { type: "create"; doc: Doc }
@@ -56,8 +57,15 @@ const reducer: actions.Reducer<Doc, Action> = (state, actions) => {
   let next = state;
   const inverse: Action[] = [];
   const targets = new Set<string>();
+  const dependencies = new Set<string>();
   for (const a of actions)
-    if (a.type === "set") {
+    if (a.type === "use") {
+      const prev = next.values[a.key] ?? 0;
+      next = { values: { ...next.values, [a.key]: a.value } };
+      inverse.unshift({ type: "set", key: a.key, value: prev });
+      targets.add(a.key);
+      dependencies.add(a.on);
+    } else if (a.type === "set") {
       const prev = next.values[a.key] ?? 0;
       next = { values: { ...next.values, [a.key]: a.value } };
       inverse.unshift({ type: "set", key: a.key, value: prev });
@@ -73,7 +81,7 @@ const reducer: actions.Reducer<Doc, Action> = (state, actions) => {
       targets.add(a.key);
     else if (a.type === "create") next = a.doc;
     else if (a.type === "invalid") throw new Error("the doc cannot hold the action");
-  return { next, inverse, targets: [...targets] };
+  return { next, inverse, targets: [...targets], dependencies: [...dependencies] };
 };
 
 const frameZ = z.object({
@@ -635,6 +643,44 @@ describe("actions.Controller", () => {
       expect(controller.prepareRedo("k")?.actions).toEqual([
         { type: "set", key: "a", value: 1 },
       ]);
+    });
+
+    describe("dependencies", () => {
+      const use = (key: string, value: number, on: string): Action => ({
+        type: "use",
+        key,
+        value,
+        on,
+      });
+
+      it("does not make an entry stale through a key it depends on", async () => {
+        const { docs, controller } = setupStore();
+        prime(docs, "k", { a: 0, b: 0 });
+        await controller.dispatch("k", [use("b", 1, "a")]);
+        controller.applyRemote("k", 1, "foreign-1", [set("a", 7)]);
+        expect(controller.prepareUndo("k")?.actions).toEqual([set("b", 0)]);
+      });
+
+      it("makes an entry stale when a remote frame depends on its target", async () => {
+        const { docs, controller } = setupStore();
+        prime(docs, "k", { a: 0, b: 0 });
+        await controller.dispatch("k", [set("a", 1)]);
+        controller.applyRemote("k", 1, "foreign-1", [use("b", 1, "a")]);
+        expect(controller.prepareUndo("k")).toBeNull();
+      });
+
+      it("makes an entry stale when the walk drops an entry that depends on its target", async () => {
+        const { docs, controller } = setupStore();
+        prime(docs, "k", { a: 0, b: 0, c: 0 });
+        await controller.dispatch("k", [set("a", 1)]);
+        await controller.dispatch("k", [set("c", 1)]);
+        await controller.dispatch("k", [use("b", 1, "a")]);
+        controller.markRemoteTouched("k", ["b"]);
+        const r = controller.prepareUndo("k");
+        expect(r?.actions).toEqual([set("c", 0)]);
+        r?.commit();
+        expect(controller.prepareUndo("k")).toBeNull();
+      });
     });
 
     it("ignores a remote touch older than the entry", () => {

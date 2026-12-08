@@ -423,8 +423,8 @@ export class Client extends query.Retriever<
       send: actions.sender(cfg.unary, "/task/dispatch", dispatchReqZ, dispatchResZ),
       reduce: (task, acts) => {
         const payload = task.payload;
-        const { next, inverse, targets } = reduceAll(payload, acts);
-        return { next: next === payload ? task : this.sugar(next), inverse, targets };
+        const { next, ...rest } = reduceAll(payload, acts);
+        return { next: next === payload ? task : this.sugar(next), ...rest };
       },
       encode: (task, action) => encode(task.payload, action),
       createOf: (action) => {

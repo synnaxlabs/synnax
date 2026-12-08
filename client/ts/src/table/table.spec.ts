@@ -488,7 +488,7 @@ describe("Table", () => {
         expect(table.reduceAll(next, inverse).next).toEqual(original);
       });
 
-      test("a later addRow targets the columns that the bootstrap made", () => {
+      test("a later addRow depends on the columns that the bootstrap made", () => {
         const { next, targets } = table.reduceAll(emptyState(), [
           table.addRow({
             index: 0,
@@ -497,7 +497,7 @@ describe("Table", () => {
             cells: [{ key: "a", config: mkText() }],
           }),
         ]);
-        expect(targets).toContain("n-0000");
+        expect(targets).toContain("cells:n-0000");
         const later = table.reduceAll(next, [
           table.addRow({
             index: 1,
@@ -506,7 +506,8 @@ describe("Table", () => {
             cells: [{ key: "b", config: mkText() }],
           }),
         ]);
-        expect([...later.targets].sort()).toEqual(["b", "n-0000", "r"]);
+        expect([...later.targets].sort()).toEqual(["b", "r"]);
+        expect(later.dependencies).toEqual(["cells:n-0000"]);
       });
 
       test("undo of addCol on an empty table removes the bootstrapped rows", () => {
@@ -768,7 +769,12 @@ describe("Table", () => {
     });
 
     describe("keys", () => {
-      test.for<{ name: string; action: table.Action; targets: string[] }>([
+      test.for<{
+        name: string;
+        action: table.Action;
+        targets: string[];
+        dependencies?: string[];
+      }>([
         {
           name: "addRow",
           action: table.addRow({
@@ -777,7 +783,8 @@ describe("Table", () => {
             size: 36,
             cells: [{ key: "x", config: mkText() }],
           }),
-          targets: ["c0", "n", "x"],
+          targets: ["n", "x"],
+          dependencies: ["cells:c0"],
         },
         {
           name: "addCol",
@@ -790,7 +797,8 @@ describe("Table", () => {
               { key: "y", config: mkText() },
             ],
           }),
-          targets: ["n", "r0", "r1", "x", "y"],
+          targets: ["n", "x", "y"],
+          dependencies: ["cells:r0", "cells:r1"],
         },
         {
           name: "removeRow",
@@ -822,9 +830,10 @@ describe("Table", () => {
           action: table.moveCol({ key: "c0", to: 2 }),
           targets: ["c0"],
         },
-      ])("$name targets the keys it touches", ({ action, targets }) => {
+      ])("$name targets the keys it touches", ({ action, targets, dependencies }) => {
         const result = table.reduceAll(createTable3x3(), [action]);
         expect([...result.targets].sort()).toEqual(targets);
+        expect([...result.dependencies].sort()).toEqual(dependencies ?? []);
       });
 
       test.for<{ name: string; action: table.Action }>([

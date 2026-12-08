@@ -84,6 +84,23 @@ const applyPath = (state: Draft<Table>, action: patch.Action): HandlerResult => 
 
 const keysOf = (items: Array<{ key: string }>): string[] => items.map((i) => i.key);
 
+// cellsIn names the cells in the column or row with the key. An add depends on it for
+// each column or row that it puts a cell in. An add that creates a column or row
+// targets it, as its undo removes the cells that later adds put there.
+const cellsIn = (key: string): string => `cells:${key}`;
+
+// addKeys returns the targets and dependencies of an add with the key and cells, which
+// created the bootstrapped columns or rows and filled the others.
+const addKeys = (
+  key: string,
+  cells: Cell[],
+  bootstrapped: string[],
+  filled: Array<{ key: string }>,
+): Pick<HandlerResult, "targets" | "dependencies"> => ({
+  targets: [key, ...keysOf(cells), ...bootstrapped, ...bootstrapped.map(cellsIn)],
+  dependencies: bootstrapped.length > 0 ? [] : keysOf(filled).map(cellsIn),
+});
+
 // setConfig replaces the config of the cell with the key, and returns the replaced
 // config. Returns undefined when no row holds the cell.
 const setConfig = (
@@ -141,14 +158,17 @@ const handlers: Handlers = {
       size: Math.max(payload.size, MIN_CELL_DIM),
       cells: [...cells],
     });
-    // An undo that removes a column removes the cells of this row in it.
-    const filled = state.columns.slice(0, cells.length);
     return {
       inverse: [
         removeRow({ key: payload.key }),
         ...bootstrapped.map((key) => removeCol({ key })),
       ],
-      targets: [payload.key, ...keysOf(filled), ...keysOf(cells)],
+      ...addKeys(
+        payload.key,
+        cells,
+        bootstrapped,
+        state.columns.slice(0, cells.length),
+      ),
     };
   },
 
@@ -183,7 +203,6 @@ const handlers: Handlers = {
       size: Math.max(payload.size, MIN_CELL_DIM),
     });
     const added = cells.slice(0, state.rows.length);
-    // An undo that removes a row removes the cells of this column in it.
     const filled = state.rows.slice(0, added.length);
     added.forEach((cell, i) => {
       const row = state.rows[i];
@@ -194,7 +213,7 @@ const handlers: Handlers = {
         removeCol({ key: payload.key }),
         ...bootstrapped.map((key) => removeRow({ key })),
       ],
-      targets: [payload.key, ...keysOf(filled), ...keysOf(added)],
+      ...addKeys(payload.key, added, bootstrapped, filled),
     };
   },
 

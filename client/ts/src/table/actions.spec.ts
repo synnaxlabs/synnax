@@ -7,9 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, Series } from "@synnaxlabs/x";
+import { DataType, observe, Series } from "@synnaxlabs/x";
 import { describe, expect, it, test } from "vitest";
 
+import { actions } from "@/actions";
+import { query } from "@/query";
 import { table } from "@/table";
 
 describe("table action wire decode", () => {
@@ -289,5 +291,125 @@ describe("group and project patches", () => {
     expect(
       table.reduceAll(doc, [table.set({ path: ["project"], value: G2 })]).next.project,
     ).toEqual(G2);
+  });
+});
+
+describe("table undo with another session", () => {
+  const KEY = "00000000-0000-0000-0000-000000000001";
+  const text = (): table.CellConfig => table.cellConfigZ.parse({ variant: "text" });
+  const cell = (key: string): table.Cell => ({ key, config: text() });
+
+  // createSessions builds two sessions on one table. Each dispatch goes to the Core,
+  // which sends it to both sessions as a frame.
+  const createSessions = (doc: table.Table) => {
+    let seq = 0;
+    const sessions: Array<actions.Controller<string, table.Table, table.Action>> = [];
+    const send: actions.SendDispatch<string, table.Action> = async (
+      key,
+      acts,
+      dispatchKey,
+    ) => {
+      const at = ++seq;
+      for (const s of sessions) s.applyRemote(key, at, dispatchKey, acts);
+      return [];
+    };
+    const create = () => {
+      const store = new query.Table<string, table.Table>({
+        name: "tables",
+        onError: (err) => {
+          throw err;
+        },
+      });
+      store.set(KEY, doc);
+      const epochs = new observe.Observer<number>();
+      const controller = new actions.Controller<string, table.Table, table.Action>({
+        store,
+        onError: (err) => {
+          throw err;
+        },
+        onEpoch: (callback) => epochs.onChange(callback),
+        onStreamDown: () => () => {},
+        applied: async () => {},
+        reduce: table.reduceAll,
+        send,
+        encode: table.encode,
+        kindOf: table.kindOf,
+        createOf: table.createOf,
+      });
+      epochs.notify(1);
+      sessions.push(controller);
+      return { store, controller };
+    };
+    return { a: create(), b: create() };
+  };
+
+  const oneByOne = (): table.Table => ({
+    key: KEY,
+    name: "t",
+    rows: [{ key: "r0", size: 36, cells: [cell("a")] }],
+    columns: [{ key: "c0", size: 72 }],
+  });
+
+  const empty = (): table.Table => ({ key: KEY, name: "t", rows: [], columns: [] });
+
+  const rowKeys = (t?: table.Table) => t?.rows.map((r) => r.key);
+
+  test.for<{ name: string; edit: table.Action }>([
+    {
+      name: "adds a column",
+      edit: table.addCol({
+        index: 1,
+        key: "c1",
+        size: 72,
+        cells: [cell("x"), cell("y")],
+      }),
+    },
+    { name: "resizes a column", edit: table.resizeCol({ key: "c0", size: 100 }) },
+    {
+      name: "adds a row",
+      edit: table.addRow({ index: 2, key: "r2", size: 36, cells: [cell("z")] }),
+    },
+  ])("should undo an added row after the other session $name", async ({ edit }) => {
+    const { a, b } = createSessions(oneByOne());
+    await a.controller.dispatch(KEY, [
+      table.addRow({ index: 1, key: "r1", size: 36, cells: [cell("b")] }),
+    ]);
+    await b.controller.dispatch(KEY, [edit]);
+    expect(await a.controller.undo(KEY)).toBe(true);
+    expect(rowKeys(a.store.get(KEY))).not.toContain("r1");
+    expect(b.store.get(KEY)).toEqual(a.store.get(KEY));
+  });
+
+  it("should skip the undo of a bootstrap after the other session adds a row", async () => {
+    const { a, b } = createSessions(empty());
+    await a.controller.dispatch(KEY, [
+      table.addRow({ index: 0, key: "n", size: 36, cells: [cell("a")] }),
+    ]);
+    await b.controller.dispatch(KEY, [
+      table.addRow({ index: 1, key: "r", size: 36, cells: [cell("b")] }),
+    ]);
+    const before = a.store.get(KEY);
+    await a.controller.undo(KEY);
+    expect(a.store.get(KEY)).toEqual(before);
+    expect(a.controller.hasUndo(KEY)).toBe(false);
+  });
+
+  it("should skip the undo of a bootstrap after undo drops a row that fills it", async () => {
+    const { a, b } = createSessions(empty());
+    await a.controller.dispatch(KEY, [
+      table.addRow({ index: 0, key: "n", size: 36, cells: [cell("a")] }),
+    ]);
+    await a.controller.dispatch(KEY, [
+      table.addRow({ index: 1, key: "r", size: 36, cells: [cell("b")] }),
+    ]);
+    await b.controller.dispatch(KEY, [
+      table.setCell({
+        cell: { key: "b", config: table.cellConfigZ.parse({ variant: "value" }) },
+      }),
+    ]);
+    const before = a.store.get(KEY);
+    await a.controller.undo(KEY);
+    expect(a.store.get(KEY)).toEqual(before);
+    expect(a.controller.hasUndo(KEY)).toBe(false);
   });
 });
