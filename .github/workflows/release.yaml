@@ -101,8 +101,6 @@ jobs:
       PAGERDUTY_ROUTING_KEY: ${{ secrets.PAGERDUTY_ROUTING_KEY }}
       POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
-      TAURI_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-      TAURI_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   # A stored shape that changed without a migration stops the release before any draft.
@@ -311,14 +309,59 @@ jobs:
       DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
       KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
       POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
-      TAURI_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-      TAURI_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  # The builds run many npm, Cargo, and Bazel build scripts, so they never get the
+  # updater key. Only the sign jobs read it, from the release-signing environment, and
+  # they build nothing. Each signs the files of one release. A bundle signature carries
+  # the app version, which the updater compares with the manifest.
+  sign-console:
+    name: Sign Console bundles
+    needs: [resolve, build-console]
+    if: ${{ !cancelled() && needs.build-console.result == 'success' }}
+    environment: release-signing
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ needs.resolve.outputs.console_tag }}
+      VERSION: ${{ needs.resolve.outputs.console_version }}
+    steps:
+      - name: Download updater bundles
+        run: |
+          APP_VERSION="${VERSION/-rc./-}"
+          echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
+          gh release download "$TAG" --dir files --pattern Synnax.app.tar.gz \
+            --pattern "Synnax_${APP_VERSION}_x64-setup.exe" \
+            --pattern "Synnax_${APP_VERSION}_x64_en-US.msi"
+
+      - &sign_files
+        name: Sign files
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::release-signing has no TAURI_PRIVATE_KEY"
+            exit 1
+          fi
+          ARGS=()
+          if [ -n "${APP_VERSION:-}" ]; then ARGS=(--app-version "$APP_VERSION"); fi
+          for FILE in files/*; do
+            # A rerun downloads the signatures of the first run too.
+            case "$FILE" in *.sig) continue ;; esac
+            npx --yes @tauri-apps/cli@2.12.6 signer sign "${ARGS[@]}" "$FILE"
+          done
+
+      - &upload_signatures
+        name: Upload signatures
+        run: gh release upload --clobber "$TAG" files/*.sig
 
   publish-console:
     name: Publish Console
-    needs: [resolve, build-console]
-    if: ${{ !cancelled() && needs.build-console.result == 'success' }}
+    needs: [resolve, sign-console]
+    if: ${{ !cancelled() && needs.sign-console.result == 'success' }}
     permissions:
       actions: read
       contents: write
@@ -405,14 +448,31 @@ jobs:
       DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
       KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
       POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
-      TAURI_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-      TAURI_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  # synnax update checks these signatures before it runs a downloaded binary.
+  sign-driver:
+    name: Sign Driver binaries
+    needs: [resolve, build-driver]
+    if: ${{ !cancelled() && needs.build-driver.result == 'success' }}
+    environment: release-signing
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ needs.resolve.outputs.driver_tag }}
+    steps:
+      - name: Download Driver binaries
+        run: gh release download "$TAG" --dir files --pattern 'synnax-driver-v*'
+
+      - *sign_files
+      - *upload_signatures
 
   publish-driver:
     name: Publish Driver
-    needs: [resolve, build-driver]
-    if: ${{ !cancelled() && needs.build-driver.result == 'success' }}
+    needs: [resolve, sign-driver]
+    if: ${{ !cancelled() && needs.sign-driver.result == 'success' }}
     permissions:
       actions: read
       contents: write
@@ -710,9 +770,25 @@ jobs:
       DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
       KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
       POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
-      TAURI_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-      TAURI_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  sign-core:
+    name: Sign Core binaries
+    needs: [resolve, build-core]
+    if: ${{ !cancelled() && needs.build-core.result == 'success' }}
+    environment: release-signing
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ needs.resolve.outputs.core_tag }}
+    steps:
+      - name: Download Core binaries
+        run: gh release download "$TAG" --dir files --pattern 'synnax-v*'
+
+      - *sign_files
+      - *upload_signatures
 
   windows-installer:
     name: Build Windows installer
@@ -772,8 +848,10 @@ jobs:
 
   publish-core:
     name: Publish Core
-    needs: [resolve, build-core, windows-installer]
-    if: ${{ !cancelled() && needs.windows-installer.result == 'success' }}
+    needs: [resolve, sign-core, windows-installer]
+    if: >-
+      ${{ !cancelled() && needs.sign-core.result == 'success' &&
+      needs.windows-installer.result == 'success' }}
     permissions:
       actions: read
       contents: write
