@@ -583,11 +583,11 @@ var _ = Describe("Crash", func() {
 		save(fs, "f.txt", "tacocat")
 		Expect(fs.SyncDir("")).To(Succeed())
 		image := strict(fs)
-		f := MustOpen(fs.Open("f.txt", os.O_WRONLY))
+		f := MustSucceed(fs.Open("f.txt", os.O_WRONLY))
 		Expect(f.WriteAt([]byte("burrito"), 0)).To(Equal(7))
 		Expect(f.WriteAt([]byte("nachos"), 0)).To(Equal(6))
 		Expect(f.Close()).To(Succeed())
-		g := MustOpen(image.Open("f.txt", os.O_WRONLY))
+		g := MustSucceed(image.Open("f.txt", os.O_WRONLY))
 		Expect(g.WriteAt([]byte("salsa"), 0)).To(Equal(5))
 		Expect(g.WriteAt([]byte("queso"), 0)).To(Equal(5))
 		Expect(g.Close()).To(Succeed())
@@ -599,7 +599,7 @@ var _ = Describe("Crash", func() {
 
 	It("Should keep the bytes of a Writeback apart from later writes", func() {
 		save(fs, "f.txt", "taco")
-		f := MustOpen(fs.Open("f.txt", os.O_RDWR))
+		f := MustSucceed(fs.Open("f.txt", os.O_RDWR))
 		Expect(f.WriteAt([]byte("burr"), 0)).To(Equal(4))
 		fs.Writeback()
 		Expect(f.WriteAt([]byte("nach"), 0)).To(Equal(4))
