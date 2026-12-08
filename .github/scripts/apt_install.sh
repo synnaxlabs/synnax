@@ -38,6 +38,7 @@ if ((${#missing[@]} == 0)); then
     echo "Already installed: $*"
     exit 0
 fi
+"$(dirname "$0")/apt_lock_timeout.sh"
 download "the package lists" update
 download "the packages" install -y --download-only "${missing[@]}"
 sudo apt-get install -y "${missing[@]}"

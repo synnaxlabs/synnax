@@ -83,9 +83,18 @@ class Harness:
         )
 
     def sudo_calls(self) -> list[str]:
+        """The apt-get calls. A host that has the lock timeout set skips the tee."""
         if not self.sudo_log.exists():
             return []
-        return self.sudo_log.read_text().splitlines()
+        lines = self.sudo_log.read_text().splitlines()
+        return [line for line in lines if not line.startswith("tee ")]
+
+    def sets_lock_timeout(self) -> bool:
+        return Path("/etc/apt/apt.conf.d/90-lock-timeout").exists() or (
+            self.sudo_log.exists()
+            and "tee /etc/apt/apt.conf.d/90-lock-timeout"
+            in self.sudo_log.read_text().splitlines()
+        )
 
 
 @pytest.fixture
@@ -112,6 +121,11 @@ class TestAptInstall:
             "apt-get install -y --download-only autoconf automake libsystemd-dev",
             "apt-get install -y autoconf automake libsystemd-dev",
         ]
+
+    def test_waits_for_the_dpkg_lock(self, harness: Harness) -> None:
+        result = harness.run("autoconf")
+        assert result.returncode == 0, result.stderr
+        assert harness.sets_lock_timeout()
 
     @pytest.mark.parametrize(
         ("call", "download"),
