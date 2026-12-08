@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/start"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap"
 )
 
 var _ = Describe("BootupCore", func() {
@@ -45,7 +46,11 @@ var _ = Describe("BootupCore", func() {
 
 	bootup := func(ctx SpecContext) error {
 		GinkgoHelper()
-		cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+			ZapLogger: zap.NewNop(),
+		}))
+		ins := alamos.New("start", alamos.WithLogger(logger))
+		cfg := MustSucceed(start.GetCoreConfigFromViper(ins))
 		return start.BootupCore(ctx, ctx, nil, cfg)
 	}
 
