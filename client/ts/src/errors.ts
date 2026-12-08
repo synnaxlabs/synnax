@@ -245,7 +245,7 @@ const isRecordKind = (kind: InternalKind | RecordKind): kind is RecordKind =>
  * return it to, such as keeping its caches current. Its message names what failed, its
  * description says what the user loses and what to do, and its cause is the raw error.
  */
-export class InternalError extends SynnaxError.sub("internal") {
+export class InternalError extends /* @__PURE__ */ SynnaxError.sub("internal") {
   readonly description: string;
   /** The kind of record that the failure belongs to, such as "Ranges". */
   readonly subject?: string;
