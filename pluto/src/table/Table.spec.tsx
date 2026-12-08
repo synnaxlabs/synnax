@@ -417,6 +417,41 @@ describe("Table", () => {
       await waitFor(() => expect(c.queryByText("before")).toBeNull());
     });
 
+    it("should leave arrow keys to the text of a cell under edit", async () => {
+      const project = await client.projects.create({ name: "arrows" });
+      const created = await client.tables.create({
+        project: project.key,
+        name: "arrows_table",
+        rows: [
+          {
+            key: "r0",
+            size: ROW_SIZE,
+            cells: [
+              { key: "a", config: { variant: "text", value: "left" } },
+              { key: "b", config: { variant: "text", value: "right" } },
+            ],
+          },
+        ],
+        columns: [{ size: COL_SIZE }, { size: COL_SIZE }],
+      });
+      await loadTable(wrapper, created.key);
+      const onSelectionChange = vi.fn();
+      const c = render(
+        <Table.Suspended tableKey={created.key}>
+          <Table.Table editable visible onSelectionChange={onSelectionChange} />
+        </Table.Suspended>,
+        { wrapper },
+      );
+      const text = await c.findByText("left");
+      fireEvent.click(text);
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["a"]);
+      fireEvent.dblClick(text);
+      onSelectionChange.mockClear();
+      const notPrevented = fireEvent.keyDown(text, { key: "ArrowRight" });
+      expect(notPrevented).toBe(true);
+      expect(onSelectionChange).not.toHaveBeenCalled();
+    });
+
     it("should leave the cells alone on Delete while the focus is elsewhere", async () => {
       const c = await renderSelected();
       act(() => c.getByText("Outside").focus());

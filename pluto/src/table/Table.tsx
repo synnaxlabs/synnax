@@ -13,6 +13,7 @@ import { table } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { isInputOrContentEditable } from "@synnaxlabs/lyra/util";
 import { box, id, math, xy } from "@synnaxlabs/x";
 import {
   type ComponentPropsWithRef,
@@ -446,7 +447,7 @@ export const Table = ({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTableElement>) => {
-    if (!editable) return;
+    if (!editable || isInputOrContentEditable(e)) return;
     const { key } = e;
     if (!NAV_KEYS.has(key)) return;
     const anchor = lastSelectedRef.current;
