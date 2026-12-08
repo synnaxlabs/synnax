@@ -104,9 +104,10 @@ class Reader:
     ) -> None:
         """Reads every sample the given channels hold within tr into a CSV file.
 
-        The Core writes the CSV. The header names a ``time`` column, then each
-        channel. Each row holds one timestamp, and a cell is empty where its channel
-        has no sample at that timestamp. Channels with no index are excluded.
+        The Core writes the CSV. The header names a ``time`` column, then each channel.
+        An index channel has no column of its own: its timestamps are in the ``time``
+        column. Each row holds one timestamp, and a cell is empty where its channel has
+        no sample at that timestamp. A channel with no index makes the read fail.
 
         :param tr: the time range to read, or a sequence of time ranges in any order.
             The CSV has one header, then the rows of every range in time order.
@@ -129,8 +130,9 @@ class Reader:
 
         The Core writes the file. The ``time`` group holds a ``time`` channel with one
         timestamp per row, then the float channels, which hold NaN where they have no
-        sample. Every other channel gets a group of its own with its timestamps.
-        Channels with no index are excluded.
+        sample. An index channel has no channel of its own: its timestamps are in the
+        ``time`` channel. Every other channel gets a group of its own with its
+        timestamps. A channel with no index makes the read fail.
 
         :param tr: the time range to read, or a sequence of time ranges in any order.
             The file holds the samples of every range in time order.

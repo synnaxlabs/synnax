@@ -109,7 +109,8 @@ export class Reader {
 
   /**
    * Reads every sample the given channels hold within tr as CSV text. The header names
-   * a `time` column, then each channel. Each row holds one timestamp, and a cell is
+   * a `time` column, then each channel. An index channel has no column of its own: its
+   * timestamps are in the `time` column. Each row holds one timestamp, and a cell is
    * empty where its channel has no sample at that timestamp.
    *
    * @param tr - the time range to read, or a list of time ranges in any order. The CSV
@@ -130,10 +131,11 @@ export class Reader {
   }
 
   /**
-   * Reads every sample the given channels hold within tr as an NI TDMS file. The
-   * `time` group holds a `time` channel with one timestamp per row, then the float
-   * channels, which hold NaN where they have no sample. Every other channel gets a
-   * group of its own, holding the timestamps of its samples, then the samples.
+   * Reads every sample the given channels hold within tr as an NI TDMS file. The `time`
+   * group holds a `time` channel with one timestamp per row, then the float channels,
+   * which hold NaN where they have no sample. An index channel has no channel of its
+   * own: its timestamps are in the `time` channel. Every other channel gets a group of
+   * its own, holding the timestamps of its samples, then the samples.
    *
    * @param tr - the time range to read, or a list of time ranges in any order. The file
    * holds the samples of every range in time order.

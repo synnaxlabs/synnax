@@ -316,8 +316,9 @@ func newColumn(ch channel.Channel) column {
 	return column{key: ch.Key(), index: ch.Index(), name: ch.Name}
 }
 
-// openColumns opens an iterator for every column over the rows of the read. On failure,
-// it closes the iterators it opened.
+// openColumns opens an iterator for every column over the rows of its index. A column
+// whose index has no stamp in the rows gets no iterator and is done at once. On
+// failure, it closes the iterators it opened.
 func openColumns(ctx context.Context, res ReadResponse, columns []*column) error {
 	indexes := make(channel.Keys, len(columns))
 	for i, c := range columns {
@@ -384,6 +385,7 @@ func rowRanges(
 		}); err != nil {
 			return nil, err
 		}
+		// Trim after each index, so stamps never holds more than two chunks.
 		slices.Sort(stamps)
 		stamps = slices.Compact(stamps)
 		if res.Latest > 0 {

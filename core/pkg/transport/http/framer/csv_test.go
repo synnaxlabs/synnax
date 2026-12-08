@@ -215,7 +215,12 @@ var _ = Describe("CSV", func() {
 
 		DescribeTable(
 			"Should leave out a write that lands after the read finds its rows",
-			func(ctx SpecContext, latest, earliest uint32, stamp float64, rows []string) {
+			func(
+				ctx SpecContext,
+				latest, earliest uint32,
+				stamp float64,
+				rows []string,
+			) {
 				firstIndex, first := createIndexed(ctx, telem.Float32T)
 				secondIndex, second := createIndexed(ctx, telem.Float32T)
 				write(
