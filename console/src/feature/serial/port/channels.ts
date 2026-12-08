@@ -39,8 +39,9 @@ const toWriteChannels = (
 
 /**
  * Keeps the channels of serial task deploys in the reads and writes of the port. A
- * store sets only the entries that the deploy changed onto the stored ones, so a
- * concurrent deploy of another task on the port keeps its channels.
+ * store reads the port again and sets only the entries that the deploy changed onto
+ * the stored ones, so the channels that another deploy stored first stay. Two stores
+ * that overlap between that read and their set can still lose one set.
  */
 export const CHANNELS: Bus.ChannelStore<serial.port.Port> = {
   of: ({ reads, writes }) => ({ read: reads, write: toKeys(writes) }),
