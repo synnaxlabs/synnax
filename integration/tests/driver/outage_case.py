@@ -33,8 +33,7 @@ _START_TIMEOUT = 60 * sy.TimeSpan.SECOND
 # the ping goes unanswered for the timeout. These are the Driver defaults.
 KEEPALIVE_TIME = 10 * sy.TimeSpan.SECOND
 KEEPALIVE_TIMEOUT = 20 * sy.TimeSpan.SECOND
-# Covers the data that a killed Core loses from before the outage, as it saves an index
-# once a second, and the time to fail the writes of a dropped connection.
+# Covers the time to fail the writes of a dropped connection.
 GAP_MARGIN = 5 * sy.TimeSpan.SECOND
 
 
@@ -42,6 +41,18 @@ class Fault(Enum):
     RESTART = "restart"
     KILL = "kill"
     STALL = "stall"
+
+
+# The Core saves the index of a Driver writer this often, so a killed Core loses up to
+# this much data that it took before the outage. The Driver gets no ack for a write, so
+# it cannot count that loss.
+INDEX_PERSIST_INTERVAL = 1 * sy.TimeSpan.SECOND
+# The time before the outage that a gap may start, less the spacing of the samples.
+LEAD = {
+    Fault.RESTART: sy.TimeSpan(0),
+    Fault.KILL: INDEX_PERSIST_INTERVAL,
+    Fault.STALL: sy.TimeSpan(0),
+}
 
 
 def gap_bound(fault: Fault) -> sy.TimeSpan:
@@ -66,21 +77,38 @@ def _free_port() -> int:
         return int(s.getsockname()[1])
 
 
-def at_start(at: sy.Timestamp, outage: Outage) -> bool:
-    """Returns true if a gap may start at at: from the data that a killed Core loses
-    before the outage, until the Driver finds the fault."""
-    return outage.start - GAP_MARGIN <= at <= outage.start + gap_bound(outage.fault)
+def at_start(at: sy.Timestamp, outage: Outage, spacing: sy.TimeSpan) -> bool:
+    """Returns true if a gap of samples at spacing may start at at: from the data that a
+    killed Core loses before the outage, until the Driver finds the fault."""
+    lead = LEAD[outage.fault] + spacing
+    return outage.start - lead <= at <= outage.start + gap_bound(outage.fault)
 
 
 def start_loss(times: np.ndarray, *, outage: Outage, period: sy.TimeSpan) -> int:
-    """Returns the samples at period that are missing at the start of outage."""
+    """Returns the samples at period that are missing at the start of outage.
+
+    :raises AssertionError: If the loss lasts longer than the gap bound of the outage.
+    """
     diffs = np.diff(times.astype(np.int64))
     near = [
         int(d)
         for t, d in zip(times[:-1], diffs, strict=True)
-        if at_start(sy.Timestamp(int(t)), outage)
+        if at_start(sy.Timestamp(int(t)), outage, period)
     ]
-    return max(0, round(max(near, default=0) / int(period)) - 1)
+    samples = round(max(near, default=0) / int(period)) - 1
+    return loss(samples, outage=outage, period=period)
+
+
+def loss(samples: int, *, outage: Outage, period: sy.TimeSpan) -> int:
+    """Returns samples, the samples at period that are missing at the start of outage.
+
+    :raises AssertionError: If they span more than the gap bound of the outage.
+    """
+    samples = max(0, samples)
+    bound = gap_bound(outage.fault)
+    if samples * period > bound:
+        raise AssertionError(f"{samples} samples at {period} are missing, over {bound}")
+    return samples
 
 
 def check_gap(
@@ -114,7 +142,7 @@ def check_gap(
     at = sy.Timestamp(int(times[i]))
     length = sy.TimeSpan(int(diffs[i]))
     bound = gap_bound(outage.fault)
-    if not at_start(at, outage):
+    if not at_start(at, outage, spacing):
         raise AssertionError(
             f"{channel} has a gap at {at}, not at the outage start {outage.start}"
         )

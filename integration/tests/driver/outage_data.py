@@ -21,6 +21,7 @@ from tests.driver.outage_case import (
     at_start,
     check_gap,
     gap_bound,
+    loss,
     start_loss,
 )
 
@@ -149,12 +150,13 @@ class _OutageData(OutageCase):
                 jumps = np.flatnonzero(steps != 1)
                 if len(jumps) > 1 or (
                     len(jumps) == 1
-                    and not at_start(sy.Timestamp(int(times[jumps[0]])), outage)
+                    and not at_start(sy.Timestamp(int(times[jumps[0]])), outage, PERIOD)
                 ):
                     raise AssertionError(
                         f"{COUNTER} skips or repeats counts at {jumps.tolist()}"
                     )
-                missing[channel] = int(steps[jumps[0]]) - 1 if len(jumps) else 0
+                jump = int(steps[jumps[0]]) - 1 if len(jumps) else 0
+                missing[channel] = loss(jump, outage=outage, period=PERIOD)
 
         last: AssertionError | None = None
 
