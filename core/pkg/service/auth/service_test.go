@@ -822,8 +822,8 @@ var _ = Describe("Service", func() {
 			It("Should keep the sessions of the credential at its new version", func(
 				ctx SpecContext,
 			) {
-				first, firstToken := login(ctx)
-				_, secondToken := login(ctx)
+				first, firstToken := logIn(ctx)
+				_, secondToken := logIn(ctx)
 				changed := hash(pw, "changed")
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					if err := pw.NewWriter(tx).
@@ -844,7 +844,7 @@ var _ = Describe("Service", func() {
 			It("Should end the sessions when the version is stale", func(
 				ctx SpecContext,
 			) {
-				first, token := login(ctx)
+				first, token := logIn(ctx)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).SetCredentialVersion(
 						ctx,

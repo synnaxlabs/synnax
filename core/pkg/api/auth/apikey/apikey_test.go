@@ -417,8 +417,8 @@ var _ = Describe("API keys", func() {
 			ctx SpecContext,
 		) {
 			old := MustSucceed(create(ctx, rootToken, rackID))
-			rackToken := login(ctx, keyProof(old.Token))
-			other := login(ctx, keyProof(old.Token))
+			rackToken := logIn(ctx, keyProof(old.Token))
+			other := logIn(ctx, keyProof(old.Token))
 			res := MustSucceed(rotate(ctx, rackToken))
 			Expect(res.Key.Key).To(Equal(old.Key.Key))
 			Expect(res.Key.Subject).To(Equal(rackID))
@@ -427,11 +427,11 @@ var _ = Describe("API keys", func() {
 				session := MustSucceed(authSvc.Authenticate(ctx, token))
 				Expect(session.Credential).To(Equal(res.Key.Key))
 			}
-			Expect(authSvc.Login(ctx, keyProof(old.Token))).Error().
+			Expect(authSvc.LogIn(ctx, keyProof(old.Token))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 			session := MustSucceed(authSvc.Authenticate(
 				ctx,
-				login(ctx, keyProof(res.Token)),
+				logIn(ctx, keyProof(res.Token)),
 			))
 			Expect(session.Subject).To(Equal(rackID))
 		})
@@ -446,7 +446,7 @@ var _ = Describe("API keys", func() {
 					},
 				},
 			))
-			res := MustSucceed(rotate(ctx, login(ctx, keyProof(old.Token))))
+			res := MustSucceed(rotate(ctx, logIn(ctx, keyProof(old.Token))))
 			Expect(res.Key.Created.Span(res.Key.Expires)).
 				To(BeNumerically("~", lifetime, telem.Second))
 		})
@@ -454,7 +454,7 @@ var _ = Describe("API keys", func() {
 			ctx SpecContext,
 		) {
 			old := MustSucceed(create(ctx, bobToken, resource.ID{}))
-			res := MustSucceed(rotate(ctx, login(ctx, keyProof(old.Token))))
+			res := MustSucceed(rotate(ctx, logIn(ctx, keyProof(old.Token))))
 			Expect(res.Key.Expires).To(Equal(telem.TimeStampMax))
 		})
 		It("Should refuse a session that logged in with a password", func(
@@ -464,7 +464,7 @@ var _ = Describe("API keys", func() {
 		})
 		It("Should end a rotated key when the key is deleted", func(ctx SpecContext) {
 			old := MustSucceed(create(ctx, bobToken, resource.ID{}))
-			keyToken := login(ctx, keyProof(old.Token))
+			keyToken := logIn(ctx, keyProof(old.Token))
 			res := MustSucceed(rotate(ctx, keyToken))
 			MustSucceed(deleteKeys(
 				authed(ctx, bobToken),
@@ -472,7 +472,7 @@ var _ = Describe("API keys", func() {
 			))
 			Expect(authSvc.Authenticate(ctx, keyToken)).Error().
 				To(MatchError(auth.ErrInvalidToken))
-			Expect(authSvc.Login(ctx, keyProof(res.Token))).Error().
+			Expect(authSvc.LogIn(ctx, keyProof(res.Token))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 	})

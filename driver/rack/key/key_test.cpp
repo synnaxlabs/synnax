@@ -105,7 +105,7 @@ TEST(KeyRenewerTest, RotatesBeforeExpiry) {
         std::chrono::milliseconds(50)
     );
     ASSERT_NIL(log_in(saved.last()));
-    ASSERT_NIL(client->auth->logout());
+    ASSERT_NIL(client->auth->log_out());
     ASSERT_NIL(client->auth->authenticate());
     ASSERT_EQ(client->auth->current_session().credential, old);
     ASSERT_EVENTUALLY_EQ(health_message(alert), "");

@@ -97,7 +97,7 @@ TEST(TestAPIKeys, Rotate) {
         keyed_client(created.token).auth->authenticate(),
         ERR_INVALID_CREDENTIALS
     );
-    ASSERT_NIL(keyed.auth->logout());
+    ASSERT_NIL(keyed.auth->log_out());
     ASSERT_NIL(keyed.auth->authenticate());
     ASSERT_EQ(keyed.auth->current_session().credential, rotated.key.key);
     ASSERT_NIL(client.api_keys.del({rotated.key.key}));
