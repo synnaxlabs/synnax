@@ -25,16 +25,19 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Provision", func() {
 	var (
 		db        *gorp.DB
+		store     *hookkv.DB
 		policySvc *policy.Service
 		roleSvc   *role.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = DeferClose(gorp.Wrap(hookkv.Wrap(memkv.New())))
+		store = hookkv.Wrap(memkv.New())
+		db = DeferClose(gorp.Wrap(store))
 		StartRun(db.Run)
 		roleSvc = MustOpen(role.OpenService(ctx, role.ServiceConfig{
 			DB: db,
@@ -237,12 +240,26 @@ var _ = Describe("Provision", func() {
 		Expect(stored).To(Equal(edit))
 	})
 
-	It("Should return no keys when the write fails", func(ctx SpecContext) {
+	It("Should return no keys when the commit fails", func(ctx SpecContext) {
 		failed := errors.New("commit failed")
 		hooked := hookkv.WithHook(ctx, func(func() error) error { return failed })
 		Expect(builtin.Provision(hooked, db, policySvc, roleSvc)).Error().
 			To(MatchError(failed))
 	})
+
+	DescribeTable(
+		"Should return no keys when the store fails",
+		func(ctx SpecContext, op hookkv.Op, table string) {
+			failed := errors.New("store failed")
+			store.FailOp(op, []byte("gorp."+table), failed)
+			Expect(builtin.Provision(ctx, db, policySvc, roleSvc)).Error().
+				To(MatchError(failed))
+		},
+		Entry("a role read", hookkv.OpGet, types.Name[role.Role]()),
+		Entry("a role write", hookkv.OpSet, types.Name[role.Role]()),
+		Entry("a policy read", hookkv.OpGet, types.Name[policy.Policy]()),
+		Entry("a policy write", hookkv.OpSet, types.Name[policy.Policy]()),
+	)
 
 	It("Should leave a custom role named Driver alone", func(ctx SpecContext) {
 		custom := role.Role{Name: "Driver", Description: "custom"}

@@ -22,20 +22,25 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/hookkv"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Built-in key migration", func() {
 	var (
 		db       *gorp.DB
+		kv       *hookkv.DB
 		roles    *role.Service
 		policies *policy.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = DeferClose(gorp.Wrap(memkv.New()))
+		kv = hookkv.Wrap(memkv.New())
+		db = DeferClose(gorp.Wrap(kv))
 		StartRun(db.Run)
 		roles = MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
 		policies = MustOpen(policy.OpenService(ctx, policy.ServiceConfig{
@@ -196,6 +201,30 @@ var _ = Describe("Built-in key migration", func() {
 		Expect(run(ctx)).To(MatchError(validate.ErrValidation))
 		Expect(exists(ctx, host.Key)).To(BeTrue())
 	})
+
+	DescribeTable(
+		"Should fail when the store fails",
+		func(ctx SpecContext, op hookkv.Op, table string) {
+			host := role.Role{Key: uuid.New(), Name: "Host", Internal: true}
+			hostPolicy := policy.Policy{
+				Key:      uuid.New(),
+				Name:     "Host Edit Access",
+				Role:     host.Key,
+				Objects:  []resource.ID{{Type: resource.TypeTask}},
+				Actions:  []access.Action{access.ActionRetrieve},
+				Internal: true,
+			}
+			store(ctx, host, hostPolicy)
+			MustSucceed(builtin.Provision(ctx, db, policies, roles))
+			failed := errors.New("store failed")
+			kv.FailOp(op, []byte("gorp."+table), failed)
+			Expect(run(ctx)).To(MatchError(failed))
+		},
+		Entry("a role read", hookkv.OpGet, types.Name[role.Role]()),
+		Entry("a policy read", hookkv.OpGet, types.Name[policy.Policy]()),
+		Entry("a policy delete", hookkv.OpDelete, types.Name[policy.Policy]()),
+		Entry("a policy scan", hookkv.OpIterate, types.Name[policy.Policy]()),
+	)
 
 	It("Should leave a role that is not internal", func(ctx SpecContext) {
 		custom := role.Role{Key: uuid.New(), Name: "Owner"}
