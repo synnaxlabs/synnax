@@ -90,6 +90,9 @@ cc_test(
         "//x/cpp/fs",
         "//x/cpp/json",
         "//x/cpp/testutil",
+        "@abseil-cpp//absl/log:log_entry",
+        "@abseil-cpp//absl/log:log_sink",
+        "@abseil-cpp//absl/log:log_sink_registry",
         "@googletest//:gtest_main",
     ],
 )
