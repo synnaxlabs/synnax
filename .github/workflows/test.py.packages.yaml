@@ -59,6 +59,24 @@ jobs:
         working-directory: ${{ runner.temp }}/wheels
         run: uvx twine@7.0.0 check --strict dist/*
 
+      # hatch_build.py copies these files into each package, and license-files skips a
+      # file that is missing.
+      - name: Check the licenses in the packages
+        working-directory: ${{ runner.temp }}/wheels
+        run: |
+          for package in dist/*.whl dist/*.tar.gz; do
+            case "$package" in
+              *.whl) files=$(unzip -Z1 "$package") ;;
+              *) files=$(tar -tzf "$package") ;;
+            esac
+            for license in LICENSE licenses/BSL.txt licenses/APL.txt; do
+              if ! grep -q "/$license\$" <<< "$files"; then
+                echo "::error::$package has no $license."
+                exit 1
+              fi
+            done
+          done
+
       - name: Check that the synnax sdist leaves out examples
         working-directory: ${{ runner.temp }}/wheels
         run: |

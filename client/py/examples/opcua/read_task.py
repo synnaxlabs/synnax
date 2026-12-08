@@ -120,7 +120,7 @@ try:
 
     with tsk.run():
         with client.open_streamer(["my_float_0", "my_float_1"]) as streamer:
-            start_time = sy.TimeStamp.now()
+            start_time = sy.Timestamp.now()
 
             while True:
                 frame = streamer.read()
@@ -129,7 +129,7 @@ try:
                     val0 = frame["my_float_0"].as_(np.float32)[-1]
                     val1 = frame["my_float_1"].as_(np.float32)[-1]
 
-                    elapsed = sy.TimeStamp.now().span(start_time).seconds
+                    elapsed = sy.Timestamp.now().span(start_time).seconds
 
                     sample_count += 1
                     print(

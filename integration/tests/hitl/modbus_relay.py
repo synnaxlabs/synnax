@@ -121,7 +121,7 @@ class ModbusRelayLoopback(HardwareCase, ReadTaskCase[sy.modbus.ReadTask]):
                 write.run(timeout=self.COMMAND_TIMEOUT),
                 self.client.open_streamer(inputs) as streamer,
                 self.client.open_writer(
-                    sy.TimeStamp.now(),
+                    sy.Timestamp.now(),
                     [*commands, cmd_idx.key],
                     enable_auto_commit=True,
                 ) as writer,
@@ -132,14 +132,14 @@ class ModbusRelayLoopback(HardwareCase, ReadTaskCase[sy.modbus.ReadTask]):
                         writer.write(
                             {
                                 **dict(zip(commands, levels, strict=True)),
-                                cmd_idx.key: sy.TimeStamp.now(),
+                                cmd_idx.key: sy.Timestamp.now(),
                             }
                         )
                         self._wait_for_levels(streamer, inputs, levels)
                 finally:
                     # A failed level leaves a relay on until the next run.
                     writer.write(
-                        {**dict.fromkeys(commands, 0), cmd_idx.key: sy.TimeStamp.now()}
+                        {**dict.fromkeys(commands, 0), cmd_idx.key: sy.Timestamp.now()}
                     )
         finally:
             # The Core refuses to delete a channel that a task uses.

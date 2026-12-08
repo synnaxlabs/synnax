@@ -297,7 +297,7 @@ def send_and_verify_commands(
                         client.open_streamer([_STATUS_CHANNEL])
                     )
                 writer = client.open_writer(
-                    start=sy.TimeStamp.now(),
+                    start=sy.Timestamp.now(),
                     channels=all_writer_keys,
                     name=writer_name,
                     enable_auto_commit=True,
@@ -308,8 +308,8 @@ def send_and_verify_commands(
                             key: float(v)
                             for key, v in zip(cmd_keys, values, strict=True)
                         }
-                        sent = sy.TimeStamp.now()
-                        frame: dict[int, float | sy.TimeStamp] = {
+                        sent = sy.Timestamp.now()
+                        frame: dict[int, float | sy.Timestamp] = {
                             **expected,
                             **dict.fromkeys(index_keys, sent),
                         }
@@ -364,7 +364,7 @@ def _assert_states(
     *,
     states: list[int],
     expected: list[float],
-    since: sy.TimeStamp,
+    since: sy.Timestamp,
     timeout: sy.TimeSpan,
     task_name: str,
 ) -> None:
@@ -377,7 +377,7 @@ def _assert_states(
     last: dict[int, float] = {}
 
     def written() -> bool | None:
-        frame = client.read(sy.TimeRange(since, sy.TimeStamp.MAX), states)
+        frame = client.read(sy.TimeRange(since, sy.Timestamp.MAX), states)
         last.update({k: to_float(frame[k][-1]) for k in states if len(frame[k]) > 0})
         done = all(last.get(k) == v for k, v in zip(states, expected, strict=True))
         return True if done else None
@@ -722,7 +722,7 @@ def collect_samples(
     *,
     duration: sy.TimeSpan,
     frame_size: int,
-) -> sy.TimeStamp:
+) -> sy.Timestamp:
     """Wait until a running task streams two consecutive frames of ``frame_size``
     samples, then hold for ``duration``.
 
@@ -743,7 +743,7 @@ def collect_samples(
                     f"Task never streamed two consecutive frames of {frame_size} "
                     f"samples, last frame had {batch}"
                 )
-    start = sy.TimeStamp.now()
+    start = sy.Timestamp.now()
     hold(duration.seconds, reason="fixed sample window")
     return start
 
@@ -752,7 +752,7 @@ def assert_sample_rate(
     client: sy.Synnax,
     *,
     channel_keys: list[int],
-    start: sy.TimeStamp,
+    start: sy.Timestamp,
     sample_rate: float,
     strict: bool = True,
     task_name: str = "",
@@ -763,9 +763,9 @@ def assert_sample_rate(
     hold the same number of samples. Non-strict only requires samples to exist.
     Logs the measured rate and its error for each channel."""
     prefix = f"{task_name}: " if task_name else ""
-    time_range = sy.TimeRange(start, sy.TimeStamp.now())
+    time_range = sy.TimeRange(start, sy.Timestamp.now())
     counts: list[int] = []
-    timestamps: dict[int, sy.MultiSeries[sy.TimeStamp]] = {}
+    timestamps: dict[int, sy.MultiSeries[sy.Timestamp]] = {}
     for key in channel_keys:
         ch = client.channels.retrieve(key)
         count = len(ch.read(time_range))
@@ -778,7 +778,7 @@ def assert_sample_rate(
             continue
         if ch.index not in timestamps:
             index = client.channels.retrieve(ch.index)
-            timestamps[ch.index] = index.read(time_range).as_(sy.TimeStamp)
+            timestamps[ch.index] = index.read(time_range).as_(sy.Timestamp)
         times = timestamps[ch.index]
         span = times[-1] - times[0]
         measured = (count - 1) / span.seconds
@@ -1078,10 +1078,10 @@ class ReadTaskCase[ReadTaskT: ReadTask](TaskCase[ReadTaskT]):
                     raise AssertionError(
                         "Task is not streaming data with data_saving disabled"
                     )
-            start_time = sy.TimeStamp.now()
+            start_time = sy.Timestamp.now()
             hold(duration.seconds * 1.25, reason="fixed sample window")
 
-        end_time = sy.TimeStamp.now()
+        end_time = sy.Timestamp.now()
         time_range = sy.TimeRange(start_time, end_time)
 
         for key in channel_keys:

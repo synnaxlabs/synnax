@@ -62,7 +62,7 @@ def config_dirs(
     local: bool = False,
 ) -> tuple[Path, Path]:
     """Returns the directory where Synnax keeps its config files on this operating
-    system, then ~/.synnax, where older versions kept them. Readers read the newer copy.
+    system, then ~/.synnax, where Synnax 0.62 kept them.
 
     :param home: The home directory. Defaults to the one of the current user.
     :param env: The environment variables. Defaults to os.environ.

@@ -128,8 +128,8 @@ client = sy.Synnax(
 ```
 
 The client logs in when you create it. It raises `sy.AuthError` when the credentials are
-wrong. It raises `Unreachable`, from the `freighter` package, when it cannot reach the
-Core.
+wrong. It raises `sy.Unreachable` when it cannot reach the Core. See
+[Python warnings and errors](#python-warnings-and-errors).
 
   </Fragment>
 
@@ -266,10 +266,11 @@ client = sy.Synnax()
 The command saves the host, port, TLS setting, and CA certificate path in `config.json`
 in the config folder of your operating system, such as `~/.config/synnax` on Linux
 (`$XDG_CONFIG_HOME/synnax` when set), `~/Library/Application Support/Synnax` on macOS,
-and `%APPDATA%\Synnax` on Windows. While clients of Synnax 0.62 are supported, it also
-saves them in `~/.synnax/config.json`. The Python client reads the copy that was written
-last, so a login that an older version saves keeps working. It saves the API key in the
-keychain of your operating system, under the name `synnax.api_key`. It does not save
+and `%APPDATA%\Synnax` on Windows. When the config folder holds no `config.json`, the
+Python client reads `~/.synnax/config.json`, where Synnax 0.62 saved it, so a login that
+0.62 saved keeps working. The next save writes the config folder, which then hides
+`~/.synnax/config.json`. The client never changes `~/.synnax`. It saves the API key in
+the keychain of your operating system, under the name `synnax.api_key`. It does not save
 your username or password, and it deletes a password that an older version saved. In the
 Console, the key shows in **Manage sign-in** for your user. When the login fails, the
 command prints why, saves nothing, and exits with code 1. Run `sy login` again to change
@@ -307,10 +308,11 @@ folder of your operating system:
 
 On Windows, `desktop.json` holds the port and helper path of this computer, so it stays
 out of the roaming profile. The Python client reads `config.json`, which `sy login`
-writes. The Python and TypeScript clients both read `desktop.json`. They read each file
-from the config folder or from `~/.synnax`, where older versions kept it. When both hold
-a copy, they read the one that was written last. While clients of Synnax 0.62 are
-supported, `sy login` and Synnax Desktop also write their files to `~/.synnax`.
+writes, from the config folder, or else from `~/.synnax`, where Synnax 0.62 kept it. The
+Python and TypeScript clients both read `desktop.json` from the config folder or from
+`~/.synnax`. When both hold a copy, they read the one that was written last. While
+clients of Synnax 0.62 are supported, Synnax Desktop also writes `desktop.json` to
+`~/.synnax`.
 
 <Divider.Divider x />
 
@@ -681,6 +683,60 @@ Use the `spawn` or `forkserver` start method. Python uses `spawn` on Windows and
 and `forkserver` on Linux from Python 3.14. On Linux, Python 3.13 uses `fork`. With
 `fork`, a client that the parent made before the fork is not safe to use in the worker.
 The two processes share its connections, and requests fail.
+
+<Divider.Divider x />
+
+## Python warnings and errors
+
+The Python client reports problems in three ways.
+
+It reports problems in the code with the `warnings` module:
+
+- A deprecated call raises a `DeprecationWarning`. Python shows these only when the call
+  is in `__main__`, the script that you run. A call in a module that you import shows
+  nothing.
+- A TLS connection with an OpenSSL older than 3.5 raises a `sy.PostQuantumTLSWarning`. A
+  writer that converts the data type of a series, and a task command reply with no task
+  state, raise a `UserWarning`. Python shows these by default.
+
+To show all deprecations, run the script with
+`python -W default::DeprecationWarning script.py`. To show or hide one category, filter
+it in the script:
+
+```python
+import warnings
+
+import synnax as sy
+
+warnings.simplefilter("default", DeprecationWarning)
+warnings.filterwarnings("ignore", category=sy.PostQuantumTLSWarning)
+```
+
+It reports clock skew and a Core version that does not match the client with the
+`logging` module, on the `synnax.connection` logger. A streamer that misses changes logs
+on the `synnax.framer.streamer` logger. When you do not configure logging, Python prints
+these warnings to stderr. To silence them, or to send them to your own handler:
+
+```python
+import logging
+
+logging.getLogger("synnax.connection").setLevel(logging.ERROR)
+logging.getLogger("synnax.framer.streamer").addHandler(logging.FileHandler("sy.log"))
+```
+
+When the client cannot reach the Core, it raises `sy.Unreachable`. When the Core does
+not answer in time, it raises `sy.Timeout`:
+
+```python
+import synnax as sy
+
+try:
+    client = sy.Synnax(host="core.example.com", port=9090, api_key="...")
+except sy.Unreachable as e:
+    print(f"Check that the Core runs: {e}")
+except sy.Timeout as e:
+    print(f"The Core did not answer: {e}")
+```
 
 <Divider.Divider x />
 

@@ -38,7 +38,7 @@ data_channel = client.channels.create(
 
 # We'll start our write at the current time. This timestamp should be the same as or
 # before the first timestamp we write.
-start = sy.TimeStamp.now()
+start = sy.Timestamp.now()
 
 # We'll end our write 1 minute later
 end = start + sy.TimeSpan.MINUTE

@@ -32,7 +32,7 @@ from synnax.framer.writer import CrudeWriterMode, Writer, WriterMode
 from synnax.telem import (
     CrudeSeries,
     CrudeTimeSpan,
-    CrudeTimeStamp,
+    CrudeTimestamp,
     MultiSeries,
     Reduction,
     StrideReduction,
@@ -97,7 +97,7 @@ class Client:
     @deprecate_positional("authorities")
     def open_writer(
         self,
-        start: CrudeTimeStamp | None = None,
+        start: CrudeTimestamp | None = None,
         channels: channel.Params | None = None,
         *,
         authorities: CrudeAuthority | list[CrudeAuthority] = Authority.ABSOLUTE,
@@ -221,7 +221,7 @@ class Client:
     @overload
     def write(
         self,
-        start: CrudeTimeStamp,
+        start: CrudeTimestamp,
         channels: CrudeFrame[K],
         *,
         strict: bool = False,
@@ -230,7 +230,7 @@ class Client:
     @overload
     def write(
         self,
-        start: CrudeTimeStamp,
+        start: CrudeTimestamp,
         channels: channel.Params,
         series: CrudeSeries | list[CrudeSeries],
         *,
@@ -239,7 +239,7 @@ class Client:
 
     def write(
         self,
-        start: CrudeTimeStamp,
+        start: CrudeTimestamp,
         channels: channel.Params | CrudeFrame[K],
         series: CrudeSeries | list[CrudeSeries] | None = None,
         *,

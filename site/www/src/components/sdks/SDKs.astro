@@ -43,11 +43,11 @@ const pyWrite = `import synnax as sy
 client = sy.Synnax()
 
 with client.open_writer(
-    sy.TimeStamp.now(),
+    sy.Timestamp.now(),
     ["time", "sensor"],
 ) as w:
     w.write({
-        "time": sy.TimeStamp.now(),
+        "time": sy.Timestamp.now(),
         "sensor": 25.3,
     })
     w.commit()`;

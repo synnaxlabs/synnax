@@ -127,7 +127,7 @@ with tsk.run():
     # Open a writer to send commands to the OPC UA server
     # IMPORTANT: Must include each command's index channel along with the command
     with client.open_writer(
-        start=sy.TimeStamp.now(),
+        start=sy.Timestamp.now(),
         channels=[
             opcua_cmd_0_time.key,
             cmd_channel_0.key,
@@ -147,7 +147,7 @@ with tsk.run():
             print(f"{i + 1:<8} {val0:>12.1f} {val1:>12.1f} {val2:>12.1f}")
 
             # Write timestamps to the index channels along with command values
-            now = sy.TimeStamp.now()
+            now = sy.Timestamp.now()
             writer.write(
                 {
                     opcua_cmd_0_time.key: now,

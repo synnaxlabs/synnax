@@ -118,7 +118,7 @@ class _TestConductor:
         try:
             self.range = self.client.ranges.create(
                 name=self.name,
-                time_range=sy.TimeRange(start=sy.TimeStamp.now(), end=sy.TimeStamp.MAX),
+                time_range=sy.TimeRange(start=sy.Timestamp.now(), end=sy.Timestamp.MAX),
             )
         except Exception as e:
             raise RuntimeError("Failed to create range") from e
@@ -648,7 +648,7 @@ def main() -> None:
         # Update conductor range end time
         if conductor.range is not None:
             try:
-                conductor.client.ranges.set_end(conductor.range.key, sy.TimeStamp.now())
+                conductor.client.ranges.set_end(conductor.range.key, sy.Timestamp.now())
             except Exception as e:
                 conductor.log(f"Warning: Failed to finalize conductor range: {e}")
 

@@ -120,7 +120,7 @@ try:
     print("\033[?25l", end="", flush=True)
 
     with tsk.run(), client.open_streamer(["my_bool_0", "my_bool_1"]) as streamer:
-        start_time = sy.TimeStamp.now()
+        start_time = sy.Timestamp.now()
 
         while True:
             frame = streamer.read()
@@ -129,7 +129,7 @@ try:
                 val0 = frame["my_bool_0"][-1]
                 val1 = frame["my_bool_1"][-1]
 
-                elapsed = sy.TimeStamp.now().span(start_time).seconds
+                elapsed = sy.Timestamp.now().span(start_time).seconds
 
                 sample_count += 1
                 # Convert uint8 to True/False for display

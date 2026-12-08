@@ -365,9 +365,8 @@ func (s *Service[R, W]) checkWrite(
 	return s.writeCheck(ctx, snap, cfg, keep)
 }
 
-// checkWriteStart checks cfg as checkWrite does, refuses a target of a message with no
-// fields, which the task cannot start with, and then checks cfg against
-// CheckWriteStart.
+// checkWriteStart checks cfg as checkWrite does, refuses a target with no bindings,
+// which the task cannot start with, and then checks cfg against CheckWriteStart.
 func (s *Service[R, W]) checkWriteStart(
 	ctx context.Context,
 	snap gorp.Snapshot,

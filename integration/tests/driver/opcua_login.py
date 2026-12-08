@@ -118,7 +118,7 @@ class OPCUAGrantLogin(SimulatorCase):
         """The file holds the right password, so a Driver that read it would log in."""
         self.log("Testing: File password the grant does not name")
         other = self.client.secrets.create(
-            name=f"OPC UA login test {sy.TimeStamp.now()}", value="unused"
+            name=f"OPC UA login test {sy.Timestamp.now()}", value="unused"
         )
         try:
             with self._file_password(TLS_AUTH_PASSWORD) as key:
@@ -177,7 +177,7 @@ class OPCUAGrantLogin(SimulatorCase):
         """Logs in with the password in a new secret and the file client certificate
         with key, which the grant names when granted is true."""
         s = self.client.secrets.create(
-            name=f"OPC UA login test {sy.TimeStamp.now()}", value=TLS_AUTH_PASSWORD
+            name=f"OPC UA login test {sy.Timestamp.now()}", value=TLS_AUTH_PASSWORD
         )
         try:
             connection = {
@@ -213,7 +213,7 @@ class OPCUAGrantLogin(SimulatorCase):
 
     def _test_with_password(self, password: str, *, granted: bool) -> sy.task.Status:
         s = self.client.secrets.create(
-            name=f"OPC UA login test {sy.TimeStamp.now()}", value=password
+            name=f"OPC UA login test {sy.Timestamp.now()}", value=password
         )
         try:
             connection = {**self.connection, "password": str(s.key)}

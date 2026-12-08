@@ -20,7 +20,7 @@ from pydantic import BaseModel
 from freighter import UnaryClient
 from freighter.transport import Empty
 from synnax import license as license_
-from x.telem import CrudeTimeSpan, TimeSpan, TimeStamp
+from x.telem import CrudeTimeSpan, TimeSpan, Timestamp
 from x.telem.clock_skew import ClockSkewCalculator
 
 _logger = logging.getLogger(__name__)
@@ -45,7 +45,7 @@ class State:
 class _CheckResponse(BaseModel):
     cluster_key: str = ""
     node_version: str = ""
-    node_time: TimeStamp = TimeStamp(0)
+    node_time: Timestamp = Timestamp(0)
     license: license_.State = "ok"
 
 

@@ -115,11 +115,11 @@ class TestIterator:
         for block in ([0, 1, 2, 3, 4, 5], [10, 11, 12, 13], [15, 16, 17, 18, 19]):
             seconds = np.array(block).astype(np.int64)
             client.write(
-                sy.TimeStamp(block[0] * sy.TimeSpan.SECOND),
+                sy.Timestamp(block[0] * sy.TimeSpan.SECOND),
                 {idx_ch.key: seconds * int(sy.TimeSpan.SECOND), data_ch.key: seconds},
             )
         with client.open_iterator(sy.TimeRange.MAX, data_ch.key) as i:
-            assert i.seek_ge(sy.TimeStamp(16 * sy.TimeSpan.SECOND))
+            assert i.seek_ge(sy.Timestamp(16 * sy.TimeSpan.SECOND))
             assert i.next(4 * sy.TimeSpan.SECOND)
             values = i.value[data_ch.key].to_numpy().tolist()
             assert values == [16, 17, 18, 19]
@@ -133,13 +133,13 @@ class TestIterator:
             values = i.value[data_ch.key].to_numpy().tolist()
             assert values == [5, 10, 11, 12, 13, 15]
 
-            assert i.seek_le(sy.TimeStamp(6 * sy.TimeSpan.SECOND))
+            assert i.seek_le(sy.Timestamp(6 * sy.TimeSpan.SECOND))
             assert i.prev(3 * sy.TimeSpan.SECOND)
             values = i.value[data_ch.key].to_numpy().tolist()
             assert values == [3, 4, 5]
 
-            assert not i.seek_le(sy.TimeStamp(-1))
-            assert not i.seek_ge(sy.TimeStamp(20 * sy.TimeSpan.SECOND))
+            assert not i.seek_le(sy.Timestamp(-1))
+            assert not i.seek_ge(sy.Timestamp(20 * sy.TimeSpan.SECOND))
 
     def def_test_calculated_channel(
         self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
