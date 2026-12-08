@@ -28,9 +28,12 @@
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/lib/lib.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/errors/errors.h"
+#include "driver/ni/daqmx/api.h"
 #include "driver/ni/daqmx/mock.h"
 #include "driver/ni/ni.h"
 #include "driver/ni/resources.h"
@@ -398,14 +401,33 @@ TEST(ScannerTest, testOpensSessionWithoutForcedRefresh) {
     EXPECT_EQ(api->refresh, NISysCfgBoolFalse);
 }
 
-/// @brief it should search every expert except the one that reports only the host.
-TEST(ScannerTest, testSkipsHostExpert) {
+/// @brief it should search only the NI-DAQmx expert.
+TEST(ScannerTest, testSearchesOnlyDaqmxExpert) {
     auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
         {unique_serial(), "NI 9485"},
     });
     CoreScanner s(api);
     ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
-    EXPECT_EQ(api->searched_experts, "daqmx,network");
+    EXPECT_EQ(api->searched_experts, "daqmx");
+}
+
+/// @brief it should fail with the missing NI-DAQmx error, and store no devices, when
+/// the NI-DAQmx expert is not installed.
+TEST(ScannerTest, testFailsWithoutDaqmxExpert) {
+    auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+        {unique_serial(), "NI 9485"},
+    });
+    api->experts = {"nisyscfg", "network"};
+    CoreScanner s(api);
+    const auto [found, err] = s.scanner.scan(common::ScannerContext{});
+    ASSERT_OCCURRED_AS(err, x::lib::LOAD_ERROR);
+    EXPECT_EQ(
+        err.message(),
+        driver::errors::missing_lib(daqmx::LIBRARY_INFO).message()
+    );
+    EXPECT_TRUE(found.empty());
+    EXPECT_TRUE(api->searched_experts.empty());
+    EXPECT_TRUE(s.devices().empty());
 }
 
 /// @brief it should read the link a chassis provides and the link a module connects

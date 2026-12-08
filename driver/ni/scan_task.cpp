@@ -23,10 +23,11 @@
 #include "absl/log/log.h"
 
 #include "x/cpp/defer/defer.h"
-#include "x/cpp/strings/strings.h"
 
 #include "driver/common/scan_task.h"
+#include "driver/errors/errors.h"
 #include "driver/ni/alias.h"
+#include "driver/ni/daqmx/api.h"
 #include "driver/ni/probe.h"
 #include "driver/ni/scan_task.h"
 #include "errors/errors.h"
@@ -49,10 +50,11 @@ const auto SKIP_DEVICE_ERR = x::errors::Error("ni.skip_device", "");
 const std::size_t NO_DEVICES_LOG_MULTIPLIER = 12;
 const std::string MODEL_PREFIX = MAKE + " ";
 const std::regex IGNORED_MODEL("(cRIO|Unknown).*");
-/// @brief the NI System Configuration expert that reports only the host. Its search
-/// reads the controller hardware, which on NI Linux Real-Time delays hardware-timed
+/// @brief the NI System Configuration expert that lists NI-DAQmx devices. Tasks address
+/// a device by its NI-DAQmx name, so no other expert finds a device that a task can
+/// use. On NI Linux Real-Time, the searches of other experts delay hardware-timed
 /// writes.
-const std::string HOST_EXPERT = "nisyscfg";
+const std::string DAQMX_EXPERT = "daqmx";
 
 std::pair<Device, x::errors::Error>
 Scanner::parse_device(NISysCfgResourceHandle resource) {
@@ -180,7 +182,7 @@ Scanner::find(const common::ScannerContext &ctx) {
             this->session,
             NISysCfgFilterModeAll,
             this->filter,
-            this->experts.c_str(),
+            DAQMX_EXPERT.c_str(),
             &handles
         )) {
         // No hardware is a valid result: the stored hardware is then disconnected.
@@ -271,7 +273,6 @@ x::errors::Error Scanner::open() {
         ))
         return err;
     x::defer::defer close_experts([&] { this->syscfg->CloseHandle(expert_handles); });
-    std::vector<std::string> experts;
     char name[NISYSCFG_SIMPLE_STRING_LENGTH];
     char display_name[NISYSCFG_SIMPLE_STRING_LENGTH];
     char version[NISYSCFG_SIMPLE_STRING_LENGTH];
@@ -282,12 +283,13 @@ x::errors::Error Scanner::open() {
                 display_name,
                 version
             )) {
-            if (err.matches(errors::END_OF_ENUM)) break;
+            // NI-DAQmx installs its expert.
+            if (err.matches(errors::END_OF_ENUM))
+                return driver::errors::missing_lib(daqmx::LIBRARY_INFO);
             return err;
         }
-        if (name != HOST_EXPERT) experts.emplace_back(name);
+        if (name == DAQMX_EXPERT) break;
     }
-    this->experts = x::strings::join(experts, ",");
 
     if (const auto err = this->syscfg->CreateFilter(this->session, &this->filter))
         return err;
