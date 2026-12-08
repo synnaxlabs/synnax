@@ -1145,6 +1145,43 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					),
 				)
 				Specify(
+					"Held commit of the samples of two writers that write the data "+
+						"channel alone in turns",
+					func(ctx SpecContext) {
+						Expect(unary.Write(
+							ctx,
+							indexDB,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+						)).To(Succeed())
+						w1 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						w2 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 11 * telem.SecondTS,
+						}))
+						MustSucceed2(w1.WriteUnless(telem.NewSeries([]int64{0}), nil))
+						MustSucceed2(w2.WriteUnless(telem.NewSeries([]int64{1}), nil))
+						MustSucceed2(w1.WriteUnless(telem.NewSeries([]int64{2}), nil))
+						MustSucceed2(w2.WriteUnless(telem.NewSeries([]int64{3}), nil))
+						left, skipped := MustSucceed2(w1.CommitHeldUnless(
+							ctx,
+							12*telem.SecondTS+1,
+							nil,
+							nil,
+						))
+						Expect(left).To(BeFalse())
+						Expect(skipped).To(BeFalse())
+						Expect(w2.Close()).To(Succeed())
+						Expect(w1.Close()).To(Succeed())
+						Expect(MustSucceed(hasDataFor(
+							ctx,
+							dataDB,
+							(13 * telem.SecondTS).Range(13*telem.SecondTS+1),
+						))).To(BeTrue())
+					},
+				)
+				Specify(
 					"Commit end after a control handoff",
 					func(ctx SpecContext) {
 						Expect(unary.Write(

@@ -140,6 +140,10 @@ type sharedWriter struct {
 	// stamped is the session sample count at the last data write that gave a stamp. The
 	// samples past it have a stamp only in the index.
 	stamped int64
+	// first is the first writer that wrote in the session, and shared is true once
+	// another writer wrote in it too.
+	first  *Writer
+	shared bool
 	// sessionStart is the start of the resource's first domain since it last ended one.
 	// Commits that resolve their end from the session sample count anchor on it.
 	sessionStart telem.TimeStamp
@@ -178,7 +182,7 @@ func (w *sharedWriter) endDomain(ctx context.Context) error {
 		return err
 	}
 	w.tracker.reset()
-	w.stamped = 0
+	w.stamped, w.first, w.shared = 0, nil, false
 	w.storeAlignment(a)
 	return nil
 }
@@ -378,6 +382,10 @@ func (w *Writer) write(
 			return err
 		}
 		dw.highWaterMark = mark
+		if dw.first == nil {
+			dw.first = w
+		}
+		dw.shared = dw.shared || dw.first != w
 		if last != 0 {
 			dw.stamped = dw.tracker.count(dw.Writer)
 		}
@@ -591,12 +599,15 @@ func (w *Writer) commitTo(
 	}
 	// Another holder of the claim may have written samples through a later stamp.
 	end = max(end, dw.highWaterMark+1)
-	if n := dw.tracker.count(dw.Writer); !w.Channel.IsIndex && n > dw.stamped {
-		last, err := w.lastStamp(ctx, dw, n)
-		if err != nil {
-			return 0, err
+	// A sample that another writer of the session wrote with no stamp may lie past end.
+	if !w.Channel.IsIndex && dw.shared {
+		if n := dw.tracker.count(dw.Writer); n > dw.stamped {
+			last, err := w.lastStamp(ctx, dw, n)
+			if err != nil {
+				return 0, err
+			}
+			end = max(end, last+1)
 		}
-		end = max(end, last+1)
 	}
 	if *w.cfg.Bounded {
 		if err := w.claim.Reach(end); err != nil {
