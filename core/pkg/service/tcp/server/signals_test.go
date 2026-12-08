@@ -10,12 +10,14 @@
 package server_test
 
 import (
+	"encoding/json/v2"
 	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -161,10 +163,17 @@ var _ = Describe("Signals", Ordered, func() {
 				} `json:"set"`
 			} `json:"actions"`
 		}
-		frames := []scopedFrame{
-			svctestutil.ReceiveJSON[scopedFrame](acts),
-			svctestutil.ReceiveJSON[scopedFrame](acts),
-		}
+		var frames []scopedFrame
+		Eventually(func(g Gomega) {
+			var res framer.StreamerResponse
+			g.Expect(acts.Outlet()).To(Receive(&res))
+			for sample := range res.Frame.SeriesAt(0).Samples() {
+				var f scopedFrame
+				g.Expect(json.Unmarshal(sample, &f)).To(Succeed())
+				frames = append(frames, f)
+			}
+			g.Expect(len(frames)).To(BeNumerically(">=", 2))
+		}, 5*time.Second).Should(Succeed())
 		Expect(frames).To(ContainElement(SatisfyAll(
 			HaveField("Key", d.Key),
 			HaveField("DispatchKey", ""),
