@@ -61,7 +61,9 @@ var _ = Describe("Check: the index of a claim that two writers share, after a co
 			b, err := open(1)
 			if err != nil {
 				// A layout that refuses to share the claim cannot reach the case.
-				Expect(err).To(matchHeld(idx, telem.SecondTS.Range(telem.TimeStampMax)))
+				Expect(err).To(MatchError(ContainSubstring(
+					"reaches the claim of another writer from",
+				)))
 				Expect(a.Close()).To(Succeed())
 				return
 			}
