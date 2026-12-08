@@ -231,11 +231,12 @@ func (t *heardTopic) infer() { t.Shapes = t.inferrer.Shapes() }
 type heard struct {
 	topics    []*heardTopic
 	truncated bool
-	duration  time.Duration
+	// listened is how long the browse listened for.
+	listened time.Duration
 }
 
 // hear listens to the filter of args for its duration, and keeps what the answer shows
-// of the last message of each topic.
+// of the last message of each topic. It ends early once the answer is full.
 func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 	if args.Filter == "" {
 		args.Filter = defaultBrowseFilter
@@ -246,14 +247,31 @@ func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 	args.Limit = min(args.Limit, maxBrowseLimit)
 	var (
 		mu  sync.Mutex
-		res = heard{duration: browseDuration(args.Duration)}
+		res heard
 		by  = make(map[string]*heardTopic)
+		// changed is true when a message changed the answer since the last check.
+		changed bool
 	)
-	if err := s.listen(
+	full := func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if !changed {
+			return false
+		}
+		changed = false
+		topics := make([]browsedTopic, 0, len(by))
+		for _, t := range by {
+			t.infer()
+			topics = append(topics, t.browsedTopic)
+		}
+		_, cut, err := driver.Fit(browseResult{}, [][]browsedTopic{topics})
+		return err == nil && cut
+	}
+	listened, err := s.listen(
 		ctx,
 		args.Device,
 		[]string{args.Filter},
-		res.duration,
+		browseDuration(args.Duration),
 		func(m paho.Message) bool {
 			mu.Lock()
 			defer mu.Unlock()
@@ -261,7 +279,7 @@ func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 			if !seen {
 				if len(by) >= args.Limit {
 					res.truncated = true
-					return false
+					return true
 				}
 				t = &heardTopic{Topic: m.Topic(), inferrer: xjson.NewInferrer()}
 				by[m.Topic()] = t
@@ -285,13 +303,17 @@ func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 			if t.Format != payload.FormatBinary {
 				t.Payload = driver.CutText(p, browsePayloadLimit)
 			}
+			changed = true
 			return false
 		},
-	); err != nil {
+		full,
+	)
+	if err != nil {
 		return heard{}, err
 	}
 	mu.Lock()
 	defer mu.Unlock()
+	res.listened = listened
 	for _, t := range by {
 		res.topics = append(res.topics, t)
 	}
@@ -380,7 +402,9 @@ func (s *scanner) sample(ctx context.Context, args sampleArgs) (sampleResult, er
 		literal: literal,
 		topics:  len(args.Topics),
 	}
-	if err := s.listen(ctx, args.Device, args.Topics, duration, h.hear); err != nil {
+	if _, err := s.listen(
+		ctx, args.Device, args.Topics, duration, h.hear, nil,
+	); err != nil {
 		return sampleResult{}, err
 	}
 	h.mu.Lock()
@@ -495,17 +519,20 @@ func newSampleResult(by map[string][]heardMessage) (sampleResult, [][]sampledMes
 }
 
 // listen subscribes a client of its own to filters on the broker device key, and passes
-// each message to handle until duration passes, ctx ends, or handle returns true.
+// each message to handle until duration passes, ctx ends, handle returns true, or full
+// returns true. A nil full is never true. listen checks full each fullCheckInterval. It
+// returns how long it listened, from the subscription to its end.
 func (s *scanner) listen(
 	ctx context.Context,
 	key device.Key,
 	filters []string,
 	duration time.Duration,
 	handle func(paho.Message) (stop bool),
-) error {
+	full func() bool,
+) (time.Duration, error) {
 	_, cfg, err := s.browseConfig(ctx, key)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	var (
 		stopped = make(chan struct{})
@@ -519,7 +546,7 @@ func (s *scanner) listen(
 	})
 	client, disconnect, err := connect(ctx, s.ins, cfg, opts)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer disconnect()
 	subs := make(map[string]byte, len(filters))
@@ -527,15 +554,25 @@ func (s *scanner) listen(
 		subs[f] = 0
 	}
 	if err = waitSubscribe(ctx, client.SubscribeMultiple(subs, nil)); err != nil {
-		return err
+		return 0, err
 	}
+	start := time.Now()
 	timer := time.NewTimer(duration)
 	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-	case <-stopped:
+	ticker := time.NewTicker(fullCheckInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		case <-timer.C:
+			return time.Since(start), nil
+		case <-stopped:
+			return time.Since(start), nil
+		case <-ticker.C:
+			if full != nil && full() {
+				return time.Since(start), nil
+			}
+		}
 	}
-	return nil
 }

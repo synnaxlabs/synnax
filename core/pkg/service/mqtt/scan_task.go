@@ -45,6 +45,8 @@ const (
 	maxBrowseLimit        = 5000
 	// browsePayloadLimit is the longest payload sample, in bytes, of a browsed topic.
 	browsePayloadLimit = 256
+	// fullCheckInterval is how often a browse checks whether its answer is full.
+	fullCheckInterval = 100 * time.Millisecond
 )
 
 var errReconnecting = errors.New("the connection is down and tries again on its own")
@@ -172,8 +174,9 @@ func (s *scanner) browse(ctx context.Context, args browseArgs) (browseResult, er
 		return browseResult{}, err
 	}
 	topics := make([]browsedTopic, len(heard.topics))
+	listened := max(heard.listened, time.Millisecond).Seconds()
 	for i, t := range heard.topics {
-		t.Rate = float64(t.Count-t.retained) / heard.duration.Seconds()
+		t.Rate = float64(t.Count-t.retained) / listened
 		t.infer()
 		topics[i] = t.browsedTopic
 	}
