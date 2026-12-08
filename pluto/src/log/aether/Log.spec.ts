@@ -95,6 +95,15 @@ const setup = (
   };
 };
 
+// Mounts a Log of 100 entries and starts a scrollback at wheel position 100.
+const setupScrolledBack = () => {
+  const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
+  const mounted = setup(entries);
+  mounted.updateState({ wheelPos: 0, scrolling: false, empty: true });
+  mounted.updateState({ wheelPos: 100, scrolling: true, empty: false });
+  return { ...mounted, entries };
+};
+
 describe("log/aether/Log", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -268,24 +277,7 @@ describe("log/aether/Log", () => {
     });
 
     it("should enter scrollback when scrolling transitions from false to true", () => {
-      const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
-      const { leaf, updateState } = setup(entries);
-
-      updateState({
-        region: REGION_500,
-        wheelPos: 0,
-        scrolling: false,
-        empty: true,
-        visible: true,
-      });
-
-      updateState({
-        region: REGION_500,
-        wheelPos: 100,
-        scrolling: true,
-        empty: false,
-        visible: true,
-      });
+      const { entries, leaf } = setupScrolledBack();
 
       expect(leaf.scrollState.offset).toBe(entries.length);
       expect(leaf.scrollState.tail).toBe(0);
@@ -648,24 +640,7 @@ describe("log/aether/Log", () => {
 
   describe("scrollback with continued scrolling", () => {
     it("should adjust offset based on wheel position delta", () => {
-      const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
-      const { leaf, updateState } = setup(entries);
-
-      updateState({
-        region: REGION_500,
-        wheelPos: 0,
-        scrolling: false,
-        empty: true,
-        visible: true,
-      });
-
-      updateState({
-        region: REGION_500,
-        wheelPos: 100,
-        scrolling: true,
-        empty: false,
-        visible: true,
-      });
+      const { entries, leaf, updateState } = setupScrolledBack();
 
       const initialOffset = leaf.scrollState.offset;
       expect(initialOffset).toBe(entries.length);
@@ -683,24 +658,7 @@ describe("log/aether/Log", () => {
     });
 
     it("should exit scrollback when offset reaches entry count", () => {
-      const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
-      const { leaf, updateState } = setup(entries);
-
-      updateState({
-        region: REGION_500,
-        wheelPos: 0,
-        scrolling: false,
-        empty: true,
-        visible: true,
-      });
-
-      updateState({
-        region: REGION_500,
-        wheelPos: 100,
-        scrolling: true,
-        empty: false,
-        visible: true,
-      });
+      const { leaf, updateState } = setupScrolledBack();
 
       updateState({
         region: REGION_500,
@@ -1235,24 +1193,7 @@ describe("log/aether/Log", () => {
     });
 
     it("should render the correct slice when scrolled back", () => {
-      const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
-      const { leaf, updateState } = setup(entries);
-
-      updateState({
-        region: REGION_500,
-        wheelPos: 0,
-        scrolling: false,
-        empty: true,
-        visible: true,
-      });
-
-      updateState({
-        region: REGION_500,
-        wheelPos: 100,
-        scrolling: true,
-        empty: false,
-        visible: true,
-      });
+      const { entries, leaf } = setupScrolledBack();
 
       const result = leaf.render();
       expect(result).toBeTypeOf("function");

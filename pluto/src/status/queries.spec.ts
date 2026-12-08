@@ -212,6 +212,19 @@ describe("Status queries", () => {
   });
 
   describe("useForm", () => {
+    /** Renders the status form next to a retrieve of the same key, once both load. */
+    const renderFormAndRetrieve = async (key: string) => {
+      const { result } = await renderHookSuspended(
+        () => ({
+          form: Status.useForm({ query: { key } }),
+          retrieve: Status.use({ key }),
+        }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.form.variant).toEqual("success"));
+      return result;
+    };
+
     it("should initialize with default values for new status", async () => {
       const { result } = renderHook(() => Status.useForm({ query: null }), { wrapper });
       await waitFor(() => expect(result.current.variant).toEqual("success"));
@@ -278,16 +291,7 @@ describe("Status queries", () => {
         message: "Original",
         time: TimeStamp.now(),
       });
-      const { result } = await renderHookSuspended(
-        () => ({
-          form: Status.useForm({ query: { key } }),
-          retrieve: Status.use({ key }),
-        }),
-        {
-          wrapper,
-        },
-      );
-      await waitFor(() => expect(result.current.form.variant).toEqual("success"));
+      const result = await renderFormAndRetrieve(key);
       act(() => {
         result.current.form.form.set(path.name, "Updated Name");
         result.current.form.form.set(path.variant, "success");
@@ -626,16 +630,7 @@ describe("Status queries", () => {
         message: "Original",
         time: TimeStamp.now(),
       });
-      const { result } = await renderHookSuspended(
-        () => ({
-          form: Status.useForm({ query: { key } }),
-          retrieve: Status.use({ key }),
-        }),
-        {
-          wrapper,
-        },
-      );
-      await waitFor(() => expect(result.current.form.variant).toEqual("success"));
+      const result = await renderFormAndRetrieve(key);
       act(() => {
         result.current.form.form.set(path.name, "Updated");
         result.current.form.form.set(path.message, "Updated message");
@@ -700,83 +695,40 @@ describe("Status queries", () => {
   });
 
   describe("keyed multi-retrieve", () => {
+    const setTwo = async (prefix: string) =>
+      await Promise.all(
+        (["info", "success"] as const).map(
+          async (variant, i) =>
+            await client.statuses.set({
+              name: `${prefix} ${i + 1}`,
+              key: `${prefix}-${id.create()}`,
+              variant,
+              message: `${prefix} ${i + 1}`,
+              time: TimeStamp.now(),
+            }),
+        ),
+      );
+
+    const expectRetrievesBoth = async (keys: string[]) => {
+      const statuses = await client.statuses.retrieve({ key: keys });
+      expect(statuses.map((s) => s.key).toSorted()).toEqual(keys.toSorted());
+    };
+
     it("should retrieve multiple statuses from the server when none are cached", async () => {
-      const status1 = await client.statuses.set({
-        name: "Retrieve Multiple Direct 1",
-        key: `retrieve-multiple-direct-${id.create()}`,
-        variant: "info",
-        message: "First status",
-        time: TimeStamp.now(),
-      });
-      const status2 = await client.statuses.set({
-        name: "Retrieve Multiple Direct 2",
-        key: `retrieve-multiple-direct-${id.create()}`,
-        variant: "success",
-        message: "Second status",
-        time: TimeStamp.now(),
-      });
-
-      const statuses = await client.statuses.retrieve({
-        key: [status1.key, status2.key],
-      });
-
-      expect(statuses).toHaveLength(2);
-      expect(statuses.map((s) => s.key)).toContain(status1.key);
-      expect(statuses.map((s) => s.key)).toContain(status2.key);
+      const statuses = await setTwo("retrieve-multiple-direct");
+      await expectRetrievesBoth(statuses.map((s) => s.key));
     });
 
     it("should use cached statuses and only fetch missing ones", async () => {
-      const status1 = await client.statuses.set({
-        name: "Cached Status",
-        key: `cached-status-${id.create()}`,
-        variant: "info",
-        message: "Cached",
-        time: TimeStamp.now(),
-      });
-      const status2 = await client.statuses.set({
-        name: "Uncached Status",
-        key: `uncached-status-${id.create()}`,
-        variant: "success",
-        message: "Uncached",
-        time: TimeStamp.now(),
-      });
-
-      await client.statuses.retrieve(status1.key);
-
-      const statuses = await client.statuses.retrieve({
-        key: [status1.key, status2.key],
-      });
-
-      expect(statuses).toHaveLength(2);
-      expect(statuses.map((s) => s.key)).toContain(status1.key);
-      expect(statuses.map((s) => s.key)).toContain(status2.key);
+      const [cached, uncached] = await setTwo("partly-cached");
+      await client.statuses.retrieve(cached.key);
+      await expectRetrievesBoth([cached.key, uncached.key]);
     });
 
     it("should return all cached statuses when all are cached", async () => {
-      const status1 = await client.statuses.set({
-        name: "All Cached 1",
-        key: `all-cached-${id.create()}`,
-        variant: "info",
-        message: "All cached 1",
-        time: TimeStamp.now(),
-      });
-      const status2 = await client.statuses.set({
-        name: "All Cached 2",
-        key: `all-cached-${id.create()}`,
-        variant: "success",
-        message: "All cached 2",
-        time: TimeStamp.now(),
-      });
-
-      await client.statuses.retrieve({ key: [status1.key, status2.key] });
-
-      const statuses = await client.statuses.retrieve({
-        key: [status1.key, status2.key],
-      });
-
-      expect(statuses).toHaveLength(2);
-      expect(statuses.map((s) => s.key)).toContain(status1.key);
-      expect(statuses.map((s) => s.key)).toContain(status2.key);
+      const keys = (await setTwo("all-cached")).map((s) => s.key);
+      await client.statuses.retrieve({ key: keys });
+      await expectRetrievesBoth(keys);
     });
   });
 });
