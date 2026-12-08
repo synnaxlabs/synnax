@@ -1361,6 +1361,28 @@ describe("State", () => {
       expect(form.get(basic.email).status.variant).toBe("success");
     });
 
+    it("should keep the errors of other paths", () => {
+      const { form } = createBasic({ ...initialValues, name: "", email: "invalid" });
+      expect(form.validate()).toBe(false);
+      expect(form.validate(basic.name)).toBe(false);
+      expect(form.get(basic.email).status.message).toBe("Invalid email format");
+    });
+
+    it("should keep the error of a touched field when validating another", () => {
+      const { form } = createBasic();
+      form.set(basic.name, "");
+      expect(form.validate(basic.age)).toBe(true);
+      expect(form.get(basic.name).status.message).toBe("Name is required");
+    });
+
+    it("should clear the error of another path whose issue is gone", () => {
+      const { form } = createBasic({ ...initialValues, email: "invalid" });
+      expect(form.validate()).toBe(false);
+      form.set(basic.email, "jane@example.com", { markTouched: false });
+      expect(form.validate(basic.name)).toBe(true);
+      expect(form.get(basic.email).status.variant).toBe("success");
+    });
+
     it("should handle array paths correctly", () => {
       const arraySchema = z.object({
         ...basicSchema.shape,
