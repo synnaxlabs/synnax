@@ -49,8 +49,8 @@ type (
 		*emptypb.Empty,
 	]
 	rotateServer = grpc.UnaryServer[
-		struct{},
-		*emptypb.Empty,
+		apikey.RotateRequest,
+		*grpcauth.APIKeyRotateRequest,
 		apikey.CreateResponse,
 		*grpcauth.APIKeyCreateResponse,
 	]
