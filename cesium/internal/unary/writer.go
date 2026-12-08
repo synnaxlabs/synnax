@@ -489,7 +489,8 @@ func (w *Writer) CommitHeldUnless(
 // them. It checks whether to leave the commit before it calls skip, so another holder's
 // stored stamps let the data of a group commit while skip holds its index. It calls
 // then after a commit or a leave, never after a skip, and returns the error of then as
-// it is.
+// it is. then can lock the claims of other channels, so code that holds one of those
+// claims must not wait for this one.
 func (w *Writer) CommitIndexHeldUnless(
 	ctx context.Context,
 	end telem.TimeStamp,
@@ -530,7 +531,7 @@ func (w *Writer) commitWithEnd(
 	leaveHeld bool,
 ) (telem.TimeStamp, bool, bool, error) {
 	skipped, left := false, false
-	err := w.claim.Use(func(dw *sharedWriter) (err error) {
+	err := w.claim.Use(func(dw *sharedWriter) error {
 		if skip != nil && skip(w.Channel.Key) {
 			skipped = true
 			return nil
@@ -539,6 +540,7 @@ func (w *Writer) commitWithEnd(
 			left = true
 			return nil
 		}
+		var err error
 		end, err = w.commitTo(ctx, dw, end, g)
 		return err
 	})

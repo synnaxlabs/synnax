@@ -1968,7 +1968,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								nil,
 								nil,
 								func() error { return thenErr },
-							)).Error().To(MatchError(thenErr))
+							)).Error().To(MatchError(thenErr.Error()))
 							Expect(w.Close()).To(Succeed())
 							Expect(MustSucceed(hasDataFor(
 								ctx,
