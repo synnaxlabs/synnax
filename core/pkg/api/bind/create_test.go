@@ -11,8 +11,8 @@ package bind_test
 
 import (
 	"context"
+	"uuid"
 
-	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -79,7 +79,7 @@ var _ = Describe("Create", func() {
 		grant(ctx, u, access.ActionCreate, allLabel)
 		grant(ctx, u, access.ActionRetrieve, allLabel)
 		creates, block, started, fail = 0, nil, nil, nil
-		key = `"` + uuid.NewString() + `"`
+		key = `"` + uuid.New().String() + `"`
 		network = fmock.NewNetwork[createLabels, createdLabels]()
 		server = network.UnaryServer("")
 		client = network.UnaryClient()
@@ -168,7 +168,7 @@ var _ = Describe("Create", func() {
 			DispatchKey: "first",
 		}
 		first := MustSucceed(client.Send(ctx, server.Address(), req))
-		req.Labels[0].Key = uuid.Nil
+		req.Labels[0].Key = uuid.Nil()
 		req.DispatchKey = "second"
 		second := MustSucceed(client.Send(ctx, server.Address(), req))
 		Expect(second.Labels).To(Equal(first.Labels))
