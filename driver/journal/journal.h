@@ -116,8 +116,9 @@ struct WriterConfig {
     /// record of a file, so a lower value lets a reader find more damage.
     std::uint32_t max_payload = DEFAULT_MAX_PAYLOAD;
     /// @brief the bytes of records that the writer keeps in memory before it writes
-    /// them to the file in one call. A sync and a close write them first. 0 writes each
-    /// record at once.
+    /// them to the file in one call. A sync and a close write them first. When that
+    /// write fails, the writer drops them, and pos() moves back to before them. 0
+    /// writes each record at once.
     std::size_t buffer_bytes = 0;
     /// @brief the monotonic clock that times syncs.
     x::telem::NowFunc now = [] {
@@ -210,6 +211,10 @@ public:
 
     /// @returns the byte position after the last record written.
     [[nodiscard]] std::uint64_t pos() const;
+
+    /// @returns the bytes of the records that the writer keeps in memory and has not
+    /// written to the file.
+    [[nodiscard]] std::size_t buffered() const;
 
     /// @returns the byte position after the last record on the disk. A power loss keeps
     /// the records before it. Read a file that a writer appends to only up to it.
