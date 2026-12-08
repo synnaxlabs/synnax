@@ -223,7 +223,9 @@ describe("User", () => {
       const renamed = delayed.users.rename(key, "renamed-during-create");
       await created;
       await renamed;
-      const stored = await client.users.retrieve(key);
+      // A client with no cache reads what the Core stored. The shared client can still
+      // hold the create from its stream, before the echo of the rename arrives.
+      const stored = await createTestClient().users.retrieve(key);
       expect(stored.name).toBe("renamed-during-create");
     });
     test("Successful", async () => {

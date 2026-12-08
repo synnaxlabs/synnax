@@ -128,7 +128,9 @@ describe("LabJack device", async () => {
       const renamed = delayed.labjack.devices.dispatch(key, rename("During"));
       await created;
       await renamed;
-      const retrieved = await client.labjack.devices.retrieve({ key });
+      // A client with no cache reads what the Core stored. The shared client can still
+      // hold the create from its stream, before the echo of the dispatch arrives.
+      const retrieved = await createTestClient().labjack.devices.retrieve({ key });
       expect(retrieved.name).toBe("During");
     });
 
