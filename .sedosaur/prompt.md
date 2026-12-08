@@ -27,9 +27,7 @@ Do not report:
 - A narrow bug, except as "How likely it is" allows.
 - A claim that rests only on a document outside the repository that you cannot read,
   such as a standard, a regulation, a spec, vendor docs, or release notes. Your memory
-  of such a document can be out of date, and no one can show you the current text. When
-  a change depends on such a claim, you may name it in `summary` for the author to
-  check.
+  of such a document can be out of date, and no one can show you the current text.
 
 ## How to review
 
