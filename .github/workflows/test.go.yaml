@@ -107,11 +107,11 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
-      GOFLAGS: -p=4 -gcflags=all=-dwarf=false
+      GOFLAGS: -gcflags=all=-dwarf=false
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-latest, ubuntu-build-bot]
+        runner: [ubuntu-build-bot]
         goos:
           ${{ fromJSON((inputs.windows || inputs.macos) && '["linux", "windows",
           "darwin"]' || '["linux"]') }}
@@ -162,6 +162,14 @@ jobs:
       - name: Free disk space on the bot
         if: matrix.runner != 'ubuntu-latest'
         run: |
+          if ! swapon --show | grep -q zram0; then
+            sudo modprobe zram
+            sudo zramctl /dev/zram0 --algorithm zstd --size 12G
+            sudo mkswap /dev/zram0
+            sudo swapon -p 100 /dev/zram0
+            sudo sysctl -w vm.swappiness=180
+          fi
+          swapon --show
           integration/scripts/clean_build_caches.sh 25
           du -sh ~/.cache/go-build ~/.cache/golangci-lint || true
           sudo dmesg | grep -iE "out of memory|killed process" | tail -5 || true
