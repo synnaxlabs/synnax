@@ -8,9 +8,11 @@
 // included in the file licenses/APL.txt.
 
 #include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <thread>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -156,6 +158,9 @@ TEST_F(DrainerTest, WaitsForALiveWriterThatHoldsTheChannels) {
     const std::vector times{start, start + x::telem::SECOND};
     this->write_segment(times);
     const auto drainer = this->drainer();
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    ASSERT_EQ(this->spool->segments().size(), 1);
+    ASSERT_EQ(drainer->lost().frames, 0);
     ASSERT_NIL(holder.close());
     ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
     ASSERT_EQ(drainer->lost().frames, 0);
@@ -215,6 +220,51 @@ TEST_F(DrainerTest, SetsAsideABadSegment) {
     ASSERT_EVENTUALLY_EQ(reported->load(), 1);
     ASSERT_EQ(this->spool->bad_segments().size(), 1);
     ASSERT_TRUE(this->spool->segments().empty());
+}
+
+/// @brief it should drop and count a frame with no timestamp, since the Core cannot
+/// place it.
+TEST_F(DrainerTest, CountsAFrameWithNoTimestamp) {
+    {
+        const auto writer = ASSERT_NIL_P(
+            this->spool->open_writer(this->header(this->cluster))
+        );
+        x::telem::Frame fr;
+        fr.emplace(this->data.key, x::telem::Series(1.5f));
+        ASSERT_NIL(writer->write(fr));
+        ASSERT_NIL(writer->close());
+    }
+    const auto drainer = this->drainer();
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 1);
+}
+
+/// @brief it should deliver the good frames of a segment before it sets aside the
+/// damage after them.
+TEST_F(DrainerTest, DeliversTheFramesBeforeTheDamage) {
+    const auto start = x::telem::TimeStamp::now() - x::telem::HOUR;
+    const std::vector times{
+        start,
+        start + x::telem::SECOND,
+        start + 2 * x::telem::SECOND
+    };
+    this->write_segment(times);
+    const auto key = this->spool->segments().at(0);
+    {
+        std::fstream file(
+            this->dir / (std::to_string(key) + ".seg"),
+            std::ios::in | std::ios::out | std::ios::binary
+        );
+        file.seekp(-20, std::ios::end);
+        file.put('\xff');
+    }
+    const auto drainer = this->drainer();
+    ASSERT_EVENTUALLY_EQ(this->spool->bad_segments().size(), 1);
+    ASSERT_TRUE(this->spool->segments().empty());
+    // The first frame reached the Core, so it drops as an overlap when it comes again.
+    this->write_segment({start});
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 1);
 }
 
 /// @brief it should resume a drain that a Core outage cuts, and store every frame of

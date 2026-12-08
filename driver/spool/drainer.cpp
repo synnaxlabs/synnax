@@ -15,6 +15,7 @@
 
 #include "absl/log/log.h"
 
+#include "client/cpp/auth/auth.h"
 #include "client/cpp/errors/errors.h"
 #include "x/cpp/thread/thread.h"
 
@@ -30,11 +31,12 @@ std::uint64_t byte_size(const x::telem::Frame &fr) {
 }
 
 /// @returns false when the Core refuses the frames for good, so the drainer drops
-/// them. A refusal for control that an old live writer still holds, and every error
-/// that is not a refusal, sends the frames again later.
+/// them. A refusal for control that an old live writer still holds, a login or access
+/// refusal that an operator can fix, and every error that is not a refusal, send the
+/// frames again later.
 bool retries(const x::errors::Error &err) {
     return synnax::errors::classify(err) != synnax::errors::Kind::REJECTED ||
-           err.matches(x::errors::UNAUTHORIZED);
+           err.matches(x::errors::UNAUTHORIZED) || err.matches(synnax::auth::ERR);
 }
 }
 
