@@ -10,7 +10,7 @@
 import "@synnaxlabs/lyra/dist/base.css";
 
 import { SyntheticCore } from "@synnaxlabs/client/testutil/core";
-import { box } from "@synnaxlabs/x";
+import { box, sleep } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -18,14 +18,8 @@ import { Pluto } from "@/pluto";
 import { Canvas } from "@/vis/canvas";
 
 import { Case } from "./Case";
-import {
-  type Bench,
-  CANVAS,
-  CHANNEL,
-  coreProps,
-  parseCase,
-  type RendererInfo,
-} from "./protocol";
+import { parseCase } from "./cases";
+import { type Bench, CANVAS, CHANNEL, coreProps, type RendererInfo } from "./protocol";
 import baseWorkerURL from "./worker?worker&url";
 
 declare global {
@@ -52,11 +46,11 @@ new BroadcastChannel(CHANNEL).onmessage = (e: MessageEvent<RendererInfo>) => {
   bench.renderer = e.data;
 };
 
-const post = Worker.prototype.postMessage;
+const post = Reflect.get(Worker.prototype, "postMessage");
 Object.defineProperty(Worker.prototype, "postMessage", {
-  value: function (this: Worker, ...args: unknown[]) {
+  value(this: Worker, ...args: unknown[]): void {
     bench.messages++;
-    return Reflect.apply(post, this, args);
+    Reflect.apply(post, this, args);
   },
 });
 
@@ -67,7 +61,9 @@ addEventListener(
 );
 
 const workerURL = new URL(baseWorkerURL, location.href);
-new URLSearchParams(location.search).forEach((v, k) => workerURL.searchParams.set(k, v));
+new URLSearchParams(location.search).forEach((v, k) =>
+  workerURL.searchParams.set(k, v),
+);
 
 const CANVAS_STYLE = { width: box.width(CANVAS), height: box.height(CANVAS) };
 const POLL_MS = 20;
@@ -83,7 +79,7 @@ const Page = (): ReactElement => {
       while (!stopped) {
         const report = await ref.current?.renderStats({ enabled: true });
         if (report != null) return setReady(true);
-        await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+        await sleep.sleep(POLL_MS);
       }
     };
     enable().catch(console.error);

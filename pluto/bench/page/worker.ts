@@ -17,14 +17,8 @@ import { LogFactory } from "@/log/aether";
 import { pluto } from "@/pluto/aether";
 import { telem } from "@/telem/aether";
 
-import {
-  CHANNEL,
-  coreProps,
-  isLive,
-  parseCase,
-  type RendererInfo,
-  TICK,
-} from "./protocol";
+import { isLive, parseCase } from "./cases";
+import { CHANNEL, coreProps, type RendererInfo, TICK } from "./protocol";
 
 const readRenderer = (): RendererInfo => {
   const info: RendererInfo = {

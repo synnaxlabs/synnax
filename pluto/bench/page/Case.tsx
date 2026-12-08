@@ -18,9 +18,9 @@ import { telem } from "@/telem/aether";
 import { diagram } from "@/vis/diagram/aether";
 import { Value } from "@/vis/value";
 
+import type { Case as CaseSpec } from "./cases";
 import {
   CANVAS,
-  type Case as CaseSpec,
   LIVE_SPAN,
   TABLE_COLUMNS,
   TABLE_ROWS,
@@ -93,7 +93,12 @@ const cellBox = ({ count, columns }: Grid, i: number): box.Box => {
   const rows = Math.ceil(count / columns);
   const width = box.width(CANVAS) / columns;
   const height = box.height(CANVAS) / rows;
-  return box.construct((i % columns) * width, Math.floor(i / columns) * height, width, height);
+  return box.construct(
+    (i % columns) * width,
+    Math.floor(i / columns) * height,
+    width,
+    height,
+  );
 };
 
 // A schematic of values in which only the first changes: the rest show fixed text.

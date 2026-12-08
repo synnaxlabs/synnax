@@ -12,9 +12,11 @@ import { box, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
 import type { render } from "@/vis/render";
 
-// The page and the worker read the case from the page's query, and the driver reads the
-// page through the Bench object on the window. Both arms of a comparison load this file
-// from the head, so it may use only APIs that every compared build has.
+import { type Case, isLive } from "./cases";
+
+// The page and the worker share these values, and the driver reads the page through
+// the Bench object on the window. Both arms of a comparison load this file from the
+// head, so it may use only APIs that every compared build has.
 
 export const START = TimeStamp.seconds(1_750_000_000);
 /** The data of a static plot: a week of samples. */
@@ -36,44 +38,6 @@ export const TABLE_COLUMNS = 5;
 
 /** The name of the channel that the worker sends its renderer on. */
 export const CHANNEL = "pluto-bench";
-
-export const CASE_NAMES = ["static", "live", "hover", "pan", "values", "table"] as const;
-export type CaseName = (typeof CASE_NAMES)[number];
-
-/** The cases that draw a plot, at each count of lines. */
-export const PLOT_CASES: CaseName[] = ["static", "live", "hover", "pan"];
-export const LINE_COUNTS = [1, 10, 50];
-
-export interface Case {
-  name: CaseName;
-  /** The number of lines of a plot case. One for other cases. */
-  lines: number;
-}
-
-const isCaseName = (name: string | null): name is CaseName =>
-  CASE_NAMES.some((n) => n === name);
-
-/**
- * @returns the case in a page query, such as "?case=live&lines=10".
- * @throws {Error} if the query names no case.
- */
-export const parseCase = (search: string): Case => {
-  const params = new URLSearchParams(search);
-  const name = params.get("case");
-  if (!isCaseName(name)) throw new Error(`no bench case named ${name}`);
-  return { name, lines: Number(params.get("lines") ?? 1) };
-};
-
-/** @returns the query of the page that runs the case. */
-export const queryOf = ({ name, lines }: Case): string => `?case=${name}&lines=${lines}`;
-
-/** @returns a name of the case for reports. */
-export const caseLabel = ({ name, lines }: Case): string =>
-  PLOT_CASES.includes(name) ? `${name} ${lines} lines` : name;
-
-/** @returns true when the case writes new samples on each tick. */
-export const isLive = ({ name }: Case): boolean =>
-  name === "live" || name === "values" || name === "table";
 
 const channelCount = ({ name, lines }: Case): number => {
   if (name === "values") return 1;

@@ -15,7 +15,7 @@ import { defineConfig } from "vite";
 const pluto = path.resolve(import.meta.dirname, "..");
 
 // Builds the bench page from the Pluto source of this checkout, compiled as the Console
-// compiles it. The driver builds each arm with its own copy of this file.
+// compiles it. The driver copies this file and the page into the base arm's checkout.
 export default defineConfig({
   root: path.resolve(import.meta.dirname, "page"),
   base: "./",
