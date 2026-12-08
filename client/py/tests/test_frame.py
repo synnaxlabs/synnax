@@ -351,6 +351,35 @@ class TestFrameToDF:
         ):
             f.to_df()
 
+    def test_series_past_a_later_overlapping_index_series(self) -> None:
+        """Should take the time of a series from an earlier series of its index when a
+        later one that overlaps it ends first."""
+        f = sy.Frame(
+            [1, 1, 2],
+            [
+                sy.Series(
+                    [10, 20, 30, 40],
+                    data_type=sy.DataType.TIMESTAMP,
+                    alignment=sy.Alignment(0, 0),
+                ),
+                sy.Series(
+                    [30],
+                    data_type=sy.DataType.TIMESTAMP,
+                    alignment=sy.Alignment(0, 2),
+                ),
+                sy.Series(
+                    [4.5],
+                    data_type=sy.DataType.FLOAT64,
+                    alignment=sy.Alignment(0, 3),
+                ),
+            ],
+        )
+        f.names = {1: "time", 2: "dog"}
+        f.indexes = {1: 1, 2: 1}
+        dog = f.to_df()["dog"].dropna()
+        assert dog.index.astype("int64").tolist() == [40]
+        assert dog.tolist() == [4.5]
+
     def test_equal_lengths_at_other_alignments(self) -> None:
         """Should fail when equal length series are at different alignments."""
         stamps = sy.Series(
