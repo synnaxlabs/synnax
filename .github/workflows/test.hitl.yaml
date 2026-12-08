@@ -210,7 +210,7 @@ jobs:
       - name: Check the station's hardware
         id: station
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 8
         shell: powershell
         working-directory: integration
         env:
@@ -219,8 +219,10 @@ jobs:
           uv run python -m tests.hitl.station --server $env:CORE_HOST --port
           $env:CORE_PORT
 
-      # Windows PowerShell drops an empty argument, so -x goes in only with a value.
+      # Windows PowerShell drops an empty argument, so -x goes in only with a value. A
+      # suite with no case left does not run, as tc stops with an error for it.
       - name: Correctness tests
+        if: steps.station.outputs.hitl != 'false'
         timeout-minutes: 45
         shell: powershell
         working-directory: integration
@@ -234,7 +236,9 @@ jobs:
             --port $env:CORE_PORT @skip hitl
 
       - name: Performance tests
-        if: ${{ !cancelled() && steps.core.outcome == 'success' }}
+        if: >-
+          !cancelled() && steps.core.outcome == 'success' &&
+          steps.station.outputs.hitl_perf != 'false'
         timeout-minutes: 25
         shell: powershell
         working-directory: integration

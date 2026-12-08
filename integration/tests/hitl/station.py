@@ -12,18 +12,21 @@
 Run as a module before the hitl suites. It waits until the embedded Driver reports each
 device and each machine accepts a connection, then prints one line for each missing
 piece of hardware. In GitHub Actions, it also writes the lines to the job summary and
-sets the output `exclude` to the cases that need missing hardware, for `tc -x`.
+sets the output `exclude` to the cases that need missing hardware, for `tc -x`, and the
+output of each suite to false when `-x` leaves it no cases.
 """
 
 import argparse
+import json
 import os
 import socket
-import sys
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 
 import synnax as sy
+from framework.target_filter import TargetFilter, split_csv
 from tests.driver.ni_task import retrieve_present_device
 from tests.hitl import ethercat, modbus_relay, ni_cdaq, ni_usb6000
 from tests.hitl.crio_case import CRIO
@@ -38,6 +41,9 @@ _MIN_TIMEOUT = 10 * sy.TimeSpan.SECOND
 """How long the check waits for each piece of hardware after TIMEOUT runs out. NI scans
 every 5 seconds."""
 _SSH_PORT = 22
+SUITES = ("hitl", "hitl_perf")
+"""The suites that need the hardware."""
+_TESTS = Path(__file__).parents[1]
 
 
 @dataclass(frozen=True)
@@ -49,7 +55,8 @@ class Hardware:
     kind: str
     """What the hardware is, such as `NI 9375 in the cDAQ-9185`."""
     cases: tuple[str, ...]
-    """The hitl cases that fail without it."""
+    """The hitl cases, or the classes of a case, that fail without it. `tc -x` matches
+    both."""
     find: Callable[[sy.TimeSpan], object]
     """Returns once the hardware is present. Raises TimeoutError or OSError when the
     hardware is not present within the time span."""
@@ -89,8 +96,9 @@ def _ethercat_bus(client: sy.Synnax, timeout: sy.TimeSpan) -> object:
 def hardware(client: sy.Synnax) -> list[Hardware]:
     """Returns the hardware that the hitl suites need. The cRIO, the CX, and server-2
     count as present when they accept SSH. Their own devices show only once a test
-    starts their Drivers."""
-    return [
+    starts their Drivers. A set `ethercat.FAULT` already skips the EtherCAT cases, so
+    the bus is left out."""
+    station = [
         Hardware(
             name=ni_cdaq.LOCATION,
             kind="NI 9375 in the cDAQ-9185",
@@ -108,7 +116,7 @@ def hardware(client: sy.Synnax) -> list[Hardware]:
         Hardware(
             name=T4_SERIAL,
             kind="LabJack T4",
-            cases=("hitl/labjack", "hitl/labjack_perf", "hitl/server1_arc"),
+            cases=("hitl/labjack", "hitl/labjack_perf", "MixedArcLoop"),
             find=lambda t: retrieve_labjack(client, T4_SERIAL, timeout=t),
         ),
         Hardware(
@@ -162,13 +170,18 @@ def hardware(client: sy.Synnax) -> list[Hardware]:
                 "hitl/server2_labjack",
                 "hitl/server2_arc",
                 "hitl/server2_labjack_perf",
-                "hitl/arc_timing",
-                "hitl/cx_arc",
+                "Server2ArcTimer",
+                "Server2WaitSamples",
+                "CXArcLoopOnServer2",
+                "CXArcLoopMove",
                 "hitl/fan_out",
             ),
             find=_reachable(_address(Server2.host), _SSH_PORT),
         ),
     ]
+    if ethercat.FAULT is not None:
+        return [hw for hw in station if hw.kind != "EtherCAT bus"]
+    return station
 
 
 def find_missing(
@@ -177,14 +190,16 @@ def find_missing(
     timeout: sy.CrudeTimeSpan = TIMEOUT,
 ) -> list[Hardware]:
     """Returns the hardware that is not present within timeout. Hardware checked after
-    the timeout runs out still gets a short wait of its own."""
+    the timeout runs out still gets a short wait of its own. Any error of a check marks
+    only that hardware as missing."""
     deadline = time.monotonic() + sy.TimeSpan.from_seconds(timeout).seconds
     missing: list[Hardware] = []
     for hw in hardware:
         left = sy.TimeSpan.from_seconds(max(deadline - time.monotonic(), 0))
         try:
             hw.find(max(left, _MIN_TIMEOUT))
-        except (TimeoutError, OSError):
+        except Exception as e:
+            print(f"{hw.kind} at {hw.name}: {e!r}")
             missing.append(hw)
     return missing
 
@@ -192,6 +207,18 @@ def find_missing(
 def excluded_cases(missing: Sequence[Hardware]) -> list[str]:
     """Returns each case that needs a piece of missing hardware, once."""
     return list(dict.fromkeys(case for hw in missing for case in hw.cases))
+
+
+def runs(suite: str, exclude: Sequence[str]) -> bool:
+    """Returns whether `tc -x` with exclude leaves the suite a case. With no case, `tc`
+    stops with an error that hides the missing hardware."""
+    selected = TargetFilter(exclude=split_csv(",".join(exclude)))
+    config = json.loads((_TESTS / f"{suite}_tests.json").read_text())
+    return any(
+        not selected.excluded(t["case"])
+        for seq in config["sequences"]
+        for t in seq["tests"]
+    )
 
 
 def _append(path: str | None, text: str) -> None:
@@ -202,14 +229,17 @@ def _append(path: str | None, text: str) -> None:
 
 def report(missing: Sequence[Hardware]) -> None:
     """Prints a line for each piece of missing hardware. In GitHub Actions, also writes
-    the lines to the job summary and sets the outputs `exclude` and `missing`."""
+    the lines to the job summary and sets the outputs `exclude`, `missing`, and one for
+    each suite."""
     for hw in missing:
         print(f"::error title=Missing HITL hardware::{hw.missing_line()}")
     if not missing:
         print("All the hardware of the HITL station is present.")
+    exclude = excluded_cases(missing)
+    suites = "".join(f"{s}={str(runs(s, exclude)).lower()}\n" for s in SUITES)
     _append(
         os.environ.get("GITHUB_OUTPUT"),
-        f"exclude={','.join(excluded_cases(missing))}\nmissing={len(missing)}\n",
+        f"exclude={','.join(exclude)}\nmissing={len(missing)}\n{suites}",
     )
     if missing:
         lines = "".join(f"- {hw.missing_line()}\n" for hw in missing)
@@ -233,7 +263,6 @@ def main(argv: Sequence[str] | None = None) -> None:
         password=args.password,
     )
     report(find_missing(hardware(client)))
-    sys.stdout.flush()
 
 
 if __name__ == "__main__":
