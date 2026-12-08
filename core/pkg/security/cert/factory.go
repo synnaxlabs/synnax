@@ -174,6 +174,9 @@ func (f *Factory) readCAKey() (crypto.Signer, error) {
 	if err != nil {
 		return nil, err
 	}
+	if p == nil {
+		return nil, errors.Newf("CA key %s contains no PEM data", f.cfg.CAKeyPath)
+	}
 	key, err := xpem.ToPrivateKey(p)
 	if err != nil {
 		return nil, err
