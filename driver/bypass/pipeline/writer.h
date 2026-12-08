@@ -89,11 +89,17 @@ public:
         return this->forwarder->set_authority(authorities);
     }
 
-    ~Writer() override { this->states->close_gate(this->cfg.subject, this->id); }
+    // The forwarder closes first, so it spools its queue with the authority of this
+    // writer.
+    ~Writer() override {
+        this->forwarder.reset();
+        this->states->close_gate(this->cfg.subject, this->id);
+    }
 
     [[nodiscard]] x::errors::Error close() override {
+        auto err = this->forwarder->close();
         this->states->close_gate(this->cfg.subject, this->id);
-        return this->forwarder->close();
+        return err;
     }
 };
 

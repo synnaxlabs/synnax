@@ -1463,8 +1463,7 @@ TEST(WriterTest, CountsFramesAsUnspooledBeforeItGetsTheChannels) {
     ASSERT_FALSE(warnings->empty());
     ASSERT_EQ(
         warnings->at(warnings->size() - 1),
-        "Dropped 1 frame because the Driver could not store them on disk for the "
-        "Core."
+        "Dropped 1 frame because the Driver could not keep them for the Core."
     );
 }
 }
