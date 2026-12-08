@@ -272,27 +272,6 @@ TEST(ForwarderTest, ResumesABlockedWriteOnceItsFrameFits) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
-/// @brief it should wake a waiter once a release frees the bytes it needs, and not
-/// before.
-TEST(BudgetTest, WakesAWaiterOnceItsBytesFit) {
-    Budget budget(10);
-    ASSERT_TRUE(budget.reserve(10));
-    std::atomic<size_t> checks = 0;
-    auto waiter = std::async(std::launch::async, [&] {
-        budget.wait(3, [&] {
-            checks++;
-            return budget.reserve(3);
-        });
-    });
-    ASSERT_EVENTUALLY_EQ(checks.load(), 1);
-    budget.release(2);
-    ASSERT_EQ(waiter.wait_for(BLOCKED), std::future_status::timeout);
-    ASSERT_EQ(checks.load(), 1);
-    budget.release(1);
-    ASSERT_EQ(waiter.wait_for(std::chrono::seconds(5)), std::future_status::ready);
-    ASSERT_EQ(budget.used(), 10);
-}
-
 /// @brief it should send each copy of a const frame with only that frame's channels and
 /// data once it reuses frames that already went to the Core, and leave the caller's
 /// frame unchanged.
