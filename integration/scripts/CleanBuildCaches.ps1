@@ -10,9 +10,9 @@
 # Cleans build caches on self-hosted Windows runners to prevent unbounded disk growth.
 # Runs only under disk pressure so the Bazel output tree stays warm and builds stay
 # incremental:
-# - If free space >= MinFreeGB, nothing is cleaned.
-# - Otherwise: `bazel clean` first (largest consumer), then oldest Go/binary files
-#   until MinFreeGB is available.
+# - `bazel clean` runs only when the drive that holds the output base is low.
+# - When C: is low, oldest Go/binary files go until MinFreeGB is available.
+# - The Bazel server always shuts down, so the runner does not kill it at job end.
 #
 # Usage: CleanBuildCaches.ps1 [-MinFreeGB 30]
 
@@ -49,6 +49,58 @@ function Write-DiskSummary {
         $total, $used, $free, $pct)
 }
 
+$repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+
+# The runner bazelrc pins --output_base=C:/_bazel, a junction to the NVMe drive, so
+# the free space that matters for `bazel clean` is on the junction's target.
+$outputBase = 'C:\_bazel'
+$baseItem = Get-Item $outputBase -ErrorAction SilentlyContinue
+if ($baseItem -and $baseItem.LinkType -eq 'Junction') {
+    $outputBase = @($baseItem.Target)[0]
+}
+
+function Get-BazelServer {
+    $pidFile = Join-Path $outputBase 'server\server.pid.txt'
+    $serverPid = Get-Content $pidFile -ErrorAction SilentlyContinue
+    if (-not $serverPid) { return $null }
+    return Get-Process -Id ([int]$serverPid) -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -eq 'java' }
+}
+
+Write-Output "Bazel output base ($outputBase):"
+if ((Test-Path $outputBase) -and (Test-Path $repoRoot)) {
+    $root = [System.IO.Path]::GetPathRoot($outputBase)
+    $bazelDrive = [System.IO.DriveInfo]::new($root)
+    $bazelFreeGB = [math]::Round($bazelDrive.AvailableFreeSpace / 1GB, 1)
+    Push-Location $repoRoot
+    $free = "  $($bazelDrive.Name) has ${bazelFreeGB} GB free"
+    if ($bazelDrive.AvailableFreeSpace -lt $minFreeBytes) {
+        Write-Output "$free - running bazel clean"
+        $out = bazel clean 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            Write-Output "  clean failed (exit $LASTEXITCODE): $out"
+        }
+    } else {
+        Write-Output "$free - keeping it warm"
+    }
+    # A server the runner kills at job end can leave its server files held, and the
+    # next job's server then fails to start with exit 37.
+    $server = Get-BazelServer
+    if ($server) {
+        bazel shutdown 2>&1 | Out-Null
+        $server | Wait-Process -Timeout 60 -ErrorAction SilentlyContinue
+        if (Get-BazelServer) {
+            $server | Stop-Process -Force -ErrorAction SilentlyContinue
+            $server | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue
+        }
+        Write-Output "  Shut down the Bazel server (pid $($server.Id))"
+    }
+    Pop-Location
+} else {
+    Write-Output "  skipped (no output base or repo)"
+}
+Write-Output ""
+
 $diskBefore = Get-DiskUsedGB
 $freeGB = Get-DiskFreeGB
 Write-Output "=== Build Cache Cleanup (target: ${MinFreeGB} GB free) ==="
@@ -69,39 +121,6 @@ if (Test-EnoughSpace) {
     Write-DiskSummary
     return
 }
-
-# --- Below threshold: Bazel is the largest consumer, so clean it first ---
-# The runner bazelrc pins --output_base=C:/_bazel, so `bazel clean` frees it.
-Write-Output "Bazel clean:"
-$repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-if (Test-Path $repoRoot) {
-    Push-Location $repoRoot
-    $outputBase = (bazel info output_base 2>$null)
-    $before = 0
-    if ($outputBase -and (Test-Path $outputBase)) {
-        $before = [math]::Round(
-            ((Get-ChildItem -Recurse -File $outputBase -ErrorAction SilentlyContinue |
-                Measure-Object -Property Length -Sum).Sum / 1MB), 0)
-    }
-    $out = bazel clean 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        Write-Output "  clean failed (exit $LASTEXITCODE): $out"
-    }
-    Pop-Location
-    $after = 0
-    if ($outputBase -and (Test-Path $outputBase)) {
-        $after = [math]::Round(
-            ((Get-ChildItem -Recurse -File $outputBase -ErrorAction SilentlyContinue |
-                Measure-Object -Property Length -Sum).Sum / 1MB), 0)
-    }
-    $label = if ($outputBase) { $outputBase } else { "output_base" }
-    $script:totalFreed += ($before - $after)
-    Write-Output ("  {0,-35} {1,6}MB -> {2,6}MB  (freed {3}MB)" -f `
-        $label, $before, $after, ($before - $after))
-} else {
-    Write-Output ("  {0,-35} skipped (repo not found)" -f "bazel clean")
-}
-Write-Output ""
 
 # --- Temp dirs, tool caches, and AMI leftovers ---
 $junkDirs = @(
