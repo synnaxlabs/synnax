@@ -400,8 +400,7 @@ class Forwarder {
     }
 
     /// @brief waits out the backoff after a transient Core error, and reports the queue
-    /// while it waits. Returns false once close() begins, since a Core open cannot be
-    /// cancelled and would hold the stop past the drain timeout.
+    /// while it waits. Returns false once close() begins, so a stop never waits it out.
     bool back_off(const x::errors::Error &err) {
         this->failures++;
         const auto interval = this->backoff.interval(this->failures);
