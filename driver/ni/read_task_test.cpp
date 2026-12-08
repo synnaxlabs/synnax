@@ -1940,13 +1940,20 @@ std::unique_ptr<ReadTaskConfig> parse_analog_config(const double sample_rate = 2
 }
 
 /// @brief applies an analog read config at the sample rate to a sample clock that runs
-/// at rate from timebase.
-x::errors::Error
-apply_at_rate(const double sample_rate, const float64 rate, const float64 timebase) {
+/// at rate from timebase. A non-zero rate_status or timebase_status fails that read.
+x::errors::Error apply_at_rate(
+    const double sample_rate,
+    const float64 rate,
+    const float64 timebase,
+    const int32 rate_status = 0,
+    const int32 timebase_status = 0
+) {
     const auto cfg = parse_analog_config(sample_rate);
     auto api = std::make_shared<testutil::ClockAPI>();
     api->rate = rate;
     api->timebase = timebase;
+    api->rate_status = rate_status;
+    api->timebase_status = timebase_status;
     return cfg->apply(std::make_shared<daqmx::SugaredAPI>(api), nullptr, {0});
 }
 
@@ -2032,6 +2039,29 @@ TEST(ReadTaskConfigTest, testApplyFailsOnLargeTimebaseStep) {
     const auto fields = x::json::json::parse(err.data())["errors"];
     ASSERT_EQ(fields.size(), 1);
     EXPECT_EQ(fields[0]["message"], "Device would run at 1010101.01 Hz");
+}
+
+/// @brief it should start when DAQmx cannot report the sample rate, as the old minimum
+/// rate check did when it could not read the minimum.
+TEST(ReadTaskConfigTest, testApplySkipsRateCheckWhenRateIsUnreadable) {
+    ASSERT_NIL(apply_at_rate(1000, 1612.903226, 12.8e6, DAQmxErrorAttrNotSupported));
+}
+
+/// @brief it should accept a rate within 0.1 % when DAQmx cannot report the timebase,
+/// though one step of the timebase would fail it.
+TEST(ReadTaskConfigTest, testApplyAcceptsSmallMoveWhenTimebaseIsUnreadable) {
+    ASSERT_NIL(apply_at_rate(9991, 10000, 12.8e6, 0, DAQmxErrorAttrNotSupported));
+}
+
+/// @brief it should fail on a rate more than 0.1 % away when DAQmx cannot report the
+/// timebase.
+TEST(ReadTaskConfigTest, testApplyFailsOnLargeMoveWhenTimebaseIsUnreadable) {
+    const auto
+        err = apply_at_rate(1000, 1612.903226, 12.8e6, 0, DAQmxErrorAttrNotSupported);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    const auto fields = x::json::json::parse(err.data())["errors"];
+    ASSERT_EQ(fields.size(), 1);
+    EXPECT_EQ(fields[0]["path"], "sample_rate");
 }
 
 /// @brief it should accept a rate that DAQmx reads back with rounding, as a PXIe-4303
