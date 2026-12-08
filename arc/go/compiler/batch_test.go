@@ -23,7 +23,10 @@ import (
 var _ = Describe("Batch wrapper", func() {
 	var r wazero.Runtime
 	BeforeEach(func(ctx SpecContext) {
-		r = wazero.NewRuntime(ctx)
+		r = wazero.NewRuntimeWithConfig(
+			ctx,
+			wazero.NewRuntimeConfig().WithCompilationCache(compilationCache),
+		)
 		DeferCleanup(func(ctx SpecContext) {
 			Expect(r.Close(ctx)).To(Succeed())
 		})

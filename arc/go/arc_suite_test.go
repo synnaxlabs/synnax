@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/tetratelabs/wazero"
 )
 
 func TestArc(t *testing.T) {
@@ -26,5 +27,14 @@ func TestArc(t *testing.T) {
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+// compilationCache holds the code that the wazero runtimes of the specs share, so each
+// runtime does not compile the host modules and runtime functions again.
+var compilationCache wazero.CompilationCache
+
+var _ = BeforeSuite(func() {
+	compilationCache = wazero.NewCompilationCache()
+	DeferCleanup(compilationCache.Close)
+})
 
 func discardReport(context.Context, string, string) {}

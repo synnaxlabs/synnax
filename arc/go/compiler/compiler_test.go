@@ -216,7 +216,10 @@ func callMain(ctx context.Context, r wazero.Runtime, output compiler.Output) uin
 var _ = Describe("Compiler", func() {
 	var r wazero.Runtime
 	BeforeEach(func(ctx SpecContext) {
-		r = wazero.NewRuntime(ctx)
+		r = wazero.NewRuntimeWithConfig(
+			ctx,
+			wazero.NewRuntimeConfig().WithCompilationCache(compilationCache),
+		)
 	})
 	AfterEach(func(ctx SpecContext) {
 		Expect(r.Close(ctx)).To(Succeed())

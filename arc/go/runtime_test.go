@@ -134,7 +134,10 @@ func newModuleRuntimeHarness(
 	seriesState := series.NewProgramState()
 	stringsState := stlstrings.NewProgramState()
 	authorityState := &control.ProgramState{}
-	wasmRT := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler())
+	wasmRT := wazero.NewRuntimeWithConfig(
+		ctx,
+		wazero.NewRuntimeConfigCompiler().WithCompilationCache(compilationCache),
+	)
 
 	timeMod := MustSucceed(time.NewHost(ctx, wasmRT, stringsState, discardReport))
 	channelMod := MustSucceed(channels.NewHost(ctx, wasmRT, channelState, stringsState))

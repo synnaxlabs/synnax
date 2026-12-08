@@ -103,7 +103,11 @@ func newHarness(
 ) *testHarness {
 	GinkgoHelper()
 	return newHarnessOn(
-		ctx, wazero.NewRuntimeConfigCompiler(), g, chans, channelDigests...,
+		ctx,
+		wazero.NewRuntimeConfigCompiler().WithCompilationCache(compilationCache),
+		g,
+		chans,
+		channelDigests...,
 	)
 }
 
@@ -252,7 +256,10 @@ func newTextHarness(
 	seriesState := series.NewProgramState()
 	channelState := channels.NewProgramState(channelDigests)
 
-	wasmRT := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler())
+	wasmRT := wazero.NewRuntimeWithConfig(
+		ctx,
+		wazero.NewRuntimeConfigCompiler().WithCompilationCache(compilationCache),
+	)
 	statefulMod := MustSucceed(stateful.NewHost(ctx, wasmRT, seriesState, stringsState))
 	MustSucceed(series.NewHost(ctx, wasmRT, seriesState))
 	stringsMod := MustSucceed(stlstrings.NewHost(ctx, wasmRT, stringsState, nil))
