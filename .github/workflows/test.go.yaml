@@ -60,13 +60,6 @@ on:
         required: false
         type: boolean
         default: false
-      os_specific:
-        description:
-          Whether the module has code that only some operating systems build. Lint then
-          skips the type-check for Windows and macOS, which a full run lints instead.
-        required: false
-        type: boolean
-        default: false
       cached:
         description:
           Whether to run go test, which reuses the results that main saves, instead of
@@ -127,8 +120,11 @@ jobs:
           filter: blob:none
           persist-credentials: false
 
-      - name: Check that the module has no OS-specific code
-        if: ${{ !inputs.os_specific && matrix.goos == 'linux' && matrix.shard == 1 }}
+      # A module with code that only some operating systems build skips the type-check
+      # for Windows and macOS, which a full run lints instead.
+      - name: Find OS-specific code
+        id: os
+        if: matrix.goos == 'linux' && matrix.shard == 1
         working-directory: ${{ inputs.directory }}
         run: |
           os='aix|android|darwin|dragonfly|freebsd|illumos|ios|js|linux|netbsd|openbsd'
@@ -142,10 +138,9 @@ jobs:
             } | sort -u
           )
           if [ -n "$found" ]; then
-            echo "::error::These files build only on some operating systems:"
+            echo "These files build only on some operating systems:"
             echo "$found"
-            echo "Set os_specific: true for this module in ci.yaml."
-            exit 1
+            echo "specific=true" >> "$GITHUB_OUTPUT"
           fi
 
       # The Ubuntu image ships toolchains lint never uses, and the restored cache plus a
@@ -241,8 +236,9 @@ jobs:
       # it too, so the cache it saves holds the objects that pull requests build.
       - name: Type-check for Windows and macOS
         if: >-
-          ${{ !inputs.os_specific && matrix.goos == 'linux' && matrix.shard == 1 &&
-          (github.ref == 'refs/heads/main' || !inputs.windows && !inputs.macos) }}
+          ${{ steps.os.outputs.specific != 'true' && matrix.goos == 'linux' &&
+          matrix.shard == 1 && (github.ref == 'refs/heads/main' || !inputs.windows &&
+          !inputs.macos) }}
         working-directory: ${{ inputs.directory }}
         env:
           CGO_ENABLED: "0"
