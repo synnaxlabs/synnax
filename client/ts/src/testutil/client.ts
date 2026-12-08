@@ -61,8 +61,8 @@ const logAllButDenials = (err: Error): void => {
   if (!isDenial(err)) console.error(err);
 };
 
-// The Core refuses a restricted user by design, and the refusal of its change stream
-// logs at any time, even after teardown. Root is never refused, so only a client of
+// The Core refuses a restricted user by design, and work the client runs on its own
+// reports each refusal as an internal error. Root is never refused, so only a client of
 // another user drops denials.
 const createClient = ({
   onInternalError,
