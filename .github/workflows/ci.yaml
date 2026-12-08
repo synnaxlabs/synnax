@@ -524,6 +524,7 @@ jobs:
     with:
       coverage_flag: core
       directory: core
+      full_sweep: *full
       macos: *full
       # warm.go.yaml saves a lint cache for each shard, so it sets the same count.
       shards: 4

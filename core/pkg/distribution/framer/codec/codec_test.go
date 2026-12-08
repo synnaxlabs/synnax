@@ -980,9 +980,9 @@ var _ = Describe("Codec", func() {
 					}
 				}()
 				mismatches := 0
-				// A codec that flags an update before it queues the update fails this
-				// spec within 10,000 passes in each measured run.
-				for i := range 50_000 {
+				// In 20 runs of a codec that flags an update before it queues the
+				// update, the first failing pass ranged from 86 to 198,339.
+				for i := range Sweep(50_000, 1_000_000) {
 					keys := only
 					if i%2 == 0 {
 						keys = both
