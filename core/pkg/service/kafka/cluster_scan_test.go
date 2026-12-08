@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
@@ -30,6 +31,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/x/address"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/twmb/franz-go/pkg/kfake"
@@ -685,11 +688,14 @@ var _ = Describe("Cluster scan", func() {
 
 		It("Should not trust a broker signed by a CA outside the system roots",
 			func(ctx SpecContext) {
-				pemText, keyText := certtestutil.NewPair()
-				pair := MustSucceed(xtls.X509KeyPair([]byte(pemText), []byte(keyText)))
+				certs := MustSucceed(
+					cert.NewFactory(cert.FactoryConfig{FS: xfs.NewMem()}),
+				)
+				Expect(certs.CreateCAPair()).To(Succeed())
+				leaf := MustSucceed(certs.SignNodeCert([]address.Address{"127.0.0.1"}))
 				fake := MustSucceed(kfake.NewCluster(
 					kfake.NumBrokers(1),
-					kfake.TLS(&xtls.Config{Certificates: []xtls.Certificate{pair}}),
+					kfake.TLS(&xtls.Config{Certificates: []xtls.Certificate{*leaf}}),
 				))
 				DeferCleanup(fake.Close)
 				c := newCluster(brokers(fake))
