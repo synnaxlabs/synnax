@@ -232,10 +232,10 @@ TEST_F(OpenSpoolTest, WarnsWhenAnotherDriverHoldsIt) {
     ASSERT_EQ(open_spool(this->cfg), nullptr);
     const auto health = this->cfg.spool_alert->get();
     ASSERT_TRUE(health.has_value());
-    EXPECT_EQ(health->variant, synnax::status::VARIANT_WARNING);
-    EXPECT_EQ(health->message, SPOOL_FAILURE_MSG);
+    EXPECT_EQ(health.value().variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(health.value().message, SPOOL_FAILURE_MSG);
     EXPECT_EQ(
-        health->description,
+        health.value().description,
         "The Driver cannot open its spool in " + this->dir().string() + ": " +
             sentence(err) +
             " Until it opens, tasks drop the frames that the Core cannot take during "
