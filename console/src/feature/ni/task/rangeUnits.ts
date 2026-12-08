@@ -102,28 +102,28 @@ export const aiRangeUnits = (channel: AIChannel): RangeUnits => {
 export const aoRangeUnits = (channel: AOChannel): RangeUnits =>
   scaledUnits(channel) ?? fixedUnits(AO_FIXED_UNIT_SYMBOLS[channel.type]);
 
-type DeviceRanges =
+type RangesField =
   "aiCurrentRanges" | "aiVoltageRanges" | "aoCurrentRanges" | "aoVoltageRanges";
 
-// The device ranges that the range of each type can take.
-const AI_DEVICE_RANGES: Partial<Record<AIChannelType, DeviceRanges>> = {
+// The hardware field that lists the device ranges for each type.
+const AI_DEVICE_RANGES: Partial<Record<AIChannelType, RangesField>> = {
   ai_current: "aiCurrentRanges",
   ai_voltage: "aiVoltageRanges",
 };
 
-const AO_DEVICE_RANGES: Partial<Record<AOChannelType, DeviceRanges>> = {
+const AO_DEVICE_RANGES: Partial<Record<AOChannelType, RangesField>> = {
   ao_current: "aoCurrentRanges",
   ao_voltage: "aoVoltageRanges",
 };
 
 const deviceRanges = (
   channel: AIChannel | AOChannel,
-  ranges: DeviceRanges | undefined,
+  field: RangesField | undefined,
   hardware: ni.device.Hardware | undefined,
 ): closedBounds.ClosedBounds[] =>
-  ranges == null || hardware == null || scaledUnits(channel) != null
+  field == null || hardware == null || scaledUnits(channel) != null
     ? []
-    : hardware[ranges];
+    : hardware[field];
 
 /**
  * @returns the ranges of the device that an analog input channel's range can take, or
