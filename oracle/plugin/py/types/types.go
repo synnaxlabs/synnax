@@ -1906,10 +1906,10 @@ func boundedArgToPython(
 		return pyType
 	}
 	data.imports.addTyping("Annotated")
-	data.imports.addPydantic("Field")
 	return fmt.Sprintf(
-		"Annotated[%s, Field(%s)]",
+		"Annotated[%s, %s(%s)]",
 		pyType,
+		data.imports.addField(),
 		strings.Join(constraints, ", "),
 	)
 }

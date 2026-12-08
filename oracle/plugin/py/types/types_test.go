@@ -3613,6 +3613,32 @@ var _ = Describe("Python Union Generation", func() {
 	)
 
 	It(
+		"Should use the alias of pydantic's Field in a bounded list element",
+		func() {
+			source := `
+			@py output "out"
+
+			Binary struct { start int32 = 0 }
+			Tagged struct { tag string }
+
+			Field union on encoding {
+				binary Binary
+				tagged Tagged
+			}
+
+			Message struct { counts uint8[] }
+		`
+			resp := MustGenerate(source, "library", loader, typesPlugin)
+			ExpectContent(resp, "types_gen.py").
+				ToContain(
+					`from pydantic import BaseModel, Field as PydanticField`,
+					`counts: list[Annotated[int, PydanticField(ge=0, le=255)]]`,
+				).
+				ToNotContain(`Annotated[int, Field(`)
+		},
+	)
+
+	It(
 		"Should declare inline variant fields directly on the variant model",
 		func() {
 			source := `
