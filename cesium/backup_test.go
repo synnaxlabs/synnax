@@ -683,6 +683,26 @@ var _ = Describe("Meta backup", func() {
 				},
 				rand.NewPCG(1, 2).Uint64()+1,
 			),
+			Entry(
+				"when an earlier undo with a higher identity has its names",
+				func(ctx SpecContext, fs xfs.FS) {
+					Expect(rand.NewPCG(5, 6).Uint64()).
+						To(BeNumerically("<", rand.NewPCG(1, 2).Uint64()))
+					Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+					convert(ctx, fs, rand.NewPCG(5, 6), 20)
+				},
+				rand.NewPCG(5, 6).Uint64(),
+			),
+			Entry(
+				"when an earlier undo with a higher identity has its names, and no head "+
+					"or log header passes",
+				func(ctx SpecContext, fs xfs.FS) {
+					Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+					convert(ctx, fs, rand.NewPCG(3, 4), 20)
+					tear(fs)
+				},
+				uint64(0),
+			),
 		)
 	})
 

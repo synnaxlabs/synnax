@@ -169,7 +169,7 @@ func undoPointerLog(fs xfs.FS) error {
 		last = []string{source}
 	}
 	live := set.New(slices.Concat(lo.Flatten(dirs), root, last)...)
-	suffix := freeSuffix(db, live, ids)
+	suffix := fmt.Sprintf(".%016x%s", freeID(db, live, ids), undoneSuffix)
 	for i, key := range keys {
 		if err = renameAll(fs, keyToDirName(key), dirs[i], suffix); err != nil {
 			return err
@@ -199,25 +199,28 @@ func undoneIDs(ids map[string][]uint64, dir string, infos []xfs.FileInfo) {
 	}
 }
 
-// freeSuffix returns .<id>.undone, with id in hex, for the first id up from db that no
-// file of ids takes. A file takes its id when the name it had before is in live, or
-// when that name also has a higher id. A file that an undo renames past a taken id then
-// has that id and a higher one, so an undo that a crash cuts short takes the same id
-// again.
-func freeSuffix(db uint64, live set.Set[string], ids map[string][]uint64) string {
-	taken := func(id uint64) bool {
-		for name, named := range ids {
-			if slices.Contains(named, id) &&
-				(live.Contains(name) || slices.Max(named) > id) {
-				return true
-			}
+// freeID returns the first id up from id that no file of ids takes. A file takes its id
+// when the name it had before is in live, or when that name also has a higher id at or
+// below the first free id above it. So an id that an undo renamed a name past stays
+// taken, and the higher id of an unrelated earlier undo does not take it.
+func freeID(id uint64, live set.Set[string], ids map[string][]uint64) uint64 {
+	var names []string
+	for name, named := range ids {
+		if slices.Contains(named, id) {
+			names = append(names, name)
 		}
-		return false
 	}
-	for taken(db) {
-		db++
+	if len(names) == 0 {
+		return id
 	}
-	return fmt.Sprintf(".%016x%s", db, undoneSuffix)
+	up := freeID(id+1, live, ids)
+	renamedPast := func(other uint64) bool { return other > id && other <= up }
+	for _, name := range names {
+		if live.Contains(name) || slices.ContainsFunc(ids[name], renamedPast) {
+			return up
+		}
+	}
+	return id
 }
 
 // renameAll renames each of names, in directory dir of fs, to the name with suffix
