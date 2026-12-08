@@ -54,13 +54,13 @@ def read_latest(paths: Sequence[pathlib.Path]) -> tuple[pathlib.Path, bytes] | N
 class File:
     """The global synnax py configuration file. Loads the file in config_dir, or else
     the one in legacy_dir, where Synnax 0.62 kept it. Writes only the file in
-    config_dir. The first write after a load from legacy_dir removes the legacy file.
+    config_dir, which then hides the legacy file. Never writes or deletes the legacy
+    file.
     """
 
     config_file: pathlib.Path
     legacy_file: pathlib.Path | None
     config: dict[str, Any]
-    _source: pathlib.Path | None
 
     def __init__(
         self,
@@ -72,7 +72,6 @@ class File:
         self.config_file = config_dir / filename
         self.legacy_file = None if legacy_dir is None else legacy_dir / filename
         self.config = {}
-        self._source = None
         self.load()
 
     def load(self) -> None:
@@ -97,10 +96,8 @@ class File:
                     f"{path} is not valid JSON: {e}. Delete it, then log in again "
                     "with `sy login`."
                 ) from e
-            self._source = path
             return
         self.config = {}
-        self._source = None
 
     def save(self) -> None:
         """Saves the config file to disk."""
@@ -115,12 +112,6 @@ class File:
             for temp in temps:
                 with contextlib.suppress(OSError):
                     pathlib.Path(temp).unlink(missing_ok=True)
-        if self._source is not None and self._source != self.config_file:
-            # The new file hides the legacy file from now on, so a legacy file that
-            # cannot be removed does no harm.
-            with contextlib.suppress(OSError):
-                self._source.unlink(missing_ok=True)
-        self._source = self.config_file
 
     def get(self, key: str) -> Any:
         """Gets a value from the config file."""

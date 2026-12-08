@@ -199,40 +199,6 @@ class TestFile:
         assert cluster.options.api_key == "syk_o"
         assert not current.exists()
 
-    def test_moves_the_legacy_file_on_a_write(self, tmp_path: Path) -> None:
-        """Should keep the legacy values in the config directory and remove the
-        legacy file on the first write.
-        """
-        current, legacy = tmp_path / "current", tmp_path / "legacy"
-        legacy.mkdir()
-        (legacy / "config.json").write_text('{"a": 1}', encoding="utf-8")
-        config = File(config_dir=current, legacy_dir=legacy)
-        config.set("b", 2)
-        assert File(config_dir=current).config == {"a": 1, "b": 2}
-        assert list(legacy.iterdir()) == []
-
-    def test_write_keeps_a_legacy_file_that_cannot_be_removed(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Should save when the legacy file cannot be removed, and read the config
-        directory after.
-        """
-        current, legacy = tmp_path / "current", tmp_path / "legacy"
-        File(config_dir=legacy).set("a", 1)
-        config = File(config_dir=current, legacy_dir=legacy)
-        unlink = Path.unlink
-
-        def keep_legacy(self: Path, missing_ok: bool = False) -> None:
-            if self == legacy / "config.json":
-                raise PermissionError("in use")
-            unlink(self, missing_ok=missing_ok)
-
-        with monkeypatch.context() as m:
-            m.setattr(Path, "unlink", keep_legacy)
-            config.set("a", 2)
-        assert (legacy / "config.json").exists()
-        assert File(config_dir=current, legacy_dir=legacy).config == {"a": 2}
-
     def test_prefers_the_config_dir(self, tmp_path: Path) -> None:
         """Should load the file in the config directory over a newer legacy file,
         and leave the legacy file on a write.
@@ -248,18 +214,20 @@ class TestFile:
         assert File(config_dir=legacy).config == {"a": 1}
 
     def test_logout_removes_a_legacy_login(self, tmp_path: Path) -> None:
-        """Should remove a login that only the legacy file holds when a logout
-        deletes it.
+        """Should write a new file without a login that only the legacy file holds
+        when a logout deletes it, and leave the legacy file as it was.
         """
         current, legacy = tmp_path / "current", tmp_path / "legacy"
         keyring = MemoryKeyring()
         old = Clusters(File(config_dir=legacy), keyring)
         old.set(Cluster(options=Options(host="old.lab", port=9090, api_key="syk_o")))
+        before = (legacy / "config.json").read_bytes()
         config = File(config_dir=current, legacy_dir=legacy)
         config.set("clusters", {})
-        assert not (legacy / "config.json").exists()
+        assert File(config_dir=current).config == {"clusters": {}}
         after = Clusters(File(config_dir=current, legacy_dir=legacy), keyring)
         assert after.get() is None
+        assert (legacy / "config.json").read_bytes() == before
 
     def test_does_not_read_the_legacy_file_when_the_config_dir_fails(
         self, tmp_path: Path

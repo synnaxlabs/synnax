@@ -267,12 +267,13 @@ in the config folder of your operating system, such as `~/.config/synnax` on Lin
 (`$XDG_CONFIG_HOME/synnax` when set), `~/Library/Application Support/Synnax` on macOS,
 and `%APPDATA%\Synnax` on Windows. When the config folder holds no `config.json`, the
 Python client reads `~/.synnax/config.json`, where Synnax 0.62 saved it, so a login that
-0.62 saved keeps working. The next save moves that login to the config folder and
-deletes `~/.synnax/config.json`. It saves the API key in the keychain of your operating
-system, under the name `synnax.api_key`. It does not save your username or password, and
-it deletes a password that an older version saved. In the Console, the key shows in
-**Manage sign-in** for your user. When the login fails, the command prints why, saves
-nothing, and exits with code 1. Run `sy login` again to change the values.
+0.62 saved keeps working. The next save writes the config folder, which then hides
+`~/.synnax/config.json`. The client never changes `~/.synnax`. It saves the API key in
+the keychain of your operating system, under the name `synnax.api_key`. It does not save
+your username or password, and it deletes a password that an older version saved. In the
+Console, the key shows in **Manage sign-in** for your user. When the login fails, the
+command prints why, saves nothing, and exits with code 1. Run `sy login` again to change
+the values.
 
 `sy login` never saves the key in a file. When the session has no keychain, the command
 fails and saves nothing. See [Connect without a keychain](#connect-without-a-keychain).
