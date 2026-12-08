@@ -97,6 +97,7 @@ var _ = Describe("Log size check", func() {
 		"limit of 4 MiB by default, and a smallest delete reserve of 64 KiB", func() {
 		Expect(log.DeleteReserve).To(Equal(1 << 20))
 		Expect(log.MinDeleteReserve).To(Equal(64 << 10))
+		Expect(log.MaxDeleteReserve).To(Equal(1 << 30))
 		Expect(log.MinFileSizeAt(log.DeleteReserve)).To(Equal(int64(8 << 20)))
 		Expect(log.EntryLimitAt(log.DeleteReserve)).To(Equal(int64(4 << 20)))
 	})

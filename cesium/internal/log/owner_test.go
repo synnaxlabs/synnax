@@ -266,6 +266,18 @@ var _ = Describe("Log", func() {
 			"delete_reserve",
 		),
 		Entry(
+			"delete reserve past the largest",
+			func(c *log.Config) {
+				c.DeleteReserve = log.MaxDeleteReserve + log.BlockSize
+			},
+			"delete_reserve",
+		),
+		Entry(
+			"delete reserve so large that 8 times it overflows",
+			func(c *log.Config) { c.DeleteReserve = 1 << 60 },
+			"delete_reserve",
+		),
+		Entry(
 			"delete reserve of part of a block",
 			func(c *log.Config) { c.DeleteReserve = log.MinDeleteReserve + 1 },
 			"delete_reserve",

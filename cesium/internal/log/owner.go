@@ -145,9 +145,11 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	PrevCRC uint32
-	// DeleteReserve is the space at the end of the log file that only deletes and
-	// Restarts may use, a whole number of blocks of at least MinDeleteReserve. Start
-	// and Resume refuse a log file smaller than MinFileSizeAt of it.
+	// DeleteReserve is the space at the end of the log file that only deletes,
+	// Restarts, and take-back Seals may use, a whole number of blocks from
+	// MinDeleteReserve to MaxDeleteReserve. Start and Resume refuse a log file smaller
+	// than MinFileSizeAt of it, so a reserve larger than the one a live log was made
+	// with refuses to resume that log.
 	//
 	// [OPTIONAL] Default: DeleteReserve
 	DeleteReserve int64
@@ -174,7 +176,8 @@ func (c Config) validate() error {
 	v.Positive("generation", c.Generation)
 	v.Positive("sequence", c.Sequence)
 	v.Positive("prepare_retry", c.PrepareRetry)
-	if !v.GreaterThanEq("delete_reserve", c.DeleteReserve, MinDeleteReserve) {
+	if !v.GreaterThanEq("delete_reserve", c.DeleteReserve, MinDeleteReserve) &&
+		!v.LessThanEq("delete_reserve", c.DeleteReserve, MaxDeleteReserve) {
 		v.MultipleOf("delete_reserve", c.DeleteReserve, BlockSize)
 	}
 	return v.Error()

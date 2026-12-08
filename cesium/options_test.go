@@ -47,8 +47,8 @@ var _ = Describe("Log delete reserve", func() {
 		))
 	})
 
-	DescribeTable("Should refuse a delete reserve that is not whole 4 KiB blocks of "+
-		"64 KiB or more", func(ctx SpecContext, reserve telem.Size) {
+	DescribeTable("Should refuse a delete reserve that is not whole 4 KiB blocks from "+
+		"64 KiB to 1 GiB", func(ctx SpecContext, reserve telem.Size) {
 		Expect(open(
 			ctx,
 			cesium.WithLogFileSize(8<<20),
@@ -56,8 +56,8 @@ var _ = Describe("Log delete reserve", func() {
 		)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring(fmt.Sprintf(
-				"log delete reserve %d is not a whole number of 4096-byte blocks of "+
-					"at least 65536 bytes",
+				"log delete reserve %d is not a whole number of 4096-byte blocks "+
+					"from 65536 to 1073741824 bytes",
 				reserve,
 			))),
 		))
@@ -66,6 +66,8 @@ var _ = Describe("Log delete reserve", func() {
 		Entry("negative", telem.Size(-log.BlockSize)),
 		Entry("under 64 KiB", telem.Size(64<<10-log.BlockSize)),
 		Entry("not whole blocks", telem.Size(64<<10+1)),
+		Entry("over 1 GiB", telem.Size(1<<30+log.BlockSize)),
+		Entry("so large that 8 times it overflows", telem.Size(1<<60)),
 	)
 
 	It("Should refuse a log file under 8 times a delete reserve that is set",
