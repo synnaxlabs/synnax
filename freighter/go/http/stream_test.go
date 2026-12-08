@@ -780,7 +780,7 @@ var _ = Describe("Stream", func() {
 			// the deadline.
 			r := read(conn, size, 50*time.Millisecond)
 			Expect(r.msg.Payload).To(Equal(huge))
-			Expect(<-sent).To(BeNumerically(">", deadline))
+			Eventually(sent).Should(Receive(BeNumerically(">", deadline)))
 		})
 
 		It("Should default the part size to 1 MiB", func(ctx SpecContext) {
