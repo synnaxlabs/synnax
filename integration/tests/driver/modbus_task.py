@@ -30,10 +30,13 @@ def float32_words(value: float) -> list[int]:
 
 
 def _wait_for_sim[T](
-    read: Callable[[ModbusTcpClient], list[T]], expected: list[T], what: str
+    read: Callable[[ModbusTcpClient], list[T]],
+    expected: list[T],
+    what: str,
+    timeout: sy.CrudeTimeSpan = 2 * sy.TimeSpan.SECOND,
 ) -> None:
-    """Assert that ``read`` returns ``expected`` within two seconds. The Synnax echo
-    of a command can arrive before the Driver writes it to the device."""
+    """Assert that ``read`` returns ``expected`` within timeout. The Synnax echo of a
+    command can arrive before the Driver writes it to the device."""
     with ModbusTcpClient(ModbusSim.host, port=ModbusSim.port) as sim:
         got: list[T] = []
 
@@ -42,7 +45,7 @@ def _wait_for_sim[T](
             got = read(sim)
             return True if got == expected else None
 
-        if sy.poll(written, timeout=2, interval=0.05) is None:
+        if sy.poll(written, timeout=timeout, interval=0.05) is None:
             raise AssertionError(f"{what} should be {expected}, got {got}")
 
 
@@ -73,15 +76,20 @@ def set_sim_coil(address: int, value: bool) -> None:
     assert not res.isError(), res
 
 
-def assert_sim_coils(address: int, expected: list[bool]) -> None:
-    """Assert the simulator's coils from ``address`` become ``expected``."""
+def assert_sim_coils(
+    address: int,
+    expected: list[bool],
+    timeout: sy.CrudeTimeSpan = 2 * sy.TimeSpan.SECOND,
+) -> None:
+    """Assert the simulator's coils from ``address`` become ``expected`` within
+    timeout."""
 
     def read(sim: ModbusTcpClient) -> list[bool]:
         res = sim.read_coils(address, count=len(expected), device_id=SLAVE_ID)
         assert not res.isError(), res
         return list(res.bits[: len(expected)])
 
-    _wait_for_sim(read, expected, f"Coils from {address}")
+    _wait_for_sim(read, expected, f"Coils from {address}", timeout)
 
 
 class ModbusReadTaskCase(SimulatorCase, ReadTaskCase[sy.modbus.ReadTask]):
