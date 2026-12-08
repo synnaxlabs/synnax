@@ -37,6 +37,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 import { WebSocketServer } from "ws";
@@ -235,6 +236,26 @@ describe("trustCA", () => {
       (e: unknown) => e,
     );
     expect(Unreachable.matches(err)).toBe(true);
+  });
+
+  it("should build the TLS context once, not for each connection", async () => {
+    const tls = process.getBuiltinModule("node:tls");
+    const create = vi.spyOn(tls, "createSecureContext");
+    onTestFinished(() => create.mockRestore());
+    const connector = trustCA(ca);
+    const client = new WebSocketClient({
+      endpoint,
+      codec: binary.JSON_CODEC,
+      secure: true,
+      connector,
+    });
+    for (let i = 0; i < 3; i++) {
+      const stream = await client.stream("/", messageZ, messageZ);
+      expect(await stream.receive()).toEqual({ message: "hi" });
+      stream.closeSend();
+    }
+    // One context trusts the CA for the Core, and one trusts the defaults for a proxy.
+    expect(create).toHaveBeenCalledTimes(2);
   });
 
   describe("with the CA in the system certificate store", () => {

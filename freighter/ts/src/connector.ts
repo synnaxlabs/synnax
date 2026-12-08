@@ -105,16 +105,23 @@ const trustedCAs = (ca?: string): string[] => {
   return [...getCACertificates("default"), ...getCACertificates("system")];
 };
 
+// A CA list in the TLS options makes Node parse every CA again for each connection,
+// so the connector builds each context once.
+const secureContext = (ca?: string) => {
+  const { createSecureContext } = process.getBuiltinModule("node:tls");
+  return { secureContext: createSecureContext({ ca: trustedCAs(ca) }) };
+};
+
 const loadUndici = async (ca?: string) => {
   const { EnvHttpProxyAgent, fetch, WebSocket } = await import("undici");
   // The agent uses connect for a direct connection, requestTls for the Core through a
   // proxy, and proxyTls for an HTTPS proxy. The CA certificate signs the Core, not the
   // proxy.
-  const tls = { ca: trustedCAs(ca) };
+  const tls = secureContext(ca);
   const dispatcher = new EnvHttpProxyAgent({
     connect: tls,
     requestTls: tls,
-    proxyTls: ca == null ? tls : { ca: trustedCAs() },
+    proxyTls: ca == null ? tls : secureContext(),
     // Undici's WebSocket over HTTP/2 is experimental.
     allowH2: false,
     // A proxy forwards a plain HTTP request without a tunnel, and many proxies do
