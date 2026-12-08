@@ -893,6 +893,15 @@ TEST_F(SpoolTest, KeepsClaimsAndSharedReadersApart) {
     ASSERT_NIL_P(spool->open_shared_reader(0));
 }
 
+/// @brief it should return NOT_FOUND for a reader of a removed segment.
+TEST_F(SpoolTest, RejectsReaderOfRemovedSegment) {
+    const auto spool = this->open_spool();
+    this->write_frames(*spool, header_of(1), 1);
+    ASSERT_NIL(spool->remove(0));
+    ASSERT_OCCURRED_AS_P(spool->open_reader(0), NOT_FOUND);
+    ASSERT_OCCURRED_AS_P(spool->open_shared_reader(0), NOT_FOUND);
+}
+
 /// @brief it should let a claim take its segment while another claim reads the header
 /// of that segment.
 TEST_F(SpoolTest, KeepsConcurrentClaimsApart) {

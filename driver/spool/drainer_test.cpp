@@ -263,6 +263,18 @@ TEST_F(DrainerTest, LeavesASegmentThatATaskClaims) {
     ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
 }
 
+/// @brief it should skip a segment that a task claims and removes after the drainer
+/// lists it, and drain the next segment in the same pass.
+TEST_F(DrainerTest, SkipsASegmentThatATaskRemoves) {
+    auto [keys, claimed] = this->claim_during_drain();
+    const auto drainer = this->drainer(x::telem::HOUR);
+    ASSERT_EQ(claimed.get(), std::vector{keys.at(1)});
+    ASSERT_NIL(this->spool->remove(keys.at(1)));
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 0);
+    ASSERT_OCCURRED_AS_P(this->spool->open_reader(keys.at(1)), NOT_FOUND);
+}
+
 /// @brief it should drop and count a frame that the Core rejects as not valid.
 TEST_F(DrainerTest, CountsFramesTheCoreRejects) {
     const auto writer = ASSERT_NIL_P(this->spool->open_writer({
