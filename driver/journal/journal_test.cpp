@@ -1347,7 +1347,7 @@ TEST_F(JournalTest, SyncErrorIsFatal) {
     const auto synced = writer->synced_pos();
     ASSERT_OCCURRED_AS(writer->write({.type = 1, .payload = "a"}), BASE_ERROR);
     ASSERT_OCCURRED_AS(writer->write({.type = 1, .payload = "b"}), BASE_ERROR);
-    ASSERT_OCCURRED_AS(writer->close(), x::fs::FS_ERROR);
+    ASSERT_OCCURRED_AS(writer->close(), BASE_ERROR);
     EXPECT_EQ(syncs, 2);
     EXPECT_EQ(writer->synced_pos(), synced);
 }
