@@ -117,6 +117,12 @@ class TestTLS:
             self._fix((host, port), ca_cert=str(ca_cert), **creds)
             == "pass insecure=True and remove ca_cert."
         )
+        with pytest.warns(DeprecationWarning, match="secure and SYNNAX_SECURE"):
+            fix = self._fix((host, port), secure=True, ca_cert=str(ca_cert), **creds)
+        assert fix == "pass insecure=True in place of secure and remove ca_cert."
+        with pytest.warns(DeprecationWarning, match="secure and SYNNAX_SECURE"):
+            fix = self._fix((host, port), secure=True, **creds)
+        assert fix == "pass insecure=True in place of secure."
 
     def test_environment(
         self,
@@ -139,6 +145,14 @@ class TestTLS:
         monkeypatch.setenv("SYNNAX_CA_CERT", str(ca_cert))
         assert self._fix((host, port), **creds) == (
             "set SYNNAX_CLIENT_INSECURE=true and unset SYNNAX_CA_CERT."
+        )
+        monkeypatch.delenv("SYNNAX_CLIENT_INSECURE")
+        monkeypatch.setenv("SYNNAX_SECURE", "true")
+        with pytest.warns(DeprecationWarning, match="secure and SYNNAX_SECURE"):
+            fix = self._fix((host, port), **creds)
+        assert fix == (
+            "set SYNNAX_CLIENT_INSECURE=true in place of SYNNAX_SECURE and unset "
+            "SYNNAX_CA_CERT."
         )
 
     def test_saved_login(

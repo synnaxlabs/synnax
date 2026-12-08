@@ -141,15 +141,18 @@ def _no_tls_fix(
     """Names the fix in the source that set the TLS options, in the order that
     load_options reads them.
     """
-    if ca_cert:
-        return "pass insecure=True and remove ca_cert"
-    if insecure is not None or secure is not None:
-        return "pass insecure=True"
+    if ca_cert or insecure is not None or secure is not None:
+        # insecure and secure that disagree raise ValidationError.
+        fix = "pass insecure=True" + (
+            " in place of secure" if secure is not None else ""
+        )
+        return fix + (" and remove ca_cert" if ca_cert else "")
     env = load_env_options(os.environ)
-    if "ca_cert" in env:
-        return "set SYNNAX_CLIENT_INSECURE=true and unset SYNNAX_CA_CERT"
-    if "insecure" in env or "secure" in env:
-        return "set SYNNAX_CLIENT_INSECURE=true"
+    if "insecure" in env or "secure" in env or "ca_cert" in env:
+        fix = "set SYNNAX_CLIENT_INSECURE=true"
+        if "secure" in env:
+            fix += " in place of SYNNAX_SECURE"
+        return fix + (" and unset SYNNAX_CA_CERT" if "ca_cert" in env else "")
     if not host and "host" not in env:
         return 'run sy login again and answer y to "Connect without TLS?"'
     return "set insecure=True or SYNNAX_CLIENT_INSECURE=true"
