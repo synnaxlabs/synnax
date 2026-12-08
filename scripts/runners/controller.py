@@ -266,7 +266,7 @@ class Controller:
 
     def cycle(self, timer: sy.Timer) -> None:
         (listed, labels), found = self.fetch()
-        self.runners.add(labels)
+        self.runners.add(labels, found=found)
         labels = self.runners.labels()
         status = fleet_status(listed, labels=labels, found=found)
         cost = self.cost.step(
@@ -545,7 +545,7 @@ def main() -> None:
     )
     aws = AWS()
     runners = RunnerRegistry()
-    runners.add(github.runner_status()[1])
+    runners.add(github.runner_status()[1], found=aws.instances())
     cost = Cost(log=log, aws=aws)
     cost.create_state(client, known=runners.snapshot())
     resync_pool = ThreadPoolExecutor(1)

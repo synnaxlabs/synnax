@@ -38,15 +38,18 @@ class RunnerRegistry:
         with self.lock:
             return {r: set(labels) for r, labels in self.entries.items()}
 
-    def add(self, labels: dict[str, set[str]]) -> None:
-        """Adds the runners GitHub lists and replaces their labels. Drops the other
-        names of each listed runner's instance, so a renamed instance has one entry."""
+    def add(self, labels: dict[str, set[str]], *, found: dict[str, dict]) -> None:
+        """Adds the runners GitHub lists and replaces their labels. Forgets each other
+        runner that has no instance, whose instance is not in found, or whose instance
+        a listed runner now names."""
         with self.lock:
             listed = {p for r in labels if (p := instance_prefix(r)) is not None}
             self.entries = {
                 r: v
                 for r, v in self.entries.items()
-                if r in labels or instance_prefix(r) not in listed
+                if (p := instance_prefix(r)) is not None
+                and p not in listed
+                and any(i.startswith(p) for i in found)
             } | {r: set(v) for r, v in labels.items()}
             # Replaced whole, so a stop mid-write leaves the previous file intact.
             tmp = self.path.with_suffix(".tmp")
