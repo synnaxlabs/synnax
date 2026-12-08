@@ -80,7 +80,9 @@ An older site keeps the download links of its last deploy.
 
 Each deployment records its version and commit. A deploy refuses a ref that lacks the
 commit its host serves for the same version, because the deploy would remove live pages.
-Set `force` to replace them anyway, such as to roll back a bad deploy.
+Set `force` to replace them anyway, such as to roll back a bad deploy. A ref that holds
+the same changes under other commits, such as a cherry-pick of a branch that a deploy
+built, also needs `force`.
 
 To change the docs of a released train, such as to add a blog post, merge the change
 into `main`, then cherry-pick it onto the train's release branch in a pull request. The

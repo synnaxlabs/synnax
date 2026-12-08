@@ -59,7 +59,7 @@ export interface Lookups {
   holds: (ref: string, base: string) => Promise<boolean>;
   /**
    * Returns the deployment that a host serves now, or null if the host serves none or
-   * its deployment records no version.
+   * its deployment records no version or commit.
    */
   live: (host: string) => Promise<Live | null>;
 }
