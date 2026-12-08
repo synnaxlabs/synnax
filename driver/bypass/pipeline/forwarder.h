@@ -90,6 +90,11 @@ struct Spill {
 /// off, so no later frame goes to the Core before the frames of that segment.
 inline const x::errors::Error SPILL_UNREAD("bypass.spill_unread", "");
 
+/// @brief a replayed frame that the Core refused as an overlap after an earlier writer
+/// sent it, so the Core holds it. The forwarder opens a new writer at once and goes on
+/// after it.
+inline const x::errors::Error SPILL_STORED("bypass.spill_stored", "");
+
 /// @brief the bytes a queued Spill holds.
 constexpr size_t SPILL_OVERHEAD = sizeof(Spill) + 2 * ALLOCATION_OVERHEAD;
 
@@ -587,8 +592,8 @@ class Forwarder {
     }
 
     /// @brief stores the frames of batch in the spool, drops and counts the ones it
-    /// does not take, gives its spills to the drainer, and keeps its authority changes
-    /// for the next open.
+    /// does not take, adds the segments of its spills to the outage, and keeps its
+    /// authority changes for the next open.
     void spool_batch() {
         size_t unspooled = 0;
         const auto kept = this->kept_frames();
@@ -939,6 +944,9 @@ class Forwarder {
                     if (auto un_err = this->unreadable(key, read_err)) return un_err;
                     break;
                 }
+                // An earlier writer sent a marked frame, so the replay commits each one
+                // alone to learn whether the Core holds it.
+                const bool marked = fr && reader->sent(reader->offset());
                 if (fr) {
                     if (const auto w_err = writer.write(*fr)) {
                         reader->mark_sent();
@@ -946,12 +954,23 @@ class Forwarder {
                     }
                     unconfirmed += frame_bytes(*fr);
                     frames++;
-                    if (unconfirmed < this->forward_size ||
-                        std::chrono::steady_clock::now() - committed_at <
-                            this->commit_interval)
+                    if (!marked && (unconfirmed < this->forward_size ||
+                                    std::chrono::steady_clock::now() - committed_at <
+                                        this->commit_interval))
                         continue;
                 }
                 if (const auto c_err = writer.commit()) {
+                    if (marked && c_err.matches(x::errors::OVERLAP)) {
+                        if (const auto o_err = reader->commit())
+                            LOG(WARNING)
+                                << "[bypass.forwarder] " << this->config.subject.name
+                                << " failed to store the read offset of spill segment "
+                                << key << ": " << o_err;
+                        return x::errors::Error(
+                            SPILL_STORED,
+                            "segment " + std::to_string(key) + ": " + c_err.message()
+                        );
+                    }
                     if (!c_err.matches(x::errors::UNAUTHORIZED)) {
                         reader->mark_sent();
                         return c_err;
@@ -988,8 +1007,9 @@ class Forwarder {
 
     /// @brief waits out the backoff after a Core error, or until retry(), and reports
     /// the queue while it waits. When spooled, it spools the queue and returns true
-    /// with the queue spooled and synced, so the next live writer gets only newer
-    /// frames. Returns false once close() begins, so a stop never waits it out.
+    /// with the queue spooled and synced, so the next live writer sends the outage
+    /// before newer frames. Returns false once close() begins, so a stop never waits it
+    /// out.
     bool back_off(const x::errors::Error &err, const bool spooled) {
         this->failures++;
         const auto interval = this->backoff.interval(this->failures);
@@ -1017,6 +1037,7 @@ class Forwarder {
     /// subject within subject_wait. Any other Core error stops the forwarder. Returns
     /// false when the forwarder must stop.
     bool wait(const x::errors::Error &err) {
+        if (err.matches(SPILL_STORED) && !this->expired()) return true;
         const bool transient = err.matches(SPILL_UNREAD) ||
                                synnax::errors::classify(err) ==
                                    synnax::errors::Kind::TRANSIENT;
