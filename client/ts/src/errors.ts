@@ -150,9 +150,6 @@ export class DisconnectedError extends SynnaxError.sub("disconnected") {
 export const isConnectionError = (err: unknown): boolean =>
   Unreachable.matches(err) || Timeout.matches(err) || DisconnectedError.matches(err);
 
-const DOCUMENT_REFETCHES =
-  "The document fetches its latest state from the Core. No action is needed.";
-
 // The status text of each kind of InternalError: what failed, then what the user loses
 // and what to do now.
 const INTERNAL_STATUSES = {
@@ -180,21 +177,10 @@ const INTERNAL_STATUSES = {
       "Some lists and values may be out of date until they change again. Reload " +
       "the window to fetch them again.",
   },
-  documentChange: {
-    message: "Failed to apply a change to a document",
-    description: DOCUMENT_REFETCHES,
-  },
-  remoteChange: {
-    message: "Failed to apply a change from another session",
-    description: DOCUMENT_REFETCHES,
-  },
-  documentFetch: {
-    message: "Failed to fetch a document",
-    description:
-      "The document may show old content until it changes again. Reload the window " +
-      "to fetch it again.",
-  },
 } as const;
+
+const refreshesOnItsOwn = (records: string) =>
+  `Views of ${records} refresh from the Core on their own. No action is needed.`;
 
 // The status text of each kind of InternalError that one kind of record loses, such as
 // "ranges".
@@ -215,6 +201,20 @@ const RECORD_STATUSES = {
     message: "Failed to load some records",
     description: (records: string) =>
       `Views of ${records} may leave out records that they should show. Reload the ` +
+      "window to fetch them again.",
+  },
+  documentChange: {
+    message: "Failed to apply a change",
+    description: refreshesOnItsOwn,
+  },
+  remoteChange: {
+    message: "Failed to apply a change from another session",
+    description: refreshesOnItsOwn,
+  },
+  documentFetch: {
+    message: "Failed to fetch the latest version",
+    description: (records: string) =>
+      `Views of ${records} may be out of date until they change again. Reload the ` +
       "window to fetch them again.",
   },
 } as const;

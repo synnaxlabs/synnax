@@ -32,6 +32,7 @@ import { batch } from "@/batch";
 import { framer } from "@/framer";
 import {
   AccessDeniedError,
+  InternalError,
   MissingCredentialsError,
   NotCachedError,
   ValidationError,
@@ -170,6 +171,16 @@ const prime = (
   key: string,
   values: Record<string, number> = {},
 ) => docs.set(key, { values });
+
+/** The text that the Console shows for a reported InternalError. */
+const statusOf = (error: Error) => {
+  if (!InternalError.matchExact(error)) throw new Error("not an InternalError");
+  const { message, subject, description } = error;
+  return { message, subject, description };
+};
+
+const REFRESHES_ON_THEIR_OWN =
+  "Views of documents refresh from the Core on their own. No action is needed.";
 
 /** Records an undo entry that sets the field to value, with an inverse to previous. */
 const recordSet = (
@@ -2526,8 +2537,12 @@ describe("actions.Controller", () => {
       const settled = controller.settled("k");
       await vi.advanceTimersByTimeAsync(10_000);
       await settled;
-      expect(errors.map(({ message }) => message)).toEqual([
-        "Failed to apply a change to a document",
+      expect(errors.map(statusOf)).toEqual([
+        {
+          message: "Failed to apply a change",
+          subject: "Documents",
+          description: REFRESHES_ON_THEIR_OWN,
+        },
       ]);
       await vi.advanceTimersByTimeAsync(1_000);
       expect(fetch).toHaveBeenCalledExactlyOnceWith(["k"]);
@@ -3029,12 +3044,39 @@ describe("actions.Controller", () => {
         { key: "j", dispatchKey: "f-2", seq: 1, actions: [set("a", 2)] },
       ]);
       expect(docs.get("j")).toEqual({ values: { a: 2 } });
-      expect(errors.map(({ message }) => message)).toEqual([
-        "Failed to apply a change from another session",
+      expect(errors.map(statusOf)).toEqual([
+        {
+          message: "Failed to apply a change from another session",
+          subject: "Documents",
+          description: REFRESHES_ON_THEIR_OWN,
+        },
       ]);
       expect((errors[0].cause as Error).message).toBe("the doc cannot hold the action");
       await expect.poll(() => docs.get("k")).toEqual({ key: "k", values: { a: 7 } });
       expect(fetch).toHaveBeenCalledExactlyOnceWith(["k"]);
+    });
+
+    it("reports a failed fetch of a doc that a frame could not change", async () => {
+      const failure = new Error("the Core failed");
+      const fetch = vi.fn(async (): Promise<Array<Doc & { key: string }>> => {
+        throw failure;
+      });
+      const { docs, controller, errors } = setupStore({ fetch });
+      prime(docs, "k", { a: 0 });
+      void controller
+        .listener("docs_dispatch", frameZ)
+        .onChange([
+          { key: "k", dispatchKey: "f-1", seq: 1, actions: [{ type: "invalid" }] },
+        ]);
+      await expect.poll(() => errors.length).toBe(2);
+      expect(statusOf(errors[1])).toEqual({
+        message: "Failed to fetch the latest version",
+        subject: "Documents",
+        description:
+          "Views of documents may be out of date until they change again. Reload the " +
+          "window to fetch them again.",
+      });
+      expect(errors[1].cause).toBe(failure);
     });
 
     it("applies a frame again after it failed to apply", () => {
