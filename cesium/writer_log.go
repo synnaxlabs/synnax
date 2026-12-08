@@ -197,7 +197,8 @@ func (db *DB) readLogChannels(
 }
 
 // openState opens the state writer of w on stateCfg, with the start and bound of cfg,
-// and takes over the open segments of its keys that the state hands over.
+// once the orphan pass is done. It then takes over the open segments of its keys that
+// the state hands over. It returns ctx.Err() when ctx ends before the pass.
 func (w *logWriter) openState(
 	ctx context.Context,
 	db *DB,
@@ -210,6 +211,11 @@ func (w *logWriter) openState(
 	}
 	stateCfg.Bounded = cfg.Bounded
 	stateCfg.Holder = cfg.Holder
+	select {
+	case <-w.e.ready:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	st, err := db.engine.state.OpenWriter(ctx, stateCfg)
 	if err != nil {
 		return err
@@ -515,11 +521,6 @@ func (w *logWriter) checkOrder(
 // append appends p to the open segment of lk, which it creates first when lk has none.
 func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 	if lk.w == nil {
-		select {
-		case <-w.e.ready:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
 		id, err := w.st.NewSegment(lk.ch.Key)
 		if err != nil {
 			return err

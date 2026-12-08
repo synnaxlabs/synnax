@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -52,7 +53,8 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		defer mu.Unlock()
 		return handled
 	}
-	open := func(ctx context.Context, opts ...cesium.Option) {
+	// openOnly opens db on fs and does not run it.
+	openOnly := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = MustOpen(cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(fs),
@@ -63,12 +65,20 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 				handled = append(handled, err)
 			}),
 		}, opts...)...))
+	}
+	open := func(ctx context.Context, opts ...cesium.Option) {
+		GinkgoHelper()
+		openOnly(ctx, opts...)
 		stop = StartRun(db.Run)
 	}
-	reopen := func(ctx context.Context, opts ...cesium.Option) {
+	closeDB := func() {
 		GinkgoHelper()
 		stop()
 		Expect(db.Close()).To(Succeed())
+	}
+	reopen := func(ctx context.Context, opts ...cesium.Option) {
+		GinkgoHelper()
+		closeDB()
 		open(ctx, opts...)
 	}
 	BeforeEach(func(ctx SpecContext) {
@@ -353,6 +363,50 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		Expect(segments(fixed)).To(Equal(names))
 		Expect(errs()).To(BeEmpty())
 		expectWritten(ctx, 0)
+	})
+
+	It("Should take over an open segment only after the orphan pass cuts it", func(
+		ctx SpecContext,
+	) {
+		session(ctx, 10*telem.SecondTS, 32)
+		gate := rootListGateFS{
+			FS:      fs,
+			armed:   &atomic.Bool{},
+			held:    make(chan struct{}),
+			once:    &sync.Once{},
+			release: make(chan struct{}),
+		}
+		release := sync.OnceFunc(func() { close(gate.release) })
+		DeferCleanup(release)
+		closeDB()
+		fs = gate
+		openOnly(ctx)
+		gate.armed.Store(true)
+		stop = StartRun(db.Run)
+		Eventually(gate.held).WithTimeout(10 * time.Second).Should(BeClosed())
+		closed := make(chan error, 1)
+		go func() {
+			defer GinkgoRecover()
+			start := 20 * telem.SecondTS
+			w := openWriter(ctx, start)
+			write(ctx, w, 32, start, start+telem.SecondTS, start+2*telem.SecondTS)
+			closed <- w.Close()
+		}()
+		Consistently(closed).WithTimeout(200 * time.Millisecond).ShouldNot(Receive())
+		release()
+		Eventually(closed).WithTimeout(10 * time.Second).Should(Receive(Succeed()))
+		expectSegments(1)
+		expectWritten(ctx, 0)
+		size := func() int64 {
+			GinkgoHelper()
+			dir := strconv.Itoa(int(fixed))
+			return MustSucceed(fs.Stat(dir + "/" + segments(fixed)[0])).Size()
+		}
+		before := size()
+		reopen(ctx)
+		Expect(size()).To(Equal(before))
+		expectWritten(ctx, 0)
+		Expect(errs()).To(BeEmpty())
 	})
 })
 
