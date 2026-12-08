@@ -777,7 +777,8 @@ TEST(ScannerTest, testWarnsUntilLibraryLoads) {
                 ),
                 x::errors::NIL
             };
-        }
+        },
+        nullptr
     );
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto rack = create_rack(*client);

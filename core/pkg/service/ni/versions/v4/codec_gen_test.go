@@ -481,6 +481,7 @@ var _ = Describe("Codec", func() {
 				AutoStart:          false,
 				DataSavingDisabled: true,
 				StateRate:          telem.Rate(4.5),
+				ExecutionRate:      telem.Rate(5.5),
 				Channels: []v4.AOChannel{
 					{Variant: v4.AOCurrentChannel{
 						BaseAOChannel:      fullyPopulatedBaseAOChannel,
@@ -495,6 +496,7 @@ var _ = Describe("Codec", func() {
 				AutoStart:          false,
 				DataSavingDisabled: false,
 				StateRate:          telem.Rate(0),
+				ExecutionRate:      telem.Rate(0),
 				Channels:           []v4.AOChannel{},
 			}),
 			Entry("empty collections", v4.AnalogWriteConfig{
@@ -502,6 +504,7 @@ var _ = Describe("Codec", func() {
 				AutoStart:          false,
 				DataSavingDisabled: true,
 				StateRate:          telem.Rate(4.5),
+				ExecutionRate:      telem.Rate(5.5),
 				Channels:           []v4.AOChannel{},
 			}),
 		)
@@ -880,17 +883,18 @@ var _ = Describe("Codec", func() {
 				AutoStart:          false,
 				DataSavingDisabled: true,
 				StateRate:          telem.Rate(4.5),
+				ExecutionRate:      telem.Rate(5.5),
 				Channels: []v4.DOChannel{
 					{
-						Key:              "test_6",
-						Disabled:         true,
-						CmdChannel:       channel.Key(9),
-						StateChannel:     channel.Key(10),
-						CmdChannelName:   "test_10",
-						StateChannelName: "test_11",
-						Port:             13,
-						Device:           new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
-						Line:             15,
+						Key:              "test_7",
+						Disabled:         false,
+						CmdChannel:       channel.Key(10),
+						StateChannel:     channel.Key(11),
+						CmdChannelName:   "test_11",
+						StateChannelName: "test_12",
+						Port:             14,
+						Device:           new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
+						Line:             16,
 					},
 				},
 			}),
@@ -899,6 +903,7 @@ var _ = Describe("Codec", func() {
 				AutoStart:          false,
 				DataSavingDisabled: false,
 				StateRate:          telem.Rate(0),
+				ExecutionRate:      telem.Rate(0),
 				Channels:           []v4.DOChannel{},
 			}),
 			Entry("empty collections", v4.DigitalWriteConfig{
@@ -906,6 +911,7 @@ var _ = Describe("Codec", func() {
 				AutoStart:          false,
 				DataSavingDisabled: true,
 				StateRate:          telem.Rate(4.5),
+				ExecutionRate:      telem.Rate(5.5),
 				Channels:           []v4.DOChannel{},
 			}),
 		)
@@ -956,12 +962,14 @@ var _ = Describe("Codec", func() {
 				AutoStart:          false,
 				DataSavingDisabled: true,
 				StateRate:          telem.Rate(4.5),
+				ExecutionRate:      telem.Rate(5.5),
 			}),
 			Entry("zero values", v4.WriteConfig{
 				Key:                uuid.Nil(),
 				AutoStart:          false,
 				DataSavingDisabled: false,
 				StateRate:          telem.Rate(0),
+				ExecutionRate:      telem.Rate(0),
 			}),
 		)
 	})
@@ -1048,6 +1056,7 @@ func BenchmarkEncodeDecodeAnalogWriteConfig(b *testing.B) {
 		AutoStart:          false,
 		DataSavingDisabled: true,
 		StateRate:          telem.Rate(4.5),
+		ExecutionRate:      telem.Rate(5.5),
 		Channels: []v4.AOChannel{
 			{Variant: v4.AOCurrentChannel{
 				BaseAOChannel:      fullyPopulatedBaseAOChannel,
@@ -1295,17 +1304,18 @@ func BenchmarkEncodeDecodeDigitalWriteConfig(b *testing.B) {
 		AutoStart:          false,
 		DataSavingDisabled: true,
 		StateRate:          telem.Rate(4.5),
+		ExecutionRate:      telem.Rate(5.5),
 		Channels: []v4.DOChannel{
 			{
-				Key:              "test_6",
-				Disabled:         true,
-				CmdChannel:       channel.Key(9),
-				StateChannel:     channel.Key(10),
-				CmdChannelName:   "test_10",
-				StateChannelName: "test_11",
-				Port:             13,
-				Device:           new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
-				Line:             15,
+				Key:              "test_7",
+				Disabled:         false,
+				CmdChannel:       channel.Key(10),
+				StateChannel:     channel.Key(11),
+				CmdChannelName:   "test_11",
+				StateChannelName: "test_12",
+				Port:             14,
+				Device:           new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
+				Line:             16,
 			},
 		},
 	}
@@ -1364,6 +1374,7 @@ func BenchmarkEncodeDecodeWriteConfig(b *testing.B) {
 		AutoStart:          false,
 		DataSavingDisabled: true,
 		StateRate:          telem.Rate(4.5),
+		ExecutionRate:      telem.Rate(5.5),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -2029,6 +2040,7 @@ func FuzzDecodeAnalogWriteConfig(f *testing.F) {
 			AutoStart:          false,
 			DataSavingDisabled: true,
 			StateRate:          telem.Rate(4.5),
+			ExecutionRate:      telem.Rate(5.5),
 			Channels: []v4.AOChannel{
 				{Variant: v4.AOCurrentChannel{
 					BaseAOChannel:      fullyPopulatedBaseAOChannel,
@@ -2050,6 +2062,7 @@ func FuzzDecodeAnalogWriteConfig(f *testing.F) {
 			AutoStart:          false,
 			DataSavingDisabled: false,
 			StateRate:          telem.Rate(0),
+			ExecutionRate:      telem.Rate(0),
 			Channels:           []v4.AOChannel{},
 		}
 		w := orc.NewWriter(0)
@@ -2064,6 +2077,7 @@ func FuzzDecodeAnalogWriteConfig(f *testing.F) {
 			AutoStart:          false,
 			DataSavingDisabled: true,
 			StateRate:          telem.Rate(4.5),
+			ExecutionRate:      telem.Rate(5.5),
 			Channels:           []v4.AOChannel{},
 		}
 		w := orc.NewWriter(0)
@@ -2759,17 +2773,18 @@ func FuzzDecodeDigitalWriteConfig(f *testing.F) {
 			AutoStart:          false,
 			DataSavingDisabled: true,
 			StateRate:          telem.Rate(4.5),
+			ExecutionRate:      telem.Rate(5.5),
 			Channels: []v4.DOChannel{
 				{
-					Key:              "test_6",
-					Disabled:         true,
-					CmdChannel:       channel.Key(9),
-					StateChannel:     channel.Key(10),
-					CmdChannelName:   "test_10",
-					StateChannelName: "test_11",
-					Port:             13,
-					Device:           new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
-					Line:             15,
+					Key:              "test_7",
+					Disabled:         false,
+					CmdChannel:       channel.Key(10),
+					StateChannel:     channel.Key(11),
+					CmdChannelName:   "test_11",
+					StateChannelName: "test_12",
+					Port:             14,
+					Device:           new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
+					Line:             16,
 				},
 			},
 		}
@@ -2785,6 +2800,7 @@ func FuzzDecodeDigitalWriteConfig(f *testing.F) {
 			AutoStart:          false,
 			DataSavingDisabled: false,
 			StateRate:          telem.Rate(0),
+			ExecutionRate:      telem.Rate(0),
 			Channels:           []v4.DOChannel{},
 		}
 		w := orc.NewWriter(0)
@@ -2799,6 +2815,7 @@ func FuzzDecodeDigitalWriteConfig(f *testing.F) {
 			AutoStart:          false,
 			DataSavingDisabled: true,
 			StateRate:          telem.Rate(4.5),
+			ExecutionRate:      telem.Rate(5.5),
 			Channels:           []v4.DOChannel{},
 		}
 		w := orc.NewWriter(0)
@@ -2914,6 +2931,7 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 			AutoStart:          false,
 			DataSavingDisabled: true,
 			StateRate:          telem.Rate(4.5),
+			ExecutionRate:      telem.Rate(5.5),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2927,6 +2945,7 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 			AutoStart:          false,
 			DataSavingDisabled: false,
 			StateRate:          telem.Rate(0),
+			ExecutionRate:      telem.Rate(0),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

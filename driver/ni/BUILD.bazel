@@ -71,6 +71,7 @@ cc_library(
         "//x/cpp/lib",
         "//x/cpp/loop",
         "//x/cpp/spatial",
+        "//x/cpp/thread/rt",
         "@nlohmann_json//:json",
     ],
 )

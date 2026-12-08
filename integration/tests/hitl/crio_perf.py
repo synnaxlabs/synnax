@@ -16,8 +16,9 @@ from operator import eq
 import synnax as sy
 from framework.utils import create_indexed_pair, create_virtual_channel
 from tests.arc.wait_accuracy_samples import _WaitSamples
+from tests.driver.task import DriverTask
 from tests.hitl import latency
-from tests.hitl.crio_arc import _ArcOnCRIO
+from tests.hitl.crio_arc import CRIOArcLoop, _ArcOnCRIO, create_loop_tasks
 from tests.hitl.crio_ni import CRIOAnalogRead
 from tests.hitl.read_rate import ReadRateCase
 
@@ -90,3 +91,18 @@ class CRIOAnalogReadRate(ReadRateCase[sy.ni.AnalogReadTask], CRIOAnalogRead):
     task_name = "HITL cRIO Analog Read Rate"
     # Up to the 250 kS/s of the NI 9205 across four inputs.
     RATES_HZ = [10_000, 25_000, 50_000, 62_500]
+
+
+class CRIOClockedArcLoop(CRIOArcLoop):
+    """Closes the loop of CRIOArcLoop with a faster read task, and a write task that
+    writes AO0 at the ticks of a 2 kHz clock instead of one DAQmx call per command."""
+
+    arc_name_prefix = "CRIOClockedArcLoop"
+
+    def create_tasks(self) -> list[DriverTask[sy.task.StartConfig]]:
+        return create_loop_tasks(
+            self.client,
+            sample_rate=10 * sy.Rate.KHZ,
+            stream_rate=sy.Rate.KHZ,
+            execution_rate=2 * sy.Rate.KHZ,
+        )

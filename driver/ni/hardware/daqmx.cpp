@@ -34,6 +34,20 @@ x::errors::Error Base::abort() {
     return this->dmx->TaskControl(this->task_handle, DAQmx_Val_Task_Abort);
 }
 
+std::pair<bool, x::errors::Error>
+Base::wait_for_clock(const x::telem::TimeSpan timeout) {
+    bool32 late = 0;
+    const auto err = this->dmx->WaitForNextSampleClock(
+        this->task_handle,
+        timeout.seconds(),
+        &late
+    );
+    if (err.matches(ni::daqmx::MISSED_SAMPLE_CLOCK) ||
+        err.matches(ni::daqmx::MISSED_SAMPLE_CLOCKS))
+        return {true, x::errors::NIL};
+    return {late != 0, err};
+}
+
 DigitalWriter::DigitalWriter(
     const std::shared_ptr<ni::daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle

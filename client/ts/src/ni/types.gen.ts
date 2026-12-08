@@ -429,6 +429,7 @@ export interface DOChannel extends z.infer<typeof doChannelZ> {}
 
 export const writeConfigZ = task.persistConfigZ.extend({
   stateRate: z.number().gt(0).default(10),
+  executionRate: z.number().min(0).default(0),
 });
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
 
