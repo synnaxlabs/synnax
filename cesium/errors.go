@@ -46,8 +46,8 @@ func decode(_ *errors.Codec, p errors.Payload) (error, bool) {
 
 // ErrorProvider encodes and decodes the error of a write that overlaps stored data as
 // type sy.validation.overlap, so a client can tell it from other validation errors. It
-// must come before
-// the validation provider, which would encode it as a plain validation error.
+// must come before the validation provider, which would encode it as a plain validation
+// error.
 func ErrorProvider() errors.Provider {
 	return errors.Provider{Encode: encode, Decode: decode}
 }

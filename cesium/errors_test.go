@@ -22,9 +22,9 @@ import (
 
 var _ = Describe("ErrorProvider", func() {
 	codec := errors.NewCodec(cesium.ErrorProvider(), validate.ErrorProvider())
-	It("Should encode a write that overlaps stored data as an overlap, and decode it "+
-		"back", func(ctx SpecContext) {
-		db := mustOpenDBOnFS(ctx, xfs.NewMem())
+	DescribeTable("Should encode a write that overlaps stored data as an overlap, and "+
+		"decode it back", func(ctx SpecContext, opts ...cesium.Option) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem(), opts...)
 		const index cesium.ChannelKey = 1
 		Expect(db.CreateChannel(ctx, cesium.Channel{
 			Key:      index,
@@ -54,7 +54,10 @@ var _ = Describe("ErrorProvider", func() {
 			MatchError(pld.Data),
 		))
 		Expect(codec.Encode(decoded, false)).To(Equal(pld))
-	})
+	},
+		Entry("on the domain layout"),
+		Entry("on the pointer log", cesium.WithPointerLog()),
+	)
 	It("Should leave other validation errors to the validation provider", func() {
 		pld := codec.Encode(validate.Errorf("bad"), false)
 		Expect(pld).To(Equal(errors.Payload{Type: "sy.validation", Data: "bad"}))
