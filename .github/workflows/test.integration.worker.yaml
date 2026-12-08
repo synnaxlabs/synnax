@@ -193,7 +193,6 @@ jobs:
             --driver-binary "$env:USERPROFILE\synnax-binaries\synnax-driver.exe" `
             --release-driver-binary `
             "$env:USERPROFILE\synnax-binaries\synnax-driver-release.exe" `
-            --next-core-binary "$env:USERPROFILE\synnax-binaries\synnax-next.exe" `
             @tcArgs
 
       - name: Test conductor (Ubuntu)

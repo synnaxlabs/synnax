@@ -31,9 +31,11 @@ fi
 CORE_ARTIFACTS=()
 DRIVER_ARTIFACTS=()
 # The release-stamped Driver and next-minor Core build with their dev siblings, so a run
-# serves a component only with both.
+# serves a component only with both. Only Linux builds a next-minor Core.
+core_next() { if [ "$1" = linux ]; then echo "synnax-core-next-$1"; fi; }
 for os in "${OS_NAMES[@]}"; do
-    CORE_ARTIFACTS+=("synnax-core-${os}" "synnax-core-next-${os}")
+    CORE_ARTIFACTS+=("synnax-core-${os}")
+    if [ "${os}" = linux ]; then CORE_ARTIFACTS+=("synnax-core-next-${os}"); fi
     DRIVER_ARTIFACTS+=("synnax-driver-${os}" "synnax-driver-release-${os}")
 done
 # Binary checks download the Driver from the reused run, so a full skip needs both.
@@ -498,7 +500,7 @@ main() {
     local os name rows
     RECENT_RUNS=""
     for os in "${OS_NAMES[@]}"; do
-        for name in "synnax-core-${os}" "synnax-core-next-${os}" \
+        for name in "synnax-core-${os}" $(core_next "${os}") \
             "synnax-driver-${os}" "synnax-driver-release-${os}" \
             "synnax-console-assets-${os}"; do
             rows=$(artifact_rows "${name}")
@@ -540,7 +542,7 @@ main() {
             "${os}" CONSOLE)
         console_ids=$(jq -c --arg os "${os}" --arg run "${run}" '.[$os] = $run' \
             <<< "${console_ids}")
-        core_names="synnax-core-${os} synnax-core-next-${os} synnax-driver-${os}"
+        core_names="synnax-core-${os} $(core_next "${os}") synnax-driver-${os}"
         core_names+=" synnax-console-assets-${os}"
         run=$(find_reusable_run "core ${os}" "${core_names}" all "${os}" UNION)
         core_ids=$(jq -c --arg os "${os}" --arg run "${run}" '.[$os] = $run' \

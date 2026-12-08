@@ -330,6 +330,7 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Download next-minor Core artifact
+        if: matrix.os-name == 'linux'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: synnax-core-next-${{ matrix.os-name }}
@@ -356,11 +357,16 @@ jobs:
           minor() { grep -oE "$1"'[0-9]+\.[0-9]+' | head -1 | sed -E "s/^$1//"; }
           driver=$("skew-binaries/synnax-driver-release-$OS_NAME$EXE" version 2>&1 \
             | minor 'Synnax Driver v')
+          if [ -z "$driver" ] || [ "$driver" = 0.0 ]; then
+            echo "::error::Want a Driver stamped with a release version, got $driver"
+            exit 1
+          fi
+          # Only Linux builds the next-minor Core.
+          [ "$OS_NAME" = linux ] || exit 0
           core=$("skew-binaries/synnax-next-$OS_NAME$EXE" version | minor 'Synnax ')
           echo "Driver $driver, Core $core"
-          if [ -z "$driver" ] || [ "$driver" = 0.0 ] \
-            || [ "$core" != "${driver%.*}.$((${driver#*.} + 1))" ]; then
-            echo "::error::Want a release Driver and a Core one minor up"
+          if [ "$core" != "${driver%.*}.$((${driver#*.} + 1))" ]; then
+            echo "::error::Want a Core one minor above the Driver"
             exit 1
           fi
 
