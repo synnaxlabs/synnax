@@ -1893,14 +1893,14 @@ class TestFrameTime:
     def test_time_across_reduced_time_series_beside_raw_time(self) -> None:
         """Should give a reduced series that spans two reduced time series their stamps
         when the raw time of its clock starts at the same alignments."""
-        values = _values([2.0, 3.0], 2, 1)
+        values = _values([2.0, 3.0, 4.0], 2, 1)
         values.alignment_multiple = 2
         reduced = [_stamps([1, 3], 0, 1), _stamps([5, 7], 4, 1)]
         for stamps in reduced:
             stamps.alignment_multiple = 2
         raw = [_stamps([1, 2, 3, 4], 0, 1), _stamps([5, 6, 7, 8], 4, 1)]
         fr = _read([3], sy.Frame([3, 1, 1, 1, 1], [values, *raw, *reduced]))
-        assert list(fr.time(3)) == [3, 5]
+        assert list(fr.time(3)) == [3, 5, 7]
 
     def test_no_time_in_an_empty_time_series(self) -> None:
         """Should fail for a series whose clock has only an empty time series."""
