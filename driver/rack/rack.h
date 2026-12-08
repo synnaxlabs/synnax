@@ -41,6 +41,7 @@
 #include "driver/modbus/modbus.h"
 #endif
 
+#include "driver/common/common.h"
 #include "driver/common/sample_clock.h"
 #include "driver/ethercat/ethercat.h"
 #include "driver/file/file.h"
@@ -79,6 +80,14 @@ const std::string OUTBOX_FAILURE_MSG = "Failed to open outbox";
 
 /// @brief the message of the rack status when the outbox cannot send.
 const std::string OUTBOX_STUCK_MSG = "Outbox stuck";
+
+/// @brief the message of the rack status when the Arc status keys file has a fault.
+const std::string KEYS_WARNING_MSG = "Fault in Arc status keys file";
+
+/// @brief returns the warning of status keys at path that err kept from loading or
+/// from removing their temp files.
+status::Health
+keys_warning(const std::filesystem::path &path, const x::errors::Error &err);
 
 /// @brief returns the warning of an outbox in dir whose first call failed with err for
 /// stuck_after.
@@ -203,6 +212,8 @@ struct Config {
     synnax::Config connection;
     /// @brief the settings of the outbox. The rack sets its directory and client.
     outbox::Config outbox;
+    /// @brief the most status names whose key the Driver keeps across restarts.
+    std::size_t status_keys = arc::status::DEFAULT_MAX_KEYS;
     /// @brief the list of integrations enabled for the driver.
     std::vector<std::string> integrations;
     /// @brief the state directory of the Driver. Integrations keep their own files,
@@ -219,6 +230,13 @@ struct Config {
     x::errors::Error outbox_err;
     /// @brief the warning of a stuck outbox, which the rack status reports.
     std::shared_ptr<status::Alert> outbox_alert = std::make_shared<status::Alert>();
+    /// @brief the warning of a fault in the status keys file, which the rack status
+    /// reports until a key saves.
+    std::shared_ptr<status::Alert> keys_alert = std::make_shared<status::Alert>();
+    /// @brief the keys of resolved Arc status sets, or the error that kept them from
+    /// loading. Set by open_outbox, which removes their temp files only once it holds
+    /// the outbox lock.
+    std::pair<std::shared_ptr<arc::status::Keys>, x::errors::Error> status_keys_store;
 
     /// @brief returns a new task factory to use for creating tasks in the task manager.
     /// Give it the same client as the task manager. With an incompatible Core, the
@@ -402,6 +420,14 @@ struct Config {
         };
         this->outbox.max_bytes = size("outbox_size", this->outbox.max_bytes);
         this->outbox.max_calls = count("outbox_max_calls", this->outbox.max_calls);
+        this->outbox.max_open_ranges = count(
+            "outbox_max_open_ranges",
+            this->outbox.max_open_ranges
+        );
+        this->outbox.max_ends_when_full = count(
+            "outbox_max_ends_when_full",
+            this->outbox.max_ends_when_full
+        );
         const auto max_payload = size("outbox_max_payload", this->outbox.max_payload);
         if (max_payload > journal::MAX_PAYLOAD)
             p.field_err(
@@ -440,6 +466,7 @@ struct Config {
             this->outbox.sync_interval
         );
         this->outbox.stuck_after = span("outbox_stuck_after", this->outbox.stuck_after);
+        this->status_keys = count("outbox_status_keys", this->status_keys);
     }
 
     [[nodiscard]] x::errors::Error load_args(x::args::Parser &args);
@@ -498,6 +525,41 @@ inline bool waits_out(const x::errors::Error &err, const bool reconnecting) {
            (reconnecting && kind == synnax::errors::Kind::INTERRUPTED);
 }
 
+/// @brief opens the status keys and the outbox of client in the data directory of cfg,
+/// and sets cfg.outbox_err and cfg.status_keys_store. Raises cfg.keys_alert when the
+/// keys file has a fault.
+/// @returns the outbox, or null when it cannot open. The Driver then runs without it.
+std::unique_ptr<outbox::Outbox>
+open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client);
+
+/// @brief the warning that the rack status shows while its task manager waits for the
+/// Core. Not safe for concurrent use.
+class WaitWarning {
+    common::CoreWait wait;
+    task::RackWarning warning;
+
+public:
+    explicit WaitWarning(const x::telem::TimeSpan delay): wait(delay) {}
+
+    /// @returns the warning to show after a run of the task manager failed with err at
+    /// now.
+    task::RackWarning
+    failed(const x::errors::Error &err, const x::telem::TimeStamp now) {
+        const auto w = this->wait.failed(err, now);
+        this->warning = {.message = w.message, .description = w.description};
+        return this->warning;
+    }
+
+    /// @returns the warning to show after a run reached the Core at now. It clears once
+    /// the run lasts the delay, so a run that fails sooner keeps it without a flicker.
+    /// A license warning clears at once.
+    task::RackWarning reached(const x::telem::TimeStamp now) {
+        this->wait.opened(now);
+        this->warning.clears_at = this->wait.ends_at();
+        return this->warning;
+    }
+};
+
 /// @brief rack is the entry point for driver operation. It is responsible for
 /// communicating its identity to the Synnax cluster and managing the lifecycle
 /// of tasks that are assigned to it.
@@ -508,6 +570,16 @@ class Rack {
     std::unique_ptr<task::Manager> task_manager;
     x::breaker::Breaker breaker;
     x::errors::Error run_err = x::errors::NIL;
+    /// @brief the warning that the rack status shows while the task manager waits.
+    WaitWarning wait_warning{task::DEFAULT_CORE_WARNING_DELAY};
+
+    /// @brief shows the warning of err in the rack status once the wait for the Core
+    /// has lasted the warning delay, or at once for a license error.
+    void warn_while_waiting(const x::errors::Error &err);
+
+    /// @brief records that a task manager run reached the Core. The warning clears
+    /// once the run lasts the warning delay.
+    void reached_core();
 
     /// @brief returns true if the error cannot be recovered from and the rack
     /// should stop operations and shut down. Calls on_shutdown unless a stop caused

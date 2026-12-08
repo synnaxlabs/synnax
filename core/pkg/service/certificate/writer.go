@@ -116,7 +116,7 @@ func (w Writer) Refresh(ctx context.Context, key Key, details Details) error {
 
 func checkFile(f FileCertificate, privateKey []byte) error {
 	v := validate.New("certificate")
-	v.NotEmptyString("certificate_path", f.CertificatePath)
+	v.NotEmptyString("path", f.Path)
 	if f.PrivateKeyFile != nil {
 		secret.ValidateFilename(v, "private_key_file", *f.PrivateKeyFile)
 	}

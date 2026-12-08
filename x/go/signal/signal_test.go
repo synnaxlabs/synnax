@@ -33,6 +33,26 @@ func immediatelyPanic() error { panic("routine panicked") }
 
 func immediatelyReturnNil(context.Context) error { return nil }
 
+// goMaskedFailure starts a routine that returns context.Canceled once ctx is cancelled
+// and closes siblingReturned, and a routine that returns errRoutineFailed once release
+// closes.
+func goMaskedFailure(
+	ctx signal.Context,
+) (release chan struct{}, siblingReturned <-chan struct{}) {
+	release = make(chan struct{})
+	returned := make(chan struct{})
+	ctx.Go(func(ctx context.Context) error {
+		<-ctx.Done()
+		close(returned)
+		return ctx.Err()
+	})
+	ctx.Go(func(context.Context) error {
+		<-release
+		return errRoutineFailed
+	})
+	return release, returned
+}
+
 var _ = Describe("Signal", func() {
 	Describe("Coordination", func() {
 		Describe("CancelOnFail", func() {
@@ -100,17 +120,7 @@ var _ = Describe("Signal", func() {
 				"Should report the genuine failure when a sibling's context.Canceled is recorded first",
 				func() {
 					ctx, cancel := signal.Isolated()
-					release := make(chan struct{})
-					siblingReturned := make(chan struct{})
-					ctx.Go(func(ctx context.Context) error {
-						<-ctx.Done()
-						close(siblingReturned)
-						return ctx.Err()
-					})
-					ctx.Go(func(context.Context) error {
-						<-release
-						return errRoutineFailed
-					})
+					release, siblingReturned := goMaskedFailure(ctx)
 					cancel()
 					Eventually(siblingReturned).Should(BeClosed())
 					close(release)
@@ -122,17 +132,7 @@ var _ = Describe("Signal", func() {
 				"Should let NewHardShutdown surface the genuine failure instead of skipping it as a cancellation",
 				func() {
 					ctx, cancel := signal.Isolated()
-					release := make(chan struct{})
-					siblingReturned := make(chan struct{})
-					ctx.Go(func(ctx context.Context) error {
-						<-ctx.Done()
-						close(siblingReturned)
-						return ctx.Err()
-					})
-					ctx.Go(func(context.Context) error {
-						<-release
-						return errRoutineFailed
-					})
+					release, siblingReturned := goMaskedFailure(ctx)
 					go func() {
 						<-siblingReturned
 						close(release)

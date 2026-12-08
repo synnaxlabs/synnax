@@ -764,7 +764,7 @@ func (s *Service) folderPaths(
 	if err != nil {
 		return change{}, err
 	}
-	paths, _, err := s.paths(ctx, snap, tombstones, nil)
+	paths, err := s.paths(ctx, snap, tombstones)
 	if err != nil {
 		return change{}, err
 	}

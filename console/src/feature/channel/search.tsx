@@ -64,7 +64,7 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
         onClick: () => editCalculation({ channelKey: ch.key }),
       },
     ];
-  if (rename == null || ch.builtIn) return [enter, beside];
+  if (rename == null || ch.builtin) return [enter, beside];
   return [enter, beside, rename];
 };
 

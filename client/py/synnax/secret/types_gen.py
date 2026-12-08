@@ -139,7 +139,7 @@ class FileSecret(Base):
     """
 
     source: Literal["file"] = "file"
-    file_name: str
+    filename: str
     rack: rack_.Key = Field(gt=0, le=4294967295)
 
 

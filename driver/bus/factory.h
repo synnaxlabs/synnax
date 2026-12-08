@@ -12,21 +12,25 @@
 #include <algorithm>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/device/types.gen.h"
+#include "client/cpp/icd/types.gen.h"
 #include "client/cpp/status/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/telem.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/device.h"
 #include "driver/bus/holders.h"
+#include "driver/bus/sender.h"
 #include "driver/bus/tasks.h"
 #include "driver/common/common.h"
 #include "driver/common/status.h"
@@ -67,6 +71,19 @@ report_status(std::shared_ptr<task::Context> ctx, const Device<Properties> &dev)
         }
         ctx->set_device_status(std::move(status));
     };
+}
+
+/// @brief returns the key of the device that a task config names, or an empty string
+/// when it names none.
+inline std::string device_key(const std::string &key) {
+    return key;
+}
+
+/// @brief returns the key of the typed device that a task config names, or an empty
+/// string when it names none or a nil key.
+inline std::string device_key(const std::optional<x::uuid::UUID> &key) {
+    if (!key.has_value() || key->is_nil()) return "";
+    return key->to_string();
 }
 
 /// @brief reads the device with key through client.
@@ -114,6 +131,26 @@ struct FactoryConfig {
     /// A write task sends, and a read task sends when an entry polls.
     std::function<x::errors::Error(const Device<Properties> &dev)> check_send =
         [](const Device<Properties> &) { return x::errors::NIL; };
+    /// @brief header gives the header of each message that a write task sends to dev,
+    /// for a transport with a message header of its own. Empty for a transport with
+    /// none.
+    std::function<std::pair<Encode, x::errors::Error>(
+        const Device<Properties> &dev,
+        const synnax::icd::ICD &ic,
+        const synnax::icd::Message &msg
+    )>
+        header;
+    /// @brief read configures a read task on dev from its enabled entries, in place of
+    /// configure_entries, for a transport whose reads do not split a stream. Empty
+    /// uses configure_entries.
+    std::function<std::pair<common::ConfigureResult, x::errors::Error>(
+        const std::shared_ptr<task::Context> &ctx,
+        const synnax::task::Task &task,
+        const synnax::task::PersistConfig &cfg,
+        const std::vector<synnax::bus::ReadEntry> &entries,
+        const Device<Properties> &dev
+    )>
+        read;
 };
 
 /// @brief Factory configures the read tasks whose config is a ReadConfig and the write
@@ -140,20 +177,22 @@ class Factory final : public task::Factory {
     ) {
         x::json::Parser parser(task.config);
         const auto cfg = ReadConfig::parse(parser);
-        if (cfg.device.empty()) parser.field_err("device", "this field is required");
+        const auto key = device_key(cfg.device);
+        if (key.empty()) parser.field_err("device", "this field is required");
         std::vector<synnax::bus::ReadEntry> entries;
         for (const auto &e: cfg.entries)
             if (!e.disabled) entries.push_back(e);
         if (entries.empty())
             parser.field_err("entries", "at least one entry must be enabled");
         if (!parser.ok()) return {common::ConfigureResult{}, parser.error()};
-        auto [dev, err] = this->cfg.retrieve(*ctx->client, cfg.device);
+        auto [dev, err] = this->cfg.retrieve(*ctx->client, key);
         if (err) return {common::ConfigureResult{}, err};
         if (std::ranges::any_of(entries, [](const auto &e) {
                 return e.poll.has_value();
             }))
             if (const auto check_err = this->cfg.check_send(dev))
                 return {common::ConfigureResult{}, check_err};
+        if (this->cfg.read) return this->cfg.read(ctx, task, cfg, entries, dev);
         return configure_entries(
             ctx,
             task,
@@ -172,24 +211,32 @@ class Factory final : public task::Factory {
     ) const {
         x::json::Parser parser(task.config);
         const auto cfg = WriteConfig::parse(parser);
-        if (cfg.device.empty()) parser.field_err("device", "this field is required");
+        const auto key = device_key(cfg.device);
+        if (key.empty()) parser.field_err("device", "this field is required");
         std::vector<synnax::bus::WriteTarget> targets;
         for (const auto &t: cfg.targets)
             if (!t.disabled) targets.push_back(t);
         if (targets.empty())
             parser.field_err("targets", "at least one target must be enabled");
         if (!parser.ok()) return {common::ConfigureResult{}, parser.error()};
-        auto [dev, err] = this->cfg.retrieve(*ctx->client, cfg.device);
+        auto [dev, err] = this->cfg.retrieve(*ctx->client, key);
         if (err) return {common::ConfigureResult{}, err};
         if (const auto check_err = this->cfg.check_send(dev))
             return {common::ConfigureResult{}, check_err};
+        Header header;
+        if (this->cfg.header)
+            header = [h = this->cfg.header, dev](
+                         const synnax::icd::ICD &ic,
+                         const synnax::icd::Message &msg
+                     ) { return h(dev, ic, msg); };
         return configure_targets(
             ctx,
             task,
             cfg,
             targets,
             this->acquire(ctx, dev),
-            this->cfg.datagram
+            this->cfg.datagram,
+            header
         );
     }
 

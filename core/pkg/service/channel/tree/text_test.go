@@ -542,7 +542,7 @@ var _ = Describe("Text pass", Ordered, func() {
 		f := createFolder(ctx, UniqueChannelName(), nil)
 		dead := deleteShown(ctx, f)
 		a := createArc(ctx, fn(f.Name+"."+dead.Name))
-		planned := MustSucceed(svc.PlanDelete(ctx, db, []group.Key{f.Key}, nil))
+		planned := MustSucceed(svc.PlanDelete(ctx, db, []group.Key{f.Key}))
 		Expect(planned.Entries).ToNot(BeEmpty())
 		Expect(planned.Entries).ToNot(ContainElement(HaveField("Record", a)))
 	})
@@ -556,13 +556,13 @@ var _ = Describe("Text pass", Ordered, func() {
 		a := createArc(ctx, fn(f.Name+"."+ch.Name+" + "+f.Name+"."+dead.Name))
 		keys := []group.Key{f.Key}
 		pass := MustSucceed(svc.PrepareUngroup(ctx, keys))
-		planned := MustSucceed(svc.PlanUngroup(ctx, db, keys, pass, nil))
+		planned := MustSucceed(svc.PlanUngroup(ctx, db, keys, pass))
 		Expect(planned.Entries).To(ContainElement(impact.Entry{
 			Record: a,
 			Effect: impact.EffectUpdateText,
 		}))
 		Expect(inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
-			return svc.ApplyUngroup(ctx, tx, keys, pass, planned.Token, nil)
+			return svc.ApplyUngroup(ctx, tx, keys, pass, planned.Token)
 		})).To(Succeed())
 		Expect(
 			arcText(ctx, a),
@@ -670,25 +670,6 @@ var _ = Describe("Text pass", Ordered, func() {
 				To(ContainElement(noted(a.ResourceID(), impact.NoteBareRebind)))
 			return nil
 		})).To(Succeed())
-	})
-
-	It("Should count a hidden edited holder under update_text and a hidden noted "+
-		"holder under keep", func(ctx SpecContext) {
-		from := createFolder(ctx, spaced(), nil)
-		f := createFolder(ctx, UniqueChannelName(), nil)
-		to := createFolder(ctx, UniqueChannelName(), nil)
-		rebound := createIn(ctx, &from)
-		moved := createIn(ctx, &f)
-		kept := createArc(ctx, fn(rebound.Name))
-		edited := createArc(ctx, fn(f.Name+"."+moved.Name))
-		keys := []channel.Key{rebound.Key(), moved.Key()}
-		planned := MustSucceed(svc.PlanMove(ctx, db, keys, &to.Key, nil,
-			impact.PlanOptions{Visible: func(id resource.ID) bool {
-				return id != kept && id != edited
-			}},
-		))
-		Expect(planned.Entries).To(BeEmpty())
-		Expect(planned.Hidden).To(Equal(impact.Hidden{UpdateText: 1, Keep: 1}))
 	})
 
 	Describe("Check at apply", func() {

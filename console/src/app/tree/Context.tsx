@@ -28,10 +28,12 @@ import { Project } from "@/feature/project";
 import { Rack } from "@/feature/rack";
 import { Schematic } from "@/feature/schematic";
 import { Secret } from "@/feature/secret";
+import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
 import { Table } from "@/feature/table";
 import { Task } from "@/feature/task";
 import { TCP } from "@/feature/tcp";
+import { UDP } from "@/feature/udp";
 import { FLAGS } from "@/flags";
 import { Group as PlatformGroup } from "@/platform/group";
 import { Tree } from "@/platform/tree";
@@ -65,6 +67,8 @@ const TREE_ITEMS: Tree.Items = {
   ...(FLAGS.typedLabJackDevices ? LabJack.Device.TREE_ITEMS : {}),
   ...(FLAGS.typedModbusServers ? Modbus.Server.TREE_ITEMS : {}),
   ...(FLAGS.typedTCPServers ? TCP.Server.TREE_ITEMS : {}),
+  ...(FLAGS.typedSerialPorts ? Serial.Port.TREE_ITEMS : {}),
+  ...(FLAGS.typedUDPSockets ? UDP.Socket.TREE_ITEMS : {}),
   ...Group.createTreeItems(GROUP_MEMBERS),
   ...LinePlot.TREE_ITEMS,
   ...Log.TREE_ITEMS,

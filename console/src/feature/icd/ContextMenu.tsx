@@ -32,8 +32,6 @@ export interface ContextMenuProps {
   replacedItems?: readonly MenuItemKey[];
   /** Edits the name of the ICD. Without it, Rename is absent. */
   onRename?: (record: icd.ICD) => void;
-  /** The command whose keys Rename shows on this surface. Rename binds nothing. */
-  renameShortcut?: string;
   /** Items the surface adds after the link item. */
   extraMenuItems?: ReactNode;
 }
@@ -46,7 +44,6 @@ export const ContextMenu = ({
   primaryMenuItems,
   replacedItems = NO_ITEMS,
   onRename,
-  renameShortcut,
   extraMenuItems,
 }: ContextMenuProps): ReactElement => {
   const icds = ICD.useResultMultiple({ keys }).data ?? [];
@@ -78,10 +75,7 @@ export const ContextMenu = ({
       {canUpdate && (
         <>
           {single != null && onRename != null && (
-            <Base.RenameItem
-              onClick={() => onRename(single)}
-              shortcut={renameShortcut}
-            />
+            <Base.RenameItem onClick={() => onRename(single)} />
           )}
           {single != null && (
             <Menu.Item itemKey="import" onClick={() => handleImport(single.key)}>

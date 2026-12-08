@@ -146,12 +146,12 @@ type Service struct {
 	names        *gorp.UniqueIndex[Key, Channel, string]
 	index        *gorp.KeyReference[Key, Channel, Key]
 	state        *actions.State[Key, Action]
-	// builtIns holds the keys that Writer.Declare declared. A Declare adds its key
+	// builtins holds the keys that Writer.Declare declared. A Declare adds its key
 	// before its commit and takes it out again when the commit fails. Each change
 	// replaces the set under mu, so a read takes no lock.
-	builtIns atomic.Pointer[builtInSet]
-	// builtInFilters holds the filters of MatchBuiltIn.
-	builtInFilters builtInFilters
+	builtins atomic.Pointer[builtinSet]
+	// builtinFilters holds the filters of MatchBuiltin.
+	builtinFilters builtinFilters
 	// tombstones holds the paths of deleted channels that a display still holds.
 	tombstones *tombstones
 	// expressions stamps each calculated channel whose expression a commit writes.
@@ -192,8 +192,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 
 		expressions: stamp.New[Key](),
 	}
-	s.builtIns.Store(&builtInSet{})
-	s.builtInFilters = newBuiltInFilters(&s.builtIns)
+	s.builtins.Store(&builtinSet{})
+	s.builtinFilters = newBuiltinFilters(&s.builtins)
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = s.openTable(ctx); !ok(err, s.table) {
@@ -266,7 +266,7 @@ func (s *Service) NewRetrieve() Retrieve {
 		gorp:    s.table.NewRetrieve(),
 		indexes: s.indexes,
 		folders: &folderAccess{},
-		builtIn: &s.builtInFilters,
+		builtin: &s.builtinFilters,
 	}
 }
 

@@ -234,14 +234,11 @@ const createFakeMonaco = () => {
       return lastCreatedModel;
     }),
     setTheme: vi.fn(),
-    addKeybindingRule: vi.fn(() => ({ dispose: vi.fn() })),
     InjectedTextCursorStops: { Both: 0, Right: 1, Left: 2, None: 3 },
   };
   return {
     editor,
     Uri: { parse: vi.fn((raw: string) => ({ raw, toString: () => raw })) },
-    KeyMod: { CtrlCmd: 2048, Shift: 1024 },
-    KeyCode: { KeyP: 46 },
     MarkerSeverity: { ...SEVERITY, 1: "Hint", 2: "Info", 4: "Warning", 8: "Error" },
     setMarkers: (next: Marker[]) => {
       markers = next;

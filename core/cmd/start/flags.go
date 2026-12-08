@@ -59,13 +59,13 @@ func AddFlags(cmd *cobra.Command) {
 	cmd.Flags().StringSlice(
 		FlagEnableIntegrations,
 		nil,
-		"Integrations to enable on the embedded Driver (arc, ethercat, file, "+
+		"Integrations to enable on the embedded Driver (arc, can, ethercat, file, "+
 			"http, labjack, modbus, ni, opc, serial, tcp, udp)",
 	)
 	cmd.Flags().StringSlice(
 		FlagDisableIntegrations,
 		nil,
-		"Integrations to disable on the embedded Driver (arc, ethercat, file, "+
+		"Integrations to disable on the embedded Driver (arc, can, ethercat, file, "+
 			"http, labjack, modbus, ni, opc, serial, tcp, udp)",
 	)
 	AddDataFlag(cmd)
@@ -80,6 +80,12 @@ func AddFlags(cmd *cobra.Command) {
 		FlagFIPS,
 		false,
 		"Restrict password hashing to PBKDF2, the one password hash NIST approves",
+	)
+	cmd.Flags().Bool(
+		flagHybridKeyExchangeRequired,
+		false,
+		"Accept only TLS clients that use the hybrid post-quantum key exchange "+
+			"X25519MLKEM768",
 	)
 	cmd.Flags().String(FlagUsername, "synnax", "Username for the admin user")
 	cmd.Flags().String(FlagPassword, "seldon", "Password for the admin user")
@@ -187,6 +193,10 @@ func AddDataFlag(cmd *cobra.Command) {
 		"Directory where the Core will store its data",
 	)
 }
+
+// flagHybridKeyExchangeRequired limits the TLS key exchange of each listener to
+// X25519MLKEM768.
+const flagHybridKeyExchangeRequired = "hybrid-key-exchange-required"
 
 const (
 	FlagLicenseKey  = "license-key"

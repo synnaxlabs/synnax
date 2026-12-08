@@ -70,7 +70,11 @@ jobs:
           # The quotes hold a jq program, which expands $src itself.
           # shellcheck disable=SC2016
           rendered='.routes | any(.src == $src and .dest == "_render")'
-          for feed in console/latest console/next desktop/latest desktop/next; do
+          # A train feed, such as console/0.58/latest, matches its route pattern.
+          train='([^/]+?)'
+          for feed in console/latest console/next "console/$train/latest" \
+            "console/$train/next" desktop/latest desktop/next "desktop/$train/latest" \
+            "desktop/$train/next"; do
             src="^/releases/$feed\\.json\$"
             jq -e --arg src "$src" "$rendered" config.json >/dev/null && continue
             echo "::error::/releases/$feed.json is not rendered per request"

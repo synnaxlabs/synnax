@@ -931,15 +931,15 @@ class TestChannelRetrieveFilters:
             create_channels[2].key,
         }
 
-    def test_built_in(
+    def test_builtin(
         self,
         client: sy.Synnax,
         create_channels: tuple[sy.Channel, sy.Channel, sy.Channel],
     ) -> None:
         """Should keep only built-in or only other channels"""
         names = self.names(create_channels)
-        assert client.channels.retrieve(names, built_in=True) == []
-        assert len(client.channels.retrieve(names, built_in=False)) == 3
+        assert client.channels.retrieve(names, builtin=True) == []
+        assert len(client.channels.retrieve(names, builtin=False)) == 3
 
     def test_node_key(
         self,
@@ -1369,21 +1369,21 @@ class TestChannelUses:
         )
         assert client.channels.retrieve(ch.key).uses is None
 
-    def test_retrieved_channel_reads_built_in(self, client: sy.Synnax) -> None:
+    def test_retrieved_channel_reads_builtin(self, client: sy.Synnax) -> None:
         """Should read the built-in flag on each channel that a retrieve returns."""
-        assert client.channels.retrieve("sy_task_cmd").built_in is True
+        assert client.channels.retrieve("sy_task_cmd").builtin is True
         made = client.channels.create(
             name=channel_name(), virtual=True, data_type=sy.DataType.FLOAT32
         )
-        assert client.channels.retrieve(made.key).built_in is False
+        assert client.channels.retrieve(made.key).builtin is False
 
-    def test_retrieve_built_in(self, client: sy.Synnax) -> None:
+    def test_retrieve_builtin(self, client: sy.Synnax) -> None:
         """Should retrieve the built-in channels through the built-in filter."""
         cmd = client.channels.retrieve("sy_task_cmd")
         plain = client.channels.create(
             name=channel_name(), virtual=True, data_type=sy.DataType.FLOAT32
         )
-        keys = [ch.key for ch in client.channels.retrieve(built_in=True)]
+        keys = [ch.key for ch in client.channels.retrieve(builtin=True)]
         assert cmd.key in keys
         assert plain.key not in keys
 

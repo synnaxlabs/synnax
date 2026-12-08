@@ -192,7 +192,7 @@ var _ = Describe("Typed cluster scan", func() {
 	) {
 		password := secret.Secret{Variant: secret.FileSecret{
 			Base:     secret.Base{Name: "Cluster password file"},
-			FileName: "missing-password.txt",
+			Filename: "missing-password.txt",
 			Rack:     rackKey,
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -431,7 +431,7 @@ var _ = Describe("Typed cluster scan", func() {
 		) {
 			password := secret.Secret{Variant: secret.FileSecret{
 				Base:     secret.Base{Name: "Cluster password file"},
-				FileName: "password.txt",
+				Filename: "password.txt",
 				Rack:     rackKey,
 			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -520,10 +520,10 @@ var _ = Describe("Typed cluster scan", func() {
 			createFileCertificate := func(ctx SpecContext) certificate.Key {
 				GinkgoHelper()
 				cert := certificate.Certificate{Variant: certificate.FileCertificate{
-					Name:            "Cluster client file",
-					CertificatePath: "/certs/client.pem",
-					PrivateKeyFile:  new("client-key.pem"),
-					Rack:            rackKey,
+					Name:           "Cluster client file",
+					Path:           "/certs/client.pem",
+					PrivateKeyFile: new("client-key.pem"),
+					Rack:           rackKey,
 				}}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return certSvc.NewWriter(tx).Create(ctx, &cert, nil)
@@ -644,7 +644,7 @@ var _ = Describe("Typed cluster scan", func() {
 	) {
 		password := secret.Secret{Variant: secret.FileSecret{
 			Base:     secret.Base{Name: "Cluster password file"},
-			FileName: "password.txt",
+			Filename: "password.txt",
 			Rack:     rackKey,
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

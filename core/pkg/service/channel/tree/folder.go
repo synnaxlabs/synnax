@@ -302,7 +302,7 @@ func (s *Service) planEdit(
 	if err != nil {
 		return impact.Plan{}, texting{}, err
 	}
-	p := impact.Seen(impact.Plan{Entries: entries}, records, opts.Visible)
+	p := impact.Plan{Records: records, Entries: entries}
 	p.Token = impact.Token(e.kind, p.Records, p, e.values...)
 	return p, t, nil
 }
@@ -318,11 +318,7 @@ func (s *Service) checkEdit(
 	pass *TextPass,
 	opts impact.ApplyOptions,
 ) (impact.Plan, texting, error) {
-	p, t, err := s.planEdit(ctx, tx, e, pass, impact.PlanOptions{
-		Picks:   opts.Picks,
-		Hidden:  opts.Hidden,
-		Visible: opts.Visible,
-	})
+	p, t, err := s.planEdit(ctx, tx, e, pass, impact.PlanOptions{Picks: opts.Picks})
 	if err != nil {
 		return impact.Plan{}, texting{}, err
 	}

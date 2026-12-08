@@ -17,7 +17,7 @@ import type { ReactElement } from "react";
 
 import { Controller } from "@/feature/schematic/Controller";
 import { Controls } from "@/feature/schematic/Controls";
-import { Keys } from "@/feature/schematic/Keys";
+import { EditCommands } from "@/feature/schematic/EditCommands";
 import { Layers } from "@/feature/schematic/layers";
 import { Legend } from "@/feature/schematic/Legend";
 import { CanvasMenu } from "@/feature/schematic/menu/CanvasMenu";
@@ -115,7 +115,7 @@ const Internal = (): ReactElement => {
         emptyContent={isCurrentlyEditable ? undefined : <EmptyContent />}
       >
         {isCurrentlyEditable && <Diagram.Background />}
-        {isCurrentlyEditable && <Keys />}
+        {isCurrentlyEditable && <EditCommands />}
         {isCurrentlyEditable && <Layers.Panel />}
         <Controls />
       </Base.Schematic>

@@ -9,12 +9,14 @@
 
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <utility>
 #include <vector>
 
 #include "client/cpp/synnax.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/breaker/breaker.h"
 
 #include "driver/pipeline/base.h"
@@ -43,6 +45,14 @@ public:
     /// written to the Core after it is called reach write(), unless the streamer opens
     /// before its Core half, as the bypass streamer does after a transient Core error.
     virtual void opened() {}
+
+    /// @brief called before each wait for the Core after err. A streamer that reopens
+    /// its Core half on its own calls it from another thread.
+    virtual void waiting_for_core(const x::errors::Error &err) {}
+
+    /// @brief called from another thread each time a streamer that reopens its Core
+    /// half on its own opens that half again.
+    virtual void core_reopened() {}
 
     /// @brief called when the Core dropped commands because the pipeline fell behind.
     /// The dropped commands never reach write(). It can run on a thread other than the
@@ -82,6 +92,12 @@ public:
     virtual x::errors::Error
     set_channels(const std::vector<synnax::channel::Key> &channels) = 0;
 
+    /// @brief sets the callback of a streamer that reopens its Core half on its own.
+    /// The streamer calls it from its own thread with each error it waits on, and
+    /// with nil each time the Core half opens again.
+    virtual void
+    watch_core(const std::function<void(const x::errors::Error &)> &on_change) {}
+
     virtual ~Streamer() = default;
 };
 
@@ -93,8 +109,12 @@ public:
     /// an error if one occurs. After a transient or interrupted error
     /// (synnax::errors::classify), the control pipeline backs off and retries with no
     /// retry limit. Any other error is permanent, and the pipeline exits.
-    virtual std::pair<std::unique_ptr<Streamer>, x::errors::Error>
-    open_streamer(synnax::framer::StreamerConfig config) = 0;
+    /// @param canceler ends an open that waits on the Core, which then returns
+    /// x::errors::CANCELLED. Null means the open cannot be cancelled.
+    virtual std::pair<std::unique_ptr<Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) = 0;
 
     virtual ~StreamerFactory() = default;
 };
@@ -135,8 +155,10 @@ public:
     explicit SynnaxStreamerFactory(const std::shared_ptr<synnax::Synnax> &client);
 
     /// @brief implements pipeline::StreamerFactory to open a Synnax streamer.
-    std::pair<std::unique_ptr<Streamer>, x::errors::Error>
-    open_streamer(synnax::framer::StreamerConfig config) override;
+    std::pair<std::unique_ptr<Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override;
 };
 
 /// @brief A pipeline that reads incoming data over the network and writes to a sink.
@@ -212,5 +234,8 @@ public:
     void run() override;
 
     void stopped_with_err(const x::errors::Error &err) override;
+
+protected:
+    void waiting(const x::errors::Error &err) override;
 };
 }

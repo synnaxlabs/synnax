@@ -62,12 +62,43 @@ export const Hero = ({ source }: HeroProps): ReactElement => (
   </AbsoluteFill>
 );
 
-/** Region is a box in pixels of the full-size directed frame. */
+/**
+ * Region is the box that a shot shows: in pixels of the full-size directed frame for a
+ * video, and in CSS pixels of the still for a still.
+ */
 export interface Region {
   x: number;
   y: number;
   width: number;
 }
+
+export type StillShotProps = {
+  /** source is the still, in the public dir, that the shot shows. */
+  source: string;
+  /** width is the width of the still in CSS pixels. */
+  width: number;
+  /** region is the box to show, in CSS pixels of the still. */
+  region: Region;
+};
+
+/** StillShot draws a region of a hero still. */
+export const StillShot = ({ source, width, region }: StillShotProps): ReactElement => {
+  const scale = SHOT.width / region.width;
+  return (
+    <AbsoluteFill style={{ overflow: "hidden" }}>
+      <Img
+        src={staticFile(source)}
+        style={{
+          position: "absolute",
+          left: -region.x * scale,
+          top: -region.y * scale,
+          width: width * scale,
+          maxWidth: "none",
+        }}
+      />
+    </AbsoluteFill>
+  );
+};
 
 export type ShotProps = StudioVideoProps & { region: Region };
 

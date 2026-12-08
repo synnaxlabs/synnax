@@ -483,6 +483,7 @@ const Endpoints: FC<EndpointsProps> = ({
   const endpoints = PForm.useFieldValue(root.config.endpoints);
   const stored = device.properties.read;
   const { dataTypes, bindDisabled } = ICD.Stored.useDataTypes(stored);
+  const treeRef = useRef<HTMLDivElement>(null);
 
   /**
    * @returns the bindings of fields that a read of an endpoint starts to read. Each
@@ -527,6 +528,7 @@ const Endpoints: FC<EndpointsProps> = ({
     onSelect,
     expanded,
     onExpand,
+    treeRef,
   });
 
   /**
@@ -573,6 +575,7 @@ const Endpoints: FC<EndpointsProps> = ({
       push(ep);
       onSelect([ep.key]);
       tree.expand(ep.key);
+      treeRef.current?.focus();
     }, "Failed to add endpoint");
   const isPreview = Task.useIsPreview();
 
@@ -744,6 +747,7 @@ const Endpoints: FC<EndpointsProps> = ({
       list={
         <Task.Views.TreeList
           {...tree}
+          ref={treeRef}
           onSelect={handleSelect}
           menu={contextMenu}
           emptyMessage="No endpoints"
@@ -869,11 +873,6 @@ const Content = ({ device }: { device: Device.Device }) => {
         onExpand={setExpanded}
         made={made}
       />
-      {reading.flatMap(({ key, messages }) =>
-        messages.map(({ message }, read) => (
-          <ICD.SuitRead key={`${key}/${message}`} path={icdPath(key)} read={read} />
-        )),
-      )}
     </MessagePlans>
   );
   return (

@@ -24,21 +24,28 @@ import {
 import { TimeStamp } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
+import { z } from "zod";
 
 import { Channel } from "@/feature/channel";
 import {
+  boxOf,
   createPlot,
   createReadTask,
   createVirtualChannel,
+  entryEndOf,
   expectGone,
+  findChoiceOf,
   hostChannels,
   openDelete,
+  pickChoice,
   waitForDelete,
 } from "@/feature/channel/testutil";
 import { CSS } from "@/platform/css";
 import { findLastButton, findSurface } from "@/platform/modals/testutil";
+import { UncappedFeed } from "@/platform/notifications/testutil";
 import {
   createResource,
   HOST_ID,
@@ -51,9 +58,16 @@ const client = createTestClient();
 
 const CHANGED = "These records changed. Check them again.";
 const UPDATE_FAILED = "Failed to update the records";
-const HIDDEN_CHECK = "1 record you cannot see Delete too";
 const STOPS = "A running task stops first.";
-const HIDDEN_STOPS = "If it is a running task, it stops first.";
+const STAYS_STOPPED = "A running task stops and stays stopped.";
+const BLOCKS = "Blocks the delete";
+const REMOVE = "Remove from task";
+const DELETE_TASK = "Delete task";
+const REMOVED =
+  "Removed each entry that used a deleted channel. Start the task to use the change.";
+
+/** Reads the channel of each entry of a Modbus read task config. */
+const configZ = z.object({ channels: z.object({ channel: z.number() }).array() });
 
 const createIndex = async (): Promise<channel.Channel> =>
   await client.channels.create({
@@ -190,7 +204,9 @@ describe("impact dialog", () => {
       await waitForDelete();
       fireEvent.click(findLastButton("Delete"));
       await screen.findByText("2 records block the delete");
-      screen.getByText('Check "Delete too" on each one, or cancel.');
+      screen.getByText(
+        'Select "Remove from task" or "Delete task" on each one, or cancel.',
+      );
     });
 
     it("starts every group but the first closed past 100 records", async () => {
@@ -237,7 +253,9 @@ describe("impact dialog", () => {
       const task = await createReadTask(client, [data.key]);
       await openDelete(client, [index]);
       fireEvent.click(await findPickOf(data.name));
-      fireEvent.click(await findPickOf(task.name));
+      await findChoiceOf(task.name);
+      await settle();
+      await pickChoice(task.name, DELETE_TASK);
       await waitFor(() => expect(deleteEnabled()).toBe(true));
       fireEvent.click(pickOf(data.name));
       await settle();
@@ -246,10 +264,10 @@ describe("impact dialog", () => {
     });
 
     it("keeps Delete disabled while a pick plans again", async () => {
-      const ch = await createVirtualChannel(client);
-      const task = await createReadTask(client, [ch.key]);
-      await openDelete(client, [ch]);
-      const check = await findPickOf(task.name);
+      const index = await createIndex();
+      const data = await createData(index);
+      await openDelete(client, [index]);
+      const check = await findPickOf(data.name);
       await waitForDelete();
       fireEvent.click(check);
       expect(findLastButton("Delete")).toHaveAttribute("aria-disabled", "true");
@@ -264,13 +282,17 @@ describe("impact dialog", () => {
       const task = await createReadTask(client, [data.key]);
       await openDelete(client, [index]);
       fireEvent.click(await findPickOf(data.name));
-      fireEvent.click(await findPickOf(task.name));
+      await findChoiceOf(task.name);
+      await settle();
+      await pickChoice(task.name, DELETE_TASK);
       await waitForDelete();
       fireEvent.click(await findPickOf(data.name));
       await waitFor(() => expect(screen.queryByText(task.name)).toBeNull());
       await waitForDelete();
       fireEvent.click(await findPickOf(data.name));
-      expect(await findPickOf(task.name)).not.toBeChecked();
+      expect(await findChoiceOf(task.name)).toHaveAccessibleName(
+        `${task.name} ${BLOCKS}`,
+      );
     });
 
     // The task first shows in the plan after the refused token, which no pick asked
@@ -284,9 +306,9 @@ describe("impact dialog", () => {
       const task = await createReadTask(client, [data.key]);
       fireEvent.click(findLastButton("Delete"));
       await screen.findByText(CHANGED);
-      await findPickOf(task.name);
+      await findChoiceOf(task.name);
       await settle();
-      fireEvent.click(pickOf(task.name));
+      await pickChoice(task.name, DELETE_TASK);
       await settle();
       fireEvent.click(pickOf(data.name));
       await settle();
@@ -302,40 +324,18 @@ describe("impact dialog", () => {
       const task = await createReadTask(client, [first.key, second.key]);
       await openDelete(client, [index]);
       fireEvent.click(await findPickOf(first.name));
-      await findPickOf(task.name);
+      await findChoiceOf(task.name);
       await settle();
       fireEvent.click(pickOf(second.name));
       await settle();
-      fireEvent.click(pickOf(task.name));
+      await pickChoice(task.name, DELETE_TASK);
       await settle();
       fireEvent.click(pickOf(first.name));
       await settle();
       expect(footer()).not.toContain(UPDATE_FAILED);
-      expect(pickOf(task.name)).toBeChecked();
-    });
-
-    // The user cannot see the data channel, so only the hidden pick deletes it and
-    // brings the task that reads it.
-    it("drops the pick of a task that the hidden pick brings with it", async () => {
-      const index = await createIndex();
-      const data = await createData(index);
-      const task = await createReadTask(client, [data.key]);
-      const userClient = await createTestClientWithPolicy(client, {
-        name: uniqueName("impact"),
-        objects: [channel.resourceID(index.key), taskClient.resourceID(task.key)],
-        actions: ["retrieve", "delete"],
-      });
-      await openDelete(userClient, [index]);
-      const blocks = await screen.findByRole("region", { name: "Blocks the delete" });
-      fireEvent.click(within(blocks).getByRole("checkbox", { name: HIDDEN_CHECK }));
-      await findPickOf(task.name);
-      await settle();
-      fireEvent.click(pickOf(task.name));
-      await settle();
-      fireEvent.click(screen.getByRole("checkbox", { name: HIDDEN_CHECK }));
-      await settle();
-      expect(footer()).not.toContain(UPDATE_FAILED);
-      expect(screen.queryByText(task.name)).toBeNull();
+      expect(await findChoiceOf(task.name)).toHaveAccessibleName(
+        `${task.name} ${DELETE_TASK}`,
+      );
     });
 
     // Both picks go out before the first plan lands, as two clicks inside one round
@@ -350,9 +350,9 @@ describe("impact dialog", () => {
       await settle();
       fireEvent.click(pickOf(first.name));
       fireEvent.click(pickOf(second.name));
-      await findPickOf(task.name);
+      await findChoiceOf(task.name);
       await settle();
-      fireEvent.click(pickOf(task.name));
+      await pickChoice(task.name, DELETE_TASK);
       await settle();
       fireEvent.click(pickOf(first.name));
       await settle();
@@ -362,34 +362,173 @@ describe("impact dialog", () => {
   });
 
   describe("task stops", () => {
-    it("names the stop of a task when Delete too picks it", async () => {
-      const index = await createIndex();
-      const data = await createData(index);
-      const task = await createReadTask(client, [data.key]);
-      await openDelete(client, [data]);
-      const check = await findPickOf(task.name);
-      expect(screen.queryByText(STOPS)).toBeNull();
-      fireEvent.click(check);
+    it.each([
+      [REMOVE, STAYS_STOPPED],
+      [DELETE_TASK, STOPS],
+    ])("names the stop of a task when %s picks it", async (option, stop) => {
+      const ch = await createVirtualChannel(client);
+      const task = await createReadTask(client, [ch.key]);
+      await openDelete(client, [ch]);
+      await findChoiceOf(task.name);
+      expect(screen.queryByText(stop)).toBeNull();
+      await pickChoice(task.name, option);
       await settle();
-      const note = await screen.findByText(STOPS);
-      expect(pickOf(task.name).getAttribute("aria-describedby")).toBe(note.id);
+      const note = await screen.findByText(stop);
+      expect(await findChoiceOf(task.name)).toHaveAttribute(
+        "aria-describedby",
+        note.id,
+      );
+    });
+  });
+
+  describe("remove from task", () => {
+    it("offers a task the choices Blocks the delete, Remove from task, and Delete task", async () => {
+      const ch = await createVirtualChannel(client);
+      const task = await createReadTask(client, [ch.key]);
+      await openDelete(client, [ch]);
+      const choice = await findChoiceOf(task.name);
+      expect(choice).toHaveAccessibleName(`${task.name} ${BLOCKS}`);
+      expect(
+        screen.queryByRole("checkbox", { name: `${task.name} Delete too` }),
+      ).toBeNull();
+      fireEvent.click(choice);
+      await screen.findByRole("option", { name: (n) => n.startsWith(REMOVE) });
+      const options = screen
+        .getAllByRole("option")
+        .map((o) =>
+          [BLOCKS, REMOVE, DELETE_TASK].find((n) => o.textContent.startsWith(n)),
+        );
+      expect(options).toEqual([BLOCKS, REMOVE, DELETE_TASK]);
+      screen.getByRole("option", {
+        name: (n) =>
+          n.includes("The task stays without each entry that uses the channel."),
+      });
     });
 
-    it("names the stop of a hidden task when the hidden Delete too picks it", async () => {
+    it("keeps the task without the deleted channel when Remove from task picks it", async () => {
+      const ch = await createVirtualChannel(client);
+      const kept = await createVirtualChannel(client);
+      const task = await createReadTask(client, [ch.key, kept.key]);
+      await openDelete(client, [ch]);
+      await findChoiceOf(task.name);
+      await waitForDelete();
+      await pickChoice(task.name, REMOVE);
+      expect(findLastButton("Delete")).toHaveAttribute("aria-disabled", "true");
+      await waitForDelete();
+      fireEvent.click(findLastButton("Delete"));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await expectGone(async () => await client.channels.retrieve(ch.key));
+      const { config } = await client.tasks.retrieve({ key: task.key });
+      expect(configZ.parse(config).channels.map((c) => c.channel)).toEqual([kept.key]);
+    });
+
+    it("sets every task to Delete task with Delete all too, and puts back each pick without it", async () => {
+      const ch = await createVirtualChannel(client);
+      const first = await createReadTask(client, [ch.key]);
+      const second = await createReadTask(client, [ch.key]);
+      await openDelete(client, [ch]);
+      await findChoiceOf(second.name);
+      await waitForDelete();
+      await pickChoice(first.name, REMOVE);
+      await settle();
+      const all = screen.getByRole("checkbox", { name: "Delete all too" });
+      expect(all).not.toBeChecked();
+      fireEvent.click(all);
+      await settle();
+      for (const t of [first, second])
+        expect(await findChoiceOf(t.name)).toHaveAccessibleName(
+          `${t.name} ${DELETE_TASK}`,
+        );
+      fireEvent.click(screen.getByRole("checkbox", { name: "Delete all too" }));
+      await settle();
+      expect(await findChoiceOf(first.name)).toHaveAccessibleName(
+        `${first.name} ${REMOVE}`,
+      );
+      expect(await findChoiceOf(second.name)).toHaveAccessibleName(
+        `${second.name} ${BLOCKS}`,
+      );
+    });
+
+    it("names both picks when a check and a selector block the delete", async () => {
+      const index = await createIndex();
+      await createData(index);
+      await createReadTask(client, [index.key]);
+      await openDelete(client, [index]);
+      await waitForDelete();
+      fireEvent.click(findLastButton("Delete"));
+      await screen.findByText("2 records block the delete");
+      screen.getByText(
+        'Check "Delete too", or select "Remove from task" or "Delete task", on each ' +
+          "one, or cancel.",
+      );
+    });
+
+    it("adds a status for each task that Remove from task changed", async () => {
+      const ch = await createVirtualChannel(client);
+      const tasks = [
+        await createReadTask(client, [
+          ch.key,
+          (await createVirtualChannel(client)).key,
+        ]),
+        await createReadTask(client, [
+          ch.key,
+          (await createVirtualChannel(client)).key,
+        ]),
+      ];
+      await openDelete(client, [ch], createElement(UncappedFeed));
+      for (const t of tasks) {
+        await findChoiceOf(t.name);
+        await settle();
+        await pickChoice(t.name, REMOVE);
+      }
+      await waitForDelete();
+      fireEvent.click(findLastButton("Delete"));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const removed = await screen.findAllByText("Updated task");
+      expect(removed).toHaveLength(2);
+      for (const t of tasks) screen.getByText(t.name);
+      expect(screen.getAllByText(REMOVED)).toHaveLength(2);
+    });
+
+    it("adds the same status when a task held only some deleted channels", async () => {
+      const a = await createVirtualChannel(client);
+      const b = await createVirtualChannel(client);
+      const task = await createReadTask(client, [a.key]);
+      await openDelete(client, [a, b], createElement(UncappedFeed));
+      await findChoiceOf(task.name);
+      await settle();
+      await pickChoice(task.name, REMOVE);
+      await waitForDelete();
+      fireEvent.click(findLastButton("Delete"));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await screen.findByText("Updated task");
+      screen.getByText(task.name);
+      screen.getByText(REMOVED);
+    });
+
+    it("starts each check of a group with a selector at the selector's edge", async () => {
       const index = await createIndex();
       const data = await createData(index);
-      await createReadTask(client, [data.key]);
-      const userClient = await createTestClientWithPolicy(client, {
-        name: uniqueName("impact"),
-        objects: [channel.resourceID(data.key)],
-        actions: ["retrieve", "delete"],
-      });
-      await openDelete(userClient, [data]);
-      const check = await screen.findByRole("checkbox", { name: HIDDEN_CHECK });
-      expect(screen.queryByText(HIDDEN_STOPS)).toBeNull();
-      fireEvent.click(check);
+      const task = await createReadTask(client, [index.key]);
+      await openDelete(client, [index]);
+      const choice = await findChoiceOf(task.name);
       await settle();
-      await screen.findByText(HIDDEN_STOPS);
+      const edge = choice.getBoundingClientRect().left;
+      for (const check of [
+        pickOf(data.name),
+        screen.getByRole("checkbox", { name: "Delete all too" }),
+      ])
+        expect(boxOf(check).getBoundingClientRect().left).toBeCloseTo(edge, 0);
+    });
+
+    it("keeps each check of a group with no selector at the end of its entry", async () => {
+      const index = await createIndex();
+      const data = await createData(index);
+      await openDelete(client, [index]);
+      await findPickOf(data.name);
+      await settle();
+      const label = screen.getByText("Delete too", { selector: "label" });
+      expect(label.getBoundingClientRect().right).toBeCloseTo(entryEndOf(label), 0);
     });
   });
 
@@ -408,7 +547,7 @@ describe("impact dialog", () => {
           (await client.resources.retrieve(lineplot.resourceID(plot.key))).name,
         ).toBe(renamed),
       );
-      fireEvent.click(await findPickOf(task.name));
+      await pickChoice(task.name, DELETE_TASK);
       await waitForDelete();
       await screen.findByText(renamed);
     });
@@ -417,7 +556,7 @@ describe("impact dialog", () => {
       const ch = await createIndex();
       const task = await createReadTask(client, [ch.key]);
       await openDelete(client, [ch]);
-      fireEvent.click(await findPickOf(task.name));
+      await pickChoice(task.name, DELETE_TASK);
       await waitFor(() => expect(deleteEnabled()).toBe(true));
       await client.tasks.delete(task.key);
       fireEvent.click(findLastButton("Delete"));
@@ -448,58 +587,37 @@ describe("impact dialog", () => {
       assertDefined(item);
       expect(within(item).getByText("New")).toBeTruthy();
     });
-
-    // The hidden pick goes out only while a hidden record blocks. A check made for one
-    // hidden blocker must not carry over to a hidden blocker that came later.
-    it("shows a later hidden blocker unchecked", async () => {
-      const ch = await createVirtualChannel(client);
-      const first = await createReadTask(client, [ch.key]);
-      const userClient = await createTestClientWithPolicy(client, {
-        name: uniqueName("impact"),
-        objects: [channel.resourceID(ch.key)],
-        actions: ["retrieve", "delete"],
-      });
-      await openDelete(userClient, [ch]);
-      fireEvent.click(await screen.findByRole("checkbox", { name: /you cannot see/ }));
-      await waitForDelete();
-      await client.tasks.delete(first.key);
-      fireEvent.click(findLastButton("Delete"));
-      await screen.findByText(CHANGED);
-      await waitFor(() =>
-        expect(screen.queryByRole("checkbox", { name: /you cannot see/ })).toBeNull(),
-      );
-      await waitForDelete();
-      await createReadTask(client, [ch.key]);
-      fireEvent.click(findLastButton("Delete"));
-      const later = await screen.findByRole("checkbox", { name: /you cannot see/ });
-      expect(later).not.toBeChecked();
-      expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
-    });
   });
 
   describe("apply", () => {
-    // A disabled check takes no click, key, or label click, so the pick that the apply
-    // carries stays shown until it ends.
-    it("locks every check while the delete applies", async () => {
-      const ch = await createIndex();
-      const task = await createReadTask(client, [ch.key]);
-      await openDelete(client, [ch]);
-      const check = await findPickOf(task.name);
+    // A disabled check or selector takes no click, key, or label click, so the picks
+    // that the apply carries stay shown until it ends.
+    it("locks every check and selector while the delete applies", async () => {
+      const index = await createIndex();
+      const data = await createData(index);
+      const task = await createReadTask(client, [index.key]);
+      await openDelete(client, [index]);
+      const check = await findPickOf(data.name);
       fireEvent.click(check);
+      await settle();
+      await pickChoice(task.name, DELETE_TASK);
       await waitFor(() => expect(deleteEnabled()).toBe(true));
+      const choice = await findChoiceOf(task.name);
       fireEvent.click(findLastButton("Delete"));
       for (const box of within(screen.getByRole("dialog")).getAllByRole("checkbox"))
         expect(box).toBeDisabled();
+      expect(choice).toHaveAttribute("aria-disabled", "true");
       expect(check).toBeChecked();
+      expect(choice).toHaveAccessibleName(`${task.name} ${DELETE_TASK}`);
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect(await taskDeleted(task.key)).toBe(true);
     });
 
     it("dims the label of a check while the delete applies", async () => {
-      const ch = await createVirtualChannel(client);
-      const task = await createReadTask(client, [ch.key]);
-      await openDelete(client, [ch]);
-      const check = await findPickOf(task.name);
+      const index = await createIndex();
+      const data = await createData(index);
+      await openDelete(client, [index]);
+      const check = await findPickOf(data.name);
       fireEvent.click(check);
       await waitForDelete();
       const label = screen.getByText("Delete too", { selector: "label" });
@@ -524,25 +642,45 @@ describe("impact dialog", () => {
       await expectGone(async () => await client.channels.retrieve(ch.key));
     });
 
+    // A task delete also needs update on the task's rack, which the user lacks.
     it("names the role's limit when the Core refuses the delete", async () => {
       const ch = await createVirtualChannel(client);
-      await createReadTask(client, [ch.key]);
+      const task = await createReadTask(client, [ch.key]);
+      const userClient = await createTestClientWithPolicy(client, {
+        name: uniqueName("impact"),
+        objects: [channel.resourceID(ch.key), taskClient.resourceID(task.key)],
+        actions: ["retrieve", "delete"],
+      });
+      await openDelete(userClient, [ch]);
+      await pickChoice(task.name, DELETE_TASK);
+      await waitForDelete();
+      fireEvent.click(findLastButton("Delete"));
+      await screen.findByText(`Cannot delete channel ${ch.name}`);
+      screen.getByText(
+        "Your role cannot see or change a record that this delete touches. Ask an " +
+          "admin for access or to delete it for you, or cancel.",
+      );
+      expect(screen.queryByText(/access denied/)).toBeNull();
+      expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
+    });
+
+    it("names the role's limit when a record it cannot see starts to hold the channel", async () => {
+      const ch = await createVirtualChannel(client);
       const userClient = await createTestClientWithPolicy(client, {
         name: uniqueName("impact"),
         objects: [channel.resourceID(ch.key)],
         actions: ["retrieve", "delete"],
       });
       await openDelete(userClient, [ch]);
-      const blocks = await screen.findByRole("region", { name: "Blocks the delete" });
-      fireEvent.click(within(blocks).getByRole("checkbox", { name: HIDDEN_CHECK }));
       await waitForDelete();
+      const task = await createReadTask(client, [ch.key]);
       fireEvent.click(findLastButton("Delete"));
       await screen.findByText(`Cannot delete channel ${ch.name}`);
       screen.getByText(
-        "Your role cannot change a record that this delete changes. Ask an admin for " +
-          "access or to delete it for you, or cancel.",
+        "Your role cannot see or change a record that this delete touches. Ask an " +
+          "admin for access or to delete it for you, or cancel.",
       );
-      expect(screen.queryByText(/access denied/)).toBeNull();
+      expect(screen.getByRole("dialog").textContent).not.toContain(task.key);
       expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
     });
   });
@@ -576,21 +714,18 @@ describe("impact dialog", () => {
       expect(focused).toEqual([]);
     });
 
-    it("keeps focus in the dialog when an apply from a check fails", async () => {
+    it("keeps focus in the dialog when an apply from a pick fails", async () => {
       const ch = await createVirtualChannel(client);
-      await createReadTask(client, [ch.key]);
+      const task = await createReadTask(client, [ch.key]);
       const userClient = await createTestClientWithPolicy(client, {
         name: uniqueName("impact"),
-        objects: [channel.resourceID(ch.key)],
+        objects: [channel.resourceID(ch.key), taskClient.resourceID(task.key)],
         actions: ["retrieve", "delete"],
       });
       await openDelete(userClient, [ch]);
-      const blocks = await screen.findByRole("region", { name: "Blocks the delete" });
-      const hidden = within(blocks).getByRole("checkbox", { name: HIDDEN_CHECK });
-      hidden.focus();
-      await userEvent.keyboard(" ");
+      await pickChoice(task.name, DELETE_TASK);
       await waitForDelete();
-      expect(hidden).toHaveFocus();
+      (await findChoiceOf(task.name)).focus();
       await userEvent.keyboard("{Control>}{Enter}{/Control}");
       await screen.findByText(`Cannot delete channel ${ch.name}`);
       expect(screen.getByRole("dialog").contains(document.activeElement)).toBe(true);
@@ -598,6 +733,24 @@ describe("impact dialog", () => {
   });
 
   describe("failures", () => {
+    it("names the role's limit when the delete touches a record it cannot see", async () => {
+      const ch = await createVirtualChannel(client);
+      const task = await createReadTask(client, [ch.key]);
+      const userClient = await createTestClientWithPolicy(client, {
+        name: uniqueName("impact"),
+        objects: [channel.resourceID(ch.key)],
+        actions: ["retrieve", "delete"],
+      });
+      await openDelete(userClient, [ch]);
+      await screen.findByText("Failed to list the records that this delete touches");
+      screen.getByText(
+        "Your role cannot see a record that this delete touches. Ask an admin for " +
+          "access, then try again.",
+      );
+      expect(screen.getByRole("dialog").textContent).not.toContain(task.key);
+      expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
+    });
+
     it("clears a failed first plan and Try again as soon as Try again plans", async () => {
       const ch = await createVirtualChannel(client);
       const role = await createEmptyRole(client);

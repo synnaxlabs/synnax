@@ -29,9 +29,11 @@ cc_library(
     deps = [
         ":device",
         ":holders",
+        ":sender",
         ":tasks",
         "//client/cpp/bus",
         "//client/cpp/device",
+        "//client/cpp/icd",
         "//client/cpp/status",
         "//client/cpp/task",
         "//driver/common",
@@ -41,6 +43,7 @@ cc_library(
         "//x/cpp/errors",
         "//x/cpp/json",
         "//x/cpp/telem",
+        "//x/cpp/uuid",
     ],
 )
 

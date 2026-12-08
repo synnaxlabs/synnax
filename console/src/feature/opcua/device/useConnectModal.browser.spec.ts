@@ -842,7 +842,7 @@ describe("OPCUA.Device.useConnectModal", () => {
     const own = await client.certificates.create({
       name: uniqueName("opc_client_file"),
       source: "file",
-      certificatePath: "/etc/opcua/client.der",
+      path: "/etc/opcua/client.der",
       privateKeyFile: "client.pem",
       rack: rack.key,
     });

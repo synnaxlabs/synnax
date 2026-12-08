@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
-  BUILT_IN,
+  BUILTIN,
   type Group,
   SLICE_NAME,
   type SliceState,
@@ -21,7 +21,7 @@ const selectSliceState = (state: StoreState): SliceState => state[SLICE_NAME];
 
 // The built-ins lead so they hold a stable spot at the top of every list.
 const selectAll = (state: StoreState): State[] => [
-  ...BUILT_IN,
+  ...BUILTIN,
   ...selectSliceState(state).ranges,
 ];
 

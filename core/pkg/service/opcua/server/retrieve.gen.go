@@ -111,6 +111,14 @@ func newIndexes() indexes {
 					return false
 				})
 			},
+			Drop: func(e *Server, t channel.Key) {
+				e.Reads = slices.DeleteFunc(e.Reads, func(v6 Read) bool {
+					if v6.Index == t {
+						return true
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -157,6 +165,14 @@ func newIndexes() indexes {
 					return false
 				})
 			},
+			Drop: func(e *Server, t channel.Key) {
+				e.Reads = slices.DeleteFunc(e.Reads, func(v6 Read) bool {
+					if v6.Channel == t {
+						return true
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -198,6 +214,14 @@ func newIndexes() indexes {
 			Detach: func(e *Server, t channel.Key) {
 				e.Writes = slices.DeleteFunc(e.Writes, func(v2 Write) bool {
 					if v2.Channel == t {
+						return true
+					}
+					return false
+				})
+			},
+			Drop: func(e *Server, t channel.Key) {
+				e.Writes = slices.DeleteFunc(e.Writes, func(v6 Write) bool {
+					if v6.Channel == t {
 						return true
 					}
 					return false
@@ -252,6 +276,17 @@ func newIndexes() indexes {
 					switch v4 := v3.Variant.(type) {
 					case ReadUnresolved:
 						if v4.Index == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Drop: func(e *Server, t channel.Key) {
+				e.Unresolved = slices.DeleteFunc(e.Unresolved, func(v10 Unresolved) bool {
+					switch v11 := v10.Variant.(type) {
+					case ReadUnresolved:
+						if v11.Index == t {
 							return true
 						}
 					}
@@ -317,6 +352,17 @@ func newIndexes() indexes {
 					return false
 				})
 			},
+			Drop: func(e *Server, t channel.Key) {
+				e.Unresolved = slices.DeleteFunc(e.Unresolved, func(v10 Unresolved) bool {
+					switch v11 := v10.Variant.(type) {
+					case ReadUnresolved:
+						if v11.Channel == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -370,6 +416,17 @@ func newIndexes() indexes {
 					switch v4 := v3.Variant.(type) {
 					case WriteUnresolved:
 						if v4.Channel == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Drop: func(e *Server, t channel.Key) {
+				e.Unresolved = slices.DeleteFunc(e.Unresolved, func(v10 Unresolved) bool {
+					switch v11 := v10.Variant.(type) {
+					case WriteUnresolved:
+						if v11.Channel == t {
 							return true
 						}
 					}
