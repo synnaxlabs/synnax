@@ -474,8 +474,9 @@ export class Store {
 
   /**
    * Opens the block for the stream's block-aligned samples of its channel. The block it
-   * replaces closes, complete when the stream moved past it. The store keeps an open
-   * block.
+   * replaces closes. It is complete when the stream moved past it and each clock's
+   * stamp block covers its tile. Otherwise its coverage stays where its streamed
+   * samples end. The store keeps an open block.
    */
   join(block: cacheBlock.Raw): void {
     const live = this.liveOf(block.channel);
