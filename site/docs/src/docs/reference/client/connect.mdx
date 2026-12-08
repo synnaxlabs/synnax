@@ -417,8 +417,9 @@ cannot show. If a script stops at `sy.Synnax()` over SSH, set the environment va
 Both clients connect with TLS by default. For how to give the Core a certificate, see
 [Set up TLS](/reference/enterprise/tls). A Core that runs with `--insecure` does not
 serve TLS. To connect to it, set `secure` to false. When a client uses TLS and the Core
-does not, the client raises `NoTLS`, which names the fix. In Python, `NoTLS` comes from
-the `freighter` package and is a subclass of `Unreachable`.
+does not, the Python client and the TypeScript client in Node.js raise `NoTLS`, which
+names the fix. In Python, `NoTLS` comes from the `freighter` package and is a subclass
+of `Unreachable`.
 
 <Client.Tabs exclude={["console"]}>
 
