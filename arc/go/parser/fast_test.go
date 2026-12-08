@@ -10,7 +10,14 @@
 package parser_test
 
 import (
+	"fmt"
+	"go/ast"
+	goparser "go/parser"
+	"go/token"
 	"math"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +26,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/x/diagnostics"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -131,6 +139,239 @@ var _ = Describe("Fast parse", func() {
 			Expect(parser.Parse(src)).Error().
 				To(MatchError(ContainSubstring("nesting is deeper than the parser allows")))
 		}),
+	)
+})
+
+// entry is a parse entry point: the public function and the grammar rule it parses.
+type entry struct {
+	name   string
+	parse  func(string) (antlr.ParseTree, *diagnostics.Diagnostics)
+	parser func(*parser.ArcParser) antlr.ParseTree
+}
+
+var entries = []entry{
+	{
+		name: "program",
+		parse: func(src string) (antlr.ParseTree, *diagnostics.Diagnostics) {
+			return parser.Parse(src)
+		},
+		parser: func(p *parser.ArcParser) antlr.ParseTree { return p.Program() },
+	},
+	{
+		name: "expression",
+		parse: func(src string) (antlr.ParseTree, *diagnostics.Diagnostics) {
+			return parser.ParseExpression(src)
+		},
+		parser: func(p *parser.ArcParser) antlr.ParseTree { return p.Expression() },
+	},
+	{
+		name: "statement",
+		parse: func(src string) (antlr.ParseTree, *diagnostics.Diagnostics) {
+			return parser.ParseStatement(src)
+		},
+		parser: func(p *parser.ArcParser) antlr.ParseTree { return p.Statement() },
+	},
+	{
+		name: "block",
+		parse: func(src string) (antlr.ParseTree, *diagnostics.Diagnostics) {
+			return parser.ParseBlock(src)
+		},
+		parser: func(p *parser.ArcParser) antlr.ParseTree { return p.Block() },
+	},
+}
+
+// syntaxErrors collects each syntax error as its position and message.
+type syntaxErrors struct {
+	*antlr.DefaultErrorListener
+	errs []string
+}
+
+func (s *syntaxErrors) SyntaxError(
+	_ antlr.Recognizer,
+	_ any,
+	line, column int,
+	msg string,
+	_ antlr.RecognitionException,
+) {
+	s.errs = append(s.errs, fmt.Sprintf("%d:%d syntax error: %s", line-1, column, msg))
+}
+
+// exactParse parses src with plain SLL prediction, and again with LL prediction when
+// SLL reports an error: the parse before the fast parse. It returns the tree and the
+// syntax errors.
+func exactParse(src string, rule func(*parser.ArcParser) antlr.ParseTree) (
+	antlr.ParseTree,
+	[]string,
+) {
+	errs := &syntaxErrors{}
+	lexer := parser.NewLexer(src, parser.Config{})
+	lexer.RemoveErrorListeners()
+	lexer.AddErrorListener(errs)
+	stream := antlr.NewCommonTokenStream(lexer, 0)
+	stream.Fill()
+	sll := &syntaxErrors{}
+	p := parser.NewArcParser(stream)
+	p.RemoveErrorListeners()
+	p.AddErrorListener(sll)
+	p.GetInterpreter().SetPredictionMode(antlr.PredictionModeSLL)
+	tree := rule(p)
+	if len(sll.errs) > 0 {
+		stream.Seek(0)
+		p.SetTokenStream(stream)
+		p.RemoveErrorListeners()
+		p.AddErrorListener(errs)
+		p.GetInterpreter().SetPredictionMode(antlr.PredictionModeLL)
+		tree = rule(p)
+	}
+	return tree, errs.errs
+}
+
+// treeString writes every rule and token of tree in order.
+func treeString(tree antlr.Tree) string {
+	var b strings.Builder
+	var walk func(antlr.Tree)
+	walk = func(t antlr.Tree) {
+		switch n := t.(type) {
+		case antlr.TerminalNode:
+			tok := n.GetSymbol()
+			fmt.Fprintf(
+				&b,
+				" %d@%d%q",
+				tok.GetTokenType(),
+				tok.GetTokenIndex(),
+				tok.GetText(),
+			)
+		case antlr.RuleContext:
+			fmt.Fprintf(&b, " (%d", n.GetRuleIndex())
+			for _, c := range n.GetChildren() {
+				walk(c)
+			}
+			b.WriteString(")")
+		}
+	}
+	walk(tree)
+	return b.String()
+}
+
+// diagnosticStrings writes each diagnostic as its position and message.
+func diagnosticStrings(diag *diagnostics.Diagnostics) []string {
+	out := []string{}
+	for _, d := range *diag {
+		out = append(out, fmt.Sprintf(
+			"%d:%d %s",
+			d.Range.Start.Line,
+			d.Range.Start.Character,
+			d.Message,
+		))
+	}
+	return out
+}
+
+// expectSameAsExact checks that the entry gives the tree and the syntax errors of the
+// exact parse.
+func expectSameAsExact(e entry, src string) {
+	GinkgoHelper()
+	want, wantErrs := exactParse(src, e.parser)
+	tree, diag := e.parse(src)
+	if diag != nil {
+		Expect(diagnosticStrings(diag)).To(
+			Equal(append([]string{}, wantErrs...)),
+			"%s: %q",
+			e.name,
+			src,
+		)
+		return
+	}
+	Expect(wantErrs).To(BeEmpty(), "%s: %q", e.name, src)
+	Expect(treeString(tree)).To(Equal(treeString(want)), "%s: %q", e.name, src)
+}
+
+// specSources returns every string literal in the parser specs.
+func specSources() []string {
+	GinkgoHelper()
+	files := MustSucceed(filepath.Glob("*_test.go"))
+	Expect(files).ToNot(BeEmpty())
+	seen := map[string]bool{}
+	var sources []string
+	for _, name := range files {
+		file := MustSucceed(goparser.ParseFile(token.NewFileSet(), name, nil, 0))
+		ast.Inspect(file, func(n ast.Node) bool {
+			lit, ok := n.(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				return true
+			}
+			src := MustSucceed(strconv.Unquote(lit.Value))
+			if !seen[src] {
+				seen[src] = true
+				sources = append(sources, src)
+			}
+			return true
+		})
+	}
+	return sources
+}
+
+// programs are the Arc programs that the repository ships as examples.
+var programs = []string{
+	"client/py/examples/control/tpc/abort_sequence.arc",
+	"client/py/examples/control/tpc/control_sequence.arc",
+	"client/py/examples/control/tpc/valve_timing.arc",
+	"console/src/feature/project/sampleSequence.arc",
+	"console/src/feature/project/sampleSimulator.arc",
+}
+
+var _ = Describe("Fast parse differential", func() {
+	It(
+		"Should give the tree and errors of the exact parse for every spec source",
+		func() {
+			sources := specSources()
+			Expect(len(sources)).To(BeNumerically(">", 500))
+			for _, src := range sources {
+				for _, e := range entries {
+					expectSameAsExact(e, src)
+				}
+			}
+		},
+	)
+
+	It("Should give the tree of the exact parse for the example programs", func() {
+		for _, path := range programs {
+			src := string(MustSucceed(os.ReadFile(filepath.Join("../../..", path))))
+			MustSucceed(parser.Parse(src))
+			expectSameAsExact(entries[0], src)
+		}
+	})
+
+	DescribeTable(
+		"Should give the tree and errors of the exact parse",
+		func(src string) {
+			for _, e := range entries {
+				expectSameAsExact(e, src)
+				expectSameAsExact(e, "func f() f64 { return "+src+" }")
+			}
+		},
+		Entry("'-' before a negation", "a - -b"),
+		Entry("'-' before two negations", "a - - - b"),
+		Entry("a chain of calls and an index", "f(1)(2)[3](4)"),
+		Entry("calls, indexes, negation and powers", "a[1](2) - -3 * b ^ 2 - c"),
+		Entry(
+			"comments and newlines in a chain",
+			"a -\n // c\n b(1)\n /* d */ [2] - c",
+		),
+		Entry("a unit before '-'", "5ms - 3"),
+		Entry("a trailing '-'", "a -"),
+		Entry("an open call", "a("),
+		Entry("an open index", "a["),
+		Entry("a trailing negation", "a - -"),
+	)
+
+	DescribeTable(
+		"Should give the tree of the exact parse for an index after a declaration",
+		func(src string) { expectSameAsExact(entries[0], src) },
+		Entry("'[0]' in a function", "func f() {\n x := a\n [0]\n}"),
+		Entry("'[0:1]' in a function", "func f() {\n x := a\n [0:1]\n}"),
+		Entry("'[0]' in a stage", "sequence { stage s { x := y\n [0] -> z } }"),
+		Entry("'[0:1]' in a stage", "sequence { stage s { x := y\n [0:1] -> z } }"),
 	)
 })
 
