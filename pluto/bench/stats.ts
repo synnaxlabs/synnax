@@ -40,6 +40,8 @@ export const quantile = (values: number[], q: number): number => {
   const pos = (sorted.length - 1) * q;
   const lower = Math.floor(pos);
   const upper = Math.ceil(pos);
+  // Equal neighbors need no step between them, which for two infinities is NaN.
+  if (sorted[upper] === sorted[lower]) return sorted[lower];
   return sorted[lower] + (sorted[upper] - sorted[lower]) * (pos - lower);
 };
 
@@ -156,19 +158,31 @@ export const ALPHA = 0.01;
 /** The smallest move of a ratio from 1 that counts as a change. */
 export const MIN_CHANGE = 0.1;
 
-/** What a comparison found. Every measure is a cost, so higher is worse. */
-export type Verdict = "higher" | "lower" | "no clear change";
+/**
+ * The largest noise floor of a measure at which a host can still compare builds. A
+ * floor under {@link MIN_CHANGE} changes no verdict, so a lower limit buys nothing.
+ */
+export const FLOOR_LIMIT = MIN_CHANGE;
+
+/**
+ * What a comparison found. Every measure is a cost, so higher is worse. "floor over
+ * the bar" means the host's noise floor for the measure is above {@link FLOOR_LIMIT},
+ * so the comparison cannot tell a change from noise.
+ */
+export type Verdict = "higher" | "lower" | "no clear change" | "floor over the bar";
 
 export interface Comparison extends RatioInterval, UTest {
   medianA: number;
   medianB: number;
+  /** The largest |ratio - 1| that the host's A/A check found for the measure. */
+  floor: number;
   verdict: Verdict;
 }
 
 /**
  * Compares the values of b with the values of a. b is higher or lower only when the U
  * test gives p under {@link ALPHA}, the interval leaves out 1, and the ratio moves at
- * least {@link MIN_CHANGE} from 1 and further than the host's noise floor.
+ * least {@link MIN_CHANGE} from 1. A floor over {@link FLOOR_LIMIT} gives no verdict.
  * @param floor - The largest |ratio - 1| that the host's A/A check found.
  */
 export const compare = (
@@ -179,26 +193,14 @@ export const compare = (
 ): Comparison => {
   const test = mannWhitney(a, b);
   const interval = ratioInterval(a, b, random);
+  const found = { ...test, ...interval, medianA: median(a), medianB: median(b), floor };
+  if (floor > FLOOR_LIMIT) return { ...found, verdict: "floor over the bar" };
+  const changed = test.p < ALPHA && Math.abs(interval.ratio - 1) >= MIN_CHANGE;
   let verdict: Verdict = "no clear change";
-  const moved = Math.abs(interval.ratio - 1);
-  const beyond = moved >= MIN_CHANGE && moved > floor;
-  if (test.p < ALPHA && beyond && interval.low > 1) verdict = "higher";
-  else if (test.p < ALPHA && beyond && interval.high < 1) verdict = "lower";
-  return { ...test, ...interval, medianA: median(a), medianB: median(b), verdict };
+  if (changed && interval.low > 1) verdict = "higher";
+  else if (changed && interval.high < 1) verdict = "lower";
+  return { ...found, verdict };
 };
-
-/**
- * @returns true when the counts of the two arms differ. Counts such as draws and
- * uploads come from work, not from timing, so any difference is a change in behavior.
- */
-export const countsDiffer = (a: number[], b: number[]): boolean =>
-  median(a) !== median(b);
-
-/**
- * The largest noise floor of a measure at which a host can still compare builds. A
- * floor under {@link MIN_CHANGE} changes no verdict, so a lower limit buys nothing.
- */
-export const FLOOR_LIMIT = MIN_CHANGE;
 
 /** The noise floor of each measure of each case, keyed by case, then by measure. */
 export type Floors = Record<string, Record<string, number>>;
@@ -207,12 +209,14 @@ export type Floors = Record<string, Record<string, number>>;
 export interface AAResult {
   case: string;
   measure: string;
-  ratio: number;
+  /** The values of the passes of each arm. */
+  a: number[];
+  b: number[];
   p: number;
 }
 
 export interface AACheck {
-  /** The largest |ratio - 1| of each measure of each case. */
+  /** The noise floor of each measure of each case, from {@link splitFloor}. */
   floors: Floors;
   /** The fraction of comparisons with p under {@link ALPHA}. */
   falseRate: number;
@@ -234,18 +238,40 @@ const binomialTail = (n: number, k: number, p: number): number => {
 };
 
 /**
- * Reads the comparisons of a build with itself. The host is too noisy when a measure
- * of a case moves more than {@link FLOOR_LIMIT}, or when more comparisons give p under
- * {@link ALPHA} than a false rate of {@link ALPHA} gives in 99 of 100 checks.
+ * The noise floor of a comparison of a build with itself: the 90th percentile of
+ * |ratio - 1| over random splits of the passes into two arms of the same sizes. An arm
+ * of zeros against an arm of work gives an infinite floor.
  */
-export const checkAA = (results: AAResult[]): AACheck => {
+export const splitFloor = (
+  a: number[],
+  b: number[],
+  random: Random,
+  splits = 2_000,
+): number => {
+  const all = [...a, ...b];
+  const moves = new Array<number>(splits);
+  for (let i = 0; i < splits; i++) {
+    for (let j = all.length - 1; j > 0; j--) {
+      const k = Math.floor(random() * (j + 1));
+      [all[j], all[k]] = [all[k], all[j]];
+    }
+    const ratio = ratioOf(median(all.slice(0, a.length)), median(all.slice(a.length)));
+    moves[i] = Math.abs(ratio - 1);
+  }
+  return quantile(moves, 0.9);
+};
+
+/**
+ * Reads the comparisons of a build with itself. The host is too noisy when the floor of
+ * a measure of a case is over {@link FLOOR_LIMIT}, or when more comparisons give p
+ * under {@link ALPHA} than a false rate of {@link ALPHA} gives in 99 of 100 checks.
+ */
+export const checkAA = (results: AAResult[], random: Random): AACheck => {
   const floors: Floors = {};
   const noisyMeasures: string[] = [];
-  for (const { case: c, measure, ratio } of results) {
-    // An arm of zeros against an arm of work gives an infinite ratio: the most noise.
-    const move = Math.abs(ratio - 1);
+  for (const { case: c, measure, a, b } of results) {
     const measures = (floors[c] ??= {});
-    measures[measure] = Math.max(measures[measure] ?? 0, move);
+    measures[measure] = Math.max(measures[measure] ?? 0, splitFloor(a, b, random));
   }
   for (const [c, measures] of Object.entries(floors))
     for (const [m, floor] of Object.entries(measures))

@@ -12,13 +12,13 @@ import { describe, expect, it } from "vitest";
 import {
   checkAA,
   compare,
-  countsDiffer,
   createRandom,
   mannWhitney,
   median,
   pairOrder,
   quantile,
   ratioInterval,
+  splitFloor,
 } from "./stats";
 
 // normal draws n values from a normal distribution with Box-Muller.
@@ -54,6 +54,10 @@ describe("bench statistics", () => {
       expect(quantile([1, 2, 3, 4, 5], 0.5)).toBe(3);
       expect(quantile([1, 2, 3, 4, 5], 0.25)).toBe(2);
       expect(quantile([10, 20], 0.95)).toBeCloseTo(19.5);
+    });
+
+    it("should read infinity between two infinite neighbors", () => {
+      expect(quantile([1, Infinity, Infinity], 0.9)).toBe(Infinity);
     });
   });
 
@@ -156,13 +160,26 @@ describe("bench statistics", () => {
       expect(c.verdict).toBe("no clear change");
     });
 
-    it("should find no clear change within the host's noise floor", () => {
+    it("should give no verdict when the host's floor is over the bar", () => {
       const random = createRandom(6);
       const a = normal(random, 30, 10, 0.3);
       const b = normal(random, 30, 12, 0.3);
       const c = compare(a, b, 0.25, createRandom(7));
       expect(c.p).toBeLessThan(0.01);
-      expect(c.verdict).toBe("no clear change");
+      expect(c.floor).toBe(0.25);
+      expect(c.verdict).toBe("floor over the bar");
+    });
+
+    it("should give no verdict when one A/A arm did no work", () => {
+      const c = compare([1, 1, 1], [2, 2, 2], Infinity, createRandom(9));
+      expect(c.verdict).toBe("floor over the bar");
+    });
+
+    it("should find a change at a floor of exactly the bar", () => {
+      const random = createRandom(6);
+      const a = normal(random, 30, 10, 0.3);
+      const b = normal(random, 30, 12, 0.3);
+      expect(compare(a, b, 0.1, createRandom(7)).verdict).toBe("higher");
     });
 
     it("should find no clear change for two arms of zeros", () => {
@@ -179,37 +196,86 @@ describe("bench statistics", () => {
     });
   });
 
-  describe("countsDiffer", () => {
-    it("should find the same counts the same", () => {
-      expect(countsDiffer([12, 12, 12], [12, 12, 12])).toBe(false);
+  describe("splitFloor", () => {
+    it("should find no floor for passes that all agree", () => {
+      expect(splitFloor([5, 5, 5, 5], [5, 5, 5, 5], createRandom(3))).toBe(0);
     });
 
-    it("should find a difference of one a change", () => {
-      expect(countsDiffer([12, 12, 12], [13, 13, 13])).toBe(true);
+    it("should find a wide floor when the passes fall in two groups", () => {
+      const a = [1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2];
+      const b = [2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1];
+      expect(splitFloor(a, b, createRandom(3))).toBeGreaterThan(0.3);
+    });
+
+    it("should find a narrower floor from more passes", () => {
+      const random = createRandom(4);
+      const few = splitFloor(
+        normal(random, 6, 10, 1),
+        normal(random, 6, 10, 1),
+        createRandom(5),
+      );
+      const many = splitFloor(
+        normal(random, 60, 10, 1),
+        normal(random, 60, 10, 1),
+        createRandom(5),
+      );
+      expect(many).toBeLessThan(few);
+    });
+
+    it("should find an infinite floor when one arm did no work", () => {
+      expect(splitFloor([0, 0, 0], [1, 1, 1], createRandom(3))).toBe(Infinity);
     });
   });
 
   describe("checkAA", () => {
     it("should keep a floor for each measure of each case", () => {
-      const r = checkAA([
-        { case: "live", measure: "cpu", ratio: 1.01, p: 0.5 },
-        { case: "live", measure: "main", ratio: 0.97, p: 0.4 },
-        { case: "table", measure: "cpu", ratio: 1.08, p: 0.3 },
-      ]);
-      expect(r.floors.live.cpu).toBeCloseTo(0.01);
-      expect(r.floors.live.main).toBeCloseTo(0.03);
-      expect(r.floors.table.cpu).toBeCloseTo(0.08);
+      const r = checkAA(
+        [
+          {
+            case: "live",
+            measure: "cpu",
+            a: [10, 10, 10, 10],
+            b: [10, 10, 10, 10],
+            p: 0.5,
+          },
+          {
+            case: "table",
+            measure: "cpu",
+            a: [10, 10.2, 10, 10.2],
+            b: [10.2, 10, 10.2, 10],
+            p: 0.5,
+          },
+        ],
+        createRandom(3),
+      );
+      expect(r.floors.live.cpu).toBe(0);
+      expect(r.floors.table.cpu).toBeGreaterThan(0);
+      expect(r.floors.table.cpu).toBeLessThan(0.03);
       expect(r.noisy).toBe(false);
     });
 
-    it("should find a host noisy when a measure moves more than 10%", () => {
-      const r = checkAA([{ case: "live", measure: "cpu", ratio: 1.11, p: 0.5 }]);
-      expect(r.noisyMeasures).toEqual(["live: cpu"]);
+    it("should find a host noisy when the passes of a measure fall in two groups", () => {
+      const r = checkAA(
+        [
+          {
+            case: "live",
+            measure: "gpu",
+            a: [1, 2, 1, 2, 1, 2],
+            b: [2, 1, 2, 1, 2, 1],
+            p: 0.5,
+          },
+        ],
+        createRandom(3),
+      );
+      expect(r.noisyMeasures).toEqual(["live: gpu"]);
       expect(r.noisy).toBe(true);
     });
 
     it("should find a host noisy when one arm did no work", () => {
-      const r = checkAA([{ case: "static", measure: "fps", ratio: Infinity, p: 0.5 }]);
+      const r = checkAA(
+        [{ case: "static", measure: "fps", a: [0, 0, 0], b: [1, 1, 1], p: 0.5 }],
+        createRandom(3),
+      );
       expect(r.noisyMeasures).toEqual(["static: fps"]);
     });
 
@@ -217,18 +283,19 @@ describe("bench statistics", () => {
       Array.from({ length: n }, (_, i) => ({
         case: "live",
         measure: "cpu",
-        ratio: 1,
+        a: [10, 10],
+        b: [10, 10],
         p: i < falses ? 0.001 : 0.5,
       }));
 
     it("should find a host quiet when its false changes fit a 1% rate", () => {
-      const r = checkAA(withFalses(112, 2));
+      const r = checkAA(withFalses(112, 2), createRandom(3));
       expect(r.falseRate).toBeCloseTo(2 / 112);
       expect(r.noisy).toBe(false);
     });
 
     it("should find a host noisy when its false changes are too many for a 1% rate", () => {
-      expect(checkAA(withFalses(112, 5)).noisy).toBe(true);
+      expect(checkAA(withFalses(112, 5), createRandom(3)).noisy).toBe(true);
     });
   });
 });

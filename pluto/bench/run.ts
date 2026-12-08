@@ -22,6 +22,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
@@ -47,7 +48,6 @@ import {
   checkAA,
   compare,
   type Comparison,
-  countsDiffer,
   createRandom,
   type Floors,
   median,
@@ -408,7 +408,6 @@ interface Pass {
   renderer: string;
   timer: boolean;
   measures: Record<string, number>;
-  counts: Record<string, number>;
   before: HostState;
   after: HostState;
   /** Why the host check dropped the pass, or null when it counts. */
@@ -419,7 +418,7 @@ interface Pass {
   passMs: number;
 }
 
-type Sample = Pick<Pass, "browser" | "renderer" | "timer" | "measures" | "counts">;
+type Sample = Pick<Pass, "browser" | "renderer" | "timer" | "measures">;
 
 /** One fresh browser, one page, one arm, and one case. */
 const measure = async (
@@ -452,7 +451,7 @@ const measure = async (
     const seconds = (performance.now() - start) / 1000;
     const [m1, t1] = [await messagesOf(page), await metricsOf(cdp)];
     const report = await statsOf(page, true);
-    const measures = measuresOf(report, seconds);
+    const measures = { ...measuresOf(report, seconds), ...countsOf(report) };
     // The hover case reads the stats between moves, which posts messages of its own.
     if (c.name !== "hover") measures["messages per s"] = (m1 - m0) / seconds;
     if (cdp != null) {
@@ -467,7 +466,6 @@ const measure = async (
       renderer: info.renderer,
       timer: info.timer,
       measures,
-      counts: countsOf(report),
     };
   } finally {
     await browser.close();
@@ -558,15 +556,14 @@ interface Row extends Comparison {
   renderer: string;
   case: string;
   measure: string;
+  /** The values of the kept passes of each arm. */
+  a: number[];
+  b: number[];
 }
 
-const compareAll = (
-  results: CaseResult[],
-  floors: Record<string, Floors>,
-): { rows: Row[]; changedCounts: string[] } => {
+const compareAll = (results: CaseResult[], floors: Record<string, Floors>): Row[] => {
   const random = createRandom(START_VALUE);
   const rows: Row[] = [];
-  const changedCounts: string[] = [];
   for (const result of results) {
     const keys = new Set(result.passes.flatMap((p) => Object.keys(p.measures)));
     for (const key of keys) {
@@ -578,19 +575,13 @@ const compareAll = (
         renderer: result.renderer,
         case: result.case,
         measure: key,
+        a,
+        b,
         ...compare(a, b, floor, random),
       });
     }
-    for (const key of Object.keys(result.passes[0]?.counts ?? {})) {
-      const a = kept(result, "a", (p) => p.counts[key]);
-      const b = kept(result, "b", (p) => p.counts[key]);
-      if (countsDiffer(a, b))
-        changedCounts.push(
-          `${result.renderer} ${result.case} ${key}: ${median(a)} -> ${median(b)}`,
-        );
-    }
   }
-  return { rows, changedCounts };
+  return rows;
 };
 
 interface FloorRecord {
@@ -639,12 +630,17 @@ const floorsOf = ({ floors }: AACheck): string => {
 const fmt = (v: number): string =>
   Math.abs(v) >= 100 ? v.toFixed(0) : v.toPrecision(3);
 
+const verdictOf = (r: Row): string =>
+  r.verdict === "floor over the bar"
+    ? `floor over the bar: no verdict (floor ${(r.floor * 100).toFixed(1)}%)`
+    : r.verdict;
+
 const report = (rows: Row[]): string[] =>
   rows.map(
     (r) =>
       `${r.renderer} | ${r.case} | ${r.measure} | ${fmt(r.medianA)} -> ` +
       `${fmt(r.medianB)} | ratio ${r.ratio.toFixed(3)} [${r.low.toFixed(3)}, ` +
-      `${r.high.toFixed(3)}] | p ${r.p.toPrecision(2)} | ${r.verdict}`,
+      `${r.high.toFixed(3)}] | p ${r.p.toPrecision(2)} | ${verdictOf(r)}`,
   );
 
 const timeOf = (passes: Pass[]): string => {
@@ -672,6 +668,11 @@ const main = async (): Promise<void> => {
     },
   });
   if (!values.aa && values.base == null) throw new Error("pass --base <ref> or --aa");
+  // Under nice, the worker CPU time of a case splits into two groups of passes (seen on
+  // an M2 Max), which takes the A/A floor past 10%.
+  const priority = os.getPriority();
+  if (priority > 0)
+    throw new Error(`run the bench at normal priority, not nice ${priority}`);
   const host = createHost(Number(values["max-load"]));
   const names = values.renderers.split(",");
   const renderers = (RENDERERS[process.platform] ?? []).filter((r) =>
@@ -690,7 +691,6 @@ const main = async (): Promise<void> => {
   const rendererFloors: Record<string, Floors> = {};
   const aaChecks: FloorRecord[] = [];
   const aaRows: Row[] = [];
-  const aaCounts: string[] = [];
   const aaResults: CaseResult[] = [];
   const results: CaseResult[] = [];
   try {
@@ -705,17 +705,9 @@ const main = async (): Promise<void> => {
       }
       console.log(`A/A check: ${r.name} on ${key.browser}`);
       const measured = await measureAll(host, port, [r], cases, pairs, aaResults);
-      const { rows, changedCounts } = compareAll(measured, {});
+      const rows = compareAll(measured, {});
       aaRows.push(...rows);
-      aaCounts.push(...changedCounts);
-      const check = checkAA(
-        rows.map(({ case: c, measure: m, ratio, p }) => ({
-          case: c,
-          measure: m,
-          ratio,
-          p,
-        })),
-      );
+      const check = checkAA(rows, createRandom(START_VALUE));
       const record = { ...key, date: new Date().toISOString(), check };
       floors[floorKey(key)] = record;
       rendererFloors[r.name] = check.floors;
@@ -723,7 +715,7 @@ const main = async (): Promise<void> => {
     }
     fs.mkdirSync(RESULTS, { recursive: true });
     fs.writeFileSync(FLOORS, JSON.stringify(floors, null, 2));
-    let compared = { rows: [] as Row[], changedCounts: [] as string[] };
+    let compared: Row[] = [];
     if (!values.aa && values.base != null) {
       arms.a = buildBase(values.base);
       await measureAll(host, port, renderers, cases, pairs, results);
@@ -737,11 +729,7 @@ const main = async (): Promise<void> => {
           `A/A ${f.renderer} on ${f.browser}: ${f.check.noisy ? "too noisy" : "quiet"}, ` +
           `false rate ${(f.check.falseRate * 100).toFixed(1)}%, floors ${floorsOf(f.check)}`,
       ),
-      // A count that changes between two copies of one build depends on timing, so its
-      // changes in a comparison are noise.
-      ...aaCounts.map((c) => `A/A count changed: ${c}`),
-      ...report(compared.rows),
-      ...compared.changedCounts.map((c) => `count changed: ${c}`),
+      ...report(compared),
       `dropped passes: ${passes.filter((p) => p.dropped != null).length}`,
       timeOf(passes),
     ];
@@ -753,10 +741,9 @@ const main = async (): Promise<void> => {
           base: values.base,
           aa: aaChecks,
           aaRows,
-          aaCounts,
           aaResults,
           results,
-          ...compared,
+          rows: compared,
         },
         null,
         2,
