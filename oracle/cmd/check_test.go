@@ -14,7 +14,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -44,12 +43,11 @@ var _ = Describe("oracle check end-to-end", func() {
 
 	runOracleCheck := func(args ...string) (string, int) {
 		GinkgoHelper()
-		bin := buildOracleBinary()
-		proc := exec.Command(bin, append([]string{"check"}, args...)...)
-		proc.Dir = repoRoot
-		out, err := proc.CombinedOutput()
-		Expect(err).To(Or(Succeed(), BeAssignableToTypeOf(&exec.ExitError{})))
-		return string(out), proc.ProcessState.ExitCode()
+		dir := MustSucceed(os.Getwd())
+		Expect(os.Chdir(repoRoot)).To(Succeed())
+		DeferCleanup(os.Chdir, dir)
+		stdout, stderr, code := run(append([]string{"check"}, args...)...)
+		return stdout + stderr, code
 	}
 
 	It("returns exit 11 (analyzer errors) for an invalid schema", func() {
@@ -315,51 +313,3 @@ var _ = Describe("check against the shipped release", func() {
 		)
 	})
 })
-
-// buildOracleBinary compiles the Oracle binary once per test run and
-// caches the path. Cmd-level e2e tests exercise the real binary so flag
-// parsing, exit codes, and output go through the same paths users hit.
-var oracleBinaryPath string
-
-func buildOracleBinary() string {
-	GinkgoHelper()
-	if oracleBinaryPath != "" {
-		return oracleBinaryPath
-	}
-	dir := MustSucceed(os.MkdirTemp("", "oracle-bin"))
-	bin := filepath.Join(dir, "oracle")
-	if runtime.GOOS == "windows" {
-		bin += ".exe"
-	}
-	// -buildvcs=false keeps the build working inside a Git worktree, where VCS stamping
-	// fails ("error obtaining VCS status: exit status 128").
-	proc := exec.Command("go", "build", "-buildvcs=false", "-o", bin, ".")
-	proc.Dir = MustSucceed(findOracleModuleRoot())
-	out, err := proc.CombinedOutput()
-	Expect(err).ToNot(HaveOccurred(), string(out))
-	oracleBinaryPath = bin
-	DeferCleanup(func() {
-		Expect(os.RemoveAll(dir)).To(Succeed())
-		oracleBinaryPath = ""
-	})
-	return bin
-}
-
-// findOracleModuleRoot walks upward from cwd looking for the Oracle
-// module root (where go.mod lives at oracle/go.mod). Tests run from
-// the cmd/ directory, so the module root is the parent.
-func findOracleModuleRoot() (string, error) {
-	GinkgoHelper()
-	cwd := MustSucceed(os.Getwd())
-	cur := cwd
-	for {
-		if _, err := os.Stat(filepath.Join(cur, "go.mod")); err == nil {
-			return cur, nil
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return "", os.ErrNotExist
-		}
-		cur = parent
-	}
-}
