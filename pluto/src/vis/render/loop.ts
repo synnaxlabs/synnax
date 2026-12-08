@@ -135,7 +135,8 @@ export class Loop {
    * being rendered to.
    */
   set(req: Request): void {
-    if (req.reason != null && this.stats.enabled) this.stats.addReason(req.reason);
+    if (req.reason != null && this.stats.enabled)
+      this.stats.addReason(req.key, req.reason);
     add(this.requests, req);
   }
 
@@ -157,9 +158,12 @@ export class Loop {
     if (requests.size > 0) {
       const timed = stats.enabled;
       if (timed) stats.beginFrame(this.now());
-      this.runCleanupsSync();
-      this.renderSync(timed);
-      if (timed) stats.endFrame(this.now(), requests.size);
+      try {
+        this.runCleanupsSync();
+        this.renderSync(timed);
+      } finally {
+        if (timed) stats.endFrame(this.now(), requests.size);
+      }
       requests.clear();
       if (!this.glLost) this.afterRender?.();
     } else if (stats.enabled) stats.idleFrame();
