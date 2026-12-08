@@ -446,7 +446,7 @@ class TestAPIKeys:
 class TestPasswords:
     def test_create_existing(self, fresh_client: sy.Synnax) -> None:
         """Should refuse a first password for a user that already has one."""
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.AuthError):
             fresh_client.auth.passwords.create(str(uuid4()), "p")
 
     def test_create_for_new_user(

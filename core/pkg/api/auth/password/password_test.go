@@ -391,12 +391,12 @@ var _ = Describe("Create", func() {
 				Key:  strings.ToUpper(bob.Key.String()),
 			},
 			Username: "other", Password: "p",
-		})).Error().To(MatchError(ContainSubstring("already has a password")))
+		})).Error().To(MatchError(auth.ErrPasswordExists))
 	})
 	It("Should refuse a user that already has a password", func(ctx SpecContext) {
 		Expect(create(ctx, bobToken, apipassword.CreateRequest{
 			Username: "other", Password: "new",
-		})).Error().To(MatchError(ContainSubstring("already has a password")))
+		})).Error().To(MatchError(auth.ErrPasswordExists))
 	})
 	It("Should refuse a username another user holds", func(ctx SpecContext) {
 		Expect(create(ctx, rootToken, apipassword.CreateRequest{

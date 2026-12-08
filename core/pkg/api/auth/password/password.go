@@ -169,9 +169,9 @@ func (s *Service) PrepareCreate(
 }
 
 // Create gives the caller, or another user, its first password. It returns
-// [auth.ErrRepeatedUsername] when another user holds the username, a validation error
-// when the user already has a password, and an error wrapping query.ErrNotFound when
-// the user does not exist.
+// [auth.ErrRepeatedUsername] when another user holds the username,
+// [auth.ErrPasswordExists] when the user already has a password, and an error wrapping
+// query.ErrNotFound when the user does not exist.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -199,11 +199,7 @@ func (s *Service) Create(
 		return struct{}{}, err
 	}
 	if exists {
-		return struct{}{}, errors.Wrapf(
-			validate.ErrValidation,
-			"%s already has a password",
-			subject,
-		)
+		return struct{}{}, errors.Wrapf(auth.ErrPasswordExists, "%s", subject)
 	}
 	return struct{}{}, s.password.NewWriter(tx).Set(ctx, subject, req.Username, hash)
 }

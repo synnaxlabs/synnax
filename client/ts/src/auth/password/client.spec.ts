@@ -16,9 +16,9 @@ import { password } from "@/auth/password";
 import {
   InvalidCredentialsError,
   NotFoundError,
+  PasswordExistsError,
   RepeatedUsernameError,
   SessionEndedError,
-  ValidationError,
 } from "@/index";
 import {
   createEmptyRole,
@@ -210,7 +210,7 @@ describe("password", () => {
       const client = createTestClient();
       await expect(
         client.auth.passwords.create({ username: id.create(), password: "p" }),
-      ).rejects.toThrow(ValidationError);
+      ).rejects.toThrow(PasswordExistsError);
     });
 
     it("should let an owner give a new user its first password", async () => {
