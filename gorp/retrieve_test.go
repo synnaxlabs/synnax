@@ -827,7 +827,7 @@ var _ = Describe("Retrieve", func() {
 					After(1001).
 					Exists(ctx, tx)).To(BeFalse())
 				Expect(gorp.NewRetrieve[int32, entry]().
-					Where(gorp.MatchKeys[int32, entry](1000, 1002)).
+					Where(gorp.MatchKeys[int32, entry](999, 1002)).
 					After(1001).
 					Exists(ctx, tx)).To(BeTrue())
 				Expect(gorp.NewRetrieve[int32, entry]().
