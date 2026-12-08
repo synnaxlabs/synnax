@@ -194,4 +194,21 @@ describe("NI device tree item", async () => {
       );
     });
   });
+
+  it("should list a device in its group", async () => {
+    const g = await client.groups.create({
+      parent: { type: "rack", key: String(rack.key) },
+      name: uniqueName("group"),
+    });
+    const dev = await client.ni.devices.create({
+      rack: rack.key,
+      name: uniqueName("ni_dev"),
+      resourceName: id.create(),
+      model: "PXIe-4300",
+      group: g.key,
+    });
+    const children = NI.GROUP_MEMBER.children(client, g.key);
+    const { resources } = await children.retrieve();
+    expect(resources.map(({ name }) => name)).toEqual([dev.name]);
+  });
 });

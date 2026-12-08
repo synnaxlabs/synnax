@@ -42,6 +42,14 @@ describeResourceItem("TCP server tree item", {
       key,
       tcp.server.set({ path: ["name"], value: name }),
     ),
+  group: {
+    member: TCP.Server.GROUP_MEMBER,
+    move: async (client, key, group) =>
+      await client.tcp.servers.dispatch(
+        key,
+        tcp.server.set({ path: ["group"], value: group }),
+      ),
+  },
 });
 
 describe("TCP server tree context menu", () => {

@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 import { Channel } from "@/feature/channel";
 import { Device } from "@/feature/device";
 import { Group } from "@/feature/group";
+import { NI } from "@/feature/ni";
 import { Rack } from "@/feature/rack";
 import { Group as PlatformGroup } from "@/platform/group";
 import { Tree } from "@/platform/tree";
@@ -447,5 +448,36 @@ describe("permission to write the group", () => {
     expect(screen.queryByText("New group")).toBeNull();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();
+  });
+});
+
+describe("ungrouping under a rack", () => {
+  it("should move the typed records of the group back to the rack", async () => {
+    const r = await client.racks.create({ name: uniqueName("rack") });
+    const g = await client.groups.create({
+      parent: rack.resourceID(r.key),
+      name: uniqueName("group"),
+    });
+    const chassis = await client.ni.chassis.create({
+      rack: r.key,
+      name: uniqueName("chassis"),
+      resourceName: uniqueName("res"),
+      model: "cDAQ-9178",
+      group: g.key,
+    });
+    const DeviceItem = Group.createTreeItems([NI.Chassis.GROUP_MEMBER]).group;
+    assertDefined(DeviceItem.ContextMenu);
+    await renderTreeContextMenu(DeviceItem.ContextMenu, {
+      client,
+      resources: [groupResource(g)],
+      rootID: device.TYPE_RESOURCE_ID,
+      parentID: rack.resourceID(r.key),
+    });
+    fireEvent.click(await screen.findByText("Ungroup"));
+    await waitFor(async () =>
+      expect(
+        (await client.ni.chassis.retrieve({ key: chassis.key })).group,
+      ).toBeUndefined(),
+    );
   });
 });

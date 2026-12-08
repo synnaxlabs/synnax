@@ -46,6 +46,14 @@ describeResourceItem("OPC UA server tree item", {
       key,
       opcua.server.set({ path: ["name"], value: name }),
     ),
+  group: {
+    member: OPCUA.Server.GROUP_MEMBER,
+    move: async (client, key, group) =>
+      await client.opcua.servers.dispatch(
+        key,
+        opcua.server.set({ path: ["group"], value: group }),
+      ),
+  },
 });
 
 describe("OPC UA server tree context menu", () => {

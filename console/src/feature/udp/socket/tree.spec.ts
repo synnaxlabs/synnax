@@ -41,6 +41,14 @@ describeResourceItem("UDP socket tree item", {
       key,
       udp.socket.set({ path: ["name"], value: name }),
     ),
+  group: {
+    member: UDP.Socket.GROUP_MEMBER,
+    move: async (client, key, group) =>
+      await client.udp.sockets.dispatch(
+        key,
+        udp.socket.set({ path: ["group"], value: group }),
+      ),
+  },
 });
 
 describe("UDP socket tree context menu", () => {

@@ -78,6 +78,21 @@ describe("Serial port tree item", async () => {
     expect(screen.getByText("Port A")).toBeTruthy();
     expect(screen.getByText("Serial port")).toBeTruthy();
   });
+
+  it("should list a port in its group", async () => {
+    const g = await client.groups.create({
+      parent: { type: "rack", key: String(rack.key) },
+      name: uniqueName("group"),
+    });
+    const port = await createPort(client, rack.key);
+    await client.serial.ports.dispatch(
+      port.key,
+      serial.port.set({ path: ["group"], value: g.key }),
+    );
+    const children = Serial.Port.GROUP_MEMBER.children(client, g.key);
+    const { resources } = await children.retrieve();
+    expect(resources.map(({ name }) => name)).toEqual([port.name]);
+  });
 });
 
 describe("Serial port tree context menu", () => {

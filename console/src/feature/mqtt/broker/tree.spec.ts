@@ -34,6 +34,14 @@ describeResourceItem("MQTT broker tree item", {
       key,
       mqtt.broker.set({ path: ["name"], value: name }),
     ),
+  group: {
+    member: MQTT.Broker.GROUP_MEMBER,
+    move: async (client, key, group) =>
+      await client.mqtt.brokers.dispatch(
+        key,
+        mqtt.broker.set({ path: ["group"], value: group }),
+      ),
+  },
   extra: (renderTree) => {
     it("should show the host of the broker", async () => {
       const broker = await renderTree();

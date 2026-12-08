@@ -80,4 +80,20 @@ describe("HTTP server tree item", async () => {
     expect(screen.getByText("Server A")).toBeTruthy();
     expect(screen.getByText("HTTP server")).toBeTruthy();
   });
+
+  it("should list a server in its group", async () => {
+    const g = await client.groups.create({
+      parent: { type: "rack", key: String(rack.key) },
+      name: uniqueName("group"),
+    });
+    const server = await client.http.servers.create({
+      rack: rack.key,
+      name: uniqueName("http_server"),
+      address: { host: "api.example.com" },
+      group: g.key,
+    });
+    const children = HTTP.Server.GROUP_MEMBER.children(client, g.key);
+    const { resources } = await children.retrieve();
+    expect(resources.map(({ name }) => name)).toEqual([server.name]);
+  });
 });
