@@ -57,7 +57,28 @@ export plain_copy := plain
 export scaled_copy := scaled(um_copy_scaled, 5)
 export quiet_copy := quiet
 export inline_copy := scaled(um_copy_inline, 7)
+
+export sequence restart {
+    stage wait {
+        um_copy_restart == 1 => plain_copy
+    }
+}
+
+export restart_copy := restart
 """
+
+# A flow of the variable of this module starts a variable that the library exports.
+WATCHER_SOURCE = Template("""
+import $library
+
+export sequence watch {
+    stage wait {
+        um_copy_restart == 1 => $library.scaled_copy
+    }
+}
+
+export watch_copy := watch
+""")
 
 # The function reads a channel, so its call node fires as the channel updates.
 REACTIVE_SOURCE = """
@@ -91,7 +112,7 @@ export func value() i64 { return 40 }
 
 # Each module is imported by the name load_module gives it.
 AUTOMATION_SOURCE = Template("""
-import ($library $reactive $chain)
+import ($library $reactive $chain $watcher)
 
 authority 200
 
@@ -105,6 +126,8 @@ um_start == 1 => $library.plain_copy
 um_start == 1 => $library.scaled_copy
 um_copy_skip == 1 => $library.plain_copy.second
 um_copy_skip == 1 => $library.scaled_copy.second
+um_start == 1 => $library.restart_copy
+um_start == 1 => $watcher.watch_copy
 
 stage um_copy_holder {
     inline $library.quiet_copy.second
@@ -144,6 +167,9 @@ class UserModules(ArcCase):
        stage.
     9. An ``inline`` of an exported variable at ``second`` runs a new copy of the
        body from that stage, with the arguments of the variable.
+    10. A variable of the library and a variable of a module that imports the
+        library each hold a flow that starts an exported variable. A third trigger
+        starts each copy again from its ``first`` stage.
     """
 
     arc_source = AUTOMATION_SOURCE.template
@@ -176,7 +202,7 @@ class UserModules(ArcCase):
             create_virtual_channel(self.client, name, data_type=sy.DataType.UINT8)
         for name in ("um_copy_scaled", "um_copy_inline"):
             create_virtual_channel(self.client, name, data_type=sy.DataType.INT64)
-        for name in ("um_copy_skip", "um_copy_inline_go"):
+        for name in ("um_copy_skip", "um_copy_inline_go", "um_copy_restart"):
             create_virtual_channel(self.client, name, data_type=sy.DataType.UINT8)
         super().setup()
         self.set_manual_timeout(60)
@@ -205,6 +231,9 @@ class UserModules(ArcCase):
             reactive=self.load_module(REACTIVE_SOURCE, name_prefix="um_reactive"),
             chain=chain_a,
             chain_name=last_segment(chain_a),
+            watcher=self.load_module(
+                WATCHER_SOURCE.substitute(library=library), name_prefix="um_watcher"
+            ),
         )
         self.arc_name = self.load_arc(
             source, name_prefix=self.arc_name_prefix, trigger=self.start_cmd_channel
@@ -302,3 +331,7 @@ class UserModules(ArcCase):
         self.writer.write("um_copy_inline_go", 1)
         self.wait_for_eq("um_copy_quiet", 2, timeout=timeout)
         self.wait_for_eq("um_copy_inline", 14, timeout=timeout)
+        self.log("Starting each exported copy of a body again from a flow of a module")
+        self.writer.write("um_copy_restart", 1)
+        self.wait_for_eq("um_copy_plain", 1, timeout=timeout)
+        self.wait_for_eq("um_copy_scaled", 5, timeout=timeout)

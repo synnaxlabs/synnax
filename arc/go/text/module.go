@@ -46,6 +46,8 @@ type unit struct {
 	names map[string]string
 	lines map[string]int
 	runs  set.Set[string]
+	// unbound holds each activation whose scope is in a module loaded before this one.
+	unbound map[string][]ir.Activation
 }
 
 // Loader resolves import paths to analyzed modules for one root. Each path loads

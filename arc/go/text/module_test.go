@@ -208,6 +208,42 @@ hidden := fill(out8)
 				HaveField("Path", Equal([]string{"close"})),
 			))
 		})
+
+		Describe("A variable of the module with a flow that starts the copy", func() {
+			waiter := func(target string) string {
+				return `
+export sequence starter {
+    stage wait {
+        trig == 1 => ` + target + `
+    }
+}
+
+export waiter := starter
+`
+			}
+			It("Should keep that flow beside the flows of the program", func(
+				ctx SpecContext,
+			) {
+				sources["m"] = module + waiter("a")
+				i, diag := analyzeIR(ctx, "import m\n\ntrig == 1 => m.a.close")
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(findMember(i.Root, "m.a").Scope.Activations).To(ConsistOf(
+					HaveField("Path", BeEmpty()),
+					HaveField("Path", Equal([]string{"close"})),
+				))
+			})
+
+			It("Should bind that flow to the scope of a module it imports", func(
+				ctx SpecContext,
+			) {
+				sources["outer"] = "import m\n" + waiter("m.a.close")
+				i, diag := analyzeIR(ctx, "import outer\n\ntrig == 1 => outer.waiter")
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(findMember(i.Root, "m.a").Scope.Activations).To(ConsistOf(
+					HaveField("Path", Equal([]string{"close"})),
+				))
+			})
+		})
 	})
 
 	Describe("Resolution", func() {

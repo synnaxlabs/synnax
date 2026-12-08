@@ -2632,10 +2632,18 @@ func analyzeUnit(
 
 	// Only an automation has each scope, so only it can label them and bind a module's.
 	link(&i, units)
+	for _, u := range units {
+		for key, a := range u.unbound {
+			shell.activations[key] = append(shell.activations[key], a...)
+		}
+	}
 	bound := set.New[string]()
 	bindActivations(&i.Root, shell.activations, bound)
-	checkActivationsBound(aCtx, shell.activations, bound)
+	maps.DeleteFunc(shell.activations, func(key string, _ []ir.Activation) bool {
+		return bound.Contains(key)
+	})
 	if !module {
+		checkActivationsBound(aCtx, shell.activations)
 		labelScopes(slices.Concat(i.Root.Strata...), shell)
 	}
 	if d := resolveAndStratify(aCtx, &i, deps, module); d != nil {
@@ -2648,6 +2656,7 @@ func analyzeUnit(
 		names:    shell.names,
 		lines:    shell.lines,
 		runs:     shell.runs,
+		unbound:  shell.activations,
 	}, aCtx.Diagnostics
 }
 
@@ -2707,17 +2716,14 @@ func appendRootNodes(i *ir.IR, members ir.Members, nodes []*ir.Node) ir.Members 
 // places its scope in the scope that holds the flow, so every activation binds.
 func checkActivationsBound(
 	aCtx acontext.Context[parser.IProgramContext],
-	activations map[string][]ir.Activation,
-	bound set.Set[string],
+	unbound map[string][]ir.Activation,
 ) {
-	for key := range activations {
-		if !bound.Contains(key) {
-			aCtx.Diagnostics.Add(diagnostics.Errorf(
-				aCtx.AST,
-				"internal: activation target '%s' did not bind to any scope",
-				key,
-			))
-		}
+	for key := range unbound {
+		aCtx.Diagnostics.Add(diagnostics.Errorf(
+			aCtx.AST,
+			"internal: activation target '%s' did not bind to any scope",
+			key,
+		))
 	}
 }
 
@@ -2838,7 +2844,7 @@ func bindActivations(
 			return
 		}
 		if a, ok := activations[m.Scope.Key]; ok {
-			m.Scope.Activations = a
+			m.Scope.Activations = append(m.Scope.Activations, a...)
 			bound.Add(m.Scope.Key)
 		}
 		bindActivations(m.Scope, activations, bound)
