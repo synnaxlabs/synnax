@@ -9,19 +9,15 @@
 
 import { framer } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
-import { Access } from "@synnaxlabs/pluto";
-import { assertDefined } from "@synnaxlabs/x/testutil";
-import { screen, waitFor } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { renderPalette } from "@/feature/command/testutil";
 import { Framer } from "@/feature/framer";
-import { findCommand } from "@/platform/command/testutil";
+import { expectOffered, expectWithheld } from "@/platform/command/testutil";
 
 const client = createTestClient();
 const roles = new RoleClients(client);
-
-import { renderHookWithConsole } from "@/testutil";
 
 describe("Framer Commands", () => {
   it("should open the delete data modal when the command is selected", async () => {
@@ -37,25 +33,15 @@ describe("Framer Commands", () => {
 
 describe("Framer Commands permissions", () => {
   it("should offer Delete data to an engineer", async () => {
-    const gate = findCommand(Framer.COMMANDS, "Delete data").useVisible;
-    assertDefined(gate);
-    const { result } = await renderHookWithConsole(gate, {
-      client: await roles.get("Engineer"),
-    });
-    await waitFor(() => expect(result.current).toBe(true));
+    await expectOffered(Framer.COMMANDS, "Delete data", await roles.get("Engineer"));
   });
 
   it("should withhold Delete data from a viewer", async () => {
-    const gate = findCommand(Framer.COMMANDS, "Delete data").useVisible;
-    assertDefined(gate);
-    const { result } = await renderHookWithConsole(
-      () => ({
-        visible: gate(),
-        loaded: Access.useRetrieveGranted(framer.TYPE_RESOURCE_ID),
-      }),
-      { client: await roles.get("Viewer") },
+    await expectWithheld(
+      Framer.COMMANDS,
+      "Delete data",
+      await roles.get("Viewer"),
+      framer.TYPE_RESOURCE_ID,
     );
-    await waitFor(() => expect(result.current.loaded).toBe(true));
-    expect(result.current.visible).toBe(false);
   });
 });
