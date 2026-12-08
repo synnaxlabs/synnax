@@ -12,7 +12,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 
 import { Device as ModbusDevice } from "@/feature/modbus/device";
 import { useConnectModal } from "@/feature/modbus/server/Connect";
-import { useDelete, useRetrieve } from "@/feature/modbus/server/queries";
+import { useDelete, useRename, useRetrieve } from "@/feature/modbus/server/queries";
 import { Device } from "@/platform/device";
 import type { Tree } from "@/platform/tree";
 
@@ -20,8 +20,10 @@ const TreeItem = Device.createStatusTreeItem({
   typeName: "Modbus server",
   icon: <Icon.Logo.Modbus />,
   resourceID: modbus.server.resourceID,
+  retrieve: async (client, key) => await client.modbus.servers.retrieve({ key }),
   useRetrieve,
   useDelete,
+  useRename,
   useConnectModal,
   linkable: true,
   location: {

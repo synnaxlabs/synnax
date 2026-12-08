@@ -9,6 +9,7 @@
 
 import { http } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -72,6 +73,23 @@ describe("HTTP server tree context menu", async () => {
     });
     await screen.findByText("Delete");
     expect(screen.queryByText("Edit connection")).toBeNull();
+  });
+
+  it("should copy the server as JSON", async () => {
+    const writeText = stubClipboardWriteText();
+    const server = await createServer();
+    const { ContextMenu } = HTTP.Server.TREE_ITEMS.http_server;
+    assertDefined(ContextMenu);
+    await renderTreeContextMenu(ContextMenu, {
+      client,
+      resources: [createResource(http.server.resourceID(server.key), server.name)],
+    });
+    fireEvent.click(await screen.findByText("Copy as JSON"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    expect(JSON.parse(String(writeText.mock.calls[0][0]))).toMatchObject({
+      key: server.key,
+      name: server.name,
+    });
   });
 });
 

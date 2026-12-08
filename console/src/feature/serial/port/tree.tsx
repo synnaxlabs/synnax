@@ -20,6 +20,7 @@ const TreeItem = Device.createStatusTreeItem({
   typeName: "Serial port",
   icon: <Icon.Serial />,
   resourceID: serial.port.resourceID,
+  retrieve: async (client, key) => await client.serial.ports.retrieve({ key }),
   useRetrieve,
   useDelete,
   useConnectModal,
