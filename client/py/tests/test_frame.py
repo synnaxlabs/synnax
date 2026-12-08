@@ -320,6 +320,37 @@ class TestFrameToDF:
         assert dog.index.astype("int64").tolist() == [3, 4, 5, 6]
         assert dog.tolist() == [2.5, 3.5, 4.5, 5.5]
 
+    def test_series_into_a_gap_of_its_index(self) -> None:
+        """Should fail when a series goes past the end of one series of its index into
+        a gap before the next."""
+        f = sy.Frame(
+            [1, 1, 2],
+            [
+                sy.Series(
+                    [1, 2, 3, 4],
+                    data_type=sy.DataType.TIMESTAMP,
+                    alignment=sy.Alignment(0, 0),
+                ),
+                sy.Series(
+                    [7, 8],
+                    data_type=sy.DataType.TIMESTAMP,
+                    alignment=sy.Alignment(0, 6),
+                ),
+                sy.Series(
+                    [2.5, 3.5, 4.5, 5.5],
+                    data_type=sy.DataType.FLOAT64,
+                    alignment=sy.Alignment(0, 2),
+                ),
+            ],
+        )
+        f.names = {1: "time", 2: "dog"}
+        f.indexes = {1: 1, 2: 1}
+        with pytest.raises(
+            ValueError,
+            match=r"^A channel has samples at alignments its index does not hold\.$",
+        ):
+            f.to_df()
+
     def test_equal_lengths_at_other_alignments(self) -> None:
         """Should fail when equal length series are at different alignments."""
         stamps = sy.Series(
@@ -1725,8 +1756,8 @@ class TestReadFrameAdapterClocks:
         assert d.dropna().tolist() == [1.0, 2.0]
 
     def test_channel_on_two_clocks_at_alignments_of_one(self) -> None:
-        """Should pair each series with the time of its own clock when the time of
-        the first clock also holds every alignment of the channel."""
+        """Should pair each series with the time of its own clock when the time of the
+        first clock also holds every alignment of the channel."""
         fr = _read(
             [3],
             sy.Frame(
@@ -1811,6 +1842,7 @@ class TestFrameTime:
         time = fr.time(fr[3].series[0])
         assert list(time) == [3, 4, 5, 6]
         assert time.alignment == sy.Alignment(0, 2)
+        assert time.clock == 1
 
     def test_time_slices_to_its_data(self) -> None:
         """Should give a series only the stamps at its own alignments."""
@@ -1857,6 +1889,29 @@ class TestFrameTime:
         raw = _stamps([5, 6, 7, 8], 0, 1)
         fr = _read([3], sy.Frame([3, 1, 1], [values, raw, stamps]))
         assert list(fr.time(3)) == [5, 7]
+
+    def test_time_across_reduced_time_series_beside_raw_time(self) -> None:
+        """Should give a reduced series that spans two reduced time series their stamps
+        when the raw time of its clock starts at the same alignments."""
+        values = _values([2.0, 3.0], 2, 1)
+        values.alignment_multiple = 2
+        reduced = [_stamps([1, 3], 0, 1), _stamps([5, 7], 4, 1)]
+        for stamps in reduced:
+            stamps.alignment_multiple = 2
+        raw = [_stamps([1, 2, 3, 4], 0, 1), _stamps([5, 6, 7, 8], 4, 1)]
+        fr = _read([3], sy.Frame([3, 1, 1, 1, 1], [values, *raw, *reduced]))
+        assert list(fr.time(3)) == [3, 5]
+
+    def test_no_time_in_an_empty_time_series(self) -> None:
+        """Should fail for a series whose clock has only an empty time series."""
+        values = _values([1.0], 0, 1)
+        fr = _read([3], sy.Frame([3, 1], [values, _stamps([], 0, 1)]))
+        with pytest.raises(
+            sy.NotFoundError,
+            match=r"^The frame holds no time for the series\. The read marked it "
+            r"untimed$",
+        ):
+            fr.time(fr[3].series[0])
 
     def test_no_time_between_alignments(self) -> None:
         """Should fail for a series at the step of its clock's time but between its

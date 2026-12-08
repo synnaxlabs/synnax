@@ -349,7 +349,7 @@ class Frame:
         for k in cols:
             idx = self._index(k)
             clocks[k] = [] if idx is None else [s.clock or idx for s in self[k].series]
-            if idx is None or any(self._clock_times(c) is None for c in clocks[k]):
+            if idx is None or any(self._clock_times(c) is None for c in set(clocks[k])):
                 return DataFrame({names[k]: _column(self[k]) for k in cols})
             indexes[k] = idx
         index_cols = {idx: k for k, idx in indexes.items() if self._key(k) == idx}
@@ -414,22 +414,27 @@ def _column(
 
 
 class _ClockTimes:
-    """The time series of one clock, sorted by alignment, so that finding the time of a
-    data series takes a binary search.
+    """The time series of one clock, sorted by alignment for each alignment multiple,
+    so that finding the time of a data series takes a binary search.
     """
 
     def __init__(self, times: Sequence[Series]) -> None:
         self.times = times
-        self._sorted = sorted(times, key=lambda t: int(t.alignment))
-        self._starts = [int(t.alignment) for t in self._sorted]
+        self._steps: dict[int, tuple[list[Series], list[int]]] = {}
+        for t in sorted(times, key=lambda t: int(t.alignment)):
+            if len(t) > 0:
+                held, starts = self._steps.setdefault(t.alignment_multiple, ([], []))
+                held.append(t)
+                starts.append(int(t.alignment))
 
     def slice(self, series: Series) -> Series | None:
-        """Returns the stamps at the alignments of series, in its order, or None if
-        the time series of the clock do not hold every one. The stamps can come from
+        """Returns the stamps at the alignments of series, in its order, or None if the
+        time series of the clock do not hold every one. The stamps can come from
         adjacent time series.
         """
-        for i in range(bisect_right(self._starts, int(series.alignment)) - 1, -1, -1):
-            pieces = self._pieces(i, series)
+        held, starts = self._steps.get(series.alignment_multiple, ([], []))
+        for i in range(bisect_right(starts, int(series.alignment)) - 1, -1, -1):
+            pieces = _pieces(held, starts, i, series)
             if pieces is None:
                 continue
             if len(pieces) == 1:
@@ -443,28 +448,30 @@ class _ClockTimes:
             )
         return None
 
-    def _pieces(self, i: int, series: Series) -> list[Series] | None:
-        step = series.alignment_multiple
-        at = int(series.alignment)
-        left = len(series)
-        pieces: list[Series] = []
-        while True:
-            time = self._sorted[i]
-            start = at - self._starts[i]
-            if time.alignment_multiple != step or start < 0 or start % step != 0:
-                return None
-            offset = start // step
-            taken = min(left, len(time) - offset)
-            if taken < 0 or (taken == 0 and left > 0):
-                return None
-            pieces.append(time[offset : offset + taken])
-            at += taken * step
-            left -= taken
-            i = bisect_left(self._starts, at)
-            if left == 0:
-                return pieces
-            if i == len(self._sorted):
-                return None
+
+def _pieces(
+    held: list[Series], starts: list[int], i: int, series: Series
+) -> list[Series] | None:
+    step = series.alignment_multiple
+    at = int(series.alignment)
+    left = len(series)
+    pieces: list[Series] = []
+    while True:
+        start = at - starts[i]
+        if start < 0 or start % step != 0:
+            return None
+        offset = start // step
+        taken = min(left, len(held[i]) - offset)
+        if taken < 0:
+            return None
+        pieces.append(held[i][offset : offset + taken])
+        at += taken * step
+        left -= taken
+        if left == 0:
+            return pieces
+        i = bisect_left(starts, at)
+        if i == len(held):
+            return None
 
 
 def _sample_times(
@@ -473,11 +480,11 @@ def _sample_times(
     """Returns the stamp of each sample of a channel, where clocks holds the clock of
     each of its series.
     """
-    times = lookups[clocks[0]].times if len(set(clocks)) == 1 else []
-    # A frame built by hand leaves its series at alignment 0, so its alignments do not
-    # name its samples; when they match the time, the position does.
-    if len(times) > 0 and np.array_equal(_alignments(series), _alignments(times)):
-        return _stamps(times)
+    # Series built by hand default to alignment 0, so their position names a sample.
+    if len(set(clocks)) == 1:
+        times = lookups[clocks[0]].times
+        if np.array_equal(_alignments(series), _alignments(times)):
+            return _stamps(times)
     stamps: list[Series] = []
     for s, c in zip(series, clocks, strict=True):
         time = lookups[c].slice(s)
