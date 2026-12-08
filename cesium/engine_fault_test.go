@@ -267,7 +267,7 @@ var _ = Describe("Dead segments on the pointer log, with a failed unlink", func(
 				"",
 				cesium.WithFS(syncFaultFS{FS: xfs.NewMem(), faults: faults}),
 				cesium.WithPointerLog(),
-				cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithErrorHandler(func(err error) {
 					handled.Lock()
 					defer handled.Unlock()
