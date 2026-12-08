@@ -17,23 +17,31 @@
 #include <pthread.h>
 #endif
 
+#include <cstddef>
+#include <string>
+
 namespace x::thread {
 /// @brief max length for thread names on POSIX systems.
 constexpr size_t MAX_NAME_LEN = 16;
 
 /// @brief sets the name of the current thread. This name will be visible in debuggers
-/// (CLion, Visual Studio, lldb, gdb) and system tools. Thread names are limited to
-/// 15-16 characters on most platforms.
+/// (CLion, Visual Studio, lldb, gdb) and system tools. POSIX systems keep only the
+/// first MAX_NAME_LEN - 1 bytes of the name.
 /// @param name the name to assign to the current thread.
 inline void set_name(const char *name) {
 #ifdef _WIN32
-    wchar_t wname[64];
-    std::mbstowcs(wname, name, 64);
+    constexpr size_t max_len = 64;
+    wchar_t wname[max_len]{};
+    std::mbstowcs(wname, name, max_len - 1);
     SetThreadDescription(GetCurrentThread(), wname);
-#elif defined(__APPLE__)
-    pthread_setname_np(name);
 #else
-    pthread_setname_np(pthread_self(), name);
+    // POSIX rejects a name past its limit instead of cutting it.
+    const auto truncated = std::string(name).substr(0, MAX_NAME_LEN - 1);
+#if defined(__APPLE__)
+    pthread_setname_np(truncated.c_str());
+#else
+    pthread_setname_np(pthread_self(), truncated.c_str());
+#endif
 #endif
 }
 

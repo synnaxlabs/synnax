@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-#include <cstring>
+#include <string>
 #include <thread>
 
 #include "gtest/gtest.h"
@@ -33,14 +33,21 @@ TEST(XThreadTest, SetAndGetNameCurrentThread) {
 }
 
 TEST(XThreadTest, NameTruncation) {
-    // Thread names are limited to 15-16 characters on most platforms.
-    // On Linux/macOS, names longer than 15 characters are truncated.
     std::thread t([]() {
         set_name("this-is-a-very-long-thread-name");
         char buf[MAX_NAME_LEN];
         ASSERT_TRUE(get_name(buf, sizeof(buf)));
-        // Should be truncated to 15 chars on POSIX systems
-        EXPECT_LE(strlen(buf), 15u);
+        EXPECT_STREQ(buf, "this-is-a-very-");
+    });
+    t.join();
+}
+
+TEST(XThreadTest, NameLongerThanEveryLimit) {
+    std::thread t([]() {
+        set_name(std::string(100, 'a').c_str());
+        char buf[MAX_NAME_LEN];
+        ASSERT_TRUE(get_name(buf, sizeof(buf)));
+        EXPECT_EQ(std::string(buf), std::string(MAX_NAME_LEN - 1, 'a'));
     });
     t.join();
 }
