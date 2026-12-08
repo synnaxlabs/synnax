@@ -983,6 +983,9 @@ var _ = Describe("Channel", func() {
 					emitted, errs := next(ctx, source)
 					Expect(emitted).To(BeFalse())
 					Expect(errs).To(HaveLen(1))
+					emitted, errs = next(ctx, source)
+					Expect(emitted).To(BeFalse())
+					Expect(errs).To(BeEmpty(), "a skipped series must not report again")
 				})
 
 			It(
@@ -1840,6 +1843,21 @@ var _ = Describe("Channel", func() {
 					Expect(firesOn(ctx, src)).To(BeTrue())
 					Expect(emittedValue("s0")).To(Equal(float32(2)))
 					Expect(emittedTS("s0")).To(Equal(telem.TimeStamp(400)))
+				},
+			)
+
+			It(
+				"Should ignore data buffered before a Reset whose index arrives after it",
+				func(ctx SpecContext) {
+					src := newSource("s0", 10)
+					writeDataOnly(10, 1, al(0))
+					src.Reset(rnode.Context{Now: 100})
+					writeIndexNoise(99, 200, al(0))
+					Expect(firesOn(ctx, src)).To(BeFalse())
+					channelState.ClearReads()
+					writeData(10, 99, 2, 300, al(1))
+					Expect(firesOn(ctx, src)).To(BeTrue())
+					Expect(emittedValue("s0")).To(Equal(float32(2)))
 				},
 			)
 		})

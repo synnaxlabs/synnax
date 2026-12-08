@@ -213,8 +213,9 @@ type source struct {
 	// cursor is the ingest number after the last series of the bound channel that the
 	// source took or dropped. Only a series at or after it can fire.
 	cursor uint64
-	// mark is the end alignment of the last series the source took. A series in the
-	// stretch of mark, its high 32 bits, can fire only from mark on.
+	// mark is the highest end alignment that the source took or dropped in its current
+	// stretch, the high 32 bits of mark. A series in that stretch can fire only from
+	// mark on.
 	mark telem.Alignment
 	// entryStamp is the cycle stamp of the last Reset. Samples stamped earlier were
 	// taken before the stage was entered and are dropped.
@@ -276,7 +277,8 @@ func (s *source) raise(end telem.Alignment) {
 	}
 }
 
-// take moves the cursor past the series of the given ingest number and the mark to end.
+// take moves the cursor past the series of the given ingest number and raises the mark
+// to end.
 func (s *source) take(number uint64, end telem.Alignment) {
 	s.cursor = number + 1
 	s.raise(end)
@@ -339,8 +341,8 @@ func (s *source) Next(ctx node.Context) {
 
 // alignToIndex returns ser, whose ingest number is number, and its timestamps from the
 // index series that holds it, trimmed to the samples at or after the entry stamp. It
-// returns false when no index series holds ser, or when no sample is at or after the
-// entry stamp; then it also takes ser.
+// returns false when no index series holds ser. It also returns false, and takes ser,
+// when no sample is at or after the entry stamp.
 func (s *source) alignToIndex(
 	number uint64,
 	ser telem.Series,
