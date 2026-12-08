@@ -296,7 +296,7 @@ describe("tile", () => {
       const keys = [core.index.key, ...core.data.map((c) => c.key)];
       const readAll = async (reader: cacheTile.Reader) =>
         await Promise.all(
-          keys.map(async (key) => reader.read(createSpec({ key, level, tile }))),
+          keys.map(async (key) => await reader.read(createSpec({ key, level, tile }))),
         );
       let reads = 0;
       const readRemote: cacheTile.ReaderProps["readRemote"] = async (
