@@ -264,7 +264,10 @@ func resumeStarts(h *Handle, s *Committed, at *cursor) error {
 		break
 	}
 	var before, total uint32
-	size := make([]byte, lengthSize)
+	// buf holds the stream bytes [from, to), read a block at a time, so that the length
+	// prefixes of short samples cost one read per block.
+	buf := make([]byte, max(min(BlockSize, at.length-next), lengthSize))
+	var from, to int64
 	for next < at.length {
 		if next >= tail && at.blockOff == noStart {
 			at.blockOff = uint32(next - tail)
@@ -273,10 +276,14 @@ func resumeStarts(h *Handle, s *Committed, at *cursor) error {
 			before++
 		}
 		total++
-		if err := s.ReadStored(h, size, next); err != nil {
-			return err
+		if next+lengthSize > to {
+			n := max(min(int64(len(buf)), at.length-next), lengthSize)
+			if err := s.ReadStored(h, buf[:n], next); err != nil {
+				return err
+			}
+			from, to = next, next+n
 		}
-		next += lengthSize + int64(binary.LittleEndian.Uint32(size))
+		next += lengthSize + int64(binary.LittleEndian.Uint32(buf[next-from:]))
 	}
 	at.blockPos, at.samples = base+before, base+total
 	return nil

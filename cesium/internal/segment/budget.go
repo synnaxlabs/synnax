@@ -78,7 +78,8 @@ func (b *Budget) CreateHeld(fs xfs.FS, name string) (*Handle, error) {
 }
 
 // OpenHeld opens the file name in fs, which exists, and returns its handle, which stays
-// open outside the limit of b until Close.
+// open outside the limit of b until Close. When the file is missing, it returns the
+// error of the file system marked with place.ErrCorrupt.
 func (b *Budget) OpenHeld(fs xfs.FS, name string) (*Handle, error) {
 	h := &Handle{b: b, fs: fs, name: name, flag: openFlag, held: true}
 	if _, err := h.acquire(false); err != nil {

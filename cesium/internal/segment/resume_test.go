@@ -80,6 +80,12 @@ var _ = Describe("Resume", func() {
 		2*segment.BlockSize,
 	)
 
+	shortSizes := make([]int, 20_000)
+	for i := range shortSizes {
+		shortSizes[i] = 3
+	}
+	short, shortStarts := samples(shortSizes...)
+
 	DescribeTable(
 		"Should write the same file as a writer that never stops",
 		func(c segment.Config, stream []byte, cuts ...int64) {
@@ -108,6 +114,12 @@ var _ = Describe("Resume", func() {
 			varCfg,
 			variable,
 			starts[5],
+		),
+		Entry(
+			"variable density, after short samples that pass one block of reads",
+			varCfg,
+			short,
+			shortStarts[len(shortStarts)-3],
 		),
 		Entry(
 			"variable density, in each unfinished block",
