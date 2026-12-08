@@ -46,6 +46,7 @@ export const SCALE: Connection = {
   command: "Connect serial device",
   title: "Serial device",
   name: "Scale",
+  treePrefix: "serial_port:",
   fill: async (session, modal) => {
     await setText(session, modal, "Port", "/dev/ttyUSB0");
     await setText(session, modal, "Baud rate", "115200");
@@ -100,6 +101,8 @@ export interface Device {
   /** The integration of the device, which is also its make and model. */
   make: "serial" | "tcp" | "udp";
   name: string;
+  /** The prefix of the id of the device's tree item. Defaults to `device:`. */
+  treePrefix?: string;
   /**
    * Starts the simulated device. Returns a create for the record that reaches the
    * simulator, on the given rack, and a stop for the simulator.
@@ -137,6 +140,7 @@ const createDevice =
 export const serialDevice = (name: string): Device => ({
   make: "serial",
   name,
+  treePrefix: "serial_port:",
   start: async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "studio-serial-"));
     const port = path.join(dir, "port");
@@ -235,7 +239,12 @@ export const busTaskScript =
       await create(device, createRecord);
       await capture.logIn(session);
       await capture.clearPanel(session);
-      await recordTask(session, { device: device.name, area: PANES, ...shot });
+      await recordTask(session, {
+        device: device.name,
+        treePrefix: device.treePrefix,
+        area: PANES,
+        ...shot,
+      });
     } finally {
       await stop();
     }
