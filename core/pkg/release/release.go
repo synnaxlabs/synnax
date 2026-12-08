@@ -242,7 +242,7 @@ func Download(ctx context.Context, cfg Config, file File, dst string) (err error
 	if errors.Is(err, ErrNotFound) {
 		return errors.Wrapf(
 			ErrSignature,
-			"%s has no ML-DSA signature, so the release predates ML-DSA signatures",
+			"%s has no ML-DSA signature; install it by hand with --file",
 			url,
 		)
 	}

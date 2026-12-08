@@ -260,7 +260,7 @@ var _ = Describe("Update with a Core service", func() {
 			))).To(Succeed())
 			Expect(run("0.61.0")).To(SatisfyAll(
 				MatchError(release.ErrSignature),
-				MatchError(ContainSubstring("predates ML-DSA signatures")),
+				MatchError(ContainSubstring("has no ML-DSA signature")),
 			))
 			Expect(systemctl.Calls()).To(BeEmpty())
 			Expect(coreAt(binary)).To(ContainSubstring("0.60.0"))

@@ -461,7 +461,7 @@ var _ = Describe("Download", func() {
 				Expect(download(ctx)).To(SatisfyAll(
 					MatchError(release.ErrSignature),
 					Not(MatchError(release.ErrNotFound)),
-					MatchError(ContainSubstring("predates ML-DSA signatures")),
+					MatchError(ContainSubstring("has no ML-DSA signature")),
 				))
 				Expect(dst).ToNot(BeAnExistingFile())
 			},
