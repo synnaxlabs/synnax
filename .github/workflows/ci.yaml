@@ -521,9 +521,9 @@ jobs:
       contains(fromJSON(needs.changes.outputs.ci), 'core')
     uses: ./.github/workflows/test.go.yaml
     with:
-      # A --race --cover build of a Core shard takes about 28 GB, and a bot cannot
-      # reach 60 GB free.
-      bot_free_gb: 50
+      # A --race --cover go test of a Core shard peaks at about 52 GB. A bot with no
+      # caches has about 61 GB free, so this target deletes most of them.
+      bot_free_gb: 60
       coverage_flag: core
       directory: core
       go_test: ${{ !inputs.full }}
