@@ -1391,7 +1391,8 @@ TEST_F(ForwarderSpoolTest, SpoolsABackoffAtTheForwardSize) {
          .forward_interval = x::telem::HOUR,
          .forward_size = 2 * FRAME_SIZE,
          .breaker = {.base_interval = x::telem::HOUR},
-         .open_segment = this->open_segment(),
+         .spool = this->spool,
+         .segment_header = segment_header(),
          .filter = [&stored](const x::telem::Frame &fr) {
              stored++;
              return fr.shallow_copy();
@@ -1418,7 +1419,8 @@ TEST_F(ForwarderSpoolTest, SpoolsABackoffAtTheForwardInterval) {
          .forward_interval = 20 * x::telem::MILLISECOND,
          .forward_size = 1000 * FRAME_SIZE,
          .breaker = {.base_interval = x::telem::HOUR},
-         .open_segment = this->open_segment(),
+         .spool = this->spool,
+         .segment_header = segment_header(),
          .filter = [&stored](const x::telem::Frame &fr) {
              stored++;
              return fr.shallow_copy();
