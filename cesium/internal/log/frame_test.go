@@ -183,6 +183,13 @@ var _ = Describe("Frame", func() {
 			int64(4),
 			int64(8),
 		),
+		Entry(
+			"a magic off the grid at the end",
+			concat(make([]byte, 4), le32(0x464C5043)),
+			int64(0),
+			int64(0),
+			int64(-1),
+		),
 		Entry("a cut magic", []byte{0x43, 0x50, 0x4C}, int64(0), int64(0), int64(-1)),
 	)
 })
