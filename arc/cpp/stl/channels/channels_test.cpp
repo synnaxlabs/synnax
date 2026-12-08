@@ -1276,6 +1276,27 @@ TEST(ChannelStateTest, MixedWrites_BodyAfterPreviousFramesLastStamp) {
     EXPECT_EQ(out.at<int64_t>(2, 0), LATER + 1);
 }
 
+TEST(ChannelStateTest, MixedWrites_GroupStartsAfterLastStampOfIndex) {
+    State state(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
+            {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 2}
+        }
+    );
+    write_stamped(state, 1, 1.0f, LATER);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    state.write_channel_f32(1, 2.0f);
+    state.write_channel_f32(1, 3.0f);
+    state.write_channel_f32(3, 4.0f);
+    state.write_channel_f32(3, 5.0f);
+    x::telem::Frame out;
+    const auto highest = state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), LATER + 1);
+    EXPECT_EQ(out.at<int64_t>(2, 1), LATER + 2);
+    EXPECT_EQ(highest.nanoseconds(), LATER + 2);
+}
+
 TEST(ChannelStateTest, MixedWrites_OrdersStringChannelByTimeThenWriteOrder) {
     State state(
         std::vector<Digest>{

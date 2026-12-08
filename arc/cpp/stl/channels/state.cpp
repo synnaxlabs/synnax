@@ -347,11 +347,14 @@ x::telem::TimeStamp State::stamp_group(
     if (has_data(this->writes, idx) || data == nullptr || data->empty())
         return x::telem::TimeStamp(0);
     const auto n = data->size();
+    const auto start = x::telem::TimeStamp(
+        std::max(now.nanoseconds(), this->last_stamps[idx] + 1)
+    );
     const auto last = x::telem::TimeStamp(
-        now.nanoseconds() + static_cast<int64_t>(n) - 1
+        start.nanoseconds() + static_cast<int64_t>(n) - 1
     );
     auto stamps = x::mem::make_local_shared<x::telem::Series>(x::telem::TIMESTAMP_T, n);
-    stamps->write_linspace(now, last, n, true);
+    stamps->write_linspace(start, last, n, true);
     stamps->alignment = data->alignment;
     stamps->time_range = data->time_range;
     this->writes[idx] = std::move(stamps);
