@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/listener"
@@ -32,6 +33,9 @@ var _ = Describe("BootupCore", func() {
 		GinkgoT().Setenv("XDG_CACHE_HOME", cache)
 		GinkgoT().Setenv("LocalAppData", cache)
 		viper.Reset()
+		cmd := &cobra.Command{}
+		start.AddFlags(cmd)
+		Expect(viper.BindPFlags(cmd.Flags())).To(Succeed())
 		viper.Set(listener.FlagListen, "127.0.0.1:0")
 		viper.Set(start.FlagInsecure, true)
 		viper.Set(start.FlagNoDriver, true)
