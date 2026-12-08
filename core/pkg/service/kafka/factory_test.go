@@ -60,6 +60,12 @@ var _ = Describe("Factory", func() {
 			}
 		}
 
+		It("Should wait 5 seconds between metadata reads by default", func() {
+			Expect(
+				kafka.DefaultFactoryConfig.MetadataMinAge,
+			).To(Equal(5 * telem.Second))
+		})
+
 		DescribeTable(
 			"Should reject a config with a missing service",
 			func(unset func(*kafka.FactoryConfig), msg string) {
@@ -130,6 +136,11 @@ var _ = Describe("Factory", func() {
 				"fetch max wait",
 				func(c *kafka.FactoryConfig) { c.FetchMaxWait = -telem.Second },
 				"fetch_max_wait: must be positive",
+			),
+			Entry(
+				"metadata min age",
+				func(c *kafka.FactoryConfig) { c.MetadataMinAge = -telem.Second },
+				"metadata_min_age: must be positive",
 			),
 			Entry(
 				"skip hold",

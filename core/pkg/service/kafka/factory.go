@@ -85,6 +85,12 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 5 seconds.
 	FetchMaxWait telem.TimeSpan
+	// MetadataMinAge is the least time between two metadata reads of the client of a
+	// read or write task. A write task fails a record that the cluster does not take
+	// only at its next try, which waits for a metadata read.
+	//
+	// [OPTIONAL] - Defaults to 5 seconds.
+	MetadataMinAge telem.TimeSpan
 	// SkipHold is how long a read task warns after it last skips a record.
 	//
 	// [OPTIONAL] - Defaults to driver.SkipHold.
@@ -106,10 +112,11 @@ type FactoryConfig struct {
 var (
 	_                    config.Config[FactoryConfig] = FactoryConfig{}
 	DefaultFactoryConfig                              = FactoryConfig{
-		PingTimeout:  10 * telem.Second,
-		FetchMaxWait: 5 * telem.Second,
-		SkipHold:     telem.TimeSpan(driver.SkipHold),
-		StageTimeout: 5 * telem.Second,
+		PingTimeout:    10 * telem.Second,
+		FetchMaxWait:   5 * telem.Second,
+		MetadataMinAge: 5 * telem.Second,
+		SkipHold:       telem.TimeSpan(driver.SkipHold),
+		StageTimeout:   5 * telem.Second,
 	}
 )
 
@@ -128,6 +135,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.ICD = override.Nil(c.ICD, other.ICD)
 	c.PingTimeout = override.Numeric(c.PingTimeout, other.PingTimeout)
 	c.FetchMaxWait = override.Numeric(c.FetchMaxWait, other.FetchMaxWait)
+	c.MetadataMinAge = override.Numeric(c.MetadataMinAge, other.MetadataMinAge)
 	c.SkipHold = override.Numeric(c.SkipHold, other.SkipHold)
 	c.StageTimeout = override.Numeric(c.StageTimeout, other.StageTimeout)
 	return c
@@ -147,6 +155,7 @@ func (c FactoryConfig) Validate() error {
 	v.NotNil("icd", c.ICD)
 	v.Positive("ping_timeout", c.PingTimeout)
 	v.Positive("fetch_max_wait", c.FetchMaxWait)
+	v.Positive("metadata_min_age", c.MetadataMinAge)
 	v.Positive("skip_hold", c.SkipHold)
 	v.Positive("stage_timeout", c.StageTimeout)
 	return v.Error()
