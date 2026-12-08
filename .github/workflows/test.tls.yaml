@@ -198,8 +198,10 @@ jobs:
 
       - name: Install the CA in the Linux store
         if: runner.os == 'Linux'
+        # The Core writes the CA as 0600. Through the hashed link in /etc/ssl/certs, a
+        # client that does not run as root must be able to read it.
         run: |
-          sudo cp "$CA" /usr/local/share/ca-certificates/synnax-test-ca.crt
+          sudo install -m 0644 "$CA" /usr/local/share/ca-certificates/synnax-test-ca.crt
           sudo update-ca-certificates
 
       - name: Install the CA in the macOS Keychain
