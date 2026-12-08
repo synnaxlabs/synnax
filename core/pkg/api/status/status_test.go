@@ -10,8 +10,6 @@
 package status_test
 
 import (
-	"crypto/rand"
-	"encoding/binary"
 	"encoding/json/v2"
 	"uuid"
 
@@ -401,12 +399,7 @@ var _ = Describe("Service.Set access", func() {
 
 func createRack(ctx SpecContext) resource.ID {
 	GinkgoHelper()
-	var local [2]byte
-	MustSucceed(rand.Read(local[:]))
-	r := rack.Rack{
-		Key:  rack.Key(65536 + uint32(binary.BigEndian.Uint16(local[:]))),
-		Name: "rack",
-	}
+	r := rack.Rack{Name: "rack"}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return rackSvc.NewWriter(tx).Create(ctx, &r)
 	})).To(Succeed())
