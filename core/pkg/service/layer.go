@@ -181,7 +181,8 @@ type LayerConfig struct {
 	// [OPTIONAL] - Defaults to false.
 	EmbeddedDriverDisabled bool
 	// RackHealthCheckInterval is how long a rack can go without a status before the
-	// Core reports it as not running.
+	// Core reports it as not running. With the embedded Driver, it must be longer than
+	// the heartbeat of the Driver, or the rack of the Core goes down between two beats.
 	//
 	// [OPTIONAL] - Defaults to 5 seconds.
 	RackHealthCheckInterval telem.TimeSpan
@@ -241,6 +242,15 @@ func (c LayerConfig) Validate() error {
 	for _, m := range c.AuthMethods {
 		v.Ternaryf("auth_methods", !m.IsValid(), "unknown method %q", m)
 	}
+	heartbeat := driver.DefaultConfig.HeartbeatInterval
+	v.Ternaryf(
+		"rack_health_check_interval",
+		!c.EmbeddedDriverDisabled &&
+			c.RackHealthCheckInterval != 0 &&
+			c.RackHealthCheckInterval.Duration() <= heartbeat,
+		"must be longer than the %s heartbeat of the embedded Driver",
+		heartbeat,
+	)
 	return v.Error()
 }
 

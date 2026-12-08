@@ -640,6 +640,17 @@ var _ = Describe("Layer", func() {
 		},
 	)
 
+	It("Should refuse a rack health check interval that the Driver heartbeat misses",
+		func(ctx SpecContext) {
+			node := testutil.NewNode(ctx)
+			Expect(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
+				RackHealthCheckInterval: telem.Second,
+			})).Error().To(MatchError(ContainSubstring(
+				"rack_health_check_interval: must be longer than the 1s heartbeat",
+			)))
+		},
+	)
+
 	It("Should refuse a negative rack health check interval", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
 		Expect(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
