@@ -22,7 +22,6 @@
 
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
-#include "x/cpp/telem/clock_skew.h"
 #include "x/cpp/telem/telem.h"
 
 #include "core/pkg/transport/grpc/connectivity/connectivity.pb.h"
@@ -55,7 +54,6 @@ class Checker {
     std::string client_version;
     std::string name;
     x::telem::TimeSpan clock_skew_threshold;
-    x::telem::ClockSkewCalculator skew_calc;
 
     mutable std::mutex mu;
     State current_state;
