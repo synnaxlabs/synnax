@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import json
 import os
 import subprocess
 import sys
@@ -20,7 +21,7 @@ import trustme
 import synnax as sy
 from freighter.exceptions import NoTLS
 from synnax import config
-from synnax.config import Cluster, Clusters, File
+from synnax.config import Cluster, Clusters, File, config_dirs
 from synnax.options import Options
 from tests.memory_keyring import MemoryKeyring
 
@@ -168,4 +169,33 @@ class TestTLS:
         monkeypatch.setattr(config, "default_clusters", lambda: clusters)
         assert self._fix((host, port)) == (
             'run sy login again and answer y to "Connect without TLS?".'
+        )
+
+    def test_synnax_desktop(
+        self,
+        login_info: tuple[str, int, str, str],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Should suggest a restart of Synnax Desktop when its file sets TLS."""
+        host, port, _, _ = login_info
+        for k, v in {
+            "HOME": str(tmp_path),
+            "USERPROFILE": str(tmp_path),
+            "LOCALAPPDATA": str(tmp_path / "AppData" / "Local"),
+            "XDG_CONFIG_HOME": str(tmp_path / ".config"),
+        }.items():
+            monkeypatch.setenv(k, v)
+        path = config_dirs(local=True)[0] / "desktop.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"host": host, "port": port, "secure": True}))
+        empty = Clusters(File(config_dir=tmp_path / "logins"), MemoryKeyring())
+        monkeypatch.setattr(config, "default_clusters", lambda: empty)
+        monkeypatch.setattr(
+            config,
+            "load_desktop_options",
+            lambda *_: Options(host=host, port=port, api_key="unused"),
+        )
+        assert self._fix((host, port)) == (
+            "restart Synnax Desktop, which saves the options of its Core again."
         )
