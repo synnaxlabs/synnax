@@ -232,6 +232,14 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{})).Error().
 				To(MatchError(ContainSubstring("--api-key-max-lifetime")))
 		})
+
+		It("Should reject a negative lifetime in nanoseconds", func() {
+			viper.Set(start.FlagInsecure, true)
+			viper.Set(start.FlagKeyMaxLifetime, "-3600000000000")
+			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			Expect(cfg.Validate()).
+				To(MatchError(ContainSubstring("api_key_max_lifetime")))
+		})
 	})
 
 	DescribeTable("Should reject a task worker count that does not fit a byte",
