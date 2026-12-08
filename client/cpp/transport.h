@@ -34,6 +34,7 @@
 #include "client/cpp/serial/port/port.h"
 #include "client/cpp/status/status.h"
 #include "client/cpp/tcp/server/server.h"
+#include "client/cpp/udp/socket/socket.h"
 #include "freighter/cpp/grpc/grpc.h"
 
 namespace synnax::details {
@@ -101,6 +102,8 @@ struct Transport {
     std::unique_ptr<tcp::server::RetrieveClient> tcp_server_retrieve;
     std::unique_ptr<serial::port::CreateClient> serial_port_create;
     std::unique_ptr<serial::port::RetrieveClient> serial_port_retrieve;
+    std::unique_ptr<udp::socket::CreateClient> udp_socket_create;
+    std::unique_ptr<udp::socket::RetrieveClient> udp_socket_retrieve;
     std::shared_ptr<status::RetrieveClient> status_retrieve;
     std::shared_ptr<status::SetClient> status_set;
     std::shared_ptr<status::DeleteClient> status_delete;

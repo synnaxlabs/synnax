@@ -83,6 +83,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/status"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/task"
 	grpctcpserver "github.com/synnaxlabs/synnax/pkg/transport/grpc/tcp/server"
+	grpcudpsocket "github.com/synnaxlabs/synnax/pkg/transport/grpc/udp/socket"
 )
 
 // Bind constructs the gRPC transport for every API service, binds the API layer's
@@ -118,6 +119,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		grpcmodbusserver.New(&t, errs),
 		grpctcpserver.New(&t, errs),
 		grpcserialport.New(&t, errs),
+		grpcudpsocket.New(&t, errs),
 		secret.New(&t, errs),
 		certificate.New(&t, errs),
 		grpcicd.New(&t, errs),
@@ -247,14 +249,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.TCPServerDelete = noop.UnaryServer[apitcpserver.DeleteRequest, struct{}]{}
 
 	// UDP SOCKET
-	t.UDPSocketCreate = noop.UnaryServer[
-		apiudpsocket.CreateRequest,
-		apiudpsocket.CreateResponse,
-	]{}
-	t.UDPSocketRetrieve = noop.UnaryServer[
-		apiudpsocket.RetrieveRequest,
-		apiudpsocket.RetrieveResponse,
-	]{}
 	t.UDPSocketDispatch = noop.UnaryServer[apiudpsocket.DispatchRequest, struct{}]{}
 	t.UDPSocketDelete = noop.UnaryServer[apiudpsocket.DeleteRequest, struct{}]{}
 
