@@ -122,4 +122,10 @@ TEST_F(InitScriptTest, StartAlreadyRunning) {
 TEST_F(InitScriptTest, StartFailed) {
     EXPECT_NE(this->run("start"), 0);
 }
+
+/// @brief it should exit with a nonzero code for restart when the Driver fails to
+/// start.
+TEST_F(InitScriptTest, RestartFailed) {
+    EXPECT_NE(this->run("restart"), 0);
+}
 }
