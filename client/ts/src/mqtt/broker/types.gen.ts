@@ -265,7 +265,7 @@ export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
 
 /** RetrieveRequest is a request to retrieve brokers. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the brokers that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the brokers. An absent order returns them in no set order. */
@@ -318,7 +318,7 @@ export interface Broker extends z.infer<typeof brokerZ> {}
 export interface New extends z.input<typeof brokerZ> {}
 
 /** RetrieveResponse holds the brokers a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** brokers are the brokers the request selects. */
   brokers: brokerZ.array().default(() => []),
 });

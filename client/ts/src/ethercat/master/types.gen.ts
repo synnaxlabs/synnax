@@ -94,7 +94,7 @@ export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
 
 /** RetrieveRequest is a request to retrieve masters. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the masters that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the masters. An absent order returns them in no set order. */
@@ -133,7 +133,7 @@ export interface Master extends z.infer<typeof masterZ> {}
 export interface New extends z.input<typeof masterZ> {}
 
 /** RetrieveResponse holds the masters a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** masters are the masters the request selects. */
   masters: masterZ.array().default(() => []),
 });

@@ -290,7 +290,7 @@ export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
 
 /** RetrieveRequest is a request to retrieve servers. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the servers that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the servers. An absent order returns them in no set order. */
@@ -350,7 +350,7 @@ export interface Server extends z.infer<typeof serverZ> {}
 export interface New extends z.input<typeof serverZ> {}
 
 /** RetrieveResponse holds the servers a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** servers are the servers the request selects. */
   servers: serverZ.array().default(() => []),
 });

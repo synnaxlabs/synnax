@@ -264,7 +264,7 @@ export const axesZ = z.object({
 export interface Axes extends z.infer<typeof axesZ> {}
 
 /** RetrieveRequest is a request to retrieve line plots. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the line plots that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the line plots. An absent order returns them in no set order. */
@@ -312,7 +312,7 @@ export interface LinePlot extends z.infer<typeof linePlotZ> {}
 export interface New extends z.input<typeof linePlotZ> {}
 
 /** RetrieveResponse holds the line plots a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** linePlots are the line plots the request selects. */
   linePlots: linePlotZ.array().default(() => []),
 });

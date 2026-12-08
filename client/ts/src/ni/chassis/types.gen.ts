@@ -97,7 +97,7 @@ export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
 
 /** RetrieveRequest is a request to retrieve chassis. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the chassis that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the chassis. An absent order returns them in no set order. */
@@ -133,7 +133,7 @@ export interface Chassis extends z.infer<typeof chassisZ> {}
 export interface New extends z.input<typeof chassisZ> {}
 
 /** RetrieveResponse holds the chassis a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** chassis are the chassis the request selects. */
   chassis: chassisZ.array().default(() => []),
 });

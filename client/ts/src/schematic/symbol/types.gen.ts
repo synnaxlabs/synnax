@@ -518,7 +518,7 @@ export const lookZ = z.object({
 export interface Look extends z.infer<typeof lookZ> {}
 
 /** RetrieveRequest is a request to retrieve symbols. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the symbols that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the symbols. An absent order returns them in no set order. */
@@ -594,7 +594,7 @@ export interface Symbol extends z.infer<typeof symbolZ> {}
 export interface New extends z.input<typeof symbolZ> {}
 
 /** RetrieveResponse holds the symbols a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** symbols are the symbols the request selects. */
   symbols: symbolZ.array().default(() => []),
 });

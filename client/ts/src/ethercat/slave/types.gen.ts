@@ -441,7 +441,7 @@ export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
 
 /** RetrieveRequest is a request to retrieve slaves. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the slaves that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the slaves. An absent order returns them in no set order. */
@@ -568,7 +568,7 @@ export interface Identity extends z.infer<typeof identityZ> {}
 export interface New extends z.input<typeof slaveZ> {}
 
 /** RetrieveResponse holds the slaves a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** slaves are the slaves the request selects. */
   slaves: slaveZ.array().default(() => []),
 });

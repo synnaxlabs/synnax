@@ -97,14 +97,14 @@ export interface Cursor extends z.infer<typeof cursorZ> {}
 export interface New extends z.input<typeof enumerationZ> {}
 
 /** RetrieveResponse holds the enumerations a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** enumerations are the enumerations the request selects. */
   enumerations: enumerationZ.array().default(() => []),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 /** RetrieveRequest is a request to retrieve enumerations. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the enumerations that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the enumerations. An absent order returns them in no set order. */

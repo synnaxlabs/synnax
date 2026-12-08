@@ -76,14 +76,14 @@ export interface Cursor extends z.infer<typeof cursorZ> {}
 export interface New extends Omit<z.input<typeof userZ>, "rootUser"> {}
 
 /** RetrieveResponse holds the users a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** users are the users the request selects. */
   users: userZ.array().default(() => []),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 /** RetrieveRequest is a request to retrieve users. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the users that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the users. An absent order returns them in no set order. */

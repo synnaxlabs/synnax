@@ -146,7 +146,7 @@ export const CERTIFICATE_SCHEMAS: {
 };
 
 /** RetrieveRequest is a request to retrieve certificates. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the certificates that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the certificates. An absent order returns them in no set order. */
@@ -159,7 +159,7 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 
 /** RetrieveResponse holds the certificates a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** certificates are the certificates the request selects. */
   certificates: certificateZ.array().default(() => []),
 });

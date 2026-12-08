@@ -109,7 +109,7 @@ export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
 
 /** RetrieveRequest is a request to retrieve environments. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the environments that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the environments. An absent order returns them in no set order. */
@@ -144,7 +144,7 @@ export interface Environment extends z.infer<typeof environmentZ> {}
 export interface New extends z.input<typeof environmentZ> {}
 
 /** RetrieveResponse holds the environments a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** environments are the environments the request selects. */
   environments: environmentZ.array().default(() => []),
 });

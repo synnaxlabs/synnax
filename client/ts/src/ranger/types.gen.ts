@@ -182,14 +182,14 @@ export const newZ = payloadZ.omit({ hasChildren: true }).partial({ key: true });
 export interface New extends z.input<typeof newZ> {}
 
 /** RetrieveResponse holds the ranges a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** ranges are the ranges the request selects. */
   ranges: payloadZ.array().default(() => []),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 /** RetrieveRequest is a request to retrieve ranges. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the ranges that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the ranges. An absent order returns them in no set order. */

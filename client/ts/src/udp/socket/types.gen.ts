@@ -72,7 +72,7 @@ export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
 
 /** RetrieveRequest is a request to retrieve sockets. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the sockets that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the sockets. An absent order returns them in no set order. */
@@ -109,7 +109,7 @@ export interface Socket extends z.infer<typeof socketZ> {}
 export interface New extends z.input<typeof socketZ> {}
 
 /** RetrieveResponse holds the sockets a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** sockets are the sockets the request selects. */
   sockets: socketZ.array().default(() => []),
 });

@@ -152,7 +152,7 @@ export interface Device<
 }
 
 /** RetrieveRequest is a request to retrieve devices. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the devices that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the devices. An absent order returns them in no set order. */
@@ -172,7 +172,7 @@ export type New<
 };
 
 /** RetrieveResponse holds the devices a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** devices are the devices the request selects. */
   devices: deviceZ()
     .array()

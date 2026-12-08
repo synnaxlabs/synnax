@@ -127,7 +127,7 @@ export const logZ = z.object({
 export interface Log extends z.infer<typeof logZ> {}
 
 /** RetrieveRequest is a request to retrieve logs. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the logs that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the logs. An absent order returns them in no set order. */
@@ -139,7 +139,7 @@ export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 export interface New extends z.input<typeof logZ> {}
 
 /** RetrieveResponse holds the logs a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** logs are the logs the request selects. */
   logs: logZ.array().default(() => []),
 });

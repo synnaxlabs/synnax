@@ -194,7 +194,7 @@ export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
 
 /** RetrieveRequest is a request to retrieve clusters. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the clusters that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the clusters. An absent order returns them in no set order. */
@@ -232,7 +232,7 @@ export interface Cluster extends z.infer<typeof clusterZ> {}
 export interface New extends z.input<typeof clusterZ> {}
 
 /** RetrieveResponse holds the clusters a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** clusters are the clusters the request selects. */
   clusters: clusterZ.array().default(() => []),
 });

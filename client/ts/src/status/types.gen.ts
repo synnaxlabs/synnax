@@ -158,7 +158,7 @@ export type New<
   ([Details] extends [z.ZodNever] ? {} : { details: z.input<Details> });
 
 /** RetrieveResponse holds the statuses a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** statuses are the statuses the request selects. */
   statuses: statusZ({ details: z.unknown() })
     .array()
@@ -167,7 +167,7 @@ export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 /** RetrieveRequest is a request to retrieve statuses. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the statuses that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the statuses. An absent order returns them in no set order. */

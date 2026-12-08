@@ -636,7 +636,7 @@ export const IDENTIFIER_SCHEMAS: {
 };
 
 /** RetrieveRequest is a request to retrieve icds. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the icds that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the icds. An absent order returns them in no set order. */
@@ -1076,7 +1076,7 @@ export interface ICD extends z.infer<typeof icdZ> {}
 export interface New extends z.input<typeof icdZ> {}
 
 /** RetrieveResponse holds the icds a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** icds are the icds the request selects. */
   icds: icdZ.array().default(() => []),
 });

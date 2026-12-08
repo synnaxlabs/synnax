@@ -236,7 +236,7 @@ export const payloadZ = z.object({
 export interface Payload extends z.infer<typeof payloadZ> {}
 
 /** RetrieveRequest is a request to retrieve channels. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the channels that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the channels. An absent order returns them in no set order. */
@@ -261,7 +261,7 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 
 /** RetrieveResponse holds the channels a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** channels are the channels the request selects. */
   channels: payloadZ.array().default(() => []),
 });

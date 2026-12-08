@@ -75,14 +75,14 @@ export interface Cursor extends z.infer<typeof cursorZ> {}
 export interface New extends z.input<typeof projectZ> {}
 
 /** RetrieveResponse holds the projects a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** projects are the projects the request selects. */
   projects: projectZ.array().default(() => []),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 /** RetrieveRequest is a request to retrieve projects. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the projects that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the projects. An absent order returns them in no set order. */

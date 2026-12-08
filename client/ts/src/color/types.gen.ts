@@ -118,14 +118,14 @@ export const REF_SCHEMAS: {
 export interface New extends z.input<typeof namedZ> {}
 
 /** RetrieveResponse holds the colors a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** colors are the colors the request selects. */
   colors: namedZ.array().default(() => []),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 /** RetrieveRequest is a request to retrieve colors. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the colors that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the colors. An absent order returns them in no set order. */

@@ -97,7 +97,7 @@ export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
 
 /** RetrieveRequest is a request to retrieve ports. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the ports that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the ports. An absent order returns them in no set order. */
@@ -128,7 +128,7 @@ export interface Port extends z.infer<typeof portZ> {}
 export interface New extends z.input<typeof portZ> {}
 
 /** RetrieveResponse holds the ports a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** ports are the ports the request selects. */
   ports: portZ.array().default(() => []),
 });

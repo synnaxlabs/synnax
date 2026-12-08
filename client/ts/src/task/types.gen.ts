@@ -285,7 +285,7 @@ export const persistConfigZ = startConfigZ.extend({
 export interface PersistConfig extends z.infer<typeof persistConfigZ> {}
 
 /** RetrieveRequest is a request to retrieve tasks. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the tasks that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the tasks. An absent order returns them in no set order. */
@@ -304,7 +304,7 @@ export type New<S extends PayloadSchemas = PayloadSchemas> = optional.Optional<
 };
 
 /** RetrieveResponse holds the tasks a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** tasks are the tasks the request selects. */
   tasks: payloadZ()
     .array()

@@ -138,7 +138,7 @@ export const TAB_SCHEMAS: {
 };
 
 /** RetrieveRequest is a request to retrieve panels. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the panels that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the panels. An absent order returns them in no set order. */
@@ -226,7 +226,7 @@ export interface Panel extends z.infer<typeof panelZ> {}
 export interface New extends z.input<typeof panelZ> {}
 
 /** RetrieveResponse holds the panels a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** panels are the panels the request selects. */
   panels: panelZ.array().default(() => []),
 });

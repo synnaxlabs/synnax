@@ -120,7 +120,7 @@ export const VIEW_SCHEMAS: {
 };
 
 /** RetrieveRequest is a request to retrieve views. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the views that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the views. An absent order returns them in no set order. */
@@ -132,7 +132,7 @@ export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 export type New = z.input<typeof viewZ>;
 
 /** RetrieveResponse holds the views a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** views are the views the request selects. */
   views: viewZ.array().default(() => []),
 });

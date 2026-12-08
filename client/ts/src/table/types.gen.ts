@@ -183,7 +183,7 @@ export const cellZ = z.object({
 export interface Cell extends z.infer<typeof cellZ> {}
 
 /** RetrieveRequest is a request to retrieve tables. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the tables that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the tables. An absent order returns them in no set order. */
@@ -227,7 +227,7 @@ export interface Table extends z.infer<typeof tableZ> {}
 export interface New extends z.input<typeof tableZ> {}
 
 /** RetrieveResponse holds the tables a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** tables are the tables the request selects. */
   tables: tableZ.array().default(() => []),
 });

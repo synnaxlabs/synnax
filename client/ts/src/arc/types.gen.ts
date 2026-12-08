@@ -152,7 +152,7 @@ export const baseZ = z.object({
 export interface Base extends z.infer<typeof baseZ> {}
 
 /** RetrieveRequest is a request to retrieve arcs. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the arcs that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the arcs. An absent order returns them in no set order. */
@@ -207,7 +207,7 @@ export const ARC_SCHEMAS: {
 export type New = z.input<typeof arcZ>;
 
 /** RetrieveResponse holds the arcs a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** arcs are the arcs the request selects. */
   arcs: arcZ.array().default(() => []),
 });

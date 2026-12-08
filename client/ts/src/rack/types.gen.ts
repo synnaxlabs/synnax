@@ -78,7 +78,7 @@ export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
 
 /** RetrieveRequest is a request to retrieve racks. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the racks that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the racks. An absent order returns them in no set order. */
@@ -130,7 +130,7 @@ export const newZ = payloadZ.omit({ embedded: true, role: true, key: true }).ext
 export interface New extends z.input<typeof newZ> {}
 
 /** RetrieveResponse holds the racks a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** racks are the racks the request selects. */
   racks: payloadZ.array().default(() => []),
 });

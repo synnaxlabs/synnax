@@ -87,14 +87,14 @@ export interface Cursor extends z.infer<typeof cursorZ> {}
 export interface New extends z.input<typeof policyZ> {}
 
 /** RetrieveResponse holds the policies a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.responseZ({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** policies are the policies the request selects. */
   policies: policyZ.array().default(() => []),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 /** RetrieveRequest is a request to retrieve policies. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.requestZ(whereZ, {
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the policies that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the policies. An absent order returns them in no set order. */
