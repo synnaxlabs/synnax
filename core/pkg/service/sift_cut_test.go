@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
 )
@@ -168,7 +169,7 @@ var _ = Describe("Sift cut", func() {
 			Expect(t.Config).To(HaveKeyWithValue("device", env.String()))
 		})
 
-		It("Should clear the device of a config whose device was quarantined",
+		It("Should clear the device of a config whose device was dropped",
 			func(ctx SpecContext) {
 				key := storeStream(ctx, "plant-sift")
 				cfg, t := opened(ctx, key)
@@ -179,7 +180,7 @@ var _ = Describe("Sift cut", func() {
 		)
 	})
 
-	It("Should quarantine a legacy Sift device with no API key on open", func(
+	It("Should drop a legacy Sift device with no API key on open", func(
 		ctx SpecContext,
 	) {
 		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
@@ -187,10 +188,11 @@ var _ = Describe("Sift cut", func() {
 		Expect(layer.Sift.Environments.NewRetrieve().
 			Where(environment.MatchKeys(device.TypedKey("plant-sift"))).
 			Exists(ctx, node.DB)).To(BeFalse())
-		_, closer := MustSucceed2(
-			node.DB.Get([]byte("sy_device_quarantine/plant-sift")),
-		)
-		Expect(closer.Close()).To(Succeed())
+		Expect(layer.Device.NewRetrieve().
+			Where(device.MatchKeys("plant-sift")).
+			Exists(ctx, node.DB)).To(BeFalse())
+		Expect(node.DB.Get([]byte("sy_device_quarantine/plant-sift"))).
+			Error().To(MatchError(query.ErrNotFound))
 	})
 
 	It("Should point the policies on a legacy Sift device at its environment", func(
@@ -213,7 +215,7 @@ var _ = Describe("Sift cut", func() {
 		))
 	})
 
-	It("Should keep the policies on a quarantined Sift device", func(
+	It("Should remove the policy objects of a dropped Sift device", func(
 		ctx SpecContext,
 	) {
 		one := storeRetrievePolicy(ctx, node.DB, device.ResourceID("plant-sift"))
@@ -223,9 +225,7 @@ var _ = Describe("Sift cut", func() {
 			resource.ID{Type: resource.TypeDevice},
 		)
 		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
-		Expect(policyObjects(ctx, layer, node.DB, one)).To(Equal([]resource.ID{
-			device.ResourceID("plant-sift"),
-		}))
+		Expect(policyObjects(ctx, layer, node.DB, one)).To(BeEmpty())
 		Expect(policyObjects(ctx, layer, node.DB, every)).To(ContainElements(
 			resource.ID{Type: resource.TypeDevice},
 			resource.ID{Type: resource.TypeSiftEnvironment},
