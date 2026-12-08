@@ -26,6 +26,7 @@
 #include "x/cpp/payload/types.gen.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/codec/errors.h"
 #include "driver/codec/field.h"
@@ -146,6 +147,13 @@ number_of(const x::telem::SampleValue &v, const bool scaled) {
         },
         v
     );
+}
+
+x::telem::SampleValue command_at(const x::telem::Series &s, const std::size_t i) {
+    const auto index = static_cast<int>(i);
+    if (s.data_type() == x::telem::UUID_T)
+        return s.at<x::uuid::UUID>(index).to_string();
+    return s.at(index);
 }
 
 x::errors::Error write_float(const double v, const bool narrow, x::telem::Series &dst) {

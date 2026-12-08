@@ -776,7 +776,7 @@ x::errors::Error BinaryEncoder::check(
     const std::size_t i
 ) const {
     const auto &f = this->fields[this->bound[binding]];
-    auto [r, err] = f.raw(s.at(static_cast<int>(i)));
+    auto [r, err] = f.raw(command_at(s, i));
     if (!err)
         err = check_raw_limits(
             f.base,

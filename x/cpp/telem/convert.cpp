@@ -10,7 +10,6 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -82,28 +81,6 @@ bool with_target(const DataType &dt, const F &f) {
         f.template operator()<T, T>();
     });
 }
-}
-
-Series sample_at(const Series &s, const int i) {
-    const auto &dt = s.data_type();
-    Series out(dt, 1);
-    if (dt.is_variable()) {
-        out.write(s.at<std::string>(i));
-        return out;
-    }
-    const auto n = static_cast<int>(s.size());
-    const auto at = i < 0 ? n + i : i;
-    if (at < 0 || at >= n)
-        throw std::runtime_error(
-            "index " + std::to_string(i) + " out of bounds for series of size " +
-            std::to_string(n)
-        );
-    out.write(
-        reinterpret_cast<const std::uint8_t *>(s.data()) +
-            (static_cast<std::size_t>(at) * dt.density()),
-        1
-    );
-    return out;
 }
 
 std::pair<Series, errors::Error> convert(const Series &s, const DataType &dt) {

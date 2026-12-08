@@ -15,14 +15,11 @@
 #include <string>
 #include <type_traits>
 #include <utility>
-#include <variant>
 
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/strings/strings.h"
 #include "x/cpp/telem/data_type.h"
-#include "x/cpp/telem/sample_value.h"
 #include "x/cpp/telem/series.h"
-#include "x/cpp/telem/timestamp.h"
 
 namespace x::telem {
 /// @brief the error of a sample that does not convert to a data type.
@@ -168,11 +165,6 @@ bool with_number(const DataType &dt, const F &f) {
 [[nodiscard]] std::pair<Series, errors::Error>
 convert(const Series &s, const DataType &dt);
 
-/// @brief returns sample i of s as a series of one sample in the data type of s. A
-/// negative i counts from the end.
-/// @throws std::runtime_error when i is out of the bounds of s.
-[[nodiscard]] Series sample_at(const Series &s, int i);
-
 /// @brief returns sample i of s as T, converted as convert converts it, with no
 /// allocation. A negative i counts from the end. T is a number type or bool.
 /// @returns the errors that convert returns.
@@ -190,26 +182,5 @@ template<typename T>
         out = details::sample_as<T>(s.at<S>(i), dt);
     });
     return out;
-}
-
-/// @brief returns v as T, converted as convert converts a sample. A uint8_t converts
-/// as a uint8, and a timestamp as an int64.
-/// @returns the errors that convert returns. A string never converts.
-template<typename T>
-[[nodiscard]] std::pair<T, errors::Error> value_as(const SampleValue &v) {
-    return std::visit(
-        []<typename S>(const S &arg) -> std::pair<T, errors::Error> {
-            if constexpr (std::is_same_v<S, std::string>)
-                return {
-                    T{},
-                    details::not_convertible(STRING_T, details::data_type_of<T>())
-                };
-            else if constexpr (std::is_same_v<S, TimeStamp>)
-                return details::sample_as<T>(arg.nanoseconds(), TIMESTAMP_T);
-            else
-                return details::sample_as<T>(arg, details::data_type_of<S>());
-        },
-        v
-    );
 }
 }

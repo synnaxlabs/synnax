@@ -15,6 +15,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -93,7 +94,7 @@ private:
                 continue;
             }
             auto [converted, err] = x::telem::convert(
-                x::telem::sample_at(series[i], -1),
+                series[i].sample(-1),
                 it->second.data_type
             );
             if (!err) {
@@ -146,9 +147,12 @@ public:
         state_rate(0) {}
 
     /// @brief constructs a sink whose outputs write no state.
+    /// @throws std::invalid_argument when an output has no data type.
     explicit Sink(const std::vector<Output> &outputs):
         Sink(x::telem::Rate(0), outputs, false) {}
 
+    /// @brief constructs a sink that writes the state of its outputs at state_rate.
+    /// @throws std::invalid_argument when an output has no data type.
     Sink(
         const x::telem::Rate state_rate,
         const std::vector<Output> &outputs,
@@ -156,6 +160,11 @@ public:
     ):
         data_saving_disabled(data_saving_disabled), state_rate(state_rate) {
         for (const auto &out: outputs) {
+            if (out.data_type.name().empty())
+                throw std::invalid_argument(
+                    "the output of command channel " + std::to_string(out.command) +
+                    " has no data type"
+                );
             this->cmd_channels.push_back(out.command);
             this->outputs[out.command] = out;
             if (!out.state) continue;

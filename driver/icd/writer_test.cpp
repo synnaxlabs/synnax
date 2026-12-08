@@ -920,6 +920,52 @@ TEST(Writer, ReadBinaryCommandsByTheirSeriesType) {
     );
 }
 
+/// @brief it should refuse a uuid command for a number field in each format, as after a
+/// type change of its channel to uuid, instead of throwing.
+TEST(Writer, RefuseUUIDCommandsForNumberFields) {
+    const auto id = x::uuid::create();
+    const auto uuids = [&id] {
+        x::telem::Series s(x::telem::UUID_T, 1);
+        s.write(id.data(), 1);
+        return frame(2, std::move(s));
+    };
+    const auto text = "message cmd: field a: \"" + id.to_string() +
+                      "\" is not a number";
+    auto b = binary_message();
+    b.bind(byte<synnax::icd::IntegerBinaryField>("a", 0), 2, x::telem::FLOAT32_T);
+    auto bw = ASSERT_NIL_P(b.create());
+    assert_refuses_command(bw, uuids(), {}, text);
+    auto t = message();
+    t.bind(at("a", 0), 2, x::telem::FLOAT32_T);
+    auto tw = ASSERT_NIL_P(t.create());
+    assert_refuses_command(tw, uuids(), {}, text);
+    auto j = json_message();
+    j.bind(field<synnax::icd::FloatJSONField>("a"), 2, x::telem::FLOAT32_T);
+    auto jw = ASSERT_NIL_P(j.create());
+    assert_refuses_command(jw, uuids(), {}, text);
+}
+
+/// @brief it should round a fractional command for an integer field to the nearest
+/// integer in JSON and binary, from a float channel and after a type change.
+TEST(Writer, RoundFractionalCommandsForIntegerFields) {
+    const auto commands = [] {
+        return frame(2, x::telem::Series(1.5), 3, x::telem::Series(1.5));
+    };
+    auto j = json_message();
+    j.bind(field<synnax::icd::IntegerJSONField>("a"), 2, x::telem::FLOAT64_T);
+    j.bind(field<synnax::icd::IntegerJSONField>("b"), 3, x::telem::INT32_T);
+    auto jw = ASSERT_NIL_P(j.create());
+    EXPECT_EQ(sent(jw, commands()), (std::vector<std::string>{R"({"a":2,"b":2})"}));
+    auto b = binary_message();
+    b.bind(byte<synnax::icd::IntegerBinaryField>("a", 0), 2, x::telem::FLOAT64_T);
+    b.bind(byte<synnax::icd::IntegerBinaryField>("b", 1), 3, x::telem::INT32_T);
+    auto bw = ASSERT_NIL_P(b.create());
+    EXPECT_EQ(
+        decoded(b, sent(bw, commands())),
+        (std::vector<std::vector<double>>{{2, 2}})
+    );
+}
+
 /// @brief it should send a multiplexed binary message once each field that the
 /// multiplexor selects has a command, and not wait for a field that it does not select.
 TEST(Writer, WaitOnlyForSelectedBinaryFields) {

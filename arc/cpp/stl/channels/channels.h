@@ -473,7 +473,7 @@ private:
                     const auto &last = multi_series.series.back();
                     if (last.empty()) return 0U;
                     const auto [text, err] = x::telem::convert(
-                        x::telem::sample_at(last, -1),
+                        last.sample(-1),
                         x::telem::STRING_T
                     );
                     if (err) return read_trap(*ch, channel_id, err);

@@ -549,7 +549,10 @@ public:
     std::shared_ptr<runtime::state::State> s;
     std::unique_ptr<runtime::node::Node> sink;
 
-    explicit WriteUnderTest(const types::Kind channel_kind = types::Kind::U32) {
+    explicit WriteUnderTest(
+        const types::Kind channel_kind = types::Kind::U32,
+        const ::x::telem::DataType &channel_type = ::x::telem::FLOAT32_T
+    ) {
         types::Param upstream_output;
         upstream_output.name = ir::default_output_param;
         upstream_output.type.kind = types::Kind::F32;
@@ -585,7 +588,7 @@ public:
 
         runtime::state::Config cfg{
             .ir = this->ir,
-            .channels = {{100, ::x::telem::FLOAT32_T, 101}}
+            .channels = {{100, channel_type, 101}}
         };
         this->s = ASSERT_NIL_P(
             runtime::state::State::open(cfg, runtime::errors::noop_handler)
@@ -1905,6 +1908,34 @@ TEST(WriteTest, ReportsBatchThatDoesNotConvert) {
     x::telem::Frame out;
     w.s->flush_into(out, FLUSH_NOW);
     EXPECT_FALSE(out.contains(100));
+}
+
+/// @brief it should write a text batch to a uuid channel as the uuid that each text
+/// names, so that a uuid flow writes the uuids it reads.
+TEST(WriteTest, WritesTextToUUIDChannel) {
+    WriteUnderTest w(types::Kind::U32, ::x::telem::UUID_T);
+    const auto id = ::x::uuid::create();
+    auto upstream = ASSERT_NIL_P(w.s->node("upstream"));
+    upstream.output(0) = x::mem::make_local_shared<::x::telem::Series>(
+        std::vector<std::string>{id.to_string()}
+    );
+    upstream.output_time(0) = x::mem::make_local_shared<::x::telem::Series>(
+        std::vector<int64_t>{500}
+    );
+    upstream.mark_fresh(0);
+    auto sink_checker = ASSERT_NIL_P(w.s->node("sink"));
+    EXPECT_TRUE(sink_checker.refresh_inputs());
+    std::vector<x::errors::Error> errors;
+    runtime::node::Context ctx{
+        .mark_changed = [](size_t) {},
+        .report_error = [&](const x::errors::Error &err) { errors.push_back(err); },
+    };
+    ASSERT_NIL(w.sink->next(ctx));
+    EXPECT_TRUE(errors.empty());
+    x::telem::Frame out;
+    w.s->flush_into(out, FLUSH_NOW);
+    ASSERT_TRUE(out.contains(100));
+    EXPECT_EQ(out.at<::x::uuid::UUID>(100, 0), id);
 }
 
 const std::string_view STR_CHANNEL_WAT = R"wat(

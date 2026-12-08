@@ -1733,22 +1733,33 @@ public:
         });
     }
 
-    /// @brief returns a one-sample series holding the last sample. Throws when empty.
-    [[nodiscard]] Series last() const {
-        const auto v = this->at(-1);
-        Series out = this->data_type().is_variable()
-                       ? Series(std::get<std::string>(v), this->data_type())
-                       : Series(v);
-        out.type = this->data_type();
-        const auto offset = static_cast<std::uint32_t>(this->size() - 1);
+    /// @brief returns sample i as a series of one sample, with the alignment of the
+    /// sample and the time range and clock of this series. A negative i counts from the
+    /// end.
+    /// @throws std::runtime_error when i is out of bounds.
+    [[nodiscard]] Series sample(const int i) const {
+        const auto offset = this->validate_bounds(i);
+        const auto &dt = this->data_type();
+        Series out(dt, 1);
+        if (dt.is_variable())
+            out.write(this->at<std::string>(i));
+        else
+            out.write(
+                reinterpret_cast<const std::uint8_t *>(this->data()) +
+                    (offset * dt.density()),
+                1
+            );
         out.alignment = Alignment(
             this->alignment.domain_index(),
-            this->alignment.sample_index() + offset
+            this->alignment.sample_index() + static_cast<std::uint32_t>(offset)
         );
         out.time_range = this->time_range;
         out.clock = this->clock;
         return out;
     }
+
+    /// @brief returns a one-sample series holding the last sample. Throws when empty.
+    [[nodiscard]] Series last() const { return this->sample(-1); }
 
     /// @brief deep copies the series, including its buffer. This function
     /// should be called explicitly (as opposed to an implicit copy constructor) to

@@ -730,7 +730,7 @@ x::errors::Error JSONEncoder::Field::append(
     const bool other = s.data_type() != this->data_type;
     if (other && !numeric(this->kind)) {
         const auto [converted, err] = x::telem::convert(
-            x::telem::sample_at(s, static_cast<int>(i)),
+            s.sample(static_cast<int>(i)),
             this->data_type
         );
         if (err) return invalid(err.data());
@@ -744,7 +744,7 @@ x::errors::Error JSONEncoder::Field::append(
     }
     if (!other && !this->converted && !this->worded)
         return this->encoder.append(s, i, out);
-    auto sample = s.at(static_cast<int>(i));
+    auto sample = command_at(s, i);
     // A boolean matches and converts as 0 or 1.
     if (s.data_type() == x::telem::BOOLEAN_T) sample = x::telem::BOOLEAN_T.cast(sample);
     if (const auto *ts = std::get_if<x::telem::TimeStamp>(&sample))

@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <future>
 #include <iterator>
+#include <stdexcept>
 #include <thread>
 
 #include "gtest/gtest.h"
@@ -1033,6 +1034,21 @@ TEST(TestCommonWriteTask, testStopReleasesSinkWithoutStateChannels) {
     EXPECT_EQ(raw_sink->start_count, 2);
     ASSERT_TRUE(write_task.stop("stop_cmd_3", true));
     EXPECT_EQ(raw_sink->stop_count, 2);
+}
+
+/// @brief it should refuse to build a sink with an output that has no data type, so
+/// that an integration that leaves it out fails its first spec.
+TEST(TestCommonWriteTask, OutputWithoutDataTypeThrows) {
+    EXPECT_THROW(
+        (void) std::make_unique<MockSink>(
+            x::telem::Rate(0),
+            std::vector<Sink::Output>{{.command = 1, .name = "cmd"}},
+            false,
+            std::make_shared<x::sync::List<x::telem::Frame>>(),
+            std::make_shared<std::vector<x::errors::Error>>()
+        ),
+        std::invalid_argument
+    );
 }
 
 /// @brief it should run a sink with no outputs from start to stop with no streamer or

@@ -443,7 +443,7 @@ x::errors::Error TextEncoder::check(
     const std::size_t i
 ) {
     const auto &f = this->fields[this->bound[binding]];
-    const auto v = s.at(static_cast<int>(i));
+    const auto v = command_at(s, i);
     this->line.clear();
     auto err = f.append(v, this->line);
     if (!err)

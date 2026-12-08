@@ -436,21 +436,4 @@ TEST(ValueAsTest, BoolOfText) {
     EXPECT_EQ(err.data(), "cannot convert a string series to boolean");
     EXPECT_FALSE(v);
 }
-
-/// @brief it should convert a sample value as convert converts a sample.
-TEST(ValueAsTest, SampleValue) {
-    EXPECT_EQ(ASSERT_NIL_P(value_as<double>(SampleValue(std::int16_t{300}))), 300.0);
-    EXPECT_EQ(ASSERT_NIL_P(value_as<std::int64_t>(SampleValue(TimeStamp(5)))), 5);
-    EXPECT_TRUE(ASSERT_NIL_P(value_as<bool>(SampleValue(2.0F))));
-    const auto [v, err] = value_as<std::uint8_t>(SampleValue(std::int16_t{300}));
-    ASSERT_MATCHES(err, OUT_OF_RANGE);
-    EXPECT_EQ(err.data(), "value 300 of an int16 series is out of range of uint8");
-    const auto [nan, nan_err] = value_as<std::int32_t>(
-        SampleValue(std::numeric_limits<double>::quiet_NaN())
-    );
-    ASSERT_MATCHES(nan_err, OUT_OF_RANGE);
-    const auto [text, text_err] = value_as<double>(SampleValue(std::string("1")));
-    ASSERT_MATCHES(text_err, CONVERSION_ERROR);
-    EXPECT_EQ(text_err.data(), "cannot convert a string series to float64");
-}
 }

@@ -23,7 +23,6 @@
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/payload/types.gen.h"
-#include "x/cpp/telem/convert.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
@@ -170,7 +169,7 @@ std::string unsent(const icd::Message &msg) {
 /// @brief replaces the sample of last with sample i of s, in the data type of s.
 void set_last(x::telem::Series &last, const x::telem::Series &s, const std::size_t i) {
     if (last.data_type() != s.data_type()) {
-        last = x::telem::sample_at(s, static_cast<int>(i));
+        last = s.sample(static_cast<int>(i));
         return;
     }
     last.clear();

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
+
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
@@ -252,6 +254,14 @@ TEST_F(ModbusWriteTest, testMultipleDataTypes) {
     auto p = x::json::Parser(task_cfg);
     cfg = std::make_unique<WriteTaskConfig>(client, p);
     ASSERT_NIL(p.error());
+    const auto outs = cfg->outputs();
+    ASSERT_EQ(outs.size(), 5);
+    const auto uint32_out = std::ranges::find_if(outs, [&](const auto &o) {
+        return o.command == uint32_ch.key;
+    });
+    ASSERT_NE(uint32_out, outs.end());
+    EXPECT_EQ(uint32_out->data_type, x::telem::UINT32_T);
+    EXPECT_EQ(uint32_out->name, uint32_ch.name);
 
     const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame fr(5);
@@ -342,6 +352,7 @@ TEST_F(ModbusWriteTest, testUnboundDisabledChannel) {
     cfg = std::make_unique<WriteTaskConfig>(client, p);
     ASSERT_NIL(p.error());
     EXPECT_EQ(cfg->outputs().size(), 1);
+    EXPECT_EQ(cfg->outputs()[0].data_type, x::telem::BOOLEAN_T);
 }
 
 /// @brief it should handle concurrent writes to multiple channels.

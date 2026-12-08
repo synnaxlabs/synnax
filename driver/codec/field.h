@@ -54,6 +54,10 @@ check_number_channel(const x::telem::DataType &dt, std::string_view kind, bool s
 std::pair<Number, x::errors::Error>
 number_of(const x::telem::SampleValue &v, bool scaled);
 
+/// @brief returns sample i of s as an encoder reads a command: a uuid as its canonical
+/// text, which no number field takes, and any other sample as it is.
+x::telem::SampleValue command_at(const x::telem::Series &s, std::size_t i);
+
 /// @brief writes v to dst, which holds float32 when narrow and float64 otherwise.
 /// @returns VALIDATION when narrow and v is finite but overflows float32.
 x::errors::Error write_float(double v, bool narrow, x::telem::Series &dst);
