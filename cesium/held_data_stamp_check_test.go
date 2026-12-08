@@ -23,15 +23,17 @@ var _ = Describe(
 	func() {
 		const index, data cesium.ChannelKey = 1, 2
 		var db *cesium.DB
-		BeforeEach(func(ctx SpecContext) {
-			db = openDBOnFS(ctx, xfs.NewMem())
+		create := func(ctx SpecContext, opts ...cesium.Option) {
+			GinkgoHelper()
+			db = openDBOnFS(ctx, xfs.NewMem(), opts...)
 			DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
 			Expect(db.CreateChannel(
 				ctx,
 				cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
 				cesium.Channel{Key: data, Index: index, DataType: telem.Int64T},
 			)).To(Succeed())
-		})
+		}
+		BeforeEach(func(ctx SpecContext) { create(ctx) })
 		open := func(
 			ctx SpecContext,
 			start telem.TimeStamp,
@@ -131,5 +133,97 @@ var _ = Describe(
 				Expect(at(ctx, 4)).To(Or(BeEmpty(), Equal([]int64{40})))
 				Expect(at(ctx, 5)).To(BeEmpty())
 			})
+
+		It("Should read the samples of two writers of the data channel alone at their "+
+			"stamps after a domain ends", func(ctx SpecContext) {
+			a := open(ctx, 1*telem.SecondTS, index, data)
+			write(
+				ctx,
+				a,
+				both,
+				telem.NewSeriesSecondsTSV(1, 2, 3),
+				telem.NewSeriesV[int64](1, 2, 3),
+			)
+			MustSucceed2(a.Commit(ctx, nil))
+			Expect(MustSucceed(a.EndDomain(ctx, nil))).To(BeFalse())
+			c := open(ctx, 10*telem.SecondTS, index)
+			write(ctx, c, []cesium.ChannelKey{index}, telem.NewSeriesSecondsTSV(10, 11))
+			MustSucceed2(c.Commit(ctx, nil))
+			d := open(ctx, 10*telem.SecondTS, data)
+			e := open(ctx, 10*telem.SecondTS, data)
+			write(ctx, d, []cesium.ChannelKey{data}, telem.NewSeriesV[int64](100))
+			write(ctx, e, []cesium.ChannelKey{data}, telem.NewSeriesV[int64](110))
+			MustSucceed2(d.Commit(ctx, nil))
+			Expect(at(ctx, 10)).To(Equal([]int64{100}))
+			Expect(at(ctx, 11)).To(Or(BeEmpty(), Equal([]int64{110})))
+			MustSucceed2(e.Commit(ctx, nil))
+			Expect(at(ctx, 3)).To(Equal([]int64{3}))
+			Expect(at(ctx, 10)).To(Equal([]int64{100}))
+			Expect(at(ctx, 11)).To(Equal([]int64{110}))
+			Expect(at(ctx, 12)).To(BeEmpty())
+		})
+
+		It("Should read the samples of two writers of the data channel alone at their "+
+			"stamps when the first writer writes last", func(ctx SpecContext) {
+			c := open(ctx, 10*telem.SecondTS, index)
+			write(
+				ctx,
+				c,
+				[]cesium.ChannelKey{index},
+				telem.NewSeriesSecondsTSV(10, 11, 12),
+			)
+			MustSucceed2(c.Commit(ctx, nil))
+			d := open(ctx, 10*telem.SecondTS, data)
+			e := open(ctx, 10*telem.SecondTS, data)
+			write(ctx, d, []cesium.ChannelKey{data}, telem.NewSeriesV[int64](100))
+			write(ctx, e, []cesium.ChannelKey{data}, telem.NewSeriesV[int64](110))
+			write(ctx, d, []cesium.ChannelKey{data}, telem.NewSeriesV[int64](120))
+			MustSucceed2(e.Commit(ctx, nil))
+			Expect(at(ctx, 10)).To(Equal([]int64{100}))
+			Expect(at(ctx, 11)).To(Equal([]int64{110}))
+			Expect(at(ctx, 12)).To(Or(BeEmpty(), Equal([]int64{120})))
+			MustSucceed2(d.Commit(ctx, nil))
+			Expect(at(ctx, 10)).To(Equal([]int64{100}))
+			Expect(at(ctx, 11)).To(Equal([]int64{110}))
+			Expect(at(ctx, 12)).To(Equal([]int64{120}))
+			Expect(at(ctx, 13)).To(BeEmpty())
+		})
+
+		It("Should read the sample of a writer of the data channel alone at its stamp "+
+			"after a commit rolls the file over", func(ctx SpecContext) {
+			create(ctx, cesium.WithFileSizeCap(8*telem.Byte))
+			a := open(ctx, 1*telem.SecondTS, index, data)
+			b := open(ctx, 3*telem.SecondTS, index, data)
+			d := open(ctx, 3*telem.SecondTS, data)
+			c := open(ctx, 5*telem.SecondTS, index)
+			write(
+				ctx,
+				a,
+				both,
+				telem.NewSeriesSecondsTSV(1, 2),
+				telem.NewSeriesV[int64](1, 2),
+			)
+			MustSucceed2(a.Commit(ctx, nil))
+			write(
+				ctx,
+				b,
+				both,
+				telem.NewSeriesSecondsTSV(3),
+				telem.NewSeriesV[int64](3),
+			)
+			write(ctx, d, []cesium.ChannelKey{data}, telem.NewSeriesV[int64](40))
+			write(ctx, c, []cesium.ChannelKey{index}, telem.NewSeriesSecondsTSV(5))
+			MustSucceed2(c.Commit(ctx, nil))
+			MustSucceed2(b.Commit(ctx, nil))
+			Expect(at(ctx, 1)).To(Equal([]int64{1}))
+			Expect(at(ctx, 2)).To(Equal([]int64{2}))
+			Expect(at(ctx, 3)).To(Equal([]int64{3}))
+			Expect(at(ctx, 4)).To(BeEmpty())
+			Expect(at(ctx, 5)).To(Or(BeEmpty(), Equal([]int64{40})))
+			MustSucceed2(d.Commit(ctx, nil))
+			Expect(at(ctx, 3)).To(Equal([]int64{3}))
+			Expect(at(ctx, 5)).To(Equal([]int64{40}))
+			Expect(at(ctx, 6)).To(BeEmpty())
+		})
 	},
 )
