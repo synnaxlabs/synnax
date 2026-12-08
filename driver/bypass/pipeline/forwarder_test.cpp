@@ -1632,6 +1632,31 @@ TEST_F(ForwarderSpoolTest, SendsAnOutageBeforeNewerFrames) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
+/// @brief it should open the writer that replays an outage at the first frame of the
+/// outage, so the claim of the writer covers the replay.
+TEST_F(ForwarderSpoolTest, StartsAnOutageReplayAtItsFirstFrame) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->lose();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    for (int i = 0; i < 3; i++)
+        ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
+    ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "0.seg"));
+    server->restore();
+    server->allow(1000);
+    ASSERT_EVENTUALLY_EQ(server->written.load(), 3);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->written_values(), (std::vector<float>{0, 1, 2}));
+    ASSERT_EQ(server->starts().front(), stamp(0));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
 /// @brief it should drop and count the frames that it cannot spool.
 TEST_F(ForwarderSpoolTest, CountsFramesItCannotSpool) {
     const auto server = factory({freighter::UNREACHABLE});
@@ -2289,11 +2314,11 @@ TEST_F(ForwarderSpoolTest, GivesAnUnreadSegmentToTheDrainer) {
     ASSERT_EQ(server->written_values(), expected);
     ASSERT_EQ(this->spool->segments(), std::vector<std::uint64_t>{0});
     ASSERT_EQ(this->spooled(), std::vector<float>{4});
-    const auto starts = server->starts();
-    ASSERT_EQ(starts.size(), 4);
-    for (size_t i = 0; i < 3; i++)
-        ASSERT_EQ(starts[i], x::telem::TimeStamp(0));
-    ASSERT_EQ(starts[3], stamp(5));
+    // The later reads fail before an open, as the outage holds the segment.
+    ASSERT_EQ(
+        server->starts(),
+        (std::vector<x::telem::TimeStamp>{x::telem::TimeStamp(0), stamp(5)})
+    );
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
