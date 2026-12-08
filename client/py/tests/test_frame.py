@@ -1724,6 +1724,25 @@ class TestReadFrameAdapterClocks:
         assert d.isna().tolist() == [False, True, False]
         assert d.dropna().tolist() == [1.0, 2.0]
 
+    def test_channel_on_two_clocks_at_alignments_of_one(self) -> None:
+        """Should pair each series with the time of its own clock when the time of
+        the first clock also holds every alignment of the channel."""
+        fr = _read(
+            [3],
+            sy.Frame(
+                [3, 3, 1, 2],
+                [
+                    _values([1.0], 0, 1),
+                    _values([2.0], 1, 2),
+                    _stamps([100, 200], 0, 1),
+                    _stamps([500, 600], 0, 2),
+                ],
+            ),
+        )
+        d = fr.to_df()["d"].dropna()
+        assert d.index.astype("int64").tolist() == [100, 600]
+        assert d.tolist() == [1.0, 2.0]
+
     def test_channel_on_two_clocks_with_one_untimed(self) -> None:
         """Should index the DataFrame by position when the frame holds the time of
         only one clock of a channel on two clocks."""
