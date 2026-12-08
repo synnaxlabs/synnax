@@ -56,6 +56,12 @@ export type Dial = (url: string, headers: Record<string, string>) => Promise<Soc
 export interface Connector {
   fetch: Fetch;
   dial: Dial;
+  /**
+   * Resolves when the connector is set up. A client starts the timeout of a request
+   * after it, so the setup does not count against the timeout.
+   * @throws {Error} if the setup fails.
+   */
+  ready?: () => Promise<void>;
 }
 
 // Node, Bun, and Deno take a headers option that the DOM types do not have.
@@ -155,11 +161,16 @@ const nodeConnector = (ca?: string): Connector => {
     if (!isProxyURL(value))
       throw new Error(`${name} is not a valid proxy URL: "${value}"`);
   // Node's built-in fetch and WebSocket reject an Agent from the undici package, so
-  // the connections use the package's own fetch and WebSocket. The import waits for
-  // the first connection, so a client that never connects never loads undici.
-  let undici: ReturnType<typeof loadUndici> | null = null;
-  const load = async () => await (undici ??= loadUndici(ca));
+  // the connections use the package's own fetch and WebSocket. The setup starts now,
+  // so the first request does not wait for it.
+  const undici = loadUndici(ca);
+  // ready, fetch, and dial report a failed setup. This marks the rejection handled.
+  undici.catch(() => {});
+  const load = async () => await undici;
   return {
+    ready: async () => {
+      await undici;
+    },
     fetch: async (target, { body, ...init }) => {
       const { fetch, dispatcher } = await load();
       const res = await fetch(target, {

@@ -44,6 +44,7 @@ import { WebSocketServer } from "ws";
 import { z } from "zod";
 
 import {
+  defaultConnector,
   HTTPClient,
   trustCA,
   Unreachable,
@@ -463,6 +464,27 @@ describe("default connector", () => {
     await send();
     expect(connections).toBe(2);
   }, 10_000);
+});
+
+describe("connector setup", () => {
+  it("should set up before the first connection", async () => {
+    const tls = process.getBuiltinModule("node:tls");
+    const create = vi.spyOn(tls, "createSecureContext");
+    onTestFinished(() => create.mockRestore());
+    const connector = defaultConnector();
+    await connector.ready?.();
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it("should report a failed setup from ready", async () => {
+    const tls = process.getBuiltinModule("node:tls");
+    const create = vi.spyOn(tls, "createSecureContext").mockImplementation(() => {
+      throw new Error("no context");
+    });
+    onTestFinished(() => create.mockRestore());
+    const connector = defaultConnector();
+    await expect(connector.ready?.()).rejects.toThrow("no context");
+  });
 });
 
 const echo: RequestListener = (req, res) => {

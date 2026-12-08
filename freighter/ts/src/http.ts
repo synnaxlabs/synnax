@@ -258,6 +258,7 @@ export class HTTPClient
       { ...this.context(url), params: { ...params } },
       async (ctx: Context): Promise<Context> => {
         const outCtx: Context = { ...ctx, params: {} };
+        await this.connector.ready?.();
         const { timeout } = this;
         const signal =
           timeout == null ? undefined : AbortSignal.timeout(timeout.milliseconds);

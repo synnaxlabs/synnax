@@ -10,7 +10,7 @@
 import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { binary, type CrudeTimeSpan, TimeSpan, url, zod } from "@synnaxlabs/x";
+import { binary, type CrudeTimeSpan, sleep, TimeSpan, url, zod } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 
@@ -346,7 +346,6 @@ describe("http", () => {
     const serve = async (
       handler: RequestListener,
       timeout: CrudeTimeSpan = TimeSpan.milliseconds(50),
-      connector?: Connector,
     ): Promise<HTTPClient> => {
       server = createServer(handler);
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -355,16 +354,7 @@ describe("http", () => {
         endpoint: new url.URL({ host: "127.0.0.1", port }),
         codec: new binary.JSONCodec(),
         timeout,
-        connector,
       });
-    };
-
-    // A connector loads undici and builds its TLS context at its first connection. The
-    // spec loads it first, so the timeout covers only the request.
-    const warm = async (connector: Connector): Promise<void> => {
-      const { port } = server.address() as AddressInfo;
-      const init = { method: "POST", body: new Uint8Array(), headers: {} };
-      await connector.fetch(`http://127.0.0.1:${port}/warm`, init);
     };
 
     afterEach(async () => {
@@ -381,16 +371,9 @@ describe("http", () => {
 
     test("throws a timeout that the breaker does not retry", async () => {
       let requests = 0;
-      const connector = defaultConnector();
-      const c = await serve(
-        (req, res) => {
-          if (req.url === "/warm") res.end();
-          else requests++;
-        },
-        TimeSpan.milliseconds(50),
-        connector,
-      );
-      await warm(connector);
+      const c = await serve(() => {
+        requests++;
+      });
       const unary = unaryWithBreaker(c, {
         maxRetries: 2,
         baseInterval: TimeSpan.milliseconds(1),
@@ -402,6 +385,33 @@ describe("http", () => {
       expect(Unreachable.matches(err)).toBe(false);
       expect((err as Error).cause).toMatchObject({ name: "TimeoutError" });
       expect(requests).toBe(1);
+    });
+
+    test("starts the timeout after the connector is set up", async () => {
+      const base = defaultConnector();
+      // A setup that takes longer than the timeout, as a cold Node connector can.
+      const setup = sleep.sleep(TimeSpan.milliseconds(100));
+      const connector: Connector = {
+        ...base,
+        ready: async () => await setup,
+        fetch: async (target, init) => {
+          await setup;
+          return await base.fetch(target, init);
+        },
+      };
+      server = createServer((_, res) => {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ id: 1 }));
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const { port } = server.address() as AddressInfo;
+      const c = new HTTPClient({
+        endpoint: new url.URL({ host: "127.0.0.1", port }),
+        codec: new binary.JSONCodec(),
+        timeout: TimeSpan.milliseconds(50),
+        connector,
+      });
+      expect(await c.send("/", {}, messageZ, messageZ)).toEqual({ id: 1 });
     });
 
     test("rejects a send whose response body never ends", async () => {
