@@ -687,6 +687,25 @@ TEST_F(SpoolTest, CallsOnCreate) {
     EXPECT_TRUE(created->at(2).starts_with("0.offset"));
 }
 
+/// @brief it should move the offset after each read, and start a later reader at an
+/// offset that it commits.
+TEST_F(SpoolTest, StartsALaterReaderAtACommittedOffset) {
+    const auto spool = this->open_spool();
+    this->write_frames(*spool, header_of(1), 3);
+    {
+        const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+        const auto start = reader->offset();
+        ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+        const auto first = reader->offset();
+        EXPECT_GT(first, start);
+        ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+        EXPECT_GT(reader->offset(), first);
+        ASSERT_NIL(reader->commit(first));
+    }
+    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+    EXPECT_EQ(value_of(ASSERT_NIL_P(reader->read()).value()), 1.0f);
+}
+
 /// @brief it should refuse a writer whose header is larger than max_payload.
 TEST_F(SpoolTest, RefusesWriterWithHeaderLargerThanMaxPayload) {
     const auto spool = ASSERT_NIL_P(
