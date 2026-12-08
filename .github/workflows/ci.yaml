@@ -16,9 +16,9 @@
 # the pull request already ran, because the Windows bots cannot keep up with the queue.
 # A Core change starts the Arc, client, and Driver C++ tests in a merge group, and in a
 # pull request only when it targets a release branch, which has no merge queue. A pull
-# request into the branch of another pull request runs only the checks and fast jobs
-# that changed_jobs.py lists. It runs every job after GitHub moves it to main, and the
-# merge queue runs every job before it lands.
+# request above the bottom of a native stack on main runs only the checks and fast jobs
+# that changed_jobs.py lists. When its parent merges, GitHub moves it to main and pushes
+# it again, so it then runs every job.
 
 name: CI
 
@@ -214,15 +214,24 @@ jobs:
           echo "$jobs"
           echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
 
+      # The event does not carry the stack, so the step reads it from the API.
       - name: Find the jobs a stacked pull request skips
         id: skip
         env:
           BASE_REF: ${{ github.base_ref }}
           EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
+          root=""
+          if [ "$EVENT" = pull_request ]; then
+            root=$(.github/scripts/gh_api.sh "repos/$GITHUB_REPOSITORY/pulls/$PR" \
+              --jq '.stack.base.ref // ""')
+          fi
           jobs=$(uv run --locked --project .github/scripts \
-            python .github/scripts/changed_jobs.py --skip "$EVENT" "$BASE_REF" "$LABELS")
+            python .github/scripts/changed_jobs.py --skip "$EVENT" "$BASE_REF" "$root" \
+            "$LABELS")
           echo "$jobs"
           echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
 

@@ -10,7 +10,7 @@
 """Prints the CI jobs that an edit to the CI workflow or the change map selects.
 
     python3 changed_jobs.py <base>
-    python3 changed_jobs.py --skip <event> <base ref> <labels>
+    python3 changed_jobs.py --skip <event> <base ref> <stack base> <labels>
 
 Compares the workflow and the change map at the base commit with the working tree, and
 prints a JSON list of job IDs. A job runs when its block changed or when a filter its
@@ -19,10 +19,13 @@ part runs every job: a top-level key other than jobs, a shared job, or an anchor
 added to the needs of OK runs, and that edit is not shared. An empty base selects no
 job.
 
-With --skip, prints the JSON list of jobs that the run skips. labels is the JSON list of
-the pull request's labels. A pull request into the branch of another pull request skips
-every job but the checks and fast jobs in STACKED, unless it has the ci/full label. A
-pull request into main or a release branch, and a merge group, skip no job.
+With --skip, prints the JSON list of jobs that the run skips. The stack base is the base
+of the bottom pull request of the native stack, empty for no stack, and labels is the
+JSON list of the pull request's labels. A pull request above the bottom of a stack on
+main skips every job but the checks and fast jobs in STACKED, unless it has the ci/full
+label. GitHub pushes such a pull request when it moves it to main, and the merge queue
+runs every job. Any other run skips no job: a release branch has no merge queue, and
+GitHub does not push a pull request with no stack when it moves its base.
 """
 
 import json
@@ -149,12 +152,14 @@ def select(
     return sorted(selected)
 
 
-def skipped(ci: str, *, event: str, base_ref: str, labels: list[str]) -> list[str]:
+def skipped(
+    ci: str, *, event: str, base_ref: str, stack_base: str, labels: list[str]
+) -> list[str]:
     """Returns the sorted IDs of the jobs in ci that the run skips."""
     stacked = (
         event == "pull_request"
+        and stack_base == "main"
         and base_ref != "main"
-        and not base_ref.startswith("release/")
         and FULL_LABEL not in labels
     )
     if not stacked:
@@ -176,7 +181,8 @@ def main(argv: list[str]) -> None:
             Path(WORKFLOW).read_text(),
             event=argv[2],
             base_ref=argv[3],
-            labels=json.loads(argv[4]) or [],
+            stack_base=argv[4],
+            labels=json.loads(argv[5]) or [],
         )
         print(json.dumps(jobs))
         return

@@ -180,10 +180,20 @@ HEAVY = ["alamos-go", "client-py", "core-image"]
 
 
 def skip(
-    base_ref: str, *, event: str = "pull_request", labels: list[str] | None = None
+    base_ref: str,
+    *,
+    event: str = "pull_request",
+    stack_base: str = "main",
+    labels: list[str] | None = None,
 ) -> list[str]:
     ci = CI.replace("docs", "format")
-    return skipped(ci, event=event, base_ref=base_ref, labels=labels or [])
+    return skipped(
+        ci,
+        event=event,
+        base_ref=base_ref,
+        stack_base=stack_base,
+        labels=labels or [],
+    )
 
 
 class TestStackedPullRequests:
@@ -192,11 +202,17 @@ class TestStackedPullRequests:
     def test_should_skip_every_job_but_the_fast_ones(self) -> None:
         assert skip("sy-5127-parent") == HEAVY
 
-    def test_should_skip_nothing_for_main(self) -> None:
+    def test_should_skip_nothing_for_the_bottom_of_a_stack(self) -> None:
         assert skip("main") == []
 
     def test_should_skip_nothing_for_a_release_branch(self) -> None:
-        assert skip("release/0.62") == []
+        assert skip("release/0.62", stack_base="release/0.62") == []
+
+    def test_should_skip_nothing_in_a_stack_on_a_release_branch(self) -> None:
+        assert skip("sy-5127-parent", stack_base="release/0.62") == []
+
+    def test_should_skip_nothing_for_a_base_branch_with_no_stack(self) -> None:
+        assert skip("sy-5127-parent", stack_base="") == []
 
     def test_should_skip_nothing_for_a_merge_group(self) -> None:
         assert skip("", event="merge_group") == []
@@ -218,7 +234,7 @@ class TestMain:
         self, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.chdir(Path(__file__).resolve().parents[3])
-        main(["changed_jobs.py", "--skip", "merge_group", "", "null"])
+        main(["changed_jobs.py", "--skip", "merge_group", "", "", "null"])
         assert capsys.readouterr().out == "[]\n"
 
     def test_should_print_nothing_without_a_base(
@@ -243,7 +259,9 @@ def test_should_gate_every_slow_job_on_its_skip_output() -> None:
     root = Path(__file__).resolve().parents[3]
     text = (root / WORKFLOW).read_text()
     jobs = yaml.safe_load(text)["jobs"]
-    slow = skipped(text, event="pull_request", base_ref="parent", labels=[])
+    slow = skipped(
+        text, event="pull_request", base_ref="parent", stack_base="main", labels=[]
+    )
     assert slow
     for job in slow:
         condition = str(jobs[job].get("if", ""))
