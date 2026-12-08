@@ -16,10 +16,11 @@
 # Root registers the runners as the `synnax-control-runners` GitHub App, made for this
 # host alone. It exists: App ID 6121278, installation ID 190576731 on the organization.
 # Its only permission is the organization permission "Self-hosted runners": read and
-# write. After `terraform apply`, put its key in the secret, then run `control.sh start`:
+# write. After `terraform apply`, put its key in the secret, then run
+# `control.sh start`. The secret's value is
 #   {"app_id": "6121278", "installation_id": "190576731",
 #    "private_key": "<the .pem file's text>"}
-# with `aws secretsmanager put-secret-value --secret-id
+# Put it with `aws secretsmanager put-secret-value --secret-id
 # synnax-control-runner/github-app --secret-string file://app.json`.
 
 variable "control_instance_type" {
