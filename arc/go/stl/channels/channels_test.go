@@ -1943,6 +1943,21 @@ var _ = Describe("Channel", func() {
 			)
 
 			It(
+				"Should fire on no series buffered before a Reset, even one stamped "+
+					"after the entry",
+				func(ctx SpecContext) {
+					src := newSource("s0", 30)
+					writeData(30, 31, 7, 2000, st(7, 0))
+					writeData(30, 31, 3, 2100, st(3, 0))
+					src.Reset(rnode.Context{Cycle: rnode.Cycle{Now: 1500}})
+					Expect(firesOn(ctx, src)).To(BeFalse())
+					channelState.ClearReads()
+					writeData(30, 31, 5, 2200, st(3, 1))
+					expectFire(ctx, src, 5)
+				},
+			)
+
+			It(
 				"Should fire on each series of two stretches once",
 				func(ctx SpecContext) {
 					src := newSource("s0", 30)
