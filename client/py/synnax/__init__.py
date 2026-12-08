@@ -11,6 +11,7 @@
 # exports, so `import synnax` loads only what a script uses. Older versions ignore
 # this list.
 __lazy_modules__ = [
+    "freighter.exceptions",
     "synnax",
     "synnax.access.policy",
     "synnax.access.role",
@@ -45,6 +46,7 @@ __lazy_modules__ = [
     "x.exceptions",
 ]
 
+from freighter.exceptions import Unreachable
 from synnax import (
     bus,
     can,
@@ -264,6 +266,7 @@ __all__ = [
     "Timer",
     "UnauthorizedError",
     "UnexpectedError",
+    "Unreachable",
     "User",
     "ValidationError",
     "View",
