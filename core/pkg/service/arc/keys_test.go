@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -145,7 +146,7 @@ var _ = Describe("Compile keys", Ordered, func() {
 			key := uuid.New()
 			var (
 				mu      sync.Mutex
-				sets    = make(map[uint64]bool)
+				sets    = make(set.Set[uint64])
 				creates = make(map[uint64]arc.Arc)
 			)
 			DeferCleanup(db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
@@ -154,7 +155,7 @@ var _ = Describe("Compile keys", Ordered, func() {
 						ch.Record.Key == gorp.FormatKey(key) &&
 						ch.Kind != gorp.ChangeDelete {
 						mu.Lock()
-						sets[c.Seq] = true
+						sets.Add(c.Seq)
 						mu.Unlock()
 					}
 				}
