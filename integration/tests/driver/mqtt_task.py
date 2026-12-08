@@ -12,8 +12,10 @@
 from abc import abstractmethod
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from typing import override
 
 from examples.mqtt_sim import MQTTSim
+from examples.simulators.device_sim import DeviceSim
 
 import synnax as sy
 from synnax import mqtt
@@ -152,9 +154,14 @@ class MQTTBrokerCase(SimulatorCase):
 
     broker: mqtt.broker.Broker | None = None
 
-    def setup(self) -> None:
-        self.broker = self._connect_broker()
-        super().setup()
+    @override
+    def _connect_device_for(self, sim_cls: type[DeviceSim]) -> None:
+        # The MQTT sim has a typed broker, not a device. It connects here, before the
+        # task setup that needs the broker.
+        if issubclass(sim_cls, MQTTSim):
+            self.broker = self._connect_broker()
+        else:
+            super()._connect_device_for(sim_cls)
 
     def _connect_broker(self) -> mqtt.broker.Broker:
         """Get or create the broker of the simulator on the device rack."""
