@@ -79,6 +79,8 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
             std::lock_guard lock(this->factory.mu);
             if (this->factory.unreachable) return freighter::UNREACHABLE;
             this->factory.committed = this->factory.values.size();
+            if (this->factory.uncontrolled)
+                return x::errors::Error(x::errors::UNAUTHORIZED, "");
             return x::errors::NIL;
         }
 
@@ -94,6 +96,8 @@ public:
     std::atomic<size_t> written = 0;
     /// @brief the number of written_values at the last commit.
     std::atomic<size_t> committed = 0;
+    /// @brief makes each commit report that the writer lacked control.
+    std::atomic<bool> uncontrolled = false;
 
     /// @returns the values of the written frames, in order.
     std::vector<float> written_values() {
@@ -2238,6 +2242,36 @@ TEST_F(ForwarderSpoolTest, ResumesAReplayAfterItsLastCommit) {
     }
     ASSERT_EQ(delivered.size(), frames);
     ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should count the frames of a replay commit that lacks control as dropped,
+/// and go on with the replay.
+TEST_F(ForwarderSpoolTest, CountsAnUncontrolledReplayCommitAsDropped) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->uncontrolled = true;
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .forward_interval = x::telem::TimeSpan(0),
+         .forward_size = 2 * FRAME_SIZE,
+         .commit_interval = x::telem::TimeSpan(0),
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    constexpr int frames = 20;
+    for (int i = 1; i < frames; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    server->allow(1000);
+    ASSERT_EVENTUALLY_EQ(server->written.load(), frames);
+    ASSERT_NIL(forwarder.close());
+    const auto dropped = forwarder.dropped();
+    EXPECT_GT(dropped.uncontrolled, 0);
+    EXPECT_EQ(dropped.total(), dropped.uncontrolled);
+    EXPECT_TRUE(this->spool->segments().empty());
 }
 
 /// @brief it should spill only the channels that its filter keeps.

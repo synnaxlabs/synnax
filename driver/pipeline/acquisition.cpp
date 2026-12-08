@@ -28,7 +28,14 @@ x::errors::Error SynnaxWriter::set_authority(const Authorities &authorities) {
 }
 
 x::errors::Error SynnaxWriter::commit() {
-    return this->internal.commit().second;
+    const auto [res, err] = this->internal.commit_result();
+    if (err) return err;
+    if (!res.authorized)
+        return x::errors::Error(
+            x::errors::UNAUTHORIZED,
+            "the writer lacked control of a channel at the commit"
+        );
+    return x::errors::NIL;
 }
 
 x::errors::Error SynnaxWriter::close() {

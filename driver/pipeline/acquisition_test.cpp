@@ -1588,6 +1588,34 @@ public:
 };
 }
 
+/// @brief it should return UNAUTHORIZED from a commit that lacks control of a channel,
+/// and NIL from one that has control.
+TEST(SynnaxWriter, CommitReportsALackOfControl) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto [index, data] = create_indexed_pair(*client);
+    SynnaxWriterFactory factory(client);
+    const auto start = x::telem::TimeStamp::now();
+    synnax::framer::WriterConfig cfg;
+    cfg.channels = {index.key, data.key};
+    cfg.start = start;
+    cfg.err_on_unauthorized = false;
+    cfg.authorities = {200};
+    cfg.subject = {.key = "high", .name = "high"};
+    auto high = ASSERT_NIL_P(factory.open_writer(cfg, nullptr));
+    cfg.authorities = {100};
+    cfg.subject = {.key = "low", .name = "low"};
+    auto low = ASSERT_NIL_P(factory.open_writer(cfg, nullptr));
+    x::telem::Frame fr(2);
+    fr.emplace(index.key, x::telem::Series(start));
+    fr.emplace(data.key, x::telem::Series(1.5f));
+    ASSERT_NIL(low->write(fr));
+    ASSERT_OCCURRED_AS(low->commit(), x::errors::UNAUTHORIZED);
+    ASSERT_NIL(high->write(fr));
+    ASSERT_NIL(high->commit());
+    ASSERT_NIL(low->close());
+    ASSERT_NIL(high->close());
+}
+
 /// @brief it should stop with no error while its writer open waits on a Core that does
 /// not answer.
 TEST(AcquisitionPipeline, StopsDuringOpenToSilentCore) {
