@@ -11,6 +11,7 @@ package cmd_test
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -41,7 +42,7 @@ var _ = Describe("Cmd", func() {
 		dir := GinkgoT().TempDir()
 		cfg := filepath.Join(dir, "empty.yaml")
 		Expect(os.WriteFile(cfg, nil, 0o600)).To(Succeed())
-		out := MustSucceed(os.Create(filepath.Join(dir, "out")))
+		out := MustSucceed(os.CreateTemp(dir, "out"))
 		DeferCleanup(func() {
 			os.Args, os.Stdout = args, stdout
 			Expect(out.Close()).To(Succeed())
@@ -49,7 +50,8 @@ var _ = Describe("Cmd", func() {
 		os.Args = []string{"synnax", "--version", "--config", cfg}
 		os.Stdout = out
 		cmd.RunMain(start.Options{})
-		Expect(os.ReadFile(out.Name())).
+		MustSucceed(out.Seek(0, io.SeekStart))
+		Expect(io.ReadAll(out)).
 			To(BeEquivalentTo("Synnax " + version.Full() + "\n"))
 	})
 
