@@ -107,8 +107,42 @@ var _ = Describe("Calculation announcements", func() {
 		)
 		return u
 	}
-	// open opens a stream of the channel action channel as u.
-	open := func(ctx SpecContext, u user.User) {
+	// rename renames witness, so the stream receives a batch that marks the end of the
+	// batches before it.
+	rename := func(ctx SpecContext, witness channel.Channel) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).
+				Rename(ctx, witness.Key(), UniqueChannelName(), false)
+		})).To(Succeed())
+	}
+	// until returns the batches that the stream receives before the rename of witness.
+	// The stream can receive the batches of a commit from before it opened, such as the
+	// create of witness, so only a rename marks a point in the stream.
+	until := func(witness channel.Channel) []batch {
+		GinkgoHelper()
+		var out []batch
+		for {
+			res := MustSucceed(client.Receive())
+			for _, series := range res.Frame.Get(actionCh.Key()).Series {
+				for sample := range series.Samples() {
+					var b batch
+					Expect(json.Unmarshal(sample, &b)).To(Succeed())
+					if b.Key == witness.Key() && slices.ContainsFunc(
+						b.Actions,
+						func(a channel.Action) bool { return a.Rename != nil },
+					) {
+						return out
+					}
+					out = append(out, b)
+				}
+			}
+		}
+	}
+	// open opens a stream of the channel action channel as u, then receives up to a
+	// rename of witness, so that the stream holds no batch of a commit from before it
+	// opened.
+	open := func(ctx SpecContext, u user.User, witness channel.Channel) {
 		GinkgoHelper()
 		var server apiframer.StreamerStream
 		client, server = freightertestutil.NewStreams[
@@ -125,33 +159,8 @@ var _ = Describe("Calculation announcements", func() {
 			Keys: channel.Keys{actionCh.Key()},
 		})).To(Succeed())
 		Expect(MustSucceed(client.Receive()).Frame.Empty()).To(BeTrue())
-	}
-	// rename renames witness, so the stream receives a batch that marks the end of the
-	// batches before it.
-	rename := func(ctx SpecContext, witness channel.Channel) {
-		GinkgoHelper()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).
-				Rename(ctx, witness.Key(), UniqueChannelName(), false)
-		})).To(Succeed())
-	}
-	// until returns the batches that the stream receives before the batch of witness.
-	until := func(witness channel.Channel) []batch {
-		GinkgoHelper()
-		var out []batch
-		for {
-			res := MustSucceed(client.Receive())
-			for _, series := range res.Frame.Get(actionCh.Key()).Series {
-				for sample := range series.Samples() {
-					var b batch
-					Expect(json.Unmarshal(sample, &b)).To(Succeed())
-					if b.Key == witness.Key() {
-						return out
-					}
-					out = append(out, b)
-				}
-			}
-		}
+		rename(ctx, witness)
+		until(witness)
 	}
 	// paths returns the first segment of the path of each set in b.
 	paths := func(b batch) []string {
@@ -229,7 +238,7 @@ var _ = Describe("Calculation announcements", func() {
 				channel.ResourceID(open2.Key()),
 				channel.ResourceID(witness.Key()),
 			)
-			open(ctx, s)
+			open(ctx, s, witness)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				w := layer.Calculation.NewWriter(tx)
 				hiddenCalc := calculation.Calculation{
@@ -276,7 +285,7 @@ var _ = Describe("Calculation announcements", func() {
 				channel.ResourceID(output.Key()),
 				channel.ResourceID(witness.Key()),
 			)
-			open(ctx, s)
+			open(ctx, s, witness)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				w := layer.Calculation.NewWriter(tx)
 				c := calculation.Calculation{
@@ -326,7 +335,7 @@ var _ = Describe("Calculation announcements", func() {
 				channel.ResourceID(hiddenOut.Key),
 				channel.ResourceID(witness.Key()),
 			)
-			open(ctx, s)
+			open(ctx, s, witness)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Calculation.NewWriter(tx).
 					Delete(ctx, hidden.Key, uuid.New(), shown.Key, shown.Key)
@@ -369,7 +378,7 @@ var _ = Describe("Calculation announcements", func() {
 				channel.ResourceID(out.Key),
 				channel.ResourceID(witness.Key()),
 			)
-			open(ctx, s)
+			open(ctx, s, witness)
 			Expect(dispatch(AuthedCtx(ctx, admin), apichannel.DispatchRequest{
 				Key:         out.Key,
 				DispatchKey: "announce-check",
@@ -394,7 +403,7 @@ var _ = Describe("Calculation announcements", func() {
 		func(ctx SpecContext) {
 			input := createChannel(ctx, telem.Float32T)
 			witness := createChannel(ctx, telem.Float32T)
-			open(ctx, reader(ctx, resource.ID{Type: resource.TypeChannel}))
+			open(ctx, reader(ctx, resource.ID{Type: resource.TypeChannel}), witness)
 			out := createOld(ctx, apichannel.Channel{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float32T,
@@ -421,7 +430,7 @@ var _ = Describe("Calculation announcements", func() {
 				channel.ResourceID(input.Key()),
 				channel.ResourceID(output.Key()),
 				channel.ResourceID(witness.Key()),
-			))
+			), witness)
 			c := calculation.Calculation{
 				Output:     output.Key(),
 				Expression: times(input, 2),
@@ -487,7 +496,7 @@ var _ = Describe("Calculation announcements", func() {
 				channel.ResourceID(input.Key()),
 				channel.ResourceID(output.Key()),
 				channel.ResourceID(witness.Key()),
-			)...))
+			)...), witness)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				c := calculation.Calculation{
 					Output:     output.Key(),
