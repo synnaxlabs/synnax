@@ -497,6 +497,14 @@ auto assert_occurred_as_p(
 #define ASSERT_OCCURRED_AS_P(pair_expr, err)                                           \
     x::testutil::assert_occurred_as_p((pair_expr), (err), __FILE__, __LINE__)
 
+/// @brief expects v to come back from protobuf unchanged, comparing the JSON of each.
+template<typename T>
+void expect_proto_round_trip(const T &v) {
+    const auto pb = ASSERT_NIL_P(v.to_proto());
+    const auto parsed = ASSERT_NIL_P(T::from_proto(pb));
+    EXPECT_EQ(parsed.to_json(), v.to_json());
+}
+
 /// @brief macro asserting that the provided error matches the expeced err via a call
 /// to err.matches(expect).
 #define ASSERT_MATCHES(err, expected)                                                  \
