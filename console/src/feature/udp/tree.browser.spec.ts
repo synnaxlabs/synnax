@@ -154,7 +154,7 @@ describe("UDP socket tree row", async () => {
             Tree.toResource("udp_socket"),
           ),
         ]),
-        ...UDP.Socket.TREE_ITEMS,
+        ...UDP.TREE_ITEMS,
       },
     });
     return await findTreeRow(socket.name);

@@ -23,7 +23,7 @@ const useView = (query: { key: udp.socket.Key }): View => ({
 });
 
 /** Reads and writes the channels that deploys keep on a socket. */
-export const CHANNELS = Bus.createRecordChannels<udp.socket.Socket>({
+const CHANNELS = Bus.createRecordChannels<udp.socket.Socket>({
   retrieve: async (client, key) => await client.udp.sockets.retrieve({ key }),
   set: async (client, key, { reads, writes }) => {
     const actions: udp.socket.Action[] = [];
