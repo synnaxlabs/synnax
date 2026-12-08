@@ -259,8 +259,15 @@ var _ = Describe("Log", func() {
 			"delete_reserve",
 		),
 		Entry(
+			"delete reserve under the smallest",
+			func(c *log.Config) {
+				c.DeleteReserve = log.MinDeleteReserve - log.BlockSize
+			},
+			"delete_reserve",
+		),
+		Entry(
 			"delete reserve of part of a block",
-			func(c *log.Config) { c.DeleteReserve = log.BlockSize + 1 },
+			func(c *log.Config) { c.DeleteReserve = log.MinDeleteReserve + 1 },
 			"delete_reserve",
 		),
 		Entry(

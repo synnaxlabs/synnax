@@ -257,7 +257,7 @@ var _ = Describe("Pointer log open check", func() {
 
 	It("Should put the Restart in log 1 when a crash past three quarters of it finds "+
 		"no room for log 2", func(ctx SpecContext) {
-		const size = log.MinFileSize
+		const size = minLogFileSize
 		small := cesium.WithLogFileSize(telem.Size(size))
 		disk := MustSucceed(fault.New(fault.Config{}))
 		end := &atomic.Int64{}

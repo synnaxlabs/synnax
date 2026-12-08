@@ -35,9 +35,6 @@ var (
 	ErrSyncFailed = errors.New("log sync failed")
 )
 
-// MinFileSize is MinFileSizeAt of the default delete reserve.
-const MinFileSize = 8 * DeleteReserve
-
 // MinFileSizeAt returns the smallest log file at a delete reserve of reserve bytes, in
 // which the switch at three quarters comes before the reserve stops a fenced entry.
 func MinFileSizeAt(reserve int64) int64 { return 8 * reserve }
@@ -149,8 +146,8 @@ type Config struct {
 	// [OPTIONAL]
 	PrevCRC uint32
 	// DeleteReserve is the space at the end of the log file that only deletes and
-	// Restarts may use, a whole number of blocks. Start and Resume refuse a log file
-	// smaller than MinFileSizeAt of it.
+	// Restarts may use, a whole number of blocks of at least MinDeleteReserve. Start
+	// and Resume refuse a log file smaller than MinFileSizeAt of it.
 	//
 	// [OPTIONAL] Default: DeleteReserve
 	DeleteReserve int64
@@ -177,7 +174,7 @@ func (c Config) validate() error {
 	v.Positive("generation", c.Generation)
 	v.Positive("sequence", c.Sequence)
 	v.Positive("prepare_retry", c.PrepareRetry)
-	if !v.Positive("delete_reserve", c.DeleteReserve) {
+	if !v.GreaterThanEq("delete_reserve", c.DeleteReserve, MinDeleteReserve) {
 		v.MultipleOf("delete_reserve", c.DeleteReserve, BlockSize)
 	}
 	return v.Error()

@@ -111,12 +111,15 @@ func mergeAndValidateOptions(o *options) error {
 		int64(log.DeleteReserve),
 		o.logDeleteReserve,
 	)
-	if o.logDeleteReserve <= 0 || o.logDeleteReserve%log.BlockSize != 0 {
+	if o.logDeleteReserve < log.MinDeleteReserve ||
+		o.logDeleteReserve%log.BlockSize != 0 {
 		return errors.Wrapf(
 			validate.ErrValidation,
-			"log delete reserve %d is not a positive whole number of %d-byte blocks",
+			"log delete reserve %d is not a whole number of %d-byte blocks of at "+
+				"least %d bytes",
 			o.logDeleteReserve,
 			log.BlockSize,
+			log.MinDeleteReserve,
 		)
 	}
 	least := log.MinFileSizeAt(o.logDeleteReserve)
@@ -227,9 +230,9 @@ func WithLogFileSize(size telem.Size) Option {
 }
 
 // WithLogDeleteReserve sets the space at the end of each log file of the pointer log
-// layout that only deletes may use, a whole number of 4 KiB blocks. The smallest log
-// file is 8 times it, and a writer syncs once its records pass 4 times it, up to 4 MiB.
-// Defaults to 1 MiB.
+// layout that only deletes may use, a whole number of 4 KiB blocks of at least 64 KiB.
+// The smallest log file is 8 times it, and a writer syncs once its records pass 4
+// times it, up to 4 MiB. Defaults to 1 MiB.
 func WithLogDeleteReserve(size telem.Size) Option {
 	return func(o *options) { o.logDeleteReserve = int64(size) }
 }

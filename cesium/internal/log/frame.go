@@ -36,6 +36,10 @@ const (
 	MaxFrame = 16 << 20
 	// DeleteReserve is the default of Config.DeleteReserve.
 	DeleteReserve = 1 << 20
+	// MinDeleteReserve is the smallest Config.DeleteReserve. At it, the file start and
+	// an entry at EntryLimitAt, with a margin of one commit, end before the switch at
+	// three quarters of the smallest log file.
+	MinDeleteReserve = 64 << 10
 
 	headerVersion uint16 = 1
 	frameMagic    uint32 = 0x464C5043
