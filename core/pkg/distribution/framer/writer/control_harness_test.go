@@ -66,6 +66,10 @@ type controlUpdate struct {
 	Transfers []xcontrol.Transfer[cesium.ChannelKey]
 }
 
+// logFileSize is the smallest log file of the pointer log. Each open writes the whole
+// file, and the default of 64 MiB takes about 0.35 s under the race detector.
+const logFileSize = 8 << 20
+
 var testKeys atomic.Uint32
 
 // GenerateChannelKey returns a channel key that no other spec uses.
@@ -123,7 +127,11 @@ func openTestDBOn(
 	GinkgoHelper()
 	opts := append([]cesium.Option{cesium.WithFS(fsys)}, extra...)
 	if pointerLog {
-		opts = append(opts, cesium.WithPointerLog())
+		opts = append(
+			opts,
+			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(logFileSize),
+		)
 	}
 	db := DeferClose(MustSucceed(cesium.Open(ctx, "", opts...)))
 	StartRun(db.Run)
