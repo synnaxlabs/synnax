@@ -217,7 +217,13 @@ The file cannot hold comments.
     "reopen_interval": 1,
     "max_reopen_interval": 60,
     "forward_interval": 0.002,
-    "forward_size": 262144
+    "forward_size": 262144,
+    "spool_size": "10GB",
+    "spool_min_free": "1GB",
+    "spool_segment_size": "1GiB",
+    "spool_sync_size": "64MB",
+    "spool_sync_interval": 1,
+    "spool_commit_size": "4MB"
   },
   "manager": {
     "op_timeout": 60,
@@ -463,6 +469,43 @@ names.
 <Field.Item name="forward_size" default="262144">
   The number of bytes of waiting frames of a task that go to the Core before
   `forward_interval` passes. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="spool_size" default="10GB">
+  The number of bytes of frames that the Driver keeps on the disk while the Core is
+  unreachable. It sends them to the Core when the Core is reachable again. When the
+  spool is full, tasks drop new frames and show the count on their status. Use a value
+  greater than 0. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="spool_min_free" default="1GB">
+  The number of bytes that the spool leaves free on its disk. The spool is full when a
+  frame would leave less, also below `spool_size`. Use a value greater than 0. In the
+  configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="spool_segment_size" default="1GiB">
+  The largest number of bytes in one spool file. The Driver starts a new file when a
+  frame would make the file larger, so it frees space as files reach the Core. Use a
+  value greater than 0. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="spool_sync_size" default="64MB">
+  The number of bytes of frames that the Driver writes to a spool file before it writes
+  them to the disk. Use a value greater than 0. In the configuration file, it goes in
+  `outage`.
+</Field.Item>
+
+<Field.Item name="spool_sync_interval" default="1">
+  The longest time, or number of seconds, between a frame that goes to the spool and the
+  time the Driver writes it to the disk. A power loss can lose the frames of this time.
+  Use a value greater than 0. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="spool_commit_size" default="4MB">
+  The number of bytes of spooled frames that the Driver sends to the Core before it
+  marks them as sent. After a restart, the Driver can send these bytes again. Use a
+  value greater than 0. In the configuration file, it goes in `outage`.
 </Field.Item>
 
 <Field.Item name="integrations" default="all">

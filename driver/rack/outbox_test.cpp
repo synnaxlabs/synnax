@@ -194,4 +194,77 @@ TEST(OutboxStuckTest, Warns) {
             "once the Core takes them."
     );
 }
+
+class OpenSpoolTest : public ::testing::Test {
+protected:
+    Config cfg;
+
+    void SetUp() override {
+        this->cfg.state_dir = std::filesystem::temp_directory_path() /
+                              ("rack_spool_" + x::uuid::create().to_string());
+    }
+
+    void TearDown() override {
+        std::error_code ec;
+        std::filesystem::remove_all(this->cfg.state_dir, ec);
+    }
+
+    [[nodiscard]] std::filesystem::path dir() const {
+        return this->cfg.state_dir / DATA_DIR / SPOOL_DIR;
+    }
+};
+
+/// @brief it should open the spool in the data directory and raise no warning.
+TEST_F(OpenSpoolTest, OpensInTheDataDirectory) {
+    const auto spool = open_spool(this->cfg);
+    ASSERT_NE(spool, nullptr);
+    ASSERT_TRUE(std::filesystem::is_directory(this->dir()));
+    ASSERT_FALSE(this->cfg.spool_alert->get().has_value());
+}
+
+/// @brief it should warn that another Driver uses the spool, and tell the user to stop
+/// it.
+TEST_F(OpenSpoolTest, WarnsWhenAnotherDriverHoldsIt) {
+    std::filesystem::create_directories(this->dir());
+    const auto held = ASSERT_NIL_P(spool::Spool::open({.dir = this->dir()}));
+    const auto err = spool::Spool::open({.dir = this->dir()}).second;
+    ASSERT_OCCURRED_AS(err, x::fs::LOCKED);
+    ASSERT_EQ(open_spool(this->cfg), nullptr);
+    const auto health = this->cfg.spool_alert->get();
+    ASSERT_TRUE(health.has_value());
+    EXPECT_EQ(health->variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(health->message, SPOOL_FAILURE_MSG);
+    EXPECT_EQ(
+        health->description,
+        "The Driver cannot open its spool in " + this->dir().string() + ": " +
+            sentence(err) +
+            " Until it opens, tasks drop the frames that the Core cannot take during "
+            "an outage. Another Driver uses it. Stop the other Driver, or give each "
+            "Driver its own state directory. Then restart the Driver."
+    );
+}
+
+/// @brief it should tell the user to fix a spool setting that is out of its range.
+TEST(SpoolFailureTest, InvalidConfig) {
+    const auto err = x::errors::Error(spool::INVALID_CONFIG, "cap must be more than 0");
+    EXPECT_EQ(
+        spool_failure("/data/spool", err).description,
+        "The Driver cannot open its spool in /data/spool: cap must be more than 0. "
+        "Until it opens, tasks drop the frames that the Core cannot take during an "
+        "outage. Fix the spool settings of the Driver. Then restart the Driver."
+    );
+}
+
+/// @brief it should tell the user to let the Driver write the spool directory.
+TEST(SpoolFailureTest, OtherErrors) {
+    const auto err = x::errors::Error(spool::BASE_ERROR, "permission denied");
+    EXPECT_EQ(
+        spool_failure("/data/spool", err).description,
+        "The Driver cannot open its spool in /data/spool: permission denied. Until it "
+        "opens, tasks drop the frames that the Core cannot take during an outage. "
+        "Make sure that the Driver can write to /data/spool and that the disk has free "
+        "space. On Linux, run 'sudo synnax-driver install' to update the service. "
+        "Then restart the Driver."
+    );
+}
 }

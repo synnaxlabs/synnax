@@ -128,6 +128,7 @@ class Source final : public driver::pipeline::Base {
     std::shared_ptr<task::Context> ctx;
     const Health health;
     std::vector<std::shared_ptr<Alert>> alerts;
+    std::vector<std::shared_ptr<Alert>> notices;
 
 public:
     Source(
@@ -135,7 +136,8 @@ public:
         synnax::task::Task task,
         const std::shared_ptr<task::Context> &ctx,
         Health health,
-        std::vector<std::shared_ptr<Alert>> alerts
+        std::vector<std::shared_ptr<Alert>> alerts,
+        std::vector<std::shared_ptr<Alert>> notices
     ):
         Base(
             x::breaker::Config{
@@ -152,7 +154,8 @@ public:
         loop(x::loop::Timer(EMISSION_RATE)),
         ctx(ctx),
         health(std::move(health)),
-        alerts(std::move(alerts)) {}
+        alerts(std::move(alerts)),
+        notices(std::move(notices)) {}
 
     /// @brief writes the started status, then starts the heartbeat. The status is in
     /// place when this returns, so a status that the last run left is never kept.
@@ -167,12 +170,15 @@ public:
         auto last_beat = x::telem::TimeStamp::now();
         while (breaker.running()) {
             this->loop.wait(breaker);
-            const auto health = with_clock_skew(
-                with_warning(
-                    with_alerts(this->health, this->alerts),
-                    this->ctx->rack_warning()
+            const auto health = with_alerts(
+                with_clock_skew(
+                    with_warning(
+                        with_alerts(this->health, this->alerts),
+                        this->ctx->rack_warning()
+                    ),
+                    this->ctx->client->connectivity->state()
                 ),
-                this->ctx->client->connectivity->state()
+                this->notices
             );
             synnax::rack::Status status{
                 .name = this->ctx->rack_name(),
@@ -259,9 +265,17 @@ public:
         const synnax::task::Task &task,
         const std::shared_ptr<task::Context> &ctx,
         Health health = {},
-        std::vector<std::shared_ptr<Alert>> alerts = {}
+        std::vector<std::shared_ptr<Alert>> alerts = {},
+        std::vector<std::shared_ptr<Alert>> notices = {}
     ):
-        pipe(rack, task, ctx, std::move(health), std::move(alerts)) {
+        pipe(
+            rack,
+            task,
+            ctx,
+            std::move(health),
+            std::move(alerts),
+            std::move(notices)
+        ) {
         this->pipe.start();
     }
 
@@ -276,7 +290,8 @@ public:
         const std::shared_ptr<task::Context> &ctx,
         const synnax::task::Task &task,
         Health health = {},
-        std::vector<std::shared_ptr<Alert>> alerts = {}
+        std::vector<std::shared_ptr<Alert>> alerts = {},
+        std::vector<std::shared_ptr<Alert>> notices = {}
     ) {
         auto rack_key = task.rack;
         auto [rack, rack_err] = ctx->client->racks.retrieve(rack_key);
@@ -296,7 +311,8 @@ public:
             task,
             ctx,
             std::move(health),
-            std::move(alerts)
+            std::move(alerts),
+            std::move(notices)
         );
     }
 };
@@ -307,12 +323,18 @@ struct Factory final : task::Factory {
     /// @brief the healths that the heartbeat reports over a health that is a success,
     /// the first raised one first.
     const std::vector<std::shared_ptr<Alert>> alerts;
+    /// @brief the healths that the heartbeat reports only when nothing else, the clock
+    /// skew included, makes it report another health.
+    const std::vector<std::shared_ptr<Alert>> notices;
 
     explicit Factory(
         Health health = {},
-        std::vector<std::shared_ptr<Alert>> alerts = {}
+        std::vector<std::shared_ptr<Alert>> alerts = {},
+        std::vector<std::shared_ptr<Alert>> notices = {}
     ):
-        health(std::move(health)), alerts(std::move(alerts)) {}
+        health(std::move(health)),
+        alerts(std::move(alerts)),
+        notices(std::move(notices)) {}
 
     std::pair<std::unique_ptr<task::Task>, bool> configure_task(
         const std::shared_ptr<task::Context> &ctx,
@@ -321,7 +343,10 @@ struct Factory final : task::Factory {
         x::breaker::Breaker &cancel
     ) override {
         if (task.type == TASK_TYPE)
-            return {Task::configure(ctx, task, this->health, this->alerts), true};
+            return {
+                Task::configure(ctx, task, this->health, this->alerts, this->notices),
+                true
+            };
         return {nullptr, false};
     }
 

@@ -104,13 +104,25 @@ status::Health outbox_stuck(
 
 status::Health
 spool_failure(const std::filesystem::path &dir, const x::errors::Error &err) {
+    const auto path = dir.string();
+    std::string fix;
+    if (err.matches(x::fs::LOCKED))
+        fix = "Another Driver uses it. Stop the other Driver, or give each Driver its "
+              "own state directory.";
+    else if (err.matches(spool::INVALID_CONFIG))
+        fix = "Fix the spool settings of the Driver.";
+    else
+        fix = "Make sure that the Driver can write to " + path +
+              " and that the disk has free space. On Linux, run 'sudo synnax-driver "
+              "install' to update the service.";
     return {
         .variant = synnax::status::VARIANT_WARNING,
         .message = SPOOL_FAILURE_MSG,
-        .description = "The Driver cannot open its spool in " + dir.string() + ": " +
+        .description = "The Driver cannot open its spool in " + path + ": " +
                        sentence(err) +
-                       " Until a restart opens it, tasks drop the frames that the Core "
-                       "cannot take during an outage.",
+                       " Until it opens, tasks drop the frames that the Core cannot "
+                       "take during an outage. " +
+                       fix + " Then restart the Driver.",
     };
 }
 
