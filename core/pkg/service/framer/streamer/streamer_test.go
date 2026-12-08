@@ -772,6 +772,8 @@ var _ = Describe("Streamer", Ordered, func() {
 			Expect(
 				res.Frame.Get(ch.Key()).Series[0],
 			).To(MatchSeriesData(writtenFr.Get(ch.Key()).Series[0].Downsample(2)))
+			Expect(res.Frame.Get(ch.Key()).Series[0].AlignmentMultiple).
+				To(Equal(uint32(2)))
 			inlet.Close()
 			Eventually(outlet.Outlet()).Should(BeClosed())
 		})
