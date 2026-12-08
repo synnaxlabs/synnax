@@ -4,7 +4,7 @@
     {
       "sequence_name": "Driver_Outage",
       "sequence_order": "sequential",
-      "tests": [{ "case": "driver/outage_data" }]
+      "tests": [{ "case": "driver/outage_data" }, { "case": "driver/outage_control" }]
     }
   ]
 }
