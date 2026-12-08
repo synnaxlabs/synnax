@@ -184,7 +184,7 @@ var _ = Describe("DeviceMigration", func() {
 			Exec(ctx, db)).To(Succeed())
 		f, ok := c.Variant.(certificate.FileCertificate)
 		Expect(ok).To(BeTrue())
-		Expect(f.CertificatePath).To(Equal(path))
+		Expect(f.Path).To(Equal(path))
 		Expect(f.Rack).To(Equal(rackKey))
 	})
 
