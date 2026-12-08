@@ -601,41 +601,6 @@ class _Base:
         base_url: URL,
         max_message_size: int = _DEFAULT_MAX_SIZE,
         ssl_context: ssl.SSLContext | None = None,
-        keep_alive: KeepAlive,
-        **kwargs: Any,
-    ) -> None:
-        self._keep_alive = keep_alive
-        self._encoder = encoder
-        self._registry = registry
-        self._ssl_context = ssl_context
-        self._endpoint = base_url.replace(
-            protocol="ws" if ssl_context is None else "wss"
-        )
-        self._max_message_size = max_message_size
-        self._proxy = resolve(base_url, secure=ssl_context is not None)
-        self._kwargs = kwargs
-
-    def additional_headers(self, others: MutableMapping[str, str]) -> dict[str, str]:
-        return {"Content-Type": self._encoder.content_type(), **others}
-
-    def _url(self, target: str) -> str:
-        return self._endpoint.child(target).stringify() + self._keep_alive.query()
-
-    def _liveness(self, target: str) -> Liveness:
-        return Liveness(self._keep_alive, self._endpoint.child(target).stringify())
-
-
-class AsyncWebsocketClient(_Base, AsyncMiddlewareCollector, AsyncStreamClient):
-    """An implementation of AsyncStreamClient that is backed by a WebSocket"""
-
-    def __init__(
-        self,
-        *,
-        encoder: Codec,
-        registry: Registry,
-        base_url: URL,
-        max_message_size: int = _DEFAULT_MAX_SIZE,
-        ssl_context: ssl.SSLContext | None = None,
         keep_alive: KeepAlive = _NO_KEEP_ALIVE,
         **kwargs: Any,
     ) -> None:
@@ -654,17 +619,42 @@ class AsyncWebsocketClient(_Base, AsyncMiddlewareCollector, AsyncStreamClient):
         The client connects through the proxy that freighter.proxy.resolve picks for
         base_url.
         """
-        AsyncMiddlewareCollector.__init__(self)
-        _Base.__init__(
-            self,
-            encoder=encoder,
-            registry=registry,
-            base_url=base_url,
-            max_message_size=max_message_size,
-            ssl_context=ssl_context,
-            keep_alive=keep_alive,
-            **kwargs,
+        # Runs the init of the middleware collector that the subclass mixes in.
+        super().__init__()
+        self._keep_alive = keep_alive
+        self._encoder = encoder
+        self._registry = registry
+        self._ssl_context = ssl_context
+        self._endpoint = base_url.replace(
+            protocol="ws" if ssl_context is None else "wss"
         )
+        self._max_message_size = max_message_size
+        self._proxy = resolve(base_url, secure=ssl_context is not None)
+        self._kwargs = kwargs
+
+    def _with_encoder(self, encoder: Codec) -> Self:
+        return type(self)(
+            encoder=encoder,
+            registry=self._registry,
+            base_url=self._endpoint,
+            max_message_size=self._max_message_size,
+            ssl_context=self._ssl_context,
+            keep_alive=self._keep_alive,
+            **self._kwargs,
+        )
+
+    def additional_headers(self, others: MutableMapping[str, str]) -> dict[str, str]:
+        return {"Content-Type": self._encoder.content_type(), **others}
+
+    def _url(self, target: str) -> str:
+        return self._endpoint.child(target).stringify() + self._keep_alive.query()
+
+    def _liveness(self, target: str) -> Liveness:
+        return Liveness(self._keep_alive, self._endpoint.child(target).stringify())
+
+
+class AsyncWebsocketClient(_Base, AsyncMiddlewareCollector, AsyncStreamClient):
+    """An implementation of AsyncStreamClient that is backed by a WebSocket"""
 
     @override
     async def stream(
@@ -714,60 +704,12 @@ class AsyncWebsocketClient(_Base, AsyncMiddlewareCollector, AsyncStreamClient):
         :param codec: The codec to use for the new client
         :returns: A new AsyncWebsocketClient with the specified codec
         """
-        client = AsyncWebsocketClient(
-            encoder=codec,
-            registry=self._registry,
-            base_url=self._endpoint,
-            max_message_size=self._max_message_size,
-            ssl_context=self._ssl_context,
-            keep_alive=self._keep_alive,
-            **self._kwargs,
-        )
-        # Copy middleware
-        for middleware in self._middleware:
-            client.use(middleware)
+        client = self._with_encoder(codec)
+        client.use(*self._middleware)
         return client
 
 
 class WebsocketClient(_Base, MiddlewareCollector, StreamClient):
-    def __init__(
-        self,
-        *,
-        encoder: Codec,
-        registry: Registry,
-        base_url: URL,
-        max_message_size: int = _DEFAULT_MAX_SIZE,
-        ssl_context: ssl.SSLContext | None = None,
-        keep_alive: KeepAlive = _NO_KEEP_ALIVE,
-        **kwargs: Any,
-    ) -> None:
-        """
-        :param encoder: The encoder to use for this client.
-        :param registry: Decodes the errors that the server sends.
-        :param base_url: A base url to use as a prefix for all requests.
-        :param max_message_size: The maximum size of a message to receive.
-        :param ssl_context: The TLS context that verifies the server. The client uses
-            TLS when set and a plain connection when None.
-        :param keep_alive: Detects a stream that stalls. Defaults to no keep-alives. A
-            stream to a server that sends keep-alives ignores the ping timeout in
-            kwargs.
-        :param kwargs: Options for the websockets connect function.
-
-        The client connects through the proxy that freighter.proxy.resolve picks for
-        base_url.
-        """
-        MiddlewareCollector.__init__(self)
-        _Base.__init__(
-            self,
-            encoder=encoder,
-            registry=registry,
-            base_url=base_url,
-            max_message_size=max_message_size,
-            ssl_context=ssl_context,
-            keep_alive=keep_alive,
-            **kwargs,
-        )
-
     @override
     def stream(
         self,
@@ -816,16 +758,6 @@ class WebsocketClient(_Base, MiddlewareCollector, StreamClient):
         :param codec: The codec to use for the new client
         :returns: A new WebsocketClient with the specified codec
         """
-        client = WebsocketClient(
-            encoder=codec,
-            registry=self._registry,
-            base_url=self._endpoint,
-            max_message_size=self._max_message_size,
-            ssl_context=self._ssl_context,
-            keep_alive=self._keep_alive,
-            **self._kwargs,
-        )
-        # Copy middleware
-        for middleware in self._middleware:
-            client.use(middleware)
+        client = self._with_encoder(codec)
+        client.use(*self._middleware)
         return client
