@@ -138,8 +138,8 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 	)
 
 	It(
-		"Should take a new number for a session whose gap since the last stamp holds the "+
-			"claim of another writer",
+		"Should take a new number for a session whose gap since the last stamp holds "+
+			"the claim of another writer",
 		func(ctx SpecContext) {
 			a := bounded(ctx, second(10))
 			write(ctx, a, second(10), second(11), second(12))
@@ -159,8 +159,8 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 	)
 
 	It(
-		"Should go on with no stretch that a writer kept at a close after another writer "+
-			"stored later stamps",
+		"Should go on with no stretch that a writer kept at a close after another "+
+			"writer stored later stamps",
 		func(ctx SpecContext) {
 			a := bounded(ctx, second(10))
 			write(ctx, a, second(10), second(11), second(12))
@@ -192,6 +192,19 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("inside its stored data")),
 		))
+	})
+
+	It("Should take new numbers for the first two one-stamp sessions after a break, "+
+		"and go on with the stretch of the second", func(ctx SpecContext) {
+		session(ctx, second(10), second(11), second(12))
+		for _, at := range []telem.TimeStamp{100, 110, 120, 130} {
+			session(ctx, second(at))
+		}
+		of := alignments(ctx)
+		expectNew(of, second(12), second(100))
+		expectNew(of, second(100), second(110))
+		Expect(of[second(120)]).To(Equal(of[second(110)].AddSamples(1)))
+		Expect(of[second(130)]).To(Equal(of[second(110)].AddSamples(2)))
 	})
 
 	It("Should take a new number for the first session after a restart", func(

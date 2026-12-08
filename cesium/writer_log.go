@@ -441,6 +441,11 @@ func (w *logWriter) stretch(
 		}
 		if kept.Number != 0 {
 			w.last, w.step, w.known = kept.Last, kept.Step, true
+			if !continues && kept.Step != 0 {
+				// A gap that the step of the stretch judged a break never becomes a
+				// step.
+				w.step, w.known = 0, false
+			}
 		}
 		if continues && uint64(kept.Next)+uint64(n) <= math.MaxUint32 {
 			w.number, w.next, w.since = kept.Number, kept.Next, kept.Last+1
