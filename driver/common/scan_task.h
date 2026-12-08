@@ -561,7 +561,7 @@ class ScanTask final : public task::Task, public pipeline::Base {
 
     /// @brief Signal thread run loop - processes device set/delete events.
     void signal_thread_run() {
-        x::thread::set_name((this->task.name + ":sig").c_str());
+        x::thread::set_name(x::thread::suffixed_name(this->task.name, ":sig"));
         const auto rack_key = this->task.rack;
         const auto make = this->scanner->config().make.value_or("");
 
