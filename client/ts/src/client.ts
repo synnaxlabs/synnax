@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Middleware, trustCA } from "@synnaxlabs/freighter";
+import { defaultConnector, type Middleware, trustCA } from "@synnaxlabs/freighter";
 import {
   breaker,
   type CrudeTimeSpan,
@@ -433,7 +433,7 @@ export default class Synnax extends framer.Client {
       throw new Error(
         "Deno cannot use caCert. Leave it out and start Deno with --cert <file>.",
       );
-    const connector = caCert == null ? undefined : trustCA(caCert);
+    const connector = caCert == null ? defaultConnector() : trustCA(caCert);
     const transport = new Transport({
       url: address,
       retry,

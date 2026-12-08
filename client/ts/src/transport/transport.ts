@@ -9,6 +9,7 @@
 
 import {
   type Connector,
+  defaultConnector,
   type FileTransport,
   HTTPClient,
   type KeepAlive,
@@ -61,7 +62,7 @@ export class Transport {
     retry = {},
     secure,
     onRetry,
-    connector,
+    connector = defaultConnector(),
     streamOpenTimeout,
     streamKeepAlive,
   }: TransportConfig) {
