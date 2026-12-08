@@ -1655,6 +1655,26 @@ TEST(BoolChannelTest, NormalizesNonzeroWriteToOne) {
     EXPECT_EQ(f.read_bool(4), 1);
 }
 
+const std::string_view STR_CHANNEL_WAT = R"wat(
+(module
+  (import "channels" "write_str" (func $write_str (param i32 i32)))
+  (func (export "write_str") (param i32 i32)
+    (call $write_str (local.get 0) (local.get 1)))
+)
+)wat";
+
+/// @brief it should write an empty string, which the program passes as handle 0.
+TEST(StrChannelTest, WritesAnEmptyString) {
+    WasmFixture f(std::string(STR_CHANNEL_WAT), {{4, ::x::telem::STRING_T, 0}});
+    (void) f.get("write_str")
+        .call(f.store, {wasmtime::Val(int32_t{4}), wasmtime::Val(int32_t{0})})
+        .unwrap();
+    ::x::telem::Frame frame(1);
+    f.state->flush_into(frame, FLUSH_NOW);
+    ASSERT_EQ(frame.size(), 1);
+    EXPECT_EQ(frame.at<std::string>(4, 0), "");
+}
+
 ::x::telem::Series aligned_at(::x::telem::Series s, const uint64_t a) {
     s.alignment = ::x::telem::Alignment(a);
     return s;
