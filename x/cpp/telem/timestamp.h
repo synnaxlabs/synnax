@@ -121,10 +121,8 @@ public:
     /// @brief returns a timestamp with value 0 (Unix epoch).
     static TimeStamp zero() { return TimeStamp(0); }
 
+    /// @brief returns the current time of the system clock.
     TimeStamp static now() {
-        // note that on some machines, hig-res clock refs system_clock and on others
-        // it references steady_clock. This could create a problem so we should
-        // probably use system_clock.
         return TimeStamp(
             std::chrono::duration_cast<std::chrono::nanoseconds>(
                 std::chrono::system_clock::now().time_since_epoch()
