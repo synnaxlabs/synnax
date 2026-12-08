@@ -469,9 +469,10 @@ var _ = Describe("Pointer log breaker", func() {
 					Clock:    idx,
 					Start:    (second + 1) * telem.SecondTS,
 				}))
-				// Four entries of about 15 MB pass three quarters of log 1.
-				for range 5 {
-					commits(w, 9_000)
+				// Two rounds of 4,500 commits hold about 14 MB of records, more than an
+				// 8 MiB log. A full sweep writes five rounds of 9,000.
+				for range Sweep(2, 5) {
+					commits(w, Sweep(4_500, 9_000))
 					Expect(w.Sync()).To(Succeed())
 				}
 				Expect(w.Close()).To(Succeed())
@@ -530,8 +531,8 @@ var _ = Describe("Pointer log breaker", func() {
 					Clock:    idx,
 					Start:    (second + 1) * telem.SecondTS,
 				}))
-				for range 5 {
-					Expect(commits(w, 9_000)).To(Succeed())
+				for range Sweep(2, 5) {
+					Expect(commits(w, Sweep(4_500, 9_000))).To(Succeed())
 				}
 				Expect(w.Close()).To(Succeed())
 				closeDB()

@@ -139,7 +139,7 @@ var _ = Describe("Delete crash check, intents", func() {
 	It("Should open and delete again after a crash in a Delete of a channel with no "+
 		"data", func(ctx SpecContext) {
 		var failures []string
-		for runKey := range uint64(48) {
+		for runKey := range uint64(Sweep(12, 48)) {
 			disk := MustSucceed(fault.New(fault.Config{}))
 			db := MustSucceed(cesium.Open(ctx, "", cesium.WithFS(disk)))
 			idx, empty := cesium.ChannelKey(1), cesium.ChannelKey(2)
@@ -205,7 +205,7 @@ var _ = Describe("Delete crash check, intents", func() {
 		ctx SpecContext,
 	) {
 		var failures []string
-		for runKey := range uint64(48) {
+		for runKey := range uint64(Sweep(12, 48)) {
 			disk := MustSucceed(fault.New(fault.Config{}))
 			armed := &atomic.Bool{}
 			wrapped, images := crashImages(disk, armed, fault.CrashConfig{
