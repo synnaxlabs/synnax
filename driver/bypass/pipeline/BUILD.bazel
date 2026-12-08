@@ -84,6 +84,7 @@ cc_test(
 cc_binary(
     name = "e2e_bench",
     srcs = ["e2e_bench.cpp"],
+    tags = ["requires-core"],
     deps = [
         ":pipeline",
         "//client/cpp:synnax",

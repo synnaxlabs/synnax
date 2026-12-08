@@ -53,8 +53,7 @@ public:
     /// @returns the Core error that stopped delivery, if any.
     [[nodiscard]] x::errors::Error write(const x::telem::Frame &fr) override {
         this->states->route(fr, this->cfg.subject, this->publish);
-        auto copy = fr.shallow_copy();
-        return this->forwarder->write(copy);
+        return this->forwarder->write(fr);
     }
 
     /// @brief publishes fr to the bus and moves it into the queue for the Core.
@@ -68,8 +67,7 @@ public:
 
     /// @brief the bus already has the frame, so it goes to the Core only.
     [[nodiscard]] x::errors::Error rewrite(const x::telem::Frame &fr) override {
-        auto copy = fr.shallow_copy();
-        return this->forwarder->write(copy);
+        return this->forwarder->write(fr);
     }
 
     void interrupt() override { this->forwarder->interrupt(); }

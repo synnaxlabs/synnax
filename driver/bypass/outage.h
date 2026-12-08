@@ -152,14 +152,19 @@ public:
     /// @brief marks stranded bytes as held by a live queue again.
     void unstrand(const size_t bytes) { this->stranded.fetch_sub(bytes); }
 
-    /// @brief gives back bytes that reserve took, and wakes the callers of wait.
+    /// @brief gives back bytes that reserve took. Wakes the callers of wait once the
+    /// bytes that are not stranded drop to three quarters of the size, so a full budget
+    /// wakes a waiter once per quarter that drains, not once per release.
     void release(const size_t bytes) {
-        this->held.fetch_sub(bytes);
-        if (this->waiters.load() > 0) this->wake();
+        const auto current = this->held.fetch_sub(bytes) - bytes;
+        if (this->waiters.load() == 0) return;
+        const auto strand = this->stranded.load();
+        const auto live = current > strand ? current - strand : 0;
+        if (live <= this->cap - this->cap / 4) this->wake();
     }
 
-    /// @brief blocks until done returns true. It checks done again after each release
-    /// and each wake.
+    /// @brief blocks until done returns true. It checks done again after each wake,
+    /// and after each release that drains the budget to three quarters of its size.
     template<typename Done>
     void wait(Done done) {
         std::unique_lock lock(this->mu);
