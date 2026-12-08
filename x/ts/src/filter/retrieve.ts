@@ -9,33 +9,6 @@
 
 import { z } from "zod";
 
-import { zod } from "@/zod";
-
-/**
- * @returns the schema of a Where: the given lines beside and, or, and not, which read
- * self. It rejects unknown keys, so a stale line fails instead of selecting every
- * record.
- */
-export const whereZ = <S extends z.core.$ZodShape, W>(
-  lines: S,
-  self: () => z.ZodType<W>,
-) =>
-  z.strictObject({
-    /** and matches when every child matches. */
-    get and() {
-      return zod.nullToUndefined(self().array());
-    },
-    /** or matches when any child matches. */
-    get or() {
-      return zod.nullToUndefined(self().array());
-    },
-    /** not matches when the child does not match. */
-    get not() {
-      return self().optional();
-    },
-    ...lines,
-  });
-
 /** @returns the schema of an order that sorts by one of the given fields. */
 export const orderZ = <F extends z.ZodType>(field: F) =>
   z.object({
@@ -51,7 +24,7 @@ export const orderZ = <F extends z.ZodType>(field: F) =>
  * @returns the schema of a retrieve request: an optional where, the given options, and
  * an optional limit. It rejects unknown keys.
  */
-export const requestZ = <W extends z.ZodType, S extends z.core.$ZodShape>(
+export const retrieveRequestZ = <W extends z.ZodType, S extends z.core.$ZodShape>(
   where: W,
   options: S,
 ) =>
@@ -67,7 +40,7 @@ export const requestZ = <W extends z.ZodType, S extends z.core.$ZodShape>(
  * @returns the schema of a retrieve response: the given records, and the number of the
  * last commit that the retrieve reads.
  */
-export const responseZ = <S extends z.core.$ZodShape>(records: S) =>
+export const retrieveResponseZ = <S extends z.core.$ZodShape>(records: S) =>
   z.object({
     ...records,
     /**

@@ -48,6 +48,11 @@ const long: filter.Lines<Thing, Where, "long"> = {
 
 const unchecked: filter.Lines<Thing, Where, "long"> = { long: null };
 
+const whereZ: z.ZodType<Where> = filter.whereZ(
+  { key: filter.setZ(z.string()).optional() },
+  () => whereZ,
+);
+
 describe("where", () => {
   describe("createMatcher", () => {
     it("should match every record with an absent where", () => {
@@ -180,6 +185,22 @@ describe("where", () => {
       expect(() =>
         orderer.compareCursors({ key: "a" }, { key: "b" }, { field: "span_start" }),
       ).toThrow("a cursor has no span_start");
+    });
+  });
+
+  describe("whereZ", () => {
+    it("should read lines at any depth", () => {
+      expect(whereZ.parse({ not: { or: [{ key: { eq: "a" } }] } })).toEqual({
+        not: { or: [{ key: { eq: "a" } }] },
+      });
+    });
+
+    it("should read a null and or or as absent", () => {
+      expect(whereZ.parse({ and: null, or: null })).toEqual({});
+    });
+
+    it("should reject an unknown line", () => {
+      expect(() => whereZ.parse({ height: { eq: "a" } })).toThrow();
     });
   });
 

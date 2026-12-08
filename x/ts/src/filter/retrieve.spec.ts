@@ -24,23 +24,7 @@ const whereZ: z.ZodType<Where> = filter.whereZ(
   () => whereZ,
 );
 
-describe("request", () => {
-  describe("whereZ", () => {
-    it("should read lines at any depth", () => {
-      expect(whereZ.parse({ not: { or: [{ key: { eq: "a" } }] } })).toEqual({
-        not: { or: [{ key: { eq: "a" } }] },
-      });
-    });
-
-    it("should read a null and or or as absent", () => {
-      expect(whereZ.parse({ and: null, or: null })).toEqual({});
-    });
-
-    it("should reject an unknown line", () => {
-      expect(() => whereZ.parse({ name: { eq: "a" } })).toThrow();
-    });
-  });
-
+describe("retrieve", () => {
   describe("orderZ", () => {
     const orderZ = filter.orderZ(z.enum(["name", "age"]));
 
@@ -56,8 +40,10 @@ describe("request", () => {
     });
   });
 
-  describe("requestZ", () => {
-    const requestZ = filter.requestZ(whereZ, { searchTerm: z.string().optional() });
+  describe("retrieveRequestZ", () => {
+    const requestZ = filter.retrieveRequestZ(whereZ, {
+      searchTerm: z.string().optional(),
+    });
 
     it("should read a where, the options, and a limit", () => {
       expect(
@@ -78,8 +64,8 @@ describe("request", () => {
     });
   });
 
-  describe("responseZ", () => {
-    const responseZ = filter.responseZ({
+  describe("retrieveResponseZ", () => {
+    const responseZ = filter.retrieveResponseZ({
       things: z
         .string()
         .array()

@@ -9,6 +9,8 @@
 
 import { z } from "zod";
 
+import { zod } from "@/zod";
+
 /** Tree is the part of a Where that nests other Wheres. */
 export interface Tree<W> {
   and?: W[];
@@ -104,6 +106,31 @@ export const createMatcher = <
   };
   return { matches, serverComputed };
 };
+
+/**
+ * @returns the schema of a Where: the given lines beside and, or, and not, which read
+ * self. It rejects unknown keys, so a stale line fails instead of selecting every
+ * record.
+ */
+export const whereZ = <S extends z.core.$ZodShape, W>(
+  lines: S,
+  self: () => z.ZodType<W>,
+) =>
+  z.strictObject({
+    /** and matches when every child matches. */
+    get and() {
+      return zod.nullToUndefined(self().array());
+    },
+    /** or matches when any child matches. */
+    get or() {
+      return zod.nullToUndefined(self().array());
+    },
+    /** not matches when the child does not match. */
+    get not() {
+      return self().optional();
+    },
+    ...lines,
+  });
 
 /**
  * @returns the schema that reads a WhereInput: the given inputs beside and, or, and

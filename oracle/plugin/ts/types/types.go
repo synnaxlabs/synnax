@@ -818,7 +818,7 @@ func (p *Plugin) processStruct(
 	if sd.CoalesceTypeParams {
 		computeCoalescedTypes(&sd)
 	}
-	applyShared(&sd, entry, table)
+	applyShared(&sd, entry, table, data.GenerateTypes)
 	if sd.Shared != "" {
 		addXImport(data, xImport{name: "filter", submodule: "filter"})
 		data.sharedWhere = data.sharedWhere || sd.Shared == sharedWhere
@@ -4267,7 +4267,7 @@ export const {{ camelCase .TSName }}Z: z.ZodType<{{ .TSName }}> = z.{{ if .Stric
 {{- else }}
 {{- if eq .Shared "orderZ" }}
 export const {{ camelCase .TSName }}Z = /* @__PURE__ */ filter.orderZ({{ .SharedArg }});
-{{- else if and .Shared (ne .Shared "whereZ") }}
+{{- else if .Shared }}
 export const {{ camelCase .TSName }}Z = /* @__PURE__ */ filter.{{ .Shared }}({{ with .SharedArg }}{{ . }}, {{ end }}{
 {{- range .SharedFields }}
 {{- if .Doc }}

@@ -31,20 +31,23 @@ const (
 const (
 	sharedWhere    = "whereZ"
 	sharedOrder    = "orderZ"
-	sharedRequest  = "requestZ"
-	sharedResponse = "responseZ"
+	sharedRequest  = "retrieveRequestZ"
+	sharedResponse = "retrieveResponseZ"
 )
 
 // applyShared sets sd to build its schema with a shared helper when entry is a type
 // that a filter derives, and its fields hold the schema that the helper builds.
-// SharedFields are the fields that sd passes to the helper.
-func applyShared(sd *structData, entry resolution.Type, table *resolution.Table) {
+// SharedFields are the fields that sd passes to the helper. A Where calls its helper
+// only when typed, since the helper reads the Where type that the file declares.
+func applyShared(
+	sd *structData, entry resolution.Type, table *resolution.Table, typed bool,
+) {
 	if sd.IsGeneric || sd.HasExtends || sd.Refines != "" || len(sd.Fields) == 0 {
 		return
 	}
 	switch {
 	case entry.Filter != nil:
-		if holdsTree(sd) {
+		if typed && holdsTree(sd) {
 			sd.Shared, sd.SharedFields = sharedWhere, sd.Fields[3:]
 		}
 	case derivedOrder(entry, table):
@@ -72,11 +75,11 @@ func applyShared(sd *structData, entry resolution.Type, table *resolution.Table)
 }
 
 // holdsTree reports whether the first fields of sd are the and, or, and not of a
-// recursive, strict Where, as the shared helper builds them.
+// recursive Where, as the shared helper builds them.
 func holdsTree(sd *structData) bool {
 	schema := casing.CamelAcronym(sd.TSName) + "Z"
 	self := "zod.nullToUndefined(" + schema + ".array())"
-	return len(sd.Fields) >= 3 && sd.IsRecursive && sd.Strict &&
+	return len(sd.Fields) >= 3 && sd.IsRecursive &&
 		sd.Fields[0].TSName == "and" && sd.Fields[0].ZodType == self &&
 		sd.Fields[1].TSName == "or" && sd.Fields[1].ZodType == self &&
 		sd.Fields[2].TSName == "not" && sd.Fields[2].ZodType == schema+".optional()"

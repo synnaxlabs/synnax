@@ -10,6 +10,6 @@
 export * from "@/filter/describe";
 export * from "@/filter/input";
 export * from "@/filter/match";
-export * from "@/filter/request";
+export * from "@/filter/retrieve";
 export * from "@/filter/types.gen";
 export * from "@/filter/where";
