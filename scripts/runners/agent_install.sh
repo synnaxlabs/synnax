@@ -124,7 +124,10 @@ ExecStart=/usr/local/sbin/zram-swap
 WantedBy=multi-user.target
 EOF
     systemctl daemon-reload
-    systemctl enable --now zram-swap.service
+    if ! systemctl enable --now zram-swap.service; then
+        journalctl --unit zram-swap.service --boot --no-pager --lines 20
+        exit 1
+    fi
 fi
 mv "$staging"/* "$dir/"
 # agent_boot.py then downloads every agent file at the deployed commit.
