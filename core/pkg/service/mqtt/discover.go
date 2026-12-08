@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/net/proxy"
@@ -254,7 +255,7 @@ func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 		res heard
 		by  = make(map[string]*heardTopic)
 		// changed holds the topics that a message changed since the last check.
-		changed = make(map[*heardTopic]struct{})
+		changed = make(set.Set[*heardTopic])
 		// encoded holds the answer of each topic as of the last check.
 		encoded = make(map[*heardTopic]jsontext.Value)
 	)
@@ -321,7 +322,7 @@ func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 			if t.Format != payload.FormatBinary {
 				t.Payload = driver.CutText(p, browsePayloadLimit)
 			}
-			changed[t] = struct{}{}
+			changed.Add(t)
 			return false
 		},
 		full,
@@ -595,8 +596,12 @@ func (s *scanner) listen(
 			if full == nil || time.Since(subscribed) < earliest {
 				continue
 			}
-			if done, err := full(); err != nil || done {
-				return time.Since(start), err
+			done, err := full()
+			if err != nil {
+				return 0, err
+			}
+			if done {
+				return time.Since(start), nil
 			}
 		}
 	}
