@@ -16,10 +16,20 @@ from logins import LIFETIME, MAX_HOLDERS, PREFIX, Login, Logins
 
 NOW = 1_800_000_000
 YEAR = 365 * 24 * 3600
+NAME = f"{PREFIX}claude-1"
 
 
 def logins(secrets: Secrets) -> Logins:
     return Logins(secrets=secrets, role="AROAROLE")
+
+
+def stored() -> tuple[Secrets, Logins, Login]:
+    """Returns the secrets that hold login claude-1, the logins that read them, and the
+    login."""
+    secrets = Secrets()
+    secrets.tags[NAME] = {"agent": "claude", "expires": str(NOW)}
+    logs = logins(secrets)
+    return secrets, logs, logs.read()["claude-1"]
 
 
 def login(**fields: Any) -> Login:
@@ -107,42 +117,27 @@ class TestLogins:
         assert logins(Secrets()).holder("i-1") == "AROAROLE:i-1"
 
     def test_should_write_and_clear_the_holders(self) -> None:
-        secrets = Secrets()
-        name = f"{PREFIX}claude-1"
-        secrets.tags[name] = {"agent": "claude", "expires": str(NOW)}
-        logs = logins(secrets)
-        found = logs.read()["claude-1"]
+        secrets, logs, found = stored()
         logs.hold(found, holders=["AROAROLE:i-1", "AROAROLE:i-2"])
-        assert secrets.tags[name]["holders"] == "AROAROLE:i-1 AROAROLE:i-2"
+        assert secrets.tags[NAME]["holders"] == "AROAROLE:i-1 AROAROLE:i-2"
         logs.hold(found, holders=[])
-        assert "holders" not in secrets.tags[name]
+        assert "holders" not in secrets.tags[NAME]
         assert found.holders == []
 
     def test_should_record_a_usage_limit(self) -> None:
-        secrets = Secrets()
-        name = f"{PREFIX}claude-1"
-        secrets.tags[name] = {"agent": "claude", "expires": str(NOW)}
-        logs = logins(secrets)
-        found = logs.read()["claude-1"]
+        secrets, logs, found = stored()
         logs.limit(found, until=NOW + 60)
-        assert secrets.tags[name]["limited-until"] == str(NOW + 60)
+        assert secrets.tags[NAME]["limited-until"] == str(NOW + 60)
         assert found.limited_until == NOW + 60
 
     def test_should_record_a_rejected_token(self) -> None:
-        secrets = Secrets()
-        name = f"{PREFIX}claude-1"
-        secrets.tags[name] = {"agent": "claude", "expires": str(NOW)}
-        logs = logins(secrets)
-        found = logs.read()["claude-1"]
+        secrets, logs, found = stored()
         logs.reject(found, at=NOW - 60)
-        assert secrets.tags[name]["broken"] == str(NOW - 60)
+        assert secrets.tags[NAME]["broken"] == str(NOW - 60)
         assert found.broken
 
     def test_should_keep_the_login_when_a_write_fails(self) -> None:
-        secrets = Secrets()
-        secrets.tags[f"{PREFIX}claude-1"] = {"agent": "claude", "expires": str(NOW)}
-        logs = logins(secrets)
-        found = logs.read()["claude-1"]
+        secrets, logs, found = stored()
         secrets.failing = True
         with pytest.raises(PermissionError):
             logs.hold(found, holders=["AROAROLE:i-1"])
