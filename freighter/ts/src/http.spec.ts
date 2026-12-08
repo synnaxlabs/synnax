@@ -15,6 +15,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 
 import {
+  type Connector,
+  defaultConnector,
   type FetchResponse,
   HTTPClient,
   NoTLS,
@@ -344,6 +346,7 @@ describe("http", () => {
     const serve = async (
       handler: RequestListener,
       timeout: CrudeTimeSpan = TimeSpan.milliseconds(50),
+      connector?: Connector,
     ): Promise<HTTPClient> => {
       server = createServer(handler);
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -352,7 +355,16 @@ describe("http", () => {
         endpoint: new url.URL({ host: "127.0.0.1", port }),
         codec: new binary.JSONCodec(),
         timeout,
+        connector,
       });
+    };
+
+    // A connector loads undici and builds its TLS context at its first connection. The
+    // spec loads it first, so the timeout covers only the request.
+    const warm = async (connector: Connector): Promise<void> => {
+      const { port } = server.address() as AddressInfo;
+      const init = { method: "POST", body: new Uint8Array(), headers: {} };
+      await connector.fetch(`http://127.0.0.1:${port}/warm`, init);
     };
 
     afterEach(async () => {
@@ -369,9 +381,16 @@ describe("http", () => {
 
     test("throws a timeout that the breaker does not retry", async () => {
       let requests = 0;
-      const c = await serve(() => {
-        requests++;
-      });
+      const connector = defaultConnector();
+      const c = await serve(
+        (req, res) => {
+          if (req.url === "/warm") res.end();
+          else requests++;
+        },
+        TimeSpan.milliseconds(50),
+        connector,
+      );
+      await warm(connector);
       const unary = unaryWithBreaker(c, {
         maxRetries: 2,
         baseInterval: TimeSpan.milliseconds(1),
