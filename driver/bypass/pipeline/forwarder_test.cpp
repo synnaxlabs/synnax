@@ -1657,6 +1657,81 @@ TEST_F(ForwarderSpoolTest, StartsAnOutageReplayAtItsFirstFrame) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
+/// @brief it should keep the rest of an outage replay that a Core error stops ahead of
+/// newer frames, and send it first through the next writer.
+TEST_F(ForwarderSpoolTest, KeepsTheRestOfAStoppedOutageReplayFirst) {
+    this->spool = nullptr;
+    this->spool = ASSERT_NIL_P(
+        spool::Spool::open({.dir = this->dir, .segment_bytes = 1})
+    );
+    const auto server = std::make_shared<GatedFactory>();
+    server->lose();
+    auto closes = std::make_shared<std::atomic<int>>(0);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.forward_interval = x::telem::TimeSpan(0),
+         .on_close = [closes] { ++*closes; },
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    for (int i = 0; i < 4; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    ASSERT_EVENTUALLY_GE(closes->load(), 1);
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_GE(closes->load(), 2);
+    server->restore();
+    server->allow(2);
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(server->written.load(), 2);
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 3);
+    server->lose();
+    ASSERT_EVENTUALLY_GE(closes->load(), 3);
+    for (int i = 4; i < 6; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    server->restore();
+    server->allow(1000);
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(server->written.load(), 6);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->written_values(), (std::vector<float>{0, 1, 2, 3, 4, 5}));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should give the held segments of an outage to the drainer in order when
+/// it stops during a backoff.
+TEST_F(ForwarderSpoolTest, GivesAnOutageToTheDrainerInOrderOnAStop) {
+    this->spool = nullptr;
+    this->spool = ASSERT_NIL_P(
+        spool::Spool::open({.dir = this->dir, .segment_bytes = 1})
+    );
+    const auto server = std::make_shared<GatedFactory>();
+    server->lose();
+    auto closes = std::make_shared<std::atomic<int>>(0);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.drain_timeout = SHORT_DRAIN,
+         .forward_interval = x::telem::TimeSpan(0),
+         .on_close = [closes] { ++*closes; },
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    for (int i = 0; i < 2; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    ASSERT_EVENTUALLY_GE(closes->load(), 1);
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_GE(closes->load(), 2);
+    for (int i = 2; i < 4; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(this->spooled(), (std::vector<float>{0, 1, 2, 3}));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
 /// @brief it should drop and count the frames that it cannot spool.
 TEST_F(ForwarderSpoolTest, CountsFramesItCannotSpool) {
     const auto server = factory({freighter::UNREACHABLE});
