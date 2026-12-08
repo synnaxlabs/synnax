@@ -633,15 +633,6 @@ jobs:
           go test "${flags[@]}" -timeout=30m "${suites[@]}"
         working-directory: ${{ inputs.directory }}
 
-      # go test -cover adds a sync/atomic import to each package it names, so its build
-      # of a package differs from the one Ginkgo makes when a suite imports that
-      # package. A plain build makes the Ginkgo one, so a Ginkgo run that restores this
-      # cache compiles only the test mains.
-      - name: Build the packages that the Ginkgo suites import
-        if: inputs.cached && github.ref == 'refs/heads/main'
-        run: go build ${{ runner.os != 'macOS' && '-race' || '' }} ./...
-        working-directory: ${{ inputs.directory }}
-
       # A run that restores a go test cache takes the suites of that cache's shard.
       # Other runs restore the cache that only shard 1 saves, so each shard takes every
       # nth suite in path order, and shard 1 builds most of the packages the others
