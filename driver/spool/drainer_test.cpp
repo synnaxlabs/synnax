@@ -11,6 +11,8 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <future>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -63,11 +65,9 @@ protected:
     /// @brief writes a closed segment with one frame at each of the times.
     void write_segment(
         const std::vector<x::telem::TimeStamp> &times,
-        const x::uuid::UUID &cluster
+        const Header &header
     ) const {
-        const auto writer = ASSERT_NIL_P(
-            this->spool->open_writer(this->header(cluster))
-        );
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
         for (const auto &t: times) {
             x::telem::Frame fr;
             fr.emplace(this->index.key, x::telem::Series(t));
@@ -77,18 +77,64 @@ protected:
         ASSERT_NIL(writer->close());
     }
 
+    void write_segment(
+        const std::vector<x::telem::TimeStamp> &times,
+        const x::uuid::UUID &cluster
+    ) const {
+        this->write_segment(times, this->header(cluster));
+    }
+
     void write_segment(const std::vector<x::telem::TimeStamp> &times) const {
         this->write_segment(times, this->cluster);
     }
 
-    [[nodiscard]] std::unique_ptr<Drainer> drainer() const {
+    /// @brief opens the spool again with a hook that calls fn on the drain thread when
+    /// the first commit of the segment creates its read offset file.
+    void on_first_commit(const std::uint64_t key, std::function<void()> fn) {
+        this->spool = nullptr;
+        const auto name = std::to_string(key) + ".offset";
+        this->spool = ASSERT_NIL_P(
+            Spool::open({
+                .dir = this->dir,
+                .on_create = [name, fn](const std::filesystem::path &path) {
+                    if (path.filename() == name) fn();
+                    return x::errors::NIL;
+                },
+            })
+        );
+    }
+
+    [[nodiscard]] std::unique_ptr<Drainer>
+    drainer(const x::telem::TimeSpan retry = x::telem::MILLISECOND * 5) const {
         return std::make_unique<Drainer>(DrainerConfig{
             .spool = this->spool,
             .client = this->client,
             .cluster = this->cluster,
             .poll_interval = x::telem::MILLISECOND * 5,
-            .retry = {.base_interval = x::telem::MILLISECOND * 5},
+            .retry = {.base_interval = retry},
         });
+    }
+
+    /// @brief writes three segments, and claims the second for another task during the
+    /// drain of the first.
+    /// @returns the keys of the segments, and the claimed keys once the claim is done.
+    std::pair<std::vector<std::uint64_t>, std::future<std::vector<std::uint64_t>>>
+    claim_during_drain() {
+        const auto start = x::telem::TimeStamp::now() - x::telem::HOUR;
+        auto claimed = this->header(this->cluster);
+        claimed.task = x::uuid::create();
+        this->write_segment({start});
+        this->write_segment({start + x::telem::SECOND}, claimed);
+        this->write_segment({start + 2 * x::telem::SECOND});
+        const auto keys = this->spool->segments();
+        auto done = std::make_shared<std::promise<std::vector<std::uint64_t>>>();
+        auto future = done->get_future();
+        this->on_first_commit(keys.at(0), [this, done, task = claimed.task] {
+            done->set_value(this->spool->claim([&](const Header &h) {
+                return h.task == task;
+            }));
+        });
+        return {keys, std::move(future)};
     }
 };
 
@@ -203,6 +249,18 @@ TEST_F(DrainerTest, DrainsPastASegmentThatALiveWriterHolds) {
     ASSERT_NIL(holder.close());
     ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
     ASSERT_EQ(drainer->lost().frames, 0);
+}
+
+/// @brief it should leave a segment that a task claims after the drainer lists it, and
+/// drain the next segment in the same pass.
+TEST_F(DrainerTest, LeavesASegmentThatATaskClaims) {
+    auto [keys, claimed] = this->claim_during_drain();
+    const auto drainer = this->drainer(x::telem::HOUR);
+    ASSERT_EQ(claimed.get(), std::vector{keys.at(1)});
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 0);
+    const auto reader = ASSERT_NIL_P(this->spool->open_reader(keys.at(1)));
+    ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
 }
 
 /// @brief it should drop and count a frame that the Core rejects as not valid.
