@@ -94,23 +94,26 @@ var _ = Describe("Scope", func() {
 		It(
 			"Should stop a program at the limit of local channels",
 			func(bCtx SpecContext) {
-				rootScope := symbol.NewRoot(nil, nil)
-				var err error
-				for range 1<<20 + 1 {
-					_, err = rootScope.Add(
+				rootScope := symbol.NewRoot(nil, nil, symbol.WithLocalChannelLimit(4))
+				for range 4 {
+					MustSucceed(rootScope.Add(
 						bCtx,
 						symbol.Symbol{Kind: symbol.KindVariable},
-					)
-					if err != nil {
-						break
-					}
+					))
 				}
-				Expect(err).To(MatchError(ContainSubstring("program-local channels")))
+				_, err := rootScope.Add(bCtx, symbol.Symbol{Kind: symbol.KindVariable})
+				Expect(err).To(MatchError(ContainSubstring(
+					"program exceeds the maximum of 4 program-local channels",
+				)))
 				Expect(
 					diagnostics.Error(err, nil).Code,
 				).To(Equal(codes.ChannelLimit.Code))
 			},
 		)
+
+		It("Should limit a program to 2^20 local channels by default", func() {
+			Expect(symbol.DefaultLocalChannelLimit).To(Equal(1 << 20))
+		})
 
 		It("Should add a new variable scope", func(bCtx SpecContext) {
 			rootScope := symbol.NewRoot(nil, nil)
