@@ -133,12 +133,18 @@ jobs:
           APP_VERSION: ${{ inputs.app_version }}
           CHANNEL: ${{ inputs.updater_channel == 'next' && 'next' || 'latest' }}
         run: |
-          ENDPOINT="https://docs.synnaxlabs.com/releases/${PRODUCT}/${CHANNEL}.json"
           RELEASE=false
           if [ "$PRODUCT" = desktop ] && [ -n "$APP_VERSION" ]; then RELEASE=true; fi
           if [ -z "$APP_VERSION" ]; then
             APP_VERSION=$(grep -m1 '^version = ' src-tauri/Cargo.toml | cut -d'"' -f2)
           fi
+          # Desktop polls the feed of its own train, so a patch of an older minor never
+          # updates to a newer one.
+          FEED="$PRODUCT"
+          if [ "$PRODUCT" = desktop ]; then
+            FEED="desktop/$(echo "$APP_VERSION" | cut -d. -f1,2)"
+          fi
+          ENDPOINT="https://docs.synnaxlabs.com/releases/${FEED}/${CHANNEL}.json"
           APP_VERSION="${APP_VERSION/-rc./-}"
           BASE='{}'
           BUILD="$(jq -r .build.beforeBuildCommand src-tauri/tauri.conf.json)"

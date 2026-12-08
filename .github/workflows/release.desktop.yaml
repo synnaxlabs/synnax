@@ -99,6 +99,35 @@ jobs:
           bump: ${{ inputs.bump }}
           prerelease: ${{ inputs.prerelease }}
 
+      # A Desktop build polls the feed of its train, so the release stops if the docs
+      # site does not serve the train routes. The routes of a train with no release yet
+      # answer 503 and name the train.
+      - name: Require the Desktop train feed
+        env:
+          VERSION: ${{ steps.desktop.outputs.version }}
+        run: |
+          TRAIN=$(echo "$VERSION" | cut -d. -f1,2)
+          FEED="$RUNNER_TEMP/feed.json"
+          # The quotes hold a jq program, which expands $train itself.
+          # shellcheck disable=SC2016
+          VALID='(.version | ltrimstr("v") | startswith($train + ".")) and
+            (.platforms | length > 0)'
+          for CHANNEL in latest next; do
+            URL="https://docs.synnaxlabs.com/releases/desktop/$TRAIN/$CHANNEL.json"
+            CODE=$(curl -sSL --retry 3 -o "$FEED" -w '%{http_code}' "$URL" || true)
+            if [ "$CODE" = 200 ] &&
+              jq -e --arg train "$TRAIN" "$VALID" "$FEED" >/dev/null; then
+              continue
+            fi
+            if [ "$CODE" = 503 ] &&
+              [[ "$(cat "$FEED")" == *" release on train $TRAIN" ]]; then
+              echo "$URL is live, and train $TRAIN has no $CHANNEL release yet."
+              continue
+            fi
+            echo "::error::$URL answered $CODE. Deploy the docs with the train feed."
+            exit 1
+          done
+
       # The bundled Core, Driver, and clients all carry the newest stable Core version
       # reachable from this commit, so the client compatibility checks pass.
       - name: Resolve Core version
