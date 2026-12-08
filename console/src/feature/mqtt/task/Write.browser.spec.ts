@@ -37,11 +37,11 @@ import {
 } from "@/platform/icd/testutil";
 import {
   clickDeploy,
+  clickListButton,
   deployAndAwaitTask,
   expectRedeployTooltip,
   findDetailsButton,
   findDetailsPane,
-  findListButton,
   preloadForms,
   renderTaskFormTab,
   type RenderTaskFormTabOptions,
@@ -191,11 +191,9 @@ const createFormatTarget = async (fields: icd.JSONField[]) => {
 
 // The add button renders once the form leaves its loading preview.
 const openAddTargets = async () => {
-  fireEvent.click(await findListButton("Add targets"));
+  await clickListButton("Add targets");
   return within(await screen.findByRole("dialog"));
 };
-
-const TOPIC_PLACEHOLDER = "plant/line1/valve/set";
 
 /** Opens the prompt of Add a topic by name. @returns its Topic input. */
 const promptTopic = async (): Promise<HTMLElement> => {
@@ -211,7 +209,7 @@ const addTopic = async (topic = "plant/kiln/set"): Promise<void> => {
 };
 
 const setTopic = async (topic: string): Promise<void> => {
-  const input = await screen.findByPlaceholderText(TOPIC_PLACEHOLDER);
+  const input = await screen.findByLabelText(/^Topic( \*)?$/);
   fireEvent.change(input, { target: { value: topic } });
   fireEvent.blur(input);
 };
@@ -698,7 +696,7 @@ describe("MQTT Write form", () => {
       const dialog = await openAddTargets();
       fireEvent.click(dialog.getByRole("button", { name: "Sparkplug B" }));
       fireEvent.click(await dialog.findByRole("button", { name: "Add a tag by name" }));
-      const group = await screen.findByPlaceholderText("plant");
+      const group = await screen.findByLabelText(/^Group/);
       await waitFor(() => expect(document.activeElement).toBe(group));
     });
 
@@ -706,7 +704,9 @@ describe("MQTT Write form", () => {
       const { draft } = await renderWrite();
       await screen.findByText("No targets");
       await addTag();
-      expect(screen.getByPlaceholderText("Optional")).toBeTruthy();
+      expect(
+        screen.getByRole<HTMLInputElement>("textbox", { name: "Device" }).placeholder,
+      ).toBe("None");
       expect(screen.queryByText("JSON type")).toBeNull();
       await selectFromDropdown("Double", "DateTime");
       await waitFor(async () =>
@@ -1934,7 +1934,7 @@ describe("MQTT Write form", () => {
       await waitFor(() => expect(document.activeElement).toBe(name));
       expect([name.selectionStart, name.selectionEnd]).toEqual([0, "Field 2".length]);
       screen.getByDisplayValue("/field_2");
-      fireEvent.change(screen.getByPlaceholderText("/temperature"), {
+      fireEvent.change(screen.getByPlaceholderText("Whole document"), {
         target: { value: "/limit" },
       });
       let added: icd.JSONField | undefined;

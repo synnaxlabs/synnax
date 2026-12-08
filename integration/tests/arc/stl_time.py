@@ -581,9 +581,9 @@ class StlTime(ArcCase):
         self.writer.write("time_now_flow_ts_trigger", 1.0)
         self.wait_for_gt("time_now_flow_ts_out", 0)
         ts = self.read_tlm("time_now_flow_ts_out")
-        if not isinstance(ts, sy.TimeStamp):
-            self.fail(f"time.now{{}} wrote {ts!r}, not a TimeStamp")
-        now = sy.TimeStamp.now()
+        if not isinstance(ts, sy.Timestamp):
+            self.fail(f"time.now{{}} wrote {ts!r}, not a Timestamp")
+        now = sy.Timestamp.now()
         drift = abs(now - ts)
         self.log(
             f"time.now{{}} returned {ts}, current time {now}, "

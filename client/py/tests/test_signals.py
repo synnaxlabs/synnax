@@ -43,7 +43,7 @@ async def write_until(
     in the background, so a single write can arrive before the streamer listens."""
     async with asyncio.timeout(TIMEOUT):
         while not done():
-            with client.open_writer(sy.TimeStamp.now(), ch.key) as w:
+            with client.open_writer(sy.Timestamp.now(), ch.key) as w:
                 w.write({ch.key: [value]})
             await asyncio.sleep(POLL)
 

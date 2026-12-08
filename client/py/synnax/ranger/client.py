@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import functools
+import warnings
 from collections.abc import Callable, Iterator, Sequence
 from typing import Any, Literal, overload, override
 
@@ -45,13 +46,13 @@ from synnax.signals.signals import Registry
 from synnax.state import Latest
 from synnax.telem import (
     CrudeSeries,
-    CrudeTimeStamp,
+    CrudeTimestamp,
     DataType,
     MultiSeries,
     SampleValue,
     TimeRange,
     TimeSpan,
-    TimeStamp,
+    Timestamp,
 )
 from synnax.util import request_where, returns_one, sole
 from x import filter
@@ -76,8 +77,8 @@ def _insert(path: list[str], value: JsonValue) -> actions_gen.InsertAction:
 
 
 # A string holds every 64-bit timestamp exactly.
-def _nanoseconds(time: CrudeTimeStamp) -> str:
-    return str(int(TimeStamp(time)))
+def _nanoseconds(time: CrudeTimestamp) -> str:
+    return str(int(Timestamp(time)))
 
 
 class _InternalScopedChannel(ArrayOperators, channel.Payload):
@@ -283,6 +284,9 @@ class Range(Payload, _Clients):
     time range, and uniquely generated key. See
     https://docs.synnaxlabs.com/reference/ranges for an introduction to ranges and how
     they work.
+
+    An unknown attribute reads the channel of that name. A Range attribute, such as
+    name or metadata, comes first: index the range to read a channel with such a name.
     """
 
     @deprecate_positional("name", "time_range", "key", "color", "parent")
@@ -309,7 +313,7 @@ class Range(Payload, _Clients):
         :param name: A human-readable name for the range. This should represent the data
             that the range contains i.e. "Hotfire 1", "Print 22", or "Tank Burst Test.".
         :param time_range: The time region spanned by the range. Note that this range
-            is end inclusive and end exclusive i.e. the start represents the timestamp
+            is start inclusive and end exclusive i.e. the start represents the timestamp
             of just before or at the first data point in the range, and the end
             represents the timestamp of the just after the last data point in the range.
         :param key: A UUID that uniquely identifies the range. This is typically not
@@ -390,10 +394,21 @@ class Range(Payload, _Clients):
         return resource_id(self.key)
 
     @property
-    def meta_data(self) -> kv.Client:
+    def metadata(self) -> kv.Client:
+        """The key-value metadata of the range."""
         if self._kv is None:
             raise _RANGE_NOT_CREATED
         return self._kv
+
+    @property
+    def meta_data(self) -> kv.Client:
+        """Deprecated: use metadata. The next minor release removes it."""
+        warnings.warn(
+            "Range.meta_data is deprecated. Use Range.metadata.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self.metadata
 
     @property
     def _frame_client(self) -> framer.Client:
@@ -841,7 +856,7 @@ class Client:
         """
         self.dispatch(key, _set(["name"], name))
 
-    def set_end(self, key: Key, end: CrudeTimeStamp) -> None:
+    def set_end(self, key: Key, end: CrudeTimestamp) -> None:
         """Sets the end of the time range of a range.
 
         :param key: The key of the range.

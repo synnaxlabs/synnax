@@ -173,8 +173,10 @@ catalog:
   drizzle-kit: ^0.31.11
   drizzle-orm: ^0.45.4
   error-stack-parser: ^2.1.4
+  es-check: ^9.8.1
   esbuild: ^0.28.2
   eslint: ^10.15.0
+  eslint-plugin-baseline-js: ^0.7.7
   eslint-plugin-jsdoc: 65.4.12
   eslint-plugin-react-hooks: ^7.1.1
   eslint-plugin-simple-import-sort: ^14.0.0
@@ -239,6 +241,7 @@ catalog:
   vscode-languageclient: ^11.0.0
   vscode-oniguruma: ^2.0.1
   vscode-textmate: ^9.3.2
+  web-features: ^3.48.0
   webpack: ^5.112.2
   ws: ^8.23.0
   zod: ^4.6.7

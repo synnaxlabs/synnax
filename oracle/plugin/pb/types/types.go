@@ -299,7 +299,11 @@ func (p *Plugin) addTypes(
 		if e.FilePath != data.filePath || omit.IsSkipped(e, "pb") {
 			continue
 		}
-		data.Enums = append(data.Enums, processEnum(e))
+		ed, err := processEnum(e)
+		if err != nil {
+			return errors.Wrapf(err, "enum %s", e.Name)
+		}
+		data.Enums = append(data.Enums, ed)
 	}
 	for _, entry := range structs {
 		if omit.IsSkipped(entry, "pb") {
@@ -349,10 +353,10 @@ func deriveGoPackage(outputPath, repoRoot string) string {
 	return gomod.ResolveImportPath(outputPath, repoRoot, defaultModulePrefix)
 }
 
-func processEnum(e resolution.Type) enumData {
+func processEnum(e resolution.Type) (enumData, error) {
 	form, ok := e.Form.(resolution.EnumForm)
 	if !ok {
-		return enumData{Name: e.Name}
+		return enumData{Name: e.Name}, nil
 	}
 	ed := enumData{
 		Name:   e.Name,
@@ -375,17 +379,45 @@ func processEnum(e resolution.Type) enumData {
 	} else {
 		ed.Values = append(ed.Values, enumValueData{Name: unspecified})
 	}
-	for i, v := range form.Values {
-		number := i + offset
+	// A legacy string enum numbers its members by position. A removed member's number
+	// stays reserved, so the members after it keep the numbers a release shipped.
+	reserved, err := pbInts(e.Domains, "reserved")
+	if err != nil {
+		return enumData{}, err
+	}
+	if len(reserved) > 0 && (!legacy || form.IsIntEnum) {
+		return enumData{}, errors.New(
+			"@pb reserved on an enum needs @pb legacy_numbers and string members",
+		)
+	}
+	if removed := len(resolution.RemovedMembers(e)); legacy && !form.IsIntEnum &&
+		removed != len(reserved) {
+		return enumData{}, errors.Newf(
+			"removes %d members but reserves %d protobuf numbers",
+			removed,
+			len(reserved),
+		)
+	}
+	slices.Sort(reserved)
+	ed.Reserved = strings.Join(lo.Map(reserved, func(n, _ int) string {
+		return strconv.Itoa(n)
+	}), ", ")
+	number := offset
+	for _, v := range form.Values {
+		for slices.Contains(reserved, number) {
+			number++
+		}
+		n := number
 		if legacy && form.IsIntEnum {
-			number = int(v.IntValue())
+			n = int(v.IntValue())
 		}
 		ed.Values = append(ed.Values, enumValueData{
 			Name:   enum.PBValueName(e.Name, v.Name),
-			Number: number,
+			Number: n,
 		})
+		number++
 	}
-	return ed
+	return ed, nil
 }
 
 func (p *Plugin) processStruct(
@@ -1081,9 +1113,11 @@ type fieldData struct {
 }
 
 type enumData struct {
-	Name   string
-	Doc    string
-	Values []enumValueData
+	Name string
+	Doc  string
+	// Reserved lists the reserved member numbers, comma-separated.
+	Reserved string
+	Values   []enumValueData
 }
 
 type enumValueData struct {
@@ -1116,6 +1150,9 @@ option go_package = "{{.GoPackage}}";
 {{formatDoc .Name .Doc}}
 {{- end}}
 enum {{.Name}} {
+{{- with .Reserved}}
+  reserved {{.}};
+{{- end}}
 {{- range .Values}}
   {{.Name}} = {{.Number}};
 {{- end}}

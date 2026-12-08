@@ -1,0 +1,359 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { UnaryClient } from "@synnaxlabs/freighter";
+import { array, type destructor } from "@synnaxlabs/x";
+import { z } from "zod";
+
+import { actions } from "@/actions";
+import { query } from "@/query";
+import type { resource } from "@/resource";
+import type { status } from "@/status";
+import { util } from "@/util";
+
+/** Key is the key of a resource that owns a status. */
+export type Key = string;
+
+/**
+ * Stored is the part of a resource that the cache holds: every field but its status,
+ * which the status table holds.
+ */
+export interface Stored {
+  key: Key;
+  status?: undefined;
+}
+
+/** Config holds the dependencies of a client. */
+export interface Config {
+  unary: UnaryClient;
+  cache: query.Cache;
+  statuses: status.Client;
+}
+
+/** Request is the output of the request schema of a client. */
+type Request = query.Params & { includeStatus?: boolean };
+
+/**
+ * @returns the schemas that read the retrieve params of a resource that owns a status:
+ * the schemas of {@link util.createStatusRetrieveSchemas}, and multiZ, which reads keys
+ * or a request.
+ * @param filter - The schema of the filter fields that a request may hold at its top.
+ */
+export const createSchemas = <RequestOut, RequestIn, FilterOut, FilterIn>(
+  key: z.ZodType<Key, Key>,
+  request: z.ZodType<RequestOut, RequestIn>,
+  filter: z.ZodType<FilterOut, FilterIn>,
+) => {
+  const schemas = util.createStatusRetrieveSchemas({ key, request, filter });
+  return {
+    ...schemas,
+    multiZ: z.union([query.keysRequestZ(key), schemas.requestParamsZ]),
+  };
+};
+
+/** Schemas are the schemas that {@link createSchemas} returns. */
+export interface Schemas<Z extends z.ZodType<Request>> {
+  retrieveParamsZ: z.ZodType;
+  singleQueryZ: z.ZodType<
+    util.SingleStatusParams<Key>,
+    util.SingleStatusParams<Key> | Key
+  >;
+  multiZ: Z;
+}
+
+/**
+ * Spec describes one resource type that owns a status: its names, routes, and the
+ * schemas and functions that Oracle generates for it.
+ */
+export interface Spec<
+  Z extends z.ZodType<Request>,
+  S extends Stored,
+  St extends status.Status,
+  A extends { type: string },
+  P extends string,
+> {
+  /** type is the resource type, such as "serial_port". */
+  type: resource.Type;
+  /** name names the queries in the cache, such as "serial.port". */
+  name: string;
+  /** table names the tables in the cache, such as "serial ports". */
+  table: string;
+  /** prose names the type in errors, such as "serial port". */
+  prose: string;
+  /** path is the prefix of the routes, such as "/serial/port". */
+  path: string;
+  /** records is the field that holds the resources in a request, such as "ports". */
+  records: P;
+  /** action and delete are the channels that the Core writes changes to. */
+  channels: { action: string; delete: string };
+  keyZ: z.ZodType<Key, Key>;
+  recordZ: z.ZodType<S & { status?: St }>;
+  statusZ: z.ZodType<St>;
+  retrieveResponseZ: z.ZodType<{ seq: number } & Record<P, (S & { status?: St })[]>>;
+  resourceID: (key: Key) => resource.ID;
+  /** strip drops the status of a resource. */
+  strip: (record: S & { status?: St }) => S;
+  /** request holds the generated filter functions of the resource. */
+  request: Pick<
+    query.RetrieverParams<Z, Key, S, S & { status?: St }>["request"],
+    "list" | "matches" | "serverComputed"
+  >;
+  /**
+   * createUnkeyed is true when the create route takes no dispatch key, so the create
+   * does not wait for its echo.
+   */
+  createUnkeyed?: boolean;
+  /** listFields are the top-level fields that a list can read. */
+  listFields: readonly string[];
+  actions: {
+    dispatchReqZ: z.ZodType<{ key: Key; dispatchKey: string; actions: A[] }>;
+    dispatchResZ: z.ZodType<{ actions: A[] }>;
+    scopedActionZ: z.ZodType<actions.Frame<Key, A>>;
+    reduceAll: actions.Reducer<S, A>;
+    createOf: (action: A) => (S & { status?: St }) | undefined;
+  };
+}
+
+/**
+ * Client creates, retrieves, dispatches actions to, and deletes the resources of one
+ * type that owns a status. The status table is the single home of statuses, so the
+ * cache holds each resource without its status and composes the status back in on a
+ * read that asks for it.
+ */
+export class Client<
+  Z extends z.ZodType<Request>,
+  S extends Stored,
+  St extends status.Status,
+  A extends { type: string },
+  New,
+  P extends string,
+> extends query.Retriever<
+  Z,
+  Key,
+  S,
+  S & { status?: St },
+  util.SingleStatusParams<Key>,
+  util.SingleStatusParams<Key>
+> {
+  private readonly cfg: Config;
+  private readonly spec: Spec<Z, S, St, A, P>;
+  private readonly retrieveParamsZ: z.ZodType;
+  private readonly store: query.Table<Key, S>;
+  private readonly dispatcher: actions.Controller<Key, S, A>;
+  /** send sends a dispatch to the Core, past the controller. */
+  protected readonly send: actions.SendDispatch<Key, A>;
+
+  constructor(cfg: Config, schemas: Schemas<Z>, spec: Spec<Z, S, St, A, P>) {
+    const { cache, statuses } = cfg;
+    const { name, strip, keyZ } = spec;
+    const affectedKeys = (event: query.TableEvent<status.Key, status.Status>) =>
+      statuses.ownerKeys(event, spec.type);
+    const store = cache.createTable<Key, S>({
+      name: spec.table,
+      fetch: async (keys) =>
+        (
+          await this.fetchThrough({ ...query.keysRequest(keys), includeStatus: true })
+        ).map(strip),
+      listen: [query.createDeleteListener(spec.channels.delete, keyZ)],
+    });
+    const send = actions.sender(
+      cfg.unary,
+      `${spec.path}/dispatch`,
+      spec.actions.dispatchReqZ,
+      spec.actions.dispatchResZ,
+    );
+    // Every write to a resource reaches the client as actions.
+    const dispatcher = new actions.Controller<Key, S, A>({
+      store,
+      listed: (action) => actions.changesField(action, spec.listFields),
+      onError: cache.onError,
+      onEpoch: (callback) => cache.onEpoch(callback),
+      onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
+      send,
+      reduce: spec.actions.reduceAll,
+      createOf: (action) => {
+        const created = spec.actions.createOf(action);
+        return created == null ? undefined : strip(created);
+      },
+    });
+    cache.listen(dispatcher.listener(spec.channels.action, spec.actions.scopedActionZ));
+    const composed = cache.derive<Key, S, S & { status?: St }>({
+      name: spec.table,
+      source: store,
+      compose: (record) => this.compose(record, true),
+      triggers: [query.deriveTrigger(statuses.store, affectedKeys)],
+    });
+    statuses.holdOwned(store, spec.resourceID);
+    const single = cache.queries<
+      util.SingleStatusParams<Key>,
+      S & { status?: St },
+      Key,
+      S & { status?: St }
+    >({
+      name,
+      table: composed,
+      fetch: async (q) => [
+        (await util.retrieveSingleWithStatus(this.store, spec.prose, q)).key,
+      ],
+      compose: (records, q) =>
+        q.includeStatus === true ? records[0] : strip(records[0]),
+      keyOf: (q) => q.key,
+      // The stream and status-free fetches cache resources with no status.
+      covers: (d, q) => q.includeStatus !== true || d.status != null,
+      single: true,
+    });
+    super(cache, {
+      name,
+      table: store,
+      request: {
+        ...spec.request,
+        schema: schemas.multiZ,
+        fetch: async (req) => (await this.fetchThrough(req)).map(strip),
+        serverFields: util.SERVER_FIELDS,
+        triggers: [
+          query.trigger(
+            statuses.store,
+            (event, q: z.output<Z>) =>
+              q.includeStatus === true ? affectedKeys(event) : null,
+            { contentOnly: true },
+          ),
+        ],
+      },
+      compose: (record: S, q: unknown) =>
+        this.compose(record, util.includesStatusZ.safeParse(q).success),
+      single: { schema: schemas.singleQueryZ, space: single },
+    });
+    this.cfg = cfg;
+    this.spec = spec;
+    this.retrieveParamsZ = schemas.retrieveParamsZ;
+    this.store = store;
+    this.dispatcher = dispatcher;
+    this.send = send;
+  }
+
+  /**
+   * Creates the resources. The Core gives each new resource a status. The doc of each
+   * client names that status and the checks of the Core.
+   * @throws {Error} if a resource does not parse, before any send.
+   * @throws {ValidationError} if the Core refuses a resource.
+   */
+  async create(record: New, opts?: query.WriteOptions): Promise<S & { status?: St }>;
+  async create(
+    records: New[],
+    opts?: query.WriteOptions,
+  ): Promise<(S & { status?: St })[]>;
+  async create(
+    records: New | New[],
+    opts: query.WriteOptions = {},
+  ): Promise<(S & { status?: St }) | (S & { status?: St })[]> {
+    const { spec } = this;
+    const isSingle = !Array.isArray(records);
+    const normalized = array.toArray(records).map((r) => spec.recordZ.parse(r));
+    const rollbacks = [this.store.set(normalized.map(spec.strip))];
+    const recordsZ = spec.recordZ.array();
+    // The Core leaves the status out of the reply and streams it.
+    const commit = async (dispatchKey?: string) =>
+      (
+        await query.optimistic({
+          rollbacks,
+          onOptimistic: opts.onOptimistic,
+          commit: async () =>
+            await this.cfg.unary.send(
+              `${spec.path}/create`,
+              { [spec.records]: normalized, dispatchKey },
+              z.object({
+                [spec.records]: recordsZ,
+                dispatchKey: z.string().optional(),
+              }),
+              z.object({ [spec.records]: recordsZ }),
+            ),
+        })
+      )[spec.records];
+    const created =
+      spec.createUnkeyed === true
+        ? await commit()
+        : await this.dispatcher.create(
+            normalized.map(({ key }) => key),
+            commit,
+          );
+    this.store.set(created.map(spec.strip));
+    return isSingle ? created[0] : created;
+  }
+
+  /**
+   * Applies the actions to the cached resource until the Core echoes them, and sends
+   * them to the Core to apply in one transaction. Paths and values take the snake_case
+   * form that the Core stores.
+   * @throws {Error} if the cached resource cannot hold an action, before any send.
+   * @throws {NotFoundError} if the resource does not exist.
+   * @throws {ValidationError} if an action fails or the result is invalid.
+   */
+  async dispatch(key: Key, actions: A | A[]): Promise<void> {
+    await this.dispatcher.send(key, array.toArray(actions));
+  }
+
+  /**
+   * Deletes the resources with their statuses, and the records that the Core deletes
+   * with them. The doc of each client names those records.
+   */
+  async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
+      onOptimistic: opts.onOptimistic,
+      commit: async (keys) =>
+        await this.cfg.unary.send(
+          `${this.spec.path}/delete`,
+          { keys },
+          z.object({ keys: this.spec.keyZ.array() }),
+          z.object({}),
+        ),
+    });
+  }
+
+  /**
+   * Subscribes to every resource set delivered to the cache, with where the set came
+   * from and whether the resource is new to the cache. Statuses excluded.
+   */
+  onSet(
+    handler: (record: S, origin: query.SetOrigin, added: boolean) => void,
+  ): destructor.Destructor {
+    return util.onSet(this.store, handler);
+  }
+
+  /** Subscribes to every resource delete delivered to the cache. */
+  onDelete(handler: (key: Key) => void): destructor.Destructor {
+    return util.onDelete(this.store, handler);
+  }
+
+  private compose(cached: S, includeStatus: boolean): S & { status?: St } {
+    if (!includeStatus) return cached;
+    const parsed = this.spec.statusZ.safeParse(
+      this.cfg.statuses.ownedBy(this.spec.resourceID(cached.key)),
+    );
+    return parsed.success ? { ...cached, status: parsed.data } : cached;
+  }
+
+  private async fetchThrough(req: unknown): Promise<(S & { status?: St })[]> {
+    const { spec } = this;
+    return await util.fetchWithStatuses(
+      { store: this.store, statuses: this.cfg.statuses.store, strip: spec.strip },
+      async () => {
+        const res = await this.cfg.unary.send(
+          `${spec.path}/retrieve`,
+          req,
+          this.retrieveParamsZ,
+          spec.retrieveResponseZ,
+        );
+        return { records: res[spec.records], seq: res.seq };
+      },
+    );
+  }
+}

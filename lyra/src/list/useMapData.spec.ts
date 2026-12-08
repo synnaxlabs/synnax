@@ -18,31 +18,30 @@ interface TestItem {
   value: number;
 }
 
+// Renders useMapData and sets the items in it.
+const renderWith = (items: TestItem | TestItem[]) => {
+  const { result } = renderHook(() => List.useMapData<string, TestItem>());
+  act(() => {
+    result.current.setItem(items);
+  });
+  return result;
+};
+
 describe("useMapData", () => {
   describe("setItem functionality", () => {
     it("should set a single item", () => {
-      const { result } = renderHook(() => List.useMapData<string, TestItem>());
-
       const item: TestItem = { key: "1", name: "Apple", value: 10 };
-
-      act(() => {
-        result.current.setItem(item);
-      });
+      const result = renderWith(item);
 
       expect(result.current.getItem("1")).toEqual(item);
     });
 
     it("should set multiple items", () => {
-      const { result } = renderHook(() => List.useMapData<string, TestItem>());
-
       const items: TestItem[] = [
         { key: "1", name: "Apple", value: 10 },
         { key: "2", name: "Banana", value: 5 },
       ];
-
-      act(() => {
-        result.current.setItem(items);
-      });
+      const result = renderWith(items);
 
       expect(result.current.getItem("1")).toEqual(items[0]);
       expect(result.current.getItem("2")).toEqual(items[1]);
@@ -70,13 +69,8 @@ describe("useMapData", () => {
 
   describe("deleteItem functionality", () => {
     it("should delete a single item", () => {
-      const { result } = renderHook(() => List.useMapData<string, TestItem>());
-
       const item: TestItem = { key: "1", name: "Apple", value: 10 };
-
-      act(() => {
-        result.current.setItem(item);
-      });
+      const result = renderWith(item);
 
       expect(result.current.getItem("1")).toEqual(item);
 
@@ -88,17 +82,12 @@ describe("useMapData", () => {
     });
 
     it("should delete multiple items", () => {
-      const { result } = renderHook(() => List.useMapData<string, TestItem>());
-
       const items: TestItem[] = [
         { key: "1", name: "Apple", value: 10 },
         { key: "2", name: "Banana", value: 5 },
         { key: "3", name: "Cherry", value: 7 },
       ];
-
-      act(() => {
-        result.current.setItem(items);
-      });
+      const result = renderWith(items);
 
       act(() => {
         result.current.deleteItem(["1", "3"]);
@@ -134,30 +123,20 @@ describe("useMapData", () => {
     });
 
     it("should get multiple items by array of keys", () => {
-      const { result } = renderHook(() => List.useMapData<string, TestItem>());
-
       const items: TestItem[] = [
         { key: "1", name: "Apple", value: 10 },
         { key: "2", name: "Banana", value: 5 },
         { key: "3", name: "Cherry", value: 7 },
       ];
-
-      act(() => {
-        result.current.setItem(items);
-      });
+      const result = renderWith(items);
 
       const retrieved = result.current.getItem(["1", "3"]);
       expect(retrieved).toEqual([items[0], items[2]]);
     });
 
     it("should filter out non-existent items when getting multiple", () => {
-      const { result } = renderHook(() => List.useMapData<string, TestItem>());
-
       const item: TestItem = { key: "1", name: "Apple", value: 10 };
-
-      act(() => {
-        result.current.setItem(item);
-      });
+      const result = renderWith(item);
 
       const retrieved = result.current.getItem(["1", "nonexistent", "2"]);
       expect(retrieved).toEqual([item]);
@@ -173,13 +152,8 @@ describe("useMapData", () => {
 
   describe("hasItem functionality", () => {
     it("should return true for existing item", () => {
-      const { result } = renderHook(() => List.useMapData<string, TestItem>());
-
       const item: TestItem = { key: "1", name: "Apple", value: 10 };
-
-      act(() => {
-        result.current.setItem(item);
-      });
+      const result = renderWith(item);
 
       expect(result.current.hasItem("1")).toBe(true);
     });
@@ -191,13 +165,8 @@ describe("useMapData", () => {
     });
 
     it("should return false after item is deleted", () => {
-      const { result } = renderHook(() => List.useMapData<string, TestItem>());
-
       const item: TestItem = { key: "1", name: "Apple", value: 10 };
-
-      act(() => {
-        result.current.setItem(item);
-      });
+      const result = renderWith(item);
 
       expect(result.current.hasItem("1")).toBe(true);
 
@@ -231,13 +200,8 @@ describe("useMapData", () => {
     });
 
     it("should notify listener when subscribed item is deleted", async () => {
-      const { result } = renderHook(() => List.useMapData<string, TestItem>());
-
       const item: TestItem = { key: "1", name: "Apple", value: 10 };
-
-      act(() => {
-        result.current.setItem(item);
-      });
+      const result = renderWith(item);
 
       const listener = vi.fn();
 

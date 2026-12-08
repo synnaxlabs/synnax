@@ -13,7 +13,9 @@ from uuid import UUID, uuid4
 
 from pydantic import JsonValue
 
+from freighter import UnaryClient
 from synnax import certificate, device, rack as rack_, secret, task
+from synnax.opcua import bindings, server
 from synnax.opcua.types_gen import (
     ReadChannel,
     ReadConfig,
@@ -43,7 +45,7 @@ class ReadTask(
     Synnax cluster. For detailed information on configuring and operating an OPC UA
     read task, see https://docs.synnaxlabs.com/reference/hardware/opc-ua/read-task
 
-    :param device: The key of the Synnax OPC UA device to read from.
+    :param device: The key of the OPC UA server to read from.
     :param name: A human-readable name for the task.
     :param sample_rate: The rate at which to sample data from the OPC UA device.
     :param stream_rate: The rate at which acquired data will be streamed to the Synnax
@@ -67,7 +69,7 @@ class ReadTask(
         self,
         internal: task.Task | None = None,
         *,
-        device: device.Key = "",
+        device: server.Key | None = None,
         name: str = "",
         sample_rate: CrudeRate = 10,
         stream_rate: CrudeRate = 5,
@@ -95,43 +97,9 @@ class ReadTask(
         task.assign_keys(self.config.channels)
 
     @override
-    def update_device_properties(self, device_client: device.Client) -> device.Device:
-        """Update device properties before task configuration."""
-        dev = device_client.retrieve(key=self.config.device)
-        props = dict(dev.properties)
-        if "read" not in props:
-            props["read"] = {"index": 0, "channels": {}}
-        channels = device.ensure_object(props, "read", "channels")
-        fields = device.ensure_object(props, "read").setdefault("fields", [])
-        if not isinstance(fields, list):
-            raise TypeError("device property 'fields' is not a list")
-        for ch in self.config.channels:
-            if not ch.node_id:
-                continue
-            if not ch.field:
-                channels[ch.node_id] = ch.channel
-                continue
-            existing = next(
-                (
-                    f
-                    for f in fields
-                    if isinstance(f, dict)
-                    and f.get("node_id") == ch.node_id
-                    and f.get("field") == ch.field
-                ),
-                None,
-            )
-            if existing is not None:
-                existing["channel"] = ch.channel
-            else:
-                fields.append(
-                    {"node_id": ch.node_id, "field": ch.field, "channel": ch.channel}
-                )
-        dev.properties = props
-        device_client.dispatch(
-            dev.key, device.set(device.SetPayload(path=["properties"], value=props))
-        )
-        return dev
+    def write_bindings(self, client: UnaryClient) -> None:
+        if self.config.device is not None:
+            bindings.write(client, self.config.device, reads=self.config.channels)
 
 
 class WriteTask(
@@ -141,7 +109,7 @@ class WriteTask(
     configuring and operating an OPC UA write task, see
     https://docs.synnaxlabs.com/reference/hardware/opc-ua/write-task
 
-    :param device: The key of the Synnax OPC UA device to write to.
+    :param device: The key of the OPC UA server to write to.
     :param name: A human-readable name for the task.
     :param auto_start: Whether to start the task automatically when it is created.
     :param channels: The OPC UA nodes to write to and the Synnax channels to read
@@ -155,7 +123,7 @@ class WriteTask(
         self,
         internal: task.Task | None = None,
         *,
-        device: device.Key = "",
+        device: server.Key | None = None,
         name: str = "",
         auto_start: bool = False,
         channels: Sequence[WriteChannel] | None = None,
@@ -173,19 +141,9 @@ class WriteTask(
         task.assign_keys(self.config.channels)
 
     @override
-    def update_device_properties(self, device_client: device.Client) -> device.Device:
-        """Update device properties before task configuration."""
-        dev = device_client.retrieve(key=self.config.device)
-        props = dict(dev.properties)
-        channels = device.ensure_object(props, "write", "channels")
-        for ch in self.config.channels:
-            if ch.node_id:
-                channels[ch.node_id] = ch.cmd_channel
-        dev.properties = props
-        device_client.dispatch(
-            dev.key, device.set(device.SetPayload(path=["properties"], value=props))
-        )
-        return dev
+    def write_bindings(self, client: UnaryClient) -> None:
+        if self.config.device is not None:
+            bindings.write(client, self.config.device, writes=self.config.channels)
 
 
 MAKE = "opc"

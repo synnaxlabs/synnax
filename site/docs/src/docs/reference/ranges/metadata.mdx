@@ -51,19 +51,19 @@ shows a button that opens it.
 my_range = client.ranges.retrieve(name="My Range")
 
 # Create a single key/value pair
-my_range.meta_data.create("part_number", "12345")
+my_range.metadata.create("part_number", "12345")
 
 # Create multiple key/value pairs
-my_range.meta_data.create({
+my_range.metadata.create({
     "test_configuration": "Test 1",
     "test_result": "123.45",
 })
 
 # Change the value of a pair that exists
-my_range.meta_data.set("part_number", "67890")
+my_range.metadata.set("part_number", "67890")
 
 # Set a value, and create the pair if it does not exist
-my_range.meta_data["serial_number"] = "A-100"
+my_range.metadata["serial_number"] = "A-100"
 ```
 
   </Fragment>
@@ -108,13 +108,13 @@ lists every key and value. Hover over a pair and click **Copy value** to copy th
 my_range = client.ranges.retrieve(name="My Range")
 
 # Retrieve a single key
-part_number = my_range.meta_data["part_number"] # Or use .get("key")
+part_number = my_range.metadata["part_number"] # Or use .get("key")
 
 # Retrieve multiple keys
-metadata = my_range.meta_data.get(["part_number", "test_configuration"])
+metadata = my_range.metadata.get(["part_number", "test_configuration"])
 
 # List all metadata
-all_metadata = my_range.meta_data.get([])
+all_metadata = my_range.metadata.get([])
 ```
 
   </Fragment>
@@ -157,10 +157,10 @@ no confirm step.
 my_range = client.ranges.retrieve(name="My Range")
 
 # Delete a single key
-del my_range.meta_data["part_number"] # Or use .delete("key")
+del my_range.metadata["part_number"] # Or use .delete("key")
 
 # Delete multiple keys
-my_range.meta_data.delete(["part_number", "test_configuration"])
+my_range.metadata.delete(["part_number", "test_configuration"])
 ```
 
   </Fragment>

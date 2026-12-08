@@ -181,6 +181,21 @@ Channel struct {
 		Expect(report.Findings[0].Diff).To(ContainSubstring("@go marshal"))
 	})
 
+	It("Should mark the on-disk lines as removed in a drift diff", func() {
+		write("schemas/synnax/versions/channel/v0.oracle", channelV0)
+		write("schemas/synnax/channel.oracle", "stale\n")
+		p := analyzeLive(liveV0)
+		p.MergedSources = map[string][]byte{
+			"schemas/synnax/channel.oracle": []byte("fresh\n"),
+		}
+		report := check.NewVersionsGate().Run(
+			GinkgoT().Context(), p,
+			check.Env{RepoRoot: root, IncludeDiffs: true},
+		)
+		Expect(report.Status).To(Equal(check.StatusFail))
+		Expect(report.Findings[0].Diff).To(ContainSubstring("\n-stale\n+fresh\n"))
+	})
+
 	It("Should fail drift when the live file is missing on disk", func() {
 		write("schemas/synnax/versions/channel/v0.oracle", channelV0)
 		p := analyzeLive(liveV0)

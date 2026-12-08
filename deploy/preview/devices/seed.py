@@ -7,8 +7,9 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""Seeds a preview Core with devices and read tasks on the shared simulators, and with
-NI and LabJack device records that no hardware backs.
+"""Seeds a preview Core with devices and stopped read tasks on the shared simulators,
+and with NI and LabJack device records that no hardware backs. A reviewer starts the
+tasks from the Console, so an idle preview reads no simulator.
 
 Usage: seed.py <Core URL> <simulator host>
 """
@@ -23,9 +24,10 @@ import common
 import synnax as sy
 from synnax import http, modbus, mqtt, opcua
 
+from x import net
+
 DRIVER_TIMEOUT = 90 * sy.TimeSpan.SECOND
 SIM_TIMEOUT = 60 * sy.TimeSpan.SECOND
-TASK_TIMEOUT = 30 * sy.TimeSpan.SECOND
 # The seed runs under the host lock, so a hung seed holds every preview command.
 SEED_TIMEOUT_SECONDS = 180
 
@@ -39,7 +41,7 @@ def connect(url: str) -> sy.Synnax:
         port=parsed.port,
         username="synnax",
         password="seldon",
-        secure=parsed.scheme == "https",
+        insecure=parsed.scheme != "https",
     )
 
 
@@ -87,17 +89,6 @@ def running_rack(client: sy.Synnax, integration: str) -> sy.Rack:
     return rack
 
 
-ReadTask = opcua.ReadTask | modbus.ReadTask | http.ReadTask | mqtt.ReadTask
-
-
-def start(client: sy.Synnax, task: ReadTask) -> None:
-    """Saves the task and starts it. The Driver gets the config at the start.
-
-    :raises RuntimeError: If the Driver fails to start the task.
-    """
-    client.tasks.configure(task).start(timeout=TASK_TIMEOUT)
-
-
 def create_channels(
     client: sy.Synnax, prefix: str, names: list[str], data_type: sy.CrudeDataType
 ) -> list[sy.Channel]:
@@ -115,24 +106,21 @@ def create_channels(
 
 
 def seed_opcua(client: sy.Synnax, host: str) -> None:
-    dev = client.devices.create(
-        opcua.Device(
-            endpoint=common.opcua_endpoint(host),
+    server = client.opcua.servers.create(
+        opcua.server.Server(
             name="OPC UA Simulator",
-            location=common.opcua_endpoint(host),
             rack=running_rack(client, "opc").key,
+            connection=opcua.server.Connection(endpoint=common.opcua_endpoint(host)),
         )
     )
     channels = create_channels(client, "opcua", ["float_0", "float_1"], "float32")
-    start(
-        client,
+    client.tasks.configure(
         opcua.ReadTask(
             name="OPC UA Read",
-            device=dev.key,
+            device=server.key,
             sample_rate=10 * sy.Rate.HZ,
             stream_rate=10 * sy.Rate.HZ,
             data_saving_disabled=True,
-            auto_start=True,
             channels=[
                 # The simulator gives my_float_0 and my_float_1 these node IDs.
                 opcua.ReadChannel(channel=ch.key, node_id=f"NS=2;I={8 + i}")
@@ -143,29 +131,25 @@ def seed_opcua(client: sy.Synnax, host: str) -> None:
 
 
 def seed_modbus(client: sy.Synnax, host: str) -> None:
-    dev = client.devices.create(
-        modbus.Device(
-            host=host,
-            port=common.MODBUS_PORT,
+    server = client.modbus.servers.create(
+        modbus.server.Server(
             name="Modbus Simulator",
-            location=f"{host}:{common.MODBUS_PORT}",
             rack=running_rack(client, "modbus").key,
-            swap_bytes=False,
-            swap_words=False,
+            connection=modbus.server.TCPConnection(
+                address=net.Address(host=host, port=common.MODBUS_PORT)
+            ),
         )
     )
     channels = create_channels(
         client, "modbus", ["input_register_0", "input_register_1"], "uint8"
     )
-    start(
-        client,
+    client.tasks.configure(
         modbus.ReadTask(
             name="Modbus Read",
-            device=dev.key,
+            device=server.key,
             sample_rate=10 * sy.Rate.HZ,
             stream_rate=10 * sy.Rate.HZ,
             data_saving_disabled=True,
-            auto_start=True,
             channels=[
                 modbus.InputRegisterReadChannel(
                     channel=ch.key, address=i, data_type=sy.DataType.UINT8
@@ -195,14 +179,12 @@ def seed_http(client: sy.Synnax, host: str) -> None:
     ]
     data = sy.icd.Message(name="Data", payload=sy.icd.JSONPayload(fields=fields))
     icd = client.icds.create(name="HTTP Simulator", messages=[data])
-    start(
-        client,
+    client.tasks.configure(
         http.ReadTask(
             name="HTTP Read",
             device=dev.key,
             rate=1,
             data_saving_disabled=True,
-            auto_start=True,
             endpoints=[
                 http.ReadEndpoint(
                     method="GET",
@@ -239,13 +221,11 @@ def seed_mqtt(client: sy.Synnax, host: str) -> None:
     ]
     sensors = sy.icd.Message(name="Sensors", payload=sy.icd.JSONPayload(fields=fields))
     icd = client.icds.create(name="MQTT Simulator", messages=[sensors])
-    start(
-        client,
+    client.tasks.configure(
         mqtt.ReadTask(
             name="MQTT Read",
             device=dev.key,
             data_saving_disabled=True,
-            auto_start=True,
             entries=[
                 mqtt.PlainReadEntry(
                     topic="plant/sensors",

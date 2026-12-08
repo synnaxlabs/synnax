@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import asyncio
+import platform
 import socket
 import ssl
 import sys
@@ -19,7 +20,6 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
-import trustme
 from websockets.asyncio import server as async_server
 from websockets.sync.server import ServerConnection, serve
 
@@ -75,28 +75,39 @@ async def _open_ack(ws: async_server.ServerConnection) -> None:
     await ws.recv()
 
 
+# trustme needs cryptography, which has no Windows ARM wheel.
+_WINDOWS_ARM = sys.platform == "win32" and platform.machine() == "ARM64"
+
+
 @pytest.fixture(scope="module")
-def ca() -> trustme.CA:
-    return trustme.CA()
+def certs(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
+    """Writes a CA certificate, and a server certificate chain and key that the CA
+    signs. Returns the two paths."""
+    import trustme
+
+    ca = trustme.CA()
+    directory = tmp_path_factory.mktemp("certs")
+    ca_path, server_path = directory / "ca.crt", directory / "server.pem"
+    ca.cert_pem.write_to_path(str(ca_path))
+    ca.issue_cert(_HOST).private_key_and_cert_chain_pem.write_to_path(str(server_path))
+    return ca_path, server_path
 
 
 @pytest.fixture
-def ca_cert(tmp_path: Path, ca: trustme.CA) -> str:
-    path = tmp_path / "ca.crt"
-    ca.cert_pem.write_to_path(str(path))
-    return str(path)
+def ca_cert(certs: tuple[Path, Path]) -> str:
+    return str(certs[0])
 
 
 @pytest.fixture
-def server_ctx(ca: trustme.CA) -> ssl.SSLContext:
+def server_ctx(certs: tuple[Path, Path]) -> ssl.SSLContext:
     ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
-    ca.issue_cert(_HOST).configure_cert(ctx)
+    ctx.load_cert_chain(certs[1])
     return ctx
 
 
 @pytest.fixture
 def tls_endpoints(server_ctx: ssl.SSLContext) -> Iterator[tuple[URL, URL]]:
-    """Serves HTTP and WebSocket endpoints with a certificate that the ca fixture
+    """Serves HTTP and WebSocket endpoints with a certificate that the certs fixture
     signs. Yields the HTTP URL, then the WebSocket URL."""
     http = HTTPServer((_HOST, 0), _EchoHandler)
     http.socket = server_ctx.wrap_socket(http.socket, server_side=True)
@@ -222,12 +233,13 @@ class TestKeepAlive:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(_WINDOWS_ARM, reason="trustme does not install on Windows ARM")
 class TestTLS:
     async def test_ca_cert(self, tls_endpoints: tuple[URL, URL], ca_cert: str) -> None:
         """Should trust a Core certificate that ca_cert signs."""
         await _connect(tls_endpoints, ca_cert)
 
-    async def test_hybrid_key_exchange(
+    async def test_x25519mlkem768(
         self,
         tls_endpoints: tuple[URL, URL],
         server_ctx: ssl.SSLContext,

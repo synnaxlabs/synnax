@@ -108,9 +108,9 @@ session_from_pb(const grpc::auth::Session &pb) {
     };
 }
 
-/// @brief auth::Middleware logs in with a username and password, holds the session,
-/// and attaches its token to every request. Middleware has no preference on order when
-/// provided to use. It is safe to use concurrently.
+/// @brief auth::Middleware logs in with its proof, a password or an API key, holds the
+/// session, and attaches its token to every request. Middleware has no preference on
+/// order when provided to use. It is safe to use concurrently.
 class Middleware final : public freighter::PassthroughMiddleware {
     /// @brief how long a logout waits for the Core before giving up. The client's
     /// destructor logs out, so an unanswered request must not hang it.

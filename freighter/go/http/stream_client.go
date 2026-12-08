@@ -103,6 +103,8 @@ func (s *streamClient[RQ, RS]) Stream(
 			Target:   target,
 			Protocol: streamProtocol,
 			Params:   make(freighter.Params),
+			Role:     freighter.RoleClient,
+			Variant:  freighter.VariantStream,
 		},
 		freighter.FinalizerFunc(func(ctx freighter.Context) (freighter.Context, error) {
 			ctx.Params[fiber.HeaderContentType] = s.codec.ContentType()

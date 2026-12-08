@@ -68,6 +68,7 @@ import { range } from "@/lineplot/range/aether";
 import { rule } from "@/lineplot/rule/aether";
 import { tooltip } from "@/lineplot/tooltip/aether";
 import { Ranger } from "@/ranger";
+import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
 import type { Viewport } from "@/viewport";
@@ -466,6 +467,12 @@ describe("LinePlot", () => {
       await waitFor(() => expect([...traces().keys()]).toEqual(["line/r1", "line/r2"]));
       expect(trace("line/r1").state.zero).toEqual(ZERO);
       expect(trace("line/r1").state.color).toEqual(RED);
+    });
+
+    it("should draw a line with no x channel against the time of its y", async () => {
+      await renderTraces();
+      const { x, y } = await waitFor(() => trace("line/r1").state);
+      expect(x).toEqual(telem.timeOf(y.props));
     });
 
     it("should group the traces of a stored line on an absolute axis", async () => {

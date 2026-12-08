@@ -334,7 +334,7 @@ func NewKeyReference[K Key, E Entry[K], T Key](
 			t, err := key.Parse[T](target.Key)
 			return t, err == nil
 		},
-		store: index.NewMulti[*txState, K, T](),
+		store: index.NewMulti[*txState, K, T](index.DefaultRetained),
 	}
 }
 
@@ -414,7 +414,7 @@ func NewTargetReference[K Key, E Entry[K]](
 		retarget:    cfg.Retarget,
 		format:      func(t Target) Target { return t },
 		parse:       func(t Target) (Target, bool) { return t, true },
-		store:       index.NewMulti[*txState, K, Target](),
+		store:       index.NewMulti[*txState, K, Target](index.DefaultRetained),
 	}
 }
 

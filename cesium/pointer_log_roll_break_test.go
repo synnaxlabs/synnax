@@ -17,7 +17,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/log"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -33,7 +32,7 @@ var _ = Describe("Pointer log roll breaker", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(log.MinFileSize),
+			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithFileSizeCap(1<<20),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
@@ -120,7 +119,7 @@ var _ = Describe("Pointer log seek breaker", func() {
 				append([]cesium.Option{
 					cesium.WithFS(xfs.NewMem()),
 					cesium.WithRandom(rand.NewPCG(1, 2)),
-					cesium.WithLogFileSize(log.MinFileSize),
+					cesium.WithLogFileSize(minLogFileSize),
 				}, opts...)...,
 			))
 			stop := StartRun(db.Run)

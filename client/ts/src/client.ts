@@ -146,6 +146,14 @@ export const synnaxParamsZ = z.object({
   onRetry: z
     .function({ input: z.tuple([z.instanceof(Error)]), output: z.unknown() })
     .optional(),
+  /**
+   * Receives each warning about clock skew between this host and the Core, or about a
+   * client version that does not match the Core, and the notice that the clock is in
+   * sync again. Defaults to console.warn.
+   */
+  onWarning: z
+    .function({ input: z.tuple([z.string()]), output: z.unknown() })
+    .optional(),
   /** The clock that the cache's teardown grace reads. Defaults to the system clock. */
   // custom, not z.function: parse would wrap the clock and check every reading
   clock: z.custom<() => TimeStamp>((v) => typeof v === "function").optional(),
@@ -276,7 +284,6 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   project: changes(project.ACTION_CHANNEL_NAME, project.DELETE_CHANNEL_NAME),
   rack: changes(rack.ACTION_CHANNEL_NAME, rack.DELETE_CHANNEL_NAME),
   range: changes(ranger.ACTION_CHANNEL_NAME, ranger.DELETE_CHANNEL_NAME),
-  "range-alias": null,
   role: changes(access.role.ACTION_CHANNEL_NAME, access.role.DELETE_CHANNEL_NAME),
   schematic: changes(schematic.SET_CHANNEL_NAME, schematic.DELETE_CHANNEL_NAME),
   schematic_symbol: changes(
@@ -299,9 +306,9 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
 };
 
 /**
- * Client to perform operations against a Synnax cluster.
- * @property channel - Channel client for creating and retrieving channels.
- * @property data - Data client for reading and writing telemetry.
+ * Client to perform operations against a Synnax cluster. Reads and writes telemetry
+ * through the methods of {@link framer.Client}.
+ * @property channels - Creates and retrieves channels.
  * @property connection - The connection state machine.
  */
 export default class Synnax extends framer.Client {
@@ -484,6 +491,7 @@ export default class Synnax extends framer.Client {
         ensure: async () => await cache.ensureStreaming(),
       },
       onInternalError: parsedParams.onInternalError,
+      onWarning: parsedParams.onWarning,
     });
     this.connection = this.conn;
     cache.onEpoch((epoch) => this.conn.notify({ type: "epoch.advanced", epoch }));

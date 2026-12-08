@@ -168,9 +168,10 @@ var _ = Describe("Check: executor", func() {
 				errs.add(st.Switch(g))
 				switched <- g
 			},
-			DB:         db,
-			Generation: 1,
-			Sequence:   1,
+			DB:            db,
+			Generation:    1,
+			Sequence:      1,
+			DeleteReserve: reserve,
 		}))
 		runOwners(errs, st.Run, l.Run)
 		Eventually(fill(l)).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
@@ -213,9 +214,10 @@ var _ = Describe("Check: executor", func() {
 				cp.Head(g, &state.Snapshot{})
 				switched <- g
 			},
-			DB:         db,
-			Generation: 1,
-			Sequence:   1,
+			DB:            db,
+			Generation:    1,
+			Sequence:      1,
+			DeleteReserve: reserve,
 		}))
 		// The log passes three quarters before the checkpointer's first step is on the
 		// executor.

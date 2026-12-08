@@ -38,6 +38,7 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
 		StartRun(db.Run)

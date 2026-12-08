@@ -14,6 +14,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"slices"
+	"time"
 
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -98,6 +99,16 @@ type connection struct {
 	// sasl authenticates the client, or is nil when the cluster needs no
 	// authentication.
 	sasl sasl.Mechanism
+}
+
+// probeConnection is a connection that a connection test, a browse, or a sample uses.
+type probeConnection struct {
+	connection
+	// stageTimeout bounds one stage of a connection test, and the reach and metadata
+	// read of a browse or a sample.
+	stageTimeout time.Duration
+	// fetchTimeout bounds each fetch of the records of a browse or a sample.
+	fetchTimeout time.Duration
 }
 
 // connectionOf returns the connection of props, which must pass validateProperties.

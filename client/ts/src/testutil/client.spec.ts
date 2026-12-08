@@ -15,9 +15,11 @@ import { AuthError, type Synnax } from "@/index";
 import {
   CacheReconciledError,
   countRequests,
+  createEmptyRole,
   createProxiedTestClient,
   createRequestHold,
   createTestClient,
+  createTestUser,
   FAST_RETRY,
   holdRequests,
   newVirtualChannel,
@@ -28,6 +30,14 @@ import {
 } from "@/testutil";
 
 describe("createTestClient", () => {
+  it("should keep the stream denial of a restricted client out of the console", async () => {
+    const owner = createTestClient();
+    const { key: role } = await createEmptyRole(owner);
+    const { username, password } = await createTestUser(owner, { role });
+    const client = createTestClient({ username, password });
+    await expect.poll(() => client.connection.status.details.streamDenied).toBe(true);
+  });
+
   it("should retry a request without writing to the console", async () => {
     const client = createTestClient();
     const realFetch = globalThis.fetch;

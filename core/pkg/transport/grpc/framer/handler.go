@@ -88,8 +88,12 @@ func (t frameWriterRequestTranslator) Backward(
 			ErrOnUnauthorized: msg.Config.ErrOnUnauthorized,
 			AutoIndex:         msg.Config.AutoIndex,
 		}
-		if err = t.codec.Update(ctx, keys); err != nil {
-			return framer.WriterRequest{}, err
+		// The keys of a set authority command name a subset of the writer's channels,
+		// and clients keep the codec state of the open command.
+		if r.Command == framer.WriterCommandOpen {
+			if err = t.codec.Update(ctx, keys); err != nil {
+				return framer.WriterRequest{}, err
+			}
 		}
 	}
 	if len(msg.Buffer) > 0 {
