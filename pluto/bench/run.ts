@@ -49,6 +49,7 @@ import {
   compare,
   type Comparison,
   createRandom,
+  FLOOR_LIMIT,
   type Floors,
   median,
   pairOrder,
@@ -630,10 +631,12 @@ const floorsOf = ({ floors }: AACheck): string => {
 const fmt = (v: number): string =>
   Math.abs(v) >= 100 ? v.toFixed(0) : v.toPrecision(3);
 
-const verdictOf = (r: Row): string =>
-  r.verdict === "floor over the bar"
-    ? `floor over the bar: no verdict (floor ${(r.floor * 100).toFixed(1)}%)`
-    : r.verdict;
+const verdictOf = (r: Row): string => {
+  const floor = `floor ${(r.floor * 100).toFixed(1)}%`;
+  if (r.verdict === "floor over the bar")
+    return `floor over the bar: no verdict (${floor})`;
+  return r.floor > FLOOR_LIMIT ? `${r.verdict} (${floor})` : r.verdict;
+};
 
 const report = (rows: Row[]): string[] =>
   rows.map(

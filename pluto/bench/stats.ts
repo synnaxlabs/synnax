@@ -166,15 +166,15 @@ export const FLOOR_LIMIT = MIN_CHANGE;
 
 /**
  * What a comparison found. Every measure is a cost, so higher is worse. "floor over
- * the bar" means the host's noise floor for the measure is above {@link FLOOR_LIMIT},
- * so the comparison cannot tell a change from noise.
+ * the bar" means the ratio moved at least {@link MIN_CHANGE}, but no further than the
+ * host's noise floor, so the comparison cannot tell the move from noise.
  */
 export type Verdict = "higher" | "lower" | "no clear change" | "floor over the bar";
 
 export interface Comparison extends RatioInterval, UTest {
   medianA: number;
   medianB: number;
-  /** The largest |ratio - 1| that the host's A/A check found for the measure. */
+  /** The noise floor of the measure from the host's A/A check. */
   floor: number;
   verdict: Verdict;
 }
@@ -182,8 +182,8 @@ export interface Comparison extends RatioInterval, UTest {
 /**
  * Compares the values of b with the values of a. b is higher or lower only when the U
  * test gives p under {@link ALPHA}, the interval leaves out 1, and the ratio moves at
- * least {@link MIN_CHANGE} from 1. A floor over {@link FLOOR_LIMIT} gives no verdict.
- * @param floor - The largest |ratio - 1| that the host's A/A check found.
+ * least {@link MIN_CHANGE} from 1 and further than the host's noise floor.
+ * @param floor - The noise floor of the measure from the host's A/A check.
  */
 export const compare = (
   a: number[],
@@ -194,11 +194,13 @@ export const compare = (
   const test = mannWhitney(a, b);
   const interval = ratioInterval(a, b, random);
   const found = { ...test, ...interval, medianA: median(a), medianB: median(b), floor };
-  if (floor > FLOOR_LIMIT) return { ...found, verdict: "floor over the bar" };
-  const changed = test.p < ALPHA && Math.abs(interval.ratio - 1) >= MIN_CHANGE;
+  const move = Math.abs(interval.ratio - 1);
+  if (move < MIN_CHANGE) return { ...found, verdict: "no clear change" };
+  if (floor > FLOOR_LIMIT && move <= floor)
+    return { ...found, verdict: "floor over the bar" };
   let verdict: Verdict = "no clear change";
-  if (changed && interval.low > 1) verdict = "higher";
-  else if (changed && interval.high < 1) verdict = "lower";
+  if (test.p < ALPHA && interval.low > 1) verdict = "higher";
+  else if (test.p < ALPHA && interval.high < 1) verdict = "lower";
   return { ...found, verdict };
 };
 

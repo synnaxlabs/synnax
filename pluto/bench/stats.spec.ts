@@ -175,6 +175,21 @@ describe("bench statistics", () => {
       expect(c.verdict).toBe("floor over the bar");
     });
 
+    it("should find a change that moves further than a floor over the bar", () => {
+      const random = createRandom(6);
+      const a = normal(random, 30, 10, 0.3);
+      const b = normal(random, 30, 12, 0.3);
+      const c = compare(a, b, 0.15, createRandom(7));
+      expect(c.verdict).toBe("higher");
+    });
+
+    it("should find no clear change under 10%, whatever the floor", () => {
+      const random = createRandom(6);
+      const a = normal(random, 30, 10, 0.3);
+      const b = normal(random, 30, 10.5, 0.3);
+      expect(compare(a, b, 0.25, createRandom(7)).verdict).toBe("no clear change");
+    });
+
     it("should find a change at a floor of exactly the bar", () => {
       const random = createRandom(6);
       const a = normal(random, 30, 10, 0.3);
