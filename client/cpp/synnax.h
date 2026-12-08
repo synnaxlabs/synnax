@@ -59,8 +59,8 @@ inline void check_little_endian() {
 }
 
 /// @brief reads the CA certificate path from SYNNAX_CLIENT_CA_CERT. Only when it is
-/// unset, reads the deprecated SYNNAX_CA_CERT and logs a warning. A Core also reads
-/// SYNNAX_CA_CERT as its --ca-cert.
+/// unset or empty, reads the deprecated SYNNAX_CA_CERT and logs a warning once per
+/// process. A Core also reads SYNNAX_CA_CERT as its --ca-cert.
 /// @returns the path, or an empty string when neither variable is set.
 inline std::string env_ca_cert() {
     x::env::Parser client_env("SYNNAX_CLIENT");
@@ -69,7 +69,9 @@ inline std::string env_ca_cert() {
     x::env::Parser deprecated_env("SYNNAX");
     auto deprecated = deprecated_env.field("ca_cert", std::string());
     if (!deprecated.empty())
-        LOG(WARNING) << "SYNNAX_CA_CERT is deprecated. Use SYNNAX_CLIENT_CA_CERT";
+        LOG_FIRST_N(WARNING, 1)
+            << "SYNNAX_CA_CERT is deprecated. Use SYNNAX_CLIENT_CA_CERT, or "
+               "SYNNAX_DRIVER_CA_CERT for the Driver";
     return deprecated;
 }
 
