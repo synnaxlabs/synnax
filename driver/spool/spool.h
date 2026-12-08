@@ -149,6 +149,7 @@ class Writer {
     std::string header_payload;
     std::uint64_t key;
     const bool held;
+    const bool buffered;
     std::vector<std::uint64_t> ended;
     std::unique_ptr<journal::Writer> file;
     std::uint64_t size = 0;
@@ -166,7 +167,8 @@ class Writer {
         Header header,
         std::string header_payload,
         std::uint64_t key,
-        bool held
+        bool held,
+        bool buffered
     );
     x::errors::Error end_segment();
     x::errors::Error
@@ -338,12 +340,13 @@ public:
     /// @brief starts a new segment for the header. The writer creates the file at its
     /// first frame.
     /// @param held keeps the segments of the writer out of segments() until share, so
-    /// only the owner of the writer reads them. A held segment syncs only when it
-    /// ends, so a crash can lose all of it.
+    /// only the owner of the writer reads them.
+    /// @param buffered keeps up to 1 MiB of frames in memory, and syncs a segment only
+    /// when it ends, so a crash can lose all of it.
     /// @returns BASE_ERROR when the header is not valid. TOO_LARGE when the encoded
     /// header is larger than Config::max_payload.
     std::pair<std::unique_ptr<Writer>, x::errors::Error>
-    open_writer(Header header, bool held = false);
+    open_writer(Header header, bool held = false, bool buffered = false);
 
     /// @returns the keys of the closed segments that are not held, oldest first. A
     /// spool that opens again holds none.

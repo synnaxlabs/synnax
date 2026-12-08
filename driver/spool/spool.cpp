@@ -36,7 +36,7 @@ namespace driver::spool {
 namespace {
 /// @brief the record bytes that a held segment keeps in memory between two writes to
 /// its file.
-constexpr std::size_t HELD_BUFFER_BYTES = std::size_t{1024} * 1024;
+constexpr std::size_t BUFFER_BYTES = std::size_t{1024} * 1024;
 const std::string SEGMENT_EXT = ".seg";
 const std::string OFFSET_EXT = ".offset";
 const std::string BAD_EXT = ".bad";
@@ -596,14 +596,16 @@ Writer::Writer(
     Header header,
     std::string header_payload,
     const std::uint64_t key,
-    const bool held
+    const bool held,
+    const bool buffered
 ):
     spool(spool),
     header(std::move(header)),
     types(types_of(this->header)),
     header_payload(std::move(header_payload)),
     key(key),
-    held(held) {}
+    held(held),
+    buffered(buffered) {}
 
 Writer::~Writer() {
     this->close();
@@ -689,14 +691,14 @@ x::errors::Error Writer::write(const x::telem::Frame &frame) {
         auto [file, o_err] = journal::Writer::open({
             .path = this->spool.segment_path(this->key),
             .magic = SEGMENT_MAGIC,
-            // A held segment syncs only when it ends, so its writes never wait on
-            // the disk.
-            .sync_interval = this->held ? x::telem::HOUR
-                                        : this->spool.cfg.sync_interval,
-            .sync_bytes = this->held ? this->spool.cfg.segment_bytes
-                                     : this->spool.cfg.sync_bytes,
+            // A buffered segment syncs only when it ends, so its writes never wait
+            // on the disk.
+            .sync_interval = this->buffered ? x::telem::HOUR
+                                            : this->spool.cfg.sync_interval,
+            .sync_bytes = this->buffered ? this->spool.cfg.segment_bytes
+                                         : this->spool.cfg.sync_bytes,
             .max_payload = this->spool.cfg.max_payload,
-            .buffer_bytes = this->held ? HELD_BUFFER_BYTES : 0,
+            .buffer_bytes = this->buffered ? BUFFER_BYTES : 0,
             .on_create = this->spool.cfg.on_create,
             .disk = this->spool.cfg.disk,
             .on_sync = this->spool.cfg.on_sync,
@@ -1062,7 +1064,7 @@ x::errors::Error Spool::remove_orphan_offsets() const {
 }
 
 std::pair<std::unique_ptr<Writer>, x::errors::Error>
-Spool::open_writer(Header header, const bool held) {
+Spool::open_writer(Header header, const bool held, const bool buffered) {
     auto [payload, err] = encode_header(header);
     if (err) return {nullptr, err};
     if (payload.size() > this->cfg.max_payload)
@@ -1081,7 +1083,8 @@ Spool::open_writer(Header header, const bool held) {
             std::move(header),
             std::move(payload),
             this->take_key(),
-            held
+            held,
+            buffered
         )),
         x::errors::NIL,
     };

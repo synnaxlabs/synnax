@@ -542,7 +542,7 @@ class Forwarder {
     /// none. Ends the segment when it refuses fr, so the next frame starts a new one.
     x::errors::Error store(const x::telem::Frame &fr) {
         if (this->segment == nullptr) {
-            auto [seg, err] = this->open_segment(true);
+            auto [seg, err] = this->open_segment(true, false);
             if (err) return err;
             this->segment = std::move(seg);
         }
@@ -767,10 +767,10 @@ class Forwarder {
 
     /// @brief opens a spool writer with the segment header of this forwarder.
     [[nodiscard]] std::pair<std::unique_ptr<spool::Writer>, x::errors::Error>
-    open_segment(const bool held) const {
+    open_segment(const bool held, const bool buffered) const {
         auto [header, err] = this->segment_header();
         if (err) return {nullptr, err};
-        return this->spool->open_writer(std::move(header), held);
+        return this->spool->open_writer(std::move(header), held, buffered);
     }
 
     /// @brief hands fr to the spill thread of run. While the frames that run has not
@@ -820,7 +820,7 @@ class Forwarder {
                 }
                 x::errors::Error err;
                 if (run.writer == nullptr)
-                    std::tie(run.writer, err) = this->open_segment(true);
+                    std::tie(run.writer, err) = this->open_segment(true, true);
                 if (!err) err = run.writer->write(*out);
                 if (!err) {
                     run.err = x::errors::NIL;
