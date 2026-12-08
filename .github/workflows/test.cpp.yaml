@@ -301,10 +301,14 @@ jobs:
         if: always() && runner.os == 'Linux'
         run: docker rm --force synnax 2> /dev/null || true
 
+  # The merge queue skips clang-tidy, because the pull request ran it. A pull request
+  # need not be up to date, so a .clang-tidy change that merges after its last push
+  # shows only in Nightly.
   lint:
     name: Lint
     if:
-      inputs.clang_tidy && (github.event_name != 'pull_request' ||
+      inputs.clang_tidy && github.event_name != 'merge_group' &&
+      (github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-cpp-bot
     timeout-minutes: 60
