@@ -47,17 +47,18 @@ type Multi[S Scope, K, V comparable] struct {
 	retained int
 }
 
-// NewMulti returns an empty Multi that waits for its bulk load.
-func NewMulti[S Scope, K, V comparable](opts ...Option) *Multi[S, K, V] {
-	o := newOptions(opts)
+// NewMulti returns an empty Multi that waits for its bulk load. The storage of staged
+// changes keeps room for retained entries between scopes, and a scope that stages more
+// drops it when it ends.
+func NewMulti[S Scope, K, V comparable](retained int) *Multi[S, K, V] {
 	m := &Multi[S, K, V]{
 		population: newPopulation(),
 		forward:    make(map[V]holders[K]),
 		reverse:    make(map[K][]V),
 		none:       make(set.Set[K]),
-		retained:   o.retained,
+		retained:   retained,
 	}
-	m.overlay.create, m.overlay.flush = newDelta[K, V](o.retained), m.flush
+	m.overlay.create, m.overlay.flush = newDelta[K, V](retained), m.flush
 	m.endFresh = m.finishFresh
 	return m
 }

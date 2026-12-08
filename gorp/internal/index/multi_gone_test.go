@@ -22,7 +22,7 @@ var _ = Describe("Multi gone keys", func() {
 		txn *scope
 	)
 	BeforeEach(func() {
-		m = index.NewMulti[*scope, int, string]()
+		m = index.NewMulti[*scope, int, string](index.DefaultRetained)
 		insert, finish := m.Populate()
 		insert(1, []string{"a", "b"})
 		insert(7, nil)

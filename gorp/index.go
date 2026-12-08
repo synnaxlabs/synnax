@@ -196,7 +196,7 @@ func NewLookupIndex[K Key, E Entry[K], V comparable](
 	return &LookupIndex[K, E, V]{
 		name:    name,
 		extract: extract,
-		store:   index.NewLookup[*txState, K, V](),
+		store:   index.NewLookup[*txState, K, V](index.DefaultRetained),
 	}
 }
 
@@ -277,7 +277,7 @@ func NewSortedIndex[K Key, E Entry[K], V cmp.Ordered](
 	return &SortedIndex[K, E, V]{
 		name:    name,
 		extract: extract,
-		store:   index.NewSorted[*txState, K, V](key.Order[K]()),
+		store:   index.NewSorted[*txState, K, V](key.Order[K](), index.DefaultRetained),
 	}
 }
 

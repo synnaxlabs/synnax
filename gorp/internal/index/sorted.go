@@ -64,10 +64,10 @@ type Sorted[S Scope, K comparable, V cmp.Ordered] struct {
 }
 
 // NewSorted returns an empty Sorted index that waits for its bulk load. compareKeys
-// orders the keys of entries with equal values.
+// orders the keys of entries with equal values. retained is as in NewMulti.
 func NewSorted[S Scope, K comparable, V cmp.Ordered](
 	compareKeys func(a, b K) int,
-	opts ...Option,
+	retained int,
 ) *Sorted[S, K, V] {
 	s := &Sorted[S, K, V]{
 		population:  newPopulation(),
@@ -75,7 +75,7 @@ func NewSorted[S Scope, K comparable, V cmp.Ordered](
 		compareKeys: compareKeys,
 	}
 	s.overlay.create, s.overlay.flush = newDelta[K, V](
-		newOptions(opts).retained,
+		retained,
 	), s.flush
 	return s
 }

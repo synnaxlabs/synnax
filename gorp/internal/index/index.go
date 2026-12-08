@@ -121,25 +121,8 @@ func (d *delta[K, V]) reset() {
 	d.peak = 0
 }
 
-// Option configures an index.
-type Option func(*options)
-
-type options struct {
-	retained int
-}
-
-// WithRetained sets the most entries that the storage of staged changes keeps room for
-// between scopes. A scope that stages more drops that storage when it ends. The default
-// is 1024.
-func WithRetained(n int) Option { return func(o *options) { o.retained = n } }
-
-func newOptions(opts []Option) options {
-	o := options{retained: 1024}
-	for _, opt := range opts {
-		opt(&o)
-	}
-	return o
-}
+// DefaultRetained is the room for staged entries that Gorp gives its indexes.
+const DefaultRetained = 1024
 
 // set stages values for key. The delta owns values from then on.
 func (d *delta[K, V]) set(key K, values []V) {

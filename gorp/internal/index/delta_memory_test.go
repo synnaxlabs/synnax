@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp/internal/index"
+	"github.com/synnaxlabs/x/search"
 )
 
 // heapAlloc returns the live heap after two collections.
@@ -58,8 +59,8 @@ const (
 )
 
 var _ = Describe("Staged storage across transactions", func() {
-	It("Should keep room for 1,024 staged keys by default", func() {
-		m := index.NewMulti[*scope, int, string]()
+	It("Should keep room for the 1,024 staged keys that Gorp gives", func() {
+		m := index.NewMulti[*scope, int, string](index.DefaultRetained)
 		_, finish := m.Populate()
 		finish(nil)
 		txn := &scope{}
@@ -70,6 +71,7 @@ var _ = Describe("Staged storage across transactions", func() {
 				}
 			}
 		}
+		Expect(index.DefaultRetained).To(Equal(1024))
 		Expect(bytesPerScope(txn, stage(1024))).To(BeNumerically("<", 64))
 		Expect(bytesPerScope(txn, stage(1025))).To(BeNumerically(">", 1024))
 	})
@@ -92,10 +94,13 @@ var _ = Describe("Staged storage across transactions", func() {
 			})).To(BeNumerically("<", 64))
 		},
 		Entry("Lookup", func() engine {
-			return index.NewLookup[*scope, int, string]()
+			return index.NewLookup[*scope, int, string](index.DefaultRetained)
 		}),
 		Entry("Sorted", func() engine {
-			return index.NewSorted[*scope, int, string](cmp.Compare[int])
+			return index.NewSorted[*scope, int, string](
+				cmp.Compare[int],
+				index.DefaultRetained,
+			)
 		}),
 	)
 })
@@ -104,7 +109,7 @@ var _ = Describe("Memory a big transaction leaves behind", func() {
 	It(
 		"Should not pin the keys of a scope that deletes and restages keys in none",
 		func() {
-			m := index.NewMulti[*scope, int, string](index.WithRetained(retained))
+			m := index.NewMulti[*scope, int, string](retained)
 			insert, finish := m.Populate()
 			for k := range bigTx {
 				insert(k, nil)
@@ -131,10 +136,10 @@ var _ = Describe("Memory a big transaction leaves behind", func() {
 	)
 
 	It("Should keep one entry and no memory for a key staged many times", func() {
-		l := index.NewLookup[*scope, int, string](index.WithRetained(retained))
+		l := index.NewLookup[*scope, int, string](retained)
 		_, lfinish := l.Populate()
 		lfinish(nil)
-		m := index.NewMulti[*scope, int, string](index.WithRetained(retained))
+		m := index.NewMulti[*scope, int, string](retained)
 		_, mfinish := m.Populate()
 		mfinish(nil)
 		before := heapAlloc()
@@ -166,7 +171,7 @@ var _ = Describe("Memory a big transaction leaves behind", func() {
 	})
 
 	It("Should keep every key of a big scope and a small one after it", func() {
-		m := index.NewMulti[*scope, int, string]()
+		m := index.NewMulti[*scope, int, string](index.DefaultRetained)
 		insert, finish := m.Populate()
 		for k := range 3000 {
 			insert(k, nil)
@@ -195,7 +200,7 @@ var _ = Describe("Memory a big transaction leaves behind", func() {
 	It(
 		"Should not pin the keys of a scope that creates and deletes new keys",
 		func() {
-			m := index.NewMulti[*scope, int, string](index.WithRetained(retained))
+			m := index.NewMulti[*scope, int, string](retained)
 			_, finish := m.Populate()
 			finish(nil)
 			before := heapAlloc()
@@ -219,7 +224,7 @@ var _ = Describe("Memory a big transaction leaves behind", func() {
 		func() {
 			s := index.NewSorted[*scope, int, string](
 				cmp.Compare[int],
-				index.WithRetained(retained),
+				retained,
 			)
 			_, finish := s.Populate()
 			finish(nil)
@@ -243,4 +248,24 @@ var _ = Describe("Memory a big transaction leaves behind", func() {
 			runtime.KeepAlive(names)
 		},
 	)
+
+	It("Should not pin the texts of a big Search scope", func() {
+		s := index.NewSearch[*scope, int](retained)
+		_, finish := s.Populate()
+		finish(nil)
+		texts := make([]search.Text, bigTx)
+		for k := range bigTx {
+			texts[k] = search.Text{Primary: []string{"name-" + strconv.Itoa(k)}}
+		}
+		before := heapAlloc()
+		txn := &scope{}
+		for k := range bigTx {
+			s.Stage(txn, k, texts[k])
+		}
+		txn.end(false)
+		after := heapAlloc()
+		Expect(after - before).To(BeNumerically("<", pinLimit))
+		runtime.KeepAlive(s)
+		runtime.KeepAlive(texts)
+	})
 })
