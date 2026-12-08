@@ -145,14 +145,14 @@ TEST_F(DrainerTest, SetsAsideASegmentWithNoCluster) {
     ASSERT_EQ(drainer->lost().segments, 0);
 }
 
-/// @brief it should send a segment again once a live writer that holds its channels
-/// closes, and store each frame of it.
+/// @brief it should leave the channels to a live writer of any authority, and send
+/// the segment once that writer closes.
 TEST_F(DrainerTest, WaitsForALiveWriterThatHoldsTheChannels) {
     const auto start = x::telem::TimeStamp::now() - x::telem::HOUR;
     auto holder = ASSERT_NIL_P(this->client->telem.open_writer({
         .channels = {this->index.key, this->data.key},
         .start = start,
-        .authorities = {x::control::AUTHORITY_ABSOLUTE},
+        .authorities = {1},
         .subject = {.key = "holder", .name = "holder"},
     }));
     const std::vector times{start, start + x::telem::SECOND};
