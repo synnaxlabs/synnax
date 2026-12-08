@@ -72,8 +72,8 @@ type engine struct {
 	// head is the generation of the head that recovery used.
 	head uint64
 	// switched is the generation of a log that recovery made live, or zero, and
-	// switchedHead is the state before the first entry of that log. The checkpointer
-	// writes it as the head of the log once it runs.
+	// switchedHead is the state before the first entry of that log, until run gives it
+	// to the checkpointer to write as the head of the log.
 	switched     uint64
 	switchedHead *state.Snapshot
 	// ready is closed once the orphan pass is done. A writer waits for it before it
@@ -398,6 +398,7 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 	owners.Go(e.ckpt.Run, signal.CancelOnFail())
 	if e.switched != 0 {
 		e.onHead(e.switched, e.switchedHead)
+		e.switchedHead = nil
 	}
 	snapshot, err := e.state.Snapshot()
 	if err == nil {
