@@ -47,14 +47,33 @@ func bytesPerScope(txn *scope, stage func()) uint64 {
 }
 
 const (
-	bigTx = 200_000
+	// retained is the room for staged changes that the indexes of big transactions
+	// keep.
+	retained = 16
+	bigTx    = 4096
 	// pinLimit is the most heap that one big transaction may leave behind.
-	pinLimit = 1 << 20
+	pinLimit = 16 << 10
 	// steadyTx is the number of keys that each transaction of a steady load stages.
 	steadyTx = 512
 )
 
 var _ = Describe("Staged storage across transactions", func() {
+	It("Should keep room for 1,024 staged keys by default", func() {
+		m := index.NewMulti[*scope, int, string]()
+		_, finish := m.Populate()
+		finish(nil)
+		txn := &scope{}
+		stage := func(n int) func() {
+			return func() {
+				for k := range n {
+					m.Stage(txn, k, nil)
+				}
+			}
+		}
+		Expect(bytesPerScope(txn, stage(1024))).To(BeNumerically("<", 64))
+		Expect(bytesPerScope(txn, stage(1025))).To(BeNumerically(">", 1024))
+	})
+
 	DescribeTable(
 		"Should reuse its staged storage across transactions of one size",
 		func(newEngine func() engine) {
@@ -85,7 +104,7 @@ var _ = Describe("Memory a big transaction leaves behind", func() {
 	It(
 		"Should not pin the keys of a scope that deletes and restages keys in none",
 		func() {
-			m := index.NewMulti[*scope, int, string]()
+			m := index.NewMulti[*scope, int, string](index.WithRetained(retained))
 			insert, finish := m.Populate()
 			for k := range bigTx {
 				insert(k, nil)
@@ -112,10 +131,10 @@ var _ = Describe("Memory a big transaction leaves behind", func() {
 	)
 
 	It("Should keep one entry and no memory for a key staged many times", func() {
-		l := index.NewLookup[*scope, int, string]()
+		l := index.NewLookup[*scope, int, string](index.WithRetained(retained))
 		_, lfinish := l.Populate()
 		lfinish(nil)
-		m := index.NewMulti[*scope, int, string]()
+		m := index.NewMulti[*scope, int, string](index.WithRetained(retained))
 		_, mfinish := m.Populate()
 		mfinish(nil)
 		before := heapAlloc()
@@ -176,7 +195,7 @@ var _ = Describe("Memory a big transaction leaves behind", func() {
 	It(
 		"Should not pin the keys of a scope that creates and deletes new keys",
 		func() {
-			m := index.NewMulti[*scope, int, string]()
+			m := index.NewMulti[*scope, int, string](index.WithRetained(retained))
 			_, finish := m.Populate()
 			finish(nil)
 			before := heapAlloc()
@@ -198,7 +217,10 @@ var _ = Describe("Memory a big transaction leaves behind", func() {
 	It(
 		"Should not pin the forward map of a Sorted scope that creates and deletes",
 		func() {
-			s := index.NewSorted[*scope, int, string](cmp.Compare[int])
+			s := index.NewSorted[*scope, int, string](
+				cmp.Compare[int],
+				index.WithRetained(retained),
+			)
 			_, finish := s.Populate()
 			finish(nil)
 			names := make([]string, bigTx)

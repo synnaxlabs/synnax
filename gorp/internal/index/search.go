@@ -38,6 +38,7 @@ type texts[K comparable] struct {
 	// secondary holds the secondary text of each key that has any. It stays nil for an
 	// index with no secondary text.
 	secondary map[K][]string
+	retained  int
 }
 
 func (t *texts[K]) set(key K, text search.Text) {
@@ -61,12 +62,16 @@ func (t *texts[K]) get(key K) search.Text {
 
 func (t *texts[K]) isEmpty() bool { return len(t.keys) == 0 }
 
-func newTexts[K comparable]() *texts[K] { return &texts[K]{text: make(map[K][]string)} }
+func newTexts[K comparable](retained int) func() *texts[K] {
+	return func() *texts[K] {
+		return &texts[K]{text: make(map[K][]string), retained: retained}
+	}
+}
 
 // reset empties t for the next scope. It drops the storage of t when it grew past
 // retained, so that one large transaction does not hold it.
 func (t *texts[K]) reset() {
-	if len(t.keys) > retained {
+	if len(t.keys) > t.retained {
 		t.keys, t.text, t.secondary = nil, make(map[K][]string), nil
 		return
 	}
@@ -77,9 +82,9 @@ func (t *texts[K]) reset() {
 }
 
 // NewSearch returns an empty Search that waits for its bulk load.
-func NewSearch[S Scope, K comparable]() *Search[S, K] {
+func NewSearch[S Scope, K comparable](opts ...Option) *Search[S, K] {
 	s := &Search[S, K]{population: newPopulation(), committed: search.New[K]()}
-	s.overlay.create, s.overlay.flush = newTexts[K], s.flush
+	s.overlay.create, s.overlay.flush = newTexts[K](newOptions(opts).retained), s.flush
 	return s
 }
 

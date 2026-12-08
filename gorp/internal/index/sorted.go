@@ -67,13 +67,16 @@ type Sorted[S Scope, K comparable, V cmp.Ordered] struct {
 // orders the keys of entries with equal values.
 func NewSorted[S Scope, K comparable, V cmp.Ordered](
 	compareKeys func(a, b K) int,
+	opts ...Option,
 ) *Sorted[S, K, V] {
 	s := &Sorted[S, K, V]{
 		population:  newPopulation(),
 		reverse:     make(map[K]V),
 		compareKeys: compareKeys,
 	}
-	s.overlay.create, s.overlay.flush = newDelta[K, V], s.flush
+	s.overlay.create, s.overlay.flush = newDelta[K, V](
+		newOptions(opts).retained,
+	), s.flush
 	return s
 }
 
