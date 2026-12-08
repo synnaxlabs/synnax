@@ -63,8 +63,9 @@ budget, the Driver setting `outage.queue_size`, 256 MB by default. The forwarder
 once per `outage.forward_interval` (2 ms) or `outage.forward_size` (256 KB) of frames,
 not for each frame. A stop sends what the queue holds for at most
 `outage.drain_timeout`, 5 s by default, then cancels the Core stream, and drops and
-counts the rest. A stop during a backoff drops and counts the queue at once, because a
-Core open cannot be cancelled.
+counts the rest. A stop during a backoff drops and counts the queue at once, because the
+Core is down and the forwarder does not try it again. A stop cancels a Core open in
+progress at the drain deadline.
 
 The forwarder retrieves the channels of a writer before its first Core open. A task that
 starts while the Core is already unreachable therefore publishes to the bus with clock 0

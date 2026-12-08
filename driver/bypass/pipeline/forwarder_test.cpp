@@ -197,7 +197,7 @@ TEST(ForwarderTest, ClearsItsLagWarningOnceItsQueueEmpties) {
          .drain_timeout = SHORT_DRAIN,
          .breaker = {.base_interval = x::telem::MILLISECOND}}
     );
-    for (int i = 0; i < 5; i++)
+    for (int i = 0; i < 4; i++)
         ASSERT_NIL(other.write(frame(static_cast<float>(i))));
     const auto server = std::make_shared<GatedFactory>();
     const auto warnings = std::make_shared<Warnings>();
@@ -207,15 +207,48 @@ TEST(ForwarderTest, ClearsItsLagWarningOnceItsQueueEmpties) {
         {.budget = budget, .warn = record(warnings)}
     );
     x::defer::defer release([&server] { server->allow(1000); });
-    for (int i = 0; i < 2; i++)
+    for (int i = 0; i < 3; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
     server->allow(1);
     ASSERT_EVENTUALLY_EQ(warnings->size(), 1);
     EXPECT_EQ(warnings->at(0).first, "Falling behind the Core");
-    server->allow(1);
+    server->allow(2);
     ASSERT_EVENTUALLY_EQ(warnings->size(), 2);
     EXPECT_EQ(warnings->at(1).first, "");
-    ASSERT_EQ(budget->used(), 5 * FRAME_SIZE);
+    ASSERT_EQ(budget->used(), 4 * FRAME_SIZE);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_NIL(other.close());
+}
+
+/// @brief it should not warn that it falls behind while it keeps up and another
+/// forwarder holds most of the budget.
+TEST(ForwarderTest, DoesNotLagWhileItKeepsUpWithAFullBudget) {
+    const auto budget = std::make_shared<Budget>(8 * FRAME_SIZE);
+    Forwarder other(
+        factory(std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)),
+        {.channels = {1}},
+        {.budget = budget,
+         .drain_timeout = SHORT_DRAIN,
+         .breaker = {.base_interval = x::telem::MILLISECOND}}
+    );
+    for (int i = 0; i < 6; i++)
+        ASSERT_NIL(other.write(frame(static_cast<float>(i))));
+    const auto server = std::make_shared<GatedFactory>();
+    const auto warnings = std::make_shared<Warnings>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = budget, .warn = record(warnings)}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    for (int i = 0; i < 3; i++) {
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+        server->allow(1);
+        ASSERT_EVENTUALLY_EQ(server->written.load(), static_cast<size_t>(i + 1));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    for (const auto &[message, description]: warnings->snapshot())
+        EXPECT_NE(message, "Falling behind the Core");
     ASSERT_NIL(forwarder.close());
     ASSERT_NIL(other.close());
 }

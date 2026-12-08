@@ -294,15 +294,16 @@ class Forwarder {
     }
 
     /// @brief shows on the task status whether the queue lags or drops frames. The
-    /// queue lags while it holds frames and the budget is more than half full, until it
-    /// empties or the budget drains below a quarter.
+    /// queue lags once the budget is half full and the queue holds a quarter of the
+    /// used bytes, until it empties or the budget drains below a quarter. A task that
+    /// keeps up while other tasks fill the budget does not lag.
     void report() {
         if (!this->warn) return;
         const auto bytes = this->budget->used();
-        if (this->queue_bytes.load(std::memory_order_relaxed) == 0 ||
-            bytes * 4 < this->budget->size())
+        const auto queued = this->queue_bytes.load(std::memory_order_relaxed);
+        if (queued == 0 || bytes * 4 < this->budget->size())
             this->lagging = false;
-        else if (bytes * 2 >= this->budget->size())
+        else if (bytes * 2 >= this->budget->size() && queued * 4 >= bytes)
             this->lagging = true;
         if (this->dropped_total.load(std::memory_order_relaxed) > 0) {
             if (this->shown_message != "Dropped frames" ||
