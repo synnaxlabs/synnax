@@ -67,11 +67,21 @@ its newest stable Core tag, or from its `release/X.Y` branch if the branch holds
 tag. 0.60 and 0.61 get no more patches, so their sites keep their last deploy. They
 shipped while `main` held the docs, so they build only from a given `ref`, and `latest`,
 `previous`, and a release skip them. Set `ref` to build one version from another ref. A
-push to `main` deploys `next`. A stable release deploys `next`, `latest`, `previous`,
-and the train it released. An older site keeps the download links of its last deploy.
+push to `main` deploys `next`, and a push to a train's `release/X.Y` branch deploys that
+train. A stable release deploys `next`, `latest`, `previous`, and the train it released.
+An older site keeps the download links of its last deploy.
 
-To fix the docs of a released train, merge the fix into `main`, cherry-pick it onto the
-train's release branch, and deploy the train. If the branch does not exist, first cut
-`release/X.Y` from the train's newest stable Core tag. If a patch of the train shipped
-from `main`, first merge its tag into the branch. Only the root serves release notes, so
-a note for a patch of an older train also goes onto the newest train's branch.
+Each deployment records its version and commit. Before a deploy, while it holds its
+host's queue, the deploy job reads what the host serves. It refuses a commit that lacks
+the commit the host serves for the same version, because the deploy would remove live
+pages. When a new train takes the root, the train it replaces moves to its own host, so
+the job also refuses when that train's ref lacks the commit the root serves. Set `force`
+to replace the pages anyway, such as to roll back a bad deploy. A ref that holds the
+same changes under other commits, such as a cherry-pick of a branch that a deploy built,
+also needs `force`.
+
+To change the docs of a released train, such as to add a blog post, merge the change
+into `main`, then cherry-pick it onto the train's release branch in a pull request. The
+merge deploys the train. If the branch does not exist, first cut `release/X.Y` from the
+train's newest stable Core tag. Only the root serves the blog and release notes, so a
+post or a note for a patch of an older train also goes onto the newest train's branch.

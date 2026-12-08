@@ -8,7 +8,8 @@
 # included in the file licenses/APL.txt.
 
 # Deploys docs versions, each to its own host, and updates their search indexes. A push
-# to main deploys next. A person can deploy any version at any time.
+# to main deploys next, and a push to a train's release branch deploys that train. A
+# person can deploy any version at any time.
 
 name: Deploy - Docs
 
@@ -16,6 +17,7 @@ on:
   push:
     branches:
       - main
+      - "release/[0-9]+.[0-9]+"
     paths:
       - .github/workflows/deploy.docs.yaml
       - alamos/ts/**
@@ -48,6 +50,10 @@ on:
           0.61 need one)"
         type: string
         default: ""
+      force:
+        description: "Deploy a ref even when it lacks the commit its host serves now"
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       versions:
@@ -77,6 +83,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       deployments: ${{ steps.plan.outputs.deployments }}
+      refs: ${{ steps.plan.outputs.refs }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -94,14 +101,24 @@ jobs:
         working-directory: site/docs
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          VERSIONS: ${{ github.event_name == 'push' && 'next' || inputs.versions }}
-          # A push builds main as it is when the deploy runs, so the last deploy of a
-          # burst of pushes builds the newest commit.
-          REF: ${{ github.event_name != 'push' && inputs.ref || '' }}
-          RELEASED: ${{ inputs.train }}
+          EVENT: ${{ github.event_name }}
+          BRANCH: ${{ github.ref_name }}
+          VERSIONS: ${{ inputs.versions }}
+          REF: ${{ inputs.ref }}
+          CHANGED: ${{ inputs.train }}
+        # A push builds its branch as it is when the deploy runs, so the last deploy of a
+        # burst of pushes builds the newest commit.
         run: |
-          deployments=$(pnpm --silent plan-deploy)
-          echo "deployments=$deployments" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT" = push ]; then
+            if [ "$BRANCH" = main ]; then
+              export VERSIONS=next
+            else
+              export CHANGED="${BRANCH#release/}"
+            fi
+          fi
+          planned=$(pnpm --silent plan-deploy)
+          echo "deployments=$(jq -c .deployments <<< "$planned")" >> "$GITHUB_OUTPUT"
+          echo "refs=$(jq -c .refs <<< "$planned")" >> "$GITHUB_OUTPUT"
 
   deploy:
     name: Deploy ${{ matrix.version }}
@@ -136,6 +153,38 @@ jobs:
           grep -q DOCS_VERSION site/docs/turbo.json ||
             { echo "::error::$REF predates versioned docs"; exit 1; }
 
+      # An older ref holds no live page check, so it comes from this run's commit, with
+      # the docs package.json that makes Node read the check as an ES module. It goes
+      # outside the checkout, which the Deploy step uploads to Vercel.
+      - name: Check out the live page check
+        run: |
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          mkdir "$RUNNER_TEMP/check"
+          git archive FETCH_HEAD site/docs/package.json \
+            site/docs/src/util/deploy/check.ts site/docs/src/util/deploy/checkMain.ts |
+            tar -x -C "$RUNNER_TEMP/check"
+
+      # The live page check needs only Node.js.
+      - name: Set up pnpm and Node.js
+        uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
+        with:
+          cache: "false"
+          install: "false"
+
+      # A deploy that lacks a commit the host serves would remove live pages. The job
+      # holds the host's queue, so no other deploy changes the host before this one.
+      - name: Check the pages the host serves
+        if: ${{ !inputs.force }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REFS: ${{ needs.plan.outputs.refs }}
+          VERCEL_ORG_ID: team_Ct3QPGNmHHaqBqa5BBIAv2x9
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          COMMIT=$(git rev-parse HEAD) node \
+            "$RUNNER_TEMP/check/site/docs/src/util/deploy/checkMain.ts"
+
       # Every version deploys without the production domains, then takes its own host,
       # so no deployment moves another version's host. The CLI runs outside the
       # repository: npm rejects the repository's devEngines.
@@ -150,10 +199,13 @@ jobs:
           set -o pipefail
           log=$(mktemp)
           deployment=$(mktemp)
+          # The live page check reads these from the deployment that a host serves.
+          commit=$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)
           for attempt in 1 2 3; do
             if npx --yes vercel@63.1.2 deploy --cwd "$GITHUB_WORKSPACE" \
               --archive=tgz --format=json --prod --skip-domain \
               --build-env "DOCS_VERSION=$DOCS_VERSION" \
+              --meta "docsVersion=$DOCS_VERSION" --meta "docsCommit=$commit" \
               2>&1 > "$deployment" | tee "$log" >&2; then
               break
             fi
