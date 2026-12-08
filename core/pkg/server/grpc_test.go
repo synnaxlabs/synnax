@@ -127,6 +127,7 @@ var _ = Describe("gRPC keepalive defaults", Ordered, func() {
 	)
 
 	BeforeAll(func() {
+		ShouldNotLeakGoroutines()
 		healthSrv = health.NewServer()
 		b := MustSucceed(server.Serve(server.Config{
 			Listeners: []server.Listener{{Address: "localhost:0"}},
