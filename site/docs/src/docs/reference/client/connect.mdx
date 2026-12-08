@@ -664,15 +664,26 @@ The two processes share its connections, and requests fail.
 
 The Python client tells you about problems in two ways.
 
-It reports a deprecated call with the `warnings` module, as a `DeprecationWarning`.
-Python shows these only when the call is in `__main__`, the script that you run. A call
-in a module that you import shows nothing. To show all of them, run the script with
-`python -W default::DeprecationWarning script.py`, or add this line to it:
+It reports other problems in the code with the `warnings` module:
+
+- A deprecated call raises a `DeprecationWarning`. Python shows these only when the call
+  is in `__main__`, the script that you run. A call in a module that you import shows
+  nothing.
+- A TLS connection with an OpenSSL older than 3.5 raises a `sy.PostQuantumTLSWarning`. A
+  writer that converts the data type of a series, and a task command reply with no task
+  state, raise a `UserWarning`. Python shows these by default.
+
+To show all deprecations, run the script with
+`python -W default::DeprecationWarning script.py`. To show or hide one category, filter
+it in the script:
 
 ```python
 import warnings
 
+import synnax as sy
+
 warnings.simplefilter("default", DeprecationWarning)
+warnings.filterwarnings("ignore", category=sy.PostQuantumTLSWarning)
 ```
 
 It reports clock skew and a Core version that does not match the client with the
@@ -687,7 +698,8 @@ logging.getLogger("synnax.connection").setLevel(logging.ERROR)
 logging.getLogger("synnax.framer.streamer").addHandler(logging.FileHandler("sy.log"))
 ```
 
-When the client cannot reach the Core, it raises `sy.Unreachable`:
+When the client cannot reach the Core, it raises `sy.Unreachable`. When the Core does
+not answer in time, it raises `sy.Timeout`:
 
 ```python
 import synnax as sy
@@ -696,6 +708,8 @@ try:
     client = sy.Synnax(host="core.example.com", port=9090, api_key="...")
 except sy.Unreachable as e:
     print(f"Check that the Core runs: {e}")
+except sy.Timeout as e:
+    print(f"The Core did not answer: {e}")
 ```
 
 <Divider.Divider x />

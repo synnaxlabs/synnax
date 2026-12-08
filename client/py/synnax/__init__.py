@@ -46,7 +46,7 @@ __lazy_modules__ = [
     "x.exceptions",
 ]
 
-from freighter.exceptions import Unreachable
+from freighter.exceptions import Timeout, Unreachable
 from synnax import (
     bus,
     can,
@@ -263,6 +263,7 @@ __all__ = [
     "TimeSpan",
     "TimeSpanUnits",
     "TimeStamp",
+    "Timeout",
     "Timer",
     "UnauthorizedError",
     "UnexpectedError",

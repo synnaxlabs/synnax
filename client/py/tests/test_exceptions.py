@@ -118,6 +118,7 @@ class TestError:
         assert issubclass(exc, sy.Error)
 
 
-def test_exports_unreachable() -> None:
-    """Should export the Unreachable error of Freighter."""
+def test_exports_the_connection_errors() -> None:
+    """Should export the Unreachable and Timeout errors of Freighter."""
     assert sy.Unreachable is freighter.Unreachable
+    assert sy.Timeout is freighter.Timeout
