@@ -41,10 +41,13 @@ marker=$(mktemp)
 trap 'rm -f "$marker"' EXIT
 worker_running && exit 0
 mkdir -p "$trash"
+rm -rf "${trash:?}"/*
 # Each entry moves out by rename before the slow delete, so a Worker that starts during
 # the delete cannot lose a file it just made under the same name.
+taken=0
 take() {
-    mv "$@" "$(mktemp -d "$trash/XXXXXX")/" 2> /dev/null || true
+    taken=$((taken + 1))
+    mv "$1" "$trash/$taken" 2> /dev/null || true
 }
 while IFS= read -r -d '' entry; do
     take "$entry"
