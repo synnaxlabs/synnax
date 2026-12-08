@@ -24,7 +24,7 @@ var _ = Describe("Load", func() {
 	It("Should report a publish after the loads", func() {
 		s := MustSucceed(state.Open(config(&appended{}), sample()))
 		run(s)
-		Eventually(func() *state.Channel { return s.Channel(5) }).ShouldNot(BeNil())
+		Expect(s.Settle()).To(Succeed())
 		chs := make([]*state.Channel, 2)
 		count := s.Load([]uint32{6, 5}, chs)
 		Expect(chs[0].Key).To(Equal(uint32(6)))
