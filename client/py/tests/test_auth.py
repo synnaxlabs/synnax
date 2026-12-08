@@ -418,14 +418,14 @@ class TestAPIKeys:
         """Should store a key's expiry and fail requests once it passes."""
         host, port, _, _ = login_info
         _, never = fresh_client.auth.api_keys.create("never")
-        assert never.expires == sy.TimeStamp.MAX
-        expires = sy.TimeStamp.now() + sy.TimeSpan.SECOND
+        assert never.expires == sy.Timestamp.MAX
+        expires = sy.Timestamp.now() + sy.TimeSpan.SECOND
         token, key = fresh_client.auth.api_keys.create("short", expiry=expires)
         assert key.expires == expires
-        before = sy.TimeStamp.now()
+        before = sy.Timestamp.now()
         _, day = fresh_client.auth.api_keys.create("day", expiry=sy.TimeSpan.DAY)
         assert before + sy.TimeSpan.DAY <= day.expires
-        assert day.expires <= sy.TimeStamp.now() + sy.TimeSpan.DAY
+        assert day.expires <= sy.Timestamp.now() + sy.TimeSpan.DAY
         keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
         time.sleep(1.5)
         with pytest.raises(sy.AuthError):
@@ -434,7 +434,7 @@ class TestAPIKeys:
             fresh_client.auth.api_keys.create(
                 "past",
                 expiry=sy.auth.apikey.AtExpiry(
-                    value=sy.TimeStamp.now() - sy.TimeSpan.SECOND
+                    value=sy.Timestamp.now() - sy.TimeSpan.SECOND
                 ),
             )
         fresh_client.auth.api_keys.delete(never.key, key.key, day.key)

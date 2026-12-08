@@ -272,7 +272,7 @@ class TestLogin:
         assert saved is not None
         key = sy.auth.api_key_id(saved.options.api_key)
         [record] = [k for k in client.auth.api_keys.retrieve() if k.key == key]
-        assert record.expires == sy.TimeStamp.MAX
+        assert record.expires == sy.Timestamp.MAX
         delete_new_keys(client, before)
 
     def test_replaces_previous_key(

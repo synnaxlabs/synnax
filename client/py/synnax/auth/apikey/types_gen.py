@@ -41,7 +41,7 @@ class AtExpiry(BaseModel):
     """Is a fixed time."""
 
     type: Literal["at"] = "at"
-    value: telem.TimeStamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    value: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
 
 
 # Is when a new API key stops logging in.

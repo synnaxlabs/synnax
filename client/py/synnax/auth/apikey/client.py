@@ -19,7 +19,7 @@ from synnax.auth.apikey.types_gen import (
     LifetimeExpiry,
     LongestExpiry,
 )
-from synnax.telem import TimeSpan, TimeStamp
+from synnax.telem import TimeSpan, Timestamp
 
 
 class _CreateRequest(BaseModel):
@@ -28,10 +28,10 @@ class _CreateRequest(BaseModel):
     expiry: Expiry = LongestExpiry()
 
 
-def _resolve(expiry: Expiry | TimeSpan | TimeStamp | None) -> Expiry:
+def _resolve(expiry: Expiry | TimeSpan | Timestamp | None) -> Expiry:
     if expiry is None:
         return LongestExpiry()
-    if isinstance(expiry, TimeStamp):
+    if isinstance(expiry, Timestamp):
         return AtExpiry(value=expiry)
     if isinstance(expiry, TimeSpan):
         return LifetimeExpiry(value=expiry)
@@ -72,11 +72,11 @@ class Client:
         self,
         name: str,
         subject: resource.ID | None = None,
-        expiry: Expiry | TimeSpan | TimeStamp | None = None,
+        expiry: Expiry | TimeSpan | Timestamp | None = None,
     ) -> tuple[str, APIKey]:
         """Creates an API key for the subject, or for the caller when none is given.
 
-        :param expiry: when the key stops logging in: a TimeSpan lifetime, a TimeStamp,
+        :param expiry: when the key stops logging in: a TimeSpan lifetime, a Timestamp,
             or an Expiry. Defaults to the longest the Core allows: its lifetime limit
             from now, or never when it sets no limit.
         :returns: the token to log in with, the only copy of its secret, and the key.
