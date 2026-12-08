@@ -1425,4 +1425,46 @@ TEST(WriterTest, SpoolsWithTheChannelsOfTheWriter) {
     EXPECT_EQ(read.value().at<float>(2, 0), 1.5f);
     EXPECT_EQ(read.value().at<double>(3, 0), 2.5);
 }
+
+/// @brief it should drop and count the frames of an outage as unspooled until it gets
+/// the channels of the writer from the Core.
+TEST(WriterTest, CountsFramesAsUnspooledBeforeItGetsTheChannels) {
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("writer_test_" + x::uuid::create().to_string());
+    x::defer::defer remove([&] { std::filesystem::remove_all(dir); });
+    const std::shared_ptr spool = ASSERT_NIL_P(spool::Spool::open({.dir = dir}));
+    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
+    auto warnings = std::make_shared<x::sync::List<std::string>>();
+    WriterFactory factory(
+        server,
+        std::make_shared<Bus>(),
+        std::make_shared<control::States>(),
+        7,
+        [](const std::vector<synnax::channel::Key> &,
+           const std::shared_ptr<freighter::Canceler> &) {
+            return std::pair{
+                std::vector<synnax::channel::Channel>{},
+                freighter::UNREACHABLE,
+            };
+        },
+        {.warn =
+             [warnings](const std::string &, const std::string &description) {
+                 warnings->push_back(description);
+             },
+         .breaker = {.base_interval = x::telem::HOUR}},
+        {.spool = spool, .header = {.cluster = x::uuid::create()}}
+    );
+    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
+    x::telem::Frame fr;
+    fr.emplace(1, x::telem::Series(1.5f));
+    ASSERT_NIL(writer->write(fr));
+    ASSERT_NIL(writer->close());
+    ASSERT_TRUE(spool->segments().empty());
+    ASSERT_FALSE(warnings->empty());
+    ASSERT_EQ(
+        warnings->at(warnings->size() - 1),
+        "Dropped 1 frame because the Driver could not store them on disk for the "
+        "Core."
+    );
+}
 }

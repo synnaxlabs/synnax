@@ -515,6 +515,12 @@ x::errors::Error Writer::sync_if_due() {
     return this->failed;
 }
 
+x::errors::Error Writer::sync() {
+    if (this->failed || this->file == nullptr) return this->failed;
+    this->failed = this->file->sync();
+    return this->failed;
+}
+
 x::telem::TimeSpan Writer::sync_interval() const {
     return this->spool.cfg.sync_interval;
 }

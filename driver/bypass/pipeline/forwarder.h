@@ -91,6 +91,10 @@ struct Drops {
 using OpenSegment = std::function<
     std::pair<std::unique_ptr<spool::Writer>, x::errors::Error>()>;
 
+/// @brief returns the channels of a frame that the subject of a forwarder may write.
+/// Called from the forwarder thread.
+using Filter = std::function<x::telem::Frame(const x::telem::Frame &)>;
+
 /// @brief configures a Forwarder.
 struct ForwarderConfig {
     /// @brief the bytes that queued frames and authority changes hold, overhead
@@ -103,8 +107,9 @@ struct ForwarderConfig {
     /// @brief the shortest time between two reports of a new drop count. While it backs
     /// off from a transient Core error, the forwarder also reports at this interval.
     x::telem::TimeSpan drop_report_interval = OutageConfig{}.drop_report_interval;
-    /// @brief the longest time that close() sends queued ops to the Core. It drops and
-    /// counts what is left after it, and ends a write or close that blocks on the Core.
+    /// @brief the longest time that close() sends queued ops to the Core. It spools
+    /// what is left after it, or drops and counts it without a spool, and ends a write
+    /// or close that blocks on the Core.
     x::telem::TimeSpan drain_timeout = OutageConfig{}.drain_timeout;
     /// @brief the longest time that a frame waits in the queue for others to go to the
     /// Core with it.
@@ -138,6 +143,9 @@ struct ForwarderConfig {
     /// and when it stops, the forwarder stores its queued frames there, so the Core
     /// gets them later. Null drops and counts them.
     OpenSegment open_segment;
+    /// @brief keeps the channels of a frame that the forwarder may write, before the
+    /// frame goes to the spool. Null keeps all of them.
+    Filter filter;
 };
 
 /// @brief delivers a task's frames and authority changes to the Core in order, on its
@@ -173,6 +181,7 @@ class Forwarder {
     const x::breaker::Config backoff;
     const x::telem::TimeSpan subject_wait;
     const OpenSegment open_segment;
+    const Filter filter;
 
     // Only the forwarder thread touches these.
     size_t failures = 0;
@@ -442,15 +451,25 @@ class Forwarder {
         }
     }
 
-    /// @brief stores fr in the segment of the outage, and starts one when there is
-    /// none.
+    /// @brief stores the channels of fr that the forwarder may write in the segment of
+    /// the outage, and starts one when there is none. Ends the segment when it refuses
+    /// fr, so the next frame starts a new one.
     x::errors::Error store(const x::telem::Frame &fr) {
+        x::telem::Frame kept;
+        const auto *out = &fr;
+        if (this->filter) {
+            kept = this->filter(fr);
+            if (kept.empty()) return x::errors::NIL;
+            out = &kept;
+        }
         if (this->segment == nullptr) {
             auto [seg, err] = this->open_segment();
             if (err) return err;
             this->segment = std::move(seg);
         }
-        return this->segment->write(fr);
+        const auto err = this->segment->write(*out);
+        if (err) this->close_segment();
+        return err;
     }
 
     /// @brief stores the frames of batch in the spool, drops and counts the ones it
@@ -481,19 +500,24 @@ class Forwarder {
     }
 
     /// @brief closes the segment of the outage, so the spool can send it to the Core.
-    void end_segment() {
+    void close_segment() {
         if (this->segment == nullptr) return;
         if (const auto err = this->segment->close())
             LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                          << " failed to close its spool segment: " << err;
         this->segment = nullptr;
+    }
+
+    /// @brief closes the segment of the outage, and logs the next spool error again.
+    void end_segment() {
+        this->close_segment();
         this->spool_err = x::errors::NIL;
     }
 
-    /// @brief stores the queue in the spool when there is one, then drops and counts
-    /// what is left as stopped.
-    void stop_queue() {
-        if (this->open_segment) {
+    /// @brief stores the queue in the spool when spooled, then drops and counts what is
+    /// left as stopped.
+    void stop_queue(const bool spooled) {
+        if (spooled) {
             {
                 std::lock_guard lock(this->mu);
                 this->batch.swap(this->queue);
@@ -509,11 +533,11 @@ class Forwarder {
     /// @brief why wait_batch returned.
     enum class Woke { TIME, STOP, RETRY };
 
-    /// @brief waits until until, a stop, a retry, or, with a spool, a batch of ops,
+    /// @brief waits until until, a stop, a retry, or, when spooled, a batch of ops,
     /// which it moves into batch.
-    Woke wait_batch(const std::chrono::steady_clock::time_point until) {
+    Woke
+    wait_batch(const std::chrono::steady_clock::time_point until, const bool spooled) {
         std::unique_lock lock(this->mu);
-        const bool spooled = static_cast<bool>(this->open_segment);
         auto wake = std::min(
             until,
             std::chrono::steady_clock::now() + this->drop_report_interval
@@ -559,30 +583,33 @@ class Forwarder {
         this->budget->release(bytes);
     }
 
-    /// @brief waits out the backoff after a transient Core error, or until retry(),
-    /// spools the queue, and reports it while it waits. Returns false once close()
-    /// begins, so a stop never waits it out. Returns true with the queue spooled, so
-    /// the next live writer gets only newer frames.
-    bool back_off(const x::errors::Error &err) {
+    /// @brief waits out the backoff after a Core error, or until retry(), and reports
+    /// the queue while it waits. When spooled, it spools the queue and returns true
+    /// with the queue spooled and synced, so the next live writer gets only newer
+    /// frames. Returns false once close() begins, so a stop never waits it out.
+    bool back_off(const x::errors::Error &err, const bool spooled) {
         this->failures++;
         const auto interval = this->backoff.interval(this->failures);
         LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name << " retry "
                      << this->failures << " in " << interval.seconds() << " s: " << err;
         const auto until = std::chrono::steady_clock::now() + interval.chrono();
         while (true) {
-            const auto woke = this->wait_batch(until);
+            const auto woke = this->wait_batch(until, spooled);
             if (woke == Woke::STOP) return false;
-            this->spool_batch();
+            if (spooled) this->spool_batch();
+            const bool done = woke == Woke::RETRY ||
+                              std::chrono::steady_clock::now() >= until;
+            // The next open can block for longer than the sync interval.
             if (this->segment != nullptr) {
-                if (const auto sync_err = this->segment->sync_if_due();
-                    sync_err && !this->spool_err) {
+                const auto sync_err = done ? this->segment->sync()
+                                           : this->segment->sync_if_due();
+                if (sync_err && !this->spool_err) {
                     LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                                  << " failed to sync its spool segment: " << sync_err;
                     this->spool_err = sync_err;
                 }
             }
-            if (woke == Woke::RETRY || std::chrono::steady_clock::now() >= until)
-                return true;
+            if (done) return true;
             this->report();
         }
     }
@@ -591,19 +618,22 @@ class Forwarder {
     /// subject within subject_wait. Any other Core error stops the forwarder. Returns
     /// false when the forwarder must stop.
     bool wait(const x::errors::Error &err) {
+        const bool transient = synnax::errors::classify(err) ==
+                               synnax::errors::Kind::TRANSIENT;
+        // A refusal for the subject keeps the queue for the Core.
+        const bool spooled = transient && this->open_segment;
         if (this->expired()) {
-            this->stop_queue();
+            this->stop_queue(spooled);
             this->settle();
             return false;
         }
         if (this->refusals.record(err)) this->failures = 0;
         const bool refused = err.matches(x::errors::SUBJECT_TAKEN) &&
                              this->refusals.within(this->subject_wait);
-        if (refused ||
-            synnax::errors::classify(err) == synnax::errors::Kind::TRANSIENT) {
+        if (refused || transient) {
             this->settle();
-            if (this->back_off(err)) return true;
-            this->stop_queue();
+            if (this->back_off(err, spooled)) return true;
+            this->stop_queue(spooled);
             return false;
         }
         LOG(ERROR) << "[bypass.forwarder] " << this->config.subject.name
@@ -813,7 +843,7 @@ class Forwarder {
             // The Core ends a writer's stream with an error unless the writer closes.
             if (!err && lost) err = synnax::framer::WRITER_CLOSED;
             if (!err) {
-                this->stop_queue();
+                this->stop_queue(static_cast<bool>(this->open_segment));
                 return;
             }
             if (!this->wait(err)) return;
@@ -846,6 +876,7 @@ public:
         backoff(cfg.breaker),
         subject_wait(cfg.subject_wait),
         open_segment(cfg.open_segment),
+        filter(cfg.filter),
         open_canceler(std::move(open_canceler)) {
         this->thread = std::thread([this] { this->run(); });
     }
@@ -940,8 +971,9 @@ public:
     }
 
     /// @brief sends what the queue holds while the Core is reachable, for at most
-    /// ForwarderConfig::drain_timeout, then closes the Core writer. Drops and counts
-    /// what is left, and all of the queue while it backs off from a transient error.
+    /// ForwarderConfig::drain_timeout, then closes the Core writer. Spools what is
+    /// left, and all of the queue while it backs off from a transient error. Without a
+    /// spool, or when the spool refuses them, it drops and counts those frames.
     /// @returns the Core error that stopped the forwarder, if any.
     x::errors::Error close() {
         {

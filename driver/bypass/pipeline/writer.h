@@ -229,7 +229,11 @@ public:
             this->bus,
             this->retrieve_channels
         );
-        if (this->spool.spool != nullptr)
+        if (this->spool.spool != nullptr) {
+            forwarder_cfg.filter = [states = this->states,
+                                    subject = cfg.subject](const x::telem::Frame &fr) {
+                return states->filter(fr, subject);
+            };
             forwarder_cfg.open_segment =
                 [clock, spool = this->spool, subject = cfg.subject]()
                 -> std::pair<std::unique_ptr<spool::Writer>, x::errors::Error> {
@@ -246,6 +250,7 @@ public:
                     segment_header(spool.header, clock->channels(), subject)
                 );
             };
+        }
         auto forwarder = std::make_unique<Forwarder>(
             clock,
             cfg,
