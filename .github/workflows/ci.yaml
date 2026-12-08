@@ -371,6 +371,7 @@ jobs:
       coverage_flag: cesium
       directory: cesium
       macos: *full
+      ubuntu_runner: ubuntu-build-bot
       windows: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -520,16 +521,17 @@ jobs:
       contains(fromJSON(needs.changes.outputs.ci), 'core')
     uses: ./.github/workflows/test.go.yaml
     with:
-      cached: ${{ !inputs.full }}
+      # A --race --cover run of a Core shard fills a bot that has 40 GB free.
+      bot_free_gb: 60
       coverage_flag: core
       directory: core
+      go_test: ${{ !inputs.full }}
       # A hosted runner takes about 30 minutes to build the Core for lint.
       lint_runner: ubuntu-build-bot
       os_specific: true
       macos: *full
-      # warm.go.yaml saves a go test cache for each shard, so it sets the same count.
       shards: 4
-      warmed: true
+      ubuntu_runner: ubuntu-build-bot
       windows: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
