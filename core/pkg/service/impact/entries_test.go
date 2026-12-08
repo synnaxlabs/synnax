@@ -198,6 +198,63 @@ var _ = Describe("Entries", func() {
 		})
 	})
 
+	Describe("A noted record that the delete removes", func() {
+		var noted resource.ID
+		BeforeEach(func() {
+			plain := impact.Deleter{
+				Plan: func(
+					_ context.Context,
+					_ gorp.Snapshot,
+					ids []resource.ID,
+				) ([]resource.ID, gorp.DeleteEffects, error) {
+					return ids, gorp.DeleteEffects{}, nil
+				},
+				Delete: func(
+					context.Context,
+					gorp.Tx,
+					[]resource.ID,
+					gorp.DeleteEffects,
+				) error {
+					return nil
+				},
+			}
+			noting := plain
+			noting.Entries = func(
+				context.Context,
+				gorp.Snapshot,
+				[]resource.ID,
+				gorp.DeleteEffects,
+			) ([]impact.Entry, error) {
+				return []impact.Entry{{
+					Record: noted,
+					Effect: impact.EffectKeep,
+					Notes:  []impact.Note{impact.NoteBareRebind},
+				}}, nil
+			}
+			svc = MustSucceed(impact.OpenService(impact.ServiceConfig{
+				Deleters: map[resource.Type]impact.Deleter{label: noting, rng: plain},
+				RecordOf: func(t gorp.Target) resource.ID {
+					return resource.ID{Type: resource.Type(t.Table), Key: t.Key}
+				},
+			}))
+		})
+
+		DescribeTable(
+			"Should leave the record out of the entries",
+			func(ctx SpecContext, record resource.ID) {
+				noted = record
+				Expect(MustSucceed(svc.Plan(
+					ctx,
+					db,
+					[]resource.ID{labelOf("1"), rangeOf("1")},
+					impact.PlanOptions{},
+				)).Entries).To(BeEmpty())
+			},
+			Entry("of the batch that notes it", labelOf("1")),
+			Entry("of another batch", rangeOf("1")),
+		)
+	})
+
 	Describe("Token", func() {
 		records := []resource.ID{labelOf("1")}
 		withPath := func(path *string) impact.Plan {

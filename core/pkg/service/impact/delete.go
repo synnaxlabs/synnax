@@ -79,15 +79,14 @@ func (s *Service) planDelete(
 			batch{deleter: d, removed: removed, effects: effects},
 		)
 	}
-	// A Deleter plans its own type whole, so only another batch removes a holder.
-	var removed map[resource.ID]int
-	if len(p.batches) > 1 {
-		removed = make(map[resource.ID]int)
-		for i, b := range p.batches {
-			for _, id := range b.removed {
-				removed[id] = i
-			}
+	removed := make(map[resource.ID]int)
+	for i, b := range p.batches {
+		for _, id := range b.removed {
+			removed[id] = i
 		}
+	}
+	// A Deleter plans its own type whole, so only another batch removes a holder.
+	if len(p.batches) > 1 {
 		if err := s.orderBatches(&p, removed); err != nil {
 			return planned{}, err
 		}
@@ -103,6 +102,9 @@ func (s *Service) planDelete(
 			return planned{}, err
 		}
 		for _, e := range more {
+			if hasKey(removed, e.Record) {
+				continue
+			}
 			if !foldNotes(&p, held, e) {
 				p.Entries = append(p.Entries, e)
 				added = true

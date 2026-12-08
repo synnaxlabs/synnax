@@ -189,16 +189,15 @@ func (s *Service) readable(path string) bool {
 	return ok
 }
 
-// rebinds returns, sorted, each holder record that removed does not hold whose text
-// holds a bare reference that Arc binds, at its scope, to a channel of keys at a path
-// that Arc cannot read bare, as snap sees it. It reads the index, lexes under the
-// caller's lock only the records written since the index's stamps, and analyzes only
-// the records whose text holds such a name.
+// rebinds returns, sorted, each holder record whose text holds a bare reference that
+// Arc binds, at its scope, to a channel of keys at a path that Arc cannot read bare, as
+// snap sees it. It reads the index, lexes under the caller's lock only the records
+// written since the index's stamps, and analyzes only the records whose text holds such
+// a name.
 func (s *Service) rebinds(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	keys []channel.Key,
-	removed []resource.ID,
 ) ([]resource.ID, error) {
 	byKey, err := s.cfg.Channel.PathsByKeys(ctx, snap, keys)
 	if err != nil {
@@ -223,12 +222,8 @@ func (s *Service) rebinds(
 		}
 		candidates.Add(ids...)
 	}
-	gone := set.New(removed...)
 	var out []resource.ID
 	for id := range candidates {
-		if gone.Contains(id) {
-			continue
-		}
 		h := s.cfg.TextHolders[id.Type]
 		src, ok, err := h.Read(ctx, snap, id)
 		if err != nil {
