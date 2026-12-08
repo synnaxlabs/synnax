@@ -797,8 +797,7 @@ type fetchRange struct {
 // commits, and calls visit with each record in offset order. It skips control records.
 // It returns the first error of each topic, once it has read every range or the fetch
 // timeout of conn passes. A topic with a range that it did not read in that time gets
-// an
-// error.
+// an error.
 func fetch(
 	ctx context.Context,
 	conn probeConnection,
