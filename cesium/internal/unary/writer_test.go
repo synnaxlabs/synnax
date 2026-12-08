@@ -1102,6 +1102,109 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Expect(w1.Close()).To(Succeed())
 					},
 				)
+				Describe("Writes at an alignment on a shared claim", func() {
+					var w1, w2 *unary.Writer
+					a := telem.NewAlignment(5, 0)
+					BeforeEach(func(ctx SpecContext) {
+						Expect(unary.Write(
+							ctx,
+							indexDB,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
+						)).To(Succeed())
+						w1 = DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 13 * telem.SecondTS},
+						)))
+						w2 = DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						MustSucceed2(
+							w1.WriteAtUnless(telem.NewSeries([]int64{3, 4}), a, nil),
+						)
+					})
+					Specify("Write at the next position of the domain",
+						func(ctx SpecContext) {
+							Expect(MustSucceed2(w2.WriteAtUnless(
+								telem.NewSeries([]int64{5}),
+								a.AddSamples(2),
+								nil,
+							))).To(Equal(a.AddSamples(2)))
+							Expect(
+								MustSucceed(w1.Commit(ctx)),
+							).To(Equal(15*telem.SecondTS + 1))
+						},
+					)
+					DescribeTable(
+						"Write that does not start at the next position of the domain",
+						func(ctx SpecContext, at telem.Alignment) {
+							Expect(w2.WriteAtUnless(
+								telem.NewSeries([]int64{0}),
+								at,
+								nil,
+							)).Error().To(MatchError(unary.ErrMisaligned))
+							Expect(
+								MustSucceed(w1.Commit(ctx)),
+							).To(Equal(14*telem.SecondTS + 1))
+						},
+						Entry("after it", a.AddSamples(3)),
+						Entry("before it", a),
+						Entry("in another alignment domain", telem.NewAlignment(6, 0)),
+					)
+					Specify("Commit with a zero end after another writer's commit",
+						func(ctx SpecContext) {
+							Expect(
+								MustSucceed(w1.Commit(ctx)),
+							).To(Equal(14*telem.SecondTS + 1))
+							MustSucceed2(w2.WriteAtUnless(
+								telem.NewSeries([]int64{5}),
+								a.AddSamples(2),
+								nil,
+							))
+							reached, left, skipped := MustSucceed3(
+								w1.CommitHeldUnless(ctx, 0, nil, nil),
+							)
+							Expect(reached).To(Equal(15*telem.SecondTS + 1))
+							Expect(left).To(BeFalse())
+							Expect(skipped).To(BeFalse())
+						},
+					)
+					Specify("Left commit of a series in a domain that ended",
+						func(ctx SpecContext) {
+							b := telem.NewAlignment(4, 0)
+							Expect(w2.WriteAtUnless(
+								telem.NewSeries([]int64{0}),
+								b,
+								nil,
+							)).Error().To(MatchError(unary.ErrMisaligned))
+							reached, left, skipped := MustSucceed3(
+								w2.CommitHeldUnless(ctx, 0, nil, nil),
+							)
+							Expect(reached).To(Equal(14*telem.SecondTS + 1))
+							Expect(left).To(BeFalse())
+							Expect(skipped).To(BeFalse())
+							Expect(
+								MustSucceed(w2.EndDomainUnless(ctx, nil)),
+							).To(BeFalse())
+							MustSucceed2(
+								w2.WriteAtUnless(telem.NewSeries([]int64{0}), b, nil),
+							)
+							Expect(
+								MustSucceed(w2.Commit(ctx)),
+							).To(Equal(10*telem.SecondTS + 1))
+							reached, left, skipped = MustSucceed3(w1.CommitHeldUnless(
+								ctx,
+								14*telem.SecondTS+1,
+								nil,
+								nil,
+							))
+							Expect(reached).To(Equal(14*telem.SecondTS + 1))
+							Expect(left).To(BeTrue())
+							Expect(skipped).To(BeFalse())
+						},
+					)
+				})
 				Specify("Open Writer domain overlap", func(ctx SpecContext) {
 					Expect(
 						unary.Write(

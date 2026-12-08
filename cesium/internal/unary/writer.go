@@ -72,6 +72,12 @@ var (
 	ErrWriterClosed                             = resource.NewClosedError(
 		"unary.writer",
 	)
+	// ErrMisaligned is returned by WriteAtUnless when the domain that the holders of
+	// the writer's claim share holds samples, and the series does not start at the
+	// domain's next position.
+	ErrMisaligned = errors.New(
+		"series does not start at the next position of the domain",
+	)
 )
 
 // Validate implements config.Config.
@@ -144,6 +150,8 @@ type sharedWriter struct {
 	alignments *telem.AlignmentCounter
 	// commits counts the commits of the domain writer.
 	commits uint64
+	// ends counts the domains that the domain writer ended.
+	ends uint64
 }
 
 func (w *sharedWriter) loadAlignment() telem.Alignment {
@@ -176,6 +184,7 @@ func (w *sharedWriter) endDomain(ctx context.Context) error {
 	}
 	w.tracker.reset()
 	w.storeAlignment(a)
+	w.ends++
 	return nil
 }
 
@@ -198,6 +207,9 @@ type Writer struct {
 	closed bool
 	// wroteAt is the commit count of the shared writer at the writer's last write.
 	wroteAt uint64
+	// wroteIn is the count of ended domains of the shared writer at the writer's last
+	// write.
+	wroteIn uint64
 }
 
 func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (
@@ -297,7 +309,8 @@ func (w *Writer) WriteUnless(
 // WriteAtUnless validates and writes series, unless skip returns true for the channel.
 // It stamps series with a, an alignment in the sample space of the channel's index. It
 // calls skip as WriteUnless does. It returns the alignment of the first sample written,
-// and true when it skipped the series.
+// and true when it skipped the series. It writes nothing and returns ErrMisaligned when
+// the shared domain holds samples and a is not its next position.
 func (w *Writer) WriteAtUnless(
 	series telem.Series,
 	a telem.Alignment,
@@ -329,6 +342,9 @@ func (w *Writer) write(
 		}
 		mark := dw.highWaterMark
 		stored := !*w.cfg.Unstored
+		if stored && !derive && dw.Len() > 0 && a != dw.loadAlignment() {
+			return ErrMisaligned
+		}
 		if w.Channel.IsIndex && stored {
 			var err error
 			if mark, err = checkOrder(mark, series); err != nil {
@@ -360,7 +376,7 @@ func (w *Writer) write(
 		// instead of colliding with it.
 		dw.storeAlignment(a.AddSamples(uint32(series.Len())))
 		if !stored {
-			w.wroteAt = dw.commits
+			w.wroteAt, w.wroteIn = dw.commits, dw.ends
 			return nil
 		}
 		baseOffset := uint32(dw.tracker.domainBytes)
@@ -369,7 +385,7 @@ func (w *Writer) write(
 			return err
 		}
 		dw.highWaterMark = mark
-		w.wroteAt = dw.commits
+		w.wroteAt, w.wroteIn = dw.commits, dw.ends
 		return nil
 	})
 	if err != nil {
@@ -447,11 +463,17 @@ func (w *Writer) Commit(ctx context.Context) (telem.TimeStamp, error) {
 	return ts, nil
 }
 
-// stored reports whether a commit after the writer's last write stored its series
-// through end: the domain that the writer shares with the other holders of its claim
-// reaches end or starts at or after it.
+// stored reports whether the series of the writer's last write is stored through a
+// non-zero end. It is when the domain of the write ended, as a commit of the domain
+// comes before every end. It is also when a commit after the write stored the domain
+// that the writer shares with the other holders of its claim, and the domain reaches
+// end or starts at or after it.
 func (w *Writer) stored(dw *sharedWriter, end telem.TimeStamp) bool {
-	return dw.commits > w.wroteAt && (dw.CommitEnd() >= end || !dw.Start.Before(end))
+	if end.IsZero() {
+		return false
+	}
+	return dw.ends > w.wroteIn ||
+		dw.commits > w.wroteAt && (dw.CommitEnd() >= end || !dw.Start.Before(end))
 }
 
 // reach returns the end that the commits of dw reach for a series that ends at end. A
@@ -465,11 +487,13 @@ func reach(dw *sharedWriter, end telem.TimeStamp) telem.TimeStamp {
 
 // CommitHeldUnless commits the written series with end as the end of the domain, unless
 // skip returns true for the channel. An index commits past the last stamp of every
-// holder of its claim when that is after end. It leaves the commit when a commit after
-// the writer's last write stored the series through end: the domain that the writer
-// shares with the other holders of its claim reaches end or starts at or after it. When
-// g is not nil, readers see the commit only once g publishes. It calls a non-nil skip
-// first with no lock and skips at once on true. Otherwise it calls skip again under the
+// holder of its claim when that is after end. A zero end commits every written sample
+// of the domain through the last one. It leaves the commit when the series of the
+// writer's last write is stored through a non-zero end: the domain of the write ended,
+// or a commit after the write stored the domain that the writer shares with the other
+// holders of its claim, and the domain reaches end or starts at or after it. When g is
+// not nil, readers see the commit only once g publishes. It calls a non-nil skip first
+// with no lock and skips at once on true. Otherwise it calls skip again under the
 // claim's lock, so the decision holds for the commit. It returns the end that the
 // commits of the domain reach, true for left when it leaves the commit, and true for
 // skipped when it skips the commit for skip.

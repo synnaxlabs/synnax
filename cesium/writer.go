@@ -160,7 +160,7 @@ func (w *Writer) Write(
 		commitSkipped bool
 	)
 	w.excluded = w.excluded[:0]
-	if fr, err = w.idx.write(skip, &w.excluded, fr); err != nil {
+	if fr, err = w.idx.write(ctx, skip, &w.excluded, fr); err != nil {
 		return Frame{}, false, w.fail(err)
 	}
 	if w.autoCommit {
