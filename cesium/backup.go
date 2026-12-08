@@ -13,6 +13,9 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
@@ -51,13 +54,14 @@ func MetaFiles(fs xfs.FS) ([]string, error) {
 // RestoreMeta puts the metadata files in backup, at the paths that MetaFiles returns,
 // back into the database in fs, and keeps the telemetry. It first renames each file of
 // the pointer log layout in fs to <name>.<identity>.undone, with the identity of its
-// database in hex, so the old layout opens fs again and a later restore keeps these
-// files. It then removes the files of each channel whose delete has not finished, so a
-// channel that backup knows comes back with no data. As Open does, it keeps the files
-// of such a channel that a kept channel names as its index. It moves the directory of
-// each channel that backup has no metadata for into the directory orphans in fs, which
-// it creates when needed. It then clears the deletes. Its changes are durable when it
-// returns, and a power loss before then loses no channel. No DB may be open on fs.
+// database in hex, or the next value up when an earlier undo has those names. So the
+// old layout opens fs again and a later restore keeps these files. It then removes the
+// files of each channel whose delete has not finished, so a channel that backup knows
+// comes back with no data. As Open does, it keeps the files of such a channel that a
+// kept channel names as its index. It moves the directory of each channel that backup
+// has no metadata for into the directory orphans in fs, which it creates when needed.
+// It then clears the deletes. Its changes are durable when it returns, and a power loss
+// before then loses no channel. No DB may be open on fs.
 func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
 	if err = undoPointerLog(fs); err != nil {
 		return err
@@ -116,46 +120,104 @@ func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
 }
 
 // undoPointerLog renames each file of the pointer log layout in fs to
-// <name>.<identity>.undone. It renames the files of the channel directories, then the
-// logs, then the heads, and syncs each directory after its renames, so an undo that a
-// crash cuts short reads the same identity again from a head that is left.
+// <name>.<identity>.undone. When files of an earlier undo take that identity, it takes
+// the next identity up that no file takes. It renames the files of the channel
+// directories, then the logs and heads, then the file it read the identity from, and
+// syncs each directory after its renames. So an undo that a crash cuts short reads the
+// same identity again from that file, and takes the same suffix again.
 func undoPointerLog(fs xfs.FS) error {
 	r := &recovery{fs: fs}
 	if _, err := r.list(); err != nil {
 		return err
 	}
-	db, err := r.identity()
+	db, source, err := r.identity()
 	if err != nil {
 		return err
 	}
-	suffix := fmt.Sprintf(".%016x%s", db, undoneSuffix)
 	keys, err := channelKeys(fs)
 	if err != nil {
 		return err
 	}
-	for _, key := range keys {
+	infos, err := fs.List("")
+	if err != nil {
+		return err
+	}
+	ids := make(map[string][]uint64)
+	undoneIDs(ids, "", infos)
+	dirs := make([][]string, len(keys))
+	for i, key := range keys {
 		dir := keyToDirName(key)
 		infos, err := fs.List(dir)
 		if err != nil {
 			return err
 		}
-		var names []string
+		undoneIDs(ids, dir, infos)
 		for _, info := range infos {
 			name := info.Name()
 			if !info.IsDir() && (name == channelFile || segmentFile(name)) {
-				names = append(names, path.Join(dir, name))
+				dirs[i] = append(dirs[i], path.Join(dir, name))
 			}
 		}
-		if err = renameAll(fs, dir, names, suffix); err != nil {
+	}
+	root := lo.Map(r.logs, func(g uint64, _ int) string { return log.Name(g) })
+	for _, g := range r.heads {
+		root = append(root, checkpoint.Name(g))
+	}
+	root = lo.Without(root, source)
+	var last []string
+	if source != "" {
+		last = []string{source}
+	}
+	live := set.New(slices.Concat(lo.Flatten(dirs), root, last)...)
+	suffix := freeSuffix(db, live, ids)
+	for i, key := range keys {
+		if err = renameAll(fs, keyToDirName(key), dirs[i], suffix); err != nil {
 			return err
 		}
 	}
-	logs := lo.Map(r.logs, func(g uint64, _ int) string { return log.Name(g) })
-	if err = renameAll(fs, "", logs, suffix); err != nil {
+	if err = renameAll(fs, "", root, suffix); err != nil {
 		return err
 	}
-	heads := lo.Map(r.heads, func(g uint64, _ int) string { return checkpoint.Name(g) })
-	return renameAll(fs, "", heads, suffix)
+	return renameAll(fs, "", last, suffix)
+}
+
+// undoneIDs adds to ids the identity of each file of infos, in directory dir, that an
+// undo renamed, under the name the file had before.
+func undoneIDs(ids map[string][]uint64, dir string, infos []xfs.FileInfo) {
+	for _, info := range infos {
+		rest, ok := strings.CutSuffix(info.Name(), undoneSuffix)
+		dot := len(rest) - 17
+		if !ok || info.IsDir() || dot < 0 || rest[dot] != '.' {
+			continue
+		}
+		id, err := strconv.ParseUint(rest[dot+1:], 16, 64)
+		if err != nil {
+			continue
+		}
+		name := path.Join(dir, rest[:dot])
+		ids[name] = append(ids[name], id)
+	}
+}
+
+// freeSuffix returns .<id>.undone, with id in hex, for the first id up from db that no
+// file of ids takes. A file takes its id when the name it had before is in live, or
+// when that name also has a higher id. A file that an undo renames past a taken id then
+// has that id and a higher one, so an undo that a crash cuts short takes the same id
+// again.
+func freeSuffix(db uint64, live set.Set[string], ids map[string][]uint64) string {
+	taken := func(id uint64) bool {
+		for name, named := range ids {
+			if slices.Contains(named, id) &&
+				(live.Contains(name) || slices.Max(named) > id) {
+				return true
+			}
+		}
+		return false
+	}
+	for taken(db) {
+		db++
+	}
+	return fmt.Sprintf(".%016x%s", db, undoneSuffix)
 }
 
 // renameAll renames each of names, in directory dir of fs, to the name with suffix
