@@ -7,11 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, type destructor, id } from "@synnaxlabs/x";
-import { z } from "zod";
+import { array, id } from "@synnaxlabs/x";
 
-import { actions } from "@/actions";
 import { createOf, reduceAll } from "@/ni/device/actions";
 import {
   type Action,
@@ -27,9 +24,9 @@ import {
   keyZ,
   type New,
   resourceID,
-  type RetrieveRequest,
   retrieveRequestZ,
   retrieveResponseZ,
+  type Status,
   statusZ,
 } from "@/ni/device/types.gen";
 import {
@@ -40,9 +37,8 @@ import {
   retrieveInputZ,
   serverComputed,
 } from "@/ni/device/where.gen";
-import { query } from "@/query";
-import type { status } from "@/status";
-import { util } from "@/util";
+import { statused } from "@/statused";
+import type { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_ni_device_set";
 export const ACTION_CHANNEL_NAME = "sy_ni_device_action_set";
@@ -50,166 +46,53 @@ export const DELETE_CHANNEL_NAME = "sy_ni_device_delete";
 
 type Stored = Omit<Device, "status">;
 
-const createReqZ = z.object({ devices: deviceZ.array(), dispatchKey: z.string() });
-const createResZ = z.object({ devices: deviceZ.array() });
-const deleteReqZ = z.object({ keys: keyZ.array() });
-const emptyResZ = z.object({});
-
-const filterParamsZ = retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape);
-type FilterParams = query.RequestInput<typeof filterParamsZ>;
-const { requestParamsZ, retrieveParamsZ, singleQueryZ } =
-  util.createStatusRetrieveSchemas({
-    key: keyZ,
-    request: retrieveRequestZ,
-    filter: filterParamsZ,
-  });
-
-const retrieveMultiParamsZ = z.union([query.keysRequestZ(keyZ), requestParamsZ]);
-
-type OneParams = query.OneInput<typeof retrieveMultiParamsZ>;
+const schemas = statused.createSchemas(
+  keyZ,
+  retrieveRequestZ,
+  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
+);
 
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
-type RetrieveParams = RetrieveSingleParams | RetrieveRequest;
+export interface ClientConfig extends statused.Config {}
 
-const stripStatus = ({ status: _, ...device }: Device): Stored => device;
-
-export interface ClientConfig {
-  unary: UnaryClient;
-  cache: query.Cache;
-  statuses: status.Client;
-}
-
-/** Client creates, retrieves, updates, and deletes NI devices. */
-export class Client extends query.Retriever<
-  typeof retrieveMultiParamsZ,
-  Key,
+/**
+ * Client creates, retrieves, updates, and deletes NI devices.
+ *
+ * create gives each new device a pending status. It throws a ValidationError if a
+ * device is invalid, its key exists, or its rack does not exist.
+ */
+export class Client extends statused.Client<
+  typeof schemas.multiZ,
   Stored,
-  Device,
-  RetrieveSingleParams,
-  RetrieveSingleParams
+  Status,
+  Action,
+  New,
+  "devices"
 > {
-  private readonly cfg: ClientConfig;
-  private readonly store: query.Table<Key, Stored>;
-  private readonly send: actions.SendDispatch<Key, Action>;
-  private readonly dispatcher: actions.Controller<Key, Stored, Action>;
-
   constructor(cfg: ClientConfig) {
-    const { cache, statuses } = cfg;
-    const statusStore = statuses.store;
-    const affectedKeys = (event: query.TableEvent<status.Key, status.Status>) =>
-      statuses.ownerKeys(event, "ni_device");
-    // The status table is the single home of statuses.
-    const store = cache.createTable<Key, Stored>({
-      name: "NI devices",
-      fetch: async (keys) =>
-        (
-          await this.fetchThrough({ ...query.keysRequest(keys), includeStatus: true })
-        ).map(stripStatus),
-      listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
-    });
-    const send = actions.sender(
-      cfg.unary,
-      "/ni/device/dispatch",
-      dispatchReqZ,
-      dispatchResZ,
-    );
-    // Every write to a device reaches the client as actions.
-    const dispatcher = new actions.Controller<Key, Stored, Action>({
-      store,
-      listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      applied: async () => await cache.applied(),
-      send,
-      reduce: reduceAll,
-      createOf: (action) => {
-        const created = createOf(action);
-        return created == null ? undefined : stripStatus(created);
-      },
-    });
-    cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
-    const composed = cache.derive<Key, Stored, Device>({
-      name: "NI devices",
-      source: store,
-      compose: (record) => this.compose(record, true),
-      triggers: [query.deriveTrigger(statusStore, (event) => affectedKeys(event))],
-    });
-    statuses.holdOwned(store, resourceID);
-    const single = cache.queries<RetrieveSingleParams, Device, Key, Device>({
+    super(cfg, schemas, {
+      type: "ni_device",
       name: "ni.device",
-      table: composed,
-      fetch: async (q) => [
-        (await util.retrieveSingleWithStatus(this.store, "NI device", q)).key,
-      ],
-      compose: (records, q) =>
-        q.includeStatus === true ? records[0] : stripStatus(records[0]),
-      keyOf: (q) => q.key,
-      // The stream and status-free fetches cache devices with no status.
-      covers: (d, q) => q.includeStatus !== true || d.status != null,
-      single: true,
-    });
-    super(cache, {
-      name: "ni.device",
-      table: store,
+      table: "NI devices",
+      prose: "NI device",
+      path: "/ni/device",
+      records: "devices",
+      channels: { action: ACTION_CHANNEL_NAME, delete: DELETE_CHANNEL_NAME },
+      keyZ,
+      recordZ: deviceZ,
+      statusZ,
+      retrieveResponseZ,
+      resourceID,
+      strip: ({ status: _, ...device }: Device): Stored => device,
       request: {
         list: { cursor, compare: compareCursors },
-        schema: retrieveMultiParamsZ,
-        fetch: async (req) => (await this.fetchThrough(req)).map(stripStatus),
         matches: (d, req) => matches(d, req.where),
         serverComputed: (req) => serverComputed(req.where),
-        serverFields: util.SERVER_FIELDS,
-        triggers: [
-          query.trigger(
-            statusStore,
-            (event, q: RetrieveRequest) =>
-              q.includeStatus === true ? affectedKeys(event) : null,
-            { contentOnly: true },
-          ),
-        ],
       },
-      compose: (record, q) =>
-        this.compose(record, util.includesStatusZ.safeParse(q).success),
-      single: { schema: singleQueryZ, space: single },
+      listFields: LIST_FIELDS,
+      actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },
     });
-    this.cfg = cfg;
-    this.store = store;
-    this.send = send;
-    this.dispatcher = dispatcher;
-  }
-
-  /**
-   * Creates the devices. The Core gives each one a pending status.
-   * @throws {ValidationError} if a device is invalid, its key exists, or its rack does
-   * not exist.
-   */
-  async create(device: New, opts?: query.WriteOptions): Promise<Device>;
-  async create(devices: New[], opts?: query.WriteOptions): Promise<Device[]>;
-  async create(
-    devices: New | New[],
-    opts: query.WriteOptions = {},
-  ): Promise<Device | Device[]> {
-    const isSingle = !Array.isArray(devices);
-    const normalized = array.toArray(devices).map((d) => deviceZ.parse(d));
-    const rollbacks = [this.store.set(normalized.map(stripStatus))];
-    const res = await this.dispatcher.create(
-      normalized.map(({ key }) => key),
-      async (dispatchKey) =>
-        await query.optimistic({
-          rollbacks,
-          onOptimistic: opts.onOptimistic,
-          commit: async () =>
-            await this.cfg.unary.send(
-              "/ni/device/create",
-              { devices: normalized, dispatchKey },
-              createReqZ,
-              createResZ,
-            ),
-        }),
-    );
-    this.store.set(res.devices.map(stripStatus));
-    return isSingle ? res.devices[0] : res.devices;
   }
 
   /**
@@ -230,59 +113,10 @@ export class Client extends query.Retriever<
    * @throws {NotFoundError} if the device does not exist, even for no actions.
    * @throws {ValidationError} if an action fails or the result is invalid.
    */
-  async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
+  override async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
     const acts = array.toArray(actions);
     // The Controller skips an empty batch, but the Core checks that the key exists.
     if (acts.length === 0) await this.send(key, acts, id.create());
-    else await this.dispatcher.send(key, acts);
-  }
-
-  /** Deletes the devices with their statuses. */
-  async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    await query.optimisticDelete({
-      table: this.store,
-      keys,
-      onOptimistic: opts.onOptimistic,
-      commit: async (keys) =>
-        await this.cfg.unary.send("/ni/device/delete", { keys }, deleteReqZ, emptyResZ),
-    });
-  }
-
-  /**
-   * Subscribes to every device set delivered to the cache, with where the set came
-   * from and whether the device is new to the cache. Statuses excluded.
-   */
-  onSet(
-    handler: (device: Stored, origin: query.SetOrigin, added: boolean) => void,
-  ): destructor.Destructor {
-    return util.onSet(this.store, handler);
-  }
-
-  /** Subscribes to every device delete delivered to the cache. */
-  onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return util.onDelete(this.store, handler);
-  }
-
-  private compose(cached: Stored, includeStatus: boolean): Device {
-    if (!includeStatus) return cached;
-    const parsed = statusZ.safeParse(this.cfg.statuses.ownedBy(resourceID(cached.key)));
-    return parsed.success ? { ...cached, status: parsed.data } : cached;
-  }
-
-  private async fetchThrough(
-    req: RetrieveParams | OneParams | FilterParams,
-  ): Promise<Device[]> {
-    return await util.fetchWithStatuses(
-      { store: this.store, statuses: this.cfg.statuses.store, strip: stripStatus },
-      async () => {
-        const { devices, seq } = await this.cfg.unary.send(
-          "/ni/device/retrieve",
-          req,
-          retrieveParamsZ,
-          retrieveResponseZ,
-        );
-        return { records: devices, seq };
-      },
-    );
+    else await super.dispatch(key, acts);
   }
 }

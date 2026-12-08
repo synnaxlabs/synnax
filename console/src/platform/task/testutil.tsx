@@ -690,6 +690,17 @@ export const findListButton = async (name: string): Promise<HTMLElement> => {
   return await within(list).findByRole("button", { name });
 };
 
+/**
+ * Clicks the button with name under the list of a task form's panes once it is
+ * enabled. A form can disable it while a query loads, and a disabled button swallows
+ * the click.
+ */
+export const clickListButton = async (name: string): Promise<void> => {
+  const button = await findListButton(name);
+  await waitFor(() => expect(button.getAttribute("aria-disabled")).toBeNull());
+  fireEvent.click(button);
+};
+
 /** Finds the details pane of a task form's panes. */
 export const findDetailsPane = async (): Promise<HTMLElement> =>
   await waitFor(() => getBySelector<HTMLElement>(document, ".console-panes__details"));

@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start/internal/stdin"
+	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -251,9 +252,7 @@ func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
 		validateChannelNames: new(!viper.GetBool(FlagDisableChannelNameValidation)),
 		oidcProviders:        oidcProviders,
 		authMethods:          authMethodsFromViper(),
-		hybridKeyExchangeRequired: new(
-			viper.GetBool(flagHybridKeyExchangeRequired),
-		),
+		keyExchange:          security.KeyExchange(viper.GetString(flagKeyExchange)),
 	}), nil
 }
 

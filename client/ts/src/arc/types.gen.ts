@@ -60,12 +60,7 @@ export const calculationZ = z.object({
 export interface Calculation extends z.infer<typeof calculationZ> {}
 
 /** Order is a sort of arcs. */
-export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort in storage order. */
-  field: orderFieldZ,
-  /** descending sorts from the greatest value to the least. */
-  descending: z.boolean().default(false),
-});
+export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
@@ -110,26 +105,17 @@ export type Where = {
   name?: filter.String;
   directories?: string[];
 };
-export const whereZ: z.ZodType<Where> = z.strictObject({
-  /** and matches when every child matches. */
-  get and() {
-    return zod.nullToUndefined(whereZ.array());
+export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
+  {
+    /** key selects by key. */
+    key: filter.setZ(keyZ).optional(),
+    /** name selects by name. */
+    name: filter.stringZ.optional(),
+    /** directories matches the Arcs in any of the given directories. */
+    directories: zod.nullToUndefined(z.uuid().array()),
   },
-  /** or matches when any child matches. */
-  get or() {
-    return zod.nullToUndefined(whereZ.array());
-  },
-  /** not matches when the child does not match. */
-  get not() {
-    return whereZ.optional();
-  },
-  /** key selects by key. */
-  key: filter.setZ(keyZ).optional(),
-  /** name selects by name. */
-  name: filter.stringZ.optional(),
-  /** directories matches the Arcs in any of the given directories. */
-  directories: zod.nullToUndefined(z.uuid().array()),
-});
+  () => whereZ,
+);
 
 /** Cursor is a position in an order of arcs: the sort value and the key of a arc. */
 export const cursorZ = z.object({
@@ -166,17 +152,13 @@ export const baseZ = z.object({
 export interface Base extends z.infer<typeof baseZ> {}
 
 /** RetrieveRequest is a request to retrieve arcs. */
-export const retrieveRequestZ = z.strictObject({
-  /** where selects the arcs to retrieve. An absent where selects all of them. */
-  where: whereZ.optional(),
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the arcs that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the arcs. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the arcs strictly past this position in their order. */
   after: cursorZ.optional(),
-  /** limit is the most arcs to return. */
-  limit: z.uint32().optional(),
   /** includeProgram includes the program of each record. */
   includeProgram: z.boolean().optional(),
   /** includeChanges includes the changes of each record. */
@@ -225,14 +207,9 @@ export const ARC_SCHEMAS: {
 export type New = z.input<typeof arcZ>;
 
 /** RetrieveResponse holds the arcs a RetrieveRequest selects. */
-export const retrieveResponseZ = z.object({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** arcs are the arcs the request selects. */
   arcs: arcZ.array().default(() => []),
-  /**
-   * seq is the number of the last commit that the retrieve reads. The response holds
-   * each action batch with a seq at or below it.
-   */
-  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

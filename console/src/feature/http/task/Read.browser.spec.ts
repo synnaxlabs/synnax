@@ -36,11 +36,11 @@ import {
   awaitEditableForm,
   awaitTare,
   clickDeploy,
+  clickListButton,
   deployAndAwaitTask,
   expectRedeployTooltip,
   findDetailsButton,
   findDetailsPane,
-  findListButton,
   preloadForms,
   renderTaskFormTab,
   type RenderTaskFormTabOptions,
@@ -60,7 +60,7 @@ const renderRead = async (options: RenderTaskFormTabOptions = {}) => {
 };
 
 const addEndpoint = async (): Promise<void> => {
-  fireEvent.click(await findListButton("Add endpoint"));
+  await clickListButton("Add endpoint");
   await screen.findByText("Request");
 };
 
