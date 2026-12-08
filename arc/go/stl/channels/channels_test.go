@@ -1694,6 +1694,23 @@ var _ = Describe("Channel", func() {
 				).To(BeFalse(), "below-watermark sample must not fire")
 			})
 
+			It(
+				"Should keep the mark through a dropped stale series",
+				func(ctx SpecContext) {
+					src := newSource("s0", 10)
+					writeData(10, 99, 1, 100, al(5))
+					Expect(firesOn(ctx, src)).To(BeTrue())
+					channelState.ClearReads()
+					writeData(10, 99, 2, 90, al(2))
+					Expect(firesOn(ctx, src)).To(BeFalse())
+					channelState.ClearReads()
+					writeData(10, 99, 3, 95, al(4))
+					Expect(
+						firesOn(ctx, src),
+					).To(BeFalse(), "a stale series must not move the mark back")
+				},
+			)
+
 			It("Should not fire again without new data", func(ctx SpecContext) {
 				src := newSource("s0", 10)
 				writeIndexNoise(99, 10, al(0))
@@ -1910,15 +1927,17 @@ var _ = Describe("Channel", func() {
 				"Should fire on a later series of a lower stretch after a Reset",
 				func(ctx SpecContext) {
 					src := newSource("s0", 30)
+					writeData(30, 31, 3, 900, st(3, 0))
 					writeData(30, 31, 7, 1000, st(7, 0))
 					src.Reset(rnode.Context{Cycle: rnode.Cycle{Now: 1500}})
-					Expect(firesOn(ctx, src)).To(BeFalse())
+					Expect(firesOn(ctx, src)).To(BeFalse(),
+						"no series buffered before the Reset may fire")
 					channelState.ClearReads()
-					writeData(30, 31, 1, 1400, st(3, 0))
+					writeData(30, 31, 1, 1400, st(3, 1))
 					Expect(firesOn(ctx, src)).To(BeFalse(),
 						"a sample stamped before the entry must not fire")
 					channelState.ClearReads()
-					writeData(30, 31, 3, 2000, st(3, 1))
+					writeData(30, 31, 3, 2000, st(3, 2))
 					expectFire(ctx, src, 3)
 				},
 			)
@@ -2635,6 +2654,30 @@ var _ = Describe("Source Rebind", func() {
 			Expect(changed).To(BeTrue())
 			out := *progState.Node("source").Output(0)
 			Expect(out.ValueAt[float32](-1)).To(Equal(float32(7.7)))
+		},
+	)
+
+	It(
+		"Should fire on the new key below the old key's mark after a rebind",
+		func(ctx SpecContext) {
+			fires := func() bool {
+				changed := false
+				source.Next(rnode.Context{
+					Context:       ctx,
+					ReserveStamps: testutil.ReserveStamps(0),
+					MarkChanged:   func(int) { changed = true },
+				})
+				return changed
+			}
+			ingest(10, 5, 1.5)
+			Expect(fires()).To(BeTrue())
+			*progState.Node("bind").Output(0) = telem.NewSeriesV[uint32](20)
+			channelState.ClearReads()
+			ingest(20, 0, 9.9)
+			Expect(fires()).To(BeFalse(), "a rebind is not a value")
+			channelState.ClearReads()
+			ingest(20, 1, 7.7)
+			Expect(fires()).To(BeTrue())
 		},
 	)
 
