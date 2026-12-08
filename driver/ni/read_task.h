@@ -171,14 +171,19 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     }
 
     /// @brief applies the channels at positions, and the timing of the task, to the
-    /// DAQmx task.
+    /// DAQmx task, then verifies it. A value that DAQmx rejects comes back as a field
+    /// error.
     [[nodiscard]] x::errors::Error apply(
         const std::shared_ptr<daqmx::SugaredAPI> &dmx,
         TaskHandle handle,
         const std::vector<std::size_t> &positions
     ) const {
-        for (const auto i: positions)
+        std::vector<const channel::Input *> applied;
+        applied.reserve(positions.size());
+        for (const auto i: positions) {
             if (auto err = this->channels[i]->apply(dmx, handle)) return err;
+            applied.push_back(this->channels[i].get());
+        }
         // After an abort, a read fails at once instead of starting the task again.
         if (const auto err = dmx->SetReadAttributeBool(
                 handle,
@@ -186,6 +191,43 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 static_cast<bool32>(false)
             ))
             return err;
+        if (const auto err = this->apply_timing(dmx, handle, positions)) return err;
+        return channel::verify(dmx, handle, applied);
+    }
+
+    [[nodiscard]] synnax::framer::WriterConfig writer() const {
+        std::vector<synnax::channel::Key> keys;
+        keys.reserve(this->channels.size() + this->indexes.size());
+        for (const auto &ch: this->channels)
+            keys.push_back(ch->ch.key);
+        for (const auto &idx: this->indexes)
+            keys.push_back(idx);
+        return synnax::framer::WriterConfig{
+            .channels = keys,
+            .mode = common::data_saving_writer_mode(this->data_saving_disabled),
+        };
+    }
+
+    [[nodiscard]] std::unique_ptr<common::SampleClock> sample_clock() const {
+        if (this->software_timed)
+            return std::make_unique<common::SoftwareTimedSampleClock>(
+                this->stream_rate
+            );
+        return std::make_unique<common::HardwareTimedSampleClock>(
+            common::HardwareTimedSampleClockConfig::create_simple(
+                sample_rate,
+                stream_rate,
+                this->timing.correct_skew
+            )
+        );
+    }
+
+private:
+    [[nodiscard]] x::errors::Error apply_timing(
+        const std::shared_ptr<daqmx::SugaredAPI> &dmx,
+        TaskHandle handle,
+        const std::vector<std::size_t> &positions
+    ) const {
         if (this->software_timed) return x::errors::NIL;
 
         std::set<std::string> device_locations;
@@ -224,41 +266,14 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             }
         }
 
-        return dmx->CfgSampClkTiming(
+        return channel::at_task(dmx->CfgSampClkTiming(
             handle,
             this->timing_source.empty() ? nullptr : this->timing_source.c_str(),
             this->sample_rate.hz(),
             DAQmx_Val_Rising,
             DAQmx_Val_ContSamps,
             this->samples_per_chan
-        );
-    }
-
-    [[nodiscard]] synnax::framer::WriterConfig writer() const {
-        std::vector<synnax::channel::Key> keys;
-        keys.reserve(this->channels.size() + this->indexes.size());
-        for (const auto &ch: this->channels)
-            keys.push_back(ch->ch.key);
-        for (const auto &idx: this->indexes)
-            keys.push_back(idx);
-        return synnax::framer::WriterConfig{
-            .channels = keys,
-            .mode = common::data_saving_writer_mode(this->data_saving_disabled),
-        };
-    }
-
-    [[nodiscard]] std::unique_ptr<common::SampleClock> sample_clock() const {
-        if (this->software_timed)
-            return std::make_unique<common::SoftwareTimedSampleClock>(
-                this->stream_rate
-            );
-        return std::make_unique<common::HardwareTimedSampleClock>(
-            common::HardwareTimedSampleClockConfig::create_simple(
-                sample_rate,
-                stream_rate,
-                this->timing.correct_skew
-            )
-        );
+        ));
     }
 };
 

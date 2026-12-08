@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <thread>
@@ -1902,10 +1903,106 @@ TEST_F(SharedIndexReadTest, testRestartIgnoresReleasedWriter) {
 }
 
 namespace {
+/// @brief a DAQmx API that rejects the sample clock or Verify with DAQmx error text.
+class RejectingAPI final : public daqmx::MockAPI {
+public:
+    /// @brief the error text for configuring the sample clock, when not empty.
+    std::string timing_error;
+    /// @brief the error text for Verify, when not empty.
+    std::string verify_error;
+
+    int32 CfgSampClkTiming(
+        TaskHandle task,
+        const char source[],
+        const float64 rate,
+        const int32 activeEdge,
+        const int32 sampleMode,
+        const uInt64 sampsPerChan
+    ) override {
+        MockAPI::CfgSampClkTiming(
+            task,
+            source,
+            rate,
+            activeEdge,
+            sampleMode,
+            sampsPerChan
+        );
+        return this->fail(this->timing_error);
+    }
+
+    int32 TaskControl(TaskHandle task, const int32 action) override {
+        MockAPI::TaskControl(task, action);
+        return this->fail(this->verify_error);
+    }
+
+    int32 GetExtendedErrorInfo(char buf[], const uInt32 size) override {
+        if (buf == nullptr) return static_cast<int32>(this->error.size() + 1);
+        std::strncpy(buf, this->error.c_str(), size);
+        return 0;
+    }
+
+private:
+    std::string error;
+
+    int32 fail(const std::string &text) {
+        if (text.empty()) return 0;
+        this->error = text;
+        return DAQmxErrorInvalidAttributeValue;
+    }
+};
+
+/// @brief parses the analog config of create_analog_config.
+std::unique_ptr<ReadTaskConfig> parse_analog_config() {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto p = x::json::Parser(create_analog_config(client));
+    auto cfg = std::make_unique<ReadTaskConfig>(client, p, "ni_analog_read");
+    EXPECT_NIL(p.error());
+    return cfg;
+}
+
+/// @brief applies cfg to the rejecting API and returns its field errors.
+x::json::json apply_field_errors(
+    const ReadTaskConfig &cfg,
+    const std::shared_ptr<RejectingAPI> &api
+) {
+    const auto err = cfg.apply(std::make_shared<daqmx::SugaredAPI>(api), nullptr, {0});
+    EXPECT_TRUE(err.matches(x::errors::VALIDATION)) << err;
+    return x::json::json::parse(err.data())["errors"];
+}
+
 using SplitReadTest = testutil::SplitTest;
 using testutil::args_per_task;
 using testutil::ci_frequency;
 using testutil::task_names;
+}
+
+/// @brief it should put a Verify error on the field of the channel that DAQmx names.
+TEST(ReadTaskConfigTest, testApplyPutsVerifyErrorOnChannel) {
+    const auto cfg = parse_analog_config();
+    auto api = std::make_shared<RejectingAPI>();
+    api->verify_error = "Requested value is not a supported value for this property."
+                        "\n\nProperty: DAQmx_AI_Max\nValue Must Be Greater Than: -5.0"
+                        "\nValue Must Be Less Than: 5.0\nChannel Name: channels_0\n";
+    const auto fields = apply_field_errors(*cfg, api);
+    ASSERT_EQ(fields.size(), 1);
+    EXPECT_EQ(fields[0]["path"], "channels.0.range.upper");
+    EXPECT_EQ(fields[0]["message"], "Must be between -5 and 5");
+}
+
+/// @brief it should put a sample clock source error on the timing source field.
+TEST(ReadTaskConfigTest, testApplyPutsTimingSourceError) {
+    const auto cfg = parse_analog_config();
+    auto api = std::make_shared<RejectingAPI>();
+    api->timing_error = "Source terminal to be routed could not be found on the "
+                        "device.\n\nProperty: DAQmx_SampClk_Src\n";
+    const auto fields = apply_field_errors(*cfg, api);
+    ASSERT_EQ(fields.size(), 1);
+    EXPECT_EQ(fields[0]["path"], "timing_source");
+    EXPECT_EQ(
+        fields[0]["message"],
+        "Source terminal to be routed could not be found on the device."
+    );
+    EXPECT_TRUE(api->calls_to("TaskControl").empty());
 }
 
 /// @brief it should give each counter channel a DAQmx task of its own, as DAQmx
