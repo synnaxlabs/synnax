@@ -144,6 +144,10 @@ func (s *State) Replay(sequence uint64, records []log.Record) error {
 	return s.core.apply(sequence, records)
 }
 
+// Replayed returns the snapshot of the state that Replay built. Call it only before
+// Run.
+func (s *State) Replayed() *Snapshot { return s.core.snapshot() }
+
 // EndReplay ends replay mode and publishes the visible state of every key, so readers
 // see the replayed state before Run. It returns the durable state that replay built.
 // Replay must not follow it.

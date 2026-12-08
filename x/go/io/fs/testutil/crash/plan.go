@@ -42,12 +42,13 @@ type plan struct {
 	laterAfter int
 	runKey     uint64
 	profile    Profile
+	lossStart  func(path string, at int64) int64
 }
 
 func newPlan(cfg Config) plan {
 	rng := rand.New(rand.NewPCG(cfg.RunKey, uint64(cfg.Profile)))
 	rate := func(rates ...float64) float64 { return rates[rng.IntN(len(rates))] }
-	p := plan{runKey: cfg.RunKey, profile: cfg.Profile}
+	p := plan{runKey: cfg.RunKey, profile: cfg.Profile, lossStart: cfg.LossStart}
 	mixed := cfg.Profile == Mixed
 	if cfg.Profile == Partial || mixed {
 		p.survival = fault.CrashConfig{
@@ -132,22 +133,7 @@ func (p plan) spoil(image *fault.FS, c *counter, event int) (rules, error) {
 		spans []span
 	)
 	if p.profile == NewCorruption {
-		// One block of the unit is zeros, as a block that the disk never wrote is. The
-		// engine can lose each commit from the first Sync that changed the first block
-		// of the range that holds it.
-		i := rng.IntN(len(c.unit))
-		s := c.unit[i]
-		block := s.From/blockSize + rng.Int64N((s.To-1)/blockSize-s.From/blockSize+1)
-		stale := span{
-			path: last.path,
-			from: block * blockSize,
-			to:   min((block+1)*blockSize, last.to),
-		}
-		if stale.to <= stale.from {
-			return strictRules, nil
-		}
-		r.exemptFrom = c.lossFrom[i]
-		return r, change(image, stale, func(b []byte) { clear(b) })
+		return p.zeroBlock(image, c, last, rng, r)
 	}
 	for _, file := range slices.Sorted(maps.Keys(held)) {
 		s := held[file]
@@ -169,6 +155,38 @@ func (p plan) spoil(image *fault.FS, c *counter, event int) (rules, error) {
 		r = strictRules
 	}
 	return r, err
+}
+
+// zeroBlock makes one block of the unit in image zeros, as a block that the disk never
+// wrote is, and returns r with the commits that the engine can lose: each one from the
+// first Sync that changed the first block of the range that holds it, or of the block
+// at Config.LossStart.
+func (p plan) zeroBlock(
+	image *fault.FS,
+	c *counter,
+	last span,
+	rng *rand.Rand,
+	r rules,
+) (rules, error) {
+	i := rng.IntN(len(c.unit))
+	s := c.unit[i]
+	block := s.From/blockSize + rng.Int64N((s.To-1)/blockSize-s.From/blockSize+1)
+	stale := span{
+		path: last.path,
+		from: block * blockSize,
+		to:   min((block+1)*blockSize, last.to),
+	}
+	if stale.to <= stale.from {
+		return strictRules, nil
+	}
+	r.exemptFrom = c.lossFrom[i]
+	if p.lossStart != nil {
+		block = p.lossStart(last.path, stale.from) / blockSize
+		if first, ok := c.files[c.last].first[block]; ok {
+			r.exemptFrom = min(r.exemptFrom, first)
+		}
+	}
+	return r, change(image, stale, func(b []byte) { clear(b) })
 }
 
 // files puts each file under dir in image into held, by the ID of the file: its path

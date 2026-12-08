@@ -11,6 +11,7 @@ package checkpoint_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"slices"
 	"sync"
@@ -221,7 +222,7 @@ var _ = Describe("Owner", func() {
 					Expect(s.Sequence).To(Equal(sample(2).Sequence))
 					Expect(exists(checkpoint.Name(1))).To(BeTrue())
 					c.Head(3, sample(2))
-					// Clean removes the head before the log, so wait for both.
+					// The clean removes the head before the log, so wait for both.
 					Eventually(func() bool {
 						return exists(checkpoint.Name(1)) || exists(log.Name(1))
 					}).WithTimeout(fileTimeout).Should(BeFalse())
@@ -284,7 +285,7 @@ var _ = Describe("Owner", func() {
 					beMarked(checkpoint.ErrCleanFailed),
 					MatchError(errRead),
 					MatchError(ContainSubstring(
-						"remove the heads and logs that log 2 no longer needs",
+						"remove the heads, logs, and parts that log 2 no longer needs",
 					)),
 				))
 				_, s := MustSucceed2(checkpoint.Read(fs, 2))
@@ -461,4 +462,29 @@ var _ = Describe("Owner", func() {
 			},
 		)
 	}
+})
+
+var _ = Describe("Clean at open", func() {
+	It(
+		"Should remove a part that no head names once Run starts, with no switch",
+		func() {
+			fs := xfs.NewMem()
+			stray := fmt.Sprintf("%016x.part", 99)
+			f := MustSucceed(fs.Open(stray, os.O_CREATE|os.O_RDWR))
+			Expect(f.Close()).To(Succeed())
+			c := MustSucceed(checkpoint.New(checkpoint.Config{
+				FS:         fs,
+				DB:         db,
+				LogSize:    logSize,
+				OnPrepared: func(uint64, error) {},
+				OnFailed:   noFailure,
+				Executor:   goExec,
+				Live:       1,
+			}))
+			start(c)
+			Eventually(
+				func() (bool, error) { return fs.Exists(stray) },
+			).Should(BeFalse())
+		},
+	)
 })

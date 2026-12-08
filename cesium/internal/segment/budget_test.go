@@ -11,6 +11,7 @@ package segment_test
 
 import (
 	"fmt"
+	"os"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -129,6 +130,24 @@ var _ = Describe("Budget", func() {
 					To(BeNumerically("<", slices.Index(ops, "close w0.seg")))
 				Expect(ops).ToNot(ContainElement(HavePrefix("sync w")))
 				Expect(fs.MaxOpen()).To(Equal(4))
+			})
+
+			It(
+				"Should open an existing file as a held handle outside its limit",
+				func() {
+					b := MustSucceed(segment.NewBudget(1, 1, goExec))
+					Expect(MustSucceed(b.Create(fs, "w0.seg")).Close()).To(Succeed())
+					held := MustSucceed(b.OpenHeld(fs, "w0.seg"))
+					Expect(MustSucceed(b.Create(fs, "r0.seg")).Close()).To(Succeed())
+					Expect(held.Close()).To(Succeed())
+					Expect(fs.MaxOpen()).To(Equal(2))
+				},
+			)
+
+			It("Should return the error of a missing file from OpenHeld", func() {
+				b := MustSucceed(segment.NewBudget(1, 1, goExec))
+				Expect(b.OpenHeld(fs, "missing.seg")).Error().
+					To(MatchError(os.ErrNotExist))
 			})
 
 			It("Should run at most its width of syncs at once across callers", func() {

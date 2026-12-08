@@ -23,8 +23,8 @@ import (
 // next log.
 var ErrDiskFull = errors.New("disk full")
 
-// ErrCleanFailed marks the error that OnFailed gets when Clean fails, so heads and logs
-// that a switch no longer needs can stay.
+// ErrCleanFailed marks the error that OnFailed gets when the clean after a head fails,
+// so heads, logs, and parts that no head needs can stay.
 var ErrCleanFailed = errors.New("failed to clean the files that no data needs")
 
 // maxLogs is the most logs that the root keeps while heads fail.
@@ -49,10 +49,11 @@ type Config struct {
 	// [REQUIRED]
 	OnPrepared func(next uint64, err error)
 	// OnFailed gets the generation of each head that fails, and an error that names the
-	// failed step: the write of the head, or the removal of the heads and logs that the
-	// switch no longer needs, which ErrCleanFailed marks. After a failed removal the
-	// head stands, and the next switch tries the removal again. It runs on the step of
-	// the owner or as Run returns, and must return at once.
+	// failed step: the write of the head and its parts, or the removal of the heads,
+	// logs, and parts that the head no longer needs, which ErrCleanFailed marks. After
+	// a failed removal the head stands, and the next switch tries the removal again.
+	// The clean against Live reports here too. It runs on the step of the owner or as
+	// Run returns, and must return at once.
 	//
 	// [REQUIRED]
 	OnFailed func(generation uint64, err error)
@@ -60,6 +61,22 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Executor func(f func())
+	// Parts are the parts that the head of recovery names, or nil for a new database.
+	//
+	// [OPTIONAL]
+	Parts *Index
+	// PartSize is the size of the sealed segment records in a head at which a switch
+	// moves them to a part. Zero means 8 MiB.
+	//
+	// [OPTIONAL]
+	PartSize int
+	// Live is the generation of the head that recovery opened. Before its first switch,
+	// the owner cleans the root against it, as each switch does, so a part that a crash
+	// left is gone before a switch writes a part of its identity. Zero means no such
+	// clean.
+	//
+	// [OPTIONAL]
+	Live uint64
 }
 
 // validate returns an error that wraps validate.ErrValidation when a field of c is not
@@ -89,6 +106,10 @@ type Owner struct {
 		closed  bool
 	}
 	stepped chan bool
+	// index holds the parts that the last head names. Only a step touches it.
+	index *Index
+	// cleaned is true once the clean against the head of recovery ran.
+	cleaned bool
 }
 
 // New returns an owner of cfg.
@@ -96,12 +117,24 @@ func New(cfg Config) (*Owner, error) {
 	if err := cfg.validate(); err != nil {
 		return nil, err
 	}
-	return &Owner{
+	o := &Owner{
 		cfg:     cfg,
 		wake:    make(chan struct{}, 1),
 		exit:    make(chan struct{}),
 		stepped: make(chan bool, 1),
-	}, nil
+		index:   cfg.Parts,
+	}
+	if o.index == nil {
+		o.index = &Index{}
+	}
+	if o.cfg.PartSize == 0 {
+		o.cfg.PartSize = defaultPartSize
+	}
+	if o.cfg.Live != 0 {
+		// The first step cleans the root against the head of recovery.
+		o.signal()
+	}
+	return o, nil
 }
 
 func (o *Owner) signal() {
@@ -126,9 +159,9 @@ type head struct {
 	snapshot   *state.Snapshot
 }
 
-// Head queues the head of the log of generation and then the removal of the heads and
-// logs that the switch no longer needs. The head holds s, the durable state at the
-// switch. A failed head leaves the older head and its logs in place, and goes to
+// Head queues the head of the log of generation and then the removal of the heads,
+// logs, and parts that the switch no longer needs. The head holds s, the durable state
+// at the switch. A failed head leaves the older head and its logs in place, and goes to
 // OnFailed.
 func (o *Owner) Head(generation uint64, s *state.Snapshot) {
 	o.mu.Lock()
@@ -180,6 +213,14 @@ func (o *Owner) run() {
 	prepare, heads, closed := o.mu.prepare, o.mu.heads, o.mu.closed
 	o.mu.prepare, o.mu.heads = nil, nil
 	o.mu.Unlock()
+	if !o.cleaned {
+		o.cleaned = true
+		if o.cfg.Live != 0 {
+			if err := clean(o.cfg.FS, o.cfg.Live, o.index.ids()); err != nil {
+				o.cfg.OnFailed(o.cfg.Live, cleanFailed(err, o.cfg.Live))
+			}
+		}
+	}
 	for _, next := range prepare {
 		o.cfg.OnPrepared(next, o.prepare(next))
 	}
@@ -193,19 +234,60 @@ func (o *Owner) run() {
 
 const writeFailed = "failed to write the head of log %d"
 
-// write writes the head h, then cleans the root. Its error names the step that failed.
+// cleanFailed marks err, the error of the clean after the head of generation, with
+// ErrCleanFailed.
+func cleanFailed(err error, generation uint64) error {
+	return errors.Mark(errors.Wrapf(
+		err,
+		"failed to remove the heads, logs, and parts that log %d no longer needs",
+		generation,
+	), ErrCleanFailed)
+}
+
+// write writes the parts that the switch of h needs, then the head, then cleans the
+// root. Its error names the step that failed. On a failed write, the head of the
+// attempt is gone and the root synced, and write removes the parts of the attempt and
+// keeps the index of the last head.
 func (o *Owner) write(h head) error {
-	if err := Write(o.cfg.FS, o.cfg.DB, h.generation, h.snapshot); err != nil {
+	pl := o.plan(h.snapshot)
+	// The identities of a failed attempt stay used: its parts may stay on disk.
+	defer func() { o.index.limit = max(o.index.limit, pl.index.limit) }()
+	var written []uint64
+	for _, w := range pl.writes {
+		p, err := writePart(o.cfg.FS, o.cfg.DB, w.id, h.generation, w.channels)
+		if err != nil {
+			return errors.Wrapf(o.undo(written, err), writeFailed, h.generation)
+		}
+		written = append(written, w.id)
+		pl.index.parts = append(pl.index.parts, index(p, w.channels))
+	}
+	refs := make([]part, len(pl.index.parts))
+	for i, p := range pl.index.parts {
+		refs[i] = p.part
+	}
+	s := *h.snapshot
+	s.Limits.Parts = pl.index.limit
+	b := encodeHead(o.cfg.DB, h.generation, &s, pl.head, refs)
+	if gone, err := writeFile(o.cfg.FS, Name(h.generation), b); err != nil {
+		// A head that may stay names the parts.
+		if gone {
+			err = o.undo(written, err)
+		}
 		return errors.Wrapf(err, writeFailed, h.generation)
 	}
-	if err := Clean(o.cfg.FS, h.generation); err != nil {
-		return errors.Mark(errors.Wrapf(
-			err,
-			"failed to remove the heads and logs that log %d no longer needs",
-			h.generation,
-		), ErrCleanFailed)
+	o.index = pl.index
+	if err := clean(o.cfg.FS, h.generation, o.index.ids()); err != nil {
+		return cleanFailed(err, h.generation)
 	}
 	return nil
+}
+
+// undo removes the parts of a failed switch, then syncs the root.
+func (o *Owner) undo(written []uint64, err error) error {
+	for _, id := range written {
+		err = errors.Join(err, o.cfg.FS.Remove(partName(id)))
+	}
+	return errors.Join(err, o.cfg.FS.SyncDir(""))
 }
 
 // prepare makes the file of the log of generation next, unless the root holds maxLogs

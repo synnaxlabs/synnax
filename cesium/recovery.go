@@ -37,6 +37,8 @@ type recovery struct {
 	// db is the identity of the database, and head the header of the head in use.
 	db   uint64
 	head checkpoint.Header
+	// parts are the parts that head names, read whole.
+	parts *checkpoint.Index
 	// gen is the generation of the newest log, size the size of its file, and fresh is
 	// true when it holds no header yet. logHeader is its header.
 	gen       uint64
@@ -98,34 +100,38 @@ func generationOf(name, suffix string) (uint64, bool) {
 	return g, err == nil
 }
 
-// pickHead takes the newest head that passes, and removes each newer head that is not
-// complete. It returns nil when the root holds no head that passes and may start as a
-// new database: no head at all, or only an incomplete head 1 whose log holds no frame.
+// pickHead takes the newest head that passes, loads its parts, and removes each newer
+// head that is not complete. It returns nil when the root holds no head that passes and
+// may start as a new database: no head at all, or only an incomplete head 1 whose log
+// holds no frame.
 func (r *recovery) pickHead() (*state.Snapshot, error) {
 	var incomplete []uint64
 	for _, g := range slices.Backward(r.heads) {
 		h, s, err := checkpoint.Read(r.fs, g)
-		if err == nil {
-			for _, gen := range incomplete {
-				if err := r.fs.Remove(checkpoint.Name(gen)); err != nil {
-					return nil, err
-				}
-			}
-			if len(incomplete) > 0 {
-				if err := r.fs.SyncDir(""); err != nil {
-					return nil, err
-				}
-			}
-			r.db, r.head = h.DB, h
-			return s, nil
-		}
 		switch {
 		case errors.Is(err, checkpoint.ErrIncomplete):
 			incomplete = append(incomplete, g)
+			continue
 		case errors.Is(err, place.ErrCorrupt):
-		default:
+			continue
+		case err != nil:
 			return nil, err
 		}
+		for _, gen := range incomplete {
+			if err := r.fs.Remove(checkpoint.Name(gen)); err != nil {
+				return nil, err
+			}
+		}
+		if len(incomplete) > 0 {
+			if err := r.fs.SyncDir(""); err != nil {
+				return nil, err
+			}
+		}
+		r.db, r.head = h.DB, h
+		if r.parts, err = checkpoint.LoadParts(r.fs, h, s); err != nil {
+			return nil, err
+		}
+		return s, nil
 	}
 	if len(r.heads) == 0 {
 		return nil, nil
@@ -603,12 +609,12 @@ func (r *recovery) rewrite() error {
 	return checkpoint.RewriteSector(r.fs, r.head.Generation)
 }
 
-// restart writes and syncs a frame that holds one Restart at the block boundary after
-// the last valid frame, unless that frame is a clean mark, and returns its sequence and
-// records. A Restart that would pass three quarters of the log goes in the next log
-// when its file is whole, or when the Restart does not fit in the live log, and
-// switched is then true.
-func (r *recovery) restart() (
+// restart writes and syncs a frame that holds repair, then one Restart, at the block
+// boundary after the last valid frame, unless that frame is a clean mark, and returns
+// its sequence and records. A Restart that would pass three quarters of the log goes in
+// the next log when its file is whole, or when the Restart does not fit in the live
+// log, and switched is then true.
+func (r *recovery) restart(repair []log.Record) (
 	sequence uint64,
 	records []log.Record,
 	switched bool,
@@ -618,6 +624,9 @@ func (r *recovery) restart() (
 		return 0, nil, false, nil
 	}
 	var e log.Entry
+	for _, rec := range repair {
+		e.Add(rec)
+	}
 	e.Add(&log.Restart{})
 	frame := log.Frame{
 		Count:    1,
@@ -641,6 +650,15 @@ func (r *recovery) restart() (
 		}
 	}
 	b := frame.Append(nil, r.db, r.gen, uint64(start))
+	if start+int64(len(b)) > r.size {
+		return 0, nil, false, errors.Newf(
+			"Restart frame of %d bytes at %d does not fit in log %d of %d bytes",
+			len(b),
+			start,
+			r.gen,
+			r.size,
+		)
+	}
 	f, err := r.fs.Open(log.Name(r.gen), os.O_RDWR)
 	if err != nil {
 		return 0, nil, false, err
@@ -657,7 +675,7 @@ func (r *recovery) restart() (
 		Sequence: sequence + 1,
 		PrevCRC:  frame.CRC,
 	}
-	return sequence, []log.Record{&log.Restart{}}, switched, nil
+	return sequence, append(repair, &log.Restart{}), switched, nil
 }
 
 // nextWhole reports whether the file of the next log exists at its full size.
