@@ -898,13 +898,8 @@ describe("LinePlot", () => {
 
     let roots: aether.Root[] = [];
     let recorder: canvasTest.Recorder;
-    // The frame finds the x of a click from the left of the canvas container.
-    let canvas: HTMLElement;
     beforeEach(async () => {
       roots = [];
-      canvas = document.createElement("div");
-      canvas.className = "pluto-canvas-container";
-      document.body.appendChild(canvas);
       recorder = createGLRecorder();
       wrapper = await createAsyncSynnaxWrapper({
         client: null,
@@ -915,7 +910,6 @@ describe("LinePlot", () => {
       });
     });
     afterEach(() => {
-      canvas.remove();
       vi.restoreAllMocks();
     });
 
