@@ -71,14 +71,17 @@ std::string mismatch_message(const std::string &core_version) {
 /// minor or the outbox failed to open.
 void configure_state(const Config &config, FactoryList &factories) {
     if (!config.incompatible_core_version && config.outbox_err) {
+        auto description = config.outbox_err.data() +
+                           " Until then, Arc tasks that set statuses or use ranges "
+                           "fail to start.";
+        // Both fail for the same causes, so the outbox error can hide the spool's.
+        if (const auto spool = config.spool_alert->get())
+            description += " " + spool->description;
         factories.push_back(
             std::make_unique<status::Factory>(status::Health{
                 .variant = synnax::status::VARIANT_ERROR,
                 .message = OUTBOX_FAILURE_MSG,
-                .description =
-                    config.outbox_err.data() +
-                    " Until then, Arc tasks that set statuses or use ranges fail to "
-                    "start.",
+                .description = description,
             })
         );
         return;
@@ -87,7 +90,8 @@ void configure_state(const Config &config, FactoryList &factories) {
         factories.push_back(
             std::make_unique<status::Factory>(
                 status::Health{},
-                std::vector{config.outbox_alert, config.keys_alert, config.spool_alert}
+                std::vector{config.outbox_alert, config.keys_alert},
+                std::vector{config.spool_alert}
             )
         );
         return;

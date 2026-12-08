@@ -734,6 +734,31 @@ TEST_F(RackConfigTest, LoadSpoolConfigFromFile) {
     ASSERT_EQ(cfg.spool_commit_size, 1000ULL * 1000);
 }
 
+/// @brief it should load the spool settings from environment variables.
+TEST_F(RackConfigTest, LoadSpoolConfigFromEnvironmentVariables) {
+    const std::vector<std::pair<std::string, std::string>> vars{
+        {"SYNNAX_DRIVER_SPOOL_SIZE", "2GB"},
+        {"SYNNAX_DRIVER_SPOOL_MIN_FREE", "500MB"},
+        {"SYNNAX_DRIVER_SPOOL_SEGMENT_SIZE", "100MB"},
+        {"SYNNAX_DRIVER_SPOOL_SYNC_SIZE", "8MB"},
+        {"SYNNAX_DRIVER_SPOOL_SYNC_INTERVAL", "500ms"},
+        {"SYNNAX_DRIVER_SPOOL_COMMIT_SIZE", "1MB"},
+    };
+    for (const auto &[name, value]: vars)
+        x::env::set(name, value);
+    x::defer::defer unset_env([&] {
+        for (const auto &[name, _]: vars)
+            x::env::unset(name);
+    });
+    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    ASSERT_EQ(cfg.spool.cap, 2ULL * 1000 * 1000 * 1000);
+    ASSERT_EQ(cfg.spool.min_free, 500ULL * 1000 * 1000);
+    ASSERT_EQ(cfg.spool.segment_bytes, 100ULL * 1000 * 1000);
+    ASSERT_EQ(cfg.spool.sync_bytes, 8ULL * 1000 * 1000);
+    ASSERT_EQ(cfg.spool.sync_interval, 500 * x::telem::MILLISECOND);
+    ASSERT_EQ(cfg.spool_commit_size, 1000ULL * 1000);
+}
+
 /// @brief it should report the frames the drainer lost and the segments the spool set
 /// aside.
 TEST(SpoolLostTest, DescribesLossesAndSetAsideSegments) {

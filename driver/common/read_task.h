@@ -299,6 +299,7 @@ public:
             std::move(source),
             bypass::pipeline::create_writer_factory(
                 ctx,
+                task.key,
                 [this](const std::string &message, const std::string &description) {
                     this->state.set_background_warning({message, description});
                 }
