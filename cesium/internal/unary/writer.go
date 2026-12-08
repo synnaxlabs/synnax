@@ -336,6 +336,43 @@ func (w *Writer) AppendAtUnless(
 	return w.write(series, a, last, appended, skip)
 }
 
+// RestartAtUnless writes series as WriteAtUnless does, but when the shared domain holds
+// samples and a is not its next position, it first commits the domain through the stamp
+// of its last sample and ends it, so series starts a new domain. When start is not
+// zero, a new domain starts at start in place of the start given to SetDomainStart. It
+// holds the claim's lock through all of it, so no other holder writes between the
+// steps. It returns an error that wraps index.ErrDiscontinuous or
+// domain.ErrRangeNotFound, and changes nothing, when the index does not stamp the last
+// sample of the domain yet.
+func (w *Writer) RestartAtUnless(
+	ctx context.Context,
+	start telem.TimeStamp,
+	series telem.Series,
+	a telem.Alignment,
+	last telem.TimeStamp,
+	skip func(channel.Key) bool,
+) (telem.Alignment, bool, error) {
+	skipped, err := w.useUnless(series, skip, func(dw *sharedWriter) (err error) {
+		if w.pastGap(dw, a) {
+			if _, err = w.commitTo(ctx, dw, 0, nil); err != nil {
+				return err
+			}
+			if err = dw.endDomain(ctx); err != nil {
+				return err
+			}
+		}
+		if dw.Len() == 0 && !start.IsZero() {
+			w.domainStart = start
+		}
+		a, err = w.writeHeld(dw, series, a, last, aligned)
+		return err
+	})
+	if err != nil || skipped {
+		return 0, skipped, err
+	}
+	return a, false, nil
+}
+
 // placement is where a write stores its series in the shared domain, and which
 // alignment it stamps the series with.
 type placement uint8
@@ -358,75 +395,103 @@ func (w *Writer) write(
 	p placement,
 	skip func(channel.Key) bool,
 ) (telem.Alignment, bool, error) {
-	if w.closed {
-		return 0, false, w.wrapError(ErrWriterClosed)
+	skipped, err := w.useUnless(series, skip, func(dw *sharedWriter) (err error) {
+		a, err = w.writeHeld(dw, series, a, last, p)
+		return err
+	})
+	if err != nil || skipped {
+		return 0, skipped, err
 	}
-	if err := w.Channel.ValidateSeries(series); err != nil {
-		return 0, false, w.wrapError(err)
+	return a, false, nil
+}
+
+// useUnless validates series and calls f under the claim's lock, unless skip returns
+// true for the channel. It calls a non-nil skip first with no lock and skips at once on
+// true, then again under the lock. It returns true when it skipped f.
+func (w *Writer) useUnless(
+	series telem.Series,
+	skip func(channel.Key) bool,
+	f func(dw *sharedWriter) error,
+) (skipped bool, err error) {
+	if w.closed {
+		return false, w.wrapError(ErrWriterClosed)
+	}
+	if err = w.Channel.ValidateSeries(series); err != nil {
+		return false, w.wrapError(err)
 	}
 	if skip != nil && skip(w.Channel.Key) {
-		return 0, true, nil
+		return true, nil
 	}
-	skipped := false
-	err := w.claim.Use(func(dw *sharedWriter) error {
-		if skip != nil && skip(w.Channel.Key) {
-			skipped = true
+	err = w.claim.Use(func(dw *sharedWriter) error {
+		if skipped = skip != nil && skip(w.Channel.Key); skipped {
 			return nil
 		}
-		mark := dw.highWaterMark
-		stored := !*w.cfg.Unstored
-		if stored && p == aligned && dw.Len() > 0 && a != dw.loadAlignment() {
-			return ErrMisaligned
-		}
-		if w.Channel.IsIndex && stored {
-			var err error
-			if mark, err = checkOrder(mark, series); err != nil {
-				return err
-			}
-		} else if !w.Channel.IsIndex {
-			mark = max(mark, last)
-		}
-		if stored && dw.Len() == 0 {
-			// Move first, so that no delete can reach the domain setStart checks.
-			if err := w.claim.MoveStart(w.domainStart); err != nil {
-				return err
-			}
-			if err := dw.setStart(w.domainStart); err != nil {
-				return err
-			}
-		}
-		if p == derived {
-			// The tracker counts only stored samples, so an unstored writer derives
-			// from the published cursor alone.
-			a = dw.loadAlignment()
-			if stored {
-				a = telem.NewAlignment(
-					a.DomainIndex(),
-					uint32(dw.tracker.count(dw.Writer)),
-				)
-			}
-		}
-		// Publish where the next write lands before this one is on disk, so a channel
-		// resolving its alignment against this one reserves the slot after this write
-		// instead of colliding with it.
-		dw.storeAlignment(a.AddSamples(uint32(series.Len())))
-		if !stored {
-			w.wroteAt, w.wroteIn = dw.commits, dw.ends
-			return nil
-		}
-		baseOffset := uint32(dw.tracker.domainBytes)
-		dw.tracker.record(series.Data, baseOffset)
-		if _, err := dw.Write(series.Data); err != nil {
-			return err
-		}
-		dw.highWaterMark = mark
-		w.wroteAt, w.wroteIn = dw.commits, dw.ends
-		return nil
+		return f(dw)
 	})
-	if err != nil {
-		return 0, false, w.wrapError(err)
+	return skipped, w.wrapError(err)
+}
+
+// pastGap returns true when the stored domain that the writer shares holds samples and
+// a is not its next position.
+func (w *Writer) pastGap(dw *sharedWriter, a telem.Alignment) bool {
+	return !*w.cfg.Unstored && dw.Len() > 0 && a != dw.loadAlignment()
+}
+
+// writeHeld writes series to dw as write does, with the claim's lock held, and returns
+// the alignment of the first sample written.
+func (w *Writer) writeHeld(
+	dw *sharedWriter,
+	series telem.Series,
+	a telem.Alignment,
+	last telem.TimeStamp,
+	p placement,
+) (telem.Alignment, error) {
+	mark := dw.highWaterMark
+	stored := !*w.cfg.Unstored
+	if p == aligned && w.pastGap(dw, a) {
+		return 0, ErrMisaligned
 	}
-	return a, skipped, nil
+	if w.Channel.IsIndex && stored {
+		var err error
+		if mark, err = checkOrder(mark, series); err != nil {
+			return 0, err
+		}
+	} else if !w.Channel.IsIndex {
+		mark = max(mark, last)
+	}
+	if stored && dw.Len() == 0 {
+		// Move first, so that no delete can reach the domain setStart checks.
+		if err := w.claim.MoveStart(w.domainStart); err != nil {
+			return 0, err
+		}
+		if err := dw.setStart(w.domainStart); err != nil {
+			return 0, err
+		}
+	}
+	if p == derived {
+		// The tracker counts only stored samples, so an unstored writer derives from
+		// the published cursor alone.
+		a = dw.loadAlignment()
+		if stored {
+			a = telem.NewAlignment(a.DomainIndex(), uint32(dw.tracker.count(dw.Writer)))
+		}
+	}
+	// Publish where the next write lands before this one is on disk, so a channel
+	// resolving its alignment against this one reserves the slot after this write
+	// instead of colliding with it.
+	dw.storeAlignment(a.AddSamples(uint32(series.Len())))
+	if !stored {
+		w.wroteAt, w.wroteIn = dw.commits, dw.ends
+		return a, nil
+	}
+	baseOffset := uint32(dw.tracker.domainBytes)
+	dw.tracker.record(series.Data, baseOffset)
+	if _, err := dw.Write(series.Data); err != nil {
+		return 0, err
+	}
+	dw.highWaterMark = mark
+	w.wroteAt, w.wroteIn = dw.commits, dw.ends
+	return a, nil
 }
 
 // SetDomainStart sets where the writer's domain starts, in place of Start. It applies

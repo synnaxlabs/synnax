@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/errors"
@@ -953,12 +954,12 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 			})
 			Describe("Channel Indexed", func() {
 				var (
-					dataDB  *unary.DB
-					dataFS  fs.FS
-					indexDB *unary.DB
-					indexFS fs.FS
-					index   = GenerateChannelKey()
-					data    = GenerateChannelKey()
+					dataDB   *unary.DB
+					dataFS   fs.FS
+					indexDB  *unary.DB
+					indexFS  fs.FS
+					indexKey = GenerateChannelKey()
+					data     = GenerateChannelKey()
 				)
 				BeforeEach(func(ctx SpecContext) {
 					fs := openFS()
@@ -966,7 +967,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					indexDB = MustOpen(unary.Open(ctx, unary.Config{
 						FS: indexFS,
 						Channel: channel.Channel{
-							Key:      index,
+							Key:      indexKey,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						},
@@ -981,7 +982,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Channel: channel.Channel{
 							Key:      data,
 							DataType: telem.Int64T,
-							Index:    index,
+							Index:    indexKey,
 						},
 						FileSize: telem.Size(
 							5*telem.Int64T.Density(),
@@ -1235,6 +1236,106 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(i.Close()).To(Succeed())
 						},
 					)
+					Describe("Restart at an alignment", func() {
+						b := telem.NewAlignment(4, 0)
+						// values returns the committed values of the data channel in
+						// tr.
+						values := func(ctx SpecContext, tr telem.TimeRange) []int64 {
+							GinkgoHelper()
+							i := MustSucceed(dataDB.OpenIterator(
+								unary.IteratorConfig{Bounds: tr},
+							))
+							var out []int64
+							ok := i.SeekFirst(ctx)
+							for ok = ok && i.Next(ctx, telem.TimeSpanMax); ok; ok = i.Next(
+								ctx,
+								telem.TimeSpanMax,
+							) {
+								for s := range i.Value().Series() {
+									out = append(out, s.Unmarshal[int64]()...)
+								}
+							}
+							Expect(i.Close()).To(Succeed())
+							return out
+						}
+						Specify("Past a gap", func(ctx SpecContext) {
+							Expect(MustSucceed2(w2.RestartAtUnless(
+								ctx,
+								10*telem.SecondTS,
+								telem.NewSeries([]int64{0}),
+								b,
+								0,
+								nil,
+							))).To(Equal(b))
+							Expect(
+								MustSucceed(w2.Commit(ctx)),
+							).To(Equal(10*telem.SecondTS + 1))
+							Expect(values(ctx, telem.NewRangeSeconds(10, 11))).
+								To(Equal([]int64{0}))
+							Expect(values(ctx, telem.NewRangeSeconds(13, 16))).
+								To(Equal([]int64{3, 4}))
+						})
+						Specify("At the next position of the domain",
+							func(ctx SpecContext) {
+								Expect(MustSucceed2(w2.RestartAtUnless(
+									ctx,
+									10*telem.SecondTS,
+									telem.NewSeries([]int64{5}),
+									a.AddSamples(2),
+									0,
+									nil,
+								))).To(Equal(a.AddSamples(2)))
+								Expect(
+									MustSucceed(w1.Commit(ctx)),
+								).To(Equal(15*telem.SecondTS + 1))
+								Expect(values(ctx, telem.NewRangeSeconds(10, 16))).
+									To(Equal([]int64{3, 4, 5}))
+							},
+						)
+						Specify(
+							"Past a gap after samples that the index does not stamp",
+							func(ctx SpecContext) {
+								MustSucceed2(w1.WriteAtUnless(
+									telem.NewSeries([]int64{5, 6}),
+									a.AddSamples(2),
+									0,
+									nil,
+								))
+								Expect(w2.RestartAtUnless(
+									ctx,
+									10*telem.SecondTS,
+									telem.NewSeries([]int64{0}),
+									b,
+									0,
+									nil,
+								)).Error().To(MatchError(index.ErrDiscontinuous))
+								Expect(w2.WriteAtUnless(
+									telem.NewSeries([]int64{0}),
+									b,
+									0,
+									nil,
+								)).Error().To(MatchError(unary.ErrMisaligned))
+								Expect(values(ctx, telem.TimeRangeMax)).To(BeEmpty())
+							},
+						)
+						Specify("Skipped", func(ctx SpecContext) {
+							at, skipped := MustSucceed2(w2.RestartAtUnless(
+								ctx,
+								10*telem.SecondTS,
+								telem.NewSeries([]int64{0}),
+								b,
+								0,
+								func(channel.Key) bool { return true },
+							))
+							Expect(at).To(BeZero())
+							Expect(skipped).To(BeTrue())
+							Expect(
+								MustSucceed(w1.Commit(ctx)),
+							).To(Equal(14*telem.SecondTS + 1))
+							Expect(values(ctx, telem.TimeRangeMax)).
+								To(Equal([]int64{3, 4}))
+						})
+					})
 					Specify("Index held commit after the writer's own commit",
 						func(ctx SpecContext) {
 							MustSucceed2(w1.CommitHeldUnless(ctx, 0, nil, nil))

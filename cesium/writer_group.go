@@ -211,7 +211,7 @@ func (w *idxWriter) writeAfterGap(
 	last telem.TimeStamp,
 	skip func(ChannelKey) bool,
 ) (bool, error) {
-	skipped, err := w.restartDomain(ctx, uWriter, skip)
+	skipped, err := w.restartAt(ctx, uWriter, series, a, last, skip)
 	if unstamped := err; errors.Is(unstamped, index.ErrDiscontinuous) ||
 		errors.Is(unstamped, domain.ErrRangeNotFound) {
 		_, skipped, err = uWriter.AppendAtUnless(series, a, last, skip)
@@ -227,42 +227,38 @@ func (w *idxWriter) writeAfterGap(
 		)))
 		return false, nil
 	}
-	if err != nil || skipped {
-		return skipped, err
-	}
-	_, skipped, err = uWriter.WriteAtUnless(series, a, last, skip)
 	return skipped, err
 }
 
-// restartDomain commits and ends the domain of the data channel of uWriter, so that a
-// write that does not start at the domain's next position starts a new domain at its
-// first stamp. A group that writes its index commits the index first, so that the data
-// domain ends inside committed stamps, and does all three under the index claim's lock,
-// so no holder writes the index between them. Readers see each commit at once, as the
-// data commit finds its end through the committed index. It returns an error that wraps
-// index.ErrDiscontinuous or domain.ErrRangeNotFound, and changes no domain of a data
-// channel, when the index does not stamp the samples of the domain or the first stamp
-// of the new domain yet. It returns true when skip holds a channel.
-func (w *idxWriter) restartDomain(
+// restartAt writes series, stamped with a, at the start of a new domain of the data
+// channel of uWriter, after it commits and ends the domain there. A group that writes
+// its index commits the index first under the index claim's lock, and holds that lock
+// through the data restart, so no holder writes the index between them. Readers see
+// each commit at once, as the data commit finds its end through the committed index. It
+// returns an error that wraps index.ErrDiscontinuous or domain.ErrRangeNotFound, and
+// changes no domain of a data channel, when the index does not stamp the samples of the
+// domain or the first stamp of the new domain yet. It returns true when skip holds a
+// channel.
+func (w *idxWriter) restartAt(
 	ctx context.Context,
 	uWriter *unaryWriterState,
+	series telem.Series,
+	a telem.Alignment,
+	last telem.TimeStamp,
 	skip func(ChannelKey) bool,
 ) (skipped bool, err error) {
-	start := w.start
-	if !w.writingToIdx && w.sampleCount > 0 {
-		if start, err = w.stamp(ctx, w.sampleCount); err != nil {
-			return false, err
+	// A group that writes its index set the start of the new domain with the write.
+	var start telem.TimeStamp
+	if !w.writingToIdx {
+		start = w.start
+		if w.sampleCount > 0 {
+			if start, err = w.stamp(ctx, w.sampleCount); err != nil {
+				return false, err
+			}
 		}
 	}
 	restart := func() (err error) {
-		_, skipped, err = uWriter.CommitHeldUnless(ctx, 0, nil, skip)
-		if err != nil || skipped {
-			return err
-		}
-		if !w.writingToIdx {
-			uWriter.SetDomainStart(start)
-		}
-		skipped, err = uWriter.EndDomainUnless(ctx, skip)
+		_, skipped, err = uWriter.RestartAtUnless(ctx, start, series, a, last, skip)
 		return err
 	}
 	if !w.writingToIdx {
