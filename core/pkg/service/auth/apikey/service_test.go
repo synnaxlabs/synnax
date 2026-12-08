@@ -508,8 +508,8 @@ var _ = Describe("Service with a maximum lifetime", func() {
 		}))
 	})
 	DescribeTable(
-		"Should give a rotated key the longest expiry",
-		func(ctx SpecContext, lifetime telem.TimeSpan) {
+		"Should keep a rotated key's lifetime under the maximum",
+		func(ctx SpecContext, lifetime, renewed telem.TimeSpan) {
 			expires := telem.TimeStampMax
 			if lifetime != 0 {
 				expires = telem.NewTimeStamp(clock.Now()).Add(lifetime)
@@ -525,9 +525,10 @@ var _ = Describe("Service with a maximum lifetime", func() {
 				k, _, err = w.Rotate(ctx, old.Key)
 				return err
 			})).To(Succeed())
-			Expect(k.Expires).To(Equal(k.Created.Add(telem.Day)))
+			Expect(k.Expires).To(Equal(k.Created.Add(renewed)))
 		},
-		Entry("for a key with a shorter lifetime", telem.Hour),
-		Entry("for a key that never expires", telem.TimeSpan(0)),
+		Entry("for a key with a shorter lifetime", telem.Hour, telem.Hour),
+		Entry("for a key with a longer lifetime", 2*telem.Day, telem.Day),
+		Entry("for a key that never expires", telem.TimeSpan(0), telem.Day),
 	)
 })

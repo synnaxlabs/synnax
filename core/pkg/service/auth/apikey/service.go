@@ -169,14 +169,15 @@ func (s *Service) longest(now telem.TimeStamp) telem.TimeStamp {
 	return now.Add(s.cfg.MaxLifetime)
 }
 
-// renewedExpiry returns the expiry of k after a rotation at now: the longest expiry
-// when there is a maximum lifetime, and otherwise as far from now as k's expiry was
-// from its creation.
+// renewedExpiry returns the expiry of k after a rotation at now: as far from now as
+// k's expiry was from its creation, at most the maximum lifetime.
 func (s *Service) renewedExpiry(k APIKey, now telem.TimeStamp) telem.TimeStamp {
-	if s.cfg.MaxLifetime != 0 || k.Expires == telem.TimeStampMax {
+	lifetime := k.Created.Span(k.Expires)
+	if k.Expires == telem.TimeStampMax ||
+		(s.cfg.MaxLifetime != 0 && lifetime > s.cfg.MaxLifetime) {
 		return s.longest(now)
 	}
-	return now.Add(k.Created.Span(k.Expires))
+	return now.Add(lifetime)
 }
 
 // Authenticate implements [auth.Authenticator]. A malformed key, an unknown key, a

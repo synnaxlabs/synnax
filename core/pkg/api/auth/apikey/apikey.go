@@ -132,10 +132,10 @@ type RotateRequest struct {
 
 // Rotate gives the API key that the caller's session logged in with a new secret, and
 // returns the key with its new token. The key's sessions stay open, but the old token
-// cannot log in again. The key then lasts the maximum key lifetime when one is set,
-// and otherwise as long as it did before. Rotate returns a validation error when the
-// API key method is off or the token is empty, and [auth.ErrInvalidCredentials] when
-// the key has expired or the token is not the current token of the session's key.
+// cannot log in again. The key then lasts as long as it did before, at most the maximum
+// key lifetime. Rotate returns a validation error when the API key method is off or the
+// token is empty, and [auth.ErrInvalidCredentials] when the key has expired or the
+// token is not the current token of the session's key.
 func (s *Service) Rotate(
 	ctx context.Context,
 	tx gorp.Tx,

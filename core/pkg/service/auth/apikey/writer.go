@@ -76,11 +76,10 @@ func (w Writer) write(ctx context.Context, k *APIKey) error {
 
 // Rotate gives the API key a new secret and expiry, sets Created to now, and returns
 // the key with its new token. The old token stops working, but the key keeps its key,
-// subject, and name, so a delete of the key still ends it. The key lasts the maximum
-// lifetime when the service has one, and otherwise as long as before, so a key that
-// never expires still never expires. Rotate returns
-// [auth.ErrInvalidCredentials] when the key has expired, and an error wrapping
-// [query.ErrNotFound] when it does not exist.
+// subject, and name, so a delete of the key still ends it. The key lasts as long as
+// before, at most the maximum lifetime, so a key that never expires lasts the maximum
+// lifetime or still never expires. Rotate returns [auth.ErrInvalidCredentials] when the
+// key has expired, and an error wrapping [query.ErrNotFound] when it does not exist.
 func (w Writer) Rotate(ctx context.Context, key Key) (APIKey, string, error) {
 	var k APIKey
 	if err := w.svc.NewRetrieve().
