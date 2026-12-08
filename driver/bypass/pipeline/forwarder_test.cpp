@@ -2355,4 +2355,48 @@ TEST_F(ForwarderSpoolTest, SpillsOnlyWhatItsFilterKeeps) {
     ASSERT_EQ(spooled, (std::vector<float>{0, 2, 4, 6, 8}));
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
+
+/// @brief it should spill the frames written before an authority change with the
+/// filter from before the change, also when the spill stores them after it.
+TEST_F(ForwarderSpoolTest, SpillsFramesBeforeAChangeWithTheFilterBeforeIt) {
+    const auto server = std::make_shared<StuckFactory>();
+    auto handed_off = std::make_shared<std::atomic<bool>>(false);
+    auto entered = std::make_shared<std::promise<void>>();
+    auto release = std::make_shared<std::promise<void>>();
+    auto released = release->get_future().share();
+    auto calls = std::make_shared<std::atomic<int>>(0);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(2 * FRAME_SIZE),
+         .drain_timeout = SHORT_DRAIN,
+         .spool = this->spool,
+         .segment_header = segment_header(),
+         .filter = [=](const x::telem::Frame &fr) {
+             if ((*calls)++ == 0) {
+                 entered->set_value();
+                 released.wait();
+             }
+             if (handed_off->load()) return x::telem::Frame();
+             return fr.shallow_copy();
+         }}
+    );
+    for (int i = 0; i < 10; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    entered->get_future().wait();
+    std::thread change([&] {
+        ASSERT_NIL(forwarder.set_authority(
+            {.keys = {1}, .authorities = {0}},
+            [](const x::telem::Frame &fr) { return fr.shallow_copy(); }
+        ));
+        *handed_off = true;
+    });
+    release->set_value();
+    change.join();
+    ASSERT_NIL(forwarder.close());
+    auto spooled = this->spooled();
+    std::ranges::sort(spooled);
+    ASSERT_EQ(spooled, (std::vector<float>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
 }

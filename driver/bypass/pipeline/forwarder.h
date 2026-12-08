@@ -54,6 +54,10 @@ constexpr size_t SERIES_OVERHEAD = sizeof(x::telem::Series) +
 constexpr size_t AUTHORITIES_OVERHEAD = sizeof(::driver::pipeline::Authorities) +
                                         2 * ALLOCATION_OVERHEAD;
 
+/// @brief returns the channels of a frame that the subject of a forwarder may write.
+/// Called from the forwarder thread and from spill threads, at the same time.
+using Filter = std::function<x::telem::Frame(const x::telem::Frame &)>;
+
 /// @brief the frames that a full queue sent to the spool. They go to the Core at the
 /// place of their Spill in the queue.
 struct Spill {
@@ -66,6 +70,11 @@ struct Spill {
     /// @brief true once the forwarder thread ends the spill. Writes then go to the
     /// queue again.
     bool ending = false;
+    /// @brief guards before, and is held while the spill thread filters a frame.
+    std::mutex filter_mu;
+    /// @brief the filter from before the authority change that ended the spill, or
+    /// null before that change. Every frame of the spill came before it.
+    Filter before;
     /// @brief the held spool writer of the frames. Only the spill thread uses it.
     std::unique_ptr<spool::Writer> writer;
     /// @brief the error of the first frame that the spool refused since it last took
@@ -124,10 +133,6 @@ struct Drops {
 /// @brief returns the header of each spool segment of one forwarder. Called from the
 /// forwarder thread, and from a writing thread while the queue is full.
 using SegmentHeader = std::function<std::pair<spool::Header, x::errors::Error>()>;
-
-/// @brief returns the channels of a frame that the subject of a forwarder may write.
-/// Called from the forwarder thread and from spill threads, at the same time.
-using Filter = std::function<x::telem::Frame(const x::telem::Frame &)>;
 
 /// @brief configures a Forwarder.
 struct ForwarderConfig {
@@ -770,7 +775,12 @@ class Forwarder {
                 x::telem::Frame kept;
                 const auto *out = &fr;
                 if (this->filter) {
-                    kept = this->filter(fr);
+                    {
+                        // An authority change sets before under the lock before the
+                        // authority changes, so the live filter reads the old one.
+                        std::lock_guard filter_lock(run.filter_mu);
+                        kept = run.before ? run.before(fr) : this->filter(fr);
+                    }
                     if (kept.empty()) continue;
                     out = &kept;
                 }
@@ -1365,15 +1375,22 @@ public:
             .before = std::move(before),
         };
         bool wake = false;
+        std::shared_ptr<Spill> ended;
+        auto kept = entry.before;
         {
             std::lock_guard lock(this->mu);
             if (this->err) return this->err;
             this->budget->reserve(entry.bytes, true);
-            this->spill = nullptr;
+            ended = std::exchange(this->spill, nullptr);
             this->urgent = true;
             wake = this->push_locked(std::move(entry)) || this->waiting;
         }
         if (wake) this->cv.notify_one();
+        // The caller changes the authority after this returns.
+        if (ended != nullptr && kept) {
+            std::lock_guard lock(ended->filter_mu);
+            ended->before = std::move(kept);
+        }
         return x::errors::NIL;
     }
 
