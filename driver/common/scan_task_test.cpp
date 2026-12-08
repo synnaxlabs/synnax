@@ -38,13 +38,13 @@ scan_config(const x::telem::Rate rate, const bool disabled = false) {
     return cfg;
 }
 
-/// @brief creates a mock task context with no client and an open outbox.
 /// @brief returns a shared list of the given devices.
 std::shared_ptr<std::vector<synnax::device::Device>>
 shared_devices(std::vector<synnax::device::Device> devices = {}) {
     return std::make_shared<std::vector<synnax::device::Device>>(std::move(devices));
 }
 
+/// @brief creates a mock task context with no client and an open outbox.
 std::shared_ptr<task::MockContext> create_context() {
     return std::make_shared<task::MockContext>(
         nullptr,
