@@ -91,17 +91,21 @@ func StartRun(
 
 const (
 	stopTimeout = 10 * time.Second
-	// minPollInterval and maxPollInterval bound the wait between two polls of a run
-	// that has not settled. The wait doubles from the first to the second.
+	// settleWindow is how long a parked run must start no goroutine before it counts
+	// as settled.
+	settleWindow = time.Millisecond
+	// minPollInterval is the first wait before the next poll of a run that is not
+	// parked. The wait doubles up to settleWindow.
 	minPollInterval = 20 * time.Microsecond
-	maxPollInterval = time.Millisecond
+	// maxQuiesceYields bounds the yields of quiesce.
+	maxQuiesceYields = 64
 )
 
 // waitUntilSettled waits until the goroutine with ID root and every goroutine it
 // started, directly or through others, are parked or gone, and no goroutine of that set
-// appears between two polls. A poll that finds the set parked passes the second check
-// without a second dump when the process starts no goroutine at all before the next
-// poll. Once ctx ends, the first poll that finds them not settled returns an error with
+// appears for settleWindow after. A poll that finds the set parked sleeps settleWindow,
+// and needs no second dump when the process starts no goroutine at all in that time.
+// Once ctx ends, the first poll that finds them not settled returns an error with
 // their states.
 func waitUntilSettled(ctx context.Context, root uint64) error {
 	var (
@@ -110,6 +114,7 @@ func waitUntilSettled(ctx context.Context, root uint64) error {
 		prev     []uint64
 		interval = minPollInterval
 	)
+	quiesce()
 	for {
 		created := goroutinesCreated()
 		gs := descendants(&dumper, root)
@@ -119,23 +124,39 @@ func waitUntilSettled(ctx context.Context, root uint64) error {
 			ids[i] = g.id
 			settled = settled && parked(g.state)
 		}
-		if settled {
-			if slices.Equal(ids, prev) {
-				return nil
-			}
-			runtime.Gosched()
-			if goroutinesCreated() == created {
-				return nil
-			}
+		if settled && slices.Equal(ids, prev) {
+			return nil
 		}
 		if ctx.Err() != nil {
 			return unsettledError(gs, time.Since(start), context.Cause(ctx))
 		}
 		if !settled {
+			prev = nil
 			time.Sleep(interval)
-			interval = min(2*interval, maxPollInterval)
+			interval = min(2*interval, settleWindow)
+			continue
+		}
+		time.Sleep(settleWindow)
+		if goroutinesCreated() == created {
+			return nil
 		}
 		prev = ids
+	}
+}
+
+// quiesce yields until the process starts no goroutine across two yields in a row, so
+// the first dump of a run rarely finds the goroutines it starts still on their way. It
+// does not stop the world.
+func quiesce() {
+	prev := goroutinesCreated()
+	for range maxQuiesceYields {
+		runtime.Gosched()
+		runtime.Gosched()
+		created := goroutinesCreated()
+		if created == prev {
+			return
+		}
+		prev = created
 	}
 }
 

@@ -219,6 +219,24 @@ var _ = Describe("GoRun", func() {
 		Expect(stop()).To(Succeed())
 	})
 
+	It("waits for a goroutine that the run starts after a short sleep", func(
+		ctx SpecContext,
+	) {
+		var childStarted atomic.Bool
+		stop := GoRun(ctx, func(ctx context.Context) error {
+			time.Sleep(100 * time.Microsecond)
+			var g errgroup.Group
+			g.Go(func() error {
+				childStarted.Store(true)
+				<-ctx.Done()
+				return nil
+			})
+			return g.Wait()
+		})
+		Expect(childStarted.Load()).To(BeTrue())
+		Expect(stop()).To(Succeed())
+	})
+
 	It("puts the goroutines that the run starts in the baseline of a later leak "+
 		"check", func(ctx SpecContext) {
 		var failures *[]string
