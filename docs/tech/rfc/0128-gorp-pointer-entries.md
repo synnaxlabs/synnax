@@ -113,11 +113,13 @@ Gorp-only fix would rename those stored channels.
 - **Reads that keep nothing reuse one value**: count, exists, reference checks, and
   rejected candidates decode into one scratch value, as `Iterator.Value` does on `main`
   (`gorp/reader.go:163`). On `main`, count and exists by keys build a slice of the key
-  count (`gorp/retrieve.go:298`, `:345`); Phase 4 drops it. Count with a validator still
-  keeps its matches (`:371`). Gorp zeroes the scratch value before each decode, because
-  a generated decoder leaves an absent optional field as it was
-  (`core/pkg/service/channel/versions/v2/codec.gen.go:99`). A spec rejects a candidate
-  with an optional field set, then keeps one without it, and checks the field is empty.
+  count (`gorp/retrieve.go:298`, `:345`); Phase 4 drops it when the query has no
+  validator. With a validator, count and exists keep their matches on the keys path
+  (`:517`) and the scan path (`:371`), and a Phase 4 spec covers both. Gorp zeroes the
+  scratch value before each decode, because a generated decoder leaves an absent
+  optional field as it was (`core/pkg/service/channel/versions/v2/codec.gen.go:99`). A
+  spec rejects a candidate with an optional field set, then keeps one without it, and
+  checks the field is empty.
 - **Deletes**: `EntryChange.Value` is nil for a delete. The switch audits each reader of
   `Value` on the delete path, such as `core/pkg/service/calculation/graph/graph.go:658`,
   which reads `ch.Name` today.
@@ -129,10 +131,9 @@ not. An update change gets the decoded pointer, so it edits in place with no cop
 out. Create and set return a validation error for a nil entry, with its index.
 
 A single write builds a one-element slice in `Entries.All` (`gorp/entries.go:116`) in
-both forms. Phase 4 gives `Create` and `Update` with one bound entry a single-entry path
-to the writer that builds no slice. The Phase 4 benchmark shows whether the bound
-variable still moves to the heap; the gain is claimed only as that benchmark measures
-it.
+both forms. Phase 4 gives `Create` with one bound entry a single-entry path to the
+writer that builds no slice. The Phase 4 benchmark shows whether the bound variable
+still moves to the heap; the gain is claimed only as that benchmark measures it.
 
 ### 3.4 One form at a time
 
@@ -207,15 +208,15 @@ change.
 
 ### 4.2 Expected gains
 
-| Gain                                              | Expected                                          | Phase |
-| ------------------------------------------------- | ------------------------------------------------- | ----- |
-| One shared copy of Gorp code per key shape        | 12 to 90 s compile CPU per `-race` build          | 7     |
-| Value binds decode into the caller's elements     | one entry copy less per read entry                | 4, 7  |
-| A one-key read decodes into the caller's variable | one allocation less per one-key read              | 4, 7  |
-| No boxing in the writer                           | one allocation less per entry in a batch write    | 4, 7  |
-| No slice for a single write                       | one allocation less per single write, as measured | 4     |
-| No slice for count and exists by keys             | one allocation less per call                      | 4     |
-| Update edits in place                             | two entry copies less per update                  | 7     |
+| Gain                                                     | Expected                                          | Phase |
+| -------------------------------------------------------- | ------------------------------------------------- | ----- |
+| One shared copy of Gorp code per key shape               | 12 to 90 s compile CPU per `-race` build          | 7     |
+| Value binds decode into the caller's elements            | one entry copy less per read entry                | 4, 7  |
+| A one-key read decodes into the caller's variable        | one allocation less per one-key read              | 4, 7  |
+| No boxing in the writer                                  | one allocation less per entry in a batch write    | 4, 7  |
+| No slice for a single write                              | one allocation less per single write, as measured | 4     |
+| No slice for count and exists by keys, with no validator | one allocation less per call                      | 4     |
+| Update edits in place                                    | two entry copies less per update                  | 7     |
 
 The prototype already shows the batch write gain: create of 100 is level in allocations,
 although its pointer benchmark allocates its 100 entries itself. Phase 8 gives no
