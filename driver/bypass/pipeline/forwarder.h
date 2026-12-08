@@ -678,7 +678,7 @@ class Forwarder {
 
     /// @brief holds the shared segments of the same task and channels that no reader
     /// has open, such as those of a run before a Driver restart, and puts them first
-    /// in outage. Runs once, at the first open, when the header has the channels.
+    /// in outage. Runs once, before the first open, when the header has the channels.
     void claim() {
         if (this->claimed) return;
         auto [header, err] = this->segment_header();
@@ -701,7 +701,7 @@ class Forwarder {
         run->keys = std::exchange(this->outage, {});
         {
             std::lock_guard lock(this->mu);
-            this->queue.push_front({.op = std::move(run), .bytes = 0});
+            this->queue.emplace_front(std::move(run), 0);
             this->urgent = true;
         }
         this->cv.notify_all();
@@ -1294,6 +1294,7 @@ class Forwarder {
             // replay. After a segment that it gave to the drainer, it starts at the
             // next frame, so the drainer can write the segment in the gap.
             if (this->spool != nullptr) {
+                this->claim();
                 const auto [start, err] = this->writer_start(this->gap);
                 if (err) {
                     if (this->wait(err)) continue;
@@ -1330,7 +1331,6 @@ class Forwarder {
             }
             this->gap = false;
             this->end_segment();
-            if (this->spool != nullptr) this->claim();
             this->replay_outage();
             // The writer opens with the authorities sent so far, so it is current only
             // once it sends the changes queued before the open.
