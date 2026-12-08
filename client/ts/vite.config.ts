@@ -99,15 +99,28 @@ const vendorImmer = (): Plugin => ({
         createRequire(import.meta.url).resolve("immer/package.json"),
       );
       const vendored = path.join(outDir, "immer.js");
+      const license = readFileSync(path.join(immer, "LICENSE"), "utf8").trim();
       const code = readFileSync(path.join(immer, "dist/immer.production.mjs"), "utf8");
-      writeFileSync(vendored, code.replace(/\n\/\/# sourceMappingURL=.*\s*$/, "\n"));
+      writeFileSync(
+        vendored,
+        `/*\n${license}\n*/\n${code.replace(/\n\/\/# sourceMappingURL=.*\s*$/, "\n")}`,
+      );
       for (const file of globSync("**/*.js", { cwd: outDir })) {
         const full = path.join(outDir, file);
-        const src = readFileSync(full, "utf8");
-        if (!src.includes('from "immer"')) continue;
-        let rel = path.relative(path.dirname(full), vendored).replaceAll(path.sep, "/");
-        if (!rel.startsWith(".")) rel = `./${rel}`;
-        writeFileSync(full, src.replaceAll('from "immer"', `from "${rel}"`));
+        if (full === vendored) continue;
+        let src = readFileSync(full, "utf8");
+        if (src.includes('from "immer"')) {
+          let rel = path
+            .relative(path.dirname(full), vendored)
+            .replaceAll(path.sep, "/");
+          if (!rel.startsWith(".")) rel = `./${rel}`;
+          src = src.replaceAll('from "immer"', `from "${rel}"`);
+          writeFileSync(full, src);
+        }
+        if (/["']immer(\/[^"']*)?["']/.test(src))
+          throw new Error(
+            `dist/${file} still imports immer in a form vendor-immer does not rewrite`,
+          );
       }
     },
   },
