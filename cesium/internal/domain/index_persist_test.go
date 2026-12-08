@@ -99,40 +99,48 @@ var _ = Describe("Index Persist", Ordered, func() {
 			})
 
 			Describe("Concurrent writers", func() {
-				It("Should persist every domain", func(ctx SpecContext) {
-					const (
-						workers = 8
-						commits = 128
-					)
-					var wg sync.WaitGroup
-					for w := range workers {
-						wg.Go(func() {
-							defer GinkgoRecover()
-							for c := range commits {
-								start := telem.TimeStamp(c*workers+w+1) * telem.SecondTS
-								w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
-									Start:            start,
-									End:              start + 1,
-									EnableAutoCommit: new(false),
-								}))
-								MustSucceed(w.Write([]byte{1}))
-								Expect(w.Commit(ctx, start+1, nil)).To(Succeed())
-								Expect(w.Close()).To(Succeed())
-							}
-						})
-					}
-					wg.Wait()
-					Expect(db.Close()).To(Succeed())
-					db = MustOpen(domain.Open(domain.Config{
-						FS:              fs,
-						FileSize:        5 * telem.Byte,
-						GCThreshold:     0,
-						Instrumentation: PanicLogger(),
-					}))
-					Expect(MustSucceed(
-						testutil.ReadDomain(ctx, db, telem.TimeRangeMax),
-					)).To(HaveLen(workers * commits))
-				})
+				// The race is in the index, not the FS. On the OS FS, a sync on each
+				// write slows the writers, so the check runs on the memory FS.
+				if fsName == "memFS" {
+					It("Should persist every domain", func(ctx SpecContext) {
+						const (
+							workers = 8
+							commits = 128
+						)
+						var wg sync.WaitGroup
+						for w := range workers {
+							wg.Go(func() {
+								defer GinkgoRecover()
+								for c := range commits {
+									start := telem.TimeStamp(
+										c*workers+w+1,
+									) * telem.SecondTS
+									w := MustSucceed(
+										db.OpenWriter(ctx, domain.WriterConfig{
+											Start:            start,
+											End:              start + 1,
+											EnableAutoCommit: new(false),
+										}),
+									)
+									MustSucceed(w.Write([]byte{1}))
+									Expect(w.Commit(ctx, start+1, nil)).To(Succeed())
+									Expect(w.Close()).To(Succeed())
+								}
+							})
+						}
+						wg.Wait()
+						Expect(db.Close()).To(Succeed())
+						db = MustOpen(domain.Open(domain.Config{
+							FS:              fs,
+							FileSize:        5 * telem.Byte,
+							GCThreshold:     0,
+							Instrumentation: PanicLogger(),
+						}))
+						Expect(MustSucceed(
+							testutil.ReadDomain(ctx, db, telem.TimeRangeMax),
+						)).To(HaveLen(workers * commits))
+					})
+				}
 
 				It(
 					"Should run writes in the order they prepare",

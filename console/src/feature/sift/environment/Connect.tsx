@@ -119,11 +119,7 @@ const Connect = ({
           />
           <Form.Sections>
             <Form.Section title="Connection">
-              <Address.Field
-                path={path.address}
-                defaultPort={DEFAULT_PORT}
-                hostPlaceholder="grpc-api.siftstack.com"
-              />
+              <Address.Field path={path.address} defaultPort={DEFAULT_PORT} />
               <APIKeyField />
               <PlatformDevice.RackField integration={INTEGRATION} />
             </Form.Section>

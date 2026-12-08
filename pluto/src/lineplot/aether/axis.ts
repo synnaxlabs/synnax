@@ -13,7 +13,6 @@ import {
   type box,
   direction,
   type scale,
-  scheduler,
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/x";
@@ -39,7 +38,6 @@ export const baseAxisStateZ = axis.axisStateZ
       })
       .prefault({}),
     autoBoundPadding: z.number().optional(),
-    autoBoundUpdateInterval: TimeSpan.z.default(TimeSpan.seconds(10)),
     size: z.number().default(0),
     label: z.string().default(""),
     labelSize: z.number().default(0),
@@ -133,7 +131,6 @@ interface InternalState {
   // A hold keeps a snapshot of the segments, so the plot draws in the same place while
   // the data changes.
   segmentSnapshot?: { segments: bounds.Bounds[]; collapsed: boolean };
-  updateBounds?: (bounds: bounds.Bounds) => void;
 }
 
 const DEFAULT_X_BOUND_PADDING = 0.01;
@@ -145,16 +142,12 @@ export abstract class BaseAxis<
 > extends aether.Composite<S, InternalState, C> {
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
-    const { location, autoBoundUpdateInterval } = this.state;
+    const { location } = this.state;
     i.render = render.Context.use(ctx);
     // A held view in one tick type means nothing in another.
     if (this.state.type !== this.prevState.type) i.segmentSnapshot = undefined;
     const theme = theming.use(ctx);
     i.draw = new Draw2D(i.render.upper2d, theme);
-    this.state.autoBoundPadding ??=
-      direction.swap(location) === "x"
-        ? DEFAULT_X_BOUND_PADDING
-        : DEFAULT_Y_BOUND_PADDING;
     i.base = axis.newCanvas(location, i.render, {
       color: theme.colors.gray.l10,
       font: baseTheme.fontString(theme, { level: "small", variant: "numeric" }),
@@ -162,10 +155,6 @@ export abstract class BaseAxis<
       ...this.state,
     });
     render.request(ctx, "layout");
-    i.updateBounds ??= scheduler.throttle(
-      (b) => this.setState((p) => ({ ...p, bounds: b })),
-      autoBoundUpdateInterval,
-    );
   }
 
   override afterDelete(ctx: aether.Context): void {
@@ -234,27 +223,26 @@ export abstract class BaseAxis<
     }
     // A hold keeps segments of loaded data, never of data still loading.
     if (!loading) i.segmentSnapshot = { segments: clipped, collapsed };
-    const outer = { lower: clipped[0].lower, upper: clipped[clipped.length - 1].upper };
-    if (
-      manual == null ||
-      (autoLower && manual.lower !== outer.lower) ||
-      (autoUpper && manual.upper !== outer.upper)
-    )
-      i.updateBounds?.(outer);
     return [clipped, err];
   }
 
   /**
    * @returns the segments of dataBounds on the axis, clipped to its manual bounds. It
-   * keeps no snapshot for a hold and moves no stored bounds.
+   * keeps no snapshot for a hold.
    */
   protected segments(
     dataBounds: line.DataBounds[],
     collapsed: boolean,
   ): bounds.Bounds[] {
-    const { autoBoundPadding, type } = this.state;
+    const { location, type } = this.state;
+    let { autoBoundPadding } = this.state;
+    if (autoBoundPadding == null)
+      autoBoundPadding =
+        direction.swap(location) === "x"
+          ? DEFAULT_X_BOUND_PADDING
+          : DEFAULT_Y_BOUND_PADDING;
     const auto = collapsed
-      ? collapse(align(dataBounds), autoBoundPadding ?? 0)
+      ? collapse(align(dataBounds), autoBoundPadding)
       : [autoBounds(dataBounds, autoBoundPadding, type)];
     return this.clipToManual(auto.length === 0 ? [emptyBounds(type)] : auto);
   }

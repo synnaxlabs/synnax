@@ -161,6 +161,7 @@ func (s *writeSink) Open(
 		kgo.AllowAutoTopicCreation(),
 		// Without it, the client waits out a lost cluster for a record in flight.
 		kgo.AllowIdempotentProduceCancellation(),
+		kgo.MetadataMinAge(s.cfg.MetadataMinAge.Duration()),
 	)
 	if err != nil {
 		return nil, err

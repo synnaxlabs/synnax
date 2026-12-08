@@ -10,17 +10,14 @@
 package master_test
 
 import (
-	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
-	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
-	"github.com/synnaxlabs/x/confluence"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -77,21 +74,6 @@ var _ = Describe("Signals", Ordered, func() {
 			Interface: "e" + uuid.New().String()[:8],
 		}
 	}
-	type scopedFrame struct {
-		Key         uuid.UUID `json:"key"`
-		DispatchKey string    `json:"dispatch_key"`
-		Actions     []struct {
-			Type string `json:"type"`
-			Set  struct {
-				Path  []string `json:"path"`
-				Value any      `json:"value"`
-			} `json:"set"`
-		} `json:"actions"`
-	}
-	receive := func(acts confluence.Outlet[framer.StreamerResponse]) scopedFrame {
-		GinkgoHelper()
-		return svctestutil.ReceiveJSON[scopedFrame](acts)
-	}
 
 	It("Should publish create and dispatched actions with their dispatch key", func(
 		ctx SpecContext,
@@ -106,11 +88,7 @@ var _ = Describe("Signals", Ordered, func() {
 				return svc.NewWriter(tx).Delete(ctx, m.Key)
 			})).To(Succeed())
 		})
-		created := receive(acts)
-		Expect(created.Key).To(Equal(m.Key))
-		Expect(created.Actions).To(HaveLen(1))
-		Expect(created.Actions[0].Type).To(Equal("create"))
-		apply := func(name string) error {
+		svctestutil.ExpectDispatchedActions(acts, m.Key, func(name string) error {
 			return env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).WithDispatchKey("dk-1").Apply(
 					ctx,
@@ -121,12 +99,6 @@ var _ = Describe("Signals", Ordered, func() {
 					}),
 				)
 			})
-		}
-		Expect(apply("")).To(MatchError(ContainSubstring("name")))
-		Consistently(acts.Outlet(), 500*time.Millisecond).ShouldNot(Receive())
-		Expect(apply("Renamed")).To(Succeed())
-		applied := receive(acts)
-		Expect(applied.Key).To(Equal(m.Key))
-		Expect(applied.DispatchKey).To(Equal("dk-1"))
+		})
 	})
 })

@@ -9,7 +9,7 @@
 
 import { actions, http, rack, resource } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
+import { deep, primitive, type record, uuid, verbs } from "@synnaxlabs/x";
 import { z } from "zod";
 
 const RESOURCE_NAME = "HTTP server";
@@ -29,6 +29,21 @@ export const { useResult: useRetrieve } = Flux.createRetrieve<
   onChange: ({ client, query }, handler) =>
     client.http.servers.watch(query).onChange(handler),
   getCached: ({ client, query }) => client.http.servers.watch(query).getCached(),
+});
+
+export const { useUpdate: useRename } = Flux.createUpdate<
+  record.KeyedNamed<http.server.Key>
+>({
+  name: RESOURCE_NAME,
+  verbs: verbs.RENAME,
+  update: async ({ client, data }) => {
+    const { key, name } = data;
+    await client.http.servers.dispatch(
+      key,
+      http.server.set({ path: ["name"], value: name }),
+    );
+    return data;
+  },
 });
 
 export type DeleteParams = http.server.Key | http.server.Key[];

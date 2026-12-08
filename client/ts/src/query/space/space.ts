@@ -21,6 +21,7 @@ import {
 import {
   AuthError,
   ExpiredLicenseError,
+  InternalError,
   MissingLicenseError,
   NotFoundError,
 } from "@/errors";
@@ -483,7 +484,7 @@ export class Space<
         try {
           handler(undefined);
         } catch (exc) {
-          this.report(exc, `failed to notify ${this.config.name} answer subscriber`);
+          this.report(exc, "notify");
         }
       });
     });
@@ -581,11 +582,13 @@ export class Space<
 
   private report(
     exc: unknown,
-    message = `failed to maintain ${this.config.name} answers`,
+    kind: "viewRefresh" | "notify" | "recordLoad" = "viewRefresh",
   ): void {
     // A closed space has no subscribers left to answer.
     if (this.closed) return;
-    this.hooks.onError(new Error(message, { cause: exc }));
+    this.hooks.onError(
+      new InternalError(kind, { cause: exc, records: this.config.table.name }),
+    );
   }
 
   /**
@@ -683,11 +686,13 @@ export class Space<
     query.composed = undefined;
     if (query.handlers.size === 0) return;
     const result = this.cachedOf(query);
+    const { state } = query;
     query.handlers.forEach((handler) => {
       try {
-        handler(result);
+        if (state.variant === "error") handler(result, state.error);
+        else handler(result);
       } catch (exc) {
-        this.report(exc, `failed to notify ${this.config.name} answer subscriber`);
+        this.report(exc, "notify");
       }
     });
   }
@@ -801,7 +806,10 @@ export class Space<
     });
   }
 
-  /** Never rejects: a failed refetch leaves the previous answer in place. */
+  /**
+   * Never rejects. A NotFound answers that nothing matches; any other failure keeps the
+   * previous answer, stale.
+   */
   private async refetch(query: Query<P, K, D, V>): Promise<void> {
     if (query.refetchTimer != null) {
       clearTimeout(query.refetchTimer);
@@ -822,6 +830,21 @@ export class Space<
     } catch (reason) {
       if (query.refetchRechecks === rechecks) query.refetchRechecks = undefined;
       if (query.generation !== generation) return;
+      const error = errors.fromUnknown(reason);
+      // A NotFound is the Core's answer that nothing matches, not a failure.
+      if (NotFoundError.matches(error)) {
+        const deleted = query.state.variant === "deleted";
+        // A change that raced the refetch may make a match that the Core had not seen.
+        const raced =
+          rechecks.size > 0 || !array.equal(basis.versions, this.basis().versions);
+        if (!deleted && raced) this.scheduleRefetch(query);
+        else if (!deleted) {
+          query.state = { variant: "error", error };
+          this.touch(query);
+        }
+        this.refetchDeferred(query);
+        return;
+      }
       // A refetch revalidates an answer the caller already has. Failing to
       // confirm it is not grounds for taking it away, but reads stop trusting it.
       if (query.state.variant === "ready") {
@@ -836,7 +859,7 @@ export class Space<
         this.refetchDeferred(query);
         return;
       }
-      query.state = { variant: "error", error: errors.fromUnknown(reason) };
+      query.state = { variant: "error", error };
       this.refetchDeferred(query);
       return;
     }
@@ -1174,7 +1197,7 @@ export class Space<
     );
     results.forEach((result) => {
       if (result.status === "rejected" && !NotFoundError.matches(result.reason))
-        this.report(result.reason, `failed to hydrate ${this.config.name} answers`);
+        this.report(result.reason, "recordLoad");
     });
     this.recheckKeys(query, missing);
   }

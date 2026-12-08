@@ -9,9 +9,10 @@
 
 import { serial } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { uuid } from "@synnaxlabs/x";
-import { uniqueName } from "@synnaxlabs/x/testutil";
-import { render, screen, waitFor } from "@testing-library/react";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Serial } from "@/feature/serial";
@@ -23,6 +24,7 @@ import {
   findTreeRow,
   HOST_ID,
   renderLiveTree,
+  renderTreeContextMenu,
 } from "@/platform/tree/testutil";
 
 const client = createTestClient();
@@ -75,5 +77,25 @@ describe("Serial port tree item", async () => {
     );
     expect(screen.getByText("Port A")).toBeTruthy();
     expect(screen.getByText("Serial port")).toBeTruthy();
+  });
+});
+
+describe("Serial port tree context menu", () => {
+  it("should copy the port as JSON", async () => {
+    const writeText = stubClipboardWriteText();
+    const rack = await createPortRack(client);
+    const record = await createPort(client, rack.key);
+    const { ContextMenu } = Serial.Port.TREE_ITEMS.serial_port;
+    assertDefined(ContextMenu);
+    await renderTreeContextMenu(ContextMenu, {
+      client,
+      resources: [createResource(serial.port.resourceID(record.key), record.name)],
+    });
+    fireEvent.click(await screen.findByText("Copy as JSON"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    expect(JSON.parse(String(writeText.mock.calls[0][0]))).toMatchObject({
+      key: record.key,
+      name: record.name,
+    });
   });
 });
