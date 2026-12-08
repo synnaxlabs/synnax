@@ -446,13 +446,13 @@ class TestAPIKeys:
         """
         host, port, username, password = login_info
         admin = sy.Synnax(
-            host=host, port=port, username=username, password=password, secure=False
+            host=host, port=port, username=username, password=password, insecure=True
         )
         lifetime = sy.TimeSpan.DAY * 30
         token, key = admin.auth.api_keys.create(
             "rotated", expiry=sy.auth.apikey.LifetimeExpiry(value=lifetime)
         )
-        keyed = sy.Synnax(host=host, port=port, api_key=token, secure=False)
+        keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
         new_token, new_key = keyed.auth.api_keys.rotate()
         assert new_key.key == key.key
         assert new_token != token
@@ -465,8 +465,8 @@ class TestAPIKeys:
         assert keyed.auth.session is not None
         assert keyed.auth.session.credential == new_key.key
         with pytest.raises(sy.AuthError):
-            sy.Synnax(host=host, port=port, api_key=token, secure=False)
-        fresh = sy.Synnax(host=host, port=port, api_key=new_token, secure=False)
+            sy.Synnax(host=host, port=port, api_key=token, insecure=True)
+        fresh = sy.Synnax(host=host, port=port, api_key=new_token, insecure=True)
         fresh.close()
         admin.auth.api_keys.delete(new_key.key)
         keyed.close()
@@ -478,7 +478,7 @@ class TestAPIKeys:
         """Should refuse to rotate when the client logged in with a password."""
         host, port, username, password = login_info
         admin = sy.Synnax(
-            host=host, port=port, username=username, password=password, secure=False
+            host=host, port=port, username=username, password=password, insecure=True
         )
         with pytest.raises(sy.ValidationError):
             admin.auth.api_keys.rotate()
