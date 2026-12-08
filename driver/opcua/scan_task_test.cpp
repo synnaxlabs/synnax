@@ -776,6 +776,22 @@ TEST_F(TestScanTask, testHealthCheckReadsPassword) {
     EXPECT_EQ(status.message, "Server connected") << status.description;
 }
 
+/// @brief it should report a server whose password secret is gone.
+TEST_F(TestScanTask, testHealthCheckMissingPassword) {
+    Scanner scanner(ctx, task, conn_pool, store, reader);
+    const auto cert = secret::testutil::create_stored_certificate(*client);
+    const auto key = cert.private_key.value();
+    auto conn = secured_connection();
+    conn.auth = srv::UsernameAuth{.username = "user", .password = key};
+    const auto server = create_server(conn);
+    ASSERT_NIL(client->certificates.del({cert.key}));
+    const auto status = scan(scanner, server);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(status.message, "Failed to read password");
+    EXPECT_EQ(status.description, "Found no secret with key " + key.to_string() + ".");
+    EXPECT_FALSE(status.details.connected);
+}
+
 /// @brief it should report a server whose pinned certificate file is missing.
 TEST_F(TestScanTask, testHealthCheckMissingCertificate) {
     Scanner scanner(ctx, task, conn_pool, store, reader);
@@ -787,9 +803,7 @@ TEST_F(TestScanTask, testHealthCheckMissingCertificate) {
     ASSERT_NIL(client->certificates.create(missing));
     const auto status = scan(
         scanner,
-        create_server(
-            secured_connection(srv::PinnedTrust{.certificate = file.key})
-        )
+        create_server(secured_connection(srv::PinnedTrust{.certificate = file.key}))
     );
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(status.message, "Failed to read certificate");
