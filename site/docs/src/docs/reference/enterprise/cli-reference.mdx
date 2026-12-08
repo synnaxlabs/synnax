@@ -252,6 +252,8 @@ exist keep their expiry. A request for a new key asks for one of three expiries:
 - A lifetime: the Core refuses one longer than this limit.
 - A time: the Core refuses one later than this limit from now.
 
+Driver and rack keys expire at this limit, and you must then enroll the Driver again.
+
 </Field.Item>
 
 <Field.Item name="--slow-consumer-timeout" type="duration" default='"2.5s"' env="SYNNAX_SLOW_CONSUMER_TIMEOUT">
