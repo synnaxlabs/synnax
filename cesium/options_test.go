@@ -136,9 +136,10 @@ var _ = Describe("Log delete reserve", func() {
 		limit := log.EntryLimitAt(64 << 10)
 		for second := telem.TimeStamp(1); largest.Load() <= limit; second++ {
 			Expect(second).To(BeNumerically("<", 4000), "no sync")
-			series := []telem.Series{telem.NewSeriesSecondsTSV(second)}
-			for range keys[1:] {
-				series = append(series, telem.NewSeriesV(int64(second)))
+			series := make([]telem.Series, len(keys))
+			series[0] = telem.NewSeriesSecondsTSV(second)
+			for i := range keys[1:] {
+				series[i+1] = telem.NewSeriesV(int64(second))
 			}
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
 			MustSucceed2(w.Commit(ctx, nil))
