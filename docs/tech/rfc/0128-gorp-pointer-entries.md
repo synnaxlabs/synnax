@@ -30,10 +30,14 @@ plans 10 PRs, and each one must not be slower than `main` on any benchmark.
   | Index, filter, CRUD (broad)  | 0.81 s / 14.12 s     | 0.79 s / 6.83 s        | 0.19 s, 396 fn  |
   | One retrieve by key (narrow) | 0.51 s / 4.89 s      | 0.45 s / 1.65 s        | 0.08 s, 147 fn  |
 
-  Over about 930 pairs this is 75 to 180 s of compile time for one `-race` build of the
-  Core and its specs. Phase 1 measures the real figure on CI, and Phase 7 measures it
-  again. The 40-table numbers in the issue came from a spike package that does not
-  build; these replace them.
+  One table costs the same in both forms, because the pointer form still compiles one
+  shared copy per package build and key shape. So the gain comes only from the pairs
+  after the first in each package build: 150 to 470 of the 782, by how many key shapes a
+  build uses. At 0.08 to 0.19 s each, that is 12 to 90 s of compile CPU time, summed
+  over the parallel package builds of one `-race` build of the Core and its specs. It is
+  not wall time. `gorp.BindValues` (§3.2) adds a small copy per `T` back. Phase 1
+  measures the real figure on CI, and Phase 7 measures it again. The 40-table numbers in
+  the issue came from a spike package that does not build; these replace them.
 
 - **Four faults block a switch**, each seen on `main`:
   - `types.Name[*T]` returns `*pkg.T` (`x/go/types/name.go:30`), so a pointer table
@@ -91,23 +95,25 @@ Gorp-only fix would rename those stored channels.
   the constraint form, `gorp.BindValues(r, dst)`, inferred from `dst *[]T`. Gorp zeroes
   the next element of `*dst`, decodes the candidate into it, tests the filter on it, and
   reuses the element when the filter rejects it. A read by keys grows `*dst` once to the
-  key count. A read of one key with no other filter, no `Limit`, and no `OrderBy`, which
-  nothing can reject after the decode, decodes `Entry` straight into the caller's
-  variable after it zeroes it; the variable is unspecified only when `Exec` returns a
-  decode error. A Phase 4 spec covers `Where(MatchKeys(a, b)).Limit(1).Entry(&e)` and an
-  ordered read. Other `Entry` reads decode each candidate into a scratch value and copy
-  it to the caller's variable only on a match, so a rejected candidate or a miss leaves
-  the variable as it was. Gorp holds element indexes until the last decode, then sorts
-  or validates on the final array. There is no `[]*T` and no copy after `Exec`.
+  key count. Gorp holds element indexes until the last decode, then sorts or validates
+  on the final array. There is no `[]*T` and no copy after `Exec`.
+- **One-key `Entry` reads decode into the caller's variable**: this applies to a read of
+  one key with no other filter, no `Limit`, and no `OrderBy`, which nothing can reject
+  after the decode. Gorp zeroes the variable only after it finds the key, so a miss
+  (`ErrNotFound`) leaves the variable as it was. The variable is unspecified only when
+  `Exec` returns a decode error. Other `Entry` reads decode each candidate into a
+  scratch value and copy it to the caller's variable only on a match. A Phase 4 spec
+  covers the miss, `Where(MatchKeys(a, b)).Limit(1).Entry(&e)`, and an ordered read.
 - **Pointer binds use blocks**: Gorp decodes a `[]*T` result into blocks of 32 values,
   made with `reflect.MakeSlice`. It keeps the block slice and an index and takes the
   address of an element only below the length, so no pointer passes the end. A rejected
   entry reuses its slot, which Gorp zeroes before the next decode, so a block holds only
   returned entries. A key read sizes its last block to the keys left. A kept entry pins
   at most its 31 neighbors, which the caller also received.
-- **Reads that keep nothing reuse one value**: count, exists, reference checks, and
-  rejected candidates decode into one scratch value, which Gorp zeroes before each
-  decode, because a generated decoder leaves an absent optional field as it was
+- **Reads that keep nothing reuse one value**, as on `main` (`gorp/retrieve.go:479`,
+  `:496`): count, exists, reference checks, and rejected candidates decode into one
+  scratch value, which Gorp zeroes before each decode, because a generated decoder
+  leaves an absent optional field as it was
   (`core/pkg/service/channel/versions/v2/codec.gen.go:99`). A spec rejects a candidate
   with an optional field set, then keeps one without it, and checks the field is empty.
 - **Deletes**: `EntryChange.Value` is nil for a delete. The switch audits each reader of
@@ -120,15 +126,25 @@ A writer encodes `any(e)`. A value `E` boxes a heap copy of each entry; a pointe
 not. An update change gets the decoded pointer, so it edits in place with no copy in or
 out. Create and set return a validation error for a nil entry, with its index.
 
+A single write builds a one-element slice in `Entries.All` (`gorp/entries.go:116`) in
+both forms, and with a pointer `E` the caller writes `Entry(&l)`, which moves `l` to the
+heap (`core/pkg/service/label/writer.go:44`). Phase 4 makes `All` return
+`unsafe.Slice(e.entry, 1)`, a view of the bound entry with no allocation. Phase 9 makes
+`Create.Entry` take `E`, so `Entry(l)` moves nothing to the heap.
+
 ### 3.4 One form at a time
 
 Phase 3 makes `openTables` (`gorp/writer.go:155`) return an error when an open table
-under the prefix has the other form, with a spec. Phase 7 then switches every table and
-every Core caller in one PR, so no release holds both forms. The switch also fixes
-hand-written JSON decodes into `var e E`, where `null` now gives a nil entry: task
-config `Prepare` and `redecode` (`core/pkg/service/task/config/config.go:417`, `:467`)
-and `signals.UnmarshalEntryKey` (`core/pkg/service/signals/records.go:49`). Each returns
-a validation error for `null`, with a spec.
+under the prefix holds `*T` and the writer holds `T`, or the reverse. Other types share
+a prefix on purpose, such as `Status[json.RawMessage]`
+(`core/pkg/service/status/versions/v2/migrate.go:77`) under the `Status[any]` table
+(`core/pkg/service/status/service.go:89`), and keep today's behavior. Specs cover both
+cases. Phase 7 then switches every table and every Core caller in one PR, so no release
+holds both forms. The switch also fixes hand-written JSON decodes into `var e E`, where
+`null` now gives a nil entry: task config `Prepare` and `redecode`
+(`core/pkg/service/task/config/config.go:417`, `:467`) and `signals.UnmarshalEntryKey`
+(`core/pkg/service/signals/records.go:49`). Each returns a validation error for `null`,
+with a spec.
 
 ### 3.5 Oracle
 
@@ -156,7 +172,8 @@ Phase 1 adds these before any change, with the Orc codec, small (about 40 B) and
 
 - **Gorp**: retrieve by 1 key, by 100 and 10,000 keys, scan of 100 and 10,000, filter
   scan that keeps 10 %, lookup and sorted index reads, ordered read with a limit, count,
-  exists, create, update, and delete of 1 and 1,000, and a 10,000-entry migration.
+  exists, create, update, and delete of 1 and 1,000, a 10,000-entry migration, and
+  `OpenTable` that loads the indexes of a 100,000-entry table.
 - **Generated retrieve**: `Entries(*[]Label)` and `Entry(*Label)` through a generated
   wrapper, by keys and by filter.
 - **Core**: channel reads by 1,000 and 10,000 keys, the path that opens a writer and an
@@ -171,25 +188,35 @@ Phase 1 adds these before any change, with the Orc codec, small (about 40 B) and
 
 ### 4.1 Gate
 
-Each phase runs the benchmarks with `benchstat -count 10` on one CI runner class,
-against a `main` baseline that Phase 1 records. A phase does not merge while any
-benchmark has a significant regression (`p < 0.05`) in time, bytes, or allocations. Each
-PR body gives the deltas as real sizes, not only percents. Coverage flags do not change.
+Each phase runs `main` and the branch in the same CI job, interleaved, with `-count 10`,
+and compares them with `benchstat`. The rule is no regression:
+
+- **Allocations**: exact counts, so any increase fails.
+- **Time and bytes**: a change fails when it is significant (`p < 0.05`) and also passes
+  a real-size floor: 2 % and 20 ns per operation for time, 2 % and 16 B for bytes.
+- **Rerun**: a flagged benchmark runs again in a new job, and fails the gate only when
+  it regresses again. About 100 benchmarks times 3 measures at `p < 0.05` would
+  otherwise fail about 15 times per run by chance.
+
+Each PR body gives the deltas as real sizes, not only percents. Coverage flags do not
+change.
 
 ### 4.2 Expected gains
 
-| Gain                                                  | Expected                              | Phase |
-| ----------------------------------------------------- | ------------------------------------- | ----- |
-| One shared copy of Gorp code per key shape            | 75 to 180 s compile per `-race` build | 7     |
-| Value binds decode into the caller's elements         | one entry copy less per read entry    | 4, 7  |
-| A one-key read decodes into the caller's variable     | one allocation less per one-key read  | 4, 7  |
-| No boxing in the writer                               | one allocation less per written entry | 4, 7  |
-| Update edits in place                                 | two entry copies less per update      | 7     |
-| Scratch value for count, exists, and rejected entries | no allocation per skipped entry       | 4     |
-| Typed migrations share code                           | faster start on upgrade               | 8     |
+| Gain                                              | Expected                                       | Phase |
+| ------------------------------------------------- | ---------------------------------------------- | ----- |
+| One shared copy of Gorp code per key shape        | 12 to 90 s compile CPU per `-race` build       | 7     |
+| Value binds decode into the caller's elements     | one entry copy less per read entry             | 4, 7  |
+| A one-key read decodes into the caller's variable | one allocation less per one-key read           | 4, 7  |
+| No boxing in the writer                           | one allocation less per entry in a batch write | 4, 7  |
+| No slice for a single write                       | one allocation less per single write           | 4     |
+| `Create.Entry` takes `E`                          | one more allocation less per single write      | 9     |
+| Update edits in place                             | two entry copies less per update               | 7     |
 
-The prototype already shows the write gain: create of 100 is level in allocations,
-although its pointer benchmark allocates its 100 entries itself.
+The prototype already shows the batch write gain: create of 100 is level in allocations,
+although its pointer benchmark allocates its 100 entries itself. Phase 8 gives no
+runtime gain: shared code calls through a dictionary, so the 10,000-entry migration and
+`OpenTable` benchmarks hold it to no regression.
 
 ## 5 Stored keys
 
