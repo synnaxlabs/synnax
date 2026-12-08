@@ -156,7 +156,8 @@ jobs:
             { echo "::error::$REF predates versioned docs"; exit 1; }
 
       # An older ref holds no vercel-build action or live page check, so they come from
-      # this run's commit. A second checkout with a path makes Knip read later steps'
+      # this run's commit, with the docs package.json that makes Node read the check as
+      # an ES module. A second checkout with a path makes Knip read later steps'
       # working-directory under that path.
       - name: Check out the CI actions
         run: |

@@ -7,11 +7,31 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, type Mock, vi } from "vitest";
 
-import { check, type Lookups, type Served, type Target } from "@/util/deploy/check";
+import {
+  check,
+  createHolds,
+  createServed,
+  type Lookups,
+  type Served,
+  type Target,
+} from "@/util/deploy/check";
 
 const ROOT = "docs.synnaxlabs.com";
+
+const json = (body: unknown, status = 200): Response =>
+  new Response(JSON.stringify(body), { status });
+
+// Each call answers with the next response.
+const responses = (...answers: Response[]): Mock<typeof globalThis.fetch> => {
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  answers.forEach((answer) => fetch.mockResolvedValueOnce(answer));
+  return fetch;
+};
+
+const authorization = (fetch: Mock<typeof globalThis.fetch>): string | null =>
+  new Headers(fetch.mock.calls[0][1]?.headers).get("Authorization");
 
 // Each host maps to what it serves, and each ref to the commits it holds.
 const lookups = (
@@ -82,5 +102,96 @@ describe("check", () => {
       const frozen = { [ROOT]: { version: "0.61", commit: "old" } };
       expect(await check(newTrain, lookups(frozen))).toBeNull();
     });
+  });
+});
+
+describe("createServed", () => {
+  const served = (fetch: typeof globalThis.fetch): Lookups["served"] =>
+    createServed({ token: "vt", team: "team1", fetch });
+
+  it("should read the version and commit of the deployment a host serves", async () => {
+    const fetch = responses(
+      json({ deploymentId: "dpl_1" }),
+      json({ meta: { docsVersion: "0.62", docsCommit: "abc" } }),
+    );
+    expect(await served(fetch)(ROOT)).toEqual({ version: "0.62", commit: "abc" });
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      `https://api.vercel.com/v4/aliases/${ROOT}?teamId=team1`,
+      "https://api.vercel.com/v13/deployments/dpl_1?teamId=team1",
+    ]);
+    expect(authorization(fetch)).toEqual("Bearer vt");
+  });
+
+  it("should be null for a host that serves nothing", async () => {
+    expect(await served(responses(json({}, 404)))(ROOT)).toBeNull();
+  });
+
+  it("should be null for an alias with no deployment", async () => {
+    expect(await served(responses(json({ deploymentId: null })))(ROOT)).toBeNull();
+  });
+
+  it("should be null for a deployment that records no commit", async () => {
+    const fetch = responses(
+      json({ deploymentId: "dpl_1" }),
+      json({ meta: { docsVersion: "0.62" } }),
+    );
+    expect(await served(fetch)(ROOT)).toBeNull();
+  });
+
+  it("should throw when the alias API fails", async () => {
+    await expect(served(responses(json({}, 500)))(ROOT)).rejects.toThrow(
+      "Vercel alias API returned 500",
+    );
+  });
+
+  it("should throw when the deployment API fails", async () => {
+    const fetch = responses(json({ deploymentId: "dpl_1" }), json({}, 403));
+    await expect(served(fetch)(ROOT)).rejects.toThrow(
+      "Vercel deployment API returned 403",
+    );
+  });
+});
+
+describe("createHolds", () => {
+  const holds = (response: Response): Promise<boolean> =>
+    createHolds({ fetch: responses(response) })("release/0.62", "abc");
+
+  it.each(["ahead", "identical"])(
+    "should hold the base when the ref is %s",
+    async (status) => {
+      expect(await holds(json({ status }))).toBe(true);
+    },
+  );
+
+  it.each(["behind", "diverged"])(
+    "should not hold the base when the ref is %s",
+    async (status) => {
+      expect(await holds(json({ status }))).toBe(false);
+    },
+  );
+
+  it("should not hold the base when a ref does not exist", async () => {
+    expect(await holds(json({}, 404))).toBe(false);
+  });
+
+  it("should throw when the compare API fails", async () => {
+    await expect(holds(json({}, 502))).rejects.toThrow(
+      "GitHub compare API returned 502",
+    );
+  });
+
+  it("should compare the base to the ref with the token", async () => {
+    const fetch = responses(json({ status: "ahead" }));
+    await createHolds({ token: "gt", fetch })("release/0.62", "abc");
+    expect(fetch.mock.calls[0][0]).toEqual(
+      "https://api.github.com/repos/synnaxlabs/synnax/compare/abc...release/0.62?per_page=1",
+    );
+    expect(authorization(fetch)).toEqual("Bearer gt");
+  });
+
+  it("should send no token when it has none", async () => {
+    const fetch = responses(json({ status: "ahead" }));
+    await createHolds({ fetch })("release/0.62", "abc");
+    expect(authorization(fetch)).toBeNull();
   });
 });

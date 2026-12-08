@@ -33,7 +33,7 @@ const planned = await plan(
   {
     trains: async () => withSites(await releases.trains("core")),
     newest: async (train) => await releases.onTrain("core", train),
-    holds: createHolds(token),
+    holds: createHolds({ token }),
   },
 );
 console.log(JSON.stringify(planned));

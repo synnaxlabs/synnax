@@ -11,6 +11,7 @@
 // commit on a ref of any age.
 
 const COMPARE_URL = "https://api.github.com/repos/synnaxlabs/synnax/compare";
+const VERCEL_URL = "https://api.vercel.com";
 
 /** The deployment that a host serves now. */
 export interface Served {
@@ -69,17 +70,64 @@ export const check = async (
   );
 };
 
+const text = (value: unknown): string | null =>
+  typeof value === "string" && value !== "" ? value : null;
+
+export interface ServedOptions {
+  /** A Vercel token that can read the team's deployments. */
+  token: string;
+  /** The Vercel team that owns the hosts. */
+  team: string;
+  fetch?: typeof fetch;
+}
+
 /**
- * Creates a holds lookup that reads the GitHub compare API. A token raises the rate
- * limit.
+ * Creates a served lookup that reads the Vercel API. It reads the `docsVersion` and
+ * `docsCommit` that the deploy workflow records on each deployment.
  */
+export const createServed =
+  ({
+    token,
+    team,
+    fetch: fetcher = globalThis.fetch,
+  }: ServedOptions): Lookups["served"] =>
+  async (host) => {
+    const vercel = async (path: string): Promise<Response> =>
+      await fetcher(`${VERCEL_URL}${path}?teamId=${team}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    const alias = await vercel(`/v4/aliases/${host}`);
+    // The alias API answers 404 when a host serves nothing yet.
+    if (alias.status === 404) return null;
+    if (!alias.ok) throw new Error(`Vercel alias API returned ${alias.status}`);
+    const { deploymentId } = (await alias.json()) as { deploymentId?: unknown };
+    const id = text(deploymentId);
+    if (id == null) return null;
+    const deployment = await vercel(`/v13/deployments/${id}`);
+    if (!deployment.ok)
+      throw new Error(`Vercel deployment API returned ${deployment.status}`);
+    const { meta } = (await deployment.json()) as {
+      meta?: { docsVersion?: unknown; docsCommit?: unknown } | null;
+    };
+    const version = text(meta?.docsVersion);
+    const commit = text(meta?.docsCommit);
+    return version == null || commit == null ? null : { version, commit };
+  };
+
+export interface HoldsOptions {
+  /** A GitHub token, which raises the rate limit. */
+  token?: string;
+  fetch?: typeof fetch;
+}
+
+/** Creates a holds lookup that reads the GitHub compare API. */
 export const createHolds =
-  (token?: string): Lookups["holds"] =>
+  ({ token, fetch: fetcher = globalThis.fetch }: HoldsOptions = {}): Lookups["holds"] =>
   async (ref, base) => {
     const headers: Record<string, string> = { Accept: "application/vnd.github+json" };
     if (token != null && token !== "") headers.Authorization = `Bearer ${token}`;
     const url = `${COMPARE_URL}/${base}...${ref}?per_page=1`;
-    const response = await fetch(url, { headers });
+    const response = await fetcher(url, { headers });
     // The compare API answers 404 when a ref does not exist.
     if (response.status === 404) return false;
     if (!response.ok) throw new Error(`GitHub compare API returned ${response.status}`);
