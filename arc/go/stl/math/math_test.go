@@ -108,6 +108,7 @@ func openMath(
 	nodeType string,
 	dt types.Type,
 	inputs types.Params,
+	opts ...stlmath.Option,
 ) mathSetup {
 	GinkgoHelper()
 	g := makeMathGraph(nodeType, dt, inputs)
@@ -115,7 +116,7 @@ func openMath(
 	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
 	s := MustSucceed(node.New(analyzed))
 	inputNode := s.Node("input")
-	m := MustSucceed(stlmath.NewHost(ctx, nil))
+	m := MustSucceed(stlmath.NewHost(ctx, nil, opts...))
 	n := MustSucceed(m.Create(node.Config{
 		Node:    ir.Node{Key: "math", Type: nodeType, Inputs: inputs},
 		State:   s.Node("math"),
@@ -588,6 +589,63 @@ var _ = Describe("Avg", func() {
 		nextChanged(ctx, s.n)
 		expectOutput(s.state, 150.0)
 		expectOutputTime(s.state, 7*telem.SecondTS)
+	})
+
+	Describe("Absolute windows", func() {
+		fiveSeconds := types.Params{
+			{Name: "duration", Type: types.TimeSpan(), Value: 5 * telem.Second},
+		}
+		push := func(s mathSetup, vs []float64, seconds ...telem.TimeStamp) {
+			*s.inputNode.Output(0) = telem.NewSeriesV(vs...)
+			*s.inputNode.OutputTime(0) = telem.NewSeriesSecondsTSV(seconds...)
+			s.inputNode.MarkFresh(0)
+		}
+
+		It(
+			"Should start a window at a multiple of its duration",
+			func(ctx SpecContext) {
+				s := openMath(
+					ctx,
+					"avg",
+					types.F64(),
+					fiveSeconds,
+					stlmath.WithAbsoluteWindows(),
+				)
+				push(s, []float64{10, 20}, 3, 4)
+				nextChanged(ctx, s.n)
+				expectOutput(s.state, 15.0)
+				push(s, []float64{100, 200}, 5, 6)
+				nextChanged(ctx, s.n)
+				expectOutput(s.state, 150.0)
+				expectOutputTime(s.state, 6*telem.SecondTS)
+			},
+		)
+
+		It("Should give the same value however the samples split into series",
+			func(ctx SpecContext) {
+				s := openMath(
+					ctx,
+					"max",
+					types.F64(),
+					fiveSeconds,
+					stlmath.WithAbsoluteWindows(),
+				)
+				push(s, []float64{50, 40, 2, 1}, 3, 4, 5, 6)
+				nextChanged(ctx, s.n)
+				expectOutput(s.state, 2.0)
+			},
+		)
+
+		It("Should start a window at the first stamp without the option",
+			func(ctx SpecContext) {
+				s := openMath(ctx, "avg", types.F64(), fiveSeconds)
+				push(s, []float64{10, 20}, 3, 4)
+				nextChanged(ctx, s.n)
+				push(s, []float64{100, 200}, 5, 6)
+				nextChanged(ctx, s.n)
+				expectOutput(s.state, 82.5)
+			},
+		)
 	})
 
 	It("Should read a variable-bound count on each batch", func(ctx SpecContext) {

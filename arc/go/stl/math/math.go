@@ -13,6 +13,7 @@ package math
 import (
 	"context"
 	"math"
+	"sort"
 
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
@@ -329,12 +330,23 @@ func NewSymbols() []*symbol.Symbol {
 // Host is the runtime host-side support for math: it registers the WASM
 // host-function bindings (pow_*, neg_*) and acts as the node factory for
 // avg / min / max / derivative.
-type Host struct{}
+type Host struct{ absoluteWindows bool }
+
+// Option configures a Host.
+type Option func(*Host)
+
+// WithAbsoluteWindows starts each duration window of avg, min, and max at a multiple of
+// the duration in absolute time, not at the first stamp. A window then holds the same
+// samples however its input splits into series.
+func WithAbsoluteWindows() Option { return func(h *Host) { h.absoluteWindows = true } }
 
 // NewHost registers math's WASM host bindings with rt and returns a Host
 // handle that satisfies node.Factory for math's runtime nodes.
-func NewHost(ctx context.Context, rt wazero.Runtime) (*Host, error) {
+func NewHost(ctx context.Context, rt wazero.Runtime, opts ...Option) (*Host, error) {
 	h := &Host{}
+	for _, opt := range opts {
+		opt(h)
+	}
 	if rt == nil {
 		return h, nil
 	}
@@ -379,7 +391,7 @@ func (*Host) BareNames() []string {
 	return []string{avgSymbolName, minSymbolName, maxSymbolName, derivativeSymbolName}
 }
 
-func (*Host) Create(nodeCfg node.Config) (node.Node, error) {
+func (h *Host) Create(nodeCfg node.Config) (node.Node, error) {
 	if nodeCfg.Node.Type == derivativeSymbolName {
 		return createDerivative(nodeCfg)
 	}
@@ -430,11 +442,12 @@ func (*Host) Create(nodeCfg node.Config) (node.Node, error) {
 		return nil, err
 	}
 	return &avgNode{
-		State:       nodeCfg.State,
-		inputIdx:    inputIdx,
-		resetIdx:    resetIdx,
-		process:     reductionFn,
-		sampleCount: 0,
+		State:           nodeCfg.State,
+		inputIdx:        inputIdx,
+		resetIdx:        resetIdx,
+		process:         reductionFn,
+		sampleCount:     0,
+		absoluteWindows: h.absoluteWindows,
 	}, nil
 }
 
@@ -456,6 +469,8 @@ type avgNode struct {
 	sampleCount   int64
 	startTime     telem.TimeStamp
 	lastResetTime telem.TimeStamp
+	// absoluteWindows starts each duration window at a multiple of the duration.
+	absoluteWindows bool
 }
 
 var _ node.Node = (*avgNode)(nil)
@@ -480,9 +495,20 @@ func (r *avgNode) Next(ctx node.Context) {
 	shouldReset := r.resetSignaled()
 
 	duration := telem.TimeSpan(r.NumericInput[int64](durationInputParam))
+	// skip is the number of samples of the input that belong to an earlier window.
+	skip := 0
 	if duration > 0 && inputTime.Len() > 0 {
 		currentTime := inputTime.ValueAt[telem.TimeStamp](-1)
-		if telem.TimeSpan(currentTime-r.startTime) >= duration {
+		if r.absoluteWindows {
+			start := currentTime - currentTime%telem.TimeStamp(duration)
+			if r.startTime < start {
+				shouldReset = true
+				r.startTime = currentTime
+				skip = sort.Search(int(inputTime.Len()), func(i int) bool {
+					return inputTime.ValueAt[telem.TimeStamp](i) >= start
+				})
+			}
+		} else if telem.TimeSpan(currentTime-r.startTime) >= duration {
 			shouldReset = true
 			r.startTime = currentTime
 		}
@@ -502,7 +528,9 @@ func (r *avgNode) Next(ctx node.Context) {
 	if inputData.Len() == 0 {
 		return
 	}
-	r.sampleCount = r.process(inputData, r.sampleCount, r.Output(0))
+	windowData := inputData
+	windowData.Data = windowData.Data[skip*int(inputData.DataType.Density()):]
+	r.sampleCount = r.process(windowData, r.sampleCount, r.Output(0))
 	if r.HasTime(r.inputIdx) {
 		*r.OutputTime(0) = telem.NewSeriesV(inputTime.ValueAt[telem.TimeStamp](-1))
 	} else {
