@@ -42,7 +42,7 @@ export const Controls = (): ReactElement => {
         tooltip={
           <Text.Text level="small" color={11}>
             {`${hold ? "Resume" : "Pause"} scrolling`}
-            <Shortcut.Text command={Base.PAUSE_COMMAND} level="small" />
+            <Shortcut.Text command={Base.HOLD_COMMAND} level="small" />
           </Text.Text>
         }
       >

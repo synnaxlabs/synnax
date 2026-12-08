@@ -136,6 +136,19 @@ type shellBuilder struct {
 	rootNodes []*ir.Node
 	// edges accumulates every walk-emitted edge, flushed into the program.
 	edges []ir.Edge
+	// sources maps the key of each node of a flow or a call to its statement.
+	sources map[string]antlr.ParserRuleContext
+	// copied holds each named stage or sequence that has a copy in the program.
+	copied set.Set[*symbol.Symbol]
+	// drafts holds the scratch copy of each named stage or sequence.
+	drafts []draft
+}
+
+// draft is the scratch copy of a named stage or sequence that the loop check reads.
+type draft struct {
+	body  *symbol.Symbol
+	scope ir.Scope
+	shell *shellBuilder
 }
 
 // varEntry holds a variable's runtime nodes: every reassignment writes the
@@ -186,6 +199,8 @@ func newShellBuilder(
 		varNodes:    map[*symbol.Symbol]varEntry{},
 		lines:       map[string]int{},
 		runs:        set.Set[string]{},
+		sources:     map[string]antlr.ParserRuleContext{},
+		copied:      set.Set[*symbol.Symbol]{},
 	}
 }
 
@@ -1074,7 +1089,9 @@ func instantiate[T antlr.ParserRuleContext](
 	shell *shellBuilder,
 ) (ir.Scope, bool) {
 	defer shell.enter(key, args)()
+	shell.copied.Add(body)
 	collectVarNodes(body, kg, shell)
+	start := len(shell.bodyNodes)
 	scope, nodes, edges, ok := lowerBody(ctx, body, step, kg, shell)
 	if !ok {
 		return ir.Scope{}, false
@@ -1088,6 +1105,12 @@ func instantiate[T antlr.ParserRuleContext](
 	}
 	shell.bodyNodes = append(shell.bodyNodes, nodes...)
 	shell.edges = append(shell.edges, edges...)
+	if body.Parent.Kind == symbol.KindModule {
+		// The module reports the loops of its own statements.
+		for _, n := range shell.bodyNodes[start:] {
+			delete(shell.sources, n.Key)
+		}
+	}
 	return scope, true
 }
 
@@ -1109,10 +1132,12 @@ func checkDeclaration[T identifierAST](
 	// A builder and a key generator of its own keep the output out of the program.
 	scratch := newShellBuilder(shell.synthByAST)
 	scratch.varNodes = detachDispatchers(shell.varNodes)
-	kg := newKeyGenerator(new(ir.Functions), "")
-	_, ok = scratch.topLevel(kg, 0, func() (ir.Scope, bool) {
+	// A declared name has no "$", so no key of the program can match one.
+	kg := newKeyGenerator(new(ir.Functions), "$"+body.QualifiedName())
+	scope, ok := scratch.topLevel(kg, 0, func() (ir.Scope, bool) {
 		return instantiate(ctx, body, args, body.QualifiedName(), false, kg, scratch)
 	})
+	shell.drafts = append(shell.drafts, draft{body: body, scope: scope, shell: scratch})
 	// A body that no line uses lowers to nothing, so its symbol holds its channels.
 	body.Channels = types.NewChannels()
 	for _, n := range scratch.bodyNodes {
@@ -1124,6 +1149,34 @@ func checkDeclaration[T identifierAST](
 		maps.Copy(body.Channels.Write, n.Channels.Write)
 	}
 	return ok
+}
+
+// loopIR returns i with the draft of each stage or sequence that has no copy in i.
+func (s *shellBuilder) loopIR(i *ir.IR) *ir.IR {
+	var (
+		check = ir.IR{
+			Symbols: i.Symbols,
+			Nodes:   slices.Clone(i.Nodes),
+			Edges:   slices.Clone(i.Edges),
+			Root:    i.Root,
+		}
+		members ir.Members
+	)
+	for _, d := range s.drafts {
+		if s.copied.Contains(d.body) {
+			continue
+		}
+		check.Nodes = append(check.Nodes, d.shell.bodyNodes...)
+		check.Edges = append(check.Edges, d.shell.edges...)
+		members = append(members, appendRootNodes(
+			&check,
+			ir.Members{{Scope: &d.scope}},
+			d.shell.rootNodes,
+		)...)
+		maps.Copy(s.sources, d.shell.sources)
+	}
+	check.Root.Strata = append(slices.Clone(i.Root.Strata), members)
+	return &check
 }
 
 // detachDispatchers returns varNodes with its own copy of each dispatcher.
@@ -2321,6 +2374,7 @@ func analyzeUnit(
 	if d := resolveAndStratify(aCtx, &i, deps, module); d != nil {
 		return unit{ir: i}, d
 	}
+	checkChannelLoops(shell.loopIR(&i), shell.sources, aCtx.Diagnostics)
 	return unit{ir: i, varNodes: shell.varNodes}, aCtx.Diagnostics
 }
 
@@ -2991,6 +3045,9 @@ func analyzeFlow(
 			"flow statement requires at least two nodes",
 		))
 		return nil, nil, nil, false, false
+	}
+	for _, n := range p.nodes {
+		shell.sources[n.Key] = ctx.AST
 	}
 	return p.nodes, p.edges, p.bodyMembers, p.transitionEmitted, true
 }
@@ -3826,7 +3883,11 @@ func analyzeSingleInvocation(
 			}
 		}
 		nodes = append(nodes, result.args...)
-		return append(nodes, result.node), true
+		nodes = append(nodes, result.node)
+		for _, n := range nodes {
+			shell.sources[n.Key] = ctx.AST
+		}
+		return nodes, true
 	}
 	if expr := ctx.AST.Expression(); expr != nil {
 		result, ok := analyzeExpression(ctx.Child(expr), kg, shell, false)

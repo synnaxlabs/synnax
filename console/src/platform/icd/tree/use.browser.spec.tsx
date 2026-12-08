@@ -48,6 +48,7 @@ const Sources: FC = () => {
   const [selected, setSelected] = useState<string[]>([]);
   const [expanded, setExpanded] = useState(() => ICD.Tree.initialExpanded(entries));
   const made = useRef(new Set<string>());
+  const treeRef = useRef<HTMLDivElement>(null);
   const { tree, handleSelect, contextMenu, renderItem, setNewMessage } =
     ICD.Tree.use<mqtt.ReadEntry>({
       sources: path.config.entries,
@@ -62,11 +63,13 @@ const Sources: FC = () => {
       onSelect: setSelected,
       expanded,
       onExpand: setExpanded,
+      treeRef,
     });
   return (
     <>
       <Task.Views.TreeList
         {...tree}
+        ref={treeRef}
         onSelect={handleSelect}
         menu={contextMenu}
         emptyMessage="No sources"

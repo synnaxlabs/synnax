@@ -51,7 +51,6 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
         )
       }
       onRename={(record) => rename(toResource(record))}
-      renameShortcut={ContextMenu.RENAME_COMMAND}
     />
   );
 };

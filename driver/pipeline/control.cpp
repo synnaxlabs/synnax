@@ -71,13 +71,18 @@ Control::set_channels(const std::vector<synnax::channel::Key> &channels) {
     return x::errors::NIL;
 }
 
+void Control::waiting(const x::errors::Error &err) {
+    this->sink->waiting_for_core(err);
+}
+
 bool Control::run_once() {
     synnax::framer::StreamerConfig config;
     {
         std::lock_guard lock{this->streamer_mu};
         config = this->config;
     }
-    auto [s, open_err] = this->factory->open_streamer(config);
+    auto [s, open_err] = this->factory->open_streamer(config, this->start_open());
+    const bool cancelled = this->end_open();
     x::errors::Error set_err;
     {
         std::lock_guard lock{this->streamer_mu};
@@ -86,6 +91,7 @@ bool Control::run_once() {
         if (this->streamer != nullptr && this->config.channels != config.channels)
             set_err = this->streamer->set_channels(this->config.channels);
     }
+    if (cancelled && open_err.matches(x::errors::CANCELLED)) return false;
     if (open_err) {
         if (this->wait_for_core(open_err, true)) return true;
         this->sink->stopped_with_err(open_err);
@@ -104,7 +110,15 @@ bool Control::run_once() {
         return false;
     }
     this->breaker.reset_unlimited();
+    // A streamer that opened only its local half reports its Core error after this,
+    // so the sink never takes the open for a Core that it has not reached.
     this->sink->opened();
+    this->streamer->watch_core([sink = this->sink](const x::errors::Error &err) {
+        if (err)
+            sink->waiting_for_core(err);
+        else
+            sink->core_reopened();
+    });
 
     x::errors::Error sink_err = x::errors::NIL;
     while (breaker.running()) {
@@ -126,6 +140,9 @@ bool Control::run_once() {
         // channels of the next open.
         this->streamer = nullptr;
     }
+    // A stop that came as the streamer opened cancels the streamer as well.
+    if (cancelled && close_err.matches(x::errors::CANCELLED))
+        close_err = x::errors::NIL;
     if (this->wait_for_core(close_err, true)) return true;
     if (sink_err)
         this->sink->stopped_with_err(sink_err);
@@ -160,8 +177,11 @@ SynnaxStreamerFactory::SynnaxStreamerFactory(
     client(client) {}
 
 std::pair<std::unique_ptr<Streamer>, x::errors::Error>
-SynnaxStreamerFactory::open_streamer(synnax::framer::StreamerConfig config) {
-    auto [ss, err] = client->telem.open_streamer(config);
+SynnaxStreamerFactory::open_streamer(
+    synnax::framer::StreamerConfig config,
+    const std::shared_ptr<freighter::Canceler> &canceler
+) {
+    auto [ss, err] = client->telem.open_streamer(config, canceler);
     if (err) return {nullptr, err};
     return {std::make_unique<SynnaxStreamer>(std::move(ss)), x::errors::NIL};
 }

@@ -13,6 +13,7 @@ package http
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"uuid"
 
@@ -86,6 +87,14 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					}
 				}
 			},
+			Drop: func(e *ReadConfig, t icd.Key) {
+				e.Endpoints = slices.DeleteFunc(e.Endpoints, func(v6 ReadEndpoint) bool {
+					if v6.ICD != nil && *v6.ICD == t {
+						return true
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -144,6 +153,18 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 								e.Endpoints[i4].Messages[i5].Bindings[i6].Channel = 0
 							}
 						}
+					}
+				}
+			},
+			Drop: func(e *ReadConfig, t channel.Key) {
+				for i16 := range e.Endpoints {
+					for i17 := range e.Endpoints[i16].Messages {
+						e.Endpoints[i16].Messages[i17].Bindings = slices.DeleteFunc(e.Endpoints[i16].Messages[i17].Bindings, func(v18 icd.ReadBinding) bool {
+							if v18.Channel == t {
+								return true
+							}
+							return false
+						})
 					}
 				}
 			},
@@ -232,6 +253,14 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 					}
 				}
 			},
+			Drop: func(e *WriteConfig, t icd.Key) {
+				e.Endpoints = slices.DeleteFunc(e.Endpoints, func(v6 WriteEndpoint) bool {
+					if v6.ICD != nil && *v6.ICD == t {
+						return true
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -300,6 +329,21 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 								e.Endpoints[i4].Message.Bindings[i5].Variant = v6
 							}
 						}
+					}
+				}
+			},
+			Drop: func(e *WriteConfig, t channel.Key) {
+				for i15 := range e.Endpoints {
+					if e.Endpoints[i15].Message != nil {
+						e.Endpoints[i15].Message.Bindings = slices.DeleteFunc(e.Endpoints[i15].Message.Bindings, func(v16 icd.WriteBinding) bool {
+							switch v17 := v16.Variant.(type) {
+							case icd.ChannelWriteBinding:
+								if v17.Channel == t {
+									return true
+								}
+							}
+							return false
+						})
 					}
 				}
 			},

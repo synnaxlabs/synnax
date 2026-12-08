@@ -156,10 +156,10 @@ class FileCertificate(Base):
     """Is a certificate in files on the computer that uses it."""
 
     source: Literal["file"] = "file"
-    certificate_path: str
     private_key_file: str | None = None
     details: Details | None = None
     rack: rack_.Key = Field(gt=0, le=4294967295)
+    path: str
 
 
 # Is a public certificate that a device uses to secure a connection, with the

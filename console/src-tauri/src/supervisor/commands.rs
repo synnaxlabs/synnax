@@ -340,7 +340,7 @@ pub async fn supervisor_save_api_key(
     let file = discovery::File {
         host: connection.host,
         port: connection.port,
-        secure: false,
+        insecure: true,
         api_key_helper: discovery.api_key_helper.clone(),
     };
     // Clients of Synnax 0.62 read only the legacy file. Drop it when 0.62 support ends.

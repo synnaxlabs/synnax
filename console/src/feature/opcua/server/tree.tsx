@@ -10,6 +10,7 @@
 import { opcua } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
+import { NETWORK } from "@/feature/opcua/server/Connect";
 import { useDelete, useRetrieve } from "@/feature/opcua/server/queries";
 import { Device } from "@/platform/device";
 import type { Tree } from "@/platform/tree";
@@ -20,6 +21,10 @@ const TreeItem = Device.createStatusTreeItem({
   resourceID: opcua.server.resourceID,
   useRetrieve,
   useDelete,
+  location: {
+    value: ({ connection }) => connection.endpoint,
+    format: NETWORK.location,
+  },
 });
 
 export const TREE_ITEMS = { opcua_server: TreeItem } satisfies Tree.Items;

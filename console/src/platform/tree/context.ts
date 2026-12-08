@@ -37,10 +37,19 @@ export const useItems = (): Items => useContext("Tree.useItems").items;
 export const useContextMenus = (): ContextMenus =>
   useContext("Tree.useContextMenus").contextMenus;
 
-// Only the tree copies its selection on a key, so only its menus show that key.
-const [CopyCommandContext, useCopyCommand] = context.create<string | undefined>({
-  displayName: "Tree.CopyCommandContext",
-  defaultValue: undefined,
+/**
+ * The commands whose keys act on the resources a menu opened on. The tree provides
+ * them, so a shared menu shows the keys of copy and rename only where the tree opened
+ * it.
+ */
+export interface MenuCommands {
+  copy?: string;
+  rename?: string;
+}
+
+const [MenuCommandsContext, useMenuCommands] = context.create<MenuCommands>({
+  displayName: "Tree.MenuCommandsContext",
+  defaultValue: {},
 });
 
-export { CopyCommandContext, useCopyCommand };
+export { MenuCommandsContext, useMenuCommands };

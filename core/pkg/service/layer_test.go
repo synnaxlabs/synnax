@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
+	oidctestutil "github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
 	authv0 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -235,7 +236,7 @@ var _ = Describe("Layer", func() {
 		Expect(layer.Channel.NewRetrieve().Entries(&existing).Exec(ctx, node.DB)).
 			To(Succeed())
 		external := lo.CountBy(existing, func(ch channel.Channel) bool {
-			return !layer.Channel.IsBuiltIn(ch.Key()) && !ch.Virtual
+			return !layer.Channel.IsBuiltin(ch.Key()) && !ch.Virtual
 		})
 		newIndices := func(n int) []channel.Channel {
 			return lo.Times(n, func(int) channel.Channel {
@@ -397,7 +398,7 @@ var _ = Describe("Layer", func() {
 					Entry(&ch).
 					Exec(ctx, node.DB)).To(Succeed())
 				Expect(ch.Virtual).To(BeTrue())
-				Expect(layer.Channel.IsBuiltIn(ch.Key())).To(BeTrue())
+				Expect(layer.Channel.IsBuiltin(ch.Key())).To(BeTrue())
 				streamer := MustSucceed(layer.Framer.NewStreamer(
 					ctx,
 					framer.StreamerConfig{
@@ -2055,12 +2056,15 @@ var _ = Describe("Auth methods", func() {
 		),
 	)
 	It("Should accept OIDC with a provider", func(ctx SpecContext) {
+		// a local provider, as a DNS lookup outlives the layer's close
+		idp := oidctestutil.NewProvider()
+		DeferCleanup(idp.Close)
 		node := testutil.NewNode(ctx)
 		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
 			OIDCProviders: []oidc.Provider{{
 				Name:     "idp",
-				Issuer:   "https://idp.example.com",
-				ClientID: "synnax",
+				Issuer:   idp.Issuer(),
+				ClientID: oidctestutil.ClientID,
 			}},
 		}))
 		Expect(layer.Auth.Methods()).To(Equal([]auth.Method{

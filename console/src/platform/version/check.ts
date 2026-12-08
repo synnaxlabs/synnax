@@ -15,6 +15,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { check, Update } from "@tauri-apps/plugin-updater";
 
 import { isDev, isDevBuild } from "@/platform/version/build";
+import { format } from "@/platform/version/format";
 import { Session } from "@/session";
 
 // A user with update on this object may take the Console past the minor of its Core.
@@ -101,7 +102,7 @@ export const find = async (
           variant: "warning",
           name: "Console",
           message: "Cannot downgrade over an insecure connection",
-          description: `Core ${target.version} is older than Console ${current}. Install Console ${target.version} by hand, or connect to the Core over TLS to downgrade.`,
+          description: `Core ${format(target.version)} is older than Console ${format(current)}. Install Console ${format(target.version)} by hand, or connect to the Core over TLS to downgrade.`,
         }),
       };
   }

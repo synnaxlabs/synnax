@@ -2704,6 +2704,16 @@ describe("MQTT read form", () => {
     expect(within(details).queryByRole("button", { name: "Add data" })).toBeNull();
   });
 
+  it("should focus the tree on the entry that an add selects", async () => {
+    const { dev } = await renderRead();
+    await addFields(dev.rack, TOPIC, "temperature");
+    const item = await screen.findByRole("treeitem", {
+      name: new RegExp(`JSON.*${TOPIC}`),
+    });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tree")));
+    expect(item.getAttribute("aria-selected")).toBe("true");
+  });
+
   it("should name a new ICD after the device while the task has no name", async () => {
     const { dev, draft } = await renderRead();
     const name = await screen.findByLabelText("Name");
@@ -5205,7 +5215,7 @@ describe("MQTT read form", () => {
         beforeRender: () => retype(client, messageOf(entry), count, "float"),
       });
       await selectField("count");
-      await screen.findByDisplayValue(ch.name);
+      await screen.findByDisplayValue(`${rendered.dev.name}_plant_oven_count`);
       expect(await retrieveBindings(rendered.draft.key)).toEqual([
         { field: count.key, channel: ch.key },
       ]);

@@ -9,6 +9,7 @@
 
 import { task } from "@synnaxlabs/client";
 
+import { CAN } from "@/feature/can";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
@@ -66,6 +67,7 @@ export const COMMANDS: Command.Command[] = [
   ...Serial.Task.COMMANDS,
   ...TCP.Task.COMMANDS,
   ...UDP.Task.COMMANDS,
+  ...CAN.Task.COMMANDS,
 ];
 
 export const TABS: Panel.Tabs = {

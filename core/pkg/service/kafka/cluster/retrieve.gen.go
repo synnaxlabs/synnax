@@ -107,6 +107,14 @@ func newIndexes() indexes {
 					return false
 				})
 			},
+			Drop: func(e *Cluster, t channel.Key) {
+				e.Reads = slices.DeleteFunc(e.Reads, func(v6 Read) bool {
+					if v6.Index == t {
+						return true
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -148,6 +156,14 @@ func newIndexes() indexes {
 			Detach: func(e *Cluster, t channel.Key) {
 				e.Reads = slices.DeleteFunc(e.Reads, func(v2 Read) bool {
 					if v2.Channel == t {
+						return true
+					}
+					return false
+				})
+			},
+			Drop: func(e *Cluster, t channel.Key) {
+				e.Reads = slices.DeleteFunc(e.Reads, func(v6 Read) bool {
+					if v6.Channel == t {
 						return true
 					}
 					return false
