@@ -2077,6 +2077,32 @@ TEST(OnStretchTest, WaitsForTheIndexOfAnEarlierSeriesBeforeALaterOne) {
     EXPECT_EQ(second.value().second, 200);
 }
 
+/// @brief it should drop a stale series of a lower stretch after it fires on that
+/// stretch.
+TEST(OnStretchTest, DropsAStaleSeriesOfALowerStretchAfterItFires) {
+    const Stretches t(30, {{30, ::x::telem::FLOAT32_T, 31}});
+    t.write(30, 31, 7, 1000, ::x::telem::Alignment(7, 0));
+    t.expect_fire(7);
+    t.clear_reads();
+    t.write(30, 31, 3, 2000, ::x::telem::Alignment(3, 5));
+    t.expect_fire(3);
+    t.clear_reads();
+    t.write(30, 31, 2, 2100, ::x::telem::Alignment(3, 2));
+    EXPECT_FALSE(t.fire().has_value()) << "the mark must move to the lower stretch";
+}
+
+/// @brief it should drop a stale series of a stretch that the node skipped at a reset.
+TEST(OnStretchTest, DropsAStaleSeriesOfAStretchBufferedBeforeAReset) {
+    const Stretches t(30, {{30, ::x::telem::FLOAT32_T, 31}});
+    t.write(30, 31, 1, 2000, ::x::telem::Alignment(3, 5));
+    t.reset(1500);
+    t.write(30, 31, 2, 2100, ::x::telem::Alignment(3, 2));
+    EXPECT_FALSE(t.fire().has_value()) << "a reset must move the mark";
+    t.clear_reads();
+    t.write(30, 31, 3, 2200, ::x::telem::Alignment(3, 6));
+    t.expect_fire(3);
+}
+
 /// @brief it should fire on the new key below the mark of the old key after a rebind.
 TEST(SourceRebindTest, FiresOnTheNewKeyBelowTheOldKeysMarkAfterARebind) {
     SourceRebind t;

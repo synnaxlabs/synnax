@@ -122,8 +122,8 @@ class On : public runtime::node::Node {
             this->mark = end;
     }
 
-    /// @brief moves the cursor past the series of ingest number number and raises the
-    /// mark to end.
+    /// @brief moves the cursor past the series with the given ingest number and raises
+    /// the mark to end.
     void take(const std::uint64_t number, const ::x::telem::Alignment end) {
         this->cursor = number + 1;
         this->raise(end);

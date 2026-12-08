@@ -1666,6 +1666,7 @@ class TestReadFrameAdapterClocks:
                 ],
             ),
         )
+        assert fr.indexes == {3: 2}
         assert list(fr.time(3)) == [100, 600]
         d = fr.to_df()["d"]
         assert d.index.astype("int64").tolist() == [100, 500, 600]
@@ -1678,8 +1679,8 @@ class TestReadFrameAdapterClocks:
         fr = _read(
             [3],
             sy.Frame(
-                [3, 3, 1],
-                [_values([1.0], 0, 1), _values([2.0], 1, 2), _stamps([100], 0, 1)],
+                [3, 3, 2],
+                [_values([1.0], 0, 1), _values([2.0], 1, 2), _stamps([500, 600], 0, 2)],
             ),
         )
         df = fr.to_df()

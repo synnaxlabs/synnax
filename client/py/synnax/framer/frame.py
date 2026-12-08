@@ -13,6 +13,7 @@ from __future__ import annotations
 __lazy_modules__ = ["pandas", "pandas.api.extensions"]
 
 import sys
+from bisect import bisect_right
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from functools import cache
@@ -279,14 +280,21 @@ class Frame:
             the read marked the channel untimed, or it has no index.
         """
         if isinstance(target, Series):
-            return self._time_of(target, "the series")
+            return self._time_of(target, "the series", {})
         name = (
             self.names.get(target, str(target)) if isinstance(target, int) else target
         )
-        return MultiSeries([self._time_of(s, name) for s in self[target].series])
+        lookups: dict[int, _ClockTimes] = {}
+        return MultiSeries(
+            [self._time_of(s, name, lookups) for s in self[target].series]
+        )
 
-    def _time_of(self, series: Series, name: str) -> Series:
-        time = _slice_time(series, self._times.get(series.clock, []))
+    def _time_of(
+        self, series: Series, name: str, lookups: dict[int, _ClockTimes]
+    ) -> Series:
+        if series.clock not in lookups:
+            lookups[series.clock] = _ClockTimes(self._times.get(series.clock, []))
+        time = lookups[series.clock].slice(series)
         if time is not None:
             return time
         if series.clock == 0:
@@ -334,8 +342,8 @@ class Frame:
             return DataFrame()
         counts = Counter(cols.values())
         names = {k: name if counts[name] == 1 else k for k, name in cols.items()}
-        # A series read from the Core names its clock; one built by hand takes the
-        # index of its channel.
+        # A series read from the Core names its clock; one built by hand takes the index
+        # of its channel.
         indexes: dict[channel.Key | str, channel.Key] = {}
         clocks: dict[channel.Key | str, list[int]] = {}
         for k in cols:
@@ -345,7 +353,8 @@ class Frame:
                 return DataFrame({names[k]: _column(self[k]) for k in cols})
             indexes[k] = idx
         index_cols = {idx: k for k, idx in indexes.items() if self._key(k) == idx}
-        held = {c for cs in clocks.values() for c in cs} | set(index_cols)
+        held = {c for cs in clocks.values() for c in cs}
+        lookups = {c: _ClockTimes(self._clock_times(c) or []) for c in held}
         merged = _time_index(
             np.unique(
                 np.concatenate(
@@ -366,7 +375,7 @@ class Frame:
                     [
                         np.empty(0, dtype=np.int64),
                         *(
-                            self._sample_times(s, c)
+                            _sample_times(s, lookups[c])
                             for s, c in zip(self[k].series, clocks[k], strict=True)
                         ),
                     ]
@@ -384,14 +393,6 @@ class Frame:
         if clock in self:
             return self[clock].series
         return None
-
-    def _sample_times(self, series: Series, clock: int) -> npt.NDArray[np.int64]:
-        time = _slice_time(series, self._clock_times(clock) or [])
-        if time is None:
-            raise ValueError(
-                "A channel has samples at alignments its index does not hold."
-            )
-        return np.asarray(time.to_numpy(), dtype=np.int64)
 
     def _key(self, key: channel.Key | str) -> channel.Key | None:
         if isinstance(key, channel.Key):
@@ -422,19 +423,36 @@ def _column(
     return pd.Series(list(series), index=index, dtype=dtype)
 
 
-def _slice_time(series: Series, times: Sequence[Series]) -> Series | None:
-    """Returns the samples of the first of times that holds every alignment of
-    series, in the order of series, or None if none of times does.
+class _ClockTimes:
+    """The time series of one clock, sorted by alignment, so that finding the time of a
+    data series takes a binary search.
     """
-    for time in times:
-        step = time.alignment_multiple
-        start = int(series.alignment) - int(time.alignment)
-        if step != series.alignment_multiple or start < 0 or start % step != 0:
-            continue
-        offset = start // step
-        if offset + len(series) <= len(time):
-            return time[offset : offset + len(series)]
-    return None
+
+    def __init__(self, times: Sequence[Series]) -> None:
+        self._times = sorted(times, key=lambda t: int(t.alignment))
+        self._starts = [int(t.alignment) for t in self._times]
+
+    def slice(self, series: Series) -> Series | None:
+        """Returns the samples of a time series that holds every alignment of series,
+        in the order of series, or None if none does.
+        """
+        for i in range(bisect_right(self._starts, int(series.alignment)) - 1, -1, -1):
+            time = self._times[i]
+            step = time.alignment_multiple
+            start = int(series.alignment) - self._starts[i]
+            if step != series.alignment_multiple or start % step != 0:
+                continue
+            offset = start // step
+            if offset + len(series) <= len(time):
+                return time[offset : offset + len(series)]
+        return None
+
+
+def _sample_times(series: Series, times: _ClockTimes) -> npt.NDArray[np.int64]:
+    time = times.slice(series)
+    if time is None:
+        raise ValueError("A channel has samples at alignments its index does not hold.")
+    return np.asarray(time.to_numpy(), dtype=np.int64)
 
 
 def _time_index(stamps: npt.NDArray[np.int64]) -> pd.DatetimeIndex:
