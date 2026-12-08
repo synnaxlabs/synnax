@@ -269,8 +269,9 @@ class Forwarder {
     /// @brief the held spool segment of the current outage.
     std::unique_ptr<spool::Writer> segment;
     /// @brief the held segments of past outages and spills that the Core has not
-    /// taken, oldest first. The next Core writer sends them before the queue.
-    std::deque<std::uint64_t> outage;
+    /// taken, as spill runs, and the authority changes between them, oldest first. The
+    /// next Core writer sends them in order before the queue.
+    std::deque<Op> outage;
     /// @brief true once the forwarder claimed the segments of its task.
     bool claimed = false;
     /// @brief the error that kept the last frame out of the spool.
@@ -585,8 +586,8 @@ class Forwarder {
     }
 
     /// @brief stores the frames of batch in the spool, drops and counts the ones it
-    /// does not take, adds the segments of its spills to the outage, and keeps its
-    /// authority changes for the next open.
+    /// does not take, and adds the segments of its spills and its authority changes to
+    /// the outage in order.
     void spool_batch() {
         size_t unspooled = 0;
         // A frame keeps the channels of the authority before the next change after it.
@@ -612,14 +613,15 @@ class Forwarder {
             ) {
                 this->close_segment();
                 this->end_spill(**run);
-                this->outage.insert(
-                    this->outage.end(),
-                    (*run)->keys.begin(),
-                    (*run)->keys.end()
-                );
+                this->hold((*run)->keys);
                 (*run)->keys.clear();
-            } else
-                std::get<::driver::pipeline::Authorities>(entry.op).apply(this->config);
+            } else {
+                // The next writer sends the change after the frames before it.
+                this->close_segment();
+                this->outage.emplace_back(
+                    std::get<::driver::pipeline::Authorities>(entry.op)
+                );
+            }
             this->queue_bytes.fetch_sub(entry.bytes, std::memory_order_relaxed);
             if (!this->reachable) this->budget->unstrand(entry.bytes);
             this->budget->release(entry.bytes);
@@ -635,11 +637,7 @@ class Forwarder {
     void close_segment() {
         if (this->segment == nullptr) return;
         if (const auto err = this->segment->close()) this->failed_sync(err);
-        this->outage.insert(
-            this->outage.end(),
-            this->segment->segments().begin(),
-            this->segment->segments().end()
-        );
+        this->hold(this->segment->segments());
         this->segment = nullptr;
     }
 
@@ -667,28 +665,49 @@ class Forwarder {
             return h.cluster == header.cluster && h.task == header.task &&
                    std::set(h.channels.begin(), h.channels.end()) == channels;
         });
-        this->outage.insert(this->outage.begin(), keys.begin(), keys.end());
-        return !keys.empty();
+        if (keys.empty()) return false;
+        auto run = std::make_shared<Spill>();
+        run->keys.assign(keys.begin(), keys.end());
+        this->outage.emplace_front(std::move(run));
+        return true;
     }
 
-    /// @brief queues the segments of outage before every other op, so the open Core
-    /// writer sends them first.
+    /// @brief adds the held segments keys to the end of the outage.
+    template<typename Keys>
+    void hold(const Keys &keys) {
+        if (keys.empty()) return;
+        auto *last = this->outage.empty()
+                       ? nullptr
+                       : std::get_if<std::shared_ptr<Spill>>(&this->outage.back());
+        if (last == nullptr)
+            last = &std::get<std::shared_ptr<Spill>>(
+                this->outage.emplace_back(std::make_shared<Spill>())
+            );
+        (*last)->keys.insert((*last)->keys.end(), keys.begin(), keys.end());
+    }
+
+    /// @brief queues the segments and authority changes of outage before every other
+    /// op, in order, so the open Core writer sends them first.
     void replay_outage() {
         if (this->outage.empty()) return;
-        auto run = std::make_shared<Spill>();
-        run->keys = std::exchange(this->outage, {});
         {
             std::lock_guard lock(this->mu);
-            this->queue.emplace_front(std::move(run), 0);
+            while (!this->outage.empty()) {
+                this->queue.emplace_front(std::move(this->outage.back()), 0);
+                this->outage.pop_back();
+            }
             this->urgent = true;
         }
         this->cv.notify_all();
     }
 
-    /// @brief gives the segments of outage to the drainer of the spool.
+    /// @brief gives the segments of outage to the drainer of the spool. The drainer
+    /// writes at the lowest authority, so the authority changes go.
     void share_outage() {
-        for (const auto key: this->outage)
-            this->spool->share(key);
+        for (const auto &op: this->outage)
+            if (const auto *run = std::get_if<std::shared_ptr<Spill>>(&op))
+                for (const auto key: (*run)->keys)
+                    this->spool->share(key);
         this->outage.clear();
     }
 
@@ -971,8 +990,12 @@ class Forwarder {
     std::pair<std::optional<x::telem::TimeStamp>, x::errors::Error>
     writer_start(const bool wait) {
         this->end_segment();
-        if (auto [start, err] = this->peek(this->outage); start || err)
-            return {start, err};
+        for (auto &op: this->outage) {
+            auto *run = std::get_if<std::shared_ptr<Spill>>(&op);
+            if (run == nullptr) continue;
+            if (auto [start, err] = this->peek((*run)->keys); start || err)
+                return {start, err};
+        }
         if (!wait) {
             // A replay that stopped at a frame the Core holds stays in the queue.
             std::shared_ptr<Spill> run;
