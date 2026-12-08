@@ -113,17 +113,23 @@ export class SugaredOffscreenCanvasRenderingContext2D implements OffscreenCanvas
   private cachedLineJoin: CanvasLineJoin | null = null;
   private cachedMiterLimit: number | null = null;
   private dpr: number;
+  private readonly countText?: () => void;
 
+  /**
+   * @param countText - Called once for each text draw, so render stats can count them.
+   */
   constructor(
     wrap: OffscreenCanvasRenderingContext2D,
     atlasRegistry: text.AtlasRegistry,
     dpr: number,
     scale_: scale.XY = scale.XY.IDENTITY,
+    countText?: () => void,
   ) {
     this.wrapped = wrap;
     this.scale_ = scale_;
     this.atlasRegistry = atlasRegistry;
     this.dpr = dpr;
+    this.countText = countText;
   }
 
   get fontStretch(): CanvasFontStretch {
@@ -218,6 +224,7 @@ export class SugaredOffscreenCanvasRenderingContext2D implements OffscreenCanvas
       this.atlasRegistry,
       this.dpr,
       scale,
+      this.countText,
     );
   }
 
@@ -711,6 +718,7 @@ export class SugaredOffscreenCanvasRenderingContext2D implements OffscreenCanvas
     if (useAtlas) {
       const atlas = this.atlas(fillStyle);
       atlas.fillText(this, text, x, y);
+      this.countText?.();
       return;
     }
     this.drawText("fill", text, xy.construct(x, y), maxWidth, xy.ONE, fade);
@@ -733,6 +741,7 @@ export class SugaredOffscreenCanvasRenderingContext2D implements OffscreenCanvas
       this.wrapped.drawText(mode, text, pos, maxWidth, mag, fade);
       return;
     }
+    this.countText?.();
     const { wrapped: w } = this;
     const draw = (x: number, y: number): void => {
       if (mode === "fill") w.fillText(text, x, y, maxWidth);
