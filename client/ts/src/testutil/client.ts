@@ -132,6 +132,10 @@ export const createProxiedTestClient = async (
 export const spyOnSend = (client: Synnax, field: "transport" = "transport") =>
   vi.spyOn(client[field].unary, "send");
 
+/** Spies on the downloads of client, such as the requests of a read. */
+export const spyOnDownload = (client: Synnax, field: "transport" = "transport") =>
+  vi.spyOn(client[field].file, "download");
+
 /**
  * @returns the request bodies that send carried to target. The client sends requests
  * of its own in the background, so specs check one target, not every call.
