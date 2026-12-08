@@ -11,11 +11,18 @@ import os
 import subprocess
 import sys
 import threading
+from pathlib import Path
+from typing import Any
 
 import pytest
+import trustme
 
 import synnax as sy
 from freighter.exceptions import NoTLS
+from synnax import config
+from synnax.config import Cluster, Clusters, File
+from synnax.options import Options
+from tests.memory_keyring import MemoryKeyring
 
 
 class TestSubClients:
@@ -70,22 +77,81 @@ class TestSubClients:
 
 
 class TestTLS:
-    def test_insecure_core(
-        self, login_info: tuple[str, int, str, str], monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Should name the fix when TLS is on and the Core runs with --insecure."""
+    @pytest.fixture(autouse=True)
+    def clear_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
         for name in [n for n in os.environ if n.startswith("SYNNAX_")]:
             monkeypatch.delenv(name)
-        host, port, username, password = login_info
+
+    def _fix(self, core: tuple[str, int], **kwargs: Any) -> str:
         with pytest.raises(NoTLS) as e:
-            sy.Synnax(
-                host=host,
-                port=port,
-                username=username,
-                password=password,
-                max_retries=0,
-            )
-        assert str(e.value) == (
-            f"The Core at {host}:{port} does not use TLS. If it runs with "
-            "--insecure, set insecure=True or SYNNAX_CLIENT_INSECURE=true."
+            sy.Synnax(max_retries=0, **kwargs)
+        host, port = core
+        prefix = (
+            f"The Core at {host}:{port} does not use TLS. If it runs with --insecure, "
+        )
+        assert str(e.value).startswith(prefix)
+        return str(e.value).removeprefix(prefix)
+
+    def test_insecure_core(self, login_info: tuple[str, int, str, str]) -> None:
+        """Should name both fixes when no source sets TLS."""
+        host, port, username, password = login_info
+        assert self._fix(
+            (host, port), host=host, port=port, username=username, password=password
+        ) == ("set insecure=True or SYNNAX_CLIENT_INSECURE=true.")
+
+    def test_arguments(
+        self, login_info: tuple[str, int, str, str], tmp_path: Path
+    ) -> None:
+        """Should name the arguments when they set TLS."""
+        host, port, username, password = login_info
+        ca_cert = tmp_path / "ca.crt"
+        trustme.CA().cert_pem.write_to_path(str(ca_cert))
+        creds: dict[str, Any] = {
+            "host": host,
+            "port": port,
+            "username": username,
+            "password": password,
+        }
+        assert self._fix((host, port), insecure=False, **creds) == "pass insecure=True."
+        assert (
+            self._fix((host, port), ca_cert=str(ca_cert), **creds)
+            == "pass insecure=True and remove ca_cert."
+        )
+
+    def test_environment(
+        self,
+        login_info: tuple[str, int, str, str],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Should name the variables when they set TLS."""
+        host, port, username, password = login_info
+        creds: dict[str, Any] = {
+            "host": host,
+            "port": port,
+            "username": username,
+            "password": password,
+        }
+        monkeypatch.setenv("SYNNAX_CLIENT_INSECURE", "false")
+        assert self._fix((host, port), **creds) == "set SYNNAX_CLIENT_INSECURE=true."
+        ca_cert = tmp_path / "ca.crt"
+        trustme.CA().cert_pem.write_to_path(str(ca_cert))
+        monkeypatch.setenv("SYNNAX_CA_CERT", str(ca_cert))
+        assert self._fix((host, port), **creds) == (
+            "set SYNNAX_CLIENT_INSECURE=true and unset SYNNAX_CA_CERT."
+        )
+
+    def test_saved_login(
+        self,
+        login_info: tuple[str, int, str, str],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Should suggest sy login when a saved login sets TLS."""
+        host, port, _, _ = login_info
+        clusters = Clusters(File(config_dir=tmp_path), MemoryKeyring())
+        clusters.set(Cluster(options=Options(host=host, port=port, api_key="unused")))
+        monkeypatch.setattr(config, "default_clusters", lambda: clusters)
+        assert self._fix((host, port)) == (
+            'run sy login again and answer y to "Connect without TLS?".'
         )

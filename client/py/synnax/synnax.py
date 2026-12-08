@@ -68,7 +68,7 @@ from synnax import (
     user,
     view,
 )
-from synnax.config import DESKTOP_NOT_RUNNING_MSG, load_options
+from synnax.config import DESKTOP_NOT_RUNNING_MSG, load_env_options, load_options
 from synnax.exceptions import ValidationError
 from synnax.options import Options
 from synnax.telem import CrudeTimeSpan, TimeSpan
@@ -133,6 +133,26 @@ def _plaintext_reply(e: BaseException | None) -> bool:
             )
         e = e.__cause__
     return False
+
+
+def _no_tls_fix(
+    host: str, insecure: bool | None, secure: bool | None, ca_cert: str | None
+) -> str:
+    """Names the fix in the source that set the TLS options, in the order that
+    load_options reads them.
+    """
+    if ca_cert:
+        return "pass insecure=True and remove ca_cert"
+    if insecure is not None or secure is not None:
+        return "pass insecure=True"
+    env = load_env_options(os.environ)
+    if "ca_cert" in env:
+        return "set SYNNAX_CLIENT_INSECURE=true and unset SYNNAX_CA_CERT"
+    if "insecure" in env or "secure" in env:
+        return "set SYNNAX_CLIENT_INSECURE=true"
+    if not host and "host" not in env:
+        return 'run sy login again and answer y to "Connect without TLS?"'
+    return "set insecure=True or SYNNAX_CLIENT_INSECURE=true"
 
 
 class Synnax(framer.Client):
@@ -275,8 +295,8 @@ class Synnax(framer.Client):
                 raise NoTLS(
                     target=e.target,
                     message=f"The Core at {opts.host}:{opts.port} does not use TLS. "
-                    "If it runs with --insecure, set insecure=True or "
-                    "SYNNAX_CLIENT_INSECURE=true.",
+                    "If it runs with --insecure, "
+                    f"{_no_tls_fix(host, insecure, secure, ca_cert)}.",
                 ) from e
             if embedded and _connect_failed(e):
                 raise Unreachable(
