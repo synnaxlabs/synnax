@@ -40,7 +40,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 const (
@@ -543,12 +542,12 @@ var _ = Describe("Takeover check", func() {
 		names := segments(fs, takeoverText)
 		Expect(names).To(HaveLen(1))
 		f := MustSucceed(fs.Open(names[0], os.O_RDONLY))
-		// noStart is the offset of a trailer whose block starts no sample, and
-		// variableTrailer the size of the trailer of a variable-density block, in the
-		// segment format.
+		// variableTrailer is the size of the trailer of a variable-density block, and
+		// noStart the offset of a trailer whose block starts no sample, in the segment
+		// format.
 		const (
-			noStart         uint32 = 0xFFFFFFFF
 			variableTrailer        = 16
+			noStart         uint32 = 0xFFFFFFFF
 		)
 		const stride = segment.BlockSize + variableTrailer
 		trailer := make([]byte, variableTrailer)
@@ -830,11 +829,15 @@ var _ = Describe("Takeover check", func() {
 		Eventually(opened).Should(Receive(&err))
 		armed.Store(false)
 		close(release)
+		held := telem.TimeRange{Start: 2 * telem.SecondTS, End: telem.TimeStampMax}
 		Expect(err).To(SatisfyAll(
-			MatchError(validate.ErrValidation),
 			MatchError(MatchRegexp(`^writer of key 1[123] starting at 2000000000 `+
-				`reaches the claim of another writer from 1000000000: write conflict: `+
-				`validation error$`)),
+				`reaches the claim of another writer from 1000000000: `)),
+			Or(
+				matchHeld(takeoverKeys[0], held),
+				matchHeld(takeoverKeys[1], held),
+				matchHeld(takeoverKeys[2], held),
+			),
 		))
 		Eventually(closed).Should(Receive(BeNil()))
 		Expect(session(ctx, e.db, second)).To(Succeed())

@@ -33,7 +33,7 @@ func emptySealed(chs ...*state.Channel) []uint64 {
 			continue
 		}
 		for seg := range ch.All() {
-			if seg.Sealed && len(seg.Pointers) == 0 {
+			if seg.Sealed && seg.Pointers.Len() == 0 {
 				ids = append(ids, seg.ID)
 			}
 		}
