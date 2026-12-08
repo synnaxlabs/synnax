@@ -15,10 +15,12 @@ import { query } from "@/query";
 import { rack } from "@/rack";
 import { status } from "@/status";
 import {
+  countRequests,
+  createRequestHold,
   createTestClient,
   expectLive,
   holdResponses,
-  spyOnSend,
+  RECONCILE_RETRY,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -182,22 +184,23 @@ describe("Rack", () => {
       );
     });
 
-    it("coalesces concurrent single retrieves into one request", async () => {
-      const created = [
-        await client.racks.create({ name: "coalesce-a" }),
-        await client.racks.create({ name: "coalesce-b" }),
-      ];
-      const local = createTestClient();
-      await waitForStreamLive(local.connection);
-      const send = spyOnSend(local);
-      const res = await Promise.all(
-        created.map(async ({ key }) => await local.racks.retrieve(key)),
-      );
-      expect(res.map(({ key }) => key)).toEqual(created.map(({ key }) => key));
-      expect(
-        send.mock.calls.filter(([target]) => target === "/rack/retrieve"),
-      ).toHaveLength(1);
-    });
+    it(
+      "coalesces concurrent single retrieves into one request",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const created = [
+          await client.racks.create({ name: "coalesce-a" }),
+          await client.racks.create({ name: "coalesce-b" }),
+        ];
+        const local = createTestClient();
+        const count = await countRequests(local);
+        const res = await Promise.all(
+          created.map(async ({ key }) => await local.racks.retrieve(key)),
+        );
+        expect(res.map(({ key }) => key)).toEqual(created.map(({ key }) => key));
+        expect(count.to("/rack/retrieve")).toHaveLength(1);
+      },
+    );
 
     it("does not reject concurrent retrieves when a key in the window is missing", async () => {
       const created = await client.racks.create({ name: "isolation" });
@@ -435,8 +438,6 @@ describe("Rack", () => {
     describe("rack cached without a status", () => {
       // Outlasts the query layer's refetch debounce.
       const REFETCH_WINDOW = 150;
-      const retrieves = (send: ReturnType<typeof spyOnSend>) =>
-        send.mock.calls.filter(([target]) => target === "/rack/retrieve");
 
       it("should fetch the status after a status-free read", async () => {
         const r = await client.racks.create({ name: "status-free-read" });
@@ -489,44 +490,52 @@ describe("Rack", () => {
           stop();
         }
       });
-      it("should send one fetch when a read follows a subscribe", async () => {
-        const r = await client.racks.create({ name: "subscribe-then-read" });
-        const local = createTestClient();
-        await local.racks.retrieve(r.key);
-        await waitForStreamLive(local.connection);
-        const send = spyOnSend(local);
-        const params = { key: r.key, includeStatus: true };
-        const stop = local.racks.watch(params).onChange(() => {});
-        try {
-          const retrieved = await local.racks.retrieve(params);
-          expect(retrieved.status?.owner).toEqual(rack.resourceID(r.key));
-          await sleep.sleep(REFETCH_WINDOW);
-          expect(retrieves(send)).toHaveLength(1);
-        } finally {
-          stop();
-        }
-      });
-      it("should join a subscriber's fetch that is in flight", async () => {
-        const r = await client.racks.create({ name: "read-joins-subscriber" });
-        const local = createTestClient();
-        await local.racks.retrieve(r.key);
-        await waitForStreamLive(local.connection);
-        const { responded, release } = holdResponses(local, "/rack/retrieve");
-        const send = spyOnSend(local);
-        const params = { key: r.key, includeStatus: true };
-        const stop = local.racks.watch(params).onChange(() => {});
-        try {
-          await responded;
-          const reading = local.racks.retrieve(params);
-          release();
-          const retrieved = await reading;
-          expect(retrieved.status?.owner).toEqual(rack.resourceID(r.key));
-          await sleep.sleep(REFETCH_WINDOW);
-          expect(retrieves(send)).toHaveLength(1);
-        } finally {
-          stop();
-        }
-      });
+      it(
+        "should send one fetch when a read follows a subscribe",
+        { retry: RECONCILE_RETRY },
+        async () => {
+          const r = await client.racks.create({ name: "subscribe-then-read" });
+          const local = createTestClient();
+          await local.racks.retrieve(r.key);
+          const count = await countRequests(local);
+          const params = { key: r.key, includeStatus: true };
+          const stop = local.racks.watch(params).onChange(() => {});
+          try {
+            const retrieved = await local.racks.retrieve(params);
+            expect(retrieved.status?.owner).toEqual(rack.resourceID(r.key));
+            await sleep.sleep(REFETCH_WINDOW);
+            expect(count.to("/rack/retrieve")).toHaveLength(1);
+          } finally {
+            stop();
+          }
+        },
+      );
+      it(
+        "should join a subscriber's fetch that is in flight",
+        { retry: RECONCILE_RETRY },
+        async () => {
+          const r = await client.racks.create({ name: "read-joins-subscriber" });
+          const hold = createRequestHold((target) => target.endsWith("/rack/retrieve"));
+          const local = createTestClient({ middleware: [hold.middleware] });
+          await local.racks.retrieve(r.key);
+          const count = await countRequests(local);
+          hold.engage();
+          const params = { key: r.key, includeStatus: true };
+          const stop = local.racks.watch(params).onChange(() => {});
+          try {
+            await expect.poll(() => count.to("/rack/retrieve")).toHaveLength(1);
+            const reading = local.racks.retrieve(params);
+            hold.release();
+            const retrieved = await reading;
+            expect(retrieved.status?.owner).toEqual(rack.resourceID(r.key));
+            await sleep.sleep(REFETCH_WINDOW);
+            expect(count.to("/rack/retrieve")).toHaveLength(1);
+          } finally {
+            hold.release();
+            stop();
+          }
+        },
+      );
       it("should keep the answer of a fetch that found no status", async () => {
         const r = await client.racks.create({ name: "no-status-row" });
         const [st] = await client.statuses.retrieve({

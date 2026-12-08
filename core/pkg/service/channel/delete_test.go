@@ -58,16 +58,16 @@ var _ = Describe("Planned delete", Ordered, func() {
 	})
 
 	It("Should refuse to plan the delete of a built-in channel", func(ctx SpecContext) {
-		builtIn := channel.Channel{
+		builtin := channel.Channel{
 			Name:        UniqueChannelName(),
 			DataType:    telem.TimestampT,
 			IsIndex:     true,
 			Leaseholder: 1,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Declare(ctx, &builtIn)
+			return svc.NewWriter(tx).Declare(ctx, &builtin)
 		})).To(Succeed())
-		Expect(svc.PlanDelete(ctx, db, channel.Keys{builtIn.Key()})).
+		Expect(svc.PlanDelete(ctx, db, channel.Keys{builtin.Key()})).
 			Error().To(And(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("can't delete built-in channel")),
