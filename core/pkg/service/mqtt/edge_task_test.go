@@ -239,7 +239,10 @@ var _ = Describe("Edge task", func() {
 	It("Should release a publish that the broker never answers",
 		func(ctx SpecContext) {
 			stall := newPublishStall(false)
-			stall.operationTimeout = time.Second
+			// The publish watcher must outlive the stream call below, which ends after
+			// the
+			// stall.
+			stall.operationTimeout = 3 * time.Second
 			factory = stall.factory()
 			ch := createVirtual(ctx, telem.Float64T)
 			start(ctx, edgeConfig(dev, edgeTag("temp", ch, "double")))
@@ -255,7 +258,7 @@ var _ = Describe("Edge task", func() {
 				},
 			)
 			Expect(publishWatchers()).To(BeNumerically(">", 0))
-			Eventually(publishWatchers, 5*time.Second).Should(BeZero())
+			Eventually(publishWatchers, 10*time.Second).Should(BeZero())
 		},
 		SpecTimeout(30*time.Second),
 	)

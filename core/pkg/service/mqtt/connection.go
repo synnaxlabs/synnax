@@ -212,10 +212,12 @@ func (c *connection) run(ctx context.Context, cfg clientConfig, settle func()) {
 	var stateStamp telem.TimeStamp
 	reconnect(ctx, c.ins, reconnectHooks{
 		newClient:        c.newClient,
-		operationTimeout: cfg.operationTimeout,
+		operationTimeout: c.operationTimeout,
 		options: func() *paho.ClientOptions {
 			stateStamp = telem.Now()
-			return withStateWill(newClientOptions(cfg), cfg.hostID, stateStamp).
+			return withStateWill(
+				newClientOptions(cfg, c.operationTimeout), cfg.hostID, stateStamp,
+			).
 				// Ordered delivery keeps the samples of a topic in order. It requires
 				// that the handler never blocks.
 				SetOrderMatters(true).
@@ -1127,7 +1129,7 @@ func (p *pool) refresh(
 	if err != nil {
 		return err
 	}
-	cfg, err := newClientSettings(dev, props, p.operationTimeout)
+	cfg, err := newClientSettings(dev, props)
 	if err != nil || conn.current(cfg) {
 		return err
 	}
@@ -1163,7 +1165,11 @@ func (p *pool) discard(key device.Key, conn *connection) {
 type clientFactory func(*paho.ClientOptions) paho.Client
 
 // newClientOptions returns the options that every client of the broker of cfg uses.
-func newClientOptions(cfg clientConfig) *paho.ClientOptions {
+// operationTimeout bounds each connect and write of the client.
+func newClientOptions(
+	cfg clientConfig,
+	operationTimeout time.Duration,
+) *paho.ClientOptions {
 	return paho.NewClientOptions().
 		AddBroker(cfg.url).
 		SetClientID(cfg.clientID).
@@ -1176,8 +1182,8 @@ func newClientOptions(cfg clientConfig) *paho.ClientOptions {
 		SetCleanSession(true).
 		SetAutoReconnect(false).
 		SetConnectRetry(false).
-		SetConnectTimeout(cfg.operationTimeout).
-		SetWriteTimeout(cfg.operationTimeout)
+		SetConnectTimeout(operationTimeout).
+		SetWriteTimeout(operationTimeout)
 }
 
 // open connects a new client with opts. It makes one attempt, and cancelling ctx

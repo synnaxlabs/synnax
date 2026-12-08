@@ -303,7 +303,7 @@ func (n *edgeNode) brokerConfig(
 	if err != nil {
 		return clientConfig{}, false, err
 	}
-	cfg, err := newClientSettings(dev, props, n.operationTimeout)
+	cfg, err := newClientSettings(dev, props)
 	if err != nil {
 		return clientConfig{}, false, err
 	}
@@ -397,7 +397,7 @@ func (e *edgeSession) connect(ctx context.Context, settle func()) {
 			e.mu.Lock()
 			cfg := e.mu.cfg
 			e.mu.Unlock()
-			return newClientOptions(cfg).
+			return newClientOptions(cfg, e.operationTimeout).
 				SetBinaryWill(will.Topic, will.Payload, will.QoS, will.Retained).
 				SetOrderMatters(true).
 				SetDefaultPublishHandler(e.onMessage)

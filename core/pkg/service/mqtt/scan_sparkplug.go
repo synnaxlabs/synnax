@@ -105,6 +105,7 @@ func (s *scanner) browseSparkplug(
 			ctx,
 			s.ins,
 			cfg,
+			s.operationTimeout,
 			nodeFilters(props, args.Group),
 			duration,
 		); err != nil {
@@ -116,7 +117,9 @@ func (s *scanner) browseSparkplug(
 	if err = node.Validate(); err != nil {
 		return browseSparkplugResult{}, err
 	}
-	if res.Tags, err = browseTags(ctx, s.ins, cfg, node, duration); err != nil {
+	if res.Tags, err = browseTags(
+		ctx, s.ins, cfg, s.operationTimeout, node, duration,
+	); err != nil {
 		return browseSparkplugResult{}, err
 	}
 	return res, nil
@@ -137,6 +140,7 @@ func browseNodes(
 	ctx context.Context,
 	ins alamos.Instrumentation,
 	cfg clientConfig,
+	operationTimeout time.Duration,
 	filters []string,
 	duration time.Duration,
 ) ([]browsedNode, error) {
@@ -144,7 +148,7 @@ func browseNodes(
 		mu    sync.Mutex
 		nodes = make(map[sparkplug.NodeID]set.Set[string])
 	)
-	opts := newClientOptions(cfg)
+	opts := newClientOptions(cfg, operationTimeout)
 	opts.SetDefaultPublishHandler(func(_ paho.Client, m paho.Message) {
 		topic, err := sparkplug.ParseTopic(m.Topic())
 		if err != nil || topic.Type == sparkplug.State {
@@ -159,7 +163,7 @@ func browseNodes(
 			nodes[topic.Node].Add(topic.Device)
 		}
 	})
-	client, disconnect, err := connect(ctx, ins, cfg, opts)
+	client, disconnect, err := connect(ctx, ins, cfg, opts, operationTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +173,7 @@ func browseNodes(
 		subs[f] = 0
 	}
 	token := client.SubscribeMultiple(subs, nil)
-	if err = waitSubscribe(ctx, token, cfg.operationTimeout); err != nil {
+	if err = waitSubscribe(ctx, token, operationTimeout); err != nil {
 		return nil, err
 	}
 	timer := time.NewTimer(duration)
@@ -212,6 +216,7 @@ func browseTags(
 	ctx context.Context,
 	ins alamos.Instrumentation,
 	cfg clientConfig,
+	operationTimeout time.Duration,
 	node sparkplug.NodeID,
 	duration time.Duration,
 ) ([]browsedTag, error) {
@@ -219,7 +224,7 @@ func browseTags(
 		host   = sparkplug.NewHost(sparkplug.DefaultRebirthInterval)
 		births = make(chan sparkplug.Event, 16)
 	)
-	opts := newClientOptions(cfg).SetOrderMatters(true)
+	opts := newClientOptions(cfg, operationTimeout).SetOrderMatters(true)
 	opts.SetDefaultPublishHandler(func(_ paho.Client, m paho.Message) {
 		topic, err := sparkplug.ParseTopic(m.Topic())
 		if err != nil || !topic.Type.InSession() {
@@ -239,7 +244,7 @@ func browseTags(
 		default:
 		}
 	})
-	client, disconnect, err := connect(ctx, ins, cfg, opts)
+	client, disconnect, err := connect(ctx, ins, cfg, opts, operationTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -249,7 +254,7 @@ func browseTags(
 		filters[filter] = 0
 	}
 	token := client.SubscribeMultiple(filters, nil)
-	if err = waitSubscribe(ctx, token, cfg.operationTimeout); err != nil {
+	if err = waitSubscribe(ctx, token, operationTimeout); err != nil {
 		return nil, err
 	}
 	rebirth, err := sparkplug.EncodeRebirth(node, telem.Now())
@@ -258,7 +263,7 @@ func browseTags(
 	}
 	if err = wait(ctx, client.Publish(
 		rebirth.Topic, rebirth.QoS, rebirth.Retained, rebirth.Payload,
-	), cfg.operationTimeout); err != nil {
+	), operationTimeout); err != nil {
 		return nil, err
 	}
 	tags, born, err := collectBirths(ctx, births, node, duration)

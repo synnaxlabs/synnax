@@ -106,14 +106,14 @@ func (s *scanner) Check(ctx context.Context, dev device.Device) error {
 	if pooled {
 		return errReconnecting
 	}
-	cfg, err := newClientConfig(dev, s.operationTimeout)
+	cfg, err := newClientConfig(dev)
 	if err != nil {
 		return err
 	}
 	// A task can connect while the probe runs, and a broker drops the older of two
 	// sessions with one client ID.
 	cfg.clientID = deriveClientID(dev.Key + "/probe")
-	return probe(ctx, s.ins, cfg)
+	return probe(ctx, s.ins, cfg, s.operationTimeout)
 }
 
 // Exec implements driver.Scanner.
@@ -167,9 +167,18 @@ func unmarshalArgs(cmd task.Command, args any) error {
 }
 
 // probe reports whether a client can connect to the broker of cfg.
-func probe(ctx context.Context, ins alamos.Instrumentation, cfg clientConfig) error {
+func probe(
+	ctx context.Context,
+	ins alamos.Instrumentation,
+	cfg clientConfig,
+	operationTimeout time.Duration,
+) error {
 	_, disconnect, err := open(
-		ctx, ins, paho.NewClient, newClientOptions(cfg), cfg.operationTimeout,
+		ctx,
+		ins,
+		paho.NewClient,
+		newClientOptions(cfg, operationTimeout),
+		operationTimeout,
 	)
 	if err != nil {
 		return err
@@ -231,7 +240,7 @@ func (s *scanner) browseConfig(
 	if err != nil {
 		return properties{}, clientConfig{}, err
 	}
-	cfg, err := newClientConfigOf(dev, props, s.operationTimeout)
+	cfg, err := newClientConfigOf(dev, props)
 	if err != nil {
 		return properties{}, clientConfig{}, err
 	}

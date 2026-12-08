@@ -344,7 +344,7 @@ func (f *Factory) retrieveDevice(
 		)
 	}
 	// Bad properties fail the configure, not the first start.
-	if _, err = newClientConfig(dev, f.cfg.OperationTimeout); err != nil {
+	if _, err = newClientConfig(dev); err != nil {
 		return device.Device{}, err
 	}
 	return dev, nil
