@@ -26,71 +26,103 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// daclSIDs returns whether the DACL of the file at path is protected, and the SID of
-// each of its access-allowed entries.
-func daclSIDs(path string) (bool, []string) {
+const (
+	everyoneSID = "S-1-1-0"
+	systemSID   = "S-1-5-18"
+	adminsSID   = "S-1-5-32-544"
+)
+
+func processUserSID() string {
+	GinkgoHelper()
+	return MustSucceed(
+		windows.GetCurrentProcessToken().GetTokenUser(),
+	).User.Sid.String()
+}
+
+// readDACL returns whether the DACL of the file at path is protected, the SID of the
+// file's owner, and the SID of each access-allowed entry of the DACL.
+func readDACL(path string) (protected bool, owner string, allowed []string) {
+	GinkgoHelper()
 	sd := MustSucceed(windows.GetNamedSecurityInfo(
 		path,
 		windows.SE_FILE_OBJECT,
-		windows.DACL_SECURITY_INFORMATION,
+		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION,
 	))
 	control, _ := MustSucceed2(sd.Control())
+	ownerSID, _ := MustSucceed2(sd.Owner())
 	dacl, _ := MustSucceed2(sd.DACL())
-	sids := make([]string, 0, dacl.AceCount)
 	for i := range uint32(dacl.AceCount) {
 		var ace *windows.ACCESS_ALLOWED_ACE
 		Expect(windows.GetAce(dacl, i, &ace)).To(Succeed())
 		Expect(ace.Header.AceType).To(BeEquivalentTo(windows.ACCESS_ALLOWED_ACE_TYPE))
-		sids = append(sids, (*windows.SID)(unsafe.Pointer(&ace.SidStart)).String())
+		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
+		allowed = append(allowed, sid.String())
 	}
-	return control&windows.SE_DACL_PROTECTED != 0, sids
+	return control&windows.SE_DACL_PROTECTED != 0, ownerSID.String(), allowed
 }
 
-func expectOwnerOnly(path string) {
-	user := MustSucceed(windows.GetCurrentProcessToken().GetTokenUser())
-	system := MustSucceed(windows.CreateWellKnownSid(windows.WinLocalSystemSid))
-	admins := MustSucceed(
-		windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid),
-	)
-	protected, sids := daclSIDs(path)
-	Expect(protected).To(BeTrue())
-	Expect(sids).To(ContainElement(user.User.Sid.String()))
-	Expect(sids).To(HaveEach(BeElementOf(
-		user.User.Sid.String(),
-		system.String(),
-		admins.String(),
-	)))
+func setDACL(path, sddl string, flags windows.SECURITY_INFORMATION) {
+	GinkgoHelper()
+	sd := MustSucceed(windows.SecurityDescriptorFromString(sddl))
+	dacl, _ := MustSucceed2(sd.DACL())
+	Expect(windows.SetNamedSecurityInfo(
+		path,
+		windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|flags,
+		nil,
+		nil,
+		dacl,
+		nil,
+	)).To(Succeed())
 }
 
 var _ = Describe("LoadEncryptionKey", func() {
-	var path string
+	var (
+		path string
+		user string
+	)
 	BeforeEach(func() {
 		path = filepath.Join(GinkgoT().TempDir(), "secrets.key")
+		user = processUserSID()
 	})
 
-	It("Should create the key file with access only for its owner", func() {
-		MustSucceed(secret.LoadEncryptionKey(alamos.Instrumentation{}, path))
-		expectOwnerOnly(path)
-	})
-
-	It("Should restrict an existing key file that everyone can read", func() {
+	writeKey := func() secret.EncryptionKey {
 		k := secret.NewEncryptionKey()
 		encoded := []byte(base64.StdEncoding.EncodeToString(k[:]))
 		Expect(os.WriteFile(path, encoded, xfs.UserRW)).To(Succeed())
-		everyone := MustSucceed(windows.SecurityDescriptorFromString("D:(A;;FA;;;WD)"))
-		dacl, _ := MustSucceed2(everyone.DACL())
-		Expect(windows.SetNamedSecurityInfo(
-			path,
-			windows.SE_FILE_OBJECT,
-			windows.DACL_SECURITY_INFORMATION,
-			nil,
-			nil,
-			dacl,
-			nil,
-		)).To(Succeed())
-		_, sids := daclSIDs(path)
-		Expect(sids).To(ContainElement("S-1-1-0"))
+		return k
+	}
+
+	It("Should create a key file that only its user can open", func() {
+		MustSucceed(secret.LoadEncryptionKey(alamos.Instrumentation{}, path))
+		protected, _, allowed := readDACL(path)
+		Expect(protected).To(BeTrue())
+		Expect(allowed).To(ContainElement(user))
+		Expect(allowed).To(HaveEach(BeElementOf(user, systemSID, adminsSID)))
+	})
+
+	It("Should restrict an existing key file that everyone can open", func() {
+		k := writeKey()
+		setDACL(path, "D:(A;;FA;;;WD)", 0)
+		_, _, allowed := readDACL(path)
+		Expect(allowed).To(ContainElement(everyoneSID))
 		Expect(secret.LoadEncryptionKey(alamos.Instrumentation{}, path)).To(Equal(k))
-		expectOwnerOnly(path)
+		protected, owner, allowed := readDACL(path)
+		Expect(protected).To(BeTrue())
+		Expect(allowed).To(ContainElements(user, owner))
+		Expect(allowed).To(HaveEach(BeElementOf(user, owner, systemSID, adminsSID)))
+	})
+
+	It("Should not change an existing key file that is already restricted", func() {
+		k := writeKey()
+		setDACL(
+			path,
+			"D:P(A;;FA;;;"+user+")",
+			windows.PROTECTED_DACL_SECURITY_INFORMATION,
+		)
+		Expect(secret.LoadEncryptionKey(alamos.Instrumentation{}, path)).To(Equal(k))
+		protected, _, allowed := readDACL(path)
+		Expect(protected).To(BeTrue())
+		Expect(allowed).To(ConsistOf(user))
 	})
 })

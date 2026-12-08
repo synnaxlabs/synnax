@@ -15,6 +15,7 @@ import (
 	"crypto/rand"
 	"os"
 	"path/filepath"
+	"slices"
 	"unsafe"
 
 	"github.com/synnaxlabs/alamos"
@@ -25,28 +26,49 @@ import (
 // syncDir does nothing, because Windows cannot flush a directory opened for reading.
 func syncDir(string) error { return nil }
 
-// ownerOnlyDescriptor returns a security descriptor with a protected DACL. The DACL
-// gives full access to the user of this process, SYSTEM, and the local Administrators
-// group, and to no one else. The Windows service runs as SYSTEM, and an administrator
-// can take ownership of any file, so the two groups get no access they could not get.
-func ownerOnlyDescriptor() (*windows.SECURITY_DESCRIPTOR, error) {
+// The local service runs as SYSTEM, and an administrator can take ownership of any
+// file,
+// so the two accounts get no access to a key file that they could not get.
+const (
+	systemSID = "S-1-5-18"
+	adminsSID = "S-1-5-32-544"
+)
+
+// trustedSIDs returns SYSTEM, the local Administrators group, the user of this process,
+// and the extra SIDs, each once.
+func trustedSIDs(extra ...*windows.SID) ([]string, error) {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		return nil, err
 	}
-	sddl := "D:P(A;;FA;;;SY)(A;;FA;;;BA)"
-	sid := user.User.Sid
-	if !sid.IsWellKnown(windows.WinLocalSystemSid) &&
-		!sid.IsWellKnown(windows.WinBuiltinAdministratorsSid) {
-		sddl += "(A;;FA;;;" + sid.String() + ")"
+	sids := []string{systemSID, adminsSID}
+	for _, sid := range append([]*windows.SID{user.User.Sid}, extra...) {
+		if s := sid.String(); !slices.Contains(sids, s) {
+			sids = append(sids, s)
+		}
+	}
+	return sids, nil
+}
+
+// protectedDescriptor returns a security descriptor with a protected DACL that gives
+// full access to sids and to no one else.
+func protectedDescriptor(sids []string) (*windows.SECURITY_DESCRIPTOR, error) {
+	sddl := "D:P"
+	for _, sid := range sids {
+		sddl += "(A;;FA;;;" + sid + ")"
 	}
 	return windows.SecurityDescriptorFromString(sddl)
 }
 
-// createTemp creates a new file in dir whose name starts with prefix. The file has the
-// DACL of ownerOnlyDescriptor from the moment it exists.
+// createTemp creates a new file in dir whose name starts with prefix. From the moment
+// the file exists, only SYSTEM, the local Administrators group, and the user of this
+// process can open it.
 func createTemp(dir, prefix string) (*os.File, error) {
-	sd, err := ownerOnlyDescriptor()
+	sids, err := trustedSIDs()
+	if err != nil {
+		return nil, err
+	}
+	sd, err := protectedDescriptor(sids)
 	if err != nil {
 		return nil, err
 	}
@@ -72,28 +94,69 @@ func createTemp(dir, prefix string) (*os.File, error) {
 	return os.NewFile(uintptr(h), name), nil
 }
 
-// restrictToOwner gives the file at path the DACL of ownerOnlyDescriptor. It logs a
-// warning to ins when it cannot, because the Core can still run with the key.
+// restrictToOwner removes access to the file at path for every account other than its
+// owner, the user of this process, SYSTEM, and the local Administrators group. It logs
+// when it changes the access, and logs a warning when it cannot, because the Core can
+// still run with the key.
 func restrictToOwner(ins alamos.Instrumentation, path string) {
-	if err := setOwnerOnlyDACL(path); err != nil {
+	changed, err := restrictDACL(path)
+	if err != nil {
 		ins.L.Warn(
-			"could not restrict the secrets key file to its owner",
+			"could not restrict access to the secrets key file to its owner",
 			zap.String("path", path),
 			zap.Error(err),
+		)
+		return
+	}
+	if changed {
+		ins.L.Info(
+			"restricted access to the secrets key file to its owner",
+			zap.String("path", path),
 		)
 	}
 }
 
-func setOwnerOnlyDACL(path string) error {
-	sd, err := ownerOnlyDescriptor()
+// restrictDACL gives the file at path a protected DACL for its trusted SIDs, unless its
+// DACL is already protected and allows access to no other SID. It returns whether it
+// changed the DACL.
+func restrictDACL(path string) (bool, error) {
+	sd, err := windows.GetNamedSecurityInfo(
+		path,
+		windows.SE_FILE_OBJECT,
+		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION,
+	)
 	if err != nil {
-		return err
+		return false, err
+	}
+	owner, _, err := sd.Owner()
+	if err != nil {
+		return false, err
+	}
+	sids, err := trustedSIDs(owner)
+	if err != nil {
+		return false, err
+	}
+	control, _, err := sd.Control()
+	if err != nil {
+		return false, err
 	}
 	dacl, _, err := sd.DACL()
 	if err != nil {
-		return err
+		return false, err
 	}
-	return windows.SetNamedSecurityInfo(
+	if control&windows.SE_DACL_PROTECTED != 0 && dacl != nil {
+		if allowsOnly(dacl, sids) {
+			return false, nil
+		}
+	}
+	restricted, err := protectedDescriptor(sids)
+	if err != nil {
+		return false, err
+	}
+	if dacl, _, err = restricted.DACL(); err != nil {
+		return false, err
+	}
+	return true, windows.SetNamedSecurityInfo(
 		path,
 		windows.SE_FILE_OBJECT,
 		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
@@ -102,4 +165,27 @@ func setOwnerOnlyDACL(path string) error {
 		dacl,
 		nil,
 	)
+}
+
+// allowsOnly returns whether every entry of dacl that allows access names one of sids.
+// An allow entry of a type that it cannot read counts as access for another SID.
+func allowsOnly(dacl *windows.ACL, sids []string) bool {
+	for i := range uint32(dacl.AceCount) {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(dacl, i, &ace); err != nil {
+			return false
+		}
+		switch ace.Header.AceType {
+		case windows.ACCESS_DENIED_ACE_TYPE:
+			continue
+		case windows.ACCESS_ALLOWED_ACE_TYPE:
+			sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
+			if !slices.Contains(sids, sid.String()) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
 }

@@ -69,7 +69,9 @@ func ParseEncryptionKey(s string) (EncryptionKey, error) {
 // LoadEncryptionKey reads the base64 encryption key in the file at path. When no file
 // exists there, it writes a new random key to path, readable only by its owner, and
 // returns it. When another process creates the file first, it returns the key in that
-// file. On Windows, it also restricts an existing key file to its owner, and logs a
+// file. On Windows, "its owner" also includes SYSTEM and the local Administrators
+// group. There, LoadEncryptionKey also removes access to an existing key file for every
+// account other than these, the file's owner, and the user of this process. It logs a
 // warning to ins when it cannot.
 func LoadEncryptionKey(ins alamos.Instrumentation, path string) (EncryptionKey, error) {
 	// The read, the temporary file, and the link must all use the same path.
