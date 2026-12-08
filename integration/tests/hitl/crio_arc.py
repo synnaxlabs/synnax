@@ -99,11 +99,7 @@ class CRIOArcLoopOnCore(CRIOArcLoop):
 
 
 def create_loop_tasks(
-    client: sy.Synnax,
-    *,
-    sample_rate: sy.CrudeRate = SAMPLE_RATE,
-    stream_rate: sy.CrudeRate = STREAM_RATE,
-    execution_rate: sy.CrudeRate = 0,
+    client: sy.Synnax, *, execution_rate: sy.CrudeRate = 0
 ) -> list[DriverTask[sy.task.StartConfig]]:
     """Returns a task that reads AI0 of the NI 9205 into hitl_crio_loop_in, and a task
     that writes AO0 of the NI 9263, which connects to it, from hitl_crio_loop_cmd. An
@@ -111,8 +107,8 @@ def create_loop_tasks(
     volts = spatial.ClosedBounds(lower=-10.0, upper=10.0)
     read = sy.ni.AnalogReadTask(
         name="HITL cRIO Loop Read",
-        sample_rate=sample_rate,
-        stream_rate=stream_rate,
+        sample_rate=SAMPLE_RATE,
+        stream_rate=STREAM_RATE,
         channels=[
             sy.ni.AIVoltageChannel(
                 device=retrieve_present_device(client, "Mod1").key,

@@ -51,7 +51,7 @@ const std::string MODEL_PREFIX = MAKE + " ";
 const std::regex IGNORED_MODEL("(cRIO|Unknown).*");
 /// @brief the NI System Configuration expert that reports only the host. Its search
 /// reads the controller hardware, which on NI Linux Real-Time delays hardware-timed
-/// writes by a tick.
+/// writes.
 const std::string HOST_EXPERT = "nisyscfg";
 
 std::pair<Device, x::errors::Error>
@@ -253,9 +253,9 @@ x::errors::Error Scanner::open() {
     auto [syscfg, load_err] = this->lib->get();
     if (load_err) return load_err;
     this->syscfg = std::move(syscfg);
+    NISysCfgEnumExpertHandle expert_handles = nullptr;
     // A forced refresh reads each property from the hardware on every read. On NI Linux
     // Real-Time, those reads delay hardware-timed writes.
-    NISysCfgEnumExpertHandle expert_handles = nullptr;
     if (const auto err = this->syscfg->InitializeSession(
             nullptr,
             nullptr,
