@@ -309,7 +309,8 @@ const DefaultLocalChannelLimit = 1 << 20
 
 // WithLocalChannelLimit sets the most program-local channels that a program of the root
 // can have. Each top-level variable takes one, and so do the flow expressions,
-// constants, and sequences that the root names. The limit must be in
+// constants, and sequences that the root names. The limit covers only this root: the
+// root of each imported module keeps the default. The limit must be in
 // (0, DefaultLocalChannelLimit], or WithLocalChannelLimit panics.
 func WithLocalChannelLimit(limit int) RootOption {
 	if limit <= 0 || limit > DefaultLocalChannelLimit {
