@@ -1284,9 +1284,6 @@ func (p *Plugin) buildGenericType(
 	return fmt.Sprintf("%s<%s>", baseName, strings.Join(args, ", "))
 }
 
-// isCppTemplateWithAllDefaults returns true if the type would be generated as a C++
-// template AND all of its C++ template parameters have defaults.
-//
 // isCppTemplateWithAllDefaults reports whether t is a C++ template whose params all
 // have defaults. A type param with an explicit default is substituted at generation, so
 // it is not a template param, and an optional param gets a std::monostate default.
