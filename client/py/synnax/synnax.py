@@ -140,7 +140,11 @@ def _set(*names: str) -> bool:
 
 
 def _no_tls_fix(
-    host: str, insecure: bool | None, secure: bool | None, ca_cert: str | None
+    host: str,
+    insecure: bool | None,
+    secure: bool | None,
+    ca_cert: str | None,
+    embedded: bool,
 ) -> str:
     """Names the fix in the source that set the TLS options, in the order that
     load_options reads them.
@@ -166,6 +170,9 @@ def _no_tls_fix(
             fix += " and unset SYNNAX_CLIENT_CA_CERT"
         return fix
     if not host and not _set("SYNNAX_CLIENT_HOST", "SYNNAX_HOST"):
+        # Synnax Desktop runs its Core without TLS and saves that choice in its file.
+        if embedded:
+            return "restart Synnax Desktop, which saves the options of its Core again"
         return 'run sy login again and answer y to "Connect without TLS?"'
     return "set insecure=True or SYNNAX_CLIENT_INSECURE=true"
 
@@ -311,7 +318,7 @@ class Synnax(framer.Client):
                     target=e.target,
                     message=f"The Core at {opts.host}:{opts.port} does not use TLS. "
                     "If it runs with --insecure, "
-                    f"{_no_tls_fix(host, insecure, secure, ca_cert)}.",
+                    f"{_no_tls_fix(host, insecure, secure, ca_cert, embedded)}.",
                 ) from e
             if embedded and _connect_failed(e):
                 raise Unreachable(

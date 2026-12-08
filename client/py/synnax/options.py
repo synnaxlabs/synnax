@@ -81,12 +81,16 @@ def _warn_secure() -> None:
     warn_deprecated(_SECURE_DEPRECATED_MSG)
 
 
-def without_secure(source: Mapping[str, Any]) -> Mapping[str, Any]:
+def without_secure(
+    source: Mapping[str, Any], *, warn_always: bool = False
+) -> Mapping[str, Any]:
     """Returns the options that one source sets, with the deprecated secure replaced by
     insecure. Warns with a DeprecationWarning when source sets secure without insecure.
-    When source sets both, they must agree, so that clients older and newer than Synnax
-    0.63 read the same choice.
+    A stored record may set both, with no warning, so that clients older and newer than
+    Synnax 0.63 read the same choice. Both must agree.
 
+    :param warn_always: Whether to warn whenever the source sets secure, as for the
+        arguments of a caller.
     :raises ValidationError: If the source sets both, and secure is not the inverse of
         insecure.
     """
@@ -94,8 +98,8 @@ def without_secure(source: Mapping[str, Any]) -> Mapping[str, Any]:
         return source
     rest = {k: v for k, v in source.items() if k != "secure"}
     insecure = not source["secure"]
-    if "insecure" not in source:
+    if warn_always or "insecure" not in source:
         warn_deprecated(_SECURE_DEPRECATED_MSG)
-    elif source["insecure"] != insecure:
+    if source.get("insecure", insecure) != insecure:
         raise ValidationError(_TLS_FLAGS_DISAGREE_MSG)
     return {**rest, "insecure": insecure}

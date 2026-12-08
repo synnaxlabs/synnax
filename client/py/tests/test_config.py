@@ -994,8 +994,9 @@ class TestLoadOptions:
         )
         assert (opts.insecure, opts.ca_cert) == expected
 
+    @pytest.mark.parametrize("name", ["SYNNAX_CLIENT_CA_CERT", "SYNNAX_CA_CERT"])
     def test_arguments_skip_the_env_tls_check(
-        self, clusters: Clusters, desktop_file: Path
+        self, clusters: Clusters, desktop_file: Path, name: str
     ) -> None:
         """Should not check the TLS variables when the arguments set TLS."""
         with warnings.catch_warnings():
@@ -1005,7 +1006,7 @@ class TestLoadOptions:
                 api_key="k",
                 insecure=False,
                 ca_cert="/a",
-                env={"SYNNAX_SECURE": "false", "SYNNAX_CA_CERT": "/b"},
+                env={"SYNNAX_SECURE": "false", name: "/b"},
                 clusters=clusters,
                 desktop_file=desktop_file,
             )

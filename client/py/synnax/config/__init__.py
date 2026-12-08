@@ -304,25 +304,31 @@ def _load_env(
                 f"{variable} must be a port from 1 to 65535, not {raw_port!r}"
             )
         opts["port"] = port
-    tls_fix = ""
     if (insecure := _env_bool(env, "SYNNAX_CLIENT_INSECURE")) is not None:
         opts["insecure"] = insecure
-        tls_fix = "leave SYNNAX_CLIENT_INSECURE out or set it to false"
     # The Core reads SYNNAX_ variables as its own flags, so in a shared shell the old
     # name can hold a value meant for the Core.
     elif (secure := _env_bool(env, "SYNNAX_SECURE")) is not None:
         opts["secure"] = secure
-        insecure = not secure
-        tls_fix = "leave SYNNAX_SECURE out or set it to true"
     variable, ca_cert = values["SYNNAX_CLIENT_CA_CERT"]
     if not ca_cert:
         return opts, None, deprecated
     if variable == "SYNNAX_CA_CERT":
         return opts, os.path.expanduser(ca_cert), deprecated
-    if insecure:
-        raise ValidationError(f"SYNNAX_CLIENT_CA_CERT requires TLS; {tls_fix}")
     opts["ca_cert"] = os.path.expanduser(ca_cert)
     return opts, None, deprecated
+
+
+def _check_env_tls(opts: PartialOptions) -> None:
+    if "ca_cert" not in opts:
+        return
+    if opts.get("insecure"):
+        fix = "leave SYNNAX_CLIENT_INSECURE out or set it to false"
+    elif opts.get("secure") is False:
+        fix = "leave SYNNAX_SECURE out or set it to true"
+    else:
+        return
+    raise ValidationError(f"SYNNAX_CLIENT_CA_CERT requires TLS; {fix}")
 
 
 def _use_old_ca(insecure: bool) -> bool:
@@ -350,6 +356,7 @@ def load_env_options(env: Mapping[str, str]) -> PartialOptions:
         the variable.
     """
     opts, old_ca, deprecated = _load_env(env)
+    _check_env_tls(opts)
     for msg in deprecated.values():
         warn_deprecated(msg)
     insecure = opts.get("insecure", not opts.get("secure", True))
@@ -449,20 +456,24 @@ def load_options(
             raise ValidationError(_CA_NEEDS_TLS_MSG.format("insecure", "False"))
         if secure is False:
             raise ValidationError(_CA_NEEDS_TLS_MSG.format("secure", "True"))
+    args = without_secure(given, warn_always=True)
     from_env, old_ca, deprecated = _load_env(env or {})
     # The TLS group comes whole from the arguments when they set any of it, so the
-    # variables of the group go unused and give no deprecation warning.
-    if any(k in given for k in _TLS_ARGS):
+    # variables of the group go unused, give no deprecation warning, and are not
+    # checked.
+    if "insecure" in args or "ca_cert" in args:
         from_env.pop("insecure", None)
         from_env.pop("secure", None)
         from_env.pop("ca_cert", None)
         old_ca = None
+    else:
+        _check_env_tls(from_env)
     for field, msg in deprecated.items():
         group = _CREDENTIALS if field in _CREDENTIALS else (field,)
-        if not any(k in given for k in group):
+        if not any(k in args for k in group):
             warn_deprecated(msg)
-    sources: list[Mapping[str, Any]] = [given, from_env]
-    if "host" not in given and "host" not in from_env:
+    sources: list[Mapping[str, Any]] = [args, from_env]
+    if "host" not in args and "host" not in from_env:
         if clusters is None:
             clusters = default_clusters()
         cluster = clusters.get()
@@ -489,7 +500,6 @@ def load_options(
 # source's key, and a CA certificate never outlives the TLS choice of its source.
 _CREDENTIALS = ("api_key", "username", "password")
 _GROUPS = (_CREDENTIALS, ("insecure", "ca_cert"))
-_TLS_ARGS = ("insecure", "secure", "ca_cert")
 
 
 def _merge(sources: list[Mapping[str, Any]]) -> dict[str, Any]:
