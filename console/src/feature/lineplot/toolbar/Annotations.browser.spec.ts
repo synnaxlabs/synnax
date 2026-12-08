@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color } from "@synnaxlabs/client";
+import { color, lineplot } from "@synnaxlabs/client";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -148,6 +148,22 @@ describe("lineplot/toolbar/Annotations", () => {
     await createRule();
     fireEvent.contextMenu(screen.getByText("Rule 1"));
     expect(await screen.findByText("Reload Console")).toBeTruthy();
+  });
+
+  it("should show the rules of a plot when no rule is selected", async () => {
+    const rule = lineplot.ruleZ.parse({
+      key: "r1",
+      label: "Stored rule",
+      axis: "y1",
+      position: 0,
+    });
+    await renderLinePlot(Toolbar, {
+      linePlot: { name: uniqueName("plot"), rules: [rule] },
+      preloadedState: (key) => createPreloadedState(key),
+    });
+    fireEvent.click(await screen.findByText("Rules"));
+    expect(await screen.findByDisplayValue("Stored rule")).toBeDefined();
+    expect(screen.queryByText("No annotations")).toBeNull();
   });
 
   it("removes rules through the list context menu", async () => {
