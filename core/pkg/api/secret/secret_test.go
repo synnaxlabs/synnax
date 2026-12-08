@@ -182,7 +182,7 @@ var _ = Describe("Service", func() {
 				file, ok := retrieveSecret(ctx, res.Secrets[0].Base().Key).
 					Variant.(secret.FileSecret)
 				Expect(ok).To(BeTrue())
-				Expect(file.FileName).To(Equal("k.pem"))
+				Expect(file.Filename).To(Equal("k.pem"))
 			},
 		)
 		It("Should create stored and file secrets and never return a value",
@@ -597,10 +597,10 @@ var _ = Describe("Service", func() {
 		createFileCertificate := func(ctx SpecContext, r rack.Key) certificate.Key {
 			GinkgoHelper()
 			c := certificate.Certificate{Variant: certificate.FileCertificate{
-				Base:            certificate.Base{Name: "Client"},
-				CertificatePath: "/pki/client.pem",
-				PrivateKeyFile:  new("client.key"),
-				Rack:            r,
+				Base:           certificate.Base{Name: "Client"},
+				Path:           "/pki/client.pem",
+				PrivateKeyFile: new("client.key"),
+				Rack:           r,
 			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Certificate.NewWriter(tx).Create(ctx, &c, nil)

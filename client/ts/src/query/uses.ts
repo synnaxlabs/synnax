@@ -236,11 +236,15 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
   }
 
   /**
-   * @returns whether the query asks for uses of the record that the client does not
-   * hold, so that only a fetch can answer it.
+   * @param matched - Whether the filter of the query matches the record.
+   * @returns matched, or null when the record matches and the query asks for uses of it
+   * that the client does not hold, so that only a fetch can answer it.
    */
-  lacks(record: R, query: Q): boolean {
-    return query.includeUses === true && this.store.get(record.key) == null;
+  match(record: R, query: Q, matched: boolean): boolean | null {
+    if (!matched) return false;
+    return query.includeUses === true && this.store.get(record.key) == null
+      ? null
+      : true;
   }
 
   /**

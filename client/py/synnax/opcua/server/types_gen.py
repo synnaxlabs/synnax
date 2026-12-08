@@ -132,7 +132,7 @@ Auth = Annotated[
 ]
 
 
-class FirstUseServerTrust(BaseModel):
+class FirstUseTrust(BaseModel):
     """Trusts the first certificate that the server presents, which the scanner then
     pins.
     """
@@ -140,22 +140,22 @@ class FirstUseServerTrust(BaseModel):
     type: Literal["first_use"] = "first_use"
 
 
-class PinnedServerTrust(BaseModel):
+class PinnedTrust(BaseModel):
     """Trusts one stored server certificate."""
 
     type: Literal["pinned"] = "pinned"
     certificate: Annotated[certificate_.Key, AfterValidator(validate.non_nil_uuid)]
 
 
-class ValidationDisabledServerTrust(BaseModel):
+class ValidationDisabledTrust(BaseModel):
     """Accepts any server certificate."""
 
     type: Literal["validation_disabled"] = "validation_disabled"
 
 
 # Is which server certificates the Driver trusts.
-ServerTrust = Annotated[
-    FirstUseServerTrust | PinnedServerTrust | ValidationDisabledServerTrust,
+Trust = Annotated[
+    FirstUseTrust | PinnedTrust | ValidationDisabledTrust,
     Field(discriminator="type"),
 ]
 
@@ -257,9 +257,7 @@ class SecuredChannel(BaseModel):
 
     policy: SecurityPolicy
     client_certificate: certificate_.Key | None = None
-    server_trust: ServerTrust = Field(
-        default_factory=lambda: FirstUseServerTrust(type="first_use")
-    )
+    server_trust: Trust = Field(default_factory=lambda: FirstUseTrust(type="first_use"))
 
 
 Status: TypeAlias = status_.Status[StatusDetails]

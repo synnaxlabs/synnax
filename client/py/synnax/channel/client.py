@@ -182,6 +182,7 @@ class Channel(Payload):
         if self._client is None:
             raise ValidationError("Cannot rename a channel that has not been created.")
         self._client.rename(self.key, name)
+        self.name = name
 
     @property
     def resource_id(self) -> ID:
@@ -214,7 +215,7 @@ class Channel(Payload):
             index=self.index,
             is_index=self.is_index,
             virtual=self.virtual,
-            built_in=self.built_in,
+            builtin=self.builtin,
             expression=self.expression,
             operations=self.operations,
             concurrency=self.concurrency,
@@ -381,7 +382,7 @@ class Client:
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
         is_index: filter.BoolInput = ...,
-        built_in: filter.BoolInput = ...,
+        builtin: filter.BoolInput = ...,
         virtual: bool = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
@@ -409,7 +410,7 @@ class Client:
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
         is_index: filter.BoolInput = ...,
-        built_in: filter.BoolInput = ...,
+        builtin: filter.BoolInput = ...,
         virtual: bool = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
@@ -434,7 +435,7 @@ class Client:
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
         is_index: filter.BoolInput = ...,
-        built_in: filter.BoolInput = ...,
+        builtin: filter.BoolInput = ...,
         virtual: bool = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
@@ -464,7 +465,7 @@ class Client:
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
         is_index: filter.BoolInput = ...,
-        built_in: filter.BoolInput = ...,
+        builtin: filter.BoolInput = ...,
         virtual: bool = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
@@ -497,7 +498,7 @@ class Client:
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
         is_index: filter.BoolInput = ...,
-        built_in: filter.BoolInput = ...,
+        builtin: filter.BoolInput = ...,
         virtual: bool = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
@@ -555,7 +556,7 @@ class Client:
         :param leaseholder: Keeps channels whose leaseholder is this node.
         :param data_type: Keeps channels with this data type.
         :param is_index: Keeps only index or only non-index channels.
-        :param built_in: Keeps only built-in or only other channels.
+        :param builtin: Keeps only built-in or only other channels.
         :param virtual: Keeps only virtual channels that are not calculated, or only
             the other channels.
         :param path: Keeps channels at this full path: the names of the channel's
@@ -710,10 +711,12 @@ class Client:
         sugared: list[Channel] = []
         for c in channels:
             ch = Channel(
-                **c.model_dump(exclude={"built_in"}), _frame_client=self._frame_client
+                **c.model_dump(exclude={"builtin"}),
+                _frame_client=self._frame_client,
+                _client=self,
             )
-            # Only the Core sets built_in, so the Channel constructor leaves it out.
-            ch.built_in = c.built_in
+            # Only the Core sets builtin, so the Channel constructor leaves it out.
+            ch.builtin = c.builtin
             sugared.append(ch)
         return sugared
 

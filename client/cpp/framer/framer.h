@@ -202,7 +202,12 @@ public:
     /// @brief updates the codec to use the given channels. An empty list leaves the
     /// codec unchanged. If the channels do not exist, the codec will return a
     /// query::NOT_FOUND error.
-    x::errors::Error update(const std::vector<channel::Key> &keys);
+    /// @param canceler ends the channel retrieve from another thread, which then
+    /// returns x::errors::CANCELLED. Null means the update cannot be cancelled.
+    x::errors::Error update(
+        const std::vector<channel::Key> &keys,
+        const std::shared_ptr<freighter::Canceler> &canceler = nullptr
+    );
 
     /// @brief Encodes a frame into a byte array
     /// @param frame The frame to encode
@@ -538,8 +543,13 @@ public:
     /// if the writer could not be opened. In the case where ok() is false, the
     /// writer will be in an invalid state and does not need to be closed. If ok()
     /// is true, The writer must be closed after use to avoid leaking resources.
-    [[nodiscard]] std::pair<Writer, x::errors::Error>
-    open_writer(const WriterConfig &cfg) const;
+    /// @param canceler ends the open, and the writer after it, from another thread.
+    /// A cancelled open returns x::errors::CANCELLED. Null means the writer cannot be
+    /// cancelled.
+    [[nodiscard]] std::pair<Writer, x::errors::Error> open_writer(
+        const WriterConfig &cfg,
+        const std::shared_ptr<freighter::Canceler> &canceler = nullptr
+    ) const;
 
     /// @brief opens a new frame streamer using the given configuration. For
     /// information on configuration parameters, see StreamerConfig.
@@ -548,8 +558,13 @@ public:
     /// the streamer will be in an invalid state and does not need to be closed. If
     /// ok() is true, the streamer must be closed after use to avoid leaking
     /// resources.
-    [[nodiscard]] std::pair<Streamer, x::errors::Error>
-    open_streamer(const StreamerConfig &config) const;
+    /// @param canceler ends the open, and the streamer after it, from another thread.
+    /// A cancelled open returns x::errors::CANCELLED. Null means the streamer cannot
+    /// be cancelled.
+    [[nodiscard]] std::pair<Streamer, x::errors::Error> open_streamer(
+        const StreamerConfig &config,
+        const std::shared_ptr<freighter::Canceler> &canceler = nullptr
+    ) const;
 
 private:
     /// @brief Freighter transport implementation for opening streamers to the

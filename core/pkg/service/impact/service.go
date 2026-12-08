@@ -41,10 +41,10 @@ type Deleter struct {
 		removed []resource.ID,
 		effects gorp.DeleteEffects,
 	) error
-	// Stop stops what removed runs before it is deleted, such as a running task, and
-	// waits for it. Service.Stop calls it outside any transaction or snapshot. Nil
-	// stops nothing.
-	Stop func(ctx context.Context, removed []resource.ID) error
+	// Stop stops what records run before the change deletes or rewrites them, such as a
+	// running task, and waits for it. Service.Stop calls it outside any transaction or
+	// snapshot. Nil stops nothing.
+	Stop func(ctx context.Context, records []resource.ID) error
 	// Entries returns the records beyond the holders of removed that the delete
 	// touches, with the effects that Plan returned for removed, such as the tombstones
 	// that a channel delete replaces. Its entries offer no choice. hidden holds the
@@ -69,6 +69,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Deleters map[resource.Type]Deleter
+	// Drops are the types of records whose restrict entries may take drop: the delete
+	// keeps such a record and removes the part of it that holds each deleted record.
+	//
+	// [OPTIONAL]
+	Drops set.Set[resource.Type]
 	// RecordOf returns the record that the holder of a reference stands for.
 	//
 	// [REQUIRED]
@@ -81,6 +86,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Deleters = override.Nil(c.Deleters, other.Deleters)
 	c.RecordOf = override.Nil(c.RecordOf, other.RecordOf)
+	c.Drops = override.Nil(c.Drops, other.Drops)
 	return c
 }
 
@@ -210,7 +216,6 @@ func isChoice(e Effect) bool {
 	return false
 }
 
-// sees reports whether the caller may see r.
 func (p Picks) sees(r resource.ID) bool { return p.visible == nil || p.visible(r) }
 
 // Of returns the pick for e, or its default, or nothing when e allows no pick. A pick
@@ -282,8 +287,18 @@ func (s *Service) Apply(
 	if r.cancel != nil {
 		return Plan{}, *r.cancel
 	}
+	dropped := set.New(r.drops...)
+	drop := func(holder gorp.Target) bool {
+		return dropped.Contains(s.cfg.RecordOf(holder))
+	}
 	for _, b := range r.last.batches {
-		if err = b.deleter.Delete(ctx, tx, b.removed, b.effects); err != nil {
+		effects := b.effects
+		if len(dropped) > 0 {
+			if effects, err = effects.Drop(drop); err != nil {
+				return Plan{}, err
+			}
+		}
+		if err = b.deleter.Delete(ctx, tx, b.removed, effects); err != nil {
 			return Plan{}, err
 		}
 	}
@@ -294,9 +309,10 @@ func (s *Service) Apply(
 }
 
 // Stopping returns the records that the delete of records with the picks of opts
-// removes and whose Deleter has a Stop, as snap sees it and as Apply plans. It returns
-// none when the plan cancels the delete or opts.Token names another plan, since Apply
-// then deletes nothing. Picks fail as they fail Plan. Stopping writes nothing.
+// removes or drops from and whose Deleter has a Stop, as snap sees it and as Apply
+// plans. It returns none when the plan cancels the delete or opts.Token names another
+// plan, since Apply then deletes nothing. Picks fail as they fail Plan. Stopping writes
+// nothing.
 func (s *Service) Stopping(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -322,6 +338,11 @@ func (s *Service) Stopping(
 	for _, b := range r.last.batches {
 		if b.deleter.Stop != nil {
 			stopping = append(stopping, b.removed...)
+		}
+	}
+	for _, rec := range r.drops {
+		if s.cfg.Deleters[rec.Type].Stop != nil {
+			stopping = append(stopping, rec)
 		}
 	}
 	return stopping, nil
@@ -374,6 +395,8 @@ type resolution struct {
 	last planned
 	// cancel is the error of the first entry that takes cancel, or nil.
 	cancel *gorp.RestrictError
+	// drops are the records of the entries that take drop, in entry order.
+	drops []resource.ID
 }
 
 // resolve plans the delete of records in snap with chosen, then plans again with each
@@ -396,10 +419,11 @@ func (s *Service) resolve(
 		if err != nil {
 			return resolution{}, err
 		}
-		picked, cancel, err := choose(p, chosen)
+		picked, drops, cancel, err := choose(p, chosen)
 		if err != nil {
 			return resolution{}, err
 		}
+		r.drops = drops
 		if r.cancel == nil {
 			r.cancel = cancel
 		}
@@ -444,17 +468,17 @@ func withEarlier(entries, earlier []Entry) []Entry {
 }
 
 // choose applies chosen to the entries of p. It returns the records that the picks
-// delete, and the error of the first entry that takes cancel, in the order that the
-// delete reaches the entries.
-func choose(p planned, chosen Picks) ([]resource.ID, *gorp.RestrictError, error) {
-	var (
-		records   []resource.ID
-		cancelled set.Set[resource.ID]
-	)
+// delete and drop from, and the error of the first entry that takes cancel, in the
+// order that the delete reaches the entries.
+func choose(
+	p planned,
+	chosen Picks,
+) (records, drops []resource.ID, cancel *gorp.RestrictError, err error) {
+	var cancelled set.Set[resource.ID]
 	for _, e := range p.Entries {
 		pick, err := chosen.Of(e)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		switch pick {
 		case EffectCancel:
@@ -464,18 +488,20 @@ func choose(p planned, chosen Picks) ([]resource.ID, *gorp.RestrictError, error)
 			cancelled.Add(e.Record)
 		case EffectDelete:
 			records = append(records, e.Record)
-		case EffectRestrict, EffectCascade, EffectDetach, EffectRename, EffectDrop,
-			EffectRetarget, EffectKeep, EffectUpdateText:
+		case EffectDrop:
+			drops = append(drops, e.Record)
+		case EffectRestrict, EffectCascade, EffectDetach, EffectRename, EffectRetarget,
+			EffectKeep, EffectUpdateText:
 			// No entry of a record delete offers these.
 		}
 	}
 	for _, r := range p.restricts {
 		if cancelled.Contains(r) {
 			restrict := p.cancels[r]
-			return records, &restrict, nil
+			return records, drops, &restrict, nil
 		}
 	}
-	return records, nil, nil
+	return records, drops, nil, nil
 }
 
 // count counts one hidden entry with effect e.

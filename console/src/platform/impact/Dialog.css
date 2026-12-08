@@ -97,6 +97,23 @@
     }
 }
 
+/*
+ * in a group with a selector, each check and selector takes the selector's width, so
+ * the controls start at one edge, and each box sits on that edge
+ */
+.console-impact__group.console--choices {
+    .console-impact__control {
+        flex-shrink: 0;
+        width: 25rem;
+    }
+
+    .console-impact__box {
+        margin-left: calc(
+            (var(--pluto-checkbox-size) - var(--pluto-checkbox-target-size)) / 2
+        );
+    }
+}
+
 /* the list's 1rem padding plus an entry's own, so the checks line up with the list's */
 .console-impact__all {
     padding-inline: 2.5rem;

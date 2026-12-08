@@ -781,7 +781,7 @@ func resolveForwardEffectiveDomainTR(
 	}
 }
 
-// resolveForwardEffectiveDomainTR returns the TimeRange and length of the underlying
+// resolveBackwardEffectiveDomainTR returns the TimeRange and length of the underlying
 // domain(s). The effective domain can be many continuous domains as long as they're
 // immediately continuous, i.e., the end of one domain is the start of the other.
 func resolveBackwardEffectiveDomainTR(

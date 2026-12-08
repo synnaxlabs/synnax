@@ -200,7 +200,7 @@ const AddDevice = ({ rack, exclude, onAdd }: AddDeviceProps): ReactElement => (
     onChange={onAdd}
     rack={rack}
     filter={(d) => d.identifier != null && !exclude.includes(d.key)}
-    emptyContent="No other NI devices on this rack"
+    emptyContent="No other NI devices on this Driver"
     className={CSS.BE("ni-ports", "add")}
     triggerProps={{
       placeholder: "Add device",

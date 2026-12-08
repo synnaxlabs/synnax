@@ -36,8 +36,8 @@ class TimeRange(BaseModel):
     end: TimeStamp
     """The ending TimeStamp of the TimeRange.
 
-    Note that this value is not guaranteed to be after or equal to the ending value. To
-    ensure that this is the case, call TimeRange.make_valid()
+    Note that this value is not guaranteed to be after or equal to the starting value.
+    To ensure that this is the case, call TimeRange.make_valid()
 
     In most cases, operations should treat end as exclusive.
     """

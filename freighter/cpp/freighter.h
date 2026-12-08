@@ -202,9 +202,9 @@ public:
     virtual ~Middleware() = default;
 };
 
-/// @brief A middleware implementation that simply passes the request to the next
-/// middleware in the chain. This is useful as a base class for middleware that only
-/// needs to modify the request or response.
+/// @brief A middleware implementation that passes the request to the next middleware
+/// in the chain. This is useful as a base class for middleware that only needs to
+/// modify the request or response.
 /// @implements Middleware
 class PassthroughMiddleware : public Middleware {
 public:
@@ -225,8 +225,8 @@ struct FinalizerReturn {
     RS response;
 };
 
-/// @brief A middleware implementation that simply returns the context and a nullptr
-/// error. This is useful as a finalizer for a middleware chain.
+/// @brief A middleware implementation that returns the context and a nullptr error.
+/// This is useful as a finalizer for a middleware chain.
 template<typename RQ, typename RS>
 class Finalizer {
 public:
@@ -410,6 +410,22 @@ public:
     /// @returns a pointer to an object implementing the Stream interface.
     virtual std::pair<std::unique_ptr<Stream<RQ, RS>>, x::errors::Error>
     stream(const std::string &target) = 0;
+
+    /// @brief opens a stream as stream does, and lets canceler end it at any point in
+    /// its life. A cancelled open returns x::errors::CANCELLED, and a cancelled stream
+    /// fails its receive with x::errors::CANCELLED. A transport that cannot end a
+    /// stream fails the open only when canceler cancelled before it.
+    /// @param canceler ends the stream from another thread. Null means the stream
+    /// cannot be cancelled.
+    virtual std::pair<std::unique_ptr<Stream<RQ, RS>>, x::errors::Error>
+    stream_cancellable(
+        const std::string &target,
+        const std::shared_ptr<Canceler> &canceler
+    ) {
+        if (canceler != nullptr && canceler->is_cancelled())
+            return {nullptr, x::errors::CANCELLED};
+        return this->stream(target);
+    }
 
     virtual ~StreamClient() = default;
 };

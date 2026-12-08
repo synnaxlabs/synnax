@@ -94,15 +94,22 @@ variable "ttl_days" {
   default     = 2
 }
 
-# The defaults fit a t3.large (2 vCPUs, 8 GiB). Twenty-five previews may take 6400 MiB,
-# which leaves about 1.4 GiB for Caddy, Docker, and the SSM agent. An idle Core uses
-# about 65 MiB and 1% of a vCPU, so the CPU limit is a ceiling for a starting Core. The
-# sample simulator stores about 16 MiB a day in memory. GOMEMLIMIT makes the Go GC hold
-# the heap under the container limit, so a Core keeps about 8 days of it.
+# The defaults fit a t3.large (2 vCPUs, 8 GiB). A memory limit is a cap, not a
+# reservation. Twenty previews may take 6400 MiB, or 12800 MiB with devices, so the caps
+# fit only while most previews stay idle. An idle Core uses about 45 MiB and 1% of a
+# vCPU, so the limits are a ceiling for a starting Core. A Core with devices also maps
+# its binary, about 205 MiB of page cache that previews of one image share, and its
+# Driver uses about 50 MiB outside the Go heap. One simulator container may take 384
+# MiB, and a deploy runs the sample or the seed container, one at a time, for up to 384
+# MiB. Each other simulator version that a preview uses takes 384 MiB more. The seeded
+# tasks add about 30 MiB to the heap while they run, and store nothing. The sample
+# simulator stores about 16 MiB a day in memory. GOMEMLIMIT makes the Go GC hold the
+# heap under 200 MiB, so a Core with devices keeps about 6 days of sample data, and one
+# without keeps about 8.
 variable "max_previews" {
   description = "Previews the host runs at once. At the cap, a new one evicts one."
   type        = number
-  default     = 25
+  default     = 20
 }
 
 variable "preview_cpus" {
@@ -112,9 +119,33 @@ variable "preview_cpus" {
 }
 
 variable "preview_memory" {
-  description = "Memory each preview Core may use, as docker run --memory takes it."
+  description = <<-EOT
+    Memory each preview Core without devices may use, as docker run --memory takes
+    it.
+  EOT
   type        = string
-  default     = "256m"
+  default     = "320m"
+}
+
+variable "preview_devices_memory" {
+  description = <<-EOT
+    Memory each preview Core with devices and its embedded Driver may use, as docker
+    run --memory takes it.
+  EOT
+  type        = string
+  default     = "640m"
+}
+
+variable "sim_cpus" {
+  description = "CPUs the shared device simulators may use."
+  type        = string
+  default     = "0.25"
+}
+
+variable "sim_memory" {
+  description = "Memory the shared device simulators may use."
+  type        = string
+  default     = "384m"
 }
 
 variable "preview_go_memory" {
@@ -286,11 +317,13 @@ resource "aws_instance" "host" {
   monitoring             = true
   iam_instance_profile   = aws_iam_instance_profile.host.name
   vpc_security_group_ids = [aws_security_group.preview.id]
-  user_data = templatefile("${path.module}/bootstrap.sh", {
+  # Raw user data has a 16 KB limit, and preview.sh alone is over it. cloud-init
+  # decompresses gzip user data.
+  user_data_base64 = base64gzip(templatefile("${path.module}/bootstrap.sh", {
     env       = local.host_env
     caddyfile = file("${path.module}/Caddyfile")
     preview   = file("${path.module}/preview.sh")
-  })
+  }))
   root_block_device {
     volume_size = 60
     volume_type = "gp3"
@@ -305,9 +338,10 @@ resource "aws_instance" "host" {
   # The first upgrade gets the certificate through the role.
   depends_on = [aws_iam_role_policy.host_dns]
   # User data only bootstraps a new host. install.sh brings a running host up to date,
-  # so a script or setting change never replaces the host under live previews.
+  # so a script or setting change never replaces the host under live previews. The
+  # user_data entry keeps the state's old raw user data from a diff.
   lifecycle {
-    ignore_changes = [ami, user_data]
+    ignore_changes = [ami, user_data, user_data_base64]
   }
 }
 
@@ -325,7 +359,10 @@ locals {
     PREVIEW_MAX=${var.max_previews}
     PREVIEW_CPUS=${var.preview_cpus}
     PREVIEW_MEMORY=${var.preview_memory}
+    PREVIEW_DEVICES_MEMORY=${var.preview_devices_memory}
     PREVIEW_GO_MEMORY=${var.preview_go_memory}
+    PREVIEW_SIM_CPUS=${var.sim_cpus}
+    PREVIEW_SIM_MEMORY=${var.sim_memory}
     PREVIEW_LOGS=/var/log/caddy
   EOT
 }
@@ -413,6 +450,7 @@ resource "aws_ssm_document" "preview" {
         allowedPattern = join("", [
           "^/usr/local/bin/preview (",
           "up [0-9]+ ${local.image} ${local.image}-sample (human|none) [0-9]+",
+          "( ${local.image}-devices)?",
           "|mark [0-9]+ (human|none) [0-9]+",
           "|down [0-9]+",
           "|notices",

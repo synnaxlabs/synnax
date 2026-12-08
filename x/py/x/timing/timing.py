@@ -47,7 +47,9 @@ class _SystemClock:
         time.sleep(span / 1e9)
 
 
-_SYSTEM_CLOCK = _SystemClock()
+SYSTEM_CLOCK: Clock = _SystemClock()
+"""The host's monotonic performance counter, the default clock of sleep, poll, and
+Loop."""
 
 
 def _sleep_until(clock: Clock, deadline: int, *, precise: bool) -> None:
@@ -68,7 +70,7 @@ def sleep(
     dur: CrudeTimeSpan,
     *,
     precise: bool = False,
-    clock: Clock = _SYSTEM_CLOCK,
+    clock: Clock = SYSTEM_CLOCK,
 ) -> None:
     """Sleeps for the given duration.
 
@@ -136,7 +138,7 @@ class Loop:
         interval: CrudeTimeSpan,
         *,
         precise: bool = False,
-        clock: Clock = _SYSTEM_CLOCK,
+        clock: Clock = SYSTEM_CLOCK,
     ):
         """Creates a new Loop object with the given interval and precision.
 
@@ -203,7 +205,7 @@ def poll[T](
     *,
     timeout: CrudeTimeSpan,
     interval: CrudeTimeSpan = TimeSpan.SECOND,
-    clock: Clock = _SYSTEM_CLOCK,
+    clock: Clock = SYSTEM_CLOCK,
 ) -> T | None:
     """Repeatedly calls func until it returns a non-None value or the timeout expires.
 

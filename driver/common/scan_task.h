@@ -334,7 +334,6 @@ class ScanTask final : public task::Task, public pipeline::Base {
         this->status.details.running = running;
     }
 
-    /// @brief sets cmd to key.
     void set_cmd(std::string &cmd, const std::string &key) {
         std::lock_guard lock(this->status_mu);
         cmd = key;

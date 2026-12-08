@@ -58,7 +58,7 @@ interface DrawnProps
 
 const Drawn = ({
   spec,
-  builtIn,
+  builtin,
   missing,
   failed,
   invalid,
@@ -76,14 +76,14 @@ const Drawn = ({
   disabled,
 }: DrawnProps): ReactElement => {
   const [nodeColor] = Color.useValues([color]);
-  const paints = Custom.usePaints(spec, value, { nodeColor, builtIn });
+  const paints = Custom.usePaints(spec, value, { nodeColor, builtin });
   if (missing || failed || invalid)
     return <Warning cause={missing ? "missing" : failed ? "failed" : "invalid"} />;
-  const className = CSS.cls(CSS.B("symbol"), !builtIn && CSS.BM("symbol", "custom"));
+  const className = CSS.cls(CSS.B("symbol"), !builtin && CSS.BM("symbol", "custom"));
   const drawing = spec != null && (
     <Custom.Drawing
       spec={spec}
-      builtIn={builtIn}
+      builtin={builtin}
       orientation={orientation}
       mirrored={mirrored}
       scale={scale}

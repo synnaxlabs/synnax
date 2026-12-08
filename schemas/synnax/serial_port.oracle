@@ -14,6 +14,7 @@ import "schemas/x/patch"
 
 @cpp output "client/cpp/serial/port"
 @go output  "core/pkg/service/serial/port"
+@pb
 @py output  "client/py/synnax/serial/port"
 @ts output  "client/ts/src/serial/port"
 
@@ -124,6 +125,7 @@ Port struct {
         @doc value         "is a human-readable name for the port."
         @filter
         @go validate       pattern "[^[:space:]]" "Name must contain a character that is not a space"
+        @index sorted
         @patch
         @search
         @validate required

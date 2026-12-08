@@ -9,12 +9,11 @@
 
 import { query, schematic } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Access, Schematic as Base } from "@synnaxlabs/pluto";
+import { Access, Diagram, Schematic as Base, Viewport } from "@synnaxlabs/pluto";
 
 import { Selectable } from "@/feature/schematic/Selectable";
 import { Panel } from "@/platform/panel";
 import type { Selector } from "@/platform/selector";
-import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
 export * from "@/feature/schematic/commands";
@@ -60,8 +59,11 @@ const TAB = {
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Guard: Panel.createGuard({ useTombstone: Base.useTombstone }),
   gestures: ({ state, client, key }) =>
-    Vis.createDiagramGestures({
-      mode: Session.Schematic.selectViewport({ state, key }).mode,
+    Diagram.describeGestures({
+      gestures:
+        Viewport.DEFAULT_GESTURES[
+          Session.Schematic.selectViewport({ state, key }).mode
+        ],
       editable:
         Session.Schematic.selectEditable({ state, key }) &&
         Access.updateGranted({ client, id: schematic.resourceID(key) }),

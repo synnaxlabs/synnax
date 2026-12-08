@@ -28,7 +28,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/telem/data_type.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/time_span.h"
 
 #include "core/pkg/api/channel/pb/channel.pb.h"
 #include "core/pkg/service/channel/pb/channel.pb.h"
@@ -96,9 +96,8 @@ struct Where {
     ::x::filter::Field<::x::filter::Set<::x::telem::DataType>> data_type;
     /// @brief is_index selects by is_index.
     ::x::filter::Field<::x::filter::Bool> is_index;
-    /// @brief built_in matches the built-in channels, or every other channel when
-    /// false.
-    ::x::filter::Field<::x::filter::Bool> built_in;
+    /// @brief builtin matches the built-in channels, or every other channel when false.
+    ::x::filter::Field<::x::filter::Bool> builtin;
     /// @brief virtual_ matches virtual channels that are not calculated, or every other
     /// channel when false.
     std::optional<bool> virtual_;
@@ -227,9 +226,8 @@ struct Channel {
     /// @brief is_virtual is true if this channel does not store data in the database
     /// but can still be used for streaming purposes.
     bool is_virtual = false;
-    /// @brief built_in is true for a channel that a Core service makes for its own
-    /// work.
-    bool built_in = false;
+    /// @brief builtin is true for a channel that a Core service makes for its own work.
+    bool builtin = false;
     /// @brief expression is an Arc expression for calculated channels. If set, the
     /// channel is automatically configured as virtual.
     std::string expression = "";

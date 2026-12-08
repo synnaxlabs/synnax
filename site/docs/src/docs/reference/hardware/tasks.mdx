@@ -142,9 +142,9 @@ schematic valve can show the state channel, so it shows the value that the Drive
 not only the value that you clicked.
 
 The state channel holds the last value that the Driver sent. It is not a measurement of
-the output. If a LabJack write fails, the state channel keeps the old value. An NI
-analog write that is out of range is an exception: see
-[the outputs stop changing](/reference/hardware/ni/analog-write-task#the-outputs-stop-changing-after-a-command).
+the output. If a LabJack write or an out-of-range NI analog write fails, the state
+channel keeps the old value. See
+[an output does not change](/reference/hardware/ni/analog-write-task#an-output-does-not-change-after-a-command).
 The task writes the state channels at the **State update rate**, and also right after
 each command.
 
@@ -355,7 +355,7 @@ task. See [Where the Driver runs](/reference/hardware#where-the-driver-runs).
 task = client.tasks.retrieve(name="Tank sensors")
 tasks = client.tasks.retrieve(names=["Tank sensors", "Tank valves"])
 
-# List the tasks on the racks embedded in the Core.
+# List the tasks on the Drivers embedded in the Core.
 for t in client.tasks.list():
     print(t.name, t.type)
 
@@ -363,8 +363,8 @@ for t in client.tasks.list():
 client.tasks.delete(task.key)
 ```
 
-`list()` with no argument returns the tasks on the racks embedded in the Core. To list
-the tasks of another Driver, pass its rack key: `client.tasks.list(rack=key)`.
+`list()` with no argument returns the tasks on the Drivers embedded in the Core. To list
+the tasks of another Driver, pass its key: `client.tasks.list(rack=key)`.
 
   </Fragment>
   <Fragment slot="typescript">
@@ -385,7 +385,7 @@ await client.tasks.delete(task.key);
 ```
 
 The `where` filter with `internal: { eq: false }` returns the tasks on every Driver. To
-list the tasks of one Driver, add its rack key:
+list the tasks of one Driver, add its key:
 `where: { rack: { eq: key }, internal: { eq: false } }`.
 
   </Fragment>

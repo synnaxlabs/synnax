@@ -70,6 +70,8 @@ interface Memo {
   epoch: number;
   // When the clock moves the window across a grid edge.
   validUntil: bigint;
+  // The samples a waiting join held when the snapshot was built.
+  tail: Series[];
 }
 
 // The stream and join of a window that reaches past the commit point.
@@ -231,7 +233,7 @@ export class Points {
       return this.rebuild(now);
     const status = this.status();
     if (!this.grown && status === memo.snapshot.status) return memo.snapshot;
-    const time = this.time();
+    const time = this.time(memo.tail);
     // The rebuild cuts the stream's buffer at a static window's end.
     if (!this.dynamic && time?.after(this.home().end)) return this.rebuild(now);
     this.grown = false;
@@ -252,7 +254,7 @@ export class Points {
         status: this.status(),
         streaming: this.streaming,
       };
-      this.memo = { snapshot, epoch, validUntil: TimeStamp.MAX.valueOf() };
+      this.memo = { snapshot, epoch, validUntil: TimeStamp.MAX.valueOf(), tail: [] };
       return snapshot;
     }
     this.stream(this.index);
@@ -260,7 +262,7 @@ export class Points {
     this.cutoff(home);
     const view = this.view(home);
     // advance finds where tiles end from the raw samples, so they update first.
-    const fillingBlocks = this.refreshRaw(home, this.index);
+    const fillingBlocks = this.refreshRaw(home);
     const next = this.advance(view, home);
     const extremesKept = this.limit.extremesKept === true;
     const targets = this.targets(view, home, extremesKept);
@@ -282,6 +284,7 @@ export class Points {
       snapshot,
       epoch: this.props.store.epoch(this.key),
       validUntil: this.edgeAfter(now, home),
+      tail,
     };
     return snapshot;
   }
@@ -723,7 +726,7 @@ export class Points {
   // for their samples. While the window streams, the join fills the blocks from the
   // commit point on, and reads fill the rest. A block being filled shows the samples it
   // showed before, and so does a span the store dropped until its tiles land.
-  private refreshRaw(home: TimeRange, index: channel.Key): Set<number> {
+  private refreshRaw(home: TimeRange): Set<number> {
     if (this.parked != null) return new Set();
     const tr = this.rawRange(home);
     if (!tr.start.before(tr.end)) {
@@ -757,7 +760,7 @@ export class Points {
       this.readRaw(new TimeRange(unread[0].range.start, unread.at(-1)!.range.end));
     const fresh = blocks
       .filter((b) => !filling.has(b.tile))
-      .flatMap((b) => b.seriesIn(stored, store.findRaw(index, b.tile)));
+      .flatMap((b) => b.seriesIn(stored, (clock) => store.findRaw(clock, b.tile)));
     const standIns = this.raw.filter(
       (s) =>
         (filling.has(cacheBlock.rawTile(s.timeRange.start)) ||

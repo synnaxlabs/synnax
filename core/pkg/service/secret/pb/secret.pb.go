@@ -628,8 +628,8 @@ func (*SecretStoredPayload) Descriptor() ([]byte, []int) {
 
 type SecretFilePayload struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// file_name is the name of the file in the secrets folder of the rack.
-	FileName string `protobuf:"bytes,1,opt,name=file_name,json=fileName,proto3" json:"file_name,omitempty"`
+	// filename is the name of the file in the secrets folder of the rack.
+	Filename string `protobuf:"bytes,1,opt,name=filename,proto3" json:"filename,omitempty"`
 	// rack is the rack that reads the file.
 	Rack          uint32 `protobuf:"varint,2,opt,name=rack,proto3" json:"rack,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -666,9 +666,9 @@ func (*SecretFilePayload) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_secret_pb_secret_proto_rawDescGZIP(), []int{10}
 }
 
-func (x *SecretFilePayload) GetFileName() string {
+func (x *SecretFilePayload) GetFilename() string {
 	if x != nil {
-		return x.FileName
+		return x.Filename
 	}
 	return ""
 }
@@ -813,9 +813,9 @@ const file_core_pkg_service_secret_pb_secret_proto_rawDesc = "" +
 	"\x04_keyB\a\n" +
 	"\x05_nameB\t\n" +
 	"\a_source\"\x1b\n" +
-	"\x13SecretStoredPayloadJ\x04\b\x01\x10\x02\"D\n" +
-	"\x11SecretFilePayload\x12\x1b\n" +
-	"\tfile_name\x18\x01 \x01(\tR\bfileName\x12\x12\n" +
+	"\x13SecretStoredPayloadJ\x04\b\x01\x10\x02\"C\n" +
+	"\x11SecretFilePayload\x12\x1a\n" +
+	"\bfilename\x18\x01 \x01(\tR\bfilename\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\"\xbe\x01\n" +
 	"\x06Secret\x12+\n" +
 	"\x04base\x18\x01 \x01(\v2\x17.service.secret.pb.BaseR\x04base\x12@\n" +

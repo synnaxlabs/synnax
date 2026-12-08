@@ -170,9 +170,10 @@ export class Client extends query.Retriever<
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await uses.fetch(req),
-        // A secret whose uses the client does not hold fetches the query again.
+        // A matching secret whose uses the client does not hold fetches the query
+        // again.
         matches: (secret, req) =>
-          uses.lacks(secret, req) ? null : matches(LINES, secret, req.where),
+          uses.match(secret, req, matches(LINES, secret, req.where)),
         serverComputed: (req) => serverComputed(LINES, req.where),
         triggers: [uses.trigger],
       },
@@ -253,20 +254,13 @@ export class Client extends query.Retriever<
    * @throws {AccessDeniedError} if the caller cannot delete one of the secrets.
    */
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/secret/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/secret/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
   /**

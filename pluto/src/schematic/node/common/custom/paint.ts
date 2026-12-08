@@ -49,7 +49,7 @@ type Field = "stroke" | "fill";
 // Band is how a drawing in a theme shows its paint.
 interface Band {
   theme: theme.Theme;
-  builtIn: boolean;
+  builtin: boolean;
 }
 
 // banded says whether a drawing shows a paint type on a field in the symbol band of the
@@ -58,8 +58,8 @@ interface Band {
 const banded = (
   field: Field,
   type: schematic.symbol.Paint["type"],
-  builtIn: boolean,
-): boolean => field === "stroke" || (builtIn && (type === "entry" || type === "node"));
+  builtin: boolean,
+): boolean => field === "stroke" || (builtin && (type === "entry" || type === "node"));
 
 /**
  * @returns the value of the state after its match. A number state with no value, or a
@@ -130,7 +130,7 @@ const resolvePaint = (
   const c = baseColor(paint, states, ctx);
   if (c == null) return undefined;
   const show = (f: Field, type: schematic.symbol.Paint["type"]): color.Color =>
-    band != null && banded(f, type, band.builtIn) ? theme.legible(c, band.theme) : c;
+    band != null && banded(f, type, band.builtin) ? theme.legible(c, band.theme) : c;
   // Contrast reads on the entry color as a fill of the drawing shows it.
   if (paint.type === "contrast") return contrastColor(show("fill", "entry"));
   return show(field, paint.type);
@@ -269,9 +269,9 @@ export interface UsePaintsParams {
    */
   nodeColor?: color.Crude;
   /**
-   * builtIn marks a drawing that ships with Pluto. It bands its entry and node fills.
+   * builtin marks a drawing that ships with Pluto. It bands its entry and node fills.
    */
-  builtIn?: boolean;
+  builtin?: boolean;
 }
 
 /**
@@ -282,13 +282,13 @@ export interface UsePaintsParams {
 export const usePaints = (
   spec: schematic.symbol.Spec | undefined,
   value: StateValues,
-  { nodeColor, builtIn = false }: UsePaintsParams = {},
+  { nodeColor, builtin = false }: UsePaintsParams = {},
 ): Paint[] => {
   const ctx = usePaintContext(spec, nodeColor);
   const t = Theming.use();
   return useMemoDeepEqual(
     spec == null || ctx == null
       ? NO_PAINTS
-      : resolvePaints(spec, { ...ctx, value }, { theme: t, builtIn }),
+      : resolvePaints(spec, { ...ctx, value }, { theme: t, builtin }),
   );
 };

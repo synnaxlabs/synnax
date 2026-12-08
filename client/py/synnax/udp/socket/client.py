@@ -61,7 +61,8 @@ class Client:
     def create(self, sockets: list[Socket]) -> list[Socket]: ...
 
     def create(self, sockets: Socket | list[Socket]) -> Socket | list[Socket]:
-        """Creates sockets. The Core gives each new socket a pending status.
+        """Creates sockets. The Core gives each new socket a disabled status, since
+        nothing monitors a UDP socket.
 
         :param sockets: The sockets to create.
         :returns: The stored sockets, without their statuses.

@@ -363,7 +363,7 @@ export const tee = (
           config: Node.createConfig({
             variant: "symbol",
             spec: { type: "builtin", name: JUNCTION },
-            label: { label: Node.builtInLabel(JUNCTION) },
+            label: { label: Node.builtinLabel(JUNCTION) },
           }),
           ...(parent == null ? {} : { parent }),
         },
@@ -687,7 +687,7 @@ export const convert = ({
 
   // fromAt returns the path of a pipe from its end at a handle.
   const fromAt = (pipe: schematic.Edge, at: schematic.Handle): xy.XY[] => {
-    const path = paths.get(pipe.key) ?? [];
+    const path = paths.get(pipe.key)!;
     return holds(pipe.source, at) ? path : path.toReversed();
   };
 
@@ -764,7 +764,7 @@ export const convert = ({
   ): void => {
     let tap: Tap | null = null;
     for (const pipe of here) {
-      const points = paths.get(pipe.key) ?? [];
+      const points = paths.get(pipe.key)!;
       tap = away({ pipe, points, from: at, position: port.position, margin: stub });
       if (tap != null) break;
     }
@@ -816,7 +816,7 @@ export const convert = ({
       );
       const far = pipes.get(beyond)!;
       near = far.source.node === node ? far.source : far.target;
-      const points = paths.get(beyond) ?? [];
+      const points = paths.get(beyond)!;
       tap = away({ pipe: far, points, from: near, position: t.at, margin: stub });
     }
   };

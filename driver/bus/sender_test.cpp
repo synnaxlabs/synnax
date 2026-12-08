@@ -142,7 +142,8 @@ struct Config {
 
     [[nodiscard]] std::pair<Sender, x::errors::Error> create(
         const bool datagram = false,
-        transport::Clock now = std::chrono::steady_clock::now
+        transport::Clock now = std::chrono::steady_clock::now,
+        const Header &header = nullptr
     ) const {
         return Sender::create(
             {this->target},
@@ -150,7 +151,8 @@ struct Config {
             this->channels,
             this->enumerations,
             datagram,
-            std::move(now)
+            std::move(now),
+            header
         );
     }
 };
@@ -586,5 +588,54 @@ TEST(Sender, RefusesICDWhoseFramingFailsToCreate) {
 TEST(Sender, RefusesMessageThatWriterRefuses) {
     const Config cfg;
     assert_refuses(cfg, "message \"cmd\" has no fields");
+}
+
+/// @brief it should give the header the ICD and message of the target, and send each
+/// payload through the Encode of the header in place of the framing of the ICD.
+TEST(Sender, SendsThroughHeader) {
+    std::vector<std::string> named;
+    const Header header = [&named](
+                              const synnax::icd::ICD &ic,
+                              const synnax::icd::Message &msg
+                          ) -> std::pair<Encode, x::errors::Error> {
+        named.push_back(ic.name + "/" + msg.name);
+        return {
+            [](const std::span<const std::uint8_t> payload,
+               std::vector<std::uint8_t> &out) {
+                out.push_back('<');
+                out.insert(out.end(), payload.begin(), payload.end());
+                out.push_back('>');
+                return x::errors::NIL;
+            },
+            x::errors::NIL,
+        };
+    };
+    auto s = ASSERT_NIL_P(
+        setpoints().create(false, std::chrono::steady_clock::now, header)
+    );
+    ASSERT_EQ(named, (std::vector<std::string>{"valves/cmd"}));
+    Wire t;
+    ASSERT_NIL_P(s.write(open(t), frame(2, x::telem::Series(std::vector<double>{1}))));
+    ASSERT_EQ(t.writes, (Writes{"<1,5>"}));
+}
+
+/// @brief it should refuse a target whose header refuses its message, with the error
+/// of the header as it is.
+TEST(Sender, RefusesTargetThatHeaderRefuses) {
+    const Header header =
+        [](const synnax::icd::ICD &ic,
+           const synnax::icd::Message &msg) -> std::pair<Encode, x::errors::Error> {
+        return {
+            nullptr,
+            x::errors::Error(
+                driver::errors::CONFIGURATION_ERROR,
+                "message " + msg.name + " of ICD " + ic.name + " has no header"
+            ),
+        };
+    };
+    const auto
+        err = setpoints().create(false, std::chrono::steady_clock::now, header).second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    ASSERT_EQ(err.data(), "message cmd of ICD valves has no header");
 }
 }

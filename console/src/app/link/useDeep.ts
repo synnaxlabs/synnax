@@ -25,16 +25,14 @@ import { NI } from "@/feature/ni";
 import { Project } from "@/feature/project";
 import { Range } from "@/feature/range";
 import { Schematic } from "@/feature/schematic";
+import { Serial } from "@/feature/serial";
 import { Table } from "@/feature/table";
 import { Task } from "@/feature/task";
+import { TCP } from "@/feature/tcp";
 import { FLAGS } from "@/flags";
 import { Session } from "@/session";
 
-const useTypedEtherCATLinks = () => ({ ethercat_slave: EtherCAT.Slave.useLink() });
 const useNoLinks = () => ({});
-const useEtherCATLinks = FLAGS.typedEtherCATDevices
-  ? useTypedEtherCATLinks
-  : useNoLinks;
 const useTypedLabJackDeviceLinks = () => ({ labjack_device: LabJack.Device.useLink() });
 const useLabJackDeviceLinks = FLAGS.typedLabJackDevices
   ? useTypedLabJackDeviceLinks
@@ -43,6 +41,10 @@ const useTypedHTTPLinks = () => ({ http_server: HTTP.Server.useLink() });
 const useHTTPLinks = FLAGS.typedHTTPServers ? useTypedHTTPLinks : useNoLinks;
 const useTypedModbusLinks = () => ({ modbus_server: Modbus.Server.useLink() });
 const useModbusLinks = FLAGS.typedModbusServers ? useTypedModbusLinks : useNoLinks;
+const useTypedSerialLinks = () => ({ serial_port: Serial.Port.useLink() });
+const useSerialLinks = FLAGS.typedSerialPorts ? useTypedSerialLinks : useNoLinks;
+const useTypedTCPLinks = () => ({ tcp_server: TCP.Server.useLink() });
+const useTCPLinks = FLAGS.typedTCPServers ? useTypedTCPLinks : useNoLinks;
 
 const DEPS =
   Session.Runtime.ENGINE === "tauri"
@@ -56,7 +58,7 @@ const useLinks = (): void => {
       arc: Arc.useLink(),
       channel: Channel.useLink(),
       device: Device.useLink(),
-      ...useEtherCATLinks(),
+      ethercat_slave: EtherCAT.Slave.useLink(),
       ...useHTTPLinks(),
       icd: ICD.useLink(),
       ...useLabJackDeviceLinks(),
@@ -67,8 +69,10 @@ const useLinks = (): void => {
       project: Project.useLink(),
       range: Range.useLink(),
       schematic: Schematic.useLink(),
+      ...useSerialLinks(),
       table: Table.useLink(),
       task: Task.useLink(),
+      ...useTCPLinks(),
     },
     DEPS,
   );

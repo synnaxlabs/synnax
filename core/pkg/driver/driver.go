@@ -187,6 +187,7 @@ var (
 	// AllIntegrations are the integrations that the embedded Driver runs by default.
 	AllIntegrations = []string{
 		"arc",
+		"can",
 		"ethercat",
 		"file",
 		"http",
@@ -583,7 +584,7 @@ func (d *Driver) removeFiles(files []string) {
 	for _, f := range slices.Backward(files) {
 		if err := os.Remove(f); err != nil {
 			d.cfg.L.Error(
-				"failed to remove driver file",
+				"failed to remove Driver file",
 				zap.String("path", f),
 				zap.Error(err),
 			)

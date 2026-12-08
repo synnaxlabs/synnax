@@ -154,6 +154,7 @@ var _ = Describe("AllIntegrations", func() {
 	It("Should hold every integration that a Driver build can run", func() {
 		Expect(driver.AllIntegrations).To(ConsistOf(
 			"arc",
+			"can",
 			"ethercat",
 			"file",
 			"http",
@@ -273,6 +274,27 @@ var _ = Describe("Open", func() {
 					"embedded Driver did not start: startup failure",
 				))
 				Expect(d).To(BeNil())
+			},
+		)
+
+		It(
+			"Should log a temp file of a run that it cannot remove",
+			func(ctx SpecContext) {
+				Expect(os.Setenv("MOCK_REMOVE_CONFIG", "1")).To(Succeed())
+				defer func() { Expect(os.Unsetenv("MOCK_REMOVE_CONFIG")).To(Succeed()) }()
+				Expect(os.Setenv("MOCK_FAIL_START", "1")).To(Succeed())
+				defer func() { Expect(os.Unsetenv("MOCK_FAIL_START")).To(Succeed()) }()
+				logger, buffer := newTestLogger()
+				Expect(driver.Open(ctx, mockConfig(logger), driver.Config{
+					StartTimeout: 500 * time.Millisecond,
+					StopTimeout:  500 * time.Millisecond,
+				})).Error().To(MatchError(
+					"embedded Driver did not start: startup failure",
+				))
+				Eventually(buffer.String).Should(SatisfyAll(
+					ContainSubstring("failed to remove Driver file"),
+					ContainSubstring("config.json"),
+				))
 			},
 		)
 

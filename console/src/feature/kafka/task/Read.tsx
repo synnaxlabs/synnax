@@ -541,6 +541,7 @@ const Records: FC<RecordsProps> = ({
   const records = topics.flatMap((t) => t.records);
   const stored = device.properties.read;
   const { dataTypes, bindDisabled } = ICD.Stored.useDataTypes(stored);
+  const treeRef = useRef<HTMLDivElement>(null);
   const pathOf = (record: string) =>
     recordPath(topicOf(ctx.get(root.config.topics).value, record), record);
   const {
@@ -598,6 +599,7 @@ const Records: FC<RecordsProps> = ({
     onSelect,
     expanded,
     onExpand,
+    treeRef,
   });
 
   const addData = useAddDataModal();
@@ -703,6 +705,7 @@ const Records: FC<RecordsProps> = ({
     const [[, [{ key: shown }]]] = added;
     onSelect([shown]);
     onExpand((prev) => unique.unique([...prev, ...keys, shown]));
+    treeRef.current?.focus();
   };
 
   /** @returns the name of the topic of the selected item, or of the only topic. */
@@ -944,6 +947,7 @@ const Records: FC<RecordsProps> = ({
       list={
         <Task.Views.TreeList
           {...tree}
+          ref={treeRef}
           onSelect={handleSelect}
           menu={contextMenu}
           emptyMessage="No topics"
@@ -1067,17 +1071,6 @@ const Content = ({ device }: PlatformDevice.TaskFormContentProps<Device.Device>)
         onExpand={setExpanded}
         made={made}
       />
-      {topics.flatMap((topic) =>
-        topic.records.flatMap(({ key, messages }) =>
-          messages.map(({ message }, read) => (
-            <ICD.SuitRead
-              key={`${key}/${message}`}
-              path={recordPath(topic.key, key)}
-              read={read}
-            />
-          )),
-        ),
-      )}
     </Plans>
   );
   return <ICD.WithFormats icdKeys={records.map((r) => r.icd)}>{body}</ICD.WithFormats>;

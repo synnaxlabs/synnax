@@ -19,6 +19,7 @@ import sys
 from abc import abstractmethod
 from collections.abc import Callable
 from contextlib import AbstractContextManager, ExitStack
+from dataclasses import dataclass
 from typing import Protocol, TypeAlias
 
 from pydantic import ValidationError
@@ -167,6 +168,76 @@ def create_json_write(
         message=message.key,
         bindings=[
             sy.icd.ChannelWriteBinding(field=f.key, channel=ch) for f, ch in bindings
+        ],
+    )
+
+
+def create_sensor_bindings(
+    client: sy.Synnax, prefix: str, states: str
+) -> list[tuple[sy.icd.JSONField, int]]:
+    """Create the temperature, count, and running channels of a JSON sensor payload
+    on the index {prefix}_sensors_time. Return the /temperature, /count, and /state
+    fields bound to them, with /state read through the states named states."""
+    idx = create_index(client, f"{prefix}_sensors_time").key
+    f64, i64, u8 = sy.DataType.FLOAT64, sy.DataType.INT64, sy.DataType.UINT8
+    name = f"{prefix}_sensors"
+    return [
+        (
+            sy.icd.FloatJSONField(name="temperature", pointer="/temperature"),
+            create_channel(
+                client, name=f"{name}_temperature", data_type=f64, index=idx
+            ),
+        ),
+        (
+            sy.icd.IntegerJSONField(name="count", pointer="/count"),
+            create_channel(client, name=f"{name}_count", data_type=i64, index=idx),
+        ),
+        (
+            sy.icd.UnsignedJSONField(
+                name="state",
+                pointer="/state",
+                states=create_states(client, states, ["idle", "running"]),
+            ),
+            create_channel(client, name=f"{name}_running", data_type=u8, index=idx),
+        ),
+    ]
+
+
+@dataclass
+class ScalarAndTimed:
+    """The bindings of two JSON payloads: a bare float32 stamped on arrival, and a
+    float64 at /value that carries its own timestamp at /timestamp."""
+
+    scalar: list[tuple[sy.icd.JSONField, int]]
+    stamp: sy.icd.JSONField
+    timed: list[tuple[sy.icd.JSONField, int]]
+
+
+def create_scalar_and_timed(client: sy.Synnax, prefix: str) -> ScalarAndTimed:
+    """Create the channels of ScalarAndTimed, named {prefix}_scalar_* and
+    {prefix}_timed_*."""
+    scalar = create_channel(
+        client,
+        name=f"{prefix}_scalar_value",
+        data_type=sy.DataType.FLOAT32,
+        index=create_index(client, f"{prefix}_scalar_time").key,
+    )
+    timed_idx = create_index(client, f"{prefix}_timed_time").key
+    timed = create_channel(
+        client,
+        name=f"{prefix}_timed_value",
+        data_type=sy.DataType.FLOAT64,
+        index=timed_idx,
+    )
+    stamp = sy.icd.TimestampJSONField(
+        name="timestamp", pointer="/timestamp", time_format="unix_ns"
+    )
+    return ScalarAndTimed(
+        scalar=[(sy.icd.FloatJSONField(name="value", pointer=""), scalar)],
+        stamp=stamp,
+        timed=[
+            (stamp, timed_idx),
+            (sy.icd.FloatJSONField(name="value", pointer="/value"), timed),
         ],
     )
 
@@ -748,7 +819,8 @@ class TaskCase[TaskT: Task](TestCase):
 
     Provides setup/cleanup, channel key extraction, and generic assertions.
     Subclasses must set task_name, and device_name unless they override
-    retrieve_device.
+    retrieve_device. They implement create, or create_task when the task reads no
+    device.
     """
 
     task_name: str

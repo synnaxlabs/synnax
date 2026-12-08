@@ -54,6 +54,8 @@ class TestEtherCATMasterClient:
         assert got.interface == master.interface
         assert got.rack == rack.key
         assert got.status is not None
+        assert got.status.details is not None
+        assert got.status.details.master == master.key
 
     def test_retrieve_by_filter(self, client: sy.Synnax) -> None:
         """Should retrieve the masters that a filter field selects."""
@@ -107,6 +109,8 @@ class TestEtherCATSlaveClient:
         assert got.master == master.key
         assert got.product_code == 203304018
         assert got.status is not None
+        assert got.status.details is not None
+        assert got.status.details.slave == slave.key
 
     def test_retrieve_by_master(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should retrieve the slaves of one master."""
@@ -142,3 +146,21 @@ class TestEtherCATSlaveClient:
         with pytest.raises(sy.NotFoundError):
             client.ethercat.slaves.retrieve(slave.key)
         assert client.ethercat.masters.retrieve(master.key).key == master.key
+
+    def test_dispatch(self, client: sy.Synnax) -> None:
+        """Should apply the actions and keep the other fields."""
+        rack = client.racks.create(name="ethercat_slave_rack")
+        slave = _create_slave(client, _create_master(client, rack))
+        client.ethercat.slaves.dispatch(
+            slave.key,
+            [
+                ethercat.slave.set(ethercat.slave.SetPayload(path=["name"], value="R")),
+                ethercat.slave.set(
+                    ethercat.slave.SetPayload(path=["disabled"], value=True)
+                ),
+            ],
+        )
+        got = client.ethercat.slaves.retrieve(slave.key)
+        assert got.name == "R"
+        assert got.disabled
+        assert got.serial == slave.serial

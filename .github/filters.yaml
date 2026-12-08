@@ -511,6 +511,7 @@ ci_scripts:
 
 scripts:
   - *py
+  - .github/workflows/ci.yaml
   - client/py/**
   - scripts/**
 
@@ -571,10 +572,12 @@ core_image:
   - *core
   - *driver
   - *pluto
+  - .github/scripts/docker_source_tag.sh
   - .github/workflows/build.docker.yaml
 
 freighter_image:
   - *freighter_integration
   - *freighter_py
   - *freighter_ts
+  - .github/scripts/docker_source_tag.sh
   - .github/workflows/build.docker.yaml

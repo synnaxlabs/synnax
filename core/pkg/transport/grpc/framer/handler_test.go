@@ -372,6 +372,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 						b,
 						[]telem.Series{telem.NewSeriesV[int64](2)},
 					),
+					Applied: 1,
 				},
 			)
 			res := exchange(
@@ -411,7 +412,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 							b,
 							[]telem.Series{telem.NewSeriesV[int64](2)},
 						),
-						Applied: 1,
+						Applied: 2,
 					},
 				)
 				res := exchange(
@@ -434,6 +435,41 @@ var _ = Describe("gRPC Framer Transport", func() {
 			},
 			SpecTimeout(10*time.Second),
 		)
+
+		It("Should keep the keys at a keep-alive that carries no total", func(
+			ctx SpecContext,
+		) {
+			a := createVirtualChannel(ctx, telem.Int64T)
+			b := createVirtualChannel(ctx, telem.Int64T)
+			both := append(slices.Clone(a), b...)
+			ofB := func(v int64) framer.StreamerResponse {
+				return framer.StreamerResponse{
+					Frame:   frame.NewMulti(b, []telem.Series{telem.NewSeriesV(v)}),
+					Applied: 1,
+				}
+			}
+			serve(
+				transport.FrameStreamer,
+				2,
+				ofB(2),
+				framer.StreamerResponse{KeepAlive: true},
+				ofB(3),
+			)
+			res := exchange(
+				MustSucceed(client.Exec(ctx)),
+				3,
+				&grpcframer.StreamerRequest{Keys: a.Uint32()},
+				&grpcframer.StreamerRequest{Keys: both.Uint32()},
+			)
+			Expect(res[1].Buffer).To(BeEmpty())
+			dec := newClientCodec(ctx, a)
+			Expect(dec.Update(ctx, both)).To(Succeed())
+			first := MustSucceed(dec.Decode(res[0].Buffer))
+			Expect(channel.Keys(first.KeysSlice())).To(Equal(b))
+			third := MustSucceed(dec.Decode(res[2].Buffer))
+			Expect(channel.Keys(third.KeysSlice())).To(Equal(b))
+			Expect(third.SeriesAt(0)).To(MatchSeriesData(telem.NewSeriesV[int64](3)))
+		}, SpecTimeout(10*time.Second))
 
 		It("Should send a protobuf frame before a request names keys", func(
 			ctx SpecContext,

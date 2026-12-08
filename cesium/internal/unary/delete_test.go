@@ -1393,12 +1393,9 @@ var _ = Describe("Delete", func() {
 					},
 				)
 
-				// This test addresses a bug of the same origin as the previous one: it
-				// is important to realize that the start of the domain used to find the
-				// offset in delete is NOT necessarily the start of the domain in the
-				// index channel as well. Previously in the codebase we checked that the
-				// ensuing Stamp operation must be exact since we made that assumption,
-				// as a result, the codebase DPanic'ed when it did not need to.
+				// The start of the domain that delete uses to find the offset is not
+				// always the start of the index domain. So the Stamp that follows is
+				// not always exact, and delete must not DPanic when it is not.
 				It(
 					"Should work when the index approximation is not exact",
 					func(ctx SpecContext) {
@@ -1804,8 +1801,7 @@ func writeStandardData(ctx context.Context, indexDB, dataDB *unary.DB) {
 	)).To(Succeed())
 }
 
-// writeTenToNineteen writes the timestamps of seconds 10 through 19 to db, starting at
-// second 10.
+// writeTenToNineteen writes the timestamps of seconds 10 through 19 to db.
 func writeTenToNineteen(ctx context.Context, db *unary.DB) {
 	GinkgoHelper()
 	Expect(unary.Write(
