@@ -333,7 +333,8 @@ static void BM_EndToEnd(benchmark::State &state) {
         bus,
         states,
         synnax::framer::WriterConfig{.channels = keys, .subject = subject},
-        states->writer_id()
+        states->writer_id(),
+        nullptr
     );
 
     auto sub = bus->subscribe(keys);
