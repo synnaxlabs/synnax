@@ -691,9 +691,7 @@ func (e *edgeSession) Write(ctx context.Context, fr framer.Frame) error {
 			}
 		}
 	}
-	if unfit != nil {
-		unfit = errors.Mark(unfit, driver.ErrTemporary)
-	}
+	unfit = errors.Mark(unfit, driver.ErrTemporary)
 	if len(metrics) == 0 {
 		return unfit
 	}

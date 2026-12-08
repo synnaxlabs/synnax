@@ -216,8 +216,8 @@ var _ = Describe("Value", func() {
 				sparkplug.DateTimeValue(telem.SecondTS),
 			),
 		)
-		DescribeTable("Should return a validation error for a data type that matches "+
-			"no tag",
+		DescribeTable(
+			"Should return a validation error for a data type that matches no tag",
 			func(dt telem.DataType) {
 				Expect(sparkplug.ValueAt(telem.Series{DataType: dt}, 0)).Error().To(
 					SatisfyAll(

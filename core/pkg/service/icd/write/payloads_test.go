@@ -295,8 +295,8 @@ var _ = Describe("Payloads", func() {
 			"",
 		),
 		Entry(
-			"Should skip a command that the channel's data type cannot hold and send the "+
-				"rest of its series",
+			"Should skip a command that the channel's data type cannot hold and send "+
+				"the rest of its series",
 			telem.Uint8T,
 			icd.UnsignedJSONField{},
 			telem.NewSeriesV(300.0, 2.0),
@@ -311,7 +311,15 @@ var _ = Describe("Payloads", func() {
 			telem.NewSeriesV(2.7, 2.0),
 			[]string{`{"x":2}`},
 			"channel x_cmd: value 2.7 of a float64 series is not a whole number, so "+
-				"int32 cannot hold it: validation error",
+				"int32 cannot hold it",
+		),
+		Entry(
+			"Should skip a NaN on an integer channel as out of range",
+			telem.Int32T,
+			icd.IntegerJSONField{},
+			telem.NewSeriesV(math.NaN(), 2.0),
+			[]string{`{"x":2}`},
+			"channel x_cmd: value NaN of a float64 series is out of range of int32",
 		),
 		Entry(
 			"Should skip each command of a series that does not convert",

@@ -31,8 +31,8 @@ import (
 // Payloads builds the payloads of one ICD message from the commands of its channel
 // bindings. Payload i of a frame holds command i of each bound channel, and the last
 // command of a channel with fewer. A field with no command since the last Reset sends
-// its default. Payloads builds nothing until each field that needs a command has one.
-// A command that its field cannot hold is dropped, and the field keeps its last good
+// its default. Payloads builds nothing until each field that needs a command has one. A
+// command that its field cannot hold is dropped, and the field keeps its last good
 // command. A command of another data type than its channel's converts to that type, and
 // is dropped when the conversion would change its value. Payload i goes out only when
 // one of its commands is good. Payloads is not safe for concurrent use.
@@ -240,9 +240,9 @@ func convert(s telem.Series, dt telem.DataType) (telem.Series, error) {
 	return telem.Convert(s, dt)
 }
 
-// checkWhole returns an error that wraps validate.ErrValidation for the first float
-// sample of s with a fraction when dt holds integers, since telem.Convert would
-// truncate it. A NaN passes: telem.Convert refuses it.
+// checkWhole returns a validation error for the first float sample of s with a fraction
+// when dt holds integers, since telem.Convert would truncate it. A NaN passes:
+// telem.Convert refuses it.
 func checkWhole(s telem.Series, dt telem.DataType) error {
 	if !integral(dt) || (s.DataType != telem.Float64T && s.DataType != telem.Float32T) {
 		return nil
@@ -254,8 +254,7 @@ func checkWhole(s telem.Series, dt telem.DataType) error {
 			return err
 		}
 		if !math.IsNaN(f) && f != math.Trunc(f) {
-			return errors.Wrapf(
-				validate.ErrValidation,
+			return validate.Errorf(
 				"value %s of a %s series is not a whole number, so %s cannot hold it",
 				strconv.FormatFloat(f, 'g', -1, bits),
 				s.DataType,
