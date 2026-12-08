@@ -572,8 +572,7 @@ class Forwarder {
     }
 
     void run() {
-        const auto name = "fwd:" + this->config.subject.name;
-        x::thread::set_name(name.substr(0, x::thread::MAX_NAME_LEN - 1).c_str());
+        x::thread::set_name("fwd:" + this->config.subject.name);
         x::defer::defer settle([this] {
             this->settle();
             this->report_closed();
