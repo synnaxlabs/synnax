@@ -72,7 +72,7 @@ runs:
         MSI="${NAME}_${APP_VERSION}_x64_en-US.msi"
         for FILE in "$MAC" "$NSIS" "$MSI"; do
           gh release download "$TAG" --pattern "$FILE" --pattern "$FILE.sig"
-          "$RUNNER_TEMP/sign" sign -kid 1 -version "$APP_VERSION" "$FILE" \
+          "$RUNNER_TEMP/sign" -kid 1 -version "$APP_VERSION" "$FILE" \
             > "$FILE.mldsa"
         done
         LINUX_ENTRIES=$(jq -n --arg url "$BASE/$MAC" '{

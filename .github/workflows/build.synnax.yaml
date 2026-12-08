@@ -1131,7 +1131,7 @@ jobs:
             exit 1
           fi
           for FILE in files/*; do
-            "$RUNNER_TEMP/sign" sign -kid 1 -version "$VERSION" "$FILE" \
+            "$RUNNER_TEMP/sign" -kid 1 -version "$VERSION" "$FILE" \
               > "$FILE.mldsa"
           done
 
