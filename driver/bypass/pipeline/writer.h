@@ -11,6 +11,7 @@
 
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -24,6 +25,45 @@
 #include "driver/spool/spool.h"
 
 namespace driver::bypass::pipeline {
+/// @brief keeps the channels of a frame that a subject may write. Once frozen, it keeps
+/// the channels that the subject held at the freeze. Safe for concurrent use.
+class SubjectFilter {
+    std::shared_ptr<control::States> states;
+    x::control::Subject subject;
+    mutable std::mutex mu;
+    std::shared_ptr<const std::unordered_set<synnax::channel::Key>> frozen;
+
+public:
+    SubjectFilter(std::shared_ptr<control::States> states, x::control::Subject subject):
+        states(std::move(states)), subject(std::move(subject)) {}
+
+    [[nodiscard]] x::telem::Frame operator()(const x::telem::Frame &fr) const {
+        std::shared_ptr<const std::unordered_set<synnax::channel::Key>> held;
+        {
+            std::lock_guard lock(this->mu);
+            held = this->frozen;
+        }
+        if (held == nullptr) return this->states->filter(fr, this->subject);
+        x::telem::Frame out;
+        out.reserve(fr.size());
+        for (auto [key, series]: fr)
+            if (held->contains(key)) out.emplace(key, series.shallow_copy());
+        return out;
+    }
+
+    /// @brief keeps the channels of keys that the subject holds now for every later
+    /// call.
+    void freeze(const std::vector<synnax::channel::Key> &keys) {
+        const auto held = this->states->writable(this->subject, keys);
+        auto set = std::make_shared<const std::unordered_set<synnax::channel::Key>>(
+            held.begin(),
+            held.end()
+        );
+        std::lock_guard lock(this->mu);
+        this->frozen = std::move(set);
+    }
+};
+
 /// @brief a pipeline Writer that publishes frames to the local bus, then hands them to
 /// a Forwarder that delivers them to the Core in the background. It keeps a gate in
 /// control::States, so its authority changes and its close hand channels between local
@@ -35,6 +75,8 @@ class Writer final : public ::driver::pipeline::Writer {
     synnax::framer::WriterConfig cfg;
     /// @brief the id of this writer in states.
     std::uint64_t id;
+    /// @brief the spool filter of the forwarder, or null without a spool.
+    std::shared_ptr<SubjectFilter> filter;
     /// @brief publishes to the bus. It owns the bus, since a held frame publishes after
     /// write returns.
     control::Publish publish;
@@ -45,13 +87,15 @@ public:
         std::shared_ptr<Bus> bus,
         std::shared_ptr<control::States> states,
         synnax::framer::WriterConfig cfg,
-        const std::uint64_t id
+        const std::uint64_t id,
+        std::shared_ptr<SubjectFilter> filter
     ):
         forwarder(std::move(forwarder)),
         bus(std::move(bus)),
         states(std::move(states)),
         cfg(std::move(cfg)),
         id(id),
+        filter(std::move(filter)),
         publish([bus = this->bus](const x::telem::Frame &f) { bus->publish(f); }) {}
 
     /// @brief publishes fr to the bus and queues a copy of it for the Core.
@@ -89,17 +133,19 @@ public:
         return this->forwarder->set_authority(authorities);
     }
 
-    // The forwarder closes first, so it spools its queue with the authority of this
-    // writer.
-    ~Writer() override {
-        this->forwarder.reset();
-        this->states->close_gate(this->cfg.subject, this->id);
-    }
+    ~Writer() override { this->close_gate(); }
 
     [[nodiscard]] x::errors::Error close() override {
-        auto err = this->forwarder->close();
+        this->close_gate();
+        return this->forwarder->close();
+    }
+
+private:
+    /// @brief closes the gate of this writer. The spool filter first keeps the
+    /// authority that this writer holds now, so the queue spools with it.
+    void close_gate() {
+        if (this->filter != nullptr) this->filter->freeze(this->cfg.channels);
         this->states->close_gate(this->cfg.subject, this->id);
-        return err;
     }
 };
 
@@ -235,10 +281,11 @@ public:
             this->bus,
             this->retrieve_channels
         );
+        std::shared_ptr<SubjectFilter> filter;
         if (this->spool.spool != nullptr) {
-            forwarder_cfg.filter = [states = this->states,
-                                    subject = cfg.subject](const x::telem::Frame &fr) {
-                return states->filter(fr, subject);
+            filter = std::make_shared<SubjectFilter>(this->states, cfg.subject);
+            forwarder_cfg.filter = [filter](const x::telem::Frame &fr) {
+                return (*filter)(fr);
             };
             forwarder_cfg.open_segment =
                 [clock, spool = this->spool, subject = cfg.subject]()
@@ -275,8 +322,14 @@ public:
         VLOG(1) << "[bus.writer_factory] opened writer for " << cfg.channels.size()
                 << " channels, group=" << this->group;
         return {
-            std::make_unique<
-                Writer>(std::move(forwarder), this->bus, this->states, cfg, id),
+            std::make_unique<Writer>(
+                std::move(forwarder),
+                this->bus,
+                this->states,
+                cfg,
+                id,
+                std::move(filter)
+            ),
             x::errors::NIL,
         };
     }

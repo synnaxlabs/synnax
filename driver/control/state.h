@@ -817,6 +817,22 @@ public:
         if (changed) this->notify();
     }
 
+    /// @returns the keys that subject may write: the ones that it holds, and the ones
+    /// with no authority state.
+    [[nodiscard]] std::vector<synnax::channel::Key> writable(
+        const x::control::Subject &subject,
+        const std::vector<synnax::channel::Key> &keys
+    ) const {
+        std::shared_lock lock(this->mu);
+        std::vector<synnax::channel::Key> out;
+        for (const auto key: keys) {
+            const auto it = this->states.find(key);
+            if (it == this->states.end() || it->second.subject == subject)
+                out.push_back(key);
+        }
+        return out;
+    }
+
     /// @brief filters a frame, keeping only channels where subject holds authority or
     /// no authority state exists (uncontrolled). Series are shallow copied (shared_ptr
     /// refcount bump), not deep-copied.
