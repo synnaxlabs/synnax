@@ -9,11 +9,14 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstddef>
 #include <cstdlib>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 
 #include "grpc/grpc.h"
@@ -30,6 +33,18 @@ const std::string PROTOCOL = "grpc";
 const std::string ERROR_KEY = "error";
 /// @brief the gRPC environment variable naming a PEM file of trust anchors.
 const std::string ROOTS_FILE_ENV = "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH";
+
+/// @brief adds each param of ctx to grpc_ctx as metadata. gRPC accepts only lowercase
+/// metadata keys, so each key is lowercased.
+inline void add_metadata(const Context &ctx, ::grpc::ClientContext &grpc_ctx) {
+    for (const auto &[k, v]: ctx.params) {
+        std::string key = k;
+        std::ranges::transform(key, key.begin(), [](const unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+        });
+        grpc_ctx.AddMetadata(key, v);
+    }
+}
 
 /// @brief converts a ::grpc::Status to a x::errors::Error. A type---data message from
 /// the Core keeps its type. Any other message becomes the data of the Freighter error
@@ -220,8 +235,7 @@ public:
     FinalizerReturn<RS> operator()(Context req_ctx, RQ &req) override {
         // Set outbound metadata.
         ::grpc::ClientContext grpc_ctx;
-        for (const auto &[k, v]: req_ctx.params)
-            grpc_ctx.AddMetadata(k, v);
+        priv::add_metadata(req_ctx, grpc_ctx);
         grpc_ctx.set_deadline(req_ctx.deadline.value_or(
             std::chrono::system_clock::now() + this->pool->unary_timeout
         ));
@@ -303,8 +317,7 @@ public:
             this->held = this->canceler->hold([this] { this->grpc_ctx.TryCancel(); });
             if (!this->held.has_value()) return x::errors::CANCELLED;
         }
-        for (const auto &[k, v]: req_ctx.params)
-            this->grpc_ctx.AddMetadata(k, v);
+        priv::add_metadata(req_ctx, this->grpc_ctx);
         this->stream = this->stub->Exec(&this->grpc_ctx);
         this->stream->WaitForInitialMetadata();
         if (this->cancelled()) return x::errors::CANCELLED;

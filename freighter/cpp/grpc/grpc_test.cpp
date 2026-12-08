@@ -93,7 +93,7 @@ public:
     }
 };
 
-/// @brief it should send the params of a request as metadata.
+/// @brief it should send the params of a request as lowercase metadata.
 TEST(testGRPC, testSendWithParams) {
     const testutil::Server server;
     const auto pool = std::make_shared<Pool>();
@@ -102,7 +102,7 @@ TEST(testGRPC, testSendWithParams) {
     client.use(mw);
     auto mes = test::Message();
     mes.set_payload("Sending to Server");
-    auto res = ASSERT_NIL_P(client.send_with("", mes, {.params = {{"test", "5"}}}));
+    auto res = ASSERT_NIL_P(client.send_with("", mes, {.params = {{"Test", "5"}}}));
     ASSERT_EQ(res.payload(), "Read request: Sending to Server");
     ASSERT_EQ(mw->test, "dog");
 }
