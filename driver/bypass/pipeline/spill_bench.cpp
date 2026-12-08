@@ -102,7 +102,10 @@ struct Fixture {
             header.indexes.push_back(0);
             header.data_types.push_back(x::telem::FLOAT32_T);
         }
-        std::vector<synnax::channel::Key> keys(header.channels.begin(), header.channels.end());
+        std::vector<synnax::channel::Key> keys(
+            header.channels.begin(),
+            header.channels.end()
+        );
         this->forwarder = std::make_unique<Forwarder>(
             this->server,
             synnax::framer::WriterConfig{.channels = keys},
