@@ -13,6 +13,7 @@ import type { PluginOption } from "vite";
 import { reactCompiler } from "./compiler.js";
 import { declarations } from "./declarations.js";
 import { checkExports } from "./modules.js";
+import { namespaceImports } from "./namespaces.js";
 import { ENTRY, transpile } from "./transpile.js";
 
 export { reactCompiler } from "./compiler.js";
@@ -109,6 +110,7 @@ export const lib = ({
             this.error(`${chunk.fileName} bundles Zod`);
       },
     },
+    namespaceImports(),
     declarations(),
   ];
 };

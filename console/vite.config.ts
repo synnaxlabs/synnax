@@ -285,7 +285,8 @@ export default defineConfig({
           "@synnaxlabs/pluto": path.resolve(repoRoot, "pluto/src"),
           "@synnaxlabs/lyra/dist": path.resolve(repoRoot, "lyra/dist"),
           "@synnaxlabs/lyra": path.resolve(repoRoot, "lyra/src"),
-          "@synnaxlabs/x/dist": path.resolve(repoRoot, "x/ts/dist"),
+          // The built client imports each X namespace from its file in `dist`.
+          "@synnaxlabs/x/dist": path.resolve(repoRoot, "x/ts/src"),
           "@synnaxlabs/x": path.resolve(repoRoot, "x/ts/src"),
           "@synnaxlabs/drift/dist": path.resolve(repoRoot, "drift/dist"),
           "@synnaxlabs/drift": path.resolve(repoRoot, "drift/src"),

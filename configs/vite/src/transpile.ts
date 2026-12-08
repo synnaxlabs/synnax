@@ -16,6 +16,7 @@ import type { Plugin } from "vite";
 import { compileEmitted } from "./compiler.js";
 import { files, fullySpecify, tscBin, TSCONFIG } from "./declarations.js";
 import { discoverModules } from "./modules.js";
+import { rewriteNamespaces } from "./namespaces.js";
 
 /**
  * The placeholder entry Vite bundles in place of the package's source. Library mode
@@ -54,9 +55,9 @@ const checkEntries = (outDir: string, modules: string[]): void => {
 
 /**
  * Builds one JavaScript file and declaration per source file, with fully specified
- * imports and stylesheets beside their modules. When `modules` is set, rejects module
- * entries that import for side effects. When `reactCompiled` is set, runs the React
- * Compiler over every emitted file.
+ * imports, namespaces imported from their own files, and stylesheets beside their
+ * modules. When `modules` is set, rejects module entries that import for side effects.
+ * When `reactCompiled` is set, runs the React Compiler over every emitted file.
  */
 export const transpile = (modules: boolean, reactCompiled: boolean): Plugin => {
   let root = "";
@@ -92,6 +93,7 @@ export const transpile = (modules: boolean, reactCompiled: boolean): Plugin => {
           files(outDir, (name) => /\.jsx?$/.test(name)).map(compileEmitted),
         );
       fullySpecify(outDir, outDir, ".js");
+      rewriteNamespaces(outDir, root);
       copyStylesheets(path.join(root, "src"), outDir);
       checkEntries(outDir, entries);
       console.log(`transpiled in ${Math.round(performance.now() - start)}ms`);
