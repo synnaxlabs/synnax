@@ -459,6 +459,10 @@ jobs:
         &filtered ${{ !inputs.cached && (contains(inputs.ginkgo_flags, '-focus') ||
         contains(inputs.ginkgo_flags, '-skip') || contains(inputs.ginkgo_flags,
         '-label-filter')) }}
+      # The relative path of each package that has tests.
+      SUITE:
+        "{{if or .TestGoFiles .XTestGoFiles}}.{{slice .ImportPath (len
+        .Module.Path)}}{{end}}"
     timeout-minutes: 180
     steps:
       # The matrix holds four shards, so a larger count would skip suites.
@@ -638,8 +642,11 @@ jobs:
         run: go build ${{ runner.os != 'macOS' && '-race' || '' }} ./...
         working-directory: ${{ inputs.directory }}
 
-      # On Linux and Windows, one link per CPU of a --race --cover Core suite runs the
-      # runner out of memory.
+      # A run that restores a go test cache takes the suites of that cache's shard.
+      # Other runs restore the cache that only shard 1 saves, so each shard takes every
+      # nth suite in path order, and shard 1 builds most of the packages the others
+      # import. On Linux and Windows, one link per CPU of a --race --cover Core suite
+      # runs the runner out of memory.
       - name: Test
         if: ${{ !inputs.cached }}
         timeout-minutes: 150
@@ -653,9 +660,15 @@ jobs:
           REPORT: ginkgo.json
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
+          WARMED: ${{ inputs.warmed && runner.os == 'Linux' }}
         run: |
-          suites=$("$GITHUB_WORKSPACE/.github/scripts/go_shard_suites.sh" "$SHARD" \
-            "$SHARDS")
+          if [[ $WARMED == true ]]; then
+            suites=$("$GITHUB_WORKSPACE/.github/scripts/go_shard_suites.sh" "$SHARD" \
+              "$SHARDS")
+          else
+            suites=$(go list -f "$SUITE" ./... |
+              awk -v n="$SHARDS" -v s="$SHARD" 'NF && ++i % n == s % n')
+          fi
           read -ra flags <<< "$FLAGS"
           read -ra suites <<< "${suites//$'\n'/ }"
           if [[ $FILTERED == true ]]; then
