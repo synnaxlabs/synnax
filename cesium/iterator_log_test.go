@@ -947,6 +947,7 @@ var _ = Describe("Reads on the pointer log", func() {
 			Expect(fr.Get(data[i]).Series).To(HaveLen(1))
 			Expect(fr.Get(data[i]).Series[0]).
 				To(MatchSeriesDataV(int64(i), int64(100+i)))
+			Expect(fr.Get(data[i]).Series[0].Clock).To(Equal(clocks[i]))
 		}
 	})
 

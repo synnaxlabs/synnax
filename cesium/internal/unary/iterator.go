@@ -275,10 +275,6 @@ func (i *Iterator) Next(ctx context.Context, span telem.TimeSpan) (ok bool) {
 		i.reset(i.bounds.End.SpanRange(0))
 		return ok
 	}
-	if err := i.resolveGroupSize(ctx); err != nil {
-		i.err = err
-		return false
-	}
 
 	if span == AutoSpan {
 		return i.autoNext(ctx)
@@ -626,10 +622,6 @@ func (i *Iterator) Prev(ctx context.Context, span telem.TimeSpan) (ok bool) {
 	if i.atStart() {
 		i.reset(i.bounds.Start.SpanRange(0))
 		return ok
-	}
-	if err := i.resolveGroupSize(ctx); err != nil {
-		i.err = err
-		return false
 	}
 
 	if span == AutoSpan {

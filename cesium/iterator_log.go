@@ -91,8 +91,8 @@ func (v *logView) init(e *engine, ins alamos.Instrumentation, clock ChannelKey) 
 	v.add(clock)
 }
 
-// add adds key to the keys of v, and returns its index. It must come before the first
-// load.
+// add adds key to the keys of v, and returns its index. A data key must come before the
+// first load, since the clocks that a load adds follow the data keys.
 func (v *logView) add(key ChannelKey) int {
 	v.keys = append(v.keys, key)
 	v.chs = append(v.chs, viewKey{})
