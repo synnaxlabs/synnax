@@ -56,13 +56,13 @@ inline void set_name(const std::string &name) {
 #endif
 }
 
-/// @brief sets the name of the current thread to base followed by suffix. When the
-/// name is too long, base is cut so that suffix stays whole and threads that share a
-/// base keep different names.
-inline void set_name(const std::string &base, const std::string &suffix) {
+/// @brief returns a thread name of base followed by suffix. When the name is too long,
+/// base is cut so that suffix stays whole and threads that share a base keep different
+/// names.
+inline std::string suffixed_name(const std::string &base, const std::string &suffix) {
     const size_t max_len = MAX_NAME_LEN - 1;
-    if (suffix.size() >= max_len) return set_name(suffix);
-    set_name(truncate_name(base, max_len - suffix.size()) + suffix);
+    if (suffix.size() >= max_len) return truncate_name(suffix, max_len);
+    return truncate_name(base, max_len - suffix.size()) + suffix;
 }
 
 /// @brief gets the name of the current thread.

@@ -79,7 +79,7 @@ TEST(XThreadTest, TruncateNameUTF8Boundary) {
 TEST(XThreadTest, NameWithSuffixKeepsSuffix) {
     std::thread t([]() {
         const std::string base(MAX_NAME_LEN, 'c');
-        set_name(base, ":sig");
+        set_name(suffixed_name(base, ":sig"));
         char buf[MAX_NAME_LEN];
         ASSERT_TRUE(get_name(buf, sizeof(buf)));
         EXPECT_EQ(std::string(buf), std::string(MAX_NAME_LEN - 1 - 4, 'c') + ":sig");
@@ -90,7 +90,7 @@ TEST(XThreadTest, NameWithSuffixKeepsSuffix) {
 /// @brief it should not cut a base and suffix that fit in the limit.
 TEST(XThreadTest, NameWithSuffixShort) {
     std::thread t([]() {
-        set_name("scan", ":sig");
+        set_name(suffixed_name("scan", ":sig"));
         char buf[MAX_NAME_LEN];
         ASSERT_TRUE(get_name(buf, sizeof(buf)));
         EXPECT_STREQ(buf, "scan:sig");
