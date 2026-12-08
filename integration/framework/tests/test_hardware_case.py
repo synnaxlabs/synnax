@@ -357,3 +357,13 @@ class TestTeardown:
         case.track_test_serial_ports([tracked])
         case.teardown()
         assert client.keys("serial.ports", rack=1) == [kept]
+
+    def test_should_delete_the_tracked_tcp_servers(self) -> None:
+        tracked, kept = uuid4(), uuid4()
+        client = _Client(racks=[1])
+        client.add("tcp.servers", tracked, rack=1)
+        client.add("tcp.servers", kept, rack=1)
+        case = _Case(client)
+        case.track_test_tcp_servers([tracked])
+        case.teardown()
+        assert client.keys("tcp.servers", rack=1) == [kept]
