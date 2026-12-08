@@ -53,7 +53,7 @@ signature ML-DSA-87 of "<header>.<payload>", pure mode, empty context
   minisign trusted comment does this today, but only Ed25519 covers it. For a Core or
   Driver file, `file` is the asset name and `version` is `File.Version`. For a Console
   bundle, `file` is the asset name and `version` is the manifest `version` without its
-  `v`, such as `0.63.0-2` (`publish-updater-manifest/action.yaml:46`); the Console
+  `v`, such as `0.63.0-2` (`publish-updater-manifest/action.yaml:69`); the Console
   compares it with `Update::version`.
 - **`sha512`**: The SHA-512 hash of the file. Minisign hashes with BLAKE2b-512, so a
   break of one hash does not break both halves.
@@ -107,7 +107,7 @@ wraps only the install. The ML-DSA half comes from the platform entries whose mi
 `signature` equals `Update::signature`. Entries that share a file share its statement.
 The Linux placeholder has no bundle, so it gets no statement. A lookup by `url` was
 rejected: the placeholder and `darwin-aarch64` share a URL
-(`publish-updater-manifest/action.yaml:54-59`). The capabilities keep only
+(`publish-updater-manifest/action.yaml:80-85`). The capabilities keep only
 `updater:allow-check` (`console/src-tauri/capabilities/migrated.json:63-65`), so the
 webview cannot install past the ML-DSA check.
 
