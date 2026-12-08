@@ -1068,6 +1068,33 @@ class TestLoadOptions:
         assert len(record) == 1
 
     @pytest.mark.parametrize(
+        ("args", "name", "value", "field", "expected"),
+        [
+            ({"api_key": "syk_arg"}, "SYNNAX_HOST", "env.lab", "host", "env.lab"),
+            ({"host": "h", "api_key": "syk_arg"}, "SYNNAX_PORT", "2", "port", 2),
+            ({"host": "h"}, "SYNNAX_API_KEY", "syk_env", "api_key", "syk_env"),
+        ],
+        ids=["host", "port", "api-key"],
+    )
+    def test_warns_for_used_alias(
+        self,
+        clusters: Clusters,
+        desktop_file: Path,
+        args: dict[str, Any],
+        name: str,
+        value: str,
+        field: str,
+        expected: object,
+    ) -> None:
+        """Should use a deprecated variable set alone, with one DeprecationWarning."""
+        with pytest.warns(DeprecationWarning, match=f"{name} is deprecated") as record:
+            opts, _ = load_options(
+                **args, env={name: value}, clusters=clusters, desktop_file=desktop_file
+            )
+        assert getattr(opts, field) == expected
+        assert len(record) == 1
+
+    @pytest.mark.parametrize(
         ("args", "env", "expected"),
         [
             (
