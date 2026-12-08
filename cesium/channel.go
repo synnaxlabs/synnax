@@ -337,7 +337,7 @@ func notAnIndexError(key ChannelKey) error {
 // db.mu.
 func (db *DB) deleteRunning(key ChannelKey) bool {
 	if db.engine != nil {
-		return db.mu.deleting.Contains(key)
+		return db.mu.deleting.Contains(key) || db.engine.dropping(key)
 	}
 	return db.intents.has(key)
 }
@@ -411,7 +411,9 @@ type StoredKey struct {
 
 // Keys returns each key that the DB holds files for, in key order: each channel, each
 // deleted channel whose files have not gone, each directory that an older Core wrote
-// for a virtual channel, and each channel directory that Open skipped.
+// for a virtual channel, and each channel directory that Open skipped. On the pointer
+// log layout, a deleted key leaves the list once Run takes it out of the state, while a
+// read may still hold its segment files.
 func (db *DB) Keys() ([]StoredKey, error) {
 	db.guard.check()
 	if db.closed.Load() {

@@ -10,7 +10,7 @@
 import { udp } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { UDP } from "@/feature/udp";
@@ -55,8 +55,7 @@ describe("UDP socket tree context menu", async () => {
     expect(screen.queryByText("Rename")).toBeNull();
   });
 
-  it("should rename the socket from the tree", async () => {
-    const socket = await createTypedSocket(client, rack.key);
+  const renderSocketTree = async (socket: udp.socket.Socket) =>
     await renderLiveTree({
       client,
       root: HOST_ID,
@@ -71,6 +70,10 @@ describe("UDP socket tree context menu", async () => {
         ...UDP.Socket.TREE_ITEMS,
       },
     });
+
+  it("should rename the socket from the tree", async () => {
+    const socket = await createTypedSocket(client, rack.key);
+    await renderSocketTree(socket);
     await openTreeRowContextMenu(socket.name);
     fireEvent.click(await screen.findByText("Rename"));
     const renamed = uniqueName("renamed");
@@ -80,5 +83,23 @@ describe("UDP socket tree context menu", async () => {
         renamed,
       ),
     );
+  });
+
+  it("should open the connect form from Edit connection", async () => {
+    const socket = await createTypedSocket(client, rack.key);
+    await renderSocketTree(socket);
+    await openTreeRowContextMenu(socket.name);
+    const edit = await screen.findByText("Edit connection");
+    await act(async () => fireEvent.click(edit));
+    expect(await screen.findByDisplayValue("5032")).toBeTruthy();
+  });
+
+  it("should not offer Edit connection for several sockets", async () => {
+    await renderMenu([
+      await createTypedSocket(client, rack.key),
+      await createTypedSocket(client, rack.key),
+    ]);
+    await screen.findByText("Delete");
+    expect(screen.queryByText("Edit connection")).toBeNull();
   });
 });

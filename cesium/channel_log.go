@@ -66,9 +66,13 @@ func channelSum(db uint64, key ChannelKey, b []byte) uint32 {
 // loadChannels reads the channel list of the pointer log layout from the channel file
 // of each channel directory. A key with a live delete intent in snapshot loads as
 // deleting. A channel file that fails its check twice, or no channel file, is a create
-// or a removal that a crash cut short when the key holds no segment, and its key loads
-// as torn. On a key with segments, loadChannels skips the directory, keeps its files,
-// and sends an error that wraps ErrMetaInvalid to the error handler.
+// or a removal that a stop cut short when the key holds no segment. loadChannels
+// removes such a directory when it holds nothing but segment and check files, and loads
+// the key as torn otherwise. A failed removal goes to the error handler, and the key
+// loads as torn. A failed sync of the removals goes to the error handler, and the next
+// Open removes a directory whose removal did not last. On a key with segments,
+// loadChannels skips the directory, keeps its files, and sends an error that wraps
+// ErrMetaInvalid to the error handler.
 func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 	infos, err := db.fs.List("")
 	if err != nil {
@@ -77,6 +81,7 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 	db.mu.channels = make(map[ChannelKey]logChannel)
 	db.mu.torn = set.New[ChannelKey]()
 	db.mu.deleting = set.New(snapshot.Intents...)
+	removed := false
 	for _, info := range infos {
 		key, err := dirNameToKey(info.Name())
 		if err != nil || !info.IsDir() || db.mu.deleting.Contains(key) {
@@ -95,10 +100,46 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 				"skipped a channel whose channel file fails its check",
 			)))
 		default:
-			db.mu.torn.Add(key)
+			cut, err := db.removeCutShort(key)
+			if err != nil {
+				return err
+			}
+			if !cut {
+				db.mu.torn.Add(key)
+			}
+			removed = removed || cut
+		}
+	}
+	if removed {
+		if err = db.fs.SyncDir(""); err != nil {
+			db.errorHandler(errors.Mark(errors.Wrap(
+				err,
+				"failed to sync the removal of cut-short channel directories",
+			), ErrRemoveFailed))
 		}
 	}
 	return nil
+}
+
+// removeCutShort removes the directory of key, which has no channel file and no segment
+// or intent in the state, when it holds nothing but segment and check files, and
+// reports whether it went. A failed removal goes to the error handler.
+func (db *DB) removeCutShort(key ChannelKey) (bool, error) {
+	dir := keyToDirName(key)
+	infos, err := db.fs.List(dir)
+	if err != nil {
+		return false, err
+	}
+	for _, info := range infos {
+		if info.IsDir() || !segmentFile(info.Name()) {
+			return false, nil
+		}
+	}
+	if err = db.fs.Remove(dir); err != nil {
+		db.errorHandler(removeFailedError(key, err))
+		return false, nil
+	}
+	return true, nil
 }
 
 // readChannel reads the channel file of key, and reads it once more when it fails its

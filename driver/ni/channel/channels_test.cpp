@@ -407,7 +407,8 @@ TEST(ChannelsTest, ParseAIStrainGaugeChan) {
     EXPECT_EQ(call["args"]["leadWireResistance"], 0);
 }
 
-TEST(ChannelsTest, ParseAITempBuiltInChan) {
+/// @brief it should create a built-in temperature sensor channel on the board sensor.
+TEST(ChannelsTest, ParseAITempBuiltinChan) {
     x::json::json j = {
         {"type", "ai_temp_builtin"},
         {"key", "channel_a"},
@@ -487,8 +488,8 @@ TEST(ChannelsTest, ParseAIThermocoupleConstCJC) {
     EXPECT_EQ(calls[0]["args"]["cjcVal"], 25.5);
 }
 
-/// @brief a built-in CJC source carries neither the reference nor the port.
-TEST(ChannelsTest, ParseAIThermocoupleBuiltInCJC) {
+/// @brief it should send neither the reference nor the port for a built-in CJC source.
+TEST(ChannelsTest, ParseAIThermocoupleBuiltinCJC) {
     x::json::json j = {
         {"channels.0",
          {{"type", "ai_thermocouple"},
