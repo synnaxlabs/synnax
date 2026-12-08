@@ -89,6 +89,7 @@ cc_test(
 cc_binary(
     name = "drainer_bench",
     srcs = ["drainer_bench.cpp"],
+    tags = ["requires-core"],
     deps = [
         ":drainer",
         "//client/cpp/testutil",
