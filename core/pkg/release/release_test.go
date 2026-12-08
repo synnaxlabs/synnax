@@ -456,7 +456,7 @@ var _ = Describe("Download", func() {
 		)
 
 		It(
-			"Should say that a release with no ML-DSA signature predates them",
+			"Should name a release file with no ML-DSA signature",
 			func(ctx SpecContext) {
 				Expect(download(ctx)).To(SatisfyAll(
 					MatchError(release.ErrSignature),
