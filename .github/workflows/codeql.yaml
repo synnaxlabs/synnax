@@ -92,7 +92,8 @@ jobs:
       PLACEHOLDER:
         ${{ github.event_name == 'pull_request' &&
         needs.changes.outputs[matrix.language] != 'true' }}
-    timeout-minutes: 60
+    # A C++ change that misses the build cache spends about 50 minutes building.
+    timeout-minutes: ${{ matrix.language == 'c-cpp' && 120 || 60 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
