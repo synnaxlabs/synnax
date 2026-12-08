@@ -10,6 +10,8 @@
 package cesium_test
 
 import (
+	"time"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
@@ -291,6 +293,41 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 			Expect(skipped).To(BeFalse())
 			closeWriters(w0, w1)
 			Expect(values(ctx, d, telem.TimeRangeMax)).To(Equal([]int64{1, 3}))
+		},
+	)
+
+	It("Should hold the index while a write past a gap restarts the domain of its "+
+		"data",
+		func(ctx SpecContext) {
+			gfs := newGatedFS(fs.NewMem())
+			// Each data commit then opens a new file, where the gate holds it.
+			db = mustOpenDBOnFS(ctx, gfs, cesium.WithFileSizeCap(8*telem.Byte))
+			create(ctx)
+			a := open(ctx, 1*telem.SecondTS, false, idx, y)
+			b := open(ctx, 2*telem.SecondTS, false, idx, z)
+			mustWrite(ctx, a, indexed(y, 1))
+			mustWrite(ctx, b, indexed(z, 2, 3))
+			gate := gfs.gateFor(y)
+			gate.armed.Store(true)
+			DeferCleanup(gate.open)
+			restarted := make(chan struct{})
+			go func() {
+				defer GinkgoRecover()
+				mustWrite(ctx, a, indexed(y, 4))
+				close(restarted)
+			}()
+			Eventually(gate.entered).Should(Receive())
+			wrote := make(chan struct{})
+			go func() {
+				defer GinkgoRecover()
+				mustWrite(ctx, b, indexed(z, 5))
+				close(wrote)
+			}()
+			Consistently(wrote, 100*time.Millisecond).ShouldNot(BeClosed())
+			gate.open()
+			Eventually(restarted).Should(BeClosed())
+			Eventually(wrote).Should(BeClosed())
+			closeWriters(a, b)
 		},
 	)
 
