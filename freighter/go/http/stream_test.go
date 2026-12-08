@@ -743,7 +743,7 @@ var _ = Describe("Stream", func() {
 		})
 
 		It("Should apply the write deadline to each part", func(ctx SpecContext) {
-			huge := testutil.Response{Message: strings.Repeat("a", 8<<20)}
+			huge := testutil.Response{Message: strings.Repeat("a", 16<<20)}
 			size := 256 << 10
 			deadline := 300 * time.Millisecond
 			addr := serve(fhttp.RouterConfig{
