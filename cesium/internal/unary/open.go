@@ -71,7 +71,7 @@ type Config struct {
 
 var _ config.Config[Config] = Config{}
 
-// Validate implements config.GateConfig.
+// Validate implements config.Config.
 func (cfg Config) Validate() error {
 	v := validate.New("cesium.unary")
 	v.NotNil("fs", cfg.FS)
@@ -79,7 +79,7 @@ func (cfg Config) Validate() error {
 	return v.Error()
 }
 
-// Override implements config.GateConfig.
+// Override implements config.Config.
 func (cfg Config) Override(other Config) Config {
 	cfg.FS = override.Nil(cfg.FS, other.FS)
 	if cfg.Channel.Key == 0 {

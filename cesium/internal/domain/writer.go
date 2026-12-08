@@ -296,7 +296,7 @@ func (w *Writer) Write(p []byte) (int, error) {
 // than the previous commit, Commit will return an error. If the domain formed by the
 // WriterConfig.Start and the provided timestamp overlaps with any other domains within
 // the DB, Commit will return an ErrWriteConflict. If
-// WriterCommit.AutoIndexPersistInterval is greater than 0, then the changes committed
+// WriterConfig.AutoIndexPersistInterval is greater than 0, then the changes committed
 // would only be persisted to disk after the set interval.
 //
 // When g is not nil, the commit is in g: readers see the domain as it was before the

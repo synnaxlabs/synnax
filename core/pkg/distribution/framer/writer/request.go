@@ -74,8 +74,8 @@ type Response struct {
 	// SeqNum is the current sequence number of the command. This value will correspond
 	// to the Request.SeqNum that executed the command.
 	SeqNum int
-	// End is the end timestamp of the domain on commit. This value is only valid during
-	// calls to WriterCommit, and it is zero if the commit fails or lacks control.
+	// End is the end timestamp of the domain on commit. This value is only valid for
+	// CommandCommit, and it is zero if the commit fails or lacks control.
 	End telem.TimeStamp
 	// Command is the command that was executed on the writer.
 	Command Command

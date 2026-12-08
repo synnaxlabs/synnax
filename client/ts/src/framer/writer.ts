@@ -194,13 +194,13 @@ interface Response extends z.infer<typeof resZ> {}
 
 /**
  * Writes telemetry to a set of channels in time order. Open one with
- * {@link FrameClient#openWriter}, never directly. Prefer the frame client's write
- * method unless the volume warrants the streaming protocol.
+ * `client.openWriter`, never directly. Prefer the client's write method unless the
+ * volume warrants the streaming protocol.
  *
  * Opening fails when a given start overlaps existing telemetry on any of the channels.
  * Without a start, an overlap fails the first write. `write` is asynchronous, so a
- * failure surfaces on a later call: once the writer accumulates an error, every write
- * and commit returns false until `error` reads and clears it. `commit` blocks until the
+ * failure surfaces on a later call: once the writer holds an error, every later write
+ * and commit throws it, and the writer must be opened again. `commit` blocks until the
  * cluster has the frames written since the last commit, and may be called repeatedly.
  * Declare it with `await using`, or close it in a `finally` block, to release
  * resources; close throws any accumulated error.

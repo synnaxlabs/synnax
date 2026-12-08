@@ -27,10 +27,10 @@ type TableConfig[K Key, E Entry[K]] struct {
 	// Migrations is the ordered set of versioned migrations to run before the Table is
 	// usable. Already-applied migrations are skipped.
 	Migrations []Migration
-	// Indexes is the set of secondary indexes to register on this table. Each index is
-	// populated at open time from the current table contents, then kept in sync by
-	// every write to the table's entries while the table is open. See NewLookupIndex,
-	// NewSortedIndex, and NewSearchIndex for constructing index values.
+	// Indexes is the set of secondary indexes to register on this table. DB.Run
+	// populates each index from one scan of the table after OpenTable returns, then
+	// every write to the table's entries keeps it in sync while the table is open. See
+	// NewLookupIndex, NewSortedIndex, and NewSearchIndex for constructing index values.
 	Indexes []Index[K, E]
 	// Name names the table for references. A Reference names its target tables by
 	// this name, and two open tables on one DB cannot share it. Defaults to the name
@@ -104,9 +104,8 @@ func (t *Table[K, E]) Close() error {
 	return nil
 }
 
-// OpenTable creates or opens a table for the given entry type. It runs any provided
-// versioned migrations followed by key migrations to ensure entries are stored under
-// the current prefix and key encoding format. After migrations complete, OpenTable
+// OpenTable creates or opens a table for the given entry type. It runs the migrations
+// in cfg.Migrations that have not yet run. After migrations complete, OpenTable
 // returns immediately; DB.Run populates any secondary indexes in cfg.Indexes from one
 // scan of the table. For a table with indexes or references, OpenTable waits for DB.Run
 // to start, and returns an error when ctx ends first or DB.Run has stopped.
