@@ -830,6 +830,18 @@ std::uint64_t Reader::offset() const {
     return this->pos;
 }
 
+void Reader::mark_sent() {
+    std::lock_guard lock(this->spool.mu);
+    auto &mark = this->spool.sent[this->key];
+    mark = std::max(mark, this->pos);
+}
+
+bool Reader::sent(const std::uint64_t end) const {
+    std::lock_guard lock(this->spool.mu);
+    const auto it = this->spool.sent.find(this->key);
+    return it != this->spool.sent.end() && end <= it->second;
+}
+
 x::errors::Error Reader::commit(const std::uint64_t offset) {
     std::lock_guard lock(this->spool.offset_mu);
     if (!this->spool.is_closed(this->key))
@@ -1168,6 +1180,7 @@ void Spool::forget(const std::uint64_t key) {
     this->closed.erase(it);
     this->held.erase(key);
     this->cut_segments.erase(key);
+    this->sent.erase(key);
 }
 
 x::errors::Error
