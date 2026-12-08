@@ -60,7 +60,9 @@ def run_scripts(
         "SYNNAX_PASSWORD": conn.password,
         "SYNNAX_CLIENT_INSECURE": "0" if conn.secure else "1",
     }
+    # The parent can hold the CA of another Core under either name.
     env.pop("SYNNAX_CLIENT_CA_CERT", None)
+    env.pop("SYNNAX_CA_CERT", None)
     if conn.ca_cert is not None:
         env["SYNNAX_CLIENT_CA_CERT"] = conn.ca_cert
     procs = []

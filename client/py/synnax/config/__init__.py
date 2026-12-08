@@ -420,7 +420,8 @@ def load_options(
     :param run_desktop_helper: Runs the key helper of Synnax Desktop.
     :returns: The options, and whether they connect to the Core of Synnax Desktop.
     :raises ValidationError: If the environment variables are not valid, if the insecure
-        and secure arguments disagree, or if no source gives a host or credentials.
+        and secure arguments disagree, if the ca_cert argument comes with an argument
+        that turns TLS off, or if no source gives a host or credentials.
     :raises ConfigurationError: If no source gives a host and the home directory is
         unknown, if no OS keychain is available to read the key of the saved login, if
         a saved file exists but cannot be read, if the key helper of Synnax Desktop
@@ -444,6 +445,10 @@ def load_options(
         given["secure"] = secure
     if ca_cert:
         given["ca_cert"] = ca_cert
+        if insecure:
+            raise ValidationError(_CA_NEEDS_TLS_MSG.format("insecure", "False"))
+        if secure is False:
+            raise ValidationError(_CA_NEEDS_TLS_MSG.format("secure", "True"))
     from_env, old_ca, deprecated = _load_env(env or {})
     # The TLS group comes whole from the arguments when they set any of it, so the
     # variables of the group go unused and give no deprecation warning.

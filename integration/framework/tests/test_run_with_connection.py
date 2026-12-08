@@ -54,10 +54,11 @@ class TestRunScripts:
             f"{SCRIPT}: insecure=False",
         ]
 
+    @pytest.mark.parametrize("name", ["SYNNAX_CLIENT_CA_CERT", "SYNNAX_CA_CERT"])
     def test_should_not_inherit_the_ca_cert_of_the_parent(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch, name: str
     ) -> None:
-        monkeypatch.setenv("SYNNAX_CLIENT_CA_CERT", "/parent/ca.crt")
+        monkeypatch.setenv(name, "/parent/ca.crt")
         assert run(SynnaxConnection()) == [
             f"{SCRIPT}: ca_cert=None",
             f"{SCRIPT}: insecure=True",

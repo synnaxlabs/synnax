@@ -384,8 +384,9 @@ python my_script.py
 ```
 
 When no source gives a host or credentials, when `SYNNAX_CLIENT_PORT` or
-`SYNNAX_CLIENT_INSECURE` has a value that is not valid, or when `SYNNAX_CLIENT_CA_CERT`
-is set and the variables turn TLS off, the client raises `sy.ValidationError`.
+`SYNNAX_CLIENT_INSECURE` has a value that is not valid, or when a CA certificate comes
+with a choice to turn TLS off, the client raises `sy.ValidationError`. This applies to
+`SYNNAX_CLIENT_CA_CERT` with the variables, and to `ca_cert` with `insecure=True`.
 
   </Fragment>
 

@@ -1124,6 +1124,40 @@ class TestLoadOptions:
         assert {k: getattr(opts, k) for k in expected} == expected
 
     @pytest.mark.parametrize(
+        ("args", "message"),
+        [
+            (
+                {"insecure": True},
+                "^ca_cert requires TLS; leave insecure out or set it to False$",
+            ),
+            (
+                {"secure": False},
+                "^ca_cert requires TLS; leave secure out or set it to True$",
+            ),
+        ],
+        ids=["insecure", "secure"],
+    )
+    def test_ca_cert_argument_without_tls(
+        self,
+        clusters: Clusters,
+        desktop_file: Path,
+        args: dict[str, Any],
+        message: str,
+    ) -> None:
+        """Should raise ValidationError, naming the argument to change, when a ca_cert
+        argument comes with an argument that turns TLS off.
+        """
+        with pytest.raises(ValidationError, match=message):
+            load_options(
+                host="core.lab",
+                api_key="syk_arg",
+                ca_cert="/ca.crt",
+                **args,
+                clusters=clusters,
+                desktop_file=desktop_file,
+            )
+
+    @pytest.mark.parametrize(
         ("args", "env", "insecure"),
         [
             ({"secure": False}, {}, True),
