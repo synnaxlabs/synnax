@@ -183,15 +183,26 @@ class MQTTBrokerCase(SimulatorCase):
         assert self.broker is not None
         return self.broker.key
 
+    def delete_test_servers(self) -> None:
+        super().delete_test_servers()
+        self.delete_broker()
+
+    def delete_broker(self) -> None:
+        """Delete the broker of the simulator. Its bindings keep their channels from
+        deletion, so a teardown that deletes channels calls this first."""
+        if self.broker is None:
+            return
+        self.client.mqtt.brokers.delete(self.broker.key)
+        self.broker = None
+
     def teardown(self) -> None:
         """Run the remaining teardown, which deletes the tasks, then delete the
         broker."""
         try:
             super().teardown()
         finally:
-            if self.broker is not None:
-                with self._try_to("delete the MQTT broker"):
-                    self.client.mqtt.brokers.delete(self.broker.key)
+            with self._try_to("delete the MQTT broker"):
+                self.delete_broker()
 
 
 class MQTTReadTaskCase(MQTTBrokerCase, ReadTaskCase[mqtt.ReadTask]):
