@@ -64,10 +64,12 @@ const shortSkipHold = time.Second
 func newShortHoldFactory() driver.Factory {
 	GinkgoHelper()
 	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
-		Device:  deviceSvc,
-		Channel: channelSvc,
-		Framer:  framerSvc,
-		DB:      db, Status: statusSvc, ICD: icdSvc,
+		Brokers:     mqttSvc.Brokers,
+		Secret:      secretSvc,
+		Certificate: certSvc,
+		Channel:     channelSvc,
+		Framer:      framerSvc,
+		DB:          db, Status: statusSvc, ICD: icdSvc,
 		QueueSize: 64,
 		SkipHold:  shortSkipHold,
 	}))
