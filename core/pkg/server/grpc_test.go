@@ -118,7 +118,7 @@ var _ = Describe("gRPC", func() {
 
 // The keepalive specs share one Core with the default keepalive settings, so their
 // waits of 35 and 45 seconds overlap.
-var _ = Describe("gRPC keepalive defaults", Ordered, func() {
+var _ = Describe("gRPC keepalive defaults", Ordered, ContinueOnFailure, func() {
 	var (
 		started   time.Time
 		closed    chan error
