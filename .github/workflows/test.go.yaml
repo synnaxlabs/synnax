@@ -543,6 +543,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/go-tmp"
           echo "GOCACHE=$RUNNER_TEMP/go-build" >> "$GITHUB_ENV"
           echo "GOTMPDIR=$RUNNER_TEMP/go-tmp" >> "$GITHUB_ENV"
+          df -BM --output=avail / | tail -1
+          nohup bash -c 'while true; do df -BM --output=avail / | tail -1 >> /tmp/df-$RUNNER_NAME.log; du -sm /tmp 2>/dev/null | tail -1 >> /tmp/du-$RUNNER_NAME.log; sleep 10; done' >/dev/null 2>&1 &
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -724,6 +726,14 @@ jobs:
             ${{ steps.key.outputs.build }}
             ${{ steps.key.outputs.modules }}
           key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Show the lowest free disk space
+        if: always() && runner.environment == 'self-hosted'
+        run: |
+          df -BM --output=avail / | tail -1
+          sort -n /tmp/df-$RUNNER_NAME.log | head -1 | sed 's/^/lowest free: /'
+          sort -n /tmp/du-$RUNNER_NAME.log | tail -1 | sed 's/^/largest tmp: /'
+          rm -f /tmp/df-$RUNNER_NAME.log /tmp/du-$RUNNER_NAME.log
 
       - name: Upload coverage
         if: runner.os != 'macOS'
