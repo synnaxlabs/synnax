@@ -28,8 +28,8 @@ void replace(std::string &s, const std::string &from, const std::string &to) {
     s.replace(pos, from.size(), to);
 }
 
-/// @brief writes the init script to a temporary folder, with a PID file in that folder
-/// and a Driver binary that does nothing.
+/// @brief writes the init script to a temporary folder, with its PID file and log file
+/// in that folder and a Driver binary that does nothing.
 class InitScriptTest : public ::testing::Test {
 protected:
     fs::path dir;
@@ -46,15 +46,24 @@ protected:
         std::string s = INIT_SCRIPT_TEMPLATE;
         replace(s, "(pid_file)", this->pid_file.string());
         replace(s, R"(DAEMON="/usr/local/bin/$NAME")", R"(DAEMON="/bin/true")");
+        replace(s, "HEALTH_CHECK_DELAY_SECONDS=2", "HEALTH_CHECK_DELAY_SECONDS=0");
+        replace(
+            s,
+            R"(LOGFILE="/var/log/$NAME.log")",
+            "LOGFILE=\"" + (this->dir / "driver.log").string() + "\""
+        );
+        replace(s, R"("/etc/init.d/$NAME")", "\"" + this->script.string() + "\"");
         std::ofstream(this->script) << s;
     }
 
     void TearDown() override { fs::remove_all(this->dir); }
 
-    void write_pid(const pid_t pid) const {
+    void write_pid(const std::string &pid) const {
         fs::create_directories(this->pid_file.parent_path());
         std::ofstream(this->pid_file) << pid;
     }
+
+    void write_pid(const pid_t pid) const { this->write_pid(std::to_string(pid)); }
 
     /// @returns the exit code of the script with the command.
     [[nodiscard]] int run(const std::string &command) const {
@@ -82,6 +91,25 @@ TEST_F(InitScriptTest, StatusNotRunning) {
 TEST_F(InitScriptTest, StatusStalePIDFile) {
     this->write_pid(999999999);
     EXPECT_EQ(this->run("status"), 1);
+}
+
+/// @brief it should exit with 3 for status when the PID file is empty, as the installer
+/// leaves it.
+TEST_F(InitScriptTest, StatusEmptyPIDFile) {
+    this->write_pid("");
+    EXPECT_EQ(this->run("status"), 3);
+}
+
+/// @brief it should exit with 0 for stop when no PID file exists.
+TEST_F(InitScriptTest, StopNotRunning) {
+    EXPECT_EQ(this->run("stop"), 0);
+}
+
+/// @brief it should remove a stale PID file and exit with 0 for stop.
+TEST_F(InitScriptTest, StopStalePIDFile) {
+    this->write_pid(999999999);
+    EXPECT_EQ(this->run("stop"), 0);
+    EXPECT_FALSE(fs::exists(this->pid_file));
 }
 
 /// @brief it should exit with 0 for start while the Driver already runs.

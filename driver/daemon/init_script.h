@@ -63,6 +63,12 @@ log_message() {
 
 VERSIONED_NAME=$($DAEMON version)
 
+# Checks /proc, not kill -0, because kill -0 fails for a user that does not own the
+# process.
+is_running() {
+    [ -n "$1" ] && [ -d "/proc/$1" ]
+}
+
 do_start() {
     # Check if the Driver is already running using the official PID.
     log_message "Starting $VERSIONED_NAME at $(date)" "$BLUE"
@@ -75,7 +81,7 @@ do_start() {
 
     if [ -f "$PIDFILE" ]; then
         PID=$(cat "$PIDFILE")
-        if kill -0 "$PID" 2>/dev/null; then
+        if is_running "$PID"; then
             log_message "$PRETTY_NAME is already running (PID: $PID)" "$YELLOW"
             return 0
         else
@@ -119,9 +125,9 @@ do_stop() {
     fi
 
     PID=$(cat "$PIDFILE")
-    if ! kill -0 "$PID" 2>/dev/null; then
+    if ! is_running "$PID"; then
         log_message "Removing stale PID file" "$YELLOW"
-        rm -f "$PIDFILE"
+        rm -f "$PIDFILE" || return 4
         return 0
     fi
     log_message "Stopping $PRETTY_NAME with PID $PID" "$BLUE"
@@ -141,12 +147,13 @@ do_stop() {
     return $RETVAL
 }
 
-# Read-only, so any user can run it: it never writes the log, and it checks /proc
-# because kill -0 fails for a user that does not own the root process.
+# Read-only, so any user can run it: it never writes the log. The installer leaves an
+# empty PID file, which means that the Driver never ran.
 do_status() {
-    if [ -f "$PIDFILE" ]; then
-        PID=$(cat "$PIDFILE")
-        if [ -n "$PID" ] && [ -d "/proc/$PID" ]; then
+    PID=""
+    [ -f "$PIDFILE" ] && PID=$(cat "$PIDFILE")
+    if [ -n "$PID" ]; then
+        if is_running "$PID"; then
             echo -e "${GREEN}$PRETTY_NAME is running (PID: $PID)${NC}"
             return 0
         else
@@ -198,8 +205,7 @@ case "$COMMAND" in
         do_stop
         ;;
     restart)
-        do_stop
-        do_start
+        do_stop && do_start
         ;;
     status)
         do_status
