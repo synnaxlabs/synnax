@@ -382,7 +382,8 @@ describe("http", () => {
       expect(Timeout.matches(err)).toBe(true);
       expect(Unreachable.matches(err)).toBe(false);
       expect((err as Error).cause).toMatchObject({ name: "TimeoutError" });
-      expect(requests).toBe(1);
+      // A slow runner can time out the client before the server's handler runs.
+      await expect.poll(() => requests).toBe(1);
     });
 
     test("rejects a send whose response body never ends", async () => {
