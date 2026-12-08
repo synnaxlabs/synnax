@@ -86,8 +86,9 @@ type FactoryConfig struct {
 	// [OPTIONAL] - Defaults to 5 seconds.
 	FetchMaxWait telem.TimeSpan
 	// MetadataMinAge is the least time between two metadata reads of the client of a
-	// read or write task. A write task fails a record that the cluster does not take
-	// only at its next try, which waits for a metadata read.
+	// read or write task, from 10 milliseconds to 5 minutes. A write task fails a
+	// record that the cluster does not take only at its next try, which waits for a
+	// metadata read.
 	//
 	// [OPTIONAL] - Defaults to 5 seconds.
 	MetadataMinAge telem.TimeSpan
@@ -155,7 +156,12 @@ func (c FactoryConfig) Validate() error {
 	v.NotNil("icd", c.ICD)
 	v.Positive("ping_timeout", c.PingTimeout)
 	v.Positive("fetch_max_wait", c.FetchMaxWait)
-	v.Positive("metadata_min_age", c.MetadataMinAge)
+	v.InBounds(
+		"metadata_min_age",
+		c.MetadataMinAge,
+		10*telem.Millisecond,
+		5*telem.Minute+1,
+	)
 	v.Positive("skip_hold", c.SkipHold)
 	v.Positive("stage_timeout", c.StageTimeout)
 	return v.Error()

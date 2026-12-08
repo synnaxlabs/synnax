@@ -138,11 +138,6 @@ var _ = Describe("Factory", func() {
 				"fetch_max_wait: must be positive",
 			),
 			Entry(
-				"metadata min age",
-				func(c *kafka.FactoryConfig) { c.MetadataMinAge = -telem.Second },
-				"metadata_min_age: must be positive",
-			),
-			Entry(
 				"skip hold",
 				func(c *kafka.FactoryConfig) { c.SkipHold = -telem.Second },
 				"skip_hold: must be positive",
@@ -157,6 +152,26 @@ var _ = Describe("Factory", func() {
 		It("Should default the stage timeout to 5 seconds", func() {
 			Expect(kafka.DefaultFactoryConfig.StageTimeout).To(Equal(5 * telem.Second))
 		})
+
+		DescribeTable(
+			"Should take a metadata min age that the client takes",
+			func(age telem.TimeSpan, valid bool) {
+				cfg := services()
+				cfg.MetadataMinAge = age
+				_, err := kafka.NewFactory(cfg)
+				if valid {
+					Expect(err).ToNot(HaveOccurred())
+					return
+				}
+				Expect(err).To(MatchError(ContainSubstring(
+					"metadata_min_age: must be in bounds",
+				)))
+			},
+			Entry("below 10 ms", 10*telem.Millisecond-1, false),
+			Entry("of 10 ms", 10*telem.Millisecond, true),
+			Entry("of 5 minutes", 5*telem.Minute, true),
+			Entry("above 5 minutes", 5*telem.Minute+1, false),
+		)
 	})
 
 	It("Should be named after the device make", func() {
