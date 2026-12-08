@@ -53,6 +53,28 @@ describe("Kafka Task Types", () => {
       ]);
     });
 
+    it("should reject a topic that the Core refuses", () => {
+      const result = Kafka.Task.deployReadConfigZ.safeParse({
+        ...valid,
+        topics: [createTopic("plant temps")],
+      });
+      expect(result.error?.issues).toEqual([
+        expect.objectContaining({
+          message:
+            "Topic must be 1 to 249 letters, digits, '.', '_', or '-', and not '.' or '..'",
+          path: ["topics", 0, "name"],
+        }),
+      ]);
+    });
+
+    it("should reject the topic ..", () => {
+      const result = Kafka.Task.deployReadConfigZ.safeParse({
+        ...valid,
+        topics: [createTopic("..")],
+      });
+      expect(result.success).toBe(false);
+    });
+
     it("should reject two topics with one name", () => {
       const result = Kafka.Task.deployReadConfigZ.safeParse({
         ...valid,
