@@ -36,7 +36,6 @@ func compileIfStatement(
 		return compileIfElse(ctx, hasElseClause, hasElseIf)
 	}
 
-	// Simple if without else
 	ctx.Writer.WriteIf(wasm.BlockTypeEmpty)
 	innerCtx := ctx.EnterBlock()
 	if _, err = CompileBlock(innerCtx.Child(ctx.AST.Block())); err != nil {
@@ -53,13 +52,11 @@ func compileIfElse(
 	ctx.Writer.WriteIf(wasm.BlockTypeEmpty)
 	innerCtx := ctx.EnterBlock()
 
-	// Compile the main if block
 	ifDiverged, err := CompileBlock(innerCtx.Child(ctx.AST.Block()))
 	if err != nil {
 		return false, errors.Wrap(err, "failed to compile if block")
 	}
 
-	// Track whether all branches diverge (starts with if branch)
 	allBranchesDiverge := ifDiverged
 
 	elseIfCtx, elseIfsDiverge, err := compileElseIfClauses(ctx, innerCtx)
@@ -68,7 +65,6 @@ func compileIfElse(
 	}
 	allBranchesDiverge = allBranchesDiverge && elseIfsDiverge
 
-	// Compile the final else clause
 	if hasElseClause {
 		ctx.Writer.WriteElse()
 		elseDiverged, err := CompileBlock(
@@ -79,19 +75,16 @@ func compileIfElse(
 		}
 		allBranchesDiverge = allBranchesDiverge && elseDiverged
 	} else if hasElseIf {
-		// If we only have else-if without final else, not all paths are covered
+		// With no final else, a path skips every branch.
 		ctx.Writer.WriteElse()
 		allBranchesDiverge = false
 	}
 
-	// Close all nested if blocks
 	for range ctx.AST.AllElseIfClause() {
 		ctx.Writer.WriteEnd()
 	}
 	ctx.Writer.WriteEnd()
 
-	// Only add unreachable if we have a complete else clause and all branches
-	// diverged
 	if hasElseClause && allBranchesDiverge {
 		ctx.Writer.WriteUnreachable()
 		return true, nil
@@ -114,11 +107,8 @@ func compileReturnStatement(ctx context.Context[parser.IReturnStatementContext])
 	if err != nil {
 		return errors.New("return statement not in function")
 	}
-	var returnType types.Type
-	if enclosingScope.Kind == symbol.KindFunction {
-		returnParam, _ := enclosingScope.Type.Outputs.Get(ir.DefaultOutputParam)
-		returnType = returnParam.Type
-	}
+	returnParam, _ := enclosingScope.Type.Outputs.Get(ir.DefaultOutputParam)
+	returnType := returnParam.Type
 	if !types.Equal(returnType, exprType) {
 		return expression.EmitCast(ctx, exprType, returnType)
 	}
@@ -130,8 +120,7 @@ func compileExpressionStatement(ctx context.Context[parser.IExpressionContext]) 
 	if err != nil {
 		return err
 	}
-	// Drop the result if the expression produced a value (statement-level expressions
-	// discard results)
+	// A statement discards the value of its expression.
 	if exprType.IsValid() {
 		ctx.Writer.WriteOpcode(wasm.OpDrop)
 	}

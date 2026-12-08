@@ -300,7 +300,7 @@ public:
         return 0;
     }
 
-    /// @brief marks every data input consumed at its current source timestamp,
+    /// @brief marks every data input consumed at its current source revision,
     /// so only writes after this call re-fire the node.
     void absorb_inputs();
 

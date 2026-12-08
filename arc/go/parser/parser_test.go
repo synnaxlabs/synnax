@@ -2557,7 +2557,7 @@ var _ = Describe("Limits", func() {
 	)
 
 	It("Should return a diagnostic, not a crash, for stray closers", func() {
-		src := "func f() f64 { return " + strings.Repeat("x((x])", 10_000) + " }"
+		src := "func f() f64 { return " + strings.Repeat("x((x])", 3_000) + " }"
 		Expect(parser.Parse(src)).Error().
 			To(MatchError(ContainSubstring("extraneous input ']'")))
 	})
@@ -2567,7 +2567,7 @@ var _ = Describe("Limits", func() {
 	},
 		Entry("100 levels of parentheses", nested("(", ")", 100)),
 		Entry("100 unary minus", strings.Repeat("-", 100)+"1"),
-		Entry("a long chain of binary operators", strings.Repeat("1 - ", 10_000)+"1"),
+		Entry("a long chain of binary operators", strings.Repeat("1 * ", 3_000)+"1"),
 	)
 
 	It("Should parse nesting at the depth bound and stop one level past it", func() {

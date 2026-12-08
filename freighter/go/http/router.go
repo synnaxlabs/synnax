@@ -114,12 +114,10 @@ type Router struct {
 	// fiber doesn't manage the lifecycle of WebSocket connections (streams), so the
 	// router cancels streamCtx when its lifetime ends or the app shuts down, and waits
 	// for streams to close on streamWg.
-	streamCtx context.Context
-	// cancelStreams cancels the streamCtx.
+	streamCtx     context.Context
 	cancelStreams context.CancelFunc
-	// streamWg is a WaitGroup that waits for all streams to close.
-	streamWg *sync.WaitGroup
-	// routes is a list of all routes that have been registered with the router.
+	streamWg      *sync.WaitGroup
+	// routes holds every route registered with the router.
 	routes []route
 }
 
@@ -133,7 +131,6 @@ func (r *Router) Context() context.Context { return r.streamCtx }
 // BindTo binds the router and all of its routes to the given fiber app.
 func (r *Router) BindTo(app *fiber.App) {
 	app.Hooks().OnPostShutdown(func(error) error {
-		// Cancel all streams and wait for them to close.
 		r.cancelStreams()
 		r.streamWg.Wait()
 		return nil

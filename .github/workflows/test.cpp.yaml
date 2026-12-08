@@ -222,9 +222,9 @@ jobs:
           exec bazel test ${{ inputs.sanitizers && '--config=asan' || '' }} \
             --test_output=errors "${args[@]}"
 
-      # The Ubuntu C++ bots have 4 vCPUs, 32 GB, and no swap. A sanitized compile takes
-      # up to 3.5 GB and the Bazel server up to 4 GB, so four compiles fit beside the
-      # Core service container.
+      # The Ubuntu C++ bots have 4 vCPUs, 32 GB, and swap only in RAM. A sanitized
+      # compile takes up to 3.5 GB and the Bazel server up to 4 GB, so four compiles fit
+      # beside the Core service container.
       - name: Test (Ubuntu)
         if: runner.os == 'Linux'
         shell: bash
@@ -327,8 +327,8 @@ jobs:
           repository-cache: false
 
       # A clang-tidy action peaks near 2.7 GB and the Bazel server near 1 GB. The build
-      # bots have no swap and other processes can hold memory, so the job count comes
-      # from the memory free at the start, up to four.
+      # bots swap only in RAM and other processes can hold memory, so the job count
+      # comes from the memory free at the start, up to four.
       - name: Lint
         env:
           TARGETS: ${{ inputs.targets }}

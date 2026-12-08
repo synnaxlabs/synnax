@@ -85,7 +85,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
 
   constructor({ unary, cache }: ClientConfig) {
     const store = cache.createTable<Key, Named>({
-      name: "colors",
+      name: "named colors",
       fetch: async (keys) => await this.execRetrieve(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });

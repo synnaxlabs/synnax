@@ -33,7 +33,7 @@ describe("HTTP Device.Select", () => {
     await renderSelect(client);
     fireEvent.click(await findDialogTrigger());
     fireEvent.click(await screen.findByText("Connect HTTP server"));
-    expect(await screen.findByPlaceholderText("www.example.com")).toBeTruthy();
+    expect(await screen.findByLabelText(/^Host/)).toBeTruthy();
   });
 
   it("should open the connect modal when an unconfigured HTTP server is selected", async () => {

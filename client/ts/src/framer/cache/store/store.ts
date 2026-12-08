@@ -144,7 +144,6 @@ export class Store {
   // streamed holds the newest streamed series of each channel with no stored samples.
   private readonly streamed = new Map<channel.Key, Series>();
   private bytes = 0;
-  private readonly calculated = new Set<channel.Key>();
   private readonly names = new Map<channel.Key, string>();
   // leaseholders holds the node of each stored channel.
   private readonly leaseholders = new Map<channel.Key, number>();
@@ -316,11 +315,6 @@ export class Store {
     if (this.signalsSince != null) this.signalsSince = this.now();
   }
 
-  /** @returns true when the channel is calculated. */
-  isCalculated(ch: channel.Key): boolean {
-    return this.calculated.has(ch);
-  }
-
   /**
    * Records the channel, which decides whether history signals name it, and which index
    * the streamer groups its missed spans under.
@@ -332,8 +326,6 @@ export class Store {
       this.indexOf.set(p.key, index);
       this.indexOf.set(index, index);
     }
-    if (calculated(p)) this.calculated.add(p.key);
-    else this.calculated.delete(p.key);
     if (p.virtual) this.leaseholders.delete(p.key);
     else this.leaseholders.set(p.key, p.leaseholder);
   }
@@ -482,8 +474,9 @@ export class Store {
 
   /**
    * Opens the block for the stream's block-aligned samples of its channel. The block it
-   * replaces closes, complete when the stream moved past it. The store keeps an open
-   * block.
+   * replaces closes. It is complete when the stream moved past it and each clock's
+   * stamp block covers its tile. Otherwise its coverage stays where its streamed
+   * samples end. The store keeps an open block.
    */
   join(block: cacheBlock.Raw): void {
     const live = this.liveOf(block.channel);
@@ -549,12 +542,16 @@ export class Store {
   }
 
   // Closes the open block. It keeps its streamed samples as fetched ones, and is
-  // complete when the stream moved past it.
+  // complete when the stream moved past it and each clock's stamp block covers it.
   private seal(live: Live, complete = false): void {
     const { block } = live;
     if (block == null) return;
     flushInto(block, live.buffer);
-    if (complete) block.extend(block.range.end);
+    const counts = complete ? this.stampCounts(block) : null;
+    if (counts != null) {
+      block.fill([], block.range.end, counts);
+      block.extend(block.range.end);
+    }
     block.buffer = null;
     live.block = null;
     this.set(cacheBlock.rawKey(block.channel, block.tile), block);
@@ -620,6 +617,21 @@ export class Store {
         block.trim(clock, kept.alignment, kept.time);
       }
     }
+  }
+
+  // Returns the stamps in the whole tile of each clock that times the block from
+  // another channel's stamp block, or null when one does not cover the tile. A channel
+  // that paused at the block's end holds fewer samples than its clock has stamps. Clock
+  // 0 has no stamps.
+  private stampCounts(block: cacheBlock.Raw): Map<number, number> | null {
+    const counts = new Map<number, number>();
+    for (const clock of block.clocks) {
+      if (clock === 0 || clock === block.channel) continue;
+      const stamps = this.peekRaw(clock, block.tile);
+      if (stamps == null || stamps.coveredEnd.before(block.range.end)) return null;
+      counts.set(clock, stamps.count(clock));
+    }
+    return counts;
   }
 
   // Returns the cached raw block, leaving its recency alone.

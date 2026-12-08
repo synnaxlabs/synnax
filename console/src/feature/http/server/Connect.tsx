@@ -123,7 +123,6 @@ const Connect = ({
               <Address.Field
                 path={formPath.address}
                 defaultPort={transportType === "tls" ? TLS_PORT : PLAINTEXT_PORT}
-                hostPlaceholder="www.example.com"
                 autoFocus
               />
               <Form.TextField
@@ -197,14 +196,12 @@ const Connect = ({
                       path={header.header}
                       label="Header"
                       padHelpText={false}
-                      inputProps={HEADER_INPUT_PROPS}
                     />
                   ) : (
                     <Form.TextField
                       path={query.parameter}
                       label="Parameter"
                       padHelpText={false}
-                      inputProps={PARAMETER_INPUT_PROPS}
                     />
                   )}
                   <Secret.Field
@@ -276,9 +273,7 @@ const PLAINTEXT_PORT = 80;
 
 const TLS_PORT = 443;
 
-const BASE_PATH_INPUT_PROPS = { placeholder: "/api/v1" } as const;
-
-const USERNAME_INPUT_PROPS = { placeholder: "user@example.com" } as const;
+const BASE_PATH_INPUT_PROPS = { placeholder: "None" } as const;
 
 /** The basic auth username and password, equally wide on one line. */
 const LoginField = ({ value, onChange }: Input.Control<string>): ReactElement => {
@@ -286,7 +281,7 @@ const LoginField = ({ value, onChange }: Input.Control<string>): ReactElement =>
   const rack = Form.useFieldValue(formPath.rack);
   return (
     <div className={CSS.BE("http-server-connect", "login")}>
-      <Input.Text {...USERNAME_INPUT_PROPS} value={value} onChange={onChange} />
+      <Input.Text value={value} onChange={onChange} />
       <Secret.Field
         path={basic.password}
         label="Password"
@@ -300,10 +295,6 @@ const LoginField = ({ value, onChange }: Input.Control<string>): ReactElement =>
 };
 
 const renderLogin = Component.renderProp(LoginField);
-
-const HEADER_INPUT_PROPS = { placeholder: "X-API-Key" } as const;
-
-const PARAMETER_INPUT_PROPS = { placeholder: "key" } as const;
 
 const MAX_CONCURRENT_INPUT_PROPS = {
   bounds: { lower: 1, upper: 64 },

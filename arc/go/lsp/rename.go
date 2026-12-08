@@ -19,6 +19,7 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
@@ -179,10 +180,7 @@ func (s *Server) tokenRenameEdits(
 		if tokenText != name {
 			continue
 		}
-		start := protocol.Position{
-			Line:      uint32(t.GetLine() - 1),
-			Character: uint32(t.GetColumn()),
-		}
+		start := diagnostics.TokenStart(t)
 		sym, member := members[i]
 		var err error
 		if !member {
@@ -204,10 +202,8 @@ func (s *Server) tokenRenameEdits(
 			(channel && sym.ID != targetSym.ID) {
 			continue
 		}
-		end := start
-		end.Character += uint32(len(tokenText))
 		edits = append(edits, protocol.TextEdit{
-			Range:   protocol.Range{Start: start, End: end},
+			Range:   protocol.Range{Start: start, End: diagnostics.TokenEnd(t)},
 			NewText: newName,
 		})
 	}

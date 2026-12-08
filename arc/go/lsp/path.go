@@ -12,12 +12,12 @@ package lsp
 import (
 	"context"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/set"
 	"go.lsp.dev/protocol"
 )
@@ -197,13 +197,10 @@ func holds(r protocol.Range, pos protocol.Position) bool {
 
 // tokenRange returns the range of a token that spans one line.
 func tokenRange(t antlr.Token) protocol.Range {
-	start := protocol.Position{
-		Line:      uint32(t.GetLine() - 1),
-		Character: uint32(t.GetColumn()),
+	return protocol.Range{
+		Start: diagnostics.TokenStart(t),
+		End:   diagnostics.TokenEnd(t),
 	}
-	end := start
-	end.Character += uint32(utf8.RuneCountInString(t.GetText()))
-	return protocol.Range{Start: start, End: end}
 }
 
 // placeholderTokens returns the tokens of each placeholder of the format strings in

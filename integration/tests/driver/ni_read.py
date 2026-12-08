@@ -183,7 +183,7 @@ class NIAnalogReadScaled(NIAnalogReadTaskCase):
                 frame_size=int(config.sample_rate / config.stream_rate),
             )
 
-        end = sy.TimeStamp.now()
+        end = sy.Timestamp.now()
         tr = sy.TimeRange(start, end)
 
         # Expected bounds per channel (port order: map, lin, none)
@@ -222,9 +222,9 @@ class NIAnalogReadScaled(NIAnalogReadTaskCase):
                 streamer.read(timeout=30)
 
             # Capture pre-tare averages
-            pre_start = sy.TimeStamp.now()
+            pre_start = sy.Timestamp.now()
             hold(0.5, reason="fixed sample window")
-            pre_end = sy.TimeStamp.now()
+            pre_end = sy.Timestamp.now()
             pre_tr = sy.TimeRange(pre_start, pre_end)
 
             pre_avgs: dict[int, float] = {}
@@ -260,9 +260,9 @@ class NIAnalogReadScaled(NIAnalogReadTaskCase):
                     self.fail("No tared values arrived within 5 s of the tare")
 
             # Capture post-tare values
-            post_start = sy.TimeStamp.now()
+            post_start = sy.Timestamp.now()
             hold(0.5, reason="fixed sample window")
-            post_end = sy.TimeStamp.now()
+            post_end = sy.Timestamp.now()
 
         post_tr = sy.TimeRange(post_start, post_end)
 

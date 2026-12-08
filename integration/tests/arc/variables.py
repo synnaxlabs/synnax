@@ -1164,7 +1164,7 @@ class Variables(ArcCase):
         entered = self.read_tlm("computed_entered_out", 0)
 
         # A call input is computed when the trigger fires, not at program start.
-        before = int(sy.TimeStamp.now())
+        before = int(sy.Timestamp.now())
         self.writer.write("computed_now_fire", 1)
         self.wait_for_gt("computed_now_out", before)
 

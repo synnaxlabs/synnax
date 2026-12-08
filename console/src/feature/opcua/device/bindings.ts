@@ -8,16 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { channel, opcua, Synnax } from "@synnaxlabs/client";
-import { caseconv } from "@synnaxlabs/x";
 
-import { readNodeTimeout } from "@/feature/opcua/device/commandTimeout";
-import { use } from "@/feature/opcua/device/queries";
 import type { ScanTarget } from "@/feature/opcua/device/scanCommand";
-import { type Device, type Properties, SCHEMAS } from "@/feature/opcua/device/types";
-import { readNodeTimeout as serverReadNodeTimeout } from "@/feature/opcua/server/command";
+import { readNodeTimeout } from "@/feature/opcua/server/command";
 import { use as useServer } from "@/feature/opcua/server/queries";
-import { FLAGS } from "@/flags";
-import { Device as PlatformDevice } from "@/platform/device";
 
 /** A channel bound to a node, or to a member of the node's structure value. */
 export interface ReadBinding {
@@ -47,67 +41,6 @@ export interface Target extends ScanTarget {
   bindings: Bindings;
 }
 
-const fromProperties = ({ read, write }: Properties): Bindings => ({
-  indexes: read.indexes,
-  reads: [
-    ...Object.entries(read.channels).map(([node, channel]) => ({
-      node,
-      field: "",
-      channel,
-    })),
-    ...read.fields.map(({ nodeId, field, channel }) => ({
-      node: nodeId,
-      field,
-      channel,
-    })),
-  ],
-  writes: Object.entries(write.channels).map(([node, channel]) => ({ node, channel })),
-});
-
-const toProperties = ({
-  indexes,
-  reads,
-  writes,
-}: Bindings): Pick<Properties, "read" | "write"> => ({
-  read: {
-    indexes,
-    channels: Object.fromEntries(
-      reads.filter(({ field }) => field === "").map((b) => [b.node, b.channel]),
-    ),
-    fields: reads
-      .filter(({ field }) => field !== "")
-      .map(({ node, field, channel }) => ({ nodeId: node, field, channel })),
-  },
-  write: { channels: Object.fromEntries(writes.map((b) => [b.node, b.channel])) },
-});
-
-const fromDevice = ({ key, name, rack, configured, properties }: Device): Target => ({
-  key,
-  name,
-  rack,
-  configured: configured ?? false,
-  bindings: fromProperties(properties),
-  readNodeTimeout: readNodeTimeout(properties.connection),
-});
-
-const retrieveGeneric = async (client: Synnax, key: string): Promise<Target> =>
-  fromDevice(await client.devices.retrieve({ key, schemas: SCHEMAS }));
-
-const writeGeneric = async (
-  client: Synnax,
-  key: string,
-  before: Bindings,
-  after: Bindings,
-): Promise<void> => {
-  const { properties } = await client.devices.retrieve({ key, schemas: SCHEMAS });
-  await PlatformDevice.setProperties(
-    client,
-    { key, properties: { ...properties, ...toProperties(after) } },
-    { ...properties, ...toProperties(before) },
-    SCHEMAS,
-  );
-};
-
 const toBindings = ({ reads, writes, unresolved }: opcua.server.Server): Bindings => {
   const allReads = [
     ...reads,
@@ -130,10 +63,14 @@ const fromServer = (server: opcua.server.Server): Target => ({
   configured: true,
   bindings: toBindings(server),
   connection: server.connection,
-  readNodeTimeout: serverReadNodeTimeout(server.connection),
+  readNodeTimeout: readNodeTimeout(server.connection),
 });
 
-const retrieveTyped = async (client: Synnax, key: string): Promise<Target> =>
+/**
+ * Retrieves the server that a task configures.
+ * @throws {NotFoundError} if the server does not exist.
+ */
+export const retrieveTarget = async (client: Synnax, key: string): Promise<Target> =>
   fromServer(await client.opcua.servers.retrieve({ key }));
 
 interface Changes<B extends WriteBinding> {
@@ -171,7 +108,14 @@ const insert = (
   insert: { path: [list], value, guards: [] },
 });
 
-const writeTyped = async (
+/**
+ * Writes the bindings that changed from before to after. A binding compares by its
+ * channel, a write keeps the bindings that another write stored since before, and a
+ * binding whose node ID names its namespace by index waits in the unresolved list for
+ * the scan task.
+ * @throws {NotFoundError} if the server does not exist.
+ */
+export const writeBindings = async (
   client: Synnax,
   key: string,
   before: Bindings,
@@ -233,11 +177,8 @@ const normalizeNode = (id: string): string => {
   return normalizeIdentifier(id);
 };
 
-// A generic device stores its node IDs as record keys, which the Core camel-cases.
-const isNode = FLAGS.typedOPCUAServers
-  ? (stored: string, id: string): boolean => normalizeNode(stored) === normalizeNode(id)
-  : (stored: string, id: string): boolean =>
-      stored === id || stored === caseconv.snakeToCamelKey(id);
+const isNode = (stored: string, id: string): boolean =>
+  normalizeNode(stored) === normalizeNode(id);
 
 /** A task channel that reads a node, or a member of the node's structure value. */
 export interface ReadSource {
@@ -318,28 +259,6 @@ export const bindCommand = (
   bindings.writes.push({ node: source.nodeId, channel: key });
 };
 
-/**
- * Retrieves the server that a task configures. Reads the typed server table when
- * `typedOPCUAServers` is on.
- * @throws {NotFoundError} if the server does not exist.
- */
-export const retrieveTarget = FLAGS.typedOPCUAServers ? retrieveTyped : retrieveGeneric;
-
-/**
- * Writes the bindings that changed from before to after. Writes the typed server table
- * when `typedOPCUAServers` is on. There, a binding compares by its channel, a write
- * keeps the bindings that another write stored since before, and a binding whose node
- * ID names its namespace by index waits in the unresolved list for the scan task.
- * @throws {NotFoundError} if the server does not exist.
- */
-export const writeBindings = FLAGS.typedOPCUAServers ? writeTyped : writeGeneric;
-
-const useGeneric = ({ key }: { key: string }): Target => fromDevice(use({ key }));
-
-const useTyped = ({ key }: { key: string }): Target => fromServer(useServer({ key }));
-
-/**
- * The server with the key. Suspends until it resolves. Reads the typed server table
- * when `typedOPCUAServers` is on.
- */
-export const useTarget = FLAGS.typedOPCUAServers ? useTyped : useGeneric;
+/** The server with the key. Suspends until it resolves. */
+export const useTarget = ({ key }: { key: string }): Target =>
+  fromServer(useServer({ key }));

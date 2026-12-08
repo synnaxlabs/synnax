@@ -32,16 +32,8 @@ using namespace testutil;
 TEST_F(SchedulerTest, GatedScopeDoesNotExecuteBeforeActivation) {
     auto &trigger = mock("trigger");
     auto &stage_node = mock("stage_node");
-    ir::Handle act{"trigger", "output"};
-    auto gated = parallel_scope("stage", {stratum_of({ir::node_member("stage_node")})});
-    gated.activations = {{.on = act, .kind = ir::EdgeKind::Conditional}};
-    auto ir = program_of(
-        {ir_node("trigger", {"output"}), ir_node("stage_node")},
-        {},
-        root_scope({ir::node_member("trigger"), ir::scope_member(std::move(gated))})
-    );
-    const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    const auto s = build(gated_stage());
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(trigger.next_called, 1);
     EXPECT_EQ(stage_node.next_called, 0);
 }
@@ -49,22 +41,12 @@ TEST_F(SchedulerTest, GatedScopeDoesNotExecuteBeforeActivation) {
 TEST_F(SchedulerTest, GatedScopeActivatesOnceHandleFires) {
     mock("trigger", {true});
     auto &stage_node = mock("stage_node");
-    ir::Handle act{"trigger", "output"};
-    auto gated = parallel_scope("stage", {stratum_of({ir::node_member("stage_node")})});
-    gated.activations = {{.on = act, .kind = ir::EdgeKind::Conditional}};
-    auto ir = program_of(
-        {ir_node("trigger", {"output"}), ir_node("stage_node")},
-        {},
-        root_scope({ir::node_member("trigger"), ir::scope_member(std::move(gated))})
-    );
-    const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    const auto s = build(gated_stage());
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(stage_node.next_called, 1);
     EXPECT_EQ(stage_node.reset_called, 1);
     // Stays active without re-activating; the entry member fired once.
-    s->next(
-        {.elapsed = 2 * x::telem::MILLISECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MILLISECOND));
     EXPECT_EQ(stage_node.next_called, 1);
     EXPECT_EQ(stage_node.reset_called, 1);
 }
@@ -75,15 +57,7 @@ TEST_F(SchedulerTest, GatedScopeActivatesOnceHandleFires) {
 TEST_F(SchedulerTest, ReactivationAfterResetStampsFromTheNewCycle) {
     mock("trigger", {true});
     auto &stage_node = mock("stage_node");
-    ir::Handle act{"trigger", "output"};
-    auto gated = parallel_scope("stage", {stratum_of({ir::node_member("stage_node")})});
-    gated.activations = {{.on = act, .kind = ir::EdgeKind::Conditional}};
-    auto ir = program_of(
-        {ir_node("trigger", {"output"}), ir_node("stage_node")},
-        {},
-        root_scope({ir::node_member("trigger"), ir::scope_member(std::move(gated))})
-    );
-    const auto s = build(std::move(ir));
+    const auto s = build(gated_stage());
 
     const auto first = x::telem::TimeStamp(5 * x::telem::SECOND);
     s->next(
@@ -132,7 +106,7 @@ TEST_F(SchedulerTest, AnonymousTopLevelAlwaysScopeAutoActivates) {
         root_scope({ir::scope_member(std::move(anon))})
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(n.reset_called, 1);
     EXPECT_EQ(n.next_called, 1);
 }
@@ -150,7 +124,7 @@ TEST_F(SchedulerTest, NamedTopLevelGatedScopeWithoutHandleStaysInert) {
         root_scope({ir::scope_member(std::move(gated))})
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(n.reset_called, 0);
     EXPECT_EQ(n.next_called, 0);
 }
@@ -174,7 +148,7 @@ TEST_F(SchedulerTest, CascadeResetsNestedAlwaysScopeOnActivation) {
         root_scope({ir::node_member("trigger"), ir::scope_member(std::move(outer))})
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(inner.reset_called, 1);
     EXPECT_EQ(inner.next_called, 1);
 }
@@ -199,7 +173,7 @@ TEST_F(SchedulerTest, CascadeThroughNestedAlwaysScopesAtDepth) {
         root_scope({ir::scope_member(std::move(outer))})
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(leaf.reset_called, 1);
     EXPECT_EQ(leaf.next_called, 1);
 }
@@ -231,7 +205,7 @@ TEST_F(SchedulerTest, IndependentTopLevelGatedScopes) {
         )
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(a.next_called, 1);
     EXPECT_EQ(b.next_called, 0);
 }
@@ -254,7 +228,7 @@ TEST_F(SchedulerTest, MixedContinuousAndConditionalInSameGraph) {
         )
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(b.next_called, 1);
     EXPECT_EQ(c.next_called, 1);
 }
