@@ -58,8 +58,8 @@ const BottomToggleButton = (): ReactElement => {
 };
 
 export interface TopProps {
-  /** Renders the trimmed secondary window variant: the controls toggle in place of the
-   * project selector and Core badge. */
+  /** Renders the bar of a secondary window: the Controls toggle replaces the version
+   * badge, the Docs, Library, and Settings buttons, and the Core badge. */
   secondary?: boolean;
 }
 

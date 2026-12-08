@@ -71,6 +71,6 @@ const Delete = ({
 
 /**
  * Opens a dialog that deletes ICDs. While a task uses one of them, the dialog names the
- * tasks and offers no Delete.
+ * tasks and disables Delete.
  */
 export const useDeleteModal = Modals.create(Delete);
