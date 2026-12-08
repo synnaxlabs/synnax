@@ -35,10 +35,16 @@ using x::bench::run_with_alloc_tracking;
 class BenchNode final : public node::Node {
 public:
     std::vector<bool> truthy;
+    /// @brief makes the node fire in its first cycle only.
+    bool once;
+    bool fired = false;
 
-    explicit BenchNode(std::vector<bool> t = {}): truthy(std::move(t)) {}
+    explicit BenchNode(std::vector<bool> t = {}, const bool once = false):
+        truthy(std::move(t)), once(once) {}
 
     x::errors::Error next(node::Context &ctx) override {
+        if (this->once && this->fired) return x::errors::NIL;
+        this->fired = true;
         for (size_t i = 0; i < this->truthy.size(); ++i)
             if (this->truthy[i]) ctx.mark_changed(i);
         return x::errors::NIL;
@@ -115,12 +121,13 @@ Program build_fanout_chain(size_t n) {
     return p;
 }
 
-Program build_deep_nested(size_t depth) {
+/// @brief builds depth nested scopes that a trigger starts, in each cycle if restart.
+Program build_deep_nested(size_t depth, const bool restart = false) {
     Program p;
     p.ir.nodes.push_back(ir_node("leaf"));
     p.nodes["leaf"] = std::make_unique<BenchNode>();
     p.ir.nodes.push_back(ir_node("trigger", {"go"}));
-    p.nodes["trigger"] = std::make_unique<BenchNode>(std::vector<bool>{true});
+    p.nodes["trigger"] = std::make_unique<BenchNode>(std::vector<bool>{true}, !restart);
 
     ir::Scope current;
     current.key = "s0";
@@ -313,6 +320,11 @@ void BM_TickDeepNestedScopes(benchmark::State &state) {
     run_tick_bench(state, build_deep_nested(state.range(0)));
 }
 BENCHMARK(BM_TickDeepNestedScopes)->Arg(4)->Arg(16)->Arg(64);
+
+void BM_TickDeepNestedRestart(benchmark::State &state) {
+    run_tick_bench(state, build_deep_nested(state.range(0), true));
+}
+BENCHMARK(BM_TickDeepNestedRestart)->Arg(4)->Arg(16)->Arg(64);
 
 void BM_TickSequentialCascade(benchmark::State &state) {
     run_tick_bench(state, build_sequential_chain(state.range(0)));

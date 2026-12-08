@@ -139,6 +139,8 @@ type shellBuilder struct {
 	edges []ir.Edge
 	// sources maps the key of each node of a flow or a call to its statement.
 	sources map[string]antlr.ParserRuleContext
+	// argNodes holds the key of each node that uses the channel of an argument.
+	argNodes set.Set[string]
 	// uses maps the key of each node of a copy to a note with the line that makes it.
 	uses map[string]string
 	// copied holds each named stage or sequence that has a copy in the program.
@@ -205,6 +207,7 @@ func newShellBuilder(
 		lines:       map[string]int{},
 		runs:        set.Set[string]{},
 		sources:     map[string]antlr.ParserRuleContext{},
+		argNodes:    set.Set[string]{},
 		uses:        map[string]string{},
 		copied:      set.Set[*symbol.Symbol]{},
 	}
@@ -273,6 +276,13 @@ func (s *shellBuilder) channelName(sym *symbol.Symbol) string {
 		return arg.name
 	}
 	return sym.Name
+}
+
+// addArgNode records the node key if an argument binds the channel that sym names.
+func (s *shellBuilder) addArgNode(sym *symbol.Symbol, key string) {
+	if _, ok := s.args[sym]; ok {
+		s.argNodes.Add(key)
+	}
 }
 
 // declaredKey returns the key of the channel that sym names or aliases, with no
@@ -1123,10 +1133,15 @@ func instantiate[T antlr.ParserRuleContext](
 	shell.bodyNodes = append(shell.bodyNodes, nodes...)
 	shell.edges = append(shell.edges, edges...)
 	if body.Parent.Kind == symbol.KindModule {
-		// The module reports the loops of its own statements.
+		// The module reports its own loops, so only a node on an argument has a line.
 		for _, n := range shell.bodyNodes[start:] {
-			delete(shell.sources, n.Key)
+			if shell.argNodes.Contains(n.Key) {
+				shell.sources[n.Key] = ctx.AST
+			} else {
+				delete(shell.sources, n.Key)
+			}
 		}
+		return scope, true
 	}
 	if antlr.ParserRuleContext(ctx.AST) == body.AST {
 		return scope, true
@@ -2113,6 +2128,7 @@ func buildChannelReadNode(
 		Outputs:  types.Params{{Name: ir.DefaultOutputParam, Type: sym.Type.Unwrap()}},
 	}
 	n.Channels.Read[chKey] = shell.channelName(sym)
+	shell.addArgNode(sym, nodeKey)
 	return newNodeResult(n, "", ir.DefaultOutputParam), true
 }
 
@@ -2135,6 +2151,7 @@ func buildChannelWriteNode(
 		Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.U8()}},
 	}
 	n.Channels.Write[chKey] = shell.channelName(sym)
+	shell.addArgNode(sym, nodeKey)
 	return newNodeResult(n, ir.DefaultInputParam, ir.DefaultOutputParam), true
 }
 
@@ -2300,6 +2317,7 @@ func wireVarEdges[T antlr.ParserRuleContext](
 			if p.Type.Kind == types.KindChan {
 				n.Inputs[i].Value = arg.channel
 				bindParameterChannel(&n.Channels, vsym, arg)
+				shell.argNodes.Add(n.Key)
 			}
 			continue
 		}
@@ -3394,6 +3412,7 @@ func (p *inputParser) parseChannel(
 	}
 	key, name := p.shell.channelKey(sym), p.shell.channelName(sym)
 	symbol.ResolveInputChannel(&p.node.Channels, p.fnSym, paramName, key, name)
+	p.shell.addArgNode(sym, p.node.Key)
 	return key, paramType, true
 }
 

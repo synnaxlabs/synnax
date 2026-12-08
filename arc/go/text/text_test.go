@@ -11772,6 +11772,34 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				}
 			}
 		`),
+		Entry("a call of a function with a channel as its argument", `
+			start => main(double(pressure), valve)
+			func double(x f64) f64 {
+				return x * 2.0
+			}
+		`),
+		Entry("an expression for an inline copy", `
+			stage holder {
+				inline main(pressure * 2.0, valve)
+			}
+			start => holder
+		`),
+		Entry("a channel-read variable for an inline copy", `
+			stage holder {
+				double := pressure * 2.0
+				inline main(double, valve)
+			}
+			start => holder
+		`),
+		Entry("a call of a function with a channel for an inline copy", `
+			stage holder {
+				inline main(double(pressure), valve)
+			}
+			start => holder
+			func double(x f64) f64 {
+				return x * 2.0
+			}
+		`),
 	)
 
 	It("Should reject an expression argument for a series parameter", func(
