@@ -73,20 +73,19 @@ class TestUDPTasks:
     def test_payload_type(self) -> None:
         """Should create tasks of the UDP read and write types."""
         key = uuid4()
-        assert sy.udp.ReadTask(device=key).to_payload().type == "udp_read"
-        assert sy.udp.WriteTask(device=key).to_payload().type == "udp_write"
+        assert sy.udp.ReadTask(name="Read", device=key).to_payload().type == "udp_read"
+        assert (
+            sy.udp.WriteTask(name="Write", device=key).to_payload().type == "udp_write"
+        )
 
     def test_read_task(
         self, client: sy.Synnax, rack: sy.Rack, task_targets: TaskTargets
     ) -> None:
         """Should store a read config that names a socket and parse it again."""
         socket = client.udp.sockets.create(new_socket(rack))
-        task = sy.udp.ReadTask(
-            name="Read",
-            device=socket.key,
-            entries=[create_read_entry(client, None)],
-        )
+        task = sy.udp.ReadTask(name="Read", entries=[create_read_entry(client, None)])
         task_targets.attach(task.config)
+        task.config.device = socket.key
         client.tasks.configure(task)
         parsed = sy.udp.ReadTask(client.tasks.retrieve(key=task.key))
         assert parsed.config.device == socket.key
@@ -98,11 +97,10 @@ class TestUDPTasks:
         """Should store a write config that names a socket and parse it again."""
         socket = client.udp.sockets.create(new_socket(rack))
         task = sy.udp.WriteTask(
-            name="Write",
-            device=socket.key,
-            targets=[create_write_target(client, None)],
+            name="Write", targets=[create_write_target(client, None)]
         )
         task_targets.attach(task.config)
+        task.config.device = socket.key
         client.tasks.configure(task)
         parsed = sy.udp.WriteTask(client.tasks.retrieve(key=task.key))
         assert parsed.config.device == socket.key

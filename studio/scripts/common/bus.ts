@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type rack, serial, type Synnax, udp } from "@synnaxlabs/client";
+import { type rack, serial, type Synnax } from "@synnaxlabs/client";
 import type { Locator } from "playwright";
 
 import { capture, fixtures } from "@/index";
@@ -184,7 +184,7 @@ export const tcpDevice = (name: string): Device => ({
 const UDP_DEVICE_PORT = 5005;
 const UDP_LOCAL_PORT = 5006;
 
-/** udpDevice returns a device on a simulated UDP device. */
+/** udpDevice returns a socket on a simulated UDP device. */
 export const udpDevice = (name: string): Device => ({
   make: "udp",
   name,
@@ -196,14 +196,14 @@ export const udpDevice = (name: string): Device => ({
       peerPort: UDP_LOCAL_PORT,
     });
     return {
-      create: createDevice(
-        { make: "udp", name },
-        `${host}:${UDP_DEVICE_PORT}`,
-        udp.propertiesZ.parse({
-          localPort: UDP_LOCAL_PORT,
+      create: async (client, rack) => {
+        await client.udp.sockets.create({
+          rack,
+          name,
+          local: { port: UDP_LOCAL_PORT },
           remote: { host, port: UDP_DEVICE_PORT },
-        }),
-      ),
+        });
+      },
       stop: sim.stop,
     };
   },

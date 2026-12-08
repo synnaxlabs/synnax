@@ -21,7 +21,6 @@ import { type ReactElement, startTransition, useState } from "react";
 
 import { ConfigureHardware } from "@/feature/device/Configure";
 import {
-  CONNECT_NETWORK,
   FIND_HARDWARE,
   type Findable,
   NETWORK,
@@ -125,7 +124,7 @@ const Picker = ({ racks, rack: rackKey, onSelect }: PickerProps): ReactElement =
       <Modal.Body gap="huge" justify="start">
         <Group
           title="Connect by address"
-          integrations={CONNECT_NETWORK}
+          integrations={NETWORK}
           getReason={getReason}
           onSelect={onSelect}
         />
@@ -177,7 +176,7 @@ const Connect = ({
 }: Session.Modals.ContentProps<ConnectModalParams, void>): ReactElement => {
   const { data: racks, variant } = PRack.useResultMultiple({});
   const [selected, setSelected] = useState<string | null>(integration ?? null);
-  const network = CONNECT_NETWORK.find(({ key }) => key === selected);
+  const network = NETWORK.find(({ key }) => key === selected);
   // A network form reads its default rack once, so it waits while the rack list loads.
   if (selected == null || (network != null && variant === "loading"))
     return <Picker racks={racks} rack={rackKey} onSelect={setSelected} />;

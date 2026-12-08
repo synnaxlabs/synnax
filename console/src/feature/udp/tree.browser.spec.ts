@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { udp } from "@synnaxlabs/client";
+import { task, udp } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { UDP } from "@/feature/udp";
-import { createRack, createTypedSocket } from "@/feature/udp/testutil";
+import { createRack, createSocket } from "@/feature/udp/testutil";
 import { Tree } from "@/platform/tree";
 import {
   createHostItems,
@@ -25,32 +25,40 @@ import {
   renderLiveTree,
   renderTreeContextMenu,
 } from "@/platform/tree/testutil";
-import { awaitTextEditingElement, commitTextEdit } from "@/testutil";
+import { Session } from "@/session";
+import {
+  awaitTextEditingElement,
+  commitTextEdit,
+  createTestStore,
+  resolveFocusedTab,
+  type TestStore,
+} from "@/testutil";
 
 const client = createTestClient();
 
 describe("UDP socket tree context menu", async () => {
   const rack = await createRack(client);
-  const { ContextMenu } = UDP.Socket.TREE_ITEMS.udp_socket;
+  const { ContextMenu } = UDP.TREE_ITEMS.udp_socket;
   assertDefined(ContextMenu);
 
-  const renderMenu = async (sockets: udp.socket.Socket[]) =>
+  const renderMenu = async (sockets: udp.socket.Socket[], store?: TestStore) =>
     await renderTreeContextMenu(ContextMenu, {
       client,
+      store,
       resources: sockets.map((s) =>
         createResource(udp.socket.resourceID(s.key), s.name),
       ),
     });
 
   it("should offer Rename for one socket", async () => {
-    await renderMenu([await createTypedSocket(client, rack.key)]);
+    await renderMenu([await createSocket(client, rack.key)]);
     expect(await screen.findByText("Rename")).toBeTruthy();
   });
 
   it("should not offer Rename for several sockets", async () => {
     await renderMenu([
-      await createTypedSocket(client, rack.key),
-      await createTypedSocket(client, rack.key),
+      await createSocket(client, rack.key),
+      await createSocket(client, rack.key),
     ]);
     await screen.findByText("Delete");
     expect(screen.queryByText("Rename")).toBeNull();
@@ -68,12 +76,12 @@ describe("UDP socket tree context menu", async () => {
             Tree.toResource("udp_socket"),
           ),
         ]),
-        ...UDP.Socket.TREE_ITEMS,
+        ...UDP.TREE_ITEMS,
       },
     });
 
   it("should rename the socket from the tree", async () => {
-    const socket = await createTypedSocket(client, rack.key);
+    const socket = await createSocket(client, rack.key);
     await renderSocketTree(socket);
     await openTreeRowContextMenu(socket.name);
     fireEvent.click(await screen.findByText("Rename"));
@@ -87,7 +95,7 @@ describe("UDP socket tree context menu", async () => {
   });
 
   it("should open the connect form from Edit connection", async () => {
-    const socket = await createTypedSocket(client, rack.key);
+    const socket = await createSocket(client, rack.key);
     await renderSocketTree(socket);
     await openTreeRowContextMenu(socket.name);
     const edit = await screen.findByText("Edit connection");
@@ -97,11 +105,38 @@ describe("UDP socket tree context menu", async () => {
 
   it("should not offer Edit connection for several sockets", async () => {
     await renderMenu([
-      await createTypedSocket(client, rack.key),
-      await createTypedSocket(client, rack.key),
+      await createSocket(client, rack.key),
+      await createSocket(client, rack.key),
     ]);
     await screen.findByText("Delete");
     expect(screen.queryByText("Edit connection")).toBeNull();
+  });
+
+  it.each([
+    ["read", UDP.Task.READ_TYPE],
+    ["write", UDP.Task.WRITE_TYPE],
+  ])("should create a %s task draft bound to the socket", async (verb, type) => {
+    const socket = await createSocket(client, rack.key);
+    const store = await createTestStore();
+    const proj = await client.projects.create({ name: uniqueName("proj") });
+    store.dispatch(Session.Project.select(proj.key));
+    await renderMenu([socket], store);
+    fireEvent.click(await screen.findByText(`Create ${verb} task`));
+    const tab = await resolveFocusedTab(store, client);
+    if (tab.variant !== "resource") throw new Error("expected a resource tab");
+    expect(tab.resource.type).toBe(task.TYPE_RESOURCE_ID.type);
+    const created = await client.tasks.retrieve({ key: tab.resource.key });
+    expect(created.type).toBe(type);
+    expect(created.config).toMatchObject({ device: socket.key });
+  });
+
+  it("should not offer to create tasks for several sockets", async () => {
+    await renderMenu([
+      await createSocket(client, rack.key),
+      await createSocket(client, rack.key),
+    ]);
+    await screen.findByText("Delete");
+    expect(screen.queryByText("Create read task")).toBeNull();
   });
 });
 

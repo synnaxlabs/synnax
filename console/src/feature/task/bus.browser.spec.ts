@@ -19,7 +19,7 @@ import { createPort, createPortRack } from "@/feature/serial/testutil";
 import { TCP } from "@/feature/tcp";
 import { createServer } from "@/feature/tcp/testutil";
 import { UDP } from "@/feature/udp";
-import { createUDPDevice } from "@/feature/udp/testutil";
+import { createSocket } from "@/feature/udp/testutil";
 import { Bus } from "@/platform/bus";
 import { ICD } from "@/platform/icd";
 import {
@@ -82,8 +82,18 @@ const MAKES: Make[] = [
   {
     name: "UDP",
     task: UDP.Task,
-    channels: Bus.createDeviceChannels(UDP.Device.SCHEMAS),
-    createDevice: createUDPDevice,
+    channels: {
+      retrieve: async (client, key) => {
+        const { name, rack, reads, writes } = await client.udp.sockets.retrieve({
+          key,
+        });
+        const write = Object.fromEntries(
+          Object.entries(writes).map(([k, { channel }]) => [k, channel]),
+        );
+        return { key, name, rack, read: reads, write };
+      },
+    },
+    createDevice: createSocket,
   },
 ];
 

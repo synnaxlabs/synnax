@@ -15,7 +15,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { UDP } from "@/feature/udp";
-import { createRack, createTypedSocket } from "@/feature/udp/testutil";
+import { createRack, createSocket } from "@/feature/udp/testutil";
 import { Tree } from "@/platform/tree";
 import {
   createResource,
@@ -26,10 +26,10 @@ import {
 describeResourceItem("UDP socket tree item", {
   noun: "socket",
   typeName: "UDP socket",
-  items: UDP.Socket.TREE_ITEMS,
+  items: UDP.TREE_ITEMS,
   resourceID: udp.socket.resourceID,
   createRack,
-  create: async (client, rack) => await createTypedSocket(client, rack),
+  create: async (client, rack) => await createSocket(client, rack),
   source: (c, rack) =>
     Tree.createSource(
       c.udp.sockets,
