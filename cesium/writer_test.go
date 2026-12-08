@@ -5158,6 +5158,39 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 			telem.NewSeriesV(values...),
 		})
 	}
+	// span returns the time range of the one series that key stores.
+	span := func(ctx context.Context, key cesium.ChannelKey) telem.TimeRange {
+		GinkgoHelper()
+		series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key)
+		Expect(series.Series).To(HaveLen(1))
+		return series.Series[0].TimeRange
+	}
+	values := func(
+		ctx context.Context,
+		tr telem.TimeRange,
+		key cesium.ChannelKey,
+	) []int64 {
+		GinkgoHelper()
+		series := MustSucceed(db.Read(ctx, tr, key)).Get(key)
+		out := make([]int64, 0, series.Len())
+		for _, s := range series.Series {
+			out = append(out, s.Unmarshal[int64]()...)
+		}
+		return out
+	}
+	// backfill writes key alone at the stamps 2s and 3s that another holder wrote, and
+	// commits.
+	backfill := func(ctx context.Context, key cesium.ChannelKey) {
+		GinkgoHelper()
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{key},
+			Clock:    index,
+			Start:    2 * telem.SecondTS,
+		}))
+		mustWrite(ctx, w, telem.UnaryFrame(key, telem.NewSeriesV[int64](20, 30)))
+		Expect(mustCommit(ctx, w)).To(Equal(3*telem.SecondTS + 1))
+		Expect(w.Close()).To(Succeed())
+	}
 
 	It("Should store the data that another holder wrote when a third holder's commit "+
 		"stored the index",
@@ -5216,22 +5249,21 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 			Expect(mustCommit(ctx, b)).To(Equal(3*telem.SecondTS + 1))
 			Expect(b.Close()).To(Succeed())
 			Expect(a.Close()).To(Succeed())
-			values := func(tr telem.TimeRange, key cesium.ChannelKey) []int64 {
-				GinkgoHelper()
-				series := MustSucceed(db.Read(ctx, tr, key)).Get(key)
-				out := make([]int64, 0, series.Len())
-				for _, s := range series.Series {
-					out = append(out, s.Unmarshal[int64]()...)
-				}
-				return out
-			}
-			Expect(values(telem.TimeRangeMax, y)).To(Equal([]int64{1}))
-			Expect(values(telem.NewRangeSeconds(1, 2), y)).To(Equal([]int64{1}))
-			Expect(values(telem.NewRangeSeconds(2, 4), y)).To(BeEmpty())
-			Expect(values(telem.NewRangeSeconds(0, 3), y)).To(Equal([]int64{1}))
-			Expect(values(telem.TimeRangeMax, z)).To(Equal([]int64{2, 3}))
-			Expect(values(telem.NewRangeSeconds(2, 4), z)).To(Equal([]int64{2, 3}))
-			Expect(values(telem.NewRangeSeconds(3, 4), z)).To(Equal([]int64{3}))
+			Expect(values(ctx, telem.TimeRangeMax, y)).To(Equal([]int64{1}))
+			Expect(values(ctx, telem.NewRangeSeconds(1, 2), y)).To(Equal([]int64{1}))
+			Expect(values(ctx, telem.NewRangeSeconds(2, 4), y)).To(BeEmpty())
+			Expect(values(ctx, telem.NewRangeSeconds(0, 3), y)).To(Equal([]int64{1}))
+			Expect(values(ctx, telem.TimeRangeMax, z)).To(Equal([]int64{2, 3}))
+			Expect(values(ctx, telem.NewRangeSeconds(2, 4), z)).To(Equal([]int64{2, 3}))
+			Expect(values(ctx, telem.NewRangeSeconds(3, 4), z)).To(Equal([]int64{3}))
+			Expect(
+				span(ctx, y),
+			).To(Equal((1 * telem.SecondTS).Range(1*telem.SecondTS + 1)))
+			Expect(
+				span(ctx, z),
+			).To(Equal((2 * telem.SecondTS).Range(3*telem.SecondTS + 1)))
+			backfill(ctx, y)
+			Expect(values(ctx, telem.TimeRangeMax, y)).To(Equal([]int64{1, 20, 30}))
 			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{index},
 				Clock:    index,
@@ -5242,6 +5274,29 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 					"cannot open writer because there is already data",
 				)),
 			))
+		})
+
+	It("Should end a holder's data channel at its own samples beside a holder that "+
+		"writes only the index",
+		func(ctx SpecContext) {
+			a := MustSucceed(db.OpenWriter(ctx, config(1*telem.SecondTS)))
+			b := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{index},
+				Clock:    index,
+				Start:    2 * telem.SecondTS,
+			}))
+			mustWrite(ctx, a, frameAt(1))
+			mustWrite(ctx, b, telem.UnaryFrame(index, telem.NewSeriesSecondsTSV(2, 3)))
+			Expect(mustCommit(ctx, a)).To(Equal(1*telem.SecondTS + 1))
+			Expect(mustCommit(ctx, b)).To(Equal(3*telem.SecondTS + 1))
+			Expect(b.Close()).To(Succeed())
+			Expect(a.Close()).To(Succeed())
+			Expect(span(ctx, index)).
+				To(Equal((1 * telem.SecondTS).Range(3*telem.SecondTS + 1)))
+			Expect(span(ctx, data)).
+				To(Equal((1 * telem.SecondTS).Range(1*telem.SecondTS + 1)))
+			backfill(ctx, data)
+			Expect(values(ctx, telem.TimeRangeMax, data)).To(Equal([]int64{1, 20, 30}))
 		})
 
 	It("Should end a holder's data channel inside its index domain when another "+

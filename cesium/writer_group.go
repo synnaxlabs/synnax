@@ -103,8 +103,11 @@ func (w *idxWriter) resolveAlignment() (telem.Alignment, error) {
 type indexWrite struct {
 	alignment telem.Alignment
 	timeRange telem.TimeRange
-	written   bool
-	skipped   bool
+	// last is the last stamp of the index series, or zero when the group did not write
+	// it.
+	last    telem.TimeStamp
+	written bool
+	skipped bool
 }
 
 func (w *idxWriter) write(
@@ -151,7 +154,7 @@ func (w *idxWriter) write(
 		if idx.written {
 			uWriter.SetDomainStart(idx.timeRange.Start)
 		}
-		_, keySkipped, err := uWriter.WriteAtUnless(series, alignment, skip)
+		_, keySkipped, err := uWriter.WriteAtUnless(series, alignment, idx.last, skip)
 		if err != nil {
 			return fr, err
 		}
@@ -239,6 +242,7 @@ func (w *idxWriter) writeIndex(
 		}
 		idx.written = true
 		w.idx.highWaterMark = series.ValueAt[telem.TimeStamp](-1)
+		idx.last = w.idx.highWaterMark
 		w.sampleCount = int64(idx.alignment.SampleIndex()) + series.Len()
 		w.landed()
 		series.Alignment = idx.alignment
@@ -304,17 +308,16 @@ func (w *idxWriter) Commit(
 	var indexSkipped, dataSkipped, committed bool
 	if w.writingToIdx {
 		// The data commits run under the index claim's lock, so no holder writes the
-		// index between the two. The data domains end where the index domain does, so
-		// they cover the stamps that the other holders of the index wrote. A stored
-		// index is left before skip is asked, so its data commits while skip holds it.
+		// index between the two. A stored index is left before skip is asked, so its
+		// data commits while skip holds it.
 		var left bool
-		_, left, indexSkipped, err = w.internal[w.idx.ch.Key].CommitThenUnless(
+		left, indexSkipped, err = w.internal[w.idx.ch.Key].CommitIndexHeldUnless(
 			ctx,
 			end.Lower,
 			&w.group,
 			skip,
-			func(reached telem.TimeStamp) (err error) {
-				dataSkipped, committed, err = w.commitData(ctx, reached, skip)
+			func() (err error) {
+				dataSkipped, committed, err = w.commitData(ctx, end.Lower, skip)
 				return err
 			},
 		)
@@ -353,7 +356,7 @@ func (w *idxWriter) commitData(
 		if key == w.idx.ch.Key {
 			continue
 		}
-		_, left, keySkipped, cErr := chW.CommitHeldUnless(ctx, end, &w.group, skip)
+		left, keySkipped, cErr := chW.CommitHeldUnless(ctx, end, &w.group, skip)
 		skipped = skipped || keySkipped
 		committed = committed || cErr == nil && !left && !keySkipped
 		if err == nil {
