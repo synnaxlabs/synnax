@@ -76,8 +76,8 @@ jobs:
     name: Compare ${{ matrix.title }}
     needs: windows-runner
     runs-on:
-      ${{ matrix.surface == 'core-windows' && needs.windows-runner.outputs.os ||
-      'ubuntu-latest' }}
+      ${{ matrix.surface == 'core-windows' && needs.windows-runner.outputs.os ==
+      'windows-latest' && 'windows-latest' || 'ubuntu-latest' }}
     defaults:
       run:
         shell: bash
