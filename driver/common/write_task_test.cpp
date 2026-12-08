@@ -1487,10 +1487,8 @@ TEST(TestCommonWriteTask, WarnsWhileStateWriterWaitsForALicense) {
         std::make_shared<std::vector<x::errors::Error>>()
     );
     auto writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
-    writer_factory->open_errors = {
-        synnax::errors::LICENSE_MISSING,
-        synnax::errors::LICENSE_MISSING,
-    };
+    // Enough failed opens that the wait outlasts the status flusher.
+    writer_factory->open_errors = std::vector(300, synnax::errors::LICENSE_MISSING);
     auto streamer_factory = pipeline::testutil::simple_streamer_factory(
         std::vector<synnax::channel::Key>{1},
         std::make_shared<std::vector<x::telem::Frame>>()
