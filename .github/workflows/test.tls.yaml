@@ -221,6 +221,7 @@ jobs:
         working-directory: client/py
         env:
           SECURE: true
+          INSECURE: false
         run: uv run python -c "$CONNECT_PY"
 
       # The python.org installer adds no CA certificates to Python's OpenSSL until
@@ -255,6 +256,7 @@ jobs:
         working-directory: client/py
         env:
           SECURE: true
+          INSECURE: false
           UV_PYTHON_PREFERENCE: only-system
           UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/python-org
         run: |
