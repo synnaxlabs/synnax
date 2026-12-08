@@ -60,31 +60,22 @@ when a task on the device starts, and closes it when the last task stops.
   <Fragment slot="python">
 
 ```python
-from uuid import uuid4
-
-import synnax as sy
 from synnax import udp
+from x import net
 
 rack = client.racks.retrieve_embedded_rack("udp")
-device = client.devices.create(
-    sy.Device(
-        key=str(uuid4()),
-        name="Flow controller",
+socket = client.udp.sockets.create(
+    udp.socket.Socket(
         rack=rack.key,
-        location="192.168.1.30:5005",
-        make="udp",
-        model="udp",
-        configured=True,
-        properties=udp.Properties(
-            local_port=5006,
-            remote=udp.Remote(host="192.168.1.30", port=5005),
-        ).model_dump(mode="json"),
+        name="Flow controller",
+        local=net.BindAddress(port=5006),
+        remote=net.Endpoint(host="192.168.1.30", port=5005),
     )
 )
 ```
 
-Leave out `remote` for a device that only sends. Pass the key of a rack, or the device
-has no Driver.
+Leave out `remote` for a device that only sends. To get the device again, call
+`client.udp.sockets.retrieve(name="Flow controller")`.
 
   </Fragment>
 </Client.Tabs>
@@ -93,14 +84,14 @@ has no Driver.
 
 ## Local and remote addresses
 
-| Console label  | Python field    | Default | Notes                                                                       |
-| -------------- | --------------- | ------- | --------------------------------------------------------------------------- |
-| Address        | `local_address` | Empty   | The local IP address to listen on. Empty listens on all interfaces.         |
-| Port           | `local_port`    | `0`     | The local port. `0` lets the operating system pick one, with a remote only. |
-| Connect from   | `rack`          |         | The Driver that opens the port.                                             |
-| Remote address | `remote`        | Off     | Where the Driver sends datagrams.                                           |
-| Host           | `remote.host`   |         | The IP address or hostname of the device.                                   |
-| Port           | `remote.port`   |         | The UDP port of the device.                                                 |
+| Console label  | Python field  | Default | Notes                                                                                           |
+| -------------- | ------------- | ------- | ----------------------------------------------------------------------------------------------- |
+| Address        | `local.host`  | Empty   | The local IP address to listen on. Empty listens on all interfaces.                             |
+| Port           | `local.port`  | `0`     | The local port. `0`, or none in Python, lets the operating system pick one, with a remote only. |
+| Connect from   | `rack`        |         | The Driver that opens the port.                                                                 |
+| Remote address | `remote`      | Off     | Where the Driver sends datagrams.                                                               |
+| Host           | `remote.host` |         | The IP address or hostname of the device.                                                       |
+| Port           | `remote.port` |         | The UDP port of the device.                                                                     |
 
 A device with a remote address takes datagrams only from the remote host, and sends
 datagrams to the remote host and port. A device with no remote address takes datagrams
