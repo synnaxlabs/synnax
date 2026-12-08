@@ -9,6 +9,8 @@
 
 import { type rack, task, TimeSpan } from "@synnaxlabs/client";
 import { CERTIFICATE, createTestClient } from "@synnaxlabs/client/testutil";
+import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
+import { binary } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -18,14 +20,26 @@ import { OPCUA } from "@/feature/opcua";
 import { SERVER_CERTIFICATE } from "@/feature/opcua/testutil";
 import type { Device } from "@/platform/device";
 import { createRunningRack } from "@/platform/device/testutil";
-import { findButton, pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
+import {
+  findButton,
+  findLastButton,
+  pressSubmit,
+  renderModalOpener,
+} from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
 import {
   answerCommand,
   answerNextCommand,
   awaitCommand,
+  commitFieldInput,
 } from "@/platform/task/testutil";
-import { findDialogTriggerByText, getInputItem } from "@/testutil";
+import {
+  captureBrowserDownloads,
+  findDialogTriggerByText,
+  getIconButton,
+  getInputItem,
+  isPlutoDisabled,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -54,6 +68,46 @@ const openOnRunningRack = async (
   fireEvent.change(endpoint, { target: { value: "opc.tcp://plc:4840" } });
   return { scan, result };
 };
+
+const DRIVER_CERTIFICATE: OPCUA.Device.CertificateInfo = {
+  ...SERVER_CERTIFICATE,
+  subject: "CN=Synnax Driver",
+  thumbprint: "0123456789ABCDEF0123456789ABCDEF01234567",
+  notAfter: "2029-01-15T00:00:00Z",
+};
+
+const NEXT_DRIVER_CERTIFICATE: OPCUA.Device.CertificateInfo = {
+  ...DRIVER_CERTIFICATE,
+  thumbprint: "89ABCDEF0123456789ABCDEF0123456789ABCDEF",
+  notAfter: "2032-01-15T00:00:00Z",
+};
+
+const DRIVER_THUMBPRINT = "01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67";
+
+const NEXT_DRIVER_THUMBPRINT =
+  "89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF";
+
+const answerGetCertificate = async (
+  scan: task.Task,
+  certificates: OPCUA.Device.CertificatesResponse = { current: DRIVER_CERTIFICATE },
+) =>
+  await answerNextCommand(client, scan, {
+    type: OPCUA.Device.GET_CERTIFICATE_COMMAND_TYPE,
+    data: certificates,
+  });
+
+/** Opens the form on a running rack with security on and the Driver certificate. */
+const openWithDriverCertificate = async () => {
+  const opened = await openOnRunningRack();
+  const loaded = await answerGetCertificate(opened.scan);
+  fireEvent.click(within(getInputItem("Mode")).getByText("Sign"));
+  await loaded.answered;
+  await screen.findByText(DRIVER_THUMBPRINT);
+  return opened;
+};
+
+const toDER = (pem: string): Uint8Array =>
+  binary.decodeBase64(pem.replace(/-----(BEGIN|END) CERTIFICATE-----|\s/g, ""));
 
 /** Opens the connect form of a server stored on a running rack with the connection. */
 const openStored = async (
@@ -812,5 +866,133 @@ describe("OPCUA.Server.useConnectModal", () => {
       serverConnection: { endpoint: "opc.tcp://plc:4840" },
     });
     expect(await screen.findByText("The server lists no endpoints.")).toBeTruthy();
+  });
+
+  it("should wait twice the request timeout and a margin for the connection test", async () => {
+    await openOnRunningRack();
+    commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("5s"), "100ms");
+    pressSubmit();
+    const message = `timed out after ${TimeSpan.milliseconds(2200).toString()}`;
+    expect(await screen.findByText(message, { exact: false })).toBeTruthy();
+  });
+
+  it("should hide the endpoints of a rack the user moves away from", async () => {
+    const first = await createRunningRack(client, "opc");
+    const second = await createRunningRack(client, "opc");
+    const scan = await first.createTask({
+      name: uniqueName("opcua_scan"),
+      type: OPCUA.Device.SCAN_TYPE,
+      config: {},
+    });
+    await renderModalOpener(OPCUA.Server.useConnectModal, [{ rack: first.key }], {
+      client,
+    });
+    fireEvent.change(await screen.findByLabelText(/^Endpoint/), {
+      target: { value: "opc.tcp://plc:4840" },
+    });
+    const listed = await answerNextCommand(client, scan, {
+      ...GET_ENDPOINTS,
+      data: { endpoints: ENDPOINTS },
+    });
+    fireEvent.click(await screen.findByText("Find endpoints"));
+    await listed.answered;
+    await findEndpointTrigger();
+    fireEvent.click(await findDialogTriggerByText(first.name));
+    const search = await waitFor(() => {
+      const dialog = screen.getAllByRole("dialog").at(-1);
+      if (dialog == null) throw new Error("the rack list did not open");
+      return within(dialog).getByRole("textbox");
+    });
+    fireEvent.change(search, { target: { value: second.name } });
+    fireEvent.click(await screen.findByText(second.name));
+    await findDialogTriggerByText(second.name);
+    expect(getInputItem("Mode").querySelector('[aria-haspopup="dialog"]')).toBeNull();
+  });
+
+  describe("Driver certificate", () => {
+    it("should copy the thumbprint of the Driver certificate", async () => {
+      const writeText = stubClipboardWriteText();
+      await openWithDriverCertificate();
+      fireEvent.click(getIconButton(document.body, "copy"));
+      await waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith(DRIVER_CERTIFICATE.thumbprint),
+      );
+    });
+
+    it("should download the Driver certificate as DER", async () => {
+      await openWithDriverCertificate();
+      const downloads = captureBrowserDownloads();
+      fireEvent.click(getIconButton(document.body, "download"));
+      await waitFor(() => expect(downloads.anchors).toHaveLength(1));
+      expect(downloads.anchors[0].download).toBe("driver.der");
+      expect(new Uint8Array(await downloads.blobs[0].arrayBuffer())).toEqual(
+        toDER(DRIVER_CERTIFICATE.pem),
+      );
+    });
+
+    it("should show the expiry and renewal of the Driver certificate in its view", async () => {
+      const { scan } = await openWithDriverCertificate();
+      const loaded = await answerGetCertificate(scan, {
+        current: DRIVER_CERTIFICATE,
+        next: NEXT_DRIVER_CERTIFICATE,
+      });
+      fireEvent.click(getIconButton(document.body, "settings"));
+      await loaded.answered;
+      expect(await screen.findByText("2029-01-15")).toBeTruthy();
+      expect(screen.getByText("Renewal")).toBeTruthy();
+      expect(screen.getByText(NEXT_DRIVER_THUMBPRINT)).toBeTruthy();
+      expect(screen.getByText("2032-01-15")).toBeTruthy();
+    });
+
+    it("should download the renewal of the Driver certificate as DER", async () => {
+      const { scan } = await openWithDriverCertificate();
+      const loaded = await answerGetCertificate(scan, {
+        current: DRIVER_CERTIFICATE,
+        next: NEXT_DRIVER_CERTIFICATE,
+      });
+      fireEvent.click(getIconButton(document.body, "settings"));
+      await loaded.answered;
+      await screen.findByText("Renewal");
+      const downloads = captureBrowserDownloads();
+      fireEvent.click(findLastButton("Download"));
+      await waitFor(() => expect(downloads.anchors).toHaveLength(1));
+      expect(downloads.anchors[0].download).toBe("driver-renewal.der");
+    });
+
+    it("should show the regenerated Driver certificate once its view closes", async () => {
+      const { scan } = await openWithDriverCertificate();
+      const loaded = await answerGetCertificate(scan);
+      fireEvent.click(getIconButton(document.body, "settings"));
+      await loaded.answered;
+      await screen.findByText("2029-01-15");
+      const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+      fireEvent.click(findButton("Regenerate"));
+      await screen.findByText("Regenerate Driver certificate");
+      fireEvent.click(findLastButton("Regenerate"));
+      let cmd: task.Command;
+      try {
+        cmd = await awaitCommand(
+          streamer,
+          scan.key,
+          OPCUA.Device.REGENERATE_CERTIFICATE_COMMAND_TYPE,
+        );
+      } finally {
+        streamer.close();
+      }
+      await waitFor(() => expect(isPlutoDisabled(findButton("Regenerate"))).toBe(true));
+      await answerCommand(client, scan, cmd, {
+        data: { current: NEXT_DRIVER_CERTIFICATE },
+      });
+      expect(await screen.findByText("2032-01-15")).toBeTruthy();
+      expect(isPlutoDisabled(findButton("Regenerate"))).toBe(false);
+      const reloaded = await answerGetCertificate(scan, {
+        current: NEXT_DRIVER_CERTIFICATE,
+      });
+      const dismissButtons = screen.getAllByRole("button", { name: "Close" });
+      fireEvent.click(dismissButtons[dismissButtons.length - 1]);
+      await reloaded.answered;
+      expect(await screen.findByText(NEXT_DRIVER_THUMBPRINT)).toBeTruthy();
+      expect(screen.queryByText(DRIVER_THUMBPRINT)).toBeNull();
+    });
   });
 });
