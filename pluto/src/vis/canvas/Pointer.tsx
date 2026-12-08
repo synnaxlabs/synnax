@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { context } from "@synnaxlabs/lyra/context";
+import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { box, deep, xy } from "@synnaxlabs/x";
 import {
   type PropsWithChildren,
@@ -109,14 +110,26 @@ export const Pointer = ({ container, children }: PointerProps): ReactElement => 
  * Aether path target and its children. Listens on the element itself, so a leave fires
  * when the pointer moves onto a menu or a dialog over the element. The elements of two
  * targets must not nest: a move bubbles to both, and the outer target wins.
+ * @param enabled - Whether to send moves. When it turns false, the hook clears the
+ * pointer it sent.
  * @returns a ref callback for the element.
  * @throws {Error} if no {@link Pointer} is above the caller.
  */
-export const usePointer = (target: readonly string[]): RefCallback<HTMLElement> => {
+export const usePointer = (
+  target: readonly string[],
+  enabled: boolean = true,
+): RefCallback<HTMLElement> => {
   const { move, leave, flush } = useContext("Canvas.usePointer");
+  // A combined ref keeps the listeners of its first call, so they read the flag here.
+  const enabledRef = useSyncedRef(enabled);
+  useEffect(() => {
+    if (!enabled) leave(target);
+  }, [enabled, leave, target]);
   return (el) => {
     if (el == null) return;
-    const handleMove = (e: PointerEvent): void => move(target, xy.construct(e));
+    const handleMove = (e: PointerEvent): void => {
+      if (enabledRef.current) move(target, xy.construct(e));
+    };
     const handleLeave = (): void => leave(target);
     el.addEventListener("pointermove", handleMove);
     el.addEventListener("pointerleave", handleLeave);

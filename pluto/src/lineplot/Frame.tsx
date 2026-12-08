@@ -211,6 +211,12 @@ export interface FrameProps
   initialOpenBreaks?: number[];
   /** Called after each change of the open breaks. */
   onOpenBreaksChange?: (change: OpenBreaksChange) => void;
+  /**
+   * Whether the plot sends the pointer to the tools that read it, such as the tooltip
+   * and Measure. Set it to false when no such tool is mounted, so a pointer move posts
+   * nothing to the worker and draws nothing. Defaults to true.
+   */
+  tracksPointer?: boolean;
 }
 
 export const Frame = ({
@@ -231,6 +237,7 @@ export const Frame = ({
   onBreakCountsChange,
   initialOpenBreaks = [],
   onOpenBreaksChange,
+  tracksPointer = true,
   ...rest
 }: FrameProps): ReactElement => {
   const [lines, setLines] = useState<LineState>([]);
@@ -264,7 +271,7 @@ export const Frame = ({
   };
 
   const regionRef = Canvas.useRegion(handleResize, { debounce });
-  const pointerRef = Canvas.usePointer(path);
+  const pointerRef = Canvas.usePointer(path, tracksPointer);
   const toCanvas = Canvas.useToCanvas();
   // canvasX returns the x of a client x, from the left of the canvas.
   const canvasX = (clientX: number): number => toCanvas({ x: clientX, y: 0 }).x;

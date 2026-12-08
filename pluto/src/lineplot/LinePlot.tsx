@@ -930,6 +930,7 @@ export const LinePlot = ({
       viewportRef={viewportRef}
       loadingMessage={fetchingMessage(ranges)}
       onViewportChange={onViewportChange}
+      tracksPointer={enableTooltip || enableMeasure}
       {...rest}
     >
       <HoverContext value={{ hover, hiddenRanges, hiddenTraces }}>
