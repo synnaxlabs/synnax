@@ -12,17 +12,18 @@ package gorp
 import (
 	"time"
 
-	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
+	"github.com/onsi/ginkgo/v2"
+	"github.com/onsi/gomega"
 )
 
-var _ = Describe("Options", func() {
-	It("Should warn about a wait past 500 ms by default", func() {
-		Expect(newOptions(nil).WaitWarning).To(Equal(500 * time.Millisecond))
+var _ = ginkgo.Describe("Options", func() {
+	ginkgo.It("Should warn about a wait past 500 ms by default", func() {
+		gomega.Expect(newOptions(nil).WaitWarning).
+			To(gomega.Equal(500 * time.Millisecond))
 	})
 
-	It("Should keep a wait warning that the caller sets", func() {
+	ginkgo.It("Should keep a wait warning that the caller sets", func() {
 		o := newOptions([]Option{WithWaitWarning(time.Second)})
-		Expect(o.WaitWarning).To(Equal(time.Second))
+		gomega.Expect(o.WaitWarning).To(gomega.Equal(time.Second))
 	})
 })
