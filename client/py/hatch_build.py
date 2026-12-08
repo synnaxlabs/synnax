@@ -35,6 +35,12 @@ class LicenseHook(MetadataHookInterface):
                 if not target.is_file():
                     raise FileNotFoundError(f"The sdist has no {name}")
                 continue
+            source = root.parent.parent / name
+            if not source.is_file():
+                raise FileNotFoundError(
+                    f"{source} is missing. Build the package from a tree that holds "
+                    "the LICENSE file and the licenses folder of the repository."
+                )
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(root.parent.parent / name, target)
+            shutil.copyfile(source, target)
         metadata["license-files"] = list(_LICENSE_FILES)
