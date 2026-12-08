@@ -55,6 +55,8 @@ cc_library(
         "//client/cpp/status",
         "//client/cpp/tcp:client",
         "//client/cpp/tcp/server",
+        "//client/cpp/udp:client",
+        "//client/cpp/udp/socket",
         "//core/pkg/transport/grpc:api_grpc",
         "//freighter/cpp:freighter",
         "//freighter/cpp/grpc",
@@ -88,6 +90,9 @@ cc_test(
         "//x/cpp/fs",
         "//x/cpp/json",
         "//x/cpp/testutil",
+        "@abseil-cpp//absl/log:log_entry",
+        "@abseil-cpp//absl/log:log_sink",
+        "@abseil-cpp//absl/log:log_sink_registry",
         "@googletest//:gtest_main",
     ],
 )

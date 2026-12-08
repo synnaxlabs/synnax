@@ -45,15 +45,15 @@ SAMPLE_COUNT = 1000
 # We'll start our write at the current time. A second run reuses the same channels, so
 # if an earlier run wrote data that ends after now, start one period after that data
 # instead. Writing over stored data fails.
-start = sy.TimeStamp.now()
+start = sy.Timestamp.now()
 latest = client.read_latest(time_channel.key)
 if len(latest) > 0:
-    start = max(start, sy.TimeStamp(int(latest.to_numpy()[-1]) + int(RATE.period)))
+    start = max(start, sy.Timestamp(int(latest.to_numpy()[-1]) + int(RATE.period)))
 
 # Space the int64 timestamps one period apart. The end of the time range is exclusive,
 # so it is one period after the last timestamp.
 timestamps = int(start) + np.arange(SAMPLE_COUNT, dtype=np.int64) * int(RATE.period)
-end = sy.TimeStamp(int(timestamps[-1]) + int(RATE.period))
+end = sy.Timestamp(int(timestamps[-1]) + int(RATE.period))
 
 # Generate linearly spaced data with some noise
 data = np.linspace(0, 100, SAMPLE_COUNT) + np.random.randn(SAMPLE_COUNT) * 5

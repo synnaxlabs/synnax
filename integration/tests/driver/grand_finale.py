@@ -221,10 +221,10 @@ class GrandFinale(SimulatorCase):
     def _test_read_sample_counts(self, stack: ExitStack) -> None:
         self.log("Test 5 - Verify read sample counts")
 
-        start_time = sy.TimeStamp.now()
+        start_time = sy.Timestamp.now()
         hold(self.TASK_DURATION.seconds * 1.25, reason="fixed sample window")
         stack.close()
-        end_time = sy.TimeStamp.now()
+        end_time = sy.Timestamp.now()
 
         time_range = sy.TimeRange(start_time, end_time)
         actual_duration = time_range.span.seconds

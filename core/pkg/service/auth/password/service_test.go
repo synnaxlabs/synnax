@@ -11,6 +11,7 @@ package password_test
 
 import (
 	"context"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -66,18 +67,20 @@ func createHash(
 var _ = Describe("ServiceConfig", func() {
 	var cfg password.ServiceConfig
 	BeforeEach(func() {
-		cfg = password.ServiceConfig{DB: db, FIPS: new(true)}
+		cfg = password.ServiceConfig{DB: db, FIPS: new(true), WeakHashes: new(true)}
 	})
 	Describe("Override", func() {
 		It("Should take each field from the override when the base is zero", func() {
 			result := password.ServiceConfig{}.Override(cfg)
 			Expect(result.DB).To(Equal(db))
 			Expect(*result.FIPS).To(BeTrue())
+			Expect(*result.WeakHashes).To(BeTrue())
 		})
 		It("Should keep each field from the base when the override is zero", func() {
 			result := cfg.Override(password.ServiceConfig{})
 			Expect(result.DB).To(Equal(db))
 			Expect(*result.FIPS).To(BeTrue())
+			Expect(*result.WeakHashes).To(BeTrue())
 		})
 	})
 	Describe("Validate", func() {
@@ -96,6 +99,12 @@ var _ = Describe("ServiceConfig", func() {
 				cfg.Validate(),
 			).To(MatchError(ContainSubstring("fips: must be non-nil")))
 		})
+		It("Should return an error when WeakHashes is nil", func() {
+			cfg.WeakHashes = nil
+			Expect(
+				cfg.Validate(),
+			).To(MatchError(ContainSubstring("weak_hashes: must be non-nil")))
+		})
 	})
 })
 
@@ -113,7 +122,10 @@ var _ = Describe("Service", func() {
 		username string
 	)
 	BeforeEach(func(ctx SpecContext) {
-		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
+		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			DB:         db,
+			WeakHashes: new(true),
+		}))
 		alice = subject()
 		username = uuid.New().String()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -195,8 +207,9 @@ var _ = Describe("Service", func() {
 			fipsDB := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(fipsDB.Run)
 			fips := MustOpen(password.OpenService(ctx, password.ServiceConfig{
-				DB:   fipsDB,
-				FIPS: new(true),
+				DB:         fipsDB,
+				FIPS:       new(true),
+				WeakHashes: new(true),
 			}))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Set(ctx, bob, name, hash(fips, "p"))
@@ -310,12 +323,39 @@ var _ = Describe("Service", func() {
 	})
 })
 
+var _ = Describe("Hash strength", func() {
+	DescribeTable(
+		"Should store the parameters of each new hash",
+		func(ctx SpecContext, fips bool, weak *bool, params string) {
+			svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+				DB:         db,
+				FIPS:       new(fips),
+				WeakHashes: weak,
+			}))
+			alice := subject()
+			name := uuid.New().String()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Set(ctx, alice, name, hash(svc, "p"))
+			})).To(Succeed())
+			parts := strings.Split(string(storedHash(ctx, svc, alice)), "$")
+			Expect(parts[len(parts)-3]).To(Equal(params))
+			Expect(MustSucceed(svc.Authenticate(ctx, proof(name, "p"))).Subject).
+				To(Equal(alice))
+		},
+		Entry("Argon2id at the OWASP parameters", false, nil, "m=19456,t=2,p=1"),
+		Entry("PBKDF2 at the OWASP iteration count", true, nil, "i=600000"),
+		Entry("weak Argon2id", false, new(true), "m=8,t=1,p=1"),
+		Entry("weak PBKDF2", true, new(true), "i=1"),
+	)
+})
+
 var _ = Describe("Service with FIPS", func() {
 	var svc *password.Service
 	BeforeEach(func(ctx SpecContext) {
 		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
-			DB:   db,
-			FIPS: new(true),
+			DB:         db,
+			FIPS:       new(true),
+			WeakHashes: new(true),
 		}))
 	})
 	It("Should hash new passwords with PBKDF2", func(ctx SpecContext) {
@@ -345,7 +385,8 @@ var _ = Describe("Service with FIPS", func() {
 		plainDB := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(plainDB.Run)
 		plain := MustOpen(password.OpenService(ctx, password.ServiceConfig{
-			DB: plainDB,
+			DB:         plainDB,
+			WeakHashes: new(true),
 		}))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Set(ctx, alice, name, hash(plain, "p"))

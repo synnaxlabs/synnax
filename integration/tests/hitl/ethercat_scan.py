@@ -34,11 +34,11 @@ class EtherCATFirstScanStatus(TestCase):
 
     def run(self) -> None:
         created: sy.ethercat.slave.Slave | None = None
-        created_at: sy.TimeStamp | None = None
+        created_at: sy.Timestamp | None = None
         # The first time each slave got the status of a pass. The Core gives a created
         # slave a pending status, so only the pass sends this one. It can come before
         # the slave.
-        sent: dict[str, sy.TimeStamp] = {}
+        sent: dict[str, sy.Timestamp] = {}
         with self.client.open_streamer([_SLAVES, _STATUSES]) as streamer:
             # Each pass sends the status of every slave. No slave set comes before the
             # delete, so this is not the status that the Driver sends after one.
@@ -95,13 +95,13 @@ def _set(frame: sy.Frame) -> Iterator[sy.ethercat.slave.Slave]:
             continue
 
 
-def _frames(streamer: sy.Streamer) -> Iterator[tuple[sy.TimeStamp, sy.Frame]]:
+def _frames(streamer: sy.Streamer) -> Iterator[tuple[sy.Timestamp, sy.Frame]]:
     """Yields each frame with its arrival time, until _SCAN_TIMEOUT."""
     timer = sy.Timer()
     while timer.elapsed() < _SCAN_TIMEOUT:
         frame = streamer.read(timeout=1)
         if frame is not None:
-            yield sy.TimeStamp.now(), frame
+            yield sy.Timestamp.now(), frame
 
 
 def _owner(s: sy.ethercat.slave.Slave) -> str:
@@ -120,7 +120,7 @@ def _slave_statuses(frame: sy.Frame) -> Iterator[sy.ethercat.slave.Status]:
 
 def _statuses(
     streamer: sy.Streamer, owner: sy.resource.ID
-) -> Iterator[tuple[sy.TimeStamp, sy.ethercat.slave.Status]]:
+) -> Iterator[tuple[sy.Timestamp, sy.ethercat.slave.Status]]:
     for at, frame in _frames(streamer):
         for status in _slave_statuses(frame):
             if status.owner == owner:

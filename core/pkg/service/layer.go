@@ -142,6 +142,12 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	FIPS *bool
+	// WeakPasswordHashes makes each new password hash take the least work its
+	// algorithm allows, so specs that hash many passwords run fast. A weak hash is easy
+	// to crack, so a Core never sets it.
+	//
+	// [OPTIONAL] - Defaults to false.
+	WeakPasswordHashes *bool
 	// SessionIdleTimeout ends a session that no request has used for this long.
 	//
 	// [OPTIONAL] - Defaults to 7 days.
@@ -198,6 +204,10 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 	c.Storage = override.Nil(c.Storage, other.Storage)
 	c.RootCredentials = override.Zero(c.RootCredentials, other.RootCredentials)
 	c.FIPS = override.Nil(c.FIPS, other.FIPS)
+	c.WeakPasswordHashes = override.Nil(
+		c.WeakPasswordHashes,
+		other.WeakPasswordHashes,
+	)
 	c.SessionIdleTimeout = override.Numeric(
 		c.SessionIdleTimeout,
 		other.SessionIdleTimeout,
@@ -768,6 +778,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("password"),
 		DB:              cfg.Distribution.DB,
 		FIPS:            cfg.FIPS,
+		WeakHashes:      cfg.WeakPasswordHashes,
 	}); !ok(err, l.Password) {
 		return nil, err
 	}
@@ -1578,6 +1589,7 @@ var typedDevices = []resource.Type{
 	resource.TypeHTTPServer,
 	resource.TypeEtherCATSlave,
 	resource.TypeTCPServer,
+	resource.TypeSerialPort,
 }
 
 // channelPolicies returns what a heal does with each reference to the channel table:
