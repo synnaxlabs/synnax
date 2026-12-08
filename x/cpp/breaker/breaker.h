@@ -212,9 +212,8 @@ public:
     /// need to interrupt.
     /// @param time the time to wait for in nanoseconds.
     void wait_for(const std::chrono::nanoseconds &time) {
-        if (!this->running()) return;
         std::unique_lock lock(this->mu);
-        this->shutdown_cv.wait_for(lock, time);
+        this->shutdown_cv.wait_for(lock, time, [this] { return !this->running(); });
     }
 
     /// @brief starts the breaker, using it as a signaling mechanism for a thread to
