@@ -7,9 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { mkdtemp, rm } from "node:fs/promises";
-import path from "node:path";
-
 import { type rack, serial, type Synnax, tcp, udp } from "@synnaxlabs/client";
 import type { Locator } from "playwright";
 
@@ -133,30 +130,28 @@ const createDevice =
   };
 
 /**
- * serialDevice returns a serial port on a simulated serial device. The port is a link
- * named like a device in a new directory under /tmp, since the rack row shows its path.
+ * The simulated serial device's link. The rack row shows it, and serial entries record
+ * one at a time, so one fixed path is safe.
  */
+const SERIAL_PORT = "/tmp/ttyUSB0";
+
+/** serialDevice returns a serial port on a simulated serial device. */
 export const serialDevice = (name: string): Device => ({
   make: "serial",
   name,
   treePrefix: "serial_port:",
   start: async () => {
-    const dir = await mkdtemp("/tmp/synnax-studio-");
-    const port = path.join(dir, "ttyUSB0");
-    const sim = await fixtures.simulator({ protocol: "serial", path: port });
+    const sim = await fixtures.simulator({ protocol: "serial", path: SERIAL_PORT });
     return {
       create: async (client, rack) => {
         await client.serial.ports.create({
           rack,
           name,
-          path: port,
+          path: SERIAL_PORT,
           line: serial.port.lineZ.parse({ baudRate: 115200 }),
         });
       },
-      stop: async () => {
-        await sim.stop();
-        await rm(dir, { recursive: true, force: true });
-      },
+      stop: sim.stop,
     };
   },
 });
