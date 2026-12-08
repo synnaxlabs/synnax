@@ -5034,10 +5034,10 @@ TEST_F(ShutdownTest, DeleteDuringShutdownDoesNotWaitOutTheTimeout) {
     manager->stop();
     // The shutdown of the kept task shows that the shutdown of each task is queued.
     ASSERT_EVENTUALLY_TRUE(f->shut_down.load());
-    const auto before = x::telem::TimeStamp::now();
+    const auto before = x::telem::Timestamp::now();
     f->release();
     thread.join();
-    EXPECT_LT((x::telem::TimeStamp::now() - before).milliseconds(), 3000);
+    EXPECT_LT((x::telem::Timestamp::now() - before).milliseconds(), 3000);
 }
 
 class ContextCaptureFactory final : public Factory {

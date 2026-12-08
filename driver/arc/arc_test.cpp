@@ -3199,7 +3199,7 @@ TEST(ArcTests, testGlobalAndPerChannelSetAuthorityInOneCycle) {
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame trigger_fr(2);
-    auto trigger_idx_series = x::telem::Series(x::telem::TimeStamp::now());
+    auto trigger_idx_series = x::telem::Series(x::telem::Timestamp::now());
     trigger_idx_series.alignment = x::telem::Alignment(1, 0);
     auto trigger_val_series = x::telem::Series(static_cast<uint8_t>(1));
     trigger_val_series.alignment = x::telem::Alignment(1, 0);

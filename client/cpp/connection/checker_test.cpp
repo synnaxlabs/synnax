@@ -156,7 +156,7 @@ public:
 
     std::pair<grpc::connectivity::CheckResponse, x::errors::Error>
     send(const std::string &, google::protobuf::Empty &) override {
-        const auto start = x::telem::TimeStamp::now();
+        const auto start = x::telem::Timestamp::now();
         std::unique_lock lock(this->mu);
         const auto call = ++this->calls;
         if (call == 2) {
@@ -165,7 +165,7 @@ public:
             this->cv.wait(lock, [this] { return this->third_done; });
         }
         lock.unlock();
-        const auto end = x::telem::TimeStamp::now();
+        const auto end = x::telem::Timestamp::now();
         auto res = make_response("test-cluster", "0.54.0", 0);
         res.set_node_time((start + (end - start) / 2).nanoseconds());
         if (call == 3) {
