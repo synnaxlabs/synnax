@@ -30,8 +30,6 @@ import (
 )
 
 const (
-	// fetchTimeout bounds one fetch of a browse or a sample.
-	fetchTimeout = 3 * time.Second
 	// fetchMaxWait is the longest that a broker holds a fetch with no new records.
 	fetchMaxWait = 250 * time.Millisecond
 	// rateWindow is the time over which a browse measures the rate of a topic.
@@ -797,8 +795,9 @@ type fetchRange struct {
 
 // fetch reads the records of ranges with one consumer, with no consumer group and no
 // commits, and calls visit with each record in offset order. It skips control records.
-// It returns the first error of each topic, once it has read every range or
-// fetchTimeout passes. A topic with a range that it did not read in that time gets an
+// It returns the first error of each topic, once it has read every range or the fetch
+// timeout of conn passes. A topic with a range that it did not read in that time gets
+// an
 // error.
 func fetch(
 	ctx context.Context,
@@ -822,7 +821,7 @@ func fetch(
 		return nil, err
 	}
 	defer cl.Close()
-	fetchCtx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	fetchCtx, cancel := context.WithTimeout(ctx, conn.fetchTimeout)
 	defer cancel()
 	pollRanges(fetchCtx, cl, ends, left, errs, visit)
 	if err := ctx.Err(); err != nil {
@@ -832,7 +831,7 @@ func fetch(
 		if len(partitions) > 0 && errs[topic] == nil {
 			errs[topic] = errors.Newf(
 				"The cluster did not send every record within %s.",
-				fetchTimeout,
+				conn.fetchTimeout,
 			)
 		}
 	}

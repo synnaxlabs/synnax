@@ -101,6 +101,10 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 5 seconds.
 	StageTimeout telem.TimeSpan
+	// FetchTimeout bounds the fetch of the records of a browse or a sample.
+	//
+	// [OPTIONAL] - Defaults to 3 seconds.
+	FetchTimeout telem.TimeSpan
 	alamos.Instrumentation
 	// Typed is true when the scan task checks the typed Kafka clusters of its rack in
 	// place of the cluster devices, and read and write tasks take the key of a typed
@@ -118,6 +122,7 @@ var (
 		MetadataMinAge: 5 * telem.Second,
 		SkipHold:       telem.TimeSpan(driver.SkipHold),
 		StageTimeout:   5 * telem.Second,
+		FetchTimeout:   3 * telem.Second,
 	}
 )
 
@@ -139,6 +144,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.MetadataMinAge = override.Numeric(c.MetadataMinAge, other.MetadataMinAge)
 	c.SkipHold = override.Numeric(c.SkipHold, other.SkipHold)
 	c.StageTimeout = override.Numeric(c.StageTimeout, other.StageTimeout)
+	c.FetchTimeout = override.Numeric(c.FetchTimeout, other.FetchTimeout)
 	return c
 }
 
@@ -164,13 +170,18 @@ func (c FactoryConfig) Validate() error {
 	)
 	v.Positive("skip_hold", c.SkipHold)
 	v.Positive("stage_timeout", c.StageTimeout)
+	v.Positive("fetch_timeout", c.FetchTimeout)
 	return v.Error()
 }
 
-// probing returns conn with the stage timeout of c, for a connection test, a browse, or
-// a sample.
+// probing returns conn with the stage and fetch timeouts of c, for a connection test, a
+// browse, or a sample.
 func (c FactoryConfig) probing(conn connection) probeConnection {
-	return probeConnection{connection: conn, stageTimeout: c.StageTimeout.Duration()}
+	return probeConnection{
+		connection:   conn,
+		stageTimeout: c.StageTimeout.Duration(),
+		fetchTimeout: c.FetchTimeout.Duration(),
+	}
 }
 
 type factory struct {

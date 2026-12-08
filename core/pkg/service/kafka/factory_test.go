@@ -147,7 +147,16 @@ var _ = Describe("Factory", func() {
 				func(c *kafka.FactoryConfig) { c.StageTimeout = -telem.Second },
 				"stage_timeout: must be positive",
 			),
+			Entry(
+				"fetch timeout",
+				func(c *kafka.FactoryConfig) { c.FetchTimeout = -telem.Second },
+				"fetch_timeout: must be positive",
+			),
 		)
+
+		It("Should default the fetch timeout to 3 seconds", func() {
+			Expect(kafka.DefaultFactoryConfig.FetchTimeout).To(Equal(3 * telem.Second))
+		})
 
 		It("Should default the stage timeout to 5 seconds", func() {
 			Expect(kafka.DefaultFactoryConfig.StageTimeout).To(Equal(5 * telem.Second))
@@ -444,13 +453,13 @@ var _ = Describe("Factory", func() {
 			StartRun(dt.Run)
 		})
 
-		// useShortStages runs the scan task again on a factory from
-		// newShortStageFactory.
-		useShortStages := func(ctx SpecContext) {
+		// useShortTimeouts runs the scan task again on a factory from
+		// newShortTimeoutFactory.
+		useShortTimeouts := func(ctx SpecContext) {
 			GinkgoHelper()
 			Expect(dt.Stop()).To(Succeed())
 			dt = MustSucceed(
-				newShortStageFactory().ConfigureTask(ctx, t, driver.NoCommand),
+				newShortTimeoutFactory().ConfigureTask(ctx, t, driver.NoCommand),
 			)
 			StartRun(dt.Run)
 		}
@@ -610,7 +619,7 @@ var _ = Describe("Factory", func() {
 			It(
 				"Should fail the TLS stage of a broker without TLS",
 				func(ctx SpecContext) {
-					useShortStages(ctx)
+					useShortTimeouts(ctx)
 					props := clusterProperties()
 					props.Secure = true
 					expectFailure(
