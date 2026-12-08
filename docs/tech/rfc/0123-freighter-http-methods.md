@@ -288,7 +288,7 @@ the browser uses 5 s (Fetch §4.8). The web Console that the Core serves is same
 - **Trace context**: The Core reads W3C Trace Context `traceparent` and `tracestate`
   (Trace Context §3.2, §3.3). Today the Freighter Alamos middleware cannot read them:
   its carrier puts `alamos-` before each key (`keyF`,
-  `freighter/go/alamos/alamos.go:122`), and `Params` holds Fiber's canonical names, such
+  `freighter/go/alamos/alamos.go:122`), and `Params` holds canonical header names, such
   as `Traceparent` (`freighter/go/http/http.go:85`). Phase 14 changes the carrier to
   read and write the W3C names with no prefix, and to match them without regard to case.
   The Core also sets a tracer with `propagation.TraceContext`, which only tests set
@@ -518,8 +518,9 @@ alone. No client gets a dependency that a user must install.
 - **TypeScript in Node**: Today one undici dispatcher sets `allowH2: false`, because
   WebSockets over HTTP/2 are experimental in undici
   (`freighter/ts/src/connector.ts:123`). Phase 28 gives fetch its own dispatcher with
-  `allowH2: true`, the undici 8 default, and keeps the WebSocket dispatcher on HTTP/1.1.
-  undici has no HTTP/3 (undici issue 5471).
+  `allowH2: true`, the undici 8 default, and keeps the WebSocket dispatcher on HTTP/1.1
+  until undici marks WebSockets over HTTP/2 stable. undici has no HTTP/3 (undici issue
+  5471).
 - **Python**: urllib3's HTTP/2 is experimental, applies to the whole process, and offers
   only `h2` in ALPN, so a proxy that speaks only HTTP/1.1 fails
   (`urllib3/http2/__init__.py`). httpx needs the `h2` extra and would be a second
