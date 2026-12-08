@@ -489,6 +489,12 @@ describe("Write", () => {
     const [original] = firstTask.config.channels;
     const deployed = await LabJack.Device.retrieveTarget(client, dev.key);
     await client.tasks.delete(firstDraft.key);
+    // The Core refuses to delete a channel that the device holds, so clear it first.
+    await LabJack.Device.writeProperties(client, dev.key, deployed.properties, {
+      ...deployed.properties,
+      writeStateIndex: 0,
+      DO: { channels: { DIO4: { command: original.cmdChannel, state: 0 } } },
+    });
     await client.channels.delete(original.stateChannel);
     await client.channels.delete(deployed.properties.writeStateIndex);
 
