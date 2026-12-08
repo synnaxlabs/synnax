@@ -632,6 +632,84 @@ var _ = Describe("Cluster scan", func() {
 			})
 		})
 
+		// expectFailure checks that stat answers a test that failed with message.
+		expectFailure := func(stat task.Status, message string) {
+			GinkgoHelper()
+			Expect(stat.Variant).To(Equal(status.VariantError))
+			Expect(stat.Message).To(Equal(message))
+			Expect(stat.Description).ToNot(BeEmpty())
+		}
+		// testCluster tests c with the secrets with keys and returns the answer.
+		testCluster := func(
+			ctx SpecContext,
+			c kcluster.Cluster,
+			keys ...secret.Key,
+		) task.Status {
+			GinkgoHelper()
+			args := map[string]any{"cluster": c}
+			if len(keys) > 0 {
+				args = grantTest(ctx, c, keys...)
+			}
+			return command(ctx, start(ctx), "test_connection", args, nil)
+		}
+
+		DescribeTable("Should say that authentication failed with a wrong password",
+			func(ctx SpecContext, auth func(secret.Key) kcluster.Auth) {
+				c, _ := saslCluster(ctx)
+				password := createPassword(ctx, "wrong")
+				c.Auth = auth(password)
+				stat := testCluster(ctx, c, password)
+				expectFailure(stat, "Authentication failed")
+				Expect(stat.Description).To(HaveSuffix(
+					". Check the username, the password, and the SASL mechanism.",
+				))
+			},
+			Entry("PLAIN", func(p secret.Key) kcluster.Auth {
+				return kcluster.Auth{Variant: kcluster.PlainAuth{Credentials: creds(p)}}
+			}),
+			// The broker closes the connection on a failed SCRAM exchange.
+			Entry("SCRAM-SHA-256", func(p secret.Key) kcluster.Auth {
+				return kcluster.Auth{Variant: kcluster.ScramSha256Auth{
+					Credentials: creds(p),
+				}}
+			}),
+		)
+
+		It("Should fail to read the metadata of a SASL broker with no credentials",
+			func(ctx SpecContext) {
+				c, _ := saslCluster(ctx)
+				c.Auth = kcluster.Auth{Variant: kcluster.NoneAuth{}}
+				expectFailure(testCluster(ctx, c), "Failed to read cluster metadata")
+			},
+		)
+
+		It("Should not trust a broker signed by a CA outside the system roots",
+			func(ctx SpecContext) {
+				pemText, keyText := certtestutil.NewPair()
+				pair := MustSucceed(xtls.X509KeyPair([]byte(pemText), []byte(keyText)))
+				fake := MustSucceed(kfake.NewCluster(
+					kfake.NumBrokers(1),
+					kfake.TLS(&xtls.Config{Certificates: []xtls.Certificate{pair}}),
+				))
+				DeferCleanup(fake.Close)
+				c := newCluster(brokers(fake))
+				var t kcluster.TLSTransport
+				t.SetDefaults()
+				c.Transport = kcluster.Transport{Variant: t}
+				expectFailure(testCluster(ctx, c), "Certificate not trusted")
+			},
+		)
+
+		It("Should fail the TLS handshake of a broker with no TLS",
+			func(ctx SpecContext) {
+				c := newCluster(brokers(cluster))
+				var t kcluster.TLSTransport
+				t.SetDefaults()
+				c.Transport = kcluster.Transport{Variant: t}
+				expectFailure(testCluster(ctx, c), "TLS handshake failed")
+			},
+		)
+
 		It("Should refuse a grant that does not exist", func(ctx SpecContext) {
 			args := map[string]any{"grant": uuid.New()}
 			stat := command(ctx, start(ctx), "test_connection", args, nil)
