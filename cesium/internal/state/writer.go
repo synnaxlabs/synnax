@@ -539,15 +539,26 @@ func (*refusedRequest) fail(error) {}
 func (r *refusedRequest) run(s *State) {
 	s.endDeletes(r.records, r.err)
 	reserve := false
+	var e log.Entry
 	for _, rec := range r.records {
 		switch rec := rec.(type) {
 		case *log.Reserve:
 			reserve = true
 		case *log.Seal:
-			if seg := s.core.segments[rec.Segment]; seg != nil {
+			seg := s.core.segments[rec.Segment]
+			switch {
+			case seg == nil:
+			case seg.unused() && !seg.sealRetried:
+				seg.sealRetried = true
+				seal := *rec
+				e.AddDeleteSeal(&seal)
+			default:
 				seg.sealDue = true
 			}
 		}
+	}
+	if e.Len() > 0 {
+		s.cfg.Append(&e)
 	}
 	if reserve {
 		s.core.reserved = s.core.limits
@@ -558,9 +569,11 @@ func (r *refusedRequest) run(s *State) {
 
 // Refused queues the refusal of an entry of records by the log, with the error err that
 // refused it. A refused Reserve fails every request that waits for its values, and a
-// refused delete ends, with err. The state logs a refused Seal again with the delete
-// that empties its segment, or else in the first entry of the next log. Refused returns
-// at once.
+// refused delete ends, with err. The first refused Seal of a segment that no writer
+// holds and no pointer uses goes back to the log at once, in an entry that may use the
+// delete reserve, since it frees a file. The state logs any other refused Seal again
+// with the delete that empties its segment, or else in the first entry of the next log.
+// Refused returns at once.
 func (s *State) Refused(records []log.Record, err error) error {
 	return s.enqueue(&refusedRequest{records: records, err: err})
 }

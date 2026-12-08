@@ -390,9 +390,7 @@ func (s *State) sealDeleted(records []log.Record) {
 		}
 		sealed := false
 		for _, seg := range ch.segs {
-			if seg.holder != nil || (seg.vis.Sealed && !seg.sealDue) ||
-				!seg.dur.created || len(seg.dur.pointers) > 0 ||
-				len(seg.vis.Pointers) > 0 {
+			if !seg.unused() || (seg.vis.Sealed && !seg.sealDue) {
 				continue
 			}
 			if !seg.vis.Sealed {

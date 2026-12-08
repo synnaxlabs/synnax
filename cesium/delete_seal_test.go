@@ -311,6 +311,79 @@ var _ = Describe("Deletes on a full disk", func() {
 		Expect(w.Close()).To(Succeed())
 	})
 
+	DescribeTable("Should free the file of a segment that a delete emptied while a "+
+		"writer held it, once the full log refuses the Seal of the writer",
+		func(ctx SpecContext, written bool) {
+			mem := xfs.NewMem()
+			db := mustOpenDBOnFS(
+				ctx,
+				fullDiskFS{FS: mem, live: log.Name(1), segments: new(atomic.Bool)},
+				cesium.WithPointerLog(),
+			)
+			idx, filler := GenerateChannelKey(), GenerateChannelKey()
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: filler, IsIndex: true, DataType: telem.TimestampT},
+			)).To(Succeed())
+			open := func(key cesium.ChannelKey, i int) *cesium.Writer {
+				GinkgoHelper()
+				return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{key},
+					Clock:    key,
+					Start:    telem.TimeStamp(i) * telem.SecondTS,
+				}))
+			}
+			// write writes, commits, and syncs the sample of key at i seconds.
+			write := func(w *cesium.Writer, key cesium.ChannelKey, i int) error {
+				fr := telem.UnaryFrame(
+					key,
+					telem.NewSeriesSecondsTSV(telem.TimeStamp(i)),
+				)
+				if _, _, err := w.Write(ctx, fr, nil); err != nil {
+					return err
+				}
+				if _, _, err := w.Commit(ctx, nil); err != nil {
+					return err
+				}
+				return w.Sync()
+			}
+			first := open(idx, 1)
+			Expect(write(first, idx, 1)).To(Succeed())
+			Expect(first.Close()).To(Succeed())
+			w := open(filler, 1)
+			var err error
+			for i := 1; err == nil; i++ {
+				err = write(w, filler, i)
+			}
+			full := MatchError(ContainSubstring("log file is full"))
+			Expect(err).To(full)
+			Expect(w.Close()).To(full)
+			// next takes over the segment of first, which the delete then empties.
+			next := open(idx, 2)
+			Expect(db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{idx},
+				telem.SecondTS.Range(2*telem.SecondTS),
+			)).To(Succeed())
+			if written {
+				Expect(write(next, idx, 2)).To(full)
+			}
+			Expect(next.Close()).To(full)
+			Eventually(func() []string {
+				var segments []string
+				for _, info := range MustSucceed(mem.List(channelKeyToPath(idx))) {
+					if strings.HasSuffix(info.Name(), ".seg") {
+						segments = append(segments, info.Name())
+					}
+				}
+				return segments
+			}).WithTimeout(10 * time.Second).Should(BeEmpty())
+		},
+		Entry("after a refused write", true),
+		Entry("at a close with no write", false),
+	)
+
 	It("Should leave the delete reserve to deletes when writers past the commit limit "+
 		"take back their samples", func(ctx SpecContext) {
 		mem := xfs.NewMem()

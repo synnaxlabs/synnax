@@ -873,6 +873,38 @@ var _ = Describe("Tombstone", func() {
 			Expect(a.seals()).To(HaveExactElements(seal))
 		})
 
+		It("Should go to the log at once when a delete emptied its segment while a "+
+			"writer held it, and wait for the next log when the log refuses it again",
+			func() {
+				a = &appended{}
+				s = MustSucceed(state.Open(config(a), sample()))
+				run(s)
+				w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+					Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+					Clock: 5,
+					Start: 40,
+				}))
+				Expect(s.Durable(10, []log.Record{
+					&log.Tombstone{Key: 6, Start: 0, End: 35},
+				})).To(Succeed())
+				seal := MustSucceed(w.Seal(6))
+				full := errors.New("log file is full")
+				Expect(s.Refused([]log.Record{&seal}, full)).To(Succeed())
+				Expect(w.Close()).To(Succeed())
+				MustSucceed(s.Snapshot())
+				Expect(a.seals()).To(HaveExactElements(seal))
+				Expect(s.Refused([]log.Record{&seal}, full)).To(Succeed())
+				MustSucceed(s.Snapshot())
+				Expect(a.seals()).To(HaveExactElements(seal))
+				Expect(s.Switch(4)).To(Succeed())
+				Eventually(a.switched).Should(HaveLen(1))
+				Expect(a.seals()).To(HaveExactElements(
+					seal,
+					seal,
+					log.Seal{Segment: 4, Length: 16, TailCRC: 2},
+				))
+			})
+
 		It("Should go to the log once, in the first entry of the next log", func() {
 			seal := sealRefused()
 			Expect(s.Switch(4)).To(Succeed())
