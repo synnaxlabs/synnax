@@ -176,7 +176,7 @@ var _ = Describe("storage", func() {
 		first := l.Gorp.OpenTx()
 		opened := make(chan gorp.Tx, 1)
 		go func() { opened <- l.Gorp.OpenTx() }()
-		Consistently(opened, 50*time.Millisecond).ShouldNot(Receive())
+		Consistently(opened, 300*time.Millisecond).ShouldNot(Receive())
 		Expect(first.Close()).To(Succeed())
 		var second gorp.Tx
 		Eventually(opened).Should(Receive(&second))
@@ -484,6 +484,13 @@ var _ = Describe("storage", func() {
 					return cfg
 				},
 				"key-value engine",
+			),
+			Entry("Negative Gorp wait warning",
+				func(cfg storage.LayerConfig) storage.LayerConfig {
+					cfg.GorpWaitWarning = -time.Millisecond
+					return cfg
+				},
+				"gorp_wait_warning",
 			),
 			Entry("Invalid permissions",
 				func(cfg storage.LayerConfig) storage.LayerConfig {

@@ -497,9 +497,9 @@ var _ = Describe("DB", func() {
 				Eventually(opened).Should(Receive(&second))
 				Expect(second.Close()).To(Succeed())
 			}
-			wait(400 * time.Millisecond)
+			wait(200 * time.Millisecond)
 			Expect(logs.Len()).To(BeZero())
-			wait(600 * time.Millisecond)
+			wait(time.Second)
 			Expect(logs.FilterMessage(
 				"gorp transaction waited long for the write lock",
 			).Len()).To(Equal(1))

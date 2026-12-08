@@ -161,9 +161,10 @@ type LayerConfig struct {
 	// [OPTIONAL] - Defaults to false.
 	UpdateDisabled *bool
 	// GorpWaitWarning is the wait for a lock, a commit delivery, or the start of the
-	// index populates past which the key-value layer logs a warning.
+	// index populates past which the key-value layer logs a warning. It must not be
+	// negative.
 	//
-	// [OPTIONAL] - Defaults to 500 ms.
+	// [OPTIONAL] - Defaults to 500 ms. Zero means the default.
 	GorpWaitWarning time.Duration
 	// ErrorHandler gets each error that the time-series engine survives and no call
 	// returns. It must not block.
@@ -234,6 +235,7 @@ func (cfg LayerConfig) Validate() error {
 		cfg.TSEngine,
 	)
 	v.Ternary("permissions", cfg.Perm == 0, "insufficient permission bits on directory")
+	v.Ternary("gorp_wait_warning", cfg.GorpWaitWarning < 0, "must not be negative")
 	v.Ternaryf(
 		"version",
 		!*cfg.InMemory && !version.IsDev(cfg.Version) && !version.Valid(cfg.Version),

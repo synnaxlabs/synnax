@@ -35,8 +35,8 @@ func WithMaxDeleteSize(n int) Option {
 }
 
 // WithWaitWarning sets the wait past which OpenTx and WithSnapshot warn about the lock,
-// a commit warns about its delivery, and OpenTable warns about DB.Run. The default is
-// 500 ms.
+// a commit warns about its delivery, and OpenTable warns about DB.Run. d must not be
+// negative. Zero keeps the default of 500 ms.
 func WithWaitWarning(d time.Duration) Option {
 	return func(opts *options) { opts.WaitWarning = d }
 }
