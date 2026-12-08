@@ -148,7 +148,8 @@ export const synnaxParamsZ = z.object({
     .optional(),
   /**
    * Receives each warning about clock skew between this host and the Core, or about a
-   * client version that does not match the Core. Defaults to console.warn.
+   * client version that does not match the Core, and the notice that the clock is in
+   * sync again. Defaults to console.warn.
    */
   onWarning: z
     .function({ input: z.tuple([z.string()]), output: z.unknown() })

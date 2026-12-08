@@ -377,6 +377,26 @@ describe("connection", () => {
       expect(info).not.toHaveBeenCalled();
     });
 
+    it("should send an error that onWarning throws to onInternalError", async () => {
+      const onInternalError = vi.fn();
+      const unary = mockUnary(() => TimeStamp.now().add(TimeSpan.hours(1)));
+      const client = createClient(unary, {
+        clockSkewThreshold: TimeSpan.seconds(1),
+        onWarning: () => {
+          throw new Error("logger closed");
+        },
+        onInternalError,
+      });
+      const variants: string[] = [];
+      client.onChange(({ variant }) => variants.push(variant));
+      await client.connect(TimeSpan.seconds(5));
+      await client.close();
+      expect(variants).not.toContain("error");
+      expect(onInternalError).toHaveBeenCalledWith(
+        new Error("onWarning failed", { cause: new Error("logger closed") }),
+      );
+    });
+
     const createSkewed = () => {
       const onWarning = vi.fn<(message: string) => void>();
       const unary = createScriptedUnary();

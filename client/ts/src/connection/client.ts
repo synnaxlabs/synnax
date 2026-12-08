@@ -206,8 +206,9 @@ export interface ClientParams {
   /** Receives errors with no caller to throw to. Defaults to console logging. */
   onInternalError?: (error: Error) => void;
   /**
-   * Receives each warning about clock skew or an incompatible Core version. Defaults to
-   * console.warn.
+   * Receives each warning about clock skew or an incompatible Core version, and the
+   * notice that the clock is in sync again. An error it throws goes to
+   * onInternalError. Defaults to console.warn.
    */
   onWarning?: (message: string) => void;
 }
@@ -274,7 +275,13 @@ export class Client implements Handle {
     this.deniedStreamProbeAfter = deniedStreamProbeAfter;
     this.stream = stream;
     this.onInternalError = onInternalError;
-    this.onWarning = onWarning;
+    this.onWarning = (message) => {
+      try {
+        onWarning(message);
+      } catch (err) {
+        this.onInternalError(new Error("onWarning failed", { cause: err }));
+      }
+    };
     this.current = lifecycle.createInitialStatus(this.config);
     this.loop = this.run().catch((err: unknown) =>
       this.onInternalError(new Error("connection check loop failed", { cause: err })),
