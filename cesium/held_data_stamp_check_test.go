@@ -163,6 +163,32 @@ var _ = Describe(
 			Expect(at(ctx, 12)).To(BeEmpty())
 		})
 
+		It("Should read the samples of two writers of the data channel alone at their "+
+			"stamps when the first writer writes last", func(ctx SpecContext) {
+			c := open(ctx, 10*telem.SecondTS, index)
+			write(
+				ctx,
+				c,
+				[]cesium.ChannelKey{index},
+				telem.NewSeriesSecondsTSV(10, 11, 12),
+			)
+			MustSucceed2(c.Commit(ctx, nil))
+			d := open(ctx, 10*telem.SecondTS, data)
+			e := open(ctx, 10*telem.SecondTS, data)
+			write(ctx, d, []cesium.ChannelKey{data}, telem.NewSeriesV[int64](100))
+			write(ctx, e, []cesium.ChannelKey{data}, telem.NewSeriesV[int64](110))
+			write(ctx, d, []cesium.ChannelKey{data}, telem.NewSeriesV[int64](120))
+			MustSucceed2(e.Commit(ctx, nil))
+			Expect(at(ctx, 10)).To(Equal([]int64{100}))
+			Expect(at(ctx, 11)).To(Equal([]int64{110}))
+			Expect(at(ctx, 12)).To(Or(BeEmpty(), Equal([]int64{120})))
+			MustSucceed2(d.Commit(ctx, nil))
+			Expect(at(ctx, 10)).To(Equal([]int64{100}))
+			Expect(at(ctx, 11)).To(Equal([]int64{110}))
+			Expect(at(ctx, 12)).To(Equal([]int64{120}))
+			Expect(at(ctx, 13)).To(BeEmpty())
+		})
+
 		It("Should read the sample of a writer of the data channel alone at its stamp "+
 			"after a commit rolls the file over", func(ctx SpecContext) {
 			create(ctx, cesium.WithFileSizeCap(8*telem.Byte))
