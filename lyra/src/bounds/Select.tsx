@@ -44,11 +44,11 @@ export const format = (
 };
 
 /**
- * A dropdown that picks one of a list of bounds, such as the input ranges that a
- * device supports.
+ * A dropdown that picks one of a list of bounds, such as the input bounds that a device
+ * supports.
  *
  * @example
- * <Bounds.Select data={ranges} value={{ lower: min, upper: max }} onChange={set} />
+ * <Bounds.Select data={options} value={{ lower: min, upper: max }} onChange={set} />
  */
 export const Select = ({
   data,

@@ -15,7 +15,7 @@ import { Bounds } from "@/bounds";
 import { renderThemed } from "@/styletest";
 import { mockBoundingClientRect } from "@/testutil";
 
-const RANGES: closedBounds.ClosedBounds[] = [
+const DATA: closedBounds.ClosedBounds[] = [
   { lower: -10, upper: 10 },
   { lower: -5, upper: 5 },
   { lower: 0, upper: 5 },
@@ -52,7 +52,7 @@ describe("Bounds", () => {
     it("should show the bounds that equal the value", () => {
       const c = render(
         <Bounds.Select
-          data={RANGES}
+          data={DATA}
           value={{ lower: -5, upper: 5 }}
           onChange={vi.fn()}
           units="V"
@@ -64,26 +64,26 @@ describe("Bounds", () => {
     it("should show the placeholder when the value equals no bounds", () => {
       const c = render(
         <Bounds.Select
-          data={RANGES}
+          data={DATA}
           value={{ lower: -3, upper: 3 }}
           onChange={vi.fn()}
-          resourceName="input range"
+          resourceName="input bounds"
         />,
       );
-      expect(c.getByText("Input range")).toBeTruthy();
+      expect(c.getByText("Input bounds")).toBeTruthy();
       expect(c.queryByText("±10")).toBeNull();
     });
 
     it("should pick nothing for a value with reversed ends", () => {
       const c = render(
         <Bounds.Select
-          data={RANGES}
+          data={DATA}
           value={{ lower: 5, upper: -5 }}
           onChange={vi.fn()}
-          resourceName="input range"
+          resourceName="input bounds"
         />,
       );
-      expect(c.getByText("Input range")).toBeTruthy();
+      expect(c.getByText("Input bounds")).toBeTruthy();
       expect(c.queryByText("±5")).toBeNull();
     });
 
@@ -91,13 +91,13 @@ describe("Bounds", () => {
       const onChange = vi.fn();
       const c = render(
         <Bounds.Select
-          data={RANGES}
+          data={DATA}
           value={{ lower: -3, upper: 3 }}
           onChange={onChange}
-          resourceName="input range"
+          resourceName="input bounds"
         />,
       );
-      fireEvent.click(c.getByText("Input range"));
+      fireEvent.click(c.getByText("Input bounds"));
       fireEvent.click(c.getByText("0 to 5"));
       expect(onChange).toHaveBeenCalledWith({ lower: 0, upper: 5 });
     });
@@ -105,20 +105,20 @@ describe("Bounds", () => {
     it("should list bounds that appear twice once", () => {
       const c = render(
         <Bounds.Select
-          data={[...RANGES, { lower: 0, upper: 5 }]}
+          data={[...DATA, { lower: 0, upper: 5 }]}
           value={{ lower: -3, upper: 3 }}
           onChange={vi.fn()}
-          resourceName="input range"
+          resourceName="input bounds"
         />,
       );
-      fireEvent.click(c.getByText("Input range"));
+      fireEvent.click(c.getByText("Input bounds"));
       expect(c.getAllByText("0 to 5")).toHaveLength(1);
     });
 
     it("should show its whole label beside a field that grows", async () => {
       const c = await renderThemed(
         <div style={{ display: "flex", width: "20rem" }}>
-          <Bounds.Select data={RANGES} value={RANGES[0]} onChange={vi.fn()} units="V" />
+          <Bounds.Select data={DATA} value={DATA[0]} onChange={vi.fn()} units="V" />
           <input aria-label="Minimum value" style={{ flex: "1 1 100rem" }} />
         </div>,
       );
