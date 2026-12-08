@@ -20,11 +20,7 @@ import { Rack as PRack } from "@synnaxlabs/pluto";
 import { type ReactElement, startTransition, useState } from "react";
 
 import { ConfigureHardware } from "@/feature/device/Configure";
-import {
-  FIND_HARDWARE,
-  type Findable,
-  NETWORK,
-} from "@/feature/device/integrations";
+import { FIND_HARDWARE, type Findable, NETWORK } from "@/feature/device/integrations";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Modals } from "@/platform/modals";
