@@ -843,7 +843,7 @@ var _ = Describe("Log", func() {
 					clean bool,
 				) {
 					open(logSize)
-					n := logSize - log.DeleteReserve - log.FramesStart - 24
+					n := logSize - reserve - log.FramesStart - 24
 					Expect(l.Append(refused(n)).Wait()).Error().
 						To(MatchError(ContainSubstring("log file is full")))
 					closeLog()
