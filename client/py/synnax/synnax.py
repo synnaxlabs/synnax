@@ -22,7 +22,7 @@ from urllib3.exceptions import MaxRetryError, SSLError
 
 from alamos import NOOP, Instrumentation
 from freighter import URL
-from freighter.exceptions import Timeout, Unreachable
+from freighter.exceptions import NoTLS, Timeout, Unreachable
 from synnax import (
     access as access_,
     arc,
@@ -123,7 +123,7 @@ def _connect_failed(e: BaseException | None) -> bool:
     return False
 
 
-def plaintext_reply(e: BaseException | None) -> bool:
+def _plaintext_reply(e: BaseException | None) -> bool:
     """Reports whether a TLS handshake that caused e got a reply that is not TLS."""
     while e is not None:
         if isinstance(e, MaxRetryError) and isinstance(e.reason, SSLError):
@@ -266,8 +266,8 @@ class Synnax(framer.Client):
         try:
             self.auth.authenticate()
         except Unreachable as e:
-            if plaintext_reply(e):
-                raise Unreachable(
+            if _plaintext_reply(e):
+                raise NoTLS(
                     target=e.target,
                     message=f"The Core at {opts.host}:{opts.port} does not use TLS. "
                     "If it runs with --insecure, set secure=False or "

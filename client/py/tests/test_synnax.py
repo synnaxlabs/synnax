@@ -15,7 +15,7 @@ import threading
 import pytest
 
 import synnax as sy
-from freighter.exceptions import Unreachable
+from freighter.exceptions import NoTLS
 
 
 class TestSubClients:
@@ -77,7 +77,7 @@ class TestTLS:
         for name in [n for n in os.environ if n.startswith("SYNNAX_")]:
             monkeypatch.delenv(name)
         host, port, username, password = login_info
-        with pytest.raises(Unreachable) as e:
+        with pytest.raises(NoTLS) as e:
             sy.Synnax(
                 host=host,
                 port=port,

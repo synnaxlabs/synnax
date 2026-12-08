@@ -13,14 +13,13 @@ from pathlib import Path
 
 from keyring.errors import KeyringError
 
-from freighter.exceptions import Timeout, Unreachable
+from freighter.exceptions import NoTLS, Timeout, Unreachable
 from synnax import Synnax
 from synnax.auth import api_key_id
 from synnax.cli.prompt import Prompt
 from synnax.config import Cluster, Clusters
 from synnax.exceptions import AuthError, ConfigurationError
 from synnax.options import Options
-from synnax.synnax import plaintext_reply
 from x.exceptions import Error
 from x.net import host_port
 
@@ -100,14 +99,14 @@ def _save_api_key(
 def _connect(prompt: Prompt, *, opts: Options) -> Synnax | None:
     try:
         client = Synnax(**opts.model_dump())
-    except Unreachable as e:
-        if not plaintext_reply(e):
-            prompt.error(str(e))
-            return None
+    except NoTLS:
         prompt.error(
             f"The Core at {host_port(opts.host, opts.port)} does not use TLS. If it "
             'runs with --insecure, answer y to "Connect without TLS?".'
         )
+        return None
+    except Unreachable as e:
+        prompt.error(str(e))
         return None
     except Timeout:
         prompt.error(f"No response from Core at {host_port(opts.host, opts.port)}")
