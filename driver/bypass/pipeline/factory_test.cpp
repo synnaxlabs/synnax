@@ -39,7 +39,7 @@ TEST(CreateWriterFactory, OpensWriterThroughBus) {
         std::make_shared<Bus>(),
         std::make_shared<control::States>()
     );
-    const auto factory = create_writer_factory(ctx);
+    const auto factory = create_writer_factory(ctx, x::uuid::create());
     auto writer = ASSERT_NIL_P(
         factory->open_writer({.channels = {index.key}}, nullptr)
     );

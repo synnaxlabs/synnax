@@ -970,6 +970,7 @@ public:
         if (!writer_factory)
             writer_factory = bypass::pipeline::create_writer_factory(
                 ctx,
+                task_meta.key,
                 [task_ptr = task.get()](
                     const std::string &message,
                     const std::string &description

@@ -18,10 +18,13 @@
 #include "writer.h"
 
 namespace driver::bypass::pipeline {
-/// @brief creates the writer factory of a task. warn shows Core delivery warnings on
-/// the task status.
-inline std::shared_ptr<::driver::pipeline::WriterFactory>
-create_writer_factory(const std::shared_ptr<task::Context> &ctx, Warn warn = nullptr) {
+/// @brief creates the writer factory of the task with the key task. warn shows Core
+/// delivery warnings on the task status.
+inline std::shared_ptr<::driver::pipeline::WriterFactory> create_writer_factory(
+    const std::shared_ptr<task::Context> &ctx,
+    const synnax::task::Key &task,
+    Warn warn = nullptr
+) {
     auto factory = std::make_shared<::driver::pipeline::SynnaxWriterFactory>(
         ctx->client
     );
@@ -30,6 +33,8 @@ create_writer_factory(const std::shared_ptr<task::Context> &ctx, Warn warn = nul
         return factory;
     }
     const auto outage = ctx->outage();
+    auto header = ctx->segment_header();
+    header.task = task;
     VLOG(1) << "[bypass] wrapping writer factory with bus publish, group="
             << ctx->rack_key();
     return std::make_shared<WriterFactory>(
@@ -48,13 +53,14 @@ create_writer_factory(const std::shared_ptr<task::Context> &ctx, Warn warn = nul
             .forward_interval = outage.forward_interval,
             .forward_size = outage.forward_size,
             .warn = std::move(warn),
-            .breaker = {
-                .base_interval = outage.reopen_interval,
-                .scale = 1.1f,
-                .max_interval = outage.max_reopen_interval,
-            },
+            .breaker =
+                {
+                    .base_interval = outage.reopen_interval,
+                    .scale = 1.1f,
+                    .max_interval = outage.max_reopen_interval,
+                },
         },
-        SpoolConfig{.spool = ctx->spool(), .header = ctx->segment_header()}
+        SpoolConfig{.spool = ctx->spool(), .header = std::move(header)}
     );
 }
 
