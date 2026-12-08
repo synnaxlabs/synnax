@@ -38,4 +38,12 @@ describeResourceItem("Modbus server tree item", {
       key,
       modbus.server.set({ path: ["name"], value: name }),
     ),
+  group: {
+    member: Modbus.Server.GROUP_MEMBER,
+    move: async (client, key, group) =>
+      await client.modbus.servers.dispatch(
+        key,
+        modbus.server.set({ path: ["group"], value: group }),
+      ),
+  },
 });

@@ -108,4 +108,19 @@ describe("EtherCAT master tree item", async () => {
     });
     expect(await screen.findByText("Group selection")).toBeTruthy();
   });
+
+  it("should list a master in its group", async () => {
+    const g = await client.groups.create({
+      parent: { type: "rack", key: String(rack.key) },
+      name: uniqueName("group"),
+    });
+    const master = await createMaster(client, rack.key);
+    await client.ethercat.masters.dispatch(
+      master.key,
+      ethercat.master.set({ path: ["group"], value: g.key }),
+    );
+    const children = EtherCAT.Master.GROUP_MEMBER.children(client, g.key);
+    const { resources } = await children.retrieve();
+    expect(resources.map(({ name }) => name)).toEqual([master.name]);
+  });
 });

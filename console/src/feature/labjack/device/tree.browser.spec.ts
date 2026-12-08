@@ -133,4 +133,24 @@ describe("LabJack device tree item", async () => {
     });
     expect(await screen.findByText("Group selection")).toBeTruthy();
   });
+
+  it("should list a device in its group", async () => {
+    const g = await client.groups.create({
+      parent: { type: "rack", key: String(rack.key) },
+      name: uniqueName("group"),
+    });
+    const created = await client.labjack.devices.create({
+      rack: rack.key,
+      name: uniqueName("labjack_dev"),
+      serial: (serial += 1),
+      connection: "LJM_ctUSB",
+      model: "t7",
+      ports: { model: "t7" },
+      identifier: "",
+      group: g.key,
+    });
+    const children = LabJack.Device.GROUP_MEMBER.children(client, g.key);
+    const { resources } = await children.retrieve();
+    expect(resources.map(({ name }) => name)).toEqual([created.name]);
+  });
 });

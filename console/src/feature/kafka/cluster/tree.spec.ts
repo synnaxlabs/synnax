@@ -32,4 +32,12 @@ describeResourceItem("Kafka cluster tree item", {
       key,
       kafka.cluster.set({ path: ["name"], value: name }),
     ),
+  group: {
+    member: Kafka.Cluster.GROUP_MEMBER,
+    move: async (client, key, group) =>
+      await client.kafka.clusters.dispatch(
+        key,
+        kafka.cluster.set({ path: ["group"], value: group }),
+      ),
+  },
 });

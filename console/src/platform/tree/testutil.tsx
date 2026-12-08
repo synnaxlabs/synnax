@@ -39,6 +39,7 @@ import type { FC, PropsWithChildren, ReactElement, ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Errors } from "@/platform/errors";
+import type { Group } from "@/platform/group";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
 import type { Session } from "@/session";
@@ -749,11 +750,17 @@ export interface ResourceItemSuiteConfig<R extends { key: string; name: string }
   rename: (client: Synnax, key: R["key"], name: string) => Promise<unknown>;
   /** Registers more tests, which render the tree through the given function. */
   extra?: (renderTree: () => Promise<R>) => void;
+  /** Lists the resources in a group, and moves a resource into a group. */
+  group?: {
+    member: Group.Member;
+    move: (client: Synnax, key: R["key"], group: group.Key) => Promise<unknown>;
+  };
 }
 
 /**
- * Tests that a tree item lists a resource of a rack, offers to group it, shows a rename
- * from another client, and previews a dragged resource with its type name.
+ * Tests that a tree item lists a resource of a rack, offers to group it, lists it in a
+ * group, shows a rename from another client, and previews a dragged resource with its
+ * type name.
  */
 export const describeResourceItem = <R extends { key: string; name: string }>(
   name: string,
@@ -796,6 +803,19 @@ export const describeResourceItem = <R extends { key: string; name: string }>(
       });
       expect(await screen.findByText("Group selection")).toBeTruthy();
     });
+
+    const grouping = cfg.group;
+    if (grouping != null)
+      it(`should list a ${cfg.noun} in its group`, async () => {
+        const created = await cfg.create(client, rackKey);
+        const g = await client.groups.create({
+          parent: rack.resourceID(rackKey),
+          name: uniqueName("group"),
+        });
+        await grouping.move(client, created.key, g.key);
+        const { resources } = await grouping.member.children(client, g.key).retrieve();
+        expect(resources.map(({ name }) => name)).toEqual([created.name]);
+      });
 
     it("should show a rename from another client", async () => {
       const created = await renderTree();

@@ -34,6 +34,14 @@ describeResourceItem("Sift environment tree item", {
       key,
       sift.environment.set({ path: ["name"], value: name }),
     ),
+  group: {
+    member: Sift.Environment.GROUP_MEMBER,
+    move: async (client, key, group) =>
+      await client.sift.environments.dispatch(
+        key,
+        sift.environment.set({ path: ["group"], value: group }),
+      ),
+  },
   extra: (renderTree) => {
     it("should show the host of the environment", async () => {
       const env = await renderTree();
