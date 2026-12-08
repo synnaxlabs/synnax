@@ -70,19 +70,16 @@ struct InputChan {
         this->field = std::move(field);
     }
 
-    // Move constructor - needed because NodeId is move-only
+    // NodeId is move-only.
     InputChan(InputChan &&other) noexcept:
         node(std::move(other.node)),
         field(std::move(other.field)),
         synnax_key(other.synnax_key),
         ch(std::move(other.ch)) {}
 
-    // Delete copy constructor - NodeId is move-only
     InputChan(const InputChan &) = delete;
     InputChan &operator=(const InputChan &) = delete;
     InputChan &operator=(InputChan &&) = delete;
-
-    // No manual destructor needed - types::NodeId handles cleanup automatically
 };
 
 struct ReadTaskConfig : common::BaseReadTaskConfig {

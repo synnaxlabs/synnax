@@ -1409,15 +1409,11 @@ class TestReadFrameAdapter:
         ch1, ch2, _ = channels
         adapter = ReadFrameAdapter(client.channels._retriever)
 
-        # Codec should be empty initially
         initial_codec = adapter.codec
 
-        # Update with channels
         adapter.update([ch1.name, ch2.name])
 
-        # Codec should have been updated
-        assert adapter.codec is initial_codec  # Same instance
-        # Keys should be registered in adapter
+        assert adapter.codec is initial_codec
         assert ch1.key in adapter.keys
         assert ch2.key in adapter.keys
 
@@ -1428,11 +1424,9 @@ class TestReadFrameAdapter:
         ch1, ch2, ch3 = channels
         adapter = ReadFrameAdapter(client.channels._retriever)
 
-        # First update with ch1 and ch2
         adapter.update([ch1.name, ch2.name])
         assert len(adapter.keys) == 2
 
-        # Second update with ch3 only
         adapter.update([ch3.name])
         assert len(adapter.keys) == 1
         assert adapter.keys == [ch3.key]
