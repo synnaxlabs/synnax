@@ -140,7 +140,7 @@ var _ = Describe("Write model check", func() {
 		"Should write the reference bytes over random writes, commits, and short "+
 			"writes",
 		func(c segment.Config) {
-			for runKey := range uint64(48) {
+			eachRunKey(48, func(runKey uint64) {
 				r := rand.New(rand.NewPCG(runKey, 1))
 				mem := MustSucceed(xfs.NewMem().Sub("d"))
 				sfs := &shortFS{FS: mem, fail: -1}
@@ -196,7 +196,7 @@ var _ = Describe("Write model check", func() {
 					len(got),
 				).To(BeNumerically(">=", len(want)), "run key %d", runKey)
 				Expect(got[:len(want)]).To(Equal(want), "run key %d", runKey)
-			}
+			})
 		},
 		Entry("fixed", cfg),
 		Entry("variable", varCfg),
