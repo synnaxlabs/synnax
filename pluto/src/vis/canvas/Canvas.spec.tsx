@@ -21,7 +21,7 @@ import { Alamos } from "@/alamos";
 import { alamos } from "@/alamos/aether";
 import { Status } from "@/status";
 import { status } from "@/status/aether";
-import { createAetherProvider, render } from "@/testutil";
+import { createAetherProvider, render, stubResizeObserver } from "@/testutil";
 import { Theming } from "@/theming";
 import { theming } from "@/theming/aether";
 import { Canvas } from "@/vis/canvas";
@@ -49,26 +49,9 @@ const renderCanvas = (handoff?: Canvas.Handoff) =>
   );
 
 describe("Canvas", () => {
-  const resizes: (() => void)[] = [];
-  const BaseResizeObserver = globalThis.ResizeObserver;
-
-  beforeEach(() => {
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        constructor(cb: () => void) {
-          resizes.push(cb);
-        }
-
-        observe(): void {}
-        disconnect(): void {}
-      },
-    );
-  });
+  const resizes = stubResizeObserver();
 
   afterEach(() => {
-    resizes.length = 0;
-    vi.stubGlobal("ResizeObserver", BaseResizeObserver);
     vi.restoreAllMocks();
     Reflect.deleteProperty(HTMLCanvasElement.prototype, "transferControlToOffscreen");
   });
