@@ -11,7 +11,6 @@ package kafka
 
 import (
 	"context"
-	"crypto/tls"
 	"fmt"
 	"net"
 	"slices"
@@ -29,22 +28,19 @@ import (
 	"github.com/twmb/franz-go/pkg/kmsg"
 )
 
-// stageTimeout bounds one stage of a connection test.
-const stageTimeout = 5 * time.Second
-
 // defaultPort is the port of a seed broker whose address names none.
 const defaultPort = "9092"
 
 // testConnection tests a connection to the cluster of conn one stage at a time: dial,
 // TLS, SASL, metadata, and each broker that the cluster advertises. It returns a
 // driver.Failure for the first stage that fails.
-func testConnection(ctx context.Context, conn connection) error {
-	tcp, addr, err := dialSeed(ctx, conn.brokers)
+func testConnection(ctx context.Context, conn probeConnection) error {
+	tcp, addr, err := dialSeed(ctx, conn)
 	if err != nil {
 		return err
 	}
 	if conn.tls != nil {
-		err = handshake(ctx, tcp, addr, conn.tls)
+		err = handshake(ctx, tcp, addr, conn)
 	}
 	if cErr := tcp.Close(); cErr != nil && !errors.Is(cErr, net.ErrClosed) {
 		return cErr
@@ -55,14 +51,15 @@ func testConnection(ctx context.Context, conn connection) error {
 	return testCluster(ctx, conn)
 }
 
-// dialSeed opens a TCP connection to the first seed broker that answers, and returns
-// its address.
-func dialSeed(ctx context.Context, brokers []string) (net.Conn, string, error) {
+// dialSeed opens a TCP connection to the first seed broker of conn that answers, and
+// returns its address.
+func dialSeed(ctx context.Context, conn probeConnection) (net.Conn, string, error) {
 	var dialer net.Dialer
+	brokers := conn.brokers
 	errs := make([]error, len(brokers))
 	for i, addr := range brokers {
 		addr = withPort(addr)
-		dialCtx, cancel := context.WithTimeout(ctx, stageTimeout)
+		dialCtx, cancel := context.WithTimeout(ctx, conn.stageTimeout)
 		tcp, err := dialer.DialContext(dialCtx, "tcp", addr)
 		cancel()
 		if err == nil {
@@ -76,9 +73,9 @@ func dialSeed(ctx context.Context, brokers []string) (net.Conn, string, error) {
 // reachCluster dials every seed broker of conn at once and returns conn with only the
 // first that takes a TCP connection, so that each client of the result starts from a
 // broker that answers. It fails as dialSeed does when no seed broker answers.
-func reachCluster(ctx context.Context, conn connection) (connection, error) {
+func reachCluster(ctx context.Context, conn probeConnection) (probeConnection, error) {
 	brokers := conn.brokers
-	ctx, cancel := context.WithTimeout(ctx, stageTimeout)
+	ctx, cancel := context.WithTimeout(ctx, conn.stageTimeout)
 	defer cancel()
 	var dialer net.Dialer
 	errs := make([]error, len(brokers))
@@ -99,7 +96,7 @@ func reachCluster(ctx context.Context, conn connection) (connection, error) {
 			return conn, nil
 		}
 	}
-	return connection{}, unreachable(brokers, errs)
+	return probeConnection{}, unreachable(brokers, errs)
 }
 
 // unreachable returns the failure for seed brokers that each failed to connect with the
@@ -125,24 +122,24 @@ func withPort(addr string) string {
 	return net.JoinHostPort(strings.Trim(addr, "[]"), defaultPort)
 }
 
-// handshake runs the TLS handshake with cfg on tcp, the connection to addr.
+// handshake runs the TLS handshake of conn on tcp, the connection to addr.
 func handshake(
 	ctx context.Context,
 	tcp net.Conn,
 	addr string,
-	cfg *tls.Config,
+	conn probeConnection,
 ) error {
-	ctx, cancel := context.WithTimeout(ctx, stageTimeout)
+	ctx, cancel := context.WithTimeout(ctx, conn.stageTimeout)
 	defer cancel()
-	return driver.Handshake(ctx, tcp, addr, cfg)
+	return driver.Handshake(ctx, tcp, addr, conn.tls)
 }
 
 // testCluster authenticates, reads the cluster metadata, and reaches each broker that
 // the metadata advertises.
-func testCluster(ctx context.Context, conn connection) error {
+func testCluster(ctx context.Context, conn probeConnection) error {
 	var auth authHook
 	cl, err := conn.open(
-		kgo.DialTimeout(stageTimeout),
+		kgo.DialTimeout(conn.stageTimeout),
 		kgo.RequestRetries(1),
 		kgo.WithHooks(&auth),
 	)
@@ -150,11 +147,11 @@ func testCluster(ctx context.Context, conn connection) error {
 		return settingsFailure(err)
 	}
 	defer cl.Close()
-	mdCtx, cancel := context.WithTimeout(ctx, stageTimeout)
+	mdCtx, cancel := context.WithTimeout(ctx, conn.stageTimeout)
 	md, err := kadm.NewClient(cl).BrokerMetadata(mdCtx)
 	cancel()
 	if err == nil {
-		return testBrokers(ctx, cl, md.Brokers)
+		return testBrokers(ctx, cl, md.Brokers, conn.stageTimeout)
 	}
 	return clusterFailure(conn, &auth, err)
 }
@@ -170,7 +167,7 @@ func settingsFailure(err error) error {
 
 // clusterFailure returns the failure for err, the error of a metadata request that a
 // client with the hook auth sent to the cluster of conn.
-func clusterFailure(conn connection, auth *authHook, err error) error {
+func clusterFailure(conn probeConnection, auth *authHook, err error) error {
 	if conn.sasl != nil &&
 		(saslFailure(err) || auth.dropped.Load()) {
 		return driver.Failure{
@@ -180,7 +177,7 @@ func clusterFailure(conn connection, auth *authHook, err error) error {
 			),
 		}
 	}
-	return metadataFailure(err)
+	return metadataFailure(err, conn.stageTimeout)
 }
 
 // authHook records whether a broker closed a connection while it authenticated the
@@ -203,7 +200,7 @@ func saslFailure(err error) bool {
 		errors.Is(err, kerr.IllegalSaslState)
 }
 
-func metadataFailure(err error) error {
+func metadataFailure(err error, timeout time.Duration) error {
 	const hint = "Check that the TLS and SASL settings match the listener of the broker."
 	switch {
 	case errors.Is(err, kerr.ClusterAuthorizationFailed),
@@ -218,7 +215,7 @@ func metadataFailure(err error) error {
 		return driver.Failure{
 			Message: "Broker did not answer",
 			Description: fmt.Sprintf(
-				"The broker did not answer within %s. %s", stageTimeout, hint,
+				"The broker did not answer within %s. %s", timeout, hint,
 			),
 		}
 	default:
@@ -236,6 +233,7 @@ func testBrokers(
 	ctx context.Context,
 	cl *kgo.Client,
 	brokers kadm.BrokerDetails,
+	timeout time.Duration,
 ) error {
 	brokers = slices.Clone(brokers)
 	slices.SortFunc(brokers, func(a, b kadm.BrokerDetail) int {
@@ -246,7 +244,7 @@ func testBrokers(
 	for i, b := range brokers {
 		wg.Go(func() {
 			addr := net.JoinHostPort(b.Host, strconv.Itoa(int(b.Port)))
-			ctx, cancel := context.WithTimeout(ctx, stageTimeout)
+			ctx, cancel := context.WithTimeout(ctx, timeout)
 			defer cancel()
 			req := kmsg.NewPtrApiVersionsRequest()
 			if _, err := cl.Broker(int(b.NodeID)).Request(ctx, req); err != nil {
