@@ -213,16 +213,22 @@ describe("bench statistics", () => {
       expect(r.noisyMeasures).toEqual(["static: fps"]);
     });
 
-    it("should find a host noisy when more than 1 in 100 tests are false changes", () => {
-      const results = Array.from({ length: 100 }, (_, i) => ({
+    const withFalses = (n: number, falses: number) =>
+      Array.from({ length: n }, (_, i) => ({
         case: "live",
         measure: "cpu",
         ratio: 1,
-        p: i < 2 ? 0.001 : 0.5,
+        p: i < falses ? 0.001 : 0.5,
       }));
-      const r = checkAA(results);
-      expect(r.falseRate).toBe(0.02);
-      expect(r.noisy).toBe(true);
+
+    it("should find a host quiet when its false changes fit a 1% rate", () => {
+      const r = checkAA(withFalses(112, 2));
+      expect(r.falseRate).toBeCloseTo(2 / 112);
+      expect(r.noisy).toBe(false);
+    });
+
+    it("should find a host noisy when its false changes are too many for a 1% rate", () => {
+      expect(checkAA(withFalses(112, 5)).noisy).toBe(true);
     });
   });
 });

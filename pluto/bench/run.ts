@@ -203,6 +203,8 @@ const buildBase = (ref: string): string => {
   const out = path.join(CACHE, `${sha}-${hashPage()}`);
   if (fs.existsSync(path.join(out, "index.html"))) return out;
   const src = path.join(CACHE, `src-${sha}`);
+  // A build that died leaves its worktree, and git will not add one over it.
+  if (fs.existsSync(src)) sh("git", ["worktree", "remove", "--force", src], ROOT);
   sh("git", ["worktree", "add", "--detach", "--force", src, sha], ROOT);
   try {
     for (const f of PAGE_FILES) {
@@ -513,12 +515,18 @@ interface CaseResult {
   passes: Pass[];
 }
 
+/**
+ * Measures each case on each renderer. Each finished case also goes into `into`, so a
+ * caller keeps the cases that finished before an error.
+ * @returns the results of this call only.
+ */
 const measureAll = async (
   host: Host,
   port: number,
   renderers: Renderer[],
   cases: Case[],
   pairs: number,
+  into: CaseResult[],
 ): Promise<CaseResult[]> => {
   const random = createRandom(START_VALUE);
   const results: CaseResult[] = [];
@@ -531,7 +539,9 @@ const measureAll = async (
           passes.push(...(await keptPass(host, r, url, c, arm, pair)));
         }
       console.log(`${r.name} ${caseLabel(c)}: ${passes.length} passes`);
-      results.push({ renderer: r.name, case: caseLabel(c), passes });
+      const result = { renderer: r.name, case: caseLabel(c), passes };
+      results.push(result);
+      into.push(result);
     }
   return results;
 };
@@ -594,8 +604,19 @@ interface FloorRecord {
 const floorKey = (f: Pick<FloorRecord, "host" | "browser" | "renderer">): string =>
   `${f.host}|${f.browser}|${f.renderer}`;
 
+// JSON writes an infinite floor as null, and a record holds no other null, so a null
+// reads back as an infinite floor.
 const readFloors = (): Record<string, FloorRecord> =>
-  fs.existsSync(FLOORS) ? JSON.parse(fs.readFileSync(FLOORS, "utf8")) : {};
+  fs.existsSync(FLOORS)
+    ? JSON.parse(fs.readFileSync(FLOORS, "utf8"), (_, v: unknown) => v ?? Infinity)
+    : {};
+
+/** @returns true when the record's A/A check compared every one of the cases. */
+const covers = (record: FloorRecord, cases: Case[]): boolean =>
+  cases.every((c) => record.check.floors[caseLabel(c)] != null);
+
+const resultName = (): string =>
+  path.join(RESULTS, new Date().toISOString().replace(/[:.]/g, "-"));
 
 const browserOf = async (r: Renderer): Promise<string> => {
   const browser = await r.launch();
@@ -665,19 +686,28 @@ const main = async (): Promise<void> => {
   const server = await serve(arms);
   const { port } = server.address() as AddressInfo;
   const floors = readFloors();
+  // The floors of each renderer, from the A/A check of the browser that measures.
+  const rendererFloors: Record<string, Floors> = {};
   const aaChecks: FloorRecord[] = [];
   const aaRows: Row[] = [];
+  const aaCounts: string[] = [];
   const aaResults: CaseResult[] = [];
+  const results: CaseResult[] = [];
   try {
-    // A host needs a noise floor for each browser version before it compares builds.
+    // A host needs a noise floor of each case for each browser version before it
+    // compares builds.
     for (const r of renderers) {
       const key = { host: host.name, browser: await browserOf(r), renderer: r.name };
-      if (!values.aa && floors[floorKey(key)] != null) continue;
+      const known = floors[floorKey(key)];
+      if (!values.aa && known != null && covers(known, cases)) {
+        rendererFloors[r.name] = known.check.floors;
+        continue;
+      }
       console.log(`A/A check: ${r.name} on ${key.browser}`);
-      const results = await measureAll(host, port, [r], cases, pairs);
-      aaResults.push(...results);
-      const { rows } = compareAll(results, {});
+      const measured = await measureAll(host, port, [r], cases, pairs, aaResults);
+      const { rows, changedCounts } = compareAll(measured, {});
       aaRows.push(...rows);
+      aaCounts.push(...changedCounts);
       const check = checkAA(
         rows.map(({ case: c, measure: m, ratio, p }) => ({
           case: c,
@@ -688,19 +718,16 @@ const main = async (): Promise<void> => {
       );
       const record = { ...key, date: new Date().toISOString(), check };
       floors[floorKey(key)] = record;
+      rendererFloors[r.name] = check.floors;
       aaChecks.push(record);
     }
     fs.mkdirSync(RESULTS, { recursive: true });
     fs.writeFileSync(FLOORS, JSON.stringify(floors, null, 2));
-    let results: CaseResult[] = [];
     let compared = { rows: [] as Row[], changedCounts: [] as string[] };
     if (!values.aa && values.base != null) {
       arms.a = buildBase(values.base);
-      results = await measureAll(host, port, renderers, cases, pairs);
-      const hostFloors: Record<string, Floors> = {};
-      for (const f of Object.values(floors))
-        if (f.host === host.name) hostFloors[f.renderer] = f.check.floors;
-      compared = compareAll(results, hostFloors);
+      await measureAll(host, port, renderers, cases, pairs, results);
+      compared = compareAll(results, rendererFloors);
     }
     const passes = [...aaResults, ...results].flatMap((r) => r.passes);
     const lines = [
@@ -710,16 +737,27 @@ const main = async (): Promise<void> => {
           `A/A ${f.renderer} on ${f.browser}: ${f.check.noisy ? "too noisy" : "quiet"}, ` +
           `false rate ${(f.check.falseRate * 100).toFixed(1)}%, floors ${floorsOf(f.check)}`,
       ),
+      // A count that changes between two copies of one build depends on timing, so its
+      // changes in a comparison are noise.
+      ...aaCounts.map((c) => `A/A count changed: ${c}`),
       ...report(compared.rows),
       ...compared.changedCounts.map((c) => `count changed: ${c}`),
       `dropped passes: ${passes.filter((p) => p.dropped != null).length}`,
       timeOf(passes),
     ];
-    const name = path.join(RESULTS, new Date().toISOString().replace(/[:.]/g, "-"));
+    const name = resultName();
     fs.writeFileSync(
       `${name}.json`,
       JSON.stringify(
-        { base: values.base, aa: aaChecks, aaRows, aaResults, results, ...compared },
+        {
+          base: values.base,
+          aa: aaChecks,
+          aaRows,
+          aaCounts,
+          aaResults,
+          results,
+          ...compared,
+        },
         null,
         2,
       ),
@@ -727,6 +765,19 @@ const main = async (): Promise<void> => {
     fs.writeFileSync(`${name}.txt`, `${lines.join("\n")}\n`);
     console.log(lines.join("\n"));
     console.log(`wrote ${name}.json and ${name}.txt`);
+  } catch (err) {
+    const name = `${resultName()}.partial.json`;
+    fs.mkdirSync(RESULTS, { recursive: true });
+    fs.writeFileSync(
+      name,
+      JSON.stringify(
+        { base: values.base, error: String(err), aaResults, results },
+        null,
+        2,
+      ),
+    );
+    console.log(`wrote the finished cases to ${name}`);
+    throw err instanceof Error ? err : new Error(String(err), { cause: err });
   } finally {
     server.close();
   }

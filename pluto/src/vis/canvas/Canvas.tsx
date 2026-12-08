@@ -145,8 +145,8 @@ export const Canvas = ({
   const [{ path }, { bootstrapped, gpuMissing, dpr }, setState, methods] = Aether.use({
     type: canvas.Canvas.TYPE,
     schema: canvas.canvasStateZ,
-    initialState: ZERO_PROPS,
     methods: canvas.canvasMethodsZ,
+    initialState: ZERO_PROPS,
   });
   useImperativeHandle(ref, () => ({ renderStats: methods.renderStats }), [
     methods.renderStats,

@@ -36,8 +36,8 @@ export const VALUE_COLUMNS = 10;
 export const TABLE_ROWS = 10;
 export const TABLE_COLUMNS = 5;
 
-/** The name of the channel that the worker sends its renderer on. */
-export const CHANNEL = "pluto-bench";
+/** The name of the BroadcastChannel that the worker sends its renderer on. */
+export const BROADCAST = "pluto-bench";
 
 const channelCount = ({ name, lines }: Case): number => {
   if (name === "values") return 1;

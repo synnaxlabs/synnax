@@ -93,9 +93,13 @@ const createWindows = (maxLoad: number): Host => ({
       ),
     ),
     ci: insideCIWindow(new Date()),
+    // Ranked by busy percent now, not CPU seconds since start, so a build that just
+    // started ranks above an old service.
     busiest: powershell(
-      "Get-Process | Sort-Object CPU -Descending | Select-Object -First 5 " +
-        "-ExpandProperty ProcessName",
+      "Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | " +
+        "Where-Object { $_.Name -notin '_Total', 'Idle' } | " +
+        "Sort-Object PercentProcessorTime -Descending | " +
+        "Select-Object -First 5 -ExpandProperty Name",
     ).split(/\r?\n/),
   }),
   check: (before, after) => {

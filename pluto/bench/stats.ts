@@ -194,7 +194,10 @@ export const compare = (
 export const countsDiffer = (a: number[], b: number[]): boolean =>
   median(a) !== median(b);
 
-/** The largest noise floor of a measure at which a host can still compare builds. */
+/**
+ * The largest noise floor of a measure at which a host can still compare builds. A
+ * floor under {@link MIN_CHANGE} changes no verdict, so a lower limit buys nothing.
+ */
 export const FLOOR_LIMIT = MIN_CHANGE;
 
 /** The noise floor of each measure of each case, keyed by case, then by measure. */
@@ -219,17 +222,28 @@ export interface AACheck {
   noisy: boolean;
 }
 
+// The chance that k or more of n trials come up true, at chance p each.
+const binomialTail = (n: number, k: number, p: number): number => {
+  let term = (1 - p) ** n;
+  let below = 0;
+  for (let i = 0; i < k; i++) {
+    below += term;
+    term *= ((n - i) / (i + 1)) * (p / (1 - p));
+  }
+  return Math.max(0, 1 - below);
+};
+
 /**
  * Reads the comparisons of a build with itself. The host is too noisy when a measure
- * of a case moves more than {@link FLOOR_LIMIT}, or more than 1 in 100 comparisons
- * gives p under {@link ALPHA}.
+ * of a case moves more than {@link FLOOR_LIMIT}, or when more comparisons give p under
+ * {@link ALPHA} than a false rate of {@link ALPHA} gives in 99 of 100 checks.
  */
 export const checkAA = (results: AAResult[]): AACheck => {
   const floors: Floors = {};
   const noisyMeasures: string[] = [];
   for (const { case: c, measure, ratio } of results) {
     // An arm of zeros against an arm of work gives an infinite ratio: the most noise.
-    const move = Number.isNaN(ratio) ? 0 : Math.abs(ratio - 1);
+    const move = Math.abs(ratio - 1);
     const measures = (floors[c] ??= {});
     measures[measure] = Math.max(measures[measure] ?? 0, move);
   }
@@ -242,6 +256,7 @@ export const checkAA = (results: AAResult[]): AACheck => {
     floors,
     falseRate,
     noisyMeasures,
-    noisy: noisyMeasures.length > 0 || falseRate > 0.01,
+    noisy:
+      noisyMeasures.length > 0 || binomialTail(results.length, falses, ALPHA) < ALPHA,
   };
 };

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "zod/compile";
 import "@synnaxlabs/lyra/dist/base.css";
 
 import { SyntheticCore } from "@synnaxlabs/client/testutil/core";
@@ -19,7 +20,13 @@ import { Canvas } from "@/vis/canvas";
 
 import { Case } from "./Case";
 import { parseCase } from "./cases";
-import { type Bench, CANVAS, CHANNEL, coreProps, type RendererInfo } from "./protocol";
+import {
+  type Bench,
+  BROADCAST,
+  CANVAS,
+  coreProps,
+  type RendererInfo,
+} from "./protocol";
 import baseWorkerURL from "./worker?worker&url";
 
 declare global {
@@ -42,7 +49,7 @@ const bench: Bench = {
 };
 window.bench = bench;
 
-new BroadcastChannel(CHANNEL).onmessage = (e: MessageEvent<RendererInfo>) => {
+new BroadcastChannel(BROADCAST).onmessage = (e: MessageEvent<RendererInfo>) => {
   bench.renderer = e.data;
 };
 

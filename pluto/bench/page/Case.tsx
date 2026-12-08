@@ -30,7 +30,8 @@ import {
 } from "./protocol";
 
 // The Console's line plot, schematic, and table read their layout from records in a
-// Core. The bench has no Core, so it mounts the parts that build the same worker tree.
+// Core. The bench has no Core, so it mounts the parts that build the same kinds of
+// worker components.
 
 const PLOT_STYLE = { width: box.width(CANVAS), height: box.height(CANVAS) };
 const COLORS = ["#3774d0", "#e5484d", "#30a46c", "#f76b15", "#8e4ec6"];

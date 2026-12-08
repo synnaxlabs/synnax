@@ -18,7 +18,7 @@ import { pluto } from "@/pluto/aether";
 import { telem } from "@/telem/aether";
 
 import { isLive, parseCase } from "./cases";
-import { CHANNEL, coreProps, type RendererInfo, TICK } from "./protocol";
+import { BROADCAST, coreProps, type RendererInfo, TICK } from "./protocol";
 
 const readRenderer = (): RendererInfo => {
   const info: RendererInfo = {
@@ -42,7 +42,7 @@ const c = parseCase(self.location.search);
 const core = new SyntheticCore(coreProps(c));
 const client = { feed: core.openFeed(), channels: core.channels, now: core.now };
 
-new BroadcastChannel(CHANNEL).postMessage(readRenderer());
+new BroadcastChannel(BROADCAST).postMessage(readRenderer());
 
 aether.render({
   registry: {
