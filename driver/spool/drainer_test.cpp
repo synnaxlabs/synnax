@@ -302,6 +302,36 @@ TEST_F(DrainerTest, DeliversTheFramesBeforeTheDamage) {
     ASSERT_EQ(drainer->lost().frames, 1);
 }
 
+/// @brief it should count an overlap of a frame that a live writer sent as delivered,
+/// and any other overlap as lost.
+TEST_F(DrainerTest, CountsAnOverlapOfSentFramesAsDelivered) {
+    const auto start = x::telem::TimeStamp::now() - x::telem::HOUR;
+    const std::vector times{
+        start,
+        start + x::telem::SECOND,
+        start + 2 * x::telem::SECOND
+    };
+    this->write_segment(times);
+    {
+        const auto drainer = this->drainer();
+        ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+        ASSERT_EQ(drainer->lost().frames, 0);
+    }
+    this->write_segment(times);
+    {
+        const auto [reader, err] = this->spool->open_reader(
+            this->spool->segments().at(0)
+        );
+        ASSERT_NIL(err);
+        for (int i = 0; i < 2; i++)
+            ASSERT_NIL(reader->read().second);
+        reader->mark_sent();
+    }
+    const auto drainer = this->drainer();
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 1);
+}
+
 /// @brief it should resume a drain that a Core outage cuts, and store every frame of
 /// the segment once.
 TEST_F(DrainerTest, ResumesADrainAfterAnOutage) {

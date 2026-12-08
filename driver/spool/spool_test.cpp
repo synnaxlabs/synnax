@@ -803,6 +803,31 @@ TEST_F(SpoolTest, RejectsCommitAfterRemove) {
     ASSERT_FALSE(std::filesystem::exists(this->dir / "0.offset"));
 }
 
+/// @brief it should mark the frames up to the read offset as sent for every reader of
+/// the segment, until the segment is removed.
+TEST_F(SpoolTest, MarksSentFramesUntilRemove) {
+    const auto spool = this->open_spool();
+    this->write_frames(*spool, header_of(1), 3);
+    {
+        const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+        ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+        ASSERT_FALSE(reader->sent(reader->offset()));
+        reader->mark_sent();
+        ASSERT_TRUE(reader->sent(reader->offset()));
+    }
+    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+    ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+    ASSERT_TRUE(reader->sent(reader->offset()));
+    ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+    ASSERT_FALSE(reader->sent(reader->offset()));
+    ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+    ASSERT_FALSE(ASSERT_NIL_P(reader->read()).has_value());
+    ASSERT_NIL(spool->remove(0));
+    this->write_frames(*spool, header_of(1), 1);
+    const auto next = ASSERT_NIL_P(spool->open_reader(1));
+    ASSERT_FALSE(next->sent(0));
+}
+
 /// @brief it should leave no read offset when a commit races the remove of its segment.
 TEST_F(SpoolTest, LeavesNoOffsetWhenCommitRacesRemove) {
     const auto spool = this->open_spool();

@@ -186,9 +186,14 @@ x::errors::Error Drainer::flush_each(
             this->count(&Losses::frames, 1);
         else if (err) {
             if (retries(err)) return err;
-            LOG(WARNING) << "[spool.drainer] the Core refused a frame of "
-                         << header.subject.name << ": " << err;
-            this->count(&Losses::frames, 1);
+            // A live writer sent the frame before a Core error, so the Core holds it.
+            const bool stored = err.matches(x::errors::VALIDATION) &&
+                                reader.sent(ends[i]);
+            if (!stored) {
+                LOG(WARNING) << "[spool.drainer] the Core refused a frame of "
+                             << header.subject.name << ": " << err;
+                this->count(&Losses::frames, 1);
+            }
         }
         // A retry starts after the frames that are done.
         if (const auto commit_err = reader.commit(ends[i])) return commit_err;
