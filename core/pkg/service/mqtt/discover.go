@@ -236,7 +236,9 @@ type heard struct {
 }
 
 // hear listens to the filter of args for its duration, and keeps what the answer shows
-// of the last message of each topic. It ends early once the answer is full.
+// of the last message of each topic. Once it has listened for minBrowseListen, it ends
+// early when the answer is full: the topics no longer fit, or more topics than the
+// limit arrived.
 func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 	if args.Filter == "" {
 		args.Filter = defaultBrowseFilter
@@ -255,6 +257,9 @@ func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 	full := func() bool {
 		mu.Lock()
 		defer mu.Unlock()
+		if res.truncated {
+			return true
+		}
 		if !changed {
 			return false
 		}
@@ -279,7 +284,7 @@ func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 			if !seen {
 				if len(by) >= args.Limit {
 					res.truncated = true
-					return true
+					return false
 				}
 				t = &heardTopic{Topic: m.Topic(), inferrer: xjson.NewInferrer()}
 				by[m.Topic()] = t
@@ -520,8 +525,9 @@ func newSampleResult(by map[string][]heardMessage) (sampleResult, [][]sampledMes
 
 // listen subscribes a client of its own to filters on the broker device key, and passes
 // each message to handle until duration passes, ctx ends, handle returns true, or full
-// returns true. A nil full is never true. listen checks full each fullCheckInterval. It
-// returns how long it listened, from the subscription to its end.
+// returns true. A nil full is never true. listen checks full each fullCheckInterval,
+// once it has listened for min(duration, minBrowseListen). It returns how long it
+// listened, from the subscribe request to its end.
 func (s *scanner) listen(
 	ctx context.Context,
 	key device.Key,
@@ -553,10 +559,11 @@ func (s *scanner) listen(
 	for _, f := range filters {
 		subs[f] = 0
 	}
+	start := time.Now()
 	if err = waitSubscribe(ctx, client.SubscribeMultiple(subs, nil)); err != nil {
 		return 0, err
 	}
-	start := time.Now()
+	earliest := min(duration, minBrowseListen)
 	timer := time.NewTimer(duration)
 	defer timer.Stop()
 	ticker := time.NewTicker(fullCheckInterval)
@@ -570,7 +577,7 @@ func (s *scanner) listen(
 		case <-stopped:
 			return time.Since(start), nil
 		case <-ticker.C:
-			if full != nil && full() {
+			if full != nil && time.Since(start) >= earliest && full() {
 				return time.Since(start), nil
 			}
 		}

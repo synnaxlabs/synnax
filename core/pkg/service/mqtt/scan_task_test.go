@@ -774,7 +774,11 @@ var _ = Describe("Scan task", func() {
 				stat := browse(ctx, msgpack.EncodedJSON{
 					"filter": "plant/#", "duration": 20000,
 				})
-				Expect(time.Since(start)).To(BeNumerically("<", 10*time.Second))
+				// A browse listens for at least 1 s before it ends early.
+				Expect(time.Since(start)).To(SatisfyAll(
+					BeNumerically(">=", time.Second),
+					BeNumerically("<", 10*time.Second),
+				))
 				Expect(stat.Details.Data["truncated"]).To(BeTrue())
 				Expect(stat.Details.Data["topics"]).To(
 					WithTransform(
@@ -807,8 +811,11 @@ var _ = Describe("Scan task", func() {
 				live := res.Topics[0]
 				Expect(live.Topic).To(Equal("plant/!live"))
 				Expect(live.Count).To(BeNumerically(">", 0))
-				Expect(live.Rate).
-					To(BeNumerically(">=", float64(live.Count)/elapsed.Seconds()))
+				// The browse listened for at least 1 s and at most elapsed.
+				Expect(live.Rate).To(SatisfyAll(
+					BeNumerically(">=", float64(live.Count)/elapsed.Seconds()),
+					BeNumerically("<=", float64(live.Count)),
+				))
 			},
 		)
 
