@@ -737,26 +737,95 @@ describe("Latest", () => {
       }
     });
 
+    // Streams a write of one sample of the virtual channel at alignment, stamped at
+    // START plus the seconds.
+    const writeAt = (core: SyntheticCore, alignment: bigint, seconds: number): void =>
+      core.stream(
+        new framer.Frame(
+          core.virtual!.key,
+          new Series({
+            data: new Float32Array([1]),
+            dataType: DataType.FLOAT32,
+            alignment,
+            timeRange: stampAt(seconds).spanRange(TimeSpan.NANOSECOND),
+          }),
+        ),
+      );
+    const stampAt = (seconds: number): TimeStamp =>
+      START.add(TimeSpan.seconds(seconds));
+
     it("should time a channel with no index by the stamps of its writes", async () => {
       const core = createCore(true);
       const { open, close } = createLatest(core);
       const key = core.virtual!.key;
       const latest = open(2, undefined, key);
-      const write = (alignment: bigint, stamp: TimeStamp): Series =>
-        new Series({
-          data: new Float32Array([1]),
-          dataType: DataType.FLOAT32,
-          alignment,
-          timeRange: stamp.spanRange(TimeSpan.NANOSECOND),
-        });
-      const stamp = START.add(TimeSpan.SECOND);
       try {
         await expect.poll(() => core.streams(key), POLL).toBe(true);
-        core.stream(new framer.Frame(key, write(10n, START)));
-        core.stream(new framer.Frame(key, write(11n, stamp)));
+        writeAt(core, 10n, 0);
+        writeAt(core, 11n, 1);
         await expect.poll(() => latest.value().series.length, POLL).toBe(2);
         const { time } = latest.value();
-        expect(Array.from(time!)).toEqual([START.valueOf(), stamp.valueOf()]);
+        expect(Array.from(time!)).toEqual([stampAt(0).valueOf(), stampAt(1).valueOf()]);
+      } finally {
+        latest.close();
+        await close();
+      }
+    });
+
+    it("should time each held sample after more writes than its count", async () => {
+      const core = createCore(true);
+      const { open, close } = createLatest(core);
+      const key = core.virtual!.key;
+      const latest = open(1, undefined, key);
+      try {
+        await expect.poll(() => core.streams(key), POLL).toBe(true);
+        // The second and third writes grow one held series past the count.
+        [0, 1, 2].forEach((i) => writeAt(core, 10n + BigInt(i), i));
+        await expect.poll(() => latest.value().series.length, POLL).toBe(2);
+        const { time } = latest.value();
+        expect(Array.from(time ?? [])).toEqual([1, 2].map((i) => stampAt(i).valueOf()));
+      } finally {
+        latest.close();
+        await close();
+      }
+    });
+
+    it("should keep the time of a snapshot the same object", async () => {
+      const core = createCore(true);
+      const { open, close } = createLatest(core);
+      const key = core.virtual!.key;
+      const latest = open(2, undefined, key);
+      try {
+        await expect.poll(() => core.streams(key), POLL).toBe(true);
+        writeAt(core, 10n, 0);
+        writeAt(core, 11n, 1);
+        await expect.poll(() => latest.value().series.length, POLL).toBe(2);
+        const snapshot = latest.value();
+        const { time } = snapshot;
+        expect(time).toBeDefined();
+        expect(snapshot.time).toBe(time);
+        expect(latest.value().time).toBe(time);
+      } finally {
+        latest.close();
+        await close();
+      }
+    });
+
+    it("should forget the stamps of the writes it no longer holds", async () => {
+      const core = createCore(true);
+      const { open, close } = createLatest(core);
+      const key = core.virtual!.key;
+      const latest = open(1, undefined, key);
+      const alignments = () => latest.value().series.series.map((s) => s.alignment);
+      try {
+        await expect.poll(() => core.streams(key), POLL).toBe(true);
+        writeAt(core, 10n, 0);
+        await expect.poll(alignments, POLL).toEqual([10n]);
+        writeAt(core, 20n, 1);
+        writeAt(core, 30n, 2);
+        await expect.poll(alignments, POLL).toEqual([30n]);
+        expect(latest.timeAt(10n)).toBeNull();
+        expect(latest.timeAt(30n)).toEqual(stampAt(2));
       } finally {
         latest.close();
         await close();

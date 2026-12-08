@@ -33,8 +33,13 @@ export interface Block {
   readonly range: TimeRange;
   /** When the oldest fetch the block answers reads with landed. */
   readonly fetchedAt: TimeStamp;
-  /** The bytes of the block's samples. */
+  /** The bytes of the samples that only the block holds. */
   readonly bytes: number;
+  /**
+   * The series whose buffers other blocks can hold too. The store counts each such
+   * buffer once, while any block holds it.
+   */
+  readonly shared?: readonly Series[];
   /** True while the block must stay cached, as when a subscription serves it. */
   readonly held: boolean;
   /**

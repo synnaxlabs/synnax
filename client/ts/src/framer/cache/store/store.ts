@@ -144,6 +144,8 @@ export class Store {
   // streamed holds the newest streamed series of each channel with no stored samples.
   private readonly streamed = new Map<channel.Key, Series>();
   private bytes = 0;
+  // The count of blocks that hold each shared buffer.
+  private readonly holders = new Map<ArrayBuffer, number>();
   private readonly names = new Map<channel.Key, string>();
   // leaseholders holds the node of each stored channel.
   private readonly leaseholders = new Map<channel.Key, number>();
@@ -208,7 +210,10 @@ export class Store {
         );
     }
     const bytes = block.bytes + ENTRY_OVERHEAD;
-    this.bytes += bytes - (this.entries.get(key)?.bytes ?? 0);
+    const prev = this.entries.get(key);
+    this.bytes += bytes - (prev?.bytes ?? 0);
+    this.retain(block);
+    if (prev != null) this.release(prev.block);
     this.entries.delete(key);
     this.entries.set(key, { block, bytes });
     this.evict(key);
@@ -268,6 +273,30 @@ export class Store {
     if (entry.block instanceof cacheBlock.Raw) this.changed(entry.block.channel);
     this.entries.delete(key);
     this.bytes -= entry.bytes;
+    this.release(entry.block);
+  }
+
+  // Counts the block as a holder of each of its shared buffers, and a buffer's bytes
+  // when the block is its first holder.
+  private retain(block: cacheBlock.Block): void {
+    block.shared?.forEach(({ buffer }) => {
+      const holders = this.holders.get(buffer) ?? 0;
+      if (holders === 0) this.bytes += buffer.byteLength;
+      this.holders.set(buffer, holders + 1);
+    });
+  }
+
+  // Removes the block as a holder of each of its shared buffers, and a buffer's bytes
+  // when the block was its last holder.
+  private release(block: cacheBlock.Block): void {
+    block.shared?.forEach(({ buffer }) => {
+      const holders = this.holders.get(buffer) ?? 0;
+      if (holders > 1) this.holders.set(buffer, holders - 1);
+      else {
+        this.holders.delete(buffer);
+        this.bytes -= buffer.byteLength;
+      }
+    });
   }
 
   /**
@@ -547,6 +576,7 @@ export class Store {
     this.clockOf.clear();
     this.floors.clear();
     this.channelsOf.clear();
+    this.holders.clear();
     this.bytes = 0;
   }
 

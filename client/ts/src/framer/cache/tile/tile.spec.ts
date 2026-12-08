@@ -283,30 +283,47 @@ describe("tile", () => {
       reader.close();
     });
 
-    it("should count the bytes of a tile's time against the budget", async () => {
+    it("should count each buffer that the tiles of a read share once", async () => {
       const start = TimeStamp.seconds(1_000_000);
       const core = new SyntheticCore({
         rate: Rate.hz(100),
         start,
         now: start.add(TimeSpan.minutes(10)),
-      });
-      const { reader, store } = createReader({
-        readRemote: async (tr, keys, reduction) =>
-          await core.readTimed(tr, keys, reduction),
+        channels: 2,
       });
       const level = 18;
-      const spec = createSpec({
-        key: core.data[0].key,
-        level,
-        tile: grid.tileAt(start, level) + 1,
-      });
-      const { series, time } = await reader.read(spec);
-      expect(time).toBeDefined();
-      const bytes = [...series.series, ...time!.series].reduce(
-        (sum, s) => sum + s.byteCapacity.valueOf(),
-        0,
+      const tile = grid.tileAt(start, level) + 1;
+      const keys = [core.index.key, ...core.data.map((c) => c.key)];
+      const readAll = async (reader: cacheTile.Reader) =>
+        await Promise.all(
+          keys.map(async (key) => await reader.read(createSpec({ key, level, tile }))),
+        );
+      let reads = 0;
+      const readRemote: cacheTile.ReaderProps["readRemote"] = async (
+        tr,
+        k,
+        reduction,
+      ) => {
+        reads++;
+        return await core.readTimed(tr, k, reduction);
+      };
+      const sizer = createReader({ readRemote });
+      const buffers = new Set(
+        (await readAll(sizer.reader)).flatMap(({ series, time }) =>
+          [...series.series, ...(time?.series ?? [])].map((s) => s.buffer),
+        ),
       );
-      expect(store.get(cacheTile.storeKey(spec))?.bytes).toBe(bytes);
+      sizer.reader.close();
+      const bytes = [...buffers].reduce((sum, b) => sum + b.byteLength, 0);
+      // The budget fits each buffer once, not the index's samples once per tile.
+      const { reader } = createReader({
+        readRemote,
+        budget: Size.bytes(1.5 * bytes + keys.length * 256),
+      });
+      await readAll(reader);
+      const fetched = reads;
+      await readAll(reader);
+      expect(reads).toBe(fetched);
       reader.close();
     });
 

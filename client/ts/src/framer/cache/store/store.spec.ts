@@ -47,6 +47,9 @@ const createBlock = (overrides: Partial<TestBlock> = {}): TestBlock => ({
 
 const BLOCK = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile: 100 });
 
+// Returns a series of BYTES bytes for blocks to share.
+const createShared = (): Series => new Series({ data: new Uint8Array(BYTES) });
+
 // Returns the stamp count of the clock of series that name none.
 const countsOf = (count: number): Map<number, number> => new Map([[0, count]]);
 
@@ -104,6 +107,41 @@ describe("Store", () => {
       expect(store.get("a")).toBeDefined();
       expect(store.get("b")).toBeUndefined();
       expect(store.get("c")).toBeDefined();
+    });
+
+    it("should count a buffer that blocks share once", () => {
+      const store = new cacheStore.Store({ budget: Size.bytes(2.5 * BYTES) });
+      const shared = createShared();
+      const keys = ["a", "b", "c"];
+      keys.forEach((k, i) =>
+        store.set(k, createBlock({ bytes: 0, shared: [shared.sub(i, BYTES)] })),
+      );
+      store.set("d", createBlock());
+      [...keys, "d"].forEach((k) => expect(store.get(k)).toBeDefined());
+    });
+
+    it("should count a shared buffer until no block holds it", () => {
+      const store = new cacheStore.Store({ budget: Size.bytes(2.5 * BYTES) });
+      const shared = createShared();
+      store.set("a", createBlock({ bytes: 0, shared: [shared] }));
+      store.set("b", createBlock({ bytes: 0, shared: [shared] }));
+      store.delete("a");
+      store.set("c", createBlock());
+      store.set("d", createBlock());
+      expect(store.get("b")).toBeUndefined();
+      expect(store.get("c")).toBeDefined();
+      expect(store.get("d")).toBeDefined();
+    });
+
+    it("should free a shared buffer after its holder is replaced and deleted", () => {
+      const store = new cacheStore.Store({ budget: Size.bytes(2.5 * BYTES) });
+      const shared = createShared();
+      store.set("a", createBlock({ bytes: 0, shared: [shared] }));
+      store.set("a", createBlock({ bytes: 0, shared: [shared] }));
+      store.delete("a");
+      store.set("b", createBlock());
+      store.set("c", createBlock());
+      expect(store.get("b")).toBeDefined();
     });
 
     it("should never evict the block it sets", () => {

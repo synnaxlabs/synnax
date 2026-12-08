@@ -11,7 +11,6 @@ import { Unreachable } from "@synnaxlabs/freighter";
 import {
   type Aggregation,
   errors,
-  math,
   MultiSeries,
   scheduler,
   type Series,
@@ -80,9 +79,13 @@ export interface ReaderProps {
   now?: () => TimeStamp;
 }
 
-/** A cached tile: one channel's reduced samples. */
+/**
+ * A cached tile: one channel's reduced samples. Every series of a tile is shared: the
+ * tiles of one read share their clock's time, and an index tile's time is its samples.
+ */
 class Tile implements block.Block {
-  readonly bytes: number;
+  readonly bytes = 0;
+  readonly shared: Series[];
   readonly sealed: boolean;
   pins = 0;
 
@@ -93,9 +96,7 @@ class Tile implements block.Block {
     readonly fetchedAt: TimeStamp,
   ) {
     const { series, time } = result;
-    this.bytes = math.sum(
-      [...series.series, ...(time?.series ?? [])].map((s) => s.byteCapacity.valueOf()),
-    );
+    this.shared = [...series.series, ...(time?.series ?? [])];
     this.sealed = series.series.some((s) => s.timeRange.end.afterEq(range.end));
   }
 
