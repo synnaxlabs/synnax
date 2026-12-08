@@ -1,0 +1,110 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { box } from "@synnaxlabs/x";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { Keepout } from "@/schematic/keepout";
+
+/** createNode puts a node on the page with a name above it and a badge beside it. */
+const createNode = (nameTop = -20): { el: HTMLElement; name: HTMLElement } => {
+  const el = document.createElement("div");
+  el.className = "react-flow__node";
+  el.style.cssText =
+    "position: absolute; left: 0; top: 40px; width: 50px; height: 50px";
+  const slot = document.createElement("div");
+  slot.className = "pluto-grid__item";
+  const name = document.createElement("span");
+  name.className = "pluto-symbol__label";
+  name.style.cssText = `position: absolute; left: 0; top: ${nameTop}px; width: 40px; height: 16px`;
+  slot.append(name);
+  const badgeSlot = document.createElement("div");
+  badgeSlot.className = "pluto-grid__item";
+  const badge = document.createElement("span");
+  badge.style.cssText =
+    "position: absolute; left: 60px; top: 0; width: 12px; height: 12px";
+  badgeSlot.append(badge);
+  el.append(slot, badgeSlot);
+  document.body.append(el);
+  return { el, name };
+};
+
+/** createFrames holds each read the store schedules until run is called. */
+const createFrames = () => {
+  const reads: Array<() => void> = [];
+  return {
+    frame: (read: () => void) => reads.push(read),
+    run: () => reads.splice(0).forEach((r) => r()),
+    count: () => reads.length,
+  };
+};
+
+const NAME = box.construct({ x: 0, y: -20 }, { width: 40, height: 16 });
+
+describe("Keepout.createStore", () => {
+  afterEach(() => document.body.replaceChildren());
+
+  it("should read the name of a reported node on the next frame", () => {
+    const frames = createFrames();
+    const store = Keepout.createStore(frames.frame);
+    store.report("a", createNode().el);
+    expect(store.get().has("a")).toBe(false);
+    frames.run();
+    expect(store.get().get("a")).toEqual([NAME]);
+  });
+
+  it("should read many reports in one frame and notify once", () => {
+    const frames = createFrames();
+    const store = Keepout.createStore(frames.frame);
+    const onChange = vi.fn();
+    store.subscribe(onChange);
+    const a = createNode().el;
+    store.report("a", a);
+    store.report("a", a);
+    store.report("b", createNode().el);
+    expect(frames.count()).toBe(1);
+    frames.run();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect([...store.get().keys()]).toEqual(["a", "b"]);
+  });
+
+  it("should not notify when a box drifts less than half a pixel", () => {
+    const frames = createFrames();
+    const store = Keepout.createStore(frames.frame);
+    const onChange = vi.fn();
+    store.subscribe(onChange);
+    const { el, name } = createNode();
+    store.report("a", el);
+    frames.run();
+    name.style.top = "-19.7px";
+    store.report("a", el);
+    frames.run();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    name.style.top = "-18px";
+    store.report("a", el);
+    frames.run();
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
+  it("should forget a node when it is deleted", () => {
+    const frames = createFrames();
+    const store = Keepout.createStore(frames.frame);
+    const onChange = vi.fn();
+    const { el } = createNode();
+    store.report("a", el);
+    frames.run();
+    store.subscribe(onChange);
+    store.report("a", el);
+    store.delete("a");
+    store.delete("a");
+    frames.run();
+    expect(store.get().has("a")).toBe(false);
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+});

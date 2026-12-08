@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, device, type task } from "@synnaxlabs/client";
-import { type Task } from "@synnaxlabs/pluto";
+import type { channel, device, task } from "@synnaxlabs/client";
+import type { Task } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
-import { type z } from "zod";
+import { z } from "zod";
 
 /** The values of a form over a task with the schemas S. */
 export type Values<S extends task.Schemas = task.Schemas> = z.infer<Task.FormSchema<S>>;
@@ -20,8 +20,15 @@ export const formPath = deep.path<Values>();
 
 export type Command = "start" | "stop";
 
+/** The status data of a task whose config the Driver rejected, one error per field. */
+export const fieldErrorsZ = z.object({
+  errors: z.array(z.object({ path: z.string(), message: z.string() })),
+});
+
 // Deploy-time only: shape schemas keep device lax so drafts round-trip.
-export const deviceKeyZ = device.keyZ.min(1, "Device is required");
+export const deviceKeyZ = z
+  .string({ error: "Device is required" })
+  .min(1, "Device is required");
 
 // The channel shape every generated task config carries.
 export interface Channel {
@@ -62,10 +69,25 @@ export const validateChannels = ({
     const index = keyToIndexMap.get(key) as number;
     const code = "custom";
     const message = `Key ${key} is used for multiple channels`;
-    issues.push({ code, message, path: [index, "key"], input: channels });
-    issues.push({ code, message, path: [i, "key"], input: channels });
+    issues.push({
+      continue: true,
+      code,
+      message,
+      path: [index, "key"],
+      input: channels,
+    });
+    issues.push({ continue: true, code, message, path: [i, "key"], input: channels });
   });
 };
+
+/**
+ * @returns the channel that an added channel copies: the channel with the given key, or
+ * else the last channel. Returns undefined when there are no channels.
+ */
+export const channelToCopy = <C extends Channel>(
+  channels: C[],
+  copy?: string,
+): C | undefined => channels.find(({ key }) => key === copy) ?? channels.at(-1);
 
 // Spread over a duplicated channel to reset its Synnax channel bindings.
 export const READ_CHANNEL_OVERRIDE = { channel: 0, name: "" } as const;
@@ -79,10 +101,11 @@ export const WRITE_CHANNEL_OVERRIDE = {
 export const validateChannelDevices = ({
   value: channels,
   issues,
-}: z.core.ParsePayload<{ device: device.Key }[]>) => {
+}: z.core.ParsePayload<{ device?: device.Key }[]>) => {
   channels.forEach(({ device }, i) => {
-    if (device !== "") return;
+    if (device != null && device !== "") return;
     issues.push({
+      continue: true,
       code: "custom",
       message: "Device is required",
       path: [i, "device"],
@@ -97,6 +120,7 @@ export const validateEnabledChannel = ({
 }: z.core.ParsePayload<Channel[]>) => {
   if (channels.some(({ disabled }) => !disabled)) return;
   issues.push({
+    continue: true,
     code: "custom",
     message: "At least one enabled channel is required",
     input: channels,
@@ -113,16 +137,25 @@ export const validateReadChannels = (
   const channelToIndexMap = new Map<channel.Key, number>();
   const nameToIndexMap = new Map<string, number>();
   channels.forEach(({ channel, name, disabled }, i) => {
-    if (name !== "") {
-      if (!nameToIndexMap.has(name)) {
-        nameToIndexMap.set(name, i);
-        return;
-      }
+    if (name !== "" && !nameToIndexMap.has(name)) nameToIndexMap.set(name, i);
+    else if (name !== "") {
       const index = nameToIndexMap.get(name) as number;
       const code = "custom";
       const message = `Name ${name} is used for multiple channels`;
-      issues.push({ code, message, path: [index, "name"], input: channels });
-      issues.push({ code, message, path: [i, "name"], input: channels });
+      issues.push({
+        continue: true,
+        code,
+        message,
+        path: [index, "name"],
+        input: channels,
+      });
+      issues.push({
+        continue: true,
+        code,
+        message,
+        path: [i, "name"],
+        input: channels,
+      });
     }
     // The Driver skips a disabled channel, so it can share a Synnax channel.
     if (channel === 0 || disabled) return;
@@ -133,8 +166,20 @@ export const validateReadChannels = (
     const index = channelToIndexMap.get(channel) as number;
     const code = "custom";
     const message = `Synnax channel with key ${channel} is used for multiple channels`;
-    issues.push({ code, message, path: [index, "channel"], input: channels });
-    issues.push({ code, message, path: [i, "channel"], input: channels });
+    issues.push({
+      continue: true,
+      code,
+      message,
+      path: [index, "channel"],
+      input: channels,
+    });
+    issues.push({
+      continue: true,
+      code,
+      message,
+      path: [i, "channel"],
+      input: channels,
+    });
   });
 };
 
@@ -145,96 +190,94 @@ interface IndexAndType {
   type: WriteChannelType;
 }
 
-export const validateWriteChannels = (
-  ctx: z.core.ParsePayload<
-    // A channel type with no Synnax channels has none of the channel fields.
-    {
-      key: string;
-      cmdChannel?: channel.Key;
-      stateChannel?: channel.Key;
-      cmdChannelName?: string;
-      stateChannelName?: string;
-      disabled: boolean;
-    }[]
-  >,
-) => {
-  validateChannels(ctx);
-  const { value: channels, issues } = ctx;
-  const channelsToIndexMap = new Map<channel.Key, IndexAndType>();
-  const nameToIndexMap = new Map<string, IndexAndType>();
-  channels.forEach(
-    (
-      {
-        cmdChannel = 0,
-        stateChannel = 0,
-        cmdChannelName = "",
-        stateChannelName = "",
-        disabled,
-      },
-      i,
+interface WriteChannelFields<C extends string, S extends string> {
+  cmd: C;
+  state: S;
+}
+
+const WRITE_CHANNEL_TYPES: WriteChannelType[] = ["cmd", "state"];
+
+// A channel type with no Synnax channels has none of the channel fields.
+type WriteChannelValue<C extends string, S extends string> = {
+  key: string;
+  cmdChannelName?: string;
+  stateChannelName?: string;
+  disabled: boolean;
+} & Partial<Record<C | S, channel.Key>>;
+
+const checkWriteChannels =
+  <C extends string, S extends string>(fields: WriteChannelFields<C, S>) =>
+  (ctx: z.core.ParsePayload<WriteChannelValue<C, S>[]>) => {
+    validateChannels(ctx);
+    const { value: channels, issues } = ctx;
+    const channelsToIndexMap = new Map<channel.Key, IndexAndType>();
+    const nameToIndexMap = new Map<string, IndexAndType>();
+    const pushPair = (
+      first: IndexAndType,
+      i: number,
+      type: WriteChannelType,
+      message: string,
+      field: (type: WriteChannelType) => string,
     ) => {
-      if (cmdChannelName !== "") {
-        if (!nameToIndexMap.has(cmdChannelName)) {
-          nameToIndexMap.set(cmdChannelName, { index: i, type: "cmd" });
-          return;
-        }
-        const { index, type } = nameToIndexMap.get(cmdChannelName) as IndexAndType;
-        const code = "custom";
-        const message = `Name ${cmdChannelName} is used for multiple channels`;
-        issues.push({
-          code,
-          message,
-          path: [index, `${type}ChannelName`],
-          input: channels,
-        });
-        issues.push({ code, message, path: [i, "cmdChannelName"], input: channels });
+      issues.push({
+        continue: true,
+        code: "custom",
+        message,
+        path: [first.index, field(first.type)],
+        input: channels,
+      });
+      issues.push({
+        continue: true,
+        code: "custom",
+        message,
+        path: [i, field(type)],
+        input: channels,
+      });
+    };
+    const nameField = (type: WriteChannelType) => `${type}ChannelName`;
+    const keyField = (type: WriteChannelType) => fields[type];
+    channels.forEach((ch, i) => {
+      const names: Record<WriteChannelType, string> = {
+        cmd: ch.cmdChannelName ?? "",
+        state: ch.stateChannelName ?? "",
+      };
+      const keys: Record<WriteChannelType, channel.Key> = {
+        cmd: ch[fields.cmd] ?? 0,
+        state: ch[fields.state] ?? 0,
+      };
+      for (const type of WRITE_CHANNEL_TYPES) {
+        const name = names[type];
+        const first = nameToIndexMap.get(name);
+        if (name !== "" && first == null) nameToIndexMap.set(name, { index: i, type });
+        else if (first != null)
+          pushPair(
+            first,
+            i,
+            type,
+            `Name ${name} is used for multiple channels`,
+            nameField,
+          );
+        // The Driver skips a disabled channel, so it can share a Synnax channel.
+        const key = keys[type];
+        if (key === 0 || ch.disabled) continue;
+        const firstKey = channelsToIndexMap.get(key);
+        if (firstKey == null) channelsToIndexMap.set(key, { index: i, type });
+        else
+          pushPair(
+            firstKey,
+            i,
+            type,
+            `Synnax channel with key ${key} is used for multiple channels`,
+            keyField,
+          );
       }
-      // The Driver skips a disabled channel, so it can share a Synnax channel.
-      if (cmdChannel !== 0 && !disabled)
-        if (channelsToIndexMap.has(cmdChannel)) {
-          const { index, type } = channelsToIndexMap.get(cmdChannel) as IndexAndType;
-          const code = "custom";
-          const message = `Synnax channel with key ${cmdChannel} is used on multiple channels`;
-          issues.push({
-            code,
-            message,
-            path: [index, `${type}Channel`],
-            input: channels,
-          });
-          issues.push({ code, message, path: [i, "cmdChannel"], input: channels });
-        } else channelsToIndexMap.set(cmdChannel, { index: i, type: "cmd" });
-      if (stateChannelName !== "") {
-        if (!nameToIndexMap.has(stateChannelName)) {
-          nameToIndexMap.set(stateChannelName, { index: i, type: "state" });
-          return;
-        }
-        const { index, type } = nameToIndexMap.get(stateChannelName) as IndexAndType;
-        const code = "custom";
-        const message = `Name ${stateChannelName} is used for multiple channels`;
-        issues.push({
-          code,
-          message,
-          path: [index, `${type}ChannelName`],
-          input: channels,
-        });
-        issues.push({ code, message, path: [i, "stateChannelName"], input: channels });
-      }
-      if (stateChannel === 0 || disabled) return;
-      if (channelsToIndexMap.has(stateChannel)) {
-        const { index, type } = channelsToIndexMap.get(stateChannel) as IndexAndType;
-        const code = "custom";
-        const message = `Synnax channel with key ${stateChannel} is used for multiple channels`;
-        issues.push({
-          code,
-          message,
-          path: [index, `${type}Channel`],
-          input: channels,
-        });
-        issues.push({ code, message, path: [i, "stateChannel"], input: channels });
-      } else channelsToIndexMap.set(stateChannel, { index: i, type: "state" });
-    },
-  );
-};
+    });
+  };
+
+export const validateWriteChannels = checkWriteChannels({
+  cmd: "cmdChannel",
+  state: "stateChannel",
+});
 
 interface ConfigWithSampleRateAndStreamRate {
   sampleRate: number;
@@ -249,6 +292,7 @@ export const validateStreamRate = (
   } = ctx;
   if (sampleRate < streamRate)
     issues.push({
+      continue: true,
       code: "custom",
       message: "Stream rate must be less than or equal to the sample rate",
       path: ["streamRate"],

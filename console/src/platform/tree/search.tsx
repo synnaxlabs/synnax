@@ -13,8 +13,8 @@ import { resource } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type Flux } from "@synnaxlabs/pluto";
-import { type state } from "@synnaxlabs/x";
+import type { Flux } from "@synnaxlabs/pluto";
+import type { state } from "@synnaxlabs/x";
 import {
   createContext,
   type KeyboardEvent,
@@ -26,8 +26,8 @@ import {
 
 import { CSS } from "@/platform/css";
 import { Toolbar } from "@/platform/toolbar";
-import { type Results } from "@/platform/tree/store";
-import { type Resource } from "@/platform/tree/types";
+import type { Store } from "@/platform/tree/store";
+import type { Resource } from "@/platform/tree/types";
 
 /** How a search shows its matches: in one list, or inside their groups. */
 export type SearchLayout = "flat" | "groups";
@@ -110,7 +110,7 @@ export interface CreateSearchParams {
 /** What shows in place of the tree while a search has a term. */
 export type SearchAnswer =
   | { variant: "error"; description?: string }
-  | { variant: "success"; results: Results; match: Match; more: boolean };
+  | { variant: "success"; results: Store.Results; match: Match; more: boolean };
 
 /** The state of the search of one tree. */
 export interface Search {
@@ -191,7 +191,7 @@ export const SearchField = ({ search }: SearchFieldProps): ReactElement => {
     };
     results.dispatchEvent(new window.KeyboardEvent("keydown", down));
     // A real Down gets its own release. Enter does not, so the Down it sends gets one,
-    // or the triggers keep Down held.
+    // or the cursor of the results keeps its repeat of Down.
     if (e.key === "Enter")
       results.dispatchEvent(new window.KeyboardEvent("keyup", down));
   };

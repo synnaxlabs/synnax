@@ -53,9 +53,6 @@ Type enum {
     range            = "range" {
         @doc value "identifies a range."
     }
-    range_alias      = "range-alias" {
-        @doc value "identifies an alias of a channel on a range."
-    }
     role             = "role" {
         @doc value "identifies an access control role."
     }
@@ -95,8 +92,36 @@ Type enum {
     certificate      = "certificate" {
         @doc value "identifies a certificate."
     }
+    color            = "color" {
+        @doc value "identifies a named color."
+    }
+    icd              = "icd" {
+        @doc value "identifies an interface control document."
+    }
+    enumeration      = "enumeration" {
+        @doc value "identifies an enumeration."
+    }
+    mqtt_broker      = "mqtt_broker" {
+        @doc value "identifies an MQTT broker."
+    }
+    kafka_cluster    = "kafka_cluster" {
+        @doc value "identifies a Kafka cluster."
+    }
+    sift_environment = "sift_environment" {
+        @doc value "identifies a Sift environment."
+    }
+    tcp_server       = "tcp_server" {
+        @doc value "identifies a TCP server."
+    }
+    udp_socket       = "udp_socket" {
+        @doc value "identifies a UDP socket."
+    }
+    serial_port      = "serial_port" {
+        @doc value "identifies a serial port."
+    }
 
-    @doc value "is the type of the resource."
+    @doc value           "is the type of the resource."
+    @removed range_alias "v63_drop_range_alias_statuses" "v63_drop_range_alias_policy_objects" "v63_strip_range_alias_tabs" "v63_drop_range_alias_view_owners"
 }
 
 ID struct {

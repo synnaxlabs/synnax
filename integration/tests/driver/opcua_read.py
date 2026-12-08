@@ -27,25 +27,51 @@ from tests.driver.task import create_channel, create_index
 PIN_TIMEOUT = 15 * sy.TimeSpan.SECOND
 
 
+def _float_channels(
+    client: sy.Synnax, idx: sy.Channel, name: str
+) -> list[sy.opcua.ReadChannel]:
+    """Returns channels that read the two float nodes of the simulator into the
+    channels <name>_0 and <name>_1, indexed by idx."""
+    return [
+        sy.opcua.ReadChannel(
+            channel=create_channel(
+                client,
+                name=f"{name}_{i}",
+                data_type=sy.DataType.FLOAT32,
+                index=idx.key,
+            ),
+            node_id=f"NS=2;I={8 + i}",
+            data_type=sy.DataType.FLOAT32,
+        )
+        for i in range(2)
+    ]
+
+
+def _bool_channels(client: sy.Synnax, idx: sy.Channel) -> list[sy.opcua.ReadChannel]:
+    """Returns channels that read the two boolean nodes of the simulator into the
+    channels my_bool_0 and my_bool_1, indexed by idx."""
+    return [
+        sy.opcua.ReadChannel(
+            channel=create_channel(
+                client,
+                name=f"my_bool_{i}",
+                data_type=sy.DataType.UINT8,
+                index=idx.key,
+            ),
+            node_id=f"NS=2;I={13 + i}",
+            data_type=sy.DataType.BOOLEAN,
+        )
+        for i in range(2)
+    ]
+
+
 class OPCUAReadFloat(OPCUAReadTaskCase):
     task_name = "OPCUA Read Float"
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.opcua.ReadChannel]:
         idx = create_index(client, "opcua_float_index")
-        return [
-            sy.opcua.ReadChannel(
-                channel=create_channel(
-                    client,
-                    name=f"my_float_{i}",
-                    data_type=sy.DataType.FLOAT32,
-                    index=idx.key,
-                ),
-                node_id=f"NS=2;I={8 + i}",
-                data_type=sy.DataType.FLOAT32,
-            )
-            for i in range(2)
-        ]
+        return _float_channels(client, idx, "my_float")
 
 
 class OPCUAReadBool(OPCUAReadTaskCase):
@@ -54,19 +80,7 @@ class OPCUAReadBool(OPCUAReadTaskCase):
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.opcua.ReadChannel]:
         idx = create_index(client, "opcua_bool_index")
-        return [
-            sy.opcua.ReadChannel(
-                channel=create_channel(
-                    client,
-                    name=f"my_bool_{i}",
-                    data_type=sy.DataType.UINT8,
-                    index=idx.key,
-                ),
-                node_id=f"NS=2;I={13 + i}",
-                data_type=sy.DataType.BOOLEAN,
-            )
-            for i in range(2)
-        ]
+        return _bool_channels(client, idx)
 
 
 class OPCUAReadArray(OPCUAReadTaskCase):
@@ -133,31 +147,7 @@ class OPCUAReadMixed(OPCUAReadTaskCase):
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.opcua.ReadChannel]:
         idx = create_index(client, "opcua_mixed_index")
-        return [
-            sy.opcua.ReadChannel(
-                channel=create_channel(
-                    client,
-                    name=f"my_float_{i}",
-                    data_type=sy.DataType.FLOAT32,
-                    index=idx.key,
-                ),
-                node_id=f"NS=2;I={8 + i}",
-                data_type=sy.DataType.FLOAT32,
-            )
-            for i in range(2)
-        ] + [
-            sy.opcua.ReadChannel(
-                channel=create_channel(
-                    client,
-                    name=f"my_bool_{i}",
-                    data_type=sy.DataType.UINT8,
-                    index=idx.key,
-                ),
-                node_id=f"NS=2;I={13 + i}",
-                data_type=sy.DataType.BOOLEAN,
-            )
-            for i in range(2)
-        ]
+        return _float_channels(client, idx, "my_float") + _bool_channels(client, idx)
 
 
 class OPCUATLSReadFloat(OPCUASecuredReadTaskCase):
@@ -167,19 +157,7 @@ class OPCUATLSReadFloat(OPCUASecuredReadTaskCase):
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.opcua.ReadChannel]:
         idx = create_index(client, "opcua_encrypted_float_index")
-        return [
-            sy.opcua.ReadChannel(
-                channel=create_channel(
-                    client,
-                    name=f"encrypted_my_float_{i}",
-                    data_type=sy.DataType.FLOAT32,
-                    index=idx.key,
-                ),
-                node_id=f"NS=2;I={8 + i}",
-                data_type=sy.DataType.FLOAT32,
-            )
-            for i in range(2)
-        ]
+        return _float_channels(client, idx, "encrypted_my_float")
 
 
 class OPCUATLSDriverCertificateReadFloat(OPCUASecuredReadTaskCase):
@@ -194,11 +172,11 @@ class OPCUATLSDriverCertificateReadFloat(OPCUASecuredReadTaskCase):
         self.test_pins_server_certificate()
 
     def test_pins_server_certificate(self) -> None:
-        """The Driver saves the certificate that the server presented to the device."""
+        """The Driver pins the certificate that the server presented."""
         self.log("Testing: Pin the server certificate")
         pinned = sy.poll(
             lambda: pinned_certificate(
-                self.client.devices.retrieve(name=self.device_name)
+                self.client, self.client.opcua.servers.retrieve(name=self.device_name)
             ),
             timeout=PIN_TIMEOUT,
             interval=0.5,
@@ -211,19 +189,7 @@ class OPCUATLSDriverCertificateReadFloat(OPCUASecuredReadTaskCase):
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.opcua.ReadChannel]:
         idx = create_index(client, "opcua_driver_certificate_float_index")
-        return [
-            sy.opcua.ReadChannel(
-                channel=create_channel(
-                    client,
-                    name=f"driver_certificate_my_float_{i}",
-                    data_type=sy.DataType.FLOAT32,
-                    index=idx.key,
-                ),
-                node_id=f"NS=2;I={8 + i}",
-                data_type=sy.DataType.FLOAT32,
-            )
-            for i in range(2)
-        ]
+        return _float_channels(client, idx, "driver_certificate_my_float")
 
 
 class OPCUATLSAuthReadFloat(OPCUASecuredReadTaskCase):
@@ -233,16 +199,4 @@ class OPCUATLSAuthReadFloat(OPCUASecuredReadTaskCase):
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.opcua.ReadChannel]:
         idx = create_index(client, "opcua_enc_userpass_float_index")
-        return [
-            sy.opcua.ReadChannel(
-                channel=create_channel(
-                    client,
-                    name=f"enc_userpass_float_{i}",
-                    data_type=sy.DataType.FLOAT32,
-                    index=idx.key,
-                ),
-                node_id=f"NS=2;I={8 + i}",
-                data_type=sy.DataType.FLOAT32,
-            )
-            for i in range(2)
-        ]
+        return _float_channels(client, idx, "enc_userpass_float")

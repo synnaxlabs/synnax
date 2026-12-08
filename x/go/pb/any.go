@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package pb converts between protobuf messages and Go values. Generated protobuf
+// translators use it to pack JSON values, narrow integers, check enums, and reject
+// unknown fields.
 package pb
 
 import (
@@ -15,6 +18,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/structpb"
 )
@@ -40,18 +44,18 @@ func AnyFromPBAny(a *anypb.Any) (any, error) {
 
 	// For typed protos, unmarshal using the type registry and convert to JSON
 	msg, err := anypb.UnmarshalNew(a, proto.UnmarshalOptions{})
-	if err != nil {
-		// If we can't unmarshal, return nil (unknown type)
+	if errors.Is(err, protoregistry.NotFound) {
 		return nil, nil
 	}
+	if err != nil {
+		return nil, err
+	}
 
-	// Convert the proto message to JSON
 	jsonBytes, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(msg)
 	if err != nil {
 		return nil, err
 	}
 
-	// Parse JSON into a map
 	var result map[string]any
 	if err := json.Unmarshal(jsonBytes, &result); err != nil {
 		return nil, err

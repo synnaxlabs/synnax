@@ -7,11 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 
-import { allowRequest } from "@/access/enforce";
-import { type GrantedQuery } from "@/access/granted";
+import type { access } from "@/access";
 import { ranger } from "@/ranger";
 import {
   createTestClient,
@@ -20,19 +19,9 @@ import {
 } from "@/testutil";
 import { user } from "@/user";
 
-vi.mock("@/access/enforce", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
-  return {
-    ...actual,
-    allowRequest: vi.fn(actual.allowRequest as typeof allowRequest),
-  };
-});
-
-const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
 const client = createTestClient();
 
-const RETRIEVE_RANGES: GrantedQuery = {
+const RETRIEVE_RANGES: access.GrantedQuery = {
   objects: ranger.TYPE_RESOURCE_ID,
   action: "retrieve",
 };
@@ -44,8 +33,6 @@ const createSubjectWithPolicy = async (pol: TestPolicy) => {
   });
   const p = await client.access.policies.create({ ...pol, role: r.key });
   const u = await client.users.create({
-    username: id.create(),
-    password: "test",
     name: "test",
     role: r.key,
   });
@@ -80,31 +67,21 @@ describe("Granted", () => {
     );
   });
 
-  it("evaluates a repeated query object once until the policies change", async () => {
-    const { grantee } = await createSubjectWithPolicy({
+  it("answers each grantee of one role on its own", async () => {
+    const { grantee: first, role } = await createSubjectWithPolicy({
       name: id.create(),
       objects: [ranger.TYPE_RESOURCE_ID],
       actions: ["retrieve"],
     });
-    const q = { ...RETRIEVE_RANGES };
-    const stop = client.access.granted.watch(grantee, q).onChange(() => {});
-    await client.access.policies.watch({ roles: [grantee.role] }).retrieve();
-    await expect
-      .poll(() => client.access.granted.watch(grantee, q).getCached(), {
-        timeout: 5000,
-      })
-      .toBe(true);
-    const spy = vi.mocked(allowRequest);
-    spy.mockClear();
-    expect(client.access.granted.watch(grantee, q).getCached()).toBe(true);
-    expect(client.access.granted.watch(grantee, q).getCached()).toBe(true);
-    expect(client.access.granted.watch(grantee, q).getCached()).toBe(true);
-    expect(spy).not.toHaveBeenCalled();
-    // A distinct query object holds its own memo entry, so it evaluates once.
-    expect(
-      client.access.granted.watch(grantee, { ...RETRIEVE_RANGES }).getCached(),
-    ).toBe(true);
-    expect(spy).toHaveBeenCalledTimes(1);
+    const second = await client.users.create({ name: "test", role: role.key });
+    const q: access.GrantedQuery = {
+      objects: user.resourceID(first.key),
+      action: "retrieve",
+    };
+    const stop = client.access.granted.watch(first, q).onChange(() => {});
+    await client.access.granted.retrieve(first, q);
+    expect(client.access.granted.watch(first, q).getCached()).toBe(true);
+    expect(client.access.granted.watch(second, q).getCached()).toBe(false);
     stop();
   });
 
@@ -158,7 +135,7 @@ describe("Granted", () => {
       objects: [user.TYPE_RESOURCE_ID],
       actions: ["create"],
     });
-    await wait(500);
+    await sleep.sleep(TimeSpan.milliseconds(500));
     expect(handler.mock.calls.length).toBe(settled);
     await client.access.policies.delete(p.key);
     await expect.poll(() => handler.mock.lastCall?.[0], { timeout: 5000 }).toBe(false);

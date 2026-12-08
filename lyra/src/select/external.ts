@@ -9,6 +9,7 @@
 
 export { Body, type BodyProps } from "@/select/Body";
 export * from "@/select/Buttons";
+export * from "@/select/component";
 export * from "@/select/Context";
 export * from "@/select/Dialog";
 export * from "@/select/flex";
@@ -25,6 +26,7 @@ export * from "@/select/Simple";
 export * from "@/select/Single";
 export * from "@/select/SingleTrigger";
 export * from "@/select/text";
+export * from "@/select/TriggerClear";
 export type * from "@/select/use";
 export { hasModifier } from "@/select/use";
 export * from "@/select/useCursor";

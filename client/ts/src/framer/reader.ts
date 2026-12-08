@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type FileOptions, type FileTransport } from "@synnaxlabs/freighter";
+import type { FileOptions, FileTransport } from "@synnaxlabs/freighter";
 import {
+  array,
   type CrudeTimeRange,
   errors,
   type Reduction,
@@ -28,7 +29,8 @@ const FRAME_ENCODING = { contentType: "application/vnd.synnax.frame" };
 
 const reqZ = z.object({
   keys: channel.keyZ.array(),
-  bounds: TimeRange.z,
+  untimedKeys: channel.keyZ.array().optional(),
+  timeRanges: TimeRange.z.array(),
   reduction: reductionZ.optional(),
   timestampsIncluded: z.boolean(),
   latest: z.number().optional(),
@@ -49,9 +51,9 @@ export interface ReadOptions {
 export interface ReadFileOptions {
   /** Keeps every factor-th sample of each channel. */
   reduction?: StrideReduction;
-  /** Reads only the newest count of rows of each index. */
+  /** Reads only the newest count of rows. */
   latest?: number;
-  /** Reads only the oldest count of rows of each index. */
+  /** Reads only the oldest count of rows. */
   earliest?: number;
 }
 
@@ -71,27 +73,33 @@ export class Reader {
   /**
    * Reads every sample the given channels hold within tr.
    *
-   * @param tr - the time range to read.
+   * @param tr - the time range to read, or a list of time ranges in any order. The
+   * samples of every range arrive in time order.
    * @param channels - the channels to read, by key or by name. A frame read by name is
    * keyed by name.
    * @param opts - see {@link ReadOptions}.
+   * @param untimed - reads the samples with no time, as a caller that returns one bare
+   * series needs them.
    * @returns the samples as a frame.
    * @throws {NotFoundError} if a channel does not exist.
    * @throws {AccessDeniedError} if the caller may not retrieve a channel.
    * @throws {UnexpectedError} if the response ends before the read completes.
    */
   async read(
-    tr: CrudeTimeRange,
+    tr: CrudeTimeRange | CrudeTimeRange[],
     channels: channel.Params,
     opts: ReadOptions = {},
+    untimed: boolean = false,
   ): Promise<Frame> {
     const adapter = await ReadAdapter.open(this.retrieveChannels, channels);
+    const keys = Array.from(adapter.keys);
     const stream = await this.download(
-      Array.from(adapter.keys),
+      keys,
       tr,
       FRAME_ENCODING,
       false,
       opts,
+      untimed ? keys : undefined,
     );
     const frame = new Frame();
     for await (const record of readRecords(stream))
@@ -100,11 +108,13 @@ export class Reader {
   }
 
   /**
-   * Reads every sample the given channels hold within tr as CSV text. Channels are
-   * grouped by the index channel that timestamps them, and each group contributes its
-   * index column followed by one column per channel.
+   * Reads every sample the given channels hold within tr as CSV text. The header names
+   * a `time` column, then each channel. An index channel has no column of its own: its
+   * timestamps are in the `time` column. Each row holds one timestamp, and a cell is
+   * empty where its channel has no sample at that timestamp.
    *
-   * @param tr - the time range to read.
+   * @param tr - the time range to read, or a list of time ranges in any order. The CSV
+   * has one header, then the rows of every range in time order.
    * @param channels - the channels to read, by key or by name.
    * @param opts - see {@link ReadFileOptions}.
    * @returns the CSV as a stream of bytes the caller pipes wherever it likes.
@@ -113,7 +123,7 @@ export class Reader {
    * @throws {ValidationError} if a channel has no index channel.
    */
   async readCSV(
-    tr: CrudeTimeRange,
+    tr: CrudeTimeRange | CrudeTimeRange[],
     channels: channel.Params,
     opts: ReadFileOptions = {},
   ): Promise<ReadableStream<Uint8Array>> {
@@ -121,12 +131,14 @@ export class Reader {
   }
 
   /**
-   * Reads every sample the given channels hold within tr as an NI TDMS file. Each index
-   * channel heads a group, followed by the float channels it timestamps, which hold NaN
-   * where they have no sample. Every other channel gets a group of its own, holding the
-   * timestamps of its samples, then the samples.
+   * Reads every sample the given channels hold within tr as an NI TDMS file. The `time`
+   * group holds a `time` channel with one timestamp per row, then the float channels,
+   * which hold NaN where they have no sample. An index channel has no channel of its
+   * own: its timestamps are in the `time` channel. Every other channel gets a group of
+   * its own, holding the timestamps of its samples, then the samples.
    *
-   * @param tr - the time range to read.
+   * @param tr - the time range to read, or a list of time ranges in any order. The file
+   * holds the samples of every range in time order.
    * @param channels - the channels to read, by key or by name.
    * @param opts - see {@link ReadFileOptions}.
    * @returns the TDMS file as a stream of bytes the caller pipes wherever it likes.
@@ -135,7 +147,7 @@ export class Reader {
    * @throws {ValidationError} if a channel has no index channel.
    */
   async readTDMS(
-    tr: CrudeTimeRange,
+    tr: CrudeTimeRange | CrudeTimeRange[],
     channels: channel.Params,
     opts: ReadFileOptions = {},
   ): Promise<ReadableStream<Uint8Array>> {
@@ -143,14 +155,14 @@ export class Reader {
   }
 
   private async readFile(
-    tr: CrudeTimeRange,
+    tr: CrudeTimeRange | CrudeTimeRange[],
     channels: channel.Params,
     encoding: FileOptions["encoding"],
     opts: ReadFileOptions,
   ): Promise<ReadableStream<Uint8Array>> {
-    const payloads = await this.retrieveChannels(channels);
+    const payloads = await this.retrieveChannels(channel.lookups(channels));
     return await this.download(
-      payloads.map((c) => c.key),
+      [...new Set(payloads.map((c) => c.key))],
       tr,
       encoding,
       true,
@@ -160,16 +172,18 @@ export class Reader {
 
   private async download(
     keys: channel.Key[],
-    tr: CrudeTimeRange,
+    tr: CrudeTimeRange | CrudeTimeRange[],
     encoding: FileOptions["encoding"],
     timestampsIncluded: boolean,
     opts: ReadOptions,
+    untimedKeys?: channel.Key[],
   ): Promise<ReadableStream<Uint8Array>> {
     return await this.file.download(
       READ_ENDPOINT,
       {
         keys,
-        bounds: new TimeRange(tr),
+        untimedKeys,
+        timeRanges: array.toArray(tr).map((t) => new TimeRange(t)),
         reduction: opts.reduction,
         timestampsIncluded,
         latest: opts.latest,

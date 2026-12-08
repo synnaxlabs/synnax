@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type record } from "@synnaxlabs/x";
+import type { record } from "@synnaxlabs/x";
 import { test } from "vitest";
 import z from "zod";
 
 import { query } from "@/query";
-import { Space } from "@/query/query";
+import { space } from "@/query/space";
 
 interface Thing extends record.Keyed<string> {
   key: string;
@@ -56,8 +56,11 @@ test("Retriever.getCached", async ({ bench }) => {
 });
 
 const N = 100;
-const listTable = new query.Table<string, Thing>({ onError: () => {} });
-const listAnswers = new Space<{ minSize: number }, Thing[], string, Thing>({
+const listTable = new query.Table<string, Thing>({
+  name: "documents",
+  onError: () => {},
+});
+const listAnswers = new space.Space<{ minSize: number }, Thing[], string, Thing>({
   name: "things",
   table: listTable,
   fetch: async () =>

@@ -11,13 +11,13 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, override as _override
+from typing import Annotated, Literal, TypeAlias, override as _override
 from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
 from synnax import channel as channel_, device as device_, task
-from x import telem
+from x import telem, thermocouple
 
 TEMPERATURE_UNITS_CELSIUS: Literal["C"] = "C"
 
@@ -28,26 +28,7 @@ TEMPERATURE_UNITS_KELVIN: Literal["K"] = "K"
 
 TemperatureUnits = Literal["C", "F", "K"]
 
-THERMOCOUPLE_TYPE_J: Literal["J"] = "J"
-
-THERMOCOUPLE_TYPE_K: Literal["K"] = "K"
-
-THERMOCOUPLE_TYPE_N: Literal["N"] = "N"
-
-THERMOCOUPLE_TYPE_R: Literal["R"] = "R"
-
-THERMOCOUPLE_TYPE_S: Literal["S"] = "S"
-
-THERMOCOUPLE_TYPE_T: Literal["T"] = "T"
-
-THERMOCOUPLE_TYPE_B: Literal["B"] = "B"
-
-THERMOCOUPLE_TYPE_E: Literal["E"] = "E"
-
-THERMOCOUPLE_TYPE_C: Literal["C"] = "C"
-
-
-ThermocoupleType = Literal["J", "K", "N", "R", "S", "T", "B", "E", "C"]
+ThermocoupleType: TypeAlias = thermocouple.Type
 
 
 class BaseReadChannel(BaseModel):
@@ -118,7 +99,7 @@ class AnalogReadChannel(BaseReadChannel):
 
     type: Literal["analog"] = "analog"
     port: str = "AIN0"
-    range: float = 10
+    range: float = Field(default=10, gt=0, allow_inf_nan=False)
     neg_chan: int | None = Field(default=None, ge=0, le=127)
     scale: task.Scale = Field(default_factory=lambda: task.NoneScale(type="none"))
 
@@ -209,7 +190,7 @@ class WriteConfig(task.WriteConfig):
         channels: Are the channels the task drives.
     """
 
-    state_rate: telem.Rate = telem.Rate(10)
+    state_rate: telem.Rate = Field(default=telem.Rate(10), gt=0, allow_inf_nan=False)
     channels: list[WriteChannel] = Field(default_factory=list)
 
     @_override

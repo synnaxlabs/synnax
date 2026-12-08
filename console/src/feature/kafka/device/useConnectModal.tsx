@@ -21,20 +21,21 @@ import { Device as PDevice, type Flux } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 
 import {
+  SCAN_SCHEMAS,
+  SCAN_TYPE,
+  TEST_CONNECTION_COMMAND_TYPE,
+} from "@/feature/kafka/device/scan";
+import {
   type Device,
   INTEGRATION_KEY,
   type SASLType,
   SCHEMAS,
   ZERO_PROPERTIES,
 } from "@/feature/kafka/device/types";
-import {
-  SCAN_SCHEMAS,
-  SCAN_TYPE,
-  TEST_CONNECTION_COMMAND_TYPE,
-} from "@/feature/kafka/task/types";
 import { Analytics } from "@/platform/analytics";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
+import { Rack } from "@/platform/rack";
 
 const TEST_CONNECTION_TIMEOUT = TimeSpan.seconds(15);
 
@@ -87,8 +88,7 @@ const beforeSave = async ({
     timeout: TEST_CONNECTION_TIMEOUT,
     args: { connection: get(path.properties).value },
   });
-  if (state.variant === "error")
-    throw new Error([state.message, state.description].filter(Boolean).join(": "));
+  if (state.variant === "error") throw status.toError(state);
   // The scan just succeeded, so the device starts healthy. The scanner overwrites
   // this status when the cluster goes away.
   const devStatus: device.Status = status.create<typeof device.statusDetailsZ>({
@@ -112,13 +112,14 @@ const BrokersField = () => (
   >
     {({ value, onChange }) => (
       <Flex.Box y gap="small">
-        {value.map((broker, i) => (
+        {value.map((_, i) => (
           <Flex.Box x key={i} gap="small" align="center">
             <Flex.Box grow>
-              <Input.Text
-                value={broker}
-                onChange={(next) => onChange(value.map((b, j) => (j === i ? next : b)))}
-                placeholder="localhost:9092"
+              <Form.TextField
+                path={path.properties.brokers[i]}
+                showLabel={false}
+                padHelpText={false}
+                inputProps={BROKER_INPUT_PROPS}
               />
             </Flex.Box>
             {value.length > 1 && (
@@ -160,15 +161,15 @@ const SASL_ITEMS = (
 const SASL_TRIGGER_PROPS = { className: CSS.BE("kafka-connect", "sasl") };
 
 /** Clears the CA certificate when TLS turns off. The Core rejects one without TLS. */
-const handleTLS = (tls: boolean, { set }: Form.ContextValue) => {
-  if (!tls) set(path.properties.caCertificate, "");
+const handleSecure = (secure: boolean, { set }: Form.ContextValue) => {
+  if (!secure) set(path.properties.caCertificate, "");
 };
 
 /** Takes a PEM certificate authority for brokers whose certificates the system roots
  * do not trust. Shown only with TLS on. */
 const CAField = () => {
-  const tls = Form.useFieldValue(path.properties.tls);
-  if (!tls) return null;
+  const secure = Form.useFieldValue(path.properties.secure);
+  if (!secure) return null;
   return (
     <Form.TextField
       path={path.properties.caCertificate}
@@ -210,7 +211,6 @@ const SASLFields = () => {
             path={credentials.username}
             label="Username"
             padHelpText={false}
-            inputProps={USERNAME_INPUT_PROPS}
           />
           <Form.TextField
             path={credentials.password}
@@ -248,7 +248,7 @@ export const Connect = ({
     },
   });
   const rackKey = Form.useFieldValue(path.rack, { ctx: form });
-  const reason = PlatformDevice.useBlockedReason({
+  const reason = Rack.useBlockedReason({
     integration: INTEGRATION_KEY,
     name: "Kafka",
     rack: rackKey,
@@ -270,10 +270,10 @@ export const Connect = ({
             </Form.Section>
             <Form.Section title="Security">
               <Form.SwitchField
-                path={path.properties.tls}
+                path={path.properties.secure}
                 label="TLS"
                 padHelpText={false}
-                onChange={handleTLS}
+                onChange={handleSecure}
               />
               <CAField />
               <SASLFields />
@@ -286,6 +286,7 @@ export const Connect = ({
         variant={variant}
         message={stat.description}
         onConnect={() => save()}
+        onCancel={() => close()}
         onBack={onBack}
       />
     </Modal.Frame>
@@ -302,17 +303,17 @@ const HEADER = ["Device", "Connect", "Kafka cluster"];
 const NAME_INPUT_PROPS = {
   level: "h2",
   variant: "text",
-  placeholder: "Kafka cluster",
+  placeholder: "Cluster name",
   "aria-label": "Name",
   autoFocus: true,
 } as const;
 
+const BROKER_INPUT_PROPS = { "aria-label": "Broker" } as const;
+
 const CA_INPUT_PROPS = {
-  placeholder: "-----BEGIN CERTIFICATE-----",
+  placeholder: "System roots",
   area: true,
   className: CSS.BE("kafka-connect", "ca"),
 } as const;
-
-const USERNAME_INPUT_PROPS = { placeholder: "username" } as const;
 
 const PASSWORD_INPUT_PROPS = { type: "password" } as const;

@@ -12,8 +12,12 @@
 package bind
 
 import (
+	"context"
+
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
@@ -36,6 +40,29 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Held []string
+	// Owned names the tables of the records that a user or rack can own through a use
+	// link to it, such as draft panels and file certificates. A change to a record that
+	// the subject owns before and after it needs nothing on the record itself. Placing
+	// a record in it or taking one out needs nothing either.
+	Owned []string
+	// OwnedPlaces names the tables that an owned record can be placed in, or taken
+	// out of, with retrieve in place of update on the target, such as projects.
+	OwnedPlaces []string
+	// Mirrors names the tables of the records that a change to another record writes
+	// beside it, such as the tombstone of a deleted channel. A change to one needs
+	// nothing, since the change that it mirrors is checked. A write that changes
+	// mirror records and no other record fails.
+	Mirrors []string
+	// Vouched reports whether only a user can make a record on a rack use target, such
+	// as a secret, because the user who saves a record vouches for what it uses. A
+	// rack's write cannot add a use of one, or move a record that uses one onto a rack.
+	// tx holds the write. Nil vouches for no record.
+	Vouched func(ctx context.Context, tx gorp.Tx, target resource.ID) (bool, error)
+	// Holders maps a config record of a task to its task, so a read shows a use that a
+	// task's records hold as the task.
+	//
+	// [REQUIRED]
+	Holders *taskconfig.Holders
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -45,6 +72,11 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.Held = override.Slice(c.Held, other.Held)
+	c.Owned = override.Slice(c.Owned, other.Owned)
+	c.OwnedPlaces = override.Slice(c.OwnedPlaces, other.OwnedPlaces)
+	c.Mirrors = override.Slice(c.Mirrors, other.Mirrors)
+	c.Vouched = override.Nil(c.Vouched, other.Vouched)
+	c.Holders = override.Nil(c.Holders, other.Holders)
 	return c
 }
 
@@ -54,6 +86,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("rbac", c.RBAC)
 	v.NotEmptySlice("held", c.Held)
+	v.NotNil("holders", c.Holders)
 	return v.Error()
 }
 

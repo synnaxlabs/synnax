@@ -8,32 +8,37 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { type xy } from "@synnaxlabs/x";
+import { scheduler, type xy } from "@synnaxlabs/x";
 import { fireEvent, render } from "@testing-library/react";
-import { type Node, ReactFlowProvider, useStoreApi } from "@xyflow/react";
+import {
+  type Node as RFNode,
+  ReactFlowProvider,
+  type ReactFlowStoreApi,
+  useReactFlowStoreApi,
+} from "@xyflow/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { Symbol } from "@/schematic/node/general/line/Symbol";
-import { type NodeProps } from "@/schematic/node/spec";
-
-type Store = ReturnType<typeof useStoreApi>;
+import type { Node } from "@/schematic/node";
+import { Line } from "@/schematic/node/general/line";
 
 const POSITION = { x: 100, y: 100 };
-const NODES: Node[] = [{ id: "l1", position: POSITION, data: {} }];
+const NODES: RFNode[] = [{ id: "l1", position: POSITION, data: {} }];
 
-const StoreProbe = ({ onStore }: { onStore: (s: Store) => void }): null => {
-  onStore(useStoreApi());
+const StoreProbe = ({ onStore }: { onStore: (s: ReactFlowStoreApi) => void }): null => {
+  onStore(useReactFlowStoreApi());
   return null;
 };
 
 // A horizontal line from (100, 100) to (200, 100) in flow coordinates.
-const renderSymbol = (props: Partial<NodeProps<schematic.LineNodeConfig>> = {}) => {
+const renderSymbol = (
+  props: Partial<Node.NodeProps<schematic.LineNodeConfig>> = {},
+) => {
   const onConfigChange = vi.fn();
-  let store!: Store;
+  let store!: ReactFlowStoreApi;
   const { container } = render(
     <ReactFlowProvider defaultNodes={NODES}>
       <StoreProbe onStore={(s) => (store = s)} />
-      <Symbol
+      <Line.spec.Node
         nodeKey="l1"
         selected
         onConfigChange={onConfigChange}
@@ -49,23 +54,20 @@ const renderSymbol = (props: Partial<NodeProps<schematic.LineNodeConfig>> = {}) 
   return { handles, onConfigChange, store };
 };
 
-const nodePosition = (store: Store): xy.XY | undefined =>
-  store.getState().nodes.find((n) => n.id === "l1")?.position;
+const nodePosition = ({ nodesStore }: ReactFlowStoreApi): xy.XY | undefined =>
+  nodesStore.getState().nodes.find((n) => n.id === "l1")?.position;
 
 const POINTER = { pointerId: 1, button: 0, isPrimary: true };
-
-// Moves are coalesced and delivered on the next animation frame.
-const frame = async (): Promise<void> =>
-  await new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
 const drag = async (el: HTMLElement, by: xy.XY, shiftKey = false): Promise<void> => {
   fireEvent.pointerDown(el, { ...POINTER, clientX: 0, clientY: 0 });
   fireEvent.pointerMove(window, { ...POINTER, shiftKey, clientX: by.x, clientY: by.y });
-  await frame();
+  // Moves are coalesced and delivered on the next animation frame.
+  await scheduler.nextFrame();
   fireEvent.pointerUp(window, { ...POINTER, clientX: by.x, clientY: by.y });
 };
 
-describe("Line.Symbol", () => {
+describe("Line.spec.Node", () => {
   describe("handles", () => {
     it("should place a handle on each endpoint when selected", () => {
       const { handles } = renderSymbol();
@@ -125,7 +127,7 @@ describe("Line.Symbol", () => {
 
     it("should divide the pointer delta by the viewport zoom", async () => {
       const { handles, onConfigChange, store } = renderSymbol();
-      store.setState({ transform: [0, 0, 2] });
+      store.viewportStore.setState({ transform: [0, 0, 2] });
       await drag(handles[1], { x: 40, y: 20 });
       expect(onConfigChange).toHaveBeenLastCalledWith({
         start: { x: 0, y: 0 },

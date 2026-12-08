@@ -13,30 +13,41 @@ import { useCombinedStateAndRef, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { Status } from "@synnaxlabs/lyra/status";
 import { record } from "@synnaxlabs/x";
-import { type PropsWithChildren, type ReactElement, useEffect, useState } from "react";
+import {
+  type PropsWithChildren,
+  type ReactElement,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import z from "zod";
 
 import { Aether } from "@/aether";
 import { Errors } from "@/errors";
 import { synnax } from "@/synnax/aether";
 
-export interface ContextValue extends synnax.ContextValue {
+interface State {
+  client: Synnax | null;
   status: connection.Status;
 }
 
-const ZERO_CONTEXT_VALUE: ContextValue = {
-  ...synnax.ZERO_CONTEXT_VALUE,
-  status: connection.DEFAULT_STATUS,
-};
+const ZERO_STATE: State = { client: null, status: connection.DEFAULT_STATUS };
 
-const [Context, useContext] = context.create({
-  defaultValue: ZERO_CONTEXT_VALUE,
-  displayName: "Synnax.Context",
+// The status changes on each connection check. Its own context keeps that change from
+// re-rendering every reader of the client.
+const [ClientContext, useClientContext] = context.create<Synnax | null>({
+  defaultValue: null,
+  displayName: "Synnax.ClientContext",
 });
 
-export const use = () => useContext().client;
+const [StatusContext, useStatusContext] = context.create<connection.Status>({
+  defaultValue: connection.DEFAULT_STATUS,
+  displayName: "Synnax.StatusContext",
+});
 
-export const useConnectionStatus = () => useContext().status;
+export const use = (): Synnax | null => useClientContext();
+
+export const useConnectionStatus = (): connection.Status => useStatusContext();
 
 export interface ProviderProps extends PropsWithChildren {
   connParams?: SynnaxParams;
@@ -49,11 +60,26 @@ export const clockSkewDetailsSchema = z.object({
   clockSkew: z.number(),
 });
 
+// The Core whose clock this machine's clock disagrees with, or null when in sync.
+const skewedCluster = ({ details }: connection.Status): string | null =>
+  details.clockSkewExceeded ? details.clusterKey : null;
+
 const addClockSkewStatus = (
   addStatus: Status.Adder,
-  status: connection.Status,
+  prev: connection.Status,
+  next: connection.Status,
 ): void => {
-  const skew = status.details.clockSkew;
+  const cluster = skewedCluster(next);
+  if (cluster === skewedCluster(prev)) return;
+  if (cluster == null) {
+    addStatus({
+      variant: "success",
+      message: "Clock skew resolved",
+      description: "This machine's clock is back in sync with the Core.",
+    });
+    return;
+  }
+  const skew = next.details.clockSkew;
   const direction = skew.valueOf() > 0n ? "ahead of" : "behind";
   addStatus<typeof clockSkewDetailsSchema>({
     variant: "warning",
@@ -87,15 +113,12 @@ export const TestProvider = ({
     schema: synnax.Provider.stateZ,
     state: { props: null },
   });
-  const value = {
-    ...ZERO_CONTEXT_VALUE,
-    client,
-    status: status ?? ZERO_CONTEXT_VALUE.status,
-  };
   return (
-    <Context value={value}>
-      <Aether.Composite path={path}>{children}</Aether.Composite>
-    </Context>
+    <ClientContext value={client}>
+      <StatusContext value={status ?? connection.DEFAULT_STATUS}>
+        <Aether.Composite path={path}>{children}</Aether.Composite>
+      </StatusContext>
+    </ClientContext>
   );
 };
 
@@ -106,8 +129,7 @@ export const Provider = ({
   // The client's lifetime keys on param content: a content-equal rewrite of
   // the params object (state hydration) must not tear down the connection.
   const connParams = useMemoDeepEqual(connParamsProp);
-  const [state, setState, ref] =
-    useCombinedStateAndRef<ContextValue>(ZERO_CONTEXT_VALUE);
+  const [state, setState, ref] = useCombinedStateAndRef<State>(ZERO_STATE);
   // Advances whenever the cluster may answer differently than it just did, which is
   // the cue for latched error boundaries to try again.
   const [resetKey, setResetKey] = useState(0);
@@ -121,12 +143,12 @@ export const Provider = ({
     connParams != null &&
     pageClient.params.host === connParams.host &&
     Number(pageClient.params.port) === Number(connParams.port) &&
-    pageClient.params.secure === (connParams.secure ?? false);
+    pageClient.params.secure === (connParams.secure ?? true);
   const token =
     current && state.status.details.authenticated ? pageClient.auth.token : undefined;
   let workerParams: SynnaxParams | null = null;
   if (connParams != null && token != null) {
-    const shared = record.omit(connParams, "username", "password", "token");
+    const shared = record.omit(connParams, "username", "password", "oidc", "token");
     workerParams =
       token === "" ? { ...shared, sessionCookie: true } : { ...shared, token };
   }
@@ -139,16 +161,21 @@ export const Provider = ({
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
 
+  // Whether the last status added for the current client is not a success. A success
+  // only replaces such a status, so a first connection adds none.
+  const failureShownRef = useRef(false);
+
   const handleChange = (connStatus: connection.Status) => {
     const prev = ref.current.status;
-    if (
+    const changed =
       prev.variant !== connStatus.variant ||
       prev.message !== connStatus.message ||
-      reasonOf(prev) !== reasonOf(connStatus)
-    )
+      reasonOf(prev) !== reasonOf(connStatus);
+    if (changed && (connStatus.variant !== "success" || failureShownRef.current)) {
       addStatus(connStatus);
-    if (connStatus.variant === "success" && connStatus.details.clockSkewExceeded)
-      addClockSkewStatus(addStatus, connStatus);
+      failureShownRef.current = connStatus.variant !== "success";
+    }
+    addClockSkewStatus(addStatus, prev, connStatus);
     if (connStatus.details.epoch !== prev.details.epoch) setResetKey((key) => key + 1);
     setState((prev) => ({ ...prev, status: connStatus }));
   };
@@ -158,19 +185,18 @@ export const Provider = ({
 
   useEffect(() => {
     if (connParams == null) {
-      setState(ZERO_CONTEXT_VALUE);
+      setState(ZERO_STATE);
       return;
     }
-    const heading = {
-      message: "Failed to sync with Core",
-      name: connParams.name ?? "",
-    };
+    const name = connParams.name ?? "";
     const client = new Synnax({
       ...connParams,
-      onInternalError: (e) => handleErrorRef.current(e, heading),
+      onInternalError: (e) =>
+        synnax.handleInternalError(handleErrorRef.current, e, name),
     });
     setState({ client, status: client.connection.status });
     setResetKey((key) => key + 1);
+    failureShownRef.current = false;
     const detach = client.connection.onChange((connStatus) =>
       handleChangeRef.current(connStatus),
     );
@@ -179,15 +205,17 @@ export const Provider = ({
       // Effect cleanup cannot await. The failure is logged rather than pushed
       // through handleError: a status for a client the user already left is noise.
       client.close().catch((e: unknown) => console.error("failed to close client", e));
-      setState(ZERO_CONTEXT_VALUE);
+      setState(ZERO_STATE);
     };
   }, [connParams]);
 
   return (
-    <Context value={state}>
-      <Errors.ResetProvider value={resetKey}>
-        <Aether.Composite path={path}>{children}</Aether.Composite>
-      </Errors.ResetProvider>
-    </Context>
+    <ClientContext value={pageClient}>
+      <StatusContext value={state.status}>
+        <Errors.ResetProvider value={resetKey}>
+          <Aether.Composite path={path}>{children}</Aether.Composite>
+        </Errors.ResetProvider>
+      </StatusContext>
+    </ClientContext>
   );
 };

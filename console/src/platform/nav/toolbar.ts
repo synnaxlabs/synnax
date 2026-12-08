@@ -7,10 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Icon } from "@synnaxlabs/lyra/icon";
-import { type Resize } from "@synnaxlabs/lyra/resize";
-import { type Triggers } from "@synnaxlabs/lyra/triggers";
-import { type ReactElement } from "react";
+import type { Icon } from "@synnaxlabs/lyra/icon";
+import type { Resize } from "@synnaxlabs/lyra/resize";
+import type { ReactElement } from "react";
+
+import { Command } from "@/platform/command";
 
 export interface Toolbar extends Pick<Resize.SingleProps, "sizeBounds"> {
   key: string;
@@ -18,7 +19,13 @@ export interface Toolbar extends Pick<Resize.SingleProps, "sizeBounds"> {
   initialSize?: number;
   icon: Icon.ReactElement;
   tooltip: string;
-  trigger: Triggers.Trigger;
+  /**
+   * The name of the toolbar inside a sentence, such as "ranges", or "Arcs" for a
+   * Synnax name. The palette names the toolbar's command with it.
+   */
+  name: string;
+  /** The keys that toggle the toolbar, such as "C". A quick second press pins it. */
+  keys: string[];
   useVisible?: () => boolean;
 }
 
@@ -33,3 +40,16 @@ export const useVisibleKeys = (items: Toolbar[]): Set<string> => {
     items.filter(({ useVisible }) => useVisible?.() ?? true).map(({ key }) => key),
   );
 };
+
+/** @returns the key of the command that toggles the toolbar. */
+export const toggleCommand = ({ key }: Pick<Toolbar, "key">): string =>
+  `nav_toggle_${key}`;
+
+/** @returns the command that toggles the toolbar, which its nav item provides. */
+export const createCommand = ({ key, icon, name, keys }: Toolbar): Command.Command =>
+  Command.create({
+    key: toggleCommand({ key }),
+    name: `Toggle ${name} toolbar`,
+    icon,
+    keys,
+  });

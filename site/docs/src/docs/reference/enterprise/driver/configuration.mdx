@@ -1,0 +1,431 @@
+---
+title: "Configure a standalone Driver"
+description:
+  "Set the connection, task, and integration parameters of a standalone Driver with its
+  state file, a configuration file, environment variables, or flags."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Note } from "@/components/note";
+import { Field } from "@/components/field";
+import { mdxOverrides } from "@/components/mdxOverrides";
+export const components = mdxOverrides;
+
+A standalone Driver reads its parameters from five sources. A source higher in the list
+overrides the sources below it:
+
+1. Command line flags. See the
+   [CLI reference](/reference/enterprise/driver/cli-reference).
+2. [Environment variables](#environment-variables).
+3. A [configuration file](#configuration-file).
+4. The [state file](#state-file), which `synnax-driver login` writes.
+5. The defaults.
+
+The parameter flags and the configuration file apply only to
+`synnax-driver start --standalone`. The service always starts with the same command. To
+configure the service, use `login` and, except on Windows, the
+[environment file](#environment-file).
+
+<Divider.Divider x />
+
+## State file
+
+The state file holds the connection parameters and the API key that `login` saves. Only
+its owner and the administrators can read it. On Windows and macOS, while the service is
+installed, every command uses the path of the computer, so run each command with admin
+rights. Without the service, commands use the path of the user.
+
+| Operating system          | Path                                                               |
+| ------------------------- | ------------------------------------------------------------------ |
+| Linux, NI Linux Real-Time | `/var/lib/synnax-driver/state/persisted-state.json`                |
+| Windows, service          | `C:\ProgramData\synnax-driver\persisted-state.json`                |
+| Windows                   | `%LOCALAPPDATA%\synnax-driver\persisted-state.json`                |
+| macOS, service            | `/Library/Application Support/synnax-driver/persisted-state.json`  |
+| macOS                     | `~/Library/Application Support/synnax-driver/persisted-state.json` |
+
+`install` moves the login and the OPC UA certificates in the path of the user to the
+path of the computer, when the path of the computer holds no login yet.
+
+The Driver writes the state file to a temporary file, then renames it over the old one,
+so a crash or power loss never leaves a partial file. The user that runs the Driver must
+be able to write the directory of the state file. On Linux, the state file is in a
+`state` directory that the service user owns, because the service user cannot write the
+state directory above it. Before Driver 0.63, the state file was at
+`/var/lib/synnax-driver/persisted-state.json`. When root runs `install`, `login`,
+`start --standalone`, or `clear`, the Driver moves that file to the new path. It keeps
+the file when the new path holds a file already. The service cannot move the file, so
+run `sudo synnax-driver install` after an upgrade, before the service starts.
+
+The `--state-file` flag of `start --standalone`, `login`, and `clear` sets a different
+path. The service always uses the default path.
+
+The Driver keeps the Arc status sets and range changes that the Core has not received in
+a `data` folder. On Linux, at the default path, it is `/var/lib/synnax-driver/data`, and
+the `synnax` user owns it. Elsewhere, it is next to the state file. A Driver that root
+runs gives each file it creates there to the owner of the folder.
+
+On Linux and macOS, the Driver creates a missing state directory with mode `0700` and a
+missing state file with mode `0600`. From Driver 0.61.5, `start` and `clear` do not
+change the mode or owner of a state directory or state file that exists. When root runs
+`start` or `clear` at the default path on Linux and a `synnax` user exists, and they
+create the `state` directory or the state file, they secure the state as `install` does.
+`start`, `login`, and `clear` fail when:
+
+- Other users can read the state file. To fix it, run `chmod 600` on the file. In
+  Kubernetes, `fsGroup` with the default `fsGroupChangePolicy` makes the file readable
+  by the group at each mount. Set the policy to `OnRootMismatch`, or remove `fsGroup`,
+  then run `chmod 600` on the file once.
+- A different user owns the state file. The user that runs the Driver must own it. When
+  root runs the Driver, the `synnax` user can also own it.
+- The state directory or the state file is a symbolic link, such as a file in a mounted
+  Kubernetes Secret.
+
+The Driver does not examine the mode of the state directory. A relative `--state-file`
+path starts at the working directory.
+
+Only `install` and `login` change the owners and modes of existing paths, and only when
+root runs them. A root `start` or `clear` that creates the `state` directory changes
+`/var/lib/synnax-driver` as in the first item:
+
+- At the default path on Linux, when a `synnax` user exists, they give
+  `/var/lib/synnax-driver` to root and the `synnax` group with mode `0751`. They create
+  the `state` and `opcua` directories in it if they are missing and give them to the
+  `synnax` user with mode `0700`. They give the state file to the `synnax` user with
+  mode `0600`.
+- At the default path without a `synnax` user, such as on macOS, they set a state
+  directory that root owns to `0700`. They replace a state file that another user owns
+  with a copy that root owns, with mode `0600`.
+- At a `--state-file` path on Linux, when a `synnax` user exists, `login` gives only the
+  state file to the `synnax` user with mode `0600`. It does not change its directory.
+
+A root `login` makes the checks above before it makes these changes. It makes the
+changes also when a check fails, and then fails.
+
+On macOS without the service, run `login` and `start` without `sudo`. A `sudo` command
+that uses the state of your user fails with "Run synnax-driver without sudo. Sudo is
+needed only while the Driver service is installed", and writes nothing.
+
+From Driver 0.61.0 to 0.61.4, `start`, `login`, and `clear` also change the owners and
+modes of existing paths at each run. They set the state file to mode `0600` at any path,
+and at the default path they also change the directory. They replace the values that a
+setup step, such as an init container, gives these paths.
+
+To remove the saved login, run `synnax-driver clear`. Run `login` again before the next
+start.
+
+<Divider.Divider x />
+
+## Environment variables
+
+The Driver reads each parameter from a variable named `SYNNAX_DRIVER_` and the key in
+upper case. The integrations and the secrets folder have no variable.
+
+```bash
+SYNNAX_DRIVER_HOST=10.0.0.45
+SYNNAX_DRIVER_PORT=9090
+SYNNAX_DRIVER_API_KEY=syk_...
+SYNNAX_DRIVER_SECURE=false
+SYNNAX_DRIVER_CORRECT_SKEW=true
+SYNNAX_DRIVER_OUTBOX_SIZE=67108864
+SYNNAX_DRIVER_OUTBOX_MAX_CALLS=200000
+SYNNAX_DRIVER_OUTBOX_MAX_OPEN_RANGES=10000
+SYNNAX_DRIVER_OUTBOX_MAX_ENDS_WHEN_FULL=10000
+SYNNAX_DRIVER_OUTBOX_MAX_PAYLOAD=65536
+SYNNAX_DRIVER_OUTBOX_COMPACT_SHARE=0.25
+SYNNAX_DRIVER_OUTBOX_SEGMENT_CALLS=1000
+SYNNAX_DRIVER_OUTBOX_SEND_TIMEOUT=10
+SYNNAX_DRIVER_OUTBOX_RETRY_INTERVAL=1
+SYNNAX_DRIVER_OUTBOX_MAX_RETRY_INTERVAL=5
+SYNNAX_DRIVER_OUTBOX_SYNC_INTERVAL=1
+SYNNAX_DRIVER_OUTBOX_STUCK_AFTER=300
+SYNNAX_DRIVER_OUTBOX_STATUS_KEYS=1024
+SYNNAX_DRIVER_OP_TIMEOUT=60
+SYNNAX_DRIVER_POLL_INTERVAL=1
+SYNNAX_DRIVER_SHUTDOWN_TIMEOUT=30
+SYNNAX_DRIVER_WORKER_COUNT=4
+SYNNAX_DRIVER_CORE_WARNING_DELAY=30
+SYNNAX_DRIVER_STARTUP_TIMEOUT=10800
+```
+
+To learn what each parameter does, see [Parameters](#parameters).
+
+### Environment file
+
+On Linux, NI Linux Real-Time, and macOS, the service and `login` read
+`/etc/synnax/driver.env`. Write one `KEY=value` on each line, with no `export`. `login`
+uses the file only for variables such as `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH`. It does not
+read the `SYNNAX_DRIVER_` variables. On macOS, `login` reads the file only while the
+service is installed.
+
+`install` creates the file. Only root can read it, so edit it and run `login` as root:
+with `sudo` on Linux and macOS, and as `admin` on NI Linux Real-Time. Restart the
+service after you edit the file.
+
+`start --standalone` does not read the file. For a Driver in a terminal, export the
+variables in the shell:
+
+```bash
+export SYNNAX_DRIVER_WORKER_COUNT=8
+synnax-driver start --standalone
+```
+
+<Divider.Divider x />
+
+## Configuration file
+
+Give a JSON file to `start --standalone` with the `--config` flag. Each key is optional.
+The file cannot hold comments.
+
+```json
+{
+  "connection": {
+    "host": "10.0.0.45",
+    "port": 9090,
+    "api_key": "syk_...",
+    "secure": false
+  },
+  "timing": {
+    "correct_skew": true
+  },
+  "retry": {
+    "startup_timeout": 10800
+  },
+  "outage": {
+    "outbox_size": "64MiB",
+    "outbox_max_calls": 200000,
+    "outbox_max_open_ranges": 10000,
+    "outbox_max_ends_when_full": 10000,
+    "outbox_max_payload": "64KiB",
+    "outbox_compact_share": 0.25,
+    "outbox_segment_calls": 1000,
+    "outbox_send_timeout": 10,
+    "outbox_retry_interval": 1,
+    "outbox_max_retry_interval": 5,
+    "outbox_sync_interval": 1,
+    "outbox_stuck_after": 300,
+    "outbox_status_keys": 1024
+  },
+  "manager": {
+    "op_timeout": 60,
+    "poll_interval": 1,
+    "shutdown_timeout": 30,
+    "worker_count": 4,
+    "core_warning_delay": 30
+  },
+  "integrations": [
+    "arc",
+    "ethercat",
+    "file",
+    "http",
+    "labjack",
+    "modbus",
+    "ni",
+    "opc",
+    "serial",
+    "tcp",
+    "udp"
+  ],
+  "secrets_dir": "/etc/synnax/secrets"
+}
+```
+
+The `integrations` list replaces the default list.
+
+A Driver with no API key logs in once with `username` and `password`, registers itself
+in the Core, creates its API key, and saves the key in the state file. An upgraded
+Driver that registered before does this at its first start and keeps its registration.
+If that user cannot create Drivers, the Driver keeps logging in with the password and
+tries again at each start. Once a key is saved, the Driver ignores a username and
+password and logs a warning.
+
+<Divider.Divider x />
+
+## Parameters
+
+A duration takes amounts with units, such as `1m 30s` or `250ms`, or a clock, such as
+`1:30` for 1 hour and 30 minutes. A plain number keeps the unit that each parameter
+names.
+
+<Field.List>
+
+<Field.Item name="host" default="localhost">
+  The host of the Core.
+</Field.Item>
+
+<Field.Item name="port" default="9090">
+  The port of the Core.
+</Field.Item>
+
+<Field.Item name="api_key" default='""'>
+  The API key of the Driver. The Driver logs in with it.
+</Field.Item>
+
+<Field.Item name="username" default="synnax">
+  The username to log in with once, to register the Driver and create its API key.
+  Ignored when an API key is set.
+</Field.Item>
+
+<Field.Item name="password" default="seldon">
+  The password to log in with once, to register the Driver and create its API key.
+  Ignored when an API key is set.
+</Field.Item>
+
+<Field.Item name="secure" default="false">
+  Connect to the Core over TLS. With `ca_cert` set and `secure` not set, the Driver uses
+  TLS. With `ca_cert` set and `secure` false in the same source, the Driver fails to
+  connect.
+</Field.Item>
+
+<Field.Item name="ca_cert">
+  The path to a PEM file of the CA certificates that sign the certificate of the Core.
+  Without it, the Driver uses the system trust store. `secure` and `ca_cert` go
+  together: the first source that sets either one, in the order command line,
+  environment, config file, and saved state, gives both. When the Driver enrolls, it
+  saves both with the API key, so a CA stays in use after you remove it from a higher
+  source. To stop using a saved CA, set `secure` in a higher source, run `login` again,
+  or run [`clear`](/reference/enterprise/driver/cli-reference#clear).
+</Field.Item>
+
+<Field.Item name="correct_skew" default="true">
+  Keep the timestamps of hardware-timed NI and LabJack reads in step with the clock of
+  the computer.
+</Field.Item>
+
+<Field.Item name="clock_skew_threshold" default="1000000000">
+  The difference between the clock of the computer and the clock of the Core above which
+  the Driver status shows the warning [Clock out of sync with the
+  Core](/reference/enterprise/troubleshooting#clock-out-of-sync-with-the-core). A plain
+  number is in nanoseconds. In the configuration file, it goes in `connection`.
+</Field.Item>
+
+<Field.Item name="outbox_size" default="64MiB">
+  The size, or number of bytes, of the Arc status sets and range changes that wait for
+  the Core while it is slow or unreachable. When it is full, the Driver keeps only the
+  last set of each status and every range change, then refuses new sets and new ranges
+  and shows a warning. A `status.set` node tries its set again, and a `status.set` call
+  in a function drops it. It still takes the end of a range it holds. In the
+  configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="outbox_max_calls" default="200000">
+  The number of Arc status sets and range changes that wait for the Core at most. Each
+  takes some memory as it waits. When the Driver holds this many, it treats the outbox
+  as full. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="outbox_max_open_ranges" default="10000">
+  The number of the last Arc ranges whose create the Driver took that it remembers as
+  open, so a full outbox still takes the first end of each. In the configuration file,
+  it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="outbox_max_ends_when_full" default="10000">
+  The number of range ends that a full outbox holds at most. When it holds this many, it
+  refuses the next end. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="outbox_max_payload" default="64KiB">
+  The size, or number of bytes, of the largest Arc status set or range change. The
+  Driver drops a larger one and shows a warning. Use a value up to 64MiB and up to
+  `outbox_size`. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="outbox_compact_share" default="0.25">
+  The share of `outbox_size` or `outbox_max_calls` that the Driver must be able to free
+  before it removes sets that later sets replace. Use a value greater than 0 and less
+  than 1. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="outbox_segment_calls" default="1000">
+  The number of Arc status sets and range changes in one outbox file before the Driver
+  starts the next file. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="outbox_send_timeout" default="10">
+  The time, or number of seconds, that the Driver waits for the Core to take one Arc
+  status set or range change. Use a value greater than 0. In the configuration file, it
+  goes in `outage`.
+</Field.Item>
+
+<Field.Item name="outbox_retry_interval" default="1">
+  The time, or number of seconds, that the Driver waits before it first sends an Arc
+  status set or range change again to an unreachable Core. Each next wait is twice as
+  long. Use a value greater than 0 and up to `outbox_max_retry_interval`. In the
+  configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="outbox_max_retry_interval" default="5">
+  The longest time, or number of seconds, that the Driver waits between two tries to
+  send an Arc status set or range change to an unreachable Core. Use a value greater
+  than 0. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="outbox_sync_interval" default="1">
+  The longest time, or number of seconds, between an Arc status set or range change and
+  the time the Driver writes it to the disk. A power loss can lose the changes of this
+  time. Use a value greater than 0. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="outbox_stuck_after" default="300">
+  The time, or number of seconds, that the Core can refuse the first waiting Arc status
+  set or range change before the Driver status shows "Outbox stuck". Use a value greater
+  than 0. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="outbox_status_keys" default="1024">
+  The number of status names whose key the Driver keeps across restarts, so `status.set`
+  returns the key at once. Past it, the Driver forgets the name it used least recently.
+  In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="op_timeout" default="60">
+  The time, or number of seconds, that one step of a task operation, such as a start,
+  can run before the task status warns "Still working after" that time. The operation
+  keeps running.
+</Field.Item>
+
+<Field.Item name="poll_interval" default="1">
+  The time, or number of seconds, between two checks for task operations that have not
+  finished.
+</Field.Item>
+
+<Field.Item name="shutdown_timeout" default="30">
+  The time, or number of seconds, that the Driver waits for task operations when it
+  stops.
+</Field.Item>
+
+<Field.Item name="worker_count" default="4">
+  The number of threads that run task operations. Use a value from 1 to 64.
+</Field.Item>
+
+<Field.Item name="core_warning_delay" default="30">
+  The number of seconds that a task or the Driver retries a Core error before its status
+  warns "Failed to reach the Core". That warning clears once the Core has answered for
+  that long again. A missing or expired license warns "Waiting for a license" at once,
+  but the Core accepts the status only after a license is active. Use a value more than
+  0 and at most 3600. In the configuration file, it goes in `manager`.
+</Field.Item>
+
+<Field.Item name="startup_timeout" default="10800">
+  The number of seconds that the Driver retries before its first run when the Core is
+  unreachable, has no valid license, or drops the connection. It then exits. Set it to
+  `0` to retry with no limit. After its first run, the Driver waits for the Core with no
+  limit. In the configuration file, it goes in `retry`.
+</Field.Item>
+
+<Field.Item name="integrations" default="all">
+  The device integrations to run: `arc`, `ethercat`, `file`, `http`, `labjack`,
+  `modbus`, `ni`, `opc`, `serial`, `tcp`, and `udp`. The default is every integration
+  that the Driver for your platform has. macOS has no `ni`, and NI Linux Real-Time has
+  no `labjack` or `modbus`.
+</Field.Item>
+
+<Field.Item name="secrets_dir">
+  The folder of the Driver's file secrets and certificate keys. The `file` integration
+  shows only the names of the files in it, never their contents. A relative path starts
+  from the folder that the Driver starts in. Set it only in the configuration file.
+</Field.Item>
+
+</Field.List>
+
+For a boolean environment variable, use `true` or `false`.

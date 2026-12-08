@@ -39,6 +39,12 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	FIPS *bool
+	// WeakHashes makes each new hash take the least work its algorithm allows, so specs
+	// that hash many passwords run fast. A weak hash is easy to crack, so a Core never
+	// sets it.
+	//
+	// [OPTIONAL] - Defaults to false.
+	WeakHashes *bool
 	// Instrumentation is for logging, tracing, metrics, etc.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -52,6 +58,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.FIPS = override.Nil(c.FIPS, other.FIPS)
+	c.WeakHashes = override.Nil(c.WeakHashes, other.WeakHashes)
 	return c
 }
 
@@ -60,6 +67,7 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New("password")
 	v.NotNil("db", c.DB)
 	v.NotNil("fips", c.FIPS)
+	v.NotNil("weak_hashes", c.WeakHashes)
 	return v.Error()
 }
 
@@ -76,12 +84,15 @@ var _ auth.Authenticator = (*Service)(nil)
 
 // OpenService opens a [Service] with the given configurations.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(ServiceConfig{FIPS: new(false)}, cfgs...)
+	cfg, err := config.New(
+		ServiceConfig{FIPS: new(false), WeakHashes: new(false)},
+		cfgs...,
+	)
 	if err != nil {
 		return nil, err
 	}
 	s := &Service{cfg: cfg, indexes: newIndexes()}
-	s.current, s.accepted = hashers(*cfg.FIPS)
+	s.current, s.accepted = hashers(*cfg.FIPS, *cfg.WeakHashes)
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Password]{
 		DB:              cfg.DB,
 		Indexes:         s.indexes.all(),
@@ -195,15 +206,6 @@ type Hash struct {
 	value []byte
 	// proven is the identity whose password a proof matched before the hash, or nil.
 	proven *auth.Identity
-}
-
-// Proven returns the identity whose password the caller proved before the hash, and
-// false when no proof came before it.
-func (h Hash) Proven() (auth.Identity, bool) {
-	if h.proven == nil {
-		return auth.Identity{}, false
-	}
-	return *h.proven, true
 }
 
 // check returns auth.ErrInvalidCredentials when a proof came before h and stored is no

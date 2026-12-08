@@ -21,11 +21,12 @@ option go_package = "github.com/synnaxlabs/synnax/pkg/service/channel/pb";
 // OperationType is the type of aggregation operation to apply to channel data over
 // time.
 enum OperationType {
-  OPERATION_TYPE_MIN = 0;
-  OPERATION_TYPE_MAX = 1;
-  OPERATION_TYPE_AVG = 2;
-  OPERATION_TYPE_NONE = 3;
-  OPERATION_TYPE_DERIVATIVE = 4;
+  OPERATION_TYPE_UNSPECIFIED = 0;
+  OPERATION_TYPE_MIN = 1;
+  OPERATION_TYPE_MAX = 2;
+  OPERATION_TYPE_AVG = 3;
+  OPERATION_TYPE_NONE = 4;
+  OPERATION_TYPE_DERIVATIVE = 5;
 }
 
 // Operation defines an aggregation operation applied to channel data. Operations
@@ -67,15 +68,23 @@ message Channel {
   // concurrency sets the policy for concurrent writes to the channel's data. Only
   // virtual channels can have a policy of shared concurrency.
   .x.control.pb.Concurrency concurrency = 8;
-  // internal is true if this is a system channel hidden from normal user queries.
-  bool internal = 9;
   // operations contains aggregation operations applied to this channel's data.
-  repeated Operation operations = 10;
+  repeated Operation operations = 9;
   // expression is an Arc expression for calculated channels. If set, the channel is
   // automatically configured as virtual.
-  string expression = 11;
+  string expression = 10;
   // group is the group the channel sits in, if any.
-  optional string group = 12;
+  optional string group = 11;
+  // description is free text that says what the channel holds.
+  string description = 12;
+}
+
+// CommandStatePair is the pair of channels that writes to one port.
+message CommandStatePair {
+  // command is the channel that commands the port.
+  uint32 command = 1;
+  // state is the channel that holds the state of the port.
+  optional uint32 state = 2;
 }
 message WhereList {
   repeated Where values = 1;
@@ -116,6 +125,18 @@ message TelemDataTypeSet {
   // in matches a value equal to an element of in.
   TelemDataTypeList in = 2;
 }
+message StringList {
+  repeated string values = 1;
+}
+
+// StringSet selects values that only compare for equality, such as keys, enum values,
+// and UUIDs. A value must match every operator that is set.
+message StringSet {
+  // eq matches a value equal to eq.
+  optional string eq = 1;
+  // in matches a value equal to an element of in.
+  StringList in = 2;
+}
 message GroupKeyList {
   repeated string values = 1;
 }
@@ -138,13 +159,16 @@ message Where {
   optional TelemDataTypeSet data_type = 7;
   // is_index selects by is_index.
   optional .x.filter.pb.Bool is_index = 8;
-  // internal selects by internal.
-  optional .x.filter.pb.Bool internal = 9;
+  // builtin matches the built-in channels, or every other channel when false.
+  optional .x.filter.pb.Bool builtin = 9;
   // virtual matches virtual channels that are not calculated, or every other channel
   // when false.
   optional bool virtual = 10;
+  // path matches the channels at full paths: the names of the folders from the top,
+  // then the channel's name, joined by '.'.
+  optional StringSet path = 11;
   // groups matches the channels in any of the given groups.
-  GroupKeyList groups = 11;
+  GroupKeyList groups = 12;
   // grouped matches the channels in a group, or in no group when false.
-  optional bool grouped = 12;
+  optional bool grouped = 13;
 }

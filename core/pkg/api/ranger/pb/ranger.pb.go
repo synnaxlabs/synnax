@@ -37,19 +37,25 @@ const (
 type OrderField int32
 
 const (
-	OrderField_ORDER_FIELD_NAME             OrderField = 0
-	OrderField_ORDER_FIELD_TIME_RANGE_START OrderField = 1
+	OrderField_ORDER_FIELD_UNSPECIFIED      OrderField = 0
+	OrderField_ORDER_FIELD_NAME             OrderField = 1
+	OrderField_ORDER_FIELD_TIME_RANGE_START OrderField = 2
+	OrderField_ORDER_FIELD_TIME_RANGE_END   OrderField = 3
 )
 
 // Enum value maps for OrderField.
 var (
 	OrderField_name = map[int32]string{
-		0: "ORDER_FIELD_NAME",
-		1: "ORDER_FIELD_TIME_RANGE_START",
+		0: "ORDER_FIELD_UNSPECIFIED",
+		1: "ORDER_FIELD_NAME",
+		2: "ORDER_FIELD_TIME_RANGE_START",
+		3: "ORDER_FIELD_TIME_RANGE_END",
 	}
 	OrderField_value = map[string]int32{
-		"ORDER_FIELD_NAME":             0,
-		"ORDER_FIELD_TIME_RANGE_START": 1,
+		"ORDER_FIELD_UNSPECIFIED":      0,
+		"ORDER_FIELD_NAME":             1,
+		"ORDER_FIELD_TIME_RANGE_START": 2,
+		"ORDER_FIELD_TIME_RANGE_END":   3,
 	}
 )
 
@@ -90,8 +96,11 @@ type Cursor struct {
 	// time_range_start is the time range start of the range at the position, when the
 	// order sorts by it.
 	TimeRangeStart *int64 `protobuf:"varint,3,opt,name=time_range_start,json=timeRangeStart,proto3,oneof" json:"time_range_start,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// time_range_end is the time range end of the range at the position, when the order
+	// sorts by it.
+	TimeRangeEnd  *int64 `protobuf:"varint,4,opt,name=time_range_end,json=timeRangeEnd,proto3,oneof" json:"time_range_end,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Cursor) Reset() {
@@ -145,10 +154,17 @@ func (x *Cursor) GetTimeRangeStart() int64 {
 	return 0
 }
 
+func (x *Cursor) GetTimeRangeEnd() int64 {
+	if x != nil && x.TimeRangeEnd != nil {
+		return *x.TimeRangeEnd
+	}
+	return 0
+}
+
 // Order is a sort of ranges.
 type Order struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// field is the field to sort by. Records with equal values sort by key.
+	// field is the field to sort by. Records with equal values sort in storage order.
 	Field OrderField `protobuf:"varint,1,opt,name=field,proto3,enum=api.ranger.pb.OrderField" json:"field,omitempty"`
 	// descending sorts from the greatest value to the least.
 	Descending    bool `protobuf:"varint,2,opt,name=descending,proto3" json:"descending,omitempty"`
@@ -190,7 +206,7 @@ func (x *Order) GetField() OrderField {
 	if x != nil {
 		return x.Field
 	}
-	return OrderField_ORDER_FIELD_NAME
+	return OrderField_ORDER_FIELD_UNSPECIFIED
 }
 
 func (x *Order) GetDescending() bool {
@@ -207,7 +223,7 @@ type RetrieveRequest struct {
 	Where *pb.Where `protobuf:"bytes,1,opt,name=where,proto3,oneof" json:"where,omitempty"`
 	// search_term keeps the ranges that match the term, closest match first.
 	SearchTerm string `protobuf:"bytes,2,opt,name=search_term,json=searchTerm,proto3" json:"search_term,omitempty"`
-	// order sorts the ranges. An absent order sorts them by key.
+	// order sorts the ranges. An absent order returns them in no set order.
 	Order *Order `protobuf:"bytes,3,opt,name=order,proto3,oneof" json:"order,omitempty"`
 	// after starts the ranges strictly past this position in their order.
 	After *Cursor `protobuf:"bytes,4,opt,name=after,proto3,oneof" json:"after,omitempty"`
@@ -286,7 +302,10 @@ func (x *RetrieveRequest) GetLimit() uint32 {
 type RetrieveResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// ranges are the ranges the request selects.
-	Ranges        []*pb.Range `protobuf:"bytes,1,rep,name=ranges,proto3" json:"ranges,omitempty"`
+	Ranges []*pb.Range `protobuf:"bytes,1,rep,name=ranges,proto3" json:"ranges,omitempty"`
+	// seq is the number of the last commit that the retrieve reads. The response holds
+	// each action batch with a seq at or below it.
+	Seq           uint64 `protobuf:"varint,2,opt,name=seq,proto3" json:"seq,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -328,17 +347,26 @@ func (x *RetrieveResponse) GetRanges() []*pb.Range {
 	return nil
 }
 
+func (x *RetrieveResponse) GetSeq() uint64 {
+	if x != nil {
+		return x.Seq
+	}
+	return 0
+}
+
 var File_core_pkg_api_ranger_pb_ranger_proto protoreflect.FileDescriptor
 
 const file_core_pkg_api_ranger_pb_ranger_proto_rawDesc = "" +
 	"\n" +
-	"#core/pkg/api/ranger/pb/ranger.proto\x12\rapi.ranger.pb\x1a'core/pkg/service/ranger/pb/ranger.proto\"\x80\x01\n" +
+	"#core/pkg/api/ranger/pb/ranger.proto\x12\rapi.ranger.pb\x1a'core/pkg/service/ranger/pb/ranger.proto\"\xbe\x01\n" +
 	"\x06Cursor\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01\x12-\n" +
-	"\x10time_range_start\x18\x03 \x01(\x03H\x01R\x0etimeRangeStart\x88\x01\x01B\a\n" +
+	"\x10time_range_start\x18\x03 \x01(\x03H\x01R\x0etimeRangeStart\x88\x01\x01\x12)\n" +
+	"\x0etime_range_end\x18\x04 \x01(\x03H\x02R\ftimeRangeEnd\x88\x01\x01B\a\n" +
 	"\x05_nameB\x13\n" +
-	"\x11_time_range_start\"X\n" +
+	"\x11_time_range_startB\x11\n" +
+	"\x0f_time_range_end\"X\n" +
 	"\x05Order\x12/\n" +
 	"\x05field\x18\x01 \x01(\x0e2\x19.api.ranger.pb.OrderFieldR\x05field\x12\x1e\n" +
 	"\n" +
@@ -354,13 +382,16 @@ const file_core_pkg_api_ranger_pb_ranger_proto_rawDesc = "" +
 	"\x06_whereB\b\n" +
 	"\x06_orderB\b\n" +
 	"\x06_afterB\b\n" +
-	"\x06_limit\"D\n" +
+	"\x06_limit\"V\n" +
 	"\x10RetrieveResponse\x120\n" +
-	"\x06ranges\x18\x01 \x03(\v2\x18.service.ranger.pb.RangeR\x06ranges*D\n" +
+	"\x06ranges\x18\x01 \x03(\v2\x18.service.ranger.pb.RangeR\x06ranges\x12\x10\n" +
+	"\x03seq\x18\x02 \x01(\x04R\x03seq*\x81\x01\n" +
 	"\n" +
-	"OrderField\x12\x14\n" +
-	"\x10ORDER_FIELD_NAME\x10\x00\x12 \n" +
-	"\x1cORDER_FIELD_TIME_RANGE_START\x10\x01B\xa6\x01\n" +
+	"OrderField\x12\x1b\n" +
+	"\x17ORDER_FIELD_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10ORDER_FIELD_NAME\x10\x01\x12 \n" +
+	"\x1cORDER_FIELD_TIME_RANGE_START\x10\x02\x12\x1e\n" +
+	"\x1aORDER_FIELD_TIME_RANGE_END\x10\x03B\xa6\x01\n" +
 	"\x11com.api.ranger.pbB\vRangerProtoP\x01Z.github.com/synnaxlabs/synnax/pkg/api/ranger/pb\xa2\x02\x03ARP\xaa\x02\rApi.Ranger.Pb\xca\x02\rApi\\Ranger\\Pb\xe2\x02\x19Api\\Ranger\\Pb\\GPBMetadata\xea\x02\x0fApi::Ranger::Pbb\x06proto3"
 
 var (

@@ -22,7 +22,7 @@
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/types.gen.h"
+#include "x/cpp/telem/rate.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace synnax::task {
@@ -51,12 +51,11 @@ inline Task Task::parse(x::json::Parser parser) {
     return Task{
         .key = parser.field<Key>("key", x::uuid::create()),
         .rack = parser.field<::synnax::rack::Key>("rack", ::synnax::rack::Key(0)),
-        .name = parser.field<std::string>("name"),
+        .name = parser.required_field<std::string>("name"),
         .type = parser.field<std::string>("type"),
         .config = parser.field<x::json::json::object_t>("config"),
         .config_hash = parser.field<std::string>("config_hash", ""),
         .internal = parser.field<bool>("internal", false),
-        .snapshot = parser.field<bool>("snapshot", false),
         .status = parser.field<std::optional<Status>>("status"),
     };
 }
@@ -70,7 +69,6 @@ inline x::json::json Task::to_json() const {
     j["config"] = this->config;
     j["config_hash"] = this->config_hash;
     j["internal"] = this->internal;
-    j["snapshot"] = this->snapshot;
     if (this->status.has_value()) j["status"] = this->status->to_json();
     return j;
 }
@@ -87,7 +85,6 @@ inline Where Where::parse(x::json::Parser parser) {
             "rack"
         ),
         .internal = parser.field<std::optional<::x::filter::Bool>>("internal"),
-        .snapshot = parser.field<std::optional<::x::filter::Bool>>("snapshot"),
     };
 }
 
@@ -101,7 +98,6 @@ inline x::json::json Where::to_json() const {
     if (this->type.has_value()) j["type"] = this->type->to_json();
     if (this->rack.has_value()) j["rack"] = this->rack->to_json();
     if (this->internal.has_value()) j["internal"] = this->internal->to_json();
-    if (this->snapshot.has_value()) j["snapshot"] = this->snapshot->to_json();
     return j;
 }
 
@@ -181,6 +177,10 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
         "stream_rate",
         ::x::telem::Rate(5)
     );
+    if (!parser.field_has_err("sample_rate") && result.sample_rate.hz() <= 0)
+        parser.field_err("sample_rate", "must be greater than 0");
+    if (!parser.field_has_err("stream_rate") && result.stream_rate.hz() < 0)
+        parser.field_err("stream_rate", "must be greater than or equal to 0");
     return result;
 }
 
@@ -213,6 +213,8 @@ inline ScanConfig ScanConfig::parse(x::json::Parser parser) {
     static_cast<KeyedConfig &>(result) = KeyedConfig::parse(parser);
     result.rate = parser.field<::x::telem::Rate>("rate", ::x::telem::Rate(0.200000));
     result.disabled = parser.field<bool>("disabled", false);
+    if (!parser.field_has_err("rate") && result.rate.hz() <= 0)
+        parser.field_err("rate", "must be greater than 0");
     return result;
 }
 
@@ -278,12 +280,14 @@ inline x::json::json RetrieveRequest::to_json() const {
 inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
     return RetrieveResponse{
         .tasks = parser.field<std::vector<Task>>("tasks", std::vector<Task>{}),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
 inline x::json::json RetrieveResponse::to_json() const {
     x::json::json j = x::json::json::object();
     j["tasks"] = x::json::to_array(this->tasks);
+    j["seq"] = this->seq;
     return j;
 }
 

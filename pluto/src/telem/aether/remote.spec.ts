@@ -30,20 +30,7 @@ import {
 } from "@synnaxlabs/x";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
-import { createFactory, type CreateOptions } from "@/telem/aether/factory";
-import {
-  ChannelData,
-  type ChannelDataProps,
-  type Client,
-  DISCONNECTED_STATUS,
-  streamChannelStringValue,
-  streamChannelValue,
-} from "@/telem/aether/remote";
-import {
-  type NumberSource,
-  type StringSource,
-  type ValueProps,
-} from "@/telem/aether/telem";
+import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { line } from "@/vis/line/aether";
 
@@ -84,7 +71,7 @@ describe("remote", () => {
   const connect = (
     core: SyntheticCore,
     props: Partial<framer.FeedProps> = {},
-  ): Client => {
+  ): telem.Client => {
     const client = telemTest.createClient(core, { ...OPTIONS, ...props });
     closers.push(async () => await client.feed.close());
     return client;
@@ -92,19 +79,24 @@ describe("remote", () => {
 
   describe("channel values", () => {
     const createNumber = (
-      client: Client | null,
+      client: telem.Client | null,
       ch: channel.Key,
-      options?: CreateOptions,
-    ): NumberSource => {
-      const spec = streamChannelValue({ channel: ch });
-      const source = createFactory(client).create(spec, options) as NumberSource;
+      options?: telem.CreateOptions,
+    ): telem.NumberSource => {
+      const spec = telem.streamChannelValue({ channel: ch });
+      const source = telem
+        .createFactory(client)
+        .create(spec, options) as telem.NumberSource;
       closers.push(() => source.cleanup?.());
       return source;
     };
 
-    const createString = (client: Client | null, ch: channel.Key): StringSource => {
-      const spec = streamChannelStringValue({ channel: ch });
-      const source = createFactory(client).create(spec) as StringSource;
+    const createString = (
+      client: telem.Client | null,
+      ch: channel.Key,
+    ): telem.StringSource => {
+      const spec = telem.streamChannelStringValue({ channel: ch });
+      const source = telem.createFactory(client).create(spec) as telem.StringSource;
       closers.push(() => source.cleanup?.());
       return source;
     };
@@ -169,7 +161,7 @@ describe("remote", () => {
       await expect.poll(counts, POLL).toEqual([2, 2]);
     });
 
-    it("should notify a rewrite of the newest sample at its time and count", async () => {
+    it("should notify a rewrite of the newest sample at its end and count", async () => {
       const core = createCore();
       const { key } = core.data[0];
       let reads = 0;
@@ -184,14 +176,14 @@ describe("remote", () => {
       source.onChange(handler);
       source.value();
       await expect.poll(() => handler.mock.calls.length, POLL).toBe(1);
-      const { time, appended } = source.value();
+      const { end, appended } = source.value();
       await expect.poll(() => core.streams(core.historyChange.key), POLL).toBe(true);
       core.rewrite(key, new TimeRange(START, core.now()), 10);
       await expect.poll(() => reads, POLL).toBe(2);
       const rewritten = newest(core, key).at(-1);
       await expect.poll(() => source.value().data, POLL).toBe(rewritten);
       expect(handler).toHaveBeenCalledTimes(2);
-      expect(source.value().time).toEqual(time);
+      expect(source.value().end).toEqual(end);
       expect(source.value().appended).toBe(appended);
     });
 
@@ -213,10 +205,10 @@ describe("remote", () => {
       deleted = true;
       core.rewrite(key, new TimeRange(START, core.now()), 0);
       await expect.poll(() => handler.mock.calls.length, POLL).toBe(2);
-      const { data, status, time } = source.value();
+      const { data, status, end } = source.value();
       expect(data).toBeNaN();
       expect(status.variant).toBe("success");
-      expect(time).toBeUndefined();
+      expect(end).toBeUndefined();
     });
 
     it("should count each streamed sample as appended", async () => {
@@ -230,15 +222,15 @@ describe("remote", () => {
       await expect.poll(() => source.value().appended, POLL).toBe(appended + 1);
     });
 
-    it("should report the end of the newest sample as its time", async () => {
+    it("should report the end of the newest sample", async () => {
       const core = createCore();
       const { key } = core.data[0];
       const source = createNumber(connect(core), key);
       await expect.poll(() => source.value().status.variant, POLL).toBe("success");
-      expect(source.value().time).toEqual(newest(core, key).timeRange.end);
+      expect(source.value().end).toEqual(newest(core, key).timeRange.end);
       core.advance(RATE.period);
       const { end } = newest(core, key).timeRange;
-      await expect.poll(() => source.value().time, POLL).toEqual(end);
+      await expect.poll(() => source.value().end, POLL).toEqual(end);
     });
 
     it("should convert a sample once however often it is read", async () => {
@@ -318,19 +310,41 @@ describe("remote", () => {
       expect(source.value().status.variant).toBe("error");
     });
 
-    it("should post an error when the channel cannot be retrieved", async () => {
+    it("should report a deleted channel and post nothing", async () => {
       const statuses: cstatus.Crude[] = [];
-      const source = createNumber(connect(createCore()), 999, {
+      const client = connect(createCore());
+      const retrieve = vi.spyOn(client.channels, "retrieve");
+      const source = createNumber(client, 999, {
         onStatusChange: (s) => statuses.push(s),
       });
+      const notified = vi.fn();
+      source.onChange(notified);
       source.value();
-      await expect.poll(() => statuses.length, POLL).toBe(1);
-      expect(statuses[0]).toMatchObject({
-        variant: "error",
-        message: "Failed to stream channel value",
-        description: "channel 999 not found",
+      await expect.poll(() => source.value().status, POLL).toBe(telem.DELETED_STATUS);
+      expect(notified).toHaveBeenCalled();
+      expect(Number.isNaN(source.value().data)).toBe(true);
+      expect(statuses).toEqual([]);
+      // A deleted channel never comes back, so the source does not retrieve it again.
+      source.value();
+      expect(retrieve).toHaveBeenCalledTimes(1);
+    });
+
+    it("should report a channel deleted while it streams as deleted", async () => {
+      const core = createCore();
+      const { key } = core.data[0];
+      const statuses: cstatus.Crude[] = [];
+      const source = createNumber(connect(core), key, {
+        onStatusChange: (s) => statuses.push(s),
       });
-      expect(source.value().status).toBe(statuses[0]);
+      core.advance(RATE.period);
+      await expect.poll(() => source.value().data, POLL).toBe(newest(core, key).at(-1));
+      const notified = vi.fn();
+      source.onChange(notified);
+      core.delete(key);
+      expect(notified).toHaveBeenCalled();
+      expect(source.value().status).toBe(telem.DELETED_STATUS);
+      expect(Number.isNaN(source.value().data)).toBe(true);
+      expect(statuses).toEqual([]);
     });
 
     it("should post the error of a channel the Core denies", async () => {
@@ -354,22 +368,24 @@ describe("remote", () => {
 
   describe("ChannelData", () => {
     const create = (
-      client: Client | null,
-      props: Partial<ChannelDataProps>,
-      options?: CreateOptions,
-    ): ChannelData => {
-      const source = new ChannelData(
+      client: telem.Client | null,
+      props: Partial<telem.ChannelDataProps>,
+      options?: telem.CreateOptions,
+    ): telem.ChannelData => {
+      const source = new telem.ChannelData(
         client,
         { channel: 0, window: staticWindow(HOME), ...props },
         options,
-        undefined,
         BREAKER,
       );
       closers.push(() => source.cleanup());
       return source;
     };
 
-    const settle = async (source: ChannelData, props?: ValueProps): Promise<void> =>
+    const settle = async (
+      source: telem.ChannelData,
+      props?: telem.ValueProps,
+    ): Promise<void> =>
       await expect.poll(() => source.value(props).status.variant, POLL).toBe("success");
 
     // Counts the reductions of every read the Core serves.
@@ -384,7 +400,7 @@ describe("remote", () => {
       return { client, reductions };
     };
 
-    const view = (start: TimeSpan, end: TimeSpan, points = 1000): ValueProps => ({
+    const view = (start: TimeSpan, end: TimeSpan, points = 1000): telem.ValueProps => ({
       bounds: { lower: ns(START.add(start)), upper: ns(START.add(end)) },
       points,
     });
@@ -405,9 +421,10 @@ describe("remote", () => {
       await settle(y);
       const [, series] = y.value().data;
       expect(series.series.every((s) => s.alignmentMultiple > 1n)).toBe(true);
-      // Each min_max group holds two samples.
-      expect(series.length / 2).toBeGreaterThan(900);
-      expect(series.length / 2).toBeLessThan(1100);
+      // A tile's point limit rounds up to a power of two, so the line draws 1 to 2
+      // times its 1000 points.
+      expect(series.length).toBeGreaterThan(1000);
+      expect(series.length).toBeLessThan(2000);
       expect(series.series[0].timeRange.start).toEqual(START);
       expect(
         series.series.at(-1)?.timeRange.end.afterEq(HOME.end.sub(RATE.period)),
@@ -688,6 +705,23 @@ describe("remote", () => {
       await expect.poll(last, POLL).toBe(newest(core, key).at(-1));
     });
 
+    it("should read the value bounds of a static window across its view", async () => {
+      const core = createCore();
+      const client = connect(core);
+      const subscribe = vi.spyOn(client.feed, "subscribe");
+      const y = create(client, { channel: core.data[0].key, aggregation: "average" });
+      await settle(y);
+      const lower = ns(START);
+      const upper = ns(HOME.end) + ns(new TimeStamp(TimeSpan.minutes(1)));
+      y.value({ extremesKept: true, bounds: { lower, upper } });
+      const kept = subscribe.mock.calls
+        .map(([request]) => request.limit)
+        .filter((limit) => limit.variant === "points" && limit.extremesKept === true);
+      expect(kept).toEqual([
+        expect.objectContaining({ view: new TimeRange(BigInt(lower), BigInt(upper)) }),
+      ]);
+    });
+
     it("should bound a static index by its home view", async () => {
       const core = createCore();
       const x = create(connect(core), {
@@ -696,6 +730,193 @@ describe("remote", () => {
       });
       await settle(x);
       expect(x.value().data[0]).toEqual(HOME.numericBounds);
+      expect(x.value().edge).toBeUndefined();
+    });
+
+    describe("static window that streams", () => {
+      // A running range: it started a minute after the Core's first sample, and has no
+      // end.
+      const FROM = START.add(TimeSpan.minutes(1));
+      const OPEN = staticWindow(new TimeRange(FROM, TimeStamp.MAX));
+
+      it("should end its bounds at the newest sample and keep its start", async () => {
+        const core = createCore({ end: START.add(TimeSpan.minutes(5)) });
+        const { key } = core.data[0];
+        const x = create(connect(core), {
+          channel: key,
+          useIndexOfChannel: true,
+          window: OPEN,
+        });
+        await settle(x);
+        expect(x.value().data[0]).toEqual({
+          lower: ns(FROM),
+          upper: ns(newest(core, key).timeRange.end),
+        });
+        expect(x.value().edge).toBe("growing");
+      });
+
+      it("should grow its bounds as samples arrive", async () => {
+        const core = createCore();
+        const { key } = core.data[0];
+        const x = create(connect(core), {
+          channel: key,
+          useIndexOfChannel: true,
+          window: OPEN,
+        });
+        await settle(x);
+        core.advance(TimeSpan.seconds(1));
+        const upper = ns(newest(core, key).timeRange.end);
+        await expect.poll(() => x.value().data[0].upper, POLL).toBe(upper);
+        expect(x.value().data[0].lower).toBe(ns(FROM));
+      });
+
+      it("should read its value bounds across the view it is passed", async () => {
+        const core = createCore();
+        const client = connect(core);
+        const subscribe = vi.spyOn(client.feed, "subscribe");
+        const { key } = core.data[0];
+        const y = create(client, {
+          channel: key,
+          window: OPEN,
+          aggregation: "average",
+        });
+        await settle(y);
+        const upper = ns(newest(core, key).timeRange.end);
+        const lower = upper - ns(new TimeStamp(TimeSpan.seconds(30)));
+        y.value({ extremesKept: true, bounds: { lower, upper } });
+        const kept = subscribe.mock.calls
+          .map(([request]) => request.limit)
+          .filter((limit) => limit.variant === "points" && limit.extremesKept === true);
+        expect(kept).toEqual([
+          expect.objectContaining({
+            view: new TimeRange(BigInt(lower), BigInt(upper)),
+          }),
+        ]);
+      });
+
+      it("should draw only the tiles inside the span it is passed", async () => {
+        const core = createCore();
+        const client = connect(core);
+        const subscribe = vi.spyOn(client.feed, "subscribe");
+        const y = create(client, { channel: core.data[0].key, window: OPEN });
+        const lower = ns(FROM);
+        const upper = lower + ns(new TimeStamp(TimeSpan.minutes(1)));
+        await expect
+          .poll(() => {
+            y.value({
+              bounds: { lower, upper },
+              points: 100,
+              span: { lower, upper: Infinity },
+            });
+            return subscribe.mock.calls.length;
+          }, POLL)
+          .toBeGreaterThan(0);
+        expect(subscribe.mock.calls[0][0].limit).toEqual(
+          expect.objectContaining({
+            bound: new TimeRange(BigInt(lower), TimeStamp.MAX),
+          }),
+        );
+      });
+
+      it("should have no bounds for a range that has not started", async () => {
+        const core = createCore();
+        const x = create(connect(core), {
+          channel: core.data[0].key,
+          useIndexOfChannel: true,
+          window: staticWindow(new TimeRange(TimeStamp.MAX, TimeStamp.MAX)),
+        });
+        await settle(x);
+        expect(x.value().data[0]).toEqual(bounds.INVALID);
+      });
+
+      it("should end its bounds at the newest sample before a planned end", async () => {
+        const core = createCore();
+        const { key } = core.data[0];
+        const end = NOW.add(TimeSpan.hours(1));
+        const x = create(connect(core), {
+          channel: key,
+          useIndexOfChannel: true,
+          window: staticWindow(new TimeRange(FROM, end)),
+        });
+        await settle(x);
+        expect(x.value().data[0]).toEqual({
+          lower: ns(FROM),
+          upper: ns(newest(core, key).timeRange.end),
+        });
+      });
+    });
+
+    describe("update", () => {
+      const SHORT = new TimeRange(START, START.add(TimeSpan.minutes(5)));
+
+      it("should keep its samples while those of a new window load", async () => {
+        const core = createCore();
+        const props = { channel: core.data[0].key, useIndexOfChannel: true };
+        const x = create(connect(core), props);
+        await settle(x);
+        expect(x.update({ ...props, window: staticWindow(SHORT) })).toBe(true);
+        const { data } = x.value();
+        expect(data[0]).toEqual(SHORT.numericBounds);
+        expect(data[1].length).toBeGreaterThan(0);
+      });
+
+      it("should draw the samples of its new window", async () => {
+        const core = createCore();
+        const props = { channel: core.data[0].key, useIndexOfChannel: true };
+        const x = create(connect(core), props);
+        await settle(x);
+        x.update({ ...props, window: staticWindow(SHORT) });
+        await expect
+          .poll(() => x.value({ points: 100 }).data[1].bounds.upper, POLL)
+          .toBeLessThanOrEqual(ns(SHORT.end));
+      });
+
+      it("should keep its samples when a live window stops", async () => {
+        const core = createCore();
+        const props = { channel: core.data[0].key, useIndexOfChannel: true };
+        const x = create(connect(core), {
+          ...props,
+          window: dynamicWindow(TimeSpan.minutes(1)),
+        });
+        await settle(x);
+        expect(x.value().edge).toBe("rolling");
+        const stopped = new TimeRange(core.now().sub(TimeSpan.minutes(1)), core.now());
+        expect(x.update({ ...props, window: staticWindow(stopped) })).toBe(true);
+        // The window still streams until its end passes the commit point.
+        const { data, edge } = x.value();
+        expect(edge).toBe("growing");
+        expect(data[0]).toEqual({
+          lower: ns(stopped.start),
+          upper: ns(newest(core, props.channel).timeRange.end),
+        });
+        expect(data[1].length).toBeGreaterThan(0);
+      });
+
+      it("should keep its samples while those of a new aggregation load", async () => {
+        const core = createCore();
+        const props = {
+          channel: core.data[0].key,
+          window: staticWindow(HOME),
+          aggregation: "average" as const,
+        };
+        const y = create(connect(core), props);
+        await settle(y);
+        // The Core's min_max groups span each value plus and minus one.
+        expect(y.value().data[0].upper).toBeCloseTo(1, 1);
+        expect(y.update({ ...props, aggregation: "min_max" })).toBe(true);
+        const { data, aggregation } = y.value();
+        expect(aggregation).toBe("min_max");
+        expect(data[1].length).toBeGreaterThan(0);
+        await expect.poll(() => y.value().data[0].upper, POLL).toBeGreaterThan(1.5);
+      });
+
+      it("should not take props that draw another channel", () => {
+        const core = createCore();
+        const x = create(connect(core), { channel: core.data[0].key });
+        expect(x.update({ channel: core.index.key, window: staticWindow(HOME) })).toBe(
+          false,
+        );
+      });
     });
 
     it("should bound a live index by the span before its newest sample", async () => {
@@ -716,6 +937,56 @@ describe("remote", () => {
       core.advance(TimeSpan.seconds(1));
       const next = ns(newest(core, key).timeRange.end);
       await expect.poll(() => x.value().data[0].upper, POLL).toBe(next);
+    });
+
+    describe("live line whose samples stopped", () => {
+      const END = START.add(TimeSpan.minutes(5));
+      const SPAN = TimeSpan.seconds(10);
+
+      const createLine = (
+        core: SyntheticCore,
+      ): [telem.ChannelData, telem.ChannelData] => {
+        const client = connect(core);
+        const props = { channel: core.data[0].key, window: dynamicWindow(SPAN) };
+        return [
+          create(client, { ...props, useIndexOfChannel: true }),
+          create(client, props),
+        ];
+      };
+
+      it("should end its bounds at the newest stored sample as the clock moves", async () => {
+        const core = createCore({ end: END });
+        const [x] = createLine(core);
+        await settle(x);
+        const upper = ns(newest(core, core.data[0].key).timeRange.end);
+        const expected = { lower: upper - ns(new TimeStamp(SPAN)), upper };
+        expect(x.value().data[0]).toEqual(expected);
+        expect(x.value().edge).toBe("rolling");
+        core.advance(TimeSpan.minutes(1));
+        await sleep.sleep(TimeSpan.milliseconds(50));
+        expect(x.value().data[0]).toEqual(expected);
+      });
+
+      it("should have no bounds when its channel stores no samples", async () => {
+        const [x] = createLine(createCore({ end: START }));
+        await settle(x);
+        expect(x.value().data[0]).toEqual(bounds.INVALID);
+      });
+
+      it("should read its value bounds across the view it is passed", async () => {
+        const core = createCore({ end: END });
+        const [x, y] = createLine(core);
+        await settle(x);
+        await settle(y);
+        expect(y.value().edge).toBeUndefined();
+        const { upper } = x.value().data[0];
+        const shown: telem.ValueProps = {
+          extremesKept: true,
+          bounds: { lower: upper - ns(new TimeStamp(SPAN)), upper },
+        };
+        await expect.poll(() => y.value(shown).data[1].length, POLL).toBeGreaterThan(0);
+        expect(bounds.isFinite(y.value(shown).data[0])).toBe(true);
+      });
     });
 
     it("should release its series and stop notifying on cleanup", async () => {
@@ -746,9 +1017,9 @@ describe("remote", () => {
 
     // Returns the client with its channel retrievals run through retrieve.
     const withRetrieve = (
-      client: Client,
-      retrieve: Client["channels"]["retrieve"],
-    ): Client => ({ ...client, channels: { retrieve } });
+      client: telem.Client,
+      retrieve: telem.Client["channels"]["retrieve"],
+    ): telem.Client => ({ ...client, channels: { ...client.channels, retrieve } });
 
     it("should retry a channel retrieval that fails to connect", async () => {
       const core = createCore();
@@ -776,8 +1047,7 @@ describe("remote", () => {
     it("should drop a channel retrieval that lands after cleanup", async () => {
       const core = createCore();
       const client = connect(core);
-      let release: () => void = () => {};
-      const released = new Promise<void>((resolve) => (release = resolve));
+      const { promise: released, resolve: release } = Promise.withResolvers<void>();
       let [started, landed] = [false, false];
       const gated = withRetrieve(client, async (ch) => {
         started = true;
@@ -797,19 +1067,19 @@ describe("remote", () => {
       expect(handler).not.toHaveBeenCalled();
     });
 
-    it("should post an error and park when the channel is not found", async () => {
+    it("should report a deleted channel, post nothing, and park", async () => {
       const statuses: cstatus.Crude[] = [];
+      const client = connect(createCore());
+      const retrieve = vi.spyOn(client.channels, "retrieve");
       const y = create(
-        connect(createCore()),
+        client,
         { channel: 999 },
         { onStatusChange: (s) => statuses.push(s) },
       );
-      await expect.poll(() => y.value().status.variant, POLL).toBe("error");
-      expect(y.value().status).toMatchObject({
-        message: "Failed to read channel data",
-        description: "channel 999 not found",
-      });
-      expect(statuses).toHaveLength(1);
+      await expect.poll(() => y.value().status, POLL).toBe(telem.DELETED_STATUS);
+      expect(statuses).toEqual([]);
+      y.value();
+      expect(retrieve).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -819,7 +1089,7 @@ describe("remote", () => {
     const LIVE_START = TimeStamp.seconds(100);
     const PERIOD = TimeSpan.milliseconds(100);
 
-    const createLive = (): { core: SyntheticCore; client: Client } => {
+    const createLive = (): { core: SyntheticCore; client: telem.Client } => {
       const core = new SyntheticCore({
         rate: 10,
         start: LIVE_START,
@@ -832,7 +1102,7 @@ describe("remote", () => {
     // number of its samples.
     const stream = async (
       core: SyntheticCore,
-      client: Client,
+      client: telem.Client,
       key: channel.Key,
       count: number,
     ): Promise<void> => {
@@ -853,18 +1123,17 @@ describe("remote", () => {
     // with the index as the line's X channel or with no X channel.
     const createLine = (
       core: SyntheticCore,
-      client: Client,
+      client: telem.Client,
       span: TimeSpan,
       indexAsX: boolean,
-    ): [ChannelData, ChannelData] => {
+    ): [telem.ChannelData, telem.ChannelData] => {
       const yChannel = core.data[0].key;
       const xChannel = indexAsX ? core.index.key : 0;
-      const create = (props: Partial<ChannelDataProps>): ChannelData => {
-        const source = new ChannelData(
+      const create = (props: Partial<telem.ChannelDataProps>): telem.ChannelData => {
+        const source = new telem.ChannelData(
           client,
           { channel: yChannel, window: dynamicWindow(span), xChannel, ...props },
           undefined,
-          core.now,
           BREAKER,
         );
         closers.push(() => source.cleanup());
@@ -881,7 +1150,11 @@ describe("remote", () => {
       Array.from({ length: to - from }, (_, i) => from + i);
 
     // Returns the index of every sample a line of x and y draws, in order.
-    const drawn = (x: ChannelData, y: ChannelData, shown?: ValueProps): number[] =>
+    const drawn = (
+      x: telem.ChannelData,
+      y: telem.ChannelData,
+      shown?: telem.ValueProps,
+    ): number[] =>
       line
         .buildDrawOperations(
           x.value(shown).data[1],
@@ -946,7 +1219,7 @@ describe("remote", () => {
         await expect
           .poll(() => drawn(x, y), POLL)
           .toEqual(expect.arrayContaining(samples(from, to)));
-        const paused: ValueProps = {
+        const paused: telem.ValueProps = {
           bounds: { lower: ns(end.sub(span)), upper: ns(end) },
           points: 2000,
         };
@@ -965,24 +1238,26 @@ describe("remote", () => {
 
   describe("disconnected", () => {
     it("should still create remote sources from a null-client factory", () => {
-      const factory = createFactory(null);
-      expect(factory.create(streamChannelValue({ channel: 1 }))).not.toBeNull();
+      const factory = telem.createFactory(null);
+      expect(factory.create(telem.streamChannelValue({ channel: 1 }))).not.toBeNull();
     });
 
     it("should report a disconnected status once instead of throwing", () => {
       const statuses: cstatus.Crude[] = [];
-      const source = createFactory(null).create(streamChannelValue({ channel: 1 }), {
-        onStatusChange: (s) => statuses.push(s),
-      }) as NumberSource;
+      const source = telem
+        .createFactory(null)
+        .create(telem.streamChannelValue({ channel: 1 }), {
+          onStatusChange: (s) => statuses.push(s),
+        }) as telem.NumberSource;
       expect(source.value().data).toBeNaN();
       // A repeated read must not report again: the source is rebuilt on reconnect.
       expect(source.value().data).toBeNaN();
-      expect(statuses).toEqual([DISCONNECTED_STATUS]);
+      expect(statuses).toEqual([telem.DISCONNECTED_STATUS]);
     });
 
     it("should return empty, loaded data from a disconnected line source", () => {
       const statuses: cstatus.Crude[] = [];
-      const source = new ChannelData(
+      const source = new telem.ChannelData(
         null,
         { channel: 1, window: staticWindow(HOME) },
         { onStatusChange: (s) => statuses.push(s) },
@@ -991,7 +1266,7 @@ describe("remote", () => {
       expect(data[0]).toStrictEqual(bounds.INVALID);
       expect(data[1]).toHaveLength(0);
       expect(status.variant).not.toBe("loading");
-      expect(statuses).toEqual([DISCONNECTED_STATUS]);
+      expect(statuses).toEqual([telem.DISCONNECTED_STATUS]);
     });
   });
 });

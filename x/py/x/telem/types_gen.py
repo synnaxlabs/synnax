@@ -11,11 +11,163 @@
 
 from __future__ import annotations
 
+from enum import IntEnum
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-from x.telem.telem import TimeRange, TimeSpan
+from x.telem.time_range import TimeRange
+from x.telem.time_span import TimeSpan
+
+
+class DataTypeCode(IntEnum):
+    unknown = 0
+    uint8 = 1
+    uint16 = 2
+    uint32 = 3
+    uint64 = 4
+    int8 = 5
+    int16 = 6
+    int32 = 7
+    int64 = 8
+    float32 = 9
+    float64 = 10
+    timestamp = 11
+    uuid = 12
+    string = 13
+    bytes = 14
+    json = 15
+    boolean = 16
+
+
+DATA_TYPE_NAME_FLOAT64: Literal["float64"] = "float64"
+
+DATA_TYPE_NAME_FLOAT32: Literal["float32"] = "float32"
+
+DATA_TYPE_NAME_INT64: Literal["int64"] = "int64"
+
+DATA_TYPE_NAME_INT32: Literal["int32"] = "int32"
+
+DATA_TYPE_NAME_INT16: Literal["int16"] = "int16"
+
+DATA_TYPE_NAME_INT8: Literal["int8"] = "int8"
+
+DATA_TYPE_NAME_UINT64: Literal["uint64"] = "uint64"
+
+DATA_TYPE_NAME_UINT32: Literal["uint32"] = "uint32"
+
+DATA_TYPE_NAME_UINT16: Literal["uint16"] = "uint16"
+
+DATA_TYPE_NAME_UINT8: Literal["uint8"] = "uint8"
+
+DATA_TYPE_NAME_TIMESTAMP: Literal["timestamp"] = "timestamp"
+
+DATA_TYPE_NAME_UUID: Literal["uuid"] = "uuid"
+
+DATA_TYPE_NAME_BOOLEAN: Literal["boolean"] = "boolean"
+
+DATA_TYPE_NAME_STRING: Literal["string"] = "string"
+
+DATA_TYPE_NAME_JSON: Literal["json"] = "json"
+
+DATA_TYPE_NAME_BYTES: Literal["bytes"] = "bytes"
+
+
+DataTypeName = Literal[
+    "float64",
+    "float32",
+    "int64",
+    "int32",
+    "int16",
+    "int8",
+    "uint64",
+    "uint32",
+    "uint16",
+    "uint8",
+    "timestamp",
+    "uuid",
+    "boolean",
+    "string",
+    "json",
+    "bytes",
+]
+
+FIXED_WIDTH_DATA_TYPE_FLOAT64: Literal["float64"] = "float64"
+
+FIXED_WIDTH_DATA_TYPE_FLOAT32: Literal["float32"] = "float32"
+
+FIXED_WIDTH_DATA_TYPE_INT64: Literal["int64"] = "int64"
+
+FIXED_WIDTH_DATA_TYPE_INT32: Literal["int32"] = "int32"
+
+FIXED_WIDTH_DATA_TYPE_INT16: Literal["int16"] = "int16"
+
+FIXED_WIDTH_DATA_TYPE_INT8: Literal["int8"] = "int8"
+
+FIXED_WIDTH_DATA_TYPE_UINT64: Literal["uint64"] = "uint64"
+
+FIXED_WIDTH_DATA_TYPE_UINT32: Literal["uint32"] = "uint32"
+
+FIXED_WIDTH_DATA_TYPE_UINT16: Literal["uint16"] = "uint16"
+
+FIXED_WIDTH_DATA_TYPE_UINT8: Literal["uint8"] = "uint8"
+
+FIXED_WIDTH_DATA_TYPE_TIMESTAMP: Literal["timestamp"] = "timestamp"
+
+FIXED_WIDTH_DATA_TYPE_UUID: Literal["uuid"] = "uuid"
+
+FIXED_WIDTH_DATA_TYPE_BOOLEAN: Literal["boolean"] = "boolean"
+
+
+FixedWidthDataType = Literal[
+    "float64",
+    "float32",
+    "int64",
+    "int32",
+    "int16",
+    "int8",
+    "uint64",
+    "uint32",
+    "uint16",
+    "uint8",
+    "timestamp",
+    "uuid",
+    "boolean",
+]
+
+NUMERIC_DATA_TYPE_FLOAT64: Literal["float64"] = "float64"
+
+NUMERIC_DATA_TYPE_FLOAT32: Literal["float32"] = "float32"
+
+NUMERIC_DATA_TYPE_INT64: Literal["int64"] = "int64"
+
+NUMERIC_DATA_TYPE_INT32: Literal["int32"] = "int32"
+
+NUMERIC_DATA_TYPE_INT16: Literal["int16"] = "int16"
+
+NUMERIC_DATA_TYPE_INT8: Literal["int8"] = "int8"
+
+NUMERIC_DATA_TYPE_UINT64: Literal["uint64"] = "uint64"
+
+NUMERIC_DATA_TYPE_UINT32: Literal["uint32"] = "uint32"
+
+NUMERIC_DATA_TYPE_UINT16: Literal["uint16"] = "uint16"
+
+NUMERIC_DATA_TYPE_UINT8: Literal["uint8"] = "uint8"
+
+
+NumericDataType = Literal[
+    "float64",
+    "float32",
+    "int64",
+    "int32",
+    "int16",
+    "int8",
+    "uint64",
+    "uint32",
+    "uint16",
+    "uint8",
+]
 
 AGGREGATION_MIN_MAX: Literal["min_max"] = "min_max"
 
@@ -69,7 +221,7 @@ class StaticWindow(BaseModel):
     time_range: TimeRange
 
 
-# Is a window of time: a rolling span that ends now, or a fixed range.
+# Is a window of time: a rolling span or a fixed range.
 Window = Annotated[
     DynamicWindow | StaticWindow,
     Field(discriminator="variant"),

@@ -16,8 +16,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-from synnax import channel as channel_, device as device_, http, task
-from x import telem
+from synnax import device as device_, icd as icd_, task
 
 START_OFFSET_LATEST: Literal["latest"] = "latest"
 
@@ -27,13 +26,6 @@ START_OFFSET_NONE: Literal["none"] = "none"
 
 
 StartOffset = Literal["latest", "earliest", "none"]
-
-RECORD_KEY_NONE: Literal["none"] = "none"
-
-RECORD_KEY_CHANNEL_NAME: Literal["channel_name"] = "channel_name"
-
-
-RecordKey = Literal["none", "channel_name"]
 
 
 class Credentials(BaseModel):
@@ -56,80 +48,55 @@ class ScanConfig(task.ScanConfig):
         return hash(self.key)
 
 
-class ReadField(BaseModel):
-    """Is a single value extracted from a record's JSON value.
+class ReadRecord(BaseModel):
+    """Reads the records with one Kafka key as the messages of an ICD.
 
     Attributes:
-        key: Uniquely identifies the field within the task.
-        disabled: Is true when the field is excluded from the task.
-        name: Is the name given to the channel when the task creates it.
-        channel: Is the Synnax channel the extracted value is written to.
-        pointer: Is the JSON Pointer to the value within the record value.
-        data_type: Is the data type of the extracted value.
-        time_format: Is the encoding of the JSON value when the target channel holds
-            timestamps. Required for timestamp channels.
-        enum_values: Maps string labels in the record to numeric or boolean channel
-            values.
+        key: Uniquely identifies the record within the task.
+        disabled: Is true when the record is excluded from the task.
+        record_key: Is the Kafka key of the records read here. Empty reads every record
+            of the topic that no other record of the topic claims, keyless ones
+            included.
+        icd: Is the key of the ICD that holds the messages of the records.
+        messages: Are the messages the records carry. Each record value is read as the
+            message whose match rule it meets.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
     disabled: bool = False
-    name: str = ""
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    pointer: str = ""
-    data_type: telem.DataType = telem.DataType("float64")
-    time_format: http.TimeFormat | None = None
-    enum_values: list[http.EnumEntry] = Field(default_factory=list)
+    record_key: str = ""
+    icd: icd_.Key
+    messages: list[icd_.ReadMessage] = Field(default_factory=list)
 
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
 
 
-class WriteChannel(BaseModel):
-    """Is a channel whose samples a write task produces as records.
+class WriteTarget(BaseModel):
+    """Produces the JSON, text, or binary payloads of one ICD message as records of a
+    topic.
 
     Attributes:
-        key: Uniquely identifies the channel within the task.
-        disabled: Is true when the channel is excluded from the task.
-        channel: Is the Synnax channel whose samples are produced.
-        json_type: Is the JSON type the sample value is serialized as.
-        time_format: Is the output encoding when the channel holds timestamps. Required
-            for timestamp channels.
-        enum_values: Maps numeric or boolean channel values to string labels. Only valid
-            when json_type is 'string'.
+        key: Uniquely identifies the target within the task.
+        disabled: Is true when the target is excluded from the task.
+        topic: Is the topic to produce to.
+        record_key: Is the key of each record. Empty sends records with no key.
+        icd: Is the key of the ICD that holds the message.
+        message: Is the message the target produces. A command on any bound channel
+            produces one record.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
     disabled: bool = False
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    json_type: http.JSONType = "number"
-    time_format: http.TimeFormat | None = None
-    enum_values: list[http.EnumEntry] = Field(default_factory=list)
+    topic: str = ""
+    record_key: str = ""
+    icd: icd_.Key
+    message: icd_.WriteMessage
 
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
-
-
-class Record(BaseModel):
-    """Is the shape of every record a write task produces.
-
-    Attributes:
-        value_pointer: Is the JSON Pointer where the sample value is placed.
-        channel_pointer: Is the JSON Pointer where the channel name is placed. Absent
-            omits the name.
-        timestamp_pointer: Is the JSON Pointer where the sample timestamp is placed.
-            Absent omits the timestamp.
-        time_format: Is the encoding of the sample timestamp.
-        fields: Contains additional static or generated record fields.
-    """
-
-    value_pointer: str = "/value"
-    channel_pointer: str | None = None
-    timestamp_pointer: str | None = None
-    time_format: http.TimeFormat = "unix_ns"
-    fields: list[http.WriteField] = Field(default_factory=list)
 
 
 class NoneSASL(BaseModel):
@@ -163,22 +130,18 @@ SASL = Annotated[
 ]
 
 
-class ReadRecord(BaseModel):
-    """Is a set of fields read from the records with one Kafka key.
+class ReadTopic(BaseModel):
+    """Reads the records of one topic.
 
     Attributes:
-        key: Uniquely identifies the record within the task.
-        record_key: Is the Kafka key of the records read here. Empty reads every record
-            that no other record of the task claims, keyless ones included.
-        index: Is the key of the field whose channel indexes the others. Empty when the
-            task stamps samples on arrival.
-        fields: Contains the values to extract from the record.
+        key: Uniquely identifies the topic within the task.
+        name: Is the name of the topic.
+        records: Contains the records the task reads from the topic, one per record key.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
-    record_key: str = ""
-    index: str = ""
-    fields: list[ReadField] = Field(default_factory=list)
+    name: str = ""
+    records: list[ReadRecord] = Field(default_factory=list)
 
     @_override
     def __hash__(self) -> int:
@@ -186,22 +149,16 @@ class ReadRecord(BaseModel):
 
 
 class WriteConfig(task.StartConfig):
-    """Configures a Kafka write task, which produces one record per sample of each
-    channel to a topic.
+    """Configures a Kafka write task that produces the ICD message of each target to its
+    topic.
 
     Attributes:
         device: Is the key of the Kafka cluster device to produce to.
-        topic: Is the topic the task produces to.
-        record_key: Is the source of the key placed on every record.
-        record: Is the shape of every record.
-        channels: Contains the channels whose samples are produced.
+        targets: Contains the topics and ICD messages to produce.
     """
 
     device: device_.Key = ""
-    topic: str = ""
-    record_key: RecordKey = "channel_name"
-    record: Record = Field(default_factory=lambda: Record())
-    channels: list[WriteChannel] = Field(default_factory=list)
+    targets: list[WriteTarget] = Field(default_factory=list)
 
     @_override
     def __hash__(self) -> int:
@@ -213,36 +170,34 @@ class Properties(BaseModel):
 
     Attributes:
         brokers: Contains the bootstrap broker addresses, as host:port.
-        tls: Is true when every broker connection uses TLS.
+        secure: Is true when every broker connection uses TLS.
         ca_certificate: Is the PEM-encoded certificate authority that signs the brokers'
             certificates. Empty trusts the system roots.
         sasl: Is the authentication the brokers require.
     """
 
     brokers: list[str] = Field(default_factory=list)
-    tls: bool = False
+    secure: bool = False
     ca_certificate: str = ""
     sasl: SASL = Field(default_factory=lambda: NoneSASL(mechanism="none"))
 
 
 class ReadConfig(task.PersistConfig):
-    """Configures a Kafka read task, which consumes a topic and writes record fields
-    into channels.
+    """Configures a Kafka read task, which consumes topics and writes the fields of ICD
+    messages into channels.
 
     Attributes:
         device: Is the key of the Kafka cluster device to consume from.
-        topic: Is the topic the task consumes.
         group: Is the consumer group the task joins. Empty derives the group from the
             task key.
         start_offset: Is where the group starts when it has no committed offset.
-        records: Contains the records the task reads, one per record key.
+        topics: Contains the topics the task consumes.
     """
 
     device: device_.Key = ""
-    topic: str = ""
     group: str = ""
     start_offset: StartOffset = "latest"
-    records: list[ReadRecord] = Field(default_factory=list)
+    topics: list[ReadTopic] = Field(default_factory=list)
 
     @_override
     def __hash__(self) -> int:

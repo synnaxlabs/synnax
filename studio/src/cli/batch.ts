@@ -27,7 +27,7 @@ import {
 import { entryHash, versionOf } from "@/cli/hash";
 import { runCapture, runRender, STUDIO_PORT } from "@/cli/pipeline";
 import { type Entry, stillsDir, videoName } from "@/manifest";
-import { type Timeline } from "@/timeline";
+import type { Timeline } from "@/timeline";
 
 const usage = `usage: pnpm batch [filter] [options]
 Produces every manifest entry (videos.ts) whose id contains [filter]: for each,
@@ -167,7 +167,7 @@ interface Result {
 
 /**
  * runChild produces one entry in a child process. Each capture points its
- * fixtures at its core through a process-wide environment variable, so workers
+ * fixtures at its Core through a process-wide environment variable, so workers
  * must not share a process.
  */
 const runChild = async (id: string, port: number, opts: Options): Promise<Result> => {

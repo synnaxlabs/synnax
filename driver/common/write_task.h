@@ -10,6 +10,7 @@
 #pragma once
 
 #include <condition_variable>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -32,7 +33,7 @@
 namespace driver::common {
 /// @brief common write task configuration shared across hardware control tasks.
 /// Wraps the schema-generated write config (auto_start, data_saving_disabled,
-/// device) so the field set has a single definition in the oracle schema.
+/// device) so the field set has a single definition in the Oracle schema.
 struct BaseWriteTaskConfig : ::synnax::task::WriteConfig {
     explicit BaseWriteTaskConfig(x::json::Parser &cfg):
         ::synnax::task::WriteConfig(::synnax::task::WriteConfig::parse(cfg)) {
@@ -61,12 +62,22 @@ private:
     bool data_saving_disabled;
     /// @brief the warning reported during the current write.
     Warning warning;
+    /// @brief called by warning_changed(). Set by the task before the sink starts.
+    std::function<void()> on_warning_changed;
+    friend class WriteTask;
 
 protected:
     /// @brief reports a problem with the frame in the current write that does not stop
     /// the task, such as a command the sink skipped. The task shows it as a warning
     /// without a retry wait. The next write without a warning clears it.
     void warn(Warning warning) { this->warning = std::move(warning); }
+
+    /// @brief tells the task that held_warning() changed, so that its status shows the
+    /// change at once instead of at the next write. Thread-safe. Never blocks on the
+    /// network, so a hardware thread can call it.
+    void warning_changed() const {
+        if (this->on_warning_changed) this->on_warning_changed();
+    }
 
 public:
     /// @brief the rate at which to communicate state values down the channel.
@@ -103,11 +114,26 @@ public:
         }
     }
 
-    virtual x::errors::Error start() { return x::errors::NIL; }
+    /// @brief an optional function called to start the sink.
+    /// @param cmd_key the key of the start command, or driver::task::NO_COMMAND for an
+    /// auto-start.
+    /// @param cancel stops running when the Driver cancels the start.
+    /// @returns an error if the sink fails to start, at which point the task will not
+    /// proceed with the rest of startup.
+    virtual x::errors::Error
+    start(const std::string &cmd_key, x::breaker::Breaker &cancel) {
+        return x::errors::NIL;
+    }
 
     /// @brief returns the warning reported during the last write, and clears it. Empty
     /// if the write reported none.
     Warning take_warning() { return std::exchange(this->warning, {}); }
+
+    /// @brief returns a warning about the hardware that holds until the hardware
+    /// changes, such as a lost device, or an empty warning. The task shows it after
+    /// warning_changed(), and after each write that reports no warning of its own. The
+    /// task calls it while the sink runs, from the write thread and another thread.
+    [[nodiscard]] virtual Warning held_warning() { return {}; }
 
     virtual x::errors::Error stop() { return x::errors::NIL; }
 
@@ -161,6 +187,14 @@ public:
     }
 };
 
+/// @brief the warning a write task shows when the Core dropped commands sent to it. It
+/// holds until the task restarts or another warning replaces it.
+inline const Warning MISSED_COMMANDS{
+    .message = "Missed commands",
+    .description = "The task fell behind, so the Core dropped commands sent to it. "
+                   "Check the state of the outputs, and send the commands again.",
+};
+
 /// @brief a write task that can write to both digital and analog output channels,
 /// and communicate their state back to Synnax.
 class WriteTask final : public driver::task::Task {
@@ -171,11 +205,59 @@ class WriteTask final : public driver::task::Task {
         /// @brief the underlying wrapped sink that actually executes commands on
         /// the hardware.
         std::unique_ptr<common::Sink> internal;
+
+    private:
+        /// @brief guards logged_warning, write_warned, and each status change of the
+        /// sink.
+        std::mutex logged_mu;
         /// @brief the warning last written to the log. Empty if there is none.
         Warning logged_warning;
+        /// @brief true while the status shows the warning or temporary error of the
+        /// latest write.
+        bool write_warned = false;
+        /// @brief true while the status shows MISSED_COMMANDS. A clean write does not
+        /// clear it, so the operator sees it.
+        bool missed_shown = false;
 
+        /// @brief shows warning as the task status, or clears the warning status when
+        /// warning is empty. Logs a warning that differs from the last one. Requires
+        /// logged_mu.
+        void show_locked(const Warning &warning) {
+            if (warning.empty()) {
+                if (this->missed_shown) return;
+                this->logged_warning = {};
+                this->p.state.clear_warning();
+                return;
+            }
+            if (warning != this->logged_warning)
+                LOG(WARNING) << this->p.name() << ": " << warning.message << ": "
+                             << warning.description;
+            this->logged_warning = warning;
+            this->missed_shown = warning == MISSED_COMMANDS;
+            this->p.state.send_warning(warning.message, warning.description);
+        }
+
+    public:
         WrappedSink(WriteTask &p, std::unique_ptr<common::Sink> sink):
             p(p), internal(std::move(sink)) {}
+
+        /// @brief forgets the logged warning, so that the next one is logged again.
+        void forget_warning() {
+            std::lock_guard lock(this->logged_mu);
+            this->logged_warning = {};
+            this->write_warned = false;
+            this->missed_shown = false;
+        }
+
+        /// @brief shows the held warning of the internal sink. An empty held warning
+        /// keeps the warning of the latest write.
+        void show_held() {
+            std::lock_guard lock(this->logged_mu);
+            const auto held = this->internal->held_warning();
+            if (held.empty() && this->write_warned) return;
+            this->write_warned = false;
+            this->show_locked(held);
+        }
 
         /// @brief implements pipeline::Sink.
         void stopped_with_err(const x::errors::Error &err) override {
@@ -193,30 +275,47 @@ class WriteTask final : public driver::task::Task {
         // The start status waits for the streamer, so a client that waits for it can
         // send commands at once.
         void opened() override {
+            this->cmd_opened();
             std::lock_guard lock(this->p.state_mu);
-            if (this->p.opening) this->p.answer_pending_starts();
+            if (!this->p.opening) return;
+            this->p.answer_pending_starts();
+            // The start answer hides a warning that the sink held before it.
+            this->show_held();
+        }
+
+        void missed() override {
+            std::lock_guard lock(this->logged_mu);
+            this->show_locked(MISSED_COMMANDS);
+        }
+
+        void waiting_for_core(const x::errors::Error &err) override {
+            this->p.wait_failed(this->p.cmd_wait, this->p.cmd_wait_warning, err);
+        }
+
+        void core_reopened() override { this->cmd_opened(); }
+
+        /// @brief records that the command streamer reached the Core.
+        void cmd_opened() {
+            this->p.wait_opened(this->p.cmd_wait, this->p.cmd_wait_warning);
         }
 
         x::errors::Error write(x::telem::Frame &frame) override {
             if (frame.empty()) return x::errors::NIL;
             auto err = this->internal->write(frame);
             const auto warning = this->internal->take_warning();
+            std::lock_guard lock(this->logged_mu);
             if (err) {
                 this->logged_warning = {};
-                if (err.matches(errors::TEMPORARY_HARDWARE_ERROR))
-                    this->p.state.send_warning("Failed to write commands", err.data);
+                this->missed_shown = false;
+                this->write_warned = err.matches(errors::TEMPORARY_HARDWARE_ERROR);
+                if (this->write_warned)
+                    this->p.state.send_warning("Failed to write commands", err.data());
                 return err;
             }
-            if (warning.empty()) {
-                this->logged_warning = {};
-                this->p.state.clear_warning();
-                return x::errors::NIL;
-            }
-            if (warning != this->logged_warning)
-                LOG(WARNING) << this->p.name() << ": " << warning.message << ": "
-                             << warning.description;
-            this->logged_warning = warning;
-            this->p.state.send_warning(warning.message, warning.description);
+            this->write_warned = !warning.empty();
+            this->show_locked(
+                this->write_warned ? warning : this->internal->held_warning()
+            );
             return x::errors::NIL;
         }
     };
@@ -234,8 +333,13 @@ class WriteTask final : public driver::task::Task {
         explicit StateSource(WriteTask &p): p(p) {}
 
         void writer_opened() override {
+            this->p.wait_opened(this->p.state_wait, this->p.state_wait_warning);
             std::lock_guard lock(this->p.state_mu);
             this->writer_open = true;
+        }
+
+        void waiting_for_core(const x::errors::Error &err) override {
+            this->p.wait_failed(this->p.state_wait, this->p.state_wait_warning, err);
         }
 
         void stopped_with_err(const x::errors::Error &err) override {
@@ -272,6 +376,83 @@ class WriteTask final : public driver::task::Task {
     std::mutex state_mu;
     /// @brief used to manage and communicate the task's state.
     StatusHandler state;
+    /// @brief how long the task retries a Core error before it shows a warning.
+    x::telem::TimeSpan core_warning_delay;
+    /// @brief guards cmd_wait, state_wait, and their warnings.
+    std::mutex wait_mu;
+    /// @brief the waits for the Core of the command pipeline and the state pipeline,
+    /// and the warning that each shows.
+    CoreWait cmd_wait;
+    CoreWait state_wait;
+    Warning cmd_wait_warning;
+    Warning state_wait_warning;
+
+    /// @brief shows the warning of either wait, the command pipeline's first. Requires
+    /// wait_mu.
+    void show_wait_locked() {
+        this->state.set_background_warning(
+            this->cmd_wait_warning.empty() ? this->state_wait_warning
+                                           : this->cmd_wait_warning
+        );
+    }
+
+    /// @brief records a failed request to the Core of one pipeline.
+    void wait_failed(CoreWait &wait, Warning &slot, const x::errors::Error &err) {
+        std::lock_guard lock(this->wait_mu);
+        slot = wait.failed(err, x::telem::TimeStamp::now());
+        this->show_wait_locked();
+    }
+
+    /// @brief records that the writer or streamer of one pipeline reached the Core,
+    /// and has the notifier clear its warning once the wait ends.
+    void wait_opened(CoreWait &wait, const Warning &slot) {
+        x::telem::TimeStamp ends;
+        {
+            std::lock_guard lock(this->wait_mu);
+            wait.opened(x::telem::TimeStamp::now());
+            if (slot.empty()) return;
+            ends = wait.ends_at();
+        }
+        this->recheck_waits_at(ends);
+    }
+
+    /// @brief forgets both waits and their warning before the pipelines start.
+    void forget_waits() {
+        std::lock_guard lock(this->wait_mu);
+        this->cmd_wait.reset();
+        this->state_wait.reset();
+        this->cmd_wait_warning = {};
+        this->state_wait_warning = {};
+        this->show_wait_locked();
+    }
+
+    /// @brief clears the warning of each wait that its pipeline has recovered from,
+    /// and has the notifier check again when the next open wait ends.
+    void clear_recovered() {
+        auto next = x::telem::TimeStamp(0);
+        {
+            std::lock_guard lock(this->wait_mu);
+            const auto now = x::telem::TimeStamp::now();
+            bool changed = false;
+            for (auto [wait, slot]: {
+                     std::pair{&this->cmd_wait, &this->cmd_wait_warning},
+                     std::pair{&this->state_wait, &this->state_wait_warning},
+                 }) {
+                if (slot->empty()) continue;
+                if (wait->recovered(now)) {
+                    *slot = {};
+                    changed = true;
+                } else if (
+                    const auto ends = wait->ends_at();
+                    ends != x::telem::TimeStamp(0) &&
+                    (next == x::telem::TimeStamp(0) || ends < next)
+                )
+                    next = ends;
+            }
+            if (changed) this->show_wait_locked();
+        }
+        if (next != x::telem::TimeStamp(0)) this->recheck_waits_at(next);
+    }
     /// @brief true from a start until the command streamer opens or fails to open.
     bool opening = false;
     /// @brief true while a sink with no command channels holds its hardware. Such a
@@ -281,6 +462,20 @@ class WriteTask final : public driver::task::Task {
     bool sink_started = false;
     /// @brief the start commands to answer once the command streamer opens.
     std::vector<std::string> pending_starts;
+    /// @brief guards notice_pending, notice_closing, and notifier. They outlive sink,
+    /// so a sink can report a change while it is destroyed.
+    std::mutex notice_mu;
+    std::condition_variable notice_cv;
+    /// @brief true from a warning_changed() of the sink until the notifier shows it.
+    bool notice_pending = false;
+    /// @brief when the notifier next clears the warning of each recovered wait. Zero
+    /// if it has none to clear.
+    x::telem::TimeStamp recheck_at = x::telem::TimeStamp(0);
+    /// @brief true once the task is destroyed.
+    bool notice_closing = false;
+    /// @brief shows the held warning of the sink after a change. The thread that
+    /// reports the change can be a hardware thread, so it never sends the status.
+    std::thread notifier;
     /// @brief the hardware interface for writing data
     std::shared_ptr<WrappedSink> sink;
     /// @brief the source of output state for the state pipeline.
@@ -335,6 +530,64 @@ class WriteTask final : public driver::task::Task {
         return this->failed;
     }
 
+    /// @brief asks the notifier to show the held warning of the sink. Thread-safe.
+    void notice() {
+        std::lock_guard lock(this->notice_mu);
+        if (this->notice_closing) return;
+        this->notice_pending = true;
+        this->wake_notifier();
+    }
+
+    /// @brief asks the notifier to clear the warning of each recovered wait at at, or
+    /// at an earlier time already asked for. Thread-safe.
+    void recheck_waits_at(const x::telem::TimeStamp at) {
+        std::lock_guard lock(this->notice_mu);
+        if (this->notice_closing) return;
+        if (this->recheck_at != x::telem::TimeStamp(0) && this->recheck_at <= at)
+            return;
+        this->recheck_at = at;
+        this->wake_notifier();
+    }
+
+    /// @brief starts the notifier on first use and wakes it. Requires notice_mu.
+    void wake_notifier() {
+        if (!this->notifier.joinable())
+            this->notifier = std::thread(&WriteTask::run_notifier, this);
+        this->notice_cv.notify_one();
+    }
+
+    void run_notifier() {
+        std::unique_lock lock(this->notice_mu);
+        while (true) {
+            const auto target = this->recheck_at;
+            const auto woken = [this, target] {
+                return this->notice_pending || this->notice_closing ||
+                       this->recheck_at != target;
+            };
+            if (target == x::telem::TimeStamp(0))
+                this->notice_cv.wait(lock, woken);
+            else if (
+                const auto left = target - x::telem::TimeStamp::now();
+                left > x::telem::TimeSpan::ZERO()
+            )
+                this->notice_cv.wait_for(lock, left.chrono(), woken);
+            if (this->notice_closing) return;
+            const bool show = std::exchange(this->notice_pending, false);
+            const bool recheck = this->recheck_at != x::telem::TimeStamp(0) &&
+                                 x::telem::TimeStamp::now() >= this->recheck_at;
+            if (recheck) this->recheck_at = x::telem::TimeStamp(0);
+            lock.unlock();
+            if (recheck) this->clear_recovered();
+            if (show) {
+                // The sink starts and stops under state_mu. opened() shows the held
+                // warning once the start is answered.
+                std::lock_guard state_lock(this->state_mu);
+                if (this->sink_started && !this->opening) this->sink->show_held();
+            }
+            lock.lock();
+        }
+    }
+
     /// @brief stops the task. Requires run_mu.
     bool stop_run(const std::string &cmd_key, const bool propagate_state) {
         this->cmd_write_pipe.stop();
@@ -374,6 +627,9 @@ public:
         const std::shared_ptr<driver::pipeline::StreamerFactory> &streamer_factory
     ):
         state(ctx, task),
+        core_warning_delay(ctx->core_warning_delay()),
+        cmd_wait(this->core_warning_delay),
+        state_wait(this->core_warning_delay),
         sink(std::make_shared<WrappedSink>(*this, std::move(sink))),
         state_source(std::make_shared<StateSource>(*this)),
         cmd_write_pipe(
@@ -389,7 +645,9 @@ public:
             this->state_source,
             breaker_cfg,
             task.name + ":state"
-        ) {}
+        ) {
+        this->sink->internal->on_warning_changed = [this] { this->notice(); };
+    }
 
     /// @brief primary constructor that uses the task context's Synnax client for
     /// cluster communication.
@@ -417,14 +675,22 @@ public:
         }
         this->stopper_cv.notify_all();
         if (t.joinable()) t.join();
+        std::thread n;
+        {
+            std::lock_guard lock(this->notice_mu);
+            this->notice_closing = true;
+            n = std::move(this->notifier);
+        }
+        this->notice_cv.notify_all();
+        if (n.joinable()) n.join();
     }
 
     /// @brief implements driver::task::Task to execute the provided command on the
     /// task.
-    void exec(synnax::task::Command &cmd) override {
-        if (cmd.type == "start")
-            this->start(cmd.key);
-        else if (cmd.type == "stop")
+    void exec(synnax::task::Command &cmd, x::breaker::Breaker &cancel) override {
+        if (cmd.type == synnax::task::START_CMD_TYPE)
+            this->start(cmd.key, cancel);
+        else if (cmd.type == synnax::task::STOP_CMD_TYPE)
             this->stop(cmd.key, true);
     }
 
@@ -451,7 +717,7 @@ public:
     /// status. The start is answered once the command streamer opens, so commands
     /// written after the answer reach the sink. A sink with no command channels is
     /// answered at once and runs without pipelines.
-    bool start(const std::string &cmd_key) {
+    bool start(const std::string &cmd_key, x::breaker::Breaker &cancel) {
         std::lock_guard run_lock(this->run_mu);
         bool restart = false;
         {
@@ -474,9 +740,11 @@ public:
         {
             std::lock_guard lock(this->state_mu);
             this->state.reset();
-            this->sink->logged_warning = {};
-            if (this->state
-                    .error(this->sink->internal->start(), "Failed to start task")) {
+            this->sink->forget_warning();
+            if (this->state.error(
+                    this->sink->internal->start(cmd_key, cancel),
+                    "Failed to start task"
+                )) {
                 this->state.send_start(cmd_key);
                 return false;
             }
@@ -484,12 +752,14 @@ public:
             if (this->sink->internal->streamer_config().channels.empty()) {
                 this->running_without_commands = true;
                 this->state.send_start(cmd_key);
+                this->sink->show_held();
                 return true;
             }
             this->opening = true;
             this->state_source->writer_open = false;
             this->pending_starts = {cmd_key};
         }
+        this->forget_waits();
         this->cmd_write_pipe.start();
         if (!this->sink->internal->writer_config().channels.empty())
             this->state_write_pipe.start();

@@ -1,0 +1,57 @@
+{
+  "description": "A field writes the word whose entry has the value of its sample, even outside its min and max.",
+  "enumerations": [
+    {
+      "key": "00000000-0000-4000-8000-000000000101",
+      "name": "State",
+      "entries": [
+        {
+          "key": "run",
+          "value": 1,
+          "name": "Run"
+        }
+      ]
+    }
+  ],
+  "message": {
+    "name": "command",
+    "payload": {
+      "format": "json",
+      "fields": [
+        {
+          "key": "00000000-0000-4000-8000-000000000001",
+          "name": "state",
+          "scale": 1,
+          "offset": 0,
+          "units": "",
+          "pointer": "/state",
+          "type": "integer",
+          "max": 0,
+          "states": {
+            "enumeration": "00000000-0000-4000-8000-000000000101",
+            "words": [
+              {
+                "text": "run",
+                "entry": "run"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "bindings": [
+      {
+        "field": "00000000-0000-4000-8000-000000000001",
+        "data_type": "float64"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "samples": [1],
+      "document": {
+        "state": "run"
+      }
+    }
+  ]
+}

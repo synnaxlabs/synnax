@@ -12,12 +12,10 @@ from __future__ import annotations
 import sys
 import time
 from collections.abc import Callable
-from typing import Literal, Protocol, TypeVar
+from typing import Literal, Protocol
 
 from x.params import deprecate_positional
-from x.telem import CrudeTimeSpan, TimeSpan, TimeStamp
-
-T = TypeVar("T")
+from x.telem import CrudeTimeSpan, TimeSpan, Timestamp
 
 # How long before a precise deadline the OS sleep hands over to a spin. Windows timers
 # wake up to 0.5 ms late, so its margin is larger. A full spin is no more accurate, and
@@ -49,7 +47,9 @@ class _SystemClock:
         time.sleep(span / 1e9)
 
 
-_SYSTEM_CLOCK = _SystemClock()
+SYSTEM_CLOCK: Clock = _SystemClock()
+"""The host's monotonic performance counter, the default clock of sleep, poll, and
+Loop."""
 
 
 def _sleep_until(clock: Clock, deadline: int, *, precise: bool) -> None:
@@ -70,7 +70,7 @@ def sleep(
     dur: CrudeTimeSpan,
     *,
     precise: bool = False,
-    clock: Clock = _SYSTEM_CLOCK,
+    clock: Clock = SYSTEM_CLOCK,
 ) -> None:
     """Sleeps for the given duration.
 
@@ -92,14 +92,14 @@ class Timer:
     be queried.
     """
 
-    _start: TimeStamp
+    _start: Timestamp
 
     def __init__(self) -> None:
         self.reset()
 
     def elapsed(self) -> TimeSpan:
         """Returns the time elapsed since the timer was started."""
-        return TimeStamp(time.perf_counter_ns()) - self._start
+        return Timestamp(time.perf_counter_ns()) - self._start
 
     def start(self) -> None:
         """Starts the timer."""
@@ -107,7 +107,7 @@ class Timer:
 
     def reset(self) -> None:
         """Resets the timer to zero."""
-        self._start = TimeStamp(time.perf_counter_ns())
+        self._start = Timestamp(time.perf_counter_ns())
 
 
 class Loop:
@@ -138,7 +138,7 @@ class Loop:
         interval: CrudeTimeSpan,
         *,
         precise: bool = False,
-        clock: Clock = _SYSTEM_CLOCK,
+        clock: Clock = SYSTEM_CLOCK,
     ):
         """Creates a new Loop object with the given interval and precision.
 
@@ -170,7 +170,7 @@ class Loop:
         self._restart()
         return self
 
-    def __exit__(self, exc_type: object, exc_val: object, exc_tb: object) -> None:
+    def __exit__(self, *_: object) -> None:
         pass
 
     def __iter__(self) -> Loop:
@@ -200,12 +200,12 @@ class Loop:
 
 
 @deprecate_positional("timeout", "interval")
-def poll(
+def poll[T](
     func: Callable[[], T | None],
     *,
     timeout: CrudeTimeSpan,
     interval: CrudeTimeSpan = TimeSpan.SECOND,
-    clock: Clock = _SYSTEM_CLOCK,
+    clock: Clock = SYSTEM_CLOCK,
 ) -> T | None:
     """Repeatedly calls func until it returns a non-None value or the timeout expires.
 

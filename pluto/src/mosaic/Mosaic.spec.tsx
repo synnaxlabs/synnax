@@ -9,39 +9,13 @@
 
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
-import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
-import { createEvent, fireEvent, render, screen } from "@testing-library/react";
-import { type ReactElement } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireDragEvent, mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
+import { fireEvent, render, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { Mosaic } from "@/mosaic";
-
-const stubRect = (el: Element, x: number, y: number, w: number, h: number): void => {
-  vi.spyOn(el, "getBoundingClientRect").mockReturnValue({
-    x,
-    y,
-    width: w,
-    height: h,
-    top: y,
-    bottom: y + h,
-    left: x,
-    right: x + w,
-    toJSON: () => ({}),
-  });
-};
-
-/**
- * Gives the leaf a 400x300 rect with a 32px tall strip across the top holding
- * 100px wide tabs, so cursor positions resolve to deterministic regions.
- */
-const stubLeafRects = (leaf: HTMLElement): void => {
-  stubRect(leaf, 0, 0, 400, 300);
-  const tabList = leaf.querySelector(Tabs.LIST_SELECTOR);
-  if (tabList != null) stubRect(tabList, 0, 0, 400, 32);
-  leaf
-    .querySelectorAll("[data-tab-key]")
-    .forEach((tab, i) => stubRect(tab, i * 100, 0, 100, 32));
-};
+import { LeafTabs, stubLeafRects } from "@/mosaic/testutil";
 
 interface DragSourceProps {
   items: Haul.Item[];
@@ -49,41 +23,11 @@ interface DragSourceProps {
 
 const DragSource = ({ items }: DragSourceProps): ReactElement => {
   const { startDrag } = Haul.useDrag({ type: "test-source", key: "source" });
-  return <button data-testid="drag-source" onClick={() => startDrag(items)} />;
-};
-
-interface LeafTabsProps {
-  nodeKey: number;
-  tabs: string[];
-}
-
-const LeafTabs = ({ nodeKey, tabs }: LeafTabsProps): ReactElement => {
-  const { startDrag, onDragEnd } = Mosaic.useDragTab();
-  const selectorDropProps = Mosaic.useSelectorDropProps({ nodeKey, tabKeys: tabs });
   return (
-    <Mosaic.Leaf nodeKey={nodeKey} data-testid={`leaf-${nodeKey}`}>
-      <Tabs.Frame initialValue={tabs[0] ?? ""}>
-        <Tabs.Selector {...selectorDropProps}>
-          {tabs.map((tab) => (
-            <Tabs.Tab
-              key={tab}
-              itemKey={tab}
-              draggable
-              onDragStart={(e) => startDrag(e, tab)}
-              onDragEnd={onDragEnd}
-            >
-              Tab {tab}
-            </Tabs.Tab>
-          ))}
-        </Tabs.Selector>
-        {tabs.map((tab) => (
-          <Tabs.Content key={tab} itemKey={tab}>
-            <span>Content {tab}</span>
-            <Mosaic.Shield />
-          </Tabs.Content>
-        ))}
-      </Tabs.Frame>
-    </Mosaic.Leaf>
+    <button
+      data-testid="drag-source"
+      onDragStart={(event) => startDrag({ event, items, preview: null })}
+    />
   );
 };
 
@@ -105,6 +49,13 @@ const Harness = ({
   </Haul.Provider>
 );
 
+/** Renders the harness with a hauled tab and returns its drop handler. */
+const renderTabDrag = (): Mock => {
+  const onDrop = vi.fn();
+  render(<Harness onDrop={onDrop} items={[Mosaic.createTabDropHaulItem("x")]} />);
+  return onDrop;
+};
+
 const leaf = (key: number = 1): HTMLElement => screen.getByTestId(`leaf-${key}`);
 
 const strip = (key: number = 1): HTMLElement => {
@@ -114,34 +65,15 @@ const strip = (key: number = 1): HTMLElement => {
 };
 
 const beginDrag = (target: HTMLElement): void => {
-  fireEvent.click(screen.getByTestId("drag-source"));
+  fireEvent.dragStart(screen.getByTestId("drag-source"));
   stubLeafRects(target);
 };
 
-// jsdom has no DragEvent, so testing-library falls back to a plain Event for drag
-// event types and the cursor coordinates in the init are lost. Define them on the
-// event directly.
-const fireDragEvent = (
-  target: HTMLElement,
-  type: "dragOver" | "drop",
-  x: number,
-  y: number,
-): void => {
-  const event = createEvent[type](target);
-  Object.defineProperties(event, {
-    clientX: { value: x },
-    clientY: { value: y },
-    screenX: { value: x },
-    screenY: { value: y },
-  });
-  fireEvent(target, event);
-};
-
 const dragOver = (target: HTMLElement, x: number, y: number): void =>
-  fireDragEvent(target, "dragOver", x, y);
+  fireDragEvent(target, "dragOver", { x, y });
 
 const drop = (target: HTMLElement, x: number, y: number): void =>
-  fireDragEvent(target, "drop", x, y);
+  fireDragEvent(target, "drop", { x, y });
 
 const mask = (): HTMLElement | null => document.querySelector(".pluto-mosaic__mask");
 
@@ -163,8 +95,7 @@ describe("Mosaic", () => {
     });
 
     it("should report a center drop of a hauled tab", () => {
-      const onDrop = vi.fn();
-      render(<Harness onDrop={onDrop} items={[Mosaic.createTabDropHaulItem("x")]} />);
+      const onDrop = renderTabDrag();
       beginDrag(leaf());
       drop(leaf(), 200, 150);
       expect(onDrop).toHaveBeenCalledTimes(1);
@@ -182,16 +113,26 @@ describe("Mosaic", () => {
       ["top", 200, 40],
       ["bottom", 200, 280],
     ])("should report a %s drop at the matching edge", (location, x, y) => {
-      const onDrop = vi.fn();
-      render(<Harness onDrop={onDrop} items={[Mosaic.createTabDropHaulItem("x")]} />);
+      const onDrop = renderTabDrag();
+      beginDrag(leaf());
+      drop(leaf(), x, y);
+      expect(onDrop).toHaveBeenCalledWith(expect.objectContaining({ location }));
+    });
+
+    it.each<[string, number, number]>([
+      ["top", 100, 75],
+      ["top", 300, 75],
+      ["bottom", 100, 225],
+      ["bottom", 300, 225],
+    ])("should report a %s drop on a diagonal of the leaf", (location, x, y) => {
+      const onDrop = renderTabDrag();
       beginDrag(leaf());
       drop(leaf(), x, y);
       expect(onDrop).toHaveBeenCalledWith(expect.objectContaining({ location }));
     });
 
     it("should resolve strip drops to a center drop at the insertion index, claimed before the leaf multi-fires", () => {
-      const onDrop = vi.fn();
-      render(<Harness onDrop={onDrop} items={[Mosaic.createTabDropHaulItem("x")]} />);
+      const onDrop = renderTabDrag();
       beginDrag(leaf());
       // The drop bubbles from the strip to the leaf, which is its own drop
       // target: a single onDrop call proves the strip claimed the event first.
@@ -220,8 +161,7 @@ describe("Mosaic", () => {
     });
 
     it("should resolve a drop past the last tab to the end of the strip", () => {
-      const onDrop = vi.fn();
-      render(<Harness onDrop={onDrop} items={[Mosaic.createTabDropHaulItem("x")]} />);
+      const onDrop = renderTabDrag();
       beginDrag(leaf());
       drop(strip(), 380, 16);
       expect(onDrop).toHaveBeenCalledTimes(1);
@@ -353,7 +293,7 @@ describe("Mosaic", () => {
     });
 
     it("should mask the affected half while dragging over an edge", () => {
-      render(<Harness onDrop={vi.fn()} items={[Mosaic.createTabDropHaulItem("x")]} />);
+      renderTabDrag();
       beginDrag(leaf());
       dragOver(leaf(), 40, 150);
       const el = mask();
@@ -362,7 +302,7 @@ describe("Mosaic", () => {
     });
 
     it("should swap the mask for the strip's ghost slot over the strip", () => {
-      render(<Harness onDrop={vi.fn()} items={[Mosaic.createTabDropHaulItem("x")]} />);
+      renderTabDrag();
       beginDrag(leaf());
       dragOver(leaf(), 40, 150);
       expect(mask()).not.toBeNull();
@@ -375,7 +315,7 @@ describe("Mosaic", () => {
     });
 
     it("should not re-mask the leaf while dragging over the strip", () => {
-      render(<Harness onDrop={vi.fn()} items={[Mosaic.createTabDropHaulItem("x")]} />);
+      renderTabDrag();
       beginDrag(leaf());
       dragOver(strip(), 150, 16);
       expect(ghost()).not.toBeNull();
@@ -383,7 +323,7 @@ describe("Mosaic", () => {
     });
 
     it("should clear the mask when the drag leaves the leaf", () => {
-      render(<Harness onDrop={vi.fn()} items={[Mosaic.createTabDropHaulItem("x")]} />);
+      renderTabDrag();
       beginDrag(leaf());
       dragOver(leaf(), 40, 150);
       expect(mask()).not.toBeNull();
@@ -392,7 +332,7 @@ describe("Mosaic", () => {
     });
 
     it("should clear the mask and ghost once a drop lands", () => {
-      render(<Harness onDrop={vi.fn()} items={[Mosaic.createTabDropHaulItem("x")]} />);
+      renderTabDrag();
       beginDrag(leaf());
       dragOver(strip(), 150, 16);
       expect(ghost()).not.toBeNull();
@@ -402,7 +342,7 @@ describe("Mosaic", () => {
     });
 
     it("should shield the leaf's content while a tab drag is in flight", () => {
-      render(<Harness onDrop={vi.fn()} items={[Mosaic.createTabDropHaulItem("x")]} />);
+      renderTabDrag();
       expect(shield()).toBeNull();
       beginDrag(leaf());
       expect(shield()).not.toBeNull();
@@ -431,29 +371,6 @@ describe("Mosaic", () => {
       render(<Harness items={[Haul.FILE]} />);
       beginDrag(leaf());
       expect(shield()).toBeNull();
-    });
-  });
-
-  describe("useDragTab", () => {
-    it("should haul a tab dragged from one leaf onto another", () => {
-      const onDrop = vi.fn();
-      render(
-        <Haul.Provider>
-          <Mosaic.Frame onDrop={onDrop}>
-            <LeafTabs nodeKey={1} tabs={["a", "b"]} />
-            <LeafTabs nodeKey={2} tabs={["c"]} />
-          </Mosaic.Frame>
-        </Haul.Provider>,
-      );
-      fireEvent.dragStart(screen.getByRole("tab", { name: "Tab a" }));
-      stubLeafRects(leaf(2));
-      drop(leaf(2), 200, 150);
-      expect(onDrop).toHaveBeenCalledWith({
-        nodeKey: 2,
-        tabKey: "a",
-        location: "center",
-        index: undefined,
-      });
     });
   });
 

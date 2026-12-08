@@ -36,9 +36,13 @@ export const { actions, reducer } = createSlice({
     clearSelected: (state) => {
       state.selected = undefined;
     },
+    remove: (state, { payload: keys }: PayloadAction<project.Key[]>) => {
+      if (state.selected != null && keys.includes(state.selected))
+        state.selected = undefined;
+    },
   },
 });
 
-export const { select, clearSelected } = actions;
+export const { select, clearSelected, remove } = actions;
 
 export type Action = ReturnType<(typeof actions)[keyof typeof actions]>;

@@ -14,7 +14,7 @@ import { type CrudeTimeSpan, TimeSpan } from "@/telem";
 
 /** Paces a retry loop on capped, optionally jittered exponential backoff. */
 export class Breaker {
-  private readonly config: Required<z.infer<typeof breakerConfigZ>> & {
+  private readonly config: Required<z.infer<typeof configZ>> & {
     sleepFn: (duration: TimeSpan) => Promise<void>;
   };
   private retries: number;
@@ -36,10 +36,11 @@ export class Breaker {
   /**
    * Sleeps the current retry interval, then scales it for the next call.
    * Returns false without sleeping once `maxRetries` is exhausted.
+   * @param exempt - backs off without using or checking the `maxRetries` budget.
    */
-  async wait(): Promise<boolean> {
+  async wait({ exempt = false }: { exempt?: boolean } = {}): Promise<boolean> {
     const { maxRetries, maxInterval, scale, jitter, sleepFn } = this.config;
-    if (this.retries >= maxRetries) return false;
+    if (!exempt && this.retries >= maxRetries) return false;
     let interval = this.interval;
     if (jitter > 0)
       interval = TimeSpan.milliseconds(
@@ -48,7 +49,7 @@ export class Breaker {
     await sleepFn(interval);
     this.interval = this.interval.mult(scale);
     if (this.interval.greaterThan(maxInterval)) this.interval = maxInterval;
-    this.retries++;
+    if (!exempt) this.retries++;
     return true;
   }
 
@@ -70,7 +71,7 @@ export class Breaker {
 }
 
 /** Schema for the serializable fields of {@link Config}. */
-export const breakerConfigZ = z.object({
+export const configZ = z.object({
   baseInterval: TimeSpan.z.optional(),
   maxInterval: TimeSpan.z.optional(),
   maxRetries: z.number().optional(),
@@ -79,7 +80,7 @@ export const breakerConfigZ = z.object({
 });
 
 /** Configures a {@link Breaker}. */
-export interface Config extends z.input<typeof breakerConfigZ> {
+export interface Config extends z.input<typeof configZ> {
   /** Duration of the first wait. Defaults to 1 second. */
   baseInterval?: CrudeTimeSpan;
   /** Ceiling on the scaled retry interval. Defaults to unbounded. */

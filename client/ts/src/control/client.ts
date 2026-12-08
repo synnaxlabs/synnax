@@ -7,11 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type UnaryClient } from "@synnaxlabs/freighter";
+import type { UnaryClient } from "@synnaxlabs/freighter";
 import { z } from "zod";
 
-import { type channel } from "@/channel";
-import { keyZ } from "@/channel/types.gen";
+import { channel } from "@/channel";
 import { type KeyedState, keyedStateZ, updateZ } from "@/control/state";
 import { query } from "@/query";
 
@@ -20,8 +19,8 @@ const CHANNEL_NAME = "sy_control";
 
 const RETRIEVE_ENDPOINT = "/control/retrieve";
 
-const retrieveRequestZ = z.object({ keys: keyZ.array().optional() });
-const retrieveMultiParamsZ = retrieveRequestZ.or(query.keyListZ(keyZ));
+const retrieveRequestZ = z.object({ keys: channel.keyZ.array().optional() });
+const retrieveMultiParamsZ = retrieveRequestZ.or(query.keyListZ(channel.keyZ));
 const retrieveResZ = z.object({ states: keyedStateZ.array().default(() => []) });
 
 export type RetrieveMultipleParams = z.input<typeof retrieveRequestZ>;
@@ -50,7 +49,7 @@ export class Client extends query.Retriever<
 
   constructor(cfg: ClientConfig) {
     const store = cfg.cache.createTable<channel.Key, KeyedState>({
-      name: "control",
+      name: "channel control",
       fetch: async (keys) => await this.execRetrieve({ keys }),
       listen: [transferListener()],
     });
@@ -87,14 +86,15 @@ export class Client extends query.Retriever<
 const transferListener = (): query.ListenerSpec<channel.Key, KeyedState> => ({
   bind: (table): query.Listener<typeof updateZ> => ({
     channel: CHANNEL_NAME,
+    records: table.name,
     schema: updateZ,
     onChange: (updates) =>
       table.batch(() =>
         updates
           .flatMap((u) => u.transfers)
           .forEach(({ from, to }) => {
-            if (to == null) table.delete(from.resource);
-            else table.set({ key: to.resource, ...to });
+            if (to == null) table.mirrorDelete([from.resource]);
+            else table.mirrorSet(to.resource, { key: to.resource, ...to });
           }),
       ),
   }),

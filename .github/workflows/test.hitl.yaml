@@ -18,9 +18,10 @@ on:
   # and the last attempt leaves four hours. An attempt does nothing once a run on main
   # passed its tests that day.
   schedule:
-    - cron: "0 6 * * *" # after the nightly build frees the bots
-    - cron: "0 8 * * *"
-    - cron: "0 10 * * *" # the last attempt; the notify job names it
+    # Off the hour, when GitHub drops the most scheduled runs.
+    - cron: "7 6 * * *" # after the nightly build frees the bots
+    - cron: "7 8 * * *"
+    - cron: "7 10 * * *" # the last attempt; the notify job names it
   workflow_dispatch:
 
 permissions:
@@ -39,6 +40,7 @@ jobs:
       actions: read
     outputs:
       skip: ${{ steps.check.outputs.skip }}
+    timeout-minutes: 10
     steps:
       # A skipped attempt also ends in success, so only a passed test job counts.
       - name: Check for a passed run
@@ -71,7 +73,7 @@ jobs:
     uses: ./.github/workflows/build.synnax.yaml
     with:
       windows: true
-      # The NI Linux RT Driver builds on the Ubuntu bots.
+      # The Linux and NI Linux Real-Time Drivers build on the Ubuntu bots.
       ubuntu: true
       driver: true
       nilinuxrt: true
@@ -93,18 +95,49 @@ jobs:
       actions: read
       contents: read
     env:
-      # The station's address on the instrument subnet, where the cRIO reaches the Core.
-      CORE_HOST: 192.168.50.10
+      # The station's office network address, where the cRIO and the CX reach the Core.
+      CORE_HOST: 10.1.10.200
       CORE_PORT: 9190
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      # The runner's user cannot end other users' processes, so this leaves the
-      # station's own Core alone.
+      # The runner's user cannot end other users' processes, so this ends only what a
+      # past run left.
       - name: Force quit existing Synnax processes
-        shell: cmd
-        run: integration/scripts/KillSynnaxProcesses.cmd
+        shell: powershell
+        run: integration/scripts/KillSynnaxProcesses.ps1
+
+      # The station's own services hold the hardware. The last step starts them again.
+      - name: Stop the station's Synnax services
+        id: services
+        shell: powershell
+        run: |
+          $running = @(Get-Service | Where-Object {
+            $_.Name -in 'SynnaxDriver', 'SynnaxCore' -and $_.Status -ne 'Stopped'
+          } | ForEach-Object { $_.Name })
+          # The output comes first, so a stop that fails still leaves the list.
+          $names = $running -join ','
+          [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "running=$names`n")
+          foreach ($name in $running) {
+            try {
+              Stop-Service -Name $name
+            } catch {
+              $cause = $_.Exception.GetBaseException()
+              $text = "The service $name is $((Get-Service $name).Status) and did " +
+                "not stop: $($cause.Message)"
+              # 5 is ERROR_ACCESS_DENIED.
+              if ($cause.NativeErrorCode -eq 5) {
+                $text = "The account $(whoami) does not have the right to stop the " +
+                  "service $name. Give the account the right to stop and start the " +
+                  "service, then run the workflow again."
+              }
+              Write-Output "::error title=Cannot stop ${name}::$text"
+              exit 1
+            }
+          }
 
       # The run needs the hardware to itself. A Core without a Driver holds none.
       - name: Check that the hardware is free
@@ -137,29 +170,31 @@ jobs:
           }
 
       - name: Download Core
-        shell: cmd
+        shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
           REF_RUN_ID: ${{ github.run_id }}
-        run: integration/scripts/DownloadArtifacts.cmd
+        run: integration/scripts/DownloadArtifacts.ps1
 
-      - name: Download NI Linux RT Driver
+      # The cRIO runs the NI Linux Real-Time Driver, and the CX runs the Linux Driver.
+      - name: Download Linux Drivers
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          & "$env:ProgramFiles\Git\bin\bash.exe" .github/scripts/download_run_artifacts.sh `
-            $env:GITHUB_RUN_ID synnax-driver-nilinuxrt nilinuxrt
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Move-Item -Force `
-            (Get-Item nilinuxrt\synnax-driver-nilinuxrt\synnax-driver-v*-nilinuxrt) `
-            "$env:USERPROFILE\synnax-binaries\synnax-driver-nilinuxrt"
+          foreach ($os in "nilinuxrt", "linux") {
+            & "$env:ProgramFiles\Git\bin\bash.exe" `
+              .github/scripts/download_run_artifacts.sh `
+              $env:GITHUB_RUN_ID synnax-driver-$os $os
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Move-Item -Force `
+              (Get-Item $os\synnax-driver-$os\synnax-driver-v*-$os) `
+              "$env:USERPROFILE\synnax-binaries\synnax-driver-$os"
+          }
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
-        with:
-          version: latest-known
+        uses: ./.github/actions/setup-uv
 
       - name: Start Core
         id: core
@@ -172,26 +207,26 @@ jobs:
 
       - name: Correctness tests
         timeout-minutes: 45
-        shell: cmd
+        shell: powershell
         working-directory: integration
         env:
           PYTHONIOENCODING: utf-8
           SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
         run: >-
-          uv run test-conductor --name tc_hitl --server %CORE_HOST% --port %CORE_PORT%
-          hitl
+          uv run test-conductor --name tc_hitl --server $env:CORE_HOST --port
+          $env:CORE_PORT hitl
 
       - name: Performance tests
         if: ${{ !cancelled() && steps.core.outcome == 'success' }}
-        timeout-minutes: 15
-        shell: cmd
+        timeout-minutes: 25
+        shell: powershell
         working-directory: integration
         env:
           PYTHONIOENCODING: utf-8
           SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
         run: >-
-          uv run test-conductor --name tc_hitl_perf --server %CORE_HOST% --port
-          %CORE_PORT% hitl_perf
+          uv run test-conductor --name tc_hitl_perf --server $env:CORE_HOST --port
+          $env:CORE_PORT hitl_perf
 
       - name: Upload test results
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -204,20 +239,49 @@ jobs:
       # The Core's embedded Driver scans the station's devices until it stops.
       - name: Stop Core
         if: always()
-        shell: cmd
-        run: integration/scripts/KillSynnaxProcesses.cmd
+        shell: powershell
+        run: integration/scripts/KillSynnaxProcesses.ps1
 
+      - name: Start the station's Synnax services
+        if: always() && steps.services.outputs.running != ''
+        shell: powershell
+        env:
+          RUNNING: ${{ steps.services.outputs.running }}
+        run: Start-Service -Name ($env:RUNNING -split ',')
+
+  # A failed day posts once: the first failed attempt posts, and later ones stay quiet.
   # A run that finds the hardware in use posts only on the last attempt of the day.
   notify:
     name: Notify Slack
     needs: [gate, build, test]
     if: >-
       failure() && github.event_name == 'schedule' && (needs.test.outputs.holders == ''
-      || github.event.schedule == '0 10 * * *')
+      || github.event.schedule == '7 10 * * *')
     runs-on: ubuntu-latest
-    permissions: {}
+    permissions:
+      actions: read
+    timeout-minutes: 10
     steps:
+      - name: Check for a post earlier today
+        id: posted
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          posted=false
+          ids=$(gh run list --workflow test.hitl.yaml --branch main --event schedule \
+            --created ">=$(date -u +%F)" --json databaseId --jq '.[].databaseId')
+          for id in $ids; do
+            if [ "$id" = "$GITHUB_RUN_ID" ]; then continue; fi
+            step=$(gh api --paginate "repos/$GH_REPO/actions/runs/$id/jobs" \
+              --jq '.jobs[] | select(.name == "Notify Slack") | .steps[] |
+                select(.name == "Post the failure to Slack" and
+                .conclusion == "success")')
+            if [ -n "$step" ]; then posted=true; fi
+          done
+          echo "posted=$posted" >> "$GITHUB_OUTPUT"
       - name: Post the failure to Slack
+        if: steps.posted.outputs.posted != 'true'
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
           HOLDERS: ${{ needs.test.outputs.holders }}

@@ -18,6 +18,7 @@ import (
 	. "github.com/synnaxlabs/freighter/grpc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	grpcranger "github.com/synnaxlabs/synnax/pkg/transport/grpc/ranger"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"google.golang.org/grpc"
 )
@@ -29,6 +30,7 @@ var (
 
 func TestRanger(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Transport gRPC Ranger Suite", SuiteConfig())
 }
 
@@ -36,7 +38,7 @@ var _ = BeforeSuite(func() {
 	ShouldNotLeakGoroutines()
 	var pool *fgrpc.Pool
 	addr := StartServer(func(reg grpc.ServiceRegistrar, p *fgrpc.Pool) {
-		grpcranger.New(&transport).BindTo(reg)
+		grpcranger.New(&transport, api.NewErrorCodec()).BindTo(reg)
 		pool = p
 	})
 	conn = MustSucceed(pool.Acquire(addr))

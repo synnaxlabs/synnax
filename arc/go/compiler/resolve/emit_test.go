@@ -180,22 +180,47 @@ var _ = Describe("Emit", func() {
 
 	Describe("EmitSeriesComparison", func() {
 		DescribeTable("Should emit a compare_<op>_<type> series import",
-			func(ctx SpecContext, op, wantWASMName string) {
+			func(ctx SpecContext, op string, isScalar bool, wantWASMName string) {
 				Expect(
-					resolver.EmitSeriesComparison(writer, writerID, op, types.I64()),
+					resolver.EmitSeriesComparison(
+						writer,
+						writerID,
+						op,
+						types.I64(),
+						isScalar,
+					),
 				).To(Succeed())
 				resolver.Finalize(wasmModule)
 				Expect(ImportNames(ctx, wasmModule)).To(ConsistOf(wantWASMName))
 			},
-			Entry("> emits compare_gt_i64", ">", "compare_gt_i64"),
-			Entry("< emits compare_lt_i64", "<", "compare_lt_i64"),
-			Entry("== emits compare_eq_i64", "==", "compare_eq_i64"),
-			Entry("!= emits compare_ne_i64", "!=", "compare_ne_i64"),
+			Entry("> emits compare_gt_i64", ">", false, "compare_gt_i64"),
+			Entry("< emits compare_lt_i64", "<", false, "compare_lt_i64"),
+			Entry("== emits compare_eq_i64", "==", false, "compare_eq_i64"),
+			Entry("!= emits compare_ne_i64", "!=", false, "compare_ne_i64"),
+			Entry(
+				"> on a scalar emits compare_gt_scalar_i64",
+				">",
+				true,
+				"compare_gt_scalar_i64",
+			),
+			Entry(
+				"== on a scalar emits compare_eq_scalar_i64",
+				"==",
+				true,
+				"compare_eq_scalar_i64",
+			),
 		)
 
 		It("Should return an error for an unknown operator", func() {
-			Expect(resolver.EmitSeriesComparison(writer, writerID, "??", types.I64())).
-				To(MatchError(ContainSubstring("unknown comparison operator")))
+			Expect(
+				resolver.EmitSeriesComparison(
+					writer,
+					writerID,
+					"??",
+					types.I64(),
+					false,
+				),
+			).To(MatchError(ContainSubstring("unknown comparison operator")))
 		})
 	})
 
@@ -223,6 +248,15 @@ var _ = Describe("Emit", func() {
 		Entry("EmitStateStoreSeries", func() {
 			resolver.EmitStateStoreSeries(writer, writerID, types.I64())
 		}, "store_series_i64"),
+		Entry("EmitStateLoadSeries with a unit", func() {
+			resolver.EmitStateLoadSeries(writer, writerID, types.TimeStamp())
+		}, "load_series_i64"),
+		Entry("EmitStateStoreSeries with a unit", func() {
+			resolver.EmitStateStoreSeries(writer, writerID, types.TimeStamp())
+		}, "store_series_i64"),
+		Entry("EmitStateSetSeriesElement", func() {
+			resolver.EmitStateSetSeriesElement(writer, writerID, types.I64())
+		}, "set_series_element_i64"),
 		Entry("EmitSeriesArithmetic with a scalar", func() {
 			Expect(
 				resolver.EmitSeriesArithmetic(writer, writerID, "+", types.I64(), true),
@@ -310,6 +344,23 @@ var _ = Describe("Emit", func() {
 			},
 			Entry("i64", types.I64(), "$index_from_i64"),
 			Entry("u64", types.U64(), "$index_from_u64"),
+		)
+	})
+
+	Describe("EmitAbs", func() {
+		DescribeTable("should call the module function for the width of the type",
+			func(t types.Type, name string) {
+				Expect(resolve.AbsName(t)).To(Equal(name))
+				resolver.EmitAbs(writer, writerID, t)
+				Expect(resolver.References(name)).To(BeTrue())
+				resolver.RegisterLocal(name, 0)
+				Expect(resolver.Finalize(wasmModule)).To(HaveLen(1))
+				Expect(wasmModule.ImportCount()).To(BeZero())
+			},
+			Entry("i8", types.I8(), "$abs_i32"),
+			Entry("i16", types.I16(), "$abs_i32"),
+			Entry("i32", types.I32(), "$abs_i32"),
+			Entry("i64", types.I64(), "$abs_i64"),
 		)
 	})
 

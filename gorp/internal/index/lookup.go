@@ -13,8 +13,6 @@ import (
 	"context"
 	"slices"
 	"sync"
-
-	"github.com/synnaxlabs/x/set"
 )
 
 // Lookup is an exact-match index from values of type V to the primary keys of type K
@@ -29,14 +27,15 @@ type Lookup[S Scope, K, V comparable] struct {
 	overlay    overlay[S, *delta[K, V]]
 }
 
-// NewLookup returns an empty Lookup that waits for its bulk load.
-func NewLookup[S Scope, K, V comparable]() *Lookup[S, K, V] {
+// NewLookup returns an empty Lookup that waits for its bulk load. retained is as
+// in NewMulti.
+func NewLookup[S Scope, K, V comparable](retained int) *Lookup[S, K, V] {
 	l := &Lookup[S, K, V]{
 		population: newPopulation(),
 		forward:    make(map[V][]K),
 		reverse:    make(map[K]V),
 	}
-	l.overlay.create, l.overlay.flush = newDelta[K, V], l.flush
+	l.overlay.create, l.overlay.flush = newDelta[K, V](retained), l.flush
 	return l
 }
 
@@ -57,15 +56,15 @@ func (l *Lookup[S, K, V]) Wait(ctx context.Context) error {
 	return l.population.wait(ctx)
 }
 
-// Set maps key to value in committed state, replacing any prior value of key.
-func (l *Lookup[S, K, V]) Set(key K, value V) {
+// setCommitted maps key to value in committed state, replacing any prior value of key.
+func (l *Lookup[S, K, V]) setCommitted(key K, value V) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.put(key, value)
 }
 
-// Delete removes key from committed state.
-func (l *Lookup[S, K, V]) Delete(key K) {
+// deleteCommitted removes key from committed state.
+func (l *Lookup[S, K, V]) deleteCommitted(key K) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.remove(key)
@@ -75,25 +74,25 @@ func (l *Lookup[S, K, V]) Delete(key K) {
 // state when scope commits.
 func (l *Lookup[S, K, V]) Stage(scope S, key K, value V) {
 	if isNone(scope) {
-		l.Set(key, value)
+		l.setCommitted(key, value)
 		return
 	}
-	l.overlay.load(scope).set(key, []V{value})
+	l.overlay.load(scope).setOne(key, value)
 }
 
 // StageDelete removes key in the changes of scope. The removal applies to committed
 // state when scope commits.
 func (l *Lookup[S, K, V]) StageDelete(scope S, key K) {
 	if isNone(scope) {
-		l.Delete(key)
+		l.deleteCommitted(key)
 		return
 	}
 	l.overlay.load(scope).delete(key)
 }
 
-// Get returns the keys mapped to any of values, with the changes of scope applied. It
-// blocks until the bulk load finishes. The caller owns the returned slice, which is
-// never nil.
+// Get returns the keys mapped to any of values, with the changes of scope applied, in
+// the order of values. It blocks until the bulk load finishes. The caller owns the
+// returned slice, which is never nil.
 func (l *Lookup[S, K, V]) Get(scope S, values ...V) ([]K, error) {
 	if len(values) == 0 {
 		return []K{}, nil
@@ -104,11 +103,66 @@ func (l *Lookup[S, K, V]) Get(scope S, values ...V) ([]K, error) {
 	if err := l.population.err; err != nil {
 		return nil, err
 	}
-	committed := set.New[K]()
-	for _, v := range values {
-		committed.Add(l.forward[v]...)
+	return orderedKeys(&l.overlay, scope, values, func(keys []K, v V) []K {
+		return append(keys, l.forward[v]...)
+	}), nil
+}
+
+// Value returns the value that key maps to, with the changes of scope applied, and
+// false when key maps to none. It blocks until the bulk load finishes, and returns the
+// load's error.
+func (l *Lookup[S, K, V]) Value(scope S, key K) (V, bool, error) {
+	var none V
+	<-l.population.done
+	if err := l.population.err; err != nil {
+		return none, false, err
 	}
-	return mergeValues(&l.overlay, scope, committed, values), nil
+	if d, ok := l.overlay.get(scope); ok {
+		if s, staged := d.state[key]; staged {
+			if s.deleted {
+				return none, false, nil
+			}
+			return s.values[0], true, nil
+		}
+	}
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	v, ok := l.reverse[key]
+	return v, ok, nil
+}
+
+// Holder returns a key that maps to value, with the changes of scope applied, and false
+// when no key does. A non-nil skip is never returned. It blocks until the bulk load
+// finishes, and returns the load's error.
+func (l *Lookup[S, K, V]) Holder(scope S, value V, skip *K) (K, bool, error) {
+	var none K
+	<-l.population.done
+	if err := l.population.err; err != nil {
+		return none, false, err
+	}
+	other := func(k K) bool { return skip == nil || k != *skip }
+	d, staged := l.overlay.get(scope)
+	if staged {
+		h := d.forward[value]
+		if k, ok := h.find(other); ok {
+			return k, true, nil
+		}
+	}
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	for _, k := range l.forward[value] {
+		if !other(k) {
+			continue
+		}
+		if staged {
+			// A staged key holds its staged value, which the delta search saw.
+			if _, ok := d.state[k]; ok {
+				continue
+			}
+		}
+		return k, true, nil
+	}
+	return none, false, nil
 }
 
 // Committing returns the keys that a transaction in its commit maps to any of values.

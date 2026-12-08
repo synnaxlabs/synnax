@@ -16,15 +16,15 @@
 #include "x/cpp/testutil/testutil.h"
 
 namespace synnax::status {
-/// @brief it should parse a set action from the JSON that it writes.
-TEST(ActionsTests, testSetRoundTrip) {
+/// @brief it should parse a create action from the JSON that it writes.
+TEST(ActionsTests, testCreateRoundTrip) {
     const x::json::Parser parser(to_json(
-        set({.status = {.key = "pump", .variant = "success", .message = "Started"}})
+        create({.status = {.key = "pump", .variant = "success", .message = "Started"}})
     ));
     const auto action = parse_action(parser);
     ASSERT_NIL(parser.error());
-    ASSERT_TRUE(std::holds_alternative<SetPayload>(action));
-    const auto &payload = std::get<SetPayload>(action);
+    ASSERT_TRUE(std::holds_alternative<CreatePayload>(action));
+    const auto &payload = std::get<CreatePayload>(action);
     ASSERT_EQ(payload.status.key, "pump");
     ASSERT_EQ(payload.status.message, "Started");
 }

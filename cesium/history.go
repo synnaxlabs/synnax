@@ -16,8 +16,9 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// HistoryChange names a time range of a channel's stored data that a delete or a write
-// before the channel's newest data changed.
+// HistoryChange names a time range of a channel's stored data that changed: by a
+// delete, by a write before the channel's newest data, or by a failed sync that took
+// committed samples out of view.
 type HistoryChange struct {
 	// Key is the channel whose data changed.
 	Key ChannelKey `json:"key"`
@@ -25,12 +26,12 @@ type HistoryChange struct {
 	TimeRange telem.TimeRange `json:"time_range"`
 }
 
-// OnHistoryChange registers handler to receive every HistoryChange. Handlers run inline
-// while the DB holds its locks, so a handler must hand the change off: blocking on it
-// stalls writers and deletes, and calling back into the DB deadlocks it. The returned
+// OnHistoryChange registers handler to receive every HistoryChange. The DB calls
+// handlers after it releases its locks, so a handler may call the DB. The returned
 // function unregisters the handler.
 func (db *DB) OnHistoryChange(
 	handler func(context.Context, HistoryChange),
 ) observe.Disconnect {
+	db.guard.check()
 	return db.historyChanges.OnChange(handler)
 }

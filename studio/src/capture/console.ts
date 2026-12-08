@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Locator, type Page } from "playwright";
+import type { Locator, Page } from "playwright";
 
 import { type CaptureSession, CREDENTIALS } from "@/capture/rig";
 
@@ -29,11 +29,11 @@ export const PARK = { x: 900, y: 24 };
 export const MODAL = ".lyra-dialog__dialog.lyra--modal";
 
 /**
- * login fills the Console login form, passes the projects screen (selecting or
+ * logIn fills the Console login form, passes the projects screen (selecting or
  * creating `project`), and waits for the workspace shell. Runs before recording
  * starts, so it fills fields directly instead of typing.
  */
-export const login = async (
+export const logIn = async (
   session: CaptureSession,
   project = PROJECT,
 ): Promise<void> => {
@@ -116,6 +116,24 @@ export const openToolbar = async (
   await session.waitFor(
     page.locator(".console-nav__drawer.lyra--visible:not(.lyra--location-bottom)"),
   );
+};
+
+/**
+ * openSettings opens the Settings tab from the gear in the top bar and selects
+ * `section` (e.g. "Users") in its section list, as recorded input.
+ */
+export const openSettings = async (
+  session: CaptureSession,
+  section: string,
+): Promise<void> => {
+  const { page } = session;
+  await session.click(page.getByRole("button", { name: "Settings", exact: true }), {
+    zoom: false,
+  });
+  const item = page.getByRole("menuitem", { name: section, exact: true }).first();
+  await session.waitFor(item);
+  await session.click(item, { text: true, zoom: false });
+  await session.waitFor(page.getByRole("heading", { name: section, exact: true }));
 };
 
 /**
@@ -287,13 +305,6 @@ export const openPalette = async (session: CaptureSession): Promise<Locator> => 
   await session.hold(PALETTE_READ_MS);
   return dialog;
 };
-
-/**
- * field returns the input associated with a form label, for filling or
- * clicking. Matches the Console's label-above-input form layout.
- */
-export const field = (page: Page, label: string): Locator =>
-  page.getByText(label, { exact: true }).locator("..").locator("input").first();
 
 /**
  * pickChannel fills the search of the open channel dropdown with `channel` and clicks

@@ -193,7 +193,7 @@ std::int64_t measure_waits(
         const auto sw = x::telem::Stopwatch();
         auto elapsed = x::telem::TimeSpan(0);
         while (elapsed < duration) {
-            loop.wait(breaker, duration - elapsed, duration);
+            if (inputs.prepare_wait()) loop.wait(breaker, duration - elapsed, duration);
             while (inputs.try_pop(input))
                 continue;
             elapsed = sw.elapsed();

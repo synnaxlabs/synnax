@@ -1,0 +1,167 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/channel/v2"
+import "schemas/synnax/versions/rack/v3"
+import "schemas/synnax/versions/status/v2"
+
+Key = uuid {
+    @doc value "uniquely identifies a serial port."
+}
+
+Parity enum {
+    none  = "none" {
+        @doc value "sends no parity bit."
+    }
+    even  = "even" {
+        @doc value "makes the count of 1 bits in each character even."
+    }
+    odd   = "odd" {
+        @doc value "makes the count of 1 bits in each character odd."
+    }
+    mark  = "mark" {
+        @doc value "always sets the parity bit to 1."
+    }
+    space = "space" {
+        @doc value "always sets the parity bit to 0."
+    }
+
+    @doc value "is the parity bit of each character on a serial port."
+}
+
+StopBits enum {
+    one          = "1" {
+        @doc value "ends each character with one stop bit."
+    }
+    one_and_half = "1.5" {
+        @doc value "ends each character with one and a half stop bits."
+    }
+    two          = "2" {
+        @doc value "ends each character with two stop bits."
+    }
+
+    @doc value "is the number of stop bits that end each character on a serial port."
+}
+
+FlowControl enum {
+    none     = "none" {
+        @doc value "uses no flow control."
+    }
+    hardware = "hardware" {
+        @doc value "uses the RTS and CTS lines."
+    }
+    software = "software" {
+        @doc value "uses the XON and XOFF characters."
+    }
+
+    @doc value "is how a serial port stops a sender that is too fast."
+}
+
+Line struct {
+    baud_rate    uint32 = 9600 {
+        @doc value "is the speed of the port, in bits per second."
+    }
+    data_bits    uint8 = 8 {
+        @doc value "is the number of data bits in each character, from 5 to 8."
+    }
+    parity       Parity = none {
+        @doc value "is the parity bit of each character."
+    }
+    stop_bits    StopBits = one {
+        @doc value "is the number of stop bits that end each character."
+    }
+    flow_control FlowControl = none {
+        @doc value "is how the port stops a sender that is too fast."
+    }
+
+    @doc value  "is the framing and speed of the characters on a serial port."
+    @go marshal
+}
+
+ReadChannels struct {
+    index    channel.Key = 0 {
+        @doc value "is the index channel of the message's fields."
+    }
+    channels map<string, channel.Key> = {} {
+        @doc value """
+            maps the pointer of each JSON field, and the key of each other field, to the
+            channel that holds it.
+        """
+    }
+
+    @doc value  "holds the channels that a deploy made for one message."
+    @go marshal
+}
+
+WriteChannel struct {
+    channel channel.Key = 0 {
+        @doc value "is the command channel of the bound field."
+    }
+
+    @doc value  "holds the command channel that a deploy made for one bound field."
+    @go marshal
+}
+
+StatusDetails struct {
+    rack rack.Key {
+        @doc value "is the key of the rack the port belongs to."
+    }
+    port Key      {
+        @doc value "is the key of the port."
+    }
+
+    @doc value "identifies the port and rack that a status pertains to."
+}
+
+Status = status.Status<StatusDetails> {
+    @doc value "is the status of a port."
+}
+
+Port struct {
+    key    Key = create {
+        @doc value "uniquely identifies the port."
+        @key
+    }
+    rack   rack.Key                  {
+        @doc value "is the key of the rack whose Driver opens the port."
+    }
+    name   string                    {
+        @doc value "is a human-readable name for the port."
+    }
+    path   string                    {
+        @doc value "is the path that opens the port, such as /dev/ttyUSB0 or COM3."
+    }
+    line   Line                      {
+        @doc value "is the framing and speed of the characters on the port."
+    }
+    reads  map<string, ReadChannels> = {} {
+        @doc value """
+            holds the channels that deploying read tasks made for each message, keyed by
+            the key of the read entry and the key of the message joined as
+            <entry>#<message>. The next deploy reuses them.
+        """
+    }
+    writes map<string, WriteChannel> = {} {
+        @doc value """
+            holds the command channel that deploying write tasks made for each bound
+            field, keyed by the key of the write target and the key of the field joined
+            as <target>#<field>. The next deploy reuses them.
+        """
+    }
+    status Status?                   {
+        @doc value  "is the current status of the port."
+        @go marshal omit
+    }
+
+    @doc value     "is a serial port that a rack's Driver opens."
+    @go entry      "serial_port"
+    @go marshal
+    @go migrate
+    @resource type "serial_port"
+}

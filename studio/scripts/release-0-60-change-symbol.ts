@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, type schematic } from "@synnaxlabs/client";
+import type { channel, schematic } from "@synnaxlabs/client";
 
 import { capture, fixtures } from "@/index";
 
@@ -15,9 +15,10 @@ import { isolateTab, mosaicTab } from "./common/panels";
 
 const NAME = "Pressurant Feed";
 const PURPLE = "#b300ff";
+const FIXED_PURPLE = { type: "fixed", value: PURPLE } as const;
 const VALVE = "booster-iso";
 
-type Config = NonNullable<schematic.New["configs"]>[string];
+type Config = NonNullable<schematic.New["nodes"]>[number]["config"];
 
 /** Symbols draw this much larger than their default size, to read on camera. */
 const SCALE = 1.4;
@@ -35,7 +36,7 @@ const feed = (key: (name: string) => channel.Key): schematic.New => {
     variant: "tank",
     label: label(""),
     dimensions: { width: 200, height: 340 },
-    strokeColor: PURPLE,
+    strokeColor: FIXED_PURPLE,
     levelHidden: true,
   };
   const value = (text: string, ch: string, units: string, inlineSize = 90): Config => ({
@@ -43,20 +44,28 @@ const feed = (key: (name: string) => channel.Key): schematic.New => {
     label: label(text),
     channel: key(ch),
     units,
-    strokeColor: PURPLE,
+    strokeColor: FIXED_PURPLE,
     level: "h4",
     inlineSize,
   });
-  const valve = (variant: "valve" | "solenoid_valve", text: string, ch: string) =>
-    ({
-      variant,
-      label: label(text),
-      scale: SCALE,
-      strokeColor: PURPLE,
-      stateChannel: key(`${ch}_state`),
-      commandChannel: key(`${ch}_cmd`),
-      control: {},
-    }) as Config;
+  const valve = (
+    name: "valve" | "solenoid_valve",
+    text: string,
+    ch: string,
+  ): Config => ({
+    variant: "symbol",
+    spec: { type: "builtin", name },
+    label: label(text),
+    scale: SCALE,
+    color: FIXED_PURPLE,
+    states: [
+      {
+        key: "active",
+        source: { type: "channel", key: key(`${ch}_state`), command: key(`${ch}_cmd`) },
+      },
+    ],
+    control: {},
+  });
   const nodes: Array<[string, { x: number; y: number }, Config]> = [
     ["supply", { x: 0, y: 120 }, tank],
     ["supply-pt", { x: 33, y: 290 }, value("Supply PT", "supply_pt", "psi", 100)],
@@ -65,10 +74,11 @@ const feed = (key: (name: string) => channel.Key): schematic.New => {
       "booster",
       { x: 530, y: 252.7 },
       {
-        variant: "piston_pump",
+        variant: "symbol",
+        spec: { type: "builtin", name: "piston_pump" },
         label: label("Gas Booster"),
         scale: SCALE,
-        strokeColor: PURPLE,
+        color: FIXED_PURPLE,
       },
     ],
     ["press", { x: 740, y: 120 }, tank],
@@ -82,7 +92,11 @@ const feed = (key: (name: string) => channel.Key): schematic.New => {
     [
       "ox-tank",
       { x: 1270, y: 274.5 },
-      { variant: "off_page_reference", label: label("OX Tank"), fillColor: PURPLE },
+      {
+        variant: "off_page_reference",
+        label: label("OX Tank"),
+        fillColor: FIXED_PURPLE,
+      },
     ],
   ];
   const pipes: Array<[string, string, string, string]> = [
@@ -92,22 +106,15 @@ const feed = (key: (name: string) => channel.Key): schematic.New => {
     ["press", "8", "press-iso", "1"],
     ["press-iso", "2", "ox-tank", "2"],
   ];
-  const configs: Record<string, Config> = {};
-  for (const [k, , config] of nodes) configs[k] = config;
-  const edges = pipes.map(([source, sp, target, tp]) => {
-    const k = `${source}-${target}`;
-    configs[k] = { variant: "pipe", strokeColor: PURPLE, segments: [] };
-    return {
-      key: k,
-      source: { node: source, param: sp },
-      target: { node: target, param: tp },
-    };
-  });
   return {
     name: NAME,
-    nodes: nodes.map(([k, position]) => ({ key: k, position })),
-    edges,
-    configs,
+    nodes: nodes.map(([k, position, config]) => ({ key: k, position, config })),
+    edges: pipes.map(([source, sp, target, tp]) => ({
+      key: `${source}-${target}`,
+      source: { node: source, param: sp },
+      target: { node: target, param: tp },
+      config: { variant: "pipe", strokeColor: FIXED_PURPLE, segments: [] },
+    })),
   };
 };
 
@@ -144,7 +151,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     };
     await client.schematics.create({ ...feed(key), project: tpc.key });
 
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     await session.click(page.getByText("Operations", { exact: true }).first());
     await session.waitFor(page.locator(".pluto-diagram:visible").first());
     await session.settle(1500);

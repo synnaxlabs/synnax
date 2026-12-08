@@ -11,6 +11,7 @@ import numpy as np
 
 import synnax as sy
 from console.case import ConsoleCase
+from framework.utils import hold
 from x import random_name
 from x.telem import to_float
 
@@ -84,7 +85,7 @@ class CalcTypeCascade(ConsoleCase):
     def _write_raw(self, writer: sy.Writer) -> None:
         writer.write(
             {
-                self.ts_key: sy.TimeStamp.now(),
+                self.ts_key: sy.Timestamp.now(),
                 self.client.channels.retrieve(self.raw["sensor"]).key: np.array(
                     [150.0], dtype=np.float32
                 ),
@@ -132,7 +133,7 @@ class CalcTypeCascade(ConsoleCase):
             for label in ["scaled", "monitor", "combined"]
         ]
         with self.client.open_streamer(calc_keys) as streamer:
-            start = sy.TimeStamp.now()
+            start = sy.Timestamp.now()
             with self.client.open_writer(start, self.writer_keys) as writer:
                 self._write_raw(writer)
 
@@ -178,7 +179,7 @@ class CalcTypeCascade(ConsoleCase):
 
         monitor_ch = self.client.channels.retrieve(self.calcs["monitor"])
         with self.client.open_streamer(monitor_ch.key) as streamer:
-            start = sy.TimeStamp.now()
+            start = sy.Timestamp.now()
             with self.client.open_writer(start, self.writer_keys) as writer:
 
                 def computed() -> float | None:
@@ -221,7 +222,7 @@ class CalcTypeCascade(ConsoleCase):
             combined_ch.key,
             f"return f32({self.calcs['scaled']}) + {self.raw['reference']}",
         )
-        sy.sleep(2)  # noqa: TID251 hold: checks that no error shows
+        hold(2, reason="checks that no error shows")
 
         notifs = self.console.notifications.check()
         error_notifs = [
@@ -246,7 +247,7 @@ class CalcTypeCascade(ConsoleCase):
                 calc_keys.append(ch.key)
                 if ch.index != 0:
                     calc_keys.append(ch.index)
-            except Exception:
+            except sy.NotFoundError:
                 pass
         if calc_keys:
             self.client.channels.delete(calc_keys)

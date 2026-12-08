@@ -51,7 +51,6 @@ const (
 	Type_TYPE_PROJECT          Type = 12
 	Type_TYPE_RACK             Type = 13
 	Type_TYPE_RANGE            Type = 14
-	Type_TYPE_RANGE_ALIAS      Type = 15
 	Type_TYPE_ROLE             Type = 16
 	Type_TYPE_SCHEMATIC        Type = 17
 	Type_TYPE_SCHEMATIC_SYMBOL Type = 18
@@ -71,6 +70,15 @@ const (
 	Type_TYPE_ARC_DIRECTORY    Type = 32
 	Type_TYPE_SECRET           Type = 33
 	Type_TYPE_CERTIFICATE      Type = 34
+	Type_TYPE_COLOR            Type = 35
+	Type_TYPE_ICD              Type = 36
+	Type_TYPE_ENUMERATION      Type = 37
+	Type_TYPE_MQTT_BROKER      Type = 38
+	Type_TYPE_KAFKA_CLUSTER    Type = 39
+	Type_TYPE_SIFT_ENVIRONMENT Type = 40
+	Type_TYPE_TCP_SERVER       Type = 41
+	Type_TYPE_UDP_SOCKET       Type = 42
+	Type_TYPE_SERIAL_PORT      Type = 43
 )
 
 // Enum value maps for Type.
@@ -91,7 +99,6 @@ var (
 		12: "TYPE_PROJECT",
 		13: "TYPE_RACK",
 		14: "TYPE_RANGE",
-		15: "TYPE_RANGE_ALIAS",
 		16: "TYPE_ROLE",
 		17: "TYPE_SCHEMATIC",
 		18: "TYPE_SCHEMATIC_SYMBOL",
@@ -111,6 +118,15 @@ var (
 		32: "TYPE_ARC_DIRECTORY",
 		33: "TYPE_SECRET",
 		34: "TYPE_CERTIFICATE",
+		35: "TYPE_COLOR",
+		36: "TYPE_ICD",
+		37: "TYPE_ENUMERATION",
+		38: "TYPE_MQTT_BROKER",
+		39: "TYPE_KAFKA_CLUSTER",
+		40: "TYPE_SIFT_ENVIRONMENT",
+		41: "TYPE_TCP_SERVER",
+		42: "TYPE_UDP_SOCKET",
+		43: "TYPE_SERIAL_PORT",
 	}
 	Type_value = map[string]int32{
 		"TYPE_ARC":              0,
@@ -128,7 +144,6 @@ var (
 		"TYPE_PROJECT":          12,
 		"TYPE_RACK":             13,
 		"TYPE_RANGE":            14,
-		"TYPE_RANGE_ALIAS":      15,
 		"TYPE_ROLE":             16,
 		"TYPE_SCHEMATIC":        17,
 		"TYPE_SCHEMATIC_SYMBOL": 18,
@@ -148,6 +163,15 @@ var (
 		"TYPE_ARC_DIRECTORY":    32,
 		"TYPE_SECRET":           33,
 		"TYPE_CERTIFICATE":      34,
+		"TYPE_COLOR":            35,
+		"TYPE_ICD":              36,
+		"TYPE_ENUMERATION":      37,
+		"TYPE_MQTT_BROKER":      38,
+		"TYPE_KAFKA_CLUSTER":    39,
+		"TYPE_SIFT_ENVIRONMENT": 40,
+		"TYPE_TCP_SERVER":       41,
+		"TYPE_UDP_SOCKET":       42,
+		"TYPE_SERIAL_PORT":      43,
 	}
 )
 
@@ -248,7 +272,7 @@ const file_core_pkg_service_resource_pb_resource_proto_rawDesc = "" +
 	"+core/pkg/service/resource/pb/resource.proto\x12\x13service.resource.pb\"E\n" +
 	"\x02ID\x12-\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x19.service.resource.pb.TypeR\x04type\x12\x10\n" +
-	"\x03key\x18\x02 \x01(\tR\x03key*\x97\x05\n" +
+	"\x03key\x18\x02 \x01(\tR\x03key*\xc4\x06\n" +
 	"\x04Type\x12\f\n" +
 	"\bTYPE_ARC\x10\x00\x12\x10\n" +
 	"\fTYPE_BUILTIN\x10\x01\x12\x10\n" +
@@ -269,8 +293,7 @@ const file_core_pkg_service_resource_pb_resource_proto_rawDesc = "" +
 	"\fTYPE_PROJECT\x10\f\x12\r\n" +
 	"\tTYPE_RACK\x10\r\x12\x0e\n" +
 	"\n" +
-	"TYPE_RANGE\x10\x0e\x12\x14\n" +
-	"\x10TYPE_RANGE_ALIAS\x10\x0f\x12\r\n" +
+	"TYPE_RANGE\x10\x0e\x12\r\n" +
 	"\tTYPE_ROLE\x10\x10\x12\x12\n" +
 	"\x0eTYPE_SCHEMATIC\x10\x11\x12\x19\n" +
 	"\x15TYPE_SCHEMATIC_SYMBOL\x10\x12\x12\x0f\n" +
@@ -290,7 +313,17 @@ const file_core_pkg_service_resource_pb_resource_proto_rawDesc = "" +
 	"\x11TYPE_OPCUA_SERVER\x10\x1f\x12\x16\n" +
 	"\x12TYPE_ARC_DIRECTORY\x10 \x12\x0f\n" +
 	"\vTYPE_SECRET\x10!\x12\x14\n" +
-	"\x10TYPE_CERTIFICATE\x10\"B\xcc\x01\n" +
+	"\x10TYPE_CERTIFICATE\x10\"\x12\x0e\n" +
+	"\n" +
+	"TYPE_COLOR\x10#\x12\f\n" +
+	"\bTYPE_ICD\x10$\x12\x14\n" +
+	"\x10TYPE_ENUMERATION\x10%\x12\x14\n" +
+	"\x10TYPE_MQTT_BROKER\x10&\x12\x16\n" +
+	"\x12TYPE_KAFKA_CLUSTER\x10'\x12\x19\n" +
+	"\x15TYPE_SIFT_ENVIRONMENT\x10(\x12\x13\n" +
+	"\x0fTYPE_TCP_SERVER\x10)\x12\x13\n" +
+	"\x0fTYPE_UDP_SOCKET\x10*\x12\x14\n" +
+	"\x10TYPE_SERIAL_PORT\x10+\"\x04\b\x0f\x10\x0fB\xcc\x01\n" +
 	"\x17com.service.resource.pbB\rResourceProtoP\x01Z4github.com/synnaxlabs/synnax/pkg/service/resource/pb\xa2\x02\x03SRP\xaa\x02\x13Service.Resource.Pb\xca\x02\x13Service\\Resource\\Pb\xe2\x02\x1fService\\Resource\\Pb\\GPBMetadata\xea\x02\x15Service::Resource::Pbb\x06proto3"
 
 var (

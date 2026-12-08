@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type UnaryClient } from "@synnaxlabs/freighter";
-import { record } from "@synnaxlabs/x";
+import type { UnaryClient } from "@synnaxlabs/freighter";
+import { compare, record, unique } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { query } from "@/query";
@@ -21,7 +21,7 @@ import {
   resourceZ,
 } from "@/resource/payload";
 import { type Type, typeZ } from "@/resource/types.gen";
-import { checkForMultipleOrNoResults } from "@/util/retrieve";
+import { util } from "@/util";
 
 const searchReqZ = z.object({
   /** The text that a resource must match. An empty term lists resources by type. */
@@ -41,7 +41,7 @@ type Search = {
   limit: number;
 };
 
-type ListQuery = query.ListQuery<never, string> & {
+type ListQuery = query.list.Query<never, string> & {
   readonly types?: Type[];
   readonly [key: string]: query.Params;
 };
@@ -92,10 +92,10 @@ export interface ClientConfig {
 export class Client {
   private readonly client: UnaryClient;
   private readonly table: query.Table<string, Resource>;
-  private readonly searches: query.Space<Search, Resource[], string, Resource>;
-  private readonly byKey: query.Space<string, Resource, string, Resource>;
-  private readonly byKeys: query.Space<string[], Resource[], string, Resource>;
-  private readonly lists: query.Lists<
+  private readonly searches: query.space.Space<Search, Resource[], string, Resource>;
+  private readonly byKey: query.space.Space<string, Resource, string, Resource>;
+  private readonly byKeys: query.space.Space<string[], Resource[], string, Resource>;
+  private readonly lists: query.list.Lists<
     ListQuery,
     Resource,
     string,
@@ -135,14 +135,14 @@ export class Client {
         await this.execSearch(normalize({ searchTerm, types, limit })),
       compose: (record) => record,
       cursor: ({ key }) => key,
-      compare: (a, b) => a.localeCompare(b),
+      compare: compare.codePoints,
     });
     this.byKey = cache.queries<string, Resource, string, Resource>({
       name: "Resource",
       table: this.table,
       fetch: async (key) => {
         const resources = await this.table.retrieve([key]);
-        checkForMultipleOrNoResults(
+        util.checkForMultipleOrNoResults(
           "resource",
           { where: { id: { eq: key } } },
           resources,
@@ -160,7 +160,7 @@ export class Client {
       fetch: async (keys) => (await this.table.retrieve(keys)).map((r) => r.key),
       compose: (records, keys) => {
         const byKey = new Map(records.map((r) => [r.key, r]));
-        return [...new Set(keys)].flatMap((k) => byKey.get(k) ?? []);
+        return unique.unique(keys).flatMap((k) => byKey.get(k) ?? []);
       },
       keysOf: (keys) => keys,
       matches: (r, keys) => keys.includes(r.key),
@@ -185,10 +185,10 @@ export class Client {
    */
   watch(id: ID): query.Live<Resource>;
   watch(ids: ID[]): query.Live<Resource[]>;
-  watch(params: SearchParams): query.List<Resource, string>;
+  watch(params: SearchParams): query.list.List<Resource, string>;
   watch(
     target: ID | ID[] | SearchParams,
-  ): query.Live<Resource> | query.Live<Resource[]> | query.List<Resource, string> {
+  ): query.Live<Resource> | query.Live<Resource[]> | query.list.List<Resource, string> {
     if (Array.isArray(target)) return this.byKeys.watch(idToString(target));
     if (isID(target)) return this.byKey.watch(idToString(target));
     const { searchTerm, types, limit } = target;
@@ -220,6 +220,7 @@ export class Client {
     const onSet: query.ListenerSpec<string, Resource> = {
       bind: (table): query.Listener<typeof keyedZ> => ({
         channel: set,
+        records: table.name,
         schema: keyedZ,
         // The caller may not be able to read a record that the table does not hold,
         // so the searches that cover its type and the answers of its ID refetch

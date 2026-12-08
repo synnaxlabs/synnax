@@ -31,7 +31,7 @@ class Order(BaseModel):
     """Is a sort of roles.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -53,7 +53,7 @@ class Role(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str
+    name: str = Field(min_length=1)
     description: str = ""
     internal: bool = False
 
@@ -117,9 +117,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         roles: Are the roles the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     roles: list[Role] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 class RetrieveRequest(BaseModel):
@@ -128,7 +131,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the roles to retrieve. An absent where selects all of them.
         search_term: Keeps the roles that match the term, closest match first.
-        order: Sorts the roles. An absent order sorts them by key.
+        order: Sorts the roles. An absent order returns them in no set order.
         after: Starts the roles strictly past this position in their order.
         limit: Is the most roles to return.
     """

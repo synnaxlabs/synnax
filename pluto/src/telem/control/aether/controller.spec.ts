@@ -13,25 +13,20 @@ import {
   SessionEndedError,
   ValidationError,
 } from "@synnaxlabs/client";
-import { createTestClient, TEST_CLIENT_PARAMS } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  rejectRequests,
+  testClientParams,
+} from "@synnaxlabs/client/testutil";
 import { StreamClosed } from "@synnaxlabs/freighter";
 import { color, DataType, id, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
-import { type z } from "zod";
+import type { z } from "zod";
 
-import { type aether } from "@/aether/aether";
-import { type status } from "@/status/aether";
-import { Colors } from "@/telem/control/aether/colors";
-import {
-  type AuthoritySource,
-  authoritySource,
-  Controller,
-  controllerStateZ,
-  type OpenWriter,
-  type SetChannelValue,
-  setChannelValue,
-} from "@/telem/control/aether/controller";
-import { renderAether } from "@/testutil/renderAether";
+import type { aether } from "@/aether/aether";
+import type { status } from "@/status/aether";
+import { control } from "@/telem/control/aether";
+import { renderAether } from "@/testutil/internal";
 
 const client = createTestClient();
 
@@ -96,50 +91,57 @@ const hold = async (key: channel.Key, subject: string): Promise<Holder> => {
 };
 
 /** Mounts a controller against the test cluster with a status source bound to the
- * channel, and waits for the client's change stream. */
-const setup = async (key: channel.Key, openWriter?: OpenWriter) => {
-  const h = renderAether(Colors, {
+ * channels, and waits for the client's change stream. */
+const setup = async (channels: channel.Key[], openWriter?: control.OpenWriter) => {
+  const h = renderAether(control.Colors, {
     state: {},
-    synnax: { props: TEST_CLIENT_PARAMS },
+    synnax: { props: testClientParams() },
     registry:
-      openWriter == null ? { [Controller.TYPE]: Controller } : registryWith(openWriter),
+      openWriter == null
+        ? { [control.Controller.TYPE]: control.Controller }
+        : registryWith(openWriter),
     children: {
       [CONTROLLER_KEY]: {
-        type: Controller.TYPE,
-        state: controllerStateZ.parse({ name: CONTROLLER_NAME }),
+        type: control.Controller.TYPE,
+        state: control.controllerStateZ.parse({ name: CONTROLLER_NAME }),
       },
     },
   });
-  const controller = h.child<Controller>(CONTROLLER_KEY);
+  const controller = h.child<control.Controller>(CONTROLLER_KEY);
   const { client: mounted } = controller;
   assert(mounted != null);
   // With the cache enabled, connect() resolves only once the change stream is
   // live, so no transfer published after this point is missed.
   await mounted.connect();
-  if (key !== 0) await mounted.control.retrieve([key]);
-  const source = controller.create<AuthoritySource>(authoritySource({ channel: key }));
+  if (channels.length > 0) await mounted.control.retrieve(channels);
+  const source = controller.create<control.AuthoritySource>(
+    control.authoritySource({ channels }),
+  );
   assert(source != null);
   // Merges, as the DOM Controller does, so the pushed state keeps the status the
   // controller reports back.
-  const setState = (next: Partial<z.input<typeof controllerStateZ>>): void =>
-    h.setChildState(CONTROLLER_KEY, Controller.TYPE, { ...controller.state, ...next });
+  const setState = (next: Partial<z.input<typeof control.controllerStateZ>>): void =>
+    h.setChildState(CONTROLLER_KEY, control.Controller.TYPE, {
+      ...controller.state,
+      ...next,
+    });
   return { colors: h.component, controller, source, setState, handle: h };
 };
 
 /** Mounts a controller with no Core behind it. */
 const setupDisconnected = () => {
-  const h = renderAether(Colors, {
+  const h = renderAether(control.Colors, {
     state: {},
     synnax: { props: null },
-    registry: { [Controller.TYPE]: Controller },
+    registry: { [control.Controller.TYPE]: control.Controller },
     children: {
       [CONTROLLER_KEY]: {
-        type: Controller.TYPE,
-        state: controllerStateZ.parse({ name: CONTROLLER_NAME }),
+        type: control.Controller.TYPE,
+        state: control.controllerStateZ.parse({ name: CONTROLLER_NAME }),
       },
     },
   });
-  return { controller: h.child<Controller>(CONTROLLER_KEY), handle: h };
+  return { controller: h.child<control.Controller>(CONTROLLER_KEY), handle: h };
 };
 
 interface StatusText {
@@ -158,7 +160,7 @@ const statusesOf = (h: {
   })) ?? [];
 
 interface Intercept {
-  openWriter: OpenWriter;
+  openWriter: control.OpenWriter;
   openCount: () => number;
   writeCount: () => number;
 }
@@ -173,7 +175,7 @@ const interceptWrites = (
 ): Intercept => {
   let opens = 0;
   let writes = 0;
-  const openWriter: OpenWriter = async (client, config) => {
+  const openWriter: control.OpenWriter = async (client, config) => {
     opens += 1;
     const w = await client.openWriter(config);
     const write = w.write.bind(w);
@@ -195,11 +197,10 @@ const interceptWrites = (
  * in flight.
  */
 const gateWriter = () => {
-  let finishOpen!: () => void;
-  const gate = new Promise<void>((resolve) => (finishOpen = resolve));
+  const { promise: gate, resolve: finishOpen } = Promise.withResolvers<void>();
   let writes = 0;
   let closes = 0;
-  const openWriter: OpenWriter = async (client, config) => {
+  const openWriter: control.OpenWriter = async (client, config) => {
     await gate;
     const w = await client.openWriter(config);
     const write = w.write.bind(w);
@@ -228,7 +229,7 @@ const gateWriter = () => {
  * from `close`.
  */
 const failClose =
-  (Kind: new (message: string) => Error): OpenWriter =>
+  (Kind: new (message: string) => Error): control.OpenWriter =>
   async (client, config) => {
     const w = await client.openWriter(config);
     const wrapped = Object.create(w) as framer.Writer;
@@ -242,8 +243,8 @@ const failClose =
   };
 
 /** Binds every Controller the harness mounts to `openWriter`. */
-const registryWith = (openWriter: OpenWriter): aether.ComponentRegistry => ({
-  [Controller.TYPE]: class extends Controller {
+const registryWith = (openWriter: control.OpenWriter): aether.ComponentRegistry => ({
+  [control.Controller.TYPE]: class extends control.Controller {
     constructor(props: aether.ComponentConstructorProps) {
       super(props, openWriter);
     }
@@ -265,7 +266,7 @@ describe("control/aether/Controller", SUITE, () => {
   });
 
   it("should warn when there are no channels to control", async () => {
-    const { controller, handle } = await setup(0);
+    const { controller, handle } = await setup([]);
     controller.acquire();
     await expect
       .poll(() => statusesOf(handle), POLL)
@@ -280,8 +281,8 @@ describe("control/aether/Controller", SUITE, () => {
   it("should open a single writer when acquire is called twice", async () => {
     const ch = await createIndexed();
     const { openWriter, openCount } = interceptWrites();
-    const { controller, source } = await setup(ch.key, openWriter);
-    controller.create(setChannelValue({ channel: ch.key }));
+    const { controller, source } = await setup([ch.key], openWriter);
+    controller.create(control.setChannelValue({ channel: ch.key }));
     controller.acquire();
     controller.acquire();
     await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
@@ -290,8 +291,8 @@ describe("control/aether/Controller", SUITE, () => {
 
   it("should return the channel when control is released", async () => {
     const ch = await createIndexed();
-    const { controller, source } = await setup(ch.key);
-    controller.create(setChannelValue({ channel: ch.key }));
+    const { controller, source } = await setup([ch.key]);
+    controller.create(control.setChannelValue({ channel: ch.key }));
     controller.acquire();
     await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
     controller.release();
@@ -302,8 +303,8 @@ describe("control/aether/Controller", SUITE, () => {
   it("should close a writer that finishes opening after a release", async () => {
     const ch = await createIndexed();
     const { openWriter, finishOpen, closeCount } = gateWriter();
-    const { controller } = await setup(ch.key, openWriter);
-    controller.create(setChannelValue({ channel: ch.key }));
+    const { controller } = await setup([ch.key], openWriter);
+    controller.create(control.setChannelValue({ channel: ch.key }));
     controller.acquire();
     controller.release();
     finishOpen();
@@ -314,10 +315,10 @@ describe("control/aether/Controller", SUITE, () => {
   it("should release without an error when the writer's session ended", async () => {
     const ch = await createIndexed();
     const { controller, source, handle } = await setup(
-      ch.key,
+      [ch.key],
       failClose(SessionEndedError),
     );
-    controller.create(setChannelValue({ channel: ch.key }));
+    controller.create(control.setChannelValue({ channel: ch.key }));
     controller.acquire();
     await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
     controller.release();
@@ -327,8 +328,8 @@ describe("control/aether/Controller", SUITE, () => {
 
   it("should report an error when closing the writer fails", async () => {
     const ch = await createIndexed();
-    const { controller, source, handle } = await setup(ch.key, failClose(Error));
-    controller.create(setChannelValue({ channel: ch.key }));
+    const { controller, source, handle } = await setup([ch.key], failClose(Error));
+    controller.create(control.setChannelValue({ channel: ch.key }));
     controller.acquire();
     await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
     controller.release();
@@ -344,8 +345,8 @@ describe("control/aether/Controller", SUITE, () => {
 
   it("should release the control it holds when it is deleted", async () => {
     const ch = await createIndexed();
-    const { controller, source, handle } = await setup(ch.key);
-    controller.create(setChannelValue({ channel: ch.key }));
+    const { controller, source, handle } = await setup([ch.key]);
+    controller.create(control.setChannelValue({ channel: ch.key }));
     controller.acquire();
     await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
     handle.deleteChild(CONTROLLER_KEY);
@@ -354,8 +355,8 @@ describe("control/aether/Controller", SUITE, () => {
 
   it("should need control of the channel a sink writes and its index", async () => {
     const ch = await createIndexed();
-    const { controller } = await setup(ch.key);
-    controller.create(setChannelValue({ channel: ch.key }));
+    const { controller } = await setup([ch.key]);
+    controller.create(control.setChannelValue({ channel: ch.key }));
     await expect
       .poll(() => [...controller.state.needsControlOf].sort(), POLL)
       .toEqual([ch.key, ch.index].sort());
@@ -363,17 +364,17 @@ describe("control/aether/Controller", SUITE, () => {
 
   it("should count a channel once when two sinks write it", async () => {
     const ch = await createIndexed();
-    const { controller } = await setup(ch.key);
-    controller.create(setChannelValue({ channel: ch.key }));
-    controller.create(setChannelValue({ channel: ch.key }));
+    const { controller } = await setup([ch.key]);
+    controller.create(control.setChannelValue({ channel: ch.key }));
+    controller.create(control.setChannelValue({ channel: ch.key }));
     await expect.poll(() => controller.state.needsControlOf.length, POLL).toEqual(2);
   });
 
   it("should stop needing a channel once its sink is cleaned up", async () => {
     const ch = await createIndexed();
-    const { controller } = await setup(ch.key);
-    const sink = controller.create<SetChannelValue>(
-      setChannelValue({ channel: ch.key }),
+    const { controller } = await setup([ch.key]);
+    const sink = controller.create<control.SetChannelValue>(
+      control.setChannelValue({ channel: ch.key }),
     );
     assert(sink != null);
     await expect.poll(() => controller.state.needsControlOf.length, POLL).toEqual(2);
@@ -381,13 +382,89 @@ describe("control/aether/Controller", SUITE, () => {
     await expect.poll(() => controller.state.needsControlOf, POLL).toEqual([]);
   });
 
+  describe("when the channel lookup fails", () => {
+    const LOOKUP_FAILED: StatusText = {
+      name: CONTROLLER_NAME,
+      message: "Failed to retrieve the channels to control",
+      description: "Core unreachable",
+    };
+
+    const lookupFailures = (h: Parameters<typeof statusesOf>[0]): number =>
+      statusesOf(h).filter((s) => s.message === LOOKUP_FAILED.message).length;
+
+    /**
+     * Mounts a controller whose client fails every channel lookup. `lookups` counts the
+     * lookups that reached the Core.
+     */
+    const setupUnreachable = async () => {
+      const s = await setup([]);
+      const { client: mounted } = s.controller;
+      assert(mounted != null);
+      const isLookup = (target: string): boolean => target === "/channel/retrieve";
+      const send = rejectRequests(
+        mounted,
+        isLookup,
+        new Error(LOOKUP_FAILED.description),
+      );
+      const lookups = (): number =>
+        send.mock.calls.filter(([target]) => isLookup(target)).length;
+      return { ...s, lookups };
+    };
+
+    it("should report the error when a sink is added", async () => {
+      const ch = await createIndexed();
+      const { controller, handle } = await setupUnreachable();
+      controller.create(control.setChannelValue({ channel: ch.key }));
+      await expect.poll(() => statusesOf(handle), POLL).toContainEqual(LOOKUP_FAILED);
+      expect(controller.state.needsControlOf).toEqual([]);
+    });
+
+    /** Adds a sink for each channel, one lookup at a time, and returns the last. */
+    const addSinks = async (
+      { controller, lookups }: Awaited<ReturnType<typeof setupUnreachable>>,
+      channels: channel.Key[],
+    ): Promise<control.SetChannelValue> => {
+      let sink: control.SetChannelValue | null = null;
+      for (const [i, ch] of channels.entries()) {
+        sink = controller.create<control.SetChannelValue>(
+          control.setChannelValue({ channel: ch }),
+        );
+        await expect.poll(lookups, POLL).toEqual(i + 1);
+      }
+      assert(sink != null);
+      return sink;
+    };
+
+    it("should keep one status when the lookups fail again", async () => {
+      const [a, b] = await Promise.all([createIndexed(), createIndexed()]);
+      const s = await setupUnreachable();
+      const sink = await addSinks(s, [a.key, b.key]);
+      sink.cleanup();
+      await expect.poll(s.lookups, POLL).toEqual(3);
+      await expect.poll(() => lookupFailures(s.handle), POLL).toEqual(1);
+    });
+
+    it("should not report a lookup that fails after the controller is deleted", async () => {
+      const [a, b] = await Promise.all([createIndexed(), createIndexed()]);
+      const s = await setupUnreachable();
+      const sink = await addSinks(s, [a.key, b.key]);
+      // The operator dismisses the status, then closes the schematic, which removes its
+      // symbols before the controller.
+      s.handle.providers.status?.setState((p) => ({ ...p, statuses: [] }));
+      sink.cleanup();
+      s.handle.deleteChild(CONTROLLER_KEY);
+      await expect.poll(s.lookups, POLL).toEqual(3);
+      await expect.poll(() => lookupFailures(s.handle), POLL).toEqual(0);
+    });
+  });
+
   it("should control the other channels when a sink's channel was deleted", async () => {
     const ch = await createIndexed();
     const deleted = await createIndexed();
     await client.channels.delete(deleted.key);
-    const { controller, source, handle } = await setup(ch.key);
-    controller.create(setChannelValue({ channel: ch.key }));
-    controller.create(setChannelValue({ channel: deleted.key }));
+    const { controller, source, handle } = await setup([ch.key]);
+    controller.create(control.setChannelValue({ channel: ch.key }));
+    controller.create(control.setChannelValue({ channel: deleted.key }));
     controller.acquire();
     await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
     expect([...controller.state.needsControlOf].sort()).toEqual(
@@ -413,8 +490,8 @@ describe("control/aether/Controller", SUITE, () => {
     const { openWriter, openCount, writeCount } = interceptWrites((attempt) =>
       attempt === 1 ? new StreamClosed() : null,
     );
-    const { controller, source } = await setup(ch.key, openWriter);
-    controller.create(setChannelValue({ channel: ch.key }));
+    const { controller, source } = await setup([ch.key], openWriter);
+    controller.create(control.setChannelValue({ channel: ch.key }));
     controller.acquire();
     await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
     await controller.set({ [ch.key]: [1] });
@@ -427,8 +504,8 @@ describe("control/aether/Controller", SUITE, () => {
     const { openWriter, openCount, writeCount } = interceptWrites(
       () => new ValidationError("bad frame"),
     );
-    const { controller, source } = await setup(ch.key, openWriter);
-    controller.create(setChannelValue({ channel: ch.key }));
+    const { controller, source } = await setup([ch.key], openWriter);
+    controller.create(control.setChannelValue({ channel: ch.key }));
     controller.acquire();
     await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
     await expect(controller.set({ [ch.key]: [1] })).rejects.toThrow("bad frame");
@@ -438,8 +515,8 @@ describe("control/aether/Controller", SUITE, () => {
 
   it("should give up the control it holds once it is disabled", async () => {
     const ch = await createIndexed();
-    const { controller, source, setState } = await setup(ch.key);
-    controller.create(setChannelValue({ channel: ch.key }));
+    const { controller, source, setState } = await setup([ch.key]);
+    controller.create(control.setChannelValue({ channel: ch.key }));
     controller.acquire();
     // The stream can report the grant before the writer open answers.
     await expect.poll(() => controller.state.status, POLL).toEqual("acquired");
@@ -450,8 +527,8 @@ describe("control/aether/Controller", SUITE, () => {
 
   it("should take control when asked explicitly while disabled", async () => {
     const ch = await createIndexed();
-    const { controller, source, setState } = await setup(ch.key);
-    controller.create(setChannelValue({ channel: ch.key }));
+    const { controller, source, setState } = await setup([ch.key]);
+    controller.create(control.setChannelValue({ channel: ch.key }));
     setState({ disabled: true });
     controller.acquire();
     await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
@@ -461,8 +538,8 @@ describe("control/aether/Controller", SUITE, () => {
   it("should refuse to open a writer for a write while disabled", async () => {
     const ch = await createIndexed();
     const { openWriter, openCount } = interceptWrites();
-    const { controller, setState } = await setup(ch.key, openWriter);
-    controller.create(setChannelValue({ channel: ch.key }));
+    const { controller, setState } = await setup([ch.key], openWriter);
+    controller.create(control.setChannelValue({ channel: ch.key }));
     await expect.poll(() => controller.state.needsControlOf, POLL).toContain(ch.key);
     setState({ disabled: true });
     await controller.set({ [ch.key]: [1] });
@@ -473,8 +550,8 @@ describe("control/aether/Controller", SUITE, () => {
   it("should stand down when a write's writer opens after it was disabled", async () => {
     const ch = await createIndexed();
     const { openWriter, finishOpen, writeCount } = gateWriter();
-    const { controller, setState } = await setup(ch.key, openWriter);
-    controller.create(setChannelValue({ channel: ch.key }));
+    const { controller, setState } = await setup([ch.key], openWriter);
+    controller.create(control.setChannelValue({ channel: ch.key }));
     await expect.poll(() => controller.state.needsControlOf, POLL).toContain(ch.key);
     const write = controller.set({ [ch.key]: [1] });
     setState({ disabled: true });
@@ -487,8 +564,8 @@ describe("control/aether/Controller", SUITE, () => {
   it("should keep a writer the user asks for while a write is acquiring", async () => {
     const ch = await createIndexed();
     const { openWriter, finishOpen } = gateWriter();
-    const { controller, setState } = await setup(ch.key, openWriter);
-    controller.create(setChannelValue({ channel: ch.key }));
+    const { controller, setState } = await setup([ch.key], openWriter);
+    controller.create(control.setChannelValue({ channel: ch.key }));
     await expect.poll(() => controller.state.needsControlOf, POLL).toContain(ch.key);
     const write = controller.set({ [ch.key]: [1] });
     setState({ disabled: true });
@@ -500,8 +577,8 @@ describe("control/aether/Controller", SUITE, () => {
 
   it("should keep control while it is not disabled", async () => {
     const ch = await createIndexed();
-    const { controller, setState } = await setup(ch.key);
-    controller.create(setChannelValue({ channel: ch.key }));
+    const { controller, setState } = await setup([ch.key]);
+    controller.create(control.setChannelValue({ channel: ch.key }));
     controller.acquire();
     await expect.poll(() => controller.state.status, POLL).toEqual("acquired");
     setState({ disabled: false });
@@ -510,8 +587,8 @@ describe("control/aether/Controller", SUITE, () => {
 });
 
 describe("control/aether/AuthoritySource", SUITE, () => {
-  it("should report no channel when the source is bound to key zero", async () => {
-    const { source, controller } = await setup(0);
+  it("should report no channel when the source has no channels", async () => {
+    const { source, controller } = await setup([]);
     const status = source.value().data;
     expect(status.variant).toEqual("disabled");
     expect(status.message).toEqual("No channel");
@@ -521,7 +598,7 @@ describe("control/aether/AuthoritySource", SUITE, () => {
 
   it("should report uncontrolled when no subject holds the channel", async () => {
     const ch = await createVirtual();
-    const { source } = await setup(ch.key);
+    const { source } = await setup([ch.key]);
     const status = source.value().data;
     expect(status.variant).toEqual("disabled");
     expect(status.message).toEqual("Uncontrolled");
@@ -530,8 +607,8 @@ describe("control/aether/AuthoritySource", SUITE, () => {
 
   it("should succeed when the controller itself holds the channel", async () => {
     const ch = await createIndexed();
-    const { source, controller } = await setup(ch.key);
-    controller.create(setChannelValue({ channel: ch.key }));
+    const { source, controller } = await setup([ch.key]);
+    controller.create(control.setChannelValue({ channel: ch.key }));
     controller.acquire();
     await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
     expect(source.value().data.message).toEqual(`Controlled by ${CONTROLLER_NAME}`);
@@ -540,7 +617,7 @@ describe("control/aether/AuthoritySource", SUITE, () => {
 
   it("should error when another subject holds the channel", async () => {
     const ch = await createVirtual();
-    const { source } = await setup(ch.key);
+    const { source } = await setup([ch.key]);
     const { subject } = await hold(ch.key, "another_operator");
     await expect.poll(() => source.value().data.variant, POLL).toEqual("error");
     expect(source.value().data.message).toEqual(`Controlled by ${subject}`);
@@ -549,7 +626,7 @@ describe("control/aether/AuthoritySource", SUITE, () => {
 
   it("should carry the holder's authority and assigned color", async () => {
     const ch = await createVirtual();
-    const { source, colors } = await setup(ch.key);
+    const { source, colors } = await setup([ch.key]);
     const { subject } = await hold(ch.key, "another_operator");
     await expect.poll(() => source.value().data.variant, POLL).toEqual("error");
     const { details } = source.value().data;
@@ -558,9 +635,33 @@ describe("control/aether/AuthoritySource", SUITE, () => {
     expect(color.equals(details.color, colors.get(subject))).toBe(true);
   });
 
+  it("should show another holder, else uncontrolled, while the controller holds some channels", async () => {
+    const [a, b] = await Promise.all([createIndexed(), createIndexed()]);
+    const { source, controller } = await setup([a.key, b.key]);
+    controller.create(control.setChannelValue({ channel: a.key }));
+    controller.acquire();
+    const holder = await hold(b.key, "another_operator");
+    await expect
+      .poll(() => source.value().data.message, POLL)
+      .toEqual(`Controlled by ${holder.subject}`);
+    expect(source.value().data.variant).toEqual("error");
+    await holder.release();
+    await expect.poll(() => source.value().data.message, POLL).toEqual("Uncontrolled");
+  });
+
+  it("should succeed when the controller holds every channel", async () => {
+    const [a, b] = await Promise.all([createIndexed(), createIndexed()]);
+    const { source, controller } = await setup([a.key, b.key]);
+    controller.create(control.setChannelValue({ channel: a.key }));
+    controller.create(control.setChannelValue({ channel: b.key }));
+    controller.acquire();
+    await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
+    expect(source.value().data.message).toEqual(`Controlled by ${CONTROLLER_NAME}`);
+  });
+
   it("should follow a channel from uncontrolled to held to released", async () => {
     const ch = await createVirtual();
-    const { source } = await setup(ch.key);
+    const { source } = await setup([ch.key]);
     expect(source.value().data.message).toEqual("Uncontrolled");
     const holder = await hold(ch.key, "another_operator");
     await expect
@@ -572,7 +673,7 @@ describe("control/aether/AuthoritySource", SUITE, () => {
 
   it("should notify subscribers when control transfers", async () => {
     const ch = await createVirtual();
-    const { source } = await setup(ch.key);
+    const { source } = await setup([ch.key]);
     const handler = vi.fn();
     source.onChange(handler);
     source.value();
@@ -582,7 +683,7 @@ describe("control/aether/AuthoritySource", SUITE, () => {
 
   it("should stop notifying subscribers after cleanup", async () => {
     const ch = await createVirtual();
-    const { source, colors } = await setup(ch.key);
+    const { source, colors } = await setup([ch.key]);
     // The first read is what subscribes the source to the channel's control state.
     source.value();
     const handler = vi.fn();
@@ -595,5 +696,66 @@ describe("control/aether/AuthoritySource", SUITE, () => {
     await hold(ch.key, "another_operator");
     await expect.poll(() => witness.mock.calls.length > 0, POLL).toBe(true);
     expect(handler).not.toHaveBeenCalled();
+  });
+});
+
+describe("control/aether/AcquireChannelControl", SUITE, () => {
+  it("should set the authority of every channel", async () => {
+    const [a, b] = await Promise.all([createIndexed(), createIndexed()]);
+    const { controller } = await setup([a.key, b.key]);
+    const sink = controller.create<control.AcquireChannelControl>(
+      control.acquireChannelControl({ channels: [a.key, b.key], authority: 250 }),
+    );
+    assert(sink != null);
+    controller.create(control.setChannelValue({ channel: a.key }));
+    controller.create(control.setChannelValue({ channel: b.key }));
+    controller.acquire();
+    await expect.poll(() => controller.state.status, POLL).toEqual("acquired");
+    sink.set(true);
+    await expect
+      .poll(async () => {
+        const states = await client.control.retrieve([a.key, b.key]);
+        return states.map(({ authority }) => authority);
+      }, POLL)
+      .toEqual([250, 250]);
+  });
+
+  it("should release the authority of every channel", async () => {
+    const [a, b] = await Promise.all([createIndexed(), createIndexed()]);
+    const { controller } = await setup([a.key, b.key]);
+    const sink = controller.create<control.AcquireChannelControl>(
+      control.acquireChannelControl({ channels: [a.key, b.key], authority: 250 }),
+    );
+    assert(sink != null);
+    controller.create(control.setChannelValue({ channel: a.key }));
+    controller.create(control.setChannelValue({ channel: b.key }));
+    controller.acquire();
+    await expect.poll(() => controller.state.status, POLL).toEqual("acquired");
+    const authorities = async () => {
+      const states = await client.control.retrieve([a.key, b.key]);
+      return states.map(({ authority }) => authority);
+    };
+    sink.set(true);
+    await expect.poll(authorities, POLL).toEqual([250, 250]);
+    sink.set(false);
+    await expect.poll(authorities, POLL).toEqual([0, 0]);
+  });
+
+  it("should report a channel that does not exist", async () => {
+    const [a, b] = await Promise.all([createIndexed(), createIndexed()]);
+    await client.channels.delete(b.key);
+    const { controller, handle } = await setup([a.key]);
+    const sink = controller.create<control.AcquireChannelControl>(
+      control.acquireChannelControl({ channels: [a.key, b.key], authority: 250 }),
+    );
+    assert(sink != null);
+    sink.set(true);
+    await expect
+      .poll(() => statusesOf(handle), POLL)
+      .toContainEqual({
+        name: "",
+        message: "Failed to set channel authority",
+        description: `Found no channel with key ${b.key}`,
+      });
   });
 });

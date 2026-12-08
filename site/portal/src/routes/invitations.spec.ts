@@ -7,22 +7,23 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type APIRoute } from "astro";
+import { uuid } from "@synnaxlabs/x";
+import type { APIRoute } from "astro";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { POST as acceptRoute } from "@/pages/api/invitations/[key]/accept";
-import { event, invitation, type Organization } from "@/server/db/schema";
+import { schema } from "@/server/db";
 import { failingEvents, type Memory, openMemory } from "@/server/db/testutil";
 import { ADMIN_ROLE, MEMBER_ROLE, type Team } from "@/server/directory";
 import { badRequest } from "@/server/errors";
 import { NOW } from "@/server/license/testutil";
 import {
-  body,
   type ContextArgs,
   createAPIContext,
   createHarness,
   createInvitation,
   createOrganization,
+  expectError,
   type Harness,
 } from "@/testutil";
 
@@ -34,7 +35,7 @@ const OTHER = "user_other";
 describe("invitation routes", () => {
   let store: Memory;
   let h: Harness;
-  let acme: Organization;
+  let acme: schema.Organization;
 
   beforeAll(async () => {
     store = await openMemory();
@@ -58,16 +59,7 @@ describe("invitation routes", () => {
   const call = async (route: APIRoute, args: ContextArgs = {}): Promise<Response> =>
     await route(createAPIContext(h.portal, args));
 
-  const expectError = async (
-    res: Response,
-    status: number,
-    error: string,
-  ): Promise<void> => {
-    expect(res.status).toBe(status);
-    expect(await body(res)).toEqual({ error });
-  };
-
-  const invitations = async () => await store.query.select().from(invitation);
+  const invitations = async () => await store.query.select().from(schema.invitation);
 
   const roleOf = (userID: string): string | undefined =>
     h.directory.members[userID]?.find((t) => t.clerkOrgID === ACME)?.role;
@@ -90,7 +82,7 @@ describe("invitation routes", () => {
       const sent = await invite();
       h.signIn(CY);
       await accept(sent.key);
-      expect(await store.query.select().from(event)).toEqual([
+      expect(await store.query.select().from(schema.event)).toEqual([
         expect.objectContaining({
           kind: "accept_invitation",
           at: NOW,
@@ -137,7 +129,7 @@ describe("invitation routes", () => {
 
     it("should answer 404 for an unknown or malformed key", async () => {
       h.signIn(CY);
-      for (const key of [crypto.randomUUID(), "inv_1"])
+      for (const key of [uuid.create(), "inv_1"])
         await expectError(await accept(key), 404, "Invitation not found");
     });
 
@@ -157,7 +149,7 @@ describe("invitation routes", () => {
       h.signIn(CY);
       await expectError(await accept(sent.key), 400, "The team is full.");
       expect(await invitations()).toEqual([sent]);
-      expect(await store.query.select().from(event)).toEqual([]);
+      expect(await store.query.select().from(schema.event)).toEqual([]);
     });
 
     it("should keep the invitation when the event cannot be recorded", async () => {

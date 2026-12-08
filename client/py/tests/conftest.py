@@ -9,6 +9,7 @@
 
 import os
 from collections.abc import Callable, Iterator
+from typing import Any
 from uuid import UUID
 
 import pytest
@@ -19,10 +20,22 @@ from tests.proxy import Proxy
 from tests.task_targets import TaskTargets
 from x.strings import random_name
 
-HOST = os.environ.get("SYNNAX_HOST", "localhost")
-PORT = int(os.environ.get("SYNNAX_PORT", 9090))
+HOST = os.environ.get("SYNNAX_TEST_HOST", "localhost")
+PORT = int(os.environ.get("SYNNAX_TEST_PORT", "9090"))
 USERNAME = "synnax"
 PASSWORD = "seldon"
+
+# Fixtures that reach the Core. Every other Core fixture depends on one of these.
+CORE_FIXTURES = frozenset(
+    (
+        "client",
+        "login_info",
+        "fresh_client",
+        "counted_client",
+        "proxy",
+        "stalled_proxy",
+    )
+)
 
 
 @pytest.fixture(scope="session")
@@ -39,6 +52,17 @@ def client() -> sy.Synnax:
         password=PASSWORD,
         secure=False,
     )
+
+
+@pytest.fixture
+def fresh_client() -> Iterator[sy.Synnax]:
+    """A client of the test's own, closed after the test, for a test that changes the
+    state of a client, such as its middleware or signal handlers."""
+    c = sy.Synnax(
+        host=HOST, port=PORT, username=USERNAME, password=PASSWORD, secure=False
+    )
+    yield c
+    c.close()
 
 
 @pytest.fixture(scope="session")
@@ -62,14 +86,19 @@ def counted_client() -> tuple[sy.Synnax, RetrieveCounter]:
     return c, counter
 
 
-def _connect(proxy: Proxy) -> sy.Synnax:
+def _connect(proxy: Proxy, **kwargs: Any) -> sy.Synnax:
     return sy.Synnax(
         host="localhost",
         port=proxy.port,
         username=USERNAME,
         password=PASSWORD,
         secure=False,
+        **kwargs,
     )
+
+
+# Fails a stream 3 s after the Core sent its last keep-alive.
+_SHORT_KEEP_ALIVE = {"keep_alive": 1, "keep_alive_timeout": 3}
 
 
 @pytest.fixture
@@ -85,16 +114,21 @@ def proxied_client(proxy: Proxy) -> sy.Synnax:
 
 
 @pytest.fixture
-def early_proxy() -> Iterator[Proxy]:
-    """A proxy that sends a keep-alive ahead of each streamer's open ack."""
-    p = Proxy(HOST, PORT, inject_keep_alive=True)
+def keep_alive_client(proxy: Proxy) -> sy.Synnax:
+    return _connect(proxy, **_SHORT_KEEP_ALIVE)
+
+
+@pytest.fixture
+def stalled_proxy() -> Iterator[Proxy]:
+    """A proxy that stalls each WebSocket right after the Core's first message."""
+    p = Proxy(HOST, PORT, stall_after_open=True)
     yield p
     p.close()
 
 
 @pytest.fixture
-def early_proxied_client(early_proxy: Proxy) -> sy.Synnax:
-    return _connect(early_proxy)
+def stalled_keep_alive_client(stalled_proxy: Proxy) -> sy.Synnax:
+    return _connect(stalled_proxy, **_SHORT_KEEP_ALIVE)
 
 
 @pytest.fixture
@@ -129,12 +163,18 @@ def task_targets(client: sy.Synnax) -> TaskTargets:
 
 
 @pytest.fixture
+def rack(client: sy.Synnax) -> sy.Rack:
+    """A new rack that no Driver serves, so a test can answer task commands."""
+    return client.racks.create(name=random_name())
+
+
+@pytest.fixture
 def create_routing_key(client: sy.Synnax) -> Callable[[], UUID]:
     """Returns a function that creates a secret for a PagerDuty routing key and returns
     its key. A task config can only name a secret that exists."""
 
     def create() -> UUID:
-        return client.secrets.set(name="PagerDuty routing key", value="1" * 32).key
+        return client.secrets.create(name="PagerDuty routing key", value="1" * 32).key
 
     return create
 
@@ -154,9 +194,14 @@ def pytest_configure(config: pytest.Config) -> None:
     )
 
 
+# Runs before the `-m` filter, which reads the `core` marks.
+@pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(
     config: pytest.Config, items: list[pytest.Item]
 ) -> None:
+    for item in items:
+        if CORE_FIXTURES.intersection(getattr(item, "fixturenames", ())):
+            item.add_marker(pytest.mark.core)
     if config.getoption("--run-multi-node"):
         # If the flag is provided, no filtering is needed
         return

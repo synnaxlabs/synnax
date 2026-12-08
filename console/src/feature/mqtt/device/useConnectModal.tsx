@@ -19,6 +19,7 @@ import { Device as PDevice, type Flux } from "@synnaxlabs/pluto";
 import { caseconv, deep } from "@synnaxlabs/x";
 
 import { retrieveScanTask } from "@/feature/mqtt/device/retrieveScanTask";
+import { TEST_CONNECTION_COMMAND_TYPE } from "@/feature/mqtt/device/scan";
 import {
   type Device,
   INTEGRATION_KEY,
@@ -26,9 +27,9 @@ import {
   SCHEMAS,
   ZERO_PROPERTIES,
 } from "@/feature/mqtt/device/types";
-import { TEST_CONNECTION_COMMAND_TYPE } from "@/feature/mqtt/task/types";
 import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
+import { Rack } from "@/platform/rack";
 
 const path = deep.path<Device>();
 const { properties } = path;
@@ -106,7 +107,7 @@ export const Connect = ({
     },
   });
   const rackKey = Form.useFieldValue(path.rack, { ctx: form });
-  const reason = PlatformDevice.useBlockedReason({
+  const reason = Rack.useBlockedReason({
     integration: INTEGRATION_KEY,
     name: "MQTT",
     rack: rackKey,
@@ -193,13 +194,13 @@ export const Connect = ({
                     path={properties.certFile}
                     label="Client certificate"
                     padHelpText={false}
-                    inputProps={CERT_FILE_INPUT_PROPS}
+                    inputProps={NONE_INPUT_PROPS}
                   />
                   <Form.TextField
                     path={properties.keyFile}
                     label="Client key"
                     padHelpText={false}
-                    inputProps={KEY_FILE_INPUT_PROPS}
+                    inputProps={NONE_INPUT_PROPS}
                   />
                   <Text.Text level="small" color={9}>
                     Certificate and key files are paths on the Core host. An empty CA
@@ -237,6 +238,7 @@ export const Connect = ({
         variant={variant}
         message={stat.description}
         onConnect={() => save()}
+        onCancel={() => close()}
         onBack={onBack}
       />
     </PlatformDevice.ConnectFrame>
@@ -248,17 +250,17 @@ export const useConnectModal = PlatformDevice.createConnectModal(
   INTEGRATION_KEY,
 );
 
-const groupsRenderProp = Component.renderProp(
-  ({ value, onChange, ...rest }: Input.Control<string[]>) => (
-    <Input.Text
-      {...rest}
-      value={value.join(", ")}
-      onChange={(text) => onChange(parseGroups(text))}
-      onlyChangeOnBlur
-      placeholder="All groups"
-    />
-  ),
+const GroupsInput = ({ value, onChange, ...rest }: Input.Control<string[]>) => (
+  <Input.Text
+    {...rest}
+    value={value.join(", ")}
+    onChange={(text) => onChange(parseGroups(text))}
+    onlyChangeOnBlur
+    placeholder="All groups"
+  />
 );
+
+const groupsRenderProp = Component.renderProp(GroupsInput);
 
 const parseGroups = (text: string): string[] =>
   text
@@ -271,44 +273,39 @@ const HEADER = ["Device", "Connect", "MQTT broker"];
 const NAME_INPUT_PROPS = {
   level: "h2",
   variant: "text",
-  placeholder: "MQTT broker",
+  placeholder: "Broker name",
   "aria-label": "Name",
 } as const;
 
-const HOST_INPUT_PROPS = {
-  autoFocus: true,
-  placeholder: "broker.example.com",
-} as const;
+const HOST_INPUT_PROPS = { autoFocus: true } as const;
 
 // An empty port selects the default, which the placeholder names.
-const PORT_INPUT_PROPS = { placeholder: "1883" } as const;
+const PORT_INPUT_PROPS = { placeholder: "1883", showDragHandle: false } as const;
 
 const SECURE_PORT_INPUT_PROPS = { ...PORT_INPUT_PROPS, placeholder: "8883" } as const;
 
-const CLIENT_ID_INPUT_PROPS = {
-  placeholder: "Derived from the device when empty",
-} as const;
+const CLIENT_ID_INPUT_PROPS = { placeholder: "Auto" } as const;
 
 const KEEP_ALIVE_INPUT_PROPS = { placeholder: "30s" } as const;
 
 const USERNAME_INPUT_PROPS = { placeholder: "Anonymous" } as const;
 
-const PASSWORD_INPUT_PROPS = { type: "password" } as const;
+const PASSWORD_INPUT_PROPS = { type: "password", placeholder: "None" } as const;
 
-const CA_FILE_INPUT_PROPS = { placeholder: "/etc/ssl/certs/ca.pem" } as const;
+const CA_FILE_INPUT_PROPS = { placeholder: "System roots" } as const;
 
-const CERT_FILE_INPUT_PROPS = { placeholder: "/etc/ssl/certs/client.pem" } as const;
-
-const KEY_FILE_INPUT_PROPS = { placeholder: "/etc/ssl/private/client.key" } as const;
+const NONE_INPUT_PROPS = { placeholder: "None" } as const;
 
 const HOST_ID_INPUT_PROPS = { placeholder: "Passive host" } as const;
 
 const createOptionalNumericRenderProp = (
   props: Omit<Input.NumericProps, "value" | "onChange" | "onClear">,
-) =>
-  Component.renderProp((p: Input.Control<number | undefined>) => (
+) => {
+  const OptionalNumeric = (p: Input.Control<number | undefined>) => (
     <Input.Numeric {...p} {...props} onClear={() => p.onChange(undefined)} />
-  ));
+  );
+  return Component.renderProp(OptionalNumeric);
+};
 
 const renderPort = createOptionalNumericRenderProp(PORT_INPUT_PROPS);
 

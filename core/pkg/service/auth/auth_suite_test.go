@@ -20,12 +20,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 func TestAuth(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Auth Suite", SuiteConfig())
 }
 
@@ -42,6 +44,7 @@ var _ = BeforeSuite(func() { ShouldNotLeakGoroutines() })
 // Every spec gets its own db so sweeps and clocks never cross.
 var _ = BeforeEach(func(ctx SpecContext) {
 	db = DeferClose(gorp.Wrap(memkv.New()))
+	StartRun(db.Run)
 	users = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[user.Key, user.User]{
 		DB:   db,
 		Name: string(resource.TypeUser),

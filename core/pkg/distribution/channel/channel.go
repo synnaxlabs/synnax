@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package channel defines the distribution layer channel and its key. It also assigns
+// keys to new channels.
 package channel
 
 import (
@@ -15,8 +17,8 @@ import (
 	"strconv"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
-	"github.com/synnaxlabs/synnax/pkg/storage/ts"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
@@ -51,9 +53,6 @@ func (k Key) LocalKey() LocalKey { return LocalKey(k & 0xFFFFF) }
 // virtual channel.
 func (k Key) Free() bool { return k.Lease() == node.KeyFree }
 
-// StorageKey returns the storage layer representation of the channel key.
-func (k Key) StorageKey() ts.ChannelKey { return ts.ChannelKey(k) }
-
 // String implements fmt.Stringer.
 func (k Key) String() string { return strconv.FormatUint(uint64(k), 10) }
 
@@ -65,19 +64,13 @@ func KeysFromChannels(channels []Channel) Keys {
 	return lo.Map(channels, func(ch Channel, _ int) Key { return ch.Key() })
 }
 
-// KeysFromUint32 returns a slice of Keys from a slice of uint32. NOTE: This does not
-// copy the slice, it just reinterprets the memory.
+// KeysFromUint32 reinterprets a slice of uint32 as Keys without a copy.
 func KeysFromUint32(keys []uint32) Keys {
 	return unsafe.ReinterpretSlice[uint32, Key](keys)
 }
 
-// Uint32 converts the Keys to a slice of uint32. NOTE: This does not copy the slice, it
-// just reinterprets the memory.
+// Uint32 reinterprets the Keys as a slice of uint32 without a copy.
 func (k Keys) Uint32() []uint32 { return unsafe.ReinterpretSlice[Key, uint32](k) }
-
-// Storage returns the storage layer representation of the channel keys. NOTE: This does
-// not copy the slice, it just reinterprets the memory.
-func (k Keys) Storage() []ts.ChannelKey { return k.Uint32() }
 
 // Contains returns true if the slice contains the given key, false otherwise.
 func (k Keys) Contains(key Key) bool { return slices.Contains(k, key) }
@@ -113,6 +106,10 @@ type Channel struct {
 // Key returns the key for the Channel.
 func (c Channel) Key() Key { return NewKey(c.Leaseholder, c.LocalKey) }
 
+// LeasedVirtual returns true if c is a virtual channel that a node leases. It has no
+// storage, and the framer of its leaseholder writes it.
+func (c Channel) LeasedVirtual() bool { return c.Virtual && !c.Leaseholder.Free() }
+
 // Index returns the key for the Channel's index channel.
 func (c Channel) Index() Key {
 	if c.LocalIndex == 0 {
@@ -121,11 +118,10 @@ func (c Channel) Index() Key {
 	return NewKey(c.Leaseholder, c.LocalIndex)
 }
 
-// Lease implements the proxy.UnaryServer interface.
+// Lease returns the key of the node that leases the channel.
 func (c Channel) Lease() node.Key { return c.Leaseholder }
 
-// String implements stringer, returning a nicely formatted string representation of the
-// Channel.
+// String implements fmt.Stringer. It returns a readable form of the Channel.
 func (c Channel) String() string {
 	if c.Name != "" {
 		return fmt.Sprintf("[%s]<%d>", c.Name, c.Key())
@@ -133,17 +129,21 @@ func (c Channel) String() string {
 	return fmt.Sprintf("<%d>", c.Key())
 }
 
-// Storage returns the storage layer representation of the channel for creation in the
-// storage ts.DB. Virtual channels are never persisted by the storage layer: they are
-// registered at create time and re-registered from the channel table on boot.
-func (c Channel) Storage() ts.Channel {
-	return ts.Channel{
-		Key:         c.Key().StorageKey(),
-		Name:        c.Name,
-		IsIndex:     c.IsIndex,
-		DataType:    c.DataType,
-		Index:       c.Index().StorageKey(),
-		Virtual:     c.Virtual,
-		Concurrency: c.Concurrency,
+// ToStorage returns the storage representation of each channel that has a storage
+// channel. Free and virtual channels have none, so ToStorage leaves them out.
+func ToStorage(channels []Channel) []cesium.Channel {
+	stored := make([]cesium.Channel, 0, len(channels))
+	for _, c := range channels {
+		if c.Key().Free() || c.Virtual {
+			continue
+		}
+		stored = append(stored, cesium.Channel{
+			Key:         cesium.ChannelKey(c.Key()),
+			IsIndex:     c.IsIndex,
+			DataType:    c.DataType,
+			Index:       cesium.ChannelKey(c.Index()),
+			Concurrency: cesium.Concurrency(c.Concurrency),
+		})
 	}
+	return stored
 }

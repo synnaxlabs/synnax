@@ -8,11 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, xy } from "@synnaxlabs/x";
+import { box, color, TimeSpan, xy } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { telemTest } from "@/telem/aether/testutil";
-import { renderAether } from "@/testutil/renderAether";
+import { renderAether } from "@/testutil/internal";
 import { canvasTest } from "@/vis/render/testutil";
 import { scale } from "@/vis/scale/aether";
 
@@ -26,7 +26,11 @@ const GUTTER = scale.gutter({ showScale: true });
 
 const ACCENT = color.construct("#00ff00");
 
-const setup = (state: Record<string, unknown> = {}, value = 50) => {
+const setup = (
+  state: Record<string, unknown> = {},
+  value = 50,
+  seriesColors: color.Color[] = [],
+) => {
   const source = telemTest.source<number>(value);
   const recorder = canvasTest.record();
   const h = renderAether(scale.Scale, {
@@ -36,6 +40,7 @@ const setup = (state: Record<string, unknown> = {}, value = 50) => {
       ...state,
     }),
     theming: { theme: THEME, fontURLs: [] },
+    series: { colors: seriesColors },
     render: recorder,
   });
   return { component: h.component, recorder, source };
@@ -45,6 +50,14 @@ const texts = (recorder: canvasTest.Recorder): string[] =>
   recorder.upper2d.calls
     .filter((c) => c.op === "fillText")
     .map((c) => c.args[0] as string);
+
+// The along-axis coordinate of the tick that the label with the given text marks: the
+// tick line drawn just before it.
+const tickOf = (recorder: canvasTest.Recorder, text: string): unknown => {
+  const { calls } = recorder.upper2d;
+  const label = calls.findIndex((c) => c.op === "fillText" && c.args[0] === text);
+  return calls.slice(0, label).findLast((c) => c.op === "moveTo")?.args[1];
+};
 
 const canvasStyles = (
   recorder: canvasTest.Recorder,
@@ -109,6 +122,11 @@ describe("scale/aether/Scale", () => {
     it("should draw the readout without the fill", () => {
       const { recorder } = setup({ showFill: false, showScale: false });
       expect(texts(recorder)).toContain("50.00");
+    });
+
+    it("should draw the readout with tabular digits", () => {
+      const { recorder } = setup({ showFill: false, showScale: false });
+      expect(canvasTest.fontOf(recorder, "50.00")).toContain("Inter Tabular");
     });
 
     it("should draw no readout when the caret is off", () => {
@@ -179,6 +197,20 @@ describe("scale/aether/Scale", () => {
       expect(recorder.upper2d.calls.some(({ op }) => op === "fillText")).toBe(true);
       expect(recorder.lower2d.calls.some(({ op }) => op === "fillText")).toBe(false);
     });
+
+    it("should measure the fill from a stored lower above the upper", () => {
+      const reversed = setup({ bounds: { lower: 100, upper: 0 } }, 25);
+      const ordered = setup({ bounds: { lower: 0, upper: 100 } }, 75);
+      expect(fillRegions(reversed.recorder)).toEqual(fillRegions(ordered.recorder));
+      expect(fillRegions(ordered.recorder).length).toBeGreaterThan(0);
+    });
+
+    it("should draw inverted ticks for a stored lower above the upper", () => {
+      const reversed = setup({ showCaret: false, bounds: { lower: 100, upper: 0 } });
+      const ordered = setup({ showCaret: false, bounds: { lower: 0, upper: 100 } });
+      expect(tickOf(reversed.recorder, "100")).toEqual(tickOf(ordered.recorder, "0"));
+      expect(tickOf(ordered.recorder, "0")).toEqual(200);
+    });
   });
 
   describe("staleness", () => {
@@ -187,58 +219,29 @@ describe("scale/aether/Scale", () => {
 
     const STALE = color.hex(THEME.colors.warning.m1);
 
-    it("should recolor the fill once the source stops sending", () => {
-      const { recorder, source } = setup({
-        color: ACCENT,
-        showScale: false,
-        showCaret: false,
-        stalenessTimeout: 1,
+    it("should report each staleness transition through its state", () => {
+      const { component, source } = setup({
+        stalenessTimeout: TimeSpan.seconds(1).nanoseconds,
       });
       source.setValue(50);
-      expect(canvasStyles(recorder, "lower2d", "fillStyle")).not.toContain(STALE);
+      expect(component.state.stale).toBe(false);
       vi.advanceTimersByTime(2000);
-      expect(canvasStyles(recorder, "lower2d", "fillStyle")).toContain(STALE);
-    });
-
-    it("should stay live while samples keep arriving", () => {
-      const { recorder, source } = setup({
-        color: ACCENT,
-        showScale: false,
-        showCaret: false,
-        stalenessTimeout: 1,
-      });
-      for (let i = 0; i < 5; i++) {
-        source.setValue(50 + i);
-        vi.advanceTimersByTime(500);
-      }
-      expect(canvasStyles(recorder, "lower2d", "fillStyle")).not.toContain(STALE);
-    });
-
-    it("should recolor the readout once the source stops sending", () => {
-      const { recorder, source } = setup({
-        color: ACCENT,
-        showFill: false,
-        showScale: false,
-        stalenessTimeout: 1,
-      });
-      source.setValue(50);
-      vi.advanceTimersByTime(2000);
-      expect(canvasStyles(recorder, "upper2d", "fillStyle")).toContain(STALE);
-    });
-
-    it("should return to the configured color once a sample arrives", () => {
-      const { recorder, source } = setup({
-        color: ACCENT,
-        showScale: false,
-        showCaret: false,
-        stalenessTimeout: 1,
-      });
-      source.setValue(50);
-      vi.advanceTimersByTime(2000);
+      expect(component.state.stale).toBe(true);
       source.setValue(60);
-      expect(canvasStyles(recorder, "lower2d", "fillStyle").at(-1)).toEqual(
-        color.hex(ACCENT),
-      );
+      expect(component.state.stale).toBe(false);
+    });
+
+    it("should keep its own colors once the source stops sending", () => {
+      const { component, recorder, source } = setup({
+        color: ACCENT,
+        stalenessTimeout: TimeSpan.seconds(1).nanoseconds,
+      });
+      source.setValue(50);
+      vi.advanceTimersByTime(2000);
+      expect(component.state.stale).toBe(true);
+      component.render({});
+      expect(canvasStyles(recorder, "lower2d", "fillStyle")).not.toContain(STALE);
+      expect(canvasStyles(recorder, "upper2d", "fillStyle")).not.toContain(STALE);
     });
   });
 
@@ -265,6 +268,16 @@ describe("scale/aether/Scale", () => {
   });
 
   describe("color", () => {
+    it("should fill the level with the first series color while its color is absent", () => {
+      const { recorder } = setup({ showScale: false, showCaret: false }, 50, [
+        ACCENT,
+        color.construct("#0000ff"),
+      ]);
+      expect(canvasStyles(recorder, "lower2d", "fillStyle")).toContain(
+        color.hex(ACCENT),
+      );
+    });
+
     it("should stroke the ticks and the outline with the axis color", () => {
       const { recorder } = setup({ showCaret: false, axisColor: ACCENT });
       expect(styles(recorder, "strokeStyle")).toContain(color.hex(ACCENT));

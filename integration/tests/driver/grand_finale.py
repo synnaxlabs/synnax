@@ -27,6 +27,7 @@ from examples.opcua import OPCUASim
 
 import synnax as sy
 from framework import resources
+from framework.utils import hold
 from synnax import modbus, opcua
 from tests.driver.modbus_read import ModbusReadCoil, ModbusReadInputRegister
 from tests.driver.modbus_write import ModbusWriteCoil
@@ -79,7 +80,7 @@ class GrandFinale(SimulatorCase):
 
     def _create_tasks(self) -> None:
         modbus_device = self.client.devices.retrieve(name=ModbusSim.device_name)
-        opcua_device = self.client.devices.retrieve(name=OPCUASim.device_name)
+        opcua_server = self.client.opcua.servers.retrieve(name=OPCUASim.device_name)
 
         self.read_tasks = [
             modbus.ReadTask(
@@ -98,7 +99,7 @@ class GrandFinale(SimulatorCase):
             ),
             opcua.ReadTask(
                 name="GF OPC UA Float",
-                device=opcua_device.key,
+                device=opcua_server.key,
                 sample_rate=self.SAMPLE_RATE,
                 stream_rate=self.STREAM_RATE,
                 channels=OPCUAReadFloat.create_channels(self.client),
@@ -113,7 +114,7 @@ class GrandFinale(SimulatorCase):
             ),
             opcua.WriteTask(
                 name="GF OPC UA Write",
-                device=opcua_device.key,
+                device=opcua_server.key,
                 channels=OPCUAWriteFloat.create_channels(self.client),
             ),
         ]
@@ -144,28 +145,24 @@ class GrandFinale(SimulatorCase):
             [
                 sy.ni.AnalogReadTask(
                     name="GF NI Analog Read HS",
-                    device=devices["E101Mod1"].key,
                     sample_rate=NIAnalogReadHS.SAMPLE_RATE,
                     stream_rate=NIAnalogReadHS.STREAM_RATE,
                     channels=NIAnalogReadHS.create_channels(self.client, devices),
                 ),
                 sy.ni.AnalogReadTask(
                     name="GF NI Temperature Read",
-                    device="cross-device",
                     sample_rate=NIReadTemperature.SAMPLE_RATE,
                     stream_rate=NIReadTemperature.STREAM_RATE,
                     channels=NIReadTemperature.create_channels(self.client, devices),
                 ),
                 sy.ni.DigitalReadTask(
                     name="GF NI Digital Read",
-                    device=devices["E102Mod3"].key,
                     sample_rate=NIDigitalRead.SAMPLE_RATE,
                     stream_rate=NIDigitalRead.STREAM_RATE,
                     channels=NIDigitalRead.create_channels(self.client, devices),
                 ),
                 sy.ni.CounterReadTask(
                     name="GF NI Counter Frequency",
-                    device=devices["USB-6289"].key,
                     sample_rate=NICounterReadFrequency.SAMPLE_RATE,
                     stream_rate=NICounterReadFrequency.STREAM_RATE,
                     channels=NICounterReadFrequency.create_channels(
@@ -174,8 +171,6 @@ class GrandFinale(SimulatorCase):
                 ),
             ]
         )
-
-    # ── Run ──────────────────────────────────────────────────────────
 
     def run(self) -> None:
         self.log(
@@ -226,10 +221,10 @@ class GrandFinale(SimulatorCase):
     def _test_read_sample_counts(self, stack: ExitStack) -> None:
         self.log("Test 5 - Verify read sample counts")
 
-        start_time = sy.TimeStamp.now()
-        sy.sleep(self.TASK_DURATION.seconds * 1.25)  # noqa: TID251 fixed sample window
+        start_time = sy.Timestamp.now()
+        hold(self.TASK_DURATION.seconds * 1.25, reason="fixed sample window")
         stack.close()
-        end_time = sy.TimeStamp.now()
+        end_time = sy.Timestamp.now()
 
         time_range = sy.TimeRange(start_time, end_time)
         actual_duration = time_range.span.seconds
@@ -245,8 +240,6 @@ class GrandFinale(SimulatorCase):
             )
             self.log(f"  {task.name}: {counts[0]} samples")
 
-    # ── Helpers ──────────────────────────────────────────────────────
-
     @staticmethod
     def _read_channel_keys(task: ReadTask) -> list[int]:
         return [ch.channel for ch in task.config.channels]
@@ -256,8 +249,6 @@ class GrandFinale(SimulatorCase):
         if isinstance(task, modbus.WriteTask):
             return [ch.channel for ch in task.config.channels]
         return [ch.cmd_channel for ch in task.config.channels]
-
-    # ── Teardown ─────────────────────────────────────────────────────
 
     def teardown(self) -> None:
         for task in self.all_tasks:

@@ -7,11 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type FileTransport,
-  type UnaryClient,
-  type UploadBody,
-} from "@synnaxlabs/freighter";
+import type { FileTransport, UnaryClient, UploadBody } from "@synnaxlabs/freighter";
 import { array, filter } from "@synnaxlabs/x";
 import { z } from "zod";
 
@@ -28,6 +24,8 @@ import {
   set,
 } from "@/schematic/symbol/actions.gen";
 import {
+  type Builtin,
+  builtinZ,
   type Key,
   keyZ,
   type New,
@@ -36,6 +34,7 @@ import {
   retrieveResponseZ,
   type Symbol,
   symbolZ,
+  TYPE_RESOURCE_ID,
 } from "@/schematic/symbol/types.gen";
 import {
   compareCursors,
@@ -49,7 +48,7 @@ import {
 export const ACTION_CHANNEL_NAME = "sy_schematic_symbol_action_set";
 export const DELETE_CHANNEL_NAME = "sy_schematic_symbol_delete";
 
-const createReqZ = z.object({ symbols: symbolZ.array() });
+const createReqZ = z.object({ symbols: symbolZ.array(), dispatchKey: z.string() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 
 const retrieveMultiParamsZ = z.union([
@@ -61,14 +60,22 @@ const retrieveMultiParamsZ = z.union([
 ]);
 export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
 
-export type RetrieveSingleParams = { key: Key };
+/** Names one symbol. */
+export type RetrieveSingleParams = {
+  key: Key;
+  /**
+   * Fills `uses` with the schematics that use the symbol and that the caller can read.
+   */
+  includeUses?: boolean;
+};
 export type RetrieveParams = RetrieveSingleParams | RetrieveMultipleParams;
 
 const createResZ = z.object({ symbols: symbolZ.array() });
-const emptyResZ = z.object({});
+const emptyZ = z.object({});
 const exportGroupReqZ = z.object({ key: group.keyZ, encoding: imex.encodingZ });
 const importGroupResZ = z.object({ group: group.groupZ });
 const deleteGroupReqZ = z.object({ key: group.keyZ });
+const retrieveBuiltinsResZ = z.object({ builtins: builtinZ.array() });
 
 /** A symbol to create. Its group places it; with no group it sits in none. */
 export interface CreateParams extends New {}
@@ -84,7 +91,14 @@ export interface ClientConfig {
   groupStore: query.Table<group.Key, group.Group>;
 }
 
-export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Symbol> {
+export class Client extends query.Retriever<
+  typeof retrieveMultiParamsZ,
+  Key,
+  Symbol,
+  Symbol,
+  RetrieveSingleParams,
+  RetrieveSingleParams
+> {
   private readonly cfg: ClientConfig;
   private readonly store: query.Table<Key, Symbol>;
   private readonly dispatcher: actions.Controller<Key, Symbol, Action>;
@@ -94,9 +108,18 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Sy
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
     const store = cache.createTable<Key, Symbol>({
-      name: "schematicSymbols",
+      name: "symbols",
       fetch: async (keys) => await this.execRetrieve(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
+    });
+    const uses = new query.Uses<Key, Symbol, RetrieveRequest>({
+      name: "schematic symbol",
+      cache,
+      table: store,
+      key: keyZ,
+      retrieve: async (req) => await this.execRetrieve(req),
+      request: (key) => ({ where: { key }, includeUses: true }),
+      type: TYPE_RESOURCE_ID.type,
     });
     // Every write to a symbol reaches the client as actions.
     const dispatcher = new actions.Controller<Key, Symbol, Action>({
@@ -105,6 +128,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Sy
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(
         cfg.unary,
         "/schematic/symbol/dispatch",
@@ -121,17 +145,22 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Sy
       request: {
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
-        fetch: async (req) => await this.execRetrieve(req),
-        matches: (sym, req) => matches(group.MEMBER_LINES, sym, req.where),
+        fetch: async (req) => await uses.fetch(req),
+        // A matching symbol whose uses the client does not hold fetches the query
+        // again.
+        matches: (sym, req) =>
+          uses.match(sym, req, matches(group.MEMBER_LINES, sym, req.where)),
         serverComputed: (req) => serverComputed(group.MEMBER_LINES, req.where),
+        triggers: [uses.trigger],
       },
+      compose: (record, q) => uses.compose(record, q),
+      single: uses.single,
     });
     this.cfg = cfg;
     this.store = store;
     this.dispatcher = dispatcher;
-    this.setGroupRequest = group.createMoveRequest(
-      "/schematic/symbol/dispatch",
-      (keys, to) => group.moveCached(store, keys, to),
+    this.setGroupRequest = group.createMoveRequest((key, acts) =>
+      dispatcher.request("/schematic/symbol/dispatch", key, acts, dispatchResZ),
     );
   }
 
@@ -141,12 +170,17 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Sy
     options: CreateParams | CreateMultipleParams,
   ): Promise<Symbol | Symbol[]> {
     const isMany = "symbols" in options;
-    const symbols = isMany ? options.symbols : [options];
-    const res = await this.cfg.unary.send(
-      "/schematic/symbol/create",
-      { symbols },
-      createReqZ,
-      createResZ,
+    // Parsed once so the create holds the keys it generated.
+    const symbols = symbolZ.array().parse(isMany ? options.symbols : [options]);
+    const res = await this.dispatcher.create(
+      symbols.map(({ key }) => key),
+      async (dispatchKey) =>
+        await this.cfg.unary.send(
+          "/schematic/symbol/create",
+          { symbols, dispatchKey },
+          createReqZ,
+          createResZ,
+        ),
     );
     this.store.set(res.symbols);
     return isMany ? res.symbols : res.symbols[0];
@@ -179,7 +213,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Sy
           "/schematic/symbol/delete",
           { keys: keysArr },
           deleteReqZ,
-          emptyResZ,
+          emptyZ,
         ),
     });
     drop();
@@ -188,7 +222,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Sy
   /**
    * Exports every symbol in the group as a bundle: a zip archive holding one JSON file
    * per symbol beside a manifest.json naming the group. Two symbols that take the same
-   * file name keep distinct names through a numeric suffix, and children that are not
+   * filename keep distinct names through a numeric suffix, and children that are not
    * symbols are skipped. The caller pipes the stream wherever it likes without the
    * client buffering the whole archive.
    * @param options - the export options, including the serialization member files are
@@ -242,19 +276,33 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Sy
           "/schematic/symbol/group/delete",
           { key },
           deleteGroupReqZ,
-          emptyResZ,
+          emptyZ,
         ),
     });
     drop();
   }
 
-  private async execRetrieve(req: RetrieveRequest): Promise<Symbol[]> {
+  private async execRetrieve(req: RetrieveRequest): Promise<query.Answer<Symbol>> {
     const res = await this.cfg.unary.send(
       "/schematic/symbol/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.symbols;
+    return { records: res.symbols, seq: res.seq };
+  }
+
+  /**
+   * Returns the symbols that the Core ships, with their states and commands. Pluto
+   * holds their drawings.
+   */
+  async retrieveBuiltins(): Promise<Builtin[]> {
+    const res = await this.cfg.unary.send(
+      "/schematic/symbol/retrieve-builtins",
+      {},
+      emptyZ,
+      retrieveBuiltinsResZ,
+    );
+    return res.builtins;
   }
 }

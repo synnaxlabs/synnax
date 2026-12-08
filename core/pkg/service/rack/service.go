@@ -13,8 +13,10 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"runtime/pprof"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -27,6 +29,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/kv"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
@@ -41,7 +44,7 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	HostKey node.Key
-	// DB is the gorp database that racks will be stored in.
+	// DB is the Gorp database that racks will be stored in.
 	//
 	// [REQUIRED]
 	DB *gorp.DB
@@ -64,13 +67,19 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL - defaults to telem.Now]
 	Now func() telem.TimeStamp
+	// EmbeddedDriverDisabled is true when the embedded Driver does not run. The Core
+	// then creates no rack for it. A stored rack stays with no integrations, can be
+	// deleted, and passes a disabled status to its tasks and devices.
+	//
+	// [OPTIONAL - defaults to false]
+	EmbeddedDriverDisabled bool
 }
 
 var (
 	_ config.Config[ServiceConfig] = ServiceConfig{}
 	// DefaultServiceConfig is the default configuration for opening a rack service.
-	// Note that this configuration is not valid. See the Config documentation for more
-	// details on which fields must be set.
+	// This configuration is not valid on its own. See ServiceConfig for the fields that
+	// must be set.
 	DefaultServiceConfig = ServiceConfig{
 		HealthCheckInterval: 5 * telem.Second,
 		Now:                 telem.Now,
@@ -89,6 +98,11 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 		other.HealthCheckInterval,
 	)
 	c.Now = override.Nil(c.Now, other.Now)
+	c.EmbeddedDriverDisabled = override.If(
+		c.EmbeddedDriverDisabled,
+		other.EmbeddedDriverDisabled,
+		other.EmbeddedDriverDisabled,
+	)
 	return c
 }
 
@@ -110,7 +124,11 @@ type Service struct {
 	table           *gorp.Table[Key, Rack]
 	state           *actions.State[Key, Action]
 	indexes         indexes
+	// guard orders Run against Close.
+	guard lifetime.Guard
 	ServiceConfig
+	// EmbeddedKey is the key of the embedded Driver's rack. It is zero when the
+	// embedded Driver is disabled and no rack for it is stored.
 	EmbeddedKey Key
 }
 
@@ -171,8 +189,8 @@ func OpenService(
 }
 
 // Changes returns the changes that c made to racks.
-func (s *Service) Changes(ctx context.Context, c gorp.Commit) gorp.TxReader[Key, Rack] {
-	return s.table.Changes(ctx, c)
+func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Rack] {
+	return s.table.Changes(c)
 }
 
 // Actions returns the action batches that Writer attaches to its transactions.
@@ -180,21 +198,65 @@ func (s *Service) Actions() *actions.State[Key, Action] { return s.state }
 
 // OnSuspect calls handler with the outage of each rack that stops reporting, once for
 // each outage. A handler that returns an error is called again on the next health check
-// until it succeeds or the rack reports healthy.
+// until it succeeds or the rack reports healthy. Handlers run only while Run runs.
 func (s *Service) OnSuspect(handler SuspectHandler) observe.Disconnect {
 	return s.monitor.onSuspect(handler)
 }
 
 func (s *Service) loadEmbeddedRack(ctx context.Context) error {
-	r, err := s.RetrieveOrCreateEmbedded(
-		ctx,
-		fmt.Sprintf("Node %s Embedded Driver", s.HostKey),
-	)
-	if err != nil {
+	name := fmt.Sprintf("Node %s Embedded Driver", s.HostKey)
+	if !s.EmbeddedDriverDisabled {
+		r, err := s.RetrieveOrCreateEmbedded(ctx, name)
+		s.EmbeddedKey = r.Key
 		return err
 	}
-	s.EmbeddedKey = r.Key
-	return nil
+	return s.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		r, err := s.retrieveEmbedded(ctx, tx, name)
+		if errors.Is(err, query.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		s.EmbeddedKey = r.Key
+		if len(r.Integrations) == 0 {
+			return nil
+		}
+		// The Driver sets its integrations again when it next starts.
+		return s.NewWriter(tx).Apply(ctx, r.Key, NewSetAction(SetPayload{
+			Path:  []string{"integrations"},
+			Value: []string{},
+		}))
+	})
+}
+
+// retrieveEmbedded returns the embedded rack of this Core that was created with name.
+func (s *Service) retrieveEmbedded(
+	ctx context.Context,
+	tx gorp.Tx,
+	name string,
+) (r Rack, err error) {
+	q := s.NewRetrieve().Entry(&r)
+	b, closer, err := tx.Get(s.embeddedBindingKey(name))
+	switch {
+	case err == nil:
+		q = q.Where(MatchKeys(Key(binary.LittleEndian.Uint32(b))))
+		if err = closer.Close(); err != nil {
+			return r, err
+		}
+	case errors.Is(err, query.ErrNotFound):
+		q = q.
+			Where(MatchNames(name)).
+			Where(MatchEmbedded(true)).
+			Where(MatchNode(s.HostKey))
+	default:
+		return r, err
+	}
+	return r, q.Exec(ctx, tx)
+}
+
+func (s *Service) embeddedBindingKey(name string) []byte {
+	return []byte(s.HostKey.String() + ".rack.embedded." + name)
 }
 
 // RetrieveOrCreateEmbedded returns the embedded rack of this Core that was created with
@@ -206,34 +268,20 @@ func (s *Service) RetrieveOrCreateEmbedded(
 	name string,
 	acts ...Action,
 ) (r Rack, err error) {
-	bindingKey := []byte(s.HostKey.String() + ".rack.embedded." + name)
 	err = s.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		q := s.NewRetrieve().Entry(&r)
-		b, closer, err := tx.Get(ctx, bindingKey)
-		if err == nil {
-			q = q.Where(MatchKeys(Key(binary.LittleEndian.Uint32(b))))
-			if err = closer.Close(); err != nil {
-				return err
-			}
-		} else if errors.Is(err, query.ErrNotFound) {
-			q = q.
-				Where(MatchNames(name)).
-				Where(MatchEmbedded(true)).
-				Where(MatchNode(s.HostKey))
-		} else {
-			return err
-		}
 		w := s.NewWriter(tx)
-		if err = q.Exec(ctx, tx); errors.Is(err, query.ErrNotFound) {
+		r, err = s.retrieveEmbedded(ctx, tx, name)
+		switch {
+		case errors.Is(err, query.ErrNotFound):
 			if r, err = Reduce(Rack{Name: name, Embedded: true}, acts...); err != nil {
 				return err
 			}
 			if err = w.Create(ctx, &r); err != nil {
 				return err
 			}
-		} else if err != nil {
+		case err != nil:
 			return err
-		} else if len(acts) > 0 {
+		case len(acts) > 0:
 			if err = w.Apply(ctx, r.Key, acts...); err != nil {
 				return err
 			}
@@ -246,7 +294,7 @@ func (s *Service) RetrieveOrCreateEmbedded(
 		}
 		return tx.Set(
 			ctx,
-			bindingKey,
+			s.embeddedBindingKey(name),
 			binary.LittleEndian.AppendUint32(nil, uint32(r.Key)),
 		)
 	})
@@ -256,7 +304,26 @@ func (s *Service) RetrieveOrCreateEmbedded(
 	return r, nil
 }
 
-func (s *Service) Close() error { return s.closer.Close() }
+// Run marks each rack that sends no status within one HealthCheckInterval as not
+// running, and passes its outage to the OnSuspect handlers, until ctx ends. It then
+// returns nil. A second Run, or a Run after Close, returns an error.
+func (s *Service) Run(ctx context.Context) error {
+	if err := s.guard.Begin(); err != nil {
+		return err
+	}
+	defer s.guard.End()
+	pprof.Do(ctx, pprof.Labels("routine", "rack.monitor"), s.monitor.run)
+	return nil
+}
+
+// Close releases the resources of the Service. Call it after Run returns: while Run
+// runs, Close returns an error and closes nothing.
+func (s *Service) Close() error {
+	if first, err := s.guard.Close(); !first || err != nil {
+		return err
+	}
+	return s.closer.Close()
+}
 
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
@@ -267,6 +334,11 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		table:      s.table,
 		driverRole: s.DriverRole,
 		dispatcher: s.state.Dispatcher(),
+		deletableEmbedded: lo.Ternary(
+			s.EmbeddedDriverDisabled,
+			s.EmbeddedKey,
+			0,
+		),
 	}
 }
 

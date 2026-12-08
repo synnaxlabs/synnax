@@ -1,0 +1,33 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+syntax = "proto3";
+
+package grpc.udp_socket;
+
+import "core/pkg/api/udp/socket/pb/udp_socket.proto";
+import "core/pkg/service/udp/socket/pb/udp_socket.proto";
+
+option go_package = "github.com/synnaxlabs/synnax/pkg/transport/grpc/udp/socket";
+
+service UDPSocketCreateService {
+  rpc Exec(CreateRequest) returns (CreateResponse);
+}
+
+service UDPSocketRetrieveService {
+  rpc Exec(api.udp_socket.pb.RetrieveRequest) returns (api.udp_socket.pb.RetrieveResponse);
+}
+
+message CreateRequest {
+  repeated service.udp_socket.pb.Socket sockets = 1;
+}
+
+message CreateResponse {
+  repeated service.udp_socket.pb.Socket sockets = 1;
+}

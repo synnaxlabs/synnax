@@ -64,15 +64,23 @@ class Harness:
 
     def run(self, *args: str) -> str:
         """Runs the script and returns the notes it prints."""
-        result = subprocess.run(
-            [str(SCRIPT), *args],
-            cwd=self.path,
-            env=self.env,
-            capture_output=True,
-            text=True,
-        )
+        result = self._script(args, self.path)
         assert result.returncode == 0, result.stderr
         return result.stdout
+
+    def fail(self, *args: str, cwd: Path | None = None) -> str:
+        """Runs the script in cwd, which defaults to the repository, checks that it
+        fails, and returns its error output."""
+        result = self._script(args, cwd or self.path)
+        assert result.returncode != 0
+        return result.stderr
+
+    def _script(
+        self, args: tuple[str, ...], cwd: Path
+    ) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [str(SCRIPT), *args], cwd=cwd, env=self.env, capture_output=True, text=True
+        )
 
     def gh_args(self) -> list[str]:
         """Returns the arguments the script passed to generate the notes."""
@@ -99,15 +107,8 @@ class TestReleaseNotes:
         assert "previous_tag_name=driver/v0.1.0" in harness.gh_args()
 
     def test_fails_when_the_previous_tag_does_not_exist(self, harness: Harness) -> None:
-        result = subprocess.run(
-            [str(SCRIPT), "driver/v0.1.1", "HEAD", "c.yml", "driver/v0.1.0"],
-            cwd=harness.path,
-            env=harness.env,
-            capture_output=True,
-            text=True,
-        )
-        assert result.returncode != 0
-        assert "driver/v0.1.0" in result.stderr
+        stderr = harness.fail("driver/v0.1.1", "HEAD", "c.yml", "driver/v0.1.0")
+        assert "driver/v0.1.0" in stderr
         assert not harness.gh.calls()
 
     def test_omits_the_previous_tag_for_a_first_release(self, harness: Harness) -> None:
@@ -177,15 +178,8 @@ class TestReleaseNotes:
             ["git", "clone", "-q", "--depth", "1", f"file://{harness.path}", shallow],
             check=True,
         )
-        result = subprocess.run(
-            [str(SCRIPT), "core/v0.1.1", "HEAD", "c.yml"],
-            cwd=shallow,
-            env=harness.env,
-            capture_output=True,
-            text=True,
-        )
-        assert result.returncode != 0
-        assert "full clone" in result.stderr
+        stderr = harness.fail("core/v0.1.1", "HEAD", "c.yml", cwd=shallow)
+        assert "full clone" in stderr
 
 
 MINOR = f"""## What's Changed
@@ -217,7 +211,7 @@ ONLY_STAGE = f"""## What's Changed
 
 class Train(Harness):
     """Main holds a stall fix (#11), a leak fix (#12), and a stage fix (#14) after
-    core/v0.60.0. The checkout is release/core-0.60 at core/v0.60.0."""
+    core/v0.60.0. The checkout is release/0.60 at core/v0.60.0."""
 
     def __init__(self, *, path: Path) -> None:
         super().__init__(path=path, body=MINOR)
@@ -225,7 +219,17 @@ class Train(Harness):
         self.stall = self.commit("Fix a stall (#11)")
         self.leak = self.commit("Fix a leak (#12)")
         self.stage = self.commit("Fix a stage (#14)")
-        self.git("checkout", "-q", "-b", "release/core-0.60", "core/v0.60.0")
+        self.git("checkout", "-q", "-b", "release/0.60", "core/v0.60.0")
+
+    def pick(
+        self,
+        *commits: dict[str, Any],
+        message: str = "Pick the stall fix (0.60.1) (#13)",
+    ) -> None:
+        """Lands pick PR #13 of commits on release/0.60 and tags it core/v0.60.1."""
+        self.commit(message)
+        self.git("tag", "core/v0.60.1")
+        self.gh.serve("api */pulls/13/commits", list(commits))
 
     def serve_message(self, sha: str, message: str = "") -> None:
         """Serves the message of a commit that is not in the clone."""
@@ -298,7 +302,7 @@ class TestCherryPicks:
         assert f"### Core\n* Fix a stall by @someone in {PULL}/11" in notes
 
     def test_keeps_a_fix_the_previous_tag_does_not_hold(self, train: Train) -> None:
-        train.git("checkout", "-q", "-b", "release/core-0.59", "main~3")
+        train.git("checkout", "-q", "-b", "release/0.59", "main~3")
         train.git("cherry-pick", "-x", train.stall)
         train.git("tag", "core/v0.59.2")
         notes = train.run("core/v0.61.0", "main", "c.yml", "core/v0.60.0")
@@ -306,9 +310,7 @@ class TestCherryPicks:
 
     def test_leaves_out_a_fix_picked_from_its_pr_branch(self, train: Train) -> None:
         branch = "0123456789abcdef0123456789abcdef01234567"
-        train.commit("Pick the stall fix (0.60.1) (#13)")
-        train.git("tag", "core/v0.60.1")
-        train.gh.serve("api */pulls/13/commits", [picked("Fix a stall", branch)])
+        train.pick(picked("Fix a stall", branch))
         train.serve_message(branch, "Fix a stall")
         train.gh.serve(f"api */commits/{branch}/pulls", MERGED_11)
         train.gh.serve("api */pulls/11/commits", [pr_commit(branch)])
@@ -319,7 +321,7 @@ class TestCherryPicks:
     def test_leaves_out_a_fix_picked_from_a_kept_pr_branch(self, train: Train) -> None:
         train.git("checkout", "-q", "-b", "fix-stall", "main~3")
         branch = train.commit("Fix a stall")
-        train.git("checkout", "-q", "release/core-0.60")
+        train.git("checkout", "-q", "release/0.60")
         train.git("cherry-pick", "-x", branch)
         train.git("tag", "core/v0.60.1")
         train.gh.serve(f"api */commits/{branch}/pulls", MERGED_11)
@@ -331,9 +333,7 @@ class TestCherryPicks:
     def test_keeps_a_pr_whose_branch_was_picked_in_part(self, train: Train) -> None:
         branch = "0123456789abcdef0123456789abcdef01234567"
         later = "89abcdef0123456789abcdef0123456789abcdef"
-        train.commit("Pick the stall fix (0.60.1) (#13)")
-        train.git("tag", "core/v0.60.1")
-        train.gh.serve("api */pulls/13/commits", [picked("Fix a stall", branch)])
+        train.pick(picked("Fix a stall", branch))
         train.serve_message(branch, "Fix a stall")
         train.gh.serve(f"api */commits/{branch}/pulls", MERGED_11)
         train.gh.serve("api */pulls/11/commits", [pr_commit(branch), pr_commit(later)])
@@ -341,13 +341,13 @@ class TestCherryPicks:
         assert notes.strip() == MINOR.strip()
 
     def test_leaves_out_a_fix_picked_from_an_older_train(self, train: Train) -> None:
-        train.git("checkout", "-q", "-b", "release/core-0.59", "core/v0.60.0")
+        train.git("checkout", "-q", "-b", "release/0.59", "core/v0.60.0")
         older = train.commit("Pick the stall fix (0.59.2) (#20)")
         train.gh.serve(
             "api */pulls/20/commits",
             [picked("Fix a stall (#11)", train.stall, "a" * 40)],
         )
-        train.git("checkout", "-q", "release/core-0.60")
+        train.git("checkout", "-q", "release/0.60")
         train.commit("Pick the stall fix (0.60.1) (#21)")
         train.git("tag", "core/v0.60.1")
         train.gh.serve(
@@ -370,9 +370,7 @@ class TestCherryPicks:
 
     def test_keeps_every_fix_when_github_lacks_the_source(self, train: Train) -> None:
         local = "0123456789abcdef0123456789abcdef01234567"
-        train.commit("Pick the stall fix (0.60.1) (#13)")
-        train.git("tag", "core/v0.60.1")
-        train.gh.serve("api */pulls/13/commits", [picked("Fix a stall", local)])
+        train.pick(picked("Fix a stall", local))
         for route in (f"api */commits/{local}", f"api */commits/{local}/pulls"):
             train.gh.fail(route, f"gh: No commit found for SHA: {local} (HTTP 422)")
         notes = train.run("core/v0.61.0", "main", "c.yml", "core/v0.60.1")
@@ -380,29 +378,18 @@ class TestCherryPicks:
 
     def test_fails_when_github_rejects_the_source_lookup(self, train: Train) -> None:
         branch = "0123456789abcdef0123456789abcdef01234567"
-        train.commit("Pick the stall fix (0.60.1) (#13)")
-        train.git("tag", "core/v0.60.1")
-        train.gh.serve("api */pulls/13/commits", [picked("Fix a stall", branch)])
+        train.pick(picked("Fix a stall", branch))
         train.serve_message(branch, "Fix a stall")
         train.gh.fail(
             f"api */commits/{branch}/pulls", "gh: Resource not accessible (HTTP 403)"
         )
-        result = subprocess.run(
-            [str(SCRIPT), "core/v0.61.0", "main", "c.yml", "core/v0.60.1"],
-            cwd=train.path,
-            env=train.env,
-            capture_output=True,
-            text=True,
-        )
-        assert result.returncode != 0
-        assert "HTTP 403" in result.stderr
+        stderr = train.fail("core/v0.61.0", "main", "c.yml", "core/v0.60.1")
+        assert "HTTP 403" in stderr
 
     def test_ignores_merge_commits_of_a_picked_pr_branch(self, train: Train) -> None:
         branch = "0123456789abcdef0123456789abcdef01234567"
         merge = "89abcdef0123456789abcdef0123456789abcdef"
-        train.commit("Pick the stall fix (0.60.1) (#13)")
-        train.git("tag", "core/v0.60.1")
-        train.gh.serve("api */pulls/13/commits", [picked("Fix a stall", branch)])
+        train.pick(picked("Fix a stall", branch))
         train.serve_message(branch, "Fix a stall")
         train.gh.serve(f"api */commits/{branch}/pulls", MERGED_11)
         train.gh.serve(
@@ -420,15 +407,12 @@ class TestCherryPicks:
 
     def test_keeps_a_fix_reverted_inside_its_pick_pr(self, train: Train) -> None:
         stage_pick = "0123456789abcdef0123456789abcdef01234567"
-        train.commit("Pick the stall and stage fixes (0.60.1) (#13)")
-        train.git("tag", "core/v0.60.1")
-        train.gh.serve(
-            "api */pulls/13/commits",
-            [
-                picked("Fix a stall (#11)", train.stall, "a" * 40),
-                picked("Fix a stage (#14)", train.stage, stage_pick),
-                pr_commit("b" * 40, f"Revert\n\nThis reverts commit {stage_pick}."),
-            ],
+        message = "Pick the stall and stage fixes (0.60.1) (#13)"
+        train.pick(
+            picked("Fix a stall (#11)", train.stall, "a" * 40),
+            picked("Fix a stage (#14)", train.stage, stage_pick),
+            pr_commit("b" * 40, f"Revert\n\nThis reverts commit {stage_pick}."),
+            message=message,
         )
         notes = train.run("core/v0.61.0", "main", "c.yml", "core/v0.60.1")
         assert f"{PULL}/11" not in notes
@@ -465,7 +449,7 @@ class TestCherryPicks:
         train.git("checkout", "-q", "-b", "later", "main")
         train.git("revert", "--no-edit", train.stall)
         revert = train.git("rev-parse", "HEAD")
-        train.git("checkout", "-q", "release/core-0.60")
+        train.git("checkout", "-q", "release/0.60")
         train.git("cherry-pick", "-x", train.stall)
         train.git("cherry-pick", "-x", revert)
         train.git("tag", "core/v0.60.1")
@@ -481,7 +465,7 @@ class TestCherryPicks:
         revert = train.git("rev-parse", "HEAD")
         train.git("revert", "--no-edit", revert)
         reland = train.git("rev-parse", "HEAD")
-        train.git("checkout", "-q", "release/core-0.60")
+        train.git("checkout", "-q", "release/0.60")
         train.git("cherry-pick", "-x", train.stall)
         train.git("cherry-pick", "-x", revert)
         train.git("cherry-pick", "-x", reland)
@@ -496,7 +480,7 @@ class TestCherryPicks:
         train.git("checkout", "-q", "main")
         train.git("revert", "--no-edit", train.stall)
         revert = train.git("rev-parse", "HEAD")
-        train.git("checkout", "-q", "release/core-0.60")
+        train.git("checkout", "-q", "release/0.60")
         train.git("cherry-pick", "-x", train.stall)
         train.git("cherry-pick", "-x", revert)
         train.git("cherry-pick", "-x", train.stall)
@@ -507,14 +491,9 @@ class TestCherryPicks:
 
     def test_keeps_a_fix_and_its_revert_picked_in_one_pr(self, train: Train) -> None:
         revert = "0123456789abcdef0123456789abcdef01234567"
-        train.commit("Pick the stall fix (0.60.1) (#13)")
-        train.git("tag", "core/v0.60.1")
-        train.gh.serve(
-            "api */pulls/13/commits",
-            [
-                picked("Fix a stall (#11)", train.stall, "a" * 40),
-                picked_revert(revert, train.stall, "b" * 40),
-            ],
+        train.pick(
+            picked("Fix a stall (#11)", train.stall, "a" * 40),
+            picked_revert(revert, train.stall, "b" * 40),
         )
         train.serve_message(revert, f"Revert\n\nThis reverts commit {train.stall}.")
         notes = train.run("core/v0.61.0", "main", "c.yml", "core/v0.60.1")
@@ -523,15 +502,10 @@ class TestCherryPicks:
     def test_leaves_out_a_fix_relanded_in_one_pick_pr(self, train: Train) -> None:
         revert = "0123456789abcdef0123456789abcdef01234567"
         reland = "89abcdef0123456789abcdef0123456789abcdef"
-        train.commit("Pick the stall fix (0.60.1) (#13)")
-        train.git("tag", "core/v0.60.1")
-        train.gh.serve(
-            "api */pulls/13/commits",
-            [
-                picked("Fix a stall (#11)", train.stall, "a" * 40),
-                picked_revert(revert, train.stall, "b" * 40),
-                picked_revert(reland, revert, "c" * 40),
-            ],
+        train.pick(
+            picked("Fix a stall (#11)", train.stall, "a" * 40),
+            picked_revert(revert, train.stall, "b" * 40),
+            picked_revert(reland, revert, "c" * 40),
         )
         train.serve_message(revert, f"Revert\n\nThis reverts commit {train.stall}.")
         train.serve_message(reland, f"Revert\n\nThis reverts commit {revert}.")
@@ -542,28 +516,18 @@ class TestCherryPicks:
         assert f"* Fix a leak by @someone in {PULL}/12" in notes
 
     def test_fails_when_a_pick_pr_reaches_the_commit_limit(self, train: Train) -> None:
-        train.commit("Pick the stall fix (0.60.1) (#13)")
-        train.git("tag", "core/v0.60.1")
-        train.gh.serve(
-            "api */pulls/13/commits",
-            [picked("Fix a stall (#11)", train.stall, f"{i:040x}") for i in range(250)],
+        train.pick(
+            *(picked("Fix a stall (#11)", train.stall, f"{i:040x}") for i in range(250))
         )
-        result = subprocess.run(
-            [str(SCRIPT), "core/v0.61.0", "main", "c.yml", "core/v0.60.1"],
-            cwd=train.path,
-            env=train.env,
-            capture_output=True,
-            text=True,
-        )
-        assert result.returncode != 0
-        assert "PR #13 has 250 or more commits" in result.stderr
+        stderr = train.fail("core/v0.61.0", "main", "c.yml", "core/v0.60.1")
+        assert "PR #13 has 250 or more commits" in stderr
 
     def test_keeps_a_fix_and_its_picked_revert_pr(self, train: Train) -> None:
         train.git("checkout", "-q", "main")
         revert = train.commit(
             f'Revert "Fix a stall (#11)" (#16)\n\nThis reverts commit {train.stall}.'
         )
-        train.git("checkout", "-q", "release/core-0.60")
+        train.git("checkout", "-q", "release/0.60")
         train.git("cherry-pick", "-x", train.stall)
         train.git("cherry-pick", "-x", revert)
         train.git("tag", "core/v0.60.1")
@@ -580,7 +544,7 @@ class TestCherryPicks:
         reland = train.commit(
             f"Re-land the stall fix (#17)\n\nThis reverts commit {revert}."
         )
-        train.git("checkout", "-q", "release/core-0.60")
+        train.git("checkout", "-q", "release/0.60")
         for commit in (train.stall, revert, reland):
             train.git("cherry-pick", "-x", commit)
         train.git("tag", "core/v0.60.1")
@@ -594,20 +558,17 @@ class TestCherryPicks:
         self, train: Train
     ) -> None:
         stage_pick = "0123456789abcdef0123456789abcdef01234567"
-        train.commit(
+        message = (
             "Pick the stall and stage fixes (0.60.1) (#13)\n\n"
             f"(cherry picked from commit {train.stall})\n"
             f"(cherry picked from commit {train.stage})\n"
             f"This reverts commit {stage_pick}."
         )
-        train.git("tag", "core/v0.60.1")
-        train.gh.serve(
-            "api */pulls/13/commits",
-            [
-                picked("Fix a stall (#11)", train.stall, "a" * 40),
-                picked("Fix a stage (#14)", train.stage, stage_pick),
-                pr_commit("b" * 40, f"Revert\n\nThis reverts commit {stage_pick}."),
-            ],
+        train.pick(
+            picked("Fix a stall (#11)", train.stall, "a" * 40),
+            picked("Fix a stage (#14)", train.stage, stage_pick),
+            pr_commit("b" * 40, f"Revert\n\nThis reverts commit {stage_pick}."),
+            message=message,
         )
         notes = train.run("core/v0.61.0", "main", "c.yml", "core/v0.60.1")
         assert f"{PULL}/11" not in notes
@@ -642,7 +603,7 @@ class TestCherryPicks:
         revert = train.commit(
             f"Revert a stall fix (#16)\n\nThis reverts commit {base}."
         )
-        train.git("checkout", "-q", "release/core-0.60")
+        train.git("checkout", "-q", "release/0.60")
         train.git("cherry-pick", "-x", revert)
         train.git("tag", "core/v0.60.1")
         train.gh.serve("api */releases/generate-notes", {"body": WITH_REVERTS})

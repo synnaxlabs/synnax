@@ -13,169 +13,220 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/x/confluence"
-	"github.com/synnaxlabs/x/io/fs"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 )
 
 // BenchmarkReadDomains reads an index and a data channel stored as one-sample domains,
-// the shape that many short writer sessions leave behind.
+// the shape that many short writer sessions leave behind. With an open writer, a writer
+// that has committed one more domain stays open during the reads.
 func BenchmarkReadDomains(b *testing.B) {
 	for _, count := range []int{1, 100, 1_000} {
-		b.Run(fmt.Sprintf("domains=%d", count), func(b *testing.B) {
-			ctx := b.Context()
-			db, err := cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(fs.NewMem()),
-				cesium.WithInstrumentation(alamos.New("bench")),
-			)
-			if err != nil {
-				b.Fatal(err)
+		for _, open := range []bool{false, true} {
+			name := fmt.Sprintf("domains=%d", count)
+			if open {
+				name += "/writer=open"
 			}
-			defer func() {
-				if err := db.Close(); err != nil {
-					b.Error(err)
-				}
-			}()
-			keys := []cesium.ChannelKey{1, 2}
-			if err := db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key:      keys[0],
-					Name:     "time",
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key:      keys[1],
-					Name:     "data",
-					Index:    keys[0],
-					DataType: telem.Float32T,
-				},
+			b.Run(name, func(b *testing.B) { benchmarkReadDomains(b, count, open) })
+		}
+	}
+}
+
+func benchmarkReadDomains(b *testing.B, count int, open bool) {
+	b.Helper()
+	ctx := b.Context()
+	db := openBenchDB(b, true)
+	keys := []cesium.ChannelKey{1, 2}
+	createBenchChannels(b, db, keys)
+	frame := func(i int) (telem.TimeStamp, cesium.Frame) {
+		start := telem.TimeStamp(i+1) * telem.SecondTS
+		return start, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeriesV(start),
+			telem.NewSeriesV(float32(i)),
+		})
+	}
+	for i := range count {
+		start, fr := frame(i)
+		if err := write(ctx, db, start, fr); err != nil {
+			b.Fatal(err)
+		}
+	}
+	if open {
+		start, fr := frame(count)
+		count++
+		w, err := db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    keys[0],
+			Start:    start,
+		})
+		if err != nil {
+			b.Fatal(err)
+		}
+		defer func() {
+			if err := w.Close(); err != nil {
+				b.Error(err)
+			}
+		}()
+		if _, _, err := w.Write(ctx, fr, nil); err != nil {
+			b.Fatal(err)
+		}
+		if _, _, err := w.Commit(ctx, nil); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if read := readAll(b, db, keys); read != 2*count {
+			b.Fatalf("read %d samples, want %d", read, 2*count)
+		}
+	}
+}
+
+// readAll reads every sample of keys with AutoSpan and returns the number read.
+func readAll(b *testing.B, db *cesium.DB, keys []cesium.ChannelKey) int {
+	b.Helper()
+	iter, err := db.OpenIterator(cesium.IteratorConfig{
+		Bounds:   telem.TimeRangeMax,
+		Channels: keys,
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	read := 0
+	for iter.SeekFirst(); iter.Next(cesium.AutoSpan); {
+		for _, series := range iter.Value().SeriesSlice() {
+			read += int(series.Len())
+		}
+	}
+	if err := iter.Close(); err != nil {
+		b.Fatal(err)
+	}
+	return read
+}
+
+// layout returns the options of the old layout, or of the pointer log with opts.
+func layout(pointerLog bool, opts ...cesium.Option) []cesium.Option {
+	if pointerLog {
+		return append([]cesium.Option{cesium.WithPointerLog()}, opts...)
+	}
+	return nil
+}
+
+// writeBenchData writes n timestamps one millisecond apart to the index keys[0], and
+// n-late zeros to each data key of keys from the stamp at late, and returns the stamps.
+// On the pointer log, where a frame holds every key of its writer, a writer of the
+// index alone writes the stamps before late.
+func writeBenchData(
+	b *testing.B,
+	db *cesium.DB,
+	keys []cesium.ChannelKey,
+	n, late int,
+	pointerLog bool,
+) []telem.TimeStamp {
+	b.Helper()
+	if !pointerLog {
+		stamps := writeBenchStamps(b, db, keys[0], n)
+		data := telem.NewSeriesV(make([]float32, n-late)...)
+		for _, key := range keys[1:] {
+			if err := writeSeries(
+				b.Context(),
+				db,
+				key,
+				stamps[late],
+				data,
 			); err != nil {
 				b.Fatal(err)
 			}
-			for i := range count {
-				start := telem.TimeStamp(i+1) * telem.SecondTS
-				if err := db.Write(ctx, start, telem.MultiFrame(
-					keys,
-					[]telem.Series{
-						telem.NewSeriesV(start),
-						telem.NewSeriesV(float32(i)),
-					},
-				)); err != nil {
-					b.Fatal(err)
-				}
-			}
-			b.ReportAllocs()
-			for b.Loop() {
-				iter, err := db.OpenIterator(cesium.IteratorConfig{
-					Bounds:   telem.TimeRangeMax,
-					Channels: keys,
-				})
-				if err != nil {
-					b.Fatal(err)
-				}
-				read := 0
-				for iter.SeekFirst(); iter.Next(cesium.AutoSpan); {
-					for _, series := range iter.Value().SeriesSlice() {
-						read += int(series.Len())
-					}
-				}
-				if err := iter.Close(); err != nil {
-					b.Fatal(err)
-				}
-				if read != 2*count {
-					b.Fatalf("read %d samples, want %d", read, 2*count)
-				}
-			}
-		})
+		}
+		return stamps
 	}
+	stamps := make([]telem.TimeStamp, n)
+	for i := range stamps {
+		stamps[i] = telem.TimeStamp(i+1) * telem.MillisecondTS
+	}
+	if late > 0 {
+		writeBenchStamps(b, db, keys[0], late)
+	}
+	w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
+		Channels: keys,
+		Clock:    keys[0],
+		Start:    stamps[late],
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	series := []telem.Series{telem.NewSeriesV(stamps[late:]...)}
+	data := telem.NewSeriesV(make([]float32, n-late)...)
+	for range keys[1:] {
+		series = append(series, data)
+	}
+	if _, _, err = w.Write(
+		b.Context(),
+		telem.MultiFrame(keys, series),
+		nil,
+	); err != nil {
+		b.Fatal(err)
+	}
+	if _, _, err = w.Commit(b.Context(), nil); err != nil {
+		b.Fatal(err)
+	}
+	if err = w.Close(); err != nil {
+		b.Fatal(err)
+	}
+	return stamps
+}
+
+// writeBenchStamps writes n timestamps one millisecond apart to the index channel key
+// and returns them.
+func writeBenchStamps(
+	b *testing.B,
+	db *cesium.DB,
+	key cesium.ChannelKey,
+	n int,
+) []telem.TimeStamp {
+	b.Helper()
+	stamps := make([]telem.TimeStamp, n)
+	for i := range stamps {
+		stamps[i] = telem.TimeStamp(i+1) * telem.MillisecondTS
+	}
+	if err := writeSeries(
+		b.Context(), db,
+		key,
+		stamps[0],
+		telem.NewSeriesV(stamps...),
+	); err != nil {
+		b.Fatal(err)
+	}
+	return stamps
 }
 
 // BenchmarkReadSamples reads an index and a data channel that hold a million samples in
 // one domain each, with the data starting at the first index sample or partway through
 // the index.
-func BenchmarkReadSamples(b *testing.B) {
+func BenchmarkReadSamples(b *testing.B) { readSamples(b, false) }
+
+// BenchmarkReadSamplesPointerLog is BenchmarkReadSamples on the pointer log, with read
+// checks off.
+func BenchmarkReadSamplesPointerLog(b *testing.B) { readSamples(b, true) }
+
+// BenchmarkReadSamplesPointerLogChecked is BenchmarkReadSamples on the pointer log,
+// with read checks on.
+func BenchmarkReadSamplesPointerLogChecked(b *testing.B) {
+	readSamples(b, true, cesium.WithReadsChecked())
+}
+
+func readSamples(b *testing.B, pointerLog bool, opts ...cesium.Option) {
+	b.Helper()
 	const n = 1_000_000
 	for _, late := range []int{0, n / 2} {
 		b.Run(fmt.Sprintf("late=%d", late), func(b *testing.B) {
-			ctx := b.Context()
-			db, err := cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(fs.NewMem()),
-				cesium.WithInstrumentation(alamos.New("bench")),
-			)
-			if err != nil {
-				b.Fatal(err)
-			}
-			defer func() {
-				if err := db.Close(); err != nil {
-					b.Error(err)
-				}
-			}()
+			db := openBenchDB(b, true, layout(pointerLog, opts...)...)
 			keys := []cesium.ChannelKey{1, 2}
-			if err := db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key:      keys[0],
-					Name:     "time",
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key:      keys[1],
-					Name:     "data",
-					Index:    keys[0],
-					DataType: telem.Float32T,
-				},
-			); err != nil {
-				b.Fatal(err)
-			}
-			stamps := make([]telem.TimeStamp, n)
-			for i := range stamps {
-				stamps[i] = telem.TimeStamp(i+1) * telem.MillisecondTS
-			}
-			if err := db.WriteSeries(
-				ctx,
-				keys[0],
-				stamps[0],
-				telem.NewSeriesV(stamps...),
-			); err != nil {
-				b.Fatal(err)
-			}
-			if err := db.WriteSeries(
-				ctx,
-				keys[1],
-				stamps[late],
-				telem.NewSeriesV(make([]float32, n-late)...),
-			); err != nil {
-				b.Fatal(err)
-			}
+			createBenchChannels(b, db, keys)
+			writeBenchData(b, db, keys, n, late, pointerLog)
 			b.ReportAllocs()
 			for b.Loop() {
-				iter, err := db.OpenIterator(cesium.IteratorConfig{
-					Bounds:   telem.TimeRangeMax,
-					Channels: keys,
-				})
-				if err != nil {
-					b.Fatal(err)
-				}
-				read := 0
-				for iter.SeekFirst(); iter.Next(cesium.AutoSpan); {
-					for _, series := range iter.Value().SeriesSlice() {
-						read += int(series.Len())
-					}
-				}
-				if err := iter.Close(); err != nil {
-					b.Fatal(err)
-				}
-				if read != 2*n-late {
+				if read := readAll(b, db, keys); read != 2*n-late {
 					b.Fatalf("read %d samples, want %d", read, 2*n-late)
 				}
 			}
@@ -183,111 +234,87 @@ func BenchmarkReadSamples(b *testing.B) {
 	}
 }
 
-// BenchmarkStreamFixedSpan reads an index and its data channels with one fixed-span
-// Next over every sample, taking each chunk as the stream iterator sends it.
-func BenchmarkStreamFixedSpan(b *testing.B) {
-	for _, c := range []struct{ samples, channels int }{
-		{samples: 1_000_000, channels: 1},
-		{samples: 1_000_000, channels: 8},
-		{samples: 4_000_000, channels: 1},
-		{samples: 4_000_000, channels: 8},
-	} {
-		name := fmt.Sprintf("samples=%d/channels=%d", c.samples, c.channels)
-		b.Run(name, func(b *testing.B) {
-			ctx := b.Context()
-			db, err := cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(fs.NewMem()),
-				cesium.WithInstrumentation(alamos.New("bench")),
-			)
-			if err != nil {
-				b.Fatal(err)
-			}
-			defer func() {
-				if err := db.Close(); err != nil {
-					b.Error(err)
-				}
-			}()
-			keys := []cesium.ChannelKey{1}
-			channels := []cesium.Channel{{
-				Key:      1,
-				Name:     "time",
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			}}
-			for i := range c.channels {
-				key := cesium.ChannelKey(i + 2)
-				keys = append(keys, key)
-				channels = append(channels, cesium.Channel{
-					Key:      key,
-					Name:     fmt.Sprintf("data_%d", i),
-					Index:    1,
-					DataType: telem.Float32T,
-				})
-			}
-			if err := db.CreateChannel(ctx, channels...); err != nil {
-				b.Fatal(err)
-			}
-			stamps := make([]telem.TimeStamp, c.samples)
-			for i := range stamps {
-				stamps[i] = telem.TimeStamp(i+1) * telem.MillisecondTS
-			}
-			if err := db.WriteSeries(
-				ctx,
-				keys[0],
-				stamps[0],
-				telem.NewSeriesV(stamps...),
-			); err != nil {
-				b.Fatal(err)
-			}
-			data := telem.NewSeriesV(make([]float32, c.samples)...)
-			for _, key := range keys[1:] {
-				if err := db.WriteSeries(ctx, key, stamps[0], data); err != nil {
-					b.Fatal(err)
-				}
-			}
-			span := stamps[0].Span(stamps[c.samples-1] + 1)
-			want := c.samples * len(keys)
-			b.ReportAllocs()
-			for b.Loop() {
-				iter, err := db.NewStreamIterator(cesium.IteratorConfig{
-					Bounds:   telem.TimeRangeMax,
-					Channels: keys,
-				})
-				if err != nil {
-					b.Fatal(err)
-				}
-				sCtx, cancel := signal.Isolated()
-				requests, responses := confluence.Attach(iter, 1)
-				iter.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-				requests.Inlet() <- cesium.IteratorRequest{
-					Command: cesium.IteratorCommandSeekFirst,
-				}
-				<-responses.Outlet()
-				requests.Inlet() <- cesium.IteratorRequest{
-					Command: cesium.IteratorCommandNext,
-					Span:    span,
-				}
-				read := 0
-				for res := range responses.Outlet() {
-					if res.Variant == cesium.IteratorResponseVariantAck {
-						break
-					}
-					for _, series := range res.Frame.SeriesSlice() {
-						read += int(series.Len())
-					}
-				}
-				requests.Close()
-				err = sCtx.Wait()
-				cancel()
-				if err != nil {
-					b.Fatal(err)
-				}
-				if read != want {
-					b.Fatalf("read %d samples, want %d", read, want)
-				}
-			}
-		})
+// BenchmarkReadOneClock reads the middle half of the data channels of one clock, which
+// share the clock's index lookups, on each layout.
+func BenchmarkReadOneClock(b *testing.B) {
+	const n = 100_000
+	layouts := []struct {
+		name string
+		opts []cesium.Option
+	}{
+		{name: "old"},
+		{name: "log", opts: layout(true)},
+		{name: "log-checked", opts: layout(true, cesium.WithReadsChecked())},
 	}
+	for _, layout := range layouts {
+		for _, count := range []int{4, 16} {
+			name := fmt.Sprintf("layout=%s/keys=%d", layout.name, count)
+			b.Run(name, func(b *testing.B) {
+				db := openBenchDB(b, true, layout.opts...)
+				keys := createIndexedChannels(b, db, 1, count)
+				stamps := make([]telem.TimeStamp, n)
+				for i := range stamps {
+					stamps[i] = telem.TimeStamp(i+1) * telem.MillisecondTS
+				}
+				series := []telem.Series{telem.NewSeriesV(stamps...)}
+				for range count {
+					series = append(series, telem.NewSeriesV(make([]float32, n)...))
+				}
+				if err := write(
+					b.Context(),
+					db,
+					stamps[0],
+					telem.MultiFrame(keys, series),
+				); err != nil {
+					b.Fatal(err)
+				}
+				tr := stamps[n/4].Range(stamps[3*n/4])
+				b.ReportAllocs()
+				for b.Loop() {
+					fr, err := db.Read(b.Context(), tr, keys[1:]...)
+					if err != nil {
+						b.Fatal(err)
+					}
+					if got := fr.Count(); got < count {
+						b.Fatalf("read %d series, want at least %d", got, count)
+					}
+				}
+			})
+		}
+	}
+}
+
+// createIndexedChannels creates the given number of index channels, each with perIndex
+// float32 data channels that it indexes. It returns their keys, each index followed by
+// its data channels.
+func createIndexedChannels(
+	b *testing.B,
+	db *cesium.DB,
+	indexes, perIndex int,
+) []cesium.ChannelKey {
+	b.Helper()
+	channels := make([]cesium.Channel, 0, indexes*(1+perIndex))
+	for range indexes {
+		index := cesium.ChannelKey(len(channels) + 1)
+		channels = append(channels, cesium.Channel{
+			Key:      index,
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		})
+		for range perIndex {
+			channels = append(channels, cesium.Channel{
+				Key:      cesium.ChannelKey(len(channels) + 1),
+				Index:    index,
+				DataType: telem.Float32T,
+			})
+		}
+	}
+	if err := db.CreateChannel(b.Context(), channels...); err != nil {
+		b.Fatal(err)
+	}
+	keys := make([]cesium.ChannelKey, len(channels))
+	for i, ch := range channels {
+		keys[i] = ch.Key
+	}
+	return keys
 }

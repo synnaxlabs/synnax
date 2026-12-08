@@ -7,10 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v3 holds the frozen version 3 format of a panel. Migrations read it to
+// upgrade stored panels to version 4.
 package v3
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
@@ -80,23 +83,26 @@ var ArcExplorerTabsMigration = migrate.New(
 // StripArcExplorerTabs removes the Arc explorer tabs under n, reporting whether
 // anything changed. Emptied leaves stay in place: the schema allows them.
 func StripArcExplorerTabs(n *Node) bool {
+	return StripTabs(n, func(t Tab) bool {
+		view, ok := t.Variant.(ViewTab)
+		return ok && view.Type == arcExplorerViewType
+	})
+}
+
+// StripTabs removes each tab under n that drop matches, reporting whether anything
+// changed. Emptied leaves stay in place: the schema allows them.
+func StripTabs(n *Node, drop func(Tab) bool) bool {
 	switch v := n.Variant.(type) {
 	case SplitNode:
-		first := StripArcExplorerTabs(&v.First)
-		last := StripArcExplorerTabs(&v.Last)
+		first := StripTabs(&v.First, drop)
+		last := StripTabs(&v.Last, drop)
 		if !first && !last {
 			return false
 		}
 		n.Variant = v
 		return true
 	case LeafNode:
-		tabs := make([]Tab, 0, len(v.Tabs))
-		for _, t := range v.Tabs {
-			if view, ok := t.Variant.(ViewTab); ok && view.Type == arcExplorerViewType {
-				continue
-			}
-			tabs = append(tabs, t)
-		}
+		tabs := slices.DeleteFunc(slices.Clone(v.Tabs), drop)
 		if len(tabs) == len(v.Tabs) {
 			return false
 		}

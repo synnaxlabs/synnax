@@ -35,6 +35,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/pb/instance"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/pluralize"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -45,14 +46,14 @@ type Plugin struct{ Options Options }
 
 // Options configures the go/pb plugin.
 type Options struct {
-	// TranslatorFileNamePattern is the filename pattern for translator files.
-	TranslatorFileNamePattern string
+	// TranslatorFilenamePattern is the filename pattern for translator files.
+	TranslatorFilenamePattern string
 }
 
 // DefaultOptions returns the default plugin options.
 func DefaultOptions() Options {
 	return Options{
-		TranslatorFileNamePattern: "translator.gen.go",
+		TranslatorFilenamePattern: "translator.gen.go",
 	}
 }
 
@@ -72,152 +73,23 @@ func (*Plugin) Requires() []string { return []string{"go/types", "pb/types"} }
 func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	req = req.OmitFields("pb")
 	resp := &plugin.Response{Files: make([]plugin.File, 0)}
-
-	outputStructs := make(map[string][]resolution.Type)
-	outputTypeDefs := make(map[string][]resolution.Type)
-	var outputOrder []string
-
-	for _, entry := range req.Resolutions.StructTypes() {
-		outputPath := output.GetPBPath(entry)
-		if outputPath == "" {
-			continue
-		}
-
-		if omit.IsSkipped(entry, "pb") || omit.IsType(entry, "go") {
-			continue
-		}
-
-		if req.RepoRoot != "" {
-			if err := req.ValidateOutputPath(outputPath); err != nil {
-				return nil, errors.Wrapf(
-					err,
-					"invalid output path for struct %s",
-					entry.Name,
-				)
-			}
-		}
-		if _, exists := outputStructs[outputPath]; !exists {
-			outputOrder = append(outputOrder, outputPath)
-		}
-		outputStructs[outputPath] = append(outputStructs[outputPath], entry)
+	outputs, err := p.collectOutputs(req)
+	if err != nil {
+		return nil, err
 	}
-
-	for _, entry := range req.Resolutions.DistinctTypes() {
-		outputPath := output.GetPBPath(entry)
-		if outputPath == "" {
-			continue
-		}
-		if omit.IsSkipped(entry, "pb") || omit.IsType(entry, "go") {
-			continue
-		}
-
-		form, ok := entry.Form.(resolution.DistinctForm)
-		if !ok {
-			continue
-		}
-		if !p.isStructWrappingTypedef(form.Base, req.Resolutions) {
-			continue
-		}
-
-		if req.RepoRoot != "" {
-			if err := req.ValidateOutputPath(outputPath); err != nil {
-				return nil, errors.Wrapf(
-					err,
-					"invalid output path for typedef %s",
-					entry.Name,
-				)
-			}
-		}
-		if _, exists := outputStructs[outputPath]; !exists {
-			if _, exists := outputTypeDefs[outputPath]; !exists {
-				outputOrder = append(outputOrder, outputPath)
-			}
-		}
-		outputTypeDefs[outputPath] = append(outputTypeDefs[outputPath], entry)
-	}
-
-	outputUnions := make(map[string][]resolution.Type)
-	for _, entry := range req.Resolutions.UnionTypes() {
-		outputPath := output.GetPBPath(entry)
-		if outputPath == "" {
-			continue
-		}
-		if omit.IsSkipped(entry, "pb") || omit.IsType(entry, "go") {
-			continue
-		}
-		if req.RepoRoot != "" {
-			if err := req.ValidateOutputPath(outputPath); err != nil {
-				return nil, errors.Wrapf(
-					err,
-					"invalid output path for union %s",
-					entry.Name,
-				)
-			}
-		}
-		_, hasStruct := outputStructs[outputPath]
-		_, hasTypeDef := outputTypeDefs[outputPath]
-		if _, exists := outputUnions[outputPath]; !exists && !hasStruct && !hasTypeDef {
-			outputOrder = append(outputOrder, outputPath)
-		}
-		outputUnions[outputPath] = append(outputUnions[outputPath], entry)
-	}
-
-	// Register pb output paths for schemas that opt into @pb but declare only enums (no
-	// structs or distinct typedefs). Cross-namespace fields referencing these enums
-	// depend on the foreign translator existing; without this pass the schema produces
-	// nothing and the dependent schema fails to compile against its missing import.
-	enumOnlyNamespace := make(map[string]string)
-	for _, e := range req.Resolutions.EnumTypes() {
-		if omit.IsSkipped(e, "pb") || omit.IsType(e, "go") {
-			continue
-		}
-		outputPath := enum.FindPBOutputPath(e, req.Resolutions)
-		if outputPath == "" {
-			continue
-		}
-		if _, hasStruct := outputStructs[outputPath]; hasStruct {
-			continue
-		}
-		if _, hasTypeDef := outputTypeDefs[outputPath]; hasTypeDef {
-			continue
-		}
-		if _, hasUnion := outputUnions[outputPath]; hasUnion {
-			continue
-		}
-		if _, alreadyRegistered := enumOnlyNamespace[outputPath]; alreadyRegistered {
-			continue
-		}
-		enumOnlyNamespace[outputPath] = e.Namespace
-		outputOrder = append(outputOrder, outputPath)
-	}
-
-	pbPathFunc := func(typ resolution.Type, table *resolution.Table) string {
-		return enum.FindPBOutputPath(typ, table)
-	}
-	for _, outputPath := range outputOrder {
-		structs := outputStructs[outputPath]
-		typeDefs := outputTypeDefs[outputPath]
-		unions := outputUnions[outputPath]
-		var namespace string
-		switch {
-		case len(structs) > 0:
-			namespace = structs[0].Namespace
-		case len(typeDefs) > 0:
-			namespace = typeDefs[0].Namespace
-		case len(unions) > 0:
-			namespace = unions[0].Namespace
-		default:
-			namespace = enumOnlyNamespace[outputPath]
-		}
+	for _, outputPath := range outputs.order {
+		structs := outputs.structs[outputPath]
+		typeDefs := outputs.typeDefs[outputPath]
+		unions := outputs.unions[outputPath]
 		// CollectNamespaceEnums with FindPBOutputPath respects each enum's own @pb
 		// opt-in (HasPB) and FilePath, so an enum declared in a different schema that
 		// happens to share this namespace name does not bleed into this output.
 		enums := enum.CollectNamespaceEnums(
-			namespace,
+			outputs.namespace(outputPath),
 			outputPath,
 			req.Resolutions,
 			"pb",
-			pbPathFunc,
+			enum.FindPBOutputPath,
 		)
 		content, err := p.generateFile(
 			outputPath,
@@ -235,7 +107,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 				Path: fmt.Sprintf(
 					"%s/%s",
 					outputPath,
-					p.Options.TranslatorFileNamePattern,
+					p.Options.TranslatorFilenamePattern,
 				),
 				Content: content,
 			})
@@ -243,6 +115,172 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	}
 
 	return resp, nil
+}
+
+// pbOutputs groups the types that generate translators by pb output path.
+type pbOutputs struct {
+	structs  map[string][]resolution.Type
+	typeDefs map[string][]resolution.Type
+	unions   map[string][]resolution.Type
+	// enumOnly maps an output path whose schema declares only enums to its namespace.
+	enumOnly map[string]string
+	// order lists each output path once, in the order it was first seen.
+	order []string
+}
+
+func (p *Plugin) collectOutputs(req *plugin.Request) (*pbOutputs, error) {
+	o := &pbOutputs{
+		structs:  make(map[string][]resolution.Type),
+		typeDefs: make(map[string][]resolution.Type),
+		unions:   make(map[string][]resolution.Type),
+		enumOnly: make(map[string]string),
+	}
+	if err := o.addStructs(req); err != nil {
+		return nil, err
+	}
+	if err := o.addTypeDefs(p, req); err != nil {
+		return nil, err
+	}
+	if err := o.addUnions(req); err != nil {
+		return nil, err
+	}
+	o.addEnumOnly(req)
+	return o, nil
+}
+
+func validateOutputPath(req *plugin.Request, outputPath, kind, name string) error {
+	if req.RepoRoot == "" {
+		return nil
+	}
+	if err := req.ValidateOutputPath(outputPath); err != nil {
+		return errors.Wrapf(err, "invalid output path for %s %s", kind, name)
+	}
+	return nil
+}
+
+func (o *pbOutputs) addStructs(req *plugin.Request) error {
+	for _, entry := range req.Resolutions.StructTypes() {
+		outputPath := output.GetPBPath(entry)
+		if outputPath == "" {
+			continue
+		}
+		if omit.IsSkipped(entry, "pb") || omit.IsType(entry, "go") {
+			continue
+		}
+		if err := validateOutputPath(
+			req,
+			outputPath,
+			"struct",
+			entry.Name,
+		); err != nil {
+			return err
+		}
+		if _, exists := o.structs[outputPath]; !exists {
+			o.order = append(o.order, outputPath)
+		}
+		o.structs[outputPath] = append(o.structs[outputPath], entry)
+	}
+	return nil
+}
+
+func (o *pbOutputs) addTypeDefs(p *Plugin, req *plugin.Request) error {
+	for _, entry := range req.Resolutions.DistinctTypes() {
+		outputPath := output.GetPBPath(entry)
+		if outputPath == "" {
+			continue
+		}
+		if omit.IsSkipped(entry, "pb") || omit.IsType(entry, "go") {
+			continue
+		}
+		form, ok := entry.Form.(resolution.DistinctForm)
+		if !ok {
+			continue
+		}
+		if !p.isStructWrappingTypedef(form.Base, req.Resolutions) {
+			continue
+		}
+		if err := validateOutputPath(
+			req,
+			outputPath,
+			"typedef",
+			entry.Name,
+		); err != nil {
+			return err
+		}
+		_, hasStruct := o.structs[outputPath]
+		if _, exists := o.typeDefs[outputPath]; !exists && !hasStruct {
+			o.order = append(o.order, outputPath)
+		}
+		o.typeDefs[outputPath] = append(o.typeDefs[outputPath], entry)
+	}
+	return nil
+}
+
+func (o *pbOutputs) addUnions(req *plugin.Request) error {
+	for _, entry := range req.Resolutions.UnionTypes() {
+		outputPath := output.GetPBPath(entry)
+		if outputPath == "" {
+			continue
+		}
+		if omit.IsSkipped(entry, "pb") || omit.IsType(entry, "go") {
+			continue
+		}
+		if err := validateOutputPath(req, outputPath, "union", entry.Name); err != nil {
+			return err
+		}
+		_, hasStruct := o.structs[outputPath]
+		_, hasTypeDef := o.typeDefs[outputPath]
+		if _, exists := o.unions[outputPath]; !exists && !hasStruct && !hasTypeDef {
+			o.order = append(o.order, outputPath)
+		}
+		o.unions[outputPath] = append(o.unions[outputPath], entry)
+	}
+	return nil
+}
+
+// addEnumOnly registers pb output paths for schemas that opt into @pb but declare only
+// enums (no structs or distinct typedefs). Cross-namespace fields referencing these
+// enums depend on the foreign translator existing; without this pass the schema
+// produces nothing and the dependent schema fails to compile against its missing
+// import.
+func (o *pbOutputs) addEnumOnly(req *plugin.Request) {
+	for _, e := range req.Resolutions.EnumTypes() {
+		if omit.IsSkipped(e, "pb") || omit.IsType(e, "go") {
+			continue
+		}
+		outputPath := enum.FindPBOutputPath(e, req.Resolutions)
+		if outputPath == "" {
+			continue
+		}
+		if _, hasStruct := o.structs[outputPath]; hasStruct {
+			continue
+		}
+		if _, hasTypeDef := o.typeDefs[outputPath]; hasTypeDef {
+			continue
+		}
+		if _, hasUnion := o.unions[outputPath]; hasUnion {
+			continue
+		}
+		if _, alreadyRegistered := o.enumOnly[outputPath]; alreadyRegistered {
+			continue
+		}
+		o.enumOnly[outputPath] = e.Namespace
+		o.order = append(o.order, outputPath)
+	}
+}
+
+// namespace returns the namespace of the types that generate into outputPath.
+func (o *pbOutputs) namespace(outputPath string) string {
+	if structs := o.structs[outputPath]; len(structs) > 0 {
+		return structs[0].Namespace
+	}
+	if typeDefs := o.typeDefs[outputPath]; len(typeDefs) > 0 {
+		return typeDefs[0].Namespace
+	}
+	if unions := o.unions[outputPath]; len(unions) > 0 {
+		return unions[0].Namespace
+	}
+	return o.enumOnly[outputPath]
 }
 
 // isStructWrappingTypedef checks if a typeRef ultimately resolves to a struct type.
@@ -273,13 +311,14 @@ func (p *Plugin) generateFile(
 	enums []resolution.Type,
 	req *plugin.Request,
 ) ([]byte, error) {
-	namespace := ""
-	if len(structs) > 0 {
-		namespace = structs[0].Namespace
-	} else if len(typeDefs) > 0 {
-		namespace = typeDefs[0].Namespace
-	} else if len(unions) > 0 {
-		namespace = unions[0].Namespace
+	var namespace, filePath string
+	switch {
+	case len(structs) > 0:
+		namespace, filePath = structs[0].Namespace, structs[0].FilePath
+	case len(typeDefs) > 0:
+		namespace, filePath = typeDefs[0].Namespace, typeDefs[0].FilePath
+	case len(unions) > 0:
+		namespace, filePath = unions[0].Namespace, unions[0].FilePath
 	}
 
 	parentGoPath := strings.TrimSuffix(outputPath, "/pb")
@@ -289,6 +328,7 @@ func (p *Plugin) generateFile(
 		OutputPath:            outputPath,
 		ParentGoPath:          parentGoPath,
 		Namespace:             namespace,
+		filePath:              filePath,
 		Translators:           make([]translatorData, 0, len(structs)),
 		GenericTranslators:    make([]genericTranslatorData, 0),
 		EnumTranslators:       make([]enumTranslatorData, 0),
@@ -300,14 +340,33 @@ func (p *Plugin) generateFile(
 		instances:             make(set.Set[string]),
 	}
 
-	parentImportPath, err := resolveGoImportPath(parentGoPath, req.RepoRoot)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to resolve parent package import")
-	}
+	parentImportPath := resolveGoImportPath(parentGoPath, req.RepoRoot)
 	parentAlias := naming.DerivePackageName(parentGoPath)
 	data.AddInternal(parentAlias, parentImportPath)
 	data.parentAlias = parentAlias
 
+	p.addStructTranslators(structs, data)
+	if err := p.addUnionTranslators(unions, data); err != nil {
+		return nil, err
+	}
+	p.addEnumTranslators(enums, outputPath, data)
+	p.addDelegationTranslators(typeDefs, data)
+
+	if len(data.Translators) == 0 && len(data.GenericTranslators) == 0 &&
+		len(data.EnumTranslators) == 0 &&
+		len(data.DelegationTranslators) == 0 &&
+		len(data.UnionTranslators) == 0 {
+		return nil, nil
+	}
+
+	var buf bytes.Buffer
+	if err := translatorFileTemplate.Execute(&buf, data); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func (p *Plugin) addStructTranslators(structs []resolution.Type, data *templateData) {
 	for _, s := range structs {
 		if omit.IsSkipped(s, "pb") || omit.IsType(s, "go") {
 			continue
@@ -318,18 +377,7 @@ func (p *Plugin) generateFile(
 		}
 		if form.IsGeneric() {
 			// Generate generic translator with type parameters
-			genericTranslator, err := p.processGenericStructForTranslation(
-				s,
-				form,
-				data,
-			)
-			if err != nil {
-				return nil, errors.Wrapf(
-					err,
-					"failed to process generic struct %s",
-					s.Name,
-				)
-			}
+			genericTranslator := p.processGenericStructForTranslation(s, form, data)
 			if genericTranslator != nil {
 				data.GenericTranslators = append(
 					data.GenericTranslators,
@@ -337,20 +385,22 @@ func (p *Plugin) generateFile(
 				)
 			}
 		} else {
-			translator, err := p.processStructForTranslation(s, data)
-			if err != nil {
-				return nil, errors.Wrapf(err, "failed to process struct %s", s.Name)
-			}
+			translator := p.processStructForTranslation(s, data)
 			if translator != nil {
 				data.Translators = append(data.Translators, *translator)
 			}
 		}
 	}
+}
 
+func (p *Plugin) addUnionTranslators(
+	unions []resolution.Type,
+	data *templateData,
+) error {
 	for _, u := range unions {
 		form, ok := u.Form.(resolution.UnionForm)
 		if !ok {
-			return nil, errors.Newf(
+			return errors.Newf(
 				"union %s has unexpected form %T in the resolution table",
 				u.Name,
 				u.Form,
@@ -358,47 +408,59 @@ func (p *Plugin) generateFile(
 		}
 		ut, err := p.processUnionForTranslation(u, form, data)
 		if err != nil {
-			return nil, errors.Wrapf(err, "failed to process union %s", u.Name)
+			return errors.Wrapf(err, "failed to process union %s", u.Name)
 		}
 		data.UnionTranslators = append(data.UnionTranslators, *ut)
-
-		// Inline variants have no standalone Go payload type, so their payload message
-		// translates against the variant member itself: the member declares the
-		// payload's fields directly (and promotes base-embed fields), so field access
-		// lines up with the payload message.
-		goName := naming.GetGoName(u)
-		for _, v := range form.Variants {
-			if !v.Inline {
-				continue
-			}
-			payload, ok := v.Type.Resolve(data.table)
-			if !ok {
-				continue
-			}
-			if _, ok = payload.Form.(resolution.StructForm); !ok {
-				continue
-			}
-			pt, err := p.processStructForTranslation(payload, data)
-			if err != nil || pt == nil {
-				return nil, errors.Wrapf(err,
-					"failed to process inline payload for union %s variant %q",
-					u.Name, v.Name)
-			}
-			// The translator is named after the member, not the payload message: a
-			// union composed from this one inherits the variant and generates its own
-			// member translator against the same payload message, so payload-message
-			// naming would collide.
-			memberName := casing.VariantTypeName(goName, v.Name)
-			pt.Name = memberName
-			pt.GoType = fmt.Sprintf("%s.%s", data.parentAlias, memberName)
-			pt.GoTypeShort = memberName
-			data.Translators = append(data.Translators, *pt)
-		}
+		p.addInlineVariantTranslators(u, form, data)
 	}
 	if len(data.UnionTranslators) > 0 {
 		data.AddExternal("github.com/synnaxlabs/x/errors")
+		data.AddExternal("github.com/synnaxlabs/x/validate")
 	}
+	return nil
+}
 
+// addInlineVariantTranslators adds a payload translator for each inline variant of u.
+// Inline variants have no standalone Go payload type, so their payload message
+// translates against the variant member itself: the member declares the payload's
+// fields directly (and promotes base-embed fields), so field access lines up with the
+// payload message.
+func (p *Plugin) addInlineVariantTranslators(
+	u resolution.Type,
+	form resolution.UnionForm,
+	data *templateData,
+) {
+	goName := naming.GetGoName(u)
+	for _, v := range form.Variants {
+		if !v.Inline {
+			continue
+		}
+		payload, ok := v.Type.Resolve(data.table)
+		if !ok {
+			continue
+		}
+		if _, ok = payload.Form.(resolution.StructForm); !ok {
+			continue
+		}
+		pt := p.processStructForTranslation(payload, data)
+		// The translator is named after the member, not the payload message: a union
+		// composed from this one inherits the variant and generates its own member
+		// translator against the same payload message, so payload-message naming would
+		// collide.
+		memberName := casing.VariantTypeName(goName, v.Name)
+		pt.Name = memberName
+		pt.SliceName = p.sliceName(memberName, data.OutputPath, data.table)
+		pt.GoType = fmt.Sprintf("%s.%s", data.parentAlias, memberName)
+		pt.GoTypeShort = memberName
+		data.Translators = append(data.Translators, *pt)
+	}
+}
+
+func (p *Plugin) addEnumTranslators(
+	enums []resolution.Type,
+	outputPath string,
+	data *templateData,
+) {
 	for i := range enums {
 		e := enums[i]
 		if omit.IsSkipped(e, "pb") || omit.IsType(e, "go") {
@@ -426,7 +488,12 @@ func (p *Plugin) generateFile(
 	if len(data.EnumTranslators) > 0 {
 		data.AddExternal("github.com/synnaxlabs/x/errors")
 	}
+}
 
+func (p *Plugin) addDelegationTranslators(
+	typeDefs []resolution.Type,
+	data *templateData,
+) {
 	for _, td := range typeDefs {
 		if omit.IsSkipped(td, "pb") || omit.IsType(td, "go") {
 			continue
@@ -435,37 +502,18 @@ func (p *Plugin) generateFile(
 		if !ok {
 			continue
 		}
-		delegator, err := p.processDelegationTranslator(td, form, data)
-		if err != nil {
-			return nil, errors.Wrapf(
-				err,
-				"failed to process delegation translator %s",
-				td.Name,
-			)
-		}
+		delegator := p.processDelegationTranslator(td, form, data)
 		if delegator != nil {
 			data.DelegationTranslators = append(data.DelegationTranslators, *delegator)
 		}
 	}
-
-	if len(data.Translators) == 0 && len(data.GenericTranslators) == 0 &&
-		len(data.EnumTranslators) == 0 &&
-		len(data.DelegationTranslators) == 0 &&
-		len(data.UnionTranslators) == 0 {
-		return nil, nil
-	}
-
-	var buf bytes.Buffer
-	if err := translatorFileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
 }
 
 // unionTranslatorData holds data for translating a discriminated union between its Go
 // sealed-interface form and its protobuf oneof wrapper message.
 type unionTranslatorData struct {
 	Name        string
+	SliceName   string
 	GoType      string
 	PBType      string
 	GoTypeShort string
@@ -524,6 +572,7 @@ func (p *Plugin) processUnionForTranslation(
 	}
 	ut := &unionTranslatorData{
 		Name:        pbName,
+		SliceName:   p.sliceName(pbName, data.OutputPath, data.table),
 		GoType:      fmt.Sprintf("%s.%s", data.parentAlias, goName),
 		PBType:      pbName,
 		GoTypeShort: goName,
@@ -557,34 +606,48 @@ func (p *Plugin) processUnionForTranslation(
 				v.Name,
 			)
 		}
-		pbField := protocOneofGoName(v.Name)
-		vt := unionVariantTranslatorData{
-			GoVariantType: fmt.Sprintf(
-				"%s.%s",
-				data.parentAlias,
-				casing.VariantTypeName(goName, v.Name),
-			),
-			PBWrapper: fmt.Sprintf("%s_%s", pbName, pbField),
-			PBField:   pbField,
-			IsInline:  v.Inline,
-		}
-		if v.Inline {
-			// Inline payload translators are member-typed and generated locally for
-			// each union that carries the variant, so they are referenced without a
-			// package prefix.
-			memberName := casing.VariantTypeName(goName, v.Name)
-			vt.PayloadToPB = memberName + "ToPB"
-			vt.PayloadFromPB = memberName + "FromPB"
-		} else {
-			payload, _ := v.Type.Resolve(data.table)
-			prefix, payloadName := p.resolvePBTranslatorInfo(target, data)
-			vt.PayloadGoField = naming.GetGoName(payload)
-			vt.PayloadToPB = prefix + payloadName + "ToPB"
-			vt.PayloadFromPB = prefix + payloadName + "FromPB"
-		}
-		ut.Variants = append(ut.Variants, vt)
+		ut.Variants = append(
+			ut.Variants,
+			p.unionVariant(goName, pbName, v, target, data),
+		)
 	}
 	return ut, nil
+}
+
+// unionVariant returns the translator data of union variant v, whose payload resolves
+// to target.
+func (p *Plugin) unionVariant(
+	goName, pbName string,
+	v resolution.UnionVariant,
+	target resolution.Type,
+	data *templateData,
+) unionVariantTranslatorData {
+	pbField := protocOneofGoName(v.Name)
+	vt := unionVariantTranslatorData{
+		GoVariantType: fmt.Sprintf(
+			"%s.%s",
+			data.parentAlias,
+			casing.VariantTypeName(goName, v.Name),
+		),
+		PBWrapper: fmt.Sprintf("%s_%s", pbName, pbField),
+		PBField:   pbField,
+		IsInline:  v.Inline,
+	}
+	if v.Inline {
+		// Inline payload translators are member-typed and generated locally for each
+		// union that carries the variant, so they are referenced without a package
+		// prefix.
+		memberName := casing.VariantTypeName(goName, v.Name)
+		vt.PayloadToPB = memberName + "ToPB"
+		vt.PayloadFromPB = memberName + "FromPB"
+		return vt
+	}
+	payload, _ := v.Type.Resolve(data.table)
+	prefix, payloadName := p.resolvePBTranslatorInfo(target, data)
+	vt.PayloadGoField = naming.GetGoName(payload)
+	vt.PayloadToPB = prefix + payloadName + "ToPB"
+	vt.PayloadFromPB = prefix + payloadName + "FromPB"
+	return vt
 }
 
 // protocOneofGoName mirrors protoc-gen-go's naming for oneof member fields: the
@@ -611,12 +674,10 @@ func (p *Plugin) resolveUnionTranslatorName(
 		name = u.Name
 	}
 	pbPath := output.GetPBPath(u)
-	if u.Namespace != data.Namespace || (pbPath != "" && pbPath != data.OutputPath) {
-		if importPath, err := resolveGoImportPath(pbPath, data.repoRoot); err == nil {
-			alias := strings.ToLower(u.Namespace) + "pb"
-			data.AddInternal(alias, importPath)
-			prefix = alias + "."
-		}
+	if u.FilePath != data.filePath || (pbPath != "" && pbPath != data.OutputPath) {
+		alias := strings.ToLower(u.Namespace) + "pb"
+		data.AddInternal(alias, resolveGoImportPath(pbPath, data.repoRoot))
+		prefix = alias + "."
 	}
 	return prefix, name
 }
@@ -624,9 +685,9 @@ func (p *Plugin) resolveUnionTranslatorName(
 func (p *Plugin) processStructForTranslation(
 	s resolution.Type,
 	data *templateData,
-) (*translatorData, error) {
+) *translatorData {
 	if _, ok := s.Form.(resolution.AliasForm); ok {
-		return nil, nil
+		return nil
 	}
 
 	goName := naming.GetGoName(s)
@@ -638,6 +699,7 @@ func (p *Plugin) processStructForTranslation(
 
 	translator := &translatorData{
 		Name:           pbName,
+		SliceName:      p.sliceName(pbName, data.OutputPath, data.table),
 		GoType:         fmt.Sprintf("%s.%s", data.parentAlias, goName),
 		PBType:         pbName,
 		GoTypeShort:    goName,
@@ -653,16 +715,17 @@ func (p *Plugin) processStructForTranslation(
 
 	for _, field := range resolution.UnifiedFields(s, data.table) {
 		fieldData := p.processFieldForTranslation(field, data, s)
-		if fieldData.IsOptional {
+		switch {
+		case fieldData.IsOptional:
 			translator.OptionalFields = append(translator.OptionalFields, fieldData)
-		} else if fieldData.HasError || fieldData.HasBackwardError {
+		case fieldData.HasError || fieldData.HasBackwardError:
 			translator.ErrorFields = append(translator.ErrorFields, fieldData)
-		} else {
+		default:
 			translator.Fields = append(translator.Fields, fieldData)
 		}
 	}
 
-	return translator, nil
+	return translator
 }
 
 func (p *Plugin) processFieldForTranslation(
@@ -717,25 +780,35 @@ func (p *Plugin) processFieldForTranslation(
 		}
 	}
 
-	// An optional list is a nullable wrapper message in proto (see pb/types). The
-	// forward converts the slice (to be wrapped in &Wrapper{Values: ...}); the backward
-	// reads from <pbField>.Values. A nil slice maps to a nil wrapper.
-	if isOptional && arrays.IsArray(typeRef, data.table) &&
-		!arrays.IsNested(typeRef, data.table) {
-		f, b, e, be := p.generateArrayConversion(
-			field,
-			data,
-			"r."+goName,
-			"pb."+pbName+".Values",
-		)
-		addOptionalList(&fd, typeRef, data)
-		fd.ForwardExpr = f
-		fd.BackwardExpr = b
-		fd.HasError = e
-		fd.HasBackwardError = be
-	}
-
+	p.setOptionalListConversion(&fd, field, typeRef, data)
 	return fd
+}
+
+// setOptionalListConversion sets an optional list field to convert through its nullable
+// wrapper message in proto (see pb/types). The forward converts the slice (to be
+// wrapped in &Wrapper{Values: ...}); the backward reads from <pbField>.Values. A nil
+// slice maps to a nil wrapper.
+func (p *Plugin) setOptionalListConversion(
+	fd *fieldTranslatorData,
+	field resolution.Field,
+	typeRef resolution.TypeRef,
+	data *templateData,
+) {
+	if !field.Optional || !arrays.IsArray(typeRef, data.table) ||
+		arrays.IsNested(typeRef, data.table) {
+		return
+	}
+	f, b, e, be := p.generateArrayConversion(
+		field,
+		data,
+		"r."+fd.GoName,
+		"pb."+fd.PBName+".Values",
+	)
+	addOptionalList(fd, typeRef, data)
+	fd.ForwardExpr = f
+	fd.BackwardExpr = b
+	fd.HasError = e
+	fd.HasBackwardError = be
 }
 
 // addOptionalList marks fd as an optional list, which proto wraps in a nullable
@@ -814,45 +887,150 @@ func (p *Plugin) setPtrConversion(
 func (p *Plugin) buildMapValueConversion(
 	typeRef resolution.TypeRef, data *templateData,
 ) *mapValueConversionData {
-	keyType := primitiveToProtoType(typeRef.TypeArgs[0].Name)
-	valArg := typeRef.TypeArgs[1]
+	keyRef := typeRef.TypeArgs[0]
+	if isStringEnum(keyRef, data) {
+		return p.enumKeyMapConversion(typeRef, data)
+	}
+	keyName := dealiasPrimitive(keyRef, data.table).Name
+	mvc := p.buildMapElementConversion(typeRef, data)
+	if !narrowPrimitive(keyName) {
+		return mvc
+	}
+	keyType := primitiveToProtoType(keyName)
+	goKeyType := p.primitiveGoType(keyName, data)
+	mvc = directMapConversion(mvc, keyType, typeRef, data)
+	if mvc == nil {
+		return nil
+	}
+	mvc.GoMapType = "map[" + goKeyType + strings.TrimPrefix(
+		mvc.GoMapType,
+		"map["+keyType,
+	)
+	mvc.ForwardKeyExpr = keyType + "(k)"
+	mvc.BackwardKeyExpr = narrowBackward(goKeyType, "k", data)
+	return mvc
+}
+
+// enumKeyMapConversion returns the conversion data of a Map field whose key is a
+// string enum, which proto holds as a string. The backward conversion refuses a key
+// that no member of the enum has.
+func (p *Plugin) enumKeyMapConversion(
+	typeRef resolution.TypeRef, data *templateData,
+) *mapValueConversionData {
+	const keyType = "string"
+	mvc := directMapConversion(
+		p.buildMapElementConversion(typeRef, data),
+		keyType,
+		typeRef,
+		data,
+	)
+	if mvc == nil {
+		return nil
+	}
+	goKeyType := p.resolveGoTypeLiteral(typeRef.TypeArgs[0], data)
+	data.AddInternal("xpb", "github.com/synnaxlabs/x/pb")
+	mvc.GoMapType = "map[" + goKeyType + strings.TrimPrefix(
+		mvc.GoMapType,
+		"map["+keyType,
+	)
+	mvc.ForwardKeyExpr = keyType + "(k)"
+	mvc.BackwardKeyExpr = "xpb.Enum[" + goKeyType + "](k)"
+	return mvc
+}
+
+// directMapConversion returns mvc, or, when mvc is nil, the conversion data of a map
+// whose values copy directly. It returns nil when the values need a conversion that
+// mvc does not hold.
+func directMapConversion(
+	mvc *mapValueConversionData,
+	keyType string,
+	typeRef resolution.TypeRef,
+	data *templateData,
+) *mapValueConversionData {
+	if mvc != nil {
+		return mvc
+	}
+	valName := dealiasPrimitive(typeRef.TypeArgs[1], data.table).Name
+	if !castablePrimitive(valName) || primitiveNeedsConversion(valName) {
+		return nil
+	}
+	return &mapValueConversionData{
+		GoMapType:         fmt.Sprintf("map[%s]%s", keyType, valName),
+		PBMapType:         fmt.Sprintf("map[%s]%s", keyType, valName),
+		ForwardValueExpr:  "v",
+		BackwardValueExpr: "v",
+	}
+}
+
+// isStringEnum reports whether ref resolves to an enum with string members.
+func isStringEnum(ref resolution.TypeRef, data *templateData) bool {
+	resolved, _, ok := resolution.Dealias(ref, data.table)
+	if !ok {
+		return false
+	}
+	form, isEnum := resolved.Form.(resolution.EnumForm)
+	return isEnum && !form.IsIntEnum
+}
+
+// narrowPrimitive reports whether the Go type of a primitive is narrower than its proto
+// type, so that a cast from proto can drop bits.
+func narrowPrimitive(name string) bool {
+	switch name {
+	case "int8", "int16", "uint8", "uint12", "uint16":
+		return true
+	}
+	return false
+}
+
+// narrowBackward returns the conversion of the proto integer pbField to the narrower Go
+// type goType, which returns an error when the value does not fit.
+func narrowBackward(goType, pbField string, data *templateData) string {
+	data.AddInternal("xpb", "github.com/synnaxlabs/x/pb")
+	return "xpb.Narrow[" + goType + "](" + pbField + ")"
+}
+
+// narrowArrayBackward returns the element by element conversion of the proto integer
+// array pbField to an array of the narrower Go type goType.
+func narrowArrayBackward(goType, pbField string, data *templateData) string {
+	return fmt.Sprintf(`func() ([]%s, error) {
+		result := make([]%s, len(%s))
+		for i, v := range %s {
+			var err error
+			if result[i], err = %s; err != nil {
+				return nil, err
+			}
+		}
+		return result, nil
+	}()`, goType, goType, pbField, pbField, narrowBackward(goType, "v", data))
+}
+
+// castablePrimitive reports whether a primitive has the same Go type as its proto
+// type, or converts to it by a plain cast.
+func castablePrimitive(name string) bool {
+	switch name {
+	case "bool", "string", "float32", "float64",
+		"int8", "int16", "int32", "int64",
+		"uint8", "uint12", "uint16", "uint20", "uint32", "uint64":
+		return true
+	}
+	return false
+}
+
+// buildMapElementConversion returns the per-value conversion data of a Map field, with
+// the proto key type on both sides. Returns nil when the values copy directly.
+func (p *Plugin) buildMapElementConversion(
+	typeRef resolution.TypeRef, data *templateData,
+) *mapValueConversionData {
+	keyType := "string"
+	if !isStringEnum(typeRef.TypeArgs[0], data) {
+		keyType = primitiveToProtoType(
+			dealiasPrimitive(typeRef.TypeArgs[0], data.table).Name,
+		)
+	}
+	valArg := dealiasPrimitive(typeRef.TypeArgs[1], data.table)
 
 	if resolution.IsPrimitive(valArg.Name) {
-		switch valArg.Name {
-		case "record":
-			data.AddInternal(
-				"msgpack",
-				"github.com/synnaxlabs/x/encoding/msgpack",
-			)
-			data.AddExternal("google.golang.org/protobuf/types/known/structpb")
-			return &mapValueConversionData{
-				GoMapType:         fmt.Sprintf("map[%s]msgpack.EncodedJSON", keyType),
-				PBMapType:         fmt.Sprintf("map[%s]*structpb.Struct", keyType),
-				ForwardValueExpr:  "structpb.NewStruct(v)",
-				BackwardValueExpr: "msgpack.EncodedJSON(v.AsMap())",
-				ForwardHasError:   true,
-			}
-		default:
-			if primitiveNeedsConversion(valArg.Name) {
-				fwd, bwd, _, _ := p.generatePrimitiveConversion(
-					valArg.Name,
-					"v",
-					"v",
-					data,
-				)
-				return &mapValueConversionData{
-					GoMapType: fmt.Sprintf("map[%s]%s", keyType, valArg.Name),
-					PBMapType: fmt.Sprintf(
-						"map[%s]%s",
-						keyType,
-						primitiveToProtoType(valArg.Name),
-					),
-					ForwardValueExpr:  fwd,
-					BackwardValueExpr: bwd,
-				}
-			}
-			return nil
-		}
+		return p.primitiveMapElementConversion(keyType, valArg.Name, data)
 	}
 
 	if inst, ok := instance.Of(valArg, data.Namespace, data.table); ok {
@@ -862,8 +1040,8 @@ func (p *Plugin) buildMapValueConversion(
 				"map[%s]%s", keyType, p.instanceGoType(inst, data),
 			),
 			PBMapType:         fmt.Sprintf("map[%s]*%s", keyType, inst.Name),
-			ForwardValueExpr:  fmt.Sprintf("%sToPB(v)", inst.Name),
-			BackwardValueExpr: fmt.Sprintf("%sFromPB(v)", inst.Name),
+			ForwardValueExpr:  inst.Name + "ToPB(v)",
+			BackwardValueExpr: inst.Name + "FromPB(v)",
 			ForwardHasError:   true,
 			BackwardHasError:  true,
 		}
@@ -872,45 +1050,130 @@ func (p *Plugin) buildMapValueConversion(
 	if !ok {
 		return nil
 	}
-	if _, isUnion := resolved.Form.(resolution.UnionForm); isUnion {
+	if form, isDistinct := resolved.Form.(resolution.DistinctForm); isDistinct {
+		return p.distinctMapElementConversion(keyType, resolved, form, data)
+	}
+	switch resolved.Form.(type) {
+	case resolution.UnionForm:
 		goValType := p.resolveGoTypeLiteral(valArg, data)
 		prefix, name := p.resolveUnionTranslatorName(resolved, data)
-		return &mapValueConversionData{
-			GoMapType:         fmt.Sprintf("map[%s]%s", keyType, goValType),
-			PBMapType:         fmt.Sprintf("map[%s]*%s%s", keyType, prefix, name),
-			ForwardValueExpr:  fmt.Sprintf("%s%sToPB(v)", prefix, name),
-			BackwardValueExpr: fmt.Sprintf("%s%sFromPB(v)", prefix, name),
-			ForwardHasError:   true,
-			BackwardHasError:  true,
-		}
+		return translatedMapElementConversion(keyType, goValType, prefix+name)
+	case resolution.StructForm:
+		goValType := p.resolveGoTypeLiteral(valArg, data)
+		prefix, name := p.resolvePBTranslatorInfo(resolved, data)
+		return translatedMapElementConversion(keyType, goValType, prefix+name)
 	}
-	if _, isStruct := resolved.Form.(resolution.StructForm); !isStruct {
-		return nil
-	}
-	goValType := p.resolveGoTypeLiteral(valArg, data)
-	translatorPrefix, structName := p.resolvePBTranslatorInfo(resolved, data)
+	return nil
+}
+
+// translatedMapElementConversion returns the per-value conversion data of a Map field
+// whose values of Go type goValType convert through the pb translator named translator.
+func translatedMapElementConversion(
+	keyType, goValType, translator string,
+) *mapValueConversionData {
 	return &mapValueConversionData{
-		GoMapType: fmt.Sprintf("map[%s]%s", keyType, goValType),
-		PBMapType: fmt.Sprintf(
-			"map[%s]*%s%s",
-			keyType,
-			translatorPrefix,
-			structName,
-		),
-		ForwardValueExpr:  fmt.Sprintf("%s%sToPB(v)", translatorPrefix, structName),
-		BackwardValueExpr: fmt.Sprintf("%s%sFromPB(v)", translatorPrefix, structName),
+		GoMapType:         fmt.Sprintf("map[%s]%s", keyType, goValType),
+		PBMapType:         fmt.Sprintf("map[%s]*%s", keyType, translator),
+		ForwardValueExpr:  translator + "ToPB(v)",
+		BackwardValueExpr: translator + "FromPB(v)",
 		ForwardHasError:   true,
 		BackwardHasError:  true,
 	}
+}
+
+// genericTypeParams returns the template data and the names of the type parameters in
+// params that have no default.
+func genericTypeParams(params []resolution.TypeParam) ([]typeParamData, []string) {
+	typeParams := make([]typeParamData, 0, len(params))
+	typeParamNames := make([]string, 0, len(params))
+	for _, tp := range resolution.NonDefaultedTypeParams(params) {
+		typeParams = append(
+			typeParams,
+			typeParamData{Name: tp.Name, Constraint: typemap.TypeParamConstraint(tp)},
+		)
+		typeParamNames = append(typeParamNames, tp.Name)
+	}
+	return typeParams, typeParamNames
+}
+
+// primitiveMapElementConversion returns the per-value conversion data of a Map field
+// whose values are the primitive valName, or nil when the values copy directly.
+func (p *Plugin) primitiveMapElementConversion(
+	keyType, valName string, data *templateData,
+) *mapValueConversionData {
+	if valName == "record" {
+		data.AddInternal(
+			"msgpack",
+			"github.com/synnaxlabs/x/encoding/msgpack",
+		)
+		data.AddExternal("google.golang.org/protobuf/types/known/structpb")
+		return &mapValueConversionData{
+			GoMapType:         fmt.Sprintf("map[%s]msgpack.EncodedJSON", keyType),
+			PBMapType:         fmt.Sprintf("map[%s]*structpb.Struct", keyType),
+			ForwardValueExpr:  "structpb.NewStruct(v)",
+			BackwardValueExpr: "msgpack.EncodedJSON(v.AsMap())",
+			ForwardHasError:   true,
+		}
+	}
+	if !primitiveNeedsConversion(valName) {
+		return nil
+	}
+	fwd, bwd, _, bwdErr := p.generatePrimitiveConversion(valName, "v", "v", data)
+	return &mapValueConversionData{
+		GoMapType: fmt.Sprintf(
+			"map[%s]%s",
+			keyType,
+			p.primitiveGoType(valName, data),
+		),
+		PBMapType: fmt.Sprintf(
+			"map[%s]%s",
+			keyType,
+			primitiveToProtoType(valName),
+		),
+		ForwardValueExpr:  fwd,
+		BackwardValueExpr: bwd,
+		BackwardHasError:  bwdErr,
+	}
+}
+
+// distinctMapElementConversion returns the per-value conversion data of a Map field
+// whose values are the distinct type resolved, or nil when its base is not a castable
+// primitive.
+func (p *Plugin) distinctMapElementConversion(
+	keyType string,
+	resolved resolution.Type,
+	form resolution.DistinctForm,
+	data *templateData,
+) *mapValueConversionData {
+	base := dealiasPrimitive(form.Base, data.table)
+	if !castablePrimitive(base.Name) {
+		return nil
+	}
+	goValType, ok := p.qualifiedDistinctGoName(resolved, data)
+	if !ok {
+		return nil
+	}
+	protoType := primitiveToProtoType(base.Name)
+	mvc := &mapValueConversionData{
+		GoMapType:         fmt.Sprintf("map[%s]%s", keyType, goValType),
+		PBMapType:         fmt.Sprintf("map[%s]%s", keyType, protoType),
+		ForwardValueExpr:  protoType + "(v)",
+		BackwardValueExpr: goValType + "(v)",
+	}
+	if narrowPrimitive(base.Name) {
+		mvc.BackwardValueExpr = narrowBackward(goValType, "v", data)
+		mvc.BackwardHasError = true
+	}
+	return mvc
 }
 
 func (p *Plugin) processGenericStructForTranslation(
 	s resolution.Type,
 	form resolution.StructForm,
 	data *templateData,
-) (*genericTranslatorData, error) {
+) *genericTranslatorData {
 	if _, ok := s.Form.(resolution.AliasForm); ok {
-		return nil, nil
+		return nil
 	}
 
 	goName := naming.GetGoName(s)
@@ -920,15 +1183,7 @@ func (p *Plugin) processGenericStructForTranslation(
 		pbName = s.Name
 	}
 
-	typeParams := make([]typeParamData, 0, len(form.TypeParams))
-	typeParamNames := make([]string, 0, len(form.TypeParams))
-	for _, tp := range resolution.NonDefaultedTypeParams(form.TypeParams) {
-		typeParams = append(
-			typeParams,
-			typeParamData{Name: tp.Name, Constraint: typemap.TypeParamConstraint(tp)},
-		)
-		typeParamNames = append(typeParamNames, tp.Name)
-	}
+	typeParams, typeParamNames := genericTypeParams(form.TypeParams)
 
 	// anypb is only referenced from translator signatures of structs whose generics
 	// survive default-substitution; for fully-defaulted generics the emitted translator
@@ -949,6 +1204,7 @@ func (p *Plugin) processGenericStructForTranslation(
 
 	translator := &genericTranslatorData{
 		Name:            pbName,
+		SliceName:       p.sliceName(pbName, data.OutputPath, data.table),
 		GoType:          goTypeWithParams,
 		PBType:          pbName,
 		GoTypeShort:     goName,
@@ -962,18 +1218,19 @@ func (p *Plugin) processGenericStructForTranslation(
 
 	for _, field := range resolution.UnifiedFields(s, data.table) {
 		fieldData, isTypeParam := p.processGenericFieldForTranslation(field, data, s)
-		if isTypeParam {
+		switch {
+		case isTypeParam:
 			translator.TypeParamFields = append(translator.TypeParamFields, fieldData)
-		} else if fieldData.IsOptional {
+		case fieldData.IsOptional:
 			translator.OptionalFields = append(translator.OptionalFields, fieldData)
-		} else if fieldData.HasError || fieldData.HasBackwardError {
+		case fieldData.HasError || fieldData.HasBackwardError:
 			translator.ErrorFields = append(translator.ErrorFields, fieldData)
-		} else {
+		default:
 			translator.Fields = append(translator.Fields, fieldData)
 		}
 	}
 
-	return translator, nil
+	return translator
 }
 
 func (p *Plugin) processGenericFieldForTranslation(
@@ -987,66 +1244,13 @@ func (p *Plugin) processGenericFieldForTranslation(
 
 	isOptional := field.Optional
 
-	goFieldName := "r." + goName
-	pbFieldName := "pb." + pbName
-
 	if typeRef.IsTypeParam() && typeRef.TypeParam != nil {
 		if typeRef.TypeParam.HasDefault() {
-			forwardExpr, backwardExpr, backwardCast, hasError, hasBackwardError := p.generateFieldConversion(
-				resolution.Field{
-					Name:     field.Name,
-					Type:     *typeRef.TypeParam.Default,
-					Optional: field.Optional,
-				},
-				data,
-				parentStruct,
-			)
-			return fieldTranslatorData{
-				GoName:       goName,
-				PBName:       pbName,
-				ForwardExpr:  forwardExpr,
-				BackwardExpr: backwardExpr,
-				BackwardCast: backwardCast,
-				IsOptional:   isOptional,
-				IsOptionalStruct: isOptional &&
-					isStructType(*typeRef.TypeParam.Default, data.table),
-				IsOptionalEnum: isOptional &&
-					isEnumType(*typeRef.TypeParam.Default, data.table),
-				HasError:         hasError,
-				HasBackwardError: hasBackwardError,
-			}, false
+			resolved := field
+			resolved.Type = *typeRef.TypeParam.Default
+			return p.processFieldForTranslation(resolved, data, parentStruct), false
 		}
-
-		paramName := typeRef.TypeParam.Name
-		converterFunc := fmt.Sprintf("translate%s", paramName)
-
-		// An optional value is a pointer in Go and a nullable Any in proto.
-		if isOptional {
-			return fieldTranslatorData{
-				GoName:             goName,
-				PBName:             pbName,
-				ForwardExpr:        fmt.Sprintf("%s(*%s)", converterFunc, goFieldName),
-				BackwardExpr:       fmt.Sprintf("%s(%s)", converterFunc, pbFieldName),
-				IsOptional:         true,
-				NeedsPtrConversion: true,
-				HasError:           true,
-				HasBackwardError:   true,
-			}, false
-		}
-
-		forwardExpr := fmt.Sprintf("%s(%s)", converterFunc, goFieldName)
-		backwardExpr := fmt.Sprintf("%s(%s)", converterFunc, pbFieldName)
-
-		return fieldTranslatorData{
-			GoName:           goName,
-			PBName:           pbName,
-			ForwardExpr:      forwardExpr,
-			BackwardExpr:     backwardExpr,
-			IsOptional:       isOptional,
-			IsOptionalStruct: false,
-			HasError:         true,
-			HasBackwardError: true,
-		}, true
+		return typeParamField(goName, pbName, typeRef.TypeParam.Name, isOptional)
 	}
 
 	forwardExpr, backwardExpr, backwardCast, hasError, hasBackwardError := p.generateFieldConversion(
@@ -1054,6 +1258,8 @@ func (p *Plugin) processGenericFieldForTranslation(
 		data,
 		parentStruct,
 	)
+	isOptionalStruct := isOptional &&
+		(isStructType(typeRef, data.table) || isUnionType(typeRef, data.table))
 
 	fd := fieldTranslatorData{
 		GoName:           goName,
@@ -1062,136 +1268,121 @@ func (p *Plugin) processGenericFieldForTranslation(
 		BackwardExpr:     backwardExpr,
 		BackwardCast:     backwardCast,
 		IsOptional:       isOptional,
-		IsOptionalStruct: isOptional && isStructType(typeRef, data.table),
+		IsOptionalStruct: isOptionalStruct,
 		IsOptionalEnum:   isOptional && isEnumType(typeRef, data.table),
 		HasError:         hasError,
 		HasBackwardError: hasBackwardError,
 	}
 
 	p.setPtrConversion(&fd, field, data)
-
-	// A list of a type parameter's values translates each one with its converter.
-	if elem, ok := arrays.ElementType(typeRef, data.table); ok &&
-		arrays.IsArray(typeRef, data.table) && elem.IsTypeParam() &&
-		elem.TypeParam != nil && !elem.TypeParam.HasDefault() {
-		data.AddExternal("github.com/samber/lo")
-		name := elem.TypeParam.Name
-		pbValues := "pb." + pbName
-		if isOptional {
-			addOptionalList(&fd, typeRef, data)
-			pbValues += ".Values"
-		}
-		fd.ForwardExpr = fmt.Sprintf(
-			"lo.MapErr(r.%s, func(v %s, _ int) (*anypb.Any, error) { "+
-				"return translate%s(v) })",
-			goName,
-			name,
-			name,
-		)
-		fd.BackwardExpr = fmt.Sprintf(
-			"lo.MapErr(%s, func(v *anypb.Any, _ int) (%s, error) { "+
-				"return translate%s(v) })",
-			pbValues,
-			name,
-			name,
-		)
-		fd.HasError, fd.HasBackwardError = true, true
-		return fd, false
+	if !setTypeParamListConversion(&fd, typeRef, data) {
+		p.setOptionalListConversion(&fd, field, typeRef, data)
 	}
-
-	// An optional list is a nullable wrapper message in proto (see pb/types), matching
-	// the non-generic path in processFieldForTranslation.
-	if isOptional && arrays.IsArray(typeRef, data.table) &&
-		!arrays.IsNested(typeRef, data.table) {
-		f, b, e, be := p.generateArrayConversion(
-			field,
-			data,
-			"r."+goName,
-			"pb."+pbName+".Values",
-		)
-		addOptionalList(&fd, typeRef, data)
-		fd.ForwardExpr = f
-		fd.BackwardExpr = b
-		fd.HasError = e
-		fd.HasBackwardError = be
-	}
-
 	return fd, false
+}
+
+// typeParamField returns the translator data of a field whose type is the type
+// parameter paramName, and whether the field goes in the type-parameter fields. An
+// optional value is a pointer in Go and a nullable Any in proto.
+func typeParamField(
+	goName, pbName, paramName string,
+	isOptional bool,
+) (fieldTranslatorData, bool) {
+	converterFunc := "translate" + paramName
+	goFieldName := "r." + goName
+	pbFieldName := "pb." + pbName
+	if isOptional {
+		return fieldTranslatorData{
+			GoName:             goName,
+			PBName:             pbName,
+			ForwardExpr:        fmt.Sprintf("%s(*%s)", converterFunc, goFieldName),
+			BackwardExpr:       fmt.Sprintf("%s(%s)", converterFunc, pbFieldName),
+			IsOptional:         true,
+			NeedsPtrConversion: true,
+			HasError:           true,
+			HasBackwardError:   true,
+		}, false
+	}
+	return fieldTranslatorData{
+		GoName:           goName,
+		PBName:           pbName,
+		ForwardExpr:      fmt.Sprintf("%s(%s)", converterFunc, goFieldName),
+		BackwardExpr:     fmt.Sprintf("%s(%s)", converterFunc, pbFieldName),
+		IsOptional:       isOptional,
+		IsOptionalStruct: false,
+		HasError:         true,
+		HasBackwardError: true,
+	}, true
+}
+
+// setTypeParamListConversion sets a list of a type parameter's values to translate each
+// one with its converter. It returns false when typeRef is not such a list.
+func setTypeParamListConversion(
+	fd *fieldTranslatorData,
+	typeRef resolution.TypeRef,
+	data *templateData,
+) bool {
+	elem, ok := arrays.ElementType(typeRef, data.table)
+	if !ok || !arrays.IsArray(typeRef, data.table) || !elem.IsTypeParam() ||
+		elem.TypeParam == nil || elem.TypeParam.HasDefault() {
+		return false
+	}
+	data.AddExternal("github.com/samber/lo")
+	name := elem.TypeParam.Name
+	pbValues := "pb." + fd.PBName
+	if fd.IsOptional {
+		addOptionalList(fd, typeRef, data)
+		pbValues += ".Values"
+	}
+	fd.ForwardExpr = fmt.Sprintf(
+		"lo.MapErr(r.%s, func(v %s, _ int) (*anypb.Any, error) { "+
+			"return translate%s(v) })",
+		fd.GoName,
+		name,
+		name,
+	)
+	fd.BackwardExpr = fmt.Sprintf(
+		"lo.MapErr(%s, func(v *anypb.Any, _ int) (%s, error) { "+
+			"return translate%s(v) })",
+		pbValues,
+		name,
+		name,
+	)
+	fd.HasError, fd.HasBackwardError = true, true
+	return true
 }
 
 func (p *Plugin) processDelegationTranslator(
 	td resolution.Type,
 	form resolution.DistinctForm,
 	data *templateData,
-) (*delegationTranslatorData, error) {
+) *delegationTranslatorData {
 	goName := naming.GetGoName(td)
 
-	typeParams := make([]typeParamData, 0, len(form.TypeParams))
-	typeParamNames := make([]string, 0, len(form.TypeParams))
-	for _, tp := range resolution.NonDefaultedTypeParams(form.TypeParams) {
-		typeParams = append(
-			typeParams,
-			typeParamData{Name: tp.Name, Constraint: typemap.TypeParamConstraint(tp)},
-		)
-		typeParamNames = append(typeParamNames, tp.Name)
-	}
+	typeParams, typeParamNames := genericTypeParams(form.TypeParams)
 
-	goType := fmt.Sprintf("%s.%s", data.parentAlias, goName)
-	if len(typeParamNames) > 0 {
-		goType = fmt.Sprintf(
-			"%s.%s[%s]",
-			data.parentAlias,
-			goName,
-			strings.Join(typeParamNames, ", "),
-		)
-	}
+	goType := genericGoType(data.parentAlias, goName, typeParamNames)
 
 	actualStruct, _, ok := resolution.Dealias(form.Base, data.table)
 	if !ok {
-		return nil, nil
+		return nil
 	}
 
 	underlyingGoName := naming.GetGoName(actualStruct)
-
-	underlyingPBPath := output.GetPBPath(actualStruct)
-	if underlyingPBPath == "" {
-		_, underlyingPBPath = findStructWithPB(actualStruct, data.table)
-		if underlyingPBPath == "" {
-			return nil, nil
-		}
+	underlyingGoAlias, underlyingPBAlias, ok := addUnderlyingImports(actualStruct, data)
+	if !ok {
+		return nil
 	}
-
-	underlyingGoPath := output.GetPath(actualStruct, "go")
-	if underlyingGoPath == "" {
-		return nil, nil
-	}
-	underlyingGoImportPath, err := resolveGoImportPath(underlyingGoPath, data.repoRoot)
-	if err != nil {
-		return nil, err
-	}
-	underlyingGoAlias := naming.DerivePackageAlias(underlyingGoPath, data.parentAlias)
-	data.AddInternal(underlyingGoAlias, underlyingGoImportPath)
-
-	underlyingPBImportPath, err := resolveGoImportPath(underlyingPBPath, data.repoRoot)
-	if err != nil {
-		return nil, err
-	}
-	underlyingPBAlias := underlyingGoAlias + "_pb"
-	data.AddInternal(underlyingPBAlias, underlyingPBImportPath)
 
 	if len(typeParams) > 0 {
 		data.AddExternal("google.golang.org/protobuf/types/known/anypb")
 	}
 
-	underlyingGoType := fmt.Sprintf("%s.%s", underlyingGoAlias, underlyingGoName)
-	if len(typeParamNames) > 0 {
-		underlyingGoType = fmt.Sprintf(
-			"%s.%s[%s]",
-			underlyingGoAlias,
-			underlyingGoName,
-			strings.Join(typeParamNames, ", "),
-		)
-	}
+	underlyingGoType := genericGoType(
+		underlyingGoAlias,
+		underlyingGoName,
+		typeParamNames,
+	)
 
 	underlyingPBName := getPBName(actualStruct)
 	if underlyingPBName == "" {
@@ -1210,7 +1401,44 @@ func (p *Plugin) processDelegationTranslator(
 			underlyingPBName,
 		),
 		UnderlyingTranslatorPrefix: underlyingPBAlias + ".",
-	}, nil
+	}
+}
+
+// genericGoType returns the Go type name in the package alias, instantiated with the
+// type parameters typeParamNames when there are any.
+func genericGoType(alias, name string, typeParamNames []string) string {
+	if len(typeParamNames) == 0 {
+		return fmt.Sprintf("%s.%s", alias, name)
+	}
+	return fmt.Sprintf("%s.%s[%s]", alias, name, strings.Join(typeParamNames, ", "))
+}
+
+// addUnderlyingImports imports the Go and pb packages of the struct that a delegating
+// typedef wraps and returns their aliases. It returns false when either package is
+// unknown.
+func addUnderlyingImports(
+	actualStruct resolution.Type,
+	data *templateData,
+) (goAlias, pbAlias string, ok bool) {
+	underlyingPBPath := output.GetPBPath(actualStruct)
+	if underlyingPBPath == "" {
+		_, underlyingPBPath = findStructWithPB(actualStruct, data.table)
+		if underlyingPBPath == "" {
+			return "", "", false
+		}
+	}
+	underlyingGoPath := output.GetPath(actualStruct, "go")
+	if underlyingGoPath == "" {
+		return "", "", false
+	}
+	underlyingGoImportPath := resolveGoImportPath(underlyingGoPath, data.repoRoot)
+	goAlias = naming.DerivePackageAlias(underlyingGoPath, data.parentAlias)
+	data.AddInternal(goAlias, underlyingGoImportPath)
+
+	underlyingPBImportPath := resolveGoImportPath(underlyingPBPath, data.repoRoot)
+	pbAlias = goAlias + "_pb"
+	data.AddInternal(pbAlias, underlyingPBImportPath)
+	return goAlias, pbAlias, true
 }
 
 func (p *Plugin) generateFixedSizeUint8ArrayConversion(
@@ -1218,25 +1446,29 @@ func (p *Plugin) generateFixedSizeUint8ArrayConversion(
 	data *templateData,
 	goField, pbField string,
 ) (forward, backward string) {
+	// A plain [N]uint8 copies back, since a []byte may not have length N.
+	plainForward := goField + "[:]"
+	plainBackward := fmt.Sprintf(
+		"func() (a [%d]uint8) { copy(a[:], %s); return a }()",
+		*arrays.Size(typeRef, data.table),
+		pbField,
+	)
 	resolved, ok := typeRef.Resolve(data.table)
 	if !ok {
-		return fmt.Sprintf("%s[:]", goField), pbField
+		return plainForward, plainBackward
 	}
 
 	goOutput := output.GetPath(resolved, "go")
 	if goOutput == "" {
-		return fmt.Sprintf("%s[:]", goField), pbField
+		return plainForward, plainBackward
 	}
 
-	importPath, err := resolveGoImportPath(goOutput, data.repoRoot)
-	if err != nil {
-		return fmt.Sprintf("%s[:]", goField), pbField
-	}
+	importPath := resolveGoImportPath(goOutput, data.repoRoot)
 
 	alias := naming.DerivePackageName(goOutput)
 	data.AddInternal(alias, importPath)
 
-	forward = fmt.Sprintf("%s.Bytes()", goField)
+	forward = goField + ".Bytes()"
 	backward = fmt.Sprintf("%s.FromBytes(%s)", alias, pbField)
 
 	return forward, backward
@@ -1272,14 +1504,15 @@ func (p *Plugin) generateFieldConversion(
 		keyPkgAlias := data.parentAlias
 		goOutput := output.GetPath(parentStruct, "go")
 		if goOutput != "" && goOutput != data.ParentGoPath {
-			importPath, err := resolveGoImportPath(goOutput, data.repoRoot)
-			if err == nil {
-				keyPkgAlias = naming.DerivePackageName(goOutput)
-				data.AddInternal(keyPkgAlias, importPath)
-			}
+			keyPkgAlias = naming.DerivePackageName(goOutput)
+			data.AddInternal(keyPkgAlias, resolveGoImportPath(goOutput, data.repoRoot))
 		}
-		return fmt.Sprintf("%s(%s)", protoType, goFieldName),
-			fmt.Sprintf("%s.Key(%s)", keyPkgAlias, pbFieldName),
+		forward = fmt.Sprintf("%s(%s)", protoType, goFieldName)
+		if narrowPrimitive(typeRef.Name) {
+			return forward, narrowBackward(keyPkgAlias+".Key", pbFieldName, data),
+				"", false, true
+		}
+		return forward, fmt.Sprintf("%s.Key(%s)", keyPkgAlias, pbFieldName),
 			"", false, false
 	}
 
@@ -1298,7 +1531,18 @@ func (p *Plugin) generateFieldConversion(
 	if !ok {
 		return goFieldName, pbFieldName, "", false, false
 	}
+	return p.namedTypeConversion(field, typeRef, target, data, goFieldName, pbFieldName)
+}
 
+// namedTypeConversion returns the conversion of a field whose type ref typeRef resolves
+// to the named type target.
+func (p *Plugin) namedTypeConversion(
+	field resolution.Field,
+	typeRef resolution.TypeRef,
+	target resolution.Type,
+	data *templateData,
+	goFieldName, pbFieldName string,
+) (forward, backward, backwardCast string, hasError, hasBackwardError bool) {
 	switch form := target.Form.(type) {
 	case resolution.UnionForm:
 		prefix, name := p.resolveUnionTranslatorName(target, data)
@@ -1346,23 +1590,38 @@ func (p *Plugin) generateFieldConversion(
 	return goFieldName, pbFieldName, "", false, false
 }
 
+// primitiveCast is a primitive that converts to and from protobuf by a plain cast.
+type primitiveCast struct{ goType, pbType, pkg string }
+
+var primitiveCasts = map[string]primitiveCast{
+	"timestamp": {"telem.TimeStamp", "int64", "github.com/synnaxlabs/x/telem"},
+	"timespan":  {"telem.TimeSpan", "int64", "github.com/synnaxlabs/x/telem"},
+	"data_type": {"telem.DataType", "string", "github.com/synnaxlabs/x/telem"},
+	"uint12":    {"types.Uint12", "uint32", "github.com/synnaxlabs/x/types"},
+	"uint20":    {"types.Uint20", "uint32", "github.com/synnaxlabs/x/types"},
+}
+
 func (p *Plugin) generatePrimitiveConversion(
 	primitive, goField, pbField string,
 	data *templateData,
 ) (forward, backward string, hasError, hasBackwardError bool) {
+	if narrowPrimitive(primitive) {
+		return fmt.Sprintf("%s(%s)", primitiveToProtoType(primitive), goField),
+			narrowBackward(p.primitiveGoType(primitive, data), pbField, data),
+			false, true
+	}
+	if cast, ok := primitiveCasts[primitive]; ok {
+		if cast.pkg != "" {
+			data.AddExternal(cast.pkg)
+		}
+		return fmt.Sprintf("%s(%s)", cast.pbType, goField),
+			fmt.Sprintf("%s(%s)", cast.goType, pbField), false, false
+	}
 	switch primitive {
 	case "uuid":
 		data.AddExternal("uuid")
-		return fmt.Sprintf("%s.String()", goField),
+		return goField + ".String()",
 			fmt.Sprintf("uuid.Parse(%s)", pbField), false, true
-	case "timestamp":
-		data.AddExternal("github.com/synnaxlabs/x/telem")
-		return fmt.Sprintf("int64(%s)", goField),
-			fmt.Sprintf("telem.TimeStamp(%s)", pbField), false, false
-	case "timespan":
-		data.AddExternal("github.com/synnaxlabs/x/telem")
-		return fmt.Sprintf("int64(%s)", goField),
-			fmt.Sprintf("telem.TimeSpan(%s)", pbField), false, false
 	case "time_range", "time_range_bounded":
 		data.AddExternal("github.com/synnaxlabs/x/telem")
 		return fmt.Sprintf("telem.TranslateTimeRangeForward(%s)", goField),
@@ -1370,19 +1629,7 @@ func (p *Plugin) generatePrimitiveConversion(
 	case "record":
 		data.AddExternal("google.golang.org/protobuf/types/known/structpb")
 		return fmt.Sprintf("structpb.NewStruct(%s)", goField),
-			fmt.Sprintf("%s.AsMap()", pbField), true, false
-	case "uint12":
-		data.AddExternal("github.com/synnaxlabs/x/types")
-		return fmt.Sprintf("uint32(%s)", goField),
-			fmt.Sprintf("types.Uint12(%s)", pbField), false, false
-	case "uint20":
-		data.AddExternal("github.com/synnaxlabs/x/types")
-		return fmt.Sprintf("uint32(%s)", goField),
-			fmt.Sprintf("types.Uint20(%s)", pbField), false, false
-	case "data_type":
-		data.AddExternal("github.com/synnaxlabs/x/telem")
-		return fmt.Sprintf("string(%s)", goField),
-			fmt.Sprintf("telem.DataType(%s)", pbField), false, false
+			pbField + ".AsMap()", true, false
 	case "any":
 		data.AddExternal("encoding/json/v2")
 		return fmt.Sprintf("json.Marshal(%s)", goField),
@@ -1391,18 +1638,6 @@ func (p *Plugin) generatePrimitiveConversion(
 					"_ = json.Unmarshal(%s, &v); return v }()",
 				pbField,
 			), true, false
-	case "int8":
-		return fmt.Sprintf("int32(%s)", goField),
-			fmt.Sprintf("int8(%s)", pbField), false, false
-	case "int16":
-		return fmt.Sprintf("int32(%s)", goField),
-			fmt.Sprintf("int16(%s)", pbField), false, false
-	case "uint8":
-		return fmt.Sprintf("uint32(%s)", goField),
-			fmt.Sprintf("uint8(%s)", pbField), false, false
-	case "uint16":
-		return fmt.Sprintf("uint32(%s)", goField),
-			fmt.Sprintf("uint16(%s)", pbField), false, false
 	default:
 		return goField, pbField, false, false
 	}
@@ -1454,32 +1689,26 @@ func (p *Plugin) generateStructConversion(
 		actualStruct,
 		data,
 	)
-
+	deref := ""
 	if isOptional {
-		return fmt.Sprintf(
-				"%s%sToPB(*%s)",
-				translatorPrefix,
-				translatorStructName,
-				goField,
-			),
-			fmt.Sprintf(
-				"%s%sFromPB(%s)",
-				translatorPrefix,
-				translatorStructName,
-				pbField,
-			), "", true
+		deref = "*"
 	}
-
-	return fmt.Sprintf("%s%sToPB(%s)", translatorPrefix, translatorStructName, goField),
-		fmt.Sprintf(
-			"%s%sFromPB(%s)",
-			translatorPrefix,
-			translatorStructName,
-			pbField,
-		), "", true
+	forward = fmt.Sprintf(
+		"%s%sToPB(%s%s)",
+		translatorPrefix,
+		translatorStructName,
+		deref,
+		goField,
+	)
+	backward = fmt.Sprintf(
+		"%s%sFromPB(%s)",
+		translatorPrefix,
+		translatorStructName,
+		pbField,
+	)
+	return forward, backward, "", true
 }
 
-// addInstance adds the translators of inst to the file once.
 // instanceGoType returns the Go type of a generic use, such as filter.Set[uuid.UUID].
 func (p *Plugin) instanceGoType(inst instance.Instance, data *templateData) string {
 	return lo.Must(typemap.GoTypeRefName(
@@ -1489,6 +1718,7 @@ func (p *Plugin) instanceGoType(inst instance.Instance, data *templateData) stri
 	))
 }
 
+// addInstance adds the translators of inst to the file once.
 func (p *Plugin) addInstance(inst instance.Instance, data *templateData) {
 	if data.instances.Contains(inst.Name) {
 		return
@@ -1497,6 +1727,7 @@ func (p *Plugin) addInstance(inst instance.Instance, data *templateData) {
 	goType := p.instanceGoType(inst, data)
 	translator := translatorData{
 		Name:        inst.Name,
+		SliceName:   p.sliceName(inst.Name, data.OutputPath, data.table),
 		GoType:      goType,
 		PBType:      inst.Name,
 		GoTypeShort: goType,
@@ -1504,15 +1735,25 @@ func (p *Plugin) addInstance(inst instance.Instance, data *templateData) {
 	}
 	for _, field := range inst.Fields {
 		fd := p.processFieldForTranslation(field, data, inst.Generic)
-		if fd.IsOptional {
+		switch {
+		case fd.IsOptional:
 			translator.OptionalFields = append(translator.OptionalFields, fd)
-		} else if fd.HasError || fd.HasBackwardError {
+		case fd.HasError || fd.HasBackwardError:
 			translator.ErrorFields = append(translator.ErrorFields, fd)
-		} else {
+		default:
 			translator.Fields = append(translator.Fields, fd)
 		}
 	}
 	data.Translators = append(data.Translators, translator)
+}
+
+// primitiveGoType names the Go type of the primitive name as the file's Go code refers
+// to it.
+func (p *Plugin) primitiveGoType(name string, data *templateData) string {
+	return p.goTypeName(
+		resolution.Type{Name: name, Form: resolution.PrimitiveForm{}},
+		data,
+	)
 }
 
 // goTypeName names typ as the file's Go code refers to it.
@@ -1651,15 +1892,12 @@ func (p *Plugin) generateEnumConversion(
 // it, which also prefixes the enum's ToPB and FromPB translators. It registers the
 // import or the local translator the name needs.
 func (p *Plugin) enumPBName(resolved resolution.Type, data *templateData) string {
-	if resolved.Namespace != data.Namespace {
+	if resolved.FilePath != data.filePath {
 		pbPath := enum.FindPBOutputPath(resolved, data.table)
 		if pbPath != "" {
-			importPath, err := resolveGoImportPath(pbPath, data.repoRoot)
-			if err == nil {
-				alias := strings.ToLower(resolved.Namespace) + "pb"
-				data.AddInternal(alias, importPath)
-				return alias + "." + resolved.Name
-			}
+			alias := strings.ToLower(resolved.Namespace) + "pb"
+			data.AddInternal(alias, resolveGoImportPath(pbPath, data.repoRoot))
+			return alias + "." + resolved.Name
 		}
 	}
 	if _, exists := data.usedEnums[resolved.QualifiedName]; !exists {
@@ -1708,15 +1946,12 @@ func (p *Plugin) generateTypeDefConversion(
 
 	typedefPrefix := ""
 	goOutput := output.GetPath(resolved, "go")
-	if resolved.Namespace != data.Namespace ||
+	if resolved.FilePath != data.filePath ||
 		(goOutput != "" && goOutput != data.ParentGoPath) {
 		if goOutput != "" {
-			importPath, err := resolveGoImportPath(goOutput, data.repoRoot)
-			if err == nil {
-				alias := naming.DerivePackageAlias(goOutput, data.parentAlias)
-				data.AddInternal(alias, importPath)
-				typedefPrefix = alias + "."
-			}
+			alias := naming.DerivePackageAlias(goOutput, data.parentAlias)
+			data.AddInternal(alias, resolveGoImportPath(goOutput, data.repoRoot))
+			typedefPrefix = alias + "."
 		}
 	} else {
 		typedefPrefix = data.parentAlias + "."
@@ -1741,8 +1976,10 @@ func (p *Plugin) generateTypeDefConversion(
 		return forward, fmt.Sprintf("%s(%s)", cast, backward), "", hasError, false
 	}
 	forward = fmt.Sprintf("%s(%s)", primitiveToProtoType(baseType.Name), goField)
-	backward = fmt.Sprintf("%s(%s)", cast, pbField)
-	return forward, backward, "", false, false
+	if narrowPrimitive(baseType.Name) {
+		return forward, narrowBackward(cast, pbField, data), "", false, true
+	}
+	return forward, fmt.Sprintf("%s(%s)", cast, pbField), "", false, false
 }
 
 func (p *Plugin) generateArrayConversion(
@@ -1773,71 +2010,33 @@ func (p *Plugin) generateArrayConversion(
 
 	if inst, ok := instance.Of(elemType, data.Namespace, data.table); ok {
 		p.addInstance(inst, data)
-		name := pluralizeDistinct(inst.Name)
+		name := p.sliceName(inst.Name, data.OutputPath, data.table)
 		return fmt.Sprintf("%sToPB(%s)", name, goField),
 			fmt.Sprintf("%sFromPB(%s)", name, pbField),
 			true, true
 	}
+	return p.elementArrayConversion(elemType, data, goField, pbField)
+}
 
+// elementArrayConversion returns the conversion of an array of elemType elements that
+// are not records, nested arrays, or generic instances.
+func (p *Plugin) elementArrayConversion(
+	elemType resolution.TypeRef,
+	data *templateData,
+	goField, pbField string,
+) (forward, backward string, hasError, hasBackwardError bool) {
 	elemResolved, ok := elemType.Resolve(data.table)
 	// An alias element converts as the type it stands for.
 	elem, elemRef, dealiased := resolution.Dealias(elemType, data.table)
 	if dealiased {
-		if _, isEnum := elem.Form.(resolution.EnumForm); isEnum {
-			if f, b, ok := p.generateEnumArrayConversion(
-				elem,
-				data,
-				goField,
-				pbField,
-			); ok {
-				return f, b, true, true
-			}
-		}
-		if _, isUnion := elem.Form.(resolution.UnionForm); isUnion {
-			prefix, name := p.resolveUnionTranslatorName(elem, data)
-			pluralName := pluralizeDistinct(name)
-			return fmt.Sprintf("%s%sToPB(%s)", prefix, pluralName, goField),
-				fmt.Sprintf("%s%sFromPB(%s)", prefix, pluralName, pbField),
-				true, true
-		}
-		if structForm, isStruct := elem.Form.(resolution.StructForm); isStruct {
-			translatorPrefix, translatorStructName := p.resolvePBTranslatorInfo(
-				elem,
-				data,
-			)
-			pluralName := pluralizeDistinct(translatorStructName)
-
-			if structForm.IsGeneric() && len(elemRef.TypeArgs) > 0 {
-				forward, backward, goTypes := p.typeArgConverters(
-					structForm,
-					elemRef.TypeArgs,
-					data,
-				)
-				if len(goTypes) > 0 {
-					typeArgsStr := "[" + strings.Join(goTypes, ", ") + "]"
-					return fmt.Sprintf(
-							"%s%sToPB%s(%s, %s)",
-							translatorPrefix,
-							pluralName,
-							typeArgsStr,
-							goField,
-							strings.Join(forward, ", "),
-						),
-						fmt.Sprintf(
-							"%s%sFromPB%s(%s, %s)",
-							translatorPrefix,
-							pluralName,
-							typeArgsStr,
-							pbField,
-							strings.Join(backward, ", "),
-						),
-						true, true
-				}
-			}
-
-			return fmt.Sprintf("%s%sToPB(%s)", translatorPrefix, pluralName, goField),
-				fmt.Sprintf("%s%sFromPB(%s)", translatorPrefix, pluralName, pbField),
-				true, true
+		if f, b, converted := p.namedArrayConversion(
+			elem,
+			elemRef,
+			data,
+			goField,
+			pbField,
+		); converted {
+			return f, b, true, true
 		}
 	}
 
@@ -1849,9 +2048,137 @@ func (p *Plugin) generateArrayConversion(
 	); isUUID {
 		data.AddExternal("uuid")
 		data.AddExternal("github.com/samber/lo")
-		// Forward conversion uses lo.Map (no error possible) Backward conversion
-		// uses IIFE with proper error handling
-		backward = fmt.Sprintf(`func() ([]%s, error) {
+		return fmt.Sprintf(
+				"lo.Map(%s, func(u %s, _ int) string { return uuid.UUID(u).String() })",
+				goField,
+				uuidGoName,
+			),
+			uuidArrayBackward(uuidGoName, pbField), false, true
+	}
+
+	// Distinct element types over primitive bases require per-element casts:
+	// `[]channel.Key` cannot be assigned to `[]uint32` (and vice-versa), so emit lo.Map
+	// conversions in both directions using the proto/distinct type names.
+	if dealiased {
+		if f, b, narrow, converted := p.distinctArrayConversion(
+			elem,
+			data,
+			goField,
+			pbField,
+		); converted {
+			return f, b, false, narrow
+		}
+	}
+
+	if name := dealiasPrimitive(elemType, data.table).Name; narrowPrimitive(name) {
+		data.AddExternal("github.com/samber/lo")
+		protoType := primitiveToProtoType(name)
+		goType := p.primitiveGoType(name, data)
+		return fmt.Sprintf(
+				"lo.Map(%s, func(v %s, _ int) %s { return %s(v) })",
+				goField, goType, protoType, protoType,
+			),
+			narrowArrayBackward(goType, pbField, data), false, true
+	}
+
+	// A primitive that protobuf retypes converts element by element.
+	if cast, ok := primitiveCasts[dealiasPrimitive(elemType, data.table).Name]; ok {
+		f, b := castArrayConversion(cast, data, goField, pbField)
+		return f, b, false, false
+	}
+
+	return goField, pbField, false, false
+}
+
+// castArrayConversion returns the element-by-element cast conversion of an array of a
+// primitive that protobuf retypes.
+func castArrayConversion(
+	cast primitiveCast,
+	data *templateData,
+	goField, pbField string,
+) (forward, backward string) {
+	data.AddExternal("github.com/samber/lo")
+	if cast.pkg != "" {
+		data.AddExternal(cast.pkg)
+	}
+	return fmt.Sprintf(
+			"lo.Map(%s, func(v %s, _ int) %s { return %s(v) })",
+			goField, cast.goType, cast.pbType, cast.pbType,
+		),
+		fmt.Sprintf(
+			"lo.Map(%s, func(v %s, _ int) %s { return %s(v) })",
+			pbField, cast.pbType, cast.goType, cast.goType,
+		)
+}
+
+// namedArrayConversion returns the conversion of an array whose elements are the enum,
+// union, or struct elem, which converts with an error in both directions. It returns
+// false for any other element.
+func (p *Plugin) namedArrayConversion(
+	elem resolution.Type,
+	elemRef resolution.TypeRef,
+	data *templateData,
+	goField, pbField string,
+) (forward, backward string, ok bool) {
+	if _, isEnum := elem.Form.(resolution.EnumForm); isEnum {
+		if f, b, ok := p.generateEnumArrayConversion(
+			elem,
+			data,
+			goField,
+			pbField,
+		); ok {
+			return f, b, true
+		}
+	}
+	if _, isUnion := elem.Form.(resolution.UnionForm); isUnion {
+		prefix, name := p.resolveUnionTranslatorName(elem, data)
+		pluralName := p.sliceName(name, pbOutputPath(elem, data), data.table)
+		return fmt.Sprintf("%s%sToPB(%s)", prefix, pluralName, goField),
+			fmt.Sprintf("%s%sFromPB(%s)", prefix, pluralName, pbField),
+			true
+	}
+	structForm, isStruct := elem.Form.(resolution.StructForm)
+	if !isStruct {
+		return "", "", false
+	}
+	translatorPrefix, _ := p.resolvePBTranslatorInfo(elem, data)
+	pluralName := p.structSliceName(elem, data)
+	if structForm.IsGeneric() && len(elemRef.TypeArgs) > 0 {
+		forward, backward, goTypes := p.typeArgConverters(
+			structForm,
+			elemRef.TypeArgs,
+			data,
+		)
+		if len(goTypes) > 0 {
+			typeArgsStr := "[" + strings.Join(goTypes, ", ") + "]"
+			return fmt.Sprintf(
+					"%s%sToPB%s(%s, %s)",
+					translatorPrefix,
+					pluralName,
+					typeArgsStr,
+					goField,
+					strings.Join(forward, ", "),
+				),
+				fmt.Sprintf(
+					"%s%sFromPB%s(%s, %s)",
+					translatorPrefix,
+					pluralName,
+					typeArgsStr,
+					pbField,
+					strings.Join(backward, ", "),
+				),
+				true
+		}
+	}
+	return fmt.Sprintf("%s%sToPB(%s)", translatorPrefix, pluralName, goField),
+		fmt.Sprintf("%s%sFromPB(%s)", translatorPrefix, pluralName, pbField),
+		true
+}
+
+// uuidArrayBackward returns the backward conversion of a uuid array, which parses each
+// element and returns the first error.
+func uuidArrayBackward(uuidGoName, pbField string) string {
+	return fmt.Sprintf(`func() ([]%s, error) {
 		result := make([]%s, len(%s))
 		for i, s := range %s {
 			parsed, err := uuid.Parse(s)
@@ -1862,46 +2189,48 @@ func (p *Plugin) generateArrayConversion(
 		}
 		return result, nil
 	}()`, uuidGoName, uuidGoName, pbField, pbField, uuidGoName)
-		return fmt.Sprintf(
-				"lo.Map(%s, func(u %s, _ int) string { return uuid.UUID(u).String() })",
-				goField,
-				uuidGoName,
-			),
-			backward, false, true
-	}
+}
 
-	// Distinct element types over primitive bases require per-element casts:
-	// `[]channel.Key` cannot be assigned to `[]uint32` (and vice-versa), so emit lo.Map
-	// conversions in both directions using the proto/distinct type names.
-	if dealiased {
-		if distinctForm, isDistinct := elem.Form.(resolution.DistinctForm); isDistinct {
-			base := dealiasPrimitive(distinctForm.Base, data.table)
-			if resolution.IsPrimitive(base.Name) && base.Name != "uuid" {
-				data.AddExternal("github.com/samber/lo")
-				elemGoType, ok := p.qualifiedDistinctGoName(elem, data)
-				if ok {
-					protoType := primitiveToProtoType(base.Name)
-					forward := fmt.Sprintf(
-						"lo.Map(%s, func(v %s, _ int) %s { return %s(v) })",
-						goField,
-						elemGoType,
-						protoType,
-						protoType,
-					)
-					backward := fmt.Sprintf(
-						"lo.Map(%s, func(v %s, _ int) %s { return %s(v) })",
-						pbField,
-						protoType,
-						elemGoType,
-						elemGoType,
-					)
-					return forward, backward, false, false
-				}
-			}
-		}
+// distinctArrayConversion returns the per-element conversion of an array whose elements
+// are a distinct type over a primitive other than uuid, and whether the backward
+// conversion narrows with an error. It returns false for any other element.
+func (p *Plugin) distinctArrayConversion(
+	elem resolution.Type,
+	data *templateData,
+	goField, pbField string,
+) (forward, backward string, narrow, ok bool) {
+	distinctForm, isDistinct := elem.Form.(resolution.DistinctForm)
+	if !isDistinct {
+		return "", "", false, false
 	}
-
-	return goField, pbField, false, false
+	base := dealiasPrimitive(distinctForm.Base, data.table)
+	if !resolution.IsPrimitive(base.Name) || base.Name == "uuid" {
+		return "", "", false, false
+	}
+	data.AddExternal("github.com/samber/lo")
+	elemGoType, ok := p.qualifiedDistinctGoName(elem, data)
+	if !ok {
+		return "", "", false, false
+	}
+	protoType := primitiveToProtoType(base.Name)
+	forward = fmt.Sprintf(
+		"lo.Map(%s, func(v %s, _ int) %s { return %s(v) })",
+		goField,
+		elemGoType,
+		protoType,
+		protoType,
+	)
+	if narrowPrimitive(base.Name) {
+		return forward, narrowArrayBackward(elemGoType, pbField, data), true, true
+	}
+	backward = fmt.Sprintf(
+		"lo.Map(%s, func(v %s, _ int) %s { return %s(v) })",
+		pbField,
+		protoType,
+		elemGoType,
+		elemGoType,
+	)
+	return forward, backward, false, true
 }
 
 // uuidElemGoName reports whether an array element is a uuid, directly or through
@@ -1928,19 +2257,15 @@ func (p *Plugin) qualifiedDistinctGoName(
 	resolved resolution.Type,
 	data *templateData,
 ) (string, bool) {
-	prefix := ""
+	var prefix string
 	goOutput := output.GetPath(resolved, "go")
-	if resolved.Namespace != data.Namespace ||
+	if resolved.FilePath != data.filePath ||
 		(goOutput != "" && goOutput != data.ParentGoPath) {
 		if goOutput == "" {
 			return "", false
 		}
-		importPath, err := resolveGoImportPath(goOutput, data.repoRoot)
-		if err != nil {
-			return "", false
-		}
 		alias := naming.DerivePackageAlias(goOutput, data.parentAlias)
-		data.AddInternal(alias, importPath)
+		data.AddInternal(alias, resolveGoImportPath(goOutput, data.repoRoot))
 		prefix = alias + "."
 	} else {
 		prefix = data.parentAlias + "."
@@ -2019,25 +2344,10 @@ func (p *Plugin) generateStructNestedArrayConversion(
 		return "", "", false
 	}
 
-	translatorPrefix, translatorStructName := p.resolvePBTranslatorInfo(
-		innerElemResolved,
-		data,
-	)
-	pluralName := pluralizeDistinct(translatorStructName)
+	translatorPrefix, _ := p.resolvePBTranslatorInfo(innerElemResolved, data)
+	pluralName := p.structSliceName(innerElemResolved, data)
 
-	// If the outer typeRef resolves to a distinct named type (e.g., Strata), use its
-	// qualified Go name so the IIFE's make() and return types match the field exactly.
-	// Otherwise, use []<elem-go-type>, which is assignable to an unnamed outer slice
-	// field.
-	outerGoType := ""
-	if outerResolved, ok := typeRef.Resolve(data.table); ok {
-		if resolution.IsDistinct(typeRef, data.table) {
-			outerGoType = data.parentAlias + "." + outerResolved.Name
-		}
-	}
-	if outerGoType == "" {
-		outerGoType = "[]" + data.parentAlias + "." + elemResolved.Name
-	}
+	outerGoType := nestedOuterGoType(typeRef, elemResolved, data)
 
 	forward = fmt.Sprintf(`func() ([]*%s, error) {
 		result := make([]*%s, len(%s))
@@ -2066,6 +2376,23 @@ func (p *Plugin) generateStructNestedArrayConversion(
 	return forward, backward, true
 }
 
+// nestedOuterGoType returns the Go type of a nested array field. A distinct named type
+// (e.g., Strata) uses its qualified Go name so the IIFE's make() and return types match
+// the field exactly. Otherwise it is []<elem-go-type>, which is assignable to an
+// unnamed outer slice field.
+func nestedOuterGoType(
+	typeRef resolution.TypeRef,
+	elemResolved resolution.Type,
+	data *templateData,
+) string {
+	if outerResolved, ok := typeRef.Resolve(data.table); ok {
+		if resolution.IsDistinct(typeRef, data.table) {
+			return data.parentAlias + "." + outerResolved.Name
+		}
+	}
+	return "[]" + data.parentAlias + "." + elemResolved.Name
+}
+
 func (p *Plugin) generateEnumTranslator(
 	enumRef *resolution.Type,
 	data *templateData,
@@ -2082,17 +2409,11 @@ func (p *Plugin) generateEnumTranslator(
 	goAlias := data.parentAlias
 
 	for _, v := range form.Values {
-		valueName := naming.ToPascalCase(v.Name)
+		valueName := naming.GetEnumValueName(v)
 
 		goValue := fmt.Sprintf("%s.%s%s", goAlias, goName, valueName)
 
-		enumPrefix := toScreamingSnake(enumRef.Name) + "_"
-		pbValueName := fmt.Sprintf(
-			"%s_%s%s",
-			enumRef.Name,
-			enumPrefix,
-			toScreamingSnake(v.Name),
-		)
+		pbValueName := enumRef.Name + "_" + enum.PBValueName(enumRef.Name, v.Name)
 
 		values = append(values, enumValueTranslatorData{
 			GoValue: goValue,
@@ -2109,8 +2430,8 @@ func (p *Plugin) generateEnumTranslator(
 	}
 }
 
-func resolveGoImportPath(outputPath, repoRoot string) (string, error) {
-	return gomod.ResolveImportPath(outputPath, repoRoot, gomod.DefaultModulePrefix), nil
+func resolveGoImportPath(outputPath, repoRoot string) string {
+	return gomod.ResolveImportPath(outputPath, repoRoot, gomod.DefaultModulePrefix)
 }
 
 func getPBName(s resolution.Type) string {
@@ -2122,6 +2443,86 @@ func getPBName(s resolution.Type) string {
 		}
 	}
 	return ""
+}
+
+// translatorName returns the name that the translators of t carry: its pb name, or
+// its schema name when it has none.
+func translatorName(t resolution.Type) string {
+	if name := getPBName(t); name != "" {
+		return name
+	}
+	return t.Name
+}
+
+// sliceName returns the name of the slice translators for a type that translates as
+// name into the pb output at outputPath. It is the plural of name, or name plus "List"
+// when the plural is name itself or names other translators in that output.
+func (p *Plugin) sliceName(name, outputPath string, table *resolution.Table) string {
+	plural := pluralize.String(name)
+	if plural == name || p.translatorNames(outputPath, table).Contains(plural) {
+		return name + "List"
+	}
+	return plural
+}
+
+// translatorNames returns the names of the translators that the types of the pb output
+// at outputPath generate.
+func (p *Plugin) translatorNames(
+	outputPath string,
+	table *resolution.Table,
+) set.Set[string] {
+	names := make(set.Set[string])
+	for _, t := range table.Types {
+		if omit.IsSkipped(t, "pb") || omit.IsType(t, "go") {
+			continue
+		}
+		switch form := t.Form.(type) {
+		case resolution.StructForm:
+			if output.GetPBPath(t) == outputPath {
+				names.Add(translatorName(t))
+			}
+		case resolution.DistinctForm:
+			if output.GetPBPath(t) == outputPath &&
+				p.isStructWrappingTypedef(form.Base, table) {
+				names.Add(naming.GetGoName(t))
+			}
+		case resolution.UnionForm:
+			if output.GetPBPath(t) != outputPath {
+				continue
+			}
+			names.Add(translatorName(t))
+			goName := naming.GetGoName(t)
+			for _, v := range form.Variants {
+				if v.Inline {
+					names.Add(casing.VariantTypeName(goName, v.Name))
+				}
+			}
+		case resolution.EnumForm:
+			if enum.FindPBOutputPath(t, table) == outputPath {
+				names.Add(t.Name)
+			}
+		}
+	}
+	return names
+}
+
+// pbOutputPath returns the pb output that t translates in, which is the output being
+// generated when t declares none.
+func pbOutputPath(t resolution.Type, data *templateData) string {
+	if pbPath := output.GetPBPath(t); pbPath != "" {
+		return pbPath
+	}
+	return data.OutputPath
+}
+
+// structSliceName returns the slice translator name of a struct, which translates
+// through its first ancestor with a pb output.
+func (p *Plugin) structSliceName(s resolution.Type, data *templateData) string {
+	pbStruct, pbPath := findStructWithPB(s, data.table)
+	if pbStruct == nil {
+		return p.sliceName(translatorName(s), data.OutputPath, data.table)
+	}
+	return p.sliceName(translatorName(*pbStruct), pbPath, data.table)
 }
 
 func findStructWithPB(
@@ -2161,14 +2562,11 @@ func (p *Plugin) resolvePBTranslatorInfo(
 		translatorStructName = pbStruct.Name
 	}
 
-	if pbStruct.Namespace != data.Namespace ||
+	if pbStruct.FilePath != data.filePath ||
 		(pbPath != "" && pbPath != data.OutputPath) {
-		importPath, err := resolveGoImportPath(pbPath, data.repoRoot)
-		if err == nil {
-			alias := strings.ToLower(pbStruct.Namespace) + "pb"
-			data.AddInternal(alias, importPath)
-			translatorPrefix = alias + "."
-		}
+		alias := strings.ToLower(pbStruct.Namespace) + "pb"
+		data.AddInternal(alias, resolveGoImportPath(pbPath, data.repoRoot))
+		translatorPrefix = alias + "."
 	}
 
 	return translatorPrefix, translatorStructName
@@ -2206,10 +2604,6 @@ func primitiveToProtoType(primitive string) string {
 
 func primitiveNeedsConversion(primitive string) bool {
 	return primitiveToProtoType(primitive) != primitive
-}
-
-func toScreamingSnake(s string) string {
-	return strings.ToUpper(lo.SnakeCase(s))
 }
 
 // dealiasPrimitive returns the primitive ref stands for through aliases, or ref itself
@@ -2271,12 +2665,8 @@ func (p *Plugin) resolveGoTypeLiteral(
 	if goOutput == "" || goOutput == data.ParentGoPath {
 		return fmt.Sprintf("%s.%s", data.parentAlias, goName)
 	}
-	importPath, err := resolveGoImportPath(goOutput, data.repoRoot)
-	if err != nil {
-		return fmt.Sprintf("%s.%s", data.parentAlias, goName)
-	}
 	alias := naming.DerivePackageAlias(goOutput, data.parentAlias)
-	data.AddInternal(alias, importPath)
+	data.AddInternal(alias, resolveGoImportPath(goOutput, data.repoRoot))
 	return fmt.Sprintf("%s.%s", alias, goName)
 }
 
@@ -2289,6 +2679,7 @@ type templateData struct {
 	Package               string
 	OutputPath            string
 	Namespace             string
+	filePath              string
 	repoRoot              string
 	parentAlias           string
 	DelegationTranslators []delegationTranslatorData
@@ -2301,9 +2692,9 @@ type templateData struct {
 	NeedsRecordArrayHelpers bool
 }
 
-// translatorData holds data for a single type's translators.
 type translatorData struct {
 	Name        string
+	SliceName   string
 	GoType      string
 	PBType      string
 	GoTypeShort string
@@ -2317,7 +2708,6 @@ type translatorData struct {
 	Defaults bool
 }
 
-// fieldTranslatorData holds data for a single field translation.
 type fieldTranslatorData struct {
 	// IsMessage marks a required struct or union field, which proto holds as a
 	// message that is nil when the sender omits it.
@@ -2361,6 +2751,12 @@ type fieldTranslatorData struct {
 type mapValueConversionData struct {
 	GoMapType string // e.g., "map[uint32]uint8"
 	PBMapType string // e.g., "map[uint32]uint32"
+	// ForwardKeyExpr converts a Go key to a proto key, using "k" as placeholder. Empty
+	// when the key types match.
+	ForwardKeyExpr string // e.g., "uint32(k)"
+	// BackwardKeyExpr converts a proto key to a Go key and returns (K, error), using
+	// "k" as placeholder. Empty when the key types match.
+	BackwardKeyExpr string // e.g., "xpb.Narrow[uint16](k)"
 	// ForwardValueExpr is the conversion for a single value, using "v" as placeholder.
 	ForwardValueExpr string // e.g., "uint32(v)"
 	// BackwardValueExpr is the conversion for a single value, using "v" as placeholder.
@@ -2373,7 +2769,6 @@ type mapValueConversionData struct {
 	BackwardHasError bool
 }
 
-// enumTranslatorData holds data for enum translator functions.
 type enumTranslatorData struct {
 	Name      string
 	GoType    string
@@ -2392,7 +2787,8 @@ type enumValueTranslatorData struct {
 // translator functions with type parameters that accept converter functions for each
 // type parameter.
 type genericTranslatorData struct {
-	Name string
+	Name      string
+	SliceName string
 	// GoType is the full generic type with parameters (e.g., "status.Status[D]").
 	GoType      string
 	PBType      string

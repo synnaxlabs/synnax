@@ -7,25 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type APIRoute } from "astro";
+import type { APIRoute } from "astro";
 import { eq } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { POST as banRoute } from "@/pages/api/users/[id]/ban";
+import { POST as channelsRoute } from "@/pages/api/users/[id]/channels";
 import { POST as deleteRoute } from "@/pages/api/users/[id]/delete";
-import {
-  activation,
-  event,
-  invitation,
-  license,
-  type Organization,
-  organization,
-  referral,
-} from "@/server/db/schema";
+import { POST as unbanRoute } from "@/pages/api/users/[id]/unban";
+import { schema } from "@/server/db";
 import { type Memory, openMemory } from "@/server/db/testutil";
 import { ADMIN_ROLE, type Team } from "@/server/directory";
 import { HASH_A, HASH_B, NOW } from "@/server/license/testutil";
 import {
-  body,
   type ContextArgs,
   createActivation,
   createAPIContext,
@@ -34,6 +28,7 @@ import {
   createLicense,
   createOrganization,
   createReferral,
+  expectError,
   type Harness,
   STAFF_ORG_ID,
 } from "@/testutil";
@@ -53,7 +48,7 @@ const STAFF_TEAM: Team = {
 describe("user routes", () => {
   let store: Memory;
   let h: Harness;
-  let acme: Organization;
+  let acme: schema.Organization;
 
   beforeAll(async () => {
     store = await openMemory();
@@ -77,17 +72,8 @@ describe("user routes", () => {
   const call = async (route: APIRoute, args: ContextArgs = {}): Promise<Response> =>
     await route(createAPIContext(h.portal, args));
 
-  const expectError = async (
-    res: Response,
-    status: number,
-    error: string,
-  ): Promise<void> => {
-    expect(res.status).toBe(status);
-    expect(await body(res)).toEqual({ error });
-  };
-
   /** createDesktop gives a user a personal organization linked to one machine. */
-  const createDesktop = async (userID: string): Promise<Organization> => {
+  const createDesktop = async (userID: string): Promise<schema.Organization> => {
     const personal = await createOrganization(store, {
       kind: "personal",
       ownerUserID: userID,
@@ -100,7 +86,7 @@ describe("user routes", () => {
       license: lic.key,
       fingerprint: [HASH_A],
     });
-    await store.query.insert(event).values({
+    await store.query.insert(schema.event).values({
       at: NOW,
       kind: "link",
       actor: userID,
@@ -115,19 +101,19 @@ describe("user routes", () => {
     const remove = async (id = ADA) =>
       await call(deleteRoute, { params: { id }, path: `/api/users/${id}/delete` });
 
-    const owned = async (org: Organization) => ({
+    const owned = async (org: schema.Organization) => ({
       organizations: await store.query
         .select()
-        .from(organization)
-        .where(eq(organization.key, org.key)),
+        .from(schema.organization)
+        .where(eq(schema.organization.key, org.key)),
       licenses: await store.query
         .select()
-        .from(license)
-        .where(eq(license.organization, org.key)),
+        .from(schema.license)
+        .where(eq(schema.license.organization, org.key)),
       events: await store.query
         .select()
-        .from(event)
-        .where(eq(event.organization, org.key)),
+        .from(schema.event)
+        .where(eq(schema.event.organization, org.key)),
     });
 
     it("should reject a visitor who is not logged in", async () => {
@@ -161,7 +147,7 @@ describe("user routes", () => {
         licenses: [],
         events: [],
       });
-      expect(await store.query.select().from(activation)).toEqual([]);
+      expect(await store.query.select().from(schema.activation)).toEqual([]);
     });
 
     it("should delete the referral the user claimed", async () => {
@@ -169,9 +155,9 @@ describe("user routes", () => {
       await createReferral(store, { key: "bob-link-001", userID: BOB, claimedAt: NOW });
       h.signIn(STAFF);
       await remove();
-      expect((await store.query.select().from(referral)).map((r) => r.userID)).toEqual([
-        BOB,
-      ]);
+      expect(
+        (await store.query.select().from(schema.referral)).map((r) => r.userID),
+      ).toEqual([BOB]);
     });
 
     it("should delete the invitations sent to the user's address", async () => {
@@ -185,9 +171,9 @@ describe("user routes", () => {
       });
       h.signIn(STAFF);
       await remove();
-      expect((await store.query.select().from(invitation)).map((i) => i.email)).toEqual(
-        ["cy@example.com"],
-      );
+      expect(
+        (await store.query.select().from(schema.invitation)).map((i) => i.email),
+      ).toEqual(["cy@example.com"]);
     });
 
     it("should keep the user's events on a team and the records of others", async () => {
@@ -195,7 +181,7 @@ describe("user routes", () => {
       const bob = await createDesktop(BOB);
       const lic = await createLicense(store, { organization: acme.key });
       await createActivation(store, { license: lic.key, fingerprint: [HASH_B] });
-      await store.query.insert(event).values({
+      await store.query.insert(schema.event).values({
         at: NOW,
         kind: "activate",
         actor: ADA,
@@ -210,13 +196,13 @@ describe("user routes", () => {
         events: [expect.objectContaining({ actor: ADA })],
       });
       expect((await owned(bob)).licenses).toHaveLength(1);
-      expect(await store.query.select().from(activation)).toHaveLength(2);
+      expect(await store.query.select().from(schema.activation)).toHaveLength(2);
     });
 
     it("should delete a user who never visited the portal", async () => {
       h.signIn(STAFF);
       expect((await remove()).status).toBe(204);
-      expect(await store.query.select().from(organization)).toEqual([acme]);
+      expect(await store.query.select().from(schema.organization)).toEqual([acme]);
     });
 
     it("should refuse a member of the staff team", async () => {
@@ -242,8 +228,123 @@ describe("user routes", () => {
       h.signIn(STAFF);
       await expectError(await remove(), 500, "Internal error");
       expect((await owned(personal)).licenses).toHaveLength(1);
-      expect(await store.query.select().from(invitation)).toHaveLength(1);
+      expect(await store.query.select().from(schema.invitation)).toHaveLength(1);
       expect(await h.directory.account(ADA)).not.toBeNull();
+    });
+  });
+
+  describe("POST /api/users/[id]/channels", () => {
+    const setChannels = async (channels: string, id = ADA) =>
+      await call(channelsRoute, {
+        params: { id },
+        path: `/api/users/${id}/channels`,
+        body: { channels },
+      });
+
+    const capOf = async (org: schema.Organization) => ({
+      organization: (
+        await store.query
+          .select()
+          .from(schema.organization)
+          .where(eq(schema.organization.key, org.key))
+      )[0].desktopChannels,
+      licenses: (
+        await store.query
+          .select()
+          .from(schema.license)
+          .where(eq(schema.license.organization, org.key))
+      ).map((l) => l.channels),
+    });
+
+    it("should reject a member who is not staff", async () => {
+      const personal = await createDesktop(ADA);
+      h.signIn(BOB);
+      await expectError(await setChannels("200"), 403, "Staff only");
+      expect(await capOf(personal)).toEqual({ organization: null, licenses: [0] });
+    });
+
+    it("should set the cap of the user's Desktop licenses", async () => {
+      const personal = await createDesktop(ADA);
+      h.signIn(STAFF);
+      expect((await setChannels("200")).status).toBe(204);
+      expect(await capOf(personal)).toEqual({ organization: 200, licenses: [200] });
+    });
+
+    it("should restore the default cap for an empty value", async () => {
+      const personal = await createDesktop(ADA);
+      h.signIn(STAFF);
+      await setChannels("200");
+      expect((await setChannels("")).status).toBe(204);
+      expect(await capOf(personal)).toEqual({ organization: null, licenses: [55] });
+    });
+
+    it("should refuse a value that is not a whole number", async () => {
+      await createDesktop(ADA);
+      h.signIn(STAFF);
+      await expectError(
+        await setChannels("many"),
+        400,
+        "Channels must be a whole number, 0 for unlimited",
+      );
+    });
+
+    it("should answer 404 for a user who never visited the portal", async () => {
+      h.signIn(STAFF);
+      await expectError(
+        await setChannels("200"),
+        404,
+        "Personal organization not found",
+      );
+    });
+  });
+
+  describe("POST /api/users/[id]/ban and unban", () => {
+    const post = async (route: APIRoute, action: string, id = ADA) =>
+      await call(route, { params: { id }, path: `/api/users/${id}/${action}` });
+    const ban = async (id = ADA) => await post(banRoute, "ban", id);
+    const unban = async (id = ADA) => await post(unbanRoute, "unban", id);
+
+    const bannedAt = async (org: schema.Organization) =>
+      (
+        await store.query
+          .select()
+          .from(schema.organization)
+          .where(eq(schema.organization.key, org.key))
+      )[0].bannedAt;
+
+    it("should reject a visitor who is not logged in", async () => {
+      await createDesktop(ADA);
+      await expectError(await ban(), 401, "Log in first");
+      await expectError(await unban(), 401, "Log in first");
+    });
+
+    it("should reject a member who is not staff", async () => {
+      const personal = await createDesktop(ADA);
+      h.signIn(BOB);
+      await expectError(await ban(), 403, "Staff only");
+      await expectError(await unban(), 403, "Staff only");
+      expect(await bannedAt(personal)).toBeNull();
+    });
+
+    it("should ban the user and lift the ban", async () => {
+      const personal = await createDesktop(ADA);
+      h.signIn(STAFF);
+      expect((await ban()).status).toBe(204);
+      expect(await bannedAt(personal)).toEqual(h.portal.now());
+      expect((await unban()).status).toBe(204);
+      expect(await bannedAt(personal)).toBeNull();
+    });
+
+    it("should send no mail", async () => {
+      await createDesktop(ADA);
+      h.signIn(STAFF);
+      await ban();
+      expect(h.mail.sent).toEqual([]);
+    });
+
+    it("should answer 404 for a user who never visited the portal", async () => {
+      h.signIn(STAFF);
+      await expectError(await ban(), 404, "Personal organization not found");
     });
   });
 });

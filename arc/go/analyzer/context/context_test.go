@@ -47,6 +47,46 @@ var _ = Describe("Context", func() {
 		})
 	})
 
+	Describe("ResolveName", func() {
+		It("Should resolve a name in the scope", func(specCtx SpecContext) {
+			ctx := analyzerContext.NewRoot(specCtx, testutil.NewMockAST(1), nil)
+			x := MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
+				Name: "x", Kind: symbol.KindVariable, Type: types.I64(),
+			}))
+			Expect(MustSucceed(ctx.ResolveName(parser.Name{Head: "x"}))).
+				To(BeIdenticalTo(x))
+			Expect(*ctx.Diagnostics).To(BeEmpty())
+		})
+
+		It("Should warn when the symbol is deprecated", func(specCtx SpecContext) {
+			ctx := analyzerContext.NewRoot(specCtx, testutil.NewMockAST(1), nil)
+			current := MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
+				Name: "current", Kind: symbol.KindVariable, Type: types.I64(),
+			}))
+			old := MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
+				Name:       "old",
+				Kind:       symbol.KindVariable,
+				Type:       types.I64(),
+				Deprecated: current,
+			}))
+			Expect(MustSucceed(ctx.ResolveName(parser.Name{Head: "old"}))).
+				To(BeIdenticalTo(old))
+			Expect(*ctx.Diagnostics).To(HaveLen(1))
+			Expect((*ctx.Diagnostics)[0].Message).To(Equal(
+				"deprecated symbol: 'old' is deprecated, use 'current' instead",
+			))
+		})
+
+		It("Should return no symbol for a name that does not resolve", func(
+			specCtx SpecContext,
+		) {
+			ctx := analyzerContext.NewRoot(specCtx, testutil.NewMockAST(1), nil)
+			Expect(ctx.ResolveName(parser.Name{Head: "missing"})).Error().
+				To(MatchError(ContainSubstring("undefined symbol: missing")))
+			Expect(*ctx.Diagnostics).To(BeEmpty())
+		})
+	})
+
 	Describe("RejectTopLevel", func() {
 		It(
 			"Should reject a variable declared at the top level",
@@ -58,7 +98,7 @@ var _ = Describe("Context", func() {
 				Expect(ctx.RejectTopLevel(x, "x")).To(BeTrue())
 				Expect(*ctx.Diagnostics).To(HaveLen(1))
 				Expect((*ctx.Diagnostics)[0].Message).
-					To(Equal("cannot reassign top-level variable 'x'"))
+					To(Equal("invalid assignment: cannot reassign top-level variable 'x'"))
 			},
 		)
 
@@ -139,6 +179,48 @@ var _ = Describe("Context", func() {
 			Entry("an undefined member", "math.nope"),
 			Entry("a member that is not a constant", "math.avg"),
 			Entry("a constant without a float value", "custom.text"),
+		)
+	})
+
+	Describe("ModuleMember", func() {
+		analyzed := func(
+			specCtx SpecContext,
+			source string,
+		) analyzerContext.Context[parser.IProgramContext] {
+			GinkgoHelper()
+			ctx := analyzerContext.NewRoot(
+				specCtx,
+				MustSucceed(parser.Parse(source)),
+				symbol.NewRoot(nil, stl.NewSymbols()),
+			)
+			analyzer.AnalyzeProgram(ctx)
+			return ctx
+		}
+
+		It("Should give the name and no edits for an imported module",
+			func(specCtx SpecContext) {
+				ctx := analyzed(specCtx, "import math\nx := math.inf\n")
+				name, edits := ctx.ModuleMember("math", "abs")
+				Expect(name).To(Equal("math.abs"))
+				Expect(edits).To(BeEmpty())
+			},
+		)
+
+		It("Should use the alias of the import", func(specCtx SpecContext) {
+			ctx := analyzed(specCtx, "import math as m\nx := m.inf\n")
+			name, edits := ctx.ModuleMember("math", "abs")
+			Expect(name).To(Equal("m.abs"))
+			Expect(edits).To(BeEmpty())
+		})
+
+		It("Should give the edit that imports a module with no import",
+			func(specCtx SpecContext) {
+				ctx := analyzed(specCtx, "x := 1.5\n")
+				name, edits := ctx.ModuleMember("math", "abs")
+				Expect(name).To(Equal("math.abs"))
+				Expect(edits).To(HaveLen(1))
+				Expect(edits[0].NewText).To(Equal("import math\n\n"))
+			},
 		)
 	})
 

@@ -43,8 +43,6 @@ TYPE_RACK: Literal["rack"] = "rack"
 
 TYPE_RANGE: Literal["range"] = "range"
 
-TYPE_RANGE_ALIAS: Literal["range-alias"] = "range-alias"
-
 TYPE_ROLE: Literal["role"] = "role"
 
 TYPE_SCHEMATIC: Literal["schematic"] = "schematic"
@@ -83,6 +81,24 @@ TYPE_SECRET: Literal["secret"] = "secret"
 
 TYPE_CERTIFICATE: Literal["certificate"] = "certificate"
 
+TYPE_COLOR: Literal["color"] = "color"
+
+TYPE_ICD: Literal["icd"] = "icd"
+
+TYPE_ENUMERATION: Literal["enumeration"] = "enumeration"
+
+TYPE_MQTT_BROKER: Literal["mqtt_broker"] = "mqtt_broker"
+
+TYPE_KAFKA_CLUSTER: Literal["kafka_cluster"] = "kafka_cluster"
+
+TYPE_SIFT_ENVIRONMENT: Literal["sift_environment"] = "sift_environment"
+
+TYPE_TCP_SERVER: Literal["tcp_server"] = "tcp_server"
+
+TYPE_UDP_SOCKET: Literal["udp_socket"] = "udp_socket"
+
+TYPE_SERIAL_PORT: Literal["serial_port"] = "serial_port"
+
 
 Type = Literal[
     "arc",
@@ -100,7 +116,6 @@ Type = Literal[
     "project",
     "rack",
     "range",
-    "range-alias",
     "role",
     "schematic",
     "schematic_symbol",
@@ -120,4 +135,13 @@ Type = Literal[
     "arc_directory",
     "secret",
     "certificate",
+    "color",
+    "icd",
+    "enumeration",
+    "mqtt_broker",
+    "kafka_cluster",
+    "sift_environment",
+    "tcp_server",
+    "udp_socket",
+    "serial_port",
 ]

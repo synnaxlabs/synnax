@@ -50,8 +50,6 @@ const (
 	TypeRack Type = versions.TypeRack
 	// TypeRange identifies a range.
 	TypeRange Type = versions.TypeRange
-	// TypeRangeAlias identifies an alias of a channel on a range.
-	TypeRangeAlias Type = versions.TypeRangeAlias
 	// TypeRole identifies an access control role.
 	TypeRole Type = versions.TypeRole
 	// TypeSchematic identifies a schematic.
@@ -68,19 +66,37 @@ const (
 	TypeUser Type = versions.TypeUser
 	// TypeView identifies a view.
 	TypeView           Type = versions.TypeView
-	TypeEthercatMaster Type = versions.TypeEthercatMaster
-	TypeEthercatSlave  Type = versions.TypeEthercatSlave
+	TypeEtherCATMaster Type = versions.TypeEtherCATMaster
+	TypeEtherCATSlave  Type = versions.TypeEtherCATSlave
 	TypeHTTPServer     Type = versions.TypeHTTPServer
 	TypeLabjackDevice  Type = versions.TypeLabjackDevice
 	TypeModbusServer   Type = versions.TypeModbusServer
-	TypeNiChassis      Type = versions.TypeNiChassis
-	TypeNiDevice       Type = versions.TypeNiDevice
-	TypeOpcuaServer    Type = versions.TypeOpcuaServer
+	TypeNIChassis      Type = versions.TypeNIChassis
+	TypeNIDevice       Type = versions.TypeNIDevice
+	TypeOPCUAServer    Type = versions.TypeOPCUAServer
 	TypeArcDirectory   Type = versions.TypeArcDirectory
 	// TypeSecret identifies a secret.
 	TypeSecret Type = versions.TypeSecret
 	// TypeCertificate identifies a certificate.
 	TypeCertificate Type = versions.TypeCertificate
+	// TypeColor identifies a named color.
+	TypeColor Type = versions.TypeColor
+	// TypeICD identifies an interface control document.
+	TypeICD Type = versions.TypeICD
+	// TypeEnumeration identifies an enumeration.
+	TypeEnumeration Type = versions.TypeEnumeration
+	// TypeMqttBroker identifies an MQTT broker.
+	TypeMqttBroker Type = versions.TypeMqttBroker
+	// TypeKafkaCluster identifies a Kafka cluster.
+	TypeKafkaCluster Type = versions.TypeKafkaCluster
+	// TypeSiftEnvironment identifies a Sift environment.
+	TypeSiftEnvironment Type = versions.TypeSiftEnvironment
+	// TypeTCPServer identifies a TCP server.
+	TypeTCPServer Type = versions.TypeTCPServer
+	// TypeUDPSocket identifies a UDP socket.
+	TypeUDPSocket Type = versions.TypeUDPSocket
+	// TypeSerialPort identifies a serial port.
+	TypeSerialPort Type = versions.TypeSerialPort
 )
 
 // ID is a unique identifier for a Resource. An example:

@@ -1,0 +1,289 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { UnaryClient } from "@synnaxlabs/freighter";
+import { array, type destructor } from "@synnaxlabs/x";
+import { z } from "zod";
+
+import { actions } from "@/actions";
+import { createOf, reduceAll } from "@/labjack/device/actions";
+import {
+  type Action,
+  dispatchReqZ,
+  dispatchResZ,
+  scopedActionZ,
+  set,
+} from "@/labjack/device/actions.gen";
+import {
+  type Device,
+  deviceZ,
+  type Key,
+  keyZ,
+  type New,
+  resourceID,
+  type RetrieveRequest,
+  retrieveRequestZ,
+  retrieveResponseZ,
+  statusZ,
+} from "@/labjack/device/types.gen";
+import {
+  compareCursors,
+  cursor,
+  LIST_FIELDS,
+  matches,
+  retrieveInputZ,
+  serverComputed,
+} from "@/labjack/device/where.gen";
+import { query } from "@/query";
+import type { status } from "@/status";
+import { util } from "@/util";
+
+export const SET_CHANNEL_NAME = "sy_labjack_device_set";
+export const ACTION_CHANNEL_NAME = "sy_labjack_device_action_set";
+export const DELETE_CHANNEL_NAME = "sy_labjack_device_delete";
+
+type Stored = Omit<Device, "status">;
+
+const createReqZ = z.object({ devices: deviceZ.array(), dispatchKey: z.string() });
+const createResZ = z.object({ devices: deviceZ.array() });
+const deleteReqZ = z.object({ keys: keyZ.array() });
+const emptyResZ = z.object({});
+
+const filterParamsZ = retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape);
+type FilterParams = query.RequestInput<typeof filterParamsZ>;
+const { requestParamsZ, retrieveParamsZ, singleQueryZ } =
+  util.createStatusRetrieveSchemas({
+    key: keyZ,
+    request: retrieveRequestZ,
+    filter: filterParamsZ,
+  });
+
+const retrieveMultiParamsZ = z.union([query.keysRequestZ(keyZ), requestParamsZ]);
+
+type OneParams = query.OneInput<typeof retrieveMultiParamsZ>;
+
+export type RetrieveSingleParams = util.SingleStatusParams<Key>;
+
+type RetrieveParams = RetrieveSingleParams | RetrieveRequest;
+
+const stripStatus = ({ status: _, ...device }: Device): Stored => device;
+
+export interface ClientConfig {
+  unary: UnaryClient;
+  cache: query.Cache;
+  statuses: status.Client;
+}
+
+/** Client creates, retrieves, updates, and deletes LabJack devices. */
+export class Client extends query.Retriever<
+  typeof retrieveMultiParamsZ,
+  Key,
+  Stored,
+  Device,
+  RetrieveSingleParams,
+  RetrieveSingleParams
+> {
+  private readonly cfg: ClientConfig;
+  private readonly store: query.Table<Key, Stored>;
+  private readonly dispatcher: actions.Controller<Key, Stored, Action>;
+
+  constructor(cfg: ClientConfig) {
+    const { cache, statuses } = cfg;
+    const statusStore = statuses.store;
+    const affectedKeys = (event: query.TableEvent<status.Key, status.Status>) =>
+      statuses.ownerKeys(event, "labjack_device");
+    // The status table is the single home of statuses.
+    const store = cache.createTable<Key, Stored>({
+      name: "LabJack devices",
+      fetch: async (keys) =>
+        (
+          await this.fetchThrough({ ...query.keysRequest(keys), includeStatus: true })
+        ).map(stripStatus),
+      listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
+    });
+    // Every write to a device reaches the client as actions.
+    const dispatcher = new actions.Controller<Key, Stored, Action>({
+      store,
+      listed: (action) => actions.changesField(action, LIST_FIELDS),
+      onError: cache.onError,
+      onEpoch: (callback) => cache.onEpoch(callback),
+      onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
+      send: actions.sender(
+        cfg.unary,
+        "/labjack/device/dispatch",
+        dispatchReqZ,
+        dispatchResZ,
+      ),
+      reduce: reduceAll,
+      createOf: (action) => {
+        const created = createOf(action);
+        return created == null ? undefined : stripStatus(created);
+      },
+    });
+    cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
+    const composed = cache.derive<Key, Stored, Device>({
+      name: "LabJack devices",
+      source: store,
+      compose: (record) => this.compose(record, true),
+      triggers: [query.deriveTrigger(statusStore, (event) => affectedKeys(event))],
+    });
+    statuses.holdOwned(store, resourceID);
+    const single = cache.queries<RetrieveSingleParams, Device, Key, Device>({
+      name: "labjack.device",
+      table: composed,
+      fetch: async (q) => [
+        (await util.retrieveSingleWithStatus(this.store, "LabJack device", q)).key,
+      ],
+      compose: (records, q) =>
+        q.includeStatus === true ? records[0] : stripStatus(records[0]),
+      keyOf: (q) => q.key,
+      // The stream and status-free fetches cache devices with no status.
+      covers: (d, q) => q.includeStatus !== true || d.status != null,
+      single: true,
+    });
+    super(cache, {
+      name: "labjack.device",
+      table: store,
+      request: {
+        list: { cursor, compare: compareCursors },
+        schema: retrieveMultiParamsZ,
+        fetch: async (req) => (await this.fetchThrough(req)).map(stripStatus),
+        matches: (d, req) => matches(d, req.where),
+        serverComputed: (req) => serverComputed(req.where),
+        serverFields: util.SERVER_FIELDS,
+        triggers: [
+          query.trigger(
+            statusStore,
+            (event, q: RetrieveRequest) =>
+              q.includeStatus === true ? affectedKeys(event) : null,
+            { contentOnly: true },
+          ),
+        ],
+      },
+      compose: (record, q) =>
+        this.compose(record, util.includesStatusZ.safeParse(q).success),
+      single: { schema: singleQueryZ, space: single },
+    });
+    this.cfg = cfg;
+    this.store = store;
+    this.dispatcher = dispatcher;
+  }
+
+  /**
+   * Creates the devices. The Core gives each one a pending status.
+   * @throws {ValidationError} if a device is invalid, its key exists, or its rack does
+   * not exist.
+   */
+  async create(device: New, opts?: query.WriteOptions): Promise<Device>;
+  async create(devices: New[], opts?: query.WriteOptions): Promise<Device[]>;
+  async create(
+    devices: New | New[],
+    opts: query.WriteOptions = {},
+  ): Promise<Device | Device[]> {
+    const isSingle = !Array.isArray(devices);
+    const normalized = array.toArray(devices).map((d) => deviceZ.parse(d));
+    const rollbacks = [this.store.set(normalized.map(stripStatus))];
+    // The create holds the dispatch queues before its first await, so a dispatch sent
+    // right after it waits for it.
+    const res = await this.dispatcher.create(
+      normalized.map(({ key }) => key),
+      async (dispatchKey) =>
+        await query.optimistic({
+          rollbacks,
+          onOptimistic: opts.onOptimistic,
+          commit: async () =>
+            await this.cfg.unary.send(
+              "/labjack/device/create",
+              { devices: normalized, dispatchKey },
+              createReqZ,
+              createResZ,
+            ),
+        }),
+    );
+    this.store.set(res.devices.map(stripStatus));
+    return isSingle ? res.devices[0] : res.devices;
+  }
+
+  /**
+   * Renames the device.
+   * @throws {NotFoundError} if the device does not exist.
+   * @throws {PathError} if the name is empty.
+   */
+  async rename(key: Key, name: string): Promise<void> {
+    await this.dispatch(key, set({ path: ["name"], value: name }));
+  }
+
+  /**
+   * Applies the actions to the cached device until the Core echoes them, and sends them
+   * to the Core to apply in one transaction. Paths and values take the snake_case form
+   * that the Core stores.
+   * @throws {Error} if the cached device cannot hold an action, before any send.
+   * @throws {NotFoundError} if the device does not exist.
+   * @throws {ValidationError} if an action fails, or the result is invalid or changes
+   * the model.
+   */
+  async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
+    await this.dispatcher.send(key, array.toArray(actions));
+  }
+
+  /** Deletes the devices with their statuses. */
+  async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
+      onOptimistic: opts.onOptimistic,
+      commit: async (keys) =>
+        await this.cfg.unary.send(
+          "/labjack/device/delete",
+          { keys },
+          deleteReqZ,
+          emptyResZ,
+        ),
+    });
+  }
+
+  /**
+   * Subscribes to every device set delivered to the cache, with where the set came
+   * from and whether the device is new to the cache. Statuses excluded.
+   */
+  onSet(
+    handler: (device: Stored, origin: query.SetOrigin, added: boolean) => void,
+  ): destructor.Destructor {
+    return util.onSet(this.store, handler);
+  }
+
+  /** Subscribes to every device delete delivered to the cache. */
+  onDelete(handler: (key: Key) => void): destructor.Destructor {
+    return util.onDelete(this.store, handler);
+  }
+
+  private compose(cached: Stored, includeStatus: boolean): Device {
+    if (!includeStatus) return cached;
+    const parsed = statusZ.safeParse(this.cfg.statuses.ownedBy(resourceID(cached.key)));
+    return parsed.success ? { ...cached, status: parsed.data } : cached;
+  }
+
+  private async fetchThrough(
+    req: RetrieveParams | OneParams | FilterParams,
+  ): Promise<Device[]> {
+    return await util.fetchWithStatuses(
+      { store: this.store, statuses: this.cfg.statuses.store, strip: stripStatus },
+      async () => {
+        const { devices, seq } = await this.cfg.unary.send(
+          "/labjack/device/retrieve",
+          req,
+          retrieveParamsZ,
+          retrieveResponseZ,
+        );
+        return { records: devices, seq };
+      },
+    );
+  }
+}

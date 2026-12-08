@@ -11,19 +11,15 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import resource
+from synnax import rack as rack_, resource
 from synnax.resource import ID
 from x import filter, telem
-
-ORDER_FIELD_NAME: Literal["name"] = "name"
-
-
-OrderField = Literal["name"]
+from x.filter import shorthand
 
 SOURCE_STORED: Literal["stored"] = "stored"
 
@@ -32,6 +28,11 @@ SOURCE_FILE: Literal["file"] = "file"
 
 Source = Literal["stored", "file"]
 
+ORDER_FIELD_NAME: Literal["name"] = "name"
+
+
+OrderField = Literal["name"]
+
 Key: TypeAlias = UUID
 
 
@@ -39,7 +40,7 @@ class Order(BaseModel):
     """Is a sort of secrets.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -59,8 +60,8 @@ class Base(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str
-    updated: telem.TimeStamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    name: str = Field(min_length=1)
+    updated: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
     uses: list[resource.ID] | None = None
 
     @_override
@@ -77,6 +78,8 @@ class Where(BaseModel):
         not_: Matches when the child does not match.
         key: Selects by key.
         name: Selects by name.
+        source: Selects by source.
+        racks: Matches the file secrets on any of the given racks.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -86,6 +89,13 @@ class Where(BaseModel):
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
     name: filter.String | None = None
+    source: filter.Set[Source] | None = None
+    racks: list[Annotated[rack_.Key, Field(ge=0, le=4294967295)]] | None = None
+
+    @field_validator("racks", mode="before")
+    @classmethod
+    def _read_lists(cls, value: Any) -> Any:
+        return shorthand.read_list(value)
 
 
 # WhereInput is a Where written as a partial record.
@@ -98,6 +108,8 @@ WhereInput = TypedDict(
         "not": "WhereInput",
         "key": filter.SetInput[Key],
         "name": filter.StringInput,
+        "source": filter.SetInput[Source],
+        "racks": rack_.Key | list[rack_.Key],
     },
     total=False,
 )
@@ -127,7 +139,8 @@ class FileSecret(Base):
     """
 
     source: Literal["file"] = "file"
-    file_name: str
+    filename: str
+    rack: rack_.Key = Field(gt=0, le=4294967295)
 
 
 # Is a hidden value that a device or task uses to connect, such as a password, a
@@ -144,7 +157,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the secrets to retrieve. An absent where selects all of them.
         search_term: Keeps the secrets that match the term, closest match first.
-        order: Sorts the secrets. An absent order sorts them by key.
+        order: Sorts the secrets. An absent order returns them in no set order.
         after: Starts the secrets strictly past this position in their order.
         limit: Is the most secrets to return.
         include_uses: Includes the uses of each record.
@@ -165,9 +178,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         secrets: Are the secrets the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     secrets: list[Secret] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

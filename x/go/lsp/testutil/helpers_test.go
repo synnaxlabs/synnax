@@ -276,8 +276,11 @@ func (s *stubServer) SemanticTokensFull(
 var _ = Describe("Server request helpers", func() {
 	var (
 		server *stubServer
-		docURI = uri.URI("file:///test.arc")
+		docURI uri.URI
 	)
+	BeforeEach(func() {
+		docURI = uri.URI("file:///test.arc")
+	})
 
 	BeforeEach(func() { server = &stubServer{} })
 

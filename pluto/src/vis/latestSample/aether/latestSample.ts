@@ -31,9 +31,9 @@ export class LatestSample extends aether.Leaf<typeof stateZ, InternalState> {
   static readonly TYPE = "LatestSample";
   static readonly z = stateZ;
 
-  schema = LatestSample.z;
+  override schema = LatestSample.z;
 
-  afterUpdate(ctx: aether.Context): void {
+  override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
     i.source = telem.useSource(ctx, this.state.source, i.source);
     i.stopListening?.();
@@ -42,14 +42,14 @@ export class LatestSample extends aether.Leaf<typeof stateZ, InternalState> {
   }
 
   private report(): void {
-    const { time } = this.internal.source.value();
-    if (time == null) return;
+    const { end } = this.internal.source.value();
+    if (end == null) return;
     const prev = this.state.time;
-    if (prev != null && time.valueOf() - prev.valueOf() < MIN_STEP) return;
-    this.setState((p) => ({ ...p, time }));
+    if (prev != null && end.valueOf() - prev.valueOf() < MIN_STEP) return;
+    this.setState((p) => ({ ...p, time: end }));
   }
 
-  afterDelete(): void {
+  override afterDelete(): void {
     const { internal: i } = this;
     i.stopListening?.();
     i.source.cleanup?.();

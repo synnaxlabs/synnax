@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package status exposes statuses to clients of the Core API. Clients set, retrieve,
+// and delete statuses through it.
 package status
 
 import (
@@ -16,6 +18,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -24,6 +27,7 @@ import (
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -35,11 +39,7 @@ type ServiceConfig struct {
 	Status *status.Service
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the status API service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
@@ -59,7 +59,7 @@ type Service struct {
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -101,6 +101,23 @@ func resolveDetails(s *status.Status[any]) error {
 		}
 	case resource.TypeChannel:
 		_, err = decodeDetails[struct{}](s.Details)
+	case resource.TypeArc, resource.TypeBuiltin, resource.TypeFramer,
+		resource.TypeGroup, resource.TypeLabel, resource.TypeLineplot, resource.TypeLog,
+		resource.TypeNode, resource.TypePanel, resource.TypePolicy,
+		resource.TypeProject, resource.TypeRange, resource.TypeRole,
+		resource.TypeSchematic, resource.TypeSchematicSymbol,
+		resource.TypeStatus, resource.TypeTable, resource.TypeUser, resource.TypeView,
+		resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
+		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
+		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
+		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
+		resource.TypeSiftEnvironment,
+		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
+		resource.TypeMqttBroker,
+		resource.TypeKafkaCluster,
+		resource.TypeTCPServer,
+		resource.TypeUDPSocket,
+		resource.TypeSerialPort:
 	}
 	return err
 }
@@ -109,13 +126,13 @@ func resolveDetails(s *status.Status[any]) error {
 type SetRequest struct {
 	// Statuses are the statuses to set. A status with an owner goes to the status its
 	// owner holds, whatever key it carries. An update keeps the stored owner.
-	Statuses []status.Status[any] `json:"statuses" msgpack:"statuses"`
+	Statuses []status.Status[any] `json:"statuses"`
 }
 
 // SetResponse is a response to a SetRequest.
 type SetResponse struct {
 	// Statuses are the statuses as stored, with their resolved keys and labels.
-	Statuses []status.Status[any] `json:"statuses" msgpack:"statuses"`
+	Statuses []status.Status[any] `json:"statuses"`
 }
 
 // Set creates or updates the statuses in order. It returns a validation error if a
@@ -147,19 +164,30 @@ func (s *Service) Set(
 // SetByKeyOrNameRequest is a request to upsert a status by key or by name.
 type SetByKeyOrNameRequest struct {
 	// KeyOrName is either an existing status key or a status name to match.
-	KeyOrName string `json:"key_or_name" msgpack:"key_or_name"`
+	KeyOrName string `json:"key_or_name"`
 	// Message is the new status message.
-	Message string `json:"message" msgpack:"message"`
+	Message string `json:"message"`
 	// Variant is the new status variant.
-	Variant status.Variant `json:"variant" msgpack:"variant"`
+	Variant status.Variant `json:"variant"`
+	// Time is when the status was set. A zero time or a time later than now means now.
+	// A set older than the stored status does not replace it.
+	Time telem.TimeStamp `json:"time"`
 }
 
 // SetByKeyOrNameResponse is a response to a SetByKeyOrNameRequest.
 type SetByKeyOrNameResponse struct {
 	// Key is the key of the upserted status.
-	Key status.Key `json:"key" msgpack:"key"`
+	Key status.Key `json:"key"`
 	// MultipleMatches reports whether multiple statuses matched by name.
-	MultipleMatches bool `json:"multiple_matches" msgpack:"multiple_matches"`
+	MultipleMatches bool `json:"multiple_matches"`
+}
+
+var _ bind.Returns = SetByKeyOrNameResponse{}
+
+// Returned implements bind.Returns, so a set that does not replace a newer status needs
+// retrieve on it.
+func (r SetByKeyOrNameResponse) Returned() []resource.ID {
+	return []resource.ID{status.ResourceID(r.Key)}
 }
 
 // SetByKeyOrName upserts a status by key or by name.
@@ -178,14 +206,21 @@ func (s *Service) SetByKeyOrName(
 	if err != nil {
 		return SetByKeyOrNameResponse{}, err
 	}
-	st := status.SetTarget(matches, req.KeyOrName, req.Message, string(req.Variant))
+	st, newer := status.SetTarget(
+		matches,
+		req.KeyOrName,
+		req.Message,
+		string(req.Variant),
+		req.Time,
+	)
+	res := SetByKeyOrNameResponse{Key: st.Key, MultipleMatches: len(matches) > 1}
+	if !newer {
+		return res, nil
+	}
 	if err := s.internal.NewWriter(tx).Set(ctx, &st); err != nil {
 		return SetByKeyOrNameResponse{}, err
 	}
-	return SetByKeyOrNameResponse{
-		Key:             st.Key,
-		MultipleMatches: len(matches) > 1,
-	}, nil
+	return res, nil
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -205,7 +240,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	res := RetrieveResponse{Statuses: []status.Status[any]{}}
+	res := RetrieveResponse{Statuses: []status.Status[any]{}, Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve[any]().Entries(&res.Statuses))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -216,26 +251,32 @@ func (s *Service) Retrieve(
 	return res, nil
 }
 
-// RenameRequest names the status to rename and the name to give it.
-type RenameRequest struct {
-	// Name is the new name. It must not be empty.
-	Name string `json:"name" msgpack:"name"`
-	// Key selects the status to rename.
-	Key status.Key `json:"key" msgpack:"key"`
-}
+// DispatchRequest carries an action sequence to apply to a single status. DispatchKey
+// is a client-generated identifier for the batch, echoed on the broadcast so the sender
+// recognizes its own echo.
+type DispatchRequest = actions.DispatchRequest[status.Key, status.Action]
 
-// Rename renames the status.
-func (s *Service) Rename(
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as the
+// Core adds none.
+type DispatchResponse = actions.DispatchResponse[status.Action]
+
+// Dispatch applies the action sequence to the target status atomically. Subscribers to
+// the status action signals receive the sequence after the transaction commits.
+func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
-	req RenameRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).Rename(ctx, req.Key, req.Name)
+	req DispatchRequest,
+) (DispatchResponse, error) {
+	return actions.NoneAdded[status.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 type DeleteRequest struct {
 	// Keys are the keys of the statuses to delete.
-	Keys []status.Key `json:"keys" msgpack:"keys"`
+	Keys []status.Key `json:"keys"`
 }
 
 func (s *Service) Delete(

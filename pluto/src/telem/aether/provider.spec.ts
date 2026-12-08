@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Instrumentation } from "@synnaxlabs/alamos";
+import type { Instrumentation } from "@synnaxlabs/alamos";
 import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
-import { type aether } from "@/aether/aether";
+import type { aether } from "@/aether/aether";
 import { aetherTest } from "@/aether/testutil";
 import { alamos } from "@/alamos/aether";
 import { status } from "@/status/aether";
@@ -19,8 +19,7 @@ import { telem } from "@/telem/aether";
 
 const { mockUse } = vi.hoisted(() => ({ mockUse: vi.fn() }));
 
-// Type assertions below follow existing vi.mock patterns (vitest doesn't expose module
-// types from importOriginal without import() annotations, which lint forbids).
+// importOriginal has no module types without import() annotations, which lint forbids.
 vi.mock("@/synnax/aether", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   return { synnax: { ...(actual.synnax as object), use: mockUse } };
@@ -45,6 +44,9 @@ const stubCore = (clockSkew: TimeSpan = TimeSpan.ZERO): StubCore => ({
     retrieve: async () => {
       throw new Error("unused");
     },
+    watch: () => {
+      throw new Error("unused");
+    },
   },
 });
 
@@ -55,7 +57,7 @@ interface MountedProvider {
   aggregator: status.Aggregator;
 }
 
-/** Mounts the provider under the alamos and status providers it reads context from,
+/** Mounts the provider under the Alamos and status providers it reads context from,
  * in production's nesting order. */
 const mountProvider = (
   createFactory: (client: telem.Client | null) => telem.CompoundFactory,

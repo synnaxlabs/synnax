@@ -14,9 +14,18 @@ from freighter.alamos import (
     instrumentation_middleware,
 )
 from freighter.context import Context, Role
-from freighter.exceptions import EOF, EXCEPTION_PROVIDER, StreamClosed, Unreachable
+from freighter.exceptions import (
+    EOF,
+    EXCEPTION_PROVIDER,
+    Interrupted,
+    NoTLS,
+    StreamClosed,
+    Timeout,
+    Unreachable,
+)
 from freighter.file import FileTransport
 from freighter.http import HTTPClient
+from freighter.keep_alive import KeepAlive
 from freighter.stream import AsyncStream, AsyncStreamClient, Stream, StreamClient
 from freighter.transport import (
     AsyncFinalizer,
@@ -56,13 +65,17 @@ __all__ = [
     "FileTransport",
     "Finalizer",
     "HTTPClient",
+    "Interrupted",
+    "KeepAlive",
     "Middleware",
     "MiddlewareCollector",
     "Next",
+    "NoTLS",
     "Role",
     "Stream",
     "StreamClient",
     "StreamClosed",
+    "Timeout",
     "Transport",
     "UnaryClient",
     "Unreachable",

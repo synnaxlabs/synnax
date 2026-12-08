@@ -29,6 +29,8 @@ namespace x::loop {
 constexpr double RATE_TOLERANCE = 0.05;
 /// @brief Wall time each rate is measured over.
 constexpr int SPAN_SECONDS = 1;
+/// @brief Number of windows each rate is measured over.
+constexpr int WINDOWS = 5;
 
 /// @brief Logs the timer resolution a sleep on this machine rounds up to. Windows
 /// defaults to 15.625 ms, but any process raising it changes what every other process
@@ -99,12 +101,25 @@ measure_deviation(Wait wait, const telem::TimeSpan &target, const int count) {
     return median(periods);
 }
 
-/// @brief Logs the rate wait holds at rate_hz and checks it against the tolerance.
+/// @brief Logs the rate wait holds at rate_hz and checks it against the tolerance. A
+/// single period rounds to the tick of an OS sleep, but the timer holds its deadlines,
+/// so the mean period of a window holds the rate. The median of the windows rejects a
+/// window with a stall.
 /// @param wait the wait to measure.
 /// @param rate_hz the rate the timer holds.
 template<typename Wait>
 void expect_rate(Wait wait, const int rate_hz) {
-    const auto period = median(measure_periods(wait, rate_hz * SPAN_SECONDS));
+    const int count = std::max(1, rate_hz * SPAN_SECONDS / WINDOWS);
+    std::vector<telem::TimeSpan> windows;
+    windows.reserve(WINDOWS);
+    wait();
+    for (int i = 0; i < WINDOWS; i++) {
+        const auto start = hs_clock::now();
+        for (int j = 0; j < count; j++)
+            wait();
+        windows.emplace_back(telem::TimeSpan(hs_clock::now() - start) / count);
+    }
+    const auto period = median(windows);
     const double measured = 1 / period.seconds();
     const double error = (measured - rate_hz) / rate_hz * 100;
     std::cout << std::fixed << std::setprecision(1);
@@ -166,6 +181,21 @@ TEST(LoopTest, testPreciseWaitBreaker) {
     brk.stop();
     t.join();
     EXPECT_LT(telem::TimeSpan(hs_clock::now() - start), telem::MILLISECOND * 500);
+}
+
+/// @brief it should hold each period of a medium-rate wait with a breaker.
+TEST(LoopTest, testWaitBreakerMediumRate) {
+    const auto rate = telem::HERTZ * 25;
+    auto brk = breaker::Breaker(breaker::default_config("test"));
+    brk.start();
+    Timer timer{rate};
+    const auto deviation = measure_deviation(
+        [&] { timer.wait(brk); },
+        rate.period(),
+        25
+    );
+    brk.stop();
+    EXPECT_LT(deviation, telem::MILLISECOND * 10);
 }
 
 void runBreaker(breaker::Breaker &brk) {
@@ -297,6 +327,19 @@ TEST(LoopTest, testSubMillisecondPreciseSleepSleeps) {
     brk.stop();
     EXPECT_LT(thread_cpu_time() - cpu_start, wall * 0.75);
 }
+
+/// @brief it should sleep, not spin, through a sleep.
+TEST(LoopTest, testSleepDoesNotSpin) {
+    constexpr int COUNT = 200;
+    Timer timer;
+    const auto cpu_start = thread_cpu_time();
+    const auto start = hs_clock::now();
+    for (int i = 0; i < COUNT; i++)
+        timer.sleep(telem::MILLISECOND);
+    const auto wall = telem::TimeSpan(hs_clock::now() - start);
+    EXPECT_GE(wall, telem::MILLISECOND * COUNT);
+    EXPECT_LT(thread_cpu_time() - cpu_start, wall * 0.1);
+}
 #endif
 
 /// @brief it should re-anchor after an overrun instead of catching up on the missed
@@ -371,6 +414,124 @@ TEST(LoopTest, testPreciseSleepSleepsOnTheGivenClock) {
     brk.stop();
     EXPECT_FALSE(timer.precise_sleep(telem::SECOND * 5, brk));
     EXPECT_EQ(telem::TimeSpan(clock.steady() - start), telem::SECOND * 5);
+}
+
+/// @brief it should sleep on the given clock, and not on the host clock.
+TEST(LoopTest, testSleepSleepsOnTheGivenClock) {
+    const auto clock = fake_clock();
+    auto timer = clock.timer(telem::SECOND);
+    const auto start = clock.steady();
+    const auto host_start = hs_clock::now();
+    timer.sleep(telem::SECOND * 5);
+    EXPECT_EQ(telem::TimeSpan(clock.steady() - start), telem::SECOND * 5);
+    EXPECT_LT(telem::TimeSpan(hs_clock::now() - host_start), telem::SECOND);
+}
+
+/// @brief it should start at one sleep step.
+TEST(StepEstimator, testStartsAtOneStep) {
+    EXPECT_EQ(StepEstimator().estimate(), RESOLUTION);
+}
+
+/// @brief it should estimate the mean plus one deviation when a step's squared
+/// deviation is past the range of an int64 of nanoseconds.
+TEST(StepEstimator, testHoldsAStallPastTheInt64Range) {
+    StepEstimator estimator;
+    estimator.add(RESOLUTION);
+    estimator.add(telem::SECOND * 10);
+    EXPECT_NEAR(
+        estimator.estimate().nanoseconds(),
+        (telem::SECOND * 10).nanoseconds(),
+        static_cast<double>(RESOLUTION.nanoseconds())
+    );
+}
+
+/// @brief adds count steps that alternate between 90 µs and 110 µs.
+void add_normal_steps(StepEstimator &estimator, const int count) {
+    for (int i = 0; i < count; i++)
+        estimator.add(telem::MICROSECOND * (i % 2 == 0 ? 90 : 110));
+}
+
+/// @brief it should hold back one stall after its distribution is set, so the stall
+/// cannot raise the estimate past every wait.
+TEST(StepEstimator, testHoldsBackAnIsolatedStall) {
+    StepEstimator estimator;
+    add_normal_steps(estimator, 1000);
+    const auto before = estimator.estimate();
+    estimator.add(telem::MILLISECOND * 50);
+    EXPECT_EQ(estimator.estimate(), before);
+    add_normal_steps(estimator, 20000);
+    estimator.add(telem::SECOND * 3);
+    EXPECT_LT(estimator.estimate(), telem::MICROSECOND * 200);
+}
+
+/// @brief it should keep a large estimate on a host whose normal steps are large, as
+/// on the Windows sleep_for fallback, so a high-rate timer spins.
+TEST(StepEstimator, testKeepsTheEstimateOfLargeSteps) {
+    StepEstimator estimator;
+    for (int i = 0; i < 1000; i++)
+        estimator.add(telem::MILLISECOND * (i % 50 == 0 ? 31 : 1 + i % 16));
+    EXPECT_GT(estimator.estimate(), telem::MILLISECOND * 10);
+}
+
+/// @brief it should add a stall among the first steps, so a high-rate timer spins
+/// instead of trusting too low an estimate. Such a timer then takes no more steps and
+/// spins on every wait.
+TEST(StepEstimator, testAddsAStallAmongTheFirstSteps) {
+    StepEstimator estimator;
+    add_normal_steps(estimator, 3);
+    estimator.add(telem::MILLISECOND * 50);
+    EXPECT_GT(estimator.estimate(), HIGH_RES_THRESHOLD);
+}
+
+/// @brief it should hold back a stall on a host with a recurring tail of slow steps,
+/// as the tail steps are far smaller than the stall.
+TEST(StepEstimator, testHoldsBackAStallAmongARecurringTail) {
+    StepEstimator estimator;
+    const auto add_tail = [&estimator](const int count) {
+        for (int i = 1; i <= count; i++) {
+            if (i % 1000 == 0)
+                estimator.add(telem::MICROSECOND * (i % 2000 == 0 ? 1000 : 600));
+            else
+                estimator.add(telem::MICROSECOND * 100);
+        }
+    };
+    add_normal_steps(estimator, 16);
+    add_tail(20000);
+    estimator.add(telem::SECOND * 3);
+    add_tail(5000);
+    EXPECT_LT(estimator.estimate(), telem::MICROSECOND * 300);
+}
+
+/// @brief it should drop a held stall when the next long step is far smaller than it.
+TEST(StepEstimator, testDropsAHeldStallForASmallLongStep) {
+    StepEstimator estimator;
+    add_normal_steps(estimator, 1000);
+    const auto before = estimator.estimate();
+    estimator.add(telem::SECOND * 3);
+    estimator.add(telem::MILLISECOND);
+    EXPECT_EQ(estimator.estimate(), before);
+    estimator.add(telem::MILLISECOND);
+    EXPECT_LT(estimator.estimate(), telem::MICROSECOND * 300);
+}
+
+/// @brief it should add both long steps when a second one confirms the first, so the
+/// estimate follows a host whose steps became longer.
+TEST(StepEstimator, testFollowsALastingRiseInStepDuration) {
+    StepEstimator estimator;
+    add_normal_steps(estimator, 1000);
+    for (int i = 0; i < 10000; i++)
+        estimator.add(telem::MILLISECOND * 2);
+    EXPECT_GT(estimator.estimate(), telem::MILLISECOND * 2);
+}
+
+/// @brief it should add long steps that recur within the window, so a host with a
+/// steady tail of slow steps keeps them in its estimate.
+TEST(StepEstimator, testAddsARecurringTail) {
+    StepEstimator estimator;
+    add_normal_steps(estimator, 16);
+    for (int i = 1; i <= 1000; i++)
+        estimator.add(i % 50 == 0 ? telem::MILLISECOND : telem::MICROSECOND * 100);
+    EXPECT_GT(estimator.estimate(), telem::MICROSECOND * 200);
 }
 
 /// @brief it should read the host's wall time by default.

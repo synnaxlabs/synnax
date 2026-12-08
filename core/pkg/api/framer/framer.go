@@ -7,10 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package framer gives clients of the Core API access to telemetry. Clients read,
+// iterate, stream, write, and delete frames of channel data through it.
 package framer
 
 import (
+	"cmp"
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"fmt"
 	"slices"
 
 	"github.com/synnaxlabs/alamos"
@@ -18,12 +24,18 @@ import (
 	"github.com/synnaxlabs/freighter/freightfluence"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
+	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	svcauth "github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
@@ -31,6 +43,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -75,13 +88,34 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Records map[channel.Key]signals.Record
+	// Errors encodes the errors that streams send to clients.
+	//
+	// [REQUIRED]
+	Errors *errors.Codec
+	// User retrieves the user that names a writer opened without a subject name.
+	//
+	// [REQUIRED]
+	User *user.Service
+	// APIKey retrieves the API key that names a writer opened without a subject name.
+	//
+	// [REQUIRED]
+	APIKey *apikey.Service
+	// Password retrieves the username that names a writer opened without a subject
+	// name.
+	//
+	// [REQUIRED]
+	Password *password.Service
+	// Rack retrieves the rack that names a writer opened without a subject name.
+	//
+	// [REQUIRED]
+	Rack *rack.Service
+	// Namer names the channels in the errors that streams send to clients.
+	//
+	// [REQUIRED]
+	Namer *apichannel.Namer
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the framer API service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
@@ -91,6 +125,12 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.Records = override.Nil(c.Records, other.Records)
+	c.Errors = override.Nil(c.Errors, other.Errors)
+	c.User = override.Nil(c.User, other.User)
+	c.APIKey = override.Nil(c.APIKey, other.APIKey)
+	c.Password = override.Nil(c.Password, other.Password)
+	c.Rack = override.Nil(c.Rack, other.Rack)
+	c.Namer = override.Nil(c.Namer, other.Namer)
 	return c
 }
 
@@ -101,6 +141,12 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("framer", c.Framer)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("rbac", c.RBAC)
+	v.NotNil("errors", c.Errors)
+	v.NotNil("user", c.User)
+	v.NotNil("api_key", c.APIKey)
+	v.NotNil("password", c.Password)
+	v.NotNil("rack", c.Rack)
+	v.NotNil("namer", c.Namer)
 	return v.Error()
 }
 
@@ -110,11 +156,17 @@ type Service struct {
 	channel  *channel.Service
 	internal *framer.Service
 	records  map[channel.Key]signals.Record
+	errs     *errors.Codec
+	user     *user.Service
+	apiKey   *apikey.Service
+	password *password.Service
+	rack     *rack.Service
+	namer    *apichannel.Namer
 	alamos.Instrumentation
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -125,13 +177,19 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		channel:         cfg.Channel,
 		access:          cfg.RBAC,
 		records:         cfg.Records,
+		errs:            cfg.Errors,
+		user:            cfg.User,
+		apiKey:          cfg.APIKey,
+		password:        cfg.Password,
+		rack:            cfg.Rack,
+		namer:           cfg.Namer,
 	}, nil
 }
 
 type DeleteRequest struct {
-	Keys   channel.Keys    `json:"keys"   msgpack:"keys"`
-	Names  []string        `json:"names"  msgpack:"names"`
-	Bounds telem.TimeRange `json:"bounds" msgpack:"bounds"`
+	Keys   channel.Keys    `json:"keys"`
+	Names  []string        `json:"names"`
+	Bounds telem.TimeRange `json:"bounds"`
 }
 
 func (s *Service) Delete(
@@ -139,27 +197,27 @@ func (s *Service) Delete(
 	tx gorp.Tx,
 	req DeleteRequest,
 ) (struct{}, error) {
-	var (
-		resChannels []channel.Channel
-		q           = s.channel.NewRetrieve().Entries(&resChannels)
-		hasKeys     = len(req.Keys) > 0
-		hasNames    = len(req.Names) > 0
+	named, err := apichannel.LookUpToAct(
+		ctx,
+		tx,
+		s.access,
+		s.channel,
+		access.ActionDelete,
+		resource.TypeFramer,
+		req.Names,
 	)
-	// Early return for safety if a caller passes nothing, that way there is no
-	// accidental deletion of all data.
-	if !hasKeys && !hasNames {
-		return struct{}{}, nil
-	}
-	if hasKeys {
-		q = q.Where(channel.MatchKeys(req.Keys...))
-	}
-	if hasNames {
-		q = q.Where(channel.MatchNames(req.Names...))
-	}
-	if err := q.Exec(ctx, tx); err != nil {
+	if err != nil {
 		return struct{}{}, err
 	}
-	keys := channel.KeysFromChannels(resChannels)
+	keys := slices.Concat(req.Keys, named)
+	var resChannels []channel.Channel
+	if err := s.channel.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		Entries(&resChannels).
+		Exec(ctx, tx); err != nil {
+		return struct{}{}, err
+	}
+	keys = channel.KeysFromChannels(resChannels)
 	if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
 		Subject: auth.GetSubject(ctx),
 		Action:  access.ActionDelete,
@@ -170,25 +228,52 @@ func (s *Service) Delete(
 	return struct{}{}, s.internal.DeleteTimeRange(ctx, keys, req.Bounds)
 }
 
-// ReadRequest requests every sample in Bounds for the given channels.
+// ReadRequest requests every sample in TimeRanges for the given channels.
 type ReadRequest struct {
-	Keys   channel.Keys    `json:"keys"   msgpack:"keys"`
-	Bounds telem.TimeRange `json:"bounds" msgpack:"bounds"`
+	Keys channel.Keys `json:"keys"`
+	// UntimedKeys are the keys among Keys that the read needs with no time. A frame of
+	// the read holds the time series of each other key's clock beside its series,
+	// unless Keys holds the clock. A requested clock sends each of its samples once,
+	// and they can come in another frame.
+	UntimedKeys channel.Keys `json:"untimed_keys"`
+	// TimeRanges are the time ranges to read, in any order. A read takes at least one.
+	// Ranges that overlap or touch read as one, and the samples of every range arrive
+	// in time order.
+	TimeRanges []telem.TimeRange `json:"time_ranges"`
 	// Reduction reduces the samples of each channel. A read without one keeps every
-	// sample.
-	Reduction telem.Reduction `json:"reduction" msgpack:"reduction"`
+	// sample. A stride keeps samples by their stored position, so each range keeps the
+	// samples it keeps when read alone. A read cannot take a limit over more than one
+	// range.
+	Reduction telem.Reduction `json:"reduction"`
 	// TimestampsIncluded also reads the index channels that timestamp Keys, when Keys
 	// leaves them out. A CSV read fails without it unless Keys holds every index.
-	TimestampsIncluded bool `json:"timestamps_included" msgpack:"timestamps_included"`
-	// Latest reads only the newest Latest samples of each channel in Bounds, when it is
-	// above 0. A CSV or TDMS read takes the newest Latest rows of each index instead. A
-	// read cannot combine it with Earliest or Reduction.
-	Latest uint32 `json:"latest" msgpack:"latest"`
-	// Earliest reads only the oldest Earliest samples of each channel in Bounds, when
-	// it
-	// is above 0. A CSV or TDMS read takes the oldest Earliest rows of each index
-	// instead. A read cannot combine it with Latest or Reduction.
-	Earliest uint32 `json:"earliest" msgpack:"earliest"`
+	TimestampsIncluded bool `json:"timestamps_included"`
+	// Latest reads only the newest Latest samples of each channel, when it is above 0.
+	// A CSV or TDMS read takes the newest Latest rows of its time column instead. A
+	// read cannot combine it with Earliest, Reduction, or more than one range.
+	Latest uint32 `json:"latest"`
+	// Earliest reads only the oldest Earliest samples of each channel, when it is above
+	// 0. A CSV or TDMS read takes the oldest Earliest rows of its time column instead.
+	// A read cannot combine it with Latest, Reduction, or more than one range.
+	Earliest uint32 `json:"earliest"`
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom. It adds the time range in bounds,
+// which older clients send in place of time_ranges, to TimeRanges.
+func (r *ReadRequest) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain ReadRequest
+	var body struct {
+		plain  `json:",inline"`
+		Bounds *telem.TimeRange `json:"bounds"`
+	}
+	if err := json.UnmarshalDecode(dec, &body); err != nil {
+		return err
+	}
+	*r = ReadRequest(body.plain)
+	if body.Bounds != nil {
+		r.TimeRanges = append(r.TimeRanges, *body.Bounds)
+	}
+	return nil
 }
 
 // ReadResponse is the handle a read encoder drives to produce the response body. It is
@@ -200,8 +285,9 @@ type ReadResponse struct {
 	// requested channels, excluding any the caller already requested. It is empty
 	// unless the request set TimestampsIncluded.
 	Indexes []channel.Channel
-	// Bounds is the request's time range.
-	Bounds telem.TimeRange
+	// TimeRanges holds the request's time ranges, sorted by start, with none that
+	// overlap or touch. It holds one range when Latest or Earliest is above 0.
+	TimeRanges []telem.TimeRange
 	// Reduction is the request's reduction.
 	Reduction telem.Reduction
 	// Latest is the request's count of newest samples, or 0 to not limit the read to
@@ -211,33 +297,117 @@ type ReadResponse struct {
 	// them.
 	Earliest uint32
 	// OpenIterator opens an iterator over keys within bounds and under the read's
-	// reduction. The caller must close it.
+	// reduction. The iterator reads with no time the keys of untimed, and the keys
+	// among keys that the read reads with no time. The caller must close it.
 	OpenIterator func(
 		ctx context.Context,
 		keys channel.Keys,
 		bounds telem.TimeRange,
+		untimed channel.Keys,
 	) (*framer.Iterator, error)
+	// Name returns err with each channel error in it naming its channel for the
+	// caller of the read. An encoder runs after the middleware that names errors
+	// returns, so it passes each error of its iterators through Name.
+	Name func(ctx context.Context, err error) error
 }
 
 // Read checks that the caller may read the channels in req, along with their index
 // channels when req sets TimestampsIncluded, and returns the response an encoder
 // reads them through.
 func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, error) {
+	subject := auth.GetSubject(ctx)
+	ranges, err := validateRead(req)
+	if err != nil {
+		return ReadResponse{}, err
+	}
+	channels, indexes, readUntimed, err := s.retrieveReadChannels(ctx, subject, req)
+	if err != nil {
+		return ReadResponse{}, err
+	}
+	return ReadResponse{
+		Channels:   channels,
+		Indexes:    indexes,
+		TimeRanges: ranges,
+		Reduction:  req.Reduction,
+		Latest:     req.Latest,
+		Earliest:   req.Earliest,
+		OpenIterator: func(
+			ctx context.Context,
+			keys channel.Keys,
+			bounds telem.TimeRange,
+			untimed channel.Keys,
+		) (*framer.Iterator, error) {
+			for _, key := range readUntimed {
+				if keys.Contains(key) {
+					untimed = append(untimed, key)
+				}
+			}
+			return s.internal.OpenIterator(ctx, framer.IteratorConfig{
+				Keys:        keys,
+				UntimedKeys: untimed.Unique(),
+				Bounds:      bounds,
+				Reduction:   req.Reduction,
+				ChunkSize:   int64(max(req.Latest, req.Earliest)),
+			})
+		},
+		Name: func(ctx context.Context, err error) error {
+			return s.namer.Name(ctx, subject, err)
+		},
+	}, nil
+}
+
+// validateRead checks the options in req against each other and returns its merged
+// time ranges.
+func validateRead(req ReadRequest) ([]telem.TimeRange, error) {
 	if req.Latest > 0 && req.Earliest > 0 {
-		return ReadResponse{}, errors.Wrap(
+		return nil, errors.Wrap(
 			validate.ErrValidation,
 			"a read cannot take both latest and earliest",
 		)
 	}
+	for _, key := range req.UntimedKeys {
+		if !req.Keys.Contains(key) {
+			return nil, errors.Wrapf(
+				validate.ErrValidation,
+				"untimed_keys: channel %d is not requested",
+				key,
+			)
+		}
+	}
 	if (req.Latest > 0 || req.Earliest > 0) && req.Reduction.Variant != nil {
-		return ReadResponse{}, errors.Wrap(
+		return nil, errors.Wrap(
 			validate.ErrValidation,
 			"a read cannot take latest or earliest with a reduction",
 		)
 	}
-	subject := auth.GetSubject(ctx)
-	var channels, indexes []channel.Channel
-	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+	ranges, err := mergeTimeRanges(req.TimeRanges)
+	if err != nil {
+		return nil, err
+	}
+	if len(ranges) > 1 && (req.Latest > 0 || req.Earliest > 0) {
+		return nil, errors.Wrap(
+			validate.ErrValidation,
+			"a read cannot take latest or earliest over more than one time range",
+		)
+	}
+	if _, ok := req.Reduction.Variant.(telem.LimitReduction); ok && len(ranges) > 1 {
+		return nil, errors.Wrap(
+			validate.ErrValidation,
+			"a read cannot take a limit reduction over more than one time range",
+		)
+	}
+	return ranges, nil
+}
+
+// retrieveReadChannels checks that the caller may read the channels in req and returns
+// them, along with their missing index channels when req sets TimestampsIncluded, and
+// the keys that the read reads with no time.
+func (s *Service) retrieveReadChannels(
+	ctx context.Context,
+	subject resource.ID,
+	req ReadRequest,
+) (channels, indexes []channel.Channel, untimed channel.Keys, err error) {
+	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
 		if err = s.enforceRetrieve(ctx, snap, subject, req.Keys); err != nil {
 			return err
 		}
@@ -245,6 +415,15 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 			Entries(&channels).
 			Where(channel.MatchKeys(req.Keys...)).
 			Exec(ctx, snap); err != nil {
+			return err
+		}
+		if untimed, err = s.untimed(
+			ctx,
+			snap,
+			subject,
+			channels,
+			req.UntimedKeys,
+		); err != nil {
 			return err
 		}
 		if !req.TimestampsIncluded {
@@ -255,38 +434,127 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 		}
 		// An encoder writes every index it receives, so an index the caller never named
 		// still needs its own check.
-		if indexKeys := channel.KeysFromChannels(indexes); len(indexKeys) > 0 {
-			return s.enforceRetrieve(ctx, snap, subject, indexKeys)
+		indexKeys := channel.KeysFromChannels(indexes)
+		if len(indexKeys) == 0 {
+			return nil
 		}
-		return nil
+		if err = apichannel.EnforceData(
+			ctx,
+			snap,
+			s.access,
+			subject,
+			indexKeys,
+		); err != nil {
+			return err
+		}
+		return s.enforceInputs(ctx, snap, subject, indexKeys)
 	}); err != nil {
-		return ReadResponse{}, err
+		return nil, nil, nil, err
 	}
-	return ReadResponse{
-		Channels:  channels,
-		Indexes:   indexes,
-		Bounds:    req.Bounds,
-		Reduction: req.Reduction,
-		Latest:    req.Latest,
-		Earliest:  req.Earliest,
-		OpenIterator: func(
-			ctx context.Context,
-			keys channel.Keys,
-			bounds telem.TimeRange,
-		) (*framer.Iterator, error) {
-			return s.internal.OpenIterator(ctx, framer.IteratorConfig{
-				Keys:      keys,
-				Bounds:    bounds,
-				Reduction: req.Reduction,
-				ChunkSize: int64(max(req.Latest, req.Earliest)),
-			})
-		},
-	}, nil
+	return channels, indexes, untimed, nil
+}
+
+// untimed returns the keys of untimed, and the key of each channel in channels whose
+// index subject may not retrieve, unless channels holds the index. A time series leaves
+// the Core only for a subject that may read it.
+func (s *Service) untimed(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	subject resource.ID,
+	channels []channel.Channel,
+	untimed channel.Keys,
+) (channel.Keys, error) {
+	allowed, err := s.access.NewEnforcer(snap).
+		Allowed(ctx, subject, access.ActionRetrieve)
+	if err != nil {
+		return nil, err
+	}
+	untimed = slices.Clone(untimed)
+	keys := channel.KeysFromChannels(channels)
+	for _, ch := range channels {
+		index := ch.Index()
+		if index == 0 || keys.Contains(index) || untimed.Contains(ch.Key()) {
+			continue
+		}
+		if !allowed(framer.ResourceIDs(channel.Keys{index})[0]) {
+			untimed = append(untimed, ch.Key())
+		}
+	}
+	return untimed, nil
+}
+
+// untimedKeys returns untimed with the keys that untimed adds for the channels of keys.
+func (s *Service) untimedKeys(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	subject resource.ID,
+	keys, untimed channel.Keys,
+) (channel.Keys, error) {
+	var channels []channel.Channel
+	if err := s.channel.NewRetrieve().
+		Entries(&channels).
+		Where(channel.MatchKeys(keys...)).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	return s.untimed(ctx, snap, subject, channels, untimed)
+}
+
+// mergeTimeRanges returns ranges sorted by start, with each run of ranges that overlap
+// or touch merged into one. It returns a validation error when ranges is empty or holds
+// a range that ends before it starts.
+func mergeTimeRanges(ranges []telem.TimeRange) ([]telem.TimeRange, error) {
+	if len(ranges) == 0 {
+		return nil, errors.Wrap(
+			validate.ErrValidation,
+			"a read must take at least one time range",
+		)
+	}
+	for _, tr := range ranges {
+		if !tr.Valid() {
+			return nil, errors.Wrapf(
+				validate.ErrValidation,
+				"a read cannot take time range %s, which ends before it starts",
+				tr,
+			)
+		}
+	}
+	sorted := slices.SortedFunc(slices.Values(ranges), func(a, b telem.TimeRange) int {
+		return cmp.Compare(a.Start, b.Start)
+	})
+	merged := sorted[:1]
+	for _, tr := range sorted[1:] {
+		if last := &merged[len(merged)-1]; tr.Start <= last.End {
+			last.End = max(last.End, tr.End)
+			continue
+		}
+		merged = append(merged, tr)
+	}
+	return merged, nil
 }
 
 // enforceRetrieve reports whether subject may retrieve every given channel and every
 // channel the calculated ones among them read. It reads through snap.
 func (s *Service) enforceRetrieve(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	subject resource.ID,
+	keys channel.Keys,
+) error {
+	if err := s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
+		Subject: subject,
+		Action:  access.ActionRetrieve,
+		Objects: framer.ResourceIDs(keys),
+	}); err != nil {
+		return err
+	}
+	return s.enforceInputs(ctx, snap, subject, keys)
+}
+
+// enforceInputs reports whether subject may retrieve every channel that the calculated
+// channels among keys read. It reads through snap. A denial names a read channel only
+// when subject can retrieve the channel.
+func (s *Service) enforceInputs(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	subject resource.ID,
@@ -304,11 +572,7 @@ func (s *Service) enforceRetrieve(
 	if err != nil {
 		return err
 	}
-	return s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
-		Subject: subject,
-		Action:  access.ActionRetrieve,
-		Objects: framer.ResourceIDs(append(slices.Clone(keys), inputs...)),
-	})
+	return apichannel.EnforceData(ctx, snap, s.access, subject, inputs)
 }
 
 // retrieveMissingIndexes returns the records of every index channel the given channels
@@ -337,7 +601,6 @@ func (s *Service) retrieveMissingIndexes(
 }
 
 type (
-	IteratorCommand         = framer.IteratorCommand
 	IteratorResponseVariant = framer.IteratorResponseVariant
 	IteratorRequest         = framer.IteratorRequest
 	IteratorResponse        = framer.IteratorResponse
@@ -365,6 +628,8 @@ const (
 )
 
 func (s *Service) Iterate(ctx context.Context, stream IteratorStream) error {
+	// The pipeline runs on its own context, which holds no subject.
+	subject := auth.GetSubject(ctx)
 	iter, err := s.openIterator(ctx, stream)
 	if err != nil {
 		return err
@@ -389,7 +654,7 @@ func (s *Service) Iterate(ctx context.Context, stream IteratorStream) error {
 			ctx context.Context,
 			res IteratorResponse,
 		) (IteratorResponse, bool, error) {
-			res.Error = errors.Encode(ctx, res.Error, false)
+			res.Error = s.errs.Encode(s.namer.Name(ctx, subject, res.Error), false)
 			return res, true, nil
 		},
 	}
@@ -420,16 +685,28 @@ func (s *Service) openIterator(
 	if err != nil {
 		return nil, err
 	}
-	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return s.enforceRetrieve(ctx, snap, auth.GetSubject(ctx), req.Keys)
+	subject := auth.GetSubject(ctx)
+	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+		if err = s.enforceRetrieve(ctx, snap, subject, req.Keys); err != nil {
+			return err
+		}
+		req.UntimedKeys, err = s.untimedKeys(
+			ctx,
+			snap,
+			subject,
+			req.Keys,
+			req.UntimedKeys,
+		)
+		return err
 	}); err != nil {
 		return nil, err
 	}
 	iter, err := s.internal.NewStreamIterator(ctx, framer.IteratorConfig{
-		Bounds:    req.Bounds,
-		Keys:      req.Keys,
-		ChunkSize: req.ChunkSize,
-		Reduction: req.Reduction,
+		Bounds:      req.Bounds,
+		Keys:        req.Keys,
+		UntimedKeys: req.UntimedKeys,
+		ChunkSize:   req.ChunkSize,
+		Reduction:   req.Reduction,
 	})
 	if err != nil {
 		return nil, err
@@ -464,7 +741,7 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 	if err != nil {
 		return err
 	}
-	records, err := s.newRecordSender(sCtx, subject, stream)
+	records, err := s.newRecordSender(sCtx, subject, req.MissedRequested, stream)
 	if err != nil {
 		return err
 	}
@@ -475,12 +752,11 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 				ctx context.Context,
 				req StreamerRequest,
 			) (StreamerRequest, bool, error) {
-				return req, true, s.db.WithSnapshot(
-					ctx,
-					func(snap gorp.Snapshot) error {
-						return s.enforceRetrieve(ctx, snap, subject, req.Keys)
-					},
-				)
+				err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+					req, err = s.checkStreamRequest(ctx, snap, subject, req)
+					return err
+				})
+				return req, true, err
 			},
 		}
 		sender = &freightfluence.Sender[StreamerResponse]{
@@ -512,6 +788,22 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 	return sCtx.Wait()
 }
 
+// checkStreamRequest checks that subject may read the channels of req, and returns req
+// with the keys that the stream sends with no time.
+func (s *Service) checkStreamRequest(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	subject resource.ID,
+	req StreamerRequest,
+) (StreamerRequest, error) {
+	if err := s.enforceRetrieve(ctx, snap, subject, req.Keys); err != nil {
+		return req, err
+	}
+	var err error
+	req.UntimedKeys, err = s.untimedKeys(ctx, snap, subject, req.Keys, req.UntimedKeys)
+	return req, err
+}
+
 func (s *Service) openStreamer(
 	ctx context.Context,
 	subject resource.ID,
@@ -521,8 +813,9 @@ func (s *Service) openStreamer(
 	if err != nil {
 		return nil, req, err
 	}
-	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return s.enforceRetrieve(ctx, snap, subject, req.Keys)
+	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+		req, err = s.checkStreamRequest(ctx, snap, subject, req)
+		return err
 	}); err != nil {
 		return nil, req, err
 	}
@@ -549,62 +842,60 @@ type WriterMode = framer.WriterMode
 
 type WriterConfig struct {
 	// ControlSubject is an identifier for the writer.
-	ControlSubject control.Subject `json:"control_subject" msgpack:"control_subject"`
+	ControlSubject control.Subject `json:"control_subject"`
 	// Authorities is the authority to use when writing to the channels. We set this as
 	// a uint32 and not control.Authorities because MessagePack has a tough time
 	// decoding lists of uint8.
-	Authorities []uint32 `json:"authorities" msgpack:"authorities"`
-	// Keys is keys to write to. At least one key must be provided. All keys must have
-	// the same data rate OR the same index. All Frames written to the Writer must have
-	// an array specified for each key, and all series must be the same length (i.e.
-	// calls to Frame.Even must return true).
+	Authorities []uint32 `json:"authorities"`
+	// Keys is keys to write to. At least one key must be provided. The series of the
+	// channels of one index must have the same length.
 	//
 	// [REQUIRED]
-	Keys channel.Keys `json:"keys" msgpack:"keys"`
+	Keys channel.Keys `json:"keys"`
 	// Start marks the start of the writer's control region. When Start is zero, the
 	// region starts at the time the writer opens. If telemetry occupying a non-zero
 	// Start already exists for the provided keys, the writer fails to open.
 	//
 	// [OPTIONAL]
-	Start telem.TimeStamp `json:"start" msgpack:"start"`
+	Start telem.TimeStamp `json:"start"`
 	// AutoIndexPersistInterval is the interval at which commits to the index will be
 	// persisted. To persist every commit to guarantee minimal loss of data, set
-	// AutoIndexPersistInterval to AlwaysAutoPersist.
-	AutoIndexPersistInterval telem.TimeSpan `json:"auto_index_persist_interval" msgpack:"auto_index_persist_interval"`
+	// AutoIndexPersistInterval to writer.AlwaysIndexPersistOnAutoCommit.
+	AutoIndexPersistInterval telem.TimeSpan `json:"auto_index_persist_interval"`
 	// Mode sets the persistence and streaming mode for the writer. The default mode is
-	// WriterModePersistStream.
-	Mode framer.WriterMode `json:"mode" msgpack:"mode"`
+	// writer.ModePersistStream.
+	Mode framer.WriterMode `json:"mode"`
 	// ErrOnUnauthorized controls whether the writer will return an error when
 	// attempting to write to a channel that it does not have authority over. In
 	// non-control scenarios, this value should be set to true. In scenarios that
 	// require control handoff, this value should be set to false.
-	ErrOnUnauthorized bool `json:"err_on_unauthorized" msgpack:"err_on_unauthorized"`
+	ErrOnUnauthorized bool `json:"err_on_unauthorized"`
 	// EnableAutoCommit determines whether the writer will automatically commit after
 	// each write. If EnableAutoCommit is true, then the writer will commit after each
 	// write, and will flush that commit to index on FS after the specified
 	// AutoIndexPersistInterval.
-	EnableAutoCommit bool `json:"enable_auto_commit" msgpack:"enable_auto_commit"`
+	EnableAutoCommit bool `json:"enable_auto_commit"`
 	// AutoIndex causes the server to generate timestamps for any index channel in the
 	// writer's Keys that is not provided in a given Write frame. The first sample in
-	// each Write call is stamped with the Core's current time, and the remaining N-1
-	// samples are spaced 1ns apart. A per-writer high-water mark guarantees the
-	// generated timestamps are strictly monotonic across Write calls and across
-	// user-provided timestamps for other index channels in the writer.
-	AutoIndex bool `json:"auto_index" msgpack:"auto_index"`
+	// each Write call is stamped with the Core's current time, or 1ns after Start or
+	// the last generated stamp of its index when either is later. The remaining
+	// samples are spaced 1ns apart, so the stamps of each index rise across Write
+	// calls.
+	AutoIndex bool `json:"auto_index"`
 }
 
 // WriterRequest represents a request to write telemetry data for a set of channels.
 type WriterRequest struct {
-	Config  WriterConfig  `json:"config"  msgpack:"config"`
-	Frame   Frame         `json:"frame"   msgpack:"frame"`
-	Command WriterCommand `json:"command" msgpack:"command"`
+	Config  WriterConfig  `json:"config"`
+	Frame   Frame         `json:"frame"`
+	Command WriterCommand `json:"command"`
 }
 
 type WriterResponse struct {
-	Err        errors.Payload  `json:"err"        msgpack:"err"`
-	End        telem.TimeStamp `json:"end"        msgpack:"end"`
-	Command    WriterCommand   `json:"command"    msgpack:"command"`
-	Authorized bool            `json:"authorized" msgpack:"authorized"`
+	Err        errors.Payload  `json:"err"`
+	End        telem.TimeStamp `json:"end"`
+	Command    WriterCommand   `json:"command"`
+	Authorized bool            `json:"authorized"`
 }
 
 type WriterStream = freighter.ServerStream[WriterRequest, WriterResponse]
@@ -616,12 +907,14 @@ const (
 
 // Write exposes a high-level API for writing segmented telemetry to a Core. The client
 // is expected to send an initial request containing the keys of the channels to write
-// to. The server will acquire an exclusive lock on these channels. If the channels are
-// already locked, Write will return with an error. After sending the initial request,
-// the client is free to send segments. The server will persist the segments to disk.
+// to. The server opens the writer with the given control authorities. Unless
+// ErrOnUnauthorized is set, a writer that lacks control of a channel opens, and its
+// writes to that channel are not authorized. After sending the initial request, the
+// client is free to send segments.
+// The server will persist the segments to disk.
 //
 // If the client cancels the provided context, the server will immediately abort all
-// pending writes, release the locks, and return errors.Canceled.
+// pending writes and return errors.Canceled.
 //
 // To ensure writes are durable, the client can issue a Close request (i.e. calling
 // freighter.ClientStream.CloseSend()) after sending all segments, and then wait for the
@@ -632,7 +925,7 @@ const (
 // freighter.StreamServer interface.
 //
 // When Write returns an error that is not errors.Canceled, the API implementation is
-// expected to return a WriterResponse.CloseMsg with the error, and then wait for a
+// expected to return a WriterResponse whose Err holds the error, and then wait for a
 // reasonable amount of time for the client to close the connection before forcibly
 // terminating the connection.
 func (s *Service) Write(ctx context.Context, stream WriterStream) error {
@@ -645,44 +938,24 @@ func (s *Service) Write(ctx context.Context, stream WriterStream) error {
 	// already been freed and cancel does nothing).
 	defer cancel()
 
-	w, err := s.openWriter(sCtx, auth.GetSubject(ctx), stream)
+	// The pipeline runs on its own context, which holds no subject.
+	subject := auth.GetSubject(ctx)
+	w, err := s.openWriter(sCtx, subject, auth.GetSession(ctx), stream)
 	if err != nil {
 		return err
 	}
 
 	receiver := &freightfluence.TransformReceiver[framer.WriterRequest, WriterRequest]{
-		Receiver: stream,
-		Transform: func(
-			_ context.Context,
-			req WriterRequest,
-		) (framer.WriterRequest, bool, error) {
-			r := framer.WriterRequest{Command: req.Command, Frame: req.Frame}
-			if r.Command == framer.WriterCommandSetAuthority {
-				// We decode like this because MessagePack has a tough time decoding
-				// slices of uint8.
-				r.Config.Authorities = make(
-					[]control.Authority, len(req.Config.Authorities),
-				)
-				for i, a := range req.Config.Authorities {
-					r.Config.Authorities[i] = control.Authority(a)
-				}
-				r.Config.Keys = req.Config.Keys
-			}
-			return r, true, nil
-		},
+		Receiver:  stream,
+		Transform: translateWriterRequest,
 	}
 	sender := &freightfluence.TransformSender[framer.WriterResponse, WriterResponse]{
 		Sender: freighter.SenderNopCloser[WriterResponse]{StreamSender: stream},
 		Transform: func(
 			ctx context.Context,
-			i framer.WriterResponse,
+			res framer.WriterResponse,
 		) (WriterResponse, bool, error) {
-			return WriterResponse{
-				Command:    i.Command,
-				Authorized: i.Authorized,
-				Err:        errors.Encode(ctx, i.Err, false),
-				End:        i.End,
-			}, true, nil
+			return s.translateWriterResponse(ctx, subject, res)
 		},
 	}
 
@@ -707,9 +980,40 @@ func (s *Service) Write(ctx context.Context, stream WriterStream) error {
 	return err
 }
 
+func translateWriterRequest(
+	_ context.Context,
+	req WriterRequest,
+) (framer.WriterRequest, bool, error) {
+	r := framer.WriterRequest{Command: req.Command, Frame: req.Frame}
+	if r.Command == framer.WriterCommandSetAuthority {
+		// We decode like this because MessagePack has a tough time decoding slices of
+		// uint8.
+		r.Config.Authorities = make([]control.Authority, len(req.Config.Authorities))
+		for i, a := range req.Config.Authorities {
+			r.Config.Authorities[i] = control.Authority(a)
+		}
+		r.Config.Keys = req.Config.Keys
+	}
+	return r, true, nil
+}
+
+func (s *Service) translateWriterResponse(
+	ctx context.Context,
+	subject resource.ID,
+	res framer.WriterResponse,
+) (WriterResponse, bool, error) {
+	return WriterResponse{
+		Command:    res.Command,
+		Authorized: res.Authorized,
+		Err:        s.errs.Encode(s.namer.Name(ctx, subject, res.Err), false),
+		End:        res.End,
+	}, true, nil
+}
+
 func (s *Service) openWriter(
 	ctx context.Context,
 	subject resource.ID,
+	session svcauth.Session,
 	stream WriterStream,
 ) (framer.StreamWriter, error) {
 	req, err := stream.Receive()
@@ -725,6 +1029,12 @@ func (s *Service) openWriter(
 		})
 	}); err != nil {
 		return nil, err
+	}
+	if req.Config.ControlSubject.Name == "" {
+		req.Config.ControlSubject.Name, err = s.principalName(ctx, session)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	authorities := make([]control.Authority, len(req.Config.Authorities))
@@ -750,7 +1060,7 @@ func (s *Service) openWriter(
 	// Let the client know the writer is ready to receive segments.
 	if err := stream.Send(WriterResponse{
 		Command: framer.WriterCommandOpen,
-		Err:     errors.Encode(ctx, nil, false),
+		Err:     errors.Payload{Type: errors.TypeNil},
 	}); err != nil {
 		return nil, errors.Combine(err, release(w))
 	}
@@ -766,4 +1076,79 @@ func release[I, O confluence.Value](seg confluence.Segment[I, O]) error {
 	cancel()
 	seg.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 	return errors.Skip(sCtx.Wait(), context.Canceled)
+}
+
+// principalName returns "<owner> (<qualifier>)" for the session that opened the
+// request. The owner is the user or rack that holds the session's API key, and the
+// qualifier is the key's name. A session with no API key names its user and the
+// user's username. An empty qualifier leaves the owner alone.
+func (s *Service) principalName(
+	ctx context.Context,
+	session svcauth.Session,
+) (string, error) {
+	var name string
+	err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		var key apikey.APIKey
+		err := s.apiKey.NewRetrieve().
+			Where(apikey.MatchKeys(session.Credential)).
+			Entry(&key).
+			Exec(ctx, snap)
+		if err == nil {
+			owner, err := s.ownerName(ctx, snap, key.Subject)
+			name = qualify(owner, key.Name)
+			return err
+		}
+		if !errors.Is(err, query.ErrNotFound) {
+			return err
+		}
+		owner, err := s.ownerName(ctx, snap, session.Subject)
+		if err != nil {
+			return err
+		}
+		var p password.Password
+		if err = s.password.NewRetrieve().
+			Where(password.MatchSubjects(session.Subject)).
+			Entry(&p).
+			Exec(ctx, snap); err != nil && !errors.Is(err, query.ErrNotFound) {
+			return err
+		}
+		name = qualify(owner, p.Username)
+		return nil
+	})
+	return name, err
+}
+
+func qualify(owner, qualifier string) string {
+	if qualifier == "" {
+		return owner
+	}
+	return fmt.Sprintf("%s (%s)", owner, qualifier)
+}
+
+// ownerName returns the name of the user or rack that owner identifies. It panics for
+// any other resource type, since only users and racks log in.
+func (s *Service) ownerName(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	owner resource.ID,
+) (string, error) {
+	if owner.Type == resource.TypeUser {
+		key, err := user.KeyFromResourceID(owner)
+		if err != nil {
+			return "", err
+		}
+		var u user.User
+		err = s.user.NewRetrieve().Where(user.MatchKeys(key)).Entry(&u).Exec(ctx, snap)
+		return u.Name, err
+	}
+	if owner.Type == resource.TypeRack {
+		key, err := rack.KeyFromResourceID(owner)
+		if err != nil {
+			return "", err
+		}
+		var r rack.Rack
+		err = s.rack.NewRetrieve().Where(rack.MatchKeys(key)).Entry(&r).Exec(ctx, snap)
+		return r.Name, err
+	}
+	panic(fmt.Sprintf("session owner %v is not a user or a rack", owner))
 }

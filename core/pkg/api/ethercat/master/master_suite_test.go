@@ -1,0 +1,65 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package master_test
+
+import (
+	"testing"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	apimaster "github.com/synnaxlabs/synnax/pkg/api/ethercat/master"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+func TestAPIEtherCATMaster(t *testing.T) {
+	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
+	RunSpecs(t, "API EtherCAT Master Suite", SuiteConfig())
+}
+
+var _ = ShouldNotLeakGoroutinesPerSpec()
+
+var (
+	db     *gorp.DB
+	svc    *service.Layer
+	apiSvc *apimaster.Service
+	// These handlers run their routes as the API layer binds them.
+	create   freighter.UnaryHandler[apimaster.CreateRequest, apimaster.CreateResponse]
+	dispatch freighter.UnaryHandler[apimaster.DispatchRequest, apimaster.DispatchResponse]
+	del      freighter.UnaryHandler[apimaster.DeleteRequest, struct{}]
+	retrieve freighter.UnaryHandler[
+		apimaster.RetrieveRequest,
+		apimaster.RetrieveResponse,
+	]
+)
+
+var _ = BeforeSuite(func(ctx SpecContext) {
+	ShouldNotLeakGoroutines()
+	node := testutil.NewNode(ctx)
+	db = node.DB
+	svc = svctestutil.StartLayer(ctx, node)
+	apiSvc = MustSucceed(apimaster.NewService(apimaster.ServiceConfig{
+		Master: svc.EtherCAT.Masters,
+		Status: svc.Status,
+	}))
+	binder := apitestutil.NewBinder(node.DB, svc)
+	create = bind.Write(binder, apiSvc.Create)
+	dispatch = bind.Write(binder, apiSvc.Dispatch)
+	del = bind.Write(binder, apiSvc.Delete)
+	retrieve = bind.Read(binder, apiSvc.Retrieve)
+})

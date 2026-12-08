@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "client/cpp/arc/types.gen.h"
+#include "client/cpp/channel/json.gen.h"
 #include "client/cpp/status/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
@@ -31,10 +32,18 @@ namespace synnax::arc {
 inline Base Base::parse(x::json::Parser parser) {
     return Base{
         .key = parser.field<Key>("key", x::uuid::create()),
-        .name = parser.field<std::string>("name"),
+        .name = parser.required_field<std::string>("name"),
         .source = parser.has("source") ? parse_source(parser.child("source"))
-                                       : Source{TextSource{}},
+                                       : Source{std::in_place_type<TextSource>},
         .directory = parser.field<std::optional<x::uuid::UUID>>("directory"),
+        .reads = parser.field<std::vector<::synnax::channel::Key>>(
+            "reads",
+            std::vector<::synnax::channel::Key>{}
+        ),
+        .writes = parser.field<std::vector<::synnax::channel::Key>>(
+            "writes",
+            std::vector<::synnax::channel::Key>{}
+        ),
     };
 }
 
@@ -44,6 +53,8 @@ inline x::json::json Base::to_json() const {
     j["name"] = this->name;
     j["source"] = ::synnax::arc::to_json(this->source);
     if (this->directory.has_value()) j["directory"] = this->directory->to_json();
+    j["reads"] = this->reads;
+    j["writes"] = this->writes;
     return j;
 }
 
@@ -89,6 +100,20 @@ inline x::json::json Where::to_json() const {
             arr.push_back(item.to_json());
         j["directories"] = arr;
     }
+    return j;
+}
+
+inline Calculation Calculation::parse(x::json::Parser parser) {
+    return Calculation{
+        .channel = parser.field<::synnax::channel::Key>("channel"),
+        .program = parser.field<::arc::program::Program>("program"),
+    };
+}
+
+inline x::json::json Calculation::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["channel"] = this->channel;
+    j["program"] = this->program.to_json();
     return j;
 }
 
@@ -148,14 +173,16 @@ inline x::json::json RetrieveRequest::to_json() const {
 
 inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
     return RetrieveResponse{
-        .arcs = [&] {
-            std::vector<Arc> result;
-            if (parser.has("arcs"))
-                parser.iter("arcs", [&result](x::json::Parser &p) {
-                    result.push_back(parse_arc(p));
-                });
-            return result;
-        }(),
+        .arcs =
+            [&] {
+                std::vector<Arc> result;
+                if (parser.has("arcs"))
+                    parser.iter("arcs", [&result](x::json::Parser &p) {
+                        result.push_back(parse_arc(p));
+                    });
+                return result;
+            }(),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
@@ -167,6 +194,7 @@ inline x::json::json RetrieveResponse::to_json() const {
             arr.push_back(::synnax::arc::to_json(item));
         j["arcs"] = arr;
     }
+    j["seq"] = this->seq;
     return j;
 }
 
@@ -202,7 +230,14 @@ inline AutomationArc AutomationArc::parse(x::json::Parser parser) {
     AutomationArc result;
     static_cast<Base &>(result) = Base::parse(parser);
     result.program = parser.field<std::optional<::arc::program::Program>>("program");
-    result.changes = parser.field<std::optional<std::vector<Change>>>("changes");
+    result.changes = parser.field<std::vector<Change>>(
+        "changes",
+        std::vector<Change>{}
+    );
+    result.calculations = parser.field<std::vector<Calculation>>(
+        "calculations",
+        std::vector<Calculation>{}
+    );
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -211,7 +246,8 @@ inline x::json::json AutomationArc::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = Base::to_json(); parent.is_object()) j.update(parent);
     if (this->program.has_value()) j["program"] = this->program->to_json();
-    if (this->changes.has_value()) j["changes"] = x::json::to_array(*this->changes);
+    j["changes"] = x::json::to_array(this->changes);
+    j["calculations"] = x::json::to_array(this->calculations);
     j["type"] = this->type;
     return j;
 }

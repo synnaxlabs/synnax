@@ -59,6 +59,11 @@ var _ = Describe("Telem", func() {
 				Form:          resolution.DistinctForm{Base: ref("float64")},
 			},
 			{
+				Name:          "DataType",
+				QualifiedName: "telem.DataType",
+				Form:          resolution.DistinctForm{Base: ref("string")},
+			},
+			{
 				Name:          "NumericTimeSpan",
 				QualifiedName: "telem.NumericTimeSpan",
 				Domains:       hand,
@@ -127,5 +132,14 @@ var _ = Describe("Telem", func() {
 		},
 		Entry("the Rate itself", "telem.Rate", true),
 		Entry("the TimeSpan", "telem.TimeSpan", false),
+	)
+
+	DescribeTable("IsDataType",
+		func(name string, expected bool) {
+			Expect(telem.IsDataType(resolution.TypeRef{Name: name}, table, "ts")).
+				To(Equal(expected))
+		},
+		Entry("the DataType itself", "telem.DataType", true),
+		Entry("the Rate", "telem.Rate", false),
 	)
 })

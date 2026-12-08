@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package control defines the Arc set_authority node. A program uses it to change its
+// control authority over the channels it writes.
 package control
 
 import (
@@ -93,6 +95,12 @@ type Host struct {
 // ProgramState. Control has no WASM host bindings; the Host is purely a
 // node factory.
 func NewHost(ab *ProgramState) *Host { return &Host{auth: ab} }
+
+// ModuleName implements the node module lookup.
+func (*Host) ModuleName() string { return name }
+
+// BareNames returns the deprecated bare names that the Host still creates nodes for.
+func (*Host) BareNames() []string { return []string{symbolName} }
 
 func (h *Host) Create(cfg node.Config) (node.Node, error) {
 	if cfg.Node.Type != symbolName {

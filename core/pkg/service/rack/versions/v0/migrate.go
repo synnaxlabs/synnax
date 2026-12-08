@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the frozen version 0 format of a stored rack. Migrations read it to
+// upgrade stored racks.
 package v0
 
 import (
@@ -68,7 +70,7 @@ func renameEmbeddedRack(
 	}()
 
 	for iter.First(); iter.Valid(); iter.Next() {
-		r := iter.Value(ctx)
+		r := iter.Value()
 		if err = iter.Error(); err != nil {
 			return err
 		}
@@ -100,7 +102,7 @@ func backfillStatuses(ctx context.Context, tx gorp.Tx, cfg MigrationConfig) erro
 
 	var racks []Rack
 	for iter.First(); iter.Valid(); iter.Next() {
-		r := iter.Value(ctx)
+		r := iter.Value()
 		if err = iter.Error(); err != nil {
 			return err
 		}

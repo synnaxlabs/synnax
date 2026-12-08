@@ -119,7 +119,7 @@ var _ = Describe("Files", func() {
 			Expect(fd.String()).To(Equal("analysis successful"))
 		})
 
-		It("Should format every file's diagnostics under its file name", func() {
+		It("Should format every file's diagnostics under its filename", func() {
 			fd.Report("a.oracle", errAt("a error"))
 			fd.Report("b.oracle", warnAt("b warning"))
 			Expect(fd.String()).To(ContainSubstring("a.oracle:\n"))

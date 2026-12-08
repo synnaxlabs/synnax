@@ -11,7 +11,7 @@ import "@/feature/opcua/task/Task.css";
 
 import { channel, DisconnectedError, status, type Synnax } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
-import { type Component } from "@synnaxlabs/lyra/component";
+import type { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Haul } from "@synnaxlabs/lyra/haul";
@@ -22,33 +22,17 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Synnax as PSynnax } from "@synnaxlabs/pluto";
-import { deep, id, primitive, TimeSpan } from "@synnaxlabs/x";
+import { deep, id, primitive, strings, TimeSpan } from "@synnaxlabs/x";
 import { type FC, useState } from "react";
 
-import { Browser } from "@/feature/opcua/device/Browser";
-import {
-  canDropHaulItem,
-  HAUL_TYPE,
-  type HaulItem,
-  isHaulItem,
-} from "@/feature/opcua/device/haul";
-import { use } from "@/feature/opcua/device/queries";
-import { executeScanCommand } from "@/feature/opcua/device/scanCommand";
-import { useNoneSelected } from "@/feature/opcua/device/Select";
-import { type Device } from "@/feature/opcua/device/types";
-import { useConnectModal } from "@/feature/opcua/device/useConnectModal";
+import { Device } from "@/feature/opcua/device";
 import { CSV } from "@/feature/opcua/task/csv";
-import {
-  BROWSE_VARIABLES_COMMAND_TYPE,
-  browseVariablesResponseZ,
-  type Channel,
-  nodeIdentity,
-  type ScannedNode,
-} from "@/feature/opcua/task/types";
+import type { Channel } from "@/feature/opcua/task/types";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Modals } from "@/platform/modals";
 import { Runtime } from "@/platform/runtime";
+import { Section } from "@/platform/section";
 import { Task } from "@/platform/task";
 
 export interface ExtraItemProps<C extends Channel> {
@@ -72,11 +56,13 @@ const ChannelListItem = <C extends Channel>({
   children,
   getChannelKeyAndID,
   path,
+  tareable = false,
   ...rest
 }: ChannelListItemProps<C>) => {
   const item = PForm.useFieldValue(path);
   const fields = deep.widen<Channel>(path);
   const nodeIdState = PForm.useFieldState(fields.nodeId, { optional: true });
+  PForm.useStatusDisplay(nodeIdState == null ? null : fields.nodeId);
   if (item == null) return null;
   const { nodeName, nodeId } = item;
   const opcNode = nodeId.length > 0 ? nodeId : "No node selected";
@@ -120,6 +106,7 @@ const ChannelListItem = <C extends Channel>({
       </Flex.Box>
       <Flex.Box direction="x" align="center">
         {children({ path })}
+        {tareable && <Task.TareButton channel={channel} disabled={item.disabled} />}
         <Task.EnabledCheckbox path={fields.disabled} />
       </Flex.Box>
     </Select.Item>
@@ -176,7 +163,7 @@ const Header = <C extends Channel>({
       );
     }, "Failed to import channels");
   return (
-    <PHeader.Header className={CSS.B("opc-task-header")}>
+    <Section.Header className={CSS.B("opc-task-header")}>
       <PHeader.Title weight={500} color={10} level="p">
         Channels
       </PHeader.Title>
@@ -202,7 +189,7 @@ const Header = <C extends Channel>({
           <Icon.Export />
         </Button.Button>
       </PHeader.Actions>
-    </PHeader.Header>
+    </Section.Header>
   );
 };
 
@@ -219,11 +206,11 @@ const EmptyContent = () => (
 const VARIABLE_NODE_CLASS = "Variable";
 const OBJECT_NODE_CLASS = "Object";
 
-const isVariableHaulItem = (item: Haul.Item): item is HaulItem =>
-  isHaulItem(item) && item.data.nodeClass === VARIABLE_NODE_CLASS;
+const isVariableHaulItem = (item: Haul.Item): item is Device.HaulItem =>
+  Device.isHaulItem(item) && item.data.nodeClass === VARIABLE_NODE_CLASS;
 
-const isFolderHaulItem = (item: Haul.Item): item is HaulItem =>
-  isHaulItem(item) && item.data.nodeClass === OBJECT_NODE_CLASS;
+const isFolderHaulItem = (item: Haul.Item): item is Device.HaulItem =>
+  Device.isHaulItem(item) && item.data.nodeClass === OBJECT_NODE_CLASS;
 
 const canDrop = ({ items }: Haul.DraggingState): boolean =>
   items.some((item) => isVariableHaulItem(item) || isFolderHaulItem(item));
@@ -239,7 +226,7 @@ const NAMING_NOTE =
 const MOVED_NOTE = "The task moved to another server during the search.";
 
 interface Search {
-  nodes: ScannedNode[];
+  nodes: Device.ScannedNode[];
   truncated: boolean;
   skipped: string[];
 }
@@ -247,20 +234,22 @@ interface Search {
 /** @returns the variables under the folders, named from the folder and their path. */
 const findVariables = async (
   client: Synnax,
-  device: Device,
-  folders: ScannedNode[],
+  target: Device.Target,
+  folders: Device.ScannedNode[],
 ): Promise<Search> => {
   const search: Search = { nodes: [], truncated: false, skipped: [] };
+  const { args, ...grant } = await Device.targetParams(client, target);
   // The Driver runs one scan command at a time, so a search sent before the last one
   // ends would spend its timeout in the queue.
   for (const folder of folders) {
-    const { channels, truncated, skipped } = await executeScanCommand(
+    const { channels, truncated, skipped } = await Device.executeScanCommand(
       client,
-      device.rack,
+      target.rack,
       {
-        type: BROWSE_VARIABLES_COMMAND_TYPE,
-        args: { connection: device.properties.connection, node_id: folder.nodeId },
-        schema: browseVariablesResponseZ,
+        type: Device.BROWSE_VARIABLES_COMMAND_TYPE,
+        args: { ...args, node_id: folder.nodeId },
+        ...grant,
+        schema: Device.browseVariablesResponseZ,
         timeout: SEARCH_TIMEOUT,
       },
     );
@@ -292,26 +281,26 @@ const describeMissing = ({ truncated, skipped }: Search): string | null => {
   const count = skipped.length;
   if (count > 0)
     notes.push(
-      `The server did not browse ${count} ${count === 1 ? "object" : "objects"}, so their variables are missing. First failure: ${skipped[0]}`,
+      `The server did not browse ${strings.count(count, "object")}, so their variables are missing. First failure: ${skipped[0]}`,
     );
   return notes.length === 0 ? null : notes.join(" ");
 };
 
 interface ChannelListProps<C extends Channel> extends Pick<
   Task.ChannelListProps<C>,
-  "contextMenuItems" | "path" | "resolve"
+  "contextMenuItems" | "path" | "resolve" | "tareable"
 > {
   children: Component.RenderProp<ExtraItemProps<C>>;
-  device: Device;
+  target: Device.Target;
   /** @returns the channel of a node, or null if the task cannot hold it. */
-  convertNodeToChannel: (node: ScannedNode) => C | null;
+  convertNodeToChannel: (node: Device.ScannedNode) => C | null;
   getChannelKeyAndID: ChannelKeyAndIDGetter<C>;
   /** True when a channel can be the task's index, which adds a CSV index column. */
   indexed?: boolean;
 }
 
 const ChannelList = <C extends Channel>({
-  device,
+  target: server,
   children,
   convertNodeToChannel,
   getChannelKeyAndID,
@@ -326,19 +315,19 @@ const ChannelList = <C extends Channel>({
   const confirm = Modals.useConfirm();
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
-  const newChannels = (nodes: ScannedNode[]): C[] => {
+  const newChannels = (nodes: Device.ScannedNode[]): C[] => {
     const channels = ctx.get(path).value;
-    const held = new Set(channels.map(nodeIdentity));
+    const held = new Set(channels.map(Device.nodeIdentity));
     const names = new Set(channels.map(deployName));
     return nodes.map(convertNodeToChannel).flatMap((ch) => {
-      if (ch == null || held.has(nodeIdentity(ch))) return [];
-      held.add(nodeIdentity(ch));
+      if (ch == null || held.has(Device.nodeIdentity(ch))) return [];
+      held.add(Device.nodeIdentity(ch));
       const free = withFreeName(ch, names);
       names.add(deployName(free));
       return [free];
     });
   };
-  const addFolders = (folders: HaulItem[]) =>
+  const addFolders = (folders: Device.HaulItem[]) =>
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
       const key = id.create();
@@ -346,7 +335,7 @@ const ChannelList = <C extends Channel>({
       addStatus({ key, variant: "loading", name, message: "Searching for variables" });
       // Another device mounts another body, but this search still writes to the form.
       const moved = (): boolean => {
-        if (ctx.get(root.config.device).value === device.key) return false;
+        if (ctx.get(root.config.device).value === server.key) return false;
         addStatus({
           key,
           variant: "warning",
@@ -360,7 +349,7 @@ const ChannelList = <C extends Channel>({
       try {
         search = await findVariables(
           client,
-          device,
+          server,
           folders.map(({ data }) => data),
         );
       } catch (e) {
@@ -390,16 +379,15 @@ const ChannelList = <C extends Channel>({
         });
         return;
       }
-      const noun = count === 1 ? "variable" : "variables";
       addStatus({
         key,
         variant: "success",
         name,
-        message: `Found ${count} new ${noun}`,
+        message: `Found ${strings.count(count, "new variable")}`,
       });
       const source = name === "" ? `${folders.length} folders` : name;
       const confirmed = await confirm({
-        message: `Add ${count} ${noun} from ${source}?`,
+        message: `Add ${strings.count(count, "variable")} from ${source}?`,
         description: missing ?? NAMING_NOTE,
         confirm: { label: "Add", variant: "success" },
       });
@@ -415,7 +403,7 @@ const ChannelList = <C extends Channel>({
   };
 
   const haulProps = Haul.useDrop({
-    type: HAUL_TYPE,
+    type: Device.HAUL_TYPE,
     canDrop,
     onDrop: handleDrop,
   });
@@ -424,7 +412,7 @@ const ChannelList = <C extends Channel>({
   // drags, so the drop target goes inert too.
   const isPreview = Task.useIsPreview();
   const draggingState = Haul.useDraggingState();
-  const isDragging = !isPreview && canDropHaulItem(draggingState);
+  const isDragging = !isPreview && Device.canDropHaulItem(draggingState);
 
   const [selected, setSelected] = useState(data.length > 0 ? [data[0]] : []);
   const listItem = ({ key, ...p }: Task.ChannelListItemProps) => (
@@ -465,18 +453,18 @@ export interface FormProps<C extends Channel>
     Required<
       Pick<ChannelListProps<C>, "convertNodeToChannel" | "contextMenuItems" | "path">
     >,
-    Pick<ChannelListProps<C>, "indexed"> {
+    Pick<ChannelListProps<C>, "indexed" | "tareable"> {
   children?: Component.RenderProp<ExtraItemProps<C>>;
   getChannelKeyAndID: ChannelKeyAndIDGetter<C>;
-  /** Returns the bindings the device holds for a channel's node. */
-  resolve: (device: Device, channel: C) => Partial<C>;
+  /** Returns the bindings the server holds for a channel's node. */
+  resolve: (bindings: Device.Bindings, channel: C) => Partial<C>;
 }
 
 interface BodyProps<C extends Channel>
-  extends FormProps<C>, PlatformDevice.TaskFormContentProps<Device> {}
+  extends FormProps<C>, PlatformDevice.TaskFormContentProps<Device.Target> {}
 
 const Body = <C extends Channel>({
-  device,
+  device: target,
   convertNodeToChannel,
   children = () => null,
   getChannelKeyAndID,
@@ -484,20 +472,22 @@ const Body = <C extends Channel>({
   path,
   resolve,
   indexed,
+  tareable,
 }: BodyProps<C>) => {
   const isPreview = Task.useIsPreview();
-  const resolveOnDevice = (channel: C) => resolve(device, channel);
+  const resolveOnTarget = (channel: C) => resolve(target.bindings, channel);
   return (
     <>
-      {!isPreview && <Browser device={device} />}
+      {!isPreview && <Device.Browser target={target} />}
       <ChannelList<C>
-        device={device}
+        target={target}
         convertNodeToChannel={convertNodeToChannel}
         getChannelKeyAndID={getChannelKeyAndID}
         contextMenuItems={contextMenuItems}
         path={path}
-        resolve={resolveOnDevice}
+        resolve={resolveOnTarget}
         indexed={indexed}
+        tareable={tareable}
       >
         {children}
       </ChannelList>
@@ -506,14 +496,14 @@ const Body = <C extends Channel>({
 };
 
 export const createForm = <C extends Channel>(props: FormProps<C>): FC<{}> => {
-  const Content = ({ device }: PlatformDevice.TaskFormContentProps<Device>) => (
+  const Content = ({ device }: PlatformDevice.TaskFormContentProps<Device.Target>) => (
     <Body<C> device={device} {...props} />
   );
   Content.displayName = "OPCTaskForm";
   return PlatformDevice.wrapTaskForm({
-    use,
-    useConfigure: useConnectModal,
-    useNoneSelected,
+    use: Device.useTarget,
+    useConfigure: Device.useConfigure,
+    useNoneSelected: Device.useNoneSelected,
     Content,
   });
 };

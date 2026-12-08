@@ -28,20 +28,38 @@ func newHTTPFramerCodec(
 	keys channel.Keys,
 	dts []telem.DataType,
 ) *framer.Codec {
+	b.Helper()
 	return framer.NewCodec(b.Context(), codec.NewStatic(keys, dts))
 }
 
-func httpBenchFrame(
-	numChannels, samples int,
-) (channel.Keys, []telem.DataType, framer.Frame) {
+// encodeSteady returns msg encoded after the first frame of c's state, which declares
+// the state's types and which c decodes, so a decode benchmark reads a steady frame.
+func encodeSteady[T any](b *testing.B, c *framer.Codec, msg T) []byte {
+	b.Helper()
+	first, err := c.Encode(msg)
+	if err != nil {
+		b.Fatalf("encode: %v", err)
+	}
+	var dec T
+	if err = c.Decode(first, &dec); err != nil {
+		b.Fatalf("decode: %v", err)
+	}
+	encoded, err := c.Encode(msg)
+	if err != nil {
+		b.Fatalf("encode: %v", err)
+	}
+	return encoded
+}
+
+func httpBenchFrame(numChannels int) (channel.Keys, []telem.DataType, framer.Frame) {
 	keys := make(channel.Keys, numChannels)
 	dts := make([]telem.DataType, numChannels)
 	for i := range numChannels {
 		keys[i] = channel.Key(i + 1)
 		dts[i] = telem.Float32T
 	}
-	data := make([]float32, samples)
-	for i := range samples {
+	data := make([]float32, 100)
+	for i := range data {
 		data[i] = float32(i)
 	}
 	series := make([]telem.Series, numChannels)
@@ -88,7 +106,7 @@ func httpIteratorFrame(
 func BenchmarkHTTPCodec_WriteRequest_Encode(b *testing.B) {
 	for _, nc := range []int{1, 8, 64} {
 		b.Run(fmt.Sprintf("channels=%d", nc), func(b *testing.B) {
-			keys, dts, fr := httpBenchFrame(nc, 100)
+			keys, dts, fr := httpBenchFrame(nc)
 			c := newHTTPFramerCodec(b, keys, dts)
 			msg := http.WSMessage[framer.WriterRequest]{
 				Type: "data",
@@ -112,7 +130,7 @@ func BenchmarkHTTPCodec_WriteRequest_Encode(b *testing.B) {
 func BenchmarkHTTPCodec_WriteRequest_Decode(b *testing.B) {
 	for _, nc := range []int{1, 8, 64} {
 		b.Run(fmt.Sprintf("channels=%d", nc), func(b *testing.B) {
-			keys, dts, fr := httpBenchFrame(nc, 100)
+			keys, dts, fr := httpBenchFrame(nc)
 			c := newHTTPFramerCodec(b, keys, dts)
 			msg := http.WSMessage[framer.WriterRequest]{
 				Type: "data",
@@ -121,10 +139,7 @@ func BenchmarkHTTPCodec_WriteRequest_Decode(b *testing.B) {
 					Frame:   fr,
 				},
 			}
-			encoded, err := c.Encode(msg)
-			if err != nil {
-				b.Fatalf("encode: %v", err)
-			}
+			encoded := encodeSteady(b, c, msg)
 			var dec http.WSMessage[framer.WriterRequest]
 			b.ReportAllocs()
 			for b.Loop() {
@@ -140,7 +155,7 @@ func BenchmarkHTTPCodec_WriteRequest_Decode(b *testing.B) {
 func BenchmarkHTTPCodec_StreamerResponse_Encode(b *testing.B) {
 	for _, nc := range []int{1, 8, 64} {
 		b.Run(fmt.Sprintf("channels=%d", nc), func(b *testing.B) {
-			keys, dts, fr := httpBenchFrame(nc, 100)
+			keys, dts, fr := httpBenchFrame(nc)
 			c := newHTTPFramerCodec(b, keys, dts)
 			msg := http.WSMessage[framer.StreamerResponse]{
 				Type:    "data",
@@ -161,16 +176,13 @@ func BenchmarkHTTPCodec_StreamerResponse_Encode(b *testing.B) {
 func BenchmarkHTTPCodec_StreamerResponse_Decode(b *testing.B) {
 	for _, nc := range []int{1, 8, 64} {
 		b.Run(fmt.Sprintf("channels=%d", nc), func(b *testing.B) {
-			keys, dts, fr := httpBenchFrame(nc, 100)
+			keys, dts, fr := httpBenchFrame(nc)
 			c := newHTTPFramerCodec(b, keys, dts)
 			msg := http.WSMessage[framer.StreamerResponse]{
 				Type:    "data",
 				Payload: framer.StreamerResponse{Frame: fr},
 			}
-			encoded, err := c.Encode(msg)
-			if err != nil {
-				b.Fatalf("encode: %v", err)
-			}
+			encoded := encodeSteady(b, c, msg)
 			var dec http.WSMessage[framer.StreamerResponse]
 			b.ReportAllocs()
 			for b.Loop() {
@@ -252,10 +264,7 @@ func BenchmarkHTTPCodec_IteratorResponse_Decode(b *testing.B) {
 					Frame:   fr,
 				},
 			}
-			encoded, err := c.Encode(msg)
-			if err != nil {
-				b.Fatalf("encode: %v", err)
-			}
+			encoded := encodeSteady(b, c, msg)
 			var dec http.WSMessage[framer.IteratorResponse]
 			b.ReportAllocs()
 			for b.Loop() {

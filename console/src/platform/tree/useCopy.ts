@@ -11,9 +11,10 @@ import { clipboard } from "@synnaxlabs/lyra/clipboard";
 import { Status } from "@synnaxlabs/lyra/status";
 import { strings } from "@synnaxlabs/x";
 
+import type { Clipboard } from "@/platform/clipboard";
 import { Link } from "@/platform/link";
 import { useItems } from "@/platform/tree/context";
-import { type Resource } from "@/platform/tree/types";
+import type { Resource } from "@/platform/tree/types";
 import { Session } from "@/session";
 
 const write = async (text: string, html: string): Promise<void> => {
@@ -34,8 +35,8 @@ const write = async (text: string, html: string): Promise<void> => {
 };
 
 export interface Copy {
-  /** Writes the names into the data of a native copy event. */
-  intoEvent: (resources: Resource[], data: DataTransfer) => void;
+  /** Returns the names as the content of a native copy event. */
+  content: (resources: Resource[]) => Clipboard.Content;
   /** Writes the names to the clipboard. */
   toClipboard: (resources: Resource[]) => void;
 }
@@ -72,13 +73,6 @@ export const useCopy = (): Copy => {
     return { text, html, name, what };
   };
 
-  const intoEvent = (resources: Resource[], data: DataTransfer) => {
-    const { text, html, name, what } = format(resources);
-    data.setData("text/plain", text);
-    data.setData("text/html", html);
-    addStatus({ variant: "success", name, message: `Copied ${what} to clipboard` });
-  };
-
   const toClipboard = (resources: Resource[]) => {
     const { text, html, name, what } = format(resources);
     handleError(
@@ -90,5 +84,5 @@ export const useCopy = (): Copy => {
     );
   };
 
-  return { intoEvent, toClipboard };
+  return { content: format, toClipboard };
 };

@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type patch } from "@synnaxlabs/x";
-import { type Draft } from "immer";
+import type { patch } from "@synnaxlabs/x";
+import type { Draft } from "immer";
 import { z } from "zod";
 
 import { actions } from "@/actions";
@@ -18,7 +18,7 @@ import {
   type HandlerResult,
   type Handlers,
 } from "@/certificate/actions.gen";
-import { type Certificate } from "@/certificate/types.gen";
+import type { Certificate } from "@/certificate/types.gen";
 
 // The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({ name: z.string() });
@@ -28,6 +28,14 @@ const applyPath = (state: Draft<Certificate>, action: patch.Action): HandlerResu
 
 const handlers: Handlers = {
   create: (state, { certificate }) => actions.replace(state, certificate),
+  // The Core echoes pem_changed in place of this.
+  replacePem: () => actions.NO_OP_RESULT,
+  pemChanged: (state, { pem, details }) => {
+    if (state.source !== "stored") return actions.NO_OP_RESULT;
+    state.pem = pem;
+    state.details = details;
+    return { inverse: [], targets: [String(state.key)] };
+  },
   ...actions.createPathHandlers(applyPath),
 };
 

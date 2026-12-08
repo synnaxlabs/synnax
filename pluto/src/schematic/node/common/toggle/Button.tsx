@@ -10,28 +10,23 @@
 import "@/schematic/node/common/primitive/primitive.css";
 
 import { useHold } from "@synnaxlabs/lyra/hooks";
-import { type CrudeTimeSpan } from "@synnaxlabs/x";
-import { type ComponentPropsWithRef, type ReactElement } from "react";
+import type { CrudeTimeSpan } from "@synnaxlabs/x";
+import type { ComponentPropsWithRef, ReactElement } from "react";
 
 import { CSS } from "@/css";
 import { Primitive } from "@/schematic/node/common/primitive";
-import { type OrientableProps } from "@/schematic/node/common/primitive/orientable";
 
 export interface ButtonBaseProps extends Omit<
   ComponentPropsWithRef<"button">,
   "value"
 > {
-  triggered?: boolean;
-  enabled?: boolean;
   onClickDelay?: CrudeTimeSpan;
 }
 
-export interface ButtonProps extends ButtonBaseProps, OrientableProps {}
+export interface ButtonProps extends ButtonBaseProps, Primitive.OrientableProps {}
 
 export const Button = ({
   className,
-  enabled = false,
-  triggered = false,
   orientation = "left",
   onClickDelay = 0,
   onClick,
@@ -60,8 +55,6 @@ export const Button = ({
         CSS.B("symbol-primitive-toggle"),
         delayed && CSS.BM("symbol-primitive-toggle", "delayed"),
         orientation != null && CSS.loc(orientation),
-        enabled && CSS.M("enabled"),
-        triggered && CSS.M("triggered"),
         hold.pressed && CSS.M("pressed"),
         className,
       )}

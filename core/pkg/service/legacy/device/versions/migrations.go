@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package versions holds the stored formats of a legacy device and the ordered
+// migrations that upgrade stored legacy devices to the latest format.
 package versions
 
 import (
@@ -35,6 +37,12 @@ func NewMigrations(cfg MigrationsConfig) []gorp.Migration {
 			v2.SplitGroupsMigration,
 			v2.MembersMigration,
 			v2.ParentMigration,
+			v2.MakeModelMigration,
+			v2.KafkaSecureMigration,
+			v2.HTTPBlankHeaderMigration,
+			v2.NewUnknownStatusMigration(cfg.Status),
+			v2.NIHardwareMigration,
+			v2.HTTPEmptyPointerMigration,
 		},
 	)
 }

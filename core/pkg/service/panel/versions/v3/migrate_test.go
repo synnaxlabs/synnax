@@ -46,6 +46,7 @@ var _ = Describe("ArcExplorerTabsMigration", func() {
 	var db *gorp.DB
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
 		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v3.Key, v3.Panel]{DB: db}))
 	})
 
@@ -86,10 +87,14 @@ var _ = Describe("ArcExplorerTabsMigration", func() {
 		}
 		got := migrate(ctx, p)
 		Expect(got[0].Name).To(Equal("Ops"))
-		root := got[0].Root.Variant.(v3.SplitNode)
+		root, ok := got[0].Root.Variant.(v3.SplitNode)
+		Expect(ok).To(BeTrue())
 		Expect(root.First).To(Equal(leaf(rangeExplorer, log)))
-		last := root.Last.Variant.(v3.SplitNode)
-		Expect(last.First.Variant.(v3.LeafNode).Tabs).To(BeEmpty())
+		last, ok := root.Last.Variant.(v3.SplitNode)
+		Expect(ok).To(BeTrue())
+		first, ok := last.First.Variant.(v3.LeafNode)
+		Expect(ok).To(BeTrue())
+		Expect(first.Tabs).To(BeEmpty())
 		Expect(last.Last).To(Equal(leaf(docs)))
 	})
 
@@ -124,6 +129,36 @@ var _ = Describe("StripArcExplorerTabs", func() {
 		n := split(leaf(viewTab("docs")), leaf(viewTab("selector")))
 		want := n
 		Expect(v3.StripArcExplorerTabs(&n)).To(BeFalse())
+		Expect(n).To(Equal(want))
+	})
+})
+
+var _ = Describe("StripTabs", func() {
+	isDocs := func(t v3.Tab) bool {
+		view, ok := t.Variant.(v3.ViewTab)
+		return ok && view.Type == "docs"
+	}
+
+	It("Should remove each tab that drop matches at every depth", func() {
+		selector := viewTab("selector")
+		n := split(
+			leaf(viewTab("docs"), selector),
+			split(leaf(viewTab("docs")), leaf()),
+		)
+		Expect(v3.StripTabs(&n, isDocs)).To(BeTrue())
+		emptied := v3.Node{Variant: v3.LeafNode{Tabs: []v3.Tab{}}}
+		Expect(n).To(Equal(split(leaf(selector), split(emptied, leaf()))))
+	})
+
+	It("Should report no change for a node with no variant", func() {
+		var n v3.Node
+		Expect(v3.StripTabs(&n, isDocs)).To(BeFalse())
+	})
+
+	It("Should report no change when drop matches no tab", func() {
+		n := split(leaf(viewTab("selector")), leaf())
+		want := n
+		Expect(v3.StripTabs(&n, isDocs)).To(BeFalse())
 		Expect(n).To(Equal(want))
 	})
 })

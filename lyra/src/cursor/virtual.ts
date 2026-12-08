@@ -10,77 +10,116 @@
 import { box, xy } from "@synnaxlabs/x";
 import { type RefObject, useEffect } from "react";
 
-import { type UseDragProps } from "@/cursor/drag";
-import { useStateRef, useSyncedRef } from "@/hooks/ref";
-import { Triggers } from "@/triggers";
+import type { UseDragProps } from "@/cursor/drag";
+import { useDragListener } from "@/cursor/DragScope";
+import { useStateRef, useSyncedRef } from "@/hooks";
 
 export interface UseVirtualDragProps extends UseDragProps {
   ref: RefObject<HTMLElement | null>;
+  /**
+   * The mouse buttons that start a gesture, by `PointerEvent.button`. Defaults to the
+   * left button.
+   */
+  buttons?: number[];
+  /**
+   * Whether only a press on the element itself starts a gesture. A press on a child,
+   * such as a button drawn over the element, then stays with the child and keeps its
+   * click.
+   */
+  targetMustBeElement?: boolean;
 }
 
 interface RefState {
   start: xy.XY;
-  mouseKey: Triggers.Key;
+  // A cancel event carries no coordinates, so the gesture ends at the last move.
+  last: xy.XY;
   // pointerId identifies the pointer that owns the active gesture, or null when idle.
-  // Moves and the terminating up from any other pointer are ignored.
+  // Moves and the terminating up or cancel from any other pointer are ignored.
   pointerId: number | null;
 }
 
+const LEFT = [0];
+
 const INITIAL_STATE: RefState = {
   start: xy.ZERO,
-  mouseKey: "MouseLeft",
+  last: xy.ZERO,
   pointerId: null,
 };
 
 /**
  * A variant of {@link useDrag} that attaches its own `pointerdown` listener to a ref'd
  * element, for cases where the gesture initiator cannot receive an `onPointerDown` prop
- * directly. Activates immediately on press (no movement threshold).
+ * directly. Activates immediately on press (no movement threshold). Tells the nearest
+ * {@link DragScope} when each press starts and ends.
  */
 export const useVirtualDrag = ({
   ref,
   onMove,
   onStart,
   onEnd,
+  buttons = LEFT,
+  targetMustBeElement = false,
 }: UseVirtualDragProps): void => {
   const [stateRef, setRef] = useStateRef<RefState>(INITIAL_STATE);
+  const listener = useDragListener();
   // A new callback must not drop the pointerup listener of an active gesture.
-  const callbacksRef = useSyncedRef({ onMove, onStart, onEnd });
+  const callbacksRef = useSyncedRef({
+    onMove,
+    onStart,
+    onEnd,
+    buttons,
+    targetMustBeElement,
+    listener,
+  });
   useEffect(() => {
     if (ref.current == null) return;
     const { current: el } = ref;
+    // The scope that heard the active gesture start also hears it end.
+    let heard: typeof listener = null;
 
     const handleMove = (e: PointerEvent): void => {
-      const { mouseKey, start, pointerId } = stateRef.current;
+      const { start, pointerId } = stateRef.current;
       if (e.pointerId !== pointerId) return;
-      callbacksRef.current.onMove?.(box.construct(start, xy.construct(e)), mouseKey, e);
+      const last = xy.construct(e);
+      setRef((prev) => ({ ...prev, last }));
+      callbacksRef.current.onMove?.(box.construct(start, last), e);
     };
 
     const handleDown = (e: PointerEvent): void => {
-      if (e.button !== 0 || e.isPrimary === false) return;
+      const { buttons, targetMustBeElement } = callbacksRef.current;
+      if (!buttons.includes(e.button) || e.isPrimary === false) return;
+      if (targetMustBeElement && e.target !== el) return;
       el.setPointerCapture(e.pointerId);
       el.onpointermove = handleMove;
       const start = xy.construct(e);
-      const mouseKey = Triggers.mouseKey(e.button);
-      setRef({ start, mouseKey, pointerId: e.pointerId });
-      callbacksRef.current.onStart?.(start, mouseKey, el);
-      el.addEventListener("pointerup", handleUp);
+      setRef({ start, last: start, pointerId: e.pointerId });
+      heard = callbacksRef.current.listener;
+      heard?.onStart();
+      callbacksRef.current.onStart?.(start, el, e);
+      el.addEventListener("pointerup", handleEnd);
+      el.addEventListener("pointercancel", handleEnd);
     };
     el.addEventListener("pointerdown", handleDown);
 
-    const handleUp = (e: PointerEvent): void => {
+    const handleEnd = (e: PointerEvent): void => {
       if (e.pointerId !== stateRef.current.pointerId) return;
-      el.removeEventListener("pointerup", handleUp);
+      el.removeEventListener("pointerup", handleEnd);
+      el.removeEventListener("pointercancel", handleEnd);
       el.onpointermove = null;
       el.releasePointerCapture(e.pointerId);
-      const { start, mouseKey } = stateRef.current;
+      const { start, last } = stateRef.current;
       setRef((prev) => ({ ...prev, pointerId: null }));
-      callbacksRef.current.onEnd?.(box.construct(start, xy.construct(e)), mouseKey, e);
+      const end = e.type === "pointercancel" ? last : xy.construct(e);
+      callbacksRef.current.onEnd?.(box.construct(start, end), e);
+      heard?.onEnd();
+      heard = null;
     };
 
     return () => {
+      heard?.onEnd();
       el.removeEventListener("pointerdown", handleDown);
-      el.removeEventListener("pointerup", handleUp);
+      el.removeEventListener("pointerup", handleEnd);
+      el.removeEventListener("pointercancel", handleEnd);
     };
   }, [ref]);
 };

@@ -22,9 +22,9 @@ cc_library(
     ],
     visibility = ["//visibility:public"],
     deps = [
+        "//client/cpp/color",
         "//client/cpp/errors",
         "//client/cpp/label",
-        "//client/cpp/ranger/kv",
         "//client/cpp/resource",
         "//core/pkg/api/ranger:range_grpc",
         "//core/pkg/service/ranger:range_grpc",
@@ -52,6 +52,7 @@ cc_test(
     deps = [
         "//client/cpp:synnax",
         "//client/cpp/testutil",
+        "//freighter/cpp/testutil",
         "//x/cpp/errors",
         "//x/cpp/pb",
         "//x/cpp/testutil",

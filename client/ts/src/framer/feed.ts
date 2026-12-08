@@ -7,29 +7,27 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { scheduler, type Size, type TimeRange, TimeStamp } from "@synnaxlabs/x";
+import {
+  disposable,
+  scheduler,
+  type Size,
+  type TimeRange,
+  TimeStamp,
+  unique,
+} from "@synnaxlabs/x";
 
-import { type channel } from "@/channel";
+import type { channel } from "@/channel";
 import { isConnectionError, UnexpectedError } from "@/errors";
-import { Joins } from "@/framer/cache/join";
-import { Joiner } from "@/framer/cache/joiner";
-import {
-  DEFAULT_BATCH_DEBOUNCE,
-  Reader,
-  type ReaderProps,
-} from "@/framer/cache/reader";
-import { Store, type StoreProps } from "@/framer/cache/store";
-import {
-  type Demand,
-  MultiplexedStreamer,
-  type MultiplexedStreamerProps,
-} from "@/framer/cache/streamer";
+import { join } from "@/framer/cache/join";
+import { reader } from "@/framer/cache/reader";
+import { store } from "@/framer/cache/store";
+import { streamer as cacheStreamer } from "@/framer/cache/streamer";
 import { Handle } from "@/framer/cache/subscription";
-import { TileReader } from "@/framer/cache/tile";
-import { type Frame } from "@/framer/frame";
+import { tile } from "@/framer/cache/tile";
+import type { Frame } from "@/framer/frame";
 import { HardenedStreamer } from "@/framer/hardened";
-import { type StreamOpener } from "@/framer/streamer";
-import { type SubscribeRequest, type Subscription } from "@/framer/subscription";
+import type { StreamOpener } from "@/framer/streamer";
+import type { SubscribeRequest, Subscription } from "@/framer/subscription";
 import { historyChangeZ } from "@/framer/types.gen";
 
 /** Reads the newest count stored samples of each channel in the time range. */
@@ -51,9 +49,12 @@ type LatestEntry = scheduler.BatcherEntry<LatestQuery, Frame>;
 /** Props for {@link Feed}, including the transport it reads and streams through. */
 export interface FeedProps
   extends
-    Pick<StoreProps, "instrumentation">,
-    Omit<ReaderProps, "store">,
-    Omit<MultiplexedStreamerProps, "store" | "joins" | "onWait" | "openStreamer"> {
+    Pick<store.Props, "instrumentation">,
+    Omit<reader.Props, "store">,
+    Omit<
+      cacheStreamer.MultiplexedProps,
+      "store" | "joins" | "onWait" | "openStreamer"
+    > {
   openStreamer: StreamOpener;
   readLatest: RemoteLatestReader;
   /** Reads the first stored sample of each channel. */
@@ -92,19 +93,24 @@ export interface FeedOptions extends Omit<
  * byte budget.
  */
 export class Feed {
-  private readonly reader: Reader;
-  private readonly streamer: MultiplexedStreamer;
-  private readonly tiles: TileReader;
-  private readonly store: Store;
-  private readonly joins: Joins;
-  private readonly joiner: Joiner;
+  declare [Symbol.asyncDispose]: () => Promise<void>;
+  static {
+    disposable.implementAsync(this);
+  }
+
+  private readonly reader: reader.Reader;
+  private readonly streamer: cacheStreamer.Multiplexed;
+  private readonly tiles: tile.Reader;
+  private readonly store: store.Store;
+  private readonly joins: join.Joins;
+  private readonly joiner: join.Joiner;
   private readonly latest: scheduler.Batcher<LatestQuery, Frame>;
   private readonly props: FeedProps;
   private readonly handles = new Set<Handle>();
   // listening is true once a subscription asked for the history changes, and signals
   // carries them once their channel is found.
   private listening = false;
-  private signals: Demand | null = null;
+  private signals: cacheStreamer.Demand | null = null;
   private closed = false;
 
   constructor(props: FeedProps) {
@@ -123,14 +129,14 @@ export class Feed {
       node,
     } = props;
     this.props = props;
-    this.store = new Store({
+    this.store = new store.Store({
       budget,
       instrumentation: instrumentation?.child("store"),
       now,
       node,
     });
-    this.joins = new Joins(this.store);
-    this.reader = new Reader({
+    this.joins = new join.Joins(this.store);
+    this.reader = new reader.Reader({
       readRemote,
       retrieveChannels,
       store: this.store,
@@ -138,24 +144,28 @@ export class Feed {
       fetchTimeout,
       now,
     });
-    this.tiles = new TileReader({
+    this.tiles = new tile.Reader({
       readRemote,
       store: this.store,
       batchDebounce,
       fetchTimeout,
       now,
     });
-    this.streamer = new MultiplexedStreamer({
+    this.streamer = new cacheStreamer.Multiplexed({
       store: this.store,
       joins: this.joins,
       onWait: (indexes) => this.joiner.wake(indexes),
-      openStreamer: async (config, { onReopen, onDrop, signal }) => {
-        const streamer = new HardenedStreamer(openStreamer, config, {
-          breaker,
-          onReopen,
-          onDrop,
-          onRetry,
-        });
+      openStreamer: async (config, { onReopen, onDrop, onMissed, signal }) => {
+        const streamer = new HardenedStreamer(
+          openStreamer,
+          { ...config, onMissed },
+          {
+            breaker,
+            onReopen,
+            onDrop,
+            onRetry,
+          },
+        );
         signal.addEventListener("abort", () => streamer.close());
         await streamer.start();
         return streamer;
@@ -164,7 +174,7 @@ export class Feed {
       breaker,
       instrumentation: instrumentation?.child("streamer"),
     });
-    this.joiner = new Joiner({
+    this.joiner = new join.Joiner({
       joins: this.joins,
       reader: this.reader,
       streamer: this.streamer,
@@ -172,7 +182,7 @@ export class Feed {
       breaker,
     });
     this.latest = new scheduler.Batcher({
-      interval: batchDebounce ?? DEFAULT_BATCH_DEBOUNCE,
+      interval: batchDebounce ?? reader.DEFAULT_BATCH_DEBOUNCE,
       exec: async (entries) => {
         // Requests of one count and range share one read.
         const groups = Map.groupBy(
@@ -190,7 +200,7 @@ export class Feed {
   private async fetchLatest(entries: LatestEntry[]): Promise<void> {
     const { count, tr } = entries[0].req;
     try {
-      const keys = [...new Set(entries.flatMap(({ req }) => req.keys))];
+      const keys = unique.unique(entries.flatMap(({ req }) => req.keys));
       const frame = await this.props.readLatest(keys, count, tr);
       entries.forEach(({ resolve }) => resolve(frame));
     } catch (e) {
@@ -264,8 +274,6 @@ export class Feed {
     this.listening = true;
     try {
       const [payload] = await retrieveChannels([HISTORY_CHANGE_CHANNEL]);
-      if (payload == null)
-        throw new UnexpectedError(`${HISTORY_CHANGE_CHANNEL} not found`);
       if (this.closed) return;
       this.store.setSignalKey(payload.key);
       this.signals = this.streamer.demand([payload.key], (frame) => {
@@ -286,9 +294,10 @@ export class Feed {
 
   /**
    * Closes the feed and every open subscription, releasing the stream and all cached
-   * buffers.
+   * buffers. Closing a closed feed does nothing.
    */
   async close(): Promise<void> {
+    if (this.closed) return;
     this.closed = true;
     this.handles.forEach((h) => h.close());
     this.latest.close(new UnexpectedError("telemetry feed is closed"));

@@ -7,6 +7,14 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from synnax.util.request import DeleteRequest, DispatchRequest
 from synnax.util.retrieve import request_where, returns_one, sole, sole_or_none
 
-__all__ = ["request_where", "returns_one", "sole", "sole_or_none"]
+__all__ = [
+    "DeleteRequest",
+    "DispatchRequest",
+    "request_where",
+    "returns_one",
+    "sole",
+    "sole_or_none",
+]

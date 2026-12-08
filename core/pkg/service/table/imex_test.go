@@ -16,13 +16,15 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/table/versions"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	xcolor "github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -50,7 +52,8 @@ var _ = Describe("ImEx", func() {
 			Expect(env.Type).To(Equal("table"))
 			Expect(env.Name).To(Equal("exported"))
 
-			decoded := MustSucceed(WireRoundTrip(env).Decode[table.Table](ctx))
+			wire := WireRoundTrip(env)
+			decoded := MustSucceed(wire.Decode[table.Table]())
 			Expect(decoded.Name).To(Equal("exported"))
 		})
 
@@ -98,12 +101,10 @@ var _ = Describe("ImEx", func() {
 				imex.ImportOptions{Parent: proj.ResourceID()},
 			)
 			Expect(res.Name).To(Equal("Server Typed"))
-			Expect(res.Rows).To(Equal([]table.Row{
-				{Key: "row-0", Size: 30, Cells: []string{"c1"}},
-			}))
+			Expect(res.Rows).To(HaveLen(1))
+			Expect(keysOf(res.Rows[0])).To(Equal([]string{"c1"}))
 			Expect(res.Columns).To(Equal([]table.Column{{Key: "col-0", Size: 100}}))
-			Expect(res.Cells).To(HaveKey("c1"))
-			Expect(asText(res.Cells["c1"]).Value).To(Equal("hi"))
+			Expect(asText(configOf(res, "c1")).Value).To(Equal("hi"))
 		})
 
 		It(
@@ -116,7 +117,7 @@ var _ = Describe("ImEx", func() {
 				)
 				Expect(res.Name).To(Equal("Console Typed"))
 				Expect(res.Rows).To(HaveLen(1))
-				Expect(asText(res.Cells["c1"]).Weight).To(Equal(700.0))
+				Expect(asText(configOf(res, "c1")).Weight).To(Equal(700.0))
 			},
 		)
 
@@ -127,39 +128,27 @@ var _ = Describe("ImEx", func() {
 					ctx,
 					"versions/testdata/import_v0_state.json",
 					imex.ImportOptions{
-						FileName: "Legacy Table.json",
+						Filename: "Legacy Table.json",
 						Parent:   proj.ResourceID(),
 					},
 				)
 				Expect(res.Name).To(Equal("Legacy Table"))
-				Expect(res.Rows).To(Equal([]table.Row{
-					{Key: "row-0", Size: 30, Cells: []string{"c1", "c2"}},
-				}))
+				Expect(res.Rows).To(HaveLen(1))
+				Expect(keysOf(res.Rows[0])).To(Equal([]string{"c1", "c2"}))
 				Expect(res.Columns).To(Equal([]table.Column{
 					{Key: "col-0", Size: 100},
 					{Key: "col-1", Size: 120},
 				}))
-				Expect(res.Cells).To(HaveLen(2))
-				Expect(res.Cells["c2"].Variant).
+				Expect(configOf(res, "c2").Variant).
 					To(BeAssignableToTypeOf(table.ValueCellConfig{}))
-				Expect(asText(res.Cells["c1"]).Weight).To(Equal(700.0))
+				Expect(asText(configOf(res, "c1")).Weight).To(Equal(700.0))
 			},
 		)
 
 		It(
 			"Should refuse a group that is not in the parent project",
 			func(ctx SpecContext) {
-				other := project.Project{Name: "other"}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return projectSvc.NewWriter(tx).Create(ctx, &other)
-				})).To(Succeed())
-				g := group.Group{
-					Name:   "in other",
-					Parent: new(project.ResourceID(other.Key)),
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return groupSvc.NewWriter(tx).Create(ctx, &g)
-				})).To(Succeed())
+				g := svctestutil.CreateGroupInNewProject(ctx, db, projectSvc, groupSvc)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					_, err := imexSvc.Import(
 						ctx,
@@ -236,7 +225,7 @@ var _ = Describe("ImEx", func() {
 				original := table.Table{
 					Project: &proj.Key,
 					Name:    "round-trip",
-					Rows:    []table.Row{{Key: "r0", Size: 42, Cells: []string{"c1"}}},
+					Rows:    []table.Row{row("r0", 42, textCfg("hi"), "c1")},
 					Columns: []table.Column{{Key: "c0", Size: 77}},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -260,6 +249,57 @@ var _ = Describe("ImEx", func() {
 				Expect(res.Rows).To(Equal(original.Rows))
 				Expect(res.Columns).To(Equal(original.Columns))
 			},
+		)
+
+		DescribeTable(
+			"Should keep a cell's named color only when the Core holds it",
+			func(ctx SpecContext, held bool) {
+				named := color.Named{
+					Name:  "Custom",
+					Light: MustSucceed(xcolor.Parse("#123456")),
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return colorSvc.NewWriter(tx).Create(ctx, &named)
+				})).To(Succeed())
+				ref := &color.Ref{Variant: color.NamedRef{Key: named.Key}}
+				cfg := defaults.Fill(table.CellConfig{
+					Variant: table.TextCellConfig{FillColor: ref},
+				})
+				original := table.Table{
+					Project: &proj.Key,
+					Name:    "colored",
+					Rows:    []table.Row{row("r0", 30, cfg, "c1")},
+					Columns: []table.Column{{Key: "c0", Size: 80}},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &original)
+				})).To(Succeed())
+				env := MustSucceed(svc.Export(ctx, db, table.ResourceID(original.Key)))
+				if !held {
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return colorSvc.NewWriter(tx).Delete(ctx, named.Key)
+					})).To(Succeed())
+				}
+				var id resource.ID
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+					id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
+						imex.ImportOptions{Parent: proj.ResourceID()})
+					return err
+				})).To(Succeed())
+				var res table.Table
+				Expect(svc.NewRetrieve().
+					Where(table.MatchKeys(MustSucceed(uuid.Parse(id.Key)))).
+					Entry(&res).
+					Exec(ctx, db)).To(Succeed())
+				fill := asText(configOf(res, "c1")).FillColor
+				if held {
+					Expect(fill).To(Equal(ref))
+				} else {
+					Expect(fill).To(BeNil())
+				}
+			},
+			Entry("held", true),
+			Entry("missing", false),
 		)
 	})
 })

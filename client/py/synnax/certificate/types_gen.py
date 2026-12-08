@@ -11,14 +11,15 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import secret
+from synnax import rack as rack_, resource, secret
 from synnax.resource import ID
 from x import filter, telem
+from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
@@ -42,8 +43,8 @@ class Details(BaseModel):
 
     subject: str
     issuer: str
-    not_before: telem.TimeStamp = Field(ge=-9223372036854775808, le=9223372036854775807)
-    not_after: telem.TimeStamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    not_before: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    not_after: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
     sha1: str
     sha256: str
 
@@ -52,7 +53,7 @@ class Order(BaseModel):
     """Is a sort of certificates.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -66,10 +67,13 @@ class Base(BaseModel):
     Attributes:
         key: Is the unique identifier for this certificate.
         name: Is a human-readable name for the certificate.
+        uses: Are the resources that use the certificate and that the caller can read,
+            filled only when a retrieve request asks for them.
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str
+    name: str = Field(min_length=1)
+    uses: list[resource.ID] | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -85,6 +89,9 @@ class Where(BaseModel):
         not_: Matches when the child does not match.
         key: Selects by key.
         name: Selects by name.
+        source: Selects by source.
+        racks: Matches the file certificates on any of the given racks.
+        keyed: Matches the certificates with a private key, or without one when false.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -94,6 +101,14 @@ class Where(BaseModel):
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
     name: filter.String | None = None
+    source: filter.Set[secret.Source] | None = None
+    racks: list[Annotated[rack_.Key, Field(ge=0, le=4294967295)]] | None = None
+    keyed: bool | None = None
+
+    @field_validator("racks", mode="before")
+    @classmethod
+    def _read_lists(cls, value: Any) -> Any:
+        return shorthand.read_list(value)
 
 
 # WhereInput is a Where written as a partial record.
@@ -106,6 +121,9 @@ WhereInput = TypedDict(
         "not": "WhereInput",
         "key": filter.SetInput[Key],
         "name": filter.StringInput,
+        "source": filter.SetInput[secret.Source],
+        "racks": rack_.Key | list[rack_.Key],
+        "keyed": bool,
     },
     total=False,
 )
@@ -138,9 +156,10 @@ class FileCertificate(Base):
     """Is a certificate in files on the computer that uses it."""
 
     source: Literal["file"] = "file"
-    certificate_path: str
     private_key_file: str | None = None
     details: Details | None = None
+    rack: rack_.Key = Field(gt=0, le=4294967295)
+    path: str
 
 
 # Is a public certificate that a device uses to secure a connection, with the
@@ -158,9 +177,10 @@ class RetrieveRequest(BaseModel):
         where: Selects the certificates to retrieve. An absent where selects all of
             them.
         search_term: Keeps the certificates that match the term, closest match first.
-        order: Sorts the certificates. An absent order sorts them by key.
+        order: Sorts the certificates. An absent order returns them in no set order.
         after: Starts the certificates strictly past this position in their order.
         limit: Is the most certificates to return.
+        include_uses: Includes the uses of each record.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -170,6 +190,7 @@ class RetrieveRequest(BaseModel):
     order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
+    include_uses: bool = False
 
 
 class RetrieveResponse(BaseModel):
@@ -177,9 +198,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         certificates: Are the certificates the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     certificates: list[Certificate] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

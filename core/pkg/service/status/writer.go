@@ -13,13 +13,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"slices"
 	"uuid"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -47,8 +44,8 @@ func (d *storedDetails) DecodeMsgpack(dec *msgpack.Decoder) (err error) {
 	return err
 }
 
-// Writer is used to create and update statuses within the DB. Each create or update
-// attaches a set action that holds the stored status.
+// Writer is used to create and update statuses within the DB. Each write other than
+// Apply attaches a create action that holds the stored status.
 type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, Status[any]]
@@ -56,11 +53,17 @@ type Writer struct {
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
+// WithDispatchKey returns a copy of the Writer that stamps dispatchKey onto the actions
+// it attaches.
+func (w Writer) WithDispatchKey(dispatchKey string) Writer {
+	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
 // Set creates or updates a status. A status with an owner goes to the status its owner
 // holds, whatever key it carries. Otherwise, Set uses the status's key, or a new UUID
 // when the key is empty. A create stores the labels and owner s carries. An update
-// keeps the stored owner and labels. Labels change only through AddLabels,
-// ReplaceLabels, and RemoveLabels. On return, s holds what was stored.
+// keeps the stored owner and labels. On return, s holds what was stored.
 func (w Writer) Set[D any](ctx context.Context, s *Status[D]) error {
 	if err := w.validate(*s); err != nil {
 		return err
@@ -85,8 +88,7 @@ func (w Writer) SetMany[D any](ctx context.Context, statuses *[]Status[D]) error
 }
 
 // RenameOwned renames the status that owner holds, keeping every other field. It
-// returns query.ErrNotFound if owner holds no status and a validation error if name is
-// empty.
+// returns query.ErrNotFound if owner holds no status. An empty name is valid.
 func (w Writer) RenameOwned(ctx context.Context, owner resource.ID, name string) error {
 	key, err := w.ownedKey(ctx, owner)
 	if err != nil {
@@ -147,39 +149,9 @@ func (w Writer) Resolve[D any](ctx context.Context, s *Status[D]) error {
 }
 
 // Rename renames the status with the given key, keeping every other field. It returns
-// query.ErrNotFound if no status with the key exists and a validation error if name is
-// empty.
+// query.ErrNotFound if no status with the key exists. An empty name is valid.
 func (w Writer) Rename(ctx context.Context, key Key, name string) error {
-	v := validate.New("status.status")
-	v.NotEmptyString("name", name)
-	if err := v.Error(); err != nil {
-		return err
-	}
 	return w.update(ctx, key, func(s *Status[storedDetails]) { s.Name = name })
-}
-
-// AddLabels adds labels to the status with the given key. It returns
-// query.ErrNotFound if no status has the key.
-func (w Writer) AddLabels(ctx context.Context, key Key, labels []label.Key) error {
-	return w.update(ctx, key, func(s *Status[storedDetails]) {
-		s.Labels = lo.Union(s.Labels, labels)
-	})
-}
-
-// ReplaceLabels makes labels the only labels of the status with the given key. It
-// returns query.ErrNotFound if no status has the key.
-func (w Writer) ReplaceLabels(ctx context.Context, key Key, labels []label.Key) error {
-	return w.update(ctx, key, func(s *Status[storedDetails]) {
-		s.Labels = slices.Clone(labels)
-	})
-}
-
-// RemoveLabels removes labels from the status with the given key. It returns
-// query.ErrNotFound if no status has the key.
-func (w Writer) RemoveLabels(ctx context.Context, key Key, labels []label.Key) error {
-	return w.update(ctx, key, func(s *Status[storedDetails]) {
-		s.Labels = lo.Without(s.Labels, labels...)
-	})
 }
 
 // update rewrites the status with the given key. Its details round-trip unchanged in
@@ -197,12 +169,34 @@ func (w Writer) update(
 	return w.write(ctx, s.ToAny())
 }
 
-// write stores s and attaches a set action that holds it.
+// write stores s and attaches a create action that holds it.
 func (w Writer) write(ctx context.Context, s Status[any]) error {
 	if err := w.table.NewCreate().Entry(&s).Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	w.dispatcher.Attach(w.tx, s.Key, NewSetAction(SetPayload{Status: s}))
+	w.dispatcher.Attach(w.tx, s.Key, NewCreateAction(CreatePayload{Status: s}))
+	return nil
+}
+
+// Apply applies the actions in order to the status with the given key, stores the
+// result, and attaches the actions. It returns an error wrapping validate.ErrValidation
+// for an invalid action or result, and query.ErrNotFound when no status has the key.
+func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
+	stored, err := w.retrieveRaw(ctx, key)
+	if err != nil {
+		return err
+	}
+	next, err := Reduce(stored.ToAny(), acts...)
+	if err != nil {
+		return err
+	}
+	if err = w.validate(next); err != nil {
+		return err
+	}
+	if err = w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, acts...)
 	return nil
 }
 

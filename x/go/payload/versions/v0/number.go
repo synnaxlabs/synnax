@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the frozen version 0 format of the payload types. Version 1 reuses
+// its unchanged types, and the frozen ICD, HTTP, Kafka, and MQTT formats in the Core
+// embed it, so their migrations read stored records.
 package v0
 
 import (

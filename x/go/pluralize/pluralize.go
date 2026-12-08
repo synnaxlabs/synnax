@@ -7,9 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package pluralize gives the English plural form of a word, with irregular and
+// uncountable words, and keeps the case of the word.
 package pluralize
 
 import (
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/synnaxlabs/x/set"
@@ -34,14 +38,7 @@ var irregulars = map[string]string{
 }
 
 // irregularPlurals is the reverse set for already-plural detection.
-var irregularPlurals set.Set[string]
-
-func init() {
-	irregularPlurals = make(set.Set[string], len(irregulars))
-	for _, v := range irregulars {
-		irregularPlurals.Add(v)
-	}
-}
+var irregularPlurals = set.New(slices.Collect(maps.Values(irregulars))...)
 
 var uncountable = set.New(
 	"sheep",
@@ -57,6 +54,7 @@ var uncountable = set.New(
 	"deer",
 	"moose",
 	"aircraft",
+	"chassis",
 )
 
 // oEsWords are words ending in consonant+o that take -es.
@@ -183,15 +181,11 @@ func isAlreadyPlural(lower string) bool {
 		// If the stem doesn't end in a sibilant, this looks like a regular plural.
 		if stemEnd != 's' && stemEnd != 'x' && stemEnd != 'z' &&
 			!strings.HasSuffix(stem, "ch") && !strings.HasSuffix(stem, "sh") {
-			// But singular words ending in 's' (like "status", "alias", "bus")
-			// also end in 's'. We need to distinguish. A good heuristic: if the
-			// last char before 's' is a vowel + consonant pattern that forms a
-			// common singular ending, it's likely singular. For our use case,
-			// we check if removing the 's' leaves a word ending in a common
-			// singular suffix like "us", "is", "as".
+			// Singular words such as "status", "alias", and "bus" end in 's' too. A
+			// stem that ends in 'u', 'i', or 'a' leaves a singular suffix such as "us",
+			// "is", or "as".
 			if strings.HasSuffix(stem, "u") || strings.HasSuffix(stem, "i") ||
 				strings.HasSuffix(stem, "a") {
-				// e.g. "status" ends in "us", "alias" ends in "as" - these are singular
 				return false
 			}
 			return true
@@ -239,7 +233,7 @@ func isUpper(b byte) bool {
 }
 
 func isAllUpper(s string) bool {
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		if s[i] >= 'a' && s[i] <= 'z' {
 			return false
 		}

@@ -61,24 +61,10 @@ class ModbusInvalidConfig(SimulatorCase):
     def test_nonexistent_device(self) -> None:
         """Configure a read task with a device key that doesn't exist."""
         self.log("Testing: Nonexistent device key")
-        idx = create_index(self.client, "modbus_inv_dev_idx")
-        task = sy.modbus.ReadTask(
-            name="Modbus Invalid Device Test",
+        task = self._read_task(
+            "Modbus Invalid Device Test",
+            self._uint8_channel("modbus_inv_dev_idx", "modbus_inv_dev_ch"),
             device="nonexistent_device_key_12345",
-            sample_rate=50 * sy.Rate.HZ,
-            stream_rate=10 * sy.Rate.HZ,
-            channels=[
-                sy.modbus.InputRegisterReadChannel(
-                    channel=create_channel(
-                        self.client,
-                        name="modbus_inv_dev_ch",
-                        data_type=sy.DataType.UINT8,
-                        index=idx.key,
-                    ),
-                    address=0,
-                    data_type=sy.DataType.UINT8,
-                ),
-            ],
         )
         message = assert_configure_rejected(self.client, task, "nonexistent device")
         self.log(f"  Correctly rejected (nonexistent device): {message}")
@@ -86,24 +72,10 @@ class ModbusInvalidConfig(SimulatorCase):
     def test_zero_stream_rate(self) -> None:
         """Save a read task with a stream rate of zero. The Core refuses it."""
         self.log("Testing: Zero stream rate")
-        idx = create_index(self.client, "modbus_inv_rate0_idx")
-        task = sy.modbus.ReadTask(
-            name="Modbus Zero Stream Rate Test",
-            device=self.device.key,
-            sample_rate=50 * sy.Rate.HZ,
+        task = self._read_task(
+            "Modbus Zero Stream Rate Test",
+            self._uint8_channel("modbus_inv_rate0_idx", "modbus_inv_rate0_ch"),
             stream_rate=0,
-            channels=[
-                sy.modbus.InputRegisterReadChannel(
-                    channel=create_channel(
-                        self.client,
-                        name="modbus_inv_rate0_ch",
-                        data_type=sy.DataType.UINT8,
-                        index=idx.key,
-                    ),
-                    address=0,
-                    data_type=sy.DataType.UINT8,
-                ),
-            ],
         )
         message = assert_create_refused(self.client, task, "zero stream rate")
         assert "stream_rate: must be greater than 0" in message, (
@@ -117,24 +89,11 @@ class ModbusInvalidConfig(SimulatorCase):
         The driver validates the rate relation when the task deploys.
         """
         self.log("Testing: Invalid rates (sample_rate < stream_rate)")
-        idx = create_index(self.client, "modbus_inv_rate_idx")
-        task = sy.modbus.ReadTask(
-            name="Modbus Invalid Rate Test",
-            device=self.device.key,
+        task = self._read_task(
+            "Modbus Invalid Rate Test",
+            self._uint8_channel("modbus_inv_rate_idx", "modbus_inv_rate_ch"),
             sample_rate=10 * sy.Rate.HZ,
             stream_rate=100 * sy.Rate.HZ,
-            channels=[
-                sy.modbus.InputRegisterReadChannel(
-                    channel=create_channel(
-                        self.client,
-                        name="modbus_inv_rate_ch",
-                        data_type=sy.DataType.UINT8,
-                        index=idx.key,
-                    ),
-                    address=0,
-                    data_type=sy.DataType.UINT8,
-                ),
-            ],
         )
         self._assert_deploy_fails(task, "invalid rates")
 
@@ -142,19 +101,7 @@ class ModbusInvalidConfig(SimulatorCase):
         """Save a read task with a Synnax channel key that doesn't exist. The Core
         refuses it before it reaches the driver."""
         self.log("Testing: Nonexistent Synnax channel key")
-        task = sy.modbus.ReadTask(
-            name="Modbus Invalid Channel Key Test",
-            device=self.device.key,
-            sample_rate=50 * sy.Rate.HZ,
-            stream_rate=10 * sy.Rate.HZ,
-            channels=[
-                sy.modbus.InputRegisterReadChannel(
-                    channel=999999999,
-                    address=0,
-                    data_type=sy.DataType.UINT8,
-                ),
-            ],
-        )
+        task = self._read_task("Modbus Invalid Channel Key Test", 999999999)
         message = assert_create_refused(self.client, task, "nonexistent channel key")
         assert "channel 999999999 does not exist" in message, (
             f"Refusal should name the missing channel, got {message!r}"
@@ -164,24 +111,10 @@ class ModbusInvalidConfig(SimulatorCase):
     def test_invalid_address(self) -> None:
         """Start a read task with a register address the simulator doesn't serve."""
         self.log("Testing: Invalid register address (runtime)")
-        idx = create_index(self.client, "modbus_inv_addr_idx")
-        task = sy.modbus.ReadTask(
-            name="Modbus Invalid Address Test",
-            device=self.device.key,
-            sample_rate=50 * sy.Rate.HZ,
-            stream_rate=10 * sy.Rate.HZ,
-            channels=[
-                sy.modbus.InputRegisterReadChannel(
-                    channel=create_channel(
-                        self.client,
-                        name="modbus_inv_addr_ch",
-                        data_type=sy.DataType.UINT8,
-                        index=idx.key,
-                    ),
-                    address=65000,
-                    data_type=sy.DataType.UINT8,
-                ),
-            ],
+        task = self._read_task(
+            "Modbus Invalid Address Test",
+            self._uint8_channel("modbus_inv_addr_idx", "modbus_inv_addr_ch"),
+            address=65000,
         )
         message = assert_start_rejected(self.client, task, "invalid address")
         expected = (
@@ -236,31 +169,9 @@ class ModbusInvalidConfig(SimulatorCase):
     def test_duplicate_channel(self) -> None:
         """Configure and run two tasks that use the same channel."""
         self.log("Testing: Duplicate channel (two tasks on same channel)")
-        idx = create_index(self.client, "modbus_dup_ch_idx")
-        shared_ch_key = create_channel(
-            self.client,
-            name="modbus_dup_ch",
-            data_type=sy.DataType.UINT8,
-            index=idx.key,
-        )
-
-        def _make_task(name: str) -> sy.modbus.ReadTask:
-            return sy.modbus.ReadTask(
-                name=name,
-                device=self.device.key,
-                sample_rate=50 * sy.Rate.HZ,
-                stream_rate=10 * sy.Rate.HZ,
-                channels=[
-                    sy.modbus.InputRegisterReadChannel(
-                        channel=shared_ch_key,
-                        address=0,
-                        data_type=sy.DataType.UINT8,
-                    ),
-                ],
-            )
-
-        task_a = _make_task("Modbus Dup Channel Task A")
-        task_b = _make_task("Modbus Dup Channel Task B")
+        shared_ch_key = self._uint8_channel("modbus_dup_ch_idx", "modbus_dup_ch")
+        task_a = self._read_task("Modbus Dup Channel Task A", shared_ch_key)
+        task_b = self._read_task("Modbus Dup Channel Task B", shared_ch_key)
         self.client.tasks.configure(task_a)
         self.log("  Task A configured")
 
@@ -291,3 +202,34 @@ class ModbusInvalidConfig(SimulatorCase):
         """Save a task and assert the driver rejects it on start."""
         message = assert_start_rejected(self.client, task, label)
         self.log(f"  Correctly rejected ({label}): {message}")
+
+    def _uint8_channel(self, index_name: str, name: str) -> int:
+        """Create a uint8 channel on a new index and return its key."""
+        idx = create_index(self.client, index_name)
+        return create_channel(
+            self.client, name=name, data_type=sy.DataType.UINT8, index=idx.key
+        )
+
+    def _read_task(
+        self,
+        name: str,
+        channel: int,
+        *,
+        device: str | None = None,
+        address: int = 0,
+        sample_rate: sy.CrudeRate = 50 * sy.Rate.HZ,
+        stream_rate: sy.CrudeRate = 10 * sy.Rate.HZ,
+    ) -> sy.modbus.ReadTask:
+        """Return a read task that reads the uint8 input register at address into
+        channel, on the simulator's device unless device says otherwise."""
+        return sy.modbus.ReadTask(
+            name=name,
+            device=self.device.key if device is None else device,
+            sample_rate=sample_rate,
+            stream_rate=stream_rate,
+            channels=[
+                sy.modbus.InputRegisterReadChannel(
+                    channel=channel, address=address, data_type=sy.DataType.UINT8
+                ),
+            ],
+        )

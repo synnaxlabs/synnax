@@ -12,11 +12,13 @@ package deleter
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/storage/ts"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -24,14 +26,24 @@ import (
 
 // Service is the distribution layer interface for deleting time ranges of data from
 // channels.
-type Service struct{ cfg ServiceConfig }
+type Service struct {
+	// resolver looks up the records of the channels of a delete. Set once at startup
+	// via SetChannelResolver; a delete of a channel that is not free fails until it is
+	// set.
+	resolver atomic.Pointer[channel.Resolver]
+	cfg      ServiceConfig
+}
+
+// SetChannelResolver injects the resolver that tells which channels of a delete are
+// virtual. It must be called before deleting time ranges of channels that are not free.
+func (s *Service) SetChannelResolver(r channel.Resolver) { s.resolver.Store(&r) }
 
 // ServiceConfig is the configuration for the Service.
 type ServiceConfig struct {
 	// TS is the storage-layer time-series database to delete data from.
 	//
 	// [REQUIRED]
-	TS *ts.DB
+	TS *cesium.DB
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -59,8 +71,8 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 // DeleteTimeRange deletes a time range in the specified channels. It is idempotent: if
-// no data is found in the range, that channel is skipped. Free channels have no stored
-// data and are skipped.
+// no data is found in the range, that channel is skipped. Free and virtual channels
+// have no stored data and are skipped.
 //
 // It is NOT atomic: if any deletion fails after others have succeeded, the operation is
 // abandoned midway.
@@ -69,8 +81,31 @@ func (s *Service) DeleteTimeRange(
 	keys channel.Keys,
 	tr telem.TimeRange,
 ) error {
-	stored := channel.Keys(lo.Reject(keys, func(k channel.Key, _ int) bool {
-		return k.Free()
-	}))
-	return s.cfg.TS.DeleteTimeRange(ctx, stored.Storage(), tr)
+	stored, err := s.stored(ctx, keys)
+	if err != nil {
+		return err
+	}
+	return s.cfg.TS.DeleteTimeRange(ctx, stored.Uint32(), tr)
+}
+
+// stored returns the keys of keys that are neither free nor virtual.
+func (s *Service) stored(ctx context.Context, keys channel.Keys) (channel.Keys, error) {
+	notFree := lo.Reject(keys, func(k channel.Key, _ int) bool { return k.Free() })
+	if len(notFree) == 0 {
+		return nil, nil
+	}
+	rp := s.resolver.Load()
+	if rp == nil || *rp == nil {
+		return nil, errors.New(
+			"cannot delete a time range: no channel resolver configured",
+		)
+	}
+	records, err := (*rp).Resolve(ctx, notFree)
+	if err != nil {
+		return nil, err
+	}
+	return lo.Reject(
+		notFree,
+		func(k channel.Key, _ int) bool { return records[k].LeasedVirtual() },
+	), nil
 }

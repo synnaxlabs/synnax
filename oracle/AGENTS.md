@@ -1,4 +1,4 @@
-Go development rules for this module: @../docs/claude/toolchains/go.md
+Go development rules for this module: @../docs/agents/toolchains/go.md
 
 # Oracle
 
@@ -14,13 +14,14 @@ Claude runs `oracle sync` itself. Before every sync, install the latest CLI firs
 bash oracle/install.sh --cli-only --no-path && oracle sync
 ```
 
-`./oracle/install.sh` is the ONLY blessed way to install oracle — never `go install`,
+`./oracle/install.sh` is the ONLY blessed way to install Oracle — never `go install`,
 `go build`, or a hand-copied binary. It installs one global binary at
 `~/.local/bin/oracle`; always reinstall from the same worktree you sync in, every time,
 or generator logic and schemas disagree.
 
 - Never sync on `main` — sync writes generated files repo-wide. Sync only on the branch
   owning the schema changes.
+- CI pins buf 1.75.0 and `buf.gen.yaml` pins its plugins. Use the same buf locally.
 - `oracle check` verifies generated files match schemas — read-only, safe anywhere.
 - Confirm with the user before `oracle migrate` (version-affecting: scaffolds the next
   version file).
@@ -33,29 +34,35 @@ or generator logic and schemas disagree.
   (`Key = v0.Key`, pointing at the defining version) for the rest. Absence means the
   type was removed at N. The versions directory is the sole version authority: there is
   no `@go version` tag; the current version is the highest vN file, and membership in it
-  marks a type persisted. Version-owned content: fields, optionality, docs, `@key`, and
-  the `@go` persistence set (`marshal` incl. field-level `omit`, `wire`, `json`, `hand`,
-  `migrate`, `imex`). Codecs are explicit: a struct or union gets one iff its
-  declaration carries `@go marshal`; references never pull a codec in.
-  `@go marshal hand` marks hand-written codec methods: nothing generates, references
-  stay valid. Generation fails when a codec's persisted graph reaches a struct or union
-  carrying neither form.
+  marks a type persisted. Version-owned content: fields, optionality, docs, `@key`,
+  `@resource type` (stored ontology keys hold it), and the `@go` persistence set
+  (`marshal` incl. field-level `omit`, `wire`, `json`, `hand`, `migrate`, `imex`,
+  `entry`). Codecs are explicit: a struct or union gets one iff its declaration carries
+  `@go marshal`; references never pull a codec in. `@go marshal hand` marks hand-written
+  codec methods: nothing generates, references stay valid. Generation fails when a
+  codec's persisted graph reaches a struct or union carrying neither form.
 - **A full declaration can be a patch on an earlier version.** `X struct extends vK.X`
   (or a union of the same name) copies vK's declaration, resolved in vN's scope, then
-  applies its body: an entry of the same name merges in place, `-field` removes one, and
-  a new entry follows the nearest restated parent entry above it (a bare `name` restates
-  a field), or ends the list. An `extends` of another name is a plain mixin.
+  applies its body: an entry of the same name merges in place, `-name` removes one (a
+  field, or a union's variant), and a new entry follows the nearest restated parent
+  entry above it (a bare `name` restates a field), or ends the list. A variant omit is
+  valid only in such a patch. An `extends` of another name is a plain mixin.
 - **The live file is a generated projection, then an annotation surface.** Sync writes
   each versioned resource's live schema by merging chain resolution (version-owned
   content) with the live file's own annotations (outputs, `@ts`/`@py`/`@cpp` bindings,
   `@validate`, `@index`, `@pb`, wire-only types like `APIChannel`, and `action`
   declarations — actions are wire mutations, not persisted content, so the analyzer
   rejects them in version files). Edit shapes in version files; edit live-only concerns
-  in the live file. A hand edit to version-owned live content is overwritten by the next
-  sync, and the `versions` gate errors on the drift naming the version files as
-  authority. A `@doc` on a kept declaration that the chain leaves undocumented fails
-  sync and check, and the error names the version file to move it to.
-- **A resource is versioned iff its data is gorp-persisted.** Never version derived
+  in the live file. A `@validate` that a version file states on a declaration, a field,
+  or an inline union variant field is that member's rule in every language, and so is
+  one a patch (`X struct extends vK.X`) carries from vK. A rule copied from another type
+  through `extends` is not. Oracle applies these rules when it loads the schemas, so
+  write each once, in the version file. A live `@validate` on that member is an error. A
+  hand edit to version-owned live content is overwritten by the next sync, and the
+  `versions` gate errors on the drift naming the version files as authority. A `@doc` or
+  `@resource type` on a kept declaration that the chain lacks fails sync and check, and
+  the error names the version file to move it to.
+- **A resource is versioned iff its data is Gorp-persisted.** Never version derived
   artifacts. A resource that stops being persisted ENDS its chain with a tombstone: an
   empty v(N+1).oracle (header and a comment only) records that everything was removed at
   N+1. An ended chain keeps every earlier version frozen (packages, codecs, fixture
@@ -64,6 +71,12 @@ or generator logic and schemas disagree.
   into an ended chain; `oracle migrate` refuses it; declare members in a new version
   file to revive it. Example: arc `Program` ended at v1 — arc v0 records embed its v0
   bytes, and arc v1+ resolve the live shape at read time.
+- **A resource whose stored data the Core deletes is removed whole.** Delete its live
+  file, every version file, and its generated outputs (sync leaves them), and add a Core
+  migration that deletes its stored entries. Leave an empty `removed` file as the only
+  entry of its version directory: the `versions` gate passes a shipped chain only with
+  it, so a rename still fails. Delete the marker once a stable release ships without the
+  chain.
 - **Version files pin every versioned dependency.** A stored reference (a range's color)
   and a `@go marshal omit` field (a task's status) both import a pinned version file
   (`import "schemas/x/versions/color/v0"`), and the version package resolves them there.
@@ -74,45 +87,58 @@ or generator logic and schemas disagree.
 - **Change workflow**: mint a new version only when the change makes the stored bytes on
   disk different from what a shipped release wrote. Every other change, including one to
   a shipped version, edits the current vN file in place: an unshipped version, an
-  `@go marshal omit` field, a doc, or a validation rule. To mint,
-  `oracle migrate <resource>` scaffolds v(N+1).oracle (alias lines to definers,
-  omit-transient declarations redeclared, imports carried), then convert the changed
-  types to full declarations and run `oracle sync`. A version is shipped when the
-  shipped release holds its file: the newest stable Core tag (`core/vX.Y.Z`) on the X.Y
-  train of the newest stable tag that HEAD descends from.
+  `@go marshal omit` field, a doc, or a validation rule. Clients check rules in parse,
+  so tightening a rule also needs a Core migration that repairs or quarantines the
+  stored rows that break it. Tighten a rule only on `main`, never in a patch release:
+  clients and the Core then ship it in one minor, and a client on another minor than its
+  Core is unsupported. To mint, `oracle migrate <resource>` scaffolds v(N+1).oracle
+  (alias lines to definers, omit-transient declarations redeclared, imports carried),
+  then convert the changed types to full declarations and run `oracle sync`. A version
+  is shipped when the shipped release holds its file: the newest stable Core tag
+  (`core/vX.Y.Z`) on the X.Y train of the newest stable tag that HEAD descends from.
+- **Removing a stored enum member** is a rule change too: delete it from the current vN
+  file in place and declare `@removed <member> "<migration key>"` on the enum, naming
+  each Core migration that deletes or rewrites the stored values. No version is minted,
+  so no pin goes stale. The `versions` gate passes the shipped file without the member,
+  and fails a key that no non-test Core Go file holds as a string literal. A
+  `@pb legacy_numbers` string enum also declares `@pb reserved <n>` with the member's
+  old position, so later members keep their numbers. The analyzer refuses `@removed` on
+  an enum that a union borrows or that an `@go imex` type reaches through a stored
+  field: no Core migration rewrites an export file, so mint a new version there.
 - `oracle check`'s blocking `versions` gate enforces: live-file consistency (on-disk
   live file == merged projection), import placement, stored-pin currency, and delta
   minimality (a redeclaration structurally identical to its resolved predecessor must be
   an alias; enum member sets compare exactly), and rule parity (a type the current
   version aliases from a frozen definer has the same `@validate`, `@default`,
-  `@go fields`, `@go imports`, and `@go to_any` in the live file and the definer; each
-  dependency type such a definer reaches through its pins, at its current version, has
-  the same `@validate` and `@default` in its live file and its version file), and
-  shipped versions (each stored type of a version file the shipped release holds must
-  still decode the data that release wrote). The shipped check fills in each generic
-  type with its type arguments (defaults included) through aliases, distinct types, and
-  bases, then compares the filled-in shapes across pins: stored field names and order,
-  field types, optionality, `@key`, defaults, and enum and union members. A type may
-  move to another file or chain or become an alias with the same filled-in shape, and an
-  enum or union may gain members. Docs, rules, codec markers, and omit-transient types
-  may change.
+  `@go validate`, `@go fields`, `@go imports`, and `@go to_any` in the live file and the
+  definer; each dependency type such a definer reaches through its pins, at its current
+  version, has the same `@validate`, `@default`, and `@go validate` in its live file and
+  its version file), and shipped versions (each stored type of a version file the
+  shipped release holds must still decode the data that release wrote). The shipped
+  check fills in each generic type with its type arguments (defaults included) through
+  aliases, distinct types, and bases, then compares the filled-in shapes across pins:
+  stored field names and order, field types, optionality, `@key`, defaults, and enum and
+  union members. A `create` or `now` boundary default does not count, unless it names an
+  enum member or union variant of the field's type. A type may move to another file or
+  chain or become an alias with the same filled-in shape, and an enum or union may gain
+  members. Docs, rules, codec markers, and omit-transient types may change.
 - Frozen `versions/vN` Go packages are regenerated, checked outputs of the version
   files. In current and frozen packages alike, a stored reference resolves to the
   dependency version that the declaring version file imports, so a freeze never moves a
   generated import. A frozen package takes its `@validate` rules, `@default` groups,
-  `@go fields`, `@go imports`, and `@go to_any` from its version files only, never from
-  the live file. The current package's alias of a frozen type is that frozen type, so Go
-  reads an aliased type's rules from its definer while the other languages read the live
-  file. Restate each live rule in the definer's version file; the rule parity gate fails
-  until you do. Current and frozen packages keep the version file's declaration order,
-  declare every member it records even when the live file marks it `@go omit`, and
-  resolve every dependency reference at the version it pins, never at the root. A
-  version package therefore reaches only declarations its version files fix, so it
-  compiles and stands still until a version file changes. A mint demotes the current
-  package, so it loses every live-only rule unless a version file restates it. A frozen
-  package also reads a pinned dependency type's rules from its version file only, so a
-  live-only rule on that type (label's `name`) drops the frozen package's `Validate`
-  call into it. Restate such a rule in the dependency's version file too; the rule
+  `@go validate`, `@go fields`, `@go imports`, and `@go to_any` from its version files
+  only, never from the live file. The current package's alias of a frozen type is that
+  frozen type, so Go reads an aliased type's rules from its definer, and Oracle gives
+  the other languages the same rules. A live-only rule on such a type fails the rule
+  parity gate: move it to the definer's version file. Current and frozen packages keep
+  the version file's declaration order, declare every member it records even when the
+  live file marks it `@go omit`, and resolve every dependency reference at the version
+  it pins, never at the root. A version package therefore reaches only declarations its
+  version files fix, so it compiles and stands still until a version file changes. A
+  mint demotes the current package, so it loses every live-only rule unless a version
+  file restates it. A frozen package also reads a pinned dependency type's rules from
+  its version file only, so a live-only rule on that type drops the frozen package's
+  `Validate` call into it. Move such a rule to the dependency's version file; the rule
   parity gate fails until you do. Hand-written frozen definer files are marked
   `@go hand` in their version file; hand-ness is version-local — an aliased member whose
   definer is an older version still generates in the current package as a backward
@@ -135,10 +161,18 @@ or generator logic and schemas disagree.
   `versions/imex.go` files route `> legacy.LastVersion` envelopes to the ladder and keep
   only frozen Console-era decoding, which builds the first exported shape and enters the
   ladder through the generated `liftFirst`, so a version bump never edits it.
-  `@go imex body` marks a type another resource exports, such as a task config inside a
-  task file: no `Export`, several types may share a package, and each gets an exported
-  `<Type>Ladder` (`imex.Ladder`) over body blobs. A version that redeclares a marked
-  type must declare its exported `Migrate<Type>` step.
+  `@go imex hand` emits the same files but no `Export`. Use it when a file carries other
+  records, such as the enumerations that an ICD links; the service writes `Export` by
+  hand. `@go imex body` marks a type another resource exports, such as a task config
+  inside a task file: no `Export`, several types may share a package, and each gets an
+  exported `<Type>Ladder` (`imex.Ladder`) over body blobs. A version that redeclares a
+  marked type must declare its exported `Migrate<Type>` step.
+- `@go entry` on a struct or union in a version file emits `entry.gen.go` in every
+  `versions/vN` package that declares the type: `GorpKey` from its `@key` field, own or
+  inherited (a union reads its shared base), and `ResourceID` when it has
+  `@resource type`. `@go entry "name"` also emits `CustomTypeName`, which sets the Gorp
+  key prefix, so the name is storage: never change it. A computed or composite key stays
+  hand-written.
 
 ## Field optionality
 
@@ -174,8 +208,11 @@ to a type so that it can mean absence.
 An `@ref` scalar with a zero default (`= 0`, `= ""`) holds no target while it is zero.
 This is the "not applicable" default above, so use it only where no valid key is zero. A
 `detach` reference needs `X?`, an array, or a zero default. A required field in an array
-element also detaches: the detach drops the element. The same rules hold for top-level
-and nested fields.
+element or a map value also detaches: the detach drops the element or the entry. The
+same rules hold for top-level and nested fields. A nested `map<K, Key>` holds one target
+per value, and its detach drops the entry. A walk also reaches through the values of a
+map of structs. A walk skips a `@go marshal omit` field, because no stored entry holds
+it. Drop the `@ref` of a field that only such a field reaches.
 
 `?` and `= value` are mutually exclusive; the analyzer rejects a field carrying both.
 
@@ -190,6 +227,16 @@ its own doc in place of the struct's. Generators keep the `SetPayload` name as a
 (in Go, a defined type that can carry `Handle`). The target must be a struct with no
 type parameters, and no two actions of a type may share one.
 
+## Unit literals
+
+A `telem.TimeSpan` default or `@validate` value takes Go-style units: `ns`, `us`, `ms`,
+`s`, `m`, `h`, and compounds such as `1m30s`. Write
+`staleness_timeout telem.TimeSpan = 5s`, never `= 5000000000`. A `telem.Rate` value
+takes `Hz`, `kHz`, or `MHz`: `sample_rate telem.Rate = 1kHz`. Struct and array literals
+take no units. The analyzer stores nanoseconds and Hz, so generated code does not
+change. It rejects a unit on any other type and a duration that is not whole
+nanoseconds.
+
 ## Union discriminators
 
 A union's discriminator is a generated `<Union>Type` with one constant per variant. When
@@ -198,6 +245,24 @@ a declared enum already names the same set, borrow it:
 every language, the variant constants are the enum's members, and no `<Union>Type` is
 emitted. The enum must be a string enum whose values are exactly the variant names; the
 analyzer rejects a variant without a member and a member without a variant.
+
+## Integer enums
+
+An integer enum's underlying type is the smallest one that holds all its values:
+unsigned, or signed when a value is negative (`std::uint32_t` and `uint32` for baud
+rates up to 230400). A field may default to any member. When a member has the value 0,
+the default must be that member, because 0 is also the type's zero value.
+
+## Enum subsets
+
+`Kept enum of Base { ... }` narrows the enum `Base` to the members its body names.
+Members are bare names and take their values from `Base`. A member's own `@doc` replaces
+the one from `Base`. Every language generates `Kept` as a plain enum: a Go type with
+constants and `IsValid`, a Zod `enum`, a Python `Literal`, and C++ constants. Zod
+parsing, Pydantic, and Go validation reject a value outside the subset, and a new `Base`
+member never joins it silently. Use a subset instead of a hand copy of part of a shared
+enum. An enum can narrow or extend, never both. `Kept enum of Base omit { ... }` keeps
+every member of `Base` except the ones its body names, so a new `Base` member joins it.
 
 ## Union bases
 
@@ -223,6 +288,48 @@ bound the fill must not overwrite.
 Grouping only changes Go. TypeScript, Python, and C++ fill from key presence at decode
 and never overwrite a value the caller sent.
 
+## Cross-field rules
+
+`@<lang> validate lt <field> ["message"]` on a number field, for `go`, `ts`, `py`, or
+`cpp`, requires it to be less than another required number field of the same type in its
+struct, such as a `min_val` below a `max_val`. Each language checks only the rules
+tagged for it: Go in `Validate`, Zod with a `.refine`, Pydantic with a model validator,
+and C++ in `parse`. Tag a language only when its clients may refuse a stored value that
+breaks the rule. The analyzer rejects it on a type, in a struct with a type parameter
+that has no default, and on fields it cannot compare.
+
+`@validate pattern "<regex>" ["message"]` on a string field requires it to match, and an
+optional field only when present. Go, Zod, Pydantic, and C++ check it, so the analyzer
+refuses syntax that RE2, JavaScript, Rust, and C++ ECMAScript read differently: a `(?`
+group other than `(?:`, `\A`, `\z`, `\Z`, `\Q`, `\E`, `\p`, `\P`, `\C`, `\d`, `\D`,
+`\w`, `\W`, `\s`, `\S`, `\b`, `\B`, `\a`, `\x`, `\<`, `\>`, a digit escape, a brace that
+is not a `{n}`, `{n,}`, or `{n,m}` repeat, `[[:`, `[[.`, `[[=`, `[]`, `[^`, an unescaped
+`.`, and non-ASCII text. C++ matches bytes, Go runes, and JavaScript UTF-16 units, so
+`\x`, digit escapes, and the last three differ on non-ASCII input. Go does not compile
+lookaround or backreferences. Write `[0-9]`, `[A-Za-z0-9_]`, `[.]`, and explicit
+whitespace sets. Use it for a format that every client must refuse, such as a host.
+`@go validate pattern` is the same rule for Go only, so clients still read a stored
+value that breaks it. Use it for a format that a portable regex cannot state, such as a
+JSON Pointer. On an alias or a distinct string type, such as `payload.Pointer`, it
+applies to every field of that type. The analyzer rejects a field or type with both
+rules, a regex Go cannot compile, and a Go pattern on a field or type whose type already
+sets one.
+
+`{Name}` in a pattern stands for the pattern of the type `Name` in the same file,
+without its outer `^` and `$`, as a `(?:...)` group. Write a regex once on a type, such
+as `net.IP`, and reference it from others. The analyzer expands it, so every generator
+emits the full regex. It rejects a name that the file does not declare, a type with no
+pattern or with one that is not a single `^...$` match, and a cycle. Escapes such as
+`\p{Greek}` and character classes are not references.
+
+## List rules
+
+`@validate min_length <n>` on a `T[]` field requires at least `n` items, so an absent
+list fails and the analyzer refuses a default. `@validate increasing` on a number list,
+or `@validate increasing <field>` on a struct list with a required number field,
+requires each item to be greater than the item before it. Go, Zod, Pydantic, and C++
+check both.
+
 ## Contextual validation
 
 A rule that needs facts outside the config, such as the data type of a referenced
@@ -230,7 +337,8 @@ channel, belongs in the Core service, on the write path only.
 
 - The Core is the one layer every client passes through, so Python and TypeScript
   inherit the rule without writing any validation of their own.
-- Never validate on read. Stored records predate the rule and must stay readable.
+- Never check a contextual rule on read. Its facts, such as a channel's data type, drift
+  after the write.
 - The Driver keeps its own check as a second line, because channels drift between config
   time and deploy.
 - The Console duplicates a rule only for better messages, never as the guarantee.
@@ -260,15 +368,63 @@ when most types need it, declare it file-level and omit the exceptions.
   `@go wire omit` keeps it out of JSON and msgpack (`json:"-" msgpack:"-"`), so the API
   can return a stored record without a secret. Both are version-owned.
 
+## Protobuf field numbers
+
+A message numbers its fields by position. To change a field's wire type, give it a new
+number with `@pb number N` and reserve the old one with `@pb reserved N` on the struct
+or inline union variant, so old and new readers skip each other's field. One
+`@pb reserved` line lists every reserved number. A number two fields share, or a field
+on a reserved number, fails generation.
+
+An enum starts with `<ENUM>_UNSPECIFIED = 0`, so an unset field fails to decode, and
+numbers its members from 1. An enum whose first member is `unspecified` keeps that
+member as 0, so an unset field decodes as that member. `@pb legacy_numbers` keeps the
+numbers a stable release shipped instead. Use it only for an enum that must cross a
+minor-version boundary: the Driver's version-mismatch status carries the status
+`Variant` and the resource `Type`.
+
 ## Path actions
 
 `@patch` marks a field of a document (a struct with `action Set = patch.Set`) that path
-actions may edit. A path to any other field fails, so a Core-owned field such as
-`labels` gets no tag. Go generates a `Patch` method for the document and for every
-struct that a `@patch` field reaches, in the version package that declares the struct. A
-struct with a hand-written Go JSON decoder, such as `color.Color`, declares
-`@go json hand` and gets no `Patch` method. Only a whole set changes it, and that set
-runs the decoder.
+actions may edit. A path to any other field fails, so a Core-owned field such as `key`
+gets no tag. Go generates a `Patch` method for the document and for every struct that a
+`@patch` field reaches, in the version package that declares the struct. A struct with a
+hand-written Go JSON decoder, such as `color.Color`, declares `@go json hand` and gets
+no `Patch` method. Only a whole set changes it, and that set runs the decoder.
+
+A path names an entry of a list of strings, UUIDs, or string enums by its value, so an
+insert or remove of one value keeps a concurrent edit of another value.
+
+`@patch` on a field of a list entry, such as `Node.config`, limits the paths into that
+entry to its `@patch` fields. A path that ends at the list or at one entry then fails,
+so only a declared action adds, removes, or replaces an entry. A struct with `@patch`
+fields that a document reaches outside a list fails generation.
+
+## Filters and sorted indexes
+
+A typed line of a `filter` calls `Match<Line>` in the Go package of its target, with the
+line's value. A typed line of an operator type (`internal filter.Bool`) reads as a bare
+line in every client, and Go calls `Match<Line>` once per value of the operator.
+`@go match <Func>` on a typed line calls an existing matcher instead, such as
+`nested bool { @go match MatchHasParent }`. A bare line cannot carry it.
+
+`@request <name> "<doc>"` on a filter adds a retrieve option to its request: a bool that
+is false by default, with doc as its doc comment.
+
+`@search secondary` on a field puts its text in a second text function: a match in it
+ranks below the same match in the other `@search` fields, and an empty value indexes
+nothing. A type needs one `@search` field that is not secondary.
+
+`@search` can go on a field below the top-level fields, through struct fields, optional
+structs, and arrays of structs, such as `Message.name` in `ICD.messages`. Its text joins
+the text of the entry. The type still needs a top-level `@search` field, because only
+that gives the retrieve request a search term. A `@search` field below a map, a union,
+or a recursive type fails generation.
+
+`@index sorted` with several values on a struct field declares one sorted index per
+sub-field: `@index sorted start end` on `time_range` gives `OrderByTimeRangeStart` and
+`OrderByTimeRangeEnd`. Hand-written matchers filter each index by a range of values with
+`SortedIndex.FilterRange`.
 
 ## Rules
 
@@ -277,7 +433,10 @@ runs the decoder.
   annotations in the live file.
 - Before changing plugin output, mirror the nearest existing `.gen` analog — never
   invent new generated shapes.
-- Wire-format or generator-wide changes hit every language at once: describe the blast
-  radius and get explicit user sign-off first.
+- Wire-format or generator-wide changes hit every language at once. Fix the schema
+  declaration first, then name every language and package the change reaches in the PR
+  description.
 - Schema migrations: `oracle migrate` scaffolds the next version file; sync then
   regenerates `migrate.gen.go`, the frozen packages, and the live projection.
+- A task schema may import a device schema, never the reverse; protocol types that both
+  use (HTTP methods, headers) live in `schemas/x`.

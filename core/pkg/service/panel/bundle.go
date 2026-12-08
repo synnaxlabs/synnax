@@ -15,23 +15,28 @@ import (
 	"slices"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/panel/versions"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/panel/versions/v3"
+	v5 "github.com/synnaxlabs/synnax/pkg/service/panel/versions/v5"
+	v6 "github.com/synnaxlabs/synnax/pkg/service/panel/versions/v6"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/color"
+	colorv1 "github.com/synnaxlabs/x/color/versions/v1"
+	colorv2 "github.com/synnaxlabs/x/color/versions/v2"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// bundleBody is the envelope body for a panel bundle member.
-type bundleBody struct {
+// bundleBody is the envelope body for a panel bundle member. C is the color type of
+// the member's version.
+type bundleBody[C any] struct {
 	// Root is the panel tree with each resource reference rewritten to a bundle path.
-	Root  any          `json:"root"`
-	Icon  *string      `json:"icon,omitzero"`
-	Color *color.Color `json:"color,omitzero"`
+	Root  any     `json:"root"`
+	Icon  *string `json:"icon,omitzero"`
+	Color *C      `json:"color,omitzero"`
 }
 
 // bundleResourceTab is the bundle wire form of a resource tab: resource holds the
@@ -78,7 +83,7 @@ func EncodeBundle(p Panel, refs map[resource.ID]string) (imex.Envelope, error) {
 		Type:    string(resource.TypePanel),
 		Name:    p.Name,
 	}
-	body := bundleBody{Root: node, Icon: p.Icon, Color: p.Color}
+	body := bundleBody[color.Ref]{Root: node, Icon: p.Icon, Color: p.Color}
 	if err := env.Encode(body); err != nil {
 		return imex.Envelope{}, err
 	}
@@ -100,7 +105,7 @@ func DecodeBundle(
 			string(resource.TypePanel), env.Version, versions.Latest,
 		)
 	}
-	body, err := env.Decode[bundleBody](ctx)
+	body, err := decodeBundleBody(ctx, env)
 	if err != nil {
 		return Panel{}, err
 	}
@@ -120,6 +125,51 @@ func DecodeBundle(
 	return Panel{Name: env.Name, Root: root, Icon: body.Icon, Color: body.Color}, nil
 }
 
+// decodeBundleBody decodes the body of env. A member from before panel v6 holds a plain
+// color, which it migrates to a fixed color.
+func decodeBundleBody(
+	ctx context.Context,
+	env imex.Envelope,
+) (bundleBody[color.Ref], error) {
+	if env.Version >= v6.Version {
+		return env.Decode[bundleBody[color.Ref]]()
+	}
+	old, err := decodeV5BundleBody(ctx, env)
+	if err != nil {
+		return bundleBody[color.Ref]{}, err
+	}
+	body := bundleBody[color.Ref]{Root: old.Root, Icon: old.Icon}
+	if old.Color != nil {
+		body.Color = &color.Ref{Variant: color.FixedRef{Value: *old.Color}}
+	}
+	return body, nil
+}
+
+// decodeV5BundleBody decodes the body of a member from before panel v6. A member from
+// before panel v5 holds a color with a 0-1 alpha, which it migrates to a byte alpha.
+func decodeV5BundleBody(
+	ctx context.Context,
+	env imex.Envelope,
+) (bundleBody[colorv2.Color], error) {
+	if env.Version >= v5.Version {
+		return env.Decode[bundleBody[colorv2.Color]]()
+	}
+	old, err := env.Decode[bundleBody[colorv1.Color]]()
+	if err != nil {
+		return bundleBody[colorv2.Color]{}, err
+	}
+	body := bundleBody[colorv2.Color]{Root: old.Root, Icon: old.Icon}
+	if old.Color == nil {
+		return body, nil
+	}
+	c, err := colorv2.MigrateColor(ctx, *old.Color)
+	if err != nil {
+		return bundleBody[colorv2.Color]{}, err
+	}
+	body.Color = &c
+	return body, nil
+}
+
 // resolveBundleNode rewrites each resource tab's bundle path to the resource.ID refs
 // maps it to, returning the tree in the in-cluster wire form. A node the tree grammar
 // cannot hold is left for Node's decoder to reject.
@@ -130,7 +180,10 @@ func resolveBundleNode(node any, refs map[string]resource.ID) (any, error) {
 	}
 	switch m["variant"] {
 	case string(LeafNodeType):
-		tabs, _ := m["tabs"].([]any)
+		tabs, ok := m["tabs"].([]any)
+		if !ok {
+			break
+		}
 		for _, rawTab := range tabs {
 			tab, ok := rawTab.(map[string]any)
 			if !ok || tab["variant"] != string(ResourceTabType) {

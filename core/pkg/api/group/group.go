@@ -7,15 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package group exposes the groups of the resource tree to clients of the Core API.
 package group
 
 import (
 	"context"
+	"slices"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
@@ -29,17 +31,18 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Group *group.Service
+	// Tree applies dispatched actions to channel folders.
+	//
+	// [REQUIRED]
+	Tree *tree.Service
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the group API service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Group = override.Nil(c.Group, other.Group)
+	c.Tree = override.Nil(c.Tree, other.Tree)
 	return c
 }
 
@@ -47,47 +50,54 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 func (c ServiceConfig) Validate() error {
 	v := validate.New("api.group")
 	v.NotNil("group", c.Group)
+	v.NotNil("tree", c.Tree)
 	return v.Error()
 }
 
 type Service struct {
 	internal *group.Service
+	tree     *tree.Service
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
 	return &Service{
 		internal: cfg.Group,
+		tree:     cfg.Tree,
 	}, nil
 }
 
 type (
+	// CreateRequest holds the groups to create. A group with a zero key gets a new one.
 	CreateRequest struct {
-		Parent *resource.ID  `json:"parent" msgpack:"parent"`
-		Name   string        `json:"name"   msgpack:"name"`
-		Scope  resource.Type `json:"scope"  msgpack:"scope"`
-		Key    group.Key     `json:"key"    msgpack:"key"`
+		Groups []group.Group `json:"groups"`
 	}
 	CreateResponse struct {
-		Group group.Group `json:"group" msgpack:"group"`
+		Groups []group.Group `json:"groups"`
 	}
 )
 
-// Create creates a group. It returns an error wrapping validate.ErrValidation when a
-// group with its key exists.
+// Create creates the groups, in order. It returns an error wrapping
+// validate.ErrValidation when the request holds no groups or a group with one of their
+// keys exists.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	g := group.Group{Key: req.Key, Name: req.Name, Scope: req.Scope, Parent: req.Parent}
-	if err := s.internal.NewWriter(tx).Create(ctx, &g); err != nil {
-		return CreateResponse{}, err
+	if len(req.Groups) == 0 {
+		return CreateResponse{}, validate.PathedError(validate.ErrRequired, "groups")
 	}
-	return CreateResponse{Group: g}, nil
+	w := s.internal.NewWriter(tx)
+	for i := range req.Groups {
+		if err := w.Create(ctx, &req.Groups[i]); err != nil {
+			return CreateResponse{}, err
+		}
+	}
+	return CreateResponse(req), nil
 }
 
 // DispatchRequest carries an action sequence to apply to a single group. DispatchKey is
@@ -95,27 +105,63 @@ func (s *Service) Create(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[group.Key, group.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[group.Action]
+
 // Dispatch applies the action sequence to the target group atomically. Subscribers to
-// the group action signals receive the sequence after the transaction commits.
+// the group action signals receive the sequence after the transaction commits. A
+// channel folder takes the actions through tree.Service.DispatchGroup.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	var g group.Group
+	if err := s.internal.NewRetrieve().
+		Where(group.MatchKeys(req.Key)).
+		Entry(&g).
+		Exec(ctx, tx); err != nil {
+		return DispatchResponse{}, err
+	}
+	if g.Scope == resource.TypeChannel {
+		return actions.NoneAdded[group.Action](s.tree.DispatchGroup(
+			ctx,
+			tx,
+			req.DispatchKey,
+			req.Key,
+			req.Actions...,
+		))
+	}
+	return actions.NoneAdded[group.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}
 
 // Named implements bind.Named. It returns the groups that the top level of Where
-// selects by key.
+// selects by key, and the groups that ancestors_of names anywhere in Where.
 func (r RetrieveRequest) Named() []resource.ID {
 	if r.Where == nil {
 		return nil
 	}
-	return bind.Keys(r.Where.Key, group.ResourceID)
+	return append(bind.Keys(r.Where.Key, group.ResourceID), ancestorsOf(*r.Where)...)
+}
+
+// ancestorsOf returns the groups that ancestors_of names in w or any of its children.
+// A subject must be able to retrieve them, since the reply shows where they sit.
+func ancestorsOf(w group.Where) []resource.ID {
+	ids := group.ResourceIDs(w.AncestorsOf)
+	for _, c := range slices.Concat(w.And, w.Or) {
+		ids = append(ids, ancestorsOf(c)...)
+	}
+	if w.Not != nil {
+		ids = append(ids, ancestorsOf(*w.Not)...)
+	}
+	return ids
 }
 
 // Retrieve returns the groups that req selects and that the subject can retrieve.
@@ -124,7 +170,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Groups))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -135,44 +181,8 @@ func (s *Service) Retrieve(
 	return res, nil
 }
 
-type (
-	RetrieveAncestorsRequest struct {
-		Keys []group.Key `json:"keys" msgpack:"keys"`
-	}
-	RetrieveAncestorsResponse struct {
-		Groups []group.Group `json:"groups" msgpack:"groups"`
-	}
-)
-
-var _ bind.Named = RetrieveAncestorsRequest{}
-
-// Named implements bind.Named.
-func (r RetrieveAncestorsRequest) Named() []resource.ID {
-	return group.ResourceIDs(r.Keys)
-}
-
-// RetrieveAncestors returns every group above the groups with the requested keys that
-// the subject can retrieve.
-func (s *Service) RetrieveAncestors(
-	ctx context.Context,
-	snap bind.Snapshot,
-	req RetrieveAncestorsRequest,
-) (RetrieveAncestorsResponse, error) {
-	if len(req.Keys) == 0 {
-		return RetrieveAncestorsResponse{}, nil
-	}
-	ancestors, err := s.internal.Ancestors(ctx, snap, req.Keys...)
-	if err != nil {
-		return RetrieveAncestorsResponse{}, err
-	}
-	return RetrieveAncestorsResponse{Groups: lo.Filter(
-		ancestors,
-		func(g group.Group, _ int) bool { return snap.Allowed(g.ResourceID()) },
-	)}, nil
-}
-
 type DeleteRequest struct {
-	Keys []group.Key `json:"keys" msgpack:"keys"`
+	Keys []group.Key `json:"keys"`
 }
 
 // Delete deletes the groups with the given keys. It returns a validation error when a

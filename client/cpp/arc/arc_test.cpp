@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <functional>
 #include <random>
 #include <string>
@@ -26,8 +27,7 @@ std::mt19937 gen_rand = random_generator("Arc Tests");
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 std::string random_arc_name(const std::string &prefix) {
-    std::uniform_int_distribution<> dis(10000, 99999);
-    return prefix + "_" + std::to_string(dis(gen_rand));
+    return prefix + "_" + std::to_string(gen_rand());
 }
 
 /// @brief it should create an Arc program and assign it a non-zero key.
@@ -69,6 +69,33 @@ TEST(TestArc, testCreateMany) {
     ASSERT_TRUE(base(arcs[0]).name.starts_with("arc1_"));
     ASSERT_TRUE(base(arcs[1]).name.starts_with("arc2_"));
     ASSERT_TRUE(base(arcs[2]).name.starts_with("arc3_"));
+}
+
+/// @brief it should create an Arc from a record that holds channel lists, as the Core
+/// sets them.
+TEST(TestArc, testCreateDropsChannelLists) {
+    const auto client = new_test_client();
+    const auto name = random_arc_name("listed_arc");
+    Arc arc = AutomationArc{{.name = name, .reads = {1}, .writes = {2}}};
+    ASSERT_NIL(client.arcs.create(arc));
+    ASSERT_EQ(base(arc).name, name);
+    ASSERT_TRUE(base(arc).reads.empty());
+    ASSERT_TRUE(base(arc).writes.empty());
+}
+
+/// @brief it should create many Arcs from records that hold channel lists, as the Core
+/// sets them.
+TEST(TestArc, testCreateManyDropsChannelLists) {
+    const auto client = new_test_client();
+    auto arcs = std::vector<Arc>{
+        AutomationArc{{.name = random_arc_name("listed_arc"), .reads = {1}}},
+        ModuleArc{{.name = random_arc_name("listed_module"), .writes = {2}}},
+    };
+    ASSERT_NIL(client.arcs.create(arcs));
+    for (const auto &arc: arcs) {
+        ASSERT_TRUE(base(arc).reads.empty());
+        ASSERT_TRUE(base(arc).writes.empty());
+    }
 }
 
 /// @brief it should create a module and retrieve it as a module.
@@ -116,7 +143,7 @@ TEST(TestArc, testRetrieveRejectsPage) {
               client.arcs.retrieve({.name = "arc"}, x::filter::one, options).second}) {
             ASSERT_MATCHES(err, x::errors::VALIDATION);
             ASSERT_EQ(
-                err.data,
+                err.data(),
                 "a query for one record takes no limit or cursor, since a page could "
                 "hide a second match"
             );
@@ -160,7 +187,7 @@ TEST(TestArc, testRetrieveOneWhereNotFound) {
     const auto name = random_arc_name("none_where");
     const auto [_, err] = client.arcs.retrieve({.name = name}, x::filter::one);
     ASSERT_MATCHES(err, x::errors::NOT_FOUND);
-    ASSERT_EQ(err.data, "Found no Arc where name = \"" + name + "\"");
+    ASSERT_EQ(err.data(), "Found no Arc where name = \"" + name + "\"");
 }
 
 /// @brief it should return an error when more than one Arc program matches a filter.
@@ -223,32 +250,6 @@ TEST(TestArc, testRetrieveWhere) {
     ));
     ASSERT_EQ(retrieved.size(), 1);
     ASSERT_EQ(base(retrieved[0]).key, base(arcs[1]).key);
-}
-
-/// @brief it should delete an Arc program by key.
-TEST(TestArc, testDelete) {
-    const auto client = new_test_client();
-    Arc arc = AutomationArc{{.name = random_arc_name("delete_test")}};
-    ASSERT_NIL(client.arcs.create(arc));
-
-    ASSERT_NIL(client.arcs.del(base(arc).key));
-
-    ASSERT_OCCURRED_AS_P(client.arcs.retrieve(base(arc).key), x::errors::NOT_FOUND);
-}
-
-/// @brief it should delete multiple Arc programs by keys.
-TEST(TestArc, testDeleteMany) {
-    const auto client = new_test_client();
-    auto arcs = std::vector<Arc>{
-        AutomationArc{{.name = random_arc_name("delete1")}},
-        AutomationArc{{.name = random_arc_name("delete2")}},
-    };
-    ASSERT_NIL(client.arcs.create(arcs));
-
-    std::vector<x::uuid::UUID> keys = {base(arcs[0]).key, base(arcs[1]).key};
-    ASSERT_NIL(client.arcs.del(keys));
-
-    ASSERT_TRUE(ASSERT_NIL_P(client.arcs.retrieve(keys)).empty());
 }
 
 /// @brief it should handle the program field correctly.
@@ -390,5 +391,87 @@ sequence main {
     find_main(program.root);
     ASSERT_NE(main_scope, nullptr);
     ASSERT_EQ(main_scope->steps.size(), 2);
+}
+
+/// @brief it should return the calculated channels that an Arc reads, nested ones
+/// included, with dependencies first.
+TEST(TestArc, testRetrieveWithCalculations) {
+    const auto client = new_test_client();
+    const auto base_ch = ASSERT_NIL_P(
+        client.channels.create(make_unique_channel_name("calc_base"), x::telem::INT64_T)
+    );
+    const auto out = ASSERT_NIL_P(
+        client.channels.create(make_unique_channel_name("calc_out"), x::telem::INT64_T)
+    );
+    channel::Channel inner{
+        .name = make_unique_channel_name("calc_inner"),
+        .data_type = x::telem::INT64_T,
+        .is_virtual = true,
+        .expression = "return " + base_ch.name + " + 1",
+    };
+    ASSERT_NIL(client.channels.create(inner));
+    channel::Channel outer{
+        .name = make_unique_channel_name("calc_outer"),
+        .data_type = x::telem::INT64_T,
+        .is_virtual = true,
+        .expression = "return " + inner.name + " * 2",
+    };
+    ASSERT_NIL(client.channels.create(outer));
+    Arc arc = AutomationArc{{
+        .name = random_arc_name("calculations"),
+        .source = TextSource{.text = {.raw = outer.name + " -> " + out.name}},
+    }};
+    ASSERT_NIL(client.arcs.create(arc));
+    const auto retrieved = ASSERT_NIL_P(
+        client.arcs.retrieve(base(arc).key, RetrieveOptions{.include_program = true})
+    );
+    const auto &calculations = std::get<AutomationArc>(retrieved).calculations;
+    ASSERT_EQ(calculations.size(), 2);
+    ASSERT_EQ(calculations[0].channel, inner.key);
+    ASSERT_EQ(calculations[1].channel, outer.key);
+    for (const auto &c: calculations)
+        ASSERT_FALSE(c.program.wasm.empty());
+}
+
+/// @brief it should compile the calculated channels that a set of channels reads, and
+/// return every channel the Core read to compile them.
+TEST(TestArc, testCalculations) {
+    const auto client = new_test_client();
+    const auto base_ch = ASSERT_NIL_P(client.channels.create(
+        make_unique_channel_name("calcs_base"),
+        x::telem::INT64_T
+    ));
+    channel::Channel inner{
+        .name = make_unique_channel_name("calcs_inner"),
+        .data_type = x::telem::INT64_T,
+        .is_virtual = true,
+        .expression = "return " + base_ch.name + " + 1",
+    };
+    ASSERT_NIL(client.channels.create(inner));
+    channel::Channel outer{
+        .name = make_unique_channel_name("calcs_outer"),
+        .data_type = x::telem::INT64_T,
+        .is_virtual = true,
+        .expression = "return " + inner.name + " * 2",
+    };
+    ASSERT_NIL(client.channels.create(outer));
+    const auto calcs = ASSERT_NIL_P(client.arcs.calculations({outer.key}));
+    ASSERT_EQ(calcs.calculations.size(), 2);
+    ASSERT_EQ(calcs.calculations[0].channel, inner.key);
+    ASSERT_EQ(calcs.calculations[1].channel, outer.key);
+    for (const auto key: {outer.key, inner.key, base_ch.key})
+        ASSERT_NE(std::ranges::find(calcs.channels, key), calcs.channels.end());
+    ASSERT_TRUE(calcs.omitted.empty());
+}
+
+/// @brief it should return CANCELLED from a retrieve whose canceler already cancelled.
+TEST(TestArc, testRetrieveCancelled) {
+    const auto client = new_test_client();
+    const auto canceler = std::make_shared<freighter::Canceler>();
+    canceler->cancel();
+    ASSERT_OCCURRED_AS_P(
+        client.arcs.retrieve(x::uuid::UUID{}, RetrieveOptions{}, canceler),
+        x::errors::CANCELLED
+    );
 }
 }

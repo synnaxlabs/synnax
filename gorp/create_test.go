@@ -104,10 +104,15 @@ var _ = Describe("Create", Ordered, func() {
 				Exec(ctx, tx)).To(Succeed())
 			return e
 		}
-		exists := SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("%s 7 already exists", types.Name[entry]())),
-		)
+		var exists OmegaMatcher
+		BeforeEach(func() {
+			exists = SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(
+					ContainSubstring("%s 7 already exists", types.Name[entry]()),
+				),
+			)
+		})
 		It("Should create an entry whose key does not exist", func(ctx SpecContext) {
 			Expect(create(ctx, "first")).To(Succeed())
 			Expect(stored(ctx).Data).To(Equal("first"))
@@ -172,7 +177,7 @@ var _ = Describe("Create", Ordered, func() {
 			Expect(tx.Commit(ctx)).To(Succeed())
 			Expect(
 				gorp.NewRetrieve[int32, entry]().Where(gorp.MatchKeys[int32, entry](keys...)).
-					Exists(ctx, tx),
+					Exists(ctx, db),
 			).To(BeTrue())
 		})
 	})

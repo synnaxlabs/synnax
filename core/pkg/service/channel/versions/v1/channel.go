@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v1 holds the frozen version 1 format of a stored channel. Its migrations set
+// channel groups and names, resolve name clashes, and rewrite calculation text after
+// renames.
 package v1
 
 import (
@@ -17,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/vmihailenco/msgpack/v5"
 )
@@ -108,14 +112,14 @@ func (c *Channel) DecodeMsgpack(dec *msgpack.Decoder) error {
 	if err != nil {
 		return errors.Wrap(err, "failed to read raw channel msgpack")
 	}
-	if err = msgpack.Unmarshal(raw, (*alias)(c)); err != nil {
+	if err = xmsgpack.Unmarshal(raw, (*alias)(c)); err != nil {
 		return errors.Wrap(err, "failed to decode channel from msgpack")
 	}
 	if c.Leaseholder == 0 {
 		var legacy struct {
 			NodeID node.Key `msgpack:"node_id"`
 		}
-		if err = msgpack.Unmarshal(raw, &legacy); err != nil {
+		if err = xmsgpack.Unmarshal(raw, &legacy); err != nil {
 			return errors.Wrap(err, "failed to decode legacy node_id from msgpack")
 		}
 		c.Leaseholder = legacy.NodeID
@@ -141,6 +145,7 @@ func (c Channel) ToPayload() map[string]any {
 		"data_type":   c.DataType,
 		"internal":    c.Internal,
 		"virtual":     c.Virtual,
+		"concurrency": c.Concurrency,
 		"expression":  c.Expression,
 	}
 	if len(c.Operations) > 0 {

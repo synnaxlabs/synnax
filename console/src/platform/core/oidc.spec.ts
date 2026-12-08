@@ -1,0 +1,327 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const tauri = vi.hoisted(() => ({
+  invoke: vi.fn(async (cmd: string, args?: unknown): Promise<unknown> => {
+    tauri.calls.push({ cmd, args });
+    if (cmd === "oidc_listen") return 4242;
+    if (cmd === "oidc_wait") return tauri.query ?? `code=abc&state=${tauri.state}`;
+    return undefined;
+  }),
+  calls: [] as Array<{ cmd: string; args: unknown }>,
+  proofs: [] as unknown[],
+  opened: [] as string[],
+  state: "",
+  query: undefined as string | undefined,
+}));
+const runtime = vi.hoisted((): { engine: "web" | "tauri" } => ({ engine: "tauri" }));
+vi.mock("@/session/runtime", async (importOriginal) => {
+  const { mockRuntimeEngine } = await import("@/testutil/runtime");
+  return await mockRuntimeEngine(importOriginal, runtime);
+});
+vi.mock("@synnaxlabs/client", async (importOriginal) => {
+  const client = await importOriginal<{ auth: object }>();
+  return {
+    ...client,
+    auth: {
+      ...client.auth,
+      createSession: async (_: unknown, proof: unknown) => {
+        tauri.proofs.push(proof);
+        return { token: "sys_token", session: {} };
+      },
+    },
+  };
+});
+vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  invoke: tauri.invoke,
+}));
+vi.mock("@/platform/runtime/openExternal", () => ({
+  openExternal: async (url: string) => {
+    tauri.opened.push(url);
+    tauri.state = new URL(url).searchParams.get("state") ?? "";
+  },
+}));
+
+import { Core } from "@/platform/core";
+
+const LOGIN = {
+  provider: "idp",
+  issuer: "https://idp.example.com",
+  authorizationEndpoint: "https://idp.example.com/authorize?tenant=a",
+  clientId: "synnax",
+};
+
+const sha256 = async (s: string): Promise<string> =>
+  btoa(
+    String.fromCharCode(
+      ...new Uint8Array(
+        await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)),
+      ),
+    ),
+  )
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+
+const SCRIPT_LOGIN = { ...LOGIN, authorizationEndpoint: "javascript:alert(1)" };
+
+describe("oidc", () => {
+  afterEach(() => {
+    sessionStorage.clear();
+    window.history.replaceState(null, "", "/");
+  });
+
+  describe("logInDesktop", () => {
+    const core = { key: "alpha", host: "localhost", port: 9090, secure: false };
+    afterEach(() => {
+      tauri.query = undefined;
+    });
+
+    it("should exchange the loopback code and save the session's token", async () => {
+      await Core.logInDesktop(core, LOGIN);
+      const proof = tauri.proofs[tauri.proofs.length - 1] as Record<string, string>;
+      expect(proof).toMatchObject({
+        method: "oidc",
+        provider: "idp",
+        code: "abc",
+        redirectUri: "http://127.0.0.1:4242/callback",
+      });
+      expect(proof.verifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      const opened = new URL(tauri.opened[tauri.opened.length - 1]);
+      expect(opened.origin + opened.pathname).toBe("https://idp.example.com/authorize");
+      expect(Object.fromEntries(opened.searchParams)).toEqual({
+        tenant: "a",
+        response_type: "code",
+        client_id: "synnax",
+        redirect_uri: "http://127.0.0.1:4242/callback",
+        scope: "openid profile",
+        code_challenge: await sha256(proof.verifier),
+        code_challenge_method: "S256",
+        state: tauri.state,
+      });
+      expect(tauri.calls).toContainEqual({
+        cmd: "oidc_wait",
+        args: { port: 4242, state: tauri.state },
+      });
+      expect(tauri.calls).toContainEqual({
+        cmd: "keychain_set",
+        args: { account: "http://@localhost:9090#alpha", secret: "sys_token" },
+      });
+    });
+
+    it("should reject a redirect for another login", async () => {
+      tauri.query = "code=abc&state=other";
+      await expect(Core.logInDesktop(core, LOGIN)).rejects.toThrow(
+        "The login redirect does not belong to this login",
+      );
+    });
+
+    it("should report the provider's error", async () => {
+      tauri.query = "error=server_error&error_description=Broken";
+      await expect(Core.logInDesktop(core, LOGIN)).rejects.toThrow("Broken");
+    });
+
+    it("should report a denied login as not finished", async () => {
+      tauri.query = "error=access_denied&error_description=Denied";
+      await expect(Core.logInDesktop(core, LOGIN)).rejects.toThrow(
+        Core.UnfinishedLoginError,
+      );
+    });
+
+    it("should refuse a login address that is not HTTPS or HTTP", async () => {
+      await expect(Core.logInDesktop(core, SCRIPT_LOGIN)).rejects.toThrow(
+        "must use HTTPS or HTTP",
+      );
+    });
+  });
+
+  describe("authorizeDesktop", () => {
+    it("should return the proof without opening a session", async () => {
+      const proofs = tauri.proofs.length;
+      expect(await Core.authorizeDesktop(LOGIN)).toMatchObject({
+        provider: "idp",
+        code: "abc",
+        redirectUri: "http://127.0.0.1:4242/callback",
+      });
+      expect(tauri.proofs).toHaveLength(proofs);
+    });
+  });
+
+  describe("beginBrowserLogin", () => {
+    it("should save the verifier for the page the provider returns to", async () => {
+      await Core.beginBrowserLogin("alpha", LOGIN);
+      const pending = JSON.parse(sessionStorage.getItem("synnax-oidc-login") ?? "{}");
+      expect(pending).toMatchObject({
+        core: "alpha",
+        provider: "idp",
+        redirectUri: `${window.location.origin}/`,
+      });
+    });
+
+    it("should refuse a login address that is not HTTPS or HTTP", async () => {
+      await expect(Core.beginBrowserLogin("alpha", SCRIPT_LOGIN)).rejects.toThrow(
+        "must use HTTPS or HTTP",
+      );
+      expect(sessionStorage.getItem("synnax-oidc-login")).toBeNull();
+    });
+  });
+
+  describe("pendingPurpose", () => {
+    it("should report no purpose when no login is in progress", () => {
+      expect(Core.pendingPurpose()).toBeUndefined();
+    });
+
+    it("should tell a link from a login", async () => {
+      await Core.beginBrowserLogin("alpha", LOGIN);
+      expect(Core.pendingPurpose()).toBe("login");
+      await Core.beginBrowserLogin("alpha", LOGIN, { subject: "user" });
+      expect(Core.pendingPurpose()).toBe("link");
+    });
+
+    it("should give no purpose for a saved login that is not valid", () => {
+      sessionStorage.setItem("synnax-oidc-login", "{");
+      expect(Core.pendingPurpose()).toBeUndefined();
+      expect(sessionStorage.getItem("synnax-oidc-login")).toBe("{");
+    });
+  });
+
+  describe("a link's return", () => {
+    it("should keep the Settings section the link started from for its return", async () => {
+      await Core.beginBrowserLogin("alpha", LOGIN, {
+        subject: "user",
+        section: "users",
+      });
+      expect(Core.isLinkReturn()).toBe(false);
+      expect(Core.pendingSection()).toBeUndefined();
+      window.history.replaceState(null, "", "/?error=access_denied&state=s");
+      expect(Core.isLinkReturn()).toBe(true);
+      expect(Core.pendingSection()).toBe("users");
+    });
+
+    it("should not count a login's return as a link's", async () => {
+      await Core.beginBrowserLogin("alpha", LOGIN);
+      window.history.replaceState(null, "", "/?code=abc&state=s");
+      expect(Core.isLinkReturn()).toBe(false);
+      expect(Core.pendingSection()).toBeUndefined();
+    });
+  });
+
+  describe("completeBrowserLogin", () => {
+    const pending = (state: string, purpose: Core.Purpose = "login") =>
+      sessionStorage.setItem(
+        "synnax-oidc-login",
+        JSON.stringify({
+          purpose,
+          core: "alpha",
+          provider: "idp",
+          verifier: "verifier",
+          state,
+          redirectUri: "http://localhost:3000/",
+        }),
+      );
+
+    it("should return nothing on a page that is not a redirect", () => {
+      pending("s");
+      expect(Core.completeBrowserLogin()).toBeUndefined();
+    });
+
+    it("should turn the redirect into credentials and clear it", () => {
+      pending("s");
+      window.history.replaceState(null, "", "/?code=abc&state=s");
+      expect(Core.completeBrowserLogin()).toEqual({
+        purpose: "login",
+        core: "alpha",
+        credentials: {
+          provider: "idp",
+          code: "abc",
+          verifier: "verifier",
+          redirectUri: "http://localhost:3000/",
+        },
+      });
+      expect(window.location.search).toBe("");
+      expect(sessionStorage.getItem("synnax-oidc-login")).toBeNull();
+    });
+
+    it("should report the purpose the login began with", () => {
+      pending("s", "link");
+      window.history.replaceState(null, "", "/?code=abc&state=s");
+      expect(Core.completeBrowserLogin()?.purpose).toBe("link");
+    });
+
+    it("should reject a redirect for another login", () => {
+      pending("s");
+      window.history.replaceState(null, "", "/?code=abc&state=other");
+      expect(() => Core.completeBrowserLogin()).toThrow(
+        "The login redirect does not belong to this login",
+      );
+      expect(window.location.search).toBe("");
+    });
+
+    it("should clear a saved login that is not valid on a page that is not a redirect", () => {
+      sessionStorage.setItem("synnax-oidc-login", JSON.stringify({ core: "alpha" }));
+      expect(Core.completeBrowserLogin()).toBeUndefined();
+      expect(sessionStorage.getItem("synnax-oidc-login")).toBeNull();
+    });
+
+    it("should clean the address bar on a redirect for a saved login that is not valid", () => {
+      sessionStorage.setItem("synnax-oidc-login", "{");
+      window.history.replaceState(null, "", "/?code=abc&state=s");
+      expect(() => Core.completeBrowserLogin()).toThrow(
+        "The saved provider login is not valid",
+      );
+      expect(window.location.search).toBe("");
+      expect(sessionStorage.getItem("synnax-oidc-login")).toBeNull();
+    });
+
+    it("should report the provider's error", () => {
+      pending("s");
+      window.history.replaceState(
+        null,
+        "",
+        "/?error=server_error&error_description=Broken&state=s",
+      );
+      expect(() => Core.completeBrowserLogin()).toThrow("Broken");
+    });
+
+    it("should report a denied login as not finished with the provider's reason", () => {
+      pending("s");
+      window.history.replaceState(
+        null,
+        "",
+        "/?error=access_denied&error_description=Denied&state=s",
+      );
+      expect(() => Core.completeBrowserLogin()).toThrow(
+        new Core.UnfinishedLoginError("Denied"),
+      );
+    });
+
+    it("should name both reasons for a denied login without a description", () => {
+      pending("s");
+      window.history.replaceState(null, "", "/?error=access_denied&state=s");
+      expect(() => Core.completeBrowserLogin()).toThrow(
+        "You cancelled the login, or the provider refused it.",
+      );
+    });
+
+    it("should name both reasons for a denied login with a blank description", () => {
+      pending("s");
+      window.history.replaceState(
+        null,
+        "",
+        "/?error=access_denied&error_description=%20&state=s",
+      );
+      expect(() => Core.completeBrowserLogin()).toThrow(
+        "You cancelled the login, or the provider refused it.",
+      );
+    });
+  });
+});

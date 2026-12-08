@@ -7,13 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <memory>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "x/cpp/json/json.h"
 
 #include "driver/http/errors/errors.h"
+#include "driver/http/read_task.h"
 #include "driver/http/scan_task.h"
+#include "driver/http/types/types.h"
 
 namespace driver::http {
 Scanner::Scanner(
@@ -78,6 +83,10 @@ bool Scanner::exec(
         this->test_connection(cmd);
         return true;
     }
+    if (cmd.type == SAMPLE_CMD_TYPE) {
+        this->sample(cmd);
+        return true;
+    }
     return false;
 }
 
@@ -96,7 +105,7 @@ static std::string validate_health_response(
     const std::optional<ExpectedResponseConfig> &expected_response,
     const Response &resp
 ) {
-    if (!expected_response.has_value() || expected_response->pointer.empty()) return "";
+    if (!expected_response.has_value()) return "";
     const auto &er = *expected_response;
     x::json::json body;
     try {
@@ -105,10 +114,13 @@ static std::string validate_health_response(
         return "The response body is not valid JSON: " + std::string(e.what()) + ".";
     }
     const auto ptr = x::json::json::json_pointer(er.pointer);
-    if (!body.contains(ptr))
-        return "The response body has no value at '" + er.pointer + "'.";
+    auto missing = "The response body has no value at '" + er.pointer + "'.";
+    try {
+        // contains throws when an array index token overflows size_t.
+        if (!body.contains(ptr)) return missing;
+    } catch (const x::json::json::out_of_range &) { return missing; }
     if (body[ptr] == er.expected_value) return "";
-    return "The value at '" + er.pointer + "' is " + body[ptr].dump() +
+    return "The value at '" + er.pointer + "' is " + excerpt(body[ptr].dump()) +
            ", but the health check expects " + er.expected_value.dump() + ".";
 }
 
@@ -174,7 +186,7 @@ void Scanner::process_health_response(
             true,
             synnax::status::VARIANT_ERROR,
             "Health check failed",
-            err.data
+            err.data()
         );
         return;
     }
@@ -184,7 +196,7 @@ void Scanner::process_health_response(
             false,
             synnax::status::VARIANT_WARNING,
             "Failed to reach server",
-            err.data
+            err.data()
         );
         return;
     }
@@ -217,10 +229,8 @@ void Scanner::process_health_response(
     );
 }
 
-void Scanner::test_connection(const synnax::task::Command &cmd) const {
-    x::json::Parser parser(cmd.args);
-    const ScanCommandArgs args(parser);
-    synnax::task::Status status{
+synnax::task::Status Scanner::command_status(const synnax::task::Command &cmd) const {
+    return synnax::task::Status{
         .name = this->task.name,
         .variant = synnax::status::VARIANT_ERROR,
         .details =
@@ -231,6 +241,12 @@ void Scanner::test_connection(const synnax::task::Command &cmd) const {
             },
         .owner = synnax::task::resource_id(this->task.key),
     };
+}
+
+void Scanner::test_connection(const synnax::task::Command &cmd) const {
+    x::json::Parser parser(cmd.args);
+    const ScanCommandArgs args(parser);
+    auto status = this->command_status(cmd);
     if (!parser.ok()) {
         status.message = "Failed to parse test command";
         status.description = common::config_err_description(parser.error());
@@ -242,7 +258,7 @@ void Scanner::test_connection(const synnax::task::Command &cmd) const {
     auto [resp, err] = this->processor->execute(request);
     if (err) {
         status.message = "Failed to connect to server";
-        status.description = err.data;
+        status.description = err.data();
         ctx->set_status(status);
         return;
     }
@@ -266,6 +282,67 @@ void Scanner::test_connection(const synnax::task::Command &cmd) const {
     }
     status.variant = synnax::status::VARIANT_SUCCESS;
     status.message = "Connected to server";
+    ctx->set_status(status);
+}
+
+Request sample_request(const SampleCommandArgs &args) {
+    auto request = build_requests(args.connection, {args.endpoint}).front();
+    request.max_response_size = std::min(
+        request.max_response_size,
+        SAMPLE_MAX_RESPONSE_SIZE
+    );
+    request.timeout = std::min(request.timeout, SAMPLE_MAX_TIMEOUT);
+    return request;
+}
+
+void Scanner::sample(const synnax::task::Command &cmd) const {
+    x::json::Parser parser(cmd.args);
+    const SampleCommandArgs args(parser);
+    validate_request(args.endpoint, parser);
+    auto status = this->command_status(cmd);
+    if (!parser.ok()) {
+        status.message = "Failed to parse sample command";
+        status.description = common::config_err_description(parser.error());
+        ctx->set_status(status);
+        return;
+    }
+    const auto request = sample_request(args);
+    const auto [resp, err] = this->processor->execute(request);
+    if (err.matches(errors::TOO_LARGE_ERROR)) {
+        status.message = "Response too large to sample";
+        status.description = "The response body is larger than " +
+                             std::to_string(request.max_response_size) + " bytes.";
+        ctx->set_status(status);
+        return;
+    }
+    if (err) {
+        status.message = "Failed to connect to server";
+        status.description = err.data();
+        ctx->set_status(status);
+        return;
+    }
+    if (errors::from_status(resp.status_code)) {
+        status.message = "Server rejected the request";
+        status.description = rejection_description(resp);
+        ctx->set_status(status);
+        return;
+    }
+    const auto [shapes, shapes_err] = ctx->client->icds.shapes(
+        synnax::icd::ShapesRequest{
+            .documents = {
+                std::vector<std::uint8_t>(resp.body.begin(), resp.body.end())
+            },
+        }
+    );
+    if (shapes_err) {
+        status.message = "Failed to read the shape of the response";
+        status.description = shapes_err.data();
+        ctx->set_status(status);
+        return;
+    }
+    status.variant = synnax::status::VARIANT_SUCCESS;
+    status.message = "Sampled endpoint";
+    status.details.data = shapes.to_json().get<x::json::json::object_t>();
     ctx->set_status(status);
 }
 }

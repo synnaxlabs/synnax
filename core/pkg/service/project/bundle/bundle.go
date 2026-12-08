@@ -101,7 +101,7 @@ const (
 )
 
 // unreachedTypes are the resource types a bundle can hold that the walk over the
-// project's members never reaches, since no project owns a task or an Arc. A panel tab
+// project's members never reaches, since no project holds a task or an Arc. A panel tab
 // is the only way one enters a bundle, and an import leaves each where its importer put
 // it rather than under the directory that held it.
 var unreachedTypes = set.New(
@@ -110,8 +110,8 @@ var unreachedTypes = set.New(
 )
 
 // Export serializes the project identified by key, as snap holds it, and the groups and
-// visualizations it owns as a bundle: one envelope per member document and panel, group
-// children as directories, and a manifest naming the project at the root. It also
+// visualizations it holds as a bundle: one envelope per member document and panel,
+// group children as directories, and a manifest naming the project at the root. It also
 // returns the resource ID of every document, panel, and group that shaped the artifact,
 // so a caller can enforce access on them. The encoder decides both the serialization
 // and the extension every file takes.
@@ -120,9 +120,9 @@ var unreachedTypes = set.New(
 // along with every panel tab that references it. The tasks and Arcs a panel's tabs
 // reference export into the panel's directory, since the walk never reaches them
 // otherwise. A group with no exported descendants is dropped. Two members of one
-// directory that resolve to one file name, or a member claiming a reserved root file
-// name, keep distinct names through a numeric suffix. It returns query.ErrNotFound if
-// no project has key.
+// directory that resolve to one filename, or a member claiming a reserved root
+// filename, keep distinct names through a numeric suffix. It returns query.ErrNotFound
+// if no project has key.
 func (s *Service) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -148,8 +148,8 @@ func (s *Service) Export(
 		return nil, nil, err
 	}
 	w.grouped = grouped
-	manifestFileName := imex.ManifestBaseName + w.ext
-	claims := imex.NewClaims(manifestFileName)
+	manifestFilename := imex.ManifestBaseName + w.ext
+	claims := imex.NewClaims(manifestFilename)
 	if err = w.directory(ctx, project.ResourceID(key), "", claims); err != nil {
 		return nil, nil, err
 	}
@@ -174,7 +174,7 @@ func (s *Service) Export(
 	if err != nil {
 		return nil, nil, err
 	}
-	files[manifestFileName] = manifest
+	files[manifestFilename] = manifest
 	return files, w.members(), nil
 }
 
@@ -222,7 +222,7 @@ func (w *bundleWalk) members() []resource.ID {
 }
 
 // directory walks the children of parent into the directory at prefix ("" for the
-// bundle root, "a/b/" otherwise). claims tracks the file names taken in this directory.
+// bundle root, "a/b/" otherwise). claims tracks the filenames taken in this directory.
 func (w *bundleWalk) directory(
 	ctx context.Context,
 	parent resource.ID,
@@ -240,52 +240,80 @@ func (w *bundleWalk) directory(
 		}
 		switch {
 		case child.ID.Type == resource.TypeGroup:
-			dirName, err := filename.Sanitize(child.Name, "")
-			if err != nil {
+			if err = w.group(ctx, child, prefix, claims); err != nil {
 				return err
 			}
-			dirName = claims.Claim(dirName, "")
-			w.visited.Add(child.ID)
-			before := len(w.refs) + len(w.panels)
-			err = w.directory(ctx, child.ID, prefix+dirName+"/", imex.NewClaims())
-			if err != nil {
-				return err
-			}
-			// An empty group is dropped: it enforces no access, and the name it claimed
-			// only pushes a same-named sibling group to the next suffix.
-			if len(w.refs)+len(w.panels) == before {
-				continue
-			}
-			w.groups = append(w.groups, child.ID)
 		case child.ID.Type == resource.TypePanel:
-			fileName, err := filename.Sanitize(child.Name, w.ext)
-			if err != nil {
-				return err
-			}
-			fileName = claims.Claim(fileName, w.ext)
-			w.visited.Add(child.ID)
-			p, err := w.retrievePanel(ctx, child.ID)
-			if err != nil {
-				return err
-			}
-			w.panels = append(w.panels, bundlePanel{
-				panel: p,
-				path:  prefix + fileName,
-			})
-			if err = w.panelRefs(ctx, p, prefix, claims); err != nil {
+			if err = w.panel(ctx, child, prefix, claims); err != nil {
 				return err
 			}
 		case w.svc.cfg.ImEx.ExporterRegistered(child.ID.Type):
-			fileName, err := filename.Sanitize(child.Name, w.ext)
+			file, err := filename.Sanitize(child.Name, w.ext)
 			if err != nil {
 				return err
 			}
-			fileName = claims.Claim(fileName, w.ext)
+			file = claims.Claim(file, w.ext)
 			w.visited.Add(child.ID)
-			w.refs[child.ID] = prefix + fileName
+			w.refs[child.ID] = prefix + file
 		}
 	}
 	return nil
+}
+
+// group walks the group child into a directory of its own in the directory at prefix.
+func (w *bundleWalk) group(
+	ctx context.Context,
+	child resource.Resource,
+	prefix string,
+	claims *imex.Claims,
+) error {
+	dirName, err := filename.Sanitize(child.Name, "")
+	if err != nil {
+		return err
+	}
+	dirName = claims.Claim(dirName, "")
+	w.visited.Add(child.ID)
+	before := len(w.refs) + len(w.panels)
+	err = w.directory(ctx, child.ID, prefix+dirName+"/", imex.NewClaims())
+	if err != nil {
+		return err
+	}
+	// An empty group is dropped: it enforces no access, and the name it claimed only
+	// pushes a same-named sibling group to the next suffix.
+	if len(w.refs)+len(w.panels) == before {
+		return nil
+	}
+	w.groups = append(w.groups, child.ID)
+	return nil
+}
+
+// panel adds the panel child and the resources it references to the directory at
+// prefix.
+func (w *bundleWalk) panel(
+	ctx context.Context,
+	child resource.Resource,
+	prefix string,
+	claims *imex.Claims,
+) error {
+	w.visited.Add(child.ID)
+	p, err := w.retrievePanel(ctx, child.ID)
+	if err != nil {
+		return err
+	}
+	// A draft is private to its owner, so it never leaves the Core.
+	if p.Owner != nil {
+		return nil
+	}
+	file, err := filename.Sanitize(child.Name, w.ext)
+	if err != nil {
+		return err
+	}
+	file = claims.Claim(file, w.ext)
+	w.panels = append(w.panels, bundlePanel{
+		panel: p,
+		path:  prefix + file,
+	})
+	return w.panelRefs(ctx, p, prefix, claims)
 }
 
 // children returns the resources in the directory of parent: the groups and members of
@@ -296,18 +324,9 @@ func (w *bundleWalk) children(
 ) ([]resource.Resource, error) {
 	var ids []resource.ID
 	if parent.Type == resource.TypeProject {
-		key, err := project.KeyFromResourceID(parent)
-		if err != nil {
+		var err error
+		if ids, err = w.ungrouped(ctx, parent); err != nil {
 			return nil, err
-		}
-		deps, err := w.svc.cfg.Project.Children(ctx, w.snap, key)
-		if err != nil {
-			return nil, err
-		}
-		for _, id := range deps {
-			if !w.grouped.Contains(id) {
-				ids = append(ids, id)
-			}
 		}
 	} else {
 		key, err := group.KeyFromResourceID(parent)
@@ -319,6 +338,28 @@ func (w *bundleWalk) children(
 		}
 	}
 	return w.svc.cfg.Resource.Retrieve(ctx, w.snap, ids...)
+}
+
+// ungrouped returns the groups and ungrouped members of the project with id.
+func (w *bundleWalk) ungrouped(
+	ctx context.Context,
+	id resource.ID,
+) ([]resource.ID, error) {
+	key, err := project.KeyFromResourceID(id)
+	if err != nil {
+		return nil, err
+	}
+	deps, err := w.svc.cfg.Project.Children(ctx, w.snap, key)
+	if err != nil {
+		return nil, err
+	}
+	var ids []resource.ID
+	for _, dep := range deps {
+		if !w.grouped.Contains(dep) {
+			ids = append(ids, dep)
+		}
+	}
+	return ids, nil
 }
 
 // groupedMembers returns every member of the groups under the project with id, as seen
@@ -393,12 +434,12 @@ func (w *bundleWalk) panelRefs(
 	}
 	imex.SortResources(members)
 	for _, m := range members {
-		fileName, err := filename.Sanitize(m.Name, w.ext)
+		file, err := filename.Sanitize(m.Name, w.ext)
 		if err != nil {
 			return err
 		}
 		w.visited.Add(m.ID)
-		w.refs[m.ID] = prefix + claims.Claim(fileName, w.ext)
+		w.refs[m.ID] = prefix + claims.Claim(file, w.ext)
 	}
 	return nil
 }
@@ -438,29 +479,29 @@ type legacyMember struct {
 
 // Decode reads the bundle in files and migrates each member, except panels, to its
 // current shape. It needs no transaction, so a caller can run it before taking the
-// write lock. The manifest, or the extension-stripped fileName, names the project. A
+// write lock. The manifest, or the extension-stripped filename, names the project. A
 // root LAYOUT.json with no manifest is the legacy (version 0) format. Invalid bundles
 // return validation errors naming the offending file.
 func (s *Service) Decode(
 	ctx context.Context,
 	files zip.Files,
-	fileName string,
+	file string,
 ) (Bundle, error) {
-	manifestFileName := imex.ManifestBaseName + json.Codec.Extension()
-	manifestData, ok := files[manifestFileName]
+	manifestFilename := imex.ManifestBaseName + json.Codec.Extension()
+	manifestData, ok := files[manifestFilename]
 	if !ok {
-		layout, ok := files[legacy.LayoutFileName]
+		layout, ok := files[legacy.LayoutFilename]
 		if !ok {
 			return Bundle{}, errors.Wrapf(
-				validate.ErrValidation, "bundle holds no %s", manifestFileName,
+				validate.ErrValidation, "bundle holds no %s", manifestFilename,
 			)
 		}
-		members, err := legacy.Members(ctx, layout, files)
+		members, err := legacy.Members(layout, files)
 		if err != nil {
 			return Bundle{}, err
 		}
 		b := Bundle{
-			name:          filename.Stem(fileName),
+			name:          filename.Stem(file),
 			layout:        layout,
 			legacyMembers: make([]legacyMember, len(members)),
 		}
@@ -477,13 +518,13 @@ func (s *Service) Decode(
 		}
 		return b, nil
 	}
-	manifest, err := decodeManifest(manifestData, manifestFileName)
+	manifest, err := decodeManifest(manifestData, manifestFilename)
 	if err != nil {
 		return Bundle{}, err
 	}
 	name := manifest.Name
 	if name == "" {
-		name = filename.Stem(fileName)
+		name = filename.Stem(file)
 	}
 	members, err := s.bundleMembers(files)
 	if err != nil {
@@ -546,6 +587,9 @@ func (s *Service) Import(
 		if p.Name == "" {
 			p.Name = filename.Stem(m.path)
 		}
+		if err = s.cfg.Panel.DropDangling(ctx, tx, &p); err != nil {
+			return project.Project{}, errors.Wrap(err, m.path)
+		}
 		p.Project = &proj.Key
 		p.Group = groups[path.Dir(m.path)]
 		if err = panelWriter.Create(ctx, &p); err != nil {
@@ -594,10 +638,10 @@ type importMember struct {
 
 // decodeManifest reads and guards the bundle manifest: the type must be "project" and
 // the version exactly the current one, since version 0 wrote no manifest.
-func decodeManifest(data []byte, fileName string) (imex.Manifest, error) {
+func decodeManifest(data []byte, file string) (imex.Manifest, error) {
 	var manifest imex.Manifest
 	if err := imex.Codec.Decode(data, &manifest); err != nil {
-		return imex.Manifest{}, errors.Wrap(err, fileName)
+		return imex.Manifest{}, errors.Wrap(err, file)
 	}
 	if manifest.Type != manifestType {
 		return imex.Manifest{}, errors.Wrapf(
@@ -683,7 +727,7 @@ func validateMemberPaths(paths []string) error {
 			} else if !prev.dir || !isDir || prev.name != seg {
 				return errors.Wrapf(
 					validate.ErrValidation,
-					"members %q and %q have the same file name; rename one and import again",
+					"members %q and %q have the same filename; rename one and import again",
 					prev.path,
 					path,
 				)

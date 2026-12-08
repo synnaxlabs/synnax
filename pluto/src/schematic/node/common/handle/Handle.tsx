@@ -8,15 +8,17 @@
 // included in the file licenses/APL.txt.
 
 import { stopPropagation } from "@synnaxlabs/lyra/util";
-import { type location } from "@synnaxlabs/x";
+import type { location } from "@synnaxlabs/x";
 import {
   Handle as RFHandle,
   type HandleProps as RFHandleProps,
   type Position as RFPosition,
+  useNodeId,
 } from "@xyflow/react";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
+import { useOccupied } from "@/schematic/node/common/handle/occupied";
 import { adjust, smart, swap } from "@/schematic/node/common/handle/position";
 
 export interface HandleProps extends Omit<RFHandleProps, "type" | "position"> {
@@ -42,13 +44,19 @@ export const Handle = ({
 }: HandleProps): ReactElement => {
   const adjusted = adjust(top, left, orientation, preventAutoAdjust);
   const mergedStyle = { left: `${adjusted.left}%`, top: `${adjusted.top}%`, ...style };
+  const node = useNodeId();
+  const occupied = useOccupied(node, rest.id);
   return (
     <RFHandle
       position={swap(smart(location, orientation), !swapPos)}
       {...rest}
       type="source"
       onClick={stopPropagation}
-      className={CSS.cls(CSS.B("handle"), CSS.BE("handle", rest.id))}
+      className={CSS.cls(
+        CSS.B("handle"),
+        CSS.BE("handle", rest.id),
+        occupied && CSS.BM("handle", "occupied"),
+      )}
       style={mergedStyle}
     />
   );

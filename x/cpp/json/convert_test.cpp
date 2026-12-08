@@ -15,7 +15,8 @@
 #include "gtest/gtest.h"
 
 #include "x/cpp/json/convert.h"
-#include "x/cpp/telem/series.h"
+#include "x/cpp/payload/types.gen.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
@@ -23,36 +24,58 @@
 using nlohmann::json;
 
 TEST(ParseTimeFormat, ISO8601) {
-    const auto fmt = ASSERT_NIL_P(x::json::parse_time_format("iso8601"));
-    ASSERT_EQ(fmt, x::json::TimeFormat::ISO8601);
+    const auto fmt = ASSERT_NIL_P(x::json::details::parse_time_format("iso8601"));
+    ASSERT_EQ(fmt, x::json::details::TimeFormat::ISO8601);
 }
 
 TEST(ParseTimeFormat, UnixSecond) {
-    const auto fmt = ASSERT_NIL_P(x::json::parse_time_format("unix_sec"));
-    ASSERT_EQ(fmt, x::json::TimeFormat::UnixSecond);
+    const auto fmt = ASSERT_NIL_P(x::json::details::parse_time_format("unix_sec"));
+    ASSERT_EQ(fmt, x::json::details::TimeFormat::UnixSecond);
 }
 
 TEST(ParseTimeFormat, UnixMillisecond) {
-    const auto fmt = ASSERT_NIL_P(x::json::parse_time_format("unix_ms"));
-    ASSERT_EQ(fmt, x::json::TimeFormat::UnixMillisecond);
+    const auto fmt = ASSERT_NIL_P(x::json::details::parse_time_format("unix_ms"));
+    ASSERT_EQ(fmt, x::json::details::TimeFormat::UnixMillisecond);
 }
 
 TEST(ParseTimeFormat, UnixMicrosecond) {
-    const auto fmt = ASSERT_NIL_P(x::json::parse_time_format("unix_us"));
-    ASSERT_EQ(fmt, x::json::TimeFormat::UnixMicrosecond);
+    const auto fmt = ASSERT_NIL_P(x::json::details::parse_time_format("unix_us"));
+    ASSERT_EQ(fmt, x::json::details::TimeFormat::UnixMicrosecond);
 }
 
 TEST(ParseTimeFormat, UnixNanosecond) {
-    const auto fmt = ASSERT_NIL_P(x::json::parse_time_format("unix_ns"));
-    ASSERT_EQ(fmt, x::json::TimeFormat::UnixNanosecond);
+    const auto fmt = ASSERT_NIL_P(x::json::details::parse_time_format("unix_ns"));
+    ASSERT_EQ(fmt, x::json::details::TimeFormat::UnixNanosecond);
 }
 
 TEST(ParseTimeFormat, InvalidFormat) {
-    ASSERT_OCCURRED_AS_P(x::json::parse_time_format("invalid"), x::json::BASE_ERROR);
+    ASSERT_OCCURRED_AS_P(
+        x::json::details::parse_time_format("invalid"),
+        x::errors::VALIDATION
+    );
 }
 
 TEST(ParseTimeFormat, EmptyString) {
-    ASSERT_OCCURRED_AS_P(x::json::parse_time_format(""), x::json::BASE_ERROR);
+    ASSERT_OCCURRED_AS_P(
+        x::json::details::parse_time_format(""),
+        x::errors::VALIDATION
+    );
+}
+
+/// @brief it should reject a timestamp value with an unknown time format.
+TEST(ToSampleValue, RejectsUnknownTimeFormatForTimestamp) {
+    ASSERT_OCCURRED_AS_P(
+        x::json::to_sample_value(json(1), x::telem::TIMESTAMP_T, "unix_min"),
+        x::errors::VALIDATION
+    );
+}
+
+/// @brief it should ignore the time format of a data type that is not a timestamp.
+TEST(ToSampleValue, IgnoresTimeFormatForNumber) {
+    const auto sv = ASSERT_NIL_P(
+        x::json::to_sample_value(json(1), x::telem::INT64_T, "unix_min")
+    );
+    ASSERT_EQ(std::get<std::int64_t>(sv), 1);
 }
 
 // --- ToSampleValue (Number) ---
@@ -222,7 +245,7 @@ TEST(ToSampleValue, NumberToTimestampNanosecond) {
         x::json::to_sample_value(
             json(value),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::UnixNanosecond
+            x::payload::TIME_FORMAT_UNIX_NS
         )
     );
     ASSERT_EQ(std::get<x::telem::TimeStamp>(sv), x::telem::TimeStamp(value));
@@ -234,7 +257,7 @@ TEST(ToSampleValue, NumberToTimestampNanosecondKeepsEveryNanosecond) {
         x::json::to_sample_value(
             json(value),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::UnixNanosecond
+            x::payload::TIME_FORMAT_UNIX_NS
         )
     );
     ASSERT_EQ(std::get<x::telem::TimeStamp>(sv), x::telem::TimeStamp(value));
@@ -245,7 +268,7 @@ TEST(ToSampleValue, NumberToTimestampMicrosecondKeepsEveryMicrosecond) {
         x::json::to_sample_value(
             json(int64_t{1700000000123457}),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::UnixMicrosecond
+            x::payload::TIME_FORMAT_UNIX_US
         )
     );
     ASSERT_EQ(
@@ -259,7 +282,7 @@ TEST(ToSampleValue, StringToTimestampNanosecondKeepsEveryNanosecond) {
         x::json::to_sample_value(
             json("1700000000123456789"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::UnixNanosecond
+            x::payload::TIME_FORMAT_UNIX_NS
         )
     );
     ASSERT_EQ(
@@ -273,7 +296,7 @@ TEST(ToSampleValue, NumberToTimestampOverflowError) {
         x::json::to_sample_value(
             json(int64_t{10000000000000}),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::UnixSecond
+            x::payload::TIME_FORMAT_UNIX_SEC
         ),
         x::json::CONVERSION_ERROR
     );
@@ -284,7 +307,7 @@ TEST(ToSampleValue, NumberDecimalToTimestampOverflowError) {
         x::json::to_sample_value(
             json(1e13),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::UnixSecond
+            x::payload::TIME_FORMAT_UNIX_SEC
         ),
         x::json::CONVERSION_ERROR
     );
@@ -295,7 +318,7 @@ TEST(ToSampleValue, NumberToTimestampMicrosecond) {
         x::json::to_sample_value(
             json(int64_t(1000000)),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::UnixMicrosecond
+            x::payload::TIME_FORMAT_UNIX_US
         )
     );
     ASSERT_EQ(std::get<x::telem::TimeStamp>(sv), x::telem::TimeStamp(1000000000));
@@ -306,7 +329,7 @@ TEST(ToSampleValue, NumberToTimestampMillisecond) {
         x::json::to_sample_value(
             json(int64_t(1500)),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::UnixMillisecond
+            x::payload::TIME_FORMAT_UNIX_MS
         )
     );
     ASSERT_EQ(std::get<x::telem::TimeStamp>(sv), x::telem::TimeStamp(1500000000));
@@ -317,7 +340,7 @@ TEST(ToSampleValue, NumberToTimestampSecondInteger) {
         x::json::to_sample_value(
             json(int64_t(1000000000)),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::UnixSecond
+            x::payload::TIME_FORMAT_UNIX_SEC
         )
     );
     ASSERT_EQ(
@@ -331,7 +354,7 @@ TEST(ToSampleValue, NumberToTimestampSecondDecimal) {
         x::json::to_sample_value(
             json(1.5),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::UnixSecond
+            x::payload::TIME_FORMAT_UNIX_SEC
         )
     );
     ASSERT_EQ(std::get<x::telem::TimeStamp>(sv), x::telem::TimeStamp(1500000000));
@@ -343,7 +366,7 @@ TEST(ToSampleValue, NumberToTimestampMillisecondDecimal) {
         x::json::to_sample_value(
             json(1500.5),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::UnixMillisecond
+            x::payload::TIME_FORMAT_UNIX_MS
         )
     );
     ASSERT_EQ(std::get<x::telem::TimeStamp>(sv), x::telem::TimeStamp(1500500000));
@@ -355,7 +378,7 @@ TEST(ToSampleValue, NumberToTimestampMicrosecondDecimal) {
         x::json::to_sample_value(
             json(1000000.5),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::UnixMicrosecond
+            x::payload::TIME_FORMAT_UNIX_US
         )
     );
     ASSERT_EQ(std::get<x::telem::TimeStamp>(sv), x::telem::TimeStamp(1000000500));
@@ -366,7 +389,7 @@ TEST(ToSampleValue, NumberToTimestampISO8601Error) {
         x::json::to_sample_value(
             json(42),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         ),
         x::json::CONVERSION_ERROR
     );
@@ -979,7 +1002,7 @@ TEST(ToSampleValue, StringToTimestampUnixNanosecond) {
         x::json::to_sample_value(
             json("1000000000000000000"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::UnixNanosecond
+            x::payload::TIME_FORMAT_UNIX_NS
         )
     );
     ASSERT_EQ(std::get<x::telem::TimeStamp>(sv), x::telem::TimeStamp(value));
@@ -990,7 +1013,7 @@ TEST(ToSampleValue, StringToTimestampUnixSecond) {
         x::json::to_sample_value(
             json("1000000000"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::UnixSecond
+            x::payload::TIME_FORMAT_UNIX_SEC
         )
     );
     ASSERT_EQ(
@@ -1004,7 +1027,7 @@ TEST(ToSampleValue, StringToTimestampUnixMillisecond) {
         x::json::to_sample_value(
             json("1500"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::UnixMillisecond
+            x::payload::TIME_FORMAT_UNIX_MS
         )
     );
     ASSERT_EQ(std::get<x::telem::TimeStamp>(sv), x::telem::TimeStamp(1500000000));
@@ -1015,7 +1038,7 @@ TEST(ToSampleValue, StringToTimestampUnixMicrosecond) {
         x::json::to_sample_value(
             json("1000000"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::UnixMicrosecond
+            x::payload::TIME_FORMAT_UNIX_US
         )
     );
     ASSERT_EQ(std::get<x::telem::TimeStamp>(sv), x::telem::TimeStamp(1000000000));
@@ -1026,7 +1049,7 @@ TEST(ToSampleValue, StringToTimestampUnixSecondDecimal) {
         x::json::to_sample_value(
             json("1.5"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::UnixSecond
+            x::payload::TIME_FORMAT_UNIX_SEC
         )
     );
     ASSERT_EQ(std::get<x::telem::TimeStamp>(sv), x::telem::TimeStamp(1500000000));
@@ -1037,7 +1060,7 @@ TEST(ToSampleValue, StringToTimestampNonNumericError) {
         x::json::to_sample_value(
             json("not-a-number"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::UnixNanosecond
+            x::payload::TIME_FORMAT_UNIX_NS
         ),
         x::json::CONVERSION_ERROR
     );
@@ -1048,7 +1071,7 @@ TEST(ToSampleValue, StringISO8601WithUnixFormatError) {
         x::json::to_sample_value(
             json("2001-09-09T01:46:40Z"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::UnixNanosecond
+            x::payload::TIME_FORMAT_UNIX_NS
         ),
         x::json::CONVERSION_ERROR
     );
@@ -1059,7 +1082,7 @@ TEST(ToSampleValue, StringToTimestampISO8601) {
         x::json::to_sample_value(
             json("2001-09-09T01:46:40.5Z"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         )
     );
     ASSERT_EQ(
@@ -1074,7 +1097,7 @@ TEST(ToSampleValue, StringToTimestampISO8601WithOffset) {
         x::json::to_sample_value(
             json("2001-09-09T02:46:40.5+01:00"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         )
     );
     ASSERT_EQ(
@@ -1088,7 +1111,7 @@ TEST(ToSampleValue, StringToTimestampISO8601WithoutSubSecond) {
         x::json::to_sample_value(
             json("2001-09-09T01:46:40Z"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         )
     );
     ASSERT_EQ(
@@ -1104,7 +1127,7 @@ TEST(ToSampleValue, StringToTimestampISO8601Epoch) {
         x::json::to_sample_value(
             json("1970-01-01T00:00:00Z"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         )
     );
     ASSERT_EQ(std::get<x::telem::TimeStamp>(sv), x::telem::TimeStamp(0));
@@ -1115,7 +1138,7 @@ TEST(ToSampleValue, StringToTimestampISO8601SubSecondThreeDigits) {
         x::json::to_sample_value(
             json("2001-09-09T01:46:40.123Z"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         )
     );
     ASSERT_EQ(
@@ -1129,7 +1152,7 @@ TEST(ToSampleValue, StringToTimestampISO8601SubSecondSixDigits) {
         x::json::to_sample_value(
             json("2001-09-09T01:46:40.123456Z"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         )
     );
     ASSERT_EQ(
@@ -1143,7 +1166,7 @@ TEST(ToSampleValue, StringToTimestampISO8601SubSecondNineDigits) {
         x::json::to_sample_value(
             json("2001-09-09T01:46:40.123456789Z"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         )
     );
     ASSERT_EQ(
@@ -1157,7 +1180,7 @@ TEST(ToSampleValue, StringToTimestampISO8601ExcessDigitsTruncated) {
         x::json::to_sample_value(
             json("2001-09-09T01:46:40.1234567891111Z"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         )
     );
     ASSERT_EQ(
@@ -1172,7 +1195,7 @@ TEST(ToSampleValue, StringToTimestampISO8601NegativeOffset) {
         x::json::to_sample_value(
             json("2001-09-09T00:46:40-01:00"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         )
     );
     ASSERT_EQ(
@@ -1187,7 +1210,7 @@ TEST(ToSampleValue, StringToTimestampISO8601NegativeOffsetCrossesMidnight) {
         x::json::to_sample_value(
             json("2001-09-08T23:46:40-05:00"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         )
     );
     const int64_t expected = 1000000000000000000 + int64_t(3) * 3600 * 1000000000;
@@ -1199,7 +1222,7 @@ TEST(ToSampleValue, StringToTimestampISO8601ExplicitPlusZero) {
         x::json::to_sample_value(
             json("2001-09-09T01:46:40+00:00"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         )
     );
     ASSERT_EQ(
@@ -1213,7 +1236,7 @@ TEST(ToSampleValue, StringToTimestampISO8601MinusZero) {
         x::json::to_sample_value(
             json("2001-09-09T01:46:40-00:00"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         )
     );
     ASSERT_EQ(
@@ -1227,7 +1250,7 @@ TEST(ToSampleValue, StringToTimestampISO8601LowercaseZ) {
         x::json::to_sample_value(
             json("2001-09-09T01:46:40z"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         )
     );
     ASSERT_EQ(
@@ -1241,7 +1264,7 @@ TEST(ToSampleValue, StringToTimestampISO8601LowercaseT) {
         x::json::to_sample_value(
             json("2001-09-09t01:46:40Z"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         )
     );
     ASSERT_EQ(
@@ -1255,7 +1278,7 @@ TEST(ToSampleValue, StringToTimestampISO8601SpaceSeparator) {
         x::json::to_sample_value(
             json("2001-09-09 01:46:40Z"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         )
     );
     ASSERT_EQ(
@@ -1269,7 +1292,7 @@ TEST(ToSampleValue, StringToTimestampISO8601LeapYearFeb29) {
         x::json::to_sample_value(
             json("2000-02-29T00:00:00Z"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         )
     );
     ASSERT_EQ(
@@ -1283,7 +1306,7 @@ TEST(ToSampleValue, StringToTimestampISO8601PreEpoch) {
         x::json::to_sample_value(
             json("1969-12-31T23:59:59Z"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         )
     );
     ASSERT_EQ(std::get<x::telem::TimeStamp>(sv), x::telem::TimeStamp(-1000000000));
@@ -1294,7 +1317,7 @@ TEST(ToSampleValue, StringToTimestampISO8601PreEpochWithFraction) {
         x::json::to_sample_value(
             json("1969-12-31T23:59:59.5Z"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         )
     );
     ASSERT_EQ(std::get<x::telem::TimeStamp>(sv), x::telem::TimeStamp(-500000000));
@@ -1306,7 +1329,7 @@ TEST(ToSampleValue, StringToTimestampISO8601HalfHourOffset) {
         x::json::to_sample_value(
             json("2001-09-09T07:16:40+05:30"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         )
     );
     ASSERT_EQ(
@@ -1320,7 +1343,7 @@ TEST(ToSampleValue, StringToTimestampISO8601LeapSecondRejected) {
         x::json::to_sample_value(
             json("2001-09-09T23:59:60Z"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         ),
         x::json::CONVERSION_ERROR
     );
@@ -1333,7 +1356,7 @@ TEST(ToSampleValue, StringToTimestampISO8601EmptyString) {
         x::json::to_sample_value(
             json(""),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         ),
         x::json::CONVERSION_ERROR
     );
@@ -1344,7 +1367,7 @@ TEST(ToSampleValue, StringToTimestampISO8601TooShort) {
         x::json::to_sample_value(
             json("2001-09-09T01:46:4"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         ),
         x::json::CONVERSION_ERROR
     );
@@ -1355,7 +1378,7 @@ TEST(ToSampleValue, StringToTimestampISO8601MissingTimezone) {
         x::json::to_sample_value(
             json("2001-09-09T01:46:40"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         ),
         x::json::CONVERSION_ERROR
     );
@@ -1366,7 +1389,7 @@ TEST(ToSampleValue, StringToTimestampISO8601BadSeparator) {
         x::json::to_sample_value(
             json("2001-09-09X01:46:40Z"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         ),
         x::json::CONVERSION_ERROR
     );
@@ -1377,7 +1400,7 @@ TEST(ToSampleValue, StringToTimestampISO8601NonDigitYear) {
         x::json::to_sample_value(
             json("20X1-09-09T01:46:40Z"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         ),
         x::json::CONVERSION_ERROR
     );
@@ -1388,7 +1411,7 @@ TEST(ToSampleValue, StringToTimestampISO8601MonthZero) {
         x::json::to_sample_value(
             json("2001-00-09T01:46:40Z"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         ),
         x::json::CONVERSION_ERROR
     );
@@ -1399,10 +1422,46 @@ TEST(ToSampleValue, StringToTimestampISO8601MonthThirteen) {
         x::json::to_sample_value(
             json("2001-13-09T01:46:40Z"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         ),
         x::json::CONVERSION_ERROR
     );
+}
+
+/// @brief it should reject an ISO 8601 day past the end of its month.
+TEST(ToSampleValue, StringToTimestampISO8601DayPastEndOfMonth) {
+    for (const auto *input:
+         {"2023-02-29T00:00:00Z",
+          "2024-02-30T00:00:00Z",
+          "2100-02-29T00:00:00Z",
+          "2001-04-31T00:00:00Z",
+          "2001-11-31T00:00:00Z",
+          "2001-01-32T00:00:00Z",
+          "2001-12-99T00:00:00Z"})
+        ASSERT_OCCURRED_AS_P(
+            x::json::to_sample_value(
+                json(input),
+                x::telem::TIMESTAMP_T,
+                x::payload::TIME_FORMAT_ISO_8601
+            ),
+            x::json::CONVERSION_ERROR
+        );
+}
+
+/// @brief it should accept an ISO 8601 date on the last day of its month.
+TEST(ToSampleValue, StringToTimestampISO8601LastDayOfMonth) {
+    for (const auto *input:
+         {"2024-02-29T00:00:00Z",
+          "2000-02-29T00:00:00Z",
+          "2001-04-30T00:00:00Z",
+          "2001-12-31T00:00:00Z"})
+        ASSERT_NIL_P(
+            x::json::to_sample_value(
+                json(input),
+                x::telem::TIMESTAMP_T,
+                x::payload::TIME_FORMAT_ISO_8601
+            )
+        );
 }
 
 TEST(ToSampleValue, StringToTimestampISO8601DayZero) {
@@ -1410,7 +1469,7 @@ TEST(ToSampleValue, StringToTimestampISO8601DayZero) {
         x::json::to_sample_value(
             json("2001-09-00T01:46:40Z"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         ),
         x::json::CONVERSION_ERROR
     );
@@ -1421,7 +1480,7 @@ TEST(ToSampleValue, StringToTimestampISO8601HourTwentyFour) {
         x::json::to_sample_value(
             json("2001-09-09T24:46:40Z"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         ),
         x::json::CONVERSION_ERROR
     );
@@ -1432,7 +1491,7 @@ TEST(ToSampleValue, StringToTimestampISO8601MinuteSixty) {
         x::json::to_sample_value(
             json("2001-09-09T01:60:40Z"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         ),
         x::json::CONVERSION_ERROR
     );
@@ -1443,7 +1502,7 @@ TEST(ToSampleValue, StringToTimestampISO8601SecondSixty) {
         x::json::to_sample_value(
             json("2001-09-09T01:46:60Z"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         ),
         x::json::CONVERSION_ERROR
     );
@@ -1454,7 +1513,7 @@ TEST(ToSampleValue, StringToTimestampISO8601InvalidTimezoneChar) {
         x::json::to_sample_value(
             json("2001-09-09T01:46:40X"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         ),
         x::json::CONVERSION_ERROR
     );
@@ -1465,7 +1524,7 @@ TEST(ToSampleValue, StringToTimestampISO8601OffsetMissingColon) {
         x::json::to_sample_value(
             json("2001-09-09T01:46:40+0100"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         ),
         x::json::CONVERSION_ERROR
     );
@@ -1476,7 +1535,7 @@ TEST(ToSampleValue, StringToTimestampISO8601OffsetTruncated) {
         x::json::to_sample_value(
             json("2001-09-09T01:46:40+01"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         ),
         x::json::CONVERSION_ERROR
     );
@@ -1487,1119 +1546,89 @@ TEST(ToSampleValue, StringToTimestampISO8601JustDate) {
         x::json::to_sample_value(
             json("2001-09-09"),
             x::telem::TIMESTAMP_T,
-            x::json::TimeFormat::ISO8601
+            x::payload::TIME_FORMAT_ISO_8601
         ),
         x::json::CONVERSION_ERROR
     );
 }
 
-// ==================== from_sample_value ====================
-
-TEST(FromSampleValue, Float64ToNumber) {
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(x::telem::SampleValue(42.5), x::json::Type::Number)
-    );
-    ASSERT_EQ(result, json(42.5));
-}
-
-TEST(FromSampleValue, Float64WithoutDecimalToNumber) {
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(x::telem::SampleValue(42.0), x::json::Type::Number)
-    );
-    ASSERT_EQ(result, json(42));
-}
-
-TEST(FromSampleValue, Float64WithLongDecimalToNumber) {
-    const auto value = 1.2345689012;
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(x::telem::SampleValue(value), x::json::Type::Number)
-    );
-    ASSERT_EQ(result, json(value));
-}
-
-TEST(FromSampleValue, Int64ToNumber) {
-    const auto value = int64_t(-743984);
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(x::telem::SampleValue(value), x::json::Type::Number)
-    );
-    ASSERT_EQ(result, json(value));
-}
-
-TEST(FromSampleValue, Uint8ZeroToNumber) {
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(uint8_t(0)),
-            x::json::Type::Number
-        )
-    );
-    ASSERT_EQ(result, json(0));
-}
-
-TEST(FromSampleValue, Uint8ToNumber) {
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(uint8_t(255)),
-            x::json::Type::Number
-        )
-    );
-    ASSERT_EQ(result, json(255));
-}
-
-TEST(FromSampleValue, Float64ToString) {
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(x::telem::SampleValue(42.5), x::json::Type::String)
-    );
-    ASSERT_EQ(result, json("42.5"));
-}
-
-TEST(FromSampleValue, Float64WithLongDecimalToString) {
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(1.2345689012),
-            x::json::Type::String
-        )
-    );
-    ASSERT_EQ(result, json("1.2345689012"));
-}
-
-TEST(FromSampleValue, Float64WithoutDecimalToString) {
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(x::telem::SampleValue(42.0), x::json::Type::String)
-    );
-    ASSERT_EQ(result, json("42"));
-}
-
-TEST(FromSampleValue, Int64ToString) {
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(int64_t(7)),
-            x::json::Type::String
-        )
-    );
-    ASSERT_EQ(result, json("7"));
-}
-
-TEST(FromSampleValue, Int64NegativeToString) {
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(int64_t(-743984)),
-            x::json::Type::String
-        )
-    );
-    ASSERT_EQ(result, json("-743984"));
-}
-
-TEST(FromSampleValue, Uint8ToString) {
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(uint8_t(255)),
-            x::json::Type::String
-        )
-    );
-    ASSERT_EQ(result, json("255"));
-}
-
-TEST(FromSampleValue, Uint8ZeroToString) {
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(uint8_t(0)),
-            x::json::Type::String
-        )
-    );
-    ASSERT_EQ(result, json("0"));
-}
-
-TEST(FromSampleValue, Int64ZeroToBoolean) {
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(int64_t(0)),
-            x::json::Type::Boolean
-        )
-    );
-    ASSERT_EQ(result, json(false));
-}
-
-TEST(FromSampleValue, Int64OneToBoolean) {
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(int64_t(1)),
-            x::json::Type::Boolean
-        )
-    );
-    ASSERT_EQ(result, json(true));
-}
-
-TEST(FromSampleValue, Int64NegativeToBoolean) {
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(int64_t(-743984)),
-            x::json::Type::Boolean
-        )
-    );
-    ASSERT_EQ(result, json(true));
-}
-
-TEST(FromSampleValue, Float64ZeroToBoolean) {
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(x::telem::SampleValue(0.0), x::json::Type::Boolean)
-    );
-    ASSERT_EQ(result, json(false));
-}
-
-TEST(FromSampleValue, Float64PositiveToBoolean) {
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(x::telem::SampleValue(42.5), x::json::Type::Boolean)
-    );
-    ASSERT_EQ(result, json(true));
-}
-
-TEST(FromSampleValue, Float64NegativeToBoolean) {
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(-743984.0),
-            x::json::Type::Boolean
-        )
-    );
-    ASSERT_EQ(result, json(true));
-}
-
-TEST(FromSampleValue, Uint8ZeroToBoolean) {
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(uint8_t(0)),
-            x::json::Type::Boolean
-        )
-    );
-    ASSERT_EQ(result, json(false));
-}
-
-TEST(FromSampleValue, Uint8NonZeroToBoolean) {
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(uint8_t(255)),
-            x::json::Type::Boolean
-        )
-    );
-    ASSERT_EQ(result, json(true));
-}
-
-TEST(FromSampleValue, NonFiniteFloatToNumberErrors) {
-    for (const double v:
-         {std::numeric_limits<double>::quiet_NaN(),
-          std::numeric_limits<double>::infinity(),
-          -std::numeric_limits<double>::infinity()})
-        ASSERT_OCCURRED_AS_P(
-            x::json::from_sample_value(x::telem::SampleValue(v), x::json::Type::Number),
-            x::json::CONVERSION_ERROR
-        );
-}
-
-TEST(FromSampleValue, Float32NaNToNumberErrors) {
+/// @brief it should reject an ISO 8601 timestamp after the maximum timestamp.
+TEST(ToSampleValue, StringToTimestampISO8601AfterMaxTimestamp) {
     ASSERT_OCCURRED_AS_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(std::numeric_limits<float>::quiet_NaN()),
-            x::json::Type::Number
+        x::json::to_sample_value(
+            json("2300-01-01T00:00:00Z"),
+            x::telem::TIMESTAMP_T,
+            x::payload::TIME_FORMAT_ISO_8601
         ),
         x::json::CONVERSION_ERROR
     );
 }
 
-TEST(FromSampleValue, NaNToBooleanErrors) {
+/// @brief it should reject an ISO 8601 timestamp before the minimum timestamp.
+TEST(ToSampleValue, StringToTimestampISO8601BeforeMinTimestamp) {
     ASSERT_OCCURRED_AS_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(std::numeric_limits<double>::quiet_NaN()),
-            x::json::Type::Boolean
+        x::json::to_sample_value(
+            json("1600-01-01T00:00:00Z"),
+            x::telem::TIMESTAMP_T,
+            x::payload::TIME_FORMAT_ISO_8601
         ),
         x::json::CONVERSION_ERROR
     );
 }
 
-TEST(FromSampleValue, InfinityToBoolean) {
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(std::numeric_limits<double>::infinity()),
-            x::json::Type::Boolean
+/// @brief it should parse the maximum ISO 8601 timestamp.
+TEST(ToSampleValue, StringToTimestampISO8601MaxTimestamp) {
+    const auto sv = ASSERT_NIL_P(
+        x::json::to_sample_value(
+            json("2262-04-11T23:47:16.854775807Z"),
+            x::telem::TIMESTAMP_T,
+            x::payload::TIME_FORMAT_ISO_8601
         )
     );
-    ASSERT_EQ(result, json(true));
+    ASSERT_EQ(
+        std::get<x::telem::TimeStamp>(sv),
+        x::telem::TimeStamp(std::numeric_limits<int64_t>::max())
+    );
 }
 
-TEST(FromSampleValue, StringToString) {
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(std::string("hello")),
-            x::json::Type::String
+/// @brief it should parse the minimum ISO 8601 timestamp.
+TEST(ToSampleValue, StringToTimestampISO8601MinTimestamp) {
+    const auto sv = ASSERT_NIL_P(
+        x::json::to_sample_value(
+            json("1677-09-21T00:12:43.145224192Z"),
+            x::telem::TIMESTAMP_T,
+            x::payload::TIME_FORMAT_ISO_8601
         )
     );
-    ASSERT_EQ(result, json("hello"));
-}
-
-TEST(FromSampleValue, StringWithZeroLengthToString) {
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(std::string("")),
-            x::json::Type::String
-        )
+    ASSERT_EQ(
+        std::get<x::telem::TimeStamp>(sv),
+        x::telem::TimeStamp(std::numeric_limits<int64_t>::min())
     );
-    ASSERT_EQ(result, json(""));
 }
 
-TEST(FromSampleValue, StringToNumberError) {
+/// @brief it should reject an ISO 8601 timestamp one nanosecond after the maximum.
+TEST(ToSampleValue, StringToTimestampISO8601JustAfterMaxTimestamp) {
     ASSERT_OCCURRED_AS_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(std::string("hello")),
-            x::json::Type::Number
+        x::json::to_sample_value(
+            json("2262-04-11T23:47:16.854775808Z"),
+            x::telem::TIMESTAMP_T,
+            x::payload::TIME_FORMAT_ISO_8601
         ),
         x::json::CONVERSION_ERROR
     );
 }
 
-TEST(FromSampleValue, StringToBooleanError) {
+/// @brief it should reject an ISO 8601 timestamp one nanosecond before the minimum.
+TEST(ToSampleValue, StringToTimestampISO8601JustBeforeMinTimestamp) {
     ASSERT_OCCURRED_AS_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(std::string("hello")),
-            x::json::Type::Boolean
+        x::json::to_sample_value(
+            json("1677-09-21T00:12:43.145224191Z"),
+            x::telem::TIMESTAMP_T,
+            x::payload::TIME_FORMAT_ISO_8601
         ),
         x::json::CONVERSION_ERROR
     );
 }
-
-TEST(FromSampleValue, TimeStampToNumberError) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(x::telem::TimeStamp(1000000000)),
-            x::json::Type::Number
-        ),
-        x::json::CONVERSION_ERROR
-    );
-}
-
-TEST(FromSampleValue, TimeStampToStringError) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(x::telem::TimeStamp(1000000000)),
-            x::json::Type::String
-        ),
-        x::json::CONVERSION_ERROR
-    );
-}
-
-TEST(FromSampleValue, TimeStampToBooleanError) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(x::telem::TimeStamp(1000000000)),
-            x::json::Type::Boolean
-        ),
-        x::json::CONVERSION_ERROR
-    );
-}
-
-TEST(FromSampleValue, EnumMatchFloat64) {
-    const x::json::ReverseEnumMap enums = {{1.0, "ON"}, {0.0, "OFF"}};
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(1.0),
-            x::json::Type::String,
-            &enums
-        )
-    );
-    ASSERT_EQ(result, json("ON"));
-}
-
-TEST(FromSampleValue, EnumMatchZeroFloat64) {
-    const x::json::ReverseEnumMap enums = {{1.0, "ON"}, {0.0, "OFF"}};
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(0.0),
-            x::json::Type::String,
-            &enums
-        )
-    );
-    ASSERT_EQ(result, json("OFF"));
-}
-
-TEST(FromSampleValue, EnumMatchUint8) {
-    const x::json::ReverseEnumMap enums = {{1, "ON"}, {0, "OFF"}};
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(uint8_t(1)),
-            x::json::Type::String,
-            &enums
-        )
-    );
-    ASSERT_EQ(result, json("ON"));
-}
-
-TEST(FromSampleValue, EnumMatchInt64) {
-    const x::json::ReverseEnumMap enums = {{2, "HIGH"}, {1, "MEDIUM"}, {0, "LOW"}};
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(int64_t(2)),
-            x::json::Type::String,
-            &enums
-        )
-    );
-    ASSERT_EQ(result, json("HIGH"));
-}
-
-TEST(FromSampleValue, EnumNoMatchFallsThrough) {
-    const x::json::ReverseEnumMap enums = {{1.0, "ON"}, {0.0, "OFF"}};
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(99.0),
-            x::json::Type::String,
-            &enums
-        )
-    );
-    ASSERT_EQ(result, json("99"));
-}
-
-/// @brief it should write an unmatched NaN as text.
-TEST(FromSampleValue, NaNWithNoEnumToString) {
-    const x::json::ReverseEnumMap enums = {{1.0, "ON"}, {0.0, "OFF"}};
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(std::numeric_limits<double>::quiet_NaN()),
-            x::json::Type::String,
-            &enums
-        )
-    );
-    ASSERT_EQ(result, json("NaN"));
-}
-
-/// @brief it should write the infinities as text.
-TEST(FromSampleValue, InfinityToString) {
-    const auto pos = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(std::numeric_limits<float>::infinity()),
-            x::json::Type::String
-        )
-    );
-    ASSERT_EQ(pos, json("Infinity"));
-    const auto neg = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(-std::numeric_limits<double>::infinity()),
-            x::json::Type::String
-        )
-    );
-    ASSERT_EQ(neg, json("-Infinity"));
-}
-
-/// @brief it should write a matched sample as its label for a number target.
-TEST(FromSampleValue, EnumMatchForNumberTarget) {
-    const x::json::ReverseEnumMap enums = {{1.0, "ON"}, {0.0, "OFF"}};
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(1.0),
-            x::json::Type::Number,
-            &enums
-        )
-    );
-    ASSERT_EQ(result, json("ON"));
-}
-
-/// @brief it should tell apart int64 enum values that a double rounds together.
-TEST(FromSampleValue, EnumMatchInt64Past2To53) {
-    constexpr int64_t past = (int64_t(1) << 53) + 1;
-    const x::json::ReverseEnumMap enums = {
-        {int64_t(past - 1), "LOW"},
-        {int64_t(past), "HIGH"},
-    };
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(past),
-            x::json::Type::String,
-            &enums
-        )
-    );
-    ASSERT_EQ(result, json("HIGH"));
-}
-
-/// @brief it should tell apart uint64 enum values near the maximum.
-TEST(FromSampleValue, EnumMatchUint64Max) {
-    constexpr auto max = std::numeric_limits<uint64_t>::max();
-    const x::json::ReverseEnumMap enums = {
-        {uint64_t(max - 1), "LOW"},
-        {max, "HIGH"},
-    };
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(max),
-            x::json::Type::String,
-            &enums
-        )
-    );
-    ASSERT_EQ(result, json("HIGH"));
-}
-
-/// @brief it should not match a double entry to an integer it only rounds to.
-TEST(FromSampleValue, EnumFloatEntryMatchesIntegerExactly) {
-    constexpr int64_t past = (int64_t(1) << 53) + 1;
-    const x::json::ReverseEnumMap enums = {{static_cast<double>(past), "ROUNDED"}};
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(past),
-            x::json::Type::String,
-            &enums
-        )
-    );
-    ASSERT_EQ(result, json("9007199254740993"));
-}
-
-/// @brief it should match an integer sample to a whole float entry.
-TEST(FromSampleValue, EnumMatchUint8ToFloatEntry) {
-    const x::json::ReverseEnumMap enums = {{1.0, "ON"}};
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(uint8_t(1)),
-            x::json::Type::Boolean,
-            &enums
-        )
-    );
-    ASSERT_EQ(result, json("ON"));
-}
-
-/// @brief it should match any NaN to a NaN entry.
-TEST(FromSampleValue, EnumMatchNaN) {
-    const x::json::ReverseEnumMap enums = {
-        {std::numeric_limits<double>::quiet_NaN(), "FAULT"},
-    };
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(std::numeric_limits<float>::signaling_NaN()),
-            x::json::Type::Number,
-            &enums
-        )
-    );
-    ASSERT_EQ(result, json("FAULT"));
-}
-
-/// @brief it should match negative zero to a zero entry.
-TEST(FromSampleValue, EnumMatchNegativeZero) {
-    const x::json::ReverseEnumMap enums = {{0.0, "OFF"}};
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(-0.0),
-            x::json::Type::String,
-            &enums
-        )
-    );
-    ASSERT_EQ(result, json("OFF"));
-}
-
-/// @brief it should narrow a double entry to the type of a float32 sample.
-TEST(FromSampleValue, EnumMatchFloat32Narrowed) {
-    const x::json::ReverseEnumMap enums = {{0.1, "TENTH"}};
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(0.1f),
-            x::json::Type::String,
-            &enums
-        )
-    );
-    ASSERT_EQ(result, json("TENTH"));
-}
-
-/// @brief it should not match a double entry past the float32 range to infinity.
-TEST(FromSampleValue, EnumEntryPastFloat32DoesNotMatchInfinity) {
-    const x::json::ReverseEnumMap enums = {{1e39, "BIG"}};
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(std::numeric_limits<float>::infinity()),
-            x::json::Type::String,
-            &enums
-        )
-    );
-    ASSERT_EQ(result, json("Infinity"));
-}
-
-/// @brief it should write a string sample as its enum label.
-TEST(FromSampleValue, EnumMatchString) {
-    const x::json::ReverseEnumMap enums = {{std::string("1"), "ON"}};
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(std::string("1")),
-            x::json::Type::String,
-            &enums
-        )
-    );
-    ASSERT_EQ(result, json("ON"));
-}
-
-/// @brief it should not match a string entry to a number.
-TEST(FromSampleValue, EnumStringEntryDoesNotMatchNumber) {
-    const x::json::ReverseEnumMap enums = {{std::string("1"), "ON"}};
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(1.0),
-            x::json::Type::Number,
-            &enums
-        )
-    );
-    ASSERT_EQ(result, json(1.0));
-}
-
-TEST(FromSampleValue, EnumNullptrBehavesNormally) {
-    const auto result = ASSERT_NIL_P(
-        x::json::from_sample_value(
-            x::telem::SampleValue(1.0),
-            x::json::Type::String,
-            nullptr
-        )
-    );
-    ASSERT_EQ(result, json("1"));
-}
-
-// ==================== from_series ====================
-
-/// @brief it should convert a JSON sample to the value that its text holds.
-TEST(FromSeries, JSON) {
-    const x::telem::Series s(
-        std::vector<std::string>{"1", R"({"a":[1,"b",null]})"},
-        x::telem::JSON_T
-    );
-    ASSERT_EQ(ASSERT_NIL_P(x::json::from_series(s, 0)), json(1));
-    ASSERT_EQ(
-        ASSERT_NIL_P(x::json::from_series(s, -1)),
-        json::parse(R"({"a":[1,"b",null]})")
-    );
-}
-
-/// @brief it should reject a JSON sample whose text is not valid JSON.
-TEST(FromSeries, InvalidJSON) {
-    const x::telem::Series s(std::string("{"), x::telem::JSON_T);
-    ASSERT_OCCURRED_AS_P(x::json::from_series(s, 0), x::json::CONVERSION_ERROR);
-}
-
-/// @brief it should convert a UUID sample to its text.
-TEST(FromSeries, UUID) {
-    const auto a = x::uuid::create();
-    const auto b = x::uuid::create();
-    x::telem::Series s(x::telem::UUID_T, 2);
-    s.write(a.data(), 1);
-    s.write(b.data(), 1);
-    ASSERT_EQ(ASSERT_NIL_P(x::json::from_series(s, 0)), json(a.to_string()));
-    ASSERT_EQ(ASSERT_NIL_P(x::json::from_series(s, -1)), json(b.to_string()));
-}
-
-/// @brief it should convert a bytes sample to padded base64 text.
-TEST(FromSeries, Bytes) {
-    const x::telem::Series s(
-        std::vector<std::string>{std::string("\x00\xff\x01\x02", 4), ""},
-        x::telem::BYTES_T
-    );
-    ASSERT_EQ(ASSERT_NIL_P(x::json::from_series(s, 0)), json("AP8BAg=="));
-    ASSERT_EQ(ASSERT_NIL_P(x::json::from_series(s, 1)), json(""));
-}
-
-/// @brief it should throw on an index past the last sample.
-TEST(FromSeries, OutOfBounds) {
-    const x::telem::Series bytes(std::vector<std::string>{}, x::telem::BYTES_T);
-    ASSERT_THROW((void) x::json::from_series(bytes, 0), std::runtime_error);
-    const x::telem::Series text(std::string("1"), x::telem::JSON_T);
-    ASSERT_THROW((void) x::json::from_series(text, 1), std::runtime_error);
-}
-
-/// @brief it should reject a series of another data type.
-TEST(FromSeries, OtherDataType) {
-    for (const auto &s: {x::telem::Series(1.0), x::telem::Series(std::string("a"))})
-        ASSERT_OCCURRED_AS_P(x::json::from_series(s, 0), x::json::CONVERSION_ERROR);
-}
-
-/// @brief it should convert JSON, UUID, and bytes values to samples and back.
-TEST(FromSeries, RoundTrip) {
-    const std::vector<std::pair<x::telem::DataType, json>> cases = {
-        {x::telem::JSON_T, json::parse(R"({"a":[1,2.5,"c",true,null]})")},
-        {x::telem::JSON_T, json("text")},
-        {x::telem::UUID_T, json("6ba7b810-9dad-11d1-80b4-00c04fd430c8")},
-        {x::telem::BYTES_T, json("SGVsbG8sIFdvcmxkIQ==")},
-    };
-    for (const auto &[dt, value]: cases) {
-        const auto sv = ASSERT_NIL_P(x::json::to_sample_value(value, dt));
-        const x::telem::Series s(sv, dt);
-        ASSERT_EQ(s.data_type(), dt);
-        ASSERT_EQ(ASSERT_NIL_P(x::json::from_series(s, 0)), value);
-    }
-}
-
-// ==================== from_timestamp ====================
-
-TEST(FromTimestamp, UnixNanosecond) {
-    const int64_t value = 1000000000000000000;
-    ASSERT_EQ(
-        x::json::from_timestamp(
-            x::telem::TimeStamp(value),
-            x::json::TimeFormat::UnixNanosecond
-        ),
-        json(value)
-    );
-}
-
-TEST(FromTimestamp, UnixNanosecondZero) {
-    ASSERT_EQ(
-        x::json::from_timestamp(
-            x::telem::TimeStamp(0),
-            x::json::TimeFormat::UnixNanosecond
-        ),
-        json(int64_t(0))
-    );
-}
-
-TEST(FromTimestamp, UnixNanosecondSubSecond) {
-    const int64_t value = 1000000000123456789;
-    ASSERT_EQ(
-        x::json::from_timestamp(
-            x::telem::TimeStamp(value),
-            x::json::TimeFormat::UnixNanosecond
-        ),
-        json(value)
-    );
-}
-
-TEST(FromTimestamp, UnixNanosecondNegative) {
-    const int64_t value = -1500000001;
-    ASSERT_EQ(
-        x::json::from_timestamp(
-            x::telem::TimeStamp(value),
-            x::json::TimeFormat::UnixNanosecond
-        ),
-        json(value)
-    );
-}
-
-TEST(FromTimestamp, UnixMicrosecond) {
-    const auto ts = x::telem::TimeStamp(int64_t(1000000000000000000));
-    ASSERT_DOUBLE_EQ(
-        x::json::from_timestamp(ts, x::json::TimeFormat::UnixMicrosecond).get<double>(),
-        1000000000000000.0
-    );
-}
-
-TEST(FromTimestamp, UnixMicrosecondZero) {
-    ASSERT_DOUBLE_EQ(
-        x::json::from_timestamp(
-            x::telem::TimeStamp(0),
-            x::json::TimeFormat::UnixMicrosecond
-        )
-            .get<double>(),
-        0.0
-    );
-}
-
-TEST(FromTimestamp, UnixMicrosecondPreservesSubMicrosecond) {
-    const auto ts = x::telem::TimeStamp(int64_t(1000000500));
-    ASSERT_DOUBLE_EQ(
-        x::json::from_timestamp(ts, x::json::TimeFormat::UnixMicrosecond).get<double>(),
-        1000000.5
-    );
-}
-
-TEST(FromTimestamp, UnixMicrosecondNegative) {
-    const auto ts = x::telem::TimeStamp(int64_t(-1500000000));
-    ASSERT_DOUBLE_EQ(
-        x::json::from_timestamp(ts, x::json::TimeFormat::UnixMicrosecond).get<double>(),
-        -1500000.0
-    );
-}
-
-/// @brief it should write a whole count of units past 2^53 as an exact integer.
-TEST(FromTimestamp, UnixMicrosecondWholePast2To53) {
-    constexpr int64_t past = (int64_t(1) << 53) + 1;
-    ASSERT_EQ(
-        x::json::from_timestamp(
-            x::telem::TimeStamp(past * 1000),
-            x::json::TimeFormat::UnixMicrosecond
-        ),
-        json(past)
-    );
-}
-
-/// @brief it should round a fraction once, from its exact decimal value.
-TEST(FromTimestamp, UnixMicrosecondRoundsOnce) {
-    const auto ts = x::telem::TimeStamp(int64_t(1767323045123456789));
-    ASSERT_EQ(
-        x::json::from_timestamp(ts, x::json::TimeFormat::UnixMicrosecond).get<double>(),
-        std::stod("1767323045123456.789")
-    );
-}
-
-/// @brief it should pad the fraction of a negative timestamp with zeros.
-TEST(FromTimestamp, UnixSecondNegativePaddedFraction) {
-    const auto ts = x::telem::TimeStamp(int64_t(-1000000001));
-    ASSERT_EQ(
-        x::json::from_timestamp(ts, x::json::TimeFormat::UnixSecond).get<double>(),
-        -1.000000001
-    );
-}
-
-TEST(FromTimestamp, UnixMillisecond) {
-    const auto ts = x::telem::TimeStamp(int64_t(1000000000000000000));
-    ASSERT_DOUBLE_EQ(
-        x::json::from_timestamp(ts, x::json::TimeFormat::UnixMillisecond).get<double>(),
-        1000000000000.0
-    );
-}
-
-TEST(FromTimestamp, UnixMillisecondZero) {
-    ASSERT_DOUBLE_EQ(
-        x::json::from_timestamp(
-            x::telem::TimeStamp(0),
-            x::json::TimeFormat::UnixMillisecond
-        )
-            .get<double>(),
-        0.0
-    );
-}
-
-TEST(FromTimestamp, UnixMillisecondPreservesSubMillisecond) {
-    const auto ts = x::telem::TimeStamp(int64_t(1500500000));
-    ASSERT_DOUBLE_EQ(
-        x::json::from_timestamp(ts, x::json::TimeFormat::UnixMillisecond).get<double>(),
-        1500.5
-    );
-}
-
-TEST(FromTimestamp, UnixMillisecondNegative) {
-    const auto ts = x::telem::TimeStamp(int64_t(-1500000000));
-    ASSERT_DOUBLE_EQ(
-        x::json::from_timestamp(ts, x::json::TimeFormat::UnixMillisecond).get<double>(),
-        -1500.0
-    );
-}
-
-TEST(FromTimestamp, UnixSecond) {
-    const auto ts = x::telem::TimeStamp(int64_t(1000000000000000000));
-    ASSERT_DOUBLE_EQ(
-        x::json::from_timestamp(ts, x::json::TimeFormat::UnixSecond).get<double>(),
-        1000000000.0
-    );
-}
-
-TEST(FromTimestamp, UnixSecondZero) {
-    ASSERT_DOUBLE_EQ(
-        x::json::from_timestamp(x::telem::TimeStamp(0), x::json::TimeFormat::UnixSecond)
-            .get<double>(),
-        0.0
-    );
-}
-
-TEST(FromTimestamp, UnixSecondPreservesSubSecond) {
-    const auto ts = x::telem::TimeStamp(int64_t(1000000000500000000));
-    ASSERT_DOUBLE_EQ(
-        x::json::from_timestamp(ts, x::json::TimeFormat::UnixSecond).get<double>(),
-        1000000000.5
-    );
-}
-
-TEST(FromTimestamp, UnixSecondNegative) {
-    const auto ts = x::telem::TimeStamp(int64_t(-1500000000));
-    ASSERT_DOUBLE_EQ(
-        x::json::from_timestamp(ts, x::json::TimeFormat::UnixSecond).get<double>(),
-        -1.5
-    );
-}
-
-TEST(FromTimestamp, ISO8601Epoch) {
-    ASSERT_EQ(
-        x::json::from_timestamp(x::telem::TimeStamp(0), x::json::TimeFormat::ISO8601),
-        json("1970-01-01T00:00:00Z")
-    );
-}
-
-TEST(FromTimestamp, ISO8601) {
-    const auto ts = x::telem::TimeStamp(int64_t(1000000000000000000));
-    ASSERT_EQ(
-        x::json::from_timestamp(ts, x::json::TimeFormat::ISO8601),
-        json("2001-09-09T01:46:40Z")
-    );
-}
-
-TEST(FromTimestamp, ISO8601WithSubSecond) {
-    const auto ts = x::telem::TimeStamp(int64_t(1000000000500000000));
-    ASSERT_EQ(
-        x::json::from_timestamp(ts, x::json::TimeFormat::ISO8601),
-        json("2001-09-09T01:46:40.5Z")
-    );
-}
-
-TEST(FromTimestamp, ISO8601Negative) {
-    const auto ts = x::telem::TimeStamp(int64_t(-1000000000000000000));
-    ASSERT_EQ(
-        x::json::from_timestamp(ts, x::json::TimeFormat::ISO8601),
-        json("1938-04-24T22:13:20Z")
-    );
-}
-
-TEST(FromTimestamp, ISO8601WithNanosecondPrecision) {
-    const auto ts = x::telem::TimeStamp(int64_t(1000000000000000001));
-    ASSERT_EQ(
-        x::json::from_timestamp(ts, x::json::TimeFormat::ISO8601),
-        json("2001-09-09T01:46:40.000000001Z")
-    );
-}
-
-// ==================== check_to_sample_value ====================
-
-TEST(CheckToSampleValue, Float64) {
-    ASSERT_TRUE(x::json::check_to_sample_value(x::telem::FLOAT64_T));
-}
-
-TEST(CheckToSampleValue, Float32) {
-    ASSERT_TRUE(x::json::check_to_sample_value(x::telem::FLOAT32_T));
-}
-
-TEST(CheckToSampleValue, Int64) {
-    ASSERT_TRUE(x::json::check_to_sample_value(x::telem::INT64_T));
-}
-
-TEST(CheckToSampleValue, Int32) {
-    ASSERT_TRUE(x::json::check_to_sample_value(x::telem::INT32_T));
-}
-
-TEST(CheckToSampleValue, Int16) {
-    ASSERT_TRUE(x::json::check_to_sample_value(x::telem::INT16_T));
-}
-
-TEST(CheckToSampleValue, Int8) {
-    ASSERT_TRUE(x::json::check_to_sample_value(x::telem::INT8_T));
-}
-
-TEST(CheckToSampleValue, Uint64) {
-    ASSERT_TRUE(x::json::check_to_sample_value(x::telem::UINT64_T));
-}
-
-TEST(CheckToSampleValue, Uint32) {
-    ASSERT_TRUE(x::json::check_to_sample_value(x::telem::UINT32_T));
-}
-
-TEST(CheckToSampleValue, Uint16) {
-    ASSERT_TRUE(x::json::check_to_sample_value(x::telem::UINT16_T));
-}
-
-TEST(CheckToSampleValue, Uint8) {
-    ASSERT_TRUE(x::json::check_to_sample_value(x::telem::UINT8_T));
-}
-
-TEST(CheckToSampleValue, Timestamp) {
-    ASSERT_TRUE(x::json::check_to_sample_value(x::telem::TIMESTAMP_T));
-}
-
-TEST(CheckToSampleValue, String) {
-    ASSERT_TRUE(x::json::check_to_sample_value(x::telem::STRING_T));
-}
-
-TEST(CheckToSampleValue, UUID) {
-    ASSERT_TRUE(x::json::check_to_sample_value(x::telem::UUID_T));
-}
-
-TEST(CheckToSampleValue, JSON) {
-    ASSERT_TRUE(x::json::check_to_sample_value(x::telem::JSON_T));
-}
-
-TEST(CheckToSampleValue, Bytes) {
-    ASSERT_TRUE(x::json::check_to_sample_value(x::telem::BYTES_T));
-}
-
-TEST(CheckToSampleValue, Unknown) {
-    ASSERT_FALSE(x::json::check_to_sample_value(x::telem::UNKNOWN_T));
-}
-
-// ==================== check_from_sample_value ====================
-
-TEST(CheckFromSampleValue, Float64ToNumberOK) {
-    ASSERT_NIL(
-        x::json::check_from_sample_value(x::telem::FLOAT64_T, x::json::Type::Number)
-    );
-}
-
-TEST(CheckFromSampleValue, Float64ToStringOK) {
-    ASSERT_NIL(
-        x::json::check_from_sample_value(x::telem::FLOAT64_T, x::json::Type::String)
-    );
-}
-
-TEST(CheckFromSampleValue, Float64ToBooleanOK) {
-    ASSERT_NIL(
-        x::json::check_from_sample_value(x::telem::FLOAT64_T, x::json::Type::Boolean)
-    );
-}
-
-TEST(CheckFromSampleValue, Int64ToNumberOK) {
-    ASSERT_NIL(
-        x::json::check_from_sample_value(x::telem::INT64_T, x::json::Type::Number)
-    );
-}
-
-TEST(CheckFromSampleValue, Int64ToStringOK) {
-    ASSERT_NIL(
-        x::json::check_from_sample_value(x::telem::INT64_T, x::json::Type::String)
-    );
-}
-
-TEST(CheckFromSampleValue, Int64ToBooleanOK) {
-    ASSERT_NIL(
-        x::json::check_from_sample_value(x::telem::INT64_T, x::json::Type::Boolean)
-    );
-}
-
-TEST(CheckFromSampleValue, Uint8ToNumberOK) {
-    ASSERT_NIL(
-        x::json::check_from_sample_value(x::telem::UINT8_T, x::json::Type::Number)
-    );
-}
-
-TEST(CheckFromSampleValue, Uint8ToStringOK) {
-    ASSERT_NIL(
-        x::json::check_from_sample_value(x::telem::UINT8_T, x::json::Type::String)
-    );
-}
-
-TEST(CheckFromSampleValue, Uint8ToBooleanOK) {
-    ASSERT_NIL(
-        x::json::check_from_sample_value(x::telem::UINT8_T, x::json::Type::Boolean)
-    );
-}
-
-TEST(CheckFromSampleValue, StringToStringOK) {
-    ASSERT_NIL(
-        x::json::check_from_sample_value(x::telem::STRING_T, x::json::Type::String)
-    );
-}
-
-TEST(CheckFromSampleValue, StringToNumberError) {
-    ASSERT_OCCURRED_AS(
-        x::json::check_from_sample_value(x::telem::STRING_T, x::json::Type::Number),
-        x::json::CONVERSION_ERROR
-    );
-}
-
-TEST(CheckFromSampleValue, StringToBooleanError) {
-    ASSERT_OCCURRED_AS(
-        x::json::check_from_sample_value(x::telem::STRING_T, x::json::Type::Boolean),
-        x::json::CONVERSION_ERROR
-    );
-}
-
-TEST(CheckFromSampleValue, TimestampToNumberError) {
-    ASSERT_OCCURRED_AS(
-        x::json::check_from_sample_value(x::telem::TIMESTAMP_T, x::json::Type::Number),
-        x::json::CONVERSION_ERROR
-    );
-}
-
-TEST(CheckFromSampleValue, TimestampToStringError) {
-    ASSERT_OCCURRED_AS(
-        x::json::check_from_sample_value(x::telem::TIMESTAMP_T, x::json::Type::String),
-        x::json::CONVERSION_ERROR
-    );
-}
-
-TEST(CheckFromSampleValue, TimestampToBooleanError) {
-    ASSERT_OCCURRED_AS(
-        x::json::check_from_sample_value(x::telem::TIMESTAMP_T, x::json::Type::Boolean),
-        x::json::CONVERSION_ERROR
-    );
-}
-
-TEST(CheckFromSampleValue, UUIDToNumberError) {
-    ASSERT_OCCURRED_AS(
-        x::json::check_from_sample_value(x::telem::UUID_T, x::json::Type::Number),
-        x::json::CONVERSION_ERROR
-    );
-}
-
-TEST(CheckFromSampleValue, UUIDToStringError) {
-    ASSERT_OCCURRED_AS(
-        x::json::check_from_sample_value(x::telem::UUID_T, x::json::Type::String),
-        x::json::CONVERSION_ERROR
-    );
-}
-
-TEST(CheckFromSampleValue, UUIDToBooleanError) {
-    ASSERT_OCCURRED_AS(
-        x::json::check_from_sample_value(x::telem::UUID_T, x::json::Type::Boolean),
-        x::json::CONVERSION_ERROR
-    );
-}
-
-TEST(CheckFromSampleValue, BytesToNumberError) {
-    ASSERT_OCCURRED_AS(
-        x::json::check_from_sample_value(x::telem::BYTES_T, x::json::Type::Number),
-        x::json::CONVERSION_ERROR
-    );
-}
-
-TEST(CheckFromSampleValue, BytesToStringError) {
-    ASSERT_OCCURRED_AS(
-        x::json::check_from_sample_value(x::telem::BYTES_T, x::json::Type::String),
-        x::json::CONVERSION_ERROR
-    );
-}
-
-TEST(CheckFromSampleValue, BytesToBooleanError) {
-    ASSERT_OCCURRED_AS(
-        x::json::check_from_sample_value(x::telem::BYTES_T, x::json::Type::Boolean),
-        x::json::CONVERSION_ERROR
-    );
-}
-
-TEST(CheckFromSampleValue, UnknownToNumberError) {
-    ASSERT_OCCURRED_AS(
-        x::json::check_from_sample_value(x::telem::UNKNOWN_T, x::json::Type::Number),
-        x::json::CONVERSION_ERROR
-    );
-}
-
-TEST(CheckFromSampleValue, UnknownToStringError) {
-    ASSERT_OCCURRED_AS(
-        x::json::check_from_sample_value(x::telem::UNKNOWN_T, x::json::Type::String),
-        x::json::CONVERSION_ERROR
-    );
-}
-
-TEST(CheckFromSampleValue, UnknownToBooleanError) {
-    ASSERT_OCCURRED_AS(
-        x::json::check_from_sample_value(x::telem::UNKNOWN_T, x::json::Type::Boolean),
-        x::json::CONVERSION_ERROR
-    );
-}
-
-TEST(CheckFromSampleValue, JSONToNumberError) {
-    ASSERT_OCCURRED_AS(
-        x::json::check_from_sample_value(x::telem::JSON_T, x::json::Type::Number),
-        x::json::CONVERSION_ERROR
-    );
-}
-
-TEST(CheckFromSampleValue, JSONToStringError) {
-    ASSERT_OCCURRED_AS(
-        x::json::check_from_sample_value(x::telem::JSON_T, x::json::Type::String),
-        x::json::CONVERSION_ERROR
-    );
-}
-
-TEST(CheckFromSampleValue, JSONToBooleanError) {
-    ASSERT_OCCURRED_AS(
-        x::json::check_from_sample_value(x::telem::JSON_T, x::json::Type::Boolean),
-        x::json::CONVERSION_ERROR
-    );
-}
-
-// ==================== zero_value ====================
-
-TEST(ZeroValue, Number) {
-    ASSERT_EQ(x::json::zero_value(x::json::Type::Number), 0);
-}
-
-TEST(ZeroValue, String) {
-    ASSERT_EQ(x::json::zero_value(x::json::Type::String), "");
-}
-
-TEST(ZeroValue, Boolean) {
-    ASSERT_EQ(x::json::zero_value(x::json::Type::Boolean), false);
-}
-
-// ==================== EnumMap ====================
 
 TEST(ToSampleValueEnum, StringToFloat64ViaEnum) {
     x::json::EnumMap enums = {{"ON", 1.0}, {"OFF", 0.0}};

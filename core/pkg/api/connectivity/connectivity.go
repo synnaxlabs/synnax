@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package connectivity lets clients check that they can reach the Core. A check returns
+// the identity of the Core and the state of its license.
 package connectivity
 
 import (
@@ -35,12 +37,7 @@ type ServiceConfig struct {
 	License *license.Service
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the connectivity API
-	// service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
@@ -68,7 +65,7 @@ type Service struct {
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +79,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 type CheckResponse struct {
 	auth.ClusterInfo
 	// License is the state of the Core's license.
-	License license.State `json:"license" msgpack:"license"`
+	License license.State `json:"license"`
 }
 
 func (s *Service) Check(context.Context, struct{}) (CheckResponse, error) {

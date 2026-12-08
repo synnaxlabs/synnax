@@ -90,25 +90,30 @@ func CheckMember(
 }
 
 // pinnedMember returns the first member of a pinned type that sits in the group with
-// key or in a group under it, or nil when there is none.
+// key or in a group under it, or nil when there is none. It reads each group once, as
+// a group of a stored cycle sits under itself.
 func (w Writer) pinnedMember(ctx context.Context, key Key) (*resource.ID, error) {
-	deps, err := resource.Dependents(ctx, w.tx, w.table, key)
-	if err != nil {
-		return nil, err
-	}
-	for _, id := range deps {
-		if id.Type != resource.TypeGroup {
-			if memberRules[id.Type].pinned {
-				return &id, nil
-			}
-			continue
-		}
-		child, err := KeyFromResourceID(id)
+	groups, passed := []Key{key}, set.New(key)
+	for i := 0; i < len(groups); i++ {
+		deps, err := resource.Dependents(ctx, w.tx, w.table, groups[i])
 		if err != nil {
 			return nil, err
 		}
-		if found, err := w.pinnedMember(ctx, child); found != nil || err != nil {
-			return found, err
+		for _, id := range deps {
+			if id.Type != resource.TypeGroup {
+				if memberRules[id.Type].pinned {
+					return &id, nil
+				}
+				continue
+			}
+			child, err := KeyFromResourceID(id)
+			if err != nil {
+				return nil, err
+			}
+			if !passed.Contains(child) {
+				passed.Add(child)
+				groups = append(groups, child)
+			}
 		}
 	}
 	return nil, nil
@@ -225,13 +230,19 @@ func retrieveGroup(ctx context.Context, snap gorp.Snapshot, key Key) (Group, err
 }
 
 // topParent returns the parent of the group at the top of g's chain, or nil when that
-// group has no parent.
+// group has no parent. A chain that comes back to a group it passed, as a v0.62 Core
+// could store, has no parent at its top.
 func topParent(ctx context.Context, snap gorp.Snapshot, g Group) (*resource.ID, error) {
+	passed := set.New(g.Key)
 	for g.Parent != nil && g.Parent.Type == resource.TypeGroup {
 		key, err := KeyFromResourceID(*g.Parent)
 		if err != nil {
 			return nil, err
 		}
+		if passed.Contains(key) {
+			return nil, nil
+		}
+		passed.Add(key)
 		if g, err = retrieveGroup(ctx, snap, key); err != nil {
 			return nil, err
 		}

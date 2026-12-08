@@ -43,11 +43,11 @@ variable "region" {
 
 variable "domain" {
   description = <<-EOT
-    Parent domain of the previews, with a wildcard record to the host. A preview is at
-    pr-<number>.<domain>. Empty uses <host IP>.sslip.io, which needs no DNS record.
+    Parent domain of the previews. Terraform creates its Route 53 zone, which the
+    parent zone must delegate to. A preview is at pr-<number>.<domain>.
   EOT
   type        = string
-  default     = ""
+  default     = "preview.synnaxlabs.com"
 }
 
 variable "repository" {
@@ -68,15 +68,90 @@ variable "license_parameter" {
   default     = "/synnax-preview/license-key"
 }
 
+variable "login_parameters" {
+  description = <<-EOT
+    Path of the SSM SecureString parameters of the GitHub login: client-id and
+    client-secret of the GitHub OAuth app, and cookie-secret.
+  EOT
+  type        = string
+  default     = "/synnax-preview/oauth2-proxy"
+}
+
+variable "github_org" {
+  description = "GitHub organization whose members may open a preview."
+  type        = string
+  default     = "synnaxlabs"
+}
+
 variable "instance_type" {
   type    = string
   default = "t3.large"
 }
 
 variable "ttl_days" {
-  description = "Days after its last deploy that the host removes a preview."
+  description = "Days with no deploy or view before a preview marked none is removed."
   type        = number
-  default     = 7
+  default     = 2
+}
+
+# The defaults fit a t3.large (2 vCPUs, 8 GiB). A memory limit is a cap, not a
+# reservation. Twenty previews may take 6400 MiB, or 12800 MiB with devices, so the caps
+# fit only while most previews stay idle. An idle Core uses about 45 MiB and 1% of a
+# vCPU, so the limits are a ceiling for a starting Core. A Core with devices also maps
+# its binary, about 205 MiB of page cache that previews of one image share, and its
+# Driver uses about 50 MiB outside the Go heap. One simulator container may take 384
+# MiB, and a deploy runs the sample or the seed container, one at a time, for up to 384
+# MiB. Each other simulator version that a preview uses takes 384 MiB more. The seeded
+# tasks add about 30 MiB to the heap while they run, and store nothing. The sample
+# simulator stores about 16 MiB a day in memory. GOMEMLIMIT makes the Go GC hold the
+# heap under 200 MiB, so a Core with devices keeps about 6 days of sample data, and one
+# without keeps about 8.
+variable "max_previews" {
+  description = "Previews the host runs at once. At the cap, a new one evicts one."
+  type        = number
+  default     = 20
+}
+
+variable "preview_cpus" {
+  description = "CPUs each preview Core may use, as docker run --cpus takes them."
+  type        = string
+  default     = "0.25"
+}
+
+variable "preview_memory" {
+  description = <<-EOT
+    Memory each preview Core without devices may use, as docker run --memory takes
+    it.
+  EOT
+  type        = string
+  default     = "320m"
+}
+
+variable "preview_devices_memory" {
+  description = <<-EOT
+    Memory each preview Core with devices and its embedded Driver may use, as docker
+    run --memory takes it.
+  EOT
+  type        = string
+  default     = "640m"
+}
+
+variable "sim_cpus" {
+  description = "CPUs the shared device simulators may use."
+  type        = string
+  default     = "0.25"
+}
+
+variable "sim_memory" {
+  description = "Memory the shared device simulators may use."
+  type        = string
+  default     = "384m"
+}
+
+variable "preview_go_memory" {
+  description = "GOMEMLIMIT of each preview Core. Keep it below preview_memory."
+  type        = string
+  default     = "200MiB"
 }
 
 data "aws_ssm_parameter" "ami" {
@@ -153,25 +228,80 @@ resource "aws_iam_role_policy_attachment" "host_ssm" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
-resource "aws_iam_role_policy_attachment" "host_ecr" {
-  role       = aws_iam_role.host.name
-  policy_arn = "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly"
+# The host pulls the Core and sample images. The other images come from public
+# registries.
+resource "aws_iam_role_policy" "host_images" {
+  role = aws_iam_role.host.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = "ecr:GetAuthorizationToken"
+        Resource = "*"
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "ecr:BatchCheckLayerAvailability",
+          "ecr:BatchGetImage",
+          "ecr:GetDownloadUrlForLayer",
+        ]
+        Resource = aws_ecr_repository.preview.arn
+      },
+    ]
+  })
 }
 
 data "aws_caller_identity" "current" {}
 
-resource "aws_iam_role_policy" "host_license" {
+locals {
+  parameter_arn = join("", [
+    "arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}",
+    ":parameter/",
+  ])
+}
+
+moved {
+  from = aws_iam_role_policy.host_license
+  to   = aws_iam_role_policy.host_parameters
+}
+
+resource "aws_iam_role_policy" "host_parameters" {
   role = aws_iam_role.host.id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
       Effect = "Allow"
       Action = "ssm:GetParameter"
-      Resource = join("", [
-        "arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}",
-        ":parameter/${trimprefix(var.license_parameter, "/")}",
-      ])
+      Resource = [
+        "${local.parameter_arn}${trimprefix(var.license_parameter, "/")}",
+        "${local.parameter_arn}${trimprefix(var.login_parameters, "/")}/*",
+      ]
     }]
+  })
+}
+
+# lego on the host gets the wildcard certificate through a DNS-01 challenge.
+resource "aws_iam_role_policy" "host_dns" {
+  role = aws_iam_role.host.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "route53:ChangeResourceRecordSets",
+          "route53:ListResourceRecordSets",
+        ]
+        Resource = aws_route53_zone.preview.arn
+      },
+      {
+        Effect   = "Allow"
+        Action   = "route53:GetChange"
+        Resource = "arn:aws:route53:::change/*"
+      },
+    ]
   })
 }
 
@@ -181,32 +311,60 @@ resource "aws_iam_instance_profile" "host" {
 }
 
 resource "aws_instance" "host" {
-  ami                         = data.aws_ssm_parameter.ami.value
-  instance_type               = var.instance_type
-  ebs_optimized               = true
-  monitoring                  = true
-  iam_instance_profile        = aws_iam_instance_profile.host.name
-  vpc_security_group_ids      = [aws_security_group.preview.id]
-  user_data_replace_on_change = true
-  user_data = templatefile("${path.module}/bootstrap.sh", {
-    domain    = local.domain
-    ttl_days  = var.ttl_days
-    license   = var.license_parameter
-    region    = var.region
+  ami                    = data.aws_ssm_parameter.ami.value
+  instance_type          = var.instance_type
+  ebs_optimized          = true
+  monitoring             = true
+  iam_instance_profile   = aws_iam_instance_profile.host.name
+  vpc_security_group_ids = [aws_security_group.preview.id]
+  # Raw user data has a 16 KB limit, and preview.sh alone is over it. cloud-init
+  # decompresses gzip user data.
+  user_data_base64 = base64gzip(templatefile("${path.module}/bootstrap.sh", {
+    env       = local.host_env
     caddyfile = file("${path.module}/Caddyfile")
     preview   = file("${path.module}/preview.sh")
-  })
+  }))
   root_block_device {
     volume_size = 60
     volume_type = "gp3"
   }
+  # A hop limit of 1 keeps the role from bridge network containers, such as the
+  # preview Cores.
   metadata_options {
-    http_tokens = "required"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 1
   }
   tags = { Name = "synnax-preview" }
+  # The first upgrade gets the certificate through the role.
+  depends_on = [aws_iam_role_policy.host_dns]
+  # User data only bootstraps a new host. install.sh brings a running host up to date,
+  # so a script or setting change never replaces the host under live previews. The
+  # user_data entry keeps the state's old raw user data from a diff.
   lifecycle {
-    ignore_changes = [ami]
+    ignore_changes = [ami, user_data, user_data_base64]
   }
+}
+
+locals {
+  host_env = <<-EOT
+    PREVIEW_DOMAIN=${var.domain}
+    PREVIEW_ZONE_ID=${aws_route53_zone.preview.zone_id}
+    PREVIEW_ACME=/etc/caddy/acme
+    PREVIEW_SITES=/etc/caddy/sites
+    PREVIEW_TTL_DAYS=${var.ttl_days}
+    PREVIEW_LICENSE_PARAMETER=${var.license_parameter}
+    PREVIEW_LOGIN_PARAMETERS=${var.login_parameters}
+    PREVIEW_GITHUB_ORG=${var.github_org}
+    PREVIEW_REGION=${var.region}
+    PREVIEW_MAX=${var.max_previews}
+    PREVIEW_CPUS=${var.preview_cpus}
+    PREVIEW_MEMORY=${var.preview_memory}
+    PREVIEW_DEVICES_MEMORY=${var.preview_devices_memory}
+    PREVIEW_GO_MEMORY=${var.preview_go_memory}
+    PREVIEW_SIM_CPUS=${var.sim_cpus}
+    PREVIEW_SIM_MEMORY=${var.sim_memory}
+    PREVIEW_LOGS=/var/log/caddy
+  EOT
 }
 
 resource "aws_eip" "host" {
@@ -218,8 +376,18 @@ resource "aws_eip_association" "host" {
   instance_id   = aws_instance.host.id
 }
 
-locals {
-  domain = coalesce(var.domain, "${replace(aws_eip.host.public_ip, ".", "-")}.sslip.io")
+resource "aws_route53_zone" "preview" {
+  # checkov:skip=CKV2_AWS_38:The parent zone is unsigned, so signing adds no trust.
+  # checkov:skip=CKV2_AWS_39:The zone holds one record to a public host.
+  name = var.domain
+}
+
+resource "aws_route53_record" "previews" {
+  zone_id = aws_route53_zone.preview.zone_id
+  name    = "*.${var.domain}"
+  type    = "A"
+  ttl     = 300
+  records = [aws_eip.host.public_ip]
 }
 
 resource "aws_iam_openid_connect_provider" "github" {
@@ -257,6 +425,48 @@ data "aws_iam_policy_document" "ci_trust" {
   }
 }
 
+locals {
+  image = join("", [
+    replace(aws_ecr_repository.preview.repository_url, ".", "\\."),
+    ":pr-[0-9]+-[0-9a-f]{40}-[0-9]+-[0-9]+",
+  ])
+  notice_time = "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"
+}
+
+# Any workflow on a pull request branch can assume the CI role, so the role may send
+# only this document. Its pattern admits the preview commands that preview.yaml sends,
+# and no shell syntax.
+resource "aws_ssm_document" "preview" {
+  name            = "synnax-preview"
+  document_type   = "Command"
+  document_format = "JSON"
+  content = jsonencode({
+    schemaVersion = "2.2"
+    description   = "Runs one preview command on the preview host."
+    parameters = {
+      commands = {
+        type        = "String"
+        description = "The preview command line."
+        allowedPattern = join("", [
+          "^/usr/local/bin/preview (",
+          "up [0-9]+ ${local.image} ${local.image}-sample (human|none) [0-9]+",
+          "( ${local.image}-devices)?",
+          "|mark [0-9]+ (human|none) [0-9]+",
+          "|down [0-9]+",
+          "|notices",
+          "|ack( [0-9]+ ${local.notice_time})+",
+          ")$",
+        ])
+      }
+    }
+    mainSteps = [{
+      action = "aws:runShellScript"
+      name   = "preview"
+      inputs = { runCommand = ["{{ commands }}"] }
+    }]
+  })
+}
+
 data "aws_iam_policy_document" "ci" {
   statement {
     actions   = ["ecr:GetAuthorizationToken"]
@@ -274,11 +484,8 @@ data "aws_iam_policy_document" "ci" {
     resources = [aws_ecr_repository.preview.arn]
   }
   statement {
-    actions = ["ssm:SendCommand"]
-    resources = [
-      aws_instance.host.arn,
-      "arn:aws:ssm:${var.region}::document/AWS-RunShellScript",
-    ]
+    actions   = ["ssm:SendCommand"]
+    resources = [aws_instance.host.arn, aws_ssm_document.preview.arn]
   }
   statement {
     actions   = ["ssm:GetCommandInvocation"]
@@ -306,14 +513,23 @@ output "instance_id" {
 }
 
 output "public_ip" {
-  description = "Target of the wildcard DNS record *.<domain>."
-  value       = aws_eip.host.public_ip
+  value = aws_eip.host.public_ip
 }
 
 output "domain" {
-  value = local.domain
+  value = var.domain
+}
+
+output "name_servers" {
+  description = "The NS records the parent zone needs for <domain>."
+  value       = aws_route53_zone.preview.name_servers
 }
 
 output "ecr_repository_url" {
   value = aws_ecr_repository.preview.repository_url
+}
+
+output "host_env" {
+  description = "The settings install.sh writes to the host."
+  value       = local.host_env
 }

@@ -1,0 +1,77 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cluster_test
+
+import (
+	"testing"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	apicluster "github.com/synnaxlabs/synnax/pkg/api/kafka/cluster"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+func TestAPIKafkaCluster(t *testing.T) {
+	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
+	RunSpecs(t, "API Kafka Cluster Suite", SuiteConfig())
+}
+
+var _ = ShouldNotLeakGoroutinesPerSpec()
+
+var (
+	db     *gorp.DB
+	svc    *service.Layer
+	apiSvc *apicluster.Service
+	// These handlers run their routes as the API layer binds them.
+	create   freighter.UnaryHandler[apicluster.CreateRequest, apicluster.CreateResponse]
+	dispatch freighter.UnaryHandler[apicluster.DispatchRequest, struct{}]
+	del      freighter.UnaryHandler[apicluster.DeleteRequest, struct{}]
+	retrieve freighter.UnaryHandler[
+		apicluster.RetrieveRequest,
+		apicluster.RetrieveResponse,
+	]
+)
+
+var _ = BeforeSuite(func(ctx SpecContext) {
+	ShouldNotLeakGoroutines()
+	node := testutil.NewNode(ctx)
+	db = node.DB
+	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.Rack.NewWriter(tx).Apply(
+			ctx,
+			svc.Rack.EmbeddedKey,
+			rack.NewSetAction(rack.SetPayload{
+				Path:  []string{"integrations"},
+				Value: []string{cluster.Integration},
+			}),
+		)
+	})).To(Succeed())
+	apiSvc = MustSucceed(apicluster.NewService(apicluster.ServiceConfig{
+		Cluster: svc.Kafka.Clusters,
+		Status:  svc.Status,
+	}))
+	binder := apitestutil.NewBinder(node.DB, svc)
+	create = bind.Write(binder, apiSvc.Create)
+	dispatch = bind.Write(binder, apiSvc.Dispatch)
+	del = bind.Write(binder, apiSvc.Delete)
+	retrieve = bind.Read(binder, apiSvc.Retrieve)
+})

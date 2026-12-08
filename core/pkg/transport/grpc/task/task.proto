@@ -29,10 +29,6 @@ service TaskDeleteService {
   rpc Exec(DeleteRequest) returns (google.protobuf.Empty);
 }
 
-service TaskCopyService {
-  rpc Exec(CopyRequest) returns (CopyResponse);
-}
-
 service TaskDispatchService {
   rpc Exec(DispatchRequest) returns (google.protobuf.Empty);
 }
@@ -53,16 +49,6 @@ message RetrieveRequest {
 
 message DeleteRequest {
   repeated string keys = 1;
-}
-
-message CopyRequest {
-  string key = 1;
-  string name = 2;
-  bool snapshot = 3;
-}
-
-message CopyResponse {
-  service.task.pb.Task task = 1;
 }
 
 // DispatchRequest applies actions to one task.

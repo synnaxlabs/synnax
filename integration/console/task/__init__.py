@@ -23,7 +23,7 @@ from console.task.channels.analog_input import (
     PressureBridgeTwoPointLinear,
     Resistance,
     StrainGauge,
-    TemperatureBuiltInSensor,
+    TemperatureBuiltinSensor,
     Thermocouple,
     TorqueBridgeTable,
     TorqueBridgeTwoPointLinear,
@@ -40,6 +40,7 @@ from console.task.channels.counter_input import (
     TwoEdgeSeparation,
 )
 from console.task.counter_read import CounterRead
+from console.task.kafka import KafkaRead, KafkaTask, KafkaWrite
 from console.task.modbus import ModbusRead, ModbusTask, ModbusWrite
 from console.task.mqtt import MQTTEdge, MQTTRead, MQTTTask, MQTTWrite
 from console.task.ni import NITask
@@ -60,6 +61,9 @@ __all__ = [
     "ForceBridgeTwoPointLinear",
     "ForceIEPE",
     "Frequency",
+    "KafkaRead",
+    "KafkaTask",
+    "KafkaWrite",
     "MQTTEdge",
     "MQTTRead",
     "MQTTTask",
@@ -79,7 +83,7 @@ __all__ = [
     "Resistance",
     "SemiPeriod",
     "StrainGauge",
-    "TemperatureBuiltInSensor",
+    "TemperatureBuiltinSensor",
     "Thermocouple",
     "TorqueBridgeTable",
     "TorqueBridgeTwoPointLinear",

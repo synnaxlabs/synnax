@@ -1,0 +1,38 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+from typing import Unpack
+
+import synnax as sy
+from console.layout import LayoutClient
+from console.task.channels.analog import Analog, Options
+
+
+class TemperatureBuiltinSensor(Analog):
+    """
+    Temperature Built-In Sensor channel type for NI analog read tasks.
+
+    Supported kwargs (in addition to Analog base kwargs):
+        temperature_units (str): "DegC", "DegF", "Kelvins", "DegR"
+    """
+
+    chan_type = "Temperature built-in sensor"
+
+    def __init__(
+        self,
+        layout: LayoutClient,
+        name: str,
+        device: str,
+        *,
+        temperature_units: sy.ni.TemperatureUnits | None = None,
+        **kwargs: Unpack[Options],
+    ) -> None:
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
+
+        self._configure_dropdown("Temperature units", temperature_units)

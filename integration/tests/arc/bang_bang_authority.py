@@ -10,7 +10,7 @@
 from examples.simulators import PressSimDAQ, SimDAQ
 
 import synnax as sy
-from framework.utils import create_virtual_channel
+from framework.utils import create_virtual_channel, hold
 from tests.arc.arc import ArcCase
 
 ARC_BANG_BANG_SOURCE = """
@@ -119,24 +119,11 @@ class BangBangAuthority(ArcCase):
     sim_daq_class: type[SimDAQ] | None = PressSimDAQ
 
     def setup(self) -> None:
-        self._press_writer: sy.Writer | None = None
-        self._vent_writer: sy.Writer | None = None
         create_virtual_channel(self.client, "bb_stop_cmd", data_type=sy.DataType.UINT8)
         super().setup()
         self.set_manual_timeout(60)
 
     def verify_sequence_execution(self) -> None:
-        try:
-            self._verify()
-        finally:
-            for w in (self._press_writer, self._vent_writer):
-                if w is not None:
-                    with self._try_to("close control writer"):
-                        w.close()
-            self._press_writer = None
-            self._vent_writer = None
-
-    def _verify(self) -> None:
         # Phase 1: Verify bang-bang controller is running.
         # Starting pressure is 0, so high_bang opens the press valve.
         self.log("Phase 1: Waiting for bang-bang to drive press valve open...")
@@ -153,7 +140,7 @@ class BangBangAuthority(ArcCase):
         # Wait beyond the stop wait{250ms} to ensure yield is active, then assert
         # the valve has not returned to 1 (which would indicate spurious re-entry).
         self.log("Phase 3: Asserting no re-entry from stale start signal...")
-        sy.sleep(0.4)  # noqa: TID251 hold: nothing may change
+        hold(0.4, reason="nothing may change")
         self.wait_for_eq("press_vlv_state", 0, timeout=0)
         self.log("Sequence correctly remains in yield")
 
@@ -162,7 +149,7 @@ class BangBangAuthority(ArcCase):
         # cover the command channels' indexes, not just the command channels.
         self.log("Phase 4: Verifying external writer takes control during yield...")
         yield_writer = self.client.open_writer(
-            sy.TimeStamp.now(),
+            sy.Timestamp.now(),
             [
                 "press_vlv_cmd_time",
                 "press_vlv_cmd",
@@ -175,9 +162,9 @@ class BangBangAuthority(ArcCase):
         try:
             yield_writer.write(
                 {
-                    "press_vlv_cmd_time": sy.TimeStamp.now(),
+                    "press_vlv_cmd_time": sy.Timestamp.now(),
                     "press_vlv_cmd": 1,
-                    "vent_vlv_cmd_time": sy.TimeStamp.now(),
+                    "vent_vlv_cmd_time": sy.Timestamp.now(),
                     "vent_vlv_cmd": 1,
                 }
             )
@@ -186,9 +173,9 @@ class BangBangAuthority(ArcCase):
             self.log("External writer commanded both valves during yield")
             yield_writer.write(
                 {
-                    "press_vlv_cmd_time": sy.TimeStamp.now(),
+                    "press_vlv_cmd_time": sy.Timestamp.now(),
                     "press_vlv_cmd": 0,
-                    "vent_vlv_cmd_time": sy.TimeStamp.now(),
+                    "vent_vlv_cmd_time": sy.Timestamp.now(),
                     "vent_vlv_cmd": 0,
                 }
             )
@@ -208,48 +195,39 @@ class BangBangAuthority(ArcCase):
         # Open external writers at authority 50 — they should NOT be able to
         # take control since ARC reclaimed at 220 on both channels.
         self.log("Phase 6: Verifying press_vlv_cmd reclaimed by ARC...")
-        self._press_writer = self.client.open_writer(
-            sy.TimeStamp.now(),
+        with self.client.open_writer(
+            sy.Timestamp.now(),
             ["press_vlv_cmd_time", "press_vlv_cmd"],
             authorities=50,
             err_on_unauthorized=False,
-        )
-        self._press_writer.write(
-            {
-                "press_vlv_cmd_time": sy.TimeStamp.now(),
-                "press_vlv_cmd": 0,
-            }
-        )
-        self.wait_for_eq("press_vlv_state", 1, timeout=5)
-        self.log("press_vlv_cmd correctly reclaimed by ARC")
+        ) as press_writer:
+            press_writer.write(
+                {
+                    "press_vlv_cmd_time": sy.Timestamp.now(),
+                    "press_vlv_cmd": 0,
+                }
+            )
+            self.wait_for_eq("press_vlv_state", 1, timeout=5)
+            self.log("press_vlv_cmd correctly reclaimed by ARC")
 
-        self.log("Verifying vent_vlv_cmd reclaimed by ARC...")
-        self._vent_writer = self.client.open_writer(
-            sy.TimeStamp.now(),
-            ["vent_vlv_cmd_time", "vent_vlv_cmd"],
-            authorities=50,
-            err_on_unauthorized=False,
-        )
-        self._vent_writer.write(
-            {
-                "vent_vlv_cmd_time": sy.TimeStamp.now(),
-                "vent_vlv_cmd": 0,
-            }
-        )
-        press_state = self.get_value("press_vlv_state")
-        vent_state = self.get_value("vent_vlv_state")
-        self.log(
-            f"After external write attempt: press_vlv_state={press_state}, "
-            f"vent_vlv_state={vent_state}"
-        )
-        self.wait_for_eq("press_vlv_state", 1, timeout=5)
-        self.log("Both channels symmetrically reclaimed by ARC after re-entry")
-
-    def teardown(self) -> None:
-        for w in (self._press_writer, self._vent_writer):
-            if w is not None:
-                with self._try_to("close control writer"):
-                    w.close()
-        self._press_writer = None
-        self._vent_writer = None
-        super().teardown()
+            self.log("Verifying vent_vlv_cmd reclaimed by ARC...")
+            with self.client.open_writer(
+                sy.Timestamp.now(),
+                ["vent_vlv_cmd_time", "vent_vlv_cmd"],
+                authorities=50,
+                err_on_unauthorized=False,
+            ) as vent_writer:
+                vent_writer.write(
+                    {
+                        "vent_vlv_cmd_time": sy.Timestamp.now(),
+                        "vent_vlv_cmd": 0,
+                    }
+                )
+                press_state = self.get_value("press_vlv_state")
+                vent_state = self.get_value("vent_vlv_state")
+                self.log(
+                    f"After external write attempt: press_vlv_state={press_state}, "
+                    f"vent_vlv_state={vent_state}"
+                )
+                self.wait_for_eq("press_vlv_state", 1, timeout=5)
+                self.log("Both channels symmetrically reclaimed by ARC after re-entry")

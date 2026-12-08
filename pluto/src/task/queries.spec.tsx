@@ -7,24 +7,23 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { status, task } from "@synnaxlabs/client";
+import { type rack, status, task } from "@synnaxlabs/client";
 import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
-import { deep, id, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { deep, id, map } from "@synnaxlabs/x";
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { type PropsWithChildren, type ReactElement, useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import z from "zod";
 
 import { Task } from "@/task";
-import { renderHookSuspended } from "@/testutil/render";
-import { createAsyncSynnaxWrapper } from "@/testutil/Synnax";
+import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
 
 const client = createTestClient();
 
 // A routing key is the key of a secret, which must exist when a config names it.
 const createRoutingKey = async (): Promise<string> =>
-  (await client.secrets.set({ name: "Routing key", source: "stored", value: "rk" }))
+  (await client.secrets.create({ name: "Routing key", source: "stored", value: "rk" }))
     .key;
 const ROUTING_KEY = await createRoutingKey();
 const OTHER_ROUTING_KEY = await createRoutingKey();
@@ -56,7 +55,7 @@ describe("queries", () => {
       const renders = new Map<task.Key, number>();
       const Item = ({ itemKey }: { itemKey: task.Key }): ReactElement => {
         const t = List.useItem<task.Key, task.Task>(itemKey);
-        renders.set(itemKey, (renders.get(itemKey) ?? 0) + 1);
+        map.increment(renders, itemKey);
         return <span>{`${t?.name} ${t?.status?.variant ?? "none"}`}</span>;
       };
       const renderItem = ({ key }: { key: task.Key }) => (
@@ -398,201 +397,6 @@ describe("queries", () => {
     });
   });
 
-  describe("useCreateSnapshot", () => {
-    const createRange = async () =>
-      await client.ranges.create({
-        name: `snapshots-${id.create()}`,
-        timeRange: new TimeRange(TimeStamp.now(), TimeStamp.MAX),
-      });
-
-    it("should create a snapshot of a single task", async () => {
-      const rack = await client.racks.create({
-        name: "snapshotRack",
-      });
-      const originalName = id.create();
-      const originalTask = await rack.createTask({
-        name: originalName,
-        type: "pagerduty_alert",
-        config: { routingKey: ROUTING_KEY },
-      });
-      const rng = await createRange();
-
-      const { result } = renderHook(() => Task.useCreateSnapshot(), { wrapper });
-
-      await act(async () => {
-        await result.current.updateAsync({
-          tasks: { key: originalTask.key, name: originalTask.name },
-          range: rng.key,
-        });
-      });
-
-      await waitFor(() => expect(result.current.variant).toEqual("success"));
-
-      const snapshot = await client.tasks.retrieve({
-        name: `${originalName} (Snapshot)`,
-      });
-      expect(snapshot.name).toEqual(`${originalName} (Snapshot)`);
-      expect(snapshot.snapshot).toBe(true);
-      expect(snapshot.config).toMatchObject({ routingKey: ROUTING_KEY });
-    });
-
-    it("should create snapshots of multiple tasks", async () => {
-      const rack = await client.racks.create({
-        name: "multiSnapshotRack",
-      });
-      const originalName1 = id.create();
-      const originalName2 = id.create();
-      const task1 = await rack.createTask({
-        name: originalName1,
-        type: "pagerduty_alert",
-        config: { routingKey: ROUTING_KEY },
-      });
-      const task2 = await rack.createTask({
-        name: originalName2,
-        type: "pagerduty_alert",
-        config: { routingKey: OTHER_ROUTING_KEY },
-      });
-      const rng = await createRange();
-
-      const { result } = renderHook(() => Task.useCreateSnapshot(), { wrapper });
-
-      await act(async () => {
-        await result.current.updateAsync({
-          tasks: [
-            { key: task1.key, name: task1.name },
-            { key: task2.key, name: task2.name },
-          ],
-          range: rng.key,
-        });
-      });
-
-      await waitFor(() => expect(result.current.variant).toEqual("success"));
-
-      await waitFor(async () => {
-        const firstSnapshotName = `${originalName1} (Snapshot)`;
-        const secondSnapshotName = `${originalName2} (Snapshot)`;
-        const snapshots = await client.tasks.retrieve({
-          name: [firstSnapshotName, secondSnapshotName],
-        });
-        const snapshot1 = snapshots.find((s) => s.name === firstSnapshotName);
-        const snapshot2 = snapshots.find((s) => s.name === secondSnapshotName);
-        expect(snapshot1).toBeDefined();
-        expect(snapshot2).toBeDefined();
-        expect(snapshot1?.snapshot).toBe(true);
-        expect(snapshot2?.snapshot).toBe(true);
-        expect(snapshot1?.config).toMatchObject({ routingKey: ROUTING_KEY });
-        expect(snapshot2?.config).toMatchObject({ routingKey: OTHER_ROUTING_KEY });
-      });
-    });
-
-    it("should place each snapshot in the range", async () => {
-      const rack = await client.racks.create({ name: "rangeRack" });
-      const originalTask = await rack.createTask({
-        name: id.create(),
-        type: "pagerduty_alert",
-        config: {},
-      });
-      const rng = await createRange();
-
-      const { result } = renderHook(() => Task.useCreateSnapshot(), { wrapper });
-
-      await act(async () => {
-        await result.current.updateAsync({
-          tasks: { key: originalTask.key, name: originalTask.name },
-          range: rng.key,
-        });
-      });
-
-      await waitFor(() => expect(result.current.variant).toEqual("success"));
-
-      const inRange = await client.tasks.retrieve({ ranges: [rng.key] });
-      expect(inRange.map(({ name }) => name)).toEqual([
-        `${originalTask.name} (Snapshot)`,
-      ]);
-      expect(inRange[0].range).toEqual(rng.key);
-    });
-
-    it("should preserve task configuration in snapshots", async () => {
-      const rack = await client.racks.create({
-        name: "configRack",
-      });
-      await client.statuses.set({
-        key: "st1",
-        name: "st1",
-        variant: "info",
-        message: "st1",
-      });
-      const complexConfig = {
-        routingKey: ROUTING_KEY,
-        autoStart: true,
-        alerts: [{ key: "a1", status: "st1" }],
-      };
-      const originalName = id.create();
-      const originalTask = await rack.createTask({
-        name: originalName,
-        type: "pagerduty_alert",
-        config: complexConfig,
-      });
-      const rng = await createRange();
-
-      const { result } = renderHook(() => Task.useCreateSnapshot(), { wrapper });
-
-      await act(async () => {
-        await result.current.updateAsync({
-          tasks: { key: originalTask.key, name: originalTask.name },
-          range: rng.key,
-        });
-      });
-
-      await waitFor(() => expect(result.current.variant).toEqual("success"));
-
-      const snapshot = await client.tasks.retrieve({
-        name: `${originalName} (Snapshot)`,
-      });
-      expect(snapshot).toBeDefined();
-      expect(snapshot.config).toMatchObject(complexConfig);
-      expect(snapshot.type).toEqual("pagerduty_alert");
-    });
-  });
-
-  describe("useRange", () => {
-    const renderRange = async (key: task.Key) =>
-      await renderHookSuspended(
-        () => {
-          Task.useEnsure({ key });
-          return Task.useRange({ key });
-        },
-        { wrapper },
-      );
-
-    it("should return the range of a snapshot", async () => {
-      const rack = await client.racks.create({ name: "rangeRack" });
-      const original = await rack.createTask({
-        name: id.create(),
-        type: "pagerduty_alert",
-        config: { routingKey: ROUTING_KEY },
-      });
-      const rng = await client.ranges.create({
-        name: `range-${id.create()}`,
-        timeRange: new TimeRange(TimeStamp.now(), TimeStamp.MAX),
-      });
-      const snapshot = await client.tasks.copy(original.key, "Snapshot", true, rng.key);
-      const { result } = await renderRange(snapshot.key);
-      await waitFor(() => expect(result.current).toEqual(rng.key));
-    });
-
-    it("should return nothing for a task in no range", async () => {
-      const rack = await client.racks.create({ name: "noRangeRack" });
-      const tsk = await rack.createTask({
-        name: id.create(),
-        type: "pagerduty_alert",
-        config: { routingKey: OTHER_ROUTING_KEY },
-      });
-      const { result } = await renderRange(tsk.key);
-      expect(result.current).toBeUndefined();
-    });
-  });
-
   describe("useMultiple", () => {
     it("should add a task on the rack created after the query resolves", async () => {
       const rack = await client.racks.create({ name: "testRack" });
@@ -616,6 +420,20 @@ describe("queries", () => {
   });
 
   describe("useDelete", () => {
+    /** Renders the task list of a rack next to a delete hook, and loads the list. */
+    const renderListAndDelete = (rackKey: rack.Key) => {
+      const { result } = renderHook(
+        () => {
+          const list = Task.useList({ query: { where: { rack: { eq: rackKey } } } });
+          const del = Task.useDelete();
+          return { list, del };
+        },
+        { wrapper },
+      );
+      act(() => result.current.list.more());
+      return result;
+    };
+
     it("should delete a single task", async () => {
       const rack = await client.racks.create({
         name: "deleteRack",
@@ -626,15 +444,7 @@ describe("queries", () => {
         config: {},
       });
 
-      const { result } = renderHook(
-        () => {
-          const list = Task.useList({ query: { where: { rack: { eq: rack.key } } } });
-          const del = Task.useDelete();
-          return { list, del };
-        },
-        { wrapper },
-      );
-      act(() => result.current.list.more());
+      const result = renderListAndDelete(rack.key);
       await waitFor(() => expect(result.current.list.data).toEqual([testTask.key]));
 
       await act(async () => {
@@ -660,15 +470,7 @@ describe("queries", () => {
         config: {},
       });
 
-      const { result } = renderHook(
-        () => {
-          const list = Task.useList({ query: { where: { rack: { eq: rack.key } } } });
-          const del = Task.useDelete();
-          return { list, del };
-        },
-        { wrapper },
-      );
-      act(() => result.current.list.more());
+      const result = renderListAndDelete(rack.key);
       await waitFor(() => expect(result.current.list.data).toHaveLength(2));
 
       await act(async () => {
@@ -712,7 +514,6 @@ describe("queries", () => {
         type: "pagerduty_alert",
         config: { routingKey: ROUTING_KEY },
         configHash: t.configHash,
-        snapshot: false,
       });
     });
 

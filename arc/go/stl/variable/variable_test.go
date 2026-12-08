@@ -15,12 +15,14 @@ import (
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
+	stltestutil "github.com/synnaxlabs/arc/stl/testutil"
 	"github.com/synnaxlabs/arc/stl/variable"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -55,7 +57,7 @@ func registerState(ctx SpecContext) *node.ProgramState {
 	}
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-	return node.New(analyzed)
+	return MustSucceed(node.New(analyzed))
 }
 
 // exprReadState builds a variable node "v" fed by a dispatcher stand-in "d" on
@@ -102,7 +104,7 @@ func exprReadState(ctx SpecContext) *node.ProgramState {
 	}
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-	return node.New(analyzed)
+	return MustSucceed(node.New(analyzed))
 }
 
 // emit writes data and a second-precision timestamp to a node's first output.
@@ -110,6 +112,25 @@ func emit[T telem.Sample](n *node.State, value T, seconds telem.TimeStamp) {
 	*n.Output(0) = telem.NewSeriesV(value)
 	*n.OutputTime(0) = telem.NewSeriesSecondsTSV(seconds)
 	n.MarkFresh(0)
+}
+
+// emitAll writes one sample of data and one second-precision timestamp for each value
+// to a node's first output.
+func emitAll(n *node.State, values []int64, seconds []telem.TimeStamp) {
+	*n.Output(0) = telem.NewSeriesV(values...)
+	*n.OutputTime(0) = telem.NewSeriesSecondsTSV(seconds...)
+	n.MarkFresh(0)
+}
+
+// expectAStampPerSample expects one distinct, increasing timestamp for each sample of
+// v's output.
+func expectAStampPerSample(v *node.State) {
+	GinkgoHelper()
+	stamps := v.OutputTime(0).Unmarshal[telem.TimeStamp]()
+	Expect(stamps).To(HaveLen(int(v.Output(0).Len())))
+	for i := 1; i < len(stamps); i++ {
+		Expect(stamps[i]).To(BeNumerically(">", stamps[i-1]))
+	}
 }
 
 var _ = Describe("Variable", func() {
@@ -121,9 +142,11 @@ var _ = Describe("Variable", func() {
 	BeforeEach(func(ctx SpecContext) {
 		factory = variable.NewHost()
 		marked = nil
-		nodeCtx = node.Context{Context: ctx, MarkChanged: func(i int) {
-			marked = append(marked, i)
-		}}
+		nodeCtx = node.Context{
+			Context:       ctx,
+			MarkChanged:   func(i int) { marked = append(marked, i) },
+			ReserveStamps: stltestutil.ReserveStamps(0),
+		}
 	})
 
 	Describe("Create", func() {
@@ -228,7 +251,7 @@ var _ = Describe("Variable", func() {
 				n := mk("variable")
 				n.Next(nodeCtx)
 				Expect(marked).To(ConsistOf(0))
-				Expect(*v.Output(0)).To(telem.MatchSeriesDataV[int64](42))
+				Expect(*v.Output(0)).To(MatchSeriesDataV[int64](42))
 				Expect(v.OutputTime(0).Len()).To(Equal(int64(1)))
 			},
 		)
@@ -246,7 +269,7 @@ var _ = Describe("Variable", func() {
 			emit(f, int64(7), 10)
 			n.Next(nodeCtx)
 			Expect(marked).To(HaveLen(2))
-			Expect(*v.Output(0)).To(telem.MatchSeriesDataV[int64](7))
+			Expect(*v.Output(0)).To(MatchSeriesDataV[int64](7))
 		})
 
 		It(
@@ -256,9 +279,17 @@ var _ = Describe("Variable", func() {
 				emit(f, int64(7), 10)
 				n.Next(nodeCtx)
 				Expect(marked).To(ConsistOf(0))
-				Expect(*v.Output(0)).To(telem.MatchSeriesDataV[int64](7))
+				Expect(*v.Output(0)).To(MatchSeriesDataV[int64](7))
 			},
 		)
+
+		It("Should stamp each sample of a feeder's value", func() {
+			n := mk("variable")
+			emitAll(f, []int64{1, 2, 3}, []telem.TimeStamp{10, 11, 12})
+			n.Next(nodeCtx)
+			Expect(*v.Output(0)).To(MatchSeriesDataV[int64](1, 2, 3))
+			expectAStampPerSample(v)
+		})
 
 		It("Should not alias the feeder's output buffer", func() {
 			n := mk("variable")
@@ -266,14 +297,14 @@ var _ = Describe("Variable", func() {
 			emit(f, int64(7), 10)
 			n.Next(nodeCtx)
 			f.Output(0).Data[0] = 9
-			Expect(*v.Output(0)).To(telem.MatchSeriesDataV[int64](7))
+			Expect(*v.Output(0)).To(MatchSeriesDataV[int64](7))
 		})
 
 		Context("with a := variable", func() {
 			It("Should restore the initial value on Reset", func() {
 				n := mk("variable")
 				n.Reset(node.Context{})
-				Expect(*v.Output(0)).To(telem.MatchSeriesDataV[int64](42))
+				Expect(*v.Output(0)).To(MatchSeriesDataV[int64](42))
 				Expect(v.OutputTime(0).Len()).To(Equal(int64(1)))
 			})
 
@@ -293,7 +324,7 @@ var _ = Describe("Variable", func() {
 					n := mk("variable")
 					emit(f, int64(99), 10)
 					n.Reset(node.Context{})
-					Expect(*v.Output(0)).To(telem.MatchSeriesDataV[int64](42))
+					Expect(*v.Output(0)).To(MatchSeriesDataV[int64](42))
 					n.Next(nodeCtx)
 					Expect(marked).To(BeEmpty())
 				},
@@ -306,9 +337,9 @@ var _ = Describe("Variable", func() {
 					n.Reset(node.Context{})
 					emit(f, int64(7), 10)
 					n.Next(nodeCtx)
-					Expect(*v.Output(0)).To(telem.MatchSeriesDataV[int64](7))
+					Expect(*v.Output(0)).To(MatchSeriesDataV[int64](7))
 					n.Reset(node.Context{})
-					Expect(*v.Output(0)).To(telem.MatchSeriesDataV[int64](42))
+					Expect(*v.Output(0)).To(MatchSeriesDataV[int64](42))
 				},
 			)
 
@@ -317,7 +348,7 @@ var _ = Describe("Variable", func() {
 				n.Reset(node.Context{})
 				v.Output(0).Data[0] = 9
 				n.Reset(node.Context{})
-				Expect(*v.Output(0)).To(telem.MatchSeriesDataV[int64](42))
+				Expect(*v.Output(0)).To(MatchSeriesDataV[int64](42))
 			})
 		})
 
@@ -326,16 +357,16 @@ var _ = Describe("Variable", func() {
 				n := mk("stateful_variable")
 				n.Next(nodeCtx)
 				Expect(marked).To(ConsistOf(0))
-				Expect(*v.Output(0)).To(telem.MatchSeriesDataV[int64](42))
+				Expect(*v.Output(0)).To(MatchSeriesDataV[int64](42))
 			})
 
 			It("Should persist its value across Reset", func() {
 				n := mk("stateful_variable")
 				emit(f, int64(7), 10)
 				n.Next(nodeCtx)
-				Expect(*v.Output(0)).To(telem.MatchSeriesDataV[int64](7))
+				Expect(*v.Output(0)).To(MatchSeriesDataV[int64](7))
 				n.Reset(node.Context{})
-				Expect(*v.Output(0)).To(telem.MatchSeriesDataV[int64](7))
+				Expect(*v.Output(0)).To(MatchSeriesDataV[int64](7))
 			})
 
 			It("Should stay a register when its first input has no value", func() {
@@ -350,7 +381,7 @@ var _ = Describe("Variable", func() {
 				n.Reset(node.Context{})
 				n.Next(nodeCtx)
 				Expect(marked).To(ConsistOf(0))
-				Expect(*v.Output(0)).To(telem.MatchSeriesDataV[int64](7))
+				Expect(*v.Output(0)).To(MatchSeriesDataV[int64](7))
 			})
 
 			It(
@@ -361,7 +392,7 @@ var _ = Describe("Variable", func() {
 					n.Reset(node.Context{})
 					n.Next(nodeCtx)
 					Expect(marked).To(ConsistOf(0))
-					Expect(*v.Output(0)).To(telem.MatchSeriesDataV[int64](7))
+					Expect(*v.Output(0)).To(MatchSeriesDataV[int64](7))
 				},
 			)
 		})
@@ -404,7 +435,7 @@ var _ = Describe("Variable", func() {
 				}
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				ss = node.New(analyzed)
+				ss = MustSucceed(node.New(analyzed))
 				sv, sf = ss.Node("v"), ss.Node("f")
 			})
 
@@ -420,13 +451,13 @@ var _ = Describe("Variable", func() {
 				}
 				n := MustSucceed(factory.Create(cfg))
 				n.Reset(node.Context{})
-				Expect(*sv.Output(0)).To(telem.MatchSeriesDataV("hello"))
+				Expect(*sv.Output(0)).To(MatchSeriesDataV("hello"))
 				emit(sf, "world", 10)
 				n.Next(nodeCtx)
 				Expect(marked).To(ConsistOf(0))
-				Expect(*sv.Output(0)).To(telem.MatchSeriesDataV("world"))
+				Expect(*sv.Output(0)).To(MatchSeriesDataV("world"))
 				n.Reset(node.Context{})
-				Expect(*sv.Output(0)).To(telem.MatchSeriesDataV("hello"))
+				Expect(*sv.Output(0)).To(MatchSeriesDataV("hello"))
 			})
 		})
 	})
@@ -456,7 +487,7 @@ var _ = Describe("Variable", func() {
 			emit(d, int64(5), 10)
 			n.Next(nodeCtx)
 			Expect(marked).To(ConsistOf(0))
-			Expect(*v.Output(0)).To(telem.MatchSeriesDataV[int64](5))
+			Expect(*v.Output(0)).To(MatchSeriesDataV[int64](5))
 		})
 
 		It("Should re-emit an unchanged recompute", func() {
@@ -469,7 +500,7 @@ var _ = Describe("Variable", func() {
 			emit(d, int64(6), 30)
 			n.Next(nodeCtx)
 			Expect(marked).To(HaveLen(3))
-			Expect(*v.Output(0)).To(telem.MatchSeriesDataV[int64](6))
+			Expect(*v.Output(0)).To(MatchSeriesDataV[int64](6))
 		})
 
 		It("Should absorb the value arriving with a re-point", func() {
@@ -483,7 +514,7 @@ var _ = Describe("Variable", func() {
 			emit(d, int64(11), 30)
 			n.Next(nodeCtx)
 			Expect(marked).To(HaveLen(2))
-			Expect(*v.Output(0)).To(telem.MatchSeriesDataV[int64](11))
+			Expect(*v.Output(0)).To(MatchSeriesDataV[int64](11))
 		})
 
 		It("Should fire the value after a value-less re-point", func() {
@@ -495,14 +526,21 @@ var _ = Describe("Variable", func() {
 			Expect(
 				marked,
 			).To(ConsistOf(0), "the dispatcher only emits data-driven values")
-			Expect(*v.Output(0)).To(telem.MatchSeriesDataV[int64](9))
+			Expect(*v.Output(0)).To(MatchSeriesDataV[int64](9))
+		})
+
+		It("Should stamp each sample of the dispatcher's value", func() {
+			emitAll(d, []int64{1, 2, 3}, []telem.TimeStamp{10, 11, 12})
+			n.Next(nodeCtx)
+			Expect(*v.Output(0)).To(MatchSeriesDataV[int64](1, 2, 3))
+			expectAStampPerSample(v)
 		})
 
 		It("Should not alias the dispatcher's output buffer", func() {
 			emit(d, int64(5), 10)
 			n.Next(nodeCtx)
 			d.Output(0).Data[0] = 9
-			Expect(*v.Output(0)).To(telem.MatchSeriesDataV[int64](5))
+			Expect(*v.Output(0)).To(MatchSeriesDataV[int64](5))
 		})
 
 		Describe("Reset", func() {
@@ -514,7 +552,7 @@ var _ = Describe("Variable", func() {
 					emit(d, int64(7), 10)
 					n.Next(nodeCtx)
 					Expect(marked).To(ConsistOf(0))
-					Expect(*v.Output(0)).To(telem.MatchSeriesDataV[int64](7))
+					Expect(*v.Output(0)).To(MatchSeriesDataV[int64](7))
 				},
 			)
 
@@ -528,7 +566,7 @@ var _ = Describe("Variable", func() {
 				emit(d, int64(6), 20)
 				n.Next(nodeCtx)
 				Expect(marked).To(HaveLen(2))
-				Expect(*v.Output(0)).To(telem.MatchSeriesDataV[int64](6))
+				Expect(*v.Output(0)).To(MatchSeriesDataV[int64](6))
 			})
 
 			It("Should keep sel consumed across Reset", func() {
@@ -541,7 +579,7 @@ var _ = Describe("Variable", func() {
 				// A replayed sel would count as a re-point and swallow the 11.
 				n.Next(nodeCtx)
 				Expect(marked).To(ConsistOf(0))
-				Expect(*v.Output(0)).To(telem.MatchSeriesDataV[int64](11))
+				Expect(*v.Output(0)).To(MatchSeriesDataV[int64](11))
 			})
 		})
 
@@ -576,7 +614,7 @@ var _ = Describe("Variable", func() {
 				}
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				ps := node.New(analyzed)
+				ps := MustSucceed(node.New(analyzed))
 				vNode, feeder := ps.Node("v"), ps.Node("d")
 				cfg := node.Config{
 					Node: ir.Node{
@@ -589,7 +627,7 @@ var _ = Describe("Variable", func() {
 				emit(feeder, int64(5), 10)
 				soleN.Next(nodeCtx)
 				Expect(marked).To(ConsistOf(0))
-				Expect(*vNode.Output(0)).To(telem.MatchSeriesDataV[int64](5))
+				Expect(*vNode.Output(0)).To(MatchSeriesDataV[int64](5))
 			},
 		)
 	})

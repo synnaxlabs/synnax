@@ -10,30 +10,20 @@
 import { channel, NotFoundError } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { Icon } from "@synnaxlabs/lyra/icon";
 import { deep, errors, id, primitive } from "@synnaxlabs/x";
-import { type FC } from "react";
+import type { FC } from "react";
 
-import { use } from "@/feature/labjack/device/queries";
-import { Select, useNoneSelected } from "@/feature/labjack/device/Select";
+import { Device } from "@/feature/labjack/device";
 import {
-  AI_PORT_TYPE,
-  type AIPort,
-  type Device,
-  DI_PORT_TYPE,
-  type DIPort,
-  MAKE,
-  type Model,
-  negativeChannelOf,
-  PORTS,
-  SCHEMAS,
-} from "@/feature/labjack/device/types";
-import { thermocoupleRateZ, uniqueTerminalsZ } from "@/feature/labjack/task/checks";
+  mux80AddressLinesZ,
+  thermocoupleRateZ,
+  uniqueTerminalsZ,
+} from "@/feature/labjack/task/checks";
 import {
   convertPortTypeToReadChannelType,
   convertReadChannelTypeToPortType,
 } from "@/feature/labjack/task/convertChannelTypeToPortType";
-import { getOpenPort } from "@/feature/labjack/task/getOpenPort";
+import { Port } from "@/feature/labjack/task/port";
 import { PortField } from "@/feature/labjack/task/PortField";
 import { maxTerminalChars, terminalOf } from "@/feature/labjack/task/ports";
 import { PortsView } from "@/feature/labjack/task/PortsView";
@@ -48,13 +38,11 @@ import {
   deployReadConfigZ,
   READ_CHANNEL_SCHEMAS,
   READ_SCHEMAS,
-  READ_TYPE,
   type ReadChannel,
   type ReadSchemas,
 } from "@/feature/labjack/task/types";
 import { useConfigure } from "@/feature/labjack/task/useConfigure";
 import { Device as PlatformDevice } from "@/platform/device";
-import { type Selector } from "@/platform/selector";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<ReadSchemas>>();
@@ -64,7 +52,7 @@ const portOf = (c: ReadChannel): string =>
 
 const Properties = () => (
   <>
-    <Select />
+    <Device.Select />
     <Flex.Box x wrap>
       <Task.Fields.SampleRate />
       <Task.Fields.StreamRate />
@@ -79,37 +67,22 @@ const channelName = (
 ): string => (primitive.isNonZero(name) ? name : `${identifier}_${port}`);
 
 interface ChannelListItemProps extends Task.ChannelListItemProps {
-  onTare: (channelKey: channel.Key) => void;
-  model: Model;
+  model: Device.Model;
   /** The device's identifier, escaped for channel names. */
   identifier: string;
 }
 
-const ChannelListItem = ({
-  onTare,
-  model,
-  identifier,
-  ...rest
-}: ChannelListItemProps) => {
+const ChannelListItem = ({ model, identifier, ...rest }: ChannelListItemProps) => {
   const entry = root.config.channels[rest.itemKey];
   const channel = PForm.useFieldValue(entry.channel);
   const name = PForm.useFieldValue(entry.name);
   const port = PForm.useFieldValue(entry.port);
-  const disabled = PForm.useFieldValue(entry.disabled);
-  const type = PForm.useFieldValue(entry.type);
-  const isSnapshot = Task.useIsSnapshot();
-  const isRunning = Task.useIsRunning();
   const skipped = Task.useSkipped(root.config.channels, rest.itemKey, portOf);
-  const hasTareButton = channel !== 0 && type === "analog" && !isSnapshot;
-  const canTare = !disabled && isRunning;
   return (
     <Task.Views.ListAndDetailsChannelItem
       {...rest}
       port={terminalOf(model, port)}
-      canTare={canTare}
-      onTare={onTare}
       path={entry}
-      hasTareButton={hasTareButton}
       channel={channel}
       defaultName={channelName({ name, port }, identifier)}
       skipped={skipped}
@@ -119,7 +92,7 @@ const ChannelListItem = ({
 };
 
 interface DetailsTitleProps extends Task.Views.DetailsProps<ReadChannel> {
-  model: Model;
+  model: Device.Model;
 }
 
 const DetailsTitle = ({ path, model }: DetailsTitleProps) => {
@@ -133,12 +106,12 @@ const DetailsTitle = ({ path, model }: DetailsTitleProps) => {
 };
 
 interface ChannelDetailsProps extends Task.Views.DetailsProps<ReadChannel> {
-  device: Device;
+  device: Device.View;
 }
 
 const ChannelDetails = ({ path, device }: ChannelDetailsProps) => {
   const { model } = device;
-  const identifier = channel.escapeInvalidName(device.properties.identifier);
+  const identifier = channel.escapeInvalidName(device.identifier);
   const ch = PForm.useFieldValue(path);
   const TypeForm = FORMS[model][ch.type];
   return (
@@ -163,8 +136,8 @@ const ChannelDetails = ({ path, device }: ChannelDetailsProps) => {
                 ({ key }) => key !== prevParent.key,
               );
               nextPort = (
-                getOpenPort(others, model, [nextPortType]) ??
-                PORTS[model][nextPortType][0]
+                Port.getOpen(others, model, [nextPortType]) ??
+                Device.PORTS[model][nextPortType][0]
               ).key;
             }
             set(path, {
@@ -196,17 +169,12 @@ const ChannelDetails = ({ path, device }: ChannelDetailsProps) => {
   );
 };
 
-const createFirstChannel = (): ReadChannel => ({
-  ...createReadChannel("analog"),
-  key: id.create(),
-});
-
 /**
  * Creates a channel on the port. It copies the template when the template's type fits
  * the port, which keeps a thermocouple a thermocouple on an AI port.
  */
 const createChannelOn = (
-  port: AIPort | DIPort,
+  port: Device.AIPort | Device.DIPort,
   template?: ReadChannel,
 ): ReadChannel => {
   const type =
@@ -224,7 +192,7 @@ const createChannelOn = (
   };
   // A differential copy reads against the pair of its own port.
   if ("negChan" in next && next.negChan != null)
-    next.negChan = negativeChannelOf(port.key) ?? undefined;
+    next.negChan = Device.negativeChannelOf(port.key) ?? undefined;
   return next;
 };
 
@@ -235,56 +203,58 @@ const createChannelOn = (
  */
 const createNextChannel = (
   channels: ReadChannel[],
-  model: Model,
+  model: Device.Model,
   copy?: string,
 ): ReadChannel | null => {
   const template = copy == null ? undefined : channels.find(({ key }) => key === copy);
   if (copy != null && template == null) return null;
   const preferred =
-    template == null ? AI_PORT_TYPE : convertReadChannelTypeToPortType(template.type);
-  const backup = preferred === DI_PORT_TYPE ? AI_PORT_TYPE : DI_PORT_TYPE;
-  const port = getOpenPort(channels, model, [preferred, backup]);
+    template == null
+      ? Device.AI_PORT_TYPE
+      : convertReadChannelTypeToPortType(template.type);
+  const backup =
+    preferred === Device.DI_PORT_TYPE ? Device.AI_PORT_TYPE : Device.DI_PORT_TYPE;
+  const port = Port.getOpen(channels, model, [preferred, backup]);
   return port == null ? null : createChannelOn(port, template);
 };
 
 interface ChannelsFormProps {
-  device: Device;
+  device: Device.View;
 }
 
-const isChannelTareable = (channel: ReadChannel) => channel.type === "analog";
-
 const ChannelsForm = ({ device }: ChannelsFormProps) => {
-  const [tare, allowTare, handleTare] = Task.useTare({ isChannelTareable });
   const { model } = device;
-  const identifier = channel.escapeInvalidName(device.properties.identifier);
+  const identifier = channel.escapeInvalidName(device.identifier);
+  const properties = Device.useProperties(device.key);
   PForm.useCheck(root.config, uniqueTerminalsZ(model));
   PForm.useCheck(root.config, thermocoupleRateZ(model));
+  PForm.useCheck(root.config, mux80AddressLinesZ(model));
   const createChannel = (channels: ReadChannel[], copy?: string) =>
     createNextChannel(channels, model, copy);
   const listItem = ({ key, ...p }: Task.ChannelListItemProps) => (
-    <ChannelListItem
-      key={key}
-      {...p}
-      onTare={tare}
-      model={model}
-      identifier={identifier}
-    />
+    <ChannelListItem key={key} {...p} model={model} identifier={identifier} />
   );
   const details = (p: Task.Views.DetailsProps<ReadChannel>) => (
     <ChannelDetails {...p} device={device} />
   );
-  const resolve = (c: ReadChannel) => ({
-    channel:
-      device.properties[convertReadChannelTypeToPortType(c.type)].channels[c.port] ?? 0,
-  });
+  const resolve = (c: ReadChannel) => {
+    if (properties == null) return null;
+    return {
+      channel:
+        properties[convertReadChannelTypeToPortType(c.type)].channels[c.port] ?? 0,
+    };
+  };
   const detailsTitle = (p: Task.Views.DetailsProps<ReadChannel>) => (
     <DetailsTitle {...p} model={model} />
   );
   const ports = (p: Task.Views.PortsProps<ReadChannel>) => (
-    <PortsView<ReadChannel, AIPort | DIPort>
+    <PortsView<ReadChannel, Device.AIPort | Device.DIPort>
       {...p}
       model={model}
-      ports={[...PORTS[model][AI_PORT_TYPE], ...PORTS[model][DI_PORT_TYPE]]}
+      ports={[
+        ...Device.PORTS[model][Device.AI_PORT_TYPE],
+        ...Device.PORTS[model][Device.DI_PORT_TYPE],
+      ]}
       create={(channels, port) =>
         createChannelOn(
           port,
@@ -301,8 +271,7 @@ const ChannelsForm = ({ device }: ChannelsFormProps) => {
       details={details}
       detailsTitle={detailsTitle}
       createChannel={createChannel}
-      onTare={handleTare}
-      allowTare={allowTare}
+      tareable
       contextMenuItems={Task.readChannelContextMenuItem}
       resolve={resolve}
       ports={ports}
@@ -311,27 +280,14 @@ const ChannelsForm = ({ device }: ChannelsFormProps) => {
 };
 
 const Form: FC = PlatformDevice.wrapTaskForm({
-  use,
+  use: Device.useView,
   useConfigure,
-  useNoneSelected,
+  useNoneSelected: Device.useNoneSelected,
   Content: ChannelsForm,
 });
 
-const getInitialValues: Task.GetInitialValues<ReadSchemas> = ({
-  deviceKey,
-  config,
-}) => {
-  const cfg = READ_SCHEMAS.config.parse(config ?? {});
-  if (deviceKey != null) cfg.device = deviceKey;
-  if (config == null) cfg.channels = [createFirstChannel()];
-  return { name: "LabJack read task", type: READ_TYPE, config: cfg };
-};
-
 const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, config) => {
-  const dev = await client.devices.retrieve({
-    key: config.device,
-    schemas: SCHEMAS,
-  });
+  const dev = await Device.retrieveTarget(client, config.device);
   const before = deep.copy(dev.properties);
   PlatformDevice.checkConfigured(dev);
   let shouldCreateIndex = false;
@@ -354,6 +310,8 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
         isIndex: true,
       });
       dev.properties.readIndex = index.key;
+      // A later refused write must not lose the index, or its name blocks the next one.
+      await Device.writeProperties(client, dev.key, before, dev.properties);
     }
     const toCreate: ReadChannel[] = [];
     for (const c of Task.firstPerPort(config.channels, portOf)) {
@@ -362,7 +320,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
       if (primitive.isZero(existing)) toCreate.push(c);
       else
         try {
-          await client.channels.retrieve(existing.toString());
+          await client.channels.retrieve(existing);
         } catch (e) {
           if (NotFoundError.matches(e)) toCreate.push(c);
           else throw errors.fromUnknown(e);
@@ -370,12 +328,14 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     }
     if (toCreate.length > 0) {
       modified = true;
-      const channels = await client.channels.create(
+      const channels = await Device.createChannels(
+        client,
         toCreate.map((c) => ({
           name: channelName(c, identifier),
           dataType: c.type === "digital" ? "uint8" : "float32",
           index: dev.properties.readIndex,
         })),
+        dev.properties,
       );
       channels.forEach((c, i) => {
         const toCreateC = toCreate[i];
@@ -384,7 +344,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
       });
     }
   } finally {
-    if (modified) await PlatformDevice.setProperties(client, dev, before, SCHEMAS);
+    if (modified) await Device.writeProperties(client, dev.key, before, dev.properties);
   }
   config.channels.forEach(
     (c) =>
@@ -402,16 +362,3 @@ export const Read = Task.wrapForm({
   type: "labjack_read",
   onConfigure,
 });
-
-export const useCreateRead = Task.createUseCreate({
-  getInitialValues,
-  deviceMake: MAKE,
-});
-
-export const ReadSelectable: Selector.Selectable = {
-  type: READ_TYPE,
-  title: "LabJack read task",
-  label: "Read",
-  icon: <Icon.Logo.LabJack />,
-  useOnSelect: useCreateRead,
-};

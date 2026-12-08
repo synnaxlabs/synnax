@@ -27,7 +27,7 @@ var _ = Describe("Writer", func() {
 		tx gorp.Tx
 		w  user.Writer
 	)
-	BeforeEach(func(ctx SpecContext) {
+	BeforeEach(func() {
 		tx = DeferClose(db.OpenTx())
 		w = svc.NewWriter(tx)
 	})
@@ -89,7 +89,7 @@ var _ = Describe("Writer", func() {
 					Name:     "root",
 					RootUser: true,
 					Role:     owner,
-				})).Error().To(MatchError(ContainSubstring("cannot create a root user; root users are provisioned at startup")))
+				})).Error().To(MatchError(validate.ErrValidation))
 			},
 		)
 	})
@@ -181,7 +181,7 @@ var _ = Describe("Writer", func() {
 			Expect(exists(ctx, b.Key)).To(BeFalse())
 		})
 		It("Should not delete a root user", func(ctx SpecContext) {
-			// Insert a root user directly via the raw gorp writer because
+			// Insert a root user directly via the raw Gorp writer because
 			// Writer.Create rejects RootUser=true.
 			rootUser := user.User{Key: uuid.New(), Name: "root", RootUser: true}
 			Expect(

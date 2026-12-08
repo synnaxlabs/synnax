@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/search"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -25,15 +26,17 @@ import (
 )
 
 var _ = Describe("Resources", func() {
-	create := func(ctx SpecContext, name string, internal bool) channel.Channel {
+	createChannel := func(
+		ctx SpecContext,
+		ch channel.Channel,
+		builtin bool,
+	) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{
-			Name:     name,
-			DataType: telem.Float32T,
-			Virtual:  true,
-			Internal: internal,
-		}
+		ch.DataType, ch.Virtual = telem.Float32T, true
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if builtin {
+				return svc.NewWriter(tx).Declare(ctx, &ch)
+			}
 			return svc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
 		DeferCleanup(func(ctx SpecContext) {
@@ -43,8 +46,12 @@ var _ = Describe("Resources", func() {
 		})
 		return ch
 	}
+	create := func(ctx SpecContext, name string, builtin bool) channel.Channel {
+		GinkgoHelper()
+		return createChannel(ctx, channel.Channel{Name: name}, builtin)
+	}
 
-	It("Should leave internal channels out of a search", func(ctx SpecContext) {
+	It("Should leave built-in channels out of a search", func(ctx SpecContext) {
 		create(ctx, "hydrazine", true)
 		tank := create(ctx, "hydrazine_tank", false)
 		Expect(MustSucceed(svc.Resources().Search(
@@ -54,7 +61,45 @@ var _ = Describe("Resources", func() {
 		)).Keys).To(Equal([]resource.ID{tank.ResourceID()}))
 	})
 
-	It("Should leave internal channels out of a list", func(ctx SpecContext) {
+	It("Should leave out a built-in channel whose description matches every word, "+
+		"beside a full match of another type", func(ctx SpecContext) {
+		createChannel(
+			ctx,
+			channel.Channel{Name: "numbat_rig", Description: "quokka wombat"},
+			true,
+		)
+		quokka := create(ctx, "quokka", false)
+		wombat := create(ctx, "wombat", false)
+		q := search.Query[resource.ID]{Term: "quokka wombat", Limit: 2}
+		named := resource.ID{Type: resource.TypeRange, Key: "quokka wombat"}
+		ranges := search.New[resource.ID]()
+		ranges.Set(named, "quokka wombat")
+		channels := MustSucceed(svc.Resources().Search(ctx, db, q))
+		Expect(channels.Keys).To(ConsistOf(quokka.ResourceID(), wombat.ResourceID()))
+		Expect(
+			search.Merge(2, channels, ranges.Search(q)).Keys,
+		).To(Equal([]resource.ID{named}))
+	})
+
+	It("Should not let a built-in channel whose name matches every word leave out the "+
+		"channels that match only some words", func(ctx SpecContext) {
+		// The name of the built-in matches both words within one edit, so it ranks
+		// below the channel whose description matches both words exactly.
+		create(ctx, "quokkx_wombax", true)
+		createChannel(
+			ctx,
+			channel.Channel{Name: "koala_marker", Description: "quokka wombat"},
+			false,
+		)
+		quokka := create(ctx, "quokka", false)
+		Expect(MustSucceed(svc.Resources().Search(
+			ctx,
+			db,
+			search.Query[resource.ID]{Term: "quokka wombat", Limit: 1},
+		)).Keys).To(Equal([]resource.ID{quokka.ResourceID()}))
+	})
+
+	It("Should leave built-in channels out of a list", func(ctx SpecContext) {
 		hidden := create(ctx, "hydrazine", true)
 		tank := create(ctx, "hydrazine_tank", false)
 		ids := lo.Map(
@@ -192,6 +237,16 @@ var _ = Describe("Resource", Ordered, func() {
 				Operations: []channel.Operation{{Type: channel.OperationTypeAvg}},
 			}
 			Expect(ch.ToPayload()).To(HaveKeyWithValue("operations", ch.Operations))
+		})
+		It("Should include the concurrency of the channel", func() {
+			ch := channel.Channel{
+				Name:        "shared",
+				DataType:    telem.Float64T,
+				Virtual:     true,
+				Concurrency: control.ConcurrencyShared,
+			}
+			Expect(ch.ToPayload()).
+				To(HaveKeyWithValue("concurrency", control.ConcurrencyShared))
 		})
 		It("Should omit the operations key when the channel has no operations", func() {
 			ch := channel.Channel{Name: "no_ops", DataType: telem.Float64T}

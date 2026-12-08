@@ -9,6 +9,7 @@
 
 #include <filesystem>
 #include <string>
+#include <utility>
 
 #include "absl/log/log.h"
 
@@ -29,19 +30,44 @@ namespace {
 const std::string STATE_FILE = "persisted-state.json";
 }
 
-std::string get_persisted_state_path(x::args::Parser &parser) {
+std::pair<std::string, x::errors::Error>
+get_persisted_state_path(x::args::Parser &parser) {
     auto p_path = parser.field<std::string>("--state-file", "");
-    if (!p_path.empty()) return p_path;
-    auto dir = state::user_dir();
-    if (dir.empty() || parser.flag(MACHINE_STATE_FLAG)) dir = state::machine_dir();
-    return (dir / STATE_FILE).string();
+    // A bare filename has no parent directory to open.
+    if (!p_path.empty()) return {fs::absolute(p_path).string(), x::errors::NIL};
+    const auto dir = state::user_dir();
+    if (dir.empty() || parser.flag(MACHINE_STATE_FLAG))
+        return {(state::machine_file_dir() / STATE_FILE).string(), x::errors::NIL};
+    // Root never writes in the home of the user that ran sudo.
+    if (state::sudo())
+        return {
+            "",
+            x::errors::Error(
+                STATE_ERROR,
+                "Run synnax-driver without sudo. Sudo is needed only while the Driver "
+                "service is installed"
+            )
+        };
+    return {(dir / STATE_FILE).string(), x::errors::NIL};
+}
+
+namespace {
+/// @brief moves the state file of the computer from machine_dir, where older Drivers
+/// kept it, to machine_file_dir. Needs root on Linux.
+x::errors::Error migrate_machine_state(x::args::Parser &parser, const fs::path &path) {
+    const auto dir = state::machine_file_dir();
+    if (!parser.field<std::string>("--state-file", "").empty() ||
+        path.parent_path() != dir || dir == state::machine_dir())
+        return x::errors::NIL;
+    return state::migrate(state::machine_dir() / STATE_FILE, path);
+}
 }
 
 x::errors::Error rack::Config::secure_persisted_state(x::args::Parser &args) {
-    return state::secure(
-        get_persisted_state_path(args),
-        args.field<std::string>("--state-file", "").empty()
-    );
+    const auto [path, err] = get_persisted_state_path(args);
+    if (err) return err;
+    if (auto m_err = migrate_machine_state(args, path)) return m_err;
+    return state::secure(path, args.field<std::string>("--state-file", "").empty());
 }
 
 x::errors::Error rack::Config::move_user_state(x::args::Parser &args) {
@@ -50,7 +76,7 @@ x::errors::Error rack::Config::move_user_state(x::args::Parser &args) {
         return x::errors::NIL;
     const auto machine_dir = state::machine_dir();
     const auto from = user_dir / STATE_FILE;
-    const auto to = machine_dir / STATE_FILE;
+    const auto to = state::machine_file_dir() / STATE_FILE;
     std::error_code from_ec;
     std::error_code to_ec;
     const bool move = fs::exists(from, from_ec) && !fs::exists(to, to_ec);
@@ -104,34 +130,57 @@ x::errors::Error rack::Config::move_user_state(x::args::Parser &args) {
 
 std::pair<std::shared_ptr<x::kv::KV>, x::errors::Error>
 open_kv(x::args::Parser &parser) {
-    if (auto err = rack::Config::secure_persisted_state(parser)) return {nullptr, err};
+    const auto [path, path_err] = get_persisted_state_path(parser);
+    if (path_err) return {nullptr, path_err};
+    const auto dir = fs::path(path).parent_path();
+    std::error_code dir_ec;
+    std::error_code file_ec;
+    const bool dir_existed = fs::exists(dir, dir_ec);
+    const bool file_existed = fs::exists(path, file_ec);
+    if (dir_ec || file_ec)
+        return {
+            nullptr,
+            x::errors::Error(
+                STATE_ERROR,
+                "failed to find state file: " + (dir_ec ? dir_ec : file_ec).message()
+            )
+        };
+    if (auto err = migrate_machine_state(parser, path)) return {nullptr, err};
+    if (auto err = state::prepare(path)) return {nullptr, err};
     auto [kv, err] = x::kv::JSONFile::open_file(
         x::kv::JSONFileConfig{
-            .path = get_persisted_state_path(parser),
+            .path = path,
             .dir_mode = PERSISTED_STATE_DIR_PERMISSIONS,
             .file_mode = PERSISTED_STATE_FILE_PERMISSIONS,
         }
     );
-    if (!err) err = rack::Config::secure_persisted_state(parser);
-    return {kv, err};
+    if (err) return {kv, err};
+    // State that this run created or moved is not the operator's, so root gives it to
+    // the Linux service user, as login does.
+    if (parser.field<std::string>("--state-file", "").empty() && !file_existed)
+        if (auto sec_err = state::secure(path, !dir_existed)) return {nullptr, sec_err};
+    return {kv, x::errors::NIL};
 }
 
 x::errors::Error rack::Config::load_persisted_state(x::args::Parser &args) {
-    this->state_dir = fs::path(get_persisted_state_path(args)).parent_path();
+    const auto [path, path_err] = get_persisted_state_path(args);
+    if (path_err) return path_err;
+    // On Linux, the state file has its own directory in the state directory.
+    const auto dir = fs::path(path).parent_path();
+    this->state_dir = dir == state::machine_file_dir() ? state::machine_dir() : dir;
     auto [kv, open_err] = open_kv(args);
     if (open_err) return open_err;
 
     // Load the connection config.
     std::string conn = "{}";
     const auto c_err = kv->get("conn_params", conn);
-    if (c_err && !x::errors::NOT_FOUND.matches(c_err)) return c_err;
+    if (c_err && !c_err.matches(x::errors::NOT_FOUND)) return c_err;
     auto conn_parser = x::json::Parser(conn);
     this->connection.override(conn_parser);
 
-    // Load the cached remote info
     std::string remote_info = "{}";
     const auto r_err = kv->get("remote_info", remote_info);
-    if (r_err && !x::errors::NOT_FOUND.matches(r_err)) return r_err;
+    if (r_err && !r_err.matches(x::errors::NOT_FOUND)) return r_err;
     auto remote_parser = x::json::Parser(remote_info);
     this->remote_info.override(remote_parser);
 

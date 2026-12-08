@@ -13,6 +13,7 @@ import { Analytics } from "@/platform/analytics";
 
 const createTransport = (): Analytics.Transport => ({
   capture: vi.fn(),
+  exception: vi.fn(),
   identify: vi.fn(),
   reset: vi.fn(),
 });
@@ -35,16 +36,18 @@ describe("Analytics.createSink", () => {
       throw failure;
     };
     vi.mocked(transport.capture).mockImplementation(fail);
+    vi.mocked(transport.exception).mockImplementation(fail);
     vi.mocked(transport.identify).mockImplementation(fail);
     vi.mocked(transport.reset).mockImplementation(fail);
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const sink = Analytics.createSink(transport);
     sink.capture("plot_created", {});
+    sink.exception({ error: new Error("failed to save") });
     sink.screen("schematic");
     sink.identify({ id: "user_a", email: "a@example.com" });
     sink.reset();
     expect(log.mock.calls).toEqual(
-      Array(4).fill(["failed to send analytics", failure]),
+      Array(5).fill(["failed to send analytics", failure]),
     );
   });
 
@@ -59,6 +62,17 @@ describe("Analytics.createSink", () => {
     });
     expect(transport.capture).not.toHaveBeenCalled();
     expect(log).toHaveBeenCalled();
+  });
+
+  it("should report an exception unchanged", () => {
+    const transport = createTransport();
+    const exception: Analytics.Exception = {
+      error: new Error("panic: boom"),
+      fingerprint: "core-crashed:main.work",
+      goStack: [{ function: "main.work", file: "main.go", line: 32, inApp: false }],
+    };
+    Analytics.createSink(transport).exception(exception);
+    expect(transport.exception).toHaveBeenCalledWith(exception);
   });
 
   it("should report a screen at a synthesized address", () => {

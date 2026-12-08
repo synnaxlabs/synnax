@@ -9,23 +9,26 @@
 
 import "@/platform/modals/useConfirm.css";
 
-import { type status } from "@synnaxlabs/client";
+import type { status } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
-import { type Icon } from "@synnaxlabs/lyra/icon";
+import { Flex } from "@synnaxlabs/lyra/flex";
+import type { Icon } from "@synnaxlabs/lyra/icon";
+import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Triggers as PTriggers } from "@synnaxlabs/lyra/triggers";
+import { type PropsWithChildren, useId, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { createPrompt } from "@/platform/modals/factory";
-import { Triggers } from "@/platform/triggers";
-import { type Session } from "@/session";
+import type { Session } from "@/session";
 
 interface ButtonProps {
   variant?: status.Variant;
   label?: string;
   delay?: number;
+  disabled?: boolean;
 }
 
 export interface ConfirmParams {
@@ -51,8 +54,8 @@ const ConfirmButton = ({
   <Button.Button
     variant="filled"
     status={variant}
-    trigger={Triggers.SAVE}
-    triggerIndicator
+    command={Shortcut.SUBMIT_COMMAND}
+    shortcut
     onClickDelay={delay}
     {...rest}
   >
@@ -70,36 +73,117 @@ const CancelButton = ({
     variant="outlined"
     status={variant}
     onClickDelay={delay}
-    triggerIndicator={PTriggers.ESCAPE}
+    shortcut={Shortcut.CANCEL_COMMAND}
     {...rest}
   >
     {label}
   </Button.Button>
 );
-const Confirm = ({
+export interface ConfirmLayoutProps extends ConfirmParams, PropsWithChildren {
+  onConfirm: () => void;
+  onCancel: () => void;
+}
+
+/** A confirm: a message, a description, and Cancel and Confirm buttons. */
+export const ConfirmLayout = ({
   message,
   description,
   confirm = {},
   cancel = {},
   title = "Confirm",
   icon,
+  onConfirm,
+  onCancel,
+  children,
+}: ConfirmLayoutProps) => {
+  const messageID = useId();
+  return (
+    <Modal.Frame className={CSS.B("confirm")} aria-labelledby={messageID}>
+      <Modal.Header icon={icon}>{title}</Modal.Header>
+      <Modal.Body gap="medium" className={CSS.BE("confirm", "body")}>
+        <Text.Text level="h3" weight={450} id={messageID}>
+          {message}
+        </Text.Text>
+        <Text.Text weight={450}>{description}</Text.Text>
+        {children}
+      </Modal.Body>
+      <Modal.Footer>
+        <Nav.Bar.End x align="center">
+          <CancelButton {...cancel} onClick={onCancel} />
+          <ConfirmButton {...confirm} onClick={onConfirm} />
+        </Nav.Bar.End>
+      </Modal.Footer>
+    </Modal.Frame>
+  );
+};
+
+const Confirm = ({
   close,
+  ...rest
 }: Session.Modals.ContentProps<ConfirmParams, boolean>) => (
-  <Modal.Frame className={CSS.B("confirm")}>
-    <Modal.Header icon={icon}>{title}</Modal.Header>
-    <Modal.Body gap="medium" className={CSS.BE("confirm", "body")}>
-      <Text.Text level="h3" weight={450}>
-        {message}
-      </Text.Text>
-      <Text.Text weight={450}>{description}</Text.Text>
-    </Modal.Body>
-    <Modal.Footer>
-      <Nav.Bar.End x align="center">
-        <CancelButton {...cancel} onClick={() => close(false)} />
-        <ConfirmButton {...confirm} onClick={() => close(true)} />
-      </Nav.Bar.End>
-    </Modal.Footer>
-  </Modal.Frame>
+  <ConfirmLayout
+    {...rest}
+    onConfirm={() => close(true)}
+    onCancel={() => close(false)}
+  />
 );
 
 export const useConfirm = createPrompt<boolean, ConfirmParams>(Confirm);
+
+/** A checkbox in a confirm. It is off when the confirm opens. */
+export interface ConfirmOption {
+  label: string;
+  /** Shows under the label. */
+  description?: string;
+}
+
+interface ConfirmWithOptionParams extends ConfirmParams {
+  option: ConfirmOption;
+}
+
+interface OptionAnswer {
+  option: boolean;
+}
+
+const ConfirmWithOption = ({
+  option: { label, description },
+  close,
+  ...rest
+}: Session.Modals.ContentProps<ConfirmWithOptionParams, OptionAnswer>) => {
+  const id = useId();
+  const labelID = `${id}-label`;
+  const [checked, setChecked] = useState(false);
+  return (
+    <ConfirmLayout
+      {...rest}
+      onConfirm={() => close({ option: checked })}
+      onCancel={() => close()}
+    >
+      <Flex.Box x gap="small" align="start">
+        <Input.Checkbox
+          id={id}
+          aria-labelledby={labelID}
+          value={checked}
+          onChange={setChecked}
+        />
+        <Flex.Box y>
+          {/* As tall as the checkbox, so the label stays level with it. */}
+          <Flex.Box x align="center" size="medium">
+            <Text.Text el="label" id={labelID} htmlFor={id} weight={450}>
+              {label}
+            </Text.Text>
+          </Flex.Box>
+          {description != null && <Text.Text color={9}>{description}</Text.Text>}
+        </Flex.Box>
+      </Flex.Box>
+    </ConfirmLayout>
+  );
+};
+
+/**
+ * Opens a confirm with a checkbox. Resolves with the state of the checkbox, or null
+ * when the user cancels.
+ */
+export const useConfirmWithOption = createPrompt<OptionAnswer, ConfirmWithOptionParams>(
+  ConfirmWithOption,
+);

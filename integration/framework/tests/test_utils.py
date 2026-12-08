@@ -8,10 +8,12 @@
 #  included in the file licenses/APL.txt.
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
+import synnax as sy
 from framework import utils
 
 
@@ -32,3 +34,33 @@ class TestReadJSONObject:
         path.write_text(content)
         with pytest.raises(ValidationError):
             utils.read_json_object(str(path))
+
+
+class TestHold:
+    @pytest.mark.parametrize("reason", ["", "  "])
+    def test_should_reject_a_blank_reason(self, reason: str) -> None:
+        with pytest.raises(ValueError, match="needs a reason"):
+            utils.hold(0, reason=reason)
+
+    def test_should_block_for_the_duration(self) -> None:
+        timer = sy.Timer()
+        utils.hold(0.05, reason="measures the block")
+        assert timer.elapsed() >= 50 * sy.TimeSpan.MILLISECOND
+
+
+class _Client(sy.Synnax):
+    """A client whose latest read is empty and whose recent read holds value."""
+
+    def __init__(self, value: float) -> None:
+        self.value = value
+
+    def read_latest(self, *_: Any, **__: Any) -> Any:
+        return sy.Series([], data_type=sy.DataType.FLOAT64)
+
+    def read(self, *_: Any, **__: Any) -> Any:
+        return sy.Series([self.value])
+
+
+class TestReadLatestValue:
+    def test_should_fall_back_to_a_recent_read(self) -> None:
+        assert utils.read_latest_value(_Client(1.5), "ch") == 1.5

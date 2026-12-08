@@ -20,10 +20,10 @@ import {
   TimeStamp,
   type Window,
 } from "@synnaxlabs/x";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
-import { type channel } from "@/channel";
-import { type framer } from "@/framer";
+import type { channel } from "@/channel";
+import type { framer } from "@/framer";
 import { UnexpectedError, UnsupportedError } from "@/index";
 import { createTestClient, SyntheticCore } from "@/testutil";
 
@@ -81,6 +81,30 @@ const latest = (keys: channel.Key[], count = 1): framer.LatestRequest => ({
 
 const valuesOf = (sub: framer.Subscription, key: channel.Key): number[] =>
   Array.from(sub.value(key).series) as number[];
+
+/**
+ * Describes a snapshot for an assertion message. A parked channel or a waiting join
+ * shows in the status. A series that a waiting join holds has an alignment at or past
+ * 2^62, and a stream buffer has a `dynamic-` key.
+ */
+const describeSnapshot = (snap: framer.Snapshot, iteration: number): string =>
+  JSON.stringify({
+    iteration,
+    now: TimeStamp.now().toString(),
+    status: {
+      variant: snap.status.variant,
+      message: snap.status.message,
+      description: snap.status.description,
+    },
+    end: snap.end?.toString(),
+    streaming: snap.streaming,
+    series: snap.series.series.map((s) => ({
+      key: s.key,
+      length: s.length,
+      alignment: s.alignment.toString(),
+      timeRange: s.timeRange.toString(),
+    })),
+  });
 
 /** Returns the samples of the channel once the subscription loads them. */
 const loaded = async (
@@ -160,20 +184,25 @@ describe("Feed", () => {
     const writer = await client.openWriter({ start, channels: [time.key, data.key] });
     let written = 0;
     let running = true;
-    // A 1 kHz writer: ten samples a millisecond apart, paced to the wall clock. Each
-    // data sample holds its sample number.
+    // A 1 kHz writer: sample n is stamped n milliseconds after start and holds n. Each
+    // write holds every sample due by now, so a late timer never leaves the samples
+    // behind the window.
     const writing = (async () => {
       while (running) {
-        const numbers = Array.from({ length: 10 }, (_, i) => written + i);
-        await writer.write({
-          [time.key]: new BigInt64Array(
-            numbers.map((n) => start.add(TimeSpan.milliseconds(n)).valueOf()),
-          ),
-          [data.key]: new Float32Array(numbers),
-        });
-        written += 10;
-        const next = start.add(TimeSpan.milliseconds(written));
-        if (next.after(TimeStamp.now())) await sleep.sleep(next.span(TimeStamp.now()));
+        const due = Math.floor(TimeStamp.now().span(start).milliseconds) + 1;
+        const numbers = Array.from(
+          { length: Math.max(due - written, 0) },
+          (_, i) => written + i,
+        );
+        if (numbers.length > 0)
+          await writer.write({
+            [time.key]: new BigInt64Array(
+              numbers.map((n) => start.add(TimeSpan.milliseconds(n)).valueOf()),
+            ),
+            [data.key]: new Float32Array(numbers),
+          });
+        written += numbers.length;
+        await sleep.sleep(TimeSpan.milliseconds(10));
       }
     })();
     const seamFeed = client.openFeed({ removalDelay: TimeSpan.ZERO });
@@ -193,9 +222,10 @@ describe("Feed", () => {
             .toBe(true);
           await sleep.sleep(TimeSpan.milliseconds(50 + 10 * i));
           const opened = TimeStamp.now().sub(span);
-          const numbers = valuesOf(sub, data.key);
+          const snap = sub.value(data.key);
+          const numbers = Array.from(snap.series, Number);
           const steps = new Set(numbers.slice(1).map((n, j) => n - numbers[j]));
-          expect([...steps]).toEqual([1]);
+          expect([...steps], describeSnapshot(snap, i)).toEqual([1]);
           const from = TimeStamp.max(start, opened);
           expect(numbers[0]).toBeLessThanOrEqual(
             Number(from.span(start).milliseconds) + 1,
@@ -243,7 +273,9 @@ describe("Feed", () => {
       } finally {
         await w.close();
       }
-      const tr = new TimeRange(start, TimeStamp.now());
+      // The clock stamps writes in one millisecond microseconds apart, past the wall
+      // clock, so only the clock gives an end after the last write.
+      const tr = new TimeRange(start, next());
       const sub = short.subscribe(raw([data.key], staticWindow(tr)));
       try {
         expect(holdsWritten(await loaded(sub, data.key), value)).toBe(true);
@@ -387,6 +419,30 @@ describe("Feed", () => {
     );
   });
 
+  describe("dispose", () => {
+    it("should close the feed at the end of an await using block", async () => {
+      const core = createCore();
+      const disposed = core.openFeed(OPTIONS);
+      {
+        await using _ = disposed;
+      }
+      expect(() => disposed.subscribe(latest([core.index.key]))).toThrow(
+        new UnexpectedError("telemetry feed is closed"),
+      );
+    });
+
+    it("should dispose a feed that was closed explicitly", async () => {
+      const core = createCore();
+      const disposed = core.openFeed(OPTIONS);
+      const close = vi.spyOn(disposed, "close");
+      {
+        await using f = disposed;
+        await f.close();
+      }
+      expect(close).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it("should forward fetchTimeout to the reader", async () => {
     const core = createCore();
     const direct = core.openFeed({
@@ -458,6 +514,36 @@ describe("Feed", () => {
         expect(calls).toEqual([[a, b], [b]]);
       } finally {
         subs.forEach(({ sub }) => sub.close());
+        await direct.close();
+      }
+    });
+
+    it("should read a stored channel's latest samples again on a miss", async () => {
+      const core = createCore();
+      let onMissed: (() => void) | undefined;
+      let reads = 0;
+      const direct = core.openFeed({
+        ...OPTIONS,
+        openStreamer: async (config) => {
+          if (typeof config === "object" && "onMissed" in config)
+            onMissed = config.onMissed;
+          return core.openStreamer(config);
+        },
+        readLatest: async (keys, count, tr) => {
+          reads++;
+          return core.readLatest(keys, count, tr);
+        },
+      });
+      const [a] = core.data.map((ch) => ch.key);
+      const sub = direct.subscribe(latest([a]));
+      try {
+        await loaded(sub, a);
+        const before = reads;
+        onMissed?.();
+        await expect.poll(() => reads, POLL).toBeGreaterThan(before);
+        await loaded(sub, a);
+      } finally {
+        sub.close();
         await direct.close();
       }
     });

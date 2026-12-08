@@ -9,6 +9,7 @@
 
 from typing import TypeVar, Unpack
 
+from playwright.sync_api import expect
 from pydantic import JsonValue
 
 import synnax as sy
@@ -26,6 +27,14 @@ from x import random_name
 
 PageT = TypeVar("PageT", bound=TaskPage)
 REJECTED_VARIANTS: tuple[sy.status.Variant, ...] = ("error", "warning")
+# Every variant but loading, which the status shows while Start checks the config.
+SETTLED_VARIANTS: tuple[sy.status.Variant, ...] = (
+    "success",
+    "info",
+    "warning",
+    "error",
+    "disabled",
+)
 
 
 def _keys_in(value: JsonValue) -> set[int]:
@@ -160,31 +169,48 @@ class ConsoleTaskCase(SimulatorCase, ConsoleCase):
             log=self.log,
         )
 
-    def send_commands(self, page: TaskPage, *, task: sy.Task) -> None:
+    def send_commands(
+        self,
+        page: TaskPage,
+        *,
+        task: sy.Task,
+        command_values: list[list[float]] | None = None,
+    ) -> None:
         """Write two rounds of commands to the task's channels and check they stream
-        back without the task reporting an error."""
+        back without the task reporting an error.
+
+        :param command_values: The values of each round, as send_and_verify_commands
+            takes them.
+        """
         send_and_verify_commands(
             self.client,
             cmd_keys=self.channel_keys(task),
             writer_name=f"{page.page_name}_test_writer",
             task_name=page.page_name,
             task_key=task.key,
+            command_values=command_values,
         )
 
     def assert_not_deployed(self, page: TaskPage, *, label: str) -> None:
-        status = page.status()
+        status = page.wait_for_status_variant(SETTLED_VARIANTS)
         assert status.variant == "disabled", (
             f"Task should not be deployed ({label}), "
             f"but the status is '{status.variant}': '{status.message}'"
         )
 
     def assert_device_required(self, page: TaskPage, *, label: str) -> None:
-        """Deploy without a device; the form blocks it at the ``label`` field."""
+        """Deploy without a device; the form blocks it at the ``label`` field and opens
+        the device dropdown. Closes the dropdown, so a later click on the field opens
+        it."""
         page.deploy(expect=None)
         message = page.field_help_text(label)
         assert message == "Device is required", (
             f"Device field should report it is required, got '{message}'"
         )
+        dropdown = page.layout.dialog
+        expect(dropdown).to_be_visible(timeout=5000)
+        page.layout.press_escape()
+        expect(dropdown).to_have_count(0, timeout=5000)
         self.assert_not_deployed(page, label="no device")
 
     def assert_channel_required(self, page: TaskPage) -> None:
@@ -230,4 +256,12 @@ class ConsoleTaskCase(SimulatorCase, ConsoleCase):
                 keys.update(_keys_in(device.properties.get(group, {})))
         except sy.NotFoundError:
             pass
+        name = self.sim_classes[0].device_name
+        for server in self.client.opcua.servers.retrieve(name=[name]):
+            bindings = [*server.reads, *server.writes, *server.unresolved]
+            keys.update(b.channel for b in bindings)
+            keys.update(
+                b.index for b in bindings if isinstance(b, sy.opcua.server.Read)
+            )
+        self.delete_test_servers()
         delete_channels(self.client, list(keys))

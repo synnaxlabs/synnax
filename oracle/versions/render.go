@@ -48,6 +48,9 @@ type RenderOptions struct {
 	// ExtraValueLines returns extra domain-expression lines appended to the
 	// named enum value's domain body. Nil appends nothing.
 	ExtraValueLines func(typeName, valueName string) []string
+	// ExtraVariantLines returns extra domain-expression lines appended to the
+	// named union variant's domain body. Nil appends nothing.
+	ExtraVariantLines func(typeName, variantName string) []string
 	// ExtraBodyBlocks returns verbatim multi-line blocks (live-owned action
 	// definitions) rendered inside the named struct's body, between its fields
 	// and its domains. Nil renders nothing.
@@ -139,6 +142,14 @@ func (r *renderer) extraValueLines(typeName, valueName string) []string {
 		return nil
 	}
 	return r.opts.ExtraValueLines(typeName, valueName)
+}
+
+// extraVariantLines returns the caller-injected extra lines for a union variant.
+func (r *renderer) extraVariantLines(typeName, variantName string) []string {
+	if r.opts.ExtraVariantLines == nil {
+		return nil
+	}
+	return r.opts.ExtraVariantLines(typeName, variantName)
 }
 
 func (r *renderer) renderStruct(t resolution.Type, f resolution.StructForm) {
@@ -238,6 +249,13 @@ func (r *renderer) renderField(typeName, keyPrefix string, f resolution.Field) {
 func (r *renderer) renderEnum(t resolution.Type, f resolution.EnumForm) {
 	head := t.Name + " enum"
 	values := f.Values
+	if f.Narrows() {
+		head += " of " + r.ref(f.Superset)
+		if f.Exclusion {
+			head += " omit"
+		}
+		values = f.Declared
+	}
 	if len(f.Extends) > 0 {
 		head += " extends " + r.refList(f.Extends)
 		values = f.Declared
@@ -245,11 +263,13 @@ func (r *renderer) renderEnum(t resolution.Type, f resolution.EnumForm) {
 	r.line(head + " {")
 	r.indent++
 	for _, v := range values {
-		line := v.Name + " = "
-		if f.IsIntEnum {
-			line += strconv.FormatInt(v.IntValue(), 10)
-		} else {
-			line += strconv.Quote(v.StringValue())
+		line := v.Name
+		switch {
+		case f.Narrows():
+		case f.IsIntEnum:
+			line += " = " + strconv.FormatInt(v.IntValue(), 10)
+		default:
+			line += " = " + strconv.Quote(v.StringValue())
 		}
 		exprs := append(
 			r.keptExpressions(v.Domains), r.extraValueLines(t.Name, v.Name)...,
@@ -298,31 +318,13 @@ func (r *renderer) renderUnion(t resolution.Type, f resolution.UnionForm) {
 // synthetic struct's fields; named payloads reference their type. Either form
 // carries a domain body when variant domains survive filtering.
 func (r *renderer) renderVariant(typeName string, v resolution.UnionVariant) {
-	exprs := r.keptExpressions(v.Domains)
-	if v.Inline && r.opts.Resolve != nil {
-		if t, ok := r.opts.Resolve(v.Type.Name); ok {
-			if sf, isStruct := t.Form.(resolution.StructForm); isStruct {
-				head := v.Name
-				if len(sf.Extends) > 0 {
-					head += " extends " + r.refList(sf.Extends)
-				}
-				r.line(head + " {")
-				r.indent++
-				r.renderOmissions(sf.OmittedFields)
-				for _, field := range sf.Fields {
-					r.renderField(typeName, v.Name+".", field)
-				}
-				if len(exprs) > 0 {
-					r.line("")
-					for _, e := range exprs {
-						r.line(e)
-					}
-				}
-				r.indent--
-				r.line("}")
-				return
-			}
-		}
+	exprs := append(
+		r.keptExpressions(v.Domains),
+		r.extraVariantLines(typeName, v.Name)...,
+	)
+	if sf, ok := r.inlineStruct(v); ok {
+		r.renderInlineVariant(typeName, v.Name, sf, exprs)
+		return
 	}
 	head := v.Name + " " + r.ref(v.Type)
 	if len(exprs) == 0 {
@@ -333,6 +335,44 @@ func (r *renderer) renderVariant(typeName string, v resolution.UnionVariant) {
 	r.indent++
 	for _, e := range exprs {
 		r.line(e)
+	}
+	r.indent--
+	r.line("}")
+}
+
+// inlineStruct returns the synthetic struct of an inline variant.
+func (r *renderer) inlineStruct(
+	v resolution.UnionVariant,
+) (resolution.StructForm, bool) {
+	if !v.Inline || r.opts.Resolve == nil {
+		return resolution.StructForm{}, false
+	}
+	t, ok := r.opts.Resolve(v.Type.Name)
+	if !ok {
+		return resolution.StructForm{}, false
+	}
+	sf, ok := t.Form.(resolution.StructForm)
+	return sf, ok
+}
+
+func (r *renderer) renderInlineVariant(
+	typeName, variant string, sf resolution.StructForm, exprs []string,
+) {
+	head := variant
+	if len(sf.Extends) > 0 {
+		head += " extends " + r.refList(sf.Extends)
+	}
+	r.line(head + " {")
+	r.indent++
+	r.renderOmissions(sf.OmittedFields)
+	for _, field := range sf.Fields {
+		r.renderField(typeName, variant+".", field)
+	}
+	if len(exprs) > 0 {
+		r.line("")
+		for _, e := range exprs {
+			r.line(e)
+		}
 	}
 	r.indent--
 	r.line("}")
@@ -427,16 +467,30 @@ func keptDomainExpressions(
 func (r *renderer) value(v resolution.ExpressionValue) string {
 	switch v.Kind {
 	case resolution.ValueKindString:
-		if strings.Contains(v.StringValue, "\n") {
-			return `"""` + v.StringValue + `"""`
+		// A triple-quoted string is trimmed and dedented on parse, so only text that
+		// survives that keeps the triple form.
+		s := v.StringValue
+		if strings.Contains(s, "\n") && strings.TrimSpace(s) == s &&
+			!strings.Contains(s, `"""`) {
+			return `"""` + s + `"""`
 		}
-		return strconv.Quote(v.StringValue)
+		return strconv.Quote(s)
 	case resolution.ValueKindInt:
+		if v.UnitLiteral != "" {
+			return v.UnitLiteral
+		}
 		return strconv.FormatInt(v.IntValue, 10)
 	case resolution.ValueKindFloat:
+		if v.UnitLiteral != "" {
+			return v.UnitLiteral
+		}
 		// The schema grammar has no exponent form, so 'f' keeps tiny magnitudes
 		// like 0.000006 parseable where 'g' would emit 6e-06.
-		return strconv.FormatFloat(v.FloatValue, 'f', -1, 64)
+		s := strconv.FormatFloat(v.FloatValue, 'f', -1, 64)
+		if !strings.Contains(s, ".") {
+			s += ".0"
+		}
+		return s
 	case resolution.ValueKindBool:
 		return strconv.FormatBool(v.BoolValue)
 	case resolution.ValueKindIdent:

@@ -25,13 +25,17 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -46,22 +50,24 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// stack is a rack service and the services it depends on. Closing it closes all of
-// them.
+// stack is a running rack service and the services it depends on. Closing it stops the
+// rack service and closes all of them.
 type stack struct {
-	xio.MultiCloser
+	closer     xio.MultiCloser
+	stop       func()
 	rack       *rack.Service
 	status     *status.Service
 	group      *group.Service
 	driverRole role.Key
 }
 
-// openStack opens a rack service and its dependencies on db, as a Core start does. It
-// fills every dependency in cfg, and creates a Driver role when cfg has none.
+// openStack opens and runs a rack service and its dependencies on db, as a Core start
+// does. It fills every dependency in cfg, and creates a Driver role when cfg has none.
 func openStack(ctx context.Context, db *gorp.DB, cfg rack.ServiceConfig) stack {
 	GinkgoHelper()
 	g := MustSucceed(group.OpenService(ctx, group.ServiceConfig{
-		DB: db,
+		NameRules: channeltestutil.NameRules(),
+		DB:        db,
 	}))
 	lbl := MustSucceed(label.OpenService(ctx, label.ServiceConfig{
 		DB: db,
@@ -80,12 +86,18 @@ func openStack(ctx context.Context, db *gorp.DB, cfg rack.ServiceConfig) stack {
 	}
 	svc := MustSucceed(rack.OpenService(ctx, cfg))
 	return stack{
-		MultiCloser: xio.MultiCloser{g, lbl, stat, roles, svc},
-		rack:        svc,
-		status:      stat,
-		group:       g,
-		driverRole:  cfg.DriverRole,
+		closer:     xio.MultiCloser{g, lbl, stat, roles, svc},
+		stop:       StartRun(svc.Run),
+		rack:       svc,
+		status:     stat,
+		group:      g,
+		driverRole: cfg.DriverRole,
 	}
+}
+
+func (s stack) Close() error {
+	s.stop()
+	return s.closer.Close()
 }
 
 // hasDriverRole reports whether the rack with key holds the stack's Driver role.
@@ -99,9 +111,36 @@ func hasDriverRole(ctx context.Context, s stack, key rack.Key) bool {
 	return r.Role == s.driverRole
 }
 
+var _ = Describe("Run", func() {
+	var (
+		db *gorp.DB
+		s  stack
+	)
+	BeforeEach(func(ctx SpecContext) {
+		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		s = openStack(ctx, db, rack.ServiceConfig{})
+	})
+	It("Should return an error when called twice", func(ctx SpecContext) {
+		DeferClose(s)
+		Expect(s.rack.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+	})
+	It("Should not close while Run runs", func() {
+		DeferClose(s)
+		Expect(s.rack.Close()).
+			To(MatchError(ContainSubstring("close called while Run runs")))
+	})
+	It("Should return an error when called after Close", func(ctx SpecContext) {
+		Expect(s.Close()).To(Succeed())
+		Expect(s.rack.Run(ctx)).
+			To(MatchError(ContainSubstring("run called after close")))
+	})
+})
+
 var _ = Describe("Driver role", func() {
 	It("Should give a new rack the Driver role", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
 		s := DeferClose(openStack(ctx, db, rack.ServiceConfig{}))
 		r := &rack.Rack{Name: "new"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -111,12 +150,14 @@ var _ = Describe("Driver role", func() {
 	})
 	It("Should give the embedded rack the Driver role", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
 		s := DeferClose(openStack(ctx, db, rack.ServiceConfig{}))
 		Expect(hasDriverRole(ctx, s, s.rack.EmbeddedKey)).
 			To(BeTrue())
 	})
 	It("Should give the Driver role to racks stored before it", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
 		s := openStack(ctx, db, rack.ServiceConfig{})
 		driver := s.driverRole
 		Expect(s.Close()).To(Succeed())
@@ -172,6 +213,39 @@ func retrieveStatusTx(
 	return s, nil
 }
 
+var _ = Describe("Dependents", func() {
+	It("Should return the status and the tasks of a rack", func(ctx SpecContext) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		s := DeferClose(openStack(ctx, db, rack.ServiceConfig{}))
+		MustOpen(task.OpenService(ctx, task.ServiceConfig{
+			DB:      db,
+			Rack:    s.rack,
+			Status:  s.status,
+			ImEx:    imex.NewService(),
+			Configs: MustSucceed(taskconfig.NewRegistry()),
+		}))
+		used := &rack.Rack{Name: "used"}
+		empty := &rack.Rack{Name: "empty"}
+		t := task.Task{Key: uuid.New(), Name: "uses"}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := s.rack.NewWriter(tx)
+			if err := w.Create(ctx, used); err != nil {
+				return err
+			}
+			if err := w.Create(ctx, empty); err != nil {
+				return err
+			}
+			t.Rack = used.Key
+			return gorp.WrapWriter[task.Key, task.Task](tx).Set(ctx, t)
+		})).To(Succeed())
+		isStatus := HaveField("Type", resource.TypeStatus)
+		Expect(s.rack.Dependents(ctx, db, used.Key)).
+			To(ConsistOf(isStatus, task.ResourceID(t.Key)))
+		Expect(s.rack.Dependents(ctx, db, empty.Key)).To(ConsistOf(isStatus))
+	})
+})
+
 var _ = Describe("Rack", Ordered, func() {
 	var (
 		writer rack.Writer
@@ -188,6 +262,7 @@ var _ = Describe("Rack", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
 		s := DeferClose(openStack(ctx, db, rack.ServiceConfig{
 			HealthCheckInterval: 10 * telem.Millisecond,
 			Now: func() telem.TimeStamp {
@@ -198,8 +273,12 @@ var _ = Describe("Rack", Ordered, func() {
 			},
 		}))
 		svc, stat = s.rack, s.status
+		DeferClose(MustSucceed(gorp.OpenTable(
+			ctx,
+			gorp.TableConfig[task.Key, task.Task]{DB: db, Name: "task"},
+		)))
 	})
-	BeforeEach(func(ctx SpecContext) { frozenNow.Store(0) })
+	BeforeEach(func() { frozenNow.Store(0) })
 	openTx := func() {
 		tx = DeferClose(db.OpenTx())
 		writer = svc.NewWriter(tx)
@@ -207,7 +286,7 @@ var _ = Describe("Rack", Ordered, func() {
 	Describe("Key", func() {
 		It(
 			"Should correctly construct a key from its components",
-			func(ctx SpecContext) {
+			func() {
 				k := rack.NewKey(1, 2)
 				Expect(k.Node()).To(Equal(node.Key(1)))
 				Expect(k).To(Equal(rack.Key(1<<16 | 2)))
@@ -217,7 +296,7 @@ var _ = Describe("Rack", Ordered, func() {
 	Describe("Key msgpack decoding", func() {
 		codec := msgpack.Codec
 		DescribeTable("Should decode rack.Key from various types",
-			func(ctx SpecContext, value any, expected rack.Key) {
+			func(value any, expected rack.Key) {
 				data := MustSucceed(codec.Encode(value))
 				var k rack.Key
 				Expect(codec.Decode(data, &k)).To(Succeed())
@@ -237,7 +316,7 @@ var _ = Describe("Rack", Ordered, func() {
 		}
 		It(
 			"Should decode a struct with a rack key as float64",
-			func(ctx SpecContext) {
+			func() {
 				type statusDetailsWithFloat struct {
 					Rack float64 `msgpack:"rack"`
 				}
@@ -252,7 +331,7 @@ var _ = Describe("Rack", Ordered, func() {
 		)
 		It(
 			"Should decode a struct with a rack key as string",
-			func(ctx SpecContext) {
+			func() {
 				type statusDetailsWithString struct {
 					Rack string `msgpack:"rack"`
 				}
@@ -796,7 +875,7 @@ var _ = Describe("Rack", Ordered, func() {
 			s := MustSucceed(retrieveStatusTx(ctx, stat, tx, r.Key))
 			Expect(s.Name).To(Equal("renamed-no-status-rack"))
 			Expect(s.Variant).To(Equal(status.VariantWarning))
-			Expect(s.Message).To(Equal("Rack status unknown"))
+			Expect(s.Message).To(Equal("Driver status unknown"))
 		})
 		It("Should return a validation error for an empty name", func(ctx SpecContext) {
 			openTx()
@@ -824,7 +903,7 @@ var _ = Describe("Rack", Ordered, func() {
 				var names []string
 				disconnect := db.Observe().
 					OnChange(func(ctx context.Context, c gorp.Commit) {
-						for ch := range svc.Changes(ctx, c) {
+						for ch := range svc.Changes(c) {
 							names = append(names, ch.Value.Name)
 						}
 					})
@@ -864,7 +943,7 @@ var _ = Describe("Rack", Ordered, func() {
 
 		It("Should refuse to delete the embedded rack", func(ctx SpecContext) {
 			Expect(writer.Delete(ctx, nil, svc.EmbeddedKey)).
-				To(MatchError(ContainSubstring("cannot delete embedded rack")))
+				To(MatchError(ContainSubstring("cannot delete embedded Driver")))
 			Expect(svc.NewRetrieve().
 				Where(rack.MatchKeys(svc.EmbeddedKey)).
 				Exists(ctx, tx)).To(BeTrue())
@@ -902,6 +981,7 @@ var _ = Describe("Rack", Ordered, func() {
 			"Should keep a renamed embedded rack across restarts",
 			func(ctx SpecContext) {
 				restartDB := DeferClose(gorp.Wrap(memkv.New()))
+				StartRun(restartDB.Run)
 				before := openStack(ctx, restartDB, rack.ServiceConfig{})
 				key := before.rack.EmbeddedKey
 				Expect(restartDB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -923,6 +1003,7 @@ var _ = Describe("Rack", Ordered, func() {
 			"Should find an embedded rack stored without a key binding by its name",
 			func(ctx SpecContext) {
 				restartDB := DeferClose(gorp.Wrap(memkv.New()))
+				StartRun(restartDB.Run)
 				before := openStack(ctx, restartDB, rack.ServiceConfig{})
 				key := before.rack.EmbeddedKey
 				Expect(before.Close()).To(Succeed())
@@ -932,6 +1013,114 @@ var _ = Describe("Rack", Ordered, func() {
 				)).To(Succeed())
 				after := DeferClose(openStack(ctx, restartDB, rack.ServiceConfig{}))
 				Expect(after.rack.EmbeddedKey).To(Equal(key))
+			},
+		)
+		It(
+			"Should not create the embedded rack when the embedded Driver is disabled",
+			func(ctx SpecContext) {
+				disabledDB := DeferClose(gorp.Wrap(memkv.New()))
+				StartRun(disabledDB.Run)
+				s := DeferClose(openStack(
+					ctx,
+					disabledDB,
+					rack.ServiceConfig{EmbeddedDriverDisabled: true},
+				))
+				Expect(s.rack.EmbeddedKey).To(BeZero())
+				Expect(MustSucceed(s.rack.NewRetrieve().
+					Where(rack.MatchEmbedded(true)).
+					Exists(ctx, disabledDB))).To(BeFalse())
+			},
+		)
+		It(
+			"Should delete the embedded rack when the embedded Driver is disabled",
+			func(ctx SpecContext) {
+				restartDB := DeferClose(gorp.Wrap(memkv.New()))
+				StartRun(restartDB.Run)
+				before := openStack(ctx, restartDB, rack.ServiceConfig{})
+				key := before.rack.EmbeddedKey
+				Expect(before.Close()).To(Succeed())
+				disabled := openStack(
+					ctx,
+					restartDB,
+					rack.ServiceConfig{EmbeddedDriverDisabled: true},
+				)
+				Expect(restartDB.WithTx(ctx, func(tx gorp.Tx) error {
+					return disabled.rack.NewWriter(tx).Delete(ctx, nil, key)
+				})).To(Succeed())
+				Expect(disabled.Close()).To(Succeed())
+				after := DeferClose(openStack(ctx, restartDB, rack.ServiceConfig{}))
+				Expect(after.rack.EmbeddedKey).ToNot(BeZero())
+				Expect(after.rack.EmbeddedKey).ToNot(Equal(key))
+			},
+		)
+		It(
+			"Should give the embedded rack a disabled status when its Driver is disabled",
+			func(ctx SpecContext) {
+				restartDB := DeferClose(gorp.Wrap(memkv.New()))
+				StartRun(restartDB.Run)
+				cfg := rack.ServiceConfig{
+					HealthCheckInterval: 10 * telem.Millisecond,
+				}
+				before := openStack(ctx, restartDB, cfg)
+				key := before.rack.EmbeddedKey
+				Expect(restartDB.WithTx(ctx, func(tx gorp.Tx) error {
+					return before.rack.NewWriter(tx).Apply(
+						ctx,
+						key,
+						rack.NewSetAction(rack.SetPayload{
+							Path:  []string{"integrations"},
+							Value: []string{"arc", "modbus"},
+						}),
+					)
+				})).To(Succeed())
+				Eventually(func(g Gomega) {
+					s := MustSucceed(
+						retrieveStatusTx(ctx, before.status, restartDB, key),
+					)
+					g.Expect(s.Message).To(Equal("Driver not running"))
+				}).Should(Succeed())
+				Expect(before.Close()).To(Succeed())
+				cfg.EmbeddedDriverDisabled = true
+				// The clock moves only after the handler registers, so no health check
+				// writes an outage before it.
+				var now atomic.Int64
+				now.Store(int64(telem.Now()))
+				cfg.Now = func() telem.TimeStamp { return telem.TimeStamp(now.Load()) }
+				after := DeferClose(openStack(ctx, restartDB, cfg))
+				Expect(after.rack.EmbeddedKey).To(Equal(key))
+				Expect(MustSucceed(after.rack.NewRetrieve().
+					Where(rack.MatchIntegration("arc")).
+					Exists(ctx, restartDB))).To(BeFalse())
+				var copied atomic.Pointer[rack.Outage]
+				DeferCleanup(after.rack.OnSuspect(
+					func(_ context.Context, o rack.Outage) error {
+						if *o.Owner == key.ResourceID() {
+							copied.Store(&o)
+						}
+						return nil
+					},
+				))
+				other := rack.Rack{Name: "other"}
+				Expect(restartDB.WithTx(ctx, func(tx gorp.Tx) error {
+					return after.rack.NewWriter(tx).Create(ctx, &other)
+				})).To(Succeed())
+				Eventually(func(g Gomega) {
+					now.Add(int64(telem.Second))
+					s := MustSucceed(
+						retrieveStatusTx(ctx, after.status, restartDB, other.Key),
+					)
+					g.Expect(s.Message).To(Equal("Driver not running"))
+				}).Should(Succeed())
+				Eventually(func(g Gomega) {
+					s := MustSucceed(
+						retrieveStatusTx(ctx, after.status, restartDB, key),
+					)
+					g.Expect(s.Variant).To(Equal(status.VariantDisabled))
+					g.Expect(s.Message).To(Equal("Driver disabled"))
+				}).Should(Succeed())
+				Eventually(copied.Load).ShouldNot(BeNil())
+				Expect(copied.Load().Variant).To(Equal(status.VariantDisabled))
+				Expect(copied.Load().Message).To(Equal("Driver disabled"))
 			},
 		)
 		It(
@@ -1003,7 +1192,7 @@ var _ = Describe("Rack", Ordered, func() {
 				return svc.NewWriter(tx).Create(ctx, &r)
 			})).To(Succeed())
 			s := MustSucceed(retrieveStatusTx(ctx, stat, db, r.Key))
-			Expect(s.Message).To(Equal("Rack status unknown"))
+			Expect(s.Message).To(Equal("Driver status unknown"))
 			Expect(s.Variant).To(Equal(status.VariantWarning))
 			Expect(s.Time).To(BeNumerically("~", telem.Now(), 3*telem.SecondTS))
 			Expect(s.Owner).To(HaveValue(Equal(r.ResourceID())))
@@ -1027,7 +1216,7 @@ var _ = Describe("Rack", Ordered, func() {
 					return svc.NewWriter(tx).Create(ctx, &b)
 				})).To(Succeed())
 				Expect(MustSucceed(retrieveStatusTx(ctx, stat, db, a.Key)).Message).
-					To(Equal("Rack status unknown"))
+					To(Equal("Driver status unknown"))
 				bStatus := MustSucceed(retrieveStatusTx(ctx, stat, db, b.Key))
 				Expect(bStatus.Message).To(Equal("forged"))
 				Expect(bStatus.Key).ToNot(Equal(aKey))
@@ -1232,7 +1421,7 @@ var _ = Describe("Rack", Ordered, func() {
 					}
 				}))
 				DeferCleanup(
-					svc.OnSuspect(func(_ context.Context, s rack.Status) error {
+					svc.OnSuspect(func(_ context.Context, s rack.Outage) error {
 						if s.Name == name {
 							alerts.Add(1)
 						}
@@ -1294,7 +1483,7 @@ var _ = Describe("Rack", Ordered, func() {
 					}
 				}
 			}))
-			DeferCleanup(svc.OnSuspect(func(_ context.Context, s rack.Status) error {
+			DeferCleanup(svc.OnSuspect(func(_ context.Context, s rack.Outage) error {
 				if s.Name == name {
 					alerts.Add(1)
 				}
@@ -1318,7 +1507,7 @@ var _ = Describe("Rack", Ordered, func() {
 				const name = "copy retry test rack"
 				var failing, succeeding atomic.Int32
 				DeferCleanup(
-					svc.OnSuspect(func(_ context.Context, s rack.Status) error {
+					svc.OnSuspect(func(_ context.Context, s rack.Outage) error {
 						if s.Name == name && failing.Add(1) == 1 {
 							return errors.New("copy failed")
 						}
@@ -1326,7 +1515,7 @@ var _ = Describe("Rack", Ordered, func() {
 					}),
 				)
 				DeferCleanup(
-					svc.OnSuspect(func(_ context.Context, s rack.Status) error {
+					svc.OnSuspect(func(_ context.Context, s rack.Outage) error {
 						if s.Name == name {
 							succeeding.Add(1)
 						}
@@ -1364,7 +1553,7 @@ var _ = Describe("Rack", Ordered, func() {
 					return alertCount
 				}
 				disconnect := svc.OnSuspect(
-					func(_ context.Context, s rack.Status) error {
+					func(_ context.Context, s rack.Outage) error {
 						if *s.Owner == r.ResourceID() {
 							alertMu.Lock()
 							alertCount++
@@ -1396,6 +1585,285 @@ var _ = Describe("Rack", Ordered, func() {
 				).Should(BeNumerically(">", countAfterRecovery))
 			},
 		)
+
+		Describe("Task status", func() {
+			createTask := func(ctx context.Context, r rack.Key) task.Task {
+				GinkgoHelper()
+				t := task.Task{Key: uuid.New(), Rack: r, Name: "reported task"}
+				Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&t).Exec(ctx, db)).
+					To(Succeed())
+				return t
+			}
+			setTaskStatus := func(
+				ctx context.Context,
+				t task.Task,
+				at telem.TimeStamp,
+				details map[string]any,
+			) {
+				GinkgoHelper()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return stat.NewWriter(tx).Set(ctx, &status.Status[any]{
+						Owner:   new(task.ResourceID(t.Key)),
+						Name:    t.Name,
+						Time:    at,
+						Variant: status.VariantSuccess,
+						Message: "Task started",
+						Details: details,
+					})
+				})).To(Succeed())
+			}
+			// countOutages counts the outages written for the rack named name.
+			countOutages := func(name string) *atomic.Int32 {
+				var writes atomic.Int32
+				DeferCleanup(stat.Observe().OnChange(func(
+					_ context.Context,
+					t gorp.TxReader[status.Key, status.Status[any]],
+				) {
+					for ch := range t {
+						if ch.Value.Name == name &&
+							ch.Value.Message == "Driver not running" {
+							writes.Add(1)
+						}
+					}
+				}))
+				return &writes
+			}
+
+			DescribeTable(
+				"Should count a task status as a report only when it runs on the rack",
+				func(
+					ctx SpecContext,
+					details func(r rack.Key) map[string]any,
+					alive bool,
+				) {
+					name := CurrentSpecReport().LeafNodeText
+					writes := countOutages(name)
+					now := telem.Now()
+					frozenNow.Store(int64(now))
+					r := rack.Rack{Name: name}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.NewWriter(tx).Create(ctx, &r)
+					})).To(Succeed())
+					t := createTask(ctx, r.Key)
+					for range 4 {
+						now = now.Add(svc.HealthCheckInterval / 2)
+						frozenNow.Store(int64(now))
+						setTaskStatus(ctx, t, now, details(r.Key))
+					}
+					if !alive {
+						Eventually(writes.Load).Should(BeEquivalentTo(1))
+						return
+					}
+					Consistently(writes.Load, 100*time.Millisecond, 5*time.Millisecond).
+						Should(BeZero())
+				},
+				Entry(
+					"a running task",
+					func(r rack.Key) map[string]any {
+						return map[string]any{"running": true, "rack": r}
+					},
+					true,
+				),
+				Entry(
+					"a stopped task",
+					func(r rack.Key) map[string]any {
+						return map[string]any{"running": false, "rack": r}
+					},
+					false,
+				),
+				Entry(
+					"a running task without a rack",
+					func(rack.Key) map[string]any {
+						return map[string]any{"running": true}
+					},
+					false,
+				),
+				Entry(
+					"a running task on an unknown rack",
+					func(r rack.Key) map[string]any {
+						return map[string]any{"running": true, "rack": r + 1000}
+					},
+					false,
+				),
+			)
+
+			It(
+				"Should end an outage when a task of the rack reports running",
+				func(ctx SpecContext) {
+					const name = "reporting task rack"
+					writes := countOutages(name)
+					var copies atomic.Int32
+					DeferCleanup(
+						svc.OnSuspect(func(_ context.Context, s rack.Outage) error {
+							if s.Name != name {
+								return nil
+							}
+							copies.Add(1)
+							return errors.New("copy failed")
+						}),
+					)
+					now := telem.Now()
+					frozenNow.Store(int64(now))
+					r := rack.Rack{Name: name}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.NewWriter(tx).Create(ctx, &r)
+					})).To(Succeed())
+					t := createTask(ctx, r.Key)
+					now = now.Add(svc.HealthCheckInterval)
+					frozenNow.Store(int64(now))
+					Eventually(copies.Load).Should(BeNumerically(">=", 1))
+
+					By("Dropping the copies that are not done")
+					setTaskStatus(
+						ctx,
+						t,
+						now,
+						map[string]any{"running": true, "rack": r.Key},
+					)
+					afterReport := copies.Load()
+					// One copy can be in flight when the report lands.
+					Consistently(copies.Load, 100*time.Millisecond, 5*time.Millisecond).
+						Should(BeNumerically("<=", afterReport+1))
+					Expect(writes.Load()).To(BeEquivalentTo(1))
+
+					By("Writing a new outage once the rack is silent again")
+					frozenNow.Store(int64(now.Add(svc.HealthCheckInterval)))
+					Eventually(writes.Load).Should(BeEquivalentTo(2))
+				},
+			)
+
+			It(
+				"Should not count a rewrite of a running task status as a report",
+				func(ctx SpecContext) {
+					const name = "renamed task rack"
+					writes := countOutages(name)
+					start := telem.Now()
+					frozenNow.Store(int64(start))
+					r := rack.Rack{Name: name}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.NewWriter(tx).Create(ctx, &r)
+					})).To(Succeed())
+					t := createTask(ctx, r.Key)
+					frozenNow.Store(int64(start.Add(6 * telem.Millisecond)))
+					setTaskStatus(
+						ctx,
+						t,
+						start,
+						map[string]any{"running": true, "rack": r.Key},
+					)
+					frozenNow.Store(int64(start.Add(12 * telem.Millisecond)))
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return stat.NewWriter(tx).
+							RenameOwned(ctx, task.ResourceID(t.Key), "renamed task")
+					})).To(Succeed())
+					frozenNow.Store(int64(start.Add(16 * telem.Millisecond)))
+					Eventually(writes.Load).Should(BeEquivalentTo(1))
+				},
+			)
+
+			It(
+				"Should count only a task status the monitor never saw as reported",
+				func(ctx SpecContext) {
+					const name = "seen task rack"
+					outages := make(chan rack.Outage, 1)
+					DeferCleanup(
+						svc.OnSuspect(func(_ context.Context, o rack.Outage) error {
+							if o.Name == name {
+								select {
+								case outages <- o:
+								default:
+								}
+							}
+							return nil
+						}),
+					)
+					now := telem.Now()
+					frozenNow.Store(int64(now))
+					r := rack.Rack{Name: name}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.NewWriter(tx).Create(ctx, &r)
+					})).To(Succeed())
+					t := createTask(ctx, r.Key)
+					setTaskStatus(
+						ctx,
+						t,
+						now,
+						map[string]any{"running": true, "rack": r.Key},
+					)
+					var stored status.Status[any]
+					Expect(stat.NewRetrieve[any]().
+						Where(status.MatchOwners[any](task.ResourceID(t.Key))).
+						Entry(&stored).
+						Exec(ctx, db)).To(Succeed())
+					frozenNow.Store(int64(now.Add(svc.HealthCheckInterval)))
+					var o rack.Outage
+					Eventually(outages).Should(Receive(&o))
+					Expect(o.Reported(stored.Key, stored.Time)).To(BeFalse())
+					Expect(o.Reported(stored.Key, stored.Time+1)).To(BeTrue())
+					Expect(o.Reported("unseen", stored.Time)).To(BeTrue())
+				},
+			)
+
+			It(
+				"Should count a task status stored before the Core started as seen",
+				func(ctx SpecContext) {
+					restartDB := DeferClose(gorp.Wrap(memkv.New()))
+					StartRun(restartDB.Run)
+					DeferClose(MustSucceed(gorp.OpenTable(
+						ctx,
+						gorp.TableConfig[task.Key, task.Task]{
+							DB:   restartDB,
+							Name: "task",
+						},
+					)))
+					before := openStack(ctx, restartDB, rack.ServiceConfig{})
+					r := rack.Rack{Name: "restarted rack"}
+					Expect(restartDB.WithTx(ctx, func(tx gorp.Tx) error {
+						return before.rack.NewWriter(tx).Create(ctx, &r)
+					})).To(Succeed())
+					t := task.Task{Key: uuid.New(), Rack: r.Key, Name: "restarted task"}
+					Expect(gorp.NewCreate[task.Key, task.Task]().
+						Entry(&t).
+						Exec(ctx, restartDB)).To(Succeed())
+					stored := status.Status[any]{
+						Owner:   new(task.ResourceID(t.Key)),
+						Name:    t.Name,
+						Time:    telem.Now(),
+						Variant: status.VariantSuccess,
+						Message: "Task started",
+						Details: map[string]any{"running": true, "rack": r.Key},
+					}
+					Expect(restartDB.WithTx(ctx, func(tx gorp.Tx) error {
+						return before.status.NewWriter(tx).Set(ctx, &stored)
+					})).To(Succeed())
+					Expect(before.Close()).To(Succeed())
+					var restartNow atomic.Int64
+					restartNow.Store(int64(telem.Now()))
+					after := DeferClose(openStack(ctx, restartDB, rack.ServiceConfig{
+						HealthCheckInterval: 10 * telem.Millisecond,
+						Now: func() telem.TimeStamp {
+							return telem.TimeStamp(restartNow.Load())
+						},
+					}))
+					outages := make(chan rack.Outage, 1)
+					DeferCleanup(after.rack.OnSuspect(
+						func(_ context.Context, o rack.Outage) error {
+							if o.Name == r.Name {
+								select {
+								case outages <- o:
+								default:
+								}
+							}
+							return nil
+						},
+					))
+					restartNow.Add(int64(telem.Second))
+					var o rack.Outage
+					Eventually(outages).Should(Receive(&o))
+					Expect(o.Reported(stored.Key, stored.Time)).To(BeFalse())
+				},
+			)
+		})
 
 		It(
 			"Should not extend the deadline of a silent rack on a rename",
@@ -1479,6 +1947,7 @@ var _ = Describe("Rack", Ordered, func() {
 						return nil
 					},
 				}))
+				StartRun(failDB.Run)
 				failing := DeferClose(openStack(ctx, failDB, rack.ServiceConfig{
 					HealthCheckInterval: 10 * telem.Millisecond,
 					Now: func() telem.TimeStamp {
@@ -1523,6 +1992,7 @@ var _ = Describe("Rack", Ordered, func() {
 			func(ctx SpecContext, codec encoding.Codec, details any) {
 				kv := memkv.New()
 				restartDB := DeferClose(gorp.Wrap(kv))
+				StartRun(restartDB.Run)
 				before := openStack(ctx, restartDB, rack.ServiceConfig{})
 				owner := before.rack.EmbeddedKey.ResourceID()
 				var held status.Status[any]
@@ -1572,6 +2042,7 @@ var _ = Describe("Rack", Ordered, func() {
 			"Should mark a stored healthy rack as dead when it is silent after a restart",
 			func(ctx SpecContext) {
 				restartDB := DeferClose(gorp.Wrap(memkv.New()))
+				StartRun(restartDB.Run)
 				before := openStack(ctx, restartDB, rack.ServiceConfig{
 					HealthCheckInterval: telem.Hour,
 				})
@@ -1612,6 +2083,7 @@ var _ = Describe("Group", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
 		s = DeferClose(openStack(ctx, db, rack.ServiceConfig{}))
 		tx = DeferClose(db.OpenTx())
 		w = s.rack.NewWriter(tx)
@@ -1688,6 +2160,7 @@ var _ = Describe("Writer in concurrent transactions", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
 		s = DeferClose(openStack(ctx, db, rack.ServiceConfig{}))
 	})
 	createGroup := func(ctx context.Context, g group.Group) group.Group {

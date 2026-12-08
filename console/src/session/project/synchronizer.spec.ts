@@ -9,11 +9,12 @@
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { waitFor } from "@testing-library/react";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { Session } from "@/session";
-import { renderHookWithConsole, uniqueName } from "@/testutil";
+import { createTestStore, renderHookWithConsole } from "@/testutil";
 
 const client = createTestClient();
 
@@ -53,5 +54,15 @@ describe("Project.SYNCHRONIZERS", () => {
     await waitFor(() => {
       expect(Session.Project.selectOptionalSelected(store.getState())).toBeUndefined();
     });
+  });
+
+  it("keeps a project selected while the sweep of a deleted one is in flight", async () => {
+    const live = await client.projects.create({ name: uniqueName("project") });
+    const store = await createTestStore({ preloadedState: preloadWith(uuid.create()) });
+    const { reconcile } = Session.Project.SYNCHRONIZERS[0].use();
+    const sweep = reconcile?.({ client, store, ended: () => false });
+    store.dispatch(Session.Project.select(live.key));
+    await sweep;
+    expect(Session.Project.selectOptionalSelected(store.getState())).toBe(live.key);
   });
 });

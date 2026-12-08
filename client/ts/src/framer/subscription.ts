@@ -7,17 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type Aggregation,
-  type destructor,
-  type MultiSeries,
-  type TimeRange,
-  type TimeStamp,
-  type Window,
+import type {
+  Aggregation,
+  destructor,
+  MultiSeries,
+  TimeRange,
+  TimeStamp,
+  Window,
 } from "@synnaxlabs/x";
 
-import { type channel } from "@/channel";
-import { type status } from "@/status";
+import type { channel } from "@/channel";
+import type { status } from "@/status";
 
 /** Draws a channel across a window with about count points. */
 export interface PointsLimit {
@@ -32,6 +32,13 @@ export interface PointsLimit {
    * Defaults to the window.
    */
   view?: TimeRange;
+  /**
+   * The time the subscription may draw. It reads and draws only the tiles that overlap
+   * it, but the stream and the raw samples at the edge of the window ignore it. A tile
+   * that crosses an edge of the bound stays whole, so the caller clips its draw to the
+   * bound. Defaults to no bound.
+   */
+  bound?: TimeRange;
   /** Draws the view from the samples held and reads none, as while a zoom moves. */
   settling?: boolean;
 }
@@ -64,15 +71,43 @@ export type SubscribeRequest = PointsRequest | LatestRequest;
 export interface Snapshot {
   /** The channel's samples in time order. */
   series: MultiSeries;
+  /**
+   * The time of each sample: one series for each series of series, with the same
+   * length. Undefined while the time of one sample is unknown. A points request gives
+   * no time for a channel with no clock. For a latest request, the first read of time
+   * starts to load it, and the subscription notifies when it arrives. A latest request
+   * times a channel with no index by the stamps of its writes.
+   */
+  time?: MultiSeries;
+  /**
+   * For a points request, the stretch of each series of series: the alignment number
+   * of each series' samples on its clock. A draw joins series of one stretch. Undefined
+   * while the stretch of one series is unknown.
+   */
+  stretches?: bigint[];
   /** The worst of the channel's stream and read statuses. */
   status: status.Status;
-  /** The end of the newest sample's span, once the channel streams. */
-  time?: TimeStamp;
+  /**
+   * The end of the newest sample's span: of any stored or streamed sample for a dynamic
+   * window, of any in the window for a static one that streams, and of the streamed
+   * samples otherwise.
+   */
+  end?: TimeStamp;
+  /**
+   * For a points request, true while its window takes streamed samples: a dynamic
+   * window, or a static one whose end has not passed the commit point.
+   */
+  streaming?: boolean;
   /**
    * For a latest request, the count of samples appended to the channel. Samples that a
    * history change reads again do not count.
    */
   appended?: number;
+  /**
+   * For a latest request, true while the read of the channel's stored samples runs or
+   * waits to retry. A read that lands or fails for good ends it.
+   */
+  reading?: boolean;
 }
 
 /**

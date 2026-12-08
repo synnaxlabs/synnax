@@ -53,16 +53,8 @@ func newPublishedTag(
 	channels map[channel.Key]channel.Channel,
 ) (publishedTag, sparkplug.Tag, error) {
 	t := publishedTag{name: cfg.Name, channel: cfg.Channel}
-	if cfg.Name == "" {
-		return publishedTag{}, sparkplug.Tag{}, errors.Wrap(
-			validate.ErrValidation,
-			"tag: required",
-		)
-	}
-	if sparkplug.Reserved(cfg.Name) {
-		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
-			validate.ErrValidation, "tag %s: Sparkplug B reserves the name", cfg.Name,
-		)
+	if err := validateTagName(cfg.Name); err != nil {
+		return publishedTag{}, sparkplug.Tag{}, err
 	}
 	ch, ok := channels[cfg.Channel]
 	if !ok {
@@ -90,20 +82,33 @@ func newPublishedTag(
 	if cfg.CommandChannel == 0 {
 		return t, declared, nil
 	}
+	cmd, ok := channels[cfg.CommandChannel]
+	if !ok {
+		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
+			validate.ErrValidation,
+			"tag %s: command channel %d does not exist", cfg.Name, cfg.CommandChannel,
+		)
+	}
 	command, err := newReadTag(SparkplugReadEntry{
 		Group:    node.Group,
 		EdgeNode: node.EdgeNode,
 		Tag:      cfg.Name,
 		Channel:  cfg.CommandChannel,
-	}, channels)
+	}, cmd.Index(), cmd.DataType)
 	if err != nil {
 		return publishedTag{}, sparkplug.Tag{}, errors.Wrap(err, "command channel")
+	}
+	if cmd.IsIndex {
+		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
+			validate.ErrValidation,
+			"tag %s: command channel %s is an index channel", cfg.Name, cmd.Name,
+		)
 	}
 	if !sparkplug.Compatible(command.dataType, sparkplugType) {
 		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
 			validate.ErrValidation,
 			"tag %s: command channel %s of type %s cannot take values of %s",
-			cfg.Name, channels[cfg.CommandChannel].Name, command.dataType,
+			cfg.Name, cmd.Name, command.dataType,
 			sparkplugType,
 		)
 	}
@@ -111,7 +116,21 @@ func newPublishedTag(
 	return t, declared, nil
 }
 
-// edgeHealth is the state that the Health of an edge node reports.
+// validateTagName checks that name is set and that Sparkplug B does not reserve it.
+func validateTagName(name string) error {
+	if name == "" {
+		return validate.Errorf("the tag name is empty")
+	}
+	if sparkplug.Reserved(name) {
+		return errors.Wrapf(
+			validate.ErrValidation, "tag %s: Sparkplug B reserves the name", name,
+		)
+	}
+	return nil
+}
+
+// edgeHealth is the text of the state that the Health of an edge node reports, which
+// Health compares to report each state once.
 type edgeHealth struct {
 	// commandErr is the text of the error of the last command. Empty when the command
 	// was written.
@@ -120,19 +139,6 @@ type edgeHealth struct {
 	// while connected.
 	sessionErr string
 	connected  bool
-}
-
-func (h edgeHealth) err() error {
-	if h.sessionErr != "" {
-		return errors.Mark(errors.New(h.sessionErr), driver.ErrTemporary)
-	}
-	if !h.connected {
-		return errNotConnected
-	}
-	if h.commandErr != "" {
-		return errors.Mark(errors.New(h.commandErr), driver.ErrTemporary)
-	}
-	return nil
 }
 
 // edgeNode is one Sparkplug B edge node: the sink of an edge task. It publishes the
@@ -169,9 +175,9 @@ type edgeNode struct {
 		latest map[string]sparkplug.Metric
 		// reported is the state that Health returned last.
 		reported edgeHealth
-		// commandErr is the text of the error of the last command. Empty when the
-		// command was written.
-		commandErr string
+		// commandErr is the error of the last command. Nil when the command was
+		// written.
+		commandErr error
 		// sessionErr is the error of the last session that failed to start. Nil after a
 		// session that started.
 		sessionErr error
@@ -207,7 +213,7 @@ var _ driver.Writer = (*edgeSession)(nil)
 // Open implements driver.Sink. It connects with the current properties of the broker
 // device, and returns after the first connection attempt. It returns an error when the
 // edge node cannot take those properties.
-func (n *edgeNode) Open(ctx context.Context) (driver.Writer, error) {
+func (n *edgeNode) Open(ctx context.Context, _ *driver.Skips) (driver.Writer, error) {
 	e := &edgeSession{
 		edgeNode: n,
 		commands: make(chan sparkplug.Command, commandBacklog),
@@ -225,7 +231,7 @@ func (n *edgeNode) Open(ctx context.Context) (driver.Writer, error) {
 	n.mu.Lock()
 	n.mu.cfg = cfg
 	n.mu.restart = nil
-	n.mu.commandErr = ""
+	n.mu.commandErr = nil
 	n.mu.sessionErr = nil
 	n.mu.latest = make(map[string]sparkplug.Metric)
 	n.mu.reported = edgeHealth{connected: true}
@@ -464,10 +470,7 @@ func (e *edgeSession) writeCommands(ctx context.Context) {
 				return
 			}
 			e.mu.Lock()
-			e.mu.commandErr = ""
-			if err != nil {
-				e.mu.commandErr = err.Error()
-			}
+			e.mu.commandErr = err
 			e.notify()
 			e.mu.Unlock()
 		}
@@ -484,13 +487,24 @@ func (e *edgeSession) clearClient(err error) {
 	e.notify()
 }
 
-// health returns the state that the task reports. The caller holds e.mu.
-func (e *edgeSession) health() edgeHealth {
-	h := edgeHealth{connected: e.mu.client != nil, commandErr: e.mu.commandErr}
+// health returns the state that the task reports, and the error that reports it. The
+// caller holds e.mu.
+func (e *edgeSession) health() (edgeHealth, error) {
+	h := edgeHealth{connected: e.mu.client != nil}
+	if e.mu.commandErr != nil {
+		h.commandErr = e.mu.commandErr.Error()
+	}
 	if !h.connected && e.mu.sessionErr != nil {
 		h.sessionErr = e.mu.sessionErr.Error()
+		return h, errors.Mark(e.mu.sessionErr, driver.ErrTemporary)
 	}
-	return h
+	if !h.connected {
+		return h, errNotConnected
+	}
+	if e.mu.commandErr != nil {
+		return h, errors.Mark(e.mu.commandErr, driver.ErrTemporary)
+	}
+	return h, nil
 }
 
 func (e *edgeSession) notify() {
@@ -509,12 +523,12 @@ func (e *edgeSession) Health(ctx context.Context) error {
 			return ctx.Err()
 		case <-e.changed:
 			e.mu.Lock()
-			h := e.health()
+			h, err := e.health()
 			same := h == e.mu.reported
 			e.mu.reported = h
 			e.mu.Unlock()
 			if !same {
-				return h.err()
+				return err
 			}
 		}
 	}

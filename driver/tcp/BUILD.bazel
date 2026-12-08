@@ -1,0 +1,128 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_library(
+    name = "tcp",
+    srcs = ["client.cpp"] + select({
+        "@platforms//os:linux": ["keepalive_linux.cpp"],
+        "@platforms//os:macos": ["keepalive_macos.cpp"],
+        "@platforms//os:windows": ["keepalive_windows.cpp"],
+    }),
+    hdrs = [
+        "client.h",
+        "keepalive.h",
+    ],
+    linkopts = select({
+        "@platforms//os:windows": ["ws2_32.lib"],
+        "//conditions:default": [],
+    }),
+    visibility = ["//visibility:public"],
+    deps = [
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+        "@asio//:asio_no_openssl",
+    ],
+)
+
+cc_test(
+    name = "tcp_test",
+    srcs = ["client_test.cpp"],
+    deps = [
+        ":tcp",
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "@asio//:asio_no_openssl",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "tasks",
+    srcs = ["factory.cpp"],
+    hdrs = ["tcp.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":tcp",
+        "//client/cpp/tcp",
+        "//driver/bus:device",
+        "//driver/bus:factory",
+        "//driver/task",
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+    ],
+)
+
+cc_test(
+    name = "tasks_test",
+    size = "small",
+    srcs = ["tasks_test.cpp"],
+    deps = [
+        ":tasks",
+        "//client/cpp/bus",
+        "//client/cpp/channel",
+        "//client/cpp/device",
+        "//client/cpp/icd",
+        "//client/cpp/rack",
+        "//client/cpp/resource",
+        "//client/cpp/status",
+        "//client/cpp/tcp",
+        "//driver/bus:factory",
+        "//driver/bus:holders",
+        "//driver/bus:receiver",
+        "//driver/bus:sender",
+        "//driver/bus:tasks",
+        "//driver/bus/testutil",
+        "//driver/common",
+        "//driver/outbox/testutil",
+        "//driver/pipeline/testutil",
+        "//driver/task",
+        "//driver/transport",
+        "//freighter/cpp:freighter",
+        "//x/cpp/breaker",
+        "//x/cpp/defer",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@asio//:asio_no_openssl",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "configure_test",
+    srcs = ["configure_test.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        ":tasks",
+        "//client/cpp/bus",
+        "//client/cpp/channel",
+        "//client/cpp/device",
+        "//client/cpp/icd",
+        "//client/cpp/status",
+        "//client/cpp/task",
+        "//client/cpp/tcp",
+        "//client/cpp/testutil",
+        "//driver/bus/testutil",
+        "//driver/task",
+        "//x/cpp/breaker",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@asio//:asio_no_openssl",
+        "@googletest//:gtest_main",
+    ],
+)

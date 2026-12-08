@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { uuid } from "@synnaxlabs/x";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,9 +15,10 @@ import { POST as unlinkRoute } from "@/pages/api/activations/[key]/unlink";
 import { POST as linkRoute } from "@/pages/api/desktop/link";
 import { OPTIONS, POST as renewRoute } from "@/pages/api/desktop/renew";
 import { POST as desktopUnlinkRoute } from "@/pages/api/desktop/unlink";
-import { activation, event, license } from "@/server/db/schema";
+import { schema } from "@/server/db";
 import { type Memory, openMemory } from "@/server/db/testutil";
-import { hashSecret } from "@/server/license/desktop";
+import { toResponse } from "@/server/errors";
+import { hashSecret, setBanned } from "@/server/license/desktop";
 import { HASH_A, HASH_B, NOW } from "@/server/license/testutil";
 import { PER_ACTOR } from "@/server/ratelimit";
 import { CONVERTED } from "@/server/referral";
@@ -122,8 +124,8 @@ describe("desktop routes", () => {
       expect(linked.user).toBe("user_a");
       const [act] = await store.query
         .select()
-        .from(activation)
-        .where(eq(activation.key, linked.activation));
+        .from(schema.activation)
+        .where(eq(schema.activation.key, linked.activation));
       expect(act.renewalSecretHash).toBe(hashSecret(linked.secret));
       expect(readKey(linked.key)).toMatchObject({
         edition: "d",
@@ -282,6 +284,21 @@ describe("desktop routes", () => {
       expect(harness.slack.posted).toHaveLength(1);
     });
 
+    it("should answer a banned user as an unexpected failure does", async () => {
+      await linkAs("user_a");
+      await setBanned(store, {
+        userID: "user_a",
+        banned: true,
+        actor: "user_staff",
+        now: NOW,
+      });
+      const res = await postLink({ fingerprint: HASH_B, name: "stand-2" });
+      const failure = toResponse(new Error("unexpected"));
+      expect(res.status).toBe(failure.status);
+      expect(await res.text()).toBe(await failure.text());
+      expect(harness.slack.posted).toHaveLength(1);
+    });
+
     it("should post a returning user's first use of a day to Slack", async () => {
       await linkAs("user_a");
       harness.portal.now = () => TOMORROW;
@@ -332,7 +349,7 @@ describe("desktop routes", () => {
       expect(res.headers.get("access-control-allow-origin")).toBe("*");
       const { key } = await body<{ key: string }>(res);
       expect(readKey(key)).toMatchObject({ fingerprints: [HASH_A] });
-      const renewals = (await store.query.select().from(event)).filter(
+      const renewals = (await store.query.select().from(schema.event)).filter(
         (e) => e.kind === "renew",
       );
       expect(renewals).toHaveLength(1);
@@ -399,6 +416,22 @@ describe("desktop routes", () => {
       });
     });
 
+    it("should log out the machine of a banned user", async () => {
+      const linked = await linkAs("user_a");
+      await setBanned(store, {
+        userID: "user_a",
+        banned: true,
+        actor: "user_staff",
+        now: NOW,
+      });
+      const res = await postRenew(`Bearer ${linked.secret}`);
+      expect(res.status).toBe(403);
+      expect(await body(res)).toEqual({
+        error: "This machine was logged out. Log in again.",
+        code: "unlinked",
+      });
+    });
+
     it("should refuse a machine that was logged out", async () => {
       const linked = await linkAs("user_a");
       expect((await postUnlink(linked.activation)).status).toBe(204);
@@ -420,10 +453,10 @@ describe("desktop routes", () => {
       expect(res.headers.get("access-control-allow-origin")).toBe("*");
       const [act] = await store.query
         .select()
-        .from(activation)
-        .where(eq(activation.key, linked.activation));
+        .from(schema.activation)
+        .where(eq(schema.activation.key, linked.activation));
       expect(act.releasedAt).not.toBeNull();
-      const unlinks = (await store.query.select().from(event)).filter(
+      const unlinks = (await store.query.select().from(schema.event)).filter(
         (e) => e.kind === "unlink",
       );
       expect(unlinks).toEqual([expect.objectContaining({ actor: linked.activation })]);
@@ -467,7 +500,7 @@ describe("desktop routes", () => {
 
     it("should answer 404 for an unknown machine", async () => {
       harness.signIn("user_a");
-      const res = await postUnlink(crypto.randomUUID());
+      const res = await postUnlink(uuid.create());
       expect(res.status).toBe(404);
       expect(await body(res)).toEqual({ error: "Activation not found" });
     });
@@ -477,13 +510,13 @@ describe("desktop routes", () => {
       expect((await postUnlink(linked.activation)).status).toBe(204);
       const [act] = await store.query
         .select()
-        .from(activation)
-        .where(eq(activation.key, linked.activation));
+        .from(schema.activation)
+        .where(eq(schema.activation.key, linked.activation));
       expect(act.renewalSecretHash).toBeNull();
       const [lic] = await store.query
         .select()
-        .from(license)
-        .where(eq(license.key, act.license));
+        .from(schema.license)
+        .where(eq(schema.license.key, act.license));
       expect(lic.revokedAt).not.toBeNull();
     });
 

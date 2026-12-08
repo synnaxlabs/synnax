@@ -41,7 +41,9 @@ const createStore = async (): Promise<TestStore> => {
     store.dispatch(
       Session.Arc.setEditable({ key: DOC_KEY, editable: false, windowKey }),
     );
-    store.dispatch(Session.LinePlot.create({ key: DOC_KEY, windowKey }));
+    store.dispatch(
+      Session.LinePlot.setActiveToolbarTab({ key: DOC_KEY, tab: "data", windowKey }),
+    );
     store.dispatch(Session.Log.create({ key: DOC_KEY, windowKey }));
     store.dispatch(Session.Schematic.create({ key: DOC_KEY, windowKey }));
     store.dispatch(Session.Table.create({ key: DOC_KEY, windowKey }));

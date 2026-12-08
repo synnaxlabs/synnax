@@ -60,8 +60,8 @@ var _ = Describe("Go Group Plugin", func() {
 		Expect(p.Requires()).To(Equal([]string{"go/types"}))
 	})
 
-	It("Should emit no files when no field carries @group", func(ctx SpecContext) {
-		resp := MustGenerate(ctx, `
+	It("Should emit no files when no field carries @group", func() {
+		resp := MustGenerate(`
 			import "schemas/group"
 
 			@go output "core/pkg/service/rack"
@@ -78,8 +78,40 @@ var _ = Describe("Go Group Plugin", func() {
 		Expect(resp.Files).To(BeEmpty())
 	})
 
-	It("Should emit the rule of each member next to the group", func(ctx SpecContext) {
-		resp := MustGenerate(ctx, `
+	It("Should name a resource type by its @go name", func() {
+		loader.Add("schemas/resource", `
+			@go output "core/pkg/service/resource"
+
+			Type enum {
+				group = "group"
+				rack  = "rack" {
+					@go name "Shelf"
+				}
+			}
+		`)
+		resp := MustGenerate(`
+			import "schemas/group"
+
+			@go output "core/pkg/service/rack"
+
+			Rack struct {
+				key   uint32 {
+					@key
+				}
+				group group.Key? {
+					@group scope rack
+				}
+
+				@resource type "rack"
+			}
+		`, "rack", loader, p)
+		ExpectContent(resp, "members.gen.go").
+			ToContain("resource.TypeShelf: {scope: resource.TypeShelf},").
+			ToNotContain("TypeRack")
+	})
+
+	It("Should emit the rule of each member next to the group", func() {
+		resp := MustGenerate(`
 			import "schemas/group"
 
 			@go output "core/pkg/service/rack"
@@ -124,7 +156,7 @@ var _ = Describe("Go Group Plugin", func() {
 
 	It(
 		"Should name the resource types unqualified in their own package",
-		func(ctx SpecContext) {
+		func() {
 			loader.Add("schemas/group", `
 			@go output "core/pkg/service/group"
 
@@ -152,7 +184,7 @@ var _ = Describe("Go Group Plugin", func() {
 				@resource type "channel"
 			}
 		`)
-			resp := MustGenerateMulti(ctx, loader, p)
+			resp := MustGenerateMulti(loader, p)
 			ExpectContent(resp, "members.gen.go").
 				ToBeValidGoSource().
 				ToContain("TypeChannel: {scope: TypeChannel},").
@@ -160,8 +192,36 @@ var _ = Describe("Go Group Plugin", func() {
 		},
 	)
 
-	It("Should return the error of a malformed @group", func(ctx SpecContext) {
-		req := MustGenerateRequest(ctx, `
+	It("Should mark the rule of a namespaced member", func() {
+		resp := MustGenerate(`
+			import "schemas/group"
+
+			@go output "core/pkg/service/channel"
+
+			Channel struct {
+				key   uint32 {
+					@key
+				}
+				name  string
+				group group.Key? {
+					@group scope channel
+					@group namespaced
+				}
+
+				@resource type "channel"
+			}
+		`, "channel", loader, p)
+		Expect(resp.Files).To(HaveLen(1))
+		ExpectContent(resp, "members.gen.go").
+			ToBeValidGoSource().
+			ToContain(
+				"namespaced bool",
+				"resource.TypeChannel: {scope: resource.TypeChannel, namespaced: true},",
+			)
+	})
+
+	It("Should return the error of a malformed @group", func() {
+		req := MustGenerateRequest(`
 			import "schemas/group"
 
 			Rack struct {

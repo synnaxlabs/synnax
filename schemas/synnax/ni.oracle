@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
-import "schemas/synnax/device"
+import "schemas/synnax/ni_device"
 import "schemas/synnax/task"
 import "schemas/x/spatial"
 import "schemas/x/telem"
@@ -169,26 +169,6 @@ ExcitationSource enum {
     }
 
     @doc value "selects the source of a sensor's excitation signal."
-}
-
-TerminalConfig enum {
-    cfg_default = "Cfg_Default" {
-        @doc value "uses the default terminal configuration of the port."
-    }
-    rse         = "RSE" {
-        @doc value "is referenced single ended."
-    }
-    nrse        = "NRSE" {
-        @doc value "is non-referenced single ended."
-    }
-    diff        = "Diff" {
-        @doc value "is differential."
-    }
-    pseudo_diff = "PseudoDiff" {
-        @doc value "is pseudo-differential."
-    }
-
-    @doc value "selects the terminal configuration for an analog input channel."
 }
 
 BridgeConfig enum {
@@ -373,7 +353,7 @@ ThermocoupleType enum {
 }
 
 CJC union on source {
-    built_in {
+    builtin {
         @doc value "reads the reference temperature from the device's own sensor."
     }
     const_val {
@@ -384,7 +364,7 @@ CJC union on source {
         @doc value "uses a fixed reference temperature."
     }
     chan {
-        port uint32 = 0 {
+        port uint16 = 0 {
             @doc value "is the port of the channel that measures the reference."
         }
 
@@ -515,21 +495,20 @@ Scale union on type {
 }
 
 MinMaxVal struct {
-    min_val float64 = 0 {
-        @default group "range"
-        @doc value     "is the minimum expected value, in scaled units."
-    }
-    max_val float64 = 1 {
-        @default group "range"
-        @doc value     "is the maximum expected value, in scaled units."
+    range spatial.ClosedBounds = { lower = 0, upper = 1 } {
+        @doc value "is the expected signal range, in scaled units."
     }
 
     @doc value  "bounds the expected signal range in scaled units."
     @go marshal
+    @py hand
+    @py include "client/py/synnax/ni/range"
+    @ts hand
+    @ts include "client/ts/src/ni/range"
 }
 
 Terminal struct {
-    terminal_config TerminalConfig = cfg_default {
+    terminal_config ni_device.TerminalConfig = cfg_default {
         @doc value "selects the terminal configuration (RSE, NRSE, Diff, ...)."
     }
 
@@ -673,14 +652,15 @@ BaseAIChannel struct {
     }
     channel  channel.Key = 0 {
         @doc value     "is the Synnax channel that raw samples are written to."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
-    port     uint32 = 0 {
+    port     uint16 = 0 {
         @doc value "is the physical port the channel reads from."
     }
-    device   device.Key = "" {
-        @doc value     "is the key of the device the channel belongs to."
+    device   ni_device.Key? {
+        @doc value     "is the key of the device the channel belongs to, if any."
         @ref kind      use
         @ref on_delete restrict
     }
@@ -689,7 +669,7 @@ BaseAIChannel struct {
     @go marshal
 }
 
-AIChannel union on type extends BaseAIChannel {
+AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
     ai_voltage extends MinMaxVal, Terminal, CustomScale {
         @doc value "reads a voltage."
     }
@@ -833,7 +813,7 @@ AIChannel union on type extends BaseAIChannel {
         thermocouple_type ThermocoupleType = j {
             @doc value "selects the thermocouple alloy type."
         }
-        cjc               CJC = built_in {
+        cjc               CJC = builtin {
             @doc value "is the cold-junction compensation applied to the reading."
         }
 
@@ -1195,14 +1175,15 @@ BaseCIChannel struct {
     }
     channel  channel.Key = 0 {
         @doc value     "is the Synnax channel that raw samples are written to."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
-    port     uint32 = 0 {
+    port     uint16 = 0 {
         @doc value "is the physical counter the channel uses."
     }
-    device   device.Key = "" {
-        @doc value     "is the key of the device the counter belongs to."
+    device   ni_device.Key? {
+        @doc value     "is the key of the device the counter belongs to, if any."
         @ref kind      use
         @ref on_delete restrict
     }
@@ -1211,16 +1192,8 @@ BaseCIChannel struct {
     @go marshal
 }
 
-CIChannel union on type extends BaseCIChannel {
+CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
     ci_frequency extends CustomScale, MinMaxVal {
-        min_val     float64 = 2 {
-            @default group "range"
-            @doc value     "is the minimum expected frequency."
-        }
-        max_val     float64 = 100 {
-            @default group "range"
-            @doc value     "is the maximum expected frequency."
-        }
         units       CIFreqUnits = hz {
             @doc value "are the units of the frequency measurement."
         }
@@ -1230,14 +1203,15 @@ CIChannel union on type extends BaseCIChannel {
         meas_method CIMeasMethod = dynamic_avg {
             @doc value "selects the measurement method."
         }
-        meas_time   float64 = 0.000006 {
-            @doc value """
-                is the averaging window for high-frequency measurement, in seconds.
-            """
+        meas_time   telem.TimeSpan = 6us {
+            @doc value "is the averaging window for high-frequency measurement."
+            @ts type   telem.NumericTimeSpan
+        }
+        range       spatial.ClosedBounds = { lower = 2, upper = 100 } {
+            @doc value "is the expected frequency range."
         }
         divisor     uint32 = 4 {
-            @doc value    "is the counter divisor for large-range measurement."
-            @validate min 1
+            @doc value "is the counter divisor for large-range measurement."
         }
         terminal    string = "" {
             @doc value "is the terminal the counter signal is wired to."
@@ -1262,14 +1236,6 @@ CIChannel union on type extends BaseCIChannel {
         @doc value "counts signal edges."
     }
     ci_period extends CustomScale, MinMaxVal {
-        min_val       float64 = 0.000001 {
-            @default group "range"
-            @doc value     "is the minimum expected period, in the selected units."
-        }
-        max_val       float64 = 0.1 {
-            @default group "range"
-            @doc value     "is the maximum expected period, in the selected units."
-        }
         units         CITimeUnits = seconds {
             @doc value "are the units of the period measurement."
         }
@@ -1279,14 +1245,15 @@ CIChannel union on type extends BaseCIChannel {
         meas_method   CIMeasMethod = dynamic_avg {
             @doc value "selects the measurement method."
         }
-        meas_time     float64 = 0.001 {
-            @doc value """
-                is the averaging window for high-frequency measurement, in seconds.
-            """
+        meas_time     telem.TimeSpan = 1ms {
+            @doc value "is the averaging window for high-frequency measurement."
+            @ts type   telem.NumericTimeSpan
+        }
+        range         spatial.ClosedBounds = { lower = 0.000001, upper = 0.1 } {
+            @doc value "is the expected period range, in the selected units."
         }
         divisor       uint32 = 4 {
-            @doc value    "is the counter divisor for large-range measurement."
-            @validate min 1
+            @doc value "is the counter divisor for large-range measurement."
         }
         terminal      string = "" {
             @doc value "is the terminal the counter signal is wired to."
@@ -1295,14 +1262,6 @@ CIChannel union on type extends BaseCIChannel {
         @doc value "measures signal period."
     }
     ci_pulse_width extends CustomScale, MinMaxVal {
-        min_val       float64 = 0.000001 {
-            @default group "range"
-            @doc value     "is the minimum expected pulse width, in the selected units."
-        }
-        max_val       float64 = 0.1 {
-            @default group "range"
-            @doc value     "is the maximum expected pulse width, in the selected units."
-        }
         units         CITimeUnits = seconds {
             @doc value "are the units of the pulse-width measurement."
         }
@@ -1312,36 +1271,26 @@ CIChannel union on type extends BaseCIChannel {
         terminal      string = "" {
             @doc value "is the terminal the counter signal is wired to."
         }
+        range         spatial.ClosedBounds = { lower = 0.000001, upper = 0.1 } {
+            @doc value "is the expected pulse width range, in the selected units."
+        }
 
         @doc value "measures pulse width."
     }
     ci_semi_period extends CustomScale, MinMaxVal {
-        min_val  float64 = 0.000001 {
-            @default group "range"
-            @doc value     "is the minimum expected semi-period, in the selected units."
-        }
-        max_val  float64 = 0.1 {
-            @default group "range"
-            @doc value     "is the maximum expected semi-period, in the selected units."
-        }
         units    CITimeUnits = seconds {
             @doc value "are the units of the semi-period measurement."
         }
         terminal string = "" {
             @doc value "is the terminal the counter signal is wired to."
         }
+        range    spatial.ClosedBounds = { lower = 0.000001, upper = 0.1 } {
+            @doc value "is the expected semi-period range, in the selected units."
+        }
 
         @doc value "measures semi-period."
     }
     ci_two_edge_sep extends CustomScale, MinMaxVal {
-        min_val         float64 = 0.000001 {
-            @default group "range"
-            @doc value     "is the minimum expected separation, in the selected units."
-        }
-        max_val         float64 = 1 {
-            @default group "range"
-            @doc value     "is the maximum expected separation, in the selected units."
-        }
         units           CITimeUnits = seconds {
             @doc value "are the units of the two-edge-separation measurement."
         }
@@ -1357,18 +1306,13 @@ CIChannel union on type extends BaseCIChannel {
         second_terminal string = "" {
             @doc value "is the terminal the second edge's signal is wired to."
         }
+        range           spatial.ClosedBounds = { lower = 0.000001, upper = 1 } {
+            @doc value "is the expected separation range, in the selected units."
+        }
 
         @doc value "measures the separation between two edges."
     }
     ci_velocity_linear extends CustomScale, MinMaxVal {
-        min_val        float64 = 0 {
-            @default group "range"
-            @doc value     "is the minimum expected velocity."
-        }
-        max_val        float64 = 1 {
-            @default group "range"
-            @doc value     "is the maximum expected velocity."
-        }
         units          CILinearVelocityUnits = m_per_s {
             @doc value "are the units of the velocity measurement."
         }
@@ -1384,18 +1328,13 @@ CIChannel union on type extends BaseCIChannel {
         terminal_b     string = "" {
             @doc value "is the terminal for encoder channel B."
         }
+        range          spatial.ClosedBounds = { lower = 0, upper = 1 } {
+            @doc value "is the expected velocity range."
+        }
 
         @doc value "measures linear velocity from an encoder."
     }
     ci_velocity_angular extends CustomScale, MinMaxVal {
-        min_val        float64 = 0 {
-            @default group "range"
-            @doc value     "is the minimum expected velocity."
-        }
-        max_val        float64 = 1 {
-            @default group "range"
-            @doc value     "is the maximum expected velocity."
-        }
         units          CIAngularVelocityUnits = rpm {
             @doc value "are the units of the velocity measurement."
         }
@@ -1403,14 +1342,16 @@ CIChannel union on type extends BaseCIChannel {
             @doc value "selects the encoder decoding type."
         }
         pulses_per_rev uint32 = 24 {
-            @doc value    "is the number of encoder pulses per revolution."
-            @validate min 1
+            @doc value "is the number of encoder pulses per revolution."
         }
         terminal_a     string = "" {
             @doc value "is the terminal for encoder channel A."
         }
         terminal_b     string = "" {
             @doc value "is the terminal for encoder channel B."
+        }
+        range          spatial.ClosedBounds = { lower = 0, upper = 1 } {
+            @doc value "is the expected velocity range."
         }
 
         @doc value "measures angular velocity from an encoder."
@@ -1445,8 +1386,7 @@ CIChannel union on type extends BaseCIChannel {
             @doc value "selects the encoder decoding type."
         }
         pulses_per_rev uint32 = 24 {
-            @doc value    "is the number of encoder pulses per revolution."
-            @validate min 1
+            @doc value "is the number of encoder pulses per revolution."
         }
         initial_angle  float64 = 0 {
             @doc value "is the angle the encoder starts at."
@@ -1461,19 +1401,14 @@ CIChannel union on type extends BaseCIChannel {
         @doc value "measures angular position from an encoder."
     }
     ci_duty_cycle extends CustomScale, MinMaxVal {
-        min_val     float64 = 2 {
-            @default group "range"
-            @doc value     "is the minimum expected duty-cycle frequency."
-        }
-        max_val     float64 = 10000 {
-            @default group "range"
-            @doc value     "is the maximum expected duty-cycle frequency."
-        }
         active_edge CIEdge = rising {
             @doc value "selects the edge the counter responds to."
         }
         terminal    string = "" {
             @doc value "is the terminal the counter signal is wired to."
+        }
+        range       spatial.ClosedBounds = { lower = 2, upper = 10000 } {
+            @doc value "is the expected duty-cycle frequency range."
         }
 
         @doc value "measures the duty cycle of a signal."
@@ -1511,15 +1446,20 @@ BaseAOChannel struct {
     disabled bool = false {
         @doc value "is true when the channel is excluded from the task."
     }
-    port     uint32 = 0 {
+    port     uint16 = 0 {
         @doc value "is the physical port the channel writes to."
+    }
+    device   ni_device.Key? {
+        @doc value     "is the key of the device the channel belongs to, if any."
+        @ref kind      use
+        @ref on_delete restrict
     }
 
     @doc value  "carries the fields every NI analog output channel shares."
     @go marshal
 }
 
-AOChannel union on type extends BaseAOChannel {
+AOChannel union on type ni_device.AOChannelType extends BaseAOChannel {
     ao_current extends MinMaxVal, CustomScale, CommandedAOChannel {
         @doc value "drives a current output."
     }
@@ -1527,7 +1467,7 @@ AOChannel union on type extends BaseAOChannel {
         wave_type WaveType = sine {
             @doc value "selects the waveform to generate."
         }
-        frequency float64 = 0 {
+        frequency float64  {
             @doc value "is the waveform frequency, in Hertz."
         }
         amplitude float64 = 0 {
@@ -1565,15 +1505,20 @@ DIChannel struct {
     }
     channel  channel.Key = 0 {
         @doc value     "is the Synnax channel that raw samples are written to."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
-    port     uint32 = 0 {
+    port     uint16 = 0 {
         @doc value "is the physical port the channel reads from."
     }
+    device   ni_device.Key? {
+        @doc value     "is the key of the device the channel belongs to, if any."
+        @ref kind      use
+        @ref on_delete restrict
+    }
     line     uint8 = 0 {
-        @doc value    "is the digital line within the port the channel reads from."
-        @validate max 31
+        @doc value "is the digital line within the port the channel reads from."
     }
 
     @doc value  "is a digital input channel the task acquires from."
@@ -1590,11 +1535,13 @@ DOChannel struct {
     }
     cmd_channel        channel.Key = 0 {
         @doc value     "is the Synnax channel commands are read from."
+        @ref direction read
         @ref kind      use
         @ref on_delete restrict
     }
     state_channel      channel.Key = 0 {
         @doc value     "is the Synnax channel the output state is written to."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -1604,12 +1551,16 @@ DOChannel struct {
     state_channel_name string = "" {
         @doc value "is the human-readable name of the state channel."
     }
-    port               uint32 = 0 {
+    port               uint16 = 0 {
         @doc value "is the physical port the channel writes to."
     }
+    device             ni_device.Key? {
+        @doc value     "is the key of the device the channel belongs to, if any."
+        @ref kind      use
+        @ref on_delete restrict
+    }
     line               uint8 = 0 {
-        @doc value    "is the digital line within the port the channel writes to."
-        @validate max 31
+        @doc value "is the digital line within the port the channel writes to."
     }
 
     @doc value  "is a digital output channel the task drives."
@@ -1624,6 +1575,7 @@ AnalogReadConfig struct extends task.ReadConfig {
     @doc value           """
         configures an NI analog read task. Each channel carries its own device.
     """
+    @go entry            "ni_analog_read_config"
     @go imex             body
     @go marshal
     @go migrate
@@ -1639,6 +1591,7 @@ CounterReadConfig struct extends task.ReadConfig {
     @doc value           """
         configures an NI counter read task. Each channel carries its own device.
     """
+    @go entry            "ni_counter_read_config"
     @go imex             body
     @go marshal
     @go migrate
@@ -1646,13 +1599,10 @@ CounterReadConfig struct extends task.ReadConfig {
     @retrieve references
 }
 
-WriteConfig struct extends task.WriteConfig {
-    state_rate telem.Rate = 10 {
-        @doc value   """
-            is the rate at which output state is reported to Synnax, in Hertz.
-        """
-        @ts type     "number"
-        @validate gt 0
+WriteConfig struct extends task.PersistConfig {
+    state_rate telem.Rate = 10Hz {
+        @doc value "is the rate at which output state is reported to Synnax, in Hertz."
+        @ts type   "number"
     }
 
     @doc value  "carries the configuration fields shared by NI write tasks."
@@ -1665,6 +1615,7 @@ AnalogWriteConfig struct extends WriteConfig {
     }
 
     @doc value           "configures an NI analog write task."
+    @go entry            "ni_analog_write_config"
     @go imex             body
     @go marshal
     @go migrate
@@ -1673,16 +1624,12 @@ AnalogWriteConfig struct extends WriteConfig {
 }
 
 DigitalReadConfig struct extends task.ReadConfig {
-    device   device.Key = "" {
-        @doc value     "is the key of the device the task acquires from."
-        @ref kind      use
-        @ref on_delete restrict
-    }
     channels DIChannel[] {
         @doc value "are the digital input channels the task acquires."
     }
 
     @doc value           "configures an NI digital read task."
+    @go entry            "ni_digital_read_config"
     @go imex             body
     @go marshal
     @go migrate
@@ -1696,6 +1643,7 @@ DigitalWriteConfig struct extends WriteConfig {
     }
 
     @doc value           "configures an NI digital write task."
+    @go entry            "ni_digital_write_config"
     @go imex             body
     @go marshal
     @go migrate
@@ -1705,6 +1653,7 @@ DigitalWriteConfig struct extends WriteConfig {
 
 ScanConfig struct extends task.ScanConfig {
     @doc value  "configures the NI device scanner task."
+    @go entry   "ni_scanner_config"
     @go imex    body
     @go marshal
     @go migrate
@@ -1725,155 +1674,16 @@ AccelChargeSensitivityUnits enum {
     @doc value "are the units of a charge-mode accelerometer's sensitivity rating."
 }
 
-AnalogInputPort struct {
-    port                    uint16           {
-        @doc value "is the number in the DAQmx name of the port, such as 3 for ai3."
-    }
-    terminal_configs        TerminalConfig[] = [] {
-        @doc value "are the terminal configurations that the port accepts."
-    }
-    default_terminal_config TerminalConfig = cfg_default {
-        @doc value """
-            is the terminal configuration that Cfg_Default gives on the port. The value
-            Cfg_Default means that the Driver did not read it. DAQmx always reads back a
-            real configuration.
-        """
-    }
-    types                   string[] = [] {
-        @doc value "are the channel types that the port accepts, such as ai_voltage."
-    }
-    negative                uint16 = 0 {
-        @doc value """
-            is the port that a differential channel on this port uses as its negative
-            input. 0 means that the port has no pair. Port 0 is never a negative port.
-        """
-    }
-
-    @doc value "is an analog input port of an NI device."
-}
-
-AnalogOutputPort struct {
-    port             uint16           {
-        @doc value "is the number in the DAQmx name of the port, such as 1 for ao1."
-    }
-    terminal_configs TerminalConfig[] = [] {
-        @doc value "are the terminal configurations that the port accepts."
-    }
-    types            string[] = [] {
-        @doc value "are the channel types that the port accepts, such as ao_voltage."
-    }
-
-    @doc value "is an analog output port of an NI device."
-}
-
-CounterPort struct {
-    port  uint16   {
-        @doc value "is the number in the DAQmx name of the counter, such as 0 for ctr0."
-    }
-    types string[] = [] {
-        @doc value """
-            are the channel types that the counter accepts, such as ci_frequency.
-        """
-    }
-
-    @doc value "is a counter of an NI device."
-}
-
-DigitalPort struct {
-    port   uint16 {
-        @doc value "is the number in the DAQmx name of the port, such as 0 for port0."
-    }
-    lines  uint8  {
-        @doc value    "is the number of lines in the port."
-        @validate max 32
-    }
-    input  bool = false {
-        @doc value "is true when the port reads digital input."
-    }
-    output bool = false {
-        @doc value "is true when the port writes digital output."
-    }
-
-    @doc value "is a digital port of an NI device."
-}
-
-Hardware struct {
-    analog_inputs              AnalogInputPort[] = [] {
-        @doc value "are the analog input ports of the device."
-    }
-    analog_outputs             AnalogOutputPort[] = [] {
-        @doc value "are the analog output ports of the device."
-    }
-    counter_inputs             CounterPort[] = [] {
-        @doc value "are the counters of the device that read input."
-    }
-    counter_outputs            CounterPort[] = [] {
-        @doc value "are the counters of the device that write output."
-    }
-    digital_ports              DigitalPort[] = [] {
-        @doc value "are the digital ports of the device."
-    }
-    terminals                  string[] = [] {
-        @doc value """
-            are the terminals of the device, such as PFI0, without the device name.
-        """
-    }
-    ai_min_rate                telem.Rate = 0 {
-        @doc value """
-            is the lowest analog input sample rate, in Hz. 0 means that the device does
-            not support the attribute.
-        """
-        @ts type   "number"
-    }
-    ai_max_single_channel_rate telem.Rate = 0 {
-        @doc value """
-            is the highest analog input sample rate of one channel, in Hz. 0 means that
-            the device does not support the attribute.
-        """
-        @ts type   "number"
-    }
-    ai_max_multi_channel_rate  telem.Rate = 0 {
-        @doc value """
-            is the highest analog input sample rate of the device, in Hz. A task with
-            several channels divides it by the channel count. 0 means that the device
-            does not support the attribute.
-        """
-        @ts type   "number"
-    }
-    ao_max_rate                telem.Rate = 0 {
-        @doc value """
-            is the highest analog output sample rate, in Hz. 0 means that the device
-            does not support the attribute.
-        """
-        @ts type   "number"
-    }
-    ai_voltage_ranges          spatial.Bounds[] = [] {
-        @doc value "are the analog input voltage ranges of the device, ends included."
-    }
-    ai_current_ranges          spatial.Bounds[] = [] {
-        @doc value "are the analog input current ranges of the device, ends included."
-    }
-    ao_voltage_ranges          spatial.Bounds[] = [] {
-        @doc value "are the analog output voltage ranges of the device, ends included."
-    }
-    ao_current_ranges          spatial.Bounds[] = [] {
-        @doc value "are the analog output current ranges of the device, ends included."
-    }
-
-    @doc value """
-        is what the Driver reads from DAQmx about the ports, rates, and ranges of an NI
-        device. The Driver stores it in the device properties under hardware.
-    """
-}
-
 CommandedAOChannel struct {
     cmd_channel        channel.Key = 0 {
         @doc value     "is the Synnax channel commands are read from."
+        @ref direction read
         @ref kind      use
         @ref on_delete restrict
     }
     state_channel      channel.Key = 0 {
         @doc value     "is the Synnax channel the output state is written to."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }

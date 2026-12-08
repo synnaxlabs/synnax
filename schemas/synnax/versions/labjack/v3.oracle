@@ -9,10 +9,11 @@
 
 import "schemas/synnax/versions/device/v0"
 import "schemas/synnax/versions/task/v2"
+import "schemas/x/versions/thermocouple/v0"
 
 TemperatureUnits = v2.TemperatureUnits
 
-ThermocoupleType = v2.ThermocoupleType
+ThermocoupleType = thermocouple.Type
 
 BaseReadChannel = v2.BaseReadChannel
 

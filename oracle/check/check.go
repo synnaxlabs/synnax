@@ -25,6 +25,7 @@ package check
 
 import (
 	"context"
+	"fmt"
 	"sort"
 
 	"github.com/synnaxlabs/oracle/pipeline"
@@ -36,7 +37,7 @@ import (
 // (`--gates=format,analyze`), exit codes, and JSON output.
 type Checker interface {
 	Name() string
-	Run(context.Context, *pipeline.Result, Env) GateReport
+	Run(ctx context.Context, result *pipeline.Result, env Env) GateReport
 }
 
 // Env carries everything a Checker needs that is not part of the pipeline Result.
@@ -204,6 +205,9 @@ func Run(
 		case StatusFail:
 			report.TotalRun++
 			report.TotalFailed++
+		case StatusSkipped:
+		default:
+			panic(fmt.Sprintf("unknown gate status %d", gr.Status))
 		}
 	}
 	report.Elapsed = telem.Since(start)

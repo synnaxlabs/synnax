@@ -50,23 +50,12 @@ static ir::IR two_step_seq(const ir::EdgeKind kind) {
     );
 }
 
-/// @brief builds a top-level stage activated by trigger's output with the given kind.
-static ir::IR gated_stage(const ir::EdgeKind kind) {
-    auto gated = parallel_scope("stage", {stratum_of({ir::node_member("stage_node")})});
-    gated.activations = {{.on = ir::Handle{"trigger", "output"}, .kind = kind}};
-    return program_of(
-        {ir_node("trigger", {"output"}), ir_node("stage_node")},
-        {},
-        root_scope({ir::node_member("trigger"), ir::scope_member(std::move(gated))})
-    );
-}
-
 TEST_F(SchedulerTest, ConditionalTransitionIgnoresAFalsyOutput) {
     mock("trigger", {true});
     mock("first_node").on_next = mark_on_next(0);
     const auto &second = mock("second_node");
     const auto s = build(two_step_seq(ir::EdgeKind::Conditional));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(second.next_called, 0);
 }
 
@@ -75,7 +64,7 @@ TEST_F(SchedulerTest, ContinuousTransitionFiresOnAFalsyOutput) {
     mock("first_node").on_next = mark_on_next(0);
     const auto &second = mock("second_node");
     const auto s = build(two_step_seq(ir::EdgeKind::Continuous));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(second.next_called, 1);
 }
 
@@ -83,7 +72,7 @@ TEST_F(SchedulerTest, ConditionalActivationIgnoresAFalsyOutput) {
     mock("trigger").on_next = mark_on_next(0);
     const auto &stage = mock("stage_node");
     const auto s = build(gated_stage(ir::EdgeKind::Conditional));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(stage.next_called, 0);
 }
 
@@ -91,7 +80,7 @@ TEST_F(SchedulerTest, ContinuousActivationFiresOnAFalsyOutput) {
     mock("trigger").on_next = mark_on_next(0);
     const auto &stage = mock("stage_node");
     const auto s = build(gated_stage(ir::EdgeKind::Continuous));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(stage.next_called, 1);
 }
 
@@ -104,7 +93,7 @@ TEST(ValidateTest, RejectsANestedTransitionWithNoKind) {
     const auto err = validate(two_step_seq(ir::EdgeKind::Unspecified).root);
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
     EXPECT_EQ(
-        err.data,
+        err.data(),
         "scope main has a transition with no kind: on first_node/output ?> second"
     );
 }
@@ -112,6 +101,6 @@ TEST(ValidateTest, RejectsANestedTransitionWithNoKind) {
 TEST(ValidateTest, RejectsAnActivationWithNoKind) {
     const auto err = validate(gated_stage(ir::EdgeKind::Unspecified).root);
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
-    EXPECT_EQ(err.data, "scope stage has an activation with no kind");
+    EXPECT_EQ(err.data(), "scope stage has an activation with no kind");
 }
 }

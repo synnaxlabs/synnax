@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	colortestutil "github.com/synnaxlabs/synnax/pkg/service/color/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/x/query"
@@ -180,7 +181,7 @@ var _ = Describe("Writer", func() {
 		Context("Labels", func() {
 			createLabel := func(ctx SpecContext, name string) label.Key {
 				GinkgoHelper()
-				l := &label.Label{Name: name}
+				l := &label.Label{Name: name, Color: labelColor}
 				Expect(labelSvc.NewWriter(tx).Create(ctx, l)).To(Succeed())
 				return l.Key
 			}
@@ -203,32 +204,8 @@ var _ = Describe("Writer", func() {
 				err := w.Create(ctx, r)
 				Expect(err).To(BeAssignableToTypeOf(validate.PathError{}))
 				Expect(err).To(MatchError(
-					"labels: label " + missing.String() + " does not exist: validation error",
+					"labels.0: label " + missing.String() + " does not exist: validation error",
 				))
-			})
-			It("Should add and replace labels", func(ctx SpecContext) {
-				a, b := createLabel(ctx, "A"), createLabel(ctx, "B")
-				r := &ranger.Range{
-					Name:      "Range",
-					TimeRange: telem.SecondTS.SpanRange(telem.Second),
-					Labels:    []label.Key{a},
-				}
-				Expect(w.Create(ctx, r)).To(Succeed())
-				Expect(w.AddLabels(ctx, r.Key, []label.Key{b})).To(Succeed())
-				Expect(labelsOf(ctx, r.Key)).To(ConsistOf(a, b))
-				Expect(w.ReplaceLabels(ctx, r.Key, []label.Key{b})).To(Succeed())
-				Expect(labelsOf(ctx, r.Key)).To(Equal([]label.Key{b}))
-			})
-			It("Should remove labels", func(ctx SpecContext) {
-				a, b := createLabel(ctx, "A"), createLabel(ctx, "B")
-				r := &ranger.Range{
-					Name:      "Range",
-					TimeRange: telem.SecondTS.SpanRange(telem.Second),
-					Labels:    []label.Key{a, b},
-				}
-				Expect(w.Create(ctx, r)).To(Succeed())
-				Expect(w.RemoveLabels(ctx, r.Key, []label.Key{a})).To(Succeed())
-				Expect(labelsOf(ctx, r.Key)).To(Equal([]label.Key{b}))
 			})
 			It(
 				"Should remove a deleted label from the ranges that hold it",
@@ -426,7 +403,7 @@ var _ = Describe("Writer broadcasts", func() {
 		openTx()
 		parent := newRange()
 		Expect(w.Create(ctx, parent)).To(Succeed())
-		l := label.Label{Key: uuid.New(), Name: "Label"}
+		l := label.Label{Key: uuid.New(), Name: "Label", Color: labelColor}
 		Expect(labelSvc.NewWriter(tx).Create(ctx, &l)).To(Succeed())
 		rec := &Recorder[ranger.Key, ranger.Action]{}
 		DeferCleanup(svc.OnAction(rec.Record))
@@ -456,33 +433,12 @@ var _ = Describe("Writer broadcasts", func() {
 		}))
 	})
 
-	It("Should broadcast a label edit as a set of the labels", func(ctx SpecContext) {
-		openTx()
-		l := label.Label{Key: uuid.New(), Name: "Label"}
-		Expect(labelSvc.NewWriter(tx).Create(ctx, &l)).To(Succeed())
-		r := newRange()
-		Expect(w.Create(ctx, r)).To(Succeed())
-		rec := &Recorder[ranger.Key, ranger.Action]{}
-		DeferCleanup(svc.OnAction(rec.Record))
-		Expect(w.AddLabels(ctx, r.Key, []label.Key{l.Key})).To(Succeed())
-		commit(ctx, r.Key)
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return labelSvc.NewWriter(tx).Delete(ctx, l.Key)
-			})).To(Succeed())
-		})
-		frames := framesOf(rec, r.Key)
-		Expect(frames).To(HaveLen(2))
-		Expect(frames[1].Actions).To(HaveLen(1))
-		Expect(frames[1].Actions[0].Set.Path).To(Equal([]string{"labels"}))
-	})
-
 	It(
-		"Should broadcast the labels a range keeps when a label delete detaches one",
+		"Should broadcast the range as written when a label delete detaches a label",
 		func(ctx SpecContext) {
 			openTx()
-			deleted := label.Label{Key: uuid.New(), Name: "Deleted"}
-			kept := label.Label{Key: uuid.New(), Name: "Kept"}
+			deleted := label.Label{Key: uuid.New(), Name: "Deleted", Color: labelColor}
+			kept := label.Label{Key: uuid.New(), Name: "Kept", Color: labelColor}
 			Expect(labelSvc.NewWriter(tx).Create(ctx, &deleted)).To(Succeed())
 			Expect(labelSvc.NewWriter(tx).Create(ctx, &kept)).To(Succeed())
 			r := newRange()
@@ -501,12 +457,44 @@ var _ = Describe("Writer broadcasts", func() {
 			})).To(Succeed())
 			frames := framesOf(rec, r.Key)
 			Expect(frames).To(HaveLen(1))
-			Expect(frames[0].Actions).To(Equal([]ranger.Action{
-				ranger.NewSetAction(ranger.SetPayload{
-					Path:  []string{"labels"},
-					Value: []label.Key{kept.Key},
-				}),
-			}))
+			Expect(frames[0].Actions).To(HaveLen(2))
+			Expect(frames[0].Actions[0].Create.Range.Labels).
+				To(Equal([]label.Key{kept.Key}))
+			Expect(frames[0].Actions[1]).To(Equal(ranger.NewSetAction(ranger.SetPayload{
+				Path:  []string{"labels"},
+				Value: []label.Key{kept.Key},
+			})))
+		},
+	)
+
+	It(
+		"Should broadcast the color a range keeps when a named color delete inlines it",
+		func(ctx SpecContext) {
+			gone := colortestutil.CreateNamed(ctx, db, colorSvc, "Fault", "#ff0000")
+			openTx()
+			r := newRange()
+			r.Color = colortestutil.Ref(gone)
+			Expect(w.Create(ctx, r)).To(Succeed())
+			commit(ctx, r.Key)
+			rec := &Recorder[ranger.Key, ranger.Action]{}
+			DeferCleanup(svc.OnAction(rec.Record))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return colorSvc.NewWriter(tx).Delete(ctx, gone.Key)
+			})).To(Succeed())
+			var res ranger.Range
+			Expect(svc.NewRetrieve().
+				Where(ranger.MatchKeys(r.Key)).
+				Entry(&res).
+				Exec(ctx, db)).To(Succeed())
+			Expect(res.Color).To(Equal(fixed("#ff0000")))
+			frames := framesOf(rec, r.Key)
+			Expect(frames).To(HaveLen(1))
+			Expect(frames[0].Actions).To(HaveLen(2))
+			Expect(frames[0].Actions[0].Create.Range.Color).To(Equal(fixed("#ff0000")))
+			Expect(frames[0].Actions[1]).To(Equal(ranger.NewSetAction(ranger.SetPayload{
+				Path:  []string{"labels"},
+				Value: r.Labels,
+			})))
 		},
 	)
 
@@ -526,7 +514,10 @@ var _ = Describe("Writer in concurrent transactions", func() {
 		func(ctx SpecContext) {
 			labels := make([]label.Key, 20)
 			for i := range labels {
-				l := label.Label{Name: fmt.Sprintf("Concurrent %d", i)}
+				l := label.Label{
+					Name:  fmt.Sprintf("Concurrent %d", i),
+					Color: labelColor,
+				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return labelSvc.NewWriter(tx).Create(ctx, &l)
 				})).To(Succeed())
@@ -569,11 +560,7 @@ var _ = Describe("Writer in concurrent transactions", func() {
 				defer GinkgoRecover()
 				for _, l := range labels {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).AddLabels(
-							ctx,
-							r.Key,
-							[]label.Key{l},
-						)
+						return svc.NewWriter(tx).Apply(ctx, r.Key, insertLabel(l))
 					})).To(Succeed())
 				}
 			})

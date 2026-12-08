@@ -47,8 +47,6 @@ const (
 	TypeRack Type = "rack"
 	// TypeRange identifies a range.
 	TypeRange Type = "range"
-	// TypeRangeAlias identifies an alias of a channel on a range.
-	TypeRangeAlias Type = "range-alias"
 	// TypeRole identifies an access control role.
 	TypeRole Type = "role"
 	// TypeSchematic identifies a schematic.
@@ -65,26 +63,44 @@ const (
 	TypeUser Type = "user"
 	// TypeView identifies a view.
 	TypeView           Type = "view"
-	TypeEthercatMaster Type = "ethercat_master"
-	TypeEthercatSlave  Type = "ethercat_slave"
+	TypeEtherCATMaster Type = "ethercat_master"
+	TypeEtherCATSlave  Type = "ethercat_slave"
 	TypeHTTPServer     Type = "http_server"
 	TypeLabjackDevice  Type = "labjack_device"
 	TypeModbusServer   Type = "modbus_server"
-	TypeNiChassis      Type = "ni_chassis"
-	TypeNiDevice       Type = "ni_device"
-	TypeOpcuaServer    Type = "opcua_server"
+	TypeNIChassis      Type = "ni_chassis"
+	TypeNIDevice       Type = "ni_device"
+	TypeOPCUAServer    Type = "opcua_server"
 	TypeArcDirectory   Type = "arc_directory"
 	// TypeSecret identifies a secret.
 	TypeSecret Type = "secret"
 	// TypeCertificate identifies a certificate.
 	TypeCertificate Type = "certificate"
+	// TypeColor identifies a named color.
+	TypeColor Type = "color"
+	// TypeICD identifies an interface control document.
+	TypeICD Type = "icd"
+	// TypeEnumeration identifies an enumeration.
+	TypeEnumeration Type = "enumeration"
+	// TypeMqttBroker identifies an MQTT broker.
+	TypeMqttBroker Type = "mqtt_broker"
+	// TypeKafkaCluster identifies a Kafka cluster.
+	TypeKafkaCluster Type = "kafka_cluster"
+	// TypeSiftEnvironment identifies a Sift environment.
+	TypeSiftEnvironment Type = "sift_environment"
+	// TypeTCPServer identifies a TCP server.
+	TypeTCPServer Type = "tcp_server"
+	// TypeUDPSocket identifies a UDP socket.
+	TypeUDPSocket Type = "udp_socket"
+	// TypeSerialPort identifies a serial port.
+	TypeSerialPort Type = "serial_port"
 )
 
 // IsValid reports whether t is one of the defined Type
 // values.
 func (t Type) IsValid() bool {
 	switch t {
-	case TypeArc, TypeBuiltin, TypeChannel, TypeDevice, TypeFramer, TypeGroup, TypeLabel, TypeLineplot, TypeLog, TypeNode, TypePanel, TypePolicy, TypeProject, TypeRack, TypeRange, TypeRangeAlias, TypeRole, TypeSchematic, TypeSchematicSymbol, TypeStatus, TypeTable, TypeTask, TypeUser, TypeView, TypeEthercatMaster, TypeEthercatSlave, TypeHTTPServer, TypeLabjackDevice, TypeModbusServer, TypeNiChassis, TypeNiDevice, TypeOpcuaServer, TypeArcDirectory, TypeSecret, TypeCertificate:
+	case TypeArc, TypeBuiltin, TypeChannel, TypeDevice, TypeFramer, TypeGroup, TypeLabel, TypeLineplot, TypeLog, TypeNode, TypePanel, TypePolicy, TypeProject, TypeRack, TypeRange, TypeRole, TypeSchematic, TypeSchematicSymbol, TypeStatus, TypeTable, TypeTask, TypeUser, TypeView, TypeEtherCATMaster, TypeEtherCATSlave, TypeHTTPServer, TypeLabjackDevice, TypeModbusServer, TypeNIChassis, TypeNIDevice, TypeOPCUAServer, TypeArcDirectory, TypeSecret, TypeCertificate, TypeColor, TypeICD, TypeEnumeration, TypeMqttBroker, TypeKafkaCluster, TypeSiftEnvironment, TypeTCPServer, TypeUDPSocket, TypeSerialPort:
 		return true
 	default:
 		return false

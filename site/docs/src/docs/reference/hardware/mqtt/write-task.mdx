@@ -1,0 +1,265 @@
+---
+title: "MQTT write task"
+description:
+  "Publish a message to an MQTT topic each time a command channel gets a value."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import { Problem } from "@/components/problem";
+import { mdxOverrides } from "@/components/mdxOverrides";
+export const components = mdxOverrides;
+
+An MQTT write task publishes a message each time a value is written to a command
+channel. Use it to send setpoints and commands to devices that listen on MQTT topics. It
+can also command [Sparkplug B](/reference/hardware/mqtt/sparkplug#command-tags) tags.
+Before you start, [connect an MQTT broker](/reference/hardware/mqtt/connect-broker).
+
+The task has no state channels and no data saving option. To confirm a command, read the
+value back from the device with a [read task](/reference/hardware/mqtt/read-task).
+
+<Divider.Divider x />
+
+## Message formats
+
+A plain target publishes the payload of one message of an
+[interface control document (ICD)](/reference/hardware/icds) to one topic. A message can
+be [JSON](/reference/hardware/icds/reference#json-messages),
+[text](/reference/hardware/icds/reference#text-messages), or
+[binary](/reference/hardware/icds/reference#binary-messages). Each field of the message
+sends a command from a command channel, a fixed value, or its
+[default](/reference/hardware/icds/reference#defaults).
+
+- **Commands** -> commands written at the same time go out in one payload. A field with
+  no new command sends the last command of its channel.
+- **First commands** -> the target sends nothing until each field with a channel and no
+  default has a command.
+- **Dropped commands** -> the task drops a command that its field cannot hold, such as
+  NaN in a JSON number, a value outside the min and max of its field, or a value with no
+  [word](/reference/hardware/icds/reference#words), and shows a warning.
+- **Text and binary fields** -> a channel of numbers fills a text or binary field. The
+  identifier field of a binary message sends the value of the identifier.
+
+For a message where `/position` has a command channel, `/source` has the fixed value
+`synnax`, and `/id` has a random UUID default, a command of 42 publishes:
+
+```json
+{ "position": 42, "source": "synnax", "id": "6f1c2e3a-..." }
+```
+
+When you upgrade the Core, it moves the targets of each write task from an earlier
+version into a new ICD named after the task, with one message for each target. A static
+field becomes a fixed default, and a generated field becomes a current time or random
+UUID default.
+
+<Divider.Divider x />
+
+## Create an MQTT write task
+
+<Client.Tabs exclude={["typescript"]}>
+  <Fragment slot="console">
+
+In the Console, a write task publishes ICD messages to plain topics and commands
+[Sparkplug B tags](/reference/hardware/mqtt/sparkplug#command-tags).
+
+1. In the devices toolbar, right-click the broker and select **Create write task**. You
+   can also run the "Create MQTT write task" command.
+2. Click **Add targets**. Under **Topics**, select the topics to write. Under
+   **Sparkplug B**, select an edge node, then select the tags to command.
+3. Click **Add** _N_ **targets**. Each topic and each tag becomes a target.
+4. Select a plain target to set its **Topic**, **Quality of service**, and **Retain**.
+   Under **Message**, click **Add field** to add a field to its message, when the
+   message is JSON.
+5. Select a field to set its **Name**, **Pointer**, and **Type**. Under **Source**,
+   select **Channel** to send the commands of a channel, **Value** to send a fixed
+   value, or **Default** to send the default of the field, when it has one.
+6. Click <Icon.Play /> (**Deploy and start**).
+
+A command topic often does not show under **Topics**. To add one, click **Add a topic by
+name**, enter the topic, and click **Add**. If the search box holds the topic, click
+**Add "_topic_" as a topic** instead. The Console adds the target at once.
+
+To send a message that an ICD already holds, set **Message format** in the dialog. With
+no message format, each topic gets a new message named after the topic, with a field for
+each value of the message that the topic sends most. A topic added by name gets a new
+message with no fields. The Console adds new messages to the ICD that most targets send,
+or to a new ICD named after the broker.
+
+The Console creates a command channel for each Sparkplug B target and for each field on
+a channel. A message needs at least one field on a channel.
+
+  </Fragment>
+  <Fragment slot="python">
+
+Python does not create channels. Create the command channel, its index, and the ICD
+first.
+
+```python
+import synnax as sy
+from synnax import mqtt
+
+broker = client.devices.retrieve(name="Plant broker")
+cmd_time = client.channels.create(
+    name="valve1_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
+)
+cmd = client.channels.create(
+    name="valve1_cmd", index=cmd_time.key, data_type=sy.DataType.FLOAT64
+)
+
+position = sy.icd.FloatJSONField(name="position", pointer="/position")
+source = sy.icd.StringJSONField(name="source", pointer="/source")
+id_field = sy.icd.UUIDJSONField(
+    name="id", pointer="/id", default=sy.icd.RandomUUIDDefault()
+)
+command = sy.icd.Message(
+    name="plant/valve1/set",
+    payload=sy.icd.JSONPayload(fields=[position, source, id_field]),
+)
+valve1 = client.icds.create(name="Valve 1", messages=[command])
+
+task = mqtt.WriteTask(
+    name="Valve 1 commands",
+    device=broker.key,
+    targets=[
+        mqtt.PlainWriteTarget(
+            topic="plant/valve1/set",
+            icd=valve1.key,
+            message=sy.icd.WriteMessage(
+                message=command.key,
+                bindings=[
+                    sy.icd.ChannelWriteBinding(field=position.key, channel=cmd.key),
+                    sy.icd.ValueWriteBinding(
+                        field=source.key,
+                        value=sy.icd.StringWriteValue(value="synnax"),
+                    ),
+                ],
+            ),
+        )
+    ],
+)
+client.tasks.configure(task)
+task.start()
+```
+
+  </Fragment>
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## When the broker is down
+
+The task never holds a command back for later. If the broker is not connected when a
+command arrives, the task drops the command and shows a warning. A command that waited
+out an outage would reach the device long after the operator sent it, which is not safe.
+The warning also shows while no command arrives, so you can see the outage before you
+send one.
+
+<Divider.Divider x />
+
+## Task options
+
+| Setting                                | Default | Notes                                      |
+| -------------------------------------- | ------- | ------------------------------------------ |
+| Auto start <small>`auto_start`</small> | Off     | Starts the task each time the Core starts. |
+
+<Divider.Divider x />
+
+## Target reference
+
+A plain target has these settings:
+
+| Setting                                 | Default       | Notes                                                      |
+| --------------------------------------- | ------------- | ---------------------------------------------------------- |
+| Topic <small>`topic`</small>            |               | The topic to publish to. No wildcards.                     |
+| Quality of service <small>`qos`</small> | At least once | At most once (0), at least once (1), or exactly once (2).  |
+| Retain <small>`retained`</small>        | Off           | Asks the broker to keep the message for later subscribers. |
+| ICD <small>`icd`</small>                |               | The ICD that holds the message.                            |
+| Message <small>`message`</small>        |               | The message to publish, and the bindings of its fields.    |
+
+A binding fills one field of the message from a command channel or a fixed value:
+
+| Setting                          | Default | Notes                                                               |
+| -------------------------------- | ------- | ------------------------------------------------------------------- |
+| Kind <small>`type`</small>       |         | `channel` or `value`.                                               |
+| Field <small>`field`</small>     |         | The field to fill.                                                  |
+| Channel <small>`channel`</small> |         | Channel bindings only. The command channel whose commands it sends. |
+| Value <small>`value`</small>     |         | Value bindings only. The fixed value that it sends.                 |
+
+In code, a plain target is `PlainWriteTarget`, and its message is `icd.WriteMessage`. A
+binding to a command channel is `icd.ChannelWriteBinding`, and a binding to a fixed
+value is `icd.ValueWriteBinding`.
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+<Problem.List>
+
+<Problem.Item message={"broker is not connected"}>
+<Problem.Cause>
+
+The connection to the broker is down, so the task drops each command that arrives. The
+Core connects again on its own, and the warning clears when the connection returns.
+
+</Problem.Cause>
+</Problem.Item>
+
+<Problem.Item message={"The task has no enabled targets"}>
+<Problem.Cause>
+
+The task has no targets, or each target is disabled.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Add a target, or enable one.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Target ...: channel ... does not exist"}>
+<Problem.Cause>
+
+The command channel of a target was deleted, or a channel binding of a plain target has
+no channel (`channel` is 0).
+
+</Problem.Cause>
+<Problem.Fix>
+
+For a Sparkplug B tag, remove the target, then add it again with **Add targets**. The
+Console creates a new command channel when you start the task.
+
+For a plain target, start the task in the Console. The Console creates a command channel
+for each binding that has no channel, or whose channel was deleted.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "field ...: ... is below the min ...",
+    "field ...: ... is above the max ...",
+    "field ...: ... decodes to ..., which is below the min ...",
+    "field ...: ... decodes to ..., which is above the max ...",
+  ]}
+>
+<Problem.Cause>
+
+A fixed value of a plain target, or the default of a field in the ICD, is outside the
+min and max of the field after the scale and offset of the field.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the fixed value or the default, or change the min or the max of the field in the
+ICD.
+
+</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+For problems with the connection, see
+[Connect an MQTT broker](/reference/hardware/mqtt/connect-broker#troubleshooting).
