@@ -144,10 +144,14 @@ func (s *Service) Rotate(
 	if err := s.auth.Accepts(auth.MethodAPIKey); err != nil {
 		return CreateResponse{}, err
 	}
+	if req.Token == "" {
+		return CreateResponse{}, errors.Wrap(
+			validate.ErrValidation,
+			"the session did not log in with an API key",
+		)
+	}
 	credential := apiauth.GetSession(ctx).Credential
-	id, err := s.apiKey.Authenticate(ctx, auth.Proof{Variant: auth.APIKeyProof{
-		APIKeyCredentials: auth.APIKeyCredentials{Key: req.Token},
-	}})
+	id, err := s.apiKey.Verify(ctx, tx, req.Token)
 	if err != nil {
 		return CreateResponse{}, err
 	}

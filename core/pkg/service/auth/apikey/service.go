@@ -196,14 +196,31 @@ func (s *Service) Authenticate(
 	if err := creds.Validate(); err != nil {
 		return auth.Identity{}, err
 	}
-	key, hash, err := auth.ParseToken(prefix, creds.Key)
+	var id auth.Identity
+	err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+		id, err = s.Verify(ctx, snap, creds.Key)
+		return err
+	})
+	return id, err
+}
+
+// Verify checks the token against the keys in snap and returns the identity it
+// proves. A malformed token, an unknown key, a wrong secret, and an expired key all
+// return [auth.ErrInvalidCredentials].
+func (s *Service) Verify(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	token string,
+) (auth.Identity, error) {
+	key, hash, err := auth.ParseToken(prefix, token)
 	if err != nil {
 		return auth.Identity{}, auth.ErrInvalidCredentials
 	}
 	var k APIKey
-	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return s.NewRetrieve().Where(MatchKeys(key)).Entry(&k).Exec(ctx, snap)
-	}); err != nil {
+	if err = s.NewRetrieve().
+		Where(MatchKeys(key)).
+		Entry(&k).
+		Exec(ctx, snap); err != nil {
 		if errors.Is(err, query.ErrNotFound) {
 			return auth.Identity{}, auth.ErrInvalidCredentials
 		}
