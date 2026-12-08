@@ -280,18 +280,37 @@ export default defineConfig({
   resolve: {
     tsconfigPaths: true,
     alias: fromSource
-      ? {
-          "@synnaxlabs/pluto/dist": path.resolve(repoRoot, "pluto/dist"),
-          "@synnaxlabs/pluto": path.resolve(repoRoot, "pluto/src"),
-          "@synnaxlabs/lyra/dist": path.resolve(repoRoot, "lyra/dist"),
-          "@synnaxlabs/lyra": path.resolve(repoRoot, "lyra/src"),
-          // The built client imports each X namespace from its file in `dist`.
-          "@synnaxlabs/x/dist": path.resolve(repoRoot, "x/ts/src"),
-          "@synnaxlabs/x": path.resolve(repoRoot, "x/ts/src"),
-          "@synnaxlabs/drift/dist": path.resolve(repoRoot, "drift/dist"),
-          "@synnaxlabs/drift": path.resolve(repoRoot, "drift/src"),
-        }
-      : {},
+      ? [
+          {
+            find: "@synnaxlabs/pluto/dist",
+            replacement: path.resolve(repoRoot, "pluto/dist"),
+          },
+          {
+            find: "@synnaxlabs/pluto",
+            replacement: path.resolve(repoRoot, "pluto/src"),
+          },
+          {
+            find: "@synnaxlabs/lyra/dist",
+            replacement: path.resolve(repoRoot, "lyra/dist"),
+          },
+          { find: "@synnaxlabs/lyra", replacement: path.resolve(repoRoot, "lyra/src") },
+          // The built client imports each X namespace from its file in `dist`, which
+          // must be the same module as the source the Console builds.
+          {
+            find: /^@synnaxlabs\/x\/dist\/(.+)\.js$/,
+            replacement: `${path.resolve(repoRoot, "x/ts/src")}/$1.ts`,
+          },
+          { find: "@synnaxlabs/x", replacement: path.resolve(repoRoot, "x/ts/src") },
+          {
+            find: "@synnaxlabs/drift/dist",
+            replacement: path.resolve(repoRoot, "drift/dist"),
+          },
+          {
+            find: "@synnaxlabs/drift",
+            replacement: path.resolve(repoRoot, "drift/src"),
+          },
+        ]
+      : [],
   },
   envPrefix: ["VITE_", "TAURI_ENV_"],
   // The Console's own CSS, left unlayered, overrides every layer.
