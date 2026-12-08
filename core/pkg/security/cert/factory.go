@@ -451,8 +451,16 @@ func (f *Factory) writePEM(p string, block *pem.Block, multi bool) error {
 				p,
 			)
 		}
-		blocks = append(blocks, block)
-		return xpem.Write(file, blocks...)
+		var buf bytes.Buffer
+		if err = xpem.Write(&buf, append(blocks, block)...); err != nil {
+			return err
+		}
+		// The read moved the offset of an OS file to its end.
+		if err = file.Truncate(0); err != nil {
+			return err
+		}
+		_, err = file.WriteAt(buf.Bytes(), 0)
+		return err
 	})
 }
 
