@@ -532,8 +532,8 @@ func (w *Writer) commitWithEnd(
 }
 
 // commitTo commits the written series of dw with end as the end of the domain, and
-// returns that end. A zero end commits to the last written sample. The caller holds
-// the claim's lock.
+// returns that end. A zero end commits to the last written sample. The caller holds the
+// claim's lock.
 func (w *Writer) commitTo(
 	ctx context.Context,
 	dw *sharedWriter,
@@ -543,10 +543,10 @@ func (w *Writer) commitTo(
 	if end.IsZero() && w.Channel.IsIndex {
 		end = dw.highWaterMark + 1
 	} else if end.IsZero() {
-		// Subtract 1 because we want the timestamp of the last written sample.
-		// Anchor on the session start with the cumulative session sample count,
-		// since after a rollover the per-domain start is "previous commit end +
-		// 1ns" which is not a sample boundary in the index.
+		// Subtract 1 because we want the timestamp of the last written sample. Anchor
+		// on the session start with the cumulative session sample count, since after a
+		// rollover the per-domain start is "previous commit end + 1ns" which is not a
+		// sample boundary in the index.
 		approx, err := w.idx.Stamp(
 			ctx,
 			dw.sessionStart,
