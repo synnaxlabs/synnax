@@ -242,6 +242,15 @@ Ends a login session after this long with no request from its client.
 
 </Field.Item>
 
+<Field.Item name="--idempotency-ttl" type="duration" default='"336h"' env="SYNNAX_IDEMPOTENCY_TTL">
+
+How long the Core keeps the record of a create that carried an idempotency key. A retry
+of that create with the same key in this time returns what the first call made, and
+creates nothing. The Driver uses this when it enrolls, so keep it at least as long as a
+Driver can stay offline. It must be positive.
+
+</Field.Item>
+
 <Field.Item name="--slow-consumer-timeout" type="duration" default='"2.5s"' env="SYNNAX_SLOW_CONSUMER_TIMEOUT">
 
 The time after which the Core closes a telemetry streamer that stops receiving messages.
@@ -402,6 +411,7 @@ Example files:
   "license-file": "/usr/local/synnax/synnax.lic",
   "debug": false,
   "session-idle-timeout": "168h",
+  "idempotency-ttl": "336h",
   "slow-consumer-timeout": "2.5s",
   "no-driver": false,
   "disable-integrations": [],
@@ -437,6 +447,7 @@ password: seldon
 license-file: /usr/local/synnax/synnax.lic
 debug: false
 session-idle-timeout: 168h
+idempotency-ttl: 336h
 slow-consumer-timeout: 2.5s
 no-driver: false
 disable-integrations: []

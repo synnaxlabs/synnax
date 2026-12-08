@@ -56,6 +56,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
@@ -154,6 +155,11 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 7 days.
 	SessionIdleTimeout time.Duration
+	// IdempotencyTTL is how long the Core keeps the record of a create that carried an
+	// idempotency key.
+	//
+	// [OPTIONAL] - Defaults to idempotency.DefaultTTL.
+	IdempotencyTTL time.Duration
 	// AuthMethods are the login methods the Core accepts.
 	//
 	// [OPTIONAL] - Defaults to every method.
@@ -214,6 +220,7 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 		c.SessionIdleTimeout,
 		other.SessionIdleTimeout,
 	)
+	c.IdempotencyTTL = override.Numeric(c.IdempotencyTTL, other.IdempotencyTTL)
 	c.AuthMethods = override.Slice(c.AuthMethods, other.AuthMethods)
 	c.OIDCProviders = override.Slice(c.OIDCProviders, other.OIDCProviders)
 	c.License = c.License.Override(other.License)
@@ -254,6 +261,8 @@ type Layer struct {
 	// IdempotencySecret is the key that the API hashes each keyed create with. It is
 	// derived from LayerConfig.SecretsKey, so it stays the same across restarts.
 	IdempotencySecret []byte
+	// Idempotency deletes the records of keyed creates once they expire.
+	Idempotency *idempotency.Sweeper
 	// Group is for grouping related resources.
 	Group *group.Service
 	// User is the service for registering and retrieving information about users.
@@ -403,6 +412,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error { return l.Signals.Run(ctx) })
 	g.Go(func() error { return l.Auth.Run(ctx) })
+	g.Go(func() error { return l.Idempotency.Run(ctx) })
 	g.Go(func() error { return l.License.Run(ctx) })
 	g.Go(func() error { return l.Certificate.Run(ctx) })
 	g.Go(func() error { return l.Rack.Run(ctx) })
@@ -463,6 +473,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		"synnax idempotency",
 		sha256.Size,
 	); err != nil {
+		return nil, err
+	}
+	if l.Idempotency, err = idempotency.NewSweeper(idempotency.SweeperConfig{
+		Instrumentation: cfg.Child("idempotency"),
+		DB:              cfg.Distribution.DB,
+		TTL:             cfg.IdempotencyTTL,
+	}); err != nil {
 		return nil, err
 	}
 	cleanup, ok := service.NewOpener(ctx, &l.closer)

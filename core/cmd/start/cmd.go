@@ -197,6 +197,7 @@ func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
 	for _, flag := range []string{
 		FlagSlowConsumerTimeout,
 		FlagSessionIdleTimeout,
+		FlagIdempotencyTTL,
 		FlagTaskOpTimeout,
 		FlagTaskPollInterval,
 		FlagTaskShutdownTimeout,
@@ -206,6 +207,13 @@ func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
 			return CoreConfig{}, errors.Wrapf(err, "invalid --%s", flag)
 		}
 		durations[flag] = d
+	}
+	if durations[FlagIdempotencyTTL] <= 0 {
+		return CoreConfig{}, errors.Wrapf(
+			validate.ErrValidation,
+			"--%s must be positive",
+			FlagIdempotencyTTL,
+		)
 	}
 	taskWorkerCount := viper.GetInt(FlagTaskWorkerCount)
 	if taskWorkerCount < 0 || taskWorkerCount > math.MaxUint8 {
@@ -236,6 +244,7 @@ func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
 		slowConsumerTimeout: durations[FlagSlowConsumerTimeout],
 		streamPartSize:      viper.GetInt(FlagStreamPartSize),
 		sessionIdleTimeout:  durations[FlagSessionIdleTimeout],
+		idempotencyTTL:      durations[FlagIdempotencyTTL],
 		rootCredentials: auth.Credentials{
 			Username: viper.GetString(FlagUsername),
 			Password: viper.GetString(FlagPassword),

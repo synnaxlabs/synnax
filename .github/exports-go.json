@@ -131,12 +131,6 @@
       "caller": "sy-5707-g115-codecs"
     },
     {
-      "module": "gorp",
-      "package": "github.com/synnaxlabs/gorp",
-      "name": "SweepIdempotency",
-      "caller": "sy-7440-sweep-idempotency-records"
-    },
-    {
       "module": "core",
       "package": "github.com/synnaxlabs/synnax/pkg/api/bind",
       "name": "Create",
