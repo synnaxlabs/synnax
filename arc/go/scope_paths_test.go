@@ -310,4 +310,67 @@ a == 1 => main`,
 			[][][]string{{{"main", "watch"}}, {{"main", "last"}}},
 		),
 	)
+
+	DescribeTable(
+		"Should report the label of a copy that a module declares",
+		func(ctx SpecContext, source string, writes []write, expected [][][]string) {
+			copies := newModuleRuntimeHarness(
+				ctx,
+				"import lib\n"+source,
+				map[string]string{"lib": `
+export sequence fill {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+export x := fill
+`},
+				channelSymbols(map[string]channelDef{
+					"a":  {types.U8(), int(a)},
+					"b":  {types.U8(), int(b)},
+					"go": {types.U8(), int(g)},
+				}),
+				channels.Digest{Key: a, DataType: telem.Uint8T},
+				channels.Digest{Key: b, DataType: telem.Uint8T},
+				channels.Digest{Key: g, DataType: telem.Uint8T},
+			)
+			DeferCleanup(copies.Close)
+			var got [][][]string
+			copies.scheduler.SetScopeHandler(func(_ context.Context, p [][]string) {
+				got = append(got, p)
+			})
+			for _, w := range writes {
+				copies.Ingest(w.key, telem.NewSeriesV(w.value))
+				copies.Tick(ctx, telem.Millisecond)
+				copies.channelState.ClearReads()
+			}
+			Expect(got).To(Equal(expected))
+		},
+		Entry("with no name when it is the only copy", "a == 1 => lib.x",
+			[]write{{a, 1}, {g, 1}},
+			[][][]string{{{"lib.fill", "first"}}, {{"lib.fill", "second"}}},
+		),
+		Entry("with the name of the module and the variable", `y := lib.fill
+a == 1 => lib.x
+b == 1 => y`,
+			[]write{{a, 1}, {b, 1}},
+			[][][]string{
+				{{"lib.fill[lib.x]", "first"}},
+				{{"lib.fill[y]", "first"}, {"lib.fill[lib.x]", "first"}},
+			},
+		),
+		Entry(
+			"after a start at a stage, next to a line with its line",
+			`a == 1 => lib.x.second
+b == 1 => lib.fill`,
+			[]write{{a, 1}, {b, 1}},
+			[][][]string{
+				{{"lib.fill[lib.x]", "second"}},
+				{{"lib.fill[3]", "first"}, {"lib.fill[lib.x]", "second"}},
+			},
+		),
+	)
 })

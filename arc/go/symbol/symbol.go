@@ -801,17 +801,17 @@ func (s *Symbol) resolvePath(
 	opts resolveOpts,
 ) (*Symbol, error) {
 	var (
-		member    *Symbol
-		memberErr error
-		channel   *Symbol
-		path      = n.String()
-		module    = s.findModule(n.Head)
-		variable  = s.BodyCopy(n.Head)
-		keyword   = n.KeywordSegment()
+		member  *Symbol
+		channel *Symbol
+		path    = n.String()
+		module  = s.findModule(n.Head)
+		keyword = n.KeywordSegment()
 	)
+	variable, tail, memberErr := s.copyVariable(ctx, n, opts)
 	switch {
-	case variable != nil:
-		member = variable.Target.bodyMember(n.Tail)
+	case memberErr != nil:
+	case variable != nil && tail != "":
+		member = variable.Target.bodyMember(tail)
 	case module != nil && !strings.Contains(n.Tail, "."):
 		member, memberErr = module.Resolve(ctx, n.Tail)
 	}
@@ -826,11 +826,14 @@ func (s *Symbol) resolvePath(
 	case member != nil && channel != nil:
 		clash := &pathClashError{Path: path, Module: n.Head}
 		if variable != nil {
-			clash = &pathClashError{Path: path, Variable: n.Head}
+			clash = &pathClashError{
+				Path:     path,
+				Variable: strings.TrimSuffix(path, "."+tail),
+			}
 		}
 		return nil, codes.PathClash.Mark(clash)
 	case member != nil:
-		if variable == nil && !opts.suppressUsage {
+		if module != nil && !opts.suppressUsage {
 			module.Used = true
 		}
 		return member, nil
@@ -881,6 +884,43 @@ func (s *Symbol) findDeclared(name string, accepts func(*Symbol) bool) *Symbol {
 // BodyCopy returns the variable named name that names a copy of a body, or nil.
 func (s *Symbol) BodyCopy(name string) *Symbol {
 	return s.findDeclared(name, (*Symbol).NamesBodyCopy)
+}
+
+// CopyVariable returns the variable of a copy of a body that starts n, and the rest.
+func (s *Symbol) CopyVariable(
+	ctx context.Context,
+	n parser.Name,
+	options ...ResolveOption,
+) (*Symbol, string, error) {
+	var opts resolveOpts
+	for _, o := range options {
+		o(&opts)
+	}
+	return s.copyVariable(ctx, n, opts)
+}
+
+func (s *Symbol) copyVariable(
+	ctx context.Context,
+	n parser.Name,
+	opts resolveOpts,
+) (*Symbol, string, error) {
+	if variable := s.BodyCopy(n.Head); variable != nil {
+		return variable, n.Tail, nil
+	}
+	module := s.findModule(n.Head)
+	if module == nil || module.Target == nil || n.Tail == "" {
+		return nil, "", nil
+	}
+	name, path, _ := strings.Cut(n.Tail, ".")
+	if member := module.Target.FindChild(name); member == nil ||
+		!member.NamesBodyCopy() {
+		return nil, "", nil
+	}
+	variable, err := module.Resolve(ctx, name)
+	if err == nil && !opts.suppressUsage {
+		module.Used = true
+	}
+	return variable, path, err
 }
 
 // bodyMember returns the named stage or sequence at the dotted path under s, or nil.

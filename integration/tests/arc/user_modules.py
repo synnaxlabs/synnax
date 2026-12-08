@@ -25,6 +25,38 @@ export sequence seq {
 export stage stg {
     1 -> um_stage_state
 }
+
+export sequence plain {
+    stage first {
+        1 -> um_copy_plain
+    }
+    stage second {
+        2 -> um_copy_plain
+    }
+}
+
+export sequence scaled(out chan i64, value i64) {
+    stage first {
+        value -> out
+    }
+    stage second {
+        value * 2 -> out
+    }
+}
+
+export sequence quiet {
+    stage first {
+        1 -> um_copy_quiet
+    }
+    stage second {
+        2 -> um_copy_quiet
+    }
+}
+
+export plain_copy := plain
+export scaled_copy := scaled(um_copy_scaled, 5)
+export quiet_copy := quiet
+export inline_copy := scaled(um_copy_inline, 7)
 """
 
 # The function reads a channel, so its call node fires as the channel updates.
@@ -69,6 +101,17 @@ um_start == 1 => $library.stg
 $reactive.describe() -> um_text_out
 um_start -> $chain_name.value() -> um_chain_out
 um_start == 1 => $chain_name.relay
+um_start == 1 => $library.plain_copy
+um_start == 1 => $library.scaled_copy
+um_copy_skip == 1 => $library.plain_copy.second
+um_copy_skip == 1 => $library.scaled_copy.second
+
+stage um_copy_holder {
+    inline $library.quiet_copy.second
+    inline $library.inline_copy.second
+}
+
+um_copy_inline_go == 1 => um_copy_holder
 """)
 
 
@@ -95,6 +138,12 @@ class UserModules(ArcCase):
        module above it and drifts the automation. After a restore, the automation
        names the bottom module, and a redeploy runs the new value.
     7. An edit to the automation's own text names the automation.
+    8. The library exports variables that name a copy of a body, one of a sequence
+       with no parameters and one of a sequence with parameters. The start trigger
+       starts each copy, and a second trigger moves each copy to its ``second``
+       stage.
+    9. An ``inline`` of an exported variable at ``second`` runs a new copy of the
+       body from that stage, with the arguments of the variable.
     """
 
     arc_source = AUTOMATION_SOURCE.template
@@ -107,6 +156,10 @@ class UserModules(ArcCase):
         "um_text_out",
         "um_chain_out",
         "um_var_out",
+        "um_copy_plain",
+        "um_copy_scaled",
+        "um_copy_quiet",
+        "um_copy_inline",
     ]
 
     def setup(self) -> None:
@@ -119,6 +172,12 @@ class UserModules(ArcCase):
         create_virtual_channel(self.client, "um_text_out", data_type=sy.DataType.STRING)
         create_virtual_channel(self.client, "um_chain_out", data_type=sy.DataType.INT64)
         create_virtual_channel(self.client, "um_var_out", data_type=sy.DataType.INT64)
+        for name in ("um_copy_plain", "um_copy_quiet"):
+            create_virtual_channel(self.client, name, data_type=sy.DataType.UINT8)
+        for name in ("um_copy_scaled", "um_copy_inline"):
+            create_virtual_channel(self.client, name, data_type=sy.DataType.INT64)
+        for name in ("um_copy_skip", "um_copy_inline_go"):
+            create_virtual_channel(self.client, name, data_type=sy.DataType.UINT8)
         super().setup()
         self.set_manual_timeout(60)
 
@@ -228,3 +287,18 @@ class UserModules(ArcCase):
         self.wait_for_eq("um_text_out", "Data: 42", timeout=5 * sy.TimeSpan.SECOND)
         self.log("Waiting for the chain stage to double it and add one")
         self.wait_for_eq("um_var_out", 85, timeout=5 * sy.TimeSpan.SECOND)
+        self._verify_exported_copies()
+
+    def _verify_exported_copies(self) -> None:
+        timeout = 5 * sy.TimeSpan.SECOND
+        self.log("Waiting for the first stage of each exported copy of a body")
+        self.wait_for_eq("um_copy_plain", 1, timeout=timeout)
+        self.wait_for_eq("um_copy_scaled", 5, timeout=timeout)
+        self.log("Moving each exported copy of a body to its second stage")
+        self.writer.write("um_copy_skip", 1)
+        self.wait_for_eq("um_copy_plain", 2, timeout=timeout)
+        self.wait_for_eq("um_copy_scaled", 10, timeout=timeout)
+        self.log("Running an inline copy of each body from its second stage")
+        self.writer.write("um_copy_inline_go", 1)
+        self.wait_for_eq("um_copy_quiet", 2, timeout=timeout)
+        self.wait_for_eq("um_copy_inline", 14, timeout=timeout)

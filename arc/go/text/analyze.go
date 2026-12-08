@@ -152,6 +152,8 @@ type varEntry struct {
 	disp     *dispatcher
 	// scope is the copy of a stage or sequence that the variable names.
 	scope *ir.Scope
+	// run reports that scope holds the copy and each body that the copy exits to.
+	run bool
 }
 
 // argument is what a call binds to a parameter.
@@ -912,7 +914,7 @@ func bindDeclared[T antlr.ParserRuleContext](
 		passed = symbol.CallArguments(call)
 	}
 	// The arguments resolve where the declaration is, not where the use is.
-	ctx = ctx.WithScope(variable.Parent)
+	ctx = ctx.WithScope(variable)
 	return bindArgs(ctx, variable.Target, name.String(), passed, true, kg, shell)
 }
 
@@ -1599,7 +1601,7 @@ func lowerBodyCopy(
 ) (varEntry, bool) {
 	body := sym.Target
 	line := ctx.AST.GetStart().GetLine()
-	shell.names[shell.scopeKey(sym)] = sym.Name
+	shell.names[shell.scopeKey(sym)] = sym.QualifiedName()
 	shell.addressed.Add(shell.scopeKey(sym))
 	scope, ok := shell.topLevel(kg, line, func() (ir.Scope, bool) {
 		if !hasSteps(ctx, body) {
@@ -1615,7 +1617,7 @@ func lowerBodyCopy(
 		return varEntry{}, false
 	}
 	scope.Liveness = ir.LivenessGated
-	e := varEntry{scope: &scope}
+	e := varEntry{scope: &scope, run: shell.runs.Contains(scope.Key)}
 	shell.varNodes[sym] = e
 	return e, true
 }
@@ -2095,17 +2097,17 @@ func memberStart(
 	ctx acontext.Context[parser.IIdentifierContext],
 	shell *shellBuilder,
 ) (transitionIntent, bool) {
-	n := parser.IdentifierName(ctx.AST)
-	variable := ctx.Scope.BodyCopy(n.Head)
-	if n.Tail == "" || variable == nil {
+	variable, tail, err := ctx.Scope.CopyVariable(ctx, parser.IdentifierName(ctx.AST))
+	if err != nil || tail == "" || variable == nil {
 		return transitionIntent{}, false
 	}
-	scope := shell.varNodes[variable].scope
+	e := shell.varNodes[variable]
+	scope := e.scope
 	if scope == nil {
 		return transitionIntent{}, false
 	}
-	path := strings.Split(n.Tail, ".")
-	if shell.runs.Contains(scope.Key) {
+	path := strings.Split(tail, ".")
+	if e.run {
 		// The copy of the body is the first step of the scope that holds its exits.
 		path = append([]string{scope.Steps[0].Scope.Key}, path...)
 	}
@@ -2476,7 +2478,6 @@ func analyzeUnit(
 	if !ok {
 		return unit{ir: i}, aCtx.Diagnostics
 	}
-	labelScopes(rootMembers, shell)
 
 	// Anonymous bodies live as members of their enclosing scope; their flat IR
 	// still registers in the program's global node and edge lists.
@@ -2489,14 +2490,24 @@ func analyzeUnit(
 		i.Root.Strata = []ir.Members{rootMembers}
 	}
 
+	// Only an automation has each scope, so only it can label them and bind a module's.
+	link(&i, units)
 	bound := set.New[string]()
 	bindActivations(&i.Root, shell.activations, bound)
-	link(&i, units)
 	checkActivationsBound(aCtx, shell.activations, bound)
+	if !module {
+		labelScopes(slices.Concat(i.Root.Strata...), shell)
+	}
 	if d := resolveAndStratify(aCtx, &i, deps, module); d != nil {
 		return unit{ir: i}, d
 	}
-	return unit{ir: i, varNodes: shell.varNodes}, aCtx.Diagnostics
+	return unit{
+		ir:       i,
+		varNodes: shell.varNodes,
+		names:    shell.names,
+		lines:    shell.lines,
+		runs:     shell.runs,
+	}, aCtx.Diagnostics
 }
 
 func collectFunctions(scope *symbol.Symbol) []ir.Function {
@@ -2529,6 +2540,9 @@ func loadedDeps(root *symbol.Symbol, i *ir.IR, shell *shellBuilder) []*unit {
 	deps := l.loaded()
 	for _, u := range deps {
 		maps.Copy(shell.varNodes, u.varNodes)
+		maps.Copy(shell.names, u.names)
+		maps.Copy(shell.lines, u.lines)
+		maps.Copy(shell.runs, u.runs)
 		maps.Copy(i.TypeMap, u.ir.TypeMap)
 		maps.Copy(i.FmtStrings, u.ir.FmtStrings)
 	}

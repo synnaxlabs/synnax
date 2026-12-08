@@ -118,6 +118,98 @@ var _ = Describe("Loader", func() {
 		return text.AnalyzeModule(ctx, parse(source), newRoot())
 	}
 
+	Describe("An exported variable that names a copy of a body", func() {
+		const module = `
+export sequence fill(valve chan u8) {
+    stage open {
+        1 -> valve
+    }
+    stage close {
+        0 -> valve
+    }
+}
+
+export a := fill(out8)
+hidden := fill(out8)
+`
+		BeforeEach(func() { sources["m"] = module })
+
+		DescribeTable(
+			"Should accept",
+			func(ctx SpecContext, source string) {
+				diag := analyze(ctx, source)
+				Expect(diag.Empty()).To(BeTrue(), diag.String())
+			},
+			Entry("a flow that starts it", "import m\n\ntrig == 1 => m.a"),
+			Entry(
+				"a flow that starts it at a stage",
+				"import m\n\ntrig == 1 => m.a.close",
+			),
+			Entry("a flow that names it by the alias of the module",
+				"import m as mm\n\ntrig == 1 => mm.a.close"),
+			Entry("an inline copy of its body",
+				"import m\n\nstage holder {\ninline m.a\n}\ntrig == 1 => holder"),
+			Entry("an inline copy that starts at a stage",
+				"import m\n\nstage holder {\ninline m.a.close\n}\ntrig == 1 => holder"),
+			Entry(
+				"an inline copy after a trigger",
+				"import m\n\ntrig == 1 => inline m.a.close",
+			),
+		)
+
+		DescribeTable("Should report",
+			func(ctx SpecContext, source, message string) {
+				diag := analyze(ctx, source)
+				Expect(diag.String()).To(ContainSubstring(message))
+			},
+			Entry("a variable that the module does not export",
+				"import m\n\ntrig == 1 => m.hidden",
+				`[E4003]: not exported: 'hidden' in module "m"`),
+			Entry("a stage of a variable that the module does not export",
+				"import m\n\ntrig == 1 => m.hidden.close",
+				`[E4003]: not exported: 'hidden' in module "m"`),
+			Entry("a member that does not exist",
+				"import m\n\ntrig == 1 => m.a.nope",
+				"[E4011]: m.a.nope does not exist"),
+			Entry("an inline copy at a member that does not exist",
+				"import m\n\nstage holder {\ninline m.a.nope\n}\ntrig == 1 => holder",
+				"[E4011]: m.a.nope does not exist"),
+			Entry(
+				"a call of the variable after inline",
+				"import m\n\nstage holder {\ninline m.a(out8)\n}\ntrig == 1 => holder",
+				"[E3000]: not callable: 'm.a' names a variable of a sequence and takes "+
+					"no arguments",
+			),
+			Entry(
+				"a call of the variable in a flow",
+				"import m\n\ntrig == 1 => m.a(out8)",
+				"[E3000]: not callable: 'm.a' names a variable of a sequence and takes "+
+					"no arguments",
+			),
+		)
+
+		It("Should bind the flows of the program to the scope of the module", func(
+			ctx SpecContext,
+		) {
+			i, diag := analyzeIR(
+				ctx,
+				"import m\n\ntrig == 1 => m.a\ntrig == 1 => m.a.close",
+			)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			scopes := lo.Filter(
+				slices.Concat(i.Root.Strata...),
+				func(m ir.Member, _ int) bool {
+					return m.Scope != nil && m.Scope.Key == "m.a"
+				},
+			)
+			Expect(scopes).To(HaveLen(1))
+			Expect(scopes[0].Scope.Activations).To(ConsistOf(
+				HaveField("Path", BeEmpty()),
+				HaveField("Path", Equal([]string{"close"})),
+			))
+		})
+	})
+
 	Describe("Resolution", func() {
 		It(
 			"Should resolve an exported function of a user module",

@@ -10,6 +10,8 @@
 package flow
 
 import (
+	"strings"
+
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
@@ -220,8 +222,13 @@ func inlineTarget(
 	case parser.IFunctionContext:
 		target.Head, target.Tail = parser.FunctionNameParts(n)
 	}
-	if variable := ctx.Scope.BodyCopy(target.Head); variable != nil {
-		checkInlineCopy(ctx, node, variable, target)
+	variable, path, err := ctx.Scope.CopyVariable(ctx, target)
+	if err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, node))
+		return nil
+	}
+	if variable != nil {
+		checkInlineCopy(ctx, node, variable, target, path)
 		return nil
 	}
 	// ResolveQualified would warn about a deprecated name a second time.
@@ -248,12 +255,14 @@ func checkInlineCopy(
 	node antlr.ParserRuleContext,
 	variable *symbol.Symbol,
 	name parser.Name,
+	path string,
 ) {
 	if _, call := node.(parser.IFunctionContext); call {
-		ctx.Diagnostics.Add(notCallable(node, variable, name.Head))
+		written := strings.TrimSuffix(name.String(), "."+path)
+		ctx.Diagnostics.Add(notCallable(node, variable, written))
 		return
 	}
-	if name.Tail == "" {
+	if path == "" {
 		return
 	}
 	member, err := ctx.Scope.ResolveName(ctx, name)
@@ -295,17 +304,18 @@ func InlinedBody[T antlr.ParserRuleContext](
 		return UsedBody(ctx, use), nil, ""
 	}
 	name := parser.IdentifierName(id)
-	if variable = ctx.Scope.BodyCopy(name.Head); variable == nil {
+	variable, start, err := ctx.Scope.CopyVariable(ctx, name)
+	if err != nil || variable == nil {
 		return UsedBody(ctx, use), nil, ""
 	}
-	if name.Tail != "" {
+	if start != "" {
 		member, err := ctx.Scope.ResolveName(ctx, name)
 		if err != nil ||
 			(member.Kind != symbol.KindSequence && member.Kind != symbol.KindStage) {
 			return nil, nil, ""
 		}
 	}
-	return variable.Target, variable, name.Tail
+	return variable.Target, variable, start
 }
 
 // needsCall returns the diagnostic for the bare name of a body with parameters.
