@@ -178,7 +178,7 @@ func (s *Service) planEdit(
 		}
 		records = append(records, parent...)
 	}
-	p := impact.Seen(impact.Plan{}, records, opts.Visible)
+	p := impact.Plan{Records: records}
 	p.Token = impact.Token(e.kind, p.Records, p, e.values...)
 	return p, nil
 }
@@ -193,11 +193,7 @@ func (s *Service) checkEdit(
 	e folderEdit,
 	opts impact.ApplyOptions,
 ) (impact.Plan, error) {
-	p, err := s.planEdit(ctx, tx, e, impact.PlanOptions{
-		Picks:   opts.Picks,
-		Hidden:  opts.Hidden,
-		Visible: opts.Visible,
-	})
+	p, err := s.planEdit(ctx, tx, e, impact.PlanOptions{Picks: opts.Picks})
 	if err != nil {
 		return impact.Plan{}, err
 	}
