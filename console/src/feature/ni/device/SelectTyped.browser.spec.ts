@@ -15,8 +15,8 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { NI } from "@/feature/ni";
-import { Device } from "@/platform/device";
-import { RackProbe, renderWithDeviceForm } from "@/platform/device/testutil";
+import type { Device } from "@/platform/device";
+import { renderSelectInForm } from "@/platform/device/testutil";
 import { findDialogTrigger, pickOption } from "@/testutil";
 
 const client = createTestClient();
@@ -25,18 +25,15 @@ const renderSelect = async (
   onConfigure: (key: string) => void,
   variant?: Device.SelectProps["variant"],
 ) =>
-  await renderWithDeviceForm(
-    <>
-      <Device.Select
-        make={NI.Device.MAKE}
-        icon={NI.Device.TYPED_HARDWARE.icon}
-        onConfigure={onConfigure}
-        variant={variant}
-        source={NI.Device.TYPED_SOURCE}
-      />
-      <RackProbe />
-    </>,
-    { deviceKey: "", client },
+  await renderSelectInForm(
+    {
+      make: NI.Device.MAKE,
+      icon: NI.Device.TYPED_HARDWARE.icon,
+      onConfigure,
+      variant,
+      source: NI.Device.TYPED_SOURCE,
+    },
+    { client },
   );
 
 describe("NI.Device.TYPED_SOURCE", async () => {

@@ -38,6 +38,7 @@ import { createLegacyAdapter } from "@/platform/device/adapter";
 import { createChangeIdentifierMenuItem } from "@/platform/device/ChangeIdentifierMenuItem";
 import { createConfigureMenuItem } from "@/platform/device/ConfigureMenuItem";
 import type { Hardware } from "@/platform/device/integration";
+import { Select, type SelectProps } from "@/platform/device/Select";
 import { Modals } from "@/platform/modals";
 import { createTaskStatus } from "@/platform/task/testutil";
 import type { Tree } from "@/platform/tree";
@@ -417,6 +418,22 @@ export const renderWithDeviceForm = async (
   );
   return { ...rendered, store };
 };
+
+/**
+ * Renders a device select in a device form with no device, next to a RackProbe.
+ * @param options - The device form options. deviceKey defaults to none.
+ */
+export const renderSelectInForm = async (
+  props: SelectProps,
+  options: Omit<RenderWithDeviceFormOptions, "deviceKey">,
+): Promise<RenderResult & { store: TestStore }> =>
+  await renderWithDeviceForm(
+    <>
+      <Select {...props} />
+      <RackProbe />
+    </>,
+    { deviceKey: "", ...options },
+  );
 
 /**
  * Shared test suite that verifies a device propertiesZ schema is tolerant of missing /

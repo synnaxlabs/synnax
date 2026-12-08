@@ -8,13 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { HTTP } from "@/feature/http";
-import { createConsoleWrapper, renderLinkHook } from "@/testutil";
+import { renderLinkedModal } from "@/testutil";
 
 const client = createTestClient();
 
@@ -26,19 +25,7 @@ describe("HTTP.Server.useLink", () => {
       name: uniqueName("http_server"),
       address: { host: "plc.local" },
     });
-    const { handler, modals } = await renderLinkHook(HTTP.Server.useLink);
-    await handler({ client, key: server.key });
-    const [entry] = modals.getState();
-    expect(entry).toBeDefined();
-    const { wrapper } = await createConsoleWrapper({ client });
-    await act(async () => {
-      render(
-        <Dialog.Frame variant="modal" visible>
-          {entry.render()}
-        </Dialog.Frame>,
-        { wrapper },
-      );
-    });
+    await renderLinkedModal(HTTP.Server.useLink, client, server.key);
     expect(await screen.findByDisplayValue("plc.local")).toBeTruthy();
   });
 });

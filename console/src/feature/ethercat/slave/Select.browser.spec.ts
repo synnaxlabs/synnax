@@ -15,8 +15,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { EtherCAT } from "@/feature/ethercat";
 import { createMaster, createSlave } from "@/feature/ethercat/testutil";
-import { Device } from "@/platform/device";
-import { RackProbe, renderWithDeviceForm } from "@/platform/device/testutil";
+import { renderSelectInForm } from "@/platform/device/testutil";
 import { findDialogTrigger, pickOption } from "@/testutil";
 
 const client = createTestClient();
@@ -25,17 +24,14 @@ const renderSelect = async (
   onConfigure: (key: string) => void,
   channels: unknown[] = [],
 ) =>
-  await renderWithDeviceForm(
-    <>
-      <Device.Select
-        make="ethercat"
-        icon={EtherCAT.Device.HARDWARE.icon}
-        onConfigure={onConfigure}
-        source={EtherCAT.Slave.SELECT_SOURCE}
-      />
-      <RackProbe />
-    </>,
-    { deviceKey: "", client, channels },
+  await renderSelectInForm(
+    {
+      make: "ethercat",
+      icon: EtherCAT.Device.HARDWARE.icon,
+      onConfigure,
+      source: EtherCAT.Slave.SELECT_SOURCE,
+    },
+    { client, channels },
   );
 
 describe("EtherCAT.Slave.SELECT_SOURCE", async () => {
