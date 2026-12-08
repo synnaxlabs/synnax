@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/segment"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Resume", func() {
@@ -153,4 +154,37 @@ var _ = Describe("Resume", func() {
 			To(MatchError(place.ErrCorrupt))
 		Expect(h.Close()).To(Succeed())
 	})
+
+	It("Should resume with the stream limit of its config", func() {
+		length, crc := committed(cfg, "3.seg", fixed[:100])
+		h := MustSucceed(budget.OpenHeld(fs, "3.seg"))
+		c := cfg
+		c.MaxLength = length + 2
+		w := MustSucceed(segment.Resume(
+			h,
+			segment.Committed{Config: c, Length: length, TailCRC: crc},
+		))
+		Expect(w.Write(fixed[100:102])).To(Succeed())
+		Expect(w.Write(fixed[102:103])).To(MatchError(validate.ErrValidation))
+		Expect(h.Close()).To(Succeed())
+	})
+
+	DescribeTable(
+		"Should refuse a stream limit that is negative or past 4 GiB less one byte",
+		func(limit int64) {
+			h := MustSucceed(budget.CreateHeld(fs, "3.seg"))
+			c := cfg
+			c.MaxLength = limit
+			Expect(
+				segment.Resume(h, segment.Committed{Config: c}),
+			).Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("max_length")),
+				))
+			Expect(h.Close()).To(Succeed())
+		},
+		Entry("negative", int64(-1)),
+		Entry("4 GiB", int64(1<<32)),
+	)
 })

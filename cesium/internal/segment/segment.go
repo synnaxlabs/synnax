@@ -125,17 +125,24 @@ type Writer struct {
 // that wraps validate.ErrValidation when cfg.MaxLength is negative or past 4 GiB less
 // one byte.
 func NewWriter(h *Handle, cfg Config) (*Writer, error) {
-	cfg.MaxLength = override.Numeric(int64(maxLength), cfg.MaxLength)
-	v := validate.New("segment.Config")
-	v.Positive("max_length", cfg.MaxLength)
-	v.LessThanEq("max_length", cfg.MaxLength, maxLength)
-	if err := v.Error(); err != nil {
+	cfg, err := cfg.limited()
+	if err != nil {
 		return nil, err
 	}
 	w := &Writer{cfg: cfg, handle: h}
 	w.at = cursor{crc: cfg.place(0).Start(), blockOff: noStart}
 	w.committed = w.at
 	return w, nil
+}
+
+// limited returns c with the default MaxLength when it has none, or an error that wraps
+// validate.ErrValidation when its MaxLength is negative or past 4 GiB less one byte.
+func (c Config) limited() (Config, error) {
+	c.MaxLength = override.Numeric(int64(maxLength), c.MaxLength)
+	v := validate.New("segment.Config")
+	v.Positive("max_length", c.MaxLength)
+	v.LessThanEq("max_length", c.MaxLength, maxLength)
+	return c, v.Error()
 }
 
 // diskBlock is the unit that a crash during a sync can zero as a whole.
@@ -206,8 +213,13 @@ func (c Config) streamOffset(x int64) int64 {
 // The caller checks the segment with Damage first. For a variable-density type, Resume
 // counts the sample starts back from the last full block that has one, which it checks
 // against its trailer, and returns an error that wraps place.ErrCorrupt when that check
-// fails.
+// fails. It returns an error that wraps validate.ErrValidation when s.MaxLength is
+// negative or past 4 GiB less one byte.
 func Resume(h *Handle, s Committed) (*Writer, error) {
+	var err error
+	if s.Config, err = s.limited(); err != nil {
+		return nil, err
+	}
 	at := cursor{length: s.Length, crc: s.TailCRC, blockOff: noStart}
 	if s.Variable {
 		if err := resumeStarts(h, &s, &at); err != nil {
