@@ -30,7 +30,7 @@ export default serverTaskScript(HTTP, {
     await session.type("/api/v1/data");
     await session.hold(600);
     await session.click(form.getByRole("button", { name: "Add field" }).first());
-    const pointer = form.getByPlaceholder("/temperature").first();
+    const pointer = form.getByLabel(/^Pointer/).first();
     await session.waitFor(pointer);
     await session.hold(500);
     await session.click(pointer);

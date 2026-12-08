@@ -1167,7 +1167,7 @@ describe("ICD editor", () => {
     await renderEditor(ic);
     fireEvent.click(await screen.findByRole("button", { name: /^Match/ }));
     fireEvent.click(await screen.findByText("String"));
-    const pointer = await screen.findByPlaceholderText("/type");
+    const pointer = await screen.findByPlaceholderText("Whole document");
     fireEvent.change(pointer, { target: { value: "/kind" } });
     fireEvent.blur(pointer);
     const value = await screen.findByLabelText(/^Value/);
@@ -1222,7 +1222,7 @@ describe("ICD editor", () => {
         match: { type: "present", pointer: "/fault" },
       }),
     );
-    expect(screen.getByDisplayValue("/fault")).toBeTruthy();
+    expect(screen.getByDisplayValue("/fault")).toHaveProperty("placeholder", "");
     expect(screen.queryByLabelText(/^Value/)).toBeNull();
   });
 
@@ -1246,7 +1246,7 @@ describe("ICD editor", () => {
         fields: [],
       }),
     );
-    expect(screen.queryByPlaceholderText("/type")).toBeNull();
+    expect(screen.queryByPlaceholderText("Whole document")).toBeNull();
   });
 
   it("should add the JSON fields a paste adds as numbers", async () => {

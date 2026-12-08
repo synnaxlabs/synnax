@@ -94,7 +94,7 @@ const renderEdge = async (
 };
 
 const openTagMenu = async (): Promise<void> => {
-  fireEvent.contextMenu(await screen.findByPlaceholderText("oven/temperature"));
+  fireEvent.contextMenu(await screen.findByLabelText("Tag name"));
 };
 
 const addCommandChannel = async (): Promise<void> => {
@@ -113,8 +113,8 @@ describe("MQTT Edge form", () => {
   it("should show the node fields, the authority, and the empty state", async () => {
     await renderEdge();
     await screen.findByText("No tags in task");
-    await screen.findByPlaceholderText("plant");
-    expect(screen.getByPlaceholderText("line1")).toBeTruthy();
+    await screen.findByLabelText(/^Group/);
+    expect(screen.getByLabelText(/^Edge node/)).toBeTruthy();
     expect(getLabeledInput("Authority").value).toBe("0");
     expect(screen.getByRole("button", { name: "Auto start" })).toBeTruthy();
   });
@@ -122,7 +122,7 @@ describe("MQTT Edge form", () => {
   it("should add a tag with no channels and the double type", async () => {
     const { draft } = await renderEdge();
     fireEvent.click(await screen.findByText("Add tag"));
-    await screen.findByPlaceholderText("oven/temperature");
+    await screen.findByLabelText("Tag name");
     await findDialogTriggerByText("Channel");
     await findDialogTriggerByText("Double");
     expect(screen.getByText("No command channel")).toBeTruthy();
@@ -135,7 +135,7 @@ describe("MQTT Edge form", () => {
 
   it("should copy the type of the last tag into a new one", async () => {
     const { draft } = await renderEdge([createTag("t1", { tagType: "int16" })]);
-    await screen.findByPlaceholderText("oven/temperature");
+    await screen.findByLabelText("Tag name");
     fireEvent.click(screen.getByText("Add tag"));
     await waitFor(async () =>
       expect(await retrieveTags(draft.key)).toMatchObject([
@@ -301,7 +301,7 @@ describe("MQTT Edge form", () => {
           taskKey: draft.key,
         },
       );
-      await screen.findByPlaceholderText("oven/temperature");
+      await screen.findByLabelText("Tag name");
       await clickDeploy(container);
       await screen.findByText("Group must not hold /, +, or #");
       expect(screen.getByText("Name is required")).toBeTruthy();
