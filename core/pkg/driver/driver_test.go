@@ -121,6 +121,12 @@ func countStarts(buffer *syncBuffer) func() int {
 	return func() int { return strings.Count(buffer.String(), "started successfully") }
 }
 
+// countRestartRequests counts the restarts that license changes asked for. A license
+// change asks before Activate or Deactivate returns.
+func countRestartRequests(buffer *syncBuffer) int {
+	return strings.Count(buffer.String(), "license activated, restarting")
+}
+
 func openMockDriver(
 	ctx context.Context,
 	logger *alamos.Logger,
@@ -811,7 +817,8 @@ var _ = Describe("license", func() {
 			activate(ctx, svc)
 			Eventually(countStarts(buffer)).Should(Equal(2))
 			activate(ctx, svc)
-			Consistently(countStarts(buffer), 500*time.Millisecond).Should(Equal(2))
+			Expect(countRestartRequests(buffer)).To(Equal(1))
+			Consistently(countStarts(buffer), 100*time.Millisecond).Should(Equal(2))
 			Expect(buffer.String()).ToNot(ContainSubstring("exited unexpectedly"))
 			Expect(d.Close()).To(Succeed())
 		},
@@ -826,7 +833,8 @@ var _ = Describe("license", func() {
 			d := openMockDriver(ctx, logger, driver.Config{License: svc})
 			activate(ctx, svc)
 			Eventually(countStarts(buffer)).Should(Equal(1))
-			Consistently(countStarts(buffer), 500*time.Millisecond).Should(Equal(1))
+			Expect(countRestartRequests(buffer)).To(BeZero())
+			Consistently(countStarts(buffer), 100*time.Millisecond).Should(Equal(1))
 			Expect(d.Close()).To(Succeed())
 		},
 	)
@@ -841,7 +849,8 @@ var _ = Describe("license", func() {
 			Eventually(countStarts(buffer)).Should(Equal(1))
 			Expect(svc.Deactivate(ctx, jti)).
 				ToNot(HaveField("State", license.StateOk))
-			Consistently(countStarts(buffer), 500*time.Millisecond).Should(Equal(1))
+			Expect(countRestartRequests(buffer)).To(BeZero())
+			Consistently(countStarts(buffer), 100*time.Millisecond).Should(Equal(1))
 			activate(ctx, svc)
 			Eventually(countStarts(buffer)).Should(Equal(2))
 			Expect(d.Close()).To(Succeed())
