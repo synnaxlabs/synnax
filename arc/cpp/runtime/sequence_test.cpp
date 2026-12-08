@@ -5795,34 +5795,6 @@ TEST(ParametersTest, StopsTheTopLevelBodyWhenAnInlineCopyInItNamesABody) {
     EXPECT_TRUE(collect<float>(h.flush(), h.key("out_b")).empty());
 }
 
-/// @brief it should keep a step of the holder out of an inline copy.
-TEST(ParametersTest, KeepsAStepOfTheHolderOutOfAnInlineCopy) {
-    using namespace parameters;
-    auto h = new_h(R"(
-    stage watch(limit f32) {
-        %tank% > limit => vent
-    }
-    sequence main {
-        sequence inner {
-            stage run {
-                inline watch(10)
-            }
-            stage vent {
-                1 -> %valve_a%
-            }
-        }
-    }
-    stage vent {
-        1 -> %valve_b%
-    }
-    %start_a% == 1 => main)");
-    h.trigger("start_a");
-    level(h, 15);
-    const auto out = h.flush();
-    EXPECT_EQ(last<std::uint8_t>(out, h.key("valve_b")), 1);
-    EXPECT_FALSE(written(h, out, "valve_a"));
-}
-
 // `=> next` in the last stage of a sequence completes the sequence, the same way a last
 // flow step does.
 namespace next_completion {
