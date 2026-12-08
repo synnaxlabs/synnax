@@ -230,7 +230,8 @@ class MQTTEdge(TaskPage):
         return row.get_by_label("Tag name", exact=True)
 
     def _fill(self, label: str, value: str) -> None:
-        self._pane().get_by_label(re.compile(rf"^{label}( \*)?$")).fill(value)
+        name = re.compile(rf"^{re.escape(label)}( \*)?$")
+        self._pane().get_by_role("textbox", name=name).fill(value)
         self.page.keyboard.press("Tab")
 
     def _row(self, name: str) -> Locator:
