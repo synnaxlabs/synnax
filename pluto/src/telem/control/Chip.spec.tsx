@@ -9,11 +9,15 @@
 
 import { control, status } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { fireEvent, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 
+import type { telem } from "@/telem/aether";
+import { telemTest } from "@/telem/aether/testutil";
 import { Control } from "@/telem/control";
-import type { control as controlAether } from "@/telem/control/aether";
+import { control as controlAether } from "@/telem/control/aether";
+import { render } from "@/testutil";
 
 const makeStatus = (
   variant: status.Variant,
@@ -84,5 +88,27 @@ describe("tooltipMessage", () => {
       chipColor: "var(--pluto-error-z)",
       chipIcon: Icon.Square,
     });
+  });
+});
+
+describe("Chip", () => {
+  it("should set the sink on each click while the status stays the same", async () => {
+    const source = telemTest.source(makeStatus("success", { authority: 200 }));
+    const sink = telemTest.sink<boolean>();
+    const sourceSpec: telem.StatusSourceSpec = {
+      type: telemTest.TestSource.TYPE,
+      props: { testId: source.id },
+      variant: "source",
+      valueType: "status",
+    };
+    const { getByRole } = render(
+      <Control.Chip source={sourceSpec} sink={telemTest.booleanSinkSpec(sink)} />,
+      { registry: controlAether.REGISTRY },
+    );
+    const button = getByRole("button");
+    await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(sink.values).toEqual([true, true]));
   });
 });

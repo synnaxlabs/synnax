@@ -41,7 +41,7 @@ client = sy.Synnax()
 
 # Retrieve the Modbus device from Synnax
 # Update this with the name you gave the device in the Synnax Console
-dev = client.devices.retrieve(name="Modbus Server")
+dev = client.modbus.servers.retrieve(name="Modbus Server")
 
 print("=" * 70)
 print("Modbus Task Management Example")

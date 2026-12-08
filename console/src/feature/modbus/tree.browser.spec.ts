@@ -53,7 +53,7 @@ describe("Modbus server tree context menu", async () => {
             Tree.toResource("modbus_server"),
           ),
         ]),
-        ...Modbus.Server.TREE_ITEMS,
+        ...Modbus.TREE_ITEMS,
       },
     });
     await openTreeRowContextMenu(server.name);
@@ -75,7 +75,7 @@ describe("Modbus server tree context menu", async () => {
             Tree.toResource("modbus_server"),
           ),
         ]),
-        ...Modbus.Server.TREE_ITEMS,
+        ...Modbus.TREE_ITEMS,
       },
     });
     await openTreeRowContextMenu(server.name);
@@ -92,9 +92,21 @@ describe("Modbus server tree context menu", async () => {
     );
   });
 
+  it("should offer read and write tasks for one server", async () => {
+    const server = await createServer();
+    const { ContextMenu } = Modbus.TREE_ITEMS.modbus_server;
+    assertDefined(ContextMenu);
+    await renderTreeContextMenu(ContextMenu, {
+      client,
+      resources: [createResource(modbus.server.resourceID(server.key), server.name)],
+    });
+    await screen.findByText("Create read task");
+    expect(screen.getByText("Create write task")).toBeTruthy();
+  });
+
   it("should not offer Edit connection for several servers", async () => {
     const servers = [await createServer(), await createServer()];
-    const { ContextMenu } = Modbus.Server.TREE_ITEMS.modbus_server;
+    const { ContextMenu } = Modbus.TREE_ITEMS.modbus_server;
     assertDefined(ContextMenu);
     await renderTreeContextMenu(ContextMenu, {
       client,
@@ -104,6 +116,7 @@ describe("Modbus server tree context menu", async () => {
     });
     await screen.findByText("Delete");
     expect(screen.queryByText("Edit connection")).toBeNull();
+    expect(screen.queryByText("Create read task")).toBeNull();
     expect(screen.queryByText("Copy as JSON")).toBeNull();
     expect(screen.queryByText("Copy link")).toBeNull();
   });
@@ -111,7 +124,7 @@ describe("Modbus server tree context menu", async () => {
   it("should copy the server as JSON", async () => {
     const writeText = stubClipboardWriteText();
     const server = await createServer();
-    const { ContextMenu } = Modbus.Server.TREE_ITEMS.modbus_server;
+    const { ContextMenu } = Modbus.TREE_ITEMS.modbus_server;
     assertDefined(ContextMenu);
     await renderTreeContextMenu(ContextMenu, {
       client,
@@ -128,7 +141,7 @@ describe("Modbus server tree context menu", async () => {
   it("should copy a link to the server", async () => {
     const writeText = stubClipboardWriteText();
     const server = await createServer();
-    const { ContextMenu } = Modbus.Server.TREE_ITEMS.modbus_server;
+    const { ContextMenu } = Modbus.TREE_ITEMS.modbus_server;
     assertDefined(ContextMenu);
     const id = modbus.server.resourceID(server.key);
     const core = createCore("Alpha", { clusterKey: "cluster-1" });
@@ -167,7 +180,7 @@ describe("Modbus server tree row", async () => {
             Tree.toResource("modbus_server"),
           ),
         ]),
-        ...Modbus.Server.TREE_ITEMS,
+        ...Modbus.TREE_ITEMS,
       },
     });
     return await findTreeRow(server.name);

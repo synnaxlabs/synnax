@@ -21,6 +21,7 @@ import {
   dynamicWindow,
   Rate,
   type Reduction,
+  scale,
   Series,
   sleep,
   staticWindow,
@@ -60,6 +61,19 @@ const newest = (core: SyntheticCore, key: channel.Key): Series =>
   core.readLatest([key], 1).get(key).series[0];
 
 const ns = (t: TimeStamp): number => Number(t.valueOf());
+
+// Returns the separate lines that x and y draw: their ops less the bridges that join
+// them.
+const linesOf = (x: telem.ChannelData, y: telem.ChannelData): number => {
+  const { data, stretches } = y.value();
+  const ops = line.buildDrawOperations(
+    x.value().data[1],
+    data[1],
+    line.DEFAULT_OVERLAP_THRESHOLD,
+    stretches,
+  );
+  return ops.length - line.bridgeVertices(ops, scale.XY.IDENTITY).length / 4;
+};
 
 describe("remote", () => {
   const closers: Array<() => Promise<void> | void> = [];
@@ -388,6 +402,40 @@ describe("remote", () => {
     ): Promise<void> =>
       await expect.poll(() => source.value(props).status.variant, POLL).toBe("success");
 
+    it("should report loading while a span between its series has not loaded", async () => {
+      const home = new TimeRange(START, START.add(TimeSpan.hours(1)));
+      const core = createCore({ now: home.end });
+      const hole = new TimeRange(
+        START.add(TimeSpan.minutes(25)),
+        START.add(TimeSpan.minutes(35)),
+      );
+      const { promise: released, resolve: release } = Promise.withResolvers<void>();
+      const client = connect(core, {
+        readRemote: async (tr, keys, reduction) => {
+          if (tr.overlapsWith(hole)) await released;
+          return await core.readTimed(tr, keys, reduction);
+        },
+      });
+      const props = { channel: core.data[0].key, window: staticWindow(home) };
+      const x = create(client, { ...props, time: true });
+      const y = create(client, props);
+      // True when the source holds series before and after the hole, and none in it.
+      const around = (source: telem.ChannelData): boolean => {
+        const { series } = source.value().data[1];
+        const before = series.some((s) => s.timeRange.end.beforeEq(hole.start));
+        const after = series.some((s) => s.timeRange.start.afterEq(hole.end));
+        return before && after && !series.some((s) => s.timeRange.overlapsWith(hole));
+      };
+      await expect.poll(() => around(y) && around(x), POLL).toBe(true);
+      expect([x, y].map((s) => s.value().status.variant)).toEqual([
+        "loading",
+        "loading",
+      ]);
+      release();
+      await Promise.all([settle(x), settle(y)]);
+      expect(linesOf(x, y)).toBe(1);
+    });
+
     // Counts the reductions of every read the Core serves.
     const connectCounting = (core: SyntheticCore) => {
       const reductions: Array<Reduction | undefined> = [];
@@ -617,11 +665,11 @@ describe("remote", () => {
       await expect.poll(readBounds, POLL).toBe("error");
     });
 
-    it("should report the cache's error for a virtual channel's index", async () => {
+    it("should report the cache's error for the time of a virtual channel", async () => {
       const core = createCore({ derived: true });
       const x = create(connect(core), {
         channel: core.virtual!.key,
-        useIndexOfChannel: true,
+        time: true,
       });
       await expect.poll(() => x.value().status.variant, POLL).toBe("error");
       expect(x.value().status).toMatchObject({
@@ -630,15 +678,15 @@ describe("remote", () => {
       });
     });
 
-    it("should report only the samples of an index channel as sorted", async () => {
+    it("should report only time and the samples of an index as sorted", async () => {
       const core = createCore({ channels: 2 });
       const client = connect(core);
       const [a, b] = core.data.map((c) => c.key);
-      const index = create(client, { channel: a, useIndexOfChannel: true });
+      const time = create(client, { channel: a, time: true });
       const data = create(client, { channel: a });
       const xy = create(client, { channel: b, xChannel: a });
-      await Promise.all([settle(index), settle(data), settle(xy)]);
-      expect([index, data, xy].map((s) => s.value().sorted)).toEqual([
+      await Promise.all([settle(time), settle(data), settle(xy)]);
+      expect([time, data, xy].map((s) => s.value().sorted)).toEqual([
         true,
         false,
         false,
@@ -722,11 +770,11 @@ describe("remote", () => {
       ]);
     });
 
-    it("should bound a static index by its home view", async () => {
+    it("should bound the time of a static window by its home view", async () => {
       const core = createCore();
       const x = create(connect(core), {
         channel: core.data[0].key,
-        useIndexOfChannel: true,
+        time: true,
       });
       await settle(x);
       expect(x.value().data[0]).toEqual(HOME.numericBounds);
@@ -744,7 +792,7 @@ describe("remote", () => {
         const { key } = core.data[0];
         const x = create(connect(core), {
           channel: key,
-          useIndexOfChannel: true,
+          time: true,
           window: OPEN,
         });
         await settle(x);
@@ -760,7 +808,7 @@ describe("remote", () => {
         const { key } = core.data[0];
         const x = create(connect(core), {
           channel: key,
-          useIndexOfChannel: true,
+          time: true,
           window: OPEN,
         });
         await settle(x);
@@ -822,7 +870,7 @@ describe("remote", () => {
         const core = createCore();
         const x = create(connect(core), {
           channel: core.data[0].key,
-          useIndexOfChannel: true,
+          time: true,
           window: staticWindow(new TimeRange(TimeStamp.MAX, TimeStamp.MAX)),
         });
         await settle(x);
@@ -835,7 +883,7 @@ describe("remote", () => {
         const end = NOW.add(TimeSpan.hours(1));
         const x = create(connect(core), {
           channel: key,
-          useIndexOfChannel: true,
+          time: true,
           window: staticWindow(new TimeRange(FROM, end)),
         });
         await settle(x);
@@ -851,7 +899,7 @@ describe("remote", () => {
 
       it("should keep its samples while those of a new window load", async () => {
         const core = createCore();
-        const props = { channel: core.data[0].key, useIndexOfChannel: true };
+        const props = { channel: core.data[0].key, time: true };
         const x = create(connect(core), props);
         await settle(x);
         expect(x.update({ ...props, window: staticWindow(SHORT) })).toBe(true);
@@ -862,7 +910,7 @@ describe("remote", () => {
 
       it("should draw the samples of its new window", async () => {
         const core = createCore();
-        const props = { channel: core.data[0].key, useIndexOfChannel: true };
+        const props = { channel: core.data[0].key, time: true };
         const x = create(connect(core), props);
         await settle(x);
         x.update({ ...props, window: staticWindow(SHORT) });
@@ -873,7 +921,7 @@ describe("remote", () => {
 
       it("should keep its samples when a live window stops", async () => {
         const core = createCore();
-        const props = { channel: core.data[0].key, useIndexOfChannel: true };
+        const props = { channel: core.data[0].key, time: true };
         const x = create(connect(core), {
           ...props,
           window: dynamicWindow(TimeSpan.minutes(1)),
@@ -919,13 +967,13 @@ describe("remote", () => {
       });
     });
 
-    it("should bound a live index by the span before its newest sample", async () => {
+    it("should bound the time of a live window by the span before its newest sample", async () => {
       const core = createCore();
       const { key } = core.data[0];
       const span = TimeSpan.seconds(10);
       const x = create(connect(core), {
         channel: key,
-        useIndexOfChannel: true,
+        time: true,
         window: dynamicWindow(span),
       });
       await settle(x);
@@ -948,10 +996,7 @@ describe("remote", () => {
       ): [telem.ChannelData, telem.ChannelData] => {
         const client = connect(core);
         const props = { channel: core.data[0].key, window: dynamicWindow(SPAN) };
-        return [
-          create(client, { ...props, useIndexOfChannel: true }),
-          create(client, props),
-        ];
+        return [create(client, { ...props, time: true }), create(client, props)];
       };
 
       it("should end its bounds at the newest stored sample as the clock moves", async () => {
@@ -1139,7 +1184,7 @@ describe("remote", () => {
         closers.push(() => source.cleanup());
         return source;
       };
-      const x = create(indexAsX ? { channel: xChannel } : { useIndexOfChannel: true });
+      const x = create(indexAsX ? { channel: xChannel } : { time: true });
       return [x, create({})];
     };
 
@@ -1204,6 +1249,21 @@ describe("remote", () => {
           .toEqual(samples(0, sample(core.now())));
       },
     );
+
+    it("should draw one line across a pause and two across a restart", async () => {
+      const { core, client } = createLive();
+      const key = core.data[0].key;
+      await stream(core, client, key, 20);
+      const [x, y] = createLine(core, client, TimeSpan.seconds(60), false);
+      await expect.poll(() => y.value().data[1].length, POLL).toBeGreaterThan(0);
+      core.pause([key], TimeSpan.seconds(2));
+      core.advance(TimeSpan.seconds(1));
+      await expect.poll(() => y.value().data[1].series.length, POLL).toBe(2);
+      await expect.poll(() => linesOf(x, y), POLL).toBe(1);
+      core.restart();
+      core.advance(TimeSpan.seconds(1));
+      await expect.poll(() => linesOf(x, y), POLL).toBe(2);
+    });
 
     // A paused view stays put while the line moves on, so it soon draws from blocks
     // reduced for history.

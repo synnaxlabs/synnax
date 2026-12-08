@@ -43,11 +43,13 @@ _LEVEL_TOLERANCE_V = 0.05
 _LEVEL_TIMEOUT = 5 * sy.TimeSpan.SECOND
 
 
-def retrieve_labjack(client: sy.Synnax, serial: str) -> sy.Device:
+def retrieve_labjack(
+    client: sy.Synnax, serial: str, *, timeout: sy.CrudeTimeSpan = _PRESENT_TIMEOUT
+) -> sy.Device:
     """Returns the device of the LabJack with serial once a Driver reports it as
     present.
 
-    :raises TimeoutError: If no Driver reports the LabJack within 30 seconds.
+    :raises TimeoutError: If no Driver reports the LabJack within timeout.
     """
 
     def present() -> sy.Device | None:
@@ -58,7 +60,7 @@ def retrieve_labjack(client: sy.Synnax, serial: str) -> sy.Device:
             return None
         return device if device.status.variant == "success" else None
 
-    device = sy.poll(present, timeout=_PRESENT_TIMEOUT, interval=0.5)
+    device = sy.poll(present, timeout=timeout, interval=0.5)
     if device is None:
         raise TimeoutError(f"No Driver reported the LabJack {serial} as present")
     return device
