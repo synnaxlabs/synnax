@@ -230,9 +230,9 @@ func (p *Payloads) appendCommands(dst []command, b int, s telem.Series) []comman
 	return dst
 }
 
-// convert returns s converted to dt by telem.Convert. It refuses a float with a
-// fraction for an integer dt, which telem.Convert truncates, with a
-// telem.OutOfRangeError.
+// convert returns s converted to dt by telem.Convert. It returns the error of
+// checkWhole for a float with a fraction and an integer dt, which telem.Convert
+// truncates.
 func convert(s telem.Series, dt telem.DataType) (telem.Series, error) {
 	if integral(dt) {
 		var err error
@@ -248,12 +248,20 @@ func convert(s telem.Series, dt telem.DataType) (telem.Series, error) {
 	return telem.Convert(s, dt)
 }
 
-// checkWhole returns a telem.OutOfRangeError for the first sample of s that is not a
-// whole number, as a sample of dt.
+// checkWhole returns an error that wraps validate.ErrValidation for the first sample of
+// s with a fraction, which dt cannot hold. A NaN passes, since telem.Convert refuses
+// it.
 func checkWhole[F float32 | float64](s telem.Series, dt telem.DataType) error {
 	for i := range int(s.Len()) {
-		if v := s.ValueAt[F](i); float64(v) != math.Trunc(float64(v)) {
-			return telem.OutOfRangeError{Value: v, From: s.DataType, To: dt}
+		v := s.ValueAt[F](i)
+		if f := float64(v); !math.IsNaN(f) && f != math.Trunc(f) {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"value %v of a %s series is not a whole number, so %s cannot hold it",
+				v,
+				s.DataType,
+				dt,
+			)
 		}
 	}
 	return nil

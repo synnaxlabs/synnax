@@ -310,7 +310,8 @@ var _ = Describe("Payloads", func() {
 			icd.IntegerJSONField{},
 			telem.NewSeriesV(2.7, 2.0),
 			[]string{`{"x":2}`},
-			"channel x_cmd: value 2.7 of a float64 series is out of range of int32",
+			"channel x_cmd: value 2.7 of a float64 series is not a whole number, so "+
+				"int32 cannot hold it: validation error",
 		),
 		Entry(
 			"Should skip each command of a series that does not convert",
