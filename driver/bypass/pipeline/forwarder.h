@@ -126,7 +126,7 @@ struct Drops {
 using SegmentHeader = std::function<std::pair<spool::Header, x::errors::Error>()>;
 
 /// @brief returns the channels of a frame that the subject of a forwarder may write.
-/// Called from the forwarder thread.
+/// Called from the forwarder thread and from spill threads, at the same time.
 using Filter = std::function<x::telem::Frame(const x::telem::Frame &)>;
 
 /// @brief configures a Forwarder.
@@ -300,9 +300,9 @@ class Forwarder {
     /// @brief true once the forwarder thread ends.
     bool done = false;
     std::condition_variable done_cv;
-    /// @brief true while a Core writer is open, so a write to a full queue waits.
-    /// Changed only under mu. While it is false, the budget counts the bytes of the
-    /// queue as stranded.
+    /// @brief true while a Core writer is open, so a write to a full queue waits, or
+    /// goes to a spill with a spool. Changed only under mu. While it is false, the
+    /// budget counts the bytes of the queue as stranded.
     std::atomic<bool> reachable = false;
     /// @brief true once interrupt() ends the writes that wait for space.
     std::atomic<bool> interrupted = false;
