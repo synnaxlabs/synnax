@@ -80,6 +80,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       deployments: ${{ steps.plan.outputs.deployments }}
+      refs: ${{ steps.plan.outputs.refs }}
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -104,9 +105,6 @@ jobs:
           VERSIONS: ${{ inputs.versions }}
           REF: ${{ inputs.ref }}
           CHANGED: ${{ inputs.train }}
-          FORCE: ${{ inputs.force }}
-          VERCEL_ORG_ID: team_Ct3QPGNmHHaqBqa5BBIAv2x9
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         # A push builds its branch as it is when the deploy runs, so the last deploy of a
         # burst of pushes builds the newest commit.
         run: |
@@ -117,8 +115,9 @@ jobs:
               export CHANGED="${BRANCH#release/}"
             fi
           fi
-          deployments=$(pnpm --silent plan-deploy)
-          echo "deployments=$deployments" >> "$GITHUB_OUTPUT"
+          planned=$(pnpm --silent plan-deploy)
+          echo "deployments=$(jq -c .deployments <<< "$planned")" >> "$GITHUB_OUTPUT"
+          echo "refs=$(jq -c .refs <<< "$planned")" >> "$GITHUB_OUTPUT"
 
   deploy:
     name: Deploy ${{ matrix.version }}
@@ -156,14 +155,16 @@ jobs:
           grep -q DOCS_VERSION site/docs/turbo.json ||
             { echo "::error::$REF predates versioned docs"; exit 1; }
 
-      # An older ref holds no vercel-build action, so it comes from this run's commit.
-      # A second checkout with a path makes Knip read later steps' working-directory
-      # under that path.
+      # An older ref holds no vercel-build action or live page check, so they come from
+      # this run's commit. A second checkout with a path makes Knip read later steps'
+      # working-directory under that path.
       - name: Check out the CI actions
         run: |
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
           mkdir .ci
-          git archive FETCH_HEAD .github/actions/vercel-build | tar -x -C .ci
+          git archive FETCH_HEAD .github/actions/vercel-build site/docs/package.json \
+            site/docs/src/util/deploy/check.ts site/docs/src/util/deploy/checkMain.ts |
+            tar -x -C .ci
 
       # vercel build runs the project's install command.
       - name: Set up pnpm and Node.js
@@ -171,6 +172,18 @@ jobs:
         timeout-minutes: 10
         with:
           install: "false"
+
+      # A deploy that lacks a commit the host serves would remove live pages. The job
+      # holds the host's queue, so no other deploy changes the host before this one.
+      - name: Check the pages the host serves
+        if: ${{ !inputs.force }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REFS: ${{ needs.plan.outputs.refs }}
+          VERCEL_ORG_ID: team_Ct3QPGNmHHaqBqa5BBIAv2x9
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          COMMIT=$(git rev-parse HEAD) node .ci/site/docs/src/util/deploy/checkMain.ts
 
       - name: Build
         uses: ./.ci/.github/actions/vercel-build
@@ -194,7 +207,7 @@ jobs:
           set -o pipefail
           log=$(mktemp)
           deployment=$(mktemp)
-          # The plan reads these to refuse a ref that lacks the commit a host serves.
+          # The live page check reads these from the deployment that a host serves.
           commit=$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)
           for attempt in 1 2 3; do
             if npx --yes vercel@63.1.2 deploy --cwd "$GITHUB_WORKSPACE" \

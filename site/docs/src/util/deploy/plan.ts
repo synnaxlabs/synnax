@@ -38,16 +38,6 @@ export interface Options {
    * has a site and is not frozen.
    */
   changed?: string;
-  /** Deploys a ref even when it lacks the commit that its host serves now. */
-  force?: boolean;
-}
-
-/** The deployment that a host serves now. */
-export interface Live {
-  /** The docs version it describes, such as `0.62` or `next`. */
-  version: string;
-  /** The commit it builds. */
-  commit: string;
 }
 
 export interface Lookups {
@@ -57,31 +47,34 @@ export interface Lookups {
   newest: (train: string) => Promise<string>;
   /** Returns whether a ref exists and holds every commit of another ref. */
   holds: (ref: string, base: string) => Promise<boolean>;
+}
+
+export interface Plan {
+  /** The deployments to run. */
+  deployments: Deployment[];
   /**
-   * Returns the deployment that a host serves now, or null if the host serves none or
-   * its deployment records no version or commit.
+   * The ref that builds each train with a site that is not frozen. When a new train
+   * takes the root, the train it replaces moves to its own host, built from this ref.
    */
-  live: (host: string) => Promise<Live | null>;
+  refs: Record<string, string>;
 }
 
 /**
  * Plans the deployments of docs versions. `next` builds from `main`. A train builds
- * from its newest stable Core tag, or from its release branch if the branch holds that
- * tag. A patch released from `main` leaves the branch behind its newest tag. A frozen
- * train builds only from a given ref, and `latest`, `previous`, and a release skip it.
- * A ref that lacks the commit its host serves for the same version would remove live
- * pages, so the plan refuses it unless `force` is set.
+ * from its release branch if the branch holds the train's newest stable Core tag, else
+ * from that tag, such as before the branch is cut. A frozen train builds only from a
+ * given ref, and `latest`, `previous`, and a release skip it.
  * @param requested - Trains such as `0.62`, `next`, `latest`, or `previous`. `previous`
  * adds nothing while only one train exists.
  * @throws {Error} if no train has a site, if a version is neither `next` nor a train
- * with a site, if a frozen train comes without `ref`, if `ref` comes with more than one
- * version, or if a ref lacks the commit that its host serves for the same version.
+ * with a site, if a frozen train comes without `ref`, or if `ref` comes with more than
+ * one version.
  */
 export const plan = async (
   requested: string[],
-  { ref, changed, force = false }: Options,
-  { trains: listTrains, newest, holds, live }: Lookups,
-): Promise<Deployment[]> => {
+  { ref, changed }: Options,
+  { trains: listTrains, newest, holds }: Lookups,
+): Promise<Plan> => {
   const trains = await listTrains();
   if (trains.length === 0) throw new Error("No train has a docs site");
   const expand = (name: string): string[] => {
@@ -101,35 +94,21 @@ export const plan = async (
     names.push(changed);
   if (ref != null && names.length !== 1)
     throw new Error(`A ref builds exactly one version, not ${names.length}`);
-  const refOf = async (name: string): Promise<string> => {
-    if (name === NEXT) return "main";
-    const tag = `core/v${await newest(name)}`;
-    const branch = `release/${name}`;
-    return (await holds(branch, tag)) ? branch : tag;
+  const refOf = async (train: string): Promise<[string, string]> => {
+    const tag = `core/v${await newest(train)}`;
+    const branch = `release/${train}`;
+    return [train, (await holds(branch, tag)) ? branch : tag];
   };
-  const deployments = await Promise.all(
-    names.map(async (name) => {
-      const { url } = resolve(name, trains, null);
-      return {
-        version: name,
-        ref: ref ?? (await refOf(name)),
-        host: new URL(url).host,
-      };
-    }),
+  const refs = Object.fromEntries(
+    await Promise.all(trains.filter((train) => !FROZEN.has(train)).map(refOf)),
   );
-  if (force) return deployments;
-  const lacking = await Promise.all(
-    deployments.map(async ({ version, ref: built, host }) => {
-      const served = await live(host);
-      if (served == null || served.version !== version) return null;
-      if (await holds(built, served.commit)) return null;
-      return `${version} at ${built} lacks ${served.commit}, which ${host} serves now`;
-    }),
-  );
-  const reasons = lacking.filter((reason) => reason != null);
-  if (reasons.length > 0)
-    throw new Error(
-      `${reasons.join("; ")}. Deploy a ref that holds it, or set force to replace it.`,
-    );
-  return deployments;
+  const deployments = names.map((name) => {
+    const { url } = resolve(name, trains, null);
+    return {
+      version: name,
+      ref: ref ?? (name === NEXT ? "main" : refs[name]),
+      host: new URL(url).host,
+    };
+  });
+  return { deployments, refs };
 };
