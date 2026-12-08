@@ -878,8 +878,12 @@ class TaskCase[TaskT: Task](TestCase):
             except sy.NotFoundError:
                 self.log(f"Task '{self.task_name}' already deleted")
             with self._try_to("delete task channels"):
+                self.release_channels()
                 delete_channels(self.client, self._channel_keys(self.tsk))
         super().teardown()
+
+    def release_channels(self) -> None:
+        """Remove what keeps the task channels from deletion once the task is gone."""
 
     @abstractmethod
     def _channel_keys(self, task: TaskT) -> list[int]:

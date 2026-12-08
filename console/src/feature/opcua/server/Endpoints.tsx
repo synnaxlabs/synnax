@@ -9,6 +9,7 @@
 
 import {
   DisconnectedError,
+  opcua,
   type rack,
   status,
   type Synnax as Client,
@@ -25,24 +26,28 @@ import { Synnax } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
-import { commandTimeout } from "@/feature/opcua/device/commandTimeout";
 import {
   type Endpoint,
   endpointsResponseZ,
   GET_ENDPOINTS_COMMAND_TYPE,
 } from "@/feature/opcua/device/scan";
 import { sendScanCommand } from "@/feature/opcua/device/scanCommand";
-import { SECURITY_MODE_NAMES } from "@/feature/opcua/device/SelectSecurityMode";
 import { SECURITY_POLICY_NAMES } from "@/feature/opcua/device/SelectSecurityPolicy";
-import {
-  type ConnectionConfig,
-  type Device,
-  NO_SECURITY_POLICY,
-  type SecurityMode,
-  type SecurityPolicy,
-} from "@/feature/opcua/device/types";
+import { commandTimeout } from "@/feature/opcua/server/command";
+import type { FormValues } from "@/feature/opcua/server/form";
 
-const path = deep.path<Device>();
+const path = deep.path<FormValues>();
+
+type Mode = opcua.server.Security["mode"];
+
+/** The mode of each security mode that a server names, with its name. */
+const MODES: Record<string, { mode: Mode; name: string }> = {
+  None: { mode: "none", name: "None" },
+  Sign: { mode: "sign", name: "Sign" },
+  SignAndEncrypt: { mode: "sign_and_encrypt", name: "Sign and encrypt" },
+};
+
+const NO_POLICY = "None";
 
 const LOGIN_NAMES: Record<string, string> = {
   anonymous: "Anonymous",
@@ -50,12 +55,6 @@ const LOGIN_NAMES: Record<string, string> = {
   certificate: "Certificate",
   issued_token: "Issued token",
 };
-
-const isMode = (mode: string): mode is SecurityMode =>
-  Object.hasOwn(SECURITY_MODE_NAMES, mode);
-
-const isPolicy = (policy: string): policy is SecurityPolicy =>
-  policy === NO_SECURITY_POLICY || Object.hasOwn(SECURITY_POLICY_NAMES, policy);
 
 /** One security mode and policy that the server offers. */
 interface Option {
@@ -99,11 +98,37 @@ const toOptions = (endpoints: Endpoint[]): Option[] => {
   return [...options.values()].sort((a, b) => b.level - a.level);
 };
 
-const optionName = ({ mode, policy }: Option): string => {
-  const modeName = isMode(mode) ? SECURITY_MODE_NAMES[mode] : mode;
-  if (!isPolicy(policy)) return `${modeName}, ${policy} (not supported)`;
-  if (policy === NO_SECURITY_POLICY) return modeName;
-  return `${modeName}, ${SECURITY_POLICY_NAMES[policy]}`;
+/**
+ * @returns the security of the option, with the secured settings of prev, or null when
+ * the form cannot hold the option.
+ */
+const toSecurity = (
+  prev: opcua.server.Security,
+  { mode, policy }: Option,
+): opcua.server.Security | null => {
+  const next = MODES[mode]?.mode;
+  if (next == null) return null;
+  if (next === "none") return policy === NO_POLICY ? { mode: next } : null;
+  const parsed = opcua.server.securityPolicyZ.safeParse(policy);
+  if (!parsed.success) return null;
+  if (prev.mode === "none")
+    return { mode: next, policy: parsed.data, serverTrust: { type: "first_use" } };
+  const { clientCertificate, serverTrust } = prev;
+  return { mode: next, policy: parsed.data, clientCertificate, serverTrust };
+};
+
+/** @returns the key of the option that security selects. */
+const securityKey = (security: opcua.server.Security): string => {
+  const mode = Object.entries(MODES).find(([, m]) => m.mode === security.mode)?.[0];
+  const policy = security.mode === "none" ? NO_POLICY : security.policy;
+  return optionKey(mode ?? security.mode, policy);
+};
+
+const optionName = (option: Option, supported: boolean): string => {
+  const modeName = MODES[option.mode]?.name ?? option.mode;
+  if (!supported) return `${modeName}, ${option.policy} (not supported)`;
+  if (option.policy === NO_POLICY) return modeName;
+  return `${modeName}, ${SECURITY_POLICY_NAMES[opcua.server.securityPolicyZ.parse(option.policy)]}`;
 };
 
 type Result =
@@ -114,13 +139,13 @@ type Result =
 const findEndpoints = async (
   client: Client | null,
   rack: rack.Key,
-  connection: ConnectionConfig,
+  connection: opcua.server.Connection,
 ): Promise<Result> => {
   if (client == null) throw new DisconnectedError();
   const res = await sendScanCommand(client, rack, {
     type: GET_ENDPOINTS_COMMAND_TYPE,
     timeout: commandTimeout(connection),
-    args: { connection },
+    args: { serverConnection: connection },
   });
   if (res.variant === "error") return { variant: "error", status: res };
   const { endpoints } = endpointsResponseZ.parse(res.details?.data);
@@ -130,24 +155,24 @@ const findEndpoints = async (
 type State = { rack: rack.Key; endpoint: string } & (Result | { variant: "loading" });
 
 export interface EndpointsProps {
-  rack: rack.Key;
-  onSelect: (mode: SecurityMode, policy: SecurityPolicy) => void;
+  /** Sets the security of the endpoint that the user selects. */
+  onSelect: (security: opcua.server.Security) => void;
 }
 
 /**
- * Asks the server for its endpoints through the Driver on the rack, and sets the
- * security mode and policy to the endpoint the user selects.
+ * Asks the server for its endpoints through the Driver on the rack of the form, and
+ * sets the security mode and policy to the endpoint the user selects.
  */
-export const Endpoints = ({ rack, onSelect }: EndpointsProps): ReactElement => {
+export const Endpoints = ({ onSelect }: EndpointsProps): ReactElement => {
   const client = Synnax.use();
   const [state, setState] = useState<State | null>(null);
   const { get } = Form.useContext();
-  const endpoint = Form.useFieldValue(path.properties.connection.endpoint);
-  const securityMode = Form.useFieldValue(path.properties.connection.securityMode);
-  const securityPolicy = Form.useFieldValue(path.properties.connection.securityPolicy);
+  const rack = Form.useFieldValue(path.rack);
+  const endpoint = Form.useFieldValue(path.connection.endpoint);
+  const security = Form.useFieldValue(path.connection.security);
   const handleFind = async () => {
     setState({ rack, endpoint, variant: "loading" });
-    const connection = get(path.properties.connection).value;
+    const connection = get(path.connection).value;
     let next: State;
     try {
       next = { rack, endpoint, ...(await findEndpoints(client, rack, connection)) };
@@ -165,8 +190,9 @@ export const Endpoints = ({ rack, onSelect }: EndpointsProps): ReactElement => {
   const options = current?.variant === "success" ? current.options : null;
   const handleChange = (key: string | null) => {
     const option = options?.find((o) => o.key === key);
-    if (option == null || !isMode(option.mode) || !isPolicy(option.policy)) return;
-    onSelect(option.mode, option.policy);
+    if (option == null) return;
+    const next = toSecurity(security, option);
+    if (next != null) onSelect(next);
   };
   return (
     <Flex.Box y gap="small">
@@ -176,18 +202,19 @@ export const Endpoints = ({ rack, onSelect }: EndpointsProps): ReactElement => {
             resourceName="endpoint"
             variant="floating"
             allowNone
-            value={optionKey(securityMode, securityPolicy)}
+            value={securityKey(security)}
             onChange={handleChange}
           >
             {options.map((option) => {
-              const name = optionName(option);
+              const supported = toSecurity(security, option) != null;
+              const name = optionName(option, supported);
               return (
                 <Select.Item
                   key={option.key}
                   itemKey={option.key}
                   textValue={name}
                   justify="between"
-                  disabled={!isMode(option.mode) || !isPolicy(option.policy)}
+                  disabled={!supported}
                 >
                   <Text.Text>{name}</Text.Text>
                   <Text.Text level="small" color={9}>

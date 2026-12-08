@@ -13,6 +13,7 @@ package opcua
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -22,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/versions/legacy"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -106,6 +108,10 @@ type Service struct {
 	closer xio.MultiCloser
 }
 
+// danglingServers clears each config reference to a server that did not move into the
+// typed server table, such as a quarantined device.
+const danglingServers = "v63_opcua_config_dangling_servers"
+
 // OpenService opens the OPC UA service with the provided configuration.
 // If error is nil, the service is ready for use and must be closed by calling Close
 // to prevent resource leaks.
@@ -138,14 +144,17 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			References:      readConfigReferences(),
 			Instrumentation: cfg.Instrumentation,
 			Type:            "opc_read",
-			Migrations:      readMigrations,
-			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.ReadConfigLadder,
-			Legacy:          &legacy.Read,
-			SetEntryKey:     (*ReadConfig).SetKey,
-			PatchEntry:      (*ReadConfig).Patch,
-			HashEntry:       (*ReadConfig).HashContent,
-			ValidateEntry:   validateReadConfig,
+			Migrations: slices.Concat(readMigrations, []gorp.Migration{
+				v3.ReadMigration,
+				gorp.DanglingMigration(danglingServers),
+			}),
+			LegacyVersion: legacy.LastVersion,
+			Ladder:        versions.ReadConfigLadder,
+			Legacy:        &legacy.Read,
+			SetEntryKey:   (*ReadConfig).SetKey,
+			PatchEntry:    (*ReadConfig).Patch,
+			HashEntry:     (*ReadConfig).HashContent,
+			ValidateEntry: validateReadConfig,
 		},
 	); !ok(err, s.Read) {
 		return nil, err
@@ -156,11 +165,15 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			References:      writeConfigReferences(),
 			Instrumentation: cfg.Instrumentation,
 			Type:            "opc_write",
-			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.WriteConfigLadder,
-			SetEntryKey:     (*WriteConfig).SetKey,
-			PatchEntry:      (*WriteConfig).Patch,
-			HashEntry:       (*WriteConfig).HashContent,
+			Migrations: []gorp.Migration{
+				v3.WriteMigration,
+				gorp.DanglingMigration(danglingServers),
+			},
+			LegacyVersion: legacy.LastVersion,
+			Ladder:        versions.WriteConfigLadder,
+			SetEntryKey:   (*WriteConfig).SetKey,
+			PatchEntry:    (*WriteConfig).Patch,
+			HashEntry:     (*WriteConfig).HashContent,
 		},
 	); !ok(err, s.Write) {
 		return nil, err

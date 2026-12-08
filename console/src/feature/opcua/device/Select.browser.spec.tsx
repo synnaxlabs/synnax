@@ -8,14 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
 import { createOPCDevice } from "@/feature/opcua/testutil";
 import { renderWithDeviceForm } from "@/platform/device/testutil";
-import { Modals } from "@/platform/modals";
-import { findDialogTrigger, pickOption } from "@/testutil";
+import { findDialogTrigger } from "@/testutil";
 
 const client = createTestClient();
 
@@ -29,20 +28,5 @@ describe("OPCUA.Device.Select", () => {
     expect(screen.getByText("OPC UA server")).toBeTruthy();
     const trigger = await findDialogTrigger();
     await waitFor(() => expect(trigger.textContent).toContain(dev.name));
-  });
-
-  it("should open the connect modal when an unconfigured server is selected", async () => {
-    const dev = await createOPCDevice(client, { configured: false });
-    await renderWithDeviceForm(
-      <>
-        <OPCUA.Device.Select />
-        <Modals.Stack />
-      </>,
-      { deviceKey: "", client },
-    );
-    fireEvent.click(await findDialogTrigger());
-    await pickOption(dev.name, "Search devices...");
-    await screen.findByText("OPC UA server");
-    await waitFor(() => expect(screen.getByDisplayValue(dev.name)).toBeTruthy());
   });
 });

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -26,7 +27,7 @@ describe("OPC UA Write Task Types", () => {
           nodeName: "test",
         },
       ],
-      device: "1",
+      device: uuid.create(),
     };
     const result = OPCUA.Task.WRITE_SCHEMAS.config.safeParse(config);
     expect(result.success).toBe(true);
@@ -36,7 +37,7 @@ describe("OPC UA Write Task Types", () => {
 
 describe("OPC UA Read Task Config Validation", () => {
   const createConfig = (channels: Partial<OPCUA.Task.ReadChannel>[]) => ({
-    device: "dev",
+    device: uuid.create(),
     sampling: { type: "unary" },
     sampleRate: 50,
     streamRate: 25,
@@ -160,6 +161,16 @@ describe("OPC UA Read Task Config Validation", () => {
     ]);
   });
 
+  it("should require a server before deploy", () => {
+    const result = OPCUA.Task.deployReadConfigZ.safeParse({
+      ...createConfig([{}]),
+      device: undefined,
+    });
+    expect(result.error?.issues).toContainEqual(
+      expect.objectContaining({ path: ["device"], message: "Device is required" }),
+    );
+  });
+
   it("should reject a stream rate outside of (0, 10000]", () => {
     const result = OPCUA.Task.deployReadConfigZ.safeParse({
       ...createConfig([{}]),
@@ -199,7 +210,7 @@ describe("OPC UA Write Task Config Validation", () => {
       name: "",
     });
     const result = OPCUA.Task.deployWriteConfigZ.safeParse({
-      device: "dev",
+      device: uuid.create(),
       channels: [channel(0, 55), channel(1, 55)],
     });
     expect(result.success).toBe(false);

@@ -27,6 +27,7 @@ The base class provides the run() method that tests:
 """
 
 from abc import ABC
+from uuid import UUID
 
 import synnax as sy
 from tests.driver.modbus_read import ModbusReadMixed
@@ -61,6 +62,18 @@ class DisconnectTask[ReadTaskT: ReadTask](SimulatorCase, ReadTaskCase[ReadTaskT]
     - self.simulator_process: Running simulator process
     """
 
+    def device_key(self) -> str:
+        """Return the key of the device that the task uses."""
+        return self.client.devices.retrieve(name=self.device_name).key
+
+    def delete_device(self, key: str) -> None:
+        """Delete the device that the task uses."""
+        self.client.devices.delete([key])
+
+    def assert_device_kept(self, key: str) -> None:
+        """Assert that the device that the task uses still exists."""
+        self.assert_device_exists(device_key=key)
+
     def run(self) -> None:
         """Execute the disconnect/reconnect test sequence."""
         if self.tsk is None:
@@ -68,17 +81,17 @@ class DisconnectTask[ReadTaskT: ReadTask](SimulatorCase, ReadTaskCase[ReadTaskT]
 
         client = self.client
         tsk = self.tsk
-        device = client.devices.retrieve(name=self.device_name)
+        device_key = self.device_key()
 
         self.log("Test 1 - Delete Device Used by Task")
         try:
-            client.devices.delete([device.key])
+            self.delete_device(device_key)
         except sy.ValidationError as e:
             assert "because task" in str(e), f"Refusal should name the task, got {e}"
             self.log(f"  Correctly refused: {e}")
         else:
             self.fail("Core deleted a device that a task uses")
-        self.assert_device_exists(device_key=device.key)
+        self.assert_device_kept(device_key)
 
         self.log("Test 2 - Run Task After Refused Delete")
         client.tasks.configure(tsk)
@@ -101,6 +114,18 @@ class DisconnectOpcua(DisconnectTask[sy.opcua.ReadTask], OPCUAReadMixed):
     """
     OPC UA disconnect/reconnect test.
     """
+
+    def device_key(self) -> str:
+        return str(self.client.opcua.servers.retrieve(name=self.device_name).key)
+
+    def delete_device(self, key: str) -> None:
+        self.client.opcua.servers.delete([UUID(key)])
+
+    def assert_device_kept(self, key: str) -> None:
+        try:
+            self.client.opcua.servers.retrieve(key=UUID(key))
+        except sy.NotFoundError as e:
+            raise AssertionError(f"Server {key} does not exist") from e
 
 
 class DisconnectModbus(DisconnectTask[sy.modbus.ReadTask], ModbusReadMixed):

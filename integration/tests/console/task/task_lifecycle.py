@@ -100,6 +100,8 @@ class TaskLifecycle(SimulatorCase, ConsoleCase):
                     self.client.tasks.delete([t.key for t in tasks])
             except (sy.NotFoundError, TypeError):
                 pass
+        with self._try_to("delete test OPC UA servers"):
+            self.delete_test_servers()
         with self._try_to("delete example channels"):
             for names in EXAMPLE_CHANNELS:
                 try:

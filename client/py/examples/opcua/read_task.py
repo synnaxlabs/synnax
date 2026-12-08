@@ -52,7 +52,7 @@ else:
 client = sy.Synnax()
 
 # Retrieve the OPC UA server from Synnax
-dev = client.devices.retrieve(name=DEVICE_NAME)
+server = client.opcua.servers.retrieve(name=DEVICE_NAME)
 
 # Create an index channel that will be used to store the timestamps for the data.
 opcua_time = client.channels.create(
@@ -81,7 +81,7 @@ my_float_1 = client.channels.create(
 # Create the OPC UA Read Task
 tsk = sy.opcua.ReadTask(
     name="OPC UA Py - Read Task",
-    device=dev.key,
+    device=server.key,
     sample_rate=sy.Rate.HZ * 10,  # Sample at 10 Hz
     stream_rate=sy.Rate.HZ * 10,  # Stream at 10 Hz
     channels=[
