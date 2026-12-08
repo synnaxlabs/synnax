@@ -19,6 +19,7 @@
 
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/device/types.gen.h"
+#include "client/cpp/icd/types.gen.h"
 #include "client/cpp/status/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
@@ -29,6 +30,7 @@
 
 #include "driver/bus/device.h"
 #include "driver/bus/holders.h"
+#include "driver/bus/sender.h"
 #include "driver/bus/tasks.h"
 #include "driver/common/common.h"
 #include "driver/common/status.h"
@@ -129,6 +131,26 @@ struct FactoryConfig {
     /// A write task sends, and a read task sends when an entry polls.
     std::function<x::errors::Error(const Device<Properties> &dev)> check_send =
         [](const Device<Properties> &) { return x::errors::NIL; };
+    /// @brief header gives the header of each message that a write task sends to dev,
+    /// for a transport with a message header of its own. Empty for a transport with
+    /// none.
+    std::function<std::pair<Encode, x::errors::Error>(
+        const Device<Properties> &dev,
+        const synnax::icd::ICD &ic,
+        const synnax::icd::Message &msg
+    )>
+        header;
+    /// @brief read configures a read task on dev from its enabled entries, in place of
+    /// configure_entries, for a transport whose reads do not split a stream. Empty
+    /// uses configure_entries.
+    std::function<std::pair<common::ConfigureResult, x::errors::Error>(
+        const std::shared_ptr<task::Context> &ctx,
+        const synnax::task::Task &task,
+        const synnax::task::PersistConfig &cfg,
+        const std::vector<synnax::bus::ReadEntry> &entries,
+        const Device<Properties> &dev
+    )>
+        read;
 };
 
 /// @brief Factory configures the read tasks whose config is a ReadConfig and the write
@@ -170,6 +192,7 @@ class Factory final : public task::Factory {
             }))
             if (const auto check_err = this->cfg.check_send(dev))
                 return {common::ConfigureResult{}, check_err};
+        if (this->cfg.read) return this->cfg.read(ctx, task, cfg, entries, dev);
         return configure_entries(
             ctx,
             task,
@@ -200,13 +223,20 @@ class Factory final : public task::Factory {
         if (err) return {common::ConfigureResult{}, err};
         if (const auto check_err = this->cfg.check_send(dev))
             return {common::ConfigureResult{}, check_err};
+        Header header;
+        if (this->cfg.header)
+            header = [h = this->cfg.header, dev](
+                         const synnax::icd::ICD &ic,
+                         const synnax::icd::Message &msg
+                     ) { return h(dev, ic, msg); };
         return configure_targets(
             ctx,
             task,
             cfg,
             targets,
             this->acquire(ctx, dev),
-            this->cfg.datagram
+            this->cfg.datagram,
+            header
         );
     }
 

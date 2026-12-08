@@ -18,7 +18,7 @@ import {
 } from "@synnaxlabs/client";
 import { uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { expect } from "vitest";
 
@@ -83,9 +83,30 @@ export const createPlot = async (
   });
 };
 
+/** The spinner that the delete dialog shows while its first plan is slow. */
+const LISTING = "Listing the records that this delete touches";
+
 /**
- * Opens the delete dialog of channels from the channel tree menu, as client. extra
- * renders beside the menu, such as a feed of the statuses that the dialog adds.
+ * Waits until the delete dialog shows its first plan and, when it lists a pick, gives
+ * the focus to the first pick. That focus closes a selector opened before it.
+ */
+const waitForShown = async (): Promise<void> =>
+  await waitFor(() => {
+    const frame = document.querySelector<HTMLElement>(`.${CSS.B("impact")}`);
+    assertDefined(frame);
+    expect(frame).not.toHaveClass(CSS.BM("impact", "unpainted"));
+    // A slow first plan shows the dialog with this spinner and no pick yet.
+    expect(within(frame).queryByText(LISTING)).toBeNull();
+    const first = frame.querySelector(
+      `.${CSS.BE("impact", "pick")} :is(input, button)`,
+    );
+    if (first != null) expect(first).toHaveFocus();
+  });
+
+/**
+ * Opens the delete dialog of channels from the channel tree menu, as client, and waits
+ * until it shows. extra renders beside the menu, such as a feed of the statuses that
+ * the dialog adds.
  */
 export const openDelete = async (
   client: Synnax,
@@ -102,6 +123,7 @@ export const openDelete = async (
     extra,
   });
   fireEvent.click(await screen.findByText("Delete"));
+  await waitForShown();
 };
 
 /** Returns the drawn box of a check, inside the larger area that takes its click. */
@@ -121,11 +143,20 @@ export const entryEndOf = (el: Element): number => {
   );
 };
 
-/** Finds the selector of the pick for the record named name in the delete dialog. */
-export const findChoiceOf = async (name: string): Promise<HTMLElement> =>
-  await screen.findByRole("button", {
+/**
+ * Finds the selector of the pick for the record named name in the delete dialog, once
+ * the dialog shows. The dialog focuses its first pick control when it shows, which
+ * closes a selector opened before.
+ */
+export const findChoiceOf = async (name: string): Promise<HTMLElement> => {
+  const choice = await screen.findByRole("button", {
     name: (accessible) => accessible.startsWith(`${name} `),
   });
+  await waitFor(() =>
+    expect(document.querySelector(`.${CSS.BM("impact", "unpainted")}`)).toBeNull(),
+  );
+  return choice;
+};
 
 /** Picks option, by its name, in the selector of the record named name. */
 export const pickChoice = async (name: string, option: string): Promise<void> => {

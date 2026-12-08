@@ -997,8 +997,6 @@ var _ = Describe("Writer", func() {
 				"Should hand off a clock on the pointer log while both writers write "+
 					"and commit",
 				func(ctx SpecContext) {
-					// On the old layout, as on main, racing moves can leave the index
-					// one sample ahead of the data.
 					openNode(ctx, true, alamos.Instrumentation{}, nil)
 					low, high := open(ctx, "low", 1), open(ctx, "high", 2)
 					var (

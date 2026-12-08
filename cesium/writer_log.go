@@ -205,7 +205,8 @@ func (db *DB) readLogChannels(
 }
 
 // openState opens the state writer of w on stateCfg, with the start and bound of cfg,
-// and takes over the open segments of its keys that the state hands over.
+// once the orphan pass is done. It then takes over the open segments of its keys that
+// the state hands over. It returns ctx.Err() when ctx ends before the pass.
 func (w *logWriter) openState(
 	ctx context.Context,
 	db *DB,
@@ -218,6 +219,11 @@ func (w *logWriter) openState(
 	}
 	stateCfg.Bounded = cfg.Bounded
 	stateCfg.Holder = cfg.Holder
+	select {
+	case <-w.e.ready:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	st, err := db.engine.state.OpenWriter(ctx, stateCfg)
 	if err != nil {
 		return err
@@ -235,16 +241,10 @@ func (w *logWriter) openState(
 }
 
 // takeOver appends to each open segment of the keys of w that the state hands over. It
-// seals a segment that is at a bound at start, and one whose tail fails its check,
-// which it reports. The key then starts a new segment. It seals and reports nothing
-// until every segment opened, so a failed open leaves no Seal that the log lacks.
+// seals a segment that is at a bound at start, and one that it cannot resume, which it
+// reports: a file that it cannot open, or a tail that fails its check or its read. The
+// key then starts a new segment.
 func (w *logWriter) takeOver(start telem.TimeStamp) error {
-	type sealing struct {
-		key     ChannelKey
-		seg     uint64
-		tailErr error
-	}
-	var seals []sealing
 	for _, lk := range w.keys {
 		seg, held, err := w.st.Held(lk.ch.Key)
 		if err != nil {
@@ -253,30 +253,28 @@ func (w *logWriter) takeOver(start telem.TimeStamp) error {
 		if !held {
 			continue
 		}
-		var tailErr error
+		var (
+			failed    string
+			resumeErr error
+		)
 		if !w.e.bounds.Reached(seg, start) {
-			if tailErr, err = w.resume(lk, seg); err != nil {
-				return err
-			}
-			if tailErr == nil {
+			if failed, resumeErr = w.resume(lk, seg); resumeErr == nil {
 				continue
 			}
 		}
-		seals = append(seals, sealing{key: lk.ch.Key, seg: seg.ID, tailErr: tailErr})
-	}
-	for _, s := range seals {
-		seal, err := w.st.Seal(s.key)
+		seal, err := w.st.Seal(lk.ch.Key)
 		if err != nil {
 			return err
 		}
 		w.entry.Add(&seal)
 		w.pendingSeals = append(w.pendingSeals, seal)
-		if s.tailErr != nil {
+		if resumeErr != nil {
 			w.e.errorHandler(errors.Wrapf(
-				s.tailErr,
-				"sealed segment %d of channel %d, whose tail fails its check",
-				s.seg,
-				s.key,
+				resumeErr,
+				"sealed segment %d of channel %d, whose %s",
+				seg.ID,
+				lk.ch.Key,
+				failed,
 			))
 		}
 	}
@@ -284,39 +282,47 @@ func (w *logWriter) takeOver(start telem.TimeStamp) error {
 }
 
 // resume continues seg, the held segment of lk, where its last commit ends, or from the
-// start when it has no commit. It returns as tailErr the error of the check or the read
-// of the tail of seg, and then closes the file. It returns as err the error of the open
-// or the close of the file.
-func (w *logWriter) resume(lk *logKey, seg state.Segment) (tailErr, err error) {
+// start when it has no commit. It returns an error, and holds no file, when it cannot
+// open the file of seg, or when the tail of seg fails its check or its read. It then
+// also returns what failed.
+func (w *logWriter) resume(lk *logKey, seg state.Segment) (failed string, err error) {
 	h, err := w.e.budget.OpenHeld(w.e.fs, segmentName(lk.ch.Key, seg.ID))
 	if err != nil {
-		return nil, err
+		return "file cannot be opened", err
 	}
 	cfg := w.segmentConfig(lk, seg.ID)
 	length := int64(seg.Length)
-	if length == 0 {
-		lk.h, lk.w, lk.id, lk.committed = h, segment.NewWriter(h, cfg), seg.ID, 0
-		return nil, nil
-	}
-	c := segment.Committed{
-		Config:  cfg,
-		Key:     lk.ch.Key,
-		Length:  length,
-		TailCRC: seg.TailCRC,
-	}
-	_, damaged, _, tailErr := c.Damage(h)
-	if tailErr == nil && damaged {
-		tailErr = place.ErrCorrupt
-	}
 	var sw *segment.Writer
-	if tailErr == nil {
-		sw, tailErr = segment.Resume(h, c)
+	if length == 0 {
+		failed = "writer cannot start"
+		sw, err = segment.NewWriter(h, cfg)
+	} else {
+		failed = "tail fails its check"
+		sw, err = resumeTail(h, segment.Committed{
+			Config:  cfg,
+			Key:     lk.ch.Key,
+			Length:  length,
+			TailCRC: seg.TailCRC,
+		})
 	}
-	if tailErr != nil {
-		return tailErr, h.Close()
+	if err != nil {
+		return failed, errors.Join(err, h.Close())
 	}
 	lk.h, lk.w, lk.id, lk.committed = h, sw, seg.ID, length
-	return nil, nil
+	return "", nil
+}
+
+// resumeTail checks the tail of c in h, and returns the writer of c at its committed
+// length.
+func resumeTail(h *segment.Handle, c segment.Committed) (*segment.Writer, error) {
+	_, damaged, _, err := c.Damage(h)
+	if err == nil && damaged {
+		err = place.ErrCorrupt
+	}
+	if err != nil {
+		return nil, err
+	}
+	return segment.Resume(h, c)
 }
 
 func (w *logWriter) segmentConfig(lk *logKey, id uint64) segment.Config {
@@ -379,7 +385,7 @@ func (w *logWriter) write(
 		w.track(lk, alignment, uint32(n), first, last)
 		s := fr.RawSeriesAt(i)
 		if !w.unstored {
-			if err = w.append(ctx, lk, s.Data); err != nil {
+			if err = w.append(lk, s.Data); err != nil {
 				w.putBack()
 				return fr, false, err
 			}
@@ -546,17 +552,21 @@ func (w *logWriter) checkOrder(
 }
 
 // append appends p to the open segment of lk, which it creates first when lk has none.
-func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
+func (w *logWriter) append(lk *logKey, p []byte) error {
 	if lk.w == nil {
-		select {
-		case <-w.e.ready:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
 		id, err := w.st.NewSegment(lk.ch.Key)
 		if err != nil {
 			return err
 		}
+		h, err := w.e.budget.CreateHeld(w.e.fs, segmentName(lk.ch.Key, id))
+		if err != nil {
+			return err
+		}
+		sw, err := segment.NewWriter(h, w.segmentConfig(lk, id))
+		if err != nil {
+			return errors.Join(err, h.Close())
+		}
+		// The log holds no Create of a segment whose file the writer cannot use.
 		w.entry.Add(&log.Create{
 			Segment:  id,
 			Key:      lk.ch.Key,
@@ -564,12 +574,7 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 			Version:  segmentVersion,
 			DataType: uint8(lk.code),
 		})
-		h, err := w.e.budget.CreateHeld(w.e.fs, segmentName(lk.ch.Key, id))
-		if err != nil {
-			return err
-		}
-		lk.h, lk.w = h, segment.NewWriter(h, w.segmentConfig(lk, id))
-		lk.id, lk.committed = id, 0
+		lk.h, lk.w, lk.id, lk.committed = h, sw, id, 0
 	}
 	if err := lk.w.Write(p); err != nil {
 		return err

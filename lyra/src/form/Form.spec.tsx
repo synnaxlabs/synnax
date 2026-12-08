@@ -824,7 +824,7 @@ describe("Form", () => {
       const c = render(<Form.Field path={loose.absent} visible={false} />, { wrapper });
       expect(c.container.innerHTML).toBe("");
     });
-    it("should render help text if validation on the field fails", () => {
+    it("should render help text if validation on the field fails", async () => {
       const c = render(
         <Form.Field path={path.age}>{(p) => <Input.Numeric {...p} />}</Form.Field>,
         { wrapper },
@@ -832,8 +832,7 @@ describe("Form", () => {
       const input = c.getByDisplayValue("42");
       fireEvent.change(input, { target: { value: 1 } });
       fireEvent.blur(input);
-      // we're executing an async parse so we need to wait for the error to show up
-      expect(c.findByText("You must be at least 5 years old.")).toBeTruthy();
+      expect(await c.findByText("You must be at least 5 years old.")).toBeTruthy();
     });
     describe("required mark", () => {
       it("should mark the default text input when the schema refuses it empty", () => {
@@ -906,13 +905,12 @@ describe("Form", () => {
       fireEvent.change(input, { target: { value: 43 } });
       expect(c.getByDisplayValue("43")).toBeTruthy();
     });
-    it("should render help text if validation on the field fails", () => {
+    it("should render help text if validation on the field fails", async () => {
       const c = render(<Form.NumericField path={path.age} />, { wrapper });
       const input = c.getByDisplayValue("42");
       fireEvent.change(input, { target: { value: 1 } });
       fireEvent.blur(input);
-      // we're executing an async parse so we need to wait for the error to show up
-      expect(c.findByText("You must be at least 5 years old.")).toBeTruthy();
+      expect(await c.findByText("You must be at least 5 years old.")).toBeTruthy();
     });
   });
 

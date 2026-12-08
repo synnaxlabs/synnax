@@ -61,7 +61,7 @@ with client.control.acquire(
     read=[PRESSURE],
 ) as ctrl:
     # Mark the start of the sequence
-    start = sy.TimeStamp.now()
+    start = sy.Timestamp.now()
 
     # Set the initial target pressure
     target_pressure = 20
@@ -99,7 +99,7 @@ with client.control.acquire(
     ctrl[VENT_VALVE] = False
 
     # Mark the end of the sequence
-    end = sy.TimeStamp.now()
+    end = sy.Timestamp.now()
 
     # Label the sequence with the end time
     client.ranges.create(

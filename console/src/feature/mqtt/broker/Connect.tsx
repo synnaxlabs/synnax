@@ -50,7 +50,6 @@ const AddressField = (): ReactElement => {
     <Address.Field
       path={path.address}
       defaultPort={transport.type === "tls" ? TLS_PORT : PLAINTEXT_PORT}
-      hostPlaceholder="broker.example.com"
     />
   );
 };
@@ -106,7 +105,7 @@ const LoginField = ({ value, onChange }: Input.Control<string>): ReactElement =>
   const rack = Form.useFieldValue(path.rack);
   return (
     <div className={CSS.BE("mqtt-connect", "login")}>
-      <Input.Text value={value} onChange={onChange} placeholder="username" />
+      <Input.Text value={value} onChange={onChange} />
       <Secret.Field
         path={credentials.password}
         label="Password"
@@ -179,7 +178,6 @@ const SparkplugFields = (): ReactElement => {
           path={deep.variant(path.sparkplug.mode, "type", "primary").hostId}
           label="Host ID"
           padHelpText={false}
-          inputProps={HOST_ID_INPUT_PROPS}
         />
       )}
     </>
@@ -251,5 +249,3 @@ const NAME_INPUT_PROPS = {
   "aria-label": "Name",
   autoFocus: true,
 } as const;
-
-const HOST_ID_INPUT_PROPS = { placeholder: "primary-host" } as const;

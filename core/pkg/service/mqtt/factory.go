@@ -86,6 +86,11 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 8s.
 	BirthGrace time.Duration
+	// SkipHold is how long a task warns after it last skips a message or drops a
+	// command.
+	//
+	// [OPTIONAL] - Defaults to driver.SkipHold.
+	SkipHold time.Duration
 	// NewClient builds the client of each connection of a read, write, or edge task.
 	//
 	// [OPTIONAL] - Defaults to paho.NewClient.
@@ -103,6 +108,7 @@ var (
 		QueueSize:       4096,
 		RebirthInterval: sparkplug.DefaultRebirthInterval,
 		BirthGrace:      sparkplug.DefaultRebirthInterval + 3*time.Second,
+		SkipHold:        driver.SkipHold,
 		NewClient:       paho.NewClient,
 		Now:             telem.Now,
 	}
@@ -120,6 +126,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.QueueSize = override.Numeric(c.QueueSize, other.QueueSize)
 	c.RebirthInterval = override.Numeric(c.RebirthInterval, other.RebirthInterval)
 	c.BirthGrace = override.Numeric(c.BirthGrace, other.BirthGrace)
+	c.SkipHold = override.Numeric(c.SkipHold, other.SkipHold)
 	c.NewClient = override.Nil(c.NewClient, other.NewClient)
 	c.Now = override.Nil(c.Now, other.Now)
 	return c
@@ -141,6 +148,7 @@ func (c FactoryConfig) Validate() error {
 		c.BirthGrace <= c.RebirthInterval,
 		"must be longer than rebirth_interval",
 	)
+	v.Positive("skip_hold", c.SkipHold)
 	return v.Error()
 }
 
@@ -373,6 +381,7 @@ func (f *Factory) configureRead(
 		broker:     dev.Key,
 		queueSize:  f.cfg.QueueSize,
 		birthGrace: f.cfg.BirthGrace,
+		skipHold:   f.cfg.SkipHold,
 		topics:     make(map[string]*readTopic),
 		tags:       make(map[tagID]readTag),
 		lastStamp:  make(map[channel.Key]telem.TimeStamp),
@@ -562,6 +571,7 @@ func (f *Factory) configureWrite(
 		Channel:         f.cfg.Channel,
 		Channels:        keys.Unique(),
 		Task:            t,
+		SkipHold:        f.cfg.SkipHold,
 	})
 	if err != nil {
 		return nil, cfg.AutoStart, err
@@ -691,6 +701,7 @@ func (f *Factory) configureEdge(
 		Channel:         f.cfg.Channel,
 		Channels:        streamKeys.Unique(),
 		Task:            t,
+		SkipHold:        f.cfg.SkipHold,
 	})
 	if err != nil {
 		return nil, cfg.AutoStart, err

@@ -21,6 +21,7 @@ import {
 import {
   AuthError,
   ExpiredLicenseError,
+  InternalError,
   MissingLicenseError,
   NotFoundError,
 } from "@/errors";
@@ -483,7 +484,7 @@ export class Space<
         try {
           handler(undefined);
         } catch (exc) {
-          this.report(exc, `failed to notify ${this.config.name} answer subscriber`);
+          this.report(exc, "notify");
         }
       });
     });
@@ -581,11 +582,13 @@ export class Space<
 
   private report(
     exc: unknown,
-    message = `failed to maintain ${this.config.name} answers`,
+    kind: "viewRefresh" | "notify" | "recordLoad" = "viewRefresh",
   ): void {
     // A closed space has no subscribers left to answer.
     if (this.closed) return;
-    this.hooks.onError(new Error(message, { cause: exc }));
+    this.hooks.onError(
+      new InternalError(kind, { cause: exc, records: this.config.table.name }),
+    );
   }
 
   /**
@@ -683,11 +686,13 @@ export class Space<
     query.composed = undefined;
     if (query.handlers.size === 0) return;
     const result = this.cachedOf(query);
+    const { state } = query;
     query.handlers.forEach((handler) => {
       try {
-        handler(result);
+        if (state.variant === "error") handler(result, state.error);
+        else handler(result);
       } catch (exc) {
-        this.report(exc, `failed to notify ${this.config.name} answer subscriber`);
+        this.report(exc, "notify");
       }
     });
   }
@@ -742,6 +747,15 @@ export class Space<
     this.applyRechecks(query, pending);
   }
 
+  // Hydration leaves a tombstone in place, so a record deleted while its fetch was in
+  // flight answers as a deletion rather than an empty record.
+  private deletedWhileFetched(keys: K[]): boolean {
+    const { table, single } = this.config;
+    return (
+      single === true && keys.length === 1 && table.status(keys[0]) === "tombstoned"
+    );
+  }
+
   private fetch(query: Query<P, K, D, V>, options?: FetchOptions): Promise<D> {
     // This fetch covers what a pending refetch would confirm, and a refetch that fails
     // during this fetch would replace its loading state.
@@ -755,16 +769,9 @@ export class Space<
     query.generation++;
     const promise = this.config.fetch(query.params, options).then(
       (keys) => {
-        const { table, single, name } = this.config;
-        // Hydration leaves a tombstone in place, so a record deleted while its fetch
-        // was in flight answers as a deletion rather than an empty record.
-        if (
-          single === true &&
-          keys.length === 1 &&
-          table.status(keys[0]) === "tombstoned"
-        ) {
+        if (this.deletedWhileFetched(keys)) {
           this.settle(query, loading, { variant: "deleted", key: keys[0] }, basis);
-          throw new NotFoundError(`${name} was deleted`);
+          throw new NotFoundError(`${this.config.name} was deleted`);
         }
         this.settle(query, loading, { variant: "ready", keys }, basis);
         // The settle drains membership changes that raced the fetch, so the answer
@@ -799,7 +806,10 @@ export class Space<
     });
   }
 
-  /** Never rejects: a failed refetch leaves the previous answer in place. */
+  /**
+   * Never rejects. A NotFound answers that nothing matches; any other failure keeps the
+   * previous answer, stale.
+   */
   private async refetch(query: Query<P, K, D, V>): Promise<void> {
     if (query.refetchTimer != null) {
       clearTimeout(query.refetchTimer);
@@ -820,6 +830,21 @@ export class Space<
     } catch (reason) {
       if (query.refetchRechecks === rechecks) query.refetchRechecks = undefined;
       if (query.generation !== generation) return;
+      const error = errors.fromUnknown(reason);
+      // A NotFound is the Core's answer that nothing matches, not a failure.
+      if (NotFoundError.matches(error)) {
+        const deleted = query.state.variant === "deleted";
+        // A change that raced the refetch may make a match that the Core had not seen.
+        const raced =
+          rechecks.size > 0 || !array.equal(basis.versions, this.basis().versions);
+        if (!deleted && raced) this.scheduleRefetch(query);
+        else if (!deleted) {
+          query.state = { variant: "error", error };
+          this.touch(query);
+        }
+        this.refetchDeferred(query);
+        return;
+      }
       // A refetch revalidates an answer the caller already has. Failing to
       // confirm it is not grounds for taking it away, but reads stop trusting it.
       if (query.state.variant === "ready") {
@@ -834,13 +859,19 @@ export class Space<
         this.refetchDeferred(query);
         return;
       }
-      query.state = { variant: "error", error: errors.fromUnknown(reason) };
+      query.state = { variant: "error", error };
       this.refetchDeferred(query);
       return;
     }
     if (query.refetchRechecks === rechecks) query.refetchRechecks = undefined;
     if (query.generation !== generation) return;
-    this.confirm(query, { variant: "ready", keys }, basis);
+    this.confirm(
+      query,
+      this.deletedWhileFetched(keys)
+        ? { variant: "deleted", key: keys[0] }
+        : { variant: "ready", keys },
+      basis,
+    );
     // The answer is as of when the Core ran the fetch, so a change that raced it
     // applies again.
     this.applyRechecks(query, rechecks);
@@ -1166,7 +1197,7 @@ export class Space<
     );
     results.forEach((result) => {
       if (result.status === "rejected" && !NotFoundError.matches(result.reason))
-        this.report(result.reason, `failed to hydrate ${this.config.name} answers`);
+        this.report(result.reason, "recordLoad");
     });
     this.recheckKeys(query, missing);
   }

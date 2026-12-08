@@ -84,7 +84,7 @@ describe("secret/validity", () => {
         key: "1f4f2c1e-8a8d-4b5e-9d3c-2a7b6c5d4e3f",
         name: "Client",
         source: "file",
-        certificatePath: "/etc/ssl/client.pem",
+        path: "/etc/ssl/client.pem",
         rack: 1,
       };
       expect(Validity.describeCertificate(c, NOT_AFTER)).toEqual({
@@ -97,7 +97,7 @@ describe("secret/validity", () => {
         key: "2a5f3d2e-9b9e-4c6f-8e4d-3b8c7d6e5f40",
         name: "Client",
         source: "file",
-        certificatePath: "/etc/ssl/client.pem",
+        path: "/etc/ssl/client.pem",
         rack: 1,
         details: STORED.details,
       };
@@ -139,7 +139,7 @@ describe("secret/validity", () => {
         key: "4b6a5c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2e",
         name: "Client",
         source: "file",
-        certificatePath: "/etc/ssl/client.pem",
+        path: "/etc/ssl/client.pem",
         rack: 1,
       };
       expect(Validity.summarizeCertificate(c, NOT_AFTER)).toBeNull();

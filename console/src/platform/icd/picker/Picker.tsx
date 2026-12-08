@@ -142,7 +142,7 @@ export const Status = ({
   </Portal.In>
 );
 
-/** The column that lists what the broker publishes. */
+/** The column that lists what the user can pick, such as topics or endpoints. */
 export const Side = ({ children }: PropsWithChildren): ReactElement => (
   <Flex.Box y empty className={CSS.BE("icd-picker", "side")}>
     {children}

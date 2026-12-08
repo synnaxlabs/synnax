@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import ast
 import os
 import re
 import subprocess
@@ -116,6 +117,7 @@ class Host:
             "PREVIEW_GO_MEMORY=800MiB\n"
             "PREVIEW_SIM_CPUS=0.5\n"
             "PREVIEW_SIM_MEMORY=512m\n"
+            "PREVIEW_DEVICES_MEMORY=2g\n"
             f"PREVIEW_LOGS={self.logs}\n"
         )
         self.env = {
@@ -300,6 +302,20 @@ class TestDevices:
         assert result.returncode == 0, result.stderr
         run = next(c for c in host.docker() if c.startswith("docker run --detach"))
         assert run.endswith("image --listen 0.0.0.0:9090 --insecure --mem")
+
+    def test_should_give_the_core_the_devices_memory_limit(self, host: Host) -> None:
+        assert self.up(host).returncode == 0
+        run = next(c for c in host.docker() if c.startswith("docker run --detach"))
+        assert "--memory 2g --memory-swap 2g --cpus 0.25" in run
+
+    def test_should_fail_without_the_devices_memory_limit(self, host: Host) -> None:
+        env = host.env["PREVIEW_ENV"]
+        text = Path(env).read_text().replace("PREVIEW_DEVICES_MEMORY=2g\n", "")
+        Path(env).write_text(text)
+        result = self.up(host)
+        assert result.returncode != 0
+        assert "PREVIEW_DEVICES_MEMORY" in result.stderr
+        assert host.docker() == []
 
     def test_should_pull_the_devices_image_after_the_prune(self, host: Host) -> None:
         assert self.up(host).returncode == 0
@@ -550,6 +566,83 @@ def allowed_pattern() -> str:
     pattern = "".join(hcl_strings(block.group(1)))
     pattern = pattern.replace("${local.image}", image)
     return pattern.replace("${local.notice_time}", notice.group(1))
+
+
+def tf_default(name: str) -> str:
+    """Returns the default of a string variable in main.tf."""
+    match = re.search(
+        rf'variable "{name}" {{.*?default\s*=\s*"(.*?)"', MAIN_TF.read_text(), re.DOTALL
+    )
+    assert match is not None
+    return match.group(1)
+
+
+class TestHostEnv:
+    """Tests for the host env that main.tf writes for preview.sh."""
+
+    def test_should_set_every_variable_the_script_needs(self) -> None:
+        needed = set(re.findall(r"\$\{(PREVIEW_\w+):\?\}", SCRIPT.read_text()))
+        block = re.search(
+            r"host_env = <<-EOT\n(.*?)\n\s*EOT", MAIN_TF.read_text(), re.DOTALL
+        )
+        assert block is not None
+        written = set(re.findall(r"^\s*(PREVIEW_\w+)=", block.group(1), re.MULTILINE))
+        assert "PREVIEW_DEVICES_MEMORY" in needed
+        assert needed <= written
+
+    def test_should_pass_the_devices_memory_limit(self) -> None:
+        assert (
+            "PREVIEW_DEVICES_MEMORY=${var.preview_devices_memory}"
+            in MAIN_TF.read_text()
+        )
+
+    def test_should_give_a_core_with_devices_twice_the_memory(self) -> None:
+        assert tf_default("preview_memory") == "320m"
+        assert tf_default("preview_devices_memory") == "640m"
+
+    def test_should_give_the_simulators_384_mib(self) -> None:
+        assert tf_default("sim_memory") == "384m"
+
+
+SEED = MAIN_TF.parent / "devices" / "seed.py"
+
+
+class TestSeed:
+    """Tests that the seed saves its read tasks without starting them."""
+
+    def calls(self) -> list[ast.Call]:
+        tree = ast.parse(SEED.read_text())
+        return [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
+
+    def test_should_configure_each_read_task(self) -> None:
+        configured = [
+            ast.unparse(c.args[0].func)
+            for c in self.calls()
+            if ast.unparse(c.func) == "client.tasks.configure"
+            and isinstance(c.args[0], ast.Call)
+        ]
+        assert configured == [
+            "opcua.ReadTask",
+            "modbus.ReadTask",
+            "http.ReadTask",
+            "mqtt.ReadTask",
+        ]
+
+    def test_should_tell_reviewers_to_start_the_tasks(self) -> None:
+        jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"].values()
+        step = next(s for j in jobs for s in j["steps"] if s.get("id") == "hardware")
+        text = " ".join(step["run"].split())
+        assert "Each has a stopped read task" in text
+        assert "Start a task from the Console" in text
+
+    def test_should_start_no_task(self) -> None:
+        for call in self.calls():
+            func = call.func
+            assert not (isinstance(func, ast.Attribute) and func.attr == "start")
+            for kw in call.keywords:
+                assert kw.arg != "auto_start" or (
+                    isinstance(kw.value, ast.Constant) and kw.value.value is False
+                )
 
 
 class TestCap:

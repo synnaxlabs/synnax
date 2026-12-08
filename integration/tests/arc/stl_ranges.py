@@ -17,7 +17,7 @@ DONE = "ranges_done"
 FLOW_PARENT_KEY_OUT = "flow_parent_key_out"
 COMPUTED_KEY_OUT = "computed_key_out"
 
-# ranges.end sets the end to now, so end ~= start instead of TimeStampMax.
+# ranges.end sets the end to now, so end ~= start instead of TimestampMax.
 END_NOW_TOLERANCE = 200 * sy.TimeSpan.MILLISECOND
 # Start-time window slack for scheduling and driver/test clock skew.
 START_SLACK = 500 * sy.TimeSpan.MILLISECOND
@@ -142,7 +142,7 @@ class Case(NamedTuple):
 
     color is the expected sy.Color or None when the range has no color. ends_now is True
     when ranges.end closed the range (end ~= start), False when the range is left open
-    (end == TimeStampMax). end_delay is the time the program deliberately spends between
+    (end == TimestampMax). end_delay is the time the program deliberately spends between
     the create and the end, and is zero when the end follows the create directly.
     """
 
@@ -227,7 +227,7 @@ class StlRanges(ArcCase):
         leftover = self.client.ranges.retrieve(names=["RangeOneShot"])
         if leftover:
             self.client.ranges.delete([r.key for r in leftover])
-        self._before = sy.TimeStamp.now()
+        self._before = sy.Timestamp.now()
         super().setup()
 
     def teardown(self) -> None:
@@ -250,7 +250,7 @@ class StlRanges(ArcCase):
             found = {r.name: r for r in self.client.ranges.retrieve(names=NAMES)}
             if any(n not in found for n in NAMES):
                 return None
-            if int(found["RangeFlow_Parent"].time_range.end) == int(sy.TimeStamp.MAX):
+            if int(found["RangeFlow_Parent"].time_range.end) == int(sy.Timestamp.MAX):
                 return None
             return found
 
@@ -262,7 +262,7 @@ class StlRanges(ArcCase):
     def verify_sequence_execution(self) -> None:
         self.log("Waiting for range_test to create every range")
         self.wait_for_eq(DONE, 1)
-        after = sy.TimeStamp.now()
+        after = sy.Timestamp.now()
         found = self._retrieve_ranges()
 
         for case in CASES:
@@ -310,7 +310,7 @@ class StlRanges(ArcCase):
                     )
 
     def _verify_range(
-        self, case: Case, rng: sy.Range, before: sy.TimeStamp, after: sy.TimeStamp
+        self, case: Case, rng: sy.Range, before: sy.Timestamp, after: sy.Timestamp
     ) -> None:
         start = int(rng.time_range.start)
         end = int(rng.time_range.end)
@@ -329,9 +329,9 @@ class StlRanges(ArcCase):
                     f"{case.name}: expected end ~= start + {case.end_delay} (within "
                     f"{END_NOW_TOLERANCE}), got end-start={end - start}ns"
                 )
-        elif end != int(sy.TimeStamp.MAX):
+        elif end != int(sy.Timestamp.MAX):
             self.fail(
-                f"{case.name}: expected open range (end == TimeStampMax), got {end}"
+                f"{case.name}: expected open range (end == TimestampMax), got {end}"
             )
 
         self._verify_color(case, rng)

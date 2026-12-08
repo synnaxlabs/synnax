@@ -145,9 +145,9 @@ var _ = Describe("Service", func() {
 	) certificate.Key {
 		GinkgoHelper()
 		f := certificate.FileCertificate{
-			Name:            "Cluster CA",
-			CertificatePath: "/certs/ca.pem",
-			Rack:            r,
+			Name: "Cluster CA",
+			Path: "/certs/ca.pem",
+			Rack: r,
 		}
 		if privateKey {
 			f.PrivateKeyFile = new("client.pem")

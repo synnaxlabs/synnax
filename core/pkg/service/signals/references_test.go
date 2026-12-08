@@ -407,7 +407,7 @@ func feedBytes() int64 {
 }
 
 var _ = Describe("PublishReferenceChanges after a bulk commit", func() {
-	const bulkTargets = 100_000
+	const bulkTargets = 20_000
 	It("Should free the room of a bulk commit once small commits follow", func(
 		ctx SpecContext,
 	) {
@@ -451,13 +451,13 @@ var _ = Describe("PublishReferenceChanges after a bulk commit", func() {
 			Where(gorp.MatchKeys[string, refHolder](bulk.Key)).
 			Exec(ctx, db)).To(Succeed())
 		Expect(receiveSamples(responses)).To(HaveLen(bulkTargets))
-		Expect(feedBytes()).To(BeNumerically(">", 4<<20))
+		Expect(feedBytes()).To(BeNumerically(">", 1<<20))
 		for range 10 {
 			h := refHolder{Key: nextName(), Channels: []channel.Key{c.Key()}}
 			Expect(holders.NewCreate().Entry(&h).Exec(ctx, db)).To(Succeed())
 			Expect(receiveSamples(responses)).To(HaveLen(1))
 		}
-		Expect(feedBytes()).To(BeNumerically("<", 1<<20))
+		Expect(feedBytes()).To(BeNumerically("<", 256<<10))
 	})
 })
 

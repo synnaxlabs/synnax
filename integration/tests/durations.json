@@ -137,7 +137,7 @@
   "driver/ni_read (NICounterReadFrequency)": 6.8,
   "driver/ni_read (NIDigitalRead)": 6.8,
   "driver/ni_read (NIReadCurrentVoltage)": 6.8,
-  "driver/ni_read (NIReadTempBuiltIn)": 8.8,
+  "driver/ni_read (NIReadTempBuiltin)": 8.8,
   "driver/ni_read (NIReadTemperature)": 9.6,
   "driver/ni_read (NIReadVoltageTerminalConfigs)": 6.9,
   "driver/ni_read (NIReadVoltageUSB)": 6.8,

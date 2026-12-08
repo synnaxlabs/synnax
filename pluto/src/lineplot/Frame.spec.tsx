@@ -9,13 +9,13 @@
 
 import { box } from "@synnaxlabs/x";
 import { act, render, waitFor } from "@testing-library/react";
-import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { aether } from "@/aether/aether";
 import { LinePlot } from "@/lineplot";
 import { lineplot } from "@/lineplot/aether";
 import { range } from "@/lineplot/range/aether";
-import { createAsyncSynnaxWrapper } from "@/testutil";
+import { createAsyncSynnaxWrapper, stubResizeObserver } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 
 // all lists c and every component under it.
@@ -50,28 +50,8 @@ describe("LinePlot.Frame", () => {
   });
 
   describe("resize", () => {
-    const resizes: (() => void)[] = [];
-    const BaseResizeObserver = globalThis.ResizeObserver;
-
-    beforeEach(() => {
-      vi.stubGlobal(
-        "ResizeObserver",
-        class {
-          constructor(cb: () => void) {
-            resizes.push(cb);
-          }
-
-          observe(): void {}
-          disconnect(): void {}
-        },
-      );
-    });
-
-    afterEach(() => {
-      resizes.length = 0;
-      vi.stubGlobal("ResizeObserver", BaseResizeObserver);
-      vi.restoreAllMocks();
-    });
+    const resizes = stubResizeObserver();
+    afterEach(() => vi.restoreAllMocks());
 
     it("should size the plot when visible is not given", async () => {
       const roots: aether.Root[] = [];

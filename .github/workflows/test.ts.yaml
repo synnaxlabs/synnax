@@ -81,7 +81,8 @@ on:
         type: string
       packed:
         description:
-          Whether to check the types of the packed package with attw and a strict tsc
+          Whether to check the types of the packed package with attw and a strict tsc,
+          and its browser bundle size when the package has a size script
         required: false
         type: boolean
         default: false
@@ -304,8 +305,9 @@ jobs:
           NODE_OPTIONS: "--max_old_space_size=6144"
         run: pnpm lint:"$PACKAGE"
 
-      # The packages are ES modules only, so the profile skips CommonJS and node10.
-      - name: Check the packed types
+      # The packages are ES modules only, so the profile skips CommonJS and node10. A
+      # package with a size script also holds its browser bundle to a budget.
+      - name: Check the packed package
         if: matrix.lint && inputs.packed
         shell: bash
         env:
@@ -314,6 +316,7 @@ jobs:
           scripts/pack_ts.sh "$PACKAGE" "$RUNNER_TEMP/packed"
           pnpm exec attw --profile esm-only "$RUNNER_TEMP/packed/$PACKAGE.tgz"
           scripts/check_declarations_ts.sh "$PACKAGE" "$RUNNER_TEMP/packed"
+          pnpm --filter "@synnaxlabs/$PACKAGE" run --if-present size "$RUNNER_TEMP/packed"
 
       # Without a limit, a stuck mirror holds the merge queue for up to 6 hours.
       # The Node version changes no browser run, so a Node variant runs no browser.
@@ -609,10 +612,12 @@ jobs:
       - name: Upload coverage
         if: inputs.test && inputs.coverage_flag != '' && !matrix.node
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        timeout-minutes: 10
+        continue-on-error: ${{ github.event_name == 'merge_group' }}
         env:
           CURL_HOME: ${{ github.workspace }}/.github/codecov
         with:
-          fail_ci_if_error: ${{ github.event_name != 'merge_group' }}
+          fail_ci_if_error: true
           flags: ${{ inputs.coverage_flag }}
           directory: ${{ inputs.directory }}
 

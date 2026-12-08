@@ -31,7 +31,10 @@ var _ = Describe("Writer", func() {
 		name  string
 	)
 	BeforeEach(func(ctx SpecContext) {
-		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
+		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			DB:         db,
+			WeakHashes: new(true),
+		}))
 		alice = subject()
 		name = uuid.New().String()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

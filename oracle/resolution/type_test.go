@@ -80,6 +80,38 @@ var _ = Describe("RetrieveKey", func() {
 	})
 })
 
+var _ = Describe("RemovedMembers", func() {
+	str := func(v string) resolution.ExpressionValue {
+		return resolution.ExpressionValue{
+			Kind:        resolution.ValueKindString,
+			StringValue: v,
+		}
+	}
+	expr := func(name string, keys ...string) resolution.Expression {
+		values := make([]resolution.ExpressionValue, len(keys))
+		for i, k := range keys {
+			values[i] = str(k)
+		}
+		return resolution.Expression{Name: name, Values: values}
+	}
+
+	It("Should map each removed member to its migration keys", func() {
+		Expect(resolution.RemovedMembers(resolution.Type{
+			Domains: map[string]resolution.Domain{"removed": {
+				Name: "removed",
+				Expressions: resolution.Expressions{
+					expr("write", "a", "b"),
+					expr("exec", "c"),
+				},
+			}},
+		})).To(Equal(map[string][]string{"write": {"a", "b"}, "exec": {"c"}}))
+	})
+
+	It("Should return nil for a type that removes no member", func() {
+		Expect(resolution.RemovedMembers(resolution.Type{})).To(BeNil())
+	})
+})
+
 var _ = Describe("RetrieveNoun", func() {
 	withNoun := func(values ...resolution.ExpressionValue) resolution.Type {
 		return resolution.Type{

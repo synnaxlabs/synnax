@@ -166,10 +166,10 @@ class Cursor(BaseModel):
 
     key: Key
     name: str | None = None
-    time_range_start: telem.TimeStamp | None = Field(
+    time_range_start: telem.Timestamp | None = Field(
         default=None, ge=-9223372036854775808, le=9223372036854775807
     )
-    time_range_end: telem.TimeStamp | None = Field(
+    time_range_end: telem.Timestamp | None = Field(
         default=None, ge=-9223372036854775808, le=9223372036854775807
     )
 
@@ -179,7 +179,7 @@ class KeyRef(BaseModel):
 
     variant: Literal["key"] = "key"
     key: Key
-    t0: telem.TimeStamp | None = Field(
+    t0: telem.Timestamp | None = Field(
         default=None, ge=-9223372036854775808, le=9223372036854775807
     )
     color: color_.Ref | None = None

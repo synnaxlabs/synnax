@@ -59,8 +59,7 @@ type UnaryServer[RQ, RQT, RS, RST freighter.Payload] struct {
 	// ServiceDesc is the gRPC service description that the transport will use to bind
 	// to a gRPC service registrar.
 	ServiceDesc *grpc.ServiceDesc
-	// handler is the handler that will be called when a request is received.
-	handler func(context.Context, RQ) (RS, error)
+	handler     func(context.Context, RQ) (RS, error)
 	// Errors encodes the errors that the handler returns.
 	Errors *errors.Codec
 	freighter.MiddlewareCollector
