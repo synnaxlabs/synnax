@@ -859,6 +859,8 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         expect(input.value).toBe(original);
         return input;
       });
+      // Save waits for the uses, which load after the form.
+      await screen.findByText("No schematic uses this symbol yet");
       const renamed = uniqueName("renamed_symbol");
       fireEvent.change(nameInput, { target: { value: renamed } });
       fireEvent.click(findButton("Save"));

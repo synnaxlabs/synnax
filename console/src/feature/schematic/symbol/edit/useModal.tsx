@@ -95,8 +95,13 @@ const Editor = ({
   const stored = Schematic.Symbol.useResult(
     symbolKey == null ? null : { key: symbolKey, includeUses: true },
   );
+  // The uses load after the form. The symbol without them is in the cache once the
+  // form shows, so edits made while the uses load still ask before a close.
+  const loaded = Schematic.Symbol.useResult(
+    symbolKey == null ? null : { key: symbolKey },
+  );
   Modals.useUnsaved(() => {
-    const base = isCreate ? initialValues : stored.data;
+    const base = isCreate ? initialValues : loaded.data;
     // Until the stored symbol loads, there is nothing to compare with.
     if (base == null) return false;
     const { name, data } = form.value();
