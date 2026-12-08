@@ -210,3 +210,16 @@ var _ = Describe("Actions", func() {
 		)
 	})
 })
+
+var _ = Describe("PublishEntries", func() {
+	It("Should publish nothing when the provider is nil", func(ctx SpecContext) {
+		var sigs *signals.Provider
+		Expect(sigs.PublishEntries(
+			ctx,
+			nextName(),
+			uuidTable.Changes,
+			actions.NewState[uuid.UUID, action](db),
+			testResource[uuid.UUID],
+		)).To(Succeed())
+	})
+})
