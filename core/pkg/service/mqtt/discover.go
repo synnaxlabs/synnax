@@ -206,8 +206,8 @@ type browseArgs struct {
 	Device device.Key `json:"device"`
 	// Filter is the topic filter to subscribe to. Empty selects every topic.
 	Filter string `json:"filter"`
-	// Duration is the time to listen for, in milliseconds. Zero selects 3 s, and the
-	// most is 20 s.
+	// Duration is the longest time to listen for, in milliseconds. Zero selects 3 s,
+	// and the most is 20 s. A browse ends early once its answer is full.
 	Duration int `json:"duration"`
 	// Limit is the most topics to return. Zero selects 500, and the most is 5,000.
 	Limit int `json:"limit"`
