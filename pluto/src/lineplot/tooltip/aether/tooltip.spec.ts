@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { box, color, TimeSpan, TimeStamp, type xy } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -59,9 +59,15 @@ const texts = (recorder: canvasTest.Recorder): string[] =>
 const arcs = (recorder: canvasTest.Recorder): number =>
   recorder.upper2d.calls.filter((c) => c.op === "arc").length;
 
+const CURSOR = { x: 200, y: 100 };
+
 const mount = (
   state: Partial<z.input<typeof tooltip.tooltipStateZ>> = {},
-): { recorder: canvasTest.Recorder; component: tooltip.Tooltip } => {
+): {
+  recorder: canvasTest.Recorder;
+  component: tooltip.Tooltip;
+  point: (position: xy.XY | null) => void;
+} => {
   const recorder = canvasTest.record();
   const h = renderAether(Requestor, {
     state: {},
@@ -71,11 +77,16 @@ const mount = (
     children: {
       [TOOLTIP_KEY]: {
         type: tooltip.Tooltip.TYPE,
-        state: { position: { x: 200, y: 100 }, ...state },
+        state,
       },
     },
   });
-  return { recorder, component: h.child<tooltip.Tooltip>(TOOLTIP_KEY) };
+  h.point(CURSOR);
+  return {
+    recorder,
+    component: h.child<tooltip.Tooltip>(TOOLTIP_KEY),
+    point: h.point,
+  };
 };
 
 // noBreak finds no closed break under the cursor.
@@ -195,6 +206,20 @@ describe("Tooltip", () => {
     expect(texts(recorder).filter((t) => t === "pressure")).toHaveLength(2);
   });
 
+  it("should draw nothing and clear the hovered line once the pointer leaves", () => {
+    const { recorder, component, point } = mount({
+      hovered: { key: FOUND.key, x: 1 },
+    });
+    point(null);
+    component.render({
+      hiddenAt: noBreak,
+      findByXDecimal: () => [FOUND],
+      region: REGION,
+    });
+    expect(texts(recorder)).toEqual([]);
+    expect(component.state.hovered).toBeNull();
+  });
+
   it("should draw values with tabular digits and labels without", () => {
     const { recorder, component } = mount();
     component.render({
@@ -258,10 +283,11 @@ describe("Tooltip", () => {
       children: {
         [TOOLTIP_KEY]: {
           type: tooltip.Tooltip.TYPE,
-          state: { position: { x: 200, y: 100 } },
+          state: {},
         },
       },
     });
+    h.point(CURSOR);
     const component = h.child<tooltip.Tooltip>(TOOLTIP_KEY);
     const draw = (): void =>
       component.render({

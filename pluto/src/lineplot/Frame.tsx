@@ -34,6 +34,7 @@ import {
   type PropsWithChildren,
   type ReactElement,
   type Ref,
+  type RefCallback,
   type RefObject,
   useEffect,
   useImperativeHandle,
@@ -59,6 +60,8 @@ export interface ContextValue {
   removeLine: (key: string) => void;
   lines: LineSpec[];
   setViewport: (viewport: Viewport.UseEvent) => void;
+  /** Sends the pointer over the element to the plot and its tools. */
+  pointerRef: RefCallback<HTMLElement>;
   viewportElement: HTMLElement | null;
   setViewportElement: (element: HTMLElement | null) => void;
   addViewportHandler: (handler: Viewport.UseHandler) => destructor.Destructor;
@@ -165,13 +168,6 @@ interface SavedView {
   hold: boolean;
 }
 
-// canvasX returns the x of a client x, from the left of the canvas the plot draws on.
-const canvasX = (clientX: number): number => {
-  const origin = Canvas.topLeft();
-  if (origin == null) throw new Error("The plot has no canvas");
-  return clientX - origin.x;
-};
-
 const changesView = ({ mode, stage }: Viewport.UseEvent): boolean =>
   (mode === "pan" && stage !== "start") ||
   mode === "zoom" ||
@@ -268,6 +264,10 @@ export const Frame = ({
   };
 
   const regionRef = Canvas.useRegion(handleResize, { debounce });
+  const pointerRef = Canvas.usePointer(path);
+  const toCanvas = Canvas.useToCanvas();
+  // canvasX returns the x of a client x, from the left of the canvas.
+  const canvasX = (clientX: number): number => toCanvas({ x: clientX, y: 0 }).x;
 
   // The newest view the frame set, for code that resumes after an await.
   const appliedRef = useRef<box.Box>(box.DECIMAL);
@@ -501,6 +501,7 @@ export const Frame = ({
     setLine,
     removeLine,
     setViewport,
+    pointerRef,
     viewportElement,
     setViewportElement,
     addViewportHandler,

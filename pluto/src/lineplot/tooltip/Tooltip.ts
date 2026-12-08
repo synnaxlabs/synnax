@@ -8,17 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import { useSyncedRef, useUniqueKey } from "@synnaxlabs/lyra/hooks";
-import { xy } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useRef } from "react";
 import type { z } from "zod";
 
 import { Aether } from "@/aether";
 import { tooltip } from "@/lineplot/tooltip/aether";
-import { Canvas } from "@/vis/canvas";
 
 export interface TooltipProps
   extends
-    Omit<z.input<typeof tooltip.tooltipStateZ>, "position" | "hovered">,
+    Omit<z.input<typeof tooltip.tooltipStateZ>, "hovered">,
     Aether.ComponentProps {
   /**
    * Called with the line nearest the cursor, or null when no line is near or the
@@ -35,12 +33,12 @@ export const Tooltip = ({
   const cKey = useUniqueKey(aetherKey);
   const reported = useRef(false);
   const onHoveredChangeRef = useSyncedRef(onHoveredChange);
-  // A lifecycle with no React state, so the cursor moving does not re-render.
+  // A lifecycle with no React state, so a new hovered line does not re-render.
   const { setState } = Aether.useLifecycle({
     aetherKey: cKey,
     type: tooltip.Tooltip.TYPE,
     schema: tooltip.tooltipStateZ,
-    initialState: { position: null, hovered: null, ...rest },
+    initialState: { hovered: null, ...rest },
     onAetherChange: ({ hovered }) => {
       reported.current = hovered != null;
       onHoveredChange?.(hovered);
@@ -54,28 +52,5 @@ export const Tooltip = ({
   );
   const { relative } = rest;
   useEffect(() => setState((p) => ({ ...p, relative })), [relative]);
-
-  const ref = useRef<HTMLSpanElement>(null);
-
-  const handleMove = (e: MouseEvent): void => {
-    const topLeft = Canvas.topLeft();
-    if (topLeft == null) return;
-    setState((p) => ({ ...p, position: xy.sub(xy.construct(e), topLeft) }));
-  };
-
-  const handleLeave = (): void => setState((p) => ({ ...p, position: null }));
-
-  useEffect(() => {
-    if (ref.current === null) return;
-    const parent = ref.current.parentElement;
-    if (parent == null) return;
-    parent.addEventListener("mousemove", handleMove);
-    parent.addEventListener("mouseleave", handleLeave);
-    return () => {
-      parent.removeEventListener("mousemove", handleMove);
-      parent.removeEventListener("mouseleave", handleLeave);
-    };
-  }, [handleMove]);
-
-  return <span ref={ref} />;
+  return null;
 };

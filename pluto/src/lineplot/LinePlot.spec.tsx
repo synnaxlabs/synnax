@@ -610,6 +610,29 @@ describe("LinePlot", () => {
         expect(onHasAnnotationsChange).toHaveBeenLastCalledWith(false),
       );
     });
+
+    it("should send the pointer over the strip to its provider", async () => {
+      // A relative x axis shows no strip.
+      await renderTraces({}, { relative: false });
+      // Each render with the wrapper mounts a root of its own.
+      const plotRoot = roots.find((r) =>
+        all(r).some((c) => c instanceof range.Provider),
+      );
+      assert(plotRoot != null);
+      const [provider] = all(plotRoot).filter(
+        (c): c is range.Provider => c instanceof range.Provider,
+      );
+      const [{ pointer }] = all(plotRoot).filter(
+        (c): c is canvasTest.RenderProvider => c instanceof canvasTest.RenderProvider,
+      );
+      const strip = document.querySelector(".pluto-lineplot-range-provider");
+      assert(strip != null);
+      fireEvent.pointerMove(strip, { clientX: 40, clientY: 10 });
+      await waitFor(() => expect(pointer.value.target?.at(-1)).toBe(provider.key));
+      expect(pointer.value.position).toEqual({ x: 40, y: 10 });
+      fireEvent.pointerLeave(strip);
+      await waitFor(() => expect(pointer.value.target).toBeNull());
+    });
   });
 
   describe("loading message", () => {

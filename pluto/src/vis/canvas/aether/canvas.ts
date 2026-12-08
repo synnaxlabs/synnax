@@ -12,6 +12,7 @@ import { box, runtime } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
+import { Pointer, PointerContext } from "@/vis/canvas/aether/pointer";
 import { line } from "@/vis/line/aether";
 import { render } from "@/vis/render";
 
@@ -72,6 +73,7 @@ export class Canvas
         throw new UnexpectedError(
           "[vis.worker.Canvas] - expected render context bootstrap to include all canvases",
         );
+      PointerContext.create(ctx);
       this.renderCtx = render.Context.create(
         ctx,
         glCanvas as OffscreenCanvas,
@@ -100,4 +102,5 @@ export class Canvas
 
 export const REGISTRY: aether.ComponentRegistry = {
   [Canvas.TYPE]: Canvas,
+  [Pointer.TYPE]: Pointer,
 };
