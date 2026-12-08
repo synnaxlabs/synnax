@@ -97,11 +97,8 @@ export class Client {
 
   /**
    * Opens a new streamer with the provided configuration.
-   * @param config.channels - The channels to stream values from. Can be a key, name,
-   * list of keys, or list of names.
-   * @param config.from - If this parameter is set and is before the current time, the
-   * streamer will first read and receive historical data from before this point and
-   * then will start reading new values.
+   * @param config - The channels to stream values from, as a key, name, list of keys,
+   * or list of names, or a full {@link StreamerConfig}.
    */
   async openStreamer(config: StreamerConfig): Promise<Streamer> {
     return await openStreamer(this.cfg.retrieveChannels, this.cfg.stream, config);
