@@ -88,20 +88,24 @@ Gorp-only fix would rename those stored channels.
 
 - **Value binds decode in place**: the generated `Entry(*Label)` and `Entries(*[]Label)`
   (`core/pkg/service/label/retrieve.gen.go:241`, `:248`) call a thin Gorp function in
-  the constraint form, `gorp.BindValues(r, dst)`, inferred from `dst *[]T`. Gorp decodes
-  each candidate into the next element of `*dst`, tests the filter on it, and reuses the
-  element when the filter rejects it. A read by keys grows `*dst` once to the key count;
-  `Entry` decodes into the caller's variable. Gorp holds element indexes until the last
-  decode, then sorts or validates on the final array. There is no `[]*T`, no extra
-  value, and no copy after `Exec`.
+  the constraint form, `gorp.BindValues(r, dst)`, inferred from `dst *[]T`. Gorp zeroes
+  the next element of `*dst`, decodes the candidate into it, tests the filter on it, and
+  reuses the element when the filter rejects it. A read by keys grows `*dst` once to the
+  key count. `Entry` decodes each candidate into a scratch value and copies it into the
+  caller's variable only on a match, so a rejected candidate, a miss, or a failed decode
+  leaves the variable as it was. Gorp holds element indexes until the last decode, then
+  sorts or validates on the final array. There is no `[]*T` and no copy after `Exec`.
 - **Pointer binds use blocks**: Gorp decodes a `[]*T` result into blocks of 32 values,
   made with `reflect.MakeSlice`. It keeps the block slice and an index and takes the
   address of an element only below the length, so no pointer passes the end. A rejected
-  entry reuses its slot, so a block holds only returned entries. A key read sizes its
-  last block to the keys left. A kept entry pins at most its 31 neighbors, which the
-  caller also received.
+  entry reuses its slot, which Gorp zeroes before the next decode, so a block holds only
+  returned entries. A key read sizes its last block to the keys left. A kept entry pins
+  at most its 31 neighbors, which the caller also received.
 - **Reads that keep nothing reuse one value**: count, exists, reference checks, and
-  rejected candidates decode into one scratch value.
+  rejected candidates decode into one scratch value, which Gorp zeroes before each
+  decode, because a generated decoder leaves an absent optional field as it was
+  (`core/pkg/service/channel/versions/v2/codec.gen.go:99`). A spec rejects a candidate
+  with an optional field set, then keeps one without it, and checks the field is empty.
 - **Deletes**: `EntryChange.Value` is nil for a delete. The switch audits each reader of
   `Value` on the delete path, such as `core/pkg/service/calculation/graph/graph.go:658`,
   which reads `ch.Name` today.
@@ -174,7 +178,7 @@ PR body gives the deltas as real sizes, not only percents. Coverage flags do not
 | ----------------------------------------------------- | ------------------------------------- | ----- |
 | One shared copy of Gorp code per key shape            | 75 to 180 s compile per `-race` build | 7     |
 | Value binds decode into the caller's elements         | one entry copy less per read entry    | 4, 7  |
-| `Entry` decodes into the caller's variable            | one allocation less per single read   | 4, 7  |
+| `Entry` reads through a reused scratch value          | one allocation less per single read   | 4, 7  |
 | No boxing in the writer                               | one allocation less per written entry | 4, 7  |
 | Update edits in place                                 | two entry copies less per update      | 7     |
 | Scratch value for count, exists, and rejected entries | no allocation per skipped entry       | 4     |
