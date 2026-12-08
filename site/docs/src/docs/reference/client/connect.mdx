@@ -266,10 +266,11 @@ client = sy.Synnax()
 The command saves the host, port, TLS setting, and CA certificate path in `config.json`
 in the config folder of your operating system, such as `~/.config/synnax` on Linux
 (`$XDG_CONFIG_HOME/synnax` when set), `~/Library/Application Support/Synnax` on macOS,
-and `%APPDATA%\Synnax` on Windows. While clients of Synnax 0.62 are supported, it also
-saves them in `~/.synnax/config.json`. The Python client reads the copy that was written
-last, so a login that an older version saves keeps working. It saves the API key in the
-keychain of your operating system, under the name `synnax.api_key`. It does not save
+and `%APPDATA%\Synnax` on Windows. When the config folder holds no `config.json`, the
+Python client reads `~/.synnax/config.json`, where Synnax 0.62 saved it, so a login that
+0.62 saved keeps working. The next save writes the config folder, which then hides
+`~/.synnax/config.json`. The client never changes `~/.synnax`. It saves the API key in
+the keychain of your operating system, under the name `synnax.api_key`. It does not save
 your username or password, and it deletes a password that an older version saved. In the
 Console, the key shows in **Manage sign-in** for your user. When the login fails, the
 command prints why, saves nothing, and exits with code 1. Run `sy login` again to change
@@ -307,10 +308,11 @@ folder of your operating system:
 
 On Windows, `desktop.json` holds the port and helper path of this computer, so it stays
 out of the roaming profile. The Python client reads `config.json`, which `sy login`
-writes. The Python and TypeScript clients both read `desktop.json`. They read each file
-from the config folder or from `~/.synnax`, where older versions kept it. When both hold
-a copy, they read the one that was written last. While clients of Synnax 0.62 are
-supported, `sy login` and Synnax Desktop also write their files to `~/.synnax`.
+writes, from the config folder, or else from `~/.synnax`, where Synnax 0.62 kept it. The
+Python and TypeScript clients both read `desktop.json` from the config folder or from
+`~/.synnax`. When both hold a copy, they read the one that was written last. While
+clients of Synnax 0.62 are supported, Synnax Desktop also writes `desktop.json` to
+`~/.synnax`.
 
 <Divider.Divider x />
 
