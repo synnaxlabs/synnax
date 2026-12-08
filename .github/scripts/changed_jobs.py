@@ -10,6 +10,7 @@
 """Prints the CI jobs that an edit to the CI workflow or the change map selects.
 
     python3 changed_jobs.py <base>
+    python3 changed_jobs.py --skip <event> <base ref> <labels>
 
 Compares the workflow and the change map at the base commit with the working tree, and
 prints a JSON list of job IDs. A job runs when its block changed or when a filter its
@@ -17,6 +18,11 @@ condition reads changed. A job that a selected job needs runs too. An edit to a 
 part runs every job: a top-level key other than jobs, a shared job, or an anchor. A job
 added to the needs of OK runs, and that edit is not shared. An empty base selects no
 job.
+
+With --skip, prints the JSON list of jobs that the run skips. labels is the JSON list of
+the pull request's labels. A pull request into the branch of another pull request skips
+every job but the checks and fast jobs in STACKED, unless it has the ci/full label. A
+pull request into main or a release branch, and a merge group, skip no job.
 """
 
 import json
@@ -32,6 +38,28 @@ WORKFLOW = ".github/workflows/ci.yaml"
 FILTERS = ".github/filters.yaml"
 SHARED_JOBS = {"changes", "fail-fast", "ok"}
 FILTER_REF = re.compile(r"needs\.changes\.outputs\.(\w+)")
+STACKED = {
+    "actionlint",
+    "buildifier",
+    "ci-scripts",
+    "copyright",
+    "dead-code-go",
+    "dead-code-py",
+    "dependency-review",
+    "desktop-shell-audit",
+    "exports-go",
+    "exports-py",
+    "format",
+    "knip",
+    "lint-integration",
+    "oracle-check",
+    "protobuf",
+    "runners",
+    "scripts",
+    "stylelint",
+    "suppressions-py",
+}
+FULL_LABEL = "ci/full"
 
 
 class _Loader(yaml.SafeLoader):
@@ -121,6 +149,21 @@ def select(
     return sorted(selected)
 
 
+def skipped(ci: str, *, event: str, base_ref: str, labels: list[str]) -> list[str]:
+    """Returns the sorted IDs of the jobs in ci that the run skips."""
+    stacked = (
+        event == "pull_request"
+        and base_ref != "main"
+        and not base_ref.startswith("release/")
+        and FULL_LABEL not in labels
+    )
+    if not stacked:
+        return []
+    return sorted(
+        set(_needs(load(ci)[0].get("jobs", {}), "ok")) - STACKED - SHARED_JOBS
+    )
+
+
 def show(rev: str, path: str) -> str:
     return subprocess.run(
         ["git", "show", f"{rev}:{path}"], capture_output=True, text=True, check=True
@@ -128,6 +171,15 @@ def show(rev: str, path: str) -> str:
 
 
 def main(argv: list[str]) -> None:
+    if argv[1] == "--skip":
+        jobs = skipped(
+            Path(WORKFLOW).read_text(),
+            event=argv[2],
+            base_ref=argv[3],
+            labels=json.loads(argv[4]) or [],
+        )
+        print(json.dumps(jobs))
+        return
     base = argv[1]
     if not base:
         print("[]")

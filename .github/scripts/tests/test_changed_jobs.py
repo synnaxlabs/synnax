@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from changed_jobs import FILTER_REF, WORKFLOW, main, select
+from changed_jobs import FILTER_REF, STACKED, WORKFLOW, main, select, skipped
 
 CI = """\
 name: CI
@@ -176,8 +176,50 @@ class TestFilterEdits:
         assert run(filters=filters) == []
 
 
+HEAVY = ["alamos-go", "client-py", "core-image"]
+
+
+def skip(
+    base_ref: str, *, event: str = "pull_request", labels: list[str] | None = None
+) -> list[str]:
+    ci = CI.replace("docs", "format")
+    return skipped(ci, event=event, base_ref=base_ref, labels=labels or [])
+
+
+class TestStackedPullRequests:
+    """Tests the jobs that a pull request into another pull request's branch skips."""
+
+    def test_should_skip_every_job_but_the_fast_ones(self) -> None:
+        assert skip("sy-5127-parent") == HEAVY
+
+    def test_should_skip_nothing_for_main(self) -> None:
+        assert skip("main") == []
+
+    def test_should_skip_nothing_for_a_release_branch(self) -> None:
+        assert skip("release/0.62") == []
+
+    def test_should_skip_nothing_for_a_merge_group(self) -> None:
+        assert skip("", event="merge_group") == []
+
+    def test_should_skip_nothing_for_a_scheduled_run(self) -> None:
+        assert skip("", event="schedule") == []
+
+    def test_should_skip_nothing_with_the_full_label(self) -> None:
+        assert skip("sy-5127-parent", labels=["review/human", "ci/full"]) == []
+
+    def test_should_skip_with_other_labels(self) -> None:
+        assert skip("sy-5127-parent", labels=["review/human"]) == HEAVY
+
+
 class TestMain:
     """Tests the command line."""
+
+    def test_should_read_the_null_labels_of_a_merge_group(
+        self, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(Path(__file__).resolve().parents[3])
+        main(["changed_jobs.py", "--skip", "merge_group", "", "null"])
+        assert capsys.readouterr().out == "[]\n"
 
     def test_should_print_nothing_without_a_base(
         self, capsys: pytest.CaptureFixture[str]
@@ -192,5 +234,22 @@ def test_should_gate_every_filtered_job_on_its_ci_output() -> None:
     jobs = yaml.safe_load((root / WORKFLOW).read_text())["jobs"]
     for job, block in jobs.items():
         condition = str(block.get("if", ""))
-        if FILTER_REF.search(condition):
+        if set(FILTER_REF.findall(condition)) - {"ci", "skip"}:
             assert f"contains(fromJSON(needs.changes.outputs.ci), '{job}')" in condition
+
+
+def test_should_gate_every_slow_job_on_its_skip_output() -> None:
+    """Every job but the fast ones must skip when a stacked pull request lists it."""
+    root = Path(__file__).resolve().parents[3]
+    text = (root / WORKFLOW).read_text()
+    jobs = yaml.safe_load(text)["jobs"]
+    slow = skipped(text, event="pull_request", base_ref="parent", labels=[])
+    assert slow
+    for job in slow:
+        condition = str(jobs[job].get("if", ""))
+        assert f"!contains(fromJSON(needs.changes.outputs.skip), '{job}')" in condition
+
+
+def test_should_list_only_jobs_of_the_workflow_as_fast() -> None:
+    root = Path(__file__).resolve().parents[3]
+    assert set(yaml.safe_load((root / WORKFLOW).read_text())["jobs"]) >= STACKED

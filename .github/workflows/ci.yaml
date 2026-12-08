@@ -15,7 +15,10 @@
 # to the Console and client jobs. A merge group also skips the Windows C++ tests, which
 # the pull request already ran, because the Windows bots cannot keep up with the queue.
 # A Core change starts the Arc, client, and Driver C++ tests in a merge group, and in a
-# pull request only when it targets a release branch, which has no merge queue.
+# pull request only when it targets a release branch, which has no merge queue. A pull
+# request into the branch of another pull request runs only the checks and fast jobs
+# that changed_jobs.py lists. It runs every job after GitHub moves it to main, and the
+# merge queue runs every job before it lands.
 
 name: CI
 
@@ -99,8 +102,8 @@ permissions:
 jobs:
   # One output per key in .github/filters.yaml, true when the pull request or merge
   # group touched one of its paths. The ci output is a JSON list of the jobs that an
-  # edit to this file or the change map selects. spec_only is true when the change
-  # touches only unit tests.
+  # edit to this file or the change map selects, and skip lists the jobs that the run
+  # skips. spec_only is true when the change touches only unit tests.
   changes:
     name: Changes
     # paths-filter lists the changed files of a pull request through the API.
@@ -161,6 +164,7 @@ jobs:
       protobuf: ${{ steps.filter.outputs.protobuf }}
       py_packages: ${{ steps.filter.outputs.py_packages }}
       scripts: ${{ steps.filter.outputs.scripts }}
+      skip: ${{ steps.skip.outputs.jobs }}
       suppressions_py: ${{ steps.filter.outputs.suppressions_py }}
       runners: ${{ steps.filter.outputs.runners }}
       tls: ${{ steps.filter.outputs.tls }}
@@ -210,6 +214,18 @@ jobs:
           echo "$jobs"
           echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
 
+      - name: Find the jobs a stacked pull request skips
+        id: skip
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          EVENT: ${{ github.event_name }}
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          jobs=$(uv run --locked --project .github/scripts \
+            python .github/scripts/changed_jobs.py --skip "$EVENT" "$BASE_REF" "$LABELS")
+          echo "$jobs"
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
+
       - name: Find whether the change touches only unit tests
         id: spec
         env:
@@ -232,8 +248,9 @@ jobs:
     name: Alamos (Go)
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.alamos_go == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'alamos-go')
+      (inputs.full || needs.changes.outputs.alamos_go == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'alamos-go')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'alamos-go')
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: alamos-go
@@ -247,8 +264,9 @@ jobs:
     name: Alamos (Python)
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.alamos_py == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'alamos-py')
+      (inputs.full || needs.changes.outputs.alamos_py == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'alamos-py')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'alamos-py')
     uses: ./.github/workflows/test.py.yaml
     with:
       coverage_flag: alamos-py
@@ -265,8 +283,9 @@ jobs:
     name: Alamos (Python, lowest)
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.alamos_py == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'alamos-py-lowest')
+      (inputs.full || needs.changes.outputs.alamos_py == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'alamos-py-lowest')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'alamos-py-lowest')
     uses: ./.github/workflows/test.py.yaml
     with:
       directory: alamos/py
@@ -279,8 +298,9 @@ jobs:
     name: Alamos (TypeScript)
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.alamos_ts == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'alamos-ts')
+      (inputs.full || needs.changes.outputs.alamos_ts == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'alamos-ts')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'alamos-ts')
     uses: ./.github/workflows/test.ts.yaml
     with:
       coverage_flag: alamos-ts
@@ -299,9 +319,10 @@ jobs:
     name: Arc (C++)
     needs: [changes, core-image]
     if:
-      inputs.full || needs.changes.outputs.arc_cpp == 'true' || ((github.event_name !=
+      (inputs.full || needs.changes.outputs.arc_cpp == 'true' || ((github.event_name !=
       'pull_request' || github.base_ref != 'main') && needs.changes.outputs.core ==
-      'true') || contains(fromJSON(needs.changes.outputs.ci), 'arc-cpp')
+      'true') || contains(fromJSON(needs.changes.outputs.ci), 'arc-cpp')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'arc-cpp')
     uses: ./.github/workflows/test.cpp.yaml
     with:
       clang_tidy: ${{ inputs.full || needs.changes.outputs.arc_cpp == 'true' }}
@@ -322,8 +343,9 @@ jobs:
     name: Arc (Go)
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.arc_go == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'arc-go')
+      (inputs.full || needs.changes.outputs.arc_go == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'arc-go')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'arc-go')
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: arc-go
@@ -338,8 +360,9 @@ jobs:
     name: Arc (TypeScript)
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.arc_ts == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'arc-ts')
+      (inputs.full || needs.changes.outputs.arc_ts == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'arc-ts')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'arc-ts')
     uses: ./.github/workflows/test.ts.yaml
     with:
       coverage_flag: arc-ts
@@ -364,8 +387,9 @@ jobs:
     name: Cesium
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.cesium == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'cesium')
+      (inputs.full || needs.changes.outputs.cesium == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'cesium')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'cesium')
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: cesium
@@ -394,9 +418,10 @@ jobs:
     name: C++ client
     needs: [changes, core-image]
     if:
-      inputs.full || needs.changes.outputs.client_cpp == 'true' || ((github.event_name
+      (inputs.full || needs.changes.outputs.client_cpp == 'true' || ((github.event_name
       != 'pull_request' || github.base_ref != 'main') && needs.changes.outputs.core ==
-      'true') || contains(fromJSON(needs.changes.outputs.ci), 'client-cpp')
+      'true') || contains(fromJSON(needs.changes.outputs.ci), 'client-cpp')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'client-cpp')
     uses: ./.github/workflows/test.cpp.yaml
     with:
       clang_tidy: ${{ inputs.full || needs.changes.outputs.client_cpp == 'true' }}
@@ -417,9 +442,10 @@ jobs:
     name: Python client
     needs: [changes, core-image]
     if:
-      inputs.full || needs.changes.outputs.client_py == 'true' ||
+      (inputs.full || needs.changes.outputs.client_py == 'true' ||
       needs.changes.outputs.core == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'client-py')
+      contains(fromJSON(needs.changes.outputs.ci), 'client-py')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'client-py')
     uses: ./.github/workflows/test.py.yaml
     with:
       core_image: ${{ needs.core-image.outputs.image }}
@@ -441,9 +467,10 @@ jobs:
     name: Python client (lowest)
     needs: [changes, core-image]
     if:
-      inputs.full || needs.changes.outputs.client_py == 'true' ||
+      (inputs.full || needs.changes.outputs.client_py == 'true' ||
       needs.changes.outputs.core == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'client-py-lowest')
+      contains(fromJSON(needs.changes.outputs.ci), 'client-py-lowest')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'client-py-lowest')
     uses: ./.github/workflows/test.py.yaml
     with:
       core_image: ${{ needs.core-image.outputs.image }}
@@ -458,9 +485,10 @@ jobs:
     name: TypeScript client
     needs: [changes, core-image]
     if:
-      inputs.full || needs.changes.outputs.client_ts == 'true' ||
+      (inputs.full || needs.changes.outputs.client_ts == 'true' ||
       needs.changes.outputs.core == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'client-ts')
+      contains(fromJSON(needs.changes.outputs.ci), 'client-ts')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'client-ts')
     uses: ./.github/workflows/test.ts.yaml
     with:
       browsers: true
@@ -489,9 +517,10 @@ jobs:
     name: Console
     needs: [changes, core-image]
     if:
-      inputs.full || needs.changes.outputs.console == 'true' ||
+      (inputs.full || needs.changes.outputs.console == 'true' ||
       needs.changes.outputs.core == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'console')
+      contains(fromJSON(needs.changes.outputs.ci), 'console')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'console')
     uses: ./.github/workflows/test.ts.yaml
     with:
       browsers: true
@@ -516,8 +545,9 @@ jobs:
     name: Core
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.core == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'core')
+      (inputs.full || needs.changes.outputs.core == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'core')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'core')
     uses: ./.github/workflows/test.go.yaml
     with:
       cached: ${{ !inputs.full }}
@@ -538,8 +568,9 @@ jobs:
     name: Core image
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.core_image == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'core-image')
+      (inputs.full || needs.changes.outputs.core_image == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'core-image')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'core-image')
     permissions:
       contents: read
       packages: write
@@ -561,8 +592,9 @@ jobs:
     name: C++ benchmarks
     needs: changes
     if:
-      github.event_name == 'pull_request' && (needs.changes.outputs.cpp_bench == 'true'
-      || contains(fromJSON(needs.changes.outputs.ci), 'cpp-bench'))
+      (github.event_name == 'pull_request' && (needs.changes.outputs.cpp_bench == 'true'
+      || contains(fromJSON(needs.changes.outputs.ci), 'cpp-bench'))) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'cpp-bench')
     # The job reads the labels of the pull request.
     permissions:
       contents: read
@@ -650,8 +682,9 @@ jobs:
   desktop-shell:
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.desktop_shell == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'desktop-shell')
+      (inputs.full || needs.changes.outputs.desktop_shell == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'desktop-shell')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'desktop-shell')
     name: Desktop shell (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -785,8 +818,9 @@ jobs:
     name: Docs
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.docs == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'docs')
+      (inputs.full || needs.changes.outputs.docs == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'docs')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'docs')
     uses: ./.github/workflows/test.ts.yaml
     with:
       browsers: true
@@ -805,8 +839,9 @@ jobs:
     name: Docs site
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.docs == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'docs-site')
+      (inputs.full || needs.changes.outputs.docs == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'docs-site')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'docs-site')
     uses: ./.github/workflows/test.docs.yaml
     with:
       strict: *full
@@ -817,8 +852,9 @@ jobs:
     name: Drift
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.drift == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'drift')
+      (inputs.full || needs.changes.outputs.drift == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'drift')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'drift')
     uses: ./.github/workflows/test.ts.yaml
     with:
       coverage_flag: drift
@@ -835,9 +871,10 @@ jobs:
     name: Driver
     needs: [changes, core-image]
     if:
-      inputs.full || needs.changes.outputs.driver == 'true' || ((github.event_name !=
+      (inputs.full || needs.changes.outputs.driver == 'true' || ((github.event_name !=
       'pull_request' || github.base_ref != 'main') && needs.changes.outputs.core ==
-      'true') || contains(fromJSON(needs.changes.outputs.ci), 'driver')
+      'true') || contains(fromJSON(needs.changes.outputs.ci), 'driver')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'driver')
     uses: ./.github/workflows/test.cpp.yaml
     with:
       clang_tidy: ${{ inputs.full || needs.changes.outputs.driver == 'true' }}
@@ -864,8 +901,9 @@ jobs:
     name: Driver (TSan)
     needs: [changes, core-image]
     if:
-      inputs.full || needs.changes.outputs.driver == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'driver-tsan')
+      (inputs.full || needs.changes.outputs.driver == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'driver-tsan')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'driver-tsan')
     uses: ./.github/workflows/test.cpp.yaml
     with:
       core_image: ${{ needs.core-image.outputs.image }}
@@ -882,8 +920,9 @@ jobs:
     name: ESLint config
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.eslint_config == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'eslint-config')
+      (inputs.full || needs.changes.outputs.eslint_config == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'eslint-config')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'eslint-config')
     uses: ./.github/workflows/test.ts.yaml
     with:
       coverage_flag: eslint-config
@@ -1042,8 +1081,9 @@ jobs:
     name: Foundation
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.foundation == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'foundation')
+      (inputs.full || needs.changes.outputs.foundation == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'foundation')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'foundation')
     uses: ./.github/workflows/test.ts.yaml
     with:
       coverage_flag: foundation
@@ -1060,8 +1100,9 @@ jobs:
     name: Foundation build
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.foundation == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'foundation-site')
+      (inputs.full || needs.changes.outputs.foundation == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'foundation-site')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'foundation-site')
     permissions:
       contents: read
     uses: ./.github/workflows/build.site.yaml
@@ -1074,8 +1115,9 @@ jobs:
     name: Freighter (C++)
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.freighter_cpp == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'freighter-cpp')
+      (inputs.full || needs.changes.outputs.freighter_cpp == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'freighter-cpp')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'freighter-cpp')
     uses: ./.github/workflows/test.cpp.yaml
     with:
       clang_tidy: true
@@ -1092,8 +1134,9 @@ jobs:
     name: Freighter (Go)
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.freighter_go == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'freighter-go')
+      (inputs.full || needs.changes.outputs.freighter_go == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'freighter-go')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'freighter-go')
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: freighter-go
@@ -1107,8 +1150,9 @@ jobs:
     name: Freighter image
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.freighter_image == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'freighter-image')
+      (inputs.full || needs.changes.outputs.freighter_image == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'freighter-image')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'freighter-image')
     permissions:
       contents: read
       packages: write
@@ -1121,8 +1165,9 @@ jobs:
     name: Freighter (integration)
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.freighter_integration == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'freighter-integration')
+      (inputs.full || needs.changes.outputs.freighter_integration == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'freighter-integration')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'freighter-integration')
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: freighter-integration
@@ -1136,9 +1181,10 @@ jobs:
     name: Freighter (Python)
     needs: [changes, freighter-image]
     if:
-      inputs.full || needs.changes.outputs.freighter_py == 'true' ||
+      (inputs.full || needs.changes.outputs.freighter_py == 'true' ||
       needs.changes.outputs.freighter_integration == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'freighter-py')
+      contains(fromJSON(needs.changes.outputs.ci), 'freighter-py')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'freighter-py')
     uses: ./.github/workflows/test.py.yaml
     with:
       coverage_flag: freighter-py
@@ -1156,9 +1202,10 @@ jobs:
     name: Freighter (Python, lowest)
     needs: [changes, freighter-image]
     if:
-      inputs.full || needs.changes.outputs.freighter_py == 'true' ||
+      (inputs.full || needs.changes.outputs.freighter_py == 'true' ||
       needs.changes.outputs.freighter_integration == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'freighter-py-lowest')
+      contains(fromJSON(needs.changes.outputs.ci), 'freighter-py-lowest')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'freighter-py-lowest')
     uses: ./.github/workflows/test.py.yaml
     with:
       directory: freighter/py
@@ -1172,9 +1219,10 @@ jobs:
     name: Freighter (TypeScript)
     needs: [changes, freighter-image]
     if:
-      inputs.full || needs.changes.outputs.freighter_ts == 'true' ||
+      (inputs.full || needs.changes.outputs.freighter_ts == 'true' ||
       needs.changes.outputs.freighter_integration == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'freighter-ts')
+      contains(fromJSON(needs.changes.outputs.ci), 'freighter-ts')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'freighter-ts')
     uses: ./.github/workflows/test.ts.yaml
     with:
       coverage_flag: freighter-ts
@@ -1192,8 +1240,9 @@ jobs:
     name: Gorp
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.gorp == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'gorp')
+      (inputs.full || needs.changes.outputs.gorp == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'gorp')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'gorp')
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: gorp
@@ -1209,10 +1258,11 @@ jobs:
     name: Integration
     needs: changes
     if:
-      inputs.full || (github.event_name == 'merge_group' &&
+      (inputs.full || (github.event_name == 'merge_group' &&
       needs.changes.outputs.spec_only != 'true' || inputs.integration) &&
       (needs.changes.outputs.integration == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'integration'))
+      contains(fromJSON(needs.changes.outputs.ci), 'integration'))) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'integration')
     permissions:
       actions: read
       contents: write
@@ -1286,8 +1336,9 @@ jobs:
     name: Lyra
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.lyra == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'lyra')
+      (inputs.full || needs.changes.outputs.lyra == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'lyra')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'lyra')
     uses: ./.github/workflows/test.ts.yaml
     with:
       browsers: true
@@ -1306,8 +1357,9 @@ jobs:
     name: Oracle
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.oracle == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'oracle')
+      (inputs.full || needs.changes.outputs.oracle == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'oracle')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'oracle')
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: oracle
@@ -1331,8 +1383,9 @@ jobs:
     name: Oracle language
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.oracle_language == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'oracle-language')
+      (inputs.full || needs.changes.outputs.oracle_language == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'oracle-language')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'oracle-language')
     uses: ./.github/workflows/test.ts.yaml
     with:
       directory: oracle/lsp/extensions/vscode
@@ -1349,8 +1402,10 @@ jobs:
     name: Pluto
     needs: [changes, core-image]
     if:
-      inputs.full || needs.changes.outputs.pluto == 'true' || needs.changes.outputs.core
-      == 'true' || contains(fromJSON(needs.changes.outputs.ci), 'pluto')
+      (inputs.full || needs.changes.outputs.pluto == 'true' ||
+      needs.changes.outputs.core == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'pluto')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'pluto')
     uses: ./.github/workflows/test.ts.yaml
     with:
       browsers: true
@@ -1368,8 +1423,9 @@ jobs:
     name: Portal
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.portal == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'portal')
+      (inputs.full || needs.changes.outputs.portal == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'portal')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'portal')
     uses: ./.github/workflows/test.ts.yaml
     with:
       browsers: true
@@ -1388,8 +1444,9 @@ jobs:
     name: Portal build
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.portal == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'portal-site')
+      (inputs.full || needs.changes.outputs.portal == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'portal-site')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'portal-site')
     permissions:
       contents: read
     uses: ./.github/workflows/build.site.yaml
@@ -1410,8 +1467,9 @@ jobs:
     name: Python packages
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.py_packages == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'py-packages')
+      (inputs.full || needs.changes.outputs.py_packages == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'py-packages')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'py-packages')
     uses: ./.github/workflows/test.py.packages.yaml
 
   scripts:
@@ -1448,8 +1506,9 @@ jobs:
     name: Site common
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.site_common == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'site-common')
+      (inputs.full || needs.changes.outputs.site_common == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'site-common')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'site-common')
     uses: ./.github/workflows/test.ts.yaml
     with:
       coverage_flag: site-common
@@ -1466,7 +1525,7 @@ jobs:
     name: SOEM
     needs: changes
     # SOEM tests run only on macOS, so only a full run starts the job.
-    if: inputs.full
+    if: inputs.full && !contains(fromJSON(needs.changes.outputs.skip), 'soem')
     uses: ./.github/workflows/test.cpp.yaml
     with:
       macos: true
@@ -1480,8 +1539,9 @@ jobs:
     name: Studio
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.studio == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'studio')
+      (inputs.full || needs.changes.outputs.studio == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'studio')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'studio')
     uses: ./.github/workflows/test.ts.yaml
     with:
       directory: studio
@@ -1520,8 +1580,9 @@ jobs:
     name: Stylelint config
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.stylelint_config == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'stylelint-config')
+      (inputs.full || needs.changes.outputs.stylelint_config == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'stylelint-config')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'stylelint-config')
     uses: ./.github/workflows/test.ts.yaml
     with:
       directory: configs/stylelint
@@ -1535,8 +1596,9 @@ jobs:
     name: TLS
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.tls == 'true' || needs.changes.outputs.core
-      == 'true' || contains(fromJSON(needs.changes.outputs.ci), 'tls')
+      (inputs.full || needs.changes.outputs.tls == 'true' || needs.changes.outputs.core
+      == 'true' || contains(fromJSON(needs.changes.outputs.ci), 'tls')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'tls')
     uses: ./.github/workflows/test.tls.yaml
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -1546,8 +1608,9 @@ jobs:
     name: Vite plugin
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.vite_plugin == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'vite-plugin')
+      (inputs.full || needs.changes.outputs.vite_plugin == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'vite-plugin')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'vite-plugin')
     uses: ./.github/workflows/test.ts.yaml
     with:
       coverage_flag: vite-plugin
@@ -1564,8 +1627,9 @@ jobs:
     name: Website
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.www == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'www')
+      (inputs.full || needs.changes.outputs.www == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'www')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'www')
     uses: ./.github/workflows/test.ts.yaml
     with:
       coverage_flag: www
@@ -1582,8 +1646,9 @@ jobs:
     name: Website build
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.www == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'www-site')
+      (inputs.full || needs.changes.outputs.www == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'www-site')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'www-site')
     permissions:
       contents: read
     uses: ./.github/workflows/build.site.yaml
@@ -1596,8 +1661,9 @@ jobs:
     name: X (C++)
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.x_cpp == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'x-cpp')
+      (inputs.full || needs.changes.outputs.x_cpp == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'x-cpp')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'x-cpp')
     uses: ./.github/workflows/test.cpp.yaml
     with:
       clang_tidy: true
@@ -1614,8 +1680,9 @@ jobs:
     name: X (Go)
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.x_go == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'x-go')
+      (inputs.full || needs.changes.outputs.x_go == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'x-go')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'x-go')
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: x-go
@@ -1631,8 +1698,9 @@ jobs:
     name: X (Python)
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.x_py == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'x-py')
+      (inputs.full || needs.changes.outputs.x_py == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'x-py')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'x-py')
     uses: ./.github/workflows/test.py.yaml
     with:
       coverage_flag: x-py
@@ -1650,8 +1718,9 @@ jobs:
     name: X (Python, lowest)
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.x_py == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'x-py-lowest')
+      (inputs.full || needs.changes.outputs.x_py == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'x-py-lowest')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'x-py-lowest')
     uses: ./.github/workflows/test.py.yaml
     with:
       directory: x/py
@@ -1664,8 +1733,9 @@ jobs:
     name: X (TypeScript)
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.x_ts == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'x-ts')
+      (inputs.full || needs.changes.outputs.x_ts == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'x-ts')) &&
+      !contains(fromJSON(needs.changes.outputs.skip), 'x-ts')
     uses: ./.github/workflows/test.ts.yaml
     with:
       coverage_flag: x-ts
