@@ -66,6 +66,73 @@ export const createDeviceChannels = <
   },
 });
 
+/** The channels that deploys made, as a typed record of a make stores them. */
+export interface RecordChannels {
+  reads: Channels["read"];
+  writes: Record<string, { channel: channel.Key }>;
+}
+
+/** A typed record that bus tasks run on, such as a UDP socket. */
+export interface TypedRecord extends RecordChannels {
+  key: string;
+  name: string;
+  rack: rack.Key;
+}
+
+export interface CreateRecordChannelsParams<R extends TypedRecord> {
+  retrieve: (client: Synnax, key: string) => Promise<R>;
+  /** Replaces each map of the record with the key that changed holds. */
+  set: (client: Synnax, key: string, changed: Partial<RecordChannels>) => Promise<void>;
+}
+
+const toChannels = ({ reads, writes }: RecordChannels): Channels => ({
+  read: reads,
+  write: Object.fromEntries(
+    Object.entries(writes).map(([k, { channel }]) => [k, channel]),
+  ),
+});
+
+const toWrites = (write: Channels["write"]): RecordChannels["writes"] =>
+  Object.fromEntries(Object.entries(write).map(([k, channel]) => [k, { channel }]));
+
+/**
+ * Returns stored with the entries that changed from before to after, so the entries
+ * that a concurrent deploy wrote survive.
+ */
+const merge = <V>(
+  stored: Record<string, V>,
+  before: Record<string, V>,
+  after: Record<string, V>,
+): Record<string, V> => {
+  const kept = Object.entries(stored).filter(([k]) => !(k in before) || k in after);
+  const changed = Object.entries(after).filter(([k, v]) => !deep.equal(before[k], v));
+  return Object.fromEntries([...kept, ...changed]);
+};
+
+/**
+ * Returns the store of the channels that a typed record keeps in its reads and writes.
+ * A store re-reads the record and replaces only the maps that the deploy changed.
+ */
+export const createRecordChannels = <R extends TypedRecord>({
+  retrieve,
+  set,
+}: CreateRecordChannelsParams<R>): ChannelStore<R> => ({
+  of: toChannels,
+  retrieve: async (client, key) => {
+    const r = await retrieve(client, key);
+    return { key, name: r.name, rack: r.rack, ...toChannels(r) };
+  },
+  store: async (client, { key, read, write }, before) => {
+    const stored = toChannels(await retrieve(client, key));
+    const reads = merge(stored.read, before.read, read);
+    const writes = merge(stored.write, before.write, write);
+    const changed: Partial<RecordChannels> = {};
+    if (!deep.equal(reads, stored.read)) changed.reads = reads;
+    if (!deep.equal(writes, stored.write)) changed.writes = toWrites(writes);
+    if (Object.keys(changed).length > 0) await set(client, key, changed);
+  },
+});
+
 /** The device module of a make whose tasks run on one device. */
 export interface DeviceModule<
   D extends Pick<device.Device, "key" | "name" | "configured">,

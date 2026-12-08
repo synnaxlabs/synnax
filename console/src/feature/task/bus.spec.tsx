@@ -19,7 +19,6 @@ import { renderPalette } from "@/feature/command/testutil";
 import { Serial } from "@/feature/serial";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
-import { createUDPDevice } from "@/feature/udp/testutil";
 import type { Command } from "@/platform/command";
 import type { Device } from "@/platform/device";
 import { createDeviceResource, renderMenuItem } from "@/platform/device/testutil";
@@ -66,10 +65,6 @@ const MAKES: Make[] = [
     name: "UDP",
     sentenceName: "UDP",
     task: UDP.Task,
-    devices: {
-      ContextMenuItems: UDP.ContextMenuItems,
-      create: createUDPDevice,
-    },
   },
 ];
 
