@@ -40,8 +40,6 @@ export interface ContextMenuProps {
   replacedItems?: readonly MenuItemKey[];
   /** Edits the name of the task or of its Arc. Without it, Rename is absent. */
   onRename?: (record: task.Task) => void;
-  /** The command whose keys Rename shows on this surface. Rename binds nothing. */
-  renameShortcut?: string;
   /** Items the surface adds among the export and link items. */
   extraMenuItems?: ReactNode;
 }
@@ -96,7 +94,6 @@ const TaskMenu = ({
   primaryMenuItems,
   replacedItems,
   onRename,
-  renameShortcut,
   extraMenuItems,
 }: TaskMenuProps): ReactElement => {
   const plot = PlatformTask.usePlot();
@@ -184,7 +181,7 @@ const TaskMenu = ({
         </Menu.Item>
       )}
       {canUpdate && single != null && onRename != null && (
-        <Base.RenameItem onClick={() => onRename(single)} shortcut={renameShortcut} />
+        <Base.RenameItem onClick={() => onRename(single)} />
       )}
       <Menu.Divider />
       {canUpdate && (

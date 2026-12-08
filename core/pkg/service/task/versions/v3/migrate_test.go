@@ -156,7 +156,7 @@ var _ = Describe("NewMigration", func() {
 					_ context.Context,
 					_ gorp.Snapshot,
 					name string,
-					_ *arctask.Config,
+					_, _ *arctask.Config,
 				) (func(context.Context, gorp.Tx) error, error) {
 					return resolve(name), nil
 				},

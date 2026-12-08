@@ -23,7 +23,7 @@ from synnax.serial.port.types_gen import (
     Where,
     WhereInput,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 
@@ -34,16 +34,6 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     ports: list[Port]
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[Action]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class Client:
@@ -82,7 +72,7 @@ class Client:
         :raises NotFoundError: If no port has the key.
         :raises ValidationError: If an action fails or the result is invalid.
         """
-        req = _DispatchRequest(key=key, actions=normalize(actions))
+        req = DispatchRequest[Key, Action](key=key, actions=normalize(actions))
         self._client.send("/serial/port/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
@@ -91,7 +81,7 @@ class Client:
         :param keys: The keys of the ports to delete.
         """
         self._client.send(
-            "/serial/port/delete", _DeleteRequest(keys=normalize(keys)), Empty
+            "/serial/port/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
 
     @overload

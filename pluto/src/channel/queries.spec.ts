@@ -9,10 +9,10 @@
 
 import { channel, DataType, project, type Synnax } from "@synnaxlabs/client";
 import {
-  builtInsFetches,
+  builtinsFetches,
   createTestClient,
   holdResponses,
-  isBuiltInsFetch,
+  isBuiltinsFetch,
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
@@ -60,14 +60,14 @@ describe("useList with the built-in keys", () => {
     const send = spyOnSend(client);
     await client.connect();
     await waitForStreamLive(client.connection);
-    await expect.poll(() => builtInsFetches(send).length).toBeGreaterThan(0);
-    await builtInsFetches(send)[0];
+    await expect.poll(() => builtinsFetches(send).length).toBeGreaterThan(0);
+    await builtinsFetches(send)[0];
     expect(await scrollToEnd(client)).toEqual({ length: SCROLL_COUNT, complete: true });
   }, 60000);
 
   it("should scroll to the end before the built-in keys arrive", async () => {
     const client = createTestClient();
-    holdResponses(client, isBuiltInsFetch);
+    holdResponses(client, isBuiltinsFetch);
     await client.connect();
     await waitForStreamLive(client.connection);
     expect(await scrollToEnd(client)).toEqual({ length: SCROLL_COUNT, complete: true });
@@ -89,7 +89,7 @@ describe("queries", () => {
   });
 
   describe("useList", () => {
-    it("should leave out built-in channels unless the query sets where.builtIn", async () => {
+    it("should leave out built-in channels unless the query sets where.builtin", async () => {
       const ch = await client.channels.create({
         name: id.create(),
         dataType: DataType.FLOAT32,
@@ -99,21 +99,21 @@ describe("queries", () => {
       const { result } = renderHook(
         () => ({
           visible: Channel.useList({ query: { where: { name } } }),
-          builtIn: Channel.useList({
-            query: { where: { name, builtIn: { eq: true } } },
+          builtin: Channel.useList({
+            query: { where: { name, builtin: { eq: true } } },
           }),
         }),
         { wrapper },
       );
       act(() => {
         result.current.visible.more();
-        result.current.builtIn.more();
+        result.current.builtin.more();
       });
       await waitFor(() => {
         expect(result.current.visible.data).toEqual([ch.key]);
-        expect(result.current.builtIn.data.length).toBeGreaterThan(0);
+        expect(result.current.builtin.data.length).toBeGreaterThan(0);
       });
-      expect(result.current.builtIn.data).not.toContain(ch.key);
+      expect(result.current.builtin.data).not.toContain(ch.key);
     });
   });
 
@@ -668,7 +668,7 @@ describe("queries", () => {
       await waitFor(() =>
         expect(result.current.kind.data).toEqual({
           icon: Channel.resolveIcon(ch.payload),
-          builtIn: false,
+          builtin: false,
           virtual: true,
         }),
       );

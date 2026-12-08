@@ -30,7 +30,8 @@
 #include "x/cpp/payload/number.h"
 #include "x/cpp/payload/types.gen.h"
 #include "x/cpp/telem/data_type.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/time_span.h"
+#include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/api/icd/pb/icd.pb.h"

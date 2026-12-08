@@ -88,7 +88,7 @@ export class SourcePipeline<V>
     Object.entries(segments).forEach(([id, spec]) => {
       const t = factory.create(spec);
       if (t == null) return;
-      // Safe to do a cast here because we validated props with zod.
+      // The props passed zod validation, so the cast is safe.
       this.sources[id] = t as Source<any>;
     });
 
@@ -155,7 +155,7 @@ export class SinkPipeline<V>
     Object.entries(segments).forEach(([id, spec]) => {
       const t = factory.create(spec);
       if (t == null) return;
-      // Safe to cast here because we validated props with zod.
+      // The props passed zod validation, so the cast is safe.
       this.sinks[id] = t as Sink<any>;
     });
 

@@ -176,7 +176,7 @@ describe("queries", () => {
       });
       await waitFor(() => {
         expect(result.current?.name).toEqual("updated-name");
-        expect(result.current?.status).not.toBeUndefined();
+        expect(result.current?.status?.variant).toEqual("success");
       });
     });
 
@@ -197,7 +197,10 @@ describe("queries", () => {
       );
       await waitFor(() => expect(result1.current).not.toBeNull());
       expect(result1.current?.key).toEqual(dev.key);
-      expect(result1.current?.status).toBeDefined();
+      expect(result1.current?.status).toMatchObject({
+        variant: "disabled",
+        message: "Device status unknown",
+      });
       await act(async () => {
         await client.statuses.set(
           status.create<typeof device.statusDetailsZ>({
@@ -775,7 +778,10 @@ describe("queries", () => {
       });
 
       expect(devices).toHaveLength(1);
-      expect(devices[0].status).toBeDefined();
+      expect(devices[0].status).toMatchObject({
+        variant: "disabled",
+        message: "Device status unknown",
+      });
       expect(devices[0].status?.owner).toEqual(device.resourceID(dev.key));
     });
 
@@ -799,7 +805,10 @@ describe("queries", () => {
       });
 
       expect(devices).toHaveLength(1);
-      expect(devices[0].status).toBeDefined();
+      expect(devices[0].status).toMatchObject({
+        variant: "disabled",
+        message: "Device status unknown",
+      });
     });
   });
 

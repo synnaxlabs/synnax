@@ -33,6 +33,14 @@ export const badRequest = (message: string, options?: ErrorOptions): HTTPError =
 export const tooMany = (): HTTPError =>
   new HTTPError(429, "Too many activations. Try again later.");
 
+const INTERNAL = "Internal error";
+
+/**
+ * concealed answers a refusal exactly as an unexpected failure, so the client cannot
+ * tell that it was refused.
+ */
+export const concealed = (): HTTPError => new HTTPError(500, INTERNAL);
+
 /**
  * toResponse turns a thrown error into the response a JSON route returns: `{ error }`,
  * or `{ error, code }` when the error has a code.
@@ -46,5 +54,5 @@ export const toResponse = (err: unknown): Response => {
     );
   }
   console.error(err);
-  return Response.json({ error: "Internal error" }, { status: 500 });
+  return Response.json({ error: INTERNAL }, { status: 500 });
 };

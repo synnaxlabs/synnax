@@ -24,7 +24,7 @@
 #include "x/cpp/filter/proto.gen.h"
 #include "x/cpp/pb/pb.h"
 #include "x/cpp/telem/proto.gen.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/time_range.h"
 
 #include "core/pkg/api/ranger/pb/ranger.pb.h"
 #include "core/pkg/service/ranger/pb/ranger.pb.h"

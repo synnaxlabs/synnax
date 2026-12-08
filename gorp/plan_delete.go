@@ -16,7 +16,9 @@ import (
 	"strings"
 
 	"github.com/synnaxlabs/gorp/internal/key"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // DeleteEffect is what a delete does to one entry that holds an entry it removes.
@@ -51,9 +53,10 @@ func compareDeleteEffects(a, b DeleteEffect) int {
 // removes, through each reference and its OnDelete. Cascades lists each holder once,
 // with its lowest reference and target, sorted by holder, reference, then target.
 // Restricts lists each holder once, with the first reference and target that the delete
-// meets, in the order that the delete checks them. Detaches and Weak list a holder once
-// for each target, in the order that the delete meets them, so one holder can be in
-// both. A holder that the delete removes is only in Cascades.
+// meets, in the order that the delete checks them. Detaches, Weak, and Drops list a
+// holder once for each reference and target, in the order that the delete meets them,
+// so one holder can be in several. A holder that the delete removes is only in
+// Cascades.
 type DeleteEffects struct {
 	// Cascades are the entries that the delete would delete too.
 	Cascades []DeleteEffect
@@ -66,6 +69,12 @@ type DeleteEffects struct {
 	// Weak are the entries that the delete would keep unchanged, holding a target
 	// through a Weak reference.
 	Weak []DeleteEffect
+	// Drops are the Restrict holders that Drop picked, which the delete would keep and
+	// rewrite, losing the part that holds each target.
+	Drops []DeleteEffect
+	// links holds every Restrict link of the holders in Restricts, in the order that
+	// the delete meets them.
+	links []restriction
 	// tx is the transaction that planned the delete, nil for a snapshot.
 	tx *txState
 	// seq is the number of writes that tx had made when it planned the delete.
@@ -100,6 +109,7 @@ func current[K Key](e DeleteEffects, tx Tx, r *registry, table string, keys []K)
 		e.Detaches,
 		e.Restricts,
 		e.Weak,
+		e.Drops,
 	} {
 		for _, d := range effects {
 			at, written := changes.at[d.Holder]
@@ -216,12 +226,57 @@ func (t *Table[K, E]) PlanDelete(
 			)
 		}
 	}
+	effects.links = slices.DeleteFunc(w.links, func(rs restriction) bool {
+		return w.plan.contains(rs.dependent)
+	})
 	if st := snap.txIdentity(); st != nil {
 		effects.tx, effects.seq = st, st.changes.seq
 		effects.version = t.db.registry.version.Load()
 		effects.table, effects.keys = t.name, existing
 	}
 	return effects, nil
+}
+
+// Drop returns e with each holder in Restricts that drop accepts moved to Drops, once
+// for each Restrict reference and target through which it holds an entry that the
+// delete removes. A delete planned with the result keeps each such holder and removes
+// the part of it that holds each target, through the reference's Drop. Drop fails with
+// a validation error when one of those references has no Drop.
+func (e DeleteEffects) Drop(drop func(holder Target) bool) (DeleteEffects, error) {
+	dropped := make(set.Set[Target])
+	for _, r := range e.Restricts {
+		if drop(r.Holder) {
+			dropped.Add(r.Holder)
+		}
+	}
+	if len(dropped) == 0 {
+		return e, nil
+	}
+	drops := slices.Clone(e.Drops)
+	for _, rs := range e.links {
+		if !dropped.Contains(rs.dependent) {
+			continue
+		}
+		if !rs.ref.canDrop() {
+			return DeleteEffects{}, errors.Wrapf(
+				validate.ErrValidation,
+				"cannot drop %s %s from %s %s because it references it through %s, "+
+					"which cannot drop",
+				rs.target.Table,
+				rs.target.Key,
+				rs.dependent.Table,
+				rs.dependent.Key,
+				rs.ref.referenceName(),
+			)
+		}
+		drops = append(drops, newDeleteEffect(rs.ref, rs.dependent, rs.target))
+	}
+	e.Drops = drops
+	e.Restricts = slices.DeleteFunc(
+		slices.Clone(e.Restricts),
+		func(r DeleteEffect) bool { return dropped.Contains(r.Holder) },
+	)
+	return e, nil
 }
 
 // lowestPerHolder sorts effects and keeps the first effect of each holder.

@@ -479,6 +479,23 @@ describe("Diagram", () => {
       await waitFor(() => expect(zoomOf(onViewportChange)).toBeCloseTo(1.25));
     });
 
+    // The press and two repeats step three stops.
+    it.each([
+      { code: "Equal", key: "=", to: 1.5 },
+      { code: "Minus", key: "-", to: 0.75 },
+    ])(
+      "should step on each repeat of a held Command+$code",
+      async ({ code, key, to }) => {
+        const onViewportChange = await renderFocused();
+        const press = { key, code, metaKey: true };
+        fireEvent.keyDown(container(), press);
+        fireEvent.keyDown(container(), { ...press, repeat: true });
+        fireEvent.keyDown(container(), { ...press, repeat: true });
+        fireEvent.keyUp(container(), press);
+        await waitFor(() => expect(zoomOf(onViewportChange)).toBeCloseTo(to));
+      },
+    );
+
     // macOS sends no key up for = while Cmd is held.
     it("should step once for each press when the key up is lost", async () => {
       const onViewportChange = await renderFocused();

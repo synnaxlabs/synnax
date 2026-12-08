@@ -41,7 +41,10 @@ const MOUSE_BUTTONS: MouseButton[] = ["left", "middle", "right"];
 const LEFT_BUTTON = 0;
 const RIGHT_BUTTON = 2;
 
-/** A key held with a mouse button. Mod is Command on macOS and Control elsewhere. */
+/**
+ * A key held with a mouse button. Mod shows as Command on macOS and Control elsewhere,
+ * but either key holds it on every platform.
+ */
 export type Modifier = "Shift" | "Alt" | "Mod";
 
 /** A press of a mouse button, alone or with one modifier key. */
@@ -198,20 +201,77 @@ export const modeOf = (
   return plain;
 };
 
-const BUTTON_KEYS: Record<MouseButton, string> = {
+const CLICKS: Record<MouseButton, string> = {
   left: "Click",
   middle: "Middle click",
   right: "Right click",
 };
 
-/** @returns the gesture as a binding, for {@link Shortcut.Text} to print. */
-export const bindingOf = ({ button, modifier }: Gesture): Shortcut.Binding => [
+const DRAGS: Record<MouseButton, string> = {
+  left: "Drag",
+  middle: "Middle drag",
+  right: "Right drag",
+};
+
+const chordOf = (key: string, modifier?: Modifier): Shortcut.Binding => [
   {
-    key: BUTTON_KEYS[button],
+    key,
     mod: modifier === "Mod",
     alt: modifier === "Alt",
     shift: modifier === "Shift",
     control: false,
+  },
+];
+
+/** @returns a click of the gesture as a binding, for {@link Shortcut.Text} to print. */
+export const bindingOf = ({ button, modifier }: Gesture): Shortcut.Binding =>
+  chordOf(CLICKS[button], modifier);
+
+/** @returns a drag of the gesture as a binding, for {@link Shortcut.Text} to print. */
+export const dragBindingOf = ({ button, modifier }: Gesture): Shortcut.Binding =>
+  chordOf(DRAGS[button], modifier);
+
+/**
+ * @returns a scroll with the modifier as a binding, for {@link Shortcut.Text} to print.
+ */
+export const scrollBindingOf = (modifier?: Modifier): Shortcut.Binding =>
+  chordOf("Scroll", modifier);
+
+/** A gesture as a person reads it, such as "Pan" on Shift+Drag. */
+export interface GestureDescription {
+  /** Unique among the gestures of one view. */
+  key: string;
+  name: string;
+  bindings: Shortcut.Binding[];
+}
+
+// A scroll with each of these keys held zooms along one axis only.
+const ZOOM_X_MODIFIER: Modifier = "Alt";
+const ZOOM_Y_MODIFIER: Modifier = "Mod";
+
+/**
+ * @returns the mouse gestures of a viewport with the gestures, as a person reads them.
+ */
+export const describeGestures = ({
+  zoom,
+  pan,
+  select,
+  zoomReset,
+}: Gestures): GestureDescription[] => [
+  { key: "zoom-area", name: "Zoom to an area", bindings: zoom.map(dragBindingOf) },
+  { key: "pan", name: "Pan", bindings: pan.map(dragBindingOf) },
+  { key: "select", name: "Select a span", bindings: select.map(dragBindingOf) },
+  { key: "reset", name: "Reset the zoom", bindings: zoomReset.map(bindingOf) },
+  { key: "zoom", name: "Zoom", bindings: [scrollBindingOf()] },
+  {
+    key: "zoom-x",
+    name: "Zoom along X",
+    bindings: [scrollBindingOf(ZOOM_X_MODIFIER)],
+  },
+  {
+    key: "zoom-y",
+    name: "Zoom along Y",
+    bindings: [scrollBindingOf(ZOOM_Y_MODIFIER)],
   },
 ];
 
@@ -255,8 +315,8 @@ export const use = ({
   const dragBoundRef = useRef<DragBound | null>(null);
   const [previewMode, setPreviewMode] = useState<Mode>(defaultMode);
   const [stateRef, setStateRef] = useStateRef<box.Box>(initial);
-  // stateRef holds the start of the previous pan, so comparing against it re-renders
-  // even when the viewport barely moved. This ref holds the result of the previous pan.
+  // The cursor of the last pan change. Each change re-renders, so a pan sends one only
+  // once the cursor moves CURSOR_TRANSLATION_THRESHOLD or more from this point.
   const prevCursorRef = useRef<xy.XY>(xy.ZERO);
   const canvasRef = useRef<HTMLDivElement | null>(null);
 
@@ -485,13 +545,13 @@ export const use = ({
       const cursor = s2.pos(xy.construct(e));
       // The keys come from the last key or pointer event, not the wheel event: a
       // trackpad pinch sends wheel events that hold Control.
-      const { ctrlKey, metaKey, altKey } = modifiers.current;
-      const holdX = ctrlKey || metaKey;
-      const s = scale.XY.magnify({ x: holdX ? 1 : sf, y: altKey ? 1 : sf });
+      const holdX = holds(ZOOM_Y_MODIFIER, modifiers.current);
+      const holdY = holds(ZOOM_X_MODIFIER, modifiers.current);
+      const s = scale.XY.magnify({ x: holdX ? 1 : sf, y: holdY ? 1 : sf });
       let next = s.box(stateRef.current);
       next = box.translate(next, {
         x: holdX ? 0 : cursor.x * (1 - sf),
-        y: altKey ? 0 : cursor.y * (1 - sf),
+        y: holdY ? 0 : cursor.y * (1 - sf),
       });
       setMaskBox(box.ZERO);
       setStateRef(next);

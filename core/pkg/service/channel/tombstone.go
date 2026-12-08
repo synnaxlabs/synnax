@@ -569,13 +569,13 @@ func created(channels []Channel, written Keys) []Channel {
 func (s *Service) Heal(ctx context.Context) error {
 	s.healing.Store(true)
 	return s.db.WithTx(ctx, func(tx gorp.Tx) error {
-		var builtIns []Channel
+		var builtins []Channel
 		if err := s.table.NewRetrieve().
-			Where(gorp.MatchKeys[Key, Channel](s.builtIns.Load().keys()...)).
-			Entries(&builtIns).
+			Where(gorp.MatchKeys[Key, Channel](s.builtins.Load().keys()...)).
+			Entries(&builtins).
 			Exec(ctx, tx); err != nil {
 			return err
 		}
-		return s.NewWriter(tx).heal(ctx, builtIns, nil)
+		return s.NewWriter(tx).heal(ctx, builtins, nil)
 	})
 }

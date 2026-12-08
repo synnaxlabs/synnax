@@ -104,7 +104,7 @@ const createTarget = async (
     key: "t1",
     topic: "plant.pumps",
     icd: ic.key,
-    message: { message: message.key, bindings: ICD.Write.suit([], message) },
+    message: ICD.Write.create(message),
     ...overrides,
   });
   return { ic, message, target };
@@ -251,6 +251,14 @@ describe("Kafka Write form", () => {
     await screen.findByText("Produce");
     expect(screen.getByDisplayValue(TOPIC)).toBeTruthy();
   }, 30_000);
+
+  it("should focus the tree on a new target", async () => {
+    const { dev, draft } = await renderWrite();
+    await addSampledTarget(dev, draft.key, [createShape(["pump-1"], 2, "/speed")]);
+    const item = await screen.findByRole("treeitem", { name: /JSON.*pump-1/ });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tree")));
+    expect(item.getAttribute("aria-selected")).toBe("true");
+  });
 
   it("should not search the ICDs for a message that the device stores channels for", async () => {
     const fresh = createTestClient();

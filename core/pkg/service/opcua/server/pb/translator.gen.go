@@ -34,7 +34,7 @@ func SecuredChannelToPB(r server.SecuredChannel) (*SecuredChannel, error) {
 	if err != nil {
 		return nil, err
 	}
-	serverTrustVal, err := ServerTrustToPB(r.ServerTrust)
+	serverTrustVal, err := TrustToPB(r.ServerTrust)
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +65,7 @@ func SecuredChannelFromPB(pb *SecuredChannel) (server.SecuredChannel, error) {
 		return server.SecuredChannel{}, err
 	}
 	if pb.ServerTrust != nil {
-		r.ServerTrust, err = ServerTrustFromPB(pb.ServerTrust)
+		r.ServerTrust, err = TrustFromPB(pb.ServerTrust)
 		if err != nil {
 			return server.SecuredChannel{}, err
 		}
@@ -860,27 +860,27 @@ func CertificateAuthsFromPB(pbs []*AuthCertificatePayload) ([]server.Certificate
 	return result, nil
 }
 
-// FirstUseServerTrustToPB converts FirstUseServerTrust to ServerTrustFirstUsePayload.
-func FirstUseServerTrustToPB(r server.FirstUseServerTrust) (*ServerTrustFirstUsePayload, error) {
-	pb := &ServerTrustFirstUsePayload{}
+// FirstUseTrustToPB converts FirstUseTrust to TrustFirstUsePayload.
+func FirstUseTrustToPB(r server.FirstUseTrust) (*TrustFirstUsePayload, error) {
+	pb := &TrustFirstUsePayload{}
 	return pb, nil
 }
 
-// FirstUseServerTrustFromPB converts ServerTrustFirstUsePayload to FirstUseServerTrust.
-func FirstUseServerTrustFromPB(pb *ServerTrustFirstUsePayload) (server.FirstUseServerTrust, error) {
-	var r server.FirstUseServerTrust
+// FirstUseTrustFromPB converts TrustFirstUsePayload to FirstUseTrust.
+func FirstUseTrustFromPB(pb *TrustFirstUsePayload) (server.FirstUseTrust, error) {
+	var r server.FirstUseTrust
 	if pb == nil {
 		return r, nil
 	}
 	return r, nil
 }
 
-// FirstUseServerTrustsToPB converts a slice of FirstUseServerTrust to ServerTrustFirstUsePayload.
-func FirstUseServerTrustsToPB(rs []server.FirstUseServerTrust) ([]*ServerTrustFirstUsePayload, error) {
-	result := make([]*ServerTrustFirstUsePayload, len(rs))
+// FirstUseTrustsToPB converts a slice of FirstUseTrust to TrustFirstUsePayload.
+func FirstUseTrustsToPB(rs []server.FirstUseTrust) ([]*TrustFirstUsePayload, error) {
+	result := make([]*TrustFirstUsePayload, len(rs))
 	for i := range rs {
 		var err error
-		result[i], err = FirstUseServerTrustToPB(rs[i])
+		result[i], err = FirstUseTrustToPB(rs[i])
 		if err != nil {
 			return nil, err
 		}
@@ -888,12 +888,12 @@ func FirstUseServerTrustsToPB(rs []server.FirstUseServerTrust) ([]*ServerTrustFi
 	return result, nil
 }
 
-// FirstUseServerTrustsFromPB converts a slice of ServerTrustFirstUsePayload to FirstUseServerTrust.
-func FirstUseServerTrustsFromPB(pbs []*ServerTrustFirstUsePayload) ([]server.FirstUseServerTrust, error) {
-	result := make([]server.FirstUseServerTrust, len(pbs))
+// FirstUseTrustsFromPB converts a slice of TrustFirstUsePayload to FirstUseTrust.
+func FirstUseTrustsFromPB(pbs []*TrustFirstUsePayload) ([]server.FirstUseTrust, error) {
+	result := make([]server.FirstUseTrust, len(pbs))
 	for i, pb := range pbs {
 		var err error
-		result[i], err = FirstUseServerTrustFromPB(pb)
+		result[i], err = FirstUseTrustFromPB(pb)
 		if err != nil {
 			return nil, err
 		}
@@ -901,34 +901,34 @@ func FirstUseServerTrustsFromPB(pbs []*ServerTrustFirstUsePayload) ([]server.Fir
 	return result, nil
 }
 
-// PinnedServerTrustToPB converts PinnedServerTrust to ServerTrustPinnedPayload.
-func PinnedServerTrustToPB(r server.PinnedServerTrust) (*ServerTrustPinnedPayload, error) {
-	pb := &ServerTrustPinnedPayload{
+// PinnedTrustToPB converts PinnedTrust to TrustPinnedPayload.
+func PinnedTrustToPB(r server.PinnedTrust) (*TrustPinnedPayload, error) {
+	pb := &TrustPinnedPayload{
 		Certificate: r.Certificate.String(),
 	}
 	return pb, nil
 }
 
-// PinnedServerTrustFromPB converts ServerTrustPinnedPayload to PinnedServerTrust.
-func PinnedServerTrustFromPB(pb *ServerTrustPinnedPayload) (server.PinnedServerTrust, error) {
-	var r server.PinnedServerTrust
+// PinnedTrustFromPB converts TrustPinnedPayload to PinnedTrust.
+func PinnedTrustFromPB(pb *TrustPinnedPayload) (server.PinnedTrust, error) {
+	var r server.PinnedTrust
 	if pb == nil {
 		return r, nil
 	}
 	var err error
 	r.Certificate, err = uuid.Parse(pb.Certificate)
 	if err != nil {
-		return server.PinnedServerTrust{}, err
+		return server.PinnedTrust{}, err
 	}
 	return r, nil
 }
 
-// PinnedServerTrustsToPB converts a slice of PinnedServerTrust to ServerTrustPinnedPayload.
-func PinnedServerTrustsToPB(rs []server.PinnedServerTrust) ([]*ServerTrustPinnedPayload, error) {
-	result := make([]*ServerTrustPinnedPayload, len(rs))
+// PinnedTrustsToPB converts a slice of PinnedTrust to TrustPinnedPayload.
+func PinnedTrustsToPB(rs []server.PinnedTrust) ([]*TrustPinnedPayload, error) {
+	result := make([]*TrustPinnedPayload, len(rs))
 	for i := range rs {
 		var err error
-		result[i], err = PinnedServerTrustToPB(rs[i])
+		result[i], err = PinnedTrustToPB(rs[i])
 		if err != nil {
 			return nil, err
 		}
@@ -936,12 +936,12 @@ func PinnedServerTrustsToPB(rs []server.PinnedServerTrust) ([]*ServerTrustPinned
 	return result, nil
 }
 
-// PinnedServerTrustsFromPB converts a slice of ServerTrustPinnedPayload to PinnedServerTrust.
-func PinnedServerTrustsFromPB(pbs []*ServerTrustPinnedPayload) ([]server.PinnedServerTrust, error) {
-	result := make([]server.PinnedServerTrust, len(pbs))
+// PinnedTrustsFromPB converts a slice of TrustPinnedPayload to PinnedTrust.
+func PinnedTrustsFromPB(pbs []*TrustPinnedPayload) ([]server.PinnedTrust, error) {
+	result := make([]server.PinnedTrust, len(pbs))
 	for i, pb := range pbs {
 		var err error
-		result[i], err = PinnedServerTrustFromPB(pb)
+		result[i], err = PinnedTrustFromPB(pb)
 		if err != nil {
 			return nil, err
 		}
@@ -949,27 +949,27 @@ func PinnedServerTrustsFromPB(pbs []*ServerTrustPinnedPayload) ([]server.PinnedS
 	return result, nil
 }
 
-// ValidationDisabledServerTrustToPB converts ValidationDisabledServerTrust to ServerTrustValidationDisabledPayload.
-func ValidationDisabledServerTrustToPB(r server.ValidationDisabledServerTrust) (*ServerTrustValidationDisabledPayload, error) {
-	pb := &ServerTrustValidationDisabledPayload{}
+// ValidationDisabledTrustToPB converts ValidationDisabledTrust to TrustValidationDisabledPayload.
+func ValidationDisabledTrustToPB(r server.ValidationDisabledTrust) (*TrustValidationDisabledPayload, error) {
+	pb := &TrustValidationDisabledPayload{}
 	return pb, nil
 }
 
-// ValidationDisabledServerTrustFromPB converts ServerTrustValidationDisabledPayload to ValidationDisabledServerTrust.
-func ValidationDisabledServerTrustFromPB(pb *ServerTrustValidationDisabledPayload) (server.ValidationDisabledServerTrust, error) {
-	var r server.ValidationDisabledServerTrust
+// ValidationDisabledTrustFromPB converts TrustValidationDisabledPayload to ValidationDisabledTrust.
+func ValidationDisabledTrustFromPB(pb *TrustValidationDisabledPayload) (server.ValidationDisabledTrust, error) {
+	var r server.ValidationDisabledTrust
 	if pb == nil {
 		return r, nil
 	}
 	return r, nil
 }
 
-// ValidationDisabledServerTrustsToPB converts a slice of ValidationDisabledServerTrust to ServerTrustValidationDisabledPayload.
-func ValidationDisabledServerTrustsToPB(rs []server.ValidationDisabledServerTrust) ([]*ServerTrustValidationDisabledPayload, error) {
-	result := make([]*ServerTrustValidationDisabledPayload, len(rs))
+// ValidationDisabledTrustsToPB converts a slice of ValidationDisabledTrust to TrustValidationDisabledPayload.
+func ValidationDisabledTrustsToPB(rs []server.ValidationDisabledTrust) ([]*TrustValidationDisabledPayload, error) {
+	result := make([]*TrustValidationDisabledPayload, len(rs))
 	for i := range rs {
 		var err error
-		result[i], err = ValidationDisabledServerTrustToPB(rs[i])
+		result[i], err = ValidationDisabledTrustToPB(rs[i])
 		if err != nil {
 			return nil, err
 		}
@@ -977,12 +977,12 @@ func ValidationDisabledServerTrustsToPB(rs []server.ValidationDisabledServerTrus
 	return result, nil
 }
 
-// ValidationDisabledServerTrustsFromPB converts a slice of ServerTrustValidationDisabledPayload to ValidationDisabledServerTrust.
-func ValidationDisabledServerTrustsFromPB(pbs []*ServerTrustValidationDisabledPayload) ([]server.ValidationDisabledServerTrust, error) {
-	result := make([]server.ValidationDisabledServerTrust, len(pbs))
+// ValidationDisabledTrustsFromPB converts a slice of TrustValidationDisabledPayload to ValidationDisabledTrust.
+func ValidationDisabledTrustsFromPB(pbs []*TrustValidationDisabledPayload) ([]server.ValidationDisabledTrust, error) {
+	result := make([]server.ValidationDisabledTrust, len(pbs))
 	for i, pb := range pbs {
 		var err error
-		result[i], err = ValidationDisabledServerTrustFromPB(pb)
+		result[i], err = ValidationDisabledTrustFromPB(pb)
 		if err != nil {
 			return nil, err
 		}
@@ -1037,7 +1037,7 @@ func SignSecurityToPB(r server.SignSecurity) (*SecuritySignPayload, error) {
 	if err != nil {
 		return nil, err
 	}
-	serverTrustVal, err := ServerTrustToPB(r.ServerTrust)
+	serverTrustVal, err := TrustToPB(r.ServerTrust)
 	if err != nil {
 		return nil, err
 	}
@@ -1068,7 +1068,7 @@ func SignSecurityFromPB(pb *SecuritySignPayload) (server.SignSecurity, error) {
 		return server.SignSecurity{}, err
 	}
 	if pb.ServerTrust != nil {
-		r.ServerTrust, err = ServerTrustFromPB(pb.ServerTrust)
+		r.ServerTrust, err = TrustFromPB(pb.ServerTrust)
 		if err != nil {
 			return server.SignSecurity{}, err
 		}
@@ -1116,7 +1116,7 @@ func SignAndEncryptSecurityToPB(r server.SignAndEncryptSecurity) (*SecuritySignA
 	if err != nil {
 		return nil, err
 	}
-	serverTrustVal, err := ServerTrustToPB(r.ServerTrust)
+	serverTrustVal, err := TrustToPB(r.ServerTrust)
 	if err != nil {
 		return nil, err
 	}
@@ -1147,7 +1147,7 @@ func SignAndEncryptSecurityFromPB(pb *SecuritySignAndEncryptPayload) (server.Sig
 		return server.SignAndEncryptSecurity{}, err
 	}
 	if pb.ServerTrust != nil {
-		r.ServerTrust, err = ServerTrustFromPB(pb.ServerTrust)
+		r.ServerTrust, err = TrustFromPB(pb.ServerTrust)
 		if err != nil {
 			return server.SignAndEncryptSecurity{}, err
 		}
@@ -1385,77 +1385,77 @@ func AuthsFromPB(pbs []*Auth) ([]server.Auth, error) {
 	return result, nil
 }
 
-// ServerTrustToPB converts ServerTrust to ServerTrust.
-func ServerTrustToPB(r server.ServerTrust) (*ServerTrust, error) {
+// TrustToPB converts Trust to Trust.
+func TrustToPB(r server.Trust) (*Trust, error) {
 	if r.Variant == nil {
 		return nil, nil
 	}
-	pb := &ServerTrust{}
+	pb := &Trust{}
 	switch v := r.Variant.(type) {
-	case server.FirstUseServerTrust:
-		inner, err := FirstUseServerTrustToPB(v)
+	case server.FirstUseTrust:
+		inner, err := FirstUseTrustToPB(v)
 		if err != nil {
 			return nil, err
 		}
-		pb.Variant = &ServerTrust_FirstUse{FirstUse: inner}
-	case server.PinnedServerTrust:
-		inner, err := PinnedServerTrustToPB(v)
+		pb.Variant = &Trust_FirstUse{FirstUse: inner}
+	case server.PinnedTrust:
+		inner, err := PinnedTrustToPB(v)
 		if err != nil {
 			return nil, err
 		}
-		pb.Variant = &ServerTrust_Pinned{Pinned: inner}
-	case server.ValidationDisabledServerTrust:
-		inner, err := ValidationDisabledServerTrustToPB(v)
+		pb.Variant = &Trust_Pinned{Pinned: inner}
+	case server.ValidationDisabledTrust:
+		inner, err := ValidationDisabledTrustToPB(v)
 		if err != nil {
 			return nil, err
 		}
-		pb.Variant = &ServerTrust_ValidationDisabled{ValidationDisabled: inner}
+		pb.Variant = &Trust_ValidationDisabled{ValidationDisabled: inner}
 	default:
-		return nil, errors.Newf("ServerTrust: unknown variant %T", r.Variant)
+		return nil, errors.Newf("Trust: unknown variant %T", r.Variant)
 	}
 	return pb, nil
 }
 
-// ServerTrustFromPB converts ServerTrust to ServerTrust.
-func ServerTrustFromPB(pb *ServerTrust) (server.ServerTrust, error) {
-	var r server.ServerTrust
+// TrustFromPB converts Trust to Trust.
+func TrustFromPB(pb *Trust) (server.Trust, error) {
+	var r server.Trust
 	if pb == nil {
 		return r, nil
 	}
 	switch v := pb.Variant.(type) {
-	case *ServerTrust_FirstUse:
-		inner, err := FirstUseServerTrustFromPB(v.FirstUse)
+	case *Trust_FirstUse:
+		inner, err := FirstUseTrustFromPB(v.FirstUse)
 		if err != nil {
 			return r, err
 		}
 		m := inner
 		r.Variant = m
-	case *ServerTrust_Pinned:
-		inner, err := PinnedServerTrustFromPB(v.Pinned)
+	case *Trust_Pinned:
+		inner, err := PinnedTrustFromPB(v.Pinned)
 		if err != nil {
 			return r, err
 		}
 		m := inner
 		r.Variant = m
-	case *ServerTrust_ValidationDisabled:
-		inner, err := ValidationDisabledServerTrustFromPB(v.ValidationDisabled)
+	case *Trust_ValidationDisabled:
+		inner, err := ValidationDisabledTrustFromPB(v.ValidationDisabled)
 		if err != nil {
 			return r, err
 		}
 		m := inner
 		r.Variant = m
 	default:
-		return r, errors.Wrap(validate.ErrValidation, "ServerTrust: no variant set")
+		return r, errors.Wrap(validate.ErrValidation, "Trust: no variant set")
 	}
 	return r, nil
 }
 
-// ServerTrustsToPB converts a slice of ServerTrust to ServerTrust.
-func ServerTrustsToPB(rs []server.ServerTrust) ([]*ServerTrust, error) {
-	result := make([]*ServerTrust, len(rs))
+// TrustsToPB converts a slice of Trust to Trust.
+func TrustsToPB(rs []server.Trust) ([]*Trust, error) {
+	result := make([]*Trust, len(rs))
 	for i := range rs {
 		var err error
-		result[i], err = ServerTrustToPB(rs[i])
+		result[i], err = TrustToPB(rs[i])
 		if err != nil {
 			return nil, err
 		}
@@ -1463,12 +1463,12 @@ func ServerTrustsToPB(rs []server.ServerTrust) ([]*ServerTrust, error) {
 	return result, nil
 }
 
-// ServerTrustsFromPB converts a slice of ServerTrust to ServerTrust.
-func ServerTrustsFromPB(pbs []*ServerTrust) ([]server.ServerTrust, error) {
-	result := make([]server.ServerTrust, len(pbs))
+// TrustsFromPB converts a slice of Trust to Trust.
+func TrustsFromPB(pbs []*Trust) ([]server.Trust, error) {
+	result := make([]server.Trust, len(pbs))
 	for i, pb := range pbs {
 		var err error
-		result[i], err = ServerTrustFromPB(pb)
+		result[i], err = TrustFromPB(pb)
 		if err != nil {
 			return nil, err
 		}

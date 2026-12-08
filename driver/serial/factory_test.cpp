@@ -25,6 +25,7 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/bus/testutil/testutil.h"
 #include "driver/serial/pty.h"
 #include "driver/serial/serial.h"
 #include "driver/task/task.h"
@@ -68,43 +69,21 @@ protected:
             .is_virtual = true,
         };
         EXPECT_NIL(this->client->channels.create(ch));
-        synnax::icd::DelimitedTextField v;
-        v.key = x::uuid::create();
-        v.name = "v";
-        synnax::icd::Message m;
-        m.key = x::uuid::create();
-        m.name = "reading";
-        m.payload = synnax::icd::TextPayload{.fields = {v}};
-        synnax::icd::ICD ic;
-        ic.key = x::uuid::create();
-        ic.name = "sensor";
-        ic.framing = synnax::icd::DelimitedFraming{};
-        ic.messages = {m};
-        EXPECT_NIL(this->client->icds.create(ic));
         synnax::serial::ReadConfig cfg;
         cfg.device = this->dev.key;
-        cfg.entries = {{
-            .icd = ic.key,
-            .messages = {{
-                .message = m.key,
-                .bindings = {{.field = v.key, .channel = ch.key}},
-            }},
-        }};
-        this->cancel.start();
-        auto [tsk, handled] = this->factory->configure_task(
+        cfg.entries = {bus::testutil::create_lines(*this->client, ch.key)};
+        return bus::testutil::configure(
+            *this->factory,
             this->ctx,
+            this->cancel,
             synnax::task::Task{
                 .key = x::uuid::create(),
                 .name = "serial read",
                 .type = READ_TASK_TYPE,
                 .config = cfg.to_json(),
             },
-            "configure",
-            this->cancel
+            "configure"
         );
-        this->cancel.stop();
-        EXPECT_TRUE(handled);
-        return std::move(tsk);
     }
 
     /// @returns the last status that the tasks set on the device.

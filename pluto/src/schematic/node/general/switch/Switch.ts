@@ -15,7 +15,7 @@ import svg from "@/schematic/node/general/switch/Switch.svg?raw";
 const ON: schematic.symbol.Condition = { type: "equals", state: "active", values: [1] };
 
 // The track fills while on, and the far knob takes the place of the near one.
-export const SYMBOL: schematic.symbol.Spec = Custom.createBuiltIn({
+export const SYMBOL: schematic.symbol.Spec = Custom.createBuiltin({
   family: "switch",
   svg,
   handles: [

@@ -1105,9 +1105,11 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 		}))
 		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(10)))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Sync()).To(Succeed())
+		// The open writer claims clock, so Run logs no Drop before the gate arms.
 		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
 		gate.after(0)
+		Expect(w.Close()).To(Succeed())
 		Eventually(
 			mem.Exists,
 		).WithArguments(dir + "/channel").

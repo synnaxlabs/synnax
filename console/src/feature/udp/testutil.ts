@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device, Synnax } from "@synnaxlabs/client";
+import type { device, rack, Synnax, udp } from "@synnaxlabs/client";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 
 import { Device } from "@/feature/udp/device";
@@ -25,3 +25,21 @@ export const createUDPDevice = async (client: Synnax): Promise<device.Device> =>
     },
     Device.SCHEMAS,
   );
+
+/** Creates a rack that runs the UDP integration on the live Core. */
+export const createRack = async (client: Synnax): Promise<rack.Rack> =>
+  await client.racks.create({
+    name: uniqueName("udp_rack"),
+    integrations: [Device.INTEGRATION_KEY],
+  });
+
+/** Creates a typed UDP socket on the live Core. */
+export const createTypedSocket = async (
+  client: Synnax,
+  rack: rack.Key,
+): Promise<udp.socket.Socket> =>
+  await client.udp.sockets.create({
+    rack,
+    name: uniqueName("udp_socket"),
+    local: { port: 5032 },
+  });
