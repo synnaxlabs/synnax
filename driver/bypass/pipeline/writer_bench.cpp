@@ -182,3 +182,36 @@ BENCHMARK_REGISTER_F(WriterBench, Write)
     ->Threads(4)
     ->Threads(16)
     ->UseRealTime();
+
+/// @brief the cost of a write that hands its frame to the writer, as the acquisition
+/// pipeline does. Each iteration fills the frame with new series. Args as for Write.
+BENCHMARK_DEFINE_F(WriterBench, WriteAndClear)(benchmark::State &state) {
+    const auto rig = this->current();
+    const auto t = state.thread_index();
+    const synnax::framer::WriterConfig cfg{.subject = writer_subject(t)};
+    driver::bypass::pipeline::Writer writer(
+        std::make_unique<driver::bypass::pipeline::Forwarder>(
+            std::make_shared<NullFactory>(),
+            cfg
+        ),
+        rig->bus,
+        rig->states,
+        cfg
+    );
+    const auto channels = static_cast<uint32_t>(state.range(0));
+    x::telem::Frame frame;
+    for (auto _: state) {
+        for (uint32_t ch = 0; ch < channels; ch++)
+            frame.emplace(base_key(t) + ch, x::telem::Series(std::vector<float>{1.0f}));
+        auto err = writer.write_and_clear(frame);
+        benchmark::DoNotOptimize(err);
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+
+BENCHMARK_REGISTER_F(WriterBench, WriteAndClear)
+    ->ArgsProduct({{10, 100}, {0, 100}, {0, 1}})
+    ->Threads(1)
+    ->Threads(4)
+    ->Threads(16)
+    ->UseRealTime();

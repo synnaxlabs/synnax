@@ -134,8 +134,6 @@ class Forwarder {
     struct Entry {
         Op op;
         size_t bytes;
-        /// @brief true when op is a frame that write(const x::telem::Frame &) copied.
-        bool copied = false;
     };
 
     std::shared_ptr<::driver::pipeline::WriterFactory> server;
@@ -166,15 +164,15 @@ class Forwarder {
     std::deque<Entry> batch;
     /// @brief the frames of batch that went to the Core, for recycle.
     std::vector<Entry> sent;
-    /// @brief frames that write(const x::telem::Frame &) reuses for its copies. Only
-    /// the task thread touches it.
+    /// @brief cleared frames that went to the Core, which writes reuse. Only the task
+    /// thread touches it.
     std::vector<x::telem::Frame> reusable;
 
     std::mutex mu;
     std::condition_variable cv;
     std::deque<Entry> queue;
     /// @brief frames that went to the Core, which the task thread reuses. The task
-    /// thread then allocates and frees its copies, and it alone counts the references
+    /// thread then allocates and frees its frames, and it alone counts the references
     /// to the series buffers it shares with its caller.
     std::vector<Entry> spent;
     /// @brief the bytes that spent holds, at most twice forward_size.
@@ -483,7 +481,8 @@ class Forwarder {
             auto &entry = this->batch.front();
             this->queue_bytes.fetch_sub(entry.bytes, std::memory_order_relaxed);
             this->budget->release(entry.bytes);
-            if (entry.copied) this->sent.push_back(std::move(entry));
+            if (std::holds_alternative<x::telem::Frame>(entry.op))
+                this->sent.push_back(std::move(entry));
             this->batch.pop_front();
             this->report();
         }
@@ -527,9 +526,9 @@ class Forwarder {
         return fr;
     }
 
-    /// @brief queues fr as write(x::telem::Frame &) does. copied marks fr as a copy
-    /// that the task thread reuses once it goes to the Core.
-    x::errors::Error queue_frame(x::telem::Frame &fr, const bool copied) {
+    /// @brief queues fr as write(x::telem::Frame &) does, but leaves fr empty once it
+    /// takes it.
+    x::errors::Error queue_frame(x::telem::Frame &fr) {
         const auto bytes = frame_bytes(fr);
         const auto fits = [&] {
             if (bytes > this->budget->size() &&
@@ -557,9 +556,7 @@ class Forwarder {
                 return this->err;
             }
             if (reserved)
-                wake = this->push_locked(
-                    {.op = std::move(fr), .bytes = bytes, .copied = copied}
-                );
+                wake = this->push_locked({.op = std::move(fr), .bytes = bytes});
             else {
                 this->drops.full++;
                 this->dropped_total = this->drops.total();
@@ -678,14 +675,19 @@ public:
         return this->err;
     }
 
-    /// @brief queues fr for the Core, and takes its series when it keeps it. When the
-    /// budget is full, it waits for space while a Core writer is open, and drops and
-    /// counts fr while none is. interrupt() ends the wait, and fr then goes into the
-    /// queue past the budget. A frame larger than the whole
-    /// budget goes through when the queue of this forwarder is empty.
+    /// @brief queues fr for the Core. When it keeps fr, it gives fr the cleared vectors
+    /// of a frame that went to the Core, if it has one, so the caller can refill them
+    /// with no allocation. When the budget is full, it waits for space while a Core
+    /// writer is open, and drops and counts fr while none is. interrupt() ends the
+    /// wait, and fr then goes into the queue past the budget. A frame larger than the
+    /// whole budget goes through when the queue of this forwarder is empty.
     /// @returns the Core error that stopped the forwarder, if any. fr is unchanged
     /// then.
-    x::errors::Error write(x::telem::Frame &fr) { return this->queue_frame(fr, false); }
+    x::errors::Error write(x::telem::Frame &fr) {
+        if (auto err = this->queue_frame(fr)) return err;
+        if (fr.channels == nullptr) fr = this->reuse();
+        return x::errors::NIL;
+    }
 
     /// @brief ends a write that waits for space, and keeps later writes from waiting.
     /// Safe to call from any thread.
@@ -706,13 +708,13 @@ public:
             for (const auto &s: *fr.series)
                 copy.series->push_back(s.shallow_copy());
         }
-        return this->queue_frame(copy, true);
+        return this->queue_frame(copy);
     }
 
     /// @brief queues fr for the Core, as write(x::telem::Frame &) does.
     x::errors::Error write(x::telem::Frame &&fr) {
         auto owned = std::move(fr);
-        return this->write(owned);
+        return this->queue_frame(owned);
     }
 
     /// @brief queues authorities for the Core, in order with the frames. It never drops
