@@ -218,6 +218,7 @@ The file cannot hold comments.
     "max_reopen_interval": 60,
     "forward_interval": 0.002,
     "forward_size": 262144,
+    "spill_size": 67108864,
     "spool_size": "10GB",
     "spool_min_free": "1GB",
     "spool_segment_size": "1GiB",
@@ -434,9 +435,10 @@ names.
 
 <Field.Item name="queue_size" default="268435456">
   The number of bytes of frames that wait for the Core while it is slow or unreachable,
-  for all tasks together. When it is full, tasks wait for the Core while it is
-  reachable. While it is unreachable, tasks drop new frames and show the count on their
-  status. In the configuration file, it goes in `outage`.
+  for all tasks together. When it is full, new frames go to the spool on the disk, and
+  reach the Core in order after the frames before them. Without a spool, tasks wait for
+  the Core while it is reachable, and drop new frames and show the count on their status
+  while it is unreachable. In the configuration file, it goes in `outage`.
 </Field.Item>
 
 <Field.Item name="drain_timeout" default="5">
@@ -468,6 +470,12 @@ names.
 <Field.Item name="forward_size" default="262144">
   The number of bytes of waiting frames of a task that go to the Core before
   `forward_interval` passes. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="spill_size" default="67108864">
+  The number of bytes of frames that each task holds in memory on their way to the spool
+  while `queue_size` is full. Past it, the task waits for the disk. Use a value greater
+  than 0. In the configuration file, it goes in `outage`.
 </Field.Item>
 
 <Field.Item name="spool_size" default="10GB">
