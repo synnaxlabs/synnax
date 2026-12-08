@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/observe"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -194,7 +195,7 @@ var _ = Describe("ScanTask", func() {
 			Scanner:            scanner,
 			DB:                 db,
 			Status:             statusSvc,
-			Resources:          newDeviceResources(deviceSvc, deviceMake, rackKey),
+			Resources:          newDeviceResources(db, deviceSvc, deviceMake, rackKey),
 			ReachableMessage:   "Broker connected",
 			UnreachableMessage: "Failed to reach broker",
 			Task:               t,
@@ -247,7 +248,7 @@ var _ = Describe("ScanTask", func() {
 		]
 		DescribeTable("Should reject a configuration with a missing resource function",
 			func(field string, unset func(*deviceResources)) {
-				res := newDeviceResources(deviceSvc, deviceMake, rackKey)
+				res := newDeviceResources(db, deviceSvc, deviceMake, rackKey)
 				unset(&res)
 				Expect(driver.NewScanTask(deviceScanTaskConfig{
 					Channel:            channelSvc,
@@ -671,13 +672,50 @@ type deviceScanTaskConfig = driver.ScanTaskConfig[
 	device.StatusDetails,
 ]
 
+// observeDevices notifies its caller of the device changes of each commit to db.
+func observeDevices(
+	db *gorp.DB,
+) observe.Observable[gorp.TxReader[device.Key, device.Device]] {
+	return observe.Translator[gorp.Commit, gorp.TxReader[device.Key, device.Device]]{
+		Observable: db.Observe(),
+		Translate: func(
+			_ context.Context,
+			c gorp.Commit,
+		) (gorp.TxReader[device.Key, device.Device], bool) {
+			r := func(yield func(gorp.EntryChange[device.Key, device.Device]) bool) {
+				defer GinkgoRecover()
+				for _, ch := range c.Changes {
+					if ch.Record.Table != "device" {
+						continue
+					}
+					change := gorp.EntryChange[device.Key, device.Device]{
+						Key:  ch.Record.Key,
+						Kind: ch.Kind,
+					}
+					if ch.Kind != gorp.ChangeDelete {
+						Expect(db.Decode(ch.Value, &change.Value)).To(Succeed())
+					}
+					if !yield(change) {
+						return
+					}
+				}
+			}
+			for range r {
+				return r, true
+			}
+			return nil, false
+		},
+	}
+}
+
 func newDeviceResources(
+	db *gorp.DB,
 	devices *device.Service,
 	deviceMake string,
 	rackKey rack.Key,
 ) driver.Resources[device.Key, device.Device, device.StatusDetails] {
 	return driver.Resources[device.Key, device.Device, device.StatusDetails]{
-		Observe: devices.Observe(),
+		Observe: observeDevices(db),
 		Retrieve: func(ctx context.Context, snap gorp.Snapshot) ([]device.Device, error) {
 			var devs []device.Device
 			err := devices.NewRetrieve().
