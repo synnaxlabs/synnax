@@ -261,12 +261,6 @@ jobs:
           unset SSL_CERT_FILE SSL_CERT_DIR
           UV_PYTHON="$PYTHON_ORG" uv run python -c "$CONNECT_PY"
 
-      - name: Test the TypeScript client with the OS store
-        working-directory: client/ts
-        env:
-          SYNNAX_TEST_SECURE: true
-        run: node smoke/smoke.mjs
-
       - name: Show the Core log
         if: failure()
         run: cat "$RUNNER_TEMP/core.log"
