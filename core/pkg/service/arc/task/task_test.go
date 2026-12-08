@@ -27,6 +27,7 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/stl"
@@ -1389,7 +1390,7 @@ var _ = Describe("Task", func() {
 		)
 
 		It(
-			"Should report a flow over a bytes channel as a failed start",
+			"Should report a flow over a bytes channel as a failed configure",
 			func(ctx SpecContext) {
 				in := createVirtualCh(ctx, "bytes_flow_in", telem.BytesT)
 				out := createVirtualCh(ctx, "bytes_flow_out", telem.BytesT)
@@ -1401,11 +1402,12 @@ var _ = Describe("Task", func() {
 				}
 				createTask(ctx, svcTask)
 				prog := arc.Text{Raw: in.Name + " -> " + out.Name}
-				t := MustSucceed(
-					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
+				unreadable := SatisfyAll(
+					ContainSubstring(string(codes.UnreadableChannel.Code)),
+					ContainSubstring("'"+in.Name+"'"),
 				)
-				Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-start"})).
-					To(Succeed())
+				Expect(newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1")).
+					Error().To(MatchError(unreadable))
 				var stat task.Status
 				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 					Where(status.MatchOwners[task.StatusDetails](
@@ -1413,12 +1415,8 @@ var _ = Describe("Task", func() {
 					)).
 					Entry(&stat).Exec(ctx, db)).To(Succeed())
 				Expect(stat.Variant).To(Equal(status.VariantError))
-				Expect(stat.Message).To(Equal("Failed to start task"))
-				Expect(stat.Description).To(SatisfyAll(
-					ContainSubstring("on_"+in.Name+"_0"),
-					ContainSubstring("invalid"),
-				))
-				Expect(stat.Details.Cmd).To(Equal("cmd-start"))
+				Expect(stat.Message).To(Equal("Failed to configure task"))
+				Expect(stat.Description).To(unreadable)
 				Expect(stat.Details.Running).To(BeFalse())
 			},
 		)
