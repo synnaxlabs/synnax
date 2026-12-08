@@ -284,11 +284,6 @@ func (s *streamer) forward(
 		case r, ok := <-responses:
 			if !ok {
 				// The select can take the closed responses before a pending signal.
-				if len(missed) > 0 {
-					if _, err := s.sendMissed(sub, received, send); err != nil {
-						return err
-					}
-				}
 				return errDropped
 			}
 			received++

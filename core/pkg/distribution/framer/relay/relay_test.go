@@ -893,7 +893,9 @@ var _ = Describe("Relay", func() {
 			}
 			// Go picks at random between a pending missed signal and the closed
 			// responses, so each run has a chance to drop the marker.
-			for range 30 {
+			misses := 0
+			defer func() { Fail(fmt.Sprintf("PROBE MISSES %d of 200", misses)) }()
+			for range 200 {
 				freeWrites := confluence.NewStream[relay.Response](10)
 				r := MustSucceed(relay.Open(relay.Config{
 					Writes:             freeWrites,
@@ -911,7 +913,9 @@ var _ = Describe("Relay", func() {
 				stop()
 				var received []relay.Response
 				Eventually(collect(stalled)).Should(Receive(&received))
-				Expect(received).To(ContainElement(HaveField("Missed", BeTrue())))
+				if ok, _ := ContainElement(HaveField("Missed", BeTrue())).Match(received); !ok {
+					misses++
+				}
 				Expect(sCtx.Wait()).
 					To(MatchError(ContainSubstring("relay dropped the streamer")))
 			}
