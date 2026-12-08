@@ -144,13 +144,17 @@ class _OutageData(OutageCase):
                 times = frame[f"{channel}_time"].to_numpy()
                 check_gap(channel, times, outage=outage, spacing=SPACING)
                 if channel != COUNTER:
-                    missing[channel] = start_loss(times, outage=outage, period=PERIOD)
+                    missing[channel] = start_loss(
+                        times, outage=outage, period=PERIOD, spacing=SPACING
+                    )
                     continue
                 steps = np.diff(frame[channel].to_numpy().astype(np.int64))
                 jumps = np.flatnonzero(steps != 1)
                 if len(jumps) > 1 or (
                     len(jumps) == 1
-                    and not at_start(sy.Timestamp(int(times[jumps[0]])), outage, PERIOD)
+                    and not at_start(
+                        sy.Timestamp(int(times[jumps[0]])), outage, SPACING
+                    )
                 ):
                     raise AssertionError(
                         f"{COUNTER} skips or repeats counts at {jumps.tolist()}"
