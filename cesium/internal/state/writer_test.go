@@ -1409,6 +1409,24 @@ var _ = Describe("Writer", func() {
 			},
 		)
 
+		It("Should seal at a switch an unheld open segment with a durable Create and "+
+			"no commit, and give it out as dead once its seal is durable", func() {
+			w := open(clockWriter(100, false, 5))
+			id := MustSucceed(w.NewSegment(5))
+			durable(create(id, 5, 5))
+			Expect(w.Close()).To(Succeed())
+			Expect(s.Switch(4)).To(Succeed())
+			Eventually(a.switched).Should(HaveLen(1))
+			seals := a.seals()
+			Expect(seals).To(HaveExactElements(log.Seal{Segment: id}))
+			Expect(segments(s.Channel(5))[0].Sealed).To(BeTrue())
+			durable(&seals[0])
+			Expect(s.Channel(5)).To(emptyChannel())
+			Expect(a.takeDead(s)).To(HaveExactElements(
+				deadSegment(id, 5, a.last()),
+			))
+		})
+
 		It("Should take the snapshot of a switch after every durable entry before it "+
 			"and before any after it", func() {
 			w := open(clockWriter(100, false, 5))
