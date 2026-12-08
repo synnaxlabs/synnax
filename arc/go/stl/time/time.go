@@ -232,11 +232,7 @@ func NewHost(
 	if err := v.Error(); err != nil {
 		return nil, err
 	}
-	zones, err := tz.Open()
-	if err != nil {
-		return nil, err
-	}
-	h.zones = zones
+	h.zones = tz.Open()
 	builder := rt.NewHostModuleBuilder(name)
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context) uint64 {
