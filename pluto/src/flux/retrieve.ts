@@ -110,10 +110,15 @@ const subscribeToCache = <Query extends query.Params, Data extends query.Data>(
 ): destructor.Destructor => {
   const local = Suspend.localFor(locals, client);
   const hash = query.hash(memoQuery);
-  const releaseReader = Suspend.subscribeReader(local, hash, notify);
   const params = { client, query: memoQuery };
-  const release = onChange?.(params, () => {
+  // The cache can start to serve the query while no reader is subscribed.
+  const dropIfServed = () => {
     if (getCached?.(params) !== undefined) Suspend.dropServed(local, hash);
+  };
+  dropIfServed();
+  const releaseReader = Suspend.subscribeReader(local, hash, notify);
+  const release = onChange?.(params, () => {
+    dropIfServed();
     notify();
   });
   return () => {

@@ -1303,6 +1303,65 @@ describe("use", () => {
       await proxy.close();
     }
   }, 30000);
+
+  describe("a settled failure that the cache serves later", () => {
+    it("fetches again at a gap in the cache that filled with no reader mounted", async () => {
+      let cached: number | undefined;
+      let fail = true;
+      const handlers = new Set<query.ChangeHandler<number>>();
+      const retrieve = vi.fn(async (): Promise<number> => {
+        if (fail) throw new Error("boom");
+        return 9;
+      });
+      const { use } = Flux.createRetrieve<{ key: string }, number>({
+        name: "Number",
+        retrieve,
+        onChange: (_, h) => {
+          handlers.add(h);
+          return () => handlers.delete(h);
+        },
+        getCached: () => cached,
+      });
+      const push = (next: number | undefined): void => {
+        cached = next;
+        handlers.forEach((h) => h(next));
+      };
+      const Display = (): ReactElement => (
+        <div data-testid="value">{use({ key: "served-after-failure" })}</div>
+      );
+      let utils!: ReturnType<typeof render>;
+      await act(async () => {
+        utils = render(
+          <Wrapper>
+            <Errors.SuspenseBoundary
+              loading={<div>loading</div>}
+              FallbackComponent={({ error, resetErrorBoundary }) => (
+                <>
+                  <div data-testid="error">{error.message}</div>
+                  <button data-testid="reset" onClick={resetErrorBoundary}>
+                    reset
+                  </button>
+                </>
+              )}
+            >
+              <Display />
+            </Errors.SuspenseBoundary>
+          </Wrapper>,
+          { onCaughtError: quiet },
+        );
+      });
+      await waitFor(() => expect(utils.queryByTestId("error")).toBeTruthy());
+      expect(handlers.size).toBe(0);
+      fail = false;
+      push(5);
+      await act(async () => fireEvent.click(utils.getByTestId("reset")));
+      await waitFor(() => expect(utils.queryByTestId("value")?.textContent).toBe("5"));
+      await act(async () => push(undefined));
+      expect(utils.queryByTestId("error")).toBeNull();
+      await waitFor(() => expect(utils.queryByTestId("value")?.textContent).toBe("9"));
+      expect(retrieve).toHaveBeenCalledTimes(2);
+    });
+  });
 });
 
 describe("useEnsure", () => {
@@ -1845,6 +1904,24 @@ describe("createResultSelector", () => {
     expect(second.result.current.data).toEqual("recovered");
   });
 
+  it("refetches an invalidated slice that a push served after a failed fetch", async () => {
+    let fail = true;
+    const harness = createHarness(undefined, async () => {
+      if (fail) throw new Error("boom");
+      return { name: "fetched", value: 6 };
+    });
+    const useName = harness.createResultSelector((data) => data.name);
+    const { result } = renderHook(() => useName({ key: "a" }), { wrapper: Wrapper });
+    await waitFor(() => expect(result.current.variant).toEqual("error"));
+    fail = false;
+    act(() => harness.set({ name: "pushed", value: 1 }));
+    expect(result.current.data).toEqual("pushed");
+    act(() => harness.set(undefined));
+    expect(result.current.variant).not.toEqual("error");
+    await waitFor(() => expect(result.current.data).toEqual("fetched"));
+    expect(harness.retrieve).toHaveBeenCalledTimes(2);
+  });
+
   it("serves the selected slice from the cache without fetching", () => {
     const harness = createHarness({ name: "cached", value: 1 });
     const useName = harness.createResultSelector((data) => data.name);
@@ -2313,6 +2390,31 @@ describe("useResult", () => {
     await waitFor(() => expect(result.current.variant).toEqual("error"));
     fail = false;
     act(() => harness.set({ name: "pushed", value: 1 }));
+    expect(result.current.data).toEqual({ name: "pushed", value: 1 });
+    act(() => harness.set(undefined));
+    expect(result.current.variant).not.toEqual("error");
+    await waitFor(() =>
+      expect(result.current.data).toEqual({ name: "fetched", value: 6 }),
+    );
+    expect(harness.retrieve).toHaveBeenCalledTimes(2);
+  });
+
+  it("refetches an invalidated answer that a push served while a fetch failed", async () => {
+    let fail = true;
+    let reject: (error: Error) => void = () => {};
+    const harness = createHarness(undefined, async () => {
+      if (!fail) return { name: "fetched", value: 6 };
+      return await new Promise<Data>((_, rej) => {
+        reject = rej;
+      });
+    });
+    const { result } = renderHook(() => harness.useResult({ key: "a" }), {
+      wrapper: Wrapper,
+    });
+    await waitFor(() => expect(harness.retrieve).toHaveBeenCalledTimes(1));
+    act(() => harness.set({ name: "pushed", value: 1 }));
+    fail = false;
+    await act(async () => reject(new Error("boom")));
     expect(result.current.data).toEqual({ name: "pushed", value: 1 });
     act(() => harness.set(undefined));
     expect(result.current.variant).not.toEqual("error");

@@ -247,9 +247,16 @@ export const ensureFetch = <Query extends query.Params, Data extends query.Data>
         local.inFlight.delete(hash);
         return await ensureFetch(params, fetchParams);
       }
+      // A push can fill the cache while the fetch runs. The cache then answers, and an
+      // error settled here would show again at the next gap in the cache.
+      if (getCached?.(params) !== undefined) {
+        dropServed(local, hash);
+        local.inFlight.delete(hash);
+        notifyReaders(local, hash);
+        throw error;
+      }
       // A failed fetch writes nothing getCached can serve, so the error must
-      // settle locally or the next render refetches forever. A later cache
-      // hit short-circuits before this entry is read.
+      // settle locally or the next render refetches forever.
       setSettled(local, hash, { error });
       local.inFlight.delete(hash);
       throw error;
