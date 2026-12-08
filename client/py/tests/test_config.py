@@ -923,6 +923,42 @@ class TestLoadOptions:
         )
         assert (opts.insecure, opts.ca_cert) == expected
 
+    def test_arguments_skip_the_env_tls_check(
+        self, clusters: Clusters, desktop_file: Path
+    ) -> None:
+        """Should not check the TLS variables when the arguments set TLS."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            opts, _ = load_options(
+                host="h",
+                api_key="k",
+                insecure=False,
+                ca_cert="/a",
+                env={"SYNNAX_SECURE": "false", "SYNNAX_CA_CERT": "/b"},
+                clusters=clusters,
+                desktop_file=desktop_file,
+            )
+        assert (opts.insecure, opts.ca_cert) == (False, "/a")
+
+    @pytest.mark.parametrize("insecure", [True, False])
+    def test_warns_for_a_secure_argument_with_insecure(
+        self, clusters: Clusters, desktop_file: Path, insecure: bool
+    ) -> None:
+        """Should warn when an argument gives secure, even with an insecure that
+        agrees.
+        """
+        with pytest.warns(DeprecationWarning, match="stop working") as record:
+            opts, _ = load_options(
+                host="h",
+                api_key="k",
+                insecure=insecure,
+                secure=not insecure,
+                clusters=clusters,
+                desktop_file=desktop_file,
+            )
+        assert opts.insecure == insecure
+        assert len(record) == 1
+
     @pytest.mark.parametrize(
         ("args", "message"),
         [
@@ -1005,12 +1041,10 @@ class TestLoadOptions:
     @pytest.mark.parametrize(
         ("args", "env", "insecure"),
         [
-            ({"insecure": True, "secure": False}, {}, True),
-            ({"insecure": False, "secure": True}, {}, False),
             ({}, {"SYNNAX_CLIENT_INSECURE": "true", "SYNNAX_SECURE": "false"}, True),
             ({}, {"SYNNAX_CLIENT_INSECURE": "false", "SYNNAX_SECURE": "true"}, False),
         ],
-        ids=["args-cleartext", "args-tls", "env-cleartext", "env-tls"],
+        ids=["env-cleartext", "env-tls"],
     )
     def test_agreeing_insecure_and_secure(
         self,
@@ -1020,8 +1054,8 @@ class TestLoadOptions:
         env: dict[str, str],
         insecure: bool,
     ) -> None:
-        """Should take insecure and the deprecated secure from one source when they
-        agree, with no warning.
+        """Should take SYNNAX_CLIENT_INSECURE and the deprecated SYNNAX_SECURE when
+        they agree, with no warning.
         """
         with warnings.catch_warnings():
             warnings.simplefilter("error")
@@ -1042,7 +1076,10 @@ class TestLoadOptions:
         """Should reject the insecure and deprecated secure arguments when they
         disagree.
         """
-        with pytest.raises(ValidationError, match="disagree"):
+        with (
+            pytest.warns(DeprecationWarning, match="stop working"),
+            pytest.raises(ValidationError, match="disagree"),
+        ):
             load_options(
                 host="h",
                 api_key="syk_k",
