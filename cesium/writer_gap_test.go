@@ -1,0 +1,217 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cesium_test
+
+import (
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Writer writes after another holder wrote the domain", func() {
+	var (
+		db           *cesium.DB
+		idx, d, y, z cesium.ChannelKey
+	)
+	BeforeEach(func() {
+		idx, d = GenerateChannelKey(), GenerateChannelKey()
+		y, z = GenerateChannelKey(), GenerateChannelKey()
+	})
+	create := func(ctx SpecContext) {
+		GinkgoHelper()
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: d, Index: idx, DataType: telem.Int64T},
+			cesium.Channel{Key: y, Index: idx, DataType: telem.Int64T},
+			cesium.Channel{Key: z, Index: idx, DataType: telem.Int64T},
+		)).To(Succeed())
+	}
+	open := func(
+		ctx SpecContext,
+		start telem.TimeStamp,
+		autoCommit bool,
+		keys ...cesium.ChannelKey,
+	) *cesium.Writer {
+		GinkgoHelper()
+		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels:         keys,
+			Clock:            idx,
+			Start:            start,
+			EnableAutoCommit: new(autoCommit),
+		}))
+	}
+	values := func(
+		ctx SpecContext,
+		key cesium.ChannelKey,
+		tr telem.TimeRange,
+	) []int64 {
+		GinkgoHelper()
+		series := MustSucceed(db.Read(ctx, tr, key)).Get(key)
+		out := make([]int64, 0, series.Len())
+		for _, s := range series.Series {
+			out = append(out, s.Unmarshal[int64]()...)
+		}
+		return out
+	}
+	// between returns the values of key in [from, to), in seconds.
+	between := func(
+		ctx SpecContext,
+		key cesium.ChannelKey,
+		from, to int,
+	) []int64 {
+		GinkgoHelper()
+		return values(ctx, key, telem.NewRangeSeconds(from, to))
+	}
+	// indexed returns a frame of the index and key, with each value of key equal to
+	// its stamp.
+	indexed := func(key cesium.ChannelKey, seconds ...telem.TimeStamp) cesium.Frame {
+		vals := make([]int64, len(seconds))
+		for i, s := range seconds {
+			vals[i] = int64(s)
+		}
+		return telem.MultiFrame(
+			[]cesium.ChannelKey{idx, key},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(seconds...),
+				telem.NewSeriesV(vals...),
+			},
+		)
+	}
+	dataOf := func(vals ...int64) cesium.Frame {
+		return telem.UnaryFrame(d, telem.NewSeriesV(vals...))
+	}
+	closeWriters := func(ws ...*cesium.Writer) {
+		GinkgoHelper()
+		for _, w := range ws {
+			Expect(w.Close()).To(Succeed())
+		}
+	}
+
+	Context("Writers of a channel without its index", func() {
+		var a, b *cesium.Writer
+		BeforeEach(func(ctx SpecContext) {
+			db = mustOpenDBOnFS(ctx, fs.NewMem())
+			create(ctx)
+			Expect(write(ctx, db, 1*telem.SecondTS, telem.UnaryFrame(
+				idx,
+				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6, 7, 8, 9, 10),
+			))).To(Succeed())
+			a = open(ctx, 1*telem.SecondTS, false, d)
+			mustWrite(ctx, a, dataOf(101, 102))
+			b = open(ctx, 5*telem.SecondTS, false, d)
+			mustWrite(ctx, b, dataOf(105, 106))
+		})
+
+		It("Should store the samples of each writer at their stamps",
+			func(ctx SpecContext) {
+				Expect(mustCommit(ctx, b)).To(Equal(6*telem.SecondTS + 1))
+				Expect(mustCommit(ctx, a)).To(Equal(2*telem.SecondTS + 1))
+				closeWriters(a, b)
+				Expect(between(ctx, d, 1, 3)).To(Equal([]int64{101, 102}))
+				Expect(between(ctx, d, 3, 5)).To(BeEmpty())
+				Expect(between(ctx, d, 5, 7)).To(Equal([]int64{105, 106}))
+			},
+		)
+
+		It("Should show only the samples of the writer that committed",
+			func(ctx SpecContext) {
+				Expect(mustCommit(ctx, a)).To(Equal(2*telem.SecondTS + 1))
+				Expect(between(ctx, d, 1, 3)).To(Equal([]int64{101, 102}))
+				Expect(between(ctx, d, 3, 7)).To(BeEmpty())
+				closeWriters(a, b)
+			},
+		)
+
+		It("Should store a later write of a writer at its stamps after the samples of "+
+			"the other writer",
+			func(ctx SpecContext) {
+				Expect(mustCommit(ctx, b)).To(Equal(6*telem.SecondTS + 1))
+				mustWrite(ctx, a, dataOf(103))
+				Expect(mustCommit(ctx, a)).To(Equal(3*telem.SecondTS + 1))
+				closeWriters(a, b)
+				Expect(between(ctx, d, 3, 4)).To(Equal([]int64{103}))
+				Expect(between(ctx, d, 4, 5)).To(BeEmpty())
+				Expect(between(ctx, d, 5, 7)).To(Equal([]int64{105, 106}))
+			},
+		)
+
+		It("Should leave the commit of a writer whose samples a later write of "+
+			"another writer stored",
+			func(ctx SpecContext) {
+				mustWrite(ctx, a, dataOf(103))
+				Expect(mustCommit(ctx, b)).To(Equal(6*telem.SecondTS + 1))
+				Expect(mustCommit(ctx, a)).To(Equal(3*telem.SecondTS + 1))
+				closeWriters(a, b)
+				Expect(
+					values(ctx, d, telem.TimeRangeMax),
+				).To(Equal([]int64{101, 102, 103, 105, 106}))
+				Expect(between(ctx, d, 5, 7)).To(Equal([]int64{105, 106}))
+			},
+		)
+	})
+
+	Context("Writers of one index with different data channels", func() {
+		BeforeEach(func(ctx SpecContext) {
+			db = mustOpenDBOnFS(ctx, fs.NewMem())
+			create(ctx)
+		})
+
+		DescribeTable("Should store a later write of a writer at its stamps after "+
+			"another writer wrote the index",
+			func(ctx SpecContext, autoCommit bool) {
+				a := open(ctx, 1*telem.SecondTS, autoCommit, idx, y)
+				b := open(ctx, 2*telem.SecondTS, autoCommit, idx, z)
+				mustWrite(ctx, a, indexed(y, 1))
+				mustWrite(ctx, b, indexed(z, 2, 3))
+				if !autoCommit {
+					Expect(mustCommit(ctx, b)).To(Equal(3*telem.SecondTS + 1))
+				}
+				mustWrite(ctx, a, indexed(y, 4))
+				if !autoCommit {
+					Expect(mustCommit(ctx, a)).To(Equal(4*telem.SecondTS + 1))
+				}
+				closeWriters(a, b)
+				Expect(between(ctx, y, 1, 2)).To(Equal([]int64{1}))
+				Expect(between(ctx, y, 2, 4)).To(BeEmpty())
+				Expect(between(ctx, y, 4, 5)).To(Equal([]int64{4}))
+				Expect(values(ctx, z, telem.TimeRangeMax)).To(Equal([]int64{2, 3}))
+			},
+			Entry("with auto commit", true),
+			Entry("with the first sample of the writer uncommitted", false),
+		)
+	})
+
+	It("Should keep the committed samples of a writer at their stamps after a reopen "+
+		"before the writer commits",
+		func(ctx SpecContext) {
+			fsys := fs.NewMem()
+			db = openDBOnFS(ctx, fsys)
+			stop := StartRun(db.Run)
+			create(ctx)
+			a := open(ctx, 1*telem.SecondTS, false, idx, y)
+			b := open(ctx, 2*telem.SecondTS, false, idx, z)
+			mustWrite(ctx, a, indexed(y, 1))
+			mustWrite(ctx, b, indexed(z, 2, 3))
+			mustWrite(ctx, a, indexed(y, 4))
+			closeWriters(a, b)
+			stop()
+			Expect(db.Close()).To(Succeed())
+			db = mustOpenDBOnFS(ctx, fsys)
+			Expect(values(ctx, y, telem.TimeRangeMax)).To(Equal([]int64{1}))
+			Expect(between(ctx, y, 1, 2)).To(Equal([]int64{1}))
+			Expect(between(ctx, y, 2, 5)).To(BeEmpty())
+		},
+	)
+})
