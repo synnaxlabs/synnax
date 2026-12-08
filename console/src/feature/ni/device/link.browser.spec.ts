@@ -8,14 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { NI } from "@/feature/ni";
-import { createConsoleWrapper, renderLinkHook } from "@/testutil";
+import { renderLinkedModal } from "@/testutil";
 
 const client = createTestClient();
 
@@ -28,19 +27,7 @@ describe("NI.Device.useLink", () => {
       resourceName: id.create(),
       model: "NI 9211",
     });
-    const { handler, modals } = await renderLinkHook(NI.Device.useLink);
-    await handler({ client, key: dev.key });
-    const [entry] = modals.getState();
-    expect(entry).toBeDefined();
-    const { wrapper } = await createConsoleWrapper({ client });
-    await act(async () => {
-      render(
-        <Dialog.Frame variant="modal" visible>
-          {entry.render()}
-        </Dialog.Frame>,
-        { wrapper },
-      );
-    });
+    await renderLinkedModal(NI.Device.useLink, client, dev.key);
     expect(await screen.findByDisplayValue("Thermocouple module")).toBeTruthy();
   });
 });

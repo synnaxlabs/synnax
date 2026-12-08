@@ -8,14 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { EtherCAT } from "@/feature/ethercat";
 import { createMaster, createSlave } from "@/feature/ethercat/testutil";
-import { createConsoleWrapper, renderLinkHook } from "@/testutil";
+import { renderLinkedModal } from "@/testutil";
 
 const client = createTestClient();
 
@@ -23,19 +22,7 @@ describe("EtherCAT.Slave.useLink", () => {
   it("should open the typed configure form for the linked slave", async () => {
     const rack = await client.racks.create({ name: uniqueName("ethercat_rack") });
     const slave = await createSlave(client, await createMaster(client, rack.key));
-    const { handler, modals } = await renderLinkHook(EtherCAT.Slave.useLink);
-    await handler({ client, key: slave.key });
-    const [entry] = modals.getState();
-    expect(entry).toBeDefined();
-    const { wrapper } = await createConsoleWrapper({ client });
-    await act(async () => {
-      render(
-        <Dialog.Frame variant="modal" visible>
-          {entry.render()}
-        </Dialog.Frame>,
-        { wrapper },
-      );
-    });
+    await renderLinkedModal(EtherCAT.Slave.useLink, client, slave.key);
     expect(await screen.findByDisplayValue(slave.name)).toBeTruthy();
   });
 });

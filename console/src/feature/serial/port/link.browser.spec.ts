@@ -8,13 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Dialog } from "@synnaxlabs/lyra/dialog";
-import { act, render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Serial } from "@/feature/serial";
 import { createPort, createPortRack } from "@/feature/serial/testutil";
-import { createConsoleWrapper, renderLinkHook } from "@/testutil";
+import { renderLinkedModal } from "@/testutil";
 
 const client = createTestClient();
 
@@ -22,19 +21,7 @@ describe("Serial.Port.useLink", () => {
   it("should open the connect form of the linked port", async () => {
     const rack = await createPortRack(client);
     const port = await createPort(client, rack.key);
-    const { handler, modals } = await renderLinkHook(Serial.Port.useLink);
-    await handler({ client, key: port.key });
-    const [entry] = modals.getState();
-    expect(entry).toBeDefined();
-    const { wrapper } = await createConsoleWrapper({ client });
-    await act(async () => {
-      render(
-        <Dialog.Frame variant="modal" visible>
-          {entry.render()}
-        </Dialog.Frame>,
-        { wrapper },
-      );
-    });
+    await renderLinkedModal(Serial.Port.useLink, client, port.key);
     expect(await screen.findByDisplayValue("/dev/ttyUSB0")).toBeTruthy();
   });
 });

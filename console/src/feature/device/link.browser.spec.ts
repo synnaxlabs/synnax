@@ -8,14 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { id } from "@synnaxlabs/x";
-import { act, render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Device } from "@/feature/device";
 import { NI } from "@/feature/ni";
-import { createConsoleWrapper, renderLinkHook } from "@/testutil";
+import { renderLinkedModal, renderLinkHook } from "@/testutil";
 
 const client = createTestClient();
 
@@ -35,20 +34,7 @@ const createDevice = async (make: string, name: string) => {
 describe("Device.useLink", () => {
   it("should open the configure modal for the linked device", async () => {
     const device = await createDevice(NI.Device.MAKE, "cDAQ Chassis");
-    const { handler, modals } = await renderLinkHook(Device.useLink);
-    expect(modals.isAnyOpen()).toBe(false);
-    await handler({ client, key: device.key });
-    const [entry] = modals.getState();
-    expect(entry).toBeDefined();
-    const { wrapper } = await createConsoleWrapper({ client });
-    await act(async () => {
-      render(
-        <Dialog.Frame variant="modal" visible>
-          {entry.render()}
-        </Dialog.Frame>,
-        { wrapper },
-      );
-    });
+    await renderLinkedModal(Device.useLink, client, device.key);
     expect(await screen.findByDisplayValue("cDAQ Chassis")).toBeTruthy();
   });
 
