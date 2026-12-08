@@ -322,6 +322,70 @@ var _ = Describe("Payloads", func() {
 			"channel x_cmd: value NaN of a float64 series is out of range of int32",
 		),
 		Entry(
+			"Should skip an integer with more significant bits than a float64 holds "+
+				"and send the rest of its series",
+			telem.Float64T,
+			icd.FloatJSONField{},
+			telem.NewSeriesV[int64](9007199254740993, 2),
+			[]string{`{"x":2}`},
+			"channel x_cmd: value 9007199254740993 of an int64 series has too many "+
+				"significant bits, so float64 cannot hold it",
+		),
+		Entry(
+			"Should skip an integer with more significant bits than a float32 holds "+
+				"and send the rest of its series",
+			telem.Float32T,
+			icd.FloatJSONField{},
+			telem.NewSeriesV[uint32](16777217, 2),
+			[]string{`{"x":2}`},
+			"channel x_cmd: value 16777217 of a uint32 series has too many "+
+				"significant bits, so float32 cannot hold it",
+		),
+		Entry(
+			"Should encode a large integer that a float32 holds exactly",
+			telem.Float32T,
+			icd.FloatJSONField{},
+			telem.NewSeriesV[int64](-33554432),
+			[]string{`{"x":-33554432}`},
+			"",
+		),
+		Entry(
+			"Should round a float64 to the nearest float32",
+			telem.Float32T,
+			icd.FloatJSONField{},
+			telem.NewSeriesV(0.1),
+			[]string{`{"x":0.1}`},
+			"",
+		),
+		Entry(
+			"Should skip a float other than 0 or 1 on a boolean channel and send the "+
+				"rest of its series",
+			telem.BooleanT,
+			icd.BooleanJSONField{},
+			telem.NewSeriesV(0.5, 1.0),
+			[]string{`{"x":true}`},
+			"channel x_cmd: value 0.5 of a float64 series is not 0 or 1, so boolean "+
+				"cannot hold it",
+		),
+		Entry(
+			"Should skip a NaN on a boolean channel",
+			telem.BooleanT,
+			icd.BooleanJSONField{},
+			telem.NewSeriesV(math.NaN(), 0.0),
+			[]string{`{"x":false}`},
+			"channel x_cmd: value NaN of a float64 series is not 0 or 1, so boolean "+
+				"cannot hold it",
+		),
+		Entry(
+			"Should skip an integer other than 0 or 1 on a boolean channel",
+			telem.BooleanT,
+			icd.BooleanJSONField{},
+			telem.NewSeriesV[int32](2, 0),
+			[]string{`{"x":false}`},
+			"channel x_cmd: value 2 of an int32 series is not 0 or 1, so boolean "+
+				"cannot hold it",
+		),
+		Entry(
 			"Should skip each command of a series that does not convert",
 			telem.Uint8T,
 			icd.UnsignedJSONField{},
