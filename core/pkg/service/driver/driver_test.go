@@ -3841,6 +3841,7 @@ var _ = Describe("Driver", func() {
 								DB:      db,
 								Status:  statusSvc,
 								Resources: newDeviceResources(
+									db,
 									deviceSvc,
 									"make-"+uuid.New().String(),
 									t.Rack,
