@@ -60,7 +60,9 @@ func (m singleValue) Stage(s *scope, key int, value string) {
 // engines returns a constructor for each engine, keyed by engine name.
 func engines() map[string]func() engine {
 	return map[string]func() engine{
-		"Lookup": func() engine { return index.NewLookup[*scope, int, string](index.DefaultRetained) },
+		"Lookup": func() engine {
+			return index.NewLookup[*scope, int, string](index.DefaultRetained)
+		},
 		"Sorted": func() engine {
 			return index.NewSorted[*scope, int, string](
 				cmp.Compare[int],

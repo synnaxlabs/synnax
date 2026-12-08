@@ -74,9 +74,7 @@ func NewSorted[S Scope, K comparable, V cmp.Ordered](
 		reverse:     make(map[K]V),
 		compareKeys: compareKeys,
 	}
-	s.overlay.create, s.overlay.flush = newDelta[K, V](
-		retained,
-	), s.flush
+	s.overlay.create, s.overlay.flush = newDelta[K, V](retained), s.flush
 	return s
 }
 
