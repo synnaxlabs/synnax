@@ -98,3 +98,44 @@ describe("Indicator.getCellColumn", () => {
     expect(container.textContent).toContain("AA");
   });
 });
+
+describe("Indicator.Columns", () => {
+  const renderColumns = (selected: string[]) =>
+    render(
+      <table>
+        <tbody>
+          <Indicator.Columns
+            columns={[
+              { key: "c0", size: 80 },
+              { key: "c1", size: 80 },
+            ]}
+            rows={[{ key: "r1", size: 36, cells: ["c", "d"] }]}
+            selected={selected}
+            editable
+            onSelect={() => {}}
+            onSelectAll={() => {}}
+            onResize={() => {}}
+          />
+        </tbody>
+      </table>,
+    );
+  const selectAllSelected = (container: HTMLElement) =>
+    container
+      .querySelector("td.pluto-table__select-all")
+      ?.classList.contains("lyra--selected");
+
+  it("marks select-all when every cell is selected", () => {
+    const { container } = renderColumns(["c", "d"]);
+    expect(selectAllSelected(container)).toBe(true);
+  });
+
+  it("does not mark select-all for keys of cells the table no longer holds", () => {
+    const { container } = renderColumns(["a", "b"]);
+    expect(selectAllSelected(container)).toBe(false);
+  });
+
+  it("does not mark select-all when a stale key fills the count", () => {
+    const { container } = renderColumns(["a", "d"]);
+    expect(selectAllSelected(container)).toBe(false);
+  });
+});
