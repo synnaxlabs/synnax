@@ -11,7 +11,7 @@ import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import type { xy } from "@synnaxlabs/x";
 import { fireEvent, waitFor } from "@testing-library/react";
 import { type ReactElement, useState } from "react";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { aether } from "@/aether/aether";
 import { LinePlot } from "@/lineplot";
@@ -52,8 +52,7 @@ describe("Measure", () => {
       { render: true, registry: lineplot.REGISTRY },
     );
     const viewport = container.querySelector(".pluto-line-plot__viewport");
-    expect(viewport).not.toBeNull();
-    if (viewport == null) return;
+    assert(viewport != null);
     viewport.getBoundingClientRect = mockBoundingClientRect(0, 0, 200, 100);
     let worker: measure.Measure | null = null;
     await waitFor(() => {

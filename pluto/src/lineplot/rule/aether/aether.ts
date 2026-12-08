@@ -43,7 +43,7 @@ interface InternalState {
 
 const PIXEL_POS_UPDATE_DIST = 3;
 
-interface Held {
+interface Pending {
   position: number;
   from: number | undefined;
 }
@@ -60,9 +60,10 @@ export class Rule extends aether.Leaf<typeof ruleStateZ, InternalState> {
 
   override schema = ruleStateZ;
   private lastDrag: number | null = null;
-  private dragEnded = false;
   private valuePixel: number | null = null;
-  private held: Held | null = null;
+  // The last proposal. The rule draws at it until main's position moves off `from`, so
+  // it does not jump back while main stores the new position.
+  private pending: Pending | null = null;
   private proposals = 0;
 
   override afterUpdate(ctx: aether.Context): void {
@@ -73,8 +74,7 @@ export class Rule extends aether.Leaf<typeof ruleStateZ, InternalState> {
     // the next render, so the last offset is kept here.
     const { drag, position } = this.state;
     if (drag != null) this.lastDrag = drag;
-    else if (this.lastDrag != null) this.dragEnded = true;
-    if (this.held != null && position !== this.held.from) this.held = null;
+    if (this.pending != null && position !== this.pending.from) this.pending = null;
     render.request(ctx, "tool");
   }
 
@@ -83,7 +83,7 @@ export class Rule extends aether.Leaf<typeof ruleStateZ, InternalState> {
   }
 
   private propose(position: number): void {
-    this.held = { position, from: this.state.position };
+    this.pending = { position, from: this.state.position };
     this.proposals++;
     const proposal = { key: this.proposals, position };
     this.setState((p) => ({ ...p, value: position, proposal }));
@@ -104,16 +104,14 @@ export class Rule extends aether.Leaf<typeof ruleStateZ, InternalState> {
       this.setPixelPosition(drag);
       return drag;
     }
-    if (this.dragEnded && this.lastDrag != null)
-      this.propose(scale.pos(this.lastDrag / height));
-    else if (this.state.position == null && this.held == null)
+    if (this.lastDrag != null) this.propose(scale.pos(this.lastDrag / height));
+    else if (this.state.position == null && this.pending == null)
       this.propose(scale.pos(0.5));
     this.lastDrag = null;
-    this.dragEnded = false;
     this.valuePixel = null;
-    if (this.held == null && this.state.value != null)
+    if (this.pending == null && this.state.value != null)
       this.setState((p) => ({ ...p, value: null }));
-    const position = this.held?.position ?? this.state.position;
+    const position = this.pending?.position ?? this.state.position;
     if (position == null) return NaN;
     return this.setPixelPosition(scale.reverse().pos(position) * height);
   }
