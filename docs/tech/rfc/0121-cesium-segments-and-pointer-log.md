@@ -784,7 +784,10 @@ to a writer, and the Core and its other writers go on.
    and hold the generation, the next sequence, and the `crc` of the last valid frame
    before it. A frame is valid when its magic, bounds, sequence, link, and `crc` pass. A
    frame or a header copy that fails is read a second time before recovery decides. A
-   record in a valid frame that breaks a rule of §5.2 refuses the open.
+   frame that fails at the end of the last frame needs no second read when a valid frame
+   continues at the next 4 KiB boundary: the writer starts each frame at one offset, so
+   no other frame can continue there. A record in a valid frame that breaks a rule of
+   §5.2 refuses the open.
 6. At the first position `X` where no valid frame continues log `h`, at the end of the
    last frame or at the next 4 KiB boundary, look at log `h + 1`. A header there that
    passes and links to the last valid frame ends log `h`: go on in log `h + 1`.
