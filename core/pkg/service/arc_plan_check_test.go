@@ -21,7 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -33,7 +33,7 @@ var _ = Describe("Check: a delete plan over deployed Arc tasks", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		n = testutil.NewNode(ctx)
-		l = MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		l = MustOpenContext(layer.Open(ctx, n))
 	})
 	create := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()

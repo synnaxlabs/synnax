@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -206,7 +207,7 @@ var _ = Describe("Delete by key and by name", func() {
 			signer := svctestutil.NewSigner()
 			lic := svctestutil.NewLicense()
 			limited = MustOpenContext(
-				svctestutil.OpenLayer(ctx, node, service.LayerConfig{
+				svclayer.Open(ctx, node, service.LayerConfig{
 					License: license.ServiceConfig{
 						Key:     signer.Sign(lic),
 						Anchors: signer.Anchors,
