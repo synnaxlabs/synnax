@@ -9,6 +9,7 @@
 
 import { http, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -169,5 +170,50 @@ describe("HTTP server tree item", async () => {
     );
     expect(screen.getByText("Server A")).toBeTruthy();
     expect(screen.getByText("HTTP server")).toBeTruthy();
+  });
+
+  it("should copy the server as JSON", async () => {
+    const writeText = stubClipboardWriteText();
+    const server = await createServer();
+    const { ContextMenu } = HTTP.TREE_ITEMS.http_server;
+    assertDefined(ContextMenu);
+    await renderTreeContextMenu(ContextMenu, {
+      client,
+      resources: [createResource(http.server.resourceID(server.key), server.name)],
+    });
+    fireEvent.click(await screen.findByText("Copy as JSON"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    expect(JSON.parse(String(writeText.mock.calls[0][0]))).toMatchObject({
+      key: server.key,
+      name: server.name,
+    });
+  });
+});
+
+describe("HTTP server tree row", () => {
+  it("should show the address and base path of the server", async () => {
+    const rack = await client.racks.create({ name: uniqueName("http_rack") });
+    const server = await client.http.servers.create({
+      rack: rack.key,
+      name: uniqueName("http_server"),
+      address: { host: "plc.local", port: 8080 },
+      basePath: "/api",
+    });
+    await renderLiveTree({
+      client,
+      root: HOST_ID,
+      items: {
+        ...createHostItems((c) => [
+          Tree.createSource(
+            c.http.servers,
+            { where: { key: { eq: server.key } } },
+            Tree.toResource("http_server"),
+          ),
+        ]),
+        ...HTTP.TREE_ITEMS,
+      },
+    });
+    const row = await findTreeRow(server.name);
+    await waitFor(() => expect(row.textContent).toContain("plc.local:8080/api"));
   });
 });
