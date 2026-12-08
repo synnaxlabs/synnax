@@ -12,6 +12,7 @@ package gorp
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp/internal/key"
@@ -65,6 +66,8 @@ type Table[K Key, E Entry[K]] struct {
 	db *DB
 	// keyPrefix is the Gorp key prefix for entry type E.
 	keyPrefix []byte
+	// typeName is the name of entry type E.
+	typeName string
 	// indexes is the set of secondary indexes registered on the Table, references
 	// included.
 	indexes []Index[K, E]
@@ -121,9 +124,17 @@ func OpenTable[K Key, E Entry[K]](
 	ctx context.Context,
 	cfg TableConfig[K, E],
 ) (*Table[K, E], error) {
+	typeName := types.Name[E]()
+	if strings.HasPrefix(string(key.NamedPrefix(typeName)), key.IdempotencyPrefix) {
+		return nil, errors.Newf(
+			"[gorp] - table %q stores under the prefix of idempotency records",
+			typeName,
+		)
+	}
 	t := &Table[K, E]{
 		db:          cfg.DB,
-		keyPrefix:   key.Prefix[E](),
+		keyPrefix:   key.NamedPrefix(typeName),
+		typeName:    typeName,
 		indexes:     slices.Clone(cfg.Indexes),
 		name:        cfg.Name,
 		references:  cfg.References,
@@ -132,7 +143,7 @@ func OpenTable[K Key, E Entry[K]](
 		issuedKey:   cfg.Issued,
 	}
 	if t.name == "" {
-		t.name = types.Name[E]()
+		t.name = typeName
 	}
 	for _, idx := range cfg.Indexes {
 		if u, ok := idx.(checkedIndex[K, E]); ok {
@@ -146,7 +157,7 @@ func OpenTable[K Key, E Entry[K]](
 	}
 	if err := Migrate(ctx, MigrateConfig{
 		DB:              cfg.DB,
-		Namespace:       types.Name[E](),
+		Namespace:       typeName,
 		Migrations:      t.bindDangling(cfg.Migrations),
 		Instrumentation: cfg.Instrumentation,
 	}); err != nil {

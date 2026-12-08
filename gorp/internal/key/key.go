@@ -23,6 +23,8 @@ import (
 const (
 	tablePrefix     = "gorp."
 	migrationPrefix = "gorp.migration."
+	// IdempotencyPrefix starts the key of every idempotency record of every table.
+	IdempotencyPrefix = "gorp.idempotency."
 )
 
 // Prefix returns the prefix of every key in the table of entry type E.
@@ -34,6 +36,19 @@ func NamedPrefix(typeName string) []byte { return []byte(tablePrefix + typeName)
 
 // Migrations returns the key that records the migrations applied to namespace.
 func Migrations(namespace string) []byte { return []byte(migrationPrefix + namespace) }
+
+// Idempotency returns the key of the idempotency record of scope and k in the table
+// whose entry type is named typeName. A zero byte ends the type name and a length
+// prefix ends the scope, so no two inputs share a key.
+func Idempotency(typeName, scope, k string) []byte {
+	b := make([]byte, 0, len(IdempotencyPrefix)+len(typeName)+len(scope)+len(k)+11)
+	b = append(b, IdempotencyPrefix...)
+	b = append(b, typeName...)
+	b = append(b, 0)
+	b = binary.AppendUvarint(b, uint64(len(scope)))
+	b = append(b, scope...)
+	return append(b, k...)
+}
 
 // LegacyPrefix returns the key prefix that releases before v0.54 used for the table of
 // typeName: the type name encoded with msgpack.

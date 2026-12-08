@@ -1,0 +1,206 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package gorp_test
+
+import (
+	"github.com/google/uuid"
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	. "github.com/synnaxlabs/gorp/testutil"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+type uuidEntry struct{ ID uuid.UUID }
+
+func (e uuidEntry) GorpKey() uuid.UUID { return e.ID }
+
+var _ = Describe("Idempotency", func() {
+	var (
+		db      *gorp.DB
+		entries *gorp.Table[int32, entry]
+		uuids   *gorp.Table[uuid.UUID, uuidEntry]
+	)
+	BeforeEach(func(ctx SpecContext) {
+		db = DeferClose(OpenGorpMsgpackDB())
+		StartRun(db.Run)
+		entries = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{DB: db}))
+		uuids = MustOpen(
+			gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, uuidEntry]{DB: db}),
+		)
+	})
+
+	record := func(at telem.TimeStamp, keys ...int32) gorp.IdempotencyRecord[int32] {
+		return gorp.IdempotencyRecord[int32]{
+			Keys:      keys,
+			Hash:      []byte{1, 2, 3},
+			CreatedAt: at,
+		}
+	}
+
+	Describe("Get", func() {
+		It("Should return a not found error for a missing record", func() {
+			Expect(entries.Idempotency().Get(db, "user", "a")).
+				Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should reject an empty key", func(ctx SpecContext) {
+			Expect(entries.Idempotency().Get(db, "user", "")).
+				Error().To(MatchError(ContainSubstring("idempotency key is empty")))
+			Expect(
+				entries.Idempotency().
+					Set(ctx, DeferClose(db.OpenTx()), "user", "", record(0)),
+			).
+				To(MatchError(ContainSubstring("idempotency key is empty")))
+		})
+	})
+
+	Describe("Set", func() {
+		It("Should return the keys of the record in order", func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return entries.Idempotency().
+					Set(ctx, tx, "user", "a", record(5, 3, 1, 2))
+			})).To(Succeed())
+			Expect(entries.Idempotency().Get(db, "user", "a")).
+				To(Equal(record(5, 3, 1, 2)))
+		})
+
+		It("Should store the keys of a UUID table", func(ctx SpecContext) {
+			keys := []uuid.UUID{uuid.New(), uuid.New()}
+			rec := gorp.IdempotencyRecord[uuid.UUID]{Keys: keys, Hash: []byte{9}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return uuids.Idempotency().Set(ctx, tx, "user", "a", rec)
+			})).To(Succeed())
+			Expect(uuids.Idempotency().Get(db, "user", "a")).To(Equal(rec))
+		})
+
+		It("Should be visible in the transaction that set it", func(ctx SpecContext) {
+			tx := DeferClose(db.OpenTx())
+			Expect(entries.Idempotency().Set(ctx, tx, "user", "a", record(1, 1))).
+				To(Succeed())
+			Expect(entries.Idempotency().Get(tx, "user", "a")).To(Equal(record(1, 1)))
+		})
+
+		It(
+			"Should leave no record when the transaction does not commit",
+			func(ctx SpecContext) {
+				tx := db.OpenTx()
+				Expect(entries.Idempotency().Set(ctx, tx, "user", "a", record(1, 1))).
+					To(Succeed())
+				Expect(tx.Close()).To(Succeed())
+				Expect(entries.Idempotency().Get(db, "user", "a")).
+					Error().To(MatchError(query.ErrNotFound))
+			},
+		)
+
+		It(
+			"Should keep the records of each scope, key, and table apart",
+			func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					idx := entries.Idempotency()
+					if err := idx.Set(ctx, tx, "a", "bc", record(1, 1)); err != nil {
+						return err
+					}
+					if err := idx.Set(ctx, tx, "ab", "c", record(2, 2)); err != nil {
+						return err
+					}
+					return idx.Set(ctx, tx, "b", "bc", record(3, 3))
+				})).To(Succeed())
+				idx := entries.Idempotency()
+				Expect(idx.Get(db, "a", "bc")).To(Equal(record(1, 1)))
+				Expect(idx.Get(db, "ab", "c")).To(Equal(record(2, 2)))
+				Expect(idx.Get(db, "b", "bc")).To(Equal(record(3, 3)))
+				Expect(uuids.Idempotency().Get(db, "a", "bc")).
+					Error().To(MatchError(query.ErrNotFound))
+			},
+		)
+
+		It(
+			"Should keep records out of the entries of the table",
+			func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := entries.NewCreate().
+						Entry(&entry{ID: 1, Data: "a"}).Exec(ctx, tx); err != nil {
+						return err
+					}
+					return entries.Idempotency().Set(ctx, tx, "user", "a", record(1, 1))
+				})).To(Succeed())
+				var res []entry
+				Expect(entries.NewRetrieve().Entries(&res).Exec(ctx, db)).To(Succeed())
+				Expect(res).To(Equal([]entry{{ID: 1, Data: "a"}}))
+			},
+		)
+
+		It("Should add no change to the transaction", func(ctx SpecContext) {
+			tx := DeferClose(db.OpenTx())
+			Expect(entries.Idempotency().Set(ctx, tx, "user", "a", record(1, 1))).
+				To(Succeed())
+			Expect(gorp.ChangesOf(tx)).To(BeEmpty())
+		})
+	})
+
+	Describe("SweepIdempotency", func() {
+		It(
+			"Should delete the records of every table created before a time",
+			func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					idx := entries.Idempotency()
+					if err := idx.Set(
+						ctx,
+						tx,
+						"user",
+						"old",
+						record(10, 1),
+					); err != nil {
+						return err
+					}
+					if err := idx.Set(
+						ctx,
+						tx,
+						"user",
+						"new",
+						record(20, 2),
+					); err != nil {
+						return err
+					}
+					return uuids.Idempotency().Set(
+						ctx,
+						tx,
+						"user",
+						"old",
+						gorp.IdempotencyRecord[uuid.UUID]{CreatedAt: 5},
+					)
+				})).To(Succeed())
+				var deleted int
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+					deleted, err = gorp.SweepIdempotency(ctx, tx, 20)
+					return err
+				})).To(Succeed())
+				Expect(deleted).To(Equal(2))
+				Expect(entries.Idempotency().Get(db, "user", "old")).
+					Error().To(MatchError(query.ErrNotFound))
+				Expect(uuids.Idempotency().Get(db, "user", "old")).
+					Error().To(MatchError(query.ErrNotFound))
+				Expect(entries.Idempotency().Get(db, "user", "new")).
+					To(Equal(record(20, 2)))
+			},
+		)
+
+		It("Should delete nothing when no record is older", func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return entries.Idempotency().Set(ctx, tx, "user", "a", record(10, 1))
+			})).To(Succeed())
+			tx := DeferClose(db.OpenTx())
+			Expect(gorp.SweepIdempotency(ctx, tx, 10)).To(Equal(0))
+		})
+	})
+})
