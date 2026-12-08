@@ -270,16 +270,28 @@ func (g *loopGraph) shortestLoop(start int, group []int) []int {
 }
 
 // checkChannelLoops reports each channel loop of i that holds a node with a statement.
-// sources maps the key of a node to the statement that made the node.
+// sources maps the key of a node to the statement that made the node. uses maps the key
+// of a node of a copy to a note with the line that makes the copy.
 func checkChannelLoops(
 	i *ir.IR,
 	sources map[string]antlr.ParserRuleContext,
+	uses map[string]string,
 	diag *diagnostics.Diagnostics,
 ) {
 	g := newLoopGraph(i)
 	report := func(kind diagnostics.Kind, format string, loop []int) {
 		at := g.source(loop, sources)
-		diag.Add(kind.Atf(at, format, g.describe(loop, at, sources)))
+		d := kind.Atf(at, format, g.describe(loop, at, sources))
+		for _, v := range loop {
+			if g.channel(v) || sources[g.nodes[v].Key] != at {
+				continue
+			}
+			if note, ok := uses[g.nodes[v].Key]; ok {
+				d = d.WithNote(note)
+				break
+			}
+		}
+		diag.Add(d)
 	}
 	for _, group := range g.loops(func(int) bool { return true }) {
 		if g.source(group, sources) == nil {

@@ -11664,7 +11664,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				reads = append(reads, n.Channels.Read)
 			}
 		}
-		Expect(reads).To(Equal([]map[uint32]string{{102: "src"}}))
+		Expect(reads).To(Equal([]map[uint32]string{{102: "pressure"}}))
 		for _, n := range inter.Nodes {
 			for channel := range n.Channels.Read {
 				Expect(channel).To(BeNumerically(">", 100), "%s reads a slot", n.Key)
@@ -11829,8 +11829,10 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				channels, written = target("$take_1")
 				Expect(channels).To(Equal([]any{uint32(104)}), take)
 				if named {
-					Expect(first).To(Equal([]map[uint32]string{{103: "out"}}), take)
-					Expect(written).To(Equal([]map[uint32]string{{104: "out"}}), take)
+					Expect(first).To(Equal([]map[uint32]string{{103: "valve"}}), take)
+					Expect(
+						written,
+					).To(Equal([]map[uint32]string{{104: "valve_b"}}), take)
 				}
 			}
 		},

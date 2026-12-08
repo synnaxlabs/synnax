@@ -936,6 +936,148 @@ var _ = Describe("Channel loops", func() {
 		})
 	})
 
+	Describe("Channel parameters", func() {
+		DescribeTable("Should name the channel that a channel parameter is bound to",
+			expectLoop,
+			Entry("a flow in a stage",
+				program(
+					`stage relay(src chan f32, dst chan f32) {`,
+					`    src -> dst`,
+					`}`,
+					`stage main {`,
+					`    inline relay(a, a)`,
+					`}`,
+					`true => main`,
+				),
+				2, "'a' -> 'a'"),
+			Entry("a function call in a stage",
+				program(
+					clampFunc,
+					`stage guard(c chan f32) {`,
+					`    c -> clamp(c)`,
+					`}`,
+					`stage main {`,
+					`    inline guard(cmd_ch)`,
+					`}`,
+					`true => main`,
+				),
+				9, "'cmd_ch' -> 'cmd_ch'"),
+			Entry("a parameter that a stage gives to a second stage",
+				program(
+					`stage relay(src chan f32, dst chan f32) {`,
+					`    src -> dst`,
+					`}`,
+					`stage outer(c chan f32) {`,
+					`    inline relay(c, c)`,
+					`}`,
+					`stage main {`,
+					`    inline outer(a)`,
+					`}`,
+					`true => main`,
+				),
+				2, "'a' -> 'a'"),
+			Entry("an exit to a stage",
+				program(
+					`stage relay(src chan f32, dst chan f32) {`,
+					`    src -> dst`,
+					`}`,
+					`stage main {`,
+					`    tick > 0 => relay(a, a)`,
+					`}`,
+					`true => main`,
+				),
+				2, "'a' -> 'a'"),
+		)
+	})
+
+	Describe("Copies of a stage or sequence", func() {
+		DescribeTable("Should give the line that makes the copy of a body with a loop",
+			func(ctx SpecContext, source string, notes ...string) {
+				diag := analyze(ctx, source)
+				Expect(diag).To(HaveLen(1), diag.String())
+				messages := make([]string, 0, len(diag[0].Notes))
+				for _, note := range diag[0].Notes {
+					messages = append(messages, note.Message)
+				}
+				Expect(messages).To(Equal(notes))
+			},
+			Entry("an inline copy",
+				program(
+					`stage relay(src chan f32, dst chan f32) {`,
+					`    src -> dst`,
+					`}`,
+					`stage main {`,
+					`    inline relay(a, a)`,
+					`}`,
+					`true => main`,
+				),
+				"in the copy of 'relay' from line 5"),
+			Entry("an exit",
+				program(
+					`stage relay(src chan f32, dst chan f32) {`,
+					`    src -> dst`,
+					`}`,
+					`stage main {`,
+					`    tick > 0 => relay(a, a)`,
+					`}`,
+					`true => main`,
+				),
+				"in the copy of 'relay' from line 5"),
+			Entry("a line at the top level",
+				program(`stage s {`, `    a + 1 -> a`, `}`, `true => s`),
+				"in the copy of 's' from line 4"),
+			Entry("a copy in a copy, with the nearest line",
+				program(
+					`stage relay(src chan f32, dst chan f32) {`,
+					`    src -> dst`,
+					`}`,
+					`stage outer(c chan f32) {`,
+					`    inline relay(c, c)`,
+					`}`,
+					`stage main {`,
+					`    inline outer(a)`,
+					`}`,
+					`true => main`,
+				),
+				"in the copy of 'relay' from line 5"),
+			Entry("no line for a body that no line starts",
+				program(`stage s {`, `    a + 1 -> a`, `}`)),
+			Entry("no line for a flow at the top level", `a + 1 -> a`),
+		)
+	})
+
+	Describe("Bodies that no line starts", func() {
+		twoBodies := program(
+			`export stage relay(src chan f32, dst chan f32) {`,
+			`    src -> dst`,
+			`}`,
+			`export stage mirror(dst chan f32, src chan f32) {`,
+			`    src -> dst`,
+			`}`,
+		)
+
+		It("Should keep the channel parameters of two bodies apart",
+			func(ctx SpecContext) {
+				expectNone(ctx, strings.ReplaceAll(twoBodies, "export ", ""))
+			})
+
+		It("Should keep the channel parameters of two bodies of a module apart",
+			func(ctx SpecContext) {
+				parsed := MustSucceed(text.Parse(text.Text{Raw: twoBodies}))
+				_, diag := text.AnalyzeModule(ctx, parsed, newRoot())
+				Expect(*diag).To(BeEmpty(), diag.String())
+			})
+
+		It("Should report a loop through one channel parameter",
+			func(ctx SpecContext) {
+				expectLoop(
+					ctx,
+					program(`stage bump(c chan f32) {`, `    c + 1 -> c`, `}`),
+					2, "'c' -> 'c'",
+				)
+			})
+	})
+
 	Describe("Modules", func() {
 		It("Should report a module function that writes the channel that triggers it",
 			func(ctx SpecContext) {
