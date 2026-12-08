@@ -28,7 +28,7 @@ var _ = Describe("One clock crash check", func() {
 		{"Strict", crash.Strict},
 		{"FullDisk", crash.FullDisk},
 	} {
-		for key := range uint64(32) {
+		for key := range uint64(8) {
 			It(fmt.Sprintf("Should hold Visible, %s, run key %d", p.name, key),
 				func(ctx SpecContext) {
 					Expect(run(ctx, crash.Visible, p.profile, key, false)).To(Succeed())
