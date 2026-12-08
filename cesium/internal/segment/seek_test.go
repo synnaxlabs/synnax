@@ -51,12 +51,28 @@ var _ = Describe("Seek", func() {
 				}
 			}
 
+			// sampled returns the positions to seek: each position that starts in
+			// block 0, block 1, or the tail block, and every 7th position in the other
+			// blocks. The full sweep returns every position.
+			sampled := func(stream []byte, starts []int64) []uint32 {
+				stride := Sweep(7, 1)
+				tailBlock := int64(len(stream)-1) / segment.BlockSize
+				var positions []uint32
+				for pos, start := range starts {
+					block := start / segment.BlockSize
+					if block < 2 || block == tailBlock || pos%stride == 0 {
+						positions = append(positions, uint32(pos))
+					}
+				}
+				return positions
+			}
+
 			DescribeTable(
 				"Should find where each sample starts from the start of the stream",
 				func(sizes []int, bufSize int) {
 					stream, starts := write(sizes...)
 					buf := make([]byte, bufSize)
-					for pos := range uint32(len(starts)) {
+					for _, pos := range sampled(stream, starts) {
 						Expect(committed(stream).SeekFrom(unchecked, h, buf, 0, pos)).
 							To(Equal(starts[pos]), "position %d", pos)
 					}
