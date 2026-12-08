@@ -10,7 +10,9 @@
 package log_test
 
 import (
+	"bytes"
 	"encoding/binary"
+	"math/rand/v2"
 	"os"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -192,6 +194,40 @@ var _ = Describe("Frame", func() {
 		),
 		Entry("a cut magic", []byte{0x43, 0x50, 0x4C}, int64(0), int64(0), int64(-1)),
 	)
+
+	It("Should find the offset that a check of each offset on the grid finds", func() {
+		rng := rand.New(rand.NewPCG(1, 2))
+		magic := le32(0x464C5043)
+		// Bytes of the magic and zeros make many near misses.
+		alphabet := append([]byte{0, 0}, magic...)
+		for range 2_000 {
+			b := make([]byte, rng.IntN(256))
+			for i := range b {
+				b[i] = alphabet[rng.IntN(len(alphabet))]
+			}
+			for range rng.IntN(6) {
+				if len(b) >= len(magic) {
+					copy(b[rng.IntN(len(b)-len(magic)+1):], magic)
+				}
+			}
+			base := int64(rng.IntN(64))
+			at := base + int64(rng.IntN(len(b)+1))
+			want := int64(-1)
+			for off := (at + 7) &^ 7; off-base+4 <= int64(len(b)); off += 8 {
+				if bytes.Equal(b[off-base:off-base+4], magic) {
+					want = off
+					break
+				}
+			}
+			Expect(log.NextMagic(b, base, at)).To(
+				Equal(want),
+				"base %d, at %d, bytes % x",
+				base,
+				at,
+				b,
+			)
+		}
+	})
 })
 
 var _ = Describe("Header", func() {
