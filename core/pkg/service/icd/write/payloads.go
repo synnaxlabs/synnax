@@ -249,8 +249,7 @@ func convert(s telem.Series, dt telem.DataType) (telem.Series, error) {
 }
 
 // checkWhole returns an error that wraps validate.ErrValidation for the first sample of
-// s with a fraction, which dt cannot hold. A NaN passes, since telem.Convert refuses
-// it.
+// s with a fraction, which dt cannot hold. A NaN passes: telem.Convert refuses it.
 func checkWhole[F float32 | float64](s telem.Series, dt telem.DataType) error {
 	for i := range int(s.Len()) {
 		v := s.ValueAt[F](i)
