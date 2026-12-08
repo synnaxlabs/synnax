@@ -362,13 +362,16 @@ the browser uses 5 s (Fetch §4.8). The web Console that the Core serves is same
   without it. The Tauri Console has its own CSP (`console/src-tauri/tauri.conf.json`).
 - **Overload**: During startup and shutdown, the Core answers `503` with
   `sy.unavailable` and `Retry-After` (RFC 9110 §15.6.4, §10.2.3) before any handler
-  runs. A `503` with `freighter.interrupted` has no `Retry-After`, because the handler
-  ran and the request can have taken effect. So a client retries a `503` only for a safe
-  or idempotent method (RFC 9110 §9.2), or for a request with an `Idempotency-Key` (RFC
-  0122). The clients wait as `Retry-After` says, or 1 s when it is absent, at most 10 s
-  each time and 3 times in total.
-  - **Specs**: A `POST` with no `Idempotency-Key` that gets `503` runs once. A `GET`,
-    and a `POST` with an `Idempotency-Key`, that get `503` run again.
+  runs, so a client retries it for any method. A `503` with `freighter.interrupted` has
+  no `Retry-After`, because the handler ran and the request can have taken effect. A
+  client retries it only for a safe or idempotent request (RFC 9110 §9.2), a `QUERY`
+  sent as `POST` included, or for a request with an `Idempotency-Key` (RFC 0122). The
+  clients key the retry on the problem `type` (§2.5), not on the status. They wait as
+  `Retry-After` says, or 1 s when it is absent, at most 10 s each time and 3 times in
+  total.
+  - **Specs**: A `POST` with no `Idempotency-Key` runs again after `sy.unavailable` and
+    runs once after `freighter.interrupted`. A `GET`, and a `POST` with an
+    `Idempotency-Key`, run again after `freighter.interrupted`.
 - **HTTP/2**: Comes before HTTP/3, with these limits:
   - fasthttp has no HTTP/2 (fasthttp issue 144). The secure mux sends HTTP/2 to a
     `net/http` server that serves the Fiber app through `adaptor.FiberApp`. The mux
