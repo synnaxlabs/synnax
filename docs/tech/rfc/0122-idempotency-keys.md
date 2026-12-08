@@ -85,14 +85,14 @@ flight, and removes it when the call ends. A second call with a key in the set g
 
 | Case                    | Error                       | HTTP |
 | ----------------------- | --------------------------- | ---- |
-| Required key missing    | Validation error            | 400  |
+| Required key missing    | Validation error            | 422  |
 | Same key still running  | `idempotency.ErrInProgress` | 409  |
 | Same key, other request | `idempotency.ErrMismatch`   | 422  |
 
 No create requires a key yet. Today the Freighter HTTP server sends every error as a 400
 (`freighter/go/http/unary_server.go:179`), and the TS client decodes a typed error only
 from a 400 (`freighter/ts/src/http.ts:427`). On `/api/v2`, the server gets a status
-function that the Core injects, with 400 as the default, and the TS client decodes a
+function that the Core injects, with 500 as the default, and the TS client decodes a
 typed error from any non-2xx status. Python already does. `/api/v1` keeps its 400 and
 `{type, data}` body until it is removed. gRPC carries the typed error as today.
 

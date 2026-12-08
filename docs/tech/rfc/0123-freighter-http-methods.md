@@ -185,8 +185,7 @@ hand-written request types at startup. gRPC is out of scope.
   RFC 0122 matches the exact type, never a prefix, so `sy.validation.provider_linked`
   can answer `409` while `sy.validation` answers `422`. Only `unknown`, the type of an
   error that no provider encodes (`x/go/errors/encode.go:81`), falls to the default,
-  `500`. This replaces the RFC 0122 default of `400`, and the RFC 0122 missing key, a
-  `sy.validation` error, gets `422`. Only a request that cannot be decoded gets `400`.
+  `500`. Only a request that cannot be decoded gets `400`.
 
 | Status | Type                                                                                                                                                                                                                             | When                                                                                                                        | Phase  | Spec                          |
 | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------ | ----------------------------- |
