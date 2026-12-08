@@ -394,17 +394,25 @@ func (w Writer) sync(ctx context.Context, a Arc, b Build) error {
 func (w Writer) syncKeys(ctx context.Context, base Base, b Build) error {
 	changed := !slices.Equal(base.Reads, b.reads) ||
 		!slices.Equal(base.Writes, b.writes)
-	if b.err == nil && changed {
-		return w.table.NewUpdate().
-			Where(gorp.MatchKeys[Key, Arc](base.Key)).
-			Change(func(_ gorp.Context, a Arc) Arc {
-				next := a.Base()
-				next.Reads, next.Writes = b.reads, b.writes
-				a.SetBase(next)
-				return a
-			}).
-			Exec(ctx, w.tx)
+	if b.err != nil || !changed {
+		return nil
 	}
+	var synced Arc
+	if err := w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, Arc](base.Key)).
+		Change(func(_ gorp.Context, a Arc) Arc {
+			next := a.Base()
+			next.Reads, next.Writes = b.reads, b.writes
+			a.SetBase(next)
+			synced = a
+			return a
+		}).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	// No client action sets the lists, so every cache takes the Arc as a create.
+	w.dispatcher.WithDispatchKey("").
+		Attach(w.tx, base.Key, NewCreateAction(CreatePayload{Arc: synced}))
 	return nil
 }
 

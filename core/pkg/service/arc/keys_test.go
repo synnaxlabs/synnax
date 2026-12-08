@@ -11,8 +11,10 @@ package arc_test
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -22,6 +24,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -133,6 +136,61 @@ var _ = Describe("Compile keys", Ordered, func() {
 			)
 			Eventually(lists(ctx, a.Base().Key)).
 				Should(Equal([2][]channel.Key{keys(in), keys(out)}))
+		},
+	)
+
+	It(
+		"Should attach a create that carries the lists to each commit that stores them",
+		func(ctx SpecContext) {
+			key := uuid.New()
+			var (
+				mu      sync.Mutex
+				sets    = make(map[uint64]bool)
+				creates = make(map[uint64]arc.Arc)
+			)
+			DeferCleanup(db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+				for _, ch := range c.Changes {
+					if ch.Record.Table == "arc" &&
+						ch.Record.Key == gorp.FormatKey(key) &&
+						ch.Kind != gorp.ChangeDelete {
+						mu.Lock()
+						sets[c.Seq] = true
+						mu.Unlock()
+					}
+				}
+			}))
+			DeferCleanup(svc.OnAction(
+				func(_ context.Context, b actions.Scoped[arc.Key, arc.Action]) {
+					if b.Key != key {
+						return
+					}
+					for _, a := range b.Actions {
+						if a.Type == arc.ActionTypeCreate {
+							mu.Lock()
+							creates[b.Seq] = a.Create.Arc
+							mu.Unlock()
+						}
+					}
+				},
+			))
+			b := textBase("ck_batch", "ck_in * 2.0 -> ck_out")
+			b.Key = key
+			createArc(ctx, arc.TypeAutomation, b)
+			want := [2][]channel.Key{keys(in), keys(out)}
+			Eventually(lists(ctx, key)).Should(Equal(want))
+			deploy(ctx, key)
+			mu.Lock()
+			defer mu.Unlock()
+			Expect(sets).ToNot(BeEmpty())
+			for seq := range sets {
+				Expect(creates).To(HaveKey(seq))
+			}
+			var last uint64
+			for seq := range creates {
+				last = max(last, seq)
+			}
+			stored := creates[last].Base()
+			Expect([2][]channel.Key{stored.Reads, stored.Writes}).To(Equal(want))
 		},
 	)
 
