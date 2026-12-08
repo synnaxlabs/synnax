@@ -71,6 +71,8 @@ type idxWriter struct {
 	// writeSkipped is true when a write skipped a channel of the group and no later
 	// write landed in it. The next Commit then commits nothing.
 	writeSkipped bool
+	// warn receives each error that a write survives.
+	warn func(error)
 	// lastCommitEnd stores the end timestamp from the last successful commit,
 	// returned when Commit is called with no new data to commit.
 	lastCommitEnd telem.TimeStamp
@@ -162,15 +164,14 @@ func (w *idxWriter) write(
 			skip,
 		)
 		if errors.Is(err, unary.ErrMisaligned) {
-			keySkipped, err = w.restartDomain(ctx, uWriter, skip)
-			if err == nil && !keySkipped {
-				_, keySkipped, err = uWriter.WriteAtUnless(
-					series,
-					alignment,
-					idx.last,
-					skip,
-				)
-			}
+			keySkipped, err = w.writeAfterGap(
+				ctx,
+				uWriter,
+				series,
+				alignment,
+				idx.last,
+				skip,
+			)
 		}
 		if err != nil {
 			return fr, err
@@ -196,34 +197,86 @@ func (w *idxWriter) write(
 	return fr, nil
 }
 
+// writeAfterGap writes series, stamped with a, after another holder of the claim of
+// uWriter wrote its domain to another position. It restarts the domain and writes
+// series there. When the index does not stamp the samples of the domain yet, it writes
+// series at the next position of the domain instead, and sends a warning to the error
+// handler, as those samples read at the wrong stamps. It returns true when skip holds a
+// channel.
+func (w *idxWriter) writeAfterGap(
+	ctx context.Context,
+	uWriter *unaryWriterState,
+	series telem.Series,
+	a telem.Alignment,
+	last telem.TimeStamp,
+	skip func(ChannelKey) bool,
+) (bool, error) {
+	skipped, err := w.restartDomain(ctx, uWriter, skip)
+	if unstamped := err; errors.Is(unstamped, index.ErrDiscontinuous) ||
+		errors.Is(unstamped, domain.ErrRangeNotFound) {
+		_, skipped, err = uWriter.AppendAtUnless(series, a, last, skip)
+		if err != nil || skipped {
+			return skipped, err
+		}
+		w.warn(channel.Wrap(uWriter.Channel.Key, errors.Wrapf(
+			unstamped,
+			"wrote samples of the writer that starts at %s at the next position of a "+
+				"domain that the index does not stamp yet, so they read at the wrong "+
+				"stamps",
+			w.start,
+		)))
+		return false, nil
+	}
+	if err != nil || skipped {
+		return skipped, err
+	}
+	_, skipped, err = uWriter.WriteAtUnless(series, a, last, skip)
+	return skipped, err
+}
+
 // restartDomain commits and ends the domain of the data channel of uWriter, so that a
 // write that does not start at the domain's next position starts a new domain at its
 // first stamp. A group that writes its index commits the index first, so that the data
-// domain ends inside committed stamps. Readers see each commit at once, as the data
-// commit finds its end through the committed index. It returns true when skip holds a
-// channel.
+// domain ends inside committed stamps, and does all three under the index claim's lock,
+// so no holder writes the index between them. Readers see each commit at once, as the
+// data commit finds its end through the committed index. It returns an error that wraps
+// index.ErrDiscontinuous or domain.ErrRangeNotFound, and changes no domain of a data
+// channel, when the index does not stamp the samples of the domain yet. It returns true
+// when skip holds a channel.
 func (w *idxWriter) restartDomain(
 	ctx context.Context,
 	uWriter *unaryWriterState,
 	skip func(ChannelKey) bool,
-) (bool, error) {
-	if w.writingToIdx {
-		_, skipped, err := w.internal[w.idx.ch.Key].CommitHeldUnless(ctx, 0, nil, skip)
-		if err != nil || skipped {
-			return skipped, err
-		}
-	} else {
-		start, err := w.stamp(ctx, w.sampleCount)
-		if err != nil {
+) (skipped bool, err error) {
+	start := w.start
+	if !w.writingToIdx && w.sampleCount > 0 {
+		if start, err = w.stamp(ctx, w.sampleCount); err != nil {
 			return false, err
 		}
-		uWriter.SetDomainStart(start)
 	}
-	_, skipped, err := uWriter.CommitHeldUnless(ctx, 0, nil, skip)
-	if err != nil || skipped {
+	restart := func() (err error) {
+		_, skipped, err = uWriter.CommitHeldUnless(ctx, 0, nil, skip)
+		if err != nil || skipped {
+			return err
+		}
+		if !w.writingToIdx {
+			uWriter.SetDomainStart(start)
+		}
+		skipped, err = uWriter.EndDomainUnless(ctx, skip)
+		return err
+	}
+	if !w.writingToIdx {
+		err = restart()
 		return skipped, err
 	}
-	return uWriter.EndDomainUnless(ctx, skip)
+	_, indexSkipped, err := w.internal[w.idx.ch.Key].CommitIndexHeldUnless(
+		ctx,
+		0,
+		nil,
+		skip,
+		restart,
+	)
+	return skipped || indexSkipped, err
 }
 
 // holdBack ends the uncommitted data of a write that skipped a channel. The data that a

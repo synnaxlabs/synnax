@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -162,6 +163,69 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 		)
 	})
 
+	Context("Writers of a channel ahead of its index", func() {
+		var (
+			a, b *cesium.Writer
+			errs chan error
+		)
+		BeforeEach(func(ctx SpecContext) {
+			errs = make(chan error, 4)
+			db = mustOpenDBOnFS(
+				ctx,
+				fs.NewMem(),
+				cesium.WithErrorHandler(func(err error) { errs <- err }),
+			)
+			create(ctx)
+		})
+		writeIndex := func(ctx SpecContext) {
+			GinkgoHelper()
+			Expect(write(ctx, db, 11*telem.SecondTS, telem.UnaryFrame(
+				idx,
+				telem.NewSeriesSecondsTSV(11, 12, 13, 14, 15, 16),
+			))).To(Succeed())
+		}
+		writeBoth := func(ctx SpecContext) {
+			GinkgoHelper()
+			a = open(ctx, 11*telem.SecondTS, false, d)
+			mustWrite(ctx, a, dataOf(111, 112))
+			b = open(ctx, 15*telem.SecondTS, false, d)
+			mustWrite(ctx, b, dataOf(115))
+		}
+
+		It("Should write at the next position of the domain and warn when the index "+
+			"does not stamp the samples of the other writer yet",
+			func(ctx SpecContext) {
+				writeBoth(ctx)
+				Expect(errs).To(Receive(SatisfyAll(
+					MatchError(index.ErrDiscontinuous),
+					MatchError(ContainSubstring((11 * telem.SecondTS).String())),
+					MatchError(ContainSubstring((15 * telem.SecondTS).String())),
+				)))
+				writeIndex(ctx)
+				Expect(mustCommit(ctx, a)).To(Equal(12*telem.SecondTS + 1))
+				Expect(mustCommit(ctx, b)).To(Equal(15*telem.SecondTS + 1))
+				closeWriters(a, b)
+				Expect(between(ctx, d, 11, 13)).To(Equal([]int64{111, 112}))
+				Expect(errs).ToNot(Receive())
+			},
+		)
+
+		It("Should store the samples of each writer at their stamps when the index "+
+			"stamps them",
+			func(ctx SpecContext) {
+				writeIndex(ctx)
+				writeBoth(ctx)
+				Expect(mustCommit(ctx, a)).To(Equal(12*telem.SecondTS + 1))
+				Expect(mustCommit(ctx, b)).To(Equal(15*telem.SecondTS + 1))
+				closeWriters(a, b)
+				Expect(between(ctx, d, 11, 13)).To(Equal([]int64{111, 112}))
+				Expect(between(ctx, d, 13, 15)).To(BeEmpty())
+				Expect(between(ctx, d, 15, 16)).To(Equal([]int64{115}))
+				Expect(errs).ToNot(Receive())
+			},
+		)
+	})
+
 	Context("Writers of one index with different data channels", func() {
 		BeforeEach(func(ctx SpecContext) {
 			db = mustOpenDBOnFS(ctx, fs.NewMem())
@@ -192,6 +256,43 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 			Entry("with the first sample of the writer uncommitted", false),
 		)
 	})
+
+	It("Should commit the samples of a writer when control returns to it after a "+
+		"write past a gap",
+		func(ctx SpecContext) {
+			db = mustOpenDBOnFS(ctx, fs.NewMem())
+			create(ctx)
+			w0 := open(ctx, 1*telem.SecondTS, false, idx, d)
+			w1 := open(ctx, 1*telem.SecondTS, false, idx, d)
+			owner := map[cesium.ChannelKey]*cesium.Writer{idx: w0, d: w0}
+			skipFor := func(w *cesium.Writer) func(cesium.ChannelKey) bool {
+				return func(k cesium.ChannelKey) bool { return owner[k] != w }
+			}
+			frame := func(second telem.TimeStamp, v int64) cesium.Frame {
+				return telem.MultiFrame(
+					[]cesium.ChannelKey{idx, d},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(second),
+						telem.NewSeriesV(v),
+					},
+				)
+			}
+			MustSucceed2(w0.Write(ctx, frame(1, 1), skipFor(w0)))
+			owner[d] = w1
+			MustSucceed2(w0.Commit(ctx, skipFor(w0)))
+			MustSucceed2(w0.Write(ctx, frame(2, 2), skipFor(w0)))
+			owner[idx] = w1
+			MustSucceed2(w1.Write(ctx, frame(3, 3), skipFor(w1)))
+			owner[idx], owner[d] = w0, w0
+			MustSucceed2(w1.Commit(ctx, skipFor(w1)))
+			owner[idx], owner[d] = w1, w1
+			end, skipped := MustSucceed2(w1.Commit(ctx, skipFor(w1)))
+			Expect(end).To(Equal(3*telem.SecondTS + 1))
+			Expect(skipped).To(BeFalse())
+			closeWriters(w0, w1)
+			Expect(values(ctx, d, telem.TimeRangeMax)).To(Equal([]int64{1, 3}))
+		},
+	)
 
 	It("Should keep the committed samples of a writer at their stamps after a reopen "+
 		"before the writer commits",

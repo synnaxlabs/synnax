@@ -1204,6 +1204,56 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Entry("before it", a),
 						Entry("in another alignment domain", telem.NewAlignment(6, 0)),
 					)
+					Specify(
+						"Append at an alignment that is not the next position of the "+
+							"domain",
+						func(ctx SpecContext) {
+							other := telem.NewAlignment(6, 0)
+							Expect(MustSucceed2(w2.AppendAtUnless(
+								telem.NewSeries([]int64{5}),
+								other,
+								0,
+								nil,
+							))).To(Equal(other))
+							Expect(w1.WriteAtUnless(
+								telem.NewSeries([]int64{6}),
+								a.AddSamples(2),
+								0,
+								nil,
+							)).Error().To(MatchError(unary.ErrMisaligned))
+							Expect(
+								MustSucceed(w1.Commit(ctx)),
+							).To(Equal(15*telem.SecondTS + 1))
+							i := MustSucceed(dataDB.OpenIterator(
+								unary.IteratorConfig{Bounds: telem.TimeRangeMax},
+							))
+							Expect(i.SeekFirst(ctx)).To(BeTrue())
+							Expect(i.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+							Expect(
+								i.Value().SeriesAt(0),
+							).To(MatchSeriesDataV[int64](3, 4, 5))
+							Expect(i.Close()).To(Succeed())
+						},
+					)
+					Specify("Index held commit after the writer's own commit",
+						func(ctx SpecContext) {
+							MustSucceed2(w1.CommitHeldUnless(ctx, 0, nil, nil))
+							called := false
+							left, skipped := MustSucceed2(w1.CommitIndexHeldUnless(
+								ctx,
+								14*telem.SecondTS+1,
+								nil,
+								func(channel.Key) bool { return true },
+								func() error {
+									called = true
+									return nil
+								},
+							))
+							Expect(left).To(BeFalse())
+							Expect(skipped).To(BeTrue())
+							Expect(called).To(BeFalse())
+						},
+					)
 					Specify("Commit with a zero end after another writer's commit",
 						func(ctx SpecContext) {
 							Expect(
