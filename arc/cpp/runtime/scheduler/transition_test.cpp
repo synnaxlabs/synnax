@@ -91,14 +91,12 @@ TEST_F(SchedulerTest, AdvancesOnTransitionFire) {
         root_scope({ir::node_member("trigger"), ir::scope_member(std::move(main))})
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(first.next_called, 1);
     EXPECT_EQ(second.next_called, 0);
 
     first.set_truthy(0);
-    s->next(
-        {.elapsed = 2 * x::telem::MILLISECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MILLISECOND));
     EXPECT_EQ(second.next_called, 1);
     EXPECT_EQ(second.reset_called, 1);
 }
@@ -129,16 +127,12 @@ TEST_F(SchedulerTest, ExitTargetDeactivatesSequence) {
         root_scope({ir::node_member("trigger"), ir::scope_member(std::move(main))})
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     // The exit trips on cycle 2; the one-shot trigger cannot re-activate main.
     first.set_truthy(0);
-    s->next(
-        {.elapsed = 2 * x::telem::MILLISECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MILLISECOND));
     const int count_at_exit = first.next_called;
-    s->next(
-        {.elapsed = 3 * x::telem::MILLISECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(3 * x::telem::MILLISECOND));
     EXPECT_EQ(first.next_called, count_at_exit);
 }
 
@@ -180,11 +174,9 @@ TEST_F(SchedulerTest, FirstMatchWinsWhenMultipleTransitionsTruthy) {
         root_scope({ir::node_member("trigger"), ir::scope_member(std::move(main))})
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     first.set_truthy(0);
-    s->next(
-        {.elapsed = 2 * x::telem::MILLISECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MILLISECOND));
     EXPECT_EQ(a.next_called, 1);
     EXPECT_EQ(b.next_called, 0);
 }
@@ -226,7 +218,7 @@ TEST_F(SchedulerTest, CascadesMultipleTransitionsInOneCycle) {
         root_scope({ir::node_member("trigger"), ir::scope_member(std::move(main))})
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(s1.next_called, 1);
     EXPECT_EQ(s2.next_called, 1);
     EXPECT_EQ(s3.next_called, 1);
@@ -255,13 +247,11 @@ TEST_F(SchedulerTest, AdvancesTheStepInTheCycleItsNodeWithoutOutputsRuns) {
         {ir_node("first_node"), ir_node("second_node")},
         std::move(main)
     ));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(first.next_called, 1);
     EXPECT_EQ(second.next_called, 1);
     EXPECT_EQ(second.reset_called, 1);
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(first.next_called, 1);
     EXPECT_EQ(second.next_called, 2);
 }
@@ -281,11 +271,9 @@ TEST_F(SchedulerTest, ExitsTheSequenceWhenItsTerminalNodeWithoutOutputsRuns) {
     const auto s = build(
         triggered_program({reader_node("only_node")}, std::move(main))
     );
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(only.next_called, 1);
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(only.next_called, 1);
 }
 
@@ -307,12 +295,10 @@ TEST_F(SchedulerTest, AdvancesTheParentWhenANestedSequenceEndsInANodeWithoutOutp
     const auto s = build(
         triggered_program({reader_node("sink"), ir_node("after_node")}, std::move(main))
     );
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(sink.next_called, 1);
     EXPECT_EQ(after.next_called, 1);
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(sink.next_called, 1);
 }
 
@@ -337,13 +323,11 @@ TEST_F(SchedulerTest, CascadesThroughConsecutiveNodesWithoutOutputsInOneCycle) {
         {ir_node("a_node"), ir_node("b_node"), reader_node("c_node")},
         std::move(main)
     ));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(a.next_called, 1);
     EXPECT_EQ(b.next_called, 1);
     EXPECT_EQ(c.next_called, 1);
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(c.next_called, 1);
 }
 
@@ -374,12 +358,10 @@ TEST_F(SchedulerTest, HoldsTheStepUntilItsNodeWithoutOutputsMarksDone) {
         {ir_node("first_node"), ir_node("second_node")},
         std::move(main)
     ));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(first.next_called, 1);
     EXPECT_EQ(second.next_called, 0);
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(first.next_called, 2);
     EXPECT_EQ(second.next_called, 1);
 }
@@ -420,19 +402,15 @@ TEST_F(SchedulerTest, InterleavesDoneAndOutputTransitions) {
         {ir_node("first_node"), ir_node("waiter", {"output"}), ir_node("last_node")},
         std::move(main)
     ));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(first.next_called, 1);
     EXPECT_EQ(waiter.next_called, 1);
     EXPECT_EQ(last.next_called, 0);
     waiter.set_truthy(0);
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(waiter.next_called, 2);
     EXPECT_EQ(last.next_called, 1);
-    s->next(
-        {.elapsed = 3 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(3 * x::telem::MICROSECOND));
     EXPECT_EQ(waiter.next_called, 2);
     EXPECT_EQ(last.next_called, 1);
 }
@@ -475,12 +453,10 @@ TEST_F(
         )
     );
     const auto s = build(std::move(program));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(mocks["worker"]->next_called, 1);
     EXPECT_EQ(mocks["worker"]->reset_called, 1);
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(mocks["worker"]->next_called, 2);
     EXPECT_EQ(mocks["worker"]->reset_called, 1);
 }
@@ -504,19 +480,15 @@ TEST_F(
 
     const auto s = build(latched_steps_program());
 
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(mocks["worker_a"]->next_called, 1);
     EXPECT_EQ(mocks["worker_b"]->next_called, 1);
 
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(mocks["worker_a"]->next_called, 1);
     EXPECT_EQ(mocks["worker_b"]->next_called, 2);
 
-    s->next(
-        {.elapsed = 3 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(3 * x::telem::MICROSECOND));
     EXPECT_EQ(mocks["worker_a"]->next_called, 1);
     EXPECT_EQ(mocks["worker_b"]->next_called, 3);
 }
@@ -538,11 +510,9 @@ TEST_F(SchedulerTest, FiresTransitionAgainWhenSourceFreshlyMarksChangedOnLaterCy
     mock("worker_b");
 
     const auto s = build(latched_steps_program());
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(mocks["worker_b"]->next_called, 0);
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(mocks["worker_b"]->next_called, 1);
 }
 
@@ -557,19 +527,14 @@ TEST_F(SchedulerTest, ResetsASequentialScopesStrataMembersOnActivation) {
         triggered_program({ir_node("V"), ir_node("M")}, std::move(main))
     );
     const int base = v.reset_called;
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(v.reset_called, base + 1);
     EXPECT_EQ(stage_node.reset_called, 1);
 }
 
 TEST_F(SchedulerTest, ClearsAPendingSelfChangeAndReResetsOnScopeReEntry) {
     auto &trigger = mock("trigger", {true});
-    trigger.suppress_auto_mark = true;
-    // Activate main on cycles 1 and 3; self-marks keep the entry trigger running.
-    trigger.on_next = [&trigger](node::Context &ctx) {
-        ctx.mark_self_changed();
-        if (trigger.next_called == 1 || trigger.next_called == 3) ctx.mark_changed(0);
-    };
+    fire_on_cycles(trigger, {1, 3});
     auto &src = mock("src");
     src.on_next = [&src](node::Context &ctx) {
         if (src.next_called == 1) ctx.mark_changed(0);
@@ -603,17 +568,13 @@ TEST_F(SchedulerTest, ClearsAPendingSelfChangeAndReResetsOnScopeReEntry) {
     );
     const auto s = build(std::move(program));
     const int base = v.reset_called;
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(v.reset_called, base + 1);
     EXPECT_EQ(v.next_called, 1);
     stage_node.set_truthy(0);
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(v.next_called, 2);
-    s->next(
-        {.elapsed = 3 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(3 * x::telem::MICROSECOND));
     EXPECT_EQ(v.reset_called, base + 2);
     EXPECT_EQ(v.next_called, 2);
 }
@@ -625,9 +586,7 @@ TEST_F(SchedulerTest, IgnoresAStrataVariableMemberWithNoMatchingNode) {
     auto main = sequential_scope("main", {ir::scope_member(std::move(stage))});
     main.strata.push_back(stratum_of({ir::node_member("ghost")}));
     const auto s = build(triggered_program({ir_node("M")}, std::move(main)));
-    EXPECT_NO_THROW(s->next(
-        {.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    ));
+    EXPECT_NO_THROW(s->next(tick(x::telem::MICROSECOND)));
     EXPECT_EQ(m.next_called, 1);
 }
 }

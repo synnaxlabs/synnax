@@ -53,7 +53,7 @@ signature ML-DSA-87 of "<header>.<payload>", pure mode, empty context
   minisign trusted comment does this today, but only Ed25519 covers it. For a Core or
   Driver file, `file` is the asset name and `version` is `File.Version`. For a Console
   bundle, `file` is the asset name and `version` is the manifest `version` without its
-  `v`, such as `0.63.0-2` (`publish-updater-manifest/action.yaml:46`); the Console
+  `v`, such as `0.63.0-2` (`publish-updater-manifest/action.yaml:69`); the Console
   compares it with `Update::version`.
 - **`sha512`**: The SHA-512 hash of the file. Minisign hashes with BLAKE2b-512, so a
   break of one hash does not break both halves.
@@ -107,7 +107,7 @@ wraps only the install. The ML-DSA half comes from the platform entries whose mi
 `signature` equals `Update::signature`. Entries that share a file share its statement.
 The Linux placeholder has no bundle, so it gets no statement. A lookup by `url` was
 rejected: the placeholder and `darwin-aarch64` share a URL
-(`publish-updater-manifest/action.yaml:54-59`). The capabilities keep only
+(`publish-updater-manifest/action.yaml:80-85`). The capabilities keep only
 `updater:allow-check` (`console/src-tauri/capabilities/migrated.json:63-65`), so the
 webview cannot install past the ML-DSA check.
 
@@ -135,10 +135,13 @@ so every candidate of the first hybrid release has both halves.
   `sign-desktop`), which build nothing. `tauri build` fails with no key, so a signed
   Tauri build signs with a throwaway key, and the sign jobs sign the bundles again. CI,
   nightly, and integration runs build unsigned and never get the key.
-- **ML-DSA half**: A new ML-DSA-87 key. The owner makes the 32-byte seed with the
-  signing tool on a trusted computer and stores it in the secret `RELEASE_ML_DSA_KEY` of
-  the `release-signing` environment, open only to `main` and `release/*`. Only the
-  ML-DSA signing jobs get it. It never goes in a shell history or log.
+- **ML-DSA half**: A new ML-DSA-87 key. Its seed is 32 random bytes in base64, which the
+  owner makes on a trusted computer (`openssl rand -base64 32`) and stores in the secret
+  `RELEASE_ML_DSA_KEY` of the `release-signing` environment, open only to `main` and
+  `release/*`. Only the ML-DSA signing jobs get it. It never goes in a shell history or
+  log. The owner gets the public key from the seed with
+  `openssl pkey -pubout -outform DER`, after wrapping the seed in a seed-only PKCS #8
+  key; its last 2592 bytes are the raw key that `crypto/mldsa` reads.
 - **Signing tool**: `core/cmd/release/sign`, a `main` package like
   `core/cmd/surface/dump`, with `release.Sign` beside the verifier, as `license.Sign`.
 - **Where it signs**: A new `sign-ml-dsa` job in `build.synnax.yaml` (Core and Driver),

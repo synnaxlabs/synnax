@@ -17,11 +17,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
-	policyversions "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy/versions"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	roleversions "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -99,61 +94,21 @@ var _ = Describe("EtherCAT cut", func() {
 	It("Should move the policies on a legacy slave onto the typed slave", func(
 		ctx SpecContext,
 	) {
-		chainKeys := func(chain []gorp.Migration) []string {
-			return lo.Map(chain, func(m gorp.Migration, _ int) string {
-				return m.Key()
-			})
-		}
-		markApplied(
+		one := storeRetrievePolicy(
 			ctx,
 			node.DB,
-			types.Name[role.Role](),
-			chainKeys(roleversions.Migrations)...,
+			device.ResourceID("ethercat_slave_1"),
 		)
-		markApplied(
+		every := storeRetrievePolicy(
 			ctx,
 			node.DB,
-			types.Name[policy.Policy](),
-			chainKeys(policyversions.Migrations)...,
+			resource.ID{Type: resource.TypeDevice},
 		)
-		r := role.Role{Key: uuid.New(), Name: "Operator"}
-		Expect(gorp.WrapWriter[role.Key, role.Role](node.DB).Set(ctx, r)).
-			To(Succeed())
-		one := policy.Policy{
-			Key:     uuid.New(),
-			Name:    "One slave",
-			Role:    r.Key,
-			Objects: []resource.ID{device.ResourceID("ethercat_slave_1")},
-			Actions: []access.Action{access.ActionRetrieve},
-		}
-		every := policy.Policy{
-			Key:     uuid.New(),
-			Name:    "Every device",
-			Role:    r.Key,
-			Objects: []resource.ID{{Type: resource.TypeDevice}},
-			Actions: []access.Action{access.ActionRetrieve},
-		}
-		Expect(gorp.WrapWriter[policy.Key, policy.Policy](node.DB).Set(
-			ctx,
-			one,
-			every,
-		)).To(Succeed())
-
 		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
-
-		objects := func(key policy.Key) []resource.ID {
-			GinkgoHelper()
-			var p policy.Policy
-			Expect(layer.RBAC.Policy.NewRetrieve().
-				Where(policy.MatchKeys(key)).
-				Entry(&p).
-				Exec(ctx, node.DB)).To(Succeed())
-			return p.Objects
-		}
-		Expect(objects(one.Key)).To(Equal([]resource.ID{
+		Expect(policyObjects(ctx, layer, node.DB, one)).To(Equal([]resource.ID{
 			slave.ResourceID(device.TypedKey("ethercat_slave_1")),
 		}))
-		Expect(objects(every.Key)).To(ContainElements(
+		Expect(policyObjects(ctx, layer, node.DB, every)).To(ContainElements(
 			resource.ID{Type: resource.TypeDevice},
 			resource.ID{Type: resource.TypeEtherCATMaster},
 			resource.ID{Type: resource.TypeEtherCATSlave},

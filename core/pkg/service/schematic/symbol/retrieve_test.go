@@ -113,7 +113,6 @@ var _ = Describe("Retrieve", func() {
 				Exec(ctx, db)).To(Succeed())
 			Expect(retrieved.Key).To(Equal(symNoTx.Key))
 
-			// Clean up
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Delete(ctx, symNoTx.Key)
 			})).To(Succeed())

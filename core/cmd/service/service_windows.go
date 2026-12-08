@@ -339,7 +339,6 @@ func status() (_ StatusInfo, err error) {
 		ConfigPath: ConfigPath(),
 	}
 
-	// Try to read config file for paths
 	if _, err = os.Stat(info.ConfigPath); err == nil {
 		v := viper.New()
 		v.SetConfigFile(info.ConfigPath)

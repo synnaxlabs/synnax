@@ -30,6 +30,12 @@ export const canvasStateZ = z.object({
   os: runtime.osZ,
 });
 
+const createCanvases = () => ({
+  glCanvas: new OffscreenCanvas(0, 0),
+  lower2dCanvas: new OffscreenCanvas(0, 0),
+  upper2dCanvas: new OffscreenCanvas(0, 0),
+});
+
 export const canvasMethodsZ = {
   /**
    * Turns render stats on or off, and returns what they recorded. Stats stay off until
@@ -45,13 +51,9 @@ export const canvasMethodsZ = {
     ]),
     output: render.statsReportZ.nullable(),
   }),
+  /** Draws each component on the canvas again. */
+  wake: z.function({ input: z.tuple([]), output: z.void() }),
 };
-
-const createCanvases = () => ({
-  glCanvas: new OffscreenCanvas(0, 0),
-  lower2dCanvas: new OffscreenCanvas(0, 0),
-  upper2dCanvas: new OffscreenCanvas(0, 0),
-});
 
 export class Canvas
   extends aether.Composite<
@@ -81,8 +83,14 @@ export class Canvas
     return renderCtx.stats.read(reset);
   }
 
+  wake(): void {
+    // Publishing the render context again re-runs each component that reads it.
+    this.runAfterUpdate();
+    this.propagate();
+  }
+
   override afterUpdate(ctx: aether.Context): void {
-    if (this.renderCtx == null) {
+    if (!this.state.bootstrapped) {
       if (!this.state.bootstrap) return;
       const { os, framePort } = this.state;
       const { glCanvas, lower2dCanvas, upper2dCanvas } =
@@ -104,13 +112,8 @@ export class Canvas
       else framePort?.close();
       this.setState((p) => ({
         ...p,
-        bootstrap: false,
         bootstrapped: true,
         gpuMissing: this.renderCtx == null,
-        glCanvas: undefined,
-        lower2dCanvas: undefined,
-        upper2dCanvas: undefined,
-        framePort: undefined,
       }));
     }
     this.renderCtx?.update(ctx);

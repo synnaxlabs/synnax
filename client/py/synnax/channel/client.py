@@ -37,7 +37,7 @@ from synnax.resource import ID
 from synnax.telem import (
     CrudeDataType,
     CrudeSeries,
-    CrudeTimeStamp,
+    CrudeTimestamp,
     DataType,
     MultiSeries,
     TimeRange,
@@ -85,13 +85,13 @@ class Channel(Payload):
         :param data_type: The data type of the samples in the channel. For example,
             `"float32"`.
         :param is_index: Boolean indicating whether the channel is an index. Index
-        channels should have a data type of synnax.TIMESTAMP.
+        channels should have a data type of sy.DataType.TIMESTAMP.
         :param index: The key of the channel that indexes this channel.
         :param leaseholder: The node that holds the lease for this channel. If you don't
         know what this is, leave it at the default value of 0.
         :param virtual: Boolean indicating whether the channel is virtual. Virtual
         channels do not store any data, and are used for streaming purposes only.
-        :param expression: An optional Lua expression that defines the channel as a
+        :param expression: An optional Arc expression that defines the channel as a
         calculation of another channel. If this is set, the channel will be
         automatically configured as virtual.
         :param operations: A list of operations to apply to the channel. Operations
@@ -142,14 +142,14 @@ class Channel(Payload):
     @overload
     def read(
         self,
-        start_or_range: CrudeTimeStamp,
-        end: CrudeTimeStamp,
+        start_or_range: CrudeTimestamp,
+        end: CrudeTimestamp,
     ) -> MultiSeries: ...
 
     def read(
         self,
-        start_or_range: CrudeTimeStamp | TimeRange,
-        end: CrudeTimeStamp | None = None,
+        start_or_range: CrudeTimestamp | TimeRange,
+        end: CrudeTimestamp | None = None,
     ) -> MultiSeries:
         """Reads telemetry from the channel between the two timestamps.
 
@@ -164,7 +164,7 @@ class Channel(Payload):
         tr = TimeRange(start_or_range, end)
         return self._frame_client.read(tr, self.key)
 
-    def write(self, start: CrudeTimeStamp, data: CrudeSeries) -> None:
+    def write(self, start: CrudeTimestamp, data: CrudeSeries) -> None:
         """Writes telemetry to the channel starting at the given timestamp.
 
         :param start: The starting timestamp of the first sample in data.
@@ -310,11 +310,12 @@ class Client:
 
         Overload 1:
         :param data_type: The data type of the samples in the channel. For example,
-            `"float32"`. An index channel defaults to synnax.TIMESTAMP. A calculated
-            channel leaves it out, and the Core derives it from the expression.
+            `"float32"`. An index channel defaults to sy.DataType.TIMESTAMP. A
+            calculated channel leaves it out, and the Core derives it from the
+            expression.
         :param name: A name for the channel.
         :param is_index: Boolean indicating whether the channel is an index. Index
-        channels should have a data type of synnax.TIMESTAMP.
+        channels should have a data type of sy.DataType.TIMESTAMP.
         :param index: The key of the channel that indexes this channel.
         :param leaseholder: The node that holds the lease for this channel. If you don't
         know what this is, leave it at the default value of 0.
@@ -323,8 +324,6 @@ class Client:
         :param expression: An optional expression that defines the channel as a
         calculation of another channel. If this is set, the channel will be
         automatically configured as virtual.
-        set if expression is not an empty string. If expression is not an empty string,
-        this should have at least one channel.
         :param group: The group to create the channel in, if any.
         :param description: Free text that says what the channel holds.
         :param retrieve_if_name_exists: Boolean indicating whether to retrieve channels

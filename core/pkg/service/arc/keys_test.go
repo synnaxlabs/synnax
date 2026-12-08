@@ -27,7 +27,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -38,20 +37,9 @@ import (
 
 var _ = Describe("Compile keys", Ordered, func() {
 	var in, out, other channel.Channel
-	write := func(ctx context.Context, fn func(arc.Writer) error) error {
-		return db.WithTx(ctx, func(tx gorp.Tx) error { return fn(svc.NewWriter(tx)) })
-	}
 	createArc := func(ctx SpecContext, t arc.Type, b arc.Base) arc.Arc {
 		GinkgoHelper()
-		a := newArc(t, b)
-		Expect(write(ctx, func(w arc.Writer) error { return w.Create(ctx, &a) })).
-			To(Succeed())
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(write(ctx, func(w arc.Writer) error {
-				return w.Delete(ctx, a.Base().Key)
-			})).To(Succeed())
-		})
-		return a
+		return createDeleted(ctx, newArc(t, b))
 	}
 	textBase := func(name, raw string) arc.Base {
 		return arc.Base{
@@ -106,50 +94,6 @@ var _ = Describe("Compile keys", Ordered, func() {
 		}
 		Expect(dispatch(ctx, key, "ck", acts)).To(Succeed())
 	}
-	// uses returns the holders of each use of ch.
-	uses := func(ctx SpecContext, ch channel.Channel) []gorp.Target {
-		GinkgoHelper()
-		held := MustSucceed(channelSvc.Uses(ctx, db, []channel.Key{ch.Key()}))
-		targets := make([]gorp.Target, len(held[0]))
-		for i, u := range held[0] {
-			targets[i] = u.Holder
-		}
-		return targets
-	}
-	arcTarget := func(key arc.Key) gorp.Target {
-		return gorp.NewTarget(string(resource.TypeArc), key)
-	}
-	// deploy binds the Arc with key to a task and takes its program as the embedded
-	// Driver's configure does.
-	deploy := func(ctx SpecContext, key arc.Key) task.Key {
-		GinkgoHelper()
-		var tsk *task.Task
-		Expect(write(ctx, func(w arc.Writer) (err error) {
-			tsk, err = w.UpdateTask(ctx, key, arc.TaskUpdate{Rack: new(testRack.Key)})
-			return err
-		})).To(Succeed())
-		MustSucceed(svc.DeployProgram(ctx, key, testRack.Key))
-		return tsk.Key
-	}
-	// run reports the task with key as running the config it holds, as the Driver does.
-	run := func(ctx SpecContext, key task.Key) {
-		GinkgoHelper()
-		var tsk task.Task
-		Expect(taskSvc.NewRetrieve().
-			Where(task.MatchKeys(key)).
-			Entry(&tsk).
-			Exec(ctx, db)).To(Succeed())
-		stat := &task.Status{
-			Owner:   new(task.ResourceID(key)),
-			Name:    "ck",
-			Variant: status.VariantSuccess,
-			Time:    telem.Now(),
-			Details: task.StatusDetails{Running: true, ConfigHash: tsk.ConfigHash},
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return statusSvc.NewWriter(tx).Set(ctx, stat)
-		})).To(Succeed())
-	}
 	configHash := func(ctx SpecContext, key task.Key) func() string {
 		return func() string {
 			var tsk task.Task
@@ -158,14 +102,6 @@ var _ = Describe("Compile keys", Ordered, func() {
 				Entry(&tsk).
 				Exec(ctx, db)).To(Succeed())
 			return tsk.ConfigHash
-		}
-	}
-	// deployed returns the deployed lists in the drift record of the task of the Arc
-	// with key.
-	deployed := func(ctx SpecContext, key arc.Key) func() [2][]channel.Key {
-		return func() [2][]channel.Key {
-			rec := MustSucceed(svc.RetrieveDrift(ctx, db, key))[key]
-			return [2][]channel.Key{rec.Reads, rec.Writes}
 		}
 	}
 

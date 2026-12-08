@@ -62,7 +62,10 @@ var _ = Describe("ServiceConfig", func() {
 		auths map[auth.Method]auth.Authenticator
 	)
 	BeforeEach(func(ctx SpecContext) {
-		pw := MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
+		pw := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			DB:         db,
+			WeakHashes: new(true),
+		}))
 		auths = map[auth.Method]auth.Authenticator{auth.MethodPassword: pw}
 		cfg = auth.ServiceConfig{
 			DB:                db,
@@ -147,7 +150,10 @@ var _ = Describe("Service", func() {
 		})
 	}
 	BeforeEach(func(ctx SpecContext) {
-		pw = MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
+		pw = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			DB:         db,
+			WeakHashes: new(true),
+		}))
 		clock = timetestutil.NewClock(time.Unix(1_700_000_000, 0))
 		idleTimeout = idle
 		holdCheck = 30 * time.Second
@@ -260,7 +266,8 @@ var _ = Describe("Service", func() {
 			u := user.User{Key: uuid.New(), Name: "subject"}
 			Expect(otherUsers.NewCreate().Entry(&u).Exec(ctx, other)).To(Succeed())
 			otherPw := MustOpen(password.OpenService(ctx, password.ServiceConfig{
-				DB: other,
+				DB:         other,
+				WeakHashes: new(true),
 			}))
 			Expect(other.WithTx(ctx, func(tx gorp.Tx) error {
 				return otherPw.NewWriter(tx).

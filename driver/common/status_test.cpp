@@ -28,6 +28,37 @@ std::shared_ptr<task::MockContext> create_context() {
     );
 }
 
+/// @brief a mock context whose status writes block, once blocking is set, until
+/// unblock.
+class BlockingWrites {
+    std::promise<void> release;
+    std::shared_future<void> released = this->release.get_future().share();
+
+public:
+    /// @brief the context whose status writes block.
+    std::shared_ptr<task::MockContext> ctx = std::make_shared<task::MockContext>(
+        nullptr
+    );
+    /// @brief makes later status writes block until unblock clears it.
+    std::atomic<bool> blocking = false;
+    /// @brief true once a status write blocks.
+    std::atomic<bool> writing = false;
+
+    BlockingWrites() {
+        this->ctx->on_set_status = [this] {
+            if (!this->blocking) return;
+            this->writing = true;
+            this->released.wait();
+        };
+    }
+
+    /// @brief lets the blocked write and every later write through.
+    void unblock() {
+        this->blocking = false;
+        this->release.set_value();
+    }
+};
+
 /// @brief returns a parser validation error with one field error.
 x::errors::Error field_error() {
     x::json::Parser parser(x::json::json::object());
@@ -570,57 +601,40 @@ TEST(TestBackgroundWarning, ShowsWhileRunning) {
 
 /// @brief it should change the background warning while a status write blocks.
 TEST(TestBackgroundWarning, ChangesWhileAWriteBlocks) {
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
-    std::atomic blocking = false;
-    std::promise<void> release;
-    const auto released = release.get_future().share();
-    std::atomic writing = false;
-    ctx->on_set_status = [&] {
-        if (!blocking) return;
-        writing = true;
-        released.wait();
-    };
+    BlockingWrites writes;
+    const auto ctx = writes.ctx;
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
     start(handler);
-    blocking = true;
+    writes.blocking = true;
     handler.set_background_warning(BACKGROUND);
-    ASSERT_EVENTUALLY_TRUE(writing.load());
+    ASSERT_EVENTUALLY_TRUE(writes.writing.load());
     auto change = std::async(std::launch::async, [&] {
         handler.set_background_warning({});
     });
     const auto status = change.wait_for(std::chrono::seconds(1));
-    release.set_value();
+    writes.unblock();
     ASSERT_EQ(status, std::future_status::ready);
 }
 
 /// @brief it should set and clear a warning at once while another status write blocks,
 /// and send the latest status when the write ends.
 TEST(TestBackgroundWarning, WarningSkipsABlockedWrite) {
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
-    std::atomic blocking = false;
-    std::promise<void> release;
-    const auto released = release.get_future().share();
-    std::atomic writing = false;
-    ctx->on_set_status = [&] {
-        if (!blocking) return;
-        writing = true;
-        released.wait();
-    };
+    BlockingWrites writes;
+    const auto ctx = writes.ctx;
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
     start(handler);
-    blocking = true;
+    writes.blocking = true;
     handler.set_background_warning(BACKGROUND);
-    ASSERT_EVENTUALLY_TRUE(writing.load());
+    ASSERT_EVENTUALLY_TRUE(writes.writing.load());
     auto warn = std::async(std::launch::async, [&] {
         handler.send_warning("Skipped invalid command", "");
         handler.clear_warning();
         handler.send_warning("Skipped invalid command", "");
     });
     const auto status = warn.wait_for(std::chrono::seconds(1));
-    blocking = false;
-    release.set_value();
+    writes.unblock();
     ASSERT_EQ(status, std::future_status::ready);
     ASSERT_EVENTUALLY_EQ_F(
         [&] {
@@ -634,29 +648,20 @@ TEST(TestBackgroundWarning, WarningSkipsABlockedWrite) {
 /// @brief it should answer commands at once while another status write blocks, send
 /// each answer in order when the write ends, and then show the warning again.
 TEST(TestBackgroundWarning, AnswersSkipABlockedWrite) {
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
-    std::atomic blocking = false;
-    std::promise<void> release;
-    const auto released = release.get_future().share();
-    std::atomic writing = false;
-    ctx->on_set_status = [&] {
-        if (!blocking) return;
-        writing = true;
-        released.wait();
-    };
+    BlockingWrites writes;
+    const auto ctx = writes.ctx;
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
     start(handler);
-    blocking = true;
+    writes.blocking = true;
     handler.set_background_warning(BACKGROUND);
-    ASSERT_EVENTUALLY_TRUE(writing.load());
+    ASSERT_EVENTUALLY_TRUE(writes.writing.load());
     auto answer = std::async(std::launch::async, [&] {
         handler.send_stop("stop");
         handler.send_start("start");
     });
     const auto status = answer.wait_for(std::chrono::seconds(1));
-    blocking = false;
-    release.set_value();
+    writes.unblock();
     ASSERT_EQ(status, std::future_status::ready);
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 5);
     const auto statuses = ctx->snapshot();
@@ -672,27 +677,18 @@ TEST(TestBackgroundWarning, AnswersSkipABlockedWrite) {
 /// @brief it should drop the answers that wait for a blocked write when the handler
 /// closes, since a closed task must write nothing more.
 TEST(TestBackgroundWarning, CloseDropsWaitingAnswers) {
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
-    std::atomic blocking = false;
-    std::promise<void> release;
-    const auto released = release.get_future().share();
-    std::atomic writing = false;
-    ctx->on_set_status = [&] {
-        if (!blocking) return;
-        writing = true;
-        released.wait();
-    };
+    BlockingWrites writes;
+    const auto ctx = writes.ctx;
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     const auto window = 10 * x::telem::MILLISECOND;
     StatusHandler handler(ctx, task, window);
     start(handler);
-    blocking = true;
+    writes.blocking = true;
     handler.set_background_warning(BACKGROUND);
-    ASSERT_EVENTUALLY_TRUE(writing.load());
+    ASSERT_EVENTUALLY_TRUE(writes.writing.load());
     handler.send_stop("stop");
     handler.close();
-    blocking = false;
-    release.set_value();
+    writes.unblock();
     std::this_thread::sleep_for((3 * window).chrono());
     const auto statuses = ctx->snapshot();
     ASSERT_EQ(statuses.size(), 2);
@@ -702,26 +698,17 @@ TEST(TestBackgroundWarning, CloseDropsWaitingAnswers) {
 /// @brief it should send the answers that wait for a blocked write before it is
 /// destroyed.
 TEST(TestBackgroundWarning, DestroySendsWaitingAnswers) {
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
-    std::atomic blocking = false;
-    std::promise<void> release;
-    const auto released = release.get_future().share();
-    std::atomic writing = false;
-    ctx->on_set_status = [&] {
-        if (!blocking) return;
-        writing = true;
-        released.wait();
-    };
+    BlockingWrites writes;
+    const auto ctx = writes.ctx;
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     {
         StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
         start(handler);
-        blocking = true;
+        writes.blocking = true;
         handler.set_background_warning(BACKGROUND);
-        ASSERT_EVENTUALLY_TRUE(writing.load());
+        ASSERT_EVENTUALLY_TRUE(writes.writing.load());
         handler.send_stop("stop");
-        blocking = false;
-        release.set_value();
+        writes.unblock();
     }
     const auto statuses = ctx->snapshot();
     ASSERT_EQ(statuses.size(), 3);

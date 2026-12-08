@@ -14,9 +14,11 @@ import { Access, type Flux, type Location, type Status } from "@synnaxlabs/pluto
 import type { record } from "@synnaxlabs/x";
 
 import { ContextMenu } from "@/platform/context-menu";
+import { Core } from "@/platform/core";
 import type { TaskContextMenuItem } from "@/platform/device/TaskContextMenuItems";
 import { TreeItemContent } from "@/platform/device/TreeItemContent";
 import type { ConnectParams } from "@/platform/device/types";
+import { Link } from "@/platform/link";
 import type { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
 
@@ -43,6 +45,8 @@ export interface CreateStatusTreeItemParams<R extends StatusRecord> {
   useConnectModal?: Modals.PromptHook<ConnectParams, string>;
   /** Items that create a task for the resource when one resource is selected. */
   taskItems?: TaskContextMenuItem[];
+  /** Retrieves the record for a copy as JSON item. Without it, no item. */
+  retrieve?: Tree.Retrieve;
   linkable?: boolean;
   /** Shows where the resource sits, as a device row does. */
   location: StatusTreeItemLocation<R>;
@@ -62,6 +66,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
   useRename,
   useConnectModal,
   taskItems = [],
+  retrieve,
   linkable,
   location,
 }: CreateStatusTreeItemParams<R>): Tree.Item => {
@@ -92,6 +97,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
     const resources = Tree.useResources(props.state, ids);
     const connect = useConnect();
     const rename = useRenameOrNull();
+    const handleLink = Core.useCopyLinkToClipboard();
     if (ids.length === 0) return null;
     return (
       <ContextMenu.Menu>
@@ -124,6 +130,16 @@ export const createStatusTreeItem = <R extends StatusRecord>({
           </>
         )}
         <Tree.CopyContextMenuItem resources={resources} />
+        {linkable === true && resources.length === 1 && (
+          <Link.CopyContextMenuItem
+            onClick={() =>
+              handleLink({ name: resources[0].name, resourceID: resources[0].id })
+            }
+          />
+        )}
+        {retrieve != null && resources.length === 1 && (
+          <Tree.CopyJSONContextMenuItem resource={resources[0]} retrieve={retrieve} />
+        )}
         <Menu.Divider />
         {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
         <Menu.Divider />

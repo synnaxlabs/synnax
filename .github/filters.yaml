@@ -343,6 +343,7 @@ py_packages:
   - .github/scripts/pin_internal_deps.sh
   - .github/workflows/test.py.packages.yaml
   - scripts/check_wheels_py.sh
+  - "*/py/hatch_build.py"
 
 lint_integration:
   - *client_py
@@ -404,6 +405,7 @@ driver: &driver
 # Every path that changes a C++ CodeQL analysis.
 codeql_cpp:
   - *driver
+  - .github/codeql/c-cpp.yaml
   - .github/workflows/codeql.yaml
 
 # Every path that changes a Go CodeQL analysis.

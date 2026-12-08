@@ -182,17 +182,8 @@ inline std::vector<std::string> built_integrations() {
     return integrations;
 }
 
-/// @brief the configuration information necessary for running the driver. The
-/// driver gets this configuration information from 3 places, in increasing order of
-/// priority.
-///
-/// 1. Reasonable defaults.
-/// 2. Persisted state. The driver maintains a persisted state file (used by both
-/// the 'login' command and the task manager ot save rack information). Cached rack,
-/// cluster, and connection information will be kept in this file.
-/// 3. Configuration file. The driver can be provided with a configuration file
-/// using the --config flag followed by a path to a configuration file. This file
-/// can override the values in the persisted state file.
+/// @brief the configuration information necessary for running the driver. See
+/// resolve for the sources it loads, in increasing order of priority.
 struct Config {
     /// @brief the rack the driver runs as. It is the subject of the driver's API key.
     synnax::rack::Rack rack;
@@ -384,8 +375,8 @@ struct Config {
     /// Linux or with a --state-file argument. Requires admin rights.
     static x::errors::Error move_user_state(x::args::Parser &args);
 
-    /// @brief loads the configuration from the provided command line arguments.
-    /// Looks for a "--config" flag followed by a configuration file path.
+    /// @brief loads the persisted state file, at the --state-file path or the default
+    /// state path.
     [[nodiscard]] x::errors::Error load_persisted_state(x::args::Parser &args);
 
     [[nodiscard]] x::errors::Error

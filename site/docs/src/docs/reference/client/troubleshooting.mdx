@@ -92,6 +92,9 @@ The shell cannot find the `sy` command that the Python client installs.
 </Problem.Cause>
 <Problem.Fix>
 
+Run the command through the Python that has the client: `python -m synnax login`. To
+make `sy` work, find the cause:
+
 - **The client is in a virtual environment** -> activate the environment, or run the
   command through your environment manager, such as `uv run sy login` or
   `poetry run sy login`.
@@ -422,14 +425,15 @@ One of these:
 
 - The Core does not run, or the host or the port is wrong.
 - A firewall blocks the port.
-- `secure` does not match the Core.
+- The TLS setting does not match the Core: `insecure` in Python, `secure` in TypeScript.
 
 </Problem.Cause>
 <Problem.Fix>
 
 1. Check that the Core runs, and that the host and the port are correct.
 2. Check that no firewall blocks the port.
-3. Set `secure` to true when the Core serves TLS, and to false when it does not.
+3. When the Core runs with `--insecure`, set `insecure=True` in Python or
+   `secure: false` in TypeScript. When the Core serves TLS, leave them out.
 
 </Problem.Fix>
 </Problem.Body>

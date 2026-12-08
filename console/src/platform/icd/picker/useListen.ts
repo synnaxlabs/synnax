@@ -50,9 +50,9 @@ interface ReadMaps<V> {
 const OP = "listen to the broker";
 
 /**
- * Listens to the broker on mount, when a dependency changes, and on each call to
- * `listen`. A listen is not a Flux query: nothing tells the Console when a broker
- * publishes, so only a new listen brings new data.
+ * Reads the source on mount, when a dependency changes, and on each call to
+ * `listen`. A listen is not a Flux query: nothing tells the Console when the source
+ * has new data, so only a new listen brings new data.
  * @param heading - The message and the name of the status of a failed listen. Its
  * description is the error of the listen, such as the reply of the Core.
  */
