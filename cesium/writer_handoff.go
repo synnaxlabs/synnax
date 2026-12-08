@@ -92,9 +92,10 @@ func checkHandoff(w *Writer, cfg WriterConfig) error {
 	return nil
 }
 
-// handoffLog ends the stretch of w, then moves w in place to cfg, or closes w and opens
-// a writer of cfg. It fails when w has uncommitted samples, which the pointer log
-// layout does not move.
+// handoffLog breaks the stretch of w, then moves w in place to cfg, or closes w and
+// opens a writer of cfg. It fails when w has uncommitted samples, which the pointer log
+// layout does not move. It commits nothing, so at a close the samples of a key that the
+// last commit of w held drop.
 func (db *DB) handoffLog(
 	ctx context.Context,
 	w *Writer,
@@ -106,7 +107,7 @@ func (db *DB) handoffLog(
 			"the pointer log layout does not move uncommitted samples",
 		), ErrHandoffRefused)
 	}
-	if _, err := w.log.endStretch(ctx, nil); err != nil {
+	if err := w.log.breakStretch(); err != nil {
 		return nil, errors.Mark(err, ErrHandoffRefused)
 	}
 	cfg.Channels = lo.Uniq(cfg.Channels)

@@ -37,10 +37,6 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 	BeforeEach(func(ctx SpecContext) {
 		fs = xfs.NewMem()
 		open(ctx)
-		DeferCleanup(func() {
-			stop()
-			Expect(db.Close()).To(Succeed())
-		})
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
 		Expect(db.CreateChannel(
@@ -191,6 +187,23 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close()).To(Succeed())
 		expectNew(alignments(ctx), second(11), second(12))
+	})
+
+	It("Should leave the kept stretch to the next session after an unstored writer "+
+		"ends its stretch", func(ctx SpecContext) {
+		session(ctx, second(10), second(11), second(12))
+		stream := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    idx,
+			Start:    second(13),
+			Unstored: true,
+		}))
+		write(ctx, stream, second(13))
+		Expect(stream.EndDomain(ctx, nil)).To(BeFalse())
+		Expect(stream.Close()).To(Succeed())
+		session(ctx, second(13))
+		of := alignments(ctx)
+		Expect(of[second(13)]).To(Equal(of[second(10)].AddSamples(3)))
 	})
 
 	It("Should take a number in a loop of one-sample sessions at its first two "+
