@@ -334,7 +334,9 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     const auto spool = open_spool(cfg);
     // Destroyed after the task manager closes, which stops the forwarders that spool.
     std::unique_ptr<spool::Drainer> drainer;
-    if (spool != nullptr)
+    // A Core that this Driver cannot work with could refuse frames that the matching
+    // Driver would deliver, so the spool waits for that Driver.
+    if (spool != nullptr && !cfg.incompatible_core_version)
         drainer = std::make_unique<spool::Drainer>(spool::DrainerConfig{
             .spool = spool,
             .client = client,
