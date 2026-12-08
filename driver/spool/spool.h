@@ -150,6 +150,9 @@ class Writer {
     std::vector<std::uint64_t> ended;
     std::unique_ptr<journal::Writer> file;
     std::uint64_t size = 0;
+    /// @brief the frames in the memory buffer of file, which a failed write of the
+    /// buffer loses.
+    std::uint64_t unflushed = 0;
     bool refused = false;
     bool closed = false;
     x::errors::Error failed;
@@ -166,6 +169,11 @@ class Writer {
     x::errors::Error end_segment();
     x::errors::Error
     fail(const x::errors::Error &err, std::uint64_t reserved, std::uint64_t marker);
+    x::errors::Error synced(const x::errors::Error &err);
+    /// @brief counts the frames of a failed buffer write as refused, and releases
+    /// their bytes.
+    void drop_unflushed();
+    x::errors::Error remove_segment();
 
 public:
     Writer(const Writer &) = delete;

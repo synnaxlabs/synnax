@@ -280,13 +280,15 @@ x::errors::Error Writer::write(const Record &record) {
                 this->failed = err;
                 return err;
             }
+            this->size += buf.size();
+            this->unsynced += buf.size();
         } else {
             this->pending += buf;
+            this->size += buf.size();
+            this->unsynced += buf.size();
             if (this->pending.size() >= this->cfg.buffer_bytes)
                 if (auto err = this->flush_locked()) return err;
         }
-        this->size += buf.size();
-        this->unsynced += buf.size();
     }
     return this->sync_if_due();
 }
@@ -294,6 +296,10 @@ x::errors::Error Writer::write(const Record &record) {
 x::errors::Error Writer::flush_locked() {
     if (this->pending.empty()) return x::errors::NIL;
     if (auto err = this->file->write(this->pending)) {
+        // A retry could write part of the records twice.
+        this->size -= this->pending.size();
+        this->unsynced -= this->pending.size();
+        this->pending.clear();
         this->failed = err;
         return err;
     }
@@ -342,6 +348,11 @@ x::errors::Error Writer::close() {
     this->file.reset();
     if (!this->failed) this->failed = x::errors::Error(BASE_ERROR, "writer is closed");
     return err;
+}
+
+std::size_t Writer::buffered() const {
+    std::lock_guard lock(this->mu);
+    return this->pending.size();
 }
 
 std::uint64_t Writer::pos() const {

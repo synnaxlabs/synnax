@@ -42,6 +42,7 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
     std::condition_variable cv;
     size_t credits = 0;
     bool unreachable = false;
+    bool cancelled_ = false;
 
     class Writer final : public ::driver::pipeline::Writer {
         GatedFactory &factory;
@@ -67,6 +68,11 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
             std::lock_guard lock(this->factory.mu);
             this->factory.values.push_back(AUTHORITY_MARK);
             return x::errors::NIL;
+        }
+
+        void cancel() override {
+            std::lock_guard lock(this->factory.mu);
+            this->factory.cancelled_ = true;
         }
 
         x::errors::Error close() override { return x::errors::NIL; }
@@ -96,6 +102,12 @@ public:
             this->credits += frames;
         }
         this->cv.notify_all();
+    }
+
+    /// @returns true when the forwarder cancelled a writer.
+    bool cancelled() {
+        std::lock_guard lock(this->mu);
+        return this->cancelled_;
     }
 
     /// @brief fails the write that waits and every later open as unreachable.
@@ -1956,12 +1968,8 @@ TEST_F(ForwarderSpoolTest, EndsASpillAtAnAuthorityChange) {
     server->allow(1000);
     ASSERT_EVENTUALLY_EQ(server->written.load(), 12);
     ASSERT_NIL(forwarder.close());
-    std::vector<float> expected;
-    for (int i = 0; i < 10; i++)
-        expected.push_back(static_cast<float>(i));
-    expected.push_back(GatedFactory::AUTHORITY_MARK);
-    expected.push_back(10);
-    expected.push_back(11);
+    const std::vector<float>
+        expected{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, GatedFactory::AUTHORITY_MARK, 10, 11};
     ASSERT_EQ(server->written_values(), expected);
 }
 
@@ -2017,6 +2025,45 @@ TEST_F(ForwarderSpoolTest, SharesTheRestOfAReplayWhenTheCoreIsLost) {
     ASSERT_EVENTUALLY_EQ(server->written.load(), 8);
     server->lose();
     ASSERT_NIL(forwarder.close());
+    std::set<float> delivered;
+    for (const auto v: server->written_values())
+        delivered.insert(v);
+    for (const auto v: this->spooled())
+        delivered.insert(v);
+    ASSERT_EQ(delivered.size(), frames);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should give the rest of a replay to the drainer when the drain deadline
+/// passes during it.
+TEST_F(ForwarderSpoolTest, SharesTheRestOfAReplayAtTheDrainDeadline) {
+    this->spool = nullptr;
+    this->spool = ASSERT_NIL_P(
+        spool::Spool::open({.dir = this->dir, .segment_bytes = 1})
+    );
+    const auto server = std::make_shared<GatedFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .drain_timeout = x::telem::TimeSpan(0),
+         .forward_interval = x::telem::TimeSpan(0),
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    constexpr int frames = 20;
+    for (int i = 1; i < frames; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    server->allow(8);
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 9);
+    std::thread closer([&forwarder] { ASSERT_NIL(forwarder.close()); });
+    ASSERT_EVENTUALLY_TRUE(server->cancelled());
+    server->allow(1);
+    closer.join();
+    EXPECT_EQ(server->written.load(), 9);
     std::set<float> delivered;
     for (const auto v: server->written_values())
         delivered.insert(v);

@@ -19,6 +19,10 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <csignal>
+
+#include <sys/resource.h>
 #endif
 
 #include "absl/crc/crc32c.h"
@@ -181,6 +185,30 @@ std::vector<Record> read_all(Reader &reader) {
 }
 }
 
+#ifndef _WIN32
+/// @brief makes each write of the process past limit bytes of a file fail with EFBIG
+/// until it is destroyed.
+class FileSizeLimit {
+    rlimit prev{};
+    void (*prev_handler)(int);
+
+public:
+    explicit FileSizeLimit(const rlim_t limit): prev_handler(signal(SIGXFSZ, SIG_IGN)) {
+        getrlimit(RLIMIT_FSIZE, &this->prev);
+        const rlimit next{.rlim_cur = limit, .rlim_max = this->prev.rlim_max};
+        setrlimit(RLIMIT_FSIZE, &next);
+    }
+
+    FileSizeLimit(const FileSizeLimit &) = delete;
+    FileSizeLimit &operator=(const FileSizeLimit &) = delete;
+
+    ~FileSizeLimit() {
+        setrlimit(RLIMIT_FSIZE, &this->prev);
+        signal(SIGXFSZ, this->prev_handler);
+    }
+};
+#endif
+
 class JournalTest : public ::testing::Test {
 protected:
     std::filesystem::path dir;
@@ -217,6 +245,37 @@ protected:
         );
     }
 };
+
+#ifndef _WIN32
+/// @brief it should drop its buffer when the write of it fails, move pos back to before
+/// it, and not write it again at close.
+TEST_F(JournalTest, DropsTheBufferOfAFailedWrite) {
+    auto writer = ASSERT_NIL_P(
+        Writer::open({.path = this->path, .magic = SEGMENT, .buffer_bytes = 256})
+    );
+    ASSERT_NIL(writer->write({.type = 1, .payload = std::string(300, 'a')}));
+    const auto flushed = writer->pos();
+    ASSERT_EQ(writer->buffered(), 0);
+    ASSERT_EQ(std::filesystem::file_size(this->path), flushed);
+    ASSERT_NIL(writer->write({.type = 1, .payload = std::string(100, 'b')}));
+    ASSERT_GT(writer->buffered(), 0);
+    x::errors::Error err;
+    {
+        FileSizeLimit limit(flushed);
+        err = writer->write({.type = 1, .payload = std::string(200, 'c')});
+    }
+    ASSERT_TRUE(err);
+    EXPECT_EQ(writer->pos(), flushed);
+    EXPECT_EQ(writer->buffered(), 0);
+    ASSERT_TRUE(writer->close());
+    EXPECT_EQ(std::filesystem::file_size(this->path), flushed);
+    const auto reader = this->open_reader();
+    const auto first = ASSERT_NIL_P(reader->next());
+    ASSERT_TRUE(first.has_value());
+    EXPECT_EQ(first.value().payload, std::string(300, 'a'));
+    EXPECT_FALSE(ASSERT_NIL_P(reader->next()).has_value());
+}
+#endif
 
 /// @brief it should read a v1 segment, which every later Driver must read.
 TEST_F(JournalTest, ReadsV1Segment) {

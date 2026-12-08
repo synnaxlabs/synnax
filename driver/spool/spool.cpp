@@ -712,19 +712,45 @@ x::errors::Error Writer::write(const x::telem::Frame &frame) {
         ))
         return this->fail(w_err, bytes, marker);
     this->size += bytes;
+    this->unflushed = this->file->buffered() == 0 ? 0 : this->unflushed + 1;
     return x::errors::NIL;
 }
 
 x::errors::Error Writer::sync_if_due() {
     if (this->failed || this->file == nullptr) return this->failed;
-    this->failed = this->file->sync_if_due();
-    return this->failed;
+    return this->synced(this->file->sync_if_due());
 }
 
 x::errors::Error Writer::sync() {
     if (this->failed || this->file == nullptr) return this->failed;
-    this->failed = this->file->sync();
-    return this->failed;
+    return this->synced(this->file->sync());
+}
+
+x::errors::Error Writer::synced(const x::errors::Error &err) {
+    if (!err) {
+        if (this->file->buffered() == 0) this->unflushed = 0;
+        return x::errors::NIL;
+    }
+    this->failed = err;
+    this->drop_unflushed();
+    if (this->size > 0) return this->failed;
+    return this->remove_segment();
+}
+
+void Writer::drop_unflushed() {
+    const auto pos = this->file->pos();
+    if (pos >= this->size) return;
+    this->spool.refused_count += this->unflushed;
+    this->unflushed = 0;
+    const auto first_frame = journal::HEADER_SIZE + journal::RECORD_PREFIX_SIZE +
+                             this->header_payload.size();
+    if (pos > first_frame) {
+        this->spool.release(this->size - pos);
+        this->size = pos;
+        return;
+    }
+    this->spool.release(this->size + CLOSE_RECORD_SIZE);
+    this->size = 0;
 }
 
 x::telem::TimeSpan Writer::sync_interval() const {
@@ -737,6 +763,7 @@ x::errors::Error Writer::fail(
     const std::uint64_t marker
 ) {
     this->failed = err;
+    if (this->file != nullptr) this->drop_unflushed();
     // The journal appends a record before it syncs, so after a failed sync the frame is
     // in the segment.
     const auto end = this->size + reserved;
@@ -747,12 +774,17 @@ x::errors::Error Writer::fail(
     this->spool.release(reserved + marker);
     ++this->spool.refused_count;
     if (this->size > 0) return this->failed;
+    return this->remove_segment();
+}
+
+x::errors::Error Writer::remove_segment() {
     // A segment without frames is useless to readers.
     this->file.reset();
     if (const auto rm_err = x::fs::remove(this->spool.segment_path(this->key)))
         this->failed = x::errors::Error(
             rm_err,
-            err.message() + ", then failed to remove the segment: " + rm_err.data()
+            this->failed.message() +
+                ", then failed to remove the segment: " + rm_err.data()
         );
     return this->failed;
 }
