@@ -88,6 +88,11 @@ on:
         required: false
         type: string
         default: ubuntu-latest
+      lint:
+        description: Whether to lint the module
+        required: false
+        type: boolean
+        default: true
     secrets:
       CODECOV_TOKEN:
         required: false
@@ -111,6 +116,7 @@ jobs:
     name:
       Lint (${{ matrix.goos }}${{ inputs.shards > 1 && format(', {0}/{1}', matrix.shard,
       inputs.shards) || '' }})
+    if: inputs.lint
     runs-on: ${{ inputs.lint_runner }}
     timeout-minutes: 60
     strategy:
