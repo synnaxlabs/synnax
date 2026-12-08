@@ -179,7 +179,8 @@ func (s *Server) tokenRenameEdits(
 		if tokenText != name {
 			continue
 		}
-		scope := doc.findScopeAtPosition(diagnostics.TokenStart(t))
+		start := diagnostics.TokenStart(t)
+		scope := doc.findScopeAtPosition(start)
 		sym, err := scope.ResolveName(
 			ctx,
 			parser.Name{Head: tokenText, Callee: calleeAt(tokens, i)},
@@ -197,10 +198,8 @@ func (s *Server) tokenRenameEdits(
 			(channel && sym.ID != targetSym.ID) {
 			continue
 		}
-		end := start
-		end.Character += uint32(len(tokenText))
 		edits = append(edits, protocol.TextEdit{
-			Range:   protocol.Range{Start: start, End: end},
+			Range:   protocol.Range{Start: start, End: diagnostics.TokenEnd(t)},
 			NewText: newName,
 		})
 	}
