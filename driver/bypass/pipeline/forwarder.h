@@ -654,19 +654,21 @@ class Forwarder {
 
     /// @brief holds the shared segments of the same task and channels that no reader
     /// has open, such as those of a run before a Driver restart, and puts them first
-    /// in outage. Runs once, before the first open, when the header has the channels.
-    void claim() {
-        if (this->claimed) return;
+    /// in outage. Runs once, as soon as the header has the channels.
+    /// @returns true when it holds at least one segment.
+    bool claim() {
+        if (this->claimed) return false;
         auto [header, err] = this->segment_header();
-        if (err) return;
+        if (err) return false;
         this->claimed = true;
-        if (header.task.is_nil()) return;
+        if (header.task.is_nil()) return false;
         const auto channels = std::set(header.channels.begin(), header.channels.end());
         const auto keys = this->spool->claim([&](const spool::Header &h) {
             return h.cluster == header.cluster && h.task == header.task &&
                    std::set(h.channels.begin(), h.channels.end()) == channels;
         });
         this->outage.insert(this->outage.begin(), keys.begin(), keys.end());
+        return !keys.empty();
     }
 
     /// @brief queues the segments of outage before every other op, so the open Core
@@ -1327,6 +1329,14 @@ class Forwarder {
                     continue;
                 }
                 if (this->wait(open_err)) continue;
+                return;
+            }
+            // The first open gets the channels of the claim. The writer then opens
+            // again at the oldest claimed frame.
+            if (this->spool != nullptr && this->claim()) {
+                const auto close_err = writer->close();
+                if (this->on_close) this->on_close();
+                if (!close_err || this->wait(close_err)) continue;
                 return;
             }
             this->start_held = false;

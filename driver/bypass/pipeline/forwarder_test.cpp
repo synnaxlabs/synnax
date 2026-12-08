@@ -2062,8 +2062,9 @@ TEST_F(ForwarderSpoolTest, EndsASpillWaitOnInterrupt) {
          .forward_interval = x::telem::TimeSpan(0),
          .spool = this->spool,
          .segment_header =
-             [disk_ready] {
-                 disk_ready.wait();
+             [disk_ready, calls = std::make_shared<std::atomic<int>>(0)] {
+                 // The first call is the claim at the open, before any spill.
+                 if ((*calls)++ > 0) disk_ready.wait();
                  return segment_header()();
              },
          .spill_size = 2 * FRAME_SIZE}
@@ -2626,6 +2627,45 @@ TEST_F(ForwarderSpoolTest, SendsTheSegmentsOfItsTaskFromBeforeARestart) {
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->written_values(), (std::vector<float>{100, 101, 0}));
     ASSERT_EQ(this->spooled(), std::vector<float>{200});
+}
+
+/// @brief it should claim the segments that its task left before a restart once its
+/// first open gets the channels, and open again at the oldest claimed frame.
+TEST_F(ForwarderSpoolTest, ClaimsTheSegmentsOfItsTaskOnceTheFirstOpenGetsChannels) {
+    const spool::Header header{
+        .cluster = x::uuid::create(),
+        .channels = {1},
+        .indexes = {0},
+        .data_types = {x::telem::FLOAT32_T},
+        .task = x::uuid::create(),
+    };
+    {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+        ASSERT_NIL(writer->write(stamped(100)));
+        ASSERT_NIL(writer->close());
+    }
+    const auto server = std::make_shared<GatedFactory>();
+    server->allow(1000);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.forward_interval = x::telem::TimeSpan(0),
+         .spool = this->spool,
+         .segment_header = [header, server] {
+             if (server->starts().empty())
+                 return std::pair<spool::Header, x::errors::Error>{
+                     {},
+                     x::errors::Error(spool::BASE_ERROR, "no channels yet")
+                 };
+             return std::pair<spool::Header, x::errors::Error>{header, x::errors::NIL};
+         }}
+    );
+    ASSERT_NIL(forwarder.write(stamped(0)));
+    ASSERT_EVENTUALLY_EQ(server->written.load(), 2);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->written_values(), (std::vector<float>{100, 0}));
+    ASSERT_EQ(server->starts(), (std::vector{x::telem::TimeStamp(0), stamp(100)}));
+    ASSERT_TRUE(this->spool->segments().empty());
 }
 
 /// @brief it should go on when the Core already holds the first frames of a segment
