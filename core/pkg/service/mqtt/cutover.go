@@ -380,9 +380,9 @@ func (m *move) transport(
 		}
 		key, err := m.createCertificate(ctx, certificate.Certificate{
 			Variant: certificate.FileCertificate{
-				Base:            certificate.Base{Name: m.d.Name + " CA"},
-				CertificatePath: p.CAFile,
-				Rack:            m.d.Rack,
+				Base: certificate.Base{Name: m.d.Name + " CA"},
+				Path: p.CAFile,
+				Rack: m.d.Rack,
 			},
 		}, nil)
 		if err != nil {
