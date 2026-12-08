@@ -9,10 +9,17 @@
 
 import { type Connector, HTTPClient } from "@synnaxlabs/freighter";
 import { binary, errors, url } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { impact } from "@/impact";
 import { PlanChangedError, ValidationError } from "@/index";
+import { Transport } from "@/transport";
+
+// A transport registers the decoders of every error the Core sends.
+beforeAll(
+  () =>
+    new Transport({ url: new url.URL({ host: "localhost", port: 1 }), secure: false }),
+);
 
 interface Sent {
   target: string;
