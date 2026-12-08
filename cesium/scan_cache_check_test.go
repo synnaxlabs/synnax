@@ -167,3 +167,75 @@ var _ = Describe("Check: a scan adds only its first block to the cache", func() 
 			Expect(c.pointReads(ctx, 20_000)).To(BeNumerically(">", 0), "segment 3")
 		})
 })
+
+var _ = Describe("Check: a seek fills the cache only from no range, or to a range "+
+	"more than one away", func() {
+	// read seeks iter to sample i of c and reads that sample.
+	read := func(c *scanCase, iter *cesium.Iterator, i int) {
+		GinkgoHelper()
+		Expect(iter.SeekGE(c.stamp(i))).To(BeTrue())
+		Expect(iter.Next(telem.Millisecond)).To(BeTrue())
+		Expect(iter.Value().Get(c.data).Len()).To(Equal(int64(1)))
+	}
+	// open writes the 300 domains of c in one segment, and opens an iterator on its
+	// data channel.
+	open := func(ctx context.Context) (*scanCase, *cesium.Iterator) {
+		GinkgoHelper()
+		c := newScanCase(ctx)
+		c.session(ctx, 0, 300)
+		return c, MustSucceed(c.db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{c.data},
+		}))
+	}
+
+	It("Should fill the block of the first read after a seek from no range",
+		func(ctx SpecContext) {
+			c, iter := open(ctx)
+			read(c, iter, 12_300)
+			Expect(iter.Close()).To(Succeed())
+			Expect(c.pointReads(ctx, 12_400)).To(BeZero(), "block 1")
+			Expect(c.pointReads(ctx, 20_000)).To(BeNumerically(">", 0), "block 2")
+		})
+
+	It("Should fill the block of the first read after a seek more than one range away",
+		func(ctx SpecContext) {
+			c, iter := open(ctx)
+			read(c, iter, 1_000)
+			read(c, iter, 20_000)
+			Expect(iter.Close()).To(Succeed())
+			Expect(c.pointReads(ctx, 20_050)).To(BeZero(), "block 2")
+		})
+
+	It("Should fill the block of the first read after a seek two ranges away",
+		func(ctx SpecContext) {
+			c, iter := open(ctx)
+			// Domain 80 starts in block 0, and domain 82 starts in block 1.
+			read(c, iter, 8_000)
+			read(c, iter, 8_200)
+			Expect(iter.Close()).To(Succeed())
+			Expect(c.pointReads(ctx, 8_250)).To(BeZero(), "block 1")
+		})
+
+	It("Should fill no block for a read after a seek to the range before",
+		func(ctx SpecContext) {
+			c, iter := open(ctx)
+			// Domain 82 starts in block 1, and domain 81 starts in block 0.
+			read(c, iter, 8_200)
+			read(c, iter, 8_100)
+			Expect(iter.Close()).To(Succeed())
+			Expect(c.pointReads(ctx, 8_250)).To(BeZero(), "block 1")
+			Expect(c.pointReads(ctx, 8_150)).To(BeNumerically(">", 0), "block 0")
+		})
+
+	It("Should fill no block for a read after a seek to the next range",
+		func(ctx SpecContext) {
+			c, iter := open(ctx)
+			// Domain 81 starts in block 0, and domain 82 starts in block 1.
+			read(c, iter, 8_100)
+			read(c, iter, 8_200)
+			Expect(iter.Close()).To(Succeed())
+			Expect(c.pointReads(ctx, 8_150)).To(BeZero(), "block 0")
+			Expect(c.pointReads(ctx, 8_250)).To(BeNumerically(">", 0), "block 1")
+		})
+})
