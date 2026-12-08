@@ -53,7 +53,12 @@ export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
 export interface ClientConfig extends statused.Config {}
 
-/** Client creates, retrieves, dispatches actions to, and deletes serial ports. */
+/**
+ * Client creates, retrieves, dispatches actions to, and deletes serial ports.
+ *
+ * create gives each new port a pending status. It throws a ValidationError if a port is
+ * invalid, its rack does not exist, or another port holds its key.
+ */
 export class Client extends statused.Client<
   typeof schemas.multiZ,
   Stored,

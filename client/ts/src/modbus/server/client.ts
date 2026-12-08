@@ -53,7 +53,12 @@ export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
 export interface ClientConfig extends statused.Config {}
 
-/** Client creates, retrieves, dispatches actions to, and deletes Modbus servers. */
+/**
+ * Client creates, retrieves, dispatches actions to, and deletes Modbus servers.
+ *
+ * create gives each new server an unknown status. It throws a ValidationError if a
+ * server is invalid, its rack does not exist, or another server holds its key.
+ */
 export class Client extends statused.Client<
   typeof schemas.multiZ,
   Stored,

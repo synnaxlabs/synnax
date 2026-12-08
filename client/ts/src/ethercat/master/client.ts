@@ -53,7 +53,14 @@ export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
 export interface ClientConfig extends statused.Config {}
 
-/** Client creates, retrieves, and deletes EtherCAT masters. */
+/**
+ * Client creates, retrieves, and deletes EtherCAT masters.
+ *
+ * create gives each new master a pending status. It throws a ValidationError if a
+ * master is invalid, its rack does not exist, or a master with its key exists.
+ *
+ * delete also deletes the slaves on the buses of the masters.
+ */
 export class Client extends statused.Client<
   typeof schemas.multiZ,
   Stored,

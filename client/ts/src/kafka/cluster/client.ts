@@ -53,7 +53,13 @@ export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
 export interface ClientConfig extends statused.Config {}
 
-/** Client creates, retrieves, dispatches actions to, and deletes Kafka clusters. */
+/**
+ * Client creates, retrieves, dispatches actions to, and deletes Kafka clusters.
+ *
+ * create gives each new cluster a pending status. It throws a ValidationError if a
+ * cluster is invalid or its key exists, if its rack does not run Kafka, or if its
+ * password or certificates do not exist.
+ */
 export class Client extends statused.Client<
   typeof schemas.multiZ,
   Stored,

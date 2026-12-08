@@ -53,7 +53,13 @@ export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
 export interface ClientConfig extends statused.Config {}
 
-/** Client creates, retrieves, dispatches actions to, and deletes MQTT brokers. */
+/**
+ * Client creates, retrieves, dispatches actions to, and deletes MQTT brokers.
+ *
+ * create gives each new broker a pending status. It throws a ValidationError if a
+ * broker is invalid or its key exists, or if its rack, password, or certificates do not
+ * exist.
+ */
 export class Client extends statused.Client<
   typeof schemas.multiZ,
   Stored,

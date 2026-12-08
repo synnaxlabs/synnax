@@ -239,9 +239,10 @@ export class Client<
   }
 
   /**
-   * Creates the resources. The Core gives each new resource a pending status.
-   * @throws {ValidationError} if a resource is invalid, a resource it names does not
-   * exist, or another resource holds its key.
+   * Creates the resources. The Core gives each new resource a status. The doc of each
+   * client names that status and the checks of the Core.
+   * @throws {Error} if a resource does not parse, before any send.
+   * @throws {ValidationError} if the Core refuses a resource.
    */
   async create(record: New, opts?: query.WriteOptions): Promise<S & { status?: St }>;
   async create(
@@ -303,7 +304,10 @@ export class Client<
     await this.dispatcher.send(key, array.toArray(actions));
   }
 
-  /** Deletes the resources with their statuses. */
+  /**
+   * Deletes the resources with their statuses, and the records that the Core deletes
+   * with them. The doc of each client names those records.
+   */
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
     await query.optimisticDelete({
       table: this.store,

@@ -53,7 +53,12 @@ export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
 export interface ClientConfig extends statused.Config {}
 
-/** Client creates, retrieves, edits, and deletes HTTP servers. */
+/**
+ * Client creates, retrieves, edits, and deletes HTTP servers.
+ *
+ * create gives each new server a pending status. It throws a ValidationError if the
+ * Core refuses a server, such as one whose key exists or whose rack does not exist.
+ */
 export class Client extends statused.Client<
   typeof schemas.multiZ,
   Stored,

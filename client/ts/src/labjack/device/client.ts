@@ -54,7 +54,12 @@ export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
 export interface ClientConfig extends statused.Config {}
 
-/** Client creates, retrieves, updates, and deletes LabJack devices. */
+/**
+ * Client creates, retrieves, updates, and deletes LabJack devices.
+ *
+ * create gives each new device a pending status. It throws a ValidationError if a
+ * device is invalid, its key exists, or its rack does not exist.
+ */
 export class Client extends statused.Client<
   typeof schemas.multiZ,
   Stored,

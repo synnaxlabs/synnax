@@ -56,7 +56,15 @@ export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
 export interface ClientConfig extends statused.Config {}
 
-/** Client creates, retrieves, updates, and deletes NI chassis. */
+/**
+ * Client creates, retrieves, updates, and deletes NI chassis.
+ *
+ * create gives each new chassis a pending status. It throws a ValidationError if a
+ * chassis is invalid, its key exists, or its rack does not exist.
+ *
+ * delete also deletes the devices that the chassis hold. The devices leave the device
+ * cache when their deletes stream in.
+ */
 export class Client extends statused.Client<
   typeof schemas.multiZ,
   Stored,

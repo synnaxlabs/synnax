@@ -53,7 +53,13 @@ export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
 export interface ClientConfig extends statused.Config {}
 
-/** Client creates, retrieves, dispatches to, and deletes OPC UA servers. */
+/**
+ * Client creates, retrieves, dispatches to, and deletes OPC UA servers.
+ *
+ * create gives each new server a pending status. It throws a ValidationError if a
+ * server is invalid or its key exists, or if its rack, password, or certificates do not
+ * exist.
+ */
 export class Client extends statused.Client<
   typeof schemas.multiZ,
   Stored,

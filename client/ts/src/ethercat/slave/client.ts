@@ -53,7 +53,14 @@ export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
 export interface ClientConfig extends statused.Config {}
 
-/** Client creates, retrieves, and deletes EtherCAT slaves. */
+/**
+ * Client creates, retrieves, and deletes EtherCAT slaves.
+ *
+ * create gives each new slave a pending status. It throws a ValidationError if a slave
+ * is invalid, its rack or master does not exist, or a slave with its key exists.
+ *
+ * delete leaves the deleted keys in the bus order of each master.
+ */
 export class Client extends statused.Client<
   typeof schemas.multiZ,
   Stored,

@@ -53,7 +53,13 @@ export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
 export interface ClientConfig extends statused.Config {}
 
-/** Client creates, retrieves, dispatches actions to, and deletes UDP sockets. */
+/**
+ * Client creates, retrieves, dispatches actions to, and deletes UDP sockets.
+ *
+ * create gives each new socket a disabled status, since nothing monitors a UDP socket.
+ * It throws a ValidationError if a socket is invalid, its rack does not exist, or
+ * another socket holds its key.
+ */
 export class Client extends statused.Client<
   typeof schemas.multiZ,
   Stored,

@@ -53,7 +53,14 @@ export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
 export interface ClientConfig extends statused.Config {}
 
-/** Client creates, retrieves, edits, and deletes Sift environments. */
+/**
+ * Client creates, retrieves, edits, and deletes Sift environments.
+ *
+ * create gives each new environment a pending status. It throws a ValidationError if an
+ * environment is invalid or its key exists, or if it names a rack that does not run
+ * Sift, a client certificate with no private key, or a file certificate or secret of
+ * another rack.
+ */
 export class Client extends statused.Client<
   typeof schemas.multiZ,
   Stored,
