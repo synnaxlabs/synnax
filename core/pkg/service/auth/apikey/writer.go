@@ -75,25 +75,34 @@ func (w Writer) write(ctx context.Context, k *APIKey) error {
 }
 
 // Rotate gives the API key a new secret and expiry, sets Created to now, and returns
-// the key with its new token. The old token stops working, but the key keeps its key,
-// subject, and name, so a delete of the key still ends it. The key lasts as long as
-// before, at most the maximum lifetime, so a key that never expires lasts the maximum
-// lifetime or still never expires. Rotate returns [auth.ErrInvalidCredentials] when the
-// key has expired, and an error wrapping [query.ErrNotFound] when it does not exist.
-func (w Writer) Rotate(ctx context.Context, key Key) (APIKey, string, error) {
-	var k APIKey
-	if err := w.svc.NewRetrieve().
-		Where(MatchKeys(key)).
-		Entry(&k).
-		Exec(ctx, w.tx); err != nil {
-		return APIKey{}, "", err
-	}
-	if w.svc.expired(k) {
-		return APIKey{}, "", errors.Wrap(auth.ErrInvalidCredentials, "API key expired")
-	}
-	token, hash, err := auth.NewToken(prefix, k.Key)
+// the key with its new token. token must hold the key's current or previous secret, and
+// that secret becomes the previous secret. It logs in until the new secret does, so a
+// caller that loses the new token can rotate again. The key keeps its key, subject, and
+// name, so a delete of the key still ends it. The key lasts as long as before, at most
+// the maximum lifetime, so a key that never expires lasts the maximum lifetime or still
+// never expires. Rotate returns [auth.ErrInvalidCredentials] when token does not hold a
+// secret of the key or the key has expired.
+func (w Writer) Rotate(
+	ctx context.Context,
+	key Key,
+	token string,
+) (APIKey, string, error) {
+	k, previous, err := w.svc.verify(ctx, w.tx, token)
 	if err != nil {
 		return APIKey{}, "", err
+	}
+	if k.Key != key {
+		return APIKey{}, "", errors.Wrap(
+			auth.ErrInvalidCredentials,
+			"the token is not a token of the API key",
+		)
+	}
+	newToken, hash, err := auth.NewToken(prefix, k.Key)
+	if err != nil {
+		return APIKey{}, "", err
+	}
+	if !previous {
+		k.PreviousHash = k.Hash
 	}
 	now := w.svc.now()
 	k.Expires = w.svc.renewedExpiry(k, now)
@@ -101,7 +110,18 @@ func (w Writer) Rotate(ctx context.Context, key Key) (APIKey, string, error) {
 	if err = w.write(ctx, &k); err != nil {
 		return APIKey{}, "", err
 	}
-	return k, token, nil
+	return k, newToken, nil
+}
+
+// dropPrevious clears the previous secret of the key when token holds its current
+// secret.
+func (w Writer) dropPrevious(ctx context.Context, token string) error {
+	k, previous, err := w.svc.verify(ctx, w.tx, token)
+	if err != nil || previous || len(k.PreviousHash) == 0 {
+		return err
+	}
+	k.PreviousHash = nil
+	return w.write(ctx, &k)
 }
 
 // Delete removes the API keys with the given keys. Unknown keys are ignored.

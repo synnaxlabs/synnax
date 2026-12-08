@@ -135,9 +135,9 @@ public:
     /// @brief gives the API key that the client logged in with a new secret, and
     /// returns the key with its new token. The key lasts as long as before, at most the
     /// Core's maximum key lifetime. The client's session stays open and later logins
-    /// use the new token. The old token cannot log in again. Returns a validation error
-    /// when the client did not log in with an API key, and ERR_INVALID_CREDENTIALS when
-    /// the key has expired.
+    /// use the new token. The old token logs in until the new token does. Returns a
+    /// validation error when the client did not log in with an API key, and
+    /// ERR_INVALID_CREDENTIALS when the key has expired.
     [[nodiscard]] std::pair<New, x::errors::Error> rotate() const {
         grpc::auth::APIKeyRotateRequest req;
         req.set_token(this->token());

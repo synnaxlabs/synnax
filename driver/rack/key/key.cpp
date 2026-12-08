@@ -126,7 +126,7 @@ Renewer::rotate(const synnax::auth::apikey::APIKey &key) {
             rotated = res;
             failures = 0;
         }
-        // The Core revoked the old key, so the new key must reach the saved state.
+        // The old key stops when the new key logs in, so the new key must be saved.
         if (const auto err = this->save(rotated->token)) {
             LOG(ERROR) << "[api_key] failed to save the rotated API key: " << err;
             this->set_health(

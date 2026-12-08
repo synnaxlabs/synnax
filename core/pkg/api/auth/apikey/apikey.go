@@ -125,17 +125,18 @@ func (s *Service) Create(
 // RotateRequest proves that the caller holds the API key it rotates, so a session token
 // alone cannot mint a secret that outlives the key.
 type RotateRequest struct {
-	// Token is the current token of the API key that the caller's session logged in
-	// with.
+	// Token is the current or previous token of the API key that the caller's session
+	// logged in with.
 	Token string `json:"token"`
 }
 
 // Rotate gives the API key that the caller's session logged in with a new secret, and
-// returns the key with its new token. The key's sessions stay open, but the old token
-// cannot log in again. The key then lasts as long as it did before, at most the maximum
-// key lifetime. Rotate returns a validation error when the API key method is off or the
-// token is empty, and [auth.ErrInvalidCredentials] when the key has expired or the
-// token is not the current token of the session's key.
+// returns the key with its new token. The key's sessions stay open. The token that the
+// caller rotated with logs in until the new token does, so a caller that loses the
+// response can rotate again with it. The key then lasts as long as it did before, at
+// most the maximum key lifetime. Rotate returns a validation error when the API key
+// method is off or the token is empty, and [auth.ErrInvalidCredentials] when the key
+// has expired or the token is not the current or previous token of the session's key.
 func (s *Service) Rotate(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -150,18 +151,8 @@ func (s *Service) Rotate(
 			"the session did not log in with an API key",
 		)
 	}
-	credential := apiauth.GetSession(ctx).Credential
-	id, err := s.apiKey.Verify(ctx, tx, req.Token)
-	if err != nil {
-		return CreateResponse{}, err
-	}
-	if id.Credential != credential {
-		return CreateResponse{}, errors.Wrap(
-			auth.ErrInvalidCredentials,
-			"the token is not the current token of the session's API key",
-		)
-	}
-	k, token, err := s.apiKey.NewWriter(tx).Rotate(ctx, credential)
+	k, token, err := s.apiKey.NewWriter(tx).
+		Rotate(ctx, apiauth.GetSession(ctx).Credential, req.Token)
 	if err != nil {
 		return CreateResponse{}, err
 	}

@@ -627,9 +627,10 @@ var _ = Describe("Open", func() {
 			cfg := driver.Config{KeyDirname: keyDir}
 			Expect(openMockDriver(ctx, logger, cfg).Close()).To(Succeed())
 			var rotated string
-			id := authenticate(ctx, readSavedKey(keyDir))
+			saved := readSavedKey(keyDir)
+			id := authenticate(ctx, saved)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				_, rotated, err = keys.NewWriter(tx).Rotate(ctx, id.Credential)
+				_, rotated, err = keys.NewWriter(tx).Rotate(ctx, id.Credential, saved)
 				return err
 			})).To(Succeed())
 			writeStateKey(keptState(keyDir), rotated)

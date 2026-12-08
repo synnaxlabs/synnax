@@ -436,13 +436,24 @@ var _ = Describe("API keys", func() {
 				session := MustSucceed(authSvc.Authenticate(ctx, token))
 				Expect(session.Credential).To(Equal(res.Key.Key))
 			}
-			Expect(authSvc.LogIn(ctx, keyProof(old.Token))).Error().
-				To(MatchError(auth.ErrInvalidCredentials))
 			session := MustSucceed(authSvc.Authenticate(
 				ctx,
 				logIn(ctx, keyProof(res.Token)),
 			))
 			Expect(session.Subject).To(Equal(rackID))
+			Expect(authSvc.LogIn(ctx, keyProof(old.Token))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should rotate again with the old token when a response is lost", func(
+			ctx SpecContext,
+		) {
+			old := MustSucceed(create(ctx, bobToken, resource.ID{}))
+			keyToken := logIn(ctx, keyProof(old.Token))
+			MustSucceed(rotate(ctx, keyToken, old.Token))
+			res := MustSucceed(rotate(ctx, logIn(ctx, keyProof(old.Token)), old.Token))
+			logIn(ctx, keyProof(res.Token))
+			Expect(authSvc.LogIn(ctx, keyProof(old.Token))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should keep the lifetime of the old key", func(ctx SpecContext) {
 			lifetime := telem.TimeSpan(30 * 24 * time.Hour)
@@ -491,7 +502,8 @@ var _ = Describe("API keys", func() {
 		It("Should refuse a token that the key no longer has", func(ctx SpecContext) {
 			old := MustSucceed(create(ctx, bobToken, resource.ID{}))
 			keyToken := logIn(ctx, keyProof(old.Token))
-			MustSucceed(rotate(ctx, keyToken, old.Token))
+			res := MustSucceed(rotate(ctx, keyToken, old.Token))
+			MustSucceed(rotate(ctx, keyToken, res.Token))
 			Expect(rotate(ctx, keyToken, old.Token)).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})

@@ -163,49 +163,6 @@ var _ = Describe("Service", func() {
 				Error().To(MatchError(validate.ErrValidation))
 		})
 	})
-	Describe("Verify", func() {
-		It("Should prove the key that a transaction created", func(ctx SpecContext) {
-			sub := subject()
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				k, token, err := svc.NewWriter(tx).Create(ctx, sub, "ci", 0)
-				if err != nil {
-					return err
-				}
-				Expect(svc.Verify(ctx, tx, token)).To(Equal(auth.Identity{
-					Subject:    sub,
-					Credential: k.Key,
-					Version:    k.Created,
-				}))
-				return nil
-			})).To(Succeed())
-		})
-		It("Should reject a malformed token", func(ctx SpecContext) {
-			Expect(svc.Verify(ctx, db, "not-a-token")).Error().
-				To(MatchError(auth.ErrInvalidCredentials))
-		})
-		It("Should reject an unknown key", func(ctx SpecContext) {
-			token, _ := MustSucceed2(auth.NewToken("syk_", uuid.New()))
-			Expect(svc.Verify(ctx, db, token)).Error().
-				To(MatchError(auth.ErrInvalidCredentials))
-		})
-		It("Should reject a wrong secret", func(ctx SpecContext) {
-			k, _ := create(ctx, svc, subject(), "ci")
-			wrong, _ := MustSucceed2(auth.NewToken("syk_", k.Key))
-			Expect(svc.Verify(ctx, db, wrong)).Error().
-				To(MatchError(auth.ErrInvalidCredentials))
-		})
-		It("Should reject an expired key", func(ctx SpecContext) {
-			sub, expires := subject(), telem.NewTimeStamp(clock.Now().Add(time.Hour))
-			var token string
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				_, token, err = svc.NewWriter(tx).Create(ctx, sub, "ci", expires)
-				return err
-			})).To(Succeed())
-			clock.Advance(time.Hour)
-			Expect(svc.Verify(ctx, db, token)).Error().
-				To(MatchError(auth.ErrInvalidCredentials))
-		})
-	})
 	Describe("Version", func() {
 		It("Should return when the key was created", func(ctx SpecContext) {
 			k, _ := create(ctx, svc, subject(), "ci")
@@ -415,72 +372,135 @@ var _ = Describe("Service", func() {
 		rotate := func(
 			ctx context.Context,
 			key apikey.Key,
+			token string,
 		) (apikey.APIKey, string, error) {
 			var (
-				k     apikey.APIKey
-				token string
+				k       apikey.APIKey
+				rotated string
 			)
 			err := db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				k, token, err = svc.NewWriter(tx).Rotate(ctx, key)
+				k, rotated, err = svc.NewWriter(tx).Rotate(ctx, key, token)
 				return err
 			})
-			return k, token, err
+			return k, rotated, err
 		}
 		createExpiring := func(
 			ctx context.Context,
 			lifetime time.Duration,
-		) apikey.APIKey {
+		) (apikey.APIKey, string) {
 			GinkgoHelper()
 			sub, expires := subject(), telem.NewTimeStamp(clock.Now().Add(lifetime))
-			var k apikey.APIKey
+			var (
+				k     apikey.APIKey
+				token string
+			)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				k, _, err = svc.NewWriter(tx).Create(ctx, sub, "rotated", expires)
+				k, token, err = svc.NewWriter(tx).Create(ctx, sub, "rotated", expires)
 				return err
 			})).To(Succeed())
-			return k
+			return k, token
 		}
 		It("Should give the key a new secret and keep its key, subject, and name", func(
 			ctx SpecContext,
 		) {
 			old, oldToken := create(ctx, svc, subject(), "rotated")
 			clock.Advance(time.Hour)
-			k, token := MustSucceed2(rotate(ctx, old.Key))
+			k, token := MustSucceed2(rotate(ctx, old.Key, oldToken))
 			Expect(k.Key).To(Equal(old.Key))
 			Expect(k.Created).To(Equal(old.Created.Add(telem.Hour)))
 			Expect(k.Subject).To(Equal(old.Subject))
 			Expect(k.Name).To(Equal("rotated"))
 			Expect(k.Expires).To(Equal(telem.TimeStampMax))
-			Expect(svc.Authenticate(ctx, proof(oldToken))).Error().
-				To(MatchError(auth.ErrInvalidCredentials))
 			Expect(MustSucceed(svc.Authenticate(ctx, proof(token))).Credential).
 				To(Equal(k.Key))
+		})
+		It("Should accept the old token until the new token logs in", func(
+			ctx SpecContext,
+		) {
+			old, oldToken := create(ctx, svc, subject(), "rotated")
+			k, token := MustSucceed2(rotate(ctx, old.Key, oldToken))
+			Expect(MustSucceed(svc.Authenticate(ctx, proof(oldToken)))).
+				To(Equal(auth.Identity{
+					Subject:    k.Subject,
+					Credential: k.Key,
+					Version:    k.Created,
+				}))
+			MustSucceed(svc.Authenticate(ctx, proof(token)))
+			Expect(svc.Authenticate(ctx, proof(oldToken))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should rotate again with the old token after a lost response", func(
+			ctx SpecContext,
+		) {
+			old, oldToken := create(ctx, svc, subject(), "rotated")
+			_, lost := MustSucceed2(rotate(ctx, old.Key, oldToken))
+			_, token := MustSucceed2(rotate(ctx, old.Key, oldToken))
+			Expect(svc.Authenticate(ctx, proof(lost))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+			MustSucceed(svc.Authenticate(ctx, proof(token)))
+			Expect(svc.Authenticate(ctx, proof(oldToken))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should keep only the secret that the key rotated with", func(
+			ctx SpecContext,
+		) {
+			old, first := create(ctx, svc, subject(), "rotated")
+			_, second := MustSucceed2(rotate(ctx, old.Key, first))
+			_, third := MustSucceed2(rotate(ctx, old.Key, second))
+			Expect(svc.Authenticate(ctx, proof(first))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+			MustSucceed(svc.Authenticate(ctx, proof(second)))
+			MustSucceed(svc.Authenticate(ctx, proof(third)))
 		})
 		It(
 			"Should give the new key the lifetime of the old key",
 			func(ctx SpecContext) {
-				old := createExpiring(ctx, 30*24*time.Hour)
+				old, token := createExpiring(ctx, 30*24*time.Hour)
 				clock.Advance(20 * 24 * time.Hour)
-				k, _ := MustSucceed2(rotate(ctx, old.Key))
+				k, _ := MustSucceed2(rotate(ctx, old.Key, token))
 				Expect(k.Created).To(Equal(telem.NewTimeStamp(clock.Now())))
 				lifetime := old.Created.Span(old.Expires)
 				Expect(k.Expires).To(Equal(k.Created.Add(lifetime)))
 			},
 		)
 		It("Should refuse an expired key", func(ctx SpecContext) {
-			old := createExpiring(ctx, time.Hour)
+			old, token := createExpiring(ctx, time.Hour)
 			clock.Advance(time.Hour)
-			Expect(rotate(ctx, old.Key)).Error().
+			Expect(rotate(ctx, old.Key, token)).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 			Expect(svc.NewRetrieve().Where(apikey.MatchKeys(old.Key)).Exists(ctx, db)).
 				To(BeTrue())
 		})
-		It("Should return not found for an unknown key", func(ctx SpecContext) {
-			Expect(rotate(ctx, uuid.New())).Error().To(MatchError(query.ErrNotFound))
+		It("Should refuse an unknown key", func(ctx SpecContext) {
+			key := uuid.New()
+			token, _ := MustSucceed2(auth.NewToken("syk_", key))
+			Expect(rotate(ctx, key, token)).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should refuse a malformed token", func(ctx SpecContext) {
+			old, _ := create(ctx, svc, subject(), "rotated")
+			Expect(rotate(ctx, old.Key, "not-a-token")).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should refuse a wrong secret", func(ctx SpecContext) {
+			old, _ := create(ctx, svc, subject(), "rotated")
+			wrong, _ := MustSucceed2(auth.NewToken("syk_", old.Key))
+			Expect(rotate(ctx, old.Key, wrong)).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should refuse the token of another key", func(ctx SpecContext) {
+			old, _ := create(ctx, svc, subject(), "rotated")
+			_, other := create(ctx, svc, subject(), "other")
+			Expect(rotate(ctx, old.Key, other)).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should check the rotated key before it stores it", func(ctx SpecContext) {
 			// A raw write skips the checks, so only the rotation can refuse this key.
+			key := uuid.New()
+			token, hash := MustSucceed2(auth.NewToken("syk_", key))
 			stored := apikey.APIKey{
-				Key:     uuid.New(),
+				Key:     key,
+				Hash:    hash,
 				Name:    "unchecked",
 				Created: telem.NewTimeStamp(clock.Now()),
 				Expires: telem.TimeStampMax,
@@ -488,7 +508,7 @@ var _ = Describe("Service", func() {
 			Expect(gorp.NewCreate[apikey.Key, apikey.APIKey]().
 				Entry(&stored).
 				Exec(ctx, db)).To(Succeed())
-			Expect(rotate(ctx, stored.Key)).Error().
+			Expect(rotate(ctx, stored.Key, token)).Error().
 				To(MatchError(ContainSubstring("subject")))
 		})
 	})
@@ -518,11 +538,11 @@ var _ = Describe("Service with a maximum lifetime", func() {
 			var k apikey.APIKey
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				w := svc.NewWriter(tx)
-				old, _, err := w.Create(ctx, sub, "rotated", expires)
+				old, token, err := w.Create(ctx, sub, "rotated", expires)
 				if err != nil {
 					return err
 				}
-				k, _, err = w.Rotate(ctx, old.Key)
+				k, _, err = w.Rotate(ctx, old.Key, token)
 				return err
 			})).To(Succeed())
 			Expect(k.Expires).To(Equal(k.Created.Add(renewed)))

@@ -13,7 +13,13 @@ import "schemas/x/versions/telem/v0"
 Key = v0.Key
 
 APIKey struct extends v0.APIKey {
-    expires telem.TimeStamp {
+    expires       telem.TimeStamp {
         @doc value "is when the key stops logging in. TimeStamp max means never."
+    }
+    previous_hash bytes           {
+        @doc value """
+            is the SHA-256 hash of the secret before the last rotation, or empty. It
+            logs in until the current secret does.
+        """
     }
 }

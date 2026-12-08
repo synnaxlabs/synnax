@@ -37,20 +37,22 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v1.APIKey{
-				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Subject: resource.ID{Type: resource.Type("arc"), Key: "test_4"},
-				Hash:    []byte{5, 6, 7},
-				Name:    "test_6",
-				Created: telem.TimeStamp(8),
-				Expires: telem.TimeStamp(9),
+				Key:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Subject:      resource.ID{Type: resource.Type("arc"), Key: "test_4"},
+				Hash:         []byte{5, 6, 7},
+				Name:         "test_6",
+				Created:      telem.TimeStamp(8),
+				Expires:      telem.TimeStamp(9),
+				PreviousHash: []byte{9, 10, 11},
 			}),
 			Entry("zero values", v1.APIKey{
-				Key:     uuid.Nil(),
-				Subject: resource.ID{Type: resource.Type(""), Key: ""},
-				Hash:    nil,
-				Name:    "",
-				Created: telem.TimeStamp(0),
-				Expires: telem.TimeStamp(0),
+				Key:          uuid.Nil(),
+				Subject:      resource.ID{Type: resource.Type(""), Key: ""},
+				Hash:         nil,
+				Name:         "",
+				Created:      telem.TimeStamp(0),
+				Expires:      telem.TimeStamp(0),
+				PreviousHash: nil,
 			}),
 		)
 	})
@@ -58,12 +60,13 @@ var _ = Describe("Codec", func() {
 
 func BenchmarkEncodeDecodeAPIKey(b *testing.B) {
 	seed := v1.APIKey{
-		Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Subject: resource.ID{Type: resource.Type("arc"), Key: "test_4"},
-		Hash:    []byte{5, 6, 7},
-		Name:    "test_6",
-		Created: telem.TimeStamp(8),
-		Expires: telem.TimeStamp(9),
+		Key:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Subject:      resource.ID{Type: resource.Type("arc"), Key: "test_4"},
+		Hash:         []byte{5, 6, 7},
+		Name:         "test_6",
+		Created:      telem.TimeStamp(8),
+		Expires:      telem.TimeStamp(9),
+		PreviousHash: []byte{9, 10, 11},
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -83,12 +86,13 @@ func BenchmarkEncodeDecodeAPIKey(b *testing.B) {
 func FuzzDecodeAPIKey(f *testing.F) {
 	{
 		seed := v1.APIKey{
-			Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Subject: resource.ID{Type: resource.Type("arc"), Key: "test_4"},
-			Hash:    []byte{5, 6, 7},
-			Name:    "test_6",
-			Created: telem.TimeStamp(8),
-			Expires: telem.TimeStamp(9),
+			Key:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Subject:      resource.ID{Type: resource.Type("arc"), Key: "test_4"},
+			Hash:         []byte{5, 6, 7},
+			Name:         "test_6",
+			Created:      telem.TimeStamp(8),
+			Expires:      telem.TimeStamp(9),
+			PreviousHash: []byte{9, 10, 11},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -98,12 +102,13 @@ func FuzzDecodeAPIKey(f *testing.F) {
 	}
 	{
 		seed := v1.APIKey{
-			Key:     uuid.Nil(),
-			Subject: resource.ID{Type: resource.Type(""), Key: ""},
-			Hash:    nil,
-			Name:    "",
-			Created: telem.TimeStamp(0),
-			Expires: telem.TimeStamp(0),
+			Key:          uuid.Nil(),
+			Subject:      resource.ID{Type: resource.Type(""), Key: ""},
+			Hash:         nil,
+			Name:         "",
+			Created:      telem.TimeStamp(0),
+			Expires:      telem.TimeStamp(0),
+			PreviousHash: nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
