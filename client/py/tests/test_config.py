@@ -1218,6 +1218,19 @@ class TestLoadOptions:
         opts, embedded = load_options(clusters=clusters, desktop_file=desktop_file)
         assert (opts.api_key, embedded) == ("syk_saved", False)
 
+    def test_saved_login_at_the_desktop_address(
+        self, clusters: Clusters, desktop_file: Path
+    ) -> None:
+        """Should not take a saved login at the Synnax Desktop address for Synnax
+        Desktop.
+        """
+        clusters.set(
+            Cluster(options=Options(host="127.0.0.1", port=4321, api_key="syk_saved"))
+        )
+        write_desktop_file(desktop_file, port=4321)
+        opts, embedded = load_options(clusters=clusters, desktop_file=desktop_file)
+        assert (opts.api_key, opts.insecure, embedded) == ("syk_saved", False, False)
+
     def test_desktop_without_a_saved_login(
         self, clusters: Clusters, desktop_file: Path
     ) -> None:
