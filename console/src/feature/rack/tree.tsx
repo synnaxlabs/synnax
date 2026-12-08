@@ -209,6 +209,7 @@ const DROPPABLE_TYPES = new Set<resource.Type>([
   "modbus_server",
   "tcp_server",
   "serial_port",
+  "udp_socket",
 ]);
 
 const TreeItem = Tree.createItem({
@@ -322,7 +323,7 @@ const TreeItem = Tree.createItem({
       ? [
           Tree.createSource(
             client.udp.sockets,
-            { where: { rack: { eq: Number(id.key) } } },
+            { where: { rack: { eq: Number(id.key) }, grouped: false } },
             Tree.toResource("udp_socket"),
           ),
         ]

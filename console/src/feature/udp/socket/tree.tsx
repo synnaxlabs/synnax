@@ -14,6 +14,7 @@ import { Device as UDPDevice } from "@/feature/udp/device";
 import { useConnectModal } from "@/feature/udp/socket/Connect";
 import { useDelete, useRename, useRetrieve } from "@/feature/udp/socket/queries";
 import { Device } from "@/platform/device";
+import { Group } from "@/platform/group";
 import type { Tree } from "@/platform/tree";
 
 const TreeItem = Device.createStatusTreeItem({
@@ -36,3 +37,6 @@ const TreeItem = Device.createStatusTreeItem({
 });
 
 export const TREE_ITEMS = { udp_socket: TreeItem } satisfies Tree.Items;
+
+/** Lists the records that sit in a group. */
+export const GROUP_MEMBER = Group.createMember("udp_socket", (c) => c.udp.sockets);

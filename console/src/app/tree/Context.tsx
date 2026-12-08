@@ -55,6 +55,7 @@ const GROUP_MEMBERS: Group.Member[] = [
   ...(FLAGS.typedModbusServers ? [Modbus.Server.GROUP_MEMBER] : []),
   ...(FLAGS.typedTCPServers ? [TCP.Server.GROUP_MEMBER] : []),
   ...(FLAGS.typedSerialPorts ? [Serial.Port.GROUP_MEMBER] : []),
+  ...(FLAGS.typedUDPSockets ? [UDP.Socket.GROUP_MEMBER] : []),
   Project.GROUP_MEMBER,
   Schematic.GROUP_MEMBER,
   LinePlot.GROUP_MEMBER,

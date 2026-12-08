@@ -20,6 +20,7 @@ import {
   status,
   type Synnax as Client,
   task,
+  udp,
 } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
@@ -156,6 +157,7 @@ describe("rack tree item", () => {
     it("should accept a typed device of its own rack out of a group", () => {
       const from = [group.resourceID("g"), rack.resourceID(1), root];
       expect(canDrop(opcua.server.resourceID("s"), from)).toBe(true);
+      expect(canDrop(udp.socket.resourceID("u"), from)).toBe(true);
     });
 
     it("should refuse a typed device that another record holds", () => {

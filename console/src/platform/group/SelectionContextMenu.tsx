@@ -22,9 +22,12 @@ export const SelectionContextMenu: Tree.ContextMenu = (props) => {
   } = props;
   const hasUpdatePermission = Access.useUpdateGranted(ids);
   const resources = Tree.useResources(state, ids);
+  // The tree lists an NI module on its rack, so only the NI device menu, which reads
+  // the chassis of each device, can tell whether a module may sit in a group.
+  const groupable = !ids.some(({ type }) => type === "ni_device");
   return (
     <ContextMenu.Menu>
-      {hasUpdatePermission && (
+      {hasUpdatePermission && groupable && (
         <>
           <CreateFromSelectionItem {...props} />
           <Menu.Divider />
