@@ -1929,7 +1929,7 @@ var _ = Describe("Channel", func() {
 					src := newSource("s0", 30)
 					writeData(30, 31, 3, 900, st(3, 0))
 					writeData(30, 31, 7, 1000, st(7, 0))
-					src.Reset(rnode.Context{Cycle: rnode.Cycle{Now: 1500}})
+					src.Reset(rnode.Context{Now: 1500})
 					Expect(firesOn(ctx, src)).To(BeFalse(),
 						"no series buffered before the Reset may fire")
 					channelState.ClearReads()
@@ -1949,7 +1949,7 @@ var _ = Describe("Channel", func() {
 					src := newSource("s0", 30)
 					writeData(30, 31, 7, 2000, st(7, 0))
 					writeData(30, 31, 3, 2100, st(3, 0))
-					src.Reset(rnode.Context{Cycle: rnode.Cycle{Now: 1500}})
+					src.Reset(rnode.Context{Now: 1500})
 					Expect(firesOn(ctx, src)).To(BeFalse())
 					channelState.ClearReads()
 					writeData(30, 31, 5, 2200, st(3, 1))
