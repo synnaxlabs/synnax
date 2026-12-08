@@ -38,6 +38,83 @@ describe("Loop", () => {
     vi.useRealTimers();
   });
 
+  describe("scheduling", () => {
+    it("should ask for no frame before it has a request", () => {
+      create();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("should ask for one frame for every request set before it", () => {
+      const { loop } = create();
+      loop.set(request("plot", ["gl"]));
+      loop.set(request("diagram", ["lower2d"]));
+      expect(vi.getTimerCount()).toBe(1);
+    });
+
+    it("should stop asking for frames once it has drawn its requests", () => {
+      const { loop } = create();
+      const plot = request("plot", ["gl"]);
+      loop.set(plot);
+      vi.advanceTimersToNextFrame();
+      expect(vi.getTimerCount()).toBe(0);
+      for (let i = 0; i < 10; i++) vi.advanceTimersToNextFrame();
+      expect(plot.render).toHaveBeenCalledOnce();
+    });
+
+    it("should draw a request set after it went idle", () => {
+      const { loop } = create();
+      loop.set(request("plot", ["gl"]));
+      vi.advanceTimersToNextFrame();
+      const diagram = request("diagram", ["lower2d"]);
+      loop.set(diagram);
+      vi.advanceTimersToNextFrame();
+      expect(diagram.render).toHaveBeenCalledOnce();
+    });
+
+    it("should draw a request set after its frame drew in the next frame", () => {
+      const diagram = request("diagram", ["lower2d"]);
+      let loop: render.Loop | null = null;
+      const afterRender = vi.fn(() => {
+        if (diagram.render.mock.calls.length === 0) loop?.set(diagram);
+      });
+      loop = new render.Loop({ afterRender, handleError: vi.fn() });
+      loop.set(request("plot", ["gl"]));
+      vi.advanceTimersToNextFrame();
+      expect(diagram.render).not.toHaveBeenCalled();
+      vi.advanceTimersToNextFrame();
+      expect(diagram.render).toHaveBeenCalledOnce();
+    });
+
+    it("should ask for no frame while it only holds GL requests", () => {
+      const { loop } = create();
+      loop.glLost = true;
+      loop.set(request("plot", ["gl"]));
+      vi.advanceTimersToNextFrame();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("should draw the held GL requests once the context is back", () => {
+      const { loop } = create();
+      const plot = request("plot", ["gl"]);
+      loop.glLost = true;
+      loop.set(plot);
+      vi.advanceTimersToNextFrame();
+      loop.glLost = false;
+      vi.advanceTimersToNextFrame();
+      expect(plot.render).toHaveBeenCalledOnce();
+    });
+
+    it("should run one frame with no request on a wake", () => {
+      const present = vi.fn();
+      const loop = new render.Loop({ present, handleError: vi.fn() });
+      loop.wake();
+      loop.wake();
+      vi.advanceTimersToNextFrame();
+      vi.advanceTimersToNextFrame();
+      expect(present).toHaveBeenCalledExactlyOnceWith(new Set());
+    });
+  });
+
   describe("while the GL context is lost", () => {
     it("should hold back only the requests that draw on the GL canvas", () => {
       const { loop } = create();
@@ -187,12 +264,13 @@ describe("Loop", () => {
     });
 
     it("should count a frame with no request as idle", () => {
-      const { stats } = createWithStats();
+      const { loop, stats } = createWithStats();
       stats.enabled = true;
+      loop.wake();
       vi.advanceTimersToNextFrame();
       vi.advanceTimersToNextFrame();
       const report = stats.read();
-      expect(report.idleFrames).toBe(2);
+      expect(report.idleFrames).toBe(1);
       expect(report.frames).toEqual([]);
     });
 
