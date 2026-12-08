@@ -49,7 +49,7 @@ describe("StateIndicator.Symbol", () => {
     });
     const onConfigChange = vi.fn();
     render(
-      <Aether.Provider worker={mainSide}>
+      <Aether.Provider worker={mainSide} strictWriters>
         <ReactFlowProvider>
           <Haul.Provider>
             <div data-id="s1">

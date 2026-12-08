@@ -54,12 +54,7 @@ export const readRequestZ = z.object({
 export interface ReadRequest extends z.infer<typeof readRequestZ> {}
 
 /** Order is a sort of servers. */
-export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort in storage order. */
-  field: orderFieldZ,
-  /** descending sorts from the greatest value to the least. */
-  descending: z.boolean().default(false),
-});
+export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
@@ -251,26 +246,17 @@ export type Where = {
   name?: filter.String;
   rack?: filter.Set<typeof rack.keyZ>;
 };
-export const whereZ: z.ZodType<Where> = z.strictObject({
-  /** and matches when every child matches. */
-  get and() {
-    return zod.nullToUndefined(whereZ.array());
+export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
+  {
+    /** key selects by key. */
+    key: filter.setZ(keyZ).optional(),
+    /** name selects by name. */
+    name: filter.stringZ.optional(),
+    /** rack selects by rack. */
+    rack: filter.setZ(rack.keyZ).optional(),
   },
-  /** or matches when any child matches. */
-  get or() {
-    return zod.nullToUndefined(whereZ.array());
-  },
-  /** not matches when the child does not match. */
-  get not() {
-    return whereZ.optional();
-  },
-  /** key selects by key. */
-  key: filter.setZ(keyZ).optional(),
-  /** name selects by name. */
-  name: filter.stringZ.optional(),
-  /** rack selects by rack. */
-  rack: filter.setZ(rack.keyZ).optional(),
-});
+  () => whereZ,
+);
 
 /**
  * Cursor is a position in an order of servers: the sort value and the key of a server.
@@ -307,17 +293,13 @@ export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
 
 /** RetrieveRequest is a request to retrieve servers. */
-export const retrieveRequestZ = z.strictObject({
-  /** where selects the servers to retrieve. An absent where selects all of them. */
-  where: whereZ.optional(),
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the servers that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the servers. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the servers strictly past this position in their order. */
   after: cursorZ.optional(),
-  /** limit is the most servers to return. */
-  limit: z.uint32().optional(),
   /** includeStatus includes the status of each record. */
   includeStatus: z.boolean().optional(),
 });
@@ -371,14 +353,9 @@ export interface Server extends z.infer<typeof serverZ> {}
 export interface New extends z.input<typeof serverZ> {}
 
 /** RetrieveResponse holds the servers a RetrieveRequest selects. */
-export const retrieveResponseZ = z.object({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** servers are the servers the request selects. */
   servers: serverZ.array().default(() => []),
-  /**
-   * seq is the number of the last commit that the retrieve reads. The response holds
-   * each action batch with a seq at or below it.
-   */
-  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
