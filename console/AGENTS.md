@@ -111,7 +111,7 @@ Main window only, 250ms debounce. Every slice is declared in exactly one scope i
 | `global`    | account, core, color, shortcut, theme               |
 | `core`      | fileBrowser, project, range, status                 |
 | `project`   | drift                                               |
-| `window`    | arc, lineplot, log, nav, panels, schematic, table   |
+| `window`    | arc, line_plot, log, nav, panels, schematic, table  |
 | `transient` | analytics, haul, icd, link, persist — never written |
 
 `Persist.open` throws when a slice is in none of them, so a new slice forces a decision
@@ -152,7 +152,7 @@ rollback to 0.56 finds its state.
 
 Panels live on the Core and any number of windows may show one at once, so everything
 about _how this window looks at a document_ is keyed by window: `nav`, `panels`, and the
-per-document view slices (`arc`, `lineplot`, `log`, `schematic`, `table`), all shaped
+per-document view slices (`arc`, `line_plot`, `log`, `schematic`, `table`), all shaped
 `windows: Record<windowKey, ...>`.
 
 Build one from `session/window/keyed.ts`: `createWithDocumentHandler` for a per-document

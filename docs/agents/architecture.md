@@ -12,8 +12,8 @@ real-time performance.
   - **Distribution** — turns storage into the data plane: the Core's identity, channels
     with node-aware keys, and the framer (reads, writes, and streams).
   - **Service** — business logic: resource search and names across types, groups, auth,
-    access control, users, ranges, hardware (task/rack/device), arc automations,
-    workspace items (schematic, lineplot, log, table).
+    access control, users, ranges, rack, task, integration devices (ni, labjack, ...),
+    arc automations, project items (schematic, lineplot, log, table).
   - **API** — transport-agnostic client interface: request/response types, validation,
     Freighter-compatible service definitions.
   - Alongside the stack: **transport** (concrete gRPC/HTTP bindings), **server**
