@@ -1941,8 +1941,8 @@ TEST_F(ForwarderSpoolTest, StopsAReplayAtAnUnreadSegment) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
-/// @brief it should commit a replay on the Core after each forward_size bytes, so the
-/// rest of the replay starts after the frames that the Core confirmed.
+/// @brief it should commit a replay on the Core once forward_size bytes and
+/// commit_interval pass, so the rest of the replay starts after the confirmed frames.
 TEST_F(ForwarderSpoolTest, ResumesAReplayAfterItsLastCommit) {
     const auto server = std::make_shared<GatedFactory>();
     Forwarder forwarder(
@@ -1951,6 +1951,7 @@ TEST_F(ForwarderSpoolTest, ResumesAReplayAfterItsLastCommit) {
         {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
          .forward_interval = x::telem::TimeSpan(0),
          .forward_size = 2 * FRAME_SIZE,
+         .commit_interval = x::telem::TimeSpan(0),
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = segment_header()}
