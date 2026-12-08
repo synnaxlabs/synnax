@@ -622,13 +622,14 @@ before the codec, to the type that the binding took at configure, since the code
 its scale and type checks from that type
 (`core/pkg/service/icd/codec/encode.go:370-383`). That conversion refuses a value that
 it would change, such as 1.5 for an integer binding, so a value reaches the codec
-unchanged or not at all. No Go write task watches its channels today, so Phase 52
-rebuilds the bindings of each Kafka and MQTT write task whose channel changes type. A
-Sparkplug edge tag converts to its birth type
-(`core/pkg/service/mqtt/edge_task.go:74-79`). A spec sends a command of the old type and
-one of the new type after a type change, and each encodes the right value. A clock move
-is not a channel edit: storage moves a key at continuation, at a handoff, and at a pause
-move (§4.0, §4.8), from Phase 25.
+unchanged or not at all. The one exception is a float on a narrower float binding: it
+rounds to the nearest `float32`, since a float is not exact at either end. No Go write
+task watches its channels today, so Phase 52 rebuilds the bindings of each Kafka and
+MQTT write task whose channel changes type. A Sparkplug edge tag converts to its birth
+type (`core/pkg/service/mqtt/edge_task.go:74-79`). A spec sends a command of the old
+type and one of the new type after a type change, and each encodes the right value. A
+clock move is not a channel edit: storage moves a key at continuation, at a handoff, and
+at a pause move (§4.0, §4.8), from Phase 25.
 
 ### 4.7 Calculations and XY plots across clocks
 
