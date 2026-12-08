@@ -14,7 +14,7 @@ Change Date:          Four years after each version's first public release
 Change License:       Apache License, Version 2.0
 
 For information about alternative licensing arrangements for the Software,
-please contact Synnax Labs, Inc. at ebonilla@synnaxlabs.com.
+please contact Synnax Labs, Inc. at support@synnaxlabs.com.
 
 Notice
 
