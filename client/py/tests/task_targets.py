@@ -36,8 +36,8 @@ class TaskTargets:
     def attach(self, config: BaseModel) -> None:
         """Points each channel and device field of config at a new channel or device,
         one for each distinct key, and creates each status that config names. It keeps
-        the typed device of a config other than an EtherCAT config, which the test
-        creates."""
+        the typed device of a config other than an EtherCAT or serial config, which the
+        test creates."""
         for name in type(config).model_fields:
             value = getattr(config, name)
             if isinstance(value, BaseModel):
