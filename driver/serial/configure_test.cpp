@@ -270,7 +270,9 @@ TEST_F(SerialConfigure, SkipsDisabledWriteTarget) {
 /// hold.
 TEST_F(SerialConfigure, FailsOnMissingPort) {
     this->port.key = x::uuid::create();
-    const auto status = this->configure({this->lines(this->channel().key)});
+    const auto status = this->configure(
+        {create_lines(*this->client, this->channel().key)}
+    );
     EXPECT_EQ(status.message, "Failed to configure task");
     EXPECT_NE(status.description.find("serial port"), std::string::npos)
         << status.description;
