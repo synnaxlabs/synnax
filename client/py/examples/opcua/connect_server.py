@@ -104,13 +104,13 @@ elif args.tls:
 print()
 
 # Check if device already exists
-existing_device = client.devices.retrieve(name=DEVICE_NAME, ignore_not_found=True)
+existing = client.opcua.servers.retrieve(name=[DEVICE_NAME])
 
-if existing_device is not None:
+if existing:
     print("✓ Device already connected!")
-    print(f"- Name: {existing_device.name}")
-    print(f"- Key: {existing_device.key}")
-    print(f"- Location: {existing_device.location}")
+    print(f"- Name: {existing[0].name}")
+    print(f"- Key: {existing[0].key}")
+    print(f"- Endpoint: {existing[0].connection.endpoint}")
     print()
     print("No action needed - device is ready to use.")
     print("=" * 70)
@@ -137,8 +137,7 @@ if response in ("", "y", "yes"):
         print(f"Using rack: {rack.name} (key={rack.key})")
 
         encrypted = args.tls_auth or args.tls
-        server_certificate = None
-        client_certificate = None
+        connection = sy.opcua.server.Connection(endpoint=ENDPOINT)
         if encrypted:
             server_certificate = client.certificates.create(
                 certificate.NewStored(
@@ -153,30 +152,30 @@ if response in ("", "y", "yes"):
                     private_key_pem=(CERT_DIR / "client-private-key.pem").read_text(),
                 )
             ).key
-        device = sy.opcua.Device(
-            endpoint=ENDPOINT,
-            name=DEVICE_NAME,
-            location=ENDPOINT,
-            rack=rack.key,
-            security_mode="SignAndEncrypt" if encrypted else "None",
-            security_policy="Basic256Sha256" if encrypted else "None",
-            server_certificate=server_certificate,
-            client_certificate=client_certificate,
-            username=TLS_AUTH_USERNAME if args.tls_auth else "",
-            password=(
-                client.secrets.create(
+            connection.security = sy.opcua.server.SignAndEncryptSecurity(
+                policy=sy.opcua.server.SECURITY_POLICY_BASIC256_SHA256,
+                client_certificate=client_certificate,
+                server_trust=sy.opcua.server.PinnedTrust(
+                    certificate=server_certificate
+                ),
+            )
+        if args.tls_auth:
+            connection.auth = sy.opcua.server.UsernameAuth(
+                username=TLS_AUTH_USERNAME,
+                password=client.secrets.create(
                     name=f"{DEVICE_NAME} password", value=TLS_AUTH_PASSWORD
-                ).key
-                if args.tls_auth
-                else None
-            ),
+                ).key,
+            )
+        created = client.opcua.servers.create(
+            sy.opcua.server.Server(
+                name=DEVICE_NAME, rack=rack.key, connection=connection
+            )
         )
-        created_device = client.devices.create(device)
 
         print("✓ Device connected successfully!")
-        print(f"  - Name: {created_device.name}")
-        print(f"  - Key: {created_device.key}")
-        print(f"  - Location: {created_device.location}")
+        print(f"  - Name: {created.name}")
+        print(f"  - Key: {created.key}")
+        print(f"  - Endpoint: {created.connection.endpoint}")
         print(f"  - Rack: {rack.name}")
         if args.tls_auth:
             print("  - Security: Basic256Sha256 SignAndEncrypt + Username/Password")

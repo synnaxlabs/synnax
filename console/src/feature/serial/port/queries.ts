@@ -51,7 +51,7 @@ const PICKED = { rack: true, name: true, path: true, line: true } as const;
  * form labels the path "Port", so its error names the port.
  */
 export const formSchema = serial.port.portZ.pick(PICKED).extend({
-  rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
+  rack: rack.keyZ.refine((v) => v !== 0, "Driver is required"),
   path: z.string().min(1, "Port is required"),
   key: serial.port.keyZ.or(z.literal("")),
   status: serial.port.statusZ.optional(),

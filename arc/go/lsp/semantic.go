@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/lsp"
 	"github.com/synnaxlabs/x/set"
 	"go.lsp.dev/protocol"
@@ -216,11 +217,12 @@ func appendTokenPerLine(
 	t antlr.Token,
 	tokenType uint32,
 ) []lsp.Token {
+	start := diagnostics.TokenStart(t)
 	return appendTextTokenPerLine(
 		tokens,
 		t.GetText(),
-		uint32(t.GetLine()-1),
-		uint32(t.GetColumn()),
+		start.Line,
+		start.Character,
 		tokenType,
 	)
 }
@@ -528,17 +530,15 @@ func fmtStrSegments(text string) (int, []literal.FmtStrSegment, bool) {
 
 // tokenPositions returns the position of each byte of the text of t, and of its end.
 func tokenPositions(t antlr.Token) []protocol.Position {
-	return textPositions(protocol.Position{
-		Line:      uint32(t.GetLine() - 1),
-		Character: uint32(t.GetColumn()),
-	}, t.GetText())
+	return textPositions(diagnostics.TokenStart(t), t.GetText())
 }
 
 // plainStringTokens colors the prefix of t as a function and the rest as a string.
 func plainStringTokens(t antlr.Token, prefixLen int) []lsp.Token {
 	text := t.GetText()
 	var out []lsp.Token
-	line, col := uint32(t.GetLine()-1), uint32(t.GetColumn())
+	start := diagnostics.TokenStart(t)
+	line, col := start.Line, start.Character
 	if prefixLen > 0 {
 		out = appendTextTokenPerLine(
 			out,

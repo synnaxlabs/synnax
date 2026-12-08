@@ -248,9 +248,9 @@ func (w Writer) CreateMany(
 // calculated-channel DataTypes it derives via a cross-channel fixpoint: the graph is
 // their source of truth, so re-deriving them here — as CreateMany would — is both
 // redundant and, for interdependent channels analyzed in one pass against pre-update
-// storage, incorrect. It returns validate.Error if the target channel is not
-// calculated, since a non-calculated channel's DataType is fixed by its persistent
-// storage. It attaches a set of the data type.
+// storage, incorrect. It returns an error that wraps validate.ErrValidation if the
+// target channel is not calculated, since a non-calculated channel's DataType is fixed
+// by its persistent storage. It attaches a set of the data type.
 func (w Writer) ChangeDataType(
 	ctx context.Context, key Key, dataType telem.DataType,
 ) error {

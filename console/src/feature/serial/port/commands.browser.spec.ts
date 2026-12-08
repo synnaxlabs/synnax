@@ -9,24 +9,15 @@
 
 import { serial } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
-import { Access } from "@synnaxlabs/pluto";
-import { assertDefined } from "@synnaxlabs/x/testutil";
-import { screen, waitFor } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { renderPalette } from "@/feature/command/testutil";
 import { Serial } from "@/feature/serial";
-import { findCommand } from "@/platform/command/testutil";
-import { renderHookWithConsole } from "@/testutil";
+import { expectOffered, expectWithheld } from "@/platform/command/testutil";
 
 const client = createTestClient();
 const roles = new RoleClients(client);
-
-const findGate = () => {
-  const gate = findCommand(Serial.Port.COMMANDS, "Connect serial device").useVisible;
-  assertDefined(gate);
-  return gate;
-};
 
 describe("Serial.Port commands", () => {
   it("should open the typed connect form", async () => {
@@ -40,23 +31,19 @@ describe("Serial.Port commands", () => {
   });
 
   it("should offer the connect command to an engineer", async () => {
-    const gate = findGate();
-    const { result } = await renderHookWithConsole(gate, {
-      client: await roles.get("Engineer"),
-    });
-    await waitFor(() => expect(result.current).toBe(true));
+    await expectOffered(
+      Serial.Port.COMMANDS,
+      "Connect serial device",
+      await roles.get("Engineer"),
+    );
   });
 
   it("should withhold the connect command from a viewer", async () => {
-    const gate = findGate();
-    const { result } = await renderHookWithConsole(
-      () => ({
-        visible: gate(),
-        loaded: Access.useRetrieveGranted(serial.port.TYPE_RESOURCE_ID),
-      }),
-      { client: await roles.get("Viewer") },
+    await expectWithheld(
+      Serial.Port.COMMANDS,
+      "Connect serial device",
+      await roles.get("Viewer"),
+      serial.port.TYPE_RESOURCE_ID,
     );
-    await waitFor(() => expect(result.current.loaded).toBe(true));
-    expect(result.current.visible).toBe(false);
   });
 });

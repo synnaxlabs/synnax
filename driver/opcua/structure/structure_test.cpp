@@ -74,8 +74,6 @@ protected:
         ASSERT_TRUE(this->server->wait_until_ready());
         connection::Config cfg;
         cfg.endpoint = server->endpoint();
-        cfg.security_mode = "None";
-        cfg.security_policy = "None";
         this->pool = std::make_unique<connection::Pool>(testutil::create_store());
         this->conn = ASSERT_NIL_P(this->pool->acquire(cfg, "[test] "));
     }

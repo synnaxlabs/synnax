@@ -521,7 +521,6 @@ describe("framer.Frame", () => {
         [13, [4, 5, 6], [500, 50001]],
         [14, [7, 8, 9], [600, 60000]],
       ]);
-      // Keep only items at even indices
       const result = f.mapFilter((k, arr, i) => [k, arr, i % 2 === 0]);
       expect(result.columns).toEqual([12, 14]);
       expect(result.series.length).toEqual(2);

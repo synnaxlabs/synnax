@@ -12,6 +12,7 @@ import pluginReact from "@eslint-react/eslint-plugin";
 import stylistic from "@stylistic/eslint-plugin";
 import type { ESLint, Linter, Rule } from "eslint";
 import { includeIgnoreFile } from "eslint/config";
+import baseline from "eslint-plugin-baseline-js";
 import jsdoc from "eslint-plugin-jsdoc";
 import reactHooks from "eslint-plugin-react-hooks";
 import simpleImportSort from "eslint-plugin-simple-import-sort";
@@ -19,6 +20,7 @@ import globals from "globals";
 import path from "path";
 import tseslint from "typescript-eslint";
 
+import { BASELINE_YEAR, NEWER_SUPPORTED_FEATURES } from "./browsers";
 import { isWorker } from "./compiler";
 import { aliasImports } from "./rules/aliasImports";
 import { barrelImports } from "./rules/barrelImports";
@@ -125,6 +127,33 @@ export const reactCompiled: Linter.Config = {
         selector:
           "CallExpression[callee.object.name='React'][callee.property.name=/^use(Memo|Callback)$/]",
         message: MEMO_MESSAGE,
+      },
+    ],
+  },
+};
+
+/** Checks that a published package uses only APIs that the minimum browsers have. */
+export const published: Linter.Config = {
+  ignores: ["**/*.spec.ts", "**/*.spec.tsx", "**/*.bench.ts"],
+  // The plugin's configs are functions, which ESLint.Plugin does not allow.
+  plugins: { "baseline-js": { meta: baseline.meta, rules: baseline.rules } },
+  rules: {
+    "baseline-js/use-baseline": [
+      "error",
+      {
+        available: BASELINE_YEAR,
+        ignoreFeatures: [
+          ...NEWER_SUPPORTED_FEATURES,
+          // Before Chrome 124, it aborts with an AbortError, not a TimeoutError.
+          // Freighter reads only signal.aborted.
+          "abortsignal-timeout",
+          // The packages name the dispose symbols in types only, and X reads them and
+          // Temporal only after it checks that they exist.
+          "explicit-resource-management",
+          "temporal",
+        ],
+        includeWebApis: { preset: "type-aware" },
+        includeJsBuiltins: { preset: "type-aware" },
       },
     ],
   },

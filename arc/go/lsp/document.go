@@ -276,9 +276,9 @@ func (d *document) calleeAt(pos protocol.Position) bool {
 		if t.GetTokenType() != parser.ArcLexerIDENTIFIER {
 			continue
 		}
-		col := uint32(t.GetColumn())
-		if uint32(t.GetLine()-1) == pos.Line && col <= pos.Character &&
-			pos.Character <= col+uint32(len(t.GetText())) {
+		start, end := diagnostics.TokenStart(t), diagnostics.TokenEnd(t)
+		if start.Line == pos.Line && start.Character <= pos.Character &&
+			pos.Character <= end.Character {
 			return text.CalleeAt(tokens, i)
 		}
 	}

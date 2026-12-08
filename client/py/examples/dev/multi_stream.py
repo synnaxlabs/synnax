@@ -30,13 +30,13 @@ data = client.channels.create(
 )
 
 count = 100
-with client.open_writer(sy.TimeStamp.now(), [idx.key, data.key]) as writer:
+with client.open_writer(sy.Timestamp.now(), [idx.key, data.key]) as writer:
     for i in range(count):
         time.sleep(0.1)
         print(np.round(i / count * count))
         writer.write(
             {
-                idx.key: sy.TimeStamp.now(),
+                idx.key: sy.Timestamp.now(),
                 data.key: np.sin(i),
             }
         )
@@ -59,14 +59,14 @@ data_3 = client.channels.create(
 )
 
 with client.open_writer(
-    sy.TimeStamp.now(),
+    sy.Timestamp.now(),
     [data.key, data_2.key, data_3.key, idx.key],
 ) as writer:
     for i in range(50000):
         time.sleep(0.1)
         writer.write(
             {
-                idx.key: sy.TimeStamp.now(),
+                idx.key: sy.Timestamp.now(),
                 data.key: np.sin(i),
                 data_2.key: np.sin(i * 2),
                 data_3.key: np.sin(i * 3),
