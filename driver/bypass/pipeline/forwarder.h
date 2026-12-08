@@ -233,6 +233,9 @@ class Forwarder {
     /// @brief the time until which the forwarder waits for more ops after it takes a
     /// batch, so a steady stream of writes need not wake it.
     std::chrono::steady_clock::time_point linger_until;
+    /// @brief the spill segments that the forwarder could not read while a Core writer
+    /// was open. It gives them to the drainer once that writer closes.
+    std::vector<std::uint64_t> unshared;
     /// @brief the spool segment of the current outage.
     std::unique_ptr<spool::Writer> segment;
     /// @brief the error that kept the last frame out of the spool.
@@ -741,6 +744,10 @@ class Forwarder {
                 run.err = err;
                 LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                              << " cannot spool frames: " << err;
+                // Later writes go to the queue, or to a new spill, which tries the
+                // spool again.
+                std::lock_guard spill_lock(this->mu);
+                if (this->spill.get() == &run) this->spill = nullptr;
             }
             frames.clear();
             if (refused > 0) this->count_unspooled(refused);
@@ -791,18 +798,26 @@ class Forwarder {
     }
 
     /// @brief handles a segment of a spill that the forwarder cannot read: sets it
-    /// aside when it fails its checks, or gives it to the drainer.
+    /// aside when it fails its checks, or gives it to the drainer once the open Core
+    /// writer closes, so the drainer never writes over that writer.
     void unreadable(const std::uint64_t key, const x::errors::Error &err) {
         LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                      << " cannot read its spill segment " << key << ": " << err;
         if (!spool::is_bad(err)) {
-            this->spool->share(key);
+            this->unshared.push_back(key);
             return;
         }
         if (const auto aside_err = this->spool->set_aside(key, err))
             LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                          << " failed to set aside spill segment " << key << ": "
                          << aside_err;
+    }
+
+    /// @brief gives the drainer the spill segments that the forwarder could not read.
+    void share_unread() {
+        for (const auto key: this->unshared)
+            this->spool->share(key);
+        this->unshared.clear();
     }
 
     /// @brief sends the frames of run to writer in order, and removes each segment
@@ -982,6 +997,7 @@ class Forwarder {
     void run() {
         x::thread::set_name("fwd:" + this->config.subject.name);
         x::defer::defer settle([this] {
+            if (this->spool != nullptr) this->share_unread();
             this->end_segment();
             this->settle();
             this->report_closed();
@@ -1045,6 +1061,7 @@ class Forwarder {
                 this->set_reachable(false);
             }
             const auto close_err = writer->close();
+            if (this->spool != nullptr) this->share_unread();
             {
                 std::lock_guard lock(this->mu);
                 this->current = nullptr;
@@ -1083,9 +1100,13 @@ public:
         warn(cfg.warn),
         lag_description(
             "More than " + format_size(this->budget->size() / 2) +
-            " of frames from this Driver wait for the Core. Tasks wait when they "
-            "fill the " +
-            format_size(this->budget->size()) + " queue that all tasks share."
+            " of frames from this Driver wait for the Core. " +
+            (cfg.spool != nullptr
+                 ? "Frames past the " + format_size(this->budget->size()) +
+                       " queue that all tasks share go to the disk first."
+                 : "Tasks wait when they fill the " +
+                       format_size(this->budget->size()) +
+                       " queue that all tasks share.")
         ),
         on_open(cfg.on_open),
         on_close(cfg.on_close),
@@ -1160,7 +1181,9 @@ public:
     std::pair<std::shared_ptr<Spill>, x::errors::Error>
     queue_frame(x::telem::Frame &fr, const size_t bytes) {
         const auto fits = [&] {
-            if (bytes > this->budget->size() &&
+            // With a spool, a frame that finds the queue of this forwarder empty goes
+            // through, so other forwarders that fill the budget start no spill here.
+            if ((bytes > this->budget->size() || this->spool != nullptr) &&
                 this->queue_bytes.load(std::memory_order_relaxed) == 0)
                 return this->budget->reserve(bytes, true);
             if (this->reachable) return this->budget->reserve_live(bytes);

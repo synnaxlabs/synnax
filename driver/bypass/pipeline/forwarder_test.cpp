@@ -1861,4 +1861,33 @@ TEST_F(ForwarderSpoolTest, WaitsForTheDiskWhenTheSpillIsFull) {
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
+
+/// @brief it should count the frames of a spill that the spool refuses as unspooled,
+/// and deliver the frames that the queue took.
+TEST_F(ForwarderSpoolTest, CountsASpillThatTheSpoolRefuses) {
+    const auto server = std::make_shared<GatedFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .forward_interval = x::telem::TimeSpan(0),
+         .spool = this->spool,
+         .segment_header = [] {
+             return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
+         }}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    constexpr size_t frames = 20;
+    for (size_t i = 1; i < frames; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    server->allow(frames);
+    ASSERT_NIL(forwarder.close());
+    const auto unspooled = forwarder.dropped().unspooled;
+    ASSERT_GT(unspooled, 0);
+    ASSERT_EQ(server->written.load() + unspooled, frames);
+    const auto written = server->written_values();
+    ASSERT_TRUE(std::ranges::is_sorted(written));
+}
 }
