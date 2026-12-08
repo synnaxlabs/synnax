@@ -124,10 +124,9 @@ class TimeRange(BaseModel):
         return TimeSpan(int(end) - int(start)) >= TimeSpan(delta)
 
     def swap(self) -> TimeRange:
-        """:returns: A new TimeRange with the start and end values swapped. Note that
-        this may make the TimeRange invalid.
+        """:returns: A new TimeRange with the start and end values swapped, which may be
+        invalid.
         """
-        self.copy()
         return TimeRange(start=self.end, end=self.start)
 
     @override

@@ -54,8 +54,8 @@ time_data = int(start) + np.arange(SAMPLE_COUNT, dtype=np.int64) * int(RATE.peri
 end = sy.Timestamp(int(time_data[-1]) + int(RATE.period))
 data = np.sin(sy.elapsed_seconds(time_data))
 
-# Write the data to the Synnax cluster through the channels. Note that we need to write
-# to the index channel first, otherwise our write will fail.
+# Write the data to the Synnax cluster through the channels. Write to the index channel
+# first, or the write fails.
 time_channel.write(start, time_data)
 data_channel.write(start, data)
 
