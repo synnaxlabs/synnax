@@ -157,7 +157,7 @@ describe("device/tree", () => {
     const rack = await client.racks.retrieve({ key: dev.rack });
     const task = await rack.createTask({
       name: uniqueName("read"),
-      type: "tcp_read",
+      type: "can_read",
       config: { device: dev.key, entries: [] },
     });
     let statuses: Status.NotificationSpec[] = [];
