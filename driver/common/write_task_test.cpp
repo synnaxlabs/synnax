@@ -109,6 +109,7 @@ class Gate {
     bool released = false;
 
 public:
+    /// @brief the future that the factory waits on before each open.
     std::shared_future<void> future = this->promise.get_future().share();
 
     /// @brief lets the opens through. Later calls do nothing.

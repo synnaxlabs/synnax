@@ -35,9 +35,11 @@ class BlockingWrites {
     std::shared_future<void> released = this->release.get_future().share();
 
 public:
+    /// @brief the context whose status writes block.
     std::shared_ptr<task::MockContext> ctx = std::make_shared<task::MockContext>(
         nullptr
     );
+    /// @brief makes later status writes block until unblock clears it.
     std::atomic<bool> blocking = false;
     /// @brief true once a status write blocks.
     std::atomic<bool> writing = false;
