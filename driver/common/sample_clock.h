@@ -11,7 +11,7 @@
 
 #include <utility>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/channel/channel.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/loop/loop.h"
 #include "x/cpp/telem/mono_clock.h"

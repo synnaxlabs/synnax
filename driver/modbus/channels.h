@@ -13,8 +13,8 @@
 #include <optional>
 #include <vector>
 
+#include "client/cpp/channel/channel.h"
 #include "client/cpp/modbus/types.gen.h"
-#include "client/cpp/synnax.h"
 
 #include "driver/modbus/device/device.h"
 #include "driver/modbus/util/util.h"

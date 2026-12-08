@@ -15,7 +15,9 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/channel/channel.h"
+#include "client/cpp/device/device.h"
+#include "client/cpp/task/task.h"
 #include "x/cpp/lib/lazy.h"
 
 #include "driver/common/scan_task.h"

@@ -35,7 +35,10 @@ cc_library(
     deps = [
         ":names",
         "//client/cpp:synnax",
+        "//client/cpp/device",
         "//client/cpp/labjack",
+        "//client/cpp/status",
+        "//client/cpp/task",
         "//driver/common",
         "//driver/labjack/device",
         "//driver/labjack/ljm",

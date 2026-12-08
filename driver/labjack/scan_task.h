@@ -13,8 +13,11 @@
 #include <string>
 #include <vector>
 
+#include "client/cpp/device/device.h"
 #include "client/cpp/labjack/json.gen.h"
-#include "client/cpp/synnax.h"
+#include "client/cpp/labjack/types.gen.h"
+#include "client/cpp/status/status.h"
+#include "client/cpp/task/task.h"
 #include "x/cpp/lib/lazy.h"
 
 #include "device/device.h"

@@ -31,6 +31,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":names",
+        "//client/cpp/channel",
         "//client/cpp/modbus",
         "//driver/common",
         "//driver/errors",
