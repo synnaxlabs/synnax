@@ -256,6 +256,7 @@ def send_and_verify_commands(
     timeout_per_round: sy.TimeSpan = 10 * sy.TimeSpan.SECOND,
     command_values: list[list[float]] | None = None,
     state_keys: list[int] | None = None,
+    state_values: list[list[float]] | None = None,
 ) -> None:
     """Open a streamer/writer pair, send two rounds of commands, and verify.
 
@@ -272,12 +273,16 @@ def send_and_verify_commands(
     :param state_keys: The state channels of the commands, in the same order. If set,
         each round also waits until every state reports its command. Each round must
         change every value, because a Driver sends its last state again and again.
+    :param state_values: The states that each round of ``command_values`` sets, when
+        they differ from the commands. If None, each state reports its command.
     """
     if command_values is None:
         command_values = [
             [42.0 + i for i in range(len(cmd_keys))],
             [100.0 + i for i in range(len(cmd_keys))],
         ]
+    if state_values is None:
+        state_values = command_values
 
     channels = client.channels.retrieve(cmd_keys)
     index_keys = list({ch.index for ch in channels if ch.index != 0})
@@ -303,7 +308,9 @@ def send_and_verify_commands(
                     enable_auto_commit=True,
                 )
                 try:
-                    for values in command_values:
+                    for values, states in zip(
+                        command_values, state_values, strict=True
+                    ):
                         expected = {
                             key: float(v)
                             for key, v in zip(cmd_keys, values, strict=True)
@@ -325,7 +332,7 @@ def send_and_verify_commands(
                             _assert_states(
                                 client,
                                 states=state_keys,
-                                expected=values,
+                                expected=states,
                                 since=sent,
                                 timeout=timeout_per_round,
                                 task_name=task_name,
@@ -1104,10 +1111,12 @@ class WriteTaskCase[TaskT: Task](TaskCase[TaskT]):
     Adds command sending and task reconfiguration testing.
 
     Subclasses can override ``command_values`` to provide two rounds of
-    values appropriate for the channel type (e.g. [0, 1] for digital).
+    values appropriate for the channel type (e.g. [0, 1] for digital), and
+    ``state_values`` when the states differ from the commands.
     """
 
     command_values: list[list[float]] | None = None
+    state_values: list[list[float]] | None = None
 
     def run(self) -> None:
         """Execute the standard write task lifecycle test."""
@@ -1140,6 +1149,7 @@ class WriteTaskCase[TaskT: Task](TaskCase[TaskT]):
                 task_key=self.tsk.key,
                 command_values=self.command_values,
                 state_keys=self._state_keys(self.tsk),
+                state_values=self.state_values,
             )
             self.assert_written()
 
@@ -1169,5 +1179,6 @@ class WriteTaskCase[TaskT: Task](TaskCase[TaskT]):
                 task_key=self.tsk.key,
                 command_values=self.command_values,
                 state_keys=self._state_keys(self.tsk),
+                state_values=self.state_values,
             )
             self.assert_written()
