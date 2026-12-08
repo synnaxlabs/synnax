@@ -2107,7 +2107,13 @@ TEST_F(ForwarderSpoolTest, SharesTheRestOfAReplayAtTheDrainDeadline) {
     for (int i = 1; i < frames; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
     server->allow(8);
-    ASSERT_EVENTUALLY_EQ(server->started.load(), 9);
+    // The replay reads the spill once its thread syncs, up to the sync interval later.
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        server->started.load(),
+        9,
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(1)
+    );
     std::thread closer([&forwarder] { ASSERT_NIL(forwarder.close()); });
     ASSERT_EVENTUALLY_TRUE(server->cancelled());
     server->allow(1);
