@@ -1308,7 +1308,7 @@ describe("Multiplexed", () => {
       const sub = streamer.demand([1, 2], () => {});
       await vi.advanceTimersByTimeAsync(200);
       hooks[0].onMissed(
-        new Map([[1, new TimeRange(TimeStamp.seconds(5), TimeStamp.seconds(6))]]),
+        new Map([[1, new TimeRange(Timestamp.seconds(5), Timestamp.seconds(6))]]),
       );
       await vi.advanceTimersByTimeAsync(10);
       expect(woken).toEqual([joins.waiting(1)]);

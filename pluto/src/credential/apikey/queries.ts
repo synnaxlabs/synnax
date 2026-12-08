@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { auth, CrudeTimeStamp, resource } from "@synnaxlabs/client";
+import type { auth, CrudeTimestamp, resource } from "@synnaxlabs/client";
 import { verbs } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
@@ -28,8 +28,8 @@ export const { useResult, useInvalidate, useRefresh } = Flux.createRetrieve<
 export interface CreateParams {
   subject: resource.ID;
   name: string;
-  /** When the key stops logging in. Defaults to TimeStamp.MAX, which never expires. */
-  expires?: CrudeTimeStamp;
+  /** When the key stops logging in. Defaults to Timestamp.MAX, which never expires. */
+  expires?: CrudeTimestamp;
 }
 
 export interface CreateResult {

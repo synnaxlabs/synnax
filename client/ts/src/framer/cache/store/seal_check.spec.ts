@@ -7,17 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, Series, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { DataType, Series, TimeRange, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { block as cacheBlock } from "@/framer/cache/block";
 import { store as cacheStore } from "@/framer/cache/store";
 
-const seconds = (s: number): TimeStamp => TimeStamp.seconds(s);
+const seconds = (s: number): Timestamp => Timestamp.seconds(s);
 
 describe("Check: the seal of a streamed block", () => {
   it("should not seal a data block whose clock's stamps cover part of its tile", () => {
-    const now = (): TimeStamp => seconds(1000);
+    const now = (): Timestamp => seconds(1000);
     const index = 1;
     const data = 2;
     const store = new cacheStore.Store({ now });
