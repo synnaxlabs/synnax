@@ -13,7 +13,6 @@ import pytest
 from pydantic import ValidationError
 
 import synnax as sy
-from tests.bus import create_server
 from tests.task_targets import TaskTargets
 from x.testutil import untyped
 
@@ -102,11 +101,26 @@ class TestTCPTask:
     ) -> None:
         """Should configure a task on a server and put it on the rack of the
         server."""
-        server = create_server(client, task_targets.rack)
+        server = task_targets.tcp_server()
         task = client.tasks.configure(task_type(name="Pump", device=server))
         stored = client.tasks.retrieve(key=task.key)
         assert stored.rack == task_targets.rack
         assert task_type(stored).config.device == server
+
+    @pytest.mark.parametrize("task_type", [sy.tcp.ReadTask, sy.tcp.WriteTask])
+    def test_attach_keeps_server(
+        self,
+        task_type: type[sy.tcp.ReadTask | sy.tcp.WriteTask],
+        client: sy.Synnax,
+        task_targets: TaskTargets,
+    ) -> None:
+        """Should keep the server of a task when task_targets attaches its config."""
+        server = task_targets.tcp_server()
+        task = task_type(name="Pump", device=server)
+        task_targets.attach(task.config)
+        assert task.config.device == server
+        client.tasks.configure(task)
+        assert task_type(client.tasks.retrieve(key=task.key)).config.device == server
 
     @pytest.mark.parametrize("task_type", [sy.tcp.ReadTask, sy.tcp.WriteTask])
     def test_reject_missing_server(

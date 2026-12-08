@@ -15,7 +15,7 @@ import pytest
 from pydantic import ValidationError
 
 import synnax as sy
-from tests.bus import create_server, create_write_target
+from tests.bus import create_write_target
 from tests.task_targets import TaskTargets
 from x import payload
 from x.payload import Float, Integer, Unsigned
@@ -558,7 +558,7 @@ class TestICD:
         target = create_write_target(client)
         task = sy.tcp.WriteTask(
             name="Write",
-            device=create_server(client, task_targets.rack),
+            device=task_targets.tcp_server(),
             targets=[target],
         )
         task_targets.attach(task.config)
