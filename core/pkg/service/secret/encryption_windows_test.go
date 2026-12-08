@@ -28,6 +28,7 @@ import (
 
 const (
 	everyoneSID = "S-1-1-0"
+	usersSID    = "S-1-5-32-545"
 	systemSID   = "S-1-5-18"
 	adminsSID   = "S-1-5-32-544"
 )
@@ -123,6 +124,21 @@ var _ = Describe("LoadEncryptionKey", func() {
 		Expect(secret.LoadEncryptionKey(alamos.Instrumentation{}, path)).To(Equal(k))
 		_, _, allowed := readDACL(path)
 		Expect(allowed).To(ConsistOf(user, everyoneSID))
+	})
+
+	It("Should remove inherited access and keep the key file's own entries", func() {
+		setDACL(filepath.Dir(path), "D:(A;OICI;FA;;;WD)", 0)
+		k := writeKey()
+		setDACL(path, "D:(A;;FR;;;BU)", 0)
+		_, _, allowed := readDACL(path)
+		Expect(allowed).To(ContainElements(usersSID, everyoneSID))
+		Expect(secret.LoadEncryptionKey(alamos.Instrumentation{}, path)).To(Equal(k))
+		protected, owner, allowed := readDACL(path)
+		Expect(protected).To(BeTrue())
+		Expect(allowed).To(ContainElements(usersSID, user, owner))
+		Expect(allowed).To(
+			HaveEach(BeElementOf(usersSID, user, owner, systemSID, adminsSID)),
+		)
 	})
 
 	It("Should not change an existing key file that is already restricted", func() {
