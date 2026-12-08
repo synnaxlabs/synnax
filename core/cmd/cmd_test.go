@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -33,6 +34,19 @@ var _ = Describe("Cmd", func() {
 		root.SetOut(&buf)
 		Expect(root.Execute()).To(Succeed())
 		Expect(buf.String()).To(Equal("Synnax " + version.Full() + "\n"))
+	})
+
+	It("Should run the command named by the process arguments", func() {
+		args, stdout := os.Args, os.Stdout
+		out := MustSucceed(os.Create(filepath.Join(GinkgoT().TempDir(), "out")))
+		DeferCleanup(func() {
+			os.Args, os.Stdout = args, stdout
+			Expect(out.Close()).To(Succeed())
+		})
+		os.Args, os.Stdout = []string{"synnax", "--version"}, out
+		cmd.RunMain(start.Options{})
+		Expect(os.ReadFile(out.Name())).
+			To(BeEquivalentTo("Synnax " + version.Full() + "\n"))
 	})
 
 	It("Should report a flag that does not parse as a validation error", func() {
