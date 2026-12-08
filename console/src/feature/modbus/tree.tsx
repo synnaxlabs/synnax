@@ -10,9 +10,8 @@
 import { modbus } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import { Device as ModbusDevice } from "@/feature/modbus/device";
-import { useConnectModal } from "@/feature/modbus/server/Connect";
-import { useDelete, useRename, useRetrieve } from "@/feature/modbus/server/queries";
+import { Server } from "@/feature/modbus/server";
+import { Task } from "@/feature/modbus/task";
 import { Device } from "@/platform/device";
 import type { Tree } from "@/platform/tree";
 
@@ -21,17 +20,29 @@ const TreeItem = Device.createStatusTreeItem({
   icon: <Icon.Logo.Modbus />,
   resourceID: modbus.server.resourceID,
   retrieve: async (client, key) => await client.modbus.servers.retrieve({ key }),
-  useRetrieve,
-  useDelete,
-  useRename,
-  useConnectModal,
+  useRetrieve: Server.useRetrieve,
+  useDelete: Server.useDelete,
+  useRename: Server.useRename,
+  useConnectModal: Server.useConnectModal,
+  taskItems: [
+    Device.createTaskContextMenuItem({
+      itemKey: "modbus.readTask",
+      label: "Create read task",
+      useCreate: Task.useCreateRead,
+    }),
+    Device.createTaskContextMenuItem({
+      itemKey: "modbus.writeTask",
+      label: "Create write task",
+      useCreate: Task.useCreateWrite,
+    }),
+  ],
   linkable: true,
   location: {
     value: ({ connection }) =>
       connection.transport === "rtu"
         ? connection.serialPort
         : Device.formatAddress(connection.address.host, connection.address.port),
-    format: ModbusDevice.NETWORK.location,
+    format: Server.NETWORK.location,
   },
 });
 
