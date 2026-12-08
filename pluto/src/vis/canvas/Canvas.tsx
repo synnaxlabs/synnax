@@ -21,9 +21,11 @@ import {
   createContext,
   type DetailedHTMLProps,
   type ReactElement,
+  type Ref,
   type RefCallback,
   use,
   useEffect,
+  useImperativeHandle,
   useRef,
 } from "react";
 import type { z } from "zod";
@@ -110,10 +112,26 @@ const withRegion = (p: State, region: box.Box): State => ({
 
 const DEFAULT_RESIZE_DEBOUNCE = TimeSpan.milliseconds(100);
 
+/** Ref handle exposed by Canvas for imperative access. */
+export interface CanvasRef {
+  /**
+   * Turns render stats on or off, and returns what they recorded. Stats stay off until
+   * a call turns them on. Returns null before the canvas can draw.
+   */
+  renderStats: (options: RenderStatsOptions) => Promise<render.StatsReport | null>;
+}
+
+export interface RenderStatsOptions {
+  enabled?: boolean;
+  /** Clears the stats after the read. */
+  reset?: boolean;
+}
+
 export interface CanvasProps extends Omit<HTMLDivProps, "ref"> {
   resizeDebounce?: CrudeTimeSpan;
   /** Read once, when the canvas mounts. Defaults to "canvas". */
   handoff?: Handoff;
+  ref?: Ref<CanvasRef>;
 }
 
 export const Canvas = ({
@@ -121,13 +139,18 @@ export const Canvas = ({
   resizeDebounce: debounce = DEFAULT_RESIZE_DEBOUNCE,
   handoff = "canvas",
   className,
+  ref,
   ...rest
 }: CanvasProps): ReactElement => {
-  const [{ path }, { bootstrapped, gpuMissing, dpr }, setState] = Aether.use({
+  const [{ path }, { bootstrapped, gpuMissing, dpr }, setState, methods] = Aether.use({
     type: canvas.Canvas.TYPE,
     schema: canvas.canvasStateZ,
     initialState: ZERO_PROPS,
+    methods: canvas.canvasMethodsZ,
   });
+  useImperativeHandle(ref, () => ({ renderStats: methods.renderStats }), [
+    methods.renderStats,
+  ]);
 
   const canvases = useRef<Canvases>({ ...ZERO_CANVASES });
 
