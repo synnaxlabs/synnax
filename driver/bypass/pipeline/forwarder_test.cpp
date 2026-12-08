@@ -37,6 +37,20 @@ x::telem::Frame frame(const float value) {
     return fr;
 }
 
+/// @returns the start of the time range of stamped(value).
+x::telem::TimeStamp stamp(const float value) {
+    return x::telem::TimeStamp(static_cast<std::int64_t>(value) + 1);
+}
+
+/// @returns frame(value) with a time range that starts at stamp(value).
+x::telem::Frame stamped(const float value) {
+    auto series = x::telem::Series(value);
+    series.time_range = {stamp(value), stamp(value) + x::telem::TimeSpan(1)};
+    x::telem::Frame fr;
+    fr.emplace(1, std::move(series));
+    return fr;
+}
+
 /// @brief opens Core writers that take a frame only once the test allows it.
 class GatedFactory final : public ::driver::pipeline::WriterFactory {
     std::mutex mu;
@@ -115,8 +129,15 @@ public:
         return this->values;
     }
 
+    /// @returns the start of the config of each writer that opened, in order.
+    std::vector<x::telem::TimeStamp> starts() {
+        std::lock_guard lock(this->mu);
+        return this->opened_starts;
+    }
+
 private:
     std::vector<float> values;
+    std::vector<x::telem::TimeStamp> opened_starts;
 
 public:
     void allow(const size_t frames) {
@@ -150,11 +171,12 @@ public:
 
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
     open_writer(
-        const synnax::framer::WriterConfig &,
+        const synnax::framer::WriterConfig &config,
         const std::shared_ptr<freighter::Canceler> &
     ) override {
         std::lock_guard lock(this->mu);
         if (this->unreachable) return {nullptr, freighter::UNREACHABLE};
+        this->opened_starts.push_back(config.start);
         return {std::make_unique<Writer>(*this), x::errors::NIL};
     }
 };
@@ -2270,6 +2292,52 @@ TEST_F(ForwarderSpoolTest, StopsAReplayAtAnUnreadSegment) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 #endif
+
+/// @brief it should give a spill segment that it cannot read to the drainer after
+/// read_attempts tries, and open the next writer at the first frame after it.
+TEST_F(ForwarderSpoolTest, GivesAnUnreadSegmentToTheDrainer) {
+    this->spool = nullptr;
+    this->spool = ASSERT_NIL_P(
+        spool::Spool::open({.dir = this->dir, .segment_bytes = 1})
+    );
+    const auto server = std::make_shared<GatedFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .forward_interval = x::telem::TimeSpan(0),
+         .breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
+         .segment_header = segment_header(),
+         .read_attempts = 3}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.write(stamped(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    constexpr int frames = 12;
+    for (int i = 1; i < frames; i++)
+        ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
+    // The first spill segment holds frame 4.
+    const auto first = this->dir / "0.seg";
+    ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "1.seg"));
+    std::filesystem::permissions(first, std::filesystem::perms::none);
+    server->allow(1000);
+    ASSERT_EVENTUALLY_EQ(server->written.load(), frames - 1);
+    ASSERT_NIL(forwarder.close());
+    std::filesystem::permissions(first, std::filesystem::perms::owner_all);
+    std::vector<float> expected;
+    for (int i = 0; i < frames; i++)
+        if (i != 4) expected.push_back(static_cast<float>(i));
+    ASSERT_EQ(server->written_values(), expected);
+    ASSERT_EQ(this->spool->segments(), std::vector<std::uint64_t>{0});
+    ASSERT_EQ(this->spooled(), std::vector<float>{4});
+    const auto starts = server->starts();
+    ASSERT_EQ(starts.size(), 4);
+    for (size_t i = 0; i < 3; i++)
+        ASSERT_EQ(starts[i], x::telem::TimeStamp(0));
+    ASSERT_EQ(starts[3], stamp(5));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
 
 /// @brief it should commit a replay on the Core once forward_size bytes and
 /// commit_interval pass, so the rest of the replay starts after the confirmed frames.
