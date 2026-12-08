@@ -57,8 +57,8 @@ type durable struct {
 	sealed  bool
 	length  uint32
 	tailCRC uint32
-	// pointers share their array with vis.Pointers when the segment is sealed and its
-	// visible data is all durable.
+	// pointers can share an array with vis.Pointers. Until both views are sealed, at
+	// most one of the two has room in it.
 	pointers Pointers
 	span     span
 }
@@ -269,7 +269,8 @@ func (c *keyEntry) checkViews() {
 		}
 		vis = append(vis, s.vis)
 		dur = append(dur, Segment{ID: s.vis.ID, Pointers: s.dur.pointers})
-		if !s.vis.Sealed && shareRoom(s.vis.Pointers.head, s.dur.pointers.head) {
+		if (!s.vis.Sealed || !s.dur.sealed) &&
+			shareRoom(s.vis.Pointers.head, s.dur.pointers.head) {
 			panic(errors.Newf("state: views of segment %d can add to one array",
 				s.vis.ID))
 		}
@@ -347,7 +348,7 @@ func (c *keyEntry) checkHolders() {
 func sameSegment(a, b Segment) bool {
 	return a.ID == b.ID && a.Clock == b.Clock && a.Version == b.Version &&
 		a.DataType == b.DataType && a.Sealed == b.Sealed && a.Length == b.Length &&
-		a.TailCRC == b.TailCRC && slices.Equal(a.Pointers.Slice(), b.Pointers.Slice())
+		a.TailCRC == b.TailCRC && slices.Equal(a.Pointers.slice(), b.Pointers.slice())
 }
 
 // publish stores a new visible Channel of c for readers, which holds no segment when c
