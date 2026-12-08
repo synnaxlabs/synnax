@@ -228,10 +228,9 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 
 		It("Should reject a negative lifetime", func() {
 			viper.Set(start.FlagInsecure, true)
-			viper.Set(start.FlagKeyMaxLifetime, -time.Hour)
-			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
-			Expect(cfg.Validate()).
-				To(MatchError(ContainSubstring("api_key_max_lifetime")))
+			viper.Set(start.FlagKeyMaxLifetime, "-1h")
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{})).Error().
+				To(MatchError(ContainSubstring("--api-key-max-lifetime")))
 		})
 	})
 
