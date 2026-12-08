@@ -768,4 +768,138 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 			Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("missing"))
 		})
 	})
+
+	// declared returns the expression of the variable that is the last declaration.
+	declared := func(ast parser.IProgramContext) parser.IExpressionContext {
+		items := ast.AllTopLevelItem()
+		return items[len(items)-1].VariableDeclaration().LocalVariable().Expression()
+	}
+
+	Describe("CopiedBody", func() {
+		DescribeTable("Should return the stage or sequence that the expression names",
+			func(bCtx SpecContext, source, name string, called bool) {
+				ctx, ast := analyze(bCtx, source)
+				body, n, call := flow.CopiedBody(ctx, declared(ast))
+				Expect(body).To(HaveField("Name", name))
+				Expect(n.String()).To(Equal(name))
+				Expect(call != nil).To(Equal(called))
+			},
+			Entry("a name", "a := hold", "hold", false),
+			Entry("a call", "a := main(1.0)", "main", true),
+		)
+
+		DescribeTable("Should return no body",
+			func(bCtx SpecContext, source string) {
+				ctx, ast := analyze(bCtx, source)
+				body, _, call := flow.CopiedBody(ctx, declared(ast))
+				Expect(body).To(BeNil())
+				Expect(call).To(BeNil())
+			},
+			Entry("a literal", "a := 1.0"),
+			Entry("a channel", "a := start"),
+			Entry("a name that is not declared", "a := missing"),
+			Entry("a variable that names a copy of a body", "b := hold\na := b"),
+		)
+	})
+
+	Describe("AnalyzeBodyCopy", func() {
+		DescribeTable("Should return the stage or sequence with no diagnostic",
+			func(bCtx SpecContext, source, name string) {
+				ctx, ast := analyze(bCtx, source)
+				Expect(flow.AnalyzeBodyCopy(ctx.Child(declared(ast)))).
+					To(HaveField("Name", name))
+				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			},
+			Entry("a name", "a := hold", "hold"),
+			Entry("a call", "a := main(1.0)", "main"),
+		)
+
+		It("Should return nil for an expression that names no stage or sequence", func(
+			bCtx SpecContext,
+		) {
+			ctx, ast := analyze(bCtx, "a := 1.0")
+			Expect(flow.AnalyzeBodyCopy(ctx.Child(declared(ast)))).To(BeNil())
+			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		})
+
+		DescribeTable("Should report a wrong use of the parameters",
+			func(bCtx SpecContext, source, name, message string) {
+				ctx, ast := analyze(bCtx, source)
+				*ctx.Diagnostics = nil
+				Expect(flow.AnalyzeBodyCopy(ctx.Child(declared(ast)))).
+					To(HaveField("Name", name))
+				Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+				Expect((*ctx.Diagnostics)[0].Message).To(Equal(message))
+			},
+			Entry("a name with parameters and no call",
+				"a := main", "main", "invalid transition target: main has parameters"),
+			Entry(
+				"a call of a stage with no parameters",
+				"a := hold()",
+				"hold",
+				"invalid transition target: hold has no parameters",
+			),
+			Entry("a call with no argument for a parameter",
+				"a := main()", "main",
+				"missing required argument: parameter 'limit' of sequence 'main'"),
+			Entry("an argument of the wrong type",
+				"a := main(true)", "main",
+				"type mismatch: expected f64, got bool in argument 'limit' of 'main'"),
+		)
+	})
+
+	Describe("InlinedBody", func() {
+		// inlined returns what InlinedBody finds for target after inline in a stage.
+		inlined := func(
+			bCtx SpecContext,
+			target string,
+		) (body, variable *symbol.Symbol, start string) {
+			GinkgoHelper()
+			ctx, ast := analyze(
+				bCtx,
+				"tank := main(1.0)\nstage holder {\ninline "+target+"\n}",
+			)
+			inline := ast.TopLevelItem(3).StageDeclaration().Body().BodyItem(0).
+				InlineBody()
+			holder := ctx.WithScope(MustSucceed(ctx.Scope.Resolve(bCtx, "holder")))
+			if fn := inline.Function(); fn != nil {
+				return flow.InlinedBody(holder, fn)
+			}
+			return flow.InlinedBody(holder, inline.Identifier())
+		}
+
+		DescribeTable("Should return the body, the variable, and the start member",
+			func(bCtx SpecContext, target, start string) {
+				body, variable, at := inlined(bCtx, target)
+				Expect(body).To(HaveField("Name", "main"))
+				Expect(variable).To(HaveField("Name", "tank"))
+				Expect(at).To(Equal(start))
+			},
+			Entry("a variable", "tank", ""),
+			Entry("a member of the body of a variable", "tank.press", "press"),
+		)
+
+		DescribeTable("Should return a stage or sequence with no variable",
+			func(bCtx SpecContext, target, name string) {
+				body, variable, at := inlined(bCtx, target)
+				Expect(body).To(HaveField("Name", name))
+				Expect(variable).To(BeNil())
+				Expect(at).To(BeEmpty())
+			},
+			Entry("a name", "hold", "hold"),
+			Entry("a call", "main(1.0)", "main"),
+		)
+
+		DescribeTable("Should return no body",
+			func(bCtx SpecContext, target string) {
+				body, variable, at := inlined(bCtx, target)
+				Expect(body).To(BeNil())
+				Expect(variable).To(BeNil())
+				Expect(at).To(BeEmpty())
+			},
+			Entry("a missing member of the body of a variable", "tank.nope"),
+			Entry("a channel", "start"),
+			Entry("a name that is not declared", "missing"),
+		)
+	})
 })

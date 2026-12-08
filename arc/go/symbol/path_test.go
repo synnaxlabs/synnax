@@ -248,6 +248,114 @@ var _ = Describe("Paths", func() {
 			Entry("a stage with no name", "stage_0"),
 			Entry("a missing member of a member", "open.nope"),
 		)
+
+		Describe("BodyMembers", func() {
+			It("Should return only the named stages and sequences of a body", func(
+				ctx SpecContext,
+			) {
+				fill := MustSucceed(root.Resolve(ctx, "a")).Target
+				Expect(fill.BodyMembers()).To(HaveExactElements(
+					HaveField("Name", "open"),
+					HaveField("Name", "shared"),
+				))
+				Expect(fill.FindChild("open").BodyMembers()).
+					To(HaveExactElements(HaveField("Name", "inner")))
+			})
+
+			It("Should return no member for a body that holds none", func(
+				ctx SpecContext,
+			) {
+				fill := MustSucceed(root.Resolve(ctx, "a")).Target
+				Expect(fill.FindChild("shared").BodyMembers()).To(BeEmpty())
+			})
+		})
+
+		Describe("CopyVariable", func() {
+			BeforeEach(func(ctx SpecContext) {
+				alias.Target.AddChild(&symbol.Symbol{
+					Name:   "tank",
+					Kind:   symbol.KindVariable,
+					Type:   types.Sequence(),
+					Target: MustSucceed(root.Resolve(ctx, "a")).Target,
+				})
+			})
+
+			DescribeTable("Should return the variable and the rest of the name",
+				func(ctx SpecContext, n parser.Name, name, rest string) {
+					variable, tail := MustSucceed2(root.CopyVariable(ctx, n))
+					Expect(variable).To(HaveField("Name", name))
+					Expect(tail).To(Equal(rest))
+				},
+				Entry("a variable", parser.Name{Head: "a"}, "a", ""),
+				Entry("a member of a member of its body",
+					parser.Name{Head: "a", Tail: "open.inner"}, "a", "open.inner"),
+				Entry("a variable of a module",
+					parser.Name{Head: "valves", Tail: "tank"}, "tank", ""),
+				Entry("a member of the body of a variable of a module",
+					parser.Name{Head: "valves", Tail: "tank.open"}, "tank", "open"),
+			)
+
+			DescribeTable("Should return no variable",
+				func(ctx SpecContext, n parser.Name) {
+					variable, tail := MustSucceed2(root.CopyVariable(ctx, n))
+					Expect(variable).To(BeNil())
+					Expect(tail).To(BeEmpty())
+				},
+				Entry("a name that is not declared", parser.Name{Head: "nope"}),
+				Entry("a channel path", parser.Name{Head: "stand", Tail: "pt_01"}),
+				Entry("a module with no member", parser.Name{Head: "valves"}),
+				Entry("a member of a module that names no copy of a body",
+					parser.Name{Head: "valves", Tail: "limit"}),
+				Entry("a missing member of a module",
+					parser.Name{Head: "valves", Tail: "nope"}),
+			)
+
+			It("Should mark the module of the variable as used", func(ctx SpecContext) {
+				MustSucceed2(
+					root.CopyVariable(ctx, parser.Name{Head: "valves", Tail: "tank"}),
+				)
+				Expect(alias.Used).To(BeTrue())
+			})
+
+			It("Should not mark the module with no usage tracking", func(
+				ctx SpecContext,
+			) {
+				MustSucceed2(root.CopyVariable(
+					ctx,
+					parser.Name{Head: "valves", Tail: "tank"},
+					symbol.WithoutUsageTracking,
+				))
+				Expect(alias.Used).To(BeFalse())
+			})
+
+			It("Should fail a variable that its module does not export", func(
+				ctx SpecContext,
+			) {
+				lib := &symbol.Symbol{
+					Name:        "lib",
+					Kind:        symbol.KindModule,
+					UserDefined: true,
+				}
+				lib.AddChild(&symbol.Symbol{
+					Name:   "tank",
+					Kind:   symbol.KindVariable,
+					Type:   types.Sequence(),
+					Target: &symbol.Symbol{Kind: symbol.KindSequence},
+				})
+				MustSucceed(root.Add(ctx, symbol.Symbol{
+					Name:   "lib",
+					Kind:   symbol.KindModuleAlias,
+					Target: lib,
+				}))
+				_, _, err := root.CopyVariable(
+					ctx,
+					parser.Name{Head: "lib", Tail: "tank"},
+				)
+				Expect(err).To(MatchError(`not exported: 'tank' in module "lib"`))
+				Expect(diagnostics.Error(err, nil).Code).
+					To(Equal(codes.NotExported.Code))
+			})
+		})
 	})
 
 	DescribeTable("BodyCopy",

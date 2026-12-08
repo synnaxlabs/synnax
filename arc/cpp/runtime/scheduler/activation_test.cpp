@@ -405,6 +405,7 @@ private:
     int ticks = 0;
 };
 
+/// @brief it should start a stopped sequence at the step that the path names.
 TEST_F(ActivationPathTest, StartsAStoppedSequenceAtTheStep) {
     const auto &v = mock("V");
     const auto &first = mock("first_node");
@@ -417,6 +418,7 @@ TEST_F(ActivationPathTest, StartsAStoppedSequenceAtTheStep) {
     EXPECT_EQ(v.reset_called, resets + 1);
 }
 
+/// @brief it should go to the step in a running sequence and not reset its variables.
 TEST_F(ActivationPathTest, GoesToTheStepAndKeepsTheVariableNodes) {
     const auto &v = mock("V");
     auto &first = mock("first_node");
@@ -435,6 +437,7 @@ TEST_F(ActivationPathTest, GoesToTheStepAndKeepsTheVariableNodes) {
     EXPECT_EQ(v.reset_called, resets);
 }
 
+/// @brief it should restart the step that the path names when it is the active step.
 TEST_F(ActivationPathTest, RestartsTheStepWhenItIsTheActiveOne) {
     const auto &second = mock("second_node");
     const auto s = sequence({"at"}, {activate(fire_on("at", {1, 2}), {"second"})});
@@ -444,6 +447,7 @@ TEST_F(ActivationPathTest, RestartsTheStepWhenItIsTheActiveOne) {
     EXPECT_EQ(second.reset_called, 2);
 }
 
+/// @brief it should go ahead over a step and back to an earlier step.
 TEST_F(ActivationPathTest, GoesAheadOverAStepAndBack) {
     const auto &first = mock("first_node");
     const auto &second = mock("second_node");
@@ -464,6 +468,7 @@ TEST_F(ActivationPathTest, GoesAheadOverAStepAndBack) {
     EXPECT_EQ(second.next_called, 0);
 }
 
+/// @brief it should drop a transition that was marked before the activation in a cycle.
 TEST_F(ActivationPathTest, DropsATransitionThatWasMarkedBeforeIt) {
     const auto &second = mock("second_node");
     const auto &third = mock("third_node");
@@ -483,6 +488,7 @@ TEST_F(ActivationPathTest, DropsATransitionThatWasMarkedBeforeIt) {
     EXPECT_EQ(third.next_called, 0);
 }
 
+/// @brief it should start only the member that the path names in a stopped stage.
 TEST_F(ActivationPathTest, StartsOnlyTheMemberOfAStoppedStage) {
     const auto &v = mock("V");
     const auto &flows = mock("flows_node");
@@ -498,6 +504,7 @@ TEST_F(ActivationPathTest, StartsOnlyTheMemberOfAStoppedStage) {
     EXPECT_EQ(v.reset_called, resets + 1);
 }
 
+/// @brief it should restart only the member that the path names in a running stage.
 TEST_F(ActivationPathTest, RestartsOnlyTheMemberOfARunningStage) {
     const auto &v = mock("V");
     const auto &flows = mock("flows_node");
@@ -516,6 +523,7 @@ TEST_F(ActivationPathTest, RestartsOnlyTheMemberOfARunningStage) {
     EXPECT_EQ(v.reset_called, resets);
 }
 
+/// @brief it should restart a member that ended while its stage runs on.
 TEST_F(ActivationPathTest, RestartsAMemberThatEndedInARunningStage) {
     const auto &v = mock("V");
     auto &flows = mock("flows_node");
@@ -544,6 +552,7 @@ TEST_F(ActivationPathTest, RestartsAMemberThatEndedInARunningStage) {
     EXPECT_EQ(v.reset_called, resets);
 }
 
+/// @brief it should start a second member of a stage next to the first member.
 TEST_F(ActivationPathTest, StartsASecondMemberNextToTheFirst) {
     const auto &flows = mock("flows_node");
     const auto &pressure = mock("pressure_node");
@@ -560,6 +569,7 @@ TEST_F(ActivationPathTest, StartsASecondMemberNextToTheFirst) {
     EXPECT_EQ(flows.next_called, 0);
 }
 
+/// @brief it should start each member of a stage on a later start with no path.
 TEST_F(ActivationPathTest, StartsEveryMemberOnALaterStart) {
     const auto &flows = mock("flows_node");
     const auto &pressure = mock("pressure_node");
@@ -575,6 +585,7 @@ TEST_F(ActivationPathTest, StartsEveryMemberOnALaterStart) {
     EXPECT_EQ(flows.next_called, 1);
 }
 
+/// @brief it should start only the member at the end of a path of two keys.
 TEST_F(ActivationPathTest, StartsOnlyTheMemberAtTheEndOfAPathOfTwoKeys) {
     const auto &idle = mock("idle_node");
     const auto &pressure = mock("pressure_node");
@@ -589,6 +600,7 @@ TEST_F(ActivationPathTest, StartsOnlyTheMemberAtTheEndOfAPathOfTwoKeys) {
     EXPECT_EQ(temp.next_called, 0);
 }
 
+/// @brief it should not restart an active step that the path goes through.
 TEST_F(ActivationPathTest, KeepsAnActiveStepThatThePathGoesThrough) {
     const auto &idle = mock("idle_node");
     const auto &pressure = mock("pressure_node");
@@ -605,6 +617,7 @@ TEST_F(ActivationPathTest, KeepsAnActiveStepThatThePathGoesThrough) {
     EXPECT_EQ(temp.next_called, 1);
 }
 
+/// @brief it should start a sequence at its start each time its activation fires.
 TEST_F(ActivationPathTest, StartsASequenceAtItsStartWhenItsActivationFires) {
     const auto &first = mock("first_node");
     const auto &second = mock("second_node");
@@ -620,6 +633,7 @@ TEST_F(ActivationPathTest, StartsASequenceAtItsStartWhenItsActivationFires) {
     EXPECT_EQ(second.next_called, 2);
 }
 
+/// @brief it should start an always-live sequence at its start when its holder starts.
 TEST_F(ActivationPathTest, StartsAnAlwaysLiveSequenceAtItsStartWithItsHolder) {
     const auto &first = mock("first_node");
     const auto &second = mock("second_node");
@@ -637,6 +651,7 @@ TEST_F(ActivationPathTest, StartsAnAlwaysLiveSequenceAtItsStartWithItsHolder) {
     EXPECT_EQ(second.next_called, 1);
 }
 
+/// @brief it should start a step that is a sequence at the start of that step.
 TEST_F(ActivationPathTest, StartsAStepOfASequenceAtItsOwnStart) {
     const auto &first = mock("first_node");
     const auto &second = mock("second_node");
@@ -650,6 +665,7 @@ TEST_F(ActivationPathTest, StartsAStepOfASequenceAtItsOwnStart) {
     EXPECT_EQ(second.next_called, 1);
 }
 
+/// @brief it should start only the member that the start of a stage names.
 TEST_F(ActivationPathTest, StartsOnlyTheMemberOfAStageAtItsStart) {
     const auto &v = mock("V");
     const auto &flows = mock("flows_node");
@@ -671,6 +687,7 @@ TEST_F(ActivationPathTest, StartsOnlyTheMemberOfAStageAtItsStart) {
     EXPECT_EQ(v.reset_called, resets + 1);
 }
 
+/// @brief it should start only the member at the end of a start of two keys.
 TEST_F(ActivationPathTest, StartsAtTheEndOfAStartOfTwoKeys) {
     const auto &idle = mock("idle_node");
     const auto &pressure = mock("pressure_node");
@@ -689,6 +706,7 @@ TEST_F(ActivationPathTest, StartsAtTheEndOfAStartOfTwoKeys) {
     EXPECT_EQ(temp.next_called, 0);
 }
 
+/// @brief it should reject a start that names a missing member.
 TEST(ValidateTest, RejectsAStartAtAMissingMember) {
     auto main = sequential_scope("main", {leaf("first")});
     main.start = {"second"};
@@ -697,6 +715,7 @@ TEST(ValidateTest, RejectsAStartAtAMissingMember) {
     EXPECT_EQ(err.data(), "scope main has a start that names no scope: second");
 }
 
+/// @brief it should reject a start that names a missing member of a member.
 TEST(ValidateTest, RejectsAStartAtAMissingMemberOfAMember) {
     auto main = sequential_scope("main", {leaf("first")});
     main.start = {"first", "inner"};
@@ -705,10 +724,12 @@ TEST(ValidateTest, RejectsAStartAtAMissingMemberOfAMember) {
     EXPECT_EQ(err.data(), "scope main has a start that names no scope: first.inner");
 }
 
+/// @brief it should accept an activation with a path to a scope.
 TEST(ValidateTest, AcceptsAnActivationPathToAScope) {
     ASSERT_NIL(validate_path({"first"}));
 }
 
+/// @brief it should reject an activation with a path to a missing member.
 TEST(ValidateTest, RejectsAnActivationPathToAMissingMember) {
     const auto err = validate_path({"second"});
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
@@ -718,12 +739,14 @@ TEST(ValidateTest, RejectsAnActivationPathToAMissingMember) {
     );
 }
 
+/// @brief it should reject an activation with a path to a node.
 TEST(ValidateTest, RejectsAnActivationPathToANode) {
     const auto err = validate_path({"call"});
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
     EXPECT_EQ(err.data(), "scope main has an activation with a path to no scope: call");
 }
 
+/// @brief it should reject an activation with a path to a missing member of a member.
 TEST(ValidateTest, RejectsAnActivationPathToAMissingMemberOfAMember) {
     const auto err = validate_path({"first", "inner"});
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
