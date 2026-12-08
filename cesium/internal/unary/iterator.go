@@ -43,6 +43,15 @@ type IteratorConfig struct {
 	// Cache memoizes the iterator's index lookups. Iterators that share it resolve each
 	// lookup on a shared index once. The caller resets it before each read.
 	Cache *index.Cache
+	// Index gives the index of the clock that each range of the channel names. When it
+	// is nil, or a range names no clock, the range takes the index of the channel.
+	Index Indexes
+}
+
+// Indexes gives the index of each clock that the ranges of a read name.
+type Indexes interface {
+	// Of returns the index of clock.
+	Of(clock uint32) *index.Domain
 }
 
 func (i IteratorConfig) domainIteratorConfig() domain.IteratorConfig {
@@ -55,6 +64,7 @@ func (i IteratorConfig) Override(other IteratorConfig) IteratorConfig {
 	i.AutoChunkSize = override.Numeric(i.AutoChunkSize, other.AutoChunkSize)
 	i.Reduction.Variant = override.Nil(i.Reduction.Variant, other.Reduction.Variant)
 	i.Cache = override.Nil(i.Cache, other.Cache)
+	i.Index = override.Nil(i.Index, other.Index)
 	return i
 }
 
@@ -98,9 +108,12 @@ type Iterator struct {
 	// means the read has no limit.
 	aggregation telem.Aggregation
 	pointLimit  uint32
-	// groupSize is the number of samples per aggregation group over bounds. Zero means
-	// it has not been computed since bounds last changed.
+	// groupSize is the number of samples per aggregation group over bounds on the clock
+	// of the current range. groups holds the size of each clock that the iterator sized
+	// since bounds last changed, and groupArr backs it for one clock.
 	groupSize uint32
+	groups    []clockGroup
+	groupArr  [1]clockGroup
 	// head and tail summarize the cut groups at the start and end of the frame, so a
 	// read of the rest of a group can complete it. Each is nil when its group is whole.
 	// A forward read keeps only tail current, and a backward read only head.
@@ -150,6 +163,7 @@ func newIterator(
 	case telem.LimitReduction:
 		i.aggregation, i.pointLimit = r.Aggregation, r.PointLimit
 	}
+	i.groups = i.groupArr[:0]
 	i.SetBounds(cfg.Bounds)
 	return i
 }
@@ -160,7 +174,7 @@ const AutoSpan telem.TimeSpan = -1
 // valid until a seeking call is made.
 func (i *Iterator) SetBounds(tr telem.TimeRange) {
 	i.bounds = tr
-	i.groupSize = 0
+	i.groupSize, i.groups = 0, i.groups[:0]
 	i.internal.SetBounds(tr)
 	i.seekReset(i.bounds.End)
 }
@@ -192,7 +206,7 @@ func (i *Iterator) Continue(ctx context.Context, end telem.TimeStamp) bool {
 // holds the next n samples of the channel. See index.Domain.EndAfter. A failed lookup
 // returns an error of the channel.
 func (i *Iterator) EndAfter(ctx context.Context, n int64) (telem.TimeStamp, error) {
-	end, err := i.idx.EndAfter(ctx, i.view.End, n)
+	end, err := i.index().EndAfter(ctx, i.view.End, n)
 	return end, channel.Wrap(i.Channel.Key, err)
 }
 
@@ -573,7 +587,7 @@ func (i *Iterator) position(
 ) (int64, error) {
 	approx, err := i.Cache.Distance(
 		ctx,
-		i.idx,
+		i.index(),
 		domainStart.Range(ts),
 		index.MustBeContinuous,
 	)
@@ -587,7 +601,13 @@ func (i *Iterator) stampSample(
 	start telem.TimeStamp,
 	offset int64,
 ) (telem.TimeStamp, error) {
-	approx, err := i.Cache.Stamp(ctx, i.idx, start, offset, index.AllowDiscontinuous)
+	approx, err := i.Cache.Stamp(
+		ctx,
+		i.index(),
+		start,
+		offset,
+		index.AllowDiscontinuous,
+	)
 	return approx.Upper, err
 }
 
@@ -691,7 +711,7 @@ func (i *Iterator) loadSegments(ctx context.Context, start, end int64) (err erro
 	}
 	i.segments, err = i.Cache.AppendSegments(
 		ctx,
-		i.idx,
+		i.index(),
 		i.segments[:0],
 		i.internal.TimeRange().Start,
 		start,
@@ -764,7 +784,8 @@ func (i *Iterator) append(res segmentRead) telem.Series {
 	if s.Len() == 0 {
 		return s
 	}
-	if i.tail != nil && res.head != nil && i.tail.Start() == res.head.Start() {
+	if i.tail != nil && res.head != nil && i.tail.Start() == res.head.Start() &&
+		i.frame.SeriesAt(-1).Clock == s.Clock {
 		last, rest, merged := i.frame.SeriesAt(-1).AbsorbNext(s, *i.tail, *res.head)
 		i.frame.SetSeriesAt(-1, last)
 		if s = rest; s.Len() == 0 && res.tail != nil {
@@ -788,7 +809,8 @@ func (i *Iterator) prepend(res segmentRead) telem.Series {
 	if s.Len() == 0 {
 		return s
 	}
-	if i.head != nil && res.tail != nil && res.tail.Start() == i.head.Start() {
+	if i.head != nil && res.tail != nil && res.tail.Start() == i.head.Start() &&
+		i.frame.SeriesAt(0).Clock == s.Clock {
 		first, rest, merged := i.frame.SeriesAt(0).AbsorbPrev(s, *res.tail, *i.head)
 		i.frame.SetSeriesAt(0, first)
 		if s = rest; s.Len() == 0 && res.head != nil {
@@ -825,7 +847,7 @@ func (i *Iterator) readSegment(
 		DataType:  i.Channel.DataType,
 		TimeRange: tr.BoundBy(seg.TimeRange),
 		Alignment: seg.Alignment,
-		Clock:     i.Channel.Clock(),
+		Clock:     i.clock(),
 	}
 	size := endOffset - offset
 	if i.groupSize > 1 {
@@ -866,30 +888,59 @@ const strideBufferSize = 64 * telem.Kilobyte
 // scales with the size of a group.
 const reduceBufferSize = telem.Megabyte
 
-// resolveGroupSize computes the aggregation group size over the iterator's bounds once
-// per bounds. The count comes from the index, so every channel on it agrees.
+// clockGroup is the aggregation group size of the ranges of one clock.
+type clockGroup struct{ clock, size uint32 }
+
+// resolveGroupSize sets the aggregation group size of the clock of the current range,
+// which it computes over the iterator's bounds once per bounds and clock. The count
+// comes from the index of the clock, so every channel on it agrees.
 func (i *Iterator) resolveGroupSize(ctx context.Context) error {
-	if i.groupSize != 0 {
-		return nil
-	}
 	if i.pointLimit == 0 || !telem.Reducible(i.Channel.DataType) {
 		i.groupSize = 1
 		return nil
 	}
-	approx, err := i.Cache.Distance(ctx, i.idx, i.bounds, index.AllowDiscontinuous)
-	if errors.Is(err, index.ErrDiscontinuous) {
+	clock := i.clock()
+	for _, g := range i.groups {
+		if g.clock == clock {
+			i.groupSize = g.size
+			return nil
+		}
+	}
+	approx, err := i.Cache.Distance(ctx, i.index(), i.bounds, index.AllowDiscontinuous)
+	switch {
+	case errors.Is(err, index.ErrDiscontinuous):
 		i.groupSize = 1
-		return nil
-	}
-	if err != nil {
+	case err != nil:
 		return err
+	default:
+		i.groupSize = telem.GroupSize(
+			pickSampleOffset(approx),
+			i.pointLimit,
+			i.aggregation,
+		)
 	}
-	i.groupSize = telem.GroupSize(
-		pickSampleOffset(approx),
-		i.pointLimit,
-		i.aggregation,
-	)
+	i.groups = append(i.groups, clockGroup{clock: clock, size: i.groupSize})
 	return nil
+}
+
+// clock returns the key of the clock of the current range: the clock that its segment
+// names, or the clock of the channel on a layout that names none.
+func (i *Iterator) clock() uint32 {
+	if clock := i.internal.Clock(); clock != 0 {
+		return clock
+	}
+	return i.Channel.Clock()
+}
+
+// index returns the index of the clock of the current range.
+func (i *Iterator) index() *index.Domain {
+	if i.Index == nil {
+		return i.idx
+	}
+	if clock := i.internal.Clock(); clock != 0 {
+		return i.Index.Of(clock)
+	}
+	return i.idx
 }
 
 // consumed returns how much of AutoChunkSize a read used: points when the read is
@@ -952,7 +1003,8 @@ func (i *Iterator) cutGroupEnd(ctx context.Context, start, limit int64) (int64, 
 		return start, err
 	}
 	seg := i.segments[0]
-	if telem.GroupStart(seg.Alignment, i.groupSize) != i.tail.Start() {
+	if i.frame.SeriesAt(-1).Clock != i.clock() ||
+		telem.GroupStart(seg.Alignment, i.groupSize) != i.tail.Start() {
 		return start, nil
 	}
 	rest := int64(i.groupSize - seg.Alignment.SampleIndex()%i.groupSize)
@@ -967,7 +1019,8 @@ func (i *Iterator) cutGroupStart(ctx context.Context, first, end int64) (int64, 
 	}
 	seg := i.segments[len(i.segments)-1]
 	last := seg.Alignment.AddSamples(uint32(seg.Len - 1))
-	if telem.GroupStart(last, i.groupSize) != i.head.Start() {
+	if i.frame.SeriesAt(0).Clock != i.clock() ||
+		telem.GroupStart(last, i.groupSize) != i.head.Start() {
 		return end, nil
 	}
 	held := int64(last.SampleIndex()-i.head.Start().SampleIndex()) + 1
@@ -1277,9 +1330,13 @@ func (i *Iterator) logShortStride(offset telem.Size, pos int64, cause error) {
 	)
 }
 
-// sliceDomain returns the positions of the first sample of the current domain in the
-// view and of the sample after its last one.
+// sliceDomain sets the group size of the clock of the current domain, and returns the
+// positions of the first sample of the domain in the view and of the sample after its
+// last one.
 func (i *Iterator) sliceDomain(ctx context.Context) (start, end int64, err error) {
+	if err = i.resolveGroupSize(ctx); err != nil {
+		return 0, 0, err
+	}
 	startApprox, err := i.approximateStart(ctx)
 	if err != nil {
 		return 0, 0, err
@@ -1319,7 +1376,7 @@ func (i *Iterator) approximateStart(
 	if i.internal.TimeRange().Start.Before(i.view.Start) {
 		target.End = i.view.Start
 	}
-	return i.Cache.Distance(ctx, i.idx, target, index.MustBeContinuous)
+	return i.Cache.Distance(ctx, i.index(), target, index.MustBeContinuous)
 }
 
 // approximateEnd approximates the number of samples between the start of the current
@@ -1336,7 +1393,12 @@ func (i *Iterator) approximateEnd(
 	endApprox.Approximation = index.Exactly(total)
 	if i.internal.TimeRange().End.After(i.view.End) {
 		target := i.internal.TimeRange().Start.Range(i.view.End)
-		endApprox, err = i.Cache.Distance(ctx, i.idx, target, index.MustBeContinuous)
+		endApprox, err = i.Cache.Distance(
+			ctx,
+			i.index(),
+			target,
+			index.MustBeContinuous,
+		)
 	}
 	return endApprox, err
 }

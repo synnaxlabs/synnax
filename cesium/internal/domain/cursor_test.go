@@ -49,6 +49,7 @@ var _ = Describe("Cursor", func() {
 					Expect(c.Size()).To(Equal(telem.Size(2)))
 					Expect(c.Alignment()).To(Equal(telem.NewAlignment(0, 0)))
 					Expect(c.Location()).To(BeZero())
+					Expect(c.Clock()).To(BeZero())
 					r := MustSucceed(c.OpenReader(ctx))
 					b := make([]byte, 2)
 					Expect(r.ReadAt(b, 0)).To(Equal(2))
@@ -112,6 +113,20 @@ var _ = Describe("Cursor", func() {
 					},
 				),
 			)
+
+			It("Should give the clock that the current range of its ranges names",
+				func(ctx SpecContext) {
+					it := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+					c := domain.NewCursor(clockedRanges{it}, telem.TimeRangeMax)
+					Expect(c.SeekFirst(ctx)).To(BeTrue())
+					Expect(c.Clock()).To(Equal(uint32(7)))
+					Expect(c.Close()).To(Succeed())
+				})
 		})
 	}
 })
+
+// clockedRanges is ranges whose segments all name clock 7.
+type clockedRanges struct{ *domain.Iterator }
+
+func (clockedRanges) Clock() uint32 { return 7 }

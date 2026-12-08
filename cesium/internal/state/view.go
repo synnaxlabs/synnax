@@ -103,7 +103,10 @@ type keyEntry struct {
 	sealed []Segment
 	// order names each visible pointer in time order. Published Channels share it: only
 	// an append writes into its array, and every other change makes a new array.
-	order  []ref
+	order []ref
+	// clocks holds the clocks that segs name, in rising order. Published Channels share
+	// it: every change makes a new array.
+	clocks []uint32
 	claims []*claim
 	pub    atomic.Pointer[Channel]
 	count  *pubCount
@@ -145,6 +148,7 @@ func (c *keyEntry) insert(s *segEntry) {
 	c.segs = slices.Insert(c.segs, i, s)
 	i, _ = slices.BinarySearchFunc(c.open, s.vis.ID, byID)
 	c.open = slices.Insert(c.open, i, s)
+	c.clocks = addClock(c.clocks, s.vis.Clock)
 }
 
 // seal seals the visible view of s, and moves it from the open segments of c to the
@@ -205,6 +209,14 @@ func (c *keyEntry) remove(s *segEntry) {
 	} else {
 		c.open = slices.DeleteFunc(c.open, func(o *segEntry) bool { return o == s })
 	}
+	if !slices.ContainsFunc(c.segs, func(o *segEntry) bool {
+		return o.vis.Clock == s.vis.Clock
+	}) {
+		c.clocks = slices.DeleteFunc(
+			slices.Clone(c.clocks),
+			func(clock uint32) bool { return clock == s.vis.Clock },
+		)
+	}
 	c.respan()
 }
 
@@ -212,7 +224,7 @@ func (c *keyEntry) remove(s *segEntry) {
 // segments, in new arrays.
 func (c *keyEntry) split() {
 	c.open, c.sealed = nil, nil
-	c.order = c.orderOf()
+	c.order, c.clocks = c.orderOf(), c.clocksOf()
 	for _, s := range c.segs {
 		if s.vis.Sealed {
 			c.sealed = append(c.sealed, s.vis)
@@ -230,6 +242,16 @@ func (c *keyEntry) orderOf() []ref {
 	}
 	sortRefs(order)
 	return order
+}
+
+// clocksOf returns the clocks that the segments of c name, in rising order, or nil when
+// c has no segment.
+func (c *keyEntry) clocksOf() []uint32 {
+	var clocks []uint32
+	for _, s := range c.segs {
+		clocks = addClock(clocks, s.vis.Clock)
+	}
+	return clocks
 }
 
 // respan sets the spans of c from the spans of its segments.
@@ -295,6 +317,9 @@ func (c *keyEntry) checkViews() {
 	if !slices.Equal(c.order, c.orderOf()) {
 		panic(errors.Newf("state: time order of key %d is stale", c.key))
 	}
+	if !slices.Equal(c.clocks, c.clocksOf()) {
+		panic(errors.Newf("state: clocks of key %d are stale", c.key))
+	}
 	for _, segs := range [][]Segment{vis, dur} {
 		if err := checkApart(NewChannel(c.key, segs...)); err != nil {
 			panic(err)
@@ -359,6 +384,7 @@ func (c *keyEntry) publish() {
 		Cuts:   c.cuts,
 		sealed: c.sealed,
 		order:  c.order,
+		clocks: c.clocks,
 		last:   c.visSpan.last,
 	}
 	ch.open = make([]Segment, 0, len(c.open))

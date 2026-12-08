@@ -66,6 +66,9 @@ type Channel struct {
 	// order names each pointer of the segments in time order. Published Channels share
 	// it.
 	order []ref
+	// clocks holds the clocks that the segments name, in rising order. Published
+	// Channels share it.
+	clocks []uint32
 	// last is the greatest Last of the pointers of the segments.
 	last telem.TimeStamp
 }
@@ -107,10 +110,25 @@ func NewChannel(key uint32, segs ...Segment) *Channel {
 		}
 		c.order = appendRefs(c.order, &seg, 0)
 		c.last = max(c.last, spanOf(seg.Pointers).last)
+		c.clocks = addClock(c.clocks, seg.Clock)
 	}
 	sortRefs(c.order)
 	return c
 }
+
+// addClock returns clocks with clock, in rising order. It returns clocks itself when
+// clocks holds clock, and a new array otherwise.
+func addClock(clocks []uint32, clock uint32) []uint32 {
+	i, ok := slices.BinarySearch(clocks, clock)
+	if ok {
+		return clocks
+	}
+	return slices.Concat(clocks[:i], []uint32{clock}, clocks[i:])
+}
+
+// Clocks returns the clocks that the segments of c name, in rising order. The caller
+// must not change them.
+func (c *Channel) Clocks() []uint32 { return c.clocks }
 
 // Last returns the stamp of the last sample that a pointer of c holds, or
 // telem.TimeStampMin when c holds no pointer.

@@ -14,7 +14,10 @@ import (
 	"io"
 	"slices"
 
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -22,17 +25,21 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// logView holds the Channels of a clock and of the keys it times, for one read. It
-// loads them from one request of the state's owner, at the first seek of each step of
-// the read in which the state published. A key that a load drops keeps its last Channel
-// for the rest of the read, and so does every key once a load drops the clock or cuts
-// its stamps, since the keys take their stamps from it. The cover of the engine keeps
-// the segments of a kept Channel until the read closes.
+// logView holds the Channels of a home clock, of the keys of a read on it, and of every
+// other clock that the segments of those keys name, for one read. It loads them from
+// one request of the state's owner, at the first seek of each step of the read in which
+// the state published. A load guesses the clocks of the last load, and loads again when
+// a key names another. A key that a load drops keeps its last Channel for the rest of
+// the read, and so does every key once a load drops a clock or cuts its stamps, since
+// the keys take their stamps from the clocks. The cover of the engine keeps the
+// segments of a kept Channel until the read closes.
 type logView struct {
-	e *engine
-	// keys holds the clock and then each key of the read on it, and chs their Channels.
-	// next is the array that the next load fills. live counts the keys that do not keep
-	// their last Channel, whose Channels came from the load of cur.
+	e   *engine
+	ins alamos.Instrumentation
+	// keys holds the home clock, each key of the read on it, and then each clock of
+	// extra, and chs their Channels. next is the array that the next load fills. live
+	// counts the keys that do not keep their last Channel, whose Channels came from the
+	// load of cur.
 	keys   []ChannelKey
 	chs    []viewKey
 	next   []*state.Channel
@@ -46,6 +53,8 @@ type logView struct {
 	// readers counts the data cursors of the view. The Close of the last releases every
 	// use.
 	readers int
+	// extra holds each clock after the home clock that a load found.
+	extra []*viewClock
 	// The arrays back keys, chs, and next for a clock and one key, and loads for two
 	// loads, so a view that fits allocates none of them. A view must not be copied.
 	keyArr  [2]ChannelKey
@@ -67,9 +76,16 @@ type viewLoad struct {
 	uses  int
 }
 
-// init sets up v for e with clock as its first key. v must be zero.
-func (v *logView) init(e *engine, clock ChannelKey) {
-	v.e = e
+// viewClock is a clock of a view after its home clock: the source of its key, and its
+// index.
+type viewClock struct {
+	src logSource
+	idx index.Domain
+}
+
+// init sets up v for e with clock as its home clock. v must be zero.
+func (v *logView) init(e *engine, ins alamos.Instrumentation, clock ChannelKey) {
+	v.e, v.ins = e, ins
 	v.keys, v.chs, v.next = v.keyArr[:0], v.chArr[:0], v.nextArr[:0]
 	v.loads = v.loadArr[:0]
 	v.add(clock)
@@ -106,11 +122,16 @@ func (v *logView) load() {
 		return
 	}
 	count := v.e.register()
-	v.next = slices.Grow(v.next[:0], len(v.keys))[:len(v.keys)]
-	loaded := v.e.state.Load(v.keys, v.next)
-	if invariants.Enabled && count > loaded {
-		panic(errors.Newf("cesium: a read registered %d, above its load at %d",
-			count, loaded))
+	for {
+		v.next = slices.Grow(v.next[:0], len(v.keys))[:len(v.keys)]
+		loaded := v.e.state.Load(v.keys, v.next)
+		if invariants.Enabled && count > loaded {
+			panic(errors.Newf("cesium: a read registered %d, above its load at %d",
+				count, loaded))
+		}
+		if !v.addClocks() {
+			break
+		}
 	}
 	if v.loaded {
 		v.freeze()
@@ -131,12 +152,69 @@ func (v *logView) load() {
 	v.cur, v.loaded = count, true
 }
 
+// addClocks adds to v each clock that a key of the load in next names and v does not
+// hold, and reports whether it added one. A clock it adds while v is loaded uses the
+// load of cur, as its Channel there is nil.
+func (v *logView) addClocks() bool {
+	added := false
+	for _, ch := range v.next[1 : len(v.keys)-len(v.extra)] {
+		if ch == nil {
+			continue
+		}
+		for _, clock := range ch.Clocks() {
+			if v.holds(clock) {
+				continue
+			}
+			x := &viewClock{}
+			x.src = logSource{view: v, nth: v.add(clock), clock: true}
+			x.idx = index.Domain{
+				Instrumentation: v.ins,
+				DB:              &x.src,
+				Channel: channel.Channel{
+					Key:      clock,
+					IsIndex:  true,
+					Index:    clock,
+					DataType: telem.TimestampT,
+				},
+			}
+			v.extra = append(v.extra, x)
+			if v.loaded {
+				v.use(v.cur, 1)
+			}
+			added = true
+		}
+	}
+	return added
+}
+
+// holds reports whether clock is the home clock of v or a clock of extra.
+func (v *logView) holds(clock ChannelKey) bool {
+	if v.keys[0] == clock {
+		return true
+	}
+	for _, x := range v.extra {
+		if v.keys[x.src.nth] == clock {
+			return true
+		}
+	}
+	return false
+}
+
+// cut reports whether the load in next drops the clock in slot i of v or cuts its
+// stamps.
+func (v *logView) cut(i int) bool {
+	last, next := v.chs[i].ch, v.next[i]
+	return last != nil && (next == nil || next.Cuts != last.Cuts)
+}
+
 // freeze freezes each live key that the load in next drops, and every live key when the
-// load drops the clock or cuts its stamps. Cover holds the segments of a frozen key in
+// load drops a clock or cuts its stamps. Cover holds the segments of a frozen key in
 // place of its use of the last load.
 func (v *logView) freeze() {
-	last, next := v.chs[0].ch, v.next[0]
-	all := last != nil && (next == nil || next.Cuts != last.Cuts)
+	all := v.cut(0)
+	for _, x := range v.extra {
+		all = all || v.cut(x.src.nth)
+	}
 	n := 0
 	for i, k := range v.chs {
 		if !k.frozen && (all || (k.ch != nil && v.next[i] == nil)) {
@@ -203,17 +281,20 @@ func (v *logView) close() {
 }
 
 // logSource opens the cursors of key nth of view on the pointer log layout, for one
-// read. Key 0 is the clock, whose source is that of the index.
+// read. The source of a clock of view is that of its index.
 type logSource struct {
 	view *logView
 	nth  int
+	// clock is true when key nth is a clock of view, whose cursors the index lookups
+	// open and close within one call, and false for a data key.
+	clock bool
 }
 
 var _ domain.Source = (*logSource)(nil)
 
 // OpenCursor implements domain.Source.
 func (s *logSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
-	if s.nth != 0 {
+	if !s.clock {
 		s.view.readers++
 	}
 	c, ok := s.view.e.cursors.Get().(*logCursor)
@@ -257,7 +338,7 @@ func (c *logCursor) live() {
 func (c *logCursor) load() {
 	v, nth := c.src.view, c.src.nth
 	ch, from, counted := v.channel(nth)
-	if nth != 0 && (counted != c.counted || from != c.from) {
+	if !c.src.clock && (counted != c.counted || from != c.from) {
 		if counted {
 			v.use(from, 1)
 		}
@@ -348,6 +429,15 @@ func (c *logCursor) Alignment() telem.Alignment {
 	return c.cur.Pointer.Alignment
 }
 
+// Clock implements domain.Ranges.
+func (c *logCursor) Clock() uint32 {
+	c.live()
+	if c.cur.Segment == nil {
+		return 0
+	}
+	return c.cur.Segment.Clock
+}
+
 // Size implements domain.Ranges.
 func (c *logCursor) Size() telem.Size {
 	c.live()
@@ -401,7 +491,7 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 func (c *logCursor) Close() error {
 	c.live()
 	s := c.src
-	if s.nth != 0 {
+	if !s.clock {
 		if c.counted {
 			s.view.release(c.from, 1)
 		}

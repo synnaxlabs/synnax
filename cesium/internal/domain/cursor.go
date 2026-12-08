@@ -38,6 +38,9 @@ type Ranges interface {
 	Alignment() telem.Alignment
 	// Size returns the bytes of the current range.
 	Size() telem.Size
+	// Clock returns the key of the clock that the segment of the current range names,
+	// or 0 when the layout names no clock per range.
+	Clock() uint32
 	// Location returns the location of the current range, and false when the layout
 	// gives its ranges no location.
 	Location() (Location, bool)
@@ -193,6 +196,15 @@ func (c *Cursor) Size() telem.Size {
 	return c.ranges.Size()
 }
 
+// Clock returns the key of the clock of the current range, or 0 when its layout names
+// no clock per range.
+func (c *Cursor) Clock() uint32 {
+	if c.ranges == nil {
+		return c.it.Clock()
+	}
+	return c.ranges.Clock()
+}
+
 // Location returns the location of the current range, and false when its layout gives
 // its ranges none.
 func (c *Cursor) Location() (Location, bool) {
@@ -227,3 +239,6 @@ func (i *Iterator) Alignment() telem.Alignment {
 // Location implements Ranges. A garbage collection of the old layout moves committed
 // bytes, so its ranges have no location.
 func (*Iterator) Location() (Location, bool) { return Location{}, false }
+
+// Clock implements Ranges. The layout names no clock per range.
+func (*Iterator) Clock() uint32 { return 0 }
