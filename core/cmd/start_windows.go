@@ -22,8 +22,8 @@ import (
 
 // RunMain is the entry point for the Synnax CLI on Windows. It detects whether the
 // process is running as a Windows Service or as an application and routes to the
-// appropriate startup path.
-func RunMain() {
+// appropriate startup path. The start command uses opts.
+func RunMain(opts start.Options) {
 	msgpack.RegisterUUID()
 	isService, err := service.Is()
 	cobra.CheckErr(err)
@@ -32,5 +32,5 @@ func RunMain() {
 		cobra.CheckErr(service.Run())
 		return
 	}
-	execute(start.Options{})
+	execute(opts)
 }
