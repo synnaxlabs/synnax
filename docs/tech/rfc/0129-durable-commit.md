@@ -125,12 +125,15 @@ write on a shared clock (`session.go:214-220`). Phase 6 drops that call with the
 change, so no build of `main` makes a live write wait for a round. `CommandCommit` and
 `CommandEndDomain` call Cesium (`EndDomain` then `Commit`) and answer after it returns.
 That holds the session's next request, which the caller asked for. Session close calls
-`Commit` in place of the sync in `leave` (`clock.go:178`). Every `Commit` runs after the
-session releases the clock entry's lock (`clock.go:324-331, 403-430`). Under the lock,
-the clock calls only `Write`, `EndDomain`, `Handoff`, and `Close`, which never wait, so
-a transfer of control on that clock never waits for a round. `maybeSync`,
-`persistInterval`, and `AutoIndexPersistInterval` go. The `Sync` field of
-`writer.Config` (ack every write) stays: it is not about durability.
+`Commit` on every writer of the session, its own writers included, in place of the sync
+in `leave` (`clock.go:178`). It does so after `unlock` and before `closeOwn`
+(`session.go:128-134`), so a closed session's writes are durable and readable when the
+close returns. Every `Commit` runs after the session releases the clock entry's lock
+(`clock.go:324-331, 403-430`). Under the lock, the clock calls only `Write`,
+`EndDomain`, `Handoff`, and `Close`, which never wait, so a transfer of control on that
+clock never waits for a round. `maybeSync`, `persistInterval`, and
+`AutoIndexPersistInterval` go. The `Sync` field of `writer.Config` (ack every write)
+stays: it is not about durability.
 
 ### 4.2 Wire and clients
 
@@ -143,8 +146,9 @@ next client minor.
 
 **Read your writes**: A client must `commit` (or close) before it reads its own data.
 TypeScript `client.write` and the Python `write` helper already close before they return
-(`client/ts/src/framer/client.ts:144-176`). A writer that never commits sees its data
-readable after the next round.
+(`client/ts/src/framer/client.ts:168-177`, `client/py/synnax/framer/client.py:259-274`),
+and a client's close waits for the session close of §4.1. A writer that never commits
+sees its data readable after the next round.
 
 ### 4.3 Old layout
 
@@ -195,7 +199,7 @@ before its stream opened and is not readable yet.
   cache's margin does.
 - **Restart reads**: Kafka and MQTT read the last stored stamp at a restart
   (`core/pkg/service/driver/stored.go:24-49`). A restart closes the old writer first,
-  and `Close` waits, so the read sees every write.
+  and session close commits (§4.1), so the read sees every write.
 
 ## 5 Measurements
 
