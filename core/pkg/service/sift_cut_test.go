@@ -25,7 +25,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secretversions "github.com/synnaxlabs/synnax/pkg/service/secret/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
+	siftv0 "github.com/synnaxlabs/synnax/pkg/service/sift/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
@@ -75,23 +79,9 @@ var _ = Describe("Sift cut", func() {
 		)).To(Succeed())
 	})
 
-	It("Should quarantine a legacy Sift device with no API key on open", func(
-		ctx SpecContext,
-	) {
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
-
-		Expect(layer.Sift.Environments.NewRetrieve().
-			Where(environment.MatchKeys(device.TypedKey("plant-sift"))).
-			Exists(ctx, node.DB)).To(BeFalse())
-		_, closer := MustSucceed2(
-			node.DB.Get([]byte("sy_device_quarantine/plant-sift")),
-		)
-		Expect(closer.Close()).To(Succeed())
-	})
-
-	It("Should point the policies on a legacy Sift device at its environment", func(
-		ctx SpecContext,
-	) {
+	// storeStaging stores a legacy Sift device with an API key, which moves on open.
+	storeStaging := func(ctx SpecContext) {
+		GinkgoHelper()
 		markApplied(ctx, node.DB, types.Name[secret.Secret](), lo.Map(
 			secretversions.NewMigrations(coreRack.Key),
 			func(m gorp.Migration, _ int) string { return m.Key() },
@@ -116,6 +106,92 @@ var _ = Describe("Sift cut", func() {
 				},
 			},
 		)).To(Succeed())
+	}
+
+	Describe("A stream config that a 0.62 Core stored", func() {
+		// storeStream stores a sift_stream task and its v0 config on dev, as a 0.62
+		// Core stored them, and returns the key of the task.
+		storeStream := func(ctx SpecContext, dev device.Key) uuid.UUID {
+			GinkgoHelper()
+			markTaskChain(ctx, node.DB, "v62_task_drop_snapshot")
+			cfg := siftv0.StreamConfig{Device: dev, Asset: "rig"}
+			cfg.Key = uuid.New()
+			key := cfg.Key
+			Expect(
+				gorp.WrapWriter[uuid.UUID, siftv0.StreamConfig](node.DB).Set(ctx, cfg),
+			).
+				To(Succeed())
+			Expect(gorp.WrapWriter[taskv4.Key, taskv4.Task](node.DB).Set(
+				ctx,
+				taskv4.Task{
+					Key:  key,
+					Name: "Stream",
+					Type: sift.StreamTaskType,
+					Rack: coreRack.Key,
+				},
+			)).To(Succeed())
+			return key
+		}
+
+		// opened opens the layer on the store, then returns the stored config and the
+		// task of key.
+		opened := func(ctx SpecContext, key uuid.UUID) (sift.StreamConfig, task.Task) {
+			GinkgoHelper()
+			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+			var cfg sift.StreamConfig
+			Expect(gorp.NewRetrieve[uuid.UUID, sift.StreamConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, sift.StreamConfig](key)).
+				Entry(&cfg).
+				Exec(ctx, node.DB)).To(Succeed())
+			var t task.Task
+			Expect(layer.Task.NewRetrieve().
+				Where(task.MatchKeys(key)).
+				Entry(&t).
+				Exec(ctx, node.DB)).To(Succeed())
+			return cfg, t
+		}
+
+		It("Should point the config at the environment of its moved device", func(
+			ctx SpecContext,
+		) {
+			storeStaging(ctx)
+			key := storeStream(ctx, "staging-sift")
+			cfg, t := opened(ctx, key)
+			env := device.TypedKey("staging-sift")
+			Expect(cfg.Device).To(HaveValue(Equal(env)))
+			Expect(cfg.Asset).To(Equal("rig"))
+			Expect(t.Config).To(HaveKeyWithValue("device", env.String()))
+		})
+
+		It("Should clear the device of a config whose device was quarantined",
+			func(ctx SpecContext) {
+				key := storeStream(ctx, "plant-sift")
+				cfg, t := opened(ctx, key)
+				Expect(cfg.Device).To(BeNil())
+				Expect(cfg.Asset).To(Equal("rig"))
+				Expect(t.Config).ToNot(HaveKey("device"))
+			},
+		)
+	})
+
+	It("Should quarantine a legacy Sift device with no API key on open", func(
+		ctx SpecContext,
+	) {
+		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+
+		Expect(layer.Sift.Environments.NewRetrieve().
+			Where(environment.MatchKeys(device.TypedKey("plant-sift"))).
+			Exists(ctx, node.DB)).To(BeFalse())
+		_, closer := MustSucceed2(
+			node.DB.Get([]byte("sy_device_quarantine/plant-sift")),
+		)
+		Expect(closer.Close()).To(Succeed())
+	})
+
+	It("Should point the policies on a legacy Sift device at its environment", func(
+		ctx SpecContext,
+	) {
+		storeStaging(ctx)
 		one := storeRetrievePolicy(ctx, node.DB, device.ResourceID("staging-sift"))
 		every := storeRetrievePolicy(
 			ctx,
