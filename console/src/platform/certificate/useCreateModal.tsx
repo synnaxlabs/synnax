@@ -17,8 +17,8 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Triggers as PTriggers } from "@synnaxlabs/lyra/triggers";
 import { Certificate, Synnax } from "@synnaxlabs/pluto";
 import { deep, primitive, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
@@ -29,7 +29,6 @@ import { PEMInput } from "@/platform/certificate/PEMInput";
 import { FileBrowser } from "@/platform/file-browser";
 import { Modals } from "@/platform/modals";
 import { Validity } from "@/platform/secret/validity";
-import { Triggers } from "@/platform/triggers";
 
 // The form holds the fields of both sources, so a switch keeps what was entered.
 const fieldsZ = z.object({
@@ -243,7 +242,7 @@ const Create = ({
     update({
       name,
       source: "file",
-      certificatePath,
+      path: certificatePath,
       privateKeyFile: values.privateKeyFile === "" ? undefined : values.privateKeyFile,
       details: picked?.path === certificatePath ? picked.certificate : undefined,
       rack,
@@ -296,7 +295,7 @@ const Create = ({
             variant="outlined"
             onClick={() => close()}
             disabled={busy}
-            triggerIndicator={PTriggers.ESCAPE}
+            shortcut={Shortcut.CANCEL_COMMAND}
           >
             Cancel
           </Button.Button>
@@ -305,8 +304,8 @@ const Create = ({
             status={status.keepVariants(variant, "loading")}
             disabled={client == null}
             onClick={handleSave}
-            trigger={Triggers.SAVE}
-            triggerIndicator
+            command={Shortcut.SUBMIT_COMMAND}
+            shortcut
           >
             Create
           </Button.Button>

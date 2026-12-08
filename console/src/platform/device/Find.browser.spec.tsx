@@ -10,6 +10,8 @@
 import { device, type task, TimeStamp } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { treatment } from "@synnaxlabs/lyra/styletest";
+import { record } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -40,6 +42,7 @@ const createHardware = (): Device.Hardware => ({
     adapter: Device.createLegacyAdapter({
       make: "acme",
       zeroProperties: {},
+      schemas: { properties: record.unknownZ() },
       suggestIdentifiers: () => [],
     }),
   }),
@@ -59,7 +62,11 @@ describe("Device.useFindModal", () => {
     });
     await screen.findByText(dev.name);
     fireEvent.click(findButton("Configure"));
-    fireEvent.change(await screen.findByPlaceholderText("dev1"), {
+    expect(await screen.findByLabelText("Identifier *")).toHaveProperty(
+      "placeholder",
+      "",
+    );
+    fireEvent.change(screen.getByLabelText(/^Identifier/), {
       target: { value: "dev" },
     });
     fireEvent.click(findButton("Save"));
@@ -255,7 +262,7 @@ describe("Device.useFindModal", () => {
     });
     await renderModalOpener(Device.useFindModal, [{ hardware }], { client });
     await screen.findByText(dev.name);
-    expect(screen.getByText("en5.Slot 3 given")).toBeTruthy();
+    expect(treatment(screen.getByText("en5.Slot 3 given"))).toBe("prose");
   });
 
   it("should say the integration is off when a running Driver does not have it", async () => {

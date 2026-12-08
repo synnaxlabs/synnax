@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/synnaxlabs/synnax/cmd/cert"
+	"github.com/synnaxlabs/synnax/cmd/duration"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 )
@@ -28,6 +29,7 @@ const (
 	FlagPassword            = "password"
 	FlagNoDriver            = "no-driver"
 	FlagSlowConsumerTimeout = "slow-consumer-timeout"
+	FlagStreamPartSize      = "stream-part-size"
 	FlagSessionIdleTimeout  = "session-idle-timeout"
 	FlagAuthMethods         = "auth-methods"
 	// FlagOIDCProviders is read from the config file only. It holds a list of
@@ -48,6 +50,8 @@ const (
 	FlagNoUpdateBackup               = "no-update-backup"
 )
 
+const defaultStreamPartSize = 1 << 20
+
 // AddFlags adds the start flags to the given command.
 func AddFlags(cmd *cobra.Command) {
 	cert.AddFlags(cmd)
@@ -55,14 +59,14 @@ func AddFlags(cmd *cobra.Command) {
 	cmd.Flags().StringSlice(
 		FlagEnableIntegrations,
 		nil,
-		"Integrations to enable on the embedded Driver (arc, ethercat, file, "+
-			"http, labjack, modbus, ni, opc)",
+		"Integrations to enable on the embedded Driver (arc, can, ethercat, file, "+
+			"http, labjack, modbus, ni, opc, serial, tcp, udp)",
 	)
 	cmd.Flags().StringSlice(
 		FlagDisableIntegrations,
 		nil,
-		"Integrations to disable on the embedded Driver (arc, ethercat, file, "+
-			"http, labjack, modbus, ni, opc)",
+		"Integrations to disable on the embedded Driver (arc, can, ethercat, file, "+
+			"http, labjack, modbus, ni, opc, serial, tcp, udp)",
 	)
 	AddDataFlag(cmd)
 	cmd.Flags().BoolP(FlagMem, "m", false, "Use in-memory storage")
@@ -76,6 +80,12 @@ func AddFlags(cmd *cobra.Command) {
 		FlagFIPS,
 		false,
 		"Restrict password hashing to PBKDF2, the one password hash NIST approves",
+	)
+	cmd.Flags().Bool(
+		flagHybridKeyExchangeRequired,
+		false,
+		"Accept only TLS clients that use the hybrid post-quantum key exchange "+
+			"X25519MLKEM768",
 	)
 	cmd.Flags().String(FlagUsername, "synnax", "Username for the admin user")
 	cmd.Flags().String(FlagPassword, "seldon", "Password for the admin user")
@@ -96,7 +106,8 @@ func AddFlags(cmd *cobra.Command) {
 		false,
 		"Stop the Core when its standard input closes. For a parent process that manages the Core through a pipe",
 	)
-	cmd.Flags().Duration(
+	duration.AddFlag(
+		cmd.Flags(),
 		FlagSessionIdleTimeout,
 		auth.DefaultIdleTimeout,
 		"End a session after this long without a request from its client",
@@ -110,22 +121,32 @@ func AddFlags(cmd *cobra.Command) {
 		},
 		"Login methods the Core accepts (password, api_key, oidc)",
 	)
-	cmd.Flags().Duration(
+	duration.AddFlag(
+		cmd.Flags(),
 		FlagSlowConsumerTimeout,
 		2500*time.Millisecond,
 		"Terminate slow consumers of the relay after this timeout",
 	)
-	cmd.Flags().Duration(
+	cmd.Flags().Int(
+		FlagStreamPartSize,
+		defaultStreamPartSize,
+		"Largest message in bytes that a stream sends to a client that asks for "+
+			"keep-alives. A larger message goes out in parts",
+	)
+	duration.AddFlag(
+		cmd.Flags(),
 		FlagTaskOpTimeout,
 		60*time.Second,
 		"Duration before reporting stuck task operations in the embedded Driver",
 	)
-	cmd.Flags().Duration(
+	duration.AddFlag(
+		cmd.Flags(),
 		FlagTaskPollInterval,
 		1*time.Second,
 		"Interval between task timeout checks in the embedded Driver",
 	)
-	cmd.Flags().Duration(
+	duration.AddFlag(
+		cmd.Flags(),
 		FlagTaskShutdownTimeout,
 		30*time.Second,
 		"Max time to wait for task workers during embedded Driver shutdown",
@@ -172,6 +193,10 @@ func AddDataFlag(cmd *cobra.Command) {
 		"Directory where the Core will store its data",
 	)
 }
+
+// flagHybridKeyExchangeRequired limits the TLS key exchange of each listener to
+// X25519MLKEM768.
+const flagHybridKeyExchangeRequired = "hybrid-key-exchange-required"
 
 const (
 	FlagLicenseKey  = "license-key"

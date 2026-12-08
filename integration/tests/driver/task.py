@@ -19,6 +19,7 @@ import sys
 from abc import abstractmethod
 from collections.abc import Callable
 from contextlib import AbstractContextManager, ExitStack
+from dataclasses import dataclass
 from typing import Protocol, TypeAlias
 
 from pydantic import ValidationError
@@ -26,6 +27,7 @@ from pydantic import ValidationError
 import synnax as sy
 from framework.test_case import TestCase
 from framework.utils import hold
+from freighter import UnaryClient
 from freighter.websocket import ConnectionClosedError
 from x.telem import to_float
 
@@ -67,6 +69,8 @@ class DriverTask[ConfigT: sy.task.StartConfig](Protocol):
         self, device_client: sy.device.Client
     ) -> sy.Device | None: ...
 
+    def write_bindings(self, client: UnaryClient) -> None: ...
+
 
 Task: TypeAlias = DriverTask[sy.task.StartConfig]
 """The bound of the task that a TaskCase tests."""
@@ -101,6 +105,140 @@ def create_channel(
             index=index,
             retrieve_if_name_exists=True,
         ).key
+    )
+
+
+def create_states(client: sy.Synnax, name: str, words: list[str]) -> sy.icd.States:
+    """Create an enumeration named name whose entry i has the key words[i] and the
+    value i, and return states that link it with each of words."""
+    created = client.enumerations.create(
+        name=name,
+        entries=[
+            sy.enumeration.Entry(key=w, value=i, name=w) for i, w in enumerate(words)
+        ],
+    )
+    return sy.icd.States(
+        enumeration=created.key,
+        words=[sy.icd.Word(text=w, entry=w) for w in words],
+    )
+
+
+def create_json_read(
+    client: sy.Synnax,
+    name: str,
+    bindings: list[tuple[sy.icd.JSONField, int]],
+    index: sy.icd.JSONField | None = None,
+) -> tuple[sy.icd.Key, sy.icd.ReadMessage]:
+    """Create an ICD named name with one JSON message that holds the fields of
+    bindings. Return its key and a read message that writes each field to its channels.
+
+    :param bindings: Each field of the message, with the channel it writes to. A field
+        can write to several channels.
+    :param index: The field of bindings whose channel indexes the others. None stamps
+        each sample with the time it arrives.
+    """
+    fields = list({f.key: f for f, _ in bindings}.values())
+    message = sy.icd.Message(name=name, payload=sy.icd.JSONPayload(fields=fields))
+    ic = client.icds.create(name=name, messages=[message])
+    return ic.key, sy.icd.ReadMessage(
+        message=message.key,
+        index=None if index is None else index.key,
+        bindings=[sy.icd.ReadBinding(field=f.key, channel=ch) for f, ch in bindings],
+    )
+
+
+def create_json_write(
+    client: sy.Synnax,
+    name: str,
+    bindings: list[tuple[sy.icd.JSONField, int]],
+    fields: list[sy.icd.JSONField] | None = None,
+) -> tuple[sy.icd.Key, sy.icd.WriteMessage]:
+    """Create an ICD named name with one JSON message that holds the fields of
+    bindings and fields. Return its key and a write message that fills each field of
+    bindings from its channel.
+
+    :param fields: The other fields of the message. Each sends its default.
+    """
+    message = sy.icd.Message(
+        name=name,
+        payload=sy.icd.JSONPayload(fields=[f for f, _ in bindings] + (fields or [])),
+    )
+    ic = client.icds.create(name=name, messages=[message])
+    return ic.key, sy.icd.WriteMessage(
+        message=message.key,
+        bindings=[
+            sy.icd.ChannelWriteBinding(field=f.key, channel=ch) for f, ch in bindings
+        ],
+    )
+
+
+def create_sensor_bindings(
+    client: sy.Synnax, prefix: str, states: str
+) -> list[tuple[sy.icd.JSONField, int]]:
+    """Create the temperature, count, and running channels of a JSON sensor payload
+    on the index {prefix}_sensors_time. Return the /temperature, /count, and /state
+    fields bound to them, with /state read through the states named states."""
+    idx = create_index(client, f"{prefix}_sensors_time").key
+    f64, i64, u8 = sy.DataType.FLOAT64, sy.DataType.INT64, sy.DataType.UINT8
+    name = f"{prefix}_sensors"
+    return [
+        (
+            sy.icd.FloatJSONField(name="temperature", pointer="/temperature"),
+            create_channel(
+                client, name=f"{name}_temperature", data_type=f64, index=idx
+            ),
+        ),
+        (
+            sy.icd.IntegerJSONField(name="count", pointer="/count"),
+            create_channel(client, name=f"{name}_count", data_type=i64, index=idx),
+        ),
+        (
+            sy.icd.UnsignedJSONField(
+                name="state",
+                pointer="/state",
+                states=create_states(client, states, ["idle", "running"]),
+            ),
+            create_channel(client, name=f"{name}_running", data_type=u8, index=idx),
+        ),
+    ]
+
+
+@dataclass
+class ScalarAndTimed:
+    """The bindings of two JSON payloads: a bare float32 stamped on arrival, and a
+    float64 at /value that carries its own timestamp at /timestamp."""
+
+    scalar: list[tuple[sy.icd.JSONField, int]]
+    stamp: sy.icd.JSONField
+    timed: list[tuple[sy.icd.JSONField, int]]
+
+
+def create_scalar_and_timed(client: sy.Synnax, prefix: str) -> ScalarAndTimed:
+    """Create the channels of ScalarAndTimed, named {prefix}_scalar_* and
+    {prefix}_timed_*."""
+    scalar = create_channel(
+        client,
+        name=f"{prefix}_scalar_value",
+        data_type=sy.DataType.FLOAT32,
+        index=create_index(client, f"{prefix}_scalar_time").key,
+    )
+    timed_idx = create_index(client, f"{prefix}_timed_time").key
+    timed = create_channel(
+        client,
+        name=f"{prefix}_timed_value",
+        data_type=sy.DataType.FLOAT64,
+        index=timed_idx,
+    )
+    stamp = sy.icd.TimestampJSONField(
+        name="timestamp", pointer="/timestamp", time_format="unix_ns"
+    )
+    return ScalarAndTimed(
+        scalar=[(sy.icd.FloatJSONField(name="value", pointer=""), scalar)],
+        stamp=stamp,
+        timed=[
+            (stamp, timed_idx),
+            (sy.icd.FloatJSONField(name="value", pointer="/value"), timed),
+        ],
     )
 
 
@@ -296,6 +434,37 @@ def run_and_expect_rejection(
         finally:
             internal.execute_command("stop")
     return None
+
+
+def assert_duplicate_channel_rejected(
+    case: TestCase,
+    task_a: DriverTask[sy.task.StartConfig],
+    task_b: DriverTask[sy.task.StartConfig],
+) -> None:
+    """Run task A, then fail the case unless the Driver rejects starting task B, which
+    uses a channel that task A already holds. Both tasks are cleaned up."""
+    case.client.tasks.configure(task_a)
+    case.log("  Task A configured")
+
+    rejected = False
+    try:
+        with task_a.run():
+            case.log("  Task A running")
+            case.client.tasks.configure(task_b)
+            case.log("  Task B configured (attempting run)")
+            message = run_and_expect_rejection(case.client, task_b)
+            if message is not None:
+                case.log(f"  Correctly rejected on run: {message}")
+                rejected = True
+    finally:
+        cleanup_task(case.client, task_a)
+        cleanup_task(case.client, task_b)
+
+    if not rejected:
+        case.fail(
+            "Driver did not reject second task using the "
+            "same channel — both tasks ran simultaneously"
+        )
 
 
 def assert_configure_rejected(
@@ -650,7 +819,8 @@ class TaskCase[TaskT: Task](TestCase):
 
     Provides setup/cleanup, channel key extraction, and generic assertions.
     Subclasses must set task_name, and device_name unless they override
-    retrieve_device.
+    retrieve_device. They implement create, or create_task when the task reads no
+    device.
     """
 
     task_name: str
@@ -662,7 +832,6 @@ class TaskCase[TaskT: Task](TestCase):
     COMMAND_TIMEOUT: sy.TimeSpan = 5 * sy.TimeSpan.SECOND
     """How long a start or stop waits for the Driver to acknowledge it."""
 
-    @abstractmethod
     def create(
         self,
         *,
@@ -671,7 +840,19 @@ class TaskCase[TaskT: Task](TestCase):
         sample_rate: sy.Rate,
         stream_rate: sy.Rate,
     ) -> TaskT:
-        """Factory method to create protocol-specific task."""
+        """Create the protocol-specific task on device. A subclass overrides this or
+        create_task."""
+        raise NotImplementedError
+
+    def create_task(self) -> TaskT:
+        """Create the task that the test runs, through create with the device that
+        retrieve_device returns."""
+        return self.create(
+            device=self.retrieve_device(),
+            task_name=self.task_name,
+            sample_rate=self.SAMPLE_RATE,
+            stream_rate=self.STREAM_RATE,
+        )
 
     def retrieve_device(self) -> sy.Device:
         """Return the device that the task reads from or writes to."""
@@ -679,13 +860,7 @@ class TaskCase[TaskT: Task](TestCase):
 
     def setup(self) -> None:
         """Create and configure task."""
-        # Create task using child implementation
-        self.tsk = self.create(
-            device=self.retrieve_device(),
-            task_name=self.task_name,
-            sample_rate=self.SAMPLE_RATE,
-            stream_rate=self.STREAM_RATE,
-        )
+        self.tsk = self.create_task()
 
         # Configure task in Synnax
         try:

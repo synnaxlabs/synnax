@@ -29,7 +29,7 @@ ReadConfig struct extends task.PersistConfig {
     device           device.Key = "" {
         @doc value "is the key of the HTTP server device to poll."
     }
-    rate             telem.Rate = 1 {
+    rate             telem.Rate = 1Hz {
         @doc value "is the polling rate applied to all endpoints, in Hertz."
     }
     endpoints        ReadEndpoint[] {
@@ -47,6 +47,7 @@ ReadConfig struct extends task.PersistConfig {
         configures an HTTP read task, which polls one or more endpoints on an HTTP
         server device and writes extracted JSON values to Synnax channels.
     """
+    @go entry   "http_read_config"
     @go imex    body
     @go marshal
     @go migrate

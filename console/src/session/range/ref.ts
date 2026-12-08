@@ -18,7 +18,7 @@ import {
   type Window,
 } from "@synnaxlabs/x";
 
-import { BUILT_IN, type State } from "@/session/range/slice";
+import { BUILTIN, type State } from "@/session/range/slice";
 
 /** @returns the reference a visualization stores to show the session range. */
 export const toRef = (state: State): ranger.Ref => {
@@ -31,7 +31,7 @@ export const toRef = (state: State): ranger.Ref => {
 };
 
 /** The reference that new plots and channels show: the shortest rolling window. */
-export const RECENT_REF: ranger.Ref = toRef(BUILT_IN[0]);
+export const RECENT_REF: ranger.Ref = toRef(BUILTIN[0]);
 
 const windowsEqual = (a: Window, b: Window): boolean => {
   if (a.variant === "dynamic")

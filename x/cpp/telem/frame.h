@@ -153,11 +153,8 @@ public:
         bool operator==(const Iterator &other) const { return pos == other.pos; }
 
     private:
-        // NOTE: These are pointers rather than references to satisfy the C++ standard
-        // requirement that forward iterators be CopyAssignable. References cannot be
-        // reseated, which would delete the copy assignment operator. There are no
-        // lifecycle concerns because the Iterator is only valid while the parent Frame
-        // exists - the same contract as STL container iterators.
+        // Pointers, not references, keep the iterator CopyAssignable, as a forward
+        // iterator must be. The iterator is valid only while its Frame exists.
         std::vector<std::uint32_t> *channels;
         std::vector<Series> *series;
         size_t pos;
@@ -179,8 +176,6 @@ private:
     static inline std::vector<std::uint32_t> empty_channels{};
     static inline std::vector<Series> empty_series{};
 };
-
-// ==================== Protobuf translators ====================
 
 inline pb::Frame Frame::to_proto() const {
     pb::Frame pb;

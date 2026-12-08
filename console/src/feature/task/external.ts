@@ -9,6 +9,7 @@
 
 import { task } from "@synnaxlabs/client";
 
+import { CAN } from "@/feature/can";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
@@ -18,14 +19,23 @@ import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
 import { PagerDuty } from "@/feature/pagerduty";
+import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
 import { Selector, SELECTOR_TAB_TYPE } from "@/feature/task/Selector";
 import { TAB } from "@/feature/task/tab";
-import { getIcon, getPlotChannels, parseType } from "@/feature/task/types";
+import {
+  getIcon,
+  getIntegration,
+  getPlotChannels,
+  parseType,
+} from "@/feature/task/types";
+import { TCP } from "@/feature/tcp";
+import { UDP } from "@/feature/udp";
 import type { Command } from "@/platform/command";
 import type { Panel } from "@/platform/panel";
 import type { Task } from "@/platform/task";
 
+export * from "@/feature/task/ContextMenu";
 export * from "@/feature/task/link";
 export * from "@/feature/task/notifications";
 export * from "@/feature/task/search";
@@ -36,7 +46,12 @@ export * from "@/feature/task/tree";
 export * from "@/feature/task/types";
 export * from "@/platform/task/external";
 
-export const REGISTRY: Task.Registry = { getIcon, parseType, getPlotChannels };
+export const REGISTRY: Task.Registry = {
+  getIcon,
+  parseType,
+  getPlotChannels,
+  getIntegration,
+};
 
 export const COMMANDS: Command.Command[] = [
   ...EtherCAT.Task.COMMANDS,
@@ -49,6 +64,10 @@ export const COMMANDS: Command.Command[] = [
   ...OPCUA.Task.COMMANDS,
   ...PagerDuty.Task.COMMANDS,
   ...Sift.Task.COMMANDS,
+  ...Serial.Task.COMMANDS,
+  ...TCP.Task.COMMANDS,
+  ...UDP.Task.COMMANDS,
+  ...CAN.Task.COMMANDS,
 ];
 
 export const TABS: Panel.Tabs = {

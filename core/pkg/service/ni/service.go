@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package ni stores the NI chassis, devices, and task configs that the Driver uses to
+// run NI-DAQmx tasks. It also moves legacy NI devices into its own tables.
 package ni
 
 import (
@@ -14,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/versions"
@@ -33,14 +36,22 @@ import (
 // ServiceConfig is the configuration for opening the NI service.
 type ServiceConfig struct {
 	// DB is the database config records, chassis, and devices are stored in.
+	//
 	// [REQUIRED]
 	DB *gorp.DB
 	// Status stores the status of each chassis and device.
+	//
 	// [REQUIRED]
 	Status *status.Service
 	// Signals publishes chassis and device changes.
+	//
 	// [OPTIONAL]
 	Signals *signals.Provider
+	// Legacy holds the devices that open moves into the chassis and device tables,
+	// before the config migrations run. Nil leaves the legacy devices in place.
+	//
+	// [OPTIONAL]
+	Legacy *legacydevice.Service
 	alamos.Instrumentation
 }
 
@@ -51,6 +62,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Signals = override.Nil(c.Signals, other.Signals)
+	c.Legacy = override.Nil(c.Legacy, other.Legacy)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -85,6 +97,10 @@ type Service struct {
 	closer  xio.MultiCloser
 }
 
+// danglingDevices clears each config reference to a device that did not move into the
+// typed device table, such as a quarantined device.
+const danglingDevices = "v63_ni_config_dangling_devices"
+
 // OpenService opens the NI service with the provided configuration. If error is nil,
 // the service is ready for use and must be closed by calling Close to prevent resource
 // leaks.
@@ -112,6 +128,18 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.Devices) {
 		return nil, err
 	}
+	if cfg.Legacy != nil {
+		if err = gorp.Migrate(ctx, gorp.MigrateConfig{
+			Instrumentation: cfg.Instrumentation,
+			DB:              cfg.DB,
+			Namespace:       "ni_cutover",
+			Migrations: []gorp.Migration{
+				s.legacyMigration(cfg.Legacy, cfg.Status),
+			},
+		}); !ok(err, nil) {
+			return nil, err
+		}
+	}
 	if s.AnalogRead, err = config.OpenService(
 		ctx, config.ServiceConfig[AnalogReadConfig]{
 			DB:         cfg.DB,
@@ -119,7 +147,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Migrations: []gorp.Migration{
 				v3.AnalogReadMigration,
 				v4.AnalogReadMigration,
-				v4.AnalogReadRangeMigration,
+				gorp.DanglingMigration(danglingDevices),
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_analog_read",
@@ -129,10 +157,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			SetEntryKey:     (*AnalogReadConfig).SetKey,
 			PatchEntry:      (*AnalogReadConfig).Patch,
 			HashEntry:       (*AnalogReadConfig).HashContent,
-			ReconcileEntry: func(_ context.Context, _ gorp.Tx, c *AnalogReadConfig) error {
-				v4.OrderAIRanges(c.Channels)
-				return nil
-			},
 			ValidateEntry: func(c *AnalogReadConfig) error {
 				v := validate.New("ni.AnalogReadConfig")
 				v.Exec(c.Validate)
@@ -150,7 +174,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Migrations: []gorp.Migration{
 				v3.AnalogWriteMigration,
 				v4.AnalogWriteMigration,
-				v4.AnalogWriteRangeMigration,
+				gorp.DanglingMigration(danglingDevices),
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_analog_write",
@@ -160,11 +184,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			SetEntryKey:     (*AnalogWriteConfig).SetKey,
 			PatchEntry:      (*AnalogWriteConfig).Patch,
 			HashEntry:       (*AnalogWriteConfig).HashContent,
-			ReconcileEntry: func(_ context.Context, _ gorp.Tx, c *AnalogWriteConfig) error {
-				v4.OrderAORanges(c.Channels)
-				return nil
-			},
-			ValidateEntry: (*AnalogWriteConfig).Validate,
+			ValidateEntry:   (*AnalogWriteConfig).Validate,
 		},
 	); !ok(err, s.AnalogWrite) {
 		return nil, err
@@ -176,7 +196,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Migrations: []gorp.Migration{
 				v3.CounterReadMigration,
 				v4.CounterReadMigration,
-				v4.CounterReadRangeMigration,
+				gorp.DanglingMigration(danglingDevices),
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_counter_read",
@@ -186,10 +206,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			SetEntryKey:     (*CounterReadConfig).SetKey,
 			PatchEntry:      (*CounterReadConfig).Patch,
 			HashEntry:       (*CounterReadConfig).HashContent,
-			ReconcileEntry: func(_ context.Context, _ gorp.Tx, c *CounterReadConfig) error {
-				v4.OrderCIRanges(c.Channels)
-				return nil
-			},
 			ValidateEntry: func(c *CounterReadConfig) error {
 				v := validate.New("ni.CounterReadConfig")
 				v.Exec(c.Validate)
@@ -207,6 +223,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Migrations: []gorp.Migration{
 				v3.DigitalReadMigration,
 				v4.DigitalReadMigration,
+				gorp.DanglingMigration(danglingDevices),
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_digital_read",
@@ -233,6 +250,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Migrations: []gorp.Migration{
 				v3.DigitalWriteMigration,
 				v4.DigitalWriteMigration,
+				gorp.DanglingMigration(danglingDevices),
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_digital_write",

@@ -52,7 +52,10 @@ export const removeZ = z.object({
     .string()
     .array()
     .default(() => []),
-  /** key is the key of the list entry or the name of the object field. */
+  /**
+   * key is the key of the list entry or the name of the object field. The key of a
+   * string entry is the string.
+   */
   key: z.string(),
   /** guards are the variant guards for the path. */
   guards: guardZ.array().default(() => []),
@@ -69,7 +72,10 @@ export const insertZ = z.object({
     .string()
     .array()
     .default(() => []),
-  /** value is the new entry. It is an object with a string key. */
+  /**
+   * value is the new entry: an object with a string key, or a string that is its own
+   * key.
+   */
   value: caseconv.preserveCase(z.unknown()),
   /**
    * after is the key of the entry that the new entry goes after. The entry goes first

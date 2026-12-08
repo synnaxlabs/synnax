@@ -9,6 +9,7 @@
 
 export * from "@/actions/actions";
 export {
+  type CommitOptions,
   Controller,
   type ControllerParams,
   type Domain,

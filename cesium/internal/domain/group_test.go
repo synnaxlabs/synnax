@@ -157,12 +157,12 @@ var _ = Describe("Group", func() {
 				}))
 				// end returns the end of the last domain that a reader of d sees.
 				end := func(d *domain.DB) telem.TimeStamp {
-					i := d.OpenIterator(domain.IterRange(telem.TimeRangeMax))
-					defer func() { Expect(i.Close()).To(Succeed()) }()
-					if !i.SeekLast(ctx) {
+					c := d.OpenCursor(domain.IterRange(telem.TimeRangeMax))
+					defer func() { Expect(c.Close()).To(Succeed()) }()
+					if !c.SeekLast(ctx) {
 						return 0
 					}
-					return i.TimeRange().End
+					return c.TimeRange().End
 				}
 				var (
 					g  domain.Group
@@ -290,7 +290,8 @@ var _ = Describe("Group", func() {
 			commitIn(ctx, openWriter(ctx, 10), 20, nil)
 			commitIn(ctx, openWriter(ctx, 30), 40, &g)
 			commitIn(ctx, openWriter(ctx, 50), 60, nil)
-			i := DeferClose(db.OpenIterator(domain.IterRange(telem.TimeRangeMax)))
+			i := db.OpenCursor(domain.IterRange(telem.TimeRangeMax))
+			DeferCleanup(i.Close)
 			Expect(i.SeekGE(ctx, 35*telem.SecondTS)).To(BeTrue())
 			Expect(i.TimeRange()).To(Equal(seconds(50, 60)))
 			Expect(i.Prev()).To(BeTrue())
@@ -311,12 +312,12 @@ var _ = Describe("Group", func() {
 				Expect(w.Commit(ctx, 20*telem.SecondTS, nil)).To(Succeed())
 				MustSucceed(w.Write([]byte{3, 4}))
 				Expect(w.Commit(ctx, 30*telem.SecondTS, &g)).To(Succeed())
-				Expect(db.Delete(
+				MustSucceed(db.Delete(
 					ctx,
 					seconds(10, 25),
 					fixedOffset(0),
 					fixedOffset(3),
-				)).To(Succeed())
+				))
 				Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(25, 30)}))
 				Expect(read(ctx)).To(Equal([]byte{4}))
 			})
@@ -325,12 +326,12 @@ var _ = Describe("Group", func() {
 			var g domain.Group
 			commitIn(ctx, openWriter(ctx, 10), 20, nil)
 			commitIn(ctx, openWriter(ctx, 30), 40, &g)
-			Expect(db.Delete(
+			MustSucceed(db.Delete(
 				ctx,
 				seconds(10, 20),
 				fixedOffset(0),
 				fixedOffset(1),
-			)).To(Succeed())
+			))
 			Expect(visible(ctx)).To(BeEmpty())
 			g.Publish()
 			Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(30, 40)}))
@@ -420,7 +421,7 @@ var _ = Describe("Group", func() {
 				Expect(changes).To(Equal([]telem.TimeRange{seconds(10, 20)}))
 			})
 
-		It("Should report the change of an unpublished commit that a delete reaches",
+		It("Should return the change of an unpublished commit that a delete reaches",
 			func(ctx SpecContext) {
 				var g domain.Group
 				commitIn(ctx, openWriter(ctx, 30), 40, nil)
@@ -430,13 +431,10 @@ var _ = Describe("Group", func() {
 					seconds(10, 20),
 					fixedOffset(0),
 					fixedOffset(1),
-				)).To(Succeed())
-				Expect(changes).To(Equal([]telem.TimeRange{
-					seconds(10, 20),
-					seconds(10, 20),
-				}))
+				)).To(Equal([]telem.TimeRange{seconds(10, 20), seconds(10, 20)}))
+				Expect(changes).To(BeEmpty())
 				g.Publish()
-				Expect(changes).To(HaveLen(2))
+				Expect(changes).To(BeEmpty())
 			})
 	})
 })

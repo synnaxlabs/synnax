@@ -359,6 +359,67 @@ var _ = Describe("Go Query Plugin", func() {
 			)
 
 			It(
+				"Should weigh the @search secondary fields below the others",
+				func() {
+					source := `
+					@go output "core/pkg/service/foo"
+
+					Label = string
+
+					Foo struct {
+						key uuid @key
+						name string @search
+						label Label {
+							@search secondary
+						}
+						note string {
+							@search secondary
+						}
+						@resource type "foo"
+						@retrieve
+					}
+				`
+					resp := MustGenerate(source, "foo", loader, p)
+					ExpectContent(resp, "retrieve.gen.go").
+						ToPreserveOrder(
+							"search: gorp.NewWeightedSearchIndex[uuid.UUID, Foo](",
+							`"search",`,
+							"func(e *Foo) []string {",
+							"return []string{e.Name}",
+							"},",
+							"func(e *Foo) []string {",
+							`if e.Label == "" && e.Note == "" {`,
+							"return nil",
+							"}",
+							"return []string{string(e.Label), e.Note}",
+							"},",
+							"),",
+						).
+						ToNotContain("gorp.NewSearchIndex[").
+						ToBeValidGoSource()
+				},
+			)
+
+			It("Should refuse @search secondary on every @search field", func() {
+				source := `
+					@go output "core/pkg/service/foo"
+
+					Foo struct {
+						key uuid @key
+						note string {
+							@search secondary
+						}
+						@resource type "foo"
+						@retrieve
+					}
+				`
+				req := MustGenerateRequest(source, "foo", loader)
+				Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+					"foo.Foo: @search secondary needs a @search field that is not secondary",
+				)))
+			})
+
+			It(
 				"Should register the search index with the field indexes",
 				func() {
 					source := `
@@ -749,6 +810,167 @@ var _ = Describe("Go Query Plugin", func() {
 				req := MustGenerateRequest(source, "rack", loader)
 				Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
 					"rack.Rack: @filter on the @key field key duplicates MatchKeys",
+				)))
+			})
+
+			It("Should match only the entries that hold an optional field", func() {
+				source := `
+					@go output "core/pkg/service/device"
+
+					Device struct {
+						key    uuid {
+							@key
+						}
+						serial string? {
+							@filter
+						}
+						spare  bool? {
+							@filter
+						}
+						tags   string[]? {
+							@filter
+						}
+						@resource type "device"
+						@retrieve
+					}
+				`
+				resp := MustGenerate(source, "device", loader, p)
+				ExpectContent(resp, "retrieve.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"func MatchSerials(vals ...string) Filter",
+						"return e.Serial != nil && want.Contains(*e.Serial), nil",
+						"func MatchHasSerial(has bool) Filter",
+						"return (e.Serial != nil) == has, nil",
+						"return e.Spare != nil && *e.Spare == v, nil",
+						"func MatchHasSpare(has bool) Filter",
+						"return slices.Contains(e.Tags, v), nil",
+						"return (e.Tags != nil) == has, nil",
+					)
+			})
+
+			It("Should generate a unique index that skips an absent value", func() {
+				source := `
+					@go output "core/pkg/service/device"
+
+					Device struct {
+						key      uuid {
+							@key
+						}
+						serial   string? {
+							@filter
+							@index unique
+						}
+						resource string {
+							@index unique
+						}
+						@resource type "device"
+						@retrieve
+					}
+				`
+				resp := MustGenerate(source, "device", loader, p)
+				ExpectContent(resp, "retrieve.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"*gorp.UniqueIndex[uuid.UUID, Device, string]",
+						"serial: gorp.NewUniqueIndex[uuid.UUID, Device, string](",
+						`"device.Device.serial",`,
+						"if e.Serial == nil {",
+						"var none string",
+						"return *e.Serial, true",
+						`"device.Device.resource",`,
+						"return e.Resource, true },",
+						"return r.indexes.serial.Filter(vals...)",
+					)
+			})
+
+			It("Should give each type its own unique space", func() {
+				source := `
+					@go output "core/pkg/service/device"
+
+					Kind enum {
+						a = "a"
+					}
+
+					Device struct {
+						key  uuid {
+							@key
+						}
+						name string {
+							@index unique
+						}
+						kind Kind {
+							@index unique
+						}
+						@resource type "device"
+						@retrieve
+					}
+				`
+				resp := MustGenerate(source, "device", loader, p)
+				ExpectContent(resp, "retrieve.gen.go").
+					ToBeValidGoSource().
+					ToContain(`"device.Device.name",`, `"device.Device.kind",`).
+					ToNotContain(`"device.name",`)
+			})
+
+			DescribeTable("Should reject a unique index it cannot build",
+				func(field, message string) {
+					source := `
+						@go output "core/pkg/service/device"
+
+						Span struct {
+							start int64
+						}
+
+						Device struct {
+							key uuid {
+								@key
+							}
+							` + field + `
+							@resource type "device"
+							@retrieve
+						}
+					`
+					req := MustGenerateRequest(source, "device", loader)
+					Expect(p.Generate(req)).Error().
+						To(MatchError(ContainSubstring(message)))
+				},
+				Entry("with another index",
+					"name string {\n@index unique\n@index sorted\n}",
+					"cannot hold the field name, which takes another index"),
+				Entry("over an array",
+					"tags string[] { @index unique }",
+					"a unique index cannot hold the field tags, which is not a string"),
+				Entry("over any value",
+					"value any { @index unique }",
+					"cannot hold the field value, which is not a string"),
+				Entry("over a struct",
+					"span Span { @index unique }",
+					"a unique index cannot hold the field span, which is not a string"),
+				Entry("over bytes",
+					"data bytes { @index unique }",
+					"a unique index cannot hold the field data, which is not a string"),
+			)
+
+			It("Should reject a lookup index on an optional field", func() {
+				source := `
+					@go output "core/pkg/service/device"
+
+					Device struct {
+						key    uuid {
+							@key
+						}
+						serial string? {
+							@filter
+							@index lookup
+						}
+						@resource type "device"
+						@retrieve
+					}
+				`
+				req := MustGenerateRequest(source, "device", loader)
+				Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+					"device.Device: a lookup index cannot hold the optional field serial",
 				)))
 			})
 		})

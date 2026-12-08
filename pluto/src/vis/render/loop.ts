@@ -13,16 +13,15 @@ import type { status } from "@/status/aether";
 import type { CanvasVariant } from "@/vis/render/context";
 
 /**
- * A function that executes the render in the loop. This function can return an
- * optional cleanup that is executed before the next render. This cleanup function will
- * be passed the signature of the previous render request.
+ * Renders a component. It can return a cleanup, which runs before the next render with
+ * the same key.
  */
 export interface Renderer {
   (): Cleanup | void;
 }
 
 /**
- * A request to render a component in the aether visualization tree. Submit a complete
+ * A request to render a component in the Aether visualization tree. Submit a complete
  * version of this request to the {@link Loop} to render a component.
  */
 export interface Request {
@@ -44,11 +43,7 @@ export interface Request {
    * unnecessarily clear canvases that should persist.
    */
   canvases: CanvasVariant[];
-  /**
-   * An async function that performs the render. This function can return an optional
-   * cleanup that is executed before the next render. This cleanup function will be
-   * passed the signature of the previous render request.
-   */
+  /** Draws the component. See {@link Renderer}. */
   render: Renderer;
 }
 
@@ -88,7 +83,7 @@ interface LoopParams {
 }
 
 /**
- * Implements the main rendering loop for Synnax's aether components, accepting requests
+ * Implements the main rendering loop for Synnax's Aether components, accepting requests
  * into a queue and rendering them in sync with the browser animation frame.
  */
 export class Loop {
@@ -103,7 +98,7 @@ export class Loop {
   private readonly present?: (drawn: Set<CanvasVariant>) => void;
   /** Instrumentation for logging, tracing, metrics, etc. */
   private readonly instrumentation: alamos.Instrumentation;
-  /** A function to add status to the status bar. */
+  /** Reports an error that a render throws. */
   private readonly handleError: status.ErrorHandler;
   /**
    * While true, the loop holds back afterRender and every request that draws on the GL
@@ -136,7 +131,6 @@ export class Loop {
     add(this.requests, req);
   }
 
-  /** Execute the render. */
   private render(): void {
     const { requests, held } = this;
     if (this.glLost)
@@ -179,7 +173,6 @@ export class Loop {
   }
 
   private renderSync() {
-    /** Render components. */
     const { requests } = this;
     requests.forEach((req) => {
       try {
@@ -195,7 +188,6 @@ export class Loop {
     });
   }
 
-  /** Starts the rendering loop. */
   private start(): void {
     const render = () => {
       try {

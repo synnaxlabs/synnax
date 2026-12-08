@@ -17,10 +17,8 @@ import { ICD as PICD } from "@synnaxlabs/pluto";
 import type { deep } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
-import { converts, unbind } from "@/platform/icd/dataType";
 import { useFormats } from "@/platform/icd/Formats";
-import { isReadable, type ReadSource, suit, type TreeField } from "@/platform/icd/read";
-import { useSuit } from "@/platform/icd/useSuit";
+import type { ReadSource, TreeField } from "@/platform/icd/read";
 import { Task } from "@/platform/task";
 
 export interface MessageLabelProps {
@@ -68,10 +66,9 @@ export const ReadCheckbox: FC<ReadCheckboxProps> = ({
   const bound = PForm.useFieldValue(bindings).some(
     ({ field: key }) => key === field.key,
   );
-  const readable = isReadable(field);
   let tooltip: string | undefined = bound ? "Disable" : "Enable";
   if (isPreview) tooltip = undefined;
-  else if (!readable) tooltip = UNREADABLE_TOOLTIP;
+  else if (!field.readable) tooltip = UNREADABLE_TOOLTIP;
   return (
     <Input.Checkbox
       value={bound}
@@ -79,41 +76,9 @@ export const ReadCheckbox: FC<ReadCheckboxProps> = ({
       checkedIcon={<Status.Indicator variant="success" />}
       uncheckedIcon={<Status.Indicator variant="disabled" />}
       size="small"
-      disabled={isPreview || !readable || disabled}
+      disabled={isPreview || !field.readable || disabled}
       aria-label={`Read ${field.name}`}
       tooltip={tooltip}
     />
   );
-};
-
-export interface SuitReadProps {
-  path: deep.Path<ReadSource>;
-  /** The index of the message in the source's reads. */
-  read: number;
-}
-
-/**
- * Keeps the read of a message suited to its format, and unbinds each channel that its
- * field can no longer convert to.
- */
-export const SuitRead: FC<SuitReadProps> = ({ path, read }) => {
-  const formats = useFormats();
-  const icdKey = PForm.useFieldValue(path.icd);
-  const readPath = path.messages[read];
-  const key = PForm.useFieldValue(readPath.message);
-  const message = PForm.useFieldValue(PICD.formPath.messages[key], {
-    optional: true,
-    ctx: formats.get(icdKey),
-  });
-  useSuit({
-    path: readPath,
-    message,
-    suit,
-    bound: ({ bindings }) => bindings.map((b) => b.channel),
-    unbind: (readMessage, fields, channels) => ({
-      ...readMessage,
-      bindings: unbind(readMessage.bindings, fields, channels, converts),
-    }),
-  });
-  return null;
 };

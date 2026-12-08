@@ -16,6 +16,7 @@ from playwright.sync_api import expect
 import synnax as sy
 from console.case import ConsoleCase
 from console.plot import Plot
+from framework.utils import assert_link_format
 
 
 def _local_days_from_now(days: int) -> datetime:
@@ -228,13 +229,18 @@ class RangeLifecycle(ConsoleCase):
         expect(plot.get_range_tag(self.range_name)).to_be_visible(timeout=5000)
         self.console.layout.close_tab(plot_name)
 
+    def open_labeled_overview(self) -> None:
+        """Open the overview of the labeled range from the range explorer."""
+        assert self.labeled_range_name is not None
+        self.console.ranges.explorer.open()
+        self.console.ranges.overview.open(self.labeled_range_name)
+        self.console.ranges.overview.wait_for(self.labeled_range_name)
+
     def test_change_times_in_overview(self) -> None:
         """Test changing start and end times in the range overview."""
         assert self.labeled_range_name is not None
         self.log("Testing: Change times in overview")
-        self.console.ranges.explorer.open()
-        self.console.ranges.overview.open(self.labeled_range_name)
-        self.console.ranges.overview.wait_for(self.labeled_range_name)
+        self.open_labeled_overview()
 
         self.console.ranges.overview.set_start_time(
             year=2024, month=1, day=1, hour=0, minute=0, second=0
@@ -320,9 +326,7 @@ class RangeLifecycle(ConsoleCase):
         """Test changing stage in the range overview (which also changes times)."""
         assert self.labeled_range_name is not None
         self.log("Testing: Change stage in overview")
-        self.console.ranges.explorer.open()
-        self.console.ranges.overview.open(self.labeled_range_name)
-        self.console.ranges.overview.wait_for(self.labeled_range_name)
+        self.open_labeled_overview()
 
         self.console.ranges.overview.set_stage("In progress")
         self.assert_range_spans_now(self.labeled_range_name)
@@ -406,9 +410,7 @@ class RangeLifecycle(ConsoleCase):
         """Test adding a label to a range in the overview."""
         assert self.labeled_range_name is not None
         self.log("Testing: Add label in overview")
-        self.console.ranges.explorer.open()
-        self.console.ranges.overview.open(self.labeled_range_name)
-        self.console.ranges.overview.wait_for(self.labeled_range_name)
+        self.open_labeled_overview()
 
         self.console.ranges.overview.add_label(self.second_label_name)
 
@@ -419,9 +421,7 @@ class RangeLifecycle(ConsoleCase):
         """Test removing a label from a range in the overview."""
         assert self.labeled_range_name is not None
         self.log("Testing: Remove label in overview")
-        self.console.ranges.explorer.open()
-        self.console.ranges.overview.open(self.labeled_range_name)
-        self.console.ranges.overview.wait_for(self.labeled_range_name)
+        self.open_labeled_overview()
 
         self.console.ranges.overview.remove_label(self.second_label_name)
 
@@ -435,9 +435,7 @@ class RangeLifecycle(ConsoleCase):
         original_rng = self.client.ranges.retrieve(name=self.labeled_range_name)
         original_key = original_rng.key
 
-        self.console.ranges.explorer.open()
-        self.console.ranges.overview.open(self.labeled_range_name)
-        self.console.ranges.overview.wait_for(self.labeled_range_name)
+        self.open_labeled_overview()
 
         new_name = f"RenamedTab_{self.rand_suffix}"
         self.console.layout.rename_tab(
@@ -456,9 +454,7 @@ class RangeLifecycle(ConsoleCase):
         original_rng = self.client.ranges.retrieve(name=self.labeled_range_name)
         original_key = original_rng.key
 
-        self.console.ranges.explorer.open()
-        self.console.ranges.overview.open(self.labeled_range_name)
-        self.console.ranges.overview.wait_for(self.labeled_range_name)
+        self.open_labeled_overview()
 
         new_name = f"RenamedOverview_{self.rand_suffix}"
         self.console.ranges.overview.rename(new_name)
@@ -473,9 +469,7 @@ class RangeLifecycle(ConsoleCase):
         assert self.labeled_range_name is not None
         self.log("Testing: Copy Python code")
         self.console.notifications.close_all()
-        self.console.ranges.explorer.open()
-        self.console.ranges.overview.open(self.labeled_range_name)
-        self.console.ranges.overview.wait_for(self.labeled_range_name)
+        self.open_labeled_overview()
 
         self.console.ranges.overview.copy_python_code()
         key = self.client.ranges.retrieve(name=self.labeled_range_name).key
@@ -488,9 +482,7 @@ class RangeLifecycle(ConsoleCase):
         """Test copying TypeScript code from the range overview."""
         assert self.labeled_range_name is not None
         self.log("Testing: Copy TypeScript code")
-        self.console.ranges.explorer.open()
-        self.console.ranges.overview.open(self.labeled_range_name)
-        self.console.ranges.overview.wait_for(self.labeled_range_name)
+        self.open_labeled_overview()
 
         self.console.ranges.overview.copy_typescript_code()
         key = self.client.ranges.retrieve(name=self.labeled_range_name).key
@@ -503,24 +495,18 @@ class RangeLifecycle(ConsoleCase):
         """Test copying link from the range overview."""
         assert self.labeled_range_name is not None
         self.log("Testing: Copy link")
-        self.console.ranges.explorer.open()
-        self.console.ranges.overview.open(self.labeled_range_name)
-        self.console.ranges.overview.wait_for(self.labeled_range_name)
+        self.open_labeled_overview()
 
         self.console.ranges.overview.copy_link()
         key = self.client.ranges.retrieve(name=self.labeled_range_name).key
         clipboard = self.console.layout.read_clipboard()
-        assert f"range/{key}" in clipboard, (
-            f"Clipboard should hold a link to the range, got '{clipboard}'"
-        )
+        assert_link_format(clipboard, resource_type="range", resource_id=str(key))
 
     def test_download_csv(self) -> None:
         """Test downloading CSV data from the range overview."""
         assert self.labeled_range_name is not None
         self.log("Testing: Download CSV")
-        self.console.ranges.explorer.open()
-        self.console.ranges.overview.open(self.labeled_range_name)
-        self.console.ranges.overview.wait_for(self.labeled_range_name)
+        self.open_labeled_overview()
 
         channel = "sy_node_1_metrics_time"
         csv_content = self.console.ranges.overview.download_csv(

@@ -12,6 +12,7 @@ import { CERTIFICATE, createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Status } from "@synnaxlabs/lyra/status";
+import { treatment } from "@synnaxlabs/lyra/styletest";
 import { deep, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -76,7 +77,7 @@ const DER = Uint8Array.from(
 );
 
 const createStored = async (): Promise<certificate.StoredCertificate> => {
-  const c = await client.certificates.set({
+  const c = await client.certificates.create({
     name: uniqueName("certificate"),
     source: "stored",
     pem: CERTIFICATE.pem,
@@ -303,6 +304,9 @@ describe("Certificate.Field", () => {
       Validity: Secret.Validity.describeCertificate(c, TimeStamp.now()).text,
       "SHA-256": fingerprintOf(c),
     });
+    for (const value of [c.details.subject, fingerprintOf(c)])
+      for (const el of screen.getAllByText(value))
+        expect(treatment(el), value).toBe("prose");
     fireEvent.click(screen.getByRole("button", { name: "Hide details" }));
     expect(screen.queryByRole("term")).toBeNull();
     screen.getByRole("button", { name: "Details" });
@@ -348,10 +352,10 @@ describe("Certificate.Field", () => {
 
   it("shows the path of a file certificate under the field with no badge and no download", async () => {
     const r = await client.racks.create({ name: uniqueName("rack") });
-    const c = await client.certificates.set({
+    const c = await client.certificates.create({
       name: uniqueName("file"),
       source: "file",
-      certificatePath: "/etc/synnax/client.crt",
+      path: "/etc/synnax/client.crt",
       rack: r.key,
     });
     created.push(c.key);
@@ -598,10 +602,10 @@ describe("Certificate.Field", () => {
       client.racks.create({ name: uniqueName("rack") }),
       client.racks.create({ name: uniqueName("rack") }),
     ]);
-    const c = await client.certificates.set({
+    const c = await client.certificates.create({
       name: uniqueName("file"),
       source: "file",
-      certificatePath: "/etc/synnax/client.crt",
+      path: "/etc/synnax/client.crt",
       rack: own.key,
     });
     created.push(c.key);
@@ -671,7 +675,7 @@ describe("Certificate.Field", () => {
       expect.objectContaining({
         name: defaultName,
         source: "file",
-        certificatePath: "/client.crt",
+        path: "/client.crt",
         privateKeyFile: "client.key",
         details: expect.objectContaining({ sha256: stored.details.sha256 }),
       }),
@@ -696,7 +700,7 @@ describe("Certificate.Field", () => {
     created.push(key);
     const c = await client.certificates.retrieve({ key });
     assert(c.source === "file");
-    expect(c.certificatePath).toBe("/etc/ssl/certs/client.crt");
+    expect(c.path).toBe("/etc/ssl/certs/client.crt");
     expect(c.details).toBeUndefined();
     expect(c.privateKeyFile).toBeUndefined();
   });
@@ -722,10 +726,10 @@ describe("Certificate.Field", () => {
       r: rack.Rack,
       name: string,
     ): Promise<certificate.Certificate> => {
-      const c = await client.certificates.set({
+      const c = await client.certificates.create({
         name: `${prefix} ${name}`,
         source: "file",
-        certificatePath: "/etc/ssl/client.crt",
+        path: "/etc/ssl/client.crt",
         rack: r.key,
       });
       created.push(c.key);
@@ -748,13 +752,13 @@ describe("Certificate.Field", () => {
     const r = await client.racks.create({ name: uniqueName("rack") });
     const prefix = uniqueName("keyed certificate");
     const create = async (c: certificate.New): Promise<certificate.Certificate> => {
-      const saved = await client.certificates.set(c);
+      const saved = await client.certificates.create(c);
       created.push(saved.key);
       return saved;
     };
     const file = {
       source: "file" as const,
-      certificatePath: "/etc/a.crt",
+      path: "/etc/a.crt",
       rack: r.key,
     };
     const keyed = await Promise.all([

@@ -45,6 +45,7 @@ int main(int argc, char *argv[]) {
 
         // Create server configuration with comprehensive test nodes
         auto config = driver::opcua::testutil::ServerConfig::create_default();
+        config.host = "";
         config.port = port;
 
         // Create and start the server

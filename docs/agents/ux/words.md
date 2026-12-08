@@ -1,0 +1,44 @@
+# Words in the UI
+
+<!-- R-4e17b6 ruled Q1634 Q1343 -->
+
+**UI text, and docs about the UI, SHOULD use these words**
+
+- Default:
+  - **Add** and **Remove**: an entry in something the user edits, such as a task's
+    channels. Remove leaves what the entry refers to in place.
+  - **Create** (or **New**) and **Delete**: a resource that exists on its own, such as a
+    range.
+
+    Never mix the pairs on one object.
+
+  - The sign that Pluto draws on a symbol for stale, unknown, or faulted data is an
+    "indicator", never a "mark".
+  - A group of starred items is "Favorites", never "Pinned".
+  - Device UI uses the verb "Connect", never "Add".
+  - A new version is an "update", never an "upgrade", in the product and the docs.
+  - The channel kind is "Data", and the channel is a "data channel", never "Stored".
+  - The UI will say "Enum". SY-6981 tracks the change; until it lands, new UI text may
+    keep "Enumeration", and the rename never goes into another PR. Code, PR titles,
+    prose, Oracle schemas, the resource type, and the Gorp table say "enumeration".
+  - Never add an "untested" note, or a "Tested models" section, for hardware support in
+    the Console or the docs, unless a silent mismatch is found on real hardware.
+  - Say "equipment drawing", not "picture symbol". The parts of a drawing are parts,
+    looks, interactions, and handles, never "ports". A "component" is a group of
+    schematic items, never a piece of a drawing.
+  - The panel pill menu item is "Change icon".
+  - To users a rack is a Driver, and the UI says "Driver". Code, schemas, routes, and
+    the resource type say "rack".
+  - A range stage names which times exist: To do has no start (or a planned start
+    ahead), In progress has a start and no end, and Completed has both. Never say
+    "Ongoing".
+  - The plot menu says "Isolate", not "Show only". It never says "this channel", and it
+    says "in this range", not the range name.
+  - The overview action that completes a range is "Stop", never "Complete".
+  - The Arc setting is named "performance".
+- Why: each word was a correction. A second word for one concept makes users think there
+  are two concepts.
+- Deviate when: the founder renames a concept.
+- Generalizes to: status text, docs, and release notes. Not to code identifiers and
+  stored names.
+- Checked by: the PR review; a search for the banned words.

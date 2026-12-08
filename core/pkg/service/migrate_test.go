@@ -110,7 +110,7 @@ var _ = Describe("Ontology drop", func() {
 				parentOf(parent.ResourceID(), child.ResourceID()),
 			)).To(Succeed())
 
-			layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
 
 			By("Converting the group and range edges into fields")
 			var g group.Group
@@ -155,7 +155,7 @@ var _ = Describe("Ontology drop", func() {
 		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 			ZapLogger: zap.New(core),
 		}))
-		MustOpen(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
+		MustOpenContext(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
 			Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
 		}))
 		dropped := logs.FilterMessage(
@@ -171,7 +171,7 @@ var _ = Describe("Ontology drop", func() {
 
 	It("Should not run again on a later open", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
-		Expect(MustSucceed(svctestutil.OpenLayer(ctx, node)).Close()).To(Succeed())
+		Expect(MustSucceed(svctestutil.OpenLayer(ctx, node)).Close(ctx)).To(Succeed())
 		builtin := group.Group{Name: "Builtin", Scope: resource.TypeBuiltin}
 		builtin.Key = uuid.New()
 		rel := parentOf(
@@ -184,7 +184,7 @@ var _ = Describe("Ontology drop", func() {
 			Set(ctx, ontology.Resource{ID: builtin.ResourceID()})).To(Succeed())
 		Expect(gorp.WrapWriter[string, ontology.Relationship](node.DB).Set(ctx, rel)).
 			To(Succeed())
-		layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
 		Expect(layer.Group.NewRetrieve().
 			Where(group.MatchKeys(builtin.Key)).
 			Exists(ctx, node.DB)).To(BeTrue())
@@ -228,7 +228,6 @@ var _ = Describe("Retired channels", func() {
 					Name:        name,
 					DataType:    telem.StringT,
 					Virtual:     true,
-					Internal:    true,
 					Leaseholder: node.KeyFree,
 				}
 			}
@@ -236,12 +235,12 @@ var _ = Describe("Retired channels", func() {
 				return first.Channel.NewWriter(tx).CreateMany(ctx, &chs)
 			})).To(Succeed())
 			Expect(retrieve(ctx, n.DB, first)).To(HaveLen(len(names)))
-			Expect(first.Close()).To(Succeed())
+			Expect(first.Close(ctx)).To(Succeed())
 			second := MustSucceed(svctestutil.OpenLayer(ctx, n))
 			Expect(retrieve(ctx, n.DB, second)).To(BeEmpty())
-			Expect(second.Close()).To(Succeed())
+			Expect(second.Close(ctx)).To(Succeed())
 			By("Opening again with no channels to delete")
-			Expect(retrieve(ctx, n.DB, MustOpen(svctestutil.OpenLayer(ctx, n)))).
+			Expect(retrieve(ctx, n.DB, MustOpenContext(svctestutil.OpenLayer(ctx, n)))).
 				To(BeEmpty())
 		},
 	)
@@ -269,7 +268,7 @@ var _ = Describe("Range alias drop", func() {
 			storedAlias{Range: uuid.New(), Channel: 1, Alias: "pressure"},
 			storedAlias{Range: uuid.New(), Channel: 2, Alias: "temperature"},
 		)).To(Succeed())
-		MustOpen(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(svctestutil.OpenLayer(ctx, n))
 		var aliases []storedAlias
 		Expect(gorp.NewRetrieve[string, storedAlias]().
 			Entries(&aliases).
@@ -287,7 +286,7 @@ var _ = Describe("Range alias drop", func() {
 		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 			ZapLogger: zap.New(core),
 		}))
-		MustOpen(svctestutil.OpenLayer(ctx, n, service.LayerConfig{
+		MustOpenContext(svctestutil.OpenLayer(ctx, n, service.LayerConfig{
 			Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
 		}))
 		deleted := logs.FilterMessage("deleted an entry").All()
@@ -324,7 +323,8 @@ var _ = Describe("Metrics upgrade", func() {
 			[]distchannel.Channel{idx},
 			MustSucceed(n.Channel.Allocate(ctx, data))...,
 		)
-		Expect(n.Channel.Create(ctx, stored)).To(Succeed())
+		Expect(n.Storage.TS.CreateChannel(ctx, distchannel.ToStorage(stored)...)).
+			To(Succeed())
 		calcIdx := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{{
 			Name:        prefix + "total_size_gb_time",
 			Leaseholder: node.KeyFree,
@@ -386,7 +386,7 @@ var _ = Describe("Metrics upgrade", func() {
 			Set(ctx, resources...)).To(Succeed())
 		Expect(gorp.WrapWriter[string, ontology.Relationship](n.DB).
 			Set(ctx, edges...)).To(Succeed())
-		layer := MustOpen(svctestutil.OpenLayer(ctx, n))
+		layer := MustOpenContext(svctestutil.OpenLayer(ctx, n))
 		var chs []channel.Channel
 		Expect(layer.Channel.NewRetrieve().
 			Where(channel.MatchNames(lo.Map(
@@ -513,7 +513,7 @@ var _ = Describe("Group drop report", func() {
 					Key:  uuid.New().String(),
 				}),
 			)).To(Succeed())
-			layer := MustOpen(svctestutil.OpenLayer(ctx, n))
+			layer := MustOpenContext(svctestutil.OpenLayer(ctx, n))
 
 			By("Keeping a channel of several groups in the first group by name")
 			var migrated []channel.Channel

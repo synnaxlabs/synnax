@@ -116,15 +116,15 @@ var _ = Describe("Actions", func() {
 				Resource: testResource[uuid.UUID],
 				Table:    uuidTableName,
 			})).To(Succeed())
-			MustOpen(sigs.Start(ctx))
+			StartRun(sigs.Run)
 			ch = retrieveChannel(ctx, name)
 			responses = openStreamer(ctx, ch.Key())
 		})
 
-		It("Should create the channel as a free, internal JSON channel", func() {
+		It("Should create the channel as a free, built-in JSON channel", func() {
 			Expect(ch.Virtual).To(BeTrue())
 			Expect(ch.Free()).To(BeTrue())
-			Expect(ch.Internal).To(BeTrue())
+			Expect(channelSvc.IsBuiltin(ch.Key())).To(BeTrue())
 			Expect(ch.DataType).To(Equal(telem.JSONT))
 		})
 

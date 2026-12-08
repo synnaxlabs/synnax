@@ -7,11 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package analyzer resolves Oracle schema files and their imports into a resolution
+// table. It reports diagnostics for invalid types, domains, and version files.
 package analyzer
 
 import (
 	"fmt"
 	"maps"
+	"math"
 	"math/big"
 	"regexp"
 	"slices"
@@ -29,6 +32,7 @@ import (
 )
 
 type analysisCtx struct {
+	rules       ApplyRules
 	fileDomains map[string]resolution.Domain
 	diag        *diagnostics.Files
 	table       *resolution.Table
@@ -66,9 +70,18 @@ type parsedRule interface {
 // report records a diagnostic against the file currently being analyzed.
 func (c *analysisCtx) report(d diagnostics.Diagnostic) { c.diag.Report(c.filePath, d) }
 
+// ApplyRules gives the types that filePath declares the validation rules stated outside
+// the file, such as in its version files.
+type ApplyRules func(
+	table *resolution.Table, filePath string, diag *diagnostics.Files,
+) error
+
+// Analyze resolves files and their imports into one table. rules, when not nil, runs on
+// each file after its types resolve, so every rule check sees the rules it applies.
 func Analyze(
 	files []string,
 	loader FileLoader,
+	rules ApplyRules,
 ) (*resolution.Table, *diagnostics.Files) {
 	diag := diagnostics.NewFiles()
 	table := resolution.NewTable()
@@ -91,6 +104,7 @@ func Analyze(
 			continue
 		}
 		c := &analysisCtx{
+			rules:       rules,
 			diag:        diag,
 			table:       table,
 			loader:      loader,
@@ -107,10 +121,17 @@ func Analyze(
 	detectRecursiveTypes(table)
 	validateDomainOmits(table, diag)
 	validateLengthRules(table, diag)
+	validateCollectionRules(table, diag)
 	validateFiniteRules(table, diag)
+	validateByteRules(table, diag)
+	validateUniqueRules(table, diag)
+	validateIncreasingRules(table, diag)
+	validateMultipleOfRules(table, diag)
+	validateUnitRules(table, diag)
 	validatePatternRules(table, diag)
 	validateComparisonRules(table, diag)
 	validateRuleRanges(table, diag)
+	validateRestatedRules(table, diag)
 	return table, diag
 }
 
@@ -145,10 +166,17 @@ func AnalyzeSeeded(
 	detectRecursiveTypes(table)
 	validateDomainOmits(table, diag)
 	validateLengthRules(table, diag)
+	validateCollectionRules(table, diag)
 	validateFiniteRules(table, diag)
+	validateByteRules(table, diag)
+	validateUniqueRules(table, diag)
+	validateIncreasingRules(table, diag)
+	validateMultipleOfRules(table, diag)
+	validateUnitRules(table, diag)
 	validatePatternRules(table, diag)
 	validateComparisonRules(table, diag)
 	validateRuleRanges(table, diag)
+	validateRestatedRules(table, diag)
 	return diag
 }
 
@@ -272,23 +300,7 @@ func reportUnusedImports(c *analysisCtx, imports []importUse) {
 		if len(group) == 1 {
 			continue
 		}
-		matched := make([]bool, len(group))
-		var anyMatch bool
-		for name := range names {
-			if !strings.HasPrefix(name, ns+".") {
-				continue
-			}
-			t, ok := c.table.Get(name)
-			if !ok {
-				continue
-			}
-			for i, iu := range group {
-				if t.FilePath == paths.EnsureOracleExtension(iu.path) {
-					matched[i] = true
-					anyMatch = true
-				}
-			}
-		}
+		matched, anyMatch := matchGroupImports(c, ns, group, names)
 		// No referenced name traces to any import in the group: provenance is
 		// unavailable (e.g. seeded tables), so stay silent rather than guess.
 		if !anyMatch {
@@ -302,11 +314,49 @@ func reportUnusedImports(c *analysisCtx, imports []importUse) {
 	}
 }
 
+// matchGroupImports reports which imports in a group that binds namespace ns declare a
+// referenced name, and whether any of them does.
+func matchGroupImports(
+	c *analysisCtx, ns string, group []importUse, names set.Set[string],
+) ([]bool, bool) {
+	matched := make([]bool, len(group))
+	var anyMatch bool
+	for name := range names {
+		if !strings.HasPrefix(name, ns+".") {
+			continue
+		}
+		t, ok := c.table.Get(name)
+		if !ok {
+			continue
+		}
+		for i, iu := range group {
+			if t.FilePath == paths.EnsureOracleExtension(iu.path) {
+				matched[i] = true
+				anyMatch = true
+			}
+		}
+	}
+	return matched, anyMatch
+}
+
 func analyze(c *analysisCtx) {
 	if c.ast == nil {
 		return
 	}
+	collectDefinitions(c)
+	reportUnusedImports(c, analyzeImports(c))
+	if !resolveOwnTypes(c) {
+		return
+	}
+	if c.rules != nil {
+		if err := c.rules(c.table, c.filePath, c.diag); err != nil {
+			c.report(diagnostics.Errorf(nil, "%v", err))
+		}
+	}
+	finalizeOwnTypes(c)
+}
 
+func collectDefinitions(c *analysisCtx) {
 	for _, fd := range c.ast.AllFileDomain() {
 		de := collectFileDomain(c, fd)
 		if existing, ok := c.fileDomains[de.Name]; ok {
@@ -333,44 +383,54 @@ func analyze(c *analysisCtx) {
 			collectFilter(c, f)
 		}
 	}
+}
 
-	var imports []importUse
-	for _, imp := range c.ast.AllImportStmt() {
-		path := strings.Trim(imp.STRING_LIT().GetText(), `"`)
-		iu := importUse{stmt: imp, path: path}
-		if c.table.IsImported(path) {
-			imports = append(imports, iu)
-			continue
-		}
-		c.table.MarkImported(path)
-		source, filePath, err := c.loader.Load(path)
-		if err != nil {
-			c.report(diagnostics.Errorf(imp, "failed to import %s: %v", path, err))
-			iu.failed = true
-			imports = append(imports, iu)
-			continue
-		}
-		ast, parseDiag := parser.Parse(source)
-		if parseDiag != nil && !parseDiag.Ok() {
-			c.diag.MergeFile(filePath, *parseDiag)
-			iu.failed = true
-			imports = append(imports, iu)
-			continue
-		}
-		ic := &analysisCtx{
-			diag:        c.diag,
-			table:       c.table,
-			loader:      c.loader,
-			ast:         ast,
-			filePath:    filePath,
-			namespace:   paths.DeriveNamespace(filePath),
-			fileDomains: make(map[string]resolution.Domain),
-		}
-		analyze(ic)
-		imports = append(imports, iu)
+// analyzeImports loads and analyzes each file the AST imports that the table has not
+// imported yet, and returns every import statement for the usage check.
+func analyzeImports(c *analysisCtx) []importUse {
+	stmts := c.ast.AllImportStmt()
+	imports := make([]importUse, 0, len(stmts))
+	for _, imp := range stmts {
+		imports = append(imports, analyzeImport(c, imp))
 	}
-	reportUnusedImports(c, imports)
+	return imports
+}
 
+func analyzeImport(c *analysisCtx, imp parser.IImportStmtContext) importUse {
+	path := strings.Trim(imp.STRING_LIT().GetText(), `"`)
+	iu := importUse{stmt: imp, path: path}
+	if c.table.IsImported(path) {
+		return iu
+	}
+	c.table.MarkImported(path)
+	source, filePath, err := c.loader.Load(path)
+	if err != nil {
+		c.report(diagnostics.Errorf(imp, "failed to import %s: %v", path, err))
+		iu.failed = true
+		return iu
+	}
+	ast, parseDiag := parser.Parse(source)
+	if parseDiag != nil && !parseDiag.Ok() {
+		c.diag.MergeFile(filePath, *parseDiag)
+		iu.failed = true
+		return iu
+	}
+	analyze(&analysisCtx{
+		rules:       c.rules,
+		diag:        c.diag,
+		table:       c.table,
+		loader:      c.loader,
+		ast:         ast,
+		filePath:    filePath,
+		namespace:   paths.DeriveNamespace(filePath),
+		fileDomains: make(map[string]resolution.Domain),
+	})
+	return iu
+}
+
+// resolveOwnTypes resolves and validates the file's own types and writes them to the
+// table. It returns false when the inheritance graph has a cycle.
+func resolveOwnTypes(c *analysisCtx) bool {
 	types := c.ownTypes()
 	for i := range types {
 		typ := &types[i]
@@ -386,9 +446,11 @@ func analyze(c *analysisCtx) {
 	for _, typ := range types {
 		replaceType(c.table, typ)
 	}
-	if reportCircularInheritance(c) {
-		return
-	}
+	return !reportCircularInheritance(c)
+}
+
+func finalizeOwnTypes(c *analysisCtx) {
+	expandPatternRefs(c)
 	omitRemovedFields(c)
 	expandFilters(c)
 
@@ -402,6 +464,8 @@ func analyze(c *analysisCtx) {
 		validateTypeParams(c, typ)
 		validateUnion(c, typ)
 		validateIntEnum(c, typ)
+		validateRemovedMembers(c, typ)
+		validateImexRemovedReach(c, typ)
 		validateFieldOverrides(c, typ)
 	}
 
@@ -410,7 +474,7 @@ func analyze(c *analysisCtx) {
 	checkOptionalDefaultInvariant(c)
 	checkDefaultInvariant(c)
 	checkIdentDefaultResolves(c)
-	checkDurationDefaults(c)
+	checkUnitDefaults(c)
 	checkUnionDefaultConstructible(c)
 	checkArrayDefaultSize(c)
 	checkDefaultGroups(c)
@@ -437,42 +501,7 @@ func desugarPartialOverrides(c *analysisCtx) {
 			continue
 		}
 		parents := resolution.InheritedFields(form.Extends, c.table)
-		fields := make([]resolution.Field, len(form.Fields))
-		copy(fields, form.Fields)
-		var changed bool
-		for j := range fields {
-			f := &fields[j]
-			if f.HasType() {
-				continue
-			}
-			pf, ok := parents[f.Name]
-			if !ok {
-				continue
-			}
-			f.Type = pf.Type
-			if !f.Optional {
-				f.Optional = pf.Optional
-			}
-			if f.Default == nil {
-				f.Default = pf.Default
-			}
-			if len(pf.Domains) > 0 {
-				domains := make(
-					map[string]resolution.Domain,
-					len(pf.Domains)+len(f.Domains),
-				)
-				maps.Copy(domains, pf.Domains)
-				for k, v := range f.Domains {
-					if existing, ok := domains[k]; ok {
-						domains[k] = v.Merge(existing)
-					} else {
-						domains[k] = v
-					}
-				}
-				f.Domains = domains
-			}
-			changed = true
-		}
+		fields, changed := desugarFields(form.Fields, parents)
 		if !changed {
 			continue
 		}
@@ -480,6 +509,55 @@ func desugarPartialOverrides(c *analysisCtx) {
 		typ.Form = form
 		c.table.Types[i] = typ
 	}
+}
+
+// desugarFields returns a copy of fields with each typeless override completed from its
+// parent field, and whether any field changed.
+func desugarFields(
+	fields []resolution.Field, parents map[string]resolution.Field,
+) ([]resolution.Field, bool) {
+	out := make([]resolution.Field, len(fields))
+	copy(out, fields)
+	var changed bool
+	for j := range out {
+		f := &out[j]
+		if f.HasType() {
+			continue
+		}
+		pf, ok := parents[f.Name]
+		if !ok {
+			continue
+		}
+		f.Type = pf.Type
+		if !f.Optional {
+			f.Optional = pf.Optional
+		}
+		if f.Default == nil {
+			f.Default = pf.Default
+		}
+		if len(pf.Domains) > 0 {
+			f.Domains = overrideDomains(pf.Domains, f.Domains)
+		}
+		changed = true
+	}
+	return out, changed
+}
+
+// overrideDomains returns the parent domains merged with the override's own, which win
+// on a name conflict.
+func overrideDomains(
+	parent, own map[string]resolution.Domain,
+) map[string]resolution.Domain {
+	domains := make(map[string]resolution.Domain, len(parent)+len(own))
+	maps.Copy(domains, parent)
+	for k, v := range own {
+		if existing, ok := domains[k]; ok {
+			domains[k] = v.Merge(existing)
+		} else {
+			domains[k] = v
+		}
+	}
+	return domains
 }
 
 // validateFieldOverrides reports partial-override syntax that cannot resolve: a field
@@ -523,22 +601,21 @@ func validateFieldOverrides(c *analysisCtx, typ resolution.Type) {
 	}
 }
 
-// finalizeEnumExtensions expands each extending enum's members to the union of the
-// enums it extends plus its own declared members, reporting unresolved parents,
-// non-enum parents, mismatched value kinds, and conflicting member values. It mutates
-// the table in place so downstream plugins read a fully populated member list just like
-// a plain enum's.
+// finalizeEnumExtensions resolves the members of each enum that extends or narrows
+// other enums, reporting malformed parents, supersets, and members. It mutates the
+// table in place so downstream plugins read a fully populated member list just like a
+// plain enum's.
 func finalizeEnumExtensions(c *analysisCtx) {
 	for _, typ := range c.ownTypes() {
 		form, ok := typ.Form.(resolution.EnumForm)
-		if !ok || len(form.Extends) == 0 {
+		if !ok || (len(form.Extends) == 0 && !form.Narrows()) {
 			continue
 		}
 		merged, isInt, ok := effectiveEnumValues(c, typ, set.New[string]())
 		if !ok {
 			continue
 		}
-		form.Declared = form.Values
+		form.Declared = append([]resolution.EnumValue{}, form.Values...)
 		form.Values = merged
 		form.IsIntEnum = isInt
 		typ.Form = form
@@ -551,17 +628,96 @@ func finalizeEnumExtensions(c *analysisCtx) {
 	}
 }
 
+// narrowedEnumValues returns the members of form's superset that form's body names, in
+// body order, or for an exclusion the members it does not name, in superset order. A
+// kept member's own domains replace the superset member's domains of the same name. The
+// final bool is false when the superset is malformed, a member is unknown or repeated,
+// or no member is left.
+func narrowedEnumValues(
+	c *analysisCtx,
+	typ resolution.Type,
+	form resolution.EnumForm,
+	visited set.Set[string],
+) ([]resolution.EnumValue, bool, bool) {
+	superset, _, ok := resolution.Dealias(form.Superset, c.table)
+	if !ok {
+		addTypeDiagf(c, typ, "enum %s narrows unknown enum %q",
+			typ.QualifiedName, form.Superset.Name)
+		return nil, false, false
+	}
+	if _, ok := superset.Form.(resolution.EnumForm); !ok {
+		addTypeDiagf(c, typ, "enum %s narrows %s, which is not an enum",
+			typ.QualifiedName, superset.QualifiedName)
+		return nil, false, false
+	}
+	members, isInt, ok := effectiveEnumValues(c, superset, visited)
+	if !ok {
+		return nil, false, false
+	}
+	// A resolved form holds the kept members in Values and its body in Declared.
+	body := form.Values
+	if form.Declared != nil {
+		body = form.Declared
+	}
+	named := make(map[string]resolution.EnumValue, len(body))
+	for _, v := range body {
+		if _, dup := named[v.Name]; dup {
+			addTypeDiagf(c, typ, "enum %s names member %s twice",
+				typ.QualifiedName, v.Name)
+			return nil, false, false
+		}
+		if !lo.ContainsBy(members, func(m resolution.EnumValue) bool {
+			return m.Name == v.Name
+		}) {
+			addTypeDiagf(c, typ, "enum %s names %s, which is not a member of %s",
+				typ.QualifiedName, v.Name, superset.QualifiedName)
+			return nil, false, false
+		}
+		named[v.Name] = v
+	}
+	picked := pickEnumMembers(form.Exclusion, body, members, named)
+	if len(picked) == 0 {
+		addTypeDiagf(c, typ, "enum %s narrows %s to no members",
+			typ.QualifiedName, superset.QualifiedName)
+		return nil, false, false
+	}
+	return picked, isInt, true
+}
+
+// pickEnumMembers returns the members of a superset that a narrowing enum keeps, given
+// the body that names them, or the members to leave out when exclusion is true.
+func pickEnumMembers(
+	exclusion bool,
+	body, members []resolution.EnumValue,
+	named map[string]resolution.EnumValue,
+) []resolution.EnumValue {
+	if exclusion {
+		return lo.Reject(members, func(m resolution.EnumValue, _ int) bool {
+			_, omitted := named[m.Name]
+			return omitted
+		})
+	}
+	return lo.Map(body, func(v resolution.EnumValue, _ int) resolution.EnumValue {
+		member, _ := lo.Find(members, func(m resolution.EnumValue) bool {
+			return m.Name == v.Name
+		})
+		member.Domains = maps.Clone(member.Domains)
+		maps.Copy(member.Domains, v.Domains)
+		return member
+	})
+}
+
 // addTypeDiagf records an error diagnostic attributed to the file that declares typ.
 func addTypeDiagf(c *analysisCtx, typ resolution.Type, format string, args ...any) {
 	d := diagnostics.Errorf(nil, format, args...)
 	c.diag.Report(typ.FilePath, d)
 }
 
-// effectiveEnumValues returns an enum's fully-resolved members: the union of the
-// members of every enum it extends (recursively), followed by its own declared members.
-// visited guards against cycles. The returned bool is the int/string kind; the final
-// bool is false when the enum or a parent is malformed (a diagnostic is added in that
-// case).
+// effectiveEnumValues returns an enum's fully-resolved members. For an extending enum,
+// they are the union of the members of every enum it extends (recursively), followed by
+// its own declared members. For a narrowing enum, see narrowedEnumValues. visited
+// guards against cycles. The returned bool is the int/string kind; the final bool is
+// false when the enum or a parent is malformed (a diagnostic is added in that case).
 func effectiveEnumValues(
 	c *analysisCtx, typ resolution.Type, visited set.Set[string],
 ) ([]resolution.EnumValue, bool, bool) {
@@ -570,57 +726,26 @@ func effectiveEnumValues(
 		return nil, false, false
 	}
 	if visited.Contains(typ.QualifiedName) {
-		addTypeDiagf(c, typ, "enum %s has a cyclic extends chain", typ.QualifiedName)
+		addTypeDiagf(c, typ, "enum %s derives from itself", typ.QualifiedName)
 		return nil, false, false
 	}
 	visited.Add(typ.QualifiedName)
+	if form.Narrows() {
+		return narrowedEnumValues(c, typ, form, visited)
+	}
 
 	var (
-		merged  []resolution.EnumValue
-		byName  = make(map[string]resolution.EnumValue)
+		members = enumMembers{
+			c:      c,
+			typ:    typ,
+			byName: make(map[string]resolution.EnumValue),
+		}
 		isInt   = form.IsIntEnum
 		kindSet bool
 	)
-	add := func(parentName string, v resolution.EnumValue) bool {
-		if existing, dup := byName[v.Name]; dup {
-			if existing.Value != v.Value {
-				addTypeDiagf(
-					c,
-					typ,
-					"enum %s inherits member %q with conflicting values from %s",
-					typ.QualifiedName,
-					v.Name,
-					parentName,
-				)
-				return false
-			}
-			return true
-		}
-		byName[v.Name] = v
-		merged = append(merged, v)
-		return true
-	}
-
 	for i := range form.Extends {
-		parent, _, ok := resolution.Dealias(form.Extends[i], c.table)
+		parent, ok := enumParent(c, typ, form.Extends[i])
 		if !ok {
-			addTypeDiagf(
-				c,
-				typ,
-				"enum %s extends unknown enum %q",
-				typ.QualifiedName,
-				form.Extends[i].Name,
-			)
-			return nil, false, false
-		}
-		if _, ok := parent.Form.(resolution.EnumForm); !ok {
-			addTypeDiagf(
-				c,
-				typ,
-				"enum %s extends %s, which is not an enum",
-				typ.QualifiedName,
-				parent.QualifiedName,
-			)
 			return nil, false, false
 		}
 		// Each branch gets its own copy so visited tracks the ancestor path, not every
@@ -631,36 +756,89 @@ func effectiveEnumValues(
 			return nil, false, false
 		}
 		if kindSet && pInt != isInt {
-			addTypeDiagf(
-				c,
-				typ,
+			addTypeDiagf(c, typ,
 				"enum %s extends enums of mixed integer and string kinds",
-				typ.QualifiedName,
-			)
+				typ.QualifiedName)
 			return nil, false, false
 		}
 		isInt, kindSet = pInt, true
 		for _, v := range pVals {
-			if !add(parent.QualifiedName, v) {
+			if !members.add(parent.QualifiedName, v) {
 				return nil, false, false
 			}
 		}
 	}
 	if kindSet && len(form.Values) > 0 && form.IsIntEnum != isInt {
-		addTypeDiagf(
-			c,
-			typ,
+		addTypeDiagf(c, typ,
 			"enum %s adds members of a different kind than the enums it extends",
-			typ.QualifiedName,
-		)
+			typ.QualifiedName)
 		return nil, false, false
 	}
 	for _, v := range form.Values {
-		if !add(typ.QualifiedName, v) {
+		if !members.add(typ.QualifiedName, v) {
 			return nil, false, false
 		}
 	}
-	return merged, isInt, true
+	return members.merged, isInt, true
+}
+
+// enumMembers accumulates the members of the enum typ in order, once each.
+type enumMembers struct {
+	c      *analysisCtx
+	typ    resolution.Type
+	byName map[string]resolution.EnumValue
+	merged []resolution.EnumValue
+}
+
+// add adds v, which typ inherits from parentName. It returns false and adds a
+// diagnostic when a member of the same name has a different value.
+func (m *enumMembers) add(parentName string, v resolution.EnumValue) bool {
+	if existing, dup := m.byName[v.Name]; dup {
+		if existing.Value != v.Value {
+			addTypeDiagf(
+				m.c,
+				m.typ,
+				"enum %s inherits member %q with conflicting values from %s",
+				m.typ.QualifiedName,
+				v.Name,
+				parentName,
+			)
+			return false
+		}
+		return true
+	}
+	m.byName[v.Name] = v
+	m.merged = append(m.merged, v)
+	return true
+}
+
+// enumParent resolves an enum's extends target. It returns false and adds a diagnostic
+// when the target is unknown or not an enum.
+func enumParent(
+	c *analysisCtx, typ resolution.Type, ref resolution.TypeRef,
+) (resolution.Type, bool) {
+	parent, _, ok := resolution.Dealias(ref, c.table)
+	if !ok {
+		addTypeDiagf(
+			c,
+			typ,
+			"enum %s extends unknown enum %q",
+			typ.QualifiedName,
+			ref.Name,
+		)
+		return resolution.Type{}, false
+	}
+	if _, ok := parent.Form.(resolution.EnumForm); !ok {
+		addTypeDiagf(
+			c,
+			typ,
+			"enum %s extends %s, which is not an enum",
+			typ.QualifiedName,
+			parent.QualifiedName,
+		)
+		return resolution.Type{}, false
+	}
+	return parent, true
 }
 
 // finalizeUnionExtensions resolves each union whose extends targets are other unions
@@ -726,58 +904,15 @@ func effectiveUnionVariants(
 	}
 	visited.Add(typ.QualifiedName)
 
-	var merged []resolution.UnionVariant
-	byName := make(map[string]resolution.UnionVariant)
-	add := func(parentName string, v resolution.UnionVariant) bool {
-		if existing, dup := byName[v.Name]; dup {
-			if existing.Type.Name != v.Type.Name {
-				addTypeDiagf(
-					c,
-					typ,
-					"union %s inherits variant %q with conflicting payload types from %s (%s vs %s)",
-					typ.QualifiedName,
-					v.Name,
-					parentName,
-					existing.Type.Name,
-					v.Type.Name,
-				)
-				return false
-			}
-			return true
-		}
-		byName[v.Name] = v
-		merged = append(merged, v)
-		return true
+	variants := unionVariants{
+		c:      c,
+		typ:    typ,
+		byName: make(map[string]resolution.UnionVariant),
 	}
 
 	for i := range form.Extends {
-		parent, _, ok := resolution.Dealias(form.Extends[i], c.table)
+		parent, pform, ok := unionParent(c, typ, form, form.Extends[i])
 		if !ok {
-			addTypeDiagf(c, typ, "union %s extends unresolved type: %s",
-				typ.QualifiedName, form.Extends[i].Name)
-			return nil, false
-		}
-		pform, isUnion := parent.Form.(resolution.UnionForm)
-		if !isUnion {
-			addTypeDiagf(
-				c,
-				typ,
-				"union %s cannot mix struct and union bases in extends; %s is not a union",
-				typ.QualifiedName,
-				parent.QualifiedName,
-			)
-			return nil, false
-		}
-		if pform.Discriminator != form.Discriminator {
-			addTypeDiagf(
-				c,
-				typ,
-				"union %s extends union %s with a different discriminator (%q vs %q)",
-				typ.QualifiedName,
-				parent.QualifiedName,
-				pform.Discriminator,
-				form.Discriminator,
-			)
 			return nil, false
 		}
 		pVars := pform.Variants
@@ -795,17 +930,90 @@ func effectiveUnionVariants(
 			}
 		}
 		for _, v := range pVars {
-			if !add(parent.QualifiedName, v) {
+			if !variants.add(parent.QualifiedName, v) {
 				return nil, false
 			}
 		}
 	}
 	for _, v := range form.Variants {
-		if !add(typ.QualifiedName, v) {
+		if !variants.add(typ.QualifiedName, v) {
 			return nil, false
 		}
 	}
-	return merged, true
+	return variants.merged, true
+}
+
+// unionVariants accumulates the variants of the union typ in order, once each.
+type unionVariants struct {
+	c      *analysisCtx
+	typ    resolution.Type
+	byName map[string]resolution.UnionVariant
+	merged []resolution.UnionVariant
+}
+
+// add adds v, which typ inherits from parentName. It returns false and adds a
+// diagnostic when a variant of the same name has a different payload type.
+func (u *unionVariants) add(parentName string, v resolution.UnionVariant) bool {
+	if existing, dup := u.byName[v.Name]; dup {
+		if existing.Type.Name != v.Type.Name {
+			addTypeDiagf(
+				u.c,
+				u.typ,
+				"union %s inherits variant %q with conflicting payload types from %s (%s vs %s)",
+				u.typ.QualifiedName,
+				v.Name,
+				parentName,
+				existing.Type.Name,
+				v.Type.Name,
+			)
+			return false
+		}
+		return true
+	}
+	u.byName[v.Name] = v
+	u.merged = append(u.merged, v)
+	return true
+}
+
+// unionParent resolves a union's extends target and its form. It returns false and adds
+// a diagnostic when the target is unresolved, not a union, or uses a different
+// discriminator.
+func unionParent(
+	c *analysisCtx,
+	typ resolution.Type,
+	form resolution.UnionForm,
+	ref resolution.TypeRef,
+) (resolution.Type, resolution.UnionForm, bool) {
+	parent, _, ok := resolution.Dealias(ref, c.table)
+	if !ok {
+		addTypeDiagf(c, typ, "union %s extends unresolved type: %s",
+			typ.QualifiedName, ref.Name)
+		return resolution.Type{}, resolution.UnionForm{}, false
+	}
+	pform, isUnion := parent.Form.(resolution.UnionForm)
+	if !isUnion {
+		addTypeDiagf(
+			c,
+			typ,
+			"union %s cannot mix struct and union bases in extends; %s is not a union",
+			typ.QualifiedName,
+			parent.QualifiedName,
+		)
+		return resolution.Type{}, resolution.UnionForm{}, false
+	}
+	if pform.Discriminator != form.Discriminator {
+		addTypeDiagf(
+			c,
+			typ,
+			"union %s extends union %s with a different discriminator (%q vs %q)",
+			typ.QualifiedName,
+			parent.QualifiedName,
+			pform.Discriminator,
+			form.Discriminator,
+		)
+		return resolution.Type{}, resolution.UnionForm{}, false
+	}
+	return parent, pform, true
 }
 
 func collectStruct(c *analysisCtx, def parser.IStructDefContext) {
@@ -1168,6 +1376,9 @@ func collectTypeShape(
 	array := resolution.TypeRef{Name: "Array", TypeArgs: []resolution.TypeRef{ref}}
 	if intLit := arrMod.INT_LIT(); intLit != nil {
 		size := parseInt(c, arrMod, intLit.GetText())
+		if size < 0 {
+			c.report(diagnostics.Errorf(arrMod, "array size %d is negative", size))
+		}
 		array.ArraySize = &size
 	}
 	return array
@@ -1258,16 +1469,16 @@ func addFieldDomain(c *analysisCtx, field *resolution.Field, d resolution.Domain
 	existing := field.Domains[d.Name]
 	declared := set.New[string]()
 	for _, expr := range slices.Concat(existing.Expressions, d.Expressions) {
-		if declared.Contains(expr.Name) {
+		if declared.Contains(expr.Identity()) {
 			c.report(diagnostics.Errorf(
 				d.AST,
 				"field %s declares @%s %s twice",
 				field.Name,
 				d.Name,
-				expr.Name,
+				expr.Identity(),
 			))
 		}
-		declared.Add(expr.Name)
+		declared.Add(expr.Identity())
 	}
 	field.Domains[d.Name] = d.Merge(existing)
 }
@@ -1305,21 +1516,31 @@ func collectDomainContent(c *analysisCtx,
 ) {
 	if block := content.DomainBlock(); block != nil {
 		for _, e := range block.AllExpression() {
-			expr := resolution.Expression{AST: e, Name: e.IDENT().GetText()}
-			for _, v := range e.AllExpressionValue() {
-				expr.Values = append(expr.Values, collectValue(c, v))
-			}
-			entry.Expressions = append(entry.Expressions, expr)
+			entry.Expressions = append(entry.Expressions, collectExpression(c, e))
 		}
 		return
 	}
 	if e := content.Expression(); e != nil {
-		expr := resolution.Expression{AST: e, Name: e.IDENT().GetText()}
-		for _, v := range e.AllExpressionValue() {
-			expr.Values = append(expr.Values, collectValue(c, v))
-		}
-		entry.Expressions = append(entry.Expressions, expr)
+		entry.Expressions = append(entry.Expressions, collectExpression(c, e))
 	}
+}
+
+// collectExpression collects the name and the values of e in source order. A duration
+// value becomes an int in nanoseconds, and a rate a number in Hz.
+func collectExpression(
+	c *analysisCtx,
+	e parser.IExpressionContext,
+) resolution.Expression {
+	expr := resolution.Expression{AST: e, Name: e.IDENT().GetText()}
+	for _, child := range e.GetChildren()[1:] {
+		switch v := child.(type) {
+		case parser.IExpressionValueContext:
+			expr.Values = append(expr.Values, collectValue(c, v))
+		case antlr.TerminalNode:
+			expr.Values = append(expr.Values, collectUnitLiteral(c, e, v))
+		}
+	}
+	return expr
 }
 
 func collectFieldDefault(
@@ -1331,6 +1552,9 @@ func collectFieldDefault(
 	}
 	if d := fd.DURATION_LIT(); d != nil {
 		return collectDuration(c, fd, d.GetText())
+	}
+	if r := fd.RATE_LIT(); r != nil {
+		return collectRate(c, fd, r.GetText())
 	}
 	if arr := fd.ArrayDefault(); arr != nil {
 		return collectArrayDefault(c, arr)
@@ -1459,7 +1683,7 @@ func collectDuration(
 	node antlr.ParserRuleContext,
 	lit string,
 ) resolution.ExpressionValue {
-	out := resolution.ExpressionValue{Kind: resolution.ValueKindInt, Duration: lit}
+	out := resolution.ExpressionValue{Kind: resolution.ValueKindInt, UnitLiteral: lit}
 	total := new(big.Rat)
 	for _, seg := range durationSegment.FindAllStringSubmatch(lit, -1) {
 		n, _ := new(big.Rat).SetString(seg[1])
@@ -1483,6 +1707,51 @@ func collectDuration(
 	out.IntValue = total.Num().Int64()
 	return out
 }
+
+func collectUnitLiteral(
+	c *analysisCtx,
+	node antlr.ParserRuleContext,
+	token antlr.TerminalNode,
+) resolution.ExpressionValue {
+	if token.GetSymbol().GetTokenType() == parser.OracleLexerRATE_LIT {
+		return collectRate(c, node, token.GetText())
+	}
+	return collectDuration(c, node, token.GetText())
+}
+
+// collectRate converts the rate literal lit, such as 1kHz, to a value in Hz. A whole
+// number of Hz becomes an int, as the same number written without a unit does.
+func collectRate(
+	c *analysisCtx,
+	node antlr.ParserRuleContext,
+	lit string,
+) resolution.ExpressionValue {
+	m := rateLiteral.FindStringSubmatch(lit)
+	hz, _ := new(big.Rat).SetString(m[1])
+	hz.Mul(hz, new(big.Rat).SetInt64(rateUnits[m[2]]))
+	if hz.IsInt() && hz.Num().IsInt64() {
+		return resolution.ExpressionValue{
+			Kind:        resolution.ValueKindInt,
+			IntValue:    hz.Num().Int64(),
+			UnitLiteral: lit,
+		}
+	}
+	f, _ := hz.Float64()
+	if math.IsInf(f, 0) {
+		c.report(diagnostics.Errorf(node, "rate %s does not fit in a float64", lit))
+	}
+	return resolution.ExpressionValue{
+		Kind:        resolution.ValueKindFloat,
+		FloatValue:  f,
+		UnitLiteral: lit,
+	}
+}
+
+// rateLiteral splits a rate literal into its number and its unit.
+var rateLiteral = regexp.MustCompile(`^([0-9.]+)([kM]?Hz)$`)
+
+// rateUnits maps each rate literal unit to its size in Hz.
+var rateUnits = map[string]int64{"Hz": 1, "kHz": 1e3, "MHz": 1e6}
 
 // durationSegment matches one number-unit segment of a duration literal.
 var durationSegment = regexp.MustCompile(`([0-9.]+)([a-z]+)`)
@@ -1570,8 +1839,11 @@ func collectUnion(c *analysisCtx, def parser.IUnionDefContext) {
 type unionDecl struct {
 	extends  []resolution.TypeRef
 	variants []variantDecl
-	actions  []resolution.Action
-	domains  map[string]resolution.Domain
+	// omits are the variants that the declaration removes from the earlier version of
+	// itself that it patches. See copyUnion.
+	omits   []parser.IVariantOmitContext
+	actions []resolution.Action
+	domains map[string]resolution.Domain
 }
 
 // variantDecl is a union variant collected but not yet registered. payload holds the
@@ -1604,6 +1876,7 @@ func collectUnionDecl(
 		for _, v := range body.AllUnionVariant() {
 			decl.variants = append(decl.variants, collectVariantDecl(c, name, v))
 		}
+		decl.omits = body.AllVariantOmit()
 		for _, a := range body.AllActionDef() {
 			decl.actions = append(decl.actions, collectAction(c, a, nil))
 		}
@@ -1773,8 +2046,56 @@ func pascalIdent(s string) string {
 	return b.String()
 }
 
+// collectEnumSuperset sets the superset and exclusion of form from the `of` clause of
+// def, if def has one. It returns false after reporting a malformed clause.
+func collectEnumSuperset(
+	c *analysisCtx,
+	def parser.IEnumDefContext,
+	name string,
+	form *resolution.EnumForm,
+) bool {
+	keyword := def.IDENT(1)
+	if keyword == nil {
+		return true
+	}
+	fail := func(format string, args ...any) bool {
+		c.report(
+			diagnostics.Errorf(def, "enum %s"+format, append([]any{name}, args...)...),
+		)
+		return false
+	}
+	if keyword.GetText() != "of" {
+		return fail(
+			": expected 'of' before the enum it narrows, got %q",
+			keyword.GetText(),
+		)
+	}
+	tr := def.TypeRef()
+	if !plainTypeRef(tr) {
+		return fail(
+			": the narrowed type must be a plain enum reference, got %q", tr.GetText(),
+		)
+	}
+	if def.EXTENDS() != nil {
+		return fail(" cannot both narrow and extend enums")
+	}
+	form.Superset = collectTypeRef(c, tr, nil, "narrowed type")
+	mode := def.IDENT(2)
+	if mode == nil {
+		return true
+	}
+	if mode.GetText() != "omit" {
+		return fail(
+			": expected 'omit' or a body after the enum it narrows, got %q",
+			mode.GetText(),
+		)
+	}
+	form.Exclusion = true
+	return true
+}
+
 func collectEnum(c *analysisCtx, def parser.IEnumDefContext) {
-	name := def.IDENT().GetText()
+	name := def.IDENT(0).GetText()
 	qname := c.namespace + "." + name
 	if _, exists := c.table.Get(qname); exists {
 		d := diagnostics.Errorf(def, "duplicate type definition: %s", qname)
@@ -1783,6 +2104,9 @@ func collectEnum(c *analysisCtx, def parser.IEnumDefContext) {
 	}
 
 	form := resolution.EnumForm{}
+	if !collectEnumSuperset(c, def, name, &form) {
+		return
+	}
 	if def.EXTENDS() != nil {
 		if typeRefList := def.TypeRefList(); typeRefList != nil {
 			for _, tr := range typeRefList.AllTypeRef() {
@@ -1801,27 +2125,26 @@ func collectEnum(c *analysisCtx, def parser.IEnumDefContext) {
 			form.IsIntEnum = vals[0].INT_LIT() != nil
 		}
 		for _, v := range vals {
-			ev := resolution.EnumValue{
-				Name:    v.IDENT().GetText(),
-				Domains: make(map[string]resolution.Domain),
+			member := v.IDENT().GetText()
+			if !form.Narrows() {
+				checkEnumValueKind(c, name, vals[0], v)
 			}
-			if i := v.INT_LIT(); i != nil {
-				ev.Value = parseInt(c, v, i.GetText())
-			} else if s := v.STRING_LIT(); s != nil {
-				t := s.GetText()
-				unquoted, err := strconv.Unquote(t)
-				if err != nil {
-					unquoted = t[1 : len(t)-1]
+			if bare := v.EQUALS() == nil; bare != form.Narrows() {
+				format := "enum %s: member %s needs a value"
+				if !bare {
+					format = "enum %s: member %s takes its value from the narrowed enum"
 				}
-				ev.Value = unquoted
+				c.report(diagnostics.Errorf(v, format, name, member))
 			}
-			if body := v.EnumValueBody(); body != nil {
-				for _, d := range body.AllDomain() {
-					de := collectDomain(c, d)
-					ev.Domains[de.Name] = de
-				}
+			if form.Exclusion && v.EnumValueBody() != nil {
+				c.report(diagnostics.Errorf(
+					v,
+					"enum %s: omitted member %s takes no domains",
+					name,
+					member,
+				))
 			}
-			form.Values = append(form.Values, ev)
+			form.Values = append(form.Values, collectEnumValue(c, v))
 		}
 		for _, d := range body.AllDomain() {
 			de := collectDomain(c, d)
@@ -1842,6 +2165,58 @@ func collectEnum(c *analysisCtx, def parser.IEnumDefContext) {
 		Domains:       domains,
 		AST:           def,
 	}))
+}
+
+// checkEnumValueKind reports member v of enum name when its value is not of the same
+// kind, integer or string, as the value of first, the enum's first member.
+func checkEnumValueKind(
+	c *analysisCtx,
+	name string,
+	first, v parser.IEnumValueContext,
+) {
+	if v.EQUALS() == nil || first.EQUALS() == nil ||
+		(v.INT_LIT() == nil) == (first.INT_LIT() == nil) {
+		return
+	}
+	kind := func(m parser.IEnumValueContext) string {
+		if m.INT_LIT() != nil {
+			return "an integer"
+		}
+		return "a string"
+	}
+	c.report(diagnostics.Errorf(
+		v,
+		"enum %s: member %s is %s, but member %s is %s",
+		name,
+		v.IDENT().GetText(),
+		kind(v),
+		first.IDENT().GetText(),
+		kind(first),
+	))
+}
+
+func collectEnumValue(c *analysisCtx, v parser.IEnumValueContext) resolution.EnumValue {
+	ev := resolution.EnumValue{
+		Name:    v.IDENT().GetText(),
+		Domains: make(map[string]resolution.Domain),
+	}
+	if i := v.INT_LIT(); i != nil {
+		ev.Value = parseInt(c, v, i.GetText())
+	} else if s := v.STRING_LIT(); s != nil {
+		t := s.GetText()
+		unquoted, err := strconv.Unquote(t)
+		if err != nil {
+			unquoted = t[1 : len(t)-1]
+		}
+		ev.Value = unquoted
+	}
+	if body := v.EnumValueBody(); body != nil {
+		for _, d := range body.AllDomain() {
+			de := collectDomain(c, d)
+			ev.Domains[de.Name] = de
+		}
+	}
+	return ev
 }
 
 func collectTypeDef(c *analysisCtx, def parser.ITypeDefDefContext) {
@@ -1901,6 +2276,19 @@ func resolveActionRefs(
 	}
 }
 
+func resolveTypeParamRefs(
+	c *analysisCtx, typ *resolution.Type, params []resolution.TypeParam,
+) {
+	for i := range params {
+		if params[i].Constraint != nil {
+			resolveTypeRef(c, typ, params[i].Constraint)
+		}
+		if params[i].Default != nil {
+			resolveTypeRef(c, typ, params[i].Default)
+		}
+	}
+}
+
 func resolveTypeRefs(c *analysisCtx, typ *resolution.Type) {
 	switch form := typ.Form.(type) {
 	case resolution.StructForm:
@@ -1911,14 +2299,7 @@ func resolveTypeRefs(c *analysisCtx, typ *resolution.Type) {
 			}
 		}
 		resolveActionRefs(c, typ, form.Actions)
-		for i := range form.TypeParams {
-			if form.TypeParams[i].Constraint != nil {
-				resolveTypeRef(c, typ, form.TypeParams[i].Constraint)
-			}
-			if form.TypeParams[i].Default != nil {
-				resolveTypeRef(c, typ, form.TypeParams[i].Default)
-			}
-		}
+		resolveTypeParamRefs(c, typ, form.TypeParams)
 		for i := range form.Extends {
 			resolveTypeRef(c, typ, &form.Extends[i])
 		}
@@ -1928,14 +2309,7 @@ func resolveTypeRefs(c *analysisCtx, typ *resolution.Type) {
 		typ.Form = form
 	case resolution.DistinctForm:
 		resolveTypeRef(c, typ, &form.Base)
-		for i := range form.TypeParams {
-			if form.TypeParams[i].Constraint != nil {
-				resolveTypeRef(c, typ, form.TypeParams[i].Constraint)
-			}
-			if form.TypeParams[i].Default != nil {
-				resolveTypeRef(c, typ, form.TypeParams[i].Default)
-			}
-		}
+		resolveTypeParamRefs(c, typ, form.TypeParams)
 		typ.Form = form
 	case resolution.UnionForm:
 		if form.BorrowsEnum() {
@@ -1950,12 +2324,13 @@ func resolveTypeRefs(c *analysisCtx, typ *resolution.Type) {
 		resolveActionRefs(c, typ, form.Actions)
 		typ.Form = form
 	case resolution.EnumForm:
-		if len(form.Extends) > 0 {
-			for i := range form.Extends {
-				resolveTypeRef(c, typ, &form.Extends[i])
-			}
-			typ.Form = form
+		for i := range form.Extends {
+			resolveTypeRef(c, typ, &form.Extends[i])
 		}
+		if form.Narrows() {
+			resolveTypeRef(c, typ, &form.Superset)
+		}
+		typ.Form = form
 	}
 }
 
@@ -1974,33 +2349,8 @@ func resolveTypeRef(
 		ns, name = parts[0], parts[1]
 	}
 
-	if currentType != nil && len(parts) == 1 {
-		switch form := currentType.Form.(type) {
-		case resolution.StructForm:
-			for i := range form.TypeParams {
-				if form.TypeParams[i].Name == name {
-					ref.TypeParam = &form.TypeParams[i]
-					ref.Name = ""
-					return
-				}
-			}
-		case resolution.AliasForm:
-			for i := range form.TypeParams {
-				if form.TypeParams[i].Name == name {
-					ref.TypeParam = &form.TypeParams[i]
-					ref.Name = ""
-					return
-				}
-			}
-		case resolution.DistinctForm:
-			for i := range form.TypeParams {
-				if form.TypeParams[i].Name == name {
-					ref.TypeParam = &form.TypeParams[i]
-					ref.Name = ""
-					return
-				}
-			}
-		}
+	if currentType != nil && len(parts) == 1 && bindTypeParam(*currentType, name, ref) {
+		return
 	}
 
 	_, isVersion := paths.Version(ns)
@@ -2029,6 +2379,32 @@ func resolveTypeRef(
 		resolveTypeRef(c, currentType, &ref.TypeArgs[i])
 	}
 	rejectDefaultedTypeArgs(c, *ref, params)
+}
+
+// bindTypeParam points ref at the type parameter of currentType named name. It returns
+// false when currentType declares no such parameter.
+func bindTypeParam(
+	currentType resolution.Type,
+	name string,
+	ref *resolution.TypeRef,
+) bool {
+	var params []resolution.TypeParam
+	switch form := currentType.Form.(type) {
+	case resolution.StructForm:
+		params = form.TypeParams
+	case resolution.AliasForm:
+		params = form.TypeParams
+	case resolution.DistinctForm:
+		params = form.TypeParams
+	}
+	for i := range params {
+		if params[i].Name == name {
+			ref.TypeParam = &params[i]
+			ref.Name = ""
+			return true
+		}
+	}
+	return false
 }
 
 // rejectDefaultedTypeArgs reports an explicit type argument for a defaulted type
@@ -2177,41 +2553,7 @@ func validateExtends(c *analysisCtx, typ resolution.Type) {
 	}
 
 	for i, declared := range form.Extends {
-		parent, extendsRef, ok := resolution.Dealias(declared, c.table)
-		if !ok {
-			d := diagnostics.Errorf(nil,
-				"struct %s extends unresolved type at position %d: %s",
-				typ.Name, i+1, declared.Name)
-			c.report(d)
-			continue
-		}
-		parentForm, ok := parent.Form.(resolution.StructForm)
-		if !ok {
-			d := diagnostics.Errorf(nil,
-				"struct %s extends non-struct type at position %d: %s",
-				typ.Name, i+1, parent.Name)
-			c.report(d)
-			continue
-		}
-		if len(parentForm.TypeParams) > 0 {
-			requiredParams := 0
-			for _, tp := range parentForm.TypeParams {
-				if tp.Default == nil && !tp.Optional {
-					requiredParams++
-				}
-			}
-			if len(extendsRef.TypeArgs) < requiredParams {
-				d := diagnostics.Errorf(
-					nil,
-					"struct %s extends %s but provides %d type arguments (need at least %d)",
-					typ.Name,
-					parent.Name,
-					len(extendsRef.TypeArgs),
-					requiredParams,
-				)
-				c.report(d)
-			}
-		}
+		validateExtendsParent(c, typ, i, declared)
 	}
 
 	reportInheritedFieldConflicts(
@@ -2223,6 +2565,54 @@ func validateExtends(c *analysisCtx, typ resolution.Type) {
 	if typ.Synthetic {
 		return
 	}
+	validateOmittedFields(c, form)
+}
+
+// validateExtendsParent checks that the struct parent at index i of typ's extends list
+// resolves to a struct and receives all its required type arguments.
+func validateExtendsParent(
+	c *analysisCtx, typ resolution.Type, i int, declared resolution.TypeRef,
+) {
+	parent, extendsRef, ok := resolution.Dealias(declared, c.table)
+	if !ok {
+		d := diagnostics.Errorf(nil,
+			"struct %s extends unresolved type at position %d: %s",
+			typ.Name, i+1, declared.Name)
+		c.report(d)
+		return
+	}
+	parentForm, ok := parent.Form.(resolution.StructForm)
+	if !ok {
+		d := diagnostics.Errorf(nil,
+			"struct %s extends non-struct type at position %d: %s",
+			typ.Name, i+1, parent.Name)
+		c.report(d)
+		return
+	}
+	if len(parentForm.TypeParams) == 0 {
+		return
+	}
+	requiredParams := 0
+	for _, tp := range parentForm.TypeParams {
+		if tp.Default == nil && !tp.Optional {
+			requiredParams++
+		}
+	}
+	if len(extendsRef.TypeArgs) < requiredParams {
+		d := diagnostics.Errorf(
+			nil,
+			"struct %s extends %s but provides %d type arguments (need at least %d)",
+			typ.Name,
+			parent.Name,
+			len(extendsRef.TypeArgs),
+			requiredParams,
+		)
+		c.report(d)
+	}
+}
+
+// validateOmittedFields checks that every field a struct omits is one of its parents'.
+func validateOmittedFields(c *analysisCtx, form resolution.StructForm) {
 	allParentFields := make(set.Set[string])
 	for _, extendsRef := range form.Extends {
 		parent, _, ok := resolution.Dealias(extendsRef, c.table)
@@ -2431,9 +2821,8 @@ func unifyActionFields(c *analysisCtx, action resolution.Action) []resolution.Fi
 				continue
 			}
 			seen.Add(pf.Name)
-			sub := pf
-			sub.Type = resolution.SubstituteTypeRef(pf.Type, typeArgMap)
-			inherited = append(inherited, sub)
+			pf.Type = resolution.SubstituteTypeRef(pf.Type, typeArgMap)
+			inherited = append(inherited, pf)
 		}
 	}
 	if len(inherited) == 0 {
@@ -2488,8 +2877,10 @@ func validateTypeParams(c *analysisCtx, typ resolution.Type) {
 // ruleCtx returns the parser rule a type or variant was collected from, or nil when
 // the AST is not one.
 func ruleCtx(ast any) antlr.ParserRuleContext {
-	ctx, _ := ast.(antlr.ParserRuleContext)
-	return ctx
+	if ctx, ok := ast.(antlr.ParserRuleContext); ok {
+		return ctx
+	}
+	return nil
 }
 
 // validateUnionEnum checks the enum a union borrows as its discriminator: it must
@@ -2519,6 +2910,13 @@ func validateUnionEnum(c *analysisCtx, typ resolution.Type, form resolution.Unio
 			typ.Name,
 			enumType.Name,
 		))
+		return
+	}
+	if _, removes := enumType.Domains["removed"]; removes {
+		c.report(diagnostics.Errorf(ruleCtx(typ.AST),
+			"union %s borrows enum %s, which has @removed; stored values of the "+
+				"removed variant would not decode, so mint a new version instead",
+			typ.Name, enumType.Name))
 		return
 	}
 	members := set.New[string]()
@@ -2564,6 +2962,110 @@ func validateIntEnum(c *analysisCtx, typ resolution.Type) {
 	}
 }
 
+// validateRemovedMembers checks the `@removed` expressions of typ. Only an enum can
+// remove a member. Each names a member the enum no longer declares and the keys of the
+// Core migrations that delete its stored values.
+func validateRemovedMembers(c *analysisCtx, typ resolution.Type) {
+	dom, ok := typ.Domains["removed"]
+	if !ok {
+		return
+	}
+	form, ok := typ.Form.(resolution.EnumForm)
+	if !ok {
+		c.report(diagnostics.Errorf(ruleCtx(typ.AST),
+			"%s has @removed, but only an enum can remove a member", typ.Name))
+		return
+	}
+	for _, expr := range dom.Expressions {
+		if slices.ContainsFunc(form.Values, func(v resolution.EnumValue) bool {
+			return v.Name == expr.Name
+		}) {
+			c.report(diagnostics.Errorf(
+				ruleCtx(typ.AST),
+				"enum %s removes member %s, but still declares it",
+				typ.Name, expr.Name,
+			))
+		}
+		if len(expr.Values) == 0 || slices.ContainsFunc(
+			expr.Values,
+			func(v resolution.ExpressionValue) bool {
+				return v.Kind != resolution.ValueKindString || v.StringValue == ""
+			},
+		) {
+			c.report(diagnostics.Errorf(ruleCtx(typ.AST),
+				"enum %s removes member %s, but names no migration key that deletes "+
+					"its stored values", typ.Name, expr.Name))
+		}
+	}
+}
+
+// validateImexRemovedReach refuses an `@go imex` type that reaches an enum with
+// `@removed` through an exported field. An export file that an earlier release wrote
+// can hold the removed member, and no Core migration rewrites a file.
+func validateImexRemovedReach(c *analysisCtx, typ resolution.Type) {
+	dom, ok := typ.Domains["go"]
+	if !ok {
+		return
+	}
+	if _, ok = dom.Expressions.Find("imex"); !ok {
+		return
+	}
+	visited := make(set.Set[string])
+	var walk func(ref resolution.TypeRef) string
+	walk = func(ref resolution.TypeRef) string {
+		for _, arg := range ref.TypeArgs {
+			if name := walk(arg); name != "" {
+				return name
+			}
+		}
+		t, _, ok := resolution.Dealias(ref, c.table)
+		if !ok || visited.Contains(t.QualifiedName) {
+			return ""
+		}
+		visited.Add(t.QualifiedName)
+		if _, removes := t.Domains["removed"]; removes {
+			return t.QualifiedName
+		}
+		for _, r := range storedRefs(t) {
+			if name := walk(r); name != "" {
+				return name
+			}
+		}
+		return ""
+	}
+	if name := walk(resolution.TypeRef{Name: typ.QualifiedName}); name != "" {
+		c.report(diagnostics.Errorf(ruleCtx(typ.AST),
+			"%s has @go imex and reaches enum %s, which has @removed; an export file "+
+				"can hold the removed member, so mint a new version instead",
+			typ.Name, name))
+	}
+}
+
+// storedRefs returns the types that t's stored bytes reference directly.
+func storedRefs(t resolution.Type) []resolution.TypeRef {
+	var refs []resolution.TypeRef
+	switch form := t.Form.(type) {
+	case resolution.StructForm:
+		for _, f := range form.Fields {
+			// The Core never stores an omit field, so no export holds one.
+			if m, ok := f.Domains["go"].Expressions.Find("marshal"); ok &&
+				len(m.Values) == 1 && m.Values[0].IdentValue == "omit" {
+				continue
+			}
+			refs = append(refs, f.Type)
+		}
+		refs = append(refs, form.Extends...)
+	case resolution.UnionForm:
+		for _, v := range form.Variants {
+			refs = append(refs, v.Type)
+		}
+		refs = append(refs, form.Extends...)
+	case resolution.DistinctForm:
+		refs = append(refs, form.Base)
+	}
+	return refs
+}
+
 // validateUnion checks the structural constraints on a discriminated union:
 //
 //   - At least one variant is declared.
@@ -2590,48 +3092,8 @@ func validateUnion(c *analysisCtx, typ resolution.Type) {
 	}
 
 	validateUnionEnum(c, typ, form)
-
-	seenValues := set.New[string]()
-	for _, variant := range form.Variants {
-		if variant.Name == form.Discriminator {
-			d := diagnostics.Errorf(
-				nil,
-				"union %s declares a variant value %q that collides with the discriminator field name; the generated per-variant and discriminator type names would clash",
-				typ.Name,
-				variant.Name,
-			)
-			c.report(d)
-		}
-		if seenValues.Contains(variant.Name) {
-			d := diagnostics.Errorf(nil,
-				"union %s declares duplicate variant value %q",
-				typ.Name, variant.Name)
-			c.report(d)
-		}
-		seenValues.Add(variant.Name)
-	}
-
-	baseFields := set.New[string]()
-	for i, baseRef := range form.Extends {
-		base, _, ok := resolution.Dealias(baseRef, c.table)
-		if !ok {
-			d := diagnostics.Errorf(nil,
-				"union %s extends unresolved type at position %d: %s",
-				typ.Name, i+1, baseRef.Name)
-			c.report(d)
-			continue
-		}
-		if _, isStruct := base.Form.(resolution.StructForm); !isStruct {
-			d := diagnostics.Errorf(nil,
-				"union %s extends non-struct type at position %d: %s",
-				typ.Name, i+1, base.Name)
-			c.report(d)
-			continue
-		}
-		for _, f := range resolution.UnifiedFields(base, c.table) {
-			baseFields.Add(f.Name)
-		}
-	}
+	validateVariantValues(c, typ, form)
+	baseFields := unionBaseFields(c, typ, form)
 	reportInheritedFieldConflicts(c, "union "+typ.Name, form.Extends, nil)
 
 	if baseFields.Contains(form.Discriminator) {
@@ -2654,49 +3116,118 @@ func validateUnion(c *analysisCtx, typ resolution.Type) {
 	}
 
 	for _, variant := range form.Variants {
-		derived := casing.VariantTypeName(typ.Name, variant.Name)
-		if existing, exists := c.table.Get(c.namespace + "." + derived); exists &&
-			existing.QualifiedName != typ.QualifiedName {
+		validateVariant(c, typ, form, variant, baseFields)
+	}
+}
+
+// validateVariantValues checks that no union variant value repeats or collides with the
+// discriminator field name.
+func validateVariantValues(
+	c *analysisCtx,
+	typ resolution.Type,
+	form resolution.UnionForm,
+) {
+	seenValues := set.New[string]()
+	for _, variant := range form.Variants {
+		if variant.Name == form.Discriminator {
 			d := diagnostics.Errorf(
 				nil,
-				"union %s variant %q: generated variant type name %s collides with an existing type; rename the type or inline it into the variant",
+				"union %s declares a variant value %q that collides with the discriminator field name; the generated per-variant and discriminator type names would clash",
 				typ.Name,
 				variant.Name,
-				derived,
 			)
 			c.report(d)
 		}
-		variantType, _, ok := resolution.Dealias(variant.Type, c.table)
+		if seenValues.Contains(variant.Name) {
+			d := diagnostics.Errorf(nil,
+				"union %s declares duplicate variant value %q",
+				typ.Name, variant.Name)
+			c.report(d)
+		}
+		seenValues.Add(variant.Name)
+	}
+}
+
+// unionBaseFields returns the names of the fields that a union's base structs
+// contribute, reporting each base that does not resolve to a struct.
+func unionBaseFields(
+	c *analysisCtx, typ resolution.Type, form resolution.UnionForm,
+) set.Set[string] {
+	baseFields := set.New[string]()
+	for i, baseRef := range form.Extends {
+		base, _, ok := resolution.Dealias(baseRef, c.table)
 		if !ok {
 			d := diagnostics.Errorf(nil,
-				"union %s variant %q references unresolved type: %s",
-				typ.Name, variant.Name, variant.Type.Name)
+				"union %s extends unresolved type at position %d: %s",
+				typ.Name, i+1, baseRef.Name)
 			c.report(d)
 			continue
 		}
-		if _, isStruct := variantType.Form.(resolution.StructForm); !isStruct {
+		if _, isStruct := base.Form.(resolution.StructForm); !isStruct {
 			d := diagnostics.Errorf(nil,
-				"union %s variant %q must reference a struct type, got: %s",
-				typ.Name, variant.Name, variantType.QualifiedName)
+				"union %s extends non-struct type at position %d: %s",
+				typ.Name, i+1, base.Name)
 			c.report(d)
 			continue
 		}
-		for _, f := range resolution.UnifiedFields(variantType, c.table) {
-			if f.Name == form.Discriminator {
-				d := diagnostics.Errorf(
-					nil,
-					"union %s variant %q (%s) declares the discriminator field %q, which is owned by the union",
-					typ.Name,
-					variant.Name,
-					variantType.QualifiedName,
-					form.Discriminator,
-				)
-				c.report(d)
-				break
-			}
+		for _, f := range resolution.UnifiedFields(base, c.table) {
+			baseFields.Add(f.Name)
 		}
-		validateVariantOmissions(c, typ, form, variant, variantType, baseFields)
 	}
+	return baseFields
+}
+
+// validateVariant checks that a union variant's generated type name is free and that
+// its payload is a struct that leaves the discriminator field to the union.
+func validateVariant(
+	c *analysisCtx,
+	typ resolution.Type,
+	form resolution.UnionForm,
+	variant resolution.UnionVariant,
+	baseFields set.Set[string],
+) {
+	derived := casing.VariantTypeName(typ.Name, variant.Name)
+	if existing, exists := c.table.Get(c.namespace + "." + derived); exists &&
+		existing.QualifiedName != typ.QualifiedName {
+		d := diagnostics.Errorf(
+			nil,
+			"union %s variant %q: generated variant type name %s collides with an existing type; rename the type or inline it into the variant",
+			typ.Name,
+			variant.Name,
+			derived,
+		)
+		c.report(d)
+	}
+	variantType, _, ok := resolution.Dealias(variant.Type, c.table)
+	if !ok {
+		d := diagnostics.Errorf(nil,
+			"union %s variant %q references unresolved type: %s",
+			typ.Name, variant.Name, variant.Type.Name)
+		c.report(d)
+		return
+	}
+	if _, isStruct := variantType.Form.(resolution.StructForm); !isStruct {
+		d := diagnostics.Errorf(nil,
+			"union %s variant %q must reference a struct type, got: %s",
+			typ.Name, variant.Name, variantType.QualifiedName)
+		c.report(d)
+		return
+	}
+	for _, f := range resolution.UnifiedFields(variantType, c.table) {
+		if f.Name == form.Discriminator {
+			d := diagnostics.Errorf(
+				nil,
+				"union %s variant %q (%s) declares the discriminator field %q, which is owned by the union",
+				typ.Name,
+				variant.Name,
+				variantType.QualifiedName,
+				form.Discriminator,
+			)
+			c.report(d)
+			break
+		}
+	}
+	validateVariantOmissions(c, typ, form, variant, variantType, baseFields)
 }
 
 // validateVariantOmissions checks that every field a variant drops with `-name` is

@@ -15,6 +15,7 @@ import {
   type Synnax as Client,
   UnexpectedError,
 } from "@synnaxlabs/client";
+import { useSyncExternalStoreWithSelector } from "@synnaxlabs/lyra/hooks";
 import {
   array,
   type destructor,
@@ -25,7 +26,6 @@ import {
   TimeSpan,
 } from "@synnaxlabs/x";
 import { use, useEffect, useRef, useSyncExternalStore } from "react";
-import { useSyncExternalStoreWithSelector } from "use-sync-external-store/with-selector";
 
 import type { flux } from "@/flux/aether";
 import { DeletedError, type Tombstone, tombstoneOf } from "@/flux/errors";
@@ -186,8 +186,8 @@ const useSettled = <Query extends query.Params, Data extends query.Data>(
 
 /// A Suspense-shaped retrieve hook that returns the data directly. The hook
 /// either returns the resolved value or suspends on the in-flight promise.
-/// Concurrent reads of the same query share one fetch via the domain client's
-/// query cache. Client-side listeners push new values into the cache, which
+/// Concurrent reads of the same query share one fetch through the in-flight map
+/// of Flux. Client-side listeners push new values into the cache, which
 /// notifies subscribed consumers without re-suspending.
 export interface Use<Query extends query.Params, Data extends state.State> {
   (query: Query): Data;
@@ -231,11 +231,11 @@ export interface UseRefresh<Query extends query.Params> {
   (): (query: Query) => void;
 }
 
-/// A hook reading a deletion as a value instead of throwing it: the corpse
-/// while the record is deleted, null while it is present, re-rendering when
-/// that flips. Reach for it only where rendering absence is the caller's job,
-/// so a restore heals the surface without an error boundary to reset. Every
-/// other read should suspend and throw.
+/// A hook reading a deletion as a value instead of throwing it: a Tombstone, which
+/// holds the deleted record's name, while the record is deleted, null while it is
+/// present, re-rendering when that flips. Reach for it only where rendering absence
+/// is the caller's job, so a restore heals the surface without an error boundary to
+/// reset. Every other read should suspend and throw.
 export interface UseTombstone<Query extends query.Params> {
   (query: Query): Tombstone | null;
 }
@@ -435,6 +435,27 @@ const fetchParamsFor = <Query extends query.Params, Data extends query.Data>({
   },
 });
 
+/**
+ * @returns the answer the domain cache holds, then the settled one, or null when
+ * neither holds one.
+ * @throws {DeletedError} if the domain cache holds a tombstone.
+ * @throws the error the query settled to.
+ */
+const answerOf = <Data extends query.Data>(
+  name: string,
+  cached: query.Cached<Data> | undefined,
+  settled: Suspend.Settled<Data> | undefined,
+): { data: Data } | null => {
+  if (cached !== undefined) {
+    if (Deleted.matches<Data>(cached))
+      throw new DeletedError(`${strings.capitalize(name)} was deleted`, cached.corpse);
+    return { data: cached };
+  }
+  if (settled == null) return null;
+  if ("error" in settled) throw settled.error;
+  return settled;
+};
+
 const useSuspended = <Query extends query.Params, Data extends query.Data>(
   {
     locals,
@@ -461,38 +482,32 @@ const useSuspended = <Query extends query.Params, Data extends query.Data>(
     equal,
   });
   // A Suspend.refresh replaces the settled answer of a mounted reader.
-  useSettled<Query, Data>(locals, client, memoQuery);
-  const pending = Suspend.usePendingFetch<Query, Data>(memoQuery);
+  const settled = useSettled<Query, Data>(locals, client, memoQuery);
+  const pending = Suspend.usePendingFetch<Query>(memoQuery);
 
   if (client == null)
     throw new DisconnectedError(`Cannot retrieve ${name}: no Core connected.`);
 
-  const local = Suspend.localFor(locals, client);
   const params = { client, query: memoQuery };
-
-  // A replay resumes through the promise the suspended attempt holds. Serving it the
-  // answer the fetch just put in the cache would skip the `use` call React needs to
-  // find the end of the recorded hook list.
-  if (pending.promise == null && cached !== undefined) {
-    if (Deleted.matches<Data>(cached))
-      throw new DeletedError(`${strings.capitalize(name)} was deleted`, cached.corpse);
-    return use(pending.fulfill(cached));
+  const fetchParams = fetchParamsFor({
+    name,
+    retrieve,
+    onChange,
+    getCached,
+    awaitCreation,
+    retryUnreachable,
+    local: Suspend.localFor(locals, client),
+  });
+  // A change can land after a fetch ends and before React replays the hook, so the
+  // answer comes from the state after each `use`, never from the fetch.
+  const answered = cached !== undefined || settled != null;
+  let index = 0;
+  while (true) {
+    use(Suspend.signalFor(params, fetchParams, pending, index, answered));
+    const answer = answerOf(name, cached, settled);
+    if (answer != null) return answer.data;
+    index++;
   }
-  return use(
-    Suspend.promiseFor(
-      params,
-      fetchParamsFor({
-        name,
-        retrieve,
-        onChange,
-        getCached,
-        awaitCreation,
-        retryUnreachable,
-        local,
-      }),
-      pending,
-    ),
-  );
 };
 
 const useEnsure = <Query extends query.Params, Data extends query.Data>(
@@ -510,41 +525,31 @@ const useEnsure = <Query extends query.Params, Data extends query.Data>(
 ): void => {
   const memoQuery = Suspend.useMemoQuery(query, normalizeQuery);
   const client = Synnax.use();
-  const pending = Suspend.usePendingFetch<Query, Data>(memoQuery);
+  const pending = Suspend.usePendingFetch<Query>(memoQuery);
 
   if (client == null)
     throw new DisconnectedError(`Cannot retrieve ${name}: no Core connected.`);
 
   const local = Suspend.localFor(locals, client);
   const params = { client, query: memoQuery };
-
-  if (pending.promise == null) {
+  const fetchParams = fetchParamsFor({
+    name,
+    retrieve,
+    onChange,
+    getCached,
+    awaitCreation,
+    retryUnreachable,
+    local,
+  });
+  let index = 0;
+  while (true) {
     const cached = getCached?.(params);
-    if (cached !== undefined) {
-      if (Deleted.matches<Data>(cached))
-        throw new DeletedError(
-          `${strings.capitalize(name)} was deleted`,
-          cached.corpse,
-        );
-      use(pending.fulfill(cached));
-      return;
-    }
+    const settled = Suspend.settledFor(params, local);
+    const answered = cached !== undefined || settled != null;
+    use(Suspend.signalFor(params, fetchParams, pending, index, answered));
+    if (answerOf(name, cached, settled) != null) return;
+    index++;
   }
-  use(
-    Suspend.promiseFor(
-      params,
-      fetchParamsFor({
-        name,
-        retrieve,
-        onChange,
-        getCached,
-        awaitCreation,
-        retryUnreachable,
-        local,
-      }),
-      pending,
-    ),
-  );
 };
 
 const useInvalidate = <Query extends query.Params, Data extends query.Data>(
@@ -670,7 +675,6 @@ const createSelector = <
     return useSyncExternalStoreWithSelector(
       subscribe,
       getSnapshot,
-      undefined,
       selector,
       selectedEqual,
     );
@@ -740,21 +744,27 @@ const createResultSelector = <
     const slice = useSyncExternalStoreWithSelector(
       subscribe,
       getSnapshot,
-      undefined,
       selector,
       sliceEqual,
     );
     const settled = useSettled<ExtendedQuery, Data>(locals, client, memoQuery);
+    // The query that this mount last fetched.
+    const fetched = useRef<{ client: Client; query: ExtendedQuery } | null>(null);
+    // A reconnect drops a settled failure, and the effect then fetches again.
+    const unsettled = settled === undefined;
     // A render React discards must not fetch, and nothing dedupes one once the
     // in-flight entry clears, so the cold path starts its fetch after commit.
-    // A settled failure does not block the fetch: each new mount gets one fresh
-    // attempt (deps hold within a mount, so a failure cannot loop).
+    // A settled failure blocks only a fetch of the mount that settled it, so each new
+    // mount gets one fresh attempt and a failure cannot loop.
     useEffect(() => {
       if (client == null || memoQuery == null || slice.kind !== "none") return;
       const local = Suspend.localFor(locals, client);
       const params = { client, query: memoQuery };
       const prior = local.settled.get(query.hash(memoQuery));
       if (prior != null && "data" in prior) return;
+      const last = fetched.current;
+      if (prior != null && last?.client === client && last.query === memoQuery) return;
+      fetched.current = { client, query: memoQuery };
       // A failure settles, and the settled subscription reports it.
       Suspend.ensureFetch(
         params,
@@ -768,7 +778,7 @@ const createResultSelector = <
           local,
         }),
       ).catch(() => {});
-    }, [client, memoQuery, slice]);
+    }, [client, memoQuery, slice, unsettled]);
     if (client == null) return nullClientResult<Selected>(`retrieve ${name}`);
     if (memoQuery == null) return noQueryResult<Selected>(`retrieve ${name}`);
     if (slice.kind === "live")

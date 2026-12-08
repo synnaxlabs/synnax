@@ -10,7 +10,15 @@
 import { errors } from "@synnaxlabs/x";
 import { describe, expect, test } from "vitest";
 
-import { EOF, StreamClosed, Timeout, Unreachable, UntrustedCertificate } from "@/index";
+import {
+  EOF,
+  Interrupted,
+  NoTLS,
+  StreamClosed,
+  Timeout,
+  Unreachable,
+  UntrustedCertificate,
+} from "@/index";
 
 describe("errors", () => {
   test("encoding and decoding freighter errors", () => {
@@ -20,6 +28,8 @@ describe("errors", () => {
       new Unreachable(),
       new Timeout("no response"),
       new UntrustedCertificate("not trusted"),
+      new NoTLS("no TLS"),
+      new Interrupted("stopped"),
     ].forEach((error) => {
       const encoded = errors.encode(error);
       expect(encoded.type.startsWith("freighter")).toBeTruthy();
@@ -34,5 +44,14 @@ describe("errors", () => {
     expect(new Unreachable({ hint: "Check the cable" }).message).toEqual(
       "Unreachable. Check the cable",
     );
+  });
+
+  test("decoding an interrupted request from the Core", () => {
+    const decoded = errors.decode({
+      type: "freighter.interrupted",
+      data: "[freighter] - server stopped during the request",
+    });
+    expect(decoded).toBeInstanceOf(Interrupted);
+    expect(decoded?.message).toEqual("[freighter] - server stopped during the request");
   });
 });

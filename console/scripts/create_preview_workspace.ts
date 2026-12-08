@@ -22,7 +22,7 @@ import {
   lineplot,
   log,
   type panel,
-  ranger,
+  type ranger,
   type resource,
   status,
   Synnax,
@@ -378,7 +378,7 @@ const createRanges = async (client: Synnax): Promise<void> => {
       color: { type: "fixed", value: test.color },
       timeRange: { start, end: start.add(TimeSpan.minutes(30)) },
     });
-    await client.labels.label(ranger.resourceID(test.key), test.labels);
+    await client.ranges.editLabels(test.key, { added: test.labels });
     await client.ranges.create(
       PHASES.map(({ name, color }, i): ranger.New => {
         const phaseStart = start.add(TimeSpan.minutes(10 * i));

@@ -7,11 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package distribution opens the distribution layer of the Core. The layer wraps the
+// storage layer and gives the service layer channels, frames, and control state.
 package distribution
 
 import (
 	"context"
-	"sync"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -23,8 +24,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/validate"
@@ -82,21 +83,15 @@ type Layer struct {
 	Identity cluster.Identity
 	// Host is the host node of the Core.
 	Host node.Node
-	// Channel is the distribution-layer channel allocator: it assigns local keys and
-	// creates, renames, and deletes storage channels.
+	// Channel is the distribution-layer channel allocator: it assigns local keys.
 	Channel *channel.Service
 	// Framer is for reading, writing, and streaming frames of telemetry.
 	Framer *framer.Service
 	// Control is for reading and observing the control state of channels.
 	Control *control.Service
 	closer  io.MultiCloser
-	// lifecycle orders Run against Close.
-	lifecycle struct {
-		sync.Mutex
-		running bool
-		ran     bool
-		closed  bool
-	}
+	// guard orders Run against Close.
+	guard lifetime.Guard
 }
 
 // OpenLayer opens the distribution Layer using the provided configuration(s). Later
@@ -104,7 +99,7 @@ type Layer struct {
 // configuration is invalid, or any services fail to open, OpenLayer returns a nil layer
 // and an error.
 //
-// OpenLayer starts no goroutines, but the control service subscribes to storage. If
+// OpenLayer starts no goroutines, but the control service subscribes to the framer. If
 // the returned error is nil, the Layer must be closed by calling Close after use. None
 // of the services in the Layer should be used after Close is called. It is the
 // caller's responsibility to ensure that the Layer is not accessed after it is closed.
@@ -131,21 +126,21 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("channel"),
 		HostKey:         l.Identity.HostKey,
 		KV:              cfg.Storage.KV,
-		TS:              cfg.Storage.TS,
 	}); !ok(err, nil) {
 		return nil, err
 	}
 
 	if l.Framer, err = framer.OpenService(framer.ServiceConfig{
-		Instrumentation: cfg.Child("framer"),
-		TS:              cfg.Storage.TS,
+		Instrumentation:   cfg.Child("framer"),
+		TS:                cfg.Storage.TS,
+		PointerLogEnabled: new(cfg.Storage.PointerLogEnabled),
 	}); !ok(err, l.Framer) {
 		return nil, err
 	}
 
 	if l.Control, err = control.OpenService(ctx, control.ServiceConfig{
 		Instrumentation: cfg.Child("control"),
-		TS:              cfg.Storage.TS,
+		Framer:          l.Framer,
 	}); !ok(err, l.Control) {
 		return nil, err
 	}
@@ -157,37 +152,19 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 // returns once the goroutines exit. Streamers wait for Run to start and fail after it
 // returns. A second Run, or a Run after Close, returns an error.
 func (l *Layer) Run(ctx context.Context) error {
-	l.lifecycle.Lock()
-	if l.lifecycle.closed {
-		l.lifecycle.Unlock()
-		return errors.New("run called after close")
+	if err := l.guard.Begin(); err != nil {
+		return err
 	}
-	if l.lifecycle.ran {
-		l.lifecycle.Unlock()
-		return errors.New("run called twice")
-	}
-	l.lifecycle.ran, l.lifecycle.running = true, true
-	l.lifecycle.Unlock()
-	defer func() {
-		l.lifecycle.Lock()
-		l.lifecycle.running = false
-		l.lifecycle.Unlock()
-	}()
+	defer l.guard.End()
 	return l.Framer.Run(ctx)
 }
 
 // Close closes the Layer. Call it only after Run returns: while Run runs, Close returns
 // an error and closes nothing. It is the caller's responsibility to ensure that all
 // routines interacting with the Layer have finished before calling Close.
-func (l *Layer) Close() error {
-	l.lifecycle.Lock()
-	defer l.lifecycle.Unlock()
-	if l.lifecycle.running {
-		return errors.New("close called while Run runs")
+func (l *Layer) Close(context.Context) error {
+	if first, err := l.guard.Close(); !first || err != nil {
+		return err
 	}
-	if l.lifecycle.closed {
-		return nil
-	}
-	l.lifecycle.closed = true
 	return l.closer.Close()
 }

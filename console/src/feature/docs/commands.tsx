@@ -13,7 +13,7 @@ import { Command } from "@/platform/command";
 import { Docs } from "@/platform/docs";
 
 const ReadCommand = Command.create({
-  key: "read_the_docs",
+  key: "docs_read",
   name: "Read documentation",
   icon: <Icon.QuestionMark />,
   useOnSelect: Docs.useOpen,

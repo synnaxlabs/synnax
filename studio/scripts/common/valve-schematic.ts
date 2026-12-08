@@ -28,7 +28,7 @@ export const createValveSchematic = async (
   { authority }: ValveSchematicOptions = {},
 ): Promise<Locator> => {
   const { page } = session;
-  await capture.login(session);
+  await capture.logIn(session);
 
   await capture.createComponent(session, "Schematic");
   await session.waitFor(page.locator(".pluto-diagram").first());

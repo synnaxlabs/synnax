@@ -54,6 +54,20 @@ describe("ICD.Stored", () => {
       expect(written).toEqual(new Set([1, 2]));
     });
 
+    it("should bind a text field to the channel stored at its key", () => {
+      const field = icd.textFieldZ.parse({
+        key: c,
+        name: "level",
+        encoding: "delimited",
+        position: 1,
+      });
+      expect(
+        ICD.Stored.bindingsOf({ [c]: 1 }, [field], new Set(), dataTypes).map(
+          ({ field, channel }) => [field, channel],
+        ),
+      ).toEqual([[c, 1]]);
+    });
+
     it("should bind no channel for a pointer with no stored channel", () => {
       expect(channelsOf([{ key: c, pointer: "/c", type: "float" }])).toEqual([[c, 0]]);
     });
@@ -96,6 +110,29 @@ describe("ICD.Stored", () => {
       expect(channelsOf([{ key: g, pointer: "/gone", type: "float" }])).toEqual([
         [g, 0],
       ]);
+    });
+  });
+
+  describe("messagesAt", () => {
+    it("should return the keys of the messages stored at a source", () => {
+      const message = uuid.create();
+      expect(
+        ICD.Stored.messagesAt(
+          {
+            [ICD.Stored.key("plant#oven-1", message)]: {},
+            [ICD.Stored.key("plant#oven-2", uuid.create())]: {},
+          },
+          "plant#oven-1",
+        ),
+      ).toEqual([message]);
+    });
+
+    it("should not read a legacy key that ends in a record key", () => {
+      const recordKey = uuid.create();
+      const stored = { [`plant#${recordKey}`]: {}, "plant#oven#1": {} };
+      expect(ICD.Stored.messagesAt(stored, `plant#${recordKey}`)).toEqual([]);
+      expect(ICD.Stored.messagesAt(stored, "plant#")).toEqual([]);
+      expect(ICD.Stored.messagesAt(stored, "plant#oven")).toEqual([]);
     });
   });
 

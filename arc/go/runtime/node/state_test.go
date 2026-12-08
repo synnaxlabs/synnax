@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("ProgramState", func() {
@@ -97,7 +98,7 @@ var _ = Describe("ProgramState", func() {
 				ir, diagnostics := graph.Analyze(ctx, g, nil)
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
 				var (
-					s      = node.New(ir)
+					s      = MustSucceed(node.New(ir))
 					in1    = s.Node("in1")
 					in2    = s.Node("in2")
 					in3    = s.Node("in3")
@@ -152,7 +153,7 @@ var _ = Describe("ProgramState", func() {
 				}
 				ir, diagnostics := graph.Analyze(ctx, g, nil)
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				s := node.New(ir)
+				s := MustSucceed(node.New(ir))
 				first := s.Node("first")
 				second := s.Node("second")
 				Expect(first.RefreshInputs()).To(BeTrue())
@@ -209,7 +210,7 @@ var _ = Describe("ProgramState", func() {
 			}
 			ir, diagnostics := graph.Analyze(ctx, g, nil)
 			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-			s := node.New(ir)
+			s := MustSucceed(node.New(ir))
 			a, b, target := s.Node("a"), s.Node("b"), s.Node("target")
 			emit := func(n *node.State, stamps ...telem.TimeStamp) {
 				GinkgoHelper()
@@ -281,7 +282,7 @@ var _ = Describe("ProgramState", func() {
 			}
 			ir, diagnostics := graph.Analyze(ctx, g, nil)
 			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-			s := node.New(ir)
+			s := MustSucceed(node.New(ir))
 			src := s.Node("src")
 			dest := s.Node("dest")
 			*src.Output(0) = telem.NewSeriesV[int32]()
@@ -329,7 +330,7 @@ var _ = Describe("ProgramState", func() {
 			}
 			ir, diagnostics := graph.Analyze(ctx, g, nil)
 			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-			s := node.New(ir)
+			s := MustSucceed(node.New(ir))
 			producer := s.Node("producer")
 			consumer := s.Node("consumer")
 			*producer.Output(0) = telem.NewSeriesV(1.0)
@@ -385,7 +386,7 @@ var _ = Describe("ProgramState", func() {
 			}
 			ir, diagnostics := graph.Analyze(ctx, g, nil)
 			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-			s := node.New(ir)
+			s := MustSucceed(node.New(ir))
 			nodeA := s.Node("a")
 			nodeB := s.Node("b")
 			target := s.Node("target")
@@ -451,7 +452,7 @@ var _ = Describe("ProgramState", func() {
 			}
 			ir, diagnostics := graph.Analyze(ctx, g, nil)
 			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-			s := node.New(ir)
+			s := MustSucceed(node.New(ir))
 			early := s.Node("early")
 			late := s.Node("late")
 			target := s.Node("target")
@@ -508,7 +509,7 @@ var _ = Describe("ProgramState", func() {
 				}
 				ir, diagnostics := graph.Analyze(ctx, g, nil)
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				s := node.New(ir)
+				s := MustSucceed(node.New(ir))
 				source := s.Node("source")
 				sink := s.Node("sink")
 				*source.Output(0) = telem.NewSeriesV[int32](1)
@@ -569,7 +570,7 @@ var _ = Describe("ProgramState", func() {
 			}
 			ir, diagnostics := graph.Analyze(ctx, g, nil)
 			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-			s := node.New(ir)
+			s := MustSucceed(node.New(ir))
 			nodeA := s.Node("a")
 			nodeB := s.Node("b")
 			target := s.Node("target")
@@ -625,7 +626,7 @@ var _ = Describe("ProgramState", func() {
 			}
 			ir, diagnostics := graph.Analyze(ctx, g, nil)
 			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-			s := node.New(ir)
+			s := MustSucceed(node.New(ir))
 			src := s.Node("src")
 			dst := s.Node("dst")
 			*src.Output(0) = telem.NewSeriesV[int64](10)
@@ -696,7 +697,7 @@ var _ = Describe("ProgramState", func() {
 				}
 				ir, diagnostics := graph.Analyze(ctx, g, nil)
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				s := node.New(ir)
+				s := MustSucceed(node.New(ir))
 				lhs := s.Node("lhs")
 				rhs := s.Node("rhs")
 				op := s.Node("op")
@@ -770,7 +771,7 @@ var _ = Describe("ProgramState", func() {
 					}
 					ir, diagnostics := graph.Analyze(ctx, g, nil)
 					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-					s := node.New(ir)
+					s := MustSucceed(node.New(ir))
 					nodeA := s.Node("a")
 					nodeB := s.Node("b")
 					compute := s.Node("compute")
@@ -846,7 +847,7 @@ var _ = Describe("ProgramState", func() {
 					}
 					ir, diagnostics := graph.Analyze(ctx, g, nil)
 					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-					s := node.New(ir)
+					s := MustSucceed(node.New(ir))
 					early := s.Node("early")
 					late := s.Node("late")
 					target := s.Node("target")
@@ -929,7 +930,7 @@ var _ = Describe("ProgramState", func() {
 					}
 					ir, diagnostics := graph.Analyze(ctx, g, nil)
 					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-					s := node.New(ir)
+					s := MustSucceed(node.New(ir))
 					nodeX := s.Node("x")
 					nodeY := s.Node("y")
 					processor := s.Node("processor")
@@ -1007,7 +1008,7 @@ var _ = Describe("ProgramState", func() {
 				}
 				ir, diagnostics := graph.Analyze(ctx, g, nil)
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				s := node.New(ir)
+				s := MustSucceed(node.New(ir))
 				nodeA := s.Node("a")
 				nodeB := s.Node("b")
 				nodeC := s.Node("c")
@@ -1075,7 +1076,7 @@ var _ = Describe("ProgramState", func() {
 				}
 				ir, diagnostics := graph.Analyze(ctx, g, nil)
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				s := node.New(ir)
+				s := MustSucceed(node.New(ir))
 				source := s.Node("source")
 				processor := s.Node("processor")
 				*source.Output(0) = telem.NewSeriesV[float32](5.0)
@@ -1137,7 +1138,7 @@ var _ = Describe("ProgramState", func() {
 				}
 				inter, diagnostics := graph.Analyze(ctx, g, nil)
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				s := node.New(inter)
+				s := MustSucceed(node.New(inter))
 				source := s.Node("source")
 				windowed := s.Node("windowed")
 				*source.Output(0) = telem.NewSeriesV[float32](5.0)
@@ -1207,7 +1208,7 @@ var _ = Describe("ProgramState", func() {
 				}
 				ir, diagnostics := graph.Analyze(ctx, g, nil)
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				s := node.New(ir)
+				s := MustSucceed(node.New(ir))
 				dataSource := s.Node("data_source")
 				multiplierSource := s.Node("multiplier_source")
 				processor := s.Node("processor")
@@ -1275,7 +1276,7 @@ var _ = Describe("ProgramState", func() {
 				}
 				ir, diagnostics := graph.Analyze(ctx, g, nil)
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				s := node.New(ir)
+				s := MustSucceed(node.New(ir))
 				input := s.Node("input")
 				calculator := s.Node("calculator")
 				*input.Output(0) = telem.NewSeriesV(10.0)
@@ -1349,7 +1350,7 @@ var _ = Describe("ProgramState", func() {
 				}
 				ir, diagnostics := graph.Analyze(ctx, g, nil)
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				s := node.New(ir)
+				s := MustSucceed(node.New(ir))
 				src1 := s.Node("src1")
 				src2 := s.Node("src2")
 				combiner := s.Node("combiner")
@@ -1410,7 +1411,7 @@ var _ = Describe("ProgramState", func() {
 			}
 			ir, diagnostics := graph.Analyze(ctx, g, nil)
 			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-			s := node.New(ir)
+			s := MustSucceed(node.New(ir))
 			data := s.Node("data")
 			processor := s.Node("processor")
 			*data.Output(0) = telem.NewSeriesV[float32](42.5)
@@ -1469,7 +1470,7 @@ var _ = Describe("ProgramState", func() {
 				}
 				ir, diagnostics := graph.Analyze(ctx, g, nil)
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				s := node.New(ir)
+				s := MustSucceed(node.New(ir))
 				source := s.Node("source")
 				processor := s.Node("processor")
 				// First execution with data at t=5
@@ -1552,7 +1553,7 @@ var _ = Describe("ProgramState", func() {
 				}
 				ir, diagnostics := graph.Analyze(ctx, g, nil)
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				s := node.New(ir)
+				s := MustSucceed(node.New(ir))
 				input := s.Node("input")
 				adder := s.Node("adder")
 				*input.Output(0) = telem.NewSeriesV[int32](50)
@@ -1590,7 +1591,7 @@ var _ = Describe("ProgramState", func() {
 			}
 			ir, diagnostics := graph.Analyze(ctx, g, nil)
 			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-			s := node.New(ir)
+			s := MustSucceed(node.New(ir))
 			generator := s.Node("generator")
 			Expect(generator.RefreshInputs()).To(BeTrue())
 			Expect(
@@ -1605,21 +1606,23 @@ var _ = Describe("ProgramState", func() {
 		const outputParam = "output"
 
 		Describe("isSeriesTruthy helper", func() {
-			It("Should return false for empty series", func(ctx SpecContext) {
+			newOutputNode := func(ctx SpecContext, t types.Type) *node.State {
+				GinkgoHelper()
 				g := graph.Graph{
 					Nodes:  []graph.Node{{Key: "test"}},
 					Inputs: map[string]msgpack.EncodedJSON{"test": {"type": "test"}},
 					Functions: []ir.Function{{
-						Key: "test",
-						Outputs: types.Params{
-							{Name: outputParam, Type: types.F32()},
-						},
+						Key:     "test",
+						Outputs: types.Params{{Name: outputParam, Type: t}},
 					}},
 				}
 				prog, diagnostics := graph.Analyze(ctx, g, nil)
 				Expect(diagnostics.Ok()).To(BeTrue())
-				s := node.New(prog)
-				n := s.Node("test")
+				return MustSucceed(node.New(prog)).Node("test")
+			}
+
+			It("Should return false for empty series", func(ctx SpecContext) {
+				n := newOutputNode(ctx, types.F32())
 				// Output is initialized but empty
 				*n.Output(0) = telem.Series{DataType: telem.Float32T}
 				Expect(n.IsOutputTruthy(0)).To(BeFalse())
@@ -1628,22 +1631,7 @@ var _ = Describe("ProgramState", func() {
 			It(
 				"Should return false for series with last element 0 (float64)",
 				func(ctx SpecContext) {
-					g := graph.Graph{
-						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
-							"test": {"type": "test"},
-						},
-						Functions: []ir.Function{{
-							Key: "test",
-							Outputs: types.Params{
-								{Name: outputParam, Type: types.F64()},
-							},
-						}},
-					}
-					prog, diagnostics := graph.Analyze(ctx, g, nil)
-					Expect(diagnostics.Ok()).To(BeTrue())
-					s := node.New(prog)
-					n := s.Node("test")
+					n := newOutputNode(ctx, types.F64())
 					*n.Output(0) = telem.NewSeriesV(1.0, 2.0, 0.0)
 					Expect(n.IsOutputTruthy(0)).To(BeFalse())
 				},
@@ -1652,22 +1640,7 @@ var _ = Describe("ProgramState", func() {
 			It(
 				"Should return true for series with last element non-zero (float64)",
 				func(ctx SpecContext) {
-					g := graph.Graph{
-						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
-							"test": {"type": "test"},
-						},
-						Functions: []ir.Function{{
-							Key: "test",
-							Outputs: types.Params{
-								{Name: outputParam, Type: types.F64()},
-							},
-						}},
-					}
-					prog, diagnostics := graph.Analyze(ctx, g, nil)
-					Expect(diagnostics.Ok()).To(BeTrue())
-					s := node.New(prog)
-					n := s.Node("test")
+					n := newOutputNode(ctx, types.F64())
 					*n.Output(0) = telem.NewSeriesV(0.0, 0.0, 3.14)
 					Expect(n.IsOutputTruthy(0)).To(BeTrue())
 				},
@@ -1676,22 +1649,7 @@ var _ = Describe("ProgramState", func() {
 			It(
 				"Should return false for series with last element 0 (uint8)",
 				func(ctx SpecContext) {
-					g := graph.Graph{
-						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
-							"test": {"type": "test"},
-						},
-						Functions: []ir.Function{{
-							Key: "test",
-							Outputs: types.Params{
-								{Name: outputParam, Type: types.U8()},
-							},
-						}},
-					}
-					prog, diagnostics := graph.Analyze(ctx, g, nil)
-					Expect(diagnostics.Ok()).To(BeTrue())
-					s := node.New(prog)
-					n := s.Node("test")
+					n := newOutputNode(ctx, types.U8())
 					*n.Output(0) = telem.NewSeriesV[uint8](1, 1, 0)
 					Expect(n.IsOutputTruthy(0)).To(BeFalse())
 				},
@@ -1700,22 +1658,7 @@ var _ = Describe("ProgramState", func() {
 			It(
 				"Should return true for series with last element non-zero (uint8)",
 				func(ctx SpecContext) {
-					g := graph.Graph{
-						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
-							"test": {"type": "test"},
-						},
-						Functions: []ir.Function{{
-							Key: "test",
-							Outputs: types.Params{
-								{Name: outputParam, Type: types.U8()},
-							},
-						}},
-					}
-					prog, diagnostics := graph.Analyze(ctx, g, nil)
-					Expect(diagnostics.Ok()).To(BeTrue())
-					s := node.New(prog)
-					n := s.Node("test")
+					n := newOutputNode(ctx, types.U8())
 					*n.Output(0) = telem.NewSeriesV[uint8](0, 0, 1)
 					Expect(n.IsOutputTruthy(0)).To(BeTrue())
 				},
@@ -1723,22 +1666,7 @@ var _ = Describe("ProgramState", func() {
 
 			DescribeTable("bool series truthiness follows the last element",
 				func(ctx SpecContext, last bool) {
-					g := graph.Graph{
-						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
-							"test": {"type": "test"},
-						},
-						Functions: []ir.Function{{
-							Key: "test",
-							Outputs: types.Params{
-								{Name: outputParam, Type: types.Bool()},
-							},
-						}},
-					}
-					prog, diagnostics := graph.Analyze(ctx, g, nil)
-					Expect(diagnostics.Ok()).To(BeTrue())
-					s := node.New(prog)
-					n := s.Node("test")
+					n := newOutputNode(ctx, types.Bool())
 					*n.Output(0) = telem.NewSeriesV(!last, last)
 					Expect(n.IsOutputTruthy(0)).To(Equal(last))
 				},
@@ -1749,22 +1677,7 @@ var _ = Describe("ProgramState", func() {
 			It(
 				"Should return false for series with last element 0 (int32)",
 				func(ctx SpecContext) {
-					g := graph.Graph{
-						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
-							"test": {"type": "test"},
-						},
-						Functions: []ir.Function{{
-							Key: "test",
-							Outputs: types.Params{
-								{Name: outputParam, Type: types.I32()},
-							},
-						}},
-					}
-					prog, diagnostics := graph.Analyze(ctx, g, nil)
-					Expect(diagnostics.Ok()).To(BeTrue())
-					s := node.New(prog)
-					n := s.Node("test")
+					n := newOutputNode(ctx, types.I32())
 					*n.Output(0) = telem.NewSeriesV[int32](42, -10, 0)
 					Expect(n.IsOutputTruthy(0)).To(BeFalse())
 				},
@@ -1773,22 +1686,7 @@ var _ = Describe("ProgramState", func() {
 			It(
 				"Should return true for series with last element non-zero (int32)",
 				func(ctx SpecContext) {
-					g := graph.Graph{
-						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
-							"test": {"type": "test"},
-						},
-						Functions: []ir.Function{{
-							Key: "test",
-							Outputs: types.Params{
-								{Name: outputParam, Type: types.I32()},
-							},
-						}},
-					}
-					prog, diagnostics := graph.Analyze(ctx, g, nil)
-					Expect(diagnostics.Ok()).To(BeTrue())
-					s := node.New(prog)
-					n := s.Node("test")
+					n := newOutputNode(ctx, types.I32())
 					*n.Output(0) = telem.NewSeriesV[int32](0, 0, -42)
 					Expect(n.IsOutputTruthy(0)).To(BeTrue())
 				},
@@ -1797,22 +1695,7 @@ var _ = Describe("ProgramState", func() {
 			It(
 				"Should return false for out-of-range output ordinal",
 				func(ctx SpecContext) {
-					g := graph.Graph{
-						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
-							"test": {"type": "test"},
-						},
-						Functions: []ir.Function{{
-							Key: "test",
-							Outputs: types.Params{
-								{Name: outputParam, Type: types.F32()},
-							},
-						}},
-					}
-					prog, diagnostics := graph.Analyze(ctx, g, nil)
-					Expect(diagnostics.Ok()).To(BeTrue())
-					s := node.New(prog)
-					n := s.Node("test")
+					n := newOutputNode(ctx, types.F32())
 					*n.Output(0) = telem.NewSeriesV[float32](1.0)
 					Expect(n.IsOutputTruthy(-1)).To(BeFalse())
 					Expect(n.IsOutputTruthy(7)).To(BeFalse())
@@ -1820,20 +1703,7 @@ var _ = Describe("ProgramState", func() {
 			)
 
 			It("Should check the last element only", func(ctx SpecContext) {
-				g := graph.Graph{
-					Nodes:  []graph.Node{{Key: "test"}},
-					Inputs: map[string]msgpack.EncodedJSON{"test": {"type": "test"}},
-					Functions: []ir.Function{{
-						Key: "test",
-						Outputs: types.Params{
-							{Name: outputParam, Type: types.I64()},
-						},
-					}},
-				}
-				prog, diagnostics := graph.Analyze(ctx, g, nil)
-				Expect(diagnostics.Ok()).To(BeTrue())
-				s := node.New(prog)
-				n := s.Node("test")
+				n := newOutputNode(ctx, types.I64())
 				// Many truthy values followed by falsy
 				*n.Output(0) = telem.NewSeriesV[int64](100, 200, 300, 0)
 				Expect(n.IsOutputTruthy(0)).To(BeFalse())
@@ -1843,20 +1713,7 @@ var _ = Describe("ProgramState", func() {
 			})
 
 			It("Should handle timestamp type", func(ctx SpecContext) {
-				g := graph.Graph{
-					Nodes:  []graph.Node{{Key: "test"}},
-					Inputs: map[string]msgpack.EncodedJSON{"test": {"type": "test"}},
-					Functions: []ir.Function{{
-						Key: "test",
-						Outputs: types.Params{
-							{Name: outputParam, Type: types.TimeStamp()},
-						},
-					}},
-				}
-				prog, diagnostics := graph.Analyze(ctx, g, nil)
-				Expect(diagnostics.Ok()).To(BeTrue())
-				s := node.New(prog)
-				n := s.Node("test")
+				n := newOutputNode(ctx, types.TimeStamp())
 				*n.Output(0) = telem.NewSeriesV[telem.TimeStamp](0)
 				Expect(n.IsOutputTruthy(0)).To(BeFalse())
 				*n.Output(0) = telem.NewSeriesV(telem.Now())
@@ -1866,22 +1723,7 @@ var _ = Describe("ProgramState", func() {
 			It(
 				"Should treat a non-empty string as truthy and an empty string as falsy",
 				func(ctx SpecContext) {
-					g := graph.Graph{
-						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
-							"test": {"type": "test"},
-						},
-						Functions: []ir.Function{{
-							Key: "test",
-							Outputs: types.Params{
-								{Name: outputParam, Type: types.String()},
-							},
-						}},
-					}
-					prog, diagnostics := graph.Analyze(ctx, g, nil)
-					Expect(diagnostics.Ok()).To(BeTrue())
-					s := node.New(prog)
-					n := s.Node("test")
+					n := newOutputNode(ctx, types.String())
 					*n.Output(0) = telem.NewSeriesV("")
 					Expect(n.IsOutputTruthy(0)).To(BeFalse())
 					*n.Output(0) = telem.NewSeriesV("ox_alarm")
@@ -1916,7 +1758,7 @@ var _ = Describe("ProgramState", func() {
 			}
 			prog, diagnostics := graph.Analyze(ctx, g, nil)
 			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-			return node.New(prog).Node("n")
+			return MustSucceed(node.New(prog)).Node("n")
 		}
 
 		It("Should return the position of a present input", func(ctx SpecContext) {
@@ -1965,7 +1807,7 @@ var _ = Describe("ProgramState", func() {
 			}
 			prog, diagnostics := graph.Analyze(ctx, g, nil)
 			Expect(diagnostics.Ok()).To(BeTrue())
-			s := node.New(prog)
+			s := MustSucceed(node.New(prog))
 			n := s.Node("target")
 			Expect(func() { n.Reset(node.Context{}) }).ToNot(Panic())
 		})
@@ -1992,7 +1834,7 @@ var _ = Describe("ProgramState", func() {
 				}
 				prog, diagnostics := graph.Analyze(ctx, g, nil)
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				n := node.New(prog).Node("generator")
+				n := MustSucceed(node.New(prog)).Node("generator")
 				Expect(n.RefreshInputs()).To(BeTrue())
 				Expect(n.RefreshInputs()).To(BeFalse())
 				n.Reset(node.Context{})
@@ -2030,7 +1872,7 @@ var _ = Describe("ProgramState", func() {
 				}
 				prog, diagnostics := graph.Analyze(ctx, g, nil)
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				s := node.New(prog)
+				s := MustSucceed(node.New(prog))
 				src, dst := s.Node("src"), s.Node("dst")
 				*src.Output(0) = telem.NewSeriesV[int64](1)
 				*src.OutputTime(0) = telem.NewSeriesSecondsTSV(10)
@@ -2071,7 +1913,7 @@ var _ = Describe("ProgramState", func() {
 						Target: ir.Handle{Node: "dst", Param: "b"},
 					}},
 				}
-				s := node.New(prog)
+				s := MustSucceed(node.New(prog))
 				src, dst := s.Node("src"), s.Node("dst")
 				*src.Output(0) = telem.NewSeriesV[int64](1)
 				*src.OutputTime(0) = telem.NewSeriesSecondsTSV(10)
@@ -2116,7 +1958,7 @@ var _ = Describe("ProgramState", func() {
 				}
 				prog, diagnostics := graph.Analyze(ctx, g, nil)
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				s := node.New(prog)
+				s := MustSucceed(node.New(prog))
 				v, reader := s.Node("v"), s.Node("reader")
 				*v.Output(0) = telem.NewSeriesV[int32](1)
 				*v.OutputTime(0) = telem.NewSeriesSecondsTSV(10)
@@ -2168,7 +2010,7 @@ var _ = Describe("ProgramState", func() {
 					},
 				},
 			}
-			s := node.New(inter)
+			s := MustSucceed(node.New(inter))
 			v, reader := s.Node("v"), s.Node("reader")
 			*v.Output(0) = telem.NewSeriesV[int32](1)
 			*v.OutputTime(0) = telem.NewSeriesSecondsTSV(10)
@@ -2234,7 +2076,7 @@ var _ = Describe("ProgramState", func() {
 				}
 				prog, diagnostics := graph.Analyze(ctx, g, nil)
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				s := node.New(prog)
+				s := MustSucceed(node.New(prog))
 				v, reader := s.Node("v"), s.Node("reader")
 				*v.Output(0) = telem.NewSeriesV[int32](1)
 				*v.OutputTime(0) = telem.NewSeriesSecondsTSV(10)
@@ -2311,7 +2153,7 @@ var _ = Describe("ProgramState", func() {
 						{Name: "channel", Type: types.Chan(types.F32())},
 					},
 				}}}
-				reader := node.New(inter).Node("reader")
+				reader := MustSucceed(node.New(inter)).Node("reader")
 				Expect(reader.RefSourced(0)).To(BeFalse())
 				Expect(reader.RefInput(0).Len()).To(BeZero())
 			},
@@ -2509,7 +2351,7 @@ var _ = Describe("ProgramState", func() {
 		}
 
 		It("Should skip a literal input and pick the edge-fed one", func() {
-			s := node.New(literalAndEdge(int64(5)))
+			s := MustSucceed(node.New(literalAndEdge(int64(5))))
 			src, sink := s.Node("src"), s.Node("sink")
 			*src.Output(0) = telem.NewSeriesV[int64](1)
 			*src.OutputTime(0) = telem.NewSeriesSecondsTSV(777)
@@ -2519,7 +2361,7 @@ var _ = Describe("ProgramState", func() {
 		})
 
 		It("Should report that only the edge-fed input has time", func() {
-			s := node.New(literalAndEdge(int64(5)))
+			s := MustSucceed(node.New(literalAndEdge(int64(5))))
 			src, sink := s.Node("src"), s.Node("sink")
 			*src.Output(0) = telem.NewSeriesV[int64](1)
 			*src.OutputTime(0) = telem.NewSeriesSecondsTSV(777)
@@ -2569,7 +2411,7 @@ var _ = Describe("ProgramState", func() {
 					},
 				},
 			}
-			s := node.New(inter)
+			s := MustSucceed(node.New(inter))
 			short, long, sink := s.Node("short"), s.Node("long"), s.Node("sink")
 			*short.Output(0) = telem.NewSeriesV[int64](1)
 			*short.OutputTime(0) = telem.NewSeriesSecondsTSV(1)
@@ -2592,7 +2434,7 @@ var _ = Describe("ProgramState", func() {
 					{Name: ir.DefaultOutputParam, Type: types.I64()},
 				},
 			}}}
-			sink := node.New(inter).Node("sink")
+			sink := MustSucceed(node.New(inter)).Node("sink")
 			Expect(sink.RefreshInputs()).To(BeTrue())
 			Expect(sink.TimeSourceIdx()).To(Equal(-1))
 		})
@@ -2605,7 +2447,7 @@ var _ = Describe("ProgramState", func() {
 					{Name: ir.DefaultOutputParam, Type: types.I64()},
 				},
 			}}}
-			sink := node.New(inter).Node("sink")
+			sink := MustSucceed(node.New(inter)).Node("sink")
 			*sink.OutputTime(0) = telem.NewSeriesSecondsTSV(1, 2, 3)
 			sink.StampCycle(node.Context{Now: 1234 * telem.SecondTS}, 0)
 			Expect(*sink.OutputTime(0)).
@@ -2742,6 +2584,36 @@ var _ = Describe("ProgramState", func() {
 		})
 	})
 
+	Describe("Output slots", func() {
+		DescribeTable("Should give each slot the data type of its samples",
+			func(t types.Type, expected telem.DataType) {
+				n := ir.Node{Key: "n", Type: "source", Outputs: types.Params{
+					{Name: ir.DefaultOutputParam, Type: t},
+				}}
+				s := MustSucceed(node.New(ir.IR{Nodes: ir.Nodes{n}}))
+				Expect(s.Node("n").Output(0).DataType).To(Equal(expected))
+			},
+			Entry("float", types.F32(), telem.Float32T),
+			Entry("channel keys", types.Chan(types.U8()), telem.Uint32T),
+			Entry("series elements", types.Series(types.I16()), telem.Int16T),
+		)
+
+		It("Should fail for an output type that holds no samples", func() {
+			n := ir.Node{Key: "n", Type: "source", Outputs: types.Params{
+				{
+					Name: ir.DefaultOutputParam,
+					Type: types.Function(types.FunctionProperties{}),
+				},
+			}}
+			Expect(node.New(ir.IR{Nodes: ir.Nodes{n}})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"node n output output has type function, which has no data type",
+				)),
+			))
+		})
+	})
+
 	Describe("StringInput", func() {
 		// build wires consumer c with a var-bound "tag" (variable node v) and a
 		// literal "plain".
@@ -2753,7 +2625,7 @@ var _ = Describe("ProgramState", func() {
 				{Name: "tag", Type: types.VarRef(types.String(), "v"), Value: "init"},
 				{Name: "plain", Type: types.String(), Value: "cfg"},
 			}}
-			return node.New(ir.IR{Nodes: ir.Nodes{v, c}})
+			return MustSucceed(node.New(ir.IR{Nodes: ir.Nodes{v, c}}))
 		}
 
 		It("Should return the referenced variable's latest value", func() {
@@ -2786,7 +2658,7 @@ var _ = Describe("ProgramState", func() {
 				{Name: "gain", Type: types.VarRef(types.U8(), "v"), Value: uint8(5)},
 				{Name: "offset", Type: types.U8(), Value: uint8(9)},
 			}}
-			return node.New(ir.IR{Nodes: ir.Nodes{v, c}})
+			return MustSucceed(node.New(ir.IR{Nodes: ir.Nodes{v, c}}))
 		}
 
 		It("Should return the referenced variable's latest value", func() {
@@ -2820,7 +2692,7 @@ var _ = Describe("ProgramState", func() {
 				c := ir.Node{Key: "c", Type: "consumer", Inputs: types.Params{
 					{Name: "span", Type: ref, Value: initial},
 				}}
-				return node.New(ir.IR{Nodes: ir.Nodes{v, c}})
+				return MustSucceed(node.New(ir.IR{Nodes: ir.Nodes{v, c}}))
 			}
 
 			It("Should convert the latest value to the unit of the input", func() {
@@ -2941,7 +2813,7 @@ var _ = Describe("ProgramState", func() {
 				{Name: "low", Type: types.F32(), Value: "-Infinity"},
 				{Name: "missing", Type: types.F64(), Value: "NaN"},
 			}}
-			n := node.New(ir.IR{Nodes: ir.Nodes{c}}).Node("c")
+			n := MustSucceed(node.New(ir.IR{Nodes: ir.Nodes{c}})).Node("c")
 			Expect(n.NumericInput[float64]("high")).To(Equal(math.Inf(1)))
 			Expect(n.NumericInput[float32]("low")).To(Equal(float32(math.Inf(-1))))
 			Expect(math.IsNaN(n.NumericInput[float64]("missing"))).To(BeTrue())
@@ -2952,7 +2824,7 @@ var _ = Describe("ProgramState", func() {
 		c := ir.Node{Key: "c", Type: "consumer", Inputs: types.Params{
 			{Name: "high", Type: types.F32(), Value: "Infinity"},
 		}}
-		n := node.New(ir.IR{Nodes: ir.Nodes{c}}).Node("c")
+		n := MustSucceed(node.New(ir.IR{Nodes: ir.Nodes{c}})).Node("c")
 		Expect(n.Input(0)).To(MatchSeries(telem.NewSeriesV(float32(math.Inf(1)))))
 	})
 })
@@ -2983,7 +2855,7 @@ func newLinkedState(ctx SpecContext) *node.ProgramState {
 	}
 	prog, diagnostics := graph.Analyze(ctx, g, nil)
 	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-	return node.New(prog)
+	return MustSucceed(node.New(prog))
 }
 
 // newPairState builds a and b (i32 outputs) -> target (two i32 inputs).
@@ -3024,7 +2896,7 @@ func newPairState(ctx SpecContext) *node.ProgramState {
 	}
 	prog, diagnostics := graph.Analyze(ctx, g, nil)
 	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-	return node.New(prog)
+	return MustSucceed(node.New(prog))
 }
 
 // newRefState builds reader with a chan-typed reference input edge-fed from reg's
@@ -3058,7 +2930,7 @@ func newRefState(ctx SpecContext) *node.ProgramState {
 	}
 	prog, diagnostics := graph.Analyze(ctx, g, nil)
 	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-	return node.New(prog)
+	return MustSucceed(node.New(prog))
 }
 
 var _ = Describe("Gating and Absorb Edge Cases", func() {
@@ -3088,7 +2960,7 @@ var _ = Describe("Gating and Absorb Edge Cases", func() {
 					Target: ir.Handle{Node: "target", Param: ir.DefaultInputParam},
 				}},
 			}
-			s := node.New(prog)
+			s := MustSucceed(node.New(prog))
 			target := s.Node("target")
 			Expect(target.RefreshInputs()).To(BeFalse(),
 				"the gate has no data yet, so the node must not fire")
@@ -3145,7 +3017,7 @@ var _ = Describe("Gating and Absorb Edge Cases", func() {
 					},
 				},
 			}
-			s := node.New(prog)
+			s := MustSucceed(node.New(prog))
 			reader := s.Node("reader")
 			*s.Node("bind").Output(0) = telem.NewSeriesV[uint32](9)
 			reader.AbsorbInputs()

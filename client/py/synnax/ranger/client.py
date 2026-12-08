@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import functools
+import warnings
 from collections.abc import Callable, Iterator, Sequence
 from typing import Any, Literal, overload, override
 
@@ -67,8 +68,12 @@ def _set(path: list[str], value: JsonValue) -> actions_gen.SetAction:
     return actions_gen.set(actions_gen.SetPayload(path=path, value=value))
 
 
-def _remove(field: str) -> actions_gen.RemoveAction:
-    return actions_gen.remove(actions_gen.RemovePayload(key=field))
+def _remove(key: str, path: list[str] | None = None) -> actions_gen.RemoveAction:
+    return actions_gen.remove(actions_gen.RemovePayload(path=path or [], key=key))
+
+
+def _insert(path: list[str], value: JsonValue) -> actions_gen.InsertAction:
+    return actions_gen.insert(actions_gen.InsertPayload(path=path, value=value))
 
 
 # A string holds every 64-bit timestamp exactly.
@@ -83,6 +88,8 @@ class _InternalScopedChannel(ArrayOperators, channel.Payload):
     """The frame client for executing read operations."""
     _cache: MultiSeries | None = PrivateAttr(None)
     """An internal cache to prevent repeated reads from the same channel."""
+    _time: MultiSeries | None = PrivateAttr(None)
+    """The cached time of the channel's samples."""
 
     # ArrayOperators clears __hash__, but writes can key data by channel payload.
     __hash__ = channel.Payload.__hash__
@@ -134,6 +141,18 @@ class _InternalScopedChannel(ArrayOperators, channel.Payload):
         if self._cache is None:
             self._cache = self._frame_client.read(self.time_range, self.key)
         return self._cache
+
+    @property
+    def time(self) -> MultiSeries:
+        """The time of the channel's samples in the range, one time series per series
+        of read().
+
+        :raises NotFoundError: If the read holds no time for the channel's samples.
+        """
+        if self._time is None:
+            frame = self._frame_client.read(self.time_range, [self.key])
+            self._cache, self._time = frame[self.key], frame.time(self.key)
+        return self._time
 
     @override
     def __str__(self) -> str:
@@ -224,6 +243,15 @@ class ScopedChannel(ArrayOperators):
         self._guard()
         return self._internal[0].leaseholder
 
+    @property
+    def time(self) -> MultiSeries:
+        """The time of the channel's samples in the range.
+
+        :raises NotFoundError: If the read holds no time for the channel's samples.
+        """
+        self._guard()
+        return self._internal[0].time
+
     def __iter__(self) -> Iterator[_InternalScopedChannel]:
         return iter(self._internal)
 
@@ -256,6 +284,9 @@ class Range(Payload, _Clients):
     time range, and uniquely generated key. See
     https://docs.synnaxlabs.com/reference/ranges for an introduction to ranges and how
     they work.
+
+    An unknown attribute reads the channel of that name. A Range attribute, such as
+    name or metadata, comes first: index the range to read a channel with such a name.
     """
 
     @deprecate_positional("name", "time_range", "key", "color", "parent")
@@ -363,10 +394,21 @@ class Range(Payload, _Clients):
         return resource_id(self.key)
 
     @property
-    def meta_data(self) -> kv.Client:
+    def metadata(self) -> kv.Client:
+        """The key-value metadata of the range."""
         if self._kv is None:
             raise _RANGE_NOT_CREATED
         return self._kv
+
+    @property
+    def meta_data(self) -> kv.Client:
+        """Deprecated: use metadata. The next minor release removes it."""
+        warnings.warn(
+            "Range.meta_data is deprecated. Use Range.metadata.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self.metadata
 
     @property
     def _frame_client(self) -> framer.Client:
@@ -459,14 +501,14 @@ class Range(Payload, _Clients):
 
         :param labels: The keys of the labels to add.
         """
-        self._label_client.label(self.resource_id, list(labels))
+        self._client.dispatch(self.key, [_insert(["labels"], str(k)) for k in labels])
 
     def remove_label(self, *labels: label.Key) -> None:
         """Removes labels from the range.
 
         :param labels: The keys of the labels to remove.
         """
-        self._label_client.remove(self.resource_id, list(labels))
+        self._client.dispatch(self.key, [_remove(str(k), ["labels"]) for k in labels])
 
 
 class Client:
@@ -588,6 +630,7 @@ class Client:
         if retrieve_if_name_exists:
             res = self.retrieve(names=[r.name for r in to_create])
             if is_single and len(res) > 1:
+                name, time_range = to_create[0].name, to_create[0].time_range
                 filtered = [r for r in res if r.time_range == time_range]
                 if len(filtered) == 0:
                     raise NotFoundError(
@@ -757,7 +800,7 @@ class Client:
         :param has_labels: Keeps ranges that have one of these labels.
         :param search_term: A fuzzy search term matched against range names.
         :param limit: The maximum number of ranges to retrieve.
-        :param order: The order of the ranges. Defaults to key order.
+        :param order: The order of the ranges. Defaults to no set order.
         :param after: Retrieves the ranges past this position in the order: the key of
             the last range of the page before, and its value of the order field.
         :param one: Returns one range for any filter.

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package lineplot exposes line plots to clients of the Core API.
 package lineplot
 
 import (
@@ -60,13 +61,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 type CreateRequest struct {
-	LinePlots []lineplot.LinePlot `json:"line_plots" msgpack:"line_plots"`
+	LinePlots []lineplot.LinePlot `json:"line_plots"`
 	// DispatchKey is stamped onto the create broadcasts so the sender skips its echo.
-	DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+	DispatchKey string `json:"dispatch_key"`
 }
 
 type CreateResponse struct {
-	LinePlots []lineplot.LinePlot `json:"line_plots" msgpack:"line_plots"`
+	LinePlots []lineplot.LinePlot `json:"line_plots"`
 }
 
 // Create creates the line plots. It returns an error wrapping validate.ErrValidation
@@ -100,13 +101,11 @@ func (s *Service) Dispatch(
 	tx gorp.Tx,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
-	added, err := s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
-	if err != nil {
-		return DispatchResponse{}, err
-	}
-	return DispatchResponse{Actions: added}, nil
+	return actions.Added(
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -126,7 +125,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.LinePlots))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -138,7 +137,7 @@ func (s *Service) Retrieve(
 }
 
 type DeleteRequest struct {
-	Keys []lineplot.Key `json:"keys" msgpack:"keys"`
+	Keys []lineplot.Key `json:"keys"`
 }
 
 // Delete deletes the line plots with the given keys. A key that matches no line plot

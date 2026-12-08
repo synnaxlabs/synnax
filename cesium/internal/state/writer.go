@@ -1,0 +1,1006 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package state
+
+import (
+	"cmp"
+	"context"
+	"maps"
+	"math"
+	"slices"
+
+	"github.com/synnaxlabs/cesium/internal/channel"
+	claims "github.com/synnaxlabs/cesium/internal/claim"
+	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
+)
+
+var (
+	// errConflict is the error of a writer open or a commit that reaches stored data.
+	errConflict = errors.Wrap(validate.ErrValidation, "write conflict")
+	// ErrExhausted is returned by NewAlignment when every stored alignment number is
+	// given out.
+	ErrExhausted = errors.New("alignment numbers are exhausted")
+)
+
+const (
+	// firstBlock and laterBlock are how many values a Reserve gives out: the first of
+	// an open, then each after it.
+	firstBlock = 16
+	laterBlock = 1024
+)
+
+// WriterKey is a key that a writer writes, with the data type code of its samples.
+type WriterKey struct {
+	Key      uint32
+	DataType uint8
+}
+
+// WriterConfig is the configuration of a writer.
+type WriterConfig struct {
+	// Keys are the keys that the writer writes. Each is timed by Clock.
+	//
+	// [OPTIONAL]
+	Keys []WriterKey
+	// Clock is the clock key of every key. A writer that writes data against stored
+	// stamps does not list its clock in Keys, and pins the clock over its commits.
+	//
+	// [OPTIONAL]
+	Clock uint32
+	// Start is the first stamp that the writer may write.
+	//
+	// [OPTIONAL]
+	Start telem.TimeStamp
+	// Bounded makes each claim cover one nanosecond at Start and grow to the end of
+	// each commit. A claim that is not bounded runs from Start to the end of time.
+	//
+	// [OPTIONAL]
+	Bounded bool
+	// Drops is the value of State.Drops when the caller read the channels of Keys and
+	// Clock. The open fails with a not-found error when a later Drop dropped one of
+	// them.
+	Drops uint64
+	// Holder names the writer in the HeldError of a refusal that reaches its claim. The
+	// state copies it into the refusal and never reads it.
+	//
+	// [OPTIONAL]
+	Holder any
+}
+
+// claim is the time range that a writer may write on one key, or that a delete holds. A
+// pin keeps stamps that a writer writes against from a delete, and conflicts with no
+// writer.
+type claim struct {
+	w          *Writer
+	start, end telem.TimeStamp
+	bounded    bool
+	pinned     bool
+	// released closes when the delete of a claim with no writer releases it.
+	released chan struct{}
+}
+
+func (c *claim) reaches(first, last telem.TimeStamp) bool {
+	return first <= c.end && last >= c.start
+}
+
+// claimed returns the time range from start to the stamp end, which runs to the end of
+// time when end is math.MaxInt64.
+func claimed(start, end telem.TimeStamp) telem.TimeRange {
+	if end == math.MaxInt64 {
+		return telem.TimeRange{Start: start, End: telem.TimeStampMax}
+	}
+	return telem.TimeRange{Start: start, End: end + 1}
+}
+
+// held returns the refusal of refused, a time range of key that c reaches, which names
+// the holder of the writer of c, or none for a delete. The refusal of a commit also
+// matches validate.ErrValidation.
+func (c *claim) held(key uint32, refused telem.TimeRange, commit bool) error {
+	return heldBy(c.w, key, claimed(c.start, c.end), refused, commit)
+}
+
+// heldBy returns the refusal of refused, a time range of key that the time range held
+// of w reaches. It names the holder of w, or none when w is nil.
+func heldBy(w *Writer, key uint32, held, refused telem.TimeRange, commit bool) error {
+	var holders []any
+	if w != nil {
+		holders = []any{w.cfg.Holder}
+	}
+	return channel.Wrap(key, claims.NewHeldError(held, refused, holders, commit))
+}
+
+// owner names what holds c in an error: a writer, or a delete, which has none.
+func (c *claim) owner() string {
+	if c.w == nil {
+		return "a delete"
+	}
+	return "another writer"
+}
+
+// Writer is the state of one Cesium writer: its claims and the open segment that it
+// holds for each key. Its calls block until the owner runs them. A Writer is not safe
+// for concurrent use.
+type Writer struct {
+	s    *State
+	cfg  WriterConfig
+	done chan error
+	// commit is the request of each Commit. The owner's answer is its last use of it.
+	commit commitRequest
+	// The fields below belong to the owner.
+	claims map[uint32]*claim
+	held   map[uint32]*segEntry
+	types  map[uint32]uint8
+	// stretch is the alignment number of the writer's last commit, or zero before its
+	// first.
+	stretch uint32
+}
+
+// call queues r for the owner and waits for its error.
+func (w *Writer) call(r request) error {
+	if err := w.s.enqueue(r); err != nil {
+		return err
+	}
+	return wait(w.s, w.done)
+}
+
+type openRequest struct {
+	w *Writer
+	// released is that of the delete claim that the open waits for, or nil when the
+	// open ran. The owner sets it before it answers.
+	released <-chan struct{}
+}
+
+func (r *openRequest) fail(err error) { r.w.done <- err }
+
+func (r *openRequest) run(s *State) {
+	var err error
+	r.released, err = s.openWriter(r.w)
+	r.w.done <- err
+}
+
+// OpenWriter opens a writer of cfg. It returns an error that wraps channel.ErrNotFound
+// when one of its keys or its clock has a live delete intent, or when a Drop after
+// cfg.Drops dropped one of its keys. When the claim of a key it writes reaches the
+// claim of a delete, it waits until the delete releases it and tries again. It returns
+// an error that wraps validate.ErrValidation when the start lies in stored data of one
+// of its keys, and a claim.HeldError of the key when a bounded claim starts inside the
+// claim of another writer, or when another writer that is not bounded claims one of its
+// keys. The writer takes over each open segment of its keys that no writer holds, when
+// it has the same clock, type, and version, and every commit of it is durable. The open
+// queues until Run runs it: when ctx ends first, or during a wait, OpenWriter returns
+// the error of ctx, and the writer never opens.
+func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, error) {
+	w := &Writer{
+		s:      s,
+		cfg:    cfg,
+		done:   make(chan error, 1),
+		claims: map[uint32]*claim{},
+		held:   map[uint32]*segEntry{},
+		types:  map[uint32]uint8{},
+	}
+	for _, k := range cfg.Keys {
+		w.types[k.Key] = k.DataType
+	}
+	for {
+		r := &openRequest{w: w}
+		if err := waitFor(ctx, s, r, w.done); err != nil {
+			return nil, err
+		}
+		if r.released == nil {
+			return w, nil
+		}
+		select {
+		case <-r.released:
+		case <-s.exit:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
+// openWriter opens w, or returns the released channel of a delete claim that the claim
+// of w reaches, before it checks the stored data that the delete changes.
+func (s *State) openWriter(w *Writer) (<-chan struct{}, error) {
+	keys := append(slices.Collect(maps.Keys(w.types)), w.cfg.Clock)
+	if err := s.core.checkDropped(keys, w.cfg.Drops); err != nil {
+		return nil, err
+	}
+	start := w.cfg.Start
+	if err := s.core.liveIntent(keys); err != nil {
+		return nil, err
+	}
+	end := telem.TimeStamp(math.MaxInt64)
+	if w.cfg.Bounded {
+		end = start
+	}
+	for key := range w.types {
+		if ch := s.core.channels[key]; ch != nil {
+			for _, o := range ch.claims {
+				if o.w == nil && o.reaches(start, end) {
+					return o.released, nil
+				}
+			}
+		}
+	}
+	if err := s.checkReach(w, start, end); err != nil {
+		return nil, err
+	}
+	for _, key := range keys {
+		if _, ok := w.claims[key]; ok {
+			continue
+		}
+		_, written := w.types[key]
+		c := &claim{
+			w:       w,
+			start:   start,
+			end:     end,
+			bounded: w.cfg.Bounded,
+			pinned:  !written,
+		}
+		w.claims[key] = c
+		ch := s.core.channel(key)
+		ch.claims = append(ch.claims, c)
+	}
+	s.takeOver(w)
+	s.storeKeysIfChanged()
+	return nil, nil
+}
+
+// checkReach returns an error when w, which claims from start to end, starts inside the
+// stored data of one of its keys or reaches the claim of another writer.
+func (s *State) checkReach(w *Writer, start, end telem.TimeStamp) error {
+	for _, k := range w.cfg.Keys {
+		key := k.Key
+		ch := s.core.channels[key]
+		if ch == nil {
+			continue
+		}
+		if p, ok := ch.overlaps(start, start, false); ok {
+			return errors.Wrapf(
+				errConflict,
+				"writer of key %d starts at %d, inside its "+
+					"stored data from %d to %d",
+				key,
+				start,
+				p.First,
+				p.Last,
+			)
+		}
+		for _, o := range ch.claims {
+			refused := false
+			switch {
+			case o.pinned, o.w == nil:
+			case w.cfg.Bounded:
+				refused = o.reaches(start, start)
+			default:
+				refused = !o.bounded
+			}
+			if refused {
+				return errors.Wrapf(
+					o.held(key, claimed(start, end), false),
+					"writer of key %d starting at %d reaches the claim of %s from %d",
+					key,
+					start,
+					o.owner(),
+					o.start,
+				)
+			}
+		}
+	}
+	return nil
+}
+
+// checkDropped returns an error that wraps channel.ErrNotFound for the first of keys
+// that a Drop after drops took, where drops is the value of Drops when the caller read
+// the channels of keys.
+func (c *core) checkDropped(keys []uint32, drops uint64) error {
+	for _, key := range keys {
+		if c.dropped[key] > drops {
+			return channel.Wrap(key, channel.ErrNotFound)
+		}
+	}
+	return nil
+}
+
+// liveIntent returns an error that wraps channel.ErrNotFound for the first of keys with
+// a live delete intent.
+func (c *core) liveIntent(keys []uint32) error {
+	for _, key := range keys {
+		if c.intents.Contains(key) {
+			return errors.Wrapf(channel.ErrNotFound, "key %d has a delete intent", key)
+		}
+	}
+	return nil
+}
+
+// takeOver gives w, for each key it writes, the first open segment that no writer holds
+// and whose commits are all durable, with the clock, data type, and version of w.
+func (s *State) takeOver(w *Writer) {
+	for key, t := range w.types {
+		for _, seg := range s.core.channels[key].segs {
+			if seg.holder == nil && !seg.vis.Sealed && seg.vis.Clock == w.cfg.Clock &&
+				seg.vis.DataType == t && seg.vis.Version == s.cfg.Version &&
+				seg.dur.created && seg.dur.length == seg.vis.Length {
+				seg.holder = w
+				w.held[key] = seg
+				break
+			}
+		}
+	}
+}
+
+// Held returns the open segment that w holds for key, and false when it holds none. It
+// returns the error of a failed or closed state.
+func (w *Writer) Held(key uint32) (Segment, bool, error) {
+	r := &heldRequest{w: w, key: key}
+	if err := w.call(r); err != nil {
+		return Segment{}, false, err
+	}
+	return r.seg, r.ok, nil
+}
+
+type heldRequest struct {
+	w   *Writer
+	key uint32
+	seg Segment
+	ok  bool
+}
+
+func (r *heldRequest) fail(err error) { r.w.done <- err }
+
+func (r *heldRequest) run(*State) {
+	if seg, ok := r.w.held[r.key]; ok {
+		r.seg, r.ok = seg.vis, true
+	}
+	r.w.done <- nil
+}
+
+type segmentRequest struct {
+	w        *Writer
+	key      uint32
+	dataType uint8
+	id       uint64
+}
+
+func (r *segmentRequest) fail(err error) { r.w.done <- err }
+
+func (r *segmentRequest) run(s *State) {
+	if err := s.checkNewSegment(r); err != nil {
+		r.w.done <- err
+		return
+	}
+	if s.nextID >= s.core.limits.Segments {
+		s.park(r)
+		return
+	}
+	s.newSegment(r)
+	s.reserveAhead()
+	r.w.done <- nil
+}
+
+type alignmentRequest struct {
+	w      *Writer
+	number uint64
+}
+
+func (r *alignmentRequest) fail(err error) { r.w.done <- err }
+
+func (r *alignmentRequest) run(s *State) {
+	switch {
+	case s.nextAlign < s.core.limits.Alignments:
+		r.number = s.nextAlign
+		s.nextAlign++
+		s.reserveAhead()
+		r.w.done <- nil
+	case s.core.limits.Alignments >= uint64(telem.LeadingDomain):
+		r.w.done <- ErrExhausted
+	default:
+		s.park(r)
+	}
+}
+
+// NewSegment gives out a segment identity, registers a new open segment of key that w
+// holds, and returns its identity. The caller logs its Create. It returns an error that
+// wraps validate.ErrValidation when w does not write key, or already holds one.
+func (w *Writer) NewSegment(key uint32) (uint64, error) {
+	r := &segmentRequest{w: w, key: key}
+	if err := w.call(r); err != nil {
+		return 0, err
+	}
+	return r.id, nil
+}
+
+func (s *State) checkNewSegment(r *segmentRequest) error {
+	t, ok := r.w.types[r.key]
+	switch {
+	case !ok:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"writer does not write key %d",
+			r.key,
+		)
+	case r.w.held[r.key] != nil:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"writer holds open segment %d of key %d",
+			r.w.held[r.key].vis.ID,
+			r.key,
+		)
+	}
+	r.dataType = t
+	return nil
+}
+
+func (s *State) newSegment(r *segmentRequest) {
+	id := s.nextID
+	s.nextID++
+	seg := &segEntry{key: r.key, holder: r.w, vis: Segment{
+		ID:       id,
+		Clock:    r.w.cfg.Clock,
+		Version:  s.cfg.Version,
+		DataType: r.dataType,
+	}, visSpan: noSpan(), dur: durable{span: noSpan()}}
+	s.core.addSegment(seg)
+	ch := s.core.channel(r.key)
+	ch.insert(seg)
+	ch.publish()
+	s.storeKeysIfChanged()
+	r.w.held[r.key] = seg
+	r.id = id
+}
+
+// blocks counts the blocks of each kind of value that the owner reserved.
+type blocks struct{ segments, alignments int }
+
+func block(n int) uint64 {
+	if n == 1 {
+		return firstBlock
+	}
+	return laterBlock
+}
+
+// room returns how many values from next are below limit.
+func room(next, limit uint64) uint64 {
+	if next >= limit {
+		return 0
+	}
+	return limit - next
+}
+
+// reserveAhead appends a Reserve when none is in flight and a kind of value has at most
+// half a block left below its durable limit.
+func (s *State) reserveAhead() {
+	l := s.core.limits
+	if s.core.reserved != l {
+		return
+	}
+	next, before := l, s.blocks
+	if room(s.nextID, l.Segments) <= block(s.blocks.segments)/2 {
+		s.blocks.segments++
+		next.Segments = max(l.Segments, s.nextID) + block(s.blocks.segments)
+	}
+	leading := uint64(telem.LeadingDomain)
+	if l.Alignments < leading &&
+		room(s.nextAlign, l.Alignments) <= block(s.blocks.alignments)/2 {
+		s.blocks.alignments++
+		next.Alignments = min(
+			max(l.Alignments, s.nextAlign)+block(s.blocks.alignments),
+			leading,
+		)
+	}
+	if next == l {
+		return
+	}
+	s.core.reserved, s.refusedBlocks = next, before
+	s.entry.Reset()
+	s.entry.Add(&log.Reserve{Segments: next.Segments, Alignments: next.Alignments})
+	s.cfg.Append(&s.entry)
+}
+
+// park holds r until a durable Reserve raises the limit that it needs, or the log
+// refuses the Reserve.
+func (s *State) park(r request) {
+	s.parked = append(s.parked, r)
+	s.reserveAhead()
+}
+
+func (s *State) unpark() {
+	parked := s.parked
+	s.parked = nil
+	for _, r := range parked {
+		r.run(s)
+	}
+}
+
+func (s *State) failParked(err error) {
+	for _, r := range s.parked {
+		r.fail(err)
+	}
+	s.parked = nil
+}
+
+type refusedRequest struct {
+	records []log.Record
+	err     error
+}
+
+func (*refusedRequest) fail(error) {}
+
+func (r *refusedRequest) run(s *State) {
+	s.endDeletes(r.records, r.err)
+	for _, rec := range r.records {
+		if _, ok := rec.(*log.Reserve); ok {
+			s.core.reserved = s.core.limits
+			s.blocks = s.refusedBlocks
+			s.failParked(r.err)
+			return
+		}
+	}
+}
+
+// Refused queues the refusal of an entry of records by the log, with the error err that
+// refused it. A refused Reserve fails every request that waits for its values, and a
+// refused delete ends, with err. Refused returns at once.
+func (s *State) Refused(records []log.Record, err error) error {
+	return s.enqueue(&refusedRequest{records: records, err: err})
+}
+
+// NewAlignment gives out the alignment number of a new stretch. It returns ErrExhausted
+// when every number below the numbers of unstored data is given out.
+func (w *Writer) NewAlignment() (uint32, error) {
+	r := &alignmentRequest{w: w}
+	if err := w.call(r); err != nil {
+		return 0, err
+	}
+	return uint32(r.number), nil
+}
+
+type commitRequest struct {
+	w       *Writer
+	commits []*log.Commit
+}
+
+func (r *commitRequest) fail(err error) { r.w.done <- err }
+
+func (r *commitRequest) run(s *State) { r.w.done <- s.commitVisible(r.w, r.commits) }
+
+// Commit checks the records of one commit against the claims and the stored data of
+// their keys, each against the view that the records before it leave, and makes the
+// samples of all of them visible, or of none. The caller logs them at its next sync. It
+// returns an error that wraps validate.ErrValidation when a record overlaps stored data
+// of a key, a claim.HeldError of the key, which also wraps validate.ErrValidation, when
+// a record reaches the claim of another writer or a delete, and another error when a
+// record breaks a value rule.
+func (w *Writer) Commit(commits ...*log.Commit) error {
+	w.commit = commitRequest{w: w, commits: commits}
+	err := w.call(&w.commit)
+	w.commit.commits = nil
+	return err
+}
+
+// grown is the visible view of a segment that the records of a commit in check leave.
+// changed is true once a record grows it, and the view then owns its pointers.
+type grown struct {
+	seg             *segEntry
+	ptrs            []Pointer
+	span            span
+	length, tailCRC uint32
+	changed         bool
+}
+
+// grownView returns the view of seg that the records of the commit in check leave.
+func (s *State) grownView(seg *segEntry) *grown {
+	for i := range s.grown {
+		if s.grown[i].seg == seg {
+			return &s.grown[i]
+		}
+	}
+	s.grown = append(s.grown, grown{
+		seg:     seg,
+		ptrs:    seg.vis.Pointers,
+		span:    seg.visSpan,
+		length:  seg.vis.Length,
+		tailCRC: seg.vis.TailCRC,
+	})
+	return &s.grown[len(s.grown)-1]
+}
+
+// checkVisible checks c against the views that the records before it leave, and grows
+// those views by c.
+func (s *State) checkVisible(w *Writer, c *log.Commit) error {
+	if err := s.core.checkCommit(c); err != nil {
+		return err
+	}
+	last := telem.TimeStamp(c.Last)
+	for i, slot := range c.Slots {
+		if err := checkOrder(c, i); err != nil {
+			return err
+		}
+		seg := s.core.segments[slot.Segment]
+		if seg == nil || seg.holder != w {
+			return refuse("commit names segment %d, which the writer does not hold",
+				slot.Segment)
+		}
+		g := s.grownView(seg)
+		first, err := checkGrow(c, slot, seg.key, g.ptrs, g.length)
+		if err != nil {
+			return err
+		}
+		ch := s.core.channels[seg.key]
+		// The claim of an open writer names its holder, so it comes before the stored
+		// data that the writer committed.
+		for _, o := range ch.claims {
+			if o.w != w && !o.pinned && o.reaches(first, last) {
+				return errors.Wrapf(
+					o.held(seg.key, claimed(first, last), true),
+					"commit of key %d from %d to %d reaches the claim of %s from %d",
+					seg.key,
+					first,
+					last,
+					o.owner(),
+					o.start,
+				)
+			}
+		}
+		if p, ok := ch.overlaps(first, last, false); ok {
+			return errors.Wrapf(errConflict, "commit of key %d from %d to %d overlaps "+
+				"its stored data from %d to %d", seg.key, first, last, p.First, p.Last)
+		}
+		if g.changed {
+			if p, ok := overlapping(g.ptrs, g.span, first, last); ok {
+				return errors.Wrapf(errConflict, "commit of key %d from %d to %d "+
+					"overlaps an earlier record of its commit from %d to %d", seg.key,
+					first, last, p.First, p.Last)
+			}
+		}
+		g.ptrs, g.span, _ = growView(g.ptrs, g.span, g.length, c, slot, g.changed)
+		g.length, g.tailCRC, g.changed = slot.Length, slot.TailCRC, true
+	}
+	return nil
+}
+
+// commitVisible makes the records of one commit visible when each passes its check, and
+// changes nothing when one fails.
+func (s *State) commitVisible(w *Writer, commits []*log.Commit) error {
+	s.grown = s.grown[:0]
+	first, last := telem.TimeStampMax, telem.TimeStampMin
+	for _, c := range commits {
+		if err := s.checkVisible(w, c); err != nil {
+			return err
+		}
+		first = min(first, telem.TimeStamp(c.First))
+		last = max(last, telem.TimeStamp(c.Last))
+	}
+	// The first commit of each stretch frees the time before it for another writer, as
+	// a new domain of the old layout does. The records of one commit share a stretch.
+	number := telem.Alignment(commits[len(commits)-1].Alignment).DomainIndex()
+	moved := number != w.stretch
+	w.stretch = number
+	for _, cl := range w.claims {
+		if moved && !cl.pinned {
+			cl.start = first
+		}
+		cl.start = min(cl.start, first)
+		if cl.bounded || cl.pinned {
+			cl.end = max(cl.end, last)
+		}
+	}
+	for _, c := range commits {
+		start := commitStart{
+			alignment: telem.Alignment(c.Alignment),
+			first:     telem.TimeStamp(c.First),
+		}
+		for _, slot := range c.Slots {
+			seg := s.core.segments[slot.Segment]
+			seg.commits = append(seg.commits, start)
+		}
+	}
+	for _, g := range s.grown {
+		seg := g.seg
+		n := len(seg.vis.Pointers)
+		seg.vis.Pointers, seg.visSpan = g.ptrs, g.span
+		seg.vis.Length, seg.vis.TailCRC = g.length, g.tailCRC
+		ch := s.core.channels[seg.key]
+		ch.place(seg, n)
+		ch.visSpan = ch.visSpan.join(g.span)
+		ch.checkViews()
+		ch.publish()
+	}
+	return nil
+}
+
+type sealRequest struct {
+	w    *Writer
+	key  uint32
+	seal log.Seal
+}
+
+func (r *sealRequest) fail(err error) { r.w.done <- err }
+
+func (r *sealRequest) run(s *State) {
+	seg, ok := r.w.held[r.key]
+	if !ok {
+		r.w.done <- errors.Wrapf(
+			validate.ErrValidation,
+			"writer holds no open segment of key %d",
+			r.key,
+		)
+		return
+	}
+	r.seal = s.sealVisible(r.w, seg)
+	s.core.channels[r.key].publish()
+	r.w.done <- nil
+}
+
+// sealVisible seals seg in the visible view, takes it from w, and returns its Seal,
+// which w logs.
+func (s *State) sealVisible(w *Writer, seg *segEntry) log.Seal {
+	s.core.channels[seg.key].seal(seg)
+	seg.holder = nil
+	delete(w.held, seg.key)
+	return log.Seal{
+		Segment: seg.vis.ID,
+		Length:  seg.vis.Length,
+		TailCRC: seg.vis.TailCRC,
+	}
+}
+
+// Seal seals the open segment that w holds for key at its committed length, and returns
+// the Seal that the caller logs. It returns an error that wraps validate.ErrValidation
+// when w holds no open segment of key.
+func (w *Writer) Seal(key uint32) (log.Seal, error) {
+	r := &sealRequest{w: w, key: key}
+	if err := w.call(r); err != nil {
+		return log.Seal{}, err
+	}
+	return r.seal, nil
+}
+
+// Taken is the time range of the samples of a key that a take back took out of the
+// visible view.
+type Taken struct {
+	// Key is the key whose samples the take back took.
+	Key uint32
+	// TimeRange holds every sample that the take back took.
+	TimeRange telem.TimeRange
+}
+
+type takeBackRequest struct {
+	w *Writer
+	// unknown is true when the log may hold the entry that the take back covers.
+	unknown bool
+	seals   []log.Seal
+	taken   []Taken
+}
+
+func (r *takeBackRequest) fail(err error) { r.w.done <- err }
+
+func (r *takeBackRequest) run(s *State) {
+	r.seals, r.taken = s.takeBack(r.w, r.unknown)
+	r.w.done <- nil
+}
+
+// TakeBack takes the samples that no durable record covers out of the visible view of
+// every segment that w holds, seals each at its durable length, and returns their
+// Seals, which the caller logs, and the samples it took, in key order. A segment with
+// no durable Create leaves the state for OnDead instead. A writer calls it after a
+// failed segment sync or a refused entry, with no entry of its own in the log queue.
+func (w *Writer) TakeBack() ([]log.Seal, []Taken, error) {
+	r := &takeBackRequest{w: w}
+	if err := w.call(r); err != nil {
+		return nil, nil, err
+	}
+	return r.seals, r.taken, nil
+}
+
+// TakeBackUnknown takes back as TakeBack does after a failed log sync, which leaves
+// unknown until the next start whether the log holds the entry, and returns the samples
+// it took. A segment with no durable Create keeps its file, sealed with no samples, so
+// the replay at the next start names it or the orphan pass removes it. No Seal goes to
+// the log.
+func (w *Writer) TakeBackUnknown() ([]Taken, error) {
+	r := &takeBackRequest{w: w, unknown: true}
+	if err := w.call(r); err != nil {
+		return nil, err
+	}
+	return r.taken, nil
+}
+
+func (s *State) takeBack(w *Writer, unknown bool) ([]log.Seal, []Taken) {
+	var (
+		seals = make([]log.Seal, 0, len(w.held))
+		taken []Taken
+	)
+	for _, seg := range w.held {
+		if tr, ok := undurable(seg); ok {
+			taken = append(taken, Taken{Key: seg.key, TimeRange: tr})
+		}
+		seals = s.takeBackSegment(w, seg, unknown, seals)
+	}
+	sortSeals(seals)
+	slices.SortFunc(taken, func(a, b Taken) int {
+		return cmp.Or(
+			cmp.Compare(a.Key, b.Key),
+			cmp.Compare(a.TimeRange.Start, b.TimeRange.Start),
+		)
+	})
+	return seals, taken
+}
+
+// undurable returns the time range of the visible samples of seg that no durable record
+// covers, and false when there are none. Only a commit can extend the last durable
+// pointer, with later stamps.
+func undurable(seg *segEntry) (telem.TimeRange, bool) {
+	sp, n := noSpan(), len(seg.dur.pointers)
+	for i, p := range seg.vis.Pointers {
+		switch {
+		case i >= n:
+			sp = sp.cover(p)
+		case p.Last != seg.dur.pointers[i].Last:
+			sp = sp.cover(Pointer{First: seg.dur.pointers[i].Last + 1, Last: p.Last})
+		}
+	}
+	if sp.first > sp.last {
+		return telem.TimeRange{}, false
+	}
+	return sp.first.Range(sp.last + 1), true
+}
+
+// takeBackSegment takes seg, which w holds, back to its durable view, seals it there in
+// view, and appends its Seal to seals. A segment with no durable Create leaves the
+// state instead, unless unknown is true, and gets no Seal.
+func (s *State) takeBackSegment(
+	w *Writer,
+	seg *segEntry,
+	unknown bool,
+	seals []log.Seal,
+) []log.Seal {
+	ch := s.core.channels[seg.key]
+	// Visible data that is not durable is a suffix of vis, so samples leave when vis
+	// runs past the durable length.
+	gone := seg.vis.Length > seg.dur.length
+	if !seg.dur.created && !unknown {
+		delete(w.held, seg.key)
+		s.discard(seg)
+	} else {
+		ch.cut(seg, len(seg.dur.pointers))
+		seg.vis.Pointers, seg.visSpan = slices.Clone(seg.dur.pointers), seg.dur.span
+		seg.vis.Length, seg.vis.TailCRC = seg.dur.length, seg.dur.tailCRC
+		ch.respan()
+		seals = append(seals, s.sealVisible(w, seg))
+	}
+	ch.checkViews()
+	if gone {
+		ch.publishCut()
+	} else {
+		ch.publish()
+	}
+	return seals
+}
+
+func sortSeals(seals []log.Seal) {
+	slices.SortFunc(
+		seals,
+		func(a, b log.Seal) int { return cmp.Compare(a.Segment, b.Segment) },
+	)
+}
+
+type switchRequest struct{ generation uint64 }
+
+// run takes the durable snapshot that the head of the new log holds, seals each open
+// segment that no writer holds, appends the Seals, and hands the snapshot over. An
+// unheld open segment that no durable Create made has no durable byte, so it leaves the
+// state for the database to unlink.
+func (r *switchRequest) run(s *State) {
+	snap := s.core.snapshot()
+	var seals []log.Seal
+	for id, seg := range s.core.segments {
+		if seg.holder != nil || seg.vis.Sealed {
+			continue
+		}
+		if seg.dur.created {
+			s.core.channels[seg.key].seal(seg)
+			seals = append(seals, log.Seal{
+				Segment: id,
+				Length:  seg.vis.Length,
+				TailCRC: seg.vis.TailCRC,
+			})
+		} else {
+			s.discard(seg)
+		}
+		s.core.channels[seg.key].publish()
+	}
+	sortSeals(seals)
+	if len(seals) > 0 {
+		var e log.Entry
+		for i := range seals {
+			e.Add(&seals[i])
+		}
+		s.cfg.Append(&e)
+	}
+	s.cfg.OnHead(r.generation, snap)
+}
+
+func (*switchRequest) fail(error) {}
+
+// discard takes seg, which has no durable byte, out of the state, for the database to
+// unlink its file. The caller publishes the channel of seg.
+func (s *State) discard(seg *segEntry) {
+	s.core.channels[seg.key].remove(seg)
+	s.core.removeSegment(seg)
+	s.core.addDead(Dead{Segment: seg.vis.ID, Key: seg.key})
+}
+
+// Switch queues the switch of the state to the log of generation, which the log owner
+// asks for right after the last entry of the log before it went to Durable. The owner
+// takes the durable snapshot there, so it covers exactly the entries before the switch,
+// and hands it to the OnHead hook. It seals every open segment that no writer holds,
+// and appends their Seals to the new log. Switch returns at once.
+func (s *State) Switch(generation uint64) error {
+	return s.enqueue(&switchRequest{generation: generation})
+}
+
+type closeRequest struct{ w *Writer }
+
+func (r *closeRequest) fail(err error) { r.w.done <- err }
+
+func (r *closeRequest) run(s *State) {
+	for key, c := range r.w.claims {
+		ch := s.core.channels[key]
+		ch.claims = slices.DeleteFunc(ch.claims, func(o *claim) bool { return o == c })
+	}
+	for _, seg := range r.w.held {
+		seg.holder = nil
+	}
+	clear(r.w.held)
+	clear(r.w.claims)
+	r.w.done <- nil
+}
+
+// Close releases the claims of w and the open segments it holds, which a later writer
+// may take over. Call it once the last entry of w is durable.
+func (w *Writer) Close() error { return w.call(&closeRequest{w: w}) }
+
+type claimedRequest struct {
+	snap    *Snapshot
+	claimed set.Set[uint32]
+	done    chan error
+}
+
+func (r *claimedRequest) fail(err error) { r.done <- err }
+
+func (r *claimedRequest) run(s *State) {
+	r.snap = s.core.snapshot()
+	r.claimed = set.New[uint32]()
+	for _, key := range r.snap.Intents {
+		if ch := s.core.channels[key]; ch != nil && len(ch.claims) > 0 {
+			r.claimed.Add(key)
+		}
+	}
+	r.done <- nil
+}
+
+// Claimed returns the durable state, as Snapshot does, and the keys of its intents that
+// an open writer claims, as a key that it writes or as the clock that it pins, or that
+// a delete claims. It reads both at one point, so a writer that closes after its last
+// entry is durable shows in one of them.
+func (s *State) Claimed() (*Snapshot, set.Set[uint32], error) {
+	r := &claimedRequest{done: make(chan error, 1)}
+	if err := s.enqueue(r); err != nil {
+		return nil, nil, err
+	}
+	if err := wait(s, r.done); err != nil {
+		return nil, nil, err
+	}
+	return r.snap, r.claimed, nil
+}

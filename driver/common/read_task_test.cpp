@@ -24,9 +24,20 @@
 
 #include "driver/common/read_task.h"
 #include "driver/common/testutil.h"
+#include "driver/outbox/testutil/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
 
 namespace driver::common {
+namespace {
+/// @brief creates a mock task context with no client and an open outbox.
+std::shared_ptr<task::MockContext> create_context() {
+    return std::make_shared<task::MockContext>(
+        nullptr,
+        ::driver::outbox::testutil::open({})
+    );
+}
+}
+
 class MockSource final : public Source {
     size_t start_count = 0;
     const std::vector<x::errors::Error> start_errs;
@@ -84,6 +95,7 @@ class BlockingStopSource final : public Source {
 
 public:
     std::atomic<bool> stopping = false;
+    std::atomic<size_t> starts = 0;
 
     BlockingStopSource(
         std::unique_ptr<Source> inner,
@@ -97,6 +109,12 @@ public:
 
     [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override {
         return this->inner->channels();
+    }
+
+    x::errors::Error
+    start(const std::string &cmd_key, x::breaker::Breaker &cancel) override {
+        this->starts++;
+        return this->inner->start(cmd_key, cancel);
     }
 
     ReadResult read(x::breaker::Breaker &breaker, x::telem::Frame &data) override {
@@ -191,7 +209,7 @@ struct ScriptedRead {
         breaker_config.base_interval = 10 * x::telem::MILLISECOND;
         this->task = std::make_unique<ReadTask>(
             synnax::task::Task{.key = x::uuid::create()},
-            std::make_shared<task::MockContext>(nullptr),
+            create_context(),
             breaker_config,
             std::move(scripted),
             std::make_shared<pipeline::testutil::WriterFactory>()
@@ -203,8 +221,8 @@ struct ScriptedRead {
         const auto target = this->source->reads.load() + reads;
         x::breaker::Breaker cancel;
         this->task->start("start_cmd", cancel);
+        x::defer::defer stop([this] { this->task->stop("stop_cmd", true); });
         ASSERT_EVENTUALLY_GE(this->source->reads.load(), target);
-        this->task->stop("stop_cmd", true);
     }
 };
 
@@ -214,7 +232,7 @@ TEST(TestCommonReadTask, testBasicOperation) {
     auto mock_writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
     synnax::task::Task t;
     t.key = x::uuid::create();
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     auto s = x::telem::Series(x::telem::TimeStamp::now());
     reads->emplace_back(0, std::move(s));
@@ -228,8 +246,9 @@ TEST(TestCommonReadTask, testBasicOperation) {
     );
     const std::string start_cmd_key = "start_cmd";
     read_task.start(start_cmd_key, cancel);
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
-    auto start_state = ctx->statuses[0];
+    x::defer::defer stop([&] { read_task.stop("", false); });
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
+    auto start_state = ctx->snapshot()[0];
     EXPECT_EQ(start_state.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(start_state.details.cmd, start_cmd_key);
     EXPECT_EQ(start_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -239,8 +258,8 @@ TEST(TestCommonReadTask, testBasicOperation) {
         1
     );
     read_task.stop("stop_cmd", true);
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 2);
-    auto stop_state = ctx->statuses[1];
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
+    auto stop_state = ctx->snapshot()[1];
     EXPECT_EQ(stop_state.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(stop_state.details.cmd, "stop_cmd");
     EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -255,7 +274,7 @@ TEST(TestCommonReadTask, testExecGivesTheSourceTheStartCommand) {
     const auto *raw_source = source.get();
     ReadTask read_task(
         synnax::task::Task{.key = x::uuid::create()},
-        std::make_shared<task::MockContext>(nullptr),
+        create_context(),
         x::breaker::default_config("cat"),
         std::move(source),
         std::make_shared<pipeline::testutil::WriterFactory>()
@@ -273,7 +292,7 @@ TEST(TestCommonReadTask, testStopInterruptsBlockedRead) {
     x::breaker::Breaker cancel;
     synnax::task::Task t;
     t.key = x::uuid::create();
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = create_context();
     auto source = std::make_unique<InterruptibleSource>();
     const auto *interruptible = source.get();
     ReadTask read_task(
@@ -284,11 +303,12 @@ TEST(TestCommonReadTask, testStopInterruptsBlockedRead) {
         std::make_shared<pipeline::testutil::WriterFactory>()
     );
     ASSERT_TRUE(read_task.start("start_cmd", cancel));
+    x::defer::defer stop([&] { read_task.stop("", false); });
     ASSERT_EVENTUALLY_TRUE(interruptible->reading.load());
     ASSERT_TRUE(read_task.stop("stop_cmd", true));
     EXPECT_TRUE(interruptible->woken.load());
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 2);
-    const auto stop_state = ctx->statuses[1];
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
+    const auto stop_state = ctx->snapshot()[1];
     EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(stop_state.message, "Stopped task");
 }
@@ -298,7 +318,7 @@ TEST(TestCommonReadTask, testCriticalReadErrorSkipsInterrupt) {
     x::breaker::Breaker cancel;
     synnax::task::Task t;
     t.key = x::uuid::create();
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = create_context();
     auto source = std::make_unique<ScriptedSource>(
         std::vector<ReadResult>{{.error = errors::CRITICAL_HARDWARE_ERROR}}
     );
@@ -311,9 +331,50 @@ TEST(TestCommonReadTask, testCriticalReadErrorSkipsInterrupt) {
         std::make_shared<pipeline::testutil::WriterFactory>()
     );
     ASSERT_TRUE(read_task.start("start_cmd", cancel));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 2);
+    x::defer::defer stop([&] { read_task.stop("", false); });
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     ASSERT_FALSE(read_task.stop("stop_cmd", true));
     EXPECT_EQ(scripted->interrupts.load(), 0);
+}
+
+/// @brief a start during a self stop should wait for the hardware stop, so the stop
+/// never stops the hardware of the start.
+TEST(TestCommonReadTask, testStartWaitsForSelfStop) {
+    x::breaker::Breaker cancel;
+    synnax::task::Task t;
+    t.key = x::uuid::create();
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    std::promise<void> release;
+    auto source = std::make_unique<BlockingStopSource>(
+        std::make_unique<ScriptedSource>(
+            std::vector<ReadResult>{{.error = errors::CRITICAL_HARDWARE_ERROR}}
+        ),
+        release.get_future().share()
+    );
+    const auto *blocking = source.get();
+    ReadTask read_task(
+        t,
+        ctx,
+        x::breaker::default_config("cat"),
+        std::move(source),
+        std::make_shared<pipeline::testutil::WriterFactory>()
+    );
+    bool released = false;
+    std::thread starter;
+    ASSERT_TRUE(read_task.start("start_cmd", cancel));
+    x::defer::defer stop([&] {
+        if (!released) release.set_value();
+        if (starter.joinable()) starter.join();
+        read_task.stop("", false);
+    });
+    ASSERT_EVENTUALLY_TRUE(blocking->stopping.load());
+    starter = std::thread([&] { read_task.start("restart_cmd", cancel); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    EXPECT_EQ(blocking->starts.load(), 1);
+    release.set_value();
+    released = true;
+    starter.join();
+    EXPECT_EQ(blocking->starts.load(), 2);
 }
 
 /// @brief a start on a running task should ack the command without reopening
@@ -323,7 +384,7 @@ TEST(TestCommonReadTask, testStartWhileRunningAcks) {
     auto mock_writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
     synnax::task::Task t;
     t.key = x::uuid::create();
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     auto s = x::telem::Series(x::telem::TimeStamp::now());
     reads->emplace_back(0, std::move(s));
@@ -336,14 +397,15 @@ TEST(TestCommonReadTask, testStartWhileRunningAcks) {
         mock_writer_factory
     );
     ASSERT_TRUE(read_task.start("start_cmd", cancel));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
+    x::defer::defer stop([&] { read_task.stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
     ASSERT_EVENTUALLY_EQ(
         mock_writer_factory->writer_opens.load(std::memory_order_acquire),
         1
     );
     ASSERT_FALSE(read_task.start("start_cmd_2", cancel));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 2);
-    auto ack_state = ctx->statuses[1];
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
+    auto ack_state = ctx->snapshot()[1];
     EXPECT_EQ(ack_state.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(ack_state.details.cmd, "start_cmd_2");
     EXPECT_EQ(ack_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -351,7 +413,6 @@ TEST(TestCommonReadTask, testStartWhileRunningAcks) {
     EXPECT_EQ(ack_state.details.running, true);
     // The live source was not closed and reopened.
     EXPECT_EQ(mock_writer_factory->writer_opens.load(std::memory_order_acquire), 1);
-    read_task.stop("stop_cmd", true);
 }
 
 /// @brief it should report error status when source fails to start.
@@ -360,7 +421,7 @@ TEST(TestCommonReadTask, testErrorOnStart) {
     auto mock_writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
     synnax::task::Task t;
     t.key = x::uuid::create();
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     auto s = x::telem::Series(x::telem::TimeStamp::now());
     reads->emplace_back(0, std::move(s));
@@ -378,8 +439,8 @@ TEST(TestCommonReadTask, testErrorOnStart) {
     );
     const std::string start_cmd_key = "start_cmd";
     ASSERT_FALSE(read_task.start(start_cmd_key, cancel));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
-    auto start_state = ctx->statuses[0];
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
+    auto start_state = ctx->snapshot()[0];
     EXPECT_EQ(start_state.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(start_state.details.cmd, start_cmd_key);
     EXPECT_EQ(start_state.variant, synnax::status::VARIANT_ERROR);
@@ -411,7 +472,7 @@ std::unique_ptr<ReadTask> create_read_task(
 /// @brief it should report a failed start when the writer fails to open.
 TEST(TestCommonReadTask, testWriterOpenErrorFailsStart) {
     x::breaker::Breaker cancel;
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = create_context();
     auto read_task = create_read_task(
         ctx,
         std::make_shared<pipeline::testutil::WriterFactory>(
@@ -420,25 +481,26 @@ TEST(TestCommonReadTask, testWriterOpenErrorFailsStart) {
         )
     );
     ASSERT_TRUE(read_task->start("start_cmd", cancel));
+    x::defer::defer stop([&] { read_task->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     const auto status = ctx->snapshot()[1];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to start task");
     EXPECT_EQ(status.description, "no control authority");
-    read_task->stop("stop_cmd", true);
 }
 
 /// @brief it should report a failed start when the writer fails to open on a restart
 /// after it opened on an earlier start.
 TEST(TestCommonReadTask, testWriterOpenErrorOnRestartFailsStart) {
     x::breaker::Breaker cancel;
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = create_context();
     const auto writer_factory = std::make_shared<pipeline::testutil::WriterFactory>(
         std::make_shared<x::sync::List<x::telem::Frame>>(),
         std::vector{x::errors::NIL, OPEN_ERR}
     );
     auto read_task = create_read_task(ctx, writer_factory);
     ASSERT_TRUE(read_task->start("start_cmd", cancel));
+    x::defer::defer stop([&] { read_task->stop("", false); });
     ASSERT_EVENTUALLY_GE(writer_factory->writes->size(), 1);
     ASSERT_TRUE(read_task->stop("stop_cmd", true));
     ASSERT_TRUE(read_task->start("start_cmd_2", cancel));
@@ -453,7 +515,7 @@ TEST(TestCommonReadTask, testWriterOpenErrorOnRestartFailsStart) {
 /// opened.
 TEST(TestCommonReadTask, testWriterReopenErrorFailsRead) {
     x::breaker::Breaker cancel;
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = create_context();
     // The second write fails, the writer closes as unreachable, and the reopen fails.
     auto read_task = create_read_task(
         ctx,
@@ -465,12 +527,12 @@ TEST(TestCommonReadTask, testWriterReopenErrorFailsRead) {
         )
     );
     ASSERT_TRUE(read_task->start("start_cmd", cancel));
+    x::defer::defer stop([&] { read_task->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     const auto status = ctx->snapshot()[1];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to read data");
     EXPECT_EQ(status.description, "no control authority");
-    read_task->stop("stop_cmd", true);
 }
 
 /// @brief it should report error status when source fails to stop.
@@ -479,7 +541,7 @@ TEST(TestCommonReadTask, testErrorOnStop) {
     auto mock_writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
     synnax::task::Task t;
     t.key = x::uuid::create();
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     auto s = x::telem::Series(x::telem::TimeStamp::now());
     reads->emplace_back(0, std::move(s));
@@ -498,16 +560,17 @@ TEST(TestCommonReadTask, testErrorOnStop) {
     );
     const std::string start_cmd_key = "start_cmd";
     ASSERT_TRUE(read_task.start(start_cmd_key, cancel));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
-    auto start_state = ctx->statuses[0];
+    x::defer::defer stop([&] { read_task.stop("", false); });
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
+    auto start_state = ctx->snapshot()[0];
     EXPECT_EQ(start_state.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(start_state.details.cmd, start_cmd_key);
     EXPECT_EQ(start_state.variant, synnax::status::VARIANT_SUCCESS);
 
     const std::string stop_cmd_key = "stop_cmd";
     ASSERT_TRUE(read_task.stop(stop_cmd_key, true));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 2);
-    auto stop_state = ctx->statuses[1];
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
+    auto stop_state = ctx->snapshot()[1];
     EXPECT_EQ(stop_state.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(stop_state.details.cmd, stop_cmd_key);
     EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_ERROR);
@@ -521,7 +584,7 @@ TEST(TestCommonReadTask, testMultiStartStop) {
     auto mock_writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
     synnax::task::Task t;
     t.key = x::uuid::create();
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
 
     auto s = x::telem::Series(x::telem::TimeStamp::now());
@@ -540,8 +603,9 @@ TEST(TestCommonReadTask, testMultiStartStop) {
     // First start-stop cycle
     const std::string start_cmd_key1 = "start_cmd1";
     ASSERT_TRUE(read_task.start(start_cmd_key1, cancel));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
-    auto start_state1 = ctx->statuses[0];
+    x::defer::defer stop([&] { read_task.stop("", false); });
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
+    auto start_state1 = ctx->snapshot()[0];
     EXPECT_EQ(start_state1.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(start_state1.details.cmd, start_cmd_key1);
     EXPECT_EQ(start_state1.variant, synnax::status::VARIANT_SUCCESS);
@@ -553,8 +617,8 @@ TEST(TestCommonReadTask, testMultiStartStop) {
 
     const std::string stop_cmd_key1 = "stop_cmd1";
     ASSERT_TRUE(read_task.stop(stop_cmd_key1, true));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 2);
-    auto stop_state1 = ctx->statuses[1];
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
+    auto stop_state1 = ctx->snapshot()[1];
     EXPECT_EQ(stop_state1.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(stop_state1.details.cmd, stop_cmd_key1);
     EXPECT_EQ(stop_state1.variant, synnax::status::VARIANT_SUCCESS);
@@ -562,8 +626,8 @@ TEST(TestCommonReadTask, testMultiStartStop) {
     // Second start-stop cycle
     const std::string start_cmd_key2 = "start_cmd2";
     ASSERT_TRUE(read_task.start(start_cmd_key2, cancel));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 3);
-    auto start_state2 = ctx->statuses[2];
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 3);
+    auto start_state2 = ctx->snapshot()[2];
     EXPECT_EQ(start_state2.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(start_state2.details.cmd, start_cmd_key2);
     EXPECT_EQ(start_state2.variant, synnax::status::VARIANT_SUCCESS);
@@ -575,8 +639,8 @@ TEST(TestCommonReadTask, testMultiStartStop) {
 
     const std::string stop_cmd_key2 = "stop_cmd2";
     ASSERT_TRUE(read_task.stop(stop_cmd_key2, true));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 4);
-    auto stop_state2 = ctx->statuses[3];
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 4);
+    auto stop_state2 = ctx->snapshot()[3];
     EXPECT_EQ(stop_state2.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(stop_state2.details.cmd, stop_cmd_key2);
     EXPECT_EQ(stop_state2.variant, synnax::status::VARIANT_SUCCESS);
@@ -588,7 +652,7 @@ TEST(TestCommonReadTask, testReadError) {
     auto mock_writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
     synnax::task::Task t;
     t.key = x::uuid::create();
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     auto s = x::telem::Series(x::telem::TimeStamp::now());
     reads->emplace_back(0, s.deep_copy());
@@ -610,8 +674,9 @@ TEST(TestCommonReadTask, testReadError) {
 
     const std::string start_cmd_key = "start_cmd";
     ASSERT_TRUE(read_task.start(start_cmd_key, cancel));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
-    auto start_state = ctx->statuses[0];
+    x::defer::defer stop([&] { read_task.stop("", false); });
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    auto start_state = ctx->snapshot()[0];
     EXPECT_EQ(start_state.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(start_state.details.cmd, start_cmd_key);
     EXPECT_EQ(start_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -621,16 +686,16 @@ TEST(TestCommonReadTask, testReadError) {
         mock_writer_factory->writer_opens.load(std::memory_order_acquire),
         1
     );
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 2);
-    auto run_err = ctx->statuses[1];
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
+    auto run_err = ctx->snapshot()[1];
     ASSERT_EQ(run_err.owner, synnax::task::resource_id(t.key));
     ASSERT_EQ(run_err.variant, synnax::status::VARIANT_ERROR);
     ASSERT_EQ(run_err.message, "Failed to read data");
     ASSERT_EQ(run_err.description, "read error");
 
     ASSERT_FALSE(read_task.stop("stop_cmd", true));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 3);
-    auto stop_state = ctx->statuses[2];
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 3);
+    auto stop_state = ctx->snapshot()[2];
     EXPECT_EQ(stop_state.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(stop_state.details.cmd, "stop_cmd");
     EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_ERROR);
@@ -644,7 +709,7 @@ TEST(TestCommonReadTask, testErrorOnFirstStartupNominalSecondStartup) {
     auto mock_writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
     synnax::task::Task t;
     t.key = x::uuid::create();
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     auto s = x::telem::Series(x::telem::TimeStamp::now());
     reads->emplace_back(0, std::move(s));
@@ -667,8 +732,8 @@ TEST(TestCommonReadTask, testErrorOnFirstStartupNominalSecondStartup) {
     // First start attempt - should fail
     const std::string start_cmd_key1 = "start_cmd1";
     ASSERT_FALSE(read_task.start(start_cmd_key1, cancel));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
-    auto start_state1 = ctx->statuses[0];
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
+    auto start_state1 = ctx->snapshot()[0];
     EXPECT_EQ(start_state1.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(start_state1.details.cmd, start_cmd_key1);
     EXPECT_EQ(start_state1.variant, synnax::status::VARIANT_ERROR);
@@ -678,8 +743,9 @@ TEST(TestCommonReadTask, testErrorOnFirstStartupNominalSecondStartup) {
     // Second start attempt - should succeed
     const std::string start_cmd_key2 = "start_cmd2";
     ASSERT_TRUE(read_task.start(start_cmd_key2, cancel));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 2);
-    auto start_state2 = ctx->statuses[1];
+    x::defer::defer stop([&] { read_task.stop("", false); });
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
+    auto start_state2 = ctx->snapshot()[1];
     EXPECT_EQ(start_state2.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(start_state2.details.cmd, start_cmd_key2);
     EXPECT_EQ(start_state2.variant, synnax::status::VARIANT_SUCCESS);
@@ -690,11 +756,10 @@ TEST(TestCommonReadTask, testErrorOnFirstStartupNominalSecondStartup) {
         1
     );
 
-    // Stop the task
     const std::string stop_cmd_key = "stop_cmd";
     ASSERT_TRUE(read_task.stop(stop_cmd_key, true));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 3);
-    auto stop_state = ctx->statuses[2];
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 3);
+    auto stop_state = ctx->snapshot()[2];
     EXPECT_EQ(stop_state.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(stop_state.details.cmd, stop_cmd_key);
     EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -706,7 +771,7 @@ TEST(TestCommonReadTask, testErrorOnFirstStopNominalSecondStop) {
     auto mock_writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
     synnax::task::Task t;
     t.key = x::uuid::create();
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     auto s = x::telem::Series(x::telem::TimeStamp::now());
     // Give the pipeline essentially infinite reads.
@@ -730,11 +795,11 @@ TEST(TestCommonReadTask, testErrorOnFirstStopNominalSecondStop) {
         mock_writer_factory
     );
 
-    // Start the task
     const std::string start_cmd_key = "start_cmd";
     ASSERT_TRUE(read_task.start(start_cmd_key, cancel));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
-    auto start_state = ctx->statuses[0];
+    x::defer::defer stop([&] { read_task.stop("", false); });
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
+    auto start_state = ctx->snapshot()[0];
     EXPECT_EQ(start_state.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(start_state.details.cmd, start_cmd_key);
     EXPECT_EQ(start_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -748,19 +813,18 @@ TEST(TestCommonReadTask, testErrorOnFirstStopNominalSecondStop) {
     // First stop attempt - should report error but return true
     const std::string stop_cmd_key1 = "stop_cmd1";
     ASSERT_TRUE(read_task.stop(stop_cmd_key1, true));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 2);
-    auto stop_state1 = ctx->statuses[1];
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
+    auto stop_state1 = ctx->snapshot()[1];
     EXPECT_EQ(stop_state1.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(stop_state1.details.cmd, stop_cmd_key1);
     EXPECT_EQ(stop_state1.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(stop_state1.message, "Failed to stop task");
     EXPECT_EQ(stop_state1.description, "first stop error");
 
-    // Start the task again
     const std::string start_cmd_key2 = "start_cmd2";
     ASSERT_TRUE(read_task.start(start_cmd_key2, cancel));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 3);
-    auto start_state2 = ctx->statuses[2];
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 3);
+    auto start_state2 = ctx->snapshot()[2];
     EXPECT_EQ(start_state2.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(start_state2.details.cmd, start_cmd_key2);
     EXPECT_EQ(start_state2.variant, synnax::status::VARIANT_SUCCESS);
@@ -773,8 +837,8 @@ TEST(TestCommonReadTask, testErrorOnFirstStopNominalSecondStop) {
     // Second stop attempt - should succeed
     const std::string stop_cmd_key2 = "stop_cmd2";
     ASSERT_TRUE(read_task.stop(stop_cmd_key2, true));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 4);
-    auto stop_state2 = ctx->statuses[3];
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 4);
+    auto stop_state2 = ctx->snapshot()[3];
     EXPECT_EQ(stop_state2.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(stop_state2.details.cmd, stop_cmd_key2);
     EXPECT_EQ(stop_state2.variant, synnax::status::VARIANT_SUCCESS);
@@ -788,7 +852,7 @@ TEST(TestCommonReadTask, testTemporaryErrorWarning) {
         mock_writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
     synnax::task::Task t;
     t.key = x::uuid::create();
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     const auto s = x::telem::Series(x::telem::TimeStamp::now());
     for (int i = 0; i < 30; i++)
@@ -807,14 +871,16 @@ TEST(TestCommonReadTask, testTemporaryErrorWarning) {
     ReadTask
         read_task(t, ctx, breaker_config, std::move(mock_source), mock_writer_factory);
     read_task.start("start_cmd", cancel);
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
-    auto start_state = ctx->statuses[0];
+    x::defer::defer stop([&] { read_task.stop("", false); });
+    // The warning can follow the start before the first check.
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    auto start_state = ctx->snapshot()[0];
     EXPECT_EQ(start_state.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(start_state.details.cmd, "start_cmd");
     EXPECT_EQ(start_state.variant, synnax::status::VARIANT_SUCCESS);
 
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
-    auto warning_state = ctx->statuses[1];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
+    auto warning_state = ctx->snapshot()[1];
     EXPECT_EQ(warning_state.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(warning_state.details.cmd, driver::task::NO_COMMAND);
     EXPECT_EQ(warning_state.variant, synnax::status::VARIANT_WARNING);
@@ -836,8 +902,8 @@ TEST(TestCommonReadTask, testTemporaryErrorWarning) {
 
     read_task.stop("stop_cmd", true);
 
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 4);
-    auto stop_state = ctx->statuses[3];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 4);
+    auto stop_state = ctx->snapshot()[3];
     EXPECT_EQ(stop_state.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(stop_state.details.cmd, "stop_cmd");
     EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -852,7 +918,7 @@ TEST(TestCommonReadTask, testTemporaryErrorWarningShowsRetry) {
         mock_writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
     synnax::task::Task t;
     t.key = x::uuid::create();
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     const auto s = x::telem::Series(x::telem::TimeStamp::now());
     for (int i = 0; i < 30; i++)
@@ -872,6 +938,7 @@ TEST(TestCommonReadTask, testTemporaryErrorWarningShowsRetry) {
     ReadTask
         read_task(t, ctx, breaker_config, std::move(mock_source), mock_writer_factory);
     read_task.start("start_cmd", cancel);
+    x::defer::defer stop([&] { read_task.stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
         ctx->snapshot().size(),
         3,
@@ -883,7 +950,6 @@ TEST(TestCommonReadTask, testTemporaryErrorWarningShowsRetry) {
     EXPECT_EQ(statuses[1].description, "Next retry 1/3 in 0.1 s.");
     EXPECT_EQ(statuses[2].variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(statuses[2].message, "Task running");
-    read_task.stop("stop_cmd", true);
 }
 
 /// @brief it should send no queued status while the stop of a removed task waits on
@@ -894,7 +960,7 @@ TEST(TestCommonReadTask, testRemovalSendsNoQueuedStatus) {
         mock_writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
     synnax::task::Task t;
     t.key = x::uuid::create();
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     const auto s = x::telem::Series(x::telem::TimeStamp::now());
     for (int i = 0; i < 30; i++)
@@ -915,15 +981,17 @@ TEST(TestCommonReadTask, testRemovalSendsNoQueuedStatus) {
     auto breaker_config = x::breaker::default_config("cat");
     breaker_config.base_interval = 10 * x::telem::MILLISECOND;
     ReadTask read_task(t, ctx, breaker_config, std::move(source), mock_writer_factory);
+    std::thread stopper;
     read_task.start("start_cmd", cancel);
+    x::defer::defer stop([&] {
+        release.set_value();
+        if (stopper.joinable()) stopper.join();
+        read_task.stop("", false);
+    });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     // The recovery read follows the warning inside the window, so its status waits.
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    std::thread stopper([&] { read_task.stop(true); });
-    x::defer::defer join([&] {
-        release.set_value();
-        stopper.join();
-    });
+    stopper = std::thread([&] { read_task.stop(true); });
     ASSERT_EVENTUALLY_TRUE(blocking->stopping.load());
     std::this_thread::sleep_for(std::chrono::milliseconds(1500));
     EXPECT_EQ(ctx->snapshot().size(), 2);
@@ -989,7 +1057,7 @@ TEST(TestCommonReadTask, testWarningLogsAfterTemporaryError) {
 TEST(TestCommonReadTask, testNominalShutdownLogsNoError) {
     ErrorSink sink;
     ScriptedRead({{.error = errors::NOMINAL_SHUTDOWN_ERROR}}).run(1);
-    EXPECT_EQ(sink.count(errors::NOMINAL_SHUTDOWN_ERROR.type), 0);
+    EXPECT_EQ(sink.count(errors::NOMINAL_SHUTDOWN_ERROR.type()), 0);
 }
 
 /// @brief it should log a warning once in each run.
@@ -1152,14 +1220,91 @@ TEST(TestCommonReadTask, testTransferBufIntegerType) {
 
     transfer_buf(buf, fr, 2, 2);
 
-    // Check first channel
     EXPECT_EQ(fr.series->at(0).size(), 2);
     EXPECT_EQ(fr.series->at(0).at<int32_t>(0), 1);
     EXPECT_EQ(fr.series->at(0).at<int32_t>(1), 2);
 
-    // Check second channel
     EXPECT_EQ(fr.series->at(1).size(), 2);
     EXPECT_EQ(fr.series->at(1).at<int32_t>(0), 3);
     EXPECT_EQ(fr.series->at(1).at<int32_t>(1), 4);
+}
+
+/// @brief it should show a license warning while its writer waits for a license, and
+/// clear it once the writer has stayed open for the warning delay.
+TEST(TestCommonReadTask, WarnsWhileWaitingForALicense) {
+    x::breaker::Breaker cancel;
+    auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
+    factory->open_errors = {
+        synnax::errors::LICENSE_MISSING,
+        synnax::errors::LICENSE_MISSING,
+    };
+    synnax::task::Task t;
+    t.key = x::uuid::create();
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    ctx->warning_delay = x::telem::MILLISECOND * 50;
+    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    reads->emplace_back(0, x::telem::Series(x::telem::TimeStamp::now()));
+    ReadTask read_task(
+        t,
+        ctx,
+        x::breaker::Config{
+            .name = "license",
+            .base_interval = x::telem::MILLISECOND,
+            .max_retries = x::breaker::RETRY_INFINITELY,
+            .scale = 1,
+        },
+        std::make_unique<MockSource>(reads),
+        factory
+    );
+    read_task.start("start_cmd", cancel);
+    const auto shows = [&](const std::string &message) {
+        const auto statuses = ctx->snapshot();
+        return !statuses.empty() && statuses.back().message == message;
+    };
+    ASSERT_EVENTUALLY_TRUE(std::ranges::any_of(ctx->snapshot(), [](const auto &s) {
+        return s.message == "Waiting for a license";
+    }));
+    // A status that answers no command goes out at most once per second.
+    ASSERT_EVENTUALLY_FALSE_WITH_TIMEOUT(
+        shows("Waiting for a license"),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    read_task.stop("stop_cmd", true);
+}
+
+/// @brief it should show "Failed to reach the Core" once its writer has failed to
+/// open for the warning delay.
+TEST(TestCommonReadTask, WarnsAfterTheDelayWhileTheCoreFails) {
+    x::breaker::Breaker cancel;
+    auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
+    factory->open_errors = std::vector(400, freighter::TRANSPORT);
+    synnax::task::Task t;
+    t.key = x::uuid::create();
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    ctx->warning_delay = x::telem::MILLISECOND * 20;
+    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    ReadTask read_task(
+        t,
+        ctx,
+        x::breaker::Config{
+            .name = "transport",
+            .base_interval = x::telem::MILLISECOND,
+            .max_retries = x::breaker::RETRY_INFINITELY,
+            .scale = 1,
+        },
+        std::make_unique<MockSource>(reads),
+        factory
+    );
+    read_task.start("start_cmd", cancel);
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        std::ranges::any_of(
+            ctx->snapshot(),
+            [](const auto &s) { return s.message == "Failed to reach the Core"; }
+        ),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    read_task.stop("stop_cmd", true);
 }
 }

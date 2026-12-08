@@ -9,6 +9,7 @@
 
 import { type certificate, TimeSpan, TimeStamp } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { treatment } from "@synnaxlabs/lyra/styletest";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -20,6 +21,7 @@ await vi.hoisted(async () => {
   pinOS("Windows");
 });
 
+import { Command } from "@/platform/command";
 import { createRunningRack } from "@/platform/device/testutil";
 import { FileBrowser } from "@/platform/file-browser";
 import {
@@ -30,6 +32,8 @@ import {
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
 
 const client = createTestClient();
+
+const BINDINGS = Command.createBindings(FileBrowser.COMMANDS);
 
 afterEach(() => cleanup());
 
@@ -129,7 +133,7 @@ const openBrowser = async (
   const handle = await renderModalOpener(
     FileBrowser.useModal,
     [{ rack: files.rack.key, path }],
-    { client },
+    { client, bindings: BINDINGS },
   );
   return { ...handle, rack: files.rack, served };
 };
@@ -156,10 +160,7 @@ const pressEnter = (): void => {
 };
 
 const pressSave = (): void => {
-  fireEvent.keyDown(window, { code: "ControlLeft" });
-  fireEvent.keyDown(window, { code: "Enter" });
-  fireEvent.keyUp(window, { code: "Enter" });
-  fireEvent.keyUp(window, { code: "ControlLeft" });
+  fireEvent.keyDown(document.body, { key: "Enter", code: "Enter", ctrlKey: true });
 };
 
 const entryNames = (): string[] =>
@@ -482,7 +483,7 @@ describe("FileBrowser.useModal", () => {
 
     it.each([
       ["Alt", { altKey: true }, "ArrowLeft", "ArrowRight"],
-      ["Cmd", { metaKey: true }, "[", "]"],
+      ["Mod", { ctrlKey: true }, "[", "]"],
     ])("should go up, back, and forward on %s keys", async (_, mod, back, forward) => {
       await openBrowser(LISTINGS);
       await openEtc();
@@ -1145,7 +1146,7 @@ describe("FileBrowser.useModal", () => {
     it("should round a size up to the next unit", async () => {
       await openBrowser([TOP, FILES]);
       await openFolder("/");
-      expect(await screen.findByText("1.0 MB")).toBeDefined();
+      expect(treatment(await screen.findByText("1.0 MB"))).toBe("numeric");
     });
 
     it("should count the entries of a folder", async () => {

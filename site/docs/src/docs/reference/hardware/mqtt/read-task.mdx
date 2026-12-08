@@ -26,9 +26,12 @@ payloads in channels. One task reads any number of topics, and it can also read
 
 An [interface control document (ICD)](/reference/hardware/icds) holds the messages that
 a system sends, and the format of each one. For an MQTT topic, a message is the format
-of a JSON payload: a list of fields. A field finds one value by a
-[JSON pointer](https://datatracker.ietf.org/doc/html/rfc6901), such as `/temperature`,
-and gives its type.
+of a payload: a list of fields. A message can be
+[JSON](/reference/hardware/icds/reference#json-messages),
+[text](/reference/hardware/icds/reference#text-messages), or
+[binary](/reference/hardware/icds/reference#binary-messages). A JSON field finds one
+value by a [JSON pointer](https://datatracker.ietf.org/doc/html/rfc6901), such as
+`/temperature`, and gives its type.
 
 The task reads each topic as a message of an ICD. You choose the fields that the task
 reads and the channel that records each one. The task does not read a field with no
@@ -40,12 +43,16 @@ channel.
   payload that has no value for a field with no
   [default](/reference/hardware/icds/reference#defaults), or a value that the channel
   cannot hold.
+- **Multiplexed fields** -> binary fields with no default whose channels share an index
+  channel must have the same multiplexor values. For a payload whose multiplexor does
+  not select a field, the task writes the default of the field, or nothing when it has
+  none.
 - **Topics** -> a topic can be in a task once, and it cannot hold the wildcards `+` or
   `#`. Two topics cannot write to the same channel.
 - **Shared formats** -> an ICD is not part of a task, so more than one task can read it.
   You cannot delete an ICD while a task reads it.
 - **New topics** -> the message of a new topic goes into the ICD that most topics of the
-  task read. A task with no topics creates an ICD named after the task.
+  task read. A task with no topics creates an ICD named after the device.
 
 When you upgrade the Core, it moves the fields of each read task from an earlier version
 into a new ICD named after the task, with one message for each topic.
@@ -62,7 +69,8 @@ into a new ICD named after the task, with one message for each topic.
 2. Click **Add data**. The dialog listens to the broker for 3 seconds and lists the
    topics that it saw.
 3. Select a topic to see the last value and the type of each field, then select the
-   values to read. For a topic that publishes rarely, click **Add a topic by name**.
+   values to read. For a topic that publishes rarely, click **Add a topic by name**,
+   enter the topic, and click **Add**.
 4. Click **Add** _N_ **fields**. Each value becomes a field of the message format of its
    topic.
 5. The fields of each topic are under it in the list. Select a field, and under
@@ -72,9 +80,9 @@ into a new ICD named after the task, with one message for each topic.
    crossed out.
 8. To add a value that the dialog did not show, select the topic and click **Add
    field**.
-9. Click <Icon.Play /> (**Start**).
+9. Click <Icon.Play /> (**Deploy and start**).
 
-The first topic makes an ICD named after the task. Each topic gets a message in it,
+The first topic makes an ICD named after the device. Each topic gets a message in it,
 named after the topic. Click **Open in editor** to see the ICD in the ICD editor.
 
 The Console creates a channel for each field that the task reads, and an index channel
@@ -159,12 +167,17 @@ task.start()
 The options of a field read values that its type alone cannot:
 
 - **Default** -> the task writes the default when the payload has no value for the
-  field. Scale and offset apply to the default as they do to a payload value. No value
-  means that the pointer finds nothing. Except on a JSON channel, `null` is also no
-  value, and so is `""` on a channel that is not a string or bytes channel. With no
-  default, the task skips the payload.
-- **Enum mapping** -> maps a text label in the payload, such as `ON`, to a value of the
-  field's type, such as `1`.
+  field. Scale and offset apply to the default as they do to a payload value, except on
+  a field with [words](/reference/hardware/icds/reference#words). No value means that
+  the pointer finds nothing. Except on a JSON channel, `null` is also no value, and so
+  is `""` on a channel that is not a string or bytes channel. With no default, or a now
+  or random default, the task skips the fields of the payload on the field's index
+  channel, or the field alone when its channel is virtual.
+- **Enumeration** -> links a number or boolean field to an enumeration. The task reads
+  each [word](/reference/hardware/icds/reference#words) of the field, such as `ON`, as
+  the value of its entry.
+- **Enum mapping** -> maps a text label in the payload, such as `ON`, to the value of a
+  string field, such as `on`.
 
 Number, string, and boolean fields have options.
 
@@ -173,8 +186,10 @@ Number, string, and boolean fields have options.
 
 1. Select the field.
 2. To set a default, turn on **Optional**, then enter the **Default**.
-3. To map a label, click **Add mapping** next to **Enum mapping**, then enter the
-   **Label** and the **Value**.
+3. To link an enumeration to a number or boolean field, select it under **Enumeration**,
+   then enter the word in the payload for each entry.
+4. To map a label of a string field, click **Add mapping** under the **Enum mapping**
+   table, then enter the **Label** and the **Value** in the new row.
 
   </Fragment>
   <Fragment slot="python">
@@ -183,13 +198,23 @@ Number, string, and boolean fields have options.
 from x import payload
 
 # The payload is {"state": "running", "level": 0.8}
+run_state = client.enumerations.create(
+    name="Run State",
+    entries=[
+        sy.enumeration.Entry(key="idle", value=0, name="Idle"),
+        sy.enumeration.Entry(key="running", value=1, name="Running"),
+    ],
+)
 state = sy.icd.UnsignedJSONField(
     name="state",
     pointer="/state",
-    enum_values=[
-        payload.UnsignedEntry(label="idle", value=payload.Unsigned(0)),
-        payload.UnsignedEntry(label="running", value=payload.Unsigned(1)),
-    ],
+    states=sy.icd.States(
+        enumeration=run_state.key,
+        words=[
+            sy.icd.Word(text="idle", entry="idle"),
+            sy.icd.Word(text="running", entry="running"),
+        ],
+    ),
 )
 level = sy.icd.FloatJSONField(
     name="level", pointer="/level", default=payload.Float(0)
@@ -203,22 +228,24 @@ level = sy.icd.FloatJSONField(
 
 ## Timestamps
 
-Each message takes the timestamps of its samples from one of two sources:
+A message can bind channels on more than one index channel. Each index channel takes its
+timestamps from one of two sources:
 
 - **Arrival time** -> the time at which the payload arrives at the Core. The default.
 - **Payload value** -> a timestamp field of the message. The
   [type](/reference/hardware/icds/reference#types) of the field sets its format, and a
-  field with a default cannot be the source. The value goes to the index channel of the
-  message.
+  field with a constant default cannot be the source. The value goes to the index
+  channel of the field. The other index channels of the message take the arrival time.
 
 To read the time from the payload in the Console, set the **Type** of the field to a
 timestamp type, such as **Timestamp (ms)**. Then, under **Timestamp**, set **Source** to
 **Payload value** and select the **Field**. The list does not show the field, and
 **Channel** under **Timestamp** names its index channel.
 
-Timestamps in an index channel must increase. The task skips a payload whose timestamp
-is not after the last one it wrote. A broker can send such a payload when it delivers a
-message twice at quality of service 1.
+Timestamps in an index channel must increase. When the timestamp field of a payload is
+not after the last timestamp that the task wrote to its index channel, the task skips
+the whole payload. A broker can send such a payload when it delivers a message twice at
+quality of service 1.
 
 In code, bind the timestamp field to the index channel, and put the key of the field in
 `index` on the message:
@@ -357,20 +384,20 @@ You can define the messages of a device in the ICD editor first, then read them 
 task.
 
 1. Click **Add data**, then **Add a topic by name**.
-2. Enter the **Topic**.
-3. Set **Message format** to the message. The list shows each JSON message, with the
-   name of its ICD.
+2. Enter the **Topic**, then click **Add**.
+3. Set **Message format** to the message. The list shows each message, with the name of
+   its ICD.
 
 The task reads each field of the message. A field keeps the channel that the topic wrote
 for the same pointer when the channel's data type fits the field, so plots and ranges
 keep their data. Otherwise, the field gets a new channel when you deploy. When the
-message has only one timestamp field, and that field has no default, the topic reads its
-time from that field. If the message that the topic read before is a message the task
-made, has no fields, and no other topic reads it, the Console deletes it from its ICD.
-Otherwise, it stays in its ICD. The Console knows which messages the task made only
-while the task is open. After you reload the Console or open the task again, an empty
-message stays, like one that you made in the ICD editor. **Message format** shows only
-on a topic that reads one message.
+message has only one timestamp field, and that field has no constant default, the topic
+reads its time from that field. If the message that the topic read before is a message
+the task made, has no fields, and no other topic reads it, the Console deletes it from
+its ICD. Otherwise, it stays in its ICD. The Console knows which messages the task made
+only while the task is open. After you reload the Console or open the task again, an
+empty message stays, like one that you made in the ICD editor. **Message format** shows
+only on a topic that reads one message.
 
 In code, set the `icd` of the topic and the `message` of its `ReadMessage`.
 
@@ -442,7 +469,9 @@ message and its fields, and the data types that each field type can write to.
 
 The task read some messages that it cannot record. The description gives the topic and
 the reason for the last one, such as `field temp: no value at /temp`, a payload that
-matches no message, or a timestamp that is not after the last one written. The warning
+matches no message, or a timestamp that is not after the last one written. A field that
+the task cannot read drops only the fields on its index channel, or the field alone when
+its channel is virtual, and the other fields of the payload still write. The warning
 clears 5 seconds after the last skip.
 
 </Problem.Cause>
@@ -506,7 +535,7 @@ Click **Redeploy** in the task tab. In Python, call `task.start()` again.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["field ... of kind ... cannot read into channel ... of data type ...", "cannot write ... values to ... channels", "a scaled field requires a float channel, not ..."]}>
+<Problem.Item message={["Field ... of kind ... cannot read into channel ... of data type ...", "Field ... of kind ... cannot read into data type ...", "Scaled field ... of kind ... cannot read into channel ... of data type ..."]}>
 <Problem.Cause>
 
 The type of a field does not fit the data type of its channel. A field with a **Scale**
@@ -522,39 +551,39 @@ See [types](/reference/hardware/icds/reference#types). After an edit of the type
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["the index field ... must be a timestamp field", "the index field ... cannot take a default", "the index field ... must write to an index channel", "field ... cannot write to index channel ..., because only the index field can"]}>
+<Problem.Item message={["The index field ... must be a timestamp field", "The index field ... cannot take a constant default", "The index field ... must write to an index channel", "Field ... cannot write to index channel ..., because only the index field can"]}>
 <Problem.Cause>
 
 The `index` of a message names a field that cannot give timestamps, or a field other
-than the index writes to an index channel. An index field cannot have a default, because
-each sample needs the time from its own payload.
+than the index writes to an index channel. An index field cannot have a constant
+default, because each sample needs the time from its own payload.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Set `index` to a timestamp field with no default, and bind it to the index channel. Bind
-each other field to a data channel. To keep a second timestamp, bind its field to a data
-channel of the `timestamp` data type. To remove a default in the Console, open the
-field's **Options** in the ICD editor and turn off **Optional**.
+Set `index` to a timestamp field with no constant default, and bind it to the index
+channel. Bind each other field to a data channel. To keep a second timestamp, bind its
+field to a data channel of the `timestamp` data type. To remove a default in the
+Console, open the field's **Options** in the ICD editor and turn off **Optional**.
 
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["The task reads no fields of ...", "topic ... reads no messages", "message ... binds no fields"]}>
+<Problem.Item message={["The task reads no fields of ...", 'Topic "...": reads no messages', 'Message "..." has no fields']}>
 <Problem.Cause>
 
-A topic, or a message of a topic, reads no field.
+A topic, or a message of a topic, reads no field, or the message has no fields.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Turn on a field of the topic or the message. Or disable the topic, or remove the
-message.
+Turn on a field of the topic or the message, or add a field to a message with no fields.
+Or disable the topic, or remove the message.
 
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["messages ... and ... both have no match rule", "messages ... and ... match at different pointers ... and ...", "messages ... and ... match the same value ..."]}>
+<Problem.Item message={["Messages ... and ... both have no match rule", "Messages ... and ... match at different pointers ... and ...", "Messages ... and ... match the same value ..."]}>
 <Problem.Cause>
 
 The match rules of a topic cannot tell its payloads apart. Only one message of a topic
@@ -570,16 +599,28 @@ Select each message of the topic and change its **Match**. See
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["entries: topic ... appears more than once", "entries: ... and ... write to the same channel ...", "channel ... is also written by ..."]}>
+<Problem.Item message={["Topic ... appears more than once", "Channel ... is also written by ..."]}>
 <Problem.Cause>
 
-Two entries read the same topic, or two fields write to the same channel.
+Two parts of the task read one topic or write to one channel. For a channel, the path at
+the start of the error names the second part:
+
+- **Two entries read the same topic** -> the error names the topic.
+- **Two fields or tags write to the same channel** -> the path names a binding, such as
+  `entries.0.messages.0.bindings.1.channel`, or a tag entry, such as
+  `entries.1.channel`.
+- **Two messages have channels on the same index channel** -> the path names a message,
+  such as `entries.0.messages.1`. The messages can be in one topic or in different
+  topics. The task writes the timestamps of the index channel for each of them.
+- **Two Sparkplug B tags have channels on the same index channel** -> the path names a
+  tag entry, such as `entries.1.channel`.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Read each topic once, and give each field its own channel. Give each message of a topic
-its own index channel.
+Read each topic in one entry, and give each field and each tag its own channel. Give
+each message and each tag channels on an index channel that no other message or tag
+uses.
 
 </Problem.Fix>
 </Problem.Item>
@@ -597,7 +638,7 @@ Delete the task, or remove its topics that read the ICD, then delete the ICD.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"entries: the task has no enabled entries"}>
+<Problem.Item message={"The task has no enabled entries"}>
 <Problem.Cause>
 
 The task has no entries, or each entry is disabled.
@@ -610,7 +651,7 @@ Add an entry, or enable one.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"device: a broker is required"}>
+<Problem.Item message={"A broker is required"}>
 <Problem.Cause>
 
 The task has no broker. In code, `device` is empty.

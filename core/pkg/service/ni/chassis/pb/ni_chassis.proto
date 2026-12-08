@@ -106,17 +106,3 @@ message Identity {
   // model is the product name of the chassis.
   string model = 4;
 }
-
-// Configuration holds the chassis fields that the user owns.
-message Configuration {
-  // name is a human-readable name for the chassis.
-  string name = 1;
-}
-
-// Update is a write to one field group of a chassis.
-message Update {
-  oneof variant {
-    Identity identity = 1;
-    Configuration configuration = 2;
-  }
-}

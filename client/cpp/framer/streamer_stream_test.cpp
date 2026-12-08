@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <future>
 #include <memory>
 #include <string>
 #include <utility>
@@ -14,6 +15,8 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/framer/framer.h"
+#include "client/cpp/testutil/pipe.h"
+#include "client/cpp/testutil/testutil.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/testutil/testutil.h"
@@ -121,6 +124,89 @@ public:
 };
 }
 
+namespace {
+/// @brief a channel transport that returns one float32 channel with key 1.
+class OneChannelRetrieve final : public channel::RetrieveClient {
+public:
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<::api::channel::pb::RetrieveResponse, x::errors::Error>
+    send(const std::string &, grpc::channel::RetrieveRequest &) override {
+        ::api::channel::pb::RetrieveResponse res;
+        auto *ch = res.add_channels();
+        ch->set_key(1);
+        ch->set_name("one");
+        ch->set_data_type("float32");
+        ch->set_virtual_(true);
+        ch->set_concurrency(::x::control::pb::CONCURRENCY_SHARED);
+        return {res, x::errors::NIL};
+    }
+};
+
+std::string hex_bytes(const std::string &h) {
+    std::string out;
+    for (std::size_t i = 0; i + 1 < h.size(); i += 2)
+        out.push_back(static_cast<char>(std::stoi(h.substr(i, 2), nullptr, 16)));
+    return out;
+}
+
+/// @brief replays the responses a Core sends over gRPC: the open ack, a missed marker
+/// after a key change, and then the first frame of state 2, which declares its types
+/// and holds one float32 sample.
+class KeyChangeThenMissedStream final : public StreamerStream {
+    int received = 0;
+
+public:
+    std::pair<grpc::framer::StreamerResponse, x::errors::Error> receive() override {
+        grpc::framer::StreamerResponse res;
+        switch (this->received++) {
+            case 0:
+                break;
+            case 1:
+                res.set_missed(true);
+                break;
+            default:
+                res.set_buffer(hex_bytes("BF020000000109010000000000803F"));
+        }
+        return {res, x::errors::NIL};
+    }
+
+    x::errors::Error send(grpc::framer::StreamerRequest &) const override {
+        return x::errors::NIL;
+    }
+
+    void close_send() override {}
+};
+
+class KeyChangeThenMissedClient final : public StreamerClient {
+public:
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<std::unique_ptr<StreamerStream>, x::errors::Error>
+    stream(const std::string &) override {
+        return {std::make_unique<KeyChangeThenMissedStream>(), x::errors::NIL};
+    }
+};
+}
+
+/// @brief it should decode the first frame of a state that comes after a missed marker.
+TEST(StreamerStream, DecodesFirstFrameAfterMissedMarker) {
+    const Client client{
+        std::make_unique<KeyChangeThenMissedClient>(),
+        nullptr,
+        channel::Client(std::make_shared<OneChannelRetrieve>(), nullptr)
+    };
+    int missed = 0;
+    auto streamer = ASSERT_NIL_P(client.open_streamer(
+        StreamerConfig{.channels = {1}, .on_missed = [&missed] { ++missed; }}
+    ));
+    ASSERT_NIL(streamer.set_channels({1}));
+    ASSERT_NIL_P(streamer.read());
+    ASSERT_EQ(missed, 1);
+    const auto frame = ASSERT_NIL_P(streamer.read());
+    ASSERT_EQ(frame.size(), 1);
+}
+
 /// @brief it should return the error the stream ends with when frames are still in
 /// flight at close.
 TEST(StreamerStream, CloseReturnsErrorAfterInFlightFrames) {
@@ -153,5 +239,32 @@ TEST(StreamerStream, ReadCallsOnMissed) {
     ASSERT_TRUE(*requested);
     ASSERT_TRUE(frame.empty());
     ASSERT_EQ(missed, 1);
+}
+
+/// @brief it should open the streamer stream with the canceler, so a cancelled
+/// canceler fails the open.
+TEST(StreamerStream, OpensStreamWithCanceler) {
+    const auto client = frames_then_end_client(0, freighter::ERR_EOF);
+    const auto canceler = std::make_shared<freighter::Canceler>();
+    canceler->cancel();
+    ASSERT_OCCURRED_AS_P(
+        client.open_streamer(StreamerConfig{}, canceler),
+        x::errors::CANCELLED
+    );
+}
+
+/// @brief it should end a streamer open that waits on a Core that does not answer once
+/// its canceler cancels.
+TEST(StreamerStream, CancelsOpenToSilentCore) {
+    CorePipe pipe(test_client_config().port);
+    pipe.hold();
+    const auto client = unauthenticated_framer_client(pipe.port);
+    const auto canceler = std::make_shared<freighter::Canceler>();
+    auto opened = std::async(std::launch::async, [&] {
+        return client.open_streamer(StreamerConfig{}, canceler);
+    });
+    ASSERT_EVENTUALLY_TRUE(pipe.held() > 0);
+    canceler->cancel();
+    ASSERT_OCCURRED_AS_P(opened.get(), x::errors::CANCELLED);
 }
 }

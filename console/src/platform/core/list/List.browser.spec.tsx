@@ -7,18 +7,47 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { Status } from "@synnaxlabs/lyra/status";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Core } from "@/platform/core";
-import { renderCoreUI } from "@/platform/core/testutil";
+import { fillConnectForm, renderCoreUI } from "@/platform/core/testutil";
+import { Link } from "@/platform/link";
+import { findButton } from "@/platform/modals/testutil";
 import { Session } from "@/session";
 import { createCore, createCoreState } from "@/session/core/testutil";
-import { getBySelector } from "@/testutil";
+import {
+  CaptureStatuses,
+  disableActEnvironment,
+  dragOnto,
+  getBySelector,
+  HaulProvider,
+} from "@/testutil";
 
 const ALPHA = createCore("Alpha", { clusterKey: "cluster-alpha" });
 const BRAVO = createCore("Bravo", { port: 9099, clusterKey: undefined });
+
+const names = (container: HTMLElement): string[] =>
+  Array.from(
+    container.querySelectorAll<HTMLElement>(".console-core-list-item__name"),
+    (el) => el.textContent,
+  );
+
+const renderWithStatuses = async (
+  ...args: Parameters<typeof renderCoreUI>
+): Promise<() => Status.NotificationSpec[]> => {
+  let statuses: Status.NotificationSpec[] = [];
+  await renderCoreUI(
+    <>
+      {args[0]}
+      <CaptureStatuses onStatuses={(next) => (statuses = next)} />
+    </>,
+    args[1],
+  );
+  return () => statuses;
+};
 
 describe("Core List", () => {
   it("should call onChange with the clicked Core's key", async () => {
@@ -78,18 +107,26 @@ describe("Core List", () => {
     fireEvent.contextMenu(await screen.findByText("Alpha"));
     fireEvent.click(await screen.findByText("Copy link"));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-    expect(writeText.mock.calls[0][0]).toBe("synnax://cluster/cluster-alpha");
+    expect(writeText.mock.calls[0][0]).toBe(Link.create("cluster-alpha"));
   });
 
-  it("should copy no link for a Core that has never connected", async () => {
+  it("should copy no link and report it for a Core that has never connected", async () => {
     const writeText = stubClipboardWriteText();
-    await renderCoreUI(
+    const statuses = await renderWithStatuses(
       <Core.List value={BRAVO.key} onChange={vi.fn()} />,
       createCoreState([BRAVO], BRAVO.key),
     );
     fireEvent.contextMenu(await screen.findByText("Bravo"));
     fireEvent.click(await screen.findByText("Copy link"));
-    await waitFor(() => expect(screen.queryByText("Copy link")).toBeNull());
+    await waitFor(() =>
+      expect(statuses()).toContainEqual(
+        expect.objectContaining({
+          variant: "error",
+          name: "Bravo",
+          message: "Failed to copy link",
+        }),
+      ),
+    );
     expect(writeText).not.toHaveBeenCalled();
   });
 
@@ -115,6 +152,21 @@ describe("Core List", () => {
     expect(onChange).toHaveBeenCalledWith(BRAVO.key);
     expect(Session.Core.selectState(store.getState(), ALPHA.key)).toBeUndefined();
     expect(Session.Core.selectState(store.getState(), BRAVO.key)).toBeDefined();
+  });
+
+  it("should list a Core added through the connect modal", async () => {
+    await renderCoreUI(
+      <Core.List value={ALPHA.key} onChange={vi.fn()} />,
+      createCoreState([ALPHA], ALPHA.key),
+    );
+    fireEvent.click(await screen.findByText("Add a Core"));
+    await screen.findByPlaceholderText("Synnax Core");
+    fillConnectForm("Charlie", "localhost", "9097");
+    fireEvent.click(findButton("Connect"));
+    expect(await screen.findByText("Charlie")).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.queryByPlaceholderText("Synnax Core")).toBeNull(),
+    );
   });
 
   it("should leave the Core's key alone when refreshing the connection", async () => {
@@ -145,6 +197,62 @@ describe("Core List", () => {
     await waitFor(() =>
       expect(Session.Core.selectState(store.getState(), ALPHA.key)?.name).toBe("Beta"),
     );
+  });
+
+  it("should show Cores in the order the user added them", async () => {
+    const { container } = await renderCoreUI(
+      <Core.List value={undefined} onChange={vi.fn()} />,
+      createCoreState([BRAVO, ALPHA]),
+    );
+    await screen.findByText("Alpha");
+    expect(names(container)).toEqual(["Bravo", "Alpha"]);
+  });
+
+  it("should keep a renamed Core in its place", async () => {
+    const { container } = await renderCoreUI(
+      <Core.List value={ALPHA.key} onChange={vi.fn()} />,
+      createCoreState([ALPHA, BRAVO], ALPHA.key),
+    );
+    fireEvent.contextMenu(await screen.findByText("Alpha"));
+    fireEvent.click(await screen.findByText("Rename"));
+    const editable = screen.getByText("Alpha");
+    await waitFor(() => expect(editable.getAttribute("contenteditable")).toBe("true"));
+    editable.innerText = "Zulu";
+    fireEvent.keyDown(editable, { key: "Enter" });
+    await waitFor(() => expect(names(container)).toEqual(["Zulu", "Bravo"]));
+  });
+
+  it("should move a dragged Core to the place of the one it drops on", async () => {
+    const CHARLIE = createCore("Charlie");
+    const { container, store } = await renderCoreUI(
+      <HaulProvider>
+        <Core.List value={undefined} onChange={vi.fn()} />
+      </HaulProvider>,
+      createCoreState([ALPHA, BRAVO, CHARLIE]),
+    );
+    dragOnto(await screen.findByText("Alpha"), await screen.findByText("Charlie"));
+    await waitFor(() =>
+      expect(names(container)).toEqual(["Bravo", "Charlie", "Alpha"]),
+    );
+    expect(store.getState()[Session.Core.SLICE_NAME].order).toEqual([
+      BRAVO.key,
+      CHARLIE.key,
+      ALPHA.key,
+    ]);
+  });
+
+  it("should show the user of each Core at one address", async () => {
+    const pat = createCore("Core", { user: "Pat" });
+    const sam = createCore("Core A", { user: "Sam" });
+    const fresh = createCore("Core B");
+    await renderCoreUI(
+      <Core.List value={undefined} onChange={vi.fn()} />,
+      createCoreState([pat, sam, fresh]),
+    );
+    const address = `${pat.host}:${pat.port}`;
+    expect(await screen.findByText(`${address} · Pat`)).toBeTruthy();
+    expect(screen.getByText(`${address} · Sam`)).toBeTruthy();
+    expect(screen.getByText(address)).toBeTruthy();
   });
 
   // A name is a label, not an identity, so two Cores may share one.
@@ -209,5 +317,27 @@ describe("Core List", () => {
     expect(
       within(tooltip).getByText(`Cannot reach Core at ${BRAVO.host}:${BRAVO.port}`),
     ).toBeTruthy();
+  });
+});
+
+describe("Core List against a live Core", () => {
+  disableActEnvironment();
+
+  it("should report a refreshed connection to a reachable Core", async () => {
+    const statuses = await renderWithStatuses(
+      <Core.List value={ALPHA.key} onChange={vi.fn()} />,
+      createCoreState([ALPHA], ALPHA.key),
+    );
+    fireEvent.contextMenu(await screen.findByText("Alpha"));
+    fireEvent.click(await screen.findByText("Refresh connection"));
+    await waitFor(() =>
+      expect(statuses()).toContainEqual(
+        expect.objectContaining({
+          variant: "success",
+          name: "Alpha",
+          message: "Connected to Core",
+        }),
+      ),
+    );
   });
 });

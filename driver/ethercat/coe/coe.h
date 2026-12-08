@@ -22,13 +22,15 @@
 
 namespace driver::ethercat::coe {
 /// @brief an SDO read of an object that the slave does not have.
-const x::errors::Error OBJECT_MISSING = errors::SDO_READ_ERROR.sub("object_missing");
+inline const x::errors::Error OBJECT_MISSING = errors::SDO_READ_ERROR.sub(
+    "object_missing"
+);
 /// @brief an SDO read of a sub-index that an object of the slave does not have.
-const x::errors::Error SUBINDEX_MISSING = errors::SDO_READ_ERROR.sub(
+inline const x::errors::Error SUBINDEX_MISSING = errors::SDO_READ_ERROR.sub(
     "subindex_missing"
 );
 /// @brief an SDO read that got no reply.
-const x::errors::Error NO_REPLY = errors::SDO_READ_ERROR.sub("no_reply");
+inline const x::errors::Error NO_REPLY = errors::SDO_READ_ERROR.sub("no_reply");
 
 /// @brief returns the error for an SDO read of index:sub_index that failed. Matches
 /// NO_REPLY when no reply came, OBJECT_MISSING when the slave does not have the

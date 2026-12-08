@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package table exposes table visualizations to clients of the Core API.
 package table
 
 import (
@@ -61,13 +62,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	CreateRequest struct {
-		Tables []table.Table `json:"tables" msgpack:"tables"`
+		Tables []table.Table `json:"tables"`
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
-		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+		DispatchKey string `json:"dispatch_key"`
 	}
 	CreateResponse struct {
-		Tables []table.Table `json:"tables" msgpack:"tables"`
+		Tables []table.Table `json:"tables"`
 	}
 )
 
@@ -103,13 +104,11 @@ func (s *Service) Dispatch(
 	tx gorp.Tx,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
-	added, err := s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
-	if err != nil {
-		return DispatchResponse{}, err
-	}
-	return DispatchResponse{Actions: added}, nil
+	return actions.Added(
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -129,7 +128,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Tables))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -141,7 +140,7 @@ func (s *Service) Retrieve(
 }
 
 type DeleteRequest struct {
-	Keys []table.Key `json:"keys" msgpack:"keys"`
+	Keys []table.Key `json:"keys"`
 }
 
 // Delete deletes the tables with the given keys. A key that matches no table is

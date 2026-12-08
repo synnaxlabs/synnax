@@ -77,9 +77,9 @@ func CertificateMigration(
 			dev device.Device,
 			conn map[string]any,
 		) (bool, error) {
-			server, _ := conn["server_certificate"].(string)
-			client, _ := conn["client_certificate"].(string)
-			key, _ := conn["client_private_key"].(string)
+			server := stringOf(conn, "server_certificate")
+			client := stringOf(conn, "client_certificate")
+			key := stringOf(conn, "client_private_key")
 			if server == "" && client == "" && key == "" {
 				return false, nil
 			}
@@ -123,7 +123,7 @@ func migrateServerCertificate(
 		Base: certificate.Base{Name: dev.Name + " server certificate"},
 		Pem:  pem,
 	}}
-	err := w.Set(ctx, &c, nil)
+	err := w.Create(ctx, &c, nil)
 	if errors.Is(err, validate.ErrValidation) {
 		ins.L.Warn(
 			"cleared the pinned server certificate of an OPC UA device, since it does "+
@@ -156,16 +156,16 @@ func migrateClientCertificate(
 	}
 	key := uuid.New()
 	file := certificate.FileCertificate{
-		Key:             key,
-		Name:            dev.Name + " client certificate",
-		CertificatePath: path,
-		Rack:            dev.Rack,
+		Key:  key,
+		Name: dev.Name + " client certificate",
+		Path: path,
+		Rack: dev.Rack,
 	}
 	if keyPath != "" {
 		file.PrivateKeyFile = new(key.String() + ".pem")
 	}
 	c := certificate.Certificate{Variant: file}
-	if err := w.Set(ctx, &c, nil); err != nil {
+	if err := w.Create(ctx, &c, nil); err != nil {
 		return "", errors.Wrapf(err, "client certificate of device %s", dev.Key)
 	}
 	if keyPath == "" {
@@ -185,4 +185,13 @@ func migrateClientCertificate(
 		return "", err
 	}
 	return key.String(), nil
+}
+
+// stringOf returns the string at key in conn, or the empty string when the key holds
+// no string.
+func stringOf(conn map[string]any, key string) string {
+	if s, ok := conn[key].(string); ok {
+		return s
+	}
+	return ""
 }

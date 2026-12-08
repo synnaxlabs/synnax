@@ -22,12 +22,15 @@ import (
 	apisecret "github.com/synnaxlabs/synnax/pkg/api/secret"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestBind(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Bind Suite", SuiteConfig())
 }
 
@@ -41,13 +44,15 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	binder = MustSucceed(bind.NewService(bind.ServiceConfig{
+		Holders:     svc.TaskHolders,
 		DB:          db,
 		RBAC:        svc.RBAC,
 		Held:        apiauth.HeldTables(),
 		Owned:       append(apipanel.OwnedTables(), apicertificate.OwnedTables()...),
 		OwnedPlaces: apipanel.OwnedPlaces(),
+		Mirrors:     channel.MirrorTables(),
 		Vouched:     apisecret.Vouched(svc.Certificate),
 	}))
 })

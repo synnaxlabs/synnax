@@ -20,7 +20,9 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/synnax/cmd/duration"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
+	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/release"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -59,7 +61,8 @@ func NewCmd(cfg release.Config) *cobra.Command {
 		RunE: runUpdate(cfg),
 	}
 	group.Flags().String(flagFile, "", "Path of the Core binary to update to")
-	group.Flags().Duration(
+	duration.AddFlag(
+		group.Flags(),
 		flagTimeout,
 		10*time.Minute,
 		"How long to wait for the new Core service to commit the update",
@@ -76,7 +79,7 @@ func runUpdate(cfg release.Config) func(*cobra.Command, []string) error {
 		if err != nil {
 			return err
 		}
-		timeout, err := cmd.Flags().GetDuration(flagTimeout)
+		timeout, err := duration.Parse(cmd.Flags().Lookup(flagTimeout).Value.String())
 		if err != nil {
 			return err
 		}
@@ -106,10 +109,12 @@ func newUndoCmd() *cobra.Command {
 		Short: "Undo the last update, or go back to an older backup",
 		Long: "Puts back the metadata of the newest backup, or of the named one, " +
 			"and prints the Core version to run on the data. Stop the Core first. " +
-			"Telemetry stays, but the telemetry of channels created after the " +
-			"backup moves to an orphaned directory in the backups directory. When " +
-			"the binary that synnax update replaced is the Core version to run, the " +
-			"command puts it back.",
+			"When an earlier undo stopped before it finished, an undo with no name " +
+			"finishes that undo instead, so it can put back an older backup and " +
+			"print an older Core version. Telemetry stays, but the telemetry of " +
+			"channels created after the backup moves to an orphaned directory in " +
+			"the backups directory. When the binary that synnax update replaced is " +
+			"the Core version to run, the command puts it back.",
 		Example: "synnax update undo --data /mnt/ssd1\n" +
 			"synnax update undo 1793000000-0.60.1 --data /mnt/ssd1",
 		Args:    cobra.MaximumNArgs(1),
@@ -118,7 +123,6 @@ func newUndoCmd() *cobra.Command {
 			cmd.SilenceUsage = true
 			start.DisablePermissionBits()
 			ins := instrumentation.Configure()
-			defer instrumentation.Cleanup(cmd.Context(), ins)
 			backups, dir, err := openBackups(ins)
 			if err != nil {
 				return err
@@ -144,7 +148,6 @@ func newRetryCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cmd.SilenceUsage = true
 			ins := instrumentation.Configure()
-			defer instrumentation.Cleanup(cmd.Context(), ins)
 			backups, _, err := openBackups(ins)
 			if err != nil {
 				return err
@@ -175,7 +178,6 @@ func newHistoryCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cmd.SilenceUsage = true
 			ins := instrumentation.Configure()
-			defer instrumentation.Cleanup(cmd.Context(), ins)
 			backups, _, err := openBackups(ins)
 			if err != nil {
 				return err
@@ -215,7 +217,7 @@ func undo(
 	} else if err != nil {
 		return err
 	}
-	if err = matchOwner(dir); err != nil {
+	if err = service.MatchOwner(dir); err != nil {
 		return errors.Wrap(err, "failed to give the restored files to the data owner")
 	}
 	lines := []string{fmt.Sprintf("Restored backup %s.", res.Backup.Name)}

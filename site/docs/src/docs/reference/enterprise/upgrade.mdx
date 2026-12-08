@@ -161,11 +161,9 @@ it puts the backup back and stops with a message such as:
 
 <Releases.Code
   lang="text"
-  code={({
-    current,
-    previous,
-  }) => `Update to Core ${current.version} failed: no space left on device. The data is back at Core ${previous.version}.
-Run Core ${previous.version}, or fix the cause and run \`synnax update retry\`.`}
+  code={({ current, previous }) =>
+    `Update to Core ${current.version} failed: no space left on device. The data is back at Core ${previous.version}. Run Core ${previous.version}, or fix the cause and run \`synnax update retry\`.`
+  }
 />
 
 The update also fails when the license covered the old version but does not cover the
@@ -203,7 +201,7 @@ from the Core. Click **Update Console** to install the Console that matches the 
 **Open in browser** to use the Console that the Core serves. A browser reloads the page
 by itself to get the Console that matches the Core. The client libraries warn and still
 connect. A standalone Driver on another major or minor version starts no tasks, and its
-rack shows the status
+status shows
 [`Driver ... cannot work with Core ...`](/reference/hardware/troubleshooting#driver--cannot-work-with-core-).
 Upgrade the Core first, then the Console and Drivers. A Console older than 0.60 shows
 errors instead of the activation screen when a Core 0.60 has no license, so upgrade the
@@ -256,6 +254,9 @@ To go back, undo the update:
    run. If `synnax update` installed the new binary, the undo also puts the old binary
    back. If the Core already undid the update, the undo only puts the old binary back.
    With no old binary to put back, it refuses.
+
+   If an undo stops before it finishes, for example after a power loss, the Core refuses
+   the data. Run `synnax update undo` again to finish that undo.
 
 3. If the undo did not put the old binary back, install that version of the Core. Then
    start the Core.

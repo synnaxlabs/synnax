@@ -18,9 +18,9 @@ import (
 // information as well as encoded error data.
 type Payload struct {
 	// Type is the type of the error.
-	Type string `json:"type" msgpack:"type"`
+	Type string `json:"type"`
 	// Data is the encoded error data.
-	Data string `json:"data" msgpack:"data"`
+	Data string `json:"data"`
 }
 
 var payloadType = reflect.TypeFor[Payload]()
@@ -31,11 +31,11 @@ func (p Payload) Error() string { return p.Type + "---" + p.Data }
 // ParsePayload parses the text of Payload.Error. Text in any other form becomes the
 // data of a payload of type TypeUnknown.
 func ParsePayload(d string) Payload {
-	a := strings.Split(d, "---")
-	if len(a) != 2 {
+	typ, data, ok := strings.Cut(d, "---")
+	if !ok {
 		return Payload{Type: TypeUnknown, Data: d}
 	}
-	return Payload{Type: a[0], Data: a[1]}
+	return Payload{Type: typ, Data: data}
 }
 
 // EncodeFunc encodes err into a payload, or returns false if it does not handle err.

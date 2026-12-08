@@ -19,10 +19,10 @@ import (
 	"time"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -32,50 +32,47 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
-// target produces the documents of one ICD message as records of one topic.
+// target produces the payloads of one ICD message as records of one topic.
 type target struct {
 	name  string
 	topic string
 	// key is the key of each record, nil for none.
-	key  []byte
-	docs *write.Documents
-	// indexes holds the index of each command channel of docs, in binding order, 0 for
-	// a channel with no index.
+	key      []byte
+	payloads *write.Payloads
+	// indexes holds the index of each command channel of payloads, in binding order, 0
+	// for a channel with no index.
 	indexes channel.Keys
 }
 
-// newTarget returns the target of wt, whose message is in ic. channels holds the
-// command channels of wt.
-func newTarget(
-	wt WriteTarget,
-	ic icd.ICD,
-	channels map[channel.Key]channel.Channel,
-) (*target, error) {
+// newTarget returns the target of wt, built from the ICD and the command channels that
+// c holds.
+func newTarget(wt WriteTarget, c write.Checker) (*target, error) {
 	name := "target " + wt.Topic
-	docs, err := write.NewDocuments(wt.Message, ic, channels, name)
+	payloads, err := c.Payloads(wt.Message, wt.ICD, name)
 	if err != nil {
 		return nil, errors.Wrap(err, name)
 	}
-	t := &target{name: name, topic: wt.Topic, docs: docs}
+	t := &target{name: name, topic: wt.Topic, payloads: payloads}
 	if wt.RecordKey != "" {
 		t.key = []byte(wt.RecordKey)
 	}
-	for _, key := range docs.Channels() {
-		t.indexes = append(t.indexes, channels[key].Index())
+	channels := c.Channels()
+	for _, key := range payloads.Channels() {
+		t.indexes = append(t.indexes, channels[key].IndexKey)
 	}
 	return t, nil
 }
 
-// records returns the record of each document that the commands in fr build. now is
-// the time of a record whose command channel has no index. records counts each command
-// in skips as read, and each command that it drops as skipped.
+// records returns the record of each payload that the commands in fr build. now is the
+// time of a record whose command channel has no index. records counts each command in
+// skips as read, and each command that it drops as skipped.
 func (t *target) records(
 	fr framer.Frame,
 	now telem.TimeStamp,
 	skips *driver.Skips,
 ) iter.Seq[*kgo.Record] {
 	return func(yield func(*kgo.Record) bool) {
-		for row, doc := range t.docs.From(fr, skips) {
+		for row, payload := range t.payloads.From(fr, skips) {
 			ts, ok := t.stamp(fr, row, now)
 			if !ok {
 				skips.Skip(time.Now(), fmt.Sprintf(
@@ -86,7 +83,7 @@ func (t *target) records(
 			if !yield(&kgo.Record{
 				Topic:     t.topic,
 				Key:       t.key,
-				Value:     doc,
+				Value:     payload,
 				Timestamp: ts.Time(),
 			}) {
 				return
@@ -103,8 +100,8 @@ func (t *target) stamp(
 	row int,
 	now telem.TimeStamp,
 ) (telem.TimeStamp, bool) {
-	for b, key := range t.docs.Channels() {
-		if fr.Get(key).Len() <= int64(row) {
+	for b, key := range t.payloads.Channels() {
+		if sampleCount(fr, key) <= int64(row) {
 			continue
 		}
 		if t.indexes[b] == 0 {
@@ -113,6 +110,17 @@ func (t *target) stamp(
 		return sampleAt(fr, t.indexes[b], row)
 	}
 	return 0, false
+}
+
+// sampleCount returns the number of samples of key in fr.
+func sampleCount(fr framer.Frame, key channel.Key) int64 {
+	var n int64
+	for k, s := range fr.Entries() {
+		if k == key {
+			n += s.Len()
+		}
+	}
+	return n
 }
 
 // sampleAt returns sample i of the timestamps of key in fr, and false when fr holds
@@ -145,12 +153,11 @@ func (s *writeSink) Open(
 	ctx context.Context,
 	skips *driver.Skips,
 ) (driver.Writer, error) {
-	props, err := resolveProperties(ctx, s.cfg.DB, s.cfg.Device, s.device)
+	conn, err := taskConnection(ctx, s.cfg, s.device)
 	if err != nil {
 		return nil, err
 	}
-	cl, err := openClient(
-		props,
+	cl, err := conn.open(
 		kgo.AllowAutoTopicCreation(),
 		// Without it, the client waits out a lost cluster for a record in flight.
 		kgo.AllowIdempotentProduceCancellation(),
@@ -165,7 +172,7 @@ func (s *writeSink) Open(
 		return nil, errors.Wrap(err, "connecting to cluster")
 	}
 	for _, t := range s.targets {
-		t.docs.Reset()
+		t.payloads.Reset()
 	}
 	return &writer{writeSink: s, client: cl, skips: skips}, nil
 }
@@ -231,27 +238,29 @@ func validateTopics(targets []WriteTarget) error {
 		if wt.Disabled {
 			continue
 		}
-		if problem := topicProblem(wt.Topic); problem != "" {
-			return validate.PathedError(
-				validate.Errorf("%s", problem), "targets", strconv.Itoa(i), "topic",
-			)
+		if err := validateTopic(wt.Topic); err != nil {
+			return validate.PathedError(err, "targets", strconv.Itoa(i), "topic")
 		}
 	}
 	return nil
 }
 
-// topicProblem returns why Kafka does not accept topic as a topic name, or "" when it
-// does.
-func topicProblem(topic string) string {
+// validateTopic returns a validation error that says why Kafka does not accept topic as
+// a topic name, or nil when it does.
+func validateTopic(topic string) error {
 	switch {
 	case topic == "":
-		return "required"
+		return validate.Errorf("the topic is empty")
 	case topic == "." || topic == "..":
-		return `cannot be "." or ".."`
+		return validate.Errorf(`the topic cannot be "." or ".."`)
 	case len(topic) > maxTopicLength || strings.ContainsFunc(topic, notTopicRune):
-		return "must be 1 to 249 letters, digits, periods, underscores, or hyphens"
+		return validate.Errorf(
+			"topic %q must be 1 to 249 letters, digits, periods, underscores, or "+
+				"hyphens",
+			topic,
+		)
 	}
-	return ""
+	return nil
 }
 
 // notTopicRune reports whether r cannot be in a topic name.
@@ -263,67 +272,78 @@ func notTopicRune(r rune) bool {
 	return r != '.' && r != '_' && r != '-'
 }
 
-// configureTargets returns the write task of t, which produces the records of the
-// enabled targets of cfg.
-func (f *factory) configureTargets(
+// configureWrite returns the write task of t, which produces the records of its
+// enabled targets, and whether the factory starts it.
+func (f *factory) configureWrite(
 	ctx context.Context,
 	t task.Task,
-	cfg WriteConfig,
-) (*driver.WriteTask, error) {
-	if _, err := resolveProperties(
-		ctx,
-		f.cfg.DB,
-		f.cfg.Device,
-		cfg.Device,
-	); err != nil {
-		return nil, err
+) (*driver.WriteTask, bool, error) {
+	var cfg WriteConfig
+	if err := t.Config.Unmarshal(&cfg); err != nil {
+		return nil, false, err
+	}
+	if _, err := taskConnection(ctx, f.cfg, cfg.Device); err != nil {
+		return nil, false, err
 	}
 	if err := validateTopics(cfg.Targets); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	enabled := lo.Filter(cfg.Targets, func(wt WriteTarget, _ int) bool {
 		return !wt.Disabled
 	})
 	if len(enabled) == 0 {
-		return nil, errors.Wrap(
-			validate.ErrValidation, "targets: the task has no enabled targets",
+		return nil, false, validate.PathedError(
+			validate.Errorf("the task has no enabled targets"), "targets",
 		)
 	}
-	var (
-		keys    channel.Keys
-		icdKeys []icd.Key
-	)
-	for _, wt := range enabled {
-		icdKeys = append(icdKeys, wt.ICD)
-		for _, b := range write.ChannelBindings(wt.Message) {
-			keys = append(keys, b.Channel)
-		}
-	}
-	channels, err := retrieveChannels(ctx, f.cfg.DB, f.cfg.Channel, keys.Unique())
+	targets, streamed, err := f.buildWriteTargets(ctx, &cfg, enabled)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	icds, err := retrieveICDs(ctx, f.cfg.DB, f.cfg.ICD, lo.Uniq(icdKeys))
-	if err != nil {
-		return nil, err
-	}
-	sink := &writeSink{cfg: f.cfg, device: cfg.Device}
-	streamed := keys
-	for _, wt := range enabled {
-		built, err := newTarget(wt, icds[wt.ICD], channels)
-		if err != nil {
-			return nil, err
-		}
-		sink.targets = append(sink.targets, built)
-		streamed = append(streamed, lo.Compact(built.indexes)...)
-	}
-	return driver.NewWriteTask(driver.WriteTaskConfig{
+	wt, err := driver.NewWriteTask(driver.WriteTaskConfig{
 		Instrumentation: f.cfg.Child(t.Key.String()),
-		Sink:            sink,
+		Sink:            &writeSink{cfg: f.cfg, device: cfg.Device, targets: targets},
 		DB:              f.cfg.DB,
 		Status:          f.cfg.Status,
 		Framer:          f.cfg.Framer,
-		Channels:        streamed.Unique(),
+		Channel:         f.cfg.Channel,
+		Channels:        streamed,
 		Task:            t,
 	})
+	if err != nil {
+		return nil, false, err
+	}
+	return wt, cfg.AutoStart, nil
+}
+
+// buildWriteTargets builds the enabled targets of cfg, and returns them with the
+// channels that their write task streams.
+func (f *factory) buildWriteTargets(
+	ctx context.Context,
+	cfg *WriteConfig,
+	enabled []WriteTarget,
+) ([]*target, channel.Keys, error) {
+	var (
+		targets  = make([]*target, 0, len(enabled))
+		streamed channel.Keys
+	)
+	if err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		c, err := f.writes.NewChecker(ctx, snap, writesOf(cfg), nil, nil, nil)
+		if err != nil {
+			return err
+		}
+		for _, wt := range enabled {
+			built, err := newTarget(wt, c)
+			if err != nil {
+				return err
+			}
+			targets = append(targets, built)
+			streamed = append(streamed, built.payloads.Channels()...)
+			streamed = append(streamed, lo.Compact(built.indexes)...)
+		}
+		return nil
+	}); err != nil {
+		return nil, nil, err
+	}
+	return targets, streamed.Unique(), nil
 }

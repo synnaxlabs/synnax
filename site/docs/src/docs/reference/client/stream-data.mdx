@@ -139,9 +139,13 @@ async with await client.open_async_streamer(["time", "temperature"]) as streamer
 ```
 
 The async streamer has no per-call timeout on `read`, and it cannot change its channels.
-Both Python streamers detect a lost connection through keep-alive messages. With the
-default `keep_alive` of 5 seconds, a read fails after 15 seconds without a message. The
-TypeScript streamer is always async.
+Both Python streamers detect a lost connection through the
+[`keep_alive`](/reference/client/connect#python-keep-alive) and
+[`keep_alive_timeout`](/reference/client/connect#python-keep-alive-timeout) of the
+client. With the defaults, a read fails 15 seconds after the Core sent its last
+keep-alive. The TypeScript streamer is always async, and detects a lost connection with
+the [`streamKeepAlive`](/reference/client/connect#typescript-stream-keep-alive) of its
+client.
 
 Other client calls, such as `client.channels.retrieve`, block until the Core answers. In
 `asyncio` code, run them in a thread so that they do not stop the event loop:
@@ -284,20 +288,10 @@ declared with `await using` closes when its block ends.
   when it receives it.
 </Field.Item>
 
-<Field.Item
-  name="keep_alive"
-  id="python-keep-alive"
-  type="TimeSpan | float"
-  default="5 s"
->
-  How often the Core sends a keep-alive message. A read raises `Unreachable` after three
-  intervals with no message. Use at least 2 seconds, or 0 to turn off the check. A
-  number is seconds.
-</Field.Item>
-
 <Field.Item name="on_missed" id="python-on-missed" type="Callable[[], None]">
-  Called once each time the Core drops frames because the streamer fell behind. The
-  stream continues.
+  Called once each time the streamer misses changes, because the Core dropped frames
+  when the streamer fell behind or because the caller's access changed. The stream
+  continues.
 </Field.Item>
 
 </Field.List>
@@ -324,12 +318,6 @@ declared with `await using` closes when its block ends.
 <Field.Item name="throttleRate" id="typescript-throttle-rate" type="Rate" default="0">
   The largest number of frames each second. With 0, the Core sends each frame when it
   receives it.
-</Field.Item>
-
-<Field.Item name="keepAlive" id="typescript-keep-alive" type="TimeSpan" default="5 s">
-  How often the Core tells the streamer that the connection is alive. When three
-  intervals pass with no message, `read` throws. The value must be at least 2 s. With
-  `TimeSpan.ZERO`, `read` waits with no limit.
 </Field.Item>
 
 </Field.List>

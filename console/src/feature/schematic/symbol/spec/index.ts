@@ -7,4 +7,4 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * as Spec from "@/feature/schematic/symbol/spec/spec";
+export * as Spec from "@/feature/schematic/symbol/spec/external";

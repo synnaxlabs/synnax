@@ -13,6 +13,7 @@ import {
   id,
   MultiSeries,
   Rate,
+  Series,
   Size,
   sleep,
   TimeRange,
@@ -30,8 +31,8 @@ import { store as cacheStore } from "@/framer/cache/store";
 import { NotFoundError, UnexpectedError } from "@/index";
 import { createTestClient, SyntheticCore } from "@/testutil";
 
-const blockRange = (index: number): TimeRange =>
-  grid.tileRange({ level: cacheBlock.RAW_LEVEL, index });
+const blockRange = (tile: number): TimeRange =>
+  grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile });
 
 const blockAlignment = (index: number, offset: number): bigint =>
   (BigInt(index) << 32n) | BigInt(offset);
@@ -64,7 +65,7 @@ const readBlocks = async (
   await reader.fill(tr, ch);
   return new MultiSeries(
     grid
-      .indexes(tr, cacheBlock.RAW_LEVEL)
+      .tiles(tr, cacheBlock.RAW_LEVEL)
       .flatMap((i) => store.findRaw(ch, i)?.seriesIn(tr) ?? []),
   );
 };
@@ -227,9 +228,90 @@ describe("Reader", () => {
           ),
       });
       await Promise.all([reader.catchUp(1, 100), reader.catchUp(2, 100)]);
-      expect(store.raw(1, 100).coveredCount).toBe(20);
-      expect(store.raw(2, 100).coveredCount).toBe(18);
+      expect(store.raw(1, 100).count(1)).toBe(20);
+      expect(store.raw(2, 100).count(1)).toBe(18);
       expect(store.raw(2, 100).coveredEnd).toEqual(at(17).add(1));
+    });
+
+    it.each([
+      ["steps down", 8n << 32n],
+      ["repeats", 0n],
+    ])(
+      "should cover a channel to its newest sample when its Core number %s",
+      async (_, shift) => {
+        // The Core answers each series in two halves. The second starts again at the
+        // series' number, and the first moves up by the shift: with none, the number
+        // repeats, and with one, it steps down as after a backfill.
+        const renumber = (s: Series, from: number, to: number, alignment: bigint) =>
+          new Series({
+            data: s.data.slice(from, to),
+            dataType: s.dataType,
+            timeRange: s.timeRange,
+            alignment,
+            clock: s.clock,
+          });
+        const { reader, store } = createReader({
+          elapsed: 20,
+          answer: (frame) => {
+            const out = new framer.Frame();
+            frame.forEach((k, s) => {
+              const half = Math.floor(s.length / 2);
+              out.push(k, renumber(s, 0, half, s.alignment + shift));
+              out.push(k, renumber(s, half, s.length, s.alignment));
+            });
+            return out;
+          },
+        });
+        await reader.catchUp(2, 100);
+        const block = store.raw(2, 100);
+        expect(block.count(1)).toBe(20);
+        expect(block.coveredEnd).toEqual(at(19).add(1));
+        expect(block.fetched.map((s) => s.length)).toEqual([10, 10]);
+      },
+    );
+  });
+
+  describe("clocks", () => {
+    it("should fail a read of a series on a clock the read did not bring", async () => {
+      const { store, fetches, read } = createReader({
+        elapsed: 30,
+        answer: (frame) =>
+          new framer.Frame(
+            frame.map((k, s) => [
+              k,
+              k === 2
+                ? new Series({
+                    data: s.data,
+                    dataType: s.dataType,
+                    timeRange: s.timeRange,
+                    alignment: s.alignment,
+                    clock: 99,
+                  })
+                : s,
+            ]),
+          ),
+      });
+      await expect(read(new TimeRange(at(0), at(10)), 2)).rejects.toThrow(
+        new UnexpectedError(
+          "channel data_0 (2) has samples on clock 99, but its index channel is 1",
+        ),
+      );
+      expect(fetches).toHaveLength(1);
+      expect(store.raw(2, 100).fetched).toEqual([]);
+      expect(store.raw(1, 100).fetched).toEqual([]);
+    });
+
+    it("should keep one copy of the stamps of a clock two channels read", async () => {
+      const { store, fetches, read } = createReader();
+      const tr = new TimeRange(at(10), at(20));
+      await read(tr, 2);
+      await read(tr, 3);
+      expect(fetches.map((f) => f.keys)).toEqual([
+        [2, 1],
+        [3, 1],
+      ]);
+      const stamps = new MultiSeries([...store.raw(1, 100).fetched]);
+      expect(timestamps(stamps)).toEqual(expectedTimestamps(0, 66));
     });
   });
 
@@ -242,9 +324,9 @@ describe("Reader", () => {
         expect(fetches).toHaveLength(1);
         expect(res.length).toBe(span.seconds);
         res.series.forEach((s) => {
-          const index = cacheBlock.rawIndex(s.timeRange.start);
-          const block = blockRange(index);
-          expect(s.alignment >> 32n).toBe(BigInt(index));
+          const tile = cacheBlock.rawTile(s.timeRange.start);
+          const block = blockRange(tile);
+          expect(s.alignment >> 32n).toBe(BigInt(tile));
           expect(s.timeRange.end.beforeEq(block.end)).toBe(true);
         });
       },
@@ -258,7 +340,7 @@ describe("Reader", () => {
       await reader.catchUp(2, 100);
       const held = (ch: channel.Key) =>
         grid
-          .indexes(new TimeRange(START, now), cacheBlock.RAW_LEVEL)
+          .tiles(new TimeRange(START, now), cacheBlock.RAW_LEVEL)
           .filter((i) => store.findRaw(ch, i) != null);
       expect(held(2)).toEqual([100, 101, 102, 103, 104]);
       expect(held(1)).toEqual([100, 101, 102, 103, 104]);
@@ -281,7 +363,7 @@ describe("Reader", () => {
       expect(timestamps(new MultiSeries([...(block?.fetched ?? [])]))).toEqual(
         expected,
       );
-      expect(block?.coveredCount).toBe(expected.length);
+      expect(block?.count(1)).toBe(expected.length);
       expect(block?.coveredEnd).toEqual(range.end);
     });
 
@@ -304,10 +386,10 @@ describe("Reader", () => {
       core.advance(TimeSpan.seconds(20));
       await read(new TimeRange(at(70), at(80)), 1);
       const block = store.raw(1, 101);
-      const newer = [block.coveredEnd, block.coveredCount, block.sealed];
+      const newer = [block.coveredEnd, block.count(1), block.sealed];
       gate.open();
       await caught;
-      expect([block.coveredEnd, block.coveredCount, block.sealed]).toEqual(newer);
+      expect([block.coveredEnd, block.count(1), block.sealed]).toEqual(newer);
     });
   });
 
@@ -318,7 +400,7 @@ describe("Reader", () => {
       });
       const tr = new TimeRange(at(60), at(70));
       // Points pins the blocks of its raw range before it fills them.
-      grid.indexes(tr, cacheBlock.RAW_LEVEL).forEach((i) => store.raw(1, i).pins++);
+      grid.tiles(tr, cacheBlock.RAW_LEVEL).forEach((i) => store.raw(1, i).pins++);
       const res = await read(tr, 1);
       expect(timestamps(res)).toEqual(expectedTimestamps(0, 132));
     });
@@ -348,15 +430,7 @@ describe("Reader", () => {
       return { state, answer };
     };
 
-    it("should return the samples of a fetch that changes the channel's data type", async () => {
-      const { store, read } = createReader();
-      store.retainDataType(2, DataType.FLOAT64);
-      const res = await read(new TimeRange(at(10), at(20)), 2);
-      expect(res.length).toBe(66);
-      expect(res.series.map((s) => s.dataType)).toEqual([DataType.FLOAT32]);
-    });
-
-    it("should fetch a block again from its start when its data type changes", async () => {
+    it("should keep both types when a fetch changes the data type", async () => {
       const { state, answer } = createConversion();
       const { core, fetches, read } = createReader({ elapsed: 30, answer });
       await read(new TimeRange(at(0), at(30)), 2);
@@ -366,30 +440,27 @@ describe("Reader", () => {
       expect(fetches.map(({ tr }) => tr)).toEqual([
         blockRange(100),
         new TimeRange(at(29), blockRange(100).end),
-        blockRange(100),
       ]);
-      expect(res.series.map((s) => s.dataType)).toEqual([DataType.FLOAT64]);
-      expect(res.series.map((s) => s.alignment)).toEqual([blockAlignment(100, 0)]);
-      expect(res.length).toBe(40);
+      expect(res.series.map((s) => [s.dataType, s.alignment, s.length])).toEqual([
+        [DataType.FLOAT32, blockAlignment(100, 0), 30],
+        [DataType.FLOAT64, blockAlignment(100, 30), 10],
+      ]);
     });
 
-    it("should drop cached blocks when a fetch changes the data type", async () => {
+    it("should keep cached blocks when a fetch changes the data type", async () => {
       const { state, answer } = createConversion();
       const { reader, store, fetches, read } = createReader({ answer });
       await read(new TimeRange(at(0), at(30)), 2);
+      const kept = store.findRaw(2, 100);
       state.converted = true;
       const tr = new TimeRange(at(0), at(100));
       await reader.fill(tr, 2);
-      expect(store.findRaw(2, 100)).toBeUndefined();
+      expect(store.findRaw(2, 100)).toBe(kept);
       const res = await read(tr, 2);
-      expect(fetches.map(({ tr }) => tr)).toEqual([
-        blockRange(100),
-        blockRange(101),
-        blockRange(100),
-      ]);
-      expect(res.series.map((s) => s.dataType.toString())).toEqual([
-        "float64",
-        "float64",
+      expect(fetches.map(({ tr }) => tr)).toEqual([blockRange(100), blockRange(101)]);
+      expect(res.series.map((s) => s.dataType)).toEqual([
+        DataType.FLOAT32,
+        DataType.FLOAT64,
       ]);
       expect(res.length).toBe(132);
     });
@@ -727,7 +798,7 @@ describe("Reader", () => {
           (await client.channels.retrieve(keys as channel.Key[])).map((c) => c.payload),
         store,
       });
-      const empty = blockRange(cacheBlock.rawIndex(start) - 3);
+      const empty = blockRange(cacheBlock.rawTile(start) - 3);
       const tr = new TimeRange(empty.start, empty.start.add(TimeSpan.seconds(10)));
       expect(await readBlocks(reader, store, tr, data.key)).toHaveLength(0);
       expect(await readBlocks(reader, store, tr, data.key)).toHaveLength(0);
@@ -746,7 +817,7 @@ describe("Reader", () => {
         dataType: "float32",
         index: time.key,
       });
-      const first = cacheBlock.rawIndex(TimeStamp.now().sub(TimeSpan.minutes(10)));
+      const first = cacheBlock.rawTile(TimeStamp.now().sub(TimeSpan.minutes(10)));
       // One sample per second from 5 seconds into the first block to inside the third.
       const times = Array.from({ length: 146 }, (_, i) =>
         blockRange(first).start.add(TimeSpan.seconds(5 + i)),

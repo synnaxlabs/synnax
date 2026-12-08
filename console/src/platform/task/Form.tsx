@@ -22,17 +22,19 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Access, Synnax as PSynnax, Task as PTask } from "@synnaxlabs/pluto";
-import { deep, narrow, primitive } from "@synnaxlabs/x";
+import { caseconv, deep, narrow, primitive } from "@synnaxlabs/x";
 import { createContext, type FC, useContext, useEffect, useRef, useState } from "react";
 import type { z } from "zod";
 
 import { Analytics } from "@/platform/analytics";
 import { CSS } from "@/platform/css";
 import { Errors } from "@/platform/errors";
+import { Panel } from "@/platform/panel";
 import { Section } from "@/platform/section";
 import { Controls } from "@/platform/task/controls";
 import { Rack } from "@/platform/task/Rack";
-import { formPath } from "@/platform/task/types";
+import { fieldErrorsZ, formPath } from "@/platform/task/types";
+import { useStatus } from "@/platform/task/useStatus";
 import { UtilityButtons } from "@/platform/task/UtilityButtons";
 
 export interface OnConfigure<Config extends z.ZodType = z.ZodType> {
@@ -40,6 +42,7 @@ export interface OnConfigure<Config extends z.ZodType = z.ZodType> {
     client: Synnax,
     config: z.infer<Config>,
     name: string,
+    key: task.Key,
   ): Promise<[z.infer<Config>, rack.Key]>;
 }
 
@@ -110,6 +113,8 @@ const copyConfig = <T,>(config: T): T => {
 
 const STILL_RUNS = "The task still runs its last deployed config.";
 
+const useDefaultRedeployTooltip = (): undefined => undefined;
+
 export interface WrapFormParams<S extends task.Schemas = task.Schemas> {
   Properties?: FC<{}>;
   Form: FC<{}>;
@@ -125,6 +130,11 @@ export interface WrapFormParams<S extends task.Schemas = task.Schemas> {
   deployConfigZ: z.ZodType;
   showHeader?: boolean;
   showControls?: boolean;
+  /**
+   * Returns the tooltip of Redeploy, such as one that names the records the task uses.
+   * Runs under the form. Undefined keeps the default text.
+   */
+  useRedeployTooltip?: () => string | undefined;
 }
 
 const Header = () => (
@@ -154,6 +164,50 @@ const Header = () => (
   </div>
 );
 
+const CLEARED: Status.Crude = { variant: "success", message: "" };
+
+/**
+ * Shows each field error of the task status on its config field. Each new status
+ * replaces the errors of the last one, and leaves a status that replaced one alone. The
+ * Driver names a field by its snake_case config path, with list indexes.
+ *
+ * @returns a function that clears the errors.
+ */
+const useFieldErrors = <Z extends z.ZodType>(
+  form: PForm.ContextValue<Z>,
+  configZ: z.ZodType,
+): (() => void) => {
+  const status = useStatus(form);
+  const shown = useRef<{ target: deep.Target<unknown>; message: string }[]>([]);
+  const clear = () => {
+    shown.current.forEach(({ target, message }) => {
+      const state = form.get(target, { optional: true });
+      if (state == null || state.status.message === message)
+        form.setStatus(target, CLEARED);
+    });
+    shown.current = [];
+  };
+  useEffect(() => {
+    clear();
+    const data = status?.details.data;
+    if (!narrow.isObject(data) || !("errors" in data)) return;
+    const values = form.value();
+    fieldErrorsZ.parse(data).errors.forEach(({ path, message }) => {
+      const converted = caseconv.snakeToCamelPath(path.split(deep.SEPARATOR), {
+        schema: configZ,
+      });
+      const raw = [String(formPath.config), ...converted.path].join(deep.SEPARATOR);
+      const target = deep
+        .resolvePath(raw, values)
+        .split(deep.SEPARATOR)
+        .reduce<deep.Path<unknown>>((p, part) => p[part], deep.path<unknown>());
+      form.setStatus(target, { variant: "error", message });
+      shown.current.push({ target, message });
+    });
+  }, [status, form, configZ, clear]);
+  return clear;
+};
+
 export const wrapForm = <S extends task.Schemas = task.Schemas>({
   Properties,
   Form,
@@ -163,17 +217,24 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
   onConfigure,
   showHeader = true,
   showControls = true,
+  useRedeployTooltip = useDefaultRedeployTooltip,
 }: WrapFormParams<S>): FC<FormTabProps> => {
   const useForm = PTask.createForm({ schemas });
+  const TaskControls = (props: Omit<Controls.ControlsProps, "redeployTooltip">) => {
+    const redeployTooltip = useRedeployTooltip();
+    return <Controls.Controls {...props} redeployTooltip={redeployTooltip} />;
+  };
   const Wrapped: FC<FormTabProps> = ({ taskKey }) => {
     const client = PSynnax.use();
     const handleError = Status.useErrorHandler();
+    const isShown = Panel.useGetIsShown();
     const { capture } = Analytics.use();
     const [nested] = useState(() => new Set<Flush>());
     const { form, flush } = useForm({
       query: { key: taskKey },
       beforeSend: async () => await Promise.all([...nested].map((f) => f())),
     });
+    const clearFieldErrors = useFieldErrors<PTask.FormSchema<S>>(form, schemas.config);
 
     // The form saves on every edit, so a subject who cannot write the task gets it
     // read-only rather than fields that revert once the save is refused.
@@ -185,6 +246,17 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
     // A Stop while a start configures cancels the start.
     const startCancelled = useRef(false);
 
+    // The footer shows a failed deploy, so it toasts only where no one sees the footer.
+    const toastUnlessShown = async (exc: unknown, heading: Status.Heading) => {
+      try {
+        if (await isShown(task.resourceID(taskKey))) return;
+      } catch (check) {
+        // The check only filters noise, so a failure whose check fails still toasts.
+        console.error(`failed to check if task ${taskKey} shows`, check);
+      }
+      handleError(exc, heading);
+    };
+
     const handleDeploy = async () => {
       startCancelled.current = false;
       setFailure(undefined);
@@ -192,22 +264,24 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
       try {
         await deploy();
       } catch (e) {
-        const { name, status: current } = form.value();
+        const { name, status: current, configHash } = form.value();
         const running = current?.details.running === true;
         const heading = {
           name,
           message: running ? "Failed to deploy changes" : "Failed to start task",
         };
-        handleError(e, heading);
         const failed = status.fromException(e, heading);
         if (running) failed.description = `${STILL_RUNS} ${failed.description}`;
-        setFailure({ status: failed, taskStatusTime: current?.time });
+        void toastUnlessShown(e, heading);
+        setFailure({ status: failed, taskStatusTime: current?.time, configHash });
       }
       setConfiguring(false);
     };
 
     const deploy = async () => {
       if (client == null) throw new DisconnectedError();
+      // A start replaces the field errors of the last one.
+      clearFieldErrors();
       if (canEdit) {
         const flushed = await Promise.all([flush(), ...[...nested].map((f) => f())]);
         if (!flushed.every(Boolean)) return;
@@ -216,15 +290,9 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
           deployChecked.current = true;
         }
         await form.validateAsync();
-        const first = form.getStatuses().find(({ variant }) => variant === "error");
-        if (first != null) {
-          // The part of the form that shows the error takes focus. With none, the toast
-          // shows it.
-          const target = first.key
-            ?.split(".")
-            .reduce<deep.Path<unknown>>((p, k) => p[k], deep.path<unknown>());
-          if (target == null || !form.focus(target, { optional: true }))
-            throw new Error(first.message);
+        // A check adds error statuses without failing validateAsync.
+        if (form.getStatuses().some(({ variant }) => variant === "error")) {
+          PForm.focusFirstError(form);
           return;
         }
         const { config, name, rack } = form.value();
@@ -233,6 +301,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
           client,
           copyConfig(config),
           name,
+          taskKey,
         );
         // Another client can edit the task while onConfigure runs, so only the
         // values onConfigure changed are written.
@@ -295,7 +364,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
               </Errors.SuspenseBoundary>
             </Section.Section>
             {showControls && (
-              <Controls.Controls
+              <TaskControls
                 configuring={configuring}
                 failure={failure}
                 onDeploy={() => void handleDeploy()}

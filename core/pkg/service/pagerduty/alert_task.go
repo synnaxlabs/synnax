@@ -14,7 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/PagerDuty/go-pagerduty"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -31,7 +30,7 @@ const AlertTaskType = "pagerduty_alert"
 // and at least one enabled alert.
 func validateConfig(c TaskConfig) error {
 	v := validate.New("pagerduty.task_config")
-	v.Ternary("routing_key", c.RoutingKey == nil, "required")
+	v.Ternary("routing_key", c.RoutingKey == nil, "the task has no routing key")
 	var hasEnabled bool
 	for _, a := range c.Alerts {
 		if !a.Disabled {
@@ -75,6 +74,7 @@ func newAlertTask(
 	at.Runner, err = driver.NewRunner(driver.RunnerConfig{
 		DB:              factoryCfg.DB,
 		Status:          factoryCfg.Status,
+		Channel:         factoryCfg.Channel,
 		Instrumentation: factoryCfg.Instrumentation,
 		Task:            t,
 		Open:            at.open,
@@ -184,7 +184,7 @@ func (t *alertTask) sendStatusEvent(
 func (t *alertTask) buildTriggerEvent(
 	s status.Status[any],
 	alertCfg Alert,
-) pagerduty.V2Event {
+) Event {
 	summary := s.Message
 	if s.Description != "" {
 		summary += ": " + s.Description
@@ -194,11 +194,11 @@ func (t *alertTask) buildTriggerEvent(
 	if source == "" {
 		source = s.Key
 	}
-	return pagerduty.V2Event{
+	return Event{
 		Action:   "trigger",
 		DedupKey: s.Key,
 		Client:   "Synnax",
-		Payload: &pagerduty.V2Payload{
+		Payload: &Payload{
 			Summary:   summary,
 			Source:    source,
 			Severity:  mapSeverity(s.Variant, alertCfg.ErrorsCritical),
@@ -211,8 +211,8 @@ func (t *alertTask) buildTriggerEvent(
 	}
 }
 
-func (t *alertTask) buildResolveEvent(statusKey status.Key) pagerduty.V2Event {
-	return pagerduty.V2Event{Action: "resolve", DedupKey: statusKey}
+func (t *alertTask) buildResolveEvent(statusKey status.Key) Event {
+	return Event{Action: "resolve", DedupKey: statusKey}
 }
 
 func mapSeverity(variant status.Variant, errorsCritical bool) string {
@@ -235,7 +235,7 @@ func mapSeverity(variant status.Variant, errorsCritical bool) string {
 // task that stays until the next start or stop.
 func (t *alertTask) sendEvent(
 	ctx context.Context,
-	event pagerduty.V2Event,
+	event Event,
 	routingKey string,
 ) {
 	// The logs below carry event, which holds no routing key.

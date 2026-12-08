@@ -81,7 +81,7 @@ export interface Cursor extends z.infer<typeof cursorZ> {}
 
 /** Order is a sort of racks. */
 export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
+  /** field is the field to sort by. Records with equal values sort in storage order. */
   field: orderFieldZ,
   /** descending sorts from the greatest value to the least. */
   descending: z.boolean().default(false),
@@ -97,7 +97,7 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the racks that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the racks. An absent order sorts them by key. */
+  /** order sorts the racks. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the racks strictly past this position in their order. */
   after: cursorZ.optional(),
@@ -115,9 +115,9 @@ export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
  */
 export const payloadZ = z.object({
   /** key is the composite identifier for this rack. */
-  key: keyZ.refine((v) => v !== 0, "key is required"),
+  key: keyZ.refine((v) => v !== 0, "Key is required"),
   /** name is a human-readable name for the rack. */
-  name: z.string().min(1, "name is required"),
+  name: z.string().min(1, "Name is required"),
   /** embedded is true if this rack is embedded within the Synnax server process. */
   embedded: z.boolean().default(false),
   /** status is the current operational status of the rack. */
@@ -143,7 +143,7 @@ export const payloadZ = z.object({
 export interface Payload extends z.infer<typeof payloadZ> {}
 
 export const newZ = payloadZ.omit({ embedded: true, role: true, key: true }).extend({
-  key: keyZ.refine((v) => v !== 0, "key is required").default(0),
+  key: keyZ.refine((v) => v !== 0, "Key is required").default(0),
 });
 export interface New extends z.input<typeof newZ> {}
 
@@ -151,6 +151,11 @@ export interface New extends z.input<typeof newZ> {}
 export const retrieveResponseZ = z.object({
   /** racks are the racks the request selects. */
   racks: payloadZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

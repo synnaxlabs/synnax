@@ -24,7 +24,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     periodMs: PERIOD_MS,
   });
   const { page } = session;
-  await capture.login(session);
+  await capture.logIn(session);
   await capture.clearPanel(session);
   await capture.clickPanelCreate(session);
   await capture.createComponent(session, "Log");

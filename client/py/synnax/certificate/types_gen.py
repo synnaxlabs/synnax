@@ -53,7 +53,7 @@ class Order(BaseModel):
     """Is a sort of certificates.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -156,10 +156,10 @@ class FileCertificate(Base):
     """Is a certificate in files on the computer that uses it."""
 
     source: Literal["file"] = "file"
-    certificate_path: str
     private_key_file: str | None = None
     details: Details | None = None
     rack: rack_.Key = Field(gt=0, le=4294967295)
+    path: str
 
 
 # Is a public certificate that a device uses to secure a connection, with the
@@ -177,7 +177,7 @@ class RetrieveRequest(BaseModel):
         where: Selects the certificates to retrieve. An absent where selects all of
             them.
         search_term: Keeps the certificates that match the term, closest match first.
-        order: Sorts the certificates. An absent order sorts them by key.
+        order: Sorts the certificates. An absent order returns them in no set order.
         after: Starts the certificates strictly past this position in their order.
         limit: Is the most certificates to return.
         include_uses: Includes the uses of each record.
@@ -198,9 +198,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         certificates: Are the certificates the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     certificates: list[Certificate] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

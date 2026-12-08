@@ -8,9 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
+import { useCombinedRefs } from "@synnaxlabs/lyra/hooks";
+import { type CrudeTimeSpan, direction, location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
+import { usePartClicks } from "@/schematic/node/common/custom/clicks";
 import { moves, type Reading } from "@/schematic/node/common/custom/motion";
 import { useMotionContext } from "@/schematic/node/common/custom/MotionProvider";
 import type { Paint } from "@/schematic/node/common/custom/paint";
@@ -19,14 +22,19 @@ import { Handle } from "@/schematic/node/common/handle";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Region } from "@/schematic/node/common/region";
 
+/**
+ * DRAWING_CLASS is the class of the root of a symbol drawing. A shape in it fills only
+ * when it sets a fill.
+ */
+export const DRAWING_CLASS = CSS.BE("symbol", "drawing");
+
 export interface DrawingProps extends Primitive.SVGBasedProps {
   spec: schematic.symbol.Spec;
   /**
-   * Marks a drawing that ships with Pluto. Its markup mounts without the sanitizer.
-   * Shapes with no stroke of their own take the symbol color, so the hover and pressed
-   * colors of a toggle reach them.
+   * Marks a drawing that ships with Pluto. Its markup mounts without the sanitizer, and
+   * shapes with no stroke of their own take the symbol color.
    */
-  builtIn?: boolean;
+  builtin?: boolean;
   /** paints are the paints of the spec's looks, from usePaints. */
   paints?: Paint[];
   /**
@@ -39,9 +47,19 @@ export interface DrawingProps extends Primitive.SVGBasedProps {
    * to each new fraction.
    */
   motionDisabled?: boolean;
+  /** partClicks holds what a click on each part does, by part key. */
+  partClicks?: Record<string, () => void>;
+  /** onClickDelay is how long a press on a part lasts before its click runs. */
+  onClickDelay?: CrudeTimeSpan;
+  /**
+   * mirrored draws the symbol and its handles flipped across its vertical axis, before
+   * its orientation turns it. Text in the drawing stays readable.
+   */
+  mirrored?: boolean;
 }
 
 const NO_READINGS: Record<string, Reading> = {};
+const NO_CLICKS: Record<string, () => void> = {};
 
 /**
  * Draws a custom symbol and its handles from a spec, inside a Primitive.Div or a
@@ -51,19 +69,35 @@ const NO_READINGS: Record<string, Reading> = {};
 export const Drawing = ({
   spec,
   paints,
-  builtIn = false,
+  builtin = false,
   orientation = "left",
   scale = 1,
   strokeColor,
   readings = NO_READINGS,
   motionDisabled = false,
+  partClicks = NO_CLICKS,
+  onClickDelay,
+  mirrored = false,
 }: DrawingProps): ReactElement | null => {
   const context = useMotionContext();
   if (context == null && spec.looks.some(moves))
     throw new Error("Custom.Drawing draws motion only inside a Custom.MotionProvider");
   const motion =
     context == null ? undefined : { ...context, readings, disabled: motionDisabled };
-  const setDrawing = useRender({ spec, paints, strokeColor, builtIn, motion });
+  const setDrawing = useRender({
+    spec,
+    paints,
+    strokeColor,
+    builtin,
+    motion,
+    mirrored,
+  });
+  const { ref, ...parts } = usePartClicks({
+    spec,
+    clicks: partClicks,
+    delay: onClickDelay,
+  });
+  const hostRef = useCombinedRefs(setDrawing, ref);
   const dims = Region.measure(spec.drawing.markup);
   if (dims == null) return null;
   // Primitive.SVG shrinks built-in drawings by BASE_SCALE. A spec sets its own scale.
@@ -77,18 +111,24 @@ export const Drawing = ({
         orientation={orientation}
         scale={svgScale}
         strokeColor={strokeColor}
-        className={CSS.cls(!builtIn && CSS.B("custom-drawing"))}
+        className={CSS.cls(DRAWING_CLASS, !builtin && CSS.B("custom-drawing"))}
       >
-        <g ref={setDrawing} />
+        <g transform={mirrored ? `translate(${dims.width} 0) scale(-1 1)` : undefined}>
+          <g ref={hostRef} {...parts} />
+        </g>
       </Primitive.SVG>
       <Handle.Boundary orientation={orientation}>
         {spec.handles.map((handle) => (
           <Handle.Handle
             key={handle.key}
             id={handle.key}
-            location={handle.orientation}
+            location={
+              mirrored && direction.construct(handle.orientation) === "x"
+                ? location.swap(handle.orientation)
+                : handle.orientation
+            }
             orientation={orientation}
-            left={handle.position.x * 100}
+            left={(mirrored ? 1 - handle.position.x : handle.position.x) * 100}
             top={handle.position.y * 100}
           />
         ))}

@@ -9,7 +9,7 @@
 
 import { capture } from "@/index";
 
-import { INTEGRATIONS } from "./common/server";
+import { INTEGRATIONS, nameInput } from "./common/server";
 import { choose, DRIVER, fieldItem } from "./common/task";
 
 export const driver = true;
@@ -22,7 +22,7 @@ export const integrations = INTEGRATIONS;
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
   const { page } = session;
-  await capture.login(session);
+  await capture.logIn(session);
   await capture.clearPanel(session);
   await session.moveTo({ x: 800, y: 450 });
 
@@ -39,7 +39,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await session.hold(1200);
   await session.click(entry, { text: true, zoom: false });
 
-  const name = modal.getByPlaceholder("Modbus server").first();
+  const name = nameInput(modal);
   await session.waitFor(name);
   await session.hold(800);
   await session.click(name, { text: true });
@@ -53,7 +53,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       text: true,
     },
   );
-  const port = modal.getByPlaceholder("/dev/ttyUSB0").first();
+  const port = modal.getByLabel(/^Serial port/).first();
   await session.waitFor(port);
   await session.hold(600);
   await session.click(port);

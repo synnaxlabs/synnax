@@ -7,12 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, sleep, type timer, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import {
+  errors,
+  id,
+  sleep,
+  type timer,
+  TimeSpan,
+  TimeStamp,
+  uuid,
+} from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 
 import { channel } from "@/channel";
 import { framer } from "@/framer";
+import type { icd } from "@/icd";
 import {
   DisconnectedError,
   MultipleFoundError,
@@ -28,12 +37,15 @@ import type { secret } from "@/secret";
 import type { status } from "@/status";
 import { task } from "@/task";
 import {
+  countRequests,
   createProxiedTestClient,
   createTestClient,
   createTestClientWithPolicy,
   expectLive,
   holdResponses,
+  RECONCILE_RETRY,
   recordResponses,
+  requestsTo,
   spyOnSend,
   waitForStreamLive,
 } from "@/testutil";
@@ -49,7 +61,7 @@ const statusKeyOf = (owner: resource.ID): status.Key => {
 
 // A routing key is the key of a secret, which must exist when a config names it.
 const createRoutingKey = async (): Promise<secret.Key> =>
-  (await client.secrets.set({ name: "Routing key", source: "stored", value: "rk" }))
+  (await client.secrets.create({ name: "Routing key", source: "stored", value: "rk" }))
     .key;
 const ROUTING_KEY = await createRoutingKey();
 const OTHER_ROUTING_KEY = await createRoutingKey();
@@ -257,30 +269,31 @@ describe("Task", async () => {
       expect(retrieved.key).toEqual(created.key);
     });
 
-    it("coalesces concurrent single retrieves into one request", async () => {
-      const created = [
-        await testRack.createTask({
-          name: "coalesce-a",
-          config: { routingKey: ROUTING_KEY },
-          type: "pagerduty_alert",
-        }),
-        await testRack.createTask({
-          name: "coalesce-b",
-          config: { routingKey: ROUTING_KEY },
-          type: "pagerduty_alert",
-        }),
-      ];
-      const local = createTestClient();
-      await waitForStreamLive(local.connection);
-      const send = spyOnSend(local);
-      const res = await Promise.all(
-        created.map(async ({ key }) => await local.tasks.retrieve(key)),
-      );
-      expect(res.map(({ key }) => key)).toEqual(created.map(({ key }) => key));
-      expect(
-        send.mock.calls.filter(([target]) => target === "/task/retrieve"),
-      ).toHaveLength(1);
-    });
+    it(
+      "coalesces concurrent single retrieves into one request",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const created = [
+          await testRack.createTask({
+            name: "coalesce-a",
+            config: { routingKey: ROUTING_KEY },
+            type: "pagerduty_alert",
+          }),
+          await testRack.createTask({
+            name: "coalesce-b",
+            config: { routingKey: ROUTING_KEY },
+            type: "pagerduty_alert",
+          }),
+        ];
+        const local = createTestClient();
+        const count = await countRequests(local);
+        const res = await Promise.all(
+          created.map(async ({ key }) => await local.tasks.retrieve(key)),
+        );
+        expect(res.map(({ key }) => key)).toEqual(created.map(({ key }) => key));
+        expect(count.to("/task/retrieve")).toHaveLength(1);
+      },
+    );
 
     it("does not reject concurrent retrieves when a key in the window is missing", async () => {
       const created = await testRack.createTask({
@@ -310,6 +323,37 @@ describe("Task", async () => {
         key: [created.key, uuid.create()],
       });
       expect(retrieved.map(({ key }) => key)).toEqual([created.key]);
+    });
+
+    it("should retrieve the tasks whose config uses an ICD", async () => {
+      const createICD = async () =>
+        await client.icds.create({
+          name: "Plant",
+          messages: [{ name: "Setpoint", payload: { format: "json", fields: [] } }],
+        });
+      const createUsing = async (ic: icd.ICD) =>
+        await testRack.createTask({
+          name: "Setpoints",
+          type: "kafka_write",
+          config: {
+            targets: [
+              {
+                key: "plant",
+                topic: "plant",
+                icd: ic.key,
+                message: { message: ic.messages[0].key },
+              },
+            ],
+          },
+        });
+      const used = await createICD();
+      const first = await createUsing(used);
+      const second = await createUsing(used);
+      await createUsing(await createICD());
+      const retrieved = await client.tasks.retrieve({ icds: [used.key] });
+      expect(retrieved.map(({ key }) => key).sort()).toEqual(
+        [first.key, second.key].sort(),
+      );
     });
 
     it("should retrieve a task by its key", async () => {
@@ -412,12 +456,8 @@ describe("Task", async () => {
           testRack.createTask({ name, config: {}, type: "pagerduty_alert" }),
         ),
       );
-      await expect
-        .poll(async () => {
-          const results = await client.tasks.retrieve({ searchTerm: prefix });
-          return results.map((t) => t.name).sort();
-        })
-        .toEqual(names);
+      const results = await client.tasks.retrieve({ searchTerm: prefix });
+      expect(results.map((t) => t.name).sort()).toEqual(names);
     });
 
     describe("status", () => {
@@ -608,19 +648,6 @@ describe("Task", async () => {
     });
   });
 
-  describe("copy", () => {
-    it("should correctly copy the task", async () => {
-      const m = await testRack.createTask({
-        name: "test",
-        config: { routingKey: ROUTING_KEY },
-        type: "pagerduty_alert",
-      });
-      const copy = await client.tasks.copy(m.key, "New Name");
-      expect(copy.name).toBe("New Name");
-      expect(copy.config).toMatchObject({ routingKey: ROUTING_KEY });
-    });
-  });
-
   describe("dispatch", () => {
     const routingKey = (value: string) =>
       task.set({ path: ["config", "routingKey"], value });
@@ -683,7 +710,7 @@ describe("Task", async () => {
       await expect(
         fresh.tasks.dispatch(t.key, routingKey(OTHER_ROUTING_KEY)),
       ).rejects.toThrow(NotCachedError);
-      expect(send).not.toHaveBeenCalled();
+      expect(requestsTo(send, "/task/dispatch")).toEqual([]);
     });
 
     it("should adopt the config the Core stores when it fills a default", async () => {
@@ -948,6 +975,32 @@ describe("Task", async () => {
         .toMatchObject({ key, task: t.key, configHash: "seen", pinned: true });
       streamer.close();
     });
+    it("should release the command channel when the write fails", async () => {
+      const t = await testRack.createTask({
+        name: "test",
+        config: { routingKey: ROUTING_KEY },
+        type: "pagerduty_alert",
+      });
+      const cmd = await client.channels.retrieve(task.COMMAND_CHANNEL_NAME);
+      const subject = { key: id.create(), name: "holder" };
+      // Cyclic args fail to encode after the writer opens.
+      const args: Record<string, unknown> = {};
+      args.self = args;
+      await expect(t.executeCommand({ type: "start", args })).rejects.toThrow(
+        RangeError,
+      );
+      const w = await client.openWriter({
+        channels: [cmd.key],
+        controlSubject: subject,
+      });
+      try {
+        await expect
+          .poll(async () => (await client.control.retrieve(cmd.key)).subject)
+          .toMatchObject(subject);
+      } finally {
+        await w.close();
+      }
+    });
     it("should timeout on a synchronously executed command", async () => {
       const t = await testRack.createTask({
         name: "test",
@@ -1160,6 +1213,53 @@ describe("Task", async () => {
     });
   });
 
+  const stopHeartbeat = new Map<rack.Key, () => Promise<void>>();
+
+  // The change stream can deliver a status written before the wait began, so each
+  // rack starts with the status of a running Driver. The Core takes a rack with no
+  // status for 5 s as down, so the rack reports each second until its spec ends or
+  // takes it down.
+  const createRunningRack = async (c: Synnax): Promise<rack.Rack> => {
+    const running = {
+      variant: "success",
+      message: "Driver running",
+      details: { running: true },
+    } as const;
+    const r = await c.racks.create({
+      name: `running-${id.create()}`,
+      status: running,
+    });
+    const stopped = Promise.withResolvers<void>();
+    let beating = true;
+    let failure: Error | null = null;
+    const heartbeat = (async () => {
+      while (true) {
+        await Promise.race([sleep.sleep(TimeSpan.seconds(1)), stopped.promise]);
+        if (!beating) return;
+        // A failed beat fails the spec when it ends, and the rack keeps beating.
+        await writer.statuses
+          .set({
+            ...running,
+            owner: rack.resourceID(r.key),
+            name: "Rack Status",
+            time: TimeStamp.now(),
+          })
+          .catch((e: unknown) => {
+            failure ??= errors.fromUnknown(e);
+          });
+      }
+    })();
+    const stop = async () => {
+      beating = false;
+      stopped.resolve();
+      await heartbeat;
+      if (failure != null) throw failure;
+    };
+    stopHeartbeat.set(r.key, stop);
+    onTestFinished(stop);
+    return r;
+  };
+
   // A rack with no Driver goes down within seconds of its creation, and the client
   // reads that state, so tests that need one state or the other must say which.
   const setRackStatus = async (
@@ -1180,21 +1280,28 @@ describe("Task", async () => {
 
   // A task's creation placeholder echoes back over the status stream at its own pace.
   // Statuses stream in write order, so once a later write by another client lands here,
-  // the echo cannot overwrite a status the spec sets after this returns.
+  // the echo cannot overwrite a status the spec sets after this returns. A heartbeat
+  // can replace the write in the cache before a read, so this waits for its set.
   const setRackAliveAfterEcho = async (key: rack.Key) => {
     await waitForStreamLive(client.connection);
     const message = `alive-${id.create()}`;
-    await writer.statuses.set({
-      owner: rack.resourceID(key),
-      name: "Rack Status",
-      variant: "success",
-      message,
-      time: TimeStamp.now(),
-      details: { running: true },
+    const { promise: landed, resolve: land } = Promise.withResolvers<void>();
+    const off = client.statuses.onSet((s) => {
+      if (s.message === message) land();
     });
-    await expect
-      .poll(() => client.statuses.ownedBy(rack.resourceID(key))?.message)
-      .toBe(message);
+    try {
+      await writer.statuses.set({
+        owner: rack.resourceID(key),
+        name: "Rack Status",
+        variant: "success",
+        message,
+        time: TimeStamp.now(),
+        details: { running: true },
+      });
+      await landed;
+    } finally {
+      off();
+    }
   };
 
   // A Driver writes its statuses to the Core. A status set only in the local store
@@ -1221,7 +1328,8 @@ describe("Task", async () => {
       }
     };
 
-    const setDriverNotRunning = async (key: rack.Key) =>
+    const setDriverNotRunning = async (key: rack.Key) => {
+      await stopHeartbeat.get(key)?.();
       await writer.statuses.set({
         owner: rack.resourceID(key),
         name: "Rack Status",
@@ -1231,9 +1339,10 @@ describe("Task", async () => {
         time: TimeStamp.now(),
         details: { running: false },
       });
+    };
 
     it("should end the wait when the Driver of the task goes down", async () => {
-      const dying = await client.racks.create({ name: `dying-${id.create()}` });
+      const dying = await createRunningRack(client);
       const t = await dying.createTask({
         name: `dying-${id.create()}`,
         config: {},
@@ -1253,7 +1362,7 @@ describe("Task", async () => {
     });
 
     it("should end the wait of a command sent through the client", async () => {
-      const dying = await client.racks.create({ name: `dying-${id.create()}` });
+      const dying = await createRunningRack(client);
       const t = await dying.createTask({
         name: `dying-${id.create()}`,
         config: {},
@@ -1273,7 +1382,7 @@ describe("Task", async () => {
     });
 
     it("should end the wait of a batch that holds a deleted task", async () => {
-      const dying = await client.racks.create({ name: `dying-${id.create()}` });
+      const dying = await createRunningRack(client);
       const live = await dying.createTask({
         name: `live-${id.create()}`,
         config: {},
@@ -1304,7 +1413,7 @@ describe("Task", async () => {
     it.each(["success", "warning"] as const)(
       "should keep waiting through a %s status from a running Driver",
       async (variant) => {
-        const alive = await client.racks.create({ name: `alive-${id.create()}` });
+        const alive = await createRunningRack(client);
         const t = await alive.createTask({
           name: `alive-${id.create()}`,
           config: {},
@@ -1344,18 +1453,6 @@ describe("Task", async () => {
         expect(await wait).toMatchObject({ message: "Scan complete" });
       },
     );
-
-    // The change stream can deliver a status written before the wait began, so each
-    // rack starts with the status of a running Driver.
-    const createRunningRack = async (c: Synnax): Promise<rack.Rack> =>
-      await c.racks.create({
-        name: `running-${id.create()}`,
-        status: {
-          variant: "success",
-          message: "Driver running",
-          details: { running: true },
-        },
-      });
 
     const setReply = async (
       t: task.Task,
@@ -1962,7 +2059,7 @@ describe("Task", async () => {
     });
 
     it("gives up on a command no Driver answers", async () => {
-      const alive = await client.racks.create({ name: `alive-${id.create()}` });
+      const alive = await createRunningRack(client);
       const t = await alive.createTask({
         name: `deadline-${id.create()}`,
         config: {},
@@ -2031,7 +2128,7 @@ describe("Task", async () => {
     });
 
     it("hands the loading status of a command to write handlers", async () => {
-      const alive = await client.racks.create({ name: `alive-${id.create()}` });
+      const alive = await createRunningRack(client);
       const t = await alive.createTask({
         name: `loading-${id.create()}`,
         config: {},
@@ -2054,7 +2151,7 @@ describe("Task", async () => {
     });
 
     it("hands the no-response warning to write handlers as the reply", async () => {
-      const alive = await client.racks.create({ name: `alive-${id.create()}` });
+      const alive = await createRunningRack(client);
       const t = await alive.createTask({
         name: `deadline-${id.create()}`,
         config: {},
@@ -2092,7 +2189,7 @@ describe("Task", async () => {
     });
 
     it("keeps a reply stamped by a Driver clock behind this client's", async () => {
-      const alive = await client.racks.create({ name: `alive-${id.create()}` });
+      const alive = await createRunningRack(client);
       const t = await alive.createTask({
         name: `skew-${id.create()}`,
         config: {},
@@ -2148,7 +2245,7 @@ describe("Task", async () => {
     });
 
     it("keeps a status that follows the reply before the deadline", async () => {
-      const alive = await client.racks.create({ name: `alive-${id.create()}` });
+      const alive = await createRunningRack(client);
       const t = await alive.createTask({
         name: `follow-up-${id.create()}`,
         config: {},

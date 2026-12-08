@@ -19,6 +19,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -45,7 +46,7 @@ func openStreamer(
 		Keys:        channel.Keys{sigCh.Key()},
 		SendOpenAck: true,
 	}))
-	requests, responses := confluence.Attach(streamer, 2)
+	requests, responses := confluencetestutil.Attach(streamer, 2)
 	sCtx, cancel := signal.Isolated()
 	streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 	DeferClose(signal.NewHardShutdown(sCtx, cancel))
@@ -105,6 +106,43 @@ var _ = Describe("Signals", func() {
 			})
 			Expect(payloads).To(ConsistOf(Not(HaveKey("operations"))))
 		},
+	)
+
+	DescribeTable(
+		"Should mark a set channel as built-in only when a Core service declared it",
+		func(
+			ctx SpecContext,
+			write func(context.Context, channel.Writer, *channel.Channel) error,
+			builtin bool,
+		) {
+			responses := openStreamer(ctx, "sy_channel_set")
+			ch := channel.Channel{
+				Name: UniqueChannelName(), DataType: telem.TimestampT, IsIndex: true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return write(ctx, channelSvc.NewWriter(tx), &ch)
+			})).To(Succeed())
+			receiveSeries(responses, func(g Gomega, s telem.Series) {
+				g.Expect(s.DecodeJSON[map[string]any]()).To(ContainElement(SatisfyAll(
+					HaveKeyWithValue("name", ch.Name),
+					HaveKeyWithValue("builtin", builtin),
+				)))
+			})
+		},
+		Entry(
+			"a created channel",
+			func(ctx context.Context, w channel.Writer, ch *channel.Channel) error {
+				return w.Create(ctx, ch)
+			},
+			false,
+		),
+		Entry(
+			"a declared channel",
+			func(ctx context.Context, w channel.Writer, ch *channel.Channel) error {
+				return w.Declare(ctx, ch)
+			},
+			true,
+		),
 	)
 
 	It(

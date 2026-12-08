@@ -17,7 +17,7 @@ import type { ReactElement } from "react";
 import type { schema } from "@/server/db";
 import type { Machine } from "@/server/license/desktop";
 import { statusOf } from "@/server/license/status";
-import { LogOutDialog } from "@/ui/devices/LogOutDialog";
+import { LogoutDialog } from "@/ui/devices/LogoutDialog";
 import { type Clock, machineName } from "@/ui/format";
 import { Licenses } from "@/ui/licenses";
 import { DOWNLOAD_URL } from "@/ui/links";
@@ -89,7 +89,7 @@ export const Devices = ({ machines, now }: DevicesProps): ReactElement => {
                     </Dialog.Trigger>
                   }
                 />
-                <LogOutDialog activation={a} />
+                <LogoutDialog activation={a} />
               </Flex.Box>
             </Row>
           ))}

@@ -11,7 +11,11 @@
 
 package server
 
-import "github.com/synnaxlabs/synnax/pkg/service/opcua/server/versions"
+import (
+	"github.com/synnaxlabs/synnax/pkg/service/opcua/server/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/x/filter"
+)
 
 // Key uniquely identifies an OPC UA server.
 type Key = versions.Key
@@ -59,34 +63,34 @@ type UsernameAuth = versions.UsernameAuth
 // CertificateAuth logs in with a user certificate.
 type CertificateAuth = versions.CertificateAuth
 
-// ServerTrust is which server certificates the Driver trusts.
-type ServerTrust = versions.ServerTrust
+// Trust is which server certificates the Driver trusts.
+type Trust = versions.Trust
 
-// ServerTrustVariant is implemented by every ServerTrust variant.
-type ServerTrustVariant = versions.ServerTrustVariant
+// TrustVariant is implemented by every Trust variant.
+type TrustVariant = versions.TrustVariant
 
-// ServerTrustType is the "type" value that selects a variant of ServerTrust.
-type ServerTrustType = versions.ServerTrustType
+// TrustType is the "type" value that selects a variant of Trust.
+type TrustType = versions.TrustType
 
 const (
-	// FirstUseServerTrustType trusts the first certificate that the server presents,
-	// which the scanner then pins.
-	FirstUseServerTrustType ServerTrustType = versions.FirstUseServerTrustType
-	// PinnedServerTrustType trusts one stored server certificate.
-	PinnedServerTrustType ServerTrustType = versions.PinnedServerTrustType
-	// ValidationDisabledServerTrustType accepts any server certificate.
-	ValidationDisabledServerTrustType ServerTrustType = versions.ValidationDisabledServerTrustType
+	// FirstUseTrustType trusts the first certificate that the server presents, which
+	// the scanner then pins.
+	FirstUseTrustType TrustType = versions.FirstUseTrustType
+	// PinnedTrustType trusts one stored server certificate.
+	PinnedTrustType TrustType = versions.PinnedTrustType
+	// ValidationDisabledTrustType accepts any server certificate.
+	ValidationDisabledTrustType TrustType = versions.ValidationDisabledTrustType
 )
 
-// FirstUseServerTrust trusts the first certificate that the server presents, which the
+// FirstUseTrust trusts the first certificate that the server presents, which the
 // scanner then pins.
-type FirstUseServerTrust = versions.FirstUseServerTrust
+type FirstUseTrust = versions.FirstUseTrust
 
-// PinnedServerTrust trusts one stored server certificate.
-type PinnedServerTrust = versions.PinnedServerTrust
+// PinnedTrust trusts one stored server certificate.
+type PinnedTrust = versions.PinnedTrust
 
-// ValidationDisabledServerTrust accepts any server certificate.
-type ValidationDisabledServerTrust = versions.ValidationDisabledServerTrust
+// ValidationDisabledTrust accepts any server certificate.
+type ValidationDisabledTrust = versions.ValidationDisabledTrust
 
 // SecuredChannel holds the settings of a signed or encrypted connection.
 type SecuredChannel = versions.SecuredChannel
@@ -130,8 +134,48 @@ type Write = versions.Write
 // StatusDetails identifies the server and rack that a status pertains to.
 type StatusDetails = versions.StatusDetails
 
+// Unresolved is a binding whose node ID names its namespace by index, as
+// ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI when
+// it connects to the server.
+type Unresolved = versions.Unresolved
+
+// UnresolvedVariant is implemented by every Unresolved variant.
+type UnresolvedVariant = versions.UnresolvedVariant
+
+// UnresolvedType is the "kind" value that selects a variant of Unresolved.
+type UnresolvedType = versions.UnresolvedType
+
+const (
+	// ReadUnresolvedType is a read binding.
+	ReadUnresolvedType UnresolvedType = versions.ReadUnresolvedType
+	// WriteUnresolvedType is a write binding.
+	WriteUnresolvedType UnresolvedType = versions.WriteUnresolvedType
+)
+
+// ReadUnresolved is a read binding.
+type ReadUnresolved = versions.ReadUnresolved
+
+// WriteUnresolved is a write binding.
+type WriteUnresolved = versions.WriteUnresolved
+
 // Status is the connection status of a server.
 type Status = versions.Status
 
 // Server is an OPC UA server that a rack's Driver connects to.
 type Server = versions.Server
+
+// Where is a filter that selects OPC UA servers.
+type Where struct {
+	// And matches when every child matches.
+	And []Where `json:"and,omitzero" msgpack:"and,omitempty"`
+	// Or matches when any child matches.
+	Or []Where `json:"or,omitzero" msgpack:"or,omitempty"`
+	// Not matches when the child does not match.
+	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
+	// Key selects by key.
+	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	// Name selects by name.
+	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
+	// Rack selects by rack.
+	Rack *filter.Set[rack.Key] `json:"rack,omitzero" msgpack:"rack,omitempty"`
+}

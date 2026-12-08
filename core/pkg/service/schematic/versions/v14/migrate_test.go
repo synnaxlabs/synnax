@@ -12,14 +12,17 @@ package v14_test
 import (
 	"embed"
 	"encoding/hex"
+	"slices"
 	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
+	symbolv4 "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v4"
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
 	v14 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
@@ -30,6 +33,7 @@ import (
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	text "github.com/synnaxlabs/x/text/versions/v0"
 )
 
 //go:embed testdata/*.hex
@@ -126,6 +130,38 @@ var _ = Describe("Migration", func() {
 		Expect(pipe.StrokeColor).To(Equal(fixed(5)))
 		Expect(pipe.StrokeWidth).To(BeEquivalentTo(3))
 		Expect(got.Edges[0].Source).To(Equal(v14.Handle{Node: "box", Param: "top"}))
+	})
+
+	It("Should store a v0.62 secondary edge as a pipe", func(ctx SpecContext) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, v13.Schematic]{DB: db}))
+		old := v13.Schematic{
+			Key:  uuid.New(),
+			Name: "Vent",
+			Edges: []v13.Edge{{
+				Key: "vent",
+				Config: v13.EdgeConfig{Variant: v13.SecondaryEdgeConfig{
+					SegmentedEdgeConfig: v13.SegmentedEdgeConfig{
+						StrokeColor: shade(1),
+						Segments:    []v13.Segment{},
+						StrokeWidth: 2,
+					},
+				}},
+			}},
+		}
+		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().Entry(&old).Exec(ctx, db)).
+			To(Succeed())
+		migrate(ctx, db)
+		var got v14.Schematic
+		Expect(gorp.NewRetrieve[v14.Key, v14.Schematic]().
+			Where(gorp.MatchKeys[v14.Key, v14.Schematic](old.Key)).
+			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(got.Edges).To(HaveLen(1))
+		pipe, ok := got.Edges[0].Config.Variant.(v14.PipeEdgeConfig)
+		Expect(ok).To(BeTrue())
+		Expect(pipe.StrokeWidth).To(BeEquivalentTo(1))
+		Expect(pipe.StrokeColor).To(Equal(fixed(1)))
 	})
 })
 
@@ -226,8 +262,8 @@ var _ = Describe("MigrateNodeConfig", func() {
 	)
 
 	It("Should keep the ends of gauge and tank bounds", func(ctx SpecContext) {
-		b := spatial.Bounds{Lower: -5, Upper: 5}
-		want := spatial.ClosedBounds{Lower: -5, Upper: 5}
+		b := spatial.Bounds{Lower: 5, Upper: -5}
+		want := spatial.Endpoints{Lower: 5, Upper: -5}
 		gauge := MustSucceed(v14.MigrateNodeConfig(ctx, v13.NodeConfig{
 			Variant: v13.GaugeNodeConfig{Bounds: b},
 		}))
@@ -246,6 +282,42 @@ var _ = Describe("MigrateNodeConfig", func() {
 		Expect(ok).To(BeTrue())
 		Expect(box.StrokeColor).To(BeNil())
 		Expect(box.FillColor).To(BeNil())
+	})
+})
+
+var _ = Describe("MigrateEdgeConfig", func() {
+	DescribeTable(
+		"Should make a secondary edge a pipe one stroke width thinner, down to 1",
+		func(ctx SpecContext, width, thinner uint8) {
+			out := MustSucceed(v14.MigrateEdgeConfig(ctx, v13.EdgeConfig{
+				Variant: v13.SecondaryEdgeConfig{
+					SegmentedEdgeConfig: v13.SegmentedEdgeConfig{
+						StrokeColor: shade(1),
+						StrokeWidth: width,
+						Segments:    []v13.Segment{{Direction: "x", Length: 40}},
+					},
+				},
+			}))
+			pipe, ok := out.Variant.(v14.PipeEdgeConfig)
+			Expect(ok).To(BeTrue())
+			Expect(pipe.StrokeWidth).To(Equal(thinner))
+			Expect(pipe.StrokeColor).To(Equal(fixed(1)))
+			Expect(pipe.Segments).To(Equal([]v14.Segment{{Direction: "x", Length: 40}}))
+		},
+		Entry("a width of 3", uint8(3), uint8(2)),
+		Entry("a width of 2", uint8(2), uint8(1)),
+		Entry("a width of 1", uint8(1), uint8(1)),
+	)
+
+	It("Should keep every other edge kind", func(ctx SpecContext) {
+		out := MustSucceed(v14.MigrateEdgeConfig(ctx, v13.EdgeConfig{
+			Variant: v13.ElectricEdgeConfig{
+				SegmentedEdgeConfig: v13.SegmentedEdgeConfig{StrokeWidth: 3},
+			},
+		}))
+		electric, ok := out.Variant.(v14.ElectricEdgeConfig)
+		Expect(ok).To(BeTrue())
+		Expect(electric.StrokeWidth).To(BeEquivalentTo(3))
 	})
 })
 
@@ -273,6 +345,19 @@ var _ = Describe("MigrateSegmentedEdgeConfig", func() {
 		Expect(out.StrokeColor).To(BeNil())
 		Expect(out.StrokeWidth).To(BeEquivalentTo(3))
 	})
+
+	It("Should give the edge an empty small label", func(ctx SpecContext) {
+		out := MustSucceed(
+			v14.MigrateSegmentedEdgeConfig(
+				ctx,
+				v13.SegmentedEdgeConfig{StrokeWidth: 3},
+			),
+		)
+		Expect(out.Label.Text).To(BeEmpty())
+		Expect(out.Label.Level).To(Equal(text.LevelSmall))
+		Expect(out.Label.Positions).To(BeEmpty())
+		Expect(out.Label.Validate()).To(Succeed())
+	})
 })
 
 var _ = Describe("MigrateScaleIndicatorConfig", func() {
@@ -292,33 +377,17 @@ var _ = Describe("MigrateScaleIndicatorConfig", func() {
 		},
 	)
 
-	DescribeTable("Should lift the bounds into valid closed bounds",
-		func(ctx SpecContext, old spatial.Bounds, want spatial.ClosedBounds) {
+	DescribeTable("Should keep the ends of the bounds",
+		func(ctx SpecContext, old spatial.Bounds) {
 			out := MustSucceed(v14.MigrateScaleIndicatorConfig(
 				ctx,
 				v13.ScaleIndicatorConfig{Bounds: old},
 			))
-			Expect(out.Bounds).To(Equal(want))
+			Expect(out.Bounds).To(Equal(spatial.Endpoints(old)))
 		},
-		Entry(
-			"keeping bounds in order",
-			spatial.Bounds{
-				Lower: 1,
-				Upper: 9,
-			},
-			spatial.ClosedBounds{Lower: 1, Upper: 9},
-		),
-		Entry(
-			"swapping reversed bounds",
-			spatial.Bounds{
-				Lower: 9,
-				Upper: 1,
-			},
-			spatial.ClosedBounds{Lower: 1, Upper: 9},
-		),
-		Entry("giving equal bounds the default",
-			spatial.Bounds{Lower: 4, Upper: 4},
-			spatial.ClosedBounds{Lower: 0, Upper: 100}),
+		Entry("in order", spatial.Bounds{Lower: 1, Upper: 9}),
+		Entry("reversed", spatial.Bounds{Lower: 9, Upper: 1}),
+		Entry("equal", spatial.Bounds{Lower: 4, Upper: 4}),
 	)
 })
 
@@ -329,20 +398,6 @@ var _ = Describe("MigrateStalenessConfig", func() {
 			StalenessColor:   shade(1),
 		}))
 		Expect(out).To(Equal(v14.StalenessConfig{StalenessTimeout: 3 * telem.Second}))
-	})
-})
-
-var _ = Describe("MigrateToggleConfig", func() {
-	It("Should keep the staleness timeout and drop the color", func(ctx SpecContext) {
-		out := MustSucceed(v14.MigrateToggleConfig(ctx, v13.ToggleConfig{
-			StalenessTimeout: 3 * telem.Second,
-			StalenessColor:   shade(1),
-			StateChannel:     7,
-		}))
-		Expect(out.StalenessConfig).To(Equal(
-			v14.StalenessConfig{StalenessTimeout: 3 * telem.Second},
-		))
-		Expect(out.StateChannel).To(BeEquivalentTo(7))
 	})
 })
 
@@ -361,7 +416,24 @@ var _ = Describe("MigrateNode", func() {
 			box, ok := out.Config.Variant.(v14.BoxNodeConfig)
 			Expect(ok).To(BeTrue())
 			Expect(box.StrokeColor).To(Equal(fixed(1)))
+			Expect(out.Locked).To(BeFalse())
 		},
+	)
+	DescribeTable("Should move the lock of a group box onto its node",
+		func(ctx SpecContext, locked bool) {
+			out := MustSucceed(v14.MigrateNode(ctx, v13.Node{
+				Key:    "g",
+				ZIndex: -1,
+				Config: v13.NodeConfig{
+					Variant: v13.GroupBoxNodeConfig{Locked: locked},
+				},
+			}))
+			Expect(out.Locked).To(Equal(locked))
+			Expect(out.ZIndex).To(BeEquivalentTo(-1))
+			Expect(out.Config.Variant).To(Equal(v14.GroupBoxNodeConfig{}))
+		},
+		Entry("locked", true),
+		Entry("unlocked", false),
 	)
 })
 
@@ -414,6 +486,98 @@ var _ = Describe("MigrateSchematic", func() {
 		},
 	)
 	It(
+		"Should turn a switch that faced right or bottom upright and keep its edges",
+		func(ctx SpecContext) {
+			switchNode := func(key string, o spatial.OuterLocation) v13.Node {
+				var cfg v13.SwitchNodeConfig
+				cfg.Orientation = o
+				return v13.Node{Key: key, Config: v13.NodeConfig{Variant: cfg}}
+			}
+			var valve v13.ValveNodeConfig
+			valve.Orientation = spatial.OuterLocationRight
+			end := func(node, param string) v13.Handle {
+				return v13.Handle{Node: node, Param: param}
+			}
+			out := MustSucceed(v14.MigrateSchematic(ctx, v13.Schematic{
+				Nodes: []v13.Node{
+					switchNode("right", spatial.OuterLocationRight),
+					switchNode("bottom", spatial.OuterLocationBottom),
+					switchNode("left", spatial.OuterLocationLeft),
+					{Key: "valve", Config: v13.NodeConfig{Variant: valve}},
+				},
+				Edges: []v13.Edge{
+					{Key: "a", Source: end("right", "1"), Target: end("valve", "1")},
+					{Key: "b", Source: end("valve", "2"), Target: end("bottom", "2")},
+					{Key: "c", Source: end("left", "1"), Target: end("bottom", "1")},
+				},
+			}))
+			orientations := lo.Map(
+				out.Nodes,
+				func(n v14.Node, _ int) spatial.OuterLocation {
+					cfg, ok := n.Config.Variant.(v14.SymbolNodeConfig)
+					Expect(ok).To(BeTrue())
+					return cfg.Orientation
+				},
+			)
+			Expect(orientations).To(Equal([]spatial.OuterLocation{
+				spatial.OuterLocationLeft,
+				spatial.OuterLocationTop,
+				spatial.OuterLocationLeft,
+				spatial.OuterLocationRight,
+			}))
+			ends := lo.Map(out.Edges, func(e v14.Edge, _ int) [2]v14.Handle {
+				return [2]v14.Handle{e.Source, e.Target}
+			})
+			Expect(ends).To(Equal([][2]v14.Handle{
+				{end("right", "2"), end("valve", "1")},
+				{end("valve", "2"), end("bottom", "1")},
+				{end("left", "1"), end("bottom", "2")},
+			}))
+		},
+	)
+	It(
+		"Should give a repeated key a new key and keep each end on the first node "+
+			"with the key",
+		func(ctx SpecContext) {
+			valve := v13.NodeConfig{Variant: v13.ValveNodeConfig{}}
+			var turned v13.SwitchNodeConfig
+			turned.Orientation = spatial.OuterLocationRight
+			end := func(node, param string) v13.Handle {
+				return v13.Handle{Node: node, Param: param}
+			}
+			out := MustSucceed(v14.MigrateSchematic(ctx, v13.Schematic{
+				Nodes: []v13.Node{
+					{Key: "a", Config: valve},
+					{Key: "b", Config: valve},
+					{Key: "b", Config: v13.NodeConfig{Variant: turned}},
+				},
+				Edges: []v13.Edge{
+					{Key: "a", Source: end("a", "1"), Target: end("b", "1")},
+					{Key: "e", Source: end("b", "2"), Target: end("a", "2")},
+					{Key: "e", Source: end("a", "1"), Target: end("b", "2")},
+				},
+			}))
+			keys := slices.Concat(
+				lo.Map(out.Nodes, func(n v14.Node, _ int) string { return n.Key }),
+				lo.Map(out.Edges, func(e v14.Edge, _ int) string { return e.Key }),
+			)
+			Expect(lo.Uniq(keys)).To(Equal(keys))
+			Expect(keys[:2]).To(Equal([]string{"a", "b"}))
+			Expect(keys[4]).To(Equal("e"))
+			for _, k := range []string{keys[2], keys[3], keys[5]} {
+				Expect(MustSucceed(uuid.Parse(k)).String()).To(Equal(k))
+			}
+			ends := lo.Map(out.Edges, func(e v14.Edge, _ int) [2]v14.Handle {
+				return [2]v14.Handle{e.Source, e.Target}
+			})
+			Expect(ends).To(Equal([][2]v14.Handle{
+				{end("a", "1"), end("b", "1")},
+				{end("b", "2"), end("a", "2")},
+				{end("a", "1"), end("b", "2")},
+			}))
+		},
+	)
+	It(
 		"Should lift a schematic that 0.62.0 stored with no enumeration",
 		func(ctx SpecContext) {
 			var stored v13.Schematic
@@ -428,28 +592,23 @@ var _ = Describe("MigrateSchematic", func() {
 			Expect(ok).To(BeTrue())
 			Expect(sel.Enumeration).To(BeNil())
 			Expect(sel.CommandChannel).To(BeEquivalentTo(1048577))
-			Expect(sel.Options).To(HaveLen(2))
-			Expect(sel.Options[1].Name).To(Equal("Open"))
-			Expect(sel.Options[1].Color).ToNot(BeNil())
 			ind, ok := out.Nodes[1].Config.Variant.(v14.StateIndicatorNodeConfig)
 			Expect(ok).To(BeTrue())
 			Expect(ind.Enumeration).To(BeNil())
 			Expect(ind.Channel).To(BeEquivalentTo(1048578))
-			Expect(ind.Options).To(HaveLen(2))
 		},
 	)
 
 	It(
-		"Should keep the state overrides of custom nodes that 0.62.0 stored",
+		"Should read the state overrides of the custom nodes that 0.62.0 stored",
 		func(ctx SpecContext) {
 			var stored v13.Schematic
 			Expect(
 				orc.Codec.Decode(loadWire("v13_released_custom.hex"), &stored),
 			).To(Succeed())
-			out := MustSucceed(v14.MigrateSchematic(ctx, stored))
-			Expect(out.Nodes).To(HaveLen(2))
-			region := func(stroke, fill *xcolor.Color) symbol.Region {
-				return symbol.Region{
+			Expect(stored.Nodes).To(HaveLen(2))
+			region := func(stroke, fill *xcolor.Color) symbolv4.Region {
+				return symbolv4.Region{
 					Key:         "body",
 					Name:        "Body",
 					Selectors:   []string{"#body"},
@@ -457,14 +616,14 @@ var _ = Describe("MigrateSchematic", func() {
 					FillColor:   fill,
 				}
 			}
-			act, ok := out.Nodes[0].Config.Variant.(v14.CustomActuatorNodeConfig)
+			oldAct, ok := stored.Nodes[0].Config.Variant.(v13.CustomActuatorNodeConfig)
 			Expect(ok).To(BeTrue())
-			Expect(act.SpecKey).To(Equal("3e46d160-a00b-4224-8119-ffabc45cdc24"))
-			Expect(act.StateOverrides).To(Equal([]symbol.StateOverride{
+			Expect(oldAct.SpecKey).To(Equal("3e46d160-a00b-4224-8119-ffabc45cdc24"))
+			Expect(oldAct.StateOverrides).To(Equal([]symbolv4.State{
 				{
 					Key:  "base",
 					Name: "Base",
-					Regions: []symbol.Region{region(
+					Regions: []symbolv4.Region{region(
 						&xcolor.Color{R: 220, G: 19, B: 108, A: 255},
 						&xcolor.Color{R: 255, G: 107, B: 107, A: 128},
 					)},
@@ -472,22 +631,32 @@ var _ = Describe("MigrateSchematic", func() {
 				{
 					Key:  "active",
 					Name: "Active",
-					Regions: []symbol.Region{
+					Regions: []symbolv4.Region{
 						region(nil, &xcolor.Color{R: 62, G: 142, B: 247, A: 255}),
 					},
 				},
 			}))
-			static, ok := out.Nodes[1].Config.Variant.(v14.CustomStaticNodeConfig)
+			old, ok := stored.Nodes[1].Config.Variant.(v13.CustomStaticNodeConfig)
 			Expect(ok).To(BeTrue())
-			Expect(static.StateOverrides).To(Equal([]symbol.StateOverride{
+			Expect(old.StateOverrides).To(Equal([]symbolv4.State{
 				{
 					Key:  "base",
 					Name: "Base",
-					Regions: []symbol.Region{
+					Regions: []symbolv4.Region{
 						region(&xcolor.Color{R: 1, G: 2, B: 3, A: 4}, nil),
 					},
 				},
 			}))
+			out := MustSucceed(v14.MigrateSchematic(ctx, stored))
+			Expect(out.Nodes).To(HaveLen(2))
+			act, ok := out.Nodes[0].Config.Variant.(v14.SymbolNodeConfig)
+			Expect(ok).To(BeTrue())
+			Expect(act.Spec.Variant).
+				To(Equal(symbol.CustomRef{Key: uuid.MustParse(oldAct.SpecKey)}))
+			static, ok := out.Nodes[1].Config.Variant.(v14.SymbolNodeConfig)
+			Expect(ok).To(BeTrue())
+			Expect(static.Spec.Variant).
+				To(Equal(symbol.CustomRef{Key: uuid.MustParse(old.SpecKey)}))
 		},
 	)
 })

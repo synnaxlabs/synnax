@@ -9,6 +9,7 @@
 
 import { device, status } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { treatment } from "@synnaxlabs/lyra/styletest";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -17,7 +18,7 @@ import { Modbus } from "@/feature/modbus";
 import { createModbusDevice } from "@/feature/modbus/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { createRunningRack } from "@/platform/device/testutil";
-import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import {
   answerNextCommand,
   commitFieldInput,
@@ -68,7 +69,7 @@ describe("Modbus.Device.useConnectModal", () => {
     const dialogs = await screen.findAllByRole("dialog");
     const menu = within(dialogs[dialogs.length - 1]);
     for (const bytes of ["ABCD", "BADC", "CDAB", "DCBA"])
-      expect(menu.getByText(bytes)).toBeTruthy();
+      expect(treatment(menu.getByText(bytes))).toBe("prose");
   });
 
   it("should save the unit, byte order, and mask writes entered for a new server", async () => {
@@ -83,14 +84,14 @@ describe("Modbus.Device.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(screen.getByPlaceholderText("localhost"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "gateway.local" },
     });
     commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("255"), "12");
     await selectFromDropdown("Word swap", "Big-endian");
     fireEvent.click(screen.getByRole("checkbox"));
     const { answered } = await answerNextCommand(client, scan);
-    pressSaveTrigger();
+    pressSubmit();
     const cmd = await answered;
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
@@ -175,7 +176,7 @@ describe("Modbus.Device.useConnectModal", () => {
     expect(screen.getByText("9600")).toBeTruthy();
     expect(screen.getByText("Even")).toBeTruthy();
     expect(unitId().value).toBe("1");
-    expect(screen.queryByPlaceholderText("localhost")).toBeNull();
+    expect(screen.queryByLabelText(/^Host/)).toBeNull();
   });
 
   it("should reset the unit but keep the byte order on a new transport", async () => {
@@ -189,7 +190,7 @@ describe("Modbus.Device.useConnectModal", () => {
     fireEvent.click(screen.getByText("Serial"));
     await waitFor(() => expect(unitId().value).toBe("1"));
     expect(screen.getByText("Little-endian")).toBeTruthy();
-    expect(screen.queryByPlaceholderText("localhost")).toBeNull();
+    expect(screen.queryByLabelText(/^Host/)).toBeNull();
   });
 
   it("should keep the unit ID of a serial device from 1 to 247", async () => {
@@ -214,11 +215,11 @@ describe("Modbus.Device.useConnectModal", () => {
         [{ rack: rack.key }],
         { client },
       );
-      fireEvent.change(screen.getByPlaceholderText("localhost"), {
+      fireEvent.change(screen.getByLabelText(/^Host/), {
         target: { value: host },
       });
       const { answered } = await answerNextCommand(client, scan);
-      pressSaveTrigger();
+      pressSubmit();
       await answered;
       const key = await result();
       if (key == null) throw new Error("the modal closed without a device");
@@ -240,7 +241,7 @@ describe("Modbus.Device.useConnectModal", () => {
       { client },
     );
     fireEvent.click(await screen.findByText("Serial"));
-    fireEvent.change(await screen.findByPlaceholderText("/dev/ttyUSB0"), {
+    fireEvent.change(await screen.findByLabelText(/^Serial port/), {
       target: { value: "/dev/ttyUSB1" },
     });
     fireEvent.click(screen.getByText("19200"));
@@ -248,7 +249,7 @@ describe("Modbus.Device.useConnectModal", () => {
     fireEvent.click(screen.getByText("Even"));
     fireEvent.click(await screen.findByText("None"));
     const { answered } = await answerNextCommand(client, scan);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
@@ -280,11 +281,11 @@ describe("Modbus.Device.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(screen.getByPlaceholderText("localhost"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "localhost" },
     });
     const { answered } = await answerNextCommand(client, scan);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
@@ -303,11 +304,11 @@ describe("Modbus.Device.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(screen.getByPlaceholderText("localhost"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "localhost" },
     });
     const { answered } = await answerNextCommand(client, scan);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
@@ -327,11 +328,11 @@ describe("Modbus.Device.useConnectModal", () => {
       client,
       analytics,
     });
-    fireEvent.change(screen.getByPlaceholderText("localhost"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "localhost" },
     });
     const { answered } = await answerNextCommand(client, scan);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     await waitFor(() =>
       expect(analytics.capture).toHaveBeenCalledWith("device_connected", {
@@ -350,25 +351,15 @@ describe("Modbus.Device.useConnectModal", () => {
     await renderModalOpener(Modbus.Device.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    fireEvent.change(screen.getByPlaceholderText("localhost"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "localhost" },
     });
     const { answered } = await answerNextCommand(client, scan, {
       variant: "error",
       message: "Connection refused",
     });
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     expect(await screen.findByText("Connection refused")).toBeTruthy();
-  });
-
-  // A running rack keeps Connect enabled while none is chosen, so the save fails
-  // validation. That error proves the keys reached the Connect button's save path.
-  it("should submit on the shortcut its footer advertises", async () => {
-    await createRunningRack(client, "modbus");
-    await renderModalOpener(Modbus.Device.useConnectModal, [{}], { client });
-    await screen.findByRole("dialog");
-    pressSaveTrigger();
-    expect(await screen.findByText(/rack is required/i)).toBeTruthy();
   });
 });

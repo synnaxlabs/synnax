@@ -65,7 +65,6 @@ describe("Custom.useRender", () => {
     commands: [],
     looks: [],
     interactions: [],
-    variant: "test",
     scale: 1,
     strokeScaled: false,
     previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
@@ -181,7 +180,7 @@ describe("Custom.useRender", () => {
       const spec = createMockSpec({
         svg: `<svg xmlns="http://www.w3.org/2000/svg"><use class="main" href="${href}" /></svg>`,
       });
-      renderAttached({ paints: OFF, spec, builtIn: true }, container);
+      renderAttached({ paints: OFF, spec, builtin: true }, container);
       expect(container.querySelector(".main")?.getAttribute("href")).toBe(href);
     });
 

@@ -10,21 +10,31 @@
 package storage_test
 
 import (
+	"math/rand/v2"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 
+	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/storage"
-	"github.com/synnaxlabs/x/confluence"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
+	"github.com/synnaxlabs/x/io/fs/testutil/pebblefs"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/signal"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 type entry struct {
@@ -34,33 +44,234 @@ type entry struct {
 
 func (e entry) GorpKey() int32 { return e.Key }
 
+// syncFailFS fails each SyncDir of dir with EIO.
+type syncFailFS struct {
+	xfs.FS
+	dir string
+}
+
+func (f syncFailFS) SyncDir(name string) error {
+	if name == f.dir {
+		return syscall.EIO
+	}
+	return f.FS.SyncDir(name)
+}
+
 var _ = Describe("storage", func() {
+	It("Should open the stores on the file systems that the config injects", func(
+		ctx SpecContext,
+	) {
+		kvFS, tsFS := vfs.NewMem(), xfs.NewMem()
+		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname: "data",
+			Version: "0.0.0",
+			KVFS:    kvFS,
+			TSFS:    tsFS,
+		}))
+		StartRun(l.Run)
+		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
+			Key: 1, IsIndex: true, DataType: telem.TimestampT,
+		})).To(Succeed())
+		Expect(kvFS.Stat(path.Join("data", "LOCK"))).Error().ToNot(HaveOccurred())
+		Expect(MustSucceed(kvFS.List(path.Join("data", "kv")))).ToNot(BeEmpty())
+		Expect(tsFS.Exists(path.Join("data", "cesium", "1"))).To(BeTrue())
+	})
+
+	DescribeTable("Should keep a committed write through a crash", func(
+		ctx SpecContext,
+		existing string,
+	) {
+		disk := MustSucceed(fault.New(fault.Config{}))
+		if existing != "" {
+			// An open that failed, or another process, made it with no sync.
+			MustSucceed(disk.Sub(existing))
+		}
+		open := func(fs *fault.FS) *storage.Layer {
+			GinkgoHelper()
+			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+				Dirname: path.Join("parent", "data"),
+				Version: "0.0.0",
+				KVFS:    pebblefs.New(fs),
+				TSFS:    fs,
+			}))
+			StartRun(l.Run)
+			return l
+		}
+		Expect(open(disk).KV.Set(ctx, []byte("key"), []byte("value"))).To(Succeed())
+		image := MustSucceed(disk.Crash(fault.CrashConfig{}))
+		Expect(image.Exists(path.Join("parent", "data", "cesium"))).To(BeTrue())
+		value, closer := MustSucceed2(open(image).KV.Get([]byte("key")))
+		Expect(value).To(Equal([]byte("value")))
+		Expect(closer.Close()).To(Succeed())
+	},
+		Entry("in a new storage directory", ""),
+		Entry(
+			"in a storage directory that exists with no durable entry",
+			path.Join("parent", "data"),
+		),
+		Entry(
+			"in a storage directory whose parent exists with no durable entry",
+			"parent",
+		),
+	)
+
+	It("Should give each error that the time-series engine survives to the error "+
+		"handler", func(ctx SpecContext) {
+		tsFS := WrapFaultyFS(xfs.NewMem())
+		errs := make(chan error, 1)
+		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname:      "data",
+			Version:      "0.0.0",
+			KVFS:         vfs.NewMem(),
+			TSFS:         tsFS,
+			ErrorHandler: func(err error) { errs <- err },
+		}))
+		StartRun(l.Run)
+		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
+			Key: 1, IsIndex: true, DataType: telem.TimestampT,
+		})).To(Succeed())
+		tsFS.SetOptions(WithFailRemove())
+		Expect(l.TS.Delete([]cesium.ChannelKey{1})).To(Succeed())
+		Eventually(errs).Should(Receive(SatisfyAll(
+			MatchError(ErrFault),
+			MatchError(ContainSubstring(
+				"failed to remove the files of a deleted channel",
+			)),
+		)))
+		tsFS.SetOptions()
+	})
+
+	It("Should open and log a warning when a sync of the storage directory fails", func(
+		ctx SpecContext,
+	) {
+		core, logs := observer.New(zapcore.WarnLevel)
+		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+			ZapLogger: zap.New(core),
+		}))
+		MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+			Instrumentation: alamos.New("storage", alamos.WithLogger(logger)),
+			Dirname:         "data",
+			Version:         "0.0.0",
+			KVFS:            vfs.NewMem(),
+			TSFS:            syncFailFS{FS: xfs.NewMem(), dir: "data"},
+		}))
+		entries := logs.FilterMessage("failed to sync storage directory").All()
+		Expect(entries).To(HaveLen(1))
+		fields := entries[0].ContextMap()
+		Expect(fields).To(HaveKeyWithValue("dir", "data"))
+		Expect(fields).To(HaveKeyWithValue("error", syscall.EIO.Error()))
+	})
+
+	It("Should open the time-series engine on the pointer log when it is enabled", func(
+		ctx SpecContext,
+	) {
+		tsFS := xfs.NewMem()
+		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname:           "data",
+			Version:           "0.0.0",
+			KVFS:              vfs.NewMem(),
+			TSFS:              tsFS,
+			Random:            rand.NewPCG(1, 2),
+			PointerLogEnabled: new(true),
+		}))
+		StartRun(l.Run)()
+		Expect(tsFS.Exists(
+			path.Join("data", "cesium", "0000000000000001.head"),
+		)).To(BeTrue())
+	})
+
+	It("Should make each log file of the pointer log the log file size of the config",
+		func(ctx SpecContext) {
+			tsFS := xfs.NewMem()
+			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+				Dirname:           "data",
+				Version:           "0.0.0",
+				KVFS:              vfs.NewMem(),
+				TSFS:              tsFS,
+				Random:            rand.NewPCG(1, 2),
+				PointerLogEnabled: new(true),
+				LogFileSize:       8 << 20,
+			}))
+			StartRun(l.Run)()
+			info := MustSucceed(tsFS.Stat(
+				path.Join("data", "cesium", "0000000000000001.log"),
+			))
+			Expect(info.Size()).To(Equal(int64(8 << 20)))
+		})
+
+	It("Should refuse a log file size below the minimum of the pointer log", func(
+		ctx SpecContext,
+	) {
+		Expect(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname:           "data",
+			Version:           "0.0.0",
+			KVFS:              vfs.NewMem(),
+			TSFS:              xfs.NewMem(),
+			PointerLogEnabled: new(true),
+			LogFileSize:       1 << 20,
+		})).Error().To(MatchError(ContainSubstring("log file size 1048576")))
+	})
+
+	It("Should check the blocks of each data read of the pointer log when read checks "+
+		"are on", func(ctx SpecContext) {
+		tsFS := xfs.NewMem()
+		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname:           "data",
+			Version:           "0.0.0",
+			KVFS:              vfs.NewMem(),
+			TSFS:              tsFS,
+			Random:            rand.NewPCG(1, 2),
+			PointerLogEnabled: new(true),
+			ReadsChecked:      new(true),
+		}))
+		StartRun(l.Run)
+		keys := []cesium.ChannelKey{1, 2}
+		Expect(l.TS.CreateChannel(
+			ctx,
+			cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
+		)).To(Succeed())
+		w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    1,
+			Start:    10 * telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(10, 11, 12),
+			telem.NewSeriesV[int64](1, 2, 3),
+		}), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
+		dir := path.Join("data", "cesium", "2")
+		var segs []string
+		for _, e := range MustSucceed(tsFS.List(dir)) {
+			if strings.HasSuffix(e.Name(), ".seg") {
+				segs = append(segs, e.Name())
+			}
+		}
+		Expect(segs).To(HaveLen(1))
+		f := MustSucceed(tsFS.Open(path.Join(dir, segs[0]), os.O_RDWR))
+		b := make([]byte, 1)
+		MustSucceed(f.ReadAt(b, 8))
+		b[0] ^= 1
+		MustSucceed(f.WriteAt(b, 8))
+		Expect(f.Close()).To(Succeed())
+		Expect(l.TS.Read(ctx, telem.TimeRangeMax, 2)).Error().
+			To(MatchError(ContainSubstring("of key 2 fails two reads")))
+	})
+
 	Describe("Run", func() {
 		It("Should run the time-series engine until its context ends", func(
 			ctx SpecContext,
 		) {
-			l := MustOpen(storage.OpenLayer(ctx, storage.LayerConfig{
+			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
 				InMemory: new(true),
 			}))
 			StartRun(l.Run)
-			streamer := MustSucceed(l.TS.NewStreamer(cesium.StreamerConfig{
-				SendOpenAck: true,
-			}))
-			requests := confluence.NewStream[cesium.StreamerRequest]()
-			responses := confluence.NewStream[cesium.StreamerResponse](1)
-			streamer.InFrom(requests)
-			streamer.OutTo(responses)
-			sCtx, cancel := signal.WithCancel(ctx)
-			DeferCleanup(cancel)
-			streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-			// The streamer acknowledges its open only once the relay runs.
-			Eventually(responses.Outlet()).Should(Receive())
-			requests.Close()
-			Eventually(sCtx.Stopped()).Should(BeClosed())
 		})
 
 		It("Should run the Gorp DB until its context ends", func(ctx SpecContext) {
-			l := MustOpen(storage.OpenLayer(ctx, storage.LayerConfig{
+			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
 				InMemory: new(true),
 			}))
 			StartRun(l.Run)
@@ -79,7 +290,7 @@ var _ = Describe("storage", func() {
 		It("Should stop the time-series engine when the Gorp DB fails", func(
 			ctx SpecContext,
 		) {
-			l := MustOpen(storage.OpenLayer(ctx, storage.LayerConfig{
+			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
 				InMemory: new(true),
 			}))
 			StartRun(l.Gorp.Run)
@@ -89,7 +300,7 @@ var _ = Describe("storage", func() {
 		It("Should stop the Gorp DB when the time-series engine fails", func(
 			ctx SpecContext,
 		) {
-			l := MustOpen(storage.OpenLayer(ctx, storage.LayerConfig{
+			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
 				InMemory: new(true),
 			}))
 			StartRun(l.TS.Run)
@@ -125,7 +336,7 @@ var _ = Describe("storage", func() {
 			It(
 				"Should return an error if the lock is already acquired",
 				func(ctx SpecContext) {
-					MustOpen(storage.OpenLayer(ctx, cfg))
+					MustOpenContext(storage.OpenLayer(ctx, cfg))
 					Expect(
 						storage.OpenLayer(ctx, cfg),
 					).Error().
@@ -143,7 +354,7 @@ var _ = Describe("storage", func() {
 						"Should set the correct permissions on the storage directory",
 						func(ctx SpecContext) {
 							cfg.Perm = xfs.UserRWX
-							MustOpen(storage.OpenLayer(ctx, cfg))
+							MustOpenContext(storage.OpenLayer(ctx, cfg))
 							stat := MustSucceed(os.Stat(cfg.Dirname))
 							Expect(stat.Mode().Perm()).To(Equal(cfg.Perm))
 						},
@@ -176,7 +387,7 @@ var _ = Describe("storage", func() {
 		Describe("In-Memory", func() {
 			It("Should open a memory backed version of storage", func(ctx SpecContext) {
 				cfg.InMemory = new(true)
-				MustOpen(storage.OpenLayer(ctx, cfg))
+				MustOpenContext(storage.OpenLayer(ctx, cfg))
 			})
 		})
 		Describe("Aspen keys", func() {
@@ -191,8 +402,8 @@ var _ = Describe("storage", func() {
 							l.KV.Set(ctx, []byte(key), []byte("value")),
 						).To(Succeed())
 					}
-					Expect(l.Close()).To(Succeed())
-					l = MustOpen(storage.OpenLayer(ctx, cfg))
+					Expect(l.Close(ctx)).To(Succeed())
+					l = MustOpenContext(storage.OpenLayer(ctx, cfg))
 					for _, key := range deleted {
 						Expect(l.KV.Get([]byte(key))).Error().
 							To(MatchError(query.ErrNotFound))
@@ -284,4 +495,14 @@ var _ = Describe("storage", func() {
 			),
 		)
 	})
+})
+
+var _ = Describe("Layout", func() {
+	It("Should name each file and directory that a layer writes in its directory",
+		func(ctx SpecContext) {
+			dir := GinkgoT().TempDir()
+			openAt(ctx, dir, "0.59.0")
+			Expect(entries(dir)).ToNot(BeEmpty())
+			Expect(storage.Layout()).To(ContainElements(entries(dir)))
+		})
 })

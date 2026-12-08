@@ -37,7 +37,7 @@ export type State = PersistedState | DynamicState;
  * stored state, so a release can revise them and no session can lose one. The list
  * always leads with the window new plots and channels open with.
  */
-export const BUILT_IN: DynamicState[] = [
+export const BUILTIN: DynamicState[] = [
   {
     variant: "dynamic",
     key: "recent",

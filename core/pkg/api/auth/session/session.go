@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package session lets clients of the Core API log in, renew a session, and retrieve
+// and end sessions.
 package session
 
 import (
@@ -19,15 +21,12 @@ import (
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
-	"github.com/synnaxlabs/synnax/pkg/service/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -49,10 +48,6 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	User *user.Service
-	// Identity names the Core in login responses.
-	//
-	// [REQUIRED]
-	Identity cluster.Identity
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -63,11 +58,6 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Auth = override.Nil(c.Auth, other.Auth)
 	c.Password = override.Nil(c.Password, other.Password)
 	c.User = override.Nil(c.User, other.User)
-	c.Identity = override.If(
-		c.Identity,
-		other.Identity,
-		other.Identity != cluster.Identity{},
-	)
 	return c
 }
 
@@ -78,8 +68,6 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("auth", c.Auth)
 	v.NotNil("password", c.Password)
 	v.NotNil("user", c.User)
-	v.Ternary("identity.key", c.Identity.Key == uuid.Nil(), "must be set")
-	v.NonZero("identity.host_key", c.Identity.HostKey)
 	return v.Error()
 }
 
@@ -89,7 +77,6 @@ type Service struct {
 	auth     *auth.Service
 	password *password.Service
 	user     *user.Service
-	identity cluster.Identity
 }
 
 // NewService opens a new session API service.
@@ -103,7 +90,6 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		auth:     cfg.Auth,
 		password: cfg.Password,
 		user:     cfg.User,
-		identity: cfg.Identity,
 	}, nil
 }
 
@@ -113,75 +99,30 @@ type User struct {
 	user.User
 	// Username is the login name of the user's password, or empty when the user has
 	// no password.
-	Username string `json:"username" msgpack:"username"`
+	Username string `json:"username"`
 	// FirstName is the user's name.
-	FirstName string `json:"first_name" msgpack:"first_name"`
+	FirstName string `json:"first_name"`
 	// LastName is always empty.
-	LastName string `json:"last_name" msgpack:"last_name"`
-}
-
-// LoginResponse is the session a password opened.
-type LoginResponse struct {
-	// User is the user the token is associated with.
-	User User `json:"user" msgpack:"user"`
-	// Token is the session token to send with every later request.
-	Token string `json:"token" msgpack:"token"`
-	// ClusterInfo is the information about the cluster.
-	ClusterInfo apiauth.ClusterInfo `json:"cluster_info" msgpack:"cluster_info"`
-}
-
-// LoginRequest logs a user in with a username and password.
-type LoginRequest struct{ auth.Credentials }
-
-// Login opens a session for the user with the provided credentials. If successful,
-// returns a response containing the session token along with the user's details. It
-// is kept for clients built before Create existed.
-func (s *Service) Login(
-	ctx context.Context,
-	req LoginRequest,
-) (LoginResponse, error) {
-	start := telem.Now()
-	res, err := s.Create(ctx, CreateRequest{Proof: auth.Proof{
-		Variant: auth.PasswordProof{Credentials: req.Credentials},
-	}})
-	if err != nil {
-		return LoginResponse{}, err
-	}
-	return LoginResponse{
-		User:        *res.User,
-		Token:       res.Token,
-		ClusterInfo: s.clusterInfo(start),
-	}, nil
-}
-
-// clusterInfo stamps the node time at the midpoint since start.
-func (s *Service) clusterInfo(start telem.TimeStamp) apiauth.ClusterInfo {
-	end := telem.Now()
-	return apiauth.ClusterInfo{
-		ClusterKey:  s.identity.Key.String(),
-		NodeKey:     s.identity.HostKey,
-		NodeVersion: version.Get(),
-		NodeTime:    start + (end-start)/2,
-	}
+	LastName string `json:"last_name"`
 }
 
 // CreateRequest logs a subject in with a proof.
 type CreateRequest struct {
 	// Proof is what the subject presents. Its method selects the authenticator.
-	Proof auth.Proof `json:"proof" msgpack:"proof"`
+	Proof auth.Proof `json:"proof"`
 	// Cookie asks for the token in a cookie that page scripts cannot read, in place of
 	// the response body. A browser client sets it. Only the HTTP transport honors it.
-	Cookie bool `json:"cookie" msgpack:"cookie"`
+	Cookie bool `json:"cookie"`
 }
 
 // CreateResponse is the session a proof opened.
 type CreateResponse struct {
 	// Token is the session token to send with every later request.
-	Token string `json:"token" msgpack:"token"`
+	Token string `json:"token"`
 	// Session is the session the proof opened.
-	Session auth.Session `json:"session" msgpack:"session"`
+	Session auth.Session `json:"session"`
 	// User is the user record of the subject, when the subject is a user.
-	User *User `json:"user,omitempty" msgpack:"user,omitempty"`
+	User *User `json:"user,omitempty"`
 }
 
 // Create logs the subject in with the proof in req and returns the session, its token,
@@ -191,7 +132,7 @@ func (s *Service) Create(
 	ctx context.Context,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	session, tk, err := s.auth.Login(ctx, req.Proof)
+	session, tk, err := s.auth.LogIn(ctx, req.Proof)
 	if err != nil {
 		return CreateResponse{}, err
 	}
@@ -209,9 +150,9 @@ func (s *Service) Create(
 // it is.
 type RenewResponse struct {
 	// Session is the caller's session.
-	Session auth.Session `json:"session" msgpack:"session"`
+	Session auth.Session `json:"session"`
 	// User is the user record of the subject, when the subject is a user.
-	User *User `json:"user,omitempty" msgpack:"user,omitempty"`
+	User *User `json:"user,omitempty"`
 }
 
 // Renew reports activity on the caller's session and returns it. The middleware
@@ -262,13 +203,13 @@ func (s *Service) userOf(ctx context.Context, subject resource.ID) (*User, error
 // RetrieveRequest selects sessions to list.
 type RetrieveRequest struct {
 	// Subjects limits the result to these subjects' sessions. Empty means the caller.
-	Subjects []resource.ID `json:"subjects" msgpack:"subjects"`
+	Subjects []resource.ID `json:"subjects"`
 }
 
 // RetrieveResponse lists sessions.
 type RetrieveResponse struct {
 	// Sessions are the sessions that matched.
-	Sessions []auth.Session `json:"sessions" msgpack:"sessions"`
+	Sessions []auth.Session `json:"sessions"`
 }
 
 // Holders implements bind.Held.
@@ -298,7 +239,7 @@ func (s *Service) Retrieve(
 // DeleteRequest names sessions to end.
 type DeleteRequest struct {
 	// Keys are the sessions to end.
-	Keys []auth.SessionKey `json:"keys" msgpack:"keys"`
+	Keys []auth.SessionKey `json:"keys"`
 }
 
 // Delete ends the given sessions. Unknown keys are ignored. Ending the caller's own

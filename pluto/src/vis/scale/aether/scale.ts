@@ -12,10 +12,10 @@ import {
   border,
   bounds,
   box,
-  closedBounds,
   color,
   type dimensions,
   direction,
+  endpoints,
   location,
   notation,
   scale,
@@ -37,7 +37,7 @@ import { staleness } from "@/vis/staleness/aether";
 export const scaleStateZ = staleness.stateZ.extend({
   box: box.box,
   telem: telem.numberSourceSpecZ.default(telem.noopNumericSourceSpec),
-  bounds: closedBounds.closedBoundsZ().default({ lower: 0, upper: 100 }),
+  bounds: endpoints.endpointsZ.default({ lower: 0, upper: 100 }),
   // Colors the fill. Absent uses the theme.
   color: color.colorZ.optional(),
   // Colors the bar outline, the spine, and the tick marks. Absent uses the theme.
@@ -162,7 +162,12 @@ export class Scale
     i.tickLevel = this.state.level;
 
     const { lower, upper } = this.state.bounds;
-    const decimalToDataScale = scale.Scale.scale<number>(0, 1).scale(lower, upper);
+    const decimal = scale.Transform.scale<number>(0, 1);
+    // Transform.scale orders its bounds, so an inverted scale flips the decimal first.
+    const decimalToDataScale = (lower > upper ? decimal.invert() : decimal).scale(
+      lower,
+      upper,
+    );
     i.tickFactory ??= axis.newTickFactory({ type: "linear" });
     i.minorTickFactory ??= axis.newTickFactory({
       type: "linear",
@@ -297,7 +302,7 @@ export class Scale
     const draw = new Draw2D(i.render.upper2d.applyScale(viewportScale), i.theme);
 
     const bar = this.barRegion;
-    const value = i.telem.value().data;
+    const { data: value, status } = i.telem.value();
     const { lower, upper } = this.state.bounds;
     const range = upper - lower;
     const ratio =
@@ -320,7 +325,9 @@ export class Scale
         width: 1,
       });
     if (this.state.showScale) this.renderTicks(draw, bar);
-    if (this.state.showCaret) this.renderValue(draw, bar, ratio, this.valueText(value));
+    // A deleted channel has no value to point at.
+    if (this.state.showCaret && status !== telem.DELETED_STATUS)
+      this.renderValue(draw, bar, ratio, this.valueText(value));
   }
 
   private renderFill(draw: Draw2D, bar: box.Box, ratio: number): void {
@@ -467,9 +474,8 @@ export class Scale
     const { units } = this.state;
     const { theme, tickLevel, fillColor } = this.internal;
     const ctx = draw.canvas;
-    ctx.font = baseTheme.fontString(theme, { level: tickLevel, code: true });
+    ctx.font = baseTheme.fontString(theme, { level: tickLevel, variant: "numeric" });
     const value = ctx.textDimensions(valueText, { useAtlas: true });
-    // The units are drawn separately so they sit tighter than a monospace space.
     const unitsWidth =
       units.length === 0
         ? 0
@@ -499,7 +505,7 @@ export class Scale
         justify: "left",
         align: "alphabetic",
         shade: 11,
-        code: true,
+        variant: "numeric",
         useAtlas: true,
       });
     text(valueText, left);
@@ -544,7 +550,7 @@ export class Scale
         color: textColor,
         align: vertical ? "center" : dir > 0 ? "top" : "bottom",
         justify: vertical ? (dir > 0 ? "left" : "right") : "center",
-        code: true,
+        variant: "numeric",
         useAtlas: true,
       });
     });

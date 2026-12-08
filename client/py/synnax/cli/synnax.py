@@ -11,9 +11,9 @@ import argparse
 import sys
 from collections.abc import Callable, Sequence
 
-from synnax.cli.login import login
+from synnax.cli.login import log_in
 
-_COMMANDS: dict[str, Callable[[], bool]] = {"login": login}
+_COMMANDS: dict[str, Callable[[], bool]] = {"login": log_in}
 
 
 def parser() -> argparse.ArgumentParser:

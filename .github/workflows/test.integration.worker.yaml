@@ -91,9 +91,39 @@ jobs:
         run: integration/scripts/download_artifacts.sh
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: ./.github/actions/setup-uv
+
+      # The Kafka simulator runs a real Apache Kafka broker, which needs Java. The Kafka
+      # cases run in the Driver suite or in a run of custom flags, and skip on Windows.
+      - name: Install Java (Ubuntu)
+        if: >-
+          runner.os == 'Linux' && (matrix.target == '' || contains(matrix.target,
+          'driver'))
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
-          version: latest-known
+          distribution: temurin
+          java-version: "21"
+
+      # The CAN cases skip without vcan0. MTU 72 carries CAN FD frames, and vcan takes a
+      # new MTU only while it is down.
+      - name: Bring up the virtual CAN interface (Ubuntu)
+        if: >-
+          runner.os == 'Linux' && (matrix.target == '' || contains(matrix.target,
+          'driver'))
+        run: |
+          sudo modprobe vcan
+          ip link show vcan0 || sudo ip link add dev vcan0 type vcan
+          sudo ip link set vcan0 down
+          sudo ip link set vcan0 mtu 72 up
+
+      # The release download can take minutes, which must not count against a test
+      # timeout. The simulator reuses the cached release.
+      - name: Install Kafka (Ubuntu)
+        if: >-
+          runner.os == 'Linux' && (matrix.target == '' || contains(matrix.target,
+          'driver'))
+        working-directory: integration
+        run: uv run python -c "from examples.kafka_sim import install; install()"
 
       # The Console cases use only Chromium. On Windows, --with-deps adds the Media
       # Foundation feature that only WebKit needs, which takes 3 minutes.

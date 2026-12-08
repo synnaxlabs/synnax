@@ -380,7 +380,7 @@ TEST_P(ClassifyTest, Classifies) {
     const auto [errnum, expected] = GetParam();
     const auto err = classify(errnum);
     ASSERT_OCCURRED_AS(err, expected);
-    EXPECT_EQ(err.data, modbus_strerror(errnum));
+    EXPECT_EQ(err.data(), modbus_strerror(errnum));
     EXPECT_EQ(err.matches(UNREACHABLE), expected.matches(UNREACHABLE));
 }
 
@@ -507,7 +507,7 @@ TEST(DeviceTest, ConnectTimeoutDoesNotDemoteUnit) {
     for (std::size_t i = 0; i <= DEMOTE_AFTER; i++) {
         const auto err = dev->read_bits(Coil, 0, 1, &bit);
         ASSERT_OCCURRED_AS(err, UNREACHABLE);
-        EXPECT_EQ(err.data, modbus_strerror(ETIMEDOUT));
+        EXPECT_EQ(err.data(), modbus_strerror(ETIMEDOUT));
     }
     EXPECT_EQ(dev->stats().requests, DEMOTE_AFTER + 1);
     EXPECT_EQ(dev->stats().timeouts, 0U);
@@ -532,7 +532,7 @@ TEST(DeviceTest, IllegalAddressIsCritical) {
     uint16_t reg = 0;
     const auto err = dev->read_registers(HoldingRegister, 500, 1, &reg);
     ASSERT_OCCURRED_AS(err, CRITICAL_ERROR);
-    EXPECT_EQ(err.data, "Illegal data address");
+    EXPECT_EQ(err.data(), "Illegal data address");
     ASSERT_NIL(dev->read_registers(HoldingRegister, 0, 1, &reg));
     slave.stop();
 }
@@ -549,7 +549,7 @@ TEST(DeviceTest, RejectedFunctionIsCritical) {
     uint8_t bit = 0;
     const auto err = dev->read_bits(Coil, 0, 1, &bit);
     ASSERT_OCCURRED_AS(err, CRITICAL_ERROR);
-    EXPECT_EQ(err.data, "Illegal function");
+    EXPECT_EQ(err.data(), "Illegal function");
     slave.stop();
 }
 
@@ -850,7 +850,7 @@ TEST(ManagerTest, RejectsMismatchedLineSettings) {
     const auto err = manager.acquire(second).second;
     ASSERT_OCCURRED_AS(err, CRITICAL_ERROR);
     EXPECT_EQ(
-        err.data,
+        err.data(),
         "serial port /dev/ttyMISMATCH is open at 19200 8E1, but this device uses "
         "9600 8N1"
     );
@@ -951,7 +951,7 @@ TEST(DeviceTest, DemotesSilentUnit) {
     const auto err = silent->read_registers(HoldingRegister, 0, 1, &reg);
     ASSERT_OCCURRED_AS(err, UNREACHABLE);
     EXPECT_EQ(
-        err.data,
+        err.data(),
         "unit 9 timed out 3 times in a row, so its requests fail for 10s"
     );
     EXPECT_EQ(slave.unit_requests(9), 3);
@@ -988,7 +988,7 @@ TEST(DeviceTest, ServesUnitAfterDemotion) {
     const auto err = dev->read_registers(HoldingRegister, 0, 1, &reg);
     ASSERT_OCCURRED_AS(err, UNREACHABLE);
     EXPECT_EQ(
-        err.data,
+        err.data(),
         "unit 6 timed out 3 times in a row, so its requests fail for 100ms"
     );
     slave.set_silent(6, false);
@@ -1073,7 +1073,7 @@ TEST(DeviceTest, TimesOutReplyThatPausesMidway) {
     std::array<uint16_t, 10> regs{};
     const auto err = dev->read_registers(HoldingRegister, 0, 10, regs.data());
     ASSERT_OCCURRED_AS(err, UNREACHABLE);
-    EXPECT_EQ(err.data, modbus_strerror(ETIMEDOUT));
+    EXPECT_EQ(err.data(), modbus_strerror(ETIMEDOUT));
     uint16_t reg = 0;
     ASSERT_NIL(dev->read_registers(HoldingRegister, 1, 1, &reg));
     EXPECT_EQ(reg, 22);
@@ -1403,13 +1403,13 @@ TEST(DeviceTest, ProbeStopsWaitingForBusyConnection) {
         uint16_t r = 0;
         ASSERT_NIL(busy->read_registers(HoldingRegister, 0, 1, &r));
     });
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    ASSERT_TRUE(slave.wait_for_stall(std::chrono::seconds(5)));
     const auto start = std::chrono::steady_clock::now();
     const auto err = probed->probe(x::telem::MILLISECOND * 100);
     const auto waited = std::chrono::steady_clock::now() - start;
     slow.join();
     ASSERT_OCCURRED_AS(err, UNREACHABLE);
-    EXPECT_EQ(err.data, "other requests kept the connection busy for 100ms");
+    EXPECT_EQ(err.data(), "other requests kept the connection busy for 100ms");
     EXPECT_LT(waited, std::chrono::milliseconds(400));
     ASSERT_NIL(probed->probe());
     slave.stop();
@@ -1431,11 +1431,11 @@ TEST(DeviceTest, InterruptEndsWaitForBusyConnection) {
     ASSERT_NIL(busy->read_registers(HoldingRegister, 0, 1, &reg));
 
     slave.stall_next(MODBUS_TCP_SLAVE, std::chrono::milliseconds(800));
-    std::thread slow([&] {
+    std::jthread slow([&] {
         uint16_t r = 0;
         ASSERT_NIL(busy->read_registers(HoldingRegister, 0, 1, &r));
     });
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    ASSERT_TRUE(slave.wait_for_stall(std::chrono::seconds(5)));
     x::errors::Error err;
     std::thread blocked([&] {
         uint16_t r = 0;
@@ -1624,7 +1624,7 @@ TEST(DeviceTest, TurnWaitEndsWhenHolderRunsPastItsLimit) {
     holding.join();
     ASSERT_OCCURRED_AS(err, UNREACHABLE);
     EXPECT_EQ(
-        err.data,
+        err.data(),
         "a request held the connection longer than its timeout and retries allow"
     );
     EXPECT_GT(waited, std::chrono::milliseconds(1000));
@@ -1761,6 +1761,8 @@ struct ProbeCase {
     x::errors::Error expected;
     /// @brief the error number whose message the expected error carries.
     int errnum = 0;
+    /// @brief the connect and response timeout of the probe.
+    x::telem::TimeSpan timeout = x::telem::SECOND;
 };
 
 class ProbeTest : public ::testing::TestWithParam<ProbeCase> {};
@@ -1774,7 +1776,9 @@ TEST_P(ProbeTest, Probes) {
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    auto cfg = unit(1653, 3);
+    ConnectionConfig cfg{"127.0.0.1", 1653};
+    cfg.unit_id = 3;
+    cfg.timeout = param.timeout;
     cfg.retries = 0;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
     const auto err = dev->probe();
@@ -1782,7 +1786,7 @@ TEST_P(ProbeTest, Probes) {
         ASSERT_NIL(err);
     else {
         ASSERT_OCCURRED_AS(err, param.expected);
-        EXPECT_EQ(err.data, modbus_strerror(param.errnum));
+        EXPECT_EQ(err.data(), modbus_strerror(param.errnum));
     }
     slave.stop();
 }
@@ -1797,7 +1801,13 @@ INSTANTIATE_TEST_SUITE_P(
             {.reject_function_codes = {MODBUS_FC_READ_HOLDING_REGISTERS}},
             x::errors::NIL
         },
-        ProbeCase{"Silent", {.silent_units = {3}}, UNREACHABLE, ETIMEDOUT},
+        ProbeCase{
+            "Silent",
+            {.silent_units = {3}},
+            UNREACHABLE,
+            ETIMEDOUT,
+            x::telem::MILLISECOND * 50
+        },
         ProbeCase{"Gateway", {.gateway_failed_units = {3}}, TEMPORARY_ERROR, EMBXGTAR}
     ),
     [](const auto &info) { return info.param.name; }
@@ -1824,7 +1834,10 @@ TEST_P(ReplyTest, ChecksReply) {
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    auto cfg = unit(1694, 1);
+    // No case waits for a timeout, so the default timeout lets a slow slave thread
+    // answer late.
+    ConnectionConfig cfg{"127.0.0.1", 1694};
+    cfg.unit_id = 1;
     cfg.retries = 0;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
     slave.answer_next(1, param.raw, param.tid_offset);
@@ -1835,7 +1848,7 @@ TEST_P(ReplyTest, ChecksReply) {
         EXPECT_EQ(reg, 0x1234);
     } else {
         ASSERT_OCCURRED_AS(err, param.expected);
-        EXPECT_EQ(err.data, modbus_strerror(param.errnum));
+        EXPECT_EQ(err.data(), modbus_strerror(param.errnum));
     }
     slave.stop();
 }

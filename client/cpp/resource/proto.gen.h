@@ -19,6 +19,8 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/pb/pb.h"
 
+#include "core/pkg/service/resource/pb/resource.pb.h"
+
 namespace synnax::resource {
 
 inline std::pair<::service::resource::pb::Type, x::errors::Error>
@@ -62,6 +64,12 @@ type_to_pb(const std::string &cpp) {
         {TYPE_COLOR, ::service::resource::pb::TYPE_COLOR},
         {TYPE_ICD, ::service::resource::pb::TYPE_ICD},
         {TYPE_ENUMERATION, ::service::resource::pb::TYPE_ENUMERATION},
+        {TYPE_MQTT_BROKER, ::service::resource::pb::TYPE_MQTT_BROKER},
+        {TYPE_KAFKA_CLUSTER, ::service::resource::pb::TYPE_KAFKA_CLUSTER},
+        {TYPE_SIFT_ENVIRONMENT, ::service::resource::pb::TYPE_SIFT_ENVIRONMENT},
+        {TYPE_TCP_SERVER, ::service::resource::pb::TYPE_TCP_SERVER},
+        {TYPE_UDP_SOCKET, ::service::resource::pb::TYPE_UDP_SOCKET},
+        {TYPE_SERIAL_PORT, ::service::resource::pb::TYPE_SERIAL_PORT},
     };
     auto it = kMap.find(cpp);
     if (it == kMap.end())
@@ -148,8 +156,20 @@ type_from_pb(::service::resource::pb::Type pb) {
             return {TYPE_ICD, x::errors::NIL};
         case ::service::resource::pb::TYPE_ENUMERATION:
             return {TYPE_ENUMERATION, x::errors::NIL};
+        case ::service::resource::pb::TYPE_MQTT_BROKER:
+            return {TYPE_MQTT_BROKER, x::errors::NIL};
+        case ::service::resource::pb::TYPE_KAFKA_CLUSTER:
+            return {TYPE_KAFKA_CLUSTER, x::errors::NIL};
+        case ::service::resource::pb::TYPE_SIFT_ENVIRONMENT:
+            return {TYPE_SIFT_ENVIRONMENT, x::errors::NIL};
+        case ::service::resource::pb::TYPE_TCP_SERVER:
+            return {TYPE_TCP_SERVER, x::errors::NIL};
+        case ::service::resource::pb::TYPE_UDP_SOCKET:
+            return {TYPE_UDP_SOCKET, x::errors::NIL};
+        case ::service::resource::pb::TYPE_SERIAL_PORT:
+            return {TYPE_SERIAL_PORT, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized Type protobuf value")};
+            return {{}, x::errors::Error("unrecognized Type protobuf value")};
     }
 }
 

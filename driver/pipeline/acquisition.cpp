@@ -35,8 +35,11 @@ SynnaxWriterFactory::SynnaxWriterFactory(std::shared_ptr<synnax::Synnax> client)
     client(std::move(client)) {}
 
 std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error>
-SynnaxWriterFactory::open_writer(const synnax::framer::WriterConfig &config) {
-    auto [sw, err] = client->telem.open_writer(config);
+SynnaxWriterFactory::open_writer(
+    const synnax::framer::WriterConfig &config,
+    const std::shared_ptr<freighter::Canceler> &canceler
+) {
+    auto [sw, err] = client->telem.open_writer(config, canceler);
     if (err) return {nullptr, err};
     return {std::make_unique<SynnaxWriter>(std::move(sw)), x::errors::NIL};
 }
@@ -47,7 +50,8 @@ Acquisition::Acquisition(
     std::shared_ptr<Source> source,
     const x::breaker::Config &breaker_config,
     std::string thread_name,
-    bool err_on_unauthorized
+    bool err_on_unauthorized,
+    x::telem::TimeSpan subject_wait
 ):
     Acquisition(
         std::make_shared<SynnaxWriterFactory>(std::move(client)),
@@ -55,7 +59,8 @@ Acquisition::Acquisition(
         std::move(source),
         breaker_config,
         std::move(thread_name),
-        err_on_unauthorized
+        err_on_unauthorized,
+        subject_wait
     ) {}
 
 Acquisition::Acquisition(
@@ -64,13 +69,15 @@ Acquisition::Acquisition(
     std::shared_ptr<Source> source,
     const x::breaker::Config &breaker_config,
     std::string thread_name,
-    bool err_on_unauthorized
+    bool err_on_unauthorized,
+    x::telem::TimeSpan subject_wait
 ):
     Base(breaker_config, std::move(thread_name)),
     factory(std::move(factory)),
     source(std::move(source)),
     writer_config(std::move(writer_config)),
-    err_on_unauthorized(err_on_unauthorized) {}
+    err_on_unauthorized(err_on_unauthorized),
+    subject_wait(subject_wait) {}
 
 void Authorities::apply(synnax::framer::WriterConfig &config) const {
     if (this->keys.empty()) {
@@ -101,17 +108,41 @@ void Acquisition::stopped_with_err(const x::errors::Error &err) {
     this->source->stopped_with_err(err);
 }
 
+bool Acquisition::wait_to_reopen(Run &run, const x::errors::Error &err) {
+    if (!err.matches(x::errors::SUBJECT_TAKEN)) {
+        run.refused_since.reset();
+        return this->wait_for_core(err);
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (!run.refused_since) {
+        run.refused_since = now;
+        this->breaker.reset_unlimited();
+    } else if (now - *run.refused_since >= this->subject_wait.chrono())
+        return false;
+    return this->breaker.wait_unlimited(err);
+}
+
+void Acquisition::waiting(const x::errors::Error &err) {
+    this->source->waiting_for_core(err);
+}
+
 bool Acquisition::run_once(Run &run) {
     auto &fr = run.fr;
     auto &authorities = run.authorities;
-    auto [writer, writer_err] = this->factory->open_writer(run.config);
+    auto [writer, writer_err] = this->factory->open_writer(
+        run.config,
+        this->start_open()
+    );
+    const bool cancelled = this->end_open();
+    if (cancelled && writer_err.matches(x::errors::CANCELLED)) return false;
     if (writer_err) {
-        if (this->wait_for_core(writer_err)) return true;
+        if (this->wait_to_reopen(run, writer_err)) return true;
         LOG(ERROR) << "[acquisition] failed to open writer: " << writer_err.message();
         this->source->stopped_with_err(writer_err);
         this->breaker.stop();
         return false;
     }
+    run.refused_since.reset();
     this->breaker.reset_unlimited();
     this->source->writer_opened();
     x::errors::Error source_err;
@@ -168,6 +199,9 @@ bool Acquisition::run_once(Run &run) {
         this->breaker.reset();
     }
     writer_err = writer->close();
+    // A stop that came as the writer opened cancels the writer as well.
+    if (cancelled && writer_err.matches(x::errors::CANCELLED))
+        writer_err = x::errors::NIL;
     if (this->wait_for_core(writer_err)) return true;
     if (source_err && !source_err.matches(errors::NOMINAL_SHUTDOWN_ERROR))
         this->source->stopped_with_err(source_err);

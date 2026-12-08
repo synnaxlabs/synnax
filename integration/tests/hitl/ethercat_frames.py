@@ -7,8 +7,9 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""EtherCAT read tasks on the USB Ethernet adapter of the HITL station. The adapter
-holds some frames back past their bus cycle at 1 kHz, and the Driver takes them late."""
+"""EtherCAT read tasks at high sample rates on the Dewesoft bus of the HITL station."""
+
+import numpy as np
 
 import synnax as sy
 from framework.test_case import TestCase
@@ -27,7 +28,7 @@ class _Read(TestCase):
     tsk: sy.ethercat.ReadTask | None = None
 
     def setup(self) -> None:
-        slaves = prepare_bus(self.client)
+        slaves = prepare_bus(self)
         self.tsk = create_read_task(
             self.client,
             [slaves[STGS[0]]],
@@ -63,7 +64,12 @@ class _Read(TestCase):
             self.fail(f"Expected task {self.tsk.name} to read data")
         period = int(self.SAMPLE_RATE.period)
         expected = round(int(times[-1] - times[0]) / period) + 1
-        self.log(f"Read {len(times)} of {expected} samples")
+        gaps = np.diff(times)
+        late = gaps[gaps > period * 1.5]
+        self.log(
+            f"Read {len(times)} of {expected} samples. {len(late)} gaps were longer "
+            f"than 1.5 periods, and the longest was {sy.TimeSpan(int(gaps.max()))}"
+        )
         return watch.seen, expected - len(times)
 
     def run(self) -> None:
@@ -79,8 +85,7 @@ class _Read(TestCase):
 
 
 class EtherCATSamplesAt1kHz(_Read):
-    """Checks that the Driver takes the frames that the USB adapter holds back at
-    1 kHz."""
+    """Checks that a read task keeps up at 1 kHz."""
 
     task_name = "HITL EtherCAT Samples at 1 kHz"
     SAMPLE_RATE = 1 * sy.Rate.KHZ
@@ -91,7 +96,7 @@ class EtherCATSamplesAt1kHz(_Read):
 
 
 class EtherCATSamplesAt500Hz(_Read):
-    """Checks that the USB adapter keeps up at 500 Hz."""
+    """Checks that a read task keeps up at 500 Hz for 3 minutes."""
 
     task_name = "HITL EtherCAT Samples"
     SAMPLE_RATE = 500 * sy.Rate.HZ

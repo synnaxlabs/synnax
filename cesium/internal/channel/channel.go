@@ -7,12 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package channel defines the channels, frames, and channel errors that the Cesium
+// databases share.
 package channel
 
 import (
 	"fmt"
 
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -42,52 +43,55 @@ const (
 // values. A channel can also be used for storing derived data, such as a moving average
 // or signal processing result.
 type Channel struct {
-	// Name is a non-unique, human-readable identifier to the channel within Cesium. It
-	// is never used to index or retrieve a channel.
-	//
-	// [REQUIRED]
-	Name string `json:"name" msgpack:"name"`
 	// DataType is the type of data stored in the channel.
 	//
 	// [REQUIRED]
-	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	DataType telem.DataType `json:"data_type"`
 	// Key is a unique identifier to the channel within Cesium.
 	//
 	// [REQUIRED]
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Index is the key of the channel used to index the channel's values. The Index is
 	// used to associate a value in a data channel with a corresponding timestamp.
 	//
-	// [OPTIONAL if IsIndex is true and REQUIRED if IsIndex is false or Virtual is true]
-	Index Key `json:"index" msgpack:"index"`
+	// [OPTIONAL if IsIndex is true and REQUIRED if IsIndex and Virtual are false]
+	Index Key `json:"index"`
 	// IsIndex determines whether the channel acts as an index channel. If false, then
 	// the channel is a data channel, and the Index field must be set to the key of an
 	// existing, valid index channel.
 	//
 	// [OPTIONAL]
-	IsIndex bool `json:"is_index" msgpack:"is_index"`
+	IsIndex bool `json:"is_index"`
 	// Virtual specifies whether the channel is virtual. Virtual channels do not store
 	// any data and do not require an index.
 	//
 	// [OPTIONAL]
-	Virtual bool `json:"virtual" msgpack:"virtual"`
-	// Concurrency specifies the concurrency setting for the channel's controller
-	// (Exclusive or Shared).
+	Virtual bool `json:"virtual"`
+	// Concurrency is the concurrency of the channel's writers. Cesium keeps it only in
+	// the stored metadata, for the Cores that read it.
 	//
 	// [OPTIONAL]
-	Concurrency control.Concurrency `json:"concurrency" msgpack:"concurrency"`
+	Concurrency Concurrency `json:"concurrency"`
 	// Version specifies the format of files stored in this channel.
 	//
 	// [OPTIONAL]
-	Version version `json:"version" msgpack:"version"`
+	Version version `json:"version"`
 }
 
-// String implements fmt.Stringer to return nicely formatted channel info.
-func (c Channel) String() string {
-	if c.Name != "" {
-		return fmt.Sprintf("[%s]<%d>", c.Name, c.Key)
+// Concurrency is the concurrency of a channel's writers, in the stored form of
+// x/go/control.
+type Concurrency uint8
+
+// String implements fmt.Stringer. It returns the channel key in angle brackets.
+func (c Channel) String() string { return fmt.Sprintf("<%d>", c.Key) }
+
+// Clock returns the key of the clock that times the channel: its own key for an index,
+// and its index for a data channel.
+func (c Channel) Clock() Key {
+	if c.IsIndex {
+		return c.Key
 	}
-	return fmt.Sprintf("<%d>", c.Key)
+	return c.Index
 }
 
 // ValidateSeries ensures that a given series is compatible with the channel and returns
@@ -100,8 +104,7 @@ func (c Channel) ValidateSeries(series telem.Series) error {
 	if cDt != sDt && !isEquivalent {
 		return errors.Wrapf(
 			validate.ErrValidation,
-			"invalid data type for channel %v, expected %s, got %s",
-			c,
+			"invalid data type, expected %s, got %s",
 			cDt,
 			sDt,
 		)
@@ -115,7 +118,6 @@ func (c Channel) Validate() error {
 	v := validate.New("meta")
 	v.Positive("key", c.Key)
 	v.NotEmptyString("data_type", c.DataType)
-	v.NotEmptyString("name", c.Name)
 	if c.Virtual {
 		v.Ternaryf("index", c.Index != 0, "virtual channel cannot be indexed")
 		v.Ternaryf("is_index", c.IsIndex, "virtual channel cannot be an index")

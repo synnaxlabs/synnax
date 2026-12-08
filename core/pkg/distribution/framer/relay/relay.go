@@ -17,32 +17,26 @@ import (
 	"sync"
 
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/synnax/pkg/storage/ts"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/signal"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
 // Config is the configuration for opening the telemetry relay. See its fields for more
 // information.
 type Config struct {
-	// TS is the underlying time-series database engine. The relay streams stored
-	// channels from it.
+	// Writes carries every frame that the writers of this node write. The relay streams
+	// each frame to the readers that demand its channels.
 	//
 	// [REQUIRED]
-	TS *ts.DB
-	// FreeWrites is the pipeline for moving data for free virtual channels. Free
-	// virtual channels are not leased to any node and their data is not stored; their
-	// writes are propagated straight through the relay. Most free channels carry
-	// metadata change notices.
-	//
-	// [REQUIRED]
-	FreeWrites confluence.Outlet[Response]
+	Writes confluence.Outlet[Response]
 	// Instrumentation is used for logging, tracing, etc.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -64,6 +58,11 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to 50.
 	DemandBufferSize int
+	// RestartInterval is how long the relay waits before it restarts a goroutine that
+	// panicked.
+	//
+	// [OPTIONAL] - Defaults to 1 second.
+	RestartInterval telem.TimeSpan
 }
 
 var (
@@ -76,14 +75,14 @@ var (
 		// 72 B * 1000 = 72 kB
 		ResponseBufferSize: 1000,
 		DemandBufferSize:   50,
+		RestartInterval:    telem.Second,
 	}
 )
 
 // Override implements config.Config.
 func (c Config) Override(other Config) Config {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
-	c.TS = override.Nil(c.TS, other.TS)
-	c.FreeWrites = override.Nil(c.FreeWrites, other.FreeWrites)
+	c.Writes = override.Nil(c.Writes, other.Writes)
 	c.StreamerBufferSize = override.Numeric(
 		c.StreamerBufferSize,
 		other.StreamerBufferSize,
@@ -93,17 +92,18 @@ func (c Config) Override(other Config) Config {
 		other.ResponseBufferSize,
 	)
 	c.DemandBufferSize = override.Numeric(c.DemandBufferSize, other.DemandBufferSize)
+	c.RestartInterval = override.Numeric(c.RestartInterval, other.RestartInterval)
 	return c
 }
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
 	v := validate.New("relay")
-	v.NotNil("ts", c.TS)
-	v.NotNil("free_writes", c.FreeWrites)
+	v.NotNil("writes", c.Writes)
 	v.Positive("streamer_buffer_size", c.StreamerBufferSize)
 	v.Positive("response_buffer_size", c.ResponseBufferSize)
 	v.Positive("demand_buffer_size", c.DemandBufferSize)
+	v.Positive("restart_interval", c.RestartInterval)
 	return v.Error()
 }
 
@@ -116,22 +116,11 @@ type Relay struct {
 	tapper  confluence.Segment[demand, Response]
 	delta   *delta
 	// stopped closes when Run returns, or on a Close without a Run.
-	stopped   chan struct{}
-	lifecycle struct {
-		sync.Mutex
-		state runState
-	}
-	cfg Config
+	stopped chan struct{}
+	stop    func()
+	guard   lifetime.Guard
+	cfg     Config
 }
-
-type runState uint8
-
-const (
-	runIdle runState = iota
-	runRunning
-	runStopped
-	runClosed
-)
 
 // Open opens a Relay. It starts no goroutines: streamers wait for Run to start.
 func Open(configs ...Config) (*Relay, error) {
@@ -146,6 +135,7 @@ func Open(configs ...Config) (*Relay, error) {
 		delta:   newDelta(cfg.Instrumentation),
 		stopped: make(chan struct{}),
 	}
+	r.stop = sync.OnceFunc(func() { close(r.stopped) })
 	demands := confluence.NewStream[demand](cfg.DemandBufferSize)
 	demands.SetOutletAddress("demands")
 	r.tapper.InFrom(demands)
@@ -158,27 +148,15 @@ func Open(configs ...Config) (*Relay, error) {
 	return r, nil
 }
 
-// Run moves frames to streamers until ctx ends. It then stops the taps into storage
-// and free writes, drops every streamer, and returns. A streamer that runs after Run
-// returns fails. A second Run, or a Run after Close, returns an error.
+// Run moves frames to streamers until ctx ends. It then stops the tap of writes, drops
+// every streamer, and returns. A streamer that runs after Run returns fails. A second
+// Run, or a Run after Close, returns an error.
 func (r *Relay) Run(ctx context.Context) error {
-	r.lifecycle.Lock()
-	if r.lifecycle.state == runClosed {
-		r.lifecycle.Unlock()
-		return errors.New("run called after close")
+	if err := r.guard.Begin(); err != nil {
+		return err
 	}
-	if r.lifecycle.state != runIdle {
-		r.lifecycle.Unlock()
-		return errors.New("run called twice")
-	}
-	r.lifecycle.state = runRunning
-	r.lifecycle.Unlock()
-	defer func() {
-		r.lifecycle.Lock()
-		r.lifecycle.state = runStopped
-		close(r.stopped)
-		r.lifecycle.Unlock()
-	}()
+	defer r.guard.End()
+	defer r.stop()
 	sCtx, cancel := signal.WithCancel(ctx, signal.WithInstrumentation(r.ins))
 	defer cancel()
 	r.delta.Flow(
@@ -186,6 +164,7 @@ func (r *Relay) Run(ctx context.Context) error {
 		confluence.WithAddress("delta"),
 		confluence.RecoverWithErrOnPanic(),
 		confluence.WithRetryOnPanic(),
+		confluence.WithBaseRetryInterval(r.cfg.RestartInterval.Duration()),
 	)
 	r.tapper.Flow(
 		sCtx,
@@ -193,23 +172,22 @@ func (r *Relay) Run(ctx context.Context) error {
 		confluence.CloseOutputInletsOnExit(),
 		confluence.RecoverWithErrOnPanic(),
 		confluence.WithRetryOnPanic(),
+		confluence.WithBaseRetryInterval(r.cfg.RestartInterval.Duration()),
 	)
 	return errors.Skip(sCtx.Wait(), context.Canceled)
 }
+
+// Stopped returns a channel that closes when Run returns, or at a Close with no Run.
+func (r *Relay) Stopped() <-chan struct{} { return r.stopped }
 
 // Close fails streamers that wait for a Run that has not started, and makes a later
 // Run fail. Close while Run runs returns an error. Close after Run returns does
 // nothing.
 func (r *Relay) Close() error {
-	r.lifecycle.Lock()
-	defer r.lifecycle.Unlock()
-	if r.lifecycle.state == runRunning {
-		return errors.New("close called while Run runs")
+	if _, err := r.guard.Close(); err != nil {
+		return err
 	}
-	if r.lifecycle.state == runIdle {
-		r.lifecycle.state = runClosed
-		close(r.stopped)
-	}
+	r.stop()
 	return nil
 }
 
@@ -271,9 +249,7 @@ func (r *Relay) connectToDelta(
 		return nil, nil, errStopped
 	}
 	return s, func() {
-		// NOTE: This area is a source of concurrency bugs. BE CAREFUL. We need to make
-		// sure we drain the frames in a SEPARATE goroutine. This prevents deadlocks
-		// inside the relay.
+		// Drain the frames in a separate goroutine, or the relay deadlocks.
 		var wg sync.WaitGroup
 		wg.Go(func() {
 			for range s.responses {

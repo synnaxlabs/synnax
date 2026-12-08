@@ -24,7 +24,7 @@ type (
 	Next = func(Context) (Context, error)
 )
 
-// MDFromContext returns the freighter metadata from the given context. It panics if ctx
+// MDFromContext returns the Freighter metadata from the given context. It panics if ctx
 // is not a Context.
 func MDFromContext(ctx context.Context) Context {
 	md, ok := ctx.(Context)
@@ -67,10 +67,10 @@ func (m MiddlewareFunc) Exec(fCtx Context, next Next) (Context, error) {
 	return m(fCtx, next)
 }
 
-// FinalizerFunc is a utility type so that functions can implement Finalizer.
+// FinalizerFunc is a utility type so that functions can implement middleware.Finalizer.
 type FinalizerFunc func(Context) (Context, error)
 
-// Finalize implements Finalizer.
+// Finalize implements middleware.Finalizer.
 func (f FinalizerFunc) Finalize(req Context) (Context, error) {
 	return f(req)
 }

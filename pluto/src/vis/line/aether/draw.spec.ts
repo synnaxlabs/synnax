@@ -493,8 +493,8 @@ describe("bridgeVertices", () => {
 
   it("should map each vertex through the scale", () => {
     const s = new scale.XY(
-      scale.Scale.scale<number>(100, 200).scale(1),
-      scale.Scale.scale<number>(0, 10).scale(1),
+      scale.Transform.scale<number>(100, 200).scale(1),
+      scale.Transform.scale<number>(0, 10).scale(1),
     );
     const a = op(f32(100, 150), f32(0, 5), 2);
     const b = op(f32(175), f32(10), 1);
@@ -509,7 +509,7 @@ describe("bridgeVertices", () => {
     const b = op(shifted(start + day, 0), f32(7), 1);
     const view = 100e6;
     const lower = Number(start) + 2e6 - view / 2;
-    const s = new scale.XY(scale.Scale.scale<number>(lower, lower + view).scale(1));
+    const s = new scale.XY(scale.Transform.scale<number>(lower, lower + view).scale(1));
     const [x] = line.bridgeVertices([a, b], s);
     expect(x).toBeCloseTo(0.5, 5);
   });

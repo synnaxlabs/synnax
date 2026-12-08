@@ -280,7 +280,6 @@ export class Bottom extends Base implements Axis {
       xy.translate(pos, "x", tick.position),
       xy.translate(pos, { x: tick.position, y: -gridSize }),
     ]);
-    // Add some extra padding to the bottom of the axis.
     return { size: maxTickDims.height + TICK_LINE_SIZE + TICK_PADDING };
   }
 }

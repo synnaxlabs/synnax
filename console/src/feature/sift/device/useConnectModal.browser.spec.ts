@@ -17,7 +17,7 @@ import { Sift } from "@/feature/sift";
 import { createAPIKey, createSiftDevice } from "@/feature/sift/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { createRunningRack } from "@/platform/device/testutil";
-import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
 import { createFileSecret } from "@/platform/secret/testutil";
 import { answerNextCommand } from "@/platform/task/testutil";
@@ -58,7 +58,7 @@ describe("Sift.Device.useConnectModal", () => {
 
   it("should start with an empty, focused name", async () => {
     await renderModalOpener(Sift.Device.useConnectModal, [{}], { client });
-    const name = await screen.findByPlaceholderText("Sift");
+    const name = await screen.findByPlaceholderText("Connection name");
     expect(name).toHaveProperty("value", "");
     expect(document.activeElement).toBe(name);
   });
@@ -67,7 +67,7 @@ describe("Sift.Device.useConnectModal", () => {
     await createRunningRack(client, "sift");
     await renderModalOpener(Sift.Device.useConnectModal, [{}], { client });
     await screen.findByRole("dialog");
-    pressSaveTrigger();
+    pressSubmit();
     expect(await screen.findByText("URI is required")).toBeTruthy();
     expect(screen.getByText("API key is required")).toBeTruthy();
   });
@@ -86,7 +86,7 @@ describe("Sift.Device.useConnectModal", () => {
     });
     await screen.findByDisplayValue(dev.name);
     const { answered } = await answerNextCommand(client, scan);
-    pressSaveTrigger();
+    pressSubmit();
     const cmd = await answered;
     expect(cmd.type).toBe(Sift.Device.TEST_CONNECTION_COMMAND_TYPE);
     expect(cmd.args).toEqual({ grant: expect.any(String) });
@@ -106,16 +106,16 @@ describe("Sift.Device.useConnectModal", () => {
       client,
       analytics,
     });
-    fireEvent.change(await screen.findByPlaceholderText("Sift"), {
+    fireEvent.change(await screen.findByPlaceholderText("Connection name"), {
       target: { value: uniqueName("sift") },
     });
-    fireEvent.change(screen.getByPlaceholderText("grpc-api.siftstack.com:443"), {
+    fireEvent.change(screen.getByLabelText(/^URI/), {
       target: { value: "localhost:50051" },
     });
     fireEvent.click(await findDialogTriggerByText("Select a secret"));
     fireEvent.click(await findOption("secret", apiKey.name));
     const { answered } = await answerNextCommand(client, scan);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     await waitFor(() =>
       expect(analytics.capture).toHaveBeenCalledWith("device_connected", {
@@ -136,7 +136,7 @@ describe("Sift.Device.useConnectModal", () => {
       message: "Sift rejected the API key",
       description: "Check the API key and try again.",
     });
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     expect(
       await screen.findByText(
@@ -168,7 +168,7 @@ describe("Sift.Device.useConnectModal", () => {
 
   it("should name a new API key after the device", async () => {
     await renderModalOpener(Sift.Device.useConnectModal, [{}], { client });
-    fireEvent.change(await screen.findByPlaceholderText("Sift"), {
+    fireEvent.change(await screen.findByPlaceholderText("Connection name"), {
       target: { value: "Test stand" },
     });
     fireEvent.click(await screen.findByText("Select a secret"));

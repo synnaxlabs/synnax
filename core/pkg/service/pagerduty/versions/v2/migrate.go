@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v2 holds version 2 of the PagerDuty alert task config format, the current
+// one. Its migration lifts v1 configs and stages each plain routing key to move into a
+// secret.
 package v2
 
 import (

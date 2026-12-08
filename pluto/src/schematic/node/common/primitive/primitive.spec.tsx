@@ -17,30 +17,14 @@ const renderInSVG = (children: React.ReactNode): HTMLElement =>
   render(<svg>{children}</svg>).container;
 
 describe("Primitive shape wrappers", () => {
-  it("should always inject vectorEffect=non-scaling-stroke on Path", () => {
-    const c = renderInSVG(<Primitive.Path d="M0 0 L1 1" />);
-    expect(c.querySelector("path")?.getAttribute("vector-effect")).toBe(
-      "non-scaling-stroke",
-    );
-  });
-
-  it("should always inject vectorEffect=non-scaling-stroke on Rect", () => {
-    const c = renderInSVG(<Primitive.Rect width="10" height="10" />);
-    expect(c.querySelector("rect")?.getAttribute("vector-effect")).toBe(
-      "non-scaling-stroke",
-    );
-  });
-
-  it("should always inject vectorEffect=non-scaling-stroke on Circle", () => {
-    const c = renderInSVG(<Primitive.Circle r="5" />);
-    expect(c.querySelector("circle")?.getAttribute("vector-effect")).toBe(
-      "non-scaling-stroke",
-    );
-  });
-
-  it("should always inject vectorEffect=non-scaling-stroke on Line", () => {
-    const c = renderInSVG(<Primitive.Line x1="0" y1="0" x2="10" y2="10" />);
-    expect(c.querySelector("line")?.getAttribute("vector-effect")).toBe(
+  it.each([
+    ["Path", "path", <Primitive.Path key="path" d="M0 0 L1 1" />],
+    ["Rect", "rect", <Primitive.Rect key="rect" width="10" height="10" />],
+    ["Circle", "circle", <Primitive.Circle key="circle" r="5" />],
+    ["Line", "line", <Primitive.Line key="line" x1="0" y1="0" x2="10" y2="10" />],
+  ])("should always inject vectorEffect=non-scaling-stroke on %s", (_, tag, el) => {
+    const c = renderInSVG(el);
+    expect(c.querySelector(tag)?.getAttribute("vector-effect")).toBe(
       "non-scaling-stroke",
     );
   });

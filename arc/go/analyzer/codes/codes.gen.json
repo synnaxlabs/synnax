@@ -227,6 +227,18 @@
     "problem": "An exported declaration has no name.",
     "example": "export sequence {\n    stage s {\n    }\n}"
   },
+  "E4010": {
+    "severity": "error",
+    "message": "module member and channel share a name",
+    "problem": "A dotted name is both a member of an imported module and the path of a channel.",
+    "example": "import math\n\nmath.inf -> sensor_avg"
+  },
+  "E4011": {
+    "severity": "error",
+    "message": "does not exist",
+    "problem": "The code names a channel by a path that no channel has.",
+    "example": "sensor -> stand.valve_cmd"
+  },
   "E5000": {
     "severity": "error",
     "message": "misplaced authority declaration",
@@ -260,7 +272,7 @@
   "E5005": {
     "severity": "error",
     "message": "invalid transition target",
-    "problem": "A transition has a target that the code cannot reach from there, such as `next` outside a sequence or in the last stage.",
+    "problem": "A transition has a target that the code cannot reach from there, such as `next` outside a sequence.",
     "example": "sensor > 10 => next"
   },
   "E5006": {
@@ -313,9 +325,9 @@
   },
   "E5014": {
     "severity": "error",
-    "message": "dataflow cycle",
-    "problem": "A set of flows feed each other in a loop, so no flow can run first.",
-    "example": ""
+    "message": "flow loop",
+    "problem": "A flow triggers itself, directly or through other flows, so it runs with no end.",
+    "example": "count_ch + 1 -> count_ch"
   },
   "E5015": {
     "severity": "error",
@@ -370,5 +382,11 @@
     "message": "declare variables at the top of a stage or sequence",
     "problem": "A stage or a sequence declares a variable after one of its steps. Declare each variable before the first step.",
     "example": "import time\n\nsequence main {\n    stage a {\n        true => next\n    }\n    t0 := time.now()\n    stage b {\n        time.wait(1s)\n    }\n}\n\ntrue => main"
+  },
+  "W5001": {
+    "severity": "warning",
+    "message": "possible flow loop",
+    "problem": "A flow triggers itself through flows in other stages or steps. If they run at the same time, it runs with no end.",
+    "example": "stage fill {\n    sensor -> sensor_avg\n}\n\nstage drain {\n    sensor_avg -> sensor\n}"
   }
 }

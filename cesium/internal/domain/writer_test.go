@@ -20,7 +20,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	. "github.com/synnaxlabs/alamos/testutil"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -58,8 +57,11 @@ type shiftedFS struct {
 
 func (f shiftedFS) Open(name string, flag int) (xfs.File, error) {
 	file, err := f.FS.Open(name, flag)
-	if err != nil || name != "1.domain" {
-		return file, err
+	if err != nil {
+		return nil, err
+	}
+	if name != "1.domain" {
+		return file, nil
 	}
 	return shiftedFile{File: file, shift: f.shift}, nil
 }
@@ -291,7 +293,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							(10 * telem.SecondTS).Range(13 * telem.SecondTS),
 							(20 * telem.SecondTS).Range(22 * telem.SecondTS),
 						}))
-						i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+						i := db.OpenCursor(domain.IterRange(telem.TimeRangeMax))
 						Expect(i.SeekLast(ctx)).To(BeTrue())
 						r := MustSucceed(i.OpenReader(ctx))
 						buf := make([]byte, 2)
@@ -379,6 +381,26 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					}))
 					Expect(domains(ctx)).To(HaveLen(2))
 				})
+			})
+			Describe("CommitEnd", func() {
+				It(
+					"Should return the end of the last commit, or zero with no commit",
+					func(ctx SpecContext) {
+						w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						MustSucceed(w.Write([]byte{1, 2, 3}))
+						Expect(w.CommitEnd()).To(BeZero())
+						Expect(w.Commit(ctx, 13*telem.SecondTS, nil)).To(Succeed())
+						Expect(w.CommitEnd()).To(Equal(13 * telem.SecondTS))
+						MustSucceed(w.Write([]byte{4, 5}))
+						Expect(w.Commit(ctx, 15*telem.SecondTS, nil)).To(Succeed())
+						Expect(w.CommitEnd()).To(Equal(15 * telem.SecondTS))
+						Expect(w.Finish(ctx)).To(Succeed())
+						Expect(w.CommitEnd()).To(BeZero())
+						Expect(w.Close()).To(Succeed())
+					},
+				)
 			})
 			Describe("CheckFileSizeAndMaybeSwitchFile", func() {
 				Context("No preset end", func() {
@@ -917,8 +939,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							db.OpenWriter(
 								ctx,
 								domain.WriterConfig{
-									Start:                    10 * telem.SecondTS,
-									AutoIndexPersistInterval: cesium.AlwaysIndexPersistOnAutoCommit,
+									Start: 10 * telem.SecondTS,
+									// -1 persists every commit. 0 takes the 1s default.
+									AutoIndexPersistInterval: -1,
 								},
 							),
 						)

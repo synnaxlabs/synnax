@@ -56,7 +56,7 @@ export const { useResult: useResultAncestors } = Flux.createRetrieve<
   retrieve: async ({ client, query: { keys } }) => {
     const [groups, ancestors] = await Promise.all([
       client.groups.retrieve(keys),
-      client.groups.retrieveAncestors(keys),
+      client.groups.retrieve({ ancestorsOf: keys }),
     ]);
     return [...groups, ...ancestors];
   },

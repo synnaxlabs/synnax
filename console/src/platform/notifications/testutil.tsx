@@ -16,6 +16,7 @@ import { render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 
 import { Notifications } from "@/platform/notifications";
+import { Panel } from "@/platform/panel";
 import { createConsoleWrapper } from "@/testutil";
 
 /**
@@ -33,13 +34,17 @@ export const UncappedFeed = (): ReactElement => {
   );
 };
 
-interface ForwardProps {
+export interface ForwardProps {
   rules: Notifications.Rules;
   keyRules?: Notifications.KeyRules;
 }
 
-const Forward = ({ rules, keyRules }: ForwardProps): ReactElement => {
-  Notifications.useForward(rules, keyRules);
+/**
+ * Runs {@link Notifications.useForward} for the rules, as the main window does, and
+ * renders {@link UncappedFeed}.
+ */
+export const Forward = ({ rules, keyRules = {} }: ForwardProps): ReactElement => {
+  Notifications.useForward(rules, keyRules, Panel.useGetIsShown());
   return <UncappedFeed />;
 };
 

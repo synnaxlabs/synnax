@@ -10,6 +10,8 @@
 package testutil_test
 
 import (
+	"context"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/errors"
@@ -47,6 +49,34 @@ var _ = Describe("MustOpen", func() {
 	It("should fail the assertion when the error is non-nil", func() {
 		failures := InterceptGomegaFailures(func() {
 			MustOpen(&fakeCloser{}, errors.New("boom"))
+		})
+		Expect(failures).ToNot(BeEmpty())
+	})
+})
+
+type fakeContextCloser struct{ closed bool }
+
+func (f *fakeContextCloser) Close(ctx context.Context) error {
+	f.closed = ctx.Done() != nil
+	return nil
+}
+
+var _ = Describe("MustOpenContext", func() {
+	It("should return the value when the error is nil", func() {
+		fc := &fakeContextCloser{}
+		Expect(MustOpenContext(fc, nil)).To(BeIdenticalTo(fc))
+	})
+
+	It("should register a cleanup that closes the value under a ctx", func() {
+		fc := &fakeContextCloser{}
+		DeferCleanup(func() { Expect(fc.closed).To(BeTrue()) })
+		MustOpenContext(fc, nil)
+		Expect(fc.closed).To(BeFalse())
+	})
+
+	It("should fail the assertion when the error is non-nil", func() {
+		failures := InterceptGomegaFailures(func() {
+			MustOpenContext(&fakeContextCloser{}, errors.New("boom"))
 		})
 		Expect(failures).ToNot(BeEmpty())
 	})

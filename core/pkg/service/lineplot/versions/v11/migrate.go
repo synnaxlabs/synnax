@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v11 holds the version 11 format of a line plot, which is the current format.
+// The Core stores and exports line plots in it, and its migration upgrades version 10
+// line plots to it.
 package v11
 
 import (

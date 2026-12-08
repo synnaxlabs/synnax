@@ -44,10 +44,11 @@ import {
   SelectSecurityMode,
   type SelectSecurityModeProps,
 } from "@/feature/opcua/device/SelectSecurityMode";
-import { SelectSecurityPolicy } from "@/feature/opcua/device/SelectSecurityPolicy";
 import {
-  BASIC128_RSA15_SECURITY_POLICY,
-  BASIC256_SECURITY_POLICY,
+  SecurityPolicyWarning,
+  SelectSecurityPolicy,
+} from "@/feature/opcua/device/SelectSecurityPolicy";
+import {
   BASIC256_SHA256_SECURITY_POLICY,
   type ConnectionConfig,
   type Device,
@@ -63,6 +64,7 @@ import { Analytics } from "@/platform/analytics";
 import { Certificate } from "@/platform/certificate";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
+import { Rack } from "@/platform/rack";
 import { Secret } from "@/platform/secret";
 
 const path = deep.path<Device>();
@@ -128,40 +130,30 @@ interface TrustParams {
 }
 
 /**
- * Saves the certificate that the server offered. It replaces the current certificate in
- * place, with its name, when that certificate is stored, has no private key, and no
- * other record uses it. Otherwise it creates a new certificate.
+ * Saves the certificate that the server offered and resolves to its key. It replaces
+ * the PEM of the current certificate when that certificate is stored, has no private
+ * key, and no other record uses it. Otherwise it creates a new certificate.
  */
-const { useUpdate: useTrust } = Flux.createUpdate<TrustParams, certificate.Certificate>(
-  {
-    name: "server certificate",
-    verbs: verbs.SAVE,
-    update: async ({ client, data: { device: key, current, name, pem } }) => {
-      if (!primitive.isZero(current)) {
-        const c = await client.certificates.retrieve({
-          key: current,
-          includeUses: true,
-        });
-        const onlyThisDevice = (c.uses ?? []).every(
-          (id) => id.type === "device" && id.key === key,
-        );
-        if (c.source === "stored" && c.privateKey == null && onlyThisDevice)
-          return await client.certificates.set({
-            key: c.key,
-            name: c.name,
-            source: "stored",
-            pem,
-          });
+const { useUpdate: useTrust } = Flux.createUpdate<TrustParams, certificate.Key>({
+  name: "server certificate",
+  verbs: verbs.SAVE,
+  update: async ({ client, data: { device: key, current, name, pem } }) => {
+    if (!primitive.isZero(current)) {
+      const c = await client.certificates.retrieve({
+        key: current,
+        includeUses: true,
+      });
+      const onlyThisDevice = (c.uses ?? []).every(
+        (id) => id.type === "device" && id.key === key,
+      );
+      if (c.source === "stored" && c.privateKey == null && onlyThisDevice) {
+        await client.certificates.replacePem(c.key, pem);
+        return c.key;
       }
-      return await client.certificates.set({ name, source: "stored", pem });
-    },
+    }
+    return (await client.certificates.create({ name, source: "stored", pem })).key;
   },
-);
-
-const DEPRECATED_SECURITY_POLICIES = new Set<SecurityPolicy>([
-  BASIC256_SECURITY_POLICY,
-  BASIC128_RSA15_SECURITY_POLICY,
-]);
+});
 
 export const Connect = ({
   deviceKey,
@@ -236,7 +228,7 @@ export const Connect = ({
     },
   });
   const rackKey = Form.useFieldValue(path.rack, { ctx: form });
-  const reason = PlatformDevice.useBlockedReason({
+  const reason = Rack.useBlockedReason({
     integration: INTEGRATION_KEY,
     name: "OPC UA",
     rack: rackKey,
@@ -273,7 +265,7 @@ export const Connect = ({
 
   const { update: trust } = useTrust({
     afterSuccess: ({ data }) => {
-      setField(path.properties.connection.serverCertificate, data.key);
+      setField(path.properties.connection.serverCertificate, data);
       save();
     },
   });
@@ -382,20 +374,18 @@ export const Connect = ({
                       privateKeyRequired
                     />
                   )}
-                  <Flex.Box y gap={2}>
-                    <DeviceCertificateField
-                      path={path.properties.connection.serverCertificate}
-                      label="Server certificate"
-                      role="server certificate"
-                      padHelpText={false}
-                      allowNone
-                    />
-                    <ServerCertificate
-                      trusted={!primitive.isZero(serverCertificate)}
-                      offer={serverCertificateOffer}
-                      onTrust={handleTrust}
-                    />
-                  </Flex.Box>
+                  <DeviceCertificateField
+                    path={path.properties.connection.serverCertificate}
+                    label="Server certificate"
+                    role="server certificate"
+                    padHelpText={false}
+                    allowNone
+                  />
+                  <ServerCertificate
+                    trusted={!primitive.isZero(serverCertificate)}
+                    offer={serverCertificateOffer}
+                    onTrust={handleTrust}
+                  />
                   <ValidationField />
                 </>
               )}
@@ -424,6 +414,7 @@ export const Connect = ({
                   padHelpText={false}
                 />
               </Flex.Box>
+              <ReadNodeTimeoutField />
             </Form.Section>
           </Form.Sections>
         </Form.Form>
@@ -433,6 +424,7 @@ export const Connect = ({
         variant={variant}
         message={stat.description}
         onConnect={() => save()}
+        onCancel={() => close()}
         onBack={onBack}
       />
     </PlatformDevice.ConnectFrame>
@@ -447,11 +439,7 @@ export const useConnectModal = PlatformDevice.createConnectModal(
 const SecurityPolicyField = ({ value, onChange }: Input.Control<SecurityPolicy>) => (
   <>
     <SelectSecurityPolicy value={value} onChange={onChange} />
-    {DEPRECATED_SECURITY_POLICIES.has(value) && (
-      <Input.HelpText variant="warning">
-        Use only if the server supports nothing newer.
-      </Input.HelpText>
-    )}
+    <SecurityPolicyWarning policy={value} />
   </>
 );
 
@@ -519,7 +507,7 @@ const HEADER = ["Device", "Connect", "OPC UA server"];
 const NAME_INPUT_PROPS = {
   level: "h2",
   variant: "text",
-  placeholder: "OPC UA server",
+  placeholder: "Server name",
   "aria-label": "Name",
 } as const;
 
@@ -529,3 +517,27 @@ const ENDPOINT_INPUT_PROPS = {
 } as const;
 
 const TIMING_BOUNDS = { lower: TimeSpan.MILLISECOND };
+
+const checkReadNodeTimeout = (span: TimeSpan): string | null =>
+  span.lessThan(TimeSpan.SECOND) ? "Node read timeout must be 1s or more" : null;
+
+/** Stores nanoseconds, and reads a number typed alone as seconds. */
+const ReadNodeTimeoutField = () => (
+  <Form.Field<number>
+    path={path.properties.connection.readNodeTimeout}
+    label="Node read timeout"
+    helpText="The longest time to read the details of one node."
+  >
+    {({ value, onChange, ...p }) => (
+      <Input.TimeSpan
+        {...p}
+        inline
+        unit={TimeSpan.SECOND}
+        precision={TimeSpan.NANOSECOND}
+        value={value}
+        onChange={onChange}
+        check={checkReadNodeTimeout}
+      />
+    )}
+  </Form.Field>
+);

@@ -34,13 +34,26 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Writer", func() {
 	var e *env
 	BeforeEach(func(ctx SpecContext) { e = newEnv(ctx, telem.Hour) })
 
-	Describe("Set", func() {
+	Describe("Create", func() {
+		It("Should refuse a key that exists", func(ctx SpecContext) {
+			pemText := newCertificate(newKey(), "plant", 24*time.Hour)
+			c := e.create(ctx, stored("Plant", pemText), nil)
+			again := certificate.Certificate{Variant: certificate.StoredCertificate{
+				Base: certificate.Base{Key: c.Base().Key, Name: "Other"},
+				Pem:  pemText,
+			}}
+			Expect(e.write(ctx, func(w certificate.Writer) error {
+				return w.Create(ctx, &again, nil)
+			})).To(MatchError(validate.ErrValidation))
+			Expect(e.retrieve(ctx, c.Base().Key).Base().Name).To(Equal("Plant"))
+		})
 		It("Should read the details of a stored certificate", func(ctx SpecContext) {
 			pemText := newCertificate(newKey(), "plant", 24*time.Hour)
 			c := e.create(ctx, stored("Plant", pemText), nil)
@@ -154,7 +167,7 @@ var _ = Describe("Writer", func() {
 			) {
 				c := stored("Plant", pemText())
 				Expect(e.write(ctx, func(w certificate.Writer) error {
-					return w.Set(ctx, &c, privateKey())
+					return w.Create(ctx, &c, privateKey())
 				})).
 					To(MatchError(ContainSubstring(msg)))
 			},
@@ -239,14 +252,14 @@ var _ = Describe("Writer", func() {
 		It("Should reject a certificate with no name", func(ctx SpecContext) {
 			c := stored("", newCertificate(newKey(), "a", time.Hour))
 			Expect(e.write(ctx, func(w certificate.Writer) error {
-				return w.Set(ctx, &c, nil)
+				return w.Create(ctx, &c, nil)
 			})).
 				To(MatchError(ContainSubstring("name: required")))
 		})
 		It("Should reject a certificate with no source", func(ctx SpecContext) {
 			c := certificate.Certificate{}
 			Expect(e.write(ctx, func(w certificate.Writer) error {
-				return w.Set(ctx, &c, nil)
+				return w.Create(ctx, &c, nil)
 			})).
 				To(MatchError(ContainSubstring("source: required")))
 		})
@@ -255,13 +268,13 @@ var _ = Describe("Writer", func() {
 		) {
 			c := file("Plant", 9)
 			Expect(e.write(ctx, func(w certificate.Writer) error {
-				return w.Set(ctx, &c, nil)
+				return w.Create(ctx, &c, nil)
 			})).To(MatchError(ContainSubstring("rack: rack 9 does not exist")))
 		})
 		It("Should refuse a file certificate with no rack", func(ctx SpecContext) {
 			c := file("Plant", 0)
 			Expect(e.write(ctx, func(w certificate.Writer) error {
-				return w.Set(ctx, &c, nil)
+				return w.Create(ctx, &c, nil)
 			})).To(MatchError(ContainSubstring("rack: must be non-zero")))
 		})
 		DescribeTable("Should reject an invalid file certificate",
@@ -273,17 +286,17 @@ var _ = Describe("Writer", func() {
 				msg string,
 			) {
 				c := certificate.Certificate{Variant: certificate.FileCertificate{
-					Base:            certificate.Base{Name: "Plant"},
-					CertificatePath: path,
-					Rack:            coreRack,
-					PrivateKeyFile:  keyFile,
+					Base:           certificate.Base{Name: "Plant"},
+					Path:           path,
+					Rack:           coreRack,
+					PrivateKeyFile: keyFile,
 				}}
 				Expect(e.write(ctx, func(w certificate.Writer) error {
-					return w.Set(ctx, &c, privateKey)
+					return w.Create(ctx, &c, privateKey)
 				})).
 					To(MatchError(ContainSubstring(msg)))
 			},
-			Entry("no path", "", nil, nil, "certificate_path: required"),
+			Entry("no path", "", nil, nil, "path: required"),
 			Entry(
 				"a private key",
 				"/c.pem",
@@ -303,232 +316,39 @@ var _ = Describe("Writer", func() {
 				"/c.pem",
 				new("/etc/ssl/private/other.key"),
 				nil,
-				"private_key_file: must be a file name, not a path",
+				"private_key_file: must be a filename, not a path",
 			),
 		)
+	})
 
-		Describe("Replace", func() {
-			It(
-				"Should replace the value of the private key secret",
-				func(ctx SpecContext) {
-					oldKey, replacement := newKey(), newKey()
-					c := e.create(
-						ctx,
-						stored("Plant", newCertificate(oldKey, "a", time.Hour)),
-						encodeKey(oldKey),
-					)
-					secretKey := *storedOf(c).PrivateKey
-					variant := storedOf(c)
-					variant.Pem = newCertificate(replacement, "b", time.Hour)
-					c.Variant = variant
-					c = e.create(ctx, c, encodeKey(replacement))
-					Expect(*storedOf(c).PrivateKey).
-						To(Equal(secretKey))
-					Expect(e.resolveKey(ctx, c)).To(Equal(encodeKey(replacement)))
-				},
-			)
-			It("Should keep the private key for a renewal with the same key",
-				func(ctx SpecContext) {
-					key := newKey()
-					c := e.create(
-						ctx,
-						stored("Plant", newCertificate(key, "a", time.Hour)),
-						encodeKey(key),
-					)
-					variant := storedOf(c)
-					variant.Pem = newCertificate(key, "a", 48*time.Hour)
-					variant.PrivateKey = nil
-					c.Variant = variant
-					c = e.create(ctx, c, nil)
-					s := storedOf(e.retrieve(ctx, c.Base().Key))
-					Expect(s.Details.NotAfter).
-						To(Equal(telem.NewTimeStamp(start.Add(48 * time.Hour))))
-					Expect(e.resolveKey(ctx, c)).To(Equal(encodeKey(key)))
-				},
-			)
-			It("Should rename the private key secret with the certificate",
-				func(ctx SpecContext) {
-					key := newKey()
-					c := e.create(
-						ctx,
-						stored("Before", newCertificate(key, "a", time.Hour)),
-						encodeKey(key),
-					)
-					variant := storedOf(c)
-					variant.Name = "After"
-					c.Variant = variant
-					c = e.create(ctx, c, nil)
-					Expect(e.keyName(ctx, c)).To(Equal("After private key"))
-				},
-			)
-			It("Should require a private key when the new certificate does not match",
-				func(ctx SpecContext) {
-					key := newKey()
-					c := e.create(
-						ctx,
-						stored("Plant", newCertificate(key, "a", time.Hour)),
-						encodeKey(key),
-					)
-					variant := storedOf(c)
-					variant.Pem = newCertificate(newKey(), "b", time.Hour)
-					c.Variant = variant
-					Expect(e.write(ctx, func(w certificate.Writer) error {
-						return w.Set(ctx, &c, nil)
-					})).To(MatchError(
-						ContainSubstring(
-							"private_key_pem: required, because the new certificate " +
-								"does not match the saved key",
-						),
-					))
-				},
-			)
-			It("Should refuse to add a private key to a certificate saved without one",
-				func(ctx SpecContext) {
-					key := newKey()
-					c := e.create(
-						ctx,
-						stored("Plant", newCertificate(key, "a", time.Hour)),
-						nil,
-					)
-					Expect(e.write(ctx, func(w certificate.Writer) error {
-						return w.Set(ctx, &c, encodeKey(key))
-					})).To(MatchError(ContainSubstring(
-						"private_key_pem: must be empty for a certificate saved " +
-							"without a private key",
-					)))
-					Expect(
-						storedOf(e.retrieve(ctx, c.Base().Key)).PrivateKey,
-					).To(BeNil())
-				},
-			)
-			It("Should refuse a replace of a stored certificate with a file",
-				func(ctx SpecContext) {
-					key := newKey()
-					c := e.create(
-						ctx,
-						stored("Plant", newCertificate(key, "a", time.Hour)),
-						encodeKey(key),
-					)
-					next := file("Plant", coreRack)
-					next.SetBase(c.Base())
-					Expect(e.write(ctx, func(w certificate.Writer) error {
-						return w.Set(ctx, &next, nil)
-					})).To(MatchError(ContainSubstring(
-						"source: cannot change from stored to file",
-					)))
-					Expect(e.resolveKey(ctx, c)).To(Equal(encodeKey(key)))
-				},
-			)
-			It(
-				"Should refuse to add a private key file to a certificate saved without one",
-				func(ctx SpecContext) {
-					c := e.create(ctx, file("Plant", coreRack), nil)
-					keyed := fileOf(c)
-					keyed.PrivateKeyFile = new("client.pem")
-					c.Variant = keyed
-					Expect(e.write(ctx, func(w certificate.Writer) error {
-						return w.Set(ctx, &c, nil)
-					})).To(MatchError(ContainSubstring(
-						"private_key_file: must be empty for a certificate saved " +
-							"without a private key file",
-					)))
-					Expect(
-						fileOf(e.retrieve(ctx, c.Base().Key)).PrivateKeyFile,
-					).To(BeNil())
-				},
-			)
-			It("Should let a file certificate change its private key file",
-				func(ctx SpecContext) {
-					keyed := file("Plant", coreRack)
-					variant := fileOf(keyed)
-					variant.PrivateKeyFile = new("client.pem")
-					keyed.Variant = variant
-					c := e.create(ctx, keyed, nil)
-					variant = fileOf(c)
-					variant.PrivateKeyFile = new("other.pem")
-					c.Variant = variant
-					Expect(e.write(ctx, func(w certificate.Writer) error {
-						return w.Set(ctx, &c, nil)
-					})).To(Succeed())
-					Expect(
-						*fileOf(e.retrieve(ctx, c.Base().Key)).PrivateKeyFile,
-					).To(Equal("other.pem"))
-				},
-			)
-			It("Should let a file certificate that nothing uses drop its key file",
-				func(ctx SpecContext) {
-					c := e.create(ctx, keyedFile(), nil)
-					next := file("Plant", coreRack)
-					next.SetBase(c.Base())
-					Expect(e.write(ctx, func(w certificate.Writer) error {
-						return w.Set(ctx, &next, nil)
-					})).To(Succeed())
-					Expect(
-						fileOf(e.retrieve(ctx, c.Base().Key)).PrivateKeyFile,
-					).To(BeNil())
-				},
-			)
-			It(
-				"Should refuse to drop the key file of a file certificate that a record uses",
-				func(ctx SpecContext) {
-					c := e.create(ctx, keyedFile(), nil)
-					e.use(ctx, "l1", c.Base().Key)
-					next := file("Plant", coreRack)
-					next.SetBase(c.Base())
-					Expect(e.write(ctx, func(w certificate.Writer) error {
-						return w.Set(ctx, &next, nil)
-					})).To(MatchError(
-						"cannot change the private_key_file of certificate " +
-							c.Base().Key.String() +
-							" because listener l1 references it through certificate: " +
-							"validation error",
-					))
-					Expect(e.retrieve(ctx, c.Base().Key)).To(Equal(c))
-				},
-			)
-			It("Should refuse a replace of a file certificate with a stored one",
-				func(ctx SpecContext) {
-					c := e.create(ctx, file("Plant", coreRack), nil)
-					next := stored("Plant", newCertificate(newKey(), "a", time.Hour))
-					next.SetBase(c.Base())
-					Expect(e.write(ctx, func(w certificate.Writer) error {
-						return w.Set(ctx, &next, nil)
-					})).To(MatchError(ContainSubstring(
-						"source: cannot change from file to stored",
-					)))
-					Expect(e.retrieve(ctx, c.Base().Key)).To(Equal(c))
-				},
-			)
-			It("Should move a file certificate that nothing uses to another rack",
-				func(ctx SpecContext) {
-					c := e.create(ctx, file("Plant", coreRack), nil)
-					moved := file("Plant", otherRack)
-					moved.SetBase(c.Base())
-					e.create(ctx, moved, nil)
-					Expect(
-						fileOf(e.retrieve(ctx, c.Base().Key)).Rack,
-					).To(Equal(otherRack))
-				},
-			)
-			It(
-				"Should refuse to move a file certificate that a record uses to another rack",
-				func(ctx SpecContext) {
-					c := e.create(ctx, file("Plant", coreRack), nil)
-					e.use(ctx, "l1", c.Base().Key)
-					moved := file("Plant", otherRack)
-					moved.SetBase(c.Base())
-					Expect(e.write(ctx, func(w certificate.Writer) error {
-						return w.Set(ctx, &moved, nil)
-					})).To(MatchError(
-						"cannot change the rack of certificate " + c.Base().Key.String() +
-							" because listener l1 references it through certificate: " +
-							"validation error",
-					))
-					Expect(
-						fileOf(e.retrieve(ctx, c.Base().Key)).Rack,
-					).To(Equal(coreRack))
-				},
-			)
+	Describe("Refresh", func() {
+		It("Should save the details and the expiry status of a file certificate",
+			func(ctx SpecContext) {
+				c := e.create(ctx, file("Plant", coreRack), nil)
+				details := certificate.Details{
+					Subject:  "CN=plant",
+					NotAfter: telem.NewTimeStamp(start.Add(time.Hour)),
+				}
+				Expect(e.write(ctx, func(w certificate.Writer) error {
+					return w.Refresh(ctx, c.Base().Key, details)
+				})).To(Succeed())
+				Expect(fileOf(e.retrieve(ctx, c.Base().Key)).Details).
+					To(Equal(&details))
+				Expect(e.expiry(ctx, c.Base().Key).Message).
+					To(Equal("Certificate expires soon"))
+			},
+		)
+		It("Should refuse a stored certificate", func(ctx SpecContext) {
+			pemText := newCertificate(newKey(), "plant", 24*time.Hour)
+			c := e.create(ctx, stored("Plant", pemText), nil)
+			Expect(e.write(ctx, func(w certificate.Writer) error {
+				return w.Refresh(ctx, c.Base().Key, certificate.Details{})
+			})).To(MatchError(ContainSubstring("so the Core reads its details")))
+		})
+		It("Should return a not found error for a missing key", func(ctx SpecContext) {
+			Expect(e.write(ctx, func(w certificate.Writer) error {
+				return w.Refresh(ctx, uuid.New(), certificate.Details{})
+			})).To(MatchError(query.ErrNotFound))
 		})
 	})
 
@@ -611,41 +431,6 @@ var _ = Describe("Writer", func() {
 			})).To(Succeed())
 			Expect(e.retrieve(ctx, c.Base().Key).Base().Name).To(Equal("Line"))
 		})
-		It("Should keep the status of a certificate with no details on a replace "+
-			"with no details", func(ctx SpecContext) {
-			c := e.create(ctx, file("Plant", coreRack), nil)
-			warn(ctx, c)
-			replaced := file("Plant", coreRack)
-			replaced.SetBase(c.Base())
-			variant := fileOf(replaced)
-			variant.CertificatePath = "/etc/plant/new.pem"
-			replaced.Variant = variant
-			e.create(ctx, replaced, nil)
-			Expect(e.expiry(ctx, c.Base().Key).Message).
-				To(Equal("Private key file renamed"))
-		})
-		It("Should delete the expiry status of a certificate that loses its details",
-			func(ctx SpecContext) {
-				c := file("Plant", coreRack)
-				variant := fileOf(c)
-				variant.Details = &certificate.Details{
-					NotAfter: telem.NewTimeStamp(start.Add(time.Hour)),
-				}
-				c.Variant = variant
-				c = e.create(ctx, c, nil)
-				Expect(e.expiry(ctx, c.Base().Key).Message).
-					To(Equal("Certificate expires soon"))
-				replaced := file("Plant", coreRack)
-				replaced.SetBase(c.Base())
-				e.create(ctx, replaced, nil)
-				var found []status.Status[any]
-				Expect(e.status.NewRetrieve[any]().
-					Where(status.MatchOwners[any](c.ResourceID())).
-					Entries(&found).
-					Exec(ctx, e.db)).To(Succeed())
-				Expect(found).To(BeEmpty())
-			},
-		)
 	})
 
 	Describe("Delete", func() {

@@ -130,19 +130,20 @@ ir::IR expr_read_ir(const bool with_sel) {
 /// benchmark's duration.
 class Program {
     ir::IR prog;
-    runtime::state::State state;
+    std::shared_ptr<runtime::state::State> state;
     Module module;
 
 public:
     std::unique_ptr<runtime::node::Node> node;
 
-    explicit Program(ir::IR ir):
-        prog(std::move(ir)),
-        state(
+    explicit Program(ir::IR ir): prog(std::move(ir)) {
+        auto [opened, open_err] = runtime::state::State::open(
             runtime::state::Config{.ir = prog, .channels = {}},
             runtime::errors::noop_handler
-        ) {
-        auto [ns, ns_err] = this->state.node("v");
+        );
+        if (open_err) throw std::runtime_error(open_err.message());
+        this->state = std::move(opened);
+        auto [ns, ns_err] = this->state->node("v");
         if (ns_err) throw std::runtime_error(ns_err.message());
         auto [created, err] = this->module.create(
             runtime::node::Config(this->prog, this->prog.node("v"), std::move(ns))
@@ -155,7 +156,7 @@ public:
     Program &operator=(const Program &) = delete;
 
     runtime::state::Node source(const std::string &key) {
-        auto [n, err] = this->state.node(key);
+        auto [n, err] = this->state->node(key);
         if (err) throw std::runtime_error(err.message());
         return std::move(n);
     }
@@ -168,6 +169,7 @@ runtime::node::Context bench_context() {
         .mark_self_changed = [] {},
         .set_deadline = [](x::telem::TimeSpan, x::telem::TimeSpan) {},
         .report_error = [](const x::errors::Error &) {},
+        .reserve_stamps = [](size_t) { return x::telem::TimeStamp(0); },
     };
 }
 

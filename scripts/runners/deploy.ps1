@@ -32,7 +32,7 @@ $Cert = 'C:\ProgramData\Synnax\certs\ca.crt'
 $UvCache = 'C:\Windows\system32\config\systemprofile\AppData\Local\uv'
 $Repo = 'https://raw.githubusercontent.com/synnaxlabs/synnax'
 # The project environment lives in .venv here, so each deploy reuses this one path.
-$Staging = Join-Path $env:TEMP 'runners-staging'
+$Staging = Join-Path $Dir 'staging'
 # The files that pin the dependencies every script runs with.
 $Project = 'pyproject.toml', 'uv.lock'
 $Tasks = [ordered]@{

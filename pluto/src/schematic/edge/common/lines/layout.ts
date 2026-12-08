@@ -1,0 +1,494 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { color, schematic } from "@synnaxlabs/client";
+import { box, type location, xy } from "@synnaxlabs/x";
+
+import { Crossings } from "@/schematic/edge/common/lines/crossings";
+import { Labels } from "@/schematic/edge/common/lines/labels";
+import { Pen } from "@/schematic/edge/common/pen";
+import { Route } from "@/schematic/edge/common/route";
+import { connector } from "@/schematic/edge/common/segmented/connector";
+import type { Node } from "@/schematic/node";
+import type { diagram } from "@/vis/diagram/aether";
+
+/**
+ * tubeWidth maps a line's stroke width to the outer width of its tube. The default
+ * stroke width of 2 gives a tube 10 wide, and each step adds 4, so a stroke width of 1
+ * gives a thin tube with a narrow core.
+ */
+export const tubeWidth = (strokeWidth: number): number => 2 + 4 * strokeWidth;
+
+/** WALL is the stroke of a tube wall or a jacket, in diagram units. */
+export const WALL = 1.5;
+
+/** JACKET_GAP is the clear space between a tube's wall and its jacket. */
+const JACKET_GAP = 3;
+
+/** jacketWidth maps a jacketed line's stroke width to the outer width of its jacket. */
+export const jacketWidth = (strokeWidth: number): number =>
+  tubeWidth(strokeWidth) + 2 * (JACKET_GAP + WALL);
+
+/** cornerRadius is the radius of a line's corners, measured on its center, so a wider
+ * line bends wider. */
+export const cornerRadius = (width: number): number => Math.max(6, width);
+
+/** Body is a symbol as lines see it. */
+export interface Body {
+  key: string;
+  /** box is the symbol's body. */
+  box: box.Box;
+  /** routing is how lines treat the body. A free body is a point that a line meets from
+   * any side, such as the end of a line a person still draws. */
+  routing: Node.Routing | "free";
+  /** keepouts are the parts drawn outside the body, such as the name. */
+  keepouts: box.Box[];
+}
+
+/** End is one end of a pipe: the symbol it connects to and the handle it uses. */
+export interface End {
+  node: string;
+  handle: diagram.EdgeEndpoint;
+}
+
+/** Pipe is one edge and the settings that shape how it draws. */
+export interface Pipe {
+  key: string;
+  source: End;
+  target: End;
+  variant: string;
+  /** bends are the corners of a path a person drew. The legs from each handle to its
+   * nearest corner are routed. */
+  bends: xy.XY[];
+  /** unfinished is true for a pipe a person is still drawing. Its corners stay where
+   * the pen put them, and the router draws the leg to each handle. */
+  unfinished?: boolean;
+  /** replaced is true for a pipe a person draws again. It draws nothing, but keeps the
+   * sides it takes at its tees, so the pull turns no other end. */
+  replaced?: boolean;
+  /** segments is a path dragged before bends existed. It draws only when bends is
+   * empty. Both empty means the router draws the line. */
+  segments: schematic.Segment[];
+  strokeWidth: number;
+  color?: color.Ref;
+  /** tubular lines draw as hollow tubes that merge where they meet. */
+  tubular: boolean;
+  /** width is the full width the line draws, extra lines included. */
+  width: number;
+  /** rank sets which pipe passes over where two pipes cross: the higher rank. Pipes of
+   * equal rank cross by the default rule. Defaults to 0. */
+  rank?: number;
+  /** label is the text written along the pipe, and where a person placed each copy of
+   * it. Absent or blank text writes none. */
+  label?: { text: string; size: number; positions: schematic.EdgeLabelPosition[] };
+}
+
+/** Line is a pipe laid out for drawing. */
+export interface Line {
+  key: string;
+  points: xy.XY[];
+  /** bridges are the points where this line passes over another. */
+  bridges: Crossings.Bridge[];
+  /** gaps are the points where another line passes over this one. */
+  gaps: Crossings.Gap[];
+  variant: string;
+  strokeWidth: number;
+  /** width is the full width the line draws. */
+  width: number;
+  /** rank sets which line passes over where two lines cross. */
+  rank?: number;
+  color?: color.Ref;
+  tubular: boolean;
+  /** labels are the copies of the line's label that it draws. */
+  labels: Labels.Label[];
+  /** labelGroup is the key of the lines that share the line's label, if it has one. */
+  labelGroup?: string;
+}
+
+export interface LayoutParams {
+  bodies: ReadonlyMap<string, Body>;
+  pipes: Pipe[];
+  /** cache keeps routes between passes, so a pass re-routes only what moved. */
+  cache: Route.Cache;
+  /** budget caps the search steps the router spends on lines that only might get
+   * better. See Route.Params. */
+  budget?: number;
+}
+
+/** faces reports whether the run from a toward b leaves a handle straight out. */
+const faces = (a: xy.XY, b: xy.XY, handle: diagram.EdgeEndpoint): boolean =>
+  xy.dot(xy.sub(b, a), Route.OUTWARD[handle.orientation]) > 0.5;
+
+/** tuck runs an end of a line under its symbol, the way the router ends a line. */
+const tuck = (end: xy.XY, next: xy.XY): xy.XY => {
+  const d = xy.distance(end, next);
+  if (d === 0) return end;
+  return xy.translate(end, xy.scale(xy.sub(end, next), Route.TUCK / d));
+};
+
+/**
+ * stitch draws a dragged path between its handles. It returns null when the path enters
+ * a handle from behind, which happens when a symbol turns or moves past it.
+ */
+const stitch = (pipe: Pipe, source: Body, target: Body): xy.XY[] | null => {
+  const points = Route.simplify(
+    connector.segmentsToPoints(
+      pipe.source.handle.position,
+      connector.build({
+        source: pipe.source.handle,
+        target: pipe.target.handle,
+        sourceBox: source.box,
+        targetBox: target.box,
+        middleSegments: pipe.segments,
+      }),
+    ),
+  );
+  const n = points.length;
+  if (n < 2) return null;
+  if (source.routing !== "center" && !faces(points[0], points[1], pipe.source.handle))
+    return null;
+  if (
+    target.routing !== "center" &&
+    !faces(points[n - 1], points[n - 2], pipe.target.handle)
+  )
+    return null;
+  points[0] = tuck(points[0], points[1]);
+  points[n - 1] = tuck(points[n - 1], points[n - 2]);
+  return points;
+};
+
+/** SAME is the distance under which a drawn corner sits on its handle. */
+const SAME = 0.01;
+
+/** endOf is where a pipe's line meets the body at one end. */
+const endOf = (end: End, body: Body): xy.XY =>
+  body.routing === "center" ? box.center(body.box) : end.handle.position;
+
+/**
+ * settle slides the end corners of a drawn pipe onto the lines out of its handles, so a
+ * symbol or tee that moves alone drags the parts beside it at their angles. A pipe
+ * leaves a tee from its center, out of the port it joins. A handle that moves past a
+ * corner leaves it out, and the next corner follows instead. It returns no corners when
+ * the drawn path no longer fits between the handles, so the router draws the pipe. The
+ * stored corners stay, so the pipe draws as drawn again when the symbol moves back.
+ */
+const settle = (pipe: Pipe, source: Body, target: Body): xy.XY[] => {
+  const { stub } = Route.DEFAULT_OPTIONS;
+  let { bends } = pipe;
+  const ends = [
+    [pipe.source, source, endOf(pipe.target, target)],
+    [pipe.target, target, endOf(pipe.source, source)],
+  ] as const;
+  // Each pass settles one end, then reverses the corners so the next pass starts at the
+  // other end. Follow never fails for one corner, so a corner always stays.
+  for (const [end, body, rest] of ends) {
+    const from = endOf(end, body);
+    const out = Route.OUTWARD[end.handle.orientation];
+    let followed: xy.XY[] | null = null;
+    for (let i = 0; followed == null && i < bends.length; i++)
+      followed = Pen.follow(from, out, bends.slice(i), rest, stub);
+    bends = [...(followed ?? bends)].reverse();
+  }
+  // The second pass can pull the one corner left behind the first handle.
+  const leaves = (end: End, body: Body, corner: xy.XY): boolean => {
+    const out = Route.OUTWARD[end.handle.orientation];
+    return xy.dot(xy.sub(corner, endOf(end, body)), out) > SAME;
+  };
+  const fits =
+    leaves(pipe.source, source, bends[0]) &&
+    leaves(pipe.target, target, bends[bends.length - 1]);
+  return fits ? bends : [];
+};
+
+/** Resolved is a pipe and the bodies at its ends. */
+interface Resolved {
+  pipe: Pipe;
+  source: Body;
+  target: Body;
+}
+
+/** sidesOf returns the sides of `from` that p lies on, farthest first. */
+const sidesOf = (from: xy.XY, p: xy.XY): location.Outer[] => {
+  const d = xy.sub(p, from);
+  const across: location.Outer | null =
+    Math.abs(d.x) > SAME ? (d.x < 0 ? "left" : "right") : null;
+  const along: location.Outer | null =
+    Math.abs(d.y) > SAME ? (d.y < 0 ? "top" : "bottom") : null;
+  const sides = Math.abs(d.x) >= Math.abs(d.y) ? [across, along] : [along, across];
+  return sides.filter((side) => side != null);
+};
+
+/**
+ * face turns each end of a drawn pipe that would hook back over its tee: an end whose
+ * nearest corner lies behind or beside the port it joins. The end turns to a side of
+ * the tee that the corner lies on and no other end uses, so a moved tee drags the
+ * corner at its angle. Every other end keeps its port. A pipe a person is still drawing
+ * takes no side, so it never turns another end. A pipe it replaces keeps its sides.
+ */
+const face = (resolved: Resolved[]): Resolved[] => {
+  const used = new Map<string, Set<location.Outer>>();
+  const claim = (node: string, side: location.Outer): void => {
+    const sides = used.get(node) ?? new Set();
+    sides.add(side);
+    used.set(node, sides);
+  };
+  interface Hook {
+    index: number;
+    first: boolean;
+    end: End;
+    center: xy.XY;
+    corner: xy.XY;
+  }
+  const hooks: Hook[] = [];
+  resolved.forEach(({ pipe, source, target }, index) => {
+    if (pipe.unfinished === true) return;
+    const drawn = pipe.bends.length > 0;
+    for (const [end, body, first] of [
+      [pipe.source, source, true],
+      [pipe.target, target, false],
+    ] as const) {
+      if (body.routing !== "center") continue;
+      const center = box.center(body.box);
+      const corner = first ? pipe.bends[0] : pipe.bends[pipe.bends.length - 1];
+      const out = Route.OUTWARD[end.handle.orientation];
+      if (drawn && xy.dot(xy.sub(corner, center), out) <= SAME)
+        hooks.push({ index, first, end, center, corner });
+      else claim(end.node, end.handle.orientation);
+    }
+  });
+  // Hooks turn in key order, so the order of the pipes never changes a side.
+  const keyOf = (h: Hook): string => resolved[h.index].pipe.key;
+  hooks.sort((a, b) =>
+    keyOf(a) !== keyOf(b) ? (keyOf(a) < keyOf(b) ? -1 : 1) : a.first ? -1 : 1,
+  );
+  const out = resolved.map((r) => ({ ...r, pipe: { ...r.pipe } }));
+  for (const { index, first, end, center, corner } of hooks) {
+    const taken = used.get(end.node);
+    const side =
+      sidesOf(center, corner).find((s) => taken?.has(s) !== true) ??
+      end.handle.orientation;
+    claim(end.node, side);
+    const turned = { ...end, handle: { ...end.handle, orientation: side } };
+    if (first) out[index].pipe.source = turned;
+    else out[index].pipe.target = turned;
+  }
+  return out;
+};
+
+const SOURCE_LEG = ":source";
+const TARGET_LEG = ":target";
+
+/** exitOf is how the router meets an end on a body. */
+const exitOf = (body: Body): { free: boolean; centered: boolean } => ({
+  free: body.routing === "free",
+  centered: body.routing === "center",
+});
+
+/** legOf asks the router for the leg from a handle to a drawn corner. */
+const legOf = (
+  pipe: Pipe,
+  end: End,
+  body: Body,
+  bend: xy.XY,
+  first: boolean,
+): Route.Request => {
+  const free = { position: bend, orientation: "left" as const };
+  const point = box.construct(bend, { width: 0, height: 0 });
+  const exit = exitOf(body);
+  return {
+    key: `${pipe.key}${first ? SOURCE_LEG : TARGET_LEG}`,
+    owner: pipe.key,
+    source: first ? end.handle : free,
+    target: first ? free : end.handle,
+    sourceBox: first ? body.box : point,
+    targetBox: first ? point : body.box,
+    sourceFree: first ? exit.free : true,
+    targetFree: first ? true : exit.free,
+    sourceCentered: first && exit.centered,
+    targetCentered: !first && exit.centered,
+    width: pipe.width,
+  };
+};
+
+/**
+ * layout turns pipes into drawn lines. A pipe with drawn corners keeps them, and the
+ * router draws the leg from each handle to its nearest corner. A pipe with a dragged
+ * path keeps it. The router draws every other pipe clear of every body, keepout, and
+ * drawn path. A pipe a person is still drawing routes after the others, so it never
+ * moves them, and it never decides where a tee sits. Lines that meet at a center
+ * straighten into tees, and each crossing bridges exactly one of its two lines. Labels
+ * go where `Labels.place` puts them. A pipe whose symbol is missing, or that the router
+ * cannot draw, is left out.
+ */
+export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] => {
+  const obstacles: Route.Obstacle[] = [];
+  for (const b of bodies.values()) {
+    if (b.routing === "through") continue;
+    if (b.routing === "around" && box.area(b.box) > 0)
+      obstacles.push({ key: b.key, box: b.box });
+    b.keepouts.forEach((k, i) => obstacles.push({ key: `${b.key}:${i}`, box: k }));
+  }
+  const resolved = face(
+    pipes.flatMap((pipe): Resolved[] => {
+      const source = bodies.get(pipe.source.node);
+      const target = bodies.get(pipe.target.node);
+      return source == null || target == null ? [] : [{ pipe, source, target }];
+    }),
+  ).filter(({ pipe }) => pipe.replaced !== true);
+  const square = new Map<string, xy.XY[]>();
+  const fixed: Route.Fixed[] = [];
+  const settled: Route.Request[] = [];
+  const unfinished: Route.Request[] = [];
+  const drawn = new Map<string, xy.XY[]>();
+  for (const { pipe, source, target } of resolved) {
+    const requests = pipe.unfinished === true ? unfinished : settled;
+    const bends =
+      pipe.bends.length === 0 || pipe.unfinished === true
+        ? pipe.bends
+        : settle(pipe, source, target);
+    if (bends.length > 0) {
+      drawn.set(pipe.key, bends);
+      if (pipe.unfinished !== true)
+        fixed.push({ key: pipe.key, points: bends, width: pipe.width });
+      if (!xy.equals(endOf(pipe.source, source), bends[0], SAME))
+        requests.push(legOf(pipe, pipe.source, source, bends[0], true));
+      if (!xy.equals(endOf(pipe.target, target), bends[bends.length - 1], SAME))
+        requests.push(legOf(pipe, pipe.target, target, bends[bends.length - 1], false));
+      continue;
+    }
+    const points = pipe.segments.length > 0 ? stitch(pipe, source, target) : null;
+    if (points != null) {
+      square.set(pipe.key, points);
+      fixed.push({ key: pipe.key, points, width: pipe.width });
+      continue;
+    }
+    const from = exitOf(source);
+    const to = exitOf(target);
+    requests.push({
+      key: pipe.key,
+      source: pipe.source.handle,
+      target: pipe.target.handle,
+      sourceBox: source.box,
+      targetBox: target.box,
+      sourceFree: from.free,
+      targetFree: to.free,
+      sourceCentered: from.centered,
+      targetCentered: to.centered,
+      width: pipe.width,
+    });
+  }
+  const routed = Route.route({ requests: settled, obstacles, fixed, cache, budget });
+  if (unfinished.length > 0) {
+    const widthOf = new Map(resolved.map(({ pipe }) => [pipe.key, pipe.width]));
+    const laid = settled.flatMap((r): Route.Fixed[] => {
+      const points = routed.get(r.key);
+      const width = widthOf.get(r.owner ?? r.key);
+      return points == null || width == null ? [] : [{ key: r.key, points, width }];
+    });
+    const after = Route.route({
+      requests: unfinished,
+      obstacles,
+      fixed: [...fixed, ...laid],
+    });
+    for (const [key, points] of after) routed.set(key, points);
+  }
+  for (const [key, points] of routed) square.set(key, points);
+  for (const { pipe, source, target } of resolved) {
+    const bends = drawn.get(pipe.key);
+    if (bends == null) continue;
+    const head = xy.equals(endOf(pipe.source, source), bends[0], SAME)
+      ? []
+      : routed.get(`${pipe.key}${SOURCE_LEG}`);
+    const tail = xy.equals(endOf(pipe.target, target), bends[bends.length - 1], SAME)
+      ? []
+      : routed.get(`${pipe.key}${TARGET_LEG}`);
+    square.delete(`${pipe.key}${SOURCE_LEG}`);
+    square.delete(`${pipe.key}${TARGET_LEG}`);
+    if (head == null || tail == null) continue;
+    square.set(pipe.key, Pen.clean([...head, ...bends, ...tail]));
+  }
+  const junctions = new Map<string, Route.Junction>();
+  for (const { pipe, source, target } of resolved)
+    for (const [end, body, first] of [
+      [pipe.source, source, true],
+      [pipe.target, target, false],
+    ] as const) {
+      if (body.routing !== "center") continue;
+      const j = junctions.get(end.node) ?? {
+        key: end.node,
+        at: box.center(body.box),
+        ends: [],
+      };
+      j.ends.push({
+        line: pipe.key,
+        first,
+        passive: !pipe.tubular || pipe.unfinished === true,
+      });
+      junctions.set(end.node, j);
+    }
+  // A center with one line has no tee to straighten.
+  const tees = [...junctions.values()].filter((j) => j.ends.length > 1);
+  // Signal lines follow a tube through a tee. A tee of signal lines alone joins as one.
+  const drawing = new Set(
+    resolved.filter(({ pipe }) => pipe.unfinished === true).map(({ pipe }) => pipe.key),
+  );
+  for (const j of tees) {
+    const placed = j.ends.filter((e) => !drawing.has(e.line));
+    if (placed.every((e) => e.passive === true))
+      for (const e of placed) e.passive = false;
+  }
+  const joined = Route.join(square, tees);
+  const lines: Line[] = [];
+  for (const { pipe } of resolved) {
+    const points = joined.get(pipe.key);
+    if (points == null) continue;
+    lines.push({
+      key: pipe.key,
+      points,
+      bridges: [],
+      gaps: [],
+      variant: pipe.variant,
+      strokeWidth: pipe.strokeWidth,
+      width: pipe.width,
+      rank: pipe.rank,
+      color: pipe.color,
+      tubular: pipe.tubular,
+      labels: [],
+    });
+  }
+  const crossings = Crossings.cross(lines);
+  for (const line of lines) {
+    line.bridges = crossings.bridges.get(line.key) ?? [];
+    line.gaps = crossings.gaps.get(line.key) ?? [];
+  }
+  const blocks: box.Box[] = [];
+  for (const b of bodies.values()) {
+    if (b.routing !== "through" && box.area(b.box) > 0) blocks.push(b.box);
+    blocks.push(...b.keepouts);
+  }
+  const pipeOf = new Map(resolved.map(({ pipe }) => [pipe.key, pipe]));
+  const placed = Labels.place(
+    lines.map((ln) => {
+      const { source, target, label } = pipeOf.get(ln.key)!;
+      const text = label?.text.trim() ?? "";
+      return {
+        ...ln,
+        ends: [source.node, target.node],
+        label: label == null || text === "" ? undefined : { ...label, text },
+      };
+    }),
+    blocks,
+  );
+  for (const line of lines) {
+    line.labels = placed.labels.get(line.key) ?? [];
+    const group = placed.groups.get(line.key);
+    if (group != null) line.labelGroup = group;
+  }
+  return lines;
+};

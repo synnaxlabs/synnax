@@ -35,9 +35,9 @@ export type ForceSensitivityUnits = ni.ForceSensitivityUnits;
 export type ResistanceConfig = ni.ResistanceConfig;
 export type RTDType = ni.RTDType;
 export type StrainConfig = ni.StrainConfig;
-export type TerminalConfig = ni.TerminalConfig;
+export type TerminalConfig = ni.device.TerminalConfig;
 
-export const TERMINAL_CONFIGS = ni.TERMINAL_CONFIGS;
+export const TERMINAL_CONFIGS = ni.device.TERMINAL_CONFIGS;
 
 export const TERMINAL_CONFIG_NAMES = {
   RSE: "Referenced single ended",
@@ -56,7 +56,7 @@ export type CJC = ni.CJC;
 export type CJCType = ni.CJCType;
 
 // Cross-field scale validation is not generated; re-attach it to the map and table
-// scale schemas the console exposes.
+// scale schemas the Console exposes.
 const mapScaleZ = ni.mapScaleZ
   .refine(({ preScaledMin, preScaledMax }) => preScaledMin < preScaledMax, {
     message: "Pre-scaled min must be less than pre-scaled max",
@@ -116,7 +116,7 @@ export const createScale = (type: ScaleType): Scale =>
   SCALE_SCHEMAS[type].parse({ type });
 
 export type AIChannel = ni.AIChannel;
-export type AIChannelType = ni.AIChannelType;
+export type AIChannelType = ni.device.AIChannelType;
 export const AI_CHANNEL_SCHEMAS = ni.AI_CHANNEL_SCHEMAS;
 
 const widest = (
@@ -155,7 +155,7 @@ const TEMPERATURE_RANGES: Record<ni.TemperatureUnits, closedBounds.ClosedBounds>
 export const defaultAIRange = (
   previous: AIChannelType,
   channel: AIChannel,
-  hardware?: ni.Hardware,
+  hardware?: ni.device.Hardware,
 ): closedBounds.ClosedBounds | undefined => {
   if (channel.type === "ai_current") return widest(hardware?.aiCurrentRanges ?? []);
   if (!isTemperature(channel) || TEMPERATURE_TYPES.has(previous)) return undefined;
@@ -170,7 +170,7 @@ const VOLTAGE_RANGE: closedBounds.ClosedBounds = { lower: -10, upper: 10 };
  * V when the device reports none.
  */
 export const defaultAIVoltageRange = (
-  hardware?: ni.Hardware,
+  hardware?: ni.device.Hardware,
 ): closedBounds.ClosedBounds =>
   widest(hardware?.aiVoltageRanges ?? []) ?? VOLTAGE_RANGE;
 
@@ -245,7 +245,7 @@ export const AI_CHANNEL_TYPE_ICONS: Record<AIChannelType, Icon.FC> = {
 };
 
 export type CIChannel = ni.CIChannel;
-export type CIChannelType = ni.CIChannelType;
+export type CIChannelType = ni.device.CIChannelType;
 export type CIFreqUnits = ni.CIFreqUnits;
 export type CITimeUnits = ni.CITimeUnits;
 export type CIPeriodUnits = ni.CITimeUnits;
@@ -298,9 +298,9 @@ export const AO_FUNC_GEN_CHAN_TYPE = "ao_func_gen";
 export const AO_VOLTAGE_CHAN_TYPE = "ao_voltage";
 
 export type AOChannel = ni.AOChannel;
-export type AOChannelType = ni.AOChannelType;
+export type AOChannelType = ni.device.AOChannelType;
 export const AO_CHANNEL_SCHEMAS = ni.AO_CHANNEL_SCHEMAS;
-export const AO_CHANNEL_TYPES = ni.AO_CHANNEL_TYPES;
+export const AO_CHANNEL_TYPES = ni.device.AO_CHANNEL_TYPES;
 
 /**
  * The range a channel switched to the type takes on the device: the widest current
@@ -308,7 +308,7 @@ export const AO_CHANNEL_TYPES = ni.AO_CHANNEL_TYPES;
  */
 export const defaultAORange = (
   type: AOChannelType,
-  hardware?: ni.Hardware,
+  hardware?: ni.device.Hardware,
 ): closedBounds.ClosedBounds | undefined =>
   type === "ao_current" ? widest(hardware?.aoCurrentRanges ?? []) : undefined;
 
@@ -362,22 +362,6 @@ const deployReadRateShape = {
 
 const deployStateRateZ = z.number().positive().max(50000);
 
-// DAQmx refuses a channel whose minimum is not below its maximum.
-const validateRanges = ({
-  value: channels,
-  issues,
-}: z.core.ParsePayload<(AIChannel | AOChannel | CIChannel)[]>) =>
-  channels.forEach((c, i) => {
-    if (c.disabled || !("minVal" in c) || c.minVal < c.maxVal) return;
-    issues.push({
-      continue: true,
-      code: "custom",
-      message: "Minimum value must be less than maximum value",
-      path: [i, "minVal"],
-      input: channels,
-    });
-  });
-
 export const analogReadConfigZ = ni.analogReadConfigZ;
 
 export const deployAnalogReadConfigZ = ni.analogReadConfigZ
@@ -386,22 +370,17 @@ export const deployAnalogReadConfigZ = ni.analogReadConfigZ
     channels: z
       .array(ni.aiChannelZ)
       .check(Task.validateReadChannels)
-      .check(validateRanges)
       .check(Task.validateEnabledChannel)
       .check(Task.validateChannelDevices),
   })
   .check(Task.validateStreamRate);
-
-const analogReadStatusDataZ = z
-  .object({ errors: z.array(z.object({ message: z.string(), path: z.string() })) })
-  .nullish();
 
 export const ANALOG_READ_TYPE = `${PREFIX}_analog_read`;
 
 export const ANALOG_READ_SCHEMAS = {
   type: z.literal(ANALOG_READ_TYPE),
   config: analogReadConfigZ,
-  statusData: analogReadStatusDataZ,
+  statusData: Task.fieldErrorsZ.nullish(),
 } as const satisfies task.Schemas;
 
 export type AnalogReadSchemas = typeof ANALOG_READ_SCHEMAS;
@@ -414,7 +393,6 @@ export const deployCounterReadConfigZ = ni.counterReadConfigZ
     channels: z
       .array(ni.ciChannelZ)
       .check(Task.validateReadChannels)
-      .check(validateRanges)
       .check(Task.validateEnabledChannel)
       .check(Task.validateChannelDevices),
   })
@@ -443,13 +421,12 @@ export const analogWriteConfigZ = ni.analogWriteConfigZ.extend({
 });
 
 export const deployAnalogWriteConfigZ = analogWriteConfigZ.extend({
-  device: Task.deviceKeyZ,
   stateRate: deployStateRateZ,
   channels: z
     .array(aoChannelZ)
     .check(Task.validateWriteChannels)
-    .check(validateRanges)
-    .check(Task.validateEnabledChannel),
+    .check(Task.validateEnabledChannel)
+    .check(Task.validateChannelDevices),
 });
 
 export const ANALOG_WRITE_TYPE = `${PREFIX}_analog_write`;
@@ -467,11 +444,11 @@ export const digitalReadConfigZ = ni.digitalReadConfigZ;
 export const deployDigitalReadConfigZ = ni.digitalReadConfigZ
   .extend({
     ...deployReadRateShape,
-    device: Task.deviceKeyZ,
     channels: z
       .array(ni.diChannelZ)
       .check(Task.validateReadChannels)
-      .check(Task.validateEnabledChannel),
+      .check(Task.validateEnabledChannel)
+      .check(Task.validateChannelDevices),
   })
   .check(Task.validateStreamRate);
 
@@ -488,12 +465,12 @@ export type DigitalReadSchemas = typeof DIGITAL_READ_SCHEMAS;
 export const digitalWriteConfigZ = ni.digitalWriteConfigZ;
 
 export const deployDigitalWriteConfigZ = ni.digitalWriteConfigZ.extend({
-  device: Task.deviceKeyZ,
   stateRate: deployStateRateZ,
   channels: z
     .array(ni.doChannelZ)
     .check(Task.validateWriteChannels)
-    .check(Task.validateEnabledChannel),
+    .check(Task.validateEnabledChannel)
+    .check(Task.validateChannelDevices),
 });
 
 export const DIGITAL_WRITE_TYPE = `${PREFIX}_digital_write`;

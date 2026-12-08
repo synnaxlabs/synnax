@@ -53,6 +53,33 @@
       ]
     },
     {
+      "sequence_name": "Kafka",
+      "tests": [
+        { "case": "driver/kafka_read" },
+        { "case": "driver/kafka_write" },
+        { "case": "driver/kafka_invalid" },
+        { "case": "driver/kafka_edge" },
+        { "case": "driver/kafka_upgrade" },
+        { "case": "console/task/kafka_read_task" },
+        { "case": "console/task/kafka_write_task" }
+      ]
+    },
+    {
+      "sequence_name": "Bus",
+      "tests": [
+        { "case": "driver/serial_read" },
+        { "case": "driver/serial_write" },
+        { "case": "driver/tcp_read" },
+        { "case": "driver/tcp_write" },
+        { "case": "driver/udp_read" },
+        { "case": "driver/udp_write" },
+        { "case": "driver/can_read" },
+        { "case": "driver/can_write" },
+        { "case": "console/task/tcp_read_task" },
+        { "case": "console/task/tcp_write_task" }
+      ]
+    },
+    {
       "sequence_name": "HTTP",
       "tests": [
         { "case": "driver/http_read" },

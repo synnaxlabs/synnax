@@ -8,7 +8,8 @@
 #  included in the file licenses/APL.txt.
 
 """Stops the agent on every running runner, or installs it and the GitHub runner's start
-script at a commit on every runner, over SSM.
+script at a commit on every runner, over SSM. The install also gives a host with the
+USAGE_TAG tag the agent alone.
 
     uv run agent_deploy.py stop
     uv run agent_deploy.py install --commit <sha> --username controller --secure \
@@ -21,6 +22,7 @@ runner before its install, and stops the idle ones after.
 
 import argparse
 import base64
+import re
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
@@ -42,6 +44,9 @@ POLL = 5 * sy.TimeSpan.SECOND
 TIMEOUT = 15 * sy.TimeSpan.MINUTE
 UNFINISHED = {"Pending", "InProgress", "Delayed"}
 GONE = {"shutting-down", "terminated"}
+# Tags a host that has no GitHub runner with the name its agent reports under.
+USAGE_TAG = "RunnerAgent"
+NAME = re.compile(r"[A-Za-z0-9_]+")
 # The controller beats the scaler state every 5 s while it runs.
 BEAT_WINDOW = 30 * sy.TimeSpan.SECOND
 SWITCH_TIMEOUT = 1 * sy.TimeSpan.MINUTE
@@ -50,6 +55,7 @@ SWITCH_TIMEOUT = 1 * sy.TimeSpan.MINUTE
 # tag of their instances.
 STARTS = {
     "ubuntu-build-new": ("ubuntu-build-bot", "self-hosted,linux,x64,ubuntu-build-bot"),
+    "ubuntu-cpp-new": ("ubuntu-cpp-bot", "self-hosted,linux,x64,ubuntu-cpp-bot"),
     "ubuntu": (
         "ubuntu-tester",
         "self-hosted,linux,x64,ubuntu-test-bot",
@@ -118,19 +124,39 @@ def check_pools(found: dict[str, dict]) -> None:
         raise LookupError(f"no runner pool for {', '.join(unknown)}")
 
 
+def check_names(found: dict[str, dict]) -> None:
+    """Checks that the USAGE_TAG value of every host is a name the install can pass on.
+
+    :raises ValueError: naming each host whose tag value is not a name.
+    """
+    unnamed = sorted(
+        f"{iid} ({info['tags'][USAGE_TAG]!r})"
+        for iid, info in found.items()
+        if USAGE_TAG in info["tags"]
+        and info["state"] not in GONE
+        and not NAME.fullmatch(info["tags"][USAGE_TAG])
+    )
+    if unnamed:
+        raise ValueError(f"{USAGE_TAG} is not a name on {', '.join(unnamed)}")
+
+
 def install_commands(
     *, commit: str, host: str, ca: str, info: dict
 ) -> tuple[list[str], list[str]]:
     """The Linux and Windows commands that run the install script of the commit on the
     instance info describes, which check_pools accepted. ca is the certificate of the
     Core in base64."""
-    prefix, labels = STARTS[info["tags"]["Name"]]
-    runners = ", ".join(f"'{d}'" for d in WINDOWS_RUNNER_DIRS)
+    tags = info["tags"]
     source = SOURCE.format(commit)
-    linux = [
-        f"curl -fsSL -o /tmp/agent_install.sh {source}/agent_install.sh && "
-        f"bash /tmp/agent_install.sh {commit} {host} {ca} {prefix} {labels}"
-    ]
+    fetch = f"curl -fsSL -o /tmp/agent_install.sh {source}/agent_install.sh"
+    install = f"bash /tmp/agent_install.sh {commit} {host} {ca}"
+    if USAGE_TAG in tags:
+        return [f"{fetch} && {install} --no-runner {tags[USAGE_TAG]}"], [
+            "Write-Output 'No agent install for a Windows host with no runner'; exit 1"
+        ]
+    prefix, labels = STARTS[tags["Name"]]
+    runners = ", ".join(f"'{d}'" for d in WINDOWS_RUNNER_DIRS)
+    linux = [f"{fetch} && {install} {prefix} {labels}"]
     windows = [
         "[Net.ServicePointManager]::SecurityProtocol = "
         "[Net.SecurityProtocolType]::Tls12",
@@ -191,10 +217,12 @@ def run(
     *,
     commands: Callable[[dict], tuple[list[str], list[str]]],
     start_stopped: bool = False,
+    usage_hosts: bool = False,
 ) -> bool:
     """Runs the Linux and Windows commands that commands gives for each runner's
     instance info on every running runner, and prints a line for each runner. With
-    start_stopped, it first starts each stopped runner and leaves it up.
+    start_stopped, it first starts each stopped runner and leaves it up. With
+    usage_hosts, it also covers each host that has USAGE_TAG, and never starts one.
 
     :returns: whether the commands succeeded on every runner they were meant for.
     """
@@ -205,7 +233,11 @@ def run(
     skipped: set[str] = set()
     timer = sy.Timer()
     while True:
-        runners = {i: r for i, r in aws.instances().items() if "RunnerOS" in r["tags"]}
+        runners = {
+            i: r
+            for i, r in aws.instances().items()
+            if "RunnerOS" in r["tags"] or (usage_hosts and USAGE_TAG in r["tags"])
+        }
         late = timer.elapsed() >= TIMEOUT
         for iid, info in runners.items():
             if iid in results:
@@ -224,7 +256,9 @@ def run(
                 except Exception as e:
                     if late:
                         results[iid] = f"not sent, {type(e).__name__}"
-            elif not start_stopped or info["state"] in GONE:
+            elif (
+                not start_stopped or info["state"] in GONE or USAGE_TAG in info["tags"]
+            ):
                 results[iid] = info["state"]
                 skipped.add(iid)
             elif info["state"] == "stopped" and iid not in started:
@@ -300,7 +334,9 @@ def main() -> int:
     args = p.parse_args()
     aws = AWS()
     # Before the stop too, which the workflow runs ahead of the install.
-    check_pools(aws.instances())
+    found = aws.instances()
+    check_pools(found)
+    check_names(found)
     if args.action == "stop":
         stop = (STOP_LINUX, STOP_WINDOWS)
         return 0 if run(aws, commands=lambda _: stop) else 1
@@ -313,7 +349,7 @@ def main() -> int:
     client = connect(args, store=parameter_store())
     try:
         with scaler_paused(client):
-            passed = run(aws, commands=install_on, start_stopped=True)
+            passed = run(aws, commands=install_on, start_stopped=True, usage_hosts=True)
     finally:
         client.close()
     return 0 if passed else 1

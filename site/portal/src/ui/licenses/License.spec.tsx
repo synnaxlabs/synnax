@@ -9,7 +9,6 @@
 
 // @vitest-environment jsdom
 
-import { ResizeObserver } from "@juggle/resize-observer";
 import { uuid } from "@synnaxlabs/x";
 import {
   act,
@@ -19,11 +18,12 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { schema } from "@/server/db";
 import { NOW } from "@/server/license/testutil";
 import { Licenses } from "@/ui/licenses";
+import { stubBackground } from "@/ui/testutil";
 
 // jsdom cannot navigate, so the spec reads where a page load would have gone.
 const { navigate } = vi.hoisted(() => ({ navigate: vi.fn<(url: string) => void>() }));
@@ -39,6 +39,7 @@ const ACME: schema.Organization = {
   clerkOrgID: "org_acme",
   ownerUserID: null,
   desktopChannels: null,
+  bannedAt: null,
   createdAt: NOW,
 };
 
@@ -91,7 +92,9 @@ const commit = async (label: string): Promise<void> => {
   fireEvent.click(screen.getByText("Rename"));
   const title = await waitFor(() => {
     const heading = screen.getByRole("heading", { name: LICENSE.label });
-    expect(heading.getAttribute("contenteditable")).toBe("true");
+    // asyncEdit sets contenteditable before the field reads Enter. The field takes the
+    // focus once it does.
+    expect(document.activeElement).toBe(heading);
     return heading;
   });
   title.innerText = label;
@@ -101,24 +104,7 @@ const commit = async (label: string): Promise<void> => {
 };
 
 describe("Licenses.License", () => {
-  // jsdom lacks the ResizeObserver, matchMedia, and canvas that Lyra's background uses.
-  beforeAll(() => {
-    vi.stubGlobal("ResizeObserver", ResizeObserver);
-    vi.stubGlobal("matchMedia", (media: string): MediaQueryList =>
-      Object.assign(new EventTarget(), {
-        media,
-        matches: false,
-        onchange: null,
-        addListener: () => {},
-        removeListener: () => {},
-      }),
-    );
-    HTMLCanvasElement.prototype.getContext = () => null;
-  });
-
-  afterAll(() => {
-    vi.unstubAllGlobals();
-  });
+  stubBackground();
 
   afterEach(() => {
     cleanup();

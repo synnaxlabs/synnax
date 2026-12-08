@@ -43,7 +43,6 @@ const Make = "sift"
 // streams that idle for 60 s.
 const keepaliveTime = 20 * time.Second
 
-// retrieveDevice returns the device with the given key.
 func retrieveDevice(
 	ctx context.Context,
 	cfg FactoryConfig,
@@ -93,26 +92,62 @@ func connect(
 	snap gorp.Snapshot,
 	props Properties,
 ) (*grpc.ClientConn, error) {
-	values, err := secrets.Reveal(ctx, snap, props.APIKey)
+	c, err := deviceConnection(ctx, secrets, snap, props)
 	if err != nil {
 		return nil, err
 	}
-	return dial(props.URI, string(values[props.APIKey]))
+	return c.open()
 }
 
-// dial opens a connection to the Sift API at uri that sends apiKey with every call.
-func dial(uri, apiKey string) (*grpc.ClientConn, error) {
-	uri = target(uri)
-	creds := credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12})
-	if isLocal(uri) {
-		creds = insecure.NewCredentials()
+// deviceConnection returns the connection of the properties of a saved device, with
+// the API key that it reads in snap.
+func deviceConnection(
+	ctx context.Context,
+	secrets *secret.Service,
+	snap gorp.Snapshot,
+	props Properties,
+) (connection, error) {
+	values, err := secrets.Reveal(ctx, snap, props.APIKey)
+	if err != nil {
+		return connection{}, err
 	}
+	return uriConnection(props.URI, string(values[props.APIKey])), nil
+}
+
+// connection is what a client needs to reach a Sift API.
+type connection struct {
+	// addr is the gRPC target of the API.
+	addr   string
+	creds  credentials.TransportCredentials
+	apiKey string
+}
+
+// uriConnection returns the connection to the Sift API at uri that sends apiKey. It
+// uses TLS unless uri names this computer.
+func uriConnection(uri, apiKey string) connection {
+	c := connection{
+		addr:   target(uri),
+		creds:  credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12}),
+		apiKey: apiKey,
+	}
+	if isLocal(c.addr) {
+		c.creds = insecure.NewCredentials()
+	}
+	return c
+}
+
+// open opens a connection to the Sift API that sends the API key with every call.
+func (c connection) open() (*grpc.ClientConn, error) {
 	auth := func(ctx context.Context) context.Context {
-		return metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+apiKey)
+		return metadata.AppendToOutgoingContext(
+			ctx,
+			"authorization",
+			"Bearer "+c.apiKey,
+		)
 	}
 	return grpc.NewClient(
-		uri,
-		grpc.WithTransportCredentials(creds),
+		c.addr,
+		grpc.WithTransportCredentials(c.creds),
 		grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: keepaliveTime}),
 		grpc.WithChainUnaryInterceptor(func(
 			ctx context.Context,

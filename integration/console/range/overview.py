@@ -77,8 +77,6 @@ class Overview(Surface):
         )
         parent_button.click(timeout=5000)
 
-    # ── Times and stage ──────────────────────────────────────────────────
-
     def set_start_time(
         self,
         year: int,
@@ -145,8 +143,6 @@ class Overview(Surface):
         )
         self._pick_stage_from_dropdown(stage_button, stage)
 
-    # ── Labels ───────────────────────────────────────────────────────────
-
     def _open_labels_dropdown(self) -> Locator:
         """Open the labels dropdown in the range overview and return the
         dialog."""
@@ -205,8 +201,6 @@ class Overview(Surface):
         return labels_row.locator(".lyra-tag").filter(
             has_text=re.compile(f"^{re.escape(label_name)}$")
         )
-
-    # ── Header actions ───────────────────────────────────────────────────
 
     def rename(self, new_name: str) -> None:
         """Rename the range from the overview name field.
@@ -280,8 +274,6 @@ class Overview(Surface):
         with open(save_path, encoding="utf-8") as f:
             return f.read()
 
-    # ── Sections ─────────────────────────────────────────────────────────
-
     def _section(self, title: str) -> Locator:
         """Get the section with the title. A section with nothing in it does not render:
         an add line stands in for it."""
@@ -300,10 +292,7 @@ class Overview(Surface):
         )
         click_past(add_btn.or_(line).visible.first)
 
-    # ── Metadata ─────────────────────────────────────────────────────────
-
     def _get_metadata_section(self) -> Locator:
-        """Get the Metadata section in the range overview."""
         return self._section("Metadata")
 
     def get_metadata_item(self, key: str) -> Locator:
@@ -414,10 +403,7 @@ class Overview(Surface):
         link_btn.wait_for(state="visible", timeout=10000)
         link_btn.click(timeout=5000)
 
-    # ── Child ranges ─────────────────────────────────────────────────────
-
     def _get_child_ranges_section(self) -> Locator:
-        """Get the Child ranges section in the overview."""
         return self._section("Child ranges")
 
     def get_child_range(self, name: str) -> Locator:

@@ -91,21 +91,36 @@ const clearPaint = (el: SVGElement) => {
   setHidden(el, false);
 };
 
+const isStoredStrokeHidden = (el: Element): boolean => {
+  const stroke = el.getAttribute("stroke");
+  if (stroke == null) return false;
+  if (stroke === "none") return true;
+  const parsed = color.colorZ.safeParse(stroke);
+  return parsed.success && color.opacity(parsed.data) === 0;
+};
+
+const isStoredStrokeShown = (el: Element): boolean =>
+  el.hasAttribute("stroke") && !isStoredStrokeHidden(el);
+
+// A whole-drawing stroke skips a shape whose markup hides its stroke. A part stroke
+// does not.
+const strokeOf = (
+  el: Element,
+  { stroke, selectors }: Paint,
+): color.Color | undefined =>
+  stroke == null || (selectors == null && isStoredStrokeHidden(el))
+    ? undefined
+    : stroke;
+
 // A later paint wins on each field that it sets.
 const applyPaints = (drawing: Element, paints: Paint[], prevPaints: Paint[]) => {
   iterElements(prevPaints, drawing, clearPaint);
-  iterElements(paints, drawing, (el, { stroke, fill, hidden }) => {
+  iterElements(paints, drawing, (el, paint) => {
+    const stroke = strokeOf(el, paint);
     if (stroke != null) setStroke(el, stroke);
-    if (fill != null) setFill(el, fill);
-    if (hidden != null) setHidden(el, hidden);
+    if (paint.fill != null) setFill(el, paint.fill);
+    if (paint.hidden != null) setHidden(el, paint.hidden);
   });
-};
-
-const isStoredStrokeShown = (el: Element): boolean => {
-  const stroke = el.getAttribute("stroke");
-  if (stroke == null || stroke === "none") return false;
-  const parsed = color.colorZ.safeParse(stroke);
-  return !parsed.success || color.opacity(parsed.data) > 0;
 };
 
 // A symbol color replaces each stroke the drawing shows: the stroke of the shape's
@@ -117,7 +132,8 @@ const applySymbolStrokes = (
   symbolColor: color.Crude | undefined,
 ) => {
   const paintStrokes = new Map<SVGElement, color.Color>();
-  iterElements(paints, drawing, (el, { stroke }) => {
+  iterElements(paints, drawing, (el, paint) => {
+    const stroke = strokeOf(el, paint);
     if (stroke != null) paintStrokes.set(el, stroke);
   });
   const elements = new Set([...Region.allGraphics(drawing), ...paintStrokes.keys()]);
@@ -138,9 +154,14 @@ export interface UseRenderParams {
   /** The color of the whole symbol. */
   strokeColor?: color.Crude;
   /** Marks markup that ships with Pluto, which mounts without the sanitizer. */
-  builtIn?: boolean;
+  builtin?: boolean;
   /** motion moves the parts of the drawing by its looks. With none, nothing moves. */
   motion?: MotionParams;
+  /**
+   * mirrored turns each text of the drawing back, for a drawing that a parent flips
+   * across its vertical axis.
+   */
+  mirrored?: boolean;
 }
 
 interface RenderState {
@@ -224,6 +245,26 @@ const buildDrawing = (
   onMount?.(drawing);
 };
 
+const TEXT_CLASS = CSS.BE("symbol", "text");
+
+// A text turns back inside a group of its own, because the CSS transform that turns it
+// would replace the transform of the text, which places it and which motion writes.
+const applyMirrored = (drawing: SVGGElement, mirrored: boolean) => {
+  if (!mirrored) {
+    for (const group of drawing.querySelectorAll(`.${TEXT_CLASS}`))
+      group.replaceWith(...group.childNodes);
+    return;
+  }
+  for (const text of Region.allGraphics(drawing)) {
+    if (text.localName !== "text" || text.parentElement?.classList.contains(TEXT_CLASS))
+      continue;
+    const group = drawing.ownerDocument.createElementNS(SVG_NAMESPACE, "g");
+    group.classList.add(TEXT_CLASS);
+    text.replaceWith(group);
+    group.appendChild(text);
+  }
+};
+
 const applyStrokeScaled = (drawing: Element, strokeScaled: boolean) => {
   const pathElements = drawing.querySelectorAll(
     "path, circle, rect, line, ellipse, polygon, polyline",
@@ -236,13 +277,20 @@ const applyStrokeScaled = (drawing: Element, strokeScaled: boolean) => {
 };
 
 const runRender = (host: Element, params: UseRenderParams, state: RenderState) => {
-  const { spec, paints = NO_PAINTS, onMount, strokeColor, builtIn = false } = params;
+  const {
+    spec,
+    paints = NO_PAINTS,
+    onMount,
+    strokeColor,
+    builtin = false,
+    mirrored = false,
+  } = params;
   if (spec == null) return;
   const { markup } = spec.drawing;
   if (state.prevSvg !== markup) {
     state.prevSvg = markup;
     state.prevPaints = NO_PAINTS;
-    const root = builtIn ? Region.parseTrusted(markup) : Region.parseSVG(markup);
+    const root = builtin ? Region.parseTrusted(markup) : Region.parseSVG(markup);
     if (root == null) {
       stopMotion(state);
       state.drawing?.remove();
@@ -258,6 +306,7 @@ const runRender = (host: Element, params: UseRenderParams, state: RenderState) =
   state.prevPaints = paints;
   applySymbolStrokes(drawing, paints, strokeColor);
   applyStrokeScaled(drawing, spec.strokeScaled);
+  applyMirrored(drawing, mirrored);
   applyMotion(spec, params.motion, state);
 };
 
@@ -270,7 +319,7 @@ const runRender = (host: Element, params: UseRenderParams, state: RenderState) =
 /// StrictMode's simulated remount). The drawing updates when a param it draws changes
 /// identity, so copy the spec on change and never change it in place.
 export const useRender = (params: UseRenderParams): RefCallback<Element> => {
-  const { spec, paints, strokeColor, motion } = params;
+  const { spec, paints, strokeColor, motion, mirrored } = params;
   const hostRef = useRef<Element | null>(null);
   const paramsRef = useSyncedRef(params);
   const stateRef = useInitializerRef<RenderState>(createRenderState);
@@ -286,6 +335,7 @@ export const useRender = (params: UseRenderParams): RefCallback<Element> => {
     spec?.strokeScaled,
     paints,
     strokeRGBA,
+    mirrored,
   ]);
 
   useLayoutEffect(() => {

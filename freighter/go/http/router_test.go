@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/freighter"
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/freighter/testutil"
+	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	xhttp "github.com/synnaxlabs/x/http"
@@ -40,8 +41,15 @@ var _ = Describe("Router", func() {
 					Instrumentation:     alamos.New("test"),
 					Errors:              errorCodec(),
 					StreamWriteDeadline: 100 * time.Millisecond,
+					StreamPartSize:      1024,
 				}
 				Expect(cfg.Validate()).To(Succeed())
+			})
+
+			It("should reject a config without a positive part size", func() {
+				cfg := fhttp.RouterConfig{Errors: errorCodec(), StreamPartSize: -1}
+				Expect(cfg.Validate()).
+					To(MatchError(ContainSubstring("stream_part_size")))
 			})
 		})
 
@@ -194,7 +202,7 @@ var _ = Describe("Router", func() {
 			app := newFiberApp(fiber.Config{})
 			router.BindTo(app)
 			ctx := router.Context()
-			Expect(ctx.Err()).ToNot(HaveOccurred())
+			Expect(ctx.Err()).To(Succeed())
 			Expect(app.Shutdown()).To(Succeed())
 			Expect(ctx.Done()).To(BeClosed())
 		})
@@ -232,23 +240,9 @@ var _ = Describe("Router", func() {
 						return testutil.Response(req), nil
 					},
 				)
-				router.BindTo(app)
-				addr := serveApp(app)
+				addr := bindAndServe(app, router, "/echo")
 
-				Eventually(func(g Gomega) {
-					g.Expect(pollHealth("http://" + addr.String() + "/echo")).
-						To(Succeed())
-				}).WithPolling(time.Millisecond).Should(Succeed())
-
-				client := MustSucceed(
-					fhttp.NewUnaryClient[testutil.Request, testutil.Response](
-						fhttp.UnaryClientConfig{
-							Errors:   errorCodec(),
-							Encoder:  json.Codec,
-							Decoders: []xhttp.Decoder{json.Codec},
-						},
-					),
-				)
+				client := newUnaryClient()
 				res := MustSucceed(
 					client.Send(
 						specCtx,
@@ -285,15 +279,7 @@ var _ = Describe("Router", func() {
 					close(handlerCtxDone)
 					return ctx.Err()
 				})
-				router.BindTo(app)
-
-				addr := serveApp(app)
-
-				Eventually(func(g Gomega) {
-					g.Expect(
-						pollHealth("http://" + addr.String() + "/anything"),
-					).To(Succeed())
-				}).WithPolling(time.Millisecond).Should(Succeed())
+				addr := bindAndServe(app, router, "/anything")
 
 				client := MustSucceed(
 					fhttp.NewStreamClient[testutil.Request, testutil.Response](
@@ -344,12 +330,7 @@ var _ = Describe("Router", func() {
 					}
 					return stream.Send(testutil.Response(req))
 				})
-				router.BindTo(app)
-				addr := serveApp(app)
-				Eventually(func(g Gomega) {
-					g.Expect(pollHealth("http://" + addr.String() + "/anything")).
-						To(Succeed())
-				}).WithPolling(time.Millisecond).Should(Succeed())
+				addr := bindAndServe(app, router, "/anything")
 				client := MustSucceed(
 					fhttp.NewStreamClient[testutil.Request, testutil.Response](
 						fhttp.StreamClientConfig{
@@ -383,26 +364,7 @@ var _ = Describe("Router", func() {
 				server := router.NewStreamServer[testutil.Request, testutil.Response](
 					"/stream",
 				)
-				server.Use(freighter.MiddlewareFunc(func(
-					ctx freighter.Context,
-					next freighter.Next,
-				) (freighter.Context, error) {
-					dCtx, cancel := context.WithCancelCause(ctx.Context)
-					defer cancel(nil)
-					go func() {
-						select {
-						case <-endSession:
-							cancel(errEnded)
-						case <-dCtx.Done():
-						}
-					}()
-					ctx.Context = dCtx
-					oCtx, err := next(ctx)
-					if cause := context.Cause(dCtx); errors.Is(cause, errEnded) {
-						return oCtx, cause
-					}
-					return oCtx, err
-				}))
+				server.Use(testutil.CancelOnClose(endSession, errEnded))
 				handlerEntered := make(chan struct{})
 				received := make(chan error, 1)
 				server.BindHandler(func(
@@ -414,13 +376,7 @@ var _ = Describe("Router", func() {
 					received <- err
 					return err
 				})
-				router.BindTo(app)
-				addr := serveApp(app)
-				Eventually(func(g Gomega) {
-					g.Expect(
-						pollHealth("http://" + addr.String() + "/anything"),
-					).To(Succeed())
-				}).WithPolling(time.Millisecond).Should(Succeed())
+				addr := bindAndServe(app, router, "/anything")
 				client := MustSucceed(
 					fhttp.NewStreamClient[testutil.Request, testutil.Response](
 						fhttp.StreamClientConfig{
@@ -467,24 +423,9 @@ var _ = Describe("Router", func() {
 					calls++
 					return next(ctx)
 				}))
-				router.BindTo(app)
+				addr := bindAndServe(app, router, "/anything")
 
-				addr := serveApp(app)
-				Eventually(func(g Gomega) {
-					g.Expect(
-						pollHealth("http://" + addr.String() + "/anything"),
-					).To(Succeed())
-				}).WithPolling(time.Millisecond).Should(Succeed())
-
-				client := MustSucceed(
-					fhttp.NewUnaryClient[testutil.Request, testutil.Response](
-						fhttp.UnaryClientConfig{
-							Errors:   errorCodec(),
-							Encoder:  json.Codec,
-							Decoders: []xhttp.Decoder{json.Codec},
-						},
-					),
-				)
+				client := newUnaryClient()
 				MustSucceed(
 					client.Send(
 						specCtx,
@@ -523,24 +464,9 @@ var _ = Describe("Router", func() {
 						return testutil.Response(req), nil
 					},
 				)
-				router.BindTo(app)
+				addr := bindAndServe(app, router, "/anything")
 
-				addr := serveApp(app)
-				Eventually(func(g Gomega) {
-					g.Expect(
-						pollHealth("http://" + addr.String() + "/anything"),
-					).To(Succeed())
-				}).WithPolling(time.Millisecond).Should(Succeed())
-
-				client := MustSucceed(
-					fhttp.NewUnaryClient[testutil.Request, testutil.Response](
-						fhttp.UnaryClientConfig{
-							Errors:   errorCodec(),
-							Encoder:  json.Codec,
-							Decoders: []xhttp.Decoder{json.Codec},
-						},
-					),
-				)
+				client := newUnaryClient()
 				Expect(
 					client.Send(
 						specCtx,
@@ -592,24 +518,9 @@ var _ = Describe("Router", func() {
 						return next(ctx)
 					}),
 				)
-				router.BindTo(app)
+				addr := bindAndServe(app, router, "/anything")
 
-				addr := serveApp(app)
-				Eventually(func(g Gomega) {
-					g.Expect(
-						pollHealth("http://" + addr.String() + "/anything"),
-					).To(Succeed())
-				}).WithPolling(time.Millisecond).Should(Succeed())
-
-				client := MustSucceed(
-					fhttp.NewUnaryClient[testutil.Request, testutil.Response](
-						fhttp.UnaryClientConfig{
-							Errors:   errorCodec(),
-							Encoder:  json.Codec,
-							Decoders: []xhttp.Decoder{json.Codec},
-						},
-					),
-				)
+				client := newUnaryClient()
 				Expect(
 					client.Send(
 						specCtx,
@@ -625,3 +536,27 @@ var _ = Describe("Router", func() {
 		)
 	})
 })
+
+// bindAndServe binds router to app, serves app, and returns its address once it answers
+// a GET of path.
+func bindAndServe(app *fiber.App, router *fhttp.Router, path string) address.Address {
+	GinkgoHelper()
+	router.BindTo(app)
+	addr := serveApp(app)
+	Eventually(func(g Gomega) {
+		g.Expect(pollHealth("http://" + addr.String() + path)).To(Succeed())
+	}).WithPolling(time.Millisecond).Should(Succeed())
+	return addr
+}
+
+// newUnaryClient returns a JSON unary client of test requests and responses.
+func newUnaryClient() freighter.UnaryClient[testutil.Request, testutil.Response] {
+	GinkgoHelper()
+	return MustSucceed(fhttp.NewUnaryClient[testutil.Request, testutil.Response](
+		fhttp.UnaryClientConfig{
+			Errors:   errorCodec(),
+			Encoder:  json.Codec,
+			Decoders: []xhttp.Decoder{json.Codec},
+		},
+	))
+}

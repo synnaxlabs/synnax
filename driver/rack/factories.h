@@ -68,7 +68,7 @@ void configure_integration(
 /// @brief adds the NI factory, or a stand-in where this platform's build leaves NI out.
 void configure_ni(const Config &config, FactoryList &factories);
 
-/// @brief adds the LabJack factory, or a stand-in where this platform's build leaves
-/// LabJack out.
-void configure_labjack(const Config &config, FactoryList &factories);
+/// @brief adds the CAN factory where this platform's build reaches CAN buses. Elsewhere
+/// a CAN task fails as a task that no integration runs.
+void configure_can(const Config &config, FactoryList &factories);
 }

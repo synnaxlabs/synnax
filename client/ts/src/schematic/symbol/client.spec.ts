@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { group } from "@/group";
@@ -15,14 +15,19 @@ import { NotFoundError } from "@/index";
 import { query } from "@/query";
 import type { resource } from "@/resource";
 import { schematic } from "@/schematic";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  countRequests,
+  createTestClient,
+  expectLive,
+  RECONCILE_RETRY,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 
 const SYMBOL_DATA: schematic.symbol.New["data"] = {
   drawing: { type: "svg", markup: "<svg></svg>" },
   handles: [],
-  variant: "sensor",
 };
 
 const createSymbolGroup = async (parent?: resource.ID): Promise<group.Group> =>
@@ -47,7 +52,6 @@ describe("Symbol Client", () => {
         data: {
           drawing: { type: "svg", markup: "<svg></svg>" },
           handles: [],
-          variant: "sensor",
         },
         group: symbolGroup.key,
       });
@@ -63,7 +67,6 @@ describe("Symbol Client", () => {
             data: {
               drawing: { type: "svg", markup: "<svg></svg>" },
               handles: [],
-              variant: "sensor",
             },
             group: symbolGroup.key,
           },
@@ -72,7 +75,6 @@ describe("Symbol Client", () => {
             data: {
               drawing: { type: "svg", markup: "<svg></svg>" },
               handles: [],
-              variant: "sensor",
             },
             group: symbolGroup.key,
           },
@@ -91,7 +93,6 @@ describe("Symbol Client", () => {
         data: {
           drawing: { type: "svg", markup: "<svg></svg>" },
           handles: [],
-          variant: "sensor",
         },
         group: symbolGroup.key,
       });
@@ -109,7 +110,6 @@ describe("Symbol Client", () => {
             data: {
               drawing: { type: "svg", markup: "<svg></svg>" },
               handles: [],
-              variant: "sensor",
             },
             group: symbolGroup.key,
           },
@@ -118,7 +118,6 @@ describe("Symbol Client", () => {
             data: {
               drawing: { type: "svg", markup: "<svg></svg>" },
               handles: [],
-              variant: "sensor",
             },
             group: symbolGroup.key,
           },
@@ -141,14 +140,8 @@ describe("Symbol Client", () => {
           group: symbolGroup.key,
         })),
       });
-      await expect
-        .poll(async () => {
-          const results = await client.schematics.symbols.retrieve({
-            searchTerm: prefix,
-          });
-          return results.map((s) => s.name).sort();
-        })
-        .toEqual(names);
+      const results = await client.schematics.symbols.retrieve({ searchTerm: prefix });
+      expect(results.map((s) => s.name).sort()).toEqual(names);
     });
 
     it("should retrieve symbols by where", async () => {
@@ -159,15 +152,11 @@ describe("Symbol Client", () => {
           { name: `${prefix}-2`, data: SYMBOL_DATA, group: symbolGroup.key },
         ],
       });
-      await expect
-        .poll(async () => {
-          const results = await client.schematics.symbols.retrieve({
-            searchTerm: prefix,
-            where: { not: { key: { eq: first.key } } },
-          });
-          return results.map((s) => s.name);
-        })
-        .toEqual([`${prefix}-2`]);
+      const results = await client.schematics.symbols.retrieve({
+        searchTerm: prefix,
+        where: { not: { key: { eq: first.key } } },
+      });
+      expect(results.map((s) => s.name)).toEqual([`${prefix}-2`]);
     });
   });
 
@@ -202,15 +191,11 @@ describe("Symbol Client", () => {
           { name: "pump", data: SYMBOL_DATA, group: g.key },
         ],
       });
-      await expect
-        .poll(async () => {
-          const results = await client.schematics.symbols.retrieve({
-            groups: [g.key],
-            searchTerm: prefix,
-          });
-          return results.map((s) => s.name);
-        })
-        .toEqual([`${prefix}-valve`]);
+      const results = await client.schematics.symbols.retrieve({
+        groups: [g.key],
+        searchTerm: prefix,
+      });
+      expect(results.map((s) => s.name)).toEqual([`${prefix}-valve`]);
     });
 
     it("should combine a group with a where", async () => {
@@ -362,7 +347,6 @@ describe("Symbol Client", () => {
         data: {
           drawing: { type: "svg", markup: "<svg></svg>" },
           handles: [],
-          variant: "sensor",
         },
         group: symbolGroup.key,
       });
@@ -398,7 +382,6 @@ describe("Symbol Client", () => {
         data: {
           drawing: { type: "svg", markup: "<svg></svg>" },
           handles: [],
-          variant: "sensor",
         },
         group: symbolGroup.key,
       });
@@ -679,6 +662,55 @@ describe("Symbol Client", () => {
         off();
       }
     });
+
+    it(
+      "should fetch a list that reads uses again only for a foreign symbol it matches",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const [key, otherKey] = [uuid.create(), uuid.create()];
+        const c = createTestClient();
+        await waitForStreamLive(c.connection);
+        const list = c.schematics.symbols.watch({
+          where: { key: { in: [key] } },
+          includeUses: true,
+        });
+        // Lists the foreign symbol that the list with uses does not match.
+        const others = c.schematics.symbols.watch({
+          where: { key: { in: [otherKey] } },
+        });
+        const offs = [list.onChange(() => {}), others.onChange(() => {})];
+        const create = async (k: schematic.symbol.Key) =>
+          await client.schematics.symbols.create({
+            key: k,
+            name: id.create(),
+            data: SYMBOL_DATA,
+            group: symbolGroup.key,
+          });
+        try {
+          await list.retrieve();
+          await others.retrieve();
+          const count = await countRequests(c);
+          await create(otherKey);
+          await expect
+            .poll(() => others.getCached()?.records.map((s) => s.key))
+            .toEqual([otherKey]);
+          // Past the debounce of a refetch that the symbol could start.
+          await sleep.sleep(TimeSpan.milliseconds(250));
+          const listFetches = count
+            .to("/schematic/symbol/retrieve")
+            .filter((req) => (req as { includeUses?: boolean }).includeUses === true);
+          expect(listFetches).toHaveLength(0);
+          await create(key);
+          await expect
+            .poll(() =>
+              list.getCached()?.records.map((s) => ({ key: s.key, uses: s.uses })),
+            )
+            .toEqual([{ key, uses: [] }]);
+        } finally {
+          offs.forEach((off) => off());
+        }
+      },
+    );
   });
 
   describe("retrieveBuiltins", () => {

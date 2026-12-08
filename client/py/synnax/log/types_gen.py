@@ -50,7 +50,7 @@ class Order(BaseModel):
     """Is a sort of logs.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -147,7 +147,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the logs to retrieve. An absent where selects all of them.
         search_term: Keeps the logs that match the term, closest match first.
-        order: Sorts the logs. An absent order sorts them by key.
+        order: Sorts the logs. An absent order returns them in no set order.
         after: Starts the logs strictly past this position in their order.
         limit: Is the most logs to return.
     """
@@ -169,7 +169,7 @@ class Log(BaseModel):
         key: Is the unique identifier for this log.
         name: Is a human-readable name for the log.
         channels: Are the channels displayed in this log.
-        timestamp_precision: Is the precision of displayed timestamps (0-3).
+        timestamp_precision: Is the precision of displayed timestamps (0-9).
         channel_names_hidden: Is true when channel names are hidden.
         timestamps_hidden: Is true when entry timestamps are hidden.
         time_zone: Is the time zone of the line times and day rows of the log.
@@ -180,7 +180,7 @@ class Log(BaseModel):
     key: Key = Field(default_factory=uuid4)
     name: str = Field(min_length=1)
     channels: list[ChannelEntry] = Field(default_factory=list)
-    timestamp_precision: int = Field(default=0, ge=0, le=3)
+    timestamp_precision: int = Field(default=0, ge=0, le=9)
     channel_names_hidden: bool = False
     timestamps_hidden: bool = False
     time_zone: telem.TimeZone = "local"
@@ -197,9 +197,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         logs: Are the logs the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     logs: list[Log] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

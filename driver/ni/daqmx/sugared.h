@@ -20,23 +20,27 @@
 #include "driver/ni/daqmx/api.h"
 
 namespace driver::ni::daqmx {
-const x::errors::Error CRITICAL_ERROR = errors::CRITICAL_HARDWARE_ERROR.sub("ni");
-const x::errors::Error TEMPORARY_ERROR = errors::TEMPORARY_HARDWARE_ERROR.sub("ni");
-const x::errors::Error FIELD_ERROR = CRITICAL_ERROR.sub("field");
-const x::errors::Error ANALOG_WRITE_OUT_OF_BOUNDS = CRITICAL_ERROR.sub("200561");
-const x::errors::Error APPLICATION_TOO_SLOW = CRITICAL_ERROR.sub("200729");
-const x::errors::Error DEVICE_DISCONNECTED = CRITICAL_ERROR.sub("88710");
-const x::errors::Error RESOURCE_NOT_AVAILABLE = CRITICAL_ERROR.sub("88708");
-const x::errors::Error DEVICE_DISCONNECTED_2 = CRITICAL_ERROR.sub("88709");
-const x::errors::Error ADC_CONVERSION_ERROR = CRITICAL_ERROR.sub("200019");
-const x::errors::Error RESOURCE_RESERVED = CRITICAL_ERROR.sub("201105");
-const x::errors::Error ROUTING_ERROR = CRITICAL_ERROR.sub("89130");
-const x::errors::Error ATTRIBUTE_NOT_SUPPORTED = CRITICAL_ERROR.sub("200197");
-const auto TEMPORARILY_UNREACHABLE = x::errors::Error(
+inline const x::errors::Error CRITICAL_ERROR = errors::CRITICAL_HARDWARE_ERROR.sub(
+    "ni"
+);
+inline const x::errors::Error TEMPORARY_ERROR = errors::TEMPORARY_HARDWARE_ERROR.sub(
+    "ni"
+);
+inline const x::errors::Error FIELD_ERROR = CRITICAL_ERROR.sub("field");
+inline const x::errors::Error ANALOG_WRITE_OUT_OF_BOUNDS = CRITICAL_ERROR.sub("200561");
+inline const x::errors::Error APPLICATION_TOO_SLOW = CRITICAL_ERROR.sub("200729");
+inline const x::errors::Error DEVICE_DISCONNECTED = CRITICAL_ERROR.sub("88710");
+inline const x::errors::Error RESOURCE_NOT_AVAILABLE = CRITICAL_ERROR.sub("88708");
+inline const x::errors::Error DEVICE_DISCONNECTED_2 = CRITICAL_ERROR.sub("88709");
+inline const x::errors::Error ADC_CONVERSION_ERROR = CRITICAL_ERROR.sub("200019");
+inline const x::errors::Error RESOURCE_RESERVED = CRITICAL_ERROR.sub("201105");
+inline const x::errors::Error ROUTING_ERROR = CRITICAL_ERROR.sub("89130");
+inline const x::errors::Error ATTRIBUTE_NOT_SUPPORTED = CRITICAL_ERROR.sub("200197");
+inline const auto TEMPORARILY_UNREACHABLE = x::errors::Error(
     TEMPORARY_ERROR,
     "The device is temporarily unreachable. The Driver will keep trying to reach it."
 );
-const auto REQUIRES_RESTART = x::errors::Error(
+inline const auto REQUIRES_RESTART = x::errors::Error(
     TEMPORARILY_UNREACHABLE,
     "The Driver is restarting the task to recover."
 );
@@ -2432,7 +2436,7 @@ public:
     x::errors::Error
     GetReadTotalSampPerChanAcquired(TaskHandle taskHandle, uInt64 *data);
 
-    /// @brief reads a string attribute of a device. A first call asks DAQmx for the
+    /// @brief reads a string attribute of a device. A first call asks NI-DAQmx for the
     /// size, so the value is never cut.
     std::pair<std::string, x::errors::Error>
     GetDeviceAttributeString(const char deviceName[], int32 attribute);

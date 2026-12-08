@@ -35,8 +35,8 @@ import { Input } from "@/input";
 import { List } from "@/list";
 import { Menu } from "@/menu";
 import { Portal } from "@/portal";
+import { Shortcut } from "@/shortcut";
 import { computed, renderThemed, resolve, withMotion } from "@/styletest";
-import { Triggers } from "@/triggers";
 
 const TALL = <div style={{ height: 2000, flexShrink: 0 }}>Tall</div>;
 const WIDE = <p>{"wide ".repeat(200)}</p>;
@@ -47,12 +47,12 @@ const openDialog = async (
   dialogProps: Dialog.DialogProps = {},
 ): Promise<{ trigger: Element; dialog: Element; unmount: () => unknown }> => {
   const { getByText, unmount } = await renderThemed(
-    <Triggers.Provider>
+    <Shortcut.Provider>
       <Dialog.Frame variant={variant}>
         <Dialog.Trigger>Toggle</Dialog.Trigger>
         <Dialog.Dialog {...dialogProps}>{content}</Dialog.Dialog>
       </Dialog.Frame>
-    </Triggers.Provider>,
+    </Shortcut.Provider>,
   );
   const trigger = getByText("Toggle").element();
   await userEvent.click(trigger);
@@ -114,15 +114,16 @@ const field = (name: string): HTMLElement => html(page.getByLabelText(name));
 const openModal = async (
   content: ReactNode,
   behind?: ReactNode,
+  props?: Dialog.DialogProps,
 ): Promise<{ trigger: HTMLElement; dialog: Element }> => {
   await renderThemed(
-    <Triggers.Provider>
+    <Shortcut.Provider>
       {behind}
       <Dialog.Frame variant="modal">
         <Dialog.Trigger>Open</Dialog.Trigger>
-        <Dialog.Dialog>{content}</Dialog.Dialog>
+        <Dialog.Dialog {...props}>{content}</Dialog.Dialog>
       </Dialog.Frame>
-    </Triggers.Provider>,
+    </Shortcut.Provider>,
   );
   const trigger = button("Open");
   trigger.focus();
@@ -134,14 +135,14 @@ const openModal = async (
 /** Opens a dropdown from the keyboard, between a field before it and one after it. */
 const openDropdown = async (content: ReactNode): Promise<HTMLElement> => {
   await renderThemed(
-    <Triggers.Provider>
+    <Shortcut.Provider>
       <input aria-label="Before" />
       <Dialog.Frame>
         <Dialog.Trigger>Menu</Dialog.Trigger>
         <Dialog.Dialog>{content}</Dialog.Dialog>
       </Dialog.Frame>
       <input aria-label="After" />
-    </Triggers.Provider>,
+    </Shortcut.Provider>,
   );
   const trigger = button("Menu");
   trigger.focus();
@@ -181,10 +182,56 @@ const Widening = (): ReactElement => {
   );
 };
 
+/** A dropdown whose content a button in it widens and narrows again. */
+const Stretching = (): ReactElement => {
+  const [width, setWidth] = useState(100);
+  return (
+    <div style={{ display: "flex", justifyContent: "flex-end", width: "724px" }}>
+      <Dialog.Frame>
+        <Dialog.Trigger>Menu</Dialog.Trigger>
+        <Dialog.Dialog>
+          <button style={{ width }} onClick={() => setWidth(width === 100 ? 500 : 100)}>
+            Resize
+          </button>
+        </Dialog.Dialog>
+      </Dialog.Frame>
+    </div>
+  );
+};
+
+/** A part of a trigger that opens the dialog against itself, as a tag does. */
+const Part = ({
+  name,
+  style,
+}: {
+  name: string;
+  style: CSSProperties;
+}): ReactElement => {
+  const { toggleAt } = Dialog.useContext();
+  return (
+    <button style={style} onClick={(e) => toggleAt(e.currentTarget)}>
+      {name}
+    </button>
+  );
+};
+
+/** A trigger with one part at the middle of the window and one at its right edge. */
+const Parts = (): ReactElement => (
+  <Dialog.Frame>
+    <div style={{ display: "flex", width: "1000px" }}>
+      <Part name="Middle" style={{ marginLeft: 500 }} />
+      <Part name="Edge" style={{ marginLeft: "auto" }} />
+    </div>
+    <Dialog.Dialog>
+      <div style={{ width: 300, height: 50 }} />
+    </Dialog.Dialog>
+  </Dialog.Frame>
+);
+
 const ITEMS = Array.from({ length: 200 }, (_, i) => `item-${i}`);
 
 const VirtualList = (): ReactElement => (
-  <Triggers.Provider>
+  <Shortcut.Provider>
     <Dialog.Frame>
       <Dialog.Trigger>Toggle</Dialog.Trigger>
       <Dialog.Dialog>
@@ -201,7 +248,7 @@ const VirtualList = (): ReactElement => (
         </List.Frame>
       </Dialog.Dialog>
     </Dialog.Frame>
-  </Triggers.Provider>
+  </Shortcut.Provider>
 );
 
 /** @returns a snapshot of each dialog added to the page, taken before it is painted. */
@@ -233,12 +280,12 @@ const SEARCH = <input aria-label="Search" autoFocus />;
 const Anchored = (): ReactElement => {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   return (
-    <Triggers.Provider>
+    <Shortcut.Provider>
       <button ref={setAnchor}>Anchor</button>
       <Dialog.Frame id="anchored" anchor={anchor}>
         <Dialog.Dialog>{SEARCH}</Dialog.Dialog>
       </Dialog.Frame>
-    </Triggers.Provider>
+    </Shortcut.Provider>
   );
 };
 
@@ -252,11 +299,36 @@ const MenuTarget = (): ReactElement => {
   );
 };
 
+/**
+ * A dropdown one area deeper than the context menu around it. A right click in the
+ * dropdown opens the outer menu over it.
+ */
+const UnderMenu = (): ReactElement => {
+  const ctx = Menu.useContextMenu();
+  return (
+    <Shortcut.Provider>
+      <Menu.ContextMenu
+        menu={() => <Menu.Item itemKey="copy">Copy</Menu.Item>}
+        {...ctx}
+      >
+        <div onContextMenu={ctx.open}>
+          <Shortcut.Area active>
+            <Dialog.Frame>
+              <Dialog.Trigger>Menu</Dialog.Trigger>
+              <Dialog.Dialog>{SEARCH}</Dialog.Dialog>
+            </Dialog.Frame>
+          </Shortcut.Area>
+        </div>
+      </Menu.ContextMenu>
+    </Shortcut.Provider>
+  );
+};
+
 /** A dropdown holding another, whose button closes both in one render. */
 const Nested = (): ReactElement => {
   const [visible, setVisible] = useState(false);
   return (
-    <Triggers.Provider>
+    <Shortcut.Provider>
       <Dialog.Frame visible={visible} onVisibleChange={setVisible}>
         <Dialog.Trigger>Menu</Dialog.Trigger>
         <Dialog.Dialog>
@@ -268,7 +340,39 @@ const Nested = (): ReactElement => {
           </Dialog.Frame>
         </Dialog.Dialog>
       </Dialog.Frame>
-    </Triggers.Provider>
+    </Shortcut.Provider>
+  );
+};
+
+/** A modal body that grows to most of the window when its button is clicked. */
+const GrowingBody = (): ReactElement => {
+  const [grown, setGrown] = useState(false);
+  const style: CSSProperties = { height: grown ? window.innerHeight * 0.7 : 20 };
+  return (
+    <>
+      <button onClick={() => setGrown(true)}>Grow</button>
+      <div style={style} />
+    </>
+  );
+};
+
+/**
+ * A modal body that grows to most of the window, then grows again in an update that is
+ * still pending when the frame reads the first size.
+ */
+const TwiceGrowingBody = (): ReactElement => {
+  const [grown, setGrown] = useState(false);
+  const [extra, setExtra] = useState(false);
+  const grow = (): void => {
+    setGrown(true);
+    requestAnimationFrame(() => setExtra(true));
+  };
+  const height = (grown ? window.innerHeight * 0.7 : 20) + (extra ? 30 : 0);
+  return (
+    <>
+      <button onClick={grow}>Grow</button>
+      <div style={{ height }} />
+    </>
   );
 };
 
@@ -303,7 +407,7 @@ const Chain = (): ReactElement => {
   const [step, setStep] = useState<"first" | "second" | null>(null);
   const close = () => setStep(null);
   return (
-    <Triggers.Provider>
+    <Shortcut.Provider>
       <button onClick={() => setStep("first")}>Start</button>
       <Dialog.Frame variant="modal" visible={step === "first"} onVisibleChange={close}>
         <Dialog.Dialog>
@@ -315,7 +419,7 @@ const Chain = (): ReactElement => {
           <input aria-label="Name" autoFocus />
         </Dialog.Dialog>
       </Dialog.Frame>
-    </Triggers.Provider>
+    </Shortcut.Provider>
   );
 };
 
@@ -409,14 +513,14 @@ describe("Dialog", () => {
         return <input ref={ref} aria-label="Search" autoFocus />;
       };
       await renderThemed(
-        <Triggers.Provider>
+        <Shortcut.Provider>
           <Dialog.Frame>
             <Dialog.Trigger>Menu</Dialog.Trigger>
             <Dialog.Dialog>
               <Field />
             </Dialog.Dialog>
           </Dialog.Frame>
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
       await userEvent.click(button("Menu"));
       await expect.element(page.getByLabelText("Search")).toHaveFocus();
@@ -627,15 +731,29 @@ describe("Dialog", () => {
         expect(page.getByRole("dialog").query()).not.toBeNull();
       });
 
+      it("should close a context menu over it before itself on Escape", async () => {
+        await renderThemed(<UnderMenu />);
+        button("Menu").focus();
+        await userEvent.keyboard("{Enter}");
+        await expect.element(page.getByLabelText("Search")).toHaveFocus();
+        await userEvent.click(page.getByLabelText("Search"), { button: "right" });
+        await expect.element(page.getByRole("menu")).toBeInTheDocument();
+        await userEvent.keyboard("{Escape}");
+        await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+        expect(page.getByRole("dialog").query()).not.toBeNull();
+        await userEvent.keyboard("{Escape}");
+        await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+      });
+
       it("should stay open when the window gives the focus back", async () => {
         await renderThemed(
-          <Triggers.Provider>
+          <Shortcut.Provider>
             <input aria-label="Before" />
             <Dialog.Frame id="menu">
               <Dialog.Trigger>Menu</Dialog.Trigger>
               <Dialog.Dialog>Content</Dialog.Dialog>
             </Dialog.Frame>
-          </Triggers.Provider>,
+          </Shortcut.Provider>,
         );
         const before = field("Before");
         before.focus();
@@ -831,6 +949,63 @@ describe("Dialog", () => {
       });
     });
 
+    describe("name", () => {
+      it("should name the native dialog by the label and description of its surface", async () => {
+        const { dialog } = await openModal(
+          <>
+            <h2 id="modal-title">Settings</h2>
+            <p id="modal-description">Changes apply to every window.</p>
+          </>,
+          undefined,
+          { "aria-labelledby": "modal-title", "aria-describedby": "modal-description" },
+        );
+        expect(dialog.tagName).toBe("DIALOG");
+        await expect.element(page.getByRole("dialog")).toHaveAccessibleName("Settings");
+        await expect
+          .element(page.getByRole("dialog"))
+          .toHaveAccessibleDescription("Changes apply to every window.");
+      });
+    });
+
+    describe("position", () => {
+      it("should place a modal that grows in the frame that it grows", async () => {
+        const { dialog } = await openModal(<GrowingBody />);
+        const surface = surfaceOf(dialog);
+        const shifted = CSS.BM("dialog", "modal", "position", "shifted");
+        // This observer comes after the frame's, so it reads the class that the frame
+        // set for the same size, before the browser paints it.
+        const seen: boolean[] = [];
+        const observer = new ResizeObserver(() =>
+          seen.push(surface.classList.contains(shifted)),
+        );
+        observer.observe(surface);
+        onTestFinished(() => observer.disconnect());
+        await expect.poll(() => seen).toEqual([false]);
+        await userEvent.click(button("Grow"));
+        await expect.element(surface).toHaveClass(shifted);
+        expect(seen).toEqual([false, true]);
+      });
+
+      it("should not commit other updates as it moves a modal that grows", async () => {
+        const loops: string[] = [];
+        const handleError = ({ message }: ErrorEvent): void => {
+          if (message.startsWith("ResizeObserver loop")) loops.push(message);
+        };
+        window.addEventListener("error", handleError);
+        onTestFinished(() => window.removeEventListener("error", handleError));
+        const { dialog } = await openModal(<TwiceGrowingBody />);
+        const surface = surfaceOf(dialog);
+        await userEvent.click(button("Grow"));
+        await expect
+          .poll(() => surface.offsetHeight)
+          .toBeGreaterThan(window.innerHeight * 0.7 + 20);
+        await expect
+          .element(surface)
+          .toHaveClass(CSS.BM("dialog", "modal", "position", "shifted"));
+        expect(loops).toEqual([]);
+      });
+    });
+
     describe("native dialog", () => {
       it("should open as a modal dialog in the top layer", async () => {
         const { dialog } = await openModal(FIELDS);
@@ -860,11 +1035,11 @@ describe("Dialog", () => {
 
       it("should show the dialog again when its owner keeps it open", async () => {
         await renderThemed(
-          <Triggers.Provider>
+          <Shortcut.Provider>
             <Dialog.Frame variant="modal" visible onVisibleChange={() => {}}>
               <Dialog.Dialog>Busy</Dialog.Dialog>
             </Dialog.Frame>
-          </Triggers.Provider>,
+          </Shortcut.Provider>,
         );
         const dialog = page.getByRole("dialog").element();
         assert(dialog instanceof HTMLDialogElement);
@@ -1009,14 +1184,14 @@ describe("Dialog", () => {
 
   it("should not display the dialog content by default", () => {
     const c = render(
-      <Triggers.Provider>
+      <Shortcut.Provider>
         <Dialog.Frame>
           <Dialog.Trigger>Toggle</Dialog.Trigger>
           <Dialog.Dialog>
             <p>Content</p>
           </Dialog.Dialog>
         </Dialog.Frame>
-      </Triggers.Provider>,
+      </Shortcut.Provider>,
     );
     expect(c.getByText("Toggle")).toBeTruthy();
     expect(c.queryByText("Content")).toBeNull();
@@ -1024,14 +1199,14 @@ describe("Dialog", () => {
 
   it("should display the dialog content when the trigger is clicked", () => {
     const c = render(
-      <Triggers.Provider>
+      <Shortcut.Provider>
         <Dialog.Frame>
           <Dialog.Trigger>Toggle</Dialog.Trigger>
           <Dialog.Dialog>
             <p>Content</p>
           </Dialog.Dialog>
         </Dialog.Frame>
-      </Triggers.Provider>,
+      </Shortcut.Provider>,
     );
     fireEvent.click(c.getByText("Toggle"));
     expect(c.getByText("Content")).toBeTruthy();
@@ -1039,14 +1214,14 @@ describe("Dialog", () => {
 
   it("should toggle the dialog when the trigger is clicked again", () => {
     const c = render(
-      <Triggers.Provider>
+      <Shortcut.Provider>
         <Dialog.Frame>
           <Dialog.Trigger>Toggle</Dialog.Trigger>
           <Dialog.Dialog>
             <p>Content</p>
           </Dialog.Dialog>
         </Dialog.Frame>
-      </Triggers.Provider>,
+      </Shortcut.Provider>,
     );
     fireEvent.click(c.getByText("Toggle"));
     fireEvent.click(c.getByText("Toggle"));
@@ -1055,36 +1230,30 @@ describe("Dialog", () => {
 
   it("should hide the dialog when the escape key is pressed", () => {
     const c = render(
-      <Triggers.Provider>
+      <Shortcut.Provider>
         <Dialog.Frame>
           <Dialog.Trigger>Toggle</Dialog.Trigger>
           <Dialog.Dialog>
             <p>Content</p>
           </Dialog.Dialog>
         </Dialog.Frame>
-      </Triggers.Provider>,
+      </Shortcut.Provider>,
     );
     fireEvent.click(c.getByText("Toggle"));
-    fireEvent.keyDown(c.container, { code: "Escape" });
+    fireEvent.keyDown(c.container, { key: "Escape", code: "Escape" });
     expect(c.queryByText("Content")).toBeNull();
   });
 
   describe("escape propagation", () => {
     const EscapeListener = ({ onEscape }: { onEscape: () => void }): null => {
-      Triggers.use({
-        triggers: [["Escape"]],
-        callback: ({ stage }) => {
-          if (stage === "start") onEscape();
-        },
-        loose: true,
-      });
+      Shortcut.useCommand(Shortcut.CANCEL_COMMAND, onEscape);
       return null;
     };
 
     it("should stop propagation to lower-priority Escape subscribers when a non-modal dialog closes", () => {
       const onEscape = vi.fn();
       const c = render(
-        <Triggers.Provider>
+        <Shortcut.Provider>
           <EscapeListener onEscape={onEscape} />
           <Dialog.Frame variant="floating">
             <Dialog.Trigger>Toggle</Dialog.Trigger>
@@ -1092,10 +1261,10 @@ describe("Dialog", () => {
               <p>Content</p>
             </Dialog.Dialog>
           </Dialog.Frame>
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
       fireEvent.click(c.getByText("Toggle"));
-      fireEvent.keyDown(c.container, { code: "Escape" });
+      fireEvent.keyDown(c.container, { key: "Escape", code: "Escape" });
       expect(c.queryByText("Content")).toBeNull();
       expect(onEscape).not.toHaveBeenCalled();
     });
@@ -1103,7 +1272,7 @@ describe("Dialog", () => {
     it("should stop propagation to lower-priority Escape subscribers when a modal dialog closes", async () => {
       const onEscape = vi.fn();
       const c = render(
-        <Triggers.Provider>
+        <Shortcut.Provider>
           <EscapeListener onEscape={onEscape} />
           <Dialog.Frame variant="modal">
             <Dialog.Trigger>Toggle</Dialog.Trigger>
@@ -1111,7 +1280,7 @@ describe("Dialog", () => {
               <p>Content</p>
             </Dialog.Dialog>
           </Dialog.Frame>
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
       await userEvent.click(c.getByText("Toggle"));
       await userEvent.keyboard("{Escape}");
@@ -1121,7 +1290,7 @@ describe("Dialog", () => {
 
     it("should close nested floating dialogs one Escape at a time", () => {
       const c = render(
-        <Triggers.Provider>
+        <Shortcut.Provider>
           <Dialog.Frame variant="floating">
             <Dialog.Trigger>Outer</Dialog.Trigger>
             <Dialog.Dialog>
@@ -1134,22 +1303,22 @@ describe("Dialog", () => {
               </Dialog.Frame>
             </Dialog.Dialog>
           </Dialog.Frame>
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
       fireEvent.click(c.getByText("Outer"));
       fireEvent.click(c.getByText("Inner"));
-      fireEvent.keyDown(c.container, { code: "Escape" });
+      fireEvent.keyDown(c.container, { key: "Escape", code: "Escape" });
       expect(c.queryByText("Inner content")).toBeNull();
       expect(c.queryByText("Outer content")).not.toBeNull();
-      fireEvent.keyUp(c.container, { code: "Escape" });
-      fireEvent.keyDown(c.container, { code: "Escape" });
+      fireEvent.keyUp(c.container, { key: "Escape", code: "Escape" });
+      fireEvent.keyDown(c.container, { key: "Escape", code: "Escape" });
       expect(c.queryByText("Outer content")).toBeNull();
     });
 
     it("should let Escape propagate to lower-priority subscribers when no dialog is open", () => {
       const onEscape = vi.fn();
       const c = render(
-        <Triggers.Provider>
+        <Shortcut.Provider>
           <EscapeListener onEscape={onEscape} />
           <Dialog.Frame variant="floating">
             <Dialog.Trigger>Toggle</Dialog.Trigger>
@@ -1157,9 +1326,9 @@ describe("Dialog", () => {
               <p>Content</p>
             </Dialog.Dialog>
           </Dialog.Frame>
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
-      fireEvent.keyDown(c.container, { code: "Escape" });
+      fireEvent.keyDown(c.container, { key: "Escape", code: "Escape" });
       expect(onEscape).toHaveBeenCalledOnce();
     });
   });
@@ -1167,14 +1336,14 @@ describe("Dialog", () => {
   describe("trigger accessibility", () => {
     it("should mark the trigger as the control of a collapsed dialog", () => {
       const c = render(
-        <Triggers.Provider>
+        <Shortcut.Provider>
           <Dialog.Frame>
             <Dialog.Trigger>Toggle</Dialog.Trigger>
             <Dialog.Dialog>
               <p>Content</p>
             </Dialog.Dialog>
           </Dialog.Frame>
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
       const trigger = c.getByRole("button", { expanded: false });
       expect(trigger.getAttribute("aria-haspopup")).toEqual("dialog");
@@ -1182,14 +1351,14 @@ describe("Dialog", () => {
 
     it("should expand the trigger while the dialog is visible", () => {
       const c = render(
-        <Triggers.Provider>
+        <Shortcut.Provider>
           <Dialog.Frame>
             <Dialog.Trigger>Toggle</Dialog.Trigger>
             <Dialog.Dialog>
               <p>Content</p>
             </Dialog.Dialog>
           </Dialog.Frame>
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
       fireEvent.click(c.getByText("Toggle"));
       expect(c.getByRole("button", { expanded: true })).toBeTruthy();
@@ -1197,14 +1366,14 @@ describe("Dialog", () => {
 
     it("should not announce a popup on a preview trigger", () => {
       const c = render(
-        <Triggers.Provider>
+        <Shortcut.Provider>
           <Dialog.Frame>
             <Dialog.Trigger preview>Toggle</Dialog.Trigger>
             <Dialog.Dialog>
               <p>Content</p>
             </Dialog.Dialog>
           </Dialog.Frame>
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
       const trigger = c.getByText("Toggle");
       expect(trigger.getAttribute("aria-haspopup")).toBeNull();
@@ -1217,14 +1386,14 @@ describe("Dialog", () => {
     VARIANTS.forEach((variant) => {
       it(`should display a ${variant} dialog`, () => {
         const c = render(
-          <Triggers.Provider>
+          <Shortcut.Provider>
             <Dialog.Frame variant={variant}>
               <Dialog.Trigger>Toggle</Dialog.Trigger>
               <Dialog.Dialog>
                 <p>Content</p>
               </Dialog.Dialog>
             </Dialog.Frame>
-          </Triggers.Provider>,
+          </Shortcut.Provider>,
         );
         fireEvent.click(c.getByText("Toggle"));
         expect(c.getByText("Content")).toBeTruthy();
@@ -1243,11 +1412,11 @@ describe("Dialog", () => {
         root.id = "root";
         document.body.appendChild(root);
         const c = render(
-          <Triggers.Provider>
+          <Shortcut.Provider>
             <Dialog.Frame variant={variant} initialVisible>
               <Dialog.Dialog>Content</Dialog.Dialog>
             </Dialog.Frame>
-          </Triggers.Provider>,
+          </Shortcut.Provider>,
         );
         expect(root.contains(c.getByRole("dialog"))).toBe(true);
         root.remove();
@@ -1257,13 +1426,13 @@ describe("Dialog", () => {
         const target = document.createElement("div");
         document.body.appendChild(target);
         const c = render(
-          <Triggers.Provider>
+          <Shortcut.Provider>
             <Portal.Target element={target}>
               <Dialog.Frame variant={variant} initialVisible>
                 <Dialog.Dialog>Content</Dialog.Dialog>
               </Dialog.Frame>
             </Portal.Target>
-          </Triggers.Provider>,
+          </Shortcut.Provider>,
         );
         expect(target.contains(c.getByRole("dialog"))).toBe(true);
         target.remove();
@@ -1286,13 +1455,13 @@ describe("Dialog", () => {
       vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(200);
       vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(100);
       const c = render(
-        <Triggers.Provider>
+        <Shortcut.Provider>
           <Dialog.Frame anchor={anchor} initialVisible>
             <Dialog.Dialog>
               <p>Content</p>
             </Dialog.Dialog>
           </Dialog.Frame>
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
       act(() => {
         window.dispatchEvent(new Event("resize"));
@@ -1307,14 +1476,14 @@ describe("Dialog", () => {
   describe("open", () => {
     it("should open the frame with the given id", () => {
       const c = render(
-        <Triggers.Provider>
+        <Shortcut.Provider>
           <Dialog.Frame id="frame">
             <Dialog.Trigger>Toggle</Dialog.Trigger>
             <Dialog.Dialog>
               <p>Content</p>
             </Dialog.Dialog>
           </Dialog.Frame>
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
       act(() => Dialog.open("frame"));
       expect(c.getByText("Content")).toBeTruthy();
@@ -1325,6 +1494,42 @@ describe("Dialog", () => {
       expect(() => Dialog.open("paragraph")).toThrow(
         "no dialog frame has the id paragraph",
       );
+    });
+  });
+
+  describe("side", () => {
+    it("should open on its first side again after it closes", async () => {
+      await renderThemed(<Stretching />);
+      await userEvent.click(button("Menu"));
+      const trigger = button("Menu").getBoundingClientRect();
+      const dialog = (): DOMRect =>
+        page.getByRole("dialog").element().getBoundingClientRect();
+      const endsAtTrigger = (): boolean => Math.abs(dialog().right - trigger.right) < 1;
+      await expect.poll(() => dialog().left).toBeCloseTo(trigger.left, 0);
+      // Too wide to hang from the trigger's left, so it ends at the trigger's right.
+      await userEvent.click(button("Resize"));
+      await expect.poll(endsAtTrigger).toBe(true);
+      // Narrow again, it keeps that side while it stays open.
+      await userEvent.click(button("Resize"));
+      await expect.poll(() => dialog().width < 200 && endsAtTrigger()).toBe(true);
+      await userEvent.click(button("Menu"));
+      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+      await userEvent.click(button("Menu"));
+      await expect.element(page.getByRole("dialog")).toBeVisible();
+      await expect.poll(() => dialog().left).toBeCloseTo(trigger.left, 0);
+    });
+
+    it("should pick its side again at another part of the trigger", async () => {
+      await renderThemed(<Parts />);
+      const dialog = (): DOMRect =>
+        page.getByRole("dialog").element().getBoundingClientRect();
+      await userEvent.click(button("Edge"));
+      // Too wide to hang from the left of the edge part, so it ends at its right.
+      const edge = button("Edge").getBoundingClientRect();
+      await expect.poll(() => dialog().right).toBeCloseTo(edge.right, 0);
+      await userEvent.click(button("Middle"));
+      const middle = button("Middle").getBoundingClientRect();
+      await expect.poll(() => dialog().left).toBeCloseTo(middle.left, 0);
     });
   });
 
@@ -1358,14 +1563,14 @@ describe("Dialog", () => {
         },
       );
       const c = render(
-        <Triggers.Provider>
+        <Shortcut.Provider>
           <Dialog.Frame variant={variant}>
             <Dialog.Trigger>Toggle</Dialog.Trigger>
             <Dialog.Dialog style={style}>
               <p>Content</p>
             </Dialog.Dialog>
           </Dialog.Frame>
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
       fireEvent.click(c.getByText("Toggle"));
       // A window resize places the dialog before the resize observers fire.
@@ -1428,6 +1633,19 @@ describe("Dialog", () => {
       resize();
       expect(el.style.top).toBe(`${top}px`);
       expect(variable(el, "available-height")).toBe(`${500 - top - 6}px`);
+    });
+
+    it("should go back to its first side when the window widens again", () => {
+      // Below and left-aligned fits the full window. At 650 pixels, only below and
+      // right-aligned fits.
+      const el = open(rect(400, 100, 100, 30), rect(0, 0, 300, 100));
+      expect(el.style.left).toBe("400px");
+      const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(650);
+      resize();
+      expect(el.style.left).toBe("200px");
+      width.mockRestore();
+      resize();
+      expect(el.style.left).toBe("400px");
     });
 
     describe("a connected dialog with a min-width", () => {

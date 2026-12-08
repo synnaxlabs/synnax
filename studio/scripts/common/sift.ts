@@ -35,11 +35,10 @@ export const SIFT: Server = {
   rack: CORE_RACK,
   command: "Connect Sift",
   title: "Sift",
-  defaultName: "Sift",
   name: CONNECTION,
   fill: async (session, modal) => {
     const { page } = session;
-    await session.click(modal.getByPlaceholder("grpc-api.siftstack.com:443").first());
+    await session.click(modal.getByLabel(/^URI/).first());
     await session.type(SIFT_URI);
     await session.hold(400);
     await session.click(modal.getByText("Select a secret", { exact: true }).first(), {
@@ -69,7 +68,7 @@ const createConnection = async (): Promise<void> => {
   const client = fixtures.connect();
   try {
     const [rack] = await client.racks.retrieve({ integrations: "sift" });
-    const key = await client.secrets.set({
+    const key = await client.secrets.create({
       source: "stored",
       name: "Sift API key",
       value: "studio",
@@ -82,7 +81,7 @@ const createConnection = async (): Promise<void> => {
       location: SIFT_URI,
       rack: rack.key,
       configured: true,
-      properties: { uri: SIFT_URI, apiKey: key.key },
+      properties: { uri: SIFT_URI, api_key: key.key },
     });
   } finally {
     await client.close();

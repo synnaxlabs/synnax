@@ -16,6 +16,33 @@ import (
 	"github.com/synnaxlabs/x/patch"
 )
 
+// HashContent writes the content of the value to h, without its keys.
+func (rb *ReadBinding) HashContent(h *content.Hash) {
+	h.Bytes(rb.Field[:])
+	h.Uint(uint64(rb.Channel))
+	if rb.DataType == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.String(string(*rb.DataType))
+	}
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (rm *ReadMessage) HashContent(h *content.Hash) {
+	h.Bytes(rm.Message[:])
+	if rm.Index == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*rm.Index)[:])
+	}
+	h.Len(len(rm.Bindings))
+	for i0 := range rm.Bindings {
+		rm.Bindings[i0].HashContent(h)
+	}
+}
+
 // Patch applies the path action at c, which is not done, to the value.
 func (wm *WriteMessage) Patch(c patch.Cursor) error {
 	switch c.Segment() {
@@ -93,7 +120,7 @@ func (wv *WriteValue) HashContent(h *content.Hash) {
 	case JSONWriteValue:
 		h.String("json")
 		v.HashContent(h)
-	case UuidWriteValue:
+	case UUIDWriteValue:
 		h.String("uuid")
 		v.HashContent(h)
 	case BytesWriteValue:
@@ -140,8 +167,8 @@ func (jsonwv *JSONWriteValue) HashContent(h *content.Hash) {
 }
 
 // HashContent writes the content of the value to h, without its keys.
-func (uwv *UuidWriteValue) HashContent(h *content.Hash) {
-	h.Bytes(uwv.Value[:])
+func (uuidwv *UUIDWriteValue) HashContent(h *content.Hash) {
+	h.Bytes(uuidwv.Value[:])
 }
 
 // HashContent writes the content of the value to h, without its keys.

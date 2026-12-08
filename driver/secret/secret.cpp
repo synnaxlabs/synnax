@@ -53,7 +53,10 @@ Reader::read_file(const std::string &item, const std::string &name) const {
         };
     auto [data, err] = x::fs::read_file((this->cfg.secrets_dir / name).string());
     if (err)
-        return {"", x::errors::Error(err, "Failed to read " + item + ": " + err.data)};
+        return {
+            "",
+            x::errors::Error(err, "Failed to read " + item + ": " + err.data())
+        };
     return {std::move(data), x::errors::NIL};
 }
 
@@ -91,7 +94,7 @@ std::pair<synnax::secret::Values, x::errors::Error> Reader::read(
             const std::string item = "secret \"" + file->name + "\"";
             if (const auto rack_err = check_rack(item, file->rack, this->cfg))
                 return {{}, rack_err};
-            auto [value, file_err] = this->read_file(item, file->file_name);
+            auto [value, file_err] = this->read_file(item, file->filename);
             if (file_err) return {{}, file_err};
             values[file->key] = x::strings::trim_trailing_line_breaks(std::move(value));
             continue;
@@ -204,13 +207,13 @@ std::pair<std::string, x::errors::Error> Reader::read_file_chain(
     const synnax::certificate::Key &key,
     const synnax::certificate::FileCertificate &file
 ) const {
-    auto [data, read_err] = x::fs::read_file(file.certificate_path);
+    auto [data, read_err] = x::fs::read_file(file.path);
     if (read_err)
         return {
             "",
             x::errors::Error(
                 read_err,
-                "Failed to read certificate \"" + file.name + "\": " + read_err.data
+                "Failed to read certificate \"" + file.name + "\": " + read_err.data()
             )
         };
     auto [cert, parse_err] = x::x509::Certificate::parse(data);
@@ -219,7 +222,7 @@ std::pair<std::string, x::errors::Error> Reader::read_file_chain(
             "",
             x::errors::Error(
                 parse_err,
-                "Failed to read certificate \"" + file.name + "\": " + parse_err.data
+                "Failed to read certificate \"" + file.name + "\": " + parse_err.data()
             )
         };
     std::string pem;

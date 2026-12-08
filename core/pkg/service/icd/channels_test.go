@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -39,11 +40,18 @@ var _ = Describe("ReadChannels", Ordered, func() {
 		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 			DB: core.DB,
 		}))
+		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        core.DB,
+			NameRules: NameRules(),
+		}))
 		channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: core.Channel,
+			TS:      core.Storage.TS,
+			Framer:  core.Framer,
 			DB:      core.DB,
 			HostKey: core.Identity.HostKey,
 			Status:  statusSvc,
+			Group:   groupSvc,
 		}))
 		channels = icd.ReadChannels(channelSvc)
 		idx = channel.Channel{
@@ -75,8 +83,17 @@ var _ = Describe("ReadChannels", Ordered, func() {
 				[]channel.Key{idx.Key(), data.Key()},
 			))
 			Expect(found).To(Equal(map[channel.Key]v0.Channel{
-				idx.Key():  {Name: idx.Name, DataType: telem.TimestampT, Index: true},
-				data.Key(): {Name: data.Name, DataType: telem.Float32T},
+				idx.Key(): {
+					Name:     idx.Name,
+					DataType: telem.TimestampT,
+					Index:    true,
+					IndexKey: idx.Key(),
+				},
+				data.Key(): {
+					Name:     data.Name,
+					DataType: telem.Float32T,
+					IndexKey: idx.Key(),
+				},
 			}))
 		},
 	)
@@ -85,7 +102,11 @@ var _ = Describe("ReadChannels", Ordered, func() {
 		missing := distchannel.NewKey(core.Identity.HostKey, 60000)
 		Expect(channels(ctx, core.DB, []channel.Key{data.Key(), missing})).
 			To(Equal(map[channel.Key]v0.Channel{
-				data.Key(): {Name: data.Name, DataType: telem.Float32T},
+				data.Key(): {
+					Name:     data.Name,
+					DataType: telem.Float32T,
+					IndexKey: idx.Key(),
+				},
 			}))
 	})
 })

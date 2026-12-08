@@ -121,9 +121,10 @@ too.
 To read the license from a script, log in, then call the retrieve endpoint:
 
 ```bash
-TOKEN=$(curl -s -X POST https://synnax.example.com:9090/api/v1/auth/login \
+TOKEN=$(curl -s -X POST https://synnax.example.com:9090/api/v1/auth/session/create \
   -H "Content-Type: application/json" \
-  -d '{"username":"synnax","password":"seldon"}' | jq -r .token)
+  -d '{"proof":{"method":"password","username":"synnax","password":"seldon"}}' \
+  | jq -r .token)
 curl -s -X POST https://synnax.example.com:9090/api/v1/license/retrieve \
   -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" -d '{}'
 ```
@@ -255,4 +256,6 @@ cannot check the term and treats a license with an expiry date as expired.
 
 A license can set a limit on the number of channels. Virtual channels do not count. Past
 the limit, creating a channel fails with "using more channels than allowed by the
-license", and channels created past the limit cannot be read.
+license". When the Core holds more channels than a new license allows, it starts and
+keeps every channel working, but it refuses new channels and shows a warning status
+until you delete channels or activate a license that allows more.

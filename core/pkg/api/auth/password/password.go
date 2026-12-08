@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package password lets clients of the Core API create, change, and set the passwords
+// of users.
 package password
 
 import (
@@ -77,7 +79,7 @@ func (c ServiceConfig) Validate() error {
 	return v.Error()
 }
 
-// Service creates, sets, changes, lists, and applies actions to passwords.
+// Service creates, sets, lists, and applies actions to passwords.
 type Service struct {
 	db       *gorp.DB
 	auth     *auth.Service
@@ -101,51 +103,10 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	}, nil
 }
 
-// ChangeRequest replaces the password that its credentials prove.
-type ChangeRequest struct {
-	auth.Credentials
-	// NewPassword is the password that replaces the proven one.
-	NewPassword string `json:"new_password" msgpack:"new_password"`
-}
-
-// PrepareChange checks the credentials of req and hashes its new password. It returns
-// [auth.ErrInvalidCredentials] when the credentials match no password, and a validation
-// error when the password method is off or the new password is empty.
-func (s *Service) PrepareChange(
-	ctx context.Context,
-	req ChangeRequest,
-) (password.Hash, error) {
-	if err := s.auth.Accepts(auth.MethodPassword); err != nil {
-		return password.Hash{}, err
-	}
-	return s.password.HashProven(
-		ctx,
-		auth.PasswordProof{Credentials: req.Credentials},
-		req.NewPassword,
-	)
-}
-
-// Change stores the password that PrepareChange hashed and ends every session the old
-// password opened, the caller's included. It returns [auth.ErrInvalidCredentials] when
-// the password changed after its proof.
-func (s *Service) Change(
-	ctx context.Context,
-	tx gorp.Tx,
-	_ ChangeRequest,
-	hash password.Hash,
-) (struct{}, error) {
-	identity, _ := hash.Proven()
-	if err := s.password.NewWriter(tx).
-		SetHash(ctx, identity.Subject, hash); err != nil {
-		return struct{}{}, err
-	}
-	return struct{}{}, s.auth.NewWriter(tx).RevokeCredential(ctx, identity.Credential)
-}
-
 // CreateRequest gives a user its first password.
 type CreateRequest struct {
 	// Subject is the user to give the password. Empty means the caller.
-	Subject resource.ID `json:"subject" msgpack:"subject"`
+	Subject resource.ID `json:"subject"`
 	// Credentials is the username and password to create for the user.
 	auth.Credentials
 }
@@ -250,22 +211,22 @@ func (s *Service) Create(
 // SetRequest sets a user's password.
 type SetRequest struct {
 	// Subject is the user whose password to set. Empty means the caller.
-	Subject resource.ID `json:"subject" msgpack:"subject"`
+	Subject resource.ID `json:"subject"`
 	// Password is the new password.
-	Password string `json:"password" msgpack:"password"`
+	Password string `json:"password"`
 	// CurrentPassword is required when the caller changes its own password.
-	CurrentPassword string `json:"current_password" msgpack:"current_password"`
+	CurrentPassword string `json:"current_password"`
 	// Cookie asks for the new token in a cookie, as a session create request does.
-	Cookie bool `json:"cookie" msgpack:"cookie"`
+	Cookie bool `json:"cookie"`
 }
 
 // SetResponse is the session that replaces the caller's, when the password change
 // ended it.
 type SetResponse struct {
 	// Token is empty when Session is nil or the token went to a cookie.
-	Token string `json:"token" msgpack:"token"`
+	Token string `json:"token"`
 	// Session is the new session, or nil when the caller's session did not end.
-	Session *auth.Session `json:"session,omitempty" msgpack:"session,omitempty"`
+	Session *auth.Session `json:"session,omitempty"`
 }
 
 // PrepareSet hashes the new password of req. It first checks the current password that
@@ -365,9 +326,9 @@ func (s *Service) Set(
 // RetrieveRequest selects passwords to list. Empty fields mean the caller's.
 type RetrieveRequest struct {
 	// Subjects limits the result to these subjects' passwords.
-	Subjects []resource.ID `json:"subjects" msgpack:"subjects"`
+	Subjects []resource.ID `json:"subjects"`
 	// Usernames limits the result to the passwords with these usernames.
-	Usernames []string `json:"usernames" msgpack:"usernames"`
+	Usernames []string `json:"usernames"`
 }
 
 // Holders implements bind.Held.
@@ -376,7 +337,7 @@ func (r RetrieveRequest) Holders() []resource.ID { return r.Subjects }
 // RetrieveResponse lists passwords without their hashes.
 type RetrieveResponse struct {
 	// Passwords are the passwords that matched.
-	Passwords []Password `json:"passwords" msgpack:"passwords"`
+	Passwords []Password `json:"passwords"`
 }
 
 // Retrieve lists the caller's password in snap, or the passwords of the given subjects
@@ -417,6 +378,10 @@ func (s *Service) Retrieve(
 // key.
 type DispatchRequest = actions.DispatchRequest[password.Key, password.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[password.Action]
+
 // Dispatch applies the actions of req to a password in order. Sessions stay open. It
 // returns access.ErrDenied when the caller cannot update the password's user,
 // [auth.ErrRepeatedUsername] when another user holds the username that the actions
@@ -426,16 +391,16 @@ func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
+) (DispatchResponse, error) {
 	if err := s.auth.Accepts(auth.MethodPassword); err != nil {
-		return struct{}{}, err
+		return DispatchResponse{}, err
 	}
 	var p password.Password
 	if err := s.password.NewRetrieve().
 		Where(password.MatchKeys(req.Key)).
 		Entry(&p).
 		Exec(ctx, tx); err != nil {
-		return struct{}{}, err
+		return DispatchResponse{}, err
 	}
 	// The binder lets a user change the passwords it holds, but the Core makes root
 	// whichever user holds the root username, so renaming even one's own needs update.
@@ -444,7 +409,9 @@ func (s *Service) Dispatch(
 		Action:  access.ActionUpdate,
 		Objects: []resource.ID{p.Subject},
 	}); err != nil {
-		return struct{}{}, err
+		return DispatchResponse{}, err
 	}
-	return struct{}{}, s.password.NewWriter(tx).Apply(ctx, req.Key, req.Actions...)
+	return actions.NoneAdded[password.Action](
+		s.password.NewWriter(tx).Apply(ctx, req.Key, req.Actions...),
+	)
 }

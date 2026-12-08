@@ -11,6 +11,8 @@
 //
 // autoMigrate handles field copying. Customize non-zero defaults below.
 
+// Package v1 holds the frozen version 1 format of a stored rack. Migrations read it to
+// upgrade stored racks.
 package v1
 
 import "github.com/synnaxlabs/gorp/migrate"

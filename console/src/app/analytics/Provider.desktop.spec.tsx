@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => {
       set_config: vi.fn(),
       register: vi.fn(),
       capture: vi.fn(),
+      captureException: vi.fn(),
       identify: vi.fn(),
       reset: vi.fn(),
       has_opted_out_capturing: vi.fn(() => optedOut),
@@ -257,6 +258,84 @@ describe("Analytics.Provider", () => {
     expect(mocks.posthog.reset.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.posthog.identify.mock.invocationCallOrder[1],
     );
+  });
+
+  it("should tag every event with the version, after a reset too", async () => {
+    mockIPC((cmd) => {
+      if (cmd === "install_info") return INSTALL;
+      if (cmd === "plugin:app|version") return "1.0.0";
+      return undefined;
+    });
+    const { store } = await renderProvider({ link: LINK, analyticsAllowed: true });
+    await waitFor(() => expect(mocks.posthog.identify).toHaveBeenCalledOnce());
+    act(() => {
+      store.dispatch(
+        Session.Account.link({
+          secret: "shh",
+          email: "b@example.com",
+          user: "user_b",
+          analyticsAllowed: true,
+        }),
+      );
+    });
+    const tags = expect.objectContaining({ install_id: "install_a", version: "1.0.0" });
+    expect(mocks.posthog.register.mock.calls).toEqual([[tags], [tags]]);
+  });
+
+  it("should send a Go stack to error tracking outermost call first", async () => {
+    const { sink } = await renderProvider({ analyticsAllowed: true });
+    await waitFor(() => expect(mocks.posthog.init).toHaveBeenCalledOnce());
+    const error = new Error("panic: boom");
+    error.name = "CoreCrash";
+    const run = "github.com/synnaxlabs/x.Run";
+    sink().exception({
+      error,
+      fingerprint: `core-crashed:${run}`,
+      goStack: [
+        { function: run, file: "x/run.go", line: 3, inApp: true },
+        { function: "runtime.goexit", file: "runtime/asm.s", line: 1, inApp: false },
+      ],
+    });
+    const frame = { synthetic: false, platform: "go" };
+    expect(mocks.posthog.captureException).toHaveBeenCalledExactlyOnceWith(error, {
+      $exception_fingerprint: `core-crashed:${run}`,
+      $exception_list: [
+        {
+          type: "CoreCrash",
+          value: "panic: boom",
+          mechanism: { handled: false, synthetic: false },
+          stacktrace: {
+            type: "raw",
+            frames: [
+              {
+                ...frame,
+                function: "runtime.goexit",
+                filename: "runtime/asm.s",
+                lineno: 1,
+                in_app: false,
+              },
+              {
+                ...frame,
+                function: run,
+                filename: "x/run.go",
+                lineno: 3,
+                in_app: true,
+              },
+            ],
+          },
+        },
+      ],
+    });
+  });
+
+  it("should send a shown error under its heading with its own stack", async () => {
+    const { sink } = await renderProvider({ analyticsAllowed: true });
+    await waitFor(() => expect(mocks.posthog.init).toHaveBeenCalledOnce());
+    const error = new Error("disk full");
+    sink().exception({ error, heading: "Failed to save schematic" });
+    expect(mocks.posthog.captureException).toHaveBeenCalledExactlyOnceWith(error, {
+      heading: "Failed to save schematic",
+    });
   });
 
   describe("session", () => {
