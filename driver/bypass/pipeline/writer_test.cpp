@@ -1426,8 +1426,6 @@ TEST(WriterTest, SpoolsWithTheChannelsOfTheWriter) {
     EXPECT_EQ(read.value().at<double>(3, 0), 2.5);
 }
 
-/// @brief it should drop and count the frames of an outage as unspooled until it gets
-/// the channels of the writer from the Core.
 /// @brief it should spool its queue with the channels it held before its gate closed,
 /// also when a lower local writer takes them at the close.
 TEST(WriterTest, SpoolsWithTheAuthorityItHeldBeforeItsGateCloses) {
@@ -1478,10 +1476,12 @@ TEST(WriterTest, SpoolsWithTheAuthorityItHeldBeforeItsGateCloses) {
     EXPECT_EQ(reader->header.subject.name, "high");
     const auto spooled = ASSERT_NIL_P(reader->read());
     ASSERT_TRUE(spooled.has_value());
-    EXPECT_EQ(spooled->size(), 1);
+    EXPECT_EQ(spooled.value().size(), 1);
     ASSERT_NIL(low->close());
 }
 
+/// @brief it should drop and count the frames of an outage as unspooled until it gets
+/// the channels of the writer from the Core.
 TEST(WriterTest, CountsFramesAsUnspooledBeforeItGetsTheChannels) {
     const auto dir = std::filesystem::temp_directory_path() /
                      ("writer_test_" + x::uuid::create().to_string());

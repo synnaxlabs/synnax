@@ -482,6 +482,20 @@ TEST(StatesTest, HolderReturnsTheStateOfAChannel) {
     ASSERT_FALSE(states.holder(2).has_value());
 }
 
+/// @brief it should return the keys that a subject holds and the keys with no state,
+/// but not the keys that another subject holds.
+TEST(StatesTest, WritableKeepsHeldAndFreeKeys) {
+    States states;
+    states.set({
+        {.subject = OPERATOR, .resource = 1, .authority = 200},
+        {.subject = ARC, .resource = 2, .authority = 200},
+    });
+    ASSERT_EQ(
+        states.writable(OPERATOR, {1, 2, 3}),
+        (std::vector<synnax::channel::Key>{1, 3})
+    );
+}
+
 /// @brief it should ignore a read that began before a stream restart and lands after
 /// the read of the new run.
 TEST(StatesTest, SetIgnoresAReadThatARestartOutdated) {
