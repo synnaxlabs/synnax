@@ -629,7 +629,7 @@ var _ = Describe("Relay", func() {
 						var res relay.Response
 						select {
 						case res = <-out.Outlet():
-						case <-time.After(200 * time.Millisecond):
+						case <-time.After(50 * time.Millisecond):
 							return frames, markers
 						}
 						if res.Missed {
