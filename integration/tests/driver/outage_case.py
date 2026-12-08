@@ -33,8 +33,8 @@ _START_TIMEOUT = 60 * sy.TimeSpan.SECOND
 # the ping goes unanswered for the timeout. These are the Driver defaults.
 KEEPALIVE_TIME = 10 * sy.TimeSpan.SECOND
 KEEPALIVE_TIMEOUT = 20 * sy.TimeSpan.SECOND
-# Covers the frames that the Core took but did not commit, and the time to fail the
-# writes of a dropped connection.
+# Covers the data that a killed Core loses from before the outage, as it saves an index
+# once a second, and the time to fail the writes of a dropped connection.
 GAP_MARGIN = 5 * sy.TimeSpan.SECOND
 
 
@@ -56,14 +56,31 @@ def gap_bound(fault: Fault) -> sy.TimeSpan:
 @dataclass(frozen=True)
 class Outage:
     fault: Fault
-    start: sy.TimeStamp
-    end: sy.TimeStamp
+    start: sy.Timestamp
+    end: sy.Timestamp
 
 
 def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("localhost", 0))
         return int(s.getsockname()[1])
+
+
+def at_start(at: sy.Timestamp, outage: Outage) -> bool:
+    """Returns true if a gap may start at at: from the data that a killed Core loses
+    before the outage, until the Driver finds the fault."""
+    return outage.start - GAP_MARGIN <= at <= outage.start + gap_bound(outage.fault)
+
+
+def start_loss(times: np.ndarray, *, outage: Outage, period: sy.TimeSpan) -> int:
+    """Returns the samples at period that are missing at the start of outage."""
+    diffs = np.diff(times.astype(np.int64))
+    near = [
+        int(d)
+        for t, d in zip(times[:-1], diffs, strict=True)
+        if at_start(sy.Timestamp(int(t)), outage)
+    ]
+    return max(0, round(max(near, default=0) / int(period)) - 1)
 
 
 def check_gap(
@@ -89,15 +106,15 @@ def check_gap(
         return sy.TimeSpan(0)
     if len(gaps) > 1:
         spans = [
-            f"{sy.TimeStamp(int(times[i]))} for {sy.TimeSpan(int(diffs[i]))}"
+            f"{sy.Timestamp(int(times[i]))} for {sy.TimeSpan(int(diffs[i]))}"
             for i in gaps
         ]
         raise AssertionError(f"{channel} has {len(gaps)} gaps: {spans}")
     i = int(gaps[0])
-    at = sy.TimeStamp(int(times[i]))
+    at = sy.Timestamp(int(times[i]))
     length = sy.TimeSpan(int(diffs[i]))
     bound = gap_bound(outage.fault)
-    if not outage.start - spacing <= at <= outage.start + bound:
+    if not at_start(at, outage):
         raise AssertionError(
             f"{channel} has a gap at {at}, not at the outage start {outage.start}"
         )
@@ -155,7 +172,7 @@ class OutageCase(TestCase):
         self.rack = wait.rack(
             self.core,
             _running,
-            since=sy.TimeStamp(0),
+            since=sy.Timestamp(0),
             timeout=_START_TIMEOUT,
         )
 
@@ -167,7 +184,7 @@ class OutageCase(TestCase):
         """
         assert self._core is not None and self._proxy is not None
         self.log(f"Starting a {self.fault.value} outage of {length}")
-        start = sy.TimeStamp.now()
+        start = sy.Timestamp.now()
         if self.fault is Fault.RESTART:
             self._core.stop()
         elif self.fault is Fault.KILL:
@@ -179,7 +196,7 @@ class OutageCase(TestCase):
             self._proxy.resume()
         else:
             self._core.start()
-        end = sy.TimeStamp.now()
+        end = sy.Timestamp.now()
         # A client does not outlive the Core it connected to.
         self.core = self._connection.create_client()
         wait.rack(
