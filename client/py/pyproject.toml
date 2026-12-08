@@ -13,7 +13,7 @@ version = "0.0.0"
 readme = "README.md"
 description = "Python client and CLI for Synnax"
 keywords = ["synnax", "telemetry", "data acquisition", "hardware", "control"]
-authors = [{ name = "Emiliano Bonilla", email = "ebonilla@synnaxlabs.com" }]
+authors = [{ name = "Synnax Labs", email = "support@synnaxlabs.com" }]
 requires-python = ">=3.13,<4"
 license = "BUSL-1.1"
 license-files = ["LICENSE", "licenses/BSL.txt", "licenses/APL.txt"]

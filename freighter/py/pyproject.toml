@@ -13,7 +13,7 @@ version = "0.0.0"
 readme = "README.md"
 description = "Transport library for the Synnax Python client"
 keywords = ["synnax"]
-authors = [{ name = "Emiliano Bonilla", email = "ebonilla@synnaxlabs.com" }]
+authors = [{ name = "Synnax Labs", email = "support@synnaxlabs.com" }]
 requires-python = ">=3.13,<4"
 license = "BUSL-1.1"
 license-files = ["LICENSE", "licenses/BSL.txt", "licenses/APL.txt"]
