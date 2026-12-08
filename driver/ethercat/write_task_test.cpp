@@ -213,8 +213,12 @@ TEST_F(EtherCATWriteTest, StateChannelPairsWithItsOwnCommandChannel) {
     const auto outs = task_cfg.output_channels();
     ASSERT_EQ(outs.size(), 2);
     EXPECT_EQ(outs[0].command, cmd_1.key);
+    EXPECT_EQ(outs[0].name, cmd_1.name);
+    EXPECT_EQ(outs[0].data_type, x::telem::INT16_T);
     EXPECT_FALSE(outs[0].state.has_value());
     EXPECT_EQ(outs[1].command, cmd_2.key);
+    EXPECT_EQ(outs[1].name, cmd_2.name);
+    EXPECT_EQ(outs[1].data_type, x::telem::INT32_T);
     ASSERT_TRUE(outs[1].state.has_value());
     EXPECT_EQ(outs[1].state.value().key, state_2.key);
 }

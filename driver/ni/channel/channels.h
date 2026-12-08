@@ -1827,6 +1827,9 @@ struct Output {
     std::string cfg_path;
     /// @brief the key of the Synnax channel commands are read from.
     synnax::channel::Key cmd_ch_key = 0;
+    /// @brief the name of the Synnax channel commands are read from, bound by the
+    /// owning task.
+    std::string cmd_ch_name;
     /// @brief the key of the Synnax channel output state is written to.
     synnax::channel::Key state_ch_key = 0;
     /// @brief the resolved state channel, bound by the owning task.

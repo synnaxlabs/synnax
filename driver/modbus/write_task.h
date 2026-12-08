@@ -9,8 +9,11 @@
 
 #pragma once
 
+#include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "client/cpp/modbus/json.gen.h"
 
@@ -34,8 +37,8 @@ public:
     virtual x::errors::Error
     write(const std::shared_ptr<device::Device> &dev, const x::telem::Frame &fr) = 0;
 
-    /// @returns the keys of all the command channels the writer is responsible for.
-    [[nodiscard]] virtual std::vector<synnax::channel::Key> cmd_keys() const = 0;
+    /// @returns the output of each channel the writer is responsible for.
+    [[nodiscard]] virtual std::vector<common::Sink::Output> outputs() const = 0;
 };
 
 /// @brief base class for all writer types.
@@ -48,12 +51,12 @@ struct BaseWriter : Writer {
         channel::sort_by_address(this->channels);
     }
 
-    [[nodiscard]] std::vector<synnax::channel::Key> cmd_keys() const override {
-        std::vector<synnax::channel::Key> keys;
-        keys.reserve(channels.size());
-        for (const auto &ch: channels)
-            keys.push_back(ch.channel);
-        return keys;
+    [[nodiscard]] std::vector<common::Sink::Output> outputs() const override {
+        std::vector<common::Sink::Output> outs;
+        outs.reserve(this->channels.size());
+        for (const auto &ch: this->channels)
+            outs.push_back({ch.channel, std::nullopt, ch.command_type(), ch.name});
+        return outs;
     }
 
 protected:
@@ -303,13 +306,13 @@ struct WriteTaskConfig : common::BaseWriteTaskConfig {
             writers.push_back(std::make_unique<RegisterBitWriter>(std::move(bits)));
     }
 
-    /// @returns the keys of all command channels used by the writer.
-    [[nodiscard]] std::vector<synnax::channel::Key> cmd_keys() const {
-        std::vector<synnax::channel::Key> keys;
+    /// @returns the output of each command channel of the task.
+    [[nodiscard]] std::vector<common::Sink::Output> outputs() const {
+        std::vector<common::Sink::Output> outs;
         for (const auto &writer: writers)
-            for (const auto &key: writer->cmd_keys())
-                keys.push_back(key);
-        return keys;
+            for (auto &out: writer->outputs())
+                outs.push_back(std::move(out));
+        return outs;
     }
 
     /// @brief parses the configuration for the task from its JSON representation,
@@ -339,7 +342,7 @@ class WriteTaskSink final : public common::Sink {
 
 public:
     WriteTaskSink(const std::shared_ptr<device::Manager> &devs, WriteTaskConfig cfg):
-        Sink(cfg.cmd_keys()), config(std::move(cfg)), devs(devs) {}
+        Sink(cfg.outputs()), config(std::move(cfg)), devs(devs) {}
 
     x::errors::Error start(const std::string &, x::breaker::Breaker &) override {
         auto [d, err] = this->devs->acquire(

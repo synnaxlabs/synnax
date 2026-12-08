@@ -563,21 +563,8 @@ std::pair<BinaryEncoder::Field, x::errors::Error> BinaryEncoder::Field::create(
     };
     if (!dt.has_value()) return {std::move(field), x::errors::NIL};
     if (auto err = check_scale(b.scale)) return {Field{}, err};
-    const auto kind = kind_of(*dt);
-    if (kind == payload::KIND_FLOAT)
-        field.number = Number::FLOAT;
-    else if (kind == payload::KIND_INTEGER)
-        field.number = Number::SIGNED;
-    else if (kind != payload::KIND_UNSIGNED && kind != payload::KIND_BOOLEAN)
-        return {
-            Field{},
-            x::errors::Error(
-                CONFIG_ERROR,
-                "cannot write " + dt->name() + " channels to " +
-                    std::string(field_kind(encoding)) + " fields"
-            ),
-        };
-    if (auto err = check_scaled_channel(field.scaled, *dt)) return {Field{}, err};
+    if (auto err = check_number_channel(*dt, field_kind(encoding), field.scaled))
+        return {Field{}, err};
     return {std::move(field), x::errors::NIL};
 }
 
@@ -600,10 +587,12 @@ BinaryEncoder::Field::raw(const std::span<const x::telem::Series> samples) const
 
 std::pair<std::uint64_t, x::errors::Error>
 BinaryEncoder::Field::raw(const x::telem::SampleValue &v) const {
+    const auto [number, err] = number_of(v, this->scaled);
+    if (err) return {0, err};
     const auto n = this->bits.width();
-    if (this->number == Number::SIGNED)
+    if (number == Number::SIGNED)
         return integer_raw(this->encoding, n, x::telem::cast<std::int64_t>(v));
-    if (this->number == Number::UNSIGNED)
+    if (number == Number::UNSIGNED)
         return integer_raw(this->encoding, n, x::telem::cast<std::uint64_t>(v));
     return this->raw_float(x::telem::cast<double>(v));
 }

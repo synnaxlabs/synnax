@@ -10,11 +10,13 @@
 #pragma once
 
 #include <algorithm>
+#include <string>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/mem/local_shared.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
@@ -29,6 +31,8 @@ struct Digest {
     types::ChannelKey key{};
     x::telem::DataType data_type;
     types::ChannelKey index{};
+    /// @brief the name of the channel, which errors about it show.
+    std::string name;
 };
 
 class State {
@@ -40,6 +44,8 @@ class State {
     };
 
     std::unordered_map<types::ChannelKey, types::ChannelKey> indexes;
+    std::unordered_map<types::ChannelKey, x::telem::DataType> data_types;
+    std::unordered_map<types::ChannelKey, std::string> names;
     std::unordered_map<types::ChannelKey, std::vector<Series>> reads;
     /// @brief holds this cycle's samples, except body writes to indexed channels.
     std::unordered_map<types::ChannelKey, Series> writes;
@@ -52,6 +58,12 @@ class State {
     std::unordered_map<types::ChannelKey, int64_t> last_stamps;
     /// @brief counts the channels that wrote to each index this cycle.
     std::unordered_map<types::ChannelKey, size_t> writers;
+    /// @brief the first body write error since the last take_write_error.
+    x::errors::Error write_err;
+
+    /// @brief returns data in the data type of the channel of key.
+    [[nodiscard]] std::pair<Series, x::errors::Error>
+    convert(types::ChannelKey key, const Series &data) const;
 
     /// @brief returns the index of key, or zero when key has none or is an index.
     [[nodiscard]] types::ChannelKey index_of(types::ChannelKey key) const;
@@ -116,9 +128,17 @@ class State {
     stamp_group(types::ChannelKey key, types::ChannelKey idx, x::telem::TimeStamp now);
 
 public:
+    /// @brief buffers value, a sample of dt, as a body write to key, converted to the
+    /// data type of the channel. It drops a value that does not convert, and
+    /// take_write_error returns the error of the first one.
     template<typename T>
     void write_channel_typed(types::ChannelKey key, x::telem::DataType dt, T value) {
-        this->append_fixed_sample(key, dt, value);
+        if (const auto it = this->data_types.find(key);
+            it != this->data_types.end() && it->second == dt) {
+            this->append_fixed_sample(key, dt, value);
+            return;
+        }
+        this->write_value(key, x::mem::make_local_shared<x::telem::Series>(value, dt));
     }
 
     explicit State(const std::vector<Digest> &digests);
@@ -129,12 +149,26 @@ public:
 
     std::pair<x::telem::MultiSeries, bool> read_value(types::ChannelKey key);
 
-    /// @brief buffers data with the timestamps in time, as a sink does.
-    void write_value(types::ChannelKey key, const Series &data, const Series &time);
+    /// @brief buffers data with the timestamps in time, as a sink does, with data
+    /// converted to the data type of the channel.
+    /// @returns an x::telem::CONVERSION_ERROR that names the channel, and buffers
+    /// nothing, when data does not convert.
+    [[nodiscard]] x::errors::Error
+    write_value(types::ChannelKey key, const Series &data, const Series &time);
 
-    /// @brief buffers data without timestamps, as a body write does. flush_into
-    /// stamps it when the channel has an index.
+    /// @brief buffers data without timestamps, as a body write does, converted to the
+    /// data type of the channel. flush_into stamps it when the channel has an index.
+    /// It drops data that does not convert, and take_write_error returns the error of
+    /// the first such write.
     void write_value(types::ChannelKey key, const Series &data);
+
+    /// @brief returns and clears the error of the first body write that did not
+    /// convert to its channel's data type, or nil when every write converted.
+    [[nodiscard]] x::errors::Error take_write_error();
+
+    /// @brief returns the channel of key as errors name it: "channel <name> (<key>)",
+    /// or "channel <key>" when no digest names it.
+    [[nodiscard]] std::string channel_text(types::ChannelKey key) const;
 
     void write_channel_u8(types::ChannelKey key, uint8_t value);
     void write_channel_u16(types::ChannelKey key, uint16_t value);
@@ -153,7 +187,9 @@ public:
     std::tuple<x::telem::MultiSeries, x::telem::MultiSeries, bool>
     read_series(types::ChannelKey key);
 
-    void write_series(types::ChannelKey key, const Series &data, const Series &time);
+    /// @brief buffers data and time as write_value does, and returns its error.
+    [[nodiscard]] x::errors::Error
+    write_series(types::ChannelKey key, const Series &data, const Series &time);
 
     /// @brief flushes read and write state directly into the provided frame, avoiding
     /// intermediate allocations. A channel alone on its index gets its samples in time

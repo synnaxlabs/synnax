@@ -30,6 +30,8 @@ struct OutputChan {
     const bool enabled;
     /// @brief the synnax channel object for the state channel.
     synnax::channel::Channel state_ch;
+    /// @brief the name of the command channel.
+    std::string cmd_ch_name;
 
     explicit OutputChan(const ::synnax::labjack::BaseWriteChannel &cfg):
         cfg(cfg), enabled(!cfg.disabled) {}
@@ -84,11 +86,13 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
             parser.field_err("device", "failed to retrieve device: " + err.data());
             return;
         }
-        std::vector<synnax::channel::Key> state_channels;
-        state_channels.reserve(this->outputs.size());
-        for (const auto &[_, ch]: this->outputs)
-            state_channels.push_back(ch->cfg.state_channel);
-        const auto [sy_channels, ch_err] = client->channels.retrieve(state_channels);
+        std::vector<synnax::channel::Key> keys;
+        keys.reserve(2 * this->outputs.size());
+        for (const auto &[_, ch]: this->outputs) {
+            keys.push_back(ch->cfg.state_channel);
+            keys.push_back(ch->cfg.cmd_channel);
+        }
+        const auto [sy_channels, ch_err] = client->channels.retrieve(keys);
         if (ch_err) {
             parser.field_err(
                 "channels",
@@ -96,9 +100,11 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
             );
             return;
         }
-        for (const auto &state_ch: sy_channels) {
-            auto &ch = this->outputs[state_to_cmd[state_ch.key]];
-            ch->bind_remote_info(state_ch);
+        for (const auto &c: sy_channels) {
+            if (const auto it = state_to_cmd.find(c.key); it != state_to_cmd.end())
+                this->outputs[it->second]->bind_remote_info(c);
+            if (const auto it = this->outputs.find(c.key); it != this->outputs.end())
+                it->second->cmd_ch_name = c.name;
         }
     }
 
@@ -118,7 +124,12 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
         std::vector<common::Sink::Output> outs;
         outs.reserve(this->outputs.size());
         for (const auto &[_, ch]: this->outputs)
-            outs.push_back({ch->cfg.cmd_channel, ch->state_ch});
+            outs.push_back(
+                {ch->cfg.cmd_channel,
+                 ch->state_ch,
+                 x::telem::FLOAT64_T,
+                 ch->cmd_ch_name}
+            );
         return outs;
     }
 };

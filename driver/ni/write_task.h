@@ -88,35 +88,39 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
             ch->dev_loc = aliases[alias_index++];
         if (channels.empty()) return;
 
-        std::vector<synnax::channel::Key> state_keys;
-        state_keys.reserve(this->channels.size());
+        std::vector<synnax::channel::Key> keys;
+        keys.reserve(2 * this->channels.size());
         std::unordered_map<synnax::channel::Key, synnax::channel::Key> state_to_cmd;
         size_t index = 0;
         for (const auto &[_, ch]: this->channels) {
-            state_keys.push_back(ch->state_ch_key);
+            keys.push_back(ch->state_ch_key);
+            keys.push_back(ch->cmd_ch_key);
             state_to_cmd[ch->state_ch_key] = ch->cmd_ch_key;
             buf_indexes[ch->cmd_ch_key] = index++;
         }
-        auto [state_channels, ch_err] = client->channels.retrieve(state_keys);
+        auto [remote, ch_err] = client->channels.retrieve(keys);
         if (ch_err) {
-            cfg.field_err(
-                "channels",
-                "failed to retrieve state channels: " + ch_err.data()
-            );
+            cfg.field_err("channels", "failed to retrieve channels: " + ch_err.data());
             return;
         }
-        for (const auto &state_ch: state_channels) {
-            auto &ch = this->channels[state_to_cmd[state_ch.key]];
-            ch->bind_remote_info(state_ch, ch->dev_loc);
+        for (const auto &c: remote) {
+            if (const auto it = state_to_cmd.find(c.key); it != state_to_cmd.end()) {
+                auto &ch = this->channels[it->second];
+                ch->bind_remote_info(c, ch->dev_loc);
+            }
+            if (const auto it = this->channels.find(c.key); it != this->channels.end())
+                it->second->cmd_ch_name = c.name;
         }
     }
 
     /// @brief returns the command and state channel of each output.
-    [[nodiscard]] std::vector<common::Sink::Output> output_channels() const {
+    /// @param data_type the data type that the hardware takes for each output.
+    [[nodiscard]] std::vector<common::Sink::Output>
+    output_channels(const x::telem::DataType &data_type) const {
         std::vector<common::Sink::Output> outs;
         outs.reserve(this->channels.size());
         for (const auto &[_, ch]: this->channels)
-            outs.push_back({ch->cmd_ch_key, ch->state_ch});
+            outs.push_back({ch->cmd_ch_key, ch->state_ch, data_type, ch->cmd_ch_name});
         return outs;
     }
 
@@ -188,7 +192,11 @@ public:
 
     /// @brief constructs a sink that writes with the hardware that make_hw creates.
     explicit WriteTaskSink(WriteTaskConfig cfg, MakeHardware make_hw):
-        Sink(cfg.state_rate, cfg.output_channels(), cfg.data_saving_disabled),
+        Sink(
+            cfg.state_rate,
+            cfg.output_channels(x::telem::DataType::infer<T>()),
+            cfg.data_saving_disabled
+        ),
         cfg(std::move(cfg)),
         make_hw(std::move(make_hw)),
         buf(this->cfg.channels.size() + this->cfg.generators.size()),

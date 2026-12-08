@@ -18,9 +18,11 @@
 
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/mem/local_shared.h"
+#include "x/cpp/telem/convert.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/runtime/testutil/stamps.h"
@@ -899,13 +901,13 @@ TEST(ChannelStateTest, WriteValue_AccumulatesSameChannelIntoSingleSeries) {
     auto time1 = ::x::mem::make_local_shared<::x::telem::Series>(
         ::x::telem::TimeStamp(1 * ::x::telem::SECOND)
     );
-    channel_state.write_value(1, data1, time1);
+    ASSERT_NIL(channel_state.write_value(1, data1, time1));
 
     auto data2 = ::x::mem::make_local_shared<::x::telem::Series>(2.0f);
     auto time2 = ::x::mem::make_local_shared<::x::telem::Series>(
         ::x::telem::TimeStamp(2 * ::x::telem::SECOND)
     );
-    channel_state.write_value(1, data2, time2);
+    ASSERT_NIL(channel_state.write_value(1, data2, time2));
 
     x::telem::Frame out;
     channel_state.flush_into(out, FLUSH_NOW);
@@ -952,7 +954,9 @@ TEST(ChannelStateTest, WriteChannelTyped_NoIndexWritesOnlyData) {
 }
 
 TEST(ChannelStateTest, WriteValue_MultipleWritesSameKeyPreservedInFlush) {
-    State channel_state;
+    State channel_state(
+        std::vector<Digest>{{.key = 10, .data_type = ::x::telem::FLOAT32_T}}
+    );
 
     auto data1 = ::x::mem::make_local_shared<::x::telem::Series>(1.0f);
     auto time1 = ::x::mem::make_local_shared<::x::telem::Series>(
@@ -962,8 +966,8 @@ TEST(ChannelStateTest, WriteValue_MultipleWritesSameKeyPreservedInFlush) {
     auto time2 = ::x::mem::make_local_shared<::x::telem::Series>(
         ::x::telem::TimeStamp(::x::telem::MICROSECOND * 2)
     );
-    channel_state.write_value(10, data1, time1);
-    channel_state.write_value(10, data2, time2);
+    ASSERT_NIL(channel_state.write_value(10, data1, time1));
+    ASSERT_NIL(channel_state.write_value(10, data2, time2));
 
     x::telem::Frame out;
     channel_state.flush_into(out, FLUSH_NOW);
@@ -976,14 +980,16 @@ TEST(ChannelStateTest, WriteValue_MultipleWritesSameKeyPreservedInFlush) {
 /// @brief it should give each flushed write the alignment of its first sample, also
 /// after an earlier flush.
 TEST(ChannelStateTest, WriteValue_KeepsAlignmentAfterFlush) {
-    State channel_state;
+    State channel_state(
+        std::vector<Digest>{{.key = 10, .data_type = ::x::telem::FLOAT32_T}}
+    );
     for (const uint64_t alignment: {3, 4}) {
         auto data = ::x::mem::make_local_shared<::x::telem::Series>(1.0f);
         data->alignment = ::x::telem::Alignment(alignment);
         auto time = ::x::mem::make_local_shared<::x::telem::Series>(
             ::x::telem::TimeStamp(static_cast<int64_t>(alignment))
         );
-        channel_state.write_value(10, data, time);
+        ASSERT_NIL(channel_state.write_value(10, data, time));
         x::telem::Frame out;
         channel_state.flush_into(out, FLUSH_NOW);
         ASSERT_EQ(out.series->at(0).alignment, ::x::telem::Alignment(alignment));
@@ -1057,7 +1063,7 @@ TEST(ChannelStateTest, WriteSeries_RoundTripsViaReadSeries) {
     auto time = ::x::mem::make_local_shared<::x::telem::Series>(
         std::vector<int64_t>{300, 400}
     );
-    channel_state.write_series(1, data, time);
+    ASSERT_NIL(channel_state.write_series(1, data, time));
 
     x::telem::Frame out;
     channel_state.flush_into(out, FLUSH_NOW);
@@ -1119,7 +1125,7 @@ TEST(ChannelStateTest, StampIndexes_KeepsSuppliedTimestamps) {
     const auto time = ::x::mem::make_local_shared<::x::telem::Series>(
         std::vector<int64_t>{300, 400}
     );
-    channel_state.write_series(1, data, time);
+    ASSERT_NIL(channel_state.write_series(1, data, time));
 
     x::telem::Frame out;
     const auto highest = channel_state.flush_into(out, FLUSH_NOW);
@@ -1146,13 +1152,13 @@ TEST(ChannelStateTest, StampIndexes_SkipsChannelWithNoIndex) {
 namespace {
 /// @brief buffers one value with a supplied timestamp, as a sink does.
 void write_stamped(State &state, types::ChannelKey key, float value, int64_t stamp) {
-    state.write_value(
+    ASSERT_NIL(state.write_value(
         key,
         x::mem::make_local_shared<x::telem::Series>(std::vector<float>{value}),
         x::mem::make_local_shared<x::telem::Series>(
             std::vector<x::telem::TimeStamp>{x::telem::TimeStamp(stamp)}
         )
-    );
+    ));
 }
 
 /// @brief a state with one FLOAT32 channel (1) alone on its index (2).
@@ -1283,13 +1289,13 @@ TEST(ChannelStateTest, MixedWrites_OrdersStringChannelByTimeThenWriteOrder) {
         }
     );
     const auto write_string = [&state](const std::string &value, int64_t stamp) {
-        state.write_value(
+        ASSERT_NIL(state.write_value(
             7,
             x::mem::make_local_shared<x::telem::Series>(value),
             x::mem::make_local_shared<x::telem::Series>(
                 std::vector<x::telem::TimeStamp>{x::telem::TimeStamp(stamp)}
             )
-        );
+        ));
     };
     write_string("late", 20);
     write_string("early", 10);
@@ -1653,6 +1659,193 @@ TEST(BoolChannelTest, NormalizesNonzeroWriteToOne) {
     f.write_bool(4, 42);
     f.flush_and_ingest();
     EXPECT_EQ(f.read_bool(4), 1);
+}
+
+const std::string_view CONVERT_WAT = R"wat(
+(module
+  (import "channels" "read_f32" (func $read_f32 (param i32) (result f32)))
+  (import "channels" "read_u8" (func $read_u8 (param i32) (result i32)))
+  (import "channels" "read_str" (func $read_str (param i32) (result i32)))
+  (import "channels" "write_i64" (func $write_i64 (param i32 i64)))
+
+  (func (export "read_f32") (param i32) (result f32)
+    (call $read_f32 (local.get 0)))
+  (func (export "read_u8") (param i32) (result i32)
+    (call $read_u8 (local.get 0)))
+  (func (export "read_str") (param i32) (result i32)
+    (call $read_str (local.get 0)))
+  (func (export "write_i64") (param i32 i64)
+    (call $write_i64 (local.get 0) (local.get 1)))
+)
+)wat";
+
+/// @brief returns a frame that holds s for channel key.
+::x::telem::Frame frame_of(const types::ChannelKey key, ::x::telem::Series s) {
+    ::x::telem::Frame frame(1);
+    frame.emplace(key, std::move(s));
+    return frame;
+}
+
+/// @brief it should read the last sample of a series of another type as the type of
+/// the read.
+TEST(ChannelReadTest, ReadsSampleOfAnotherType) {
+    WasmFixture f(std::string(CONVERT_WAT), {{5, ::x::telem::FLOAT32_T, 0, "level"}});
+    f.state->ingest(frame_of(5, ::x::telem::Series(std::vector<int64_t>{3, 9})));
+    const auto
+        result = f.get("read_f32").call(f.store, {wasmtime::Val(int32_t{5})}).unwrap();
+    EXPECT_FLOAT_EQ(result[0].f32(), 9.0F);
+}
+
+/// @brief it should read a uuid series as the canonical text of its last value.
+TEST(ChannelReadTest, ReadsUUIDAsText) {
+    WasmFixture f(std::string(CONVERT_WAT), {{6, ::x::telem::UUID_T, 0, "run_id"}});
+    const auto id = ::x::uuid::create();
+    ::x::telem::Series ids(::x::telem::UUID_T, 2);
+    ids.write(::x::uuid::create().data(), 1);
+    ids.write(id.data(), 1);
+    f.state->ingest(frame_of(6, std::move(ids)));
+    const auto
+        result = f.get("read_str").call(f.store, {wasmtime::Val(int32_t{6})}).unwrap();
+    EXPECT_EQ(f.str_state->get(static_cast<uint32_t>(result[0].i32())), id.to_string());
+}
+
+/// @brief it should trap a read of a sample out of the range of the type of the read,
+/// and name the channel.
+TEST(ChannelReadTest, TrapsOutOfRangeRead) {
+    WasmFixture f(std::string(CONVERT_WAT), {{5, ::x::telem::INT64_T, 0, "level"}});
+    f.state->ingest(frame_of(5, ::x::telem::Series(static_cast<int64_t>(300))));
+    const auto result = f.get("read_u8").call(f.store, {wasmtime::Val(int32_t{5})});
+    ASSERT_FALSE(static_cast<bool>(result));
+    const auto message = result.err_ref().message();
+    EXPECT_NE(
+        message.find(
+            "channel level (5): value 300 of an int64 series is out of range of uint8"
+        ),
+        std::string::npos
+    ) << message;
+}
+
+/// @brief it should convert a write to the data type of its channel.
+TEST(ChannelWriteTest, ConvertsToTheTypeOfTheChannel) {
+    WasmFixture f(std::string(CONVERT_WAT), {{7, ::x::telem::FLOAT32_T, 0, "valve"}});
+    (void) f.get("write_i64")
+        .call(f.store, {wasmtime::Val(int32_t{7}), wasmtime::Val(int64_t{5})})
+        .unwrap();
+    ::x::telem::Frame out;
+    f.state->flush_into(out, FLUSH_NOW);
+    ASSERT_TRUE(out.contains(7));
+    EXPECT_EQ(out.series->at(0).data_type(), ::x::telem::FLOAT32_T);
+    EXPECT_FLOAT_EQ(out.at<float>(7, 0), 5.0F);
+    ASSERT_NIL(f.state->take_write_error());
+}
+
+/// @brief it should drop a write out of the range of the type of its channel, and
+/// hold the error until it is taken.
+TEST(ChannelWriteTest, DropsOutOfRangeWrite) {
+    WasmFixture f(std::string(CONVERT_WAT), {{8, ::x::telem::UINT8_T, 0, "valve"}});
+    (void) f.get("write_i64")
+        .call(f.store, {wasmtime::Val(int32_t{8}), wasmtime::Val(int64_t{300})})
+        .unwrap();
+    ::x::telem::Frame out;
+    f.state->flush_into(out, FLUSH_NOW);
+    EXPECT_FALSE(out.contains(8));
+    const auto err = f.state->take_write_error();
+    ASSERT_OCCURRED_AS(err, ::x::telem::OUT_OF_RANGE);
+    EXPECT_EQ(
+        err.data(),
+        "write to channel valve (8): value 300 of an int64 series is out of range of "
+        "uint8"
+    );
+    ASSERT_NIL(f.state->take_write_error());
+}
+
+/// @brief it should convert each batch to the type of the output of the on node when
+/// the channel changes type between batches.
+TEST(OnTest, ConvertsEachBatchToTheOutputType) {
+    OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    ::x::telem::Frame first(2);
+    first.emplace(10, clocked(::x::telem::Series(std::vector<float>{1.5F}), 11));
+    first.emplace(11, clocked(::x::telem::Series(std::vector<int64_t>{100}), 11));
+    on.s->ingest(first);
+    bool changed = false;
+    EXPECT_EQ(on.next(changed).first, 1);
+    auto data = clocked(::x::telem::Series(std::vector<int64_t>{4, 5}), 11);
+    data.alignment = ::x::telem::Alignment(1);
+    auto time = clocked(::x::telem::Series(std::vector<int64_t>{101, 102}), 11);
+    time.alignment = ::x::telem::Alignment(1);
+    ::x::telem::Frame second(2);
+    second.emplace(10, std::move(data));
+    second.emplace(11, std::move(time));
+    on.s->ingest(second);
+    EXPECT_EQ(on.next(changed).first, 2);
+    const auto checker = ASSERT_NIL_P(on.s->node("source"));
+    const auto &output = checker.output(0);
+    EXPECT_EQ(output->data_type(), ::x::telem::FLOAT32_T);
+    EXPECT_FLOAT_EQ(output->at<float>(0), 4.0F);
+    EXPECT_FLOAT_EQ(output->at<float>(1), 5.0F);
+}
+
+/// @brief it should report a batch out of the range of the output type, skip it, and
+/// read the next batch.
+TEST(OnTest, ReportsOutOfRangeBatchAndReadsTheNext) {
+    OnUnderTest on(10, {{10, ::x::telem::INT64_T, 11, "level"}}, types::Kind::U8);
+    ::x::telem::Frame first(2);
+    first.emplace(10, clocked(::x::telem::Series(std::vector<int64_t>{7, 300}), 11));
+    first.emplace(11, clocked(::x::telem::Series(std::vector<int64_t>{100, 101}), 11));
+    on.s->ingest(first);
+    std::vector<x::errors::Error> errors;
+    bool changed = false;
+    auto ctx = make_context(&changed);
+    ctx.report_error = [&](const x::errors::Error &err) { errors.push_back(err); };
+    ASSERT_NIL(on.node->next(ctx));
+    EXPECT_FALSE(changed);
+    ASSERT_EQ(errors.size(), 1);
+    ASSERT_OCCURRED_AS(errors[0], ::x::telem::OUT_OF_RANGE);
+    EXPECT_EQ(
+        errors[0].data(),
+        "channel level (10): value 300 of an int64 series is out of range of uint8"
+    );
+    auto data = clocked(::x::telem::Series(std::vector<int64_t>{8}), 11);
+    data.alignment = ::x::telem::Alignment(2);
+    auto time = clocked(::x::telem::Series(std::vector<int64_t>{102}), 11);
+    time.alignment = ::x::telem::Alignment(2);
+    ::x::telem::Frame second(2);
+    second.emplace(10, std::move(data));
+    second.emplace(11, std::move(time));
+    on.s->ingest(second);
+    ASSERT_NIL(on.node->next(ctx));
+    EXPECT_TRUE(changed);
+    EXPECT_EQ(errors.size(), 1);
+    const auto checker = ASSERT_NIL_P(on.s->node("source"));
+    ASSERT_EQ(checker.output(0)->size(), 1);
+    EXPECT_EQ(checker.output(0)->at<uint8_t>(0), 8);
+}
+
+/// @brief it should report a write node's batch that does not convert to the type of
+/// its channel, and write nothing.
+TEST(WriteTest, ReportsBatchThatDoesNotConvert) {
+    WriteUnderTest w;
+    auto upstream = ASSERT_NIL_P(w.s->node("upstream"));
+    upstream.output(0) = x::mem::make_local_shared<::x::telem::Series>(
+        std::vector<double>{1e300}
+    );
+    upstream.output_time(0) = x::mem::make_local_shared<::x::telem::Series>(
+        std::vector<int64_t>{500}
+    );
+    upstream.mark_fresh(0);
+    auto sink_checker = ASSERT_NIL_P(w.s->node("sink"));
+    EXPECT_TRUE(sink_checker.refresh_inputs());
+    std::vector<x::errors::Error> errors;
+    runtime::node::Context ctx{
+        .mark_changed = [](size_t) {},
+        .report_error = [&](const x::errors::Error &err) { errors.push_back(err); },
+    };
+    ASSERT_NIL(w.sink->next(ctx));
+    ASSERT_EQ(errors.size(), 1);
+    ASSERT_OCCURRED_AS(errors[0], ::x::telem::OUT_OF_RANGE);
+    x::telem::Frame out;
+    w.s->flush_into(out, FLUSH_NOW);
+    EXPECT_FALSE(out.contains(100));
 }
 
 ::x::telem::Series aligned_at(::x::telem::Series s, const uint64_t a) {

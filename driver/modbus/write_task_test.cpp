@@ -341,7 +341,7 @@ TEST_F(ModbusWriteTest, testUnboundDisabledChannel) {
     auto p = x::json::Parser(task_cfg);
     cfg = std::make_unique<WriteTaskConfig>(client, p);
     ASSERT_NIL(p.error());
-    EXPECT_EQ(cfg->cmd_keys().size(), 1);
+    EXPECT_EQ(cfg->outputs().size(), 1);
 }
 
 /// @brief it should handle concurrent writes to multiple channels.

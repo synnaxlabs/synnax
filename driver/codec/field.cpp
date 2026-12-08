@@ -9,16 +9,20 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
+#include <variant>
 
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/number.h"
 #include "x/cpp/json/pointer.h"
+#include "x/cpp/json/text.h"
 #include "x/cpp/payload/types.gen.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
@@ -103,29 +107,45 @@ bool converts(const std::string_view k, const x::telem::DataType &dt) {
     return false;
 }
 
-std::pair<Number, x::errors::Error> number_of(
+x::errors::Error check_number_channel(
     const x::telem::DataType &dt,
     const std::string_view kind,
     const bool scaled
 ) {
     const auto k = kind_of(dt);
-    auto n = Number::FLOAT64;
-    if (dt == x::telem::FLOAT32_T)
-        n = Number::FLOAT32;
-    else if (k == payload::KIND_INTEGER)
-        n = Number::SIGNED;
-    else if (k == payload::KIND_UNSIGNED || k == payload::KIND_BOOLEAN)
-        n = Number::UNSIGNED;
-    else if (k != payload::KIND_FLOAT)
+    if (k != payload::KIND_FLOAT && k != payload::KIND_INTEGER &&
+        k != payload::KIND_UNSIGNED && k != payload::KIND_BOOLEAN)
         return {
-            n,
-            x::errors::Error(
-                CONFIG_ERROR,
-                "cannot write " + dt.name() + " channels to " + std::string(kind) +
-                    " fields"
-            ),
+            CONFIG_ERROR,
+            "cannot write " + dt.name() + " channels to " + std::string(kind) +
+                " fields"
         };
-    return {n, check_scaled_channel(scaled, dt)};
+    return check_scaled_channel(scaled, dt);
+}
+
+std::pair<Number, x::errors::Error>
+number_of(const x::telem::SampleValue &v, const bool scaled) {
+    return std::visit(
+        [scaled]<typename T>(const T &s) -> std::pair<Number, x::errors::Error> {
+            if constexpr (std::is_same_v<T, std::string>)
+                return {
+                    Number::FLOAT64,
+                    {x::errors::VALIDATION, x::json::quote(s) + " is not a number"},
+                };
+            else if constexpr (std::is_same_v<T, float>)
+                return {Number::FLOAT32, x::errors::NIL};
+            else if constexpr (std::is_same_v<T, double>)
+                return {Number::FLOAT64, x::errors::NIL};
+            else {
+                if (scaled) return {Number::FLOAT64, x::errors::NIL};
+                if constexpr (std::is_unsigned_v<T>)
+                    return {Number::UNSIGNED, x::errors::NIL};
+                else
+                    return {Number::SIGNED, x::errors::NIL};
+            }
+        },
+        v
+    );
 }
 
 x::errors::Error write_float(const double v, const bool narrow, x::telem::Series &dst) {

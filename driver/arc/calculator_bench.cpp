@@ -80,7 +80,7 @@ Chain create_chain(const std::int64_t depth) {
             if (err) return {{}, err};
             std::vector<::arc::runtime::state::ChannelDigest> digests;
             for (const auto &c: channels)
-                digests.push_back({c.key, c.data_type, c.index});
+                digests.push_back({c.key, c.data_type, c.index, c.name});
             return {digests, x::errors::NIL};
         },
         .report = [](const std::string &, const std::string &) {},

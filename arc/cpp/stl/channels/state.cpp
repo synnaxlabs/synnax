@@ -11,14 +11,41 @@
 #include <cstring>
 #include <numeric>
 #include <ranges>
+#include <string>
+#include <utility>
+
+#include "x/cpp/telem/convert.h"
 
 #include "arc/cpp/stl/channels/state.h"
 
 namespace arc::stl::channels {
 
 State::State(const std::vector<Digest> &digests) {
-    for (const auto &digest: digests)
+    for (const auto &digest: digests) {
         this->indexes[digest.key] = digest.index;
+        this->data_types[digest.key] = digest.data_type;
+        this->names[digest.key] = digest.name;
+    }
+}
+
+std::string State::channel_text(const types::ChannelKey key) const {
+    if (const auto it = this->names.find(key);
+        it != this->names.end() && !it->second.empty())
+        return "channel " + it->second + " (" + std::to_string(key) + ")";
+    return "channel " + std::to_string(key);
+}
+
+std::pair<Series, x::errors::Error>
+State::convert(const types::ChannelKey key, const Series &data) const {
+    const auto it = this->data_types.find(key);
+    const auto dt = it == this->data_types.end() ? x::telem::DataType() : it->second;
+    if (data->data_type() == dt) return {data, x::errors::NIL};
+    auto [converted, err] = x::telem::convert(*data, dt);
+    if (err) return {Series(), err.wrap("write to " + this->channel_text(key))};
+    return {
+        x::mem::make_local_shared<x::telem::Series>(std::move(converted)),
+        x::errors::NIL
+    };
 }
 
 void State::ingest(const x::telem::Frame &frame) {
@@ -104,15 +131,18 @@ void State::activate(const types::ChannelKey key) {
         this->active_write_keys.push_back(key);
 }
 
-void State::write_value(
+x::errors::Error State::write_value(
     const types::ChannelKey key,
     const Series &data,
     const Series &time
 ) {
+    const auto [converted, err] = this->convert(key, data);
+    if (err) return err;
     const auto idx = this->index_of(key);
     if (idx != 0) this->mark_position(key, idx);
-    this->append_write(this->writes, key, data);
+    this->append_write(this->writes, key, converted);
     if (idx != 0) this->append_write(this->writes, idx, time);
+    return x::errors::NIL;
 }
 
 void State::mark_position(const types::ChannelKey key, const types::ChannelKey idx) {
@@ -145,7 +175,16 @@ std::vector<size_t> State::write_order(
 }
 
 void State::write_value(const types::ChannelKey key, const Series &data) {
-    this->append_write(this->body_writes(key), key, data);
+    const auto [converted, err] = this->convert(key, data);
+    if (err) {
+        if (!this->write_err) this->write_err = err;
+        return;
+    }
+    this->append_write(this->body_writes(key), key, converted);
+}
+
+x::errors::Error State::take_write_error() {
+    return std::exchange(this->write_err, x::errors::NIL);
 }
 
 void State::append_write(
@@ -199,12 +238,12 @@ State::read_series(const types::ChannelKey key) {
     return {std::move(data), std::move(time), has_data};
 }
 
-void State::write_series(
+x::errors::Error State::write_series(
     const types::ChannelKey key,
     const Series &data,
     const Series &time
 ) {
-    this->write_value(key, data, time);
+    return this->write_value(key, data, time);
 }
 
 /// @brief reorders the samples of data and times together so that times does not

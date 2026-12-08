@@ -370,7 +370,7 @@ TEST(WriteTaskConfigTest, testOnlyFunctionGenerators) {
     ASSERT_NIL(p.error());
     EXPECT_TRUE(cfg.channels.empty());
     EXPECT_TRUE(cfg.buf_indexes.empty());
-    EXPECT_TRUE(cfg.output_channels().empty());
+    EXPECT_TRUE(cfg.output_channels(x::telem::FLOAT64_T).empty());
 
     auto mock = std::make_shared<daqmx::MockAPI>();
     const auto dmx = std::make_shared<daqmx::SugaredAPI>(mock);
@@ -464,7 +464,7 @@ TEST_F(SingleChannelAnalogWriteTest, testFunctionGeneratorIsNotCommanded) {
     auto p = x::json::Parser(j);
     cfg = std::make_unique<WriteTaskConfig>(client, p, "ni_analog_write");
     ASSERT_NIL(p.error());
-    ASSERT_EQ(cfg->output_channels().size(), 1);
+    ASSERT_EQ(cfg->output_channels(x::telem::FLOAT64_T).size(), 1);
     ASSERT_EQ(cfg->buf_indexes.size(), 1);
     EXPECT_EQ(cfg->buf_indexes.at(cmd_ch_1.key), 0);
 

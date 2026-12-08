@@ -67,21 +67,22 @@ struct WriteTaskConfig : ::synnax::ethercat::WriteConfig {
         }
 
         channel::sort_by_position(this->outputs);
-        std::vector<synnax::channel::Key> state_keys;
-        for (const auto &ch: this->outputs)
-            if (ch->state_key != 0) state_keys.push_back(ch->state_key);
-
-        if (!state_keys.empty()) {
-            auto [state_chs, err] = client->channels.retrieve(state_keys);
-            if (err) {
-                cfg.field_err("channels", err.data());
-                return;
-            }
-            std::unordered_map<synnax::channel::Key, synnax::channel::Channel> by_key;
-            for (auto &ch: state_chs)
-                by_key.emplace(ch.key, std::move(ch));
-            for (const auto &out: this->outputs)
-                if (out->state_key != 0) out->state = by_key.at(out->state_key);
+        std::vector<synnax::channel::Key> keys;
+        for (const auto &ch: this->outputs) {
+            keys.push_back(ch->command_key);
+            if (ch->state_key != 0) keys.push_back(ch->state_key);
+        }
+        auto [chs, err] = client->channels.retrieve(keys);
+        if (err) {
+            cfg.field_err("channels", err.data());
+            return;
+        }
+        std::unordered_map<synnax::channel::Key, synnax::channel::Channel> by_key;
+        for (auto &ch: chs)
+            by_key.emplace(ch.key, std::move(ch));
+        for (const auto &out: this->outputs) {
+            out->command_name = by_key.at(out->command_key).name;
+            if (out->state_key != 0) out->state = by_key.at(out->state_key);
         }
     }
 
@@ -99,7 +100,9 @@ struct WriteTaskConfig : ::synnax::ethercat::WriteConfig {
         std::vector<common::Sink::Output> outs;
         outs.reserve(this->outputs.size());
         for (const auto &out: this->outputs)
-            outs.push_back({out->command_key, out->state});
+            outs.push_back(
+                {out->command_key, out->state, out->entry.data_type, out->command_name}
+            );
         return outs;
     }
 };
