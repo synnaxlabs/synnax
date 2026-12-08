@@ -77,7 +77,7 @@ on:
       warmed:
         description:
           Whether warm.go.yaml saves a go test cache of this module on Ubuntu, which a
-          Ginkgo run on Ubuntu then restores
+          Ginkgo run on Ubuntu then restores for the builds of packages with no suite
         required: false
         type: boolean
         default: false
@@ -511,9 +511,10 @@ jobs:
       # saved before a cache-path move would restore to the old spot. The trim keeps
       # only what a run used, and a Ginkgo run uses no test results, so a Ginkgo run
       # never saves under the go test key. On Ubuntu, a Ginkgo run of a warmed module
-      # restores a go test cache before a Ginkgo one: go test compiles the same
-      # packages, and the warm run saves that cache on each merge. Each shard keeps its
-      # own go test cache, which holds only the builds and results of its suites.
+      # restores a go test cache before a Ginkgo one: go test builds each package that
+      # has no suite as Ginkgo does, and the warm run saves that cache on each merge.
+      # Each shard keeps its own go test cache, which holds only the builds and results
+      # of its suites.
       - name: Key the Go caches
         id: key
         shell: bash
@@ -615,7 +616,9 @@ jobs:
       # macOS skips race and cover until it runs on stronger machines. With -cover, go
       # test adds counters to each named package that has no tests, which changes the
       # build of each package that imports it. Ginkgo compiles one suite at a time and
-      # adds none, so naming only the suites keeps the builds the same as Ginkgo's.
+      # adds none, so naming only the suites keeps the builds of the other packages the
+      # same as Ginkgo's. A named suite also gets a sync/atomic import, so Ginkgo builds
+      # each suite that another suite imports again.
       - name: Test
         if: inputs.cached
         timeout-minutes: 150

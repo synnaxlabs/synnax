@@ -8,8 +8,8 @@
 # included in the file licenses/APL.txt.
 
 # Core pull requests and merge groups reuse the go test results and builds that main
-# saves, and the Ginkgo runs of the Core on Ubuntu reuse the builds. Only this workflow
-# runs go test on main, so each merge refreshes them.
+# saves, and the Ginkgo runs of the Core on Ubuntu reuse the builds of the packages with
+# no suite. Only this workflow runs go test on main, so each merge refreshes them.
 name: Warm - Go
 
 on:
