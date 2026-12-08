@@ -655,7 +655,7 @@ jobs:
             --coverprofile=cover.out --race' }} ${{ runner.os != 'macOS' &&
             '--compilers=2' || '' }} ${{ inputs.ginkgo_flags }}
           COUNT: ${{ runner.temp }}/specs/${{ runner.os }}-${{ matrix.shard }}
-          REPORT: ${{ runner.temp }}/ginkgo.json
+          REPORT: ginkgo.json
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
         run: |
