@@ -140,7 +140,8 @@ export class Client {
   /**
    * Gives the API key that the client logged in with a new secret, then logs in with
    * the new token, so the old token stops working. The key lasts as long as it did
-   * before, at most the Core's lifetime limit.
+   * before, at most the Core's lifetime limit. When that login fails, the client keeps
+   * the old token, which still works, and rotate throws.
    * @throws {ValidationError} when the client did not log in with an API key.
    * @throws {AuthError} when the key has expired.
    */

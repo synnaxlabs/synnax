@@ -149,8 +149,13 @@ class Client:
     def _on_rotate(self, token: str) -> None:
         # The old token logs in until the new token does, so log in with it now.
         with self._login_lock:
-            self.proof = APIKeyProof(key=token)
-            self.authenticate()
+            old, self.proof = self.proof, APIKeyProof(key=token)
+            try:
+                self.authenticate()
+            except Exception:
+                # The old token still logs in, so a later rotate can try again with it.
+                self.proof = old
+                raise
 
     def _on_username(self, key: password.Key, username: str) -> None:
         own = self.session is not None and self.session.credential == key

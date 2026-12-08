@@ -120,7 +120,8 @@ class Client:
     def rotate(self) -> tuple[str, APIKey]:
         """Gives the API key that the client logged in with a new secret, then logs in
         with the new token, so the old token stops working. The key lasts as long as it
-        did before, at most the Core's lifetime limit.
+        did before, at most the Core's lifetime limit. When that login fails, the
+        client keeps the old token, which still works, and the error is raised.
 
         :returns: the new token, the only copy of the new secret, and the key.
         :raises ValidationError: if the client did not log in with an API key.

@@ -151,6 +151,7 @@ Renewer::rotate(const synnax::auth::apikey::APIKey &key) {
             failures = 0;
         }
         // The first login with the new key ends the old key.
+        this->client->auth->set_proof(synnax::auth::api_key_proof(rotated->token));
         if (const auto err = this->client->auth->authenticate()) {
             if (err.matches(synnax::auth::ERR_INVALID_CREDENTIALS)) {
                 refused();

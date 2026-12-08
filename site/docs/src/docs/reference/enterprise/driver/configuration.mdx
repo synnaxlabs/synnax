@@ -254,7 +254,8 @@ renew a key from the configuration file, `SYNNAX_DRIVER_API_KEY`, or `--api-key`
 such a key expires, the rack status shows the warning "API key expires soon". Replace
 the key, or run `login` so the Driver saves a key that it renews. If a renewal fails,
 the rack status shows a warning and the Driver tries again. If the Driver cannot save
-the renewed key, or the key expires first, the rack status shows an error.
+the renewed key, the rack status shows a warning. If the key expires first, it shows an
+error.
 
 <Divider.Divider x />
 

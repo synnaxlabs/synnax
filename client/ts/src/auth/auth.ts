@@ -259,12 +259,15 @@ export class Client {
       client,
       () => this.apiKey,
       async ({ token }) => {
+        const old = this.apiKey;
         this.apiKey = token;
         // the old token logs in until the new token does, so log in with it now
         this.authState = { authenticated: false };
         this.authenticating = this.login();
         const err = await this.authenticating;
         if (err == null) return;
+        // the old token still logs in, so a later rotate can try again with it
+        this.apiKey = old;
         this.authenticating = undefined;
         throw err;
       },
