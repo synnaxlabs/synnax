@@ -62,6 +62,7 @@ var _ = Describe("Channel", func() {
 		},
 		Entry("a flow to a channel of the same type", "frame -> frame_out", "frame"),
 		Entry("a flow to a numeric channel", "frame -> level", "frame"),
+		Entry("a flow from an expression", "frame + 1 -> level", "frame"),
 		Entry("a flow through an alias", "f := frame\nf -> frame_out", "f"),
 		Entry("a flow in a stage", inStage("frame -> frame_out"), "frame"),
 	)
