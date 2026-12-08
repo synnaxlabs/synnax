@@ -111,7 +111,8 @@ func (db *DB) releaseNewChannels(ch []Channel) {
 
 // keepDirs removes the directories of the channels of ch from the nth on, which would
 // open as channels at the next Open, and syncs the root, so the directories of the
-// first n channels are durable.
+// first n channels are durable. From a directory that also holds files of an undone
+// pointer log layout, it removes only the files of the channel, as a delete does.
 func (db *DB) keepDirs(ch []Channel, n int) error {
 	var err error
 	for _, c := range ch[n:] {
