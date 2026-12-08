@@ -11,7 +11,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { serial, tcp, udp } from "@synnaxlabs/client";
+import { type rack, serial, type Synnax, tcp, udp } from "@synnaxlabs/client";
 import type { Locator } from "playwright";
 
 import { capture, fixtures } from "@/index";
@@ -101,19 +101,38 @@ export interface Device {
   make: "serial" | "tcp" | "udp";
   name: string;
   /**
-   * Starts the simulated device. Returns the location that the devices toolbar shows,
-   * the properties that reach the simulator, and a stop for the simulator.
+   * Starts the simulated device. Returns a create for the record that reaches the
+   * simulator, on the given rack, and a stop for the simulator.
    */
   start: () => Promise<{
-    location: string;
-    properties: Record<string, unknown>;
+    create: (client: Synnax, rack: rack.Key) => Promise<void>;
     stop: () => Promise<void>;
   }>;
 }
 
+/** createDevice returns a create for a legacy device of the given properties. */
+const createDevice =
+  (
+    { make, name }: Pick<Device, "make" | "name">,
+    location: string,
+    properties: Record<string, unknown>,
+  ) =>
+  async (client: Synnax, rack: rack.Key): Promise<void> => {
+    await client.devices.create({
+      key: crypto.randomUUID(),
+      name,
+      make,
+      model: make,
+      location,
+      rack,
+      configured: true,
+      properties,
+    });
+  };
+
 /**
- * serialDevice returns a device on the port of a simulated serial device. The port is a
- * link in a new temporary directory, so the toolbar shows the port of the docs instead.
+ * serialDevice returns a serial port on a simulated serial device. The port is a link
+ * in a new temporary directory.
  */
 export const serialDevice = (name: string): Device => ({
   make: "serial",
@@ -123,8 +142,14 @@ export const serialDevice = (name: string): Device => ({
     const port = path.join(dir, "port");
     const sim = await fixtures.simulator({ protocol: "serial", path: port });
     return {
-      location: "/dev/ttyUSB0",
-      properties: serial.propertiesZ.parse({ port, baudRate: 115200 }),
+      create: async (client, rack) => {
+        await client.serial.ports.create({
+          rack,
+          name,
+          path: port,
+          line: serial.port.lineZ.parse({ baudRate: 115200 }),
+        });
+      },
       stop: async () => {
         await sim.stop();
         await rm(dir, { recursive: true, force: true });
@@ -144,8 +169,11 @@ export const tcpDevice = (name: string): Device => ({
     const host = "127.0.0.1";
     const sim = await fixtures.simulator({ protocol: "tcp", port: TCP_PORT });
     return {
-      location: `${host}:${TCP_PORT}`,
-      properties: tcp.propertiesZ.parse({ host, port: TCP_PORT }),
+      create: createDevice(
+        { make: "tcp", name },
+        `${host}:${TCP_PORT}`,
+        tcp.propertiesZ.parse({ host, port: TCP_PORT }),
+      ),
       stop: sim.stop,
     };
   },
@@ -167,11 +195,14 @@ export const udpDevice = (name: string): Device => ({
       peerPort: UDP_LOCAL_PORT,
     });
     return {
-      location: `${host}:${UDP_DEVICE_PORT}`,
-      properties: udp.propertiesZ.parse({
-        localPort: UDP_LOCAL_PORT,
-        remote: { host, port: UDP_DEVICE_PORT },
-      }),
+      create: createDevice(
+        { make: "udp", name },
+        `${host}:${UDP_DEVICE_PORT}`,
+        udp.propertiesZ.parse({
+          localPort: UDP_LOCAL_PORT,
+          remote: { host, port: UDP_DEVICE_PORT },
+        }),
+      ),
       stop: sim.stop,
     };
   },
@@ -179,23 +210,13 @@ export const udpDevice = (name: string): Device => ({
 
 /** create creates the device on the rack of the Driver that runs its integration. */
 const create = async (
-  { make, name }: Device,
-  location: string,
-  properties: Record<string, unknown>,
+  { make }: Device,
+  createRecord: (client: Synnax, rack: rack.Key) => Promise<void>,
 ): Promise<void> => {
   const client = fixtures.connect();
   try {
-    const [rack] = await client.racks.retrieve({ integrations: make });
-    await client.devices.create({
-      key: crypto.randomUUID(),
-      name,
-      make,
-      model: make,
-      location,
-      rack: rack.key,
-      configured: true,
-      properties,
-    });
+    const [r] = await client.racks.retrieve({ integrations: make });
+    await createRecord(client, r.key);
   } finally {
     await client.close();
   }
@@ -209,9 +230,9 @@ const create = async (
 export const busTaskScript =
   (device: Device, shot: Omit<TaskShot, "device" | "area">) =>
   async (session: capture.CaptureSession): Promise<void> => {
-    const { location, properties, stop } = await device.start();
+    const { create: createRecord, stop } = await device.start();
     try {
-      await create(device, location, properties);
+      await create(device, createRecord);
       await capture.logIn(session);
       await capture.clearPanel(session);
       await recordTask(session, { device: device.name, area: PANES, ...shot });
