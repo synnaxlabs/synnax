@@ -129,6 +129,45 @@
       "package": "github.com/synnaxlabs/x/math",
       "name": "ErrOverflow",
       "caller": "sy-5707-g115-codecs"
+    },
+    {
+      "module": "gorp",
+      "package": "github.com/synnaxlabs/gorp",
+      "name": "IdempotencyRecord",
+      "caller": "sy-7440-replay-keyed-creates"
+    },
+    {
+      "module": "gorp",
+      "package": "github.com/synnaxlabs/gorp",
+      "name": "IdempotencyIndex",
+      "caller": "sy-7440-replay-keyed-creates"
+    },
+    {
+      "module": "gorp",
+      "package": "github.com/synnaxlabs/gorp",
+      "receiver": "Table",
+      "name": "Idempotency",
+      "caller": "sy-7440-replay-keyed-creates"
+    },
+    {
+      "module": "gorp",
+      "package": "github.com/synnaxlabs/gorp",
+      "receiver": "IdempotencyIndex",
+      "name": "Get",
+      "caller": "sy-7440-replay-keyed-creates"
+    },
+    {
+      "module": "gorp",
+      "package": "github.com/synnaxlabs/gorp",
+      "receiver": "IdempotencyIndex",
+      "name": "Set",
+      "caller": "sy-7440-replay-keyed-creates"
+    },
+    {
+      "module": "gorp",
+      "package": "github.com/synnaxlabs/gorp",
+      "name": "SweepIdempotency",
+      "caller": "sy-7440-sweep-idempotency-records"
     }
   ]
 }
