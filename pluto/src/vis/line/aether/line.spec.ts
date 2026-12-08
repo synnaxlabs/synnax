@@ -1277,7 +1277,7 @@ describe("line", () => {
       const keys = await createChannels();
       const count = 100;
       const step = TimeSpan.milliseconds(10);
-      const start = TimeStamp.now();
+      const start = Timestamp.now();
       // The pause is longer than a raw block, so the samples after it start another.
       const resumed = start.add(TimeSpan.seconds(70));
       const live = createWindowed(keys.data, dynamicWindow(TimeSpan.seconds(100)));
