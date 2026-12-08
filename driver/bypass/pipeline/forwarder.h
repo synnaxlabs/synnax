@@ -104,9 +104,9 @@ struct ForwarderConfig {
     /// @brief the bytes of queued frames that go to the Core before forward_interval
     /// passes.
     size_t forward_size = OutageConfig{}.forward_size;
-    /// @brief warns when the budget passes half its size, until it drains below a
-    /// quarter. Once a frame drops, it reports the drop count instead, and leaves the
-    /// final count when the forwarder closes. Called from the forwarder thread only.
+    /// @brief warns while the queue lags, as report() says. Once a frame drops, it
+    /// reports the drop count instead, and leaves the final count when the forwarder
+    /// closes. Called from the forwarder thread only.
     Warn warn;
     /// @brief the backoff from a transient Core error. The forwarder retries with no
     /// limit, so only the intervals apply.
@@ -180,6 +180,8 @@ class Forwarder {
     /// @brief the bytes that queue and batch hold, which budget also counts. Changed
     /// only under mu, except that the forwarder thread subtracts each op it sends.
     std::atomic<size_t> queue_bytes = 0;
+    /// @brief true once a write waits for space in the budget, until report() reads it.
+    std::atomic<bool> waited = false;
     /// @brief true while the forwarder thread waits for an op with no time limit.
     bool idle = false;
     /// @brief true while the forwarder thread waits for more ops until a time.
@@ -294,16 +296,20 @@ class Forwarder {
     }
 
     /// @brief shows on the task status whether the queue lags or drops frames. The
-    /// queue lags once the budget is half full and the queue holds a quarter of the
-    /// used bytes, until it empties or the budget drains below a quarter. A task that
-    /// keeps up while other tasks fill the budget does not lag.
+    /// queue lags once the budget is half full and either the queue holds a quarter of
+    /// the used bytes or a write waited for space. It lags until it empties or the
+    /// budget drains below a quarter. A task that keeps up while other tasks fill the
+    /// budget does not lag.
     void report() {
         if (!this->warn) return;
         const auto bytes = this->budget->used();
         const auto queued = this->queue_bytes.load(std::memory_order_relaxed);
         if (queued == 0 || bytes * 4 < this->budget->size())
             this->lagging = false;
-        else if (bytes * 2 >= this->budget->size() && queued * 4 >= bytes)
+        else if (
+            bytes * 2 >= this->budget->size() &&
+            (queued * 4 >= bytes || this->waited.exchange(false))
+        )
             this->lagging = true;
         if (this->dropped_total.load(std::memory_order_relaxed) > 0) {
             if (this->shown_message != "Dropped frames" ||
@@ -541,6 +547,7 @@ class Forwarder {
         bool reserved = fits();
         if (!reserved && this->reachable) {
             const auto need = bytes > this->budget->size() ? 0 : bytes;
+            this->waited = true;
             this->budget->wait(need, [&] {
                 reserved = fits();
                 return reserved || !this->reachable || this->interrupted;

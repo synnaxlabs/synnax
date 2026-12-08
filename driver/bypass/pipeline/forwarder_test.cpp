@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -250,6 +251,43 @@ TEST(ForwarderTest, DoesNotLagWhileItKeepsUpWithAFullBudget) {
     for (const auto &[message, description]: warnings->snapshot())
         EXPECT_NE(message, "Falling behind the Core");
     ASSERT_NIL(forwarder.close());
+    ASSERT_NIL(other.close());
+}
+
+/// @brief it should warn that it falls behind once its writes wait for space, even
+/// while other live forwarders hold most of the budget.
+TEST(ForwarderTest, LagsOnceItsWritesWaitForSpace) {
+    const auto budget = std::make_shared<Budget>(10 * FRAME_SIZE);
+    const auto other_server = std::make_shared<GatedFactory>();
+    Forwarder other(other_server, {.channels = {1}}, {.budget = budget});
+    x::defer::defer release_other([&other_server] { other_server->allow(1000); });
+    ASSERT_NIL(other.opened());
+    for (int i = 0; i < 8; i++)
+        ASSERT_NIL(other.write(frame(static_cast<float>(i))));
+    const auto server = std::make_shared<GatedFactory>();
+    const auto warnings = std::make_shared<Warnings>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = budget, .warn = record(warnings)}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.opened());
+    for (int i = 0; i < 2; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    auto blocked = std::async(std::launch::async, [&] {
+        return forwarder.write(frame(2));
+    });
+    ASSERT_EQ(blocked.wait_for(BLOCKED), std::future_status::timeout);
+    server->allow(1);
+    ASSERT_NIL(blocked.get());
+    ASSERT_EVENTUALLY_TRUE(std::ranges::any_of(warnings->snapshot(), [](const auto &w) {
+        return w.first == "Falling behind the Core";
+    }));
+    server->allow(2);
+    ASSERT_EVENTUALLY_EQ(warnings->snapshot().back().first, "");
+    ASSERT_NIL(forwarder.close());
+    other_server->allow(1000);
     ASSERT_NIL(other.close());
 }
 
