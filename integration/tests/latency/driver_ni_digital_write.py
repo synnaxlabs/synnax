@@ -208,7 +208,7 @@ class DriverNIDigitalWrite(Latency):
         memory_info = get_memory_info()
         cpu_cores = get_cpu_cores()
 
-        latency_range.meta_data.create(
+        latency_range.metadata.create(
             {
                 "machine": machine_name,
                 "memory": memory_info or "",

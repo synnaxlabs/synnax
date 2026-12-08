@@ -139,16 +139,16 @@ export const AUTH_SCHEMAS: {
 };
 
 /**
- * FirstUseServerTrust trusts the first certificate that the server presents, which the
+ * FirstUseTrust trusts the first certificate that the server presents, which the
  * scanner then pins.
  */
-export const firstUseServerTrustZ = z.object({
+export const firstUseTrustZ = z.object({
   type: z.literal("first_use"),
 });
-export interface FirstUseServerTrust extends z.infer<typeof firstUseServerTrustZ> {}
+export interface FirstUseTrust extends z.infer<typeof firstUseTrustZ> {}
 
-/** PinnedServerTrust trusts one stored server certificate. */
-export const pinnedServerTrustZ = z.object({
+/** PinnedTrust trusts one stored server certificate. */
+export const pinnedTrustZ = z.object({
   type: z.literal("pinned"),
   /** certificate is the only server certificate that the Driver trusts. */
   certificate: certificate.keyZ
@@ -158,39 +158,34 @@ export const pinnedServerTrustZ = z.object({
       "Certificate is required",
     ),
 });
-export interface PinnedServerTrust extends z.infer<typeof pinnedServerTrustZ> {}
+export interface PinnedTrust extends z.infer<typeof pinnedTrustZ> {}
 
-/** ValidationDisabledServerTrust accepts any server certificate. */
-export const validationDisabledServerTrustZ = z.object({
+/** ValidationDisabledTrust accepts any server certificate. */
+export const validationDisabledTrustZ = z.object({
   type: z.literal("validation_disabled"),
 });
-export interface ValidationDisabledServerTrust extends z.infer<
-  typeof validationDisabledServerTrustZ
+export interface ValidationDisabledTrust extends z.infer<
+  typeof validationDisabledTrustZ
 > {}
 
-export const SERVER_TRUST_TYPES = [
-  "first_use",
-  "pinned",
-  "validation_disabled",
-] as const;
-export const serverTrustTypeZ = z.enum(SERVER_TRUST_TYPES);
-export type ServerTrustType = z.infer<typeof serverTrustTypeZ>;
+export const TRUST_TYPES = ["first_use", "pinned", "validation_disabled"] as const;
+export const trustTypeZ = z.enum(TRUST_TYPES);
+export type TrustType = z.infer<typeof trustTypeZ>;
 
-/** ServerTrust is which server certificates the Driver trusts. */
-export const serverTrustZ = z.discriminatedUnion("type", [
-  firstUseServerTrustZ,
-  pinnedServerTrustZ,
-  validationDisabledServerTrustZ,
+/** Trust is which server certificates the Driver trusts. */
+export const trustZ = z.discriminatedUnion("type", [
+  firstUseTrustZ,
+  pinnedTrustZ,
+  validationDisabledTrustZ,
 ]);
-export type ServerTrust =
-  FirstUseServerTrust | PinnedServerTrust | ValidationDisabledServerTrust;
+export type Trust = FirstUseTrust | PinnedTrust | ValidationDisabledTrust;
 
-export const SERVER_TRUST_SCHEMAS: {
-  [K in ServerTrustType]: z.ZodType<Extract<ServerTrust, { type: K }>>;
+export const TRUST_SCHEMAS: {
+  [K in TrustType]: z.ZodType<Extract<Trust, { type: K }>>;
 } = {
-  first_use: firstUseServerTrustZ,
-  pinned: pinnedServerTrustZ,
-  validation_disabled: validationDisabledServerTrustZ,
+  first_use: firstUseTrustZ,
+  pinned: pinnedTrustZ,
+  validation_disabled: validationDisabledTrustZ,
 };
 
 /** ReadUnresolved is a read binding. */
@@ -289,7 +284,7 @@ export const securedChannelZ = z.object({
    */
   clientCertificate: certificate.keyZ.optional(),
   /** serverTrust is which server certificates the Driver trusts. */
-  serverTrust: serverTrustZ.prefault({ type: "first_use" }),
+  serverTrust: trustZ.prefault({ type: "first_use" }),
 });
 export interface SecuredChannel extends z.infer<typeof securedChannelZ> {}
 

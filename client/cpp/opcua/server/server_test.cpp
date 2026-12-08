@@ -50,7 +50,7 @@ TEST(Server, RoundTrips) {
     server.connection.auth = auth;
     SignAndEncryptSecurity security;
     security.policy = SECURITY_POLICY_BASIC_256_SHA_256;
-    PinnedServerTrust trust;
+    PinnedTrust trust;
     trust.certificate = x::uuid::create();
     security.server_trust = trust;
     server.connection.security = security;
@@ -70,7 +70,7 @@ TEST(Server, RoundTrips) {
     );
     ASSERT_EQ(parsed_security.policy, SECURITY_POLICY_BASIC_256_SHA_256);
     ASSERT_EQ(
-        std::get<PinnedServerTrust>(parsed_security.server_trust).certificate,
+        std::get<PinnedTrust>(parsed_security.server_trust).certificate,
         trust.certificate
     );
     ASSERT_EQ(parsed.reads.at(0).index, 3);
@@ -191,7 +191,7 @@ TEST(Union, RejectsProtoWithoutVariant) {
         x::errors::VALIDATION
     );
     ASSERT_OCCURRED_AS_P(
-        server_trust_from_proto(::service::opcua_server::pb::ServerTrust{}),
+        trust_from_proto(::service::opcua_server::pb::Trust{}),
         x::errors::VALIDATION
     );
 }
@@ -235,7 +235,7 @@ TEST(RetrieveResponse, RoundTripsProto) {
     ASSERT_NIL(parser.error());
     SignAndEncryptSecurity security;
     security.policy = SECURITY_POLICY_BASIC_256_SHA_256;
-    security.server_trust = PinnedServerTrust{.certificate = x::uuid::create()};
+    security.server_trust = PinnedTrust{.certificate = x::uuid::create()};
     server.connection.security = security;
     ReadUnresolved read;
     read.node = "ns=2;s=Temp";

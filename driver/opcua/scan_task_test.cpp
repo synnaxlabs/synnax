@@ -1287,7 +1287,7 @@ TEST_F(TestScanTask, testScanSavesDriverCertificate) {
     ASSERT_EQ(records.size(), 1);
     const auto &file = std::get<synnax::certificate::FileCertificate>(records[0]);
     EXPECT_EQ(file.name, rack.name + " OPC UA Driver certificate");
-    EXPECT_EQ(file.certificate_path, store->cert_path(current).string());
+    EXPECT_EQ(file.path, store->cert_path(current).string());
 }
 
 /// @brief it should keep the scanned devices and report a failed renewal as a partial
@@ -1316,7 +1316,7 @@ TEST_F(TestScanTask, testRecordsFailureIsPartialScan) {
     synnax::certificate::Certificate stale = synnax::certificate::FileCertificate{};
     auto &file = std::get<synnax::certificate::FileCertificate>(stale);
     file.name = "Stale";
-    file.certificate_path = "/var/lib/synnax/Synnax Driver [00].der";
+    file.path = "/var/lib/synnax/Synnax Driver [00].der";
     file.rack = rack.key;
     ASSERT_NIL(client->certificates.create(stale));
     // Another rack cannot delete the stale record on this rack.

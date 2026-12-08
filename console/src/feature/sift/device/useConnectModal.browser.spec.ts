@@ -109,7 +109,7 @@ describe("Sift.Device.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("Connection name"), {
       target: { value: uniqueName("sift") },
     });
-    fireEvent.change(screen.getByPlaceholderText("grpc-api.siftstack.com:443"), {
+    fireEvent.change(screen.getByLabelText(/^URI/), {
       target: { value: "localhost:50051" },
     });
     fireEvent.click(await findDialogTriggerByText("Select a secret"));

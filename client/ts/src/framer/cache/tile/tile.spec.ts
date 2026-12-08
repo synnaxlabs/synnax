@@ -398,7 +398,7 @@ describe("tile", () => {
         block.fill(
           [new Series({ data: new Float64Array([1]), timeRange: block.range })],
           block.range.end,
-          1,
+          new Map([[0, 1]]),
         );
         await reader.read(createSpec());
         expect(store.get(cacheBlock.rawKey(1, 0))).toBe(block);

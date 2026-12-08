@@ -63,7 +63,7 @@ class TestRangeColor:
 
 
 class TestRangeNotCreated:
-    def test_meta_data(self) -> None:
+    def test_metadata(self) -> None:
         """Should raise a ConfigurationError when reading from a range that was
         never created"""
         rng = sy.Range(
@@ -71,7 +71,7 @@ class TestRangeNotCreated:
             time_range=sy.TimeStamp.now().span_range(sy.TimeSpan.SECOND),
         )
         with pytest.raises(sy.ConfigurationError):
-            rng.meta_data.get("key")
+            rng.metadata.get("key")
 
     def test_retrieve_labels(self) -> None:
         """Should raise a ConfigurationError when retrieving the labels of a range
@@ -661,44 +661,44 @@ class TestRangeClient:
                 name=random_name(),
                 time_range=sy.TimeStamp.now().span_range(10 * sy.TimeSpan.SECOND),
             )
-            rng.meta_data.create("test", "test")
-            assert rng.meta_data.get("test") == "test"
-            rng.meta_data.delete("test")
+            rng.metadata.create("test", "test")
+            assert rng.metadata.get("test") == "test"
+            rng.metadata.delete("test")
             with pytest.raises(sy.exceptions.QueryError):
-                rng.meta_data.get("test")
+                rng.metadata.get("test")
 
         def test_create_get_delete_multiple(self, client: sy.Synnax) -> None:
             rng = client.ranges.create(
                 name=random_name(),
                 time_range=sy.TimeStamp.now().span_range(10 * sy.TimeSpan.SECOND),
             )
-            rng.meta_data.create({"test": "test", "test2": "test2"})
-            assert rng.meta_data.get(["test", "test2"]) == {
+            rng.metadata.create({"test": "test", "test2": "test2"})
+            assert rng.metadata.get(["test", "test2"]) == {
                 "test": "test",
                 "test2": "test2",
             }
-            rng.meta_data.delete(["test", "test2"])
+            rng.metadata.delete(["test", "test2"])
             with pytest.raises(sy.exceptions.QueryError):
-                rng.meta_data.get(["test", "test2"])
+                rng.metadata.get(["test", "test2"])
 
         def test_create_existing_key(self, client: sy.Synnax) -> None:
             rng = client.ranges.create(
                 name=random_name(),
                 time_range=sy.TimeStamp.now().span_range(10 * sy.TimeSpan.SECOND),
             )
-            rng.meta_data.create("test", "a")
+            rng.metadata.create("test", "a")
             with pytest.raises(sy.ValidationError):
-                rng.meta_data.create("test", "b")
-            assert rng.meta_data.get("test") == "a"
+                rng.metadata.create("test", "b")
+            assert rng.metadata.get("test") == "a"
 
         def test_set(self, client: sy.Synnax) -> None:
             rng = client.ranges.create(
                 name=random_name(),
                 time_range=sy.TimeStamp.now().span_range(10 * sy.TimeSpan.SECOND),
             )
-            rng.meta_data.create("test", "a")
-            rng.meta_data["test"] = "b"
-            assert rng.meta_data.get("test") == "b"
+            rng.metadata.create("test", "a")
+            rng.metadata["test"] = "b"
+            assert rng.metadata.get("test") == "b"
 
         def test_set_item_new_key(self, client: sy.Synnax) -> None:
             """Should create the pair when the range has none with the key."""
@@ -706,8 +706,8 @@ class TestRangeClient:
                 name=random_name(),
                 time_range=sy.TimeStamp.now().span_range(10 * sy.TimeSpan.SECOND),
             )
-            rng.meta_data["test"] = "a"
-            assert rng.meta_data.get("test") == "a"
+            rng.metadata["test"] = "a"
+            assert rng.metadata.get("test") == "a"
 
         def test_set_item_created_by_another_client(
             self, client: sy.Synnax, login_info: tuple[str, int, str, str]
@@ -726,12 +726,12 @@ class TestRangeClient:
                 ctx: freighter.Context, next: freighter.Next
             ) -> freighter.Context:
                 if "/range/kv/create" in ctx.target + ctx.protocol:
-                    rng.meta_data.create("test", "other")
+                    rng.metadata.create("test", "other")
                 return next(ctx)
 
             subject._transport.use(create_first)
-            subject.ranges.retrieve(key=rng.key).meta_data["test"] = "mine"
-            assert rng.meta_data.get("test") == "mine"
+            subject.ranges.retrieve(key=rng.key).metadata["test"] = "mine"
+            assert rng.metadata.get("test") == "mine"
 
         def test_set_item_deleted_range(self, client: sy.Synnax) -> None:
             """Should raise the create error when the range does not exist."""
@@ -741,7 +741,7 @@ class TestRangeClient:
             )
             client.ranges.delete(rng.key)
             with pytest.raises(sy.ValidationError):
-                rng.meta_data["test"] = "a"
+                rng.metadata["test"] = "a"
 
         def test_set_item_invalid_value(self, client: sy.Synnax) -> None:
             """Should raise a ValidationError for a value that is not valid."""
@@ -750,7 +750,7 @@ class TestRangeClient:
                 time_range=sy.TimeStamp.now().span_range(10 * sy.TimeSpan.SECOND),
             )
             with pytest.raises(sy.ValidationError):
-                rng.meta_data["key"] = object()
+                rng.metadata["key"] = object()
 
         def test_set_missing_key(self, client: sy.Synnax) -> None:
             rng = client.ranges.create(
@@ -758,15 +758,15 @@ class TestRangeClient:
                 time_range=sy.TimeStamp.now().span_range(10 * sy.TimeSpan.SECOND),
             )
             with pytest.raises(sy.NotFoundError):
-                rng.meta_data.set("test", "a")
+                rng.metadata.set("test", "a")
 
         def test_set_non_string_primitive(self, client: sy.Synnax) -> None:
             rng = client.ranges.create(
                 name="test",
                 time_range=sy.TimeStamp.now().span_range(10 * sy.TimeSpan.SECOND),
             )
-            rng.meta_data.create("key", 1)
-            assert rng.meta_data["key"] == "1"
+            rng.metadata.create("key", 1)
+            assert rng.metadata["key"] == "1"
 
         def test_set_non_string_non_primitive(self, client: sy.Synnax) -> None:
             rng = client.ranges.create(
@@ -774,7 +774,7 @@ class TestRangeClient:
                 time_range=sy.TimeStamp.now().span_range(10 * sy.TimeSpan.SECOND),
             )
             with pytest.raises(sy.ValidationError):
-                rng.meta_data.create("key", object())
+                rng.metadata.create("key", object())
 
         def test_set_non_string_str_implemented_object(self, client: sy.Synnax) -> None:
             rng = client.ranges.create(
@@ -787,8 +787,8 @@ class TestRangeClient:
                 def __str__(self) -> str:
                     return "test"
 
-            rng.meta_data.create("key", Test())
-            assert rng.meta_data["key"] == "test"
+            rng.metadata.create("key", Test())
+            assert rng.metadata["key"] == "test"
 
     @pytest.mark.ranger
     class TestRangeChildren:
