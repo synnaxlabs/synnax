@@ -19,7 +19,6 @@ them. A file that uses only some modules includes those, such as
 """
 
 import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -27,17 +26,24 @@ ROOT = Path(__file__).resolve().parents[1]
 UMBRELLA = '#include "client/cpp/synnax.h"'
 USES_CLIENT = re.compile(r"synnax::Synnax\b|client->|->client\b")
 PATHS = ("driver", "arc/cpp")
+SUFFIXES = {".h", ".hpp", ".cpp", ".cc"}
 
 
-def main() -> int:
-    files = subprocess.run(
-        ["git", "grep", "-l", "-F", UMBRELLA, "--", *PATHS],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    ).stdout.split()
-    bad = [f for f in files if not USES_CLIENT.search((ROOT / f).read_text())]
+def check(root: Path) -> list[str]:
+    """Returns the files under root that include synnax.h without using the client."""
+    bad = []
+    for path in PATHS:
+        for f in sorted((root / path).rglob("*")):
+            if f.suffix not in SUFFIXES or not f.is_file():
+                continue
+            text = f.read_text(errors="ignore")
+            if UMBRELLA in text and not USES_CLIENT.search(text):
+                bad.append(str(f.relative_to(root)))
+    return bad
+
+
+def main(root: Path = ROOT) -> int:
+    bad = check(root)
     for f in bad:
         print(
             f"{f}: includes client/cpp/synnax.h but does not use the Synnax client. "
