@@ -16,6 +16,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/device/types.gen.h"
+#include "client/cpp/rack/proto.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
