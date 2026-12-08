@@ -47,7 +47,7 @@ static void BM_CommandToState(benchmark::State &state) {
     synnax::channel::Channel state_ch;
     state_ch.key = 2;
     state_ch.data_type = x::telem::INT64_T;
-    Sink sink(rate, {{1, state_ch}}, false);
+    Sink sink(rate, {{1, state_ch, x::telem::INT64_T, "cmd"}}, false);
     std::atomic<bool> done{false};
     std::atomic<int64_t> seen{0};
     std::atomic<int64_t> seen_at_ns{0};

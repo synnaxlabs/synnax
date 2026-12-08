@@ -206,7 +206,7 @@ TEST(TestCommonWriteTask, ReadWakesForCommandSetBeforeWait) {
         SCOPED_TRACE(std::to_string(hz) + " Hz");
         MockSink sink(
             rate,
-            {{1, state}},
+            {{1, state, x::telem::UINT8_T, "cmd"}},
             false,
             std::make_shared<x::sync::List<x::telem::Frame>>(),
             std::make_shared<std::vector<x::errors::Error>>()
@@ -236,7 +236,7 @@ TEST(TestCommonWriteTask, ReadWaitsForNextCommandAfterReport) {
     const auto half_period = rate.period().chrono() / 2;
     MockSink sink(
         rate,
-        {{1, state}},
+        {{1, state, x::telem::UINT8_T, "cmd"}},
         false,
         std::make_shared<x::sync::List<x::telem::Frame>>(),
         std::make_shared<std::vector<x::errors::Error>>()
@@ -271,7 +271,8 @@ TEST(TestCommonWriteTask, OutputWithoutStateChannelReportsNoState) {
     state.index = 2;
     MockSink sink(
         x::telem::HERTZ * 10,
-        {{1, std::nullopt}, {4, state}},
+        {{1, std::nullopt, x::telem::UINT8_T, "one"},
+         {4, state, x::telem::UINT8_T, "four"}},
         false,
         std::make_shared<x::sync::List<x::telem::Frame>>(),
         std::make_shared<std::vector<x::errors::Error>>()
