@@ -347,10 +347,16 @@ time.interval(period=0ms) -> valve_cmd`,
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "invalid assignment",
 		Problem: "An assignment has a target that does not accept it, such as a " +
-			"loop variable or a slice.",
+			"loop variable, a slice, or a channel in a sequence or a stage.",
 		Example: `func f() {
     for i := range(3) {
         i = 1
+    }
+}
+
+sequence main {
+    stage run {
+        count += 1
     }
 }`,
 	}
