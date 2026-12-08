@@ -39,6 +39,7 @@ import (
 	passwordversions "github.com/synnaxlabs/synnax/pkg/service/auth/password/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
+	"github.com/synnaxlabs/synnax/pkg/service/can"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
@@ -311,6 +312,8 @@ type Layer struct {
 	TCP *tcp.Service
 	// UDP owns the stored configuration records of the UDP task types.
 	UDP *udp.Service
+	// CAN owns the stored configuration records of the CAN task types.
+	CAN *can.Service
 	// TaskStopper stops running tasks ahead of a delete.
 	TaskStopper *task.Stopper
 	// ArcTask owns the stored configuration records of the arc task type.
@@ -1088,6 +1091,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			opcua.CertificateReference(l.Certificate),
 		},
 		Properties: map[string]func(msgpack.EncodedJSON) error{
+			can.Make:    device.CheckProperties[can.Properties](),
 			serial.Make: device.CheckProperties[serial.Properties](),
 			tcp.Make:    device.CheckProperties[tcp.Properties](),
 			udp.Make:    device.CheckProperties(udp.Properties.CheckLocal),
@@ -1196,6 +1200,15 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.UDP) {
 		return nil, err
 	}
+	if l.CAN, err = can.OpenService(ctx, can.ServiceConfig{
+		Instrumentation: cfg.Child("can"),
+		DB:              cfg.Distribution.DB,
+		Channel:         l.Channel,
+		ICD:             l.ICD,
+		Device:          l.Device,
+	}); !ok(err, l.CAN) {
+		return nil, err
+	}
 	// Arc task configs reference Arcs, and the task migrations write them.
 	arcTable, err := arc.OpenTable(ctx, arc.TableConfig{
 		Instrumentation: cfg.Child("arc"),
@@ -1264,6 +1277,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		l.EtherCAT.Stores(), l.HTTP.Stores(), l.Kafka.Stores(), l.ArcTask.Stores(),
 		l.RackTask.Stores(), l.PagerDuty.Stores(), l.MQTT.Stores(), l.Sift.Stores(),
 		l.File.Stores(), l.Serial.Stores(), l.TCP.Stores(), l.UDP.Stores(),
+		l.CAN.Stores(),
 	)
 	taskConfigs, err := taskconfig.NewRegistry(configStores...)
 	if !ok(err, nil) {

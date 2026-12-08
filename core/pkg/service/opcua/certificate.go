@@ -156,10 +156,10 @@ func migrateClientCertificate(
 	}
 	key := uuid.New()
 	file := certificate.FileCertificate{
-		Key:             key,
-		Name:            dev.Name + " client certificate",
-		CertificatePath: path,
-		Rack:            dev.Rack,
+		Key:  key,
+		Name: dev.Name + " client certificate",
+		Path: path,
+		Rack: dev.Rack,
 	}
 	if keyPath != "" {
 		file.PrivateKeyFile = new(key.String() + ".pem")

@@ -45,15 +45,13 @@ type ungrouping struct {
 // channel that moves onto the path of a tombstone heals it, as PlanMove plans, and each
 // record that the heal moves is an entry with the effect retarget. A free index that a
 // move deletes is an entry with the effect delete, as PlanMove plans. No entry offers a
-// choice. An entry whose record or path visible hides counts in Plan.Hidden. A group
-// that is not a channel folder fails with a validation error.
+// choice. A group that is not a channel folder fails with a validation error.
 func (s *Service) PlanUngroup(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	groups []group.Key,
-	visible func(resource.ID) bool,
 ) (impact.Plan, error) {
-	u, err := s.planUngroup(ctx, snap, groups, visible)
+	u, err := s.planUngroup(ctx, snap, groups)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -73,9 +71,8 @@ func (s *Service) ApplyUngroup(
 	tx gorp.Tx,
 	groups []group.Key,
 	token string,
-	visible func(resource.ID) bool,
 ) (impact.Plan, error) {
-	u, err := s.planUngroup(ctx, tx, groups, visible)
+	u, err := s.planUngroup(ctx, tx, groups)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -114,7 +111,6 @@ func (s *Service) planUngroup(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	groups []group.Key,
-	visible func(resource.ID) bool,
 ) (ungrouping, error) {
 	folders, ids, err := s.channelFolders(ctx, snap, groups)
 	if err != nil {
@@ -138,7 +134,7 @@ func (s *Service) planUngroup(
 	if err != nil {
 		return ungrouping{}, err
 	}
-	shown, hidden, err := s.entries(ctx, snap, dropped, impact.EffectDrop, visible)
+	drops, err := s.entries(ctx, snap, dropped, impact.EffectDrop)
 	if err != nil {
 		return ungrouping{}, err
 	}
@@ -153,18 +149,12 @@ func (s *Service) planUngroup(
 	for _, c := range members {
 		moves[c.Key()] = u.moves[*c.Group]
 	}
-	if u.heals, err = s.planHeals(ctx, snap, moves, nil, nil, visible); err != nil {
+	if u.heals, err = s.planHeals(ctx, snap, moves, nil, nil); err != nil {
 		return ungrouping{}, err
 	}
-	entries := slices.Concat(shown, u.heals.entries)
+	entries := slices.Concat(drops, u.heals.entries)
 	slices.SortFunc(entries, impact.CompareEntries)
-	u.plan = impact.Seen(
-		impact.Plan{Entries: entries, Kept: u.heals.kept},
-		ids,
-		visible,
-	)
-	u.plan.Hidden.Drop += uint32(len(hidden))
-	u.plan.Hidden.Delete += u.heals.hidden
+	u.plan = impact.Plan{Records: ids, Entries: entries, Kept: u.heals.kept}
 	return u, nil
 }
 

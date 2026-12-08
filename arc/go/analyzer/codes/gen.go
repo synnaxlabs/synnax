@@ -53,6 +53,7 @@ var (
 		channel("sensor_avg", types.F64(), 5),
 		channel("math.inf", types.F64(), 6),
 		namesake(channel("pressure", types.F64(), 7), "Stand A.pressure"),
+		channel("count_ch", types.I64(), 8),
 	}
 	// modules are the modules that an example can import.
 	modules = map[string]string{"valves": "func open() i64 {\n    return 1\n}\n"}

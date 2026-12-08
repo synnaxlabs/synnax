@@ -325,9 +325,9 @@
   },
   "E5014": {
     "severity": "error",
-    "message": "dataflow cycle",
-    "problem": "A set of flows feed each other in a loop, so no flow can run first.",
-    "example": ""
+    "message": "flow loop",
+    "problem": "A flow triggers itself, directly or through other flows, so it runs with no end.",
+    "example": "count_ch + 1 -> count_ch"
   },
   "E5015": {
     "severity": "error",
@@ -388,5 +388,11 @@
     "message": "declare variables at the top of a stage or sequence",
     "problem": "A stage or a sequence declares a variable after one of its steps. Declare each variable before the first step.",
     "example": "import time\n\nsequence main {\n    stage a {\n        true => next\n    }\n    t0 := time.now()\n    stage b {\n        time.wait(1s)\n    }\n}\n\ntrue => main"
+  },
+  "W5001": {
+    "severity": "warning",
+    "message": "possible flow loop",
+    "problem": "A flow triggers itself through flows in other stages or steps. If they run at the same time, it runs with no end.",
+    "example": "stage fill {\n    sensor -> sensor_avg\n}\n\nstage drain {\n    sensor_avg -> sensor\n}"
   }
 }

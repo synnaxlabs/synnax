@@ -98,5 +98,23 @@ describe("releases manifest", () => {
         expect(res.status).toEqual(404);
       });
     });
+
+    describe("on a Desktop train", () => {
+      const releases = listing(
+        "desktop/v1.0.4",
+        "desktop/v1.0.5",
+        "desktop/v1.1.2",
+        "desktop/v1.2.0",
+        "console/v1.0.9",
+      );
+
+      it("should redirect to the highest stable Desktop release on the train", async () => {
+        const res = await manifest(releases, "desktop", "stable", "1.0");
+        expect(res.status).toEqual(302);
+        expect(res.headers.get("Location")).toEqual(
+          "https://github.com/synnaxlabs/synnax/releases/download/desktop/v1.0.5/latest.json",
+        );
+      });
+    });
   });
 });

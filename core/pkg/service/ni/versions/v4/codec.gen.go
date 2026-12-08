@@ -2457,8 +2457,8 @@ func (cic *CIChannel) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (cjc CJC) EncodeOrc(w *orc.Writer) error {
 	switch v := cjc.Variant.(type) {
-	case BuiltInCJC:
-		w.String("built_in")
+	case BuiltinCJC:
+		w.String("builtin")
 	case ConstValCJC:
 		w.String("const_val")
 		w.Float64(float64(v.Val))
@@ -2478,8 +2478,8 @@ func (cjc *CJC) DecodeOrc(r *orc.Reader) error {
 		return err
 	}
 	switch string(tag) {
-	case "built_in":
-		var v BuiltInCJC
+	case "builtin":
+		var v BuiltinCJC
 		cjc.Variant = v
 	case "const_val":
 		var v ConstValCJC

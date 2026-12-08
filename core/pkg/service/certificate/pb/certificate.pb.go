@@ -697,15 +697,15 @@ func (x *CertificateStoredPayload) GetDetails() *Details {
 
 type CertificateFilePayload struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// certificate_path is the path of the certificate on the computer that uses it.
-	CertificatePath string `protobuf:"bytes,1,opt,name=certificate_path,json=certificatePath,proto3" json:"certificate_path,omitempty"`
 	// private_key_file is the name of the private key file in the secrets folder of the
 	// rack, when there is one.
-	PrivateKeyFile *string `protobuf:"bytes,2,opt,name=private_key_file,json=privateKeyFile,proto3,oneof" json:"private_key_file,omitempty"`
+	PrivateKeyFile *string `protobuf:"bytes,1,opt,name=private_key_file,json=privateKeyFile,proto3,oneof" json:"private_key_file,omitempty"`
 	// details describes the leaf, as the file browser read it.
-	Details *Details `protobuf:"bytes,3,opt,name=details,proto3,oneof" json:"details,omitempty"`
+	Details *Details `protobuf:"bytes,2,opt,name=details,proto3,oneof" json:"details,omitempty"`
 	// rack is the rack that reads the files.
-	Rack          uint32 `protobuf:"varint,4,opt,name=rack,proto3" json:"rack,omitempty"`
+	Rack uint32 `protobuf:"varint,3,opt,name=rack,proto3" json:"rack,omitempty"`
+	// path is the path of the certificate on the computer that uses it.
+	Path          string `protobuf:"bytes,4,opt,name=path,proto3" json:"path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -740,13 +740,6 @@ func (*CertificateFilePayload) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_certificate_pb_certificate_proto_rawDescGZIP(), []int{11}
 }
 
-func (x *CertificateFilePayload) GetCertificatePath() string {
-	if x != nil {
-		return x.CertificatePath
-	}
-	return ""
-}
-
 func (x *CertificateFilePayload) GetPrivateKeyFile() string {
 	if x != nil && x.PrivateKeyFile != nil {
 		return *x.PrivateKeyFile
@@ -766,6 +759,13 @@ func (x *CertificateFilePayload) GetRack() uint32 {
 		return x.Rack
 	}
 	return 0
+}
+
+func (x *CertificateFilePayload) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
 }
 
 // Certificate is a public certificate that a device uses to secure a connection, with
@@ -914,12 +914,12 @@ const file_core_pkg_service_certificate_pb_certificate_proto_rawDesc = "" +
 	"\vprivate_key\x18\x02 \x01(\tH\x00R\n" +
 	"privateKey\x88\x01\x01\x129\n" +
 	"\adetails\x18\x03 \x01(\v2\x1f.service.certificate.pb.DetailsR\adetailsB\x0e\n" +
-	"\f_private_key\"\xe7\x01\n" +
-	"\x16CertificateFilePayload\x12)\n" +
-	"\x10certificate_path\x18\x01 \x01(\tR\x0fcertificatePath\x12-\n" +
-	"\x10private_key_file\x18\x02 \x01(\tH\x00R\x0eprivateKeyFile\x88\x01\x01\x12>\n" +
-	"\adetails\x18\x03 \x01(\v2\x1f.service.certificate.pb.DetailsH\x01R\adetails\x88\x01\x01\x12\x12\n" +
-	"\x04rack\x18\x04 \x01(\rR\x04rackB\x13\n" +
+	"\f_private_key\"\xd0\x01\n" +
+	"\x16CertificateFilePayload\x12-\n" +
+	"\x10private_key_file\x18\x01 \x01(\tH\x00R\x0eprivateKeyFile\x88\x01\x01\x12>\n" +
+	"\adetails\x18\x02 \x01(\v2\x1f.service.certificate.pb.DetailsH\x01R\adetails\x88\x01\x01\x12\x12\n" +
+	"\x04rack\x18\x03 \x01(\rR\x04rack\x12\x12\n" +
+	"\x04path\x18\x04 \x01(\tR\x04pathB\x13\n" +
 	"\x11_private_key_fileB\n" +
 	"\n" +
 	"\b_details\"\xdc\x01\n" +

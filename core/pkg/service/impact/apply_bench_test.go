@@ -146,14 +146,13 @@ func BenchmarkApply(b *testing.B) {
 			return err
 		})
 	})
-	visible := func(resource.ID) bool { return true }
 	b.Run("plan", func(b *testing.B) {
 		runApply(b, db, func(tx gorp.Tx) error {
 			_, err := layer.Impact.Plan(
 				ctx,
 				tx,
 				change,
-				impact.PlanOptions{Visible: visible},
+				impact.PlanOptions{},
 			)
 			return err
 		})
@@ -165,9 +164,8 @@ func BenchmarkApply(b *testing.B) {
 	b.Run("token", func(b *testing.B) {
 		runApply(b, db, func(tx gorp.Tx) error {
 			_, err := layer.Impact.Apply(ctx, tx, change, impact.ApplyOptions{
-				Token:   planned.Token,
-				Picks:   picks,
-				Visible: visible,
+				Token: planned.Token,
+				Picks: picks,
 			})
 			return err
 		})

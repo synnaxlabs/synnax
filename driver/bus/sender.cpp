@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <span>
 #include <string>
 #include <utility>
@@ -43,7 +44,8 @@ std::pair<Sender, x::errors::Error> Sender::create(
     const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
     const codec::Enumerations &enumerations,
     const bool datagram,
-    transport::Clock now
+    transport::Clock now,
+    const Header &header
 ) {
     Sender s;
     s.now = std::move(now);
@@ -67,7 +69,16 @@ std::pair<Sender, x::errors::Error> Sender::create(
         );
         if (err) return {Sender{}, err};
         Delivery d{.writer = std::move(writer), .period = target.period};
-        if (ic->framing.has_value()) {
+        if (header != nullptr) {
+            const auto msg = std::ranges::find(
+                ic->messages,
+                target.message.message,
+                &synnax::icd::Message::key
+            );
+            auto [encode, header_err] = header(*ic, *msg);
+            if (header_err) return {Sender{}, header_err};
+            d.encode = std::move(encode);
+        } else if (ic->framing.has_value()) {
             auto [framer, framer_err] = codec::framing::create(*ic->framing);
             if (framer_err)
                 return {
@@ -77,7 +88,10 @@ std::pair<Sender, x::errors::Error> Sender::create(
                         "ICD " + ic->name + ": " + framer_err.data()
                     ),
                 };
-            d.framer = std::move(framer);
+            d.encode = [framer = std::shared_ptr(std::move(framer))](
+                           const std::span<const std::uint8_t> payload,
+                           std::vector<std::uint8_t> &out
+                       ) { return framer->encode(payload, out); };
         }
         s.deliveries.push_back(std::move(d));
     }
@@ -86,9 +100,9 @@ std::pair<Sender, x::errors::Error> Sender::create(
 
 std::pair<std::span<const std::uint8_t>, x::errors::Error>
 Sender::frame(const Delivery &d, const std::span<const std::uint8_t> payload) {
-    if (d.framer == nullptr) return {payload, x::errors::NIL};
+    if (!d.encode) return {payload, x::errors::NIL};
     this->framed.clear();
-    if (auto err = d.framer->encode(payload, this->framed)) return {{}, err};
+    if (auto err = d.encode(payload, this->framed)) return {{}, err};
     return {this->framed, x::errors::NIL};
 }
 
