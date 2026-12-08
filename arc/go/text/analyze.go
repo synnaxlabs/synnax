@@ -83,6 +83,8 @@ func (kg *keyGenerator) generate(role, name string) string {
 type seqFrame struct {
 	// name is the scope key of the sequence being built.
 	name string
+	// body is the sequence that the frame lowers.
+	body *symbol.Symbol
 	// memberKeys holds the ordered keys of each member declared by the source
 	// (stage name, nested sequence name, or synthesized step_N). Used to
 	// validate transition targets and resolve `=> next`.
@@ -144,6 +146,8 @@ type shellBuilder struct {
 	rootNodes []*ir.Node
 	// bodyCopies holds the copy of a body of each variable that a body declares.
 	bodyCopies ir.Members
+	// pending holds each start of a copy of a body that is lowered after the line.
+	pending []pendingStart
 	// edges accumulates every walk-emitted edge, flushed into the program.
 	edges []ir.Edge
 	// sources maps the key of each node of a flow or a call to its statement.
@@ -161,6 +165,12 @@ type draft struct {
 	body  *symbol.Symbol
 	scope ir.Scope
 	shell *shellBuilder
+}
+
+// pendingStart is a start of the copy of a body that variable names.
+type pendingStart struct {
+	variable   *symbol.Symbol
+	activation ir.Activation
 }
 
 // varEntry holds a variable's runtime nodes: every reassignment writes the
@@ -380,16 +390,8 @@ func (s *shellBuilder) resolveTargetFrame(name string) *seqFrame {
 // registerActivation records that the scope named key should be activated by
 // the given handle. The activation is stamped onto the emitted Scope by the
 // main Analyze loop once all top-level items have been processed.
-func (s *shellBuilder) registerActivation(
-	key string,
-	on ir.Handle,
-	kind ir.EdgeKind,
-	path []string,
-) {
-	s.activations[key] = append(
-		s.activations[key],
-		ir.Activation{On: on, Kind: kind, Path: path},
-	)
+func (s *shellBuilder) registerActivation(key string, on ir.Handle, kind ir.EdgeKind) {
+	s.activations[key] = append(s.activations[key], ir.Activation{On: on, Kind: kind})
 }
 
 // ownExits makes exits the destination of `next` and returns the function that
@@ -423,6 +425,12 @@ type run struct {
 	settled int
 	// variables holds the key of the copy of a body of each variable in the run.
 	variables []string
+	// started is the variable that names the first copy of the run, when one does.
+	started *symbol.Symbol
+	// first is the key of the copy of a body that started names.
+	first string
+	// restarts is true when a line in the run starts the first copy again.
+	restarts bool
 }
 
 // lower marks line as being lowered with args and returns the function that ends it.
@@ -475,7 +483,7 @@ func (s *shellBuilder) topLevel(
 		return first, false
 	}
 	scope := first
-	if len(s.run.exited) > 0 {
+	if len(s.run.exited) > 0 || s.run.restarts {
 		// A declared name has no "$", so the key cannot match one.
 		scope = s.run.scope(kg.generate("$run", ""), first)
 		s.runs.Add(scope.Key)
@@ -619,8 +627,8 @@ func (r *run) scope(key string, first ir.Scope) ir.Scope {
 }
 
 // applyTransitionIntent records a transition or an activation against the shell
-// for a firing handle. Exactly one of isNext, memberKey, exitKey, activateKey is
-// honored, in that priority. A zero intent is a no-op.
+// for a firing handle. Exactly one of isNext, memberKey, exitKey, activateKey, and
+// variable is honored, in that priority. A zero intent is a no-op.
 func (s *shellBuilder) applyTransitionIntent(
 	on ir.Handle,
 	kind ir.EdgeKind,
@@ -657,6 +665,8 @@ func (s *shellBuilder) applyTransitionIntent(
 			Target: ir.Target{Variant: ir.StepTarget{Key: intent.exitKey}},
 		})
 	case intent.activateKey != "":
+		s.registerActivation(intent.activateKey, on, kind)
+	case intent.variable != nil:
 		if intent.leaves {
 			*s.outer = append(*s.outer, ir.Transition{
 				On:     on,
@@ -664,8 +674,58 @@ func (s *shellBuilder) applyTransitionIntent(
 				Target: ir.Target{Variant: ir.ExitTarget{}},
 			})
 		}
-		s.registerActivation(intent.activateKey, on, kind, intent.path)
+		a := ir.Activation{On: on, Kind: kind, Path: intent.path}
+		if e := s.varNodes[intent.variable]; e.scope != nil {
+			s.startCopy(e, a)
+			return
+		}
+		s.pending = append(
+			s.pending,
+			pendingStart{variable: intent.variable, activation: a},
+		)
 	}
+}
+
+// startVariable builds the intent of a line that starts the copy of a body of variable.
+func (s *shellBuilder) startVariable(variable *symbol.Symbol) transitionIntent {
+	if r := s.run; r != nil && r.started == variable {
+		r.restarts = true
+		return transitionIntent{exitKey: r.first}
+	}
+	// A line in a stage or sequence also leaves the body that holds it.
+	return transitionIntent{variable: variable, leaves: s.run != nil}
+}
+
+// ownFrame returns the frame of member for a line in the copy of a body of variable.
+func (s *shellBuilder) ownFrame(variable, member *symbol.Symbol) *seqFrame {
+	if r := s.run; r == nil || r.started != variable || len(r.lowering) > 0 {
+		return nil
+	}
+	for _, f := range s.stack {
+		if f.body == member.Parent && slices.Contains(f.memberKeys, member.Name) {
+			return f
+		}
+	}
+	return nil
+}
+
+// startCopy registers a as a start of the copy of a body that e holds.
+func (s *shellBuilder) startCopy(e varEntry, a ir.Activation) {
+	if e.run && len(a.Path) > 0 {
+		// The copy of the body is the first step of the scope that holds its exits.
+		a.Path = append([]string{e.scope.Steps[0].Scope.Key}, a.Path...)
+	}
+	s.activations[e.scope.Key] = append(s.activations[e.scope.Key], a)
+}
+
+// startPending registers each start of a copy of a body lowered after the line.
+func (s *shellBuilder) startPending() {
+	for _, p := range s.pending {
+		if e := s.varNodes[p.variable]; e.scope != nil {
+			s.startCopy(e, p.activation)
+		}
+	}
+	s.pending = nil
 }
 
 // nodeResult describes an IR node produced by a flow-node analysis. args are
@@ -705,7 +765,9 @@ type transitionIntent struct {
 	exitKey string
 	// activateKey, when non-empty, names the scope the firing handle activates.
 	activateKey string
-	// path holds the key of each member from that scope down to the one that starts.
+	// variable, when non-nil, names the copy of a body that the firing handle starts.
+	variable *symbol.Symbol
+	// path holds the key of each member from that copy down to the one that starts.
 	path []string
 	// leaves is true when the handle also ends the top-level body that holds the line.
 	leaves bool
@@ -1493,7 +1555,7 @@ func analyzeIdentifierByRole(
 			node: newNodeResult(n, ir.DefaultInputParam, ir.DefaultOutputParam),
 		}, true
 	case symbol.KindSequence, symbol.KindStage:
-		if intent, ok := memberStart(ctx, shell); ok {
+		if intent, ok := memberStart(ctx, sym, shell); ok {
 			return flowNodeResult{transition: &intent}, true
 		}
 		intent, ok := analyzeNamedRef(ctx, sym, shell)
@@ -1505,9 +1567,8 @@ func analyzeIdentifierByRole(
 		symbol.KindFunction, symbol.KindBlock, symbol.KindInput, symbol.KindOutput,
 		symbol.KindLoop, symbol.KindLoopVariable, symbol.KindModule,
 		symbol.KindModuleAlias, symbol.KindAmbient:
-		if scope := shell.varNodes[sym].scope; scope != nil {
-			// A line in a stage or sequence also leaves the body that holds it.
-			intent := transitionIntent{activateKey: scope.Key, leaves: shell.run != nil}
+		if sym.NamesBodyCopy() {
+			intent := shell.startVariable(sym)
 			return flowNodeResult{transition: &intent}, true
 		}
 		if isSink && sym.Root().UserDefined && sym.Root() != ctx.Scope.Root() {
@@ -1771,14 +1832,15 @@ func lowerBodyCopy(
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (varEntry, bool) {
-	body := sym.Target
+	body, key := sym.Target, shell.scopeKey(sym)
 	line := ctx.AST.GetStart().GetLine()
-	shell.names[shell.scopeKey(sym)] = sym.QualifiedName()
-	shell.addressed.Add(shell.scopeKey(sym))
+	shell.names[key] = sym.QualifiedName()
+	shell.addressed.Add(key)
 	// The copy is no part of the stage or sequence that declares the variable.
 	run, stack, outer, exits := shell.run, shell.stack, shell.outer, shell.exits
 	shell.run, shell.stack, shell.outer, shell.exits = nil, nil, nil, nil
 	scope, ok := shell.topLevel(kg, line, func() (ir.Scope, bool) {
+		shell.run.started, shell.run.first = sym, key
 		if !hasSteps(ctx, body) {
 			return ir.Scope{}, false
 		}
@@ -1786,7 +1848,7 @@ func lowerBodyCopy(
 		if !ok {
 			return ir.Scope{}, false
 		}
-		return instantiate(ctx, body, args, shell.scopeKey(sym), false, kg, shell)
+		return instantiate(ctx, body, args, key, false, kg, shell)
 	})
 	shell.run, shell.stack, shell.outer, shell.exits = run, stack, outer, exits
 	if !ok {
@@ -2275,27 +2337,21 @@ func buildVarConstNode(sym *symbol.Symbol, kg *keyGenerator) nodeResult {
 // memberStart builds the intent to start a copy of a body at the member that ctx names.
 func memberStart(
 	ctx acontext.Context[parser.IIdentifierContext],
+	member *symbol.Symbol,
 	shell *shellBuilder,
 ) (transitionIntent, bool) {
 	variable, tail, err := ctx.Scope.CopyVariable(ctx, parser.IdentifierName(ctx.AST))
 	if err != nil || tail == "" || variable == nil {
 		return transitionIntent{}, false
 	}
-	e := shell.varNodes[variable]
-	scope := e.scope
-	if scope == nil {
-		return transitionIntent{}, false
-	}
-	path := strings.Split(tail, ".")
-	if e.run {
-		// The copy of the body is the first step of the scope that holds its exits.
-		path = append([]string{scope.Steps[0].Scope.Key}, path...)
+	if frame := shell.ownFrame(variable, member); frame != nil {
+		return transitionIntent{memberKey: member.Name, targetFrame: frame}, true
 	}
 	// A line in a stage or sequence also leaves the body that holds it.
 	return transitionIntent{
-		activateKey: scope.Key,
-		path:        path,
-		leaves:      shell.run != nil,
+		variable: variable,
+		path:     strings.Split(tail, "."),
+		leaves:   shell.run != nil,
 	}, true
 }
 
@@ -2663,6 +2719,7 @@ func analyzeUnit(
 		return unit{ir: i}, aCtx.Diagnostics
 	}
 	rootMembers = append(rootMembers, shell.bodyCopies...)
+	shell.startPending()
 
 	// Anonymous bodies live as members of their enclosing scope; their flat IR
 	// still registers in the program's global node and edge lists.
@@ -2783,25 +2840,8 @@ func lowerTopLevelItems(
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (ir.Members, bool) {
-	// A line can start a variable that the text declares after the line.
-	copies := map[parser.ITopLevelItemContext]*ir.Scope{}
-	for _, item := range aCtx.AST.AllTopLevelItem() {
-		decl := item.VariableDeclaration()
-		if decl == nil || !declaresBodyCopy(aCtx, decl) {
-			continue
-		}
-		e, ok := lowerVarDecl(aCtx.Child(decl), kg, shell)
-		if !ok {
-			return nil, false
-		}
-		copies[item] = e.scope
-	}
 	var rootMembers ir.Members
 	for _, item := range aCtx.AST.AllTopLevelItem() {
-		if scope, ok := copies[item]; ok {
-			rootMembers = append(rootMembers, ir.Member{Scope: scope})
-			continue
-		}
 		members, nodes, edges, ok := lowerTopLevelItem(aCtx, item, kg, shell)
 		if !ok {
 			return nil, false
@@ -2813,19 +2853,6 @@ func lowerTopLevelItems(
 	return rootMembers, true
 }
 
-// declaresBodyCopy reports whether decl is a variable that names a copy of a body.
-func declaresBodyCopy(
-	aCtx acontext.Context[parser.IProgramContext],
-	decl parser.IVariableDeclarationContext,
-) bool {
-	local := decl.LocalVariable()
-	if local == nil {
-		return false
-	}
-	sym, err := aCtx.Scope.Resolve(aCtx, local.IDENTIFIER().GetText())
-	return err == nil && sym.NamesBodyCopy()
-}
-
 func lowerTopLevelItem(
 	aCtx acontext.Context[parser.IProgramContext],
 	item parser.ITopLevelItemContext,
@@ -2834,6 +2861,9 @@ func lowerTopLevelItem(
 ) (ir.Members, []ir.Node, []ir.Edge, bool) {
 	if decl := item.VariableDeclaration(); decl != nil {
 		e, ok := lowerVarDecl(aCtx.Child(decl), kg, shell)
+		if e.scope != nil {
+			return ir.Members{{Scope: e.scope}}, nil, nil, true
+		}
 		if !ok || e.init == nil {
 			return nil, nil, nil, ok
 		}
@@ -3985,7 +4015,7 @@ func lowerSequence(
 	}
 
 	frame := shell.pushSeq(seqName, memberKeys)
-	frame.escalatesCompletion = step
+	frame.body, frame.escalatesCompletion = seqScope, step
 	defer shell.popSeq()
 	defer shell.ownExits(nil)()
 	defer shell.ownOuter(&frame.transitions)()

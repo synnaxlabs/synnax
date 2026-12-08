@@ -664,6 +664,30 @@ early_dose := dose(10, pb_early_level, pb_early_opened, pb_early_at)
 stage early_holder {
     pb_early_go => early_dose
 }
+
+// ──── a line in chain_first that starts chain_dose, declared after it ────
+chain_first := chain_starter
+chain_dose := dose(10, pb_chain_level, pb_chain_opened, pb_chain_at)
+sequence chain_starter {
+    stage wait {
+        pb_chain_go => chain_dose
+    }
+}
+pb_start => chain_first
+
+// ──── a line in redo_dose that starts redo_dose again ────
+redo_dose := redo(pb_redo_level, pb_redo_at)
+sequence redo(level chan f32, at chan f32) {
+    stage open {
+        1 -> at
+        level > 10 => next
+    }
+    stage close {
+        2 -> at
+        pb_redo_go => redo_dose
+    }
+}
+pb_start => redo_dose
 """)
 
 BOOL = sy.DataType.BOOLEAN
@@ -717,6 +741,10 @@ INPUTS: dict[str, sy.DataType] = {
     "pb_own_level": F32,
     "pb_early_go": BOOL,
     "pb_early_level": F32,
+    "pb_chain_go": BOOL,
+    "pb_chain_level": F32,
+    "pb_redo_go": BOOL,
+    "pb_redo_level": F32,
 }
 
 # The automation writes these channels, and the case reads them.
@@ -816,6 +844,9 @@ OUTPUTS: dict[str, sy.DataType] = {
     "pb_own_at": F32,
     "pb_early_opened": BOOL,
     "pb_early_at": F32,
+    "pb_chain_opened": BOOL,
+    "pb_chain_at": F32,
+    "pb_redo_at": F32,
 }
 OUTPUTS |= {line.channel: BOOL for line in EXITS}
 OUTPUTS |= {line.alive: F32 for line in EXITS}
@@ -916,6 +947,11 @@ class ParameterizedBodies(ArcCase):
         ends, and the copy of the sequence runs on.
     30. A line starts a stage before the declaration of a variable that the stage
         names. The line of the stage starts the copy of the sequence.
+    31. A line in the copy of a sequence of one variable starts a second variable,
+        which the text declares after the first. The copy of the sequence of the
+        second variable starts.
+    32. A line in the copy of a sequence of a variable starts that same variable.
+        The copy of the sequence starts again.
     """
 
     arc_source = AUTOMATION_SOURCE.template
@@ -978,6 +1014,8 @@ class ParameterizedBodies(ArcCase):
         self._verify_inline_of_a_variable()
         self._verify_variable_in_a_stage()
         self._verify_line_before_the_declaration()
+        self._verify_start_of_a_later_variable()
+        self._verify_restart_from_its_own_line()
 
     def _wait_for_ready(self, *channels: str) -> None:
         for channel in channels:
@@ -1407,3 +1445,27 @@ class ParameterizedBodies(ArcCase):
         self.log("Writing pb_early_level=15 for the copy of early_dose to go to close")
         self.writer.write("pb_early_level", 15.0)
         self.wait_for_eq("pb_early_at", 2)
+
+    def _verify_start_of_a_later_variable(self) -> None:
+        if self.read_tlm("pb_chain_at") is not None:
+            self.fail("The copy of chain_dose ran before pb_chain_go")
+        self.log("Writing pb_chain_go=1 for chain_first to start chain_dose")
+        self.writer.write("pb_chain_go", 1)
+        self.wait_for_eq("pb_chain_opened", 1)
+        self.wait_for_eq("pb_chain_at", 1)
+        self.log("Writing pb_chain_level=15 for the copy of chain_dose to go to close")
+        self.writer.write("pb_chain_level", 15.0)
+        self.wait_for_eq("pb_chain_at", 2)
+
+    def _verify_restart_from_its_own_line(self) -> None:
+        self.wait_for_eq("pb_redo_at", 1)
+        self.log("Writing pb_redo_level=15 for the copy of redo_dose to go to close")
+        self.writer.write("pb_redo_level", 15.0)
+        self.wait_for_eq("pb_redo_at", 2)
+        self.log("Writing pb_redo_level=5, then pb_redo_go=1 to start redo_dose again")
+        self.writer.write("pb_redo_level", 5.0)
+        self.writer.write("pb_redo_go", 1)
+        self.wait_for_eq("pb_redo_at", 1)
+        self.log("Writing pb_redo_level=15 for the copy of redo_dose to go to close")
+        self.writer.write("pb_redo_level", 15.0)
+        self.wait_for_eq("pb_redo_at", 2)

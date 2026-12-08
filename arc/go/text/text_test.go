@@ -11700,6 +11700,44 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		Expect(findTopLevelScope(inter, "a").Activations).To(HaveLen(1))
 	})
 
+	It("Should start a variable from the body of a variable before it", func(
+		ctx SpecContext,
+	) {
+		inter := analyze(ctx, declaration+`
+			x := holder
+			a := main(50.0, valve)
+			sequence holder {
+				stage idle {
+					pressure > 80.0 => a
+				}
+			}
+			start => x
+		`)
+		Expect(findTopLevelScope(inter, "a").Activations).To(HaveLen(1))
+	})
+
+	DescribeTable(
+		"Should start the copy of a body again from its own variable as a step",
+		func(ctx SpecContext, target, holder, step string) {
+			scope := findTopLevelScope(analyze(ctx, declaration+`
+				a := cycle
+				sequence cycle {
+					stage idle {
+						pressure > 80.0 => `+target+`
+					}
+				}
+				start => a
+			`), holder)
+			Expect(scope.Activations).To(HaveLen(1))
+			Expect(scope.Transitions).To(HaveLen(1))
+			Expect(
+				scope.Transitions[0].Target.Variant,
+			).To(Equal(ir.StepTarget{Key: step}))
+		},
+		Entry("at the top", "a", "run", "a"),
+		Entry("at a stage", "a.idle", "a", "idle"),
+	)
+
 	DescribeTable("Should start a new copy of a sequence at the stage after inline",
 		func(ctx SpecContext, lines, holder string, start []string) {
 			top := findTopLevelScope(analyze(ctx, declaration+`

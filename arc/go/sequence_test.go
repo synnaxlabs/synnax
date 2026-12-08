@@ -10968,6 +10968,62 @@ var _ = Describe("Sequence", func() {
 			Entry("at a stage", "a.close", uint8(0)),
 		)
 
+		DescribeTable(
+			"Should start a variable from the copy of the body of a variable before it",
+			func(ctx SpecContext, target string, valve uint8) {
+				h := open(ctx, fill+`
+				x := starter
+				a := fill(10, valve_a)
+				sequence starter {
+				    stage wait {
+				        gate == 1 => `+target+`
+				    }
+				}
+				start_a == 1 => x`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(valve))
+			},
+			Entry("at the top", "a", uint8(1)),
+			Entry("at a stage", "a.close", uint8(0)),
+		)
+
+		DescribeTable(
+			"Should start the copy of a body again from its own variable in one cycle",
+			func(ctx SpecContext, target string) {
+				h := open(ctx, `
+				a := cycle(valve_a)
+				sequence cycle(valve chan u8) {
+				    stage open {
+				        1 -> valve
+				        tank > 10 => next
+				    }
+				    stage close {
+				        0 -> valve
+				        gate == 1 => `+target+`
+				    }
+				}
+				start_a == 1 => a`)
+				trigger(h, ctx, startA)
+				level(h, ctx, 15)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+
+				h.Ingest(gate, telem.NewSeriesV[uint8](1))
+				advance(h, ctx, telem.Millisecond)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				level(h, ctx, 5)
+				level(h, ctx, 15)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			},
+			Entry("at the top", "a"),
+			Entry("at a stage", "a.open"),
+		)
+
 		Describe("A start at a member", func() {
 			It("Should start a stopped copy of a sequence at the stage", func(
 				ctx SpecContext,
