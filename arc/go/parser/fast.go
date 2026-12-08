@@ -11,9 +11,9 @@ package parser
 
 import "github.com/antlr4-go/antlr/v4"
 
-// parseFast parses stream with SLL prediction through a continuationStream. It stops at
-// the first syntax error or at the depth limit and returns false. The caller then
-// parses again with full prediction.
+// parseFast parses stream with SLL prediction through a continuationStream. At the
+// depth limit it returns exceeded. At the first syntax error it returns false, and the
+// caller then parses again with full prediction.
 //
 // When it succeeds, its tree is the tree that LL prediction gives. At a '-', '(' or
 // '[', an additive or postfix expression can continue, or it can end before a new item
@@ -24,7 +24,7 @@ func parseFast[T any](
 	stream *antlr.CommonTokenStream,
 	limit *depthLimit,
 	parseFn func(*ArcParser) T,
-) (result T, ok bool) {
+) (result T, exceeded *depthExceeded, ok bool) {
 	fast := &continuationStream{CommonTokenStream: stream, at: -1}
 	parser := NewArcParser(fast)
 	fast.parser = parser
@@ -34,16 +34,18 @@ func parseFast[T any](
 	parser.GetInterpreter().SetPredictionMode(antlr.PredictionModeSLL)
 	defer func() {
 		if r := recover(); r != nil {
-			switch r.(type) {
-			case bailed, depthExceeded:
+			switch v := r.(type) {
+			case bailed:
 				ok = false
+			case depthExceeded:
+				exceeded, ok = &v, true
 			default:
 				panic(r)
 			}
 		}
 	}()
 	limit.depth = 0
-	return parseFn(parser), true
+	return parseFn(parser), nil, true
 }
 
 // bailed is the panic value of bailStrategy.

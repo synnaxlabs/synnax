@@ -38,6 +38,7 @@ func (c *itemCounter) EnterStageItem(*parser.StageItemContext) { c.count++ }
 func (c *itemCounter) EnterSequenceItem(*parser.SequenceItemContext) { c.count++ }
 
 func countItems(src string) int {
+	GinkgoHelper()
 	c := &itemCounter{BaseArcParserListener: &parser.BaseArcParserListener{}}
 	antlr.ParseTreeWalkerDefault.Walk(c, MustSucceed(parser.Parse(src)))
 	return c.count
@@ -121,7 +122,12 @@ var _ = Describe("Fast parse", func() {
 			func(n int) { MustSucceed(parser.Parse(chain("x[1] + ")(n))) },
 		),
 		Entry("parentheses", func(n int) {
-			src := nest(10 * n)
+			Expect(parser.Parse(nest(10 * n))).Error().
+				To(MatchError(ContainSubstring("nesting is deeper than the parser allows")))
+		}),
+		Entry("'-' before parentheses past the depth limit", func(n int) {
+			src := "func f() f64 { return " + strings.Repeat("x - ", n) +
+				strings.Repeat("(", 300) + "1" + strings.Repeat(")", 300) + " }"
 			Expect(parser.Parse(src)).Error().
 				To(MatchError(ContainSubstring("nesting is deeper than the parser allows")))
 		}),

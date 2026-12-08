@@ -206,11 +206,8 @@ func parseWithContext[T any](
 	if exceeded := checkNesting(stream); exceeded != nil {
 		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
 	}
-	var (
-		limit      = &depthLimit{}
-		exceeded   *depthExceeded
-		result, ok = parseFast(stream, limit, parseFn)
-	)
+	limit := &depthLimit{}
+	result, exceeded, ok := parseFast(stream, limit, parseFn)
 	if !ok {
 		stream.Seek(0)
 		result, exceeded = parseExact(stream, limit, errLis, parseFn)
