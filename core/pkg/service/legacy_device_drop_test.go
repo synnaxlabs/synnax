@@ -26,6 +26,7 @@ import (
 	policyversions "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	roleversions "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/can"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	deviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
 	devicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
@@ -55,6 +56,7 @@ var _ = Describe("Legacy device drop", func() {
 		unknown device.Device
 		badNI   device.Device
 		knownNI device.Device
+		canDev  device.Device
 		r       role.Role
 		pol     policy.Policy
 	)
@@ -63,11 +65,16 @@ var _ = Describe("Legacy device drop", func() {
 	}
 	tableEmpty := func(ctx context.Context) {
 		GinkgoHelper()
-		for _, prefix := range []string{"gorp.Device", "sy_device_quarantine/"} {
-			itr := MustSucceed(node.DB.KV().OpenIterator(kv.IterPrefix([]byte(prefix))))
-			Expect(itr.First()).To(BeFalse(), prefix)
-			Expect(itr.Close()).To(Succeed())
-		}
+		var left []device.Device
+		Expect(gorp.NewRetrieve[device.Key, device.Device]().
+			Entries(&left).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(left).To(ConsistOf(HaveField("Key", canDev.Key)))
+		itr := MustSucceed(node.DB.KV().OpenIterator(
+			kv.IterPrefix([]byte("sy_device_quarantine/")),
+		))
+		Expect(itr.First()).To(BeFalse())
+		Expect(itr.Close()).To(Succeed())
 	}
 	BeforeEach(func(ctx SpecContext) {
 		rk := rackKey(ctx)
@@ -124,11 +131,21 @@ var _ = Describe("Legacy device drop", func() {
 			Name:       "Module",
 			Properties: msgpack.EncodedJSON{"resource_name": "Dev1"},
 		}
+		canDev = device.Device{
+			Key:        "can-1",
+			Rack:       rk,
+			Location:   "can0",
+			Make:       can.Make,
+			Model:      "SocketCAN",
+			Name:       "Bus",
+			Properties: msgpack.EncodedJSON{"interface": "can0"},
+		}
 		Expect(gorp.WrapWriter[device.Key, device.Device](node.DB).Set(
 			ctx,
 			unknown,
 			badNI,
 			knownNI,
+			canDev,
 		)).To(Succeed())
 		Expect(gorp.WrapWriter[status.Key, status.Status[any]](node.DB).Set(
 			ctx,
@@ -148,6 +165,7 @@ var _ = Describe("Legacy device drop", func() {
 			Role: r.Key,
 			Objects: []resource.ID{
 				device.ResourceID(unknown.Key),
+				device.ResourceID(canDev.Key),
 				{Type: resource.TypeDevice},
 			},
 			Actions: []access.Action{access.ActionRetrieve},
@@ -206,6 +224,19 @@ var _ = Describe("Legacy device drop", func() {
 		Expect(d.Name).To(Equal(knownNI.Name))
 	})
 
+	It("Should keep a CAN device, which has no typed table yet", func(
+		ctx SpecContext,
+	) {
+		layer, logs := open(ctx)
+		Expect(logs.FilterField(zap.String("key", canDev.Key)).Len()).To(BeZero())
+		var d device.Device
+		Expect(layer.Device.NewRetrieve().
+			Where(device.MatchKeys(canDev.Key)).
+			Entry(&d).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(d.Name).To(Equal(canDev.Name))
+	})
+
 	It("Should delete the status of a dropped device", func(ctx SpecContext) {
 		layer, _ := open(ctx)
 		var owned []status.Status[any]
@@ -224,6 +255,7 @@ var _ = Describe("Legacy device drop", func() {
 			Entry(&p).
 			Exec(ctx, node.DB)).To(Succeed())
 		Expect(p.Objects).ToNot(ContainElement(device.ResourceID(unknown.Key)))
+		Expect(p.Objects).To(ContainElement(device.ResourceID(canDev.Key)))
 		Expect(p.Objects).To(ContainElement(resource.ID{Type: resource.TypeDevice}))
 	})
 

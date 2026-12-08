@@ -25,11 +25,16 @@ import (
 )
 
 // DropMigration returns the migration that deletes every device left in the legacy
-// device table, with the statuses they own. It logs a warning with the key, name, and
-// make of each device it deletes. It also removes each policy object that names one
-// legacy device and every quarantined device. It must run after every migration that
-// moves legacy devices and after PolicyMigration.
-func (s *Service) DropMigration(policies *policy.Service) gorp.Migration {
+// device table, with the statuses they own, except the devices of the makes in keep.
+// It logs a warning with the key, name, and make of each device it deletes. It also
+// removes each policy object that names one legacy device other than a kept one, and
+// every quarantined device.
+// It must run after every migration that moves legacy devices and after
+// PolicyMigration.
+func (s *Service) DropMigration(
+	policies *policy.Service,
+	keep ...string,
+) gorp.Migration {
 	return migrate.New(
 		"v63_drop_legacy_devices",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
@@ -37,9 +42,14 @@ func (s *Service) DropMigration(policies *policy.Service) gorp.Migration {
 			if err := s.table.NewRetrieve().Entries(&rows).Exec(ctx, tx); err != nil {
 				return err
 			}
-			keys := make([]Key, len(rows))
-			for i, d := range rows {
-				keys[i] = d.Key
+			keys := make([]Key, 0, len(rows))
+			var kept []Key
+			for _, d := range rows {
+				if slices.Contains(keep, d.Make) {
+					kept = append(kept, d.Key)
+					continue
+				}
+				keys = append(keys, d.Key)
 				ins.L.Warn(
 					"dropped a legacy device that has no typed table",
 					zap.String("key", d.Key),
@@ -54,7 +64,7 @@ func (s *Service) DropMigration(policies *policy.Service) gorp.Migration {
 					return err
 				}
 			}
-			if err := dropPolicyObjects(ctx, tx, policies); err != nil {
+			if err := dropPolicyObjects(ctx, tx, policies, kept); err != nil {
 				return err
 			}
 			return deletePrefix(ctx, tx, []byte(quarantineKVPrefix))
@@ -62,13 +72,14 @@ func (s *Service) DropMigration(policies *policy.Service) gorp.Migration {
 	)
 }
 
-// dropPolicyObjects removes each object that names one legacy device from every
-// policy. An object on every device stays, since the device group scope keeps the
-// type.
+// dropPolicyObjects removes each object that names one legacy device, other than the
+// devices with kept keys, from every policy. An object on every device stays, since
+// the device group scope keeps the type.
 func dropPolicyObjects(
 	ctx context.Context,
 	tx gorp.Tx,
 	policies *policy.Service,
+	kept []Key,
 ) error {
 	var all []policy.Policy
 	if err := policies.NewRetrieve().Entries(&all).Exec(ctx, tx); err != nil {
@@ -77,7 +88,8 @@ func dropPolicyObjects(
 	w := policies.NewWriter(tx, true)
 	for _, p := range all {
 		objects := slices.DeleteFunc(slices.Clone(p.Objects), func(o resource.ID) bool {
-			return o.Type == resource.TypeDevice && o.Key != ""
+			return o.Type == resource.TypeDevice && o.Key != "" &&
+				!slices.Contains(kept, o.Key)
 		})
 		if len(objects) == len(p.Objects) {
 			continue
