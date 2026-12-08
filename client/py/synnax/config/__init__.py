@@ -425,7 +425,8 @@ def load_options(
     :param desktop_file: The file where Synnax Desktop saves its options. Defaults to
         the newer desktop.json in config_dirs(local=True).
     :param run_desktop_helper: Runs the key helper of Synnax Desktop.
-    :returns: The options, and whether they connect to the Core of Synnax Desktop.
+    :returns: The options, and whether they connect to the Core of Synnax Desktop
+        other than through a saved login.
     :raises ValidationError: If the environment variables are not valid, if the insecure
         and secure arguments disagree, if the ca_cert argument comes with an argument
         that turns TLS off, or if no source gives a host or credentials.
@@ -473,6 +474,7 @@ def load_options(
         if not any(k in args for k in group):
             warn_deprecated(msg)
     sources: list[Mapping[str, Any]] = [args, from_env]
+    cluster = None
     if "host" not in args and "host" not in from_env:
         if clusters is None:
             clusters = default_clusters()
@@ -493,7 +495,8 @@ def load_options(
     opts = Options.model_validate({"port": DEFAULT_PORT, **merged})
     if not opts.api_key and not opts.username:
         raise ValidationError(NO_CREDENTIALS_MSG)
-    return opts, _saved_by_desktop(opts, desktop_file)
+    # A saved login at the address of Synnax Desktop is still a login.
+    return opts, cluster is None and _saved_by_desktop(opts, desktop_file)
 
 
 # Each group comes whole from one source, so a password never pairs with another
