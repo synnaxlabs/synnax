@@ -996,10 +996,10 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   }
 
   // Walks the chosen stack from the top, skipping entries whose targets were
-  // remote-touched after the entry was pushed. Caps the walk at
-  // STALE_AUTO_ADVANCE_CAP and drops a fully stale tail. On hit, returns the
-  // entry's reversal actions (inverse for undo, forward for redo) and a
-  // commit that moves the entry to the opposite stack.
+  // remote-touched after the entry was pushed. A skipped entry is dropped, so an entry
+  // that shares a target with it is stale too. Caps the walk at STALE_AUTO_ADVANCE_CAP
+  // and drops a fully stale tail. On hit, returns the entry's reversal actions (inverse
+  // for undo, forward for redo) and a commit that moves the entry to the other stack.
   private prepareReversal(
     key: Key,
     side: "undo" | "redo",
@@ -1010,10 +1010,14 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     if (stack.length === 0) return null;
     let stale = 0;
     let idx = -1;
+    const skipped = new Set<string>();
     for (let i = stack.length - 1; i >= 0; i--) {
       const e = stack[i];
-      if (e.targets.some((t) => (state.remoteTouched[t] ?? 0) > e.tick)) {
+      if (
+        e.targets.some((t) => skipped.has(t) || (state.remoteTouched[t] ?? 0) > e.tick)
+      ) {
         stale++;
+        for (const t of e.targets) skipped.add(t);
         if (stale >= STALE_AUTO_ADVANCE_CAP) break;
       } else {
         idx = i;

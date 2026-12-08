@@ -82,7 +82,7 @@ const applyPath = (state: Draft<Table>, action: patch.Action): HandlerResult => 
   return { ...result, targets: [path[3]] };
 };
 
-const keysOf = (cells: Cell[]): string[] => cells.map((c) => c.key);
+const keysOf = (items: Array<{ key: string }>): string[] => items.map((i) => i.key);
 
 // setConfig replaces the config of the cell with the key, and returns the replaced
 // config. Returns undefined when no row holds the cell.
@@ -141,12 +141,14 @@ const handlers: Handlers = {
       size: Math.max(payload.size, MIN_CELL_DIM),
       cells: [...cells],
     });
+    // An undo that removes a column removes the cells of this row in it.
+    const filled = state.columns.slice(0, cells.length);
     return {
       inverse: [
         removeRow({ key: payload.key }),
         ...bootstrapped.map((key) => removeCol({ key })),
       ],
-      targets: [payload.key, ...bootstrapped, ...keysOf(cells)],
+      targets: [payload.key, ...keysOf(filled), ...keysOf(cells)],
     };
   },
 
@@ -181,6 +183,8 @@ const handlers: Handlers = {
       size: Math.max(payload.size, MIN_CELL_DIM),
     });
     const added = cells.slice(0, state.rows.length);
+    // An undo that removes a row removes the cells of this column in it.
+    const filled = state.rows.slice(0, added.length);
     added.forEach((cell, i) => {
       const row = state.rows[i];
       row.cells.splice(Math.min(idx, row.cells.length), 0, cell);
@@ -190,7 +194,7 @@ const handlers: Handlers = {
         removeCol({ key: payload.key }),
         ...bootstrapped.map((key) => removeRow({ key })),
       ],
-      targets: [payload.key, ...bootstrapped, ...keysOf(added)],
+      targets: [payload.key, ...keysOf(filled), ...keysOf(added)],
     };
   },
 

@@ -488,6 +488,27 @@ describe("Table", () => {
         expect(table.reduceAll(next, inverse).next).toEqual(original);
       });
 
+      test("a later addRow targets the columns that the bootstrap made", () => {
+        const { next, targets } = table.reduceAll(emptyState(), [
+          table.addRow({
+            index: 0,
+            key: "n",
+            size: 36,
+            cells: [{ key: "a", config: mkText() }],
+          }),
+        ]);
+        expect(targets).toContain("n-0000");
+        const later = table.reduceAll(next, [
+          table.addRow({
+            index: 1,
+            key: "r",
+            size: 36,
+            cells: [{ key: "b", config: mkText() }],
+          }),
+        ]);
+        expect([...later.targets].sort()).toEqual(["b", "n-0000", "r"]);
+      });
+
       test("undo of addCol on an empty table removes the bootstrapped rows", () => {
         const original = emptyState();
         const { next, inverse } = table.reduceAll(original, [
@@ -756,7 +777,20 @@ describe("Table", () => {
             size: 36,
             cells: [{ key: "x", config: mkText() }],
           }),
-          targets: ["n", "x"],
+          targets: ["c0", "n", "x"],
+        },
+        {
+          name: "addCol",
+          action: table.addCol({
+            index: 0,
+            key: "n",
+            size: 72,
+            cells: [
+              { key: "x", config: mkText() },
+              { key: "y", config: mkText() },
+            ],
+          }),
+          targets: ["n", "r0", "r1", "x", "y"],
         },
         {
           name: "removeRow",

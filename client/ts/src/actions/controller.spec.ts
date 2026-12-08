@@ -562,6 +562,23 @@ describe("actions.Controller", () => {
       expect(controller.hasUndo("k")).toBe(false);
     });
 
+    it("skips an entry that shares a target with a skipped stale entry", () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0, c: 0 });
+      recordSet(controller, "k", "c", 1, 0);
+      recordSet(controller, "k", "a", 1, 0);
+      controller.recordEntry(
+        "k",
+        [{ type: "set", key: "b", value: 1 }],
+        [{ type: "set", key: "b", value: 0 }],
+        ["a", "b"],
+      );
+      controller.markRemoteTouched("k", ["b"]);
+      expect(controller.prepareUndo("k")?.actions).toEqual([
+        { type: "set", key: "c", value: 0 },
+      ]);
+    });
+
     it("ignores a remote touch older than the entry", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
