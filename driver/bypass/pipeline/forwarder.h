@@ -77,6 +77,10 @@ struct Spill {
     std::thread thread;
 };
 
+/// @brief a spill segment that the forwarder cannot read yet. The forwarder backs
+/// off, so no later frame goes to the Core before the frames of that segment.
+inline const x::errors::Error SPILL_UNREAD("bypass.spill_unread", "");
+
 /// @brief the bytes a queued Spill holds.
 constexpr size_t SPILL_OVERHEAD = sizeof(Spill) + 2 * ALLOCATION_OVERHEAD;
 
@@ -234,9 +238,6 @@ class Forwarder {
     /// @brief the time until which the forwarder waits for more ops after it takes a
     /// batch, so a steady stream of writes need not wake it.
     std::chrono::steady_clock::time_point linger_until;
-    /// @brief the spill segments that the forwarder could not read while a Core writer
-    /// was open. It gives them to the drainer once that writer closes.
-    std::vector<std::uint64_t> unshared;
     /// @brief the spool segment of the current outage.
     std::unique_ptr<spool::Writer> segment;
     /// @brief the error that kept the last frame out of the spool.
@@ -835,34 +836,29 @@ class Forwarder {
         run.keys.clear();
     }
 
-    /// @brief handles a segment of a spill that the forwarder cannot read: sets it
-    /// aside when it fails its checks, or gives it to the drainer once the open Core
-    /// writer closes, so the drainer never writes over that writer.
-    void unreadable(const std::uint64_t key, const x::errors::Error &err) {
+    /// @brief sets aside the spill segment key when err shows that it fails its
+    /// checks. @returns SPILL_UNREAD for any other err, so the replay stops at key.
+    x::errors::Error unreadable(const std::uint64_t key, const x::errors::Error &err) {
         LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                      << " cannot read its spill segment " << key << ": " << err;
-        if (!spool::is_bad(err)) {
-            this->unshared.push_back(key);
-            return;
-        }
+        if (!spool::is_bad(err))
+            return x::errors::Error(
+                SPILL_UNREAD,
+                "segment " + std::to_string(key) + ": " + err.message()
+            );
         if (const auto aside_err = this->spool->set_aside(key, err))
             LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                          << " failed to set aside spill segment " << key << ": "
                          << aside_err;
-    }
-
-    /// @brief gives the drainer the spill segments that the forwarder could not read.
-    void share_unread() {
-        for (const auto key: this->unshared)
-            this->spool->share(key);
-        this->unshared.clear();
+        return x::errors::NIL;
     }
 
     /// @brief sends the frames of run to writer in order, and removes each segment
     /// once sent. Gives what is left to the drainer once the drain timeout passes. It
     /// commits no read offset, so after a Core error the drainer sends the segment
     /// from its start, and drops the frames that the Core already has.
-    /// @returns the Core error that stopped it. run keeps the unsent segments then.
+    /// @returns the Core error or SPILL_UNREAD that stopped it. run keeps the unsent
+    /// segments then.
     x::errors::Error replay(::driver::pipeline::Writer &writer, Spill &run) {
         this->end_spill(run);
         while (!run.keys.empty()) {
@@ -873,7 +869,7 @@ class Forwarder {
             const auto key = run.keys.front();
             auto [reader, err] = this->spool->open_reader(key);
             if (err) {
-                this->unreadable(key, err);
+                if (auto un_err = this->unreadable(key, err)) return un_err;
                 run.keys.pop_front();
                 continue;
             }
@@ -881,7 +877,7 @@ class Forwarder {
                 auto [fr, read_err] = reader->read();
                 if (read_err) {
                     reader.reset();
-                    this->unreadable(key, read_err);
+                    if (auto un_err = this->unreadable(key, read_err)) return un_err;
                     break;
                 }
                 if (!fr) {
@@ -931,8 +927,9 @@ class Forwarder {
     /// subject within subject_wait. Any other Core error stops the forwarder. Returns
     /// false when the forwarder must stop.
     bool wait(const x::errors::Error &err) {
-        const bool transient = synnax::errors::classify(err) ==
-                               synnax::errors::Kind::TRANSIENT;
+        const bool transient = err.matches(SPILL_UNREAD) ||
+                               synnax::errors::classify(err) ==
+                                   synnax::errors::Kind::TRANSIENT;
         // A refusal for the subject keeps the queue for the Core.
         const bool spooled = transient && this->spool != nullptr;
         if (this->expired()) {
@@ -1035,7 +1032,6 @@ class Forwarder {
     void run() {
         x::thread::set_name("fwd:" + this->config.subject.name);
         x::defer::defer settle([this] {
-            if (this->spool != nullptr) this->share_unread();
             this->end_segment();
             this->settle();
             this->report_closed();
@@ -1099,7 +1095,6 @@ class Forwarder {
                 this->set_reachable(false);
             }
             const auto close_err = writer->close();
-            if (this->spool != nullptr) this->share_unread();
             {
                 std::lock_guard lock(this->mu);
                 this->current = nullptr;

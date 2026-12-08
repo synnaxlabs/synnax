@@ -2065,6 +2065,47 @@ TEST_F(ForwarderSpoolTest, SharesTheRestOfAReplayWhenTheCoreIsLost) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
+/// @brief it should stop a replay at a spill segment that it cannot read, so no later
+/// frame reaches the Core before the frames of that segment.
+TEST_F(ForwarderSpoolTest, StopsAReplayAtAnUnreadSegment) {
+    this->spool = nullptr;
+    this->spool = ASSERT_NIL_P(
+        spool::Spool::open({.dir = this->dir, .segment_bytes = 1})
+    );
+    const auto server = std::make_shared<GatedFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .forward_interval = x::telem::TimeSpan(0),
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    constexpr int frames = 12;
+    for (int i = 1; i < frames; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    // A full segment closes, so the replay opens it later.
+    const auto first = this->dir / "0.seg";
+    ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "1.seg"));
+    std::filesystem::permissions(first, std::filesystem::perms::none);
+    server->allow(1000);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    ASSERT_NIL(forwarder.close());
+    std::filesystem::permissions(first, std::filesystem::perms::owner_all);
+    const auto written = server->written_values();
+    for (size_t i = 0; i < written.size(); i++)
+        ASSERT_EQ(written[i], static_cast<float>(i));
+    std::set<float> delivered(written.begin(), written.end());
+    for (const auto v: this->spooled())
+        delivered.insert(v);
+    ASSERT_EQ(delivered.size(), frames);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
 /// @brief it should spill only the channels that its filter keeps.
 TEST_F(ForwarderSpoolTest, SpillsOnlyWhatItsFilterKeeps) {
     const auto server = std::make_shared<StuckFactory>();
