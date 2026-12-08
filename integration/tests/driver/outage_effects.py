@@ -26,6 +26,7 @@ RAW = "outage_effects_raw"
 CALC = "outage_effects_calc"
 STAGE = "outage_effects_stage"
 NAME = "outage_effects"
+STATUS = "outage_effects_status"
 # Holding registers above the ones that the simulator overwrites.
 RAW_REGISTER = 40
 STAGE_REGISTER = 41
@@ -43,13 +44,13 @@ sequence main {{
     stage high {{
         1 -> {STAGE}
         1 -> ranges.create(name="{NAME}") -> key
-        1 -> status.set(key_or_name="{NAME}", variant="warning", message="High")
+        1 -> status.set(key_or_name="{STATUS}", variant="warning", message="High")
         {CALC} < {HIGH} => next
     }}
     stage low {{
         2 -> {STAGE}
         1 -> ranges.end(key=key)
-        1 -> status.set(key_or_name="{NAME}", variant="success", message="Low")
+        1 -> status.set(key_or_name="{STATUS}", variant="success", message="Low")
     }}
 }}
 """
@@ -184,11 +185,11 @@ class _OutageEffects(OutageCase):
             _in_outage("The end of the range", span.end, outage)
             statuses = [
                 s
-                for s in self.core.statuses.retrieve(search_term=NAME)
-                if s.name == NAME
+                for s in self.core.statuses.retrieve(search_term=STATUS)
+                if s.name == STATUS
             ]
             if len(statuses) != 1 or statuses[0].message != "Low":
-                raise AssertionError(f"The statuses named {NAME} are {statuses}")
+                raise AssertionError(f"The statuses named {STATUS} are {statuses}")
             _in_outage("The status", statuses[0].time, outage)
 
         eventually(check, DRAIN_TIMEOUT)
