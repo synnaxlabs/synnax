@@ -579,6 +579,46 @@ describe("actions.Controller", () => {
       ]);
     });
 
+    it("keeps an entry stale after the walk drops the entry it shares a target with", () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0, c: 0 });
+      recordSet(controller, "k", "a", 1, 0);
+      recordSet(controller, "k", "c", 1, 0);
+      controller.recordEntry(
+        "k",
+        [{ type: "set", key: "b", value: 1 }],
+        [{ type: "set", key: "b", value: 0 }],
+        ["a", "b"],
+      );
+      controller.markRemoteTouched("k", ["b"]);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([{ type: "set", key: "c", value: 0 }]);
+      r?.commit();
+      expect(controller.prepareUndo("k")).toBeNull();
+      expect(controller.hasUndo("k")).toBe(false);
+    });
+
+    it("keeps an entry stale after the walk drops a fully stale tail", () => {
+      // The walk drops this many stale entries in one undo.
+      const STALE_AUTO_ADVANCE_CAP = 10;
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      recordSet(controller, "k", "a", 1, 0);
+      for (let i = 0; i < STALE_AUTO_ADVANCE_CAP; i++)
+        controller.recordEntry(
+          "k",
+          [{ type: "set", key: "b", value: i + 1 }],
+          [{ type: "set", key: "b", value: i }],
+          ["a", `b${i}`],
+          `kind-${i}`,
+        );
+      for (let i = 0; i < STALE_AUTO_ADVANCE_CAP; i++)
+        controller.markRemoteTouched("k", [`b${i}`]);
+      expect(controller.prepareUndo("k")).toBeNull();
+      expect(controller.prepareUndo("k")).toBeNull();
+      expect(controller.hasUndo("k")).toBe(false);
+    });
+
     it("ignores a remote touch older than the entry", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });

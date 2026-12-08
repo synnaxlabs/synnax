@@ -997,7 +997,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
 
   // Walks the chosen stack from the top, skipping entries whose targets were
   // remote-touched after the entry was pushed. A skipped entry is dropped, so an entry
-  // that shares a target with it is stale too. Caps the walk at STALE_AUTO_ADVANCE_CAP
+  // that shares a target with it is stale too, in this walk and in later ones. Caps the walk at STALE_AUTO_ADVANCE_CAP
   // and drops a fully stale tail. On hit, returns the entry's reversal actions (inverse
   // for undo, forward for redo) and a commit that moves the entry to the other stack.
   private prepareReversal(
@@ -1025,11 +1025,14 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       }
     }
     if (idx === -1) {
-      if (stale > 0)
+      if (stale > 0) {
+        const dropped = stack.slice(stack.length - stale);
         this.updateUndo(key, (s) => ({
           ...s,
           [side]: s[side].slice(0, s[side].length - stale),
+          remoteTouched: this.markDropped(s.remoteTouched, dropped),
         }));
+      }
       return null;
     }
     return this.reversal(key, side, stack, idx);
@@ -1051,8 +1054,22 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
           ...s,
           [side]: s[side].slice(0, idx),
           [other]: [...s[other], entry],
+          remoteTouched: this.markDropped(s.remoteTouched, stack.slice(idx + 1)),
         })),
     };
+  }
+
+  // Marks the targets of dropped entries at a new tick, so each entry left on either
+  // stack that shares a target with them stays stale.
+  private markDropped(
+    remoteTouched: Record<string, number>,
+    dropped: StackEntry<Action>[],
+  ): Record<string, number> {
+    if (dropped.length === 0) return remoteTouched;
+    const tick = ++this.tick;
+    const next = { ...remoteTouched };
+    for (const e of dropped) for (const t of e.targets) next[t] = tick;
+    return next;
   }
 
   // Makes the edit on the cached doc and queues its send. Returns false when there is
