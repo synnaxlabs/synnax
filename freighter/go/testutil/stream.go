@@ -107,6 +107,7 @@ func (ss *StreamServer[RQ, RS]) exec(
 	ctx freighter.Context,
 	srv *ServerStream[RQ, RS],
 ) (freighter.Context, error) {
+	ctx.Role = freighter.RoleServer
 	h := ss.boundHandler()
 	if h == nil {
 		return ctx, errors.New("no handler bound to stream server")
@@ -168,6 +169,8 @@ func (sc *StreamClient[RQ, RS]) Stream(
 			Target:   target,
 			Protocol: protocol,
 			Params:   make(freighter.Params),
+			Role:     freighter.RoleClient,
+			Variant:  freighter.VariantStream,
 		},
 		freighter.FinalizerFunc(
 			func(ctx freighter.Context) (oCtx freighter.Context, err error) {
