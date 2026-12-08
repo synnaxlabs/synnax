@@ -220,7 +220,6 @@ jobs:
       - name: Test the Python client with the OS store
         working-directory: client/py
         env:
-          SECURE: true
           INSECURE: false
         run: uv run python -c "$CONNECT_PY"
 
@@ -255,7 +254,6 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: client/py
         env:
-          SECURE: true
           INSECURE: false
           UV_PYTHON_PREFERENCE: only-system
           UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/python-org
