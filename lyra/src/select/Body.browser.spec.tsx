@@ -76,8 +76,7 @@ describe("Select.Single dialog body", () => {
       onSearch: vi.fn(),
       fixedItems: (
         <Select.Item itemKey="stage" textValue="Stage">
-          {" "}
-          Stage{" "}
+          Stage
         </Select.Item>
       ),
     });
