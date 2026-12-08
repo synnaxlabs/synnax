@@ -67,6 +67,7 @@ var _ = Describe("Upload", func() {
 		clock := timetestutil.NewClock(time.Now())
 		f = MustOpen(sift.OpenFactory(heldRetryConfig(clock)))
 		configure(ctx)
+		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
 		return clock
 	}
 
