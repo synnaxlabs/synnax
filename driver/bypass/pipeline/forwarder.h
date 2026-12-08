@@ -20,6 +20,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <utility>
@@ -269,6 +270,8 @@ class Forwarder {
     /// @brief the held segments of past outages and spills that the Core has not
     /// taken, oldest first. The next Core writer sends them before the queue.
     std::deque<std::uint64_t> outage;
+    /// @brief true once the forwarder claimed the segments of its task.
+    bool claimed = false;
     /// @brief the error that kept the last frame out of the spool.
     x::errors::Error spool_err;
     /// @brief the first failed sync or close of a spool segment, after which spooled
@@ -643,6 +646,23 @@ class Forwarder {
         LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                      << " failed to sync its spool segment: " << err;
         this->sync_err = err;
+    }
+
+    /// @brief holds the shared segments of the same task and channels that no reader
+    /// has open, such as those of a run before a Driver restart, and puts them first
+    /// in outage. Runs once, at the first open, when the header has the channels.
+    void claim() {
+        if (this->claimed) return;
+        auto [header, err] = this->segment_header();
+        if (err) return;
+        this->claimed = true;
+        if (header.task.is_nil()) return;
+        const auto channels = std::set(header.channels.begin(), header.channels.end());
+        const auto keys = this->spool->claim([&](const spool::Header &h) {
+            return h.cluster == header.cluster && h.task == header.task &&
+                   std::set(h.channels.begin(), h.channels.end()) == channels;
+        });
+        this->outage.insert(this->outage.begin(), keys.begin(), keys.end());
     }
 
     /// @brief queues the segments of outage before every other op, so the open Core
@@ -1277,6 +1297,7 @@ class Forwarder {
             }
             this->gap = false;
             this->end_segment();
+            if (this->spool != nullptr) this->claim();
             this->replay_outage();
             // The writer opens with the authorities sent so far, so it is current only
             // once it sends the changes queued before the open.

@@ -219,6 +219,8 @@ x::errors::Error Drainer::drain(const std::uint64_t key) {
         if (!is_bad(err)) return err;
         return this->cfg.spool->set_aside(key, err);
     }
+    // A running task claimed the segment before the open.
+    if (this->cfg.spool->is_held(key)) return x::errors::NIL;
     if (reader->header.cluster.is_nil()) {
         reader.reset();
         return this->cfg.spool->set_aside(
