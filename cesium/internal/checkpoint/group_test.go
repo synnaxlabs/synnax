@@ -162,7 +162,7 @@ var _ = Describe("Group commit", func() {
 			for _, ch := range snap.Channels {
 				segs := slices.Collect(ch.All())
 				Expect(segs).To(HaveLen(1))
-				Expect(segs[0].Pointers.Slice()).To(HaveLen(1))
+				Expect(segs[0].Pointers.Len()).To(Equal(1))
 				Expect(segs[0].Pointers.At(0).Samples).To(Equal(uint32(commits)))
 			}
 		})

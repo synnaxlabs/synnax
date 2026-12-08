@@ -29,7 +29,6 @@ var _ = Describe("Pointers", func() {
 		Expect(ps.Len()).To(BeZero())
 		Expect(ps.Last()).To(BeZero())
 		Expect(ps.All()).To(BeEmpty())
-		Expect(ps.Slice()).To(BeNil())
 	})
 
 	DescribeTable(
@@ -45,7 +44,6 @@ var _ = Describe("Pointers", func() {
 				all = append(all, p)
 			}
 			Expect(all).To(Equal(want))
-			Expect(ps.Slice()).To(Equal(want))
 		},
 		Entry("one pointer", []state.Pointer{a}),
 		Entry("several pointers", []state.Pointer{a, b, c}),
@@ -61,12 +59,6 @@ var _ = Describe("Pointers", func() {
 		in := []state.Pointer{a, b, c}
 		ps := state.NewPointers(in...)
 		in[0], in[2] = c, a
-		Expect(ps.Slice()).To(Equal([]state.Pointer{a, b, c}))
-	})
-
-	It("Should give its pointers in a new slice", func() {
-		ps := state.NewPointers(a, b, c)
-		ps.Slice()[0] = c
-		Expect(ps.At(0)).To(Equal(a))
+		Expect(pointerList(ps)).To(Equal([]state.Pointer{a, b, c}))
 	})
 })

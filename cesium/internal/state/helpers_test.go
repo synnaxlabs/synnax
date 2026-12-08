@@ -211,6 +211,15 @@ func config(a *appended) state.Config {
 	}
 }
 
+// pointerList returns the pointers of p in order, or nil when p holds none.
+func pointerList(p state.Pointers) []state.Pointer {
+	var out []state.Pointer
+	for _, ptr := range p.All() {
+		out = append(out, ptr)
+	}
+	return out
+}
+
 // segments returns the segments of ch, in rising order of identity.
 func segments(ch *state.Channel) []state.Segment {
 	out := make([]state.Segment, 0, ch.Len())

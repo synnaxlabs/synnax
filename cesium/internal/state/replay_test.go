@@ -284,9 +284,9 @@ var _ = Describe("Replay", func() {
 		Expect(s.Channel(9)).To(BeNil())
 		s.EndReplay()
 		Expect(segments(s.Channel(9))).To(HaveLen(1))
-		Expect(segments(s.Channel(9))[0].Pointers.Slice()).To(HaveLen(1))
+		Expect(pointerList(segments(s.Channel(9))[0].Pointers)).To(HaveLen(1))
 		run(s)
-		Expect(segments(s.Channel(9))[0].Pointers.Slice()).To(HaveLen(1))
+		Expect(pointerList(segments(s.Channel(9))[0].Pointers)).To(HaveLen(1))
 	})
 
 	It("Should keep the pointers that replay added to an open segment in the views "+
@@ -301,15 +301,15 @@ var _ = Describe("Replay", func() {
 		a.s, a.seq = s, 10
 		run(s)
 		old := s.Channel(9)
-		want := segments(old)[0].Pointers.Slice()
+		want := pointerList(segments(old)[0].Pointers)
 		Expect(want).To(HaveLen(6))
 		w := MustSucceed(s.OpenWriter(context.Background(), clockWriter(120, false, 9)))
 		held := MustBeOk(MustSucceed2(w.Held(9)))
 		Expect(held.ID).To(Equal(uint64(7)))
 		n := MustSucceed(w.NewAlignment())
 		Expect(w.Commit(commit(1, n, 0, 120, 120, slot(7, 28)))).To(Succeed())
-		Expect(segments(old)[0].Pointers.Slice()).To(Equal(want))
-		Expect(segments(s.Channel(9))[0].Pointers.Slice()).To(Equal(append(
+		Expect(pointerList(segments(old)[0].Pointers)).To(Equal(want))
+		Expect(pointerList(segments(s.Channel(9))[0].Pointers)).To(Equal(append(
 			slices.Clone(want),
 			pointer(n, 0, 120, 120, 24, 4, 1),
 		)))

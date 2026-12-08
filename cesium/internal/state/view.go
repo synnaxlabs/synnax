@@ -348,7 +348,7 @@ func (c *keyEntry) checkHolders() {
 func sameSegment(a, b Segment) bool {
 	return a.ID == b.ID && a.Clock == b.Clock && a.Version == b.Version &&
 		a.DataType == b.DataType && a.Sealed == b.Sealed && a.Length == b.Length &&
-		a.TailCRC == b.TailCRC && slices.Equal(a.Pointers.Slice(), b.Pointers.Slice())
+		a.TailCRC == b.TailCRC && slices.Equal(a.Pointers.slice(), b.Pointers.slice())
 }
 
 // publish stores a new visible Channel of c for readers, which holds no segment when c
