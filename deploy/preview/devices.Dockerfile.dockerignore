@@ -1,6 +1,9 @@
 *
 !pyproject.toml
 !uv.lock
+!LICENSE
+!licenses/BSL.txt
+!licenses/APL.txt
 !.github/scripts/pyproject.toml
 !alamos/py
 !client/py
