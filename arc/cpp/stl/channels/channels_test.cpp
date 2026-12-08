@@ -1001,8 +1001,9 @@ TEST(ChannelStateTest, ReadSeries_ReturnsDataAndTimeForIndexedChannel) {
     channel_state.ingest(::x::telem::Frame(1, clocked(std::move(data), 2)));
     channel_state.ingest(::x::telem::Frame(2, clocked(std::move(time), 2)));
 
-    auto [result_data, result_time, ok] = channel_state.read_series(1);
+    auto [result_data, result_time, first, ok] = channel_state.read_series(1);
     ASSERT_TRUE(ok);
+    EXPECT_EQ(first, 0);
     ASSERT_EQ(result_data.series.size(), 1);
     EXPECT_EQ(result_data.series[0].at<float>(0), 1.0f);
     EXPECT_EQ(result_data.series[0].at<float>(1), 2.0f);
@@ -1019,8 +1020,9 @@ TEST(ChannelStateTest, ReadSeries_ReturnsDataOnlyForNonIndexedChannel) {
     auto data = ::x::telem::Series(std::vector<float>{3.0f, 4.0f});
     channel_state.ingest(::x::telem::Frame(1, std::move(data)));
 
-    auto [result_data, result_time, ok] = channel_state.read_series(1);
+    auto [result_data, result_time, first, ok] = channel_state.read_series(1);
     ASSERT_TRUE(ok);
+    EXPECT_EQ(first, 0);
     ASSERT_EQ(result_data.series.size(), 1);
     EXPECT_EQ(result_data.series[0].at<float>(0), 3.0f);
     EXPECT_EQ(result_data.series[0].at<float>(1), 4.0f);
@@ -1029,8 +1031,9 @@ TEST(ChannelStateTest, ReadSeries_ReturnsDataOnlyForNonIndexedChannel) {
 
 TEST(ChannelStateTest, ReadSeries_ReturnsFalseForUnknownChannel) {
     State channel_state;
-    auto [result_data, result_time, ok] = channel_state.read_series(99);
+    auto [result_data, result_time, first, ok] = channel_state.read_series(99);
     ASSERT_FALSE(ok);
+    EXPECT_EQ(first, 0);
     EXPECT_TRUE(result_data.series.empty());
     EXPECT_TRUE(result_time.series.empty());
 }
@@ -1043,8 +1046,35 @@ TEST(ChannelStateTest, ReadSeries_ReturnsFalseWhenTimeMissing) {
     auto data = ::x::telem::Series(std::vector<float>{1.0f});
     channel_state.ingest(::x::telem::Frame(1, clocked(std::move(data), 2)));
 
-    auto [result_data, result_time, ok] = channel_state.read_series(1);
+    auto [result_data, result_time, first, ok] = channel_state.read_series(1);
     ASSERT_FALSE(ok);
+    EXPECT_EQ(first, 0);
+    ASSERT_EQ(result_data.series.size(), 1) << "data stays readable without its time";
+    EXPECT_EQ(result_data.series[0].at<float>(0), 1.0f);
+    EXPECT_TRUE(result_time.series.empty());
+}
+
+/// @brief it should number the buffered series of a channel in the order the program
+/// ingested them, through a flush and a reset.
+TEST(ChannelStateTest, ReadSeries_GivesTheIngestNumberOfTheFirstBufferedSeries) {
+    State channel_state(
+        std::vector<Digest>{{.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 0}}
+    );
+    for (const float v: {1.0f, 2.0f, 3.0f})
+        channel_state.ingest(::x::telem::Frame(1, ::x::telem::Series(v)));
+    EXPECT_EQ(channel_state.read_series(1).first, 0);
+    ::x::telem::Frame out;
+    channel_state.flush_into(out, FLUSH_NOW);
+    const auto flushed = channel_state.read_series(1);
+    EXPECT_EQ(flushed.first, 2);
+    ASSERT_EQ(flushed.data.series.size(), 1);
+    EXPECT_EQ(flushed.data.series[0].at<float>(0), 3.0f);
+    channel_state.reset();
+    const auto cleared = channel_state.read_series(1);
+    EXPECT_FALSE(cleared.ok);
+    EXPECT_EQ(cleared.first, 3);
+    channel_state.ingest(::x::telem::Frame(1, ::x::telem::Series(4.0f)));
+    EXPECT_EQ(channel_state.read_series(1).first, 3);
 }
 
 TEST(ChannelStateTest, WriteSeries_RoundTripsViaReadSeries) {
