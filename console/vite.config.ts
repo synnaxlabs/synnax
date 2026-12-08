@@ -12,7 +12,7 @@
 import { layers, plutoLayers, reactCompiler, testCore } from "@synnaxlabs/vite-plugin";
 import react from "@vitejs/plugin-react";
 import { PlaywrightBrowserProvider, playwright } from "@vitest/browser-playwright";
-import { appendFileSync, createWriteStream, mkdirSync } from "node:fs";
+import { appendFileSync, createWriteStream, mkdirSync, readFileSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "path";
 import type { Request } from "playwright";
@@ -29,6 +29,22 @@ const desktop = process.env.VITE_DESKTOP === "true";
 // Builds a Desktop release in CI.
 const release = process.env.VITE_RELEASE === "true";
 const repoRoot = path.resolve(import.meta.dirname, "..");
+// The built client imports each X namespace by its subpath, which must be the same
+// module as the source the Console builds.
+const xManifest = path.resolve(repoRoot, "x/ts/package.json");
+const xExports: Record<string, { default: string }> = JSON.parse(
+  readFileSync(xManifest, "utf8"),
+).exports;
+const xSubpaths = Object.entries(xExports)
+  .filter(([key]) => key !== ".")
+  .map(([key, entry]) => ({
+    find: new RegExp(`^@synnaxlabs/x/${key.slice(2)}$`),
+    replacement: path.resolve(
+      repoRoot,
+      "x/ts/src",
+      entry.default.replace(/^\.\/dist\//, "").replace(/\.js$/, ".ts"),
+    ),
+  }));
 const DESKTOP_SPECS = "src/**/*.desktop.spec.{ts,tsx}";
 const BROWSER_SPECS = "src/**/*.browser.spec.{ts,tsx}";
 const DESKTOP_BROWSER_SPECS = "src/**/*.desktop.browser.spec.{ts,tsx}";
@@ -294,12 +310,7 @@ export default defineConfig({
             replacement: path.resolve(repoRoot, "lyra/dist"),
           },
           { find: "@synnaxlabs/lyra", replacement: path.resolve(repoRoot, "lyra/src") },
-          // The built client imports each X namespace from its file in `dist`, which
-          // must be the same module as the source the Console builds.
-          {
-            find: /^@synnaxlabs\/x\/dist\/(.+)\.js$/,
-            replacement: `${path.resolve(repoRoot, "x/ts/src")}/$1.ts`,
-          },
+          ...xSubpaths,
           { find: "@synnaxlabs/x", replacement: path.resolve(repoRoot, "x/ts/src") },
           {
             find: "@synnaxlabs/drift/dist",

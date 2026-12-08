@@ -21,7 +21,13 @@ import path from "node:path";
 import { build } from "vite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { lib, moduleExports, type Options, testCore } from "./index.js";
+import {
+  lib,
+  moduleExports,
+  namespaceExports,
+  type Options,
+  testCore,
+} from "./index.js";
 
 const TSCONFIG = {
   compilerOptions: {
@@ -314,14 +320,22 @@ describe("lib", () => {
 
   describe("namespace imports", () => {
     const X = "node_modules/@synnaxlabs/x";
+    const X_EXPORTS = {
+      ".": { types: "./dist/index.d.ts", default: "./dist/index.js" },
+      "./array": {
+        types: "./dist/array/external.d.ts",
+        default: "./dist/array/external.js",
+      },
+      "./xy": {
+        types: "./dist/spatial/xy/xy.d.ts",
+        default: "./dist/spatial/xy/xy.js",
+      },
+    };
     const X_PACKAGE = {
       [`${X}/package.json`]: JSON.stringify({
         name: "@synnaxlabs/x",
         type: "module",
-        exports: {
-          ".": { types: "./dist/index.d.ts", default: "./dist/index.js" },
-          "./dist/*": "./dist/*",
-        },
+        exports: X_EXPORTS,
       }),
       [`${X}/dist/index.js`]:
         'export * from "./array/index.js";\nexport * from "./telem/index.js";\n' +
@@ -338,7 +352,7 @@ describe("lib", () => {
       [`${X}/dist/spatial/xy/index.js`]: 'export * as xy from "./xy.js";\n',
       [`${X}/dist/spatial/xy/xy.js`]: "export const ZERO = 0;\n",
     };
-    const ARRAY = 'import * as array from "@synnaxlabs/x/dist/array/external.js";';
+    const ARRAY = 'import * as array from "@synnaxlabs/x/array";';
 
     const buildBundle = async (source: string): Promise<string> => {
       const root = createPackage({ ...X_PACKAGE, "src/index.ts": source });
@@ -373,9 +387,7 @@ describe("lib", () => {
           "export const f = () => [new TimeStamp(), xy.ZERO];\n",
       );
       expect(code).toContain('import { TimeStamp } from "@synnaxlabs/x";');
-      expect(code).toContain(
-        'import * as xy from "@synnaxlabs/x/dist/spatial/xy/xy.js";',
-      );
+      expect(code).toContain('import * as xy from "@synnaxlabs/x/xy";');
     });
 
     it("should keep the local name of an aliased namespace", async () => {
@@ -385,7 +397,7 @@ describe("lib", () => {
           "export const f = (v: unknown) => arr.toArray(v);\n",
       });
       expect(read(root, "index.js")).toContain(
-        'import * as arr from "@synnaxlabs/x/dist/array/external.js";',
+        'import * as arr from "@synnaxlabs/x/array";',
       );
     });
 
@@ -407,9 +419,7 @@ describe("lib", () => {
       });
       const code = read(root, "index.js");
       expect(code).toContain('export { TimeStamp } from "@synnaxlabs/x";');
-      expect(code).toContain(
-        'export * as array from "@synnaxlabs/x/dist/array/external.js";',
-      );
+      expect(code).toContain('export * as array from "@synnaxlabs/x/array";');
     });
 
     it("should import a namespace of the package from its own file", async () => {
@@ -422,22 +432,106 @@ describe("lib", () => {
       expect(read(root, "b.js")).toContain('import * as a from "./a/a.js";');
     });
 
-    it("should reject a package that does not export its dist files", async () => {
-      const root = createPackage(
+    const withExports = (exports: Record<string, unknown>, source: string) =>
+      createPackage(
         {
           ...X_PACKAGE,
           [`${X}/package.json`]: JSON.stringify({
             name: "@synnaxlabs/x",
             type: "module",
-            exports: { ".": "./dist/index.js" },
+            exports,
           }),
-          "src/index.ts": 'export { array } from "@synnaxlabs/x";\n',
+          "src/index.ts": source,
         },
         { transpiled: true },
       );
+
+    it("should reject an import of a namespace the package does not export", async () => {
+      const { "./array": _, ...exports } = X_EXPORTS;
+      const root = withExports(exports, 'export { array } from "@synnaxlabs/x";\n');
       await expect(
         buildPackage(root, { name: "pkg", transpiled: true }),
-      ).rejects.toThrow('@synnaxlabs/x must export "./dist/*"');
+      ).rejects.toThrow('@synnaxlabs/x must export "./array"');
+    });
+
+    it("should reject a subpath that points at another file", async () => {
+      const root = withExports(
+        { ...X_EXPORTS, "./array": X_EXPORTS["./xy"] },
+        'export { array } from "@synnaxlabs/x";\n',
+      );
+      await expect(
+        buildPackage(root, { name: "pkg", transpiled: true }),
+      ).rejects.toThrow('@synnaxlabs/x must export "./array"');
+    });
+
+    it("should build when a namespace it does not import has no subpath", async () => {
+      const { "./array": _, ...exports } = X_EXPORTS;
+      const root = withExports(exports, 'export { xy } from "@synnaxlabs/x";\n');
+      await buildPackage(root, { name: "pkg", transpiled: true });
+      expect(read(root, "index.js")).toContain(
+        'export * as xy from "@synnaxlabs/x/xy";',
+      );
+    });
+  });
+
+  describe("namespaces", () => {
+    const SOURCE = {
+      "src/index.ts": 'export * from "@/a";\nexport * from "./spatial";\n',
+      "src/a/index.ts": 'export * as a from "@/a/external";\n',
+      "src/a/external.ts": "export const one = 1;\n",
+      "src/spatial/index.ts": 'export * from "@/spatial/external";\n',
+      "src/spatial/external.ts": 'export * from "./xy";\n',
+      "src/spatial/xy/index.ts": 'export * as xy from "./xy";\n',
+      "src/spatial/xy/xy.ts": "export const ZERO = 0;\n",
+      "src/testutil/index.ts": "export const helper = 1;\n",
+    };
+    const ROOT = { types: "./dist/index.d.ts", default: "./dist/index.js" };
+    const TESTUTIL = {
+      types: "./dist/testutil/index.d.ts",
+      default: "./dist/testutil/index.js",
+    };
+    const EXPORTS = {
+      ".": ROOT,
+      "./a": { types: "./dist/a/external.d.ts", default: "./dist/a/external.js" },
+      "./testutil": TESTUTIL,
+      "./xy": {
+        types: "./dist/spatial/xy/xy.d.ts",
+        default: "./dist/spatial/xy/xy.js",
+      },
+    };
+
+    it("should export each namespace from its own file and keep directory entries", () => {
+      const root = createPackage(SOURCE, {
+        manifest: {
+          exports: { ".": ROOT, "./testutil": TESTUTIL, "./gone": "./dist/gone.js" },
+        },
+      });
+      expect(JSON.stringify(namespaceExports(root))).toEqual(JSON.stringify(EXPORTS));
+    });
+
+    it("should reject a namespace with the name of a directory entry", () => {
+      const root = createPackage(
+        { ...SOURCE, "src/a/index.ts": 'export * as testutil from "@/a/external";\n' },
+        { manifest: { exports: { ".": ROOT, "./testutil": TESTUTIL } } },
+      );
+      expect(() => namespaceExports(root)).toThrow("namespace testutil has the name");
+    });
+
+    it("should build a package whose exports match its namespaces", async () => {
+      const root = createPackage(SOURCE, {
+        manifest: { exports: EXPORTS },
+        transpiled: true,
+      });
+      await buildPackage(root, { name: "pkg", transpiled: true, namespaces: true });
+      expect(emitted(root, "spatial/xy/xy.js")).toBe(true);
+    });
+
+    it("should reject a package whose exports miss a namespace", async () => {
+      const { "./xy": _, ...exports } = EXPORTS;
+      const root = createPackage(SOURCE, { manifest: { exports }, transpiled: true });
+      await expect(
+        buildPackage(root, { name: "pkg", transpiled: true, namespaces: true }),
+      ).rejects.toThrow("package.json exports do not match the namespaces");
     });
   });
 
