@@ -43,6 +43,7 @@ cc_test(
     name = "bypass_test",
     srcs = [
         "bypass_test.cpp",
+        "outage_test.cpp",
     ],
     deps = [
         "//driver/bypass",
