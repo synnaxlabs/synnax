@@ -93,9 +93,19 @@ var _ = Describe("Log size check", func() {
 		Expect(start(8 << 20)).To(Succeed())
 	})
 
-	It("Should keep a delete reserve of 1 MiB by default", func() {
+	It("Should keep a delete reserve of 1 MiB, a smallest log of 8 MiB, and an entry "+
+		"limit of 4 MiB by default", func() {
 		Expect(log.DeleteReserve).To(Equal(1 << 20))
 		Expect(log.MinFileSize).To(Equal(8 << 20))
+		Expect(log.MinFileSizeAt(log.DeleteReserve)).To(Equal(int64(8 << 20)))
+		Expect(log.EntryLimitAt(log.DeleteReserve)).To(Equal(int64(4 << 20)))
+	})
+
+	It("Should scale the smallest log and the entry limit with the delete reserve, "+
+		"up to a quarter of the largest frame", func() {
+		Expect(log.MinFileSizeAt(64 << 10)).To(Equal(int64(512 << 10)))
+		Expect(log.EntryLimitAt(64 << 10)).To(Equal(int64(256 << 10)))
+		Expect(log.EntryLimitAt(8 << 20)).To(Equal(int64(log.MaxFrame / 4)))
 	})
 
 	It("Should take a log of 8 times a delete reserve that is set, at start and "+

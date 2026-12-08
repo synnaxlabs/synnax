@@ -646,6 +646,14 @@ var _ = Describe("Log", func() {
 				}),
 			)
 
+			It("Should take a Commit of the entry limit in the smallest log", func() {
+				open(log.MinFileSizeAt(reserve))
+				DeferCleanup(closeLog)
+				e := commitEntry(int(log.EntryLimitAt(reserve)))
+				Expect(l.Append(e).Wait()).To(Equal(uint64(5)))
+				Expect(hook.refusals()).To(BeEmpty())
+			})
+
 			DescribeTable("Should take an entry of deletes or Restarts in the delete "+
 				"reserve", func(r log.Record) {
 				open(logSize)
