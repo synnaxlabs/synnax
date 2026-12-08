@@ -8,213 +8,232 @@
 ## 0 Summary
 
 Gorp tables take a pointer entry type, such as `gorp.Table[label.Key, *label.Label]`. Go
-compiles one copy of generic code for all pointer type arguments, so each table stops
-adding its own copy of the Gorp query, index, and writer code. Stored keys do not
-change: a table's key prefix, table name, and migration namespace come from the element
-type. The generated service APIs keep value types, so `label.Retrieve.Entries` still
-takes `*[]label.Label`. Oracle makes most of the change. This RFC plans 19 PRs.
+compiles one copy of generic code for all pointer type arguments, so a table stops
+adding its own copy of the Gorp query, index, and writer code. Stored keys and channel
+names do not change. Generated service APIs keep value types, and Gorp decodes straight
+into the caller's values, so reads copy less than today. One PR switches the whole Core,
+so `main` never holds both forms. At the end Gorp takes pointer entries only. This RFC
+plans 10 PRs, and each one must not be slower than `main` on any benchmark.
 
 ## 1 Motivation
 
 - **Each table compiles its own Gorp**: Go stencils generic code once per GC shape. Each
-  struct type is its own shape, and all pointer types share one. The Core has 91 tables
-  and about 180 typed migrations, so each package that uses a table compiles the Gorp
-  code again for each entry type.
-- **The cost is large per table**: in a package that opens tables with an index, a
-  filter, a create, an update, and a delete (`-race`), each added table costs 0.35 s and
-  688 functions with value entries, and 0.09 s and 292 functions with pointer entries.
-  One table costs the same in both forms (0.81 s against 0.85 s). The spike package of
-  40 tables took 10.6 s with value entries and 3.0 s with pointer entries.
-- **Gorp does not yet support pointer entries in the Core**: three faults block a plain
-  switch. Each was seen in a spec on `main`:
+  struct type is its own shape, and all pointer types share one. On `main` the Core
+  names 782 (package, entry type) pairs in Gorp type arguments (248 in packages, 534 in
+  specs, across 214 directories), plus 148 typed migrations. Each pair compiles its own
+  copy.
+- **The cost per pair is large**: the probe on `spike/sy-7431-pointer-decode`
+  (`gorp/zzproto`, `-race`, 3 runs, median) compiles 1 and 40 tables:
+
+  | Use per table                | Value: 1 / 40 tables | Pointer: 1 / 40 tables | Saved per table |
+  | ---------------------------- | -------------------- | ---------------------- | --------------- |
+  | Index, filter, CRUD (broad)  | 0.81 s / 14.12 s     | 0.79 s / 6.83 s        | 0.19 s, 396 fn  |
+  | One retrieve by key (narrow) | 0.51 s / 4.89 s      | 0.45 s / 1.65 s        | 0.08 s, 147 fn  |
+
+  Over about 930 pairs this is 75 to 180 s of compile time for one `-race` build of the
+  Core and its specs. Phase 1 measures the real figure on CI, and Phase 7 measures it
+  again. The 40-table numbers in the issue came from a spike package that does not
+  build; these replace them.
+
+- **Four faults block a switch**, each seen on `main`:
   - `types.Name[*T]` returns `*pkg.T` (`x/go/types/name.go:30`), so a pointer table
     stores under a new key prefix (`gorp/internal/key/key.go:29`) and finds no data.
-  - `types.Name` calls `CustomTypeName` on a nil `*T`, which panics for the value
-    receivers that Oracle generates, such as
-    `core/pkg/service/ni/device/versions/v2/entry.gen.go:17`.
-  - The Orc codec (`x/go/encoding/orc/codec.go:93`) cannot decode into `**T`. The spike
-    passed only because Gorp specs use MessagePack.
+  - `types.Name` calls `CustomTypeName` on a nil `*T`, which panics for value receivers,
+    such as `core/pkg/service/ni/device/versions/v2/entry.gen.go:17`.
+  - The Orc codec (`x/go/encoding/orc/codec.go:93`) cannot decode into `**T`.
+  - A writer that no table built finds its indexes with `t.(*Table[K, E])`
+    (`gorp/writer.go:155`) and skips a table of the other form with no error, so it
+    stages no index, unique, or reference change.
 
 ## 2 Principles
 
-1. **Stored keys never change** (principle 10): a spec pins every table's stored name
-   before the switch, and the same spec passes after it.
-2. **The simple call stays simple** (principles 8 and 9): a caller writes one type
-   argument for the entry, as today. Service APIs keep value types.
-3. **Gorp hides the pointer work** (principles 2 and 4): Gorp allocates the entry it
-   decodes. No caller allocates for Gorp or copies to get a stable entry.
-4. **Generate, never hand-edit**: the Oracle Go plugins write the generated half.
-5. **Measure the hot paths against `main`**: no hot benchmark is more than 10 % slower.
+1. **Stored keys never change** (principle 10): specs pin every stored name before Gorp
+   changes and stay green through every phase.
+2. **The simple call stays simple** (principles 8 and 9): one type argument for the
+   entry, and value types at the service APIs.
+3. **Gorp hides the pointer work** (principles 2 and 4): Gorp allocates or reuses the
+   value it decodes into. Callers neither allocate for Gorp nor copy its results.
+4. **Faster at every phase**: no benchmark gets slower in time or allocations, and the
+   plan names the gains it must show (§4.2).
+5. **Generate, never hand-edit**: the Oracle `query` plugin writes the generated half.
 
 ## 3 Design
 
-### 3.0 API choice
+### 3.0 API
 
-Gorp keeps its signatures. The entry type argument becomes a pointer at each use:
-`gorp.Table[Key, *Label]`, `gorp.MatchKeys[Key, *Label]`. Measured on the spike branch
-`spike/sy-7431-pointer-decode`:
+The entry type argument becomes a pointer: `gorp.Table[Key, *Label]`. A pointer
+constraint, `[T any, E interface{ *T; Entry[K] }]`, loses: a probe showed one compiled
+copy per `T`, and Go infers no type arguments for a generic type, so each use would read
+`Table[Key, Label, *Label]`.
 
-| Form                                     | Per added table   | Caller writes               |
-| ---------------------------------------- | ----------------- | --------------------------- |
-| Value `E` (today)                        | 0.35 s, 688 fn    | `Table[Key, Label]`         |
-| Plain pointer `E`                        | 0.09 s, 292 fn    | `Table[Key, *Label]`        |
-| Constraint `[T any, E interface{*T; …}]` | per `T`, as today | `Table[Key, Label, *Label]` |
-
-A type parameter `T` that is a struct gives each function that carries it its own shape.
-A small probe showed one copy per `T` for the constraint form, and one shared copy for
-plain pointers. Go infers no type arguments for a generic type, so the constraint form
-also adds a third argument at each use. Plain pointer `E` wins on both.
-
-The constraint form is right for a thin generic function whose callers rely on
-inference. `migrate.NewEntry` (`gorp/migrate/migrate.go:54`) takes
+The constraint form fits a thin generic function whose callers rely on inference. Phase
+8 changes `migrate.NewEntry` and `migrate.NewInstrumentedEntry`
+(`gorp/migrate/migrate.go:54`, `:68`, 148 callers) to take
 `[IK, OK Key, I, O any, PI interface{ *I; Entry[IK] }, PO interface{ *O; Entry[OK] }]`.
-Its 137 callers pass value transforms and do not change, and its reader and writer use
-the shared pointer copy. The probe confirmed that inference fills `PI` from `I`.
-`migrate.Codec` and `migrate.NormalizeKeys` take the same form. Their callers write
-`Codec[Key, Label]`; Phase 2 confirms that this partial list still compiles.
+The probe showed that inference fills `PI` from `I`, so callers keep value transforms
+and the reader and writer use the shared copy. `migrate.Codec` and
+`migrate.NormalizeKeys` change the same way; Phase 8 confirms that `Codec[Key, Label]`
+still compiles.
 
-### 3.1 Gorp changes
+### 3.1 Names
 
-- **Names**: `types.Name[*T]` returns `types.Name[T]`, and it reads `CustomTypeName`
-  from a zero `T`, not a nil `*T`. This fixes the key prefix (`gorp/table.go:126`), the
-  table name (`gorp/table.go:135`), the migration namespace (`gorp/table.go:149`), the
-  plural in errors, and the signal channel names `sy_<name>_set`
-  (`core/pkg/service/signals/table.go:78`), which are stored channel names. No caller of
-  `types.Name` depends on the `*pkg.T` form.
-- **Decode**: one helper decodes every entry (`gorp/reader.go:70`, `:169`,
-  `gorp/retrieve.go:447`, `gorp/writer.go:292`, `gorp/observe.go:93`). For a pointer `E`
-  it decodes into a new `T`, so an entry that Gorp already returned is never
-  overwritten. A scan takes new values from a slab of 32, which keeps the scan at one
-  allocation per 32 entries.
-- **Nil entries**: a create or set with a nil entry returns a validation error that
-  names its index.
+`types.Name[*T]` returns `types.Name[T]`. For a value `T` it keeps today's path: it
+reads `CustomTypeName` from `var t T` with no reflection. For `*T` it reads it from a
+zero `T`, never from a nil pointer. This fixes the key prefix (`gorp/table.go:126`), the
+table name (`:135`), the migration namespace (`:149`), and the signal channel names
+`sy_<name>_set` and `sy_<name>_delete` (`core/pkg/service/signals/table.go:78-81`). A
+Gorp-only fix would rename those stored channels.
 
-Prototype runtime, Orc codec, 3 runs each on a shared machine. Phase 1 runs them again
-on CI (§4.1):
+### 3.2 Reads
 
-| Benchmark           | Value             | Pointer            |
-| ------------------- | ----------------- | ------------------ |
-| Retrieve by key     | 616-643 ns, 6 al  | 619-678 ns, 7 al   |
-| Scan 1,000, no slab | 123-129 µs        | 139-142 µs (+14 %) |
-| Scan 1,000, slab    | 126-133 µs, 68 kB | 129-131 µs, 55 kB  |
-| Create 100          | 101-105 µs        | 100-103 µs         |
+- **Value binds decode in place**: the generated `Entry(*Label)` and `Entries(*[]Label)`
+  (`core/pkg/service/label/retrieve.gen.go:241`, `:248`) call a thin Gorp function in
+  the constraint form, `gorp.BindValues(r, dst)`, inferred from `dst *[]T`. Gorp decodes
+  each candidate into the next element of `*dst`, tests the filter on it, and reuses the
+  element when the filter rejects it. A read by keys grows `*dst` once to the key count;
+  `Entry` decodes into the caller's variable. Gorp holds element indexes until the last
+  decode, then sorts or validates on the final array. There is no `[]*T`, no extra
+  value, and no copy after `Exec`.
+- **Pointer binds use blocks**: Gorp decodes a `[]*T` result into blocks of 32 values,
+  made with `reflect.MakeSlice`. It keeps the block slice and an index and takes the
+  address of an element only below the length, so no pointer passes the end. A rejected
+  entry reuses its slot, so a block holds only returned entries. A key read sizes its
+  last block to the keys left. A kept entry pins at most its 31 neighbors, which the
+  caller also received.
+- **Reads that keep nothing reuse one value**: count, exists, reference checks, and
+  rejected candidates decode into one scratch value.
+- **Deletes**: `EntryChange.Value` is nil for a delete. The switch audits each reader of
+  `Value` on the delete path, such as `core/pkg/service/calculation/graph/graph.go:658`,
+  which reads `ch.Name` today.
 
-### 3.2 Oracle changes
+### 3.3 Writes
 
-Every generic Gorp use in generated code is in the 60 `retrieve.gen.go` files, which the
-`query` plugin writes. That plugin writes the pointer type in each Gorp type argument
-(`oracle/plugin/go/query/query.go:1283` and the rest of its templates). The generated
-`Retrieve` keeps its value surface: `Entry(*Label)` and `Entries(*[]Label)`
-(`core/pkg/service/label/retrieve.gen.go:241`, `:248`) bind a pointer result inside and
-copy the values out after `Exec`. The generated `Match` (`:171`) keeps
-`func(ctx, r, e *Label)` and passes `*e` through, so the `where.gen.go` files of the
-`filter` plugin do not change. The reference templates
-(`oracle/plugin/go/query/ref_walk.go:1823`) read entries through `(*e)`. The `entry`,
-`imex`, and `marshal` plugins name no Gorp generic type and do not change for the
-switch; `marshal` writes the name pins of §4.0.
+A writer encodes `any(e)`. A value `E` boxes a heap copy of each entry; a pointer does
+not. An update change gets the decoded pointer, so it edits in place with no copy in or
+out. Create and set return a validation error for a nil entry, with its index.
 
-### 3.3 Mixed forms during the move
+### 3.4 One form at a time
 
-A value table and a pointer table of one entry type store under the same prefix with the
-same codec, so both read each other's entries. The Gorp spec proves it. A package can
-move in its own PR. Only code that passes a Gorp value between the two forms fails to
-compile, and the switch PR fixes those places.
+Phase 3 makes `openTables` (`gorp/writer.go:155`) return an error when an open table
+under the prefix has the other form, with a spec. Phase 7 then switches every table and
+every Core caller in one PR, so no release holds both forms. The switch also fixes
+hand-written JSON decodes into `var e E`, where `null` now gives a nil entry: task
+config `Prepare` and `redecode` (`core/pkg/service/task/config/config.go:417`, `:467`)
+and `signals.UnmarshalEntryKey` (`core/pkg/service/signals/records.go:49`). Each returns
+a validation error for `null`, with a spec.
 
-### 3.4 End state
+### 3.5 Oracle
 
-When the Core has no value entries, Gorp takes pointer entries only. `OpenTable`,
-`WrapReader`, and `WrapWriter` panic on a value `E`, which is a programming fault.
-Callbacks that take `*E` (filters, index and reference functions, `Iterator.Value`) take
-`E`, so no caller writes `**T`.
+Every generic Gorp use in generated code is in the 60 `retrieve.gen.go` files of the
+`query` plugin (`oracle/plugin/go/query/query.go:1283` and the rest of its templates,
+the reference callbacks at `:1823`, and `ref_walk.go:1232`). The plugin writes pointer
+type arguments and `gorp.BindValues`. The generated `Match` keeps
+`func(ctx, r, e *Label)`, so `where.gen.go` does not change. The `entry`, `filter`,
+`imex`, and `marshal` plugins name no Gorp generic type.
 
-## 4 Proof and gates
+### 3.6 End state
 
-### 4.0 Stored keys
+Phase 9 passes `E` to the callbacks that take `*E` today (filters, index and reference
+functions, `Iterator.Value`): about 240 sites, so no caller writes `**T` and each filter
+call loses one dereference. Phase 10 makes `OpenTable`, `WrapReader`, and `WrapWriter`
+panic on a value `E`, a programming fault, so no new table brings the per-type copy
+back. Gorp has no outside callers, so neither phase keeps a compatibility layer.
 
-1. Gorp spec (Phase 1): for a plain type, a `CustomTypeName` type, and a type with no
-   name, a pointer table writes keys equal byte for byte to a value table, under the
-   same migration namespace and table name. A value table reads what a pointer table
-   wrote. `types.Name[*T]` does not panic on a nil pointer.
-2. Name pins (Phase 3, green on `main` before the switch): one generated spec per stored
-   entry type sets `types.Name` of `T` and of `*T` equal to the stored name in the
-   schema. The `marshal` test generator (`oracle/plugin/go/marshal/test_gen.go`) writes
-   it into each version's `codec_gen_test.go`, so the old versions that migrations read
-   are pinned too. The tables that Oracle does not wrap
-   (`core/pkg/service/task/config/config.go:328`, one per task config type, and
-   `core/pkg/service/secret/grant/service.go:93`) get the same spec by hand. A signals
-   spec pins `sy_<name>_set` for both forms.
-3. Coverage (Phase 5): the PR lists each of the 54 `OpenTable` sites (91 tables) with
-   its pin spec. A table with no pin blocks the merge.
+## 4 Performance
 
-### 4.1 Benchmarks
+### 4.0 Benchmarks
 
-Run on a CI probe runner with `-count 10` and `benchstat`, on `main` and the branch:
+Phase 1 adds these before any change, with the Orc codec, small (about 40 B) and large
+(about 1 kB) entries:
 
-- Phase 1: all 34 Gorp benchmarks, and pointer twins of the retrieve, scan, filter,
-  create, update, and delete benchmarks with the Orc codec.
-- Phase 5: `core/pkg/service/channel/retrieve_bench_test.go`,
-  `core/pkg/service/channel/search_bench_test.go`, and `core/pkg/api/channel`.
+- **Gorp**: retrieve by 1 key, by 100 and 10,000 keys, scan of 100 and 10,000, filter
+  scan that keeps 10 %, lookup and sorted index reads, ordered read with a limit, count,
+  exists, create, update, and delete of 1 and 1,000, and a 10,000-entry migration.
+- **Generated retrieve**: `Entries(*[]Label)` and `Entry(*Label)` through a generated
+  wrapper, by keys and by filter.
+- **Core**: channel reads by 1,000 and 10,000 keys, the path that opens a writer and an
+  iterator (`core/pkg/service/framer/writer/service.go:121`,
+  `core/pkg/service/framer/iterator/service.go:381`); the existing channel search,
+  retrieve-by-path, match-indexes, and writer benchmarks (`core/pkg/service/channel`);
+  `core/pkg/api/channel` uses, path, and delete; resource reads of dependents and uses
+  (`core/pkg/service/resource/resource.go:62`, `:79`); and the access check that each
+  request runs, which reads the subject's policies
+  (`core/pkg/service/access/rbac/service.go:316`).
+- **Build**: Core `go build -race` and `go test -race -run XXX` time from a clean cache.
 
-The gate fails when a benchmark is more than 10 % slower in `ns/op` with `p < 0.05`. One
-more allocation for a single-entry read is allowed. Each PR body also gives the Core CI
-build and test time against `main`. Coverage flags do not change.
+### 4.1 Gate
 
-## 5 Implementation phases
+Each phase runs the benchmarks with `benchstat -count 10` on one CI runner class,
+against a `main` baseline that Phase 1 records. A phase does not merge while any
+benchmark has a significant regression (`p < 0.05`) in time, bytes, or allocations. Each
+PR body gives the deltas as real sizes, not only percents. Coverage flags do not change.
 
-Phase 5 is one mechanical PR of about 2,000 lines (1,519 generated uses and the forced
-hand edits). It breaks the 200-line rule because the generated and the hand-written
-halves of a package must agree to compile. Phase 4 lands the plugin logic alone so the
-review reads the logic, not the output. Phases 6 to 16 can run in parallel.
+### 4.2 Expected gains
 
-| Phase | Scope                                                       | Touches                                                                                                                                                                                                                                                           | Depends on                                 |
-| ----- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| 1     | Read and write pointer entries in Gorp                      | `gorp`, `x/go/types`                                                                                                                                                                                                                                              | -                                          |
-| 2     | Share the code of typed migrations                          | `gorp/migrate`                                                                                                                                                                                                                                                    | 1                                          |
-| 3     | Pin the stored name of each table in a spec                 | `oracle/plugin/go/marshal`, `core/pkg/service`                                                                                                                                                                                                                    | 1                                          |
-| 4     | Write pointer entries from the Oracle plugins behind a flag | `oracle/plugin/go/query`                                                                                                                                                                                                                                          | 1                                          |
-| 5     | Switch the generated tables to pointer entries              | `oracle/plugin/go/query`, `core/pkg`                                                                                                                                                                                                                              | 2, 3, 4                                    |
-| 6     | Use pointer entries in the schematic service                | `core/pkg/service/schematic`                                                                                                                                                                                                                                      | 5                                          |
-| 7     | Use pointer entries in the channel and label services       | `core/pkg/service/channel`, `core/pkg/service/label`, `core/pkg/service/color`                                                                                                                                                                                    | 5                                          |
-| 8     | Use pointer entries in the task and rack services           | `core/pkg/service/task`, `core/pkg/service/rack`, `core/pkg/service/driver`, `core/pkg/service/bus`                                                                                                                                                               | 5                                          |
-| 9     | Use pointer entries in the Arc and group services           | `core/pkg/service/arc`, `core/pkg/service/group`, `core/pkg/service/calculation`                                                                                                                                                                                  | 5                                          |
-| 10    | Use pointer entries in the visualization services           | `core/pkg/service/status`, `core/pkg/service/panel`, `core/pkg/service/lineplot`, `core/pkg/service/table`                                                                                                                                                        | 5                                          |
-| 11    | Use pointer entries in the range and project services       | `core/pkg/service/ranger`, `core/pkg/service/project`, `core/pkg/service/log`, `core/pkg/service/view`                                                                                                                                                            | 5                                          |
-| 12    | Use pointer entries in the access services                  | `core/pkg/service/auth`, `core/pkg/service/access`, `core/pkg/service/secret`, `core/pkg/service/certificate`, `core/pkg/service/user`                                                                                                                            | 5                                          |
-| 13    | Use pointer entries in the hardware services                | `core/pkg/service/ni`, `core/pkg/service/legacy`, `core/pkg/service/ethercat`, `core/pkg/service/labjack`                                                                                                                                                         | 5                                          |
-| 14    | Use pointer entries in the protocol services                | `core/pkg/service/http`, `core/pkg/service/mqtt`, `core/pkg/service/kafka`, `core/pkg/service/opcua`, `core/pkg/service/modbus`, `core/pkg/service/sift`, `core/pkg/service/pagerduty`, `core/pkg/service/udp`, `core/pkg/service/tcp`, `core/pkg/service/serial` | 5                                          |
-| 15    | Use pointer entries in the remaining services and the API   | `core/pkg/service/signals`, `core/pkg/service/icd`, `core/pkg/service/ontology`, `core/pkg/service/resource`, `core/pkg/service/enumeration`, `core/pkg/api`                                                                                                      | 5                                          |
-| 16    | Use pointer entries in the service layer specs              | `core/pkg/service`, `core/cmd/purge`, `x/go/testutil`                                                                                                                                                                                                             | 5                                          |
-| 17    | Use pointer entries in the Gorp specs                       | `gorp`                                                                                                                                                                                                                                                            | 1                                          |
-| 18    | Pass pointer entries to Gorp callbacks as `E`               | `gorp`, `oracle/plugin/go/query`, `core/pkg`                                                                                                                                                                                                                      | 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 |
-| 19    | Reject value entries in Gorp                                | `gorp`                                                                                                                                                                                                                                                            | 18                                         |
+| Gain                                                  | Expected                              | Phase |
+| ----------------------------------------------------- | ------------------------------------- | ----- |
+| One shared copy of Gorp code per key shape            | 75 to 180 s compile per `-race` build | 7     |
+| Value binds decode into the caller's elements         | one entry copy less per read entry    | 4, 7  |
+| `Entry` decodes into the caller's variable            | one allocation less per single read   | 4, 7  |
+| No boxing in the writer                               | one allocation less per written entry | 4, 7  |
+| Update edits in place                                 | two entry copies less per update      | 7     |
+| Scratch value for count, exists, and rejected entries | no allocation per skipped entry       | 4     |
+| Typed migrations share code                           | faster start on upgrade               | 8     |
 
-Tiers: Phases 1, 2, and 19 are `review/human`, because they change how Gorp reads,
-names, and migrates stored data. The rest are `review/bot`: tests, generator logic whose
-output does not change, and mechanical type edits that the name pins guard.
+The prototype already shows the write gain: create of 100 is level in allocations,
+although its pointer benchmark allocates its 100 entries itself.
 
-Compatibility: no stored key, codec, or channel name changes, so each stable release
-upgrades to the next with no migration.
+## 5 Stored keys
 
-## 6 Resolved decisions
+1. Phase 2 pins value names on `main`: the `marshal` test generator
+   (`oracle/plugin/go/marshal/test_gen.go`) writes, into each version's
+   `codec_gen_test.go`, a spec that `types.Name[T]` is the stored name in the schema.
+   Old versions are pinned too, since migrations read them. Hand specs cover
+   `core/pkg/service/task/config/config.go:328` (one table per task config type) and
+   `core/pkg/service/secret/grant/service.go:93`. A signals spec pins `sy_<name>_set`
+   and `sy_<name>_delete`.
+2. Phase 3 adds `types.Name[*T]` to each pin, and a Gorp spec: for a plain type, a
+   `CustomTypeName` type, and a type with no name, both forms write equal keys under the
+   same namespace and table name, and a nil `*T` does not panic.
+3. Phase 7 lists all 54 `OpenTable` sites (91 tables) with their pins.
 
-1. **Plain pointer `E` over a pointer constraint**: the constraint form keeps one copy
-   per struct type and adds a type argument at each use. Its one strength, a `new(T)`
-   without reflection, Gorp gets from the decode helper at the cost of one `reflect.New`
-   per entry or per slab.
-2. **Value service APIs over pointer service APIs**: changing `Entries(*[]Label)` to
-   `*[]*Label` would touch 556 bind sites and their callers for no compile gain, since
-   the generated wrappers are not generic. The cost is one copy per returned entry and
-   one slice of pointers per retrieve (24.6 kB per 1,000 small entries). The trade is
-   real.
-3. **Value-facing Gorp over pointer internals rejected**: a Gorp that keeps value `E`
-   and calls a pointer core inside would leave every caller unchanged. Go cannot reach
-   the methods of `*E` from a type parameter `E` without a second type argument, so the
-   shell needs `Table[Key, Label, *Label]` and loses.
-4. **Fix names in `types.Name`, not in Gorp**: the signal channel names also come from
-   `types.Name`, so a Gorp-only fix would rename stored channels.
+No stored key, codec, or channel name changes, so each stable release upgrades to the
+next with no migration.
 
-## 7 Open questions
+## 6 Implementation phases
 
-1. Should the end state (Phases 17 to 19) ship? It costs about 1,800 mechanical lines
-   (1,560 Gorp spec uses and about 240 callback sites) and removes `**T` from the API
-   and the chance of a new value table. The recommendation is yes.
+Phase 7 is one PR of about 4,000 lines: the regenerated code and every hand-written Gorp
+use in the Core, specs included. The user chose one PR so that no commit on `main` holds
+both forms. Phases 2 and 6 can start at once.
+
+| Phase | Scope                                                     | Touches                                                                                                                                            | Depends on |
+| ----- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Add Gorp and Core benchmarks and record a baseline        | `gorp`, `core/pkg/service/channel`, `core/pkg/service/framer`, `core/pkg/api/channel`, `core/pkg/service/resource`, `core/pkg/service/access/rbac` | -          |
+| 2     | Pin the stored name of each table in a spec               | `oracle/plugin/go/marshal`, `core/pkg/service`                                                                                                     | -          |
+| 3     | Read and write pointer entries in Gorp                    | `gorp`, `x/go/types`, `oracle/plugin/go/marshal`, `core/pkg/service`                                                                               | 1, 2       |
+| 4     | Decode Gorp reads into the caller's values                | `gorp`                                                                                                                                             | 3          |
+| 5     | Write pointer entries from the query plugin behind a flag | `oracle/plugin/go/query`                                                                                                                           | 4          |
+| 6     | Use pointer entries in the Gorp specs                     | `gorp`                                                                                                                                             | 3          |
+| 7     | Switch the Core to pointer entries                        | `oracle/plugin/go/query`, `core`                                                                                                                   | 5          |
+| 8     | Share the code of typed migrations                        | `gorp/migrate`                                                                                                                                     | 7          |
+| 9     | Pass entries to Gorp callbacks as `E`                     | `gorp`, `oracle/plugin/go/query`, `core`                                                                                                           | 6, 7, 8    |
+| 10    | Reject value entries in Gorp                              | `gorp`                                                                                                                                             | 9          |
+
+## 7 Resolved decisions
+
+1. **Plain pointer `E` over a pointer constraint**: §3.0. The constraint form keeps one
+   copy per struct type and adds a type argument at each use.
+2. **Value service APIs** (user decision): `Entries(*[]Label)` stays. Pointer service
+   APIs would touch 556 bind sites for no compile gain, since the wrappers are not
+   generic. Decoding in place (§3.2) avoids the copy and the `[]*T` that a copying
+   wrapper pays: 24.6 kB more per 1,000 small entries in the prototype.
+3. **One switch PR** (user decision): per-package switches would leave both forms on
+   `main` between PRs, and a writer of one form would miss the indexes of the other.
+4. **Pointer-only Gorp** (user decision): Phases 9 and 10 cost about 2,000 mechanical
+   lines (1,560 Gorp spec uses in Phase 6, about 240 callback sites in Phase 9). They
+   remove `**T` from the API and keep new tables from compiling their own copy.
+5. **Value-facing Gorp over a pointer core rejected**: Go cannot reach the methods of
+   `*E` from a type parameter `E` without a second type argument.
+6. **Names fixed in `types.Name`, not in Gorp**: the signal channel names come from it.
+7. **Refuse mixed forms, not match them**: matching both forms in `openTables` would
+   keep a second path alive for a state that §3.4 never lets `main` reach.
