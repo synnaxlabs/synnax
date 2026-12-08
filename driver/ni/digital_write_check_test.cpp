@@ -142,9 +142,9 @@ struct Harness {
 };
 }
 
-/// @brief a digital output line takes each command as a boolean, as a Modbus coil
-/// does: a number is on unless it is 0. A command of 0.5, -1, or 2 turns the line on,
-/// with no skipped command.
+/// @brief it should take each command to a digital output line as a boolean, as a
+/// Modbus coil does: a number is on unless it is 0. A command of 0.5, -1, or 2 turns
+/// the line on, with no skipped command.
 TEST(DigitalWriteCheck, LineTakesCommandsAsBooleans) {
     const auto check = [](x::telem::Series command, const std::uint8_t want) {
         std::ostringstream os;
