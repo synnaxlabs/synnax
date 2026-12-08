@@ -213,6 +213,75 @@ var _ = Describe("CSV", func() {
 			}))
 		})
 
+		DescribeTable(
+			"Should leave out a write that lands after the read finds its rows",
+			func(ctx SpecContext, latest, earliest uint32, stamp float64, rows []string) {
+				firstIndex, first := createIndexed(ctx, telem.Float32T)
+				secondIndex, second := createIndexed(ctx, telem.Float32T)
+				write(
+					ctx,
+					firstIndex,
+					telem.NewSeriesSecondsTSV(1, 2, 3),
+					first,
+					telem.NewSeriesV[float32](1, 2, 3),
+				)
+				write(
+					ctx,
+					secondIndex,
+					telem.NewSeriesSecondsTSV(5, 6),
+					second,
+					telem.NewSeriesV[float32](5, 6),
+				)
+				res := response(
+					append(first, second...),
+					[]svcchannel.Channel{firstIndex, secondIndex},
+					svcframer.IteratorConfig{ChunkSize: int64(max(latest, earliest))},
+				)
+				res.Latest, res.Earliest = latest, earliest
+				open, written := res.OpenIterator, false
+				res.OpenIterator = func(
+					iterCtx context.Context,
+					keys svcchannel.Keys,
+					bounds telem.TimeRange,
+					untimed svcchannel.Keys,
+				) (*svcframer.Iterator, error) {
+					if len(untimed) > 0 && !written {
+						written = true
+						write(
+							ctx,
+							firstIndex,
+							telem.NewSeriesV(
+								telem.TimeStamp(stamp*float64(telem.Second)),
+							),
+							first,
+							telem.NewSeriesV(float32(stamp)),
+						)
+					}
+					return open(iterCtx, keys, bounds, untimed)
+				}
+				b := MustSucceed(framer.NewCSVEncoder(ctx).Encode(res))
+				Expect(written).To(BeTrue())
+				Expect(csvRows(b)).To(Equal(rows))
+			},
+			Entry("in a latest read", uint32(3), uint32(0), 4.0, []string{
+				"3000000000,3,",
+				"5000000000,,5",
+				"6000000000,,6",
+			}),
+			Entry(
+				"in a latest read whose rows hold no stamp of the index",
+				uint32(2), uint32(0), 5.5,
+				[]string{"5000000000,,5", "6000000000,,6"},
+			),
+			Entry("in an earliest read", uint32(0), uint32(5), 4.0, []string{
+				"1000000000,1,",
+				"2000000000,2,",
+				"3000000000,3,",
+				"5000000000,,5",
+				"6000000000,,6",
+			}),
+		)
+
 		It("Should encode only a header for a latest read with no data", func(
 			ctx SpecContext,
 		) {

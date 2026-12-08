@@ -328,9 +328,14 @@ func openColumns(ctx context.Context, res ReadResponse, columns []*column) error
 		return err
 	}
 	for _, c := range columns {
+		r := ranges[c.index]
+		if len(r) == 0 {
+			c.done = true
+			continue
+		}
 		// A column takes its rows from its index, so it reads no time.
 		keys := channel.Keys{c.key}
-		iter, err := openRanges(ctx, res, keys, ranges, keys)
+		iter, err := openRanges(ctx, res, keys, r, keys)
 		if err != nil {
 			return errors.Combine(err, closeColumns(columns))
 		}
@@ -339,21 +344,29 @@ func openColumns(ctx context.Context, res ReadResponse, columns []*column) error
 	return nil
 }
 
-// rowRanges returns the time ranges of the rows of the read: the ranges of res,
-// narrowed to its newest or oldest rows when res asks for them. A row is a stamp of one
-// or more of indexes, so a latest read of n rows holds the n newest stamps of all
-// indexes together. Every column reads the same ranges, so a channel that lags its
-// index leaves its cells empty.
+// rowRanges returns the time ranges that the columns of each index read: the ranges of
+// res, narrowed to its newest or oldest rows when res asks for them. A row is a stamp
+// of one or more of indexes, so a latest read of n rows holds the n newest stamps of
+// all indexes together. The ranges of an index end at its last stamp in those rows, so
+// a write that lands after the read adds no rows. An index with no stamp in the rows
+// gets no ranges.
 func rowRanges(
 	ctx context.Context,
 	res ReadResponse,
 	indexes channel.Keys,
-) ([]telem.TimeRange, error) {
+) (map[channel.Key][]telem.TimeRange, error) {
+	ranges := make(map[channel.Key][]telem.TimeRange, len(indexes))
 	count := int(max(res.Latest, res.Earliest))
 	if count == 0 {
-		return res.TimeRanges, nil
+		for _, index := range indexes {
+			ranges[index] = res.TimeRanges
+		}
+		return ranges, nil
 	}
-	var stamps []telem.TimeStamp
+	var (
+		stamps []telem.TimeStamp
+		last   = make(map[channel.Key]telem.TimeStamp, len(indexes))
+	)
 	for _, index := range indexes {
 		iter, err := openRanges(ctx, res, channel.Keys{index}, res.TimeRanges, nil)
 		if err != nil {
@@ -361,30 +374,36 @@ func rowRanges(
 		}
 		if err = drainer(res)(iter, func(fr Frame) error {
 			for _, s := range fr.Get(index).Series {
-				stamps = append(
-					stamps,
-					unsafe.CastSlice[byte, telem.TimeStamp](s.Data)...,
-				)
+				read := unsafe.CastSlice[byte, telem.TimeStamp](s.Data)
+				if len(read) > 0 {
+					last[index] = read[len(read)-1]
+				}
+				stamps = append(stamps, read...)
 			}
 			return nil
 		}); err != nil {
 			return nil, err
 		}
+		slices.Sort(stamps)
+		stamps = slices.Compact(stamps)
+		if res.Latest > 0 {
+			stamps = stamps[max(len(stamps)-count, 0):]
+		} else {
+			stamps = stamps[:min(count, len(stamps))]
+		}
 	}
 	if len(stamps) == 0 {
-		return res.TimeRanges, nil
+		return ranges, nil
 	}
-	slices.Sort(stamps)
-	stamps = slices.Compact(stamps)
-	if res.Latest > 0 {
-		stamps = stamps[max(len(stamps)-count, 0):]
-	} else {
-		stamps = stamps[:min(count, len(stamps))]
+	start, end := stamps[0], stamps[len(stamps)-1]
+	for index, stamp := range last {
+		if stamp >= start {
+			ranges[index] = []telem.TimeRange{
+				{Start: start, End: min(stamp, end).Add(telem.Nanosecond)},
+			}
+		}
 	}
-	return []telem.TimeRange{{
-		Start: stamps[0],
-		End:   stamps[len(stamps)-1].Add(telem.Nanosecond),
-	}}, nil
+	return ranges, nil
 }
 
 // closeColumns closes the iterator of every column and returns their read errors.
