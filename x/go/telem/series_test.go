@@ -583,6 +583,16 @@ var _ = Describe("Series", func() {
 				Expect(downsampled.Alignment).To(Equal(original.Alignment))
 			})
 
+			It("Should space the kept samples by the factor", func() {
+				original := telem.NewSeriesV[int64](0, 1, 2, 3, 4, 5, 6, 7)
+				downsampled := original.Downsample(2)
+				Expect(downsampled.AlignmentMultiple).To(Equal(uint32(2)))
+				Expect(downsampled.AlignmentBounds()).To(Equal(telem.AlignmentBounds{
+					Lower: telem.NewAlignment(0, 0),
+					Upper: telem.NewAlignment(0, 8),
+				}))
+			})
+
 			It("Should correctly downsample a series with a factor of 3", func() {
 				original := telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6, 7, 8, 9)
 				downsampled := original.Downsample(3)
