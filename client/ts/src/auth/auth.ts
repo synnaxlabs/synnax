@@ -222,7 +222,8 @@ export interface RedeemInviteWithPasswordParams extends Omit<
  * empty.
  * @param client - A client from {@link createTokenlessClient}.
  * @throws {InvalidCredentialsError} when the token is unknown, used, or expired.
- * @throws {AuthError} when another user has the username.
+ * @throws {RepeatedUsernameError} when another user or the Core's root user has the
+ * username.
  * @throws {ValidationError} when the Core does not accept the password method, a
  * credential is empty, or the user already has a password.
  * @throws {Unreachable} if the Core cannot be reached.
