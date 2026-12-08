@@ -56,16 +56,10 @@ const contextMenuItems = (props: Task.ContextMenuItemProps<AOChannel>) => {
 
 const Properties = () => (
   <Flex.Box x>
-    <PForm.NumericField
-      path={root.config.executionRate}
-      label="Execution rate"
-      inputProps={EXECUTION_RATE_INPUT_PROPS}
-    />
+    <Task.Fields.ExecutionRate />
     <Task.Fields.StateUpdateRate />
   </Flex.Box>
 );
-
-const EXECUTION_RATE_INPUT_PROPS = { endContent: "Hz", unit: "Hz" } as const;
 
 const ChannelListItem = (props: Task.ChannelListItemProps) => {
   const { itemKey } = props;

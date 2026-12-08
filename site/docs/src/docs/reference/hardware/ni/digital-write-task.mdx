@@ -147,6 +147,11 @@ rate above 0, a clock on the device applies the commands at that rate. Each tick
 task writes the latest value of each output once, and the outputs change at the next
 tick. A command that a newer one replaces within one tick never reaches the outputs.
 
+Set the execution rate to about 2 times the rate of the commands. Then each command gets
+its own tick, also when commands come a little early or late. At the rate of the
+commands, two commands can come in one tick, and the first one never reaches the
+outputs.
+
 Use a rate for fast control loops on a CompactRIO. A CompactDAQ chassis does not support
 this mode, so the task fails to start with a rate above 0. With a rate, the task writes
 all its outputs as one DAQmx task.
