@@ -27,6 +27,10 @@ x::errors::Error SynnaxWriter::set_authority(const Authorities &authorities) {
         .set_authority(authorities.keys, authorities.authorities, false);
 }
 
+x::errors::Error SynnaxWriter::commit() {
+    return this->internal.commit().second;
+}
+
 x::errors::Error SynnaxWriter::close() {
     return this->internal.close();
 }

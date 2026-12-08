@@ -120,6 +120,10 @@ public:
         return x::errors::NIL;
     }
 
+    /// @brief returns once the Core confirms that it stored every frame written so far.
+    /// A writer that does not write to the Core has nothing to confirm.
+    [[nodiscard]] virtual x::errors::Error commit() { return x::errors::NIL; }
+
     /// @brief closes the writer, returning any error that occurred during normal
     /// operation. After a transient error (synnax::errors::classify), the acquisition
     /// pipeline backs off and retries with no retry limit. Any other error is
@@ -210,6 +214,9 @@ public:
     /// @brief implements pipeline::Writer to set authority.
     [[nodiscard]] x::errors::Error
     set_authority(const Authorities &authorities) override;
+
+    /// @brief implements pipeline::Writer to commit the writes to Synnax.
+    [[nodiscard]] x::errors::Error commit() override;
 
     /// @brief implements pipeline::Writer to close the writer.
     [[nodiscard]] x::errors::Error close() override;
