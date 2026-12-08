@@ -81,15 +81,15 @@ const renderPolicy = Component.renderProp(PolicyField);
 
 type Source = "driver" | "certificate";
 
-type TrustType = opcua.server.ServerTrust["type"];
+type TrustType = opcua.server.Trust["type"];
 
-const TRUST_DEFAULTS: Record<TrustType, opcua.server.ServerTrust> = {
+const TRUST_DEFAULTS: Record<TrustType, opcua.server.Trust> = {
   first_use: { type: "first_use" },
   pinned: { type: "pinned", certificate: "" },
   validation_disabled: { type: "validation_disabled" },
 };
 
-const TrustField = ({ value, onChange }: Input.Control<opcua.server.ServerTrust>) => (
+const TrustField = ({ value, onChange }: Input.Control<opcua.server.Trust>) => (
   <Select.Buttons<TrustType>
     value={value.type}
     onChange={(type: TrustType) => onChange(TRUST_DEFAULTS[type])}

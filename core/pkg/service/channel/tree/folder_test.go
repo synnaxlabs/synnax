@@ -176,7 +176,6 @@ var _ = Describe("Folder edits", Ordered, func() {
 					Picks: map[resource.ID]impact.Effect{
 						g.ResourceID(): impact.EffectKeep,
 					},
-					Hidden: new(impact.EffectUpdateText),
 				},
 			))
 			Expect(picked).To(Equal(byDefault))
@@ -263,7 +262,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 		It("Should refuse the token of another kind of change, before any write",
 			func(ctx SpecContext) {
 				g := createFolder(ctx, nil)
-				deleted := MustSucceed(svc.PlanDelete(ctx, db, []group.Key{g.Key}, nil))
+				deleted := MustSucceed(svc.PlanDelete(ctx, db, []group.Key{g.Key}))
 				_, err := rename(ctx, g, UniqueChannelName(), impact.ApplyOptions{
 					Token: deleted.Token,
 				})
@@ -305,7 +304,9 @@ var _ = Describe("Folder edits", Ordered, func() {
 		) {
 			g := createFolder(ctx, nil)
 			Expect(rename(ctx, g, UniqueChannelName(), impact.ApplyOptions{
-				Hidden: new(impact.EffectCascade),
+				Picks: map[resource.ID]impact.Effect{
+					g.ResourceID(): impact.EffectCascade,
+				},
 			})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("cascade is not a choice")),
@@ -386,7 +387,9 @@ var _ = Describe("Folder edits", Ordered, func() {
 				db,
 				[]group.Key{g.Key},
 				nil,
-				impact.PlanOptions{Hidden: new(impact.EffectDetach)},
+				impact.PlanOptions{Picks: map[resource.ID]impact.Effect{
+					g.ResourceID(): impact.EffectDetach,
+				}},
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("detach is not a choice")),

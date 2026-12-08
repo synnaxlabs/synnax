@@ -10,6 +10,7 @@
 import { serial } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
+import { Device as SerialDevice } from "@/feature/serial/device";
 import { useConnectModal } from "@/feature/serial/port/Connect";
 import { useDelete, useRetrieve } from "@/feature/serial/port/queries";
 import { Device } from "@/platform/device";
@@ -22,6 +23,7 @@ const TreeItem = Device.createStatusTreeItem({
   useRetrieve,
   useDelete,
   useConnectModal,
+  location: { value: ({ path }) => path, format: SerialDevice.NETWORK.location },
 });
 
 export const TREE_ITEMS = { serial_port: TreeItem } satisfies Tree.Items;

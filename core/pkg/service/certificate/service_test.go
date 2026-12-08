@@ -415,9 +415,9 @@ func stored(name, pemText string) certificate.Certificate {
 // file returns a file certificate named name, on the rack r.
 func file(name string, r rack.Key) certificate.Certificate {
 	return certificate.Certificate{Variant: certificate.FileCertificate{
-		Base:            certificate.Base{Name: name},
-		CertificatePath: "/etc/plant/cert.pem",
-		Rack:            r,
+		Base: certificate.Base{Name: name},
+		Path: "/etc/plant/cert.pem",
+		Rack: r,
 	}}
 }
 
@@ -522,9 +522,9 @@ var _ = Describe("Service", func() {
 		e.open(ctx, telem.Hour)
 		Expect(e.retrieve(ctx, base.Key)).To(Equal(certificate.Certificate{
 			Variant: certificate.FileCertificate{
-				Base:            certificate.Base{Key: base.Key, Name: base.Name},
-				CertificatePath: "/c.pem",
-				Rack:            coreRack,
+				Base: certificate.Base{Key: base.Key, Name: base.Name},
+				Path: "/c.pem",
+				Rack: coreRack,
 			},
 		}))
 	})
@@ -839,9 +839,9 @@ var _ = Describe("Service", func() {
 				e := newEnv(ctx, telem.Hour)
 				c := e.create(ctx, certificate.Certificate{
 					Variant: certificate.FileCertificate{
-						Base:            certificate.Base{Name: "Plant"},
-						CertificatePath: "/etc/plant/cert.pem",
-						Rack:            coreRack,
+						Base: certificate.Base{Name: "Plant"},
+						Path: "/etc/plant/cert.pem",
+						Rack: coreRack,
 					},
 				}, nil)
 				var found []status.Status[any]
@@ -857,9 +857,9 @@ var _ = Describe("Service", func() {
 				e := newEnv(ctx, telem.Hour)
 				c := e.create(ctx, certificate.Certificate{
 					Variant: certificate.FileCertificate{
-						Base:            certificate.Base{Name: "Plant"},
-						CertificatePath: "/etc/plant/cert.pem",
-						Rack:            coreRack,
+						Base: certificate.Base{Name: "Plant"},
+						Path: "/etc/plant/cert.pem",
+						Rack: coreRack,
 						Details: &certificate.Details{
 							NotAfter: telem.NewTimeStamp(start.Add(-time.Hour)),
 						},

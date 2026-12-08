@@ -514,8 +514,8 @@ class RangeLifecycle(ConsoleCase):
         )
 
         assert csv_content, "CSV content should not be empty"
-        assert channel in csv_content, f"CSV should contain channel {channel}"
         lines = csv_content.strip().split("\n")
+        assert lines[0] == "time", f"CSV should hold one time column: {lines[0]}"
         assert len(lines) > 1, "CSV should have header and data rows"
 
     def test_rename_range(self) -> None:

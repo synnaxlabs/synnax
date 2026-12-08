@@ -9,6 +9,7 @@
 
 import type { ComponentType } from "react";
 
+import { CAN } from "@/feature/can";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
@@ -60,6 +61,7 @@ export const NETWORK: Network[] = [
   { ...Serial.Device.NETWORK, ContextMenuItems: Serial.ContextMenuItems },
   { ...TCP.Device.NETWORK, ContextMenuItems: TCP.ContextMenuItems },
   { ...UDP.Device.NETWORK, ContextMenuItems: UDP.ContextMenuItems },
+  { ...CAN.Device.NETWORK, ContextMenuItems: CAN.ContextMenuItems },
 ];
 
 const withNIMenus = (hardware: PlatformDevice.Hardware): Hardware => ({

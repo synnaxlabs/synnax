@@ -295,7 +295,7 @@ const General = (): ReactElement => {
         path={path.identifier}
         label="Identifier"
         padHelpText={false}
-        inputProps={{ placeholder: "dev1" }}
+        required
       />
       <Flex.Box y gap="small">
         <Text.Text level="small" color={9}>

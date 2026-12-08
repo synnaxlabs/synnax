@@ -153,7 +153,6 @@ export const Connect = ({
                   label="Port"
                   padHelpText={false}
                   required
-                  inputProps={PORT_INPUT_PROPS}
                 />
                 <Form.NumericField
                   path={path.properties.baudRate}
@@ -206,5 +205,3 @@ const NAME_INPUT_PROPS = {
   "aria-label": "Name",
   autoFocus: true,
 } as const;
-
-const PORT_INPUT_PROPS = { placeholder: "/dev/ttyUSB0" } as const;

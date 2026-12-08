@@ -93,6 +93,7 @@ const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
       deviceStatus={device?.status}
       location={device?.connection ?? ""}
       locationFormat={HARDWARE.location}
+      renamable
     />
   );
 };

@@ -121,6 +121,7 @@ const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
       deviceStatus={devStatus}
       location={location}
       locationFormat={integration?.location}
+      renamable
     />
   );
 };

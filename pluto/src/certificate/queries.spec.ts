@@ -31,7 +31,7 @@ describe("queries", () => {
     await client.certificates.create({
       name,
       source: "file",
-      certificatePath: "/etc/synnax/client.crt",
+      path: "/etc/synnax/client.crt",
       rack: rackKey,
     });
 

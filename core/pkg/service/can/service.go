@@ -1,0 +1,105 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// Package can stores the configs of the tasks that read and send ICD messages as the
+// frames of a CAN bus.
+package can
+
+import (
+	"context"
+
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/bus"
+	"github.com/synnaxlabs/synnax/pkg/service/can/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	xconfig "github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// Make is the make of a device that the Driver reaches on a CAN bus.
+const Make = "can"
+
+// ServiceConfig is the configuration for opening the CAN service.
+type ServiceConfig struct {
+	// DB is the database config records are stored in.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
+	// Channel holds the channels that config bindings read from and write to.
+	//
+	// [REQUIRED]
+	Channel *channel.Service
+	// ICD holds the ICDs whose messages configs read and send.
+	//
+	// [REQUIRED]
+	ICD *icd.Service
+	// Device holds the CAN devices that configs read from and write to.
+	//
+	// [REQUIRED]
+	Device *device.Service
+	alamos.Instrumentation
+}
+
+var _ xconfig.Config[ServiceConfig] = ServiceConfig{}
+
+// Override implements xconfig.Config.
+func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
+	c.DB = override.Nil(c.DB, other.DB)
+	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.ICD = override.Nil(c.ICD, other.ICD)
+	c.Device = override.Nil(c.Device, other.Device)
+	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
+	return c
+}
+
+// Validate implements xconfig.Config.
+func (c ServiceConfig) Validate() error {
+	v := validate.New("can.service")
+	v.NotNil("db", c.DB)
+	v.NotNil("channel", c.Channel)
+	v.NotNil("icd", c.ICD)
+	v.NotNil("device", c.Device)
+	return v.Error()
+}
+
+// Service stores can_read and can_write task configuration records.
+type Service = bus.Service[ReadConfig, WriteConfig]
+
+// OpenService opens the CAN service with the provided configuration. If error is nil,
+// the service is ready for use and must be closed by calling Close to prevent resource
+// leaks.
+func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
+	cfg, err := xconfig.New(ServiceConfig{}, cfgs...)
+	if err != nil {
+		return nil, err
+	}
+	c := checker{icds: cfg.ICD, devices: cfg.Device}
+	return bus.OpenService(ctx, bus.ServiceConfig[ReadConfig, WriteConfig]{
+		DB:              cfg.DB,
+		Channels:        icd.ReadChannels(cfg.Channel),
+		ICD:             cfg.ICD,
+		Make:            Make,
+		ReadLadder:      versions.ReadConfigLadder,
+		WriteLadder:     versions.WriteConfigLadder,
+		ReadReferences:  readConfigReferences(),
+		WriteReferences: writeConfigReferences(),
+		Entries:         func(c *ReadConfig) []bus.ReadEntry { return c.Entries },
+		Targets:         func(c *WriteConfig) []bus.WriteTarget { return c.Targets },
+		CheckRead:       c.read,
+		CheckWrite:      c.write,
+		CheckReadStart:  c.readStart,
+		CheckWriteStart: c.writeStart,
+		Unframed:        true,
+		Instrumentation: cfg.Instrumentation,
+	})
+}

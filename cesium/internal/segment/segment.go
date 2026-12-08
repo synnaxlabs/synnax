@@ -14,7 +14,6 @@ package segment
 
 import (
 	"encoding/binary"
-	"io"
 	"math"
 
 	"github.com/synnaxlabs/cesium/internal/place"
@@ -27,15 +26,17 @@ const (
 	BlockSize = 65_536
 	// fixedTrailer is the size of the trailer of a block of a fixed-density type.
 	fixedTrailer = 4
-	// VariableTrailer is the size of the trailer of a block of a variable-density type:
+	// variableTrailer is the size of the trailer of a block of a variable-density type:
 	// first_pos, first_off, crc, and tcrc.
-	VariableTrailer = 16
+	variableTrailer = 16
 	// noStart is the first_off of a block in which no sample starts.
 	noStart uint32 = 0xFFFFFFFF
 	// version is the segment format version that this package writes.
 	version uint16 = 1
 	// lengthSize is the size of the length that starts each variable-density sample.
 	lengthSize = 4
+	// stampSize is the size of a stamp of a clock segment.
+	stampSize = 8
 )
 
 // Config is the identity of a segment, which every checksum of its blocks binds, and
@@ -70,7 +71,7 @@ func (c Config) place(offset int64) place.Place {
 
 func (c Config) trailer() int64 {
 	if c.Variable {
-		return VariableTrailer
+		return variableTrailer
 	}
 	return fixedTrailer
 }
@@ -80,25 +81,12 @@ func (c Config) FileOffset(x int64) int64 { return x + c.trailer()*(x/BlockSize)
 
 // BlockOffset returns the file offset of the n stream bytes at stream offset off, and
 // true, when they lie in one block, so that one read of the file holds them. It
-// inlines, so that read skips the call and the block loop of ReadAt.
+// inlines, so that read skips the call and the block loop of Committed.ReadStored.
 func (c Config) BlockOffset(off int64, n int) (int64, bool) {
 	if off%BlockSize+int64(n) > BlockSize {
 		return 0, false
 	}
 	return c.FileOffset(off), true
-}
-
-// ReadAt reads len(p) stream bytes from stream offset off of the segment in r, with no
-// check, and leaves out the trailers.
-func (c Config) ReadAt(r io.ReaderAt, p []byte, off int64) error {
-	for len(p) > 0 {
-		n := min(BlockSize-int(off%BlockSize), len(p))
-		if _, err := r.ReadAt(p[:n], c.FileOffset(off)); err != nil {
-			return errors.Wrapf(err, "read of %d bytes at stream offset %d", n, off)
-		}
-		p, off = p[n:], off+int64(n)
-	}
-	return nil
 }
 
 // cursor is the position of a writer in its stream.
@@ -170,7 +158,7 @@ func (w *Writer) Write(p []byte) error {
 	for i := 0; i < len(p); {
 		inBlock := int(w.at.length % BlockSize)
 		n := min(BlockSize-inBlock, len(p)-i)
-		if len(w.buf)+n+int(w.cfg.trailer()) > BlockSize+VariableTrailer {
+		if len(w.buf)+n+int(w.cfg.trailer()) > BlockSize+variableTrailer {
 			if err := flush(); err != nil {
 				return err
 			}
@@ -219,7 +207,7 @@ func (w *Writer) appendTrailer(dst []byte) []byte {
 		dst = binary.LittleEndian.AppendUint32(dst, w.at.blockPos)
 		dst = binary.LittleEndian.AppendUint32(dst, w.at.blockOff)
 		dst = binary.LittleEndian.AppendUint32(dst, w.at.crc)
-		tcrc := w.cfg.place(next - VariableTrailer).Sum(dst[t:])
+		tcrc := w.cfg.place(next - variableTrailer).Sum(dst[t:])
 		dst = binary.LittleEndian.AppendUint32(dst, tcrc)
 		w.at.blockPos, w.at.blockOff = w.at.samples, noStart
 	} else {

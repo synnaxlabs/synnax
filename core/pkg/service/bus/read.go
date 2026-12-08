@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package bus holds what serial, TCP, and UDP tasks share: the read entries and write
-// targets of their configs, the channels that a deploy made for each message read, and
-// the service that stores their configs.
+// Package bus holds what serial, TCP, UDP, and CAN tasks share: the read entries and
+// write targets of their configs, the channels that a deploy made for each message
+// read, and the service that stores their configs.
 package bus
 
 import (
@@ -21,11 +21,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 )
 
-// framedReads returns the framed read of each enabled entry of entries, at entries.i of
-// a config.
-func framedReads(entries []ReadEntry) []read.Read {
+// readsOf returns the read of each enabled entry of cfg, at entries.i of cfg.
+func (s *Service[R, W]) readsOf(cfg *R) []read.Read {
 	var reads []read.Read
-	for i, e := range entries {
+	for i, e := range s.entries(cfg) {
 		if e.Disabled {
 			continue
 		}
@@ -33,7 +32,7 @@ func framedReads(entries []ReadEntry) []read.Read {
 			Path:     []string{"entries", strconv.Itoa(i)},
 			ICD:      e.ICD,
 			Messages: e.Messages,
-			Framed:   true,
+			Framed:   s.framed,
 		})
 	}
 	return reads

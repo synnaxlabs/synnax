@@ -5215,7 +5215,7 @@ describe("MQTT read form", () => {
         beforeRender: () => retype(client, messageOf(entry), count, "float"),
       });
       await selectField("count");
-      await screen.findByDisplayValue(ch.name);
+      await screen.findByDisplayValue(`${rendered.dev.name}_plant_oven_count`);
       expect(await retrieveBindings(rendered.draft.key)).toEqual([
         { field: count.key, channel: ch.key },
       ]);
