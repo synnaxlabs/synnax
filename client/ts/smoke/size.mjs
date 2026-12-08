@@ -14,8 +14,8 @@ import { gzipSync } from "node:zlib";
 
 import { build } from "esbuild";
 
-// About 10% above the size on 2026-12-08. Raise it only for growth that is worth it.
-const BUDGET = 385_000;
+// About 10% above the size on 2026-12-07. Raise it only for growth that is worth it.
+const BUDGET = 350_000;
 
 const { outputFiles } = await build({
   stdin: {
