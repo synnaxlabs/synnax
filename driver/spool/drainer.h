@@ -137,10 +137,4 @@ public:
     /// @returns what the drainer did not deliver since it started.
     [[nodiscard]] Losses lost();
 };
-
-/// @returns the earliest sample of an index channel in fr, or the earliest time range
-/// start of its series when it holds no index sample, or std::nullopt when it has
-/// neither.
-std::optional<x::telem::TimeStamp>
-first_timestamp(const Header &header, const x::telem::Frame &fr);
 }
