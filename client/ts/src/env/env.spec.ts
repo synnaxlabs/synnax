@@ -250,6 +250,31 @@ const desktop = (
   run: vi.fn(async () => run),
 });
 
+describe("resolveInsecure", () => {
+  it.each([
+    [{ secure: false }, true],
+    [{ secure: true }, false],
+  ])("should give the inverse of %j with no warning when warn is false", (p, want) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(env.resolveInsecure(p, { warn: false })).toBe(want);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("should warn for the deprecated secure by default", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(env.resolveInsecure({ secure: false })).toBe(true);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
+  it("should reject values that disagree when warn is false", () => {
+    expect(() =>
+      env.resolveInsecure({ insecure: true, secure: true }, { warn: false }),
+    ).toThrow("insecure and secure disagree");
+  });
+});
+
 describe("resolveParams with Synnax Desktop", () => {
   it("should fill every missing field from Synnax Desktop", async () => {
     const system = desktop();

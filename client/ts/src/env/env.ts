@@ -154,23 +154,26 @@ export interface InsecureParams {
 }
 
 /**
- * @returns insecure, or the inverse of the deprecated secure. The deprecated secure
- * alone logs a warning. Undefined when neither is given.
+ * @param options.warn - Whether the deprecated secure alone logs a warning. A caller
+ * that resolves the same params again and again, such as a check loop, passes false.
+ * @returns insecure, or the inverse of the deprecated secure. Undefined when neither
+ * is given.
  * @throws {ValidationError} if insecure and secure are both given and disagree.
  */
-export const resolveInsecure = ({
-  insecure,
-  secure,
-}: InsecureParams): boolean | undefined => {
+export const resolveInsecure = (
+  { insecure, secure }: InsecureParams,
+  { warn = true }: { warn?: boolean } = {},
+): boolean | undefined => {
   if (secure == null) return insecure;
   if (insecure === secure)
     throw new ValidationError("insecure and secure disagree. Give insecure only.");
   // Both names that agree serve clients older and newer than 0.63 at once.
   if (insecure != null) return insecure;
-  console.warn(
-    "secure is deprecated and goes in 0.64. Use insecure: true in place of " +
-      "secure: false.",
-  );
+  if (warn)
+    console.warn(
+      "secure is deprecated and goes in 0.64. Use insecure: true in place of " +
+        "secure: false.",
+    );
   return !secure;
 };
 
