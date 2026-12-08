@@ -370,6 +370,7 @@ jobs:
     with:
       coverage_flag: cesium
       directory: cesium
+      full_sweep: *full
       macos: *full
       windows: *full
     secrets:
