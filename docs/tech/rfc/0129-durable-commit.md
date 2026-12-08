@@ -89,21 +89,20 @@ writes them in frames of at most 16 MiB with one sync each, and one more at a sw
 applies it (`cesium/engine.go:251`) and publishes the new pointer sets. A clock write
 and its channels become readable together, since they share one entry.
 
-**Commit**: `Commit` takes the sequence of the writer's last write and waits until a
-round makes it readable, or returns at once when no write is pending or in a round. It
-is the only call that waits. `EndDomain` and `Close` queue their records and return, and
-the round still makes them durable. A caller that needs durability calls `Commit` after
-them.
+**Commit**: `Commit` waits until the writer's last write is readable. It is the only
+writer call that waits. `EndDomain` and `Close` queue their records and return, and the
+round still makes them durable.
 
-**Wait by sequence**: `Write` returns the DB sequence of the write. `DB.Wait(seq)`
-returns when no write at or below `seq` is still pending or in a round, and needs no
-writer handle. The mark is the lowest sequence not yet done, not the highest that a
-round covered, so a write that took its sequence but is not yet in a list holds the mark
-back. A write that a round takes back counts as done: waiters go on, and the error goes
-only to its own writer's next `Write` or `Commit`. After a failed log sync, every wait
-returns the error. `Commit` is `DB.Wait` on the writer's last sequence, plus that
-writer's error. So a caller can wait for its writes after a handoff or a close took the
-writer from it.
+**Wait by sequence**: `Write`, `EndDomain`, and `Close` each return the DB sequence of
+the records they queued, and take an owner key from the caller, such as a Core session.
+`DB.Wait(seq, owner)` returns when no record at or below `seq` is still pending or in a
+round, and needs no writer handle. The mark is the lowest sequence not yet done, not the
+highest that a round covered, so a record that took its sequence but is not yet in a
+list holds the mark back. A round that takes back records keeps their owner. The wait
+returns that owner's take-back error once, and other owners' waits go on. Since the key
+is the owner, not the writer, the error reaches the right caller after a handoff or a
+close. After a failed log sync, every wait returns the error. `Commit` is `DB.Wait` on
+the writer's last sequence, with the writer as owner.
 
 **Failure**: A failed segment sync takes back the writes of that clock write (RFC 0121
 §5.4 step 4). A failed log sync fails the log for every writer until a restart
@@ -132,20 +131,21 @@ dropped-sample refusal of the Core
 
 `session.write` calls Cesium `Write`, then the relay, and no longer calls `Commit` per
 write on a shared clock (`session.go:214-220`). Phase 6 drops that call with the Cesium
-change, so no build of `main` makes a live write wait for a round. `CommandCommit` and
-`CommandEndDomain` read the member's state and last sequence under the clock entry's
-lock (`clock.go:324-348`), call `EndDomain` there for the second, then call `DB.Wait`
-after the lock is released, and answer after it returns. A transfer that hands off or
-closes the shared writer during the wait does not fail the command. That holds the
-session's next request, which the caller asked for. Session close keeps the sequence of
-its last write and, after `unlock` (`session.go:128`), calls `DB.Wait` on it in place of
-the sync in `leave` (`clock.go:178`). That covers a shared clock writer that `followAll`
-handed to another session or closed under the lock (`clock.go:94-98, 115-117`). It then
-closes its own writers (`closeOwn`), so a closed session's writes are durable and
-readable when the close returns. Every wait runs after the session releases the clock
-entry's lock (`clock.go:324-331, 403-430`). Under the lock, the clock calls only
-`Write`, `EndDomain`, `Handoff`, and `Close`, which never wait, so a transfer of control
-on that clock never waits for a round. `maybeSync`, `persistInterval`, and
+change, so no build of `main` makes a live write wait for a round. Each Cesium call
+passes the session as owner. `CommandCommit` and `CommandEndDomain` read the member's
+state and last sequence under the clock entry's lock (`clock.go:324-348`), and the
+second takes the sequence that `EndDomain` returns there. They call `DB.Wait` after the
+lock is released, and answer with its error. A transfer that hands off or closes the
+shared writer during the wait does not fail the command. That holds the session's next
+request, which the caller asked for. Session close, after `unlock` (`session.go:128`),
+closes its own writers (`closeOwn`), then calls `DB.Wait` on the highest sequence of its
+writes and closes, in place of the sync in `leave` (`clock.go:178`). That covers a
+shared clock writer that `followAll` handed to another session or closed under the lock
+(`clock.go:94-98, 115-117`). So a closed session's writes are durable and readable when
+the close returns, or the close returns the error. Every wait runs after the session
+releases the clock entry's lock (`clock.go:324-331, 403-430`). Under the lock, the clock
+calls only `Write`, `EndDomain`, `Handoff`, and `Close`, which never wait, so a transfer
+of control on that clock never waits for a round. `maybeSync`, `persistInterval`, and
 `AutoIndexPersistInterval` go. The `Sync` field of `writer.Config` (ack every write)
 stays: it is not about durability.
 
