@@ -202,33 +202,17 @@ public:
         this->mw.use(middleware);
     }
 
-    /// @brief Interface for unary send.
-    /// @param target
-    /// @param request Should be of a generated proto message type.
-    /// @returns Should be of a generated proto message type.
-    std::pair<RS, x::errors::Error>
-    send(const std::string &target, RQ &request) override {
-        return this->send_cancellable(target, request, nullptr);
-    }
-
-    std::pair<RS, x::errors::Error> send_cancellable(
+    /// @implements UnaryClient::send_with
+    std::pair<RS, x::errors::Error> send_with(
         const std::string &target,
         RQ &request,
-        const std::shared_ptr<Canceler> &canceler
+        const SendOptions &opts
     ) override {
         Context ctx(priv::PROTOCOL, this->base_target.child(target), UNARY);
-        ctx.canceler = canceler;
-        return mw.exec(ctx, this, request);
-    }
-
-    /// @implements UnaryClient::send_until
-    std::pair<RS, x::errors::Error> send_until(
-        const std::string &target,
-        RQ &request,
-        const std::chrono::system_clock::time_point deadline
-    ) override {
-        Context ctx(priv::PROTOCOL, this->base_target.child(target), UNARY);
-        ctx.deadline = deadline;
+        ctx.deadline = opts.deadline;
+        ctx.canceler = opts.canceler;
+        for (const auto &[k, v]: opts.params)
+            ctx.set(k, v);
         return mw.exec(ctx, this, request);
     }
 

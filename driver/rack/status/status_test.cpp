@@ -80,8 +80,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::status::SetResponse, x::errors::Error>
-    send(const std::string &, grpc::status::SetRequest &req) override {
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
         // The first task write is the started status, and the second is a re-send.
         if (owns(this->rack, req.statuses(0))) {
             if (this->beats++ == 0) return {{}, freighter::UNREACHABLE};
@@ -108,8 +111,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::status::SetResponse, x::errors::Error>
-    send(const std::string &, grpc::status::SetRequest &req) override {
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
         if (owns(this->rack, req.statuses(0)))
             this->beats++;
         else if (this->task_writes++ < this->lost)
@@ -133,8 +139,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::status::SetResponse, x::errors::Error>
-    send(const std::string &, grpc::status::SetRequest &req) override {
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
         if (!owns(this->rack, req.statuses(0)))
             this->task_writes++;
         else if (this->beats++ == 1)
@@ -159,8 +168,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::status::SetResponse, x::errors::Error>
-    send(const std::string &, grpc::status::SetRequest &req) override {
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
         if (owns(this->rack, req.statuses(0))) {
             auto [stat, err] = synnax::rack::Status::from_proto(req.statuses(0));
             if (err) return {{}, err};
@@ -191,8 +203,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::status::SetResponse, x::errors::Error>
-    send(const std::string &, grpc::status::SetRequest &req) override {
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
         if (owns(this->owner, req.statuses(0))) this->writes++;
         grpc::status::SetResponse res;
         *res.mutable_statuses() = req.statuses();
@@ -208,8 +223,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::connectivity::CheckResponse, x::errors::Error>
-    send(const std::string &, google::protobuf::Empty &) override {
+    std::pair<grpc::connectivity::CheckResponse, x::errors::Error> send_with(
+        const std::string &,
+        google::protobuf::Empty &,
+        const freighter::SendOptions &
+    ) override {
         grpc::connectivity::CheckResponse res;
         res.set_node_version("0.0.0");
         res.set_node_time((x::telem::TimeStamp::now() -
