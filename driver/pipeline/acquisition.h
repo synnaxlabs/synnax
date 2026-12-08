@@ -50,12 +50,12 @@ public:
     /// @brief reads the next result from the source, returning an error if
     /// encountered. The source is in charge of regulating the rate at which frames
     /// are read. It should block using sleep or a similar mechanism. If the source
-    /// returns an error matching driver::TEMPORARY_HARDWARE_ERROR, the acquisition
-    /// pipeline will trigger a breaker (temporary backoff), and then retry the read
-    /// operation. Any other error type will be considered a permanent error and the
-    /// pipeline will exit. It's recommended that the caller return a sub-error of
-    /// driver::CRITICAL_HARDWARE_ERROR for any error that is not recoverable, as
-    /// this improved traceability.
+    /// returns an error matching driver::errors::TEMPORARY_HARDWARE_ERROR, the
+    /// acquisition pipeline will trigger a breaker (temporary backoff), and then retry
+    /// the read operation. Any other error type will be considered a permanent error
+    /// and the pipeline will exit. It's recommended that the caller return a sub-error
+    /// of driver::errors::CRITICAL_HARDWARE_ERROR for any error that is not
+    /// recoverable, as this improved traceability.
     [[nodiscard]] virtual x::errors::Error read(
         x::breaker::Breaker &breaker,
         x::telem::Frame &fr,

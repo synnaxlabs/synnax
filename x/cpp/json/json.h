@@ -563,7 +563,8 @@ public:
         });
     }
 
-    /// @returns true if the parser has accumulated no errors, false otherwise.
+    /// @returns true if the parser has accumulated no errors. A noop parser is never
+    /// ok.
     [[nodiscard]] bool ok() const {
         if (this->noop) return false;
         return this->errors == nullptr || this->errors->empty();
