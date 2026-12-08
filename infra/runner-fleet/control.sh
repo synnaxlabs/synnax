@@ -9,19 +9,20 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Sets up the control host that Terraform created. Run it with AWS access and a GitHub
-# CLI login that administers the organization's runners.
+# Starts the runners of the control host that Terraform created. Run it with AWS access
+# and a GitHub CLI login that administers the organization's runners, after the App
+# secret has a value (see control.tf).
 #
 # Usage:
-#   control.sh register  Makes the control-runners group if it is missing, then
-#                        registers the host's runners in it, as many as its `runners`
-#                        tag, each as its own user and service. It adds runners, never
-#                        removes them, and is safe to run again.
+#   control.sh start  Makes the control-runners group if it is missing, then starts
+#                     the host's runner services, as many as its `runners` tag. Each
+#                     service registers its own one-time runner before each job. It
+#                     never stops a service, and is safe to run again.
 
 set -euo pipefail
 
-if [ "${1:-}" != register ]; then
-    echo "Usage: control.sh register" >&2
+if [ "${1:-}" != start ]; then
+    echo "Usage: control.sh start" >&2
     exit 1
 fi
 
@@ -63,38 +64,21 @@ until [ "$(aws ssm describe-instance-information --output text \
     sleep 10
 done
 
-# The token registers runners for an hour, then expires.
-token=$(gh api -X POST "orgs/$ORG/actions/runners/registration-token" --jq .token)
-
-# Waits for the bootstrap, which exits 2 on errors it recovered from. SSM runs the
-# script with sh, which has no pipefail.
+# Waits for the bootstrap, which exits 2 on errors it recovered from. A service needs
+# its user and folders to exist when it starts. SSM runs the script with sh.
 script="set -eu
 cloud-init status --wait > /dev/null || [ \$? = 2 ]
 for i in \$(seq $runners); do
     user=control-\$i
-    dir=/opt/control-runners/\$user
-    id -u \$user > /dev/null 2>&1 || useradd --create-home --shell /bin/bash \$user
-    if [ ! -e \$dir/.runner ]; then
-        mkdir -p \$dir
-        cp -R /opt/actions-runner/. \$dir
-        cp \$dir/bin/runsvc.sh \$dir/runsvc.sh
-        chown -R \$user:\$user \$dir
-        cd \$dir
-        sudo -u \$user ./config.sh --unattended --replace \\
-            --url https://github.com/$ORG --runnergroup $GROUP \\
-            --token $token --name \$user --labels control
-    fi
-    printf '%s\n' PATH=/usr/local/bin:/usr/bin:/bin \\
-        ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/bin/control-clean > \$dir/.env
-    chown \$user:\$user \$dir/.env
-    chmod 700 \$dir
-    systemctl enable --now control-runner@\$user
+    id -u \$user > /dev/null 2>&1 \\
+        || useradd --no-create-home --home-dir /home/\$user --shell /bin/bash \$user
+    install -d -o \$user -g \$user -m 700 /home/\$user /opt/control-runners/\$user
+    systemctl enable --now control-runner@\$i
 done"
 command_id=$(aws ssm send-command --instance-ids "$id" --output text \
     --document-name AWS-RunShellScript --query Command.CommandId \
     --parameters "$(jq -n --arg c "$script" \
         '{commands: [$c], executionTimeout: ["3600"]}')")
-unset token script
 while :; do
     status=$(aws ssm get-command-invocation --command-id "$command_id" \
         --instance-id "$id" --output text --query Status 2> /dev/null || true)
@@ -108,4 +92,4 @@ if [ "$status" != Success ]; then
         --instance-id "$id" --output text --query StandardErrorContent >&2
     exit 1
 fi
-echo "Registered $runners runners on $id in $GROUP"
+echo "Started $runners runners on $id in $GROUP"

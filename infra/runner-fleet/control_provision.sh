@@ -10,19 +10,22 @@
 # included in the file licenses/APL.txt.
 
 # Bootstraps the control host on Ubuntu 24.04. cloud-init runs it once, as root.
-# `control.sh register` then adds the runners. Each runner runs as its own user with no
-# sudo, so two jobs at once cannot read each other's tokens.
+# `control.sh start` then starts the runners.
+#
+# Each runner is a systemd service that takes one job, then exits. Before each start,
+# root gives it a fresh copy of the runner install, an empty home, and a one-time
+# registration from GitHub. Each runner runs as its own user with no sudo. So nothing a
+# job leaves, a file or a process, reaches another job.
 
 set -euxo pipefail
 
 NODE_MAJOR=26
-RUNNER_VERSION=2.338.2
 UV_VERSION=0.13.0
 PNPM_VERSION=12.21.0
 export DEBIAN_FRONTEND=noninteractive
 
 apt-get update
-apt-get install -y git curl unzip jq python3
+apt-get install -y git curl unzip jq python3 openssl
 curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
     -o /usr/share/keyrings/githubcli-archive-keyring.gpg
 echo "deb [signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg]" \
@@ -32,7 +35,7 @@ apt-get install -y gh nodejs
 npm install -g "pnpm@$PNPM_VERSION"
 curl -LsSf "https://astral.sh/uv/$UV_VERSION/install.sh" \
     | env UV_INSTALL_DIR=/usr/local/bin sh
-# Check - Runners reads the seats and logins with the AWS CLI.
+# Root reads the App secret with the AWS CLI, and Check - Runners reads the seats.
 curl -fsSL -o /tmp/awscli.zip https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
 unzip -q /tmp/awscli.zip -d /tmp
 /tmp/aws/install
@@ -54,75 +57,197 @@ cat > /etc/needrestart/conf.d/runners.conf << 'EOF'
 $nrconf{override_rc}{qr(^control-runner@)} = 0;
 EOF
 
-# Only root, which runs the SSM agent, may reach the metadata service. A job then cannot
-# get the instance role's credentials.
-cat > /usr/local/bin/control-imds << 'EOF'
+# Only root, which runs the SSM agent and reads the App secret, may reach the metadata
+# service. A job then cannot get the instance role's credentials.
+cat > /usr/local/bin/control-imds.sh << 'EOF'
 #!/bin/sh
 set -- OUTPUT -d 169.254.169.254 -m owner ! --uid-owner 0 -j REJECT
 iptables -C "$@" 2> /dev/null || iptables -I "$@"
 EOF
-chmod 755 /usr/local/bin/control-imds
 cat > /etc/systemd/system/control-imds.service << 'EOF'
 [Unit]
 Description=Block the metadata service for all users except root
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/local/bin/control-imds
+ExecStart=/usr/local/bin/control-imds.sh
 [Install]
 WantedBy=multi-user.target
 EOF
 
-# Deletes what a job left in its runner's work folder and its user's home, such as a
-# checkout or a downloaded action, so nothing reaches the next job. The runner runs it
-# after each job, and systemd before each start, which covers a job cut short. The
-# runner empties _temp itself.
-cat > /usr/local/bin/control-clean << 'EOF'
+# Keeps the root-owned runner install at the latest release, so a runner never spends
+# a job updating its own copy. It swaps the install under the lock that
+# control-prepare.sh copies it under.
+cat > /usr/local/bin/control-update.sh << 'EOF'
 #!/bin/bash
 set -euo pipefail
-user=$(id -un)
-case $user in control-[0-9]*) ;; *) echo "not a control runner user" >&2; exit 1 ;; esac
-work=/opt/control-runners/$user/_work
-if [ -d "$work" ]; then
-    find "$work" -mindepth 1 -maxdepth 1 ! -name _temp -exec rm -rf {} +
+install=/opt/actions-runner
+latest=$(curl -fsS https://api.github.com/repos/actions/runner/releases/latest \
+    | jq -r .tag_name)
+latest=${latest#v}
+if [ "$(cat "$install/.control-version" 2> /dev/null)" = "$latest" ]; then
+    exit 0
 fi
-find "/home/$user" -ignore_readdir_race -mindepth 1 -delete
+new=$(mktemp -d /opt/actions-runner.XXXXXX)
+url=https://github.com/actions/runner/releases/download/v$latest
+curl -fsSL "$url/actions-runner-linux-x64-$latest.tar.gz" | tar -C "$new" -xz
+"$new/bin/installdependencies.sh" > /dev/null
+echo "$latest" > "$new/.control-version"
+chmod 755 "$new"
+mkdir -p /var/lib/control-runner
+exec 9> /var/lib/control-runner/install.lock
+flock 9
+rm -rf "$install.old"
+if [ -d "$install" ]; then mv "$install" "$install.old"; fi
+mv "$new" "$install"
+rm -rf "$install.old"
 EOF
-chmod 755 /usr/local/bin/control-clean
+cat > /etc/systemd/system/control-update.service << 'EOF'
+[Unit]
+Description=Update the GitHub runner install
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/control-update.sh
+EOF
+cat > /etc/systemd/system/control-update.timer << 'EOF'
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+[Install]
+WantedBy=timers.target
+EOF
 
-# One service per runner user. The runner's install is its own, so it can update
-# itself, and the rest of the disk is read-only to it.
+# Gives runner slot $1 a fresh install, an empty home, and a one-time registration in
+# the control-runners group. systemd runs it as root before each start. The GitHub App
+# in the synnax-control-runner/github-app secret mints the registration.
+cat > /usr/local/bin/control-prepare.sh << 'EOF'
+#!/bin/bash
+set -euo pipefail
+slot=$1
+case $slot in "" | *[!0-9]*) echo "bad slot $slot" >&2; exit 1 ;; esac
+user=control-$slot
+dir=/opt/control-runners/$user
+state=/var/lib/control-runner
+org=synnaxlabs
+api=https://api.github.com
+mkdir -p "$state"
+chmod 700 "$state"
+
+id -u "$user" > /dev/null 2>&1 \
+    || useradd --no-create-home --home-dir "/home/$user" --shell /bin/bash "$user"
+rm -rf "$dir" "/home/${user:?}"
+install -d -o "$user" -g "$user" -m 700 "/home/$user"
+(
+    flock 9
+    cp -a /opt/actions-runner "$dir"
+) 9> "$state/install.lock"
+echo PATH=/usr/local/bin:/usr/bin:/bin > "$dir/.env"
+chown -R "$user:$user" "$dir"
+chmod 700 "$dir"
+
+b64() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+
+# Prints an installation token, cached until 10 minutes before it expires.
+token() {
+    local cache=$state/token secret app installation key now jwt resp
+    if [ -f "$cache" ] && [ $(($(date +%s) + 600)) -lt "$(sed -n 1p "$cache")" ]; then
+        sed -n 2p "$cache"
+        return
+    fi
+    secret=$(aws secretsmanager get-secret-value --region us-east-1 \
+        --secret-id synnax-control-runner/github-app --query SecretString \
+        --output text)
+    app=$(jq -r .app_id <<< "$secret")
+    installation=$(jq -r .installation_id <<< "$secret")
+    key=$(mktemp)
+    jq -r .private_key <<< "$secret" > "$key"
+    now=$(date +%s)
+    jwt=$(printf '{"alg":"RS256","typ":"JWT"}' | b64).$(printf \
+        '{"iat":%d,"exp":%d,"iss":"%s"}' $((now - 60)) $((now + 540)) "$app" | b64)
+    jwt=$jwt.$(printf '%s' "$jwt" | openssl dgst -sha256 -sign "$key" -binary | b64)
+    rm -f "$key"
+    resp=$(curl -fsS -X POST -H "Authorization: Bearer $jwt" \
+        -H "Accept: application/vnd.github+json" \
+        "$api/app/installations/$installation/access_tokens")
+    printf '%s\n%s\n' "$(date -d "$(jq -r .expires_at <<< "$resp")" +%s)" \
+        "$(jq -r .token <<< "$resp")" > "$cache.new"
+    mv "$cache.new" "$cache"
+    jq -r .token <<< "$resp"
+}
+
+tok=$(
+    exec 9> "$state/token.lock"
+    flock 9
+    token
+)
+github() {
+    curl -fsS -H "Authorization: Bearer $tok" \
+        -H "Accept: application/vnd.github+json" "$@"
+}
+
+if [ ! -s "$state/group" ]; then
+    github "$api/orgs/$org/actions/runner-groups?per_page=100" \
+        | jq -er '.runner_groups[] | select(.name == "control-runners") | .id' \
+        > "$state/group"
+fi
+# GitHub removes a runner after its one job. One that never took a job stays
+# registered, so the slot deletes its last runner first. A 404 means it is gone.
+if [ -s "$state/$slot.id" ]; then
+    code=$(github -o /dev/null -w '%{http_code}' -X DELETE \
+        "$api/orgs/$org/actions/runners/$(cat "$state/$slot.id")" || true)
+    case $code in 204 | 404) ;; *) echo "deleting the last runner: $code" >&2 ;; esac
+fi
+resp=$(jq -n --arg name "$user-$(date +%s)" --argjson group "$(cat "$state/group")" \
+    '{name: $name, runner_group_id: $group, labels: ["self-hosted", "control"],
+      work_folder: "_work"}' \
+    | github -X POST "$api/orgs/$org/actions/runners/generate-jitconfig" --data @-)
+jq -r .runner.id <<< "$resp" > "$state/$slot.id"
+install -o "$user" -g "$user" -m 600 /dev/null "$dir/.jitconfig"
+jq -r .encoded_jit_config <<< "$resp" > "$dir/.jitconfig"
+EOF
+
+# Runs the runner with its one-time registration, which it reads from a file and
+# deletes.
+cat > /usr/local/bin/control-run.sh << 'EOF'
+#!/bin/bash
+set -euo pipefail
+config=$(cat .jitconfig)
+rm -f .jitconfig
+exec ./run.sh --jitconfig "$config"
+EOF
+chmod 755 /usr/local/bin/control-*.sh
+
+# One service per runner slot. A stop kills every process of the job, and each start
+# gets a new /tmp. Other users' processes are hidden, so no job reads another's
+# command line. The rest of the disk is read-only to the runner.
 cat > /etc/systemd/system/control-runner@.service << 'EOF'
 [Unit]
 Description=GitHub runner %i
 After=network-online.target control-imds.service
 Wants=network-online.target
 Requires=control-imds.service
+StartLimitIntervalSec=0
 [Service]
-User=%i
-WorkingDirectory=/opt/control-runners/%i
-ExecStartPre=/usr/local/bin/control-clean
-ExecStart=/opt/control-runners/%i/runsvc.sh
-KillMode=process
-KillSignal=SIGTERM
+User=control-%i
+WorkingDirectory=/opt/control-runners/control-%i
+ExecStartPre=+/usr/local/bin/control-prepare.sh %i
+ExecStart=/usr/local/bin/control-run.sh
+KillMode=control-group
 TimeoutStopSec=5min
 Restart=always
-RestartSec=10
+RestartSec=5
 PrivateTmp=yes
-UMask=0077
+ProtectProc=invisible
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/opt/control-runners/%i /home/%i
+ReadWritePaths=/opt/control-runners/control-%i /home/control-%i
+UMask=0077
 [Install]
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
 systemctl enable --now control-imds.service
-
-# Each runner copies this install. `control.sh register` adds them.
-RUNNER_DIR=/opt/actions-runner
-mkdir -p "$RUNNER_DIR" /opt/control-runners
-RUNNER_URL=https://github.com/actions/runner/releases/download/v$RUNNER_VERSION
-curl -fsSL "$RUNNER_URL/actions-runner-linux-x64-$RUNNER_VERSION.tar.gz" \
-    | tar -C "$RUNNER_DIR" -xz
-"$RUNNER_DIR/bin/installdependencies.sh"
+/usr/local/bin/control-update.sh
+systemctl enable --now control-update.timer
+mkdir -p /opt/control-runners

@@ -10,8 +10,19 @@
 # The control host: one instance that is always on, with many GitHub runners for the
 # short jobs that relay events, gate reviews, and label pull requests. The scaler does
 # not manage it, so these jobs never wait for a GitHub-hosted runner or a boot. Its
-# runners carry only the `control` label, in the control-runners group. Register them
-# with `control.sh register`.
+# runners carry only the `control` label, in the control-runners group. Each runner
+# takes one job, and root registers it again before the next (control_provision.sh).
+#
+# Root registers the runners as a GitHub App made for this host alone. Set it up once:
+# 1. Make an App owned by the organization. Its only permission is the organization
+#    permission "Self-hosted runners": read and write. It needs no webhook.
+# 2. Install it on the organization, and make a private key.
+# 3. Put the secret's value, after `terraform apply`:
+#      {"app_id": "<App ID>", "installation_id": "<installation ID>",
+#       "private_key": "<the .pem file's text>"}
+#    with `aws secretsmanager put-secret-value --secret-id
+#    synnax-control-runner/github-app --secret-string file://app.json`.
+# 4. Run `control.sh start`.
 
 variable "control_instance_type" {
   type    = string
@@ -100,9 +111,48 @@ resource "aws_iam_role_policy" "control_deny_secrets" {
   })
 }
 
+resource "aws_secretsmanager_secret" "control_app" {
+  name        = "synnax-control-runner/github-app"
+  description = "GitHub App that registers the control host's runners"
+}
+
+# No principal but the control role may read the value, whatever its own policies say.
+resource "aws_secretsmanager_secret_policy" "control_app" {
+  secret_arn = aws_secretsmanager_secret.control_app.arn
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "OnlyTheControlHostReads"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = "secretsmanager:GetSecretValue"
+      Resource  = "*"
+      Condition = {
+        ArnNotEquals = { "aws:PrincipalArn" = aws_iam_role.control.arn }
+      }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "control_app" {
+  name = "ReadControlApp"
+  role = aws_iam_role.control.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = "secretsmanager:GetSecretValue"
+      Resource = aws_secretsmanager_secret.control_app.arn
+    }]
+  })
+}
+
 resource "aws_iam_role_policies_exclusive" "control" {
-  role_name    = aws_iam_role.control.name
-  policy_names = [aws_iam_role_policy.control_deny_secrets.name]
+  role_name = aws_iam_role.control.name
+  policy_names = [
+    aws_iam_role_policy.control_deny_secrets.name,
+    aws_iam_role_policy.control_app.name,
+  ]
 }
 
 resource "aws_iam_role_policy_attachments_exclusive" "control" {
