@@ -620,8 +620,9 @@ describe("LinePlot", () => {
     });
 
     it("should send the pointer over the strip to its provider", async () => {
-      // A relative x axis shows no strip.
-      await renderTraces({}, { relative: false });
+      // A relative x axis shows no strip. The strip sends its pointer with no tool on
+      // the viewport.
+      await renderTraces({ enableTooltip: false }, { relative: false });
       // Each render with the wrapper mounts a root of its own.
       const plotRoot = roots.find((r) =>
         all(r).some((c) => c instanceof range.Provider),

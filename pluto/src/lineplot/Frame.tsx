@@ -212,9 +212,10 @@ export interface FrameProps
   /** Called after each change of the open breaks. */
   onOpenBreaksChange?: (change: OpenBreaksChange) => void;
   /**
-   * Whether the plot sends the pointer to the tools that read it, such as the tooltip
-   * and Measure. Set it to false when no such tool is mounted, so a pointer move posts
-   * nothing to the worker and draws nothing. Defaults to true.
+   * Whether the plot sends the pointer over its viewport to the tools that read it,
+   * such as the tooltip and Measure. Set it to false when no such tool is mounted, so a
+   * move over the viewport posts nothing to the worker and draws nothing. The range
+   * strip sends its own pointer either way. Defaults to true.
    */
   tracksPointer?: boolean;
 }

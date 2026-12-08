@@ -9,7 +9,7 @@
 
 import { useSyncedRef, useUniqueKey } from "@synnaxlabs/lyra/hooks";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { type ReactElement, useEffect, useRef } from "react";
+import { type ReactElement, useEffect } from "react";
 
 import { Aether } from "@/aether";
 import { useViewport } from "@/lineplot/Frame";
@@ -38,7 +38,7 @@ export const Measure = ({
   const cKey = useUniqueKey(aetherKey);
   // A lifecycle with no React state: main writes every field, and the pointer reaches
   // the worker on its own.
-  const { setState } = Aether.useLifecycle({
+  const { setState, getSnapshot } = Aether.useLifecycle({
     aetherKey: cKey,
     type: measure.Measure.TYPE,
     schema: measure.measureStateZ,
@@ -49,16 +49,15 @@ export const Measure = ({
 
   const toCanvas = Canvas.useToCanvas();
   const measureModeRef = useSyncedRef(mode);
-  const placed = useRef<Record<measure.Mode, boolean>>({ one: false, two: false });
 
   const handleClick: Viewport.UseHandler = ({ mode, cursor }): void => {
     const measureMode = measureModeRef.current;
     if (mode === "click") {
+      const { one, two } = getSnapshot();
+      const moveToTwo = measureMode === "one" && two == null;
+      const moveToOne = measureMode === "two" && one == null;
       const point = toCanvas(cursor);
       setState((p) => ({ ...p, [measureMode]: point }));
-      const moveToTwo = measureMode === "one" && !placed.current.two;
-      const moveToOne = measureMode === "two" && !placed.current.one;
-      placed.current[measureMode] = true;
       if (moveToTwo || moveToOne) onModeChange?.(moveToTwo ? "two" : "one");
     }
   };
