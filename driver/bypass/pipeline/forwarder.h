@@ -110,10 +110,14 @@ struct Drops {
     /// @brief frames that the spool did not take while the Core was unreachable or the
     /// queue was full.
     size_t unspooled = 0;
+    /// @brief replayed frames in a commit that the Core took without control of all
+    /// of their channels, so it may have dropped them.
+    size_t uncontrolled = 0;
 
     /// @returns the frames dropped for any cause.
     [[nodiscard]] size_t total() const {
-        return this->full + this->stopped + this->failed + this->unspooled;
+        return this->full + this->stopped + this->failed + this->unspooled +
+               this->uncontrolled;
     }
 };
 
@@ -394,6 +398,7 @@ class Forwarder {
         add(dropped.stopped, "the task stopped before delivery to the Core");
         add(dropped.failed, "a Core error stopped delivery");
         add(dropped.unspooled, "the Driver could not keep them for the Core");
+        add(dropped.uncontrolled, "the task lacked control when it sent them again");
         this->show("Dropped frames", description);
     }
 
@@ -838,7 +843,9 @@ class Forwarder {
     /// commit_interval pass, and at the end of each segment, it commits on the Core,
     /// then stores the read offset, so a reader of the segment starts after the frames
     /// that the Core confirmed. It removes each segment once the Core confirms all of
-    /// it, and gives what is left to the drainer once the drain timeout passes.
+    /// it, and gives what is left to the drainer once the drain timeout passes. When a
+    /// commit lacks control, it counts the frames of the commit as Drops::uncontrolled
+    /// and goes on.
     /// @returns the Core error or SPILL_UNREAD that stopped it. run keeps the unsent
     /// segments then, and the spool marks the unconfirmed frames as sent.
     x::errors::Error replay(::driver::pipeline::Writer &writer, Spill &run) {
@@ -856,6 +863,7 @@ class Forwarder {
                 continue;
             }
             size_t unconfirmed = 0;
+            size_t frames = 0;
             auto committed_at = std::chrono::steady_clock::now();
             while (true) {
                 auto [fr, read_err] = reader->read();
@@ -871,16 +879,22 @@ class Forwarder {
                         return w_err;
                     }
                     unconfirmed += frame_bytes(*fr);
+                    frames++;
                     if (unconfirmed < this->forward_size ||
                         std::chrono::steady_clock::now() - committed_at <
                             this->commit_interval)
                         continue;
                 }
                 if (const auto c_err = writer.commit()) {
-                    reader->mark_sent();
-                    return c_err;
+                    if (!c_err.matches(x::errors::UNAUTHORIZED)) {
+                        reader->mark_sent();
+                        return c_err;
+                    }
+                    std::lock_guard lock(this->mu);
+                    this->drops.uncontrolled += frames;
                 }
                 unconfirmed = 0;
+                frames = 0;
                 committed_at = std::chrono::steady_clock::now();
                 if (fr) {
                     if (const auto o_err = reader->commit()) {

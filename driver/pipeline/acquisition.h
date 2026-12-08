@@ -122,6 +122,8 @@ public:
 
     /// @brief returns once the Core confirms that it stored every frame written so far.
     /// A writer that does not write to the Core has nothing to confirm.
+    /// @returns x::errors::UNAUTHORIZED when the writer lacked control of a channel, so
+    /// the Core may have dropped frames. The writer stays open.
     [[nodiscard]] virtual x::errors::Error commit() { return x::errors::NIL; }
 
     /// @brief closes the writer, returning any error that occurred during normal
