@@ -264,9 +264,9 @@ var _ = Describe("Service", func() {
 			keys := make([]certificate.Key, 2)
 			for i := range keys {
 				c := certificate.Certificate{Variant: certificate.FileCertificate{
-					Name:            "Server certificate",
-					CertificatePath: "/certs/server.pem",
-					Rack:            rackSvc.EmbeddedKey,
+					Name: "Server certificate",
+					Path: "/certs/server.pem",
+					Rack: rackSvc.EmbeddedKey,
 				}}
 				Expect(certs.NewWriter(tx).Create(ctx, &c, nil)).To(Succeed())
 				keys[i] = c.Base().Key
@@ -666,9 +666,9 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			c := certificate.Certificate{Variant: certificate.FileCertificate{
-				Name:            "Server CA",
-				CertificatePath: "/certs/ca.pem",
-				Rack:            rackSvc.EmbeddedKey,
+				Name: "Server CA",
+				Path: "/certs/ca.pem",
+				Rack: rackSvc.EmbeddedKey,
 			}}
 			Expect(certs.NewWriter(tx).Create(ctx, &c, nil)).To(Succeed())
 			s := withCA(c.Base().Key)
