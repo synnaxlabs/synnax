@@ -182,9 +182,10 @@ struct ForwarderConfig {
     /// it, the refusal stops the forwarder.
     x::telem::TimeSpan subject_wait = ::driver::pipeline::SUBJECT_WAIT;
     /// @brief stores the frames that the Core cannot take yet. While it backs off from
-    /// the Core, and when it stops, the forwarder stores its queued frames there for a
-    /// drainer. While the queue is full, writes go there, and the forwarder sends them
-    /// to the Core itself, in order. Null drops and counts them.
+    /// the Core, the forwarder stores its queued frames there, and the next Core writer
+    /// sends them first. While the queue is full, writes go there, and the forwarder
+    /// sends them in their place in the queue. When it stops, a drainer gets what is
+    /// left. Null drops and counts them.
     std::shared_ptr<spool::Spool> spool;
     /// @brief the header of each segment. Required with a spool.
     SegmentHeader segment_header;
@@ -199,9 +200,9 @@ struct ForwarderConfig {
 /// @brief delivers a task's frames and authority changes to the Core in order, on its
 /// own thread. It opens and reopens the Core writer after a transient Core error, also
 /// when the stream of an idle writer fails, and for up to ForwarderConfig::subject_wait
-/// while the Core refuses it for its control subject. While it backs off, and when it
-/// stops, it stores what the Core did not take in a spool segment, and closes the
-/// segment before the next live writer opens, so the spooled frames come first. While
+/// while the Core refuses it for its control subject. While it backs off, it stores
+/// what the Core did not take in held spool segments, and the next Core writer sends
+/// them before newer frames. When it stops, the drainer gets those segments. While
 /// the queue is full, writes go to the spool, and the forwarder sends them to the Core
 /// in their place in the queue. Without a spool, a task waits on the Core only while
 /// the queue is full and the Core writer is open, as it would on a direct Core writer.
@@ -251,8 +252,11 @@ class Forwarder {
     /// @brief the time until which the forwarder waits for more ops after it takes a
     /// batch, so a steady stream of writes need not wake it.
     std::chrono::steady_clock::time_point linger_until;
-    /// @brief the spool segment of the current outage.
+    /// @brief the held spool segment of the current outage.
     std::unique_ptr<spool::Writer> segment;
+    /// @brief the held segments of past outages and spills that the Core has not
+    /// taken, oldest first. The next Core writer sends them before the queue.
+    std::deque<std::uint64_t> outage;
     /// @brief the error that kept the last frame out of the spool.
     x::errors::Error spool_err;
     /// @brief the first failed sync or close of a spool segment, after which spooled
@@ -538,7 +542,7 @@ class Forwarder {
     /// none. Ends the segment when it refuses fr, so the next frame starts a new one.
     x::errors::Error store(const x::telem::Frame &fr) {
         if (this->segment == nullptr) {
-            auto [seg, err] = this->open_segment(false);
+            auto [seg, err] = this->open_segment(true);
             if (err) return err;
             this->segment = std::move(seg);
         }
@@ -604,10 +608,14 @@ class Forwarder {
             } else if (
                 const auto *run = std::get_if<std::shared_ptr<Spill>>(&entry.op)
             ) {
-                // Each segment holds one stretch of time, so a drainer never writes
-                // over the frames of another.
                 this->close_segment();
-                this->share(**run);
+                this->end_spill(**run);
+                this->outage.insert(
+                    this->outage.end(),
+                    (*run)->keys.begin(),
+                    (*run)->keys.end()
+                );
+                (*run)->keys.clear();
             } else
                 std::get<::driver::pipeline::Authorities>(entry.op).apply(this->config);
             this->queue_bytes.fetch_sub(entry.bytes, std::memory_order_relaxed);
@@ -621,10 +629,15 @@ class Forwarder {
         this->dropped_total = this->drops.total();
     }
 
-    /// @brief closes the segment of the outage, so the spool can send it to the Core.
+    /// @brief closes the segment of the outage, and keeps its keys in outage.
     void close_segment() {
         if (this->segment == nullptr) return;
         if (const auto err = this->segment->close()) this->failed_sync(err);
+        this->outage.insert(
+            this->outage.end(),
+            this->segment->segments().begin(),
+            this->segment->segments().end()
+        );
         this->segment = nullptr;
     }
 
@@ -635,6 +648,27 @@ class Forwarder {
         LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                      << " failed to sync its spool segment: " << err;
         this->sync_err = err;
+    }
+
+    /// @brief queues the segments of outage before every other op, so the open Core
+    /// writer sends them first.
+    void replay_outage() {
+        if (this->outage.empty()) return;
+        auto run = std::make_shared<Spill>();
+        run->keys = std::exchange(this->outage, {});
+        {
+            std::lock_guard lock(this->mu);
+            this->queue.push_front({.op = std::move(run), .bytes = 0});
+            this->urgent = true;
+        }
+        this->cv.notify_all();
+    }
+
+    /// @brief gives the segments of outage to the drainer of the spool.
+    void share_outage() {
+        for (const auto key: this->outage)
+            this->spool->share(key);
+        this->outage.clear();
     }
 
     /// @brief closes the segment of the outage, and logs the next spool error again.
@@ -1089,6 +1123,7 @@ class Forwarder {
         x::thread::set_name("fwd:" + this->config.subject.name);
         x::defer::defer settle([this] {
             this->end_segment();
+            if (this->spool != nullptr) this->share_outage();
             this->settle();
             this->report_closed();
             {
@@ -1123,6 +1158,7 @@ class Forwarder {
                 this->set_reachable(true);
             }
             this->end_segment();
+            this->replay_outage();
             // The writer opens with the authorities sent so far, so it is current only
             // once it sends the changes queued before the open.
             size_t stale = this->queued_authorities();
