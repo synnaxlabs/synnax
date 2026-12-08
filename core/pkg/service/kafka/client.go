@@ -99,6 +99,11 @@ type connection struct {
 	// sasl authenticates the client, or is nil when the cluster needs no
 	// authentication.
 	sasl sasl.Mechanism
+}
+
+// probeConnection is a connection that a connection test, a browse, or a sample uses.
+type probeConnection struct {
+	connection
 	// stageTimeout bounds one stage of a connection test, and the reach and metadata
 	// read of a browse or a sample.
 	stageTimeout time.Duration

@@ -419,6 +419,17 @@ var _ = Describe("Factory", func() {
 			StartRun(dt.Run)
 		})
 
+		// useShortStages runs the scan task again on a factory from
+		// newShortStageFactory.
+		useShortStages := func(ctx SpecContext) {
+			GinkgoHelper()
+			Expect(dt.Stop()).To(Succeed())
+			dt = MustSucceed(
+				newShortStageFactory().ConfigureTask(ctx, t, driver.NoCommand),
+			)
+			StartRun(dt.Run)
+		}
+
 		// testConnection runs test_connection against props and returns the status
 		// that answers it.
 		testConnection := func(ctx SpecContext, props kafka.Properties) task.Status {
@@ -574,6 +585,7 @@ var _ = Describe("Factory", func() {
 			It(
 				"Should fail the TLS stage of a broker without TLS",
 				func(ctx SpecContext) {
+					useShortStages(ctx)
 					props := clusterProperties()
 					props.Secure = true
 					expectFailure(

@@ -108,7 +108,7 @@ func (s scanner) Exec(
 }
 
 // browse answers a browse command for the cluster of conn.
-func browse(ctx context.Context, conn connection) (msgpack.EncodedJSON, error) {
+func browse(ctx context.Context, conn probeConnection) (msgpack.EncodedJSON, error) {
 	topics, err := browseTopics(ctx, conn)
 	if err != nil {
 		return nil, err
@@ -123,7 +123,7 @@ func browse(ctx context.Context, conn connection) (msgpack.EncodedJSON, error) {
 // sample answers a sample command for the cluster of conn.
 func sample(
 	ctx context.Context,
-	conn connection,
+	conn probeConnection,
 	opts sampleOptions,
 ) (msgpack.EncodedJSON, error) {
 	res, err := sampleTopics(ctx, conn, opts)
@@ -143,13 +143,16 @@ func unmarshalArgs(cmd task.Command, args any) error {
 
 // connection returns the connection of the cluster device with key. It returns a
 // driver.Failure when the device holds settings that cannot open a client.
-func (s scanner) connection(ctx context.Context, key device.Key) (connection, error) {
+func (s scanner) connection(
+	ctx context.Context,
+	key device.Key,
+) (probeConnection, error) {
 	conn, err := resolveConnection(ctx, s.cfg.DB, s.cfg.Device, key)
 	if errors.Is(err, validate.ErrValidation) {
-		return connection{}, settingsFailure(err)
+		return probeConnection{}, settingsFailure(err)
 	}
 	if err != nil {
-		return connection{}, err
+		return probeConnection{}, err
 	}
 	return s.cfg.probing(conn), nil
 }

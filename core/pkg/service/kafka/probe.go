@@ -34,7 +34,7 @@ const defaultPort = "9092"
 // testConnection tests a connection to the cluster of conn one stage at a time: dial,
 // TLS, SASL, metadata, and each broker that the cluster advertises. It returns a
 // driver.Failure for the first stage that fails.
-func testConnection(ctx context.Context, conn connection) error {
+func testConnection(ctx context.Context, conn probeConnection) error {
 	tcp, addr, err := dialSeed(ctx, conn)
 	if err != nil {
 		return err
@@ -53,7 +53,7 @@ func testConnection(ctx context.Context, conn connection) error {
 
 // dialSeed opens a TCP connection to the first seed broker of conn that answers, and
 // returns its address.
-func dialSeed(ctx context.Context, conn connection) (net.Conn, string, error) {
+func dialSeed(ctx context.Context, conn probeConnection) (net.Conn, string, error) {
 	var dialer net.Dialer
 	brokers := conn.brokers
 	errs := make([]error, len(brokers))
@@ -73,7 +73,7 @@ func dialSeed(ctx context.Context, conn connection) (net.Conn, string, error) {
 // reachCluster dials every seed broker of conn at once and returns conn with only the
 // first that takes a TCP connection, so that each client of the result starts from a
 // broker that answers. It fails as dialSeed does when no seed broker answers.
-func reachCluster(ctx context.Context, conn connection) (connection, error) {
+func reachCluster(ctx context.Context, conn probeConnection) (probeConnection, error) {
 	brokers := conn.brokers
 	ctx, cancel := context.WithTimeout(ctx, conn.stageTimeout)
 	defer cancel()
@@ -96,7 +96,7 @@ func reachCluster(ctx context.Context, conn connection) (connection, error) {
 			return conn, nil
 		}
 	}
-	return connection{}, unreachable(brokers, errs)
+	return probeConnection{}, unreachable(brokers, errs)
 }
 
 // unreachable returns the failure for seed brokers that each failed to connect with the
@@ -127,7 +127,7 @@ func handshake(
 	ctx context.Context,
 	tcp net.Conn,
 	addr string,
-	conn connection,
+	conn probeConnection,
 ) error {
 	ctx, cancel := context.WithTimeout(ctx, conn.stageTimeout)
 	defer cancel()
@@ -136,7 +136,7 @@ func handshake(
 
 // testCluster authenticates, reads the cluster metadata, and reaches each broker that
 // the metadata advertises.
-func testCluster(ctx context.Context, conn connection) error {
+func testCluster(ctx context.Context, conn probeConnection) error {
 	var auth authHook
 	cl, err := conn.open(
 		kgo.DialTimeout(conn.stageTimeout),
@@ -167,7 +167,7 @@ func settingsFailure(err error) error {
 
 // clusterFailure returns the failure for err, the error of a metadata request that a
 // client with the hook auth sent to the cluster of conn.
-func clusterFailure(conn connection, auth *authHook, err error) error {
+func clusterFailure(conn probeConnection, auth *authHook, err error) error {
 	if conn.sasl != nil &&
 		(saslFailure(err) || auth.dropped.Load()) {
 		return driver.Failure{

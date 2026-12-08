@@ -154,9 +154,8 @@ func (c FactoryConfig) Validate() error {
 
 // probing returns conn with the stage timeout of c, for a connection test, a browse, or
 // a sample.
-func (c FactoryConfig) probing(conn connection) connection {
-	conn.stageTimeout = c.StageTimeout.Duration()
-	return conn
+func (c FactoryConfig) probing(conn connection) probeConnection {
+	return probeConnection{connection: conn, stageTimeout: c.StageTimeout.Duration()}
 }
 
 type factory struct {
