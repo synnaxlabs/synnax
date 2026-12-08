@@ -632,6 +632,14 @@ var _ = Describe("Layer", func() {
 		)))
 	})
 
+	It("Should check the health of racks every 5 seconds by default",
+		func(ctx SpecContext) {
+			node := testutil.NewNode(ctx)
+			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+			Expect(layer.Rack.HealthCheckInterval).To(Equal(5 * telem.Second))
+		},
+	)
+
 	It("Should refuse a negative rack health check interval", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
 		Expect(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
