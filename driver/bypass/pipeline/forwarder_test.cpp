@@ -1756,6 +1756,41 @@ TEST_F(ForwarderSpoolTest, GivesAnOutageToTheDrainerInOrderOnAStop) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
+/// @brief it should send each authority change of an outage between the frames that
+/// came before and after it.
+TEST_F(ForwarderSpoolTest, ReplaysTheAuthorityChangesOfAnOutageInOrder) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->lose();
+    auto closes = std::make_shared<std::atomic<int>>(0);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.forward_interval = x::telem::TimeSpan(0),
+         .on_close = [closes] { ++*closes; },
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_NIL(forwarder.set_authority({.keys = {1}, .authorities = {100}}));
+    ASSERT_NIL(forwarder.write(frame(1)));
+    ASSERT_NIL(forwarder.set_authority({.keys = {1}, .authorities = {200}}));
+    ASSERT_NIL(forwarder.write(frame(2)));
+    ASSERT_EVENTUALLY_GE(closes->load(), 1);
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_GE(closes->load(), 2);
+    server->restore();
+    server->allow(1000);
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(server->written.load(), 3);
+    ASSERT_NIL(forwarder.close());
+    constexpr auto mark = GatedFactory::AUTHORITY_MARK;
+    ASSERT_EQ(server->written_values(), (std::vector<float>{0, mark, 1, mark, 2}));
+    ASSERT_EQ(this->spooled(), std::vector<float>{});
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
 /// @brief it should drop and count the frames that it cannot spool.
 TEST_F(ForwarderSpoolTest, CountsFramesItCannotSpool) {
     const auto server = factory({freighter::UNREACHABLE});
@@ -1917,9 +1952,9 @@ TEST_F(ForwarderSpoolTest, KeepsItsQueueWhileTheSubjectIsTaken) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
-/// @brief it should open the next writer with an authority change that it took from
-/// the queue during a spooled backoff, and report that open.
-TEST_F(ForwarderSpoolTest, OpensWithTheAuthoritiesOfASpooledBackoff) {
+/// @brief it should send an authority change that it took from the queue during a
+/// spooled backoff after the frames before it, and report the open once it sends it.
+TEST_F(ForwarderSpoolTest, SendsTheAuthoritiesOfASpooledBackoffAfterItsFrames) {
     const auto server = factory({freighter::UNREACHABLE});
     std::promise<void> gate;
     server->open_gate = gate.get_future().share();
@@ -1937,8 +1972,8 @@ TEST_F(ForwarderSpoolTest, OpensWithTheAuthoritiesOfASpooledBackoff) {
     gate.set_value();
     ASSERT_EVENTUALLY_EQ(opens.load(), 1);
     ASSERT_EQ(server->writer_opens.load(), 2);
-    ASSERT_EQ(server->config.authorities, (std::vector<x::control::Authority>{100}));
-    ASSERT_TRUE(server->authority_changes->empty());
+    ASSERT_TRUE(server->config.authorities.empty());
+    ASSERT_EQ(server->authority_changes->size(), 1);
     ASSERT_EVENTUALLY_EQ(server->writes->size(), 1);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->writes->at(0).at<float>(1, 0), 0);
