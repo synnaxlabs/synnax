@@ -80,6 +80,30 @@ configure task", with this text in the description.
 
 </Edition.Enterprise>
 
+### `Driver needs an update`
+
+<Edition.Enterprise>
+
+<Problem.Body>
+<Problem.Cause>
+
+The Core moved to another minor version while the Driver ran, such as after a Core
+upgrade. The Driver keeps the tasks that run, starts no new ones, and sends their data
+to the Core only after it restarts. Until then, the Console cannot start or stop its
+tasks.
+
+</Problem.Cause>
+<Problem.Fix>
+
+1. Install the Driver release that matches the version of the Core. See
+   [install the Driver](/reference/enterprise/driver/install).
+2. When the tasks can stop, [restart the Driver](#restart-the-driver).
+
+</Problem.Fix>
+</Problem.Body>
+
+</Edition.Enterprise>
+
 ### `No response to the start command`
 
 <Problem.Body>
