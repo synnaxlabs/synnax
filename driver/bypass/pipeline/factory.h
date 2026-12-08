@@ -59,6 +59,7 @@ inline std::shared_ptr<::driver::pipeline::WriterFactory> create_writer_factory(
                     .scale = 1.1f,
                     .max_interval = outage.max_reopen_interval,
                 },
+            .spill_size = outage.spill_size,
         },
         SpoolConfig{.spool = ctx->spool(), .header = std::move(header)}
     );

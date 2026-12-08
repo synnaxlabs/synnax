@@ -46,6 +46,9 @@ struct OutageConfig {
     /// @brief the bytes of waiting frames that go to the Core before forward_interval
     /// passes.
     size_t forward_size = size_t{256} * 1024;
+    /// @brief the bytes of frames that each task holds in memory on their way to the
+    /// spool while the queue is full. Past it, the task waits for the disk.
+    size_t spill_size = size_t{64} * 1024 * 1024;
 
     /// @brief reads the fields that p sets. An interval is a number of seconds or text
     /// such as "500ms". Binds a field error to a size or interval of 0 or less, to a
@@ -63,6 +66,7 @@ struct OutageConfig {
         };
         bytes("queue_size", this->queue_size);
         bytes("forward_size", this->forward_size);
+        bytes("spill_size", this->spill_size);
         const auto span = [&p](
                               const std::string &name,
                               x::telem::TimeSpan &value,
@@ -95,7 +99,8 @@ struct OutageConfig {
         field("reopen interval") << cfg.reopen_interval.seconds() << "s\n";
         field("max reopen interval") << cfg.max_reopen_interval.seconds() << "s\n";
         field("forward interval") << cfg.forward_interval.milliseconds() << "ms\n";
-        field("forward size") << cfg.forward_size / 1024 << " KB";
+        field("forward size") << cfg.forward_size / 1024 << " KB\n";
+        field("spill size") << cfg.spill_size / (size_t{1024} * 1024) << " MB";
         return os;
     }
 };

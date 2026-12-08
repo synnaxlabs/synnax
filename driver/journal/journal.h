@@ -115,6 +115,10 @@ struct WriterConfig {
     /// as it keeps sync_bytes. A crash can damage only the last sync_bytes plus one
     /// record of a file, so a lower value lets a reader find more damage.
     std::uint32_t max_payload = DEFAULT_MAX_PAYLOAD;
+    /// @brief the bytes of records that the writer keeps in memory before it writes
+    /// them to the file in one call. A sync and a close write them first. 0 writes each
+    /// record at once.
+    std::size_t buffer_bytes = 0;
     /// @brief the monotonic clock that times syncs.
     x::telem::NowFunc now = [] {
         return x::telem::TimeStamp(
@@ -147,11 +151,16 @@ class Writer {
     std::uint64_t unsynced = 0;
     std::uint64_t synced = 0;
     std::uint32_t salt = 0;
+    /// @brief the records not yet written to the file, up to cfg.buffer_bytes.
+    std::string pending;
     x::telem::TimeStamp last_sync;
     /// @brief stops writes after a write, sync, or close.
     x::errors::Error failed;
     /// @brief stops syncs, because the OS can drop the pages of a failed sync.
     x::errors::Error sync_failed;
+
+    /// @brief writes pending to the file. Requires mu.
+    x::errors::Error flush_locked();
 
     Writer(
         WriterConfig cfg,

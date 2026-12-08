@@ -187,12 +187,13 @@ using RetrieveChannels = std::function<
 
 /// @brief retrieves the channels of a writer and registers their clocks with the bus
 /// before it opens the writer on the Core, so a transient Core error fails the open and
-/// the forwarder backs off. Once the clocks are registered, it only opens. Called from
-/// one forwarder thread.
+/// the forwarder backs off. Once the clocks are registered, it only opens. open_writer
+/// is called from one forwarder thread, and channels from any thread.
 class ClockFactory final : public ::driver::pipeline::WriterFactory {
     std::shared_ptr<::driver::pipeline::WriterFactory> server;
     std::shared_ptr<Bus> bus;
     RetrieveChannels retrieve_channels;
+    mutable std::mutex mu;
     std::vector<synnax::channel::Channel> retrieved;
 
 public:
@@ -210,10 +211,11 @@ public:
         const synnax::framer::WriterConfig &config,
         const std::shared_ptr<freighter::Canceler> &canceler
     ) override {
-        if (this->retrieved.empty()) {
+        if (this->channels().empty()) {
             auto [channels, err] = this->retrieve_channels(config.channels, canceler);
             if (err) return {nullptr, err};
             this->bus->register_channels(channels);
+            std::lock_guard lock(this->mu);
             this->retrieved = std::move(channels);
         }
         return this->server->open_writer(config, canceler);
@@ -221,7 +223,8 @@ public:
 
     /// @returns the channels of the writer, or none before the first retrieve
     /// succeeds.
-    [[nodiscard]] const std::vector<synnax::channel::Channel> &channels() const {
+    [[nodiscard]] std::vector<synnax::channel::Channel> channels() const {
+        std::lock_guard lock(this->mu);
         return this->retrieved;
     }
 };
@@ -315,21 +318,21 @@ public:
             forwarder_cfg.filter = [filter](const x::telem::Frame &fr) {
                 return (*filter)(fr);
             };
-            forwarder_cfg.open_segment =
-                [clock, spool = this->spool, subject = cfg.subject]()
-                -> std::pair<std::unique_ptr<spool::Writer>, x::errors::Error> {
-                if (clock->channels().empty())
+            forwarder_cfg.spool = this->spool.spool;
+            forwarder_cfg.segment_header =
+                [clock, base = this->spool.header, subject = cfg.subject]()
+                -> std::pair<spool::Header, x::errors::Error> {
+                const auto channels = clock->channels();
+                if (channels.empty())
                     return {
-                        nullptr,
+                        {},
                         x::errors::Error(
                             spool::BASE_ERROR,
                             "the Driver has not reached the Core to get the channels "
                             "of the task"
                         )
                     };
-                return spool.spool->open_writer(
-                    segment_header(spool.header, clock->channels(), subject)
-                );
+                return {segment_header(base, channels, subject), x::errors::NIL};
             };
         }
         auto forwarder = std::make_unique<Forwarder>(
