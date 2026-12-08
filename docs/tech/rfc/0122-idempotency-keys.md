@@ -25,10 +25,10 @@ The key is the `Idempotency-Key` header of
 UUIDv4 advised. Freighter params carry it on every transport: an HTTP header, and gRPC
 metadata as `idempotency-key`, since gRPC allows only lowercase keys
 (`client/cpp/auth/auth.h:35`). The Core reads both, as it does for `Authorization`
-(`core/pkg/api/auth/middleware.go:113`). Every `/api/v1` route is a `POST` to its own
-path, so the method does not tell a create from a read. This RFC defines replay only for
-creates. Every other route, streams included, rejects the header (§1.2) until a later
-RFC defines its replay.
+(`core/pkg/api/auth/middleware.go:113`). On `/api/v1`, every unary route is a `POST` to
+its own path and every stream is a WebSocket upgrade on `GET`, so the method does not
+tell a create from a read. This RFC defines replay only for creates. Every other route,
+streams included, rejects the header (§1.2) until a later RFC defines its replay.
 
 The draft defines the value as an RFC 9651 Structured Field String, so it is quoted:
 `Idempotency-Key: "8e03978e-..."`. Every client sends the quoted form. The Core parses
