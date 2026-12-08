@@ -46,6 +46,8 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
 
     class Writer final : public ::driver::pipeline::Writer {
         GatedFactory &factory;
+        /// @brief a write of a value the factory holds, which the next commit refuses.
+        bool overlap = false;
 
     public:
         explicit Writer(GatedFactory &factory): factory(factory) {}
@@ -58,7 +60,13 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
             });
             if (this->factory.unreachable) return freighter::UNREACHABLE;
             this->factory.credits--;
-            this->factory.values.push_back(fr.at<float>(1, 0));
+            const auto value = fr.at<float>(1, 0);
+            if (std::ranges::find(this->factory.values, value) !=
+                this->factory.values.end()) {
+                this->overlap = true;
+                return x::errors::NIL;
+            }
+            this->factory.values.push_back(value);
             this->factory.written++;
             return x::errors::NIL;
         }
@@ -78,6 +86,7 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
         [[nodiscard]] x::errors::Error commit() override {
             std::lock_guard lock(this->factory.mu);
             if (this->factory.unreachable) return freighter::UNREACHABLE;
+            if (this->overlap) return x::errors::Error(x::errors::OVERLAP, "");
             this->factory.committed = this->factory.values.size();
             if (this->factory.uncontrolled)
                 return x::errors::Error(x::errors::UNAUTHORIZED, "");
@@ -130,6 +139,12 @@ public:
             this->unreachable = true;
         }
         this->cv.notify_all();
+    }
+
+    /// @brief lets later opens reach the Core again after lose().
+    void restore() {
+        std::lock_guard lock(this->mu);
+        this->unreachable = false;
     }
 
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
@@ -2328,6 +2343,43 @@ TEST_F(ForwarderSpoolTest, ReplaysTheRestOfASpillThroughTheNextWriter) {
         expected[i] = static_cast<float>(i);
     ASSERT_EQ(server->written_values(), expected);
     ASSERT_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should count a replayed frame that the Core refuses as an overlap of a
+/// frame that an earlier writer sent as delivered, and go on after it.
+TEST_F(ForwarderSpoolTest, GoesOnAfterAnOverlapOfSentFrames) {
+    const auto server = std::make_shared<GatedFactory>();
+    auto closes = std::make_shared<std::atomic<int>>(0);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .forward_interval = x::telem::TimeSpan(0),
+         .commit_interval = x::telem::HOUR,
+         .on_close = [closes] { ++*closes; },
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    constexpr int frames = 20;
+    for (int i = 1; i < frames; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    server->allow(8);
+    ASSERT_EVENTUALLY_EQ(server->written.load(), 8);
+    server->lose();
+    ASSERT_EVENTUALLY_EQ(closes->load(), 1);
+    server->restore();
+    server->allow(1000);
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(server->written_values().size(), frames);
+    ASSERT_NIL(forwarder.close());
+    std::vector<float> expected(frames);
+    for (int i = 0; i < frames; i++)
+        expected[i] = static_cast<float>(i);
+    ASSERT_EQ(server->written_values(), expected);
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
