@@ -375,9 +375,8 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		expectWritten(ctx, 0)
 	})
 
-	It("Should take over an open segment only after the orphan pass cuts it", func(
-		ctx SpecContext,
-	) {
+	It("Should open a writer at once during the orphan pass, and hold its first write "+
+		"to a taken-over segment until the pass cuts the file", func(ctx SpecContext) {
 		session(ctx, 10*telem.SecondTS, 32)
 		gate := rootListGateFS{
 			FS:      fs,
@@ -394,11 +393,17 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		gate.armed.Store(true)
 		stop = StartRun(db.Run)
 		Eventually(gate.held).WithTimeout(10 * time.Second).Should(BeClosed())
+		start := 20 * telem.SecondTS
+		opened := make(chan *cesium.Writer, 1)
+		go func() {
+			defer GinkgoRecover()
+			opened <- openWriter(ctx, start)
+		}()
+		var w *cesium.Writer
+		Eventually(opened).WithTimeout(10 * time.Second).Should(Receive(&w))
 		closed := make(chan error, 1)
 		go func() {
 			defer GinkgoRecover()
-			start := 20 * telem.SecondTS
-			w := openWriter(ctx, start)
 			write(ctx, w, 32, start, start+telem.SecondTS, start+2*telem.SecondTS)
 			closed <- w.Close()
 		}()

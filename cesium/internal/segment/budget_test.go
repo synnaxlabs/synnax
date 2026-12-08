@@ -11,6 +11,7 @@ package segment_test
 
 import (
 	"fmt"
+	"os"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -18,6 +19,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/testutil/opfs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
@@ -129,6 +131,37 @@ var _ = Describe("Budget", func() {
 					To(BeNumerically("<", slices.Index(ops, "close w0.seg")))
 				Expect(ops).ToNot(ContainElement(HavePrefix("sync w")))
 				Expect(fs.MaxOpen()).To(Equal(4))
+			})
+
+			It(
+				"Should keep held handles of existing files open outside its limit",
+				func() {
+					b := MustSucceed(segment.NewBudget(1, 1, goExec))
+					held := make([]*segment.Handle, 3)
+					for i := range held {
+						name := fmt.Sprintf("w%d.seg", i)
+						Expect(
+							MustSucceed(b.CreateHeld(fs, name)).Close(),
+						).To(Succeed())
+					}
+					for i := range held {
+						held[i] = MustSucceed(b.OpenHeld(fs, fmt.Sprintf("w%d.seg", i)))
+					}
+					first := MustSucceed(b.Create(fs, "r0.seg"))
+					for _, h := range append(held, first) {
+						Expect(h.Close()).To(Succeed())
+					}
+					Expect(fs.MaxOpen()).To(Equal(4))
+				},
+			)
+
+			It("Should mark a held open of a missing file as corrupt", func() {
+				b := MustSucceed(segment.NewBudget(1, 1, goExec))
+				Expect(b.OpenHeld(fs, "missing.seg")).Error().To(SatisfyAll(
+					beMarked(place.ErrCorrupt),
+					MatchError(os.ErrNotExist),
+					MatchError(ContainSubstring("segment file missing.seg is missing")),
+				))
 			})
 
 			It("Should run at most its width of syncs at once across callers", func() {

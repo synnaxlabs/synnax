@@ -45,6 +45,9 @@ type logWriter struct {
 	byKey map[ChannelKey]*logKey
 	// unstored is true for a writer that stamps and commits no bytes.
 	unstored bool
+	// waited is true once the writer waited for the orphan pass, which it does before
+	// its first segment file write.
+	waited bool
 	// number is the alignment number of the stretch, or zero before its first write,
 	// and next the index of the next sample in it.
 	number, next uint32
@@ -205,8 +208,7 @@ func (db *DB) readLogChannels(
 }
 
 // openState opens the state writer of w on stateCfg, with the start and bound of cfg,
-// once the orphan pass is done. It then takes over the open segments of its keys that
-// the state hands over. It returns ctx.Err() when ctx ends before the pass.
+// and takes over the open segments of its keys that the state hands over.
 func (w *logWriter) openState(
 	ctx context.Context,
 	db *DB,
@@ -219,11 +221,6 @@ func (w *logWriter) openState(
 	}
 	stateCfg.Bounded = cfg.Bounded
 	stateCfg.Holder = cfg.Holder
-	select {
-	case <-w.e.ready:
-	case <-ctx.Done():
-		return ctx.Err()
-	}
 	st, err := db.engine.state.OpenWriter(ctx, stateCfg)
 	if err != nil {
 		return err
@@ -385,7 +382,7 @@ func (w *logWriter) write(
 		w.track(lk, alignment, uint32(n), first, last)
 		s := fr.RawSeriesAt(i)
 		if !w.unstored {
-			if err = w.append(lk, s.Data); err != nil {
+			if err = w.append(ctx, lk, s.Data); err != nil {
 				w.putBack()
 				return fr, false, err
 			}
@@ -552,7 +549,15 @@ func (w *logWriter) checkOrder(
 }
 
 // append appends p to the open segment of lk, which it creates first when lk has none.
-func (w *logWriter) append(lk *logKey, p []byte) error {
+func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
+	if !w.waited {
+		select {
+		case <-w.e.ready:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		w.waited = true
+	}
 	if lk.w == nil {
 		id, err := w.st.NewSegment(lk.ch.Key)
 		if err != nil {
