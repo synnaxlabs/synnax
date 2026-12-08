@@ -987,7 +987,7 @@ var _ = Describe("Move", func() {
 
 		ungroup := func(ctx SpecContext, groups []group.Key, token string) error {
 			return db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.ApplyUngroup(ctx, tx, groups, token, nil)
+				_, err := svc.ApplyUngroup(ctx, tx, groups, token)
 				return err
 			})
 		}
@@ -1000,7 +1000,7 @@ var _ = Describe("Move", func() {
 			free := createFree(ctx, name+"_time", &parent)
 			calc := createCalculated(ctx, name, &f)
 			groups := []group.Key{f.Key}
-			planned := MustSucceed(svc.PlanUngroup(ctx, db, groups, nil))
+			planned := MustSucceed(svc.PlanUngroup(ctx, db, groups))
 			Expect(planned.Entries).To(Equal([]impact.Entry{{
 				Record: channel.ResourceID(free.Key()),
 				Effect: impact.EffectDelete,
@@ -1020,7 +1020,7 @@ var _ = Describe("Move", func() {
 			free := createFree(ctx, name+"_time", &outer)
 			createCalculated(ctx, name, &inner)
 			groups := []group.Key{outer.Key, inner.Key}
-			planned := MustSucceed(svc.PlanUngroup(ctx, db, groups, nil))
+			planned := MustSucceed(svc.PlanUngroup(ctx, db, groups))
 			Expect(planned.Entries).To(BeEmpty())
 			Expect(ungroup(ctx, groups, planned.Token)).
 				To(MatchError(ContainSubstring(free.Name)))
