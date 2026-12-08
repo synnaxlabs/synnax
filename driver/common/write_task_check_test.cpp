@@ -147,7 +147,7 @@ struct Harness {
             s->message != "Skipped invalid command" || !s->details.running)
             return false;
         for (const auto &p: parts)
-            if (s->description.find(p) == std::string::npos) return false;
+            if (!s->description.contains(p)) return false;
         return true;
     }
 
@@ -162,7 +162,7 @@ struct Harness {
 };
 
 x::telem::Frame
-frame(std::vector<std::pair<synnax::channel::Key, x::telem::Series>> &&entries) {
+frame(std::vector<std::pair<synnax::channel::Key, x::telem::Series>> entries) {
     x::telem::Frame fr(entries.size());
     for (auto &[key, s]: entries)
         fr.emplace(key, std::move(s));
@@ -217,8 +217,10 @@ TEST(WriteTaskCheck, RefusedFirstCommandKeepsTheOthers) {
     EXPECT_EQ(writes[0], want);
     for (const auto &v: h.states(VALVE_STATE))
         EXPECT_EQ(x::telem::cast<std::uint8_t>(v), 0);
-    EXPECT_FALSE(h.latest()->description.find("setpoint_b") != std::string::npos);
-    EXPECT_FALSE(h.latest()->description.find("pump_c") != std::string::npos);
+    const auto latest = h.latest();
+    ASSERT_TRUE(latest.has_value());
+    EXPECT_FALSE(latest.value().description.contains("setpoint_b"));
+    EXPECT_FALSE(latest.value().description.contains("pump_c"));
 }
 
 /// @brief a refused command in the middle of the frame keeps the commands on each

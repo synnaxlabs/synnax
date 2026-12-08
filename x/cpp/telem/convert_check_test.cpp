@@ -53,12 +53,12 @@ void expect_out_of_range(const S v, const DataType &dt) {
 template<typename T, typename S>
 void expect_converts(const S v, const DataType &dt, const T want) {
     const Series s(v);
-    const auto [converted, err] = convert(s, dt);
-    ASSERT_FALSE(err) << s.data_type() << " " << v << " to " << dt << ": " << err;
+    SCOPED_TRACE(testing::Message() << s.data_type() << " " << v << " to " << dt);
+    const auto converted = ASSERT_NIL_P(convert(s, dt));
     EXPECT_EQ(converted.data_type(), dt);
     EXPECT_EQ(converted.at<T>(0), want) << s.data_type() << " " << v << " to " << dt;
-    const auto [value, value_err] = value_as<T>(s, 0);
-    ASSERT_FALSE(value_err) << "value_as " << v << " to " << dt << ": " << value_err;
+    SCOPED_TRACE(testing::Message() << "value_as " << v << " to " << dt);
+    const auto value = ASSERT_NIL_P(value_as<T>(s, 0));
     EXPECT_EQ(value, want) << "value_as " << s.data_type() << " " << v;
 }
 }
@@ -180,19 +180,16 @@ TEST(ConvertCheck, Float64ToFloat32) {
         std::numeric_limits<float>::max()
     );
     expect_converts<float>(INF, FLOAT32_T, std::numeric_limits<float>::infinity());
-    const auto [nan, err] = convert(Series(NaN), FLOAT32_T);
-    ASSERT_FALSE(err) << err;
+    const auto nan = ASSERT_NIL_P(convert(Series(NaN), FLOAT32_T));
     EXPECT_TRUE(std::isnan(nan.at<float>(0)));
 }
 
 /// @brief a uuid, a string, or JSON is not a number: the refusal is a conversion
 /// error, not a range error.
 TEST(ConvertCheck, TextAndUUIDToNumbers) {
-    const auto [uuids, uuid_err] = convert(
-        Series(std::vector<std::string>{uuid::create().to_string()}),
-        UUID_T
+    const auto uuids = ASSERT_NIL_P(
+        convert(Series(std::vector<std::string>{uuid::create().to_string()}), UUID_T)
     );
-    ASSERT_FALSE(uuid_err) << uuid_err;
     std::vector<Series> texts;
     texts.push_back(uuids.deep_copy());
     texts.emplace_back(std::vector<std::string>{"1"});
@@ -223,8 +220,7 @@ TEST(ConvertCheck, OneSampleRefusesTheSeries) {
     const Series s(std::vector<std::int64_t>{1, 2, 300});
     const auto [converted, err] = convert(s, UINT8_T);
     EXPECT_TRUE(err.matches(OUT_OF_RANGE)) << err;
-    const auto [first, first_err] = value_as<std::uint8_t>(s, 0);
-    ASSERT_FALSE(first_err) << first_err;
+    const auto first = ASSERT_NIL_P(value_as<std::uint8_t>(s, 0));
     EXPECT_EQ(first, 1);
     const auto [last, last_err] = value_as<std::uint8_t>(s, -1);
     EXPECT_TRUE(last_err.matches(OUT_OF_RANGE)) << last_err;
@@ -233,11 +229,10 @@ TEST(ConvertCheck, OneSampleRefusesTheSeries) {
 /// @brief a number is true as a boolean unless it is 0, NaN included, as in Go.
 TEST(ConvertCheck, NumbersToBoolean) {
     const auto check = [](const Series &s, const std::uint8_t want) {
-        const auto [converted, err] = convert(s, BOOLEAN_T);
-        ASSERT_FALSE(err) << s << ": " << err;
+        SCOPED_TRACE(testing::Message() << s);
+        const auto converted = ASSERT_NIL_P(convert(s, BOOLEAN_T));
         EXPECT_EQ(converted.at<std::uint8_t>(0), want) << s;
-        const auto [b, value_err] = value_as<bool>(s, 0);
-        ASSERT_FALSE(value_err) << s << ": " << value_err;
+        const auto b = ASSERT_NIL_P(value_as<bool>(s, 0));
         EXPECT_EQ(b, want == 1) << s;
     };
     check(Series(NaN), 1);

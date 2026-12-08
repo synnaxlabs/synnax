@@ -106,8 +106,8 @@ TEST(RoundCheck, JSONIntegerRoundsToNearest) {
         {4503599627370497.0, "4503599627370497"},
     };
     for (const auto &[v, want]: cases) {
-        const auto [text, err] = json_text(enc, v);
-        ASSERT_FALSE(err) << v << ": " << err;
+        SCOPED_TRACE(testing::Message() << v);
+        const auto text = ASSERT_NIL_P(json_text(enc, v));
         EXPECT_EQ(text, want) << v;
     }
 }
@@ -116,11 +116,9 @@ TEST(RoundCheck, JSONIntegerRoundsToNearest) {
 /// rounds below it.
 TEST(RoundCheck, JSONUnsignedRoundsBeforeTheRangeCheck) {
     auto enc = json_encoder<synnax::icd::UnsignedJSONField>();
-    const auto [zero, err] = json_text(enc, -0.4);
-    ASSERT_FALSE(err) << err;
+    const auto zero = ASSERT_NIL_P(json_text(enc, -0.4));
     EXPECT_EQ(zero, "0");
-    const auto [half, half_err] = json_text(enc, 0.5);
-    ASSERT_FALSE(half_err) << half_err;
+    const auto half = ASSERT_NIL_P(json_text(enc, 0.5));
     EXPECT_EQ(half, "1");
     for (const double v: {-0.5, -1.0, NaN, INF, -INF, 0x1p64}) {
         const auto [text, refused] = json_text(enc, v);
@@ -135,8 +133,7 @@ TEST(RoundCheck, JSONIntegerRefusesNonFiniteAndOverflow) {
         const auto [text, err] = json_text(enc, v);
         EXPECT_TRUE(err.matches(x::errors::VALIDATION)) << v << ": " << text;
     }
-    const auto [min, err] = json_text(enc, -0x1p63);
-    ASSERT_FALSE(err) << err;
+    const auto min = ASSERT_NIL_P(json_text(enc, -0x1p63));
     EXPECT_EQ(min, "-9223372036854775808");
 }
 
@@ -150,8 +147,8 @@ TEST(RoundCheck, JSONScaledIntegerRoundsTheRawValue) {
         {0.75, "-1"},
     };
     for (const auto &[v, want]: cases) {
-        const auto [text, err] = json_text(enc, v);
-        ASSERT_FALSE(err) << v << ": " << err;
+        SCOPED_TRACE(testing::Message() << v);
+        const auto text = ASSERT_NIL_P(json_text(enc, v));
         EXPECT_EQ(text, want) << v;
     }
 }
@@ -169,8 +166,8 @@ TEST(RoundCheck, BinarySignedRoundsToNearestWithinBits) {
         {-0.4, 0},
     };
     for (const auto &[v, want]: cases) {
-        const auto [b, err] = binary_byte(enc, v);
-        ASSERT_FALSE(err) << v << ": " << err;
+        SCOPED_TRACE(testing::Message() << v);
+        const auto b = ASSERT_NIL_P(binary_byte(enc, v));
         EXPECT_EQ(b, want) << v;
     }
     for (const double v: {127.5, -128.5, NaN, INF, -INF}) {
@@ -188,8 +185,8 @@ TEST(RoundCheck, BinaryUnsignedRoundsToNearestWithinBits) {
              {-0.4, 0},
              {0.5, 1},
          }) {
-        const auto [b, err] = binary_byte(enc, v);
-        ASSERT_FALSE(err) << v << ": " << err;
+        SCOPED_TRACE(testing::Message() << v);
+        const auto b = ASSERT_NIL_P(binary_byte(enc, v));
         EXPECT_EQ(b, want) << v;
     }
     for (const double v: {255.5, -0.5, NaN}) {
@@ -202,8 +199,7 @@ TEST(RoundCheck, BinaryUnsignedRoundsToNearestWithinBits) {
 /// which sends 2.
 TEST(RoundCheck, BinaryScaledRoundsTheRawValue) {
     auto enc = binary_encoder<synnax::icd::IntegerBinaryField>(0.5);
-    const auto [b, err] = binary_byte(enc, 0.75);
-    ASSERT_FALSE(err) << err;
+    const auto b = ASSERT_NIL_P(binary_byte(enc, 0.75));
     EXPECT_EQ(b, 2);
     const auto [past, past_err] = binary_byte(enc, 63.75);
     EXPECT_TRUE(past_err.matches(x::errors::VALIDATION)) << int{past};
