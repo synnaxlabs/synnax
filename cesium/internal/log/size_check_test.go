@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -22,20 +23,22 @@ import (
 )
 
 var _ = Describe("Log size check", func() {
-	start := func(size int64) error {
-		fs := xfs.NewMem()
-		Expect(log.Prepare(fs, generation, size)).To(Succeed())
-		l, err := log.Start(log.Config{
-			FS:         fs,
-			Executor:   goExec,
-			OnDurable:  noDurable,
-			OnRefused:  func([]log.Record, error) {},
-			Prepare:    func(uint64) {},
-			OnSwitched: func(uint64) {},
-			DB:         db,
-			Generation: generation,
-			Sequence:   1,
-		})
+	config := func(fs xfs.FS, deleteReserve int64) log.Config {
+		return log.Config{
+			FS:            fs,
+			Executor:      goExec,
+			OnDurable:     noDurable,
+			OnRefused:     func([]log.Record, error) {},
+			Prepare:       func(uint64) {},
+			OnSwitched:    func(uint64) {},
+			DB:            db,
+			Generation:    generation,
+			Sequence:      1,
+			DeleteReserve: deleteReserve,
+		}
+	}
+	// run runs l, and closes it, or returns err.
+	run := func(l *log.Log, err error) error {
 		if err != nil {
 			return err
 		}
@@ -44,6 +47,31 @@ var _ = Describe("Log size check", func() {
 		ran := make(chan error, 1)
 		go func() { ran <- l.Run(ctx) }()
 		return errors.Join(l.Close(), <-ran)
+	}
+	// startWith starts a log of size bytes at deleteReserve, runs it, and closes it.
+	startWith := func(size, deleteReserve int64) error {
+		fs := xfs.NewMem()
+		Expect(log.Prepare(fs, generation, size)).To(Succeed())
+		return run(log.Start(config(fs, deleteReserve)))
+	}
+	start := func(size int64) error { return startWith(size, 0) }
+	// resume resumes a log of size bytes at deleteReserve, runs it, and closes it.
+	resume := func(size, deleteReserve int64) error {
+		fs := xfs.NewMem()
+		Expect(log.Prepare(fs, generation, size)).To(Succeed())
+		return run(log.Resume(
+			config(fs, deleteReserve),
+			log.Position{End: log.FramesStart, Sequence: 1},
+		))
+	}
+	tooSmall := func(size int64) types.GomegaMatcher {
+		return SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(fmt.Sprintf(
+				"log file of %d bytes is not a whole number of blocks of at least",
+				size,
+			))),
+		)
 	}
 
 	DescribeTable("Should refuse to start a log under 8 MiB", func(size int64) {
@@ -62,6 +90,28 @@ var _ = Describe("Log size check", func() {
 	)
 
 	It("Should start a log of 8 MiB", func() {
-		Expect(start(8 * log.DeleteReserve)).To(Succeed())
+		Expect(start(8 << 20)).To(Succeed())
+	})
+
+	It("Should keep a delete reserve of 1 MiB by default", func() {
+		Expect(log.DeleteReserve).To(Equal(1 << 20))
+		Expect(log.MinFileSize).To(Equal(8 << 20))
+	})
+
+	It("Should take a log of 8 times a delete reserve that is set, at start and "+
+		"at resume", func() {
+		Expect(startWith(512<<10, 64<<10)).To(Succeed())
+		Expect(resume(512<<10, 64<<10)).To(Succeed())
+	})
+
+	It("Should refuse a log under 8 times a delete reserve that is set, at start "+
+		"and at resume", func() {
+		const size = 512<<10 - log.BlockSize
+		Expect(startWith(size, 64<<10)).To(tooSmall(size))
+		Expect(resume(size, 64<<10)).To(tooSmall(size))
+	})
+
+	It("Should refuse a log of 8 MiB at resume under a larger delete reserve", func() {
+		Expect(resume(8<<20, 2<<20)).To(tooSmall(8 << 20))
 	})
 })

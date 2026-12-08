@@ -25,7 +25,7 @@ import (
 
 var (
 	// errFull is the error of an entry that does not fit in the log file. Only deletes
-	// and Restarts use the last DeleteReserve bytes of the file.
+	// and Restarts use the delete reserve at the end of the file.
 	errFull = errors.New("log file is full")
 	// errClosed is the error of an entry appended after Close.
 	errClosed = errors.New("log is closed")
@@ -35,8 +35,9 @@ var (
 	ErrSyncFailed = errors.New("log sync failed")
 )
 
-// MinFileSize is the smallest log file, in which the switch at three quarters comes
-// before the delete reserve stops a fenced entry.
+// MinFileSize is the smallest log file at the default delete reserve, in which the
+// switch at three quarters comes before the reserve stops a fenced entry. The smallest
+// log file is 8 times Config.DeleteReserve.
 const MinFileSize = 8 * DeleteReserve
 
 // Name returns the filename of the log of generation.
@@ -138,12 +139,19 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	PrevCRC uint32
+	// DeleteReserve is the space at the end of the log file that only deletes and
+	// Restarts may use, a whole number of blocks. Start and Resume refuse a log file
+	// smaller than 8 times it.
+	//
+	// [OPTIONAL] Default: DeleteReserve
+	DeleteReserve int64
 }
 
 // withDefaults returns c with each optional field that is not set at its default.
 func (c Config) withDefaults() Config {
 	c.PrepareRetry = override.Numeric(time.Second, c.PrepareRetry)
 	c.Clock = override.Nil(xtime.Real, c.Clock)
+	c.DeleteReserve = override.Numeric(int64(DeleteReserve), c.DeleteReserve)
 	return c
 }
 
@@ -160,6 +168,9 @@ func (c Config) validate() error {
 	v.Positive("generation", c.Generation)
 	v.Positive("sequence", c.Sequence)
 	v.Positive("prepare_retry", c.PrepareRetry)
+	if v.Positive("delete_reserve", c.DeleteReserve) {
+		v.MultipleOf("delete_reserve", c.DeleteReserve, BlockSize)
+	}
 	return v.Error()
 }
 
@@ -220,7 +231,7 @@ type Log struct {
 
 // Start writes both header copies of the prepared log of cfg, syncs it, and returns the
 // log, ready for its first frame. The size of the file is the size of the log, a whole
-// number of blocks of at least 8 times DeleteReserve.
+// number of blocks of at least 8 times the delete reserve.
 func Start(cfg Config) (*Log, error) {
 	l, err := newLog(cfg)
 	if err != nil {
@@ -279,7 +290,7 @@ func newLog(cfg Config) (*Log, error) {
 }
 
 // openFile opens the file of the log of generation and returns its size, a whole number
-// of blocks of at least MinFileSize.
+// of blocks of at least 8 times the delete reserve.
 func (l *Log) openFile(generation uint64) (xfs.File, int64, error) {
 	file, err := l.cfg.FS.Open(Name(generation), os.O_RDWR)
 	if err != nil {
@@ -289,13 +300,13 @@ func (l *Log) openFile(generation uint64) (xfs.File, int64, error) {
 	if err != nil {
 		return nil, 0, errors.Join(err, file.Close())
 	}
-	size := info.Size()
-	if size < MinFileSize || size%BlockSize != 0 {
+	size, least := info.Size(), 8*l.cfg.DeleteReserve
+	if size < least || size%BlockSize != 0 {
 		return nil, 0, errors.Join(errors.Wrapf(
 			validate.ErrValidation,
 			"log file of %d bytes is not a whole number of blocks of at least %d",
 			size,
-			MinFileSize,
+			least,
 		), file.Close())
 	}
 	return file, size, nil
@@ -340,7 +351,7 @@ func (a Ack) Wait() (uint64, error) {
 
 // Append queues a copy of the bytes of e and its records, and returns at once. Entries
 // reach the log in the order of their Append calls. An entry of deletes and Restarts
-// alone may use the last DeleteReserve bytes of the file. After a failed sync, every
+// alone may use the delete reserve at the end of the file. After a failed sync, every
 // entry fails with that error until a restart. After a refused entry that holds a
 // Commit, the caller must take back the segments of that Commit before it appends
 // another Commit of them.
@@ -527,7 +538,7 @@ func (l *Log) fits(p pending, start, size int64) error {
 	}
 	limit := l.size - 2*BlockSize
 	if p.fenced {
-		limit = l.size - DeleteReserve
+		limit = l.size - l.cfg.DeleteReserve
 	}
 	if size > MaxFrame || start+size > limit {
 		return errors.Wrapf(

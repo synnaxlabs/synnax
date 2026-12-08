@@ -29,7 +29,10 @@ import (
 )
 
 const (
-	logSize = 8 << 20
+	// reserve is the delete reserve of each log under test, smaller than the default
+	// so that a log fills in fewer and smaller entries.
+	reserve = 64 << 10
+	logSize = 8 * reserve
 	full    = "does not fit in log 3: log file is full"
 )
 
@@ -251,6 +254,16 @@ var _ = Describe("Log", func() {
 		Entry("generation", func(c *log.Config) { c.Generation = 0 }, "generation"),
 		Entry("sequence", func(c *log.Config) { c.Sequence = 0 }, "sequence"),
 		Entry(
+			"negative delete reserve",
+			func(c *log.Config) { c.DeleteReserve = -log.BlockSize },
+			"delete_reserve",
+		),
+		Entry(
+			"delete reserve of part of a block",
+			func(c *log.Config) { c.DeleteReserve = log.BlockSize + 1 },
+			"delete_reserve",
+		),
+		Entry(
 			"negative prepare retry",
 			func(c *log.Config) { c.PrepareRetry = -time.Second },
 			"prepare_retry",
@@ -280,15 +293,16 @@ var _ = Describe("Log", func() {
 						steps <- struct{}{}
 						go f()
 					},
-					OnDurable:  hook.on,
-					OnRefused:  hook.onRefused,
-					OnCovered:  hook.onCovered,
-					Prepare:    func(next uint64) { prepare(next) },
-					OnSwitched: func(uint64) {},
-					DB:         db,
-					Generation: generation,
-					Sequence:   sequence,
-					PrevCRC:    0xBEEF,
+					OnDurable:     hook.on,
+					OnRefused:     hook.onRefused,
+					OnCovered:     hook.onCovered,
+					Prepare:       func(next uint64) { prepare(next) },
+					OnSwitched:    func(uint64) {},
+					DB:            db,
+					Generation:    generation,
+					Sequence:      sequence,
+					DeleteReserve: reserve,
+					PrevCRC:       0xBEEF,
 				}))
 			}
 
@@ -343,20 +357,21 @@ var _ = Describe("Log", func() {
 				func(size int64) {
 					Expect(log.Prepare(fs, generation, size)).To(Succeed())
 					Expect(log.Start(log.Config{
-						FS:         fs,
-						Executor:   goExec,
-						OnDurable:  noDurable,
-						OnRefused:  noRefused,
-						Prepare:    func(uint64) {},
-						OnSwitched: func(uint64) {},
-						Generation: generation,
-						Sequence:   1,
+						FS:            fs,
+						Executor:      goExec,
+						OnDurable:     noDurable,
+						OnRefused:     noRefused,
+						Prepare:       func(uint64) {},
+						OnSwitched:    func(uint64) {},
+						Generation:    generation,
+						Sequence:      1,
+						DeleteReserve: reserve,
 					})).Error().To(SatisfyAll(
 						MatchError(validate.ErrValidation),
 						MatchError(ContainSubstring("is not a whole number of blocks")),
 					))
 				},
-				Entry("too small", int64(8*log.DeleteReserve-log.BlockSize)),
+				Entry("too small", int64(logSize-log.BlockSize)),
 				Entry("not whole blocks", int64(logSize+100)),
 			)
 
@@ -385,15 +400,16 @@ var _ = Describe("Log", func() {
 					Expect(log.Prepare(fs, generation, logSize)).To(Succeed())
 					before := len(fs.Ops())
 					l = MustSucceed(log.Resume(log.Config{
-						FS:         fs,
-						Executor:   goExec,
-						OnDurable:  noDurable,
-						OnRefused:  noRefused,
-						Prepare:    func(uint64) {},
-						OnSwitched: func(uint64) {},
-						DB:         db,
-						Generation: generation,
-						Sequence:   1,
+						FS:            fs,
+						Executor:      goExec,
+						OnDurable:     noDurable,
+						OnRefused:     noRefused,
+						Prepare:       func(uint64) {},
+						OnSwitched:    func(uint64) {},
+						DB:            db,
+						Generation:    generation,
+						Sequence:      1,
+						DeleteReserve: reserve,
 					}, log.Position{End: end, Sequence: 9, PrevCRC: 0xABCD}))
 					Expect(fs.Ops()).To(HaveLen(before))
 					ran = make(chan error, 1)
@@ -606,7 +622,7 @@ var _ = Describe("Log", func() {
 				"delete there", func(fenced func(n int) *log.Entry) {
 				open(logSize)
 				DeferCleanup(closeLog)
-				n := logSize - log.DeleteReserve - log.FramesStart - 24
+				n := logSize - reserve - log.FramesStart - 24
 				Expect(l.Append(commitEntry(n)).Wait()).Error().
 					To(MatchError(ContainSubstring(full)))
 				Expect(hook.refusals()).
@@ -634,7 +650,7 @@ var _ = Describe("Log", func() {
 				"reserve", func(r log.Record) {
 				open(logSize)
 				DeferCleanup(closeLog)
-				n := logSize - log.DeleteReserve - log.FramesStart - 24
+				n := logSize - reserve - log.FramesStart - 24
 				Expect(l.Append(fill(of(r), n)).Wait()).To(Equal(uint64(5)))
 				Expect(hook.refusals()).To(BeEmpty())
 			},
@@ -647,7 +663,7 @@ var _ = Describe("Log", func() {
 			It("Should take the Seal of a delete in the delete reserve", func() {
 				open(logSize)
 				DeferCleanup(closeLog)
-				n := logSize - log.DeleteReserve - log.FramesStart - 24
+				n := logSize - reserve - log.FramesStart - 24
 				var e log.Entry
 				e.AddDeleteSeal(&log.Seal{Segment: 1, Length: 8})
 				Expect(l.Append(fill(&e, n)).Wait()).To(Equal(uint64(5)))
@@ -658,7 +674,7 @@ var _ = Describe("Log", func() {
 				"a Commit", func() {
 				open(logSize)
 				DeferCleanup(closeLog)
-				n := logSize - log.DeleteReserve - log.FramesStart - 24
+				n := logSize - reserve - log.FramesStart - 24
 				e := commitEntry(64)
 				e.Reset()
 				e.Add(&log.Drop{Key: 1})
@@ -701,7 +717,7 @@ var _ = Describe("Log", func() {
 				Eventually(fs.Held()).Should(Receive())
 				small := l.Append(commitEntry(64))
 				big := l.Append(
-					commitEntry(logSize - log.DeleteReserve - log.FramesStart),
+					commitEntry(logSize - reserve - log.FramesStart),
 				)
 				later := l.Append(commitEntry(64))
 				refused := make(chan error, 1)
@@ -807,7 +823,7 @@ var _ = Describe("Log", func() {
 
 			It("Should give each of many concurrent entries one sequence, in linked "+
 				"frames", func() {
-				open(8 << 20)
+				open(logSize)
 				DeferCleanup(closeLog)
 				var (
 					wg   sync.WaitGroup

@@ -65,11 +65,12 @@ var _ = Describe("Group commit", func() {
 				OnRefused: func(records []log.Record, err error) {
 					Expect(st.Refused(records, err)).To(Succeed())
 				},
-				Prepare:    cp.Prepare,
-				OnSwitched: func(g uint64) { Expect(st.Switch(g)).To(Succeed()) },
-				DB:         db,
-				Generation: 1,
-				Sequence:   1,
+				Prepare:       cp.Prepare,
+				OnSwitched:    func(g uint64) { Expect(st.Switch(g)).To(Succeed()) },
+				DB:            db,
+				Generation:    1,
+				Sequence:      1,
+				DeleteReserve: reserve,
 			}))
 			ctx, cancel := context.WithCancel(context.Background())
 			DeferCleanup(cancel)
@@ -141,8 +142,8 @@ var _ = Describe("Group commit", func() {
 			}
 			for i := range uint32(fillers) {
 				var filler log.Entry
-				for k := range uint32(10_000) {
-					filler.Add(&log.Intent{Key: 1_000_000 + i*10_000 + k})
+				for k := range uint32(intents) {
+					filler.Add(&log.Intent{Key: 1_000_000 + i*intents + k})
 				}
 				MustSucceed(l.Append(&filler).Wait())
 			}
