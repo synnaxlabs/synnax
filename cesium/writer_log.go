@@ -865,8 +865,7 @@ func (w *logWriter) seal(lk *logKey) error {
 	return nil
 }
 
-// endStretch commits, then makes the next write start a new stretch. A writer that has
-// not written drops the stretch that the clock kept. When skip holds a key, it commits
+// endStretch commits, then breaks the stretch. When skip holds a key, it commits
 // nothing, keeps the stretch, and returns true.
 func (w *logWriter) endStretch(
 	ctx context.Context,
@@ -875,8 +874,14 @@ func (w *logWriter) endStretch(
 	if _, skipped, err := w.commit(ctx, skip); err != nil || skipped {
 		return skipped, err
 	}
+	return false, w.breakStretch()
+}
+
+// breakStretch makes the next write start a new stretch. A writer that has not written
+// drops the stretch that the clock kept.
+func (w *logWriter) breakStretch() error {
 	w.number = 0
-	return false, w.dropKept()
+	return w.dropKept()
 }
 
 // dropKept takes the stretch that the clock kept when w has not written, so no write

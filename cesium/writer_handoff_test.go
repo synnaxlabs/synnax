@@ -129,6 +129,19 @@ var _ = Describe("Handoff", func() {
 		),
 	)
 
+	It("Should drop the samples of a key that the last commit held", func(
+		ctx SpecContext,
+	) {
+		w := openFirst(ctx)
+		_, skipped := MustSucceed2(w.Commit(ctx, func(k cesium.ChannelKey) bool {
+			return k == data
+		}))
+		Expect(skipped).To(BeTrue())
+		Expect(MustSucceed(db.Handoff(ctx, w, next(clock))).Close()).To(Succeed())
+		Expect(stored(ctx, clock)).To(Equal(int64(4)))
+		Expect(stored(ctx, data)).To(BeZero())
+	})
+
 	It(
 		"Should refuse a handoff that starts in data another writer stored",
 		func(ctx SpecContext) {
