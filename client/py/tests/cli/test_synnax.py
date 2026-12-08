@@ -7,7 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import importlib.metadata
 import os
 import runpy
 import signal
@@ -18,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from synnax.cli import parser
+from synnax.cli import parser, synnax as cli_synnax
 from synnax.version import VERSION
 
 _RUN_SY = "from synnax.cli.synnax import synnax; synnax()"
@@ -70,21 +69,15 @@ class TestCommand:
         assert exc.value.code == 0
         assert capsys.readouterr().out == f"synnax {VERSION}\n"
 
-    def test_runs_without_package_metadata(
+    def test_version_is_the_built_version(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """Should run and print the version in a frozen app with no package
-        metadata."""
-
-        def no_metadata(name: str) -> str:
-            raise importlib.metadata.PackageNotFoundError(name)
-
-        monkeypatch.setattr(importlib.metadata, "version", no_metadata)
-        assert parser().parse_args(["logout"]).command == "logout"
+        """Should print the version that the build writes into synnax.version."""
+        monkeypatch.setattr(cli_synnax, "VERSION", "9.8.7")
         with pytest.raises(SystemExit) as exc:
             parser().parse_args(["--version"])
         assert exc.value.code == 0
-        assert capsys.readouterr().out == f"synnax {VERSION}\n"
+        assert capsys.readouterr().out == "synnax 9.8.7\n"
 
     def test_runs_as_a_module(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

@@ -129,7 +129,7 @@ class Clusters:
         self.keyring.set_password(_API_KEY_SERVICE, entry, p["options"].pop("api_key"))
         try:
             self.internal.set(f"clusters.{key}", p)
-        except OSError:
+        except BaseException:
             if prev_api_key is None:
                 self.keyring.delete_password(_API_KEY_SERVICE, entry)
             else:
@@ -176,7 +176,7 @@ class Clusters:
         rest = {k: v for k, v in self.internal.get("clusters").items() if k != key}
         try:
             self.internal.set("clusters", rest)
-        except OSError:
+        except BaseException:
             if api_key is not None:
                 self.keyring.set_password(_API_KEY_SERVICE, entry, api_key)
             raise

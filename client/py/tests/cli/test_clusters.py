@@ -470,3 +470,60 @@ class TestDelete:
         )
         with pytest.raises(WinError):
             Clusters(config, NoLogonSessionKeyring(5)).delete()
+
+
+def interrupt_config_writes(
+    monkeypatch: pytest.MonkeyPatch, clusters: Clusters
+) -> None:
+    def interrupt(key: str, value: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(clusters.internal, "set", interrupt)
+
+
+@pytest.mark.cli
+class TestInterruptedWrite:
+    def test_set_keeps_old_key(
+        self,
+        clusters: Clusters,
+        keyring: MemoryKeyring,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Should put back the old key when Ctrl+C stops the config write of a
+        login."""
+        clusters.set(Cluster(options=Options(host="h", port=1, api_key="old")))
+        interrupt_config_writes(monkeypatch, clusters)
+        with pytest.raises(KeyboardInterrupt):
+            clusters.set(Cluster(options=Options(host="h", port=1, api_key="new")))
+        assert keyring.values == {("synnax.api_key", "default@h:1"): "old"}
+
+    def test_set_deletes_new_key(
+        self,
+        clusters: Clusters,
+        keyring: MemoryKeyring,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Should delete the new key when Ctrl+C stops the config write of a first
+        login."""
+        interrupt_config_writes(monkeypatch, clusters)
+        with pytest.raises(KeyboardInterrupt):
+            clusters.set(Cluster(options=Options(host="h", port=1, api_key="new")))
+        assert keyring.values == {}
+
+    def test_delete_keeps_key(
+        self,
+        clusters: Clusters,
+        keyring: MemoryKeyring,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Should put the key back when Ctrl+C stops the config write of a
+        logout."""
+        opts = Options(host="h", port=1, api_key="syk_k")
+        clusters.set(Cluster(options=opts))
+        interrupt_config_writes(monkeypatch, clusters)
+        with pytest.raises(KeyboardInterrupt):
+            clusters.delete()
+        assert keyring.values == {("synnax.api_key", "default@h:1"): "syk_k"}
+        got = clusters.get()
+        assert got is not None
+        assert got.options == opts
