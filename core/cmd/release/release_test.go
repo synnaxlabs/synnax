@@ -49,36 +49,11 @@ var _ = Describe("Run", func() {
 		)
 	}
 
-	// newSeed runs the key command and returns the seed and its public key.
+	// newSeed returns the seed of a new ML-DSA-87 key and its public key.
 	newSeed := func() (string, *mldsa.PublicKey) {
-		GinkgoHelper()
-		Expect(run("key")).To(Succeed())
-		seed := strings.TrimSpace(stdout.String())
-		pub, ok := strings.CutPrefix(strings.TrimSpace(stderr.String()), "public key: ")
-		Expect(ok).To(BeTrue())
-		stdout.Reset()
-		stderr.Reset()
-		return seed, MustSucceed(mldsa.NewPublicKey(
-			mldsa.MLDSA87(),
-			MustSucceed(base64.StdEncoding.DecodeString(pub)),
-		))
+		priv := MustSucceed(mldsa.GenerateKey(mldsa.MLDSA87()))
+		return base64.StdEncoding.EncodeToString(priv.Bytes()), priv.PublicKey()
 	}
-
-	Describe("key", func() {
-		It("Should write a seed and the public key of its ML-DSA-87 key", func() {
-			seed, pub := newSeed()
-			raw := MustSucceed(base64.StdEncoding.DecodeString(seed))
-			Expect(raw).To(HaveLen(mldsa.PrivateKeySize))
-			priv := MustSucceed(mldsa.NewPrivateKey(mldsa.MLDSA87(), raw))
-			Expect(priv.PublicKey().Equal(pub)).To(BeTrue())
-		})
-
-		It("Should write a new seed each time", func() {
-			first, _ := newSeed()
-			second, _ := newSeed()
-			Expect(first).ToNot(Equal(second))
-		})
-	})
 
 	Describe("sign", func() {
 		var (
@@ -101,7 +76,7 @@ var _ = Describe("Run", func() {
 
 		It("Should sign a file with the seed of the environment", func() {
 			env["RELEASE_ML_DSA_KEY"] = seed
-			Expect(run("sign", "-kid", "1", "-version", "0.63.0", path)).To(Succeed())
+			Expect(run("-kid", "1", "-version", "0.63.0", path)).To(Succeed())
 			Expect(stdout.String()).To(HaveSuffix("\n"))
 			Expect(strings.Count(stdout.String(), "\n")).To(Equal(1))
 			Expect(pkgrelease.VerifyStatement(
@@ -114,7 +89,7 @@ var _ = Describe("Run", func() {
 
 		It("Should read the seed from stdin when the environment has none", func() {
 			stdin = seed + "\n"
-			Expect(run("sign", "-kid", "1", "-version", "0.63.0", path)).To(Succeed())
+			Expect(run("-kid", "1", "-version", "0.63.0", path)).To(Succeed())
 			Expect(pkgrelease.VerifyStatement(
 				keys,
 				stdout.Bytes(),
@@ -125,7 +100,6 @@ var _ = Describe("Run", func() {
 		It("Should sign under the name of the file in its release", func() {
 			env["RELEASE_ML_DSA_KEY"] = seed
 			Expect(run(
-				"sign",
 				"-kid", "1",
 				"-version", "0.63.0-2",
 				"-name", "Synnax_0.63.0_x64-setup.exe",
@@ -141,7 +115,7 @@ var _ = Describe("Run", func() {
 		})
 
 		It("Should fail with no seed", func() {
-			Expect(run("sign", "-kid", "1", "-version", "0.63.0", path)).
+			Expect(run("-kid", "1", "-version", "0.63.0", path)).
 				To(MatchError(ContainSubstring("set RELEASE_ML_DSA_KEY")))
 			Expect(stdout.String()).To(BeEmpty())
 		})
@@ -150,7 +124,7 @@ var _ = Describe("Run", func() {
 			"Should reject a seed that is not 32 bytes in base64",
 			func(text string) {
 				env["RELEASE_ML_DSA_KEY"] = text
-				Expect(run("sign", "-kid", "1", "-version", "0.63.0", path)).
+				Expect(run("-kid", "1", "-version", "0.63.0", path)).
 					To(SatisfyAll(
 						MatchError(validate.ErrValidation),
 						MatchError(ContainSubstring("must be 32 bytes")),
@@ -164,7 +138,6 @@ var _ = Describe("Run", func() {
 		It("Should fail on a file that does not exist", func() {
 			env["RELEASE_ML_DSA_KEY"] = seed
 			Expect(run(
-				"sign",
 				"-kid", "1",
 				"-version", "0.63.0",
 				path+"-missing",
@@ -175,13 +148,14 @@ var _ = Describe("Run", func() {
 			"Should reject incomplete arguments",
 			func(args ...string) {
 				env["RELEASE_ML_DSA_KEY"] = seed
-				Expect(run(append([]string{"sign"}, args...)...)).
+				Expect(run(args...)).
 					To(MatchError(validate.ErrValidation))
 				Expect(stdout.String()).To(BeEmpty())
 			},
 			Entry("no kid", "-version", "0.63.0", "file"),
 			Entry("no version", "-kid", "1", "file"),
 			Entry("no file", "-kid", "1", "-version", "0.63.0"),
+			Entry("no arguments"),
 			Entry("two files", "-kid", "1", "-version", "0.63.0", "a", "b"),
 			Entry("unknown flag", "-seed", "x", "file"),
 			Entry(
@@ -194,14 +168,4 @@ var _ = Describe("Run", func() {
 			),
 		)
 	})
-
-	DescribeTable(
-		"Should print the usage for an unknown command",
-		func(args ...string) {
-			Expect(run(args...)).To(MatchError(validate.ErrValidation))
-			Expect(stderr.String()).To(ContainSubstring("Usage:"))
-		},
-		Entry("no command"),
-		Entry("unknown command", "verify"),
-	)
 })

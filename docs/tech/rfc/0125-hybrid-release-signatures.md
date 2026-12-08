@@ -135,10 +135,10 @@ so every candidate of the first hybrid release has both halves.
   `sign-desktop`), which build nothing. `tauri build` fails with no key, so a signed
   Tauri build signs with a throwaway key, and the sign jobs sign the bundles again. CI,
   nightly, and integration runs build unsigned and never get the key.
-- **ML-DSA half**: A new ML-DSA-87 key. The owner makes the 32-byte seed with the
-  signing tool on a trusted computer and stores it in the secret `RELEASE_ML_DSA_KEY` of
-  the `release-signing` environment, open only to `main` and `release/*`. Only the
-  ML-DSA signing jobs get it. It never goes in a shell history or log.
+- **ML-DSA half**: A new ML-DSA-87 key. The owner makes the 32-byte seed on a trusted
+  computer and stores it in the secret `RELEASE_ML_DSA_KEY` of the `release-signing`
+  environment, open only to `main` and `release/*`. Only the ML-DSA signing jobs get it.
+  It never goes in a shell history or log.
 - **Signing tool**: `core/cmd/release/sign`, a `main` package like
   `core/cmd/surface/dump`, with `release.Sign` beside the verifier, as `license.Sign`.
 - **Where it signs**: A new `sign-ml-dsa` job in `build.synnax.yaml` (Core and Driver),

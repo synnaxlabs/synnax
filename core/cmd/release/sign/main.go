@@ -7,12 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Command sign makes the ML-DSA-87 release signing key and signs release files with it.
-// Pipe a new seed straight into its secret, so it stays out of the shell history:
+// Command sign signs a release file with the ML-DSA-87 release signing key:
 //
-//	go run ./cmd/release/sign key |
-//		gh secret set RELEASE_ML_DSA_KEY --env release-signing
-//	go run ./cmd/release/sign sign -kid 1 -version 0.63.0 synnax-v0.63.0-linux
+//	go run ./cmd/release/sign -kid 1 -version 0.63.0 synnax-v0.63.0-linux
 package main
 
 import (

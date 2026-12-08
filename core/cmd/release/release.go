@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package release makes the ML-DSA-87 release signing key and signs release files with
-// it. The seed of the key comes from an environment variable or stdin, never from an
-// argument, and the package never writes it except when it makes a new key.
+// Package release signs release files with the ML-DSA-87 release signing key. The seed
+// of the key comes from an environment variable or stdin, never from an argument, and
+// the package never writes it.
 package release
 
 import (
@@ -33,9 +33,7 @@ import (
 const seedEnv = "RELEASE_ML_DSA_KEY"
 
 const usage = `Usage:
-  sign key
-      Writes a new seed to stdout and its public key to stderr.
-  sign sign -kid <id> -version <version> [-name <name>] <file>
+  sign -kid <id> -version <version> [-name <name>] <file>
       Writes the signed statement of <file> to stdout. The seed comes from ` +
 	seedEnv + `,
       or from stdin when ` + seedEnv + ` is not set.
@@ -44,27 +42,6 @@ const usage = `Usage:
 // maxSeedSize is far above the size of a base64 seed, 44 bytes.
 const maxSeedSize = 1024
 
-// Run runs the command that args name, without the program name. getenv reads an
-// environment variable.
-func Run(
-	args []string,
-	getenv func(string) string,
-	stdin io.Reader,
-	stdout, stderr io.Writer,
-) error {
-	if len(args) == 0 {
-		return usageError(stderr, "name a command")
-	}
-	switch args[0] {
-	case "key":
-		return newKey(stdout, stderr)
-	case "sign":
-		return sign(args[1:], getenv, stdin, stdout, stderr)
-	default:
-		return usageError(stderr, fmt.Sprintf("unknown command %q", args[0]))
-	}
-}
-
 func usageError(stderr io.Writer, msg string) error {
 	if _, err := io.WriteString(stderr, usage); err != nil {
 		return err
@@ -72,26 +49,9 @@ func usageError(stderr io.Writer, msg string) error {
 	return errors.Wrap(validate.ErrValidation, msg)
 }
 
-func newKey(stdout, stderr io.Writer) error {
-	priv, err := mldsa.GenerateKey(mldsa.MLDSA87())
-	if err != nil {
-		return err
-	}
-	if _, err = fmt.Fprintln(
-		stdout,
-		base64.StdEncoding.EncodeToString(priv.Bytes()),
-	); err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(
-		stderr,
-		"public key: %s\n",
-		base64.StdEncoding.EncodeToString(priv.PublicKey().Bytes()),
-	)
-	return err
-}
-
-func sign(
+// Run signs the file that args name, without the program name. getenv reads an
+// environment variable.
+func Run(
 	args []string,
 	getenv func(string) string,
 	stdin io.Reader,
@@ -106,7 +66,7 @@ func sign(
 		return errors.Wrap(validate.ErrValidation, err.Error())
 	}
 	if flags.NArg() != 1 || *kid == "" || *version == "" {
-		return usageError(stderr, "sign needs -kid, -version, and one file")
+		return usageError(stderr, "name -kid, -version, and one file")
 	}
 	if strings.HasPrefix(*version, "v") {
 		return usageError(stderr, "-version must not start with v")
