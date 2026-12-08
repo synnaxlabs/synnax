@@ -21,7 +21,8 @@ import (
 var _ = Describe("One clock crash check", func() {
 	// Cesium on the old layout syncs nothing, so each crash image is empty. A profile
 	// whose faults need a sync or a file to read fires none here, so the list holds no
-	// such profile. A push runs 8 run keys for each profile, and a full sweep runs 32.
+	// such profile. Run keys 8 to 31 run only with SYNNAX_TEST_FULL_SWEEP=true, so a
+	// focus on one of them without it runs no spec.
 	for _, p := range []struct {
 		name    string
 		profile crash.Profile

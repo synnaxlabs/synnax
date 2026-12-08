@@ -24,5 +24,15 @@ var _ = Describe("Sweep", func() {
 		Entry("no value", "", 8),
 		Entry("false", "false", 8),
 		Entry("true", "true", 32),
+		Entry("1", "1", 32),
+		Entry("TRUE", "TRUE", 32),
+		Entry("0", "0", 8),
 	)
+
+	It("Should panic on a value that is not a boolean", func() {
+		GinkgoT().Setenv("SYNNAX_TEST_FULL_SWEEP", "yes")
+		Expect(func() { Sweep(8, 32) }).To(PanicWith(ContainSubstring(
+			"SYNNAX_TEST_FULL_SWEEP",
+		)))
+	})
 })
