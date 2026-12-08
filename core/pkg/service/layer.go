@@ -1038,7 +1038,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		},
 		Properties: map[string]func(msgpack.EncodedJSON) error{
 			can.Make: device.CheckProperties[can.Properties](),
-			udp.Make: device.CheckProperties(udp.Properties.CheckLocal),
 		},
 	}); !ok(err, l.Device) {
 		return nil, err
@@ -1593,6 +1592,7 @@ var movedDevices = []resource.Type{
 	resource.TypeSiftEnvironment,
 	resource.TypeSerialPort,
 	resource.TypeTCPServer,
+	resource.TypeUDPSocket,
 }
 
 // typedDevices are the resource types of the devices whose tables hold their own

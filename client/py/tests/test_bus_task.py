@@ -17,8 +17,8 @@ import synnax as sy
 from tests.bus import create_read_entry, create_write_target
 from tests.task_targets import TaskTargets
 
-type ReadTask = sy.udp.ReadTask | sy.tcp.ReadTask | sy.serial.ReadTask
-type WriteTask = sy.udp.WriteTask | sy.tcp.WriteTask | sy.serial.WriteTask
+type ReadTask = sy.tcp.ReadTask | sy.serial.ReadTask
+type WriteTask = sy.tcp.WriteTask | sy.serial.WriteTask
 
 
 def _transports(kind: str) -> list[object]:
@@ -33,7 +33,6 @@ def _transports(kind: str) -> list[object]:
             marks=getattr(pytest.mark, name),
         )
         for name, module, framing in [
-            ("udp", sy.udp, None),
             ("tcp", sy.tcp, sy.icd.CobsFraming()),
             ("serial", sy.serial, sy.icd.CobsFraming()),
         ]
