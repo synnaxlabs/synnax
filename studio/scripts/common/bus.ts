@@ -54,6 +54,7 @@ export const GAS_ANALYZER: Connection = {
   command: "Connect TCP device",
   title: "TCP device",
   name: "Gas analyzer",
+  treePrefix: "tcp_server:",
   fill: async (session, modal) => {
     await setText(session, modal, "Host", "192.168.1.20");
     await setText(session, modal, "Port", "4001");
