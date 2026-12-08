@@ -18,12 +18,8 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::Deserialize;
 
-/// PLACEHOLDER: not a real key, so every statement fails to verify. Replace it with the
-/// ML-DSA-87 public key that signs releases before this ships.
-const PLACEHOLDER_KEY: [u8; 2592] = [0; 2592];
-
 /// The ML-DSA-87 public keys that sign releases, by key id.
-pub const KEYS: &[(&str, &[u8])] = &[("1", &PLACEHOLDER_KEY)];
+pub const KEYS: &[(&str, &[u8])] = &[("1", include_bytes!("ml_dsa_87.pub"))];
 
 const ALGORITHM: &str = "ML-DSA-87";
 const TYPE: &str = "synnax-release";
