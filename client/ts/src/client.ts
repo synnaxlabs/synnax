@@ -35,7 +35,7 @@ import { control } from "@/control";
 import { device } from "@/device";
 import { enumeration } from "@/enumeration";
 import { env } from "@/env";
-import { errorsMiddleware, isConnectionError } from "@/errors";
+import { createErrorsMiddleware, isConnectionError } from "@/errors";
 import { ethercat } from "@/ethercat";
 import { framer } from "@/framer";
 import { group } from "@/group";
@@ -462,9 +462,9 @@ export default class Synnax extends framer.Client {
       streamOpenTimeout: parsedParams.streamOpenTimeout,
       streamKeepAlive: parsedParams.streamKeepAlive,
     });
-    transport.use(errorsMiddleware);
+    transport.use(createErrorsMiddleware(address));
     const tokenless = new Transport({ url: address, insecure, connector });
-    tokenless.use(errorsMiddleware);
+    tokenless.use(createErrorsMiddleware(address));
     // The arrow reads this.channels only when called, after construction completes.
     const retrieveChannels: framer.ChannelRetriever = async (lookups) =>
       (

@@ -36,8 +36,8 @@ import {
 import { env } from "@/env";
 import {
   AuthError,
+  createErrorsMiddleware,
   DisconnectedError,
-  errorsMiddleware,
   InternalError,
 } from "@/errors";
 import { license } from "@/license";
@@ -99,7 +99,7 @@ export const check = async (params: CheckParams): Promise<Status> => {
   const insecure = env.resolveInsecure(params, { warn: false }) ?? false;
   const endpoint = new url.URL({ host, port: Number(port) });
   const transport = new Transport({ url: endpoint, insecure });
-  transport.use(errorsMiddleware);
+  transport.use(createErrorsMiddleware(endpoint));
   const cfg: Config = {
     clientVersion: __VERSION__,
     escalateAfter: 1,

@@ -30,7 +30,7 @@ import { env } from "@/env";
 import {
   APIKeyUnavailableError,
   AuthError,
-  errorsMiddleware,
+  createErrorsMiddleware,
   ExpiredTokenError,
   InvalidTokenError,
   MissingCredentialsError,
@@ -108,11 +108,12 @@ export interface TokenlessParams {
  */
 export const createTokenlessClient = (params: TokenlessParams): UnaryClient => {
   const { host, port } = params;
+  const address = new url.URL({ host, port: Number(port) });
   const transport = new Transport({
-    url: new url.URL({ host, port: Number(port) }),
+    url: address,
     insecure: env.resolveInsecure(params) ?? false,
   });
-  transport.use(errorsMiddleware);
+  transport.use(createErrorsMiddleware(address));
   return transport.unaryNoRetry;
 };
 

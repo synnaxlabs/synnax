@@ -7,8 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Middleware, Timeout, Unreachable } from "@synnaxlabs/freighter";
-import { array, errors, strings } from "@synnaxlabs/x";
+import {
+  type Middleware,
+  NoTLS,
+  Timeout,
+  Unreachable,
+  UntrustedCertificate,
+} from "@synnaxlabs/freighter";
+import { array, errors, strings, type url } from "@synnaxlabs/x";
 import { z } from "zod";
 
 export class SynnaxError extends errors.createTyped("sy") {}
@@ -381,14 +387,37 @@ const encode: errors.Encoder = (error) => {
 
 errors.register({ encode, decode });
 
-export const errorsMiddleware: Middleware = async (ctx, next) => {
-  try {
-    return await next(ctx);
-  } catch (err) {
-    if (err instanceof Unreachable) {
-      const message = `Cannot reach Core at ${err.url.host}:${err.url.port}`;
-      err.message = err.hint == null ? message : `${message}. ${err.hint}`;
+/**
+ * @returns a middleware that decodes the errors of a transport to the Core at address,
+ * and says in each connection error what the user can do about it.
+ */
+export const createErrorsMiddleware =
+  (address: url.URL): Middleware =>
+  async (ctx, next) => {
+    try {
+      return await next(ctx);
+    } catch (err) {
+      if (err instanceof Unreachable) {
+        const message = `Cannot reach Core at ${err.url.host}:${err.url.port}`;
+        err.message = err.hint == null ? message : `${message}. ${err.hint}`;
+      }
+      const core = `${address.host}:${address.port}`;
+      // A request can carry the error of a nested request, such as a login.
+      if (err instanceof NoTLS && !(err.cause instanceof NoTLS))
+        throw new NoTLS(
+          `The Core at ${core} does not use TLS. If it runs with --insecure, set ` +
+            "insecure: true or SYNNAX_CLIENT_INSECURE=true.",
+          { cause: err },
+        );
+      if (
+        err instanceof UntrustedCertificate &&
+        !(err.cause instanceof UntrustedCertificate)
+      )
+        throw new UntrustedCertificate(
+          `The certificate of the Core at ${core} is not trusted. Set caCert or ` +
+            "SYNNAX_CA_CERT to the CA certificate that signed it.",
+          { cause: err },
+        );
+      throw errors.fromUnknown(err);
     }
-    throw errors.fromUnknown(err);
-  }
-};
+  };

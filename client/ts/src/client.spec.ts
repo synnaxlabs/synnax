@@ -23,7 +23,12 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { type Middleware, trustCA } from "@synnaxlabs/freighter";
+import {
+  type Middleware,
+  NoTLS,
+  trustCA,
+  UntrustedCertificate,
+} from "@synnaxlabs/freighter";
 import { TimeSpan, url } from "@synnaxlabs/x";
 import {
   afterAll,
@@ -283,9 +288,16 @@ describe("constructor with caCert", () => {
       onRetry: () => {},
       onInternalError: () => {},
     });
-    await expect(client.channels.retrieve(["ch"])).rejects.toThrow(
+    const err = await client.channels.retrieve(["ch"]).catch((e: unknown) => e);
+    expect(NoTLS.matches(err)).toBe(true);
+    expect(err).toHaveProperty(
+      "message",
       `The Core at 127.0.0.1:${port} does not use TLS. If it runs with --insecure, ` +
         "set insecure: true or SYNNAX_CLIENT_INSECURE=true.",
+    );
+    expect(err).toHaveProperty(
+      "cause.message",
+      `https://127.0.0.1:${port}/api/v1/auth/session/create does not use TLS`,
     );
     await client.close();
     server.closeAllConnections();
@@ -469,6 +481,26 @@ describe("caCert", () => {
     expect(client.params.insecure).toBe(false);
     await expect(client.connect()).rejects.toThrow("HTTP 500");
     expect(requests).toContain("/api/v1/auth/session/create");
+    await client.close();
+  });
+
+  it("should name the Core and caCert when the certificate is not trusted", async () => {
+    const client = new Synnax({
+      host: "127.0.0.1",
+      port,
+      ...TEST_CREDENTIALS,
+      retry: FAST_RETRY,
+      onRetry: () => {},
+      onInternalError: () => {},
+    });
+    const err = await client.connect().catch((e: unknown) => e);
+    expect(UntrustedCertificate.matches(err)).toBe(true);
+    expect(err).toHaveProperty(
+      "message",
+      `The certificate of the Core at 127.0.0.1:${port} is not trusted. Set caCert ` +
+        "or SYNNAX_CA_CERT to the CA certificate that signed it.",
+    );
+    expect(err).toHaveProperty("cause.message", expect.stringMatching(/not trusted$/));
     await client.close();
   });
 
