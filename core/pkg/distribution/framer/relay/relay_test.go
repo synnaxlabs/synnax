@@ -552,7 +552,10 @@ var _ = Describe("Relay", func() {
 						writes.Inlet() <- relay.Response{
 							Frame: frame.NewUnary(key, telem.NewSeriesV(v)),
 						}
-						Eventually(live.Outlet()).Should(Receive())
+						Eventually(
+							live.Outlet(),
+						).WithPolling(time.Millisecond).
+							Should(Receive())
 					}
 				}
 				warnings := func() int {
@@ -616,7 +619,10 @@ var _ = Describe("Relay", func() {
 						freeWrites.Inlet() <- relay.Response{
 							Frame: frame.NewUnary(key, telem.NewSeriesV(v)),
 						}
-						Eventually(live.Outlet()).Should(Receive())
+						Eventually(
+							live.Outlet(),
+						).WithPolling(time.Millisecond).
+							Should(Receive())
 					}
 				}
 				// drain reads the outlet until it stays empty. It returns the frames
@@ -629,7 +635,7 @@ var _ = Describe("Relay", func() {
 						var res relay.Response
 						select {
 						case res = <-out.Outlet():
-						case <-time.After(50 * time.Millisecond):
+						case <-time.After(200 * time.Millisecond):
 							return frames, markers
 						}
 						if res.Missed {
@@ -752,7 +758,10 @@ var _ = Describe("Relay", func() {
 							},
 						)
 						freeWrites.Inlet() <- relay.Response{Frame: fr}
-						Eventually(live.Outlet()).Should(Receive())
+						Eventually(
+							live.Outlet(),
+						).WithPolling(time.Millisecond).
+							Should(Receive())
 					}
 				}
 				marker := func() relay.Response {
@@ -906,7 +915,10 @@ var _ = Describe("Relay", func() {
 					freeWrites.Inlet() <- relay.Response{
 						Frame: frame.NewUnary(key, telem.NewSeriesV(v)),
 					}
-					Eventually(live.Outlet()).Should(Receive())
+					Eventually(
+						live.Outlet(),
+					).WithPolling(time.Millisecond).
+						Should(Receive())
 				}
 				stop()
 				var received []relay.Response
