@@ -13,7 +13,7 @@ from __future__ import annotations
 __lazy_modules__ = ["pandas", "pandas.api.extensions"]
 
 import sys
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from functools import cache
@@ -370,17 +370,7 @@ class Frame:
         for k in cols:
             if k in index_cols.values():
                 continue
-            t = _time_index(
-                np.concatenate(
-                    [
-                        np.empty(0, dtype=np.int64),
-                        *(
-                            _sample_times(s, lookups[c])
-                            for s, c in zip(self[k].series, clocks[k], strict=True)
-                        ),
-                    ]
-                )
-            )
+            t = _time_index(_sample_times(self[k].series, clocks[k], lookups))
             if len(t) == len(merged):
                 data[names[k]] = _column(self[k], t)
             else:
@@ -429,30 +419,96 @@ class _ClockTimes:
     """
 
     def __init__(self, times: Sequence[Series]) -> None:
-        self._times = sorted(times, key=lambda t: int(t.alignment))
-        self._starts = [int(t.alignment) for t in self._times]
+        self.times = times
+        self._sorted = sorted(times, key=lambda t: int(t.alignment))
+        self._starts = [int(t.alignment) for t in self._sorted]
 
     def slice(self, series: Series) -> Series | None:
-        """Returns the samples of a time series that holds every alignment of series,
-        in the order of series, or None if none does.
+        """Returns the stamps at the alignments of series, in its order, or None if
+        the time series of the clock do not hold every one. The stamps can come from
+        adjacent time series.
         """
         for i in range(bisect_right(self._starts, int(series.alignment)) - 1, -1, -1):
-            time = self._times[i]
-            step = time.alignment_multiple
-            start = int(series.alignment) - self._starts[i]
-            if step != series.alignment_multiple or start % step != 0:
+            pieces = self._pieces(i, series)
+            if pieces is None:
                 continue
-            offset = start // step
-            if offset + len(series) <= len(time):
-                return time[offset : offset + len(series)]
+            if len(pieces) == 1:
+                return pieces[0]
+            return Series(
+                np.concatenate([p.to_numpy() for p in pieces]),
+                data_type=pieces[0].data_type,
+                alignment=series.alignment,
+                alignment_multiple=series.alignment_multiple,
+                clock=pieces[0].clock,
+            )
         return None
 
+    def _pieces(self, i: int, series: Series) -> list[Series] | None:
+        step = series.alignment_multiple
+        at = int(series.alignment)
+        left = len(series)
+        pieces: list[Series] = []
+        while True:
+            time = self._sorted[i]
+            start = at - self._starts[i]
+            if time.alignment_multiple != step or start < 0 or start % step != 0:
+                return None
+            offset = start // step
+            taken = min(left, len(time) - offset)
+            if taken < 0 or (taken == 0 and left > 0):
+                return None
+            pieces.append(time[offset : offset + taken])
+            at += taken * step
+            left -= taken
+            i = bisect_left(self._starts, at)
+            if left == 0:
+                return pieces
+            if i == len(self._sorted):
+                return None
 
-def _sample_times(series: Series, times: _ClockTimes) -> npt.NDArray[np.int64]:
-    time = times.slice(series)
-    if time is None:
-        raise ValueError("A channel has samples at alignments its index does not hold.")
-    return np.asarray(time.to_numpy(), dtype=np.int64)
+
+def _sample_times(
+    series: Sequence[Series], clocks: Sequence[int], lookups: Mapping[int, _ClockTimes]
+) -> npt.NDArray[np.int64]:
+    """Returns the stamp of each sample of a channel, where clocks holds the clock of
+    each of its series.
+    """
+    times = lookups[clocks[0]].times if len(set(clocks)) == 1 else []
+    # A frame built by hand leaves its series at alignment 0, so its alignments do not
+    # name its samples; when they match the time, the position does.
+    if len(times) > 0 and np.array_equal(_alignments(series), _alignments(times)):
+        return _stamps(times)
+    stamps: list[Series] = []
+    for s, c in zip(series, clocks, strict=True):
+        time = lookups[c].slice(s)
+        if time is None:
+            raise ValueError(
+                "A channel has samples at alignments its index does not hold."
+            )
+        stamps.append(time)
+    return _stamps(stamps)
+
+
+def _stamps(times: Sequence[Series]) -> npt.NDArray[np.int64]:
+    return np.concatenate(
+        [
+            np.empty(0, dtype=np.int64),
+            *(np.asarray(t.to_numpy(), np.int64) for t in times),
+        ]
+    )
+
+
+def _alignments(series: Sequence[Series]) -> npt.NDArray[np.uint64]:
+    return np.concatenate(
+        [
+            np.empty(0, dtype=np.uint64),
+            *(
+                np.uint64(int(s.alignment))
+                + np.arange(len(s), dtype=np.uint64) * np.uint64(s.alignment_multiple)
+                for s in series
+            ),
+        ]
+    )
 
 
 def _time_index(stamps: npt.NDArray[np.int64]) -> pd.DatetimeIndex:

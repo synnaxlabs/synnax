@@ -269,6 +269,57 @@ class TestFrameToDF:
         assert dog.index.astype("int64").tolist() == [10, 20, 40]
         assert dog.tolist() == [1.5, 2.5, 4.5]
 
+    def test_appended_frames_built_by_hand(self) -> None:
+        """Should stamp each sample by its position when frames built by hand, with
+        every series at alignment 0, are appended."""
+        f = sy.Frame(
+            {
+                1: sy.Series([10, 20], data_type=sy.DataType.TIMESTAMP),
+                2: sy.Series([1.5, 2.5]),
+            }
+        )
+        f.append(
+            sy.Frame(
+                {
+                    1: sy.Series([30, 40], data_type=sy.DataType.TIMESTAMP),
+                    2: sy.Series([3.5, 4.5]),
+                }
+            )
+        )
+        f.names = {1: "time", 2: "dog"}
+        f.indexes = {1: 1, 2: 1}
+        df = f.to_df()
+        assert list(df.index.astype("int64")) == [10, 20, 30, 40]
+        assert df["dog"].tolist() == [1.5, 2.5, 3.5, 4.5]
+
+    def test_series_across_two_index_series(self) -> None:
+        """Should stamp a series whose samples span two series of its index."""
+        f = sy.Frame(
+            [1, 1, 2],
+            [
+                sy.Series(
+                    [1, 2, 3, 4],
+                    data_type=sy.DataType.TIMESTAMP,
+                    alignment=sy.Alignment(0, 0),
+                ),
+                sy.Series(
+                    [5, 6, 7, 8],
+                    data_type=sy.DataType.TIMESTAMP,
+                    alignment=sy.Alignment(0, 4),
+                ),
+                sy.Series(
+                    [2.5, 3.5, 4.5, 5.5],
+                    data_type=sy.DataType.FLOAT64,
+                    alignment=sy.Alignment(0, 2),
+                ),
+            ],
+        )
+        f.names = {1: "time", 2: "dog"}
+        f.indexes = {1: 1, 2: 1}
+        dog = f.to_df()["dog"].dropna()
+        assert dog.index.astype("int64").tolist() == [3, 4, 5, 6]
+        assert dog.tolist() == [2.5, 3.5, 4.5, 5.5]
+
     def test_equal_lengths_at_other_alignments(self) -> None:
         """Should fail when equal length series are at different alignments."""
         stamps = sy.Series(
@@ -1723,6 +1774,24 @@ class TestFrameTime:
         time = fr.time(fr[3].series[0])
         assert list(time) == [5]
         assert time.alignment == sy.Alignment(0, 0)
+
+    def test_time_of_a_series_across_two_time_series(self) -> None:
+        """Should give a series that spans two time series of its clock the stamps of
+        both, in order."""
+        fr = _read(
+            [3],
+            sy.Frame(
+                [3, 1, 1],
+                [
+                    _values([2.5, 3.5, 4.5, 5.5], 2, 1),
+                    _stamps([1, 2, 3, 4], 0, 1),
+                    _stamps([5, 6, 7, 8], 4, 1),
+                ],
+            ),
+        )
+        time = fr.time(fr[3].series[0])
+        assert list(time) == [3, 4, 5, 6]
+        assert time.alignment == sy.Alignment(0, 2)
 
     def test_time_slices_to_its_data(self) -> None:
         """Should give a series only the stamps at its own alignments."""
