@@ -515,7 +515,7 @@ describe("caCert", () => {
     expect(err).toHaveProperty(
       "message",
       `The certificate of the Core at 127.0.0.1:${port} is not trusted. Set caCert ` +
-        "or SYNNAX_CA_CERT to the CA certificate that signed it.",
+        "or SYNNAX_CLIENT_CA_CERT to the CA certificate that signed it.",
     );
     expect(err).toHaveProperty("cause.message", expect.stringMatching(/not trusted$/));
     await client.close();
