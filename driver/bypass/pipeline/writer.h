@@ -150,15 +150,18 @@ public:
     set_authority(const ::driver::pipeline::Authorities &authorities) override {
         if (auto err = authorities.validate()) return err;
         // The frames queued before the change spool with the channels held before it.
+        // The forwarder queues the change before states changes, so it can tell which
+        // frames came before.
         Filter before;
         if (this->filter != nullptr) before = this->filter->pin(this->cfg.channels);
+        auto err = this->forwarder->set_authority(authorities, std::move(before));
         this->states->set_authority(
             this->cfg.subject,
             this->id,
             authorities.keys.empty() ? this->cfg.channels : authorities.keys,
             authorities.authorities
         );
-        return this->forwarder->set_authority(authorities, std::move(before));
+        return err;
     }
 
     ~Writer() override { this->close_gate(); }

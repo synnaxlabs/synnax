@@ -475,42 +475,65 @@ class Forwarder {
         }
     }
 
-    /// @brief stores the channels of fr that keep returns in the segment of the outage,
-    /// and starts one when there is none. Ends the segment when it refuses fr, so the
-    /// next frame starts a new one.
-    x::errors::Error store(const x::telem::Frame &fr, const Filter &keep) {
-        x::telem::Frame kept;
-        const auto *out = &fr;
-        if (keep) {
-            kept = keep(fr);
-            if (kept.empty()) return x::errors::NIL;
-            out = &kept;
-        }
+    /// @brief stores fr in the segment of the outage, and starts one when there is
+    /// none. Ends the segment when it refuses fr, so the next frame starts a new one.
+    x::errors::Error store(const x::telem::Frame &fr) {
         if (this->segment == nullptr) {
             auto [seg, err] = this->open_segment();
             if (err) return err;
             this->segment = std::move(seg);
         }
-        const auto err = this->segment->write(*out);
+        const auto err = this->segment->write(fr);
         if (err) this->close_segment();
         return err;
+    }
+
+    /// @returns the channels of the frames of batch that the forwarder may write, in
+    /// the order of batch, with an empty frame for each other op. A frame keeps the
+    /// channels from before the next authority change after it.
+    std::vector<x::telem::Frame> kept_frames() {
+        const auto apply = [](const Filter &keep, const x::telem::Frame &fr) {
+            return keep ? keep(fr) : fr.shallow_copy();
+        };
+        std::vector<x::telem::Frame> kept(this->batch.size());
+        const Filter *keep = nullptr;
+        size_t tail = this->batch.size();
+        for (size_t i = this->batch.size(); i-- > 0;) {
+            if (this->batch[i].before) keep = &this->batch[i].before;
+            if (keep == nullptr) tail = i;
+            const auto *fr = std::get_if<x::telem::Frame>(&this->batch[i].op);
+            if (fr != nullptr) kept[i] = apply(keep ? *keep : this->filter, *fr);
+        }
+        // The frames after the last change of the batch keep the channels from before
+        // the first change in the queue. The writer queues a change before the
+        // authority changes, so with none queued, the live filter above holds.
+        Filter queued;
+        {
+            std::lock_guard lock(this->mu);
+            for (const auto &entry: this->queue)
+                if (entry.before) {
+                    queued = entry.before;
+                    break;
+                }
+        }
+        if (queued)
+            for (size_t i = tail; i < this->batch.size(); i++)
+                if (const auto *fr = std::get_if<x::telem::Frame>(&this->batch[i].op))
+                    kept[i] = queued(*fr);
+        return kept;
     }
 
     /// @brief stores the frames of batch in the spool, drops and counts the ones it
     /// does not take, and keeps its authority changes for the next open.
     void spool_batch() {
         size_t unspooled = 0;
-        // A frame keeps the channels of the authority before the next change after it.
-        std::vector<const Filter *> filters(this->batch.size());
-        const Filter *keep = &this->filter;
-        for (size_t i = this->batch.size(); i-- > 0;) {
-            if (this->batch[i].before) keep = &this->batch[i].before;
-            filters[i] = keep;
-        }
+        const auto kept = this->kept_frames();
         for (size_t i = 0; i < this->batch.size(); i++) {
             const auto &entry = this->batch[i];
-            if (const auto *fr = std::get_if<x::telem::Frame>(&entry.op)) {
-                if (auto err = this->store(*fr, *filters[i])) {
+            if (std::holds_alternative<x::telem::Frame>(entry.op)) {
+                const auto err = kept[i].empty() ? x::errors::NIL
+                                                 : this->store(kept[i]);
+                if (err) {
                     if (!this->spool_err)
                         LOG(WARNING)
                             << "[bypass.forwarder] " << this->config.subject.name

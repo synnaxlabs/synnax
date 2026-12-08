@@ -1620,6 +1620,45 @@ TEST_F(ForwarderSpoolTest, SpoolsFramesBeforeAChangeWithTheFilterBeforeIt) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
+/// @brief it should spool a batch that it took before an authority change with the
+/// filter from before the change, also when the change comes while it spools.
+TEST_F(ForwarderSpoolTest, SpoolsATakenBatchWithTheFilterBeforeALaterChange) {
+    const auto server = factory({freighter::UNREACHABLE});
+    auto handed_off = std::make_shared<std::atomic<bool>>(false);
+    auto entered = std::make_shared<std::promise<void>>();
+    auto release = std::make_shared<std::promise<void>>();
+    auto released = release->get_future().share();
+    auto calls = std::make_shared<std::atomic<int>>(0);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.forward_interval = x::telem::HOUR,
+         .forward_size = FRAME_SIZE,
+         .breaker = {.base_interval = x::telem::HOUR},
+         .open_segment = this->open_segment(),
+         .filter = [=](const x::telem::Frame &fr) {
+             if ((*calls)++ == 0) {
+                 entered->set_value();
+                 released.wait();
+             }
+             if (handed_off->load()) return x::telem::Frame();
+             return fr.shallow_copy();
+         }}
+    );
+    ASSERT_NIL(forwarder.opened());
+    ASSERT_NIL(forwarder.write(frame(0)));
+    entered->get_future().wait();
+    ASSERT_NIL(forwarder.set_authority(
+        {.keys = {1}, .authorities = {0}},
+        [](const x::telem::Frame &fr) { return fr.shallow_copy(); }
+    ));
+    *handed_off = true;
+    release->set_value();
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(this->spooled(), std::vector<float>{0});
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
 /// @brief it should start a new segment after the spool refuses a frame, so it spools
 /// the frames after it.
 TEST_F(ForwarderSpoolTest, StartsANewSegmentAfterARefusedFrame) {
