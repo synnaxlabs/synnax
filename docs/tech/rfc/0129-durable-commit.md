@@ -72,11 +72,11 @@ what is not durable.
 writers, and the writes that are queued but not yet readable. It then reserves the
 range, so two writers cannot both take a range before a round. A refusal returns at
 `Write`, as a refused commit does today. Each write takes the next sequence number of
-its writer. Under the writer's short lock (RFC 0121 §4.2), `Write` moves its records to
-the writer's pending list and wakes the round. It never syncs, and never waits: a
-segment at the size cap seals in the round. The round cuts a pending list into entries
-of at most the entry limit (`cesium/writer_log.go:28-30, 562-565`), at clock write
-bounds, so a stalled round grows the list, never an entry past what a log frame holds.
+the DB. Under the writer's short lock (RFC 0121 §4.2), `Write` moves its records to the
+writer's pending list and wakes the round. It never syncs, and never waits: a segment at
+the size cap seals in the round. The round cuts a pending list into entries of at most
+the entry limit (`cesium/writer_log.go:28-30, 562-565`), at clock write bounds, so a
+stalled round grows the list, never an entry past what a log frame holds.
 
 **The round**: One round loop per DB runs on its own goroutine, as `Log.Run` does, and
 sends only its steps to the sync executor (`cesium/options.go:162-166`), so no executor
@@ -94,6 +94,10 @@ round makes it readable, or returns at once when no write is pending or in a rou
 is the only call that waits. `EndDomain` and `Close` queue their records and return, and
 the round still makes them durable. A caller that needs durability calls `Commit` after
 them.
+
+**Wait by sequence**: `Write` returns the DB sequence of the write. `DB.Wait(seq)` waits
+until every write up to `seq` is readable, as `Commit` does, and needs no writer handle.
+So a caller can wait for its writes after a handoff or a close took the writer from it.
 
 **Failure**: A failed segment sync takes back the writes of that clock write (RFC 0121
 §5.4 step 4). A failed log sync fails the log for every writer until a restart
@@ -124,16 +128,17 @@ dropped-sample refusal of the Core
 write on a shared clock (`session.go:214-220`). Phase 6 drops that call with the Cesium
 change, so no build of `main` makes a live write wait for a round. `CommandCommit` and
 `CommandEndDomain` call Cesium (`EndDomain` then `Commit`) and answer after it returns.
-That holds the session's next request, which the caller asked for. Session close calls
-`Commit` on every writer of the session, its own writers included, in place of the sync
-in `leave` (`clock.go:178`). It does so after `unlock` and before `closeOwn`
-(`session.go:128-134`), so a closed session's writes are durable and readable when the
-close returns. Every `Commit` runs after the session releases the clock entry's lock
-(`clock.go:324-331, 403-430`). Under the lock, the clock calls only `Write`,
-`EndDomain`, `Handoff`, and `Close`, which never wait, so a transfer of control on that
-clock never waits for a round. `maybeSync`, `persistInterval`, and
-`AutoIndexPersistInterval` go. The `Sync` field of `writer.Config` (ack every write)
-stays: it is not about durability.
+That holds the session's next request, which the caller asked for. Session close keeps
+the sequence of its last write and, after `unlock` (`session.go:128`), calls `DB.Wait`
+on it in place of the sync in `leave` (`clock.go:178`). That covers a shared clock
+writer that `followAll` handed to another session or closed under the lock
+(`clock.go:94-98, 115-117`). It then closes its own writers (`closeOwn`), so a closed
+session's writes are durable and readable when the close returns. Every `Commit` runs
+after the session releases the clock entry's lock (`clock.go:324-331, 403-430`). Under
+the lock, the clock calls only `Write`, `EndDomain`, `Handoff`, and `Close`, which never
+wait, so a transfer of control on that clock never waits for a round. `maybeSync`,
+`persistInterval`, and `AutoIndexPersistInterval` go. The `Sync` field of
+`writer.Config` (ack every write) stays: it is not about durability.
 
 ### 4.2 Wire and clients
 
