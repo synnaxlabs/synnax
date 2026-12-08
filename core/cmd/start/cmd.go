@@ -49,6 +49,10 @@ type Options struct {
 	WeakPasswordHashes bool
 }
 
+func (o Options) coreConfig() CoreConfig {
+	return CoreConfig{weakPasswordHashes: new(o.WeakPasswordHashes)}
+}
+
 // NewCmd returns the command that starts a Synnax Core.
 func NewCmd(opts Options) *cobra.Command {
 	cmd := &cobra.Command{
@@ -107,10 +111,9 @@ func run(cmd *cobra.Command, opts Options) error {
 		ins.L.Error("invalid configuration", zap.Error(err))
 		return err
 	}
-	cfg.weakPasswordHashes = new(opts.WeakPasswordHashes)
 
 	sCtx.Go(func(stop context.Context) error {
-		return BootupCore(ctx, stop, nil, cfg)
+		return BootupCore(ctx, stop, nil, cfg, opts.coreConfig())
 	}, xsignal.WithKey("start"), xsignal.RecoverWithErrOnPanic())
 
 	forceCtx, forceCancel := xsignal.Isolated(xsignal.WithInstrumentation(ins))
