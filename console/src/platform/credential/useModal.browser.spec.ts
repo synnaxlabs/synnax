@@ -566,7 +566,7 @@ describe("useModal", () => {
     await openModal(Credential.useModal, { client, params: { subject: id } });
     // the password's form shows once the read that also gates the invite answers, and
     // the permission reads that would show the invite answer after it
-    await screen.findByPlaceholderText("New password");
+    await screen.findByLabelText(/^New password/);
     await expectAlways(() => expect(screen.queryByText("Create invite")).toBeNull());
   });
 
