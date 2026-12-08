@@ -92,7 +92,7 @@ describe("Sift.Environment.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("Environment name"), {
       target: { value: uniqueName("sift_env") },
     });
-    fireEvent.change(screen.getByPlaceholderText("grpc-api.siftstack.com"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "sift.example.com" },
     });
     fireEvent.click(await findDialogTriggerByText("Select a secret"));
