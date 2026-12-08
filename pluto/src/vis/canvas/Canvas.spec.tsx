@@ -16,7 +16,9 @@ import {
 } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
+import { Aether } from "@/aether";
 import { aether } from "@/aether/aether";
 import { Alamos } from "@/alamos";
 import { alamos } from "@/alamos/aether";
@@ -27,6 +29,7 @@ import { Theming } from "@/theming";
 import { theming } from "@/theming/aether";
 import { Canvas } from "@/vis/canvas";
 import { canvas } from "@/vis/canvas/aether";
+import { render as visRender } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
 
 const Probe = () => <span>{Canvas.useGPUMissing() ? "missing" : "present"}</span>;
@@ -50,6 +53,27 @@ const findCanvas = (node: aether.Component): canvas.Canvas | null => {
   }
   return null;
 };
+
+const probeStateZ = z.object({});
+const probeUpdated = vi.fn();
+
+// Stands in for a component that draws with the render context.
+class RenderProbe extends aether.Leaf<typeof probeStateZ> {
+  static readonly TYPE = "RenderProbe";
+  override schema = probeStateZ;
+
+  override afterUpdate(ctx: aether.Context): void {
+    visRender.Context.use(ctx);
+    probeUpdated();
+  }
+}
+
+const Drawn = (): null => {
+  Aether.use({ type: RenderProbe.TYPE, schema: probeStateZ, initialState: {} });
+  return null;
+};
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 
 const renderCanvas = (handoff?: Canvas.Handoff) =>
   render(
@@ -215,6 +239,33 @@ describe("Canvas", () => {
       renderCanvas("bitmap");
       await screen.findByText("missing");
       expect(ports.map((p) => p.closed)).toEqual([true]);
+    });
+  });
+
+  describe("wake", () => {
+    it("should draw each component again when the window gains or loses focus", async () => {
+      probeUpdated.mockClear();
+      const recorder = canvasTest.record();
+      installOffscreen([canvasTest.createGL().gl, recorder.upper2d, recorder.lower2d]);
+      render(
+        <Canvas.Canvas resizeDebounce={0}>
+          <Drawn />
+        </Canvas.Canvas>,
+        { registry: { ...canvas.REGISTRY, [RenderProbe.TYPE]: RenderProbe } },
+      );
+      await waitFor(() => expect(probeUpdated).toHaveBeenCalled());
+      await act(settle);
+      const settled = probeUpdated.mock.calls.length;
+      await act(settle);
+      expect(probeUpdated).toHaveBeenCalledTimes(settled);
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      await waitFor(() => expect(probeUpdated).toHaveBeenCalledTimes(settled + 1));
+      act(() => {
+        window.dispatchEvent(new Event("blur"));
+      });
+      await waitFor(() => expect(probeUpdated).toHaveBeenCalledTimes(settled + 2));
     });
   });
 

@@ -36,11 +36,31 @@ const createCanvases = () => ({
   upper2dCanvas: new OffscreenCanvas(0, 0),
 });
 
-export class Canvas extends aether.Composite<typeof canvasStateZ> {
+export const canvasMethodsZ = {
+  /** Draws each component on the canvas again. */
+  wake: z.function({ input: z.tuple([]), output: z.void() }),
+};
+
+export class Canvas
+  extends aether.Composite<
+    typeof canvasStateZ,
+    {},
+    aether.Component,
+    typeof canvasMethodsZ
+  >
+  implements aether.HandlersFromSchema<typeof canvasMethodsZ>
+{
   static readonly TYPE = "Canvas";
 
   override schema = canvasStateZ;
+  override methods = canvasMethodsZ;
   renderCtx: render.Context | null = null;
+
+  wake(): void {
+    // Publishing the render context again re-runs each component that reads it.
+    this.runAfterUpdate();
+    this.propagate();
+  }
 
   override afterUpdate(ctx: aether.Context): void {
     if (!this.state.bootstrapped) {

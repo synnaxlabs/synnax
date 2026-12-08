@@ -119,9 +119,10 @@ export const Canvas = ({
   className,
   ...rest
 }: CanvasProps): ReactElement => {
-  const [{ path }, { bootstrapped, gpuMissing, dpr }, setState] = Aether.use({
+  const [{ path }, { bootstrapped, gpuMissing, dpr }, setState, methods] = Aether.use({
     type: canvas.Canvas.TYPE,
     schema: canvas.canvasStateZ,
+    methods: canvas.canvasMethodsZ,
     initialState: ZERO_PROPS,
   });
 
@@ -172,11 +173,10 @@ export const Canvas = ({
     return () => query.removeEventListener("change", handleChange);
   }, [dpr]);
 
-  // A focus or blur re-renders to wake sleeping render contexts.
+  // A focus or blur draws again to wake sleeping render contexts.
   useEffect(() => {
     const handler = () => {
-      if (!canvases.current.bootstrapped || elRef.current == null) return;
-      setState((p) => withRegion(p, box.construct(elRef.current ?? box.ZERO)));
+      if (canvases.current.bootstrapped) methods.wake();
     };
     window.addEventListener("focus", handler);
     window.addEventListener("blur", handler);
@@ -184,7 +184,7 @@ export const Canvas = ({
       window.removeEventListener("focus", handler);
       window.removeEventListener("blur", handler);
     };
-  }, [setState]);
+  }, [methods]);
 
   const refCallback = (el: HTMLCanvasElement | null) => {
     if (el == null) return;
