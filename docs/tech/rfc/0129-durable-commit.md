@@ -90,7 +90,28 @@ TypeScript, Python, and C++ clients mark the options deprecated and send nothing
 ### 4.3 Old layout
 
 The old layout has no log. Its `Sync` writes the index and syncs no file
-(`cesium/writer.go:73-74`), so it survives a kill but not a power loss. See §5.3 and §9.
+(`cesium/writer.go:73-74`), so it survives a kill but not a power loss. Its rounds do
+the same: a round writes the index of each pending write, at about 9 µs, and syncs no
+file. So on the old layout a commit survives a kill now, and a power loss once SY-6579
+makes the pointer log the only layout. No work goes into syncing a layout that is being
+removed. §9 holds the other choice.
+
+### 4.4 One full flush per round on macOS
+
+On macOS, Go's `File.Sync` is `F_FULLFSYNC` (`internal/poll/fd_fsync_darwin.go`), which
+also flushes the drive cache. A round that syncs n segments pays n full flushes, so a
+durable commit at 100 writers takes about 1 s (§5.1). On macOS a round syncs each
+segment with plain `fsync`, which moves its bytes to the drive, then makes one
+`F_FULLFSYNC` barrier, then writes the log and syncs it with `F_FULLFSYNC`. That is two
+full flushes per round, at any count of writers. Other systems keep `File.Sync`.
+
+The design rests on one claim: that `F_FULLFSYNC` on one file flushes the bytes that
+`fsync` moved to the drive for other files. Apple's page says it asks the drive to
+"flush all buffered data", but does not name other files. Phase 3 proves it before any
+round relies on it: a fault file system spec checks the order (no log record is durable
+before the barrier returns), and a power-cut test on a Mac with an internal drive and
+APFS checks the drive. If the power-cut test fails, macOS keeps one `F_FULLFSYNC` per
+segment and the cost of §5.1.
 
 ## 5 Measurements
 
@@ -174,19 +195,18 @@ durability, not hiding.
 | ----- | ---------------------------------------------------- | ------------------------------------------------------------------ | ---------- |
 | 1     | Send a written frame to streamers before its sync    | `core/pkg/distribution/framer/writer`                              | -          |
 | 2     | Make Cesium sync safe beside writes                  | `cesium`                                                           | -          |
-| 3     | Make Cesium writes durable in background rounds      | `cesium`                                                           | 2          |
-| 4     | Stop the Core session waiting on a sync              | `core/pkg/distribution/framer/writer`                              | 3          |
-| 5     | Test that a commit survives a killed Core            | `core/pkg/distribution/framer/writer`                              | 4          |
-| 6     | Make every Cesium write visible and commit durable   | `cesium`, `core/pkg/distribution/framer`                           | 4          |
-| 7     | Ignore the writer persist interval and auto commit   | `core/pkg/distribution/framer`, `core/pkg/api`, `core/pkg/service` | 6          |
-| 8     | Deprecate the writer persist and auto commit options | `client/ts`, `client/py`, `client/cpp`, `client/clib`, `site/docs` | 7          |
+| 3     | Sync a Cesium round with one full flush on macOS     | `cesium/internal/segment`, `cesium/internal/log`, `x/go/io/fs`     | -          |
+| 4     | Make Cesium writes durable in background rounds      | `cesium`                                                           | 2, 3       |
+| 5     | Stop the Core session waiting on a sync              | `core/pkg/distribution/framer/writer`                              | 4          |
+| 6     | Test that a commit survives a killed Core            | `core/pkg/distribution/framer/writer`                              | 5          |
+| 7     | Make every Cesium write visible and commit durable   | `cesium`, `core/pkg/distribution/framer`                           | 5          |
+| 8     | Ignore the writer persist interval and auto commit   | `core/pkg/distribution/framer`, `core/pkg/api`, `core/pkg/service` | 7          |
+| 9     | Deprecate the writer persist and auto commit options | `client/ts`, `client/py`, `client/cpp`, `client/clib`, `site/docs` | 8          |
 
 ## 9 Open questions
 
-- **Old layout**: Make its rounds sync files (§5.3: 0.8 ms on Linux, 9.5 ms on macOS per
-  writer per round, and no shared log), or keep it safe from a kill only until SY-6579
-  removes it. SY-6579 and the conversion (SY-6573) are in the backlog with no date, and
-  the Core opens the old layout by default (`core/pkg/storage/layer.go:186`).
-- **macOS flush**: One `F_FULLFSYNC` per round, with plain `fsync` on the segments,
-  could cut §5.1's macOS cost. Apple's page does not say that the flush covers other
-  files, so this needs a crash test before Cesium relies on it.
+- **Old layout**: §4.3 keeps it safe from a kill only. The other choice is a round that
+  syncs the data and index files: 0.74-0.88 ms on Linux and 9.3-9.7 ms on macOS per
+  writer per round (§5.3), with no shared log, so 100 writers cost 200 syncs per round.
+  SY-6579 and the conversion (SY-6573) are in the backlog with no date, and the Core
+  opens the old layout by default (`core/pkg/storage/layer.go:186`).
