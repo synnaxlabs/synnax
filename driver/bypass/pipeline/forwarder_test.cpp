@@ -62,10 +62,20 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
             return x::errors::NIL;
         }
 
+        [[nodiscard]] x::errors::Error
+        set_authority(const ::driver::pipeline::Authorities &) override {
+            std::lock_guard lock(this->factory.mu);
+            this->factory.values.push_back(AUTHORITY_MARK);
+            return x::errors::NIL;
+        }
+
         x::errors::Error close() override { return x::errors::NIL; }
     };
 
 public:
+    /// @brief the value that written_values holds for an authority change.
+    static constexpr float AUTHORITY_MARK = -1;
+
     /// @brief the writes that began, including one that waits.
     std::atomic<size_t> started = 0;
     std::atomic<size_t> written = 0;
@@ -1960,6 +1970,99 @@ TEST_F(ForwarderSpoolTest, SpillsAgainOnceTheSpoolTakesFrames) {
     ASSERT_EQ(forwarder.dropped().unspooled, 1);
     ASSERT_EQ(server->written.load(), frames - 1);
     ASSERT_TRUE(std::ranges::is_sorted(server->written_values()));
+}
+
+/// @brief it should end a spill at an authority change, so the Core gets the change
+/// between the spilled frames and the frames after it.
+TEST_F(ForwarderSpoolTest, EndsASpillAtAnAuthorityChange) {
+    const auto server = std::make_shared<GatedFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .forward_interval = x::telem::TimeSpan(0),
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    for (int i = 1; i < 10; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    ASSERT_NIL(forwarder.set_authority({.keys = {1}, .authorities = {100}}));
+    for (int i = 10; i < 12; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    server->allow(1000);
+    ASSERT_EVENTUALLY_EQ(server->written.load(), 12);
+    ASSERT_NIL(forwarder.close());
+    std::vector<float> expected;
+    for (int i = 0; i < 10; i++)
+        expected.push_back(static_cast<float>(i));
+    expected.push_back(GatedFactory::AUTHORITY_MARK);
+    expected.push_back(10);
+    expected.push_back(11);
+    ASSERT_EQ(server->written_values(), expected);
+}
+
+/// @brief it should give its spill to the drainer when the Core is lost before the
+/// spill goes to the Core.
+TEST_F(ForwarderSpoolTest, SharesItsSpillWhenTheCoreIsLost) {
+    const auto server = std::make_shared<GatedFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .forward_interval = x::telem::TimeSpan(0),
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    constexpr int frames = 20;
+    for (int i = 1; i < frames; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    server->lose();
+    ASSERT_NIL(forwarder.close());
+    auto spooled = this->spooled();
+    std::ranges::sort(spooled);
+    std::vector<float> expected(frames);
+    for (int i = 0; i < frames; i++)
+        expected[i] = static_cast<float>(i);
+    ASSERT_EQ(spooled, expected);
+    ASSERT_EQ(server->written.load(), 0);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should give the unsent part of its spill to the drainer when the Core is
+/// lost during the replay, so no frame is lost.
+TEST_F(ForwarderSpoolTest, SharesTheRestOfAReplayWhenTheCoreIsLost) {
+    const auto server = std::make_shared<GatedFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .forward_interval = x::telem::TimeSpan(0),
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    constexpr int frames = 20;
+    for (int i = 1; i < frames; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    server->allow(8);
+    ASSERT_EVENTUALLY_EQ(server->written.load(), 8);
+    server->lose();
+    ASSERT_NIL(forwarder.close());
+    std::set<float> delivered;
+    for (const auto v: server->written_values())
+        delivered.insert(v);
+    for (const auto v: this->spooled())
+        delivered.insert(v);
+    ASSERT_EQ(delivered.size(), frames);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
 /// @brief it should spill only the channels that its filter keeps.
