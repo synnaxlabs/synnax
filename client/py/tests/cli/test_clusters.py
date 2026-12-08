@@ -265,7 +265,7 @@ class TestLogin:
         """Should save a key that never expires when the Core sets no limit."""
         host, port, username, password = login_info
         before = {k.key for k in client.auth.api_keys.retrieve()}
-        assert connect.login(
+        assert connect.log_in(
             Scripted(host, port, username, password, "n").prompt, clusters
         )
         saved = clusters.get()
