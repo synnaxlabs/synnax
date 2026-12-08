@@ -579,6 +579,34 @@ var _ = Describe("Crash", func() {
 		Expect(read(fs, "f.txt")).To(Equal("tacocats"))
 	})
 
+	It("Should keep an image apart from later writes to the blocks it shares", func() {
+		save(fs, "f.txt", "tacocat")
+		Expect(fs.SyncDir("")).To(Succeed())
+		image := strict(fs)
+		f := MustSucceed(fs.Open("f.txt", os.O_WRONLY))
+		Expect(f.WriteAt([]byte("burrito"), 0)).To(Equal(7))
+		Expect(f.WriteAt([]byte("nachos"), 0)).To(Equal(6))
+		Expect(f.Close()).To(Succeed())
+		g := MustSucceed(image.Open("f.txt", os.O_WRONLY))
+		Expect(g.WriteAt([]byte("salsa"), 0)).To(Equal(5))
+		Expect(g.WriteAt([]byte("queso"), 0)).To(Equal(5))
+		Expect(g.Close()).To(Succeed())
+		Expect(read(fs, "f.txt")).To(Equal("nachoso"))
+		Expect(read(image, "f.txt")).To(Equal("quesoat"))
+		Expect(read(strict(image), "f.txt")).To(Equal("tacocat"))
+		Expect(read(strict(fs), "f.txt")).To(Equal("tacocat"))
+	})
+
+	It("Should keep the bytes of a Writeback apart from later writes", func() {
+		save(fs, "f.txt", "taco")
+		f := MustSucceed(fs.Open("f.txt", os.O_RDWR))
+		Expect(f.WriteAt([]byte("burr"), 0)).To(Equal(4))
+		fs.Writeback()
+		Expect(f.WriteAt([]byte("nach"), 0)).To(Equal(4))
+		Expect(f.Close()).To(Succeed())
+		Expect(read(strict(fs), "f.txt")).To(Equal("burr"))
+	})
+
 	It("Should return an FS whose state is all durable", func() {
 		save(fs, "f.txt", "tacocat")
 		Expect(fs.SyncDir("")).To(Succeed())
