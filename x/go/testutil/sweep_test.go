@@ -18,7 +18,7 @@ import (
 var _ = Describe("Sweep", func() {
 	DescribeTable("Should return the size that the environment asks for",
 		func(value string, want int) {
-			GinkgoT().Setenv(FullSweepEnv, value)
+			GinkgoT().Setenv("SYNNAX_TEST_FULL_SWEEP", value)
 			Expect(Sweep(8, 32)).To(Equal(want))
 		},
 		Entry("no value", "", 8),
