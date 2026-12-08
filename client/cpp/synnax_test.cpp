@@ -11,12 +11,11 @@
 #include <sstream>
 #include <string>
 
-#include "google/protobuf/empty.pb.h"
-#include "gtest/gtest.h"
-
 #include "absl/log/log_entry.h"
 #include "absl/log/log_sink.h"
 #include "absl/log/log_sink_registry.h"
+#include "google/protobuf/empty.pb.h"
+#include "gtest/gtest.h"
 
 #include "client/cpp/synnax.h"
 #include "freighter/cpp/grpc/testutil/freighter/cpp/grpc/testutil/service.grpc.pb.h"
