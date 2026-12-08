@@ -30,7 +30,7 @@ jobs:
   webhook:
     name: Check the webhook
     if: github.event.schedule != '5 15 * * *'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     permissions:
       contents: read
     timeout-minutes: 10
@@ -81,7 +81,7 @@ jobs:
   seats:
     name: Check the seat sign-ins
     if: github.event.schedule != '5 15 * * *'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     timeout-minutes: 15
     permissions:
       contents: read
@@ -185,7 +185,7 @@ jobs:
   logins:
     name: Check the Claude logins
     if: github.event.schedule != '17 * * * *'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     timeout-minutes: 10
     permissions:
       contents: read
