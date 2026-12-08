@@ -893,6 +893,27 @@ TEST_F(SpoolTest, KeepsClaimsAndSharedReadersApart) {
     ASSERT_NIL_P(spool->open_shared_reader(0));
 }
 
+/// @brief it should let a claim take its segment while another claim reads the header
+/// of that segment.
+TEST_F(SpoolTest, KeepsConcurrentClaimsApart) {
+    const auto spool = this->open_spool();
+    const auto a = header_of(1);
+    const auto b = header_of(1);
+    this->write_frames(*spool, a, 1);
+    this->write_frames(*spool, b, 1);
+    std::vector<std::uint64_t> claimed_by_b;
+    const auto claimed_by_a = spool->claim([&](const Header &h) {
+        if (h.task == b.task)
+            claimed_by_b = spool->claim([&](const Header &inner) {
+                return inner.task == b.task;
+            });
+        return h.task == a.task;
+    });
+    ASSERT_EQ(claimed_by_a, (std::vector<std::uint64_t>{0}));
+    ASSERT_EQ(claimed_by_b, (std::vector<std::uint64_t>{1}));
+    ASSERT_TRUE(spool->segments().empty());
+}
+
 /// @brief it should leave no read offset when a commit races the remove of its segment.
 TEST_F(SpoolTest, LeavesNoOffsetWhenCommitRacesRemove) {
     const auto spool = this->open_spool();
