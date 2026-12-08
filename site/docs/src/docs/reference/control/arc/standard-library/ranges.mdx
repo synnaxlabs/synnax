@@ -12,8 +12,10 @@ export const components = mdxOverrides;
 
 The `ranges` module creates and ends [ranges](/reference/ranges) while an automation
 runs. Import it with `import ranges`. Each function works in a flow and in a function
-body. When a call fails, Synnax shows a warning, gives an empty key, and the automation
-keeps running. For worked examples, see [create ranges in Arc](/reference/ranges/arc).
+body. When a call fails, Synnax shows a warning and the automation keeps running. A call
+that fails at once gives an empty key. On a Driver, a call goes to the Core later, so a
+create that the Core refuses has already given its key. For worked examples, see
+[create ranges in Arc](/reference/ranges/arc).
 
 Each new trigger runs both functions, whatever the value. To run one only when a
 condition is true, use `=>`. With no upstream trigger, a function in a stage runs once
