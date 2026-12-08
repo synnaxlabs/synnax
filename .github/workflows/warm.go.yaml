@@ -46,8 +46,6 @@ jobs:
       cached: true
       coverage_flag: core
       directory: core
-      # A hosted runner takes about 30 minutes to build the Core for lint.
-      lint_runner: ubuntu-build-bot
       os_specific: true
       # Each shard saves the cache of its suites, so this matches the count in ci.yaml.
       shards: 4

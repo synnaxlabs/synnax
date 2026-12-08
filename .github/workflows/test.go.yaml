@@ -165,12 +165,12 @@ jobs:
           df -h /
 
       # A compile of a large Core package holds up to 4 GB, so a build bot with 15 GB
-      # runs four at a time.
+      # runs four at a time. A cold lint of a Core shard writes about 30 GB.
       - name: Free disk space on the bot
         if: runner.environment == 'self-hosted'
         run: |
-          integration/scripts/clean_build_caches.sh 25
-          echo "GOFLAGS=-p=4" >> "$GITHUB_ENV"
+          integration/scripts/clean_build_caches.sh 40
+          echo "GOFLAGS=-p=4 -gcflags=all=-dwarf=false" >> "$GITHUB_ENV"
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
