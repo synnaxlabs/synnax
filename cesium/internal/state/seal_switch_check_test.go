@@ -64,3 +64,65 @@ var _ = Describe("Check: a refused Seal that a delete logs again, at a switch be
 			Expect(s.Err()).To(Succeed())
 		})
 })
+
+var _ = Describe("Check: a refused Seal that goes back to the log at once", func() {
+	// retried opens the state, empties segment 3 of key 6 while a writer holds it,
+	// and gives the log the Seal of the writer, which the log refuses once. It returns
+	// the state, the log, and the Seal.
+	retried := func() (*state.State, *appended, log.Seal) {
+		GinkgoHelper()
+		a := &appended{}
+		s := MustSucceed(state.Open(config(a), sample()))
+		run(s)
+		w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+			Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+			Clock: 5,
+			Start: 40,
+		}))
+		Expect(s.Durable(10, []log.Record{
+			&log.Tombstone{Key: 6, Start: 0, End: 35},
+		})).To(Succeed())
+		seal := MustSucceed(w.Seal(6))
+		Expect(s.Refused([]log.Record{&seal}, errors.New("log file is full"))).
+			To(Succeed())
+		Expect(w.Close()).To(Succeed())
+		MustSucceed(s.Snapshot())
+		Expect(a.seals()).To(HaveExactElements(seal))
+		return s, a, seal
+	}
+	// applied makes each entry of a durable in order, from sequence first.
+	applied := func(s *state.State, a *appended, first uint64) {
+		GinkgoHelper()
+		a.mu.Lock()
+		entries := slices.Clone(a.entries)
+		a.mu.Unlock()
+		for i, b := range entries {
+			Expect(s.Durable(first+uint64(i), decode(b))).To(Succeed())
+		}
+		MustSucceed(s.Snapshot())
+		Expect(s.Err()).To(Succeed())
+	}
+
+	It("Should not log the Seal again at a switch before its entry is durable",
+		func() {
+			s, a, seal := retried()
+			Expect(s.Switch(4)).To(Succeed())
+			Eventually(a.switched).Should(HaveLen(1))
+			Expect(a.seals()).To(HaveExactElements(
+				seal,
+				log.Seal{Segment: 4, Length: 16, TailCRC: 2},
+			))
+			applied(s, a, 11)
+		})
+
+	It("Should not log the Seal again with a delete that is durable before its entry",
+		func() {
+			s, a, seal := retried()
+			Expect(s.Durable(11, []log.Record{
+				&log.Tombstone{Key: 6, Start: 0, End: 35},
+			})).To(Succeed())
+			MustSucceed(s.Snapshot())
+			Expect(a.seals()).To(HaveExactElements(seal))
+			applied(s, a, 12)
+		})
+})
