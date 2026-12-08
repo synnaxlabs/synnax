@@ -44,6 +44,23 @@ def write_scan(out: Path, name: str, code: int, *results: dict[str, Any]) -> Non
     (out / f"{name}.sarif").write_text(json.dumps({"runs": [{"results": results}]}))
 
 
+def encrypt(gpg: list[str], report: str) -> str:
+    """Returns the report as an armored message to the test key."""
+    args = [*gpg, "--armor", "--trust-model", "always", "--encrypt", "-r"]
+    return subprocess.check_output(
+        [*args, "report@example.com"], input=report, text=True
+    )
+
+
+def set_agent_jobs(
+    monkeypatch: pytest.MonkeyPatch, private: str, jobs: dict[str, dict[str, Any]]
+) -> None:
+    """Sets the agent jobs and the private key that main reads."""
+    for area, job in jobs.items():
+        monkeypatch.setenv(f"AGENT_JOB_{area.upper()}", json.dumps(job))
+    monkeypatch.setenv("REPORT_PRIVATE_KEY", private)
+
+
 class TestReadFindings:
     """Tests for reading findings out of a SARIF log."""
 
@@ -231,19 +248,14 @@ class TestAgents:
         """Should add and count each report, and fail on a failed job."""
         gpg, private = key
         report = "### High: Token never expires\n\n- Location: `a.go:1`\n"
-        encrypt = [*gpg, "--armor", "--trust-model", "always", "--encrypt", "-r"]
-        armor = subprocess.check_output(
-            [*encrypt, "report@example.com"], input=report, text=True
-        )
+        armor = encrypt(gpg, report)
         jobs = {
             "authn": {"result": "success", "outputs": {"report": armor}},
             "tls": {"result": "failure", "outputs": {}},
             # A report gpg cannot decrypt, as after a key rotation.
             "ci": {"result": "success", "outputs": {"report": "not a message"}},
         }
-        for area, job in jobs.items():
-            monkeypatch.setenv(f"AGENT_JOB_{area.upper()}", json.dumps(job))
-        monkeypatch.setenv("REPORT_PRIVATE_KEY", private)
+        set_agent_jobs(monkeypatch, private, jobs)
         write_scan(tmp_path, "zizmor", 0)
         assert main([str(tmp_path), "--agents"]) == 1
         text = (tmp_path / "report.md").read_text()
@@ -263,14 +275,9 @@ class TestAgents:
     ) -> None:
         """Should not count an empty or malformed report as a clean review."""
         gpg, private = key
-        encrypt = [*gpg, "--armor", "--trust-model", "always", "--encrypt", "-r"]
-        armor = subprocess.check_output(
-            [*encrypt, "report@example.com"], input=report, text=True
-        )
+        armor = encrypt(gpg, report)
         jobs = {"authn": {"result": "success", "outputs": {"report": armor}}}
-        for area, job in jobs.items():
-            monkeypatch.setenv(f"AGENT_JOB_{area.upper()}", json.dumps(job))
-        monkeypatch.setenv("REPORT_PRIVATE_KEY", private)
+        set_agent_jobs(monkeypatch, private, jobs)
         write_scan(tmp_path, "zizmor", 0)
         assert main([str(tmp_path), "--agents"]) == 1
         assert "## agent-authn: failed" in (tmp_path / "report.md").read_text()
@@ -292,14 +299,9 @@ class TestAgents:
     ) -> None:
         """Should accept a line that starts with `No findings.` anywhere."""
         gpg, private = key
-        encrypt = [*gpg, "--armor", "--trust-model", "always", "--encrypt", "-r"]
-        armor = subprocess.check_output(
-            [*encrypt, "report@example.com"], input=report, text=True
-        )
+        armor = encrypt(gpg, report)
         jobs = {"authn": {"result": "success", "outputs": {"report": armor}}}
-        for area, job in jobs.items():
-            monkeypatch.setenv(f"AGENT_JOB_{area.upper()}", json.dumps(job))
-        monkeypatch.setenv("REPORT_PRIVATE_KEY", private)
+        set_agent_jobs(monkeypatch, private, jobs)
         write_scan(tmp_path, "zizmor", 0)
         assert main([str(tmp_path), "--agents"]) == 0
         assert "## agent-authn: 0 findings" in (tmp_path / "report.md").read_text()
@@ -309,9 +311,7 @@ class TestAgents:
     ) -> None:
         """Should keep the scanner results when the private key does not import."""
         jobs = {"authn": {"result": "success", "outputs": {"report": "x"}}}
-        for area, job in jobs.items():
-            monkeypatch.setenv(f"AGENT_JOB_{area.upper()}", json.dumps(job))
-        monkeypatch.setenv("REPORT_PRIVATE_KEY", "not a key")
+        set_agent_jobs(monkeypatch, "not a key", jobs)
         write_scan(tmp_path, "gitleaks", 0, result("private-key", "error", "k.pem", 1))
         assert main([str(tmp_path), "--agents"]) == 1
         text = (tmp_path / "report.md").read_text()
@@ -327,13 +327,9 @@ class TestAgents:
         """Should keep every scanner section when the agent reports pass the limit."""
         gpg, private = key
         report = "No findings.\n\n" + "I read a file.\n" * 5000
-        encrypt = [*gpg, "--armor", "--trust-model", "always", "--encrypt", "-r"]
-        armor = subprocess.check_output(
-            [*encrypt, "report@example.com"], input=report, text=True
-        )
-        job = {"result": "success", "outputs": {"report": armor}}
-        monkeypatch.setenv("AGENT_JOB_AUTHN", json.dumps(job))
-        monkeypatch.setenv("REPORT_PRIVATE_KEY", private)
+        armor = encrypt(gpg, report)
+        jobs = {"authn": {"result": "success", "outputs": {"report": armor}}}
+        set_agent_jobs(monkeypatch, private, jobs)
         write_scan(tmp_path, "zizmor", 0, result("unpinned-uses", "error", "a.yaml", 1))
         assert main([str(tmp_path), "--agents"]) == 0
         text = (tmp_path / "report.md").read_text()
