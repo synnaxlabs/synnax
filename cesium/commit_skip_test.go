@@ -225,6 +225,20 @@ var _ = Describe("Writer Commit after a write with a skip", func() {
 		},
 	)
 	It(
+		"Should commit at once the samples whose stamps another writer committed "+
+			"while skip holds the index",
+		func(ctx SpecContext) {
+			mustWrite(ctx, w, frameAt(11))
+			iw := openIndex(ctx, 12)
+			mustWrite(ctx, iw, stamps(12))
+			Expect(mustCommit(ctx, iw)).To(Equal(12*telem.SecondTS + 1))
+			end, refused := MustSucceed2(w.Commit(ctx, skipIndex))
+			Expect(refused).To(BeFalse())
+			Expect(end).To(Equal(11*telem.SecondTS + 1))
+			Expect(stored(ctx)).To(Equal(int64(2)))
+		},
+	)
+	It(
 		"Should leave the held samples that another writer committed before a write "+
 			"that skip held the index for",
 		func(ctx SpecContext) {
