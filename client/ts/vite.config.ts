@@ -11,8 +11,10 @@
 
 import { lib, testCore } from "@synnaxlabs/vite-plugin";
 import { playwright } from "@vitest/browser-playwright";
-import { globSync } from "node:fs";
-import { defineConfig } from "vite";
+import { globSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { defineConfig, type Plugin } from "vite";
 import type { TestProjectInlineConfiguration } from "vitest/config";
 
 import packageJSON from "./package.json" with { type: "json" };
@@ -82,9 +84,38 @@ const browserProject = (
   },
 });
 
+// Immer's own builds read `process.env.NODE_ENV` at load, which Deno refuses without
+// --allow-env and a browser with no bundler does not have. The client ships Immer's
+// production build instead, and its modules import that copy.
+const vendorImmer = (): Plugin => ({
+  name: "vendor-immer",
+  apply: "build",
+  closeBundle: {
+    order: "post",
+    sequential: true,
+    handler: () => {
+      const outDir = path.resolve(import.meta.dirname, "dist");
+      const immer = path.dirname(
+        createRequire(import.meta.url).resolve("immer/package.json"),
+      );
+      const vendored = path.join(outDir, "immer.js");
+      const code = readFileSync(path.join(immer, "dist/immer.production.mjs"), "utf8");
+      writeFileSync(vendored, code.replace(/\n\/\/# sourceMappingURL=.*$/, "\n"));
+      for (const file of globSync("**/*.js", { cwd: outDir })) {
+        const full = path.join(outDir, file);
+        const src = readFileSync(full, "utf8");
+        if (!src.includes('from "immer"')) continue;
+        let rel = path.relative(path.dirname(full), vendored).replaceAll(path.sep, "/");
+        if (!rel.startsWith(".")) rel = `./${rel}`;
+        writeFileSync(full, src.replaceAll('from "immer"', `from "${rel}"`));
+      }
+    },
+  },
+});
+
 export default defineConfig({
   define: { __VERSION__: JSON.stringify(packageJSON.version) },
-  plugins: [lib({ name: "client", transpiled: true })],
+  plugins: [lib({ name: "client", transpiled: true }), vendorImmer()],
   test: {
     globals: true,
     provide: testCore(),
