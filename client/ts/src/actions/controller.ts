@@ -997,9 +997,10 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
 
   // Walks the chosen stack from the top, skipping entries whose targets were
   // remote-touched after the entry was pushed. A skipped entry is dropped, so an entry
-  // that shares a target with it is stale too, in this walk and in later ones. Caps the walk at STALE_AUTO_ADVANCE_CAP
-  // and drops a fully stale tail. On hit, returns the entry's reversal actions (inverse
-  // for undo, forward for redo) and a commit that moves the entry to the other stack.
+  // that shares a target with it is stale too, in this walk and in later ones. Caps the
+  // walk at STALE_AUTO_ADVANCE_CAP and drops a fully stale tail. On hit, returns the
+  // entry's reversal actions (inverse for undo, forward for redo) and a commit that
+  // moves the entry to the other stack.
   private prepareReversal(
     key: Key,
     side: "undo" | "redo",
