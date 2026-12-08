@@ -86,8 +86,6 @@ export type StatsReport = z.infer<typeof statsReportZ>;
  * are off, and the loop times nothing.
  */
 export class Stats {
-  /** While false, stats count nothing. */
-  enabled = false;
   /** Times the GPU work of some frames. Null when stats are off or GL cannot time. */
   gpu: GPUTimer | null = null;
   private drawn = 0;
@@ -96,6 +94,9 @@ export class Stats {
   private frameStart = 0;
   private frameTimed = false;
   private reasons = 0;
+  /** The reasons of each request key that no frame has drawn yet. */
+  private readonly pending = new Map<string, number>();
+  private _enabled = false;
   private readonly starts = new Float64Array(FRAMES);
   private readonly cpus = new Float64Array(FRAMES);
   private readonly requestCounts = new Uint32Array(FRAMES);
@@ -106,9 +107,20 @@ export class Stats {
   private outside = createRequestStats();
   private current = this.outside;
 
-  /** Notes the reason of a request that waits for the next frame that draws. */
-  addReason(reason: RenderReason): void {
-    this.reasons |= REASON_BITS[reason];
+  /** While false, stats count nothing. */
+  get enabled(): boolean {
+    return this._enabled;
+  }
+
+  set enabled(enabled: boolean) {
+    // A frame drawn after a toggle must not report a reason noted before it.
+    this.pending.clear();
+    this._enabled = enabled;
+  }
+
+  /** Notes why the request of key asks to draw. The frame that draws it records it. */
+  addReason(key: string, reason: RenderReason): void {
+    this.pending.set(key, (this.pending.get(key) ?? 0) | REASON_BITS[reason]);
   }
 
   /** Counts a loop frame that drew nothing. */
@@ -133,6 +145,10 @@ export class Stats {
     }
     s.renders++;
     this.current = s;
+    const reasons = this.pending.get(key);
+    if (reasons == null) return;
+    this.reasons |= reasons;
+    this.pending.delete(key);
   }
 
   /** Ends the request that {@link beginRequest} started, which took `cpu` ms. */
@@ -157,31 +173,31 @@ export class Stats {
 
   /** Counts a GL draw call that processed the given vertices over all instances. */
   addDraw(vertices: number): void {
-    if (!this.enabled) return;
+    if (!this._enabled) return;
     this.current.draws++;
     this.current.vertices += vertices;
   }
 
   /** Counts a GL buffer upload of the given bytes. */
   addUpload(bytes: number): void {
-    if (!this.enabled) return;
+    if (!this._enabled) return;
     this.current.uploads++;
     this.current.bytes += bytes;
   }
 
   /** Counts a GL buffer created. */
   addCreate(): void {
-    if (this.enabled) this.current.created++;
+    if (this._enabled) this.current.created++;
   }
 
   /** Counts a GL buffer deleted. */
   addDelete(): void {
-    if (this.enabled) this.current.deleted++;
+    if (this._enabled) this.current.deleted++;
   }
 
   /** Counts a 2D text draw. */
   addText(): void {
-    if (this.enabled) this.current.text++;
+    if (this._enabled) this.current.text++;
   }
 
   /**
@@ -207,7 +223,7 @@ export class Stats {
       });
     }
     const report: StatsReport = {
-      enabled: this.enabled,
+      enabled: this._enabled,
       idleFrames: this.idle,
       frames,
       requests: Object.fromEntries(

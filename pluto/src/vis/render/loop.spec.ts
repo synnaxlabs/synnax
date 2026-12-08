@@ -210,6 +210,30 @@ describe("Loop", () => {
       ]);
     });
 
+    it("should record the reason of a held request on the frame that draws it", () => {
+      const { loop, stats } = createWithStats();
+      stats.enabled = true;
+      loop.glLost = true;
+      loop.set({ ...request("plot", ["gl"]), reason: "data" });
+      loop.set({ ...request("diagram", ["upper2d"]), reason: "tool" });
+      vi.advanceTimersToNextFrame();
+      loop.glLost = false;
+      vi.advanceTimersToNextFrame();
+      expect(stats.read().frames.map((f) => f.reasons)).toEqual([["tool"], ["data"]]);
+    });
+
+    it("should drop a reason noted before stats turn off", () => {
+      const { loop, stats } = createWithStats();
+      stats.enabled = true;
+      loop.set({ ...request("plot", ["gl"]), reason: "data" });
+      stats.enabled = false;
+      vi.advanceTimersToNextFrame();
+      stats.enabled = true;
+      loop.set(request("plot", ["gl"]));
+      vi.advanceTimersToNextFrame();
+      expect(stats.read().frames.map((f) => f.reasons)).toEqual([[]]);
+    });
+
     it("should count the draws of a request under its key", () => {
       const { loop, stats } = createWithStats();
       stats.enabled = true;
@@ -235,6 +259,26 @@ describe("Loop", () => {
       vi.advanceTimersToNextFrame();
       expect(stats.read().frames.map((f) => f.gpuTimed)).toEqual([true, false]);
       expect(calls.filter((c) => c.op === "beginQuery")).toHaveLength(1);
+    });
+
+    it("should end a timed frame when a cleanup throws", () => {
+      const { loop, stats } = createWithStats();
+      const { gl, calls } = canvasTest.createGL({
+        getExtension: () => ({ TIME_ELAPSED_EXT: 1, GPU_DISJOINT_EXT: 2 }),
+        createQuery: () => ({}),
+      });
+      loop.set(
+        request("plot", ["gl"], () => {
+          throw new Error("boom");
+        }),
+      );
+      vi.advanceTimersToNextFrame();
+      stats.gpu = render.GPUTimer.create(gl);
+      stats.enabled = true;
+      loop.set(request("plot", ["gl"]));
+      vi.advanceTimersToNextFrame();
+      expect(stats.read().frames.map((f) => f.gpuTimed)).toEqual([true]);
+      expect(calls.filter((c) => c.op === "endQuery")).toHaveLength(1);
     });
 
     it("should record the GPU time of a timed frame once its result arrives", () => {
