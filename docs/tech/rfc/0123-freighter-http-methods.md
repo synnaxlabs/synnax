@@ -494,7 +494,55 @@ handler holds a slot of its own, 250 for each QUIC connection, and answers a req
 past it with `H3_REQUEST_REJECTED` (RFC 9114 §8.1). TLS 1.3 stays the only version
 (`core/pkg/security/secure.go:139`).
 
-#### 2.8.3 Measurement
+#### 2.8.3 Clients
+
+Each client takes the newest version that it and the Core both offer, and falls back
+alone. No client gets a dependency that a user must install.
+
+| Client                      | HTTP/2           | HTTP/3               | Streams                                      |
+| --------------------------- | ---------------- | -------------------- | -------------------------------------------- |
+| Console, WebView2 (Windows) | ALPN             | `Alt-Svc`, public CA | HTTP/2 on an open connection, else HTTP/1.1  |
+| Console, WKWebView (macOS)  | ALPN             | `Alt-Svc`            | HTTP/2 and HTTP/3 (Safari 26), else HTTP/1.1 |
+| Console, WebKitGTK (Linux)  | ALPN (libsoup 3) | None                 | HTTP/1.1                                     |
+| TypeScript in Node          | ALPN, Phase 28   | None                 | HTTP/1.1                                     |
+| Python                      | None             | None                 | HTTP/1.1                                     |
+| Driver and C++ client       | gRPC, as today   | None                 | gRPC                                         |
+
+- **Console**: It uses the fetch and WebSocket of its webview, so it changes no code.
+  Chromium sends a WebSocket over HTTP/2 only on an open HTTP/2 connection
+  (chromestatus 6251293127475200) and keeps WebSockets over HTTP/3 off
+  (`kEnableWebsocketsOverHttp3`, `net/base/features.cc`). WebKitGTK forces HTTP/1.1 for
+  a WebSocket and has no HTTP/3 (libsoup `soup-session.c`, NEWS). Safari 26 sends
+  WebSockets over HTTP/2 and HTTP/3. Phases 25 and 27 check that WKWebView does the
+  same.
+- **TypeScript in Node**: Today one undici dispatcher sets `allowH2: false`, because
+  WebSockets over HTTP/2 are experimental in undici
+  (`freighter/ts/src/connector.ts:123`). Phase 28 gives fetch its own dispatcher with
+  `allowH2: true`, the undici 8 default, and keeps the WebSocket dispatcher on HTTP/1.1.
+  undici has no HTTP/3 (undici issue 5471).
+- **Python**: urllib3's HTTP/2 is experimental, applies to the whole process, and offers
+  only `h2` in ALPN, so a proxy that speaks only HTTP/1.1 fails
+  (`urllib3/http2/__init__.py`). httpx needs the `h2` extra and would be a second
+  transport. The `websockets` library speaks only HTTP/1.1. So Python stays on HTTP/1.1.
+- **Driver and C++ client**: Freighter C++ has only a gRPC transport
+  (`freighter/cpp/grpc`), which already runs on HTTP/2. gRPC has no HTTP/3 (grpc-go
+  issue 9103).
+- **Private CAs**: Chromium refuses QUIC when the chain ends at a root that the user or
+  the OS added (`ERR_QUIC_CERT_ROOT_NOT_KNOWN`, `proof_verifier_chromium.cc`), and no
+  policy lifts it. It then uses TCP and marks HTTP/3 broken for 5 minutes, doubling to 2
+  days (`broken_alternative_services.cc`). Firefox turns HTTP/3 off when it finds a
+  third-party root (`network.http.http3.disable_when_third_party_roots_found`). So on a
+  typical on-prem Core with a private CA, the Windows Console and Chromium and Firefox
+  browsers stay on HTTP/2 over TCP, with no error. The Console does not force QUIC with
+  `--origin-to-force-quic-on`: the switch takes a fixed origin at start, removes the TCP
+  fallback, and replaces wry's default switches. HTTP/3 helps a Core with a publicly
+  trusted certificate, and the macOS Console if Apple accepts the root. Phase 26 checks
+  that on macOS.
+- **Insecure Core**: Browsers and the TypeScript and Python clients use HTTP/1.1, since
+  no browser speaks cleartext HTTP/2 (caniuse). A proxy or a Go client can use HTTP/2
+  with prior knowledge.
+
+#### 2.8.4 Measurement
 
 Each phase measures on the bench host against `main` before it ships, with p50, p99, and
 max. A read stays within 10 to 15 % of `main` (`docs/agents/architecture.md`).
@@ -509,6 +557,8 @@ max. A read stays within 10 to 15 % of `main` (`docs/agents/architecture.md`).
 - **Phase 26**: Unary latency on HTTP/3 against HTTP/2, at 50 ms RTT with 0 % and 1 %
   loss.
 - **Phase 27**: Phase 25 again on HTTP/3.
+- **Phase 28**: Unary latency of the TypeScript client in Node on HTTP/2 against
+  HTTP/1.1, at 1 and 64 concurrent calls.
 
 ## 3 Compatibility
 
@@ -554,7 +604,7 @@ Phases 3 to 6 add machinery that nothing uses yet. Phase 7 binds `/api/v2` besid
 `/api/v1`. Phase 13 merges in the N+1 cycle. Phases 14 to 20 build the §2.7 profile, and
 each one is one small PR. Phases 21 and 22 send `202` and `507`. Phases 23 to 27 add
 HTTP/2, HTTP/3, and streams over each (§2.8). Each of them, and Phase 2, ships only
-after its §2.8.3 measurement.
+after its §2.8.4 measurement.
 
 | Phase | Scope                                                 | Touches                                                                                                                                                                                                                                                                                                                                                                               | Depends on |
 | ----- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
@@ -585,6 +635,7 @@ after its §2.8.3 measurement.
 | 25    | Carry streams over HTTP/2 extended CONNECT            | `freighter/go/http`, `core/pkg/server`, `core/go.mod`                                                                                                                                                                                                                                                                                                                                 | 23         |
 | 26    | Serve HTTP/3 over QUIC and advertise it in Alt-Svc    | `core/pkg/server`, `core/pkg/security`, `core/cmd/start`, `freighter/go/http`                                                                                                                                                                                                                                                                                                         | 23         |
 | 27    | Carry streams over HTTP/3 extended CONNECT            | `freighter/go/http`, `core/pkg/server`                                                                                                                                                                                                                                                                                                                                                | 25, 26     |
+| 28    | Use HTTP/2 for unary calls in the TS client on Node   | `freighter/ts/src`                                                                                                                                                                                                                                                                                                                                                                    | 23         |
 
 The `net/http` and HTTP version phases are done when:
 
@@ -592,7 +643,7 @@ The `net/http` and HTTP version phases are done when:
   `net/http` router for unary calls and streams, with the stream server on a WebSocket
   library that frames over a reader and writer.
 - **Phase 2**: The Core imports no Fiber or fasthttp, every Core and Console spec
-  passes, and the §2.8.3 Phase 2 numbers stay within the bar.
+  passes, and the §2.8.4 Phase 2 numbers stay within the bar.
 - **Phase 23**: The Console and the TypeScript client in a browser negotiate `h2`. The
   Driver's C++ gRPC client and the Go gRPC client connect through the matcher. A spec
   opens a connection that sends no headers until it gets SETTINGS and sees gRPC answer.
@@ -605,6 +656,8 @@ The `net/http` and HTTP version phases are done when:
 - **Phase 26**: A Go HTTP/3 client gets every unary route over UDP, each TCP response
   sends `Alt-Svc`, and a client with UDP blocked still works over TCP.
 - **Phase 27**: A Go HTTP/3 client opens each stream route over RFC 9220.
+- **Phase 28**: The TypeScript client in Node gets `h2` for unary calls and HTTP/1.1 for
+  streams, and still works against a Core that offers only HTTP/1.1.
 
 Phase 7 also sets `Cache-Control`, `Accept-Query`, `OPTIONS`, and the CORS settings. It
 adds `QUERY` and `PATCH` to each `cmux.HTTP1Fast` matcher
