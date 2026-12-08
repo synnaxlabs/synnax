@@ -447,11 +447,28 @@ func (w *Writer) Commit(ctx context.Context) (telem.TimeStamp, error) {
 	return ts, nil
 }
 
+// Stored reports whether a commit after the writer's last write stored its series
+// through end: the domain that the writer shares with the other holders of its claim
+// reaches end or starts at or after it.
+func (w *Writer) Stored(end telem.TimeStamp) (bool, error) {
+	if w.closed {
+		return false, w.wrapError(ErrWriterClosed)
+	}
+	stored := false
+	err := w.claim.Use(func(dw *sharedWriter) error {
+		stored = w.stored(dw, end)
+		return nil
+	})
+	return stored, w.wrapError(err)
+}
+
+func (w *Writer) stored(dw *sharedWriter, end telem.TimeStamp) bool {
+	return dw.commits > w.wroteAt && (dw.CommitEnd() >= end || !dw.Start.Before(end))
+}
+
 // CommitHeldUnless commits the written series with end as the end of the domain, unless
-// skip returns true for the channel. It leaves the commit when the domain that the
-// writer shares with the other holders of its claim committed after the writer's last
-// write, and already reaches end or starts at or after it, since that commit stored the
-// series. When g is not nil, readers see the commit only once g publishes. It calls a
+// skip returns true for the channel. It leaves the commit when Stored reports true for
+// end. When g is not nil, readers see the commit only once g publishes. It calls a
 // non-nil skip first with no lock and skips at once on true. Otherwise it calls skip
 // again under the claim's lock, so the decision holds for the commit. It returns true
 // for left when it leaves the commit, and true for skipped when it skips the commit for
@@ -485,8 +502,7 @@ func (w *Writer) commitWithEnd(
 			skipped = true
 			return nil
 		}
-		if leaveHeld && dw.commits > w.wroteAt &&
-			(dw.CommitEnd() >= end || !dw.Start.Before(end)) {
+		if leaveHeld && w.stored(dw, end) {
 			left = true
 			return nil
 		}

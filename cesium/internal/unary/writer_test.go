@@ -1615,6 +1615,37 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(w1.Close()).To(Succeed())
 						},
 					)
+					DescribeTable(
+						"Stored after another writer of the claim commits",
+						func(ctx SpecContext, end telem.TimeStamp, stored bool) {
+							w1 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 10 * telem.SecondTS,
+							}))
+							MustSucceed2(
+								w1.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
+							)
+							Expect(MustSucceed(w1.Stored(end))).To(BeFalse())
+							w2 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 20 * telem.SecondTS,
+							}))
+							Expect(
+								MustSucceed(w2.Commit(ctx)),
+							).To(Equal(11*telem.SecondTS + 1))
+							Expect(MustSucceed(w1.Stored(end))).To(Equal(stored))
+							Expect(w2.Close()).To(Succeed())
+							Expect(w1.Close()).To(Succeed())
+						},
+						Entry(
+							"when the commit reaches the end",
+							11*telem.SecondTS+1,
+							true,
+						),
+						Entry(
+							"when the commit ends before the end",
+							12*telem.SecondTS,
+							false,
+						),
+					)
 					Specify(
 						"Held commit that another writer of the claim stored with an "+
 							"earlier end",
@@ -1838,6 +1869,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Expect(w.WriteUnless(telem.Series{Data: []byte{1, 2, 3}}, nil)).
 							Error().To(MatchError(unary.ErrWriterClosed))
 						Expect(w.Persist()).To(MatchError(unary.ErrWriterClosed))
+						Expect(w.Stored(10 * telem.SecondTS)).
+							Error().To(MatchError(unary.ErrWriterClosed))
 						Expect(w.Close()).To(Succeed())
 					},
 				)
