@@ -62,10 +62,11 @@ import { util } from "@/util";
 export const ACTION_CHANNEL_NAME = "sy_range_action_set";
 export const DELETE_CHANNEL_NAME = "sy_range_delete";
 
-const kvDeleteZ = z
-  .string()
-  .transform((val) => val.split("<--->"))
-  .transform(([range, key]) => ({ key, range }));
+// A range key never holds the separator, but a pair key can.
+const kvDeleteZ = z.string().transform((val) => {
+  const [range, ...key] = val.split("<--->");
+  return { key: key.join("<--->"), range };
+});
 
 interface Stores {
   ranges: query.Table<Key, Range>;
