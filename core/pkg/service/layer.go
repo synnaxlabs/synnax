@@ -1574,10 +1574,11 @@ var rackedDevices = []resource.Type{
 	resource.TypeSerialPort,
 }
 
-// movedDevices are the resource types that legacy devices move into. A device moves
-// when its service opens, or in a Composition migration that runs before the policy
-// migration. The policy migration runs once per store, so the list must be complete
-// before a stable release ships it.
+// movedDevices are the resource types that a policy on every legacy device also
+// covers: the types that legacy devices move into, and UDP sockets, which replace UDP
+// devices. A device moves when its service opens, or in a Composition migration that
+// runs before the policy migration. The policy migration runs once per store, so the
+// list must be complete before a stable release ships it.
 var movedDevices = []resource.Type{
 	resource.TypeNIChassis,
 	resource.TypeNIDevice,
