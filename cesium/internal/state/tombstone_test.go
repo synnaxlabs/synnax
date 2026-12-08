@@ -55,7 +55,7 @@ var _ = Describe("Tombstone", func() {
 		GinkgoHelper()
 		run(s)
 		MustSucceed(s.Snapshot())
-		return segments(s.Channel(key))[0].Pointers.Slice()
+		return pointerList(segments(s.Channel(key))[0].Pointers)
 	}
 
 	DescribeTable(
@@ -63,7 +63,11 @@ var _ = Describe("Tombstone", func() {
 		func(t *log.Tombstone, want []state.Pointer) {
 			Expect(s.Replay(10, []log.Record{t})).To(Succeed())
 			Expect(pointersOf(6)).To(Equal(want))
-			Expect(segments(MustSucceed(s.Snapshot()).Channels[1])[0].Pointers.Slice()).
+			Expect(
+				pointerList(
+					segments(MustSucceed(s.Snapshot()).Channels[1])[0].Pointers,
+				),
+			).
 				To(Equal(want))
 		},
 		Entry("the middle of a pointer",
@@ -114,7 +118,7 @@ var _ = Describe("Tombstone", func() {
 		snap := sample()
 		for i, ch := range snap.Channels[:2] {
 			segs := segments(ch)
-			ps := segs[0].Pointers.Slice()
+			ps := pointerList(segs[0].Pointers)
 			ps[0].First, ps[0].Last = telem.TimeStamp(first), telem.TimeStamp(last)
 			segs[0].Pointers = state.NewPointers(ps...)
 			snap.Channels[i] = state.NewChannel(ch.Key, segs...)
@@ -140,8 +144,8 @@ var _ = Describe("Tombstone", func() {
 			})).To(Succeed())
 			run(s)
 			MustSucceed(s.Snapshot())
-			Expect(segments(s.Channel(5))[0].Pointers.Slice()).To(Equal(clock))
-			Expect(segments(s.Channel(6))[0].Pointers.Slice()).To(Equal(data))
+			Expect(pointerList(segments(s.Channel(5))[0].Pointers)).To(Equal(clock))
+			Expect(pointerList(segments(s.Channel(6))[0].Pointers)).To(Equal(data))
 		},
 		Entry("a repeat of the last stamp", int64(10), int64(20), uint32(2),
 			[]state.Pointer{pointer(1, 0, 10, 20, 0, 16, 2)},
@@ -789,7 +793,7 @@ var _ = Describe("Tombstone", func() {
 			MustSucceed(s.Snapshot())
 			Expect(s.Err()).To(Succeed())
 			Expect(segments(s.Channel(6))).To(HaveLen(1))
-			Expect(segments(s.Channel(6))[0].Pointers.Slice()).
+			Expect(pointerList(segments(s.Channel(6))[0].Pointers)).
 				To(Equal([]state.Pointer{pointer(n, 0, 40, 40, 12, 4, 1)}))
 			Expect(a.takeDead(s)).To(BeEmpty())
 		})
@@ -853,7 +857,7 @@ var _ = Describe("Tombstone", func() {
 			Right: cutOf(2, 30),
 		}})).To(Succeed())
 		Eventually(
-			func() []state.Pointer { return segments(s.Channel(6))[0].Pointers.Slice() },
+			func() []state.Pointer { return pointerList(segments(s.Channel(6))[0].Pointers) },
 		).
 			Should(Equal([]state.Pointer{pointer(1, 2, 30, 30, 8, 4, 1)}))
 		Expect(s.Err()).To(Succeed())

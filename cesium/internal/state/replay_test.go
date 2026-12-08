@@ -11,6 +11,7 @@ package state_test
 
 import (
 	"context"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -283,9 +284,37 @@ var _ = Describe("Replay", func() {
 		Expect(s.Channel(9)).To(BeNil())
 		s.EndReplay()
 		Expect(segments(s.Channel(9))).To(HaveLen(1))
-		Expect(segments(s.Channel(9))[0].Pointers.Slice()).To(HaveLen(1))
+		Expect(pointerList(segments(s.Channel(9))[0].Pointers)).To(HaveLen(1))
 		run(s)
-		Expect(segments(s.Channel(9))[0].Pointers.Slice()).To(HaveLen(1))
+		Expect(pointerList(segments(s.Channel(9))[0].Pointers)).To(HaveLen(1))
+	})
+
+	It("Should keep the pointers that replay added to an open segment in the views "+
+		"of readers when a writer that takes it over adds one", func() {
+		records := make([]log.Record, 0, 7)
+		records = append(records, create(7, 9, 9))
+		for i := range uint32(6) {
+			at := int64(60 + 10*i)
+			records = append(records, commit(1, 3+i, 0, at, at, slot(7, 4*(i+1))))
+		}
+		Expect(replay(records...)).To(Succeed())
+		s.EndReplay()
+		a.s, a.seq = s, 10
+		run(s)
+		old := s.Channel(9)
+		want := pointerList(segments(old)[0].Pointers)
+		Expect(want).To(HaveLen(6))
+		w := MustSucceed(s.OpenWriter(context.Background(), clockWriter(120, false, 9)))
+		held := MustBeOk(MustSucceed2(w.Held(9)))
+		Expect(held.ID).To(Equal(uint64(7)))
+		n := MustSucceed(w.NewAlignment())
+		Expect(w.Commit(commit(1, n, 0, 120, 120, slot(7, 28)))).To(Succeed())
+		Expect(pointerList(segments(old)[0].Pointers)).To(Equal(want))
+		Expect(pointerList(segments(s.Channel(9))[0].Pointers)).To(Equal(append(
+			slices.Clone(want),
+			pointer(n, 0, 120, 120, 24, 4, 1),
+		)))
+		Expect(w.Close()).To(Succeed())
 	})
 
 	It("Should seal every open segment at a restart", func() {

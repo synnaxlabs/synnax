@@ -15,8 +15,7 @@ import (
 )
 
 // Pointers are the committed ranges of a segment, in stream order. A Pointers is a
-// value that never changes, and copies share the pointers that they hold in common, so
-// a commit copies no pointer. Compare two with Slice.
+// value that never changes, and copies share the pointers that they hold in common.
 type Pointers struct {
 	// head holds every pointer but the last. Only add writes into its array, after the
 	// end of head, which no copy of head covers. Each array has one appender: the
@@ -74,8 +73,8 @@ func (l Pointers) All() iter.Seq2[int, Pointer] {
 	}
 }
 
-// Slice returns the pointers of l in a new slice, or nil when l holds none.
-func (l Pointers) Slice() []Pointer {
+// slice returns the pointers of l in a new slice, or nil when l holds none.
+func (l Pointers) slice() []Pointer {
 	if !l.some {
 		return nil
 	}
