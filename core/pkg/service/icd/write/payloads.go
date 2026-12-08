@@ -12,7 +12,7 @@ package write
 import (
 	"fmt"
 	"iter"
-	"slices"
+	"math"
 	"time"
 
 	"github.com/samber/lo"
@@ -32,13 +32,18 @@ import (
 // command of a channel with fewer. A field with no command since the last Reset sends
 // its default. Payloads builds nothing until each field that needs a command has one.
 // A command that its field cannot hold is dropped, and the field keeps its last good
-// command. Payload i goes out only when one of its commands is good. Payloads is not
-// safe for concurrent use.
+// command. A command of another data type than its channel's converts to that type, and
+// is dropped when the conversion would change its value. Payload i goes out only when
+// one of its commands is good. Payloads is not safe for concurrent use.
 type Payloads struct {
 	name    string
 	encoder encoder
 	// channels holds the command channel of each binding.
 	channels channel.Keys
+	// dataTypes holds the data type of the command channel of each binding.
+	dataTypes []telem.DataType
+	// names holds the name of the command channel of each binding.
+	names    []string
 	received []bool
 	// last holds the last good command of each binding. Each one is non-nil, because
 	// Encode writes the default for a nil command.
@@ -46,7 +51,7 @@ type Payloads struct {
 	// next holds the commands of the payload to encode, nil for a binding with none.
 	next [][]byte
 	// commands holds the commands of each binding in one frame.
-	commands [][][]byte
+	commands [][]command
 	// size is the capacity of the next payload: the length of the last one, and an
 	// eighth more for values that grow.
 	size int
@@ -65,12 +70,14 @@ func newPayloads(
 	sampled := ChannelBindings(wm)
 	n := len(sampled)
 	p := &Payloads{
-		name:     name,
-		channels: make(channel.Keys, n),
-		received: make([]bool, n),
-		last:     make([][]byte, n),
-		next:     make([][]byte, n),
-		commands: make([][][]byte, n),
+		name:      name,
+		channels:  make(channel.Keys, n),
+		dataTypes: make([]telem.DataType, n),
+		names:     make([]string, n),
+		received:  make([]bool, n),
+		last:      make([][]byte, n),
+		next:      make([][]byte, n),
+		commands:  make([][]command, n),
 	}
 	dataTypes := make(map[channel.Key]telem.DataType, n)
 	for i, b := range sampled {
@@ -81,7 +88,7 @@ func newPayloads(
 			)
 		}
 		dataTypes[b.Channel] = ch.DataType
-		p.channels[i] = b.Channel
+		p.channels[i], p.dataTypes[i], p.names[i] = b.Channel, ch.DataType, ch.Name
 		p.last[i] = []byte{}
 	}
 	var err error
@@ -120,11 +127,16 @@ func (p *Payloads) From(fr framer.Frame, skips *driver.Skips) iter.Seq2[int, []b
 					continue
 				}
 				skips.Read()
-				if err := p.encoder.Check(b, commands[i]); err != nil {
+				c := commands[i]
+				err := c.err
+				if err == nil {
+					err = p.encoder.Check(b, c.sample)
+				}
+				if err != nil {
 					p.skip(skips, err)
 					continue
 				}
-				p.last[b] = append(p.last[b][:0], commands[i]...)
+				p.last[b] = append(p.last[b][:0], c.sample...)
 				p.received[b], good = true, true
 			}
 			if !good || !p.fill() {
@@ -157,7 +169,7 @@ func (p *Payloads) gather(fr framer.Frame) int {
 	for key, s := range fr.Entries() {
 		for b, ch := range p.channels {
 			if ch == key {
-				p.commands[b] = slices.AppendSeq(p.commands[b], s.Samples())
+				p.commands[b] = p.appendCommands(p.commands[b], b, s)
 			}
 		}
 	}
@@ -182,4 +194,79 @@ func (p *Payloads) fill() bool {
 	}
 	// An encoder is always ready when each binding has a command.
 	return !missing || p.encoder.Ready(p.next)
+}
+
+// command is one command of a binding.
+type command struct {
+	sample []byte
+	// err is the error of a sample that does not convert to the data type of its
+	// channel, which leaves sample nil.
+	err error
+}
+
+// appendCommands appends to dst the commands of s, a series of the command channel of
+// binding b, each converted to the data type of the channel. When s does not convert,
+// each sample converts alone, so one bad sample does not drop the rest.
+func (p *Payloads) appendCommands(dst []command, b int, s telem.Series) []command {
+	dt := p.dataTypes[b]
+	if converted, err := convert(s, dt); err == nil {
+		for sample := range converted.Samples() {
+			dst = append(dst, command{sample: sample})
+		}
+		return dst
+	}
+	for sample := range s.Samples() {
+		one := telem.Series{DataType: s.DataType, Data: sample}
+		if s.DataType.IsVariable() {
+			one.Data = telem.MarshalVariableSample(sample)
+		}
+		converted, err := convert(one, dt)
+		if err != nil {
+			dst = append(dst, command{err: errors.Wrapf(err, "channel %s", p.names[b])})
+		} else {
+			dst = append(dst, command{sample: converted.At(0)})
+		}
+	}
+	return dst
+}
+
+// convert returns s converted to dt by telem.Convert. It refuses a float with a
+// fraction for an integer dt, which telem.Convert truncates, with a
+// telem.OutOfRangeError.
+func convert(s telem.Series, dt telem.DataType) (telem.Series, error) {
+	if integral(dt) {
+		var err error
+		if s.DataType == telem.Float64T {
+			err = checkWhole[float64](s, dt)
+		} else if s.DataType == telem.Float32T {
+			err = checkWhole[float32](s, dt)
+		}
+		if err != nil {
+			return telem.Series{}, err
+		}
+	}
+	return telem.Convert(s, dt)
+}
+
+// checkWhole returns a telem.OutOfRangeError for the first sample of s that is not a
+// whole number, as a sample of dt.
+func checkWhole[F float32 | float64](s telem.Series, dt telem.DataType) error {
+	for i := range int(s.Len()) {
+		if v := s.ValueAt[F](i); float64(v) != math.Trunc(float64(v)) {
+			return telem.OutOfRangeError{Value: v, From: s.DataType, To: dt}
+		}
+	}
+	return nil
+}
+
+// integral reports whether dt holds whole numbers.
+func integral(dt telem.DataType) bool {
+	switch dt {
+	case telem.Int8T, telem.Int16T, telem.Int32T, telem.Int64T, telem.Uint8T,
+		telem.Uint16T, telem.Uint32T, telem.Uint64T, telem.TimestampT:
+		return true
+	case telem.Float32T, telem.Float64T, telem.BooleanT, telem.UUIDT, telem.StringT,
+		telem.BytesT, telem.JSONT:
+	}
+	return false
 }

@@ -222,7 +222,9 @@ var _ = Describe("Value", func() {
 				Expect(sparkplug.ValueAt(telem.Series{DataType: dt}, 0)).Error().To(
 					SatisfyAll(
 						MatchError(validate.ErrValidation),
-						MatchError(ContainSubstring("no tag takes samples of "+dt)),
+						MatchError(
+							ContainSubstring("no tag takes samples of "+string(dt)),
+						),
 					),
 				)
 			},
