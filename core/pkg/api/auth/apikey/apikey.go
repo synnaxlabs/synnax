@@ -16,6 +16,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -117,6 +118,35 @@ func (s *Service) Create(
 		return CreateResponse{}, err
 	}
 	return CreateResponse{Token: token, Key: apiKey(k)}, nil
+}
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns. An API key has no resource type, so it returns
+// nothing. A replay rotates the secret of the key, which bind checks as the create.
+func (CreateResponse) Returned() []resource.ID { return nil }
+
+// Replay rotates the secret of the API key of a create that carried an idempotency
+// key, and returns the new token. The first token never reached the client, so no
+// holder of it breaks.
+func (s *Service) Replay() bind.Replay[CreateResponse, apikey.Key] {
+	return bind.Replay[CreateResponse, apikey.Key]{
+		Index: s.apiKey.Idempotency(),
+		Keys: func(res CreateResponse) []apikey.Key {
+			return []apikey.Key{res.Key.Key}
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			keys []apikey.Key,
+		) (CreateResponse, error) {
+			k, token, err := s.apiKey.NewWriter(tx).Rotate(ctx, keys[0])
+			if err != nil {
+				return CreateResponse{}, err
+			}
+			return CreateResponse{Token: token, Key: apiKey(k)}, nil
+		},
+	}
 }
 
 // RetrieveRequest selects API keys to list.

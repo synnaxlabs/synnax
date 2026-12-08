@@ -21,6 +21,7 @@ import (
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	apiapikey "github.com/synnaxlabs/synnax/pkg/api/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
@@ -112,7 +113,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		RBAC:              rbacSvc,
 		Held:              apiauth.HeldTables(),
 	}))
-	createKey = bind.Write(binder, apiSvc.Create)
+	createKey = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	retrieveKeys = bind.Read(binder, func(
 		ctx context.Context,
 		snap bind.Snapshot,

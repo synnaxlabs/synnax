@@ -188,6 +188,9 @@ func OpenService(
 	return s, nil
 }
 
+// Idempotency returns the idempotency index of racks.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
 // Changes returns the changes that c made to racks.
 func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Rack] {
 	return s.table.Changes(c)

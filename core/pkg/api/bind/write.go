@@ -255,10 +255,19 @@ func unchanged[RS any](tx gorp.Tx, res RS) []resource.ID {
 // check returns an error wrapping access.ErrDenied when the subject of ctx cannot make
 // the changes of tx or read sources.
 func (s *Service) check(ctx context.Context, tx gorp.Tx, sources []resource.ID) error {
+	return s.checkChanges(ctx, tx, sources, gorp.ChangesOf(tx))
+}
+
+// checkChanges is check for changes in place of the changes of tx.
+func (s *Service) checkChanges(
+	ctx context.Context,
+	tx gorp.Tx,
+	sources []resource.ID,
+	changes gorp.Changes,
+) error {
 	needs := make(accessNeeds, len(access.AllActions))
 	needs[access.ActionRetrieve] = slices.Clone(sources)
 	subject := auth.GetSubject(ctx)
-	changes := gorp.ChangesOf(tx)
 	createdOrDeleted := make(set.Set[gorp.Target], len(changes))
 	derived := make(set.Set[resource.ID])
 	for _, c := range changes {

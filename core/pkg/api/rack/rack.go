@@ -13,6 +13,7 @@ package rack
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -107,6 +108,13 @@ type (
 	}
 )
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return rack.ResourceIDsFromRacks(r.Racks)
+}
+
 // Create creates the racks. It returns an error wrapping validate.ErrValidation when a
 // rack with the key of one exists. The response holds the status of each rack that the
 // subject can retrieve.
@@ -124,6 +132,33 @@ func (s *Service) Create(
 		return CreateResponse{}, err
 	}
 	return CreateResponse{Racks: req.Racks}, nil
+}
+
+// Replay reads back the racks of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, rack.Key] {
+	return bind.Replay[CreateResponse, rack.Key]{
+		Index: s.rack.Idempotency(),
+		Keys: func(res CreateResponse) []rack.Key {
+			return lo.Map(res.Racks, func(r rack.Rack, _ int) rack.Key { return r.Key })
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			keys []rack.Key,
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.rack.NewRetrieve().
+				Where(rack.MatchKeys(keys...)).
+				Entries(&res.Racks).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			if err := s.attachReadableStatuses(ctx, tx, res.Racks); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
 }
 
 func (s *Service) attachReadableStatuses(

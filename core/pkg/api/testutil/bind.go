@@ -10,10 +10,14 @@
 package testutil
 
 import (
+	"context"
+
 	"github.com/onsi/ginkgo/v2"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/x/testutil"
 )
@@ -29,4 +33,41 @@ func NewBinder(db *gorp.DB, svc *service.Layer) *bind.Service {
 		RBAC:              svc.RBAC,
 		Held:              apiauth.HeldTables(),
 	}))
+}
+
+// handlerServer is a server that keeps the handler bound to it.
+type handlerServer[RQ, RS freighter.Payload] struct {
+	freighter.Reporter
+	freighter.MiddlewareCollector
+	handler freighter.UnaryHandler[RQ, RS]
+}
+
+func (s *handlerServer[RQ, RS]) BindHandler(h freighter.UnaryHandler[RQ, RS]) {
+	s.handler = h
+}
+
+// BindCreate binds create and replay with bind.Create and returns the bound handler.
+func BindCreate[RQ freighter.Payload, RS interface {
+	freighter.Payload
+	bind.Returns
+}, K gorp.Key](
+	binder *bind.Service,
+	create func(context.Context, gorp.Tx, RQ) (RS, error),
+	replay bind.Replay[RS, K],
+) freighter.UnaryHandler[RQ, RS] {
+	s := &handlerServer[RQ, RS]{}
+	bind.Create(binder, s, create, replay)
+	return s.handler
+}
+
+// KeyedCtx returns ctx with key as the idempotency key of the request, quoted as
+// clients send it.
+func KeyedCtx(ctx freighter.Context, key string) freighter.Context {
+	params := make(freighter.Params, len(ctx.Params)+1)
+	for k, v := range ctx.Params {
+		params[k] = v
+	}
+	params[idempotency.Header] = `"` + key + `"`
+	ctx.Params = params
+	return ctx
 }

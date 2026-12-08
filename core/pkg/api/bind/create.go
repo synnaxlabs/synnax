@@ -35,7 +35,9 @@ type Replay[RS freighter.Payload, K gorp.Key] struct {
 	// Keys returns the keys of the records that res returns, in response order.
 	Keys func(res RS) []K
 	// Retrieve returns the response of a create that made keys, read through tx. It
-	// returns query.ErrNotFound when a record is gone.
+	// returns query.ErrNotFound when a record is gone. A write it makes, such as a new
+	// secret for a record whose secret the Core does not keep, finishes the create, so
+	// it needs the access of a create, not of an update.
 	Retrieve func(ctx context.Context, tx gorp.Tx, keys []K) (RS, error)
 }
 
@@ -118,15 +120,26 @@ func Create[RQ freighter.Payload, RS interface {
 }
 
 // checkReplay returns an error wrapping access.ErrDenied when the subject of ctx cannot
-// create or retrieve a record that res returns, by committed policies.
+// create or retrieve a record that res returns, or make the writes of the replay as a
+// create, by committed policies.
 func (s *Service) checkReplay(ctx context.Context, tx gorp.Tx, res Returns) error {
-	if err := s.check(ctx, tx, unchanged(tx, res)); err != nil {
+	changes := gorp.ChangesOf(tx)
+	for i := range changes {
+		if changes[i].Kind == gorp.ChangeUpdate {
+			changes[i].Kind = gorp.ChangeCreate
+		}
+	}
+	if err := s.checkChanges(ctx, tx, unchanged(tx, res), changes); err != nil {
 		return err
+	}
+	returned := res.Returned()
+	if len(returned) == 0 {
+		return nil
 	}
 	return s.cfg.RBAC.NewEnforcer(s.cfg.DB).Enforce(ctx, access.Request{
 		Subject: auth.GetSubject(ctx),
 		Action:  access.ActionCreate,
-		Objects: lo.Uniq(res.Returned()),
+		Objects: lo.Uniq(returned),
 	})
 }
 

@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	apiapikey "github.com/synnaxlabs/synnax/pkg/api/auth/apikey"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -26,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -149,6 +151,62 @@ var _ = Describe("API keys", func() {
 		rackID = r.ResourceID()
 	})
 	Describe("Create", func() {
+		Describe("With an idempotency key", func() {
+			var key string
+			BeforeEach(func() { key = uuid.New().String() })
+			send := func(
+				ctx context.Context,
+				token string,
+				req apiapikey.CreateRequest,
+			) (apiapikey.CreateResponse, error) {
+				return createKey(apitestutil.KeyedCtx(authed(ctx, token), key), req)
+			}
+
+			It("Should give a retry the same key with a new secret", func(
+				ctx SpecContext,
+			) {
+				req := apiapikey.CreateRequest{Subject: rackID, Name: "driver"}
+				first := MustSucceed(send(ctx, rootToken, req))
+				second := MustSucceed(send(ctx, rootToken, req))
+				Expect(second.Key).To(Equal(first.Key))
+				Expect(second.Token).ToNot(Equal(first.Token))
+				Expect(authSvc.LogIn(ctx, keyProof(first.Token))).
+					Error().To(MatchError(auth.ErrInvalidCredentials))
+				session := MustSucceed(authSvc.Authenticate(
+					ctx,
+					logIn(ctx, keyProof(second.Token)),
+				))
+				Expect(session.Subject).To(Equal(rackID))
+				keys := MustSucceed(retrieveKeys(
+					authed(ctx, rootToken),
+					apiapikey.RetrieveRequest{Subjects: []resource.ID{rackID}},
+				))
+				Expect(keys.Keys).To(HaveLen(1))
+			})
+
+			It("Should let a caller retry the create of its own key", func(
+				ctx SpecContext,
+			) {
+				req := apiapikey.CreateRequest{Name: "ci"}
+				first := MustSucceed(send(ctx, bobToken, req))
+				second := MustSucceed(send(ctx, bobToken, req))
+				Expect(second.Key.Key).To(Equal(first.Key.Key))
+			})
+
+			It("Should return a not found error for a deleted key", func(
+				ctx SpecContext,
+			) {
+				req := apiapikey.CreateRequest{Name: "ci"}
+				first := MustSucceed(send(ctx, bobToken, req))
+				MustSucceed(deleteKeys(
+					authed(ctx, bobToken),
+					apiapikey.DeleteRequest{Keys: []apikey.Key{first.Key.Key}},
+				))
+				Expect(send(ctx, bobToken, req)).
+					Error().To(MatchError(query.ErrNotFound))
+			})
+		})
+
 		It("Should create a key for the caller that logs in as the caller", func(
 			ctx SpecContext,
 		) {

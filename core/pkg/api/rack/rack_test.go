@@ -14,11 +14,14 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"slices"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apirack "github.com/synnaxlabs/synnax/pkg/api/rack"
 	apistatus "github.com/synnaxlabs/synnax/pkg/api/status"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
@@ -111,6 +114,62 @@ func createRackWithStatus(ctx SpecContext, name string) rack.Rack {
 }
 
 var _ = Describe("Create", func() {
+	Describe("With an idempotency key", func() {
+		var (
+			u   user.User
+			key string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = CreateUser(ctx, db, svc)
+			grantAll(ctx, u, newRackNeeds(rackType)...)
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), rackType)
+			key = uuid.New().String()
+		})
+		send := func(ctx context.Context, name string) (apirack.CreateResponse, error) {
+			return create(
+				KeyedCtx(AuthedCtx(ctx, u), key),
+				apirack.CreateRequest{Racks: []rack.Rack{{Name: name}}},
+			)
+		}
+
+		It("Should return the same rack for a retry", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, "New"))
+			second := MustSucceed(send(ctx, "New"))
+			Expect(second.Racks).To(HaveLen(1))
+			Expect(second.Racks[0].Key).To(Equal(first.Racks[0].Key))
+			Expect(second.Racks[0].Status).ToNot(BeNil())
+			var racks []rack.Rack
+			Expect(svc.Rack.NewRetrieve().
+				Where(rack.MatchNames("New")).
+				Entries(&racks).
+				Exec(ctx, db)).To(Succeed())
+			Expect(lo.Filter(racks, func(r rack.Rack, _ int) bool {
+				return r.Key == first.Racks[0].Key
+			})).To(HaveLen(1))
+		})
+
+		It("Should send no broadcast for a retry", func(ctx SpecContext) {
+			MustSucceed(send(ctx, "New"))
+			rec := &Recorder[rack.Key, rack.Action]{}
+			DeferCleanup(svc.Rack.Actions().OnChange(rec.Record))
+			MustSucceed(send(ctx, "New"))
+			Expect(rec.Snapshot()).To(BeEmpty())
+		})
+
+		It("Should return a not found error for a deleted rack", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, "New"))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Rack.NewWriter(tx).Delete(ctx, first.Racks[0].Key)
+			})).To(Succeed())
+			Expect(send(ctx, "New")).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should return a mismatch for another request", func(ctx SpecContext) {
+			MustSucceed(send(ctx, "New"))
+			Expect(send(ctx, "Other")).Error().To(MatchError(idempotency.ErrMismatch))
+		})
+	})
+
 	It(
 		"Should stamp the dispatch key onto the create broadcast",
 		func(ctx SpecContext) {

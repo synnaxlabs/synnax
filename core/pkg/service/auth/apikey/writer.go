@@ -59,6 +59,28 @@ func (w Writer) Create(
 	return k, token, nil
 }
 
+// Rotate gives the API key with key a new secret and returns it with the token that
+// holds the secret. The old token stops logging in. It returns query.ErrNotFound when
+// no API key has key.
+func (w Writer) Rotate(ctx context.Context, key Key) (APIKey, string, error) {
+	var k APIKey
+	if err := w.svc.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, APIKey](key)).
+		Entry(&k).
+		Exec(ctx, w.tx); err != nil {
+		return APIKey{}, "", err
+	}
+	token, hash, err := auth.NewToken(prefix, k.Key)
+	if err != nil {
+		return APIKey{}, "", err
+	}
+	k.Hash = hash
+	if err = w.write(ctx, &k); err != nil {
+		return APIKey{}, "", err
+	}
+	return k, token, nil
+}
+
 // write stores k. Every write of a key goes through it, so each stored key is valid
 // and expires after it was created.
 func (w Writer) write(ctx context.Context, k *APIKey) error {
