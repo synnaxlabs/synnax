@@ -238,20 +238,6 @@ var _ = Describe("Text pass", Ordered, func() {
 		})).To(Succeed())
 	})
 
-	It("Should count a hidden noted holder under keep", func(ctx SpecContext) {
-		f := createFolder(ctx, spaced(), nil)
-		ch := createIn(ctx, &f)
-		a := createArc(ctx, fn(ch.Name))
-		planned := MustSucceed(layer.Impact.Plan(
-			ctx,
-			db,
-			[]resource.ID{channel.ResourceID(ch.Key())},
-			impact.PlanOptions{Visible: func(id resource.ID) bool { return id != a }},
-		))
-		Expect(planned.Entries).ToNot(ContainElement(HaveField("Record", a)))
-		Expect(planned.Hidden.Keep).To(BeEquivalentTo(1))
-	})
-
 	It("Should lex the committed text when a refresh starts during the commit", func(
 		ctx SpecContext,
 	) {

@@ -679,13 +679,14 @@ sensor -> split() -> {
     middle: 1.0 -> sensor_avg
 }`,
 	}
-	// DataflowCycle is a set of flows that feed each other in a loop.
-	DataflowCycle = diagnostics.Kind{
+	// FlowLoop is a set of flows that feed each other in a loop.
+	FlowLoop = diagnostics.Kind{
 		Code:     "E5014",
 		Severity: protocol.DiagnosticSeverityError,
-		Message:  "dataflow cycle",
-		Problem: "A set of flows feed each other in a loop, so no flow can run " +
-			"first.",
+		Message:  "flow loop",
+		Problem: "A flow triggers itself, directly or through other flows, so it " +
+			"runs with no end.",
+		Example: `count_ch + 1 -> count_ch`,
 	}
 	// ChannelLimit is a program with more local channels than Arc allows.
 	ChannelLimit = diagnostics.Kind{
@@ -714,6 +715,21 @@ sequence main {
 }
 
 true => main`,
+	}
+	// PossibleFlowLoop is a set of flows that trigger each other if they run together.
+	PossibleFlowLoop = diagnostics.Kind{
+		Code:     "W5001",
+		Severity: protocol.DiagnosticSeverityWarning,
+		Message:  "possible flow loop",
+		Problem: "A flow triggers itself through flows in other stages or steps. " +
+			"If they run at the same time, it runs with no end.",
+		Example: `stage fill {
+    sensor -> sensor_avg
+}
+
+stage drain {
+    sensor_avg -> sensor
+}`,
 	}
 )
 
@@ -780,7 +796,8 @@ var All = []diagnostics.Kind{
 	ReadOnlyWrite,
 	RoutingTable,
 	RoutingName,
-	DataflowCycle,
+	FlowLoop,
 	ChannelLimit,
 	DeclarationAfterStep,
+	PossibleFlowLoop,
 }

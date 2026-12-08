@@ -85,7 +85,7 @@ const symbols = (chord: Chord, mac: boolean): (ReactElement | string)[] => {
  * one chip of keys for each chord, with the modifier symbols of the provider's
  * platform. A command with no binding shows only its label, or nothing.
  *
- * @example <Shortcut.Text command="palette_search">Search</Shortcut.Text>
+ * @example <Shortcut.Text command="save">Save</Shortcut.Text>
  */
 export const Text = <E extends Generic.ElementType = "p">({
   command,

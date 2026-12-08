@@ -37,6 +37,7 @@ import {
   deployAndAwaitTask,
   expectRedeployTooltip,
   findDetailsButton,
+  findDetailsPane,
   findListButton,
   preloadForms,
   renderTaskFormTab,
@@ -267,6 +268,16 @@ describe.each(MAKES)("$name write task form", ({ task: t, channels, createDevice
       return targets;
     });
     expect((await client.icds.retrieve(target.icd)).name).toBe(dev.name);
+  });
+
+  it("should keep the panes and focus the tree on the new target after an add that makes an ICD", async () => {
+    await renderWrite();
+    const pane = await findDetailsPane();
+    await addTarget();
+    expect(await findDetailsPane()).toBe(pane);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tree")));
+    const item = screen.getByRole("treeitem", { name: /^BINARY\s*Message 1/ });
+    expect(item.getAttribute("aria-selected")).toBe("true");
   });
 
   it("should name the ICD of each target in the redeploy tooltip", async () => {

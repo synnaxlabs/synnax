@@ -91,9 +91,9 @@ var _ = Describe("Service", func() {
 	) certificate.Key {
 		GinkgoHelper()
 		f := certificate.FileCertificate{
-			Name:            "Sift CA",
-			CertificatePath: "/certs/ca.pem",
-			Rack:            r,
+			Name: "Sift CA",
+			Path: "/certs/ca.pem",
+			Rack: r,
 		}
 		if privateKey {
 			f.PrivateKeyFile = new("client.pem")
@@ -353,7 +353,7 @@ var _ = Describe("Service", func() {
 			other := createRack(ctx, environment.Integration)
 			file := secret.Secret{Variant: secret.FileSecret{
 				Base:     secret.Base{Name: "Sift API key"},
-				FileName: "sift",
+				Filename: "sift",
 				Rack:     other,
 			}}
 			Expect(secrets.NewWriter(tx).Create(ctx, &file, nil)).To(Succeed())
@@ -409,7 +409,7 @@ var _ = Describe("Service", func() {
 			GinkgoHelper()
 			file := secret.Secret{Variant: secret.FileSecret{
 				Base:     secret.Base{Name: "Sift API key"},
-				FileName: "sift",
+				Filename: "sift",
 				Rack:     r,
 			}}
 			Expect(secrets.NewWriter(tx).Create(ctx, &file, nil)).To(Succeed())

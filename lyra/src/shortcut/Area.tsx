@@ -41,14 +41,15 @@ export interface Node {
 }
 
 /**
- * Registers a handler for a command in an area, and the handler a key runs, returning
- * the unregister.
+ * Registers a handler for a command in an area, the handler a key runs, and whether a
+ * held key runs it again, returning the unregister.
  */
 export type Provide = (
   command: string,
   node: Node,
   handler: RefObject<() => void>,
   onKey: RefObject<() => void>,
+  repeat: RefObject<boolean>,
 ) => destructor.Destructor;
 
 export interface AreaContextValue {
@@ -185,21 +186,36 @@ export const useKeysActive = (): (() => boolean) => {
   return () => node === INERT.node || isActive(node, true);
 };
 
+/** Options for {@link useCommand}. */
+export interface UseCommandOptions {
+  /**
+   * Runs in place of the handler for a key, such as a key that acts only while a person
+   * holds it. Defaults to the handler.
+   */
+  onKey?: () => void;
+  /**
+   * Runs onKey again on each repeat of a held key, as a held arrow key scrolls. It
+   * suits a command that steps, such as a zoom. Defaults to false, so a held key runs
+   * the command once.
+   */
+  repeat?: boolean;
+}
+
 /**
  * Runs handler when a key bound to the command is pressed, or when the command runs
- * from {@link useContext}, while the enclosing area is the one that wins it. onKey runs
- * in place of handler for a key, such as a key that acts only while a person holds it.
+ * from {@link useContext}, while the enclosing area is the one that wins it.
  */
 export const useCommand = (
   command: string,
   handler: () => void,
-  onKey: () => void = handler,
+  { onKey = handler, repeat = false }: UseCommandOptions = {},
 ): void => {
   const { node, provide } = useAreaContext();
   const handlerRef = useSyncedRef(handler);
   const onKeyRef = useSyncedRef(onKey);
+  const repeatRef = useSyncedRef(repeat);
   useEffect(
-    () => provide(command, node, handlerRef, onKeyRef),
+    () => provide(command, node, handlerRef, onKeyRef, repeatRef),
     [command, node, provide],
   );
 };

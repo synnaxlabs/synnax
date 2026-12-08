@@ -409,8 +409,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # Other jobs on the bots clean only to 25 GB free. A Driver and Core build can
-      # need more.
+      # The C++ test and bench jobs clean only to 25 GB free. A Driver and Core build
+      # can need more.
       - name: Free disk space (Ubuntu)
         if: matrix.os == 'ubuntu-build-bot'
         run: integration/scripts/clean_build_caches.sh 40
@@ -861,6 +861,8 @@ jobs:
         shell: bash
         run: .github/scripts/go_mod_download.sh core
 
+      # Some Core packages take 2 GB each to compile. Eight at once ran a 16 GB build bot
+      # out of memory.
       - name: Build Core
         if: inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true'
         working-directory: core
@@ -869,7 +871,7 @@ jobs:
           GO_BUILD_TAGS: ${{ needs.setup.outputs.GO_BUILD_TAGS }}
         run: |
           read -ra tags <<< "$GO_BUILD_TAGS"
-          go build "${tags[@]}" \
+          go build -p 4 "${tags[@]}" \
             -ldflags="-w -s \
               -X github.com/synnaxlabs/synnax/pkg/version.version=$VERSION \
               -X github.com/synnaxlabs/synnax/pkg/version.gitCommit=$GITHUB_SHA \

@@ -11,7 +11,7 @@ import { type channel, NotFoundError, schematic } from "@synnaxlabs/client";
 import { deep, record, unique } from "@synnaxlabs/x";
 import type { z } from "zod";
 
-import { NAMES } from "@/schematic/node/builtIns";
+import { NAMES } from "@/schematic/node/builtins";
 import { withCommand } from "@/schematic/node/command";
 import { General } from "@/schematic/node/general";
 import { GroupBox } from "@/schematic/node/groupBox";
@@ -109,14 +109,14 @@ const commandChannelsOf = (config: Config): channel.Key[] => {
  * @returns the label that a node of the built-in symbol takes on creation, or undefined
  * if no built-in has the name.
  */
-export const builtInLabel = (name: string): string | undefined =>
+export const builtinLabel = (name: string): string | undefined =>
   NAMES.get(name)?.label;
 
 /**
  * @returns the name that the symbols toolbar gives the built-in symbol, or undefined if
  * no built-in has the name.
  */
-export const builtInName = (name: string): string | undefined => NAMES.get(name)?.name;
+export const builtinName = (name: string): string | undefined => NAMES.get(name)?.name;
 
 /** Slot names the channel a node reads its state from, or writes its commands to. */
 export type Slot = "state" | "command";

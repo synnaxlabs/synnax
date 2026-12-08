@@ -8,11 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { arc, query } from "@synnaxlabs/client";
-import { Access, Arc, Panel as PPanel } from "@synnaxlabs/pluto";
+import { Access, Arc, Diagram, Panel as PPanel, Viewport } from "@synnaxlabs/pluto";
 
 import { Arc as PlatformArc } from "@/platform/arc";
 import { Panel } from "@/platform/panel";
-import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
 // The tab's Name ensures the Arc is cached. A tab whose Arc is loading or deleted
@@ -47,8 +46,9 @@ const TAB = {
   gestures: ({ state, client, key }) => {
     const current = client.arcs.watch(key).getCached();
     if (!query.isLive(current) || current.source.mode !== "graph") return [];
-    return Vis.createDiagramGestures({
-      mode: Session.Arc.selectViewportMode({ state, key }),
+    return Diagram.describeGestures({
+      gestures:
+        Viewport.DEFAULT_GESTURES[Session.Arc.selectViewportMode({ state, key })],
       editable:
         Session.Arc.selectEditable({ state, key }) &&
         Access.updateGranted({ client, id: arc.resourceID(key) }),

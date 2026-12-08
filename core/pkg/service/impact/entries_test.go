@@ -31,7 +31,6 @@ var _ = Describe("Entries", func() {
 	label, rng := resource.TypeLabel, resource.TypeRange
 	labelOf := func(k string) resource.ID { return resource.ID{Type: label, Key: k} }
 	rangeOf := func(k string) resource.ID { return resource.ID{Type: rng, Key: k} }
-	folder := resource.ID{Type: resource.TypeGroup, Key: "folder"}
 	BeforeEach(func() {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		entriesErr = nil
@@ -53,31 +52,25 @@ var _ = Describe("Entries", func() {
 					) error {
 						return nil
 					},
-					// Each label delete touches the range of its key, in a folder that
-					// visible can hide.
+					// Each label delete touches the range of its key.
 					Entries: func(
 						_ context.Context,
 						_ gorp.Snapshot,
 						removed []resource.ID,
 						_ gorp.DeleteEffects,
-						visible func(resource.ID) bool,
-					) (shown, hidden []impact.Entry, err error) {
+					) ([]impact.Entry, error) {
 						if entriesErr != nil {
-							return nil, nil, entriesErr
+							return nil, entriesErr
 						}
-						for _, id := range removed {
-							e := impact.Entry{
+						entries := make([]impact.Entry, len(removed))
+						for i, id := range removed {
+							entries[i] = impact.Entry{
 								Record: rangeOf(id.Key),
 								Effect: impact.EffectDelete,
 								Path:   new("folder." + id.Key),
 							}
-							if visible != nil && !visible(folder) {
-								hidden = append(hidden, e)
-							} else {
-								shown = append(shown, e)
-							}
 						}
-						return shown, hidden, nil
+						return entries, nil
 					},
 				},
 			},
@@ -100,36 +93,6 @@ var _ = Describe("Entries", func() {
 			{Record: rangeOf("1"), Effect: impact.EffectDelete, Path: new("folder.1")},
 			{Record: rangeOf("2"), Effect: impact.EffectDelete, Path: new("folder.2")},
 		}))
-	})
-
-	It("Should count an added entry that the caller cannot see", func(
-		ctx SpecContext,
-	) {
-		plan := MustSucceed(svc.Plan(
-			ctx,
-			db,
-			[]resource.ID{labelOf("1"), labelOf("2")},
-			impact.PlanOptions{
-				Visible: func(id resource.ID) bool { return id != rangeOf("1") },
-			},
-		))
-		Expect(plan.Entries).To(ConsistOf(HaveField("Record", rangeOf("2"))))
-		Expect(plan.Hidden.Delete).To(BeEquivalentTo(1))
-	})
-
-	It("Should count an entry that its Deleter hides beyond its record", func(
-		ctx SpecContext,
-	) {
-		plan := MustSucceed(svc.Plan(
-			ctx,
-			db,
-			[]resource.ID{labelOf("1")},
-			impact.PlanOptions{
-				Visible: func(id resource.ID) bool { return id != folder },
-			},
-		))
-		Expect(plan.Entries).To(BeEmpty())
-		Expect(plan.Hidden.Delete).To(BeEquivalentTo(1))
 	})
 
 	It("Should fail the plan with the error of Entries", func(ctx SpecContext) {
@@ -182,12 +145,8 @@ var _ = Describe("Entries", func() {
 							_ gorp.Snapshot,
 							_ []resource.ID,
 							_ gorp.DeleteEffects,
-							visible func(resource.ID) bool,
-						) (shown, hidden []impact.Entry, err error) {
-							if visible != nil && !visible(note.Record) {
-								return nil, []impact.Entry{note}, nil
-							}
-							return []impact.Entry{note}, nil, nil
+						) ([]impact.Entry, error) {
+							return []impact.Entry{note}, nil
 						},
 					},
 				},
@@ -196,13 +155,13 @@ var _ = Describe("Entries", func() {
 				},
 			}))
 		})
-		plan := func(ctx SpecContext, visible func(resource.ID) bool) impact.Plan {
+		plan := func(ctx SpecContext) impact.Plan {
 			GinkgoHelper()
 			return MustSucceed(noteSvc.Plan(
 				ctx,
 				db,
 				[]resource.ID{labelOf("1")},
-				impact.PlanOptions{Visible: visible},
+				impact.PlanOptions{},
 			))
 		}
 
@@ -214,7 +173,7 @@ var _ = Describe("Entries", func() {
 				effect impact.Effect,
 			) {
 				kind = k
-				entries := plan(ctx, nil).Entries
+				entries := plan(ctx).Entries
 				Expect(entries).To(HaveLen(1))
 				Expect(entries[0].Effect).To(Equal(effect))
 				Expect(entries[0].Notes).To(Equal([]impact.Note{impact.NoteBareRebind}))
@@ -233,31 +192,10 @@ var _ = Describe("Entries", func() {
 			kind = func(e gorp.DeleteEffect) gorp.DeleteEffects {
 				return gorp.DeleteEffects{Weak: []gorp.DeleteEffect{e}}
 			}
-			p := plan(ctx, nil)
+			p := plan(ctx)
 			Expect(p.Entries).To(Equal([]impact.Entry{note}))
 			Expect(p.Kept).To(BeZero())
 		})
-
-		DescribeTable(
-			"Should count a hidden noted record once, under its effect",
-			func(
-				ctx SpecContext,
-				k func(gorp.DeleteEffect) gorp.DeleteEffects,
-				hidden impact.Hidden,
-			) {
-				kind = k
-				p := plan(ctx, func(id resource.ID) bool { return id != note.Record })
-				Expect(p.Entries).To(BeEmpty())
-				Expect(p.Hidden).To(Equal(hidden))
-				Expect(p.Kept).To(BeZero())
-			},
-			Entry("a restrict", func(e gorp.DeleteEffect) gorp.DeleteEffects {
-				return gorp.DeleteEffects{Restricts: []gorp.DeleteEffect{e}}
-			}, impact.Hidden{Restrict: 1}),
-			Entry("a weak link", func(e gorp.DeleteEffect) gorp.DeleteEffects {
-				return gorp.DeleteEffects{Weak: []gorp.DeleteEffect{e}}
-			}, impact.Hidden{Keep: 1}),
-		)
 	})
 
 	Describe("Token", func() {

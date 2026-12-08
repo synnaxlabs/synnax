@@ -81,7 +81,7 @@ var _ = Describe("Service", func() {
 	}
 
 	Describe("Create", func() {
-		It("Should mint a key, store the socket, and write a pending status", func(
+		It("Should mint a key, store the socket, and write an unmonitored status", func(
 			ctx SpecContext,
 		) {
 			s := create(ctx)
@@ -89,8 +89,8 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, s.Key)).To(Equal(s))
 			st := MustSucceed(retrieveStatus(ctx, s.Key))
 			Expect(st.Name).To(Equal("Telemetry downlink"))
-			Expect(st.Variant).To(Equal(status.VariantInfo))
-			Expect(st.Message).To(Equal("Waiting for the Driver"))
+			Expect(st.Variant).To(Equal(status.VariantDisabled))
+			Expect(st.Message).To(Equal("Connection not monitored"))
 			Expect(st.Details).
 				To(Equal(socket.StatusDetails{Rack: rackKey, Socket: s.Key}))
 		})

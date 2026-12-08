@@ -13,44 +13,28 @@ import type { policy } from "@/access/policy";
 import type { role } from "@/access/role";
 import type Synnax from "@/client";
 import type { SynnaxParams } from "@/client";
-import { AccessDeniedError, NotFoundError } from "@/errors";
+import { NotFoundError } from "@/errors";
 import { createFileTestClient, createTestClient } from "@/testutil/client";
 import { createTestUser, type TestUser } from "@/testutil/user";
 import { user } from "@/user";
 
-/** Reports whether the error, or any error in its cause chain, is an access denial. */
-const isDenial = (err: unknown): boolean =>
-  AccessDeniedError.matches(err) ||
-  (err instanceof Error && err.cause != null && isDenial(err.cause));
-
-const logAllButDenials = (err: Error): void => {
-  if (!isDenial(err)) console.error(err);
-};
-
 /**
- * Creates a client that logs in as an existing user. Denials are tolerated: the Core
- * refuses restricted subjects by design, and the change-stream refusal logs at any
- * time, even after teardown, which vitest counts as an unhandled error.
+ * Creates a client that logs in as an existing user. It tolerates denials, as
+ * {@link createTestClient} does.
  */
 export const createTestClientAs = (
   username: string,
   password: string,
   params?: Partial<SynnaxParams>,
-): Synnax =>
-  createTestClient({
-    ...params,
-    username,
-    password,
-    onInternalError: logAllButDenials,
-  });
+): Synnax => createTestClient({ ...params, username, password });
 
 /**
- * Connects as a new user and primes its policy cache. Denials are tolerated by default,
- * as in {@link createTestClientAs}.
+ * Connects as a new user and primes its policy cache. Unless onInternalError is given,
+ * it tolerates denials, as {@link createTestClient} does.
  */
 const connectAs = async (
   { user: { key }, username, password }: TestUser,
-  onInternalError: (err: Error) => void = logAllButDenials,
+  onInternalError?: (err: Error) => void,
   create = createTestClient,
 ) => {
   const client = create({ username, password, onInternalError });
@@ -90,7 +74,7 @@ export const createTestClientWithPolicy = async (
 };
 
 /** The roles the Core provisions on startup. */
-export const BUILT_IN_ROLES = [
+export const BUILTIN_ROLES = [
   "Owner",
   "Engineer",
   "Driver",
@@ -98,7 +82,16 @@ export const BUILT_IN_ROLES = [
   "Viewer",
 ] as const;
 
-export type BuiltInRole = (typeof BUILT_IN_ROLES)[number];
+export type BuiltinRole = (typeof BUILTIN_ROLES)[number];
+
+/**
+ * @deprecated Use BUILTIN_ROLES. Removed in v0.64.
+ * @alias
+ */
+export const BUILT_IN_ROLES = BUILTIN_ROLES;
+
+/** @deprecated Use BuiltinRole. Removed in v0.64. */
+export type BuiltInRole = BuiltinRole;
 
 /**
  * Creates a client authenticated as a new user holding one of the Core's built-in
@@ -108,12 +101,12 @@ export type BuiltInRole = (typeof BUILT_IN_ROLES)[number];
  */
 export const createTestClientWithRole = async (
   client: Synnax,
-  name: BuiltInRole,
+  name: BuiltinRole,
 ): Promise<Synnax> => await connectAsRole(client, name, createTestClient);
 
 const connectAsRole = async (
   client: Synnax,
-  name: BuiltInRole,
+  name: BuiltinRole,
   create: typeof createTestClient,
 ): Promise<Synnax> => {
   const roles = await client.access.roles.retrieve({});
@@ -129,14 +122,14 @@ const connectAsRole = async (
  */
 export class RoleClients {
   private readonly client: Synnax;
-  private readonly byRole = new Map<BuiltInRole, Promise<Synnax>>();
+  private readonly byRole = new Map<BuiltinRole, Promise<Synnax>>();
 
   constructor(client: Synnax) {
     this.client = client;
   }
 
   /** Returns a client authenticated as a user holding the role. */
-  async get(name: BuiltInRole): Promise<Synnax> {
+  async get(name: BuiltinRole): Promise<Synnax> {
     const existing = this.byRole.get(name);
     if (existing != null) return await existing;
     // The cache outlives the test that fills it, so its clients do too.

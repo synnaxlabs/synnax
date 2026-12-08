@@ -107,7 +107,8 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_targets(
     const synnax::task::StartConfig &cfg,
     const std::vector<synnax::bus::WriteTarget> &targets,
     Acquire acquire,
-    const bool datagram
+    const bool datagram,
+    const Header &header
 ) {
     std::set<synnax::icd::Key> icds;
     std::set<synnax::channel::Key> commands;
@@ -125,7 +126,9 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_targets(
         resources.icds,
         resources.channels,
         resources.enumerations,
-        datagram
+        datagram,
+        std::chrono::steady_clock::now,
+        header
     );
     if (sender_err) return {common::ConfigureResult{}, sender_err};
     return {

@@ -121,10 +121,10 @@ var _ = Describe("Certificate", func() {
 				key := c.Base().Key
 				Expect(c.Base().Name).To(Equal("Pump PLC client certificate"))
 				Expect(c.Variant).To(Equal(certificate.FileCertificate{
-					Base:            c.Base(),
-					CertificatePath: "/pki/own/certs/client.der",
-					PrivateKeyFile:  new(key.String() + ".pem"),
-					Rack:            e.racks.EmbeddedKey,
+					Base:           c.Base(),
+					Path:           "/pki/own/certs/client.der",
+					PrivateKeyFile: new(key.String() + ".pem"),
+					Rack:           e.racks.EmbeddedKey,
 				}))
 				var st status.Status[any]
 				Expect(e.statuses.NewRetrieve[any]().
@@ -196,9 +196,9 @@ var _ = Describe("Certificate", func() {
 			}}
 			create(ctx, &server)
 			client := certificate.Certificate{Variant: certificate.FileCertificate{
-				Base:            certificate.Base{Name: "Client"},
-				CertificatePath: "/pki/client.der",
-				Rack:            e.racks.EmbeddedKey,
+				Base: certificate.Base{Name: "Client"},
+				Path: "/pki/client.der",
+				Rack: e.racks.EmbeddedKey,
 			}}
 			create(ctx, &client)
 			dev := e.create(ctx, opcMake, map[string]any{
@@ -217,9 +217,9 @@ var _ = Describe("Certificate", func() {
 				return e.racks.NewWriter(tx).Create(ctx, &other)
 			})).To(Succeed())
 			client := certificate.Certificate{Variant: certificate.FileCertificate{
-				Base:            certificate.Base{Name: "Client"},
-				CertificatePath: "/pki/client.der",
-				Rack:            other.Key,
+				Base: certificate.Base{Name: "Client"},
+				Path: "/pki/client.der",
+				Rack: other.Key,
 			}}
 			create(ctx, &client)
 			dev := device.Device{
@@ -247,9 +247,9 @@ var _ = Describe("Certificate", func() {
 
 		It("Should ignore a device of another make", func(ctx SpecContext) {
 			client := certificate.Certificate{Variant: certificate.FileCertificate{
-				Base:            certificate.Base{Name: "Client"},
-				CertificatePath: "/pki/client.der",
-				Rack:            e.racks.EmbeddedKey,
+				Base: certificate.Base{Name: "Client"},
+				Path: "/pki/client.der",
+				Rack: e.racks.EmbeddedKey,
 			}}
 			create(ctx, &client)
 			e.create(ctx, "modbus", map[string]any{

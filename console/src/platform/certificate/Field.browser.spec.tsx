@@ -355,7 +355,7 @@ describe("Certificate.Field", () => {
     const c = await client.certificates.create({
       name: uniqueName("file"),
       source: "file",
-      certificatePath: "/etc/synnax/client.crt",
+      path: "/etc/synnax/client.crt",
       rack: r.key,
     });
     created.push(c.key);
@@ -605,7 +605,7 @@ describe("Certificate.Field", () => {
     const c = await client.certificates.create({
       name: uniqueName("file"),
       source: "file",
-      certificatePath: "/etc/synnax/client.crt",
+      path: "/etc/synnax/client.crt",
       rack: own.key,
     });
     created.push(c.key);
@@ -675,7 +675,7 @@ describe("Certificate.Field", () => {
       expect.objectContaining({
         name: defaultName,
         source: "file",
-        certificatePath: "/client.crt",
+        path: "/client.crt",
         privateKeyFile: "client.key",
         details: expect.objectContaining({ sha256: stored.details.sha256 }),
       }),
@@ -700,7 +700,7 @@ describe("Certificate.Field", () => {
     created.push(key);
     const c = await client.certificates.retrieve({ key });
     assert(c.source === "file");
-    expect(c.certificatePath).toBe("/etc/ssl/certs/client.crt");
+    expect(c.path).toBe("/etc/ssl/certs/client.crt");
     expect(c.details).toBeUndefined();
     expect(c.privateKeyFile).toBeUndefined();
   });
@@ -729,7 +729,7 @@ describe("Certificate.Field", () => {
       const c = await client.certificates.create({
         name: `${prefix} ${name}`,
         source: "file",
-        certificatePath: "/etc/ssl/client.crt",
+        path: "/etc/ssl/client.crt",
         rack: r.key,
       });
       created.push(c.key);
@@ -758,7 +758,7 @@ describe("Certificate.Field", () => {
     };
     const file = {
       source: "file" as const,
-      certificatePath: "/etc/a.crt",
+      path: "/etc/a.crt",
       rack: r.key,
     };
     const keyed = await Promise.all([

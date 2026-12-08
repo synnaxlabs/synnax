@@ -1325,9 +1325,9 @@ var _ = Describe("Records placed in owned records", func() {
 				return err
 			}
 			cert = certificate.Certificate{Variant: certificate.FileCertificate{
-				Base:            certificate.Base{Name: "Driver"},
-				CertificatePath: "/var/lib/synnax/driver.der",
-				Rack:            rck.Key,
+				Base: certificate.Base{Name: "Driver"},
+				Path: "/var/lib/synnax/driver.der",
+				Rack: rck.Key,
 			}}
 			return svc.Certificate.NewWriter(tx).Create(ctx, &cert, nil)
 		})).To(Succeed())

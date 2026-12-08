@@ -209,11 +209,14 @@ Codec::State::State(
         this->enc.data_types[this->index.at(keys[i])] = data_types[i];
 }
 
-x::errors::Error Codec::update(const std::vector<channel::Key> &keys) {
+x::errors::Error Codec::update(
+    const std::vector<channel::Key> &keys,
+    const std::shared_ptr<freighter::Canceler> &canceler
+) {
     // The Core counts every update that carries keys, and both sides must agree on the
     // sequence number of each state.
     if (keys.empty()) return x::errors::NIL;
-    auto [channels, err] = this->channel_client.retrieve(keys);
+    auto [channels, err] = this->channel_client.retrieve(keys, canceler);
     if (err) return err;
     std::vector<channel::Key> state_keys;
     std::vector<x::telem::DataType> data_types;

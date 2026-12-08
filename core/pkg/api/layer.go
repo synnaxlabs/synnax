@@ -122,9 +122,10 @@ type Transport struct {
 	ChannelCreate   freighter.UnaryServer[channel.CreateRequest, channel.CreateResponse]
 	ChannelRetrieve freighter.UnaryServer[channel.RetrieveRequest, channel.RetrieveResponse]
 	ChannelDelete   freighter.UnaryServer[channel.DeleteRequest, channel.DeleteResponse]
-	// ImpactPlan returns what a delete of records would do.
+	// ImpactPlan returns what a change to records, such as a delete, a move, or a
+	// rename, would do.
 	ImpactPlan freighter.UnaryServer[apiimpact.PlanRequest, apiimpact.Response]
-	// ImpactApply carries out a delete of records with the caller's picks.
+	// ImpactApply carries out a change to records with the caller's picks.
 	ImpactApply freighter.UnaryServer[apiimpact.ApplyRequest, apiimpact.Response]
 	// ChannelCountLimited returns how many channels count against the license channel
 	// limit.
@@ -1367,9 +1368,10 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Impact, err = apiimpact.NewService(apiimpact.ServiceConfig{
-		RBAC:   cfg.Service.RBAC,
-		Impact: cfg.Service.Impact,
-		Tree:   cfg.Service.Tree,
+		RBAC:    cfg.Service.RBAC,
+		Impact:  cfg.Service.Impact,
+		Tree:    cfg.Service.Tree,
+		Channel: cfg.Service.Channel,
 	}); err != nil {
 		return nil, err
 	}

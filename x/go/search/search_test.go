@@ -127,6 +127,52 @@ func (o oracle) expectRanked(keys []int, term string) {
 	}
 }
 
+type rankOracle[V any] interface {
+	~map[int]V
+	expectRanked(keys []int, term string)
+}
+
+// expectAgreement checks a limited search of idx against full, its unlimited result,
+// and checks the merges of the split halves of idx and a search that excludes one key
+// against o.
+func expectAgreement[O rankOracle[V], V any](
+	rng *rand.Rand,
+	idx *search.Index[int],
+	split [2]*search.Index[int],
+	o O,
+	term string,
+	full []int,
+) {
+	GinkgoHelper()
+	n := 1 + rng.IntN(4)
+	Expect(
+		idx.Search(search.Query[int]{Term: term, Limit: n}).Keys,
+	).To(Equal(full[:min(n, len(full))]))
+	merged := search.Merge(
+		0,
+		split[0].Search(search.Query[int]{Term: term}),
+		split[1].Search(search.Query[int]{Term: term}),
+	)
+	o.expectRanked(merged.Keys, term)
+	Expect(
+		search.Merge(
+			n,
+			split[0].Search(search.Query[int]{Term: term, Limit: n}),
+			split[1].Search(search.Query[int]{Term: term, Limit: n}),
+		).Keys,
+	).To(Equal(merged.Keys[:min(n, len(merged.Keys))]))
+	except := rng.IntN(40)
+	without := maps.Clone(o)
+	delete(without, except)
+	without.expectRanked(
+		idx.Search(search.Query[int]{
+			Term:   term,
+			Except: func(k int) bool { return k == except },
+		}).Keys,
+		term,
+	)
+}
+
 // randomText joins random words. Its pieces include capitals, a rune whose lowercase
 // form is longer ('İ'), and an invalid UTF-8 byte.
 func randomText(rng *rand.Rand) string {
@@ -523,33 +569,7 @@ var _ = Describe("Index", func() {
 				term := randomText(rng)
 				full := idx.Search(search.Query[int]{Term: term}).Keys
 				o.expectRanked(full, term)
-				n := 1 + rng.IntN(4)
-				Expect(
-					idx.Search(search.Query[int]{Term: term, Limit: n}).Keys,
-				).To(Equal(full[:min(n, len(full))]))
-				merged := search.Merge(
-					0,
-					split[0].Search(search.Query[int]{Term: term}),
-					split[1].Search(search.Query[int]{Term: term}),
-				)
-				o.expectRanked(merged.Keys, term)
-				Expect(
-					search.Merge(
-						n,
-						split[0].Search(search.Query[int]{Term: term, Limit: n}),
-						split[1].Search(search.Query[int]{Term: term, Limit: n}),
-					).Keys,
-				).To(Equal(merged.Keys[:min(n, len(merged.Keys))]))
-				except := rng.IntN(40)
-				without := maps.Clone(o)
-				delete(without, except)
-				without.expectRanked(
-					idx.Search(search.Query[int]{
-						Term:   term,
-						Except: func(k int) bool { return k == except },
-					}).Keys,
-					term,
-				)
+				expectAgreement(rng, idx, split, o, term, full)
 			}
 		},
 		Entry("seed 1", int64(1)),

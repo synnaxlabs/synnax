@@ -162,7 +162,7 @@ class TestFix:
         assert "echo b" not in staged
         assert repo.git("diff", "-U0", "a.sh").splitlines()[-1] == "+echo b"
 
-    def test_should_handle_quoted_file_names(self, repo: Repo) -> None:
+    def test_should_handle_quoted_filenames(self, repo: Repo) -> None:
         repo.write("é.sh", "echo a\n")
         repo.git("add", "é.sh")
         repo.write("é.sh", "echo a\necho b\n")
@@ -226,7 +226,7 @@ class TestFix:
         assert "Copyright" in repo.git("show", ":a.sh")
         assert not repo.header("b.sh")
 
-    def test_should_pass_cpp_file_names_whole(self, repo: Repo) -> None:
+    def test_should_pass_cpp_filenames_whole(self, repo: Repo) -> None:
         clang_format(repo, body='for f in "${@:2}"; do echo \'// ok\' >> "$f"; done')
         repo.write("a b.cpp", "int a;\n")
         assert repo.fix("a b.cpp").returncode == 0

@@ -10,6 +10,7 @@
 import { modbus } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
+import { Device as ModbusDevice } from "@/feature/modbus/device";
 import { useConnectModal } from "@/feature/modbus/server/Connect";
 import { useDelete, useRetrieve } from "@/feature/modbus/server/queries";
 import { Device } from "@/platform/device";
@@ -23,6 +24,13 @@ const TreeItem = Device.createStatusTreeItem({
   useDelete,
   useConnectModal,
   linkable: true,
+  location: {
+    value: ({ connection }) =>
+      connection.transport === "rtu"
+        ? connection.serialPort
+        : Device.formatAddress(connection.address.host, connection.address.port),
+    format: ModbusDevice.NETWORK.location,
+  },
 });
 
 export const TREE_ITEMS = { modbus_server: TreeItem } satisfies Tree.Items;

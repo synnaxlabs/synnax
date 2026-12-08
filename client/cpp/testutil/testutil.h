@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <random>
 #include <string>
 #include <vector>
@@ -33,6 +34,10 @@ extern synnax::Config test_client_config();
 
 /// @brief instantiates a new client for the Core named by test_client_config.
 extern synnax::Synnax new_test_client();
+
+/// @brief returns a frame client that sends to 127.0.0.1:port without a login, so its
+/// first request is the open under test.
+synnax::framer::Client unauthenticated_framer_client(uint16_t port);
 
 /// @returns the config of a client for the Core named by test_client_config that signs
 /// in as the rack with key, through a new API key that client creates.

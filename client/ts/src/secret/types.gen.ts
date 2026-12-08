@@ -107,8 +107,8 @@ export interface StoredSecret extends z.infer<typeof storedSecretZ> {}
  */
 export const fileSecretZ = baseZ.extend({
   source: z.literal("file"),
-  /** fileName is the name of the file in the secrets folder of the rack. */
-  fileName: z.string(),
+  /** filename is the name of the file in the secrets folder of the rack. */
+  filename: z.string(),
   /** rack is the rack that reads the file. */
   rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
 });
