@@ -286,6 +286,9 @@ func (r Retrieve[K, E]) Exists(ctx context.Context, snap Snapshot) (bool, error)
 	}
 	if r.HasFilterKeys() {
 		keys := r.filter.keys.Keys()
+		if r.after != nil {
+			keys = storageOrder(keys, r.after)
+		}
 		if len(keys) == 0 {
 			return false, nil
 		}
