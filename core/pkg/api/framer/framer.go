@@ -847,10 +847,8 @@ type WriterConfig struct {
 	// a uint32 and not control.Authorities because MessagePack has a tough time
 	// decoding lists of uint8.
 	Authorities []uint32 `json:"authorities"`
-	// Keys is keys to write to. At least one key must be provided. All keys must have
-	// the same data rate OR the same index. All Frames written to the Writer must have
-	// an array specified for each key, and all series must be the same length (i.e.
-	// calls to Frame.Even must return true).
+	// Keys is keys to write to. At least one key must be provided. The series of the
+	// channels of one index must have the same length.
 	//
 	// [REQUIRED]
 	Keys channel.Keys `json:"keys"`
@@ -862,10 +860,10 @@ type WriterConfig struct {
 	Start telem.TimeStamp `json:"start"`
 	// AutoIndexPersistInterval is the interval at which commits to the index will be
 	// persisted. To persist every commit to guarantee minimal loss of data, set
-	// AutoIndexPersistInterval to AlwaysAutoPersist.
+	// AutoIndexPersistInterval to writer.AlwaysIndexPersistOnAutoCommit.
 	AutoIndexPersistInterval telem.TimeSpan `json:"auto_index_persist_interval"`
 	// Mode sets the persistence and streaming mode for the writer. The default mode is
-	// WriterModePersistStream.
+	// writer.ModePersistStream.
 	Mode framer.WriterMode `json:"mode"`
 	// ErrOnUnauthorized controls whether the writer will return an error when
 	// attempting to write to a channel that it does not have authority over. In
@@ -879,10 +877,10 @@ type WriterConfig struct {
 	EnableAutoCommit bool `json:"enable_auto_commit"`
 	// AutoIndex causes the server to generate timestamps for any index channel in the
 	// writer's Keys that is not provided in a given Write frame. The first sample in
-	// each Write call is stamped with the Core's current time, and the remaining N-1
-	// samples are spaced 1ns apart. A per-writer high-water mark guarantees the
-	// generated timestamps are strictly monotonic across Write calls and across
-	// user-provided timestamps for other index channels in the writer.
+	// each Write call is stamped with the Core's current time, or 1ns after Start or
+	// the last generated stamp of its index when either is later. The remaining
+	// samples are spaced 1ns apart, so the stamps of each index rise across Write
+	// calls.
 	AutoIndex bool `json:"auto_index"`
 }
 
@@ -909,12 +907,14 @@ const (
 
 // Write exposes a high-level API for writing segmented telemetry to a Core. The client
 // is expected to send an initial request containing the keys of the channels to write
-// to. The server will acquire an exclusive lock on these channels. If the channels are
-// already locked, Write will return with an error. After sending the initial request,
-// the client is free to send segments. The server will persist the segments to disk.
+// to. The server opens the writer with the given control authorities. Unless
+// ErrOnUnauthorized is set, a writer that lacks control of a channel opens, and its
+// writes to that channel are not authorized. After sending the initial request, the
+// client is free to send segments.
+// The server will persist the segments to disk.
 //
 // If the client cancels the provided context, the server will immediately abort all
-// pending writes, release the locks, and return errors.Canceled.
+// pending writes and return errors.Canceled.
 //
 // To ensure writes are durable, the client can issue a Close request (i.e. calling
 // freighter.ClientStream.CloseSend()) after sending all segments, and then wait for the
@@ -925,7 +925,7 @@ const (
 // freighter.StreamServer interface.
 //
 // When Write returns an error that is not errors.Canceled, the API implementation is
-// expected to return a WriterResponse.CloseMsg with the error, and then wait for a
+// expected to return a WriterResponse whose Err holds the error, and then wait for a
 // reasonable amount of time for the client to close the connection before forcibly
 // terminating the connection.
 func (s *Service) Write(ctx context.Context, stream WriterStream) error {

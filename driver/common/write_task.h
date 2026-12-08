@@ -27,6 +27,7 @@
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/strings/strings.h"
 #include "x/cpp/telem/convert.h"
+#include "x/cpp/thread/thread.h"
 
 #include "driver/bypass/pipeline/factory.h"
 #include "driver/common/common.h"
@@ -705,7 +706,7 @@ public:
             this->state_source->writer_config(),
             this->state_source,
             breaker_cfg,
-            task.name + ":state"
+            x::thread::suffixed_name(task.name, ":state")
         ) {
         this->sink->internal->on_warning_changed = [this] { this->notice(); };
     }

@@ -69,7 +69,12 @@ describe("block", () => {
   describe("align", () => {
     it("should count offsets of a series from the base", () => {
       const ts = createTimestamps(500n, 1, 2, 3, 4);
-      const [aligned] = cacheBlock.align(2, 10, [ts], [createValues(501n, [1, 2])]);
+      const [{ series: aligned }] = cacheBlock.align(
+        2,
+        10,
+        [ts],
+        [createValues(501n, [1, 2])],
+      );
       expect(aligned.alignment).toBe(blockAlignment(2, 11));
       expect(Array.from(aligned)).toEqual([1, 2]);
     });
@@ -81,13 +86,15 @@ describe("block", () => {
         alignment: 501n,
         clock: 7,
       });
-      const [aligned] = cacheBlock.align(0, 0, [ts], [values]);
+      const [{ series: aligned }] = cacheBlock.align(0, 0, [ts], [values]);
       expect(aligned.clock).toBe(7);
     });
 
     it("should join index series with consecutive Core alignments", () => {
       const ts = [createTimestamps(500n, 1, 2), createTimestamps(502n, 3, 4)];
-      const [aligned] = cacheBlock.align(0, 0, ts, [createValues(501n, [1, 2, 3])]);
+      const [{ series: aligned }] = cacheBlock.align(0, 0, ts, [
+        createValues(501n, [1, 2, 3]),
+      ]);
       expect(aligned.alignment).toBe(blockAlignment(0, 1));
     });
 
@@ -97,7 +104,7 @@ describe("block", () => {
         createValues(500n, [1, 2]),
         createValues(9001n, [4, 5]),
       ]);
-      expect(aligned.map((s) => s.alignment)).toEqual([
+      expect(aligned.map(({ series }) => series.alignment)).toEqual([
         blockAlignment(0, 0),
         blockAlignment(0, 3),
       ]);
@@ -106,17 +113,17 @@ describe("block", () => {
     it("should align index series to themselves", () => {
       const ts = [createTimestamps(500n, 1, 2), createTimestamps(9000n, 3)];
       const aligned = cacheBlock.align(4, 7, ts, ts);
-      expect(aligned.map((s) => s.alignment)).toEqual([
+      expect(aligned.map(({ series }) => series.alignment)).toEqual([
         blockAlignment(4, 7),
         blockAlignment(4, 9),
       ]);
-      expect(Array.from(aligned[1])).toEqual([seconds(3).valueOf()]);
+      expect(Array.from(aligned[1].series)).toEqual([seconds(3).valueOf()]);
     });
 
     it("should keep the data and time range of each series", () => {
       const tr = seconds(5).range(seconds(9));
       const values = createValues(500n, [7, 8], tr);
-      const [aligned] = cacheBlock.align(
+      const [{ series: aligned }] = cacheBlock.align(
         0,
         0,
         [createTimestamps(500n, 5, 6)],
@@ -124,6 +131,15 @@ describe("block", () => {
       );
       expect(aligned.data).toBe(values.data);
       expect(aligned.timeRange).toEqual(tr);
+    });
+
+    it("should give each series the domain of its Core alignment as its stretch", () => {
+      const ts = [createTimestamps(500n, 1, 2), createTimestamps((3n << 32n) | 7n, 3)];
+      const aligned = cacheBlock.align(0, 0, ts, [
+        createValues(500n, [1, 2]),
+        createValues((3n << 32n) | 7n, [3]),
+      ]);
+      expect(aligned.map(({ stretch }) => stretch)).toEqual([0n, 3n]);
     });
 
     it("should skip empty series", () => {
@@ -137,7 +153,7 @@ describe("block", () => {
         createValues(500n, [1, 2]),
         createValues(500n, [3, 4]),
       ]);
-      expect(aligned.map((s) => s.alignment)).toEqual([
+      expect(aligned.map(({ series }) => series.alignment)).toEqual([
         blockAlignment(0, 0),
         blockAlignment(0, 2),
       ]);
@@ -609,6 +625,98 @@ describe("block", () => {
         expect(block.fetchedOf(2).map((s) => Array.from(s))).toEqual([[5]]);
         expect([block.count(1), block.count(2)]).toEqual([2, 1]);
         expect(block.coveredEnd).toEqual(seconds(3));
+      });
+    });
+
+    describe("stretches", () => {
+      const createOn = (clock: number, offset: number, length: number): Series =>
+        new Series({
+          data: new Float32Array(length),
+          alignment: blockAlignment(0, offset),
+          clock,
+        });
+
+      it("should give a cut of a marked series the series' stretch", () => {
+        const block = new cacheBlock.Raw(1, 0);
+        block.mark({ series: createOn(1, 0, 4), stretch: 3n });
+        expect(block.stretchOf(createOn(1, 2, 2))).toBe(3n);
+      });
+
+      it("should keep the stretches of samples that a later mark leaves", () => {
+        const block = new cacheBlock.Raw(1, 0);
+        block.mark({ series: createOn(1, 0, 6), stretch: 1n });
+        block.mark({ series: createOn(1, 2, 2), stretch: 2n });
+        expect(
+          [0, 1, 2, 3, 4, 5].map((o) => block.stretchOf(createOn(1, o, 1))),
+        ).toEqual([1n, 1n, 2n, 2n, 1n, 1n]);
+      });
+
+      it("should keep the stretches of each clock apart", () => {
+        const block = new cacheBlock.Raw(3, 0);
+        block.mark({ series: createOn(1, 0, 2), stretch: 4n });
+        block.mark({ series: createOn(2, 0, 2), stretch: 5n });
+        expect(block.stretchOf(createOn(1, 0, 1))).toBe(4n);
+        expect(block.stretchOf(createOn(2, 0, 1))).toBe(5n);
+      });
+
+      it("should not know the stretch of a series it never marked", () => {
+        const block = new cacheBlock.Raw(1, 0);
+        block.mark({ series: createOn(1, 2, 2), stretch: 4n });
+        expect(block.stretchOf(createOn(1, 0, 2))).toBeUndefined();
+        expect(block.stretchOf(createOn(2, 2, 2))).toBeUndefined();
+      });
+    });
+
+    describe("stampsOf", () => {
+      // Returns the stamps of clock 5 at the seconds, from the block offset.
+      const createStamps = (offset: number, ...at: number[]): Series =>
+        new Series({
+          data: new BigInt64Array(at.map((x) => seconds(x).valueOf())),
+          dataType: DataType.TIMESTAMP,
+          alignment: blockAlignment(0, offset),
+          timeRange: seconds(at[0]).range(seconds(at[at.length - 1]).add(1n)),
+          clock: 5,
+        });
+
+      const createOn = (offset: number, length: number): Series =>
+        new Series({
+          data: new Float32Array(length),
+          alignment: blockAlignment(0, offset),
+          clock: 5,
+        });
+
+      it("should return the stamps at the block offsets of the series", () => {
+        const block = new cacheBlock.Raw(5, 0);
+        block.fill([createStamps(0, 1, 2, 3, 4)], seconds(5));
+        const stamps = block.stampsOf(createOn(1, 2));
+        expect(Array.from(stamps!)).toEqual(
+          [seconds(2), seconds(3)].map((t) => t.valueOf()),
+        );
+        expect(stamps?.alignment).toBe(blockAlignment(0, 1));
+      });
+
+      it("should join the stamps of two fetched series", () => {
+        const block = new cacheBlock.Raw(5, 0);
+        block.fill([createStamps(0, 1, 2), createStamps(2, 3, 4)], seconds(5));
+        const stamps = block.stampsOf(createOn(1, 2));
+        expect(Array.from(stamps!)).toEqual(
+          [seconds(2), seconds(3)].map((t) => t.valueOf()),
+        );
+      });
+
+      it("should return the stamps the stream writes into the block", () => {
+        const block = new cacheBlock.Raw(5, 0);
+        block.buffer = new dynamic.Dynamic({ dynamicBufferSize: 10 });
+        block.buffer.write(new MultiSeries([createStamps(0, 1, 2, 3)]));
+        const stamps = block.stampsOf(createOn(2, 1));
+        expect(Array.from(stamps!)).toEqual([seconds(3).valueOf()]);
+      });
+
+      it("should return undefined when the block holds no stamp at an offset", () => {
+        const block = new cacheBlock.Raw(5, 0);
+        block.fill([createStamps(0, 1, 2, 3)], seconds(4));
+        expect(block.stampsOf(createOn(2, 2))).toBeUndefined();
+        expect(new cacheBlock.Raw(5, 0).stampsOf(createOn(0, 1))).toBeUndefined();
       });
     });
 

@@ -144,13 +144,15 @@ export class Store {
   // streamed holds the newest streamed series of each channel with no stored samples.
   private readonly streamed = new Map<channel.Key, Series>();
   private bytes = 0;
+  // The count of blocks that hold each shared buffer.
+  private readonly holders = new Map<ArrayBuffer, number>();
   private readonly names = new Map<channel.Key, string>();
   // leaseholders holds the node of each stored channel.
   private readonly leaseholders = new Map<channel.Key, number>();
   private readonly liveSamples: number;
-  // indexOf holds the index of each known channel, an index itself included, for the
+  // clockOf holds the clock of each known channel, an index itself included, for the
   // streamer.
-  private readonly indexOf = new Map<channel.Key, channel.Key>();
+  private readonly clockOf = new Map<channel.Key, number>();
   // floors holds the raw sample floor of each trimmed clock, and the floor before it.
   private readonly floors = new Map<number, { start: Mark; kept?: Mark }>();
   // channelsOf holds the channels whose raw blocks hold a series or a stamp count of
@@ -208,7 +210,10 @@ export class Store {
         );
     }
     const bytes = block.bytes + ENTRY_OVERHEAD;
-    this.bytes += bytes - (this.entries.get(key)?.bytes ?? 0);
+    const prev = this.entries.get(key);
+    this.bytes += bytes - (prev?.bytes ?? 0);
+    this.retain(block);
+    if (prev != null) this.release(prev.block);
     this.entries.delete(key);
     this.entries.set(key, { block, bytes });
     this.evict(key);
@@ -268,6 +273,30 @@ export class Store {
     if (entry.block instanceof cacheBlock.Raw) this.changed(entry.block.channel);
     this.entries.delete(key);
     this.bytes -= entry.bytes;
+    this.release(entry.block);
+  }
+
+  // Counts the block as a holder of each of its shared buffers, and a buffer's bytes
+  // when the block is its first holder.
+  private retain(block: cacheBlock.Block): void {
+    block.shared?.forEach(({ buffer }) => {
+      const holders = this.holders.get(buffer) ?? 0;
+      if (holders === 0) this.bytes += buffer.byteLength;
+      this.holders.set(buffer, holders + 1);
+    });
+  }
+
+  // Removes the block as a holder of each of its shared buffers, and a buffer's bytes
+  // when the block was its last holder.
+  private release(block: cacheBlock.Block): void {
+    block.shared?.forEach(({ buffer }) => {
+      const holders = this.holders.get(buffer) ?? 0;
+      if (holders > 1) this.holders.set(buffer, holders - 1);
+      else {
+        this.holders.delete(buffer);
+        this.bytes -= buffer.byteLength;
+      }
+    });
   }
 
   /**
@@ -316,15 +345,15 @@ export class Store {
   }
 
   /**
-   * Records the channel, which decides whether history signals name it, and which index
+   * Records the channel, which decides whether history signals name it, and which clock
    * the streamer groups its missed spans under.
    */
   setChannel(p: channel.Payload): void {
     this.names.set(p.key, p.name);
     const index = p.isIndex ? p.key : p.index;
     if (index !== 0) {
-      this.indexOf.set(p.key, index);
-      this.indexOf.set(index, index);
+      this.clockOf.set(p.key, index);
+      this.clockOf.set(index, index);
     }
     if (p.virtual) this.leaseholders.delete(p.key);
     else this.leaseholders.set(p.key, p.leaseholder);
@@ -393,9 +422,13 @@ export class Store {
     return true;
   }
 
-  /** @returns the index of the channel, or the channel for an index, when known. */
-  index(ch: channel.Key): channel.Key | undefined {
-    return this.indexOf.get(ch);
+  /**
+   * @returns the clock of the channel: the clock of its stream's buffer, else the one
+   * that setChannel recorded. Undefined when neither is known.
+   */
+  clock(ch: channel.Key): number | undefined {
+    const streamed = this.live.get(ch)?.buffer.leadingBuffer?.clock;
+    return streamed != null && streamed !== 0 ? streamed : this.clockOf.get(ch);
   }
 
   /**
@@ -491,7 +524,8 @@ export class Store {
    * Appends a block-aligned piece to the stream's buffer of the block's channel, and
    * extends the block's coverage to the end of the piece. The block opens as by
    * {@link join}. The series of one run touch in time, as a read's series do, and the
-   * series of two runs do not.
+   * series of two runs do not. A piece that the block marks with another stretch than
+   * the buffer's starts a new series.
    * @param block - The block that holds the piece.
    * @param p - The piece.
    * @param newRun - True when the piece holds the first sample a writer wrote.
@@ -503,10 +537,15 @@ export class Store {
     if (newRun) {
       flushInto(block, live.buffer);
       live.buffer.startRun();
-    } else if (live.buffer.leadingBuffer == null) {
-      if (block.fetchedOf(p.clock).length === 0)
-        this.findRaw(block.channel, block.tile - 1)?.cutNewest(p.clock);
-      p = block.continued(p);
+    } else {
+      const leading = live.buffer.leadingBuffer;
+      if (leading != null && block.stretchOf(leading) !== block.stretchOf(p))
+        flushInto(block, live.buffer);
+      if (live.buffer.leadingBuffer == null) {
+        if (block.fetchedOf(p.clock).length === 0)
+          this.findRaw(block.channel, block.tile - 1)?.cutNewest(p.clock);
+        p = block.continued(p);
+      }
     }
     const res = live.buffer.write(new MultiSeries([p]));
     const flushed = res.flushed.series.length > 0;
@@ -535,9 +574,10 @@ export class Store {
     this.entries.clear();
     this.newest.clear();
     this.streamed.clear();
-    this.indexOf.clear();
+    this.clockOf.clear();
     this.floors.clear();
     this.channelsOf.clear();
+    this.holders.clear();
     this.bytes = 0;
   }
 
