@@ -275,14 +275,30 @@ x::errors::Error Writer::write(const Record &record) {
     {
         std::lock_guard lock(this->mu);
         if (this->failed) return this->failed;
-        if (auto err = this->file->write(buf)) {
-            this->failed = err;
-            return err;
+        if (this->cfg.buffer_bytes == 0) {
+            if (auto err = this->file->write(buf)) {
+                this->failed = err;
+                return err;
+            }
+        } else {
+            this->pending += buf;
+            if (this->pending.size() >= this->cfg.buffer_bytes)
+                if (auto err = this->flush_locked()) return err;
         }
         this->size += buf.size();
         this->unsynced += buf.size();
     }
     return this->sync_if_due();
+}
+
+x::errors::Error Writer::flush_locked() {
+    if (this->pending.empty()) return x::errors::NIL;
+    if (auto err = this->file->write(this->pending)) {
+        this->failed = err;
+        return err;
+    }
+    this->pending.clear();
+    return x::errors::NIL;
 }
 
 x::errors::Error Writer::sync_if_due() {
@@ -303,6 +319,7 @@ x::errors::Error Writer::sync() {
         std::lock_guard lock(this->mu);
         if (this->file == nullptr || this->sync_failed || this->unsynced == 0)
             return this->failed;
+        if (const auto err = this->flush_locked()) return err;
         target = this->size;
     }
     const auto err = this->cfg.on_sync(this->file->sync());
