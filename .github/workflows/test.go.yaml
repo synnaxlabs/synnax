@@ -93,6 +93,13 @@ on:
         required: false
         type: boolean
         default: true
+      full_sweep:
+        description:
+          Whether checks run the full size of each sweep, such as every run key of a
+          crash check. testutil.Sweep reads it.
+        required: false
+        type: boolean
+        default: false
     secrets:
       CODECOV_TOKEN:
         required: false
@@ -481,6 +488,7 @@ jobs:
     # Dropping it cuts compile time and halves link time.
     env:
       GOFLAGS: -gcflags=all=-dwarf=false -ldflags=-w
+      SYNNAX_TEST_FULL_SWEEP: ${{ inputs.full_sweep }}
       # A filter leaves most suites with no specs, so a filtered run counts the specs
       # that ran, and the specs job fails it when no suite of an OS ran one.
       FILTERED:
