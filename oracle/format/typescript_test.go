@@ -99,7 +99,7 @@ var _ = Describe("TypeScript Formatter", func() {
 	})
 
 	// Each package costs one Node process that loads ESLint and a typed program, so the
-	// specs here read the results of one shared batch.
+	// specs here read the results of one shared batch over two small packages.
 	Context("With ESLint and Prettier installed", Ordered, func() {
 		const raw = "import { z } from \"zod\";\nimport { array } from \"@/array\";\n" +
 			"export const  a = z.object({ b:array.nullishToEmpty(z.string()) })\n"
@@ -111,7 +111,7 @@ var _ = Describe("TypeScript Formatter", func() {
 				Skip("node not on PATH")
 			}
 			root := MustSucceed(paths.RepoRoot())
-			for _, pkg := range []string{"x/ts", "client/ts"} {
+			for _, pkg := range []string{"alamos/ts", "arc/ts"} {
 				if _, err := os.Stat(
 					filepath.Join(root, pkg, "node_modules"),
 				); err != nil {
@@ -122,19 +122,19 @@ var _ = Describe("TypeScript Formatter", func() {
 			// the specs end, as sync does for new files.
 			files := []format.File{
 				{
-					Path:    filepath.Join(root, "x/ts/src/oracle_fixture.gen.ts"),
+					Path:    filepath.Join(root, "alamos/ts/src/oracle_fixture.gen.ts"),
 					Content: []byte(raw),
 				},
 				{
-					Path:    filepath.Join(root, "client/ts/src/oracle_fixture.gen.ts"),
+					Path:    filepath.Join(root, "arc/ts/src/oracle_fixture.gen.ts"),
 					Content: []byte(raw),
 				},
 				{
-					Path:    filepath.Join(root, "x/ts/src/oracle_ok.gen.ts"),
+					Path:    filepath.Join(root, "alamos/ts/src/oracle_ok.gen.ts"),
 					Content: []byte("export const a = 1\n"),
 				},
 				{
-					Path:    filepath.Join(root, "x/ts/src/oracle_bad.gen.ts"),
+					Path:    filepath.Join(root, "alamos/ts/src/oracle_bad.gen.ts"),
 					Content: []byte("export const = ;\n"),
 				},
 			}
