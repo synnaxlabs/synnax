@@ -390,7 +390,7 @@ var _ = Describe("OIDC invites", func() {
 			Expect(res.User.Key).To(Equal(dave.Key))
 			Expect(MustSucceed(authSvc.Authenticate(ctx, res.Token)).Subject).
 				To(Equal(dave.ResourceID()))
-			next := login(ctx, auth.Proof{Variant: auth.PasswordProof{
+			next := logIn(ctx, auth.Proof{Variant: auth.PasswordProof{
 				Username: username,
 				Password: "invited",
 			}})
@@ -442,7 +442,7 @@ var _ = Describe("OIDC invites", func() {
 				Error().
 				To(MatchError(validate.ErrValidation))
 			Expect(retrieve(ctx)).To(HaveLen(1))
-			login(ctx, passwordProof(carol.Name, "p"))
+			logIn(ctx, passwordProof(carol.Name, "p"))
 		})
 		It("Should refuse an empty password", func(
 			ctx SpecContext,
