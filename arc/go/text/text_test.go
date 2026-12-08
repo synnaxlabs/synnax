@@ -11654,6 +11654,52 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		Expect(scopes).To(HaveLen(1))
 	})
 
+	DescribeTable(
+		"Should lower the copy of a body outside the body that declares the variable",
+		func(ctx SpecContext, holder string) {
+			inter := analyze(ctx, declaration+holder+`
+				start => holder
+			`)
+			labels := lo.FilterMap(
+				slices.Concat(inter.Root.Strata...),
+				func(m ir.Member, _ int) (string, bool) {
+					if m.Scope == nil {
+						return "", false
+					}
+					return m.Scope.Label, true
+				},
+			)
+			Expect(labels).To(ConsistOf("holder", "main"))
+		},
+		Entry("a stage", `
+			stage holder {
+				a := main(50.0, valve)
+				pressure > 80.0 => a
+			}
+		`),
+		Entry("a sequence", `
+			sequence holder {
+				a := main(50.0, valve)
+				stage idle {
+					pressure > 80.0 => a
+				}
+			}
+		`),
+	)
+
+	It("Should start the copy of a body from a flow before the declaration", func(
+		ctx SpecContext,
+	) {
+		inter := analyze(ctx, declaration+`
+			start => holder
+			a := main(50.0, valve)
+			stage holder {
+				pressure > 80.0 => a
+			}
+		`)
+		Expect(findTopLevelScope(inter, "a").Activations).To(HaveLen(1))
+	})
+
 	DescribeTable("Should start a new copy of a sequence at the stage after inline",
 		func(ctx SpecContext, lines, holder string, start []string) {
 			top := findTopLevelScope(analyze(ctx, declaration+`

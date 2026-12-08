@@ -131,6 +131,8 @@ type shellBuilder struct {
 	names map[string]string
 	// runs holds the key of each scope that holds the copies of one top-level line.
 	runs set.Set[string]
+	// holders maps the copy of a body of a variable in a body to its top-level scope.
+	holders map[string]string
 	// addressed holds the key of each copy of a body that can start at a member.
 	addressed set.Set[string]
 	// synthByAST maps each anonymous-body declaration to its synth scope, keyed by
@@ -140,6 +142,8 @@ type shellBuilder struct {
 	varNodes map[*symbol.Symbol]varEntry
 	// rootNodes hold always-live nodes: registers, derefs, and dispatchers.
 	rootNodes []*ir.Node
+	// bodyCopies holds the copy of a body of each variable that a body declares.
+	bodyCopies ir.Members
 	// edges accumulates every walk-emitted edge, flushed into the program.
 	edges []ir.Edge
 	// sources maps the key of each node of a flow or a call to its statement.
@@ -214,6 +218,7 @@ func newShellBuilder(
 		lines:       map[string]int{},
 		names:       map[string]string{},
 		runs:        set.Set[string]{},
+		holders:     map[string]string{},
 		addressed:   set.Set[string]{},
 		sources:     map[string]antlr.ParserRuleContext{},
 		uses:        map[string]string{},
@@ -416,6 +421,8 @@ type run struct {
 	outside set.Set[*ir.Node]
 	// settled counts the copies with arguments that are the same in each holder copy.
 	settled int
+	// variables holds the key of the copy of a body of each variable in the run.
+	variables []string
 }
 
 // lower marks line as being lowered with args and returns the function that ends it.
@@ -467,14 +474,16 @@ func (s *shellBuilder) topLevel(
 	if !ok {
 		return first, false
 	}
-	if len(s.run.exited) == 0 {
-		s.lines[first.Key] = line
-		return first, true
+	scope := first
+	if len(s.run.exited) > 0 {
+		// A declared name has no "$", so the key cannot match one.
+		scope = s.run.scope(kg.generate("$run", ""), first)
+		s.runs.Add(scope.Key)
 	}
-	// A declared name has no "$", so the key cannot match one.
-	scope := s.run.scope(kg.generate("$run", ""), first)
 	s.lines[scope.Key] = line
-	s.runs.Add(scope.Key)
+	for _, key := range s.run.variables {
+		s.holders[key] = scope.Key
+	}
 	return scope, true
 }
 
@@ -487,10 +496,17 @@ func labelScopes(members ir.Members, shell *shellBuilder) {
 		}
 		return top
 	}
-	starts := map[string]int{}
+	l := labeler{
+		shell:  shell,
+		bodies: map[string]string{},
+		copies: map[string]string{},
+		starts: map[string]int{},
+	}
 	for _, m := range members {
 		if m.Scope != nil {
-			starts[started(m.Scope).Label]++
+			copied := started(m.Scope)
+			l.starts[copied.Label]++
+			l.bodies[m.Scope.Key], l.copies[m.Scope.Key] = copied.Label, copied.Key
 		}
 	}
 	hidden := set.Set[*ir.Scope]{}
@@ -513,20 +529,43 @@ func labelScopes(members ir.Members, shell *shellBuilder) {
 				hidden.Add(step.Scope)
 			}
 		}
-		m.Scope.Label = name
-		if starts[name] > 1 {
-			tag := strconv.Itoa(shell.lines[m.Scope.Key])
-			if variable, named := shell.names[started(m.Scope).Key]; named {
-				tag = variable
-			}
-			m.Scope.Label = fmt.Sprintf("%s[%s]", name, tag)
-		}
+		m.Scope.Label = l.label(m.Scope.Key)
 	}
 	for _, m := range members {
 		if m.Scope != nil {
 			labelWithKey(m.Scope, hidden)
 		}
 	}
+}
+
+// labeler makes the label that a status shows for a top-level scope.
+type labeler struct {
+	shell *shellBuilder
+	// bodies maps the key of each top-level scope to the name of the body it starts.
+	bodies map[string]string
+	// copies maps the key of each top-level scope to the key of the copy it starts.
+	copies map[string]string
+	// starts counts the top-level scopes that start each body.
+	starts map[string]int
+}
+
+// label returns the label of the top-level scope at key.
+func (l labeler) label(key string) string {
+	name := l.bodies[key]
+	if name == "" || l.starts[name] <= 1 {
+		return name
+	}
+	tag := strconv.Itoa(l.shell.lines[key])
+	if variable, named := l.shell.names[l.copies[key]]; named {
+		tag = variable
+		// A variable in one of several copies of a body shows the label of its copy.
+		if holder, held := l.shell.holders[l.copies[key]]; held {
+			if at := l.label(holder); strings.HasSuffix(at, "]") {
+				tag = at + "." + variable
+			}
+		}
+	}
+	return fmt.Sprintf("%s[%s]", name, tag)
 }
 
 // labelWithKey gives scope and each scope in it its key as a label, if it has none.
@@ -1316,7 +1355,7 @@ func (s *shellBuilder) loopIR(i *ir.IR) *ir.IR {
 		check.Edges = append(check.Edges, d.shell.edges...)
 		members = append(members, appendRootNodes(
 			&check,
-			ir.Members{{Scope: &d.scope}},
+			append(ir.Members{{Scope: &d.scope}}, d.shell.bodyCopies...),
 			d.shell.rootNodes,
 		)...)
 		maps.Copy(s.sources, d.shell.sources)
@@ -1633,9 +1672,6 @@ func scopeVarMembers(scopeSym *symbol.Symbol, shell *shellBuilder) ir.Members {
 				members = append(members, ir.Member{NodeKey: new(n.Key)})
 			}
 		}
-		if e.scope != nil {
-			members = append(members, ir.Member{Scope: e.scope})
-		}
 	}
 	return members
 }
@@ -1739,6 +1775,9 @@ func lowerBodyCopy(
 	line := ctx.AST.GetStart().GetLine()
 	shell.names[shell.scopeKey(sym)] = sym.QualifiedName()
 	shell.addressed.Add(shell.scopeKey(sym))
+	// The copy is no part of the stage or sequence that declares the variable.
+	run, stack, outer, exits := shell.run, shell.stack, shell.outer, shell.exits
+	shell.run, shell.stack, shell.outer, shell.exits = nil, nil, nil, nil
 	scope, ok := shell.topLevel(kg, line, func() (ir.Scope, bool) {
 		if !hasSteps(ctx, body) {
 			return ir.Scope{}, false
@@ -1749,12 +1788,17 @@ func lowerBodyCopy(
 		}
 		return instantiate(ctx, body, args, shell.scopeKey(sym), false, kg, shell)
 	})
+	shell.run, shell.stack, shell.outer, shell.exits = run, stack, outer, exits
 	if !ok {
 		return varEntry{}, false
 	}
 	scope.Liveness = ir.LivenessGated
 	e := varEntry{scope: &scope, run: shell.runs.Contains(scope.Key)}
 	shell.varNodes[sym] = e
+	if run != nil {
+		shell.bodyCopies = append(shell.bodyCopies, ir.Member{Scope: &scope})
+		run.variables = append(run.variables, shell.scopeKey(sym))
+	}
 	return e, true
 }
 
@@ -2618,6 +2662,7 @@ func analyzeUnit(
 	if !ok {
 		return unit{ir: i}, aCtx.Diagnostics
 	}
+	rootMembers = append(rootMembers, shell.bodyCopies...)
 
 	// Anonymous bodies live as members of their enclosing scope; their flat IR
 	// still registers in the program's global node and edge lists.
@@ -2656,6 +2701,7 @@ func analyzeUnit(
 		names:    shell.names,
 		lines:    shell.lines,
 		runs:     shell.runs,
+		holders:  shell.holders,
 		unbound:  shell.activations,
 	}, aCtx.Diagnostics
 }
@@ -2693,6 +2739,7 @@ func loadedDeps(root *symbol.Symbol, i *ir.IR, shell *shellBuilder) []*unit {
 		maps.Copy(shell.names, u.names)
 		maps.Copy(shell.lines, u.lines)
 		maps.Copy(shell.runs, u.runs)
+		maps.Copy(shell.holders, u.holders)
 		maps.Copy(i.TypeMap, u.ir.TypeMap)
 		maps.Copy(i.FmtStrings, u.ir.FmtStrings)
 	}
@@ -2736,8 +2783,25 @@ func lowerTopLevelItems(
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (ir.Members, bool) {
+	// A line can start a variable that the text declares after the line.
+	copies := map[parser.ITopLevelItemContext]*ir.Scope{}
+	for _, item := range aCtx.AST.AllTopLevelItem() {
+		decl := item.VariableDeclaration()
+		if decl == nil || !declaresBodyCopy(aCtx, decl) {
+			continue
+		}
+		e, ok := lowerVarDecl(aCtx.Child(decl), kg, shell)
+		if !ok {
+			return nil, false
+		}
+		copies[item] = e.scope
+	}
 	var rootMembers ir.Members
 	for _, item := range aCtx.AST.AllTopLevelItem() {
+		if scope, ok := copies[item]; ok {
+			rootMembers = append(rootMembers, ir.Member{Scope: scope})
+			continue
+		}
 		members, nodes, edges, ok := lowerTopLevelItem(aCtx, item, kg, shell)
 		if !ok {
 			return nil, false
@@ -2749,6 +2813,19 @@ func lowerTopLevelItems(
 	return rootMembers, true
 }
 
+// declaresBodyCopy reports whether decl is a variable that names a copy of a body.
+func declaresBodyCopy(
+	aCtx acontext.Context[parser.IProgramContext],
+	decl parser.IVariableDeclarationContext,
+) bool {
+	local := decl.LocalVariable()
+	if local == nil {
+		return false
+	}
+	sym, err := aCtx.Scope.Resolve(aCtx, local.IDENTIFIER().GetText())
+	return err == nil && sym.NamesBodyCopy()
+}
+
 func lowerTopLevelItem(
 	aCtx acontext.Context[parser.IProgramContext],
 	item parser.ITopLevelItemContext,
@@ -2757,9 +2834,6 @@ func lowerTopLevelItem(
 ) (ir.Members, []ir.Node, []ir.Edge, bool) {
 	if decl := item.VariableDeclaration(); decl != nil {
 		e, ok := lowerVarDecl(aCtx.Child(decl), kg, shell)
-		if e.scope != nil {
-			return ir.Members{{Scope: e.scope}}, nil, nil, true
-		}
 		if !ok || e.init == nil {
 			return nil, nil, nil, ok
 		}

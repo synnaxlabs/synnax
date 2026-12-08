@@ -10844,10 +10844,8 @@ var _ = Describe("Sequence", func() {
 		})
 
 		DescribeTable("Should leave the body of a flow that starts by a variable",
-			func(ctx SpecContext, holder string) {
-				h := open(ctx, fill+`
-				a := fill(10, valve_a)
-				`+holder+`
+			func(ctx SpecContext, source string) {
+				h := open(ctx, fill+source+`
 				start_a == 1 => main`)
 				trigger(h, ctx, startA)
 				level(h, ctx, 5)
@@ -10861,19 +10859,113 @@ var _ = Describe("Sequence", func() {
 				level(h, ctx, 6)
 				out, _ = h.Flush()
 				Expect(written(out, outA)).To(BeFalse())
+
+				level(h, ctx, 15)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
 			},
 			Entry("a stage", `
+				a := fill(10, valve_a)
 				stage main {
 				    tank -> out_a
 				    gate == 1 => a
 				}`),
 			Entry("a stage of a sequence", `
+				a := fill(10, valve_a)
 				sequence main {
 				    stage idle {
 				        tank -> out_a
 				        gate == 1 => a
 				    }
 				}`),
+			Entry("a stage that declares the variable", `
+				stage main {
+				    a := fill(10, valve_a)
+				    tank -> out_a
+				    gate == 1 => a
+				}`),
+			Entry("a stage of a sequence that declares the variable", `
+				sequence main {
+				    a := fill(10, valve_a)
+				    stage idle {
+				        tank -> out_a
+				        gate == 1 => a
+				    }
+				}`),
+		)
+
+		It("Should give each copy of a stage its own copy of the body of its variable",
+			func(ctx SpecContext) {
+				h := open(ctx, fill+`
+				stage arm(l f32, v chan u8) {
+				    a := fill(l, v)
+				    gate == 1 => a
+				}
+				start_a == 1 => arm(10, valve_a)
+				start_b == 1 => arm(30, valve_b)`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, startB)
+				trigger(h, ctx, gate)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+				Expect(lastU8(out, valveB)).To(Equal(uint8(1)))
+
+				level(h, ctx, 15)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+				Expect(written(out, valveB)).To(BeFalse())
+
+				level(h, ctx, 35)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveB)).To(Equal(uint8(0)))
+			},
+		)
+
+		It("Should exit from the copy of the body of a variable that a stage declares",
+			func(ctx SpecContext) {
+				h := open(ctx, `
+				stage abort {
+				    tank -> out_a
+				}
+				sequence run {
+				    stage open {
+				        1 -> valve_a
+				        start_b == 1 => abort
+				    }
+				}
+				stage main {
+				    a := run
+				    gate == 1 => a
+				}
+				start_a == 1 => main`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				trigger(h, ctx, startB)
+				level(h, ctx, 5)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(5)))
+			},
+		)
+
+		DescribeTable(
+			"Should start the copy of a body from a flow before the declaration",
+			func(ctx SpecContext, target string, valve uint8) {
+				h := open(ctx, fill+`
+				start_a == 1 => main
+				a := fill(10, valve_a)
+				stage main {
+				    gate == 1 => `+target+`
+				}`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(valve))
+			},
+			Entry("at the top", "a", uint8(1)),
+			Entry("at a stage", "a.close", uint8(0)),
 		)
 
 		Describe("A start at a member", func() {
@@ -11890,6 +11982,24 @@ var _ = Describe("Sequence", func() {
 		        0 -> valve
 		    }
 		}`
+
+		It("Should give a variable in a stage the value of its argument when its "+
+			"copy starts", func(ctx SpecContext) {
+			h := open(ctx, fill+arm("a := fill(l, valve_a)\n gate == 1 => a"))
+			trigger(h, ctx, startA)
+			raise(h, ctx)
+			trigger(h, ctx, gate)
+			out, _ := h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+			level(h, ctx, 15)
+			out, _ = h.Flush()
+			Expect(written(out, valveA)).To(BeFalse())
+
+			level(h, ctx, 25)
+			out, _ = h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+		})
 
 		DescribeTable(
 			"Should keep the value that a variable of the holder has when an inline "+

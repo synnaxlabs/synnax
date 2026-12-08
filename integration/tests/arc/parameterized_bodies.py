@@ -649,6 +649,21 @@ stage inl_mon {
     inline mon_inl.pressure
 }
 pb_inl_go => inl_mon
+
+// ──── a variable that a stage declares ────
+stage own_holder {
+    pb_own_level -> pb_own_alive
+    own_dose := dose(10, pb_own_level, pb_own_opened, pb_own_at)
+    pb_own_go => own_dose
+}
+pb_start => own_holder
+
+// ──── a line before the declaration of its variable ────
+pb_start => early_holder
+early_dose := dose(10, pb_early_level, pb_early_opened, pb_early_at)
+stage early_holder {
+    pb_early_go => early_dose
+}
 """)
 
 BOOL = sy.DataType.BOOLEAN
@@ -698,6 +713,10 @@ INPUTS: dict[str, sy.DataType] = {
     "pb_purge_again": BOOL,
     "pb_inl_go": BOOL,
     "pb_inl_level": F32,
+    "pb_own_go": BOOL,
+    "pb_own_level": F32,
+    "pb_early_go": BOOL,
+    "pb_early_level": F32,
 }
 
 # The automation writes these channels, and the case reads them.
@@ -792,6 +811,11 @@ OUTPUTS: dict[str, sy.DataType] = {
     "pb_inl_end_opened": BOOL,
     "pb_inl_end_at": F32,
     "pb_mon_inl_echo": F32,
+    "pb_own_alive": F32,
+    "pb_own_opened": BOOL,
+    "pb_own_at": F32,
+    "pb_early_opened": BOOL,
+    "pb_early_at": F32,
 }
 OUTPUTS |= {line.channel: BOOL for line in EXITS}
 OUTPUTS |= {line.alive: F32 for line in EXITS}
@@ -888,6 +912,10 @@ class ParameterizedBodies(ArcCase):
         the sequence starts at that stage.
     28. An inline names a member of a stage through a variable. The new copy of the
         stage runs only that member.
+    29. A stage declares a variable, and a line of the stage names it. The stage
+        ends, and the copy of the sequence runs on.
+    30. A line starts a stage before the declaration of a variable that the stage
+        names. The line of the stage starts the copy of the sequence.
     """
 
     arc_source = AUTOMATION_SOURCE.template
@@ -948,6 +976,8 @@ class ParameterizedBodies(ArcCase):
         self._verify_start_at_a_member()
         self._verify_restart_of_an_ended_member()
         self._verify_inline_of_a_variable()
+        self._verify_variable_in_a_stage()
+        self._verify_line_before_the_declaration()
 
     def _wait_for_ready(self, *channels: str) -> None:
         for channel in channels:
@@ -1350,3 +1380,30 @@ class ParameterizedBodies(ArcCase):
         self.wait_for_eq("pb_mon_run_echo", 104)
         if self.read_tlm("pb_mon_inl_echo") is not None:
             self.fail("The inline copy of mon_inl ran the flow of its stage")
+
+    def _verify_variable_in_a_stage(self) -> None:
+        self.log("Writing pb_own_level=5 while own_holder runs")
+        self.writer.write("pb_own_level", 5.0)
+        self.wait_for_eq("pb_own_alive", 5)
+        if self.read_tlm("pb_own_at") is not None:
+            self.fail("The copy of own_dose ran before pb_own_go")
+        self.log("Writing pb_own_go=1 to start own_dose and end own_holder")
+        self.writer.write("pb_own_go", 1)
+        self.wait_for_eq("pb_own_opened", 1)
+        self.wait_for_eq("pb_own_at", 1)
+        self.log("Writing pb_own_level=15 for the copy of own_dose to go to close")
+        self.writer.write("pb_own_level", 15.0)
+        self.wait_for_eq("pb_own_at", 2)
+        if self.read_tlm("pb_own_alive") != 5:
+            self.fail("own_holder ran on after pb_own_go")
+
+    def _verify_line_before_the_declaration(self) -> None:
+        if self.read_tlm("pb_early_at") is not None:
+            self.fail("The copy of early_dose ran before pb_early_go")
+        self.log("Writing pb_early_go=1 to start early_dose")
+        self.writer.write("pb_early_go", 1)
+        self.wait_for_eq("pb_early_opened", 1)
+        self.wait_for_eq("pb_early_at", 1)
+        self.log("Writing pb_early_level=15 for the copy of early_dose to go to close")
+        self.writer.write("pb_early_level", 15.0)
+        self.wait_for_eq("pb_early_at", 2)

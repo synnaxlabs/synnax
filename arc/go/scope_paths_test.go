@@ -247,6 +247,90 @@ b == 1 => x.first`,
 				{{"main", "second"}},
 			},
 		),
+		Entry("a variable that a stage declares with no name", `sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+stage arm {
+    x := main
+    b == 1 => x
+}
+a == 1 => arm`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{{{"arm"}}, {{"main", "first"}}, {{"main", "second"}}},
+		),
+		Entry("a variable that a stage declares with its name", `sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+y := main
+stage arm {
+    x := main
+    b == 1 => x
+}
+a == 1 => arm
+a == 1 => y`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"main[y]", "first"}, {"arm"}},
+				{{"main[y]", "first"}, {"main[x]", "first"}},
+				{{"main[y]", "second"}, {"main[x]", "second"}},
+			},
+		),
+		Entry("a variable in each of two copies of a stage with the line of each",
+			`sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+stage arm(t chan u8) {
+    x := main
+    t == 1 => x
+}
+a == 1 => arm(b)
+a == 1 => arm(go)`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"arm[13]"}, {"arm[14]"}},
+				{{"arm[14]"}, {"main[arm[13].x]", "first"}},
+				{{"main[arm[13].x]", "second"}, {"main[arm[14].x]", "first"}},
+			},
+		),
+		Entry("a variable in each of two copies of a stage with the variable of each",
+			`sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+stage arm(t chan u8) {
+    x := main
+    t == 1 => x
+}
+y := arm(b)
+z := arm(go)
+a == 1 => y
+a == 1 => z`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"arm[y]"}, {"arm[z]"}},
+				{{"arm[z]"}, {"main[arm[y].x]", "first"}},
+				{{"main[arm[y].x]", "second"}, {"main[arm[z].x]", "first"}},
+			},
+		),
 		Entry("one line that exits and comes back", `sequence main {
     stage first {
         go == 1 => abort
