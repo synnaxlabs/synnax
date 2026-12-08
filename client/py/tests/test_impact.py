@@ -121,7 +121,7 @@ class TestImpact:
             username, password, subject=sy.user.resource_id(user.key)
         )
         user_client = sy.Synnax(
-            host=HOST, port=PORT, username=username, password=password, secure=False
+            host=HOST, port=PORT, username=username, password=password, insecure=True
         )
         with pytest.raises(sy.AccessDenied) as planned:
             user_client.impact.plan(delete_of(virtual_channel))
