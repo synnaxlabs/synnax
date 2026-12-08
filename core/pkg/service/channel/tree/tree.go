@@ -179,7 +179,7 @@ func (s *Service) DeleteEntries(
 	if err != nil {
 		return nil, err
 	}
-	rebinds, err := s.rebinds(ctx, snap, keys, removed)
+	rebinds, err := s.rebinds(ctx, snap, keys)
 	if err != nil {
 		return nil, err
 	}

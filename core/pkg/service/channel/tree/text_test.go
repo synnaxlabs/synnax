@@ -629,6 +629,22 @@ var _ = Describe("Text pass", Ordered, func() {
 			To(ContainElement(noted(id, impact.NoteBareRebind)))
 	})
 
+	It("Should not note a calculated channel that the same delete removes", func(
+		ctx SpecContext,
+	) {
+		f := createFolder(ctx, spaced(), nil)
+		ch := createIn(ctx, &f)
+		calc := createCalculated(ctx, "return "+ch.Name+" * 2")
+		id := channel.ResourceID(calc.Key())
+		planned := MustSucceed(layer.Impact.Plan(
+			ctx,
+			db,
+			[]resource.ID{channel.ResourceID(ch.Key()), id},
+			impact.PlanOptions{},
+		))
+		Expect(planned.Entries).ToNot(ContainElement(HaveField("Record", id)))
+	})
+
 	It("Should note a bare name of two deleted channels that share it", func(
 		ctx SpecContext,
 	) {

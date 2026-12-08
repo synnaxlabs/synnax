@@ -46,9 +46,10 @@ type Deleter struct {
 	Stop func(ctx context.Context, records []resource.ID) error
 	// Entries returns the records beyond the holders of removed that the delete
 	// touches, with the effects that Plan returned for removed, such as the tombstones
-	// that a channel delete replaces. Its entries offer no choice. An entry for a
-	// record that already holds an effect of the delete gives its notes to that
-	// record's entry, so each record has one. It reads snap only. Nil adds none.
+	// that a channel delete replaces. Its entries offer no choice. The plan drops an
+	// entry for a record that the delete removes, and an entry for a record that
+	// already holds an effect of the delete gives its notes to that record's entry, so
+	// each record has one. It reads snap only. Nil adds none.
 	Entries func(
 		ctx context.Context,
 		snap gorp.Snapshot,
