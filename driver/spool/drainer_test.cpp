@@ -134,6 +134,37 @@ TEST_F(DrainerTest, DeletesASegmentOfAnotherCluster) {
     ASSERT_EQ(drainer->lost().frames, 0);
 }
 
+/// @brief it should set aside a segment with no cluster.
+TEST_F(DrainerTest, SetsAsideASegmentWithNoCluster) {
+    this->write_segment({x::telem::TimeStamp::now()}, x::uuid::UUID());
+    const auto drainer = this->drainer();
+    ASSERT_EVENTUALLY_EQ(this->spool->bad_segments().size(), 1);
+    ASSERT_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().segments, 0);
+}
+
+/// @brief it should send a segment again once a live writer that holds its channels
+/// closes, and store each frame of it.
+TEST_F(DrainerTest, WaitsForALiveWriterThatHoldsTheChannels) {
+    const auto start = x::telem::TimeStamp::now() - x::telem::HOUR;
+    auto holder = ASSERT_NIL_P(this->client->telem.open_writer({
+        .channels = {this->index.key, this->data.key},
+        .start = start,
+        .authorities = {x::control::AUTHORITY_ABSOLUTE},
+        .subject = {.key = "holder", .name = "holder"},
+    }));
+    const std::vector times{start, start + x::telem::SECOND};
+    this->write_segment(times);
+    const auto drainer = this->drainer();
+    ASSERT_NIL(holder.close());
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 0);
+    // Each frame the Core stored drops as an overlap when it comes again.
+    this->write_segment(times);
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, times.size());
+}
+
 /// @brief it should drop and count a frame that the Core rejects as not valid.
 TEST_F(DrainerTest, CountsFramesTheCoreRejects) {
     const auto writer = ASSERT_NIL_P(this->spool->open_writer({

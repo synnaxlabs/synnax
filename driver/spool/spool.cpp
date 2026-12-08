@@ -585,6 +585,14 @@ std::pair<std::optional<x::telem::Frame>, x::errors::Error> Reader::read() {
 }
 
 x::errors::Error Reader::commit() {
+    return this->commit(this->pos);
+}
+
+std::uint64_t Reader::offset() const {
+    return this->pos;
+}
+
+x::errors::Error Reader::commit(const std::uint64_t offset) {
     std::lock_guard lock(this->spool.offset_mu);
     if (!this->spool.is_closed(this->key))
         return x::errors::Error(
@@ -593,7 +601,7 @@ x::errors::Error Reader::commit() {
         );
     auto [file, err] = this->spool.offset_file(this->key);
     if (err) return err;
-    return file->commit({.segment = this->key, .pos = this->pos});
+    return file->commit({.segment = this->key, .pos = offset});
 }
 
 Spool::Spool(Config cfg, std::unique_ptr<x::fs::Lock> lock):
