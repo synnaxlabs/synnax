@@ -64,18 +64,14 @@ export const actionZ: z.ZodType<Action> = z.discriminatedUnion("type", [
   z.object({ type: z.literal("rename"), rename: renamePayloadZ }),
 ]);
 
-/** Set replaces the value at a path in the channel. */
-export const set = (payload: z.input<typeof patch.setZ>): Action => ({
-  type: "set",
-  set: zod.parse(patch.setZ, payload, { label: "channel set action payload" }),
-});
+const build = actions.createBuilder("channel", actionZ);
 
-export const rename = (payload: z.input<typeof renamePayloadZ>): Action => ({
-  type: "rename",
-  rename: zod.parse(renamePayloadZ, payload, {
-    label: "channel rename action payload",
-  }),
-});
+/** Set replaces the value at a path in the channel. */
+export const set: (payload: z.input<typeof patch.setZ>) => Action =
+  /* @__PURE__ */ build("set", "set");
+
+export const rename: (payload: z.input<typeof renamePayloadZ>) => Action =
+  /* @__PURE__ */ build("rename", "rename");
 
 export const scopedActionZ = actions.scopedZ(keyZ, actionZ);
 
