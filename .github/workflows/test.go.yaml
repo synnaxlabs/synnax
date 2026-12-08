@@ -452,7 +452,7 @@ jobs:
     # Tests read no DWARF, and race reports get function names and lines without it.
     # Dropping it cuts compile time and halves link time.
     env:
-      GOFLAGS: -gcflags=all=-dwarf=false -ldflags=-w -p=3
+      GOFLAGS: -gcflags=all=-dwarf=false -ldflags=-w
       # The relative path of each package that has tests.
       SUITE:
         "{{if or .TestGoFiles .XTestGoFiles}}.{{slice .ImportPath (len
@@ -491,7 +491,15 @@ jobs:
       - name: Free disk space
         if: runner.os == 'Linux'
         run: |
-          integration/scripts/clean_build_caches.sh 40
+          integration/scripts/clean_build_caches.sh 60
+          if ! swapon --show | grep -q zram0; then
+            sudo modprobe zram
+            sudo zramctl /dev/zram0 --algorithm zstd --size 12G
+            sudo mkswap /dev/zram0
+            sudo swapon -p 100 /dev/zram0
+            sudo sysctl -w vm.swappiness=180
+          fi
+          swapon --show; df -h /
           nproc; free -g
           nohup bash -c 'while sleep 15; do echo "$(date +%T) $(free -m | awk "/Mem/{print \$3}")MB $(ps -eo rss=,comm= --sort=-rss | head -3 | tr "\n" " ")"; done' > "$RUNNER_TEMP/mem.log" 2>&1 &
 
@@ -700,6 +708,7 @@ jobs:
         if: always() && runner.os == 'Linux'
         run: |
           sort -k2 -n "$RUNNER_TEMP/mem.log" | tail -3 || true
+          swapon --show; df -h /
           sudo dmesg | grep -iE "out of memory|killed process" | tail -5 || true
 
       - name: Upload coverage
