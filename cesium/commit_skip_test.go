@@ -208,13 +208,15 @@ var _ = Describe("Writer Commit after a write with a skip", func() {
 			Expect(stored(ctx)).To(Equal(int64(2)))
 		},
 	)
-	It(
-		"Should commit the held samples whose stamps another writer committed while "+
-			"skip holds the index",
-		func(ctx SpecContext) {
+	DescribeTable(
+		"Should commit the samples whose stamps another writer committed while skip "+
+			"holds the index",
+		func(ctx SpecContext, refusedFirst bool) {
 			mustWrite(ctx, w, frameAt(11))
-			_, refused := MustSucceed2(w.Commit(ctx, skipIndex))
-			Expect(refused).To(BeTrue())
+			if refusedFirst {
+				_, refused := MustSucceed2(w.Commit(ctx, skipIndex))
+				Expect(refused).To(BeTrue())
+			}
 			iw := openIndex(ctx, 12)
 			mustWrite(ctx, iw, stamps(12))
 			Expect(mustCommit(ctx, iw)).To(Equal(12*telem.SecondTS + 1))
@@ -223,20 +225,8 @@ var _ = Describe("Writer Commit after a write with a skip", func() {
 			Expect(end).To(Equal(11*telem.SecondTS + 1))
 			Expect(stored(ctx)).To(Equal(int64(2)))
 		},
-	)
-	It(
-		"Should commit at once the samples whose stamps another writer committed "+
-			"while skip holds the index",
-		func(ctx SpecContext) {
-			mustWrite(ctx, w, frameAt(11))
-			iw := openIndex(ctx, 12)
-			mustWrite(ctx, iw, stamps(12))
-			Expect(mustCommit(ctx, iw)).To(Equal(12*telem.SecondTS + 1))
-			end, refused := MustSucceed2(w.Commit(ctx, skipIndex))
-			Expect(refused).To(BeFalse())
-			Expect(end).To(Equal(11*telem.SecondTS + 1))
-			Expect(stored(ctx)).To(Equal(int64(2)))
-		},
+		Entry("after a commit that skip refused", true),
+		Entry("at the first commit", false),
 	)
 	It(
 		"Should leave the held samples that another writer committed before a write "+
