@@ -534,6 +534,75 @@ var _ = Describe("DeviceMigration", func() {
 			Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(BeEmpty())
 		})
 
+		storedProps := func(read map[string]any) map[string]any {
+			return map[string]any{"brokers": []any{"a:9092"}, "read": read}
+		}
+
+		It("Should give the cluster the reads that the device properties store",
+			func(ctx SpecContext) {
+				index, data := createIndexed(ctx, telem.Float64T)
+				msg := uuid.New()
+				dev := create(ctx, "kafka", storedProps(map[string]any{
+					"plant#pump#1#" + msg.String(): map[string]any{
+						"index":    index.Key(),
+						"channels": map[string]any{"/v": data.Key()},
+					},
+				}))
+				run(ctx)
+				Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(Equal(
+					[]kcluster.Read{{
+						Topic:     "plant",
+						RecordKey: new("pump#1"),
+						Message:   msg,
+						Pointer:   "/v",
+						Index:     index.Key(),
+						Channel:   data.Key(),
+					}},
+				))
+			},
+		)
+
+		It("Should keep the read of a task over a stored read of its pointer",
+			func(ctx SpecContext) {
+				_, stale := createIndexed(ctx, telem.Float64T)
+				_, data := createIndexed(ctx, telem.Float64T)
+				m := reading()
+				dev := create(ctx, "kafka", storedProps(map[string]any{
+					"plant##" + m.Key.String(): map[string]any{
+						"channels": map[string]any{"/v": stale.Key()},
+					},
+				}))
+				storeRead(ctx, dev, oneTopic("plant", single(ctx, m, data)))
+				run(ctx)
+				reads := MustSucceed(retrieve(ctx, dev)).Reads
+				Expect(reads).To(HaveLen(1))
+				Expect(reads[0].Channel).To(Equal(data.Key()))
+			},
+		)
+
+		It("Should drop a stored read whose key does not parse",
+			func(ctx SpecContext) {
+				_, data := createIndexed(ctx, telem.Float64T)
+				dev := create(ctx, "kafka", storedProps(map[string]any{
+					"plant": map[string]any{
+						"channels": map[string]any{"/v": data.Key()},
+					},
+				}))
+				run(ctx)
+				Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(BeEmpty())
+			},
+		)
+
+		It("Should move a device whose stored reads do not decode",
+			func(ctx SpecContext) {
+				dev := create(ctx, "kafka", storedProps(map[string]any{
+					"plant": "bad",
+				}))
+				run(ctx)
+				Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(BeEmpty())
+			},
+		)
+
 		It("Should leave out the reads of a disabled record", func(ctx SpecContext) {
 			dev := create(ctx, "kafka", props)
 			_, data := createIndexed(ctx, telem.Float64T)

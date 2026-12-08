@@ -11,6 +11,9 @@ package kafka
 
 import (
 	"context"
+	"maps"
+	"slices"
+	"strings"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
@@ -136,12 +139,13 @@ func (s *Service) pointers(
 	return out, nil
 }
 
-// readsOf returns the reads of the tasks of the legacy device of m that the cluster can
-// hold. A read takes the index of its channel. It drops, with a warning, a read of a
-// missing channel, of a channel with no index, of a channel that another read has, a
-// repeat of another read, and an invalid read.
+// readsOf returns the reads of the tasks of the legacy device of m, then the reads that
+// its properties store, that the cluster can hold. A read takes the index of its
+// channel. It drops, with a warning, a read of a missing channel, of a channel with no
+// index, of a channel that another read has, a repeat of another read, and an invalid
+// read. A stored read that a task read covers drops with no warning.
 func (m *move) readsOf(ctx context.Context, key cluster.Key) ([]cluster.Read, error) {
-	reads := m.reads[key]
+	reads := append(slices.Clone(m.reads[key]), m.storedReads()...)
 	keys := make([]channel.Key, len(reads))
 	for i, r := range reads {
 		keys[i] = r.Channel
@@ -163,10 +167,14 @@ func (m *move) readsOf(ctx context.Context, key cluster.Key) ([]cluster.Read, er
 		seen  = make(set.Set[readID])
 		out   = make([]cluster.Read, 0, len(reads))
 	)
-	for _, r := range reads {
+	tasks := len(m.reads[key])
+	for i, r := range reads {
 		k := readID{topic: r.Topic, pointer: r.Pointer, message: r.Message}
 		if r.RecordKey != nil {
 			k.recordKey, k.keyed = *r.RecordKey, true
+		}
+		if i >= tasks && (bound.Contains(r.Channel) || seen.Contains(k)) {
+			continue
 		}
 		index, ok := indexes[r.Channel]
 		r.Index = index
@@ -191,6 +199,62 @@ func (m *move) readsOf(ctx context.Context, key cluster.Key) ([]cluster.Read, er
 		out = append(out, r)
 	}
 	return out, nil
+}
+
+// legacyReads is a frozen copy of the read properties of a legacy Kafka device: the
+// channels that the Console made for each message, keyed by topic, record key, and
+// message joined with "#", then by pointer.
+type legacyReads struct {
+	Read map[string]struct {
+		Channels map[string]channel.Key `json:"channels"`
+	} `json:"read"`
+}
+
+// storedReads returns the reads that the read properties of the legacy device of m
+// hold, in key order. It drops, with a warning, the properties when they do not decode
+// and an entry whose key does not parse. A topic holds no "#", and a message key never
+// does.
+func (m *move) storedReads() []cluster.Read {
+	var p legacyReads
+	if err := m.d.Properties.Unmarshal(&p); err != nil {
+		m.ins.L.Warn(
+			"dropped the stored reads of a Kafka device that do not decode",
+			zap.String("key", m.d.Key),
+			zap.String("name", m.d.Name),
+			zap.Error(err),
+		)
+		return nil
+	}
+	var out []cluster.Read
+	for _, k := range slices.Sorted(maps.Keys(p.Read)) {
+		topic, rest, _ := strings.Cut(k, "#")
+		recordKey, msg, _ := strings.CutLast(rest, "#")
+		message, err := uuid.Parse(msg)
+		if err != nil {
+			m.ins.L.Warn(
+				"dropped a stored read of a Kafka device whose key does not parse",
+				zap.String("key", m.d.Key),
+				zap.String("name", m.d.Name),
+				zap.String("read", k),
+			)
+			continue
+		}
+		var rk *string
+		if recordKey != "" {
+			rk = new(recordKey)
+		}
+		channels := p.Read[k].Channels
+		for _, pointer := range slices.Sorted(maps.Keys(channels)) {
+			out = append(out, cluster.Read{
+				Topic:     topic,
+				RecordKey: rk,
+				Message:   message,
+				Pointer:   pointer,
+				Channel:   channels[pointer],
+			})
+		}
+	}
+	return out
 }
 
 // readID identifies a read by what it reads, apart from its channel.
