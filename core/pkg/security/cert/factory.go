@@ -22,6 +22,7 @@ import (
 	"encoding/pem"
 	"net"
 	"os"
+	"slices"
 
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
@@ -440,20 +441,40 @@ func (f *Factory) readPEM(p string) (*pem.Block, error) {
 }
 
 func (f *Factory) writePEM(p string, block *pem.Block, multi bool) error {
-	return f.withFile(p, f.writeFlag(), func(file xfs.File) error {
-		blocks, err := xpem.ReadMany(file)
-		if err != nil {
+	var existing []*pem.Block
+	if err := f.withFile(p, f.writeFlag(), func(file xfs.File) (err error) {
+		if existing, err = xpem.ReadMany(file); err != nil || len(existing) > 0 {
 			return err
 		}
-		if len(blocks) > 0 && !multi {
-			return errors.Newf(
-				"file %s already contains a PEM block, and multi is false",
-				p,
-			)
+		return xpem.Write(file, block)
+	}); err != nil || len(existing) == 0 {
+		return err
+	}
+	if !multi {
+		return errors.Newf(
+			"file %s already contains a PEM block, and multi is false",
+			p,
+		)
+	}
+	return f.replacePEM(p, slices.Concat(existing, []*pem.Block{block}))
+}
+
+// replacePEM writes blocks beside p and renames them over p, so a failed write leaves
+// the blocks p already holds.
+func (f *Factory) replacePEM(p string, blocks []*pem.Block) error {
+	next := p + nextSuffix
+	if err := f.cfg.FS.Remove(next); err != nil {
+		return err
+	}
+	if err := f.withFile(next, f.writeFlag(), func(file xfs.File) error {
+		if err := xpem.Write(file, blocks...); err != nil {
+			return err
 		}
-		blocks = append(blocks, block)
-		return xpem.Write(file, blocks...)
-	})
+		return file.Sync()
+	}); err != nil {
+		return err
+	}
+	return f.cfg.FS.Rename(next, p)
 }
 
 func (f *Factory) withFile(p string, flag int, fn func(fs xfs.File) error) (err error) {

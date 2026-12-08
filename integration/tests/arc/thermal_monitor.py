@@ -97,7 +97,7 @@ class ThermalMonitor(ArcCase):
         "end_thermal_test_cmd",
     ]
     sim_daq_class: type[SimDAQ] | None = ThermalSimDAQ
-    _started_at: sy.TimeStamp
+    _started_at: sy.Timestamp
 
     def setup(self) -> None:
         self._create_additional_channels()
@@ -110,7 +110,7 @@ class ThermalMonitor(ArcCase):
         create_indexed_pair(self.client, "temp_error", data_type=sy.DataType.FLOAT32)
 
     def run(self) -> None:
-        self._started_at = sy.TimeStamp.now()
+        self._started_at = sy.Timestamp.now()
         super().run()
 
     def verify_sequence_execution(self) -> None:
@@ -154,7 +154,7 @@ class ThermalMonitor(ArcCase):
         # pipeline latency before this read, and the sim ramps tens of degrees
         # per second, so a latest-vs-latest comparison races. Match against
         # the recent sample window instead.
-        now = sy.TimeStamp.now()
+        now = sy.Timestamp.now()
         recent = self.client.read(
             sy.TimeRange(now - sy.TimeSpan.SECOND * 2, now), "temp_sensor"
         )
@@ -194,7 +194,7 @@ class ThermalMonitor(ArcCase):
         count is still in flight.
         """
         stored = self.client.read(
-            sy.TimeRange(self._started_at, sy.TimeStamp.now()), "heater_cmd"
+            sy.TimeRange(self._started_at, sy.Timestamp.now()), "heater_cmd"
         )
         samples = [0.0, *(to_float(s) for s in stored)]
         edges = sum(prev == 0 and cur == 1 for prev, cur in pairwise(samples))

@@ -34,7 +34,9 @@ class TaskTargets:
 
     def attach(self, config: BaseModel) -> None:
         """Points each channel and device field of config at a new channel or device,
-        one for each distinct key, and creates each status that config names."""
+        one for each distinct key, and creates each status that config names. It keeps
+        the typed device of a config other than an EtherCAT config, which the test
+        creates."""
         for name in type(config).model_fields:
             value = getattr(config, name)
             if isinstance(value, BaseModel):
@@ -49,7 +51,11 @@ class TaskTargets:
                 setattr(config, name, self._channel(value))
             elif name == "device" and isinstance(value, str):
                 setattr(config, name, self._device(value))
-            elif name == "device" and isinstance(value, UUID):
+            elif (
+                name == "device"
+                and isinstance(value, UUID)
+                and type(config).__module__.startswith("synnax.ethercat")
+            ):
                 setattr(config, name, self._slave(value))
             elif name == "status" and isinstance(value, str):
                 self._status(value)
@@ -76,8 +82,7 @@ class TaskTargets:
         return self._devices[key]
 
     def _slave(self, key: UUID) -> UUID:
-        """Returns a new EtherCAT slave for key. Only EtherCAT configs hold a UUID
-        device."""
+        """Returns a new EtherCAT slave for key."""
         if self._master is None:
             self._master = self._client.ethercat.masters.create(
                 sy.ethercat.master.Master(

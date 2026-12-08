@@ -61,7 +61,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	db = DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
-	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
+	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+		DB:         db,
+		WeakHashes: new(true),
+	}))
 	userSvc = MustOpen(user.OpenService(ctx, user.ServiceConfig{
 		DB: db,
 	}))

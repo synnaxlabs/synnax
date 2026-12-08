@@ -123,7 +123,7 @@ class LinePlot(ConsoleCase):
         )
 
         num_samples = 100
-        now = sy.TimeStamp.now()
+        now = sy.Timestamp.now()
         start_time = now - sy.TimeSpan.SECOND * 30
 
         timestamps = np.linspace(int(start_time), int(now), num_samples, dtype=np.int64)
@@ -246,7 +246,7 @@ class LinePlot(ConsoleCase):
         The strip hides a range with no color, such as one made from a selection. A
         start a day back sorts the range first, so it takes the strip's first lane.
         """
-        now = sy.TimeStamp.now()
+        now = sy.Timestamp.now()
         return self.client.ranges.create(
             name=f"Annotation Range {suffix}",
             time_range=sy.TimeRange(now - sy.TimeSpan.DAY, now + sy.TimeSpan.DAY),

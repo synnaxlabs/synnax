@@ -73,7 +73,11 @@ var _ = Describe("Check: the stream order of a control handoff", func() {
 		GinkgoHelper()
 		opts := []cesium.Option{cesium.WithFS(xfs.NewMem())}
 		if pointerLog {
-			opts = append(opts, cesium.WithPointerLog())
+			opts = append(
+				opts,
+				cesium.WithPointerLog(),
+				cesium.WithLogFileSize(logFileSize),
+			)
 		}
 		db := MustOpen(cesium.Open(ctx, "", opts...))
 		DeferCleanup(StartRun(db.Run))

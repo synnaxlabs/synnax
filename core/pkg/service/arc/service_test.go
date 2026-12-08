@@ -159,6 +159,29 @@ var _ = Describe("OpenService", func() {
 			ImEx:       imex.NewService(),
 		})).Error().To(MatchError(ContainSubstring("group: must be non-nil")))
 	})
+
+	DescribeTable(
+		"Should refuse a local channel limit out of bounds",
+		func(ctx SpecContext, limit int, msg string) {
+			Expect(arc.OpenService(ctx, arc.ServiceConfig{
+				DB:                db,
+				Table:             arcTable,
+				Channel:           channelSvc,
+				Group:             groupSvc,
+				Task:              taskSvc,
+				MatchTasks:        arcTaskSvc.MatchArcs,
+				Status:            statusSvc,
+				ImEx:              imex.NewService(),
+				LocalChannelLimit: limit,
+			})).Error().To(MatchError(ContainSubstring("local_channel_limit: " + msg)))
+		},
+		Entry("negative", -1, "must be positive"),
+		Entry(
+			"above the Arc maximum",
+			symbol.DefaultLocalChannelLimit+1,
+			"must be less than or equal to 1048576",
+		),
+	)
 })
 
 var _ = Describe("NewLSP", func() {
@@ -553,6 +576,42 @@ var _ = Describe("Channel names", func() {
 		Expect(compileRead(ctx, "names_new", "new_root_ch_3")).To(Succeed())
 		Expect(compileRead(ctx, "names_old", "new_root_ch")).
 			To(MatchError(ContainSubstring("undefined symbol: new_root_ch\n")))
+	})
+})
+
+var _ = Describe("LocalChannelLimit", func() {
+	It("Should refuse an Arc with more top-level variables than the limit", func(
+		ctx SpecContext,
+	) {
+		limited := MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
+			DB:                db,
+			Table:             arcTable,
+			Channel:           channelSvc,
+			Group:             groupSvc,
+			Task:              taskSvc,
+			MatchTasks:        arcTaskSvc.MatchArcs,
+			Status:            statusSvc,
+			ImEx:              imex.NewService(),
+			TaskSyncDebounce:  5 * telem.Millisecond,
+			LocalChannelLimit: 1,
+		}))
+		a := newAutomation(arc.Base{
+			Name: "local_channel_limit",
+			Source: arc.Source{Variant: arc.TextSource{
+				Text: text.Text{Raw: "a := 1\nb := 2\n"},
+			}},
+		})
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return limited.NewWriter(tx).Create(ctx, &a)
+		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return limited.NewWriter(tx).Delete(ctx, a.Base().Key)
+			})).To(Succeed())
+		})
+		Expect(limited.CompileProgram(ctx, a.Base().Key)).Error().To(MatchError(
+			ContainSubstring("program exceeds the maximum of 1 program-local channels"),
+		))
 	})
 })
 

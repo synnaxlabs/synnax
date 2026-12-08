@@ -37,7 +37,7 @@ from synnax.resource import ID
 from synnax.telem import (
     CrudeDataType,
     CrudeSeries,
-    CrudeTimeStamp,
+    CrudeTimestamp,
     DataType,
     MultiSeries,
     TimeRange,
@@ -145,14 +145,14 @@ class Channel(Payload):
     @overload
     def read(
         self,
-        start_or_range: CrudeTimeStamp,
-        end: CrudeTimeStamp,
+        start_or_range: CrudeTimestamp,
+        end: CrudeTimestamp,
     ) -> MultiSeries: ...
 
     def read(
         self,
-        start_or_range: CrudeTimeStamp | TimeRange,
-        end: CrudeTimeStamp | None = None,
+        start_or_range: CrudeTimestamp | TimeRange,
+        end: CrudeTimestamp | None = None,
     ) -> MultiSeries:
         """Reads telemetry from the channel between the two timestamps.
 
@@ -167,7 +167,7 @@ class Channel(Payload):
         tr = TimeRange(start_or_range, end)
         return self._frame_client.read(tr, self.key)
 
-    def write(self, start: CrudeTimeStamp, data: CrudeSeries) -> None:
+    def write(self, start: CrudeTimestamp, data: CrudeSeries) -> None:
         """Writes telemetry to the channel starting at the given timestamp.
 
         :param start: The starting timestamp of the first sample in data.

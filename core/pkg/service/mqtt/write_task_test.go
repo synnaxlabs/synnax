@@ -525,6 +525,7 @@ var _ = Describe("Write task", func() {
 	Describe("Errors while running", func() {
 		It("Should warn with a count of the commands it drops and keep running",
 			func(ctx SpecContext) {
+				factory = newShortHoldFactory()
 				ch := createVirtual(ctx, telem.Float64T)
 				t, _ := start(ctx, writeConfig(dev, fieldTarget(
 					ctx, "plant/nan", ch, jsonField("v", "/v", icd.FloatJSONField{}),
@@ -547,7 +548,7 @@ var _ = Describe("Write task", func() {
 						g.Expect(taskStatus(ctx, t).Variant).
 							To(Equal(status.VariantSuccess))
 					},
-					2*driver.SkipHold, 100*time.Millisecond,
+					4*shortSkipHold, 100*time.Millisecond,
 				)
 			},
 		)
@@ -576,6 +577,7 @@ var _ = Describe("Write task", func() {
 
 		It("Should clear the warning of a dropped command with no new command",
 			func(ctx SpecContext) {
+				factory = newShortHoldFactory()
 				ch := createVirtual(ctx, telem.Float64T)
 				t, _ := start(ctx, writeConfig(dev, fieldTarget(
 					ctx, "plant/hold", ch, jsonField("v", "/v", icd.FloatJSONField{}),
@@ -586,7 +588,7 @@ var _ = Describe("Write task", func() {
 				})
 				Eventually(
 					func() status.Variant { return taskStatus(ctx, t).Variant },
-					2*driver.SkipHold, 100*time.Millisecond,
+					4*shortSkipHold, 100*time.Millisecond,
 				).Should(Equal(status.VariantSuccess))
 				Expect(payloads("plant/hold")).To(BeEmpty())
 			},

@@ -169,7 +169,6 @@ class ConsoleCase(TestCase):
         # does not render until one exists.
         self.console.layout.create_panel()
 
-        # Prevent state pollution
         self.console.close_all_tabs()
         self.console.notifications.close_connection()
 

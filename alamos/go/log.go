@@ -182,7 +182,6 @@ func (c customCore) Check(
 	entry zapcore.Entry,
 	entry2 *zapcore.CheckedEntry,
 ) *zapcore.CheckedEntry {
-	// Make sure that zap uses our custom core.
 	if c.Enabled(entry.Level) {
 		return entry2.AddCore(entry, c)
 	}
@@ -202,7 +201,6 @@ func (c customCore) Write(entry zapcore.Entry, fields []zapcore.Field) error {
 	for i, field := range fields {
 		if field.Key == "caller" && field.Type == zapcore.StringType &&
 			len(field.String) > 0 {
-			// This means that we should specify a custom caller.
 			entry.Caller = zapcore.EntryCaller{Defined: true, File: field.String}
 			toRemove = i
 			continue

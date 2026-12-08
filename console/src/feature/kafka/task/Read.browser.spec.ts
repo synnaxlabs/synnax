@@ -890,7 +890,9 @@ describe("Kafka read form", () => {
         fields: [createField("temperature", "float")],
       });
       fireEvent.click(await screen.findByRole("treeitem", { name: /Topic.*oven/ }));
-      const input = await screen.findByPlaceholderText("sensor-readings");
+      // The task name comes first, so the details name is the last one.
+      const input = (await screen.findAllByRole("textbox", { name: /^Name/ })).at(-1);
+      if (input == null) throw new Error("no topic name");
       fireEvent.change(input, { target: { value: "kiln" } });
       fireEvent.blur(input);
       await waitFor(async () =>
