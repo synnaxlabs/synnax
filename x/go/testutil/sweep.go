@@ -11,14 +11,13 @@ package testutil
 
 import "os"
 
-// FullSweepEnv is the environment variable that asks for the full size of each sweep.
-// A scheduled CI run sets it to "true".
-const FullSweepEnv = "SYNNAX_TEST_FULL_SWEEP"
+const fullSweepEnv = "SYNNAX_TEST_FULL_SWEEP"
 
 // Sweep returns the size of a sweep of a check, such as its count of run keys: n, or
-// full when FullSweepEnv is "true".
+// full when the environment variable SYNNAX_TEST_FULL_SWEEP is "true". A scheduled CI
+// run sets it.
 func Sweep(n, full int) int {
-	if os.Getenv(FullSweepEnv) == "true" {
+	if os.Getenv(fullSweepEnv) == "true" {
 		return full
 	}
 	return n
