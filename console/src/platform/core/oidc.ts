@@ -160,7 +160,9 @@ export const redeemInvite = async (
  * UnsavedSessionError is thrown when the Core redeemed an invite, but the desktop
  * Console could not save the session's token. The username and password then work.
  */
-export class UnsavedSessionError extends Error {}
+export class UnsavedSessionError extends errors.createTyped(
+  "console.oidc.unsaved_session",
+) {}
 
 /**
  * Gives the invited user its first username and password and opens a session, without
