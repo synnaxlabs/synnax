@@ -111,16 +111,16 @@ for (let i = 0; i < 100; i++) {
 It needs Node.js 24, Chrome 134, Firefox 141, Safari 27.3, or later, unless your build
 tool compiles it to older JavaScript. Elsewhere, call `close` in a `finally` block.
 
-On runtimes without `Temporal`, `TimeStamp.now()` has a resolution of one millisecond.
+On runtimes without `Temporal`, `Timestamp.now()` has a resolution of one millisecond.
 These are Node.js 22 and 24, Chrome before 144, Firefox before 139, Safari before 27.3,
 Bun before 1.4, and Deno before 2.7. On them, two calls in the same millisecond return
 the same timestamp. To write faster than 1 kHz, use a runtime with `Temporal`, or
 compute each timestamp from a start time and the sample rate:
 
 ```typescript
-import { Rate, TimeStamp } from "@synnaxlabs/client";
+import { Rate, Timestamp } from "@synnaxlabs/client";
 
-const start = TimeStamp.now();
+const start = Timestamp.now();
 const rate = Rate.hz(5000);
 const timestamp = (i: number) => start.add(rate.span(i));
 ```
