@@ -432,8 +432,8 @@ func (s *Service) ApplyHandler(
 }
 
 // refuseApply plans req in snap with the text part prepared as pass, and returns the
-// denial that the plan route gives that plan, or nil. An apply with no token and no picks returns no entries, so it refuses
-// nothing.
+// denial that the plan route gives that plan, or nil. An apply with no token and no
+// picks returns no entries, so it refuses nothing.
 func (s *Service) refuseApply(
 	ctx context.Context,
 	snap gorp.Snapshot,
