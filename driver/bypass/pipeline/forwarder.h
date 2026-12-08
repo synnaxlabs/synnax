@@ -176,8 +176,10 @@ struct ForwarderConfig {
     /// reports the drop count instead, and leaves the final count when the forwarder
     /// closes. Called from the forwarder thread only.
     Warn warn;
-    /// @brief called from the forwarder thread each time a Core writer opens, before
-    /// it sends the authority changes queued before the open.
+    /// @brief called from the forwarder thread each time a Core writer opens with no
+    /// authority change in its outage, before it sends the changes queued after the
+    /// outage. A change in the outage, such as a handoff, must reach the Core before
+    /// the next writer opens, so on_open then comes first.
     std::function<void()> on_reach;
     /// @brief called from the forwarder thread once the Core writer opens with the
     /// newest authorities: at the open, or once it sends the authority changes queued
@@ -720,8 +722,12 @@ class Forwarder {
 
     /// @brief queues the segments and authority changes of outage before every other
     /// op, in order, so the open Core writer sends them first.
-    void replay_outage() {
-        if (this->outage.empty()) return;
+    /// @returns true when outage holds an authority change.
+    bool replay_outage() {
+        if (this->outage.empty()) return false;
+        const bool changes = std::ranges::any_of(this->outage, [](const Op &op) {
+            return std::holds_alternative<::driver::pipeline::Authorities>(op);
+        });
         {
             std::lock_guard lock(this->mu);
             while (!this->outage.empty()) {
@@ -731,6 +737,7 @@ class Forwarder {
             this->urgent = true;
         }
         this->cv.notify_all();
+        return changes;
     }
 
     /// @brief gives the segments of outage to the drainer of the spool. The drainer
@@ -1410,10 +1417,10 @@ class Forwarder {
             }
             this->gap = false;
             this->end_segment();
-            this->replay_outage();
+            const bool outage_changes = this->replay_outage();
             // The writer opens with the authorities sent so far, so it is current only
             // once it sends the changes queued before the open.
-            if (this->on_reach) this->on_reach();
+            if (!outage_changes && this->on_reach) this->on_reach();
             size_t stale = this->queued_authorities();
             if (stale == 0 && this->on_open) this->on_open();
             this->settle();

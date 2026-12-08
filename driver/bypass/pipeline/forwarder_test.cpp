@@ -1868,41 +1868,77 @@ TEST_F(ForwarderSpoolTest, KeepsTheOrderOfAnOutageReplayThatFailsAfterAChange) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
-/// @brief it should report that it reached the Core at the open, and that it opened
-/// with the newest authorities only once the replay sends the last change.
-TEST_F(ForwarderSpoolTest, ReachesTheCoreBeforeItReplaysTheChangesOfAnOutage) {
-    const auto server = std::make_shared<GatedFactory>();
-    server->lose();
-    auto closes = std::make_shared<std::atomic<int>>(0);
-    auto reaches = std::make_shared<std::atomic<int>>(0);
-    auto opens = std::make_shared<std::atomic<int>>(0);
-    Forwarder forwarder(
-        server,
-        {.channels = {1}},
-        {.forward_interval = x::telem::TimeSpan(0),
-         .on_reach = [reaches] { ++*reaches; },
-         .on_open = [opens] { ++*opens; },
-         .on_close = [closes] { ++*closes; },
-         .breaker = {.base_interval = x::telem::HOUR},
-         .spool = this->spool,
-         .segment_header = segment_header()}
-    );
-    x::defer::defer release([&server] { server->allow(1000); });
-    ASSERT_NIL(forwarder.write(frame(0)));
-    ASSERT_NIL(forwarder.set_authority({.keys = {1}, .authorities = {100}}));
-    ASSERT_NIL(forwarder.write(frame(1)));
-    ASSERT_EVENTUALLY_GE(closes->load(), 1);
-    ASSERT_TRUE(forwarder.retry());
-    ASSERT_EVENTUALLY_GE(closes->load(), 2);
-    server->restore();
-    ASSERT_TRUE(forwarder.retry());
-    ASSERT_EVENTUALLY_EQ(reaches->load(), 1);
-    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
-    ASSERT_EQ(opens->load(), 0);
-    server->allow(1000);
-    ASSERT_EVENTUALLY_EQ(server->written.load(), 2);
-    ASSERT_EVENTUALLY_EQ(opens->load(), 1);
-    ASSERT_NIL(forwarder.close());
+/// @brief a forwarder that has lost the Core, with counts of its open callbacks.
+struct Reach {
+    std::shared_ptr<GatedFactory> server = std::make_shared<GatedFactory>();
+    std::shared_ptr<std::atomic<int>> reaches = std::make_shared<std::atomic<int>>(0);
+    std::shared_ptr<std::atomic<int>> opens = std::make_shared<std::atomic<int>>(0);
+    std::shared_ptr<std::atomic<int>> closes = std::make_shared<std::atomic<int>>(0);
+    std::unique_ptr<Forwarder> forwarder;
+
+    Reach(const std::shared_ptr<spool::Spool> &spool, SegmentHeader header) {
+        this->server->lose();
+        this->forwarder = std::make_unique<Forwarder>(
+            this->server,
+            synnax::framer::WriterConfig{.channels = {1}},
+            ForwarderConfig{
+                .forward_interval = x::telem::TimeSpan(0),
+                .on_reach = [r = this->reaches] { ++*r; },
+                .on_open = [o = this->opens] { ++*o; },
+                .on_close = [c = this->closes] { ++*c; },
+                .breaker = {.base_interval = x::telem::HOUR},
+                .spool = spool,
+                .segment_header = std::move(header),
+            }
+        );
+    }
+
+    /// @brief queues an outage of two frames, with an authority change between them
+    /// when changed is true, and reaches the Core again with no write credit, so the
+    /// replay waits on its first frame.
+    void reconnect(const bool changed) {
+        ASSERT_NIL(this->forwarder->write(frame(0)));
+        if (changed)
+            ASSERT_NIL(
+                this->forwarder->set_authority({.keys = {1}, .authorities = {100}})
+            );
+        ASSERT_NIL(this->forwarder->write(frame(1)));
+        ASSERT_EVENTUALLY_GE(this->closes->load(), 1);
+        ASSERT_TRUE(this->forwarder->retry());
+        ASSERT_EVENTUALLY_GE(this->closes->load(), 2);
+        this->server->restore();
+        ASSERT_TRUE(this->forwarder->retry());
+        ASSERT_EVENTUALLY_EQ(this->server->started.load(), 1);
+    }
+};
+
+/// @brief it should report that it reached the Core at the open of an outage with no
+/// authority change, before its replay ends.
+TEST_F(ForwarderSpoolTest, ReachesTheCoreAtTheOpenOfAnOutageWithNoChange) {
+    Reach r(this->spool, segment_header());
+    x::defer::defer release([&r] { r.server->allow(1000); });
+    r.reconnect(false);
+    ASSERT_EVENTUALLY_EQ(r.reaches->load(), 1);
+    ASSERT_EQ(r.server->written.load(), 0);
+    r.server->allow(1000);
+    ASSERT_EVENTUALLY_EQ(r.server->written.load(), 2);
+    ASSERT_NIL(r.forwarder->close());
+}
+
+/// @brief it should report that it opened with the newest authorities only once the
+/// replay sends the last change of an outage, and not report a reach before it.
+TEST_F(ForwarderSpoolTest, WaitsForTheChangesOfAnOutageBeforeTheNextGate) {
+    Reach r(this->spool, segment_header());
+    x::defer::defer release([&r] { r.server->allow(1000); });
+    r.reconnect(true);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    ASSERT_EQ(r.reaches->load(), 0);
+    ASSERT_EQ(r.opens->load(), 0);
+    r.server->allow(1000);
+    ASSERT_EVENTUALLY_EQ(r.server->written.load(), 2);
+    ASSERT_EVENTUALLY_EQ(r.opens->load(), 1);
+    ASSERT_EQ(r.reaches->load(), 0);
+    ASSERT_NIL(r.forwarder->close());
 }
 
 /// @brief it should drop and count the frames that it cannot spool.
