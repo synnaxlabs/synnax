@@ -41,8 +41,10 @@ RFC 9110 meanings and registered methods, status codes, and header fields (RFC 9
 
 A collection is a plural kebab-case noun: `/channels`, `/api-keys`, `/ni-devices`. A
 record is `/{collection}/{key}`. A record owned by another nests under it:
-`/ranges/{range}/kv/{key}`. Each collection gets the standard methods that its service
-has:
+`/ranges/{range}/kv-pairs/{key}`. A fixed segment can sit beside a key, as in
+`GET /colors/builtins` beside `GET /colors/{key}`. The fixed segment wins, and no key
+may equal one. Each collection with a fixed segment has UUID keys, which never do. Each
+collection gets the standard methods that its service has:
 
 | Operation          | Route                           | Today              | Response                       |
 | ------------------ | ------------------------------- | ------------------ | ------------------------------ |
@@ -95,9 +97,26 @@ owned status is a singleton under its owner, by the nesting rule above: `GET` an
 tasks, racks, devices and each typed device collection, Arcs, channels for calculations,
 and certificates. `POST /statuses:batchSet` keeps today's owner lookup for the
 TypeScript and Python clients (`client/ts/src/status/client.ts:264`,
-`client/py/synnax/status/client.py:53`). The Driver sets statuses through gRPC. §6 lists
-each upsert. The `/api/v2` prefix lets old and new paths run together until §3 removes
-`/api/v1`. After that, versions follow the Core minor again.
+`client/py/synnax/status/client.py:53`). The Driver sets statuses through gRPC.
+
+Two more singletons take `PUT`. `PUT /arcs/{key}/task` replaces the Arc's task binding:
+the body names the rack, performance, and auto start, and an absent field takes its
+default, never the stored value. So a repeat sends the same task. `DELETE` on the path
+unbinds the Arc and deletes its task, as a zero rack does today
+(`core/pkg/api/arc/arc.go:276`), so a `PUT` with a zero rack fails with `422`.
+`PUT /users/{user}/password` stores a new password, ends the sessions of the old one,
+and opens a new session when the caller's ended
+(`core/pkg/api/auth/password/password.go:291`). A repeat would fail its proof, which
+names the replaced password, so a `PUT` whose new password already matches the stored
+hash changes nothing and answers `200`. Two actions stay custom methods, because `PUT`
+and `DELETE` do not fit them. `POST /enumerations/{key}:replace` moves every user of the
+enumeration to another and deletes it (`core/pkg/api/enumeration/enumeration.go:204`),
+which is neither a replace of the record nor idempotent.
+`POST /schematic-symbols:deleteGroup` deletes a group and every symbol in it
+(`core/pkg/service/schematic/symbol/group.go:23`), while `DELETE /groups/{key}` fails on
+a group that holds a member it does not name (`core/pkg/api/group/group.go:190`). §6
+lists each upsert. The `/api/v2` prefix lets old and new paths run together until §3
+removes `/api/v1`. After that, versions follow the Core minor again.
 
 ### 2.1 Routes that do not fit
 
@@ -107,11 +126,13 @@ each upsert. The `/api/v2` prefix lets old and new paths run together until §3 
 - **Batch**: `POST /batch` stays one transaction over many routes. An entry names its
   route by its Oracle route name, such as `channel.dispatch`. `/api/v1/batch` keeps its
   path-named entries until Phase 13.
-- **Streams**: `GET /frames:write`, `GET /frames:iterate`, `GET /frames:stream`, and
-  `GET /arcs:lsp`. A WebSocket opens with a `GET` upgrade on HTTP/1.1 (RFC 6455 §4.1)
-  and with an extended `CONNECT` on HTTP/2 and HTTP/3 (RFC 8441 §5, RFC 9220 §3),
-  whatever the stream writes. The router binds both on each stream path, and no `HEAD`,
-  so a `HEAD` gets `405` with `Allow: GET, CONNECT` (§2.8).
+- **Streams**: Each path names the session that the stream opens: `/frames/writer`,
+  `/frames/streamer`, `/frames/iterator`, and `/arcs/language-server`. Frames have no
+  record keys, and `language-server` is a fixed segment (§2.0). A WebSocket opens with a
+  `GET` upgrade on HTTP/1.1 (RFC 6455 §4.1) and with an extended `CONNECT` on HTTP/2 and
+  HTTP/3 (RFC 8441 §5, RFC 9220 §3), whatever the stream writes. The router binds both
+  on each stream path, and no `HEAD`, so a `HEAD` gets `405` with `Allow: GET, CONNECT`
+  (§2.8).
 - **`connectivity/check`**: Every client minor sends it to learn the Core version and
   report "incompatible". `POST /api/v1/connectivity/check` stays with no end date,
   beside `GET /connectivity`.
@@ -137,7 +158,7 @@ needs no known base, so it needs no `If-Match` (RFC 5789 §2).
 ### 2.3 Path parameters
 
 A route template names its parameters with a type: `/channels/{key}`,
-`/ranges/{range}/kv/{key}`. Each parameter is a field of the request type.
+`/ranges/{range}/kv-pairs/{key}`. Each parameter is a field of the request type.
 
 - **Encoding**: A client writes integers in decimal and UUIDs in lowercase canonical
   form. It percent-encodes `:`, `/`, and every byte outside RFC 3986 `pchar` (RFC 3986
@@ -173,7 +194,9 @@ The nearest analog is `filter`, which already generates retrieve requests
 `core/pkg/transport/http/http.go` holds by hand, and typed TypeScript and Python
 bindings, so no path stays hand-written. Handlers stay hand-written and bind by route
 name. Oracle checks path parameters against request types it owns. The Go table checks
-hand-written request types at startup. gRPC is out of scope.
+hand-written request types at startup. A route name is the service and the operation in
+camel case: `channel.batchDelete`, `frame.writer`, `range.kvPair.get`, `arc.task.set`,
+`user.password.set`. gRPC is out of scope.
 
 ### 2.5 Responses
 
@@ -222,13 +245,13 @@ hand-written request types at startup. gRPC is out of scope.
 - **Task writes**: A v2 write answers `202` when its transaction creates a task or
   changes the rack or config of one, because the Driver applies the task later and
   reports the result in the task status. This covers `POST /tasks`, task `PATCH` and
-  `:dispatch`, `POST /arcs/{key}:updateTask`, an Arc `PATCH` or `:dispatch` that
-  rewrites the config of a bound task (`core/pkg/service/arc/writer.go:373`), and a
-  `POST /batch` whose transaction does any of these. The body is the one a `200` or
-  `201` would send, and a create still sets `Location`. The task writer marks the
-  transaction, and the v2 handler reads the mark. A write that only deletes tasks
-  answers `200`, since no status follows: a task or Arc delete, and an unbind (rack
-  `0`). Task commands get no `202`: they are frames on `sy_task_cmd`, not routes.
+  `:dispatch`, `PUT /arcs/{key}/task`, an Arc `PATCH` or `:dispatch` that rewrites the
+  config of a bound task (`core/pkg/service/arc/writer.go:373`), and a `POST /batch`
+  whose transaction does any of these. The body is the one a `200` or `201` would send,
+  and a create still sets `Location`. The task writer marks the transaction, and the v2
+  handler reads the mark. A write that only deletes tasks answers `200`, since no status
+  follows: a task or Arc delete, and `DELETE /arcs/{key}/task`. Task commands get no
+  `202`: they are frames on `sy_task_cmd`, not routes.
 - **Full disk**: `x/go/io/fs` exports `ErrDiskFull` and an `errors.Provider` that
   encodes as `sy.storage.full` any error that holds `ENOSPC`, or `ERROR_DISK_FULL` or
   `ERROR_HANDLE_DISK_FULL` on Windows. Cesium has no exported disk-full error:
@@ -309,10 +332,11 @@ the browser uses 5 s (Fetch §4.8). The web Console that the Core serves is same
   9110 §12.5.5). Browsers decode `zstd` from Chrome 123, Firefox 126, and Safari 26.3
   (MDN). Today only streaming unary responses use `gzip` (`unary_server.go:226`). Frame
   streams stay uncompressed. A route whose response carries a secret, such as a login, a
-  session renewal, or an API key create, is not compressed, because of BREACH (RFC 7457
-  §2.6). The Oracle route declaration marks those routes. Only `/api/v2` routes
-  compress, so the hand-written `/api/v1` secret routes (`auth/session/create`,
-  `auth/session/renew`, `auth/api-key/create`, `secret/*`) stay as they are today.
+  session renewal, a password change, or an API key create, is not compressed, because
+  of BREACH (RFC 7457 §2.6). The Oracle route declaration marks those routes. Only
+  `/api/v2` routes compress, so the hand-written `/api/v1` secret routes
+  (`auth/session/create`, `auth/session/renew`, `auth/api-key/create`, `secret/*`) stay
+  as they are today.
 - **Body limit**: The Core sets no limit today, so Fiber uses 4 MiB (v3.7.0
   `app.go:659`). `net/http` has no body limit, so the default route limit stays 4 MiB,
   set as `--http-body-limit`. Frame writes use streams, with their own 256 MiB limit
@@ -726,35 +750,36 @@ deletes. "Dispatch" adds `PATCH` and `:dispatch`. Upserts: a status with no owne
 (`PUT /statuses/{key}`), an owned status through its owner (`GET` and
 `PUT /{key}/status` on `/tasks`, `/racks`, `/devices`, each typed device collection,
 `/arcs`, `/channels`, and `/certificates`), many statuses by owner lookup
-(`POST /statuses:batchSet`), and passwords by subject (`POST :set`). A password's key is
-not the subject, so its upsert is not a `PUT`.
+(`POST /statuses:batchSet`), a user's password (`PUT /users/{user}/password`), and an
+Arc's task (`PUT /arcs/{key}/task`). "Other routes" paths are relative to the
+collection.
 
-| Today (`/api/v1/...`)                                                                                                                                                                | `/api/v2` collection                        | Standard                         | Other routes                                                                    |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------- |
-| `channel`                                                                                                                                                                            | `/channels`                                 | CRUD, dispatch                   | `GET :countLimited`                                                             |
-| `user`, `group`, `range`, `project`                                                                                                                                                  | `/users`, `/groups`, `/ranges`, `/projects` | CRUD, dispatch                   | `QUERY /projects:export`, `POST /projects:import`                               |
-| `range/kv`                                                                                                                                                                           | `/ranges/{range}/kv`                        | CRUD, dispatch                   |                                                                                 |
-| `schematic`, `lineplot`, `panel`, `log`, `table`, `label`, `view`                                                                                                                    | plural nouns                                | CRUD, dispatch                   |                                                                                 |
-| `schematic/symbol`                                                                                                                                                                   | `/schematic-symbols`                        | CRUD, dispatch                   | `GET :builtins`, `QUERY :exportGroup`, `POST :importGroup`, `POST :deleteGroup` |
-| `color`                                                                                                                                                                              | `/colors`                                   | CRUD, dispatch                   | `GET :builtins`                                                                 |
-| `enumeration`                                                                                                                                                                        | `/enumerations`                             | CRUD, dispatch                   | `GET :builtins`, `POST /{key}:replace`                                          |
-| `icd`                                                                                                                                                                                | `/icds`                                     | CRUD, dispatch                   | `QUERY :check`, `POST :import`                                                  |
-| `rack`, `task`, `device`                                                                                                                                                             | `/racks`, `/tasks`, `/devices`              | CRUD, dispatch                   |                                                                                 |
-| `ni/device`, `ni/chassis`, `labjack/device`, `opcua/server`, `modbus/server`, `http/server`, `mqtt/broker`, `kafka/cluster`, `ethercat/master`, `ethercat/slave`, `sift/environment` | `/ni-devices`, `/ni-chassis`, ...           | CRUD, dispatch                   |                                                                                 |
-| `arc`                                                                                                                                                                                | `/arcs`                                     | CRUD, dispatch                   | `QUERY :calculations`, `POST :updateTask`, stream `GET :lsp`                    |
-| `arc/directory`                                                                                                                                                                      | `/arc-directories`                          | CRUD, dispatch                   |                                                                                 |
-| `secret`, `certificate`                                                                                                                                                              | `/secrets`, `/certificates`                 | CRUD, dispatch                   | `POST /secret-grants`                                                           |
-| `status`                                                                                                                                                                             | `/statuses`                                 | get, retrieve, deletes, dispatch | `PUT /{key}`, `POST :batchSet`                                                  |
-| `access/policy`, `access/role`                                                                                                                                                       | `/policies`, `/roles`                       | CRUD                             |                                                                                 |
-| `auth/session`                                                                                                                                                                       | `/sessions`                                 | CRUD                             | `POST :renew`                                                                   |
-| `auth/api-key`                                                                                                                                                                       | `/api-keys`                                 | CRUD                             |                                                                                 |
-| `auth/oidc` (link, retrieve, unlink)                                                                                                                                                 | `/oidc-links`                               | CRUD                             |                                                                                 |
-| `auth/password`                                                                                                                                                                      | `/passwords`                                | create, get, retrieve            | `POST /{key}:dispatch`, `POST :set`                                             |
-| `auth/methods`                                                                                                                                                                       | `/auth-methods`                             | `GET`                            |                                                                                 |
-| `license`                                                                                                                                                                            | `/license`                                  | `QUERY`                          | `POST :activate`, `POST :deactivate`                                            |
-| `frame`                                                                                                                                                                              | `/frames`                                   | `QUERY` (read)                   | `POST :delete`, streams `GET :write`, `:iterate`, `:stream`                     |
-| `control/retrieve`                                                                                                                                                                   | `/control-states`                           | `QUERY`                          |                                                                                 |
-| `resource`                                                                                                                                                                           | `/resources/{type}/{key}`                   | get, retrieve                    | `QUERY :search`                                                                 |
-| `impact`                                                                                                                                                                             | `/impact`                                   |                                  | `QUERY :plan`, `POST :apply`                                                    |
-| `imex`                                                                                                                                                                               | `/imex`                                     |                                  | `QUERY :export`, `POST :import`                                                 |
-| `batch`, `connectivity/check`                                                                                                                                                        | `/batch`, `/connectivity`                   |                                  | `POST /batch`; `GET /connectivity` (§2.1)                                       |
+| Today (`/api/v1/...`)                                                                                                                                                                | `/api/v2` collection                        | Standard                         | Other routes                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------ |
+| `channel`                                                                                                                                                                            | `/channels`                                 | CRUD, dispatch                   | `GET :countLimited`                                                                  |
+| `user`, `group`, `range`, `project`                                                                                                                                                  | `/users`, `/groups`, `/ranges`, `/projects` | CRUD, dispatch                   | `PUT /users/{user}/password`, `QUERY /projects:export`, `POST /projects:import`      |
+| `range/kv`                                                                                                                                                                           | `/ranges/{range}/kv-pairs`                  | CRUD, dispatch                   |                                                                                      |
+| `schematic`, `lineplot`, `panel`, `log`, `table`, `label`, `view`                                                                                                                    | plural nouns                                | CRUD, dispatch                   |                                                                                      |
+| `schematic/symbol`                                                                                                                                                                   | `/schematic-symbols`                        | CRUD, dispatch                   | `GET /builtins`, `QUERY :exportGroup`, `POST :importGroup`, `POST :deleteGroup`      |
+| `color`                                                                                                                                                                              | `/colors`                                   | CRUD, dispatch                   | `GET /builtins`                                                                      |
+| `enumeration`                                                                                                                                                                        | `/enumerations`                             | CRUD, dispatch                   | `GET /builtins`, `POST /{key}:replace`                                               |
+| `icd`                                                                                                                                                                                | `/icds`                                     | CRUD, dispatch                   | `QUERY :check`, `POST :import`                                                       |
+| `rack`, `task`, `device`                                                                                                                                                             | `/racks`, `/tasks`, `/devices`              | CRUD, dispatch                   |                                                                                      |
+| `ni/device`, `ni/chassis`, `labjack/device`, `opcua/server`, `modbus/server`, `http/server`, `mqtt/broker`, `kafka/cluster`, `ethercat/master`, `ethercat/slave`, `sift/environment` | `/ni-devices`, `/ni-chassis`, ...           | CRUD, dispatch                   |                                                                                      |
+| `arc`                                                                                                                                                                                | `/arcs`                                     | CRUD, dispatch                   | `QUERY /calculations`, `PUT` and `DELETE /{key}/task`, stream `GET /language-server` |
+| `arc/directory`                                                                                                                                                                      | `/arc-directories`                          | CRUD, dispatch                   |                                                                                      |
+| `secret`, `certificate`                                                                                                                                                              | `/secrets`, `/certificates`                 | CRUD, dispatch                   | `POST /secret-grants`                                                                |
+| `status`                                                                                                                                                                             | `/statuses`                                 | get, retrieve, deletes, dispatch | `PUT /{key}`, `POST :batchSet`                                                       |
+| `access/policy`, `access/role`                                                                                                                                                       | `/policies`, `/roles`                       | CRUD                             |                                                                                      |
+| `auth/session`                                                                                                                                                                       | `/sessions`                                 | CRUD                             | `POST :renew`                                                                        |
+| `auth/api-key`                                                                                                                                                                       | `/api-keys`                                 | CRUD                             |                                                                                      |
+| `auth/oidc` (link, retrieve, unlink)                                                                                                                                                 | `/oidc-links`                               | CRUD                             |                                                                                      |
+| `auth/password`                                                                                                                                                                      | `/passwords`                                | create, get, retrieve            | `POST /{key}:dispatch`                                                               |
+| `auth/methods`                                                                                                                                                                       | `/auth-methods`                             | `GET`                            |                                                                                      |
+| `license`                                                                                                                                                                            | `/license`                                  | `QUERY`                          | `POST :activate`, `POST :deactivate`                                                 |
+| `frame`                                                                                                                                                                              | `/frames`                                   | `QUERY` (read)                   | `POST :deleteRange`, streams `GET /writer`, `/streamer`, `/iterator`                 |
+| `control/retrieve`                                                                                                                                                                   | `/control-states`                           | `QUERY`                          |                                                                                      |
+| `resource`                                                                                                                                                                           | `/resources/{type}/{key}`                   | get, retrieve                    | `QUERY :search`                                                                      |
+| `impact`                                                                                                                                                                             | `/impact`                                   |                                  | `QUERY :plan`, `POST :apply`                                                         |
+| `imex`                                                                                                                                                                               | `/imex`                                     |                                  | `QUERY :export`, `POST :import`                                                      |
+| `batch`, `connectivity/check`                                                                                                                                                        | `/batch`, `/connectivity`                   |                                  | `POST /batch`; `GET /connectivity` (§2.1)                                            |
