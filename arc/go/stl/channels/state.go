@@ -137,7 +137,21 @@ func (ps *ProgramState) stampIndexes(now telem.TimeStamp) (highest telem.TimeSta
 		}
 		highest = max(highest, last)
 	}
+	for idx, n := range ps.writers {
+		if n > 1 {
+			ps.recordLastStamp(idx)
+		}
+	}
 	return highest
+}
+
+// recordLastStamp raises the last stamp of idx to the highest timestamp written to idx
+// this cycle.
+func (ps *ProgramState) recordLastStamp(idx uint32) {
+	times := ps.writes[idx]
+	for i := range int(times.Len()) {
+		ps.lastStamps[idx] = max(ps.lastStamps[idx], times.ValueAt[telem.TimeStamp](i))
+	}
 }
 
 // stampAlone gives the body writes of key a timestamp and puts all of its samples in
@@ -207,9 +221,7 @@ func (ps *ProgramState) stampGroup(
 	stamps.TimeRange = data.TimeRange
 	ps.writes[idx] = stamps
 	ps.activeWriteKeys = append(ps.activeWriteKeys, idx)
-	last := stamps.ValueAt[telem.TimeStamp](-1)
-	ps.lastStamps[idx] = last
-	return last
+	return stamps.ValueAt[telem.TimeStamp](-1)
 }
 
 // appendBody moves key's body writes to the end of data and returns the result.

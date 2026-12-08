@@ -291,7 +291,17 @@ x::telem::TimeStamp State::stamp_indexes(const x::telem::TimeStamp now) {
                                                   : this->stamp_group(key, idx, now);
         if (last > highest) highest = last;
     }
+    for (const auto &[idx, n]: this->writers)
+        if (n > 1) this->record_last_stamp(idx);
     return highest;
+}
+
+void State::record_last_stamp(const types::ChannelKey idx) {
+    const auto it = this->writes.find(idx);
+    if (it == this->writes.end() || it->second == nullptr) return;
+    auto &last = this->last_stamps[idx];
+    for (size_t i = 0; i < it->second->size(); i++)
+        last = std::max(last, it->second->at<int64_t>(static_cast<int>(i)));
 }
 
 x::telem::TimeStamp State::stamp_alone(
@@ -359,7 +369,6 @@ x::telem::TimeStamp State::stamp_group(
     stamps->time_range = data->time_range;
     this->writes[idx] = std::move(stamps);
     this->active_write_keys.push_back(idx);
-    this->last_stamps[idx] = last.nanoseconds();
     return last;
 }
 

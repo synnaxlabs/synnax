@@ -470,6 +470,50 @@ var _ = Describe("ProgramState", func() {
 			Expect(highest).To(Equal(later + 2))
 		})
 
+		Describe("After a group supplied timestamps", func() {
+			var (
+				grouped *channels.ProgramState
+				later   telem.TimeStamp
+			)
+			BeforeEach(func() {
+				grouped = channels.NewProgramState([]channels.Digest{
+					{Key: 1, DataType: telem.Float32T, Index: 2},
+					{Key: 3, DataType: telem.Float32T, Index: 2},
+				})
+				later = flushNow + 5*telem.SecondTS
+				writeChannel(
+					grouped,
+					1,
+					telem.NewSeriesV[float32](1),
+					telem.NewSeriesV(later),
+				)
+				writeChannel(
+					grouped,
+					3,
+					telem.NewSeriesV[float32](2),
+					telem.NewSeriesV(later),
+				)
+				grouped.Flush(telem.Frame[uint32]{}, flushNow)
+			})
+
+			It("Should start the next group after the supplied timestamps", func() {
+				writeValue(grouped, 1, telem.NewSeriesV[float32](3))
+				writeValue(grouped, 3, telem.NewSeriesV[float32](4))
+				fr, _, _ := grouped.Flush(telem.Frame[uint32]{}, flushNow)
+				Expect(fr.Get(2).Series[0]).To(
+					MatchSeries(telem.NewSeriesV(later + 1)),
+				)
+			})
+
+			It("Should stamp a channel alone after the supplied timestamps", func() {
+				writeValue(grouped, 1, telem.NewSeriesV[float32](3))
+				fr, _, _ := grouped.Flush(telem.Frame[uint32]{}, flushNow)
+				Expect(fr.Get(2).Series[0]).To(
+					MatchSeries(telem.NewSeriesV(later + 1)),
+				)
+			})
+		})
+
 		It("Should keep the timestamps a write supplied", func() {
 			writeChannel(
 				s,

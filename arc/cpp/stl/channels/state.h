@@ -116,6 +116,10 @@ class State {
     x::telem::TimeStamp
     stamp_group(types::ChannelKey key, types::ChannelKey idx, x::telem::TimeStamp now);
 
+    /// @brief raises the last stamp of idx to the highest timestamp written to idx this
+    /// cycle.
+    void record_last_stamp(types::ChannelKey idx);
+
 public:
     template<typename T>
     void write_channel_typed(types::ChannelKey key, x::telem::DataType dt, T value) {
