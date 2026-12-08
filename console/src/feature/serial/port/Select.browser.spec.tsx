@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 import { Serial } from "@/feature/serial";
 import { createPort, createPortRack } from "@/feature/serial/testutil";
 import { renderWithDeviceForm } from "@/platform/device/testutil";
+import { Modals } from "@/platform/modals";
 import { findDialogTrigger, pickOption } from "@/testutil";
 
 const client = createTestClient();
@@ -38,5 +39,18 @@ describe("Serial.Port.Select", async () => {
     await pickOption(port.name, "Search devices...");
     const trigger = await findDialogTrigger();
     await waitFor(() => expect(trigger.textContent).toContain(port.name));
+  });
+
+  it("should open the connect modal from the footer", async () => {
+    await renderWithDeviceForm(
+      <>
+        <Serial.Port.Select />
+        <Modals.Stack />
+      </>,
+      { deviceKey: "", client },
+    );
+    fireEvent.click(await findDialogTrigger());
+    fireEvent.click(await screen.findByText("Connect Serial device"));
+    expect(await screen.findByPlaceholderText("Device name")).toBeTruthy();
   });
 });
