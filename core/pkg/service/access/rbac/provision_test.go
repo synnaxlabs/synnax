@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/builtin"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -232,7 +231,7 @@ var _ = Describe("Provision", func() {
 						Exec(ctx, cfg.DB),
 				).To(Succeed())
 				Expect(ownerAfter.Key).To(Equal(ownerBefore.Key))
-				Expect(ownerAfter.Key).To(Equal(builtin.OwnerKey))
+				Expect(ownerAfter.Key).To(Equal(svc2.Builtin.OwnerKey))
 			},
 		)
 	})

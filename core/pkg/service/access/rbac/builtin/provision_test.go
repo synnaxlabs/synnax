@@ -11,6 +11,7 @@ package builtin_test
 
 import (
 	"context"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -20,7 +21,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/hookkv"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
@@ -31,7 +34,7 @@ var _ = Describe("Provision", func() {
 		roleSvc   *role.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = DeferClose(gorp.Wrap(memkv.New()))
+		db = DeferClose(gorp.Wrap(hookkv.Wrap(memkv.New())))
 		StartRun(db.Run)
 		roleSvc = MustOpen(role.OpenService(ctx, role.ServiceConfig{
 			DB: db,
@@ -166,11 +169,11 @@ var _ = Describe("Provision", func() {
 
 	It("Should give each built-in role its fixed key", func(ctx SpecContext) {
 		Expect(provision(ctx)).To(Equal(builtin.ProvisionResult{
-			OwnerKey:    builtin.OwnerKey,
-			EngineerKey: builtin.EngineerKey,
-			OperatorKey: builtin.OperatorKey,
-			DriverKey:   builtin.DriverKey,
-			ViewerKey:   builtin.ViewerKey,
+			OwnerKey:    uuid.MustParse("541d8eee-3b70-4b3c-9189-5062523b2634"),
+			EngineerKey: uuid.MustParse("4381e241-060d-4358-801e-3a3e27274e99"),
+			OperatorKey: uuid.MustParse("59b561d4-0e9c-4d72-a03b-74a548ce8013"),
+			DriverKey:   uuid.MustParse("09dc679b-8466-4e90-ad26-a3698e05cf97"),
+			ViewerKey:   uuid.MustParse("9a658a70-f1d8-4316-be24-c8d3478d9bcc"),
 		}))
 		for _, b := range builtin.Roles() {
 			Expect(retrieveRole(ctx, b.Role.Key)).To(Equal(b.Role))
@@ -192,17 +195,10 @@ var _ = Describe("Provision", func() {
 			Where(policy.MatchNames("Driver Edit Access")).
 			Entry(&edit).
 			Exec(ctx, db)).To(Succeed())
+		driver := retrieveRole(ctx, result.DriverKey)
+		driver.Description = "edited"
+		Expect(gorp.WrapWriter[role.Key, role.Role](db).Set(ctx, driver)).To(Succeed())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := roleSvc.NewWriter(tx, true).Apply(
-				ctx,
-				result.DriverKey,
-				role.NewSetAction(role.SetPayload{
-					Path:  []string{"description"},
-					Value: "edited",
-				}),
-			); err != nil {
-				return err
-			}
 			return policySvc.NewWriter(tx, true).Apply(
 				ctx,
 				edit.Key,
@@ -239,6 +235,14 @@ var _ = Describe("Provision", func() {
 			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
 		Expect(stored).To(Equal(edit))
+	})
+
+	It("Should return no keys when the write fails", func(ctx SpecContext) {
+		failed := errors.New("commit failed")
+		hooked := hookkv.WithHook(ctx, func(func() error) error { return failed })
+		result, err := builtin.Provision(hooked, db, policySvc, roleSvc)
+		Expect(err).To(MatchError(failed))
+		Expect(result).To(BeZero())
 	})
 
 	It("Should leave a custom role named Driver alone", func(ctx SpecContext) {

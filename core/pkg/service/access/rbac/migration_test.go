@@ -187,14 +187,15 @@ var _ = Describe("Migration chain", func() {
 })
 
 var _ = Describe("Built-in role keys", func() {
-	It("Should move each stored built-in role of a v0.62.0 store to its fixed key", func(
+	It("Should move each built-in role of a v0.62.0 store to its key", func(
 		ctx SpecContext,
 	) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
+		names := []string{"Owner", "Engineer", "Operator", "Host", "Viewer"}
 		stored := map[string]role.Role{}
-		var storedPolicies []policy.Policy
-		for _, name := range []string{"Owner", "Engineer", "Operator", "Host", "Viewer"} {
+		storedPolicies := make([]policy.Policy, 0, len(names))
+		for _, name := range names {
 			r := role.Role{Key: uuid.New(), Name: name, Internal: true}
 			stored[name] = r
 			storedPolicies = append(storedPolicies, policy.Policy{
@@ -265,11 +266,11 @@ var _ = Describe("Built-in role keys", func() {
 		}))
 
 		Expect(svc.RolesOf(ctx, db, owner.ResourceID())).
-			To(Equal([]role.Key{builtin.OwnerKey}))
+			To(Equal([]role.Key{roles.Builtin.OwnerKey}))
 		Expect(svc.RolesOf(ctx, db, other.ResourceID())).
 			To(Equal([]role.Key{custom.Key}))
 		Expect(svc.RolesOf(ctx, db, rck.ResourceID())).
-			To(Equal([]role.Key{builtin.DriverKey}))
+			To(Equal([]role.Key{roles.Builtin.DriverKey}))
 		var internal []role.Role
 		Expect(svc.Role.NewRetrieve().
 			Where(role.MatchInternal(true)).
@@ -277,11 +278,11 @@ var _ = Describe("Built-in role keys", func() {
 			Exec(ctx, db)).To(Succeed())
 		Expect(lo.Map(internal, func(r role.Role, _ int) role.Key { return r.Key })).
 			To(ConsistOf(
-				builtin.OwnerKey,
-				builtin.EngineerKey,
-				builtin.OperatorKey,
-				builtin.DriverKey,
-				builtin.ViewerKey,
+				roles.Builtin.OwnerKey,
+				roles.Builtin.EngineerKey,
+				roles.Builtin.OperatorKey,
+				roles.Builtin.DriverKey,
+				roles.Builtin.ViewerKey,
 			))
 		Expect(svc.Policy.NewRetrieve().
 			Where(policy.MatchKeys(lo.Map(
@@ -303,20 +304,20 @@ var _ = Describe("Built-in role keys", func() {
 		Expect(policies).To(ConsistOf(customPolicy, policy.Policy{
 			Key:  added.Key,
 			Name: added.Name,
-			Role: builtin.EngineerKey,
+			Role: roles.Builtin.EngineerKey,
 			Objects: []resource.ID{
-				role.ResourceID(builtin.OwnerKey),
+				role.ResourceID(roles.Builtin.OwnerKey),
 				role.ResourceID(custom.Key),
 			},
 			Actions: added.Actions,
 		}))
 		var driver []policy.Policy
 		Expect(svc.Policy.NewRetrieve().
-			Where(policy.MatchRoles(builtin.DriverKey)).
+			Where(policy.MatchRoles(roles.Builtin.DriverKey)).
 			Entries(&driver).
 			Exec(ctx, db)).To(Succeed())
 		shipped, _ := lo.Find(builtin.Roles(), func(b builtin.Role) bool {
-			return b.Role.Key == builtin.DriverKey
+			return b.Role.Key == roles.Builtin.DriverKey
 		})
 		Expect(driver).To(ConsistOf(lo.Map(
 			shipped.Policies,

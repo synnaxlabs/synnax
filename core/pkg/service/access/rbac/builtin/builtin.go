@@ -25,11 +25,11 @@ import (
 // a shipped value of a built-in role or policy adds a migration that sets the value
 // only where the stored record still holds the old one.
 var (
-	OwnerKey    = uuid.MustParse("541d8eee-3b70-4b3c-9189-5062523b2634")
-	EngineerKey = uuid.MustParse("4381e241-060d-4358-801e-3a3e27274e99")
-	OperatorKey = uuid.MustParse("59b561d4-0e9c-4d72-a03b-74a548ce8013")
-	DriverKey   = uuid.MustParse("09dc679b-8466-4e90-ad26-a3698e05cf97")
-	ViewerKey   = uuid.MustParse("9a658a70-f1d8-4316-be24-c8d3478d9bcc")
+	ownerKey    = uuid.MustParse("541d8eee-3b70-4b3c-9189-5062523b2634")
+	engineerKey = uuid.MustParse("4381e241-060d-4358-801e-3a3e27274e99")
+	operatorKey = uuid.MustParse("59b561d4-0e9c-4d72-a03b-74a548ce8013")
+	driverKey   = uuid.MustParse("09dc679b-8466-4e90-ad26-a3698e05cf97")
+	viewerKey   = uuid.MustParse("9a658a70-f1d8-4316-be24-c8d3478d9bcc")
 )
 
 // Role is a built-in role and the policies that it ships with.
@@ -99,14 +99,14 @@ var allObjects = []resource.ID{
 var (
 	ownerRoleName = "Owner"
 	ownerRole     = role.Role{
-		Key:         OwnerKey,
+		Key:         ownerKey,
 		Name:        ownerRoleName,
 		Description: "Full control of deployment, including user registration and security.",
 		Internal:    true,
 	}
 	ownerPolicy = policy.Policy{
 		Key:      uuid.MustParse("8e362063-3593-40b9-9ac4-f00835e3699e"),
-		Role:     OwnerKey,
+		Role:     ownerKey,
 		Name:     ownerRoleName,
 		Objects:  allObjects,
 		Actions:  access.AllActions,
@@ -117,7 +117,7 @@ var (
 var (
 	engineerRoleName = "Engineer"
 	engineerRole     = role.Role{
-		Key:         EngineerKey,
+		Key:         engineerKey,
 		Name:        engineerRoleName,
 		Description: "Full access to system configuration, except for user management.",
 		Internal:    true,
@@ -125,7 +125,7 @@ var (
 	engineerPolicies = []policy.Policy{
 		{
 			Key:  uuid.MustParse("3f2a7409-1be0-4b1b-b991-7dd19a00dced"),
-			Role: EngineerKey,
+			Role: engineerKey,
 			Name: "Engineer Edit Access",
 			Objects: []resource.ID{
 				{Type: resource.TypeLabel},
@@ -173,7 +173,7 @@ var (
 		},
 		{
 			Key:  uuid.MustParse("eab8db13-6dfb-4efd-b67e-81da399901c1"),
-			Role: EngineerKey,
+			Role: engineerKey,
 			Name: "Engineer View Access",
 			Objects: []resource.ID{
 				{Type: resource.TypeUser},
@@ -190,7 +190,7 @@ var (
 var (
 	driverRoleName = "Driver"
 	driverRole     = role.Role{
-		Key:         DriverKey,
+		Key:         driverKey,
 		Name:        driverRoleName,
 		Description: "For racks running the Synnax Driver. Full access to hardware and task configuration.",
 		Internal:    true,
@@ -198,7 +198,7 @@ var (
 	driverPolicies = []policy.Policy{
 		{
 			Key:  uuid.MustParse("c81e109f-97cc-4f02-af38-5ea2b269e97f"),
-			Role: DriverKey,
+			Role: driverKey,
 			Name: "Driver Edit Access",
 			Objects: []resource.ID{
 				{Type: resource.TypeRange},
@@ -226,7 +226,7 @@ var (
 		},
 		{
 			Key:      uuid.MustParse("10df62a7-23f0-4222-93ed-9618a8382e1a"),
-			Role:     DriverKey,
+			Role:     driverKey,
 			Name:     "Driver Rack Access",
 			Objects:  []resource.ID{{Type: resource.TypeRack}},
 			Actions:  []access.Action{access.ActionRetrieve, access.ActionUpdate},
@@ -234,7 +234,7 @@ var (
 		},
 		{
 			Key:      uuid.MustParse("e5e8ea08-8e23-43ee-bb52-cb90b7ce9a59"),
-			Role:     DriverKey,
+			Role:     driverKey,
 			Name:     "Driver Channel View Access",
 			Objects:  []resource.ID{{Type: resource.TypeChannel}},
 			Actions:  []access.Action{access.ActionRetrieve},
@@ -242,7 +242,7 @@ var (
 		},
 		{
 			Key:      uuid.MustParse("be46aae8-88db-4dd1-ac5d-fafda2c8cf2b"),
-			Role:     DriverKey,
+			Role:     driverKey,
 			Name:     "Driver ICD View Access",
 			Objects:  []resource.ID{{Type: resource.TypeICD}},
 			Actions:  []access.Action{access.ActionRetrieve},
@@ -250,7 +250,7 @@ var (
 		},
 		{
 			Key:      uuid.MustParse("fa60df70-3bd5-4621-911c-5c6d436caf0f"),
-			Role:     DriverKey,
+			Role:     driverKey,
 			Name:     "Driver Secret View Access",
 			Objects:  []resource.ID{{Type: resource.TypeSecret}},
 			Actions:  []access.Action{access.ActionRetrieve},
@@ -258,7 +258,7 @@ var (
 		},
 		{
 			Key:     uuid.MustParse("0daaeb63-fe1f-4f3f-931a-0d0ab07dc017"),
-			Role:    DriverKey,
+			Role:    driverKey,
 			Name:    "Driver Certificate Access",
 			Objects: []resource.ID{{Type: resource.TypeCertificate}},
 			Actions: []access.Action{
@@ -269,7 +269,7 @@ var (
 		},
 		{
 			Key:     uuid.MustParse("5e0b32e8-5047-4a84-9032-ce43bcb6ae7a"),
-			Role:    DriverKey,
+			Role:    driverKey,
 			Name:    "Driver Framer Access",
 			Objects: []resource.ID{{Type: resource.TypeFramer}},
 			Actions: []access.Action{
@@ -284,7 +284,7 @@ var (
 var (
 	operatorRoleName = "Operator"
 	operatorRole     = role.Role{
-		Key:         OperatorKey,
+		Key:         operatorKey,
 		Name:        operatorRoleName,
 		Description: "Can view projects and visualizations, control hardware and data acquisition tasks. Cannot modify system configuration.",
 		Internal:    true,
@@ -292,7 +292,7 @@ var (
 	operatorPolicies = []policy.Policy{
 		{
 			Key:  uuid.MustParse("16cf831c-43f3-4d95-9e49-3329c978a8e8"),
-			Role: OperatorKey,
+			Role: operatorKey,
 			Name: "Operator Edit Access",
 			Objects: []resource.ID{
 				{Type: resource.TypeFramer},
@@ -303,7 +303,7 @@ var (
 		},
 		{
 			Key:      uuid.MustParse("af0e9f64-e6a6-4249-96af-bb64db99799d"),
-			Role:     OperatorKey,
+			Role:     operatorKey,
 			Name:     "Operator View Access",
 			Objects:  allObjects,
 			Actions:  []access.Action{access.ActionRetrieve},
@@ -315,14 +315,14 @@ var (
 var (
 	viewerRoleName = "Viewer"
 	viewerRole     = role.Role{
-		Key:         ViewerKey,
+		Key:         viewerKey,
 		Name:        viewerRoleName,
 		Description: "View access to all resources.",
 		Internal:    true,
 	}
 	viewerPolicy = policy.Policy{
 		Key:      uuid.MustParse("c3ec4ebe-6d14-4170-9c91-41e76aab7fee"),
-		Role:     ViewerKey,
+		Role:     viewerKey,
 		Name:     viewerRoleName,
 		Objects:  allObjects,
 		Actions:  []access.Action{access.ActionRetrieve},

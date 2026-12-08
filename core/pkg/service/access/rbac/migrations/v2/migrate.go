@@ -31,16 +31,21 @@ type MigrationConfig struct {
 	Policy *policy.Service
 }
 
-// formerNames maps the name of a built-in role to the names that it was stored under
-// before a rename.
-var formerNames = map[string][]string{"Driver": {"Host"}}
+// formerNames maps the name of a built-in role or policy to the names that it was
+// stored under before a rename.
+var formerNames = map[string][]string{
+	"Driver":                     {"Host"},
+	"Driver Edit Access":         {"Host Edit Access"},
+	"Driver Channel View Access": {"Host Channel View Access"},
+	"Driver Framer Access":       {"Host Framer Access"},
+}
 
 // NewMigration returns the migration that replaces each internal role stored under a
 // built-in role's name with the built-in role at its fixed key. Every user, rack, and
-// custom policy that held the stored role moves to the fixed one, each policy object
-// that names the stored role names the fixed one, and the stored role and its internal
-// policies are deleted. The built-in roles and policies must exist at their fixed keys
-// before it runs.
+// custom policy that held the stored role moves to the fixed one, and the stored role
+// and its internal policies are deleted. Each policy object that names the stored role,
+// or one of its internal policies, names the fixed record with the same name. The
+// built-in roles and policies must exist at their fixed keys before it runs.
 //
 // The fixed records hold the shipped values. A stored built-in held shipped values too,
 // because earlier Cores reset them on each start and refused edits to them.
@@ -48,9 +53,9 @@ func NewMigration(cfg MigrationConfig) gorp.Migration {
 	return migrate.New(
 		"v2.builtin_keys",
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
-			moves := make(map[role.Key]role.Key)
+			moves := make(map[resource.ID]resource.ID)
 			for _, b := range builtin.Roles() {
-				if err := replace(ctx, tx, cfg, b.Role, moves); err != nil {
+				if err := replace(ctx, tx, cfg, b, moves); err != nil {
 					return err
 				}
 			}
@@ -63,15 +68,12 @@ func replace(
 	ctx context.Context,
 	tx gorp.Tx,
 	cfg MigrationConfig,
-	fixed role.Role,
-	moves map[role.Key]role.Key,
+	fixed builtin.Role,
+	moves map[resource.ID]resource.ID,
 ) error {
-	var (
-		names  = append([]string{fixed.Name}, formerNames[fixed.Name]...)
-		stored []role.Role
-	)
+	var stored []role.Role
 	if err := cfg.Role.NewRetrieve().
-		Where(role.MatchNames(names...)).
+		Where(role.MatchNames(names(fixed.Role.Name)...)).
 		Where(role.MatchInternal(true)).
 		Entries(&stored).
 		Exec(ctx, tx); err != nil {
@@ -80,7 +82,7 @@ func replace(
 	roles := cfg.Role.NewWriter(tx, true)
 	policies := cfg.Policy.NewWriter(tx, true)
 	for _, r := range stored {
-		if r.Key == fixed.Key {
+		if r.Key == fixed.Role.Key {
 			continue
 		}
 		var internal []policy.Policy
@@ -93,32 +95,42 @@ func replace(
 		}
 		if err := policies.Delete(
 			ctx,
-			lo.Map(internal, func(p policy.Policy, _ int) policy.Key { return p.Key })...,
+			lo.Map(
+				internal,
+				func(p policy.Policy, _ int) policy.Key { return p.Key },
+			)...,
 		); err != nil {
 			return err
 		}
-		if err := roles.Replace(ctx, r.Key, fixed.Key); err != nil {
+		if err := roles.Replace(ctx, r.Key, fixed.Role.Key); err != nil {
 			return err
 		}
-		moves[r.Key] = fixed.Key
+		moves[role.ResourceID(r.Key)] = role.ResourceID(fixed.Role.Key)
+		for _, old := range internal {
+			if p, ok := lo.Find(fixed.Policies, func(p policy.Policy) bool {
+				return lo.Contains(names(p.Name), old.Name)
+			}); ok {
+				moves[policy.ResourceID(old.Key)] = policy.ResourceID(p.Key)
+			}
+		}
 	}
 	return nil
 }
 
-// renameObjects points each policy object that names a moved role at the role that it
-// moved to.
+func names(name string) []string {
+	return append([]string{name}, formerNames[name]...)
+}
+
+// renameObjects points each policy object that names a moved role or policy at the
+// record that it moved to.
 func renameObjects(
 	ctx context.Context,
 	tx gorp.Tx,
 	policies *policy.Service,
-	moves map[role.Key]role.Key,
+	moves map[resource.ID]resource.ID,
 ) error {
 	if len(moves) == 0 {
 		return nil
-	}
-	ids := make(map[resource.ID]resource.ID, len(moves))
-	for from, to := range moves {
-		ids[role.ResourceID(from)] = role.ResourceID(to)
 	}
 	var all []policy.Policy
 	if err := policies.NewRetrieve().Entries(&all).Exec(ctx, tx); err != nil {
@@ -129,7 +141,7 @@ func renameObjects(
 		objects := make([]resource.ID, len(p.Objects))
 		changed := false
 		for i, o := range p.Objects {
-			to, ok := ids[o]
+			to, ok := moves[o]
 			changed = changed || ok
 			objects[i] = lo.Ternary(ok, to, o)
 		}

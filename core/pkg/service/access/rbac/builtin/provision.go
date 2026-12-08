@@ -69,11 +69,14 @@ func Provision(
 		}
 		return nil
 	})
+	if err != nil {
+		return ProvisionResult{}, err
+	}
 	return ProvisionResult{
-		OwnerKey:    OwnerKey,
-		EngineerKey: EngineerKey,
-		OperatorKey: OperatorKey,
-		DriverKey:   DriverKey,
-		ViewerKey:   ViewerKey,
-	}, err
+		OwnerKey:    ownerKey,
+		EngineerKey: engineerKey,
+		OperatorKey: operatorKey,
+		DriverKey:   driverKey,
+		ViewerKey:   viewerKey,
+	}, nil
 }
