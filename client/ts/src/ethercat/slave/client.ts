@@ -93,8 +93,8 @@ export class Client extends query.Retriever<
   private readonly store: query.Table<Key, Stored>;
   private readonly dispatcher: actions.Controller<Key, Stored, Action>;
   /**
-   * Builds requests that move slaves between groups. The group must sit under
-   * the rack of each one.
+   * Builds requests that move slaves between groups. The Core refuses every move into
+   * a group, because a slave sits on its master.
    */
   readonly setGroupRequest: group.MoveRequest<Key>;
 

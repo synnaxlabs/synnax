@@ -16,6 +16,9 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp/server"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/net"
@@ -107,5 +110,68 @@ var _ = Describe("Signals", Ordered, func() {
 		applied := receive()
 		Expect(applied.Key).To(Equal(d.Key))
 		Expect(applied.DispatchKey).To(Equal("dk-1"))
+	})
+
+	It("Should publish a group clear with no dispatch key on a rack move", func(
+		ctx SpecContext,
+	) {
+		d := newServer()
+		g := group.Group{
+			Key:    uuid.New(),
+			Name:   "Pumps",
+			Parent: new(d.Rack.ResourceID()),
+			Scope:  resource.TypeDevice,
+		}
+		other := rack.Rack{Name: "Other"}
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := gorp.NewCreate[group.Key, group.Group]().
+				Entry(&g).
+				Exec(ctx, tx); err != nil {
+				return err
+			}
+			if err := env.Rack.NewWriter(tx).Create(ctx, &other); err != nil {
+				return err
+			}
+			d.Group = &g.Key
+			return svc.NewWriter(tx).Create(ctx, &d)
+		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Delete(ctx, d.Key)
+			})).To(Succeed())
+		})
+		acts := env.OpenStreamer(ctx, "sy_tcp_server_action_set")
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).WithDispatchKey("dk-2").Apply(
+				ctx,
+				d.Key,
+				server.NewSetAction(server.SetPayload{
+					Path:  []string{"rack"},
+					Value: other.Key,
+				}),
+			)
+		})).To(Succeed())
+		type scopedFrame struct {
+			Key         uuid.UUID `json:"key"`
+			DispatchKey string    `json:"dispatch_key"`
+			Actions     []struct {
+				Type string `json:"type"`
+				Set  *struct {
+					Path []string `json:"path"`
+				} `json:"set"`
+			} `json:"actions"`
+		}
+		frames := []scopedFrame{
+			svctestutil.ReceiveJSON[scopedFrame](acts),
+			svctestutil.ReceiveJSON[scopedFrame](acts),
+		}
+		Expect(frames).To(ContainElement(SatisfyAll(
+			HaveField("Key", d.Key),
+			HaveField("DispatchKey", ""),
+			HaveField("Actions", ContainElement(
+				HaveField("Set", PointTo(HaveField("Path", Equal([]string{"group"})))),
+			)),
+		)))
+		Expect(frames).To(ContainElement(HaveField("DispatchKey", "dk-2")))
 	})
 })

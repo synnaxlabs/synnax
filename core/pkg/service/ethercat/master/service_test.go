@@ -167,6 +167,19 @@ var _ = Describe("Service", func() {
 					Entry(&got).
 					Exec(ctx, tx)).To(Succeed())
 				Expect(got.Group).To(Equal(&under.Key))
+				other := rack.Rack{Name: "Bench"}
+				Expect(env.Rack.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+				toOther := master.NewSetAction(master.SetPayload{
+					Path:  []string{"rack"},
+					Value: other.Key,
+				})
+				Expect(svc.NewWriter(tx).Apply(ctx, r.Key, toOther)).To(Succeed())
+				got = master.Master{}
+				Expect(svc.NewRetrieve().
+					Where(master.MatchKeys(r.Key)).
+					Entry(&got).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(got.Group).To(BeNil())
 				Expect(
 					move(top.Key),
 				).To(MatchError(ContainSubstring("does not sit under rack")))

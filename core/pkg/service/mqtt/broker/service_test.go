@@ -891,6 +891,18 @@ var _ = Describe("Service", func() {
 					Entry(&got).
 					Exec(ctx, tx)).To(Succeed())
 				Expect(got.Group).To(Equal(&under.Key))
+				other := createRack(ctx, broker.Integration)
+				toOther := broker.NewSetAction(broker.SetPayload{
+					Path:  []string{"rack"},
+					Value: other,
+				})
+				Expect(svc.NewWriter(tx).Apply(ctx, r.Key, toOther)).To(Succeed())
+				got = broker.Broker{}
+				Expect(svc.NewRetrieve().
+					Where(broker.MatchKeys(r.Key)).
+					Entry(&got).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(got.Group).To(BeNil())
 				Expect(
 					move(top.Key),
 				).To(MatchError(ContainSubstring("does not sit under rack")))

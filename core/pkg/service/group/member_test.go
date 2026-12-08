@@ -139,6 +139,24 @@ var _ = Describe("Member", func() {
 			Exec(ctx, db)).To(Succeed())
 	}
 
+	Describe("KeptOnMove", func() {
+		a := resource.ID{Type: resource.TypeRack, Key: "1"}
+		b := resource.ID{Type: resource.TypeRack, Key: "2"}
+		g, h := uuid.New(), uuid.New()
+		DescribeTable(
+			"Should report a device that keeps its group across a move",
+			func(prevHolder, nextHolder resource.ID, prev, next *group.Key, kept bool) {
+				Expect(group.KeptOnMove(prevHolder, nextHolder, prev, next)).
+					To(Equal(kept))
+			},
+			Entry("another holder, same group", a, b, &g, &g, true),
+			Entry("the same holder", a, a, &g, &g, false),
+			Entry("another holder, a new group", a, b, &g, &h, false),
+			Entry("another holder, no group before", a, b, nil, &g, false),
+			Entry("another holder, no group after", a, b, &g, nil, false),
+		)
+	})
+
 	Describe("CheckMember", func() {
 		It("Should allow a record in no group", func(ctx SpecContext) {
 			Expect(group.CheckMember(ctx, db, nil, resource.TypeUser, nil)).
