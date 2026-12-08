@@ -208,6 +208,8 @@ public:
     }
 };
 
+/// @brief it should measure the skew of each check from its own start when two checks
+/// run at once.
 TEST(TestChecker, ConcurrentChecksMeasureTheirOwnSkew) {
     auto client = std::make_unique<InSyncClient>();
     auto *raw = client.get();
