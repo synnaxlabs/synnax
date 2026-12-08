@@ -2373,6 +2373,8 @@ dependencies = [
     { name = "synnax-freighter" },
     { name = "synnax-x" },
     { name = "truststore" },
+    { name = "urllib3" },
+    { name = "websockets" },
 ]
 
 [package.dev-dependencies]
@@ -2385,7 +2387,6 @@ dev = [
     { name = "pytest-cov" },
     { name = "ruff" },
     { name = "types-psutil" },
-    { name = "websockets" },
 ]
 
 [package.metadata]
@@ -2404,6 +2405,8 @@ requires-dist = [
     { name = "synnax-freighter", editable = "freighter/py" },
     { name = "synnax-x", editable = "x/py" },
     { name = "truststore", specifier = ">=0.10.5,<1" },
+    { name = "urllib3", specifier = ">=2.8.0,<3" },
+    { name = "websockets", specifier = ">=17.4,<18" },
 ]
 
 [package.metadata.requires-dev]
@@ -2414,7 +2417,6 @@ dev = [
     { name = "pytest-cov", specifier = ">=7.1.0,<8" },
     { name = "ruff", specifier = ">=0.17.6,<1" },
     { name = "types-psutil", specifier = ">=7.2.2.20261111,<8" },
-    { name = "websockets", specifier = ">=17.4,<18" },
 ]
 
 [[package]]
