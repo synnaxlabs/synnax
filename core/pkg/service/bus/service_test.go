@@ -631,6 +631,63 @@ var _ = Describe("Service", func() {
 			))
 		})
 
+		Describe("A save that moves a target to a message with fields and binds none",
+			func() {
+				var key task.Key
+				BeforeEach(func(ctx SpecContext) {
+					draft := icd.Message{
+						Key:     uuid.New(),
+						Name:    "Draft",
+						Payload: icd.Payload{Variant: icd.BinaryPayload{}},
+					}
+					set(
+						ctx,
+						[]string{"messages"},
+						[]icd.Message{reading, command, draft},
+					)
+					key = MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+						"targets": []any{map[string]any{
+							"key": "pump",
+							"icd": ic.Key,
+							"message": map[string]any{
+								"message": draft.Key, "bindings": []any{},
+							},
+						}},
+					}))
+					Expect(apply(ctx, remove(draft.Key.String(), "messages"))).
+						To(Succeed())
+					rec, _ := MustSucceed2(svc.Write.Edit(
+						ctx, db, key, "", setList("targets", map[string]any{
+							"key": "pump",
+							"icd": ic.Key,
+							"message": map[string]any{
+								"message": command.Key, "bindings": []any{},
+							},
+						}),
+					))
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return rec.Write(ctx, tx)
+					})).To(Succeed())
+				})
+
+				It("Should save the target", func(ctx SpecContext) {
+					Expect(MustSucceed(svc.Write.Read(ctx, db, key))["targets"]).
+						To(HaveExactElements(HaveKeyWithValue(
+							"message",
+							HaveKeyWithValue("message", command.Key.String()),
+						)))
+				})
+
+				It("Should refuse to start the task", func(ctx SpecContext) {
+					Expect(svc.Write.Check(ctx, db, key)).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(`targets.0.message: message "Command" has no `+
+							"field on a channel"),
+					))
+				})
+			},
+		)
+
 		It("Should save a target that sends a binary message on a period", func(
 			ctx SpecContext,
 		) {
