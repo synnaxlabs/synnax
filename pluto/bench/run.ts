@@ -8,8 +8,9 @@
 // included in the file licenses/APL.txt.
 
 // Compares the render cost of two builds of Pluto in a real browser. The head arm is
-// this checkout, and the base arm is a commit. With --aa, the driver serves the head
-// under both names and records the host's noise floor, which a comparison needs.
+// this checkout, and the base arm is a commit that contains the bench. With --aa, the
+// driver serves the head under both names and records the host's noise floor, which a
+// comparison needs.
 //
 //   pnpm --filter @synnaxlabs/pluto bench:browser --aa
 //   pnpm --filter @synnaxlabs/pluto bench:browser --base main
@@ -17,7 +18,7 @@
 // Options: --pairs <n> (20), --cases live:10,values, --renderers gpu,software,webkit,
 // and --max-load <percent> (Windows, 20).
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -88,6 +89,16 @@ const sh = (cmd: string, args: string[], cwd: string): string =>
     encoding: "utf8",
     stdio: ["ignore", "pipe", "inherit"],
   });
+
+// When pnpm runs the driver, npm_execpath names the pnpm program, which starts with no
+// shell. On Windows, the pnpm on the PATH is a .cmd file that needs a shell, and
+// cmd.exe reads the ^ of a turbo filter as an escape.
+const PNPM = process.env.npm_execpath ?? "pnpm";
+
+const pnpm = (args: string[], cwd: string): string =>
+  /\.[cm]?js$/.test(PNPM)
+    ? sh(process.execPath, [PNPM, ...args], cwd)
+    : sh(PNPM, args, cwd);
 
 interface Renderer {
   name: string;
@@ -181,13 +192,11 @@ const hashPage = (): string => {
 
 const buildPage = (checkout: string, out: string): void => {
   const turboCache = `--cache-dir=${path.join(ROOT, ".turbo", "cache")}`;
-  sh(
-    "pnpm",
+  pnpm(
     ["exec", "turbo", "run", "build", "--filter=@synnaxlabs/pluto^...", turboCache],
     checkout,
   );
-  sh(
-    "pnpm",
+  pnpm(
     ["exec", "vite", "build", "--config", "bench/vite.config.ts", "--outDir", out],
     path.join(checkout, "pluto"),
   );
@@ -202,6 +211,13 @@ const buildHead = (): string => {
 /** @returns the build of the commit, made in a worktree once and then cached. */
 const buildBase = (ref: string): string => {
   const sha = sh("git", ["rev-parse", ref], ROOT).trim().slice(0, 12);
+  // The page imports what the bench adds to Pluto and the client. Check before the
+  // install, which takes minutes.
+  const page = `${sha}:pluto/bench/page`;
+  if (spawnSync("git", ["cat-file", "-e", page], { cwd: ROOT }).status !== 0)
+    throw new Error(
+      `${ref} has no bench: merge the bench into it, and pass that commit`,
+    );
   const out = path.join(CACHE, `${sha}-${hashPage()}`);
   if (fs.existsSync(path.join(out, "index.html"))) return out;
   const src = path.join(CACHE, `src-${sha}`);
@@ -213,7 +229,7 @@ const buildBase = (ref: string): string => {
       fs.rmSync(path.join(src, "pluto", f), { recursive: true, force: true });
       fs.cpSync(path.join(PLUTO, f), path.join(src, "pluto", f), { recursive: true });
     }
-    sh("pnpm", ["install", "--frozen-lockfile", "--prefer-offline"], src);
+    pnpm(["install", "--frozen-lockfile", "--prefer-offline"], src);
     buildPage(src, out);
   } finally {
     sh("git", ["worktree", "remove", "--force", src], ROOT);
