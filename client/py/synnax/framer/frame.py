@@ -62,7 +62,8 @@ class Frame:
         the Core carry the names of the channels they read.
     :ivar indexes: The key of the index channel of each channel, by channel key. An
         index channel is its own index. Frames read from the Core carry the indexes of
-        the channels they read.
+        the channels they read: for a channel read across a change of index, the index
+        of its last series.
     """
 
     channels: list[channel.Key | str]
@@ -285,14 +286,9 @@ class Frame:
         return MultiSeries([self._time_of(s, name) for s in self[target].series])
 
     def _time_of(self, series: Series, name: str) -> Series:
-        for time in self._times.get(series.clock, []):
-            step = time.alignment_multiple
-            start = int(series.alignment) - int(time.alignment)
-            if step != series.alignment_multiple or start < 0 or start % step != 0:
-                continue
-            offset = start // step
-            if offset + len(series) <= len(time):
-                return time[offset : offset + len(series)]
+        time = _slice_time(series, self._times.get(series.clock, []))
+        if time is not None:
+            return time
         if series.clock == 0:
             raise NotFoundError(
                 f"The frame holds no time for {name}, which has no index"
@@ -324,6 +320,7 @@ class Frame:
         When the frame holds the time of every channel, the DataFrame index is a UTC
         DatetimeIndex and the index channels are not columns. The DatetimeIndex has the
         name of the index channel when the frame holds one as a channel, or else "time".
+        Each sample takes the time of its own series' index, in the order of the data.
         Channels on different index channels are joined on time, and a cell is blank
         when its channel has no sample at that time. Integer columns with blanks use
         pandas nullable dtypes, such as Int64. When the frame does not hold the time of
@@ -337,37 +334,64 @@ class Frame:
             return DataFrame()
         counts = Counter(cols.values())
         names = {k: name if counts[name] == 1 else k for k, name in cols.items()}
+        # A series read from the Core names its clock; one built by hand takes the
+        # index of its channel.
         indexes: dict[channel.Key | str, channel.Key] = {}
+        clocks: dict[channel.Key | str, list[int]] = {}
         for k in cols:
             idx = self._index(k)
-            if idx is None or (idx not in self and idx not in self._times):
+            clocks[k] = [] if idx is None else [s.clock or idx for s in self[k].series]
+            if idx is None or any(self._clock_times(c) is None for c in clocks[k]):
                 return DataFrame({names[k]: _column(self[k]) for k in cols})
             indexes[k] = idx
         index_cols = {idx: k for k, idx in indexes.items() if self._key(k) == idx}
-        stamps = {idx: self._stamps(idx) for idx in set(indexes.values())}
-        times = {idx: s.to_numpy() for idx, s in stamps.items()}
-        merged = _time_index(np.unique(np.concatenate(list(times.values()))))
-        first = next(iter(times))
+        held = {c for cs in clocks.values() for c in cs} | set(index_cols)
+        merged = _time_index(
+            np.unique(
+                np.concatenate(
+                    [t.to_numpy() for c in held for t in self._clock_times(c) or []]
+                )
+            )
+        )
+        only = next(iter(held))
         merged.name = (
-            names[index_cols[first]]
-            if len(times) == 1 and first in index_cols
-            else "time"
+            names[index_cols[only]] if len(held) == 1 and only in index_cols else "time"
         )
         data: dict[channel.Key | str, pd.Series] = {}
         for k in cols:
             if k in index_cols.values():
                 continue
-            t = _time_index(_sample_times(self[k], stamps[indexes[k]]))
+            t = _time_index(
+                np.concatenate(
+                    [
+                        np.empty(0, dtype=np.int64),
+                        *(
+                            self._sample_times(s, c)
+                            for s, c in zip(self[k].series, clocks[k], strict=True)
+                        ),
+                    ]
+                )
+            )
             if len(t) == len(merged):
                 data[names[k]] = _column(self[k], t)
             else:
                 data[names[k]] = _column(self[k], t, blanks=True).reindex(merged)
         return DataFrame(data, index=merged)
 
-    def _stamps(self, index: channel.Key) -> MultiSeries:
-        if index in self:
-            return self[index]
-        return MultiSeries(self._times[index])
+    def _clock_times(self, clock: int) -> Sequence[Series] | None:
+        if clock in self._times:
+            return self._times[clock]
+        if clock in self:
+            return self[clock].series
+        return None
+
+    def _sample_times(self, series: Series, clock: int) -> npt.NDArray[np.int64]:
+        time = _slice_time(series, self._clock_times(clock) or [])
+        if time is None:
+            raise ValueError(
+                "A channel has samples at alignments its index does not hold."
+            )
+        return np.asarray(time.to_numpy(), dtype=np.int64)
 
     def _key(self, key: channel.Key | str) -> channel.Key | None:
         if isinstance(key, channel.Key):
@@ -398,34 +422,19 @@ def _column(
     return pd.Series(list(series), index=index, dtype=dtype)
 
 
-def _alignments(series: MultiSeries) -> npt.NDArray[np.uint64]:
-    return np.concatenate(
-        [
-            np.empty(0, dtype=np.uint64),
-            *(
-                np.uint64(int(s.alignment))
-                + np.arange(len(s), dtype=np.uint64) * np.uint64(s.alignment_multiple)
-                for s in series.series
-            ),
-        ]
-    )
-
-
-def _sample_times(series: MultiSeries, index: MultiSeries) -> npt.NDArray[np.int64]:
-    """Returns the timestamp of each sample in series. A channel can hold fewer samples
-    than its index, so samples match index samples by alignment.
+def _slice_time(series: Series, times: Sequence[Series]) -> Series | None:
+    """Returns the samples of the first of times that holds every alignment of
+    series, in the order of series, or None if none of times does.
     """
-    stamps = index.to_numpy()
-    alignments = _alignments(series)
-    index_alignments = _alignments(index)
-    if np.array_equal(alignments, index_alignments):
-        return stamps
-    shared, _, positions = np.intersect1d(
-        alignments, index_alignments, return_indices=True
-    )
-    if len(shared) != len(alignments):
-        raise ValueError("A channel has samples at alignments its index does not hold.")
-    return stamps[positions]
+    for time in times:
+        step = time.alignment_multiple
+        start = int(series.alignment) - int(time.alignment)
+        if step != series.alignment_multiple or start < 0 or start % step != 0:
+            continue
+        offset = start // step
+        if offset + len(series) <= len(time):
+            return time[offset : offset + len(series)]
+    return None
 
 
 def _time_index(stamps: npt.NDArray[np.int64]) -> pd.DatetimeIndex:

@@ -234,6 +234,41 @@ class TestFrameToDF:
         f.indexes = {1: 1, 2: 1}
         assert f.to_df()["dog"].dropna().index.astype("int64").tolist() == [3]
 
+    def test_backfill_with_a_higher_number(self) -> None:
+        """Should stamp each sample in the data's order when a backfill with a higher
+        stretch number comes before later data, on an index that holds a sample the
+        channel skipped."""
+        f = sy.Frame(
+            [1, 1, 2, 2],
+            [
+                sy.Series(
+                    [10, 20],
+                    data_type=sy.DataType.TIMESTAMP,
+                    alignment=sy.Alignment(5, 0),
+                ),
+                sy.Series(
+                    [30, 40],
+                    data_type=sy.DataType.TIMESTAMP,
+                    alignment=sy.Alignment(2, 0),
+                ),
+                sy.Series(
+                    [1.5, 2.5],
+                    data_type=sy.DataType.FLOAT64,
+                    alignment=sy.Alignment(5, 0),
+                ),
+                sy.Series(
+                    [4.5], data_type=sy.DataType.FLOAT64, alignment=sy.Alignment(2, 1)
+                ),
+            ],
+        )
+        f.names = {1: "time", 2: "dog"}
+        f.indexes = {1: 1, 2: 1}
+        df = f.to_df()
+        assert list(df.index.astype("int64")) == [10, 20, 30, 40]
+        dog = df["dog"].dropna()
+        assert dog.index.astype("int64").tolist() == [10, 20, 40]
+        assert dog.tolist() == [1.5, 2.5, 4.5]
+
     def test_equal_lengths_at_other_alignments(self) -> None:
         """Should fail when equal length series are at different alignments."""
         stamps = sy.Series(
@@ -1591,43 +1626,65 @@ _B = ChannelPayload(
 _D = ChannelPayload(key=3, name="d", data_type=sy.DataType.FLOAT64, index=1)
 
 
-def _stamps(values: list[int], alignment: int, clock: int) -> sy.Series:
+def _stamps(
+    values: list[int], alignment: int, clock: int, stretch: int = 0
+) -> sy.Series:
     return sy.Series(
         values,
         data_type=sy.DataType.TIMESTAMP,
-        alignment=sy.Alignment(0, alignment),
+        alignment=sy.Alignment(stretch, alignment),
         clock=clock,
     )
 
 
-def _values(values: list[float], alignment: int, clock: int) -> sy.Series:
+def _values(
+    values: list[float], alignment: int, clock: int, stretch: int = 0
+) -> sy.Series:
     return sy.Series(
         values,
         data_type=sy.DataType.FLOAT64,
-        alignment=sy.Alignment(0, alignment),
+        alignment=sy.Alignment(stretch, alignment),
         clock=clock,
     )
 
 
 @pytest.mark.framer
 class TestReadFrameAdapterClocks:
-    def test_refuses_a_channel_on_two_clocks(self) -> None:
-        """Should refuse a frame that holds the series of one channel on two clocks,
-        since a channel's samples pair with one index."""
-        client = MockUnaryClient(responses=[RetrieveResponse(channels=[_A, _B, _D])])
-        adapter = ReadFrameAdapter(Retriever(client=client))
-        adapter.update([1, 2, 3])
-        frame = sy.Frame(
-            [1, 2, 3, 3],
-            [
-                _stamps([100], 0, 1),
-                _stamps([500, 600], 0, 2),
-                _values([1.0], 0, 1),
-                _values([2.0], 1, 2),
-            ],
+    def test_channel_on_two_clocks(self) -> None:
+        """Should pair each series of a channel on two clocks with the time of its own
+        clock, as a read across a change of index holds, and leave a blank where the
+        channel has no sample."""
+        fr = _read(
+            [3],
+            sy.Frame(
+                [3, 3, 1, 2],
+                [
+                    _values([1.0], 0, 1),
+                    _values([2.0], 1, 2),
+                    _stamps([100], 0, 1),
+                    _stamps([500, 600], 0, 2),
+                ],
+            ),
         )
-        with pytest.raises(ValueError, match="channel 3 has series on clocks 1 and 2"):
-            adapter.adapt(frame)
+        assert list(fr.time(3)) == [100, 600]
+        d = fr.to_df()["d"]
+        assert d.index.astype("int64").tolist() == [100, 500, 600]
+        assert d.isna().tolist() == [False, True, False]
+        assert d.dropna().tolist() == [1.0, 2.0]
+
+    def test_channel_on_two_clocks_with_one_untimed(self) -> None:
+        """Should index the DataFrame by position when the frame holds the time of
+        only one clock of a channel on two clocks."""
+        fr = _read(
+            [3],
+            sy.Frame(
+                [3, 3, 1],
+                [_values([1.0], 0, 1), _values([2.0], 1, 2), _stamps([100], 0, 1)],
+            ),
+        )
+        df = fr.to_df()
+        assert isinstance(df.index, pd.RangeIndex)
+        assert df["d"].tolist() == [1.0, 2.0]
 
 
 _CALC = ChannelPayload(
@@ -1804,6 +1861,27 @@ class TestFrameTime:
         assert df.index.name == "time"
         assert list(df.index.astype("int64")) == [5, 6]
         assert list(df.columns) == ["d"]
+
+    def test_data_frame_of_a_backfill(self) -> None:
+        """Should stamp each sample in the data's order when a backfill with a higher
+        stretch number comes before later data, on an index that holds a sample the
+        channel skipped."""
+        fr = _read(
+            [3],
+            sy.Frame(
+                [3, 3, 1, 1],
+                [
+                    _values([1.0, 2.0], 0, 1, stretch=5),
+                    _values([4.0], 1, 1, stretch=2),
+                    _stamps([10, 20], 0, 1, stretch=5),
+                    _stamps([30, 40], 0, 1, stretch=2),
+                ],
+            ),
+        )
+        assert list(fr.time(3)) == [10, 20, 40]
+        d = fr.to_df()["d"].dropna()
+        assert d.index.astype("int64").tolist() == [10, 20, 40]
+        assert d.tolist() == [1.0, 2.0, 4.0]
 
 
 @pytest.mark.framer
