@@ -258,10 +258,15 @@ export class Client {
     this.apiKeys = new apiKey.Client(
       client,
       () => this.apiKey,
-      ({ token, key }) => {
+      async ({ token }) => {
         this.apiKey = token;
-        if (this.authState.authenticated)
-          this.authState.session = { ...this.authState.session, credential: key.key };
+        // the old token logs in until the new token does, so log in with it now
+        this.authState = { authenticated: false };
+        this.authenticating = this.login();
+        const err = await this.authenticating;
+        if (err == null) return;
+        this.authenticating = undefined;
+        throw err;
       },
     );
     this.sessions = new session.Client(client);

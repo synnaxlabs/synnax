@@ -441,8 +441,8 @@ class TestAPIKeys:
         keyed.close()
 
     def test_rotate(self, login_info: tuple[str, int, str, str]) -> None:
-        """Should give the key a new secret, keep the session, and log in again with
-        the new token.
+        """Should give the key a new secret and log in with the new token, so the old
+        token stops working.
         """
         host, port, username, password = login_info
         admin = sy.Synnax(
@@ -453,8 +453,6 @@ class TestAPIKeys:
             "rotated", expiry=sy.auth.apikey.LifetimeExpiry(value=lifetime)
         )
         keyed = sy.Synnax(host=host, port=port, api_key=token, secure=False)
-        assert keyed.auth.session is not None
-        session = keyed.auth.session.key
         new_token, new_key = keyed.auth.api_keys.rotate()
         assert new_key.key == key.key
         assert new_token != token
@@ -465,14 +463,9 @@ class TestAPIKeys:
         assert abs(kept - lifetime) < sy.TimeSpan.SECOND
         keyed.auth.sessions.retrieve()
         assert keyed.auth.session is not None
-        assert keyed.auth.session.key == session
+        assert keyed.auth.session.credential == new_key.key
         with pytest.raises(sy.AuthError):
             sy.Synnax(host=host, port=port, api_key=token, secure=False)
-        admin.auth.sessions.delete(session)
-        keyed.auth.sessions.retrieve()
-        assert keyed.auth.session is not None
-        assert keyed.auth.session.key != session
-        assert keyed.auth.session.credential == new_key.key
         fresh = sy.Synnax(host=host, port=port, api_key=new_token, secure=False)
         fresh.close()
         admin.auth.api_keys.delete(new_key.key)

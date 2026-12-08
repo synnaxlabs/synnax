@@ -72,18 +72,18 @@ class Client:
 
     _client: UnaryClient
     _token: Callable[[], str]
-    _on_rotate: Callable[[str, APIKey], None]
+    _on_rotate: Callable[[str], None]
 
     def __init__(
         self,
         transport: UnaryClient,
         token: Callable[[], str],
-        on_rotate: Callable[[str, APIKey], None],
+        on_rotate: Callable[[str], None],
     ) -> None:
         """
         :param token: returns the API key token that the client logs in with, or an
             empty string when it logs in another way.
-        :param on_rotate: receives the new token and the key after each rotation.
+        :param on_rotate: logs in with the new token after each rotation.
         """
         self._client = transport
         self._token = token
@@ -118,10 +118,9 @@ class Client:
         return res.token, res.key
 
     def rotate(self) -> tuple[str, APIKey]:
-        """Gives the API key that the client logged in with a new secret. The key lasts
-        as long as it did before, at most the Core's lifetime limit. The client's
-        session stays open and later logins use the new token. The old token logs in
-        until the new token does.
+        """Gives the API key that the client logged in with a new secret, then logs in
+        with the new token, so the old token stops working. The key lasts as long as it
+        did before, at most the Core's lifetime limit.
 
         :returns: the new token, the only copy of the new secret, and the key.
         :raises ValidationError: if the client did not log in with an API key.
@@ -130,7 +129,7 @@ class Client:
         res = self._client.send(
             _ROTATE_ENDPOINT, _RotateRequest(token=self._token()), _CreateResponse
         )
-        self._on_rotate(res.token, res.key)
+        self._on_rotate(res.token)
         return res.token, res.key
 
     def retrieve(self, subjects: list[resource.ID] | None = None) -> list[APIKey]:

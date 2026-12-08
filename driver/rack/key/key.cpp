@@ -92,22 +92,26 @@ std::optional<synnax::auth::apikey::APIKey> Renewer::own_key() {
 
 std::optional<synnax::auth::apikey::APIKey>
 Renewer::rotate(const synnax::auth::apikey::APIKey &key) {
+    const auto refused = [this] {
+        LOG(ERROR) << "[api_key] the Core no longer accepts the API key";
+        this->set_health(
+            status::Health{
+                .variant = synnax::status::VARIANT_ERROR,
+                .message = "API key not accepted",
+                .description = "The Core no longer accepts the Driver's API key. The "
+                               "key expired, was deleted, or was rotated by another "
+                               "client. " +
+                               LOGIN_HINT,
+            }
+        );
+    };
     std::optional<synnax::auth::apikey::New> rotated;
+    bool saved = false;
     for (size_t failures = 1; this->breaker.running(); failures++) {
         if (!rotated) {
             auto [res, err] = this->client->api_keys.rotate();
             if (err.matches(synnax::auth::ERR_INVALID_CREDENTIALS)) {
-                LOG(ERROR) << "[api_key] the Core no longer accepts the API key";
-                this->set_health(
-                    status::Health{
-                        .variant = synnax::status::VARIANT_ERROR,
-                        .message = "API key not accepted",
-                        .description = "The Core no longer accepts the Driver's API "
-                                       "key. The key expired, was deleted, or was "
-                                       "rotated by another client. " +
-                                       LOGIN_HINT,
-                    }
-                );
+                refused();
                 return std::nullopt;
             }
             if (err) {
@@ -127,17 +131,40 @@ Renewer::rotate(const synnax::auth::apikey::APIKey &key) {
             failures = 0;
         }
         // The old key stops when the new key logs in, so the new key must be saved.
-        if (const auto err = this->save(rotated->token)) {
-            LOG(ERROR) << "[api_key] failed to save the rotated API key: " << err;
+        if (!saved) {
+            if (const auto err = this->save(rotated->token)) {
+                LOG(ERROR) << "[api_key] failed to save the rotated API key: " << err;
+                this->set_health(
+                    status::Health{
+                        .variant = synnax::status::VARIANT_WARNING,
+                        .message = "Failed to save API key",
+                        .description = err.data() +
+                                       ". The Driver rotated its API key and tries "
+                                       "again to save it. The old key works until "
+                                       "then.",
+                    }
+                );
+                this->back_off(std::max<size_t>(failures, 1));
+                continue;
+            }
+            saved = true;
+            failures = 0;
+        }
+        // The first login with the new key ends the old key.
+        if (const auto err = this->client->auth->authenticate()) {
+            if (err.matches(synnax::auth::ERR_INVALID_CREDENTIALS)) {
+                refused();
+                return std::nullopt;
+            }
+            LOG(WARNING) << "[api_key] failed to log in with the rotated API key: "
+                         << err;
             this->set_health(
                 status::Health{
-                    .variant = synnax::status::VARIANT_ERROR,
-                    .message = "Failed to save API key",
+                    .variant = synnax::status::VARIANT_WARNING,
+                    .message = "Failed to log in with new API key",
                     .description = err.data() +
-                                   ". The Driver rotated its API key and tries again "
-                                   "to save it. If the Driver stops first, it cannot "
-                                   "log in. " +
-                                   LOGIN_HINT,
+                                   ". The Driver saved its new API key and tries "
+                                   "again. The old key works until then.",
                 }
             );
             this->back_off(std::max<size_t>(failures, 1));

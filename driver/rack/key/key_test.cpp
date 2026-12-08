@@ -99,10 +99,11 @@ x::errors::Error log_in(const std::string &token) {
 }
 }
 
-/// @brief it should rotate the key before it expires, save the new token, and keep the
-/// client logged in with it.
+/// @brief it should rotate the key before it expires, save the new token, and log in
+/// with it, so the old token stops working.
 TEST(KeyRenewerTest, RotatesBeforeExpiry) {
-    const auto client = rack_client(4 * x::telem::SECOND);
+    const auto token = rack_token(4 * x::telem::SECOND);
+    const auto client = token_client(token);
     ASSERT_NIL(client->auth->authenticate());
     const auto old = client->auth->current_session().credential;
     Saved saved;
@@ -113,6 +114,10 @@ TEST(KeyRenewerTest, RotatesBeforeExpiry) {
         1,
         std::chrono::seconds(5),
         std::chrono::milliseconds(50)
+    );
+    ASSERT_EVENTUALLY_EQ(
+        log_in(token).matches(synnax::auth::ERR_INVALID_CREDENTIALS),
+        true
     );
     ASSERT_NIL(log_in(saved.last()));
     ASSERT_NIL(client->auth->log_out());
@@ -191,7 +196,8 @@ TEST(KeyRenewerTest, ReportsRefusedKey) {
     const auto token = rack_token(2 * x::telem::SECOND);
     const auto client = token_client(token);
     ASSERT_NIL(client->auth->authenticate());
-    ASSERT_NIL(token_client(token)->api_keys.rotate().second);
+    const auto rotated = ASSERT_NIL_P(token_client(token)->api_keys.rotate());
+    ASSERT_NIL(log_in(rotated.token));
     Saved saved;
     const auto alert = std::make_shared<status::Alert>();
     const Renewer renewer(FAST, client, saved.save(), alert);

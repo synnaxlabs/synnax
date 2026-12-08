@@ -27,7 +27,6 @@ from freighter import (
 )
 from synnax import resource
 from synnax.auth import apikey, password, session
-from synnax.auth.apikey.types_gen import APIKey
 from synnax.auth.types_gen import APIKeyProof, PasswordProof, Proof, Session
 from synnax.exceptions import ExpiredToken, InvalidToken, SessionEnded
 from synnax.user.types_gen import User
@@ -147,10 +146,11 @@ class Client:
     def _api_key(self) -> str:
         return self.proof.key if isinstance(self.proof, APIKeyProof) else ""
 
-    def _on_rotate(self, token: str, key: APIKey) -> None:
-        self.proof = APIKeyProof(key=token)
-        if self.session is not None:
-            self.session = self.session.model_copy(update={"credential": key.key})
+    def _on_rotate(self, token: str) -> None:
+        # The old token logs in until the new token does, so log in with it now.
+        with self._login_lock:
+            self.proof = APIKeyProof(key=token)
+            self.authenticate()
 
     def _on_username(self, key: password.Key, username: str) -> None:
         own = self.session is not None and self.session.credential == key

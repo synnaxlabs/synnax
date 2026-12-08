@@ -175,38 +175,22 @@ describe("apiKey", () => {
   });
 
   describe("rotate", () => {
-    it("should give the key a new secret and keep the session", async () => {
+    it("should give the key a new secret and log in with it", async () => {
       const owner = createTestClient().auth;
       const { token, key } = await owner.apiKeys.create({ name: "rotated" });
       const keyed = createTestAuthClient({ apiKey: token });
       await keyed.sessions.retrieve();
-      const session = keyed.session?.key;
       const rotated = await keyed.apiKeys.rotate();
       expect(rotated.key.key).toEqual(key.key);
       expect(rotated.token).not.toEqual(token);
       expect(rotated.key.name).toEqual("rotated");
       expect(rotated.key.subject).toEqual(key.subject);
       await keyed.sessions.retrieve();
-      expect(keyed.session?.key).toEqual(session);
       expect(keyed.session?.credential).toEqual(rotated.key.key);
       const old = createTestAuthClient({ apiKey: token });
       await expect(old.sessions.retrieve()).rejects.toThrow(InvalidCredentialsError);
       const again = await keyed.apiKeys.rotate();
       expect(again.token).not.toEqual(rotated.token);
-      await owner.apiKeys.delete(rotated.key.key);
-    });
-
-    it("should log in again with the new key", async () => {
-      const owner = createTestClient().auth;
-      const { token } = await owner.apiKeys.create({ name: "relogin" });
-      const keyed = createTestAuthClient({ apiKey: token });
-      await keyed.sessions.retrieve();
-      const old = keyed.session?.key;
-      const rotated = await keyed.apiKeys.rotate();
-      if (old != null) await owner.sessions.delete(old);
-      await keyed.sessions.retrieve();
-      expect(keyed.session?.key).not.toEqual(old);
-      expect(keyed.session?.credential).toEqual(rotated.key.key);
       await owner.apiKeys.delete(rotated.key.key);
     });
 
