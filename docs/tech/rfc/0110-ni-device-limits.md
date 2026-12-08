@@ -24,10 +24,10 @@ hardware:
 
 - The NI 9211 reports a 14.29 Hz multi-channel maximum, but DAQmx Verify accepts 100 Hz
   on four channels. The Console check of this limit only warns
-  (`console/src/feature/ni/task/checks.ts:85-114`).
+  (`console/src/feature/ni/task/checks.ts:100-111`).
 - The NI 9229 runs a requested 1000 Hz at 1612.9 Hz and 1700 Hz at 1724.14 Hz, with no
   error. The Driver stamps samples from the configured rate
-  (`driver/common/sample_clock.h:181-216`), so the timestamps are wrong.
+  (`driver/common/sample_clock.h:181-217`), so the timestamps are wrong.
 - No device on the test station reports current ranges, but current channels work. The
   limit is the voltage range over a 249 Ω shunt.
 
@@ -45,9 +45,9 @@ values before a run.
 1. **Static data decides the choices, the Driver has the final word on values**: A
    select lists only what the probe reported. DAQmx Verify checks each number at Start.
 2. **Exact limits only**: The Console gives an error only for a limit that the hardware
-   data gives exactly, such as the minimum rate or the outer bounds of the input ranges.
-   A limit that can be wrong on some devices, such as the multi-channel rate, only
-   warns, so it never blocks a start that DAQmx accepts.
+   data gives exactly, such as the minimum rate, the single-channel maximum rate, or the
+   outer bounds of the input ranges. A limit that can be wrong on some devices, such as
+   the multi-channel rate, only warns, so it never blocks a start that DAQmx accepts.
 3. **Errors land on fields**: An error that names a field shows on that field. The task
    status still says what failed.
 4. **No test tasks in the probe**: The probe reads what DAQmx reports. It does not try
@@ -69,7 +69,9 @@ config parse errors (`x::json::Parser::error_json`):
 
 ```json
 {
-  "errors": [{ "path": "channels.2.min_val", "message": "Must be between -60 and 60" }]
+  "errors": [
+    { "path": "channels.2.range.lower", "message": "Must be between -60 and 60" }
+  ]
 }
 ```
 
@@ -88,8 +90,8 @@ to a config field:
 
 | DAQmx property                                 | Field                        |
 | ---------------------------------------------- | ---------------------------- |
-| `DAQmx_AI_Min`, `DAQmx_AO_Min`, `DAQmx_CI_Min` | `min_val`                    |
-| `DAQmx_AI_Max`, `DAQmx_AO_Max`, `DAQmx_CI_Max` | `max_val`                    |
+| `DAQmx_AI_Min`, `DAQmx_AO_Min`, `DAQmx_CI_Min` | `range.lower`                |
+| `DAQmx_AI_Max`, `DAQmx_AO_Max`, `DAQmx_CI_Max` | `range.upper`                |
 | `DAQmx_AI_TermCfg`, `DAQmx_AO_TermCfg`         | `terminal_config`            |
 | `DAQmx_AI_Thrmcpl_CJCSrc`                      | `cjc.source`                 |
 | `DAQmx_SampClk_Rate`                           | `sample_rate`, on the task   |
@@ -105,7 +107,7 @@ The DAQmx text gives the message:
   give "Must be between A and B". One limit gives "Must be greater than A" or "Must be
   less than B".
 - `Possible Values` gives "Must be one of A, B", with each DAQmx value as its config
-  value: `DAQmx_Val_RSE` reads `RSE`, and `DAQmx_Val_BuiltIn` reads `built_in`.
+  value: `DAQmx_Val_RSE` reads `RSE`, and `DAQmx_Val_BuiltIn` reads `builtin`.
 - Other errors use the first sentence of the DAQmx text.
 
 An error with no property in the table stays a plain error, and the description holds
@@ -150,7 +152,7 @@ The task form wrapper (`console/src/platform/task/Form.tsx`) reads
 `status.details.data.errors` from each new status. It changes each path to a form path
 (a `config.` prefix, camel case, and the entry key in place of an array index) and calls
 `form.setStatus`. Lyra clears such a status when the field value changes
-(`lyra/src/form/state.ts:258-266`). Each new status replaces all Driver field errors,
+(`lyra/src/form/state.ts:260-267`). Each new status replaces all Driver field errors,
 and a start clears them first, so an old error never blocks the next start. The code is
 generic. The task types with their own status schema accept the shape through
 `Task.fieldErrorsZ`, and the others accept any status data, so any integration that
@@ -171,7 +173,8 @@ device reports ranges for the channel, that is, when the list is not empty:
 
 - AI voltage with no custom scale: `ai_voltage_ranges`.
 - AI current with no custom scale: `ai_current_ranges`.
-- AO voltage and current: `ao_voltage_ranges` and `ao_current_ranges`.
+- AO voltage and current with no custom scale: `ao_voltage_ranges` and
+  `ao_current_ranges`.
 
 A pick sets the minimum and maximum. The two numbers stay free, because DAQmx accepts
 any minimum and maximum inside a range, and the Console range check still applies. The
@@ -211,12 +214,13 @@ and no new probe.
    device does not use.
 4. **The Console keeps its exact checks**: The NI checks in the Console show an error
    while the user edits, with no wait for a Start. The hardware data shows that the
-   minimum rate and the outer range bounds are exact. The multi-channel rate is wrong on
-   the NI 9211, so that check only warns, and a warning never blocks a deploy
-   (`console/src/platform/task/check.ts`). The other choice was to remove every Console
-   check and let Verify find each bad value at Start. The trade is real: the Console
-   holds a copy of some DAQmx limits, and a new device can show one of them is wrong.
-   Verify and the read back stay the final check.
+   minimum rate, the single-channel maximum rate, and the outer range bounds are exact:
+   the PXIe-4303 reports a 51.2 kHz single-channel maximum, and Verify rejects a rate
+   above 51.2 kHz. The multi-channel rate is wrong on the NI 9211, so that check only
+   warns, and a warning never blocks a deploy (`console/src/platform/task/check.ts`).
+   The other choice was to remove every Console check and let Verify find each bad value
+   at Start. The trade is real: the Console holds a copy of some DAQmx limits, and a new
+   device can show one of them is wrong. Verify and the read back stay the final check.
 5. **Per-channel Verify only after a failure**: A Verify after each channel names the
    channel at once, but every good start then pays one Verify for each channel.
 6. **`Bounds`, not `Range`**: A range is a Synnax domain object. The component is named
