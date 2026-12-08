@@ -21,6 +21,13 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// KeptOnMove reports whether a device that moved from prevHolder to nextHolder still
+// has the group prev it had before the move. Such a device leaves its group, since the
+// group sits under the old holder. A move that also sets a new group keeps that group.
+func KeptOnMove(prevHolder, nextHolder resource.ID, prev, next *Key) bool {
+	return prevHolder != nextHolder && prev != nil && next != nil && *prev == *next
+}
+
 // CheckMember returns a validation error when a record of type t cannot sit in the
 // group with key, as seen by tx. The group's scope must hold t. holder is the record
 // that holds a device: its parent, such as a device, chassis, or master, or else its

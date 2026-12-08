@@ -83,6 +83,7 @@ func (w Writer) Create(ctx context.Context, e *Environment) error {
 // when an action is a create or fails, or when the result fails the checks of Create.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	var prev, next Environment
+	var left bool
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, Environment](key)).
 		ChangeErr(func(_ gorp.Context, e Environment) (Environment, error) {
@@ -90,6 +91,14 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			updated, err := Reduce(e, acts...)
 			if err != nil {
 				return Environment{}, err
+			}
+			if group.KeptOnMove(
+				e.Rack.ResourceID(),
+				updated.Rack.ResourceID(),
+				e.Group,
+				updated.Group,
+			) {
+				updated.Group, left = nil, true
 			}
 			updated.Key = key
 			if err = w.prepare(ctx, updated); err != nil {
@@ -100,6 +109,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
+	}
+	if left {
+		w.leaveGroup(key)
 	}
 	if err := w.checkGroup(ctx, next); err != nil {
 		return err
@@ -193,6 +205,16 @@ func (w Writer) checkTLS(ctx context.Context, e Environment) error {
 		return validate.PathedError(err, "transport")
 	}
 	return err
+}
+
+// leaveGroup broadcasts that the record with key left its group. It carries no
+// dispatch key, so the client that moved the record applies it too.
+func (w Writer) leaveGroup(key Key) {
+	w.dispatcher.WithDispatchKey("").Attach(
+		w.tx,
+		key,
+		NewSetAction(SetPayload{Path: []string{"group"}}),
+	)
 }
 
 func (w Writer) checkGroup(ctx context.Context, e Environment) error {

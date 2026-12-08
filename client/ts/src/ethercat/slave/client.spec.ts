@@ -366,7 +366,7 @@ describe("EtherCAT slave", async () => {
             group.resourceID(g.key),
           ),
         ),
-      ).rejects.toThrow(ValidationError);
+      ).rejects.toSatisfy(ValidationError.matches);
       expect((await client.ethercat.slaves.retrieve({ key })).group).toBeUndefined();
     });
   });

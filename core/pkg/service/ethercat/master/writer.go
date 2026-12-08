@@ -118,6 +118,7 @@ func (w Writer) update(
 	change func(Master) (Master, error),
 ) error {
 	var prev, next Master
+	var left bool
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, Master](key)).
 		ChangeErr(func(_ gorp.Context, m Master) (Master, error) {
@@ -125,6 +126,14 @@ func (w Writer) update(
 			updated, err := change(m)
 			if err != nil {
 				return Master{}, err
+			}
+			if group.KeptOnMove(
+				m.Rack.ResourceID(),
+				updated.Rack.ResourceID(),
+				m.Group,
+				updated.Group,
+			) {
+				updated.Group, left = nil, true
 			}
 			updated.Key = key
 			if err = validateMaster(updated); err != nil {
@@ -135,6 +144,9 @@ func (w Writer) update(
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
+	}
+	if left {
+		w.leaveGroup(key)
 	}
 	if err := w.checkGroup(ctx, next); err != nil {
 		return err
@@ -151,6 +163,16 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
 		Where(gorp.MatchKeys[Key, Master](keys...)).
 		Exec(ctx, w.tx)
+}
+
+// leaveGroup broadcasts that the record with key left its group. It carries no
+// dispatch key, so the client that moved the record applies it too.
+func (w Writer) leaveGroup(key Key) {
+	w.dispatcher.WithDispatchKey("").Attach(
+		w.tx,
+		key,
+		NewSetAction(SetPayload{Path: []string{"group"}}),
+	)
 }
 
 func (w Writer) checkGroup(ctx context.Context, m Master) error {
