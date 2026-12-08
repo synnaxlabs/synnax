@@ -173,6 +173,7 @@ var _ = Describe("storage", func() {
 			TSFS:              tsFS,
 			Random:            rand.NewPCG(1, 2),
 			PointerLogEnabled: new(true),
+			LogFileSize:       8 << 20,
 		}))
 		StartRun(l.Run)()
 		Expect(tsFS.Exists(
@@ -222,6 +223,7 @@ var _ = Describe("storage", func() {
 			TSFS:              tsFS,
 			Random:            rand.NewPCG(1, 2),
 			PointerLogEnabled: new(true),
+			LogFileSize:       8 << 20,
 			ReadsChecked:      new(true),
 		}))
 		StartRun(l.Run)

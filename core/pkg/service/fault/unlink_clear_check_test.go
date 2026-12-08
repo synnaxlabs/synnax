@@ -120,6 +120,7 @@ var _ = Describe("Check: a failed unlink of a dead segment across starts", func(
 				"",
 				cesium.WithFS(fs),
 				cesium.WithPointerLog(),
+				cesium.WithLogFileSize(8<<20),
 				cesium.WithErrorHandler(reporter.Handle),
 			))
 			stopDB := StartRun(db.Run)
