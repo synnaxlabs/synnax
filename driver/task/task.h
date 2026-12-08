@@ -808,7 +808,8 @@ private:
     /// @brief configures the tasks and applies the events of the Core until the
     /// streamer stops.
     x::errors::Error serve(const std::function<void()> &on_started);
-    /// @brief opens the streamer for task set/delete/cmd channels.
+    /// @brief opens the streamer for the task set, delete, and command channels, the
+    /// control state channel, and the rack set channel.
     x::errors::Error open_streamer();
     /// @brief closes the streamer and clears it.
     x::errors::Error close_streamer();

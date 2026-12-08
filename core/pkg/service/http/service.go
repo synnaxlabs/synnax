@@ -45,7 +45,7 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
-	// ICD holds the ICDs whose messages read configs read.
+	// ICD holds the ICDs whose messages read and write configs use.
 	//
 	// [REQUIRED]
 	ICD *icd.Service

@@ -62,7 +62,7 @@ inline const x::errors::Error STARTUP_PARAMETER_REJECTED = STARTUP_PARAMETER_ERR
     "rejected"
 );
 /// @brief error returned when two open tasks set one object of a slave to different
-/// values.
+/// values, or when the master cannot change a setting on the running bus.
 inline const x::errors::Error SETTING_CONFLICT = BASE_ERROR.sub("setting_conflict");
 /// @brief error returned when cyclic communication fails.
 inline const x::errors::Error CYCLIC_ERROR = BASE_ERROR.sub("cyclic");
