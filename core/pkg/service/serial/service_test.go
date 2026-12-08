@@ -19,7 +19,7 @@ import (
 )
 
 var _ = bustestutil.DescribeService(
-	serial.Make,
+	"serial",
 	func() bustestutil.Services { return services },
 	func(
 		ctx context.Context,

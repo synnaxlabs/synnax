@@ -34,11 +34,16 @@ import (
 
 // Services holds the services that a bus service of a device make needs.
 type Services struct {
-	DB          *gorp.DB
-	Status      *status.Service
-	Channel     *channel.Service
+	// DB is the database that each service stores its records in.
+	DB *gorp.DB
+	// Status stores the statuses of the services.
+	Status *status.Service
+	// Channel holds the channels that task configs read from and write to.
+	Channel *channel.Service
+	// Enumeration stores the enumerations that ICD fields refer to.
 	Enumeration *enumeration.Service
-	ICD         *icd.Service
+	// ICD stores the ICDs whose messages task configs read and send.
+	ICD *icd.Service
 }
 
 // OpenServices opens Services on node. Each service closes when the spec or suite that

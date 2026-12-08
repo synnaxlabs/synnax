@@ -19,7 +19,7 @@ import (
 )
 
 var _ = bustestutil.DescribeService(
-	tcp.Make,
+	"tcp",
 	func() bustestutil.Services { return services },
 	func(
 		ctx context.Context,
