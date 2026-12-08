@@ -138,7 +138,7 @@ describe("useConnectModal", () => {
         [{ coreKey: alpha.key }],
         createCoreState([alpha], alpha.key),
       );
-      fireEvent.change(screen.getByPlaceholderText("localhost"), {
+      fireEvent.change(connectHostInput(), {
         target: { value: "elsewhere.example.com" },
       });
       fireEvent.click(findButton("Save"));
