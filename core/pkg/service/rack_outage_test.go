@@ -33,9 +33,7 @@ var _ = Describe("Rack outages", func() {
 	) {
 		node := testutil.NewNode(ctx)
 		layer := svctestutil.StartLayer(ctx, node, service.LayerConfig{
-			EmbeddedDriverDisabled:  true,
-			DriverHeartbeatInterval: 50 * telem.Millisecond,
-			RackHealthCheckInterval: 250 * telem.Millisecond,
+			RackHealthCheckInterval: 2 * telem.Second,
 		})
 		r := rack.Rack{Name: "Remote rack"}
 		server := tcpserver.Server{

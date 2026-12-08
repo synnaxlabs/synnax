@@ -640,44 +640,41 @@ var _ = Describe("Layer", func() {
 		},
 	)
 
-	It("Should refuse a rack health check interval that the Driver heartbeat misses",
-		func(ctx SpecContext) {
+	DescribeTable(
+		"Should refuse a rack health check interval under twice the heartbeat "+
+			"of a Driver",
+		func(ctx SpecContext, interval telem.TimeSpan, disabled bool) {
 			node := testutil.NewNode(ctx)
 			Expect(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
-				RackHealthCheckInterval: telem.Second,
+				EmbeddedDriverDisabled:  disabled,
+				RackHealthCheckInterval: interval,
 			})).Error().To(MatchError(ContainSubstring(
-				"rack_health_check_interval: must be longer than the 1s heartbeat",
+				"rack_health_check_interval: must be at least 2s, twice the heartbeat " +
+					"of a Driver",
 			)))
 		},
+		Entry("with the embedded Driver", 1500*telem.Millisecond, false),
+		Entry("without the embedded Driver", 250*telem.Millisecond, true),
+		Entry("at one heartbeat", telem.Second, true),
 	)
 
-	It("Should refuse a rack health check interval that the in-Core heartbeat misses",
+	It("Should accept a rack health check interval of twice the heartbeat",
 		func(ctx SpecContext) {
 			node := testutil.NewNode(ctx)
-			Expect(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
-				EmbeddedDriverDisabled:  true,
-				DriverHeartbeatInterval: 500 * telem.Millisecond,
-				RackHealthCheckInterval: 250 * telem.Millisecond,
-			})).Error().To(MatchError(ContainSubstring(
-				"rack_health_check_interval: must be longer than the 500ms heartbeat",
-			)))
+			layer := MustOpenContext(
+				svctestutil.OpenLayer(ctx, node, service.LayerConfig{
+					RackHealthCheckInterval: 2 * telem.Second,
+				}),
+			)
+			Expect(layer.Rack.HealthCheckInterval).To(Equal(2 * telem.Second))
 		},
 	)
-
-	It("Should refuse a negative Driver heartbeat interval", func(ctx SpecContext) {
-		node := testutil.NewNode(ctx)
-		Expect(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
-			DriverHeartbeatInterval: -telem.Second,
-		})).Error().To(MatchError(ContainSubstring(
-			"driver_heartbeat_interval: must be positive",
-		)))
-	})
 
 	It("Should refuse a negative rack health check interval", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
 		Expect(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
 			RackHealthCheckInterval: -telem.Second,
-		})).Error().To(MatchError(ContainSubstring("health")))
+		})).Error().To(MatchError(ContainSubstring("health: must be positive")))
 	})
 
 	It("Should delete a stored snapshot task", func(ctx SpecContext) {

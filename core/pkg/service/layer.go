@@ -182,17 +182,11 @@ type LayerConfig struct {
 	// [OPTIONAL] - Defaults to false.
 	EmbeddedDriverDisabled bool
 	// RackHealthCheckInterval is how long a rack can go without a status before the
-	// Core reports it as not running. It must be longer than DriverHeartbeatInterval
-	// and, unless EmbeddedDriverDisabled, longer than the 1 second heartbeat of the
-	// embedded Driver. Else the racks of the Core go down between two beats.
+	// Core reports it as not running. Every Driver reports its rack once a second, so
+	// it must be at least 2 seconds, or a healthy rack goes down between two beats.
 	//
 	// [OPTIONAL] - Defaults to 5 seconds.
 	RackHealthCheckInterval telem.TimeSpan
-	// DriverHeartbeatInterval is how often the Driver in the Core reports the status
-	// of the rack of the Core.
-	//
-	// [OPTIONAL] - Defaults to 1 second.
-	DriverHeartbeatInterval telem.TimeSpan
 	// Instrumentation is for logging, tracing, metrics, etc.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -201,9 +195,10 @@ type LayerConfig struct {
 
 var _ config.Config[LayerConfig] = LayerConfig{}
 
-// embeddedDriverHeartbeat is how often the embedded Driver reports the status of its
-// rack.
-const embeddedDriverHeartbeat = time.Second
+// driverHeartbeat is how often a Driver reports the status of its rack: the
+// EMISSION_RATE of the C++ Driver, and the default heartbeat of the Driver in the Core.
+// No setting changes the rate of a C++ Driver.
+const driverHeartbeat = time.Second
 
 // Override implements config.Config.
 func (c LayerConfig) Override(other LayerConfig) LayerConfig {
@@ -240,10 +235,6 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 		c.RackHealthCheckInterval,
 		other.RackHealthCheckInterval,
 	)
-	c.DriverHeartbeatInterval = override.Numeric(
-		c.DriverHeartbeatInterval,
-		other.DriverHeartbeatInterval,
-	)
 	return c
 }
 
@@ -257,24 +248,16 @@ func (c LayerConfig) Validate() error {
 	for _, m := range c.AuthMethods {
 		v.Ternaryf("auth_methods", !m.IsValid(), "unknown method %q", m)
 	}
-	v.Ternary(
-		"driver_heartbeat_interval",
-		c.DriverHeartbeatInterval < 0,
-		"must be positive",
-	)
-	heartbeat := cmp.Or(
-		c.DriverHeartbeatInterval.Duration(),
-		driver.DefaultConfig.HeartbeatInterval,
-	)
-	if !c.EmbeddedDriverDisabled {
-		heartbeat = max(heartbeat, embeddedDriverHeartbeat)
-	}
+	interval := cmp.Or(
+		c.RackHealthCheckInterval,
+		rack.DefaultServiceConfig.HealthCheckInterval,
+	).Duration()
+	least := 2 * max(driverHeartbeat, driver.DefaultConfig.HeartbeatInterval)
 	v.Ternaryf(
 		"rack_health_check_interval",
-		c.RackHealthCheckInterval > 0 &&
-			c.RackHealthCheckInterval.Duration() <= heartbeat,
-		"must be longer than the %s heartbeat of the Driver",
-		heartbeat,
+		interval > 0 && interval < least,
+		"must be at least %s, twice the heartbeat of a Driver",
+		least,
 	)
 	return v.Error()
 }
@@ -1504,15 +1487,14 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	if l.Driver, err = driver.Open(ctx, driver.Config{
-		Instrumentation:   cfg.Child("driver"),
-		DB:                cfg.Distribution.DB,
-		Rack:              l.Rack,
-		RackKey:           coreRack.Key,
-		HeartbeatInterval: cfg.DriverHeartbeatInterval.Duration(),
-		Task:              l.Task,
-		Framer:            l.Framer,
-		Channel:           l.Channel,
-		Status:            l.Status,
+		Instrumentation: cfg.Child("driver"),
+		DB:              cfg.Distribution.DB,
+		Rack:            l.Rack,
+		RackKey:         coreRack.Key,
+		Task:            l.Task,
+		Framer:          l.Framer,
+		Channel:         l.Channel,
+		Status:          l.Status,
 		Factories: []driver.Factory{
 			arcFactory,
 			pdFactory,
