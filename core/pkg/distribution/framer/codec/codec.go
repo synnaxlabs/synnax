@@ -351,11 +351,10 @@ func (c *Codec) Initialized() bool {
 }
 
 func (c *Codec) update(s *state) {
+	c.mu.updateAvailable.Store(true)
 	c.mu.pendingMu.Lock()
 	c.mu.pending = append(c.mu.pending, s)
 	c.mu.pendingMu.Unlock()
-	// Set after the append, so the routine that clears the flag also finds s.
-	c.mu.updateAvailable.Store(true)
 }
 
 func (c *Codec) processUpdates() {

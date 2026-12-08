@@ -918,89 +918,97 @@ var _ = Describe("Codec", func() {
 			},
 		)
 
-		It(
-			"Should encode the first frame after an update with the updated keys",
-			func(ctx SpecContext) {
-				enc := codec.NewDynamic(resolver)
-				dec := codec.NewDynamic(resolver)
-				only := channel.Keys{dataCh}
-				both := channel.Keys{dataCh, idxCh}
-				Expect(enc.Update(ctx, only)).To(Succeed())
-				Expect(dec.Update(ctx, only)).To(Succeed())
-				fr := frame.NewMulti(
-					both,
-					[]telem.Series{
-						telem.NewSeriesV[float32](1),
-						telem.NewSeriesSecondsTSV(1),
-					},
-				)
-				var (
-					// Encode is not safe for concurrent use, so encodeMu orders the two
-					// routines that encode, and checking keeps the loop from starving
-					// the check. Update takes no lock and races both.
-					encodeMu  sync.Mutex
-					checking  atomic.Bool
-					stop      = make(chan struct{})
-					stopped   = make(chan struct{})
-					encodeErr error
-				)
-				DeferCleanup(func() {
-					close(stop)
-					Eventually(stopped).Should(BeClosed())
-					Expect(encodeErr).ToNot(HaveOccurred())
-				})
-				// Encodes in a loop beside Update, as a stream's sending routine does,
-				// so an update can land in the middle of an encode. An assertion per
-				// pass slows the loop until it rarely hits the race, so the cleanup
-				// asserts the first error instead.
-				go func() {
-					defer close(stopped)
-					var buf bytes.Buffer
-					for encodeErr == nil {
-						select {
-						case <-stop:
-							return
-						default:
+		for trial := range 20 {
+			It(
+				fmt.Sprintf("Should encode the first frame after an update with the updated keys %d", trial),
+				func(ctx SpecContext) {
+					enc := codec.NewDynamic(resolver)
+					dec := codec.NewDynamic(resolver)
+					only := channel.Keys{dataCh}
+					both := channel.Keys{dataCh, idxCh}
+					Expect(enc.Update(ctx, only)).To(Succeed())
+					Expect(dec.Update(ctx, only)).To(Succeed())
+					fr := frame.NewMulti(
+						both,
+						[]telem.Series{
+							telem.NewSeriesV[float32](1),
+							telem.NewSeriesSecondsTSV(1),
+						},
+					)
+					var (
+						// Encode is not safe for concurrent use, so encodeMu orders the two
+						// routines that encode, and checking keeps the loop from starving
+						// the check. Update takes no lock and races both.
+						encodeMu  sync.Mutex
+						checking  atomic.Bool
+						stop      = make(chan struct{})
+						stopped   = make(chan struct{})
+						encodeErr error
+						failed    atomic.Bool
+					)
+					DeferCleanup(func() {
+						close(stop)
+						Eventually(stopped).Should(BeClosed())
+					})
+					// Encodes in a loop beside Update, as a stream's sending routine does,
+					// so an update can land in the middle of an encode. An assertion per
+					// pass slows the loop until it rarely hits the race, so the cleanup
+					// asserts the first error instead.
+					go func() {
+						defer close(stopped)
+						var buf bytes.Buffer
+						for encodeErr == nil {
+							select {
+							case <-stop:
+								return
+							default:
+							}
+							if checking.Load() {
+								continue
+							}
+							encodeMu.Lock()
+							buf.Reset()
+							// Every frame of a state reaches the decoder in order, as on a
+							// stream, since the first frame of a state declares its types.
+							if encodeErr = enc.EncodeStream(
+								ctx,
+								&buf,
+								framer.Frame{},
+							); encodeErr == nil {
+								_, encodeErr = dec.Decode(buf.Bytes())
+							}
+							if encodeErr != nil {
+								failed.Store(true)
+							}
+							encodeMu.Unlock()
 						}
-						if checking.Load() {
-							continue
-						}
-						encodeMu.Lock()
-						buf.Reset()
-						// Every frame of a state reaches the decoder in order, as on a
-						// stream, since the first frame of a state declares its types.
-						if encodeErr = enc.EncodeStream(
-							ctx,
-							&buf,
-							framer.Frame{},
-						); encodeErr == nil {
-							_, encodeErr = dec.Decode(buf.Bytes())
-						}
-						encodeMu.Unlock()
-					}
-				}()
-				mismatches := 0
-				for i := range 200_000 {
-					keys := only
-					if i%2 == 0 {
-						keys = both
-					}
-					Expect(dec.Update(ctx, keys)).To(Succeed())
-					Expect(enc.Update(ctx, keys)).To(Succeed())
-					checking.Store(true)
-					decoded := func() framer.Frame {
-						encodeMu.Lock()
-						defer encodeMu.Unlock()
-						return MustSucceed(dec.Decode(MustSucceed(enc.Encode(ctx, fr))))
 					}()
-					checking.Store(false)
-					if (decoded.Get(idxCh).Len() > 0) != (len(keys) == 2) {
-						mismatches++
+					mismatches := 0
+					for i := range 200_000 {
+						if failed.Load() || mismatches > 0 {
+							Fail(fmt.Sprintf("PROBE FIRST %d enc=%v", i, failed.Load()))
+						}
+						keys := only
+						if i%2 == 0 {
+							keys = both
+						}
+						Expect(dec.Update(ctx, keys)).To(Succeed())
+						Expect(enc.Update(ctx, keys)).To(Succeed())
+						checking.Store(true)
+						decoded := func() framer.Frame {
+							encodeMu.Lock()
+							defer encodeMu.Unlock()
+							return MustSucceed(dec.Decode(MustSucceed(enc.Encode(ctx, fr))))
+						}()
+						checking.Store(false)
+						if (decoded.Get(idxCh).Len() > 0) != (len(keys) == 2) {
+							mismatches++
+						}
 					}
-				}
-				Expect(mismatches).To(BeZero())
-			},
-		)
+					Fail("PROBE FIRST none")
+				},
+			)
+		}
 
 		// This test is a regression that ensures the codec is designed to handle
 		// race conditions between the encoding side and an upstream go-routines
