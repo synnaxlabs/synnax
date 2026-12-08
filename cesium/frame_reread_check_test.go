@@ -118,7 +118,7 @@ var _ = Describe("Check: the second read of a frame at open", func() {
 
 	DescribeTable(
 		"Should apply every frame when the first read of one fails its check",
-		func(ctx SpecContext, at int64) {
+		func(ctx SpecContext, at int64, followed bool) {
 			fs, samples := filled(ctx, 6)
 			spans := frames(fs)
 			// A gap at i is padding between frame i and the frame that starts at the
@@ -128,11 +128,11 @@ var _ = Describe("Check: the second read of a frame at open", func() {
 			}
 			var follows, before, after int
 			for i, s := range spans {
-				if i+1 < len(spans) && !gap(i) {
-					follows++
-				}
 				if s.start+at >= s.end {
 					continue
+				}
+				if i+1 < len(spans) && !gap(i) {
+					follows++
 				}
 				if gap(i) {
 					before++
@@ -152,14 +152,18 @@ var _ = Describe("Check: the second read of a frame at open", func() {
 					s.start,
 				)
 			}
-			// The damage must reach a frame that the next frame follows at its end, a
-			// frame before padding, and a frame after padding.
-			Expect(follows).To(BeNumerically(">", 0))
+			// The damage must reach a frame before padding, a frame after padding, and,
+			// when followed holds, a frame that the next frame follows at its end. In a
+			// log of commits one at a time, only a mark, which has no entries, is
+			// followed at its end, as the log writes a mark each time it is idle.
+			if followed {
+				Expect(follows).To(BeNumerically(">", 0))
+			}
 			Expect(before).To(BeNumerically(">", 0))
 			Expect(after).To(BeNumerically(">", 0))
 		},
-		Entry("in the header", int64(1)),
-		Entry("in the entries", int64(log.FrameHeaderSize)),
+		Entry("in the header", int64(1), true),
+		Entry("in the entries", int64(log.FrameHeaderSize), false),
 	)
 
 	It("Should refuse a bad frame that the next block follows", func(ctx SpecContext) {
