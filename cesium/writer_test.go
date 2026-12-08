@@ -5218,8 +5218,9 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 			Expect(a.Close()).To(Succeed())
 			values := func(tr telem.TimeRange, key cesium.ChannelKey) []int64 {
 				GinkgoHelper()
-				var out []int64
-				for _, s := range MustSucceed(db.Read(ctx, tr, key)).Get(key).Series {
+				series := MustSucceed(db.Read(ctx, tr, key)).Get(key)
+				out := make([]int64, 0, series.Len())
+				for _, s := range series.Series {
 					out = append(out, s.Unmarshal[int64]()...)
 				}
 				return out
