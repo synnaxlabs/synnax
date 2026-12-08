@@ -95,7 +95,7 @@ class SimDAQ(Simulator):
                 port=args.port,
                 username=args.username,
                 password=args.password,
-                insecure=args.insecure,
+                insecure=True if args.insecure else None,
             )
         else:
             client = sy.Synnax(insecure=True if args.insecure else None)
