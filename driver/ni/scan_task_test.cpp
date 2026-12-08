@@ -411,6 +411,18 @@ TEST(ScannerTest, testSearchesOnlyDaqmxExpert) {
     EXPECT_EQ(api->searched_experts, "daqmx");
 }
 
+/// @brief it should also search the PXI Platform Services expert where it is
+/// installed.
+TEST(ScannerTest, testSearchesPxiExpertWhereInstalled) {
+    auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+        {unique_serial(), "NI PXIe-4303"},
+    });
+    api->experts = {"ni-pxi", "nisyscfg", "daqmx", "network"};
+    CoreScanner s(api);
+    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    EXPECT_EQ(api->searched_experts, "daqmx,ni-pxi");
+}
+
 /// @brief it should fail with the missing NI-DAQmx error, and store no devices, when
 /// the NI-DAQmx expert is not installed.
 TEST(ScannerTest, testFailsWithoutDaqmxExpert) {
