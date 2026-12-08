@@ -297,11 +297,11 @@ TEST_F(TCPConfigure, WritesServerStatusToCore) {
         synnax::tcp::server::RetrieveOptions{.include_status = true}
     ));
     ASSERT_TRUE(stored.status.has_value());
-    EXPECT_EQ(stored.status->name, "tcp server");
-    EXPECT_EQ(stored.status->variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(stored.status->message, "Device connected");
-    EXPECT_EQ(stored.status->details.server, this->server.key);
-    EXPECT_EQ(stored.status->details.rack, this->server.rack);
-    EXPECT_TRUE(stored.status->details.connected);
+    EXPECT_EQ(stored.status.value().name, "tcp server");
+    EXPECT_EQ(stored.status.value().variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(stored.status.value().message, "Device connected");
+    EXPECT_EQ(stored.status.value().details.server, this->server.key);
+    EXPECT_EQ(stored.status.value().details.rack, this->server.rack);
+    EXPECT_TRUE(stored.status.value().details.connected);
 }
 }
