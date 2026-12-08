@@ -39,7 +39,8 @@ type MiddlewareCollector struct {
 	middleware.Chain[Context, Context]
 }
 
-// Exec runs the chain on fCtx, then calls finalizer.
+// Exec runs the chain on fCtx. The call to next of the last middleware calls
+// finalizer, so a middleware that returns without calling next skips it.
 func (mc *MiddlewareCollector) Exec(
 	fCtx Context,
 	finalizer middleware.Finalizer[Context, Context],

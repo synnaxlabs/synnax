@@ -291,8 +291,7 @@ func AsType[E error](err error) (E, bool) {
 // a known sentinel value (package-level var). It uses the standard library's errors.Is
 // which walks the Unwrap chain with pointer comparison and Is() method delegation, but
 // skips the expensive marker-based fallback of cockroachdb/errors that formats the
-// entire error
-// tree.
+// entire error tree.
 //
 // Use this in error encode functions where the reference is always a sentinel. If
 // CheapIs returns a false negative the error falls through to roach encoding, so
