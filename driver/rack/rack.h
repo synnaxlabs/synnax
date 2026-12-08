@@ -10,7 +10,6 @@
 #pragma once
 #include "driver/arc/arc.h"
 #include "driver/rack/key/key.h"
-#include "driver/rack/status/status.h"
 
 #ifdef _WIN32
 #include <windows.h>
