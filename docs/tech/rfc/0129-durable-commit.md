@@ -66,16 +66,17 @@ what is not durable.
 | `Sync`             | Durable                          | Removed                                                 |
 | `EnableAutoCommit` | Option                           | Removed                                                 |
 | `EndDomain`        | Commits and ends the domain      | Queues and ends the stretch                             |
-| `Close`            | Syncs and releases               | Waits as `Commit` does, then releases                   |
+| `Close`            | Syncs and releases               | Queues the rest and releases                            |
 
 `Write` checks the time range of its samples against stored data, the claims of other
 writers, and the writes that are queued but not yet readable. It then reserves the
 range, so two writers cannot both take a range before a round. A refusal returns at
 `Write`, as a refused commit does today. Each write takes the next sequence number of
 its writer. Under the writer's short lock (RFC 0121 §4.2), `Write` moves its records to
-the writer's pending list and wakes the round. It never syncs: a segment at the size cap
-seals in the round, and an entry past its limit
-(`cesium/writer_log.go:562-565, 692-711`) waits for the next round.
+the writer's pending list and wakes the round. It never syncs, and never waits: a
+segment at the size cap seals in the round. The round cuts a pending list into entries
+of at most the entry limit (`cesium/writer_log.go:28-30, 562-565`), at clock write
+bounds, so a stalled round grows the list, never an entry past what a log frame holds.
 
 **The round**: One round loop per DB runs on its own goroutine, as `Log.Run` does, and
 sends only its steps to the sync executor (`cesium/options.go:162-166`), so no executor
@@ -89,35 +90,47 @@ applies it (`cesium/engine.go:251`) and publishes the new pointer sets. A clock 
 and its channels become readable together, since they share one entry.
 
 **Commit**: `Commit` takes the sequence of the writer's last write and waits until a
-round makes it readable, or returns at once when no write is pending or in a round.
-`EndDomain` and `Close` wait the same way, so they keep the durability that
-`CommandEndDomain` has today (`core/pkg/distribution/framer/writer/session.go:175`).
+round makes it readable, or returns at once when no write is pending or in a round. It
+is the only call that waits. `EndDomain` and `Close` queue their records and return, and
+the round still makes them durable. A caller that needs durability calls `Commit` after
+them.
 
 **Failure**: A failed segment sync takes back the writes of that clock write (RFC 0121
 §5.4 step 4). A failed log sync fails the log for every writer until a restart
 (`owner.go:566-568, 601-612`), and takes back every write that no durable record covers,
 the writes that landed during the round included. Readers never saw them, but streamers
 did, so a frame that a streamer got can vanish from storage. Cesium reports each range
-to history and raises one status through the error handler, and the next `Write` or
-`Commit` of each writer returns the error.
+to history and raises one status through the error handler. Until a restart, every
+`Write` and `Commit` returns the error, since no write can become durable. The Core
+session still relays each frame and keeps the session open, and raises the status once,
+so streams, Arc, and control go on (the product rule that a storage fault does not stop
+writes). History gets a hole from the failure to the restart. Today, commits stay
+readable in memory after the log fails and vanish at the restart, so the hole is the
+same and readers no longer see data that will vanish.
 
 **Loss at a kill**: A writer that never commits loses the round in progress and every
 write since that round started. No reader saw them. On Linux that is 5 to 13 ms p50
 (§5.1), against up to 1 s of readable data today.
 
 **Handoff**: A same-clock handoff (`cesium/writer_handoff.go`) moves the loser's pending
-list to the gainer ahead of its own writes (RFC 0121 §4.2). A write is queued once it
-returns, so the loser holds no uncommitted samples, and the dropped-sample refusal of
-the Core (`core/pkg/distribution/framer/writer/clock.go:33-35, 140-144`) goes.
+list to the gainer ahead of its own writes (RFC 0121 §4.2), with no wait. A write is
+queued once it returns, so the loser holds no uncommitted samples, and the
+dropped-sample refusal of the Core
+(`core/pkg/distribution/framer/writer/clock.go:33-35, 140-144`) goes.
 
 ### 4.1 The Core session
 
-`session.write` calls Cesium `Write`, then the relay. `CommandCommit` and
-`CommandEndDomain` call Cesium and answer after it returns. That holds the session's
-next request, which the caller asked for. The session waits after it releases the clock
-entry's lock (`clock.go:324-331`), so a transfer of control on that clock never waits
-for a round. `maybeSync`, `persistInterval`, and `AutoIndexPersistInterval` go. The
-`Sync` field of `writer.Config` (ack every write) stays: it is not about durability.
+`session.write` calls Cesium `Write`, then the relay, and no longer calls `Commit` per
+write on a shared clock (`session.go:214-220`). Phase 6 drops that call with the Cesium
+change, so no build of `main` makes a live write wait for a round. `CommandCommit` and
+`CommandEndDomain` call Cesium (`EndDomain` then `Commit`) and answer after it returns.
+That holds the session's next request, which the caller asked for. Session close calls
+`Commit` in place of the sync in `leave` (`clock.go:178`). Every `Commit` runs after the
+session releases the clock entry's lock (`clock.go:324-331, 403-430`). Under the lock,
+the clock calls only `Write`, `EndDomain`, `Handoff`, and `Close`, which never wait, so
+a transfer of control on that clock never waits for a round. `maybeSync`,
+`persistInterval`, and `AutoIndexPersistInterval` go. The `Sync` field of
+`writer.Config` (ack every write) stays: it is not about durability.
 
 ### 4.2 Wire and clients
 
@@ -234,8 +247,8 @@ writers does not, until §4.4 lands.
 ### 5.3 Relay delay and old layout sync
 
 - **Relay**: `BenchmarkRelayDelay`, writes 25 ms apart, sync on every write: p50 8.7 ms
-  to 0.1 ms on macOS with #10517, and 0.07 ms after on Linux (p99 0.2-1.3 ms). With
-  rounds off the session, a closed loop drops to the write cost too.
+  to 0.1 ms on macOS with #10517, and 5.5 ms to 0.07 ms on Linux (p99 11-157 ms to
+  0.2-1.3 ms). With rounds off the session, a closed loop drops to the write cost too.
 - **Old layout sync**: `BenchmarkFsync` (write and sync a data file and an index file):
   3.5-3.7 ms on Linux and 9.3-9.7 ms on macOS.
 
@@ -269,15 +282,15 @@ writers does not, until §4.4 lands.
 
 ## 8 Implementation phases
 
-| Phase | Scope                                                | Touches                                                                                  | Depends on |
-| ----- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------- | ---------- |
-| 1     | Send a written frame to streamers before its sync    | `core/pkg/distribution/framer/writer`                                                    | -          |
-| 2     | Bound the catch-up read of the TypeScript cache      | `client/ts/src/framer/cache`, `pluto/src/log`                                            | -          |
-| 3     | Sync a Cesium round with one full flush on macOS     | `cesium/internal/segment`, `cesium/internal/log`, `x/go/io/fs`                           | -          |
-| 4     | Make Cesium sync safe beside writes                  | `cesium`                                                                                 | -          |
-| 5     | Check and reserve a write's range at Cesium write    | `cesium`, `cesium/internal/state`, `cesium/internal/domain`                              | 4          |
-| 6     | Make Cesium writes readable only after a round       | `cesium`, `cesium/internal/state`, `cesium/internal/domain`                              | 3, 5       |
-| 7     | Stop the Core session waiting on a sync              | `core/pkg/distribution/framer/writer`, `core/pkg/service/sift`, `core/pkg/service/kafka` | 2, 6       |
-| 8     | Test that a commit survives a killed Core            | `core/pkg/distribution/framer/writer`                                                    | 7          |
-| 9     | Ignore the writer persist interval and auto commit   | `core/pkg/distribution/framer`, `core/pkg/api`, `core/pkg/service`                       | 7          |
-| 10    | Deprecate the writer persist and auto commit options | `client/ts`, `client/py`, `client/cpp`, `client/clib`, `site/docs`                       | 9          |
+| Phase | Scope                                                | Touches                                                                                            | Depends on |
+| ----- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Send a written frame to streamers before its sync    | `core/pkg/distribution/framer/writer`                                                              | -          |
+| 2     | Bound the catch-up read of the TypeScript cache      | `client/ts/src/framer/cache`, `pluto/src/log`                                                      | -          |
+| 3     | Sync a Cesium round with one full flush on macOS     | `cesium/internal/segment`, `cesium/internal/log`, `x/go/io/fs`                                     | -          |
+| 4     | Make Cesium sync safe beside writes                  | `cesium`                                                                                           | -          |
+| 5     | Check and reserve a write's range at Cesium write    | `cesium`, `cesium/internal/state`, `cesium/internal/domain`                                        | 4          |
+| 6     | Make Cesium writes readable only after a round       | `cesium`, `cesium/internal/state`, `cesium/internal/domain`, `core/pkg/distribution/framer/writer` | 3, 5       |
+| 7     | Stop the Core session waiting on a sync              | `core/pkg/distribution/framer/writer`, `core/pkg/service/sift`, `core/pkg/service/kafka`           | 2, 6       |
+| 8     | Test that a commit survives a killed Core            | `core/pkg/distribution/framer/writer`                                                              | 7          |
+| 9     | Ignore the writer persist interval and auto commit   | `core/pkg/distribution/framer`, `core/pkg/api`, `core/pkg/service`                                 | 7          |
+| 10    | Deprecate the writer persist and auto commit options | `client/ts`, `client/py`, `client/cpp`, `client/clib`, `site/docs`                                 | 9          |
