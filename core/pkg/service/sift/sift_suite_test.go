@@ -47,6 +47,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
 var (
@@ -175,12 +176,22 @@ func factoryConfig() sift.FactoryConfig {
 	}
 }
 
-// defaultRetryConfig is factoryConfig with the default retry, for specs that must see
+// heldRetryConfig is factoryConfig with a retry that waits on clock, so a spec can see
 // or act on a task while it waits to retry.
-func defaultRetryConfig() sift.FactoryConfig {
+func heldRetryConfig(clock *timetestutil.Clock) sift.FactoryConfig {
 	cfg := factoryConfig()
-	cfg.Retry = breaker.Config{}
+	cfg.Retry = breaker.Config{BaseInterval: time.Second, Clock: clock}
 	return cfg
+}
+
+// advanceUntil moves clock an hour at each poll until check passes, so each retry that
+// waits on clock runs.
+func advanceUntil(clock *timetestutil.Clock, check func(g Gomega)) AsyncAssertion {
+	GinkgoHelper()
+	return Eventually(func(g Gomega) {
+		clock.Advance(time.Hour)
+		check(g)
+	})
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

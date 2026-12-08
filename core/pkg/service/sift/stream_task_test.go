@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	xuuid "github.com/synnaxlabs/x/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -717,7 +718,8 @@ var _ = Describe("Stream task", func() {
 			})
 
 		It("Should warn about a run while Sift retries it", func(ctx SpecContext) {
-			f = MustOpen(sift.OpenFactory(defaultRetryConfig()))
+			clock := timetestutil.NewClock(time.Now())
+			f = MustOpen(sift.OpenFactory(heldRetryConfig(clock)))
 			server.FailRuns(grpcstatus.Error(codes.Unavailable, "runs are down"))
 			start(ctx, streamConfig(l.Key))
 			endedRange(ctx, l.Key)
@@ -726,7 +728,9 @@ var _ = Describe("Stream task", func() {
 				HaveField("Message", "Failed to set Sift run"),
 				HaveField("Description", ContainSubstring("runs are down")),
 			))
-			Eventually(server.Runs).WithTimeout(5 * time.Second).Should(HaveLen(1))
+			advanceUntil(clock, func(g Gomega) {
+				g.Expect(server.Runs()).To(HaveLen(1))
+			}).Should(Succeed())
 			Eventually(taskStatus).WithArguments(ctx, t).Should(SatisfyAll(
 				HaveField("Variant", status.VariantSuccess),
 				HaveField("Message", "Started task"),
@@ -782,7 +786,8 @@ var _ = Describe("Stream task", func() {
 
 	It("Should send after a restart the values of a channel written without its index",
 		func(ctx SpecContext) {
-			f = MustOpen(sift.OpenFactory(defaultRetryConfig()))
+			clock := timetestutil.NewClock(time.Now())
+			f = MustOpen(sift.OpenFactory(heldRetryConfig(clock)))
 			other := createData(ctx, idx)
 			cfg := streamConfig()
 			cfg["channels"] = []channel.Key{ch.Key(), other.Key()}
@@ -841,7 +846,8 @@ var _ = Describe("Stream task", func() {
 
 	It("Should keep the warning when a channel without its index arrives",
 		func(ctx SpecContext) {
-			cfg := defaultRetryConfig()
+			clock := timetestutil.NewClock(time.Now())
+			cfg := heldRetryConfig(clock)
 			// The writes below must arrive before the engine waits for Sift to confirm.
 			cfg.CheckpointInterval = 500 * telem.Millisecond
 			f = MustOpen(sift.OpenFactory(cfg))
@@ -861,8 +867,9 @@ var _ = Describe("Stream task", func() {
 			server.Pause()
 			DeferCleanup(server.Resume)
 			streams := server.Streams()
-			Eventually(server.Streams).WithTimeout(3 * time.Second).
-				Should(BeNumerically(">", streams))
+			advanceUntil(clock, func(g Gomega) {
+				g.Expect(server.Streams()).To(BeNumerically(">", streams))
+			}).Should(Succeed())
 			keys := channel.Keys{other.Key()}
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 				Keys:           keys,
@@ -889,9 +896,10 @@ var _ = Describe("Stream task", func() {
 				HaveField("Message", "Failed to send data to Sift"),
 			))
 			server.Resume()
-			Eventually(taskStatus).WithArguments(ctx, t).
-				WithTimeout(2 * time.Second).
-				Should(HaveField("Variant", status.VariantSuccess))
+			advanceUntil(clock, func(g Gomega) {
+				g.Expect(taskStatus(ctx, t)).
+					To(HaveField("Variant", status.VariantSuccess))
+			}).WithTimeout(2 * time.Second).Should(Succeed())
 			Eventually(values).WithTimeout(2 * time.Second).
 				Should(HaveExactElements(sent...))
 		})
