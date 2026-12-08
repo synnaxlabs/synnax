@@ -492,11 +492,11 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           integration/scripts/clean_build_caches.sh 60
-          if ! swapon --show | grep -q zram0; then
+          if ! swapon --show | grep -q zram; then
             sudo modprobe zram
-            sudo zramctl /dev/zram0 --algorithm zstd --size 12G
-            sudo mkswap /dev/zram0
-            sudo swapon -p 100 /dev/zram0
+            dev=$(sudo zramctl --find --algorithm zstd --size 15G)
+            sudo mkswap "$dev"
+            sudo swapon -p 100 "$dev"
             sudo sysctl -w vm.swappiness=180
           fi
           swapon --show; df -h /
