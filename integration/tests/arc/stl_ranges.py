@@ -250,7 +250,7 @@ class StlRanges(ArcCase):
             found = {r.name: r for r in self.client.ranges.retrieve(names=NAMES)}
             if any(n not in found for n in NAMES):
                 return None
-            if int(found["RangeFlow_Parent"].time_range.end) == int(sy.TimeStamp.MAX):
+            if int(found["RangeFlow_Parent"].time_range.end) == int(sy.Timestamp.MAX):
                 return None
             return found
 
