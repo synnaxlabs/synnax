@@ -85,8 +85,11 @@ def at_start(at: sy.Timestamp, outage: Outage, spacing: sy.TimeSpan) -> bool:
     return outage.start - lead <= at <= outage.start + gap_bound(outage.fault)
 
 
-def start_loss(times: np.ndarray, *, outage: Outage, period: sy.TimeSpan) -> int:
-    """Returns the samples at period that are missing at the start of outage.
+def start_loss(
+    times: np.ndarray, *, outage: Outage, period: sy.TimeSpan, spacing: sy.TimeSpan
+) -> int:
+    """Returns the samples at period that are missing at the start of outage. A sample
+    takes up to spacing to reach the Core.
 
     :raises AssertionError: If the loss lasts longer than the gap bound of the outage.
     """
@@ -94,7 +97,7 @@ def start_loss(times: np.ndarray, *, outage: Outage, period: sy.TimeSpan) -> int
     near = [
         int(d)
         for t, d in zip(times[:-1], diffs, strict=True)
-        if at_start(sy.Timestamp(int(t)), outage, period)
+        if at_start(sy.Timestamp(int(t)), outage, spacing)
     ]
     samples = round(max(near, default=0) / int(period)) - 1
     return loss(samples, outage=outage, period=period)
