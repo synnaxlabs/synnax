@@ -478,6 +478,7 @@ var _ = Describe("Pointer log breaker", func() {
 				Expect(failed.Sync()).To(MatchError(errBrkSync))
 				fail.Store(false)
 				Expect(failed.Close()).To(MatchError(errBrkSync))
+				before := newestLog()
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: wide,
 					Clock:    idx,
@@ -490,7 +491,7 @@ var _ = Describe("Pointer log breaker", func() {
 					Expect(w.Sync()).To(Succeed())
 				}
 				Expect(w.Close()).To(Succeed())
-				Expect(newestLog()).To(BeNumerically(">=", 3))
+				Expect(newestLog()).To(BeNumerically(">", before))
 				closeDB()
 				open(ctx)
 				Expect(read(ctx).Series).To(BeEmpty())
@@ -541,6 +542,7 @@ var _ = Describe("Pointer log breaker", func() {
 				Expect(commits(failed, 10_500)).To(MatchError(errBrkSync))
 				fail.Store(false)
 				Expect(failed.Close()).To(MatchError(errBrkSync))
+				before := newestLog()
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: wide,
 					Clock:    idx,
@@ -550,7 +552,7 @@ var _ = Describe("Pointer log breaker", func() {
 					Expect(commits(w, Sweep(4_500, 9_000))).To(Succeed())
 				}
 				Expect(w.Close()).To(Succeed())
-				Expect(newestLog()).To(BeNumerically(">=", 3))
+				Expect(newestLog()).To(BeNumerically(">", before))
 				closeDB()
 				open(ctx)
 				Expect(read(ctx).Series).To(BeEmpty())
