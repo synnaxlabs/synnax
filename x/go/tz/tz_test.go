@@ -148,7 +148,8 @@ var _ = Describe("Database", func() {
 				done <- MustSucceed(other.Load("Asia/Tokyo"))
 			}()
 			berlin := MustSucceed(db.Load("Europe/Berlin"))
-			tokyo := <-done
+			var tokyo *time.Location
+			Eventually(done).Should(Receive(&tokyo))
 			Expect(berlin.String()).To(Equal("Europe/Berlin"))
 			Expect(tokyo.String()).To(Equal("Asia/Tokyo"))
 		})
