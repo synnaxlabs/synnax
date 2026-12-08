@@ -5,10 +5,12 @@
 `src/index.ts` entry, tests co-located, `dist/` output (ESM `index.js`, types at
 `dist/src/index.d.ts`). X, Freighter, and the Client build with
 `lib({ transpiled: true })` instead: one file per source file, so `dist/` mirrors `src/`
-(`dist/index.js`, `dist/index.d.ts`), and the package sets `"sideEffects": false`. Lyra
-builds with `lib({ modules: true })`, which implies `transpiled`: it has no root entry,
-and each `src/<name>/index.ts` is a subpath export, such as `@synnaxlabs/lyra/button`.
-Standard scripts: `build` = `vite build`, plus `check-types`, `test`, `lint`, `fix`.
+(`dist/index.js`, `dist/index.d.ts`). Freighter and the Client set
+`"sideEffects": false`. X lists the modules that still run code at load, such as
+`dist/zod/parse.js`, so that a bundler keeps them. Lyra builds with
+`lib({ modules: true })`, which implies `transpiled`: it has no root entry, and each
+`src/<name>/index.ts` is a subpath export, such as `@synnaxlabs/lyra/button`. Standard
+scripts: `build` = `vite build`, plus `check-types`, `test`, `lint`, `fix`.
 
 ## Bundling and publishing
 
