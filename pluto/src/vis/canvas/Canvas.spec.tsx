@@ -17,6 +17,7 @@ import {
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { aether } from "@/aether/aether";
 import { Alamos } from "@/alamos";
 import { alamos } from "@/alamos/aether";
 import { Status } from "@/status";
@@ -39,6 +40,16 @@ const installOffscreen = (contexts: unknown[]) =>
     configurable: true,
     value: () => offscreen(contexts.shift()),
   });
+
+const findCanvas = (node: aether.Component): canvas.Canvas | null => {
+  if (node instanceof canvas.Canvas) return node;
+  if (!(node instanceof aether.Composite)) return null;
+  for (const child of node.children) {
+    const found = findCanvas(child);
+    if (found != null) return found;
+  }
+  return null;
+};
 
 const renderCanvas = (handoff?: Canvas.Handoff) =>
   render(
@@ -182,6 +193,23 @@ describe("Canvas", () => {
       );
     });
 
+    it("should drop the frame port from the state once the worker takes it", async () => {
+      const recorder = canvasTest.record();
+      canvasTest.stubHandoff([
+        canvasTest.createGL().gl,
+        recorder.lower2d,
+        recorder.upper2d,
+      ]);
+      const { root } = renderCanvas("bitmap");
+      await waitFor(() =>
+        expect(findCanvas(root)?.state).toMatchObject({
+          bootstrap: false,
+          bootstrapped: true,
+          framePort: undefined,
+        }),
+      );
+    });
+
     it("should close the frame port when the worker has no WebGL", async () => {
       const ports = canvasTest.stubHandoff([null]);
       renderCanvas("bitmap");
@@ -207,6 +235,21 @@ describe("Canvas", () => {
       installOffscreen([null, null, null]);
       renderCanvas();
       expect(await screen.findByText("missing")).toBeDefined();
+    });
+
+    it("should drop the canvases from the state once the worker takes them", async () => {
+      const recorder = canvasTest.record();
+      installOffscreen([canvasTest.createGL().gl, recorder.upper2d, recorder.lower2d]);
+      const { root } = renderCanvas();
+      await waitFor(() =>
+        expect(findCanvas(root)?.state).toMatchObject({
+          bootstrap: false,
+          bootstrapped: true,
+          glCanvas: undefined,
+          lower2dCanvas: undefined,
+          upper2dCanvas: undefined,
+        }),
+      );
     });
 
     it("should stay true after a resize", async () => {

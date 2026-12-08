@@ -43,7 +43,7 @@ export class Canvas extends aether.Composite<typeof canvasStateZ> {
   renderCtx: render.Context | null = null;
 
   override afterUpdate(ctx: aether.Context): void {
-    if (this.renderCtx == null) {
+    if (!this.state.bootstrapped) {
       if (!this.state.bootstrap) return;
       const { os, framePort } = this.state;
       const { glCanvas, lower2dCanvas, upper2dCanvas } =
@@ -65,13 +65,8 @@ export class Canvas extends aether.Composite<typeof canvasStateZ> {
       else framePort?.close();
       this.setState((p) => ({
         ...p,
-        bootstrap: false,
         bootstrapped: true,
         gpuMissing: this.renderCtx == null,
-        glCanvas: undefined,
-        lower2dCanvas: undefined,
-        upper2dCanvas: undefined,
-        framePort: undefined,
       }));
     }
     this.renderCtx?.update(ctx);
