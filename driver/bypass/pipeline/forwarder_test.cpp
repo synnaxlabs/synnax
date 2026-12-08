@@ -1442,7 +1442,8 @@ TEST_F(ForwarderSpoolTest, SpoolsABackoffAtTheForwardSize) {
     Forwarder forwarder(
         server,
         {.channels = {1}},
-        {.forward_interval = x::telem::HOUR,
+        {.drop_report_interval = x::telem::HOUR,
+         .forward_interval = x::telem::HOUR,
          .forward_size = 2 * FRAME_SIZE,
          .breaker = {.base_interval = x::telem::HOUR},
          .open_segment = this->open_segment(),
@@ -1468,7 +1469,8 @@ TEST_F(ForwarderSpoolTest, SpoolsABackoffAtTheForwardInterval) {
     Forwarder forwarder(
         server,
         {.channels = {1}},
-        {.forward_interval = 20 * x::telem::MILLISECOND,
+        {.drop_report_interval = x::telem::HOUR,
+         .forward_interval = 20 * x::telem::MILLISECOND,
          .forward_size = 1000 * FRAME_SIZE,
          .breaker = {.base_interval = x::telem::HOUR},
          .open_segment = this->open_segment(),
