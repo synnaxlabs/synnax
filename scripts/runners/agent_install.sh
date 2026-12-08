@@ -11,8 +11,9 @@
 
 # Installs agent_boot.py at a commit on an Ubuntu runner and restarts the agent. Also
 # installs start-runner.sh, the job-started.sh hook, and github-runner.service for the
-# runner name prefix and labels of the runner's pool. A running GitHub runner keeps
-# running until its next start. With --no-runner <name>, it installs the agent alone.
+# runner name prefix and labels of the runner's pool, and swap compressed in RAM. A
+# running GitHub runner keeps running until its next start. With --no-runner <name>, it
+# installs the agent alone.
 
 set -euo pipefail
 
@@ -95,6 +96,35 @@ EOF
     if systemctl is-enabled --quiet github-runner.service 2> /dev/null; then
         systemctl disable github-runner.service
     fi
+    # Without swap, a job near the memory limit makes the kernel drop the page cache
+    # of every process, and the runner goes silent until GitHub fails the job. Swap
+    # compressed in RAM keeps the runner responsive.
+    cat > /usr/local/sbin/zram-swap << 'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+swapon --show=NAME --noheadings | grep -q '^/dev/zram' && exit 0
+modprobe zram
+dev=$(zramctl --find --algorithm zstd --size "$(free -b | awk '/^Mem/ {print $2}')")
+mkswap "$dev" > /dev/null
+swapon --priority 100 "$dev"
+EOF
+    chmod 755 /usr/local/sbin/zram-swap
+    echo "vm.swappiness = 180" > /etc/sysctl.d/90-zram-swap.conf
+    sysctl -q -p /etc/sysctl.d/90-zram-swap.conf
+    cat > /etc/systemd/system/zram-swap.service << EOF
+[Unit]
+Description=Swap compressed in RAM
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/zram-swap
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    systemctl daemon-reload
+    systemctl enable --now zram-swap.service > /dev/null 2>&1
 fi
 mv "$staging"/* "$dir/"
 # agent_boot.py then downloads every agent file at the deployed commit.
