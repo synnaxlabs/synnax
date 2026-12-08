@@ -148,6 +148,19 @@ var _ = Describe("KeyOnly", func() {
 			"channel",
 			false,
 		),
+		Entry("a channel whose type a function output uses",
+			types.FunctionProperties{Inputs: types.Params{
+				channel,
+				{
+					Name: "f",
+					Type: types.Function(types.FunctionProperties{
+						Outputs: types.Params{{Name: "v", Type: t}},
+					}),
+				},
+			}},
+			"channel",
+			false,
+		),
 		Entry("a channel whose type a constraint uses",
 			types.FunctionProperties{Inputs: types.Params{
 				channel,
