@@ -134,17 +134,12 @@ api=https://api.github.com
 mkdir -p "$state"
 chmod 700 "$state"
 
-id -u "$user" > /dev/null 2>&1 \
-    || useradd --no-create-home --home-dir "/home/$user" --shell /bin/bash "$user"
-rm -rf "$dir" "/home/${user:?}"
-install -d -o "$user" -g "$user" -m 700 "/home/$user"
-(
-    flock 9
-    cp -a /opt/actions-runner "$dir"
-) 9> "$state/install.lock"
-echo PATH=/usr/local/bin:/usr/bin:/bin > "$dir/.env"
-chown -R "$user:$user" "$dir"
-chmod 700 "$dir"
+# systemd restarts a failed slot after 5 s, so each failure in a row doubles the wait
+# before the next try, to 5 minutes. Success resets it.
+fails=$state/$slot.fails
+n=$(cat "$fails" 2> /dev/null || echo 0)
+if [ "$n" -gt 0 ]; then sleep $((n >= 6 ? 300 : 5 << n)); fi
+echo $((n + 1)) > "$fails"
 
 b64() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 
@@ -186,11 +181,9 @@ github() {
         -H "Accept: application/vnd.github+json" "$@"
 }
 
-if [ ! -s "$state/group" ]; then
-    github "$api/orgs/$org/actions/runner-groups?per_page=100" \
-        | jq -er '.runner_groups[] | select(.name == "control-runners") | .id' \
-        > "$state/group"
-fi
+# The group can be made again with a new ID, so the slot looks it up each time.
+group=$(github "$api/orgs/$org/actions/runner-groups?per_page=100" \
+    | jq -er '.runner_groups[] | select(.name == "control-runners") | .id')
 # GitHub removes a runner after its one job. One that never took a job stays
 # registered, so the slot deletes its last runner first. A 404 means it is gone.
 if [ -s "$state/$slot.id" ]; then
@@ -198,13 +191,26 @@ if [ -s "$state/$slot.id" ]; then
         "$api/orgs/$org/actions/runners/$(cat "$state/$slot.id")" || true)
     case $code in 204 | 404) ;; *) echo "deleting the last runner: $code" >&2 ;; esac
 fi
-resp=$(jq -n --arg name "$user-$(date +%s)" --argjson group "$(cat "$state/group")" \
+resp=$(jq -n --arg name "$user-$(date +%s)" --argjson group "$group" \
     '{name: $name, runner_group_id: $group, labels: ["self-hosted", "control"],
       work_folder: "_work"}' \
     | github -X POST "$api/orgs/$org/actions/runners/generate-jitconfig" --data @-)
 jq -r .runner.id <<< "$resp" > "$state/$slot.id"
+
+id -u "$user" > /dev/null 2>&1 \
+    || useradd --no-create-home --home-dir "/home/$user" --shell /bin/bash "$user"
+rm -rf "$dir" "/home/${user:?}"
+install -d -o "$user" -g "$user" -m 700 "/home/$user"
+(
+    flock 9
+    cp -a /opt/actions-runner "$dir"
+) 9> "$state/install.lock"
+echo PATH=/usr/local/bin:/usr/bin:/bin > "$dir/.env"
+chown -R "$user:$user" "$dir"
+chmod 700 "$dir"
 install -o "$user" -g "$user" -m 600 /dev/null "$dir/.jitconfig"
 jq -r .encoded_jit_config <<< "$resp" > "$dir/.jitconfig"
+rm -f "$fails"
 EOF
 
 # Runs the runner with its one-time registration, which it reads from a file and
@@ -229,6 +235,8 @@ Wants=network-online.target
 Requires=control-imds.service
 StartLimitIntervalSec=0
 [Service]
+# The prepare step waits up to 5 minutes after failures in a row.
+TimeoutStartSec=10min
 User=control-%i
 WorkingDirectory=/opt/control-runners/control-%i
 ExecStartPre=+/usr/local/bin/control-prepare.sh %i

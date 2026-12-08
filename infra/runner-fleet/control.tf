@@ -13,16 +13,14 @@
 # runners carry only the `control` label, in the control-runners group. Each runner
 # takes one job, and root registers it again before the next (control_provision.sh).
 #
-# Root registers the runners as a GitHub App made for this host alone. Set it up once:
-# 1. Make an App owned by the organization. Its only permission is the organization
-#    permission "Self-hosted runners": read and write. It needs no webhook.
-# 2. Install it on the organization, and make a private key.
-# 3. Put the secret's value, after `terraform apply`:
-#      {"app_id": "<App ID>", "installation_id": "<installation ID>",
-#       "private_key": "<the .pem file's text>"}
-#    with `aws secretsmanager put-secret-value --secret-id
-#    synnax-control-runner/github-app --secret-string file://app.json`.
-# 4. Run `control.sh start`.
+# Root registers the runners as the `synnax-control-runners` GitHub App, made for this
+# host alone. It exists: App ID 6121278, installation ID 190576731 on the organization.
+# Its only permission is the organization permission "Self-hosted runners": read and
+# write. After `terraform apply`, put its key in the secret, then run `control.sh start`:
+#   {"app_id": "6121278", "installation_id": "190576731",
+#    "private_key": "<the .pem file's text>"}
+# with `aws secretsmanager put-secret-value --secret-id
+# synnax-control-runner/github-app --secret-string file://app.json`.
 
 variable "control_instance_type" {
   type    = string
@@ -192,8 +190,8 @@ resource "aws_instance" "control" {
     pool    = "control"
     runners = var.control_runners
   }
-  # The runners are registered on the disk. Replace the host on purpose with
-  # `terraform apply -replace`, then run `control.sh register` again.
+  # Replace the host on purpose with `terraform apply -replace`, then run
+  # `control.sh start` again.
   lifecycle {
     ignore_changes = [ami, user_data]
   }
