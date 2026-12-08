@@ -258,6 +258,43 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			a := outer
 			start => a.hold.inner
 		`),
+		Entry("an inline copy of the body that a variable names", `
+			a := main(50.0, valve_a)
+			stage holder {
+				inline a
+			}
+		`),
+		Entry("an inline copy that starts at a stage of a sequence", `
+			a := main(50.0, valve_a)
+			stage holder {
+				inline a.vent
+			}
+		`),
+		Entry("an inline copy after a trigger that starts at a stage", `
+			a := main(50.0, valve_a)
+			start => inline a.vent
+		`),
+		Entry("an inline copy as a step of a sequence", `
+			a := main(50.0, valve_a)
+			sequence holder {
+				inline a.vent
+			}
+		`),
+		Entry("an inline copy at the top level", `
+			a := main(50.0, valve_a)
+			inline a.vent
+		`),
+		Entry("an inline copy that starts at a member of a stage", `
+			stage monitor {
+				stage watch {
+					1.0 -> valve_a
+				}
+			}
+			a := monitor
+			stage holder {
+				inline a.watch
+			}
+		`),
 	)
 
 	DescribeTable(
@@ -319,6 +356,37 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 		),
 		Entry("a missing argument", `start => main(50.0)`,
 			"missing required argument: parameter 'valve' of sequence 'main'"),
+		Entry("a call after inline of a variable that names a copy of a sequence", `
+			a := main(50.0, valve_a)
+			stage holder {
+				inline a(60.0, valve_a)
+			}`,
+			"not callable: 'a' names a variable of a sequence and takes no arguments"),
+		Entry("a call in a flow of a variable that names a copy of a sequence", `
+			a := main(50.0, valve_a)
+			start => a(60.0, valve_a)`,
+			"not callable: 'a' names a variable of a sequence and takes no arguments"),
+		Entry("a call of a variable that names a copy of a stage", `
+			stage plain {
+				1.0 -> valve_a
+			}
+			a := plain
+			start => a()`,
+			"not callable: 'a' names a variable of a stage and takes no arguments"),
+		Entry("an inline copy of a variable that names a copy of its holder", `
+			b := loop
+			sequence loop {
+				stage one {
+					inline b
+				}
+			}`,
+			"sequence 'loop' cannot hold an inline copy of itself"),
+		Entry("an inline copy that starts at a member that does not exist", `
+			a := main(50.0, valve_a)
+			stage holder {
+				inline a.nope
+			}`,
+			"a.nope does not exist"),
 		Entry("a missing argument in a declaration", `a := main(50.0)`,
 			"missing required argument: parameter 'valve' of sequence 'main'"),
 		Entry(

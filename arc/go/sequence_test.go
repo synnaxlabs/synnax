@@ -11131,6 +11131,181 @@ var _ = Describe("Sequence", func() {
 			})
 		})
 
+		Describe("An inline copy of the body that a variable names", func() {
+			const purge = `
+			stage purge {
+			    inline a
+			}
+			start_a == 1 => purge`
+
+			It("Should run a new copy of the body with the arguments of the variable",
+				func(ctx SpecContext) {
+					h := open(ctx, fill+`
+					a := fill(10, valve_a)`+purge)
+					trigger(h, ctx, startA)
+					out, _ := h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+					level(h, ctx, 15)
+					out, _ = h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+				})
+
+			It("Should bind an expression argument of the variable", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, fill+`
+				l f32 := 10
+				a := fill(l * 2, valve_a)`+purge)
+				trigger(h, ctx, startA)
+				level(h, ctx, 15)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				level(h, ctx, 25)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			})
+
+			It(
+				"Should keep its state apart from the copy that the variable names",
+				func(
+					ctx SpecContext,
+				) {
+					h := open(ctx, fill+`
+				a := fill(10, valve_a)
+				gate == 1 => a.close`+purge)
+					trigger(h, ctx, startA)
+					trigger(h, ctx, gate)
+					out, _ := h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+
+					level(h, ctx, 15)
+					out, _ = h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+				},
+			)
+
+			DescribeTable("Should start a new copy of a sequence at the stage",
+				func(ctx SpecContext, lines string, triggers ...uint32) {
+					h := open(ctx, fill+`
+					a := fill(10, valve_a)
+					`+lines)
+					for _, key := range triggers {
+						out, _ := h.Flush()
+						Expect(written(out, valveA)).To(BeFalse())
+						trigger(h, ctx, key)
+					}
+					for range 5 {
+						advance(h, ctx, telem.Millisecond)
+					}
+					out, _ := h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+				},
+				Entry("in a stage", `
+				stage shutdown {
+				    inline a.close
+				}
+				start_a == 1 => shutdown`, startA),
+				Entry("as a step of a sequence", `
+				sequence main {
+				    stage wait {
+				        gate == 1 => next
+				    }
+				    inline a.close
+				}
+				start_a == 1 => main`, startA, gate),
+				Entry("at the top level", "inline a.close"),
+				Entry("after a trigger", "start_a == 1 => inline a.close", startA),
+			)
+
+			It("Should start at the stage again when its holder starts again", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, `
+				sequence cycle(valve chan u8) {
+				    stage open {
+				        1 -> valve
+				    }
+				    stage close {
+				        0 -> valve
+				        gate == 1 => open
+				    }
+				}
+				a := cycle(valve_a)
+				stage shutdown {
+				    inline a.close
+				}
+				start_a == 1 => shutdown`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				trigger(h, ctx, startA)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			})
+
+			It("Should run only the member of a new copy of a stage", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, `
+				stage monitor {
+				    held f32 := 0
+				    tank -> out_a
+				    stage pressure {
+				        tank -> held
+				        held -> out_b
+				    }
+				    stage temp {
+				        1 -> valve_b
+				    }
+				}
+				b := monitor
+				stage check {
+				    inline b.pressure
+				}
+				start_a == 1 => check`)
+				trigger(h, ctx, startA)
+				level(h, ctx, 5)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outB)).To(Equal(float32(5)))
+				Expect(written(out, outA)).To(BeFalse())
+				Expect(written(out, valveB)).To(BeFalse())
+			})
+
+			It("Should start a new copy at a member of a member", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, `
+				sequence outer {
+				    stage idle {
+				        1 -> valve_a
+				    }
+				    stage hold {
+				        tank -> out_a
+				        sequence inner {
+				            stage low {
+				                1 -> valve_b
+				            }
+				        }
+				    }
+				}
+				a := outer
+				stage check {
+				    inline a.hold.inner
+				}
+				start_a == 1 => check`)
+				trigger(h, ctx, startA)
+				level(h, ctx, 5)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveB)).To(Equal(uint8(1)))
+				Expect(written(out, valveA)).To(BeFalse())
+				Expect(written(out, outA)).To(BeFalse())
+			})
+		})
+
 		It("Should run each call as its own instance", func(ctx SpecContext) {
 			h := open(ctx, fill+`
 			start_a == 1 => fill(10, valve_a)

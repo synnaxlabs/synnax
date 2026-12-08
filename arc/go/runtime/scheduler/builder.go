@@ -105,6 +105,17 @@ func validateScope(sc ir.Scope, topLevel set.Set[string]) error {
 			}
 		}
 	}
+	at := &sc
+	for _, key := range sc.Start {
+		if at = memberScope(at, key); at == nil {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"scope %s has a start that names no scope: %s",
+				sc.Key,
+				strings.Join(sc.Start, "."),
+			)
+		}
+	}
 	for _, stratum := range sc.Strata {
 		for _, m := range stratum {
 			if m.Scope != nil {
@@ -338,6 +349,7 @@ func (b *builder) buildScopeState(sc *ir.Scope) *scope {
 			)
 		}
 	}
+	state.start = memberPath(state, sc.Start)
 	b.resolveTransitions(state, sc.Transitions)
 	return state
 }

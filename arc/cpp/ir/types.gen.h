@@ -498,6 +498,9 @@ struct Scope {
     /// @brief label is the text that a status shows for the scope. A scope with no
     /// label is not shown.
     std::string label;
+    /// @brief start contains the key of each member down to the one the scope starts
+    /// at.
+    std::vector<std::string> start;
 
     static Scope parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

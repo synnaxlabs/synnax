@@ -342,6 +342,8 @@ type Scope struct {
 	// Label is the text that a status shows for the scope. A scope with no label is not
 	// shown.
 	Label string `json:"label" msgpack:"label"`
+	// Start contains the key of each member down to the one the scope starts at.
+	Start []string `json:"start" msgpack:"start"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

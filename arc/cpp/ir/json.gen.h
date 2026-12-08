@@ -119,6 +119,10 @@ inline Scope Scope::parse(x::json::Parser parser) {
             std::vector<Transition>{}
         ),
         .label = parser.field<std::string>("label"),
+        .start = parser.field<std::vector<std::string>>(
+            "start",
+            std::vector<std::string>{}
+        ),
     };
 }
 
@@ -137,6 +141,7 @@ inline x::json::json Scope::to_json() const {
     j["steps"] = x::json::to_array(this->steps);
     j["transitions"] = x::json::to_array(this->transitions);
     j["label"] = this->label;
+    j["start"] = this->start;
     return j;
 }
 

@@ -119,6 +119,8 @@ message Scope {
   // label is the text that a status shows for the scope. A scope with no label is not
   // shown.
   string label = 8;
+  // start contains the key of each member down to the one the scope starts at.
+  repeated string start = 9;
 }
 
 // Body is raw function body source code with optional parsed AST.

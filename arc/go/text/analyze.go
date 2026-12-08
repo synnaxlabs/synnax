@@ -130,6 +130,8 @@ type shellBuilder struct {
 	names map[string]string
 	// runs holds the key of each scope that holds the copies of one top-level line.
 	runs set.Set[string]
+	// addressed holds the key of each copy of a body that can start at a member.
+	addressed set.Set[string]
 	// synthByAST maps each anonymous-body declaration to its synth scope, keyed by
 	// the declaration's parser node.
 	synthByAST map[antlr.ParserRuleContext]*symbol.Symbol
@@ -192,6 +194,7 @@ func newShellBuilder(
 		lines:       map[string]int{},
 		names:       map[string]string{},
 		runs:        set.Set[string]{},
+		addressed:   set.Set[string]{},
 	}
 }
 
@@ -718,11 +721,9 @@ func analyzeFlowNode(
 		return analyzeNextToken(ctx, shell)
 	}
 	if use := parser.InlineUse(ctx.AST); use != nil {
-		body := flow.UsedBody(ctx, use)
-		if body == nil {
-			return flowNodeResult{}, false
-		}
-		return startBody(ctx.Child(use), body, kg, shell)
+		return startBody(ctx.Child(use), kg, shell, func() (ir.Scope, bool) {
+			return lowerInline(ctx, use, kg, shell)
+		})
 	}
 	if decl, _ := parser.DeclarationOf(ctx.AST); decl != nil {
 		synth := shell.synthByAST[decl]
@@ -731,7 +732,9 @@ func analyzeFlowNode(
 				"internal: synth scope not registered for anonymous body"))
 			return flowNodeResult{}, false
 		}
-		return startBody(ctx.Child(decl), synth, kg, shell)
+		return startBody(ctx.Child(decl), kg, shell, func() (ir.Scope, bool) {
+			return lowerUse(ctx.Child(decl), synth, kg, shell)
+		})
 	}
 	return flowNodeResult{}, true
 }
@@ -739,14 +742,12 @@ func analyzeFlowNode(
 // startBody lowers the body that a flow node starts in place, gated on the flow.
 func startBody[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
-	body *symbol.Symbol,
 	kg *keyGenerator,
 	shell *shellBuilder,
+	lower func() (ir.Scope, bool),
 ) (flowNodeResult, bool) {
 	line := ctx.AST.GetStart().GetLine()
-	scope, ok := shell.topLevel(kg, line, func() (ir.Scope, bool) {
-		return lowerUse(ctx, body, kg, shell)
-	})
+	scope, ok := shell.topLevel(kg, line, lower)
 	if !ok {
 		return flowNodeResult{}, false
 	}
@@ -764,7 +765,9 @@ func exitTo[T antlr.ParserRuleContext](
 ) (flowNodeResult, bool) {
 	r := shell.run
 	if r == nil {
-		return startBody(ctx, body, kg, shell)
+		return startBody(ctx, kg, shell, func() (ir.Scope, bool) {
+			return lowerUse(ctx, body, kg, shell)
+		})
 	}
 	if !hasSteps(ctx, body) {
 		return flowNodeResult{}, false
@@ -854,11 +857,63 @@ func lowerInline[T antlr.ParserRuleContext](
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (ir.Scope, bool) {
-	body := flow.UsedBody(ctx, use)
+	body, variable, start := flow.InlinedBody(ctx, use)
 	if body == nil {
 		return ir.Scope{}, false
 	}
-	return lowerUse(ctx.Child(use), body, kg, shell)
+	if variable == nil {
+		return lowerUse(ctx.Child(use), body, kg, shell)
+	}
+	return lowerNewCopy(ctx.Child(use), variable, start, kg, shell)
+}
+
+// lowerNewCopy lowers a new copy of the body that variable names, from the member
+// start.
+func lowerNewCopy[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	variable *symbol.Symbol,
+	start string,
+	kg *keyGenerator,
+	shell *shellBuilder,
+) (ir.Scope, bool) {
+	body := variable.Target
+	if !hasSteps(ctx, body) {
+		return ir.Scope{}, false
+	}
+	args, ok := bindDeclared(ctx, variable, kg, shell)
+	if !ok {
+		return ir.Scope{}, false
+	}
+	// A declared name has no "$", so the key cannot match one.
+	key := kg.generate("$"+body.QualifiedName(), "")
+	if start == "" {
+		return instantiate(ctx, body, args, key, declaredAsStep(ctx.AST), kg, shell)
+	}
+	shell.addressed.Add(key)
+	scope, ok := instantiate(ctx, body, args, key, declaredAsStep(ctx.AST), kg, shell)
+	scope.Start = strings.Split(start, ".")
+	return scope, ok
+}
+
+// bindDeclared returns what the declaration of variable binds to each parameter.
+func bindDeclared[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	variable *symbol.Symbol,
+	kg *keyGenerator,
+	shell *shellBuilder,
+) (map[*symbol.Symbol]argument, bool) {
+	local, ok := variable.AST.(parser.ILocalVariableContext)
+	if !ok {
+		return nil, true
+	}
+	name, call := parser.ExpressionCall(local.Expression())
+	var passed []symbol.Argument
+	if call != nil {
+		passed = symbol.CallArguments(call)
+	}
+	// The arguments resolve where the declaration is, not where the use is.
+	ctx = ctx.WithScope(variable.Parent)
+	return bindArgs(ctx, variable.Target, name.String(), passed, true, kg, shell)
 }
 
 // hasSteps reports a sequence that the line at ctx starts and that has no steps.
@@ -1520,7 +1575,7 @@ func lowerVarDecl(
 		return varEntry{}, true
 	}
 	if sym.NamesBodyCopy() {
-		return lowerBodyCopy(ctx, expr, sym, kg, shell)
+		return lowerBodyCopy(ctx, sym, kg, shell)
 	}
 	e := shell.varNodes[sym]
 	if sym.IsComputed() {
@@ -1538,24 +1593,19 @@ func lowerVarDecl(
 // lowerBodyCopy lowers the copy of a body that sym names. Only a flow starts it.
 func lowerBodyCopy(
 	ctx acontext.Context[parser.IVariableDeclarationContext],
-	expr parser.IExpressionContext,
 	sym *symbol.Symbol,
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (varEntry, bool) {
 	body := sym.Target
-	name, call := parser.ExpressionCall(expr)
 	line := ctx.AST.GetStart().GetLine()
 	shell.names[shell.scopeKey(sym)] = sym.Name
+	shell.addressed.Add(shell.scopeKey(sym))
 	scope, ok := shell.topLevel(kg, line, func() (ir.Scope, bool) {
 		if !hasSteps(ctx, body) {
 			return ir.Scope{}, false
 		}
-		var passed []symbol.Argument
-		if call != nil {
-			passed = symbol.CallArguments(call)
-		}
-		args, ok := bindArgs(ctx, body, name.String(), passed, true, kg, shell)
+		args, ok := bindDeclared(ctx, sym, kg, shell)
 		if !ok {
 			return ir.Scope{}, false
 		}
@@ -3855,8 +3905,7 @@ func lowerStage(
 	}
 
 	// A start at a named member leaves the flows stopped, so they get their own scope.
-	_, addressed := shell.names[shell.instanceKey]
-	if addressed && len(named) > 0 && len(flows) > 0 {
+	if shell.addressed.Contains(shell.instanceKey) && len(named) > 0 && len(flows) > 0 {
 		members = append(ir.Members{{Scope: &ir.Scope{
 			Key:      kg.generate("$flows", ""),
 			Mode:     ir.ScopeModeParallel,

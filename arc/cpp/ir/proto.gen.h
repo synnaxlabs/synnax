@@ -324,6 +324,8 @@ inline std::pair<::arc::ir::pb::Scope, x::errors::Error> Scope::to_proto() const
         *pb.add_transitions() = v;
     }
     pb.set_label(this->label);
+    for (const auto &item: this->start)
+        pb.add_start(item);
     return {pb, x::errors::NIL};
 }
 
@@ -360,6 +362,8 @@ Scope::from_proto(const ::arc::ir::pb::Scope &pb) {
         ))
         return {{}, err};
     cpp.label = pb.label();
+    for (const auto &item: pb.start())
+        cpp.start.push_back(item);
     return {cpp, x::errors::NIL};
 }
 

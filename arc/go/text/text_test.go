@@ -11654,6 +11654,44 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		Expect(scopes).To(HaveLen(1))
 	})
 
+	DescribeTable("Should start a new copy of a sequence at the stage after inline",
+		func(ctx SpecContext, lines, holder string, start []string) {
+			top := findTopLevelScope(analyze(ctx, declaration+`
+				a := main(50.0, valve)
+			`+lines), holder)
+			copies := lo.FilterMap(
+				slices.Concat(append(top.Strata, top.Steps)...),
+				func(m ir.Member, _ int) (ir.Scope, bool) {
+					if m.Scope == nil || m.Scope.Label != "main" {
+						return ir.Scope{}, false
+					}
+					return *m.Scope, true
+				},
+			)
+			Expect(copies).To(HaveLen(1))
+			Expect(copies[0].Start).To(Equal(start))
+			Expect(copies[0].Steps).To(HaveLen(2))
+		},
+		Entry("in a stage", `
+			stage holder {
+				inline a.vent
+			}
+			start => holder
+		`, "holder", []string{"vent"}),
+		Entry("as a step of a sequence", `
+			sequence holder {
+				inline a.vent
+			}
+			start => holder
+		`, "holder", []string{"vent"}),
+		Entry("with no member", `
+			stage holder {
+				inline a
+			}
+			start => holder
+		`, "holder", nil),
+	)
+
 	DescribeTable("Should start the copy of a body at the member that a flow names",
 		func(ctx SpecContext, source string, path ...string) {
 			scope := findTopLevelScope(analyze(ctx, source), "a")
@@ -11782,6 +11820,29 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			})))
 			Expect(flows).To(HaveLen(2))
 		})
+
+		DescribeTable(
+			"Should hold them in one scope only for an inline copy at a member",
+			func(ctx SpecContext, use string, start []string, flows int) {
+				inter := analyze(ctx, monitor+`
+					a := monitor
+					stage holder {
+						`+use+`
+					}
+					start => holder
+				`)
+				_, held := split(findTopLevelScope(inter, "holder"))
+				Expect(held).To(HaveLen(1))
+				Expect(held[0].Key).To(HavePrefix("$monitor"))
+				Expect(held[0].Start).To(Equal(start))
+				_, scopes := split(held[0])
+				Expect(lo.CountBy(scopes, func(s ir.Scope) bool {
+					return strings.HasPrefix(s.Key, "$flows")
+				})).To(Equal(flows))
+			},
+			Entry("that starts at a member", "inline a.watch", []string{"watch"}, 1),
+			Entry("that starts at no member", "inline a", nil, 0),
+		)
 
 		DescribeTable("Should keep them in a stage that needs no scope for them",
 			func(ctx SpecContext, source, key string) {

@@ -334,7 +334,7 @@ func bodyUses(
 		}
 	}
 	if use != nil {
-		if callee := flow.UsedBody(ctx.WithScope(scope), use); callee != nil {
+		if callee, _, _ := flow.InlinedBody(ctx.WithScope(scope), use); callee != nil {
 			visit(callee, use)
 		}
 	}

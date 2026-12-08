@@ -169,6 +169,8 @@ class Scheduler {
         std::vector<MemberState> members;
         /// @brief resolves `=> name` transition targets to member indices.
         std::unordered_map<std::string, size_t> member_by_key;
+        /// @brief index of each member down to the one that the scope starts at.
+        std::vector<size_t> start;
         /// @brief transition_owner[i] is the step index that owns
         /// transition i's `on`-handle source, or NO_INDEX if the source is
         /// outside this scope. Transitions owned by inactive steps are
@@ -519,6 +521,11 @@ private:
     /// fire via mark_changed; gated children with no handle stay inert
     /// (used for named top-level scopes awaiting an external trigger).
     void activate_scope(ScopeState &state) {
+        if (!state.start.empty()) {
+            const auto idx = static_cast<size_t>(&state - this->scopes.data());
+            this->start_at(idx, state.start);
+            return;
+        }
         state.active = true;
         this->scopes_changed = true;
         if (state.ir.mode == ir::ScopeMode::Sequential) {
@@ -757,6 +764,14 @@ validate(const ir::Scope &scope, const std::unordered_set<std::string> &top_leve
                         x::strings::join(a.path, ".")
                 );
     }
+    const ir::Scope *at = &scope;
+    for (const auto &key: scope.start)
+        if (at = member_scope(*at, key); at == nullptr)
+            return x::errors::Error(
+                x::errors::VALIDATION,
+                "scope " + scope.key + " has a start that names no scope: " +
+                    x::strings::join(scope.start, ".")
+            );
     for (const auto &stratum: scope.strata)
         for (const auto &m: stratum)
             if (m.scope)
@@ -967,6 +982,8 @@ private:
                     }
                 );
             }
+        if (auto start = this->member_path(idx, state.ir.start); start.has_value())
+            state.start = std::move(*start);
         this->resolve_transitions(idx);
         for (auto &m: state.members)
             if (m.scope != NO_INDEX) this->register_scope(m.scope);

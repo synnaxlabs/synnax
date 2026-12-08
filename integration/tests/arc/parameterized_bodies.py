@@ -614,6 +614,41 @@ stage station(level chan f32, echo chan f32, valve chan bool, seen chan f32) {
 station_a := station(pb_purge_level, pb_purge_echo, pb_purge_valve, pb_purge_seen)
 pb_start => station_a
 pb_purge_again => station_a.purge
+
+// ──── inline with a variable ────
+sequence dose(limit f32, level chan f32, opened chan bool, at chan f32) {
+    stage open {
+        true -> opened
+        1 -> at
+        level > limit => next
+    }
+    stage close {
+        2 -> at
+    }
+}
+dose_top := dose(10, pb_inl_level, pb_inl_top_opened, pb_inl_top_at)
+dose_end := dose(10, pb_inl_level, pb_inl_end_opened, pb_inl_end_at)
+stage inl_top {
+    inline dose_top
+}
+stage inl_end {
+    inline dose_end.close
+}
+pb_inl_go => inl_top
+pb_inl_go => inl_end
+
+// ──── inline with a member of a stage ────
+mon_inl := monitor(
+    300,
+    pb_mon_level,
+    pb_mon_inl_echo,
+    pb_mon_inl_pressure,
+    pb_mon_inl_temp
+)
+stage inl_mon {
+    inline mon_inl.pressure
+}
+pb_inl_go => inl_mon
 """)
 
 BOOL = sy.DataType.BOOLEAN
@@ -661,6 +696,8 @@ INPUTS: dict[str, sy.DataType] = {
     "pb_mon_level": F32,
     "pb_purge_level": F32,
     "pb_purge_again": BOOL,
+    "pb_inl_go": BOOL,
+    "pb_inl_level": F32,
 }
 
 # The automation writes these channels, and the case reads them.
@@ -750,6 +787,11 @@ OUTPUTS: dict[str, sy.DataType] = {
     "pb_purge_echo": F32,
     "pb_purge_valve": BOOL,
     "pb_purge_seen": F32,
+    "pb_inl_top_opened": BOOL,
+    "pb_inl_top_at": F32,
+    "pb_inl_end_opened": BOOL,
+    "pb_inl_end_at": F32,
+    "pb_mon_inl_echo": F32,
 }
 OUTPUTS |= {line.channel: BOOL for line in EXITS}
 OUTPUTS |= {line.alive: F32 for line in EXITS}
@@ -780,6 +822,8 @@ COUNTED: list[str] = [
     "pb_mon_run_temp",
     "pb_mon_stop_pressure",
     "pb_mon_stop_temp",
+    "pb_mon_inl_pressure",
+    "pb_mon_inl_temp",
 ]
 
 
@@ -839,6 +883,11 @@ class ParameterizedBodies(ArcCase):
         runs restarts only that member.
     26. A member of a copy of a stage ends, and the stage runs on. A line that names
         the member restarts it.
+    27. An inline names a variable. It runs a new copy of the sequence with the
+        arguments of the variable. With a stage after the variable, the new copy of
+        the sequence starts at that stage.
+    28. An inline names a member of a stage through a variable. The new copy of the
+        stage runs only that member.
     """
 
     arc_source = AUTOMATION_SOURCE.template
@@ -898,6 +947,7 @@ class ParameterizedBodies(ArcCase):
         self._verify_go_to_any_stage()
         self._verify_start_at_a_member()
         self._verify_restart_of_an_ended_member()
+        self._verify_inline_of_a_variable()
 
     def _wait_for_ready(self, *channels: str) -> None:
         for channel in channels:
@@ -1275,3 +1325,28 @@ class ParameterizedBodies(ArcCase):
         self.log("Driving the level above 5 for purge to go to its last stage again")
         self.writer.write("pb_purge_level", 6.0)
         self.wait_for_eq("pb_purge_valve", 0)
+
+    def _verify_inline_of_a_variable(self) -> None:
+        self.log("No inline copy can run before its holder starts")
+        for name in ("pb_inl_top_at", "pb_inl_end_at"):
+            if self.read_tlm(name) is not None:
+                self.fail(f"{name} has a value before pb_inl_go")
+        self._wait_for_count("pb_mon_inl_pressure", 0, "pb_start")
+        self.log("Writing pb_inl_go=1 for each holder to start its inline copy")
+        self.writer.write("pb_inl_go", 1)
+        self.wait_for_eq("pb_inl_top_opened", 1)
+        self.wait_for_eq("pb_inl_top_at", 1)
+        self.wait_for_eq("pb_inl_end_at", 2)
+        if self.read_tlm("pb_inl_end_opened") is not None:
+            self.fail("The inline copy of dose_end ran its stage open")
+        self.log("Writing pb_inl_level=15 for the copy of dose_top to go to close")
+        self.writer.write("pb_inl_level", 15.0)
+        self.wait_for_eq("pb_inl_top_at", 2)
+        self.log("The inline copy of mon_inl must run only its member pressure")
+        self._wait_for_count("pb_mon_inl_pressure", 1, "pb_inl_go")
+        self._wait_for_count("pb_mon_inl_temp", 0, "pb_inl_go")
+        self.log("Writing pb_mon_level=4 for mon_run to add its offset")
+        self.writer.write("pb_mon_level", 4.0)
+        self.wait_for_eq("pb_mon_run_echo", 104)
+        if self.read_tlm("pb_mon_inl_echo") is not None:
+            self.fail("The inline copy of mon_inl ran the flow of its stage")

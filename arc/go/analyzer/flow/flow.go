@@ -604,9 +604,7 @@ func resolveFunc[T antlr.ParserRuleContext](
 		return nil, name
 	}
 	if sym.Kind != symbol.KindFunction {
-		ctx.Diagnostics.Add(
-			codes.NotCallable.Atf(ctx.AST, "%s is not a function", name),
-		)
+		ctx.Diagnostics.Add(notCallable(ctx.AST, sym, name))
 		return nil, name
 	}
 	return sym, name

@@ -225,6 +225,7 @@ class Scope(BaseModel):
             holds only exits.
         label: Is the text that a status shows for the scope. A scope with no label is
             not shown.
+        start: Contains the key of each member down to the one the scope starts at.
     """
 
     key: str
@@ -235,6 +236,7 @@ class Scope(BaseModel):
     steps: Members = Field(default_factory=list)
     transitions: list[Transition] = Field(default_factory=list)
     label: str
+    start: list[str] = Field(default_factory=list)
 
 
 class IR(BaseModel):

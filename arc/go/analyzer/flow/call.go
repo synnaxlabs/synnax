@@ -220,6 +220,10 @@ func inlineTarget(
 	case parser.IFunctionContext:
 		target.Head, target.Tail = parser.FunctionNameParts(n)
 	}
+	if variable := ctx.Scope.BodyCopy(target.Head); variable != nil {
+		checkInlineCopy(ctx, node, variable, target)
+		return nil
+	}
 	// ResolveQualified would warn about a deprecated name a second time.
 	sym, err := ctx.Scope.ResolveMember(ctx, target.Head, target.Tail)
 	if err != nil {
@@ -236,6 +240,72 @@ func inlineTarget(
 	}
 	ctx.Diagnostics.Add(codes.TransitionTarget.Atf(node, detail, name))
 	return nil
+}
+
+// checkInlineCopy reports a call of variable or a name that is no member of its body.
+func checkInlineCopy(
+	ctx context.Context[parser.IInlineBodyContext],
+	node antlr.ParserRuleContext,
+	variable *symbol.Symbol,
+	name parser.Name,
+) {
+	if _, call := node.(parser.IFunctionContext); call {
+		ctx.Diagnostics.Add(notCallable(node, variable, name.Head))
+		return
+	}
+	if name.Tail == "" {
+		return
+	}
+	member, err := ctx.Scope.ResolveName(ctx, name)
+	if err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, node))
+		return
+	}
+	if member.Kind != symbol.KindSequence && member.Kind != symbol.KindStage {
+		ctx.Diagnostics.Add(codes.TransitionTarget.Atf(
+			node, "cannot inline '%s', which is not a stage or sequence", name,
+		))
+	}
+}
+
+// notCallable returns the diagnostic for a call of name, which names sym.
+func notCallable(
+	node antlr.ParserRuleContext,
+	sym *symbol.Symbol,
+	name string,
+) diagnostics.Diagnostic {
+	if !sym.NamesBodyCopy() {
+		return codes.NotCallable.Atf(node, "%s is not a function", name)
+	}
+	return codes.NotCallable.Atf(
+		node,
+		"'%s' names a variable of a %s and takes no arguments",
+		name,
+		BodyNoun(sym.Target),
+	)
+}
+
+// InlinedBody returns the body, the variable, and the start member that use names.
+func InlinedBody[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	use antlr.ParserRuleContext,
+) (body, variable *symbol.Symbol, start string) {
+	id, ok := use.(parser.IIdentifierContext)
+	if !ok {
+		return UsedBody(ctx, use), nil, ""
+	}
+	name := parser.IdentifierName(id)
+	if variable = ctx.Scope.BodyCopy(name.Head); variable == nil {
+		return UsedBody(ctx, use), nil, ""
+	}
+	if name.Tail != "" {
+		member, err := ctx.Scope.ResolveName(ctx, name)
+		if err != nil ||
+			(member.Kind != symbol.KindSequence && member.Kind != symbol.KindStage) {
+			return nil, nil, ""
+		}
+	}
+	return variable.Target, variable, name.Tail
 }
 
 // needsCall returns the diagnostic for the bare name of a body with parameters.

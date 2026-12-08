@@ -380,9 +380,6 @@ protected:
         );
     }
 
-private:
-    int ticks = 0;
-
     /// @brief builds a program whose root runs each trigger and then the scope top.
     std::unique_ptr<Scheduler> start(
         ir::Scope top,
@@ -403,6 +400,9 @@ private:
         ir.root = root_scope(std::move(members));
         return this->build(std::move(ir));
     }
+
+private:
+    int ticks = 0;
 };
 
 TEST_F(ActivationPathTest, StartsAStoppedSequenceAtTheStep) {
@@ -603,6 +603,106 @@ TEST_F(ActivationPathTest, KeepsAnActiveStepThatThePathGoesThrough) {
     EXPECT_EQ(idle.next_called, 0);
     EXPECT_EQ(pressure.next_called, 2);
     EXPECT_EQ(temp.next_called, 1);
+}
+
+TEST_F(ActivationPathTest, StartsASequenceAtItsStartWhenItsActivationFires) {
+    const auto &first = mock("first_node");
+    const auto &second = mock("second_node");
+    auto main = sequential_scope("main", {leaf("first"), leaf("second")});
+    main.start = {"second"};
+    main.activations = {activate(fire_on("at", {1, 2}))};
+    const auto s = start(std::move(main), {"at"}, {"first_node", "second_node"});
+    tick(*s);
+    EXPECT_EQ(first.next_called, 0);
+    EXPECT_EQ(second.next_called, 1);
+    tick(*s);
+    EXPECT_EQ(first.next_called, 0);
+    EXPECT_EQ(second.next_called, 2);
+}
+
+TEST_F(ActivationPathTest, StartsAnAlwaysLiveSequenceAtItsStartWithItsHolder) {
+    const auto &first = mock("first_node");
+    const auto &second = mock("second_node");
+    auto inner = sequential_scope("main", {leaf("first"), leaf("second")});
+    inner.start = {"second"};
+    inner.liveness = ir::Liveness::Always;
+    auto holder = parallel_scope(
+        "holder",
+        {stratum_of({ir::scope_member(std::move(inner))})}
+    );
+    holder.activations = {activate(fire_on("at", {1}))};
+    const auto s = start(std::move(holder), {"at"}, {"first_node", "second_node"});
+    tick(*s);
+    EXPECT_EQ(first.next_called, 0);
+    EXPECT_EQ(second.next_called, 1);
+}
+
+TEST_F(ActivationPathTest, StartsAStepOfASequenceAtItsOwnStart) {
+    const auto &first = mock("first_node");
+    const auto &second = mock("second_node");
+    auto inner = sequential_scope("main", {leaf("first"), leaf("second")});
+    inner.start = {"second"};
+    auto holder = sequential_scope("holder", {ir::scope_member(std::move(inner))});
+    holder.activations = {activate(fire_on("at", {1}))};
+    const auto s = start(std::move(holder), {"at"}, {"first_node", "second_node"});
+    tick(*s);
+    EXPECT_EQ(first.next_called, 0);
+    EXPECT_EQ(second.next_called, 1);
+}
+
+TEST_F(ActivationPathTest, StartsOnlyTheMemberOfAStageAtItsStart) {
+    const auto &v = mock("V");
+    const auto &flows = mock("flows_node");
+    const auto &pressure = mock("pressure_node");
+    const auto &temp = mock("temp_node");
+    auto top = monitor();
+    top.start = {"pressure"};
+    top.activations = {activate(fire_on("at", {1}))};
+    const auto s = start(
+        std::move(top),
+        {"at"},
+        {"V", "flows_node", "pressure_node", "temp_node"}
+    );
+    const int resets = v.reset_called;
+    tick(*s);
+    EXPECT_EQ(pressure.next_called, 1);
+    EXPECT_EQ(flows.next_called, 0);
+    EXPECT_EQ(temp.next_called, 0);
+    EXPECT_EQ(v.reset_called, resets + 1);
+}
+
+TEST_F(ActivationPathTest, StartsAtTheEndOfAStartOfTwoKeys) {
+    const auto &idle = mock("idle_node");
+    const auto &pressure = mock("pressure_node");
+    const auto &temp = mock("temp_node");
+    auto main = sequential_scope("main", {leaf("idle"), ir::scope_member(monitor())});
+    main.start = {"monitor", "pressure"};
+    main.activations = {activate(fire_on("at", {1}))};
+    const auto s = start(
+        std::move(main),
+        {"at"},
+        {"V", "flows_node", "idle_node", "pressure_node", "temp_node"}
+    );
+    tick(*s);
+    EXPECT_EQ(idle.next_called, 0);
+    EXPECT_EQ(pressure.next_called, 1);
+    EXPECT_EQ(temp.next_called, 0);
+}
+
+TEST(ValidateTest, RejectsAStartAtAMissingMember) {
+    auto main = sequential_scope("main", {leaf("first")});
+    main.start = {"second"};
+    const auto err = validate(root_scope({ir::scope_member(std::move(main))}));
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_EQ(err.data(), "scope main has a start that names no scope: second");
+}
+
+TEST(ValidateTest, RejectsAStartAtAMissingMemberOfAMember) {
+    auto main = sequential_scope("main", {leaf("first")});
+    main.start = {"first", "inner"};
+    const auto err = validate(root_scope({ir::scope_member(std::move(main))}));
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_EQ(err.data(), "scope main has a start that names no scope: first.inner");
 }
 
 TEST(ValidateTest, AcceptsAnActivationPathToAScope) {

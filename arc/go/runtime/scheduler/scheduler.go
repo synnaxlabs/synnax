@@ -105,6 +105,8 @@ type scope struct {
 	members []member
 	// memberByKey resolves `=> name` transition targets to member indices.
 	memberByKey map[string]int
+	// start is the index of each member down to the one that the scope starts at.
+	start []int
 	// transitionOwner[i] is the step index that owns transition i's
 	// `on`-handle source, or -1 if the source is outside this scope.
 	// Transitions owned by inactive steps are skipped each cycle.
@@ -461,6 +463,10 @@ func (s *Scheduler) resetLeafNode(m *member) {
 // Activation handle to fire via markChanged; gated children with no handle stay inert
 // (used for named top-level scopes awaiting an external trigger).
 func (s *Scheduler) activateScope(ss *scope) {
+	if len(ss.start) > 0 {
+		s.startAt(ss, ss.start)
+		return
+	}
 	ss.active = true
 	s.scopesChanged = true
 	if ss.ir.Mode == ir.ScopeModeSequential {

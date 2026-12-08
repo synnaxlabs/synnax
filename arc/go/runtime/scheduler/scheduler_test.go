@@ -4361,6 +4361,124 @@ var _ = Describe("Scheduler", func() {
 			})
 		})
 
+		Context("With a start on the scope", func() {
+			var v, first, second, flows, pressure, temp *MockNode
+			BeforeEach(func() {
+				v = mock("V")
+				first = mock("first_node")
+				second = mock("second_node")
+				flows = mock("flows_node")
+				pressure = mock("pressure_node")
+				temp = mock("temp_node")
+			})
+			main := func(start ...string) ir.Scope {
+				sc := sequentialScope(
+					"main",
+					[]ir.Member{leaf("first"), leaf("second"), {Scope: new(monitor())}},
+				)
+				sc.Strata = []ir.Members{stratum(ir.Member{NodeKey: new("W")})}
+				sc.Start = start
+				return sc
+			}
+			run := func(top ir.Scope) *scheduler.Scheduler {
+				GinkgoHelper()
+				mock("W")
+				return build(program(
+					top,
+					[]string{"at"},
+					"V", "W", "first_node", "second_node", "flows_node",
+					"pressure_node", "temp_node",
+				))
+			}
+
+			It("Should start a sequence at the step when its activation fires", func(
+				ctx SpecContext,
+			) {
+				top := main("second")
+				top.Activations = []ir.Activation{activate(fireOn("at", 1, 2))}
+				s := run(top)
+				tick(ctx, s)
+				Expect(first.NextCalled).To(Equal(0))
+				Expect(second.NextCalled).To(Equal(1))
+				tick(ctx, s)
+				Expect(first.NextCalled).To(Equal(0))
+				Expect(second.NextCalled).To(Equal(2))
+			})
+
+			It("Should start an always-live sequence at the step with its holder", func(
+				ctx SpecContext,
+			) {
+				inner := main("second")
+				inner.Liveness = ir.LivenessAlways
+				top := parallelScope("holder", stratum(ir.Member{Scope: &inner}))
+				top.Activations = []ir.Activation{activate(fireOn("at", 1))}
+				s := run(top)
+				tick(ctx, s)
+				Expect(first.NextCalled).To(Equal(0))
+				Expect(second.NextCalled).To(Equal(1))
+			})
+
+			It("Should start a step of a sequence at its own step", func(
+				ctx SpecContext,
+			) {
+				top := sequentialScope(
+					"holder",
+					[]ir.Member{{Scope: new(main("second"))}},
+				)
+				top.Activations = []ir.Activation{activate(fireOn("at", 1))}
+				s := run(top)
+				tick(ctx, s)
+				Expect(first.NextCalled).To(Equal(0))
+				Expect(second.NextCalled).To(Equal(1))
+			})
+
+			It("Should start only the member of a stage", func(ctx SpecContext) {
+				top := monitor()
+				top.Start = []string{"pressure"}
+				top.Activations = []ir.Activation{activate(fireOn("at", 1))}
+				s := run(top)
+				resets := v.ResetCalled
+				tick(ctx, s)
+				Expect(pressure.NextCalled).To(Equal(1))
+				Expect(flows.NextCalled).To(Equal(0))
+				Expect(temp.NextCalled).To(Equal(0))
+				Expect(v.ResetCalled).To(Equal(resets + 1))
+			})
+
+			It("Should start at the end of a start of two keys", func(ctx SpecContext) {
+				top := main("monitor", "pressure")
+				top.Activations = []ir.Activation{activate(fireOn("at", 1))}
+				s := run(top)
+				tick(ctx, s)
+				Expect(first.NextCalled).To(Equal(0))
+				Expect(pressure.NextCalled).To(Equal(1))
+				Expect(temp.NextCalled).To(Equal(0))
+			})
+
+			DescribeTable(
+				"Should return an error on a start that names no scope",
+				func(start ...string) {
+					mock("at", true)
+					mock("W")
+					top := main(start...)
+					prog := program(
+						top,
+						[]string{"at"},
+						"V", "W", "first_node", "second_node", "flows_node",
+						"pressure_node", "temp_node",
+					)
+					Expect(scheduler.New(prog, nodes)).Error().To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(
+							"scope main has a start that names no scope: ",
+						)),
+					))
+				},
+				Entry("a missing member", "third"),
+				Entry("a missing member of a member", "first", "inner"),
+			)
+		})
+
 		DescribeTable(
 			"Should return an error on a path that names no scope",
 			func(path ...string) {
