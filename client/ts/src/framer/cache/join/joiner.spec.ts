@@ -214,7 +214,8 @@ describe("Joiner", () => {
           message: "Failed to read channel data",
           description: `You do not have permission to do that. access to channel ${denied} denied`,
         });
-      // A gap sends the whole join back to wait, and the allowed member lands again.
+      // The missed marker of a dropped span sends the whole join back to wait, and the
+      // allowed member lands again.
       core.advance(TimeSpan.seconds(2), false);
       const gap = core.now();
       await expect
