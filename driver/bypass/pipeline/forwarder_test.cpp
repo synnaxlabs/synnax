@@ -2369,6 +2369,8 @@ TEST_F(ForwarderSpoolTest, StopsAReplayAtAnUnreadSegment) {
 }
 #endif
 
+#ifndef _WIN32
+// Windows has no file permission that keeps the replay from reading the segment.
 /// @brief it should give a spill segment that it cannot read to the drainer after
 /// read_attempts tries, and open the next writer at the first frame after it.
 TEST_F(ForwarderSpoolTest, GivesAnUnreadSegmentToTheDrainer) {
@@ -2420,6 +2422,7 @@ TEST_F(ForwarderSpoolTest, GivesAnUnreadSegmentToTheDrainer) {
     );
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
+#endif
 
 /// @brief it should commit a replay on the Core once forward_size bytes and
 /// commit_interval pass, so the rest of the replay starts after the confirmed frames.
@@ -2497,6 +2500,8 @@ TEST_F(ForwarderSpoolTest, CountsAnUncontrolledReplayCommitAsDropped) {
     EXPECT_TRUE(this->spool->segments().empty());
 }
 
+#ifndef _WIN32
+// Windows has no file permission that keeps the replay from reading the segment.
 /// @brief it should keep a spill that a Core error stops, and send the rest of it
 /// through the next live writer before newer frames.
 TEST_F(ForwarderSpoolTest, ReplaysTheRestOfASpillThroughTheNextWriter) {
@@ -2546,6 +2551,7 @@ TEST_F(ForwarderSpoolTest, ReplaysTheRestOfASpillThroughTheNextWriter) {
     ASSERT_TRUE(this->spool->segments().empty());
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
+#endif
 
 /// @brief it should count a replayed frame that the Core refuses as an overlap of a
 /// frame that an earlier writer sent as delivered, and go on after it.
