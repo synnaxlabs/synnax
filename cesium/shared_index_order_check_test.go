@@ -23,10 +23,10 @@ import (
 
 var _ = Describe("Check: the index of a claim that two writers share, after a commit "+
 	"that skips the data channel", func() {
-	It("Should read the same stamps over each time range, and keep the index in order "+
-		"when a later writer opens inside the stamps of the claim",
-		func(ctx SpecContext) {
-			db := DeferClose(openDBOnFS(ctx, xfs.NewMem()))
+	DescribeTable("Should read the same stamps over each time range, and keep the "+
+		"index in order when a later writer opens inside the stamps of the claim",
+		func(ctx SpecContext, opts ...cesium.Option) {
+			db := mustOpenDBOnFS(ctx, xfs.NewMem(), opts...)
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			Expect(db.CreateChannel(
 				ctx,
@@ -57,7 +57,14 @@ var _ = Describe("Check: the index of a claim that two writers share, after a co
 				return out
 			}
 			skipData := func(k cesium.ChannelKey) bool { return k == data }
-			a, b := MustSucceed(open(1)), MustSucceed(open(1))
+			a := MustSucceed(open(1))
+			b, err := open(1)
+			if err != nil {
+				// A layout that refuses to share the claim cannot reach the case.
+				Expect(err).To(matchHeld(idx, telem.SecondTS.Range(telem.TimeStampMax)))
+				Expect(a.Close()).To(Succeed())
+				return
+			}
 			MustSucceed2(a.Write(ctx, frame(1), nil))
 			MustSucceed2(b.Write(ctx, frame(2), nil))
 			MustSucceed2(b.Write(ctx, frame(3), nil))
@@ -86,5 +93,8 @@ var _ = Describe("Check: the index of a claim that two writers share, after a co
 			for i := 1; i < len(all); i++ {
 				Expect(all[i]).To(BeNumerically(">", all[i-1]), "%v", all)
 			}
-		})
+		},
+		Entry("in the old layout"),
+		Entry("in the pointer log", cesium.WithPointerLog()),
+	)
 })
