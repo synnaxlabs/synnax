@@ -1826,6 +1826,95 @@ var _ = Describe("Channel", func() {
 				},
 			)
 		})
+
+		Describe("Stretches", func() {
+			st := telem.NewAlignment
+			expectFire := func(ctx SpecContext, src rnode.Node, value float32) {
+				GinkgoHelper()
+				Expect(firesOn(ctx, src)).To(BeTrue(), "%v must fire", value)
+				Expect(emittedValue("s0")).To(Equal(value))
+			}
+
+			It(
+				"Should fire on each sample of a stored session after a stream-only session",
+				func(ctx SpecContext) {
+					src := newSource("s0", 30)
+					writeData(30, 31, 1, 1000, st(telem.LeadingDomain, 0))
+					expectFire(ctx, src, 1)
+					for i := range uint32(3) {
+						channelState.ClearReads()
+						writeData(
+							30,
+							31,
+							float32(2+i),
+							telem.TimeStamp(2000+i),
+							st(5, i),
+						)
+						expectFire(ctx, src, float32(2+i))
+					}
+				},
+			)
+
+			It(
+				"Should fire on live data after a backfill with a higher stretch number",
+				func(ctx SpecContext) {
+					src := newSource("s0", 30)
+					writeData(30, 31, 1, 3000, st(3, 0))
+					expectFire(ctx, src, 1)
+					channelState.ClearReads()
+					writeData(30, 31, 2, 1000, st(7, 0))
+					expectFire(ctx, src, 2)
+					channelState.ClearReads()
+					writeData(30, 31, 3, 3001, st(3, 1))
+					expectFire(ctx, src, 3)
+				},
+			)
+
+			It(
+				"Should fire on each series of a buffer of two stretches on two passes",
+				func(ctx SpecContext) {
+					src := newSource("s0", 30)
+					writeData(30, 31, 7, 1000, st(7, 0))
+					writeData(30, 31, 3, 2000, st(3, 0))
+					expectFire(ctx, src, 7)
+					expectFire(ctx, src, 3)
+					Expect(firesOn(ctx, src)).To(BeFalse())
+				},
+			)
+
+			It(
+				"Should fire on a later series of a lower stretch after a Reset",
+				func(ctx SpecContext) {
+					src := newSource("s0", 30)
+					writeData(30, 31, 7, 1000, st(7, 0))
+					src.Reset(rnode.Context{Cycle: rnode.Cycle{Now: 1500}})
+					Expect(firesOn(ctx, src)).To(BeFalse())
+					channelState.ClearReads()
+					writeData(30, 31, 1, 1400, st(3, 0))
+					Expect(firesOn(ctx, src)).To(BeFalse(),
+						"a sample stamped before the entry must not fire")
+					channelState.ClearReads()
+					writeData(30, 31, 3, 2000, st(3, 1))
+					expectFire(ctx, src, 3)
+				},
+			)
+
+			It(
+				"Should fire on each series of two stretches once",
+				func(ctx SpecContext) {
+					src := newSource("s0", 30)
+					writeData(30, 31, 7, 1000, st(7, 0))
+					expectFire(ctx, src, 7)
+					Expect(firesOn(ctx, src)).To(BeFalse())
+					channelState.ClearReads()
+					writeData(30, 31, 3, 2000, st(3, 0))
+					expectFire(ctx, src, 3)
+					Expect(firesOn(ctx, src)).To(BeFalse())
+					channelState.ClearReads()
+					Expect(firesOn(ctx, src)).To(BeFalse())
+				},
+			)
+		})
 	})
 
 	Describe("Sink Node", func() {
