@@ -159,6 +159,16 @@ var _ = Describe("Check", func() {
 		})).Error().To(MatchError(ContainSubstring("exports: load packages")))
 	})
 
+	It("Should return an error for a file with a broken package clause", func(
+		ctx SpecContext,
+	) {
+		dir := copyModules(edit{libGo, "package lib\n", "packag lib\n"})
+		Expect(exports.Check(ctx, exports.Config{
+			Modules: []string{filepath.Join(dir, "testdata/a")},
+			GOOS:    []string{"linux"},
+		})).Error().To(MatchError(ContainSubstring("exports: load packages")))
+	})
+
 	It("Should return an error for a type error in a module", func(ctx SpecContext) {
 		dir := copyModules(
 			edit{libGo, "func Used() {}\n", "func Used() { _ = undefined }\n"},

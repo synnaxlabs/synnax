@@ -603,8 +603,8 @@ func parseFile(
 		if !inRoot(root, file) {
 			const mode = parser.AllErrors | parser.ParseComments
 			f, err := parser.ParseFile(fset, file, src, mode)
-			if f != nil {
-				parsed.add(fset.File(f.FileStart))
+			if tf := fset.File(f.FileStart); tf != nil {
+				parsed.add(tf)
 			}
 			return f, err
 		}
