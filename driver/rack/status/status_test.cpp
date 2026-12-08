@@ -802,15 +802,18 @@ TEST(stateTests, WritesOnlyTheRackStatusWhileHeld) {
         Health{
             .variant = ::synnax::status::VARIANT_ERROR,
             .message = "Driver needs an update",
+            .description = "Update the Driver.",
         }
     );
+    const auto notice = std::make_shared<Alert>();
+    notice->raise(Health{.description = "Tasks drop frames."});
     Task hb(
         rack,
         synnax::task::Task{.name = "state", .type = TASK_TYPE, .internal = true},
         create_context(client, rack.key),
         {},
         {},
-        {},
+        {notice},
         hold
     );
     x::defer::defer stop([&hb]() { hb.stop(false); });
@@ -824,6 +827,7 @@ TEST(stateTests, WritesOnlyTheRackStatusWhileHeld) {
     const auto held = beats->last_beat();
     EXPECT_EQ(held.variant, ::synnax::status::VARIANT_ERROR);
     EXPECT_EQ(held.message, "Driver needs an update");
+    EXPECT_EQ(held.description, "Update the Driver. Tasks drop frames.");
     EXPECT_EQ(task_transport->beats.load(), 0);
     // The only task status write is the started status.
     EXPECT_EQ(task_transport->task_writes.load(), 1);
@@ -835,6 +839,12 @@ TEST(stateTests, WritesOnlyTheRackStatusWhileHeld) {
         std::chrono::seconds(10),
         std::chrono::milliseconds(10)
     );
-    EXPECT_EQ(beats->last_beat().message, "Driver is running");
+    notice->clear();
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        beats->last_beat().message,
+        "Driver is running",
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(10)
+    );
 }
 }

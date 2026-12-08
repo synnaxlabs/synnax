@@ -203,16 +203,16 @@ public:
         auto last_beat = x::telem::TimeStamp::now();
         while (breaker.running()) {
             this->loop.wait(breaker);
-            const auto health = this->hold.update->get().value_or(with_notices(
-                with_clock_skew(
+            const auto health = with_notices(
+                this->hold.update->get().value_or(with_clock_skew(
                     with_warning(
                         with_alerts(this->health, this->alerts),
                         this->ctx->rack_warning()
                     ),
                     this->ctx->client->connectivity->state()
-                ),
+                )),
                 this->notices
-            ));
+            );
             synnax::rack::Status status{
                 .name = this->ctx->rack_name(),
                 .variant = health.variant,
