@@ -375,8 +375,9 @@ python my_script.py
 ```
 
 When no source gives a host or credentials, when `SYNNAX_PORT` or
-`SYNNAX_CLIENT_INSECURE` has a value that is not valid, or when `SYNNAX_CA_CERT` is set
-and the variables turn TLS off, the client raises `sy.ValidationError`.
+`SYNNAX_CLIENT_INSECURE` has a value that is not valid, or when a CA certificate comes
+with a choice to turn TLS off, the client raises `sy.ValidationError`. This applies to
+`SYNNAX_CA_CERT` with the variables, and to `ca_cert` with `insecure=True`.
 
   </Fragment>
 
@@ -441,7 +442,9 @@ cannot show. If a script stops at `sy.Synnax()` over SSH, set the environment va
 Both clients connect with TLS by default. For how to give the Core a certificate, see
 [Set up TLS](/reference/enterprise/tls). A Core that runs with `--insecure` does not
 serve TLS. To connect to it, set `insecure` to `True` in Python or `secure` to `false`
-in TypeScript.
+in TypeScript. When a client uses TLS and the Core does not, the client raises `NoTLS`,
+which names the fix. In Python, `NoTLS` comes from the `freighter` package and is a
+subclass of `Unreachable`.
 
 <Client.Tabs exclude={["console"]}>
 
@@ -813,8 +816,8 @@ A Node.js script does not exit until you close the client.
 
 <Field.Item name="ca_cert" id="python-ca-cert" type="str">
   The path to the CA certificate that signs the certificate of the Core. With
-  `insecure=True`, the client raises `ValueError`. With no path, the client trusts the
-  certificate store of the operating system.
+  `insecure=True`, the client raises `sy.ValidationError`. With no path, the client
+  trusts the certificate store of the operating system.
 </Field.Item>
 
 <Field.Item

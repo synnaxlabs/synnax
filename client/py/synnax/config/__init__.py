@@ -304,6 +304,8 @@ NO_CREDENTIALS_MSG = (
 
 DEFAULT_PORT = 9090
 
+_CA_NEEDS_TLS_MSG = "ca_cert requires TLS; leave {} out or set it to {}"
+
 
 def load_options(
     *,
@@ -335,8 +337,8 @@ def load_options(
     :param run_desktop_helper: Runs the key helper of Synnax Desktop.
     :returns: The options, and whether they connect to the Core of Synnax Desktop.
     :raises ValidationError: If the environment variables are not valid, if one source
-        gives insecure and secure that disagree, or if no source gives a host or
-        credentials.
+        gives insecure and secure that disagree, if the ca_cert argument comes with an
+        argument that turns TLS off, or if no source gives a host or credentials.
     :raises ConfigurationError: If no source gives a host and the home directory is
         unknown, if no OS keychain is available to read the key of the saved login, if
         a saved file exists but cannot be read, if the key helper of Synnax Desktop
@@ -360,6 +362,10 @@ def load_options(
         given["secure"] = secure
     if ca_cert:
         given["ca_cert"] = ca_cert
+        if insecure:
+            raise ValidationError(_CA_NEEDS_TLS_MSG.format("insecure", "False"))
+        if secure is False:
+            raise ValidationError(_CA_NEEDS_TLS_MSG.format("secure", "True"))
     from_env = load_env_options(env or {})
     sources: list[Mapping[str, Any]] = [given, from_env]
     if "host" not in given and "host" not in from_env:
