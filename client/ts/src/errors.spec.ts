@@ -25,6 +25,7 @@ import {
   ControlError,
   DisconnectedError,
   ExpiredLicenseError,
+  InternalError,
   InvalidLicenseError,
   InvalidTokenError,
   isConnectionError,
@@ -60,6 +61,10 @@ const NOT_SENT = new Set([
   FreighterError.TYPE,
 ]);
 
+// The Core sends sy.internal for a panic. InternalError holds the client's own failure
+// kinds, so the client decodes the Core's payload as an UnexpectedError.
+const DECODED_AS = new Map([[InternalError.TYPE, UnexpectedError]]);
+
 const isTypedClass = (value: unknown): value is errors.TypedClass =>
   typeof value === "function" &&
   "TYPE" in value &&
@@ -89,6 +94,12 @@ describe("decode", () => {
         type: errorClass.TYPE,
         data: payloadData(errorClass.TYPE),
       });
+      const expected = DECODED_AS.get(errorClass.TYPE);
+      if (expected != null) {
+        expect(decoded, errorClass.TYPE).toBeInstanceOf(expected);
+        expect(expected.matchExact(decoded), errorClass.TYPE).toBe(true);
+        continue;
+      }
       expect(decoded, errorClass.TYPE).toBeInstanceOf(errorClass);
       expect(errorClass.matchExact(decoded), errorClass.TYPE).toBe(true);
     }
