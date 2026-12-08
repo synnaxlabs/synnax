@@ -25,6 +25,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -507,6 +508,7 @@ func load(
 			// Type checking every dependency from source costs less than compiling
 			// export data for it.
 			packages.NeedDeps,
+		Fset:      stdFiles.fset,
 		ParseFile: parseFile(root),
 		Env: append(
 			os.Environ(),
@@ -575,6 +577,16 @@ func inRoot(root, path string) bool {
 	return strings.HasPrefix(path, root+string(filepath.Separator))
 }
 
+// stdFiles holds the parsed files of the standard library for the life of the process,
+// so that each load after the first skips their parse. Each load uses fset, which
+// holds the positions of these files. The files under GOROOT do not change while a
+// process runs.
+var stdFiles = struct {
+	sync.Mutex
+	fset  *token.FileSet
+	files map[string]*ast.File
+}{fset: token.NewFileSet(), files: map[string]*ast.File{}}
+
 // parseFile parses the files of packages. Check reads only the declarations of the
 // standard library, so for a file under root it drops each function body, which saves
 // most of the cost of the type check. An init function keeps an empty body.
@@ -584,9 +596,18 @@ func parseFile(root string) func(*token.FileSet, string, []byte) (*ast.File, err
 			const mode = parser.AllErrors | parser.ParseComments
 			return parser.ParseFile(fset, file, src, mode)
 		}
+		stdFiles.Lock()
+		f, ok := stdFiles.files[file]
+		stdFiles.Unlock()
+		if ok {
+			return f, nil
+		}
 		f, err := parser.ParseFile(fset, file, src, parser.SkipObjectResolution)
-		if f != nil {
+		if err == nil {
 			dropBodies(f)
+			stdFiles.Lock()
+			stdFiles.files[file] = f
+			stdFiles.Unlock()
 		}
 		return f, err
 	}
