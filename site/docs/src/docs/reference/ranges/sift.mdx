@@ -95,7 +95,7 @@ while the Core has a Sift environment.
 
 Then:
 
-1. Select the **Sift connection**, which is the Sift environment to upload to.
+1. Select the **Sift environment** to upload to.
 2. Select the **Asset**. The list holds the assets that Sift has, and starts at the
    asset of the last upload to the environment. To make an asset, click **New asset**
    and enter its name.
@@ -157,7 +157,7 @@ An upload of a range that has not ended sends the data up to the current time.
 
 1. Run the "Create Sift stream task" command from the command palette, or right-click
    the Sift environment in the devices toolbar and select **Create stream task**.
-2. Select the **Sift connection** and the **Asset**.
+2. Select the **Sift environment** and the **Asset**.
 3. Under **Data**, select the **Channels** to send.
 4. Optional: under **Runs**, select **Labels**. A range with one of these labels becomes
    a Sift run.
@@ -230,10 +230,10 @@ channels.
 
 ## Stream task options
 
-| Console label   | Python field | Default | Notes                                                    |
-| --------------- | ------------ | ------- | -------------------------------------------------------- |
-| Sift connection | `device`     | -       | The key of the Sift environment to send to.              |
-| Asset           | `asset`      | -       | The Sift asset that gets the data.                       |
-| Channels        | `channels`   | -       | At least one channel.                                    |
-| Labels          | `labels`     | Empty   | Labels that make a range a Sift run. Empty makes no run. |
-| Auto start      | `auto_start` | Off     | Starts the task when you configure it.                   |
+| Console label    | Python field | Default | Notes                                                    |
+| ---------------- | ------------ | ------- | -------------------------------------------------------- |
+| Sift environment | `device`     | -       | The key of the Sift environment to send to.              |
+| Asset            | `asset`      | -       | The Sift asset that gets the data.                       |
+| Channels         | `channels`   | -       | At least one channel.                                    |
+| Labels           | `labels`     | Empty   | Labels that make a range a Sift run. Empty makes no run. |
+| Auto start       | `auto_start` | Off     | Starts the task when you configure it.                   |

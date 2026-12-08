@@ -22,7 +22,7 @@ export interface UploadMenuItemProps {
 
 /**
  * Opens a modal that uploads the data of a range to Sift. It renders nothing while the
- * Core has no Sift connection.
+ * Core has no Sift environment.
  */
 export const UploadMenuItem = ({ rangeKey, rangeName }: UploadMenuItemProps) => {
   const open = useUploadModal();
@@ -48,7 +48,7 @@ export interface UploadRegionMenuItemProps {
 
 /**
  * Opens a modal that uploads a plain time span to Sift. It renders nothing while the
- * Core has no Sift connection.
+ * Core has no Sift environment.
  */
 export const UploadRegionMenuItem = ({
   name,

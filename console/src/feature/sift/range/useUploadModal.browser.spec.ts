@@ -47,7 +47,7 @@ const createRange = async () =>
 // The device list pages, so a search finds the device however many the Core holds.
 const selectDevice = async (name: string) => {
   fireEvent.click(await findDialogTriggerByText("Select connection"));
-  await pickOption(name, "Search connections...");
+  await pickOption(name, "Search environments...");
 };
 
 const clickUpload = () =>
@@ -178,7 +178,7 @@ describe("Sift.Range.useUploadModal", () => {
       data: { assets: ["pad"], last: "pad" },
     });
     fireEvent.click(await findDialogTriggerByText(first.name));
-    await pickOption(second.name, "Search connections...");
+    await pickOption(second.name, "Search environments...");
     await listedSecond;
     expect(await findDialogTriggerByText("pad")).toBeTruthy();
     expect(screen.queryByText("stand")).toBeNull();
@@ -211,7 +211,7 @@ describe("Sift.Range.useUploadModal", () => {
       message: "Sift is unreachable",
     });
     fireEvent.click(await findDialogTriggerByText(first.name));
-    await pickOption(second.name, "Search connections...");
+    await pickOption(second.name, "Search environments...");
     await listedSecond;
     await waitFor(() =>
       expect(statuses.map((s) => s.message)).toContain("Failed to list Sift assets"),
