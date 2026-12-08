@@ -437,8 +437,8 @@ func revokePasswordSessions(
 
 // OpenLayer opens the service layer using the provided configurations. Later
 // configurations override the fields set in previous ones. If the configuration is
-// invalid, or any services fail to open, Open returns a nil layer and an error. If the
-// returned error is nil, the Layer must be closed by calling Close after use.
+// invalid, or any services fail to open, OpenLayer returns a nil layer and an error. If
+// the returned error is nil, the Layer must be closed by calling Close after use.
 func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	cfg, err := config.New(LayerConfig{}, cfgs...)
 	if err != nil {

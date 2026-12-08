@@ -1045,7 +1045,7 @@ const Plans = ({ device, children }: PlansProps): ReactElement => {
 const Content = ({ device }: PlatformDevice.TaskFormContentProps<Device.Device>) => {
   const topics = PForm.useFieldValue(root.config.topics);
   const records = topics.flatMap((t) => t.records);
-  // The tree selects its first item, a topic, when nothing is selected.
+  // At open, the tree selects the first record. With no records, it selects nothing.
   const [selected, setSelected] = useState<string[]>(() =>
     records.length === 0 ? [] : [records[0].key],
   );

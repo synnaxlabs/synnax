@@ -145,8 +145,8 @@ export class DataType
 
   /**
    * @returns true if the DataType is an unsigned integer.
-   * @example DataType.UINT32.isUnsigned // true
-   * @example DataType.INT32.isUnsigned // false
+   * @example DataType.UINT32.isUnsignedInteger // true
+   * @example DataType.INT32.isUnsignedInteger // false
    */
   get isUnsignedInteger(): boolean {
     return (
@@ -159,8 +159,8 @@ export class DataType
 
   /**
    * @returns true if the DataType is a signed integer.
-   * @example DataType.INT32.isSigned // true
-   * @example DataType.UINT32.isSigned // false
+   * @example DataType.INT32.isSignedInteger // true
+   * @example DataType.UINT32.isSignedInteger // false
    */
   get isSignedInteger(): boolean {
     return (
