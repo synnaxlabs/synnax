@@ -19,6 +19,7 @@ import (
 	"unsafe"
 
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/x/errors"
 	"go.uber.org/zap"
 	"golang.org/x/sys/windows"
 )
@@ -27,8 +28,7 @@ import (
 func syncDir(string) error { return nil }
 
 // The local service runs as SYSTEM, and an administrator can take ownership of any
-// file,
-// so the two accounts get no access to a key file that they could not get.
+// file, so the two accounts get no access to a key file that they could not get.
 const (
 	systemSID = "S-1-5-18"
 	adminsSID = "S-1-5-32-544"
@@ -94,10 +94,17 @@ func createTemp(dir, prefix string) (*os.File, error) {
 	return os.NewFile(uintptr(h), name), nil
 }
 
-// restrictToOwner removes access to the file at path for every account other than its
-// owner, the user of this process, SYSTEM, and the local Administrators group. It logs
-// when it changes the access, and logs a warning when it cannot, because the Core can
-// still run with the key.
+// errExplicitAccess is the error for a key file whose own DACL entries give access to
+// an account other than its trusted ones. An operator set those entries, so the Core
+// leaves them.
+var errExplicitAccess = errors.New(
+	"the key file's own access entries give access to other accounts",
+)
+
+// restrictToOwner removes access to the file at path that other accounts get from its
+// folder. Other accounts are all except its owner, the user of this process, SYSTEM,
+// and the local Administrators group. It logs when it changes the access, and logs a
+// warning when it cannot, because the Core can still run with the key.
 func restrictToOwner(ins alamos.Instrumentation, path string) {
 	changed, err := restrictDACL(path)
 	if err != nil {
@@ -116,8 +123,9 @@ func restrictToOwner(ins alamos.Instrumentation, path string) {
 	}
 }
 
-// restrictDACL gives the file at path a protected DACL for its trusted SIDs, unless its
-// DACL is already protected and allows access to no other SID. It returns whether it
+// restrictDACL gives the file at path a protected DACL for its trusted SIDs when its
+// DACL is empty or inherits access for another SID. It returns errExplicitAccess when
+// an entry that is not inherited gives access to another SID. It returns whether it
 // changed the DACL.
 func restrictDACL(path string) (bool, error) {
 	sd, err := windows.GetNamedSecurityInfo(
@@ -136,16 +144,16 @@ func restrictDACL(path string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	control, _, err := sd.Control()
-	if err != nil {
-		return false, err
-	}
 	dacl, _, err := sd.DACL()
 	if err != nil {
 		return false, err
 	}
-	if control&windows.SE_DACL_PROTECTED != 0 && dacl != nil {
-		if allowsOnly(dacl, sids) {
+	if dacl != nil {
+		inherited, explicit := untrustedAccess(dacl, sids)
+		if explicit {
+			return false, errExplicitAccess
+		}
+		if !inherited {
 			return false, nil
 		}
 	}
@@ -156,7 +164,7 @@ func restrictDACL(path string) (bool, error) {
 	if dacl, _, err = restricted.DACL(); err != nil {
 		return false, err
 	}
-	return true, windows.SetNamedSecurityInfo(
+	if err = windows.SetNamedSecurityInfo(
 		path,
 		windows.SE_FILE_OBJECT,
 		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
@@ -164,28 +172,37 @@ func restrictDACL(path string) (bool, error) {
 		nil,
 		dacl,
 		nil,
-	)
+	); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
-// allowsOnly returns whether every entry of dacl that allows access names one of sids.
-// An allow entry of a type that it cannot read counts as access for another SID.
-func allowsOnly(dacl *windows.ACL, sids []string) bool {
+// untrustedAccess returns whether an inherited entry of dacl allows access to a SID
+// outside sids, and whether an entry that is not inherited does. An allow entry of a
+// type that it cannot read counts as one that is not inherited.
+func untrustedAccess(dacl *windows.ACL, sids []string) (inherited, explicit bool) {
 	for i := range uint32(dacl.AceCount) {
 		var ace *windows.ACCESS_ALLOWED_ACE
 		if err := windows.GetAce(dacl, i, &ace); err != nil {
-			return false
+			return inherited, true
 		}
 		switch ace.Header.AceType {
 		case windows.ACCESS_DENIED_ACE_TYPE:
 			continue
 		case windows.ACCESS_ALLOWED_ACE_TYPE:
 			sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
-			if !slices.Contains(sids, sid.String()) {
-				return false
+			if slices.Contains(sids, sid.String()) {
+				continue
+			}
+			if ace.Header.AceFlags&windows.INHERITED_ACE != 0 {
+				inherited = true
+			} else {
+				explicit = true
 			}
 		default:
-			return false
+			explicit = true
 		}
 	}
-	return true
+	return inherited, explicit
 }

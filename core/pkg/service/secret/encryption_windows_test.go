@@ -101,9 +101,9 @@ var _ = Describe("LoadEncryptionKey", func() {
 		Expect(allowed).To(HaveEach(BeElementOf(user, systemSID, adminsSID)))
 	})
 
-	It("Should restrict an existing key file that everyone can open", func() {
+	It("Should restrict a key file that its folder lets everyone open", func() {
+		setDACL(filepath.Dir(path), "D:(A;OICI;FA;;;WD)", 0)
 		k := writeKey()
-		setDACL(path, "D:(A;;FA;;;WD)", 0)
 		_, _, allowed := readDACL(path)
 		Expect(allowed).To(ContainElement(everyoneSID))
 		Expect(secret.LoadEncryptionKey(alamos.Instrumentation{}, path)).To(Equal(k))
@@ -111,6 +111,18 @@ var _ = Describe("LoadEncryptionKey", func() {
 		Expect(protected).To(BeTrue())
 		Expect(allowed).To(ContainElements(user, owner))
 		Expect(allowed).To(HaveEach(BeElementOf(user, owner, systemSID, adminsSID)))
+	})
+
+	It("Should keep access that the key file's own entries give", func() {
+		k := writeKey()
+		setDACL(
+			path,
+			"D:P(A;;FA;;;"+user+")(A;;FR;;;WD)",
+			windows.PROTECTED_DACL_SECURITY_INFORMATION,
+		)
+		Expect(secret.LoadEncryptionKey(alamos.Instrumentation{}, path)).To(Equal(k))
+		_, _, allowed := readDACL(path)
+		Expect(allowed).To(ConsistOf(user, everyoneSID))
 	})
 
 	It("Should not change an existing key file that is already restricted", func() {
