@@ -514,6 +514,42 @@ var _ = Describe("Channel names", func() {
 	})
 })
 
+var _ = Describe("LocalChannelLimit", func() {
+	It("Should refuse an Arc with more top-level variables than the limit", func(
+		ctx SpecContext,
+	) {
+		limited := MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
+			DB:                db,
+			Table:             arcTable,
+			Channel:           channelSvc,
+			Group:             groupSvc,
+			Task:              taskSvc,
+			MatchTasks:        arcTaskSvc.MatchArcs,
+			Status:            statusSvc,
+			ImEx:              imex.NewService(),
+			TaskSyncDebounce:  5 * telem.Millisecond,
+			LocalChannelLimit: 1,
+		}))
+		a := newAutomation(arc.Base{
+			Name: "local_channel_limit",
+			Source: arc.Source{Variant: arc.TextSource{
+				Text: text.Text{Raw: "a := 1\nb := 2\n"},
+			}},
+		})
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return limited.NewWriter(tx).Create(ctx, &a)
+		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return limited.NewWriter(tx).Delete(ctx, a.Base().Key)
+			})).To(Succeed())
+		})
+		Expect(limited.CompileProgram(ctx, a.Base().Key)).Error().To(MatchError(
+			ContainSubstring("program exceeds the maximum of 1 program-local channels"),
+		))
+	})
+})
+
 var _ = Describe("TaskKeys", func() {
 	It("Should return the tasks of every Arc", func(ctx SpecContext) {
 		tx := DeferClose(db.OpenTx())
