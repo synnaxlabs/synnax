@@ -15,7 +15,7 @@
 //   pnpm --filter @synnaxlabs/pluto bench:browser --base main
 //
 // Options: --pairs <n> (20), --cases live:10,values, --renderers gpu,software,webkit,
-// and --max-load <percent> (Windows, 50).
+// and --max-load <percent> (Windows, 20).
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -49,6 +49,7 @@ import {
   type Comparison,
   countsDiffer,
   createRandom,
+  type Floors,
   median,
   pairOrder,
   quantile,
@@ -410,6 +411,10 @@ interface Pass {
   after: HostState;
   /** Why the host check dropped the pass, or null when it counts. */
   dropped: string | null;
+  /** How long the pass waited for the host to settle, in milliseconds. */
+  waitMs: number;
+  /** How long the pass took from launch to close, in milliseconds. */
+  passMs: number;
 }
 
 type Sample = Pick<Pass, "browser" | "renderer" | "timer" | "measures" | "counts">;
@@ -478,13 +483,24 @@ const keptPass = async (
 ): Promise<Pass[]> => {
   const passes: Pass[] = [];
   for (let i = 0; i < TRIES; i++) {
+    const waited = Date.now();
     await host.settle();
+    const start = Date.now();
     const before = host.read();
     // Both arms of a pair move the pointer to the same points.
     const sample = await measure(r, url, c, createRandom(pair + 1));
     const after = host.read();
     const dropped = host.check(before, after);
-    passes.push({ arm, ...sample, before, after, dropped });
+    const waitMs = start - waited;
+    passes.push({
+      arm,
+      ...sample,
+      before,
+      after,
+      dropped,
+      waitMs,
+      passMs: Date.now() - start,
+    });
     if (dropped == null) break;
     console.log(`  dropped a pass: ${dropped}`);
   }
@@ -536,7 +552,7 @@ interface Row extends Comparison {
 
 const compareAll = (
   results: CaseResult[],
-  floors: Record<string, Record<string, number>>,
+  floors: Record<string, Floors>,
 ): { rows: Row[]; changedCounts: string[] } => {
   const random = createRandom(START_VALUE);
   const rows: Row[] = [];
@@ -547,7 +563,7 @@ const compareAll = (
       const a = kept(result, "a", (p) => p.measures[key]);
       const b = kept(result, "b", (p) => p.measures[key]);
       if (a.length < 2 || b.length < 2) continue;
-      const floor = floors[result.renderer]?.[key] ?? 0;
+      const floor = floors[result.renderer]?.[result.case]?.[key] ?? 0;
       rows.push({
         renderer: result.renderer,
         case: result.case,
@@ -588,10 +604,16 @@ const browserOf = async (r: Renderer): Promise<string> => {
   return version;
 };
 
-const floorsOf = ({ floors }: AACheck): string =>
-  Object.entries(floors)
-    .map(([m, v]) => `${m} ${(v * 100).toFixed(1)}%`)
+// The largest floor of each measure and the case it came from.
+const floorsOf = ({ floors }: AACheck): string => {
+  const largest: Record<string, { floor: number; case: string }> = {};
+  for (const [c, measures] of Object.entries(floors))
+    for (const [m, floor] of Object.entries(measures))
+      if (floor >= (largest[m]?.floor ?? 0)) largest[m] = { floor, case: c };
+  return Object.entries(largest)
+    .map(([m, { floor, case: c }]) => `${m} ${(floor * 100).toFixed(1)}% (${c})`)
     .join(", ");
+};
 
 const fmt = (v: number): string =>
   Math.abs(v) >= 100 ? v.toFixed(0) : v.toPrecision(3);
@@ -604,6 +626,17 @@ const report = (rows: Row[]): string[] =>
       `${r.high.toFixed(3)}] | p ${r.p.toPrecision(2)} | ${r.verdict}`,
   );
 
+const timeOf = (passes: Pass[]): string => {
+  const minutes = (ms: number) => (ms / 60_000).toFixed(1);
+  const wait = passes.reduce((sum, p) => sum + p.waitMs, 0);
+  const run = passes.reduce((sum, p) => sum + p.passMs, 0);
+  const pass = median(passes.map((p) => p.passMs)) / 1000;
+  return (
+    `time: ${passes.length} passes, median pass ${pass.toFixed(1)} s, ` +
+    `${minutes(run)} min in passes, ${minutes(wait)} min waiting for the host`
+  );
+};
+
 const main = async (): Promise<void> => {
   const { values } = parseArgs({
     // pnpm passes the "--" that ends its own options through to the script.
@@ -614,7 +647,7 @@ const main = async (): Promise<void> => {
       pairs: { type: "string", default: "20" },
       cases: { type: "string" },
       renderers: { type: "string", default: "gpu,software" },
-      "max-load": { type: "string", default: "50" },
+      "max-load": { type: "string", default: "20" },
     },
   });
   if (!values.aa && values.base == null) throw new Error("pass --base <ref> or --aa");
@@ -634,6 +667,7 @@ const main = async (): Promise<void> => {
   const floors = readFloors();
   const aaChecks: FloorRecord[] = [];
   const aaRows: Row[] = [];
+  const aaResults: CaseResult[] = [];
   try {
     // A host needs a noise floor for each browser version before it compares builds.
     for (const r of renderers) {
@@ -641,10 +675,16 @@ const main = async (): Promise<void> => {
       if (!values.aa && floors[floorKey(key)] != null) continue;
       console.log(`A/A check: ${r.name} on ${key.browser}`);
       const results = await measureAll(host, port, [r], cases, pairs);
+      aaResults.push(...results);
       const { rows } = compareAll(results, {});
       aaRows.push(...rows);
       const check = checkAA(
-        rows.map(({ measure: m, ratio, p }) => ({ measure: m, ratio, p })),
+        rows.map(({ case: c, measure: m, ratio, p }) => ({
+          case: c,
+          measure: m,
+          ratio,
+          p,
+        })),
       );
       const record = { ...key, date: new Date().toISOString(), check };
       floors[floorKey(key)] = record;
@@ -657,11 +697,12 @@ const main = async (): Promise<void> => {
     if (!values.aa && values.base != null) {
       arms.a = buildBase(values.base);
       results = await measureAll(host, port, renderers, cases, pairs);
-      const hostFloors: Record<string, Record<string, number>> = {};
+      const hostFloors: Record<string, Floors> = {};
       for (const f of Object.values(floors))
         if (f.host === host.name) hostFloors[f.renderer] = f.check.floors;
       compared = compareAll(results, hostFloors);
     }
+    const passes = [...aaResults, ...results].flatMap((r) => r.passes);
     const lines = [
       `host: ${host.name}`,
       ...aaChecks.map(
@@ -671,13 +712,14 @@ const main = async (): Promise<void> => {
       ),
       ...report(compared.rows),
       ...compared.changedCounts.map((c) => `count changed: ${c}`),
-      `dropped passes: ${results.flatMap((r) => r.passes).filter((p) => p.dropped != null).length}`,
+      `dropped passes: ${passes.filter((p) => p.dropped != null).length}`,
+      timeOf(passes),
     ];
     const name = path.join(RESULTS, new Date().toISOString().replace(/[:.]/g, "-"));
     fs.writeFileSync(
       `${name}.json`,
       JSON.stringify(
-        { base: values.base, aa: aaChecks, aaRows, results, ...compared },
+        { base: values.base, aa: aaChecks, aaRows, aaResults, results, ...compared },
         null,
         2,
       ),

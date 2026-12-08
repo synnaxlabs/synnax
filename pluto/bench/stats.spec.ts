@@ -130,36 +130,52 @@ describe("bench statistics", () => {
   });
 
   describe("compare", () => {
-    it("should find a 10% slowdown slower", () => {
+    it("should find a 20% rise higher", () => {
       const random = createRandom(6);
       const a = normal(random, 30, 10, 0.3);
-      const b = normal(random, 30, 11, 0.3);
+      const b = normal(random, 30, 12, 0.3);
       const c = compare(a, b, 0.02, createRandom(7));
       expect(c.p).toBeLessThan(0.01);
-      expect(c.verdict).toBe("slower");
+      expect(c.verdict).toBe("higher");
     });
 
-    it("should find a 10% speedup faster", () => {
+    it("should find a 20% fall lower", () => {
       const random = createRandom(6);
-      const a = normal(random, 30, 11, 0.3);
+      const a = normal(random, 30, 12, 0.3);
       const b = normal(random, 30, 10, 0.3);
-      expect(compare(a, b, 0.02, createRandom(7)).verdict).toBe("faster");
+      expect(compare(a, b, 0.02, createRandom(7)).verdict).toBe("lower");
     });
 
-    it("should find no change within the host's noise floor", () => {
+    it("should find a change under 10% no clear change, even when p is small", () => {
       const random = createRandom(6);
       const a = normal(random, 30, 10, 0.3);
-      const b = normal(random, 30, 11, 0.3);
-      const c = compare(a, b, 0.15, createRandom(7));
+      const b = normal(random, 30, 10.5, 0.3);
+      const c = compare(a, b, 0, createRandom(7));
       expect(c.p).toBeLessThan(0.01);
-      expect(c.verdict).toBe("no change");
+      expect(c.low).toBeGreaterThan(1);
+      expect(c.verdict).toBe("no clear change");
     });
 
-    it("should find no change for two draws of one distribution", () => {
+    it("should find no clear change within the host's noise floor", () => {
+      const random = createRandom(6);
+      const a = normal(random, 30, 10, 0.3);
+      const b = normal(random, 30, 12, 0.3);
+      const c = compare(a, b, 0.25, createRandom(7));
+      expect(c.p).toBeLessThan(0.01);
+      expect(c.verdict).toBe("no clear change");
+    });
+
+    it("should find no clear change for two arms of zeros", () => {
+      const c = compare([0, 0, 0], [0, 0, 0], 0, createRandom(9));
+      expect(c.ratio).toBe(1);
+      expect(c.verdict).toBe("no clear change");
+    });
+
+    it("should find no clear change for two draws of one distribution", () => {
       const random = createRandom(8);
       const a = normal(random, 30, 10, 1);
       const b = normal(random, 30, 10, 1);
-      expect(compare(a, b, 0, createRandom(9)).verdict).toBe("no change");
+      expect(compare(a, b, 0, createRandom(9)).verdict).toBe("no clear change");
     });
   });
 
@@ -174,25 +190,32 @@ describe("bench statistics", () => {
   });
 
   describe("checkAA", () => {
-    it("should take the largest move of each measure as its floor", () => {
+    it("should keep a floor for each measure of each case", () => {
       const r = checkAA([
-        { measure: "cpu", ratio: 1.01, p: 0.5 },
-        { measure: "cpu", ratio: 0.97, p: 0.4 },
-        { measure: "main", ratio: 1.02, p: 0.3 },
+        { case: "live", measure: "cpu", ratio: 1.01, p: 0.5 },
+        { case: "live", measure: "main", ratio: 0.97, p: 0.4 },
+        { case: "table", measure: "cpu", ratio: 1.08, p: 0.3 },
       ]);
-      expect(r.floors.cpu).toBeCloseTo(0.03);
-      expect(r.floors.main).toBeCloseTo(0.02);
+      expect(r.floors.live.cpu).toBeCloseTo(0.01);
+      expect(r.floors.live.main).toBeCloseTo(0.03);
+      expect(r.floors.table.cpu).toBeCloseTo(0.08);
       expect(r.noisy).toBe(false);
     });
 
-    it("should find a host noisy when a measure moves more than 5%", () => {
-      const r = checkAA([{ measure: "cpu", ratio: 1.06, p: 0.5 }]);
-      expect(r.noisyMeasures).toEqual(["cpu"]);
+    it("should find a host noisy when a measure moves more than 10%", () => {
+      const r = checkAA([{ case: "live", measure: "cpu", ratio: 1.11, p: 0.5 }]);
+      expect(r.noisyMeasures).toEqual(["live: cpu"]);
       expect(r.noisy).toBe(true);
+    });
+
+    it("should find a host noisy when one arm did no work", () => {
+      const r = checkAA([{ case: "static", measure: "fps", ratio: Infinity, p: 0.5 }]);
+      expect(r.noisyMeasures).toEqual(["static: fps"]);
     });
 
     it("should find a host noisy when more than 1 in 100 tests are false changes", () => {
       const results = Array.from({ length: 100 }, (_, i) => ({
+        case: "live",
         measure: "cpu",
         ratio: 1,
         p: i < 2 ? 0.001 : 0.5,

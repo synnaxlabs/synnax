@@ -37,7 +37,7 @@ const POLL_MS = 30_000;
 const QUIET_MS = 60_000;
 
 const ciRunning = (): boolean =>
-  spawnSync("pgrep", ["-f", "Runner.Worker"], { stdio: "ignore" }).status === 0;
+  spawnSync("pgrep", ["-x", "Runner.Worker"], { stdio: "ignore" }).status === 0;
 
 // server-3 runs GitHub Actions jobs, each in a Runner.Worker process. A pass starts
 // only after no job has run for a minute, and a pass that a job overlapped is dropped.

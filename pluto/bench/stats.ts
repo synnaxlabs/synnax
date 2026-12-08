@@ -45,8 +45,8 @@ export const quantile = (values: number[], q: number): number => {
 
 // The coefficients of erfc, lowest power first (Numerical Recipes, erfcc).
 const ERFC = [
-  -1.26551223, 1.00002368, 0.37409196, 0.09678418, -0.18628806, 0.27886807,
-  -1.13520398, 1.48851587, -0.82215223, 0.17087277,
+  -1.26551223, 1.00002368, 0.37409196, 0.09678418, -0.18628806, 0.27886807, -1.13520398,
+  1.48851587, -0.82215223, 0.17087277,
 ];
 
 // erfc has a fractional error under 1.2e-7.
@@ -81,7 +81,7 @@ export const mannWhitney = (a: number[], b: number[]): UTest => {
   const n = all.length;
   let rankSum = 0;
   let ties = 0;
-  for (let i = 0; i < n; ) {
+  for (let i = 0; i < n;) {
     let j = i;
     while (j + 1 < n && all[j + 1].v === all[i].v) j++;
     const rank = (i + j + 2) / 2;
@@ -106,6 +106,9 @@ export interface RatioInterval {
   high: number;
 }
 
+// Two medians of zero mean that neither arm did the work, which is no change.
+const ratioOf = (a: number, b: number): number => (a === 0 && b === 0 ? 1 : b / a);
+
 const resample = (values: number[], random: Random): number[] =>
   values.map(() => values[Math.floor(random() * values.length)]);
 
@@ -121,9 +124,9 @@ export const ratioInterval = (
 ): RatioInterval => {
   const ratios = new Array<number>(resamples);
   for (let i = 0; i < resamples; i++)
-    ratios[i] = median(resample(b, random)) / median(resample(a, random));
+    ratios[i] = ratioOf(median(resample(a, random)), median(resample(b, random)));
   return {
-    ratio: median(b) / median(a),
+    ratio: ratioOf(median(a), median(b)),
     low: quantile(ratios, 0.025),
     high: quantile(ratios, 0.975),
   };
@@ -150,8 +153,11 @@ export const pairOrder = (pairs: number, random: Random): Array<[Arm, Arm]> => {
 /** The p value under which a difference counts. */
 export const ALPHA = 0.01;
 
-/** What a comparison of a time found. */
-export type Verdict = "slower" | "faster" | "no change";
+/** The smallest move of a ratio from 1 that counts as a change. */
+export const MIN_CHANGE = 0.1;
+
+/** What a comparison found. Every measure is a cost, so higher is worse. */
+export type Verdict = "higher" | "lower" | "no clear change";
 
 export interface Comparison extends RatioInterval, UTest {
   medianA: number;
@@ -160,9 +166,9 @@ export interface Comparison extends RatioInterval, UTest {
 }
 
 /**
- * Compares the times of b with the times of a. b is slower or faster only when the U
- * test gives p under {@link ALPHA}, the interval leaves out 1, and the ratio moves
- * further from 1 than the host's noise floor.
+ * Compares the values of b with the values of a. b is higher or lower only when the U
+ * test gives p under {@link ALPHA}, the interval leaves out 1, and the ratio moves at
+ * least {@link MIN_CHANGE} from 1 and further than the host's noise floor.
  * @param floor - The largest |ratio - 1| that the host's A/A check found.
  */
 export const compare = (
@@ -173,10 +179,11 @@ export const compare = (
 ): Comparison => {
   const test = mannWhitney(a, b);
   const interval = ratioInterval(a, b, random);
-  let verdict: Verdict = "no change";
-  const beyond = Math.abs(interval.ratio - 1) > floor;
-  if (test.p < ALPHA && beyond && interval.low > 1) verdict = "slower";
-  else if (test.p < ALPHA && beyond && interval.high < 1) verdict = "faster";
+  let verdict: Verdict = "no clear change";
+  const moved = Math.abs(interval.ratio - 1);
+  const beyond = moved >= MIN_CHANGE && moved > floor;
+  if (test.p < ALPHA && beyond && interval.low > 1) verdict = "higher";
+  else if (test.p < ALPHA && beyond && interval.high < 1) verdict = "lower";
   return { ...test, ...interval, medianA: median(a), medianB: median(b), verdict };
 };
 
@@ -188,21 +195,25 @@ export const countsDiffer = (a: number[], b: number[]): boolean =>
   median(a) !== median(b);
 
 /** The largest noise floor of a measure at which a host can still compare builds. */
-export const FLOOR_LIMIT = 0.05;
+export const FLOOR_LIMIT = MIN_CHANGE;
+
+/** The noise floor of each measure of each case, keyed by case, then by measure. */
+export type Floors = Record<string, Record<string, number>>;
 
 /** One comparison of a build with itself. */
 export interface AAResult {
+  case: string;
   measure: string;
   ratio: number;
   p: number;
 }
 
 export interface AACheck {
-  /** The largest |ratio - 1| of each measure, over every case and renderer. */
-  floors: Record<string, number>;
+  /** The largest |ratio - 1| of each measure of each case. */
+  floors: Floors;
   /** The fraction of comparisons with p under {@link ALPHA}. */
   falseRate: number;
-  /** The measures whose floor is above {@link FLOOR_LIMIT}. */
+  /** The measures, as "case: measure", whose floor is above {@link FLOOR_LIMIT}. */
   noisyMeasures: string[];
   /** True when the host is too noisy to compare builds. */
   noisy: boolean;
@@ -210,17 +221,23 @@ export interface AACheck {
 
 /**
  * Reads the comparisons of a build with itself. The host is too noisy when a measure
- * moves more than {@link FLOOR_LIMIT}, or more than 1 in 100 comparisons gives p under
- * {@link ALPHA}.
+ * of a case moves more than {@link FLOOR_LIMIT}, or more than 1 in 100 comparisons
+ * gives p under {@link ALPHA}.
  */
 export const checkAA = (results: AAResult[]): AACheck => {
-  const floors: Record<string, number> = {};
-  for (const { measure, ratio } of results)
-    if (Number.isFinite(ratio))
-      floors[measure] = Math.max(floors[measure] ?? 0, Math.abs(ratio - 1));
+  const floors: Floors = {};
+  const noisyMeasures: string[] = [];
+  for (const { case: c, measure, ratio } of results) {
+    // An arm of zeros against an arm of work gives an infinite ratio: the most noise.
+    const move = Number.isNaN(ratio) ? 0 : Math.abs(ratio - 1);
+    const measures = (floors[c] ??= {});
+    measures[measure] = Math.max(measures[measure] ?? 0, move);
+  }
+  for (const [c, measures] of Object.entries(floors))
+    for (const [m, floor] of Object.entries(measures))
+      if (floor > FLOOR_LIMIT) noisyMeasures.push(`${c}: ${m}`);
   const falses = results.filter((r) => r.p < ALPHA).length;
   const falseRate = results.length === 0 ? 0 : falses / results.length;
-  const noisyMeasures = Object.keys(floors).filter((m) => floors[m] > FLOOR_LIMIT);
   return {
     floors,
     falseRate,
