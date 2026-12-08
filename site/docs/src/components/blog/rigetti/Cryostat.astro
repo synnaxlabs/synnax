@@ -30,10 +30,10 @@ const bolts = (radius: number, rise: number, y: number, count: number) =>
         const a = (i / count) * Math.PI * 2 + Math.PI / count;
         return { x: 310 + Math.cos(a) * radius, y: y + Math.sin(a) * rise };
     });
-const cables = Array.from({ length: compact ? 8 : 12 }, (_, i) => {
-    const n = compact ? 8 : 12;
-    const side = i < n / 2 ? -1 : 1;
-    const t = i % (n / 2);
+const cableCount = compact ? 8 : 12;
+const cables = Array.from({ length: cableCount }, (_, i) => {
+    const side = i < cableCount / 2 ? -1 : 1;
+    const t = i % (cableCount / 2);
     const x = side * (68 + t * 13);
     const start = 310 + x;
     // Individual service bends at each stage; the bundle contracts toward the sample.

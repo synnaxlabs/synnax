@@ -12,13 +12,11 @@ import type { ComponentProps } from "astro/types";
 
 import Artwork from "./Artwork.astro";
 
-type Props = Pick<ComponentProps<typeof Artwork>, "direction" | "id">;
-
-const { direction, id } = Astro.props;
+type Props = ComponentProps<typeof Artwork>;
 ---
 
 <figure class="rigetti-figure">
-    <Artwork direction={direction} id={id} />
+    <Artwork {...Astro.props} />
 </figure>
 
 <style>
@@ -32,10 +30,6 @@ const { direction, id } = Astro.props;
 
         @media (prefers-color-scheme: dark) {
             box-shadow: none;
-        }
-
-        & :global(.partnership-art) {
-            border-radius: 0;
         }
     }
 </style>

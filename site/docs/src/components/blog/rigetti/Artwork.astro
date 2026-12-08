@@ -11,33 +11,29 @@
 import Cryostat from "./Cryostat.astro";
 
 interface Props {
-    direction: "instrument" | "cycle";
+    variant: "instrument" | "cycle";
     id: string;
-    compact?: boolean;
 }
-const { direction, id, compact = false } = Astro.props;
+const { variant, id } = Astro.props;
 ---
 
 <div
-    class:list={["partnership-art", direction, { compact }]}
+    class:list={["partnership-art", variant]}
     role="img"
     aria-label={
-        direction === "instrument"
+        variant === "instrument"
             ? "Synnax and Rigetti Computing. A conceptual dilution refrigerator with suspended plates, cables, and blue and teal accents."
             : "Between experiments: the fridge warms from operating temperature to room temperature for a processor change, then cools back down. Experiments are paused throughout this interval and resume at operating temperature. Schematic, not to scale."
     }
 >
-    {direction === "instrument" && (
-        <div class="art-topline" aria-hidden="true">
-            <span>
-                SYNNAX <span class="topline-separator">/</span> PARTNERSHIPS
-            </span>
-            <span>QUANTUM COMPUTING</span>
-        </div>
-    )}
-
-    {direction === "instrument" && (
+    {variant === "instrument" && (
         <>
+            <div class="art-topline" aria-hidden="true">
+                <span>
+                    SYNNAX <span class="topline-separator">/</span> PARTNERSHIPS
+                </span>
+                <span>QUANTUM COMPUTING</span>
+            </div>
             <div class="instrument-grid" aria-hidden="true" />
             <div class="art-title" aria-hidden="true">
                 <span>Synnax</span>
@@ -49,7 +45,7 @@ const { direction, id, compact = false } = Astro.props;
                 </span>
             </div>
             <div class="cryostat">
-                <Cryostat id={`${id}-cryostat`} compact={compact} />
+                <Cryostat id={`${id}-cryostat`} />
             </div>
             <div class="instrument-caption" aria-hidden="true">
                 <span class="caption-rule" />
@@ -58,7 +54,7 @@ const { direction, id, compact = false } = Astro.props;
         </>
     )}
 
-    {direction === "cycle" && (
+    {variant === "cycle" && (
         <div class="cycle-diagram" aria-hidden="true">
             <div class="cycle-heading">
                 <span class="cycle-title">Between experiments</span>
@@ -160,7 +156,6 @@ const { direction, id, compact = false } = Astro.props;
         color: light-dark(#202c3d, #e0e7ef);
         background: light-dark(#eff2f5, #10171f);
         font-family: var(--pluto-font-family);
-        border-radius: 12px;
     }
 
     .art-topline {
@@ -296,7 +291,6 @@ const { direction, id, compact = false } = Astro.props;
 
     .cycle-stages {
         grid-row: 1;
-        grid-template-columns: repeat(5, minmax(0, 1fr));
     }
 
     .cycle-stage:first-child {
@@ -491,18 +485,5 @@ const { direction, id, compact = false } = Astro.props;
         .cycle-key > div {
             gap: 0 10px;
         }
-    }
-
-    .compact .art-topline,
-    .compact .instrument-caption {
-        display: none;
-    }
-
-    .compact .art-title {
-        font-size: 6.6cqw;
-    }
-
-    .compact.instrument .art-title {
-        top: 18%;
     }
 </style>

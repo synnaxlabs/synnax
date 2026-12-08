@@ -10,12 +10,12 @@ authorLink: "https://www.linkedin.com/in/emiliano-bonilla-8a0a95187/"
 import { Icon } from "@synnaxlabs/lyra/icon";
 import Card from "@/components/card/Card.astro";
 import Grid from "@/components/card/Grid.astro";
-import Figure from "@/components/rigetti/Figure.astro";
-import Quote from "@/components/rigetti/Quote.astro";
+import Figure from "@/components/blog/rigetti/Figure.astro";
+import Quote from "@/components/blog/rigetti/Quote.astro";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
-<Figure direction="instrument" id="partnership-post-hero" />
+<Figure variant="instrument" id="partnership-post-hero" />
 
 Rigetti Computing builds and operates superconducting quantum computers at near absolute
 zero temperatures.
@@ -50,7 +50,7 @@ Experiments cannot be run on a fridge while it is cooling down or warming up. Ev
 of efficiency extracted from these processes means more time for engineers to run
 critical tests on chips.
 
-<Figure direction="cycle" id="partnership-post-cycle" />
+<Figure variant="cycle" id="partnership-post-cycle" />
 
 ## What this looks like in Synnax
 
