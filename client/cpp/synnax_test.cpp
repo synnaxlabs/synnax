@@ -477,3 +477,24 @@ TEST_F(ConfigTLS, NoCACertIsPlaintext) {
     const synnax::Config cfg;
     ASSERT_OCCURRED_AS_P(send(cfg), freighter::UNREACHABLE);
 }
+
+/// @brief a middleware that fails every call with REFUSED.
+class Refuser final : public freighter::Middleware {
+public:
+    const x::errors::Error REFUSED{"test.refused", "refused"};
+
+    std::pair<freighter::Context, x::errors::Error>
+    operator()(freighter::Context context, freighter::Next &) override {
+        return {context, this->REFUSED};
+    }
+};
+
+/// @brief it should run the given middleware before it logs in, so a middleware can
+/// fail a call without reaching a Core.
+TEST(SynnaxMiddleware, RunsBeforeLogin) {
+    const auto refuser = std::make_shared<Refuser>();
+    synnax::Config cfg;
+    cfg.port = 1;
+    const synnax::Synnax client(cfg, {refuser});
+    ASSERT_OCCURRED_AS_P(client.channels.retrieve("missing"), refuser->REFUSED);
+}
