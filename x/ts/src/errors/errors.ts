@@ -37,9 +37,9 @@ export interface Matchable {
 }
 
 /**
- * An error that has a network-portable type, allowing it to be encoded/decoded into
- * a JSON representation. Also allows for simpler matching using @method matches instead of using
- * instanceof, which has a number of caveats.
+ * An error that has a network-portable type, allowing it to be encoded/decoded into a
+ * JSON representation. Also allows for simpler matching using @method matches instead
+ * of using instanceof, which has a number of caveats.
  */
 export interface Typed extends Error, Matchable {
   discriminator: typeof ERROR_DISCRIMINATOR;
@@ -72,7 +72,7 @@ export interface TypedClass extends Matchable {
    * creates a new subclass of the error that extends its type. So if the type of this
    * class is `dog` and subType is `labrador`, the type of the new class will be
    * `dog.labrador`.
-   * @returns a new TypedErrorClass.
+   * @returns a new TypedClass.
    */
   sub: (subType: string) => TypedClass;
 }
@@ -107,12 +107,12 @@ const createExactMatcher =
     e.type === type;
 
 /**
- * Creates a new class definition that implements the TypedErrorClass interface.
+ * Creates a new class definition that implements the TypedClass interface.
  * @param type - the type of the error.
- * @returns a new TypedErrorClass.
+ * @returns a new TypedClass.
  * @example
  * ```ts
- * class MyError extends createTypedError("my_error") {}
+ * class MyError extends createTyped("my_error") {}
  * ```
  */
 export const createTyped = (type: string): TypedClass =>
@@ -176,6 +176,23 @@ export const fromUnknown = (value: unknown): Error => {
   }
   return new Error(message, { cause: value });
 };
+
+/**
+ * @returns an iterator over the causes beneath err, outermost first. It follows the
+ * cause of each Error and ends at a missing cause, at a cause that is not an Error
+ * (after yielding it), at a cause the chain already holds, or after maxDepth causes.
+ */
+export function* causes(err: unknown, maxDepth: number = Infinity): Generator<unknown> {
+  const visited = new Set<unknown>([err]);
+  let current = err;
+  for (let depth = 0; depth < maxDepth && current instanceof Error; depth++) {
+    const { cause } = current;
+    if (cause == null || visited.has(cause)) return;
+    visited.add(cause);
+    yield cause;
+    current = cause;
+  }
+}
 
 /** Constant representing an unknown error type */
 export const UNKNOWN = "unknown";
@@ -273,9 +290,3 @@ export const payloadZ = z.object({
 
 /** Network-portable representation of an error */
 export type Payload = z.infer<typeof payloadZ>;
-
-/** Error for representing the cancellation of an operation */
-export class Canceled extends createTyped("canceled") {}
-
-/** Error for representing a method that is not implemented */
-export class NotImplemented extends createTyped("not_implemented") {}

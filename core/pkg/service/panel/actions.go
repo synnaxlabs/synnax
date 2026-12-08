@@ -10,24 +10,64 @@
 package panel
 
 import (
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/spatial"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // Handle returns an error wrapping validate.ErrValidation, as only the Core creates a
 // panel.
 func (CreatePayload) Handle(Panel) (Panel, error) {
-	return Panel{}, errors.Wrap(
-		validate.ErrValidation, "only the Core dispatches a panel create",
-	)
+	return Panel{}, actions.CoreOnlyError("a panel create")
 }
 
-// Handle replaces the panel's name.
-func (p RenamePayload) Handle(state Panel) (Panel, error) {
-	state.Name = p.Name
+// Handle applies the set to the panel's name, group, or project.
+func (p SetPayload) Handle(state Panel) (Panel, error) {
+	return edit(state, patch.Set(p).Apply)
+}
+
+// Handle applies the remove to the panel's name, group, or project.
+func (p RemovePayload) Handle(state Panel) (Panel, error) {
+	return edit(state, patch.Remove(p).Apply)
+}
+
+// Handle applies the insert to the panel's name, group, or project.
+func (p InsertPayload) Handle(state Panel) (Panel, error) {
+	return edit(state, patch.Insert(p).Apply)
+}
+
+// Handle applies the move to the panel's name, group, or project.
+func (p MovePayload) Handle(state Panel) (Panel, error) {
+	return edit(state, patch.Move(p).Apply)
+}
+
+// document is the part of a panel that path actions edit.
+type document struct {
+	Name    string       `json:"name"`
+	Group   *group.Key   `json:"group,omitzero"`
+	Project *project.Key `json:"project,omitzero"`
+}
+
+// edit applies a path action to a copy of the panel's document. A document that gains a
+// member it does not declare is rejected.
+func edit(state Panel, apply func(map[string]any) error) (Panel, error) {
+	d, err := patch.Edit(
+		document{Name: state.Name, Group: state.Group, Project: state.Project},
+		apply,
+	)
+	if err != nil {
+		return Panel{}, err
+	}
+	state.Name, state.Group, state.Project = d.Name, d.Group, d.Project
 	return state, nil
 }
+
+func newSetAction(s patch.Set) Action { return NewSetAction(SetPayload(s)) }
+
+func newRemoveAction(r patch.Remove) Action { return NewRemoveAction(RemovePayload(r)) }
 
 // Handle sets the panel's icon. A nil icon resets it.
 func (p SetIconPayload) Handle(state Panel) (Panel, error) {
@@ -82,29 +122,16 @@ func (p InsertTabsPayload) Handle(state Panel) (Panel, error) {
 	index := p.Index
 	changed := false
 	for _, tab := range p.Tabs {
-		if r, ok := tab.Variant.(ResourceTab); ok {
-			if existing, found := findTabByResource(state.Root, r.Resource); found &&
-				existing.Key() != tab.Key() {
-				continue
-			}
-		}
-		if v, ok := tab.Variant.(ViewTab); ok && p.Singleton != nil && *p.Singleton {
-			if existing, found := findTabByType(state.Root, v.Type); found &&
-				existing.Key() != tab.Key() {
-				continue
-			}
+		if p.duplicates(state.Root, tab) {
+			continue
 		}
 		existingLeaf, existingIdx, exists := findTab(state.Root, tab.Key())
 		if exists && !placementGiven {
-			if err := updateLeafAt(
+			if err := replaceTab(
 				&state.Root,
 				existingLeaf,
-				func(leaf LeafNode) (LeafNode, error) {
-					tabs := append([]Tab{}, leaf.Tabs...)
-					tabs[existingIdx] = tab
-					leaf.Tabs = tabs
-					return leaf, nil
-				},
+				existingIdx,
+				tab,
 			); err != nil {
 				return Panel{}, err
 			}
@@ -127,21 +154,13 @@ func (p InsertTabsPayload) Handle(state Panel) (Panel, error) {
 				return Panel{}, errTabNotFound
 			}
 		}
-		leaf, err := walkLeaf(state.Root, targetLeaf)
-		if err != nil {
+		if index, err = insertTabClamped(
+			&state.Root,
+			targetLeaf,
+			tab,
+			index,
+		); err != nil {
 			return Panel{}, err
-		}
-		// An index past the leaf's end is a drop position invalidated between the
-		// gesture and the dispatch. It clamps to the end.
-		at := int32(len(leaf.Tabs))
-		if index != nil && *index >= 0 && *index <= at {
-			at = *index
-		}
-		if err := insertTabAt(&state.Root, targetLeaf, tab, at); err != nil {
-			return Panel{}, err
-		}
-		if index != nil {
-			index = new(at + 1)
 		}
 		changed = true
 	}
@@ -150,6 +169,60 @@ func (p InsertTabsPayload) Handle(state Panel) (Panel, error) {
 	}
 	collapseEmptyLeaves(&state.Root)
 	return state, nil
+}
+
+// duplicates reports whether tab would put a second tab behind the same resource, or
+// behind the same view type when Singleton is set.
+func (p InsertTabsPayload) duplicates(root Node, tab Tab) bool {
+	if r, ok := tab.Variant.(ResourceTab); ok {
+		if existing, found := findTabByResource(root, r.Resource); found &&
+			existing.Key() != tab.Key() {
+			return true
+		}
+	}
+	if v, ok := tab.Variant.(ViewTab); ok && p.Singleton != nil && *p.Singleton {
+		if existing, found := findTabByType(root, v.Type); found &&
+			existing.Key() != tab.Key() {
+			return true
+		}
+	}
+	return false
+}
+
+func replaceTab(root *Node, leafPath int32, idx int, tab Tab) error {
+	return updateLeafAt(root, leafPath, func(leaf LeafNode) (LeafNode, error) {
+		tabs := append([]Tab{}, leaf.Tabs...)
+		tabs[idx] = tab
+		leaf.Tabs = tabs
+		return leaf, nil
+	})
+}
+
+// insertTabClamped inserts tab into the leaf at leafPath at index, or appends it when
+// index is nil. It returns the index for the next tab, which is nil when index is nil.
+func insertTabClamped(
+	root *Node,
+	leafPath int32,
+	tab Tab,
+	index *int32,
+) (*int32, error) {
+	leaf, err := walkLeaf(*root, leafPath)
+	if err != nil {
+		return nil, err
+	}
+	// An index past the leaf's end is a drop position invalidated between the gesture
+	// and the dispatch. It clamps to the end.
+	at := int32(len(leaf.Tabs))
+	if index != nil && *index >= 0 && *index <= at {
+		at = *index
+	}
+	if err = insertTabAt(root, leafPath, tab, at); err != nil {
+		return nil, err
+	}
+	if index != nil {
+		index = new(at + 1)
+	}
+	return index, nil
 }
 
 // resolveTargetLeaf resolves the destination leaf's path-derived key from the
@@ -291,13 +364,10 @@ func (p SplitTabPayload) Handle(state Panel) (Panel, error) {
 	return state, nil
 }
 
-// Handle adjusts the size ratio of the split at the given path. Errors when
-// the split path does not resolve, when it resolves to a leaf, or when size
-// is outside [0, 1].
+// Handle adjusts the size ratio of the split at the given path. Errors when the split
+// path does not resolve or when it resolves to a leaf. Panel.Validate rejects a size
+// outside [0, 1].
 func (p ResizeSplitPayload) Handle(state Panel) (Panel, error) {
-	if p.Size < 0 || p.Size > 1 {
-		return Panel{}, errInvalidSize
-	}
 	updated, err := updateAt(
 		state.Root,
 		pathDirections(p.Split),

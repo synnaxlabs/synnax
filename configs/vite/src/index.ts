@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import path from "path";
-import { type PluginOption } from "vite";
+import type { PluginOption } from "vite";
 
 import { reactCompiler } from "./compiler.js";
 import { declarations } from "./declarations.js";
@@ -101,9 +101,27 @@ export const lib = ({
           },
         };
       },
+      // Each Zod copy keeps its own registry, so the consumer's copy must be the only
+      // one.
+      generateBundle(_, bundle) {
+        for (const chunk of Object.values(bundle))
+          if (chunk.type === "chunk" && chunk.code.includes("__zod_globalRegistry"))
+            this.error(`${chunk.fileName} bundles Zod`);
+      },
     },
     declarations(),
   ];
 };
 
 export const isProd = () => process.env.SYNNAX_TS_ENV === "prod";
+
+/**
+ * @returns the Vitest `provide` entry that names the Core for live-Core specs:
+ * `SYNNAX_TEST_HOST` and `SYNNAX_TEST_PORT` when set, else localhost:9090.
+ */
+export const testCore = () => ({
+  synnaxTestCore: {
+    host: process.env.SYNNAX_TEST_HOST ?? "localhost",
+    port: Number(process.env.SYNNAX_TEST_PORT ?? 9090),
+  },
+});

@@ -9,17 +9,28 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <memory>
+#include <string>
+#include <thread>
 #include <utility>
+#include <vector>
 
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/errors/errors.h"
+#include "driver/ni/daqmx/mock.h"
 #include "driver/ni/hardware/hardware.h"
+#include "driver/ni/ni.h"
 #include "driver/ni/read_task.h"
+#include "driver/ni/testutil/testutil.h"
+#include "driver/outbox/testutil/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
 
 /// @brief it should correctly parse a basic analog read task.
@@ -38,8 +49,7 @@ x::json::json base_analog_config() {
              {"name", ""},
              {"channel", ""}, // Will be overridden
              {"terminal_config", "Cfg_Default"},
-             {"min_val", 0},
-             {"max_val", 1},
+             {"range", {{"lower", 0}, {"upper", 1}}},
              {"sensitivity", 0},
              {"current_excit_source", "Internal"},
              {"current_excit_val", 0},
@@ -51,32 +61,53 @@ x::json::json base_analog_config() {
     };
 }
 
-/// @brief it should parse basic analog read task configuration.
-TEST(ReadTaskConfigTest, testBasicAnalogReadTaskConfigParse) {
-    auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::device::Device{
-        .key = "abc123",
+/// @brief creates an NI device and a virtual channel, and returns the base analog
+/// config with its one channel set to read them.
+x::json::json create_analog_config(const std::shared_ptr<synnax::Synnax> &client) {
+    const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
+    synnax::ni::device::Device dev{
         .rack = rack.key,
-        .location = "dev1",
-        .make = "ni",
-        .model = "PXI-6255",
         .name = "my_device",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "dev1",
+        .model = "PXI-6255",
     };
-    ASSERT_NIL(client->devices.create(dev));
-    auto ch = ASSERT_NIL_P(client->channels.create(
+    EXPECT_NIL(client->ni.devices.create(dev));
+    const auto ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("virtual"),
         x::telem::FLOAT64_T,
         true
     ));
-
     auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key;
+    j["channels"][0]["device"] = dev.key.to_string();
     j["channels"][0]["channel"] = ch.key;
+    return j;
+}
+
+/// @brief it should parse basic analog read task configuration.
+TEST(ReadTaskConfigTest, testBasicAnalogReadTaskConfigParse) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto j = create_analog_config(client);
 
     auto p = x::json::Parser(j);
     auto cfg = std::make_unique<ni::ReadTaskConfig>(client, p, "ni_analog_read");
     ASSERT_NIL(p.error());
+}
+
+/// @brief it should turn off read auto start, so a read that follows an abort fails at
+/// once instead of starting the task again.
+TEST(ReadTaskConfigTest, testApplyTurnsOffReadAutoStart) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto j = create_analog_config(client);
+    auto p = x::json::Parser(j);
+    const ni::ReadTaskConfig cfg(client, p, "ni_analog_read");
+    ASSERT_NIL(p.error());
+    const auto mock = std::make_shared<daqmx::MockAPI>();
+    ASSERT_NIL(cfg.apply(std::make_shared<daqmx::SugaredAPI>(mock), nullptr, {0}));
+    const auto calls = mock->calls_to("SetReadAttributeBool");
+    ASSERT_EQ(calls.size(), 1);
+    EXPECT_EQ(calls[0]["args"]["attribute"], DAQmx_Read_AutoStart);
+    EXPECT_EQ(calls[0]["args"]["value"], 0);
 }
 
 /// @brief it should return a validation error if the device does not exist.
@@ -90,7 +121,7 @@ TEST(ReadTaskConfigTest, testNonExistingAnalogReadDevice) {
     ));
 
     auto j = base_analog_config();
-    j["channels"][0]["device"] = "definitely_not_an_existing_device";
+    j["channels"][0]["device"] = x::uuid::create().to_string();
     j["channels"][0]["channel"] = ch.key;
 
     auto p = x::json::Parser(j);
@@ -102,18 +133,17 @@ TEST(ReadTaskConfigTest, testNonExistingAnalogReadDevice) {
 TEST(ReadTaskConfigTest, testNonExistentAnalogReadChannel) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::device::Device{
-        .key = "abc123",
+    auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "dev1",
-        .make = "ni",
-        .model = "PXI-6255",
         .name = "my_device",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "dev1",
+        .model = "PXI-6255",
     };
-    ASSERT_NIL(client->devices.create(dev));
+    ASSERT_NIL(client->ni.devices.create(dev));
 
     auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key;
+    j["channels"][0]["device"] = dev.key.to_string();
     j["channels"][0]["channel"] = 12121212;
 
     auto p = x::json::Parser(j);
@@ -125,26 +155,7 @@ TEST(ReadTaskConfigTest, testNonExistentAnalogReadChannel) {
 /// stream rate.
 TEST(ReadTaskConfigTest, testSampleRateLessThanStreamRate) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::device::Device{
-        .key = "abc123",
-        .rack = rack.key,
-        .location = "dev1",
-        .make = "ni",
-        .model = "PXI-6255",
-        .name = "my_device",
-    };
-    ASSERT_NIL(client->devices.create(dev));
-
-    auto ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("virtual"),
-        x::telem::FLOAT64_T,
-        true
-    ));
-
-    auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key;
-    j["channels"][0]["channel"] = ch.key;
+    auto j = create_analog_config(client);
     j["sample_rate"] = 10;
 
     auto p = x::json::Parser(j);
@@ -155,25 +166,7 @@ TEST(ReadTaskConfigTest, testSampleRateLessThanStreamRate) {
 /// @brief it should return a validation error if no channels in the task are enabled.
 TEST(ReadTaskConfigTest, testNoEnabledChannels) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::device::Device{
-        .key = "abc123",
-        .rack = rack.key,
-        .location = "dev1",
-        .make = "ni",
-        .model = "PXI-6255",
-        .name = "my_device",
-    };
-    ASSERT_NIL(client->devices.create(dev));
-    auto ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("virtual"),
-        x::telem::FLOAT64_T,
-        true
-    ));
-
-    auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key;
-    j["channels"][0]["channel"] = ch.key;
+    auto j = create_analog_config(client);
     j["channels"][0]["disabled"] = true;
 
     auto p = x::json::Parser(j);
@@ -184,25 +177,7 @@ TEST(ReadTaskConfigTest, testNoEnabledChannels) {
 /// @brief it should return a validation error if a channel has an unknown type.
 TEST(ReadTaskConfigTest, testUnknownChannelType) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::device::Device{
-        .key = "abc123",
-        .rack = rack.key,
-        .location = "dev1",
-        .make = "ni",
-        .model = "PXI-6255",
-        .name = "my_device",
-    };
-    ASSERT_NIL(client->devices.create(dev));
-    auto ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("virtual"),
-        x::telem::FLOAT64_T,
-        true
-    ));
-
-    auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key;
-    j["channels"][0]["channel"] = ch.key;
+    auto j = create_analog_config(client);
     j["channels"][0]["type"] = "unknown_channel_type"; // Set an invalid channel type
 
     auto p = x::json::Parser(j);
@@ -212,6 +187,8 @@ TEST(ReadTaskConfigTest, testUnknownChannelType) {
 
 class AnalogReadTest : public ::testing::Test {
 protected:
+    /// @brief the cancel token given to each start.
+    x::breaker::Breaker cancel;
     std::shared_ptr<synnax::Synnax> client;
     synnax::task::Task task;
     std::unique_ptr<ni::ReadTaskConfig> cfg;
@@ -242,16 +219,15 @@ protected:
 
         auto rack = ASSERT_NIL_P(client->racks.create("cat"));
 
-        auto dev = synnax::device::Device{
-            .key = "opcua123",
+        auto dev = synnax::ni::device::Device{
             .rack = rack.key,
-            .location = "dev1",
-            .make = "ni",
-            .model = "PXI-6255",
             .name = "my_device",
+            .resource_name = x::uuid::create().to_string(),
+            .alias = "dev1",
+            .model = "PXI-6255",
         };
 
-        ASSERT_NIL(client->devices.create(dev));
+        ASSERT_NIL(client->ni.devices.create(dev));
 
         task = synnax::task::Task{
             .rack = rack.key,
@@ -272,15 +248,14 @@ protected:
                    {"name", ""},
                    {"channel", data_channel.key},
                    {"terminal_config", "Cfg_Default"},
-                   {"min_val", 0},
-                   {"max_val", 1},
+                   {"range", {{"lower", 0}, {"upper", 1}}},
                    {"sensitivity", 0},
                    {"current_excit_source", "Internal"},
                    {"current_excit_val", 0},
                    {"custom_scale", {{"type", "none"}}},
                    {"units", "g"},
                    {"sensitivity_units", "mVoltsPerG"},
-                   {"device", dev.key}}}
+                   {"device", dev.key.to_string()}}}
              )}
         };
 
@@ -288,7 +263,10 @@ protected:
         cfg = std::make_unique<ni::ReadTaskConfig>(client, p, "ni_analog_read");
         ASSERT_NIL(p.error());
 
-        ctx = std::make_shared<task::MockContext>(client);
+        ctx = std::make_shared<task::MockContext>(
+            client,
+            ::driver::outbox::testutil::open(client->statuses)
+        );
         mock_factory = std::make_shared<pipeline::testutil::WriterFactory>();
     }
 
@@ -327,21 +305,20 @@ TEST_F(AnalogReadTest, testBasicAnalogRead) {
     parse_config();
     auto rt = create_task(std::make_unique<hardware::mock::Reader<double>>());
 
-    rt->start("start_cmd");
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     const auto first_state = ctx->statuses[0];
     EXPECT_EQ(first_state.details.cmd, "start_cmd");
-    EXPECT_EQ(first_state.key, synnax::task::status_key(task));
-    EXPECT_EQ(first_state.details.task, task.key);
+    EXPECT_EQ(first_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(first_state.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(first_state.message, "Started task");
-    ASSERT_EVENTUALLY_GE(mock_factory->writer_opens.load(std::memory_order_acquire), 1);
+    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
     rt->stop("stop_cmd", true);
     ASSERT_EQ(ctx->statuses.size(), 2);
     const auto second_state = ctx->statuses[1];
     EXPECT_EQ(second_state.details.cmd, "stop_cmd");
-    EXPECT_EQ(second_state.key, synnax::task::status_key(task));
-    EXPECT_EQ(second_state.details.task, task.key);
+    EXPECT_EQ(second_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(second_state.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(second_state.message, "Stopped task");
     ASSERT_GE(mock_factory->writes->size(), 1);
@@ -363,16 +340,15 @@ TEST_F(AnalogReadTest, testErrorOnStart) {
             "Failed to start hardware"
         )})
     );
-    rt->start("start_cmd");
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop(false); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     const auto state = ctx->statuses[0];
-    EXPECT_EQ(state.key, synnax::task::status_key(task));
+    EXPECT_EQ(state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(state.details.cmd, "start_cmd");
-    EXPECT_EQ(state.details.task, task.key);
     EXPECT_EQ(state.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(state.message, "Failed to start task");
     EXPECT_EQ(state.description, "Failed to start hardware");
-    rt->stop(false);
 }
 
 /// @brief it should communicate an error when the hardware fails to stop.
@@ -387,16 +363,16 @@ TEST_F(AnalogReadTest, testErrorOnStop) {
             )}
         )
     );
-    rt->start("start_cmd");
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     const auto start_state = ctx->statuses[0];
     EXPECT_EQ(start_state.variant, synnax::status::VARIANT_SUCCESS);
     rt->stop("stop_cmd", true);
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
     const auto stop_state = ctx->statuses[1];
-    EXPECT_EQ(stop_state.key, synnax::task::status_key(task));
+    EXPECT_EQ(stop_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(stop_state.details.cmd, "stop_cmd");
-    EXPECT_EQ(stop_state.details.task, task.key);
     EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(stop_state.message, "Failed to stop task");
     EXPECT_EQ(stop_state.description, "Failed to stop hardware");
@@ -419,26 +395,54 @@ TEST_F(AnalogReadTest, testErrorOnRead) {
         )
     );
 
-    rt->start("start_cmd");
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     const auto start_state = ctx->statuses[0];
     EXPECT_EQ(start_state.variant, synnax::status::VARIANT_SUCCESS);
 
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
     const auto read_err_state = ctx->statuses[1];
-    EXPECT_EQ(read_err_state.key, synnax::task::status_key(task));
-    EXPECT_EQ(read_err_state.details.task, task.key);
+    EXPECT_EQ(read_err_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(read_err_state.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(read_err_state.message, "Failed to read data");
     EXPECT_EQ(read_err_state.description, "Failed to read hardware");
     rt->stop("stop_cmd", true);
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 3);
     const auto stop_state = ctx->statuses[2];
-    EXPECT_EQ(stop_state.key, synnax::task::status_key(task));
-    EXPECT_EQ(stop_state.details.task, task.key);
+    EXPECT_EQ(stop_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(stop_state.message, "Failed to read data");
     EXPECT_EQ(stop_state.description, "Failed to read hardware");
+}
+
+/// @brief it should abort a read that waits for samples when the task stops, and report
+/// a successful stop.
+TEST_F(AnalogReadTest, testStopAbortsBlockedRead) {
+    parse_config();
+    const auto rt = create_task(
+        std::make_unique<hardware::mock::Reader<double>>(
+            std::vector{x::errors::NIL},
+            std::vector{x::errors::NIL},
+            std::vector<hardware::mock::Reader<double>::ReadResponse>{{
+                .error = x::errors::Error(daqmx::DEVICE_DISCONNECTED, "aborted"),
+                .waits_for_abort = true,
+            }}
+        )
+    );
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
+    ASSERT_TRUE(mock_hw->wait_until_blocked(std::chrono::seconds(5)));
+    const auto stopping = std::chrono::steady_clock::now();
+    rt->stop("stop_cmd", true);
+    EXPECT_LT(std::chrono::steady_clock::now() - stopping, std::chrono::seconds(1));
+    EXPECT_EQ(mock_hw->abort_call_count.load(), 1);
+    EXPECT_EQ(make_hw_calls, 1);
+    ASSERT_EQ(ctx->statuses.size(), 2);
+    const auto stop_state = ctx->statuses[1];
+    EXPECT_EQ(stop_state.details.cmd, "stop_cmd");
+    EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(stop_state.message, "Stopped task");
 }
 
 /// @brief it should correctly coerce read data types to the channel data type.
@@ -456,17 +460,17 @@ TEST_F(AnalogReadTest, testDataTypeCoersion) {
         )
     );
 
-    rt->start("start_cmd");
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     const auto start_state = ctx->statuses[0];
     EXPECT_EQ(start_state.variant, synnax::status::VARIANT_SUCCESS);
 
-    ASSERT_EVENTUALLY_GE(mock_factory->writer_opens.load(std::memory_order_acquire), 1);
+    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
     rt->stop("stop_cmd", true);
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
     const auto stop_state = ctx->statuses[1];
-    EXPECT_EQ(stop_state.key, synnax::task::status_key(task));
-    EXPECT_EQ(stop_state.details.task, task.key);
+    EXPECT_EQ(stop_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_SUCCESS);
 
     ASSERT_GE(mock_factory->writes->size(), 1);
@@ -492,19 +496,18 @@ TEST_F(AnalogReadTest, testDoubleStart) {
     parse_config();
     const auto rt = create_task(std::make_unique<hardware::mock::Reader<double>>());
 
-    rt->start("start_cmd");
-    rt->start("start_cmd");
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
+    rt->start("start_cmd", this->cancel);
 
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
     EXPECT_EQ(ctx->statuses.size(), 2);
     for (auto &state: ctx->statuses) {
-        EXPECT_EQ(state.key, synnax::task::status_key(task));
+        EXPECT_EQ(state.owner, synnax::task::resource_id(task.key));
         EXPECT_EQ(state.details.cmd, "start_cmd");
-        EXPECT_EQ(state.details.task, task.key);
         EXPECT_EQ(state.variant, synnax::status::VARIANT_SUCCESS);
         EXPECT_EQ(state.message, "Started task");
     }
-    rt->stop("stop_cmd", true);
 }
 
 /// @brief it should not double communicate state if the task is already stopped.
@@ -512,7 +515,8 @@ TEST_F(AnalogReadTest, testDoubleStop) {
     parse_config();
     const auto rt = create_task(std::make_unique<hardware::mock::Reader<double>>());
 
-    rt->start("start_cmd");
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd1", true); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
 
     rt->stop("stop_cmd1", true);
@@ -522,15 +526,13 @@ TEST_F(AnalogReadTest, testDoubleStop) {
     EXPECT_EQ(ctx->statuses.size(), 3);
     // Should only have two state messages (start + stop)
     const auto stop_state = ctx->statuses[1];
-    EXPECT_EQ(stop_state.key, synnax::task::status_key(task));
+    EXPECT_EQ(stop_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(stop_state.details.cmd, "stop_cmd1");
-    EXPECT_EQ(stop_state.details.task, task.key);
     EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(stop_state.message, "Stopped task");
     const auto stop_state_2 = ctx->statuses[2];
-    EXPECT_EQ(stop_state_2.key, synnax::task::status_key(task));
+    EXPECT_EQ(stop_state_2.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(stop_state_2.details.cmd, "stop_cmd2");
-    EXPECT_EQ(stop_state_2.details.task, task.key);
     EXPECT_EQ(stop_state_2.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(stop_state_2.message, "Stopped task");
 }
@@ -542,7 +544,8 @@ TEST_F(AnalogReadTest, testStartClaimsFreshHardware) {
     parse_config();
     const auto rt = create_task(std::make_unique<hardware::mock::Reader<double>>());
 
-    rt->start("start_cmd");
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     EXPECT_EQ(make_hw_calls, 1);
     // The fixture and the running source both hold the mock.
@@ -553,7 +556,7 @@ TEST_F(AnalogReadTest, testStartClaimsFreshHardware) {
     // The stop released the source's claim on the hardware.
     EXPECT_EQ(mock_hw.use_count(), 1);
 
-    rt->start("start_cmd_2");
+    rt->start("start_cmd_2", this->cancel);
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 3);
     EXPECT_EQ(make_hw_calls, 2);
     EXPECT_EQ(ctx->statuses[2].variant, synnax::status::VARIANT_SUCCESS);
@@ -585,7 +588,8 @@ TEST_F(AnalogReadTest, testHardwareBuildFailureRetriesOnNextStart) {
         }
     );
 
-    rt->start("start_cmd");
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     const auto failed = ctx->statuses[0];
     EXPECT_EQ(failed.details.cmd, "start_cmd");
@@ -593,14 +597,13 @@ TEST_F(AnalogReadTest, testHardwareBuildFailureRetriesOnNextStart) {
     EXPECT_EQ(failed.message, "Failed to start task");
     EXPECT_EQ(failed.description, "device not found");
 
-    rt->start("start_cmd_2");
+    rt->start("start_cmd_2", this->cancel);
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
     const auto recovered = ctx->statuses[1];
     EXPECT_EQ(recovered.details.cmd, "start_cmd_2");
     EXPECT_EQ(recovered.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(recovered.message, "Started task");
     EXPECT_EQ(calls, 2);
-    rt->stop("stop_cmd", true);
 }
 
 /// @brief a failed in-loop restart should claim fresh hardware on the next read
@@ -628,7 +631,8 @@ TEST_F(AnalogReadTest, testFailedInLoopRestartReclaimsOnNextRead) {
         }
     );
 
-    rt->start("start_cmd");
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
     // Read 1 hits RESOURCE_RESERVED and triggers an in-loop restart whose build
     // fails, releasing the hardware. The retried read claims build 3 and recovers.
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
@@ -643,7 +647,77 @@ TEST_F(AnalogReadTest, testFailedInLoopRestartReclaimsOnNextRead) {
         std::chrono::seconds(10),
         std::chrono::milliseconds(10)
     );
+}
+
+/// @brief it should build the hardware again after a temporary read error, such as a
+/// device that disconnects and comes back, since a read does not start a stopped task.
+TEST_F(AnalogReadTest, testTemporaryReadErrorRebuildsHardware) {
+    parse_config();
+    const auto rt = create_task(
+        std::make_unique<hardware::mock::Reader<double>>(
+            std::vector{x::errors::NIL},
+            std::vector{x::errors::NIL},
+            std::vector<hardware::mock::Reader<double>::ReadResponse>{
+                {.error = daqmx::DEVICE_DISCONNECTED},
+                {.data = {0.5}}
+            }
+        )
+    );
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
+        mock_factory->writes->size(),
+        1,
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(10)
+    );
     rt->stop("stop_cmd", true);
+    EXPECT_EQ(make_hw_calls, 2);
+}
+
+/// @brief it should make no read with hardware that a read rebuilt after the task
+/// stopped, since the stop found no hardware to abort.
+TEST_F(AnalogReadTest, testStopDuringRebuildSkipsRead) {
+    parse_config();
+    mock_hw = std::make_shared<hardware::mock::Reader<double>>(
+        std::vector{x::errors::NIL},
+        std::vector{x::errors::NIL},
+        std::vector<hardware::mock::Reader<double>::ReadResponse>{
+            {.error = daqmx::RESOURCE_RESERVED},
+            {.data = {0.5}}
+        }
+    );
+    std::atomic<size_t> calls = 0;
+    std::atomic<bool> rebuilding = false;
+    const auto rt = create_task(
+        [&](
+            const ni::ReadTaskConfig &
+        ) -> std::pair<std::unique_ptr<hardware::Reader<double>>, x::errors::Error> {
+            const auto call = ++calls;
+            if (call == 2) return {nullptr, daqmx::TEMPORARILY_UNREACHABLE};
+            if (call == 3) {
+                rebuilding = true;
+                std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            }
+            return {
+                std::make_unique<hardware::mock::SharedReader<double>>(mock_hw),
+                x::errors::NIL
+            };
+        }
+    );
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        rebuilding.load(),
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(10)
+    );
+    rt->stop("stop_cmd", true);
+    EXPECT_EQ(mock_hw->read_call_count, 1);
+    const auto stop_state = ctx->statuses.back();
+    EXPECT_EQ(stop_state.details.cmd, "stop_cmd");
+    EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(stop_state.message, "Stopped task");
 }
 
 /// @brief a reader that counts the instances currently alive.
@@ -661,6 +735,7 @@ public:
 
     x::errors::Error start() override { return x::errors::NIL; }
     x::errors::Error stop() override { return x::errors::NIL; }
+    x::errors::Error abort() override { return x::errors::NIL; }
 
     hardware::ReadResult read(size_t, std::vector<T> &) override {
         hardware::ReadResult res;
@@ -686,9 +761,9 @@ TEST_F(AnalogReadTest, testStartNeverBuildsOverALiveClaim) {
         }
     );
 
-    ASSERT_NIL(source->start());
+    ASSERT_NIL(source->start("start_cmd", this->cancel));
     EXPECT_EQ(live->load(), 1);
-    ASSERT_NIL(source->start());
+    ASSERT_NIL(source->start("start_cmd", this->cancel));
     EXPECT_EQ(builds, 2);
     EXPECT_EQ(live_at_build, 0);
     EXPECT_EQ(live->load(), 1);
@@ -698,6 +773,8 @@ TEST_F(AnalogReadTest, testStartNeverBuildsOverALiveClaim) {
 
 class DigitalReadTest : public ::testing::Test {
 protected:
+    /// @brief the cancel token given to each start.
+    x::breaker::Breaker cancel;
     std::shared_ptr<synnax::Synnax> client;
     synnax::task::Task task;
     std::unique_ptr<ni::ReadTaskConfig> cfg;
@@ -727,15 +804,14 @@ protected:
 
         auto rack = ASSERT_NIL_P(client->racks.create("digital_rack"));
 
-        auto dev = synnax::device::Device{
-            .key = "130227d9-02aa-47e4-b370-0d590add1bc1",
+        auto dev = synnax::ni::device::Device{
             .rack = rack.key,
-            .location = "dev1",
-            .make = "ni",
-            .model = "PXI-6255",
             .name = "digital_device",
+            .resource_name = x::uuid::create().to_string(),
+            .alias = "dev1",
+            .model = "PXI-6255",
         };
-        ASSERT_NIL(client->devices.create(dev));
+        ASSERT_NIL(client->ni.devices.create(dev));
 
         task = synnax::task::Task{
             .rack = rack.key,
@@ -747,10 +823,10 @@ protected:
             {"data_saving_disabled", false},
             {"sample_rate", 25},
             {"stream_rate", 25},
-            {"device", dev.key},
             {"channels",
              x::json::json::array({{
-                 {"key", "hCzuNC9glqc"},
+                 {"key", "output_key"},
+                 {"device", dev.key.to_string()},
                  {"port", 0},
                  {"disabled", false},
                  {"line", 1},
@@ -762,7 +838,10 @@ protected:
         cfg = std::make_unique<ReadTaskConfig>(client, p, "ni_digital_read");
         ASSERT_NIL(p.error());
 
-        ctx = std::make_shared<task::MockContext>(client);
+        ctx = std::make_shared<task::MockContext>(
+            client,
+            ::driver::outbox::testutil::open(client->statuses)
+        );
         mock_factory = std::make_shared<pipeline::testutil::WriterFactory>();
     }
 
@@ -802,22 +881,21 @@ TEST_F(DigitalReadTest, testBasicDigitalRead) {
         )
     );
 
-    rt->start("start_cmd");
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     const auto first_state = ctx->statuses[0];
-    EXPECT_EQ(first_state.key, synnax::task::status_key(task));
+    EXPECT_EQ(first_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(first_state.details.cmd, "start_cmd");
-    EXPECT_EQ(first_state.details.task, task.key);
     EXPECT_EQ(first_state.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(first_state.message, "Started task");
-    ASSERT_EVENTUALLY_GE(mock_factory->writer_opens.load(std::memory_order_acquire), 1);
+    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
 
     rt->stop("stop_cmd", true);
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
     const auto second_state = ctx->statuses[1];
-    EXPECT_EQ(second_state.key, synnax::task::status_key(task));
+    EXPECT_EQ(second_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(second_state.details.cmd, "stop_cmd");
-    EXPECT_EQ(second_state.details.task, task.key);
     EXPECT_EQ(second_state.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(second_state.message, "Stopped task");
 
@@ -844,7 +922,8 @@ TEST_F(DigitalReadTest, testNoSkewWarningsDuringNormalOperation) {
         )
     );
 
-    rt->start("start_cmd");
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop(false); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
 
@@ -858,7 +937,6 @@ TEST_F(DigitalReadTest, testNoSkewWarningsDuringNormalOperation) {
             FAIL() << "Unexpected warning for digital read task: " << s.message;
         }
     }
-    rt->stop(false);
 }
 
 /// @brief Verify device locations are extracted from channels after configuration
@@ -866,15 +944,14 @@ TEST(ReadTaskConfigTest, testDeviceLocationsFromChannels) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
 
-    auto dev = synnax::device::Device{
-        .key = "device123",
+    auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "cDAQ1Mod1",
-        .make = "ni",
-        .model = "NI 9229",
         .name = "test_device",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "cDAQ1Mod1",
+        .model = "NI 9229",
     };
-    ASSERT_NIL(client->devices.create(dev));
+    ASSERT_NIL(client->ni.devices.create(dev));
     auto ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("test_ch"),
         x::telem::FLOAT64_T,
@@ -882,7 +959,7 @@ TEST(ReadTaskConfigTest, testDeviceLocationsFromChannels) {
     ));
 
     auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key;
+    j["channels"][0]["device"] = dev.key.to_string();
     j["channels"][0]["channel"] = ch.key;
 
     auto p = x::json::Parser(j);
@@ -896,6 +973,8 @@ TEST(ReadTaskConfigTest, testDeviceLocationsFromChannels) {
 
 class CounterReadTest : public ::testing::Test {
 protected:
+    /// @brief the cancel token given to each start.
+    x::breaker::Breaker cancel;
     std::shared_ptr<synnax::Synnax> client;
     synnax::task::Task task;
     std::unique_ptr<ni::ReadTaskConfig> cfg;
@@ -925,15 +1004,14 @@ protected:
 
         auto rack = ASSERT_NIL_P(client->racks.create("counter_rack"));
 
-        auto dev = synnax::device::Device{
-            .key = "f8a9c7e6-1234-4567-890a-bcdef0123456",
+        auto dev = synnax::ni::device::Device{
             .rack = rack.key,
-            .location = "Dev1",
-            .make = "ni",
-            .model = "PCIe-6343",
             .name = "counter_device",
+            .resource_name = x::uuid::create().to_string(),
+            .alias = "Dev1",
+            .model = "PCIe-6343",
         };
-        ASSERT_NIL(client->devices.create(dev));
+        ASSERT_NIL(client->ni.devices.create(dev));
 
         task = synnax::task::Task{
             .rack = rack.key,
@@ -945,20 +1023,19 @@ protected:
             {"data_saving_disabled", false},
             {"sample_rate", 25},
             {"stream_rate", 25},
-            {"device", dev.key},
             {"channels",
              x::json::json::array({{
                  {"type", "ci_frequency"},
+                 {"device", dev.key.to_string()},
                  {"key", "counter_freq_key"},
                  {"port", 0},
                  {"disabled", false},
                  {"channel", data_channel.key},
-                 {"min_val", 2},
-                 {"max_val", 10000},
+                 {"range", {{"lower", 2}, {"upper", 10000}}},
                  {"units", "Hz"},
                  {"edge", "Rising"},
                  {"meas_method", "DynamicAvg"},
-                 {"meas_time", 0.001},
+                 {"meas_time", 1000000},
                  {"divisor", 4},
                  {"terminal", ""},
                  {"custom_scale", {{"type", "none"}}},
@@ -969,7 +1046,10 @@ protected:
         cfg = std::make_unique<ni::ReadTaskConfig>(client, p, "ni_counter_read");
         ASSERT_NIL(p.error());
 
-        ctx = std::make_shared<task::MockContext>(client);
+        ctx = std::make_shared<task::MockContext>(
+            client,
+            ::driver::outbox::testutil::open(client->statuses)
+        );
         mock_factory = std::make_shared<pipeline::testutil::WriterFactory>();
     }
 
@@ -1011,22 +1091,21 @@ TEST_F(CounterReadTest, testBasicCounterFrequencyRead) {
         )
     );
 
-    rt->start("start_cmd");
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     const auto first_state = ctx->statuses[0];
-    EXPECT_EQ(first_state.key, synnax::task::status_key(task));
+    EXPECT_EQ(first_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(first_state.details.cmd, "start_cmd");
-    EXPECT_EQ(first_state.details.task, task.key);
     EXPECT_EQ(first_state.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(first_state.message, "Started task");
-    ASSERT_EVENTUALLY_GE(mock_factory->writer_opens.load(std::memory_order_acquire), 1);
+    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
 
     rt->stop("stop_cmd", true);
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
     const auto second_state = ctx->statuses[1];
-    EXPECT_EQ(second_state.key, synnax::task::status_key(task));
+    EXPECT_EQ(second_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(second_state.details.cmd, "stop_cmd");
-    EXPECT_EQ(second_state.details.task, task.key);
     EXPECT_EQ(second_state.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(second_state.message, "Stopped task");
 
@@ -1051,16 +1130,15 @@ TEST_F(CounterReadTest, testCounterErrorOnStart) {
             x::errors::Error(errors::CRITICAL_HARDWARE_ERROR, "Counter failed to start")
         })
     );
-    rt->start("start_cmd");
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop(false); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     const auto state = ctx->statuses[0];
-    EXPECT_EQ(state.key, synnax::task::status_key(task));
+    EXPECT_EQ(state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(state.details.cmd, "start_cmd");
-    EXPECT_EQ(state.details.task, task.key);
     EXPECT_EQ(state.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(state.message, "Failed to start task");
     EXPECT_EQ(state.description, "Counter failed to start");
-    rt->stop(false);
 }
 
 /// @brief it should communicate an error when the counter hardware fails to stop.
@@ -1075,16 +1153,16 @@ TEST_F(CounterReadTest, testCounterErrorOnStop) {
             )}
         )
     );
-    rt->start("start_cmd");
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     const auto start_state = ctx->statuses[0];
     EXPECT_EQ(start_state.variant, synnax::status::VARIANT_SUCCESS);
     rt->stop("stop_cmd", true);
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
     const auto stop_state = ctx->statuses[1];
-    EXPECT_EQ(stop_state.key, synnax::task::status_key(task));
+    EXPECT_EQ(stop_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(stop_state.details.cmd, "stop_cmd");
-    EXPECT_EQ(stop_state.details.task, task.key);
     EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(stop_state.message, "Failed to stop task");
     EXPECT_EQ(stop_state.description, "Counter failed to stop");
@@ -1107,23 +1185,24 @@ TEST_F(CounterReadTest, testCounterErrorOnRead) {
         )
     );
 
-    rt->start("start_cmd");
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     const auto start_state = ctx->statuses[0];
-    EXPECT_EQ(start_state.key, synnax::task::status_key(task));
+    EXPECT_EQ(start_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(start_state.details.cmd, "start_cmd");
     EXPECT_EQ(start_state.variant, synnax::status::VARIANT_SUCCESS);
 
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
     const auto read_err_state = ctx->statuses[1];
-    EXPECT_EQ(read_err_state.key, synnax::task::status_key(task));
+    EXPECT_EQ(read_err_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(read_err_state.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(read_err_state.message, "Failed to read data");
     EXPECT_EQ(read_err_state.description, "Counter read failed");
     rt->stop("stop_cmd", true);
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 3);
     const auto stop_state = ctx->statuses[2];
-    EXPECT_EQ(stop_state.key, synnax::task::status_key(task));
+    EXPECT_EQ(stop_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(stop_state.details.cmd, "stop_cmd");
     EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(stop_state.message, "Failed to read data");
@@ -1145,10 +1224,11 @@ TEST_F(CounterReadTest, testMultipleCounterReadings) {
         )
     );
 
-    rt->start("start_cmd");
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     const auto start_state = ctx->statuses[0];
-    EXPECT_EQ(start_state.key, synnax::task::status_key(task));
+    EXPECT_EQ(start_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(start_state.details.cmd, "start_cmd");
     EXPECT_EQ(start_state.variant, synnax::status::VARIANT_SUCCESS);
 
@@ -1180,7 +1260,7 @@ TEST_F(CounterReadTest, testMultipleCounterReadings) {
     rt->stop("stop_cmd", true);
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
     const auto stop_state = ctx->statuses[1];
-    EXPECT_EQ(stop_state.key, synnax::task::status_key(task));
+    EXPECT_EQ(stop_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(stop_state.details.cmd, "stop_cmd");
     EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_SUCCESS);
 }
@@ -1190,15 +1270,14 @@ TEST(ReadTaskConfigTest, testCounterEdgeCountConfig) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
 
-    auto dev = synnax::device::Device{
-        .key = "counter_dev_123",
+    auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "Dev1",
-        .make = "ni",
-        .model = "USB-6343",
         .name = "test_counter_device",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "Dev1",
+        .model = "USB-6343",
     };
-    ASSERT_NIL(client->devices.create(dev));
+    ASSERT_NIL(client->ni.devices.create(dev));
     auto ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("edge_count"),
         x::telem::UINT32_T,
@@ -1209,10 +1288,10 @@ TEST(ReadTaskConfigTest, testCounterEdgeCountConfig) {
         {"data_saving_disabled", true},
         {"sample_rate", 25},
         {"stream_rate", 25},
-        {"device", dev.key},
         {"channels",
          x::json::json::array({{
              {"type", "ci_edge_count"},
+             {"device", dev.key.to_string()},
              {"key", "edge_count_key"},
              {"port", 0},
              {"disabled", false},
@@ -1238,15 +1317,14 @@ TEST(ReadTaskConfigTest, testCounterPeriodConfig) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
 
-    auto dev = synnax::device::Device{
-        .key = "counter_dev_456",
+    auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "Dev2",
-        .make = "ni",
-        .model = "PCIe-6343",
         .name = "test_period_device",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "Dev2",
+        .model = "PCIe-6343",
     };
-    ASSERT_NIL(client->devices.create(dev));
+    ASSERT_NIL(client->ni.devices.create(dev));
     auto ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("period"),
         x::telem::FLOAT64_T,
@@ -1257,20 +1335,19 @@ TEST(ReadTaskConfigTest, testCounterPeriodConfig) {
         {"data_saving_disabled", true},
         {"sample_rate", 25},
         {"stream_rate", 25},
-        {"device", dev.key},
         {"channels",
          x::json::json::array({{
              {"type", "ci_period"},
+             {"device", dev.key.to_string()},
              {"key", "period_key"},
              {"port", 0},
              {"disabled", false},
              {"channel", ch.key},
-             {"min_val", 0.000001},
-             {"max_val", 0.1},
+             {"range", {{"lower", 0.000001}, {"upper", 0.1}}},
              {"units", "Seconds"},
              {"starting_edge", "Rising"},
              {"meas_method", "DynamicAvg"},
-             {"meas_time", 0.001},
+             {"meas_time", 1000000},
              {"divisor", 4},
              {"terminal", ""},
              {"custom_scale", {{"type", "none"}}},
@@ -1291,25 +1368,23 @@ TEST(ReadTaskConfigTest, testCrossDeviceChannelLocations) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
 
-    auto dev1 = synnax::device::Device{
-        .key = "d1",
+    auto dev1 = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "cDAQ1Mod1",
-        .make = "ni",
-        .model = "NI 9229",
         .name = "dev1",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "cDAQ1Mod1",
+        .model = "NI 9229",
     };
-    ASSERT_NIL(client->devices.create(dev1));
+    ASSERT_NIL(client->ni.devices.create(dev1));
 
-    auto dev2 = synnax::device::Device{
-        .key = "d2",
+    auto dev2 = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "cDAQ1Mod2",
-        .make = "ni",
-        .model = "NI 9205",
         .name = "dev2",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "cDAQ1Mod2",
+        .model = "NI 9205",
     };
-    ASSERT_NIL(client->devices.create(dev2));
+    ASSERT_NIL(client->ni.devices.create(dev2));
 
     auto ch1 = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("ch1"),
@@ -1331,7 +1406,6 @@ TEST(ReadTaskConfigTest, testCrossDeviceChannelLocations) {
         {"data_saving_disabled", true},
         {"sample_rate", 25},
         {"stream_rate", 25},
-        {"device", "cross-device"},
         {"channels",
          x::json::json::array(
              {{{"type", "ai_voltage"},
@@ -1340,20 +1414,18 @@ TEST(ReadTaskConfigTest, testCrossDeviceChannelLocations) {
                {"disabled", false},
                {"channel", ch1.key},
                {"terminal_config", "Cfg_Default"},
-               {"min_val", -10},
-               {"max_val", 10},
+               {"range", {{"lower", -10}, {"upper", 10}}},
                {"custom_scale", {{"type", "none"}}},
-               {"device", dev1.key}},
+               {"device", dev1.key.to_string()}},
               {{"type", "ai_voltage"},
                {"key", "key2"},
                {"port", 0},
                {"disabled", false},
                {"channel", ch2.key},
                {"terminal_config", "Cfg_Default"},
-               {"min_val", -10},
-               {"max_val", 10},
+               {"range", {{"lower", -10}, {"upper", 10}}},
                {"custom_scale", {{"type", "none"}}},
-               {"device", dev2.key}}}
+               {"device", dev2.key.to_string()}}}
          )}
     };
 
@@ -1375,31 +1447,136 @@ TEST(ReadTaskConfigTest, testCrossDeviceChannelLocations) {
     EXPECT_TRUE(unique_locs.contains("cDAQ1Mod2"));
 }
 
-/// @brief Verify a counter read config without a top-level device binds each
-/// channel's own device, the wire shape produced by per-channel-device consoles.
+/// @brief Verify a cross-device task fails to parse when a channel's device is missing.
+TEST(ReadTaskConfigTest, testCrossDeviceMissingDevice) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
+    auto dev = synnax::ni::device::Device{
+        .rack = rack.key,
+        .name = "dev1",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "cDAQ1Mod1",
+        .model = "NI 9229",
+    };
+    ASSERT_NIL(client->ni.devices.create(dev));
+    auto ch1 = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("ch1"),
+        x::telem::FLOAT64_T,
+        true
+    ));
+    auto ch2 = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("ch2"),
+        x::telem::FLOAT64_T,
+        true
+    ));
+    const auto voltage_channel = [](const synnax::channel::Key key,
+                                    const std::string &device) {
+        return x::json::json{
+            {"type", "ai_voltage"},
+            {"key", "key" + std::to_string(key)},
+            {"port", 0},
+            {"disabled", false},
+            {"channel", key},
+            {"terminal_config", "Cfg_Default"},
+            {"range", {{"lower", -10}, {"upper", 10}}},
+            {"custom_scale", {{"type", "none"}}},
+            {"device", device},
+        };
+    };
+    x::json::json j{
+        {"data_saving_disabled", true},
+        {"sample_rate", 25},
+        {"stream_rate", 25},
+        {"channels",
+         x::json::json::array(
+             {voltage_channel(ch1.key, dev.key.to_string()),
+              voltage_channel(ch2.key, x::uuid::create().to_string())}
+         )}
+    };
+    auto p = x::json::Parser(j);
+    auto cfg = std::make_unique<ni::ReadTaskConfig>(client, p, "ni_analog_read");
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+}
+
+/// @brief it should fail to parse a task when a channel names no device.
+TEST(ReadTaskConfigTest, testCrossDeviceChannelWithoutDevice) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
+    auto dev = synnax::ni::device::Device{
+        .rack = rack.key,
+        .name = "dev1",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "cDAQ1Mod1",
+        .model = "NI 9229",
+    };
+    ASSERT_NIL(client->ni.devices.create(dev));
+    auto ch1 = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("ch1"),
+        x::telem::FLOAT64_T,
+        true
+    ));
+    auto ch2 = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("ch2"),
+        x::telem::FLOAT64_T,
+        true
+    ));
+    const auto voltage_channel = [](const synnax::channel::Key key) {
+        return x::json::json{
+            {"type", "ai_voltage"},
+            {"key", "key" + std::to_string(key)},
+            {"port", 0},
+            {"disabled", false},
+            {"channel", key},
+            {"terminal_config", "Cfg_Default"},
+            {"range", {{"lower", -10}, {"upper", 10}}},
+            {"custom_scale", {{"type", "none"}}},
+        };
+    };
+    x::json::json j{
+        {"data_saving_disabled", true},
+        {"sample_rate", 25},
+        {"stream_rate", 25},
+        {"channels",
+         x::json::json::array(
+             {[&] {
+                  auto ch = voltage_channel(ch1.key);
+                  ch["device"] = dev.key.to_string();
+                  return ch;
+              }(),
+              voltage_channel(ch2.key)}
+         )}
+    };
+    auto p = x::json::Parser(j);
+    auto cfg = std::make_unique<ni::ReadTaskConfig>(client, p, "ni_analog_read");
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    EXPECT_NE(
+        p.error().message().find("every channel must name a device"),
+        std::string::npos
+    );
+}
+
+/// @brief it should bind each counter channel to the location of its own device.
 TEST(ReadTaskConfigTest, testCounterReadCrossDeviceChannelLocations) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
 
-    auto dev1 = synnax::device::Device{
-        .key = "ci_d1",
+    auto dev1 = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "cDAQ2Mod1",
-        .make = "ni",
-        .model = "NI 9361",
         .name = "ci_dev1",
-    };
-    ASSERT_NIL(client->devices.create(dev1));
-
-    auto dev2 = synnax::device::Device{
-        .key = "ci_d2",
-        .rack = rack.key,
-        .location = "cDAQ2Mod2",
-        .make = "ni",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "cDAQ2Mod1",
         .model = "NI 9361",
-        .name = "ci_dev2",
     };
-    ASSERT_NIL(client->devices.create(dev2));
+    ASSERT_NIL(client->ni.devices.create(dev1));
+
+    auto dev2 = synnax::ni::device::Device{
+        .rack = rack.key,
+        .name = "ci_dev2",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "cDAQ2Mod2",
+        .model = "NI 9361",
+    };
+    ASSERT_NIL(client->ni.devices.create(dev2));
 
     auto ch1 = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("ci_ch1"),
@@ -1423,31 +1600,29 @@ TEST(ReadTaskConfigTest, testCounterReadCrossDeviceChannelLocations) {
                {"port", 0},
                {"disabled", false},
                {"channel", ch1.key},
-               {"min_val", 2},
-               {"max_val", 10000},
+               {"range", {{"lower", 2}, {"upper", 10000}}},
                {"units", "Hz"},
                {"edge", "Rising"},
                {"meas_method", "DynamicAvg"},
-               {"meas_time", 0.001},
+               {"meas_time", 1000000},
                {"divisor", 4},
                {"terminal", ""},
                {"custom_scale", {{"type", "none"}}},
-               {"device", dev1.key}},
+               {"device", dev1.key.to_string()}},
               {{"type", "ci_frequency"},
                {"key", "ci_key2"},
                {"port", 1},
                {"disabled", false},
                {"channel", ch2.key},
-               {"min_val", 2},
-               {"max_val", 10000},
+               {"range", {{"lower", 2}, {"upper", 10000}}},
                {"units", "Hz"},
                {"edge", "Rising"},
                {"meas_method", "DynamicAvg"},
-               {"meas_time", 0.001},
+               {"meas_time", 1000000},
                {"divisor", 4},
                {"terminal", ""},
                {"custom_scale", {{"type", "none"}}},
-               {"device", dev2.key}}}
+               {"device", dev2.key.to_string()}}}
          )}
     };
 
@@ -1500,7 +1675,8 @@ TEST_F(AnalogReadTest, testSkewWarningFiresForAnalogRead) {
         )
     );
 
-    rt->start("start_cmd");
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop(false); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
 
@@ -1515,7 +1691,6 @@ TEST_F(AnalogReadTest, testSkewWarningFiresForAnalogRead) {
         }
     }
     EXPECT_TRUE(found_warning) << "Expected skew warning for analog read task";
-    rt->stop(false);
 }
 
 /// @brief skew warnings should NOT fire for counter read tasks since they use
@@ -1532,7 +1707,8 @@ TEST_F(CounterReadTest, testSkewWarningSuppressedForCounterRead) {
         )
     );
 
-    rt->start("start_cmd");
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop(false); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
 
@@ -1545,31 +1721,12 @@ TEST_F(CounterReadTest, testSkewWarningSuppressedForCounterRead) {
             FAIL() << "Unexpected skew warning for counter read task: " << s.message;
         }
     }
-    rt->stop(false);
 }
 
 TEST(ReadTaskConfigTest, testNIDriverSetsAutoCommitTrue) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
-    auto dev = synnax::device::Device{
-        .key = "test_device_key",
-        .rack = rack.key,
-        .location = "dev1",
-        .make = "ni",
-        .model = "PXI-6255",
-        .name = "test_device",
-    };
-    ASSERT_NIL(client->devices.create(dev));
-    auto ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("test_channel"),
-        x::telem::FLOAT64_T,
-        true
-    ));
-
-    auto j = base_analog_config();
+    auto j = create_analog_config(client);
     j["data_saving_disabled"] = false;
-    j["channels"][0]["device"] = dev.key;
-    j["channels"][0]["channel"] = ch.key;
 
     auto p = x::json::Parser(j);
     auto cfg = std::make_unique<ni::ReadTaskConfig>(client, p, "ni_analog_read");
@@ -1578,5 +1735,264 @@ TEST(ReadTaskConfigTest, testNIDriverSetsAutoCommitTrue) {
     // Verify that writer_config has enable_auto_commit set to true
     auto writer_cfg = cfg->writer();
     ASSERT_TRUE(writer_cfg.enable_auto_commit);
+}
+
+/// @brief a reader that blocks for one sample period, as DAQmx does. A reader that
+/// returns at once stamps samples ahead of the clock.
+class PacedReader final : public hardware::Reader<double> {
+public:
+    x::errors::Error start() override { return x::errors::NIL; }
+    x::errors::Error stop() override { return x::errors::NIL; }
+    x::errors::Error abort() override { return x::errors::NIL; }
+    hardware::ReadResult read(size_t, std::vector<double> &) override {
+        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+        return {};
+    }
+};
+
+/// @brief runs read tasks on one device whose data channels share an index, each
+/// writing to a live Core.
+class SharedIndexReadTest : public ::testing::Test {
+protected:
+    /// @brief the cancel token given to each start.
+    x::breaker::Breaker cancel;
+    struct Run {
+        std::shared_ptr<task::MockContext> ctx;
+        std::shared_ptr<pipeline::testutil::CoreWriterFactory> writers;
+        std::unique_ptr<common::ReadTask> read_task;
+    };
+
+    std::shared_ptr<synnax::Synnax> client;
+    synnax::rack::Rack rack;
+    synnax::ni::device::Device dev;
+    synnax::channel::Channel index;
+
+    void SetUp() override {
+        this->client = std::make_shared<synnax::Synnax>(new_test_client());
+        this->index = ASSERT_NIL_P(this->client->channels.create(
+            make_unique_channel_name("digital_input_index"),
+            x::telem::TIMESTAMP_T,
+            0,
+            true
+        ));
+        this->rack = ASSERT_NIL_P(this->client->racks.create("cat"));
+        this->dev = synnax::ni::device::Device{
+            .rack = this->rack.key,
+            .name = "my_device",
+            .resource_name = x::uuid::create().to_string(),
+            .alias = "dev1",
+            .model = "PXI-6255",
+        };
+        ASSERT_NIL(this->client->ni.devices.create(this->dev));
+    }
+
+    void create_task(
+        const std::string &name,
+        const int port,
+        Run &run,
+        const bool data_saving_disabled = false
+    ) {
+        const auto data = ASSERT_NIL_P(this->client->channels.create(
+            make_unique_channel_name("digital_input_data"),
+            x::telem::FLOAT64_T,
+            this->index.key,
+            false
+        ));
+        auto task = synnax::task::Task{.name = name, .type = "ni_analog_read"};
+        ASSERT_NIL(this->rack.tasks.create(task));
+        auto j = base_analog_config();
+        j["data_saving_disabled"] = data_saving_disabled;
+        j["channels"][0]["port"] = port;
+        j["channels"][0]["device"] = this->dev.key.to_string();
+        j["channels"][0]["channel"] = data.key;
+        auto p = x::json::Parser(j);
+        ni::ReadTaskConfig cfg(this->client, p, "ni_analog_read");
+        ASSERT_NIL(p.error());
+        ni::ReadTaskSource<double>::MakeHardware make_hw =
+            [](const ni::ReadTaskConfig &)
+            -> std::pair<std::unique_ptr<hardware::Reader<double>>, x::errors::Error> {
+            return {std::make_unique<PacedReader>(), x::errors::NIL};
+        };
+        run.ctx = std::make_shared<task::MockContext>(
+            this->client,
+            ::driver::outbox::testutil::open(this->client->statuses)
+        );
+        run.writers = std::make_shared<pipeline::testutil::CoreWriterFactory>(
+            this->client
+        );
+        run.read_task = std::make_unique<common::ReadTask>(
+            task,
+            run.ctx,
+            x::breaker::default_config(task.name),
+            std::make_unique<ni::ReadTaskSource<double>>(
+                std::move(cfg),
+                std::move(make_hw)
+            ),
+            run.writers
+        );
+    }
+
+    /// @brief starts first, then asserts that second fails and names first.
+    static void assert_second_task_fails(Run &first, Run &second) {
+        x::breaker::Breaker cancel;
+        first.read_task->start("start_first", cancel);
+        x::defer::defer stop([&] { first.read_task->stop("stop_first", true); });
+        ASSERT_EVENTUALLY_EQ(
+            first.writers->writers_open.load(std::memory_order_acquire),
+            1
+        );
+        second.read_task->start("start_second", cancel);
+        x::defer::defer stop_second([&] {
+            second.read_task->stop("stop_second", true);
+        });
+        ASSERT_EVENTUALLY_GE(second.ctx->snapshot().size(), 2);
+        const auto failed = second.ctx->snapshot().back();
+        EXPECT_EQ(failed.variant, synnax::status::VARIANT_ERROR);
+        EXPECT_FALSE(failed.details.running);
+        EXPECT_TRUE(failed.description.contains("first_task"));
+        EXPECT_TRUE(failed.description.contains("no control authority"));
+        EXPECT_EQ(second.writers->writers_open.load(), 0);
+        for (const auto &status: first.ctx->snapshot())
+            EXPECT_NE(status.variant, synnax::status::VARIANT_ERROR);
+        first.read_task->stop("stop_first", true);
+    }
+};
+
+/// @brief a second task on a running task's index should fail and name that task.
+TEST_F(SharedIndexReadTest, testSecondTaskFails) {
+    Run first, second;
+    this->create_task("first_task", 0, first);
+    this->create_task("second_task", 1, second);
+    assert_second_task_fails(first, second);
+}
+
+/// @brief a second task should fail when neither task saves data.
+TEST_F(SharedIndexReadTest, testSecondTaskFailsWithDataSavingDisabled) {
+    Run first, second;
+    this->create_task("first_task", 0, first, true);
+    this->create_task("second_task", 1, second, true);
+    assert_second_task_fails(first, second);
+}
+
+/// @brief a task should reopen its writer after a stop, and a stopped task should
+/// leave the index free for another task.
+TEST_F(SharedIndexReadTest, testRestartIgnoresReleasedWriter) {
+    Run first, second;
+    this->create_task("first_task", 0, first);
+    this->create_task("second_task", 1, second);
+    for (size_t i = 1; i <= 3; i++) {
+        first.read_task->start("start_first", this->cancel);
+        x::defer::defer stop([&] { first.read_task->stop("stop_first", true); });
+        ASSERT_EVENTUALLY_EQ(
+            first.writers->writers_open.load(std::memory_order_acquire),
+            i
+        );
+    }
+    second.read_task->start("start_second", this->cancel);
+    x::defer::defer stop_second([&] { second.read_task->stop("stop_second", true); });
+    ASSERT_EVENTUALLY_EQ(
+        second.writers->writers_open.load(std::memory_order_acquire),
+        1
+    );
+    second.read_task->stop("stop_second", true);
+    for (const auto &status: first.ctx->snapshot())
+        EXPECT_NE(status.variant, synnax::status::VARIANT_ERROR) << status.description;
+    for (const auto &status: second.ctx->snapshot())
+        EXPECT_NE(status.variant, synnax::status::VARIANT_ERROR) << status.description;
+}
+
+namespace {
+using SplitReadTest = testutil::SplitTest;
+using testutil::args_per_task;
+using testutil::ci_frequency;
+using testutil::task_names;
+}
+
+/// @brief it should give each counter channel a DAQmx task of its own, as DAQmx
+/// allows one counter channel per task.
+TEST_F(SplitReadTest, testCounterReadRunsOneDAQmxTaskPerCounter) {
+    const auto dev = this->create_device("dev1");
+    synnax::channel::Channel ch_0;
+    synnax::channel::Channel ch_1;
+    ASSERT_NO_FATAL_FAILURE(this->create_virtual_channel(ch_0));
+    ASSERT_NO_FATAL_FAILURE(this->create_virtual_channel(ch_1));
+    const x::json::json j{
+        {"data_saving_disabled", true},
+        {"sample_rate", 25},
+        {"stream_rate", 25},
+        {"channels",
+         x::json::json::array(
+             {ci_frequency(0, ch_0.key, dev.key.to_string()),
+              ci_frequency(1, ch_1.key, dev.key.to_string())}
+         )},
+    };
+    auto p = x::json::Parser(j);
+    const ReadTaskConfig cfg(this->client, p, "ni_counter_read");
+    ASSERT_NIL(p.error());
+    const auto hw = ASSERT_NIL_P(
+        (make_hardware<hardware::daqmx::CounterReader, ReadTaskSource<double>>(
+            this->dmx,
+            "my_task",
+            cfg
+        ))
+    );
+    EXPECT_NE(dynamic_cast<hardware::SplitReader<double> *>(hw.get()), nullptr);
+    EXPECT_EQ(
+        task_names(*this->mock),
+        (std::vector<std::string>{"my_task [0]", "my_task [1]"})
+    );
+    EXPECT_EQ(
+        args_per_task(*this->mock, "CreateCIFreqChan", "counter"),
+        (std::vector<std::vector<std::string>>{{"dev1/ctr0"}, {"dev1/ctr1"}})
+    );
+}
+
+/// @brief it should keep a hardware-timed analog read across two devices in one
+/// DAQmx task, so its channels share one sample clock.
+TEST_F(SplitReadTest, testHardwareTimedAnalogReadRunsOneDAQmxTask) {
+    const auto dev_1 = this->create_device("dev1");
+    const auto dev_2 = this->create_device("dev2");
+    synnax::channel::Channel ch_0;
+    synnax::channel::Channel ch_1;
+    ASSERT_NO_FATAL_FAILURE(this->create_virtual_channel(ch_0));
+    ASSERT_NO_FATAL_FAILURE(this->create_virtual_channel(ch_1));
+    x::json::json channel{
+        {"type", "ai_voltage"},
+        {"key", "ai0"},
+        {"port", 0},
+        {"disabled", false},
+        {"terminal_config", "Cfg_Default"},
+        {"range", {{"lower", -10}, {"upper", 10}}},
+        {"custom_scale", {{"type", "none"}}},
+        {"channel", ch_0.key},
+        {"device", dev_1.key.to_string()},
+    };
+    auto second = channel;
+    second["key"] = "ai1";
+    second["channel"] = ch_1.key;
+    second["device"] = dev_2.key.to_string();
+    const x::json::json j{
+        {"data_saving_disabled", true},
+        {"sample_rate", 25},
+        {"stream_rate", 25},
+        {"channels", x::json::json::array({channel, second})},
+    };
+    auto p = x::json::Parser(j);
+    const ReadTaskConfig cfg(this->client, p, "ni_analog_read");
+    ASSERT_NIL(p.error());
+    const auto hw = ASSERT_NIL_P(
+        (make_hardware<hardware::daqmx::AnalogReader, ReadTaskSource<double>>(
+            this->dmx,
+            "my_task",
+            cfg
+        ))
+    );
+    EXPECT_EQ(dynamic_cast<hardware::SplitReader<double> *>(hw.get()), nullptr);
+    EXPECT_EQ(task_names(*this->mock), (std::vector<std::string>{"my_task"}));
+    EXPECT_EQ(
+        args_per_task(*this->mock, "CreateAIVoltageChan", "physicalChannel"),
+        (std::vector<std::vector<std::string>>{{"dev1/ai0", "dev2/ai0"}})
+    );
+    EXPECT_EQ(this->mock->calls_to("CfgSampClkTiming").size(), 1);
 }
 }

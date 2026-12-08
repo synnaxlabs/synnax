@@ -1,8 +1,8 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
 
 # Stage 1: Download dependencies
-ARG GO_VERSION
-FROM golang:${GO_VERSION} AS deps
+# The tag must match the go line in go.mod.
+FROM golang:1.27.4@sha256:205c7636d74e0ffbe3d007162df7d74f859f5a8c8322dfb9f907977686c126cf AS deps
 WORKDIR /workspace
 
 # Copy go.mod and go.sum files from all modules for better caching
@@ -11,7 +11,6 @@ COPY freighter/go/go.mod freighter/go/go.sum ./freighter/go/
 COPY alamos/go/go.mod alamos/go/go.sum ./alamos/go/
 COPY x/go/go.mod x/go/go.sum ./x/go/
 COPY cesium/go.mod cesium/go.sum ./cesium/
-COPY aspen/go.mod aspen/go.sum ./aspen/
 COPY arc/go/go.mod arc/go/go.sum ./arc/go/
 COPY gorp/go.mod gorp/go.sum ./gorp/
 
@@ -36,7 +35,6 @@ COPY freighter/go ./freighter/go
 COPY alamos/go ./alamos/go
 COPY x/go ./x/go
 COPY cesium ./cesium
-COPY aspen ./aspen
 COPY arc/go ./arc/go
 COPY gorp ./gorp
 COPY core ./core
@@ -73,26 +71,16 @@ RUN if [ "$CONSOLE_ENABLED" = "true" ]; then \
 
 # GOPROXY=off makes a module that the download missed fail the build.
 RUN --mount=type=cache,target=/root/.cache/go-build \
-    export GOPROXY=off; \
-    TAGS=""; \
-    if [ "$DRIVER_ENABLED" = "true" ]; then \
-    TAGS="${TAGS}driver"; \
-    fi; \
-    if [ "$CONSOLE_ENABLED" = "true" ]; then \
-    if [ -n "$TAGS" ]; then TAGS="${TAGS},"; fi; \
-    TAGS="${TAGS}console"; \
-    fi; \
-    LDFLAGS="-w -s -X github.com/synnaxlabs/synnax/pkg/version.version=${VERSION} -X github.com/synnaxlabs/synnax/pkg/version.gitCommit=${GIT_COMMIT} -X github.com/synnaxlabs/synnax/pkg/version.buildDate=${BUILD_DATE}"; \
-    if [ -n "$TAGS" ]; then \
-    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
-    go build -trimpath -tags "$TAGS" -ldflags="${LDFLAGS}" -o synnax .; \
-    else \
-    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
-    go build -trimpath -ldflags="${LDFLAGS}" -o synnax .; \
-    fi
+    GOPROXY=off GOOS=${TARGETOS} GOARCH=${TARGETARCH} ./docker-build.sh .
 
-# Stage 3: Minimal runtime image with glibc for driver support
-FROM ubuntu:26.04
+# A build context named binary replaces this stage with a directory that holds a binary
+# that docker-build.sh built outside Docker.
+FROM scratch AS binary
+COPY --from=builder /workspace/core/synnax /synnax
+
+# Stage 3: Minimal runtime image with glibc for driver support. The base is Ubuntu 26.04
+# with curl for health checks, so the build installs no packages from an Ubuntu mirror.
+FROM buildpack-deps:26.04-curl@sha256:34c4efba19abf9bdf07ba9c90430a7efeb7b9e1e3c62a8c69a2a40bf8a0ebc70
 
 # Pass build args to final stage
 ARG VERSION=
@@ -101,7 +89,7 @@ ARG BUILD_DATE=unknown
 
 # OCI standard labels for image metadata
 LABEL org.opencontainers.image.title="Synnax"
-LABEL org.opencontainers.image.description="Horizontally-scalable observability and control platform for hardware telemetry systems"
+LABEL org.opencontainers.image.description="Observability and control platform for hardware telemetry systems"
 LABEL org.opencontainers.image.vendor="Synnax Labs, Inc."
 LABEL org.opencontainers.image.source="https://github.com/synnaxlabs/synnax"
 LABEL org.opencontainers.image.documentation="https://docs.synnaxlabs.com"
@@ -117,15 +105,10 @@ RUN groupadd -g 65532 nonroot \
 
 WORKDIR /synnax
 
-# Copy binary and entrypoint script from builder
-COPY --from=builder /workspace/core/synnax /synnax/synnax
-COPY --from=builder /workspace/core/docker-entrypoint.sh /docker-entrypoint.sh
-
-# Install gosu for dropping privileges and curl for health checks
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends gosu curl \
-    && rm -rf /var/lib/apt/lists/* \
-    && chmod +x /docker-entrypoint.sh
+# Copy binary and entrypoint script
+COPY --from=binary /synnax /synnax/synnax
+COPY core/docker-entrypoint.sh /docker-entrypoint.sh
+RUN chmod +x /docker-entrypoint.sh
 
 # Expose default Synnax port (documentation only)
 EXPOSE 9090

@@ -28,9 +28,9 @@ export const concurrencyZ = z.enum(Concurrency);
  */
 export const subjectZ = z.object({
   /** key is a unique identifier for the subject. */
-  key: z.string(),
+  key: z.string().min(1, "Key is required"),
   /** name is a human-readable name for the subject. */
-  name: z.string(),
+  name: z.string().min(1, "Name is required"),
   /**
    * group is an optional identifier shared by subjects from the same logical group
    * (e.g., all writers from the same Driver rack).

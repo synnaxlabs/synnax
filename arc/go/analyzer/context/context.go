@@ -28,7 +28,7 @@
 // Example usage:
 //
 //	// Create root context
-//	rootCtx := context.CreateRoot(stdContext, program, resolver)
+//	rootCtx := context.NewRoot(stdContext, program, root)
 //
 //	// Create child context with different AST node
 //	funcCtx := rootCtx.Child(functionDecl)
@@ -42,14 +42,18 @@ package context
 
 import (
 	"context"
+	"fmt"
+	"slices"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/constraints"
+	"github.com/synnaxlabs/arc/formatter"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	"go.lsp.dev/protocol"
 )
 
 // ChannelMapping records the actual channel passed for a chan-typed parameter at a
@@ -74,6 +78,13 @@ type CallEdge struct {
 	ArgChannels map[int]ChannelMapping
 }
 
+// VarRead is a read of a computed top-level variable in the body of a func
+// declaration.
+type VarRead struct {
+	Var  *symbol.Symbol
+	Site parser.IPrimaryExpressionContext
+}
+
 // Context is a generic container for analysis state that flows through the semantic
 // analysis pipeline. It is parametrized over AST node types to provide type-safe
 // traversal of the parse tree.
@@ -96,9 +107,15 @@ type Context[AST antlr.ParserRuleContext] struct {
 	Constraints *constraints.System
 	// TypeMap caches resolved types for AST nodes.
 	TypeMap map[antlr.ParserRuleContext]types.Type
+	// FmtStrings holds the segments of each format string, so the compiler compiles
+	// the same placeholder nodes the analyzer typed.
+	FmtStrings parser.FmtStrings
 	// CallEdges tracks function call relationships for post-analysis channel
 	// propagation.
 	CallEdges *[]CallEdge
+	// VarReads collects reads that a post-pass checks once each top-level variable
+	// has its final type.
+	VarReads *[]VarRead
 	// AST is the current AST node being analyzed.
 	AST AST
 	// TypeHint is the expected type from surrounding context for type inference.
@@ -107,6 +124,8 @@ type Context[AST antlr.ParserRuleContext] struct {
 	InTypeInferenceMode bool
 	// Config carries per-parse language settings (e.g. dashed channel names).
 	Config parser.Config
+	// Module analyzes the program as a module, under the module rules.
+	Module bool
 }
 
 // WithScope returns a new context with an updated scope. The original context is
@@ -116,6 +135,12 @@ type Context[AST antlr.ParserRuleContext] struct {
 // body or block statement.
 func (c Context[AST]) WithScope(scope *symbol.Symbol) Context[AST] {
 	c.Scope = scope
+	return c
+}
+
+// WithModule returns a new context that analyzes the program as a module.
+func (c Context[AST]) WithModule(module bool) Context[AST] {
+	c.Module = module
 	return c
 }
 
@@ -151,52 +176,159 @@ func (c Context[AST]) WithConfig(cfg parser.Config) Context[AST] {
 	return c
 }
 
-// Resolve resolves a single (unqualified) name in the current scope. If the
-// resolved symbol is deprecated, a warning is added to diagnostics. Use this
-// for bare identifier resolution. For qualified names (e.g., `math.abs`) use
-// ResolveQualified so the head and tail are resolved as separate symbols.
-func (c Context[AST]) Resolve(name string) (*symbol.Symbol, error) {
-	result, err := c.Scope.Resolve(c, name)
+// ResolveCallee resolves the function that a call or a flow node names, as
+// Symbol.ResolveCallee does. head is the first segment; tail is the rest, empty when
+// the name is bare. Deprecation warnings fire on whichever segment resolved to the
+// deprecated symbol.
+func (c Context[AST]) ResolveCallee(head, tail string) (*symbol.Symbol, error) {
+	sym, err := c.Scope.ResolveCallee(c, head, tail)
 	if err != nil {
-		return result, err
+		return nil, err
 	}
-	c.warnIfDeprecated(name, result)
-	return result, nil
+	name := head
+	if tail != "" {
+		name = head + "." + tail
+	}
+	c.warnIfDeprecated(name, sym)
+	return sym, nil
 }
 
-// ResolveQualified resolves a possibly-qualified name. head is the first
-// segment (always present); tail is the second segment, empty when the
-// reference is bare. When tail is non-empty, ResolveQualified follows
-// the head and then resolves tail through it; an alias head transparently
-// dispatches to its Target inside Resolve. Deprecation warnings fire on
-// whichever segment resolved to the deprecated symbol.
-func (c Context[AST]) ResolveQualified(head, tail string) (*symbol.Symbol, error) {
-	headSym, err := c.Scope.Resolve(c, head)
+// ResolveName resolves n as Symbol.ResolveName does, and warns when the symbol it finds
+// is deprecated.
+func (c Context[AST]) ResolveName(n parser.Name) (*symbol.Symbol, error) {
+	sym, err := c.Scope.ResolveName(c, n)
 	if err != nil {
 		return nil, err
 	}
-	if tail == "" {
-		c.warnIfDeprecated(head, headSym)
-		return headSym, nil
+	c.warnIfDeprecated(n.String(), sym)
+	return sym, nil
+}
+
+// RejectTopLevel reports that name cannot be reassigned and returns true when sym is a
+// variable declared at the top level of its program or module.
+func (c Context[AST]) RejectTopLevel(sym *symbol.Symbol, name string) bool {
+	if !sym.IsValueVariable() || sym.Parent != sym.Root() {
+		return false
 	}
-	tailSym, err := headSym.Resolve(c, tail)
-	if err != nil {
-		return nil, err
+	c.Diagnostics.Add(codes.AssignmentTarget.Atf(c.AST,
+		"cannot reassign top-level variable '%s'", name))
+	return true
+}
+
+// FloatConstant returns the value of the float module constant that node reduces to,
+// such as math.nan, with parentheses, f32 and f64 casts, and negation applied.
+func (c Context[AST]) FloatConstant(node antlr.Tree) (float64, bool) {
+	primary, negated := parser.SoleOperand(node)
+	if primary == nil || primary.QualifiedIdentifier() == nil {
+		return 0, false
 	}
-	c.warnIfDeprecated(head+"."+tail, tailSym)
-	return tailSym, nil
+	sym, err := c.Scope.ResolveName(c, parser.PrimaryName(primary))
+	if err != nil || sym.Kind != symbol.KindConstant {
+		return 0, false
+	}
+	value, ok := sym.DefaultValue.(float64)
+	if negated {
+		value = -value
+	}
+	return value, ok
 }
 
 func (c Context[AST]) warnIfDeprecated(name string, sym *symbol.Symbol) {
 	if sym == nil || sym.Deprecated == nil {
 		return
 	}
-	c.Diagnostics.Add(diagnostics.Warningf(
+	d := codes.DeprecatedSymbol.Atf(
 		c.AST,
 		"'%s' is deprecated, use '%s' instead",
 		name,
 		sym.Deprecated.QualifiedName(),
-	).WithCode(codes.DeprecatedSymbol))
+	)
+	if token := bareIdentifier(c.AST, name); token != nil {
+		d = c.withReplacement(d, token, sym.Deprecated)
+	}
+	c.Diagnostics.Add(d)
+}
+
+// withReplacement attaches the fix that writes repl in place of token.
+func (c Context[AST]) withReplacement(
+	d diagnostics.Diagnostic,
+	token antlr.Token,
+	repl *symbol.Symbol,
+) diagnostics.Diagnostic {
+	var (
+		name    = repl.QualifiedName()
+		imports []protocol.TextEdit
+	)
+	if module := repl.Parent; module != nil && module.Kind == symbol.KindModule {
+		name, imports = c.ModuleMember(module.Name, repl.Name)
+	}
+	replacement := protocol.TextEdit{
+		Range: protocol.Range{
+			Start: diagnostics.TokenStart(token),
+			End:   diagnostics.TokenEnd(token),
+		},
+		NewText: name,
+	}
+	return d.WithEdits(
+		fmt.Sprintf("Replace '%s' with '%s'", token.GetText(), name),
+		slices.Concat(imports, []protocol.TextEdit{replacement})...,
+	)
+}
+
+// ModuleMember returns the name that the file gives member of module, and the edits
+// that import module when the file does not.
+func (c Context[AST]) ModuleMember(
+	module, member string,
+) (string, []protocol.TextEdit) {
+	root := c.Scope.Root()
+	name := module + "." + member
+	for _, child := range root.Children() {
+		if child.Kind == symbol.KindModuleAlias && child.Target != nil &&
+			child.Target.Name == module {
+			name = child.Name + "." + member
+			break
+		}
+	}
+	return name, formatter.AddImport(root, module)
+}
+
+// bareIdentifier returns the first identifier in node that is name and not qualified.
+func bareIdentifier(node antlr.Tree, name string) antlr.Token {
+	if node == nil {
+		return nil
+	}
+	if terminal, ok := node.(antlr.TerminalNode); ok {
+		token := terminal.GetSymbol()
+		_, qualified := terminal.GetParent().(parser.IQualifiedIdentifierContext)
+		if token.GetTokenType() == parser.ArcParserIDENTIFIER &&
+			token.GetText() == name && !qualified {
+			return token
+		}
+		return nil
+	}
+	for _, child := range node.GetChildren() {
+		if token := bareIdentifier(child, name); token != nil {
+			return token
+		}
+	}
+	return nil
+}
+
+// ScopedKey returns a name for node that is unique across a program. A graph parses
+// each function body on its own, so a source position alone repeats between bodies.
+func (c Context[AST]) ScopedKey(prefix string, node antlr.ParserRuleContext) string {
+	var function string
+	if fn, err := c.Scope.ClosestAncestorOfKind(symbol.KindFunction); err == nil {
+		function = fn.Name
+	}
+	start := node.GetStart()
+	return fmt.Sprintf(
+		"%s_%s_%d_%d",
+		prefix,
+		function,
+		start.GetLine(),
+		start.GetColumn(),
+	)
 }
 
 // NewRoot creates a new root context for program analysis. NewRoot
@@ -205,7 +337,7 @@ func (c Context[AST]) warnIfDeprecated(name string, sym *symbol.Symbol) {
 //
 // The root parameter is the pre-built program root. Callers in the consumer
 // layer (LSP, compiler, graph mode, services) build it via symbol.NewRoot
-// with any external (DynamicResolver / channel) resolution before passing
+// with any external (symbol.Resolver / channel) resolution before passing
 // it in. The analyzer does not know about STL or external services; it
 // only walks the scope tree it is given.
 //
@@ -226,7 +358,9 @@ func NewRoot[ASTNode antlr.ParserRuleContext](
 		Diagnostics: &diagnostics.Diagnostics{},
 		Constraints: constraints.New(),
 		TypeMap:     make(map[antlr.ParserRuleContext]types.Type),
+		FmtStrings:  make(parser.FmtStrings),
 		CallEdges:   &[]CallEdge{},
+		VarReads:    &[]VarRead{},
 		AST:         ast,
 	}
 }
@@ -247,10 +381,13 @@ func (ctx Context[P]) Child[N antlr.ParserRuleContext](next N) Context[N] {
 		Diagnostics:         ctx.Diagnostics,
 		Constraints:         ctx.Constraints,
 		TypeMap:             ctx.TypeMap,
+		FmtStrings:          ctx.FmtStrings,
 		CallEdges:           ctx.CallEdges,
+		VarReads:            ctx.VarReads,
 		AST:                 next,
 		TypeHint:            ctx.TypeHint,
 		InTypeInferenceMode: ctx.InTypeInferenceMode,
 		Config:              ctx.Config,
+		Module:              ctx.Module,
 	}
 }

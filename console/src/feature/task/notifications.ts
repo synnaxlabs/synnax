@@ -10,8 +10,8 @@
 import { NotFoundError, status, task } from "@synnaxlabs/client";
 import { errors, primitive } from "@synnaxlabs/x";
 
-import { type Device } from "@/platform/device";
-import { type Notifications } from "@/platform/notifications";
+import type { Device } from "@/platform/device";
+import type { Notifications } from "@/platform/notifications";
 
 /** The make and scan task type of an integration. */
 export interface Scanner extends Pick<Device.Integration, "make" | "scanType"> {}
@@ -30,14 +30,25 @@ const retrieveTask = async ({
   }
 };
 
+const isTaskShown = async ({
+  key,
+  isShown,
+}: Notifications.PlaceParams): Promise<boolean> => await isShown(task.resourceID(key));
+
 /**
  * Creates the notification rule for task statuses. A status that answers a command is a
  * reply. A scanner, which is an internal task whose type one of the scanners names, is
  * in use when its rack has a configured device of the scanner's make. Every other task
- * is always in use.
+ * is always in use. A reply, or a problem that starts, does not notify while a focused
+ * window shows its task, since the task's footer shows it there.
  * @param scanners - The scanner of each integration.
+ * @param inPlaceTypes - The types of the tasks whose replies show only where their
+ * commands were sent.
  */
-export const createNotificationRule = (scanners: Scanner[]): Notifications.Rule => ({
+export const createNotificationRule = (
+  scanners: Scanner[],
+  inPlaceTypes: string[],
+): Notifications.Rule => ({
   kind: (stat) =>
     primitive.isNonZero(commandDetailsZ.safeParse(status.detailsOf(stat)).data?.cmd)
       ? "reply"
@@ -48,11 +59,14 @@ export const createNotificationRule = (scanners: Scanner[]): Notifications.Rule 
     if (!tsk.internal) return true;
     const make = scanners.find(({ scanType }) => scanType === tsk.type)?.make;
     if (make == null) return true;
-    const devices = await args.client.devices.retrieve({
-      racks: [tsk.rack],
-      makes: [make],
-    });
+    const devices = await args.client.devices.retrieve({ make, rack: tsk.rack });
     return devices.some(({ configured }) => configured);
+  },
+  statesInPlace: isTaskShown,
+  repliesInPlace: async (args) => {
+    const tsk = await retrieveTask(args);
+    if (tsk != null && inPlaceTypes.includes(tsk.type)) return true;
+    return await isTaskShown(args);
   },
   warningsDelayed: true,
 });

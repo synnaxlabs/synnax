@@ -18,24 +18,26 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Arc, Channel, Code } from "@synnaxlabs/pluto";
 import { primitive } from "@synnaxlabs/x";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Analytics } from "@/platform/analytics";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
+
+const path = Channel.calculatedFormPath;
 
 export interface CalculatedModalParams {
   channelKey?: channel.Key;
 }
 
-const BOOLEAN_QUERY: Partial<Channel.RetrieveMultipleQuery> = {
-  dataTypes: [DataType.BOOLEAN],
+const BOOLEAN_QUERY: Channel.ListQuery = {
+  where: { dataType: { eq: DataType.BOOLEAN } },
 };
 
 const NAME_INPUT_PROPS: Partial<Input.TextProps> = {
@@ -54,6 +56,7 @@ const Calculated = ({
 }: Modals.ContentProps<CalculatedModalParams, void>) => {
   const isEdit = primitive.isNonZero(channelKey);
   const { capture } = Analytics.use();
+  const nameRef = useRef<HTMLInputElement>(null);
   const {
     form,
     variant,
@@ -63,23 +66,24 @@ const Calculated = ({
     query: primitive.isZero(channelKey) ? null : { key: channelKey },
     afterSave: ({ reset }) => {
       if (!isEdit) capture("channel_created", { calculated: true });
-      if (createMore) reset();
-      else close();
+      if (!createMore) {
+        close();
+        return;
+      }
+      reset();
+      // The editor reads its value only on mount. Remounting it drops focus.
+      setResets((n) => n + 1);
+      nameRef.current?.focus();
     },
   });
+  Modals.useBusy(variant === "loading");
   const [createMore, setCreateMore] = useState(false);
-  const operationType = Form.useFieldValue<
-    channel.OperationType,
-    channel.OperationType,
-    typeof Channel.calculatedFormSchema
-  >("operations.0.type", {
+  const [resets, setResets] = useState(0);
+  const operationType = Form.useFieldValue(path.operations[0].type, {
     optional: true,
     ctx: form,
   });
-  const name = Form.useFieldValue<string, string, typeof Channel.calculatedFormSchema>(
-    "name",
-    { ctx: form },
-  );
+  const name = Form.useFieldValue(path.name, { ctx: form });
   return (
     <Modal.Frame className={CSS.B("channel", "edit", "calculated")}>
       <Modal.Header icon={<Icon.Channel />}>
@@ -88,15 +92,16 @@ const Calculated = ({
       <Modal.Body justify="start">
         <Form.Form<typeof Channel.calculatedFormSchema> {...form}>
           <Form.TextField
-            path="name"
+            path={path.name}
             showLabel={false}
             padHelpText={false}
-            inputProps={NAME_INPUT_PROPS}
+            inputProps={{ ...NAME_INPUT_PROPS, ref: nameRef }}
           />
-          <Form.Field<string> path="expression" grow>
+          <Form.Field path={path.expression} grow>
             {({ value, onChange }) => (
               <Flex.Box grow className={CSS.B("calculated", "editor")}>
                 <Code.Editor
+                  key={resets}
                   initialValue={value}
                   language={Arc.NAME}
                   onValueChange={onChange}
@@ -109,10 +114,7 @@ const Calculated = ({
             )}
           </Form.Field>
           <Flex.Box x className={CSS.B("operations")} align="start">
-            <Form.Field<channel.OperationType>
-              path="operations.0.type"
-              label="Operation"
-            >
+            <Form.Field path={path.operations[0].type} label="Operation">
               {(p) => (
                 <Select.Buttons {...p}>
                   <Select.Item itemKey="none">None</Select.Item>
@@ -125,22 +127,22 @@ const Calculated = ({
             </Form.Field>
             {operationType !== "derivative" && operationType !== "none" && (
               <>
-                <Form.Field<TimeSpan>
-                  path="operations.0.duration"
+                <Form.Field
+                  path={path.operations[0].duration}
                   label="Window"
                   helpText="Resets the value after this duration. Zero disables the reset."
                   className={CSS.BE("operations", "window")}
                 >
                   {({ value, onChange }) => (
-                    <Input.Numeric
-                      value={new TimeSpan(value).seconds}
-                      onChange={(v) => onChange(TimeSpan.seconds(v))}
-                      endContent="s"
+                    <Input.TimeSpan
+                      inline
+                      value={Number(new TimeSpan(value).valueOf())}
+                      onChange={(ns) => onChange(new TimeSpan(ns))}
                     />
                   )}
                 </Form.Field>
-                <Form.Field<channel.Key>
-                  path="operations.0.resetChannel"
+                <Form.Field
+                  path={path.operations[0].resetChannel}
                   label="Reset channel"
                   helpText="Resets the calculation when this boolean channel is triggered."
                   grow
@@ -149,7 +151,7 @@ const Calculated = ({
                     <Channel.SelectSingle
                       value={value}
                       onChange={(v: channel.Key | undefined) => onChange(v ?? 0)}
-                      initialQuery={BOOLEAN_QUERY}
+                      query={BOOLEAN_QUERY}
                       grow
                       allowNone
                     />
@@ -165,7 +167,7 @@ const Calculated = ({
           {variant !== "success" && <Status.Summary status={stat} center={false} />}
         </Nav.Bar.Start>
         <Nav.Bar.End align="center" gap="large">
-          {isEdit && (
+          {!isEdit && (
             <Flex.Box x align="center" gap="small">
               <Input.Switch value={createMore} onChange={setCreateMore} />
               <Text.Text color={9}>Create more</Text.Text>
@@ -174,8 +176,8 @@ const Calculated = ({
           <Flex.Box x align="center">
             <Button.Button
               status={status.keepVariants(variant, "loading")}
-              trigger={Triggers.SAVE}
-              triggerIndicator
+              command={Shortcut.SUBMIT_COMMAND}
+              shortcut
               variant="filled"
               onClick={() => save()}
             >

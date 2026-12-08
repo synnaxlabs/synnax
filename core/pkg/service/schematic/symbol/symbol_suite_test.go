@@ -10,66 +10,80 @@
 package symbol_test
 
 import (
+	"context"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	namedcolor "github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
-	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
+	"github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 func TestSymbol(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Schematic Symbol Suite", SuiteConfig())
 }
 
 var (
 	db       *gorp.DB
-	otg      *ontology.Ontology
 	proj     project.Project
 	svc      *symbol.Service
 	imexSvc  *imex.Service
 	groupSvc *group.Service
-	tx       gorp.Tx
+	enumSvc  *enumeration.Service
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	db = DeferClose(gorp.Wrap(memkv.New()))
-	otg = MustOpen(ontology.Open(ctx, ontology.Config{DB: db}))
+	StartRun(db.Run)
 	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:       db,
-		Ontology: otg,
-	}))
-	panelSvc := MustOpen(panel.OpenService(ctx, panel.ServiceConfig{
-		DB:       db,
-		Ontology: otg,
+		NameRules: channeltestutil.NameRules(),
+		DB:        db,
 	}))
 	imexSvc = imex.NewService()
 	projectSvc := MustOpen(project.OpenService(ctx, project.ServiceConfig{
-		DB:       db,
-		Ontology: otg,
-		Group:    groupSvc,
-		ImEx:     imexSvc,
-		Panel:    panelSvc,
+		DB: db,
 	}))
+	enumSvc = MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}))
 	svc = MustOpen(symbol.OpenService(ctx, symbol.ServiceConfig{
-		DB:       db,
-		Ontology: otg,
-		Group:    groupSvc,
-		ImEx:     imexSvc,
+		DB:            db,
+		Group:         groupSvc,
+		ImEx:          imexSvc,
+		Enumeration:   enumSvc,
+		RemoveOrphans: noOrphans,
 	}))
 	proj.Name = "test-project"
-	Expect(projectSvc.NewWriter(nil).Create(ctx, &proj)).To(Succeed())
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return projectSvc.NewWriter(tx).Create(ctx, &proj)
+	})).To(Succeed())
 })
 
-var _ = BeforeEach(func() { tx = DeferClose(db.OpenTx()) })
-
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+// svg returns a drawing of markup.
+func svg(markup string) symbol.Drawing {
+	return symbol.Drawing{Variant: symbol.SVGDrawing{Markup: markup}}
+}
+
+// colorPaint returns a paint of the color that hex names.
+func colorPaint(hex string) symbol.Paint {
+	GinkgoHelper()
+	return symbol.Paint{Variant: symbol.ColorPaint{Value: namedcolor.Ref{
+		Variant: namedcolor.FixedRef{Value: MustSucceed(color.Parse(hex))},
+	}}}
+}
+
+// noOrphans removes no node binding, as no schematic draws a symbol.
+func noOrphans(context.Context, gorp.Tx, symbol.Symbol) error { return nil }

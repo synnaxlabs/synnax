@@ -11,9 +11,12 @@
 
 An issue is ready when it is in Backlog or Todo, every blocker is Done, no open pull
 request names it, and its project has fewer than the cap in flight. In flight means In
-Progress or In Review, or named by an open pull request in any state. Without --dry-run,
-moves each selected issue to In Progress and writes the agent workflow matrix to
---output.
+Progress or In Review, or named by an open pull request in any state. Its `## Agent`
+section names an RFC and a Phase, or the Cause of a bug that the weekly recording triage
+filed. The triage never adds the agent-ready label: a person adds it after checking that
+the title and the cause hold no customer data. Only a bug may have no project; the
+issues with no project share one cap. Without --dry-run, moves each selected issue to In
+Progress and writes the agent workflow matrix to --output.
 
 Needs LINEAR_CLIENT_ID and LINEAR_CLIENT_SECRET for a Linear OAuth app with client
 credentials on, and gh authenticated for the repository. Linear shows its changes as the
@@ -24,26 +27,18 @@ Usage: dispatch_agents.py [--dry-run] [--cap N] [--output FILE]
 
 import argparse
 import json
-import os
 import re
 import subprocess
 import sys
-import urllib.parse
-import urllib.request
 from collections import Counter
-from collections.abc import Iterator
-from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
-TEAM = "SY"
-LABEL = "agent-ready"
+from linear_app import LABEL, TEAM, linear, linear_token, post
+
 STARTED_STATE = "In Progress"
-LINEAR_OAUTH = "https://api.linear.app/oauth"
-# Linear revokes every app token when a request asks for other scopes.
-LINEAR_SCOPE = "read,write"
 _KEY = re.compile(r"\bSY-(\d+)\b", re.IGNORECASE)
-_FIELD = re.compile(r"^[-*]?\s*(RFC|Phase):\s*`?([^`\s]+)`?\s*$", re.MULTILINE)
+_FIELD = re.compile(r"^[-*]?\s*(RFC|Phase|Cause):\s*`?([^`\s]+)`?\s*$", re.MULTILINE)
 
 ISSUES_QUERY = """
 query($after: String, $team: String!, $label: String!, $numbers: [Float!]!) {
@@ -69,13 +64,23 @@ query($after: String, $team: String!, $label: String!, $numbers: [Float!]!) {
 }
 """
 
-PROMPT = """Implement Linear issue {key}: {title}
+PHASE_PROMPT = """Implement Linear issue {key}: {title}
 
 This is phase {phase} of the RFC at `{rfc}`. Read the RFC and the AGENTS.md files
 before you write code. Do only this phase, as one pull request into `main` that merges
 on its own. Title it `{key}: {title}` and fill `.github/pull_request_template.md`. If
 the phase cannot land as the RFC plans it, stop and explain why. Do not change the
 plan."""
+
+BUG_PROMPT = """Fix Linear issue {key}: {title}
+
+The cause is at `{cause}`. Read the AGENTS.md files before you write code. Open one pull
+request into `main`, with a spec that fails before the fix and passes after it. Title it
+`{key}: {title}` and fill `.github/pull_request_template.md`. The bug comes from private
+user session recordings. In code, commits, and the pull request, never write a recording
+link, a PostHog ID, a detail of a recording, or the name of a person, a company, or
+anything a user typed. If the cause is not at `{cause}` or the fix is not small, stop
+and explain why."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -94,18 +99,13 @@ class Issue:
 @dataclass(frozen=True, kw_only=True)
 class Dispatch:
     issue: Issue
-    rfc: str
-    phase: str
+    # What the agent starts from: an RFC phase or the cause of a bug.
+    source: str
+    prompt: str
 
     def matrix_entry(self) -> dict[str, str]:
         key, title = self.issue.key, self.issue.title
-        return {
-            "issue": key,
-            "title": f"{key}: {title}",
-            "prompt": PROMPT.format(
-                key=key, title=title, phase=self.phase, rfc=self.rfc
-            ),
-        }
+        return {"issue": key, "title": f"{key}: {title}", "prompt": self.prompt}
 
 
 def parse_issue(node: dict[str, Any]) -> Issue:
@@ -143,10 +143,22 @@ def open_pr_keys(prs: list[dict[str, str]]) -> set[str]:
 
 
 def agent_fields(description: str) -> dict[str, str]:
-    """Returns the RFC and Phase items of the `## Agent` section, if any."""
+    """Returns the RFC, Phase, and Cause items of the `## Agent` section, if any."""
     sections = re.split(r"^## ", description, flags=re.MULTILINE)
     agent = next((s for s in sections if s.split("\n", 1)[0].strip() == "Agent"), "")
     return dict(_FIELD.findall(agent))
+
+
+def dispatch(issue: Issue, fields: dict[str, str]) -> Dispatch:
+    """Returns the dispatch of an issue whose fields name an RFC phase or a cause."""
+    key, title = issue.key, issue.title
+    if {"RFC", "Phase"} <= fields.keys():
+        rfc, phase = fields["RFC"], fields["Phase"]
+        prompt = PHASE_PROMPT.format(key=key, title=title, phase=phase, rfc=rfc)
+        return Dispatch(issue=issue, source=f"{rfc} phase {phase}", prompt=prompt)
+    cause = fields["Cause"]
+    prompt = BUG_PROMPT.format(key=key, title=title, cause=cause)
+    return Dispatch(issue=issue, source=f"cause {cause}", prompt=prompt)
 
 
 def select(
@@ -162,66 +174,23 @@ def select(
         if issue.state not in ("backlog", "unstarted") or issue.key in open_prs:
             continue
         fields = agent_fields(issue.description)
-        if issue.project is None:
+        phase = {"RFC", "Phase"} <= fields.keys()
+        bug = not phase and "Cause" in fields
+        if issue.project is None and not bug:
             skipped.append(f"{issue.key}: no project")
         elif issue.blocker_states is None:
             skipped.append(f"{issue.key}: too many relations to check its blockers")
         elif any(s != "completed" for s in issue.blocker_states):
             skipped.append(f"{issue.key}: blocked")
-        elif not {"RFC", "Phase"} <= fields.keys():
+        elif not phase and not bug:
             skipped.append(f"{issue.key}: no RFC and Phase under ## Agent")
         elif in_flight[issue.project] >= cap:
-            skipped.append(f"{issue.key}: {issue.project} has {cap} in flight")
+            group = issue.project or "no project"
+            skipped.append(f"{issue.key}: {group} has {cap} in flight")
         else:
             in_flight[issue.project] += 1
-            dispatches.append(
-                Dispatch(issue=issue, rfc=fields["RFC"], phase=fields["Phase"])
-            )
+            dispatches.append(dispatch(issue, fields))
     return dispatches, skipped
-
-
-@contextmanager
-def linear_token() -> Iterator[str]:
-    """Yields a short-lived Linear app token and revokes it on exit, so runs do not
-    pile up toward Linear's limit of active tokens per app."""
-    form = {
-        "grant_type": "client_credentials",
-        "client_id": os.environ["LINEAR_CLIENT_ID"],
-        "client_secret": os.environ["LINEAR_CLIENT_SECRET"],
-        "scope": LINEAR_SCOPE,
-    }
-    with urllib.request.urlopen(
-        f"{LINEAR_OAUTH}/token", urllib.parse.urlencode(form).encode(), timeout=30
-    ) as resp:
-        token: str = json.load(resp)["access_token"]
-    if os.environ.get("GITHUB_ACTIONS") == "true":
-        print(f"::add-mask::{token}", flush=True)
-    try:
-        yield token
-    finally:
-        revoke = {"token": token, "token_type_hint": "access_token"}
-        urllib.request.urlopen(
-            f"{LINEAR_OAUTH}/revoke",
-            urllib.parse.urlencode(revoke).encode(),
-            timeout=30,
-        ).close()
-
-
-def _linear(token: str, query: str, variables: dict[str, Any]) -> dict[str, Any]:
-    req = urllib.request.Request(
-        "https://api.linear.app/graphql",
-        data=json.dumps({"query": query, "variables": variables}).encode(),
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-        },
-    )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        body: dict[str, Any] = json.load(resp)
-    if body.get("errors"):
-        raise RuntimeError(f"Linear API error: {body['errors']}")
-    data: dict[str, Any] = body["data"]
-    return data
 
 
 def fetch_issues(token: str, *, open_prs: set[str]) -> list[Issue]:
@@ -232,7 +201,7 @@ def fetch_issues(token: str, *, open_prs: set[str]) -> list[Issue]:
     after: str | None = None
     while True:
         variables = {"after": after, "team": TEAM, "label": LABEL, "numbers": numbers}
-        page = _linear(token, ISSUES_QUERY, variables)["issues"]
+        page = linear(post, token, ISSUES_QUERY, variables)["issues"]
         issues.extend(parse_issue(n) for n in page["nodes"])
         if not page["pageInfo"]["hasNextPage"]:
             return issues
@@ -256,7 +225,8 @@ def fetch_open_prs() -> list[dict[str, str]]:
 def start(token: str, *, issues: list[Issue]) -> tuple[list[Issue], list[str]]:
     """Moves each issue to In Progress. Returns the moved issues and an error for
     each issue that did not move, so the moved ones still get their agents."""
-    states = _linear(
+    states = linear(
+        post,
         token,
         "query($team: String!) { teams(filter: {key: {eq: $team}}) "
         "{ nodes { states { nodes { id name } } } } }",
@@ -267,7 +237,8 @@ def start(token: str, *, issues: list[Issue]) -> tuple[list[Issue], list[str]]:
     errors: list[str] = []
     for issue in issues:
         try:
-            result = _linear(
+            result = linear(
+                post,
                 token,
                 "mutation($id: String!, $state: String!) "
                 "{ issueUpdate(id: $id, input: {stateId: $state}) { success } }",
@@ -298,7 +269,7 @@ def main() -> None:
             print(f"skip {reason}", file=sys.stderr)
         for d in dispatches:
             verb = "would dispatch" if args.dry_run else "dispatch"
-            print(f"{verb} {d.issue.key}: {d.issue.title} ({d.rfc} phase {d.phase})")
+            print(f"{verb} {d.issue.key}: {d.issue.title} ({d.source})")
         if args.dry_run:
             return
         moved, errors = start(token, issues=[d.issue for d in dispatches])

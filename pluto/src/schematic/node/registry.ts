@@ -7,39 +7,23 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError, schematic } from "@synnaxlabs/client";
-import { deep, record } from "@synnaxlabs/x";
-import { type z } from "zod";
+import { type channel, NotFoundError, schematic } from "@synnaxlabs/client";
+import { deep, record, unique } from "@synnaxlabs/x";
+import type { z } from "zod";
 
-import {
-  CUSTOM_ACTUATOR_VARIANT,
-  CUSTOM_STATIC_VARIANT,
-  customActuatorSpec,
-  customStaticSpec,
-} from "@/schematic/node/custom/configs";
-import { Fittings } from "@/schematic/node/fittings";
-import { Flowmeters } from "@/schematic/node/flowmeters";
+import { NAMES } from "@/schematic/node/builtins";
+import { withCommand } from "@/schematic/node/command";
 import { General } from "@/schematic/node/general";
 import { GroupBox } from "@/schematic/node/groupBox";
-import { Process } from "@/schematic/node/process";
-import { Pumps } from "@/schematic/node/pumps";
-import { Safety } from "@/schematic/node/safety";
-import { type Spec } from "@/schematic/node/spec";
-import { Valves } from "@/schematic/node/valves";
+import type { Routing, Spec } from "@/schematic/node/spec";
+import { SYMBOL_VARIANT, symbolSpec } from "@/schematic/node/symbol/spec";
 import { Vessels } from "@/schematic/node/vessels";
 
 export const REGISTRY = {
-  ...Fittings.REGISTRY,
-  ...Flowmeters.REGISTRY,
   ...General.REGISTRY,
-  ...Process.REGISTRY,
-  ...Pumps.REGISTRY,
-  ...Safety.REGISTRY,
-  ...Valves.REGISTRY,
   ...Vessels.REGISTRY,
-  custom_actuator: customActuatorSpec,
-  custom_static: customStaticSpec,
   group_box: GroupBox.spec,
+  symbol: symbolSpec,
 } as const satisfies Record<schematic.NodeConfigType, unknown>;
 
 export const variantZ = schematic.nodeConfigTypeZ;
@@ -70,7 +54,8 @@ export const isConfig = (config: schematic.ElementConfig): config is Config =>
 
 /**
  * Builds a fresh config from the schema input. Every unset value comes from the
- * schema, except the label, which names the symbol unless the input sets it.
+ * schema, except the label, which names the symbol unless the input sets it, and the
+ * value field, which takes the spec's value unless the input sets it.
  * @param input - The variant plus any fields to set on top of the schema defaults.
  * @throws {NotFoundError} if no spec is registered for the variant.
  */
@@ -80,65 +65,199 @@ export const createConfig = <V extends Variant>(input: Input<V>): ConfigOf<V> =>
   const labeled = input as { label?: { label?: string } };
   if ("label" in config && labeled.label?.label == null)
     config.label.label = spec.label ?? spec.name;
+  if ("value" in config && spec.value != null && !("value" in input))
+    config.value = spec.value;
   return config;
 };
 
-/// CustomVariant is the union of Variants that reference a user-defined
-/// symbol spec via specKey rather than rendering a hard-coded SVG.
-export type CustomVariant =
-  typeof CUSTOM_ACTUATOR_VARIANT | typeof CUSTOM_STATIC_VARIANT;
-export type CustomConfig = ConfigOf<CustomVariant>;
-
-/// CUSTOM_VARIANTS is the set form of CustomVariant. Prefer the isCustomVariant
-/// / isCustomConfig guards at call sites; expose the set for cases that need
-/// to iterate the membership directly (e.g. tests).
-export const CUSTOM_VARIANTS: ReadonlySet<Variant> = new Set<Variant>([
-  CUSTOM_ACTUATOR_VARIANT,
-  CUSTOM_STATIC_VARIANT,
-]);
-
-export const isCustomVariant = (
-  variant: string | undefined,
-): variant is CustomVariant =>
-  variant != null && CUSTOM_VARIANTS.has(variant as Variant);
-
-export const isCustomConfig = (config: Config): config is CustomConfig =>
-  isCustomVariant(config.variant);
-
-/** @returns the variant that draws the custom symbol. */
-export const customVariant = (symbol: schematic.symbol.Symbol): CustomVariant =>
-  symbol.data.variant === "static" || symbol.data.states.length === 1
-    ? CUSTOM_STATIC_VARIANT
-    : CUSTOM_ACTUATOR_VARIANT;
+/**
+ * @returns the key of the symbol the config draws: the key of a custom symbol, or the
+ * name of a built-in one.
+ */
+export const symbolKey = (config: Config): string => {
+  if (config.variant !== SYMBOL_VARIANT) return config.variant;
+  return config.spec.type === "builtin" ? config.spec.name : config.spec.key;
+};
 
 /**
- * @returns the key of the symbol the config draws: the spec key of a custom symbol, or
- * the variant of a built-in one.
+ * @returns the channels that the symbol the config draws reads its values from, with no
+ * duplicates. The channels it only writes commands to are left out.
  */
-export const symbolKey = (config: Config): string =>
-  isCustomConfig(config) ? config.specKey : config.variant;
+export const channelsOf = (config: Config): channel.Key[] => {
+  const keys: channel.Key[] = [];
+  if ("channel" in config) keys.push(config.channel);
+  if ("stateChannel" in config) keys.push(config.stateChannel);
+  if (config.variant === SYMBOL_VARIANT)
+    for (const { source } of config.states)
+      if (source?.type === "channel" && source.key != null) keys.push(source.key);
+  return unique.unique(keys.filter((key) => key !== 0));
+};
+
+// The channels that the symbol the config draws writes commands to.
+const commandChannelsOf = (config: Config): channel.Key[] => {
+  if (config.variant !== SYMBOL_VARIANT)
+    return "commandChannel" in config ? [config.commandChannel] : [];
+  return [
+    ...config.states.flatMap(({ source }) =>
+      source?.type === "channel" && source.command != null ? [source.command] : [],
+    ),
+    ...config.commands.map((c) => c.channel),
+  ];
+};
+
+/**
+ * @returns the label that a node of the built-in symbol takes on creation, or undefined
+ * if no built-in has the name.
+ */
+export const builtinLabel = (name: string): string | undefined =>
+  NAMES.get(name)?.label;
+
+/**
+ * @returns the name that the symbols toolbar gives the built-in symbol, or undefined if
+ * no built-in has the name.
+ */
+export const builtinName = (name: string): string | undefined => NAMES.get(name)?.name;
+
+/** Slot names the channel a node reads its state from, or writes its commands to. */
+export type Slot = "state" | "command";
+
+/** Slots holds the channel in each slot of a node. */
+export type Slots = Partial<Record<Slot, channel.Key>>;
+
+/** The states and commands of a symbol, which say where its slots bind. */
+export type Bindable = Pick<schematic.symbol.Spec, "states" | "commands">;
+
+const nonZero = (key: channel.Key | undefined): channel.Key | undefined =>
+  key === 0 ? undefined : key;
+
+/**
+ * @returns the channels in the slots of the config. A symbol node keeps them in the
+ * source of the binding of the first state of spec, its symbol, or with no spec, of its
+ * first binding that reads a channel. The command slot of every other node is its
+ * command channel, and the state slot is its channel or its state channel.
+ */
+export const slotChannelsOf = (config: Config, spec?: Bindable): Slots => {
+  if (config.variant === SYMBOL_VARIANT) {
+    const first = spec?.states[0]?.key;
+    const binding =
+      spec == null
+        ? config.states.find((b) => b.source?.type === "channel")
+        : config.states.find((b) => b.key === first);
+    const source = binding?.source;
+    return source?.type === "channel"
+      ? { state: source.key, command: source.command }
+      : {};
+  }
+  return {
+    state: nonZero(
+      "channel" in config
+        ? config.channel
+        : "stateChannel" in config
+          ? config.stateChannel
+          : undefined,
+    ),
+    command: nonZero("commandChannel" in config ? config.commandChannel : undefined),
+  };
+};
+
+/**
+ * @returns the slots that the config has. A symbol node has slots only for the first
+ * state of spec, its symbol, and has a command slot only when a command of spec writes
+ * to that state.
+ */
+export const slotsIn = (config: Config, spec?: Bindable): Slot[] => {
+  if (config.variant === SYMBOL_VARIANT) {
+    const state = spec?.states[0]?.key;
+    if (state == null) return [];
+    return spec?.commands.some((c) => c.state === state) === true
+      ? ["state", "command"]
+      : ["state"];
+  }
+  const slots: Slot[] = [];
+  if ("channel" in config || "stateChannel" in config) slots.push("state");
+  if ("commandChannel" in config) slots.push("command");
+  return slots;
+};
+
+/**
+ * @returns the config with each slot that slots names bound to its channel. A slot
+ * that the config lacks stays out, and the other slots keep their channels. A bound
+ * command enables a setpoint, an input, or a select.
+ * @param spec - The symbol of a symbol node, whose first state the slots bind.
+ */
+export const bind = <C extends Config>(config: C, slots: Slots, spec?: Bindable): C => {
+  const room = new Set(slotsIn(config, spec));
+  const state = room.has("state") ? slots.state : undefined;
+  const command = room.has("command") ? slots.command : undefined;
+  if (state == null && command == null) return config;
+  if (config.variant === SYMBOL_VARIANT) {
+    const key = spec?.states[0]?.key ?? "";
+    const binding =
+      config.states.find((b) => b.key === key) ??
+      schematic.stateBindingZ.parse({ key });
+    const prev = binding.source?.type === "channel" ? binding.source : undefined;
+    const source: schematic.ChannelSource = {
+      type: "channel",
+      key: state ?? prev?.key,
+      command: command ?? prev?.command,
+    };
+    const next = { ...binding, source };
+    const states = config.states.some((b) => b.key === key)
+      ? config.states.map((b) => (b.key === key ? next : b))
+      : [...config.states, next];
+    return { ...config, states };
+  }
+  const next: Record<string, unknown> = { ...config };
+  if (state != null) next["channel" in config ? "channel" : "stateChannel"] = state;
+  if (command == null) return next as C;
+  return withCommand(next as { commandChannel: channel.Key }, command) as C;
+};
 
 /**
  * Changes the config to the variant the input names. Each field the new variant
- * accepts keeps its value, except the spec key and state overrides of a custom symbol.
+ * accepts keeps its value, except the symbol that the config draws. Each channel in a
+ * slot of the config moves to the same slot of the new config when that slot is empty.
  * @param config - The config to change.
  * @param input - The variant to change to, plus any fields to set on top.
+ * @param spec - The symbol of a new symbol node. The node drops the bindings that it
+ * orphans, and its first state takes the slots.
  * @throws {NotFoundError} if no spec is registered for the variant.
  */
 export const changeConfig = <V extends Variant>(
   config: Config,
   input: Input<V>,
-): ConfigOf<V> =>
-  deep.overrideValidItems(
+  spec?: Bindable,
+): ConfigOf<V> => {
+  const fields: Config = deep.overrideValidItems(
     createConfig(input),
-    record.omit(config as record.Unknown, "specKey", "stateOverrides"),
+    record.omit(config as record.Unknown, "spec"),
     schematic.NODE_CONFIG_SCHEMAS[input.variant],
   );
+  const next =
+    fields.variant === SYMBOL_VARIANT && spec != null
+      ? schematic.dropOrphans(fields, spec.states, spec.commands)
+      : fields;
+  const held = new Set([...channelsOf(next), ...commandChannelsOf(next)]);
+  const kept = slotChannelsOf(next, spec);
+  const moved = slotChannelsOf(config);
+  const carry = (slot: Slot): channel.Key | undefined => {
+    const key = moved[slot];
+    return kept[slot] ?? (key == null || held.has(key) ? undefined : key);
+  };
+  // Each step keeps the variant of the input.
+  return bind(
+    next,
+    { state: carry("state"), command: carry("command") },
+    spec,
+  ) as ConfigOf<V>;
+};
 
-/// STATIC_SPECS lists every Spec in the registry that is NOT a custom-symbol
-/// variant. Used by the symbols toolbar to render the built-in catalog.
-// groupBox is excluded by key: it is created only by grouping, and a spec-level
-// hidden flag is not worth the plumbing for one symbol.
-export const STATIC_SPECS: readonly Spec[] = (Object.values(REGISTRY) as Spec[]).filter(
-  (s) => !isCustomVariant(s.key) && s.key !== GroupBox.VARIANT,
-);
+/** @returns whether the config draws a junction, where lines meet at the center. */
+export const isJunction = (config: Config): config is schematic.SymbolNodeConfig =>
+  config.variant === SYMBOL_VARIANT &&
+  config.spec.type === "builtin" &&
+  Vessels.JUNCTIONS.has(config.spec.name);
+
+/** @returns how lines treat the symbol that the config draws. */
+export const routingOf = (config: Config): Routing =>
+  isJunction(config) ? "center" : (resolveSpec(config.variant).routing ?? "around");

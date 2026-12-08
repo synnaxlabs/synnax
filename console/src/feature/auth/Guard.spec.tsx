@@ -7,9 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Access, Synnax } from "@synnaxlabs/pluto";
+import { channel, connection, ProviderLinkedError, user } from "@synnaxlabs/client";
+import {
+  createProxiedTestClient,
+  createTestClient,
+  createTestUser,
+  FAST_RETRY,
+} from "@synnaxlabs/client/testutil";
+import type { Status } from "@synnaxlabs/lyra/status";
+import { Access, Credential, Synnax } from "@synnaxlabs/pluto";
+import { expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
+import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import {
   act,
   fireEvent,
@@ -18,11 +26,25 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { type FC, type PropsWithChildren, type ReactElement } from "react";
-import { describe, expect, it } from "vitest";
+import type { FC, PropsWithChildren, ReactElement } from "react";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+
+const mocks = vi.hoisted((): { engine: "web" | "tauri"; coreSelectable?: boolean } => ({
+  engine: "web",
+}));
+
+vi.mock("@/session/runtime", async (importOriginal) => {
+  const { mockRuntimeEngine } = await import("@/testutil/runtime");
+  return await mockRuntimeEngine(importOriginal, mocks);
+});
 
 import { Auth } from "@/feature/auth";
 import { Core } from "@/feature/core";
+import {
+  LOCAL_SUBJECT,
+  type OIDCServer,
+  serveOIDC,
+} from "@/platform/core/server/testutil";
 import { findButton } from "@/platform/modals/testutil";
 import { Session } from "@/session";
 import {
@@ -31,50 +53,325 @@ import {
   createCoreState,
 } from "@/session/core/testutil";
 import {
+  CaptureStatuses,
+  createConsoleWrapper,
   createSessionConsoleWrapper,
+  createStatusConsoleWrapper,
   pinLocationOrigin,
+  renderSuspended,
   renderWithConsole,
   type TestStore,
-  uniqueName,
 } from "@/testutil";
 
 const LOCAL = createCore("Local", { username: "", password: "" });
 const CORE_KEY = LOCAL.key;
+// a password typed in this page, which a Core on another origin needs to log in
+const TYPED = { ...LOCAL, password: "seldon" };
 
-const CoreState = (): Session.Core.SliceState => ({
+const CoreState = (core = LOCAL): Session.Core.SliceState => ({
   ...Session.Core.ZERO_SLICE_STATE,
-  cores: { [CORE_KEY]: LOCAL },
+  cores: { [CORE_KEY]: core },
+  order: [CORE_KEY],
 });
 
-const renderGuard = async (selected?: string): Promise<TestStore> => {
+const renderGuard = async (selected?: string, core = LOCAL): Promise<TestStore> => {
   const { store } = await renderWithConsole(
     <Auth.Guard>
       <span>authenticated content</span>
     </Auth.Guard>,
     {
       preloadedState: {
-        [Session.Core.SLICE_NAME]: { ...CoreState(), selected },
+        [Session.Core.SLICE_NAME]: { ...CoreState(core), selected },
       },
     },
   );
   return store;
 };
 
+const DEAD_KEY = "dead";
+
+const renderUnreachable = async (): Promise<void> => {
+  const { wrapper } = await createSessionConsoleWrapper({
+    client: null,
+    preloadedState: {
+      [Session.Core.SLICE_NAME]: {
+        ...Session.Core.ZERO_SLICE_STATE,
+        cores: {
+          [DEAD_KEY]: createCore("Dead", {
+            key: DEAD_KEY,
+            host: "localhost",
+            port: 9098,
+          }),
+        },
+        order: [DEAD_KEY],
+        selected: DEAD_KEY,
+      },
+    },
+  });
+  render(
+    <Session.SettledProvider>
+      <Auth.Guard>
+        <Auth.ConnectionGuard>
+          <span>authenticated content</span>
+        </Auth.ConnectionGuard>
+      </Auth.Guard>
+    </Session.SettledProvider>,
+    { wrapper },
+  );
+};
+
 const submitCredentials = (username: string, password: string): void => {
-  fireEvent.change(screen.getByPlaceholderText("synnax"), {
+  fireEvent.change(screen.getByLabelText("Username"), {
     target: { value: username },
   });
-  fireEvent.change(screen.getByPlaceholderText("seldon"), {
+  fireEvent.change(screen.getByLabelText("Password"), {
     target: { value: password },
   });
   fireEvent.click(findButton("Log in"));
 };
 
+beforeEach(() => {
+  mocks.engine = "web";
+  mocks.coreSelectable = undefined;
+});
+
 describe("auth guard", () => {
   it("should render children when a Core is already selected", async () => {
-    await renderGuard(CORE_KEY);
+    await renderGuard(CORE_KEY, TYPED);
     expect(screen.getByText("authenticated content")).toBeTruthy();
     expect(screen.queryByText("Log in")).toBeNull();
+  });
+
+  it("should render the login screen for a selected Core with no login", async () => {
+    pinLocationOrigin("http://localhost:5173");
+    await renderGuard(CORE_KEY);
+    expect(screen.getAllByText("Log in").length).toBeGreaterThan(0);
+    expect(screen.queryByText("authenticated content")).toBeNull();
+  });
+
+  it("should show Login with no failed connection on a dev server with no session", async () => {
+    mocks.coreSelectable = true;
+    pinLocationOrigin("http://localhost:5173");
+    await renderGuard(CORE_KEY);
+    await act(async () => {});
+    expect(screen.getAllByText("Log in").length).toBeGreaterThan(0);
+    expect(screen.queryByText("authenticated content")).toBeNull();
+    expect(screen.queryByText("Failed to authenticate")).toBeNull();
+  });
+
+  it("should finish a browser login even when a Core is already selected", async () => {
+    sessionStorage.setItem(
+      "synnax-oidc-login",
+      JSON.stringify({
+        purpose: "login",
+        core: CORE_KEY,
+        provider: "company-sso",
+        verifier: "verifier",
+        state: "state",
+        redirectUri: "https://core.example.com/",
+      }),
+    );
+    window.history.replaceState(null, "", "/?code=abc&state=state");
+    onTestFinished(() => {
+      sessionStorage.clear();
+      window.history.replaceState(null, "", "/");
+    });
+    const store = await renderGuard(CORE_KEY);
+    await waitFor(() =>
+      expect(store.getState()[Session.Core.SLICE_NAME].cores[CORE_KEY].oidc).toEqual({
+        provider: "company-sso",
+        code: "abc",
+        verifier: "verifier",
+        redirectUri: "https://core.example.com/",
+      }),
+    );
+    expect(window.location.search).toBe("");
+  });
+
+  describe("a provider link's return", () => {
+    const PROVIDER = "company-sso";
+    const VERIFIER = "verifier";
+    const REDIRECT_URI = "https://core.example.com/";
+    const SECTION = "users";
+
+    const SettingsSection = (): ReactElement => (
+      <span>{`Settings section: ${Session.Nav.useSelectSection("settings")}`}</span>
+    );
+
+    const ProviderAccounts = (): ReactElement => {
+      const { data } = Credential.OIDC.useResult({
+        subject: user.resourceID(LOCAL_SUBJECT.key),
+      });
+      return <span>{`Provider accounts: ${data?.length ?? "none"}`}</span>;
+    };
+
+    const returnFromProvider = (
+      search: string,
+      core = CORE_KEY,
+      subject = LOCAL_SUBJECT.key,
+    ): void => {
+      sessionStorage.setItem(
+        "synnax-oidc-login",
+        JSON.stringify({
+          purpose: "link",
+          subject,
+          core,
+          provider: PROVIDER,
+          verifier: VERIFIER,
+          state: "state",
+          redirectUri: REDIRECT_URI,
+          section: SECTION,
+        }),
+      );
+      window.history.replaceState(null, "", search);
+      onTestFinished(() => {
+        sessionStorage.clear();
+        window.history.replaceState(null, "", "/");
+      });
+    };
+
+    const renderReturn = async ({ address }: OIDCServer) => {
+      let statuses: Status.NotificationSpec[] = [];
+      const { wrapper, store } = await createStatusConsoleWrapper({
+        client: createTestClient(address),
+        status: connection.DEFAULT_STATUS,
+        preloadedState: {
+          [Session.Core.SLICE_NAME]: { ...CoreState(TYPED), selected: CORE_KEY },
+        },
+      });
+      render(
+        <>
+          <CaptureStatuses onStatuses={(next) => (statuses = next)} />
+          <SettingsSection />
+          <ProviderAccounts />
+          <Auth.Guard>
+            <span>authenticated content</span>
+          </Auth.Guard>
+        </>,
+        { wrapper },
+      );
+      return {
+        store,
+        statuses: () => statuses.map((s) => s.message),
+        failed: () => statuses.find((s) => s.message === "Failed to link account"),
+        unfinished: () => statuses.find((s) => s.message === "Link not finished"),
+      };
+    };
+
+    it("should clear a saved login that is not valid without a status", async () => {
+      const server = await serveOIDC();
+      sessionStorage.setItem("synnax-oidc-login", JSON.stringify({ core: CORE_KEY }));
+      onTestFinished(() => sessionStorage.clear());
+      const { statuses } = await renderReturn(server);
+      await screen.findByText("authenticated content");
+      expect(sessionStorage.getItem("synnax-oidc-login")).toBeNull();
+      await expectAlways(() => expect(statuses()).toEqual([]));
+    });
+
+    it("should report a redirect for a saved login that is not valid", async () => {
+      const server = await serveOIDC();
+      returnFromProvider("/?code=abc&state=state");
+      sessionStorage.setItem("synnax-oidc-login", "{");
+      const { statuses } = await renderReturn(server);
+      await waitFor(() => expect(statuses()).toContain("Failed to log in"));
+      expect(window.location.search).toBe("");
+      expect(sessionStorage.getItem("synnax-oidc-login")).toBeNull();
+      expect(server.linked).toEqual([]);
+    });
+
+    it("should link the account and keep the session", async () => {
+      const server = await serveOIDC();
+      returnFromProvider("/?code=abc&state=state");
+      const { store, statuses } = await renderReturn(server);
+      await waitFor(() => expect(statuses()).toContain("Linked account"));
+      expect(server.linked).toEqual([
+        {
+          provider: PROVIDER,
+          code: "abc",
+          verifier: VERIFIER,
+          redirect_uri: REDIRECT_URI,
+        },
+      ]);
+      const core = store.getState()[Session.Core.SLICE_NAME].cores[CORE_KEY];
+      expect(core.oidc).toBeUndefined();
+      expect(Session.Core.selectSelectedKey(store.getState())).toBe(CORE_KEY);
+      expect(window.location.search).toBe("");
+      expect(screen.getByText("authenticated content")).toBeTruthy();
+      expect(screen.getByText(`Settings section: ${SECTION}`)).toBeTruthy();
+      expect(await screen.findByText("Provider accounts: 1")).toBeTruthy();
+    });
+
+    it("should report a link the Core refuses", async () => {
+      const server = await serveOIDC({ linkRefusal: "sy.validation" });
+      returnFromProvider("/?code=abc&state=state");
+      const { statuses } = await renderReturn(server);
+      await waitFor(() => expect(statuses()).toContain("Failed to link account"));
+      expect(statuses()).not.toContain("Linked account");
+      expect(screen.getByText(`Settings section: ${SECTION}`)).toBeTruthy();
+    });
+
+    it("should name the provider when the user already has its account", async () => {
+      const server = await serveOIDC({
+        linkRefusal: ProviderLinkedError.TYPE,
+      });
+      returnFromProvider("/?code=abc&state=state");
+      const { failed } = await renderReturn(server);
+      await waitFor(() =>
+        expect(failed()).toMatchObject({
+          description: `You already have a ${PROVIDER} account linked.`,
+        }),
+      );
+    });
+
+    it("should report a cancelled link as not finished and keep the session", async () => {
+      const server = await serveOIDC();
+      returnFromProvider("/?error=access_denied&state=state");
+      const { store, statuses, unfinished } = await renderReturn(server);
+      await waitFor(() =>
+        expect(unfinished()).toMatchObject({
+          variant: "info",
+          description: "You cancelled the login, or the provider refused it.",
+        }),
+      );
+      expect(statuses()).not.toContain("Failed to link account");
+      expect(server.linked).toEqual([]);
+      expect(Session.Core.selectSelectedKey(store.getState())).toBe(CORE_KEY);
+      expect(screen.getByText("authenticated content")).toBeTruthy();
+      expect(screen.getByText(`Settings section: ${SECTION}`)).toBeTruthy();
+    });
+
+    it("should give the provider's reason for a link it denied", async () => {
+      const server = await serveOIDC();
+      returnFromProvider("/?error=access_denied&error_description=Denied&state=state");
+      const { unfinished } = await renderReturn(server);
+      await waitFor(() =>
+        expect(unfinished()).toMatchObject({ variant: "info", description: "Denied" }),
+      );
+    });
+
+    it("should report a provider error as a failed link", async () => {
+      const server = await serveOIDC();
+      returnFromProvider("/?error=server_error&state=state");
+      const { statuses } = await renderReturn(server);
+      await waitFor(() => expect(statuses()).toContain("Failed to link account"));
+      expect(server.linked).toEqual([]);
+    });
+
+    it("should refuse a link another user started", async () => {
+      const server = await serveOIDC();
+      returnFromProvider("/?code=abc&state=state", CORE_KEY, "another-user");
+      const { statuses } = await renderReturn(server);
+      await waitFor(() => expect(statuses()).toContain("Failed to link account"));
+      expect(server.linked).toEqual([]);
+    });
+
+    it("should refuse a link that another Core started", async () => {
+      const server = await serveOIDC();
+      returnFromProvider("/?code=abc&state=state", "another-core");
+      const { statuses } = await renderReturn(server);
+      await waitFor(() => expect(statuses()).toContain("Failed to link account"));
+      expect(server.linked).toEqual([]);
+    });
   });
 
   it("should render the login screen when no Core is selected", async () => {
@@ -121,7 +418,7 @@ describe("auth guard", () => {
       expect(Session.Core.selectSelectedKey(store.getState())).toBeDefined(),
     );
     const key = Session.Core.selectSelectedKey(store.getState());
-    expect(await screen.findByText(/invalid credentials/i)).toBeTruthy();
+    expect(await screen.findByText("Incorrect username or password.")).toBeTruthy();
     expect(screen.getAllByText("Log in").length).toBeGreaterThan(0);
     expect(screen.queryByText("authenticated content")).toBeNull();
     submitCredentials("synnax", "seldon");
@@ -134,79 +431,53 @@ describe("auth guard", () => {
     expect(
       await screen.findByText("authenticated content", {}, { timeout: 10000 }),
     ).toBeTruthy();
-    expect(screen.queryByText(/invalid credentials/i)).toBeNull();
+    expect(screen.queryByText("Incorrect username or password.")).toBeNull();
     // A retry after a rejected login reuses the served entry rather than minting a
     // duplicate.
     const selected = Session.Core.selectSelectedKey(store.getState());
     expect(selected).toBe(key);
     const added = Object.values(store.getState()[Session.Core.SLICE_NAME].cores)
       .map(({ key: k }) => k)
-      .filter((k) => k !== "LOCAL" && k !== "DEMO");
+      .filter((k) => k !== "LOCAL");
     expect(added).toEqual([selected]);
   });
 
   it("should surface connection trouble at a cold start against an unreachable Core", async () => {
-    const DEAD_KEY = "dead";
-    const { wrapper } = await createSessionConsoleWrapper({
-      client: null,
-      preloadedState: {
-        [Session.Core.SLICE_NAME]: {
-          ...Session.Core.ZERO_SLICE_STATE,
-          cores: {
-            [DEAD_KEY]: createCore("Dead", {
-              key: DEAD_KEY,
-              host: "localhost",
-              port: 9098,
-            }),
-          },
-          selected: DEAD_KEY,
-        },
-      },
-    });
-    render(
-      <Session.SettledProvider>
-        <Auth.Guard>
-          <Auth.ConnectionGuard>
-            <span>authenticated content</span>
-          </Auth.ConnectionGuard>
-        </Auth.Guard>
-      </Session.SettledProvider>,
-      { wrapper },
-    );
+    await renderUnreachable();
     expect(await screen.findByText("Retry now", {}, { timeout: 10000 })).toBeTruthy();
     expect(screen.getAllByText("localhost:9098").length).toBeGreaterThan(0);
     expect(screen.queryByText("Preparing your workspace...")).toBeNull();
     expect(screen.queryByText("authenticated content")).toBeNull();
   });
 
+  it("should not offer to edit the connection in a browser", async () => {
+    await renderUnreachable();
+    await screen.findByText("Retry now", {}, { timeout: 10000 });
+    expect(screen.queryByText("Edit connection")).toBeNull();
+  });
+
+  it("should offer to edit the connection on the dev server", async () => {
+    mocks.coreSelectable = true;
+    await renderUnreachable();
+    expect(
+      await screen.findByText("Edit connection", {}, { timeout: 10000 }),
+    ).toBeTruthy();
+  });
+
+  it("should offer to edit the connection on desktop", async () => {
+    mocks.engine = "tauri";
+    mockWindows("main");
+    // A dev build version skips the update check.
+    mockIPC((cmd) => (cmd === "plugin:app|version" ? "0.0.0" : undefined));
+    onTestFinished(clearMocks);
+    await renderUnreachable();
+    expect(
+      await screen.findByText("Edit connection", {}, { timeout: 10000 }),
+    ).toBeTruthy();
+  });
+
   it("should disable the retry button while a check is in flight", async () => {
-    const DEAD_KEY = "dead";
-    const { wrapper } = await createSessionConsoleWrapper({
-      client: null,
-      preloadedState: {
-        [Session.Core.SLICE_NAME]: {
-          ...Session.Core.ZERO_SLICE_STATE,
-          cores: {
-            [DEAD_KEY]: createCore("Dead", {
-              key: DEAD_KEY,
-              host: "localhost",
-              port: 9098,
-            }),
-          },
-          selected: DEAD_KEY,
-        },
-      },
-    });
-    render(
-      <Session.SettledProvider>
-        <Auth.Guard>
-          <Auth.ConnectionGuard>
-            <span>authenticated content</span>
-          </Auth.ConnectionGuard>
-        </Auth.Guard>
-      </Session.SettledProvider>,
-      { wrapper },
-    );
+    await renderUnreachable();
     await screen.findByText("Retry now", {}, { timeout: 10000 });
     // The scheduled retries raise the same flag, so the assertion starts from a
     // gap between them rather than from whatever the countdown happens to be doing.
@@ -250,7 +521,7 @@ describe("connection guard permissions", () => {
     const { result } = renderHook(
       () => {
         const client = Synnax.use();
-        const granted = Access.useCreateGranted(channel.TYPE_ONTOLOGY_ID);
+        const granted = Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
         if (client != null) verdicts.push(granted);
         return granted;
       },
@@ -269,27 +540,51 @@ describe("connection guard permissions", () => {
     ).toBeTruthy();
   });
 
-  const PASSWORD = "password123";
+  it("should return to the login surface through Log out", async () => {
+    const { proxy, client } = await createProxiedTestClient({
+      retry: FAST_RETRY,
+      onRetry: () => {},
+    });
+    const { wrapper } = await createConsoleWrapper({
+      client,
+      preloadedState: {
+        [Session.Core.SLICE_NAME]: { ...CoreState(TYPED), selected: CORE_KEY },
+      },
+      skipPermissionLoad: true,
+    });
+    // A Core that stays unreachable fails the permissions load.
+    await proxy.sever();
+    await renderSuspended(
+      <Auth.Guard>
+        <Auth.ConnectionGuard>
+          <span>authenticated content</span>
+        </Auth.ConnectionGuard>
+      </Auth.Guard>,
+      { wrapper, onCaughtError: () => {} },
+    );
+    expect(await screen.findByRole("button", { name: "Retry" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+    await waitFor(() =>
+      expect(screen.getAllByText("Log in").length).toBeGreaterThan(0),
+    );
+    expect(screen.queryByText("authenticated content")).toBeNull();
+  });
 
-  const assignRole = async (
-    client: ReturnType<typeof createTestClient>,
-    user: string,
-    roleName: string,
-  ): Promise<void> => {
-    const roles = await client.access.roles.retrieve({});
-    const role = roles.find(({ name }) => name === roleName);
-    if (role == null) throw new Error(`${roleName} role not provisioned`);
-    await client.access.roles.assign({ user, role: role.key });
-  };
+  const PASSWORD = "password123";
 
   const createUserWithRole = async (
     client: ReturnType<typeof createTestClient>,
     roleName: string,
-  ): Promise<{ username: string; key: string }> => {
-    const username = uniqueName("role_user");
-    const { key } = await client.users.create({ username, password: PASSWORD });
-    await assignRole(client, key, roleName);
-    return { username, key };
+  ): Promise<string> => {
+    const roles = await client.access.roles.retrieve({});
+    const role = roles.find(({ name }) => name === roleName);
+    if (role == null) throw new Error(`${roleName} role not provisioned`);
+    const { username } = await createTestUser(client, {
+      role: role.key,
+      username: uniqueName("role_user"),
+      password: PASSWORD,
+    });
+    return username;
   };
 
   const renderGuardedContent = async (): Promise<void> => {
@@ -303,56 +598,20 @@ describe("connection guard permissions", () => {
           </Auth.ConnectionGuard>
         </Auth.Guard>
       </Session.SettledProvider>,
-      // A denied policy fetch reaches the denial boundary.
-      { wrapper, onCaughtError: () => {} },
+      { wrapper },
     );
   };
 
-  it("should explain a denied policy fetch and recover through Retry", async () => {
-    const client = createTestClient();
-    // The Driver role cannot retrieve policies, so the permissions fetch is denied.
-    const { username, key } = await createUserWithRole(client, "Driver");
-    await renderGuardedContent();
-    submitCredentials(username, PASSWORD);
-    expect(
-      await screen.findByText("Console access denied", {}, { timeout: 10000 }),
-    ).toBeTruthy();
-    expect(screen.getByText(`Check role permissions for ${username}.`)).toBeTruthy();
-    // The denial renders the calm surface, not the crash fallback.
-    expect(screen.queryByText("Stack trace")).toBeNull();
-    expect(screen.queryByText("authenticated content")).toBeNull();
-    await assignRole(client, key, "Operator");
-    await act(async () => fireEvent.click(findButton("Retry")));
-    expect(
-      await screen.findByText("authenticated content", {}, { timeout: 10000 }),
-    ).toBeTruthy();
-  });
-
-  it("should return to the login surface through Log out", async () => {
-    const client = createTestClient();
-    const { username } = await createUserWithRole(client, "Driver");
-    await renderGuardedContent();
-    submitCredentials(username, PASSWORD);
-    await screen.findByText("Console access denied", {}, { timeout: 10000 });
-    fireEvent.click(findButton("Log out"));
-    await waitFor(() =>
-      expect(screen.getAllByText("Log in").length).toBeGreaterThan(0),
-    );
-    expect(screen.queryByText("Console access denied")).toBeNull();
-    expect(screen.queryByText("authenticated content")).toBeNull();
-  });
-
-  it.each(["Owner", "Engineer", "Operator", "Viewer"])(
+  it.each(["Owner", "Engineer", "Operator", "Viewer", "Driver"])(
     "should render the workspace for the %s role",
     async (roleName) => {
       const client = createTestClient();
-      const { username } = await createUserWithRole(client, roleName);
+      const username = await createUserWithRole(client, roleName);
       await renderGuardedContent();
       submitCredentials(username, PASSWORD);
       expect(
         await screen.findByText("authenticated content", {}, { timeout: 10000 }),
       ).toBeTruthy();
-      expect(screen.queryByText("Console access denied")).toBeNull();
     },
   );
 });

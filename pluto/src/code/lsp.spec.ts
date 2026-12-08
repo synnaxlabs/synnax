@@ -7,24 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type status, type Synnax } from "@synnaxlabs/client";
+import type { status, Synnax } from "@synnaxlabs/client";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  type LSPMessage,
-  type LSPStream,
-  useLanguageServer,
-  type UseLanguageServerParams,
-} from "@/code/lsp";
+import { Code } from "@/code";
 
 const { startMock, stopMock } = vi.hoisted(() => ({
   startMock: vi.fn(),
   stopMock: vi.fn(),
 }));
 
-// The real language client pulls in monaco; replace it with a class whose start/stop are
-// the only behaviors useLanguageServer drives.
+// The real language client pulls in monaco; replace it with a class whose start/stop
+// are the only behaviors useLanguageServer drives.
 vi.mock("vscode-languageclient/browser", () => {
   class BaseLanguageClient {
     start = startMock;
@@ -42,11 +37,11 @@ const MONACO = {} as unknown;
 
 // makeStream returns an LSPStream whose receive never settles, so a "connected" client
 // stays connected until the hook aborts it.
-const makeStream = (): LSPStream & {
+const makeStream = (): Code.LSPStream & {
   closeSend: ReturnType<typeof vi.fn<() => void>>;
 } => ({
-  receive: () => new Promise<LSPMessage>(() => {}),
-  send: vi.fn(),
+  receive: () => new Promise<Code.LSPMessage>(() => {}),
+  send: vi.fn(async () => {}),
   closeSend: vi.fn<() => void>(),
 });
 
@@ -59,9 +54,9 @@ describe("useLanguageServer", () => {
   const variants = (): string[] => statuses().map((s) => s.variant);
   const last = (): status.Status => statuses().at(-1) as status.Status;
 
-  const renderLSP = (overrides: Partial<UseLanguageServerParams> = {}) =>
+  const renderLSP = (overrides: Partial<Code.UseLanguageServerParams> = {}) =>
     renderHook(() =>
-      useLanguageServer({
+      Code.useLanguageServer({
         monaco: MONACO,
         client: CLIENT,
         languageID: "arc",
@@ -72,14 +67,14 @@ describe("useLanguageServer", () => {
     );
 
   // The first client start cold-loads the monaco runtime, whose deep CSS imports cannot
-  // be evaluated under Node's ESM loader. That failure is a test-env artifact (CSS loads
-  // fine in the browser), so absorb it once here rather than letting it surface in the
-  // first connection assertion.
+  // be evaluated under Node's ESM loader. That failure is a test-env artifact (CSS
+  // loads fine in the browser), so absorb it once here rather than letting it surface
+  // in the first connection assertion.
   beforeAll(async () => {
     startMock.mockResolvedValue(undefined);
     const warmStatus = vi.fn<StatusFn>();
     renderHook(() =>
-      useLanguageServer({
+      Code.useLanguageServer({
         monaco: MONACO,
         client: CLIENT,
         languageID: "arc",
@@ -143,10 +138,10 @@ describe("useLanguageServer", () => {
 
     it("should not start a client when aborted while the stream is opening", async () => {
       const stream = makeStream();
-      let resolveOpen: (s: LSPStream) => void = () => {};
+      let resolveOpen: (s: Code.LSPStream) => void = () => {};
       const open = vi.fn(
         () =>
-          new Promise<LSPStream>((resolve) => {
+          new Promise<Code.LSPStream>((resolve) => {
             resolveOpen = resolve;
           }),
       );

@@ -7,31 +7,43 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package deleter provides a service for deleting data from a Synnax cluster through
-// deleting certain time ranges from channels.
+// Package deleter deletes time ranges of data from channels.
 package deleter
 
 import (
 	"context"
+	"sync/atomic"
 
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/cluster"
-	"github.com/synnaxlabs/synnax/pkg/storage/ts"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Service is the distribution layer interface for deleting data from a Synnax cluster
-// through deleting certain time ranges from channels.
-type Service struct{ proxy *leaseProxy }
+// Service is the distribution layer interface for deleting time ranges of data from
+// channels.
+type Service struct {
+	// resolver looks up the records of the channels of a delete. Set once at startup
+	// via SetChannelResolver; a delete of a channel that is not free fails until it is
+	// set.
+	resolver atomic.Pointer[channel.Resolver]
+	cfg      ServiceConfig
+}
+
+// SetChannelResolver injects the resolver that tells which channels of a delete are
+// virtual. It must be called before deleting time ranges of channels that are not free.
+func (s *Service) SetChannelResolver(r channel.Resolver) { s.resolver.Store(&r) }
 
 // ServiceConfig is the configuration for the Service.
 type ServiceConfig struct {
-	HostResolver cluster.HostResolver
-	TSChannel    *ts.DB
-	Transport    Transport
+	// TS is the storage-layer time-series database to delete data from.
+	//
+	// [REQUIRED]
+	TS *cesium.DB
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -39,17 +51,13 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 // Validate validates the ServiceConfig.
 func (c ServiceConfig) Validate() error {
 	v := validate.New("distribution.framer.deleter")
-	v.NotNil("host_resolver", c.HostResolver)
-	v.NotNil("ts_channel", c.TSChannel)
-	v.NotNil("transport", c.Transport)
+	v.NotNil("ts", c.TS)
 	return v.Error()
 }
 
 // Override overrides the ServiceConfig with the other ServiceConfig.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
-	c.HostResolver = override.Nil(c.HostResolver, other.HostResolver)
-	c.TSChannel = override.Nil(c.TSChannel, other.TSChannel)
-	c.Transport = override.Nil(c.Transport, other.Transport)
+	c.TS = override.Nil(c.TS, other.TS)
 	return c
 }
 
@@ -59,23 +67,12 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	proxy, err := newLeaseProxy(cfg)
-	if err != nil {
-		return nil, err
-	}
-	cfg.Transport.Server().
-		BindHandler(func(ctx context.Context, req Request) (struct{}, error) {
-			return struct{}{}, cfg.TSChannel.DeleteTimeRange(
-				ctx,
-				req.Keys.Storage(),
-				req.Bounds,
-			)
-		})
-	return &Service{proxy: proxy}, nil
+	return &Service{cfg: cfg}, nil
 }
 
 // DeleteTimeRange deletes a time range in the specified channels. It is idempotent: if
-// no data is found in the range, that channel is skipped.
+// no data is found in the range, that channel is skipped. Free and virtual channels
+// have no stored data and are skipped.
 //
 // It is NOT atomic: if any deletion fails after others have succeeded, the operation is
 // abandoned midway.
@@ -84,5 +81,31 @@ func (s *Service) DeleteTimeRange(
 	keys channel.Keys,
 	tr telem.TimeRange,
 ) error {
-	return s.proxy.deleteTimeRange(ctx, keys, tr)
+	stored, err := s.stored(ctx, keys)
+	if err != nil {
+		return err
+	}
+	return s.cfg.TS.DeleteTimeRange(ctx, stored.Uint32(), tr)
+}
+
+// stored returns the keys of keys that are neither free nor virtual.
+func (s *Service) stored(ctx context.Context, keys channel.Keys) (channel.Keys, error) {
+	notFree := lo.Reject(keys, func(k channel.Key, _ int) bool { return k.Free() })
+	if len(notFree) == 0 {
+		return nil, nil
+	}
+	rp := s.resolver.Load()
+	if rp == nil || *rp == nil {
+		return nil, errors.New(
+			"cannot delete a time range: no channel resolver configured",
+		)
+	}
+	records, err := (*rp).Resolve(ctx, notFree)
+	if err != nil {
+		return nil, err
+	}
+	return lo.Reject(
+		notFree,
+		func(k channel.Key, _ int) bool { return records[k].LeasedVirtual() },
+	), nil
 }

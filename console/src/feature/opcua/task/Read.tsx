@@ -9,51 +9,37 @@
 
 import "@/feature/opcua/task/Task.css";
 
-import { channel, NotFoundError, type Synnax } from "@synnaxlabs/client";
+import { channel, NotFoundError, type opcua, type Synnax } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { Icon } from "@synnaxlabs/lyra/icon";
-import { caseconv, DataType, errors, primitive } from "@synnaxlabs/x";
-import { type FC, type ReactElement } from "react";
+import { Select as PSelect } from "@synnaxlabs/lyra/select";
+import { DataType, deep, errors, primitive } from "@synnaxlabs/x";
+import type { FC, ReactElement } from "react";
 
-import { type HaulItem } from "@/feature/opcua/device/Browser";
-import { Select } from "@/feature/opcua/device/Select";
+import { Device } from "@/feature/opcua/device";
 import {
-  type Device,
-  MAKE,
-  migrateProperties,
-  type Properties as DeviceProperties,
-  SCHEMAS,
-} from "@/feature/opcua/device/types";
-import { type ChannelKeyAndIDGetter, createForm } from "@/feature/opcua/task/Form";
+  type ChannelKeyAndIDGetter,
+  createForm,
+  type ExtraItemProps,
+} from "@/feature/opcua/task/Form";
 import {
   deployReadConfigZ,
   READ_SCHEMAS,
-  READ_TYPE,
   type ReadChannel,
   type ReadConfig,
   type ReadSchemas,
 } from "@/feature/opcua/task/types";
 import { CSS } from "@/platform/css";
-import { Selector } from "@/platform/selector";
 import { Task } from "@/platform/task";
 
-const getChannelByNodeID = (props: DeviceProperties, nodeId: string): channel.Key =>
-  props.read.channels[nodeId] ??
-  props.read.channels[caseconv.snakeToCamel(nodeId)] ??
-  0;
+const path = deep.path<Task.Values<ReadSchemas>>();
 
-interface IsIndexItemProps {
-  path: string;
-  snapshot?: boolean;
-}
-
-const IsIndexItem = ({ path }: IsIndexItemProps): ReactElement => {
-  const dataType = PForm.useFieldValue<string>(`${path}.dataType`, { optional: true });
+const IsIndexItem = ({ path }: ExtraItemProps<ReadChannel>): ReactElement => {
+  const dataType = PForm.useFieldValue(path.dataType, { optional: true });
   return (
     <PForm.CheckboxField
-      path={`${path}.isIndex`}
+      path={path.isIndex}
       label="Use as index"
       x
       align="center"
@@ -66,44 +52,55 @@ const IsIndexItem = ({ path }: IsIndexItemProps): ReactElement => {
 const isIndexItem = Component.renderProp(IsIndexItem);
 
 const Properties = (): ReactElement => {
-  const arrayMode = PForm.useFieldValue<boolean>("config.arrayMode");
+  const samplingType = PForm.useFieldValue(path.config.sampling.type);
   return (
     <>
-      <Select />
-      <Flex.Box x>
-        <Task.Fields.SampleRate />
-        <PForm.CheckboxField
-          label="Array sampling"
-          path="config.arrayMode"
-          onChange={(value, { set }) => {
-            // always set the array size to 1 for either the default in array mode or an
-            // array size of 1 in stream mode.
-            set("config.arraySize", 1);
-            if (!value) set("config.streamRate", 25);
+      <Device.Select />
+      <Flex.Box x wrap>
+        <PForm.Field<opcua.Sampling>
+          label="Sampling mode"
+          path={path.config.sampling}
+          onChange={({ type }, { set }) => {
+            if (type === "unary") set(path.config.streamRate, 25);
           }}
-        />
-        {arrayMode ? (
+        >
+          {({ value, onChange }) => (
+            <PSelect.Buttons<opcua.SamplingType>
+              value={value.type}
+              onChange={(type: opcua.SamplingType) =>
+                onChange(type === "array" ? { type, size: 1 } : { type })
+              }
+            >
+              <PSelect.Item itemKey="unary">Scalar</PSelect.Item>
+              <PSelect.Item itemKey="array">Array</PSelect.Item>
+            </PSelect.Buttons>
+          )}
+        </PForm.Field>
+        <Task.Fields.SampleRate />
+        {samplingType === "array" ? (
           <PForm.NumericField
             label="Array size"
-            path="config.arraySize"
+            path={deep.variant(path.config.sampling, "type", "array").size}
             className={CSS.B("opc-array-size-field")}
           />
         ) : (
           <Task.Fields.StreamRate />
         )}
+        <Task.Fields.NaNFill />
       </Flex.Box>
     </>
   );
 };
 
-const convertHaulItemToChannel = ({ data }: HaulItem): ReadChannel => ({
-  key: data.nodeId,
-  nodeName: data.name,
-  nodeId: data.nodeId,
+const convertNodeToChannel = (node: Device.ScannedNode): ReadChannel => ({
+  key: node.field === "" ? node.nodeId : Device.nodeIdentity(node),
+  nodeName: node.name,
+  nodeId: node.nodeId,
+  field: node.field,
   channel: 0,
   disabled: false,
   isIndex: false,
-  dataType: data.dataType,
+  dataType: node.dataType,
   name: "",
 });
 
@@ -112,46 +109,37 @@ const getChannelKeyAndID: ChannelKeyAndIDGetter<ReadChannel> = ({ channel, key }
   id: Task.getChannelNameID(key),
 });
 
-const resolve = (device: Device, { nodeId }: ReadChannel) => ({
-  channel: getChannelByNodeID(device.properties, nodeId),
+const resolve = (bindings: Device.Bindings, ch: ReadChannel) => ({
+  channel: Device.readChannel(bindings, ch),
 });
 
 const TaskForm: FC = createForm<ReadChannel>({
-  convertHaulItemToChannel,
+  path: path.config.channels,
+  convertNodeToChannel,
   getChannelKeyAndID,
   contextMenuItems: Task.readChannelContextMenuItem,
   children: isIndexItem,
   resolve,
+  indexed: true,
+  tareable: true,
 });
-
-const getInitialValues: Task.GetInitialValues<ReadSchemas> = ({
-  deviceKey,
-  config,
-}) => {
-  const cfg = READ_SCHEMAS.config.parse(config ?? {});
-  if (deviceKey != null) cfg.device = deviceKey;
-  return { name: "OPC UA read task", type: READ_TYPE, config: cfg };
-};
 
 interface DetermineIndexChannelParams {
   client: Synnax;
   config: ReadConfig;
-  device: Device;
+  target: Device.Target;
   taskName: string;
 }
 
 const determineIndexChannel = async ({
   client,
   config,
-  device,
+  target,
   taskName,
 }: DetermineIndexChannelParams): Promise<channel.Key> => {
   const indexChannelInTaskConfig = config.channels.find(({ isIndex }) => isIndex);
   if (indexChannelInTaskConfig) {
-    const existingIndex = getChannelByNodeID(
-      device.properties,
-      indexChannelInTaskConfig.nodeId,
-    );
+    const existingIndex = Device.readChannel(target.bindings, indexChannelInTaskConfig);
     if (existingIndex)
       try {
         const { isIndex, key, name } = await client.channels.retrieve(existingIndex);
@@ -159,9 +147,8 @@ const determineIndexChannel = async ({
           throw new Error(
             `${indexChannelInTaskConfig.nodeName} already exists as ${name}, which is not an index channel. Disable "use as index" on ${indexChannelInTaskConfig.nodeName} and reconfigure.`,
           );
-        if (!device.properties.read.indexes.includes(key))
-          device.properties.read.indexes.push(key);
-        device.properties.read.channels[indexChannelInTaskConfig.nodeId] = key;
+        if (!target.bindings.indexes.includes(key)) target.bindings.indexes.push(key);
+        Device.bindRead(target.bindings, indexChannelInTaskConfig, key);
         return key;
       } catch (e) {
         if (!NotFoundError.matches(e)) throw errors.fromUnknown(e);
@@ -171,32 +158,31 @@ const determineIndexChannel = async ({
       dataType: "timestamp",
       isIndex: true,
     });
-    device.properties.read.indexes.push(key);
-    device.properties.read.channels[indexChannelInTaskConfig.nodeId] = key;
+    target.bindings.indexes.push(key);
+    Device.bindRead(target.bindings, indexChannelInTaskConfig, key);
     return key;
   }
 
-  // if one of the channels already exists, just use that channels index channel.
-  for (const { nodeId } of config.channels) {
-    const existingChannelKey = getChannelByNodeID(device.properties, nodeId);
+  // A channel that already exists gives its index.
+  for (const ch of config.channels) {
+    const existingChannelKey = Device.readChannel(target.bindings, ch);
     if (existingChannelKey)
       try {
         const { index } = await client.channels.retrieve(existingChannelKey);
-        if (!device.properties.read.indexes.includes(index))
-          device.properties.read.indexes.push(index);
+        if (!target.bindings.indexes.includes(index))
+          target.bindings.indexes.push(index);
         return index;
       } catch (e) {
         if (!NotFoundError.matches(e)) throw errors.fromUnknown(e);
       }
   }
 
-  // there is not an index channel in the task config, so just create a new channel
   const idxCh = await client.channels.create({
-    name: `${channel.escapeInvalidName(device.name)}_time_for_${channel.escapeInvalidName(taskName)}`,
+    name: `${channel.escapeInvalidName(target.name)}_time_for_${channel.escapeInvalidName(taskName)}`,
     dataType: "timestamp",
     isIndex: true,
   });
-  device.properties.read.indexes.push(idxCh.key);
+  target.bindings.indexes.push(idxCh.key);
   return idxCh.key;
 };
 
@@ -205,25 +191,20 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (
   config,
   name,
 ) => {
-  const previous = await client.devices.retrieve({
-    key: config.device,
-    schemas: SCHEMAS,
-  });
-  const device = await client.devices.create(
-    { ...previous, properties: migrateProperties(previous.properties) },
-    SCHEMAS,
-  );
+  if (config.device == null) throw new Error("Select a server for the task");
+  const target = await Device.retrieveTarget(client, config.device);
+  const before = deep.copy(target.bindings);
 
   const index = await determineIndexChannel({
     client,
-    device,
+    target,
     config,
     taskName: name,
   });
 
   const toCreate: ReadChannel[] = [];
   for (const ch of config.channels) {
-    const exKey = getChannelByNodeID(device.properties, ch.nodeId);
+    const exKey = Device.readChannel(target.bindings, ch);
     if (!exKey) {
       toCreate.push(ch);
       continue;
@@ -249,16 +230,16 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (
         index,
       })),
     );
-    channels.forEach(
-      ({ key }, i) => (device.properties.read.channels[toCreate[i].nodeId] = key),
+    channels.forEach(({ key }, i) =>
+      Device.bindRead(target.bindings, toCreate[i], key),
     );
   }
   config.channels = config.channels.map((c) => ({
     ...c,
-    channel: getChannelByNodeID(device.properties, c.nodeId),
+    channel: Device.readChannel(target.bindings, c),
   }));
-  await client.devices.create(device, SCHEMAS);
-  return [config, device.rack];
+  await Device.writeBindings(client, target.key, before, target.bindings);
+  return [config, target.rack];
 };
 
 export const Read = Task.wrapForm({
@@ -268,16 +249,4 @@ export const Read = Task.wrapForm({
   schemas: READ_SCHEMAS,
   deployConfigZ: deployReadConfigZ,
   onConfigure,
-});
-
-export const useCreateRead = Task.createUseCreate({
-  getInitialValues,
-  deviceMake: MAKE,
-});
-
-export const ReadSelectable = Selector.createSelectable({
-  type: READ_TYPE,
-  title: "OPC UA read task",
-  icon: <Icon.Logo.OPCUA />,
-  useOnSelect: useCreateRead,
 });

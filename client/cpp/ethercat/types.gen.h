@@ -12,23 +12,27 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
 
 #include "client/cpp/channel/types.gen.h"
-#include "client/cpp/device/key.h"
+#include "client/cpp/ethercat/slave/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/types.gen.h"
+#include "x/cpp/telem/data_type.h"
+#include "x/cpp/telem/rate.h"
 
 namespace synnax::ethercat {
 
 struct BaseReadChannel;
 struct BaseWriteChannel;
 struct ScanConfig;
-struct ReadConfig;
+struct StartupParameter;
+struct SlaveStartupParameters;
 struct WriteConfig;
+struct ReadConfig;
 
 /// @brief BaseReadChannel carries the fields every EtherCAT read channel shares.
 struct BaseReadChannel {
@@ -40,8 +44,8 @@ struct BaseReadChannel {
     bool disabled = false;
     /// @brief channel is the Synnax channel that raw samples are written to.
     ::synnax::channel::Key channel = ::synnax::channel::Key(0);
-    /// @brief device is the key of the slave device the channel reads from.
-    ::synnax::device::Key device = "";
+    /// @brief device is the key of the slave the channel reads from, if any.
+    std::optional<::synnax::ethercat::slave::Key> device;
 
     static BaseReadChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -63,8 +67,8 @@ struct BaseWriteChannel {
     std::string cmd_channel_name = "";
     /// @brief state_channel_name is the human-readable name of the state channel.
     std::string state_channel_name = "";
-    /// @brief device is the key of the slave device the channel writes to.
-    ::synnax::device::Key device = "";
+    /// @brief device is the key of the slave the channel writes to, if any.
+    std::optional<::synnax::ethercat::slave::Key> device;
 
     static BaseWriteChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -77,6 +81,25 @@ struct ScanConfig : public ::synnax::task::ScanConfig {
     [[nodiscard]] x::json::json to_json() const;
 };
 
+/// @brief StartupParameter is a CoE object that the Driver writes to a slave in PRE-OP,
+/// before the slave moves to SAFE-OP.
+struct StartupParameter {
+    /// @brief index is the CoE object dictionary index of the object.
+    std::uint16_t index = 0;
+    /// @brief sub_index is the CoE object dictionary sub-index of the object.
+    std::uint8_t sub_index = 0;
+    /// @brief data_type is the data type of the object, which sets the size of the
+    /// write.
+    ::x::telem::DataType data_type;
+    /// @brief value is the value written to the object.
+    double value = 0;
+    /// @brief name is what the parameter sets, for display.
+    std::string name = "";
+
+    static StartupParameter parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
 /// @brief EntryReadChannel addresses a PDO entry by its CoE index and sub-index.
 struct EntryReadChannel : public BaseReadChannel {
     std::string type = "entry";
@@ -84,8 +107,17 @@ struct EntryReadChannel : public BaseReadChannel {
     std::uint16_t index = 0;
     /// @brief sub_index is the CoE object dictionary sub-index of the PDO entry.
     std::uint8_t sub_index = 0;
-    /// @brief data_type is the data type of the PDO entry.
-    ::x::telem::DataType data_type;
+    /// @brief data_type is the data type of the PDO entry. Absent until an entry is
+    /// picked.
+    std::optional<::x::telem::DataType> data_type;
+    /// @brief calibrated is true when the Driver turns the raw counts of the entry into
+    /// physical values, with the gain and offset that the slave stores for the entry.
+    bool calibrated = false;
+    /// @brief scale is the scale applied to raw samples after acquisition. A scaled
+    /// channel writes to a float Synnax channel.
+    ::synnax::task::Scale scale = ::synnax::task::Scale{
+        std::in_place_type<::synnax::task::NoneScale>
+    };
 
     static EntryReadChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -109,6 +141,14 @@ using ReadChannel = std::variant<EntryReadChannel, UnresolvedReadChannel>;
 ReadChannel parse_read_channel(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const ReadChannel &value);
 
+/// @brief returns the fields every variant of the union shares.
+[[nodiscard]] inline const BaseReadChannel &base(const ReadChannel &value) {
+    return std::visit(
+        [](const auto &v) -> const BaseReadChannel & { return v; },
+        value
+    );
+}
+
 /// @brief EntryWriteChannel addresses a PDO entry by its CoE index and sub-index.
 struct EntryWriteChannel : public BaseWriteChannel {
     std::string type = "entry";
@@ -116,8 +156,12 @@ struct EntryWriteChannel : public BaseWriteChannel {
     std::uint16_t index = 0;
     /// @brief sub_index is the CoE object dictionary sub-index of the PDO entry.
     std::uint8_t sub_index = 0;
-    /// @brief data_type is the data type of the PDO entry.
-    ::x::telem::DataType data_type;
+    /// @brief data_type is the data type of the PDO entry. Absent until an entry is
+    /// picked.
+    std::optional<::x::telem::DataType> data_type;
+    /// @brief stop_value is the value the entry takes when the task stops. The bus
+    /// sends it before the slaves leave OP.
+    double stop_value = 0;
 
     static EntryWriteChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -141,13 +185,23 @@ using WriteChannel = std::variant<EntryWriteChannel, UnresolvedWriteChannel>;
 WriteChannel parse_write_channel(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const WriteChannel &value);
 
-/// @brief ReadConfig configures an EtherCAT read task. Each channel addresses a PDO
-/// entry on its own slave; all slaves must share one network interface.
-struct ReadConfig : public ::synnax::task::ReadConfig {
-    /// @brief channels are the channels the task acquires.
-    std::vector<ReadChannel> channels;
+/// @brief returns the fields every variant of the union shares.
+[[nodiscard]] inline const BaseWriteChannel &base(const WriteChannel &value) {
+    return std::visit(
+        [](const auto &v) -> const BaseWriteChannel & { return v; },
+        value
+    );
+}
 
-    static ReadConfig parse(x::json::Parser parser);
+/// @brief SlaveStartupParameters holds the startup parameters that a read task writes
+/// to one slave.
+struct SlaveStartupParameters {
+    /// @brief device is the key of the slave the parameters are written to, if any.
+    std::optional<::synnax::ethercat::slave::Key> device;
+    /// @brief parameters are the parameters written to the slave, in order.
+    std::vector<StartupParameter> parameters = {};
+
+    static SlaveStartupParameters parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -164,6 +218,19 @@ struct WriteConfig : public ::synnax::task::PersistConfig {
     std::vector<WriteChannel> channels;
 
     static WriteConfig parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief ReadConfig configures an EtherCAT read task. Each channel addresses a PDO
+/// entry on its own slave; all slaves must share one network interface.
+struct ReadConfig : public ::synnax::task::ReadConfig {
+    /// @brief channels are the channels the task acquires.
+    std::vector<ReadChannel> channels;
+    /// @brief startup_parameters are the startup parameters the task writes to its
+    /// slaves.
+    std::vector<SlaveStartupParameters> startup_parameters = {};
+
+    static ReadConfig parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 }

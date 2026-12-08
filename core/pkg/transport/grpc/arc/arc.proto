@@ -11,8 +11,8 @@ syntax = "proto3";
 
 package grpc.arc;
 
+import "core/pkg/api/arc/pb/arc.proto";
 import "core/pkg/service/arc/pb/arc.proto";
-import "google/protobuf/empty.proto";
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/transport/grpc/arc";
 
@@ -21,11 +21,11 @@ service ArcCreateService {
 }
 
 service ArcRetrieveService {
-  rpc Exec(RetrieveRequest) returns (RetrieveResponse) {}
+  rpc Exec(RetrieveRequest) returns (api.arc.pb.RetrieveResponse) {}
 }
 
-service ArcDeleteService {
-  rpc Exec(DeleteRequest) returns (google.protobuf.Empty) {}
+service ArcCalculationsService {
+  rpc Exec(CalculationsRequest) returns (CalculationsResponse) {}
 }
 
 message CreateRequest {
@@ -37,20 +37,17 @@ message CreateResponse {
 }
 
 message RetrieveRequest {
-  repeated string keys = 1;
-  repeated string names = 2;
-  string search_term = 3;
-  int32 limit = 4;
-  int32 offset = 5;
-  reserved 6;
-  reserved "include_status";
-  bool compile = 7;
+  reserved 1, 2, 3, 4, 5, 6, 7;
+  reserved "keys", "names", "search_term", "limit", "offset", "include_status", "compile";
+  api.arc.pb.RetrieveRequest request = 8;
 }
 
-message RetrieveResponse {
-  repeated service.arc.pb.Arc arcs = 1;
+message CalculationsRequest {
+  repeated uint32 channels = 1;
 }
 
-message DeleteRequest {
-  repeated string keys = 1;
+message CalculationsResponse {
+  repeated service.arc.pb.Calculation calculations = 1;
+  repeated uint32 channels = 2;
+  repeated uint32 omitted = 3;
 }

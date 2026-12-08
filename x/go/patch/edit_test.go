@@ -24,7 +24,10 @@ type device struct {
 }
 
 var _ = Describe("Edit", func() {
-	doc := device{Name: "dev", Ports: []port{{Key: "a", Port: 1}}}
+	var doc device
+	BeforeEach(func() {
+		doc = device{Name: "dev", Ports: []port{{Key: "a", Port: 1}}}
+	})
 
 	It("Should apply the action to the JSON form of the document", func() {
 		next := MustSucceed(patch.Edit(doc, patch.Set{
@@ -112,7 +115,10 @@ var _ = Describe("Edit", func() {
 })
 
 var _ = Describe("EditMap", func() {
-	root := []string{"ports"}
+	var root []string
+	BeforeEach(func() {
+		root = []string{"ports"}
+	})
 	var (
 		ports   map[string]port
 		checked []string
@@ -234,4 +240,21 @@ var _ = Describe("EditMap", func() {
 			Guards: []patch.Guard{{}},
 		}, check)).Error().To(MatchError(ContainSubstring("a guard needs a path")))
 	})
+})
+
+var _ = Describe("Field", func() {
+	DescribeTable("Should return the top-level field that the action writes",
+		func(a patch.Action, field string) {
+			Expect(patch.Field(a)).To(Equal(field))
+		},
+		Entry("set", patch.Set{Path: []string{"ports", "a"}}, "ports"),
+		Entry("remove of a field", patch.Remove{Key: "name"}, "name"),
+		Entry("remove of a list entry", patch.Remove{
+			Path: []string{"ports"},
+			Key:  "a",
+		}, "ports"),
+		Entry("insert", patch.Insert{Path: []string{"ports"}}, "ports"),
+		Entry("move", patch.Move{Path: []string{"ports"}, Key: "a"}, "ports"),
+		Entry("empty path", patch.Set{}, ""),
+	)
 })

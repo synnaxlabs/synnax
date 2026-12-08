@@ -22,7 +22,6 @@
 
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
-#include "x/cpp/telem/clock_skew.h"
 #include "x/cpp/telem/telem.h"
 
 #include "core/pkg/transport/grpc/connectivity/connectivity.pb.h"
@@ -40,6 +39,8 @@ struct State {
     std::string node_version;
     x::telem::TimeSpan clock_skew = x::telem::TimeSpan::ZERO();
     bool clock_skew_exceeded = false;
+    /// @brief the largest clock skew that does not set clock_skew_exceeded.
+    x::telem::TimeSpan clock_skew_threshold = x::telem::TimeSpan::ZERO();
 };
 
 using CheckClient = freighter::
@@ -53,10 +54,9 @@ class Checker {
     std::string client_version;
     std::string name;
     x::telem::TimeSpan clock_skew_threshold;
-    x::telem::ClockSkewCalculator skew_calc;
 
     mutable std::mutex mu;
-    State _state;
+    State current_state;
     std::vector<std::function<void(const State &)>> on_change_handlers;
     bool version_warned = false;
 

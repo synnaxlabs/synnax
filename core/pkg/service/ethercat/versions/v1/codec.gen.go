@@ -143,7 +143,7 @@ func (rc ReadChannel) EncodeOrc(w *orc.Writer) error {
 		if err := v.BaseReadChannel.EncodeOrc(w); err != nil {
 			return err
 		}
-		w.String(v.Pdo)
+		w.String(v.PDO)
 	case ManualReadChannel:
 		w.String("manual")
 		if err := v.BaseReadChannel.EncodeOrc(w); err != nil {
@@ -160,17 +160,17 @@ func (rc ReadChannel) EncodeOrc(w *orc.Writer) error {
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (rc *ReadChannel) DecodeOrc(r *orc.Reader) error {
-	tag, err := r.String()
+	tag, err := r.StringBytes()
 	if err != nil {
 		return err
 	}
-	switch tag {
+	switch string(tag) {
 	case "automatic":
 		var v AutomaticReadChannel
 		if err := v.BaseReadChannel.DecodeOrc(r); err != nil {
 			return err
 		}
-		if v.Pdo, err = r.String(); err != nil {
+		if v.PDO, err = r.String(); err != nil {
 			return err
 		}
 		rc.Variant = v
@@ -290,7 +290,7 @@ func (wc WriteChannel) EncodeOrc(w *orc.Writer) error {
 		if err := v.BaseWriteChannel.EncodeOrc(w); err != nil {
 			return err
 		}
-		w.String(v.Pdo)
+		w.String(v.PDO)
 	case ManualWriteChannel:
 		w.String("manual")
 		if err := v.BaseWriteChannel.EncodeOrc(w); err != nil {
@@ -307,17 +307,17 @@ func (wc WriteChannel) EncodeOrc(w *orc.Writer) error {
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (wc *WriteChannel) DecodeOrc(r *orc.Reader) error {
-	tag, err := r.String()
+	tag, err := r.StringBytes()
 	if err != nil {
 		return err
 	}
-	switch tag {
+	switch string(tag) {
 	case "automatic":
 		var v AutomaticWriteChannel
 		if err := v.BaseWriteChannel.DecodeOrc(r); err != nil {
 			return err
 		}
-		if v.Pdo, err = r.String(); err != nil {
+		if v.PDO, err = r.String(); err != nil {
 			return err
 		}
 		wc.Variant = v

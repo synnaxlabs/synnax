@@ -8,9 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { getViteConfig } from "astro/config";
-import { type ViteUserConfigFn } from "vitest/config";
-
-import { schema } from "./src/util/env";
+import type { ViteUserConfigFn } from "vitest/config";
 
 const config: ViteUserConfigFn = getViteConfig(
   {
@@ -21,7 +19,7 @@ const config: ViteUserConfigFn = getViteConfig(
       restoreMocks: true,
     },
   },
-  { root: import.meta.dirname, env: { schema } },
+  { root: import.meta.dirname },
 );
 
 export default config;

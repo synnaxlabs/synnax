@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import random
+from typing import override
 
 import synnax as sy
 from examples.simulators.simdaq import SimDAQ
@@ -23,6 +24,7 @@ class LoadCurrentSimDAQ(SimDAQ):
     NOISE = 0.3
     SIM_RATE = 50
 
+    @override
     def _create_channels(self) -> None:
         self.log("Creating channels...")
         client = self.client
@@ -54,7 +56,7 @@ class LoadCurrentSimDAQ(SimDAQ):
             retrieve_if_name_exists=True,
         )
 
-        now = sy.TimeStamp.now()
+        now = sy.Timestamp.now()
         client.write(
             now,
             {
@@ -64,6 +66,7 @@ class LoadCurrentSimDAQ(SimDAQ):
         )
         self.log("Channels created successfully")
 
+    @override
     def _run_loop(self) -> None:
         self.log("Starting simulation loop...")
         loop = sy.Loop(sy.Rate.HZ * self.SIM_RATE)
@@ -72,7 +75,7 @@ class LoadCurrentSimDAQ(SimDAQ):
         load_current = 0.0
 
         with self.client.open_writer(
-            start=sy.TimeStamp.now(),
+            start=sy.Timestamp.now(),
             channels=[self.daq_time.name, "load_current"],
             name="Load Current Sim DAQ",
         ) as writer:
@@ -82,7 +85,7 @@ class LoadCurrentSimDAQ(SimDAQ):
 
                 writer.write(
                     {
-                        self.daq_time.name: sy.TimeStamp.now(),
+                        self.daq_time.name: sy.Timestamp.now(),
                         "load_current": noisy_current,
                     }
                 )

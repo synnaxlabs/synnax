@@ -44,7 +44,6 @@ class SimplePress(SimDaqCase):
     def run(self) -> None:
         client: sy.Synnax = self.client
 
-        # Define the control channel names
         END_TEST_CMD = "end_test_cmd"
         PRESS_VALVE_CMD = "press_vlv_cmd"
         PRESS_VALVE_STATE = "press_vlv_state"
@@ -72,7 +71,6 @@ class SimplePress(SimDaqCase):
             for _ in range(4):
                 if self.should_stop:
                     return
-                # Open press valve and wait
                 ctrl[PRESS_VALVE_CMD] = 1
                 ctrl.wait_until(
                     lambda c: c[PRESS_VALVE_STATE] and not c[VENT_VALVE_STATE],
@@ -92,7 +90,6 @@ class SimplePress(SimDaqCase):
                         timeout=3 * sy.TimeSpan.SECOND,
                     )
                     target_pressure += 30
-                    sy.sleep(1)  # Give "Bad Actor" time to run
                 else:
                     self.fail(f"{ctrl[PRESSURE]:.2f} < {target_pressure}")
 

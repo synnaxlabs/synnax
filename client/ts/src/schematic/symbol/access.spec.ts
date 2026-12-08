@@ -11,11 +11,22 @@ import { describe, expect, it } from "vitest";
 
 import { group } from "@/group";
 import { AccessDeniedError, NotFoundError } from "@/index";
-import { ontology } from "@/ontology";
 import { symbol } from "@/schematic/symbol";
 import { createTestClient, createTestClientWithPolicy } from "@/testutil";
 
 const client = createTestClient();
+
+const createSymbol = async (): Promise<symbol.Symbol> => {
+  const symbolGroup = await client.groups.create({
+    name: "Test Symbols",
+    scope: "schematic_symbol",
+  });
+  return await client.schematics.symbols.create({
+    name: "test",
+    data: { drawing: { type: "svg", markup: "<svg></svg>" }, handles: [] },
+    group: symbolGroup.key,
+  });
+};
 
 describe("schematic_symbol", () => {
   describe("access control", () => {
@@ -25,20 +36,7 @@ describe("schematic_symbol", () => {
         objects: [],
         actions: [],
       });
-      const symbolGroup = await client.groups.create({
-        parent: ontology.ROOT_ID,
-        name: "Test Symbols",
-      });
-      const randomSymbol = await client.schematics.symbols.create({
-        name: "test",
-        data: {
-          svg: "<svg></svg>",
-          states: [],
-          handles: [],
-          variant: "sensor",
-        },
-        parent: group.ontologyID(symbolGroup.key),
-      });
+      const randomSymbol = await createSymbol();
       await expect(
         userClient.schematics.symbols.retrieve(randomSymbol.key),
       ).rejects.toSatisfy(AccessDeniedError.matches);
@@ -47,23 +45,10 @@ describe("schematic_symbol", () => {
     it("should allow the caller to retrieve symbols with the correct policy", async () => {
       const userClient = await createTestClientWithPolicy(client, {
         name: "test",
-        objects: [symbol.ontologyID("")],
+        objects: [symbol.resourceID("")],
         actions: ["retrieve"],
       });
-      const symbolGroup = await client.groups.create({
-        parent: ontology.ROOT_ID,
-        name: "Test Symbols",
-      });
-      const randomSymbol = await client.schematics.symbols.create({
-        name: "test",
-        data: {
-          svg: "<svg></svg>",
-          states: [],
-          handles: [],
-          variant: "sensor",
-        },
-        parent: group.ontologyID(symbolGroup.key),
-      });
+      const randomSymbol = await createSymbol();
       const retrieved = await userClient.schematics.symbols.retrieve(randomSymbol.key);
       expect(retrieved.key).toBe(randomSymbol.key);
       expect(retrieved.name).toBe(randomSymbol.name);
@@ -72,95 +57,80 @@ describe("schematic_symbol", () => {
     it("should allow the caller to create symbols with the correct policy", async () => {
       const userClient = await createTestClientWithPolicy(client, {
         name: "test",
-        objects: [symbol.ontologyID(""), group.ontologyID("")],
+        objects: [symbol.resourceID(""), group.resourceID("")],
         actions: ["create", "update"],
       });
       const symbolGroup = await client.groups.create({
-        parent: ontology.ROOT_ID,
         name: "Test Symbols",
+        scope: "schematic_symbol",
       });
       await userClient.schematics.symbols.create({
         name: "test",
         data: {
-          svg: "<svg></svg>",
-          states: [],
+          drawing: { type: "svg", markup: "<svg></svg>" },
           handles: [],
-          variant: "sensor",
         },
-        parent: group.ontologyID(symbolGroup.key),
+        group: symbolGroup.key,
       });
     });
 
     it("should deny access when no create policy exists", async () => {
       const userClient = await createTestClientWithPolicy(client, {
         name: "test",
-        objects: [symbol.ontologyID("")],
+        objects: [symbol.resourceID("")],
         actions: [],
       });
       const symbolGroup = await client.groups.create({
-        parent: ontology.ROOT_ID,
         name: "Test Symbols",
+        scope: "schematic_symbol",
       });
       await expect(
         userClient.schematics.symbols.create({
           name: "test",
           data: {
-            svg: "<svg></svg>",
-            states: [],
+            drawing: { type: "svg", markup: "<svg></svg>" },
             handles: [],
-            variant: "sensor",
           },
-          parent: group.ontologyID(symbolGroup.key),
+          group: symbolGroup.key,
         }),
       ).rejects.toSatisfy(AccessDeniedError.matches);
     });
 
     it("should allow the caller to delete symbols with the correct policy", async () => {
-      const userClient = await createTestClientWithPolicy(client, {
-        name: "test",
-        objects: [symbol.ontologyID("")],
-        actions: ["delete", "retrieve"],
-      });
-      const symbolGroup = await client.groups.create({
-        parent: ontology.ROOT_ID,
-        name: "Test Symbols",
-      });
-      const randomSymbol = await client.schematics.symbols.create({
-        name: "test",
-        data: {
-          svg: "<svg></svg>",
-          states: [],
-          handles: [],
-          variant: "sensor",
+      const userClient = await createTestClientWithPolicy(client, [
+        {
+          name: "test",
+          objects: [symbol.resourceID("")],
+          actions: ["delete", "retrieve"],
         },
-        parent: group.ontologyID(symbolGroup.key),
-      });
+        { name: "test", objects: [group.TYPE_RESOURCE_ID], actions: ["update"] },
+      ]);
+      const randomSymbol = await createSymbol();
       await userClient.schematics.symbols.delete(randomSymbol.key);
       await expect(
         userClient.schematics.symbols.retrieve(randomSymbol.key),
       ).rejects.toThrow(NotFoundError);
     });
 
+    it("should deny deleting a symbol from a group the caller cannot update", async () => {
+      const userClient = await createTestClientWithPolicy(client, {
+        name: "test",
+        objects: [symbol.resourceID("")],
+        actions: ["delete"],
+      });
+      const randomSymbol = await createSymbol();
+      await expect(
+        userClient.schematics.symbols.delete(randomSymbol.key),
+      ).rejects.toSatisfy(AccessDeniedError.matches);
+    });
+
     it("should deny access when no delete policy exists", async () => {
       const userClient = await createTestClientWithPolicy(client, {
         name: "test",
-        objects: [symbol.ontologyID("")],
+        objects: [symbol.resourceID("")],
         actions: [],
       });
-      const symbolGroup = await client.groups.create({
-        parent: ontology.ROOT_ID,
-        name: "Test Symbols",
-      });
-      const randomSymbol = await client.schematics.symbols.create({
-        name: "test",
-        data: {
-          svg: "<svg></svg>",
-          states: [],
-          handles: [],
-          variant: "sensor",
-        },
-        parent: group.ontologyID(symbolGroup.key),
-      });
+      const randomSymbol = await createSymbol();
       await expect(
         userClient.schematics.symbols.delete(randomSymbol.key),
       ).rejects.toSatisfy(AccessDeniedError.matches);

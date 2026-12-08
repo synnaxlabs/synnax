@@ -18,27 +18,40 @@
 namespace synnax::arc {
 const std::string CREATE_ENDPOINT = "/api/v1/arc/create";
 const std::string RETRIEVE_ENDPOINT = "/api/v1/arc/retrieve";
-const std::string DELETE_ENDPOINT = "/api/v1/arc/delete";
+const std::string CALCULATIONS_ENDPOINT = "/api/v1/arc/calculations";
+
+namespace {
+/// @brief returns the proto of arc for a create, with no reads or writes. The Core sets
+/// both at each compile and refuses them at a create, so a retrieved Arc can be created
+/// again.
+std::pair<::service::arc::pb::Arc, x::errors::Error> create_proto(const Arc &arc) {
+    auto [pb, err] = to_proto(arc);
+    if (err) return {{}, err};
+    pb.mutable_base()->clear_reads();
+    pb.mutable_base()->clear_writes();
+    return {std::move(pb), x::errors::NIL};
+}
+}
 
 Client::Client(
     std::shared_ptr<RetrieveClient> retrieve_client,
     std::shared_ptr<CreateClient> create_client,
-    std::shared_ptr<DeleteClient> delete_client
+    std::shared_ptr<CalculationsClient> calculations_client
 ):
     retrieve_client(std::move(retrieve_client)),
     create_client(std::move(create_client)),
-    delete_client(std::move(delete_client)) {}
+    calculations_client(std::move(calculations_client)) {}
 
 x::errors::Error Client::create(Arc &arc) const {
     auto req = grpc::arc::CreateRequest();
-    auto [pb, pb_err] = arc.to_proto();
+    auto [pb, pb_err] = create_proto(arc);
     if (pb_err) return pb_err;
     *req.add_arcs() = pb;
     auto [res, err] = create_client->send(CREATE_ENDPOINT, req);
     if (err) return err;
     if (res.arcs_size() == 0) return errors::unexpected_missing_error("arc");
 
-    auto [updated_arc, from_err] = Arc::from_proto(res.arcs(0));
+    auto [updated_arc, from_err] = arc_from_proto(res.arcs(0));
     if (from_err) return from_err;
     arc = updated_arc;
 
@@ -49,7 +62,7 @@ x::errors::Error Client::create(std::vector<Arc> &arcs) const {
     auto req = grpc::arc::CreateRequest();
     req.mutable_arcs()->Reserve(static_cast<int>(arcs.size()));
     for (const auto &arc: arcs) {
-        auto [pb, pb_err] = arc.to_proto();
+        auto [pb, pb_err] = create_proto(arc);
         if (pb_err) return pb_err;
         *req.add_arcs() = pb;
     }
@@ -58,7 +71,7 @@ x::errors::Error Client::create(std::vector<Arc> &arcs) const {
     if (err) return err;
 
     for (int i = 0; i < res.arcs_size(); i++) {
-        auto [updated_arc, from_err] = Arc::from_proto(res.arcs(i));
+        auto [updated_arc, from_err] = arc_from_proto(res.arcs(i));
         if (from_err) return from_err;
         arcs[i] = updated_arc;
     }
@@ -67,101 +80,78 @@ x::errors::Error Client::create(std::vector<Arc> &arcs) const {
 }
 
 std::pair<Arc, x::errors::Error> Client::create(const std::string &name) const {
-    Arc arc{.name = name, .mode = MODE_TEXT};
+    Arc arc = AutomationArc{{.name = name}};
     auto err = create(arc);
     return {arc, err};
 }
 
-std::pair<Arc, x::errors::Error> Client::retrieve_by_name(
-    const std::string &name,
-    const RetrieveOptions &options
+std::pair<Arc, x::errors::Error> Client::retrieve(
+    const Key &key,
+    const RetrieveOptions &options,
+    const std::shared_ptr<freighter::Canceler> &canceler
 ) const {
-    auto req = grpc::arc::RetrieveRequest();
-    req.add_names(name);
-    options.apply(req);
-
-    auto [res, err] = retrieve_client->send(RETRIEVE_ENDPOINT, req);
-    if (err) return {Arc{}, err};
-    if (res.arcs_size() == 0) return {Arc{}, errors::unexpected_missing_error("arc")};
-    if (res.arcs_size() > 1) return {Arc{}, errors::multiple_found_error("arc", name)};
-
-    return Arc::from_proto(res.arcs(0));
+    return this->retrieve(Where{.key = key}, x::filter::one, options, canceler);
 }
 
-std::pair<Arc, x::errors::Error> Client::retrieve_by_key(
-    const x::uuid::UUID &key,
-    const RetrieveOptions &options
-) const {
-    auto req = grpc::arc::RetrieveRequest();
-    req.add_keys(key.to_string());
-    options.apply(req);
+std::pair<Arc, x::errors::Error>
+Client::retrieve(const std::string &name, const RetrieveOptions &options) const {
+    return this->retrieve(Where{.name = name}, x::filter::one, options);
+}
 
-    auto [res, err] = retrieve_client->send(RETRIEVE_ENDPOINT, req);
-    if (err) return {Arc{}, err};
-    if (res.arcs_size() == 0) return {Arc{}, errors::unexpected_missing_error("arc")};
-
-    return Arc::from_proto(res.arcs(0));
+std::pair<std::vector<Arc>, x::errors::Error>
+Client::retrieve(const std::vector<Key> &keys, const RetrieveOptions &options) const {
+    return this->retrieve(Where{.key = keys}, options);
 }
 
 std::pair<std::vector<Arc>, x::errors::Error> Client::retrieve(
     const std::vector<std::string> &names,
     const RetrieveOptions &options
 ) const {
-    auto req = grpc::arc::RetrieveRequest();
-    for (const auto &name: names)
-        req.add_names(name);
-    options.apply(req);
-
-    auto [res, err] = retrieve_client->send(RETRIEVE_ENDPOINT, req);
-    if (err) return {std::vector<Arc>(), err};
-
-    std::vector<Arc> arcs;
-    arcs.reserve(res.arcs_size());
-    for (const auto &pb: res.arcs()) {
-        auto [arc, from_err] = Arc::from_proto(pb);
-        if (from_err) return {std::vector<Arc>(), from_err};
-        arcs.push_back(arc);
-    }
-
-    return {arcs, x::errors::NIL};
+    return this->retrieve(Where{.name = names}, options);
 }
 
-std::pair<std::vector<Arc>, x::errors::Error> Client::retrieve_by_keys(
-    const std::vector<x::uuid::UUID> &keys,
-    const RetrieveOptions &options
+std::pair<std::vector<Arc>, x::errors::Error> Client::retrieve(
+    const Where &where,
+    const RetrieveOptions &options,
+    const std::shared_ptr<freighter::Canceler> &canceler
 ) const {
-    auto req = grpc::arc::RetrieveRequest();
-    for (const auto &key: keys)
-        req.add_keys(key.to_string());
-    options.apply(req);
-
-    auto [res, err] = retrieve_client->send(RETRIEVE_ENDPOINT, req);
+    auto [pb_req, pb_err] = RetrieveRequest::from(where, options).to_proto();
+    if (pb_err) return {std::vector<Arc>(), pb_err};
+    grpc::arc::RetrieveRequest grpc_req;
+    *grpc_req.mutable_request() = pb_req;
+    auto [res, err] = retrieve_client
+                          ->send_cancellable(RETRIEVE_ENDPOINT, grpc_req, canceler);
     if (err) return {std::vector<Arc>(), err};
+    auto [decoded, proto_err] = RetrieveResponse::from_proto(res);
+    if (proto_err) return {std::vector<Arc>(), proto_err};
+    return {std::move(decoded.arcs), x::errors::NIL};
+}
 
-    std::vector<Arc> arcs;
-    arcs.reserve(res.arcs_size());
-    for (const auto &pb: res.arcs()) {
-        auto [arc, from_err] = Arc::from_proto(pb);
-        if (from_err) return {std::vector<Arc>(), from_err};
-        arcs.push_back(arc);
+std::pair<Arc, x::errors::Error> Client::retrieve(
+    const Where &where,
+    x::filter::One,
+    const RetrieveOptions &options,
+    const std::shared_ptr<freighter::Canceler> &canceler
+) const {
+    return errors::retrieve_one("Arc", where, options, [&] {
+        return this->retrieve(where, options, canceler);
+    });
+}
+
+std::pair<Calculations, x::errors::Error>
+Client::calculations(const std::vector<channel::Key> &channels) const {
+    auto req = grpc::arc::CalculationsRequest();
+    req.mutable_channels()->Add(channels.begin(), channels.end());
+    auto [res, err] = calculations_client->send(CALCULATIONS_ENDPOINT, req);
+    if (err) return {{}, err};
+    Calculations calcs;
+    calcs.channels.assign(res.channels().begin(), res.channels().end());
+    calcs.omitted.assign(res.omitted().begin(), res.omitted().end());
+    for (const auto &pb: res.calculations()) {
+        auto [calc, calc_err] = Calculation::from_proto(pb);
+        if (calc_err) return {{}, calc_err};
+        calcs.calculations.push_back(std::move(calc));
     }
-
-    return {arcs, x::errors::NIL};
-}
-
-x::errors::Error Client::del(const x::uuid::UUID &key) const {
-    auto req = grpc::arc::DeleteRequest();
-    req.add_keys(key.to_string());
-
-    auto [_, err] = delete_client->send(DELETE_ENDPOINT, req);
-    return err;
-}
-
-x::errors::Error Client::del(const std::vector<x::uuid::UUID> &keys) const {
-    auto req = grpc::arc::DeleteRequest();
-    for (const auto &key: keys)
-        req.add_keys(key.to_string());
-    auto [_, err] = delete_client->send(DELETE_ENDPOINT, req);
-    return err;
+    return {std::move(calcs), x::errors::NIL};
 }
 }

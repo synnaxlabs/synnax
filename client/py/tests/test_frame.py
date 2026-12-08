@@ -7,16 +7,24 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import subprocess
+import sys
+import uuid
+from datetime import UTC
 from types import MappingProxyType
-from typing import cast
+from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
 
 import synnax as sy
+from freighter.mock import MockUnaryClient
+from synnax.channel.payload import Payload as ChannelPayload
+from synnax.channel.retrieve import Retriever
+from synnax.channel.types_gen import RetrieveResponse
 from synnax.framer.adapter import ReadFrameAdapter, WriteFrameAdapter
-from synnax.framer.frame import FramePayload
+from synnax.framer.frame import FramePayload, is_dataframe
 from synnax.telem import CrudeSeries
 from x.strings import random_name
 
@@ -27,6 +35,12 @@ class TestFrame:
     def test_construction_from_cols_and_series(self) -> None:
         f = sy.Frame(["big", "red", "dog"], [np.array([1, 2, 3]), np.array([4, 5, 6])])
         assert f["big"][0] == 1
+
+    def test_construction_from_tuples(self) -> None:
+        """Should accept channels and series as tuples."""
+        f = sy.Frame((1, 2), (sy.Series([1, 2]), sy.Series([3, 4])))
+        assert f.channels == [1, 2]
+        assert list(f[2]) == [3, 4]
 
     def test_construction_from_dict(self) -> None:
         f = sy.Frame({1: sy.Series([1, 2, 3, 4]), 3: sy.Series([4, 5, 6, 7])})
@@ -155,6 +169,133 @@ class TestFrameToDF:
         assert list(df.columns) == ["big", "dog"]
         assert list(df["big"]) == [1, 2]
 
+    @pytest.mark.parametrize(
+        "values", [[1, None, 2.5], ["a", None, "b"], [{"a": 1}, None, [2]]]
+    )
+    @pytest.mark.parametrize("timed", [False, True])
+    def test_json_column_keeps_samples(self, values: list[Any], timed: bool) -> None:
+        """Should keep each JSON sample as is in an object column, with None as
+        null, so the column writes back."""
+        data = sy.Series(values, data_type=sy.DataType.JSON)
+        f = sy.Frame({2: data})
+        if timed:
+            stamps = sy.Series([1, 2, 3], data_type=sy.DataType.TIMESTAMP)
+            f = sy.Frame({1: stamps, 2: data})
+            f.indexes = {1: 1, 2: 1}
+        f.names = {1: "time", 2: "dog"}
+        col = f.to_df()["dog"]
+        assert col.dtype == object
+        assert col.tolist() == values
+        assert list(sy.Series(col, data_type=sy.DataType.JSON)) == values
+
+    @pytest.mark.parametrize("values", [[1, None, 2.5], ["a", None, "b"]])
+    def test_frame_of_json_scalars_and_nulls_refused(self, values: list[Any]) -> None:
+        """Should refuse a Frame of a to_df JSON column of scalars and nulls, since
+        with no channel a null among scalars is a missing value."""
+        f = sy.Frame({2: sy.Series(values, data_type=sy.DataType.JSON)})
+        f.names = {2: "dog"}
+        with pytest.raises(ValueError, match="'dog' has missing values"):
+            sy.Frame(f.to_df())
+
+    def test_join_on_alignment(self) -> None:
+        """Should place a channel with fewer samples than its index by alignment."""
+        stamps = sy.Series(
+            [1, 2, 3, 4, 5],
+            data_type=sy.DataType.TIMESTAMP,
+            alignment=sy.Alignment(2, 10),
+        )
+        data = sy.Series(
+            [7.5, 8.5], data_type=sy.DataType.FLOAT64, alignment=sy.Alignment(2, 12)
+        )
+        f = sy.Frame({1: stamps, 2: data})
+        f.names = {1: "time", 2: "dog"}
+        f.indexes = {1: 1, 2: 1}
+        df = f.to_df()
+        assert list(df.index.astype("int64")) == [1, 2, 3, 4, 5]
+        assert df["dog"].isna().tolist() == [True, True, False, False, True]
+        assert df["dog"].dropna().tolist() == [7.5, 8.5]
+
+    def test_join_on_alignment_multiple(self) -> None:
+        """Should step through alignments by the multiple of a strided series."""
+        stamps = sy.Series(
+            [1, 2, 3],
+            data_type=sy.DataType.TIMESTAMP,
+            alignment=sy.Alignment(0, 0),
+            alignment_multiple=2,
+        )
+        data = sy.Series(
+            [9.5],
+            data_type=sy.DataType.FLOAT64,
+            alignment=sy.Alignment(0, 4),
+            alignment_multiple=2,
+        )
+        f = sy.Frame({1: stamps, 2: data})
+        f.names = {1: "time", 2: "dog"}
+        f.indexes = {1: 1, 2: 1}
+        assert f.to_df()["dog"].dropna().index.astype("int64").tolist() == [3]
+
+    def test_equal_lengths_at_other_alignments(self) -> None:
+        """Should fail when equal length series are at different alignments."""
+        stamps = sy.Series(
+            [18, 19, 20],
+            data_type=sy.DataType.TIMESTAMP,
+            alignment=sy.Alignment(0, 17),
+        )
+        data = sy.Series(
+            [1.5, 2.5, 3.5],
+            data_type=sy.DataType.FLOAT64,
+            alignment=sy.Alignment(0, 0),
+        )
+        f = sy.Frame({1: stamps, 2: data})
+        f.names = {1: "time", 2: "dog"}
+        f.indexes = {1: 1, 2: 1}
+        with pytest.raises(ValueError, match="alignments"):
+            f.to_df()
+
+    def test_alignment_outside_index(self) -> None:
+        """Should fail when a channel has a sample its index does not hold."""
+        stamps = sy.Series(
+            [1, 2, 3], data_type=sy.DataType.TIMESTAMP, alignment=sy.Alignment(0, 0)
+        )
+        data = sy.Series(
+            [9.5], data_type=sy.DataType.FLOAT64, alignment=sy.Alignment(1, 0)
+        )
+        f = sy.Frame({1: stamps, 2: data})
+        f.names = {1: "time", 2: "dog"}
+        f.indexes = {1: 1, 2: 1}
+        with pytest.raises(ValueError, match="alignments"):
+            f.to_df()
+
+    def test_widen_across_types(self) -> None:
+        """Should widen a channel that holds two data types into one column."""
+        stamps = sy.Series(
+            [1, 2, 3], data_type=sy.DataType.TIMESTAMP, alignment=sy.Alignment(0, 0)
+        )
+        old = sy.Series(
+            [1, 2], data_type=sy.DataType.INT16, alignment=sy.Alignment(0, 0)
+        )
+        new = sy.Series(
+            [2.5], data_type=sy.DataType.FLOAT32, alignment=sy.Alignment(0, 2)
+        )
+        f = sy.Frame([1, 2, 2], [stamps, old, new])
+        f.names = {1: "time", 2: "dog"}
+        f.indexes = {1: 1, 2: 1}
+        df = f.to_df()
+        assert df["dog"].dtype == np.float32
+        assert df["dog"].tolist() == [1, 2, 2.5]
+        assert [s.data_type for s in f[2].series] == [
+            sy.DataType.INT16,
+            sy.DataType.FLOAT32,
+        ]
+
+    def test_text_against_numbers(self) -> None:
+        """Should fail when a channel holds text and numbers."""
+        f = sy.Frame([2, 2], [sy.Series(["a"]), sy.Series([1.5])])
+        with pytest.raises(
+            TypeError, match=r"^cannot widen string and float64 into one data type$"
+        ):
+            f.to_df()
+
     def test_key_fallback(self) -> None:
         """Should use the channel key when the frame does not know the name."""
         f = sy.Frame({1: sy.Series([1, 2]), 2: sy.Series([3, 4])})
@@ -194,9 +335,184 @@ class TestFrameToDF:
         f.append(other)
         assert list(f.to_df().columns) == ["big"]
 
+    def test_range_index_without_indexes(self) -> None:
+        """Should use a RangeIndex when the frame does not hold the indexes."""
+        f = sy.Frame({1: sy.Series([1, 2]), 2: sy.Series([3, 4])})
+        f.indexes = {1: 3, 2: 3}
+        assert isinstance(f.to_df().index, pd.RangeIndex)
+
+    def test_empty_frame(self) -> None:
+        """Should convert an empty frame to an empty DataFrame."""
+        df = sy.Frame().to_df()
+        assert df.empty
+        assert list(df.columns) == []
+
+    def test_same_index(self) -> None:
+        """Should index the DataFrame by the UTC timestamps of a shared index."""
+        start = sy.Timestamp(sy.TimeSpan.SECOND)
+        end = sy.Timestamp(2 * sy.TimeSpan.SECOND)
+        f = sy.Frame(
+            [1, 2],
+            [
+                sy.Series([start, end], data_type=sy.DataType.TIMESTAMP),
+                sy.Series([1.5, 2.5]),
+            ],
+        )
+        f.names = {1: "time", 2: "pressure"}
+        f.indexes = {1: 1, 2: 1}
+        df = f.to_df()
+        assert list(df.index) == [start.datetime(UTC), end.datetime(UTC)]
+        assert df.index.name == "time"
+        assert list(df.columns) == ["pressure"]
+        assert list(df["pressure"]) == [1.5, 2.5]
+
+    def test_name_keyed_frame(self) -> None:
+        """Should find the indexes of a frame keyed by channel name."""
+        f = sy.Frame(
+            ["time", "pressure"],
+            [
+                sy.Series([10, 20], data_type=sy.DataType.TIMESTAMP),
+                sy.Series([1.5, 2.5]),
+            ],
+        )
+        f.names = {1: "time", 2: "pressure"}
+        f.indexes = {1: 1, 2: 1}
+        assert list(f.to_df().index) == list(
+            pd.to_datetime([10, 20], unit="ns", utc=True)
+        )
+
+    def test_different_indexes(self) -> None:
+        """Should join channels on different indexes into one sorted time index with
+        blanks where a channel has no sample."""
+        f = sy.Frame(
+            [1, 2, 3, 4],
+            [
+                sy.Series([10, 30], data_type=sy.DataType.TIMESTAMP),
+                sy.Series([1.5, 3.5]),
+                sy.Series([20, 30], data_type=sy.DataType.TIMESTAMP),
+                sy.Series([2.0, 3.0], data_type=sy.DataType.FLOAT32),
+            ],
+        )
+        f.names = {1: "time", 2: "a", 3: "b_time", 4: "b"}
+        f.indexes = {1: 1, 2: 1, 3: 3, 4: 3}
+        df = f.to_df()
+        assert list(df.index) == list(pd.to_datetime([10, 20, 30], unit="ns", utc=True))
+        assert df["a"].tolist()[0] == 1.5
+        assert np.isnan(df["a"].iloc[1])
+        assert np.isnan(df["b"].iloc[0])
+        assert df["b"].iloc[2] == 3.0
+        assert df.index.name == "time"
+        assert list(df.columns) == ["a", "b"]
+
+    def test_index_only_frame(self) -> None:
+        """Should give no columns for a frame that holds only an index channel."""
+        f = sy.Frame([1], [sy.Series([10, 20], data_type=sy.DataType.TIMESTAMP)])
+        f.names = {1: "stamps"}
+        f.indexes = {1: 1}
+        df = f.to_df()
+        assert list(df.columns) == []
+        assert df.index.name == "stamps"
+        assert len(df) == 2
+
+    def test_large_integers_with_blanks(self) -> None:
+        """Should keep integers above 2^53 exact in a column with blanks."""
+        big = 2**60 + 1
+        f = sy.Frame(
+            [1, 2, 3, 4],
+            [
+                sy.Series([10, 20], data_type=sy.DataType.TIMESTAMP),
+                sy.Series([big, 2], data_type=sy.DataType.INT64),
+                sy.Series([15], data_type=sy.DataType.TIMESTAMP),
+                sy.Series([7], data_type=sy.DataType.UINT32),
+            ],
+        )
+        f.indexes = {1: 1, 2: 1, 3: 3, 4: 3}
+        df = f.to_df()
+        assert df[2].dtype == pd.Int64Dtype()
+        assert df[2].iloc[0] == big
+        assert df[2].isna().tolist() == [False, True, False]
+        assert df[4].dtype == pd.UInt32Dtype()
+        assert df[4].iloc[1] == 7
+
+    def test_string_and_json_columns(self) -> None:
+        """Should convert string and JSON channels to object columns."""
+        f = sy.Frame(
+            [1, 2, 3, 4],
+            [
+                sy.Series([10, 20], data_type=sy.DataType.TIMESTAMP),
+                sy.Series(["on", "off"]),
+                sy.Series([15], data_type=sy.DataType.TIMESTAMP),
+                sy.Series([{"k": 1}]),
+            ],
+        )
+        f.indexes = {1: 1, 2: 1, 3: 3, 4: 3}
+        df = f.to_df()
+        assert df[2].tolist()[0] == "on"
+        assert df[2].tolist()[2] == "off"
+        assert pd.isna(df[2].iloc[1])
+        assert df[4].iloc[1] == {"k": 1}
+
+    def test_empty_string_column(self) -> None:
+        """Should convert an empty string channel to an empty column."""
+        f = sy.Frame(
+            [1, 2],
+            [
+                sy.Series([], data_type=sy.DataType.TIMESTAMP),
+                sy.Series([], data_type=sy.DataType.STRING),
+            ],
+        )
+        f.indexes = {1: 1, 2: 1}
+        assert list(f.to_df()[2]) == []
+        assert list(sy.Frame([2], [f.series[1]]).to_df()[2]) == []
+
+    def test_mask_on_one_index(self) -> None:
+        """Should select rows with a mask built from a channel on one index."""
+        f = sy.Frame(
+            [1, 2],
+            [
+                sy.Series([10, 20], data_type=sy.DataType.TIMESTAMP),
+                sy.Series([1.5, 2.5]),
+            ],
+        )
+        f.indexes = {1: 1, 2: 1}
+        assert list(f[f[2] > 2][2]) == [2.5]
+
+    def test_mask_on_joined_rows(self) -> None:
+        """Should take a mask with one value for each joined row."""
+        f = sy.Frame(
+            [1, 2, 3, 4],
+            [
+                sy.Series([10, 30], data_type=sy.DataType.TIMESTAMP),
+                sy.Series([1.5, 3.5]),
+                sy.Series([20, 30], data_type=sy.DataType.TIMESTAMP),
+                sy.Series([2.0, 3.0]),
+            ],
+        )
+        f.indexes = {1: 1, 2: 1, 3: 3, 4: 3}
+        assert list(f[f.to_df()[4].to_numpy() > 2.5][2]) == [3.5]
+        with pytest.raises(ValueError, match="wrong length"):
+            f[f[2] > 2]
+
+    def test_string_columns_without_indexes(self) -> None:
+        """Should convert string channels when the frame does not hold indexes."""
+        f = sy.Frame({"a": sy.Series(["x", "y"])})
+        assert list(f.to_df()["a"]) == ["x", "y"]
+
 
 @pytest.mark.framer
 class TestWriteFrameAdapter:
+    @pytest.mark.parametrize(
+        ("channels", "series"),
+        [([1], [1, 2, 3]), ([1, 2], [[1], [2], [3]]), ([1, 2], [1, 2, 3])],
+    )
+    def test_refuse_more_series_than_channels(
+        self, channels: list[int], series: list[Any]
+    ) -> None:
+        """Should refuse series that no channel takes, not drop their samples."""
+        adapter = WriteFrameAdapter(retriever=Retriever(client=MockUnaryClient()))
+        with pytest.raises(sy.ValidationError, match="series"):
+            adapter._adapt(channels, series)
+
     @pytest.fixture(scope="class")
     @classmethod
     def adapter(cls, client: sy.Synnax) -> tuple[WriteFrameAdapter, sy.Channel]:
@@ -210,6 +526,28 @@ class TestWriteFrameAdapter:
         adapter.update(ch.name)
 
         return adapter, ch
+
+    def test_adapt_a_path_column_of_a_writer_opened_by_key(
+        self, client: sy.Synnax
+    ) -> None:
+        """Should key a column by a path that names a channel of a writer opened by
+        key, and refuse a column that names no channel of the writer.
+        """
+        g = client.groups.create(f"test_{random_name()}", scope="channel")
+        ch = client.channels.create(
+            name=f"test_{random_name()}",
+            virtual=True,
+            data_type=sy.DataType.FLOAT64,
+            group=g.key,
+        )
+        write_adapter = WriteFrameAdapter(retriever=client.channels._retriever)
+        write_adapter.update(ch.key)
+        series = sy.Series([1.0], data_type=sy.DataType.FLOAT64)
+        path = f"{g.name}.{ch.name}"
+        assert write_adapter.adapt(sy.Frame([path], [series])).channels == [ch.key]
+        for col in (ch.name, f"test_{random_name()}"):
+            with pytest.raises(sy.ValidationError, match="was not provided"):
+                write_adapter.adapt(sy.Frame([col], [series]))
 
     def test_adaptation_of_keys_frame(
         self, adapter: tuple[WriteFrameAdapter, sy.Channel]
@@ -308,6 +646,220 @@ class TestWriteFrameAdapter:
         assert o.channels == [ch.key]
         assert list(o.series[0]) == [1.0, 2.0]
 
+    @pytest.fixture(scope="class")
+    @classmethod
+    def pandas_channels(cls, client: sy.Synnax) -> dict[sy.DataType, sy.Channel]:
+        return {
+            dt: client.channels.create(
+                name=f"test_{random_name()}", virtual=True, data_type=dt
+            )
+            for dt in (
+                sy.DataType.STRING,
+                sy.DataType.JSON,
+                sy.DataType.UUID,
+                sy.DataType.INT64,
+                sy.DataType.FLOAT32,
+            )
+        }
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def pandas_adapters(
+        cls, client: sy.Synnax, pandas_channels: dict[sy.DataType, sy.Channel]
+    ) -> dict[bool, WriteFrameAdapter]:
+        adapters: dict[bool, WriteFrameAdapter] = {}
+        for strict in (False, True):
+            adapter = WriteFrameAdapter(
+                retriever=client.channels._retriever, strict_data_types=strict
+            )
+            adapter.update([ch.key for ch in pandas_channels.values()])
+            adapters[strict] = adapter
+        return adapters
+
+    @pytest.mark.parametrize("dtype", ["str", "string", "object"])
+    def test_adapt_pandas_text_column(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+        dtype: str,
+    ) -> None:
+        """Should give a pandas text column the type of its STRING channel through
+        each way of passing a column."""
+        ch = pandas_channels[sy.DataType.STRING]
+        adapter = pandas_adapters[True]
+        col = pd.Series(["hello", "world"], dtype=dtype)
+        cols: list[CrudeSeries] = [col]
+        frames = [
+            adapter.adapt(pd.DataFrame({ch.name: col})),
+            adapter.adapt({ch.key: col}),
+            adapter.adapt([ch.key], cols),
+            adapter.adapt(ch.key, col),
+        ]
+        for f in frames:
+            assert f.series[0].data_type == sy.DataType.STRING
+            assert list(f.series[0]) == ["hello", "world"]
+
+    def test_adapt_pandas_object_column_to_json(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+    ) -> None:
+        """Should give a pandas object column the type of its JSON channel."""
+        ch = pandas_channels[sy.DataType.JSON]
+        adapter = pandas_adapters[False]
+        col = pd.Series([{"a": 1}, {"b": 2}], dtype="object")
+        f = adapter.adapt({ch.key: col})
+        assert f.series[0].data_type == sy.DataType.JSON
+        assert list(f.series[0]) == [{"a": 1}, {"b": 2}]
+
+    @pytest.mark.parametrize(
+        "values",
+        [
+            [[1, 2], [3]],
+            [1, {"a": 1}],
+            [{"a": 1}, "s"],
+            [{"a": 1}, None],
+            [[1, 2], None],
+        ],
+    )
+    def test_adapt_non_object_json_samples(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+        values: list[Any],
+    ) -> None:
+        """Should give JSON samples that are not all objects the type of their JSON
+        channel through each way of passing a column."""
+        ch = pandas_channels[sy.DataType.JSON]
+        adapter = pandas_adapters[True]
+        col = pd.Series(values, dtype="object")
+        cols: list[CrudeSeries] = [col]
+        frames = [
+            adapter.adapt(pd.DataFrame({ch.name: col})),
+            adapter.adapt(sy.Frame(pd.DataFrame({ch.name: col}))),
+            adapter.adapt({ch.key: col}),
+            adapter.adapt({ch.key: values}),
+            adapter.adapt(sy.Frame({ch.key: col.to_numpy()})),
+            adapter.adapt([ch.key], cols),
+            adapter.adapt(ch.key, col),
+            adapter.adapt(ch.key, values),
+        ]
+        for f in frames:
+            assert f.series[0].data_type == sy.DataType.JSON
+            assert list(f.series[0]) == values
+
+    def test_refuse_list_of_lists_for_single_non_json_channel(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+    ) -> None:
+        """Should read a list of lists for one channel that is not JSON as several
+        series and refuse it."""
+        ch = pandas_channels[sy.DataType.INT64]
+        values: list[CrudeSeries] = [[1, 2], [3]]
+        with pytest.raises(sy.ValidationError, match="multiple series"):
+            pandas_adapters[False].adapt(ch.key, values)
+
+    @pytest.mark.parametrize("value", [float("nan"), float("inf")])
+    def test_refuse_nan_and_infinity_for_json_channel(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+        value: float,
+    ) -> None:
+        """Should refuse NaN and infinity in a float column for a JSON channel."""
+        ch = pandas_channels[sy.DataType.JSON]
+        with pytest.raises(ValueError, match="NaN or infinity"):
+            pandas_adapters[False].adapt(pd.DataFrame({ch.name: [1.0, value]}))
+
+    def test_adapt_pandas_object_column_to_uuid(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+    ) -> None:
+        """Should give a pandas object column of UUIDs the type of its UUID channel."""
+        ch = pandas_channels[sy.DataType.UUID]
+        values = [uuid.uuid4(), uuid.uuid4()]
+        f = pandas_adapters[True].adapt({ch.key: pd.Series(values, dtype="object")})
+        assert f.series[0].data_type == sy.DataType.UUID
+        assert list(f.series[0]) == values
+
+    def test_adapt_pandas_nullable_integer_column(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+    ) -> None:
+        """Should convert a pandas nullable integer column to its NumPy type."""
+        ch = pandas_channels[sy.DataType.INT64]
+        adapter = pandas_adapters[True]
+        f = adapter.adapt({ch.key: pd.Series([1, 2], dtype="Int64")})
+        assert f.series[0].data_type == sy.DataType.INT64
+        assert list(f.series[0]) == [1, 2]
+
+    @pytest.mark.parametrize(
+        ("dtype", "data_type", "values"),
+        [
+            ("str", sy.DataType.STRING, ["a", None]),
+            ("string", sy.DataType.STRING, ["a", None]),
+            ("object", sy.DataType.STRING, ["a", None]),
+            ("object", sy.DataType.JSON, ["a", np.nan]),
+            ("Int64", sy.DataType.INT64, [1, None]),
+        ],
+    )
+    def test_refuse_pandas_column_with_missing_values(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+        dtype: str,
+        data_type: sy.DataType,
+        values: list[Any],
+    ) -> None:
+        """Should refuse a pandas column with missing values and name its column. None
+        is a JSON null, so a JSON column is missing a value only where it holds NaN."""
+        ch = pandas_channels[data_type]
+        adapter = pandas_adapters[False]
+        col = pd.Series(values, dtype=dtype)
+        with pytest.raises(ValueError, match=f"'{ch.name}' has missing values"):
+            adapter.adapt(pd.DataFrame({ch.name: col}))
+
+    def test_refuse_pandas_column_of_other_type_when_strict(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+    ) -> None:
+        """Should refuse a nullable integer column for a FLOAT32 channel when strict,
+        and convert it otherwise."""
+        ch = pandas_channels[sy.DataType.FLOAT32]
+        col = pd.Series([1, 2], dtype="Int64")
+        with pytest.raises(sy.ValidationError, match="does not match"):
+            pandas_adapters[True].adapt({ch.key: col})
+        f = pandas_adapters[False].adapt({ch.key: col})
+        assert f.series[0].data_type == sy.DataType.FLOAT32
+        assert list(f.series[0]) == [1.0, 2.0]
+
+    def test_refuse_pandas_text_column_for_fixed_channel(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+    ) -> None:
+        """Should refuse a pandas text column for a channel of a fixed density type."""
+        ch = pandas_channels[sy.DataType.INT64]
+        adapter = pandas_adapters[False]
+        with pytest.raises(TypeError, match="Cannot convert a string series"):
+            adapter.adapt({ch.key: pd.Series(["1", "2"], dtype="string")})
+
+    def test_adapt_pandas_text_column_to_json(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+    ) -> None:
+        """Should convert a pandas text column to JSON strings for a JSON channel."""
+        ch = pandas_channels[sy.DataType.JSON]
+        col = pd.Series(["a", "b"], dtype="string")
+        f = pandas_adapters[False].adapt(sy.Frame({ch.key: col}))
+        assert f.series[0].data_type == sy.DataType.JSON
+        assert list(f.series[0]) == ["a", "b"]
+
     def test_adaptation_of_dict_float(
         self, adapter: tuple[WriteFrameAdapter, sy.Channel]
     ) -> None:
@@ -334,7 +886,7 @@ class TestWriteFrameAdapter:
         )
         adapter = WriteFrameAdapter(retriever=client.channels._retriever)
         adapter.update(ch.key)
-        o = adapter.adapt({ch.name: sy.TimeStamp.now()})
+        o = adapter.adapt({ch.name: sy.Timestamp.now()})
         assert len(o.channels) == 1
         assert len(o.series) == 1
         assert o.channels[0] == ch.key
@@ -360,7 +912,7 @@ class TestWriteFrameAdapter:
     ) -> None:
         """It should correctly adapt a FramePayload keyed by channel key."""
         write_adapter, ch = adapter
-        o = write_adapter.adapt(ch, sy.TimeStamp.now())
+        o = write_adapter.adapt(ch, sy.Timestamp.now())
         assert o.channels[0] == ch.key
         assert o.series[0].data_type == sy.DataType.FLOAT64
 
@@ -393,6 +945,16 @@ class TestWriteFrameAdapter:
         write_adapter, ch = adapter
         with pytest.raises(sy.ValidationError):
             series: list[CrudeSeries] = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
+            write_adapter.adapt(ch, series)
+
+    def test_adaptation_of_one_series_in_a_list_and_single_payload(
+        self, adapter: tuple[WriteFrameAdapter, sy.Channel]
+    ) -> None:
+        """Should raise a validation error when one channel gets a list holding a
+        series"""
+        write_adapter, ch = adapter
+        series: list[CrudeSeries] = [sy.Series([1.0, 2.0])]
+        with pytest.raises(sy.ValidationError):
             write_adapter.adapt(ch, series)
 
     def test_adaptation_of_single_channel_and_no_data(
@@ -438,8 +1000,9 @@ class TestWriteFrameAdapter:
     ) -> None:
         """Should raise a type error when an invalid value is adapted"""
         write_adapter, _ = adapter
+        invalid: Any = Exception("Invalid value")
         with pytest.raises(TypeError):
-            write_adapter.adapt(cast(sy.Frame, Exception("Invalid value")))
+            write_adapter.adapt(invalid)
 
     def test_adapt_dict_keys(
         self, adapter: tuple[WriteFrameAdapter, sy.Channel]
@@ -471,6 +1034,19 @@ class TestWriteFrameAdapter:
         adapter.update(ch.name)
         adapted = adapter.adapt(ch.name, "hello")
         assert adapted[ch.key][0] == "hello"
+
+    def test_adapt_list_of_strings_to_single_channel(self, client: sy.Synnax) -> None:
+        """Should adapt a list of strings for one channel into one string series"""
+        ch = client.channels.create(
+            name=f"test_{random_name()}",
+            virtual=True,
+            data_type=sy.DataType.STRING,
+        )
+        adapter = WriteFrameAdapter(retriever=client.channels._retriever)
+        adapter.update(ch.name)
+        adapted = adapter.adapt(ch.name, ["hello", "world"])
+        assert adapted.channels == [ch.key]
+        assert list(adapted[ch.key]) == ["hello", "world"]
 
 
 @pytest.mark.framer
@@ -505,6 +1081,60 @@ class TestReadFrameAdapter:
         assert adapter.keys == []
         assert adapter.codec is not None
 
+    def test_update_virtual_without_index(
+        self, client: sy.Synnax, channels: tuple[sy.Channel, sy.Channel, sy.Channel]
+    ) -> None:
+        """Should not read an index for a virtual channel."""
+        ch1, _, _ = channels
+        adapter = ReadFrameAdapter(client.channels._retriever, timestamps_included=True)
+        adapter.update([ch1.key])
+        assert adapter.keys == [ch1.key]
+
+    def test_update_includes_index(
+        self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
+    ) -> None:
+        """Should add the index of a channel after the requested channels."""
+        idx_ch, data_ch = indexed_pair
+        adapter = ReadFrameAdapter(client.channels._retriever, timestamps_included=True)
+        adapter.update([data_ch.name])
+        assert adapter.keys == [data_ch.key, idx_ch.key]
+
+    def test_adapt_takes_indexes_from_clocks(
+        self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
+    ) -> None:
+        """Should take the index of each channel from the clock of its series."""
+        idx_ch, data_ch = indexed_pair
+        adapter = ReadFrameAdapter(client.channels._retriever)
+        adapter.update([idx_ch.key, data_ch.key])
+        fr = adapter.adapt(
+            sy.Frame(
+                [idx_ch.key, data_ch.key],
+                [
+                    sy.Series([1], data_type=sy.DataType.TIMESTAMP, clock=idx_ch.key),
+                    sy.Series([1.0], data_type=sy.DataType.FLOAT32, clock=99),
+                ],
+            )
+        )
+        assert fr.indexes == {idx_ch.key: idx_ch.key, data_ch.key: 99}
+
+    def test_adapt_gives_no_index_to_a_series_with_no_clock(
+        self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
+    ) -> None:
+        """Should give no index to a channel whose series carry no clock."""
+        idx_ch, data_ch = indexed_pair
+        adapter = ReadFrameAdapter(client.channels._retriever)
+        adapter.update([idx_ch.key, data_ch.key])
+        fr = adapter.adapt(
+            sy.Frame(
+                [idx_ch.key, data_ch.key],
+                [
+                    sy.Series([1], data_type=sy.DataType.TIMESTAMP, clock=idx_ch.key),
+                    sy.Series([1.0], data_type=sy.DataType.FLOAT32),
+                ],
+            )
+        )
+        assert fr.indexes == {idx_ch.key: idx_ch.key}
+
     def test_update_with_keys(
         self, client: sy.Synnax, channels: tuple[sy.Channel, sy.Channel, sy.Channel]
     ) -> None:
@@ -528,9 +1158,12 @@ class TestReadFrameAdapter:
         assert adapter.keys == [ch1.key, ch2.key]
 
     def test_update_with_nonexistent_channel(self, client: sy.Synnax) -> None:
-        """Should raise KeyError when updating with a nonexistent channel name."""
+        """Should raise NotFoundError when updating with a nonexistent channel name."""
         adapter = ReadFrameAdapter(client.channels._retriever)
-        with pytest.raises(KeyError):
+        with pytest.raises(
+            sy.NotFoundError,
+            match="nonexistent_channel_name_12345 does not exist",
+        ):
             adapter.update(["nonexistent_channel_name_12345"])
 
     def test_adapt_with_keys_no_conversion(
@@ -702,6 +1335,24 @@ class TestReadFrameAdapter:
         assert adapted_frame[ch1.name].data_type == sy.DataType.FLOAT64
         assert adapted_frame[ch2.name].data_type == sy.DataType.INT64
 
+    def test_adapt_by_the_lookup_given(
+        self, client: sy.Synnax, channels: tuple[sy.Channel, sy.Channel, sy.Channel]
+    ) -> None:
+        """Should key each channel by the lookup that names it, a channel named by the
+        text of its key by its key, and a channel that two lookups name by the last.
+        """
+        ch1, ch2, _ = channels
+        adapter = ReadFrameAdapter(client.channels._retriever)
+        adapter.update([ch2.key, str(ch1.key), ch2.name])
+        frame = sy.Frame(
+            [ch1.key, ch2.key],
+            [
+                sy.Series([1.0], data_type=sy.DataType.FLOAT64),
+                sy.Series([10], data_type=sy.DataType.INT64),
+            ],
+        )
+        assert adapter.adapt(frame).channels == [ch2.name, ch1.key]
+
     def test_adapt_with_mixed_keys_and_names(
         self, client: sy.Synnax, channels: tuple[sy.Channel, sy.Channel, sy.Channel]
     ) -> None:
@@ -758,15 +1409,11 @@ class TestReadFrameAdapter:
         ch1, ch2, _ = channels
         adapter = ReadFrameAdapter(client.channels._retriever)
 
-        # Codec should be empty initially
         initial_codec = adapter.codec
 
-        # Update with channels
         adapter.update([ch1.name, ch2.name])
 
-        # Codec should have been updated
-        assert adapter.codec is initial_codec  # Same instance
-        # Keys should be registered in adapter
+        assert adapter.codec is initial_codec
         assert ch1.key in adapter.keys
         assert ch2.key in adapter.keys
 
@@ -777,11 +1424,9 @@ class TestReadFrameAdapter:
         ch1, ch2, ch3 = channels
         adapter = ReadFrameAdapter(client.channels._retriever)
 
-        # First update with ch1 and ch2
         adapter.update([ch1.name, ch2.name])
         assert len(adapter.keys) == 2
 
-        # Second update with ch3 only
         adapter.update([ch3.name])
         assert len(adapter.keys) == 1
         assert adapter.keys == [ch3.key]
@@ -901,3 +1546,284 @@ class TestReadFrameAdapter:
         )
         adapted = adapter.adapt(frame)
         assert list(adapted.to_df().columns) == [ch1.name, ch2.name]
+
+
+@pytest.mark.framer
+class TestIsDataframe:
+    def test_data_frame(self) -> None:
+        """Should be true for a pandas DataFrame."""
+        assert is_dataframe(pd.DataFrame({"a": [1]}))
+
+    @pytest.mark.parametrize(
+        "value", [{"a": [1]}, [1, 2], sy.Frame({1: sy.Series([1])}), None]
+    )
+    def test_other_values(self, value: object) -> None:
+        """Should be false for any value that is not a DataFrame."""
+        assert not is_dataframe(value)
+
+
+@pytest.mark.framer
+@pytest.mark.skipif(sys.version_info < (3, 15), reason="lazy imports need Python 3.15")
+class TestFramePandasLoading:
+    def test_frame_without_pandas(self) -> None:
+        """Should build frames from mappings and lists without loading pandas."""
+        script = (
+            "import sys\n"
+            "import synnax as sy\n"
+            "f = sy.Frame({1: sy.Series([1.0, 2.0])})\n"
+            "sy.Frame([1, 2], [sy.Series([1]), sy.Series([2])])\n"
+            "sy.Frame(f)\n"
+            "print('pandas' in sys.modules)\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", script], capture_output=True, text=True, timeout=60
+        )
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == "False"
+
+
+_A = ChannelPayload(
+    key=1, name="a_time", data_type=sy.DataType.TIMESTAMP, is_index=True
+)
+_B = ChannelPayload(
+    key=2, name="b_time", data_type=sy.DataType.TIMESTAMP, is_index=True
+)
+_D = ChannelPayload(key=3, name="d", data_type=sy.DataType.FLOAT64, index=1)
+
+
+def _stamps(values: list[int], alignment: int, clock: int) -> sy.Series:
+    return sy.Series(
+        values,
+        data_type=sy.DataType.TIMESTAMP,
+        alignment=sy.Alignment(0, alignment),
+        clock=clock,
+    )
+
+
+def _values(values: list[float], alignment: int, clock: int) -> sy.Series:
+    return sy.Series(
+        values,
+        data_type=sy.DataType.FLOAT64,
+        alignment=sy.Alignment(0, alignment),
+        clock=clock,
+    )
+
+
+@pytest.mark.framer
+class TestReadFrameAdapterClocks:
+    def test_refuses_a_channel_on_two_clocks(self) -> None:
+        """Should refuse a frame that holds the series of one channel on two clocks,
+        since a channel's samples pair with one index."""
+        client = MockUnaryClient(responses=[RetrieveResponse(channels=[_A, _B, _D])])
+        adapter = ReadFrameAdapter(Retriever(client=client))
+        adapter.update([1, 2, 3])
+        frame = sy.Frame(
+            [1, 2, 3, 3],
+            [
+                _stamps([100], 0, 1),
+                _stamps([500, 600], 0, 2),
+                _values([1.0], 0, 1),
+                _values([2.0], 1, 2),
+            ],
+        )
+        with pytest.raises(ValueError, match="channel 3 has series on clocks 1 and 2"):
+            adapter.adapt(frame)
+
+
+_CALC = ChannelPayload(
+    key=4,
+    name="calc",
+    data_type=sy.DataType.FLOAT64,
+    virtual=True,
+    expression="return d * 2",
+)
+
+
+def _read(keys: list[int], frame: sy.Frame) -> sy.Frame:
+    """Adapts frame as a read of keys over the fixed channels."""
+    channels = [c for c in (_A, _B, _D, _CALC) if c.key in keys]
+    client = MockUnaryClient(responses=[RetrieveResponse(channels=channels)])
+    adapter = ReadFrameAdapter(Retriever(client=client))
+    adapter.update(keys)
+    return adapter.adapt(frame)
+
+
+class TestFrameTime:
+    def test_time_of_a_channel(self) -> None:
+        """Should give a channel the time series of its clock, which is not a
+        channel of the frame."""
+        fr = _read(
+            [3], sy.Frame([3, 1], [_values([1.0, 2.0], 0, 1), _stamps([5, 6], 0, 1)])
+        )
+        assert fr.channels == [3]
+        assert 1 not in fr
+        assert list(fr.time(3)) == [5, 6]
+
+    def test_time_of_a_series(self) -> None:
+        """Should give a series the time series under its clock."""
+        fr = _read([3], sy.Frame([3, 1], [_values([1.0], 0, 1), _stamps([5], 0, 1)]))
+        time = fr.time(fr[3].series[0])
+        assert list(time) == [5]
+        assert time.alignment == sy.Alignment(0, 0)
+
+    def test_time_slices_to_its_data(self) -> None:
+        """Should give a series only the stamps at its own alignments."""
+        fr = _read(
+            [3],
+            sy.Frame([3, 1], [_values([2.0, 3.0], 1, 1), _stamps([5, 6, 7, 8], 0, 1)]),
+        )
+        assert list(fr.time(3)) == [6, 7]
+
+    def test_time_per_data_series(self) -> None:
+        """Should give one time series per data series, with the same lengths."""
+        fr = _read(
+            [3],
+            sy.Frame(
+                [3, 3, 1, 1],
+                [
+                    _values([1.0, 2.0], 0, 1),
+                    _values([3.0], 10, 1),
+                    _stamps([5, 6], 0, 1),
+                    _stamps([9, 10], 10, 1),
+                ],
+            ),
+        )
+        assert [len(s) for s in fr.time(3).series] == [2, 1]
+        assert list(fr.time(3)) == [5, 6, 9]
+
+    def test_time_of_a_reduced_read(self) -> None:
+        """Should step through the alignments of a reduced read by its multiple."""
+        values = _values([1.0, 2.0], 4, 1)
+        values.alignment_multiple = 2
+        stamps = _stamps([10, 20, 30], 2, 1)
+        stamps.alignment_multiple = 2
+        fr = _read([3], sy.Frame([3, 1], [values, stamps]))
+        assert list(fr.time(3)) == [20, 30]
+
+    def test_time_beside_raw_time(self) -> None:
+        """Should give a reduced series the time of its own multiple when the frame
+        also holds the raw time of its clock, as a limited read of a text channel
+        beside it sends."""
+        values = _values([1.0, 2.0], 0, 1)
+        values.alignment_multiple = 2
+        stamps = _stamps([5, 7], 0, 1)
+        stamps.alignment_multiple = 2
+        raw = _stamps([5, 6, 7, 8], 0, 1)
+        fr = _read([3], sy.Frame([3, 1, 1], [values, raw, stamps]))
+        assert list(fr.time(3)) == [5, 7]
+
+    def test_no_time_between_alignments(self) -> None:
+        """Should fail for a series at the step of its clock's time but between its
+        alignments, as a series reduced from another start is."""
+        values = _values([1.0, 2.0], 0, 1)
+        values.alignment_multiple = 2
+        stamps = _stamps([5, 7], 0, 1)
+        stamps.alignment_multiple = 2
+        fr = _read([3], sy.Frame([3, 1], [values, stamps]))
+        between = _values([9.0], 1, 1)
+        between.alignment_multiple = 2
+        with pytest.raises(
+            sy.NotFoundError,
+            match=r"^The frame holds no time for the series\. The read marked it "
+            r"untimed$",
+        ):
+            fr.time(between)
+
+    def test_copy_keeps_time(self) -> None:
+        """Should keep the time of a frame that it copies."""
+        fr = _read(
+            [3], sy.Frame([3, 1], [_values([1.0, 2.0], 0, 1), _stamps([5, 6], 0, 1)])
+        )
+        assert list(sy.Frame(fr).time(3)) == [5, 6]
+
+    def test_no_time(self) -> None:
+        """Should fail for a channel whose time the frame does not hold."""
+        fr = _read([3], sy.Frame([3], [_values([1.0], 0, 1)]))
+        with pytest.raises(
+            sy.NotFoundError,
+            match=r"^The frame holds no time for d\. The read marked it untimed$",
+        ):
+            fr.time(3)
+
+    def test_no_time_for_a_virtual_channel(self) -> None:
+        """Should say that a virtual channel has no time."""
+        fr = _read([4], sy.Frame([4], [_values([1.0], 0, 0)]))
+        with pytest.raises(
+            sy.NotFoundError,
+            match=r"^The frame holds no time for calc, which has no index$",
+        ):
+            fr.time(4)
+
+    def test_no_time_for_alignments(self) -> None:
+        """Should fail for a series at alignments that no time series holds."""
+        fr = _read([3], sy.Frame([3, 1], [_values([1.0], 7, 1), _stamps([5], 0, 1)]))
+        with pytest.raises(sy.NotFoundError, match="no time for d"):
+            fr.time(3)
+
+    def test_requested_index(self) -> None:
+        """Should hold a requested index once, as its channel and as the time of the
+        channels on it."""
+        fr = _read(
+            [1, 3], sy.Frame([1, 3], [_stamps([5, 6], 0, 1), _values([1.0, 2.0], 0, 1)])
+        )
+        assert list(fr[1]) == [5, 6]
+        assert list(fr.time(3)) == [5, 6]
+        assert list(fr.time(1)) == [5, 6]
+
+    def test_index_alone(self) -> None:
+        """Should keep the samples of an index that the read requests alone."""
+        fr = _read([1], sy.Frame([1], [_stamps([5, 6], 0, 1)]))
+        assert list(fr[1]) == [5, 6]
+        assert list(fr.time(1)) == [5, 6]
+
+    def test_calculation_index(self) -> None:
+        """Should hold a calculation's index as its channel and as time."""
+        fr = _read([1, 4], sy.Frame([4, 1], [_values([2.0], 0, 1), _stamps([5], 0, 1)]))
+        assert list(fr[1]) == [5]
+        assert list(fr.time(4)) == [5]
+
+    def test_time_with_no_series(self) -> None:
+        """Should give "time" no samples when the frame holds no series for it, as for
+        any channel."""
+        fr = _read([3], sy.Frame([3, 1], [_values([1.0], 0, 1), _stamps([5], 0, 1)]))
+        assert len(fr["time"]) == 0
+        assert fr.get("time") is None
+
+    def test_channel_named_time(self) -> None:
+        """Should read a channel that takes the name time."""
+        fr = sy.Frame({1: _stamps([5], 0, 1)})
+        fr.names = {1: "time"}
+        assert list(fr["time"]) == [5]
+
+    def test_data_frame_index(self) -> None:
+        """Should index a DataFrame by the time of its channels, named time."""
+        fr = _read(
+            [3], sy.Frame([3, 1], [_values([1.0, 2.0], 0, 1), _stamps([5, 6], 0, 1)])
+        )
+        df = fr.to_df()
+        assert df.index.name == "time"
+        assert list(df.index.astype("int64")) == [5, 6]
+        assert list(df.columns) == ["d"]
+
+
+@pytest.mark.framer
+class TestWriteFrameAdapterRepeatedKeys:
+    """Adapts frames without a Core."""
+
+    def test_frame_with_two_series_for_one_channel(self) -> None:
+        """It should keep every series of a channel that a frame holds twice."""
+        ch = ChannelPayload(
+            key=65537,
+            name="repeated",
+            data_type=sy.DataType.FLOAT64,
+            virtual=True,
+            leaseholder=1,
+        )
+        client = MockUnaryClient(responses=[RetrieveResponse(channels=[ch])])
+        adapter = WriteFrameAdapter(retriever=Retriever(client=client))
+        adapter.update(ch.key)
+        o = adapter.adapt(
+            sy.Frame([ch.key, ch.key], [sy.Series([1.0]), sy.Series([2.0])])
+        )
+        assert o.channels == [ch.key, ch.key]
+        assert [list(s) for s in o.series] == [[1.0], [2.0]]

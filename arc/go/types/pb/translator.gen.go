@@ -15,7 +15,9 @@ import (
 	"encoding/json/v2"
 
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
+	xpb "github.com/synnaxlabs/x/pb"
 )
 
 // FunctionPropertiesToPB converts FunctionProperties to FunctionProperties.
@@ -36,11 +38,15 @@ func FunctionPropertiesToPB(r types.FunctionProperties) (*FunctionProperties, er
 }
 
 // FunctionPropertiesFromPB converts FunctionProperties to FunctionProperties.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
 func FunctionPropertiesFromPB(pb *FunctionProperties) (types.FunctionProperties, error) {
 	var r types.FunctionProperties
 	if pb == nil {
 		return r, nil
 	}
+	defaults.Prefill(&r)
 	var err error
 	r.Inputs, err = ParamsFromPB(pb.Inputs)
 	if err != nil {
@@ -50,6 +56,7 @@ func FunctionPropertiesFromPB(pb *FunctionProperties) (types.FunctionProperties,
 	if err != nil {
 		return types.FunctionProperties{}, err
 	}
+	defaults.FillGroups(&r)
 	return r, nil
 }
 
@@ -129,11 +136,15 @@ func TypeToPB(r types.Type) (*Type, error) {
 }
 
 // TypeFromPB converts Type to Type.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
 func TypeFromPB(pb *Type) (types.Type, error) {
 	var r types.Type
 	if pb == nil {
 		return r, nil
 	}
+	defaults.Prefill(&r)
 	var err error
 	r.Inputs, err = ParamsFromPB(pb.Inputs)
 	if err != nil {
@@ -173,6 +184,7 @@ func TypeFromPB(pb *Type) (types.Type, error) {
 		}
 		r.Constraint = &val
 	}
+	defaults.FillGroups(&r)
 	return r, nil
 }
 
@@ -221,18 +233,25 @@ func ParamToPB(r types.Param) (*Param, error) {
 }
 
 // ParamFromPB converts Param to Param.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
 func ParamFromPB(pb *Param) (types.Param, error) {
 	var r types.Param
 	if pb == nil {
 		return r, nil
 	}
+	defaults.Prefill(&r)
 	var err error
-	r.Type, err = TypeFromPB(pb.Type)
-	if err != nil {
-		return types.Param{}, err
+	if pb.Type != nil {
+		r.Type, err = TypeFromPB(pb.Type)
+		if err != nil {
+			return types.Param{}, err
+		}
 	}
 	r.Value = func() any { var v any; _ = json.Unmarshal(pb.Value, &v); return v }()
 	r.Name = pb.Name
+	defaults.FillGroups(&r)
 	return r, nil
 }
 
@@ -329,14 +348,39 @@ func DimensionsFromPB(pb *Dimensions) (types.Dimensions, error) {
 	if pb == nil {
 		return r, nil
 	}
-	r.Length = int8(pb.Length)
-	r.Mass = int8(pb.Mass)
-	r.Time = int8(pb.Time)
-	r.Current = int8(pb.Current)
-	r.Temperature = int8(pb.Temperature)
-	r.Angle = int8(pb.Angle)
-	r.Count = int8(pb.Count)
-	r.Data = int8(pb.Data)
+	var err error
+	r.Length, err = xpb.Narrow[int8](pb.Length)
+	if err != nil {
+		return types.Dimensions{}, err
+	}
+	r.Mass, err = xpb.Narrow[int8](pb.Mass)
+	if err != nil {
+		return types.Dimensions{}, err
+	}
+	r.Time, err = xpb.Narrow[int8](pb.Time)
+	if err != nil {
+		return types.Dimensions{}, err
+	}
+	r.Current, err = xpb.Narrow[int8](pb.Current)
+	if err != nil {
+		return types.Dimensions{}, err
+	}
+	r.Temperature, err = xpb.Narrow[int8](pb.Temperature)
+	if err != nil {
+		return types.Dimensions{}, err
+	}
+	r.Angle, err = xpb.Narrow[int8](pb.Angle)
+	if err != nil {
+		return types.Dimensions{}, err
+	}
+	r.Count, err = xpb.Narrow[int8](pb.Count)
+	if err != nil {
+		return types.Dimensions{}, err
+	}
+	r.Data, err = xpb.Narrow[int8](pb.Data)
+	if err != nil {
+		return types.Dimensions{}, err
+	}
 	return r, nil
 }
 

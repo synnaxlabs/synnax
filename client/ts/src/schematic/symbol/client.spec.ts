@@ -7,39 +7,42 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { group } from "@/group";
 import { NotFoundError } from "@/index";
-import { ontology } from "@/ontology";
 import { query } from "@/query";
-import { type schematic } from "@/schematic";
-import { createTestClient, expectLive } from "@/testutil";
+import type { resource } from "@/resource";
+import { schematic } from "@/schematic";
+import {
+  countRequests,
+  createTestClient,
+  expectLive,
+  RECONCILE_RETRY,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 
 const SYMBOL_DATA: schematic.symbol.New["data"] = {
-  svg: "<svg></svg>",
-  states: [],
+  drawing: { type: "svg", markup: "<svg></svg>" },
   handles: [],
-  variant: "sensor",
 };
 
-const createParent = async (): Promise<ontology.ID> => {
-  const parent = await client.groups.create({
-    parent: ontology.ROOT_ID,
-    name: `symbol-parent-${id.create()}`,
-  });
-  return group.ontologyID(parent.key);
-};
+const createSymbolGroup = async (parent?: resource.ID): Promise<group.Group> =>
+  await client.groups.create(
+    parent == null
+      ? { name: `symbol-group-${id.create()}`, scope: "schematic_symbol" }
+      : { name: `symbol-group-${id.create()}`, parent },
+  );
 
 describe("Symbol Client", () => {
   let symbolGroup: group.Group;
   beforeAll(async () => {
     symbolGroup = await client.groups.create({
-      parent: ontology.ROOT_ID,
       name: "Test Symbols",
+      scope: "schematic_symbol",
     });
   });
   describe("create", () => {
@@ -47,12 +50,10 @@ describe("Symbol Client", () => {
       const symbol = await client.schematics.symbols.create({
         name: "Test Symbol",
         data: {
-          svg: "<svg></svg>",
-          states: [],
+          drawing: { type: "svg", markup: "<svg></svg>" },
           handles: [],
-          variant: "sensor",
         },
-        parent: group.ontologyID(symbolGroup.key),
+        group: symbolGroup.key,
       });
       expect(symbol.name).toBe("Test Symbol");
       expect(symbol.key).toBeDefined();
@@ -63,14 +64,21 @@ describe("Symbol Client", () => {
         symbols: [
           {
             name: "Symbol 1",
-            data: { svg: "<svg></svg>", states: [], handles: [], variant: "sensor" },
+            data: {
+              drawing: { type: "svg", markup: "<svg></svg>" },
+              handles: [],
+            },
+            group: symbolGroup.key,
           },
           {
             name: "Symbol 2",
-            data: { svg: "<svg></svg>", states: [], handles: [], variant: "sensor" },
+            data: {
+              drawing: { type: "svg", markup: "<svg></svg>" },
+              handles: [],
+            },
+            group: symbolGroup.key,
           },
         ],
-        parent: group.ontologyID(symbolGroup.key),
       });
       expect(symbols).toHaveLength(2);
       expect(symbols[0].name).toBe("Symbol 1");
@@ -82,8 +90,11 @@ describe("Symbol Client", () => {
     it("should retrieve a single symbol by key", async () => {
       const created = await client.schematics.symbols.create({
         name: "Retrieve Test",
-        data: { svg: "<svg></svg>", states: [], handles: [], variant: "sensor" },
-        parent: group.ontologyID(symbolGroup.key),
+        data: {
+          drawing: { type: "svg", markup: "<svg></svg>" },
+          handles: [],
+        },
+        group: symbolGroup.key,
       });
 
       const retrieved = await client.schematics.symbols.retrieve(created.key);
@@ -96,19 +107,26 @@ describe("Symbol Client", () => {
         symbols: [
           {
             name: "Multi Test 1",
-            data: { svg: "<svg></svg>", states: [], handles: [], variant: "sensor" },
+            data: {
+              drawing: { type: "svg", markup: "<svg></svg>" },
+              handles: [],
+            },
+            group: symbolGroup.key,
           },
           {
             name: "Multi Test 2",
-            data: { svg: "<svg></svg>", states: [], handles: [], variant: "sensor" },
+            data: {
+              drawing: { type: "svg", markup: "<svg></svg>" },
+              handles: [],
+            },
+            group: symbolGroup.key,
           },
         ],
-        parent: group.ontologyID(symbolGroup.key),
       });
 
-      const retrieved = await client.schematics.symbols.retrieve({
-        keys: created.map((s) => s.key),
-      });
+      const retrieved = await client.schematics.symbols.retrieve(
+        created.map((s) => s.key),
+      );
       expect(retrieved).toHaveLength(2);
     });
 
@@ -118,87 +136,132 @@ describe("Symbol Client", () => {
       await client.schematics.symbols.create({
         symbols: names.map((name) => ({
           name,
-          data: { svg: "<svg></svg>", states: [], handles: [], variant: "sensor" },
+          data: SYMBOL_DATA,
+          group: symbolGroup.key,
         })),
-        parent: group.ontologyID(symbolGroup.key),
       });
-      await expect
-        .poll(async () => {
-          const results = await client.schematics.symbols.retrieve({
-            searchTerm: prefix,
-          });
-          return results.map((s) => s.name).sort();
-        })
-        .toEqual(names);
+      const results = await client.schematics.symbols.retrieve({ searchTerm: prefix });
+      expect(results.map((s) => s.name).sort()).toEqual(names);
+    });
+
+    it("should retrieve symbols by where", async () => {
+      const prefix = `where-symbol-${id.create()}`;
+      const [first] = await client.schematics.symbols.create({
+        symbols: [
+          { name: `${prefix}-1`, data: SYMBOL_DATA, group: symbolGroup.key },
+          { name: `${prefix}-2`, data: SYMBOL_DATA, group: symbolGroup.key },
+        ],
+      });
+      const results = await client.schematics.symbols.retrieve({
+        searchTerm: prefix,
+        where: { not: { key: { eq: first.key } } },
+      });
+      expect(results.map((s) => s.name)).toEqual([`${prefix}-2`]);
     });
   });
 
-  describe("parent-scoped retrieve", () => {
-    it("should retrieve only the symbols under the given parent", async () => {
-      const parent = await createParent();
-      const other = await createParent();
+  describe("group-scoped retrieve", () => {
+    it("should retrieve only the symbols in the given group", async () => {
+      const g = await createSymbolGroup();
+      const other = await createSymbolGroup();
       const created = await client.schematics.symbols.create({
         symbols: [
-          { name: "child-1", data: SYMBOL_DATA },
-          { name: "child-2", data: SYMBOL_DATA },
+          { name: "child-1", data: SYMBOL_DATA, group: g.key },
+          { name: "child-2", data: SYMBOL_DATA, group: g.key },
         ],
-        parent,
       });
       await client.schematics.symbols.create({
         name: "outsider",
         data: SYMBOL_DATA,
-        parent: other,
+        group: other.key,
       });
 
-      const retrieved = await client.schematics.symbols.retrieve({ parent });
+      const retrieved = await client.schematics.symbols.retrieve({ groups: [g.key] });
       expect(retrieved.map((s) => s.key).sort()).toEqual(
         created.map((s) => s.key).sort(),
       );
     });
 
-    it("should combine a parent scope with a search term", async () => {
-      const parent = await createParent();
+    it("should combine a group scope with a search term", async () => {
+      const g = await createSymbolGroup();
       const prefix = `scoped-${id.create()}`;
       await client.schematics.symbols.create({
         symbols: [
-          { name: `${prefix}-valve`, data: SYMBOL_DATA },
-          { name: "pump", data: SYMBOL_DATA },
+          { name: `${prefix}-valve`, data: SYMBOL_DATA, group: g.key },
+          { name: "pump", data: SYMBOL_DATA, group: g.key },
         ],
-        parent,
       });
-      await expect
-        .poll(async () => {
-          const results = await client.schematics.symbols.retrieve({
-            parent,
-            searchTerm: prefix,
-          });
-          return results.map((s) => s.name);
-        })
-        .toEqual([`${prefix}-valve`]);
+      const results = await client.schematics.symbols.retrieve({
+        groups: [g.key],
+        searchTerm: prefix,
+      });
+      expect(results.map((s) => s.name)).toEqual([`${prefix}-valve`]);
     });
 
-    it("should return an empty list for a childless parent", async () => {
-      const parent = await createParent();
-      expect(await client.schematics.symbols.retrieve({ parent })).toEqual([]);
+    it("should combine a group with a where", async () => {
+      const g = await createSymbolGroup();
+      const [kept] = await client.schematics.symbols.create({
+        symbols: [
+          { name: "valve", data: SYMBOL_DATA, group: g.key },
+          { name: "pump", data: SYMBOL_DATA, group: g.key },
+        ],
+      });
+      const outsider = await client.schematics.symbols.create({
+        name: "valve",
+        data: SYMBOL_DATA,
+        group: (await createSymbolGroup()).key,
+      });
+      const retrieved = await client.schematics.symbols.retrieve({
+        where: {
+          and: [{ groups: [g.key] }, { key: { in: [kept.key, outsider.key] } }],
+        },
+      });
+      expect(retrieved.map((s) => s.key)).toEqual([kept.key]);
     });
 
-    it("should deliver newly created children to parent subscribers", async () => {
-      const parent = await createParent();
+    it("should combine a group with a flat filter", async () => {
+      const g = await createSymbolGroup();
+      const [kept] = await client.schematics.symbols.create({
+        symbols: [
+          { name: "valve", data: SYMBOL_DATA, group: g.key },
+          { name: "pump", data: SYMBOL_DATA, group: g.key },
+        ],
+      });
+      const outsider = await client.schematics.symbols.create({
+        name: "valve",
+        data: SYMBOL_DATA,
+        group: (await createSymbolGroup()).key,
+      });
+      const retrieved = await client.schematics.symbols.retrieve({
+        groups: [g.key],
+        key: [kept.key, outsider.key],
+      });
+      expect(retrieved.map((s) => s.key)).toEqual([kept.key]);
+    });
+
+    it("should return an empty list for an empty group", async () => {
+      const g = await createSymbolGroup();
+      expect(await client.schematics.symbols.retrieve({ groups: [g.key] })).toEqual([]);
+    });
+
+    it("should deliver newly created members to group subscribers", async () => {
+      const g = await createSymbolGroup();
+      const list = client.schematics.symbols.watch({ groups: [g.key] });
       await client.schematics.symbols.create({
         name: "first",
         data: SYMBOL_DATA,
-        parent,
+        group: g.key,
       });
       const answers: schematic.symbol.Symbol[][] = [];
-      const stop = client.schematics.symbols.onChange({ parent }, (cached) => {
-        if (query.isLive(cached)) answers.push(cached);
+      const stop = list.onChange((w) => {
+        if (w != null) answers.push(w.records);
       });
       try {
-        await client.schematics.symbols.retrieve({ parent });
+        await list.retrieve();
         await client.schematics.symbols.create({
           name: "second",
           data: SYMBOL_DATA,
-          parent,
+          group: g.key,
         });
         await expect
           .poll(() =>
@@ -213,31 +276,67 @@ describe("Symbol Client", () => {
       }
     });
 
-    it("should drop deleted children from parent subscribers", async () => {
-      const parent = await createParent();
+    it("should drop deleted members from group subscribers", async () => {
+      const g = await createSymbolGroup();
+      const list = client.schematics.symbols.watch({ groups: [g.key] });
       const created = await client.schematics.symbols.create({
         symbols: [
-          { name: "keep", data: SYMBOL_DATA },
-          { name: "drop", data: SYMBOL_DATA },
+          { name: "keep", data: SYMBOL_DATA, group: g.key },
+          { name: "drop", data: SYMBOL_DATA, group: g.key },
         ],
-        parent,
       });
-      let latest: query.Cached<schematic.symbol.Symbol[]> | undefined;
-      const stop = client.schematics.symbols.onChange({ parent }, (cached) => {
-        latest = cached;
-      });
+      const stop = list.onChange(() => {});
       try {
-        await client.schematics.symbols.retrieve({ parent });
+        await list.retrieve();
         const doomed = created.find(
           (s) => s.name === "drop",
         ) as schematic.symbol.Symbol;
         await client.schematics.symbols.delete(doomed.key);
         await expect
-          .poll(() => (query.isLive(latest) ? latest.map((s) => s.name) : undefined))
+          .poll(() => list.getCached()?.records.map((s) => s.name))
           .toEqual(["keep"]);
       } finally {
         stop();
       }
+    });
+
+    it("should retrieve only symbols in no group when grouped is false", async () => {
+      const loose = await client.schematics.symbols.create({
+        name: `loose-${id.create()}`,
+        data: SYMBOL_DATA,
+      });
+      const ungrouped = await client.schematics.symbols.retrieve({ grouped: false });
+      expect(ungrouped.map((s) => s.key)).toContain(loose.key);
+      expect(ungrouped.every((s) => s.group == null)).toBe(true);
+    });
+  });
+
+  describe("setGroup", () => {
+    it("should move symbols between groups and out of every group", async () => {
+      const from = await createSymbolGroup();
+      const to = await createSymbolGroup();
+      const symbol = await client.schematics.symbols.create({
+        name: "Mover",
+        data: SYMBOL_DATA,
+        group: from.key,
+      });
+      await client.batch.send(
+        client.schematics.symbols.setGroupRequest(symbol.key, to.key),
+      );
+      expect((await client.schematics.symbols.retrieve(symbol.key)).group).toEqual(
+        to.key,
+      );
+      expect(
+        (await client.schematics.symbols.retrieve({ groups: [to.key] })).map(
+          (s) => s.key,
+        ),
+      ).toEqual([symbol.key]);
+      await client.batch.send(
+        client.schematics.symbols.setGroupRequest(symbol.key, null),
+      );
+      expect(
+        (await client.schematics.symbols.retrieve(symbol.key)).group,
+      ).toBeUndefined();
     });
   });
 
@@ -245,8 +344,11 @@ describe("Symbol Client", () => {
     it("should rename a symbol", async () => {
       const symbol = await client.schematics.symbols.create({
         name: "Original Name",
-        data: { svg: "<svg></svg>", states: [], handles: [], variant: "sensor" },
-        parent: group.ontologyID(symbolGroup.key),
+        data: {
+          drawing: { type: "svg", markup: "<svg></svg>" },
+          handles: [],
+        },
+        group: symbolGroup.key,
       });
 
       await client.schematics.symbols.rename(symbol.key, "New Name");
@@ -256,37 +358,37 @@ describe("Symbol Client", () => {
     });
   });
 
+  describe("dispatch", () => {
+    it("should apply the action to the symbol", async () => {
+      const symbol = await client.schematics.symbols.create({
+        name: "Dispatch Test",
+        data: SYMBOL_DATA,
+        group: symbolGroup.key,
+      });
+      const svg = "<svg><g></g></svg>";
+      await client.schematics.symbols.dispatch(
+        symbol.key,
+        schematic.symbol.set({ path: ["data", "drawing", "markup"], value: svg }),
+      );
+      const stored = await createTestClient().schematics.symbols.retrieve(symbol.key);
+      expect(stored.data.drawing.markup).toBe(svg);
+    });
+  });
+
   describe("delete", () => {
     it("should delete a single symbol", async () => {
       const symbol = await client.schematics.symbols.create({
         name: "Delete Test",
-        data: { svg: "<svg></svg>", states: [], handles: [], variant: "sensor" },
-        parent: group.ontologyID(symbolGroup.key),
+        data: {
+          drawing: { type: "svg", markup: "<svg></svg>" },
+          handles: [],
+        },
+        group: symbolGroup.key,
       });
 
       await client.schematics.symbols.delete(symbol.key);
 
       await expect(client.schematics.symbols.retrieve(symbol.key)).rejects.toThrow();
-    });
-
-    it("drops the symbol's relationships by key, never by predicate", async () => {
-      const symbol = await client.schematics.symbols.create({
-        name: "Delete Scan Pin",
-        data: { svg: "<svg></svg>", states: [], handles: [], variant: "sensor" },
-        parent: group.ontologyID(symbolGroup.key),
-      });
-      const spy = vi.spyOn(client.ontology.cache.relationships, "delete");
-      await client.schematics.symbols.delete(symbol.key);
-      for (const [arg] of spy.mock.calls) expect(typeof arg).not.toBe("function");
-      spy.mockRestore();
-    });
-  });
-
-  describe("retrieveGroup", () => {
-    it("should retrieve the symbol group", async () => {
-      const group = await client.schematics.symbols.retrieveGroup();
-      expect(group.key).toBeDefined();
-      expect(group.name).toBe("Schematic Symbols");
     });
   });
 
@@ -301,14 +403,11 @@ describe("Symbol Client", () => {
     };
 
     it("should export the group's symbols as a zip bundle", async () => {
-      const exported = await client.groups.create({
-        parent: ontology.ROOT_ID,
-        name: `symbol-export-${id.create()}`,
-      });
+      const exported = await createSymbolGroup();
       await client.schematics.symbols.create({
         name: "Inlet",
         data: SYMBOL_DATA,
-        parent: group.ontologyID(exported.key),
+        group: exported.key,
       });
       const archive = await download(exported.key);
       expect(archive.startsWith("PK")).toBe(true);
@@ -316,17 +415,16 @@ describe("Symbol Client", () => {
       expect(archive).toContain("Inlet.json");
     });
 
-    it("should skip a resource that is not a symbol", async () => {
-      const exported = await client.groups.create({
-        parent: ontology.ROOT_ID,
-        name: `symbol-export-${id.create()}`,
+    it("should skip a nested group", async () => {
+      const exported = await createSymbolGroup();
+      await client.groups.create({
+        parent: group.resourceID(exported.key),
+        name: "Nested",
       });
-      const parent = group.ontologyID(exported.key);
-      await client.groups.create({ parent, name: "Nested" });
       await client.schematics.symbols.create({
         name: "Inlet",
         data: SYMBOL_DATA,
-        parent,
+        group: exported.key,
       });
       const archive = await download(exported.key);
       expect(archive).toContain("manifest.json");
@@ -337,14 +435,11 @@ describe("Symbol Client", () => {
 
   describe("importGroup", () => {
     it("should import an exported bundle back as a fresh group", async () => {
-      const exported = await client.groups.create({
-        parent: ontology.ROOT_ID,
-        name: `symbol-import-${id.create()}`,
-      });
+      const exported = await createSymbolGroup();
       await client.schematics.symbols.create({
         name: "Inlet",
         data: SYMBOL_DATA,
-        parent: group.ontologyID(exported.key),
+        group: exported.key,
       });
       const stream = await client.schematics.symbols.exportGroup(exported.key, {
         encoding: "JSON",
@@ -354,27 +449,21 @@ describe("Symbol Client", () => {
       expect(imported.key).not.toEqual(exported.key);
       expect(imported.name).toEqual(exported.name);
       const symbols = await client.schematics.symbols.retrieve({
-        parent: group.ontologyID(imported.key),
+        groups: [imported.key],
       });
       expect(symbols).toHaveLength(1);
       expect(symbols[0].name).toEqual("Inlet");
     });
 
-    it("should create the imported group under the permanent group", async () => {
-      const exported = await client.groups.create({
-        parent: ontology.ROOT_ID,
-        name: `symbol-import-${id.create()}`,
-      });
+    it("should import the group as a top-level symbol group", async () => {
+      const exported = await createSymbolGroup();
       const stream = await client.schematics.symbols.exportGroup(exported.key, {
         encoding: "JSON",
       });
       const bundle = new Uint8Array(await new Response(stream).arrayBuffer());
       const imported = await client.schematics.symbols.importGroup(bundle);
-      const permanent = await client.schematics.symbols.retrieveGroup();
-      const children = await client.groups.retrieve({
-        parent: group.ontologyID(permanent.key),
-      });
-      expect(children.map(({ key }) => key)).toContain(imported.key);
+      expect(imported.scope).toEqual("schematic_symbol");
+      expect(imported.parent).toBeUndefined();
     });
 
     it("should reject a bundle without a manifest", async () => {
@@ -388,17 +477,13 @@ describe("Symbol Client", () => {
   });
 
   describe("deleteGroup", () => {
-    const createTarget = async (parent: ontology.ID = ontology.ROOT_ID) =>
-      await client.groups.create({ parent, name: `symbol-delete-${id.create()}` });
-
     it("should delete the group's symbols", async () => {
-      const target = await createTarget();
+      const target = await createSymbolGroup();
       const symbols = await client.schematics.symbols.create({
         symbols: [
-          { name: "Inlet", data: SYMBOL_DATA },
-          { name: "Outlet", data: SYMBOL_DATA },
+          { name: "Inlet", data: SYMBOL_DATA, group: target.key },
+          { name: "Outlet", data: SYMBOL_DATA, group: target.key },
         ],
-        parent: group.ontologyID(target.key),
       });
       await client.schematics.symbols.deleteGroup(target.key);
       await expect(client.schematics.symbols.retrieve(symbols[0].key)).rejects.toThrow(
@@ -410,7 +495,7 @@ describe("Symbol Client", () => {
     });
 
     it("should drop the deleted group from the group cache", async () => {
-      const target = await createTarget();
+      const target = await createSymbolGroup();
       // Warm the cache, so a record the delete leaves behind answers the next read.
       expect((await client.groups.retrieve({ key: target.key })).key).toEqual(
         target.key,
@@ -422,57 +507,32 @@ describe("Symbol Client", () => {
     });
 
     it("should drop the group from its parent's children", async () => {
-      const parent = await createParent();
-      const target = await createTarget(parent);
-      let latest: query.Cached<group.Group[]> | undefined;
-      const stop = client.groups.onChange({ parent }, (cached) => {
-        latest = cached;
-      });
+      const parent = await createSymbolGroup();
+      const list = client.groups.watch({ parents: [group.resourceID(parent.key)] });
+      const target = await createSymbolGroup(group.resourceID(parent.key));
+      const stop = list.onChange(() => {});
       try {
-        expect(await client.groups.retrieve({ parent })).toHaveLength(1);
+        expect((await list.retrieve()).records).toHaveLength(1);
         await client.schematics.symbols.deleteGroup(target.key);
-        await expect
-          .poll(() => (query.isLive(latest) ? latest : undefined))
-          .toEqual([]);
+        await expect.poll(() => list.getCached()?.records).toEqual([]);
       } finally {
         stop();
       }
     });
 
-    it("touches the relationship table by key, never by predicate", async () => {
-      const target = await createTarget();
-      await client.schematics.symbols.create({
-        symbols: [{ name: "Inlet", data: SYMBOL_DATA }],
-        parent: group.ontologyID(target.key),
-      });
-      const rels = client.ontology.cache.relationships;
-      const getSpy = vi.spyOn(rels, "get");
-      const deleteSpy = vi.spyOn(rels, "delete");
-      await client.schematics.symbols.deleteGroup(target.key);
-      for (const [arg] of getSpy.mock.calls) expect(typeof arg).not.toBe("function");
-      for (const [arg] of deleteSpy.mock.calls) expect(typeof arg).not.toBe("function");
-      getSpy.mockRestore();
-      deleteSpy.mockRestore();
-    });
-
-    it("should drop the deleted symbols from parent subscribers", async () => {
-      const target = await createTarget();
-      const parent = group.ontologyID(target.key);
+    it("should drop the deleted symbols from group subscribers", async () => {
+      const target = await createSymbolGroup();
+      const list = client.schematics.symbols.watch({ groups: [target.key] });
       await client.schematics.symbols.create({
         name: "Inlet",
         data: SYMBOL_DATA,
-        parent,
+        group: target.key,
       });
-      let latest: query.Cached<schematic.symbol.Symbol[]> | undefined;
-      const stop = client.schematics.symbols.onChange({ parent }, (cached) => {
-        latest = cached;
-      });
+      const stop = list.onChange(() => {});
       try {
-        await client.schematics.symbols.retrieve({ parent });
+        await list.retrieve();
         await client.schematics.symbols.deleteGroup(target.key);
-        await expect
-          .poll(() => (query.isLive(latest) ? latest : undefined))
-          .toEqual([]);
+        await expect.poll(() => list.getCached()?.records).toEqual([]);
       } finally {
         stop();
       }
@@ -484,12 +544,12 @@ describe("Symbol Client", () => {
         throw WRITE_FAILED;
       };
 
-      const createPopulated = async (parent: ontology.ID = ontology.ROOT_ID) => {
-        const target = await createTarget(parent);
+      const createPopulated = async (parent?: resource.ID) => {
+        const target = await createSymbolGroup(parent);
         const symbol = await client.schematics.symbols.create({
           name: "Inlet",
           data: SYMBOL_DATA,
-          parent: group.ontologyID(target.key),
+          group: target.key,
         });
         return { target, symbol };
       };
@@ -500,8 +560,8 @@ describe("Symbol Client", () => {
         let symbol_: query.Cached<schematic.symbol.Symbol> | undefined;
         await client.schematics.symbols.deleteGroup(target.key, {
           onOptimistic: () => {
-            group_ = client.groups.getCached({ key: target.key });
-            symbol_ = client.schematics.symbols.getCached(symbol.key);
+            group_ = client.groups.watch({ key: target.key }).getCached();
+            symbol_ = client.schematics.symbols.watch(symbol.key).getCached();
           },
         });
         expect(query.isLive(group_)).toBe(false);
@@ -513,52 +573,159 @@ describe("Symbol Client", () => {
         await expect(
           client.schematics.symbols.deleteGroup(target.key, { onOptimistic: fail }),
         ).rejects.toBe(WRITE_FAILED);
-        expect(expectLive(client.groups.getCached({ key: target.key })).name).toEqual(
-          target.name,
-        );
         expect(
-          expectLive(client.schematics.symbols.getCached(symbol.key)).name,
+          expectLive(client.groups.watch({ key: target.key }).getCached()).name,
+        ).toEqual(target.name);
+        expect(
+          expectLive(client.schematics.symbols.watch(symbol.key).getCached()).name,
         ).toEqual(symbol.name);
       });
 
       it("should restore the parent's children when the write fails", async () => {
-        const parent = await createParent();
-        const { target } = await createPopulated(parent);
-        let latest: query.Cached<group.Group[]> | undefined;
-        const stop = client.groups.onChange({ parent }, (cached) => {
-          latest = cached;
-        });
+        const parent = await createSymbolGroup();
+        const list = client.groups.watch({ parents: [group.resourceID(parent.key)] });
+        const { target } = await createPopulated(group.resourceID(parent.key));
+        const stop = list.onChange(() => {});
         try {
-          expect(await client.groups.retrieve({ parent })).toHaveLength(1);
+          expect((await list.retrieve()).records).toHaveLength(1);
           await expect(
             client.schematics.symbols.deleteGroup(target.key, { onOptimistic: fail }),
           ).rejects.toBe(WRITE_FAILED);
-          expect(expectLive(latest).map((g) => g.key)).toEqual([target.key]);
+          expect(list.getCached()?.records.map((g) => g.key)).toEqual([target.key]);
         } finally {
           stop();
         }
       });
     });
+  });
 
-    it("should skip a resource that is not a symbol", async () => {
-      const target = await createTarget();
-      const parent = group.ontologyID(target.key);
-      const created = await client.schematics.symbols.create({
-        name: "Inlet",
+  describe("uses", () => {
+    const createSymbol = async (c: typeof client): Promise<schematic.symbol.Symbol> =>
+      await c.schematics.symbols.create({
+        name: id.create(),
         data: SYMBOL_DATA,
-        parent,
+        group: symbolGroup.key,
       });
-      const stray = await client.groups.create({ parent, name: "Nested" });
-      await client.schematics.symbols.deleteGroup(target.key);
-      await expect(client.schematics.symbols.retrieve(created.key)).rejects.toThrow(
-        NotFoundError,
-      );
-      // The stray survives the delete under the permanent symbol group.
-      const root = await client.schematics.symbols.retrieveGroup();
-      const parents = await client.ontology.retrieveParents(
-        group.ontologyID(stray.key),
-      );
-      expect(parents.map((p) => p.id.key)).toEqual([root.key]);
+
+    const createSchematicUsing = async (
+      c: typeof client,
+      key: schematic.symbol.Key,
+    ): Promise<schematic.Schematic> => {
+      const project = await c.projects.create({ name: id.create() });
+      return await c.schematics.create({
+        project: project.key,
+        name: id.create(),
+        nodes: [
+          {
+            key: "symbol",
+            position: { x: 0, y: 0 },
+            zIndex: 0,
+            config: schematic.nodeConfigZ.parse({
+              variant: "symbol",
+              spec: { type: "custom", key },
+            }),
+          },
+        ],
+      });
+    };
+
+    it("should retrieve empty uses for a symbol that nothing uses", async () => {
+      const created = await createSymbol(client);
+      const q = { key: created.key, includeUses: true };
+      expect((await client.schematics.symbols.retrieve(q)).uses).toEqual([]);
+      expect(
+        (await client.schematics.symbols.retrieve(created.key)).uses,
+      ).toBeUndefined();
+    });
+
+    it("should update the uses of a symbol as a schematic draws it", async () => {
+      const c = createTestClient();
+      await waitForStreamLive(c.connection);
+      const created = await createSymbol(c);
+      const q = { key: created.key, includeUses: true };
+      const off = c.schematics.symbols.watch(q).onChange(() => {});
+      try {
+        expect((await c.schematics.symbols.retrieve(q)).uses).toEqual([]);
+        const s = await createSchematicUsing(c, created.key);
+        await vi.waitFor(() =>
+          expect(expectLive(c.schematics.symbols.watch(q).getCached()).uses).toEqual([
+            schematic.resourceID(s.key),
+          ]),
+        );
+        await c.schematics.delete(s.key);
+        await vi.waitFor(() =>
+          expect(expectLive(c.schematics.symbols.watch(q).getCached()).uses).toEqual(
+            [],
+          ),
+        );
+      } finally {
+        off();
+      }
+    });
+
+    it(
+      "should fetch a list that reads uses again only for a foreign symbol it matches",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const [key, otherKey] = [uuid.create(), uuid.create()];
+        const c = createTestClient();
+        await waitForStreamLive(c.connection);
+        const list = c.schematics.symbols.watch({
+          where: { key: { in: [key] } },
+          includeUses: true,
+        });
+        // Lists the foreign symbol that the list with uses does not match.
+        const others = c.schematics.symbols.watch({
+          where: { key: { in: [otherKey] } },
+        });
+        const offs = [list.onChange(() => {}), others.onChange(() => {})];
+        const create = async (k: schematic.symbol.Key) =>
+          await client.schematics.symbols.create({
+            key: k,
+            name: id.create(),
+            data: SYMBOL_DATA,
+            group: symbolGroup.key,
+          });
+        try {
+          await list.retrieve();
+          await others.retrieve();
+          const count = await countRequests(c);
+          await create(otherKey);
+          await expect
+            .poll(() => others.getCached()?.records.map((s) => s.key))
+            .toEqual([otherKey]);
+          // Past the debounce of a refetch that the symbol could start.
+          await sleep.sleep(TimeSpan.milliseconds(250));
+          const listFetches = count
+            .to("/schematic/symbol/retrieve")
+            .filter((req) => (req as { includeUses?: boolean }).includeUses === true);
+          expect(listFetches).toHaveLength(0);
+          await create(key);
+          await expect
+            .poll(() =>
+              list.getCached()?.records.map((s) => ({ key: s.key, uses: s.uses })),
+            )
+            .toEqual([{ key, uses: [] }]);
+        } finally {
+          offs.forEach((off) => off());
+        }
+      },
+    );
+  });
+
+  describe("retrieveBuiltins", () => {
+    it("should return the symbols that the Core ships", async () => {
+      const builtins = await client.schematics.symbols.retrieveBuiltins();
+      expect(builtins).toHaveLength(85);
+      const valve = builtins.find((b) => b.name === "valve");
+      expect(valve?.states.map((s) => s.key)).toEqual(["active"]);
+      expect(valve?.commands.map((c) => [c.key, c.name])).toEqual([
+        ["deactivate", "Close"],
+        ["activate", "Open"],
+      ]);
+      const light = builtins.find((b) => b.name === "light");
+      expect(light?.states).toHaveLength(1);
+      expect(light?.commands).toEqual([]);
     });
   });
 });

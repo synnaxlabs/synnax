@@ -10,35 +10,30 @@
 #pragma once
 
 #include <chrono>
+#include <cstdint>
 #include <functional>
+#include <span>
 #include <sstream>
+#include <string>
+#include <string_view>
 #include <thread>
 
 #include "gtest/gtest.h"
 
 #include "x/cpp/errors/errors.h"
 
-/// @brief xtest is a testing utility package that extends Google Test with eventual
-/// assertion capabilities. These assertions are particularly useful for testing
-/// asynchronous operations or conditions that may take time to become true.
+/// @brief testutil extends Google Test with eventual assertions, which check a
+/// condition until it holds or a timeout elapses. Use them to test asynchronous code.
 ///
-/// The package provides three main types of eventual assertions:
-/// - ASSERT_EVENTUALLY_EQ: Asserts that two values will eventually become equal
-/// - ASSERT_EVENTUALLY_LE: Asserts that one value will eventually become less than or
-/// equal to another
-/// - ASSERT_EVENTUALLY_GE: Asserts that one value will eventually become greater than
-/// or equal to another
+/// Each assertion comes as ASSERT_EVENTUALLY_* and EXPECT_EVENTUALLY_*. As with
+/// ASSERT_* and EXPECT_*, a timed-out ASSERT_EVENTUALLY_* ends the test, and a
+/// timed-out EXPECT_EVENTUALLY_* lets the test go on. ASSERT_EVENTUALLY_* is valid only
+/// in a function that returns void.
 ///
-/// Each assertion has two variants:
-/// 1. Basic variant: Uses default timeout (1 second) and interval (1 millisecond)
-/// 2. Extended variant (_WITH_TIMEOUT): Allows custom timeout and interval values
-///
-/// Example usage:
+/// The basic form waits DEFAULT_TIMEOUT and checks every DEFAULT_INTERVAL. The
+/// _WITH_TIMEOUT form takes a custom timeout and interval:
 /// @code
-///     // Basic usage
 ///     ASSERT_EVENTUALLY_EQ(slow_counter.get_value(), 10);
-///
-///     // With custom timeout and interval
 ///     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
 ///         slow_counter.get_value(),
 ///         10,
@@ -47,379 +42,386 @@
 ///     );
 /// @endcode
 namespace x::testutil {
-
-/// @brief Core function that implements the eventual assertion logic with a generic
-/// condition
-/// @param condition A function that returns true when the assertion should pass
-/// @param failure_message A function that returns the error message to display on
-/// timeout
-/// @param file The source file name (for proper stack traces)
-/// @param line The source line number (for proper stack traces)
-/// @param timeout Maximum time to wait for the condition to become true (default: 1
-/// second)
-/// @param interval Time to wait between checks (default: 1 millisecond)
-/// @throws Testing::AssertionFailure if the condition is not met within the timeout
-/// period
-inline void eventually(
-    const std::function<bool()> &condition,
-    const std::function<std::string()> &failure_message,
-    const char *file,
-    const int line,
-    const std::chrono::milliseconds timeout = std::chrono::seconds(1),
-    const std::chrono::milliseconds interval = std::chrono::milliseconds(1)
-) {
-    const auto start = std::chrono::steady_clock::now();
-    while (true) {
-        if (condition()) return;
-
-        auto now = std::chrono::steady_clock::now();
-        if (now - start >= timeout) {
-            ADD_FAILURE_AT(file, line) << failure_message();
-            return;
-        }
-        std::this_thread::sleep_for(interval);
-    }
+/// @brief returns the bytes of text.
+inline std::span<const std::uint8_t> bytes(const std::string_view text) {
+    return {reinterpret_cast<const std::uint8_t *>(text.data()), text.size()};
 }
 
-/// @brief Core comparison function that implements the eventual assertion logic
-/// @tparam T The type of values being compared
-/// @param actual A function that returns the actual value to be compared
-/// @param expected The expected value to compare against
-/// @param comparator The comparison function to use (e.g., ==, <=, >=)
-/// @param op_name The name of the operation for error messages (e.g., "EQ", "LE",
-/// "GE")
-/// @param op_sep The operator symbol for error messages (e.g., "==", "<=", ">=")
-/// @param file The source file name (for proper stack traces)
-/// @param line The source line number (for proper stack traces)
-/// @param timeout Maximum time to wait for the condition to become true (default: 1
-/// second)
-/// @param interval Time to wait between checks (default: 1 millisecond)
-/// @throws Testing::AssertionFailure if the condition is not met within the timeout
-/// period
+/// @brief the time that an eventual assertion waits by default.
+constexpr std::chrono::milliseconds DEFAULT_TIMEOUT = std::chrono::seconds(1);
+/// @brief the time between the checks of an eventual assertion by default.
+constexpr std::chrono::milliseconds DEFAULT_INTERVAL{1};
+
+/// @brief checks condition every interval until it returns true or timeout elapses.
+/// @returns success if condition returned true, or a failure that holds
+/// failure_message() if timeout elapsed first.
+inline ::testing::AssertionResult eventually(
+    const std::function<bool()> &condition,
+    const std::function<std::string()> &failure_message,
+    const std::chrono::milliseconds timeout = DEFAULT_TIMEOUT,
+    const std::chrono::milliseconds interval = DEFAULT_INTERVAL
+) {
+    const auto start = std::chrono::steady_clock::now();
+    while (!condition()) {
+        if (std::chrono::steady_clock::now() - start >= timeout)
+            return ::testing::AssertionFailure() << failure_message();
+        std::this_thread::sleep_for(interval);
+    }
+    return ::testing::AssertionSuccess();
+}
+
+/// @brief checks that compare(actual(), expected) eventually returns true.
 template<typename T>
-void eventually_compare(
+::testing::AssertionResult eventually_compare(
     const std::function<T()> &actual,
     const T &expected,
-    const std::function<bool(const T &, const T &)> &comparator,
-    const std::string &op_name,
-    const std::string &op_sep,
-    const char *file,
-    const int line,
-    const std::chrono::milliseconds timeout = std::chrono::seconds(1),
-    const std::chrono::milliseconds interval = std::chrono::milliseconds(1)
+    const std::function<bool(const T &, const T &)> &compare,
+    const std::string_view op_name,
+    const std::string_view op_sep,
+    const std::chrono::milliseconds timeout,
+    const std::chrono::milliseconds interval
 ) {
     T last_actual_value;
-    eventually(
+    return eventually(
         [&]() {
             last_actual_value = actual();
-            return comparator(last_actual_value, expected);
+            return compare(last_actual_value, expected);
         },
         [&]() {
             std::stringstream ss;
-            ss << "EVENTUALLY_" << op_name << " timed out after "
-               << std::chrono::duration_cast<std::chrono::milliseconds>(timeout).count()
+            ss << "EVENTUALLY_" << op_name << " timed out after " << timeout.count()
                << "ms. Expected \n"
                << expected << " \n"
                << op_sep << " \n"
                << last_actual_value;
             return ss.str();
         },
-        file,
-        line,
         timeout,
         interval
     );
 }
 
-/// @brief Asserts that two values will eventually become equal
-/// @tparam T The type of values being compared
-/// @param actual A function that returns the actual value to be compared
-/// @param expected The expected value to compare against
-/// @param file The source file name (for proper stack traces)
-/// @param line The source line number (for proper stack traces)
-/// @param interval Time to wait between checks (default: 1 millisecond)
-/// @param timeout Maximum time to wait for equality (default: 1 second)
+/// @brief checks that actual() eventually equals expected.
 template<typename T>
-void eventually_eq(
+::testing::AssertionResult eventually_eq(
     const std::function<T()> &actual,
     const T &expected,
-    const char *file,
-    const int line,
-    const std::chrono::milliseconds interval = std::chrono::milliseconds(1),
-    const std::chrono::milliseconds timeout = std::chrono::seconds(1)
+    const std::chrono::milliseconds timeout,
+    const std::chrono::milliseconds interval
 ) {
-    eventually_compare<T>(
+    return eventually_compare<T>(
         actual,
         expected,
         [](const T &a, const T &b) { return a == b; },
         "EQ",
         "==",
-        file,
-        line,
         timeout,
         interval
     );
 }
 
-/// @brief Asserts that one value will eventually become less than or equal to
-/// another
-/// @tparam T The type of values being compared
-/// @param actual A function that returns the actual value to be compared
-/// @param expected The expected value to compare against
-/// @param file The source file name (for proper stack traces)
-/// @param line The source line number (for proper stack traces)
-/// @param interval Time to wait between checks (default: 1 millisecond)
-/// @param timeout Maximum time to wait for the condition (default: 1 second)
+/// @brief checks that actual() eventually becomes less than or equal to expected.
 template<typename T>
-void eventually_le(
+::testing::AssertionResult eventually_le(
     const std::function<T()> &actual,
     const T &expected,
-    const char *file,
-    const int line,
-    const std::chrono::milliseconds interval = std::chrono::milliseconds(1),
-    const std::chrono::milliseconds timeout = std::chrono::seconds(1)
+    const std::chrono::milliseconds timeout,
+    const std::chrono::milliseconds interval
 ) {
-    eventually_compare<T>(
+    return eventually_compare<T>(
         actual,
         expected,
         [](const T &a, const T &b) { return a <= b; },
         "LE",
         "<=",
-        file,
-        line,
         timeout,
         interval
     );
 }
 
-/// @brief Asserts that one value will eventually become greater than or equal to
-/// another
-/// @tparam T The type of values being compared
-/// @param actual A function that returns the actual value to be compared
-/// @param expected The expected value to compare against
-/// @param file The source file name (for proper stack traces)
-/// @param line The source line number (for proper stack traces)
-/// @param interval Time to wait between checks (default: 1 millisecond)
-/// @param timeout Maximum time to wait for the condition (default: 1 second)
+/// @brief checks that actual() eventually becomes greater than or equal to expected.
 template<typename T>
-void eventually_ge(
+::testing::AssertionResult eventually_ge(
     const std::function<T()> &actual,
     const T &expected,
-    const char *file,
-    const int line,
-    const std::chrono::milliseconds interval = std::chrono::milliseconds(1),
-    const std::chrono::milliseconds timeout = std::chrono::seconds(1)
+    const std::chrono::milliseconds timeout,
+    const std::chrono::milliseconds interval
 ) {
-    eventually_compare<T>(
+    return eventually_compare<T>(
         actual,
         expected,
         [](const T &a, const T &b) { return a >= b; },
         "GE",
         ">=",
-        file,
-        line,
         timeout,
         interval
     );
 }
 
-inline void eventually_nil(
+/// @brief checks that actual() eventually returns a nil error.
+inline ::testing::AssertionResult eventually_nil(
     const std::function<errors::Error()> &actual,
-    const char *file,
-    const int line,
-    const std::chrono::milliseconds timeout = std::chrono::seconds(1),
-    const std::chrono::milliseconds interval = std::chrono::milliseconds(1)
+    const std::chrono::milliseconds timeout,
+    const std::chrono::milliseconds interval
 ) {
     errors::Error last_error;
-    eventually(
+    return eventually(
         [&]() {
             last_error = actual();
             return !last_error;
         },
         [&]() {
             std::stringstream ss;
-            ss << "EVENTUALLY_NIL timed out after "
-               << std::chrono::duration_cast<std::chrono::milliseconds>(timeout).count()
+            ss << "EVENTUALLY_NIL timed out after " << timeout.count()
                << "ms. Expected NIL, but got " << last_error;
             return ss.str();
         },
-        file,
-        line,
         timeout,
         interval
     );
 }
 
-/// @brief macro for asserting eventual equality with default timeout and interval
-/// @param actual The actual value or expression to evaluate
-/// @param expected The expected value to compare against
-#define ASSERT_EVENTUALLY_EQ(actual, expected)                                         \
-    x::testutil::eventually_eq<decltype(actual)>(                                      \
-        [&]() { return (actual); },                                                    \
-        (expected),                                                                    \
-        __FILE__,                                                                      \
-        __LINE__                                                                       \
+/// @brief checks that condition() eventually returns expected.
+inline ::testing::AssertionResult eventually_bool(
+    const std::function<bool()> &condition,
+    const bool expected,
+    const std::chrono::milliseconds timeout,
+    const std::chrono::milliseconds interval
+) {
+    return eventually(
+        [&]() { return condition() == expected; },
+        [&]() {
+            const std::string_view want = expected ? "TRUE" : "FALSE";
+            const std::string_view got = expected ? "FALSE" : "TRUE";
+            std::stringstream ss;
+            ss << "EVENTUALLY_" << want << " timed out after " << timeout.count()
+               << "ms. Expected " << want << ", but got " << got;
+            return ss.str();
+        },
+        timeout,
+        interval
+    );
+}
+}
+
+#define X_TESTUTIL_EVENTUALLY_CMP_(                                                    \
+    op,                                                                                \
+    actual,                                                                            \
+    expected,                                                                          \
+    timeout,                                                                           \
+    interval,                                                                          \
+    on_failure                                                                         \
+)                                                                                      \
+    GTEST_ASSERT_(                                                                     \
+        x::testutil::eventually_##op<decltype(actual)>(                                \
+            [&]() { return (actual); },                                                \
+            (expected),                                                                \
+            (timeout),                                                                 \
+            (interval)                                                                 \
+        ),                                                                             \
+        on_failure                                                                     \
     )
 
-/// @brief macro for asserting eventual equality with custom timeout and interval
-/// @param actual The actual value or expression to evaluate
-/// @param expected The expected value to compare against
-/// @param timeout Maximum time to wait for equality
-/// @param interval Time to wait between checks
+#define X_TESTUTIL_EVENTUALLY_NIL_(expr, timeout, interval, on_failure)                \
+    GTEST_ASSERT_(                                                                     \
+        x::testutil::eventually_nil([&]() { return (expr); }, (timeout), (interval)),  \
+        on_failure                                                                     \
+    )
+
+#define X_TESTUTIL_EVENTUALLY_BOOL_(expr, expected, timeout, interval, on_failure)     \
+    GTEST_ASSERT_(                                                                     \
+        x::testutil::eventually_bool(                                                  \
+            [&]() { return (expr); },                                                  \
+            (expected),                                                                \
+            (timeout),                                                                 \
+            (interval)                                                                 \
+        ),                                                                             \
+        on_failure                                                                     \
+    )
+
+/// @brief asserts that actual eventually equals expected.
 #define ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(actual, expected, timeout, interval)         \
-    x::testutil::eventually_eq<decltype(actual)>(                                      \
-        [&]() { return (actual); },                                                    \
-        (expected),                                                                    \
-        __FILE__,                                                                      \
-        __LINE__,                                                                      \
-        (interval),                                                                    \
-        (timeout)                                                                      \
+    X_TESTUTIL_EVENTUALLY_CMP_(                                                        \
+        eq,                                                                            \
+        actual,                                                                        \
+        expected,                                                                      \
+        timeout,                                                                       \
+        interval,                                                                      \
+        GTEST_FATAL_FAILURE_                                                           \
     )
-
-/// @brief macro for asserting eventual less than or equal with default timeout and
-/// interval
-/// @param actual The actual value or expression to evaluate
-/// @param expected The expected value to compare against
-#define ASSERT_EVENTUALLY_LE(actual, expected)                                         \
-    x::testutil::eventually_le<decltype(actual)>(                                      \
-        [&]() { return (actual); },                                                    \
-        (expected),                                                                    \
-        __FILE__,                                                                      \
-        __LINE__                                                                       \
+/// @brief expects that actual eventually equals expected.
+#define EXPECT_EVENTUALLY_EQ_WITH_TIMEOUT(actual, expected, timeout, interval)         \
+    X_TESTUTIL_EVENTUALLY_CMP_(                                                        \
+        eq,                                                                            \
+        actual,                                                                        \
+        expected,                                                                      \
+        timeout,                                                                       \
+        interval,                                                                      \
+        GTEST_NONFATAL_FAILURE_                                                        \
     )
-
-/// @brief macro for asserting eventual less than or equal with custom timeout and
-/// interval
-/// @param actual The actual value or expression to evaluate
-/// @param expected The expected value to compare against
-/// @param timeout Maximum time to wait for the condition
-/// @param interval Time to wait between checks
+/// @brief asserts that actual eventually becomes less than or equal to expected.
 #define ASSERT_EVENTUALLY_LE_WITH_TIMEOUT(actual, expected, timeout, interval)         \
-    x::testutil::eventually_le<decltype(actual)>(                                      \
-        [&]() { return (actual); },                                                    \
-        (expected),                                                                    \
-        __FILE__,                                                                      \
-        __LINE__,                                                                      \
-        (interval),                                                                    \
-        (timeout)                                                                      \
+    X_TESTUTIL_EVENTUALLY_CMP_(                                                        \
+        le,                                                                            \
+        actual,                                                                        \
+        expected,                                                                      \
+        timeout,                                                                       \
+        interval,                                                                      \
+        GTEST_FATAL_FAILURE_                                                           \
     )
-
-/// @brief macro for asserting eventual greater than or equal with default timeout and
-/// interval
-/// @param actual The actual value or expression to evaluate
-/// @param expected The expected value to compare against
-#define ASSERT_EVENTUALLY_GE(actual, expected)                                         \
-    x::testutil::eventually_ge<decltype(actual)>(                                      \
-        [&]() { return (actual); },                                                    \
-        (expected),                                                                    \
-        __FILE__,                                                                      \
-        __LINE__                                                                       \
+/// @brief expects that actual eventually becomes less than or equal to expected.
+#define EXPECT_EVENTUALLY_LE_WITH_TIMEOUT(actual, expected, timeout, interval)         \
+    X_TESTUTIL_EVENTUALLY_CMP_(                                                        \
+        le,                                                                            \
+        actual,                                                                        \
+        expected,                                                                      \
+        timeout,                                                                       \
+        interval,                                                                      \
+        GTEST_NONFATAL_FAILURE_                                                        \
     )
-
-/// @brief macro for asserting eventual greater than or equal with custom timeout and
-/// interval
-/// @param actual The actual value or expression to evaluate
-/// @param expected The expected value to compare against
-/// @param timeout Maximum time to wait for the condition
-/// @param interval Time to wait between checks
+/// @brief asserts that actual eventually becomes greater than or equal to expected.
 #define ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(actual, expected, timeout, interval)         \
-    x::testutil::eventually_ge<decltype(actual)>(                                      \
-        [&]() { return (actual); },                                                    \
-        (expected),                                                                    \
-        __FILE__,                                                                      \
-        __LINE__,                                                                      \
-        (interval),                                                                    \
-        (timeout)                                                                      \
+    X_TESTUTIL_EVENTUALLY_CMP_(                                                        \
+        ge,                                                                            \
+        actual,                                                                        \
+        expected,                                                                      \
+        timeout,                                                                       \
+        interval,                                                                      \
+        GTEST_FATAL_FAILURE_                                                           \
+    )
+/// @brief expects that actual eventually becomes greater than or equal to expected.
+#define EXPECT_EVENTUALLY_GE_WITH_TIMEOUT(actual, expected, timeout, interval)         \
+    X_TESTUTIL_EVENTUALLY_CMP_(                                                        \
+        ge,                                                                            \
+        actual,                                                                        \
+        expected,                                                                      \
+        timeout,                                                                       \
+        interval,                                                                      \
+        GTEST_NONFATAL_FAILURE_                                                        \
+    )
+/// @brief asserts that the error expr eventually becomes nil.
+#define ASSERT_EVENTUALLY_NIL_WITH_TIMEOUT(expr, timeout, interval)                    \
+    X_TESTUTIL_EVENTUALLY_NIL_(expr, timeout, interval, GTEST_FATAL_FAILURE_)
+/// @brief expects that the error expr eventually becomes nil.
+#define EXPECT_EVENTUALLY_NIL_WITH_TIMEOUT(expr, timeout, interval)                    \
+    X_TESTUTIL_EVENTUALLY_NIL_(expr, timeout, interval, GTEST_NONFATAL_FAILURE_)
+/// @brief asserts that expr eventually becomes true.
+#define ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(expr, timeout, interval)                   \
+    X_TESTUTIL_EVENTUALLY_BOOL_(expr, true, timeout, interval, GTEST_FATAL_FAILURE_)
+/// @brief expects that expr eventually becomes true.
+#define EXPECT_EVENTUALLY_TRUE_WITH_TIMEOUT(expr, timeout, interval)                   \
+    X_TESTUTIL_EVENTUALLY_BOOL_(expr, true, timeout, interval, GTEST_NONFATAL_FAILURE_)
+/// @brief asserts that expr eventually becomes false.
+#define ASSERT_EVENTUALLY_FALSE_WITH_TIMEOUT(expr, timeout, interval)                  \
+    X_TESTUTIL_EVENTUALLY_BOOL_(expr, false, timeout, interval, GTEST_FATAL_FAILURE_)
+/// @brief expects that expr eventually becomes false.
+#define EXPECT_EVENTUALLY_FALSE_WITH_TIMEOUT(expr, timeout, interval)                  \
+    X_TESTUTIL_EVENTUALLY_BOOL_(expr, false, timeout, interval, GTEST_NONFATAL_FAILURE_)
+
+#define ASSERT_EVENTUALLY_EQ(actual, expected)                                         \
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(                                                 \
+        actual,                                                                        \
+        expected,                                                                      \
+        x::testutil::DEFAULT_TIMEOUT,                                                  \
+        x::testutil::DEFAULT_INTERVAL                                                  \
+    )
+#define EXPECT_EVENTUALLY_EQ(actual, expected)                                         \
+    EXPECT_EVENTUALLY_EQ_WITH_TIMEOUT(                                                 \
+        actual,                                                                        \
+        expected,                                                                      \
+        x::testutil::DEFAULT_TIMEOUT,                                                  \
+        x::testutil::DEFAULT_INTERVAL                                                  \
+    )
+#define ASSERT_EVENTUALLY_LE(actual, expected)                                         \
+    ASSERT_EVENTUALLY_LE_WITH_TIMEOUT(                                                 \
+        actual,                                                                        \
+        expected,                                                                      \
+        x::testutil::DEFAULT_TIMEOUT,                                                  \
+        x::testutil::DEFAULT_INTERVAL                                                  \
+    )
+#define EXPECT_EVENTUALLY_LE(actual, expected)                                         \
+    EXPECT_EVENTUALLY_LE_WITH_TIMEOUT(                                                 \
+        actual,                                                                        \
+        expected,                                                                      \
+        x::testutil::DEFAULT_TIMEOUT,                                                  \
+        x::testutil::DEFAULT_INTERVAL                                                  \
+    )
+#define ASSERT_EVENTUALLY_GE(actual, expected)                                         \
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(                                                 \
+        actual,                                                                        \
+        expected,                                                                      \
+        x::testutil::DEFAULT_TIMEOUT,                                                  \
+        x::testutil::DEFAULT_INTERVAL                                                  \
+    )
+#define EXPECT_EVENTUALLY_GE(actual, expected)                                         \
+    EXPECT_EVENTUALLY_GE_WITH_TIMEOUT(                                                 \
+        actual,                                                                        \
+        expected,                                                                      \
+        x::testutil::DEFAULT_TIMEOUT,                                                  \
+        x::testutil::DEFAULT_INTERVAL                                                  \
+    )
+#define ASSERT_EVENTUALLY_NIL(expr)                                                    \
+    ASSERT_EVENTUALLY_NIL_WITH_TIMEOUT(                                                \
+        expr,                                                                          \
+        x::testutil::DEFAULT_TIMEOUT,                                                  \
+        x::testutil::DEFAULT_INTERVAL                                                  \
+    )
+#define EXPECT_EVENTUALLY_NIL(expr)                                                    \
+    EXPECT_EVENTUALLY_NIL_WITH_TIMEOUT(                                                \
+        expr,                                                                          \
+        x::testutil::DEFAULT_TIMEOUT,                                                  \
+        x::testutil::DEFAULT_INTERVAL                                                  \
+    )
+#define ASSERT_EVENTUALLY_TRUE(expr)                                                   \
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(                                               \
+        expr,                                                                          \
+        x::testutil::DEFAULT_TIMEOUT,                                                  \
+        x::testutil::DEFAULT_INTERVAL                                                  \
+    )
+#define EXPECT_EVENTUALLY_TRUE(expr)                                                   \
+    EXPECT_EVENTUALLY_TRUE_WITH_TIMEOUT(                                               \
+        expr,                                                                          \
+        x::testutil::DEFAULT_TIMEOUT,                                                  \
+        x::testutil::DEFAULT_INTERVAL                                                  \
+    )
+#define ASSERT_EVENTUALLY_FALSE(expr)                                                  \
+    ASSERT_EVENTUALLY_FALSE_WITH_TIMEOUT(                                              \
+        expr,                                                                          \
+        x::testutil::DEFAULT_TIMEOUT,                                                  \
+        x::testutil::DEFAULT_INTERVAL                                                  \
+    )
+#define EXPECT_EVENTUALLY_FALSE(expr)                                                  \
+    EXPECT_EVENTUALLY_FALSE_WITH_TIMEOUT(                                              \
+        expr,                                                                          \
+        x::testutil::DEFAULT_TIMEOUT,                                                  \
+        x::testutil::DEFAULT_INTERVAL                                                  \
     )
 
-/// @brief macro for asserting eventual equality with default timeout and interval using
-/// a function
-/// @param fn The function to evaluate
-/// @param expected The expected value to compare against
-#define ASSERT_EVENTUALLY_EQ_F(fn, expected)                                           \
-    x::testutil::eventually_eq<decltype((fn) ())>(                                     \
-        std::function<decltype((fn) ())()>(fn),                                        \
-        (expected),                                                                    \
-        __FILE__,                                                                      \
-        __LINE__                                                                       \
-    )
-
-/// @brief macro for asserting eventual equality with custom timeout and interval using
-/// a function
-/// @param fn The function to evaluate
-/// @param expected The expected value to compare against
-/// @param timeout Maximum time to wait for equality
-/// @param interval Time to wait between checks
+/// @brief the _F forms take a function fn and check the value that fn() returns.
+#define ASSERT_EVENTUALLY_EQ_F(fn, expected) ASSERT_EVENTUALLY_EQ((fn) (), expected)
+#define EXPECT_EVENTUALLY_EQ_F(fn, expected) EXPECT_EVENTUALLY_EQ((fn) (), expected)
+#define ASSERT_EVENTUALLY_LE_F(fn, expected) ASSERT_EVENTUALLY_LE((fn) (), expected)
+#define EXPECT_EVENTUALLY_LE_F(fn, expected) EXPECT_EVENTUALLY_LE((fn) (), expected)
+#define ASSERT_EVENTUALLY_GE_F(fn, expected) ASSERT_EVENTUALLY_GE((fn) (), expected)
+#define EXPECT_EVENTUALLY_GE_F(fn, expected) EXPECT_EVENTUALLY_GE((fn) (), expected)
 #define ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(fn, expected, timeout, interval)           \
-    x::testutil::eventually_eq<decltype((fn) ())>(                                     \
-        std::function<decltype((fn) ())()>(fn),                                        \
-        (expected),                                                                    \
-        __FILE__,                                                                      \
-        __LINE__,                                                                      \
-        (interval),                                                                    \
-        (timeout)                                                                      \
-    )
-
-/// @brief macro for asserting eventual less than or equal with default timeout and
-/// interval using a function
-/// @param fn The function to evaluate
-/// @param expected The expected value to compare against
-#define ASSERT_EVENTUALLY_LE_F(fn, expected)                                           \
-    x::testutil::eventually_le<decltype((fn) ())>(                                     \
-        std::function<decltype((fn) ())()>(fn),                                        \
-        (expected),                                                                    \
-        __FILE__,                                                                      \
-        __LINE__                                                                       \
-    )
-
-/// @brief macro for asserting eventual less than or equal with custom timeout and
-/// interval using a function
-/// @param fn The function to evaluate
-/// @param expected The expected value to compare against
-/// @param timeout Maximum time to wait for the condition
-/// @param interval Time to wait between checks
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT((fn) (), expected, timeout, interval)
+#define EXPECT_EVENTUALLY_EQ_F_WITH_TIMEOUT(fn, expected, timeout, interval)           \
+    EXPECT_EVENTUALLY_EQ_WITH_TIMEOUT((fn) (), expected, timeout, interval)
 #define ASSERT_EVENTUALLY_LE_F_WITH_TIMEOUT(fn, expected, timeout, interval)           \
-    x::testutil::eventually_le<decltype((fn) ())>(                                     \
-        std::function<decltype((fn) ())()>(fn),                                        \
-        (expected),                                                                    \
-        __FILE__,                                                                      \
-        __LINE__,                                                                      \
-        (interval),                                                                    \
-        (timeout)                                                                      \
-    )
-
-/// @brief macro for asserting eventual greater than or equal with default timeout and
-/// interval using a function
-/// @param fn The function to evaluate
-/// @param expected The expected value to compare against
-#define ASSERT_EVENTUALLY_GE_F(fn, expected)                                           \
-    x::testutil::eventually_ge<decltype((fn) ())>(                                     \
-        std::function<decltype((fn) ())()>(fn),                                        \
-        (expected),                                                                    \
-        __FILE__,                                                                      \
-        __LINE__                                                                       \
-    )
-
-/// @brief macro for asserting eventual greater than or equal with custom timeout and
-/// interval using a function
-/// @param fn The function to evaluate
-/// @param expected The expected value to compare against
-/// @param timeout Maximum time to wait for the condition
-/// @param interval Time to wait between checks
+    ASSERT_EVENTUALLY_LE_WITH_TIMEOUT((fn) (), expected, timeout, interval)
+#define EXPECT_EVENTUALLY_LE_F_WITH_TIMEOUT(fn, expected, timeout, interval)           \
+    EXPECT_EVENTUALLY_LE_WITH_TIMEOUT((fn) (), expected, timeout, interval)
 #define ASSERT_EVENTUALLY_GE_F_WITH_TIMEOUT(fn, expected, timeout, interval)           \
-    x::testutil::eventually_ge<decltype((fn) ())>(                                     \
-        std::function<decltype((fn) ())()>(fn),                                        \
-        (expected),                                                                    \
-        __FILE__,                                                                      \
-        __LINE__,                                                                      \
-        (interval),                                                                    \
-        (timeout)                                                                      \
-    )
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT((fn) (), expected, timeout, interval)
+#define EXPECT_EVENTUALLY_GE_F_WITH_TIMEOUT(fn, expected, timeout, interval)           \
+    EXPECT_EVENTUALLY_GE_WITH_TIMEOUT((fn) (), expected, timeout, interval)
 
+namespace x::testutil {
 /// @brief Helper function for ASSERT_NIL_P macro that works with MSVC
 /// @tparam Pair The pair type (automatically deduced)
 /// @param pair_result The pair to check
-/// @param file The source file name
+/// @param file The source filename
 /// @param line The source line number
 /// @return The first element of the pair (the result value) if successful
 template<typename Pair>
@@ -443,7 +445,7 @@ auto assert_nil_p(Pair &&pair_result, const char *file, const int line)
 /// @tparam Pair The pair type (automatically deduced)
 /// @param pair_result The pair to check
 /// @param expected The expected error
-/// @param file The source file name
+/// @param file The source filename
 /// @param line The source line number
 /// @return The first element of the pair (the result value) if error matches
 template<typename Pair>
@@ -470,6 +472,14 @@ auto assert_occurred_as_p(
         ASSERT_FALSE(_xtest_err) << _xtest_err;                                        \
     } while (0)
 
+/// @brief macro expecting that the provided errors::Error is NIL. Unlike ASSERT_NIL, it
+/// does not return, so it works in a function that returns a value.
+#define EXPECT_NIL(expr)                                                               \
+    do {                                                                               \
+        const auto &_xtest_err = (expr);                                               \
+        EXPECT_FALSE(_xtest_err) << _xtest_err;                                        \
+    } while (0)
+
 /// @brief macro asserting that the provided errors::Error is the same as the
 /// provided error.
 #define ASSERT_OCCURRED_AS(expr, err)                                                  \
@@ -487,224 +497,18 @@ auto assert_occurred_as_p(
 #define ASSERT_OCCURRED_AS_P(pair_expr, err)                                           \
     x::testutil::assert_occurred_as_p((pair_expr), (err), __FILE__, __LINE__)
 
+/// @brief expects v to come back from protobuf unchanged, comparing the JSON of each.
+template<typename T>
+void expect_proto_round_trip(const T &v) {
+    const auto pb = ASSERT_NIL_P(v.to_proto());
+    const auto parsed = ASSERT_NIL_P(T::from_proto(pb));
+    EXPECT_EQ(parsed.to_json(), v.to_json());
+}
+
 /// @brief macro asserting that the provided error matches the expeced err via a call
 /// to err.matches(expect).
 #define ASSERT_MATCHES(err, expected)                                                  \
     ASSERT_TRUE((err).matches(expected))                                               \
         << "Expected error to match " << (expected) << ", but got " << (err);
-
-/// @brief macro asserting that the provided error will eventually be NIL.
-/// @param expr The expression to evaluate
-#define ASSERT_EVENTUALLY_NIL(expr)                                                    \
-    x::testutil::eventually_nil([&]() { return (expr); }, __FILE__, __LINE__)
-
-/// @brief macro asserting that the provided error will eventually be NIL, with a
-/// custom timeout and interval.
-/// @param expr The expression to evaluate
-/// @param timeout Maximum time to wait for the error to become nil
-/// @param interval Time to wait between checks
-#define ASSERT_EVENTUALLY_NIL_WITH_TIMEOUT(expr, timeout, interval)                    \
-    x::testutil::eventually_nil(                                                       \
-        [&]() { return (expr); },                                                      \
-        __FILE__,                                                                      \
-        __LINE__,                                                                      \
-        (timeout),                                                                     \
-        (interval)                                                                     \
-    )
-
-/// @brief Asserts that a pair's error component will eventually become nil and
-/// returns the value component
-/// @tparam T The type of the value component in the pair
-/// @tparam DurationTimeout Type of the timeout duration
-/// @tparam DurationInterval Type of the interval duration
-/// @param actual A function that returns the pair to be checked
-/// @param file The source file name (for proper stack traces)
-/// @param line The source line number (for proper stack traces)
-/// @param timeout Maximum time to wait for the error to become nil (default: 1
-/// second)
-/// @param interval Time to wait between checks (default: 1 millisecond)
-/// @return The value component of the pair once the error becomes nil
-/// @throws Testing::AssertionFailure if the error does not become nil within the
-/// timeout period
-template<
-    typename T,
-    typename DurationTimeout = std::chrono::milliseconds,
-    typename DurationInterval = std::chrono::milliseconds>
-T eventually_nil_p(
-    const std::function<std::pair<T, errors::Error>()> &actual,
-    const char *file,
-    const int line,
-    const DurationTimeout &timeout = std::chrono::seconds(1),
-    const DurationInterval &interval = std::chrono::milliseconds(1)
-) {
-    std::pair<T, errors::Error> result;
-
-    // Convert timeout and interval to std::chrono::milliseconds
-    const auto timeout_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-        timeout
-    );
-    const auto interval_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-        interval
-    );
-
-    try {
-        eventually(
-            [&]() {
-                result = actual();
-                return !result.second;
-            },
-            [&]() {
-                std::stringstream ss;
-                ss << "EVENTUALLY_NIL_P timed out after "
-                   << std::chrono::duration_cast<std::chrono::milliseconds>(timeout_ms)
-                          .count()
-                   << "ms. Expected NIL, but got " << result.second;
-                return ss.str();
-            },
-            file,
-            line,
-            timeout_ms,
-            interval_ms
-        );
-    } catch (const ::testing::AssertionException &) {
-        // Return the value part even though the error isn't nil
-        // This allows the test to continue and potentially diagnose other issues
-        return std::move(result.first);
-    }
-
-    return std::move(result.first);
-}
-
-/// @brief macro for asserting that a pair's error component will eventually become nil
-/// with default timeout and interval
-/// @param expr The expression returning the pair to evaluate
-/// @return The value component of the pair once the error becomes nil
-#define ASSERT_EVENTUALLY_NIL_P(expr)                                                  \
-    x::testutil::eventually_nil_p<                                                     \
-        typename std::remove_reference<decltype((expr).first)>::type>(                 \
-        [&]() { return (expr); },                                                      \
-        __FILE__,                                                                      \
-        __LINE__                                                                       \
-    )
-
-/// @brief macro for asserting that a pair's error component will eventually become nil
-/// with custom timeout and interval
-/// @param expr The expression returning the pair to evaluate
-/// @param timeout Maximum time to wait for the error to become nil
-/// @param interval Time to wait between checks
-/// @return The value component of the pair once the error becomes nil
-#define ASSERT_EVENTUALLY_NIL_P_WITH_TIMEOUT(expr, timeout, interval)                  \
-    x::testutil::eventually_nil_p<                                                     \
-        typename std::remove_reference<decltype((expr).first)>::type>(                 \
-        [&]() { return (expr); },                                                      \
-        __FILE__,                                                                      \
-        __LINE__,                                                                      \
-        (timeout),                                                                     \
-        (interval)                                                                     \
-    )
-
-/// @brief Asserts that a boolean condition will eventually become false
-/// @param condition A function that returns the boolean condition to check
-/// @param file The source file name (for proper stack traces)
-/// @param line The source line number (for proper stack traces)
-/// @param timeout Maximum time to wait for the condition (default: 1 second)
-/// @param interval Time to wait between checks (default: 1 millisecond)
-inline void eventually_false(
-    const std::function<bool()> &condition,
-    const char *file,
-    const int line,
-    const std::chrono::milliseconds timeout = std::chrono::seconds(1),
-    const std::chrono::milliseconds interval = std::chrono::milliseconds(1)
-) {
-    bool last_value = false;
-    eventually(
-        [&]() {
-            last_value = condition();
-            return !last_value;
-        },
-        [&]() {
-            std::stringstream ss;
-            ss << "EVENTUALLY_FALSE timed out after "
-               << std::chrono::duration_cast<std::chrono::milliseconds>(timeout).count()
-               << "ms. Expected FALSE, but got TRUE";
-            return ss.str();
-        },
-        file,
-        line,
-        timeout,
-        interval
-    );
-}
-
-/// @brief Asserts that a boolean condition will eventually become true
-/// @param condition A function that returns the boolean condition to check
-/// @param file The source file name (for proper stack traces)
-/// @param line The source line number (for proper stack traces)
-/// @param timeout Maximum time to wait for the condition (default: 1 second)
-/// @param interval Time to wait between checks (default: 1 millisecond)
-inline void eventually_true(
-    const std::function<bool()> &condition,
-    const char *file,
-    const int line,
-    const std::chrono::milliseconds timeout = std::chrono::seconds(1),
-    const std::chrono::milliseconds interval = std::chrono::milliseconds(1)
-) {
-    bool last_value = false;
-    eventually(
-        [&]() {
-            last_value = condition();
-            return last_value;
-        },
-        [&]() {
-            std::stringstream ss;
-            ss << "EVENTUALLY_TRUE timed out after "
-               << std::chrono::duration_cast<std::chrono::milliseconds>(timeout).count()
-               << "ms. Expected TRUE, but got FALSE";
-            return ss.str();
-        },
-        file,
-        line,
-        timeout,
-        interval
-    );
-}
-
-/// @brief macro for asserting that a condition will eventually become false
-/// @param expr The expression to evaluate
-#define ASSERT_EVENTUALLY_FALSE(expr)                                                  \
-    x::testutil::eventually_false([&]() { return (expr); }, __FILE__, __LINE__)
-
-/// @brief macro for asserting that a condition will eventually become false with custom
-/// timeout and interval
-/// @param expr The expression to evaluate
-/// @param timeout Maximum time to wait for the condition
-/// @param interval Time to wait between checks
-#define ASSERT_EVENTUALLY_FALSE_WITH_TIMEOUT(expr, timeout, interval)                  \
-    x::testutil::eventually_false(                                                     \
-        [&]() { return (expr); },                                                      \
-        __FILE__,                                                                      \
-        __LINE__,                                                                      \
-        (timeout),                                                                     \
-        (interval)                                                                     \
-    )
-
-/// @brief macro for asserting that a condition will eventually become true
-/// @param expr The expression to evaluate
-#define ASSERT_EVENTUALLY_TRUE(expr)                                                   \
-    x::testutil::eventually_true([&]() { return (expr); }, __FILE__, __LINE__)
-
-/// @brief macro for asserting that a condition will eventually become true with custom
-/// timeout and interval
-/// @param expr The expression to evaluate
-/// @param timeout Maximum time to wait for the condition
-/// @param interval Time to wait between checks
-#define ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(expr, timeout, interval)                   \
-    x::testutil::eventually_true(                                                      \
-        [&]() { return (expr); },                                                      \
-        __FILE__,                                                                      \
-        __LINE__,                                                                      \
-        (timeout),                                                                     \
-        (interval)                                                                     \
-    )
 
 }

@@ -8,7 +8,9 @@
 #  included in the file licenses/APL.txt.
 
 
-from console.schematic.symbol import PropertyDict, Symbol
+from playwright.sync_api import Locator
+
+from console.schematic.symbol import Properties, Symbol
 
 
 class Valve(Symbol):
@@ -20,8 +22,8 @@ class Valve(Symbol):
         self,
         *,
         label: str,
-        state_channel: str,
-        command_channel: str,
+        state_channel: str | None = None,
+        command_channel: str | None = None,
         show_control_chip: bool = True,
         activation_delay: float | None = None,
         symbol_type: str = "Generic",
@@ -29,15 +31,15 @@ class Valve(Symbol):
     ):
         """Initialize a valve symbol with configuration.
 
-        Args:
-            label: Display label for the symbol
-            state_channel: Channel name for valve state
-            command_channel: Channel name for valve commands
-            show_control_chip: Whether to show the control chip (optional)
-            activation_delay: Milliseconds the valve must be held before it
-                actuates (optional)
-            symbol_type: The type of symbol (default: "Valve")
-            rotatable: Whether the symbol can be rotated (default: True)
+        :param label: Display label for the symbol
+        :param state_channel: Channel name for valve state. Defaults to no channel.
+        :param command_channel: Channel name for valve commands. Defaults to no
+            channel.
+        :param show_control_chip: Whether to show the control chip (optional)
+        :param activation_delay: Milliseconds the valve must be held before it actuates
+            (optional)
+        :param symbol_type: The type of symbol (default: "Valve")
+        :param rotatable: Whether the symbol can be rotated (default: True)
         """
         super().__init__(label=label, symbol_type=symbol_type, rotatable=rotatable)
         self.state_channel = state_channel
@@ -57,69 +59,41 @@ class Valve(Symbol):
     def set_properties(
         self,
         *,
-        channel_name: str | None = None,
         state_channel: str | None = None,
         command_channel: str | None = None,
         show_control_chip: bool | None = None,
         activation_delay: float | None = None,
     ) -> None:
-        """Set Valve properties including channel settings."""
-        self.click()
-
-        # Navigate to Properties > Control tab
-        self.open_properties_tab()
-        self.page.get_by_text("Control").last.click()
-
-        if state_channel is not None:
-            self.set_channel(section="State", channel_name=state_channel)
-
-        if command_channel is not None:
-            self.set_channel(section="Command", channel_name=command_channel)
-
+        """Set the channels of the valve's state and its click settings."""
+        if state_channel is not None or command_channel is not None:
+            self.bind_state(channel=state_channel, command=command_channel)
+        if show_control_chip is None and activation_delay is None:
+            return
+        self.open_form_tab("control")
         if activation_delay is not None:
             self.layout.fill_input_field("Delay", str(activation_delay))
             self.page.keyboard.press("Enter")
-
         if show_control_chip is not None:
-            chip_toggle = (
-                self.page.locator("text=Control chip")
-                .locator("..")
-                .locator("input[type='checkbox']")
-            )
-            if chip_toggle.count() > 0:
-                current_state = chip_toggle.is_checked()
-                if current_state != show_control_chip:
-                    chip_toggle.click()
+            chip_toggle = self._control_chip_toggle()
+            if chip_toggle.is_checked() != show_control_chip:
+                chip_toggle.click()
 
-    def get_properties(self, *, tab: str = "Control") -> PropertyDict:
-        """Get the current properties of the symbol"""
-        super().get_properties(tab=tab)
-
-        props: PropertyDict = {
-            "channel": "",
-            "activation_delay": -1.0,
-            "show_control_chip": False,
-            "mode": "",
+    def get_properties(self, *, tab: str = "Control") -> Properties:
+        """Get the channels of the valve's state and its control chip."""
+        state_channel, command_channel = self.state_channels()
+        self.open_form_tab("control")
+        return {
+            "state_channel": state_channel,
+            "command_channel": command_channel,
+            "show_control_chip": self._control_chip_toggle().is_checked(),
         }
 
-        state_channel = self.channel_trigger("State")
-        if state_channel.count() > 0:
-            props["state_channel"] = state_channel.inner_text().strip()
-
-        command_channel = self.channel_trigger("Command")
-        if command_channel.count() > 0:
-            props["command_channel"] = command_channel.inner_text().strip()
-
-        # Control chip
-        chip_toggle = (
+    def _control_chip_toggle(self) -> Locator:
+        return (
             self.page.locator("text=Control chip")
             .locator("..")
             .locator("input[type='checkbox']")
         )
-        if chip_toggle.count() > 0:
-            props["show_control_chip"] = chip_toggle.is_checked()
-
-        return props
 
     def press(self) -> None:
         """Press button."""

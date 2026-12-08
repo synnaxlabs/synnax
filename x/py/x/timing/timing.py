@@ -12,11 +12,10 @@ from __future__ import annotations
 import sys
 import time
 from collections.abc import Callable
-from typing import Literal, TypeVar
+from typing import Literal, Protocol
 
-from x.telem import CrudeTimeSpan, TimeSpan, TimeStamp
-
-T = TypeVar("T")
+from x.params import deprecate_positional
+from x.telem import CrudeTimeSpan, TimeSpan, Timestamp
 
 # How long before a precise deadline the OS sleep hands over to a spin. Windows timers
 # wake up to 0.5 ms late, so its margin is larger. A full spin is no more accurate, and
@@ -26,21 +25,53 @@ _SPIN_MARGIN = (
 ).nanoseconds
 
 
-def _sleep_until(deadline: int, *, precise: bool) -> None:
-    remaining = deadline - time.perf_counter_ns()
+class Clock(Protocol):
+    """Clock tells the time and blocks the thread. Loop, sleep, and poll run on one."""
+
+    def now(self) -> int:
+        """Returns the current time in nanoseconds on a monotonic scale."""
+        ...
+
+    def sleep(self, span: int) -> None:
+        """Blocks the thread for span nanoseconds. The thread can wake late, and a zero
+        span still lets other threads run.
+        """
+        ...
+
+
+class _SystemClock:
+    def now(self) -> int:
+        return time.perf_counter_ns()
+
+    def sleep(self, span: int) -> None:
+        time.sleep(span / 1e9)
+
+
+SYSTEM_CLOCK: Clock = _SystemClock()
+"""The host's monotonic performance counter, the default clock of sleep, poll, and
+Loop."""
+
+
+def _sleep_until(clock: Clock, deadline: int, *, precise: bool) -> None:
+    remaining = deadline - clock.now()
     if not precise:
-        if remaining > 0:
-            time.sleep(remaining / 1e9)
+        clock.sleep(max(remaining, 0))
         return
     # macOS wakes up to 50% late, so each OS sleep covers only half of what is left.
     while remaining > 2 * _SPIN_MARGIN:
-        time.sleep((remaining - _SPIN_MARGIN) / 2e9)
-        remaining = deadline - time.perf_counter_ns()
-    while time.perf_counter_ns() < deadline:
+        clock.sleep((remaining - _SPIN_MARGIN) // 2)
+        remaining = deadline - clock.now()
+    while clock.now() < deadline:
         pass
 
 
-def sleep(dur: CrudeTimeSpan, *, precise: bool = False) -> None:
+@deprecate_positional("precise")
+def sleep(
+    dur: CrudeTimeSpan,
+    *,
+    precise: bool = False,
+    clock: Clock = SYSTEM_CLOCK,
+) -> None:
     """Sleeps for the given duration.
 
     :param dur: The duration to sleep for. A float or int is a number of seconds, and a
@@ -48,11 +79,10 @@ def sleep(dur: CrudeTimeSpan, *, precise: bool = False) -> None:
     :param precise: Whether to wake within microseconds of the deadline. A precise sleep
         sleeps in the OS until shortly before the deadline, then busy-waits the rest, so
         it uses more CPU than the default sleep.
+    :param clock: The clock to sleep on. Defaults to the host's performance counter.
     """
     span = TimeSpan.from_seconds(dur)
-    if not precise:
-        return time.sleep(span.seconds)
-    return _sleep_until(time.perf_counter_ns() + span.nanoseconds, precise=True)
+    _sleep_until(clock, clock.now() + span.nanoseconds, precise=precise)
 
 
 class Timer:
@@ -62,14 +92,14 @@ class Timer:
     be queried.
     """
 
-    _start: TimeStamp
+    _start: Timestamp
 
     def __init__(self) -> None:
         self.reset()
 
     def elapsed(self) -> TimeSpan:
         """Returns the time elapsed since the timer was started."""
-        return TimeStamp(time.perf_counter_ns()) - self._start
+        return Timestamp(time.perf_counter_ns()) - self._start
 
     def start(self) -> None:
         """Starts the timer."""
@@ -77,7 +107,7 @@ class Timer:
 
     def reset(self) -> None:
         """Resets the timer to zero."""
-        self._start = TimeStamp(time.perf_counter_ns())
+        self._start = Timestamp(time.perf_counter_ns())
 
 
 class Loop:
@@ -97,25 +127,36 @@ class Loop:
     """Whether the loop uses a precise sleep."""
     counter: int
     """The number of iterations that have been run."""
+    _clock: Clock
     _start: int
     _last: int
     _deadline: int
 
-    def __init__(self, interval: CrudeTimeSpan, *, precise: bool = False):
+    @deprecate_positional("precise")
+    def __init__(
+        self,
+        interval: CrudeTimeSpan,
+        *,
+        precise: bool = False,
+        clock: Clock = SYSTEM_CLOCK,
+    ):
         """Creates a new Loop object with the given interval and precision.
 
         :param interval: The interval at which to run the loop. A float or int is a
             number of seconds, and a Rate is one period of that rate (1 Hz = 1 second).
         :param precise: Whether to wake within microseconds of each deadline. See
             sleep for the CPU cost.
+        :param clock: The clock to schedule on. Defaults to the host's performance
+            counter.
         """
+        self._clock = clock
         self.interval = TimeSpan.from_seconds(interval)
         self.precise = precise
         self._restart()
 
     def _restart(self) -> None:
         self.counter = 0
-        self._start = self._last = time.perf_counter_ns()
+        self._start = self._last = self._clock.now()
         self._deadline = self._start + self.interval.nanoseconds
 
     @property
@@ -129,7 +170,7 @@ class Loop:
         self._restart()
         return self
 
-    def __exit__(self, exc_type: object, exc_val: object, exc_tb: object) -> None:
+    def __exit__(self, *_: object) -> None:
         pass
 
     def __iter__(self) -> Loop:
@@ -137,9 +178,9 @@ class Loop:
 
     def __next__(self) -> None:
         interval = self.interval.nanoseconds
-        if time.perf_counter_ns() < self._deadline:
-            _sleep_until(self._deadline, precise=self.precise)
-        now = time.perf_counter_ns()
+        if self._clock.now() < self._deadline:
+            _sleep_until(self._clock, self._deadline, precise=self.precise)
+        now = self._clock.now()
         if now - self._deadline >= interval:
             self._deadline = now
         self._deadline += interval
@@ -158,11 +199,13 @@ class Loop:
         return True
 
 
-def poll(
+@deprecate_positional("timeout", "interval")
+def poll[T](
     func: Callable[[], T | None],
     *,
     timeout: CrudeTimeSpan,
     interval: CrudeTimeSpan = TimeSpan.SECOND,
+    clock: Clock = SYSTEM_CLOCK,
 ) -> T | None:
     """Repeatedly calls func until it returns a non-None value or the timeout expires.
 
@@ -171,14 +214,16 @@ def poll(
     :param timeout: Maximum time to poll for. A float or int is a number of seconds.
     :param interval: Time to sleep between calls to func. A float or int is a number of
     seconds.
+    :param clock: The clock to time out and sleep on. Defaults to the host's performance
+    counter.
     :returns: The first non-None return value from func, or None if the timeout expired.
     """
     timeout = TimeSpan.from_seconds(timeout)
     interval = TimeSpan.from_seconds(interval)
-    timer = Timer()
-    while timer.elapsed() < timeout:
+    deadline = clock.now() + timeout.nanoseconds
+    while clock.now() < deadline:
         result = func()
         if result is not None:
             return result
-        sleep(interval)
+        sleep(interval, clock=clock)
     return None

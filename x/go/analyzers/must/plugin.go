@@ -11,17 +11,7 @@ package must
 
 import (
 	"github.com/golangci/plugin-module-register/register"
-	"golang.org/x/tools/go/analysis"
+	"github.com/synnaxlabs/x/analyzers/common"
 )
 
-func init() { register.Plugin("must", newPlugin) }
-
-func newPlugin(any) (register.LinterPlugin, error) { return &plugin{}, nil }
-
-type plugin struct{}
-
-func (p *plugin) BuildAnalyzers() ([]*analysis.Analyzer, error) {
-	return []*analysis.Analyzer{Analyzer}, nil
-}
-
-func (p *plugin) GetLoadMode() string { return register.LoadModeSyntax }
+func init() { common.Register("must", register.LoadModeTypesInfo, Analyzer) }

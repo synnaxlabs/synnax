@@ -10,6 +10,8 @@
 #pragma once
 
 #include <functional>
+#include <mutex>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
@@ -30,10 +32,6 @@
 namespace driver::ni {
 /// @brief the configuration for a read task.
 struct ReadTaskConfig : common::BaseReadTaskConfig {
-    /// @brief the device key that will be used for the channels in the task. Read
-    /// tasks can specify multiple devices, one per channel. In this case, the
-    /// device key field is absent and automatically set to "cross-device".
-    const std::string device_key;
     /// @brief sets the timing source for the task. If not provided, the task will
     /// use software timing on digital tasks and the sample clock on analog tasks.
     const std::string timing_source;
@@ -43,8 +41,11 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// tasks without an explicit timing source and for counter read tasks (which
     /// only support on-demand timing).
     const bool software_timed;
+    /// @brief whether the task reads counter channels. DAQmx allows one counter
+    /// channel per DAQmx task on most devices.
+    const bool counter;
     /// @brief the indexes of the channels in the task.
-    /// Dynamically populated by querying the core.
+    /// Dynamically populated by querying the Core.
     std::set<synnax::channel::Key> indexes;
     /// @brief the configurations for each channel in the task.
     std::vector<std::unique_ptr<channel::Input>> channels;
@@ -55,10 +56,10 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// @brief Move constructor to allow transfer of ownership
     ReadTaskConfig(ReadTaskConfig &&other) noexcept:
         common::BaseReadTaskConfig(std::move(other)),
-        device_key(other.device_key),
         timing_source(other.timing_source),
         samples_per_chan(other.samples_per_chan),
         software_timed(other.software_timed),
+        counter(other.counter),
         indexes(std::move(other.indexes)),
         channels(std::move(other.channels)),
         skew_warn_on_count(other.skew_warn_on_count) {}
@@ -76,13 +77,13 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         common::TimingConfig timing_cfg = common::TimingConfig()
     ):
         BaseReadTaskConfig(cfg, timing_cfg),
-        device_key(cfg.field<std::string>("device", "cross-device")),
         timing_source(cfg.field<std::string>("timing_source", "")),
         samples_per_chan(sample_rate / stream_rate),
         software_timed(
             (this->timing_source.empty() && task_type == "ni_digital_read") ||
             task_type == "ni_counter_read"
         ),
+        counter(task_type == "ni_counter_read"),
         channels(cfg.map<std::unique_ptr<channel::Input>>(
             "channels",
             [&task_type](x::json::Parser &ch_cfg)
@@ -116,43 +117,21 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         if (err) {
             cfg.field_err(
                 "channels",
-                "failed to retrieve channels for task: " + err.data
+                "failed to retrieve channels for task: " + err.data()
             );
             return;
         }
         auto remote_channels = map_channel_keys(channel_vec);
-        std::unordered_map<std::string, synnax::device::Device> devices;
-        if (this->device_key != "cross-device") {
-            auto [device, device_err] = client->devices.retrieve(this->device_key);
-            if (device_err) {
-                cfg.field_err(
-                    "device",
-                    "failed to retrieve device for task: " + device_err.data
-                );
-                return;
-            }
-            devices[device.key] = device;
-        } else {
-            std::vector<std::string> dev_keys;
-            dev_keys.reserve(this->channels.size());
-            for (const auto &ch: this->channels)
-                dev_keys.push_back(ch->dev_key);
-            auto [devices_vec, dev_err] = client->devices.retrieve(dev_keys);
-            if (dev_err) {
-                cfg.field_err(
-                    "device",
-                    "failed to retrieve devices for task: " + dev_err.data
-                );
-                return;
-            }
-            devices = map_device_keys(devices_vec);
-        }
-        for (auto &ch: this->channels) {
+        std::vector<std::optional<::synnax::ni::device::Key>> dev_keys;
+        dev_keys.reserve(this->channels.size());
+        for (const auto &ch: this->channels)
+            dev_keys.push_back(ch->dev_key);
+        const auto aliases = retrieve_aliases(client, cfg, dev_keys);
+        if (aliases.empty()) return;
+        for (std::size_t i = 0; i < this->channels.size(); i++) {
+            auto &ch = this->channels[i];
             const auto &remote_ch = remote_channels.at(ch->synnax_key);
-            auto dev = this->device_key == "cross-device"
-                         ? devices.at(ch->dev_key)
-                         : devices.at(this->device_key);
-            ch->bind_remote_info(remote_ch, dev.location);
+            ch->bind_remote_info(remote_ch, aliases[i]);
             if (ch->ch.index != 0) this->indexes.insert(ch->ch.index);
         }
     }
@@ -174,15 +153,45 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         return chs;
     }
 
-    [[nodiscard]] x::errors::Error
-    apply(const std::shared_ptr<daqmx::SugaredAPI> &dmx, TaskHandle handle) const {
-        for (const auto &ch: this->channels)
-            if (auto err = ch->apply(dmx, handle)) return err;
+    /// @brief returns the positions of the channels of each DAQmx task the task runs
+    /// as. A hardware-timed task runs as one DAQmx task, so its channels share one
+    /// clock. Without a shared clock, the task runs one DAQmx task per counter
+    /// channel, or one per device.
+    [[nodiscard]] std::vector<std::vector<std::size_t>> daqmx_tasks() const {
+        std::vector<std::string> keys;
+        keys.reserve(this->channels.size());
+        for (std::size_t i = 0; i < this->channels.size(); i++)
+            if (this->counter)
+                keys.push_back(std::to_string(i));
+            else if (this->software_timed)
+                keys.push_back(this->channels[i]->dev_loc);
+            else
+                keys.emplace_back();
+        return group_by_key(keys);
+    }
+
+    /// @brief applies the channels at positions, and the timing of the task, to the
+    /// DAQmx task.
+    [[nodiscard]] x::errors::Error apply(
+        const std::shared_ptr<daqmx::SugaredAPI> &dmx,
+        TaskHandle handle,
+        const std::vector<std::size_t> &positions
+    ) const {
+        for (const auto i: positions)
+            if (auto err = this->channels[i]->apply(dmx, handle)) return err;
+        // After an abort, a read fails at once instead of starting the task again.
+        if (const auto err = dmx->SetReadAttributeBool(
+                handle,
+                DAQmx_Read_AutoStart,
+                static_cast<bool32>(false)
+            ))
+            return err;
         if (this->software_timed) return x::errors::NIL;
 
         std::set<std::string> device_locations;
-        for (const auto &ch: this->channels)
-            if (!ch->dev_loc.empty()) device_locations.insert(ch->dev_loc);
+        for (const auto i: positions)
+            if (const auto &loc = this->channels[i]->dev_loc; !loc.empty())
+                device_locations.insert(loc);
 
         for (const auto &location: device_locations) {
             float64 min_rate = 0.0;
@@ -260,12 +269,14 @@ class ReadTaskSource final : public common::Source {
 public:
     /// @brief the hardware interface this source reads from.
     using Hardware = hardware::Reader<T>;
+    /// @brief the hardware of a task that runs as several DAQmx tasks.
+    using Split = hardware::SplitReader<T>;
     /// @brief builds the hardware for a run. Called on every start so each run
     /// claims a fresh DAQmx task instead of reusing a handle from a prior run.
     using MakeHardware = std::function<
         std::pair<std::unique_ptr<Hardware>, x::errors::Error>(const ReadTaskConfig &)>;
 
-    /// @brief constructs a source bound to the provided parent read task.
+    /// @brief constructs a source that reads with the hardware that make_hw creates.
     explicit ReadTaskSource(ReadTaskConfig cfg, MakeHardware make_hw):
         cfg(std::move(cfg)),
         buf(this->cfg.samples_per_chan * this->cfg.channels.size()),
@@ -280,11 +291,13 @@ private:
     std::vector<T> buf;
     /// @brief builds the hardware for each run.
     MakeHardware make_hw;
+    /// @brief guards hw_reader against interrupt(), which runs on the stopping thread.
+    std::mutex hw_mu;
     /// @brief interface used to read data from the hardware. Populated on start
     /// and released on stop.
     std::unique_ptr<Hardware> hw_reader;
-    /// @brief the timestamp at which the hardware task was started. We use this to
-    /// interpolate the correct timestamps of recorded samples.
+    /// @brief paces the reads, and gives the start and end time of each read, which
+    /// set the timestamps of its samples.
     std::unique_ptr<common::SampleClock> sample_clock;
     /// @brief the error accumulated from the latest read. Primarily used to
     /// determine whether we've just recovered from an error state.
@@ -294,30 +307,46 @@ private:
         return this->cfg.sy_channels();
     }
 
-    x::errors::Error start() override {
+    void set_hw(std::unique_ptr<Hardware> hw) {
+        std::lock_guard lock(this->hw_mu);
+        this->hw_reader = std::move(hw);
+    }
+
+    x::errors::Error start_hw() {
         // DAQmx rejects a second task with a live task's name.
-        this->hw_reader.reset();
+        this->set_hw(nullptr);
         auto [hw, err] = this->make_hw(this->cfg);
         if (err) return err;
-        this->hw_reader = std::move(hw);
+        this->set_hw(std::move(hw));
         (*this->sample_clock).reset();
         if (const auto start_err = this->hw_reader->start()) {
-            this->hw_reader.reset();
+            this->set_hw(nullptr);
             return start_err;
         }
         return x::errors::NIL;
     }
 
+    x::errors::Error start(const std::string &, x::breaker::Breaker &) override {
+        return this->start_hw();
+    }
+
     x::errors::Error stop() override {
         if (this->hw_reader == nullptr) return x::errors::NIL;
         const auto err = this->hw_reader->stop();
-        this->hw_reader.reset();
+        this->set_hw(nullptr);
         return err;
+    }
+
+    void interrupt() override {
+        std::lock_guard lock(this->hw_mu);
+        if (this->hw_reader == nullptr) return;
+        if (const auto err = this->hw_reader->abort())
+            LOG(WARNING) << "[ni] failed to abort the read: " << err;
     }
 
     x::errors::Error restart() {
         if (const auto err = this->stop()) return err;
-        return this->start();
+        return this->start_hw();
     }
 
     [[nodiscard]] synnax::framer::WriterConfig writer_config() const override {
@@ -331,9 +360,12 @@ private:
         // reading. The pipeline retries temporary errors, giving recovery a
         // chance on every attempt.
         if (this->hw_reader == nullptr) {
-            res.error = translate_error(this->start());
+            res.error = translate_error(this->start_hw());
             this->curr_read_err = res.error;
             if (res.error) return res;
+            // A stop that came while this read built its hardware aborted nothing.
+            if (!breaker.running())
+                return {.error = driver::errors::NOMINAL_SHUTDOWN_ERROR};
         }
         const auto n_channels = this->cfg.channels.size();
         const auto n_samples = this->cfg.samples_per_chan;
@@ -341,6 +373,8 @@ private:
 
         auto start = this->sample_clock->wait(breaker);
         const auto hw_res = this->hw_reader->read(n_samples, this->buf);
+        if (hw_res.error && !breaker.running())
+            return {.error = driver::errors::NOMINAL_SHUTDOWN_ERROR};
         // A non-zero skew means that our application cannot keep up with the
         // hardware acquisition rate. Skew tracking is only meaningful for
         // hardware-timed tasks.

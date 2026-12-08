@@ -11,10 +11,15 @@ import { panel, query } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access, Panel, Synnax } from "@synnaxlabs/pluto";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
-import { useMovePicker } from "@/feature/panel/MovePicker";
-import { type TabOrigin } from "@/feature/panel/useMoveTab";
+import {
+  CLOSE_TAB_COMMAND,
+  OVERLAY_COMMAND,
+  RENAME_TAB_COMMAND,
+} from "@/feature/panel/commands";
+import { MovePicker } from "@/feature/panel/movePicker";
+import type { TabOrigin } from "@/feature/panel/useMoveTab";
 import { useTearOffTab } from "@/feature/panel/useTearOff";
 import { ContextMenu as CMenu } from "@/platform/context-menu";
 import { Panel as PlatformPanel } from "@/platform/panel";
@@ -30,8 +35,7 @@ const ResourceRenameItem = (): ReactElement | null => {
   return (
     <CMenu.RenameItem
       onClick={() => PlatformPanel.editTabName(tabKey)}
-      trigger={PlatformPanel.RENAME_TRIGGER}
-      triggerIndicator={isFocused}
+      shortcut={isFocused ? RENAME_TAB_COMMAND : undefined}
     />
   );
 };
@@ -53,7 +57,7 @@ const FocusItem = (): ReactElement => {
     <Menu.Item
       itemKey="focus"
       onClick={handleFocus}
-      triggerIndicator={isFocused && Panel.OVERLAY_TRIGGER}
+      shortcut={isFocused ? OVERLAY_COMMAND : undefined}
     >
       {isOverlaid ? <Icon.Collapse /> : <Icon.Focus />}
       {isOverlaid ? "Exit focus" : "Focus"}
@@ -68,7 +72,7 @@ const useOrigin = (): (() => TabOrigin | undefined) => {
   const tabKey = Panel.useTabKey();
   const client = Synnax.use();
   return () => {
-    const cached = client?.panels.getCached(key);
+    const cached = client?.panels.watch(key).getCached();
     if (!query.isLive(cached)) return undefined;
     const tab = panel.findTab(cached.root, tabKey);
     return tab == null ? undefined : { panel: key, tab };
@@ -83,7 +87,7 @@ const SplitItems = (): ReactElement | null => {
 
 const MoveToPanelItem = (): ReactElement | null => {
   const getOrigin = useOrigin();
-  const openPicker = useMovePicker();
+  const openPicker = MovePicker.use();
   const canEdit = Panel.useCanEdit({});
   const handleMove = () => {
     const origin = getOrigin();
@@ -102,7 +106,7 @@ const MoveToNewWindowItem = (): ReactElement | null => {
   const getOrigin = useOrigin();
   const tearOff = useTearOffTab();
   const canEdit = Panel.useCanEdit({});
-  const canCreate = Access.useCreateGranted(panel.TYPE_ONTOLOGY_ID);
+  const canCreate = Access.useCreateGranted(panel.TYPE_RESOURCE_ID);
   const handleMove = () => {
     const origin = getOrigin();
     if (origin != null) tearOff(origin);
@@ -121,7 +125,9 @@ const MoveToNewWindowItem = (): ReactElement | null => {
 // would advertise a shortcut that does something else.
 const CloseItem = (): ReactElement | null => {
   const isFocused = Session.Panel.useSelectIsTabFocused();
-  return <Panel.CloseTabMenuItem triggerIndicator={isFocused} />;
+  return (
+    <Panel.CloseTabMenuItem shortcut={isFocused ? CLOSE_TAB_COMMAND : undefined} />
+  );
 };
 
 export const TabMenuItems = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {

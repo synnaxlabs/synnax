@@ -17,11 +17,13 @@ import (
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
+	"github.com/synnaxlabs/oracle/analyzer"
 	"github.com/synnaxlabs/oracle/formatter"
 	"github.com/synnaxlabs/oracle/parser"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // MergeLive derives the canonical live-file source for a versioned resource:
@@ -29,12 +31,15 @@ import (
 // from the chain's current surface, live-owned content (outputs, language bindings,
 // validation tags, wire-only declarations) carried from the existing live source. The
 // result is formatter-canonical and carries the repository license header. It returns
-// "" for an ended or history-only chain, whose live source is hand-owned.
+// "" for an ended or history-only chain, whose live source is hand-owned. It returns an
+// error wrapping validate.ErrValidation when the live source documents a declaration
+// the chain leaves undocumented, or gives a resource type the chain lacks, since the
+// merge would erase it.
 func MergeLive(
 	ctx context.Context, r *Resolver, chain Chain, source string,
 ) (string, error) {
 	livePath := chain.LivePath()
-	surf, err := r.Surface(ctx, livePath, chain.Current())
+	surf, err := r.Surface(livePath, chain.Current())
 	if err != nil {
 		return "", err
 	}
@@ -43,7 +48,7 @@ func MergeLive(
 	if len(surf) == 0 {
 		return "", nil
 	}
-	cur, err := r.File(ctx, livePath, chain.Current())
+	cur, err := r.File(livePath, chain.Current())
 	if err != nil {
 		return "", err
 	}
@@ -52,16 +57,57 @@ func MergeLive(
 		return "", errors.Wrapf(err, "failed to parse %s.oracle", livePath)
 	}
 
-	nsToPath, err := chainNamespacePaths(ctx, r, chain)
+	importsOf, err := importsByVersion(r, chain)
 	if err != nil {
 		return "", err
 	}
-	opts := RenderOptions{
+	m := &liveMerger{
+		chain:      chain,
+		surf:       surf,
+		importsOf:  importsOf,
+		opts:       mergeRenderOptions(r, chain, lc),
+		referenced: make(set.Set[string]),
+		rendered:   make(set.Set[string]),
+	}
+	liveNames := liveNamesOf(lc)
+	for _, name := range lc.order {
+		if _, member := surf[name]; member {
+			m.renderMember(name)
+			continue
+		}
+		liveNames.Add(analyzer.QualifiedNames(lc.raw[name]).Slice()...)
+		m.parts = append(m.parts, lc.raw[name])
+	}
+	for _, name := range cur.Order {
+		if _, member := surf[name]; !member || m.rendered.Contains(name) {
+			continue
+		}
+		m.renderMember(name)
+	}
+	formatted, err := m.format(r, lc, liveNames)
+	if err != nil {
+		return "", err
+	}
+	merged, err := extractLive(formatted)
+	if err != nil {
+		return "", errors.Wrapf(err, "failed to parse merged %s.oracle", livePath)
+	}
+	if err := checkErased(chain, surf, lc, merged); err != nil {
+		return "", err
+	}
+	return license(ctx, r.RepoRoot(), livePath+".oracle", formatted)
+}
+
+// mergeRenderOptions returns the options that render a chain's surface into its live
+// file, carrying the live-owned lines of lc.
+func mergeRenderOptions(r *Resolver, chain Chain, lc *liveContent) RenderOptions {
+	livePath := chain.LivePath()
+	return RenderOptions{
 		KeepExpression: func(domain string, expr resolution.Expression) bool {
 			return versionOwned(domain, expr.Name)
 		},
 		Qualifier: func(ns string) string {
-			if versionNS.MatchString(ns) || ns == chain.Resource {
+			if versionNS.MatchString(ns) {
 				return ""
 			}
 			if live, _, ok := ParseDepNS(ns); ok {
@@ -71,7 +117,7 @@ func MergeLive(
 		},
 		Resolve: func(name string) (resolution.Type, bool) {
 			for _, k := range chain.Numbers {
-				f, err := r.File(ctx, livePath, k)
+				f, err := r.File(livePath, k)
 				if err != nil {
 					continue
 				}
@@ -99,6 +145,12 @@ func MergeLive(
 			}
 			return nil
 		},
+		ExtraVariantLines: func(name, variant string) []string {
+			if ex, ok := lc.extras[name]; ok {
+				return ex.variantLines[variant]
+			}
+			return nil
+		},
 		ExtraBodyBlocks: func(name string) []string {
 			if ex, ok := lc.extras[name]; ok {
 				return ex.actionBlocks
@@ -106,218 +158,405 @@ func MergeLive(
 			return nil
 		},
 	}
+}
 
-	imports := set.New(lc.imports...)
-	var parts []string
-	rendered := make(set.Set[string])
-	renderMember := func(name string) {
-		def := surf[name]
-		t := def.Type
-		domains := maps.Clone(t.Domains)
-		if domains == nil {
-			domains = make(map[string]resolution.Domain)
+// liveNamesOf returns the qualified names that the live-owned lines of lc use.
+func liveNamesOf(lc *liveContent) set.Set[string] {
+	liveNames := make(set.Set[string])
+	useLive := func(src ...string) {
+		for _, s := range src {
+			liveNames.Add(analyzer.QualifiedNames(s).Slice()...)
 		}
-		if def.Doc != "" {
-			domains["doc"] = docDomain(def.Doc)
-		} else {
-			delete(domains, "doc")
+	}
+	useLive(lc.fileDomains...)
+	for _, ex := range lc.extras {
+		useLive(ex.typeLines...)
+		useLive(ex.actionBlocks...)
+		for _, lines := range ex.fieldLines {
+			useLive(lines...)
 		}
-		// The hand marker is version-local: a type hand-written in its definer's frozen
-		// package still generates in the current package as a backward alias, so hand
-		// projects onto the live surface only from a current-version definer.
-		if def.Version != chain.Current() {
-			if dom, ok := domains["go"]; ok {
-				kept := make(resolution.Expressions, 0, len(dom.Expressions))
-				for _, e := range dom.Expressions {
-					if e.Name != "hand" {
-						kept = append(kept, e)
-					}
+		for _, lines := range ex.valueLines {
+			useLive(lines...)
+		}
+	}
+	return liveNames
+}
+
+// liveMerger accumulates the declarations of a merged live file.
+type liveMerger struct {
+	chain      Chain
+	surf       map[string]Definition
+	importsOf  map[int]map[string]string
+	opts       RenderOptions
+	referenced set.Set[string]
+	rendered   set.Set[string]
+	parts      []string
+}
+
+func (m *liveMerger) renderMember(name string) {
+	def := m.surf[name]
+	t := def.Type
+	domains := maps.Clone(t.Domains)
+	if domains == nil {
+		domains = make(map[string]resolution.Domain)
+	}
+	if def.Doc != "" {
+		domains["doc"] = docDomain(def.Doc)
+	} else {
+		delete(domains, "doc")
+	}
+	// The hand marker is version-local: a type hand-written in its definer's frozen
+	// package still generates in the current package as a backward alias, so hand
+	// projects onto the live surface only from a current-version definer.
+	if def.Version != m.chain.Current() {
+		if dom, ok := domains["go"]; ok {
+			kept := make(resolution.Expressions, 0, len(dom.Expressions))
+			for _, e := range dom.Expressions {
+				if e.Name != "hand" {
+					kept = append(kept, e)
 				}
-				dom.Expressions = kept
-				domains["go"] = dom
 			}
+			dom.Expressions = kept
+			domains["go"] = dom
 		}
-		t.Domains = domains
-		for ns := range referencedNamespaces(t, opts.Resolve) {
-			if versionNS.MatchString(ns) || ns == chain.Resource {
-				continue
-			}
-			if live, _, ok := ParseDepNS(ns); ok {
-				ns = resourceOf(live)
-			}
-			if p, ok := nsToPath[ns]; ok {
-				imports.Add(p)
-			}
-		}
-		parts = append(parts, strings.TrimSuffix(Render([]Decl{{Type: t}}, opts), "\n"))
-		rendered.Add(name)
 	}
+	t.Domains = domains
+	for name := range referencedNames(t, m.opts.Resolve) {
+		m.addReference(def.Version, name)
+	}
+	m.parts = append(
+		m.parts, strings.TrimSuffix(Render([]Decl{{Type: t}}, m.opts), "\n"),
+	)
+	m.rendered.Add(name)
+}
 
-	for _, name := range lc.order {
-		if _, member := surf[name]; member {
-			renderMember(name)
-			continue
-		}
-		parts = append(parts, lc.raw[name])
+// addReference records the live path that a name referenced from version imports.
+func (m *liveMerger) addReference(version int, name string) {
+	ns, _, _ := strings.Cut(name, ".")
+	if versionNS.MatchString(ns) {
+		return
 	}
-	for _, name := range cur.Order {
-		if _, member := surf[name]; !member || rendered.Contains(name) {
-			continue
-		}
-		renderMember(name)
+	if live, _, ok := ParseDepNS(ns); ok {
+		m.referenced.Add(live)
+	} else if p, ok := m.importsOf[version][name]; ok {
+		m.referenced.Add(p)
+	} else if p, ok := m.importsOf[version][ns]; ok {
+		m.referenced.Add(p)
 	}
+}
 
+// format joins the file domains of lc and the merged declarations under their imports,
+// and returns the formatted source.
+func (m *liveMerger) format(
+	r *Resolver, lc *liveContent, liveNames set.Set[string],
+) (string, error) {
+	livePath := m.chain.LivePath()
+	var body strings.Builder
+	if len(lc.fileDomains) > 0 {
+		body.WriteString(strings.Join(lc.fileDomains, "\n"))
+		body.WriteString("\n\n")
+	}
+	body.WriteString(strings.Join(m.parts, "\n\n"))
+	body.WriteString("\n")
+	bodyAST, diag := parser.Parse(body.String())
+	if diag != nil && !diag.Ok() {
+		return "", errors.Newf(
+			"failed to parse merged %s.oracle: %s", livePath, diag.String(),
+		)
+	}
+	importList, err := liveImportList(
+		lc.imports,
+		m.referenced,
+		analyzer.UsedNamespaces(bodyAST),
+		liveNames,
+		r.loader,
+	)
+	if err != nil {
+		return "", err
+	}
 	var b strings.Builder
-	importList := imports.Slice()
-	slices.Sort(importList)
 	for _, imp := range importList {
 		fmt.Fprintf(&b, "import %q\n", imp)
 	}
 	if len(importList) > 0 {
 		b.WriteString("\n")
 	}
-	if len(lc.fileDomains) > 0 {
-		b.WriteString(strings.Join(lc.fileDomains, "\n"))
-		b.WriteString("\n\n")
-	}
-	b.WriteString(strings.Join(parts, "\n\n"))
-	b.WriteString("\n")
-
+	b.WriteString(body.String())
 	formatted, err := formatter.Format(b.String())
 	if err != nil {
 		return "", errors.Wrapf(err, "failed to format merged %s.oracle", livePath)
 	}
-	return license(ctx, r.RepoRoot(), formatted)
+	return formatted, nil
 }
 
-// chainNamespacePaths maps each dependency resource namespace a chain's files can
-// reference to its live import path, unioned across every version file.
-func chainNamespacePaths(
-	ctx context.Context, r *Resolver, chain Chain,
-) (map[string]string, error) {
-	m := make(map[string]string)
-	add := func(livePath string) error {
-		ns := resourceOf(livePath)
-		if existing, ok := m[ns]; ok && existing != livePath {
-			return errors.Newf(
-				"namespace %s is ambiguous between %s and %s", ns, existing, livePath,
-			)
+// checkErased fails when the merge dropped a live @doc or @resource from a declaration
+// that it wrote. It does not report one that differs from the chain's, or a doc on a
+// restated inherited field: neither can be told apart from a change to the version
+// files.
+func checkErased(
+	chain Chain, surf map[string]Definition, live, merged *liveContent,
+) error {
+	byFile := make(map[string][]string)
+	collect := func(domain string, liveSet, mergedSet set.Set[string]) {
+		for path := range liveSet {
+			if !merged.declared.Contains(path) || mergedSet.Contains(path) {
+				continue
+			}
+			name, _, _ := strings.Cut(path, ".")
+			file := chain.FilePath(surf[name].Version) + ".oracle"
+			byFile[file] = append(byFile[file], "@"+domain+" of "+path)
 		}
-		m[ns] = livePath
+	}
+	collect("doc", live.documented, merged.documented)
+	collect("resource", live.typed, merged.typed)
+	if len(byFile) == 0 {
 		return nil
 	}
-	for _, k := range chain.Numbers {
-		f, err := r.File(ctx, chain.LivePath(), k)
+	lines := make([]string, 0, len(byFile))
+	for _, file := range slices.Sorted(maps.Keys(byFile)) {
+		slices.Sort(byFile[file])
+		lines = append(lines, fmt.Sprintf(
+			"move %s to %s", strings.Join(byFile[file], ", "), file,
+		))
+	}
+	return errors.Wrapf(
+		validate.ErrValidation,
+		"%s.oracle: sync would erase version-owned annotations: %s, "+
+			"or delete them from the live file",
+		chain.LivePath(),
+		strings.Join(lines, "; "),
+	)
+}
+
+// liveImportList returns the sorted imports of a merged live file: each referenced
+// path, plus each live import that the file still uses. A live import in a namespace
+// that referenced paths take stays only for a name in the live text that it declares
+// and they do not.
+func liveImportList(
+	own []string,
+	referenced, used, liveNames set.Set[string],
+	loader analyzer.FileLoader,
+) ([]string, error) {
+	takers := make(map[string][]string)
+	for p := range referenced {
+		ns := resourceOf(p)
+		takers[ns] = append(takers[ns], p)
+	}
+	imports := referenced.Copy()
+	for _, p := range own {
+		ns := resourceOf(p)
+		taken := takers[ns]
+		if len(taken) == 0 {
+			if used.Contains(ns) {
+				imports.Add(p)
+			}
+			continue
+		}
+		var members []string
+		for name := range liveNames {
+			if member, ok := strings.CutPrefix(name, ns+"."); ok {
+				members = append(members, member)
+			}
+		}
+		if referenced.Contains(p) || len(members) == 0 {
+			continue
+		}
+		mine, err := declaredNames(loader, p)
 		if err != nil {
 			return nil, err
 		}
-		for depLive := range f.Pins {
-			if err := add(depLive); err != nil {
+		theirs := make(set.Set[string])
+		for _, t := range taken {
+			names, err := declaredNames(loader, t)
+			if err != nil {
 				return nil, err
 			}
+			theirs.Add(names.Slice()...)
 		}
-		for _, p := range f.LivePaths {
-			if err := add(p); err != nil {
-				return nil, err
+		if slices.ContainsFunc(members, func(m string) bool {
+			return mine.Contains(m) && !theirs.Contains(m)
+		}) {
+			imports.Add(p)
+		}
+	}
+	return slices.Sorted(maps.Keys(imports)), nil
+}
+
+// declaredNames returns the names of the top-level declarations in the schema at path.
+func declaredNames(loader analyzer.FileLoader, path string) (set.Set[string], error) {
+	src, _, err := loader.Load(path)
+	if err != nil {
+		return nil, err
+	}
+	ast, diag := parser.Parse(src)
+	if diag != nil && !diag.Ok() {
+		return nil, errors.Newf("failed to parse %s.oracle: %s", path, diag.String())
+	}
+	names := make(set.Set[string])
+	for _, def := range ast.AllDefinition() {
+		if name, ok := definitionName(def); ok {
+			names.Add(name)
+		}
+	}
+	return names, nil
+}
+
+// importsByVersion maps each version of a chain to the live path of each dependency its
+// file imports, keyed by resource namespace. When two imports share a namespace, it
+// keys each qualified name that they declare instead. A declaration resolves the names
+// it references through the imports of the file that declares it, inherited fields
+// included.
+func importsByVersion(r *Resolver, chain Chain) (map[int]map[string]string, error) {
+	m := make(map[int]map[string]string, len(chain.Numbers))
+	for _, k := range chain.Numbers {
+		f, err := r.File(chain.LivePath(), k)
+		if err != nil {
+			return nil, err
+		}
+		byNS := make(map[string][]string, len(f.Pins)+len(f.LivePaths))
+		for _, p := range append(slices.Collect(maps.Keys(f.Pins)), f.LivePaths...) {
+			ns := resourceOf(p)
+			byNS[ns] = append(byNS[ns], p)
+		}
+		paths := make(map[string]string, len(byNS))
+		for ns, ps := range byNS {
+			if len(ps) == 1 {
+				paths[ns] = ps[0]
+				continue
+			}
+			for _, p := range ps {
+				names, err := importedNames(r, f, p)
+				if err != nil {
+					return nil, err
+				}
+				for name := range names {
+					paths[ns+"."+name] = p
+				}
 			}
 		}
+		m[k] = paths
 	}
 	return m, nil
 }
 
-// referencedNamespaces collects the namespace qualifiers a declaration's references
-// name: field types, defaults, extends, union variants (inline payloads included),
-// distinct bases, and alias targets.
-func referencedNamespaces(
+// importedNames returns the names that the import p of f declares: the pinned surface
+// for a versioned dependency, or the live schema's declarations.
+func importedNames(r *Resolver, f *File, p string) (set.Set[string], error) {
+	v, pinned := f.Pins[p]
+	if !pinned {
+		return declaredNames(r.loader, p)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.surfaceNames(p, v)
+}
+
+// referencedNames collects the qualified names a declaration's references name: field
+// types, defaults, extends, union variants (inline payloads included), distinct bases,
+// and alias targets.
+func referencedNames(
 	t resolution.Type, resolve func(string) (resolution.Type, bool),
 ) set.Set[string] {
-	out := make(set.Set[string])
-	var walkRef func(ref resolution.TypeRef)
-	var walkFields func(fields []resolution.Field)
-	walkRef = func(ref resolution.TypeRef) {
-		if ref.TypeParam != nil {
-			return
-		}
-		if ns, _, found := strings.Cut(ref.Name, "."); found {
-			out.Add(ns)
-		}
-		for _, a := range ref.TypeArgs {
-			walkRef(a)
-		}
-	}
-	var walkValue func(v resolution.ExpressionValue)
-	walkValue = func(v resolution.ExpressionValue) {
-		if v.Kind == resolution.ValueKindIdent {
-			if ns, _, found := strings.Cut(v.IdentValue, "."); found {
-				out.Add(ns)
-			}
-		}
-		for _, e := range v.Elements {
-			walkValue(e)
-		}
-		for _, f := range v.Fields {
-			walkValue(f.Value)
-		}
-	}
-	walkFields = func(fields []resolution.Field) {
-		for _, f := range fields {
-			walkRef(f.Type)
-			if f.Default != nil {
-				walkValue(*f.Default)
-			}
-		}
-	}
+	n := qualifiedNames{out: make(set.Set[string])}
 	switch f := t.Form.(type) {
 	case resolution.StructForm:
-		walkFields(f.Fields)
-		for _, a := range f.Actions {
-			walkFields(a.Fields)
-			for _, e := range a.Extends {
-				walkRef(e)
-			}
-		}
-		for _, e := range f.Extends {
-			walkRef(e)
-		}
+		n.fields(f.Fields)
+		n.refs(f.Extends)
 		for _, p := range f.TypeParams {
 			if p.Constraint != nil {
-				walkRef(*p.Constraint)
+				n.ref(*p.Constraint)
 			}
 			if p.Default != nil {
-				walkRef(*p.Default)
+				n.ref(*p.Default)
 			}
 		}
 	case resolution.EnumForm:
-		for _, e := range f.Extends {
-			walkRef(e)
+		n.refs(f.Extends)
+		if f.Narrows() {
+			n.ref(f.Superset)
 		}
 	case resolution.UnionForm:
-		for _, v := range f.Variants {
-			if v.Inline && resolve != nil {
-				if pt, ok := resolve(v.Type.Name); ok {
-					if sf, isStruct := pt.Form.(resolution.StructForm); isStruct {
-						walkFields(sf.Fields)
-						continue
-					}
-				}
-			}
-			walkRef(v.Type)
-		}
-		for _, e := range f.Extends {
-			walkRef(e)
-		}
-		for _, e := range f.Included {
-			walkRef(e)
-		}
-		if f.BorrowsEnum() {
-			walkRef(f.Enum)
-		}
+		n.union(f, resolve)
 	case resolution.DistinctForm:
-		walkRef(f.Base)
+		n.ref(f.Base)
 	case resolution.AliasForm:
-		walkRef(f.Target)
+		n.ref(f.Target)
 	}
-	return out
+	return n.out
+}
+
+// qualifiedNames collects the qualified names that references and values name.
+type qualifiedNames struct{ out set.Set[string] }
+
+func (n qualifiedNames) ref(ref resolution.TypeRef) {
+	if ref.TypeParam != nil {
+		return
+	}
+	if strings.Contains(ref.Name, ".") {
+		n.out.Add(ref.Name)
+	}
+	n.refs(ref.TypeArgs)
+}
+
+func (n qualifiedNames) refs(refs []resolution.TypeRef) {
+	for _, r := range refs {
+		n.ref(r)
+	}
+}
+
+func (n qualifiedNames) value(v resolution.ExpressionValue) {
+	if v.Kind == resolution.ValueKindIdent && strings.Contains(v.IdentValue, ".") {
+		n.out.Add(v.IdentValue)
+	}
+	for _, e := range v.Elements {
+		n.value(e)
+	}
+	for _, f := range v.Fields {
+		n.value(f.Value)
+	}
+}
+
+func (n qualifiedNames) fields(fields []resolution.Field) {
+	for _, f := range fields {
+		n.ref(f.Type)
+		if f.Default != nil {
+			n.value(*f.Default)
+		}
+	}
+}
+
+// union collects the names of the union's variants, walking an inline variant's payload
+// fields and extends in place of the variant.
+func (n qualifiedNames) union(
+	f resolution.UnionForm, resolve func(string) (resolution.Type, bool),
+) {
+	for _, v := range f.Variants {
+		if sf, ok := inlinePayload(v, resolve); ok {
+			n.fields(sf.Fields)
+			n.refs(sf.Extends)
+			continue
+		}
+		n.ref(v.Type)
+	}
+	n.refs(f.Extends)
+	n.refs(f.Included)
+	if f.BorrowsEnum() {
+		n.ref(f.Enum)
+	}
+}
+
+func inlinePayload(
+	v resolution.UnionVariant, resolve func(string) (resolution.Type, bool),
+) (resolution.StructForm, bool) {
+	if !v.Inline || resolve == nil {
+		return resolution.StructForm{}, false
+	}
+	pt, ok := resolve(v.Type.Name)
+	if !ok {
+		return resolution.StructForm{}, false
+	}
+	sf, ok := pt.Form.(resolution.StructForm)
+	return sf, ok
 }
 
 // docDomain synthesizes a @doc value domain.
@@ -339,6 +578,8 @@ type declExtras struct {
 	typeLines  []string
 	fieldLines map[string][]string
 	valueLines map[string][]string
+	// variantLines are keyed by union variant name.
+	variantLines map[string][]string
 	// actionBlocks are the declaration's action definitions, verbatim. Actions are
 	// live-owned: they are wire mutations, not persisted content.
 	actionBlocks []string
@@ -351,6 +592,12 @@ type liveContent struct {
 	order       []string
 	raw         map[string]string
 	extras      map[string]*declExtras
+	// declared, documented, and typed hold dotted paths ("Task", "Task.key",
+	// "Mode.on"): every declaration in the source, the ones that carry a @doc, and the
+	// ones that carry a @resource.
+	declared   set.Set[string]
+	documented set.Set[string]
+	typed      set.Set[string]
 }
 
 // domainNode is the shared shape of the parser's domain annotation contexts.
@@ -364,8 +611,11 @@ type domainNode interface {
 // per-declaration live-owned expression lines.
 func extractLive(source string) (*liveContent, error) {
 	lc := &liveContent{
-		raw:    make(map[string]string),
-		extras: make(map[string]*declExtras),
+		raw:        make(map[string]string),
+		extras:     make(map[string]*declExtras),
+		declared:   make(set.Set[string]),
+		documented: make(set.Set[string]),
+		typed:      make(set.Set[string]),
 	}
 	if strings.TrimSpace(source) == "" {
 		return lc, nil
@@ -376,150 +626,211 @@ func extractLive(source string) (*liveContent, error) {
 	}
 	// ANTLR input streams index by rune, so spans slice a rune view of the
 	// source.
-	runes := []rune(source)
-	text := func(ctx antlr.ParserRuleContext) string {
-		return string(runes[ctx.GetStart().GetStart() : ctx.GetStop().GetStop()+1])
-	}
+	x := &liveExtractor{lc: lc, runes: []rune(source)}
 	for _, imp := range ast.AllImportStmt() {
 		lc.imports = append(
 			lc.imports, strings.Trim(imp.STRING_LIT().GetText(), `"`),
 		)
 	}
 	for _, fd := range ast.AllFileDomain() {
-		lc.fileDomains = append(lc.fileDomains, text(fd))
+		lc.fileDomains = append(lc.fileDomains, x.text(fd))
 	}
-
-	liveOwned := func(d domainNode, add func(line string)) {
-		name := d.IDENT().GetText()
-		content := d.DomainContent()
-		if content == nil {
-			if !versionOwned(name, "") {
-				add("@" + name)
-			}
-			return
-		}
-		if e := content.Expression(); e != nil {
-			if !versionOwned(name, e.IDENT().GetText()) {
-				add("@" + name + " " + text(e))
-			}
-			return
-		}
-		if blk := content.DomainBlock(); blk != nil {
-			for _, e := range blk.AllExpression() {
-				if !versionOwned(name, e.IDENT().GetText()) {
-					add("@" + name + " " + text(e))
-				}
-			}
-		}
-	}
-
 	for _, def := range ast.AllDefinition() {
-		name, ok := definitionName(def)
-		if !ok {
-			continue
-		}
-		lc.order = append(lc.order, name)
-		lc.raw[name] = text(def)
-		ex := &declExtras{
-			fieldLines: make(map[string][]string),
-			valueLines: make(map[string][]string),
-		}
-		lc.extras[name] = ex
-		addType := func(line string) { ex.typeLines = append(ex.typeLines, line) }
-
-		// collectField records a field's live-only domain lines under keyPrefix +
-		// field name, the same key renderField looks them up by.
-		collectField := func(
-			fd parser.IFieldDefContext,
-			into *declExtras,
-			keyPrefix string,
-		) {
-			fieldName := keyPrefix + fd.IDENT().GetText()
-			add := func(line string) {
-				into.fieldLines[fieldName] = append(
-					into.fieldLines[fieldName], line,
-				)
-			}
-			for _, d := range fd.AllInlineDomain() {
-				liveOwned(d, add)
-			}
-			if body := fd.FieldBody(); body != nil {
-				for _, d := range body.AllDomain() {
-					liveOwned(d, add)
-				}
-			}
-		}
-
-		switch {
-		case def.StructDef() != nil:
-			switch s := def.StructDef().(type) {
-			case *parser.StructFullContext:
-				body := s.StructBody()
-				if body == nil {
-					break
-				}
-				for _, fd := range body.AllFieldDef() {
-					collectField(fd, ex, "")
-				}
-				for _, d := range body.AllDomain() {
-					liveOwned(d, addType)
-				}
-				for _, ad := range body.AllActionDef() {
-					ex.actionBlocks = append(ex.actionBlocks, text(ad))
-				}
-			case *parser.StructAliasContext:
-				if body := s.AliasBody(); body != nil {
-					for _, d := range body.AllDomain() {
-						liveOwned(d, addType)
-					}
-				}
-			}
-		case def.EnumDef() != nil:
-			body := def.EnumDef().EnumBody()
-			if body == nil {
-				break
-			}
-			for _, d := range body.AllDomain() {
-				liveOwned(d, addType)
-			}
-			for _, v := range body.AllEnumValue() {
-				valueName := v.IDENT().GetText()
-				add := func(line string) {
-					ex.valueLines[valueName] = append(
-						ex.valueLines[valueName], line,
-					)
-				}
-				if vb := v.EnumValueBody(); vb != nil {
-					for _, d := range vb.AllDomain() {
-						liveOwned(d, add)
-					}
-				}
-			}
-		case def.TypeDefDef() != nil:
-			if body := def.TypeDefDef().TypeDefBody(); body != nil {
-				for _, d := range body.AllDomain() {
-					liveOwned(d, addType)
-				}
-			}
-		case def.UnionDef() != nil:
-			if body := def.UnionDef().UnionBody(); body != nil {
-				for _, d := range body.AllDomain() {
-					liveOwned(d, addType)
-				}
-				for _, v := range body.AllUnionVariant() {
-					iv, ok := v.(*parser.InlineVariantContext)
-					if !ok || iv.StructBody() == nil {
-						continue
-					}
-					prefix := iv.VariantName().GetText() + "."
-					for _, fd := range iv.StructBody().AllFieldDef() {
-						collectField(fd, ex, prefix)
-					}
-				}
-			}
-		}
+		x.definition(def)
 	}
 	return lc, nil
+}
+
+// liveExtractor collects one live source's content into lc.
+type liveExtractor struct {
+	lc    *liveContent
+	runes []rune
+}
+
+func (x *liveExtractor) text(ctx antlr.ParserRuleContext) string {
+	return string(x.runes[ctx.GetStart().GetStart() : ctx.GetStop().GetStop()+1])
+}
+
+// liveOwned passes each live-owned expression line of d to add, and records on path
+// whether d is a doc or a resource type.
+func (x *liveExtractor) liveOwned(d domainNode, path string, add func(line string)) {
+	name := d.IDENT().GetText()
+	switch name {
+	case "doc":
+		x.lc.documented.Add(path)
+	case "resource":
+		x.lc.typed.Add(path)
+	}
+	content := d.DomainContent()
+	if content == nil {
+		if !versionOwned(name, "") {
+			add("@" + name)
+		}
+		return
+	}
+	if e := content.Expression(); e != nil {
+		if !versionOwned(name, e.IDENT().GetText()) {
+			add("@" + name + " " + x.text(e))
+		}
+		return
+	}
+	if blk := content.DomainBlock(); blk != nil {
+		for _, e := range blk.AllExpression() {
+			if !versionOwned(name, e.IDENT().GetText()) {
+				add("@" + name + " " + x.text(e))
+			}
+		}
+	}
+}
+
+func (x *liveExtractor) liveOwnedAll(
+	domains []parser.IDomainContext, path string, add func(line string),
+) {
+	for _, d := range domains {
+		x.liveOwned(d, path, add)
+	}
+}
+
+// field records a field's live-only domain lines under keyPrefix + field name, the same
+// key renderField looks them up by.
+func (x *liveExtractor) field(
+	name string, fd parser.IFieldDefContext, ex *declExtras, keyPrefix string,
+) {
+	fieldName := keyPrefix + fd.IDENT().GetText()
+	path := name + "." + fieldName
+	x.lc.declared.Add(path)
+	add := func(line string) {
+		ex.fieldLines[fieldName] = append(ex.fieldLines[fieldName], line)
+	}
+	for _, d := range fd.AllInlineDomain() {
+		x.liveOwned(d, path, add)
+	}
+	if body := fd.FieldBody(); body != nil {
+		x.liveOwnedAll(body.AllDomain(), path, add)
+	}
+}
+
+func (x *liveExtractor) definition(def parser.IDefinitionContext) {
+	name, ok := definitionName(def)
+	if !ok {
+		return
+	}
+	x.lc.order = append(x.lc.order, name)
+	x.lc.raw[name] = x.text(def)
+	ex := &declExtras{
+		fieldLines:   make(map[string][]string),
+		valueLines:   make(map[string][]string),
+		variantLines: make(map[string][]string),
+	}
+	x.lc.extras[name] = ex
+	x.lc.declared.Add(name)
+	addType := func(line string) { ex.typeLines = append(ex.typeLines, line) }
+	switch {
+	case def.StructDef() != nil:
+		x.structDef(name, def.StructDef(), ex, addType)
+	case def.EnumDef() != nil:
+		x.enumDef(name, def.EnumDef(), ex, addType)
+	case def.TypeDefDef() != nil:
+		if body := def.TypeDefDef().TypeDefBody(); body != nil {
+			x.liveOwnedAll(body.AllDomain(), name, addType)
+		}
+	case def.UnionDef() != nil:
+		if body := def.UnionDef().UnionBody(); body != nil {
+			x.unionBody(name, body, ex, addType)
+		}
+	case def.FilterDef() != nil:
+		if body := def.FilterDef().FilterBody(); body != nil {
+			for _, fd := range body.AllFieldDef() {
+				x.field(name, fd, ex, "")
+			}
+			x.liveOwnedAll(body.AllDomain(), name, addType)
+		}
+	}
+}
+
+func (x *liveExtractor) structDef(
+	name string, def parser.IStructDefContext, ex *declExtras, addType func(string),
+) {
+	switch s := def.(type) {
+	case *parser.StructFullContext:
+		body := s.StructBody()
+		if body == nil {
+			return
+		}
+		for _, fd := range body.AllFieldDef() {
+			x.field(name, fd, ex, "")
+		}
+		x.liveOwnedAll(body.AllDomain(), name, addType)
+		for _, ad := range body.AllActionDef() {
+			ex.actionBlocks = append(ex.actionBlocks, x.text(ad))
+		}
+	case *parser.StructAliasContext:
+		if body := s.AliasBody(); body != nil {
+			x.liveOwnedAll(body.AllDomain(), name, addType)
+		}
+	}
+}
+
+func (x *liveExtractor) enumDef(
+	name string, def parser.IEnumDefContext, ex *declExtras, addType func(string),
+) {
+	body := def.EnumBody()
+	if body == nil {
+		return
+	}
+	x.liveOwnedAll(body.AllDomain(), name, addType)
+	for _, v := range body.AllEnumValue() {
+		valueName := v.IDENT().GetText()
+		path := name + "." + valueName
+		x.lc.declared.Add(path)
+		add := func(line string) {
+			ex.valueLines[valueName] = append(ex.valueLines[valueName], line)
+		}
+		if vb := v.EnumValueBody(); vb != nil {
+			x.liveOwnedAll(vb.AllDomain(), path, add)
+		}
+	}
+}
+
+func (x *liveExtractor) unionBody(
+	name string, body parser.IUnionBodyContext, ex *declExtras, addType func(string),
+) {
+	x.liveOwnedAll(body.AllDomain(), name, addType)
+	for _, ad := range body.AllActionDef() {
+		ex.actionBlocks = append(ex.actionBlocks, x.text(ad))
+	}
+	for _, v := range body.AllUnionVariant() {
+		x.unionVariant(name, v, ex)
+	}
+}
+
+func (x *liveExtractor) unionVariant(
+	name string, v parser.IUnionVariantContext, ex *declExtras,
+) {
+	var variant string
+	add := func(line string) {
+		ex.variantLines[variant] = append(ex.variantLines[variant], line)
+	}
+	switch uv := v.(type) {
+	case *parser.NamedVariantContext:
+		variant = uv.VariantName().GetText()
+		path := name + "." + variant
+		x.lc.declared.Add(path)
+		if vb := uv.UnionVariantBody(); vb != nil {
+			x.liveOwnedAll(vb.AllDomain(), path, add)
+		}
+	case *parser.InlineVariantContext:
+		variant = uv.VariantName().GetText()
+		path := name + "." + variant
+		x.lc.declared.Add(path)
+		if uv.StructBody() == nil {
+			return
+		}
+		x.liveOwnedAll(uv.StructBody().AllDomain(), path, add)
+		for _, fd := range uv.StructBody().AllFieldDef() {
+			x.field(name, fd, ex, uv.VariantName().GetText()+".")
+		}
+	}
 }
 
 // definitionName returns a top-level definition's declared name.
@@ -533,11 +844,13 @@ func definitionName(def parser.IDefinitionContext) (string, bool) {
 			return s.IDENT().GetText(), true
 		}
 	case def.EnumDef() != nil:
-		return def.EnumDef().IDENT().GetText(), true
+		return def.EnumDef().IDENT(0).GetText(), true
 	case def.TypeDefDef() != nil:
 		return def.TypeDefDef().IDENT().GetText(), true
 	case def.UnionDef() != nil:
 		return def.UnionDef().AllIDENT()[0].GetText(), true
+	case def.FilterDef() != nil:
+		return def.FilterDef().AllIDENT()[0].GetText(), true
 	}
 	return "", false
 }

@@ -10,6 +10,8 @@
 package stateful_test
 
 import (
+	stdstrings "strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/stl/series"
@@ -290,6 +292,17 @@ var _ = Describe("Vars", func() {
 			Expect(MustBeOk(strS.Get(rh2))).To(Equal("updated"))
 		})
 
+		It("Should load a stored string for each of 100,000 samples", func(
+			ctx SpecContext,
+		) {
+			mod.SetNodeKey("node1")
+			h := strS.Create(stdstrings.Repeat("a", 1<<20))
+			rt.CallVoid(ctx, "stateful", "store_str", testutil.U32(0), testutil.U32(h))
+			for range 100_000 {
+				callU32(ctx, "load_str", testutil.U32(0), testutil.U32(0))
+			}
+		})
+
 		It(
 			"Should create a new handle on reload with stored value",
 			func(ctx SpecContext) {
@@ -332,7 +345,39 @@ var _ = Describe("Vars", func() {
 		})
 	})
 
+	Describe("NewSymbols", func() {
+		It("Should declare every series host func", func() {
+			mod := stateful.NewSymbols()[0]
+			names := make([]string, 0, len(mod.Children()))
+			for _, child := range mod.Children() {
+				names = append(names, child.Name)
+			}
+			Expect(names).To(ContainElements(
+				"load_series",
+				"store_series",
+				"set_series_element",
+			))
+		})
+	})
+
 	Describe("series state", func() {
+		It("Should load a large stored series for each of 100,000 samples", func(
+			ctx SpecContext,
+		) {
+			mod.SetNodeKey("node1")
+			h := seriesS.Store(telem.MakeSeries(telem.Float64T, 1<<17))
+			rt.CallVoid(
+				ctx,
+				"stateful",
+				"store_series_f64",
+				testutil.U32(0),
+				testutil.U32(h),
+			)
+			for range 100_000 {
+				callU32(ctx, "load_series_f64", testutil.U32(0), testutil.U32(0))
+			}
+		})
+
 		It("Should load and store series via handles", func(ctx SpecContext) {
 			mod.SetNodeKey("node1")
 			initH := seriesS.Store(telem.NewSeriesV(1.0, 2.0, 3.0))
@@ -375,6 +420,68 @@ var _ = Describe("Vars", func() {
 			)
 			Expect(ser2.Len()).To(Equal(int64(2)))
 			Expect(ser2.ValueAt[bool](0)).To(BeFalse())
+		})
+
+		It(
+			"Should set an element of the handle and of the state",
+			func(ctx SpecContext) {
+				mod.SetNodeKey("node1")
+				initH := seriesS.Store(telem.NewSeriesV[int64](1, 2, 3))
+				callU32(ctx, "load_series_i64", testutil.U32(0), testutil.U32(initH))
+				Expect(callU32(
+					ctx,
+					"set_series_element_i64",
+					testutil.U32(0),
+					testutil.U32(initH),
+					testutil.I32(-1),
+					testutil.I64(7),
+				)).To(Equal(initH))
+				Expect(
+					MustBeOk(seriesS.Get(initH)).ValueAt[int64](2),
+				).To(Equal(int64(7)))
+				stored := MustBeOk(seriesS.Get(
+					callU32(ctx, "load_series_i64", testutil.U32(0), testutil.U32(0)),
+				))
+				Expect(stored.ValueAt[int64](2)).To(Equal(int64(7)))
+				Expect(stored.ValueAt[int64](0)).To(Equal(int64(1)))
+			},
+		)
+
+		It("Should set an element of a bool series", func(ctx SpecContext) {
+			mod.SetNodeKey("node1")
+			initH := seriesS.Store(telem.NewSeriesV(false, false))
+			callU32(ctx, "load_series_bool", testutil.U32(0), testutil.U32(initH))
+			callU32(
+				ctx,
+				"set_series_element_bool",
+				testutil.U32(0),
+				testutil.U32(initH),
+				testutil.I32(0),
+				testutil.U32(42),
+			)
+			stored := MustBeOk(seriesS.Get(
+				callU32(ctx, "load_series_bool", testutil.U32(0), testutil.U32(0)),
+			))
+			Expect(stored.ValueAt[bool](0)).To(BeTrue())
+			Expect(stored.ValueAt[bool](1)).To(BeFalse())
+		})
+
+		It("Should panic on an element outside the series", func(ctx SpecContext) {
+			mod.SetNodeKey("node1")
+			initH := seriesS.Store(telem.NewSeriesV[float64](1, 2))
+			callU32(ctx, "load_series_f64", testutil.U32(0), testutil.U32(initH))
+			Expect(func() {
+				call(
+					ctx,
+					"set_series_element_f64",
+					testutil.U32(0),
+					testutil.U32(initH),
+					testutil.I32(2),
+					testutil.F64(1),
+				)
+			}).To(PanicWith(ContainSubstring(
+				"index 2 out of bounds for series of size 2",
+			)))
 		})
 
 		It(

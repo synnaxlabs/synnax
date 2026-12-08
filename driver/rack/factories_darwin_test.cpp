@@ -13,6 +13,7 @@
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/ni/names.h"
+#include "driver/outbox/testutil/testutil.h"
 #include "driver/rack/rack.h"
 
 namespace driver::rack {
@@ -33,11 +34,20 @@ TEST(RackFactoriesTest, DeletesLegacyNIScanner) {
     };
     ASSERT_NIL(rack.tasks.create(scanner));
     const Config cfg;
-    const auto factory = cfg.new_factory(std::make_shared<x::thread::rt::Manager>());
-    const auto ctx = std::make_shared<task::MockContext>(client);
-    auto tasks = factory->configure_initial_tasks(ctx, rack);
+    const auto factory = cfg.new_factory(
+        nullptr,
+        std::make_shared<x::thread::rt::Manager>()
+    );
+    const auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
+    x::breaker::Breaker cancel;
+    cancel.start();
+    auto tasks = factory->configure_initial_tasks(ctx, rack, cancel);
+    cancel.stop();
     for (const auto &[_, tsk]: tasks)
-        tsk->stop(false);
+        if (tsk != nullptr) tsk->stop(false);
     ASSERT_OCCURRED_AS_P(rack.tasks.retrieve(scanner.key), x::errors::NOT_FOUND);
 }
 
@@ -56,14 +66,24 @@ TEST(RackFactoriesTest, RackListsOnlyBuiltIntegrations) {
 
 /// @brief it should fail a start of an NI task and name the platforms that run it.
 TEST(RackFactoriesTest, NITaskNamesThePlatforms) {
+    x::breaker::Breaker cancel;
     const Config cfg;
-    const auto factory = cfg.new_factory(std::make_shared<x::thread::rt::Manager>());
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto factory = cfg.new_factory(
+        nullptr,
+        std::make_shared<x::thread::rt::Manager>()
+    );
+    const auto ctx = std::make_shared<task::MockContext>(
+        nullptr,
+        ::driver::outbox::testutil::open({})
+    );
+    cancel.start();
     const auto [tsk, handled] = factory->configure_task(
         ctx,
         synnax::task::Task{.name = "t", .type = ni::ANALOG_READ_TASK_TYPE},
-        "start-cmd"
+        "start-cmd",
+        cancel
     );
+    cancel.stop();
     EXPECT_TRUE(handled);
     EXPECT_EQ(tsk, nullptr);
     const auto statuses = ctx->snapshot();
@@ -75,5 +95,35 @@ TEST(RackFactoriesTest, NITaskNamesThePlatforms) {
         "Linux."
     );
     EXPECT_EQ(statuses[0].details.cmd, "start-cmd");
+}
+
+/// @brief it should name the platforms that run NI, not the Core version, when an NI
+/// task starts on a Driver whose Core runs another minor.
+TEST(RackFactoriesTest, IncompatibleCoreNITaskNamesThePlatforms) {
+    x::breaker::Breaker cancel;
+    Config cfg;
+    cfg.incompatible_core_version = "99.1.0";
+    const auto factory = cfg.new_factory(
+        nullptr,
+        std::make_shared<x::thread::rt::Manager>()
+    );
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    cancel.start();
+    const auto [tsk, handled] = factory->configure_task(
+        ctx,
+        synnax::task::Task{.name = "t", .type = ni::ANALOG_READ_TASK_TYPE},
+        "start-cmd",
+        cancel
+    );
+    cancel.stop();
+    EXPECT_TRUE(handled);
+    EXPECT_EQ(tsk, nullptr);
+    const auto statuses = ctx->snapshot();
+    ASSERT_EQ(statuses.size(), 1);
+    EXPECT_EQ(
+        statuses[0].description,
+        "NI tasks do not run on macOS. Connect the device from a Driver on Windows or "
+        "Linux."
+    );
 }
 }

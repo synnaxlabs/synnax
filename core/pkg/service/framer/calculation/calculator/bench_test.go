@@ -15,14 +15,16 @@ import (
 	"testing"
 
 	"github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/channel/calculation/compiler"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/calculator"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/telem"
@@ -30,60 +32,53 @@ import (
 )
 
 type benchEnv struct {
-	ctx           context.Context
-	node          testutil.Node
-	closer        io.MultiCloser
-	channelSvc    *channel.Service
-	channelWriter channel.Writer
+	ctx        context.Context
+	node       testutil.Node
+	closer     io.MultiCloser
+	channelSvc *channel.Service
+	creator    calctestutil.Creator
 }
 
 func newBenchEnv(b *testing.B) *benchEnv {
+	b.Helper()
 	gomega.RegisterTestingT(b)
 	node := testutil.OpenNode(b.Context())
-	otg, err := ontology.Open(b.Context(), ontology.Config{DB: node.DB})
-	if err != nil {
-		b.Fatalf("failed to open ontology: %v", err)
-	}
-
 	groupSvc, err := group.OpenService(b.Context(), group.ServiceConfig{
-		DB:       node.DB,
-		Ontology: otg,
+		NameRules: channeltestutil.NameRules(),
+		DB:        node.DB,
 	})
 	if err != nil {
 		b.Fatalf("failed to open group service: %v", err)
 	}
 
 	labelSvc := MustSucceed(label.OpenService(b.Context(), label.ServiceConfig{
-		DB:       node.DB,
-		Ontology: otg,
-		Group:    groupSvc,
+		DB: node.DB,
 	}))
 	statusSvc := MustSucceed(status.OpenService(b.Context(), status.ServiceConfig{
-		DB:       node.DB,
-		Ontology: otg,
-		Group:    groupSvc,
-		Label:    labelSvc,
+		DB: node.DB,
 	}))
 	channelSvc := MustSucceed(channel.OpenService(b.Context(), channel.ServiceConfig{
-		Channel:      node.Channel,
-		DB:           node.DB,
-		HostProvider: node.Cluster,
-		Ontology:     otg,
-		Group:        groupSvc,
-		Status:       statusSvc,
+		Channel: node.Channel,
+		TS:      node.Storage.TS,
+		Framer:  node.Framer,
+		DB:      node.DB,
+		HostKey: node.Identity.HostKey,
+		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
 	return &benchEnv{
-		ctx:           b.Context(),
-		node:          node,
-		channelSvc:    channelSvc,
-		channelWriter: channelSvc.NewWriter(nil),
+		ctx:        b.Context(),
+		node:       node,
+		channelSvc: channelSvc,
+		creator:    calctestutil.Creator{DB: node.DB, Channel: channelSvc},
 		closer: io.MultiCloser{
-			node, otg, groupSvc, channelSvc, statusSvc, labelSvc,
+			node, groupSvc, channelSvc, statusSvc, labelSvc,
 		},
 	}
 }
 
 func (e *benchEnv) close(b *testing.B) {
+	b.Helper()
 	if err := e.closer.Close(); err != nil {
 		b.Errorf("failed to close env: %v", err)
 	}
@@ -91,36 +86,24 @@ func (e *benchEnv) close(b *testing.B) {
 
 func (e *benchEnv) openCalculator(
 	b *testing.B,
-	indexes, bases []channel.Channel,
-	calc *channel.Channel,
+	bases []channel.Channel,
+	calc calctestutil.Calculation,
 ) *calculator.Calculator {
-	if len(indexes) > 0 {
-		if err := e.channelWriter.CreateMany(e.ctx, &indexes); err != nil {
-			b.Fatalf("failed to create index channels: %v", err)
-		}
-	}
+	b.Helper()
 	if len(bases) > 0 {
-		for i, ch := range bases {
-			if ch.Virtual {
-				continue
-			}
-			toGet := i
-			if len(indexes) == 1 {
-				toGet = 0
-			}
-			ch.LocalIndex = indexes[toGet].LocalKey
-			bases[i] = ch
-		}
-		if err := e.channelWriter.CreateMany(e.ctx, &bases); err != nil {
+		if err := e.node.DB.WithTx(e.ctx, func(tx gorp.Tx) error {
+			return e.channelSvc.NewWriter(tx).CreateMany(e.ctx, &bases)
+		}); err != nil {
 			b.Fatalf("failed to create base channels: %v", err)
 		}
 	}
-	if err := e.channelWriter.Create(e.ctx, calc); err != nil {
+	out, err := e.creator.Create(e.ctx, calc)
+	if err != nil {
 		b.Fatalf("failed to create calc channel: %v", err)
 	}
-	mod, err := compiler.Compile(e.ctx, compiler.Config{
+	mod, err := compiler.Compile(e.ctx, e.node.DB, compiler.Config{
 		ChannelService: e.channelSvc,
-		Channel:        *calc,
+		Channel:        out,
 	})
 	if err != nil {
 		b.Fatalf("failed to compile calculator: %v", err)
@@ -147,14 +130,13 @@ func BenchmarkCalculator_SingleInput(b *testing.B) {
 	defer env.close(b)
 
 	base := []channel.Channel{{Name: "input", DataType: telem.Int64T, Virtual: true}}
-	calc := channel.Channel{
+	calc := calctestutil.Calculation{
 		Name:       "output",
 		DataType:   telem.Int64T,
-		Virtual:    true,
 		Expression: "return input",
 	}
 
-	c := env.openCalculator(b, nil, base, &calc)
+	c := env.openCalculator(b, base, calc)
 	defer func() {
 		if err := c.Close(); err != nil {
 			b.Errorf("failed to close calculator: %v", err)
@@ -166,9 +148,46 @@ func BenchmarkCalculator_SingleInput(b *testing.B) {
 
 	b.ReportAllocs()
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for range b.N {
 		advanceAlignment(inputFrame)
-		_, _, _ = c.Next(env.ctx, inputFrame, outputFrame)
+		if _, _, err := c.Next(env.ctx, inputFrame, outputFrame); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.StopTimer()
+	b.ReportMetric(float64(3*b.N)/b.Elapsed().Seconds(), "samples/sec")
+}
+
+// BenchmarkCalculator_TypeChange runs a float64 calculation on an input whose series
+// come in int32, as after a type change, so each step converts its series.
+func BenchmarkCalculator_TypeChange(b *testing.B) {
+	env := newBenchEnv(b)
+	defer env.close(b)
+
+	base := []channel.Channel{{Name: "input", DataType: telem.Float64T, Virtual: true}}
+	calc := calctestutil.Calculation{
+		Name:       "output",
+		DataType:   telem.Float64T,
+		Expression: "return input",
+	}
+
+	c := env.openCalculator(b, base, calc)
+	defer func() {
+		if err := c.Close(); err != nil {
+			b.Errorf("failed to close calculator: %v", err)
+		}
+	}()
+
+	inputFrame := frame.NewUnary(base[0].Key(), telem.NewSeriesV[int32](10, 20, 30))
+	outputFrame := frame.Frame{}
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		advanceAlignment(inputFrame)
+		if _, _, err := c.Next(env.ctx, inputFrame, outputFrame); err != nil {
+			b.Fatal(err)
+		}
 	}
 	b.StopTimer()
 	b.ReportMetric(float64(3*b.N)/b.Elapsed().Seconds(), "samples/sec")
@@ -182,14 +201,13 @@ func BenchmarkCalculator_TwoInputs_Add(b *testing.B) {
 		{Name: "a", DataType: telem.Float32T, Virtual: true},
 		{Name: "b", DataType: telem.Float32T, Virtual: true},
 	}
-	calc := channel.Channel{
+	calc := calctestutil.Calculation{
 		Name:       "sum",
 		DataType:   telem.Float32T,
-		Virtual:    true,
 		Expression: "return a + b",
 	}
 
-	c := env.openCalculator(b, nil, bases, &calc)
+	c := env.openCalculator(b, bases, calc)
 	defer func() {
 		if err := c.Close(); err != nil {
 			b.Errorf("failed to close calculator: %v", err)
@@ -207,9 +225,11 @@ func BenchmarkCalculator_TwoInputs_Add(b *testing.B) {
 
 	b.ReportAllocs()
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for range b.N {
 		advanceAlignment(inputFrame)
-		_, _, _ = c.Next(env.ctx, inputFrame, outputFrame)
+		if _, _, err := c.Next(env.ctx, inputFrame, outputFrame); err != nil {
+			b.Fatal(err)
+		}
 	}
 	b.StopTimer()
 	b.ReportMetric(float64(3*b.N)/b.Elapsed().Seconds(), "samples/sec")
@@ -225,14 +245,13 @@ func BenchmarkCalculator_MultipleInputs(b *testing.B) {
 		{Name: "y", DataType: telem.Float64T, Virtual: true},
 		{Name: "z", DataType: telem.Float64T, Virtual: true},
 	}
-	calc := channel.Channel{
+	calc := calctestutil.Calculation{
 		Name:       "result",
 		DataType:   telem.Float64T,
-		Virtual:    true,
 		Expression: "return w + x + y + z",
 	}
 
-	c := env.openCalculator(b, nil, bases, &calc)
+	c := env.openCalculator(b, bases, calc)
 	defer func() {
 		if err := c.Close(); err != nil {
 			b.Errorf("failed to close calculator: %v", err)
@@ -252,9 +271,11 @@ func BenchmarkCalculator_MultipleInputs(b *testing.B) {
 
 	b.ReportAllocs()
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for range b.N {
 		advanceAlignment(inputFrame)
-		_, _, _ = c.Next(env.ctx, inputFrame, outputFrame)
+		if _, _, err := c.Next(env.ctx, inputFrame, outputFrame); err != nil {
+			b.Fatal(err)
+		}
 	}
 	b.StopTimer()
 	b.ReportMetric(float64(3*b.N)/b.Elapsed().Seconds(), "samples/sec")
@@ -265,21 +286,19 @@ func BenchmarkCalculator_NestedTwoLevel(b *testing.B) {
 	defer env.close(b)
 
 	base := []channel.Channel{{Name: "base", DataType: telem.Int64T, Virtual: true}}
-	calc1 := channel.Channel{
+	calc1 := calctestutil.Calculation{
 		Name:       "calc1",
 		DataType:   telem.Int64T,
-		Virtual:    true,
 		Expression: "return base + 1",
 	}
-	c1 := env.openCalculator(b, nil, base, &calc1)
+	c1 := env.openCalculator(b, base, calc1)
 
-	calc2 := channel.Channel{
+	calc2 := calctestutil.Calculation{
 		Name:       "calc2",
 		DataType:   telem.Int64T,
-		Virtual:    true,
 		Expression: "return calc1 * 2",
 	}
-	c2 := env.openCalculator(b, nil, nil, &calc2)
+	c2 := env.openCalculator(b, nil, calc2)
 
 	group := calculator.Group{c1, c2}
 	defer func() {
@@ -292,7 +311,7 @@ func BenchmarkCalculator_NestedTwoLevel(b *testing.B) {
 
 	b.ReportAllocs()
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for range b.N {
 		advanceAlignment(inputFrame)
 		_, _ = group.Next(env.ctx, inputFrame, saveReport)
 	}
@@ -310,14 +329,13 @@ func BenchmarkCalculator_SampleCount(b *testing.B) {
 				{Name: "a", DataType: telem.Float64T, Virtual: true},
 				{Name: "b", DataType: telem.Float64T, Virtual: true},
 			}
-			calc := channel.Channel{
+			calc := calctestutil.Calculation{
 				Name:       "result",
 				DataType:   telem.Float64T,
-				Virtual:    true,
 				Expression: "return a * b",
 			}
 
-			c := env.openCalculator(b, nil, bases, &calc)
+			c := env.openCalculator(b, bases, calc)
 			defer func() {
 				if err := c.Close(); err != nil {
 					b.Errorf("failed to close calculator: %v", err)
@@ -339,9 +357,11 @@ func BenchmarkCalculator_SampleCount(b *testing.B) {
 
 			b.ReportAllocs()
 			b.ResetTimer()
-			for i := 0; i < b.N; i++ {
+			for range b.N {
 				advanceAlignment(inputFrame)
-				_, _, _ = c.Next(env.ctx, inputFrame, outputFrame)
+				if _, _, err := c.Next(env.ctx, inputFrame, outputFrame); err != nil {
+					b.Fatal(err)
+				}
 			}
 			b.StopTimer()
 			b.ReportMetric(float64(count*b.N)/b.Elapsed().Seconds(), "samples/sec")
@@ -357,14 +377,13 @@ func BenchmarkCalculator_ComplexExpression(b *testing.B) {
 		{Name: "a", DataType: telem.Float64T, Virtual: true},
 		{Name: "b", DataType: telem.Float64T, Virtual: true},
 	}
-	calc := channel.Channel{
+	calc := calctestutil.Calculation{
 		Name:       "result",
 		DataType:   telem.Float64T,
-		Virtual:    true,
 		Expression: "if a > b { return a * 2 } else { return b * 3 }",
 	}
 
-	c := env.openCalculator(b, nil, bases, &calc)
+	c := env.openCalculator(b, bases, calc)
 	defer func() {
 		if err := c.Close(); err != nil {
 			b.Errorf("failed to close calculator: %v", err)
@@ -382,9 +401,11 @@ func BenchmarkCalculator_ComplexExpression(b *testing.B) {
 
 	b.ReportAllocs()
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for range b.N {
 		advanceAlignment(inputFrame)
-		_, _, _ = c.Next(env.ctx, inputFrame, outputFrame)
+		if _, _, err := c.Next(env.ctx, inputFrame, outputFrame); err != nil {
+			b.Fatal(err)
+		}
 	}
 	b.StopTimer()
 	b.ReportMetric(float64(3*b.N)/b.Elapsed().Seconds(), "samples/sec")
@@ -400,20 +421,19 @@ func BenchmarkCalculator_GroupScaling(b *testing.B) {
 				{Name: "base", DataType: telem.Int64T, Virtual: true},
 			}
 
-			var group calculator.Group
+			group := make(calculator.Group, 0, size)
 			prevName := "base"
 			for i := range size {
-				calcCh := channel.Channel{
+				calcCh := calctestutil.Calculation{
 					Name:       fmt.Sprintf("calc_%d", i),
 					DataType:   telem.Int64T,
-					Virtual:    true,
 					Expression: fmt.Sprintf("return %s + 1", prevName),
 				}
 				var bases []channel.Channel
 				if i == 0 {
 					bases = base
 				}
-				c := env.openCalculator(b, nil, bases, &calcCh)
+				c := env.openCalculator(b, bases, calcCh)
 				group = append(group, c)
 				prevName = calcCh.Name
 			}
@@ -430,12 +450,62 @@ func BenchmarkCalculator_GroupScaling(b *testing.B) {
 
 			b.ReportAllocs()
 			b.ResetTimer()
-			for i := 0; i < b.N; i++ {
+			for range b.N {
 				advanceAlignment(inputFrame)
 				_, _ = group.Next(env.ctx, inputFrame, saveReport)
 			}
 			b.StopTimer()
 			b.ReportMetric(float64(3*b.N)/b.Elapsed().Seconds(), "samples/sec")
 		})
+	}
+}
+
+// BenchmarkCalculator_Chain runs a chain of depth int64 calculations, each the one
+// before it plus one, on frames of the given sample count. The Driver's
+// calculator_bench runs the same chain.
+func BenchmarkCalculator_Chain(b *testing.B) {
+	for _, depth := range []int{1, 3} {
+		for _, count := range []int{1, 40, 400} {
+			b.Run(fmt.Sprintf("samples=%d/depth=%d", count, depth), func(b *testing.B) {
+				env := newBenchEnv(b)
+				defer env.close(b)
+				base := []channel.Channel{
+					{Name: "chain_base", DataType: telem.Int64T, Virtual: true},
+				}
+				group := make(calculator.Group, depth)
+				prev := "chain_base"
+				for i := range depth {
+					var bases []channel.Channel
+					if i == 0 {
+						bases = base
+					}
+					name := fmt.Sprintf("chain_%d", i)
+					group[i] = env.openCalculator(b, bases, calctestutil.Calculation{
+						Name:       name,
+						DataType:   telem.Int64T,
+						Expression: "return " + prev + " + 1",
+					})
+					prev = name
+				}
+				defer func() {
+					if err := group.Close(); err != nil {
+						b.Errorf("failed to close calculator group: %v", err)
+					}
+				}()
+				data := make([]int64, count)
+				for i := range count {
+					data[i] = int64(i)
+				}
+				inputFrame := frame.NewUnary(base[0].Key(), telem.NewSeriesV(data...))
+				b.ReportAllocs()
+				b.ResetTimer()
+				for range b.N {
+					advanceAlignment(inputFrame)
+					_, _ = group.Next(env.ctx, inputFrame, saveReport)
+				}
+				b.StopTimer()
+				b.ReportMetric(float64(count*b.N)/b.Elapsed().Seconds(), "samples/sec")
+			})
+		}
 	}
 }

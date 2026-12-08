@@ -21,23 +21,25 @@ describe("Link.useCopyToClipboard", () => {
     writeText = stubClipboardWriteText();
   });
 
-  it("copies a cluster link when no ontology ID is given", async () => {
+  it("copies the Console's address when no resource ID is given", async () => {
     const { result } = await renderHookWithConsole(() => Link.useCopyToClipboard());
     act(() => result.current({ clusterKey: "abc", name: "My Core" }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith("synnax://cluster/abc"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(Link.create("abc")));
   });
 
-  it("appends the ontology type and key when an ID is given", async () => {
+  it("appends the resource type and key when an ID is given", async () => {
     const { result } = await renderHookWithConsole(() => Link.useCopyToClipboard());
     act(() =>
       result.current({
         clusterKey: "abc",
         name: "My Range",
-        ontologyID: { type: "range", key: "r1" },
+        resourceID: { type: "range", key: "r1" },
       }),
     );
     await waitFor(() =>
-      expect(writeText).toHaveBeenCalledWith("synnax://cluster/abc/range/r1"),
+      expect(writeText).toHaveBeenCalledWith(
+        Link.create("abc", { type: "range", key: "r1" }),
+      ),
     );
   });
 

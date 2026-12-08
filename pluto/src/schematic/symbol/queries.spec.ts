@@ -7,15 +7,29 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { group, ontology, schematic } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { schematic } from "@synnaxlabs/client";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+  createTestClientWithRole,
+} from "@synnaxlabs/client/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { type FC, type PropsWithChildren } from "react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { FC, PropsWithChildren } from "react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { Symbol } from "@/schematic/symbol";
-import { renderHookSuspended } from "@/testutil/render";
-import { createAsyncSynnaxWrapper } from "@/testutil/Synnax";
+import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+
+const path = Symbol.formPath;
+
+const createData = (markup = "<svg></svg>"): schematic.symbol.New["data"] => ({
+  drawing: { type: "svg", markup },
+  states: [],
+  handles: [],
+  scale: 1,
+  strokeScaled: false,
+  previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
+});
 
 describe("Symbol queries", () => {
   let controller: AbortController;
@@ -35,196 +49,33 @@ describe("Symbol queries", () => {
   });
 
   describe("useList", () => {
-    it("should return a list of symbols for a given parent", async () => {
+    it("should list the symbols of a group by name", async () => {
       const parent = await client.groups.create({
-        parent: ontology.ROOT_ID,
+        scope: "schematic_symbol",
         name: "test-symbols-parent",
       });
-      const symbol1 = await client.schematics.symbols.create({
-        name: "symbol1",
-        parent: group.ontologyID(parent.key),
-        data: {
-          svg: "<svg></svg>",
-          states: [],
-          handles: [],
-          variant: "static",
-          scale: 1,
-          strokeScaled: false,
-          previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
-        },
+      const data = createData();
+      const b = await client.schematics.symbols.create({
+        name: "b",
+        group: parent.key,
+        data,
       });
-      const symbol2 = await client.schematics.symbols.create({
-        name: "symbol2",
-        parent: group.ontologyID(parent.key),
-        data: {
-          svg: "<svg></svg>",
-          states: [],
-          handles: [],
-          variant: "static",
-          scale: 1,
-          strokeScaled: false,
-          previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
-        },
+      const a = await client.schematics.symbols.create({
+        name: "a",
+        group: parent.key,
+        data,
       });
-
       const { result } = renderHook(
-        () =>
-          Symbol.useList({ initialQuery: { parent: group.ontologyID(parent.key) } }),
+        () => Symbol.useList({ query: { groups: [parent.key] } }),
         { wrapper },
       );
-
-      act(() => {
-        result.current.retrieve({ parent: group.ontologyID(parent.key) });
-      });
-
+      act(() => result.current.more());
       await waitFor(() => {
         expect(result.current.variant).toEqual("success");
+        expect(result.current.data).toEqual([a.key, b.key]);
       });
-
-      expect(result.current.data).toHaveLength(2);
-      expect(result.current.data).toContain(symbol1.key);
-      expect(result.current.data).toContain(symbol2.key);
-
-      const retrievedSymbol1 = result.current.getItem(symbol1.key);
-      expect(retrievedSymbol1?.name).toBe("symbol1");
-      const retrievedSymbol2 = result.current.getItem(symbol2.key);
-      expect(retrievedSymbol2?.name).toBe("symbol2");
-    });
-
-    it("should filter symbols by search term", async () => {
-      const uniqueId = Math.random().toString(36).substring(7);
-      const parent = await client.groups.create({
-        parent: ontology.ROOT_ID,
-        name: `test-symbols-search-${uniqueId}`,
-      });
-      await client.schematics.symbols.create({
-        name: "valve red",
-        parent: group.ontologyID(parent.key),
-        data: {
-          svg: "<svg></svg>",
-          states: [],
-          handles: [],
-          variant: "static",
-          scale: 1,
-          strokeScaled: false,
-          previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
-        },
-      });
-      await client.schematics.symbols.create({
-        name: "pump blue",
-        parent: group.ontologyID(parent.key),
-        data: {
-          svg: "<svg></svg>",
-          states: [],
-          handles: [],
-          variant: "static",
-          scale: 1,
-          strokeScaled: false,
-          previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
-        },
-      });
-      await client.schematics.symbols.create({
-        name: "valve purple",
-        parent: group.ontologyID(parent.key),
-        data: {
-          svg: "<svg></svg>",
-          states: [],
-          handles: [],
-          variant: "static",
-          scale: 1,
-          strokeScaled: false,
-          previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
-        },
-      });
-
-      const { result } = renderHook(
-        () =>
-          Symbol.useList({
-            initialQuery: {
-              parent: group.ontologyID(parent.key),
-              searchTerm: "valve",
-            },
-          }),
-        { wrapper },
-      );
-
-      act(() => {
-        result.current.retrieve({
-          parent: group.ontologyID(parent.key),
-          searchTerm: "valve",
-        });
-      });
-
-      await waitFor(() => {
-        expect(result.current.variant).toEqual("success");
-        expect(result.current.data.length).toBeGreaterThanOrEqual(2);
-        const names = result.current.getItem(result.current.data).map((s) => s.name);
-        expect(names).toContain("valve red");
-        expect(names).toContain("valve purple");
-      });
-    });
-
-    it("should update when a new symbol is added", async () => {
-      const uniqueId = Math.random().toString(36).substring(7);
-      const parent = await client.groups.create({
-        parent: ontology.ROOT_ID,
-        name: `test-symbols-live-${uniqueId}`,
-      });
-      await client.schematics.symbols.create({
-        name: "initial-symbol",
-        parent: group.ontologyID(parent.key),
-        data: {
-          svg: "<svg></svg>",
-          states: [],
-          handles: [],
-          variant: "static",
-          scale: 1,
-          strokeScaled: false,
-          previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
-        },
-      });
-
-      const { result } = renderHook(
-        () =>
-          Symbol.useList({
-            initialQuery: { parent: group.ontologyID(parent.key) },
-          }),
-        { wrapper },
-      );
-
-      act(() => {
-        result.current.retrieve({ parent: group.ontologyID(parent.key) });
-      });
-
-      await waitFor(() => {
-        expect(result.current.variant).toEqual("success");
-        expect(result.current.data).toHaveLength(1);
-      });
-
-      await act(async () => {
-        await client.schematics.symbols.create({
-          name: "new-symbol",
-          parent: group.ontologyID(parent.key),
-          data: {
-            svg: "<svg></svg>",
-            states: [],
-            handles: [],
-            variant: "static",
-            scale: 1,
-            strokeScaled: false,
-            previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
-          },
-        });
-      });
-
-      await waitFor(() => {
-        expect(result.current.data).toHaveLength(2);
-      });
-
-      const symbolItems = result.current.data.map((key) => result.current.getItem(key));
-      const names = symbolItems.map((s) => s?.name).filter(Boolean);
-      expect(names).toContain("initial-symbol");
-      expect(names).toContain("new-symbol");
+      await client.schematics.symbols.rename(a.key, "c");
+      await waitFor(() => expect(result.current.data).toEqual([b.key, a.key]));
     });
   });
 
@@ -232,16 +83,7 @@ describe("Symbol queries", () => {
     it("should retrieve a single symbol by key", async () => {
       const symbol = await client.schematics.symbols.create({
         name: "retrieve-test",
-        parent: ontology.ROOT_ID,
-        data: {
-          svg: "<svg>test</svg>",
-          states: [],
-          handles: [],
-          variant: "static",
-          scale: 1,
-          strokeScaled: false,
-          previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
-        },
+        data: createData("<svg>test</svg>"),
       });
 
       const { result } = await renderHookSuspended(
@@ -254,105 +96,188 @@ describe("Symbol queries", () => {
       await waitFor(() => {
         expect(result.current).not.toBeNull();
         expect(result.current?.name).toBe("retrieve-test");
-        expect(result.current?.data.svg).toBe("<svg>test</svg>");
+        expect(result.current?.data.drawing.markup).toBe("<svg>test</svg>");
       });
+    });
+  });
+
+  describe("useResolved", () => {
+    const create = async () =>
+      await client.schematics.symbols.create({
+        name: "resolved-test",
+        data: { drawing: { type: "svg", markup: "<svg></svg>" } },
+      });
+
+    it("should resolve a symbol that loads", async () => {
+      const symbol = await create();
+      const { result } = renderHook(() => Symbol.useResolved(symbol.key), { wrapper });
+      await waitFor(() => expect(result.current.symbol?.key).toBe(symbol.key));
+      expect(result.current).toMatchObject({ missing: false, failed: false });
+    });
+
+    it("should report a symbol that does not exist as missing, not failed", async () => {
+      const symbol = await create();
+      await client.schematics.symbols.delete(symbol.key);
+      const { result } = renderHook(() => Symbol.useResolved(symbol.key), { wrapper });
+      await waitFor(() => expect(result.current.missing).toBe(true));
+      expect(result.current.failed).toBe(false);
+    });
+
+    it("should report a symbol that the user cannot read as failed", async () => {
+      const symbol = await create();
+      const denied = await createTestClientWithPolicy(client, []);
+      const { result } = renderHook(() => Symbol.useResolved(symbol.key), {
+        wrapper: await createAsyncSynnaxWrapper({ client: denied }),
+      });
+      await waitFor(() =>
+        expect(result.current).toEqual({ missing: false, failed: true }),
+      );
     });
   });
 
   describe("useForm", () => {
     it("should create a new symbol", async () => {
       const parent = await client.groups.create({
-        parent: ontology.ROOT_ID,
+        scope: "schematic_symbol",
         name: "test-symbol-create",
       });
 
       const { result } = renderHook(() => Symbol.useForm({ query: null }), { wrapper });
 
       await act(async () => {
-        result.current.form.set("name", "created-symbol");
-        result.current.form.set("data.svg", "<svg>created</svg>");
-        result.current.form.set("parent", group.ontologyID(parent.key));
+        result.current.form.set(path.name, "created-symbol");
+        result.current.form.set(path.data.drawing.markup, "<svg>created</svg>");
+        result.current.form.set(path.group, parent.key);
         result.current.save();
       });
 
       const key = await waitFor(async () => {
         expect(result.current.variant).toEqual("success");
-        const key = result.current.form.get<string>("key", { optional: true })?.value;
+        const key = result.current.form.get(path.key, { optional: true })?.value;
         expect(key).toBeDefined();
         return key;
       });
 
       const retrieved = await client.schematics.symbols.retrieve(key!);
       expect(retrieved.name).toBe("created-symbol");
-      expect(retrieved.data.svg).toBe("<svg>created</svg>");
-
-      const children = await client.ontology.children.retrieve({
-        ids: group.ontologyID(parent.key),
-      });
-      expect(children.length).toBe(1);
-      expect(children[0].id.key).toBe(retrieved.key);
-      expect(children[0].name).toBe("created-symbol");
+      expect(retrieved.data.drawing.markup).toBe("<svg>created</svg>");
+      expect(retrieved.group).toBe(parent.key);
     });
 
-    it("should serve a warm symbol and parent from the cache without suspending", async () => {
+    it("should edit the symbol it created on a later save", async () => {
       const parent = await client.groups.create({
-        parent: ontology.ROOT_ID,
+        scope: "schematic_symbol",
+        name: "test-symbol-resave",
+      });
+      const { result } = renderHook(() => Symbol.useForm({ query: null }), { wrapper });
+      act(() => {
+        result.current.form.set(path.name, "created-symbol");
+        result.current.form.set(path.data.drawing.markup, "<svg>created</svg>");
+        result.current.form.set(path.group, parent.key);
+      });
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      const key = result.current.form.get(path.key).value;
+      if (key == null) throw new Error("symbol key is null");
+      await createTestClient().schematics.symbols.dispatch(
+        key,
+        schematic.symbol.set({
+          path: ["data", "drawing", "markup"],
+          value: "<svg>remote</svg>",
+        }),
+      );
+      act(() => result.current.form.set(path.name, "renamed-symbol"));
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      const stored = await createTestClient().schematics.symbols.retrieve(key);
+      expect(stored.name).toBe("renamed-symbol");
+      expect(stored.data.drawing.markup).toBe("<svg>remote</svg>");
+    });
+
+    it("should load the drawing with a name on each shape", async () => {
+      const symbol = await client.schematics.symbols.create({
+        name: "unnamed-shapes",
+        data: {
+          drawing: {
+            type: "svg",
+            markup: '<svg xmlns="http://www.w3.org/2000/svg"><g><rect/></g></svg>',
+          },
+          states: [],
+          handles: [],
+        },
+      });
+      const { result } = await renderHookSuspended(
+        () => Symbol.useForm({ query: { key: symbol.key } }),
+        { wrapper },
+      );
+      const markup = result.current.form.get(path.data.drawing.markup).value;
+      const root = new DOMParser().parseFromString(markup, "image/svg+xml");
+      for (const el of root.querySelectorAll("g, rect"))
+        expect(el.getAttribute("data-region-id")).toMatch(/^region-\d+$/);
+    });
+
+    it("should keep typed values and show the error on a refused save", async () => {
+      const parent = await client.groups.create({
+        scope: "schematic_symbol",
+        name: "test-symbol-refused",
+      });
+      const symbol = await client.schematics.symbols.create({
+        name: "refused-symbol",
+        group: parent.key,
+        data: {
+          drawing: { type: "svg", markup: "<svg></svg>" },
+          states: [],
+          handles: [],
+        },
+      });
+      const viewer = await createTestClientWithRole(client, "Viewer");
+      const { result } = await renderHookSuspended(
+        () => Symbol.useForm({ query: { key: symbol.key } }),
+        { wrapper: await createAsyncSynnaxWrapper({ client: viewer }) },
+      );
+      act(() => result.current.form.set(path.name, "typed-symbol"));
+      await act(async () => expect(await result.current.saveAsync()).toBe(false));
+      expect(result.current.variant).toEqual("error");
+      expect(result.current.form.value().name).toEqual("typed-symbol");
+    });
+
+    it("should serve a warm symbol from the cache without suspending", async () => {
+      const parent = await client.groups.create({
+        scope: "schematic_symbol",
         name: "test-symbol-warm",
       });
       const symbol = await client.schematics.symbols.create({
         name: "warm-symbol",
-        parent: group.ontologyID(parent.key),
-        data: {
-          svg: "<svg>warm</svg>",
-          states: [],
-          handles: [],
-          variant: "static",
-          scale: 1,
-          strokeScaled: false,
-          previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
-        },
+        group: parent.key,
+        data: createData("<svg>warm</svg>"),
       });
-      const id = schematic.symbol.ontologyID(symbol.key);
-      // The cache answers only queries it maintains, so both reads need a live
-      // subscriber before they are within reach of getCached.
-      const stopSymbol = client.schematics.symbols.onChange(symbol.key, () => {});
-      const stopParents = client.ontology.parents.onChange({ ids: id }, () => {});
+      // The cache answers only queries it maintains, so the read needs a live
+      // subscriber before it is within reach of getCached.
+      const stopSymbol = client.schematics.symbols.watch(symbol.key).onChange(() => {});
       try {
         await client.schematics.symbols.retrieve(symbol.key);
-        await client.ontology.parents.retrieve({ ids: id });
         // A plain renderHook resolves only if the read never suspends.
         const { result } = renderHook(
           () => Symbol.useForm({ query: { key: symbol.key } }),
           { wrapper },
         );
-        expect(result.current.form.get("name").value).toBe("warm-symbol");
-        expect(result.current.form.get("data.svg").value).toBe("<svg>warm</svg>");
-        expect(result.current.form.get("parent").value).toEqual(
-          group.ontologyID(parent.key),
+        expect(result.current.form.get(path.name).value).toBe("warm-symbol");
+        expect(result.current.form.get(path.data.drawing.markup).value).toBe(
+          "<svg>warm</svg>",
         );
+        expect(result.current.form.get(path.group).value).toBe(parent.key);
       } finally {
         stopSymbol();
-        stopParents();
       }
     });
 
     it("should update an existing symbol", async () => {
       const parent = await client.groups.create({
-        parent: ontology.ROOT_ID,
+        scope: "schematic_symbol",
         name: "test-symbol-update",
       });
       const symbol = await client.schematics.symbols.create({
         name: "original-name",
-        parent: group.ontologyID(parent.key),
-        data: {
-          svg: "<svg>original</svg>",
-          states: [],
-          handles: [],
-          variant: "static",
-          scale: 1,
-          strokeScaled: false,
-          previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
-        },
+        group: parent.key,
+        data: createData("<svg>original</svg>"),
       });
 
       const { result } = await renderHookSuspended(
@@ -364,16 +289,19 @@ describe("Symbol queries", () => {
       );
 
       await waitFor(() => {
-        expect(result.current.form.get("name").value).toBe("original-name");
-        expect(result.current.form.get("parent").value).toEqual(
-          group.ontologyID(parent.key),
+        expect(result.current.form.get(path.name).value).toBe("original-name");
+        expect(result.current.form.get(path.group).value).toBe(parent.key);
+        expect(result.current.form.get(path.data.drawing.markup).value).toBe(
+          "<svg>original</svg>",
         );
-        expect(result.current.form.get("data.svg").value).toBe("<svg>original</svg>");
       });
 
+      const previewViewport = { zoom: 2, position: { x: 3, y: 4 } };
       await act(async () => {
-        result.current.form.set("name", "updated-name");
-        result.current.form.set("data.svg", "<svg>updated</svg>");
+        result.current.form.set(path.name, "updated-name");
+        result.current.form.set(path.data.drawing.markup, "<svg>updated</svg>");
+        result.current.form.set(path.data.strokeScaled, true);
+        result.current.form.set(path.data.previewViewport, previewViewport);
         result.current.save();
       });
 
@@ -381,9 +309,14 @@ describe("Symbol queries", () => {
         expect(result.current.variant).toEqual("success");
       });
 
-      const retrieved = await client.schematics.symbols.retrieve(symbol.key);
-      expect(retrieved.name).toBe("updated-name");
-      expect(retrieved.data.svg).toBe("<svg>updated</svg>");
+      await waitFor(async () => {
+        const retrieved = await client.schematics.symbols.retrieve(symbol.key);
+        expect(retrieved.name).toBe("updated-name");
+        expect(retrieved.group).toBe(parent.key);
+        expect(retrieved.data.drawing.markup).toBe("<svg>updated</svg>");
+        expect(retrieved.data.strokeScaled).toBe(true);
+        expect(retrieved.data.previewViewport).toEqual(previewViewport);
+      });
     });
   });
 
@@ -391,16 +324,7 @@ describe("Symbol queries", () => {
     it("should rename an existing symbol", async () => {
       const symbol = await client.schematics.symbols.create({
         name: "original-name",
-        parent: ontology.ROOT_ID,
-        data: {
-          svg: "<svg></svg>",
-          states: [],
-          handles: [],
-          variant: "static",
-          scale: 1,
-          strokeScaled: false,
-          previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
-        },
+        data: createData(),
       });
 
       const { result } = renderHook(Symbol.useRename, { wrapper });
@@ -420,25 +344,15 @@ describe("Symbol queries", () => {
     it("should apply the rename optimistically", async () => {
       const symbol = await client.schematics.symbols.create({
         name: "original-name",
-        parent: ontology.ROOT_ID,
-        data: {
-          svg: "<svg></svg>",
-          states: [],
-          handles: [],
-          variant: "static",
-          scale: 1,
-          strokeScaled: false,
-          previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
-        },
+        data: createData(),
       });
-      const afterOptimistic = vi.fn();
-      const { result } = renderHook(() => Symbol.useRename({ afterOptimistic }), {
-        wrapper,
-      });
+      const { result } = renderHook(() => Symbol.useRename(), { wrapper });
       await act(async () => {
         await result.current.updateAsync({ key: symbol.key, name: "new-name" });
       });
-      expect(afterOptimistic).toHaveBeenCalledOnce();
+      expect(client.schematics.symbols.watch(symbol.key).getCached()).toMatchObject({
+        name: "new-name",
+      });
     });
   });
 
@@ -446,16 +360,7 @@ describe("Symbol queries", () => {
     it("should delete an existing symbol", async () => {
       const symbol = await client.schematics.symbols.create({
         name: "to-be-deleted",
-        parent: ontology.ROOT_ID,
-        data: {
-          svg: "<svg></svg>",
-          states: [],
-          handles: [],
-          variant: "static",
-          scale: 1,
-          strokeScaled: false,
-          previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
-        },
+        data: createData(),
       });
 
       const { result } = renderHook(Symbol.useDelete, { wrapper });
@@ -469,32 +374,22 @@ describe("Symbol queries", () => {
       });
 
       await expect(
-        client.schematics.symbols.retrieve({
-          keys: [symbol.key],
-        }),
+        client.schematics.symbols.retrieve({ key: symbol.key }),
       ).rejects.toThrow("not found");
     });
   });
 
   describe("useDeleteGroup", () => {
-    const SYMBOL_DATA: schematic.symbol.New["data"] = {
-      svg: "<svg></svg>",
-      states: [],
-      handles: [],
-      variant: "static",
-      scale: 1,
-      strokeScaled: false,
-      previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
-    };
+    const SYMBOL_DATA = createData();
 
     const createPopulatedGroup = async () => {
       const grp = await client.groups.create({
-        parent: ontology.ROOT_ID,
+        scope: "schematic_symbol",
         name: "group-to-be-deleted",
       });
       const symbol = await client.schematics.symbols.create({
         name: "symbol-in-group",
-        parent: group.ontologyID(grp.key),
+        group: grp.key,
         data: SYMBOL_DATA,
       });
       return { grp, symbol };
@@ -514,7 +409,7 @@ describe("Symbol queries", () => {
       });
 
       await expect(
-        client.schematics.symbols.retrieve({ keys: [symbol.key] }),
+        client.schematics.symbols.retrieve({ key: symbol.key }),
       ).rejects.toThrow("not found");
       await expect(client.groups.retrieve({ key: grp.key })).rejects.toThrow(
         "not found",
@@ -543,15 +438,6 @@ describe("Symbol queries", () => {
       });
 
       expect(order).toEqual([`optimistic:${grp.key}`, "success"]);
-    });
-  });
-
-  describe("useGroup", () => {
-    it("should retrieve the symbol group", async () => {
-      const { result } = await renderHookSuspended(() => Symbol.useGroup({}), {
-        wrapper,
-      });
-      await waitFor(() => expect(result.current?.name).toBe("Schematic Symbols"));
     });
   });
 });

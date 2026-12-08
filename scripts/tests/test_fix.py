@@ -19,11 +19,16 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class Repo:
-    """A Git repository with the fix scripts and no formatters on PATH."""
+    """A Git repository with the fix scripts, a Prettier that changes nothing, and no
+    other formatter on PATH."""
 
     def __init__(self, path: Path) -> None:
         self.path = path
-        for f in ["scripts/fix.sh", "scripts/update_copyrights.sh"]:
+        for f in [
+            "scripts/fix.sh",
+            "scripts/update_copyrights.sh",
+            "scripts/common/copyright.sh",
+        ]:
             (path / f).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(ROOT / f, path / f)
         (path / "licenses/headers").mkdir(parents=True)
@@ -33,6 +38,11 @@ class Repo:
         self.git("add", ".")
         self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "i")
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.prettier = path / "node_modules/.bin/prettier"
+        self.prettier.parent.mkdir(parents=True)
+        self.prettier.write_text("#!/bin/bash\n")
+        self.prettier.chmod(0o755)
+        (path / ".git/info/exclude").write_text("node_modules/\n")
 
     def git(self, *args: str) -> str:
         return subprocess.run(
@@ -76,6 +86,7 @@ class Repo:
         )
 
     def write(self, name: str, text: str) -> None:
+        (self.path / name).parent.mkdir(parents=True, exist_ok=True)
         (self.path / name).write_text(text)
 
     def header(self, name: str) -> bool:
@@ -97,6 +108,31 @@ def clang_format(repo: Repo, *, body: str) -> None:
     exe.write_text(f'#!/bin/bash\n[ "$1" = --version ] && exit 0\n{body}\n')
     exe.chmod(0o755)
     repo.env["PATH"] = f"{bin}:{repo.env['PATH']}"
+
+
+def golangci_lint(repo: Repo) -> None:
+    """Puts a golangci-lint on PATH whose fmt appends a line to each file it gets."""
+    bin = repo.path.parent / "bin"
+    bin.mkdir()
+    exe = bin / "golangci-lint"
+    exe.write_text(
+        '#!/bin/bash\n[ "$1" = fmt ] || exit 1\n'
+        'for f in "${@:2}"; do echo "// fmt" >> "$f"; done\n'
+    )
+    exe.chmod(0o755)
+    repo.env["PATH"] = f"{bin}:{repo.env['PATH']}"
+
+
+def uv(repo: Repo) -> Path:
+    """Puts a uv on PATH that logs each call's arguments, and returns the log."""
+    bin = repo.path.parent / "bin"
+    bin.mkdir()
+    log = repo.path.parent / "uv.log"
+    exe = bin / "uv"
+    exe.write_text(f'#!/bin/bash\necho "$*" >> {log}\n')
+    exe.chmod(0o755)
+    repo.env["PATH"] = f"{bin}:{repo.env['PATH']}"
+    return log
 
 
 class TestFix:
@@ -126,7 +162,7 @@ class TestFix:
         assert "echo b" not in staged
         assert repo.git("diff", "-U0", "a.sh").splitlines()[-1] == "+echo b"
 
-    def test_should_handle_quoted_file_names(self, repo: Repo) -> None:
+    def test_should_handle_quoted_filenames(self, repo: Repo) -> None:
         repo.write("é.sh", "echo a\n")
         repo.git("add", "é.sh")
         repo.write("é.sh", "echo a\necho b\n")
@@ -167,7 +203,6 @@ class TestFix:
         assert (repo.path / "a.cpp").read_text().endswith("int a;\nbroken\n")
 
     def test_should_resolve_paths_from_the_caller(self, repo: Repo) -> None:
-        (repo.path / "sub").mkdir()
         repo.write("sub/a.sh", "echo a\n")
         assert repo.fix("a.sh", cwd=repo.path / "sub").returncode == 0
         assert repo.header("sub/a.sh")
@@ -191,21 +226,71 @@ class TestFix:
         assert "Copyright" in repo.git("show", ":a.sh")
         assert not repo.header("b.sh")
 
-    def test_should_pass_cpp_file_names_whole(self, repo: Repo) -> None:
+    def test_should_pass_cpp_filenames_whole(self, repo: Repo) -> None:
         clang_format(repo, body='for f in "${@:2}"; do echo \'// ok\' >> "$f"; done')
         repo.write("a b.cpp", "int a;\n")
         assert repo.fix("a b.cpp").returncode == 0
         assert (repo.path / "a b.cpp").read_text().endswith("// ok\n")
+
+    def test_should_keep_ruff_excludes_for_named_files(self, repo: Repo) -> None:
+        log = uv(repo)
+        repo.write("a.py", "a = 1\n")
+        assert repo.fix("a.py").returncode == 0
+        calls = log.read_text().splitlines()
+        assert len(calls) == 2
+        assert all("--force-exclude" in c and c.endswith("-- a.py") for c in calls)
+
+    def test_should_leave_go_files_in_testdata_unformatted(self, repo: Repo) -> None:
+        golangci_lint(repo)
+        repo.write("a/testdata/src/a.go", "package a\n")
+        repo.write("a/a.go", "package a\n")
+        assert repo.fix("a/testdata/src/a.go", "a/a.go").returncode == 0
+        assert "// fmt" not in (repo.path / "a/testdata/src/a.go").read_text()
+        assert "// fmt" in (repo.path / "a/a.go").read_text()
 
     def test_should_fail_when_clang_format_fails(self, repo: Repo) -> None:
         clang_format(repo, body="exit 1")
         repo.write("a.cpp", "int a;\n")
         assert repo.fix("a.cpp").returncode != 0
 
+    @pytest.mark.parametrize("name", ["a.md", "a.svg", "hooks/pre-commit"])
+    def test_should_fail_when_prettier_is_missing_for_a_file(
+        self, repo: Repo, name: str
+    ) -> None:
+        repo.prettier.unlink()
+        repo.write(name, "a\n")
+        result = repo.fix(name)
+        assert result.returncode != 0
+        assert f"Run pnpm install to format {name}" in result.stderr
+
+    def test_should_fail_when_prettier_is_missing_for_a_file_put_back_in(
+        self, repo: Repo
+    ) -> None:
+        repo.prettier.unlink()
+        repo.write(".gitignore", "a/*\n!a/b.md\n")
+        repo.write("a/b.md", "a\n")
+        assert repo.fix("a/b.md").returncode != 0
+
+    def test_should_pass_when_no_file_needs_the_missing_prettier(
+        self, repo: Repo
+    ) -> None:
+        repo.prettier.unlink()
+        repo.write(".prettierignore", "*.mod\n")
+        files = ["a.go", "go.mod", "go.sum", "b/go.sum"]
+        for name in files:
+            repo.write(name, "a\n")
+        assert repo.fix(*files).returncode == 0
+
     def test_should_ignore_unstaged_files(self, repo: Repo) -> None:
         repo.write("a.sh", "echo a\n")
         assert repo.fix("--staged").returncode == 0
         assert not repo.header("a.sh")
+
+    def test_should_pass_when_no_staged_file_needs_a_header(self, repo: Repo) -> None:
+        repo.write("a.md", "# a\n")
+        repo.git("add", "a.md")
+        assert repo.fix("--staged").returncode == 0
+        assert not repo.header("a.md")
 
 
 class TestPreCommitHook:
@@ -218,6 +303,16 @@ class TestPreCommitHook:
         assert repo.commit().returncode == 0
         assert "Copyright" in repo.git("show", "HEAD:a.sh")
         assert repo.git("status", "--porcelain", "a.sh") == ""
+
+    def test_should_commit_an_analyzer_fixture_unformatted(self, repo: Repo) -> None:
+        golangci_lint(repo)
+        repo.install_hooks()
+        fixture = "x/analyzers/a/testdata/src/a/a.go"
+        repo.write(fixture, "package a\n")
+        repo.git("add", fixture)
+        assert repo.commit().returncode == 0
+        assert "// fmt" not in repo.git("show", f"HEAD:{fixture}")
+        assert repo.git("status", "--porcelain", fixture) == ""
 
     def test_should_commit_only_the_staged_copy(self, repo: Repo) -> None:
         repo.install_hooks()

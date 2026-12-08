@@ -113,3 +113,35 @@ describe("escapeInvalidName", () => {
     expect(result).toBe("_");
   });
 });
+
+describe("lookups", () => {
+  it("should keep a key as a key", () => {
+    expect(channel.lookups(12)).toEqual([12]);
+  });
+
+  it("should keep a string as given, digits included, for the Core to read", () => {
+    expect(channel.lookups(["12abc", " 12 ", "stand.pt"])).toEqual([
+      "12abc",
+      " 12 ",
+      "stand.pt",
+    ]);
+  });
+
+  it("should read a payload as its key", () => {
+    expect(channel.lookups([{ key: 7 } as channel.Payload])).toEqual([7]);
+  });
+});
+
+describe("lookupOf", () => {
+  it.each([
+    ["12", 12],
+    ["0012", 12],
+    ["4294967295", 4294967295],
+    ["4294967296", "4294967296"],
+    ["12abc", "12abc"],
+    [" 12", " 12"],
+    ["stand.pt", "stand.pt"],
+  ])("should read %j as %j", (text, lookup) => {
+    expect(channel.lookupOf(text)).toEqual(lookup);
+  });
+});

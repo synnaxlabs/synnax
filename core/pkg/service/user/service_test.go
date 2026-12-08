@@ -25,9 +25,7 @@ var _ = Describe("ServiceConfig", func() {
 	var cfg user.ServiceConfig
 	BeforeEach(func() {
 		cfg = user.ServiceConfig{
-			DB:       db,
-			Ontology: otg,
-			Group:    groupSvc,
+			DB: db,
 		}
 	})
 	Describe("Override", func() {
@@ -36,8 +34,6 @@ var _ = Describe("ServiceConfig", func() {
 			func() {
 				result := user.ServiceConfig{}.Override(cfg)
 				Expect(result.DB).To(Equal(db))
-				Expect(result.Ontology).To(Equal(otg))
-				Expect(result.Group).To(Equal(groupSvc))
 			},
 		)
 		It(
@@ -45,8 +41,6 @@ var _ = Describe("ServiceConfig", func() {
 			func() {
 				result := cfg.Override(user.ServiceConfig{})
 				Expect(result.DB).To(Equal(db))
-				Expect(result.Ontology).To(Equal(otg))
-				Expect(result.Group).To(Equal(groupSvc))
 			},
 		)
 	})
@@ -65,16 +59,6 @@ var _ = Describe("ServiceConfig", func() {
 				func(c *user.ServiceConfig) { c.DB = nil },
 				"db: must be non-nil",
 			),
-			Entry(
-				"ontology",
-				func(c *user.ServiceConfig) { c.Ontology = nil },
-				"ontology: must be non-nil",
-			),
-			Entry(
-				"group",
-				func(c *user.ServiceConfig) { c.Group = nil },
-				"group: must be non-nil",
-			),
 		)
 	})
 })
@@ -91,13 +75,13 @@ var _ = Describe("Service", func() {
 			tx gorp.Tx
 			w  user.Writer
 		)
-		BeforeEach(func(ctx SpecContext) {
+		BeforeEach(func() {
 			tx = DeferClose(db.OpenTx())
 			w = svc.NewWriter(tx)
 		})
 		It("Should retrieve a user by its key", func(ctx SpecContext) {
 			created := MustSucceed(
-				w.Create(ctx, user.User{Name: uuid.New().String()}),
+				w.Create(ctx, user.User{Name: uuid.New().String(), Role: member}),
 			)
 			var u user.User
 			Expect(svc.NewRetrieve().Where(user.MatchKeys(created.Key)).Entry(&u).
@@ -105,8 +89,12 @@ var _ = Describe("Service", func() {
 			Expect(u).To(Equal(created))
 		})
 		It("Should retrieve multiple users by keys", func(ctx SpecContext) {
-			a := MustSucceed(w.Create(ctx, user.User{Name: uuid.New().String()}))
-			b := MustSucceed(w.Create(ctx, user.User{Name: uuid.New().String()}))
+			a := MustSucceed(
+				w.Create(ctx, user.User{Name: uuid.New().String(), Role: member}),
+			)
+			b := MustSucceed(
+				w.Create(ctx, user.User{Name: uuid.New().String(), Role: member}),
+			)
 			var ret []user.User
 			Expect(svc.NewRetrieve().Where(user.MatchKeys(a.Key, b.Key)).Entries(&ret).
 				Exec(ctx, tx)).To(Succeed())

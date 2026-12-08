@@ -12,77 +12,93 @@ import "@/platform/multiedit/Sections.css";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Notation, Staleness } from "@synnaxlabs/pluto";
-import { type color, type notation } from "@synnaxlabs/x";
-import { type PropsWithChildren, type ReactElement } from "react";
+import { notation } from "@synnaxlabs/x";
+import type { PropsWithChildren, ReactElement, ReactNode } from "react";
 
 import { CSS } from "@/platform/css";
-import { ColorField } from "@/platform/multiedit/Colors";
-import { type ColorValue } from "@/platform/multiedit/selection";
+
+interface SectionProps {
+  /** Shown in the header after the title, such as how many elements it edits. */
+  actions?: ReactNode;
+}
+
+export interface ColorsSectionProps extends SectionProps, PropsWithChildren {}
 
 /**
  * Holds the color controls of several elements. The label column keeps its width as
  * the Selection control appears and leaves.
  */
-export const ColorsSection = ({ children }: PropsWithChildren): ReactElement => (
-  <Form.Section title="Colors" className={CSS.B("multiedit-colors")}>
+export const ColorsSection = ({
+  children,
+  actions,
+}: ColorsSectionProps): ReactElement => (
+  <Form.Section title="Colors" className={CSS.B("multiedit-colors")} actions={actions}>
     {children}
   </Form.Section>
 );
 
-const STALENESS_TIMEOUT_BOUNDS = { lower: 1, upper: Infinity };
-const PRECISION_BOUNDS = { lower: 0, upper: 10 };
-
-export interface StalenessSectionProps {
-  /** The staleness color of each element that has the field. */
-  colors: ColorValue[];
+export interface StalenessSectionProps extends SectionProps, PropsWithChildren {
+  /** The timeout in nanoseconds. */
   timeout?: number;
-  onColorChange: (value?: color.Color) => void;
+  /** Whether the timeouts differ across the elements, so the field shows Mixed. */
+  mixed?: boolean;
   onTimeoutChange: (value: number) => void;
 }
 
-/** Edits the staleness color and timeout of several elements. */
+/** Edits the staleness timeout of several elements, below the fields in children. */
 export const StalenessSection = ({
-  colors,
-  timeout = Staleness.DEFAULT_TIMEOUT,
-  onColorChange,
+  children,
+  timeout,
+  mixed = false,
   onTimeoutChange,
+  actions,
 }: StalenessSectionProps): ReactElement => (
-  <Form.Section title="Staleness">
-    <ColorField label="Color" values={colors} onChange={onColorChange} />
+  <Form.Section title="Staleness" actions={actions}>
+    {children}
     <Input.Item label="Timeout" align="start" padHelpText={false}>
-      <Input.Numeric
-        bounds={STALENESS_TIMEOUT_BOUNDS}
-        endContent="s"
-        value={timeout}
+      <Input.TimeSpan
+        inline
+        value={mixed ? undefined : (timeout ?? Staleness.DEFAULT_TIMEOUT)}
+        placeholder={mixed ? "Mixed" : undefined}
         onChange={onTimeoutChange}
+        check={Staleness.checkTimeout}
       />
     </Input.Item>
   </Form.Section>
 );
 
-export interface NumberFormatSectionProps {
+export interface NumberFormatSectionProps extends SectionProps {
   notation?: notation.Notation;
   precision?: number;
+  /** The fields whose values differ across the elements, which show as Mixed. */
+  mixed?: { notation?: boolean; precision?: boolean };
   onNotationChange: (value: notation.Notation) => void;
   onPrecisionChange: (value: number) => void;
 }
 
 /** Edits the notation and precision of several elements. */
 export const NumberFormatSection = ({
-  notation = "standard",
+  notation: selected = "standard",
   precision = 2,
+  mixed,
   onNotationChange,
   onPrecisionChange,
+  actions,
 }: NumberFormatSectionProps): ReactElement => (
-  <Form.Section title="Number format">
+  <Form.Section title="Number format" actions={actions}>
     <Input.Item label="Notation" align="start" padHelpText={false}>
-      <Notation.Select value={notation} onChange={onNotationChange} />
+      <Notation.Select
+        value={mixed?.notation === true ? undefined : selected}
+        onChange={onNotationChange}
+      />
     </Input.Item>
     <Input.Item label="Precision" align="start" padHelpText={false}>
       <Input.Numeric
-        bounds={PRECISION_BOUNDS}
-        value={precision}
+        value={mixed?.precision === true ? undefined : precision}
+        placeholder="Mixed"
         onChange={onPrecisionChange}
+        integer
+        bounds={notation.PRECISION_BOUNDS}
       />
     </Input.Item>
   </Form.Section>

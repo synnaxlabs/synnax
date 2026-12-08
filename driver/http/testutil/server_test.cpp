@@ -365,7 +365,10 @@ TEST(MockServerTest, SecureInvalidCertFailsStart) {
     cfg.key_path = "nonexistent_key.pem";
     cfg.routes = {{.path = "/x", .response_body = "x"}};
     testutil::Server server(cfg);
-    EXPECT_TRUE(server.start());
+    ASSERT_OCCURRED_AS(
+        server.start(),
+        x::errors::Error("mock server is not valid (bad TLS cert?)")
+    );
 }
 
 TEST(MockServerTest, ServesOptionsRoute) {
@@ -394,15 +397,10 @@ TEST(MockServerTest, HEADRouteRegistrationErrors) {
     EXPECT_THROW(testutil::Server server(cfg), std::runtime_error);
 }
 
-TEST(MockServerTest, TRACERouteRegistrationErrors) {
+/// @brief it should refuse a QUERY route, which httplib cannot serve.
+TEST(MockServerTest, QUERYRouteRegistrationErrors) {
     testutil::ServerConfig cfg;
-    cfg.routes = {{.method = Method::TRACE, .path = "/x", .response_body = "x"}};
-    EXPECT_THROW(testutil::Server server(cfg), std::runtime_error);
-}
-
-TEST(MockServerTest, CONNECTRouteRegistrationErrors) {
-    testutil::ServerConfig cfg;
-    cfg.routes = {{.method = Method::CONNECT, .path = "/x", .response_body = "x"}};
+    cfg.routes = {{.method = Method::QUERY_METHOD, .path = "/x", .response_body = "x"}};
     EXPECT_THROW(testutil::Server server(cfg), std::runtime_error);
 }
 

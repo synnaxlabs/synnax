@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package transport serves the Arc LSP over a Freighter stream. The Core uses it to
+// give clients an Arc language server.
 package transport
 
 import (
@@ -26,16 +28,16 @@ import (
 )
 
 type JSONRPCMessage struct {
-	Content string `json:"content" msgpack:"content"`
+	Content string `json:"content"`
 }
 
 const DefaultMaxContentLength = 10 * 1024 * 1024 // 10MB
 
-var ErrContentLengthExceeded = errors.New(
+var errContentLengthExceeded = errors.New(
 	"[transport] - content length exceeded maximum allowed size",
 )
 
-// streamAdapter wraps a freighter stream to implement jsonrpc2.Stream. Each freighter
+// streamAdapter wraps a Freighter stream to implement jsonrpc2.Stream. Each Freighter
 // message carries one fully-encoded JSON-RPC envelope in Content. jsonrpc2 v1 requires
 // Write to be safe for concurrent use (unlike v0.10, which serialized writes in the
 // Conn), so writeMu serializes Send: the underlying freighter/websocket stream panics
@@ -69,7 +71,7 @@ func (s *streamAdapter) Read(ctx context.Context) (jsonrpc2.Message, int64, erro
 		return nil, 0, err
 	}
 	if len(msg.Content) > s.maxContentLength {
-		return nil, 0, ErrContentLengthExceeded
+		return nil, 0, errContentLengthExceeded
 	}
 	decoded, err := jsonrpc2.DecodeMessage([]byte(msg.Content))
 	if err != nil {
@@ -87,7 +89,7 @@ func (s *streamAdapter) Write(_ context.Context, msg jsonrpc2.Message) (int64, e
 		return 0, err
 	}
 	if len(data) > s.maxContentLength {
-		return 0, ErrContentLengthExceeded
+		return 0, errContentLengthExceeded
 	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
@@ -155,9 +157,9 @@ func ServeFreighter(ctx context.Context, cfgs ...Config) (err error) {
 	cfg.Server.SetClient(client)
 	close(adapter.ready)
 	<-conn.Done()
-	// Fence the adapter before returning: freighter writes its own close frames
+	// Fence the adapter before returning: Freighter writes its own close frames
 	// after the handler exits, and a republish notification still in flight would
-	// race them on the websocket. Shutdown then stops the external change observer
+	// race them on the WebSocket. Shutdown then stops the external change observer
 	// and drains the republish goroutine, whose writes now fail fast at the fence.
 	err = errors.Combine(conn.Err(), adapter.Close())
 	return errors.Combine(err, cfg.Server.Shutdown(ctx))

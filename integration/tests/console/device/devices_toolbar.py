@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import random
+from functools import partial
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from pydantic import JsonValue
@@ -156,8 +157,6 @@ class DevicesToolbar(ConsoleCase):
             location="0:1",
         )
 
-    # ── Helpers ────────────────────────────────────────────────────────
-
     def _create_device(
         self,
         *,
@@ -171,7 +170,6 @@ class DevicesToolbar(ConsoleCase):
         properties: dict[str, JsonValue] | None = None,
     ) -> sy.Device:
         """Create a device with auto-suffixed key/name and track for teardown."""
-        parent_id = sy.ontology.ID(type="device", key=parent) if parent else None
         dev = self.client.devices.create(
             sy.Device(
                 key=f"{key}-{self.suffix}",
@@ -182,7 +180,7 @@ class DevicesToolbar(ConsoleCase):
                 location=location,
                 configured=configured,
                 properties=properties or {},
-                parent=parent_id,
+                parent=parent or None,
             ),
         )
         self._live_keys.add(dev.key)
@@ -190,23 +188,17 @@ class DevicesToolbar(ConsoleCase):
 
     def _move_device(self, device: sy.Device, target_chassis: sy.Device) -> sy.Device:
         """Move a device to a different chassis and verify in UI."""
-        updated = self.client.devices.create(
-            sy.Device(
-                key=device.key,
-                rack=self.rack.key,
-                name=device.name,
-                make=device.make,
-                model=device.model,
-                location=device.location,
-                properties=device.properties,
-                parent=sy.ontology.ID(type="device", key=target_chassis.key),
+        self.client.devices.dispatch(
+            device.key,
+            sy.device.set_rack(
+                sy.device.SetRackPayload(rack=self.rack.key, parent=target_chassis.key)
             ),
         )
         self.console.devices.expand(target_chassis.name)
         assert self.console.devices.is_child_of(device.name, target_chassis.name), (
             f"'{device.name}' should be under '{target_chassis.name}'"
         )
-        return updated
+        return self.client.devices.retrieve(key=device.key)
 
     def _assert_modules_under(self, chassis_name: str) -> None:
         """Assert all modules are visible children of the given chassis."""
@@ -215,8 +207,6 @@ class DevicesToolbar(ConsoleCase):
             assert any(mod.name in child for child in children), (
                 f"Module '{mod.name}' should be under '{chassis_name}', got {children}"
             )
-
-    # ── Test Runner ────────────────────────────────────────────────────
 
     def run(self) -> None:
         self.test_devices_visible()
@@ -277,12 +267,10 @@ class DevicesToolbar(ConsoleCase):
             dev.name, device_name="LabJack T4", identifier="lt"
         )
 
-        props = self.console.devices.copy_properties("LabJack T4")
-        assert props["configured"] is True, (
-            f"Expected configured=True, got {props['configured']}"
-        )
-        assert props["name"] == "LabJack T4", (
-            f"Expected name 'LabJack T4', got '{props['name']}'"
+        props = self.console.devices.copy_as_json("LabJack T4")
+        assert props.configured, f"Expected configured=True, got {props.configured}"
+        assert props.name == "LabJack T4", (
+            f"Expected name 'LabJack T4', got '{props.name}'"
         )
 
         retrieved = self.client.devices.retrieve(key=dev.key)
@@ -307,12 +295,7 @@ class DevicesToolbar(ConsoleCase):
         self._assert_modules_under(self.chassis_a.name)
 
     def test_device_state_display(self) -> None:
-        """Devices with no reported status show the disabled 'unknown' state.
-
-        The Core no longer stamps a default status on device creation, so a
-        device the Driver has never reported on renders the disabled variant
-        with 'Device status unknown'.
-        """
+        """Each device shows the variant and the message of its stored status."""
         self.log("Testing: Device state display")
         for dev in [
             self.chassis_a,
@@ -328,11 +311,17 @@ class DevicesToolbar(ConsoleCase):
             self.http_dev,
             self.ethercat_dev,
         ]:
-            status = self.console.devices.get_status(dev.name)
-            assert status["variant"] == "disabled", (
-                f"Expected 'disabled' variant for '{dev.name}', "
-                f"got '{status['variant']}'"
-            )
+            # A Driver can change the status between the two reads.
+            if sy.poll(partial(self._shows_stored_status, dev), timeout=10) is None:
+                raise AssertionError(f"'{dev.name}' should show its stored status")
+
+    def _shows_stored_status(self, dev: sy.Device) -> bool | None:
+        stored = self.client.devices.retrieve(key=dev.key, include_status=True).status
+        shown = self.console.devices.get_status(dev.name)
+        if stored is None:
+            return None
+        matched = (shown.variant, shown.message) == (stored.variant, stored.message)
+        return True if matched else None
 
     def test_change_identifier(self) -> None:
         """Change identifier should update the device's identifier property."""

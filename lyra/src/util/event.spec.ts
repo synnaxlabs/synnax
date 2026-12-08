@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { blockActivation, isInputOrContentEditable } from "@/util/event";
+import { blockActivation, isInputOrContentEditable } from "@/util";
 
 const event = (key: string) => {
   let prevented = false;
@@ -44,6 +44,14 @@ describe("isInputOrContentEditable", () => {
   it("should report a contenteditable element as text entry", () => {
     const target = document.createElement("div");
     target.setAttribute("contenteditable", "true");
+    expect(isInputOrContentEditable({ target })).toBe(true);
+  });
+
+  it("should report an element inside a contenteditable element as text entry", () => {
+    const host = document.createElement("div");
+    host.setAttribute("contenteditable", "true");
+    const target = document.createElement("b");
+    host.appendChild(target);
     expect(isInputOrContentEditable({ target })).toBe(true);
   });
 

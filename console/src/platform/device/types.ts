@@ -7,15 +7,35 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type device, type rack } from "@synnaxlabs/client";
+import { channel, type device, type rack, type task } from "@synnaxlabs/client";
+import { caseconv, type record } from "@synnaxlabs/x";
 import { z } from "zod";
 
-import { type Tree } from "@/platform/tree";
-import { type Session } from "@/session";
+import type { Tree } from "@/platform/tree";
+import type { Session } from "@/session";
+
+/** Props of an action beside the status of a scan task that warns or fails. */
+export interface ScanActionProps {
+  scanner: task.Task;
+}
 
 /** Configure-modal params; the key is required since it edits an existing device. */
 export interface ConfigureParams {
   deviceKey: device.Key;
+}
+
+/** Props of the form that names a device the Driver found and sets it up. */
+export interface ConfigureProps extends ConfigureParams {
+  close: () => void;
+  /** Returns to the view that opened the form. Adds a "Back" action. */
+  onBack?: () => void;
+  /** Creates a read task for the device. Adds a "Save and create read task" action. */
+  onCreateReadTask?: (deviceKey: device.Key) => void;
+  /**
+   * Creates a write task for the device. Adds a "Save and create write task" action to
+   * a device with outputs.
+   */
+  onCreateWriteTask?: (deviceKey: device.Key) => void;
 }
 
 /**
@@ -36,6 +56,11 @@ export interface ConnectProps extends Session.Modals.ContentProps<
   onBack?: () => void;
 }
 
+/** Props of an integration's rack context menu items. */
+export interface RackMenuItemsProps {
+  rackKey: rack.Key;
+}
+
 /** Props of an integration's device context menu items. */
 export interface ContextMenuItemsProps extends Tree.ContextMenuProps {
   /** Opens the configure or connect form of a device. */
@@ -54,6 +79,32 @@ export const identifierZ = z
     /^[a-zA-Z][a-zA-Z0-9_]*$/,
     "Identifier must start with a letter and contain only letters, numbers, and underscores",
   );
+
+/**
+ * @returns the properties of a configured device in the form that the Core stores them
+ * in: stored over zero, with identifier set.
+ */
+export const configuredProperties = (
+  stored: record.Unknown,
+  zero: record.Unknown,
+  { properties: schema }: Pick<device.DeviceSchemas, "properties">,
+  identifier: string,
+): record.Unknown => ({
+  ...caseconv.camelToSnake(zero, { schema }),
+  ...stored,
+  identifier,
+});
+
+/** @returns the prefix that the identifier of a device gives channel names, or null. */
+export const channelPrefix = ({
+  properties,
+}: {
+  properties?: { identifier?: unknown };
+}): string | null => {
+  const identifier = properties?.identifier;
+  if (typeof identifier !== "string" || identifier === "") return null;
+  return channel.escapeInvalidName(identifier);
+};
 
 export const commandStatePairZ = z.object({
   command: channel.keyZ,

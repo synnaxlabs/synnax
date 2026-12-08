@@ -7,25 +7,32 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type connection } from "@synnaxlabs/client";
+import type { connection } from "@synnaxlabs/client";
+import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Synnax } from "@synnaxlabs/pluto";
-import { type ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { Connection as PlatformConnection } from "@/platform/connection";
 import { CSS } from "@/platform/css";
 import { Island } from "@/platform/shell/Island";
 
-/* Rejected credentials and an unlicensed Core mean the Core answered, so the island
-   stays nominal and the surface behind it carries the error. */
-const ANSWERED: connection.Reason[] = ["auth", "unlicensed"];
+/* Rejected credentials, an unlicensed Core, and an incompatible Core mean the Core
+   answered, so the island stays nominal and the surface behind it carries the error. */
+const ANSWERED: connection.Reason[] = ["auth", "unlicensed", "incompatible"];
 
-const variantOf = (status?: connection.Status | null): connection.Status["variant"] => {
-  if (status == null) return "loading";
+interface Summary {
+  variant: connection.Status["variant"];
+  label: string;
+}
+
+const summarize = (status?: connection.Status | null): Summary => {
+  if (status == null)
+    return { variant: "loading", label: PlatformConnection.VARIANT_LABELS.loading };
   if (status.variant === "error" && ANSWERED.includes(status.details.reason))
-    return "success";
-  return status.variant;
+    return { variant: "success", label: PlatformConnection.VARIANT_LABELS.success };
+  return { variant: status.variant, label: PlatformConnection.label(status) };
 };
 
 export interface ConnectionCore {
@@ -38,6 +45,8 @@ export interface ConnectionCore {
 export interface ConnectionProps {
   /** Identity of the Core the surface works against; null hides the island. */
   core?: ConnectionCore | null;
+  /** A dialog the island opens on click. Omit it for an island that only reports. */
+  menu?: ReactNode;
 }
 
 /**
@@ -45,7 +54,7 @@ export interface ConnectionProps {
  * client status is authoritative when the target is the active connection;
  * otherwise a one-shot check reports reachability.
  */
-export const Connection = ({ core }: ConnectionProps): ReactElement | null => {
+export const Connection = ({ core, menu }: ConnectionProps): ReactElement | null => {
   const client = Synnax.use();
   const live = Synnax.useConnectionStatus();
   const isActive =
@@ -53,20 +62,16 @@ export const Connection = ({ core }: ConnectionProps): ReactElement | null => {
     core != null &&
     client.params.host === core.host &&
     Number(client.params.port) === Number(core.port) &&
-    (core.secure ?? false) === client.params.secure;
+    (core.secure ?? true) === client.params.secure;
   const checked = Synnax.useCheckConnection(
     isActive || core == null
       ? null
       : { host: core.host, port: core.port, secure: core.secure },
   );
   if (core == null) return null;
-  const variant = variantOf(isActive ? live : checked);
-  return (
-    <Island
-      gap="medium"
-      className={CSS.BE("shell", "connection")}
-      data-tauri-drag-region
-    >
+  const { variant, label } = summarize(isActive ? live : checked);
+  const content = (
+    <>
       <Status.Indicator
         variant={variant}
         className={CSS.BE("shell", "connection-dot")}
@@ -87,8 +92,35 @@ export const Connection = ({ core }: ConnectionProps): ReactElement | null => {
         {core.host}:{core.port}
       </Text.Text>
       <Text.Text status={variant} className={CSS.BE("shell", "connection-status")}>
-        {PlatformConnection.STATUS_LABELS[variant]}
+        {label}
       </Text.Text>
-    </Island>
+    </>
+  );
+  if (menu == null)
+    return (
+      <Island
+        gap="medium"
+        className={CSS.BE("shell", "connection")}
+        data-tauri-drag-region
+      >
+        {content}
+      </Island>
+    );
+  return (
+    <Dialog.Frame>
+      <Island className={CSS.BE("shell", "connection")}>
+        <Dialog.Trigger
+          aria-label="Core menu"
+          hideCaret
+          variant="text"
+          size="medium"
+          gap="medium"
+          className={CSS.BE("shell", "connection-trigger")}
+        >
+          {content}
+        </Dialog.Trigger>
+      </Island>
+      {menu}
+    </Dialog.Frame>
   );
 };

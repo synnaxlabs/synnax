@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { fireEvent, render, type RenderResult } from "@testing-library/react";
+import { act, fireEvent, render, type RenderResult } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { Component } from "@/component";
+import { Dialog } from "@/dialog";
 import { Select } from "@/select";
 
 describe("Select.Item", () => {
@@ -48,6 +48,20 @@ describe("Select.Item", () => {
     );
   });
 
+  it("should select no button for a required selection with no value", () => {
+    const onChange = vi.fn<(next: number) => void>();
+    const c = render(
+      <Select.Buttons value={undefined} onChange={onChange}>
+        <Select.Item itemKey={1}>Option 1</Select.Item>
+        <Select.Item itemKey={2}>Option 2</Select.Item>
+      </Select.Buttons>,
+    );
+    const buttons = c.getAllByRole("button");
+    buttons.forEach((b) => expect(b.classList).not.toContain("lyra--selected"));
+    fireEvent.click(c.getByText("Option 2"));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(2, { clicked: 2 });
+  });
+
   it("should render spaced text buttons by default", () => {
     const c = render(
       <Select.Buttons value={1} onChange={vi.fn()}>
@@ -81,7 +95,7 @@ describe("Select.Item", () => {
     );
   });
 
-  it("should space outlined buttons apart for the card variant", () => {
+  it("should space card buttons apart for the card variant", () => {
     const c = render(
       <Select.Buttons value={1} onChange={vi.fn()} variant="card">
         <Select.Item itemKey={1}>Option 1</Select.Item>
@@ -92,7 +106,7 @@ describe("Select.Item", () => {
     expect(group?.classList).toContain("lyra-select-btns--card");
     expect(group?.classList).not.toContain("lyra--pack");
     expect(c.getByText("Option 2").closest("button")?.classList).toContain(
-      "lyra-btn--outlined",
+      "lyra-btn--card",
     );
   });
 
@@ -132,6 +146,69 @@ describe("Select.Item", () => {
     expect(c.getByText("Option 3").closest("button")?.classList).not.toContain(
       "lyra--selected",
     );
+  });
+
+  describe("keys", () => {
+    const pressArrowDownEnter = (keysActive?: boolean): ReturnType<typeof vi.fn> => {
+      const onChange = vi.fn();
+      render(
+        <Dialog.Frame visible>
+          <Select.Buttons
+            value={undefined}
+            onChange={onChange}
+            allowNone
+            keysActive={keysActive}
+          >
+            <Select.Item itemKey={1}>Option 1</Select.Item>
+            <Select.Item itemKey={2}>Option 2</Select.Item>
+          </Select.Buttons>
+        </Dialog.Frame>,
+      );
+      act(() => {
+        fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" });
+        fireEvent.keyDown(window, { key: "Enter", code: "Enter" });
+      });
+      return onChange;
+    };
+
+    it("should select with the keys in an open dialog", () => {
+      expect(pressArrowDownEnter()).toHaveBeenCalled();
+    });
+
+    it("should ignore the keys when its triggers are disabled", () => {
+      expect(pressArrowDownEnter(false)).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("disabled", () => {
+    it("should ignore a click on a button", () => {
+      const onChange = vi.fn();
+      const c = render(
+        <Select.Buttons value={1} onChange={onChange} disabled>
+          <Select.Item itemKey={1}>Option 1</Select.Item>
+          <Select.Item itemKey={2}>Option 2</Select.Item>
+        </Select.Buttons>,
+      );
+      fireEvent.click(c.getByText("Option 2"));
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("should ignore the keys", () => {
+      const onChange = vi.fn();
+      render(
+        <Dialog.Frame visible>
+          <Select.Buttons value={undefined} onChange={onChange} allowNone disabled>
+            <Select.Item itemKey={1}>Option 1</Select.Item>
+            <Select.Item itemKey={2}>Option 2</Select.Item>
+          </Select.Buttons>
+        </Dialog.Frame>,
+      );
+      act(() => {
+        fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" });
+        fireEvent.keyDown(window, { key: "Enter", code: "Enter" });
+      });
+      expect(onChange).not.toHaveBeenCalled();
+    });
   });
 
   describe("preview", () => {
@@ -195,7 +272,7 @@ describe("picker button order", () => {
 
   it("should render component sizes from XS to XL", () =>
     expect(
-      ids(render(<Component.SelectSize value="medium" onChange={vi.fn()} />)),
+      ids(render(<Select.Component.Size value="medium" onChange={vi.fn()} />)),
     ).toEqual(["tiny", "small", "medium", "large", "huge"]));
 
   it("should render text weights from light to bold", () =>

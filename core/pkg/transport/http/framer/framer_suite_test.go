@@ -10,107 +10,86 @@
 package framer_test
 
 import (
+	"context"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
-	calcgraph "github.com/synnaxlabs/synnax/pkg/service/channel/calculation/graph"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
-	"github.com/synnaxlabs/synnax/pkg/service/ranger"
-	"github.com/synnaxlabs/synnax/pkg/service/ranger/alias"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var (
+	db            *gorp.DB
 	channelSvc    *svcchannel.Service
-	channelWriter svcchannel.Writer
+	creator       calctestutil.Creator
 	apiChannelSvc *channel.Service
 	framerSvc     *svcframer.Service
 )
 
 func TestFramer(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Transport HTTP Framer Suite", SuiteConfig())
 }
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	node := testutil.NewNode(ctx)
-	otg := MustOpen(ontology.Open(ctx, ontology.Config{DB: node.DB}))
-	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:       node.DB,
-		Ontology: otg,
-	}))
-	labelSvc := MustOpen(label.OpenService(ctx, label.ServiceConfig{
-		DB:       node.DB,
-		Ontology: otg,
-		Group:    groupSvc,
-	}))
-	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
-		DB:       node.DB,
-		Ontology: otg,
-		Group:    groupSvc,
-		Label:    labelSvc,
-	}))
-	channelSvc = MustOpen(svcchannel.OpenService(ctx, svcchannel.ServiceConfig{
-		Channel:      node.Channel,
-		DB:           node.DB,
-		HostProvider: node.Cluster,
-		Ontology:     otg,
-		Group:        groupSvc,
-		Status:       statusSvc,
-	}))
-	channelWriter = channelSvc.NewWriter(nil)
-	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
-		DB:      node.DB,
-		Channel: channelSvc,
-		Status:  statusSvc,
-	}))
-	framerSvc = MustOpen(svcframer.OpenService(ctx, svcframer.ServiceConfig{
-		DB:           node.DB,
-		Framer:       node.Framer,
-		Channel:      channelSvc,
-		ChannelGraph: channelGraph,
-	}))
-	userSvc := MustOpen(user.OpenService(ctx, user.ServiceConfig{
-		DB:       node.DB,
-		Ontology: otg,
-		Group:    groupSvc,
-	}))
-	rbacSvc := MustOpen(rbac.OpenService(ctx, rbac.ServiceConfig{
-		DB:       node.DB,
-		Ontology: otg,
-		Group:    groupSvc,
-		User:     userSvc,
-	}))
-	rangerSvc := MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
-		DB:       node.DB,
-		Ontology: otg,
-		Group:    groupSvc,
-		Label:    labelSvc,
-	}))
-	aliasSvc := MustOpen(alias.OpenService(ctx, alias.ServiceConfig{
-		DB:              node.DB,
-		Ontology:        otg,
-		Channel:         channelSvc,
-		ParentRetriever: rangerSvc,
-	}))
-	apiChannelSvc = MustSucceed(channel.NewService(channel.ServiceConfig{
-		RBAC:    rbacSvc,
-		Channel: channelSvc,
-		Ranger:  rangerSvc,
-		Alias:   aliasSvc,
-		Status:  statusSvc,
-	}))
+	openServices(ctx, testutil.NewNode(ctx))
 })
 
+// openServices opens the service layer on node and points the specs at it.
+func openServices(ctx context.Context, node testutil.Node) {
+	GinkgoHelper()
+	db = node.DB
+	svc := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+	StartRun(svc.Framer.Run)
+	channelSvc, framerSvc = svc.Channel, svc.Framer
+	creator = calctestutil.Creator{DB: db, Channel: channelSvc}
+	apiChannelSvc = MustSucceed(channel.NewService(channel.ServiceConfig{
+		Holders: svc.TaskHolders,
+		DB:      db,
+		RBAC:    svc.RBAC,
+		Channel: svc.Channel,
+		Status:  svc.Status,
+		Impact:  svc.Impact,
+		Tree:    svc.Tree,
+	}))
+}
+
+// onPointerLog runs each spec of the container on a node of its own whose storage is on
+// the pointer log layout, where a backfill takes a higher alignment number than the
+// data written after it.
+func onPointerLog() {
+	BeforeEach(func(ctx SpecContext) {
+		suiteDB, suiteChannel, suiteFramer := db, channelSvc, framerSvc
+		suiteCreator, suiteAPIChannel := creator, apiChannelSvc
+		DeferCleanup(func() {
+			db, channelSvc, framerSvc = suiteDB, suiteChannel, suiteFramer
+			creator, apiChannelSvc = suiteCreator, suiteAPIChannel
+		})
+		st := DeferClose(storagetestutil.OpenLayer(
+			GinkgoT().Context(),
+			storage.LayerConfig{PointerLogEnabled: new(true)},
+		))
+		openServices(ctx, testutil.NewNode(
+			ctx,
+			distribution.LayerConfig{Storage: st.Layer},
+		))
+	})
+}
+
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+var testSubject = control.Subject{Name: "test_writer"}

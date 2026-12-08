@@ -7,6 +7,8 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
+# Set timeout-minutes on the step that uses this action. GitHub rejects it in here, and
+# a stalled Node.js download has no other limit.
 name: Set up pnpm
 description: Installs pnpm, Node.js, and the workspace dependencies
 
@@ -15,24 +17,87 @@ inputs:
     description: Whether to restore the pnpm store from the Actions cache
     required: false
     default: "true"
+  node:
+    description: The Node.js version to install, or empty for the one in devEngines
+    required: false
+    default: ""
   dest:
     description: Where to store pnpm files
     required: false
     default: ~/setup-pnpm
+  install:
+    description: Whether to install the workspace dependencies
+    required: false
+    default: "true"
 
 runs:
   using: composite
   steps:
+    # pnpm installs the runtime from nodejs.org on every run, and nodejs.org can be slow
+    # or down. A manifest with no runtime makes pnpm/setup install only pnpm, and
+    # actions/setup-node installs the runtime. Perl and JSON::PP ship with Git for
+    # Windows, Linux, and macOS, so every runner has them.
+    - name: Write a manifest with no runtime
+      id: manifest
+      shell: bash
+      env:
+        NODE: ${{ inputs.node }}
+      run: |
+        dir="$RUNNER_TEMP/setup-pnpm"
+        mkdir -p "$dir"
+        pinned=$(perl -MJSON::PP -e '
+          local $/;
+          open my $in, "<", "package.json" or die $!;
+          my $engines = decode_json(<$in>)->{devEngines};
+          open my $out, ">", $ARGV[0] or die $!;
+          my $manifest = {devEngines => {packageManager => $engines->{packageManager}}};
+          print $out encode_json($manifest);
+          print $engines->{runtime}{version};
+        ' "$dir/package.json")
+        echo "path=$dir/package.json" >> "$GITHUB_OUTPUT"
+        echo "node=${NODE:-$pinned}" >> "$GITHUB_OUTPUT"
+
     # pnpm/setup saves a new store under a unique key from every job, about 8 GB per
     # CI run, which evicts every other cache in the repository within minutes.
-    - name: Set up pnpm and Node.js
-      uses: pnpm/setup@v3
+    # A dropped connection fails pnpm's download at once, with no retry.
+    - name: Set up pnpm
+      id: setup
+      continue-on-error: true
+      uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
       with:
         # Without the path, pnpm/setup finds no lockfile on Windows and skips the cache
         # that lets pnpm install reuse a past supply-chain check.
         cache-dependency-path: pnpm-lock.yaml
         dest: ${{ inputs.dest }}
         install: false
+        node-version-file: false
+        package-json-file: ${{ steps.manifest.outputs.path }}
+
+    - name: Retry setting up pnpm
+      if: steps.setup.outcome == 'failure'
+      uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+      with:
+        cache-dependency-path: pnpm-lock.yaml
+        dest: ${{ inputs.dest }}
+        install: false
+        node-version-file: false
+        package-json-file: ${{ steps.manifest.outputs.path }}
+
+    # The runner tool cache and GitHub's node-versions mirror supply Node.js, so a job
+    # does not need nodejs.org.
+    - name: Install Node.js
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: ${{ steps.manifest.outputs.node }}
+        package-manager-cache: false
+
+    # Later steps run this version, not one a project pins.
+    - name: Use the installed Node.js
+      shell: bash
+      run: |
+        if [ -z "${PNPM_CONFIG_GLOBAL_SHIMS:-}${pnpm_config_global_shims:-}" ]; then
+          echo 'PNPM_CONFIG_GLOBAL_SHIMS={"node":false}' >> "$GITHUB_ENV"
+        fi
 
     - name: Key the pnpm store
       id: key
@@ -59,31 +124,33 @@ runs:
     - name: Restore the pnpm store
       id: cache
       if: inputs.cache == 'true'
-      uses: actions/cache/restore@v6
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: ${{ steps.key.outputs.path }}
         key: ${{ steps.key.outputs.key }}
         restore-keys: ${{ steps.key.outputs.prefix }}
 
-    # pnpm/setup already installed the runtime from devEngines.
+    # setup-node already installed the runtime.
     - name: Install dependencies
+      if: inputs.install == 'true'
       shell: bash
       run: pnpm install --no-runtime
 
-    # The store is saved once per lockfile and branch. A merge group runs on a
-    # throwaway branch that no later run can read, so it never saves.
+    # Only main saves the store, once per lockfile. A save on any other branch helps
+    # only reruns of that branch. An empty store, from a run without an install, never
+    # saves.
     - name: Prune the pnpm store
       if:
-        inputs.cache == 'true' && steps.cache.outputs.cache-hit != 'true' &&
-        github.event_name != 'merge_group'
+        inputs.cache == 'true' && inputs.install == 'true' &&
+        steps.cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
       shell: bash
       run: pnpm store prune
 
     - name: Save the pnpm store
       if:
-        inputs.cache == 'true' && steps.cache.outputs.cache-hit != 'true' &&
-        github.event_name != 'merge_group'
-      uses: actions/cache/save@v6
+        inputs.cache == 'true' && inputs.install == 'true' &&
+        steps.cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: ${{ steps.key.outputs.path }}
         key: ${{ steps.key.outputs.key }}

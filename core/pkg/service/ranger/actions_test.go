@@ -14,9 +14,10 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
-	"github.com/synnaxlabs/x/color"
+	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -68,44 +69,99 @@ var _ = Describe("Actions", func() {
 			Expect(res.TimeRange).To(Equal(telem.NewRangeSeconds(1, 9)))
 		})
 		It("Should set a color the range does not have", func() {
-			res := MustSucceed(ranger.Reduce(base, set([]string{"color"}, "#ff0000")))
-			Expect(res.Color).To(Equal(new(MustSucceed(color.FromHex("#ff0000")))))
+			res := MustSucceed(ranger.Reduce(base, set(
+				[]string{"color"},
+				map[string]any{"type": "fixed", "value": "#ff0000"},
+			)))
+			Expect(res.Color).To(Equal(fixed("#ff0000")))
+		})
+		It("Should reject a change of the color type in place", func() {
+			base.Color = fixed("#00ff00")
+			act := set([]string{"color", "type"}, "named")
+			Expect(ranger.Reduce(base, act)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("[color]: decoding value")),
+			))
+		})
+		It("Should set the parent", func() {
+			parent := uuid.New()
+			res := MustSucceed(ranger.Reduce(
+				base,
+				set([]string{"parent"}, parent.String()),
+			))
+			Expect(res.Parent).To(HaveValue(Equal(parent)))
+		})
+		It("Should set the labels", func() {
+			l := uuid.New()
+			res := MustSucceed(ranger.Reduce(
+				base,
+				set([]string{"labels"}, []string{l.String()}),
+			))
+			Expect(res.Labels).To(Equal([]label.Key{l}))
 		})
 		It("Should keep the key, labels, and parent", func() {
-			base.Labels = []label.Label{{Key: uuid.New(), Name: "Nominal"}}
-			base.Parent = &ranger.Range{Key: uuid.New()}
+			base.Labels = []label.Key{uuid.New()}
+			base.Parent = new(uuid.New())
 			res := MustSucceed(ranger.Reduce(base, set([]string{"name"}, "Cold flow")))
 			Expect(res.Key).To(Equal(base.Key))
 			Expect(res.Labels).To(Equal(base.Labels))
 			Expect(res.Parent).To(Equal(base.Parent))
 		})
-		DescribeTable("Should reject", func(path []string, value any) {
+		DescribeTable("Should reject", func(path []string, value any, msg string) {
 			Expect(ranger.Reduce(base, set(path, value))).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("decoding document")),
+				MatchError(ContainSubstring(msg)),
 			))
 		},
 			Entry(
-				"a path outside the name, time range, and color",
+				"a path outside the document",
 				[]string{"key"},
 				uuid.New().String(),
+				"[key]: the path names no editable field",
 			),
 			Entry(
 				"a value the time range cannot hold",
 				[]string{"time_range", "end"},
 				"soon",
+				"[time_range, end]: decoding value",
+			),
+			Entry(
+				"a bare hex color",
+				[]string{"color"},
+				"#ff0000",
+				"[color]: decoding value",
 			),
 		)
 	})
 
 	Describe("RemovePayload", func() {
 		It("Should remove the color", func() {
-			base.Color = new(MustSucceed(color.FromHex("#00ff00")))
+			base.Color = fixed("#00ff00")
 			res := MustSucceed(ranger.Reduce(
 				base,
 				ranger.NewRemoveAction(ranger.RemovePayload{Key: "color"}),
 			))
 			Expect(res.Color).To(BeNil())
+		})
+		It("Should remove a label and keep the others", func() {
+			a, b := uuid.New(), uuid.New()
+			base.Labels = []label.Key{a, b}
+			res := MustSucceed(ranger.Reduce(
+				base,
+				ranger.NewRemoveAction(ranger.RemovePayload{
+					Path: []string{"labels"},
+					Key:  a.String(),
+				}),
+			))
+			Expect(res.Labels).To(Equal([]label.Key{b}))
+		})
+		It("Should remove the parent", func() {
+			base.Parent = new(uuid.New())
+			res := MustSucceed(ranger.Reduce(
+				base,
+				ranger.NewRemoveAction(ranger.RemovePayload{Key: "parent"}),
+			))
+			Expect(res.Parent).To(BeNil())
 		})
 		DescribeTable(
 			"Should reject the removal of",
@@ -135,6 +191,18 @@ var _ = Describe("Actions", func() {
 	})
 
 	Describe("InsertPayload", func() {
+		It("Should add a label and keep the others", func() {
+			a, b := uuid.New(), uuid.New()
+			base.Labels = []label.Key{a}
+			res := MustSucceed(ranger.Reduce(
+				base,
+				ranger.NewInsertAction(ranger.InsertPayload{
+					Path:  []string{"labels"},
+					Value: b.String(),
+				}),
+			))
+			Expect(res.Labels).To(ConsistOf(a, b))
+		})
 		It("Should reject a list the range does not declare", func() {
 			Expect(ranger.Reduce(
 				base,
@@ -144,17 +212,29 @@ var _ = Describe("Actions", func() {
 				}),
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("decoding document")),
+				MatchError(
+					ContainSubstring("[tags]: the path names no editable field"),
+				),
 			))
 		})
 	})
 
 	Describe("MovePayload", func() {
-		It("Should leave the range unchanged when the list is missing", func() {
+		It("Should reject a list the range does not declare", func() {
 			Expect(ranger.Reduce(base, ranger.NewMoveAction(ranger.MovePayload{
 				Path: []string{"tags"},
 				Key:  "a",
-			}))).To(Equal(base))
+			}))).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(
+					ContainSubstring("[tags]: the path names no editable field"),
+				),
+			))
 		})
 	})
 })
+
+func fixed(hex string) *color.Ref {
+	GinkgoHelper()
+	return &color.Ref{Variant: color.FixedRef{Value: MustSucceed(xcolor.Parse(hex))}}
+}

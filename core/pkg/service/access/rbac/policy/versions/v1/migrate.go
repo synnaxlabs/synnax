@@ -7,13 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v1 holds the frozen version 1 format of a policy. Its migrations re-encode
+// stored policies from MessagePack to Orc, point workspace objects at projects, and
+// name policies that have no name.
 package v1
 
 import (
 	"context"
 
 	"github.com/synnaxlabs/gorp/migrate"
-	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 )
 
 // Migration re-encodes stored policies from MessagePack to Orc.
@@ -27,7 +30,7 @@ var WorkspaceObjectsMigration = migrate.NewEntry(
 	func(_ context.Context, p Policy) (Policy, error) {
 		for i, obj := range p.Objects {
 			if obj.Type == "workspace" {
-				p.Objects[i].Type = ontology.ResourceTypeProject
+				p.Objects[i].Type = resource.TypeProject
 			}
 		}
 		return p, nil

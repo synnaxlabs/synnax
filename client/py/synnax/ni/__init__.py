@@ -7,6 +7,10 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from synnax.ni import chassis, device
+from synnax.ni.client import Client
+from synnax.ni.device import TerminalConfig
+from synnax.ni.range import MinMaxVal
 from synnax.ni.types import (
     MAKE,
     AnalogReadTask,
@@ -42,8 +46,8 @@ from synnax.ni.types_gen import (
     AIRTDChannel,
     AIStrainGaugeChannel,
     AITempBuiltinChannel,
-    AIThermistorIexChannel,
-    AIThermistorVexChannel,
+    AIThermistorIExChannel,
+    AIThermistorVExChannel,
     AIThermocoupleChannel,
     AITorqueBridgePolynomialChannel,
     AITorqueBridgeTableChannel,
@@ -62,7 +66,7 @@ from synnax.ni.types_gen import (
     BaseAOChannel,
     BaseCIChannel,
     BridgeConfig,
-    BuiltInCJC,
+    BuiltinCJC,
     ChanCJC,
     CIAngularPositionUnits,
     CIAngularVelocityUnits,
@@ -86,6 +90,7 @@ from synnax.ni.types_gen import (
     CITwoEdgeSepChannel,
     CIVelocityAngularChannel,
     CIVelocityLinearChannel,
+    CommandedAOChannel,
     ConstValCJC,
     CounterReadConfig,
     DIChannel,
@@ -96,10 +101,8 @@ from synnax.ni.types_gen import (
     ExcitationSource,
     ForceSensitivityUnits,
     ForceUnits,
-    Hardware,
     LinearScale,
     MapScale,
-    MinMaxVal,
     NoneScale,
     PolynomialScale,
     PressureUnits,
@@ -111,7 +114,6 @@ from synnax.ni.types_gen import (
     StrainConfig,
     TableScale,
     TemperatureUnits,
-    TerminalConfig,
     ThermocoupleType,
     TorqueUnits,
     Units,
@@ -121,6 +123,9 @@ from synnax.ni.types_gen import (
     WriteConfig,
     ZIndexPhase,
 )
+
+# Deprecated: use BuiltinCJC. Removed in v0.64.
+BuiltInCJC = BuiltinCJC
 
 __all__ = [
     "CJC",
@@ -146,8 +151,8 @@ __all__ = [
     "AIResistanceChannel",
     "AIStrainGaugeChannel",
     "AITempBuiltinChannel",
-    "AIThermistorIexChannel",
-    "AIThermistorVexChannel",
+    "AIThermistorIExChannel",
+    "AIThermistorVExChannel",
     "AIThermocoupleChannel",
     "AITorqueBridgePolynomialChannel",
     "AITorqueBridgeTableChannel",
@@ -172,6 +177,7 @@ __all__ = [
     "BaseCIChannel",
     "BridgeConfig",
     "BuiltInCJC",
+    "BuiltinCJC",
     "CIAngularPositionUnits",
     "CIAngularVelocityUnits",
     "CIChannel",
@@ -195,6 +201,8 @@ __all__ = [
     "CIVelocityAngularChannel",
     "CIVelocityLinearChannel",
     "ChanCJC",
+    "Client",
+    "CommandedAOChannel",
     "ConstValCJC",
     "CounterReadConfig",
     "CounterReadTask",
@@ -209,7 +217,6 @@ __all__ = [
     "ExcitationSource",
     "ForceSensitivityUnits",
     "ForceUnits",
-    "Hardware",
     "LinearScale",
     "MapScale",
     "MinMaxVal",
@@ -233,4 +240,6 @@ __all__ = [
     "WaveType",
     "WriteConfig",
     "ZIndexPhase",
+    "chassis",
+    "device",
 ]

@@ -16,7 +16,7 @@ import (
 	"github.com/synnaxlabs/x/io"
 )
 
-// mockCloser is a test helper that tracks Close() calls
+// mockCloser is a test helper that tracks Close() calls.
 type mockCloser struct {
 	err    error
 	closed bool
@@ -106,8 +106,7 @@ var _ = Describe("Closer", func() {
 
 			multi := io.MultiCloser{closer1, closer2, closer3}
 
-			err := multi.Close()
-			Expect(err).To(SatisfyAll(MatchError(err1), MatchError(err2)))
+			Expect(multi.Close()).To(SatisfyAll(MatchError(err1), MatchError(err2)))
 		})
 
 		It("should handle empty MultiCloser", func() {
@@ -182,10 +181,8 @@ var _ = Describe("Closer", func() {
 					return nil
 				})
 
-				// Create multi closer
 				multi := io.MultiCloser{file1Closer, file2Closer, file3Closer}
 
-				// Close all files at once
 				Expect(multi.Close()).To(Succeed())
 
 				// Verify files were closed in reverse order
@@ -212,7 +209,6 @@ var _ = Describe("Closer", func() {
 					return nil
 				})
 
-				// Create nested multi closers
 				inner := io.MultiCloser{closer1, closer2}
 				outer := io.MultiCloser{inner, closer3, closer4}
 
@@ -221,12 +217,6 @@ var _ = Describe("Closer", func() {
 				// Should close in reverse order: 4, 3, then inner (which closes 2, 1)
 				Expect(closeOrder).To(Equal([]string{"4", "3", "2", "1"}))
 			})
-		})
-	})
-
-	Describe("NopCloser", func() {
-		It("should do nothing when Close is called", func() {
-			Expect(io.NopCloser.Close()).To(Succeed())
 		})
 	})
 })

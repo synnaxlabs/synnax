@@ -7,79 +7,146 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { arc } from "@synnaxlabs/client";
+import { arc, query, type resource } from "@synnaxlabs/client";
+import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Access, Arc, Task } from "@synnaxlabs/pluto";
-import { array } from "@synnaxlabs/x";
+import { Access, Arc } from "@synnaxlabs/pluto";
+import type { ReactElement } from "react";
 
 import { Arc as PlatformArc } from "@/platform/arc";
 import { ContextMenu } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
-import { CSS } from "@/platform/css";
-import { Framer } from "@/platform/framer";
 import { Link } from "@/platform/link";
 import { Panel } from "@/platform/panel";
 import { Tree } from "@/platform/tree";
-import { Session } from "@/session";
+
+const toResource = Tree.toResource("arc");
 
 const useRename = Tree.createUseRename({
   useUpdate: Arc.useRename,
-  ontologyID: arc.ontologyID,
+  resourceID: arc.resourceID,
   convertKey: String,
-});
-
-const useDelete = Tree.createUseDelete({
-  type: "Arc",
-  useUpdate: Arc.useDelete,
-  convertKey: String,
-  beforeUpdate: async ({ data, store }) => {
-    store.dispatch(Session.Arc.remove({ keys: array.toArray(data) }));
-    return data;
-  },
 });
 
 const TreeContextMenu: Tree.ContextMenu = (props) => {
   const {
-    selection: { ids },
-    state: { getResource },
+    selection: { ids, parentID },
   } = props;
-  const keys = ids.map((id) => id.key);
+  const hasUpdatePermission = Access.useUpdateGranted(ids);
+  const canCreateDirectory = Access.useCreateGranted(arc.directory.TYPE_RESOURCE_ID);
+  const createDirectory = PlatformArc.useCreateDirectoryFromSelection();
+  const rename = useRename();
+  return (
+    <PlatformArc.ContextMenu
+      keys={ids.map(({ key }) => key)}
+      primaryMenuItems={
+        canCreateDirectory &&
+        hasUpdatePermission &&
+        parentID != null && (
+          <Menu.Item itemKey="newDirectory" onClick={() => createDirectory(props)}>
+            <Icon.Group />
+            New directory
+          </Menu.Item>
+        )
+      }
+      onRename={(record) => rename(toResource(record))}
+    />
+  );
+};
+
+interface TypeIconProps extends Icon.IconProps {
+  arcKey: arc.Key;
+}
+
+const TypeIcon = ({ arcKey, ...rest }: TypeIconProps): ReactElement | null => {
+  const { data: type } = Arc.useResultType({ key: arcKey });
+  if (type == null) return null;
+  const C = PlatformArc.TYPE_ICONS[type];
+  return <C {...rest} />;
+};
+
+const FACTS = ["Arc"];
+
+const haulPreview: Tree.HaulPreview = ({ resource, client, count }) => {
+  const cached = client.arcs.watch({ key: resource.id.key }).getCached();
+  const TypeGlyph = query.isLive(cached)
+    ? PlatformArc.TYPE_ICONS[cached.type]
+    : Icon.Arc;
+  return (
+    <Haul.Preview
+      icon={<TypeGlyph />}
+      name={resource.name}
+      facts={FACTS}
+      count={count}
+    />
+  );
+};
+
+const TreeItem = Tree.createItem({
+  linkable: true,
+  icon: ({ id }) => <TypeIcon arcKey={id.key} />,
+  typeName: "Arc",
+  haulPreview,
+  hasChildren: false,
+  useOnSelect: Panel.useOpenResource,
+  useRename,
+  ContextMenu: TreeContextMenu,
+});
+
+const useRenameDirectory = Tree.createUseRename({
+  useUpdate: Arc.Directory.useRename,
+  resourceID: arc.directory.resourceID,
+  convertKey: String,
+});
+
+const useDeleteDirectory = Tree.createUseDelete({
+  type: "Directory",
+  icon: "Group",
+  useUpdate: Arc.Directory.useDelete,
+  convertKey: String,
+});
+
+const DirectoryContextMenu: Tree.ContextMenu = (props) => {
+  const {
+    selection: { ids, rootID },
+    state,
+  } = props;
+  const hasCreatePermission = Access.useCreateGranted(arc.directory.TYPE_RESOURCE_ID);
   const hasUpdatePermission = Access.useUpdateGranted(ids);
   const hasDeletePermission = Access.useDeleteGranted(ids);
-  const canControl = Framer.useCanCommand();
-  const captureDeploy = PlatformArc.useCaptureDeploy();
-  const { update: runCommand } = Task.useCommand({ afterSuccess: captureDeploy });
-  const rename = useRename(props);
-  const handleDelete = useDelete(props);
-  const handleLink = Core.useCopyLinkToClipboard();
   const firstID = ids[0];
-  const singleResource = ids.length === 1;
-  const driftedTaskKeys = PlatformArc.useDriftedTaskKeys(keys);
-  const redeployTaskKeys = canControl ? driftedTaskKeys : [];
+  const createDirectory = PlatformArc.useCreateDirectory({
+    parent: firstID,
+    state,
+    root: rootID,
+  });
+  const rename = useRenameDirectory();
+  const handleDelete = useDeleteDirectory(props);
+  const handleLink = Core.useCopyLinkToClipboard();
+  const resources = Tree.useResources(state, ids);
+  const isSingle = ids.length === 1;
   return (
     <ContextMenu.Menu>
-      {redeployTaskKeys.length > 0 && (
-        <Menu.Item
-          className={CSS.BE("arc", "redeploy-item")}
-          itemKey="redeploy"
-          onClick={() =>
-            runCommand(redeployTaskKeys.map((key) => ({ task: key, type: "start" })))
-          }
-        >
-          <Icon.Refresh />
-          Redeploy
+      {isSingle && hasCreatePermission && (
+        <Menu.Item itemKey="newDirectory" onClick={createDirectory}>
+          <Icon.Group />
+          New directory
         </Menu.Item>
       )}
       <Menu.Divider />
-      {hasUpdatePermission && singleResource && (
-        <ContextMenu.RenameItem onClick={rename} />
+      {isSingle && hasUpdatePermission && (
+        <ContextMenu.RenameItem
+          onClick={() => rename(resources[0])}
+          shortcut={ContextMenu.RENAME_COMMAND}
+        />
       )}
       <Menu.Divider />
-      {singleResource && (
+      <Tree.CopyContextMenuItem resources={resources} />
+      {isSingle && (
         <Link.CopyContextMenuItem
           onClick={() =>
-            handleLink({ name: getResource(firstID).name, ontologyID: firstID })
+            handleLink({ name: state.getResource(firstID).name, resourceID: firstID })
           }
         />
       )}
@@ -91,12 +158,59 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   );
 };
 
-const TreeItem = Tree.createItem({
-  type: "arc",
-  icon: <Icon.Arc />,
-  canDrop: () => true,
-  useOnSelect: Panel.useOpenResource,
-  ContextMenu: TreeContextMenu,
+/** The menu for a right-click on empty space in a tree of Arcs. */
+export const RootContextMenu = ({
+  root,
+  state,
+}: Tree.RootContextMenuProps): ReactElement => {
+  const createArc = PlatformArc.useCreate();
+  const createDirectory = PlatformArc.useCreateDirectory({ parent: root, state, root });
+  const canCreateArc = Access.useCreateGranted(arc.TYPE_RESOURCE_ID);
+  const canCreateDirectory = Access.useCreateGranted(arc.directory.TYPE_RESOURCE_ID);
+  return (
+    <ContextMenu.Menu>
+      {canCreateArc && (
+        <Menu.Item itemKey="createArc" onClick={createArc}>
+          <Icon.Add />
+          Create Arc
+        </Menu.Item>
+      )}
+      {canCreateDirectory && (
+        <Menu.Item itemKey="newDirectory" onClick={createDirectory}>
+          <Icon.Group />
+          New directory
+        </Menu.Item>
+      )}
+      <Menu.Divider />
+      <ContextMenu.ReloadConsoleItem />
+    </ContextMenu.Menu>
+  );
+};
+
+const ENTRY_TYPES = new Set<resource.Type>(["arc", "arc_directory"]);
+
+const DirectoryItem = Tree.createItem({
+  icon: <Icon.Group />,
+  typeName: "Directory",
+  folder: true,
+  children: ({ client, id }) => [
+    Tree.createSource(
+      client.arcs.directories,
+      { parents: [id.key] },
+      Tree.toResource("arc_directory"),
+    ),
+    Tree.createSource(client.arcs, { directories: [id.key] }, toResource),
+  ],
+  canDrop: ({ moved }) => moved.every(({ id }) => ENTRY_TYPES.has(id.type)),
+  drop: async ({ client, destination, items }) => {
+    await client.arcs.directories.move(destination.id, ...items.map(({ id }) => id));
+  },
+  haulItems: ({ id }) => [id],
+  useRename: useRenameDirectory,
+  ContextMenu: DirectoryContextMenu,
 });
 
-export const TREE_ITEMS = { arc: TreeItem } satisfies Tree.Items;
+export const TREE_ITEMS = {
+  arc: TreeItem,
+  arc_directory: DirectoryItem,
+} satisfies Tree.Items;

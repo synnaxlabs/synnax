@@ -18,7 +18,19 @@ var jsonTemplate = template.Must(
 {{- if .HasIncludes}}
 
 {{range .SystemIncludes -}}
+{{if eq . "regex" -}}
+// GCC 13 reports a false maybe-uninitialized warning in <regex>.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+#include <regex>
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+{{else -}}
 #include <{{.}}>
+{{end -}}
 {{end -}}
 {{if .SystemIncludes}}
 {{end -}}
@@ -32,16 +44,26 @@ namespace {{.Namespace}} {
 
 template <typename {{.TypeParamNames}}>
 {{.Name}}<{{.TypeParamNames}}> {{.Name}}<{{.TypeParamNames}}>::parse(x::json::Parser parser) {
-    return {{.Name}}<{{.TypeParamNames}}>{
+    {{if .Checks}}{{.Name}}<{{.TypeParamNames}}> result{{else}}return {{.Name}}<{{.TypeParamNames}}>{{end}}{
 {{- range $j, $f := .Fields}}
         .{{$f.Name}} = {{$f.ParseExpr}},
 {{- end}}
     };
+{{- range .Checks}}
+{{- if .Pattern}}
+    static const std::regex {{.PatternVar}}({{.Pattern}});
+{{- end}}
+    if ({{.Invalid}})
+        {{if .Call}}{{.Call}}{{else}}parser.field_err("{{.Key}}", {{.Message}}){{end}};
+{{- end}}
+{{- if .Checks}}
+    return result;
+{{- end}}
 }
 
 template <typename {{.TypeParamNames}}>
 x::json::json {{.Name}}<{{.TypeParamNames}}>::to_json() const {
-    x::json::json j;
+    x::json::json j = x::json::json::object();
 {{- range .Fields}}
     {{.ToJSONExpr}}
 {{- end}}
@@ -57,13 +79,20 @@ inline {{.Name}} {{.Name}}::parse(x::json::Parser parser) {
 {{- range .Fields}}
     result.{{.Name}} = {{.ParseExpr}};
 {{- end}}
+{{- range .Checks}}
+{{- if .Pattern}}
+    static const std::regex {{.PatternVar}}({{.Pattern}});
+{{- end}}
+    if ({{.Invalid}})
+        {{if .Call}}{{.Call}}{{else}}parser.field_err("{{.Key}}", {{.Message}}){{end}};
+{{- end}}
     return result;
 }
 
 inline x::json::json {{.Name}}::to_json() const {
-    x::json::json j;
+    x::json::json j = x::json::json::object();
 {{- range .ParentTypes}}
-    for (auto& [k, v] : {{.QualifiedName}}::to_json().items()) j[k] = v;
+    if (const auto parent = {{.QualifiedName}}::to_json(); parent.is_object()) j.update(parent);
 {{- end}}
 {{- range .Fields}}
     {{.ToJSONExpr}}
@@ -73,15 +102,25 @@ inline x::json::json {{.Name}}::to_json() const {
 {{- else}}
 
 inline {{.Name}} {{.Name}}::parse(x::json::Parser{{ if .Fields }} parser{{ end }}) {
-    return {{.Name}}{
+    {{if .Checks}}{{.Name}} result{{else}}return {{.Name}}{{end}}{
 {{- range .Fields}}
         .{{.Name}} = {{.ParseExpr}},
 {{- end}}
     };
+{{- range .Checks}}
+{{- if .Pattern}}
+    static const std::regex {{.PatternVar}}({{.Pattern}});
+{{- end}}
+    if ({{.Invalid}})
+        {{if .Call}}{{.Call}}{{else}}parser.field_err("{{.Key}}", {{.Message}}){{end}};
+{{- end}}
+{{- if .Checks}}
+    return result;
+{{- end}}
 }
 
 inline x::json::json {{.Name}}::to_json() const {
-    x::json::json j;
+    x::json::json j = x::json::json::object();
 {{- range .Fields}}
     {{.ToJSONExpr}}
 {{- end}}

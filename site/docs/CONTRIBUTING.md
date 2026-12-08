@@ -21,7 +21,7 @@ referring to "George Washington" the first time, and then "Washington" thereafte
 
 Console components are common nouns. Write them in lowercase mid-sentence, and
 capitalize only at the start of a sentence or heading. Proper nouns inside a name keep
-their capital ("Core selector", "Arc explorer"):
+their capital ("Core selector", "Arcs toolbar"):
 
 - channels toolbar
 - Core selector
@@ -29,7 +29,6 @@ their capital ("Core selector", "Arc explorer"):
 - ranges toolbar
 - search and command palette
 - tasks toolbar
-- users toolbar
 - project selector
 - projects toolbar
 
@@ -104,4 +103,4 @@ When referring to external products, please use proper capitalization:
 - NI-DAQmx, not DAQ Mx
 - OPC UA driver, not OPC driver
 
-Using shorthand ("DAQmx") is acceptable after the first reference.
+Always write the full name NI-DAQmx, never the shorthand "DAQmx".

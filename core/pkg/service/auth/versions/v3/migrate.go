@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v3 holds the version 3 format of a session, which is the current format. Its
+// migration stamps each stored session with the version of its credential.
 package v3
 
 import (
@@ -26,7 +28,7 @@ import (
 // version of its credential, which version reads within the migration's transaction.
 // It deletes each session whose credential is gone.
 func NewMigration(
-	version func(context.Context, gorp.Tx, uuid.UUID) (telem.TimeStamp, error),
+	version func(context.Context, gorp.Snapshot, uuid.UUID) (telem.TimeStamp, error),
 ) gorp.Migration {
 	return migrate.New(
 		"v3_session_credential_version",

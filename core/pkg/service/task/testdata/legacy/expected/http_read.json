@@ -5,49 +5,7 @@
   "endpoints": [
     {
       "body": "",
-      "fields": [
-        {
-          "channel": 10010,
-          "data_type": "timestamp",
-          "disabled": false,
-          "enum_values": [],
-          "key": "fld-ts",
-          "name": "fixture_http_timestamp",
-          "pointer": "/data/timestamp",
-          "time_format": "unix_ms"
-        },
-        {
-          "channel": 10020,
-          "data_type": "uint8",
-          "disabled": false,
-          "enum_values": [
-            {
-              "label": "faulted",
-              "value": 3
-            },
-            {
-              "label": "idle",
-              "value": 1
-            },
-            {
-              "label": "running",
-              "value": 2
-            }
-          ],
-          "key": "fld-mode",
-          "name": "fixture_http_mode",
-          "pointer": "/data/modeLabel"
-        },
-        {
-          "channel": 10030,
-          "data_type": "float32",
-          "disabled": true,
-          "enum_values": [],
-          "key": "fld-press",
-          "name": "fixture_http_pressure",
-          "pointer": "/data/pressurePsi"
-        }
-      ],
+      "disabled": false,
       "headers": [
         {
           "name": "Content-Type",
@@ -58,8 +16,23 @@
           "value": "fixture-api-key-123"
         }
       ],
-      "index": "fixture_http_time_index",
+      "icd": "http_read",
       "key": "ep-read-get",
+      "messages": [
+        {
+          "bindings": [
+            {
+              "channel": 10010,
+              "field": "fixture_http_timestamp"
+            },
+            {
+              "channel": 10020,
+              "field": "fixture_http_mode"
+            }
+          ],
+          "message": "GET /api/v1/fixtureTelemetry"
+        }
+      ],
       "method": "GET",
       "path": "/api/v1/fixtureTelemetry",
       "query_params": [
@@ -75,25 +48,26 @@
     },
     {
       "body": "{\"deviceId\": \"fixture-42\"}",
-      "fields": [
-        {
-          "channel": 10040,
-          "data_type": "float64",
-          "disabled": false,
-          "enum_values": [],
-          "key": "fld-temp",
-          "name": "fixture_http_temperature",
-          "pointer": "/results/0/tempC"
-        }
-      ],
+      "disabled": false,
       "headers": [
         {
           "name": "xRequestSource",
           "value": "fixture"
         }
       ],
-      "index": "",
+      "icd": "http_read",
       "key": "ep-read-post",
+      "messages": [
+        {
+          "bindings": [
+            {
+              "channel": 10040,
+              "field": "fixture_http_temperature"
+            }
+          ],
+          "message": "POST /api/v1/fixtureQuery"
+        }
+      ],
       "method": "POST",
       "path": "/api/v1/fixtureQuery",
       "query_params": [

@@ -14,30 +14,16 @@ from console.task.channels.analog import Analog, Options
 
 
 class Voltage(Analog):
-    """
-    Voltage channel type for NI analog read tasks.
+    """Voltage channel type for NI analog read tasks."""
 
-    Base kwargs:
-        port (int): Physical port number
-        terminal_config (str): "Default", "Differential", etc.
-        min_val (float): Minimum voltage value
-        max_val (float): Maximum voltage value
-        custom_scale (str): "None", "Linear", "Map", "Table"
-    """
+    chan_type = "Voltage"
 
     def __init__(
         self,
-        *,
         layout: LayoutClient,
         name: str,
         device: str,
         **kwargs: Unpack[Options],
     ) -> None:
         """Initialize voltage channel with configuration."""
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Voltage",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)

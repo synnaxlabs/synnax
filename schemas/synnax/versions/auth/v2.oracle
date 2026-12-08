@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/versions/ontology/v0"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/x/versions/telem/v0"
 
 SessionKey = uuid {
@@ -23,7 +23,7 @@ Session struct {
         @doc value "is the SHA-256 hash of the secret in the session's token."
         @go wire   omit
     }
-    subject     ontology.ID     {
+    subject     resource.ID     {
         @doc value "is the user or rack that logged in."
     }
     credential  uuid            {
@@ -40,6 +40,7 @@ Session struct {
         is a logged-in subject. It ends when it is revoked or when no request has used
         it for the idle timeout.
     """
+    @go entry
     @go marshal
     @go migrate
 }

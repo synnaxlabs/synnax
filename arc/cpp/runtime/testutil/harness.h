@@ -60,17 +60,26 @@ class Harness {
     x::telem::MonoClock clock;
     /// @brief the stamp the last tick ran with. drain() and flush() stamp indexes
     /// from it, matching what the runtime loop does after every pass.
-    x::telem::TimeStamp cycle_now{};
+    x::telem::TimeStamp cycle_now;
     x::telem::Alignment alignment;
     /// @brief holds writes drained by advance() until the next flush().
     x::telem::Frame pending;
 
 public:
-    Harness(const synnax::Synnax &client, const std::string &source):
-        Harness(client, compile_text(client, source)) {}
+    Harness(
+        const synnax::Synnax &client,
+        const std::string &source,
+        x::telem::NowFunc now = nullptr
+    ):
+        Harness(client, compile_text(client, source), std::move(now)) {}
 
-    Harness(const synnax::Synnax &client, arc::program::Program prog):
-        program(std::move(prog)) {
+    /// @brief now, when set, is the wall clock the harness stamps cycles from.
+    Harness(
+        const synnax::Synnax &client,
+        arc::program::Program prog,
+        x::telem::NowFunc now = nullptr
+    ):
+        program(std::move(prog)), clock(std::move(now)) {
         std::set<types::ChannelKey> reads;
         std::set<types::ChannelKey> writes;
         for (const auto &n: this->program.nodes) {
@@ -102,7 +111,7 @@ public:
             .ir = static_cast<const ir::IR &>(this->program),
             .channels = digests
         };
-        this->node_state = std::make_shared<state::State>(
+        auto [opened_state, open_err] = state::State::open(
             state_cfg,
             this->channel_state,
             str_st,
@@ -110,8 +119,13 @@ public:
             var_st,
             errors::noop_handler
         );
+        if (open_err) throw std::runtime_error(open_err.message());
+        this->node_state = std::move(opened_state);
 
-        auto time_mod = std::make_shared<stl::time::Module>();
+        auto time_mod = std::make_shared<stl::time::Module>(
+            str_st,
+            [](const std::string &, const std::string &) {}
+        );
         this->time_mod = time_mod;
         const std::vector<std::shared_ptr<stl::Module>> stl_modules{
             std::make_shared<stl::channels::Module>(this->channel_state, str_st),
@@ -173,6 +187,9 @@ public:
         this->clock.advance(this->sched->next(cycle));
     }
 
+    /// @brief the stamp the last tick ran with.
+    [[nodiscard]] x::telem::TimeStamp now() const { return this->cycle_now; }
+
     void ingest(const types::ChannelKey channel_key, x::telem::Series &&data) {
         data.alignment = this->alignment;
         this->alignment += x::telem::Alignment(data.size());
@@ -189,6 +206,9 @@ public:
     ) {
         timestamps.alignment = this->alignment;
         data.alignment = this->alignment;
+        // The Core and the bus stamp both series with the clock of the index.
+        timestamps.clock = index_key;
+        data.clock = index_key;
         this->alignment += x::telem::Alignment(data.size());
         x::telem::Frame fr(2);
         fr.emplace(index_key, std::move(timestamps));

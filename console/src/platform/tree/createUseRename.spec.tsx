@@ -7,36 +7,30 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, DataType, ontology } from "@synnaxlabs/client";
+import { channel, DataType, resource } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel as PChannel } from "@synnaxlabs/pluto";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, renderHook, waitFor } from "@testing-library/react";
-import { type PropsWithChildren, type ReactElement } from "react";
+import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Tree } from "@/platform/tree";
-import {
-  createBaseProps,
-  createResource,
-  createSelection,
-  createState,
-} from "@/platform/tree/testutil";
+import { createResource } from "@/platform/tree/testutil";
 import {
   awaitTextEditing,
   commitTextEdit,
   createConsoleWrapper,
-  createTestStore,
   findEditableText,
-  uniqueName,
 } from "@/testutil";
 
 const client = createTestClient();
 
 const useRename = Tree.createUseRename({
   useUpdate: PChannel.useRename,
-  ontologyID: channel.ontologyID,
+  resourceID: channel.resourceID,
   convertKey: Number,
 });
 
@@ -54,15 +48,10 @@ interface Harness {
 }
 
 const setup = async (ch: channel.Channel): Promise<Harness> => {
-  const otgID = channel.ontologyID(ch.key);
-  const itemID = List.itemNameID(ontology.idToString(otgID));
-  const store = await createTestStore();
-  const props: Tree.ContextMenuProps = {
-    ...createBaseProps({ client, store }),
-    selection: createSelection({ ids: [otgID] }),
-    state: createState([createResource(otgID, ch.name)]),
-  };
-  const { wrapper: Console } = await createConsoleWrapper({ client, store });
+  const id = channel.resourceID(ch.key);
+  const itemID = List.itemNameID(resource.idToString(id));
+  const target = createResource(id, ch.name);
+  const { wrapper: Console } = await createConsoleWrapper({ client });
   // The editable item is the surface the rename drives, so it mounts alongside the
   // hook exactly as the tree mounts it in production.
   const wrapper = ({ children }: PropsWithChildren): ReactElement => (
@@ -71,12 +60,12 @@ const setup = async (ch: channel.Channel): Promise<Harness> => {
       <Text.MaybeEditable id={itemID} value={ch.name} onChange={() => {}} />
     </Console>
   );
-  const { result } = renderHook(() => useRename(props), { wrapper });
+  const { result } = renderHook(() => useRename(), { wrapper });
   return {
     itemID,
     rename: async () => {
       await act(async () => {
-        result.current();
+        result.current(target);
       });
     },
   };

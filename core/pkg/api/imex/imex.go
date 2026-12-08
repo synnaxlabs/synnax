@@ -7,20 +7,22 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package imex lets clients of the Core API import resources from files and export
+// resources to files.
 package imex
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/auth"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/encoding"
 	xjson "github.com/synnaxlabs/x/encoding/json"
@@ -66,23 +68,13 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	ImEx *imex.Service
-	// RBAC enforces access control on every request.
-	//
-	// [REQUIRED]
-	RBAC *rbac.Service
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the import and export API
-	// service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
-	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	return c
 }
 
@@ -90,88 +82,64 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 func (c ServiceConfig) Validate() error {
 	v := validate.New("api.imex")
 	v.NotNil("imex", c.ImEx)
-	v.NotNil("rbac", c.RBAC)
 	return v.Error()
 }
 
 // Service implements the ImEx API.
 type Service struct {
-	access   *rbac.Service
 	internal *imex.Service
 }
 
 // NewService creates a new ImEx API service.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
-	return &Service{
-		internal: cfg.ImEx,
-		access:   cfg.RBAC,
-	}, nil
+	return &Service{internal: cfg.ImEx}, nil
 }
 
 type (
 	// ImportRequest is the request type for the Import endpoint.
 	ImportRequest = imex.Envelope
 	// ImportResponse is the response type for the Import endpoint.
-	ImportResponse = ontology.ID
+	ImportResponse = resource.ID
 )
 
-// Import imports a resource from an envelope.
+// Import imports a resource from an envelope. An envelope with no type goes to the
+// importer that claims its body. The import reuses only stored records in retrievable.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,
+	retrievable bind.Retrievable,
 	req ImportRequest,
 ) (ImportResponse, error) {
-	// Typeless envelopes (legacy Console state files) must be resolved to a concrete
-	// registration type before access control can name the resource being created.
-	typ, err := s.internal.ResolveType(req)
-	if err != nil {
-		return ImportResponse{}, err
-	}
-	req.Type = typ
-	resourceType, err := s.internal.ImporterType(typ)
-	if err != nil {
-		return ImportResponse{}, err
-	}
 	opts, err := parseImportOptions(ctx)
 	if err != nil {
 		return ImportResponse{}, err
 	}
-	enforcer := s.access.NewEnforcer(tx)
-	if err = enforcer.Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionCreate,
-		Objects: []ontology.ID{{Type: resourceType, Key: ""}},
-	}); err != nil {
-		return ImportResponse{}, err
-	}
-	if err = enforcer.Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionUpdate,
-		Objects: []ontology.ID{opts.Parent},
-	}); err != nil {
-		return ImportResponse{}, err
-	}
-	id, err := s.internal.Import(ctx, tx, req, opts)
-	if err != nil {
-		return ImportResponse{}, err
-	}
-	return id, nil
+	opts.Retrievable = retrievable
+	return s.internal.Import(ctx, tx, req, opts)
 }
 
 type importParams struct {
-	// FileName is the name of the file the envelope was read from, e.g. "table.json".
-	FileName string `json:"file_name"`
-	// Parent carries the compact "type:key" string form clients send.
+	// Filename is the name of the file the envelope was read from, e.g. "table.json".
+	Filename string `json:"filename"`
+	// LegacyFilename is the key that clients before v0.63 send for Filename.
+	//
+	// Deprecated: remove in v0.64.
+	LegacyFilename string `json:"file_name"`
+	// Parent carries the compact "type:key" string form clients send, or is empty for
+	// none.
 	Parent string `json:"parent"`
+	// Group is the group to put the imported resource in, or nil for none.
+	Group *group.Key `json:"group"`
 }
 
 // parseImportOptions decodes the required "params" request param — a JSON object
-// carrying the out-of-band import options. A missing param, malformed JSON, or a
-// missing or invalid field returns a validation error scoped to the offending field.
+// carrying the out-of-band import options. A missing param, malformed JSON, a missing
+// filename, or an invalid field returns a validation error scoped to the offending
+// field.
 func parseImportOptions(ctx context.Context) (imex.ImportOptions, error) {
 	v, ok := freighter.MDFromContext(ctx).Get("params")
 	s, isStr := v.(string)
@@ -188,18 +156,17 @@ func parseImportOptions(ctx context.Context) (imex.ImportOptions, error) {
 			"params",
 		)
 	}
-	if params.FileName == "" {
+	filename := cmp.Or(params.Filename, params.LegacyFilename)
+	if filename == "" {
 		return imex.ImportOptions{}, validate.PathedError(
-			validate.ErrRequired, "file_name",
+			validate.ErrRequired, "filename",
 		)
 	}
+	opts := imex.ImportOptions{Filename: filename, Group: params.Group}
 	if params.Parent == "" {
-		return imex.ImportOptions{}, validate.PathedError(
-			validate.ErrRequired,
-			"parent",
-		)
+		return opts, nil
 	}
-	parent, err := ontology.ParseID(params.Parent)
+	parent, err := resource.ParseID(params.Parent)
 	if err != nil {
 		return imex.ImportOptions{}, validate.PathedError(err, "parent")
 	}
@@ -209,29 +176,29 @@ func parseImportOptions(ctx context.Context) (imex.ImportOptions, error) {
 			"parent",
 		)
 	}
-	return imex.ImportOptions{FileName: params.FileName, Parent: parent}, nil
+	opts.Parent = parent
+	return opts, nil
 }
 
 type (
-	// ExportRequest is the request type for the Export endpoint.
-	ExportRequest = ontology.ID
+	// ExportRequest names the resource to export.
+	ExportRequest resource.ID
 	// ExportResponse is the response type for the Export endpoint.
 	ExportResponse = imex.Envelope
 )
 
+var _ bind.Named = ExportRequest{}
+
+// Named implements bind.Named.
+func (r ExportRequest) Named() []resource.ID { return []resource.ID{resource.ID(r)} }
+
 // Export exports a resource to an envelope.
 func (s *Service) Export(
 	ctx context.Context,
+	snap bind.Snapshot,
 	req ExportRequest,
 ) (ExportResponse, error) {
-	if err := s.access.NewEnforcer(nil).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionRetrieve,
-		Objects: []ontology.ID{req},
-	}); err != nil {
-		return ExportResponse{}, err
-	}
-	env, err := s.internal.Export(ctx, req)
+	env, err := s.internal.Export(ctx, snap, resource.ID(req))
 	if err != nil {
 		return ExportResponse{}, err
 	}

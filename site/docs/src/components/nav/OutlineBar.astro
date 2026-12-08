@@ -10,7 +10,7 @@
 
 import type { ComponentProps } from "astro/types";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { unescape } from "html-escaper";
+import { unescapeHTML } from "@/util/html";
 
 import Outline from "@/components/nav/Outline.astro";
 import { InlineCode } from "@/components/text/InlineCode";
@@ -28,7 +28,9 @@ const PANEL = "outline-bar-panel";
             <span class="outline-bar__title">On this page</span>
             <Icon.Caret.Right className="outline-bar__separator" />
             <span class="outline-bar__current" data-outline-current>
-                <InlineCode text={outline[first.text]?.text ?? unescape(first.text)} />
+                <InlineCode
+                    text={outline[first.text]?.text ?? unescapeHTML(first.text)}
+                />
             </span>
             <Icon.Caret.Down className="outline-bar__caret" />
         </button>

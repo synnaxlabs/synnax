@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package versions holds the ordered Gorp migrations that upgrade stored users.
 package versions
 
 import (
@@ -21,4 +22,7 @@ import (
 var V0Migrations = []gorp.Migration{v0.NormalizeKeys, v0.Migration}
 
 // Migrations is the ordered migration chain for stored users.
-var Migrations = slices.Concat(V0Migrations, []gorp.Migration{v1.Migration})
+var Migrations = slices.Concat(
+	V0Migrations,
+	[]gorp.Migration{v1.Migration},
+)

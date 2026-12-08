@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { caseconv, type record } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import { type record, strings } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
 import { Dialog as BaseDialog } from "@/dialog";
-import { type List } from "@/list";
+import type { List } from "@/list";
 import { Body, type BodyProps } from "@/select/Body";
-import { Dialog } from "@/select/Dialog";
+import { Dialog, type DialogProps } from "@/select/Dialog";
 import { Frame, type MultipleFrameProps } from "@/select/Frame";
 import { MultipleTrigger, type MultipleTriggerProps } from "@/select/MultipleTrigger";
 import { plural, usePlaceholder } from "@/select/placeholder";
@@ -23,7 +23,7 @@ export interface MultipleProps<
   E extends record.Keyed<K> | undefined,
 >
   extends
-    Omit<MultipleFrameProps<K, E>, "multiple" | "children">,
+    Omit<MultipleFrameProps<K, E>, "multiple" | "children" | "selectedFirst">,
     Pick<
       BodyProps<K>,
       "emptyContent" | "status" | "onSearch" | "actions" | "footer" | "fixedItems"
@@ -33,8 +33,11 @@ export interface MultipleProps<
       MultipleTriggerProps<K, E>,
       "disabled" | "icon" | "haulType" | "createHaulItem"
     >,
+    Pick<DialogProps, "menu" | "hasMenu">,
     Pick<List.ItemsProps<K>, "children"> {
-  /** Singular name of the thing being selected. It is pluralized for the placeholder. */
+  /**
+   * Singular name of the thing being selected. It is pluralized for the placeholder.
+   */
   resourceName: string;
   /** Renders one tag in the trigger. Defaults to the entry name. */
   renderTag?: MultipleTriggerProps<K, E>["children"];
@@ -73,8 +76,19 @@ export const Multiple = <K extends record.Key, E extends record.Keyed<K> | undef
   triggerProps,
   virtual = true,
   dialogProps,
+  menu,
+  hasMenu,
   variant = "connected",
   preview,
+  itemHeight,
+  closeDialogOnSelect,
+  autoSelectOnNone,
+  initialHover,
+  keysActive,
+  cursor,
+  moveX,
+  pinned,
+  overscan,
   ...rest
 }: MultipleProps<K, E>): ReactElement => {
   const placeholder = usePlaceholder(plural(resourceName));
@@ -91,20 +105,31 @@ export const Multiple = <K extends record.Key, E extends record.Keyed<K> | undef
         allowNone={allowNone}
         replaceOnSingle={replaceOnSingle}
         virtual={virtual}
+        itemHeight={itemHeight}
+        closeDialogOnSelect={closeDialogOnSelect}
+        autoSelectOnNone={autoSelectOnNone}
+        initialHover={initialHover}
+        keysActive={keysActive}
+        cursor={cursor}
+        moveX={moveX}
+        pinned={pinned}
+        overscan={overscan}
+        selectedFirst
       >
         <MultipleTrigger<K, E>
           haulType={haulType}
           createHaulItem={createHaulItem}
           icon={icon}
           placeholder={placeholder}
-          aria-label={caseconv.capitalize(plural(resourceName))}
+          aria-label={strings.capitalize(plural(resourceName))}
+          resourceName={resourceName}
           disabled={disabled}
           preview={preview}
           {...triggerProps}
         >
           {renderTag}
         </MultipleTrigger>
-        <Dialog {...dialogProps}>
+        <Dialog {...dialogProps} menu={menu} hasMenu={hasMenu}>
           <Body<K>
             onSearch={onSearch}
             emptyContent={emptyContent}

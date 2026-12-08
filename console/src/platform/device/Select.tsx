@@ -7,22 +7,33 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device } from "@synnaxlabs/client";
+import "@/platform/device/Select.css";
+
+import { device, type resource } from "@synnaxlabs/client";
+import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Form } from "@synnaxlabs/lyra/form";
-import { type Icon } from "@synnaxlabs/lyra/icon";
-import { Status } from "@synnaxlabs/lyra/status";
-import { Access, Device, Synnax } from "@synnaxlabs/pluto";
-import { primitive } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import type { Icon } from "@synnaxlabs/lyra/icon";
+import type { Input } from "@synnaxlabs/lyra/input";
+import { Access, Device, type Location } from "@synnaxlabs/pluto";
+import { deep } from "@synnaxlabs/x";
+import { type ComponentType, type ReactElement, useState } from "react";
 
-import { Button } from "@/platform/button";
+import { CSS } from "@/platform/css";
+import {
+  type RetrieveSelected,
+  useHandleChange,
+} from "@/platform/device/useHandleChange";
+
+const root = deep.path<{ config: { device: device.Key } }>();
 
 export interface SelectConnect {
   /** What the action connects, such as "OPC UA server". */
   title: string;
   /** Opens the connect flow. Resolves with the device to select, or null. */
   open: () => Promise<device.Key | null>;
+  /** The type that the connect flow creates. Devices when absent. */
+  resource?: resource.ID;
 }
 
 interface ConnectButtonProps extends SelectConnect {
@@ -43,16 +54,55 @@ const ConnectButton = ({ title, open, onChange }: ConnectButtonProps): ReactElem
   );
 };
 
-export interface SelectProps extends Pick<Device.SelectSingleProps, "filter"> {
+/** The props that a select gives the list of devices it selects from. */
+export interface SelectListProps extends Pick<
+  Device.SelectSingleProps,
+  | "value"
+  | "onChange"
+  | "preview"
+  | "visible"
+  | "onVisibleChange"
+  | "footer"
+  | "grow"
+  | "emptyContent"
+  | "resourceName"
+  | "icon"
+  | "triggerProps"
+> {}
+
+/** Where a select lists and reads devices that live outside the generic table. */
+export interface SelectSource {
+  /** Lists the devices to select from. */
+  List: ComponentType<SelectListProps>;
+  /** Reads the rack and configured state of the selected device. */
+  retrieve: RetrieveSelected;
+}
+
+export interface SelectProps
+  extends
+    Pick<Device.SelectSingleProps, "filter">,
+    Pick<Input.ItemProps, "showLabel" | "showHelpText"> {
   onConfigure: (deviceKey: device.Key) => void;
   emptyContent?: string;
   label?: string;
+  /** What the select calls a device, such as "connection". */
+  resourceName?: string;
   make: string;
   model?: string;
-  path?: string;
-  icon?: Icon.ReactElement;
+  path?: deep.Target<device.Key | undefined>;
+  icon: Icon.ReactElement;
+  /** How the location of each listed device reads. */
+  locationFormat?: Location.Format;
   /** Adds an action below the list that connects a device and selects it. */
   connect?: SelectConnect;
+  /** Runs after the task form handles a change of device. */
+  onChange?: (key: device.Key, ctx: Form.ContextValue) => void;
+  /** Lists and reads the devices from another table. Absent for the generic table. */
+  source?: SelectSource;
+  /** How the trigger looks, such as "shadow" in a table cell. */
+  variant?: Input.Variant;
+  /** Hides the status of each device, for devices with no connection to report. */
+  statusHidden?: boolean;
 }
 
 export const Select = ({
@@ -60,46 +110,74 @@ export const Select = ({
   emptyContent = "No devices connected",
   filter: filterProp,
   label = "Device",
+  resourceName,
   make,
   model,
-  path = "config.device",
+  path = root.config.device,
   icon,
+  locationFormat,
   connect,
+  onChange,
+  source,
+  showLabel,
+  showHelpText,
+  variant,
+  statusHidden,
 }: SelectProps) => {
-  const client = Synnax.use();
-  const canConnect = Access.useCreateGranted(device.TYPE_ONTOLOGY_ID);
-  const handleError = Status.useErrorHandler();
-  const handleDeviceChange = (key: device.Key, { set }: Form.ContextValue) => {
-    if (client == null || primitive.isZero(key)) return;
-    handleError(async () => {
-      const { configured, rack } = await client.devices.retrieve({ key });
-      set("rack", rack);
-      if (configured) return;
-      onConfigure(key);
-    }, "Failed to retrieve device");
-  };
-  const filter = (d: device.Device) =>
-    d.make === make &&
-    (model == null || d.model === model) &&
-    (filterProp?.(d) ?? true);
+  const canConnect = Access.useCreateGranted(
+    connect?.resource ?? device.TYPE_RESOURCE_ID,
+  );
+  const handleChange = useHandleChange(onConfigure, path, source?.retrieve);
+  const [visible, setVisible] = useState(false);
+  Form.useFocusHandler(path, () => setVisible(true));
   return (
-    <Form.Field<string> grow label={label} onChange={handleDeviceChange} path={path}>
-      {({ value, onChange, preview }) => (
-        <Device.SelectSingle
-          value={value}
-          onChange={onChange}
-          initialQuery={{ makes: [make] }}
-          filter={filter}
-          emptyContent={emptyContent}
-          grow
-          icon={icon}
-          preview={preview}
-          footer={
-            connect != null &&
-            canConnect && <ConnectButton {...connect} onChange={onChange} />
-          }
-        />
-      )}
+    <Form.Field
+      className={CSS.B("device-select")}
+      grow
+      label={label}
+      showLabel={showLabel}
+      showHelpText={showHelpText}
+      onChange={(key, ctx) => {
+        // A cleared device has nothing to configure.
+        if (key == null) return;
+        handleChange(key, ctx);
+        onChange?.(key, ctx);
+      }}
+      path={path}
+    >
+      {({ value, onChange, preview }) => {
+        const footer = connect != null && canConnect && (
+          <ConnectButton {...connect} onChange={onChange} />
+        );
+        const shared = {
+          value,
+          onChange,
+          preview,
+          visible,
+          onVisibleChange: setVisible,
+          footer,
+          grow: true,
+          emptyContent,
+          resourceName,
+          icon,
+          triggerProps: { variant },
+        };
+        if (source != null) return <source.List {...shared} />;
+        return (
+          <Device.SelectSingle
+            {...shared}
+            query={{
+              where: {
+                make: { eq: make },
+                ...(model != null && { model: { eq: model } }),
+              },
+            }}
+            filter={filterProp}
+            locationFormat={locationFormat}
+            statusHidden={statusHidden}
+          />
+        );
+      }}
     </Form.Field>
   );
 };

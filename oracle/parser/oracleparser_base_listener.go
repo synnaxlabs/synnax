@@ -293,6 +293,12 @@ func (s *BaseOracleParserListener) EnterUnionBody(ctx *UnionBodyContext) {}
 // ExitUnionBody is called when production unionBody is exited.
 func (s *BaseOracleParserListener) ExitUnionBody(ctx *UnionBodyContext) {}
 
+// EnterVariantOmit is called when production variantOmit is entered.
+func (s *BaseOracleParserListener) EnterVariantOmit(ctx *VariantOmitContext) {}
+
+// ExitVariantOmit is called when production variantOmit is exited.
+func (s *BaseOracleParserListener) ExitVariantOmit(ctx *VariantOmitContext) {}
+
 // EnterNamedVariant is called when production NamedVariant is entered.
 func (s *BaseOracleParserListener) EnterNamedVariant(ctx *NamedVariantContext) {}
 
@@ -316,3 +322,15 @@ func (s *BaseOracleParserListener) EnterUnionVariantBody(ctx *UnionVariantBodyCo
 
 // ExitUnionVariantBody is called when production unionVariantBody is exited.
 func (s *BaseOracleParserListener) ExitUnionVariantBody(ctx *UnionVariantBodyContext) {}
+
+// EnterFilterDef is called when production filterDef is entered.
+func (s *BaseOracleParserListener) EnterFilterDef(ctx *FilterDefContext) {}
+
+// ExitFilterDef is called when production filterDef is exited.
+func (s *BaseOracleParserListener) ExitFilterDef(ctx *FilterDefContext) {}
+
+// EnterFilterBody is called when production filterBody is entered.
+func (s *BaseOracleParserListener) EnterFilterBody(ctx *FilterBodyContext) {}
+
+// ExitFilterBody is called when production filterBody is exited.
+func (s *BaseOracleParserListener) ExitFilterBody(ctx *FilterBodyContext) {}

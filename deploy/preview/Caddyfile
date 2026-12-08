@@ -1,1 +1,2 @@
+# Each site uses the wildcard certificate that preview upgrade gets.
 import /etc/caddy/sites/*.caddy

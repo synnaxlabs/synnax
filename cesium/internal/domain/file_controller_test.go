@@ -10,17 +10,89 @@
 package domain_test
 
 import (
+	"context"
+	"encoding/binary"
+	"math"
+	"os"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// panicFS panics on domain file opens while armed.
+type panicFS struct {
+	xfs.FS
+	armed *atomic.Bool
+}
+
+func (f panicFS) Open(name string, flag int) (xfs.File, error) {
+	if f.armed.Load() && name != "counter.domain" && name != "index.domain" {
+		panic("open failed")
+	}
+	return f.FS.Open(name, flag)
+}
+
+var errHandleFault = errors.New("handle fault")
+
+// handleFaultFS fails operations on open handles while armed. FaultyFS reaches neither.
+type handleFaultFS struct {
+	xfs.FS
+	failClose *atomic.Bool
+	failStat  *atomic.Bool
+}
+
+func (f handleFaultFS) Open(name string, flag int) (xfs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil {
+		return nil, err
+	}
+	return &handleFaultFile{File: file, fs: f}, nil
+}
+
+type handleFaultFile struct {
+	xfs.File
+	fs    handleFaultFS
+	stats int
+}
+
+// Stat fails on the second armed call, which is the size lookup that follows the one
+// xio.NewTrackedWriteCloser makes.
+func (f *handleFaultFile) Stat() (xfs.FileInfo, error) {
+	if f.fs.failStat.Load() {
+		if f.stats++; f.stats == 2 {
+			return nil, errHandleFault
+		}
+	}
+	return f.File.Stat()
+}
+
+// Close closes the file in both cases, as close(2) does when it reports an error.
+func (f *handleFaultFile) Close() error {
+	err := f.File.Close()
+	if f.fs.failClose.CompareAndSwap(true, false) {
+		return errHandleFault
+	}
+	return err
+}
+
+// createCounter stores value as the file counter of the domain DB in fs.
+func createCounter(fs xfs.FS, value int32) {
+	GinkgoHelper()
+	f := MustSucceed(fs.Open("counter.domain", os.O_CREATE|os.O_RDWR))
+	Expect(f.Write(binary.LittleEndian.AppendUint32(nil, uint32(value)))).To(Equal(4))
+	Expect(f.Close()).To(Succeed())
+}
 
 var _ = Describe("File Controller", Ordered, func() {
 	for fsName, openFS := range FileSystems {
@@ -32,15 +104,12 @@ var _ = Describe("File Controller", Ordered, func() {
 			BeforeEach(func() {
 				fs = openFS()
 			})
-			AfterEach(func() {
-				Expect(db.Close()).To(Succeed())
-			})
 			Describe("Writers", func() {
 				It(
 					"Should allow one writing to a file at all times",
 					func(ctx SpecContext) {
 						By("Initializing a file controller")
-						db = MustSucceed(domain.Open(domain.Config{
+						db = MustOpen(domain.Open(domain.Config{
 							FS:              fs,
 							FileSize:        1 * telem.Megabyte,
 							Instrumentation: PanicLogger(),
@@ -80,7 +149,7 @@ var _ = Describe("File Controller", Ordered, func() {
 
 				It("Should obey the file size limit", func(ctx SpecContext) {
 					By("Initializing a file controller")
-					db = MustSucceed(domain.Open(domain.Config{
+					db = MustOpen(domain.Open(domain.Config{
 						FS:              fs,
 						FileSize:        10 * telem.Byte,
 						Instrumentation: PanicLogger(),
@@ -108,7 +177,7 @@ var _ = Describe("File Controller", Ordered, func() {
 
 				It("Should persist obey the file size limit", func(ctx SpecContext) {
 					By("Initializing a file controller")
-					db = MustSucceed(domain.Open(domain.Config{
+					db = MustOpen(domain.Open(domain.Config{
 						FS: fs, FileSize: 10 * telem.Byte,
 						Instrumentation: PanicLogger(),
 					}))
@@ -126,7 +195,7 @@ var _ = Describe("File Controller", Ordered, func() {
 					Expect(db.Close()).To(Succeed())
 
 					By("Reopening the db and fc")
-					db = MustSucceed(domain.Open(domain.Config{
+					db = MustOpen(domain.Open(domain.Config{
 						FS:              fs,
 						FileSize:        10 * telem.Byte,
 						Instrumentation: PanicLogger(),
@@ -148,7 +217,7 @@ var _ = Describe("File Controller", Ordered, func() {
 					"Should open a file if it is below threshold",
 					func(ctx SpecContext) {
 						By("Initializing a file controller")
-						db = MustSucceed(domain.Open(domain.Config{
+						db = MustOpen(domain.Open(domain.Config{
 							FS:              fs,
 							FileSize:        10 * telem.Byte,
 							Instrumentation: PanicLogger(),
@@ -180,7 +249,7 @@ var _ = Describe("File Controller", Ordered, func() {
 					"Should persist and open a file if it is below threshold",
 					func(ctx SpecContext) {
 						By("Initializing a file controller")
-						db = MustSucceed(domain.Open(domain.Config{
+						db = MustOpen(domain.Open(domain.Config{
 							FS:              fs,
 							FileSize:        10 * telem.Byte,
 							Instrumentation: PanicLogger(),
@@ -199,7 +268,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						Expect(db.Close()).To(Succeed())
 
 						By("Reopening the db and fc")
-						db = MustSucceed(domain.Open(domain.Config{
+						db = MustOpen(domain.Open(domain.Config{
 							FS:              fs,
 							FileSize:        10 * telem.Byte,
 							Instrumentation: PanicLogger(),
@@ -218,9 +287,49 @@ var _ = Describe("File Controller", Ordered, func() {
 					},
 				)
 
+				It(
+					"Should obey the file descriptor limit under concurrent opens",
+					func(ctx SpecContext) {
+						const (
+							limit = 4
+							opens = 64
+						)
+						db = MustOpen(domain.Open(domain.Config{
+							FS:              fs,
+							MaxDescriptors:  limit,
+							Instrumentation: PanicLogger(),
+						}))
+						opened := make(chan *domain.Writer, opens)
+						for i := range opens {
+							go func() {
+								defer GinkgoRecover()
+								start := telem.TimeStamp(i+1) * telem.SecondTS
+								opened <- MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
+									Start: start,
+									End:   start + telem.SecondTS,
+								}))
+							}()
+						}
+						writers := make([]*domain.Writer, limit)
+						for i := range writers {
+							Eventually(opened).Should(Receive(&writers[i]))
+						}
+						Consistently(opened, 100*time.Millisecond).ShouldNot(Receive())
+						for _, w := range writers {
+							Expect(w.Close()).To(Succeed())
+						}
+						for range opens - limit {
+							var w *domain.Writer
+							Eventually(opened).Should(Receive(&w))
+							Expect(w.Close()).To(Succeed())
+						}
+						Expect(fs.Exists("5.domain")).To(BeFalse())
+					},
+				)
+
 				It("Should obey the file descriptor limit", func(ctx SpecContext) {
 					By("Initializing a file controller")
-					db = MustSucceed(domain.Open(domain.Config{
+					db = MustOpen(domain.Open(domain.Config{
 						FS:              fs,
 						MaxDescriptors:  2,
 						Instrumentation: PanicLogger(),
@@ -269,7 +378,7 @@ var _ = Describe("File Controller", Ordered, func() {
 					"Should persist the counter file across open/close",
 					func(ctx SpecContext) {
 						By("Initializing a file controller")
-						db = MustSucceed(domain.Open(domain.Config{
+						db = MustOpen(domain.Open(domain.Config{
 							FS:              fs,
 							FileSize:        10 * telem.Byte,
 							Instrumentation: PanicLogger(),
@@ -283,14 +392,14 @@ var _ = Describe("File Controller", Ordered, func() {
 						Expect(
 							MustSucceed(fs.Stat("1.domain")).Size(),
 						).To(Equal(int64(10)))
-						Expect(w1.Commit(ctx, 10*telem.SecondTS+1)).To(Succeed())
+						Expect(w1.Commit(ctx, 10*telem.SecondTS+1, nil)).To(Succeed())
 						Expect(w1.Close()).To(Succeed())
 
 						By("Closing the db")
 						Expect(db.Close()).To(Succeed())
 
 						By("Reopening the db on the same FS")
-						db = MustSucceed(domain.Open(domain.Config{
+						db = MustOpen(domain.Open(domain.Config{
 							FS:              fs,
 							FileSize:        10 * telem.Byte,
 							Instrumentation: PanicLogger(),
@@ -311,7 +420,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						}))
 
 						MustSucceed(w2.Write([]byte{15, 16, 17}))
-						Expect(w2.Commit(ctx, 17*telem.SecondTS+1)).To(Succeed())
+						Expect(w2.Commit(ctx, 17*telem.SecondTS+1, nil)).To(Succeed())
 						Expect(w2.Close()).To(Succeed())
 
 						Expect(w3.Close()).To(Succeed())
@@ -332,7 +441,7 @@ var _ = Describe("File Controller", Ordered, func() {
 					"Should open writers on partially full files after reopening the file controller",
 					func(ctx SpecContext) {
 						By("Initializing a file controller")
-						db = MustSucceed(domain.Open(domain.Config{
+						db = MustOpen(domain.Open(domain.Config{
 							FS:              fs,
 							FileSize:        10 * telem.Byte,
 							Instrumentation: PanicLogger(),
@@ -346,7 +455,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						Expect(
 							MustSucceed(fs.Stat("1.domain")).Size(),
 						).To(Equal(int64(10)))
-						Expect(w1.Commit(ctx, 10*telem.SecondTS+1)).To(Succeed())
+						Expect(w1.Commit(ctx, 10*telem.SecondTS+1, nil)).To(Succeed())
 						Expect(w1.Close()).To(Succeed())
 
 						By("Acquiring a new writer: this should give us 2.domain")
@@ -354,14 +463,14 @@ var _ = Describe("File Controller", Ordered, func() {
 							Start: 11 * telem.SecondTS,
 						}))
 						MustSucceed(w2.Write([]byte{11, 12, 13}))
-						Expect(w2.Commit(ctx, 13*telem.SecondTS+1)).To(Succeed())
+						Expect(w2.Commit(ctx, 13*telem.SecondTS+1, nil)).To(Succeed())
 						Expect(w2.Close()).To(Succeed())
 
 						By("Closing the db")
 						Expect(db.Close()).To(Succeed())
 
 						By("Reopening the db on the same FS")
-						db = MustSucceed(domain.Open(domain.Config{
+						db = MustOpen(domain.Open(domain.Config{
 							FS:              fs,
 							FileSize:        10 * telem.Byte,
 							Instrumentation: PanicLogger(),
@@ -373,7 +482,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						}))
 
 						MustSucceed(w3.Write([]byte{15, 16, 17}))
-						Expect(w3.Commit(ctx, 17*telem.SecondTS+1)).To(Succeed())
+						Expect(w3.Commit(ctx, 17*telem.SecondTS+1, nil)).To(Succeed())
 						Expect(w3.Close()).To(Succeed())
 
 						By("Acquiring a new writer: this should still go to file 2")
@@ -382,7 +491,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						}))
 
 						MustSucceed(w4.Write([]byte{20, 21, 22, 23}))
-						Expect(w4.Commit(ctx, 23*telem.SecondTS+1)).To(Succeed())
+						Expect(w4.Commit(ctx, 23*telem.SecondTS+1, nil)).To(Succeed())
 						Expect(w4.Close()).To(Succeed())
 
 						Expect(
@@ -401,7 +510,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						}))
 
 						MustSucceed(w5.Write([]byte{30, 31, 32, 33}))
-						Expect(w5.Commit(ctx, 33*telem.SecondTS+1)).To(Succeed())
+						Expect(w5.Commit(ctx, 33*telem.SecondTS+1, nil)).To(Succeed())
 
 						By("Acquiring a new writer: this should go to file 4")
 						w6 := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
@@ -409,7 +518,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						}))
 
 						MustSucceed(w6.Write([]byte{40, 41, 42, 43, 44, 45}))
-						Expect(w6.Commit(ctx, 45*telem.SecondTS+1)).To(Succeed())
+						Expect(w6.Commit(ctx, 45*telem.SecondTS+1, nil)).To(Succeed())
 
 						Expect(w5.Close()).To(Succeed())
 						Expect(w6.Close()).To(Succeed())
@@ -485,7 +594,7 @@ var _ = Describe("File Controller", Ordered, func() {
 					"Should work with file auto cutoff generated files",
 					func(ctx SpecContext) {
 						By("Initializing a file controller")
-						db = MustSucceed(domain.Open(domain.Config{
+						db = MustOpen(domain.Open(domain.Config{
 							FS:              fs,
 							FileSize:        10 * telem.Byte,
 							Instrumentation: PanicLogger(),
@@ -496,7 +605,7 @@ var _ = Describe("File Controller", Ordered, func() {
 							Start: 1 * telem.SecondTS,
 						}))
 						MustSucceed(w1.Write([]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}))
-						Expect(w1.Commit(ctx, 10*telem.SecondTS+1)).To(Succeed())
+						Expect(w1.Commit(ctx, 10*telem.SecondTS+1, nil)).To(Succeed())
 						Expect(
 							MustSucceed(fs.Stat("1.domain")).Size(),
 						).To(Equal(int64(10)))
@@ -507,7 +616,7 @@ var _ = Describe("File Controller", Ordered, func() {
 
 						By("Reopening the db")
 						Expect(db.Close()).To(Succeed())
-						db = MustSucceed(domain.Open(domain.Config{
+						db = MustOpen(domain.Open(domain.Config{
 							FS:              fs,
 							FileSize:        10 * telem.Byte,
 							Instrumentation: PanicLogger(),
@@ -519,7 +628,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						}))
 
 						MustSucceed(w2.Write([]byte{11, 12, 13, 14}))
-						Expect(w2.Commit(ctx, 14*telem.SecondTS+1)).To(Succeed())
+						Expect(w2.Commit(ctx, 14*telem.SecondTS+1, nil)).To(Succeed())
 						Expect(
 							MustSucceed(fs.Stat("1.domain")).Size(),
 						).To(Equal(int64(10)))
@@ -528,7 +637,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						).To(Equal(int64(4)))
 
 						MustSucceed(w2.Write([]byte{15, 16, 17, 18, 19, 20, 21}))
-						Expect(w2.Commit(ctx, 21*telem.SecondTS+1)).To(Succeed())
+						Expect(w2.Commit(ctx, 21*telem.SecondTS+1, nil)).To(Succeed())
 						Expect(
 							MustSucceed(fs.Stat("1.domain")).Size(),
 						).To(Equal(int64(10)))
@@ -540,7 +649,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						).To(Equal(int64(0)))
 
 						MustSucceed(w2.Write([]byte{22, 23, 24, 25}))
-						Expect(w2.Commit(ctx, 25*telem.SecondTS+1)).To(Succeed())
+						Expect(w2.Commit(ctx, 25*telem.SecondTS+1, nil)).To(Succeed())
 						Expect(
 							MustSucceed(fs.Stat("1.domain")).Size(),
 						).To(Equal(int64(10)))
@@ -555,12 +664,264 @@ var _ = Describe("File Controller", Ordered, func() {
 					},
 				)
 			})
+			Describe("Waiting at the file descriptor limit", func() {
+				const watchdog = 5 * time.Second
+				openDB := func(fs xfs.FS, limit int) {
+					GinkgoHelper()
+					db = MustOpen(domain.Open(domain.Config{
+						FS:              fs,
+						MaxDescriptors:  limit,
+						Instrumentation: PanicLogger(),
+					}))
+				}
+				openAt := func(ctx context.Context, second int) *domain.Writer {
+					GinkgoHelper()
+					start := telem.TimeStamp(second) * telem.SecondTS
+					return MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
+						Start: start,
+						End:   start + telem.SecondTS,
+					}))
+				}
+				commitAt := func(ctx context.Context, second int) *domain.Writer {
+					GinkgoHelper()
+					w := openAt(ctx, second)
+					MustSucceed(w.Write([]byte{1, 2, 3}))
+					end := (telem.TimeStamp(second) * telem.SecondTS) + 1
+					Expect(w.Commit(ctx, end, nil)).To(Succeed())
+					return w
+				}
+				// readAsync closes the returned channel once a read on the first domain
+				// finishes.
+				readAsync := func(ctx context.Context) <-chan struct{} {
+					done := make(chan struct{})
+					go func() {
+						defer GinkgoRecover()
+						defer close(done)
+						i := db.OpenIterator(
+							domain.IteratorConfig{Bounds: telem.TimeRangeMax},
+						)
+						Expect(i.SeekFirst(ctx)).To(BeTrue())
+						Expect(MustSucceed(i.OpenReader(ctx)).Close()).To(Succeed())
+						Expect(i.Close()).To(Succeed())
+					}()
+					return done
+				}
+
+				It(
+					"Should let a reader reclaim idle writer handles",
+					func(ctx SpecContext) {
+						openDB(fs, 2)
+						w1, w2 := commitAt(ctx, 10), commitAt(ctx, 20)
+						Expect(w1.Close()).To(Succeed())
+						Expect(w2.Close()).To(Succeed())
+						Eventually(readAsync(ctx), watchdog).Should(BeClosed())
+						By("Reopening the reclaimed file for writing")
+						Expect(openAt(ctx, 30).Close()).To(Succeed())
+						Expect(fs.Exists("3.domain")).To(BeFalse())
+					},
+				)
+
+				It(
+					"Should keep idle writer handles when an idle reader frees a place",
+					func(ctx SpecContext) {
+						rec := NewRecorder(fs)
+						openDB(rec, 2)
+						w1, w2 := commitAt(ctx, 10), commitAt(ctx, 20)
+						Expect(w1.Close()).To(Succeed())
+						Expect(w2.Close()).To(Succeed())
+						Eventually(readAsync(ctx), watchdog).Should(BeClosed())
+						i := db.OpenCursor(
+							domain.IteratorConfig{Bounds: telem.TimeRangeMax},
+						)
+						Expect(i.SeekLast(ctx)).To(BeTrue())
+						Expect(MustSucceed(i.OpenReader(ctx)).Close()).To(Succeed())
+						Expect(i.Close()).To(Succeed())
+						rec.Reset()
+						Expect(openAt(ctx, 30).Close()).To(Succeed())
+						Expect(rec.Count(MatchOp(OpOpen))).To(BeZero())
+					},
+				)
+
+				It(
+					"Should wake a reader and a writer on one release",
+					func(ctx SpecContext) {
+						openDB(fs, 2)
+						w1, w2 := commitAt(ctx, 10), commitAt(ctx, 20)
+						read := readAsync(ctx)
+						Consistently(read, 100*time.Millisecond).ShouldNot(BeClosed())
+						opened := make(chan *domain.Writer, 1)
+						go func() {
+							defer GinkgoRecover()
+							opened <- openAt(ctx, 30)
+						}()
+						Consistently(opened, 100*time.Millisecond).ShouldNot(Receive())
+						Expect(w1.Close()).To(Succeed())
+						var w3 *domain.Writer
+						Eventually(opened, watchdog).Should(Receive(&w3))
+						Expect(w3.Close()).To(Succeed())
+						Eventually(read, watchdog).Should(BeClosed())
+						Expect(w2.Close()).To(Succeed())
+					},
+				)
+
+				Describe("Handle faults", func() {
+					var (
+						failClose, failStat *atomic.Bool
+						faulty              *FaultyFS
+					)
+					BeforeEach(func() {
+						failClose, failStat = &atomic.Bool{}, &atomic.Bool{}
+						faulty = WrapFaultyFS(handleFaultFS{
+							FS:        fs,
+							failClose: failClose,
+							failStat:  failStat,
+						})
+					})
+
+					It(
+						"Should close a file whose size lookup fails",
+						func(ctx SpecContext) {
+							openDB(faulty, 2)
+							Expect(commitAt(ctx, 10).Close()).To(Succeed())
+							Expect(db.Close()).To(Succeed())
+							openDB(faulty, 2)
+							handles := faulty.OpenFiles()
+							failStat.Store(true)
+							Expect(db.OpenWriter(ctx, domain.WriterConfig{
+								Start: 20 * telem.SecondTS,
+								End:   21 * telem.SecondTS,
+							})).Error().To(MatchError(errHandleFault))
+							failStat.Store(false)
+							Expect(faulty.OpenFiles()).To(Equal(handles))
+							Expect(openAt(ctx, 30).Close()).To(Succeed())
+							Expect(fs.Exists("2.domain")).To(BeFalse())
+						},
+					)
+
+					It(
+						"Should retire a reader whose close fails",
+						func(ctx SpecContext) {
+							openDB(faulty, 1)
+							Expect(commitAt(ctx, 10).Close()).To(Succeed())
+							Eventually(readAsync(ctx), watchdog).Should(BeClosed())
+							failClose.Store(true)
+							Expect(db.OpenWriter(ctx, domain.WriterConfig{
+								Start: 20 * telem.SecondTS,
+								End:   21 * telem.SecondTS,
+							})).Error().To(MatchError(errHandleFault))
+							held := openAt(ctx, 30)
+							opened := make(chan *domain.Writer, 1)
+							go func() {
+								defer GinkgoRecover()
+								opened <- openAt(context.Background(), 40)
+							}()
+							Consistently(opened, 100*time.Millisecond).
+								ShouldNot(Receive())
+							Expect(held.Close()).To(Succeed())
+							var w *domain.Writer
+							Eventually(opened, watchdog).Should(Receive(&w))
+							Expect(w.Close()).To(Succeed())
+						},
+					)
+
+					It(
+						"Should retire a writer whose close fails",
+						func(ctx SpecContext) {
+							openDB(faulty, 1)
+							Expect(commitAt(ctx, 10).Close()).To(Succeed())
+							i := db.OpenIterator(
+								domain.IteratorConfig{Bounds: telem.TimeRangeMax},
+							)
+							Expect(i.SeekFirst(ctx)).To(BeTrue())
+							failClose.Store(true)
+							Expect(i.OpenReader(ctx)).Error().
+								To(MatchError(errHandleFault))
+							Expect(i.Close()).To(Succeed())
+							Expect(commitAt(ctx, 20).Close()).To(Succeed())
+						},
+					)
+				})
+
+				It(
+					"Should keep no place for an open that panics",
+					func(ctx SpecContext) {
+						armed := &atomic.Bool{}
+						openDB(panicFS{FS: fs, armed: armed}, 2)
+						armed.Store(true)
+						for i := range 2 {
+							Expect(
+								func() { openAt(ctx, i+1) },
+							).To(PanicWith("open failed"))
+						}
+						armed.Store(false)
+						opened := make(chan *domain.Writer, 1)
+						go func() {
+							defer GinkgoRecover()
+							opened <- openAt(ctx, 10)
+						}()
+						var w *domain.Writer
+						Eventually(opened, watchdog).Should(Receive(&w))
+						Expect(w.Close()).To(Succeed())
+					},
+				)
+
+				It(
+					"Should stop a writer's wait when its context ends",
+					func(ctx SpecContext) {
+						openDB(fs, 1)
+						held := openAt(ctx, 10)
+						waitCtx, cancel := context.WithCancel(ctx)
+						defer cancel()
+						done := make(chan struct{})
+						go func() {
+							defer GinkgoRecover()
+							defer close(done)
+							Expect(db.OpenWriter(waitCtx, domain.WriterConfig{
+								Start: 20 * telem.SecondTS,
+								End:   21 * telem.SecondTS,
+							})).Error().To(MatchError(context.Canceled))
+						}()
+						Consistently(done, 100*time.Millisecond).ShouldNot(BeClosed())
+						cancel()
+						Eventually(done, watchdog).Should(BeClosed())
+						Expect(held.Close()).To(Succeed())
+					},
+				)
+
+				It(
+					"Should stop a reader's wait when its context ends",
+					func(ctx SpecContext) {
+						openDB(fs, 1)
+						held := commitAt(ctx, 10)
+						i := db.OpenIterator(
+							domain.IteratorConfig{Bounds: telem.TimeRangeMax},
+						)
+						Expect(i.SeekFirst(ctx)).To(BeTrue())
+						waitCtx, cancel := context.WithCancel(ctx)
+						defer cancel()
+						done := make(chan struct{})
+						go func() {
+							defer GinkgoRecover()
+							defer close(done)
+							Expect(i.OpenReader(waitCtx)).Error().To(
+								MatchError(context.Canceled),
+							)
+						}()
+						Consistently(done, 100*time.Millisecond).ShouldNot(BeClosed())
+						cancel()
+						Eventually(done, watchdog).Should(BeClosed())
+						Expect(i.Close()).To(Succeed())
+						Expect(held.Close()).To(Succeed())
+					},
+				)
+			})
+
 			Describe("Readers", func() {
 				It(
 					"Should open a new file handle for each simultaneously held reader",
 					func(ctx SpecContext) {
 						rec := NewRecorder(fs)
-						db = MustSucceed(domain.Open(domain.Config{
+						db = MustOpen(domain.Open(domain.Config{
 							FS:              rec,
 							FileSize:        1 * telem.Megabyte,
 							Instrumentation: PanicLogger(),
@@ -571,7 +932,7 @@ var _ = Describe("File Controller", Ordered, func() {
 							End:   20 * telem.SecondTS,
 						}))
 						MustSucceed(w1.Write([]byte{1, 2, 3, 4, 5}))
-						Expect(w1.Commit(ctx, 15*telem.SecondTS)).To(Succeed())
+						Expect(w1.Commit(ctx, 15*telem.SecondTS, nil)).To(Succeed())
 						Expect(w1.Close()).To(Succeed())
 						rec.Reset()
 
@@ -602,7 +963,7 @@ var _ = Describe("File Controller", Ordered, func() {
 					"Should reuse reader file handles across sequential acquires of the same file",
 					func(ctx SpecContext) {
 						rec := NewRecorder(fs)
-						db = MustSucceed(domain.Open(domain.Config{
+						db = MustOpen(domain.Open(domain.Config{
 							FS:              rec,
 							FileSize:        1 * telem.Megabyte,
 							Instrumentation: PanicLogger(),
@@ -613,7 +974,7 @@ var _ = Describe("File Controller", Ordered, func() {
 							End:   20 * telem.SecondTS,
 						}))
 						MustSucceed(w.Write([]byte{1, 2, 3, 4, 5}))
-						Expect(w.Commit(ctx, 15*telem.SecondTS)).To(Succeed())
+						Expect(w.Commit(ctx, 15*telem.SecondTS, nil)).To(Succeed())
 						Expect(w.Close()).To(Succeed())
 
 						// Reset after writes to scope the assertion to reader I/O.
@@ -646,4 +1007,86 @@ var _ = Describe("File Controller", Ordered, func() {
 			})
 		})
 	}
+	Describe("File key limit", func() {
+		It("Should not create a file past the maximum file key", func(ctx SpecContext) {
+			fs := xfs.NewMem()
+			createCounter(fs, math.MaxUint16)
+			db := MustOpen(domain.Open(domain.Config{
+				FS:              fs,
+				Instrumentation: PanicLogger(),
+			}))
+			Expect(db.OpenWriter(ctx, domain.WriterConfig{
+				Start: 10 * telem.SecondTS,
+			})).Error().To(MatchError(domain.ErrFileLimit))
+		})
+	})
+	Describe("Counter after a crash", func() {
+		// open opens a DB on fs whose files each hold one domain of write.
+		open := func(fs xfs.FS) *domain.DB {
+			GinkgoHelper()
+			return MustSucceed(domain.Open(domain.Config{
+				FS:              fs,
+				FileSize:        4 * telem.Byte,
+				Instrumentation: PanicLogger(),
+			}))
+		}
+		write := func(ctx SpecContext, db *domain.DB, start telem.TimeStamp) {
+			GinkgoHelper()
+			Expect(testutil.WriteDomain(
+				ctx,
+				db,
+				start.SpanRange(telem.Second),
+				[]byte{1, 2, 3, 4},
+			)).To(Succeed())
+		}
+		DescribeTable(
+			"Should write to a new file key when a crash tore the first counter write",
+			func(ctx SpecContext, size int) {
+				fs := xfs.NewMem()
+				db := open(fs)
+				write(ctx, db, 10*telem.SecondTS)
+				Expect(db.Close()).To(Succeed())
+				f := MustSucceed(fs.Open("counter.domain", os.O_RDWR))
+				Expect(f.Truncate(int64(size))).To(Succeed())
+				Expect(f.Close()).To(Succeed())
+				db = DeferClose(open(fs))
+				write(ctx, db, 20*telem.SecondTS)
+				Expect(fs.Exists("2.domain")).To(BeTrue())
+			},
+			Entry("to 0 bytes", 0),
+			Entry("to 1 byte", 1),
+			Entry("to 2 bytes", 2),
+			Entry("to 3 bytes", 3),
+		)
+		DescribeTable(
+			"Should write to a new file key when the counter is past the largest key",
+			func(ctx SpecContext, value int32) {
+				fs := xfs.NewMem()
+				db := open(fs)
+				write(ctx, db, 10*telem.SecondTS)
+				Expect(db.Close()).To(Succeed())
+				createCounter(fs, value)
+				db = DeferClose(open(fs))
+				write(ctx, db, 20*telem.SecondTS)
+				Expect(fs.Exists("2.domain")).To(BeTrue())
+			},
+			Entry("by one", int32(math.MaxUint16+1)),
+			Entry("near the largest int32", int32(math.MaxInt32)),
+			Entry("as a negative int32", int32(-1)),
+		)
+		It(
+			"Should not use the key of a data file that the counter is behind",
+			func(ctx SpecContext) {
+				fs := xfs.NewMem()
+				db := open(fs)
+				write(ctx, db, 10*telem.SecondTS)
+				write(ctx, db, 20*telem.SecondTS)
+				Expect(db.Close()).To(Succeed())
+				createCounter(fs, 1)
+				db = DeferClose(open(fs))
+				write(ctx, db, 30*telem.SecondTS)
+				Expect(fs.Exists("3.domain")).To(BeTrue())
+			},
+		)
+	})
 })

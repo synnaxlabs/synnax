@@ -14,7 +14,8 @@
 #include <string>
 #include <utility>
 
-#include "x/cpp/color/color.h"
+#include "client/cpp/color/types.gen.h"
+#include "client/cpp/resource/id.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/uuid/uuid.h"
@@ -35,8 +36,9 @@ struct Label {
     Key key;
     /// @brief name is a human-readable name for the label.
     std::string name;
-    /// @brief color is the display color for visual identification of the label.
-    ::x::color::Color color;
+    /// @brief color is the display color for visual identification of the label, a
+    /// named color or a fixed color.
+    ::synnax::color::Ref color;
 
     static Label parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -47,4 +49,10 @@ struct Label {
     static std::pair<Label, x::errors::Error>
     from_proto(const ::service::label::pb::Label &pb);
 };
+
+const synnax::resource::ID TYPE_RESOURCE_ID("label", "");
+
+inline synnax::resource::ID resource_id(const Key &key) {
+    return synnax::resource::ID("label", key.to_string());
+}
 }

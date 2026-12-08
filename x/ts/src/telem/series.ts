@@ -9,32 +9,25 @@
 
 import { z } from "zod";
 
+import { array } from "@/array";
 import { binary } from "@/binary";
 import { caseconv } from "@/caseconv";
-import { compare } from "@/compare";
 import { id } from "@/id";
-import { instance } from "@/instance";
 import { math } from "@/math";
+import type { numeric } from "@/numeric";
+import { primitive } from "@/primitive";
 import { bounds } from "@/spatial";
+import { strings } from "@/strings";
+import { type CrudeDataType, DataType } from "@/telem/dataType";
 import {
   type GLBufferController,
   type GLBufferUsage,
   glBufferUsageZ,
 } from "@/telem/gl";
-import {
-  convertDataType,
-  type CrudeDataType,
-  type CrudeTimeStamp,
-  DataType,
-  isTelemValue,
-  type NumberArray,
-  Size,
-  type TelemValue,
-  TimeRange,
-  TimeSpan,
-  TimeStamp,
-  type TypedArray,
-} from "@/telem/telem";
+import { Size } from "@/telem/size";
+import { type CrudeTimeStamp, TimeRange, TimeSpan, TimeStamp } from "@/telem/time";
+import type { NumberArray, TypedArray } from "@/telem/typedArray";
+import type { TelemValue } from "@/telem/value";
 import { uuid } from "@/uuid";
 
 interface GL {
@@ -48,27 +41,14 @@ interface GL {
   copy: Float32Array<ArrayBuffer> | null;
   /** The number of samples converted into copy. */
   copied: number;
-  offset: math.Numeric | null;
+  offset: numeric.Value | null;
 }
-
-interface IterableIterator<T> extends Iterator<T>, Iterable<T> {}
-
-/** Shortest decimal string that round-trips through f32 — JS analogue of Go's strconv.FormatFloat(_, 'g', -1, 32). */
-const stringifyFloat32 = (value: number): string => {
-  const f32 = Math.fround(value);
-  if (!Number.isFinite(f32)) return f32.toString();
-  for (let p = 1; p <= 9; p++) {
-    const parsed = parseFloat(f32.toPrecision(p));
-    if (Math.fround(parsed) === f32) return parsed.toString();
-  }
-  return f32.toString();
-};
 
 /** A condensed set of information describing the layout of a series. */
 export interface SeriesDigest {
   key: string;
   dataType: string;
-  sampleOffset: math.Numeric;
+  sampleOffset: numeric.Value;
   alignment: {
     lower: AlignmentDigest;
     upper: AlignmentDigest;
@@ -82,10 +62,11 @@ export interface SeriesDigest {
 interface BaseSeriesParams {
   dataType?: CrudeDataType;
   timeRange?: TimeRange;
-  sampleOffset?: math.Numeric;
+  sampleOffset?: numeric.Value;
   glBufferUsage?: GLBufferUsage;
   alignment?: bigint;
   alignmentMultiple?: bigint;
+  clock?: number;
   key?: string;
 }
 
@@ -107,8 +88,12 @@ export interface SeriesParams extends BaseSeriesParams {
   data?: CrudeSeries | null;
 }
 
+// A UUID sample spans several elements of its typed array. Variable types count bytes.
+const elementsPerSample = (dt: DataType): number =>
+  dt.isVariable ? 1 : dt.density.valueOf() / dt.Array.BYTES_PER_ELEMENT;
+
 /** Arguments for allocating a {@link Series} with a given capacity and data type. */
-export interface SeriesAllocParams extends BaseSeriesParams {
+interface SeriesAllocParams extends BaseSeriesParams {
   capacity: number;
   dataType: CrudeDataType;
 }
@@ -118,19 +103,7 @@ const EMPTY_RANGES: readonly bounds.Bounds[] = [];
 /** Samples summarized per cached min/max block in boundsFor. */
 const BOUNDS_BLOCK_SIZE = 4096;
 
-const noopIterableIterator: IterableIterator<never> = {
-  [Symbol.iterator]: () => noopIterableIterator,
-  next: () => ({ done: true, value: undefined }),
-};
-
-const stringArrayZ = z.string().transform(
-  (s) =>
-    new Uint8Array(
-      atob(s)
-        .split("")
-        .map((c) => c.charCodeAt(0)),
-    ).buffer,
-);
+const stringArrayZ = z.string().transform((s) => binary.decodeBase64(s).buffer);
 
 const nullArrayZ = z
   .union([z.null(), z.undefined()])
@@ -151,13 +124,16 @@ const checkAsType = (jsType: JSType, dataType: DataType) => {
 
 const SERIES_DISCRIMINATOR = "sy_x_telem_series";
 
+// Checks the tag instead of instanceof, which fails for an ArrayBuffer from another
+// realm, such as the buffer of a BigInt64Array under jsdom.
+const isArrayBuffer = (value: unknown): value is ArrayBuffer =>
+  Object.prototype.toString.call(value) === "[object ArrayBuffer]";
+
 /**
  * Series is a strongly typed array of telemetry samples backed by an underlying binary
  * buffer.
  */
-export class Series<T extends TelemValue = TelemValue>
-  implements instance.Discriminated
-{
+export class Series<T extends TelemValue = TelemValue> {
   /**
    * A unique identifier for the series. If specified by the user, it is their
    * responsibility to ensure that it is unique. If not specified, a new ID will be
@@ -176,11 +152,11 @@ export class Series<T extends TelemValue = TelemValue>
    * downwards. Useful to convert series to lower precision data types while preserving
    * the relative range of actual values.
    */
-  sampleOffset: math.Numeric;
+  sampleOffset: numeric.Value;
   /** Stores information about the buffer state of this array into a WebGL buffer. */
   private readonly gl: GL;
-  /** The underlying data. */
-  private readonly _data: ArrayBuffer;
+  /** The underlying data. A typed array always matches the data type. */
+  private readonly _data: ArrayBuffer | TypedArray;
   /** The time range occupied by the series' data. */
   readonly timeRange: TimeRange = TimeRange.ZERO;
   /**
@@ -194,10 +170,10 @@ export class Series<T extends TelemValue = TelemValue>
    * i.e. decimation or averaging.
    */
   readonly alignmentMultiple: bigint = 1n;
-  /** A cached minimum value. */
-  private cachedMin?: math.Numeric;
-  /** A cached maximum value. */
-  private cachedMax?: math.Numeric;
+  /** The key of the clock that timed the samples. Zero means no clock. */
+  readonly clock: number = 0;
+  private cachedMin?: numeric.Value;
+  private cachedMax?: numeric.Value;
   /** Cached per-block minimums for boundsFor. Blocks are append-only. */
   private blockMins?: number[];
   /** Cached per-block maximums for boundsFor. Blocks are append-only. */
@@ -233,12 +209,13 @@ export class Series<T extends TelemValue = TelemValue>
     dataType: DataType.z,
     alignment: z.coerce.bigint().optional(),
     alignmentMultiple: z.coerce.bigint().optional(),
+    clock: z.number().optional(),
     data: z
       .union([
         stringArrayZ,
         nullArrayZ,
         z.instanceof(ArrayBuffer),
-        z.instanceof(Uint8Array),
+        z.instanceof(Uint8Array).transform((b) => b.slice().buffer),
       ])
       .default(() => new Uint8Array().buffer),
     glBufferUsage: glBufferUsageZ.default("static").optional(),
@@ -257,6 +234,10 @@ export class Series<T extends TelemValue = TelemValue>
    *
    * @throws Error when the data type is neither given nor inferable, which is the case
    * for an ArrayBuffer and for an empty JS array.
+   * @throws RangeError when an ArrayBuffer's byte length is not a multiple of the
+   * data type's density.
+   * @throws TypeError when the data type is UUID and a string sample is not a valid
+   * UUID.
    */
   constructor(props: SeriesParams | CrudeSeries) {
     if (isCrudeSeries(props)) props = { data: props };
@@ -268,6 +249,7 @@ export class Series<T extends TelemValue = TelemValue>
       glBufferUsage = "static",
       alignment = 0n,
       alignmentMultiple = 1n,
+      clock = 0,
       key = id.create(),
       data,
     } = props;
@@ -281,6 +263,7 @@ export class Series<T extends TelemValue = TelemValue>
       this.timeRange = data_.timeRange;
       this.alignment = data_.alignment;
       this.alignmentMultiple = data_.alignmentMultiple;
+      this.clock = data_.clock;
       this.cachedMin = data_.cachedMin;
       this.cachedMax = data_.cachedMax;
       this.writePos = data_.writePos;
@@ -292,7 +275,7 @@ export class Series<T extends TelemValue = TelemValue>
     const isArray = Array.isArray(data);
 
     if (dataType != null) this.dataType = new DataType(dataType);
-    else if (data instanceof ArrayBuffer)
+    else if (isArrayBuffer(data))
       throw new Error(
         "cannot infer data type from an ArrayBuffer instance when constructing a Series. Please provide a data type.",
       );
@@ -312,7 +295,7 @@ export class Series<T extends TelemValue = TelemValue>
       else if (
         first instanceof TimeStamp ||
         first instanceof Date ||
-        first instanceof TimeStamp
+        first instanceof TimeSpan
       )
         this.dataType = DataType.TIMESTAMP;
       else if (typeof first === "object") this.dataType = DataType.JSON;
@@ -322,18 +305,31 @@ export class Series<T extends TelemValue = TelemValue>
         );
     } else this.dataType = new DataType(data);
 
-    if (!isArray && !isSingle) this._data = data as ArrayBuffer;
+    if (isArrayBuffer(data)) {
+      const density = this.dataType.density.valueOf();
+      if (density > 0 && data.byteLength % density !== 0)
+        throw new RangeError(
+          `cannot construct a ${this.dataType.toString()} Series from ${data.byteLength} bytes: the byte length is not a multiple of the density ${density}`,
+        );
+      this._data = data;
+    } else if (data instanceof this.dataType.Array) this._data = data;
     else if (isArray && data.length === 0)
       this._data = new this.dataType.Array([]).buffer;
     else {
-      let data_ = isSingle ? [data] : data;
-      const first = data_[0];
+      let data_ = isSingle
+        ? [data]
+        : isArray
+          ? data
+          : Array.from<number | bigint>(data);
+      let first = data_[0];
       if (
         first instanceof TimeStamp ||
         first instanceof Date ||
         first instanceof TimeSpan
-      )
+      ) {
         data_ = data_.map((v) => new TimeStamp(v as CrudeTimeStamp).valueOf());
+        first = data_[0];
+      }
       if (this.dataType.equals(DataType.STRING)) {
         this.cachedLength = data_.length;
         const encoded = (data_ as string[]).map((s) => new TextEncoder().encode(s));
@@ -372,6 +368,12 @@ export class Series<T extends TelemValue = TelemValue>
           offset += e.byteLength;
         }
         this._data = buf;
+      } else if (this.dataType.equals(DataType.UUID) && typeof first === "string") {
+        const density = this.dataType.density.valueOf();
+        const bytes = new Uint8Array(data_.length * density);
+        for (let i = 0; i < data_.length; i++)
+          bytes.set(uuid.toBytes(data_[i] as string), i * density);
+        this._data = bytes.buffer;
       } else if (this.dataType.equals(DataType.BOOLEAN)) {
         const bytes = new Uint8Array(data_.length);
         for (let i = 0; i < data_.length; i++) bytes[i] = data_[i] ? 1 : 0;
@@ -390,6 +392,7 @@ export class Series<T extends TelemValue = TelemValue>
     this.key = key;
     this.alignment = alignment;
     this.alignmentMultiple = alignmentMultiple;
+    this.clock = clock;
     this.sampleOffset = sampleOffset ?? 0;
     this.timeRange = timeRange ?? TimeRange.ZERO;
     this.gl = {
@@ -406,14 +409,15 @@ export class Series<T extends TelemValue = TelemValue>
 
   /**
    * Allocates a new series with a given capacity and data type.
-   * @param args.capacity the capacity of the series in samples. If the data type is of
-   * variable density (i.e. JSON, STRING, BYTES), this is the capacity in bytes.
-   * @param args.rest the rest of the arguments to pass to the series constructor.
+   * @param args.capacity - the capacity of the series in samples. If the data type is
+   * of variable density (i.e. JSON, STRING, BYTES), this is the capacity in bytes.
+   * @param args.rest - the rest of the arguments to pass to the series constructor.
    */
   static alloc({ capacity, dataType, ...rest }: SeriesAllocParams): Series {
     if (capacity === 0)
       throw new Error("[Series] - cannot allocate an array of length 0");
-    const data = new new DataType(dataType).Array(capacity);
+    const dt = new DataType(dataType);
+    const data = new dt.Array(capacity * elementsPerSample(dt));
     const arr = new Series({ data: data.buffer, dataType, ...rest });
     arr.writePos = 0;
     return arr;
@@ -429,9 +433,7 @@ export class Series<T extends TelemValue = TelemValue>
   }
 
   /**
-   * Acquires a reference to this series, optionally buffering its data into the
-   * specified buffer controller. This method is useful for managing the life span of
-   * series buffered to the GPU.
+   * Acquires a reference to this series, and buffers its data into gl when given.
    */
   acquire(gl?: GLBufferController): void {
     this._refCount++;
@@ -453,7 +455,7 @@ export class Series<T extends TelemValue = TelemValue>
   }
 
   /**
-   * @param other the series to write to this series. The data type of the series
+   * @param other - the series to write to this series. The data type of the series
    * written must be the same as the data type of the series being written to.
    * @returns the number of samples written. If the entire series fits, this value is
    * equal to the length of the series being written.
@@ -503,23 +505,20 @@ export class Series<T extends TelemValue = TelemValue>
   private writeToUnderlyingData(data: Series) {
     this.underlyingData.set(
       data.data as unknown as ArrayLike<bigint> & ArrayLike<number>,
-      this.writePos,
+      this.writePos * elementsPerSample(this.dataType),
     );
   }
 
   /** @returns the underlying buffer backing this array. */
   get buffer(): ArrayBuffer {
-    if (typeof this._data === "object" && "buffer" in this._data)
-      return (this._data as unknown as Uint8Array).buffer as ArrayBuffer;
-    return this._data;
+    if (isArrayBuffer(this._data)) return this._data;
+    return this._data.buffer;
   }
 
-  // The backing store and data type never change after construction, so views and
-  // type conversions are cached. A typed-array constructor given a typed array
-  // copies every element, so an already-matching array is returned as is.
+  // The backing store and data type never change after construction, so the view is
+  // cached.
   private get underlyingData(): TypedArray {
-    const data = this._data as ArrayBuffer | TypedArray;
-    if (data instanceof this.dataType.Array) return data;
+    if (!isArrayBuffer(this._data)) return this._data;
     return (this.cachedUnderlyingView ??= new this.dataType.Array(this._data));
   }
 
@@ -530,10 +529,12 @@ export class Series<T extends TelemValue = TelemValue>
    */
   get data(): TypedArray {
     if (this.writePos === FULL_BUFFER) return this.underlyingData;
-    // Partially written series are always alloc()'d, so the backing is an ArrayBuffer.
+    if (!isArrayBuffer(this._data))
+      throw new Error("a partially written series must be backed by an ArrayBuffer");
     let view = this.cachedDataView;
     if (view == null || this.cachedDataViewWritePos !== this.writePos) {
-      view = new this.dataType.Array(this._data, 0, this.writePos);
+      const length = this.writePos * elementsPerSample(this.dataType);
+      view = new this.dataType.Array(this._data, 0, length);
       this.cachedDataView = view;
       this.cachedDataViewWritePos = this.writePos;
     }
@@ -541,8 +542,8 @@ export class Series<T extends TelemValue = TelemValue>
   }
 
   /**
-   * Returns an array of the values in the series as strings.
-   * For variable length data types (like STRING or JSON), this decodes the underlying buffer.
+   * Returns an array of the values in the series as strings. For variable length data
+   * types (like STRING or JSON), this decodes the underlying buffer.
    * @returns An array of string representations of the series values.
    */
   toStrings(): string[] {
@@ -605,8 +606,8 @@ export class Series<T extends TelemValue = TelemValue>
   }
 
   /**
-   * Returns the number of samples in this array.
-   * For variable length data types, this is calculated by scanning uint32 length prefixes.
+   * Returns the number of samples in this array. For variable length data types, this
+   * is calculated by scanning uint32 length prefixes.
    * @returns The number of samples in the series.
    */
   get length(): number {
@@ -640,16 +641,17 @@ export class Series<T extends TelemValue = TelemValue>
 
   /**
    * Creates a new array with a different data type.
-   * @param sampleOffset an offset to apply to each sample. This can help with precision
-   * issues when converting between data types. WARNING: This method is expensive and
-   * copies the entire underlying array. There also may be untimely precision issues
-   * when converting between data types.
+   * @param sampleOffset - an offset to apply to each sample. This can help with
+   * precision issues when converting between data types. The conversion copies the
+   * whole underlying array.
    */
-  convert(target: DataType, sampleOffset: math.Numeric = 0): Series {
+  convert(target: DataType, sampleOffset: numeric.Value = 0): Series {
     if (this.dataType.equals(target)) return this;
     const data = new target.Array(this.length);
+    // Indexed loops over typed arrays run several times faster than for...of. Each
+    // index in this file stays below the length of the array it reads.
     for (let i = 0; i < this.length; i++)
-      data[i] = convertDataType(this.dataType, target, this.data[i], sampleOffset);
+      data[i] = convertDataType(this.dataType, target, this.data[i]!, sampleOffset);
     return new Series({
       data: data.buffer,
       dataType: target,
@@ -658,13 +660,14 @@ export class Series<T extends TelemValue = TelemValue>
       glBufferUsage: this.gl.bufferUsage,
       alignment: this.alignment,
       alignmentMultiple: this.alignmentMultiple,
+      clock: this.clock,
     });
   }
 
-  private calcRawMax(): math.Numeric {
+  private calcRawMax(): numeric.Value {
     if (this.length === 0) return -Infinity;
     if (this.dataType.equals(DataType.TIMESTAMP))
-      this.cachedMax = this.data[this.data.length - 1];
+      this.cachedMax = this.data.at(-1) ?? -Infinity;
     else if (this.dataType.usesBigInt) {
       const d = this.data as BigInt64Array;
       this.cachedMax = d.reduce((a, b) => (a > b ? a : b));
@@ -672,7 +675,7 @@ export class Series<T extends TelemValue = TelemValue>
       const d = this.data as Float64Array;
       let max = -Infinity;
       for (let i = 0; i < d.length; i++) {
-        const v = d[i];
+        const v = d[i]!;
         if (v > max && v < Infinity) max = v;
       }
       this.cachedMax = max;
@@ -681,11 +684,11 @@ export class Series<T extends TelemValue = TelemValue>
   }
 
   /** @returns the maximum finite value in the array. */
-  get max(): math.Numeric {
+  get max(): numeric.Value {
     return this.calcMax();
   }
 
-  private calcMax(): math.Numeric {
+  private calcMax(): numeric.Value {
     if (this.dataType.isVariable)
       throw new Error("cannot calculate maximum on a variable length data type");
     if (this.writePos === 0) return -Infinity;
@@ -693,9 +696,10 @@ export class Series<T extends TelemValue = TelemValue>
     return this.applyOffset(this.cachedMax);
   }
 
-  private calcRawMin(): math.Numeric {
+  private calcRawMin(): numeric.Value {
     if (this.length === 0) return Infinity;
-    if (this.dataType.equals(DataType.TIMESTAMP)) this.cachedMin = this.data[0];
+    if (this.dataType.equals(DataType.TIMESTAMP))
+      this.cachedMin = this.data[0] ?? Infinity;
     else if (this.dataType.usesBigInt) {
       const d = this.data as BigInt64Array;
       this.cachedMin = d.reduce((a, b) => (a < b ? a : b));
@@ -703,7 +707,7 @@ export class Series<T extends TelemValue = TelemValue>
       const d = this.data as Float64Array;
       let min = Infinity;
       for (let i = 0; i < d.length; i++) {
-        const v = d[i];
+        const v = d[i]!;
         if (v < min && v > -Infinity) min = v;
       }
       this.cachedMin = min;
@@ -712,11 +716,11 @@ export class Series<T extends TelemValue = TelemValue>
   }
 
   /** @returns the minimum finite value in the array. */
-  get min(): math.Numeric {
+  get min(): numeric.Value {
     return this.calcMin();
   }
 
-  private calcMin(): math.Numeric {
+  private calcMin(): numeric.Value {
     if (this.dataType.isVariable)
       throw new Error("cannot calculate minimum on a variable length data type");
     if (this.writePos === 0) return Infinity;
@@ -730,8 +734,8 @@ export class Series<T extends TelemValue = TelemValue>
   }
 
   /**
-   * @returns the ascending, disjoint [lower, upper) index ranges of the NaN and ±Infinity
-   * samples in the series.
+   * @returns the ascending, disjoint [lower, upper) index ranges of the NaN and
+   * ±Infinity samples in the series.
    */
   get nonFiniteRanges(): readonly Readonly<bounds.Bounds>[] {
     if (!this.dataType.isFloat) return EMPTY_RANGES;
@@ -773,7 +777,7 @@ export class Series<T extends TelemValue = TelemValue>
       let max = -Infinity;
       const blockEnd = (b + 1) * BOUNDS_BLOCK_SIZE;
       for (let i = b * BOUNDS_BLOCK_SIZE; i < blockEnd; i++) {
-        const v = d[i];
+        const v = d[i]!;
         if (v < min && v > -Infinity) min = v;
         if (v > max && v < Infinity) max = v;
       }
@@ -788,14 +792,14 @@ export class Series<T extends TelemValue = TelemValue>
       const blockEnd = (block + 1) * BOUNDS_BLOCK_SIZE;
       const aligned = i === block * BOUNDS_BLOCK_SIZE;
       if (aligned && blockEnd <= hi && block < mins.length) {
-        if (mins[block] < lower) lower = mins[block];
-        if (maxs[block] > upper) upper = maxs[block];
+        if (mins[block]! < lower) lower = mins[block]!;
+        if (maxs[block]! > upper) upper = maxs[block]!;
         i = blockEnd;
         continue;
       }
       const stop = Math.min(hi, blockEnd);
       for (; i < stop; i++) {
-        const v = d[i];
+        const v = d[i]!;
         if (v < lower && v > -Infinity) lower = v;
         if (v > upper && v < Infinity) upper = v;
       }
@@ -817,18 +821,19 @@ export class Series<T extends TelemValue = TelemValue>
 
   /**
    * @returns the value at the given alignment.
-   * @param required throws an error if the value is not found.
+   * @param required - throws an error if the value is not found.
    */
   atAlignment(alignment: bigint, required: true): T;
 
   /**
    * @returns the value at the given alignment.
-   * @param required throws an error if the value is not found.
+   * @param required - throws an error if the value is not found.
    */
   atAlignment(alignment: bigint, required?: false): T | undefined;
 
   atAlignment(alignment: bigint, required?: boolean): T | undefined {
-    const index = Number((alignment - this.alignment) / this.alignmentMultiple);
+    const offset = alignment - this.alignment;
+    const index = offset < 0n ? -1 : Number(offset / this.alignmentMultiple);
     if (index < 0 || index >= this.length) {
       if (required === true) throw new Error(`[series] - no value at index ${index}`);
       return undefined;
@@ -838,13 +843,13 @@ export class Series<T extends TelemValue = TelemValue>
 
   /**
    * @returns the value at the given index.
-   * @param required throws an error if the value is not found.
+   * @param required - throws an error if the value is not found.
    */
   at(index: number, required: true): T;
 
   /**
    * @returns the value at the given index.
-   * @param required throws an error if the value is not found.
+   * @param required - throws an error if the value is not found.
    */
   at(index: number, required?: false): T | undefined;
 
@@ -870,7 +875,9 @@ export class Series<T extends TelemValue = TelemValue>
   // For huge bigint offsets (i64 timestamps narrowed to float32 for GL), math.add would
   // coerce through Number() and lose precision above 2^53; do the addition in bigint
   // space when the offset is a bigint.
-  private applyOffset(v: math.Numeric): math.Numeric {
+  private applyOffset(v: numeric.Value): numeric.Value {
+    // Adding a zero offset would turn -0 into 0.
+    if (this.sampleOffset === 0) return v;
     if (typeof this.sampleOffset === "bigint" && typeof v === "number")
       return BigInt(Math.round(v)) + this.sampleOffset;
     return math.add(v, this.sampleOffset);
@@ -888,14 +895,14 @@ export class Series<T extends TelemValue = TelemValue>
 
   private atUUID(index: number, required: boolean): string | undefined {
     if (index < 0) index = this.length + index;
-    const uuidString = uuid.parse(
-      new Uint8Array(this.buffer, index * this.dataType.density.valueOf()),
-    );
-    if (uuidString == null) {
+    if (index < 0 || index >= this.length) {
       if (required) throw new Error(`[series] - no value at index ${index}`);
       return undefined;
     }
-    return uuidString;
+    return uuid.fromBytes(
+      this.data as Uint8Array,
+      index * this.dataType.density.valueOf(),
+    );
   }
 
   asString(index: number, required: true): string;
@@ -911,8 +918,7 @@ export class Series<T extends TelemValue = TelemValue>
     // bigint at runtime — an i64 value narrowed into a float32 GL buffer and
     // reconstructed via a bigint sampleOffset — which stringifies as an integer.
     if (typeof v !== "number") return String(v);
-    if (this.dataType.equals(DataType.FLOAT32)) return stringifyFloat32(v);
-    return String(v);
+    return strings.formatFloat(v, this.dataType.equals(DataType.FLOAT32) ? 32 : 64);
   }
 
   private atVariable(index: number, required: boolean): string | undefined {
@@ -922,11 +928,12 @@ export class Series<T extends TelemValue = TelemValue>
     const view = new DataView(buf);
     if (this._cachedIndexes != null) {
       if (index < 0) index = this._cachedIndexes.length + index;
-      if (index < 0 || index >= this._cachedIndexes.length) {
+      const cached = index < 0 ? undefined : this._cachedIndexes[index];
+      if (cached == null) {
         if (required) throw new Error(`[series] - no value at index ${index}`);
         return undefined;
       }
-      start = this._cachedIndexes[index];
+      start = cached;
       len = view.getUint32(start - UINT32_SIZE, true);
     } else {
       if (index < 0) index = this.length + index;
@@ -955,22 +962,22 @@ export class Series<T extends TelemValue = TelemValue>
   }
 
   /**
-   * @returns the index of the first sample that is greater than or equal to the given value.
-   * The underlying array must be sorted. If it is not, the behavior of this method is undefined.
-   * @param value the value to search for.
+   * @returns the index of the first sample that is greater than or equal to the given
+   * value. The underlying array must be sorted. If it is not, the behavior of this
+   * method is undefined.
+   * @param value - the value to search for.
    */
-  binarySearch(value: math.Numeric): number {
-    let left = 0;
-    let right = this.length - 1;
-    const cf = compare.newF(value);
-    while (left <= right) {
-      const mid = Math.floor((left + right) / 2);
-      const cmp = cf(this.at(mid, true) as math.Numeric, value);
-      if (cmp === 0) return mid;
-      if (cmp < 0) left = mid + 1;
-      else right = mid - 1;
-    }
-    return left;
+  binarySearch(value: numeric.Value): number {
+    // A NaN sample orders after every value. A bigint sample becomes a number when the
+    // value is one, so a timestamp past 2^53 matches the number it rounds to. Babel
+    // prints `(x as T) < y` without its parentheses, and the Console build then reads
+    // `T < y` as type arguments.
+    return array.partitionPoint(this.length, (i) => {
+      let sample = this.at(i, true) as numeric.Value;
+      if (typeof sample === "bigint" && typeof value === "number")
+        sample = Number(sample);
+      return !(sample < value);
+    });
   }
 
   /**
@@ -978,9 +985,9 @@ export class Series<T extends TelemValue = TelemValue>
    * should be called whenever a series has been previously buffered to the GPU and
    * then modified via calls to write(). The whole series uploads again when the
    * controller's context was restored after the last upload.
-   * @param control the buffer controller to update the buffer for. This controller
-   * should be the same controller previously passed to {@method acquire} or
-   * {@method updateGLBuffer}.
+   * @param control - the buffer controller to update the buffer for. This controller
+   * should be the same controller previously passed to {@method acquire} or {@method
+   * updateGLBuffer}.
    */
   updateGLBuffer(control: GLBufferController): void {
     this.gl.control = control;
@@ -998,8 +1005,7 @@ export class Series<T extends TelemValue = TelemValue>
       this.gl.buffer = gl.createBuffer();
       this.gl.generation = control.generation;
     }
-    // If the current write position is the same as the previous buffer, we're already
-    // up date.
+    // A write position equal to the previous buffer is up to date.
     if (this.writePos === prevBuffer) return;
 
     gl.bindBuffer(gl.ARRAY_BUFFER, this.gl.buffer);
@@ -1041,9 +1047,9 @@ export class Series<T extends TelemValue = TelemValue>
    * @returns the value that glData and the GPU buffer hold each sample relative to. A
    * bigint series counts from its first sample, so its samples fit a float32.
    */
-  get glOffset(): math.Numeric {
+  get glOffset(): numeric.Value {
     if (!this.dataType.usesBigInt || this.length === 0) return this.sampleOffset;
-    return (this.gl.offset ??= this.at(0, true) as math.Numeric);
+    return (this.gl.offset ??= this.at(0, true) as numeric.Value);
   }
 
   /**
@@ -1056,7 +1062,8 @@ export class Series<T extends TelemValue = TelemValue>
     const { length } = this;
     const data = this.data as BigInt64Array | BigUint64Array;
     const copy = (this.gl.copy ??= new Float32Array(this.capacity));
-    for (let i = this.gl.copied; i < length; i++) copy[i] = Number(data[i] - data[0]);
+    const base = data[0] ?? 0n;
+    for (let i = this.gl.copied; i < length; i++) copy[i] = Number(data[i]! - base);
     this.gl.copied = length;
     return copy.subarray(0, length);
   }
@@ -1178,8 +1185,8 @@ export class Series<T extends TelemValue = TelemValue>
 
   /**
    * Returns a slice of the series from start to end.
-   * @param start The start index (inclusive).
-   * @param end The end index (exclusive).
+   * @param start - The start index (inclusive).
+   * @param end - The end index (exclusive).
    * @returns A new series containing the sliced data.
    */
   slice(start: number, end?: number): Series {
@@ -1189,36 +1196,12 @@ export class Series<T extends TelemValue = TelemValue>
   /**
    * Returns a subarray view of the series from start to end. Variable-density
    * series copy instead of viewing.
-   * @param start The start index (inclusive).
-   * @param end The end index (exclusive).
+   * @param start - The start index (inclusive).
+   * @param end - The end index (exclusive).
    * @returns A new series containing the subarray data.
    */
   sub(start: number, end?: number): Series {
     return this.sliceSub(true, start, end);
-  }
-
-  /**
-   * Returns an iterator over a portion of the series.
-   * @param start The start index (inclusive).
-   * @param end The end index (exclusive).
-   * @returns An iterator over the specified range.
-   */
-  subIterator(start: number, end?: number): Iterator<T> {
-    return new SubIterator(this, start, end ?? this.length);
-  }
-
-  /**
-   * Returns an iterator over a portion of the series based on alignment.
-   * @returns An iterator over the specified alignment range.
-   */
-  subAlignmentIterator(start: bigint, end: bigint): Iterator<T> {
-    const startIdx = Math.ceil(
-      Number(start - this.alignment) / Number(this.alignmentMultiple),
-    );
-    const endIdx = Math.ceil(
-      Number(end - this.alignment) / Number(this.alignmentMultiple),
-    );
-    return new SubIterator(this, startIdx, endIdx);
   }
 
   private subBytes(start: number, end?: number): Series {
@@ -1238,13 +1221,16 @@ export class Series<T extends TelemValue = TelemValue>
       glBufferUsage: this.gl.bufferUsage,
       alignment: this.alignment + BigInt(start) * this.alignmentMultiple,
       alignmentMultiple: this.alignmentMultiple,
+      clock: this.clock,
     });
   }
 
   private sliceSub(sub: boolean, start: number, end?: number): Series {
     if (start <= 0 && (end == null || end >= this.length)) return this;
     if (this.dataType.isVariable) return this.sliceVariable(start, end ?? this.length);
-    const data = sub ? this.data.subarray(start, end) : this.data.slice(start, end);
+    const per = elementsPerSample(this.dataType);
+    const [from, to] = [start * per, end == null ? undefined : end * per];
+    const data = sub ? this.data.subarray(from, to) : this.data.slice(from, to);
     return this.derive(data, start);
   }
 
@@ -1256,8 +1242,12 @@ export class Series<T extends TelemValue = TelemValue>
     if (this._cachedIndexes == null) this.calculateCachedLength();
     const indexes = this._cachedIndexes as number[];
     const byteLen = this.byteLength.valueOf();
-    const byteStart = start >= len ? byteLen : indexes[start] - UINT32_SIZE;
-    const byteEnd = end >= len ? byteLen : indexes[end] - UINT32_SIZE;
+    const byteOffset = (i: number): number => {
+      const index = i >= len ? undefined : indexes[i];
+      return index == null ? byteLen : index - UINT32_SIZE;
+    };
+    const byteStart = byteOffset(start);
+    const byteEnd = byteOffset(end);
     return this.derive(this.data.slice(byteStart, byteEnd), start);
   }
 
@@ -1276,6 +1266,7 @@ export class Series<T extends TelemValue = TelemValue>
       glBufferUsage: this.gl.bufferUsage,
       alignment: this.alignment,
       alignmentMultiple: this.alignmentMultiple,
+      clock: this.clock,
       key: this.key,
     });
   }
@@ -1286,13 +1277,14 @@ export class Series<T extends TelemValue = TelemValue>
    */
   reAlign(alignment: bigint): Series {
     return new Series({
-      data: this.buffer,
+      data: this.data,
       dataType: this.dataType,
       timeRange: TimeRange.ZERO,
       sampleOffset: this.sampleOffset,
       glBufferUsage: "static",
       alignment,
       alignmentMultiple: this.alignmentMultiple,
+      clock: this.clock,
     });
   }
 
@@ -1320,36 +1312,59 @@ export class Series<T extends TelemValue = TelemValue>
   }
 }
 
-/** @returns true if a Series can be constructed from the given value, and false otherwise. */
-export const isCrudeSeries = (value: unknown): value is CrudeSeries => {
+const isTelemValue = (value: unknown): value is TelemValue => {
+  const ot = typeof value;
+  return (
+    ot === "string" ||
+    ot === "number" ||
+    ot === "boolean" ||
+    ot === "bigint" ||
+    value instanceof TimeStamp ||
+    value instanceof TimeSpan ||
+    value instanceof Date
+  );
+};
+
+const roundToBigInt = (value: numeric.Value): bigint =>
+  typeof value === "bigint" ? value : BigInt(Math.round(value.valueOf()));
+
+const convertDataType = (
+  source: DataType,
+  target: DataType,
+  value: numeric.Value,
+  offset: numeric.Value = 0,
+): numeric.Value => {
+  if (target.equals(DataType.BOOLEAN)) return primitive.isZero(value) ? 0 : 1;
+  if (source.usesBigInt && !target.usesBigInt)
+    return Number(BigInt(value.valueOf()) - BigInt(offset.valueOf()));
+  if (!source.usesBigInt && target.usesBigInt)
+    return roundToBigInt(value) - roundToBigInt(offset);
+  return math.sub(value, offset);
+};
+
+/**
+ * @returns true if a Series can be constructed from the given value, and false
+ * otherwise.
+ */
+const isCrudeSeries = (value: unknown): value is CrudeSeries => {
   if (value == null) return false;
   if (Array.isArray(value)) return true;
-  if (value instanceof ArrayBuffer) return true;
+  if (isArrayBuffer(value)) return true;
   if (ArrayBuffer.isView(value) && !(value instanceof DataView)) return true;
   if (value instanceof Series) return true;
   return isTelemValue(value);
 };
 
-/** @returns true if the given value is an instance of the series class. */
-const isSeries = instance.createMatcher<Series>(SERIES_DISCRIMINATOR, Series);
-
-class SubIterator<T> implements Iterator<T> {
-  private readonly series: Series;
-  private readonly end: number;
-  private index: number;
-
-  constructor(series: Series, start: number, end: number) {
-    this.series = series;
-    const bound = bounds.construct(0, series.length);
-    this.end = bounds.clamp(bound, end);
-    this.index = bounds.clamp(bound, start);
-  }
-
-  next(): IteratorResult<T> {
-    if (this.index >= this.end) return { done: true, value: undefined };
-    return { done: false, value: this.series.at(this.index++, true) as T };
-  }
-}
+/**
+ * @returns true if the given value is an instance of the series class, or carries its
+ * discriminator because a bundler duplicated the class.
+ */
+const isSeries = (value: unknown): value is Series =>
+  value instanceof Series ||
+  (typeof value === "object" &&
+    value !== null &&
+    "discriminator" in value &&
+    value.discriminator === SERIES_DISCRIMINATOR);
 
 class StringSeriesIterator implements Iterator<string> {
   private readonly series: Series;
@@ -1384,19 +1399,15 @@ class StringSeriesIterator implements Iterator<string> {
 
 class JSONSeriesIterator implements Iterator<unknown> {
   private readonly wrapped: Iterator<string>;
-  private static schema = z.record(z.string(), z.unknown());
 
   constructor(wrapped: Iterator<string>) {
     this.wrapped = wrapped;
   }
 
-  next(): IteratorResult<object> {
+  next(): IteratorResult<unknown> {
     const next = this.wrapped.next();
     if (next.done === true) return { done: true, value: undefined };
-    return {
-      done: false,
-      value: binary.JSON_CODEC.decodeString(next.value, JSONSeriesIterator.schema),
-    };
+    return { done: false, value: binary.JSON_CODEC.decodeString(next.value) };
   }
 }
 
@@ -1411,19 +1422,19 @@ class UUIDSeriesIterator implements Iterator<string> {
       throw new Error("cannot create a UUID series iterator for a non-UUID series");
     this.series = series;
     this.index = 0;
-    this.data = new Uint8Array(series.buffer);
+    this.data = series.data as Uint8Array;
     this.density = DataType.UUID.density.valueOf();
   }
 
   next(): IteratorResult<string> {
     if (this.index >= this.series.length) return { done: true, value: undefined };
-    const uuidString = uuid.parse(this.data, this.index * this.density);
+    const uuidString = uuid.fromBytes(this.data, this.index * this.density);
     this.index++;
     return { done: false, value: uuidString };
   }
 }
 
-class FixedSeriesIterator implements Iterator<math.Numeric> {
+class FixedSeriesIterator implements Iterator<numeric.Value> {
   series: Series;
   index: number;
   constructor(series: Series) {
@@ -1431,11 +1442,11 @@ class FixedSeriesIterator implements Iterator<math.Numeric> {
     this.index = 0;
   }
 
-  next(): IteratorResult<math.Numeric> {
+  next(): IteratorResult<numeric.Value> {
     if (this.index >= this.series.length) return { done: true, value: undefined };
     return {
       done: false,
-      value: this.series.at(this.index++, true) as math.Numeric,
+      value: this.series.at(this.index++, true) as numeric.Value,
     };
   }
 }
@@ -1450,8 +1461,9 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
   readonly series: Array<Series<T>>;
 
   /**
-   * The MultiSeries constructor accepts an optional array of Series instances. All
-   * series in the collection must have the same data type.
+   * The MultiSeries constructor accepts an optional array of Series instances, which
+   * can hold different data types. Reads of one series keep its exact type, and reads
+   * of the whole collection widen to its dataType.
    *
    * @example
    * // Create an empty MultiSeries
@@ -1481,16 +1493,8 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
    * const ms6 = new MultiSeries([s1]);
    * const ms7 = new MultiSeries([s2]);
    * ms6.push(ms7);
-   *
-   * @throws Error if attempting to add a series with a different data type
    */
   constructor(series: Array<Series<T>> = []) {
-    if (series.length !== 0) {
-      const type = series[0].dataType;
-      for (let i = 1; i < series.length; i++)
-        if (!series[i].dataType.equals(type))
-          throw new Error("[multi-series] - series must have the same data type");
-    }
     this.series = series;
   }
 
@@ -1520,17 +1524,19 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
   as(jsType: "boolean"): MultiSeries<boolean>;
 
   as<T extends TelemValue>(jsType: JSType): MultiSeries<T> {
-    checkAsType(jsType, this.dataType);
+    this.series.forEach((s) => checkAsType(jsType, s.dataType));
     return this as unknown as MultiSeries<T>;
   }
 
   /**
-   * Returns the data type of the series in this collection. If the collection is empty,
-   * returns DataType.UNKNOWN.
+   * Returns the one data type that holds every series in this collection, widened by
+   * DataType.widen, or undefined if the collection is empty.
+   * @throws when no data type holds every series, such as text against numbers.
    */
-  get dataType(): DataType {
-    if (this.series.length === 0) return DataType.UNKNOWN;
-    return this.series[0].dataType;
+  get dataType(): DataType | undefined {
+    const [first, ...rest] = this.series;
+    if (first == null) return undefined;
+    return rest.reduce((dt, s) => dt.widen(s.dataType), first.dataType);
   }
 
   /**
@@ -1539,11 +1545,10 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
    * series to the end of the last series.
    */
   get timeRange(): TimeRange {
-    if (this.series.length === 0) return TimeRange.ZERO;
-    return new TimeRange(
-      this.series[0].timeRange.start,
-      this.series[this.series.length - 1].timeRange.end,
-    );
+    const first = this.series[0];
+    const last = this.series.at(-1);
+    if (first == null || last == null) return TimeRange.ZERO;
+    return new TimeRange(first.timeRange.start, last.timeRange.end);
   }
 
   /**
@@ -1551,8 +1556,7 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
    * empty, returns 0n.
    */
   get alignment(): bigint {
-    if (this.series.length === 0) return 0n;
-    return this.series[0].alignment;
+    return this.series[0]?.alignment ?? 0n;
   }
 
   /**
@@ -1561,33 +1565,19 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
    * series + its length. If the collection is empty, returns bounds.construct(0n, 0n).
    */
   get alignmentBounds(): bounds.Bounds<bigint> {
-    if (this.series.length === 0) return bounds.construct(0n, 0n);
-    return bounds.construct(
-      this.series[0].alignmentBounds.lower,
-      this.series[this.series.length - 1].alignmentBounds.upper,
-    );
+    const first = this.series[0];
+    const last = this.series.at(-1);
+    if (first == null || last == null) return bounds.construct(0n, 0n);
+    return bounds.construct(first.alignmentBounds.lower, last.alignmentBounds.upper);
   }
 
   /**
-   * Adds a series or another MultiSeries to this collection.
-   * @param series - The series or MultiSeries to add. Must have the same data type
-   * as the existing series in this collection.
-   * @throws Error if the series being added has a different data type
+   * Adds a series or another MultiSeries to this collection. The series can have a
+   * different data type than the series already in the collection.
    */
   push(series: Series<T> | MultiSeries<T>): void {
-    const invalidDataTypeError = () =>
-      new Error(
-        `cannot push a ${series.dataType.toString()} series to a ${this.dataType.toString()} multi-series`,
-      );
-    const dtsEqual = series.dataType.equals(this.dataType);
-    if (isSeries(series)) {
-      if (this.series.length !== 0 && !dtsEqual) throw invalidDataTypeError();
-      this.series.push(series);
-    } else {
-      if (this.series.length !== 0 && series.series.length !== 0 && !dtsEqual)
-        throw invalidDataTypeError();
-      series.series.forEach((s) => this.series.push(s));
-    }
+    if (isSeries(series)) this.series.push(series);
+    else series.series.forEach((s) => this.series.push(s));
   }
 
   /**
@@ -1622,77 +1612,13 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
   at(index: number, required?: false): T | undefined;
   at(index: number, required: boolean = false): T | undefined {
     if (index < 0) index = this.length + index;
-    for (const ser of this.series) {
-      if (index < ser.length) return ser.at(index, required as true);
-      index -= ser.length;
-    }
+    if (index >= 0)
+      for (const ser of this.series) {
+        if (index < ser.length) return ser.at(index, required as true);
+        index -= ser.length;
+      }
     if (required) throw new Error(`[series] - no value at index ${index}`);
     return undefined;
-  }
-
-  /**
-   * Returns an iterator over a portion of the multi-series.
-   * @param start - The start index (inclusive).
-   * @param end - The end index (exclusive).
-   * @returns An iterator over the specified range.
-   */
-  subIterator(start: number, end?: number): IterableIterator<T> {
-    return new MultiSubIterator(this, start, end ?? this.length);
-  }
-
-  /**
-   * Returns an iterator over a portion of the multi-series based on alignment.
-   * @returns An iterator over the specified alignment range.
-   */
-  subAlignmentIterator(start: bigint, end: bigint): IterableIterator<T> {
-    if (start >= this.alignmentBounds.upper || end <= this.alignmentBounds.lower)
-      return noopIterableIterator;
-    let startIdx = 0;
-    for (let i = 0; i < this.series.length; i++) {
-      const ser = this.series[i];
-      if (start < ser.alignment) break;
-      else if (start >= ser.alignmentBounds.upper) startIdx += ser.length;
-      else if (bounds.contains(ser.alignmentBounds, start)) {
-        startIdx += Math.ceil(
-          Number(start - ser.alignment) / Number(ser.alignmentMultiple),
-        );
-        break;
-      }
-    }
-    let endIdx = 0;
-    for (let i = 0; i < this.series.length; i++) {
-      const ser = this.series[i];
-      if (end < ser.alignment) break;
-      else if (end >= ser.alignmentBounds.upper) endIdx += ser.length;
-      else if (bounds.contains(ser.alignmentBounds, end)) {
-        endIdx += Math.ceil(
-          Number(end - ser.alignment) / Number(ser.alignmentMultiple),
-        );
-        break;
-      }
-    }
-    return new MultiSubIterator(this, startIdx, endIdx);
-  }
-
-  /**
-   * @param start - The start alignment (inclusive).
-   * @param span - The number of samples to include.
-   * @returns An iterator over the specified range.
-   */
-  subAlignmentSpanIterator(start: bigint, span: number): IterableIterator<T> {
-    if (start >= this.alignmentBounds.upper) return noopIterableIterator;
-    span = Math.min(span, Number(this.distance(start, this.alignmentBounds.upper)));
-    let startIdx = 0;
-    for (let i = 0; i < this.series.length; i++) {
-      const ser = this.series[i];
-      if (start < ser.alignment) break;
-      else if (start >= ser.alignmentBounds.upper) startIdx += ser.length;
-      else if (bounds.contains(ser.alignmentBounds, start)) {
-        startIdx += Number(start - ser.alignment);
-        break;
-      }
-    }
-    return new MultiSubIterator(this, startIdx, startIdx + span);
   }
 
   /** Updates the WebGL buffer for all series in the collection. */
@@ -1702,7 +1628,7 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
 
   /** Returns the bounds containing the minimum and maximum values across all series. */
   get bounds(): bounds.Bounds {
-    return bounds.max(this.series.map((s) => s.bounds));
+    return bounds.union(this.series.map((s) => s.bounds));
   }
 
   /** Returns the sum of the byte lengths of all series. */
@@ -1710,24 +1636,24 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
     return new Size(this.series.reduce((a, b) => a + b.byteLength.valueOf(), 0));
   }
 
-  /** @returns A typed array containing all data from all series. */
-  get data(): TypedArray {
-    const buf = new this.dataType.Array(this.length);
-    let offset = 0;
-    for (const ser of this.series) {
-      buf.set(ser.data as ArrayLike<any>, offset);
-      offset += ser.length;
-    }
-    return new this.dataType.Array(buf.buffer);
-  }
-
   /**
-   * Traverses the alignment space by a given distance from a start point.
-   * @returns The resulting alignment after traversal.
+   * @returns A typed array containing all data from all series, each converted to the
+   * widened dataType.
+   * @throws {Error} if the multi-series is empty.
    */
-  traverseAlignment(start: bigint, dist: bigint): bigint {
-    const b = this.series.map((s) => s.alignmentBounds);
-    return bounds.traverse(b, start, dist);
+  get data(): TypedArray {
+    const dt = this.dataType;
+    if (dt == null) throw new Error("an empty multi-series has no data");
+    const parts = this.series.map((s) =>
+      s.dataType.equals(dt) ? s.data : s.convert(dt).data,
+    );
+    const buf = new dt.Array(parts.reduce((a, d) => a + d.length, 0));
+    let offset = 0;
+    for (const d of parts) {
+      buf.set(d as ArrayLike<any>, offset);
+      offset += d.length;
+    }
+    return new dt.Array(buf.buffer);
   }
 
   /** Acquires a reference to the WebGL buffer for all series. */
@@ -1741,21 +1667,12 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
   }
 
   /**
-   * Calculates the number of samples between two alignments in the multi-series.
-   * @returns The distance between the alignments.
-   */
-  distance(start: bigint, end: bigint): bigint {
-    const b = this.series.map((s) => s.alignmentBounds);
-    return bounds.distance(b, start, end);
-  }
-
-  /**
    * Parses a JSON multi-series into an array of values using the provided zod schema.
    * @throws Error if the series does not have a data type of JSON.
    * @returns An array of values parsed from the JSON series.
    */
   parseJSON<Z extends z.ZodType>(schema: Z): Array<z.infer<Z>> {
-    if (!this.dataType.equals(DataType.JSON))
+    if (this.dataType?.equals(DataType.JSON) !== true)
       throw new Error("cannot parse non-JSON series as JSON");
     return this.series.flatMap((s) => s.parseJSON(schema));
   }
@@ -1772,8 +1689,8 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
   }
 
   /**
-   * Returns an array of the values in the multi-series as strings.
-   * For variable length data types (like STRING or JSON), this decodes the underlying buffer.
+   * Returns an array of the values in the multi-series as strings. For variable length
+   * data types (like STRING or JSON), this decodes the underlying buffer.
    * @returns An array of string representations of the multi-series values.
    */
   toStrings(): string[] {
@@ -1789,42 +1706,19 @@ class MultiSeriesIterator<T extends TelemValue = TelemValue> implements Iterator
   constructor(series: Array<Series<T>>) {
     this.series = series;
     this.seriesIndex = 0;
-    this.internal = series[0][Symbol.iterator]();
+    this.internal = (series[0] ?? [])[Symbol.iterator]();
   }
 
   next(): IteratorResult<T> {
     const next = this.internal.next();
     if (next.done === false) return next;
-    if (this.seriesIndex === this.series.length - 1)
-      return { done: true, value: undefined };
-    this.internal = this.series[++this.seriesIndex][Symbol.iterator]();
+    const series = this.series[++this.seriesIndex];
+    if (series == null) return { done: true, value: undefined };
+    this.internal = series[Symbol.iterator]();
     return this.next();
   }
 
   [Symbol.iterator](): Iterator<TelemValue | unknown> {
-    return this;
-  }
-}
-
-class MultiSubIterator<
-  T extends TelemValue = TelemValue,
-> implements IterableIterator<T> {
-  private readonly series: MultiSeries<T>;
-  private index: number;
-  private end: number;
-
-  constructor(series: MultiSeries<T>, start: number, end: number) {
-    this.series = series;
-    this.end = end;
-    this.index = start;
-  }
-
-  next(): IteratorResult<T> {
-    if (this.index >= this.end) return { done: true, value: undefined };
-    return { done: false, value: this.series.at(this.index++, true) };
-  }
-
-  [Symbol.iterator](): Iterator<T> {
     return this;
   }
 }

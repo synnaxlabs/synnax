@@ -50,7 +50,8 @@ This server simulates:
 - **Command variables** (command_0, command_1, command_2): Writable float values
 
 The server runs on `opc.tcp://127.0.0.1:4841/` by default (port 4842 with `--tls`, port
-4843 for TLS with username/password) and prints node IDs on startup.
+4843 for TLS with username/password). On startup, it prints the node IDs of the command
+variables.
 
 ### 2. Connect from the Console
 
@@ -150,7 +151,8 @@ This example:
 **What you'll see**: Real-time sine wave values from my_float_0 and my_float_1.
 
 **Node IDs**: The example uses node IDs like `NS=2;I=8` to identify OPC UA variables.
-These IDs are printed by `server.py` on startup.
+`server.py` prints only the IDs of the command variables. Find other IDs with a browser
+such as UaExpert.
 
 ### 5. Read array data from OPC UA nodes
 
@@ -165,7 +167,7 @@ uv run python examples/opcua/read_task_array.py --tls-auth
 This example:
 
 - Creates channels for two array variables (my_array_0, my_array_1)
-- Configures a read task in **array mode** with `array_size=5`
+- Configures a read task with array sampling, with `ArraySampling(size=5)`
 - Each sample contains an entire array of 5 float values
 - Displays live array values
 - Press Ctrl+C to stop
@@ -256,7 +258,7 @@ find current IDs.
 
 ### Read channels
 
-- **InputChannel**: Generic read channel for any OPC UA variable
+- **ReadChannel**: Generic read channel for any OPC UA variable
   - `channel`: Synnax channel key
   - `node_id`: OPC UA node identifier (e.g., `"NS=2;I=8"`)
   - `data_type`: Synnax data type (e.g., `"float32"`, `"uint16"`, `"boolean"`)
@@ -264,7 +266,7 @@ find current IDs.
 
 ### Write channels
 
-- **OutputChannel**: Generic write channel for any writable OPC UA variable
+- **WriteChannel**: Generic write channel for any writable OPC UA variable
   - `cmd_channel`: Synnax command channel key
   - `node_id`: OPC UA node identifier
   - Use for any writable OPC UA variable
@@ -300,7 +302,8 @@ OPC UA supports many data types. Common mappings to Synnax:
 - Reads entire arrays from OPC UA nodes
 - Each sample contains multiple values (fixed array size)
 - Best for: High-speed data acquisition, waveforms, batched readings
-- Example: `ReadTask(sample_rate=10*sy.Rate.HZ, array_mode=True, array_size=5, ...)`
+- Example:
+  `ReadTask(sample_rate=10*sy.Rate.HZ, sampling=sy.opcua.ArraySampling(size=5), ...)`
 
 **Performance**: Array mode is more efficient for high-rate data when the server
 provides arrays.
@@ -344,7 +347,7 @@ sim.start()  # Starts on opc.tcp://127.0.0.1:4843/
 sim.stop()
 ```
 
-All three server variants expose the same full set of variables (floats, bools, arrays,
+All four server variants expose the same full set of variables (floats, bools, arrays,
 commands, timestamps).
 
 **Note**: The default `OPCUASim` uses no encryption for simplicity. For production
@@ -396,7 +399,7 @@ sampling, which is more efficient than polling.
 ### Array reads fail
 
 - Verify the node actually contains an array
-- Check `array_size` matches the server's array length
+- Check the array sampling `size` matches the server's array length
 - Ensure the node's data type supports arrays
 - Some servers require specific subscription settings for arrays
 

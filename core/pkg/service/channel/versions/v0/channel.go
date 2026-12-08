@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the frozen version 0 format of a stored channel. Its migrations
+// re-key and re-encode stored channels.
 package v0
 
 import (
@@ -16,7 +18,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/vmihailenco/msgpack/v5"
@@ -53,15 +56,6 @@ func (c Channel) Index() Key {
 
 // GorpKey implements the gorp.Entry interface.
 func (c Channel) GorpKey() Key { return c.Key() }
-
-// SetOptions implements the gorp.Entry interface. Returns a set of options that tell an
-// aspen.DB to properly lease the Channel to the node it will be recording data from.
-func (c Channel) SetOptions() []any {
-	if c.Free() {
-		return []any{node.KeyBootstrapper}
-	}
-	return []any{c.Leaseholder}
-}
 
 // Free returns true if the channel is not leased to a particular node i.e. it is a
 // non-leased virtual channel.
@@ -132,7 +126,7 @@ func (o *Operation) DecodeMsgpack(dec *msgpack.Decoder) error {
 	if err != nil {
 		return errors.Wrap(err, "failed to read raw operation msgpack")
 	}
-	if err = msgpack.Unmarshal(raw, (*alias)(o)); err != nil {
+	if err = xmsgpack.Unmarshal(raw, (*alias)(o)); err != nil {
 		return errors.Wrap(err, "failed to decode operation from msgpack")
 	}
 	if len(o.Type) == 0 {
@@ -141,7 +135,7 @@ func (o *Operation) DecodeMsgpack(dec *msgpack.Decoder) error {
 			ResetChannel Key
 			Duration     telem.TimeSpan
 		}
-		if err = msgpack.Unmarshal(raw, &legacy); err != nil {
+		if err = xmsgpack.Unmarshal(raw, &legacy); err != nil {
 			return errors.Wrap(err, "failed to decode legacy operation from msgpack")
 		}
 		o.Type = legacy.Type
@@ -159,14 +153,14 @@ func (c *Channel) DecodeMsgpack(dec *msgpack.Decoder) error {
 	if err != nil {
 		return errors.Wrap(err, "failed to read raw channel msgpack")
 	}
-	if err = msgpack.Unmarshal(raw, (*alias)(c)); err != nil {
+	if err = xmsgpack.Unmarshal(raw, (*alias)(c)); err != nil {
 		return errors.Wrap(err, "failed to decode channel from msgpack")
 	}
 	if c.Leaseholder == 0 {
 		var legacy struct {
 			NodeID node.Key `msgpack:"node_id"`
 		}
-		if err = msgpack.Unmarshal(raw, &legacy); err != nil {
+		if err = xmsgpack.Unmarshal(raw, &legacy); err != nil {
 			return errors.Wrap(err, "failed to decode legacy node_id from msgpack")
 		}
 		c.Leaseholder = legacy.NodeID
@@ -174,9 +168,9 @@ func (c *Channel) DecodeMsgpack(dec *msgpack.Decoder) error {
 	return nil
 }
 
-// OntologyID returns the ontology.ID for the channel.
-func (c Channel) OntologyID() ontology.ID {
-	return ontology.ID{Type: ontology.ResourceTypeChannel, Key: c.Key().String()}
+// ResourceID returns the resource.ID for the channel.
+func (c Channel) ResourceID() resource.ID {
+	return resource.ID{Type: resource.TypeChannel, Key: c.Key().String()}
 }
 
 // ToPayload returns a map representation of the channel for use in ontology resources

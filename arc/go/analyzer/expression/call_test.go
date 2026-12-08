@@ -12,8 +12,10 @@ package expression_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/analyzer"
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/expression"
+	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
@@ -49,15 +51,15 @@ var _ = Describe("AnalyzeCall", func() {
 			Entry("missing required argument", `
 				func add() {x i32, y i32} i32 { return x + y }
 				func main() { result := add(5) }
-			`, "missing required argument for parameter 'y' of func 'add'"),
+			`, "missing required argument: parameter 'y' of func 'add'"),
 			Entry("missing the only required argument", `
 				func getValue() {x i32} i32 { return x }
 				func main() { result := getValue() }
-			`, "missing required argument for parameter 'x' of func 'getValue'"),
+			`, "missing required argument: parameter 'x' of func 'getValue'"),
 			Entry("too many arguments", `
 				func add() {x i32, y i32} i32 { return x + y }
 				func main() { result := add(5, 10, 15) }
-			`, "too many arguments for func 'add': expected at most 2"),
+			`, "too many arguments: func 'add' takes at most 2"),
 		)
 	})
 
@@ -77,6 +79,104 @@ var _ = Describe("AnalyzeCall", func() {
 					result := process(x)
 				}
 			`, "argument 'x' of 'process'"),
+		)
+
+		It(
+			"should give the cast as the fix for a numeric mismatch",
+			func(ctx SpecContext) {
+				ast := MustSucceed(parser.Parse(`
+				func process() {x f32} f32 { return x * 2.0 }
+				func main() {
+					x i32 := 5
+					result := process(x)
+				}
+			`))
+				aCtx := context.NewRoot(ctx, ast, NewRoot(nil))
+				analyzer.AnalyzeProgram(aCtx)
+				Expect(*aCtx.Diagnostics).To(HaveLen(1), aCtx.Diagnostics.String())
+				d := (*aCtx.Diagnostics)[0]
+				Expect(d.Fixes).To(HaveLen(1))
+				Expect(d.Fixes[0].Title).To(Equal("Change to `f32(x)`"))
+				Expect(d.Fixes[0].Edits).To(HaveLen(1))
+				Expect(d.Fixes[0].Edits[0].NewText).To(Equal("f32(x)"))
+				Expect(d.Notes).To(HaveLen(2))
+				Expect(d.Notes[0].Message).To(Equal("hint: change `x` to `f32(x)`"))
+				Expect(d.Notes[1].Message).To(HavePrefix("signature: "))
+			},
+		)
+
+		It("should give no fix for a mismatch that a cast does not fix",
+			func(ctx SpecContext) {
+				ast := MustSucceed(parser.Parse(`
+					func add() {x i32, y i32} i32 { return x + y }
+					func main() { result := add(5, "hello") }
+				`))
+				aCtx := context.NewRoot(ctx, ast, NewRoot(nil))
+				analyzer.AnalyzeProgram(aCtx)
+				Expect(*aCtx.Diagnostics).To(HaveLen(1), aCtx.Diagnostics.String())
+				d := (*aCtx.Diagnostics)[0]
+				Expect(d.Fixes).To(BeEmpty())
+				Expect(d.Notes).To(HaveLen(1))
+				Expect(d.Notes[0].Message).To(HavePrefix("signature: "))
+			})
+	})
+
+	Describe("Rate arguments", func() {
+		DescribeTable("a rate for a time span parameter",
+			func(ctx SpecContext, code, expectedMsg string) {
+				expectFailure(ctx, code, nil, expectedMsg)
+			},
+			Entry("a literal", `
+				func hold(t i64 ns) i64 ns { return t }
+				func main() { d := hold(10hz) }
+			`, "incompatible dimensions: cannot write hz to parameter 't' of 'hold' (ns)"),
+			Entry("a variable", `
+				func hold(t i64 ns) i64 ns { return t }
+				func main(r i64 hz) { d := hold(r) }
+			`, "incompatible dimensions: cannot write hz to parameter 't' of 'hold' (ns)"),
+			Entry("a time span in another unit", `
+				func hold(t i64 s) i64 s { return t }
+				func main(r i64 khz) { d := hold(r) }
+			`, "incompatible dimensions: cannot write khz to parameter 't' of 'hold' (s)"),
+		)
+
+		DescribeTable("values that a time span parameter takes",
+			func(ctx SpecContext, code string) { expectSuccess(ctx, code, nil) },
+			Entry("a cast of a rate", `
+				func hold(t i64 ns) i64 ns { return t }
+				func main(r i64 hz) { d := hold(i64 ns(r)) }
+			`),
+			Entry("a time span in another unit", `
+				func hold(t i64 ns) i64 ns { return t }
+				func main(s i64 ms) { d := hold(s) }
+			`),
+		)
+
+		DescribeTable("the input that the function names",
+			func(bCtx SpecContext, reciprocalInput string, ok bool) {
+				expr := MustSucceed(parser.ParseExpression("10hz"))
+				ctx := context.NewRoot(bCtx, expr, NewRoot(nil))
+				fnType := types.Function(types.FunctionProperties{
+					Inputs: types.Params{
+						{Name: "period", Type: types.TimeSpan()},
+						{Name: "timeout", Type: types.TimeSpan(), Value: 0},
+					},
+				})
+				expression.AnalyzeCall(
+					ctx,
+					"f",
+					fnType,
+					[]symbol.Argument{{Name: "period", Expr: expr, AST: expr}},
+					nil,
+					expr,
+					"",
+					reciprocalInput,
+				)
+				Expect(ctx.Diagnostics.Ok()).To(Equal(ok), ctx.Diagnostics.String())
+			},
+			Entry("takes a rate", "period", true),
+			Entry("no input rejects a rate", "", false),
+			Entry("another input rejects a rate", "timeout", false),
 		)
 	})
 
@@ -167,5 +267,38 @@ var _ = Describe("AnalyzeCallSite", func() {
 			ContainSubstring("cannot be called inside a func block"),
 		)
 		Expect(*ctx.CallEdges).To(BeEmpty())
+	})
+})
+
+var _ = Describe("Computed arguments", func() {
+	It("Should type a computed argument by its node's output", func(bCtx SpecContext) {
+		root := NewRoot(nil)
+		expr := MustSucceed(parser.ParseExpression("1.5 * 2.0"))
+		float := types.FloatConstraint()
+		out := types.Variable("out", &float)
+		MustSucceed(root.Add(bCtx, symbol.Symbol{
+			Kind: symbol.KindFunction,
+			AST:  expr,
+			Type: types.Function(types.FunctionProperties{
+				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: out}},
+			}),
+		}))
+		ctx := context.NewRoot(bCtx, expr, root)
+		fnType := types.Function(types.FunctionProperties{
+			Inputs: types.Params{{Name: "a", Type: types.F32()}},
+		})
+		expression.AnalyzeCall(
+			ctx,
+			"f",
+			fnType,
+			[]symbol.Argument{{Name: "a", Expr: expr, AST: expr}},
+			nil,
+			expr,
+			"",
+			"",
+		)
+		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		Expect(ctx.Constraints.Unify()).To(Succeed())
+		Expect(ctx.Constraints.ApplySubstitutions(out)).To(Equal(types.F32()))
 	})
 })

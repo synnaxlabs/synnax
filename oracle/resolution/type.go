@@ -10,7 +10,11 @@
 package resolution
 
 import (
+	"fmt"
 	"maps"
+	"math"
+	"slices"
+	"strings"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/set"
@@ -28,10 +32,149 @@ type Type struct {
 	// payloads) that resolve like any other type but are excluded from
 	// standalone code generation.
 	Synthetic bool
+	// Filter is the filter definition the type was declared as, or nil. Form holds
+	// the struct the definition expands into.
+	Filter *Filter
+}
+
+// RetrieveKey returns the key type that a `@retrieve key` expression declares on typ,
+// whose key is computed instead of stored in a field.
+func RetrieveKey(typ Type) (TypeRef, bool) {
+	dom, ok := typ.Domains["retrieve"]
+	if !ok {
+		return TypeRef{}, false
+	}
+	expr, ok := dom.Expressions.Find("key")
+	if !ok || len(expr.Values) == 0 {
+		return TypeRef{}, false
+	}
+	name := expr.Values[0].StringValue
+	if !strings.Contains(name, ".") && !IsPrimitive(name) {
+		name = typ.Namespace + "." + name
+	}
+	return TypeRef{Name: name}, true
+}
+
+// RemovedMembers returns the members that `@removed` expressions on the enum typ name,
+// each mapped to the keys of the Core migrations that delete its stored values. A
+// removed member no longer exists, but data that a release stored may still hold it.
+func RemovedMembers(typ Type) map[string][]string {
+	dom, ok := typ.Domains["removed"]
+	if !ok {
+		return nil
+	}
+	removed := make(map[string][]string, len(dom.Expressions))
+	for _, expr := range dom.Expressions {
+		keys := make([]string, len(expr.Values))
+		for i, v := range expr.Values {
+			keys[i] = v.StringValue
+		}
+		removed[expr.Name] = keys
+	}
+	return removed
+}
+
+// RetrieveNoun returns the noun that a `@retrieve noun` expression declares on typ.
+// Generated field names and docs use it and its plural in place of the type name.
+func RetrieveNoun(typ Type) (string, bool) {
+	expr, ok := typ.Domains["retrieve"].Expressions.Find("noun")
+	if !ok || len(expr.Values) == 0 {
+		return "", false
+	}
+	return expr.Values[0].StringValue, true
+}
+
+// FilterNamespace is the namespace of the operator types that a filter's bare lines
+// expand to.
+const FilterNamespace = "filter"
+
+// The qualified names of the operator types that a filter's bare lines expand to.
+const (
+	OperatorSet      = FilterNamespace + ".Set"
+	OperatorOrdered  = FilterNamespace + ".Ordered"
+	OperatorContains = FilterNamespace + ".Contains"
+	OperatorString   = FilterNamespace + ".String"
+	OperatorBool     = FilterNamespace + ".Bool"
+)
+
+// IsOperator reports whether ref names an operator type, such as OperatorBool. A typed
+// line of an operator type reads as a bare line, with a hand-written matcher.
+func IsOperator(ref TypeRef) bool {
+	_, ok := operatorMembers[ref.Name]
+	return ok
+}
+
+var operatorMembers = map[string][]string{
+	OperatorSet:      {"eq", "in"},
+	OperatorOrdered:  {"eq", "in", "gt", "gte", "lt", "lte"},
+	OperatorContains: {"any"},
+	OperatorString: {
+		"eq",
+		"in",
+		"contains",
+		"starts_with",
+		"regex",
+		"case_insensitive",
+	},
+	OperatorBool: {"eq"},
+}
+
+// OperatorMembers returns the members that the interpreters of the operator type op
+// check, where op is a qualified name such as OperatorSet. It returns false when op is
+// not an operator type.
+func OperatorMembers(op string) ([]string, bool) {
+	members, ok := operatorMembers[op]
+	return members, ok
+}
+
+// InFilterRequest reports whether typ is part of a filter request: a filter, the
+// request derived from one, or an operator type of the filter schema. Clients decode
+// these strictly, since a tree matched with an unknown key ignores the key.
+func InFilterRequest(typ Type, table *Table) bool {
+	if typ.Filter != nil || typ.Namespace == FilterNamespace {
+		return true
+	}
+	return slices.ContainsFunc(table.StructTypes(), func(t Type) bool {
+		return t.Filter != nil && t.Filter.Request == typ.QualifiedName
+	})
+}
+
+// Filter is a filter definition: the lines a filter tree over Target can set.
+type Filter struct {
+	// Target is the struct or union the filter selects.
+	Target TypeRef
+	// Lines are the lines as declared. A bare line has no type and names a field of the
+	// target. A typed line names a hand-written matcher that takes its type, or the
+	// values of its type when the type is an operator type.
+	Lines []Field
+	// Request and Response are the qualified names of the derived retrieve request and
+	// response, or empty when the analyzer derived none.
+	Request, Response string
+}
+
+// Actions returns the actions of a struct or union type, and nil for any other form.
+func (t Type) Actions() []Action {
+	switch form := t.Form.(type) {
+	case StructForm:
+		return form.Actions
+	case UnionForm:
+		return form.Actions
+	}
+	return nil
 }
 
 type TypeForm interface {
 	typeForm()
+}
+
+// MustForm returns the form of t as an F. It panics if t has another form, which is a
+// caller bug: callers only ask for the form they selected t by.
+func MustForm[F TypeForm](t Type) F {
+	form, ok := t.Form.(F)
+	if !ok {
+		panic(fmt.Sprintf("%s is a %T, not a %T", t.QualifiedName, t.Form, form))
+	}
+	return form
 }
 
 type StructForm struct {
@@ -58,20 +201,71 @@ func (f StructForm) isFieldOmitted(name string) bool {
 type EnumForm struct {
 	// Values are the enum's members, fully resolved. For an extending enum the
 	// analyzer expands this to the union of the parents' members plus any
-	// members declared in the enum's own body.
+	// members declared in the enum's own body. For a narrowing enum it holds the
+	// superset's members that the body names, in body order, or for an exclusion the
+	// superset's members that the body does not name, in superset order.
 	Values []EnumValue
 	// Declared holds the members the enum's own body declares, set only when the
-	// enum extends. Only a renderer writing the declaration back wants it.
+	// enum extends or narrows. Only a renderer writing the declaration back wants it.
 	Declared []EnumValue
 	// IsIntEnum reports whether members carry integer (vs string) values. An
-	// extending enum matches the kind of the enums it extends.
+	// extending or narrowing enum matches the kind of the enums it derives from.
 	IsIntEnum bool
 	// Extends names the enums this enum is the union of. Empty for a plain
 	// (non-extending) enum.
 	Extends []TypeRef
+	// Superset names the enum this enum narrows. The zero TypeRef means the enum
+	// does not narrow one.
+	Superset TypeRef
+	// Exclusion is true when a narrowing enum's body names the superset members to
+	// leave out, instead of the members to keep.
+	Exclusion bool
 }
 
 func (EnumForm) typeForm() {}
+
+// Narrows reports whether the enum keeps a subset of another enum's members.
+func (f EnumForm) Narrows() bool { return f.Superset.Name != "" }
+
+// IntBase returns the name of the smallest integer primitive that holds every member
+// of an integer enum: unsigned, unless a member is negative. It returns "uint8" for an
+// enum with no members.
+func (f EnumForm) IntBase() string {
+	var low, high int64
+	for _, v := range f.Values {
+		low, high = min(low, v.IntValue()), max(high, v.IntValue())
+	}
+	if low < 0 {
+		switch {
+		case low >= math.MinInt8 && high <= math.MaxInt8:
+			return "int8"
+		case low >= math.MinInt16 && high <= math.MaxInt16:
+			return "int16"
+		case low >= math.MinInt32 && high <= math.MaxInt32:
+			return "int32"
+		}
+		return "int64"
+	}
+	switch {
+	case high <= math.MaxUint8:
+		return "uint8"
+	case high <= math.MaxUint16:
+		return "uint16"
+	case high <= math.MaxUint32:
+		return "uint32"
+	}
+	return "uint64"
+}
+
+// ZeroMember returns the integer enum member whose value is 0, the zero value of the
+// enum's type in every language. It returns false for a string enum and for an integer
+// enum with no member of 0.
+func (f EnumForm) ZeroMember() (EnumValue, bool) {
+	if !f.IsIntEnum {
+		return EnumValue{}, false
+	}
+	return lo.Find(f.Values, func(v EnumValue) bool { return v.IntValue() == 0 })
+}
 
 // UnionForm describes a discriminated union: a closed set of struct variants
 // distinguished by the string value of a single shared discriminator field.
@@ -99,6 +293,8 @@ type UnionForm struct {
 	// Included names the unions this union takes the variants of. The analyzer
 	// moves them out of Extends, which readers take as struct bases.
 	Included []TypeRef
+	// Actions are the wire mutations declared in the union body.
+	Actions []Action
 }
 
 func (UnionForm) typeForm() {}
@@ -165,7 +361,15 @@ type Action struct {
 	// payload. The analyzer resolves these and prepends the inherited fields to
 	// Fields, so by code-generation time Fields already holds the unified list.
 	Extends []TypeRef
+	// Alias names the struct that an `action Name = Struct` declaration uses as its
+	// payload. Fields is then empty, and the analyzer copies the struct's doc into
+	// Domains when the action declares no doc of its own. The zero TypeRef means the
+	// action declares its own payload.
+	Alias TypeRef
 }
+
+// IsAlias reports whether the action uses an existing struct as its payload.
+func (a Action) IsAlias() bool { return a.Alias.Name != "" }
 
 type Field struct {
 	AST     any
@@ -287,10 +491,8 @@ func refersTo(
 	if ref.Name == targetQN {
 		return true
 	}
-	for _, arg := range ref.TypeArgs {
-		if refersTo(arg, targetQN, table, visited) {
-			return true
-		}
+	if anyRefersTo(ref.TypeArgs, targetQN, table, visited) {
+		return true
 	}
 	if visited.Contains(ref.Name) {
 		return false
@@ -302,30 +504,22 @@ func refersTo(
 	}
 	switch form := resolved.Form.(type) {
 	case StructForm:
-		for _, ext := range form.Extends {
-			if refersTo(ext, targetQN, table, visited) {
-				return true
-			}
+		if anyRefersTo(form.Extends, targetQN, table, visited) {
+			return true
 		}
-		for _, f := range form.Fields {
-			if refersTo(f.Type, targetQN, table, visited) {
-				return true
-			}
-		}
+		return slices.ContainsFunc(form.Fields, func(f Field) bool {
+			return refersTo(f.Type, targetQN, table, visited)
+		})
 	case UnionForm:
-		for _, ext := range form.Extends {
-			if refersTo(ext, targetQN, table, visited) {
-				return true
-			}
+		if anyRefersTo(form.Extends, targetQN, table, visited) {
+			return true
 		}
 		if form.BorrowsEnum() && refersTo(form.Enum, targetQN, table, visited) {
 			return true
 		}
-		for _, v := range form.Variants {
-			if refersTo(v.Type, targetQN, table, visited) {
-				return true
-			}
-		}
+		return slices.ContainsFunc(form.Variants, func(v UnionVariant) bool {
+			return refersTo(v.Type, targetQN, table, visited)
+		})
 	case AliasForm:
 		return refersTo(form.Target, targetQN, table, visited)
 	case DistinctForm:
@@ -334,20 +528,36 @@ func refersTo(
 	return false
 }
 
+// anyRefersTo reports whether any of refs refers to the type named targetQN.
+func anyRefersTo(
+	refs []TypeRef, targetQN string, table *Table, visited set.Set[string],
+) bool {
+	return slices.ContainsFunc(refs, func(ref TypeRef) bool {
+		return refersTo(ref, targetQN, table, visited)
+	})
+}
+
 // PrimitiveBase follows ref through distinct-type and alias chains to the underlying
 // primitive type name (e.g. a distinct Key over uint32 resolves to "uint32"). It
 // returns the primitive name when ref bottoms out at a primitive, or "" when it does
 // not (a struct, union, builtin container, or unresolved reference). A reference whose
-// surface name is already a primitive is returned directly. Used to classify named
-// numeric and string types for validation, where the constraint applies to the
-// underlying primitive.
+// surface name is already a primitive is returned directly. A type parameter resolves
+// through its default, or else its constraint. Used to classify named numeric and
+// string types for validation, where the constraint applies to the underlying
+// primitive.
 func PrimitiveBase(ref TypeRef, table *Table) string {
 	return primitiveBase(ref, table, set.New[string]())
 }
 
 func primitiveBase(ref TypeRef, table *Table, visited set.Set[string]) string {
 	if ref.IsTypeParam() {
-		if ref.TypeParam != nil && ref.TypeParam.Constraint != nil {
+		if ref.TypeParam == nil {
+			return ""
+		}
+		if ref.TypeParam.Default != nil {
+			return primitiveBase(*ref.TypeParam.Default, table, visited)
+		}
+		if ref.TypeParam.Constraint != nil {
 			return primitiveBase(*ref.TypeParam.Constraint, table, visited)
 		}
 		return ""
@@ -372,47 +582,89 @@ func primitiveBase(ref TypeRef, table *Table, visited set.Set[string]) string {
 	return ""
 }
 
-// CollectionKind reports the collection kind that ref ultimately resolves to:
-// "Array", "Map", or "record". It follows type-parameter constraints and defaults,
-// alias targets, and distinct bases. ok is false when ref does not resolve to a
-// collection. Generators use it to decide which fields are nilable collections (for
-// omitzero tagging and empty defaults) even when the field is typed through an alias
-// or a constrained type parameter.
-func CollectionKind(ref TypeRef, table *Table) (kind string, ok bool) {
-	return collectionKind(ref, table, set.New[string]())
+const (
+	// maxCollectionDepth bounds the steps of Collection, so a cyclic alias or distinct
+	// chain ends.
+	maxCollectionDepth = 64
+	// maxCollectionRefSize bounds the references Collection builds, so an alias whose
+	// target grows at each step ends.
+	maxCollectionRefSize = 1024
+)
+
+// Collection returns the builtin collection reference ("Array", "Map", or "record")
+// that ref ultimately resolves to. It follows type-parameter constraints and defaults,
+// alias targets, and distinct bases, and applies the type arguments of a generic alias
+// or distinct type. ok is false when ref does not resolve to a collection.
+func Collection(ref TypeRef, table *Table) (TypeRef, bool) {
+	for range maxCollectionDepth {
+		if ref.IsTypeParam() {
+			switch {
+			case ref.TypeParam == nil:
+				return TypeRef{}, false
+			case ref.TypeParam.Constraint != nil:
+				ref = *ref.TypeParam.Constraint
+			case ref.TypeParam.Default != nil:
+				ref = *ref.TypeParam.Default
+			default:
+				return TypeRef{}, false
+			}
+			continue
+		}
+		if ref.Name == "Array" || ref.Name == "Map" || ref.Name == "record" {
+			return ref, true
+		}
+		resolved, ok := table.Get(ref.Name)
+		if !ok {
+			return TypeRef{}, false
+		}
+		switch form := resolved.Form.(type) {
+		case DistinctForm:
+			args := TypeArgMap(form.TypeParams, ref.TypeArgs)
+			ref = SubstituteTypeRef(form.Base, args)
+		case AliasForm:
+			args := TypeArgMap(form.TypeParams, ref.TypeArgs)
+			ref = SubstituteTypeRef(form.Target, args)
+		default:
+			return TypeRef{}, false
+		}
+		if refSize(ref, maxCollectionRefSize) > maxCollectionRefSize {
+			return TypeRef{}, false
+		}
+	}
+	return TypeRef{}, false
 }
 
-func collectionKind(ref TypeRef, table *Table, visited set.Set[string]) (string, bool) {
-	if ref.IsTypeParam() {
-		if ref.TypeParam == nil {
-			return "", false
+// refSize counts the references in ref and its type arguments, stopping once the count
+// passes limit.
+func refSize(ref TypeRef, limit int) int {
+	size := 1
+	for _, arg := range ref.TypeArgs {
+		if size > limit {
+			break
 		}
-		if ref.TypeParam.Constraint != nil {
-			return collectionKind(*ref.TypeParam.Constraint, table, visited)
-		}
-		if ref.TypeParam.Default != nil {
-			return collectionKind(*ref.TypeParam.Default, table, visited)
-		}
-		return "", false
+		size += refSize(arg, limit-size)
 	}
-	if ref.Name == "Array" || ref.Name == "Map" || ref.Name == "record" {
-		return ref.Name, true
+	return size
+}
+
+// CollectionKind reports the collection kind that ref ultimately resolves to:
+// "Array", "Map", or "record", as Collection resolves it. ok is false when ref does
+// not resolve to a collection. Generators use it to decide which fields are nilable
+// collections (for omitzero tagging and empty defaults) even when the field is typed
+// through an alias or a constrained type parameter.
+func CollectionKind(ref TypeRef, table *Table) (kind string, ok bool) {
+	collection, ok := Collection(ref, table)
+	return collection.Name, ok
+}
+
+// ArraySize returns the size of the fixed-size array that ref ultimately resolves to,
+// as Collection resolves it. ok is false when ref is not a fixed-size array.
+func ArraySize(ref TypeRef, table *Table) (size int64, ok bool) {
+	collection, ok := Collection(ref, table)
+	if !ok || collection.Name != "Array" || collection.ArraySize == nil {
+		return 0, false
 	}
-	if visited.Contains(ref.Name) {
-		return "", false
-	}
-	visited.Add(ref.Name)
-	resolved, ok := table.Get(ref.Name)
-	if !ok {
-		return "", false
-	}
-	switch form := resolved.Form.(type) {
-	case DistinctForm:
-		return collectionKind(form.Base, table, visited)
-	case AliasForm:
-		return collectionKind(form.Target, table, visited)
-	}
-	return "", false
+	return *collection.ArraySize, true
 }
 
 type TypeParam struct {
@@ -460,6 +712,47 @@ func NonDefaultedTypeParams(tps []TypeParam) []TypeParam {
 	return out
 }
 
+// RecordFields returns the fields every record of typ holds: the fields of a struct, or
+// the fields of a union's bases and the tag of a union that borrows its enum. A field
+// typed by a type parameter with a default takes the default. It returns false when typ
+// is neither a struct nor a union.
+func RecordFields(typ Type, table *Table) ([]Field, bool) {
+	return recordFields(typ, nil, table)
+}
+
+// recordFields returns the fields of typ instantiated with args. A type parameter with
+// no argument takes its default.
+func recordFields(typ Type, args []TypeRef, table *Table) ([]Field, bool) {
+	var fields []Field
+	switch form := typ.Form.(type) {
+	case StructForm:
+		fields = slices.Clone(UnifiedFields(typ, table))
+	case UnionForm:
+		for _, ext := range form.Extends {
+			base, ref, ok := Dealias(ext, table)
+			if !ok {
+				continue
+			}
+			baseArgs := TypeArgMap(TypeParams(base.Form), ref.TypeArgs)
+			for _, f := range UnifiedFields(base, table) {
+				f.Type = SubstituteTypeRef(f.Type, baseArgs)
+				fields = append(fields, f)
+			}
+		}
+		// The tag of an unnamed enum has no type to give the field.
+		if form.BorrowsEnum() {
+			fields = append(fields, Field{Name: form.Discriminator, Type: form.Enum})
+		}
+	default:
+		return nil, false
+	}
+	typeArgs := TypeArgMap(TypeParams(typ.Form), args)
+	for i := range fields {
+		fields[i].Type = SubstituteTypeRef(fields[i].Type, typeArgs)
+	}
+	return fields, true
+}
+
 func UnifiedFields(typ Type, table *Table) []Field {
 	form, ok := typ.Form.(StructForm)
 	if !ok {
@@ -474,10 +767,57 @@ func UnifiedFields(typ Type, table *Table) []Field {
 		childFieldMap[form.Fields[i].Name] = &form.Fields[i]
 	}
 
-	// Collect fields from all parents (left-to-right, first wins on conflict)
+	allParentFields := inheritedFields(form, table)
+	parentFieldMap := make(map[string]*Field, len(allParentFields))
+	for i := range allParentFields {
+		parentFieldMap[allParentFields[i].Name] = &allParentFields[i]
+	}
+
+	// Parent fields the child does not override, in parent order. Overrides are emitted
+	// below in child-declaration order.
+	var result []Field
+	for _, pf := range allParentFields {
+		if childFieldMap[pf.Name] != nil {
+			continue
+		}
+		result = append(result, pf)
+	}
+
+	for _, cf := range form.Fields {
+		if pf, isOverride := parentFieldMap[cf.Name]; isOverride {
+			result = append(result, MergeOverrideField(*pf, cf))
+		} else {
+			result = append(result, cf)
+		}
+	}
+	return result
+}
+
+// OwnedFields returns the unified fields of t that t checks: the fields it declares,
+// and the inherited fields its parents type with a type parameter that t substitutes.
+// A parent checks the rest.
+func OwnedFields(t Type, form StructForm, table *Table) []Field {
+	generic := set.New[string]()
+	for _, ext := range form.Extends {
+		if parent, _, ok := Dealias(ext, table); ok {
+			for _, f := range UnifiedFields(parent, table) {
+				if f.Type.IsTypeParam() {
+					generic.Add(f.Name)
+				}
+			}
+		}
+	}
+	return lo.Filter(UnifiedFields(t, table), func(f Field, _ int) bool {
+		_, declared := form.Field(f.Name)
+		return declared || generic.Contains(f.Name)
+	})
+}
+
+// inheritedFields returns the fields that form takes from its parents, left to right.
+// The first parent wins on a conflict, and omitted fields drop.
+func inheritedFields(form StructForm, table *Table) []Field {
 	seenFields := make(set.Set[string])
 	var allParentFields []Field
-
 	for _, ext := range form.Extends {
 		parent, extendsRef, ok := Dealias(ext, table)
 		if !ok {
@@ -499,36 +839,12 @@ func UnifiedFields(typ Type, table *Table) []Field {
 			if seenFields.Contains(pf.Name) {
 				continue // First parent wins
 			}
-			substitutedField := pf
-			substitutedField.Type = SubstituteTypeRef(pf.Type, typeArgMap)
+			pf.Type = SubstituteTypeRef(pf.Type, typeArgMap)
 			seenFields.Add(pf.Name)
-			allParentFields = append(allParentFields, substitutedField)
+			allParentFields = append(allParentFields, pf)
 		}
 	}
-
-	parentFieldMap := make(map[string]*Field, len(allParentFields))
-	for i := range allParentFields {
-		parentFieldMap[allParentFields[i].Name] = &allParentFields[i]
-	}
-
-	// Parent fields the child does not override, in parent order. Overrides are
-	// emitted below in child-declaration order.
-	var result []Field
-	for _, pf := range allParentFields {
-		if childFieldMap[pf.Name] != nil {
-			continue
-		}
-		result = append(result, pf)
-	}
-
-	for _, cf := range form.Fields {
-		if pf, isOverride := parentFieldMap[cf.Name]; isOverride {
-			result = append(result, MergeOverrideField(*pf, cf))
-		} else {
-			result = append(result, cf)
-		}
-	}
-	return result
+	return allParentFields
 }
 
 // InheritedFields returns the fields the given parents contribute, keyed by name, with
@@ -558,10 +874,11 @@ func InheritedFields(extends []TypeRef, table *Table) map[string]Field {
 }
 
 // UnifiedVariantFields returns the flattened field list for one variant of a
-// discriminated union: fields contributed by the union's Extends (with their
-// own inheritance resolved), followed by the variant struct's own fields (also
-// with its inheritance resolved). Duplicate names are dropped after the first
-// occurrence, matching UnifiedFields' first-wins semantics for struct mixins.
+// discriminated union: fields contributed by the union's Extends (with their own
+// inheritance resolved), followed by the variant struct's own fields (also with its
+// inheritance resolved). Each field takes the type arguments of the base or variant
+// that declares it. Duplicate names are dropped after the first occurrence, matching
+// UnifiedFields' first-wins semantics for struct mixins.
 //
 // The discriminator field is NOT included in the returned list. Callers know
 // its name from UnionForm.Discriminator and its value from variant.Name, and
@@ -580,7 +897,7 @@ func UnifiedVariantFields(union Type, variant UnionVariant, table *Table) []Fiel
 	var result []Field
 	// A variant drops a field the union's bases contribute with `-name`.
 	var omitted set.Set[string]
-	variantType, _, variantOK := Dealias(variant.Type, table)
+	variantType, variantRef, variantOK := Dealias(variant.Type, table)
 	variantForm, isStruct := StructForm{}, false
 	if variantOK {
 		variantForm, isStruct = variantType.Form.(StructForm)
@@ -588,29 +905,31 @@ func UnifiedVariantFields(union Type, variant UnionVariant, table *Table) []Fiel
 	if isStruct {
 		omitted = set.New(variantForm.OmittedFields...)
 	}
-	appendUnique := func(fields []Field) {
-		for _, f := range fields {
+	appendUnique := func(typ Type, ref TypeRef) {
+		typeArgs := TypeArgMap(TypeParams(typ.Form), ref.TypeArgs)
+		for _, f := range UnifiedFields(typ, table) {
 			if seen.Contains(f.Name) || omitted.Contains(f.Name) {
 				continue
 			}
 			seen.Add(f.Name)
+			f.Type = SubstituteTypeRef(f.Type, typeArgs)
 			result = append(result, f)
 		}
 	}
-	for _, baseRef := range form.Extends {
-		base, _, ok := Dealias(baseRef, table)
+	for _, declared := range form.Extends {
+		base, baseRef, ok := Dealias(declared, table)
 		if !ok {
 			continue
 		}
 		if _, isStruct := base.Form.(StructForm); !isStruct {
 			continue
 		}
-		appendUnique(UnifiedFields(base, table))
+		appendUnique(base, baseRef)
 	}
 	if !variantOK || !isStruct {
 		return result
 	}
-	appendUnique(UnifiedFields(variantType, table))
+	appendUnique(variantType, variantRef)
 	return result
 }
 
@@ -619,8 +938,8 @@ func UnifiedVariantFields(union Type, variant UnionVariant, table *Table) []Fiel
 // optionality, and (unless the child declares its own) default; writing a type
 // fully (re)defines both, leaving the override to drop the parent's default by
 // omission, matching a from-scratch field declaration. Domains are always
-// merged (child expressions win per name), after which any domains the child
-// lists via `-@domain` are dropped.
+// merged (child expressions win per identity: the name, or the name and key of a
+// unique rule), after which any domains the child lists via `-@domain` are dropped.
 func MergeOverrideField(parent, child Field) Field {
 	out := child
 	if !child.HasType() {
@@ -651,12 +970,15 @@ func MergeOverrideField(parent, child Field) Field {
 }
 
 // TypeArgMap maps each of params to the argument at its position in args, for
-// SubstituteTypeRef. A parameter with no argument is left out.
+// SubstituteTypeRef. A parameter with no argument takes its default, or is left out
+// when it has none.
 func TypeArgMap(params []TypeParam, args []TypeRef) map[string]TypeRef {
 	typeArgMap := make(map[string]TypeRef, len(params))
 	for i, tp := range params {
 		if i < len(args) {
 			typeArgMap[tp.Name] = args[i]
+		} else if tp.HasDefault() {
+			typeArgMap[tp.Name] = SubstituteTypeRef(*tp.Default, typeArgMap)
 		}
 	}
 	return typeArgMap

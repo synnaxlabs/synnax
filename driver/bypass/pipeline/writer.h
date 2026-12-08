@@ -9,7 +9,10 @@
 
 #pragma once
 
+#include <functional>
 #include <memory>
+#include <utility>
+#include <vector>
 
 #include "absl/log/log.h"
 
@@ -27,6 +30,9 @@ class Writer final : public ::driver::pipeline::Writer {
     std::shared_ptr<Bus> bus;
     std::shared_ptr<control::States> states;
     synnax::framer::WriterConfig cfg;
+    /// @brief publishes to the bus. It owns the bus, since a held frame publishes after
+    /// write returns.
+    control::Publish publish;
 
 public:
     Writer(
@@ -38,21 +44,16 @@ public:
         server(std::move(server)),
         bus(std::move(bus)),
         states(std::move(states)),
-        cfg(std::move(cfg)) {}
+        cfg(std::move(cfg)),
+        publish([bus = this->bus](const x::telem::Frame &f) { bus->publish(f); }) {}
 
     [[nodiscard]] x::errors::Error write(const x::telem::Frame &fr) override {
-        if (this->states->all_authorized(fr, this->cfg.subject)) {
-            VLOG(1) << "[bus.writer] publishing frame with " << fr.size()
-                    << " channels to bus";
-            this->bus->publish(fr);
-        } else {
-            auto filtered = this->states->filter(fr, this->cfg.subject);
-            if (!filtered.empty()) {
-                VLOG(1) << "[bus.writer] publishing filtered frame with "
-                        << filtered.size() << " channels to bus";
-                this->bus->publish(filtered);
-            }
-        }
+        this->states->route(fr, this->cfg.subject, this->publish);
+        return this->server->write(fr);
+    }
+
+    /// @brief the bus already has the frame, so it goes to the Core only.
+    [[nodiscard]] x::errors::Error rewrite(const x::telem::Frame &fr) override {
         return this->server->write(fr);
     }
 
@@ -73,31 +74,59 @@ public:
     [[nodiscard]] x::errors::Error close() override { return this->server->close(); }
 };
 
+/// @brief returns the channels with the given keys. The canceler ends a retrieve that
+/// waits on the Core.
+using RetrieveChannels = std::function<
+    std::pair<std::vector<synnax::channel::Channel>, x::errors::Error>(
+        const std::vector<synnax::channel::Key> &,
+        const std::shared_ptr<freighter::Canceler> &
+    )>;
+
 /// @brief a WriterFactory that wraps writers with bus publish capability. Injects the
 /// group identity into writer configs for Core-side deduplication and threads
-/// control::States into writers for short-circuit authority updates.
+/// control::States into writers for short-circuit authority updates. It registers the
+/// clock of each channel it opens a writer on, so the bus stamps clocks as the Core
+/// does.
 class WriterFactory final : public ::driver::pipeline::WriterFactory {
     std::shared_ptr<::driver::pipeline::WriterFactory> server;
     std::shared_ptr<Bus> bus;
     std::shared_ptr<control::States> states;
     std::uint32_t group;
+    RetrieveChannels retrieve_channels;
 
 public:
     WriterFactory(
         std::shared_ptr<::driver::pipeline::WriterFactory> server,
         const std::shared_ptr<Bus> &bus,
         const std::shared_ptr<control::States> &states,
-        const std::uint32_t group
+        const std::uint32_t group,
+        RetrieveChannels retrieve_channels
     ):
-        server(std::move(server)), bus(bus), states(states), group(group) {}
+        server(std::move(server)),
+        bus(bus),
+        states(states),
+        group(group),
+        retrieve_channels(std::move(retrieve_channels)) {}
 
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
-    open_writer(const synnax::framer::WriterConfig &config) override {
+    open_writer(
+        const synnax::framer::WriterConfig &config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
         auto cfg = config;
         if (this->group != 0 && cfg.subject.group == 0) cfg.subject.group = this->group;
-        this->bus->register_channels(cfg.channels);
-        auto [writer, err] = this->server->open_writer(cfg);
+        auto [channels, retrieve_err] = this->retrieve_channels(cfg.channels, canceler);
+        if (retrieve_err) return {nullptr, retrieve_err};
+        this->bus->register_channels(channels);
+        auto [writer, err] = this->server->open_writer(cfg, canceler);
         if (err) return {nullptr, err};
+        // The Core gives control at open, before its control update reaches the mirror.
+        for (size_t i = 0; i < cfg.channels.size(); i++) {
+            auto auth = x::control::AUTHORITY_ABSOLUTE;
+            if (cfg.authorities.size() == 1) auth = cfg.authorities[0];
+            if (cfg.authorities.size() > 1) auth = cfg.authorities[i];
+            this->states->apply_increase(cfg.subject, cfg.channels[i], auth);
+        }
         VLOG(1) << "[bus.writer_factory] opened writer for " << cfg.channels.size()
                 << " channels, group=" << this->group;
         return {

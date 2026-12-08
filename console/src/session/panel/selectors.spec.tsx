@@ -7,12 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { combineReducers, configureStore, type Store } from "@reduxjs/toolkit";
-import { panel, project, type Synnax } from "@synnaxlabs/client";
-import { createPanelParent, createTestClient } from "@synnaxlabs/client/testutil";
+import { combineReducers, type Store } from "@reduxjs/toolkit";
+import { panel, type project, type Synnax } from "@synnaxlabs/client";
+import { createPanelProject, createTestClient } from "@synnaxlabs/client/testutil";
 import { Drift, MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Panel as Pluto } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import {
   type FC,
@@ -29,11 +30,10 @@ import { Project } from "@/session/project";
 import { Synchronizer } from "@/session/synchronizer";
 import { pickSynchronizer } from "@/session/synchronizer/testutil";
 import {
-  assertDefined,
   createConsoleWrapper,
+  createMinimalStore,
   createTestStore,
   type TestStore,
-  uniqueName,
 } from "@/testutil";
 
 const rootReducer = combineReducers({
@@ -44,7 +44,7 @@ const rootReducer = combineReducers({
 type TestState = ReturnType<typeof rootReducer>;
 
 const createStore = () =>
-  configureStore({
+  createMinimalStore({
     reducer: rootReducer,
     middleware: (getDefault) => getDefault().concat(Panel.MIDDLEWARE),
   });
@@ -152,6 +152,59 @@ describe("panel selectors", () => {
       expect(Panel.selectSelectedTabs(state, PANEL)).toEqual([TAB, OTHER_TAB]);
     });
 
+    it("should show the selected tabs of the selected panel", () => {
+      const state = createState(
+        window({
+          selected: PANEL,
+          panels: { [PANEL]: { selectedTabs: [TAB, OTHER_TAB] } },
+        }),
+      );
+      expect(Panel.selectVisibleTabs(state)).toEqual({
+        panel: PANEL,
+        tabs: [TAB, OTHER_TAB],
+      });
+    });
+
+    it("should show only the focused tab of an overlaid window", () => {
+      const state = createState(
+        window({
+          selected: PANEL,
+          isOverlaid: true,
+          panels: { [PANEL]: { selectedTabs: [TAB, OTHER_TAB] } },
+        }),
+      );
+      expect(Panel.selectVisibleTabs(state)).toEqual({ panel: PANEL, tabs: [TAB] });
+    });
+
+    it("should show no tabs in a window with no selected panel", () => {
+      const state = createState(
+        window({ panels: { [PANEL]: { selectedTabs: [TAB] } } }),
+      );
+      expect(Panel.selectVisibleTabs(state)).toBeNull();
+    });
+
+    it("should read the shown tabs of another window by its key", () => {
+      const base = createState(window({}));
+      const state: TestState = {
+        ...base,
+        [Panel.SLICE_NAME]: {
+          ...base[Panel.SLICE_NAME],
+          windows: {
+            ...base[Panel.SLICE_NAME].windows,
+            other: window({
+              selected: PANEL,
+              panels: { [PANEL]: { selectedTabs: [TAB] } },
+            }),
+          },
+        },
+      };
+      expect(Panel.selectVisibleTabs(state, "other")).toEqual({
+        panel: PANEL,
+        tabs: [TAB],
+      });
+      expect(Panel.selectVisibleTabs(state)).toBeNull();
+    });
+
     it("should return an empty tab list for a panel with no state", () => {
       const state = createState(
         window({ panels: { [PANEL]: { selectedTabs: [TAB] } } }),
@@ -167,10 +220,10 @@ describe("panel selectors", () => {
     client?: Synnax | null;
   }
 
-  // setup mounts the reactive hooks in the production-shaped console stack: the full
-  // session store wired through drift's middleware, nested inside the pluto flux
+  // setup mounts the reactive hooks in the production-shaped Console stack: the full
+  // session store wired through Drift's middleware, nested inside the Pluto Flux
   // provider. The wiring under test is the scope, window-default, and
-  // overlaid/focused/visible resolution the console selectors layer on top.
+  // overlaid/focused/visible resolution the Console selectors layer on top.
   const setup = async ({ scope, tabScope, client = null }: SetupOptions = {}) => {
     const { wrapper: Console, store } = await createConsoleWrapper({ client });
     const Wrapper = ({ children }: PropsWithChildren): ReactElement => {
@@ -440,21 +493,6 @@ describe("panel selectors", () => {
     });
   });
 
-  describe("useGetIsOverlaid", () => {
-    it("should read the overlaid flag on demand across dispatches", async () => {
-      const { Wrapper, store } = await setup();
-      const { result } = renderHook(() => Panel.useGetIsOverlaid(), {
-        wrapper: Wrapper,
-      });
-      const get = result.current;
-      expect(get()).toBe(false);
-      act(() => {
-        store.dispatch(Panel.startOverlaying({}));
-      });
-      expect(get()).toBe(true);
-    });
-  });
-
   describe("useSelectIsTabOverlaid", () => {
     it("should be true only when the window is overlaid and the tab is focused", async () => {
       const { Wrapper, store } = await setup();
@@ -577,9 +615,8 @@ describe("panel selectors", () => {
       expect(renders()).toBe(before);
     });
 
-    // Regression: this previously read only the scoped panel's tab selection, so a
-    // mounted-but-unselected panel's tabs stayed visible and kept rendering into the
-    // shared canvas once panels were kept alive across switches.
+    // Panels stay mounted across switches, so the tabs of an unselected panel must hide
+    // or they render into the shared canvas.
     it("should hide every tab of a panel that is not the window's selected panel", async () => {
       const { Wrapper, store } = await setup({ scope: PANEL });
       const { result } = renderHook(
@@ -605,8 +642,7 @@ describe("panel selectors", () => {
       expect(result.current.foreign).toBe(false);
     });
 
-    // Regression: a leaf whose stored selection named a vanished tab rendered
-    // nothing. The reconcile synchronizer repairs the selection to the live tree.
+    // The reconcile synchronizer repairs a stored selection that names a vanished tab.
     it("should show a leaf's tab when the stored selection names a vanished tab", async () => {
       const client = createTestClient();
       const { Wrapper, store } = await setup({ client });
@@ -630,7 +666,7 @@ describe("panel selectors", () => {
             name: "panel",
             root: { variant: "leaf", tabs: [{ variant: "view", key: TAB, type: "t" }] },
           }),
-          parent: await createPanelParent(client),
+          project: await createPanelProject(client),
         });
       });
       expect(result.current).toBe(true);
@@ -643,9 +679,11 @@ describe("panel selectors", () => {
     // siblings lose their selection, and only then does the window overlay.
     it("should focus the tab against its live leaf and overlay the window", async () => {
       const client = createTestClient();
+      // Another spec creates a panel under PANEL.
+      const key = uuid.create();
       const { Wrapper, store } = await setup({ client });
       const doc = panel.panelZ.parse({
-        key: PANEL,
+        key,
         name: "panel",
         root: {
           variant: "leaf",
@@ -655,18 +693,18 @@ describe("panel selectors", () => {
           ],
         },
       });
-      await client.panels.create({ ...doc, parent: await createPanelParent(client) });
-      await client.panels.retrieve(PANEL);
-      const { result } = renderHook(() => Panel.useStartOverlaying(PANEL), {
+      await client.panels.create({ ...doc, project: await createPanelProject(client) });
+      await client.panels.retrieve(key);
+      const { result } = renderHook(() => Panel.useStartOverlaying(key), {
         wrapper: Wrapper,
       });
       act(() => {
-        selectTab(store, PANEL, OTHER_TAB);
+        selectTab(store, key, OTHER_TAB);
       });
       act(() => {
         result.current(TAB);
       });
-      expect(Panel.selectSelectedTabs(store.getState(), PANEL)).toEqual([TAB]);
+      expect(Panel.selectSelectedTabs(store.getState(), key)).toEqual([TAB]);
       expect(Panel.selectActiveWindow(store.getState())?.state.isOverlaid).toBe(true);
     });
 
@@ -691,7 +729,7 @@ describe("panel selectors", () => {
       const { key: created } = await client.panels.create({
         key,
         name: uniqueName("panel"),
-        parent: project.ontologyID(projectKey),
+        project: projectKey,
         root: { variant: "leaf", tabs: [] },
       });
       return created;

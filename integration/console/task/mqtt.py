@@ -14,56 +14,36 @@ import re
 from playwright.sync_api import Locator, expect
 
 from console.page import PageType
+from console.task.panes import PanesTask
 from console.task_page import TaskPage
 
 BROKER_FIELD_LABEL = "MQTT broker"
-DETAILS_SELECTOR = ".console-details__form"
-ENTRY_TITLE_SELECTOR = ".console-mqtt-entry-label > .lyra-text--overflow-fade"
-FIELD_POINTER_SELECTOR = ".console-field-pointer"
-CHANNEL_NAME_SELECTOR = ".console-task__channel-name"
-TREE_ROWS_JS = f"""els => els.map((e) => [
-    Number(e.getAttribute("aria-level")),
-    e.querySelector("{ENTRY_TITLE_SELECTOR}")?.textContent ?? "",
-    e.querySelector("{FIELD_POINTER_SELECTOR}")?.textContent ?? "",
-])"""
-# The list wraps a title in bidi isolates so a topic reads left to right.
-LRI = "\N{LEFT-TO-RIGHT ISOLATE}"
-PDI = "\N{POP DIRECTIONAL ISOLATE}"
-WHOLE_PAYLOAD = "Whole payload"
-# The submit button of the add dialog counts the picks: "Add 4 channels".
-SUBMIT_PICKS = re.compile(r"^Add \d+ ")
+# The add dialog is the element with this class.
+_DISCOVER_SELECTOR = ".console-mqtt-discover"
+_ENTRY_TITLE_SELECTOR = ".console-mqtt-entry-label > .lyra-text--overflow-fade"
+_CHANNEL_NAME_SELECTOR = ".console-task__channel-name"
+# The tree labels the box that reads a field "Read <field name>".
+_READ_BOX_PREFIX = "Read "
+_EXPAND_SELECTOR = ".lyra-tree__expansion-indicator"
+# The submit button of the add dialog counts the picks: "Add 4 fields".
+_SUBMIT_PICKS = re.compile(r"^Add \d+ ")
 # A listen of the dialog takes a few seconds before it lists anything.
-LISTEN_TIMEOUT = 30000
-TAG_NAME_PLACEHOLDER = "oven/temperature"
-NO_COMMAND_CHANNEL = "No command channel"
+_LISTEN_TIMEOUT = 30000
+_NO_COMMAND_CHANNEL = "No command channel"
 
 
-def _plain(title: str) -> str:
-    """Return a listed title without its bidi isolates."""
-    return title.strip().strip(LRI + PDI)
-
-
-class MQTTTask(TaskPage):
+class MQTTTask(PanesTask):
     """Shared MQTT read and write page. Entries come from the add dialog, which lists
     what the broker publishes."""
 
-    add_label: str
-
     def _rows(self) -> Locator:
-        raise NotImplementedError
+        return self._list().get_by_role("treeitem")
 
     def _title(self, title: str) -> Locator:
-        return self._rows().get_by_text(f"{LRI}{title}{PDI}", exact=True).first
-
-    def _details(self) -> Locator:
-        return self._pane().locator(DETAILS_SELECTOR).first
-
-    def _add_button(self) -> Locator:
-        return self._pane().get_by_role("button", name=self.add_label, exact=True)
+        return self._rows().get_by_text(title, exact=True).first
 
     def _dialog(self) -> Locator:
-        tabs = self.page.get_by_role("button", name="JSON topics", exact=True)
-        return self.page.get_by_role("dialog").filter(has=tabs)
+        return self.page.locator(_DISCOVER_SELECTOR)
 
     def _open_dialog(self) -> Locator:
         self._add_button().click()
@@ -72,13 +52,13 @@ class MQTTTask(TaskPage):
         return dialog
 
     def _pick(self, checkbox: Locator) -> None:
-        checkbox.wait_for(state="visible", timeout=LISTEN_TIMEOUT)
+        checkbox.wait_for(state="visible", timeout=_LISTEN_TIMEOUT)
         # The indicator paints over the input and takes a real click.
         checkbox.dispatch_event("click")
         expect(checkbox).to_be_checked(timeout=5000)
 
     def _submit(self, dialog: Locator) -> None:
-        dialog.get_by_role("button", name=SUBMIT_PICKS).click()
+        dialog.get_by_role("button", name=_SUBMIT_PICKS).click()
         dialog.wait_for(state="hidden", timeout=5000)
 
     def _fill(self, label: str, value: str) -> None:
@@ -102,8 +82,8 @@ class MQTTTask(TaskPage):
         self._add_button().wait_for(state="visible", timeout=10000)
 
     def add_topics(self, topics: list[str]) -> None:
-        """Pick topics in the add dialog and add them. A pick takes the numbers and
-        booleans of a payload, or the whole of a bare value.
+        """Pick topics in the add dialog and add them. A pick takes every value of a
+        payload, or the whole of a bare value.
 
         :param topics: Topics the broker publishes.
         """
@@ -127,19 +107,11 @@ class MQTTTask(TaskPage):
         dialog = self._open_dialog()
         dialog.get_by_role("button", name="Sparkplug B", exact=True).click()
         node = dialog.get_by_role("treeitem").get_by_text(edge_node, exact=True)
-        node.wait_for(state="visible", timeout=LISTEN_TIMEOUT)
+        node.wait_for(state="visible", timeout=_LISTEN_TIMEOUT)
         node.click()
         for tag in tags:
             self._pick(dialog.get_by_role("checkbox", name=f"Record {tag}", exact=True))
         self._submit(dialog)
-
-    def add_entry(self) -> None:
-        """Add an entry with no topic through the add dialog, and select it."""
-        dialog = self._open_dialog()
-        dialog.get_by_role("button", name="Add a topic by name", exact=True).click()
-        dialog.wait_for(state="hidden", timeout=5000)
-        topic = self._details().get_by_text("Topic", exact=True)
-        topic.wait_for(state="visible", timeout=5000)
 
     def select_entry(self, title: str) -> None:
         """Select the listed entry ``title`` so its details show."""
@@ -153,8 +125,8 @@ class MQTTTask(TaskPage):
     def entries(self) -> list[str]:
         """Return the title of each listed entry, in order. A Sparkplug B entry is
         titled by its full tag path, such as ``Plant/Line1/Pump1/setpoint``."""
-        titles = self._rows().locator(ENTRY_TITLE_SELECTOR).all_inner_texts()
-        return [_plain(t) for t in titles]
+        titles = self._rows().locator(_ENTRY_TITLE_SELECTOR).all_inner_texts()
+        return [t.strip() for t in titles]
 
     def disable_entry(self, title: str) -> None:
         """Disable a listed entry via its context menu."""
@@ -166,85 +138,85 @@ class MQTTTask(TaskPage):
 
 
 class MQTTRead(MQTTTask):
-    """MQTT read task page. The list is a tree: a plain entry holds the fields of a
-    JSON payload beneath it."""
+    """MQTT read task page. The tree lists each entry, with the fields of the message
+    format of a topic beneath it. The box on a field sets whether the task reads it."""
 
-    page_type: PageType = "MQTT read task"
+    page_type: PageType = "mqtt_read"
     pluto_label: str = ".console-task-configure--mqtt_read"
     add_label = "Add data"
 
-    def _rows(self) -> Locator:
-        return self._pane().get_by_role("tree").first.get_by_role("treeitem")
-
-    def add_field(
-        self, title: str, pointer: str, *, data_type: str | None = None
-    ) -> None:
-        """Add a field to a listed entry via its context menu, and select it.
-
-        :param title: Title of the entry.
-        :param pointer: JSON pointer of the field in the payload.
-        :param data_type: Synnax data type, e.g. "float64". Keeps the default when
-            None.
-        """
-        self.ctx_menu.action(self._title(title), "Add field")
-        self._details().get_by_text("Pointer", exact=True).wait_for(
+    def _read_boxes(self, title: str) -> list[Locator]:
+        """Return the read box of each field under the listed entry ``title``, in the
+        order of its messages and their formats. Expands the entry first."""
+        name = self.page.get_by_text(title, exact=True)
+        entry = self._rows().filter(has=name).first
+        if entry.get_attribute("aria-expanded") == "false":
+            entry.locator(_EXPAND_SELECTOR).click()
+        expect(entry).to_have_attribute("aria-expanded", "true", timeout=5000)
+        read = re.compile(f"^{_READ_BOX_PREFIX}")
+        self._rows().get_by_role("checkbox", name=read).first.wait_for(
             state="visible", timeout=5000
         )
-        self._fill("Pointer", pointer)
-        if data_type is not None:
-            self._select("Data type", data_type)
+        boxes: list[Locator] = []
+        inside = False
+        rows = self._rows()
+        for i in range(rows.count()):
+            row = rows.nth(i)
+            if row.get_attribute("aria-level") == "1":
+                if inside:
+                    break
+                label = row.locator(_ENTRY_TITLE_SELECTOR).inner_text()
+                inside = label.strip() == title
+            elif inside:
+                box = row.get_by_role("checkbox", name=read)
+                # A topic with several messages has a tree item with no box for each.
+                if box.count() > 0:
+                    boxes.append(box)
+        return boxes
 
     def fields(self, title: str) -> list[str]:
-        """Return the pointer of each field of a listed entry, in order. An empty
-        pointer takes the whole payload.
+        """Return the name of each field the task reads from a listed entry, in the
+        order of its message format.
 
         :param title: Title of the entry.
-        :raises AssertionError: If no entry has the title.
         """
-        rows = self._rows().evaluate_all(TREE_ROWS_JS)
-        pointers: list[str] = []
-        found = False
-        for level, entry, pointer in rows:
-            if int(level) == 1:
-                if found:
-                    break
-                found = _plain(str(entry)) == title
-            elif found:
-                pointers.append("" if pointer == WHOLE_PAYLOAD else str(pointer))
-        if not found:
-            raise AssertionError(f"No entry is titled {title!r}")
-        return pointers
+        return [
+            str(box.get_attribute("aria-label"))[len(_READ_BOX_PREFIX) :]
+            for box in self._read_boxes(title)
+            if box.is_checked()
+        ]
+
+    def set_read(self, title: str, field: str, read: bool) -> None:
+        """Start or stop reading a field of a listed entry.
+
+        :param title: Title of the entry.
+        :param field: Name of the field in the message format.
+        :param read: Whether the task reads the field.
+        """
+        name = f"{_READ_BOX_PREFIX}{field}"
+        box = next(
+            b for b in self._read_boxes(title) if b.get_attribute("aria-label") == name
+        )
+        if box.is_checked() == read:
+            return
+        box.dispatch_event("click")
+        expect(box).to_be_checked(checked=read, timeout=5000)
 
 
 class MQTTWrite(MQTTTask):
-    """MQTT write task page. A plain target publishes one command channel."""
+    """MQTT write task page. The tree lists each target, with the fields of the message
+    format of a topic beneath it."""
 
-    page_type: PageType = "MQTT write task"
+    page_type: PageType = "mqtt_write"
     pluto_label: str = ".console-task-configure--mqtt_write"
     add_label = "Add targets"
-
-    def _rows(self) -> Locator:
-        return self._channel_list().get_by_role("option")
-
-    def configure_channel(
-        self, *, pointer: str, json_type: str, data_type: str
-    ) -> None:
-        """Set the command channel of the selected plain target.
-
-        :param pointer: JSON pointer the value takes in the payload.
-        :param json_type: JSON type as listed, e.g. "Number".
-        :param data_type: Synnax data type of the channel, e.g. "float64".
-        """
-        self._fill("Pointer", pointer)
-        self._select("JSON type", json_type)
-        self._select("Data type", data_type)
 
 
 class MQTTEdge(TaskPage):
     """Sparkplug edge node page. Each tag is a row of channel, name, Sparkplug B type,
     and command channel."""
 
-    page_type: PageType = "Sparkplug edge node"
+    page_type: PageType = "mqtt_sparkplug_edge"
     pluto_label: str = ".console-task-configure--mqtt_sparkplug_edge"
 
     def _rows(self) -> Locator:
@@ -255,10 +227,11 @@ class MQTTEdge(TaskPage):
 
     @staticmethod
     def _name_input(row: Locator) -> Locator:
-        return row.get_by_placeholder(TAG_NAME_PLACEHOLDER, exact=True)
+        return row.get_by_label("Tag name", exact=True)
 
-    def _fill(self, placeholder: str, value: str) -> None:
-        self._pane().get_by_placeholder(placeholder, exact=True).fill(value)
+    def _fill(self, label: str, value: str) -> None:
+        name = re.compile(rf"^{re.escape(label)}( \*)?$")
+        self._pane().get_by_role("textbox", name=name).fill(value)
         self.page.keyboard.press("Tab")
 
     def _row(self, name: str) -> Locator:
@@ -279,8 +252,8 @@ class MQTTEdge(TaskPage):
 
     def set_node(self, group: str, edge_node: str) -> None:
         """Set the Sparkplug B identity of the edge node."""
-        self._fill("plant", group)
-        self._fill("line1", edge_node)
+        self._fill("Group", group)
+        self._fill("Edge node", edge_node)
 
     def add_tag(self, channel_name: str, *, name: str | None = None) -> None:
         """Add a tag that publishes ``channel_name``. The tag takes the name of the
@@ -305,7 +278,7 @@ class MQTTEdge(TaskPage):
         """
         row = self._row(name)
         self.ctx_menu.action(self._name_input(row), "Add command channel")
-        expect(row.get_by_text(NO_COMMAND_CHANNEL, exact=True)).to_have_count(
+        expect(row.get_by_text(_NO_COMMAND_CHANNEL, exact=True)).to_have_count(
             0, timeout=5000
         )
 
@@ -314,7 +287,7 @@ class MQTTEdge(TaskPage):
 
         :param name: Name of the tag.
         """
-        names = self._row(name).locator(CHANNEL_NAME_SELECTOR)
+        names = self._row(name).locator(_CHANNEL_NAME_SELECTOR)
         if names.count() == 0:
             return ""
         return names.first.inner_text().strip()

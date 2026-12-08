@@ -7,12 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { act, renderHook } from "@testing-library/react";
+import { act, fireEvent, renderHook } from "@testing-library/react";
 import { type PropsWithChildren, type ReactNode, useState } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Select } from "@/select";
-import { Triggers } from "@/triggers";
 
 const DATA = ["1", "2", "3"];
 
@@ -30,7 +29,7 @@ const renderFrame = <V,>(
   const Wrapper = ({ children }: PropsWithChildren): ReactNode => {
     const [value, onChange] = useState<V>(initial);
     state.value = value;
-    return <Triggers.Provider>{frame(value, onChange, children)}</Triggers.Provider>;
+    return <>{frame(value, onChange, children)}</>;
   };
   return renderHook(
     (): Harness<V> => {
@@ -132,6 +131,13 @@ describe("useSelect", () => {
         act(() => result.current.onSelect("1"));
         expect(result.current.value).toEqual(["1"]);
       });
+
+      it("should not clear the selection when clear() is called", () => {
+        const { result } = renderMultiple({ allowNone: false });
+        act(() => result.current.onSelect("1"));
+        act(() => result.current.clear());
+        expect(result.current.value).toEqual(["1"]);
+      });
     });
     describe("replaceOnSingle", () => {
       it("should replace the selection when you click a new item", () => {
@@ -140,6 +146,36 @@ describe("useSelect", () => {
         act(() => result.current.onSelect("2"));
         expect(result.current.value).toEqual(["2"]);
       });
+    });
+
+    it("should select the clicked item on shift when the anchor left the order", () => {
+      let data = ["1", "2", "3"];
+      const { result, rerender } = renderMultiple({}, [], () => data);
+      act(() => result.current.onSelect("1"));
+      act(() => {
+        data = ["2", "3", "4"];
+        rerender();
+      });
+      fireEvent.keyDown(document.body, { key: "Shift", shiftKey: true });
+      act(() => result.current.onSelect("3"));
+      expect(result.current.value).toEqual(["1", "3"]);
+    });
+
+    it("should not replace on shift when the anchor left the order", () => {
+      let data = ["1", "2", "3"];
+      const { result, rerender } = renderMultiple(
+        { replaceOnSingle: true },
+        [],
+        () => data,
+      );
+      act(() => result.current.onSelect("1"));
+      act(() => {
+        data = ["2", "3", "4"];
+        rerender();
+      });
+      fireEvent.keyDown(document.body, { key: "Shift", shiftKey: true });
+      act(() => result.current.onSelect("3"));
+      expect(result.current.value).toEqual(["1", "3"]);
     });
 
     it("should clear the selection when clear() is called", () => {
@@ -192,6 +228,20 @@ describe("useSelect", () => {
           rerender();
         });
         expect(result.current.value).toEqual(["2"]);
+      });
+
+      it("should keep a selection made as its old item is removed", () => {
+        let data = ["1", "2", "3"];
+        const { result } = renderMultiple(
+          { autoSelectOnNone: true, replaceOnSingle: true },
+          ["1"],
+          () => data,
+        );
+        act(() => {
+          data = ["2", "3"];
+          result.current.onSelect("3");
+        });
+        expect(result.current.value).toEqual(["3"]);
       });
     });
   });

@@ -9,7 +9,7 @@
 
 import "@/text/Text.css";
 
-import { type text } from "@synnaxlabs/x";
+import type { text } from "@synnaxlabs/x";
 import {
   Children,
   type ComponentPropsWithoutRef,
@@ -19,14 +19,18 @@ import {
 
 import { CSS } from "@/css";
 import { Flex } from "@/flex";
-import { type Generic } from "@/generic";
-import { type Status } from "@/status";
-import { isValidElement } from "@/util/children";
+import type { Generic } from "@/generic";
+import type { Status } from "@/status";
+import { renderHighlight } from "@/text/highlight";
+import { isValidElement } from "@/util";
 
 type AnchorProps = ComponentPropsWithoutRef<"a">;
 
-/** The typeface and treatment: body prose, monospace code, a key cap, or a link. */
-export type Variant = "prose" | "code" | "keyboard" | "link";
+/**
+ * The typeface and treatment: body prose, prose with tabular digits for numbers that
+ * change, monospace code, a key cap, or a link.
+ */
+export type Variant = "prose" | "numeric" | "code" | "keyboard" | "link";
 /** What happens to text that outruns its box. */
 export type Overflow = "fade" | "clip" | "nowrap" | "wrap";
 
@@ -53,6 +57,11 @@ export interface ExtensionProps
   status?: Status.Variant;
   /** Truncates past this many lines, fading the end of the last one. */
   lineClamp?: number;
+  /**
+   * A search term. Tints the start of each word that a token of the term begins, with
+   * words split at whitespace, '_', '-', and '.'. Applies to string children only.
+   */
+  highlight?: string;
 }
 
 /** Props for {@link Text}, on top of the props of the element it renders as. */
@@ -149,6 +158,8 @@ export const Text = <E extends Generic.ElementType = "p">({
   autoFormatHref,
   status,
   lineClamp,
+  highlight,
+  children,
   ...rest
 }: TextProps<E>): ReactElement => {
   const formattedStyle = formatStyle(style, weight, lineClamp);
@@ -166,10 +177,14 @@ export const Text = <E extends Generic.ElementType = "p">({
         status != null && CSS.M("status", status),
         className,
       )}
-      square={isSquare(rest.children)}
+      square={isSquare(children)}
       gap="small"
       href={formatHref(href, autoFormatHref)}
       {...(rest as Flex.BoxProps<E>)}
-    />
+    >
+      {highlight != null && typeof children === "string"
+        ? renderHighlight(children, highlight)
+        : children}
+    </Flex.Box>
   );
 };

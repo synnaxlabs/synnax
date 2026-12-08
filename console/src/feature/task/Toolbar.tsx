@@ -9,7 +9,7 @@
 
 import "@/feature/task/Toolbar.css";
 
-import { task } from "@synnaxlabs/client";
+import { arc, task } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -17,38 +17,28 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Store } from "@synnaxlabs/lyra/store";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { stopPropagation } from "@synnaxlabs/lyra/util";
-import { Access, type Flux, Task } from "@synnaxlabs/pluto";
-import { array } from "@synnaxlabs/x";
+import { Access, Arc, Task } from "@synnaxlabs/pluto";
 import { useState } from "react";
 
+import { ArcItem } from "@/feature/task/ArcItem";
+import { ContextMenu } from "@/feature/task/ContextMenu";
+import { DataSaving } from "@/feature/task/dataSaving";
 import { useOpenSelector } from "@/feature/task/Selector";
-import { useRangeSnapshot } from "@/feature/task/useRangeSnapshot";
-import {
-  type SetDataSavingParams,
-  useSetDataSaving,
-} from "@/feature/task/useSetDataSaving";
-import { Analytics } from "@/platform/analytics";
-import { ContextMenu as PlatformContextMenu } from "@/platform/context-menu";
-import { Core } from "@/platform/core";
+import { useCommand } from "@/feature/task/useCommand";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
-import { Export } from "@/platform/export";
 import { Framer } from "@/platform/framer";
-import { Link } from "@/platform/link";
-import { Modals } from "@/platform/modals";
-import { type Nav } from "@/platform/nav";
+import type { Nav } from "@/platform/nav";
 import { Panel } from "@/platform/panel";
-import { Range } from "@/platform/range";
 import { Task as PlatformTask } from "@/platform/task";
 import { Toolbar } from "@/platform/toolbar";
 
 const EmptyContent = () => {
   const openSelector = useOpenSelector();
-  const hasCreatePermission = Access.useCreateGranted(task.TYPE_ONTOLOGY_ID);
+  const hasCreatePermission = Access.useCreateGranted(task.TYPE_RESOURCE_ID);
   return (
     <Empty.Action
       message="No tasks"
@@ -59,75 +49,39 @@ const EmptyContent = () => {
 };
 
 const INITIAL_QUERY: Task.ListQuery = {
-  internal: false,
-  snapshot: false,
+  where: { internal: { eq: false } },
 };
 
-const filter = (task: task.Task) =>
-  !task.internal && !task.snapshot && task.type !== "arc";
+const filter = (task: task.Task) => !task.internal;
 
 const Content = () => {
   const [selected, setSelected] = useState<task.Key[]>([]);
-  const confirmDelete = Modals.useConfirmDelete({ type: "Task" });
   const menuProps = Menu.useContextMenu();
   const openTab = Panel.useOpenTab();
   const openSelector = useOpenSelector();
-  const hasCreatePermission = Access.useCreateGranted(task.TYPE_ONTOLOGY_ID);
-  const { data, getItem, subscribe, retrieve, answered } = Task.useList({
-    initialQuery: INITIAL_QUERY,
+  const hasCreatePermission = Access.useCreateGranted(task.TYPE_RESOURCE_ID);
+  const { data, getItem, subscribe, more, answered } = Task.useList({
+    query: INITIAL_QUERY,
     filter,
+    pageSize: 1000,
   });
-  const { fetchMore } = List.usePager({ retrieve, pageSize: 1e3 });
 
   const { update: rename } = Task.useRename();
-
-  const { update: handleDelete } = Task.useDelete({
-    beforeUpdate: async ({
-      data: keys,
-    }: Flux.BeforeUpdateParams<Task.DeleteParams>) => {
-      setSelected([]);
-      if (keys.length === 0) return false;
-      if (!(await confirmDelete(getItem(array.toArray(keys))))) return false;
-      return keys;
-    },
-  });
-
-  const { capture } = Analytics.use();
-  const { update: runCommand } = Task.useCommand({
-    afterSuccess: ({ data }: Flux.AfterSuccessParams<Task.CommandParams>) =>
-      getItem(
-        array
-          .toArray(data)
-          .filter(({ type }) => type === "start")
-          .map(({ task }) => task),
-      ).forEach(({ type }) => capture("task_started", { type })),
-  });
-  const handleCommand = (keys: string[], type: string) =>
-    runCommand(keys.map((k) => ({ task: k, type })));
-  const handleStart = (keys: string[]) => handleCommand(keys, "start");
-  const handleStop = (keys: string[]) => handleCommand(keys, "stop");
-  const { update: setDataSaving } = useSetDataSaving();
-  const handleEnableDataSaving = (keys: task.Key[]) =>
-    keys.forEach((key) => setDataSaving({ key, dataSaving: true }));
-  const handleDisableDataSaving = (keys: task.Key[]) =>
-    keys.forEach((key) => setDataSaving({ key, dataSaving: false }));
+  const sendCommand = useCommand();
+  const { update: setDataSaving } = DataSaving.useSet();
   const handleEdit = (key: task.Key) =>
-    openTab({ variant: "resource", resource: task.ontologyID(key) });
+    openTab({ variant: "resource", resource: task.resourceID(key) });
+  const { update: renameArc } = Arc.useRename();
+  const handleEditArc = (key: arc.Key) =>
+    openTab({ variant: "resource", resource: arc.resourceID(key) });
+  // The row of an Arc edits the name of the Arc.
+  const handleRename = (tsk: task.Task) =>
+    Text.edit(`text-${arc.task.arcKeyOf(tsk) ?? tsk.key}`);
   const contextMenu: NonNullable<Menu.ContextMenuProps["menu"]> = ({ keys }) => (
-    <ContextMenu
-      keys={keys}
-      getItem={getItem}
-      subscribe={subscribe}
-      onDelete={handleDelete}
-      onStart={handleStart}
-      onStop={handleStop}
-      onEdit={handleEdit}
-      onEnableDataSaving={handleEnableDataSaving}
-      onDisableDataSaving={handleDisableDataSaving}
-    />
+    <ContextMenu keys={keys} onRename={handleRename} />
   );
   const handleListItemStopStart = (command: PlatformTask.Command, key: task.Key) =>
-    handleCommand([key], command);
+    sendCommand(getItem([key]), command);
   return (
     <Menu.ContextMenu menu={contextMenu} {...menuProps}>
       <Toolbar.Content className={CSS.cls(CSS.B("task-toolbar"), menuProps.className)}>
@@ -138,9 +92,10 @@ const Content = () => {
           </Toolbar.Title>
           {hasCreatePermission && (
             <Toolbar.Actions>
-              <Toolbar.Action tooltip="Create task" onClick={() => openSelector()}>
-                <Icon.Add />
-              </Toolbar.Action>
+              <Toolbar.CreateAction
+                tooltip="Create task"
+                onClick={() => openSelector()}
+              />
             </Toolbar.Actions>
           )}
         </Toolbar.Header>
@@ -152,7 +107,7 @@ const Content = () => {
             subscribe={subscribe}
             value={selected}
             onChange={setSelected}
-            onFetchMore={fetchMore}
+            onFetchMore={more}
             replaceOnSingle
           >
             <List.Scroll full="y" onContextMenu={menuProps.open}>
@@ -160,13 +115,15 @@ const Content = () => {
                 emptyContent={answered && <EmptyContent />}
               >
                 {({ key, ...p }) => (
-                  <TaskListItem
+                  <ListItem
                     key={key}
                     {...p}
                     onStopStart={handleListItemStopStart}
                     onSetDataSaving={setDataSaving}
                     onRename={rename}
                     onEdit={handleEdit}
+                    onRenameArc={renameArc}
+                    onEditArc={handleEditArc}
                   />
                 )}
               </List.Items>
@@ -182,16 +139,48 @@ export const TOOLBAR: Nav.Toolbar = {
   key: "task",
   icon: <Icon.Task />,
   content: <Content />,
-  trigger: ["T"],
+  keys: ["T"],
   tooltip: "Tasks",
+  name: "tasks",
   initialSize: 300,
   sizeBounds: { lower: 225, upper: 400 },
-  useVisible: () => Access.useRetrieveGranted(task.TYPE_ONTOLOGY_ID),
+  useVisible: () => Access.useRetrieveGranted(task.TYPE_RESOURCE_ID),
+};
+
+interface ListItemProps extends TaskListItemProps {
+  onRenameArc: (params: { key: arc.Key; name: string }) => void;
+  onEditArc: (key: arc.Key) => void;
+}
+
+const ListItem = ({
+  onStopStart,
+  onSetDataSaving,
+  onRename,
+  onEdit,
+  onRenameArc,
+  onEditArc,
+  ...rest
+}: ListItemProps) => {
+  const tsk = List.useItem<task.Key, task.Task>(rest.itemKey);
+  const arcKey = tsk == null ? undefined : arc.task.arcKeyOf(tsk);
+  if (arcKey != null)
+    return (
+      <ArcItem {...rest} arcKey={arcKey} onRename={onRenameArc} onEdit={onEditArc} />
+    );
+  return (
+    <TaskListItem
+      {...rest}
+      onStopStart={onStopStart}
+      onSetDataSaving={onSetDataSaving}
+      onRename={onRename}
+      onEdit={onEdit}
+    />
+  );
 };
 
 interface TaskListItemProps extends List.ItemProps<task.Key> {
   onStopStart: (command: PlatformTask.Command, key: task.Key) => void;
-  onSetDataSaving: (params: SetDataSavingParams) => void;
+  onSetDataSaving: (params: DataSaving.SetParams) => void;
   onRename: (params: { key: task.Key; name: string }) => void;
   onEdit: (key: task.Key) => void;
 }
@@ -206,7 +195,7 @@ const TaskListItem = ({
   const { itemKey } = rest;
   const { getIcon, parseType } = PlatformTask.useRegistry();
   const task_ = List.useItem<task.Key, task.Task>(itemKey);
-  const hasUpdatePermission = Access.useUpdateGranted(task.ontologyID(itemKey));
+  const hasUpdatePermission = Access.useUpdateGranted(task.resourceID(itemKey));
   const canControl = Framer.useCanCommand();
   const details = task_?.status?.details;
   let variant = task_?.status?.variant;
@@ -258,7 +247,7 @@ const TaskListItem = ({
             )}
           </Flex.Box>
         </Flex.Box>
-        <Text.Text level="tiny" color={10}>
+        <Text.Text level="tiny" color={8}>
           {parseType(task_?.type ?? "")}
         </Text.Text>
       </Flex.Box>
@@ -301,175 +290,5 @@ const TaskListItem = ({
         </Button.Button>
       )}
     </Select.Item>
-  );
-};
-
-interface ContextMenuProps extends Store.UseItemsProps<task.Key, task.Task> {
-  onDelete: (keys: task.Key[]) => void;
-  onStart: (keys: task.Key[]) => void;
-  onStop: (keys: task.Key[]) => void;
-  onEdit: (key: task.Key) => void;
-  onEnableDataSaving: (keys: task.Key[]) => void;
-  onDisableDataSaving: (keys: task.Key[]) => void;
-}
-
-const ContextMenu = ({
-  keys,
-  getItem,
-  subscribe,
-  onDelete,
-  onStart,
-  onStop,
-  onEdit,
-  onEnableDataSaving,
-  onDisableDataSaving,
-}: ContextMenuProps) => {
-  const selectedTasks = Store.useItems({ keys, subscribe, getItem });
-  const activeRange = Range.useResolve();
-  const snapshotToActiveRange = useRangeSnapshot();
-  const ontologyIDs = task.ontologyID(keys);
-  const hasCreatePermission = Access.useCreateGranted(task.TYPE_ONTOLOGY_ID);
-  const hasDeletePermission = Access.useDeleteGranted(ontologyIDs);
-  const hasUpdatePermission = Access.useUpdateGranted(ontologyIDs);
-  const canControl = Framer.useCanCommand();
-
-  const canStart = selectedTasks.some(
-    ({ status }) => status?.details.running === false,
-  );
-  const canStop = selectedTasks.some(({ status }) => status?.details.running === true);
-  const redeployKeys = selectedTasks
-    .filter((t) => t.status?.details.running === true && task.drifted(t.payload))
-    .map(({ key }) => key);
-  const someSelected = selectedTasks.length > 0;
-  const isSingle = selectedTasks.length === 1;
-
-  // Only tasks with a dataSavingDisabled field in their config (primarily read
-  // tasks) are eligible for these menu items. Tasks without this field are excluded.
-  const dataSavingTasks = selectedTasks.filter(
-    ({ config }) =>
-      config != null && typeof config === "object" && "dataSavingDisabled" in config,
-  );
-  const canEnableDataSaving = dataSavingTasks.some(
-    ({ config }) =>
-      config != null &&
-      typeof config === "object" &&
-      "dataSavingDisabled" in config &&
-      config.dataSavingDisabled === true,
-  );
-  const canDisableDataSaving = dataSavingTasks.some(
-    ({ config }) =>
-      config != null &&
-      typeof config === "object" &&
-      "dataSavingDisabled" in config &&
-      config.dataSavingDisabled === false,
-  );
-
-  const addStatus = Status.useAdder();
-  const copyLinkToClipboard = Core.useCopyLinkToClipboard();
-
-  const handleExport = Export.useResource();
-  const handleLink = (key: task.Key) => {
-    const name = selectedTasks.find((t) => t.key === key)?.name;
-    if (name == null)
-      return addStatus({
-        variant: "error",
-        message: "Failed to copy link",
-        description: "The task no longer exists.",
-      });
-    copyLinkToClipboard({ name, ontologyID: task.ontologyID(key) });
-  };
-  const showSnapshotToActiveRange =
-    activeRange?.variant === "persisted" && selectedTasks.length > 0;
-  return (
-    <PlatformContextMenu.Menu>
-      {canControl && (
-        <>
-          {canStart && (
-            <Menu.Item itemKey="start" onClick={() => onStart(keys)}>
-              <Icon.Play />
-              Start
-            </Menu.Item>
-          )}
-          {canStop && (
-            <Menu.Item itemKey="stop" onClick={() => onStop(keys)}>
-              <Icon.Stop />
-              Stop
-            </Menu.Item>
-          )}
-          {redeployKeys.length > 0 && (
-            <Menu.Item
-              className={CSS.BE("task", "redeploy-item")}
-              itemKey="redeploy"
-              onClick={() => onStart(redeployKeys)}
-            >
-              <Icon.Refresh />
-              Redeploy
-            </Menu.Item>
-          )}
-        </>
-      )}
-      <Menu.Divider />
-      {hasUpdatePermission && isSingle && (
-        <Menu.Item itemKey="edit" onClick={() => onEdit(keys[0])}>
-          <Icon.Edit />
-          Edit configuration
-        </Menu.Item>
-      )}
-      {hasUpdatePermission && isSingle && (
-        <PlatformContextMenu.RenameItem onClick={() => Text.edit(`text-${keys[0]}`)} />
-      )}
-      <Menu.Divider />
-      {hasUpdatePermission && (
-        <>
-          {canEnableDataSaving && (
-            <Menu.Item
-              itemKey="enableDataSaving"
-              onClick={() => onEnableDataSaving(keys)}
-            >
-              <Icon.Save />
-              Enable data saving
-            </Menu.Item>
-          )}
-          {canDisableDataSaving && (
-            <Menu.Item
-              itemKey="disableDataSaving"
-              onClick={() => onDisableDataSaving(keys)}
-            >
-              <Icon.Disable />
-              Disable data saving
-            </Menu.Item>
-          )}
-        </>
-      )}
-      {hasCreatePermission && showSnapshotToActiveRange && (
-        <Range.SnapshotMenuItem
-          range={activeRange}
-          key="snapshot"
-          onClick={() =>
-            snapshotToActiveRange({
-              tasks: selectedTasks.map(({ name, ontologyID: { key } }) => ({
-                key,
-                name,
-              })),
-            })
-          }
-        />
-      )}
-      <Menu.Divider />
-      {isSingle && (
-        <>
-          <Export.ContextMenuItem
-            onClick={() => handleExport(task.ontologyID(keys[0]))}
-          />
-          <Link.CopyContextMenuItem onClick={() => handleLink(keys[0])} />
-        </>
-      )}
-      <Menu.Divider />
-      {hasDeletePermission && someSelected && (
-        <PlatformContextMenu.DeleteItem onClick={() => onDelete(keys)} />
-      )}
-      <Menu.Divider />
-      <PlatformContextMenu.ReloadConsoleItem />
-    </PlatformContextMenu.Menu>
   );
 };

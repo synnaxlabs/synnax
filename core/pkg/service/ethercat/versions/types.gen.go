@@ -11,63 +11,79 @@
 
 package versions
 
-import "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v2"
+import "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v4"
 
 // BaseReadChannel carries the fields every EtherCAT read channel shares.
-type BaseReadChannel = v2.BaseReadChannel
+type BaseReadChannel = v4.BaseReadChannel
 
 // ReadChannel is a single EtherCAT read channel (TxPDO, slave to master). The type
 // field selects how the PDO entry is addressed.
-type ReadChannel = v2.ReadChannel
-type ReadChannelVariant = v2.ReadChannelVariant
-type ReadChannelType = v2.ReadChannelType
+type ReadChannel = v4.ReadChannel
+
+// ReadChannelVariant is implemented by every ReadChannel variant.
+type ReadChannelVariant = v4.ReadChannelVariant
+
+// ReadChannelType is the "type" value that selects a variant of ReadChannel.
+type ReadChannelType = v4.ReadChannelType
 
 const (
 	// EntryReadChannelType addresses a PDO entry by its CoE index and sub-index.
-	EntryReadChannelType ReadChannelType = v2.EntryReadChannelType
+	EntryReadChannelType ReadChannelType = v4.EntryReadChannelType
 	// UnresolvedReadChannelType is a channel whose PDO entry name matched no single
 	// entry on its slave. It must be given an entry before the task runs.
-	UnresolvedReadChannelType ReadChannelType = v2.UnresolvedReadChannelType
+	UnresolvedReadChannelType ReadChannelType = v4.UnresolvedReadChannelType
 )
 
 // EntryReadChannel addresses a PDO entry by its CoE index and sub-index.
-type EntryReadChannel = v2.EntryReadChannel
+type EntryReadChannel = v4.EntryReadChannel
 
 // UnresolvedReadChannel is a channel whose PDO entry name matched no single entry on
 // its slave. It must be given an entry before the task runs.
-type UnresolvedReadChannel = v2.UnresolvedReadChannel
+type UnresolvedReadChannel = v4.UnresolvedReadChannel
 
 // BaseWriteChannel carries the fields every EtherCAT write channel shares.
-type BaseWriteChannel = v2.BaseWriteChannel
+type BaseWriteChannel = v4.BaseWriteChannel
 
 // WriteChannel is a single EtherCAT write channel (RxPDO, master to slave). The type
 // field selects how the PDO entry is addressed.
-type WriteChannel = v2.WriteChannel
-type WriteChannelVariant = v2.WriteChannelVariant
-type WriteChannelType = v2.WriteChannelType
+type WriteChannel = v4.WriteChannel
+
+// WriteChannelVariant is implemented by every WriteChannel variant.
+type WriteChannelVariant = v4.WriteChannelVariant
+
+// WriteChannelType is the "type" value that selects a variant of WriteChannel.
+type WriteChannelType = v4.WriteChannelType
 
 const (
 	// EntryWriteChannelType addresses a PDO entry by its CoE index and sub-index.
-	EntryWriteChannelType WriteChannelType = v2.EntryWriteChannelType
+	EntryWriteChannelType WriteChannelType = v4.EntryWriteChannelType
 	// UnresolvedWriteChannelType is a channel whose PDO entry name matched no single
 	// entry on its slave. It must be given an entry before the task runs.
-	UnresolvedWriteChannelType WriteChannelType = v2.UnresolvedWriteChannelType
+	UnresolvedWriteChannelType WriteChannelType = v4.UnresolvedWriteChannelType
 )
 
 // EntryWriteChannel addresses a PDO entry by its CoE index and sub-index.
-type EntryWriteChannel = v2.EntryWriteChannel
+type EntryWriteChannel = v4.EntryWriteChannel
 
 // UnresolvedWriteChannel is a channel whose PDO entry name matched no single entry on
 // its slave. It must be given an entry before the task runs.
-type UnresolvedWriteChannel = v2.UnresolvedWriteChannel
+type UnresolvedWriteChannel = v4.UnresolvedWriteChannel
 
 // ReadConfig configures an EtherCAT read task. Each channel addresses a PDO entry on
 // its own slave; all slaves must share one network interface.
-type ReadConfig = v2.ReadConfig
+type ReadConfig = v4.ReadConfig
 
 // WriteConfig configures an EtherCAT write task. Each channel addresses a PDO entry on
 // its own slave; all slaves must share one network interface.
-type WriteConfig = v2.WriteConfig
+type WriteConfig = v4.WriteConfig
 
 // ScanConfig configures an EtherCAT scan task.
-type ScanConfig = v2.ScanConfig
+type ScanConfig = v4.ScanConfig
+
+// StartupParameter is a CoE object that the Driver writes to a slave in PRE-OP, before
+// the slave moves to SAFE-OP.
+type StartupParameter = v4.StartupParameter
+
+// SlaveStartupParameters holds the startup parameters that a read task writes to one
+// slave.
+type SlaveStartupParameters = v4.SlaveStartupParameters

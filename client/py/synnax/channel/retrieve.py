@@ -9,44 +9,44 @@
 
 from __future__ import annotations
 
-from uuid import UUID
-
-from pydantic import BaseModel, Field
+import json
 
 from alamos import NOOP, Instrumentation, trace
 from freighter import UnaryClient
-from synnax.channel.payload import (
-    Key,
-    NormalizedNameResult,
-    Params,
-    Payload,
-    normalize_params,
-)
+from synnax.channel.payload import Key, Lookup, Params, Payload, lookups
+from synnax.channel.types_gen import RetrieveRequest, RetrieveResponse, Where
 from synnax.exceptions import NotFoundError
-from x.telem import DataType
+from x import filter
 
 
-class Request(BaseModel):
-    """The filters for a channel retrieval. A field left as None does not filter."""
-
-    names: list[str] | None = None
-    keys: list[int] | None = None
-    search_term: str | None = None
-    data_types: list[DataType] | None = None
-    not_data_types: list[DataType] | None = None
-    virtual: bool | None = None
-    is_index: bool | None = None
-    internal: bool | None = None
-    range_key: UUID | None = None
-    node_key: int | None = None
-    limit: int | None = None
-    offset: int | None = None
-    status_included: bool = Field(default=False, serialization_alias="include_status")
+def _lookup_where(lookup: Lookup) -> Where:
+    if isinstance(lookup, str):
+        return Where(path=filter.Set[str](eq=lookup))
+    return Where(key=filter.Set[Key](eq=lookup))
 
 
-class _Response(BaseModel):
-    channels: list[Payload] = Field(default_factory=list)
-    not_found: list[str] | None = Field(default_factory=list)
+def list_where(channels: Params) -> Where | None:
+    """Returns the filter that selects the channels at the keys and the paths of
+    channels, which the Core reads, or None when channels holds none.
+    """
+    refs = lookups(channels)
+    keys = [r for r in refs if not isinstance(r, str)]
+    paths = [r for r in refs if isinstance(r, str)]
+    by_key = Where(key=filter.Set[Key](in_=keys))
+    by_path = Where(path=filter.Set[str](in_=paths))
+    if len(paths) == 0:
+        return by_key if len(keys) > 0 else None
+    if len(keys) == 0:
+        return by_path
+    return Where(or_=[by_key, by_path])
+
+
+def lookup_request(channels: Params) -> RetrieveRequest:
+    """Returns the strict request that looks up each key and path of channels in the
+    Core, in order. The Core returns one channel for each lookup, a repeat included.
+    """
+    where = Where(or_=[_lookup_where(r) for r in lookups(channels)])
+    return RetrieveRequest(where=where, strict=True)
 
 
 class Retriever:
@@ -66,44 +66,59 @@ class Retriever:
 
     @trace("debug")
     def retrieve(self, channels: Params) -> list[Payload]:
-        normal = normalize_params(channels)
-        if len(normal.channels) == 0:
+        """Returns the channels at the keys and the paths of channels. A key or a path
+        that no channel holds returns no channel.
+        """
+        where = list_where(channels)
+        if where is None:
             return []
-        if isinstance(normal, NormalizedNameResult):
-            req = Request(names=normal.channels)
-        else:
-            req = Request(keys=normal.channels)
-        return self._exec_retrieve(req)
+        return self.filter(RetrieveRequest(where=where))
 
     @trace("debug")
-    def retrieve_one(self, param: Key | str) -> Payload:
-        req = Request()
-        if isinstance(param, Key):
-            req.keys = [param]
-        else:
-            req.names = [param]
-        channels = self._exec_retrieve(req)
-        if len(channels) == 0:
-            raise NotFoundError(f"Could not find channel matching {param}")
-        return channels[0]
+    def look_up(self, channels: Params) -> list[Payload]:
+        """Looks up the channel of each key and path of channels, in order, a repeat
+        included. Keys alone are read as retrieve reads them. Otherwise, the Core reads
+        each string: one with no '.' is the channel of that name at the top level, and
+        one that holds only digits is a key.
+
+        :raises NotFoundError: If a lookup finds no channel. For a path, the error names
+            the paths of the channels of its name that the caller can see.
+        :raises AccessDenied: If channels holds a path, and a lookup finds a channel
+            that the caller cannot retrieve.
+        """
+        refs = lookups(channels)
+        keys = [r for r in refs if not isinstance(r, str)]
+        if len(keys) < len(refs):
+            return self.filter(lookup_request(refs))
+        by_key = {ch.key: ch for ch in self.retrieve(keys)}
+        missing = [k for k in keys if k not in by_key]
+        if len(missing) > 0:
+            raise NotFoundError(f"channels not found matching {json.dumps(missing)}")
+        return [by_key[k] for k in keys]
 
     @trace("debug")
-    def filter(self, req: Request) -> list[Payload]:
-        return self._exec_retrieve(req)
+    def look_up_found(self, channels: Params) -> dict[Lookup, Payload]:
+        """Looks up each key and path of channels as look_up does, and returns the
+        channel of each lookup that finds one, keyed by the lookup as given. A lookup
+        that finds no channel is left out.
+        """
+        refs = lookups(channels)
+        keys = [r for r in refs if not isinstance(r, str)]
+        if len(keys) == len(refs):
+            by_key = {ch.key: ch for ch in self.retrieve(keys)}
+            return {k: by_key[k] for k in keys if k in by_key}
+        try:
+            return dict(zip(refs, self.look_up(refs), strict=True))
+        except NotFoundError:
+            found: dict[Lookup, Payload] = {}
+            for ref in refs:
+                try:
+                    found[ref] = self.look_up(ref)[0]
+                except NotFoundError:
+                    continue
+            return found
 
-    def _exec_retrieve(self, req: Request) -> list[Payload]:
-        return self._client.send("/channel/retrieve", req, _Response).channels
-
-
-def retrieve_required(r: Retriever, channels: Params) -> list[Payload]:
-    normal = normalize_params(channels)
-    results = r.retrieve(channels)
-    found: set[Key | str]
-    if isinstance(normal, NormalizedNameResult):
-        found = {c.name for c in results}
-    else:
-        found = {c.key for c in results}
-    not_found: list[Key | str] = [p for p in normal.channels if p not in found]
-    if len(not_found) > 0:
-        raise NotFoundError(f"Could not find channels: {not_found}")
-    return results
+    @trace("debug")
+    def filter(self, req: RetrieveRequest) -> list[Payload]:
+        """Returns the channels req selects."""
+        return self._client.send("/channel/retrieve", req, RetrieveResponse).channels

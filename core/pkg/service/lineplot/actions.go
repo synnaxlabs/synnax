@@ -13,26 +13,71 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	v8 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v8"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	v10 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v10"
+	v11 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v11"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/patch"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
 // Handle returns an error wrapping validate.ErrValidation, as only the Core creates a
 // line plot.
 func (CreatePayload) Handle(LinePlot) (LinePlot, error) {
-	return LinePlot{}, errors.Wrap(
-		validate.ErrValidation, "only the Core dispatches a line plot create",
-	)
+	return LinePlot{}, actions.CoreOnlyError("a line plot create")
 }
 
-// Handle replaces the line plot's name.
-func (p RenamePayload) Handle(state LinePlot) (LinePlot, error) {
-	state.Name = p.Name
+// Handle applies the set to the line plot's name, group, or project.
+func (p SetPayload) Handle(state LinePlot) (LinePlot, error) {
+	return edit(state, patch.Set(p).Apply)
+}
+
+// Handle applies the remove to the line plot's name, group, or project.
+func (p RemovePayload) Handle(state LinePlot) (LinePlot, error) {
+	return edit(state, patch.Remove(p).Apply)
+}
+
+// Handle applies the insert to the line plot's name, group, or project.
+func (p InsertPayload) Handle(state LinePlot) (LinePlot, error) {
+	return edit(state, patch.Insert(p).Apply)
+}
+
+// Handle applies the move to the line plot's name, group, or project.
+func (p MovePayload) Handle(state LinePlot) (LinePlot, error) {
+	return edit(state, patch.Move(p).Apply)
+}
+
+// document is the part of a line plot that path actions edit.
+type document struct {
+	Name    string       `json:"name"`
+	Group   *group.Key   `json:"group,omitzero"`
+	Project *project.Key `json:"project,omitzero"`
+}
+
+// edit applies a path action to a copy of the line plot's document. A document that
+// gains a member it does not declare is rejected.
+func edit(state LinePlot, apply func(map[string]any) error) (LinePlot, error) {
+	d, err := patch.Edit(
+		document{Name: state.Name, Group: state.Group, Project: state.Project},
+		apply,
+	)
+	if err != nil {
+		return LinePlot{}, err
+	}
+	state.Name, state.Group, state.Project = d.Name, d.Group, d.Project
 	return state, nil
 }
+
+func newSetAction(s patch.Set) Action { return NewSetAction(SetPayload(s)) }
+
+func newRemoveAction(r patch.Remove) Action { return NewRemoveAction(RemovePayload(r)) }
 
 // Handle sets whether the plot title is shown above the plot.
 func (p SetTitleVisiblePayload) Handle(state LinePlot) (LinePlot, error) {
@@ -76,7 +121,7 @@ func (p AddChannelPayload) Handle(state LinePlot) (LinePlot, error) {
 		return state, nil
 	}
 	*slice = append(*slice, p.Channel)
-	state.Lines = v8.ReconcileLines(state.Key, state.Channels, state.Lines)
+	state.Lines = v10.ReconcileLines(state.Key, state.Channels, state.Lines)
 	return state, nil
 }
 
@@ -96,7 +141,7 @@ func (p RemoveChannelPayload) Handle(state LinePlot) (LinePlot, error) {
 		*slice,
 		func(c channel.Key) bool { return c == p.Channel },
 	)
-	state.Lines = v8.ReconcileLines(state.Key, state.Channels, state.Lines)
+	state.Lines = v10.ReconcileLines(state.Key, state.Channels, state.Lines)
 	return state, nil
 }
 
@@ -114,7 +159,7 @@ func (p SetChannelsPayload) Handle(state LinePlot) (LinePlot, error) {
 	}
 	slice := yAxisSlice(&state.Channels, p.AxisKey)
 	*slice = slices.Clone(p.Channels)
-	state.Lines = v8.ReconcileLines(state.Key, state.Channels, state.Lines)
+	state.Lines = v10.ReconcileLines(state.Key, state.Channels, state.Lines)
 	return state, nil
 }
 
@@ -132,15 +177,15 @@ func (p SetXChannelPayload) Handle(state LinePlot) (LinePlot, error) {
 			p.AxisKey,
 		)
 	}
-	state.Lines = v8.ReconcileLines(state.Key, state.Channels, state.Lines)
+	state.Lines = v10.ReconcileLines(state.Key, state.Channels, state.Lines)
 	return state, nil
 }
 
-// Handle appends the range reference to the plot's ranges. No-op when an equal
-// reference is already present.
+// Handle appends the range reference to the plot's ranges. No-op when a reference to
+// the same range or window is already present.
 func (p AddRangePayload) Handle(state LinePlot) (LinePlot, error) {
 	if slices.ContainsFunc(state.Ranges, func(r ranger.Ref) bool {
-		return reflect.DeepEqual(r, p.Range)
+		return v11.SameRange(r, p.Range)
 	}) {
 		return state, nil
 	}
@@ -148,20 +193,146 @@ func (p AddRangePayload) Handle(state LinePlot) (LinePlot, error) {
 	return state, nil
 }
 
-// Handle removes the reference equal to Range from the plot's ranges. No-op when no
-// reference is equal.
+// Handle removes the reference to the same range or window as Range from the plot's
+// ranges. No-op when there is none. Relative x axes return to absolute time when no
+// range left has a zero.
 func (p RemoveRangePayload) Handle(state LinePlot) (LinePlot, error) {
-	state.Ranges = slices.DeleteFunc(
+	next := slices.DeleteFunc(
 		slices.Clone(state.Ranges),
-		func(r ranger.Ref) bool { return reflect.DeepEqual(r, p.Range) },
+		func(r ranger.Ref) bool { return v11.SameRange(r, p.Range) },
 	)
+	if len(next) == len(state.Ranges) {
+		return state, nil
+	}
+	state.Ranges = next
+	return absoluteWithoutZero(state), nil
+}
+
+// Handle replaces the plot's range references, dropping each reference to a range or
+// window that an earlier one names. A reference to a range or window the plot already
+// shows keeps its T0 and color unless the new reference sets them. Lines style
+// channels, so they are unaffected. No-op when no reference is added, removed, or
+// changed. Relative x axes return to absolute time when no range left has a zero.
+func (p SetRangesPayload) Handle(state LinePlot) (LinePlot, error) {
+	next := v11.UniqueRanges(p.Ranges)
+	for i, r := range next {
+		idx := slices.IndexFunc(state.Ranges, func(o ranger.Ref) bool {
+			return v11.SameRange(o, r)
+		})
+		if idx != -1 {
+			next[i] = keepSettings(state.Ranges[idx], r)
+		}
+	}
+	if containsEach(state.Ranges, next) && containsEach(next, state.Ranges) {
+		return state, nil
+	}
+	state.Ranges = next
+	return absoluteWithoutZero(state), nil
+}
+
+// containsEach returns true if refs has a reference to each range or window of want,
+// with the same T0 and color.
+func containsEach(refs, want []ranger.Ref) bool {
+	for _, w := range want {
+		if !slices.ContainsFunc(refs, func(r ranger.Ref) bool {
+			return v11.SameRange(r, w) && sameSettings(r, w)
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
+// sameSettings returns true if a and b have the same T0 and color.
+func sameSettings(a, b ranger.Ref) bool {
+	aT0, aColor := settings(a)
+	bT0, bColor := settings(b)
+	return reflect.DeepEqual(aT0, bT0) && reflect.DeepEqual(aColor, bColor)
+}
+
+// hasZero returns true if a relative x axis draws r: a saved range and a fixed window
+// have a zero, and a rolling window has none.
+func hasZero(r ranger.Ref) bool {
+	switch v := r.Variant.(type) {
+	case ranger.KeyRef:
+		return true
+	case ranger.WindowRef:
+		_, static := v.Window.Variant.(telem.StaticWindow)
+		return static
+	}
+	return false
+}
+
+// absoluteWithoutZero sets each relative x axis of state to absolute time when no range
+// of the plot has a zero, as a relative axis would draw nothing.
+func absoluteWithoutZero(state LinePlot) LinePlot {
+	if slices.ContainsFunc(state.Ranges, hasZero) {
+		return state
+	}
+	for _, axis := range []*Axis{&state.Axes.X1, &state.Axes.X2} {
+		if isRelative(axis.TimeMode) {
+			setTimeMode(axis, nil)
+		}
+	}
+	return state
+}
+
+// keepSettings returns next with the T0 and color of prev in each field next leaves
+// unset.
+func keepSettings(prev, next ranger.Ref) ranger.Ref {
+	t0, c := settings(prev)
+	switch n := next.Variant.(type) {
+	case ranger.KeyRef:
+		n.T0 = lo.CoalesceOrEmpty(n.T0, t0)
+		n.Color = lo.CoalesceOrEmpty(n.Color, c)
+		return ranger.Ref{Variant: n}
+	case ranger.WindowRef:
+		n.Color = lo.CoalesceOrEmpty(n.Color, c)
+		return ranger.Ref{Variant: n}
+	}
+	return next
+}
+
+// settings returns the T0 and color of r. A window has no T0.
+func settings(r ranger.Ref) (*telem.TimeStamp, *color.Ref) {
+	switch v := r.Variant.(type) {
+	case ranger.KeyRef:
+		return v.T0, v.Color
+	case ranger.WindowRef:
+		return nil, v.Color
+	}
+	return nil, nil
+}
+
+// Handle sets the zero of the saved range on a relative time axis. A nil T0 resets it
+// to the range start.
+func (p SetRangeT0Payload) Handle(state LinePlot) (LinePlot, error) {
+	state.Ranges = slices.Clone(state.Ranges)
+	for i, r := range state.Ranges {
+		if k, ok := r.Variant.(ranger.KeyRef); ok && k.Key == p.Range {
+			k.T0 = p.T0
+			state.Ranges[i].Variant = k
+		}
+	}
 	return state, nil
 }
 
-// Handle replaces the plot's range references. Lines style channels, so they are
-// unaffected.
-func (p SetRangesPayload) Handle(state LinePlot) (LinePlot, error) {
-	state.Ranges = slices.Clone(p.Ranges)
+// Handle sets the color of the reference to the same range or window as Range.
+func (p SetRangeColorPayload) Handle(state LinePlot) (LinePlot, error) {
+	state.Ranges = slices.Clone(state.Ranges)
+	for i, r := range state.Ranges {
+		if !v11.SameRange(r, p.Range) {
+			continue
+		}
+		switch v := r.Variant.(type) {
+		case ranger.KeyRef:
+			v.Color = &p.Color
+			state.Ranges[i].Variant = v
+		case ranger.WindowRef:
+			v.Color = &p.Color
+			state.Ranges[i].Variant = v
+		}
+	}
 	return state, nil
 }
 
@@ -195,11 +366,18 @@ func (p SetAxisLabelLevelPayload) Handle(state LinePlot) (LinePlot, error) {
 	return state, nil
 }
 
-// Handle sets the axis value-space window together with its per-edge auto flags.
+// Handle sets the axis value-space window together with its per-edge auto flags. A
+// manual edge without bounds is invalid, since absent bounds mean both edges are auto.
 func (p SetAxisBoundsPayload) Handle(state LinePlot) (LinePlot, error) {
 	axis := axisPointer(&state.Axes, p.Key)
 	if axis == nil {
 		return LinePlot{}, unknownAxisKey(p.Key)
+	}
+	if p.Bounds == nil && (p.ManualBounds.Lower || p.ManualBounds.Upper) {
+		return LinePlot{}, errors.Wrap(
+			validate.ErrValidation,
+			"a manual edge needs bounds",
+		)
 	}
 	axis.Bounds = p.Bounds
 	axis.ManualBounds = p.ManualBounds
@@ -224,6 +402,38 @@ func (p SetAxisTypePayload) Handle(state LinePlot) (LinePlot, error) {
 	}
 	axis.Type = p.Type
 	return state, nil
+}
+
+// Handle sets where the x axis named by Key draws the ranges. A nil mode is absolute. A
+// change of mode resets the axis bounds to auto, as they mean nothing in another mode.
+func (p SetAxisTimeModePayload) Handle(state LinePlot) (LinePlot, error) {
+	var axis *Axis
+	switch p.Key {
+	case XAxisKeyX1:
+		axis = &state.Axes.X1
+	case XAxisKeyX2:
+		axis = &state.Axes.X2
+	default:
+		return LinePlot{}, errors.Wrapf(
+			validate.ErrValidation,
+			"unknown x-axis %q",
+			p.Key,
+		)
+	}
+	setTimeMode(axis, p.TimeMode)
+	return state, nil
+}
+
+func isRelative(m *TimeMode) bool { return m != nil && *m == TimeModeRelative }
+
+// setTimeMode sets the time mode of axis. A change of mode resets its bounds to auto,
+// as they mean nothing in another mode.
+func setTimeMode(axis *Axis, mode *TimeMode) {
+	if isRelative(axis.TimeMode) != isRelative(mode) {
+		axis.Bounds = nil
+		axis.ManualBounds = ManualBounds{}
+	}
+	axis.TimeMode = mode
 }
 
 func unknownAxisKey(k AxisKey) error {

@@ -9,17 +9,22 @@
 
 import {
   NotFoundError,
-  type ontology,
+  type panel,
   type project,
+  type resource,
   type Synnax,
 } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
-import { type Icon } from "@synnaxlabs/lyra/icon";
+import type { Icon } from "@synnaxlabs/lyra/icon";
+import type { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type Triggers } from "@synnaxlabs/lyra/triggers";
-import { Access, type Flux, Panel } from "@synnaxlabs/pluto";
-import { type record } from "@synnaxlabs/x";
+import { Access, type Flux, Panel, Synnax as PSynnax } from "@synnaxlabs/pluto";
+import type { record } from "@synnaxlabs/x";
 import { type FC, lazy, type LazyExoticComponent, type ReactElement } from "react";
+import { useStore } from "react-redux";
+
+import { useFocusedResource } from "@/platform/panel/useFocusedResource";
+import type { Session } from "@/session";
 
 export interface TabNameProps extends Pick<
   Text.TextProps,
@@ -36,7 +41,7 @@ export interface Content extends FC<record.Empty> {}
 export interface RestoreParams {
   client: Synnax;
   project: project.Key;
-  resource: ontology.ID;
+  resource: resource.ID;
 }
 
 export interface ResourceGuardProps {
@@ -47,12 +52,30 @@ export interface ResourceGuardProps {
 
 export interface Guard extends FC<ResourceGuardProps> {}
 
+/** An entry of the shortcut sheet for a mouse gesture of a tab. */
+export interface GestureEntry {
+  key: string;
+  name: string;
+  bindings: Shortcut.Binding[];
+}
+
+export interface GesturesParams {
+  state: Session.State;
+  client: Synnax;
+  /** The key of the resource that the tab shows. */
+  key: string;
+}
+
 export interface Tab {
+  /** What the tab shows, such as "Schematic". It names the keys of the tab. */
+  title: string;
   Content: Content | LazyExoticComponent<Content>;
   Name: TabName;
   /** Represents the tab as a glyph alone, e.g. on the bottom toolbar button.
    * Rendered inside the tab's panel and tab scope. */
   Icon: TabIcon;
+  /** Key of the pickable icon that a panel created to hold the tab takes. */
+  iconKey?: string;
   Toolbar?: Toolbar | LazyExoticComponent<Toolbar>;
   /**
    * Re-creates the tab's deleted resource from the corpse held by the client's
@@ -66,19 +89,46 @@ export interface Tab {
    * Absent for view tabs, which address no resource of their own.
    */
   Guard?: Guard;
+  /**
+   * Lists the mouse gestures of the tab in its current mode, such as the drag that
+   * pans a plot. Absent for types that take none.
+   */
+  gestures?: (params: GesturesParams) => GestureEntry[];
 }
 
 export interface Tabs extends Record<string, Tab> {}
+
+/** A lazy component that specs can load before it first renders. */
+export interface LazyComponent<
+  P extends object = record.Empty,
+> extends LazyExoticComponent<FC<P>> {
+  /** Loads the module ahead of the first render. The module loads only once. */
+  preload: () => Promise<void>;
+}
 
 /**
  * Returns a component that loads the export `name` of `load`'s module on first render,
  * keeping that module out of the startup bundle. Tabs render it inside a Suspense
  * boundary.
  */
-export const lazyComponent = <K extends string, C extends FC<record.Empty>>(
-  load: () => Promise<Record<K, C>>,
+export const lazyComponent = <K extends string, P extends object = record.Empty>(
+  load: () => Promise<Record<K, FC<P>>>,
   name: K,
-): LazyExoticComponent<C> => lazy(async () => ({ default: (await load())[name] }));
+): LazyComponent<P> => {
+  let loaded: Promise<FC<P>> | undefined;
+  const loadComponent = async (): Promise<FC<P>> => {
+    loaded ??= load().then((module) => module[name]);
+    return await loaded;
+  };
+  return Object.assign(
+    lazy(async () => ({ default: await loadComponent() })),
+    {
+      preload: async () => {
+        await loadComponent();
+      },
+    },
+  );
+};
 
 const [RendererContext, useRendererContext] = context.create<Tabs>({
   defaultValue: {},
@@ -94,6 +144,29 @@ export const useTab = (): Tab => {
   const renderer = useRendererContext()[type];
   if (renderer == null) throw new NotFoundError(`no renderer for tab type ${type}`);
   return renderer;
+};
+
+/** Returns a function giving the {@link Tab.iconKey} registered for a tab's type. */
+export const useGetIconKey = (): ((tab: panel.Tab) => string | undefined) => {
+  const tabs = useRendererContext();
+  return (tab) =>
+    tabs[tab.variant === "resource" ? tab.resource.type : tab.type]?.iconKey;
+};
+
+/**
+ * @returns a getter for the mouse gestures of the focused tab of the selected panel, in
+ * the tab's mode at the moment of the call.
+ */
+export const useGetFocusedGestures = (): (() => GestureEntry[]) => {
+  const tabs = useRendererContext();
+  const client = PSynnax.use();
+  const store = useStore<Session.State>();
+  const focused = useFocusedResource();
+  return () => {
+    if (focused == null || client == null) return [];
+    const { gestures } = tabs[focused.type] ?? {};
+    return gestures?.({ state: store.getState(), client, key: focused.key }) ?? [];
+  };
 };
 
 export interface TombstoneService {
@@ -149,17 +222,14 @@ export const createStaticTabName = ({
 export const tabNameID = (tabKey: string): string => `tab-name-${tabKey}`;
 
 /**
- * editTabName starts an in-place edit of the tab's name. Tabs with static names carry no
- * id, so editing one is a no-op.
+ * editTabName starts an in-place edit of the tab's name. Tabs with static names carry
+ * no id, so editing one is a no-op.
  */
 export const editTabName = (tabKey: string): void => {
   const id = tabNameID(tabKey);
   if (document.getElementById(id) == null) return;
   Text.edit(id);
 };
-
-/** Starts an in-place name edit on the focused tab. Bound by the app shell. */
-export const RENAME_TRIGGER: Triggers.Trigger = ["Control", "E"];
 
 export interface EditableTabNameService {
   useEnsure: (args: { key: string }) => void;

@@ -7,33 +7,34 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type FileTransport,
-  type UnaryClient,
-  type WebSocketClient,
+import type {
+  FileTransport,
+  UnaryClient,
+  WebSocketClient,
 } from "@synnaxlabs/freighter";
 import {
   type CrudeSeries,
   type CrudeTimeRange,
   type CrudeTimeStamp,
-  type MultiSeries,
+  errors,
+  MultiSeries,
   TimeRange,
   TimeSpan,
 } from "@synnaxlabs/x";
 
 import { channel } from "@/channel";
-import { type ChannelRetriever } from "@/framer/adapter";
+import type { ChannelRetriever } from "@/framer/adapter";
 import { Deleter } from "@/framer/deleter";
 import { Feed, type FeedOptions } from "@/framer/feed";
 import { Frame } from "@/framer/frame";
-import { AUTO_SPAN, Iterator, type IteratorConfig } from "@/framer/iterator";
+import { Iterator, type IteratorConfig } from "@/framer/iterator";
 import { Reader, type ReadFileOptions, type ReadOptions } from "@/framer/reader";
 import { openStreamer, type Streamer, type StreamerConfig } from "@/framer/streamer";
 import { Writer, type WriterConfig, WriterMode } from "@/framer/writer";
-import { ontology } from "@/ontology";
+import { resource } from "@/resource";
 
-export const ontologyID = ontology.createIDFactory<string>("framer");
-export const TYPE_ONTOLOGY_ID = ontologyID("");
+export const resourceID = resource.createIDFactory<string>("framer");
+export const TYPE_RESOURCE_ID = resourceID("");
 
 /** Config for {@link Client}. */
 export interface ClientConfig {
@@ -48,8 +49,8 @@ export interface ClientConfig {
 }
 
 /**
- * Reads and writes telemetry on a Core. Reach it through `client.telem` rather than
- * building one: `read` and `write` cover one-shot access, and the `open*` methods hand
+ * Reads and writes telemetry on a Core. The `Synnax` client extends it, so do not
+ * build one: `read` and `write` cover one-shot access, and the `open*` methods hand
  * back a long-lived stream the caller must close.
  */
 export class Client {
@@ -96,11 +97,8 @@ export class Client {
 
   /**
    * Opens a new streamer with the provided configuration.
-   * @param config.channels - The channels to stream values from. Can be a key, name,
-   * list of keys, or list of names.
-   * @param config.from - If this parameter is set and is before the current time, the
-   * streamer will first read and receive historical data from before this point and
-   * then will start reading new values.
+   * @param config - The channels to stream values from, as a key, name, list of keys,
+   * or list of names, or a full {@link StreamerConfig}.
    */
   async openStreamer(config: StreamerConfig): Promise<Streamer> {
     return await openStreamer(this.cfg.retrieveChannels, this.cfg.stream, config);
@@ -121,6 +119,8 @@ export class Client {
       openStreamer: async (config) => await this.openStreamer(config),
       readLatest: async (keys, count, tr) =>
         await this.readLatestNFrame(keys, count, tr),
+      readFirst: async (keys) =>
+        await this.reader.read(TimeRange.MAX, keys, { earliest: 1 }),
     });
   }
 
@@ -155,26 +155,25 @@ export class Client {
     channels: channel.Params | Record<channel.Key | channel.Name, CrudeSeries>,
     data?: CrudeSeries | CrudeSeries[],
   ): Promise<void> {
-    if (data == null) {
-      const data_ = channels as Record<channel.Key | channel.Name, CrudeSeries>;
-      const w = await this.openWriter({
-        start,
-        channels: Object.keys(data_),
-        mode: WriterMode.Persist,
-        errOnUnauthorized: true,
-        autoIndexPersistInterval: TimeSpan.MAX,
-      });
-      await w.write(data_);
-      return await w.close();
-    }
+    const isRecord = data == null;
     const w = await this.openWriter({
       start,
-      channels: channels as channel.Params,
+      channels: isRecord
+        ? Object.keys(channels as Record<channel.Key | channel.Name, CrudeSeries>)
+        : (channels as channel.Params),
       mode: WriterMode.Persist,
       errOnUnauthorized: true,
       autoIndexPersistInterval: TimeSpan.MAX,
     });
-    await w.write(channels as channel.Params, data);
+    try {
+      if (isRecord)
+        await w.write(channels as Record<channel.Key | channel.Name, CrudeSeries>);
+      else await w.write(channels as channel.Params, data);
+    } catch (err) {
+      // The write error is the cause; a close error would only hide it.
+      await w.close().catch(() => {});
+      throw errors.fromUnknown(err);
+    }
     await w.close();
   }
 
@@ -185,31 +184,33 @@ export class Client {
    * @throws {NotFoundError} if a channel does not exist.
    */
   async read(
-    tr: CrudeTimeRange,
+    tr: CrudeTimeRange | CrudeTimeRange[],
     channel: channel.Key | channel.Name,
     opts?: ReadOptions,
   ): Promise<MultiSeries>;
   async read(
-    tr: CrudeTimeRange,
+    tr: CrudeTimeRange | CrudeTimeRange[],
     channels: channel.Params,
     opts?: ReadOptions,
   ): Promise<Frame>;
   /**
    * Reads every sample the given channels hold within the time range.
    *
-   * @param tr - the time range to read.
+   * @param tr - the time range to read, or a list of time ranges in any order. The
+   * samples of every range arrive in time order.
    * @param channels - the channels to read, by key or by name.
    * @param opts - see {@link ReadOptions}.
    * @returns a MultiSeries when a single channel is given, a Frame otherwise.
    */
   async read(
-    tr: CrudeTimeRange,
+    tr: CrudeTimeRange | CrudeTimeRange[],
     channels: channel.Params,
     opts?: ReadOptions,
   ): Promise<MultiSeries | Frame> {
-    const { single } = channel.analyzeParams(channels);
-    const fr = await this.reader.read(tr, channels, opts);
-    if (single) return fr.get(channels as channel.Key | channel.Name);
+    const single = typeof channels === "number" || typeof channels === "string";
+    const fr = await this.reader.read(tr, channels, opts, single);
+    // A read of one channel holds only its series, however the lookup keyed them.
+    if (single) return new MultiSeries(fr.series);
     return fr;
   }
 
@@ -217,7 +218,8 @@ export class Client {
    * Reads every sample the given channels hold within the time range as CSV text. The
    * Core writes the CSV, so the caller never holds the whole export in memory.
    *
-   * @param tr - the time range to read.
+   * @param tr - the time range to read, or a list of time ranges in any order. The CSV
+   * has one header, then the rows of every range in time order.
    * @param channels - the channels to read, by key or by name.
    * @param opts - see {@link ReadFileOptions}.
    * @returns the CSV as a stream of bytes.
@@ -226,7 +228,7 @@ export class Client {
    * @throws {ValidationError} if a channel has no index channel.
    */
   async readCSV(
-    tr: CrudeTimeRange,
+    tr: CrudeTimeRange | CrudeTimeRange[],
     channels: channel.Params,
     opts?: ReadFileOptions,
   ): Promise<ReadableStream<Uint8Array>> {
@@ -238,7 +240,8 @@ export class Client {
    * file. The Core writes the file, so the caller never holds the whole export in
    * memory.
    *
-   * @param tr - the time range to read.
+   * @param tr - the time range to read, or a list of time ranges in any order. The file
+   * holds the samples of every range in time order.
    * @param channels - the channels to read, by key or by name.
    * @param opts - see {@link ReadFileOptions}.
    * @returns the TDMS file as a stream of bytes.
@@ -247,7 +250,7 @@ export class Client {
    * @throws {ValidationError} if a channel has no index channel.
    */
   async readTDMS(
-    tr: CrudeTimeRange,
+    tr: CrudeTimeRange | CrudeTimeRange[],
     channels: channel.Params,
     opts?: ReadFileOptions,
   ): Promise<ReadableStream<Uint8Array>> {
@@ -273,9 +276,10 @@ export class Client {
     channels: channel.Params,
     n: number = 1,
   ): Promise<MultiSeries | Frame> {
-    const { single } = channel.analyzeParams(channels);
-    const fr = await this.readLatestNFrame(channels, n);
-    if (single) return fr.get(channels as channel.Key | channel.Name);
+    const single = typeof channels === "number" || typeof channels === "string";
+    const fr = await this.readLatestNFrame(channels, n, TimeRange.MAX, single);
+    // A read of one channel holds only its series, however the lookup keyed them.
+    if (single) return new MultiSeries(fr.series);
     return fr;
   }
 
@@ -283,18 +287,10 @@ export class Client {
     channels: channel.Params,
     n: number,
     tr: TimeRange = TimeRange.MAX,
+    untimed: boolean = false,
   ): Promise<Frame> {
-    const i = await this.openIterator(tr, channels, { chunkSize: n });
-    const frame = new Frame();
-    if (n > 0)
-      try {
-        await i.seekLast();
-        await i.prev(AUTO_SPAN);
-        frame.push(i.value);
-      } finally {
-        await i.close();
-      }
-    return frame;
+    if (n <= 0) return new Frame();
+    return await this.reader.read(tr, channels, { latest: n }, untimed);
   }
 
   /**
@@ -302,10 +298,10 @@ export class Client {
    * permanent.
    */
   async delete(channels: channel.Params, timeRange: CrudeTimeRange): Promise<void> {
-    const { normalized, variant } = channel.analyzeParams(channels);
+    const lookups = channel.lookups(channels);
+    const keys = lookups.filter((l): l is channel.Key => typeof l === "number");
+    const names = lookups.filter((l): l is channel.Name => typeof l === "string");
     const bounds = new TimeRange(timeRange);
-    if (variant === "keys")
-      return await this.deleter.delete({ keys: normalized, bounds });
-    return await this.deleter.delete({ names: normalized, bounds });
+    return await this.deleter.delete({ keys, names, bounds });
   }
 }

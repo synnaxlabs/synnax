@@ -9,15 +9,19 @@
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
 #include <random>
 #include <stdexcept>
+#include <utility>
 
 #include "client/cpp/testutil/testutil.h"
+#include "client/cpp/transport.h"
+#include "freighter/cpp/grpc/grpc.h"
 #include "x/cpp/env/env.h"
 #include "x/cpp/testutil/testutil.h"
 
 synnax::Config test_client_config() {
-    x::env::Parser env("SYNNAX");
+    x::env::Parser env("SYNNAX_TEST");
     synnax::Config cfg;
     cfg.host = env.field("host", cfg.host);
     cfg.port = env.field("port", cfg.port);
@@ -27,6 +31,29 @@ synnax::Config test_client_config() {
 
 synnax::Synnax new_test_client() {
     return synnax::Synnax(test_client_config());
+}
+
+synnax::framer::Client unauthenticated_framer_client(const uint16_t port) {
+    synnax::details::Transport t(
+        port,
+        "127.0.0.1",
+        std::make_shared<freighter::grpc::Pool>()
+    );
+    return {
+        std::move(t.frame_stream),
+        std::move(t.frame_write),
+        synnax::channel::Client(t.chan_retrieve, t.chan_create)
+    };
+}
+
+synnax::Config
+rack_client_config(const synnax::Synnax &client, const synnax::rack::Key key) {
+    const auto api_key = ASSERT_NIL_P(
+        client.api_keys.create("test rack", {"rack", std::to_string(key)})
+    );
+    auto cfg = test_client_config();
+    cfg.api_key = api_key.token;
+    return cfg;
 }
 
 std::mt19937 random_generator(const std::string &suite_name) {
@@ -66,6 +93,19 @@ create_indexed_pair(synnax::Synnax &client) {
         false
     ));
     return {idx, data};
+}
+
+synnax::framer::WriterConfig absolute_writer_config(
+    const std::vector<synnax::channel::Key> &keys,
+    const x::telem::TimeStamp start,
+    const std::string &subject
+) {
+    return synnax::framer::WriterConfig{
+        .channels = keys,
+        .start = start,
+        .authorities = std::vector(keys.size(), x::control::AUTHORITY_ABSOLUTE),
+        .subject = x::control::Subject{subject},
+    };
 }
 
 void assert_frames_equal(

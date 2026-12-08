@@ -14,7 +14,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer"
 	"github.com/synnaxlabs/arc/analyzer/context"
-	"github.com/synnaxlabs/arc/analyzer/function"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
@@ -334,6 +333,14 @@ var _ = Describe("Function Analyzer", func() {
 				).To(Equal(types.Param{Name: "b", Type: types.F64()}))
 			})
 		})
+		DescribeTable("should report a parameter type that does not infer",
+			func(bCtx SpecContext, src string) {
+				analyzeExpectError(bCtx, src, nil, Equal("unknown unit: bogus"))
+			},
+			Entry("an input", `func foo(x f32 bogus) {}`),
+			Entry("a trigger", `func foo() {x f32 bogus} {}`),
+			Entry("an output", `func foo() (a f32 bogus) { a = 1.0 }`),
+		)
 		Describe("error conditions", func() {
 			It("should fail on duplicate function names", func(bCtx SpecContext) {
 				ctx := analyzeProgram(bCtx, `func foo() {} func foo() {}`, nil)
@@ -539,13 +546,22 @@ var _ = Describe("Function Analyzer", func() {
 					"cannot return a value from a function with no return type",
 				),
 			),
-			Entry("missing return in function with return type",
+			Entry(
+				"missing return in function with return type",
 				`func dog() f64 {}`,
-				Equal("function 'dog' must return a value of type f64 on all paths")),
-			Entry("missing return on else path",
+				Equal(
+					"invalid return: function 'dog' must return a value of type f64 on all paths",
+				),
+			),
+			Entry(
+				"missing return on else path",
 				`func dog() f64 { if (5 > 3) { return 2.3 } }`,
-				Equal("function 'dog' must return a value of type f64 on all paths")),
-			Entry("missing return in deeply nested branch",
+				Equal(
+					"invalid return: function 'dog' must return a value of type f64 on all paths",
+				),
+			),
+			Entry(
+				"missing return in deeply nested branch",
 				`func dog() f64 {
 					if (5 > 3) { return 2.3 }
 					else {
@@ -554,7 +570,10 @@ var _ = Describe("Function Analyzer", func() {
 						} else { return 5 }
 					}
 				}`,
-				Equal("function 'dog' must return a value of type f64 on all paths")),
+				Equal(
+					"invalid return: function 'dog' must return a value of type f64 on all paths",
+				),
+			),
 			Entry("concrete f64 expression returned from f32 function",
 				`func dog() {x f64} f32 { return x * 2.0 }`,
 				ContainSubstring("cannot return f64 from 'dog': expected f32")),
@@ -1213,25 +1232,28 @@ var _ = Describe("Function Analyzer", func() {
 				Entry("overflow in default value",
 					`func foo() {x i8 = 128} i8 { return x }`,
 					ContainSubstring("out of range for i8")),
-				Entry("non-integer float to int",
+				Entry(
+					"non-integer float to int",
 					`func foo() {x i32 = 3.14} i32 { return x }`,
-					ContainSubstring("cannot convert non-integer float")),
+					ContainSubstring(
+						"default value of parameter x would be truncated",
+					),
+				),
+				Entry(
+					"format string with a placeholder",
+					`func foo(s str = f"{x}") str { return s }`,
+					ContainSubstring("is not a compile-time constant"),
+				),
 			)
 		})
 	})
 
-	Describe("BlockAlwaysReturns", func() {
-		parseBlock := func(src string) parser.IBlockContext {
-			GinkgoHelper()
-			prog := MustSucceed(parser.Parse(src))
-			return prog.TopLevelItem(0).FunctionDeclaration().Block()
-		}
+	Describe("Return paths", func() {
 		DescribeTable(
-			"should return true when all paths return",
-			func(src string) {
-				Expect(function.BlockAlwaysReturns(parseBlock(src))).To(BeTrue())
+			"should accept a function when all paths return",
+			func(bCtx SpecContext, src string) {
+				analyzeExpectSuccess(bCtx, src, nil)
 			},
-			Entry("bare return", `func f() { return }`),
 			Entry("return with value", `func f() i64 { return 1 }`),
 			Entry(
 				"if/else both return",
@@ -1248,21 +1270,19 @@ var _ = Describe("Function Analyzer", func() {
 			Entry("return after non-returning statement",
 				`func f() i64 { x := 1 return x }`),
 		)
-		DescribeTable("should return false when some paths do not return",
-			func(src string) {
-				Expect(function.BlockAlwaysReturns(parseBlock(src))).To(BeFalse())
+		DescribeTable("should reject a function when some paths do not return",
+			func(bCtx SpecContext, src string) {
+				analyzeExpectError(bCtx, src, nil, Equal(
+					"invalid return: function 'f' must return a value of type i64 on all paths",
+				))
 			},
-			Entry("empty body", `func f() {}`),
-			Entry("no return", `func f() { x := 1 }`),
-			Entry("if without else", `func f() { if 1 > 0 { return } }`),
+			Entry("empty body", `func f() i64 {}`),
+			Entry("if without else", `func f() i64 { if 1 > 0 { return 1 } }`),
 			Entry("if/else with one branch missing return",
-				`func f() { if 1 > 0 { return } else { x := 1 } }`),
+				`func f() i64 { if 1 > 0 { return 1 } else { x := 1 } }`),
 			Entry("if/else-if missing else",
-				`func f() { if 1 > 0 { return } else if 2 > 0 { return } }`),
+				`func f() i64 { if 1 > 0 { return 1 } else if 2 > 0 { return 2 } }`),
 		)
-		It("should return false for nil block", func() {
-			Expect(function.BlockAlwaysReturns(nil)).To(BeFalse())
-		})
 	})
 
 	Describe("Named Output Parameters", func() {
@@ -1379,6 +1399,31 @@ var _ = Describe("Function Analyzer", func() {
 					}
 				`, nil)
 			})
+
+			It("should detect assignment in a for loop", func(bCtx SpecContext) {
+				analyzeExpectSuccess(bCtx, `
+					func compute() (result i64) {
+						for i := range(3) {
+							result = i
+						}
+					}
+				`, nil)
+			})
+
+			It(
+				"should detect assignment in an if in a for loop",
+				func(bCtx SpecContext) {
+					analyzeExpectSuccess(bCtx, `
+					func compute() (result i64) {
+						for i := range(3) {
+							if i > 1 {
+								result = i
+							}
+						}
+					}
+				`, nil)
+				},
+			)
 
 			It("should detect assignment in else clause", func(bCtx SpecContext) {
 				analyzeExpectSuccess(bCtx, `

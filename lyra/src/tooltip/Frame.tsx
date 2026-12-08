@@ -20,15 +20,25 @@ import {
 import { createPortal } from "react-dom";
 
 import { CSS } from "@/css";
-import { useCombinedRefs, useResize, useSyncedRef, useWindowResize } from "@/hooks";
+import {
+  useCombinedRefs,
+  usePopover,
+  useResize,
+  useSyncedRef,
+  useWindowResize,
+} from "@/hooks";
+import { Portal } from "@/portal";
 import { position } from "@/position";
-import { getRootElement } from "@/util/rootElement";
+import { getRootElement } from "@/util";
 
 export interface FrameProps {
   /** The element the frame sits beside. */
   anchor: HTMLElement;
-  /** The preferred location relative to the anchor. Chosen by position when unset. */
-  location?: position.Location;
+  /**
+   * The anchor's corner to open at, or both the anchor's and the frame's corners.
+   * Chosen by position when unset.
+   */
+  location?: position.LocationPreference;
   id?: string;
   className?: string;
   /** Called when the anchor leaves the document or collapses to zero area. */
@@ -44,7 +54,10 @@ const PREFERENCES: position.LocationPreference[] = [
 ];
 const OFFSET = 6;
 
-/** The positioned tooltip box, following its anchor and content through resizes. */
+/**
+ * The positioned tooltip box in the top layer, following its anchor and content through
+ * resizes.
+ */
 export const Frame = ({
   anchor,
   location: locationProp,
@@ -53,6 +66,7 @@ export const Frame = ({
   onAnchorLost,
   children,
 }: FrameProps): ReactElement => {
+  const portalTarget = Portal.useTarget();
   const ref = useRef<HTMLDivElement | null>(null);
   const prevPlacementRef = useRef<position.Preference | null>(null);
   const locationRef = useSyncedRef(locationProp);
@@ -77,10 +91,12 @@ export const Frame = ({
     });
     prevPlacementRef.current = placement;
     const rounded = box.round(adjustedDialog);
-    el.style.left = CSS.px(box.left(rounded));
+    const maxLeft = Math.max(0, window.innerWidth - box.width(rounded));
+    el.style.left = CSS.px(Math.min(box.left(rounded), maxLeft));
     el.style.top = CSS.px(box.top(rounded));
     el.style.transformOrigin = `${placement.dialogCorner.x} ${placement.dialogCorner.y}`;
   };
+  usePopover(ref, true, portalTarget);
   useLayoutEffect(reposition);
   const observeAnchor = useResize(reposition);
   useEffect(() => observeAnchor(anchor), [anchor, observeAnchor]);
@@ -91,11 +107,12 @@ export const Frame = ({
     <div
       id={id}
       role="tooltip"
+      popover="manual"
       ref={combinedRef}
       className={CSS.cls(CSS.B("tooltip"), className)}
     >
       {children}
     </div>,
-    getRootElement(),
+    portalTarget ?? getRootElement(),
   );
 };

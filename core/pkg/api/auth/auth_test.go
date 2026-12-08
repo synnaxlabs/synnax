@@ -11,63 +11,31 @@ package auth_test
 
 import (
 	"context"
+	"time"
 	"uuid"
 
 	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/encoding"
-	"github.com/synnaxlabs/x/encoding/json"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
+	"github.com/synnaxlabs/x/testutil/memkv"
 )
-
-func request(username, pwd string) apiauth.LoginRequest {
-	creds := auth.Credentials{Username: username, Password: pwd}
-	return apiauth.LoginRequest{Credentials: creds}
-}
 
 func requestCtx(ctx context.Context) freighter.Context {
 	return freighter.Context{Context: ctx, Params: freighter.Params{}}
 }
 
-func authed(ctx context.Context, token string) freighter.Context {
-	GinkgoHelper()
-	fctx := requestCtx(ctx)
-	fctx.Variant = freighter.VariantUnary
-	fctx.Set(fiber.HeaderAuthorization, "Bearer "+token)
-	var seen freighter.Context
-	MustSucceed(apiauth.Middleware(authSvc).Exec(fctx, freighter.FinalizerFunc(
-		func(c freighter.Context) (freighter.Context, error) {
-			seen = c
-			return c, nil
-		},
-	)))
-	return seen
-}
-
-func createUser(ctx context.Context, username, pwd string) user.User {
-	GinkgoHelper()
-	u := MustSucceed(userSvc.NewWriter(nil).Create(ctx, user.User{Name: username}))
-	Expect(passwordSvc.NewWriter(nil).Set(ctx, u.OntologyID(), auth.Credentials{
-		Username: username,
-		Password: pwd,
-	})).To(Succeed())
-	return u
-}
-
 func passwordProof(username, pwd string) auth.Proof {
 	return auth.Proof{Variant: auth.PasswordProof{
-		Credentials: auth.Credentials{Username: username, Password: pwd},
+		Username: username, Password: pwd,
 	}}
 }
 
@@ -78,227 +46,84 @@ var _ = Describe("NewService", func() {
 	})
 })
 
-var _ = Describe("Login", func() {
-	It(
-		"Should return a token for the user and the cluster info",
-		func(ctx SpecContext) {
-			res := MustSucceed(
-				apiSvc.Login(requestCtx(ctx), request(creds.Username, creds.Password)),
-			)
-			Expect(res.User.Key).To(Equal(root.Key))
-			session := MustSucceed(authSvc.Authenticate(ctx, res.Token))
-			Expect(session.Subject).To(Equal(root.OntologyID()))
-			Expect(res.ClusterInfo.ClusterKey).To(Equal(node.Cluster.Key().String()))
-			Expect(res.ClusterInfo.NodeKey).To(Equal(node.Cluster.HostKey()))
-			Expect(res.ClusterInfo.NodeTime).ToNot(BeZero())
-		},
-	)
-	It("Should reject a wrong password", func(ctx SpecContext) {
-		Expect(
-			apiSvc.Login(requestCtx(ctx), request(creds.Username, "wrong")),
-		).Error().
-			To(MatchError(auth.ErrInvalidCredentials))
-	})
-	It("Should reject an unknown username", func(ctx SpecContext) {
-		Expect(
-			apiSvc.Login(requestCtx(ctx), request("nobody", creds.Password)),
-		).Error().
-			To(MatchError(auth.ErrInvalidCredentials))
+var _ = Describe("HeldTables", func() {
+	It("Should name the tables of the records that a user holds", func(
+		ctx SpecContext,
+	) {
+		tx := DeferClose(db.OpenTx())
+		k, _ := MustSucceed2(
+			apiKeySvc.NewWriter(tx).Create(ctx, root.ResourceID(), "held", 0),
+		)
+		h := MustSucceed(passwordSvc.Hash(creds.Password))
+		passwords := passwordSvc.NewWriter(tx)
+		Expect(passwords.Set(ctx, root.ResourceID(), creds.Username, h)).To(Succeed())
+		MustSucceed2(authSvc.NewWriter(tx).Open(ctx, root.ResourceID(), k.Key))
+		MustSucceed(oidcSvc.NewWriter(tx).Create(
+			ctx,
+			root.Key,
+			oidc.Account{
+				Provider: "idp",
+				Issuer:   provider.Issuer(),
+				ID:       uuid.New().String(),
+			},
+		),
+		)
+		tables := lo.Map(gorp.ChangesOf(tx), func(c gorp.Change, _ int) string {
+			return c.Record.Table
+		})
+		Expect(tables).To(ConsistOf(apiauth.HeldTables()))
 	})
 })
 
-var _ = Describe("ChangePassword", func() {
-	var own auth.Credentials
-	BeforeEach(func(ctx SpecContext) {
-		own = auth.Credentials{Username: uuid.New().String(), Password: "old"}
-		u := MustSucceed(userSvc.NewWriter(nil).Create(ctx, user.User{
-			Name: own.Username,
+var _ = Describe("Methods", func() {
+	It("Should list the methods the Core accepts and each provider's issuer", func(
+		ctx SpecContext,
+	) {
+		Eventually(func() (apiauth.MethodsResponse, error) {
+			return apiSvc.Methods(ctx, struct{}{})
+		}).Should(Equal(apiauth.MethodsResponse{
+			Methods: []auth.Method{
+				auth.MethodAPIKey,
+				auth.MethodOIDC,
+				auth.MethodPassword,
+			},
+			Providers: []apiauth.OIDCLogin{{
+				Provider:              "idp",
+				Issuer:                provider.Issuer(),
+				AuthorizationEndpoint: provider.Issuer() + "/authorize",
+				ClientID:              testutil.ClientID,
+			}},
 		}))
-		Expect(passwordSvc.NewWriter(nil).Set(ctx, u.OntologyID(), own)).To(Succeed())
 	})
-	It(
-		"Should replace the password when the current one is right",
-		func(ctx SpecContext) {
-			Expect(
-				apiSvc.ChangePassword(
-					requestCtx(ctx),
-					nil,
-					apiauth.ChangePasswordRequest{
-						Credentials: own,
-						NewPassword: "new",
-					},
-				),
-			).Error().
-				ToNot(HaveOccurred())
-			MustSucceed(
-				apiSvc.Login(requestCtx(ctx), request(own.Username, "new")),
-			)
-			Expect(
-				apiSvc.Login(requestCtx(ctx), request(own.Username, own.Password)),
-			).Error().
-				To(MatchError(auth.ErrInvalidCredentials))
-		},
-	)
-	It("Should keep the password when the current one is wrong", func(ctx SpecContext) {
-		creds := auth.Credentials{Username: own.Username, Password: "wrong"}
-		Expect(
-			apiSvc.ChangePassword(requestCtx(ctx), nil, apiauth.ChangePasswordRequest{
-				Credentials: creds,
-				NewPassword: "new",
-			}),
-		).Error().
-			To(MatchError(auth.ErrInvalidCredentials))
-		MustSucceed(apiSvc.Login(requestCtx(ctx), request(own.Username, own.Password)))
-	})
-	It(
-		"Should end every session the password opened, the caller's included",
-		func(ctx SpecContext) {
-			caller := MustSucceed(
-				apiSvc.Login(requestCtx(ctx), request(own.Username, own.Password)),
-			)
-			other := MustSucceed(
-				apiSvc.Login(requestCtx(ctx), request(own.Username, own.Password)),
-			)
-			Expect(apiSvc.ChangePassword(
-				authed(ctx, caller.Token),
-				nil,
-				apiauth.ChangePasswordRequest{Credentials: own, NewPassword: "new"},
-			)).Error().ToNot(HaveOccurred())
-			for _, token := range []string{caller.Token, other.Token} {
-				Expect(authSvc.Authenticate(ctx, token)).Error().
-					To(MatchError(auth.ErrInvalidToken))
-			}
-		},
-	)
 })
 
-var _ = Describe("SetPassword", func() {
-	var (
-		bob       user.User
-		bobToken  string
-		rootToken string
-	)
-	login := func(ctx context.Context, username, pwd string) string {
+var _ = Describe("Disabled methods", func() {
+	disabled := func(ctx SpecContext, method auth.Method) *apiauth.Service {
 		GinkgoHelper()
-		return MustSucceed(apiSvc.CreateSession(
-			requestCtx(ctx),
-			apiauth.SessionCreateRequest{Proof: passwordProof(username, pwd)},
-		)).Token
-	}
-	set := func(
-		ctx context.Context,
-		token string,
-		req apiauth.PasswordSetRequest,
-	) (apiauth.PasswordSetResponse, error) {
-		return apiSvc.SetPassword(authed(ctx, token), nil, req)
-	}
-	BeforeEach(func(ctx SpecContext) {
-		bob = createUser(ctx, "bob-"+uuid.New().String(), "old")
-		bobToken = login(ctx, bob.Name, "old")
-		rootToken = login(ctx, creds.Username, creds.Password)
-	})
-	It("Should replace the caller's session when it sets its own password", func(
-		ctx SpecContext,
-	) {
-		other := login(ctx, bob.Name, "old")
-		res := MustSucceed(set(ctx, bobToken, apiauth.PasswordSetRequest{
-			Password:        "new",
-			CurrentPassword: "old",
-		}))
-		Expect(res.Session).ToNot(BeNil())
-		Expect(res.Session.Subject).To(Equal(bob.OntologyID()))
-		Expect(authSvc.Authenticate(ctx, res.Token)).To(Equal(*res.Session))
-		for _, token := range []string{bobToken, other} {
-			Expect(authSvc.Authenticate(ctx, token)).Error().
-				To(MatchError(auth.ErrInvalidToken))
+		authenticators := map[auth.Method]auth.Authenticator{
+			auth.MethodPassword: passwordSvc,
+			auth.MethodAPIKey:   apiKeySvc,
+			auth.MethodOIDC:     oidcSvc,
 		}
-		login(ctx, bob.Name, "new")
-	})
-	It("Should put the caller's new token in a cookie when asked", func(
-		ctx SpecContext,
-	) {
-		fctx := authed(ctx, bobToken)
-		res := MustSucceed(apiSvc.SetPassword(fctx, nil, apiauth.PasswordSetRequest{
-			Password:        "new",
-			CurrentPassword: "old",
-			Cookie:          true,
+		delete(authenticators, method)
+		other := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(other.Run)
+		svc := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
+			DB:             other,
+			Authenticators: authenticators,
 		}))
-		Expect(res.Token).To(BeEmpty())
-		cookie := MustBeOk(fctx.Get(apiauth.SessionCookieParam)).(apiauth.SessionCookie)
-		Expect(authSvc.Authenticate(ctx, cookie.Token)).To(Equal(*res.Session))
-	})
-	It("Should open no session for a caller logged in with an API key", func(
-		ctx SpecContext,
-	) {
-		key := MustSucceed(apiSvc.CreateKey(
-			authed(ctx, bobToken),
-			nil,
-			apiauth.KeyCreateRequest{Name: "spec"},
-		))
-		keyToken := MustSucceed(apiSvc.CreateSession(
-			requestCtx(ctx),
-			apiauth.SessionCreateRequest{Proof: keyProof(key.Token)},
-		)).Token
-		res := MustSucceed(set(ctx, keyToken, apiauth.PasswordSetRequest{
-			Password:        "new",
-			CurrentPassword: "old",
+		return MustSucceed(apiauth.NewService(apiauth.ServiceConfig{
+			Auth: svc,
+			OIDC: oidcSvc,
 		}))
-		Expect(res).To(Equal(apiauth.PasswordSetResponse{}))
-		MustSucceed(authSvc.Authenticate(ctx, keyToken))
-		Expect(authSvc.Authenticate(ctx, bobToken)).Error().
-			To(MatchError(auth.ErrInvalidToken))
+	}
+	It("Should leave a disabled method out of the list", func(ctx SpecContext) {
+		Expect(disabled(ctx, auth.MethodPassword).Methods(ctx, struct{}{})).
+			To(HaveField("Methods", []auth.Method{auth.MethodAPIKey, auth.MethodOIDC}))
 	})
-	It("Should refuse the caller's own password with a wrong current one", func(
-		ctx SpecContext,
-	) {
-		Expect(set(ctx, bobToken, apiauth.PasswordSetRequest{
-			Password:        "new",
-			CurrentPassword: "wrong",
-		})).Error().To(MatchError(auth.ErrInvalidCredentials))
-		login(ctx, bob.Name, "old")
-	})
-	It("Should refuse the caller's own password without the current one", func(
-		ctx SpecContext,
-	) {
-		Expect(set(ctx, bobToken, apiauth.PasswordSetRequest{Password: "new"})).
-			Error().To(MatchError(ContainSubstring("password: required")))
-		login(ctx, bob.Name, "old")
-	})
-	It("Should let the owner set another user's password", func(ctx SpecContext) {
-		Expect(set(ctx, rootToken, apiauth.PasswordSetRequest{
-			Subject:  bob.OntologyID(),
-			Password: "new",
-		})).To(Equal(apiauth.PasswordSetResponse{}))
-		MustSucceed(authSvc.Authenticate(ctx, rootToken))
-		login(ctx, bob.Name, "new")
-		Expect(authSvc.Authenticate(ctx, bobToken)).Error().
-			To(MatchError(auth.ErrInvalidToken))
-	})
-	It("Should deny a user setting another user's password", func(ctx SpecContext) {
-		Expect(set(ctx, bobToken, apiauth.PasswordSetRequest{
-			Subject:  root.OntologyID(),
-			Password: "new",
-		})).Error().To(MatchError(access.ErrDenied))
-	})
-	It("Should reject a subject that is not a user", func(ctx SpecContext) {
-		Expect(set(ctx, rootToken, apiauth.PasswordSetRequest{
-			Subject:  ontology.ID{Type: ontology.ResourceTypeRack, Key: "1"},
-			Password: "new",
-		})).Error().To(MatchError(validate.ErrValidation))
-	})
-	It("Should report a user with no password as not found", func(ctx SpecContext) {
-		u := MustSucceed(userSvc.NewWriter(nil).Create(ctx, user.User{
-			Name: "nopass-" + uuid.New().String(),
-		}))
-		Expect(set(ctx, rootToken, apiauth.PasswordSetRequest{
-			Subject:  u.OntologyID(),
-			Password: "new",
-		})).Error().To(MatchError(query.ErrNotFound))
-	})
-	It("Should reject an empty password", func(ctx SpecContext) {
-		Expect(set(ctx, rootToken, apiauth.PasswordSetRequest{
-			Subject: bob.OntologyID(),
-		})).Error().To(MatchError(ContainSubstring("password: required")))
+	It("Should list no providers while oidc is off", func(ctx SpecContext) {
+		Expect(disabled(ctx, auth.MethodOIDC).Methods(ctx, struct{}{})).
+			To(HaveField("Providers", BeEmpty()))
 	})
 })
 
@@ -309,10 +134,9 @@ var _ = Describe("Middleware", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		mw = apiauth.Middleware(authSvc)
-		token = MustSucceed(apiSvc.Login(requestCtx(ctx), request(
-			creds.Username,
-			creds.Password,
-		))).Token
+		_, token = MustSucceed2(
+			authSvc.LogIn(ctx, passwordProof(creds.Username, creds.Password)),
+		)
 	})
 	withToken := func(ctx context.Context, variant freighter.Variant) freighter.Context {
 		fctx := requestCtx(ctx)
@@ -338,7 +162,21 @@ var _ = Describe("Middleware", func() {
 				},
 			),
 		))
-		Expect(apiauth.GetSubject(seen)).To(Equal(root.OntologyID()))
+		Expect(apiauth.GetSubject(seen)).To(Equal(root.ResourceID()))
+	})
+	It("Should put the session on a unary request", func(ctx SpecContext) {
+		var seen freighter.Context
+		MustSucceed(mw.Exec(
+			withToken(ctx, freighter.VariantUnary),
+			freighter.FinalizerFunc(
+				func(c freighter.Context) (freighter.Context, error) {
+					seen = c
+					return c, nil
+				},
+			),
+		))
+		Expect(apiauth.GetSession(seen)).
+			To(Equal(MustSucceed(authSvc.Authenticate(ctx, token))))
 	})
 	It("Should reject a request without a token", func(ctx SpecContext) {
 		Expect(mw.Exec(requestCtx(ctx), passthrough)).Error().
@@ -363,7 +201,9 @@ var _ = Describe("Middleware", func() {
 			errs <- err
 		}()
 		Consistently(errs).ShouldNot(Receive())
-		Expect(authSvc.Logout(ctx, key)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return authSvc.NewWriter(tx).Delete(ctx, key)
+		})).To(Succeed())
 		Eventually(errs).Should(Receive(MatchError(auth.ErrSessionEnded)))
 		Expect(oCtx).To(BeZero())
 	})
@@ -380,245 +220,27 @@ var _ = Describe("Middleware", func() {
 	})
 })
 
-var _ = Describe("CreateSession", func() {
-	It("Should open a session for a password proof", func(ctx SpecContext) {
-		res := MustSucceed(apiSvc.CreateSession(
-			requestCtx(ctx),
-			apiauth.SessionCreateRequest{Proof: passwordProof(
-				creds.Username,
-				creds.Password,
-			)},
-		))
-		session := MustSucceed(authSvc.Authenticate(ctx, res.Token))
-		Expect(session.Key).To(Equal(res.Session.Key))
-		Expect(res.Session.Subject).To(Equal(root.OntologyID()))
-		Expect(res.Session.Credential).To(Equal(session.Credential))
-		Expect(res.User.Key).To(Equal(root.Key))
+var _ = Describe("Deliver", func() {
+	const token = "session-token"
+	It("Should return the token unchanged", func(ctx SpecContext) {
+		fctx := requestCtx(ctx)
+		Expect(apiauth.Deliver(fctx, authSvc, token, false)).To(Equal(token))
+		Expect(fctx.Params).ToNot(HaveKey(apiauth.SessionCookieParam))
 	})
-	DescribeTable("Should leave the hash off the wire", func(
-		ctx SpecContext,
-		codec encoding.Codec,
-	) {
-		res := MustSucceed(apiSvc.CreateSession(
-			requestCtx(ctx),
-			apiauth.SessionCreateRequest{Proof: passwordProof(
-				creds.Username,
-				creds.Password,
-			)},
-		))
-		Expect(res.Session.Hash).To(HaveLen(32))
-		var decoded map[string]any
-		Expect(codec.Decode(
-			ctx,
-			MustSucceed(codec.Encode(ctx, res.Session)),
-			&decoded,
-		)).To(Succeed())
-		Expect(decoded).To(HaveKey("key"))
-		Expect(decoded).ToNot(HaveKey("hash"))
-	},
-		Entry("JSON", json.Codec),
-		Entry("msgpack", msgpack.Codec),
-	)
-	It("Should reject a wrong password", func(ctx SpecContext) {
-		Expect(apiSvc.CreateSession(
-			requestCtx(ctx),
-			apiauth.SessionCreateRequest{Proof: passwordProof(creds.Username, "wrong")},
-		)).Error().To(MatchError(auth.ErrInvalidCredentials))
-	})
-	It("Should reject a proof with no method", func(ctx SpecContext) {
-		Expect(apiSvc.CreateSession(
-			requestCtx(ctx),
-			apiauth.SessionCreateRequest{},
-		)).Error().To(MatchError(validate.ErrValidation))
-	})
-})
-
-var _ = Describe("RenewSession", func() {
-	It("Should return the caller's session and user", func(ctx SpecContext) {
-		created := MustSucceed(apiSvc.CreateSession(
-			requestCtx(ctx),
-			apiauth.SessionCreateRequest{
-				Proof: passwordProof(creds.Username, creds.Password),
+	It("Should put the token in the session cookie", func(ctx SpecContext) {
+		other := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(other.Run)
+		svc := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
+			DB: other,
+			Authenticators: map[auth.Method]auth.Authenticator{
+				auth.MethodPassword: passwordSvc,
 			},
-		))
-		res := MustSucceed(apiSvc.RenewSession(authed(ctx, created.Token), struct{}{}))
-		Expect(res.Session.Key).To(Equal(created.Session.Key))
-		Expect(res.Session.Subject).To(Equal(root.OntologyID()))
-		Expect(res.User).ToNot(BeNil())
-		Expect(res.User.Key).To(Equal(root.Key))
-	})
-})
-
-var _ = Describe("Session cookie", func() {
-	It(
-		"Should hand the token to the transport instead of the body",
-		func(ctx SpecContext) {
-			fctx := requestCtx(ctx)
-			res := MustSucceed(apiSvc.CreateSession(fctx, apiauth.SessionCreateRequest{
-				Proof:  passwordProof(creds.Username, creds.Password),
-				Cookie: true,
-			}))
-			Expect(res.Token).To(BeEmpty())
-			cookie := MustBeOk(fctx.Get(apiauth.SessionCookieParam)).(apiauth.SessionCookie)
-			Expect(cookie.Token).To(HavePrefix("sys_"))
-			Expect(cookie.Lifetime).To(Equal(authSvc.IdleTimeout()))
-			Expect(MustSucceed(apiSvc.RenewSession(
-				authed(ctx, cookie.Token),
-				struct{}{},
-			)).Session.Key).To(Equal(res.Session.Key))
-		},
-	)
-	It(
-		"Should ask the transport to refresh the cookie on every unary request",
-		func(ctx SpecContext) {
-			created := MustSucceed(apiSvc.CreateSession(
-				requestCtx(ctx),
-				apiauth.SessionCreateRequest{
-					Proof: passwordProof(creds.Username, creds.Password),
-				},
-			))
-			fctx := authed(ctx, created.Token)
-			Expect(MustBeOk(fctx.Get(apiauth.SessionCookieParam))).
-				To(Equal(apiauth.SessionCookie{Lifetime: authSvc.IdleTimeout()}))
-		},
-	)
-	It("Should ask the transport to clear the cookie on logout", func(ctx SpecContext) {
-		created := MustSucceed(apiSvc.CreateSession(
-			requestCtx(ctx),
-			apiauth.SessionCreateRequest{
-				Proof: passwordProof(creds.Username, creds.Password),
-			},
-		))
-		fctx := authed(ctx, created.Token)
-		MustSucceed(apiSvc.DeleteSessions(fctx, apiauth.SessionDeleteRequest{
-			Keys: []auth.SessionKey{created.Session.Key},
+			IdleTimeout: time.Hour,
 		}))
-		Expect(MustBeOk(fctx.Get(apiauth.SessionCookieParam))).
-			To(Equal(apiauth.SessionCookie{}))
-	})
-	It("Should keep the cookie when ending other sessions", func(ctx SpecContext) {
-		created := MustSucceed(apiSvc.CreateSession(
-			requestCtx(ctx),
-			apiauth.SessionCreateRequest{
-				Proof: passwordProof(creds.Username, creds.Password),
-			},
+		fctx := requestCtx(ctx)
+		Expect(apiauth.Deliver(fctx, svc, token, true)).To(BeEmpty())
+		Expect(MustBeOk(fctx.Get(apiauth.SessionCookieParam))).To(Equal(
+			apiauth.SessionCookie{Token: token, Lifetime: time.Hour},
 		))
-		other := MustSucceed(apiSvc.CreateSession(
-			requestCtx(ctx),
-			apiauth.SessionCreateRequest{
-				Proof: passwordProof(creds.Username, creds.Password),
-			},
-		))
-		fctx := authed(ctx, created.Token)
-		MustSucceed(apiSvc.DeleteSessions(fctx, apiauth.SessionDeleteRequest{
-			Keys: []auth.SessionKey{other.Session.Key},
-		}))
-		Expect(MustBeOk(fctx.Get(apiauth.SessionCookieParam))).
-			To(Equal(apiauth.SessionCookie{Lifetime: authSvc.IdleTimeout()}))
-	})
-})
-
-var _ = Describe("Sessions", func() {
-	var (
-		bob       user.User
-		bobToken  string
-		rootToken string
-	)
-	login := func(ctx context.Context, username, pwd string) apiauth.SessionCreateResponse {
-		GinkgoHelper()
-		return MustSucceed(apiSvc.CreateSession(
-			requestCtx(ctx),
-			apiauth.SessionCreateRequest{Proof: passwordProof(username, pwd)},
-		))
-	}
-	BeforeEach(func(ctx SpecContext) {
-		bob = createUser(ctx, "bob-"+uuid.New().String(), "p")
-		bobToken = login(ctx, bob.Name, "p").Token
-		rootToken = login(ctx, creds.Username, creds.Password).Token
-	})
-	Describe("RetrieveSessions", func() {
-		It("Should list the caller's own sessions by default", func(ctx SpecContext) {
-			res := MustSucceed(apiSvc.RetrieveSessions(
-				authed(ctx, bobToken),
-				apiauth.SessionRetrieveRequest{},
-			))
-			Expect(res.Sessions).To(HaveLen(1))
-			Expect(res.Sessions[0].Subject).To(Equal(bob.OntologyID()))
-		})
-		It(
-			"Should let the owner list another subject's sessions",
-			func(ctx SpecContext) {
-				res := MustSucceed(apiSvc.RetrieveSessions(
-					authed(ctx, rootToken),
-					apiauth.SessionRetrieveRequest{
-						Subjects: []ontology.ID{bob.OntologyID()},
-					},
-				))
-				Expect(res.Sessions).To(HaveLen(1))
-				Expect(res.Sessions[0].Subject).To(Equal(bob.OntologyID()))
-			},
-		)
-		It(
-			"Should return an empty list for a subject with no sessions",
-			func(ctx SpecContext) {
-				idle := createUser(ctx, "idle-"+uuid.New().String(), "p")
-				res := MustSucceed(apiSvc.RetrieveSessions(
-					authed(ctx, rootToken),
-					apiauth.SessionRetrieveRequest{
-						Subjects: []ontology.ID{idle.OntologyID()},
-					},
-				))
-				Expect(res.Sessions).ToNot(BeNil())
-				Expect(res.Sessions).To(BeEmpty())
-			},
-		)
-		It(
-			"Should deny a user listing another subject's sessions",
-			func(ctx SpecContext) {
-				Expect(apiSvc.RetrieveSessions(
-					authed(ctx, bobToken),
-					apiauth.SessionRetrieveRequest{
-						Subjects: []ontology.ID{root.OntologyID()},
-					},
-				)).Error().To(MatchError(access.ErrDenied))
-			},
-		)
-	})
-	Describe("DeleteSessions", func() {
-		It("Should end the caller's own session", func(ctx SpecContext) {
-			key := MustSucceed(authSvc.Authenticate(ctx, bobToken)).Key
-			Expect(apiSvc.DeleteSessions(
-				authed(ctx, bobToken),
-				apiauth.SessionDeleteRequest{Keys: []auth.SessionKey{key}},
-			)).Error().ToNot(HaveOccurred())
-			Expect(authSvc.Authenticate(ctx, bobToken)).Error().
-				To(MatchError(auth.ErrInvalidToken))
-		})
-		It(
-			"Should deny a user ending another subject's session",
-			func(ctx SpecContext) {
-				key := MustSucceed(authSvc.Authenticate(ctx, rootToken)).Key
-				Expect(apiSvc.DeleteSessions(
-					authed(ctx, bobToken),
-					apiauth.SessionDeleteRequest{Keys: []auth.SessionKey{key}},
-				)).Error().To(MatchError(access.ErrDenied))
-				MustSucceed(authSvc.Authenticate(ctx, rootToken))
-			},
-		)
-		It("Should let the owner end another subject's session", func(ctx SpecContext) {
-			key := MustSucceed(authSvc.Authenticate(ctx, bobToken)).Key
-			Expect(apiSvc.DeleteSessions(
-				authed(ctx, rootToken),
-				apiauth.SessionDeleteRequest{Keys: []auth.SessionKey{key}},
-			)).Error().ToNot(HaveOccurred())
-			Expect(authSvc.Authenticate(ctx, bobToken)).Error().
-				To(MatchError(auth.ErrInvalidToken))
-		})
-		It("Should ignore unknown keys", func(ctx SpecContext) {
-			Expect(apiSvc.DeleteSessions(
-				authed(ctx, bobToken),
-				apiauth.SessionDeleteRequest{Keys: []auth.SessionKey{uuid.New()}},
-			)).Error().ToNot(HaveOccurred())
-		})
 	})
 })

@@ -7,27 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v2 holds the frozen version 2 format of a stored task, which keeps each
+// config inline. Migrations read it to upgrade stored tasks.
 package v2
 
 import (
 	"fmt"
-
-	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
 )
-
-var _ gorp.Entry[Key] = Task{}
-
-// GorpKey implements gorp.Entry.
-func (t Task) GorpKey() Key { return t.Key }
-
-// SetOptions implements gorp.Entry.
-func (t Task) SetOptions() []any { return nil }
-
-// OntologyID returns the unique ontology identifier for the task.
-func (t Task) OntologyID() ontology.ID {
-	return ontology.ID{Type: ontology.ResourceTypeTask, Key: t.Key.String()}
-}
 
 // String returns the task's name and key, or just the key when unnamed.
 func (t Task) String() string {

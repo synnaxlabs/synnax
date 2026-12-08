@@ -17,19 +17,24 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
+	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiuser "github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 func TestAPIUser(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API User Suite", SuiteConfig())
 }
 
@@ -39,55 +44,66 @@ var (
 	db          *gorp.DB
 	passwordSvc *password.Service
 	userSvc     *user.Service
-	writer      user.Writer
 	apiSvc      *apiuser.Service
+	rbacSvc     *rbac.Service
 	root        user.User
+	// The handlers below run their routes as the API layer binds them.
+	create   freighter.UnaryHandler[apiuser.CreateRequest, apiuser.CreateResponse]
+	del      freighter.UnaryHandler[apiuser.DeleteRequest, struct{}]
+	dispatch freighter.UnaryHandler[apiuser.DispatchRequest, apiuser.DispatchResponse]
+	retrieve freighter.UnaryHandler[
+		apiuser.RetrieveRequest,
+		apiuser.RetrieveResponse,
+	]
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	db = DeferClose(gorp.Wrap(memkv.New()))
-	otg := MustOpen(ontology.Open(ctx, ontology.Config{DB: db}))
-	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB: db, Ontology: otg,
-	}))
-	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
-	authSvc := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
-		DB: db,
-		Authenticators: map[auth.Method]auth.Authenticator{
-			auth.MethodPassword: passwordSvc,
-		},
+	StartRun(db.Run)
+	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+		DB:         db,
+		WeakHashes: new(true),
 	}))
 	userSvc = MustOpen(user.OpenService(ctx, user.ServiceConfig{
-		DB:       db,
-		Ontology: otg,
-		Group:    groupSvc,
+		DB: db,
 	}))
+	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
+		DB: db,
+	}))
+	rbacSvc = MustOpen(rbactestutil.Open(ctx, rbactestutil.Config{
+		DB:     db,
+		User:   userSvc,
+		Status: statusSvc,
+	})).RBAC
 	MustSucceed2(
 		user.ProvisionRoot(
 			ctx,
 			userSvc,
 			passwordSvc,
 			auth.Credentials{Username: "api-user-suite-root", Password: "p"},
+			rbacSvc.Builtin.OwnerKey,
 		),
 	)
-	writer = userSvc.NewWriter(nil)
-	rbacSvc := MustOpen(rbac.OpenService(ctx, rbac.ServiceConfig{
-		DB:       db,
-		Ontology: otg,
-		Group:    groupSvc,
-		User:     userSvc,
-	}))
 	apiSvc = MustSucceed(apiuser.NewService(apiuser.ServiceConfig{
-		RBAC:     rbacSvc,
-		User:     userSvc,
-		Password: passwordSvc,
-		Auth:     authSvc,
+		DB:   db,
+		RBAC: rbacSvc,
+		User: userSvc,
 	}))
 	root = findRoot(ctx, userSvc)
+	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
+		Holders: taskconfig.NewHolders(),
+		DB:      db,
+		RBAC:    rbacSvc,
+		Held:    apiauth.HeldTables(),
+	}))
+	create = bind.Write(binder, apiSvc.Create)
+	del = bind.Write(binder, apiSvc.Delete)
+	dispatch = bind.Write(binder, apiSvc.Dispatch)
+	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })
 
-func login(ctx context.Context, username, pwd string) (auth.Identity, error) {
+func logIn(ctx context.Context, username, pwd string) (auth.Identity, error) {
 	return passwordSvc.Authenticate(ctx, auth.Proof{
 		Variant: auth.PasswordProof{
 			Credentials: auth.Credentials{Username: username, Password: pwd},
@@ -99,7 +115,7 @@ func findRoot(ctx SpecContext, svc *user.Service) user.User {
 	GinkgoHelper()
 	var u user.User
 	Expect(
-		svc.NewRetrieve().Where(user.MatchRootUser(true)).Entry(&u).Exec(ctx, nil),
+		svc.NewRetrieve().Where(user.MatchRootUser(true)).Entry(&u).Exec(ctx, db),
 	).To(Succeed())
 	return u
 }
@@ -109,6 +125,12 @@ func findRoot(ctx SpecContext, svc *user.Service) user.User {
 // passes.
 func rootCtx(ctx SpecContext) freighter.Context {
 	fctx := freighter.Context{Context: ctx, Params: freighter.Params{}}
-	fctx.Set("Subject", root.OntologyID())
+	fctx.Set("Subject", root.ResourceID())
 	return fctx
+}
+
+// hash hashes plaintext with svc.
+func hash(svc *password.Service, plaintext string) password.Hash {
+	GinkgoHelper()
+	return MustSucceed(svc.Hash(plaintext))
 }

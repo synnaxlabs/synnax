@@ -7,10 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { url } from "@synnaxlabs/x";
+import { binary } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { createTestClient } from "@/testutil";
+
+const BLOCK_FRAGMENT = binary.encodeBase64(
+  new TextEncoder().encode(JSON.stringify({ is_block: true })),
+  { alphabet: "base64url" },
+);
 
 interface JSONRPCRequest {
   jsonrpc: "2.0";
@@ -33,7 +38,10 @@ type LSPReceiver = {
 
 const MAX_DRAIN = 50;
 
-/** Drains messages from the stream until a JSON-RPC response with the expected id arrives. */
+/**
+ * Drains messages from the stream until a JSON-RPC response with the expected id
+ * arrives.
+ */
 const receiveResponse = async (
   stream: LSPReceiver,
   expectedId: number,
@@ -75,7 +83,10 @@ const receiveResponses = async (
   return responses;
 };
 
-/** Drains messages from the stream until a JSON-RPC notification with the expected method arrives. */
+/**
+ * Drains messages from the stream until a JSON-RPC notification with the expected
+ * method arrives.
+ */
 const receiveNotification = async (
   stream: LSPReceiver,
   expectedMethod: string,
@@ -88,6 +99,38 @@ const receiveNotification = async (
   throw new Error(
     `receiveNotification: drained ${MAX_DRAIN} messages without seeing method=${expectedMethod}`,
   );
+};
+
+type LSPStream = LSPReceiver & {
+  send: (msg: { content: string }) => Promise<unknown>;
+};
+
+/** Performs the LSP initialize request and returns its response. */
+const initialize = async (
+  stream: LSPStream,
+  capabilities: Record<string, unknown> = {},
+): Promise<JSONRPCResponse> => {
+  const req: JSONRPCRequest = {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: {
+      processId: null,
+      clientInfo: { name: "test-client", version: "1.0.0" },
+      rootUri: null,
+      capabilities,
+    },
+  };
+  await stream.send({ content: JSON.stringify(req) });
+  const res = await receiveResponse(stream, 1);
+  if ("error" in res) throw new Error(`LSP error: ${res.error.message}`);
+  return res;
+};
+
+const sendInitialized = async (stream: LSPStream): Promise<void> => {
+  await stream.send({
+    content: JSON.stringify({ jsonrpc: "2.0", method: "initialized", params: {} }),
+  });
 };
 
 describe("Arc LSP", () => {
@@ -107,7 +150,7 @@ describe("Arc LSP", () => {
       },
     };
 
-    stream.send({ content: JSON.stringify(initializeRequest) });
+    await stream.send({ content: JSON.stringify(initializeRequest) });
 
     const msg = await receiveResponse(stream, 1);
     expect(msg.jsonrpc).toBe("2.0");
@@ -127,31 +170,11 @@ describe("Arc LSP", () => {
     const client = createTestClient();
     const stream = await client.arcs.openLSP();
 
-    const initializeRequest: JSONRPCRequest = {
-      jsonrpc: "2.0",
-      id: 1,
-      method: "initialize",
-      params: {
-        processId: null,
-        clientInfo: { name: "test-client", version: "1.0.0" },
-        rootUri: null,
-        capabilities: {},
-      },
-    };
+    await initialize(stream);
 
-    stream.send({ content: JSON.stringify(initializeRequest) });
-    const initMsg = await receiveResponse(stream, 1);
-    if ("error" in initMsg) throw new Error(`LSP error: ${initMsg.error.message}`);
+    await sendInitialized(stream);
 
-    stream.send({
-      content: JSON.stringify({
-        jsonrpc: "2.0",
-        method: "initialized",
-        params: {},
-      }),
-    });
-
-    stream.send({
+    await stream.send({
       content: JSON.stringify({
         jsonrpc: "2.0",
         method: "textDocument/didOpen",
@@ -180,31 +203,13 @@ describe("Arc LSP", () => {
     const client = createTestClient();
     const stream = await client.arcs.openLSP();
 
-    const initializeRequest: JSONRPCRequest = {
-      jsonrpc: "2.0",
-      id: 1,
-      method: "initialize",
-      params: {
-        processId: null,
-        clientInfo: { name: "test-client", version: "1.0.0" },
-        rootUri: null,
-        capabilities: { textDocument: { hover: { dynamicRegistration: true } } },
-      },
-    };
-
-    stream.send({ content: JSON.stringify(initializeRequest) });
-    const initMsg = await receiveResponse(stream, 1);
-    if ("error" in initMsg) throw new Error(`LSP error: ${initMsg.error.message}`);
-
-    stream.send({
-      content: JSON.stringify({
-        jsonrpc: "2.0",
-        method: "initialized",
-        params: {},
-      }),
+    await initialize(stream, {
+      textDocument: { hover: { dynamicRegistration: true } },
     });
 
-    stream.send({
+    await sendInitialized(stream);
+
+    await stream.send({
       content: JSON.stringify({
         jsonrpc: "2.0",
         method: "textDocument/didOpen",
@@ -231,7 +236,7 @@ describe("Arc LSP", () => {
       },
     };
 
-    stream.send({ content: JSON.stringify(hoverRequest) });
+    await stream.send({ content: JSON.stringify(hoverRequest) });
 
     const responseMsg = await receiveResponse(stream, 2);
     expect(responseMsg.jsonrpc).toBe("2.0");
@@ -249,21 +254,7 @@ describe("Arc LSP", () => {
 
     const receivedMessages: JSONRPCResponse[] = [];
 
-    const initializeRequest: JSONRPCRequest = {
-      jsonrpc: "2.0",
-      id: 1,
-      method: "initialize",
-      params: {
-        processId: null,
-        clientInfo: { name: "test-client", version: "1.0.0" },
-        rootUri: null,
-        capabilities: {},
-      },
-    };
-
-    stream.send({ content: JSON.stringify(initializeRequest) });
-    const initMsg = await receiveResponse(stream, 1);
-    if ("error" in initMsg) throw new Error(`LSP error: ${initMsg.error.message}`);
+    const initMsg = await initialize(stream);
 
     receivedMessages.push(initMsg);
 
@@ -282,7 +273,7 @@ describe("Arc LSP", () => {
       },
     ];
 
-    for (const req of requests) stream.send({ content: JSON.stringify(req) });
+    for (const req of requests) await stream.send({ content: JSON.stringify(req) });
 
     const responses = await receiveResponses(
       stream,
@@ -295,12 +286,8 @@ describe("Arc LSP", () => {
       receivedMessages.push(msg);
     }
 
-    expect(receivedMessages.length).toBeGreaterThanOrEqual(3);
-
-    for (const msg of receivedMessages) {
-      expect(msg.jsonrpc).toBe("2.0");
-      expect(msg.id).toBeDefined();
-    }
+    expect(receivedMessages.map((msg) => msg.id)).toEqual([1, 10, 11]);
+    for (const msg of receivedMessages) expect(msg.jsonrpc).toBe("2.0");
 
     stream.closeSend();
     await client.close();
@@ -317,7 +304,7 @@ describe("Arc LSP", () => {
       params: { data: "test" },
     };
 
-    stream.send({ content: JSON.stringify(testMessage) });
+    await stream.send({ content: JSON.stringify(testMessage) });
 
     const parsed = await receiveResponse(stream, 999);
     expect(parsed.jsonrpc).toBe("2.0");
@@ -333,28 +320,11 @@ describe("Arc LSP", () => {
     const client = createTestClient();
     const stream = await client.arcs.openLSP();
 
-    const initializeRequest: JSONRPCRequest = {
-      jsonrpc: "2.0",
-      id: 1,
-      method: "initialize",
-      params: {
-        processId: null,
-        clientInfo: { name: "test-client", version: "1.0.0" },
-        rootUri: null,
-        capabilities: {
-          textDocument: {
-            semanticTokens: {
-              dynamicRegistration: true,
-              requests: { full: true },
-            },
-          },
-        },
+    const initMsg = await initialize(stream, {
+      textDocument: {
+        semanticTokens: { dynamicRegistration: true, requests: { full: true } },
       },
-    };
-
-    stream.send({ content: JSON.stringify(initializeRequest) });
-    const initMsg = await receiveResponse(stream, 1);
-    if ("error" in initMsg) throw new Error(`LSP error: ${initMsg.error.message}`);
+    });
 
     if ("result" in initMsg) {
       const result = initMsg.result as Record<string, unknown>;
@@ -362,16 +332,10 @@ describe("Arc LSP", () => {
       expect(capabilities).toHaveProperty("semanticTokensProvider");
     }
 
-    stream.send({
-      content: JSON.stringify({
-        jsonrpc: "2.0",
-        method: "initialized",
-        params: {},
-      }),
-    });
+    await sendInitialized(stream);
 
     const arcCode = "func add() {x i32, y i32} i32 {\n  return x + y\n}";
-    stream.send({
+    await stream.send({
       content: JSON.stringify({
         jsonrpc: "2.0",
         method: "textDocument/didOpen",
@@ -397,7 +361,7 @@ describe("Arc LSP", () => {
       },
     };
 
-    stream.send({ content: JSON.stringify(semanticTokensRequest) });
+    await stream.send({ content: JSON.stringify(semanticTokensRequest) });
 
     const tokenMsg = await receiveResponse(stream, 2);
     expect(tokenMsg.jsonrpc).toBe("2.0");
@@ -423,34 +387,13 @@ describe("Arc LSP", () => {
       const client = createTestClient();
       const stream = await client.arcs.openLSP();
 
-      const initializeRequest: JSONRPCRequest = {
-        jsonrpc: "2.0",
-        id: 1,
-        method: "initialize",
-        params: {
-          processId: null,
-          clientInfo: { name: "test-client", version: "1.0.0" },
-          rootUri: null,
-          capabilities: {},
-        },
-      };
+      await initialize(stream);
 
-      stream.send({ content: JSON.stringify(initializeRequest) });
-      const initMsg = await receiveResponse(stream, 1);
-      if ("error" in initMsg) throw new Error(`LSP error: ${initMsg.error.message}`);
+      await sendInitialized(stream);
 
-      stream.send({
-        content: JSON.stringify({
-          jsonrpc: "2.0",
-          method: "initialized",
-          params: {},
-        }),
-      });
+      const blockURI = `arc://block/test123#${BLOCK_FRAGMENT}`;
 
-      const encoded = url.encodeBase64(JSON.stringify({ is_block: true }));
-      const blockURI = `arc://block/test123#${encoded}`;
-
-      stream.send({
+      await stream.send({
         content: JSON.stringify({
           jsonrpc: "2.0",
           method: "textDocument/didOpen",
@@ -485,34 +428,13 @@ describe("Arc LSP", () => {
       const client = createTestClient();
       const stream = await client.arcs.openLSP();
 
-      const initializeRequest: JSONRPCRequest = {
-        jsonrpc: "2.0",
-        id: 1,
-        method: "initialize",
-        params: {
-          processId: null,
-          clientInfo: { name: "test-client", version: "1.0.0" },
-          rootUri: null,
-          capabilities: {},
-        },
-      };
+      await initialize(stream);
 
-      stream.send({ content: JSON.stringify(initializeRequest) });
-      const initMsg = await receiveResponse(stream, 1);
-      if ("error" in initMsg) throw new Error(`LSP error: ${initMsg.error.message}`);
+      await sendInitialized(stream);
 
-      stream.send({
-        content: JSON.stringify({
-          jsonrpc: "2.0",
-          method: "initialized",
-          params: {},
-        }),
-      });
+      const blockURI = `arc://block/syntax-error#${BLOCK_FRAGMENT}`;
 
-      const encoded = url.encodeBase64(JSON.stringify({ is_block: true }));
-      const blockURI = `arc://block/syntax-error#${encoded}`;
-
-      stream.send({
+      await stream.send({
         content: JSON.stringify({
           jsonrpc: "2.0",
           method: "textDocument/didOpen",
@@ -552,34 +474,13 @@ describe("Arc LSP", () => {
       const client = createTestClient();
       const stream = await client.arcs.openLSP();
 
-      const initializeRequest: JSONRPCRequest = {
-        jsonrpc: "2.0",
-        id: 1,
-        method: "initialize",
-        params: {
-          processId: null,
-          clientInfo: { name: "test-client", version: "1.0.0" },
-          rootUri: null,
-          capabilities: {},
-        },
-      };
+      await initialize(stream);
 
-      stream.send({ content: JSON.stringify(initializeRequest) });
-      const initMsg = await receiveResponse(stream, 1);
-      if ("error" in initMsg) throw new Error(`LSP error: ${initMsg.error.message}`);
+      await sendInitialized(stream);
 
-      stream.send({
-        content: JSON.stringify({
-          jsonrpc: "2.0",
-          method: "initialized",
-          params: {},
-        }),
-      });
+      const blockURI = `arc://block/multiline#${BLOCK_FRAGMENT}`;
 
-      const encoded = url.encodeBase64(JSON.stringify({ is_block: true }));
-      const blockURI = `arc://block/multiline#${encoded}`;
-
-      stream.send({
+      await stream.send({
         content: JSON.stringify({
           jsonrpc: "2.0",
           method: "textDocument/didOpen",
@@ -613,34 +514,13 @@ describe("Arc LSP", () => {
       const client = createTestClient();
       const stream = await client.arcs.openLSP();
 
-      const initializeRequest: JSONRPCRequest = {
-        jsonrpc: "2.0",
-        id: 1,
-        method: "initialize",
-        params: {
-          processId: null,
-          clientInfo: { name: "test-client", version: "1.0.0" },
-          rootUri: null,
-          capabilities: {},
-        },
-      };
+      await initialize(stream);
 
-      stream.send({ content: JSON.stringify(initializeRequest) });
-      const initMsg = await receiveResponse(stream, 1);
-      if ("error" in initMsg) throw new Error(`LSP error: ${initMsg.error.message}`);
+      await sendInitialized(stream);
 
-      stream.send({
-        content: JSON.stringify({
-          jsonrpc: "2.0",
-          method: "initialized",
-          params: {},
-        }),
-      });
+      const blockURI = `arc://block/change-test#${BLOCK_FRAGMENT}`;
 
-      const encoded = url.encodeBase64(JSON.stringify({ is_block: true }));
-      const blockURI = `arc://block/change-test#${encoded}`;
-
-      stream.send({
+      await stream.send({
         content: JSON.stringify({
           jsonrpc: "2.0",
           method: "textDocument/didOpen",
@@ -657,7 +537,7 @@ describe("Arc LSP", () => {
 
       await receiveNotification(stream, "textDocument/publishDiagnostics");
 
-      stream.send({
+      await stream.send({
         content: JSON.stringify({
           jsonrpc: "2.0",
           method: "textDocument/didChange",
@@ -685,34 +565,14 @@ describe("Arc LSP", () => {
       const client = createTestClient();
       const stream = await client.arcs.openLSP();
 
-      const initializeRequest: JSONRPCRequest = {
-        jsonrpc: "2.0",
-        id: 1,
-        method: "initialize",
-        params: {
-          processId: null,
-          clientInfo: { name: "test-client", version: "1.0.0" },
-          rootUri: null,
-          capabilities: {},
-        },
-      };
+      await initialize(stream);
 
-      stream.send({ content: JSON.stringify(initializeRequest) });
-      const initMsg = await receiveResponse(stream, 1);
-      if ("error" in initMsg) throw new Error(`LSP error: ${initMsg.error.message}`);
-
-      stream.send({
-        content: JSON.stringify({
-          jsonrpc: "2.0",
-          method: "initialized",
-          params: {},
-        }),
-      });
+      await sendInitialized(stream);
 
       // Block URI without metadata fragment - expression won't be wrapped
       const invalidBlockURI = "arc://block/no-metadata";
 
-      stream.send({
+      await stream.send({
         content: JSON.stringify({
           jsonrpc: "2.0",
           method: "textDocument/didOpen",

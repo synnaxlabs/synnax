@@ -20,6 +20,7 @@ import (
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/oracle/parser"
+	"github.com/synnaxlabs/x/set"
 )
 
 const (
@@ -31,31 +32,29 @@ const (
 	commentBlk  = parser.OracleLexerBLOCK_COMMENT
 )
 
-// Format formats Oracle source code according to the canonical style. Returns the
-// formatted source code or an error if parsing fails.
+// Format formats Oracle source code in the canonical style. It returns source unchanged
+// when source does not parse.
 func Format(source string) (string, error) {
 	input := antlr.NewInputStream(source)
 	lexer := parser.NewOracleLexer(input)
 	stream := antlr.NewCommonTokenStream(lexer, antlr.TokenDefaultChannel)
 	p := parser.NewOracleParser(stream)
 
-	// Track syntax errors
 	errListener := &errorListener{}
 	lexer.RemoveErrorListeners()
 	lexer.AddErrorListener(errListener)
 	p.RemoveErrorListeners()
 	p.AddErrorListener(errListener)
 
-	// Parse the schema
 	tree := p.Schema()
 	if errListener.hasErrors {
-		// Return original source if parsing fails
 		return source, nil
 	}
 
 	f := &formatter{
-		tokens: stream,
-		sb:     &strings.Builder{},
+		tokens:  stream,
+		sb:      &strings.Builder{},
+		emitted: make(set.Set[int]),
 	}
 
 	f.formatSchema(tree)
@@ -79,9 +78,10 @@ func (e *errorListener) SyntaxError(
 }
 
 type formatter struct {
-	tokens        *antlr.CommonTokenStream
-	sb            *strings.Builder
-	lastTokenIdx  int
+	tokens *antlr.CommonTokenStream
+	sb     *strings.Builder
+	// emitted holds the token indices of the comments already written.
+	emitted       set.Set[int]
 	currentIndent int
 	// currentDomain is the name of the domain whose content is being emitted ("doc",
 	// "go", ...); doc strings get prose layout rules.
@@ -93,7 +93,7 @@ func (f *formatter) write(s string) { f.sb.WriteString(s) }
 func (f *formatter) writeLine(s string) { f.sb.WriteString(s); f.sb.WriteString("\n") }
 
 func (f *formatter) writeIndent() {
-	for i := 0; i < f.currentIndent; i++ {
+	for range f.currentIndent {
 		f.sb.WriteString(indent)
 	}
 }
@@ -103,7 +103,6 @@ func (f *formatter) newline() { f.sb.WriteString("\n") }
 // emitLeadingComments emits any comments at the very start of the file. Returns true if
 // any comments were emitted.
 func (f *formatter) emitLeadingComments() bool {
-	// Get all tokens and look for leading comments
 	f.tokens.Fill()
 	allTokens := f.tokens.GetAllTokens()
 	var emitted bool
@@ -111,14 +110,7 @@ func (f *formatter) emitLeadingComments() bool {
 	for _, tok := range allTokens {
 		if tok.GetChannel() == hiddenChan {
 			if tok.GetTokenType() == commentLine || tok.GetTokenType() == commentBlk {
-				// A blank line splitting the leading comments (the copyright
-				// header vs. a following note) is meaningful; keep exactly one.
-				if emitted && tok.GetLine() > prevEndLine+1 {
-					f.newline()
-				}
-				f.writeLine(tok.GetText())
-				prevEndLine = tok.GetLine() + strings.Count(tok.GetText(), "\n")
-				f.lastTokenIdx = tok.GetTokenIndex()
+				prevEndLine = f.emitLeadingComment(tok, emitted, prevEndLine)
 				emitted = true
 			}
 		} else if tok.GetChannel() == antlr.TokenDefaultChannel {
@@ -133,68 +125,104 @@ func (f *formatter) emitLeadingComments() bool {
 	return emitted
 }
 
+// emitLeadingComment emits the leading comment tok and returns its last line. emitted
+// is true when a comment came before tok, which ended on prevEndLine.
+func (f *formatter) emitLeadingComment(
+	tok antlr.Token, emitted bool, prevEndLine int,
+) int {
+	// A blank line splitting the leading comments (the copyright header vs. a following
+	// note) is meaningful; keep exactly one.
+	if emitted && tok.GetLine() > prevEndLine+1 {
+		f.newline()
+	}
+	f.writeLine(tok.GetText())
+	f.emitted.Add(tok.GetTokenIndex())
+	return tok.GetLine() + strings.Count(tok.GetText(), "\n")
+}
+
 // emitCommentsBefore emits any comments that appear before the given token index.
 func (f *formatter) emitCommentsBefore(tokenIdx int) {
-	hiddenTokens := f.tokens.GetHiddenTokensToLeft(tokenIdx, hiddenChan)
-	for _, tok := range hiddenTokens {
-		if tok.GetTokenIndex() <= f.lastTokenIdx {
+	for _, tok := range f.commentsBefore(tokenIdx) {
+		if f.emitted.Contains(tok.GetTokenIndex()) {
 			continue
 		}
-		text := tok.GetText()
 		f.writeIndent()
-		f.writeLine(text)
-		f.lastTokenIdx = tok.GetTokenIndex()
+		f.writeLine(tok.GetText())
+		f.emitted.Add(tok.GetTokenIndex())
 	}
 }
 
+// emitClosingComments emits the comments on their own lines before the closing brace
+// rbrace, at the indent of the body's content.
+func (f *formatter) emitClosingComments(rbrace antlr.TerminalNode) {
+	if rbrace != nil {
+		f.emitCommentsBefore(rbrace.GetSymbol().GetTokenIndex())
+	}
+}
+
+// hasClosingComments reports whether comments on their own lines come before the
+// closing brace rbrace, which keeps a body with no other content open.
+func (f *formatter) hasClosingComments(rbrace antlr.TerminalNode) bool {
+	return rbrace != nil &&
+		len(f.commentsBefore(rbrace.GetSymbol().GetTokenIndex())) > 0
+}
+
+// commentsBefore returns, in source order, the comments between tokenIdx and the
+// previous token that is neither a comment nor a newline. It excludes trailing
+// comments on the line of that previous token.
+func (f *formatter) commentsBefore(tokenIdx int) []antlr.Token {
+	var comments, pending []antlr.Token
+	for i := tokenIdx - 1; i >= 0; i-- {
+		tok := f.tokens.Get(i)
+		if tok.GetChannel() == hiddenChan {
+			pending = append(pending, tok)
+			continue
+		}
+		if tok.GetTokenType() != parser.OracleLexerNEWLINE {
+			pending = nil
+			break
+		}
+		comments = append(comments, pending...)
+		pending = nil
+	}
+	comments = append(comments, pending...)
+	slices.Reverse(comments)
+	return comments
+}
+
 func (f *formatter) formatSchema(ctx parser.ISchemaContext) {
-	// Track what we've emitted for blank line logic
 	hasImports := len(ctx.AllImportStmt()) > 0
 	hasDomains := len(ctx.AllFileDomain()) > 0
 	hasDefinitions := len(ctx.AllDefinition()) > 0
 
-	// Emit comments at start of file (before any content)
 	hadLeadingComments := f.emitLeadingComments()
 
-	// Blank line after leading comments (e.g., copyright header)
 	if hadLeadingComments && (hasImports || hasDomains || hasDefinitions) {
 		f.newline()
 	}
 
-	// Format imports in alphabetical order. Comments in the import region are emitted
-	// up front so reordering cannot drop or duplicate them.
 	imports := ctx.AllImportStmt()
 	if len(imports) > 0 {
-		f.emitCommentsBefore(imports[len(imports)-1].GetStart().GetTokenIndex())
 		sorted := make([]parser.IImportStmtContext, len(imports))
 		copy(sorted, imports)
 		sort.Slice(sorted, func(i, j int) bool {
 			return sorted[i].STRING_LIT().GetText() < sorted[j].STRING_LIT().GetText()
 		})
-		maxStop := f.lastTokenIdx
 		for _, imp := range sorted {
 			f.formatImport(imp)
-			if stop := imp.GetStop().GetTokenIndex(); stop > maxStop {
-				maxStop = stop
-			}
 		}
-		f.lastTokenIdx = maxStop
 	}
 
-	// Blank line after imports
 	if hasImports && (hasDomains || hasDefinitions) {
 		f.newline()
 	}
 
-	// Format file-level domains with alignment
 	f.formatFileDomains(ctx.AllFileDomain())
 
-	// Blank line after file-level domains
 	if hasDomains && hasDefinitions {
 		f.newline()
 	}
 
-	// Format definitions with blank lines between
 	defs := ctx.AllDefinition()
 	for i, def := range defs {
 		if i > 0 {
@@ -204,7 +232,15 @@ func (f *formatter) formatSchema(ctx parser.ISchemaContext) {
 		f.formatDefinition(def)
 	}
 
-	// Trailing newline
+	eof := ctx.EOF().GetSymbol().GetTokenIndex()
+	if f.sb.Len() > 0 && slices.ContainsFunc(
+		f.commentsBefore(eof),
+		func(tok antlr.Token) bool { return !f.emitted.Contains(tok.GetTokenIndex()) },
+	) {
+		f.newline()
+	}
+	f.emitCommentsBefore(eof)
+
 	if f.sb.Len() > 0 && !strings.HasSuffix(f.sb.String(), "\n") {
 		f.newline()
 	}
@@ -215,7 +251,6 @@ func (f *formatter) formatImport(ctx parser.IImportStmtContext) {
 	f.write("import ")
 	f.write(ctx.STRING_LIT().GetText())
 	f.newline()
-	f.lastTokenIdx = ctx.GetStop().GetTokenIndex()
 }
 
 func (f *formatter) formatFileDomains(domains []parser.IFileDomainContext) {
@@ -251,7 +286,6 @@ func (f *formatter) formatFileDomains(domains []parser.IFileDomainContext) {
 			)
 		}
 		f.newline()
-		f.lastTokenIdx = dom.GetStop().GetTokenIndex()
 	}
 }
 
@@ -275,7 +309,7 @@ func (f *formatter) formatExpressionAligned(
 	command := ctx.IDENT().GetText()
 	f.write(command)
 
-	values := ctx.AllExpressionValue()
+	values := expressionValues(ctx)
 	if len(values) > 0 {
 		// Calculate padding needed to align values
 		fullPrefixLen := currentPrefixLen + 1 + len(
@@ -284,28 +318,64 @@ func (f *formatter) formatExpressionAligned(
 		padding := max(maxPrefixLen-fullPrefixLen, 0)
 		f.writePadding(padding)
 		f.write(" ")
-		if len(values) == 1 {
-			f.formatSoleExpressionValue(values[0])
+		if len(values) == 1 && values[0].value != nil {
+			f.formatSoleExpressionValue(values[0].value)
 			return
 		}
 		for i, val := range values {
 			if i > 0 {
 				f.write(" ")
 			}
-			f.formatExpressionValue(val)
+			if val.value == nil {
+				f.write(val.unitLiteral)
+				continue
+			}
+			f.formatExpressionValue(val.value)
 		}
 	}
 }
 
+// expressionValue is one value of an expression: an expression value, or the text of a
+// duration or rate literal.
+type expressionValue struct {
+	value       parser.IExpressionValueContext
+	unitLiteral string
+}
+
+// expressionValues returns the values of ctx in source order.
+func expressionValues(ctx parser.IExpressionContext) []expressionValue {
+	var values []expressionValue
+	for _, child := range ctx.GetChildren()[1:] {
+		switch v := child.(type) {
+		case parser.IExpressionValueContext:
+			values = append(values, expressionValue{value: v})
+		case antlr.TerminalNode:
+			values = append(values, expressionValue{unitLiteral: v.GetText()})
+		}
+	}
+	return values
+}
+
+// expressionValueString renders val on one line.
+func (f *formatter) expressionValueString(val expressionValue) string {
+	if val.value == nil {
+		return val.unitLiteral
+	}
+	return f.formatExpressionValueToString(val.value)
+}
+
 func (f *formatter) formatDefinition(ctx parser.IDefinitionContext) {
-	if ctx.StructDef() != nil {
+	switch {
+	case ctx.StructDef() != nil:
 		f.formatStructDef(ctx.StructDef())
-	} else if ctx.EnumDef() != nil {
+	case ctx.EnumDef() != nil:
 		f.formatEnumDef(ctx.EnumDef())
-	} else if ctx.TypeDefDef() != nil {
+	case ctx.TypeDefDef() != nil:
 		f.formatTypeDefDef(ctx.TypeDefDef())
-	} else if ctx.UnionDef() != nil {
+	case ctx.UnionDef() != nil:
 		f.formatUnionDef(ctx.UnionDef())
+	case ctx.FilterDef() != nil:
+		f.formatFilterDef(ctx.FilterDef())
 	}
 }
 
@@ -328,7 +398,6 @@ func (f *formatter) formatStructFull(ctx *parser.StructFullContext) {
 		f.formatTypeParams(ctx.TypeParams())
 	}
 
-	// Handle extends clause (supports multiple inheritance)
 	if ctx.EXTENDS() != nil && ctx.TypeRefList() != nil {
 		f.write(" extends ")
 		typeRefs := ctx.TypeRefList().AllTypeRef()
@@ -340,20 +409,18 @@ func (f *formatter) formatStructFull(ctx *parser.StructFullContext) {
 		}
 	}
 
-	// Check if struct is empty
 	body := ctx.StructBody()
-	if isEmptyStructBody(body) {
+	if isEmptyStructBody(body) && !f.hasClosingComments(ctx.RBRACE()) {
 		f.writeLine(" {}")
-		f.lastTokenIdx = ctx.GetStop().GetTokenIndex()
 		return
 	}
 
 	f.writeLine(" {")
 	f.currentIndent++
 	f.formatStructBody(body)
+	f.emitClosingComments(ctx.RBRACE())
 	f.currentIndent--
 	f.writeLine("}")
-	f.lastTokenIdx = ctx.GetStop().GetTokenIndex()
 }
 
 func isEmptyStructBody(ctx parser.IStructBodyContext) bool {
@@ -376,12 +443,11 @@ func (f *formatter) formatStructAlias(ctx *parser.StructAliasContext) {
 	} else {
 		f.newline()
 	}
-	f.lastTokenIdx = ctx.GetStop().GetTokenIndex()
 }
 
 func (f *formatter) formatAliasBody(ctx parser.IAliasBodyContext) {
 	domains := ctx.AllDomain()
-	if len(domains) == 0 {
+	if len(domains) == 0 && !f.hasClosingComments(ctx.RBRACE()) {
 		f.newline()
 		return
 	}
@@ -389,7 +455,9 @@ func (f *formatter) formatAliasBody(ctx parser.IAliasBodyContext) {
 	f.writeLine(" {")
 	f.currentIndent++
 	f.formatDomains(domains)
+	f.emitClosingComments(ctx.RBRACE())
 	f.currentIndent--
+	f.writeIndent()
 	f.writeLine("}")
 }
 
@@ -459,7 +527,6 @@ func (f *formatter) formatTypeParamToString(ctx parser.ITypeParamContext) string
 
 func (f *formatter) formatTypeParam(ctx parser.ITypeParamContext) {
 	f.write(ctx.IDENT().GetText())
-	// Optional marker (?)
 	if ctx.QUESTION() != nil {
 		f.write("?")
 	}
@@ -488,7 +555,6 @@ func (f *formatter) formatStructBody(ctx parser.IStructBodyContext) {
 	actions := ctx.AllActionDef()
 	domains := ctx.AllDomain()
 
-	// Calculate alignment widths
 	maxNameLen := 0
 	maxTypeLen := 0
 	for _, field := range fields {
@@ -508,18 +574,15 @@ func (f *formatter) formatStructBody(ctx parser.IStructBodyContext) {
 		f.formatFieldOmit(omit)
 	}
 
-	// Format fields with alignment
 	for _, field := range fields {
 		f.emitCommentsBefore(field.GetStart().GetTokenIndex())
 		f.formatFieldDefAligned(field, maxNameLen, maxTypeLen)
 	}
 
-	// Blank line before actions if there are fields or omissions
 	if (len(fields) > 0 || len(fieldOmits) > 0) && len(actions) > 0 {
 		f.newline()
 	}
 
-	// Format actions, each separated from neighbors by a blank line
 	for i, action := range actions {
 		f.emitCommentsBefore(action.GetStart().GetTokenIndex())
 		f.formatActionDef(action)
@@ -528,13 +591,11 @@ func (f *formatter) formatStructBody(ctx parser.IStructBodyContext) {
 		}
 	}
 
-	// Blank line before struct-level domains if there are fields, omissions, or actions
 	if (len(fields) > 0 || len(fieldOmits) > 0 || len(actions) > 0) &&
 		len(domains) > 0 {
 		f.newline()
 	}
 
-	// Format struct-level domains with alignment
 	f.formatDomains(domains)
 }
 
@@ -542,6 +603,17 @@ func (f *formatter) formatActionDef(ctx parser.IActionDefContext) {
 	f.writeIndent()
 	f.write("action ")
 	f.write(ctx.IDENT().GetText())
+
+	if tr := ctx.TypeRef(); tr != nil {
+		f.write(" = ")
+		f.formatTypeRef(tr)
+		if body := ctx.AliasBody(); body != nil {
+			f.formatAliasBody(body)
+		} else {
+			f.newline()
+		}
+		return
+	}
 
 	if ctx.EXTENDS() != nil && ctx.TypeRefList() != nil {
 		f.write(" extends ")
@@ -555,19 +627,18 @@ func (f *formatter) formatActionDef(ctx parser.IActionDefContext) {
 	}
 
 	body := ctx.ActionBody()
-	if body == nil || isEmptyActionBody(body) {
+	if body == nil || isEmptyActionBody(body) && !f.hasClosingComments(ctx.RBRACE()) {
 		f.writeLine(" {}")
-		f.lastTokenIdx = ctx.GetStop().GetTokenIndex()
 		return
 	}
 
 	f.writeLine(" {")
 	f.currentIndent++
 	f.formatActionBody(body)
+	f.emitClosingComments(ctx.RBRACE())
 	f.currentIndent--
 	f.writeIndent()
 	f.writeLine("}")
-	f.lastTokenIdx = ctx.GetStop().GetTokenIndex()
 }
 
 func isEmptyActionBody(ctx parser.IActionBodyContext) bool {
@@ -575,9 +646,30 @@ func isEmptyActionBody(ctx parser.IActionBodyContext) bool {
 }
 
 func (f *formatter) formatActionBody(ctx parser.IActionBodyContext) {
-	fields := ctx.AllFieldDef()
-	domains := ctx.AllDomain()
+	f.formatFieldsAndDomains(ctx.AllFieldDef(), ctx.AllDomain())
+}
 
+func (f *formatter) formatFilterDef(ctx parser.IFilterDefContext) {
+	idents := ctx.AllIDENT()
+	f.write(idents[0].GetText() + " " + idents[1].GetText() + " ")
+	f.formatTypeRef(ctx.TypeRef())
+	body := ctx.FilterBody()
+	if body == nil || len(body.AllFieldDef())+len(body.AllDomain()) == 0 &&
+		!f.hasClosingComments(ctx.RBRACE()) {
+		f.writeLine(" {}")
+		return
+	}
+	f.writeLine(" {")
+	f.currentIndent++
+	f.formatFieldsAndDomains(body.AllFieldDef(), body.AllDomain())
+	f.emitClosingComments(ctx.RBRACE())
+	f.currentIndent--
+	f.writeLine("}")
+}
+
+func (f *formatter) formatFieldsAndDomains(
+	fields []parser.IFieldDefContext, domains []parser.IDomainContext,
+) {
 	maxNameLen := 0
 	maxTypeLen := 0
 	for _, field := range fields {
@@ -608,7 +700,6 @@ func (f *formatter) formatFieldOmit(ctx parser.IFieldOmitContext) {
 	f.write("-")
 	f.write(ctx.IDENT().GetText())
 	f.newline()
-	f.lastTokenIdx = ctx.GetStop().GetTokenIndex()
 }
 
 func (f *formatter) formatFieldDefAligned(
@@ -663,7 +754,7 @@ func (f *formatter) formatFieldDefAligned(
 		inlineStr := f.formatInlineDomainsToString(inlineDomains) +
 			f.formatDomainOmitsToString(domainOmits)
 
-		if ctx.FieldBody() != nil || hasTripleString(inlineDomains) ||
+		if ctx.FieldBody() != nil || !fitsOnFieldLine(inlineDomains) ||
 			f.currentLineLen()+len(inlineStr) > maxLineLen {
 			f.formatFieldWithBraces(inlineDomains, domainOmits, ctx.FieldBody())
 		} else {
@@ -673,8 +764,6 @@ func (f *formatter) formatFieldDefAligned(
 	} else {
 		f.newline()
 	}
-
-	f.lastTokenIdx = ctx.GetStop().GetTokenIndex()
 }
 
 func (f *formatter) writePadding(n int) {
@@ -723,21 +812,40 @@ func (f *formatter) formatTypeRefToString(ctx parser.ITypeRefContext) string {
 	return sb.String()
 }
 
-// hasTripleString reports whether any inline domain carries a triple-quoted string
-// value, which can never render on a single line.
-func hasTripleString(domains []parser.IInlineDomainContext) bool {
+// fitsOnFieldLine reports whether the inline domains can render on the field's line: no
+// domain is a block of several expressions or carries a triple-quoted string value.
+func fitsOnFieldLine(domains []parser.IInlineDomainContext) bool {
 	for _, dom := range domains {
 		content := dom.DomainContent()
-		if content == nil || content.Expression() == nil {
+		if content == nil {
 			continue
 		}
-		for _, val := range content.Expression().AllExpressionValue() {
-			if val.TRIPLE_STRING_LIT() != nil {
-				return true
+		exprs := domainExpressions(content)
+		if len(exprs) > 1 {
+			return false
+		}
+		for _, expr := range exprs {
+			for _, val := range expr.AllExpressionValue() {
+				if val.TRIPLE_STRING_LIT() != nil {
+					return false
+				}
 			}
 		}
 	}
-	return false
+	return true
+}
+
+// domainExpressions returns the expressions of a domain's content, in either form.
+func domainExpressions(
+	content parser.IDomainContentContext,
+) []parser.IExpressionContext {
+	if expr := content.Expression(); expr != nil {
+		return []parser.IExpressionContext{expr}
+	}
+	if blk := content.DomainBlock(); blk != nil {
+		return blk.AllExpression()
+	}
+	return nil
 }
 
 // standaloneFieldModifier returns the optionality marker of a typeless override (key?),
@@ -797,19 +905,19 @@ func (f *formatter) formatInlineDomainsToString(
 func (f *formatter) formatDomainContentToString(
 	ctx parser.IDomainContentContext,
 ) string {
-	if ctx.Expression() != nil {
-		return f.formatExpressionToString(ctx.Expression())
+	exprs := domainExpressions(ctx)
+	if len(exprs) != 1 {
+		return ""
 	}
-	// Block form - can't inline
-	return ""
+	return f.formatExpressionToString(exprs[0])
 }
 
 func (f *formatter) formatExpressionToString(ctx parser.IExpressionContext) string {
 	var sb strings.Builder
 	sb.WriteString(ctx.IDENT().GetText())
-	for _, val := range ctx.AllExpressionValue() {
+	for _, val := range expressionValues(ctx) {
 		sb.WriteString(" ")
-		sb.WriteString(f.formatExpressionValueToString(val))
+		sb.WriteString(f.expressionValueString(val))
 	}
 	return sb.String()
 }
@@ -863,6 +971,12 @@ func (f *formatter) formatFieldDefaultPretty(
 ) string {
 	if ev := ctx.ExpressionValue(); ev != nil {
 		return f.formatExpressionValueToString(ev)
+	}
+	if d := ctx.DURATION_LIT(); d != nil {
+		return d.GetText()
+	}
+	if r := ctx.RATE_LIT(); r != nil {
+		return r.GetText()
 	}
 	if arr := ctx.ArrayDefault(); arr != nil {
 		return f.formatArrayDefaultPretty(arr, col, indentLevel)
@@ -989,12 +1103,10 @@ func (f *formatter) formatFieldWithBraces(
 	f.currentIndent++
 
 	// Inline domains convert to body lines here, so both kinds sort as one group.
-	// Body-sourced lines keep their comment and watermark handling; the max keeps the
-	// watermark monotone when sorting emits them out of source order.
+	// Body-sourced lines keep their comments.
 	type fieldDomain struct {
 		domainLine
 		body bool
-		stop antlr.Token
 	}
 	var domains []fieldDomain
 	for _, dom := range inlineDomains {
@@ -1004,25 +1116,13 @@ func (f *formatter) formatFieldWithBraces(
 		for _, dom := range fieldBody.AllDomain() {
 			domains = append(
 				domains,
-				fieldDomain{domainLine: dom, body: true, stop: dom.GetStop()},
+				fieldDomain{domainLine: dom, body: true},
 			)
 		}
 	}
 	domains = f.sortDomainLines(domains)
 
-	// Calculate alignment: max length of "@domain command"
-	maxPrefixLen := 0
-	for _, dom := range domains {
-		prefixLen := 1 + len(dom.IDENT().GetText()) // "@" + domain name
-		if dom.DomainContent() != nil && dom.DomainContent().Expression() != nil {
-			expr := dom.DomainContent().Expression()
-			prefixLen += 1 + len(expr.IDENT().GetText()) // " " + command
-		}
-		if prefixLen > maxPrefixLen {
-			maxPrefixLen = prefixLen
-		}
-	}
-
+	maxPrefixLen := domainPrefixWidth(domains)
 	for _, dom := range domains {
 		if dom.body {
 			f.emitCommentsBefore(dom.GetStart().GetTokenIndex())
@@ -1040,32 +1140,56 @@ func (f *formatter) formatFieldWithBraces(
 			)
 		}
 		f.newline()
-		if dom.body {
-			f.lastTokenIdx = max(f.lastTokenIdx, dom.stop.GetTokenIndex())
-		}
 	}
 
-	// Domain removals (-@name): field-level markers first, then body markers.
+	f.formatFieldOmits(domainOmits, fieldBody)
+	if fieldBody != nil {
+		f.emitClosingComments(fieldBody.RBRACE())
+	}
+	f.currentIndent--
+	f.writeIndent()
+	f.writeLine("}")
+}
+
+// formatFieldOmits writes the domain removals (-@name) of a field: field-level markers
+// first, then body markers.
+func (f *formatter) formatFieldOmits(
+	domainOmits []parser.IDomainOmitContext,
+	fieldBody parser.IFieldBodyContext,
+) {
 	for _, om := range domainOmits {
 		f.writeIndent()
 		f.write("-@")
 		f.write(om.IDENT().GetText())
 		f.newline()
 	}
-	if fieldBody != nil {
-		for _, om := range fieldBody.AllDomainOmit() {
-			f.emitCommentsBefore(om.GetStart().GetTokenIndex())
-			f.writeIndent()
-			f.write("-@")
-			f.write(om.IDENT().GetText())
-			f.newline()
-			f.lastTokenIdx = om.GetStop().GetTokenIndex()
+	if fieldBody == nil {
+		return
+	}
+	for _, om := range fieldBody.AllDomainOmit() {
+		f.emitCommentsBefore(om.GetStart().GetTokenIndex())
+		f.writeIndent()
+		f.write("-@")
+		f.write(om.IDENT().GetText())
+		f.newline()
+	}
+}
+
+// domainPrefixWidth returns the longest "@domain command" prefix of domains, which
+// their values align after.
+func domainPrefixWidth[T domainLine](domains []T) int {
+	maxPrefixLen := 0
+	for _, dom := range domains {
+		prefixLen := 1 + len(dom.IDENT().GetText()) // "@" + domain name
+		if dom.DomainContent() != nil && dom.DomainContent().Expression() != nil {
+			expr := dom.DomainContent().Expression()
+			prefixLen += 1 + len(expr.IDENT().GetText()) // " " + command
+		}
+		if prefixLen > maxPrefixLen {
+			maxPrefixLen = prefixLen
 		}
 	}
-
-	f.currentIndent--
-	f.writeIndent()
-	f.writeLine("}")
+	return maxPrefixLen
 }
 
 // domainLine is the surface shared by the domain context kinds the formatter sorts:
@@ -1094,19 +1218,15 @@ func domainCommand(content parser.IDomainContentContext) string {
 }
 
 // sortDomainLines returns the lines ordered by domain name, then leading command
-// ("@go marshal" before "@go migrate"), with a stable sort. A group with an attached
-// comment keeps source order: emission tracks a comment watermark, and reordering
-// across a comment would drop it.
+// ("@go marshal" before "@go migrate"), with a stable sort. A group with an unwritten
+// comment keeps source order, so the comment stays beside the lines it describes.
 func (f *formatter) sortDomainLines[T domainLine](domains []T) []T {
 	if len(domains) < 2 {
 		return domains
 	}
 	for _, dom := range domains {
-		hidden := f.tokens.GetHiddenTokensToLeft(
-			dom.GetStart().GetTokenIndex(), hiddenChan,
-		)
-		for _, tok := range hidden {
-			if tok.GetTokenIndex() > f.lastTokenIdx {
+		for _, tok := range f.commentsBefore(dom.GetStart().GetTokenIndex()) {
+			if !f.emitted.Contains(tok.GetTokenIndex()) {
 				return domains
 			}
 		}
@@ -1157,7 +1277,6 @@ func (f *formatter) formatDomains(domains []parser.IDomainContext) {
 			)
 		}
 		f.newline()
-		f.lastTokenIdx = dom.GetStop().GetTokenIndex()
 	}
 }
 
@@ -1185,15 +1304,19 @@ func (f *formatter) formatDomainBlock(ctx parser.IDomainBlockContext) {
 
 func (f *formatter) formatExpression(ctx parser.IExpressionContext) {
 	f.write(ctx.IDENT().GetText())
-	values := ctx.AllExpressionValue()
-	if len(values) == 1 {
+	values := expressionValues(ctx)
+	if len(values) == 1 && values[0].value != nil {
 		f.write(" ")
-		f.formatSoleExpressionValue(values[0])
+		f.formatSoleExpressionValue(values[0].value)
 		return
 	}
 	for _, val := range values {
 		f.write(" ")
-		f.formatExpressionValue(val)
+		if val.value == nil {
+			f.write(val.unitLiteral)
+			continue
+		}
+		f.formatExpressionValue(val.value)
 	}
 }
 
@@ -1248,7 +1371,7 @@ func (f *formatter) writeTripleString(text string) {
 	}
 	dedented := make([]string, len(lines))
 	for i, line := range lines {
-		trimmed := strings.TrimRight(line, " \t")
+		trimmed := strings.TrimRight(line, " \t\r")
 		if trimmed == "" {
 			continue
 		}
@@ -1354,17 +1477,18 @@ func (f *formatter) writeWrappedDoc(value string) {
 }
 
 func (f *formatter) formatExpressionValue(ctx parser.IExpressionValueContext) {
-	if ctx.TRIPLE_STRING_LIT() != nil {
+	switch {
+	case ctx.TRIPLE_STRING_LIT() != nil:
 		f.write(ctx.TRIPLE_STRING_LIT().GetText())
-	} else if ctx.STRING_LIT() != nil {
+	case ctx.STRING_LIT() != nil:
 		f.write(ctx.STRING_LIT().GetText())
-	} else if ctx.INT_LIT() != nil {
+	case ctx.INT_LIT() != nil:
 		f.write(ctx.INT_LIT().GetText())
-	} else if ctx.FLOAT_LIT() != nil {
+	case ctx.FLOAT_LIT() != nil:
 		f.write(ctx.FLOAT_LIT().GetText())
-	} else if ctx.BOOL_LIT() != nil {
+	case ctx.BOOL_LIT() != nil:
 		f.write(ctx.BOOL_LIT().GetText())
-	} else if ctx.QualifiedIdent() != nil {
+	case ctx.QualifiedIdent() != nil:
 		f.formatQualifiedIdent(ctx.QualifiedIdent())
 	}
 }
@@ -1427,8 +1551,14 @@ func (f *formatter) formatTypeArgs(ctx parser.ITypeArgsContext) {
 func (f *formatter) formatTypeModifiers() { f.write("?") }
 
 func (f *formatter) formatEnumDef(ctx parser.IEnumDefContext) {
-	f.write(ctx.IDENT().GetText())
+	f.write(ctx.IDENT(0).GetText())
 	f.write(" enum")
+	if keyword, ref := ctx.IDENT(1), ctx.TypeRef(); keyword != nil && ref != nil {
+		f.write(" " + keyword.GetText() + " " + ref.GetText())
+		if mode := ctx.IDENT(2); mode != nil {
+			f.write(" " + mode.GetText())
+		}
+	}
 	if ctx.EXTENDS() != nil && ctx.TypeRefList() != nil {
 		f.write(" extends ")
 		refs := ctx.TypeRefList().AllTypeRef()
@@ -1444,16 +1574,14 @@ func (f *formatter) formatEnumDef(ctx parser.IEnumDefContext) {
 	values := body.AllEnumValue()
 	domains := body.AllDomain()
 
-	if len(values) == 0 && len(domains) == 0 {
+	if len(values) == 0 && len(domains) == 0 && !f.hasClosingComments(ctx.RBRACE()) {
 		f.writeLine(" {}")
-		f.lastTokenIdx = ctx.GetStop().GetTokenIndex()
 		return
 	}
 
 	f.writeLine(" {")
 	f.currentIndent++
 
-	// Calculate alignment for enum values
 	maxNameLen := 0
 	for _, val := range values {
 		nameLen := len(val.IDENT().GetText())
@@ -1462,23 +1590,20 @@ func (f *formatter) formatEnumDef(ctx parser.IEnumDefContext) {
 		}
 	}
 
-	// Format enum values with alignment
 	for _, val := range values {
 		f.emitCommentsBefore(val.GetStart().GetTokenIndex())
 		f.formatEnumValue(val, maxNameLen)
 	}
 
-	// Blank line before enum-level domains if there are values
 	if len(values) > 0 && len(domains) > 0 {
 		f.newline()
 	}
 
-	// Format enum-level domains with alignment
 	f.formatDomains(domains)
+	f.emitClosingComments(ctx.RBRACE())
 
 	f.currentIndent--
 	f.writeLine("}")
-	f.lastTokenIdx = ctx.GetStop().GetTokenIndex()
 }
 
 func (f *formatter) formatEnumValue(ctx parser.IEnumValueContext, alignTo int) {
@@ -1486,13 +1611,9 @@ func (f *formatter) formatEnumValue(ctx parser.IEnumValueContext, alignTo int) {
 	name := ctx.IDENT().GetText()
 	f.write(name)
 
-	// Pad for alignment
-	padding := alignTo - len(name)
-	for range padding {
-		f.write(" ")
+	if ctx.EQUALS() != nil {
+		f.write(strings.Repeat(" ", alignTo-len(name)) + " = ")
 	}
-
-	f.write(" = ")
 	if ctx.INT_LIT() != nil {
 		f.write(ctx.INT_LIT().GetText())
 	} else if ctx.STRING_LIT() != nil {
@@ -1528,14 +1649,13 @@ func (f *formatter) formatEnumValue(ctx parser.IEnumValueContext, alignTo int) {
 				)
 			}
 			f.newline()
-			f.lastTokenIdx = dom.GetStop().GetTokenIndex()
 		}
+		f.emitClosingComments(body.RBRACE())
 		f.currentIndent--
 		f.writeIndent()
 		f.write("}")
 	}
 	f.newline()
-	f.lastTokenIdx = ctx.GetStop().GetTokenIndex()
 }
 
 func (f *formatter) formatUnionDef(ctx parser.IUnionDefContext) {
@@ -1562,27 +1682,37 @@ func (f *formatter) formatUnionDef(ctx parser.IUnionDefContext) {
 	}
 
 	body := ctx.UnionBody()
-	if isEmptyUnionBody(body) {
+	if isEmptyUnionBody(body) && !f.hasClosingComments(ctx.RBRACE()) {
 		f.writeLine(" {}")
-		f.lastTokenIdx = ctx.GetStop().GetTokenIndex()
 		return
 	}
 
 	f.writeLine(" {")
 	f.currentIndent++
 	f.formatUnionBody(body)
+	f.emitClosingComments(ctx.RBRACE())
 	f.currentIndent--
 	f.writeLine("}")
-	f.lastTokenIdx = ctx.GetStop().GetTokenIndex()
 }
 
 func isEmptyUnionBody(ctx parser.IUnionBodyContext) bool {
-	return ctx == nil || (len(ctx.AllUnionVariant()) == 0 && len(ctx.AllDomain()) == 0)
+	return ctx == nil || (len(ctx.AllUnionVariant()) == 0 &&
+		len(ctx.AllVariantOmit()) == 0 && len(ctx.AllActionDef()) == 0 &&
+		len(ctx.AllDomain()) == 0)
 }
 
 func (f *formatter) formatUnionBody(ctx parser.IUnionBodyContext) {
+	omits := ctx.AllVariantOmit()
 	variants := ctx.AllUnionVariant()
 	domains := ctx.AllDomain()
+
+	for _, omit := range omits {
+		f.emitCommentsBefore(omit.GetStart().GetTokenIndex())
+		f.writeIndent()
+		f.write("-")
+		f.write(omit.VariantName().GetText())
+		f.newline()
+	}
 
 	maxNameLen := 0
 	for _, v := range variants {
@@ -1598,7 +1728,20 @@ func (f *formatter) formatUnionBody(ctx parser.IUnionBodyContext) {
 		f.formatUnionVariant(v, maxNameLen)
 	}
 
-	if len(variants) > 0 && len(domains) > 0 {
+	actions := ctx.AllActionDef()
+	entries := len(omits) + len(variants)
+	if entries > 0 && len(actions) > 0 {
+		f.newline()
+	}
+	for i, action := range actions {
+		f.emitCommentsBefore(action.GetStart().GetTokenIndex())
+		f.formatActionDef(action)
+		if i < len(actions)-1 {
+			f.newline()
+		}
+	}
+
+	if (entries > 0 || len(actions) > 0) && len(domains) > 0 {
 		f.newline()
 	}
 	f.formatDomains(domains)
@@ -1622,19 +1765,19 @@ func (f *formatter) formatNamedVariant(ctx *parser.NamedVariantContext, nameWidt
 	f.write(f.formatTypeRefToString(ctx.TypeRef()))
 
 	body := ctx.UnionVariantBody()
-	if body == nil || len(body.AllDomain()) == 0 {
+	if body == nil ||
+		len(body.AllDomain()) == 0 && !f.hasClosingComments(body.RBRACE()) {
 		f.newline()
-		f.lastTokenIdx = ctx.GetStop().GetTokenIndex()
 		return
 	}
 
 	f.writeLine(" {")
 	f.currentIndent++
 	f.formatDomains(body.AllDomain())
+	f.emitClosingComments(body.RBRACE())
 	f.currentIndent--
 	f.writeIndent()
 	f.writeLine("}")
-	f.lastTokenIdx = ctx.GetStop().GetTokenIndex()
 }
 
 // formatInlineVariant renders an inline variant body with struct-body formatting: name,
@@ -1655,19 +1798,19 @@ func (f *formatter) formatInlineVariant(ctx *parser.InlineVariantContext) {
 	body := ctx.StructBody()
 	if body == nil ||
 		(len(body.AllFieldDef()) == 0 && len(body.AllDomain()) == 0 &&
-			len(body.AllFieldOmit()) == 0 && len(body.AllActionDef()) == 0) {
+			len(body.AllFieldOmit()) == 0 && len(body.AllActionDef()) == 0 &&
+			!f.hasClosingComments(ctx.RBRACE())) {
 		f.writeLine(" {}")
-		f.lastTokenIdx = ctx.GetStop().GetTokenIndex()
 		return
 	}
 
 	f.writeLine(" {")
 	f.currentIndent++
 	f.formatStructBody(body)
+	f.emitClosingComments(ctx.RBRACE())
 	f.currentIndent--
 	f.writeIndent()
 	f.writeLine("}")
-	f.lastTokenIdx = ctx.GetStop().GetTokenIndex()
 }
 
 func (f *formatter) formatTypeDefDef(ctx parser.ITypeDefDefContext) {
@@ -1680,9 +1823,9 @@ func (f *formatter) formatTypeDefDef(ctx parser.ITypeDefDefContext) {
 	f.formatTypeRef(ctx.TypeRef())
 
 	body := ctx.TypeDefBody()
-	if body == nil || len(body.AllDomain()) == 0 {
+	if body == nil ||
+		len(body.AllDomain()) == 0 && !f.hasClosingComments(body.RBRACE()) {
 		f.newline()
-		f.lastTokenIdx = ctx.GetStop().GetTokenIndex()
 		return
 	}
 
@@ -1690,7 +1833,7 @@ func (f *formatter) formatTypeDefDef(ctx parser.ITypeDefDefContext) {
 	f.writeLine(" {")
 	f.currentIndent++
 	f.formatDomains(body.AllDomain())
+	f.emitClosingComments(body.RBRACE())
 	f.currentIndent--
 	f.writeLine("}")
-	f.lastTokenIdx = ctx.GetStop().GetTokenIndex()
 }

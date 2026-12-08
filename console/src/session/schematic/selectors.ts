@@ -8,11 +8,18 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { Access, type Control, type Properties, Schematic } from "@synnaxlabs/pluto";
-import { type control, type record } from "@synnaxlabs/x";
+import {
+  Access,
+  type Control,
+  type Diagram,
+  type Properties,
+  Schematic,
+} from "@synnaxlabs/pluto";
+import type { control, record } from "@synnaxlabs/x";
 import { useStore } from "react-redux";
 
 import {
+  type LayersState,
   type LegendState,
   SLICE_NAME,
   type SliceState,
@@ -55,6 +62,22 @@ const selectState = ({ state, key }: KeyedSelectorParams): State =>
   Window.selectDocument(state, selectSliceState(state), key) ?? ZERO_STATE;
 
 export const useGet = createGetter(selectState);
+
+const selectCopied = (state: StoreState): schematic.ElementConfig | null =>
+  selectSliceState(state).copied;
+
+/** @returns the config of the element whose properties were copied last, or null. */
+export const useSelectCopied = (): schematic.ElementConfig | null =>
+  Select.useMemo(selectCopied, []);
+
+/**
+ * @returns a function that reads the config of the element whose properties were
+ * copied last, or null, when it runs.
+ */
+export const useGetCopied = (): (() => schematic.ElementConfig | null) => {
+  const store = useStore<StoreState>();
+  return () => selectCopied(store.getState());
+};
 
 const selectSelected = (params: KeyedSelectorParams): string[] =>
   selectState(params)?.selected;
@@ -110,7 +133,7 @@ const selectLegendVisible = (params: KeyedSelectorParams): boolean =>
 
 export const useSelectLegendVisible = createSelector(selectLegendVisible);
 
-const selectEditable = (params: KeyedSelectorParams): boolean =>
+export const selectEditable = (params: KeyedSelectorParams): boolean =>
   selectState(params).editable;
 
 const useSelectEditableBase = createSelector(selectEditable);
@@ -125,7 +148,17 @@ const selectTooltipsDisabled = (params: KeyedSelectorParams): boolean =>
 
 export const useSelectTooltipsDisabled = createSelector(selectTooltipsDisabled);
 
-const selectViewport = (params: KeyedSelectorParams): Viewport =>
+const selectSnap = (params: KeyedSelectorParams): Diagram.snap.State =>
+  selectState(params).snap;
+
+export const useSelectSnap = createSelector(selectSnap);
+
+const selectLayers = (params: KeyedSelectorParams): LayersState =>
+  selectState(params).layers;
+
+export const useSelectLayers = createSelector(selectLayers);
+
+export const selectViewport = (params: KeyedSelectorParams): Viewport =>
   selectState(params).viewport;
 
 export const useSelectViewport = createSelector(selectViewport);
@@ -140,10 +173,8 @@ export const useSelectEditable = (args?: {
   key?: schematic.Key;
 }): UseSelectEditableReturn => {
   const key = Schematic.useKey(args?.key);
-  const isSnapshot = Schematic.useIsSnapshot({ key });
-  const hasUpdatePermission = Access.useUpdateGranted(schematic.ontologyID(key));
+  const hasUpdatePermission = Access.useUpdateGranted(schematic.resourceID(key));
   const editable = useSelectEditableBase(args);
-  const canEdit = hasUpdatePermission && !isSnapshot;
-  const isCurrentlyEditable = canEdit && editable;
-  return { canEdit, isCurrentlyEditable };
+  const isCurrentlyEditable = hasUpdatePermission && editable;
+  return { canEdit: hasUpdatePermission, isCurrentlyEditable };
 };

@@ -14,22 +14,28 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/synnaxlabs/synnax/cmd/cert"
+	"github.com/synnaxlabs/synnax/cmd/duration"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 )
 
 // Flag names used for starting a Synnax Core.
 const (
-	FlagPeers                        = "peers"
-	FlagData                         = "data"
-	FlagMem                          = "mem"
-	FlagInsecure                     = "insecure"
-	FlagFIPS                         = "fips"
-	FlagUsername                     = "username"
-	FlagPassword                     = "password"
-	FlagNoDriver                     = "no-driver"
-	FlagSlowConsumerTimeout          = "slow-consumer-timeout"
-	FlagSessionIdleTimeout           = "session-idle-timeout"
+	FlagData                = "data"
+	FlagMem                 = "mem"
+	FlagInsecure            = "insecure"
+	FlagFIPS                = "fips"
+	FlagUsername            = "username"
+	FlagPassword            = "password"
+	FlagNoDriver            = "no-driver"
+	FlagSlowConsumerTimeout = "slow-consumer-timeout"
+	FlagStreamPartSize      = "stream-part-size"
+	FlagSessionIdleTimeout  = "session-idle-timeout"
+	FlagAuthMethods         = "auth-methods"
+	// FlagOIDCProviders is read from the config file only. It holds a list of
+	// providers, each with a name, issuer, client-id, optional client-secret, and
+	// optional user-creation-disabled.
+	FlagOIDCProviders                = "oidc-providers"
 	FlagEnableIntegrations           = "enable-integrations"
 	FlagDisableIntegrations          = "disable-integrations"
 	FlagTaskOpTimeout                = "task-op-timeout"
@@ -38,34 +44,31 @@ const (
 	FlagTaskWorkerCount              = "task-worker-count"
 	FlagDisableChannelNameValidation = "disable-channel-name-validation"
 	FlagStopOnStdinClose             = "stop-on-stdin-close"
+	FlagSecretsKey                   = "secrets-key"
+	FlagSecretsKeyFile               = "secrets-key-file"
+	FlagSecretsDir                   = "secrets-dir"
+	FlagNoUpdateBackup               = "no-update-backup"
 )
+
+const defaultStreamPartSize = 1 << 20
 
 // AddFlags adds the start flags to the given command.
 func AddFlags(cmd *cobra.Command) {
 	cert.AddFlags(cmd)
 	listener.AddFlags(cmd)
-	cmd.Flags().StringSliceP(
-		FlagPeers,
-		"p",
-		nil,
-		"Addresses of additional peers in the cluster",
-	)
 	cmd.Flags().StringSlice(
 		FlagEnableIntegrations,
 		nil,
-		"Device integrations to enable (arc, ethercat, labjack, modbus, ni, opc)",
+		"Integrations to enable on the embedded Driver (arc, can, ethercat, file, "+
+			"http, labjack, modbus, ni, opc, serial, tcp, udp)",
 	)
 	cmd.Flags().StringSlice(
 		FlagDisableIntegrations,
 		nil,
-		"Device integrations to disable (arc, ethercat, labjack, modbus, ni, opc)",
+		"Integrations to disable on the embedded Driver (arc, can, ethercat, file, "+
+			"http, labjack, modbus, ni, opc, serial, tcp, udp)",
 	)
-	cmd.Flags().StringP(
-		FlagData,
-		"d",
-		"synnax-data",
-		"Directory where the Core will store its data",
-	)
+	AddDataFlag(cmd)
 	cmd.Flags().BoolP(FlagMem, "m", false, "Use in-memory storage")
 	cmd.Flags().BoolP(
 		FlagInsecure,
@@ -78,6 +81,12 @@ func AddFlags(cmd *cobra.Command) {
 		false,
 		"Restrict password hashing to PBKDF2, the one password hash NIST approves",
 	)
+	cmd.Flags().Bool(
+		flagHybridKeyExchangeRequired,
+		false,
+		"Accept only TLS clients that use the hybrid post-quantum key exchange "+
+			"X25519MLKEM768",
+	)
 	cmd.Flags().String(FlagUsername, "synnax", "Username for the admin user")
 	cmd.Flags().String(FlagPassword, "seldon", "Password for the admin user")
 	cmd.Flags().Bool(
@@ -87,31 +96,57 @@ func AddFlags(cmd *cobra.Command) {
 	)
 	cmd.Flags().Bool(FlagNoDriver, false, "Disable the embedded Driver")
 	cmd.Flags().Bool(
+		FlagNoUpdateBackup,
+		false,
+		"Skip the backup before a new version first opens the data, so a failed "+
+			"update cannot be undone",
+	)
+	cmd.Flags().Bool(
 		FlagStopOnStdinClose,
 		false,
 		"Stop the Core when its standard input closes. For a parent process that manages the Core through a pipe",
 	)
-	cmd.Flags().Duration(
+	duration.AddFlag(
+		cmd.Flags(),
 		FlagSessionIdleTimeout,
 		auth.DefaultIdleTimeout,
 		"End a session after this long without a request from its client",
 	)
-	cmd.Flags().Duration(
+	cmd.Flags().StringSlice(
+		FlagAuthMethods,
+		[]string{
+			string(auth.MethodPassword),
+			string(auth.MethodAPIKey),
+			string(auth.MethodOIDC),
+		},
+		"Login methods the Core accepts (password, api_key, oidc)",
+	)
+	duration.AddFlag(
+		cmd.Flags(),
 		FlagSlowConsumerTimeout,
 		2500*time.Millisecond,
 		"Terminate slow consumers of the relay after this timeout",
 	)
-	cmd.Flags().Duration(
+	cmd.Flags().Int(
+		FlagStreamPartSize,
+		defaultStreamPartSize,
+		"Largest message in bytes that a stream sends to a client that asks for "+
+			"keep-alives. A larger message goes out in parts",
+	)
+	duration.AddFlag(
+		cmd.Flags(),
 		FlagTaskOpTimeout,
 		60*time.Second,
 		"Duration before reporting stuck task operations in the embedded Driver",
 	)
-	cmd.Flags().Duration(
+	duration.AddFlag(
+		cmd.Flags(),
 		FlagTaskPollInterval,
 		1*time.Second,
 		"Interval between task timeout checks in the embedded Driver",
 	)
-	cmd.Flags().Duration(
+	duration.AddFlag(
+		cmd.Flags(),
 		FlagTaskShutdownTimeout,
 		30*time.Second,
 		"Max time to wait for task workers during embedded Driver shutdown",
@@ -126,6 +161,21 @@ func AddFlags(cmd *cobra.Command) {
 		false,
 		"Disable channel name validation (allows special characters, spaces, etc.)",
 	)
+	cmd.Flags().String(
+		FlagSecretsKey,
+		"",
+		"Base64 key that encrypts stored secrets. Prefer the SYNNAX_SECRETS_KEY environment variable",
+	)
+	cmd.Flags().String(
+		FlagSecretsKeyFile,
+		"",
+		"File that holds the base64 key that encrypts stored secrets. Defaults to secrets.key in the data directory",
+	)
+	cmd.Flags().String(
+		FlagSecretsDir,
+		"",
+		"Folder that holds the file secrets of the Core and its embedded Driver",
+	)
 	cmd.Flags().String(FlagLicenseKey, "", "License key")
 	cmd.Flags().String(
 		FlagLicenseFile,
@@ -133,6 +183,20 @@ func AddFlags(cmd *cobra.Command) {
 		"Path to a file containing the license key",
 	)
 }
+
+// AddDataFlag adds the flag that names the Core data directory to the given command.
+func AddDataFlag(cmd *cobra.Command) {
+	cmd.Flags().StringP(
+		FlagData,
+		"d",
+		"synnax-data",
+		"Directory where the Core will store its data",
+	)
+}
+
+// flagHybridKeyExchangeRequired limits the TLS key exchange of each listener to
+// X25519MLKEM768.
+const flagHybridKeyExchangeRequired = "hybrid-key-exchange-required"
 
 const (
 	FlagLicenseKey  = "license-key"

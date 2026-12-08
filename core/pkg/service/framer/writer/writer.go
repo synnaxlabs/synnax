@@ -62,13 +62,16 @@ const (
 	// ModeStreamOnly streams written frames and does not persist them. Re-exported
 	// from [writer.ModeStreamOnly].
 	ModeStreamOnly = writer.ModeStreamOnly
+	// AlwaysIndexPersistOnAutoCommit syncs every auto commit. Re-exported from
+	// [writer.AlwaysIndexPersistOnAutoCommit].
+	AlwaysIndexPersistOnAutoCommit = writer.AlwaysIndexPersistOnAutoCommit
 	// CommandEndDomain represents a call to Writer.EndDomain. Re-exported from
 	// [writer.CommandEndDomain].
 	CommandEndDomain = writer.CommandEndDomain
 )
 
-// ErrClosed is returned when a method is called on a Writer after it has been closed.
-// Re-exported from [writer.ErrClosed].
+// ErrClosed is returned when a method is called on a Writer after it has been closed,
+// or when its pipeline exits before it answers. Re-exported from [writer.ErrClosed].
 var ErrClosed = writer.ErrClosed
 
 // Writer is a buffered, synchronous wrapper around a StreamWriter that exposes a
@@ -83,7 +86,9 @@ type Writer struct {
 
 // Write writes the given frame to the cluster, returning whether the write was
 // authorized. When the writer was opened with Sync set to false, authorization failures
-// are only surfaced on Commit or Close.
+// are only surfaced on Commit or Close. The writer sets the alignment of each series in
+// frame and can set its time range, possibly after Write returns, so the caller must
+// not use frame again. Pass a ShallowCopy to keep using it.
 func (w *Writer) Write(frame frame.Frame) (authorized bool, err error) {
 	res, err := w.exec(Request{Frame: frame, Command: CommandWrite}, *w.cfg.Sync)
 	if err != nil {
@@ -94,10 +99,21 @@ func (w *Writer) Write(frame frame.Frame) (authorized bool, err error) {
 }
 
 // Commit commits all writes since the last commit, returning the end timestamp of the
-// committed region.
-func (w *Writer) Commit() (telem.TimeStamp, error) {
+// committed region. authorized is false if the writer lacks control of a channel with
+// samples to commit, and the end is then zero. authorized is also false if a write
+// since the last commit was refused for no control. The commit then commits nothing in
+// an index group that the refused write reached, unless a later write landed in it, and
+// the other groups commit as usual. The end is the latest across the groups, and a
+// group that commits nothing counts the end of its last commit. When the refused write
+// lacked control of the index, the next commit commits the writes before it, unless
+// another writer already stored them. The writer stays open so that it can regain
+// control.
+func (w *Writer) Commit() (end telem.TimeStamp, authorized bool, err error) {
 	res, err := w.exec(Request{Command: CommandCommit}, true)
-	return res.End, err
+	if err != nil {
+		return 0, false, err
+	}
+	return res.End, res.Authorized, nil
 }
 
 // SetAuthority updates the control authorities the writer holds over its channels.
@@ -130,21 +146,26 @@ func (w *Writer) exec(req Request, sync bool) (Response, error) {
 	}
 	select {
 	case res = <-w.responses.Outlet():
-		return res, w.close(res.Err)
-	case w.requests.Inlet() <- req:
-	}
-	if !sync {
-		return res, nil
-	}
-	for res = range w.responses.Outlet() {
 		if res.Err != nil {
-			return res, w.close(res.Err)
+			return Response{}, w.close(res.Err)
 		}
-		if res.Command == req.Command {
+	case w.requests.Inlet() <- req:
+		if !sync {
 			return res, nil
 		}
+		for res = range w.responses.Outlet() {
+			if res.Err != nil {
+				return Response{}, w.close(res.Err)
+			}
+			if res.Command == req.Command {
+				return res, nil
+			}
+		}
 	}
-	return res, w.close(nil)
+	if err := w.close(nil); err != nil {
+		return Response{}, err
+	}
+	return Response{}, errors.Wrap(ErrClosed, "writer exited without a response")
 }
 
 // Close closes the writer, releasing its control over the written region. Close returns

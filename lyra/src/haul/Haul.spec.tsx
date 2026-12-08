@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
-  createEvent,
+  act,
   fireEvent,
   render,
   renderHook,
@@ -21,12 +21,19 @@ import {
   type ReactElement,
   type ReactNode,
   useEffect,
+  useState,
 } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Haul } from "@/haul";
 
 const ITEMS: Haul.Item[] = [{ type: "cat", key: "whiskers" }];
+// A drag that another window started reaches this window only through the state.
+const MIRRORED: Haul.State = {
+  key: "drag",
+  source: { type: "cat", key: "basket" },
+  items: ITEMS,
+};
 
 interface SourceProps {
   items?: Haul.Item[];
@@ -38,7 +45,9 @@ const Source = ({ items = ITEMS, onSuccessfulDrop }: SourceProps): ReactElement 
   return (
     <button
       data-testid="source"
-      onClick={() => startDrag(items, onSuccessfulDrop)}
+      onDragStart={(event) =>
+        startDrag({ event, items, preview: null, onSuccessfulDrop })
+      }
       onDragEnd={onDragEnd}
     />
   );
@@ -52,7 +61,9 @@ const KeylessSource = ({
   return (
     <button
       data-testid="keyless-source"
-      onClick={() => startDrag(items, onSuccessfulDrop)}
+      onDragStart={(event) =>
+        startDrag({ event, items, preview: null, onSuccessfulDrop })
+      }
     />
   );
 };
@@ -66,7 +77,12 @@ const ToggleKeySource = ({ keyed }: ToggleKeySourceProps): ReactElement => {
     type: "toggle-source",
     key: keyed ? "fixed-key" : undefined,
   });
-  return <button data-testid="toggle-source" onClick={() => startDrag(ITEMS)} />;
+  return (
+    <button
+      data-testid="toggle-source"
+      onDragStart={(event) => startDrag({ event, items: ITEMS, preview: null })}
+    />
+  );
 };
 
 type DragEndInterceptor = Parameters<Haul.ContextValue["bind"]>[0];
@@ -101,7 +117,13 @@ const DnDItem = ({ itemKey, onDrop }: DnDItemProps): ReactElement => {
       data-testid={`item-${itemKey}`}
       onDragOver={dragAndDrop.onDragOver}
       onDrop={dragAndDrop.onDrop}
-      onClick={() => dragAndDrop.startDrag([{ type: "reorder-item", key: itemKey }])}
+      onDragStart={(event) =>
+        dragAndDrop.startDrag({
+          event,
+          items: [{ type: "reorder-item", key: itemKey }],
+          preview: null,
+        })
+      }
     />
   );
 };
@@ -153,19 +175,61 @@ const Target = ({
 };
 
 const beginDrag = (): void => {
-  fireEvent.click(screen.getByTestId("source"));
+  fireEvent.dragStart(screen.getByTestId("source"));
 };
 
-// jsdom has no native DragEvent constructor, so screenX/screenY passed through
-// fireEvent.dragEnd's MouseEventInit are silently dropped; assign them onto the
-// raw event before dispatch instead.
 const fireDragEnd = (element: HTMLElement, screenX: number, screenY: number): void => {
-  const event = createEvent.dragEnd(element);
-  Object.assign(event, { screenX, screenY });
-  fireEvent(element, event);
+  fireEvent.dragEnd(element, { screenX, screenY });
 };
 
 const passthroughDrop = () => vi.fn(({ items }: Haul.OnDropProps) => items);
+
+interface WindowProps extends PropsWithChildren {
+  index: number;
+}
+
+// Sibling providers share their state the way Drift mirrors the Console's haul slice:
+// the writing window applies a change at once, and the others get it on flush.
+const createWindows = () => {
+  const setters = new Map<number, (state: Haul.State) => void>();
+  const queue: Array<{ from: number; state: Haul.State }> = [];
+  const Window = ({ index, children }: WindowProps): ReactElement => {
+    const [value, setValue] = useState<Haul.State>(Haul.ZERO_STATE);
+    useEffect(() => {
+      setters.set(index, setValue);
+    }, [index]);
+    const handleChange = (state: Haul.State) => {
+      setValue(state);
+      queue.push({ from: index, state });
+    };
+    return (
+      <Haul.Provider value={value} onChange={handleChange}>
+        {children}
+      </Haul.Provider>
+    );
+  };
+  const flush = () =>
+    act(() => {
+      for (let next = queue.shift(); next != null; next = queue.shift()) {
+        const { from, state } = next;
+        setters.forEach((set, index) => {
+          if (index !== from) set(state);
+        });
+      }
+    });
+  return { Window, flush };
+};
+
+// The source's dragend runs before the drop reaches it through the shared state.
+const dropInOtherWindow = (flush: () => void, testId = "target"): void => {
+  beginDrag();
+  flush();
+  fireEvent.drop(screen.getByTestId(testId));
+  fireEvent.dragEnd(screen.getByTestId("source"), {
+    dataTransfer: { dropEffect: "move" },
+  });
+  flush();
+};
 
 const Watcher = ({ onResolve }: { onResolve: Haul.OnResolve }): null => {
   Haul.useOnResolve(onResolve);
@@ -199,6 +263,70 @@ describe("Haul", () => {
       beginDrag();
       expect(dragRenders).toBe(dragBefore);
       expect(stateRenders).toBeGreaterThan(stateBefore);
+    });
+  });
+
+  describe("useDragOver", () => {
+    const Over = (): ReactElement => {
+      const { over, ...props } = Haul.useDragOver();
+      return (
+        <div data-testid="over" {...props}>
+          <span data-testid="child">{String(over)}</span>
+        </div>
+      );
+    };
+
+    const renderOver = () =>
+      render(
+        <Haul.Provider>
+          <Source />
+          <Target testId="target" onDrop={passthroughDrop()} />
+          <Over />
+        </Haul.Provider>,
+      );
+
+    it("should report a drag over the element", () => {
+      renderOver();
+      beginDrag();
+      expect(screen.getByTestId("child").textContent).toBe("false");
+      fireEvent.dragEnter(screen.getByTestId("over"));
+      expect(screen.getByTestId("child").textContent).toBe("true");
+    });
+
+    it("should stay over while the drag moves onto a child", () => {
+      renderOver();
+      beginDrag();
+      fireEvent.dragEnter(screen.getByTestId("over"));
+      fireEvent.dragEnter(screen.getByTestId("child"));
+      fireEvent.dragLeave(screen.getByTestId("over"));
+      expect(screen.getByTestId("child").textContent).toBe("true");
+      fireEvent.dragLeave(screen.getByTestId("child"));
+      expect(screen.getByTestId("child").textContent).toBe("false");
+    });
+
+    it("should clear when the drag leaves to outside the element", () => {
+      renderOver();
+      beginDrag();
+      fireEvent.dragEnter(screen.getByTestId("over"));
+      fireEvent.dragEnter(screen.getByTestId("child"));
+      fireEvent.dragLeave(screen.getByTestId("over"), {
+        relatedTarget: screen.getByTestId("target"),
+      });
+      expect(screen.getByTestId("child").textContent).toBe("false");
+    });
+
+    it("should clear when the drag ends", () => {
+      renderOver();
+      beginDrag();
+      fireEvent.dragEnter(screen.getByTestId("over"));
+      fireEvent.drop(screen.getByTestId("target"));
+      expect(screen.getByTestId("child").textContent).toBe("false");
+    });
+
+    it("should ignore a drag that Haul does not track", () => {
+      renderOver();
+      fireEvent.dragEnter(screen.getByTestId("over"));
+      expect(screen.getByTestId("child").textContent).toBe("false");
     });
   });
 
@@ -244,6 +372,18 @@ describe("Haul", () => {
       );
       fireEvent.drop(screen.getByTestId("target"));
       expect(onDrop).not.toHaveBeenCalled();
+    });
+
+    it("should accept a drop of a drag that another window started", () => {
+      const onDrop = passthroughDrop();
+      render(
+        <Haul.Provider value={MIRRORED} onChange={vi.fn()}>
+          <Target testId="target" onDrop={onDrop} />
+        </Haul.Provider>,
+      );
+      fireEvent.drop(screen.getByTestId("target"));
+      expect(onDrop).toHaveBeenCalledTimes(1);
+      expect(onDrop.mock.calls[0][0].items).toEqual(ITEMS);
     });
 
     it("should clear the dragging state after a successful drop", () => {
@@ -292,12 +432,12 @@ describe("Haul", () => {
           <Target testId="target" onDrop={onDrop} />
         </Haul.Provider>,
       );
-      fireEvent.click(screen.getByTestId("keyless-source"));
+      fireEvent.dragStart(screen.getByTestId("keyless-source"));
       fireEvent.drop(screen.getByTestId("target"));
       const firstKey = onDrop.mock.calls[0][0].source.key;
       expect(firstKey).toBeTruthy();
 
-      fireEvent.click(screen.getByTestId("keyless-source"));
+      fireEvent.dragStart(screen.getByTestId("keyless-source"));
       fireEvent.drop(screen.getByTestId("target"));
       const secondKey = onDrop.mock.calls[1][0].source.key;
       expect(secondKey).toEqual(firstKey);
@@ -327,7 +467,7 @@ describe("Haul", () => {
           </Haul.Provider>,
         );
       }).not.toThrow();
-      fireEvent.click(screen.getByTestId("toggle-source"));
+      fireEvent.dragStart(screen.getByTestId("toggle-source"));
       fireEvent.drop(screen.getByTestId("target"));
       expect(onDrop).toHaveBeenCalledTimes(1);
       expect(onDrop.mock.calls[0][0].items).toEqual(ITEMS);
@@ -681,6 +821,120 @@ describe("Haul", () => {
     });
   });
 
+  describe("across windows", () => {
+    it("should tell the source window about a drop that another window took", () => {
+      const { Window, flush } = createWindows();
+      const onSuccessfulDrop = vi.fn<(props: Haul.OnSuccessfulDropProps) => void>();
+      render(
+        <>
+          <Window index={0}>
+            <Source onSuccessfulDrop={onSuccessfulDrop} />
+          </Window>
+          <Window index={1}>
+            <Target testId="target" onDrop={passthroughDrop()} />
+          </Window>
+        </>,
+      );
+      dropInOtherWindow(flush);
+      expect(onSuccessfulDrop.mock.calls).toEqual([
+        [
+          {
+            target: { type: "test-target", key: "target" },
+            dropped: ITEMS,
+            hauled: ITEMS,
+          },
+        ],
+      ]);
+    });
+
+    it("should report a drop in another window as landed once in every window", () => {
+      const { Window, flush } = createWindows();
+      const resolves = [
+        vi.fn<Haul.OnResolve>(),
+        vi.fn<Haul.OnResolve>(),
+        vi.fn<Haul.OnResolve>(),
+      ];
+      render(
+        <>
+          <Window index={0}>
+            <Source />
+            <Watcher onResolve={resolves[0]} />
+          </Window>
+          <Window index={1}>
+            <Target testId="target" onDrop={passthroughDrop()} />
+            <Watcher onResolve={resolves[1]} />
+          </Window>
+          <Window index={2}>
+            <Watcher onResolve={resolves[2]} />
+          </Window>
+        </>,
+      );
+      dropInOtherWindow(flush);
+      resolves.forEach((onResolve) => expect(onResolve.mock.calls).toEqual([[true]]));
+    });
+
+    it("should report a cancelled drag as not landed in every window", () => {
+      const { Window, flush } = createWindows();
+      const resolves = [vi.fn<Haul.OnResolve>(), vi.fn<Haul.OnResolve>()];
+      render(
+        <>
+          <Window index={0}>
+            <Source />
+            <Watcher onResolve={resolves[0]} />
+          </Window>
+          <Window index={1}>
+            <Watcher onResolve={resolves[1]} />
+          </Window>
+        </>,
+      );
+      beginDrag();
+      flush();
+      fireDragEnd(screen.getByTestId("source"), 1, 1);
+      flush();
+      resolves.forEach((onResolve) => expect(onResolve.mock.calls).toEqual([[false]]));
+    });
+
+    it("should end a drag that another window dropped where no target took it", () => {
+      const { Window, flush } = createWindows();
+      const onSuccessfulDrop = vi.fn<(props: Haul.OnSuccessfulDropProps) => void>();
+      const resolves = [vi.fn<Haul.OnResolve>(), vi.fn<Haul.OnResolve>()];
+      render(
+        <>
+          <Window index={0}>
+            <Source onSuccessfulDrop={onSuccessfulDrop} />
+            <Watcher onResolve={resolves[0]} />
+          </Window>
+          <Window index={1}>
+            <Target testId="refuser" canDrop={() => false} onDrop={passthroughDrop()} />
+            <Watcher onResolve={resolves[1]} />
+          </Window>
+        </>,
+      );
+      dropInOtherWindow(flush, "refuser");
+      expect(onSuccessfulDrop).not.toHaveBeenCalled();
+      resolves.forEach((onResolve) => expect(onResolve.mock.calls).toEqual([[false]]));
+    });
+
+    it("should end a drag that no window reported on the next mouse move", () => {
+      const { Window, flush } = createWindows();
+      const onResolve = vi.fn<Haul.OnResolve>();
+      render(
+        <Window index={0}>
+          <Source />
+          <Watcher onResolve={onResolve} />
+        </Window>,
+      );
+      beginDrag();
+      fireEvent.dragEnd(screen.getByTestId("source"), {
+        dataTransfer: { dropEffect: "move" },
+      });
+      flush();
+      expect(onResolve).not.toHaveBeenCalled();
+      fireEvent.mouseMove(document, { screenX: 1, screenY: 1 });
+      expect(onResolve.mock.calls).toEqual([[false]]);
+    });
+  });
+
   describe("canDropOfType", () => {
     it("should accept a drag containing at least one item of the given type", () => {
       const canDrop = Haul.canDropOfType("cat");
@@ -735,7 +989,7 @@ describe("Haul", () => {
           <DnDItem itemKey="b" onDrop={onDrop} />
         </Haul.Provider>,
       );
-      fireEvent.click(screen.getByTestId("item-a"));
+      fireEvent.dragStart(screen.getByTestId("item-a"));
       fireEvent.drop(screen.getByTestId("item-b"));
       expect(onDrop).toHaveBeenCalledTimes(1);
       expect(onDrop.mock.calls[0][0].items).toEqual([
@@ -754,7 +1008,13 @@ describe("Haul", () => {
         return (
           <button
             data-testid="other-source"
-            onClick={() => startDrag([{ type: "other-item", key: "c" }])}
+            onDragStart={(event) =>
+              startDrag({
+                event,
+                items: [{ type: "other-item", key: "c" }],
+                preview: null,
+              })
+            }
           />
         );
       };
@@ -764,7 +1024,7 @@ describe("Haul", () => {
           <DnDItem itemKey="a" onDrop={onDrop} />
         </Haul.Provider>,
       );
-      fireEvent.click(screen.getByTestId("other-source"));
+      fireEvent.dragStart(screen.getByTestId("other-source"));
       fireEvent.drop(screen.getByTestId("item-a"));
       expect(onDrop).not.toHaveBeenCalled();
     });
@@ -788,6 +1048,18 @@ describe("Haul", () => {
     it("should not report a file drag for a disallowed drag effect", () => {
       const event = captureDragOverEvent("move");
       expect(Haul.isFileDrag(event, Haul.ZERO_DRAGGING_STATE)).toBe(false);
+    });
+
+    it("should not report a file drag while another window hauls items", () => {
+      const { result } = renderHook(() => Haul.useDraggingRef(), {
+        wrapper: ({ children }: PropsWithChildren) => (
+          <Haul.Provider value={MIRRORED} onChange={vi.fn()}>
+            {children}
+          </Haul.Provider>
+        ),
+      });
+      const event = captureDragOverEvent("all");
+      expect(Haul.isFileDrag(event, result.current.current)).toBe(false);
     });
   });
 });

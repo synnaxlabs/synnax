@@ -7,9 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+Authority uint8 {
+    @doc value """
+        is a numeric value (0-255) representing the level of control authority a subject
+        has over a resource. Higher values indicate greater authority. The maximum value
+        of 255 represents absolute authority.
+    """
+}
+
 Concurrency enum {
-    exclusive = 0
-    shared    = 1
+    exclusive = 0 {
+        @doc value "allows one subject to act on the resource at a time."
+    }
+    shared    = 1 {
+        @doc value "allows many subjects to act on the resource at once."
+    }
 
     @doc value """
         defines whether a resource can have multiple subjects acting on it at once.

@@ -1,0 +1,87 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package writer
+
+import (
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/x/telem"
+)
+
+//go:generate go tool stringer -type=Command
+
+// Command is an operation that can be executed on a Writer.
+type Command uint8
+
+const (
+	// CommandOpen represents opening the writer.
+	CommandOpen Command = iota
+	// CommandWrite represents a call to Writer.Write.
+	CommandWrite
+	// CommandCommit represents a call to Writer.Commit.
+	CommandCommit
+	// CommandSetAuthority represents a call to Writer.SetAuthority.
+	CommandSetAuthority
+	// CommandEndDomain represents a call to Writer.EndDomain.
+	CommandEndDomain
+)
+
+// Mode sets whether a writer persists its frames, streams them, or both.
+type Mode uint8
+
+const (
+	// ModePersistStream persists and streams written frames.
+	ModePersistStream Mode = iota + 1
+	// ModePersistOnly persists written frames and does not stream them. The writer
+	// holds only the time it has committed, so it can write behind a live writer.
+	ModePersistOnly
+	// ModeStreamOnly streams written frames and does not persist them. The writer opens
+	// unstored Cesium writers, which check and stamp its frames and store no sample.
+	ModeStreamOnly
+)
+
+func (m Mode) stream() bool { return m != ModePersistOnly }
+
+// AlwaysIndexPersistOnAutoCommit is the AutoIndexPersistInterval of a writer that syncs
+// every auto commit.
+const AlwaysIndexPersistOnAutoCommit telem.TimeSpan = -1
+
+// Request represents a streaming call to a Writer.
+type Request struct {
+	// Config sets the configuration to use when opening the writer. CommandSetAuthority
+	// reads its authorities from Config, and CommandEndDomain reads its indexes.
+	Config Config
+	// Frame is the telemetry frame. This field is only acknowledged during Write
+	// commands.
+	Frame frame.Frame
+	// SeqNum matches the request with its response.
+	SeqNum int
+	// Command is the command to execute on the writer.
+	Command Command
+}
+
+// Response represents a response to a streaming call to a Writer.
+type Response struct {
+	// Err contains an error that occurred when attempting to execute a request on a
+	// writer.
+	Err error
+	// SeqNum is the current sequence number of the command. This value will correspond
+	// to the Request.SeqNum that executed the command.
+	SeqNum int
+	// End is the end timestamp of the domain on commit. This value is only valid for
+	// CommandCommit, and it is zero if the commit fails or lacks control.
+	End telem.TimeStamp
+	// Command is the command that was executed on the writer.
+	Command Command
+	// Authorized flags whether the operation was authorized. It is only valid during
+	// calls to CommandWrite, CommandCommit, and CommandEndDomain. A commit is not
+	// authorized if the writer lacks control, or if a write since the last commit was
+	// refused for no control.
+	Authorized bool
+}

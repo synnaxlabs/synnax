@@ -9,7 +9,8 @@
 
 import "@/feature/http/device/Connect.css";
 
-import { type device, type rack, status, TimeSpan } from "@synnaxlabs/client";
+import { type device, status, TimeSpan } from "@synnaxlabs/client";
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
@@ -18,29 +19,44 @@ import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Device as PDevice, type Flux } from "@synnaxlabs/pluto";
 import { deep, json } from "@synnaxlabs/x";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { z } from "zod";
 
-import {
-  type APIKeyAuthConfigSendAs,
-  type AuthType,
-  type Device,
-  type HealthCheckMethod,
-  INTEGRATION,
-  type Properties,
-  SCHEMAS,
-  ZERO_AUTH_CONFIGS,
-  ZERO_PROPERTIES,
-  ZERO_RESPONSE,
-} from "@/feature/http/device/types";
+import { connectionOf } from "@/feature/http/device/sample";
 import {
   SCAN_SCHEMAS,
   SCAN_TYPE,
   TEST_CONNECTION_COMMAND_TYPE,
-} from "@/feature/http/task/types";
+} from "@/feature/http/device/scan";
+import {
+  type APIKeyAuthConfigSendAs,
+  type AuthType,
+  type Device,
+  headersZ,
+  type HealthCheckMethod,
+  INTEGRATION_KEY,
+  type Response,
+  SCHEMAS,
+  validateHeaders,
+  ZERO_AUTH_CONFIGS,
+  ZERO_PROPERTIES,
+  ZERO_RESPONSE,
+} from "@/feature/http/device/types";
 import { Analytics } from "@/platform/analytics";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Form as PlatformForm } from "@/platform/form";
+import { Rack } from "@/platform/rack";
+
+const path = deep.path<Device>();
+const { auth, healthCheck } = path.properties;
+const apiKey = deep.variant(auth, "type", "api_key");
+const bearer = deep.variant(auth, "type", "bearer");
+const basic = deep.variant(auth, "type", "basic");
+const healthBody = deep.variant(healthCheck, "method", "POST").body;
+const response = deep.variant(healthCheck, "validateResponse", true).response;
+const apiKeyHeader = deep.variant(apiKey, "sendAs", "header").header;
+const apiKeyParameter = deep.variant(apiKey, "sendAs", "query_param").parameter;
 
 const INITIAL_VALUES: Device = {
   key: "",
@@ -59,28 +75,37 @@ const TEST_CONNECTION_TIMEOUT = TimeSpan.seconds(10);
 // Longer than the usual request timeout to allow for negotiating an SSL handshake.
 const TEST_CONNECTION_REQUEST_TIMEOUT_MS = TimeSpan.seconds(5).milliseconds;
 
-const beforeSave = async ({
-  client,
-  get,
-  set,
-}: Flux.FormBeforeSaveParams<
-  PDevice.RetrieveQuery,
-  PDevice.FormSchema<typeof SCHEMAS>
->) => {
+// A form with no headers reads null at their path.
+const healthCheckHeadersZ = headersZ
+  .check((p) => validateHeaders(p, p.value))
+  .nullish();
+
+// The Driver compares the whole body for an empty pointer, so the form asks for one.
+const responsePointerZ = z.string().min(1, "JSON pointer is required").nullish();
+
+const beforeSave = async (
+  params: Flux.FormBeforeSaveParams<
+    PDevice.RetrieveQuery,
+    PDevice.FormSchema<typeof SCHEMAS>
+  >,
+) => {
+  const { client, get, set } = params;
+  // A check adds error statuses without failing validation.
+  if (params.getStatuses().some(({ variant }) => variant === "error")) {
+    Form.focusFirstError(params);
+    return false;
+  }
   const scanTask = await client.tasks.retrieve({
     type: SCAN_TYPE,
-    rack: get<rack.Key>("rack").value,
+    rack: get(path.rack).value,
+    one: true,
     includeStatus: true,
     schemas: SCAN_SCHEMAS,
   });
-  const props = get<Properties>("properties").value;
-  const host = get<string>("location").value;
-  const protocol = props.secure ? "https://" : "http://";
+  const props = get(path.properties).value;
   const connection = {
-    base_url: `${protocol}${host}`,
-    timeout_ms: TEST_CONNECTION_REQUEST_TIMEOUT_MS,
-    verify_ssl: props.verifySsl,
-    auth: props.auth,
+    ...connectionOf(get(path.location).value, props),
+    timeoutMs: TEST_CONNECTION_REQUEST_TIMEOUT_MS,
   };
   const healthCheck = props.healthCheck;
   const state = await scanTask.executeCommandSync({
@@ -90,15 +115,15 @@ const beforeSave = async ({
   });
   if (state.variant === "error") throw status.toError(state);
   const devStatus: device.Status = status.create<typeof device.statusDetailsZ>({
-    name: get<string>("name").value,
+    name: get(path.name).value,
     message: "Device connected",
     variant: "success",
     details: {
-      rack: get<rack.Key>("rack").value,
-      device: get<device.Key>("key").value,
+      rack: get(path.rack).value,
+      connected: true,
     },
   });
-  set("status", devStatus, { markTouched: false });
+  set(path.status, devStatus, { markTouched: false });
   return true;
 };
 
@@ -111,7 +136,7 @@ export const Connect = ({
   const { capture } = Analytics.use();
   const {
     form,
-    saveAsync,
+    save,
     status: stat,
     variant,
   } = useForm({
@@ -120,65 +145,65 @@ export const Connect = ({
     beforeSave,
     afterSave: ({ get }) => {
       if (deviceKey == null) capture("device_connected", { integration: "http" });
-      close(get<device.Key>("key").value);
+      close(get(path.key).value);
     },
   });
-  const rackKey = Form.useFieldValue<
-    rack.Key,
-    rack.Key,
-    PDevice.FormSchema<typeof SCHEMAS>
-  >("rack", { ctx: form });
-  const reason = PlatformDevice.useBlockedReason({
-    integration: INTEGRATION,
+  const rackKey = Form.useFieldValue(path.rack, { ctx: form });
+  const reason = Rack.useBlockedReason({
+    integration: INTEGRATION_KEY,
     name: "HTTP",
     rack: rackKey,
   });
 
   const { set: setField } = form;
 
-  const authType = Form.useFieldValue<
-    AuthType,
-    AuthType,
-    PDevice.FormSchema<typeof SCHEMAS>
-  >("properties.auth.type", { ctx: form });
+  // The checks start at the first Connect, so a field the user just added is not an
+  // error before they fill it in.
+  const checksAdded = useRef(false);
+  const handleConnect = () => {
+    if (!checksAdded.current) {
+      form.addCheck(healthCheck.headers, healthCheckHeadersZ);
+      form.addCheck(response.pointer, responsePointerZ);
+      checksAdded.current = true;
+    }
+    save();
+  };
 
-  const sendAs = Form.useFieldValue<string, string, PDevice.FormSchema<typeof SCHEMAS>>(
-    "properties.auth.sendAs",
-    { ctx: form, optional: true },
-  );
+  const authType = Form.useFieldValue(auth.type, { ctx: form });
 
-  const healthCheckMethod = Form.useFieldValue<
-    HealthCheckMethod,
-    HealthCheckMethod,
-    PDevice.FormSchema<typeof SCHEMAS>
-  >("properties.healthCheck.method", { ctx: form });
+  const sendAs = Form.useFieldValue(apiKey.sendAs, { ctx: form, optional: true });
 
-  const validateResponse = Form.useFieldValue<
-    boolean,
-    boolean,
-    PDevice.FormSchema<typeof SCHEMAS>
-  >("properties.healthCheck.validateResponse", { ctx: form });
+  const healthCheckMethod = Form.useFieldValue(healthCheck.method, { ctx: form });
 
-  const expectedValueType = Form.useFieldValue<
-    json.PrimitiveType,
-    json.PrimitiveType,
-    PDevice.FormSchema<typeof SCHEMAS>
-  >("properties.healthCheck.response.expectedValueType", {
+  const validateResponse = Form.useFieldValue(healthCheck.validateResponse, {
+    ctx: form,
+  });
+
+  const expectedValueType = Form.useFieldValue(response.expectedValueType, {
     ctx: form,
     optional: true,
   });
 
-  const secure = Form.useFieldValue<
-    boolean,
-    boolean,
-    PDevice.FormSchema<typeof SCHEMAS>
-  >("properties.secure", { ctx: form });
+  const secure = Form.useFieldValue(path.properties.secure, { ctx: form });
 
   const [tab, setTab] = useState("authentication");
+  const holdsError = (tabKey: string): boolean => {
+    const errors = form.getStatuses().filter(({ variant }) => variant === "error");
+    return TAB_PATHS[tabKey].some((tabPath) =>
+      errors.some(({ key }) => key != null && deep.pathsMatch(key, String(tabPath))),
+    );
+  };
+  // The open tab keeps the view while it holds an error, since the user reads it.
+  const showTab = (tabKey: string): void => {
+    if (!holdsError(tab)) setTab(tabKey);
+  };
 
   const handleValidateResponseChange = (value: boolean) => {
-    setField("properties.healthCheck.validateResponse", value);
-    setField("properties.healthCheck.response", value ? ZERO_RESPONSE : undefined);
+    setField(healthCheck.validateResponse, value);
+    setField(
+      deep.widen<Response | undefined>(response),
+      value ? ZERO_RESPONSE : undefined,
+    );
   };
 
   const renderExpectedValueType = ({
@@ -188,10 +213,7 @@ export const Connect = ({
     onChange: (v: json.PrimitiveType) => void;
   }) => {
     const handleChange = (value: json.PrimitiveType) => {
-      setField(
-        "properties.healthCheck.response.expectedValue",
-        json.ZERO_PRIMITIVES[value],
-      );
+      setField(response.expectedValue, json.ZERO_PRIMITIVES[value]);
       onChange(value);
     };
     return <SelectExpectedValueType {...rest} onChange={handleChange} />;
@@ -202,7 +224,7 @@ export const Connect = ({
     ...rest
   }: SelectAuthTypeProps & { onChange: (v: AuthType) => void }) => {
     const handleChange = (value: AuthType) => {
-      setField("properties.auth", ZERO_AUTH_CONFIGS[value]);
+      setField(auth, ZERO_AUTH_CONFIGS[value]);
       onChange(value);
     };
     return <SelectAuthType {...rest} onChange={handleChange} />;
@@ -216,7 +238,7 @@ export const Connect = ({
   }) => {
     const handleChange = (method: HealthCheckMethod) => {
       onChange(method);
-      setField("properties.healthCheck.body", method === "POST" ? "" : undefined);
+      setField(healthBody, method === "POST" ? "" : undefined);
     };
     return <SelectHealthCheckMethod {...rest} onChange={handleChange} />;
   };
@@ -226,33 +248,25 @@ export const Connect = ({
     ...rest
   }: SelectSendAsProps & { onChange: (v: APIKeyAuthConfigSendAs) => void }) => {
     const handleChange = (value: APIKeyAuthConfigSendAs) => {
-      if (value === "header") setField("properties.auth.header", "");
-      else setField("properties.auth.parameter", "");
+      if (value === "header") setField(apiKeyHeader, "");
+      else setField(apiKeyParameter, "");
       onChange(value);
     };
     return <SelectSendAs {...rest} onChange={handleChange} />;
   };
 
-  const handleConnect = async () => {
-    if (await saveAsync()) return;
-    const errorPaths = form
-      .getStatuses()
-      .flatMap(({ key, variant }) => (variant === "error" && key != null ? [key] : []));
-    const holdsError = (tabKey: string) =>
-      TAB_PATHS[tabKey].some((tabPath) =>
-        errorPaths.some((path) => deep.pathsMatch(path, tabPath)),
-      );
-    if (holdsError(tab)) return;
-    const next = Object.keys(TAB_PATHS).find(holdsError);
-    if (next != null) setTab(next);
-  };
   return (
-    <Modal.Frame className={CSS.B("http-connect")}>
+    <PlatformDevice.ConnectFrame className={CSS.B("http-connect")}>
       <Modal.Header icon={<Icon.Logo.HTTP />}>{HEADER}</Modal.Header>
       <Modal.Body gap="large" justify="start">
         <Form.Form<PDevice.FormSchema<typeof SCHEMAS>> {...form}>
+          {Object.entries(TAB_PATHS).flatMap(([key, paths]) =>
+            paths.map((p) => (
+              <TabFocus key={String(p)} path={p} onFocus={() => showTab(key)} />
+            )),
+          )}
           <Form.TextField
-            path="name"
+            path={path.name}
             showLabel={false}
             padHelpText={false}
             inputProps={NAME_INPUT_PROPS}
@@ -260,24 +274,24 @@ export const Connect = ({
           <Form.Sections>
             <Form.Section title="Connection">
               <Form.TextField
-                path="location"
+                path={path.location}
                 label="Host"
                 padHelpText={false}
                 inputProps={HOST_INPUT_PROPS}
               />
               <Form.CheckboxField
-                path="properties.secure"
+                path={path.properties.secure}
                 label="HTTPS"
                 padHelpText={false}
               />
               {secure && (
                 <Form.CheckboxField
-                  path="properties.verifySsl"
+                  path={path.properties.verifySsl}
                   label="Verify certificate"
                   padHelpText={false}
                 />
               )}
-              <PlatformDevice.RackField integration={INTEGRATION} />
+              <PlatformDevice.RackField integration={INTEGRATION_KEY} />
             </Form.Section>
           </Form.Sections>
           <Tabs.Frame
@@ -295,25 +309,21 @@ export const Connect = ({
             <Tabs.Content itemKey="authentication">
               <Form.Sections>
                 <Form.Section>
-                  <Form.Field<AuthType>
-                    path="properties.auth.type"
-                    label="Type"
-                    padHelpText={false}
-                  >
+                  <Form.Field path={auth.type} label="Type" padHelpText={false}>
                     {renderAuthType}
                   </Form.Field>
                   {authType === "bearer" && (
                     <Form.TextField
-                      path="properties.auth.token"
+                      path={bearer.token}
                       label="Token"
                       padHelpText={false}
-                      inputProps={AUTH_TOKEN_INPUT_PROPS}
+                      inputProps={SECRET_INPUT_PROPS}
                     />
                   )}
                   {authType === "api_key" && (
                     <>
-                      <Form.Field<APIKeyAuthConfigSendAs>
-                        path="properties.auth.sendAs"
+                      <Form.Field
+                        path={apiKey.sendAs}
                         label="Send as"
                         padHelpText={false}
                       >
@@ -321,42 +331,39 @@ export const Connect = ({
                       </Form.Field>
                       {sendAs === "query_param" ? (
                         <Form.TextField
-                          path="properties.auth.parameter"
+                          path={apiKeyParameter}
                           label="Parameter"
                           padHelpText={false}
-                          inputProps={AUTH_PARAM_INPUT_PROPS}
                         />
                       ) : (
                         <Form.TextField
-                          path="properties.auth.header"
+                          path={apiKeyHeader}
                           label="Header"
                           padHelpText={false}
-                          inputProps={AUTH_HEADER_INPUT_PROPS}
                         />
                       )}
                       <Form.TextField
-                        path="properties.auth.key"
+                        path={apiKey.key}
                         label="Key"
                         padHelpText={false}
-                        inputProps={AUTH_KEY_INPUT_PROPS}
+                        inputProps={SECRET_INPUT_PROPS}
                       />
                     </>
                   )}
                   {authType === "basic" && (
-                    <>
+                    <Flex.Box x>
                       <Form.TextField
-                        path="properties.auth.username"
+                        path={basic.username}
                         label="Username"
                         padHelpText={false}
-                        inputProps={AUTH_USERNAME_INPUT_PROPS}
                       />
                       <Form.TextField
-                        path="properties.auth.password"
+                        path={basic.password}
                         label="Password"
                         padHelpText={false}
-                        inputProps={AUTH_PASSWORD_INPUT_PROPS}
+                        inputProps={SECRET_INPUT_PROPS}
                       />
-                    </>
+                    </Flex.Box>
                   )}
                 </Form.Section>
               </Form.Sections>
@@ -364,47 +371,43 @@ export const Connect = ({
             <Tabs.Content itemKey="health_check">
               <Form.Sections>
                 <Form.Section title="Request">
-                  <Form.Field<HealthCheckMethod>
-                    path="properties.healthCheck.method"
+                  <Form.Field
+                    path={healthCheck.method}
                     label="Method"
                     padHelpText={false}
                   >
                     {renderHealthCheckMethod}
                   </Form.Field>
                   <Form.TextField
-                    path="properties.healthCheck.path"
+                    path={healthCheck.path}
                     label="Path"
                     padHelpText={false}
-                    inputProps={HEALTH_PATH_INPUT_PROPS}
+                    inputProps={NONE_INPUT_PROPS}
                   />
                   {healthCheckMethod === "POST" && (
                     <Form.TextField
-                      path="properties.healthCheck.body"
+                      path={healthBody}
                       label="Body"
                       padHelpText={false}
-                      inputProps={HEALTH_BODY_INPUT_PROPS}
+                      inputProps={NONE_INPUT_PROPS}
                     />
                   )}
                   <PlatformForm.KeyValueEditor
-                    path="properties.healthCheck.headers"
+                    path={deep.present(healthCheck.headers)}
                     resourceName="header"
                     label="Headers"
                     keyField="name"
-                    keyPlaceholder="Content-Type"
-                    valuePlaceholder="application/json"
                   />
                   <PlatformForm.KeyValueEditor
-                    path="properties.healthCheck.queryParams"
+                    path={deep.present(healthCheck.queryParams)}
                     resourceName="parameter"
                     label="Query parameters"
                     keyField="parameter"
-                    keyPlaceholder="limit"
-                    valuePlaceholder="100"
                   />
                 </Form.Section>
                 <Form.Section title="Response">
                   <Form.CheckboxField
-                    path="properties.healthCheck.validateResponse"
+                    path={healthCheck.validateResponse}
                     label="Validate body"
                     padHelpText={false}
                     onChange={handleValidateResponseChange}
@@ -412,13 +415,13 @@ export const Connect = ({
                   {validateResponse && (
                     <>
                       <Form.TextField
-                        path="properties.healthCheck.response.pointer"
+                        path={response.pointer}
                         label="JSON pointer"
                         padHelpText={false}
-                        inputProps={HEALTH_POINTER_INPUT_PROPS}
+                        inputProps={POINTER_INPUT_PROPS}
                       />
-                      <Form.Field<json.PrimitiveType>
-                        path="properties.healthCheck.response.expectedValueType"
+                      <Form.Field
+                        path={response.expectedValueType}
                         label="Value type"
                         padHelpText={false}
                       >
@@ -426,22 +429,30 @@ export const Connect = ({
                       </Form.Field>
                       {expectedValueType === "string" && (
                         <Form.TextField
-                          path="properties.healthCheck.response.expectedValue"
+                          path={
+                            deep.variant(response, "expectedValueType", "string")
+                              .expectedValue
+                          }
                           label="Expected value"
                           padHelpText={false}
-                          inputProps={HEALTH_EXPECTED_STRING_INPUT_PROPS}
                         />
                       )}
                       {expectedValueType === "number" && (
                         <Form.NumericField
-                          path="properties.healthCheck.response.expectedValue"
+                          path={
+                            deep.variant(response, "expectedValueType", "number")
+                              .expectedValue
+                          }
                           label="Expected value"
                           padHelpText={false}
                         />
                       )}
                       {expectedValueType === "boolean" && (
                         <Form.CheckboxField
-                          path="properties.healthCheck.response.expectedValue"
+                          path={
+                            deep.variant(response, "expectedValueType", "boolean")
+                              .expectedValue
+                          }
                           label="Expected value"
                           padHelpText={false}
                         />
@@ -454,14 +465,14 @@ export const Connect = ({
             <Tabs.Content itemKey="advanced">
               <Form.Sections>
                 <Form.Section>
-                  <Form.NumericField
-                    path="properties.timeoutMs"
+                  <Form.TimeSpanField
+                    path={path.properties.timeoutMs}
                     label="Timeout"
+                    unit={TimeSpan.MILLISECOND}
                     padHelpText={false}
-                    inputProps={TIMEOUT_INPUT_PROPS}
                   />
                   <Form.NumericField
-                    path="properties.maxConcurrentRequests"
+                    path={path.properties.maxConcurrentRequests}
                     label="Concurrent requests"
                     padHelpText={false}
                     inputProps={MAX_CONCURRENT_REQUESTS_INPUT_PROPS}
@@ -476,57 +487,53 @@ export const Connect = ({
         reason={reason}
         variant={variant}
         message={stat.description}
-        onConnect={() => void handleConnect()}
+        onConnect={handleConnect}
+        onCancel={() => close()}
         onBack={onBack}
       />
-    </Modal.Frame>
+    </PlatformDevice.ConnectFrame>
   );
 };
 
-export const useConnectModal = PlatformDevice.createConnectModal(Connect, INTEGRATION);
+export const useConnectModal = PlatformDevice.createConnectModal(
+  Connect,
+  INTEGRATION_KEY,
+);
 
 const HEADER = ["Device", "Connect", "HTTP server"];
 
 // The paths each tab edits, so a failed Connect can open the tab with the error.
-const TAB_PATHS: Record<string, string[]> = {
-  authentication: ["properties.auth"],
-  health_check: ["properties.healthCheck"],
-  advanced: ["properties.timeoutMs", "properties.maxConcurrentRequests"],
+const TAB_PATHS: Record<string, deep.Target<unknown>[]> = {
+  authentication: [auth],
+  health_check: [healthCheck],
+  advanced: [path.properties.timeoutMs, path.properties.maxConcurrentRequests],
+};
+
+interface TabFocusProps {
+  path: deep.Target<unknown>;
+  onFocus: () => void;
+}
+
+/** Opens a tab when the form asks a field under the path to take focus. */
+const TabFocus = ({ path, onFocus }: TabFocusProps): null => {
+  Form.useFocusHandler(path, onFocus);
+  return null;
 };
 
 const NAME_INPUT_PROPS = {
   level: "h2",
   variant: "text",
-  placeholder: "HTTP server",
+  placeholder: "Server name",
   "aria-label": "Name",
 } as const;
 
-const HOST_INPUT_PROPS = { autoFocus: true, placeholder: "www.example.com" } as const;
-
-const TIMEOUT_INPUT_PROPS = { endContent: "ms", style: { width: "23rem" } } as const;
+const HOST_INPUT_PROPS = { autoFocus: true } as const;
 
 const MAX_CONCURRENT_REQUESTS_INPUT_PROPS = {
   bounds: { lower: 1, upper: Infinity },
-  style: { width: "23rem" },
 } as const;
 
-const AUTH_TOKEN_INPUT_PROPS = {
-  placeholder: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-  type: "password",
-} as const;
-
-const AUTH_HEADER_INPUT_PROPS = { placeholder: "X-API-Key" } as const;
-
-const AUTH_PARAM_INPUT_PROPS = { placeholder: "key" } as const;
-
-const AUTH_KEY_INPUT_PROPS = {
-  placeholder: "sk_live_51N8...",
-  type: "password",
-} as const;
-
-const AUTH_USERNAME_INPUT_PROPS = { placeholder: "user@example.com" } as const;
-
-const AUTH_PASSWORD_INPUT_PROPS = { type: "password" } as const;
+const SECRET_INPUT_PROPS = { type: "password" } as const;
 
 interface SelectAuthTypeProps extends Select.ButtonsProps<AuthType> {}
 
@@ -568,13 +575,9 @@ const SelectSendAs = (props: SelectSendAsProps) => (
   </Select.Buttons>
 );
 
-const HEALTH_PATH_INPUT_PROPS = { placeholder: "/health" } as const;
+const NONE_INPUT_PROPS = { placeholder: "None" } as const;
 
-const HEALTH_BODY_INPUT_PROPS = { placeholder: '{"check": "ping"}' } as const;
-
-const HEALTH_POINTER_INPUT_PROPS = { placeholder: "/status" } as const;
-
-const HEALTH_EXPECTED_STRING_INPUT_PROPS = { placeholder: "ok" } as const;
+const POINTER_INPUT_PROPS = { placeholder: "Whole body" } as const;
 
 const SelectHealthCheckMethod = (props: Select.ButtonsProps<HealthCheckMethod>) => (
   <Select.Buttons<HealthCheckMethod> {...props}>

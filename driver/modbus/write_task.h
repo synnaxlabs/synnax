@@ -11,7 +11,6 @@
 
 #include <string>
 #include <unordered_map>
-#include <variant>
 
 #include "client/cpp/modbus/json.gen.h"
 
@@ -22,7 +21,7 @@
 #include "driver/modbus/util/util.h"
 
 namespace driver::modbus {
-/// @brief interface for writing to different types of modbus registers/bits.
+/// @brief interface for writing to different types of Modbus registers/bits.
 class Writer {
 public:
     virtual ~Writer() = default;
@@ -176,7 +175,7 @@ const Channel *find_overlap(const std::vector<Channel> &channels, const Other &c
     return nullptr;
 }
 
-/// @brief configuration for a modbus write task.
+/// @brief configuration for a Modbus write task.
 struct WriteTaskConfig : common::BaseWriteTaskConfig {
     /// @brief the properties of the device. Dynamically populated at configure.
     device::Properties props;
@@ -204,12 +203,7 @@ struct WriteTaskConfig : common::BaseWriteTaskConfig {
         std::vector<channel::OutputRegisterBit> bits;
         cfg.iter("channels", [&](x::json::Parser &ch) {
             const auto parsed = ::synnax::modbus::parse_write_channel(ch);
-            const auto &base = std::visit(
-                [](const auto &c) -> const ::synnax::modbus::BaseWriteChannel & {
-                    return c;
-                },
-                parsed
-            );
+            const auto &base = ::synnax::modbus::base(parsed);
             if (base.disabled) return;
             if (base.channel == 0) {
                 ch.field_err("channel", "channel must be specified");
@@ -246,10 +240,7 @@ struct WriteTaskConfig : common::BaseWriteTaskConfig {
             }
             if (const auto *c = std::get_if<
                     ::synnax::modbus::HoldingRegisterBitWriteChannel>(&parsed)) {
-                if (c->bit > 15) {
-                    ch.field_err("bit", "must be from 0 to 15");
-                    return;
-                }
+                if (ch.field_has_err("bit")) return;
                 const channel::OutputRegisterBit bit(*c);
                 if (const auto *other = find_overlap(registers, bit)) {
                     ch.field_err(
@@ -350,7 +341,7 @@ public:
     WriteTaskSink(const std::shared_ptr<device::Manager> &devs, WriteTaskConfig cfg):
         Sink(cfg.cmd_keys()), config(std::move(cfg)), devs(devs) {}
 
-    x::errors::Error start() override {
+    x::errors::Error start(const std::string &, x::breaker::Breaker &) override {
         auto [d, err] = this->devs->acquire(
             this->config.props.connection,
             this->config.props.requests

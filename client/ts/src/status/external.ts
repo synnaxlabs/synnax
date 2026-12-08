@@ -7,7 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export * from "@/status/actions.gen";
 export * from "@/status/client";
 export * from "@/status/payload";
 export * from "@/status/status";
+// The action constructor of the same name builds a Core-only action.
+export { create } from "@/status/status";
 export * from "@/status/types.gen";

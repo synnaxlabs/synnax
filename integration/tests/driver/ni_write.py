@@ -9,6 +9,8 @@
 
 """NI write task integration tests."""
 
+from typing import TypedDict
+
 from pydantic import ValidationError
 
 import synnax as sy
@@ -17,17 +19,19 @@ from tests.driver.task import (
     create_channel,
     create_index,
 )
+from x import spatial
 from x.telem import to_float
 
 
 def _do_channels(
-    client: sy.Synnax, devices: dict[str, sy.Device]
+    client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
 ) -> list[sy.ni.DOChannel]:
     """Create two digital output channels on port 0, lines 0 and 1."""
     cmd_idx = create_index(client, "ni_do_cmd_time")
     state_idx = create_index(client, "ni_do_state_time")
     return [
         sy.ni.DOChannel(
+            device=devices["SYMod1"].key,
             cmd_channel=create_channel(
                 client,
                 name=f"ni_do_cmd_{i}",
@@ -56,7 +60,7 @@ class NIDigitalWrite(NIDigitalWriteTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.DOChannel]:
         return _do_channels(client, devices)
 
@@ -79,21 +83,18 @@ def _assert_driver_rejects_value(
     index_keys = list({ch.index for ch in channels if ch.index != 0})
 
     with client.open_streamer(["sy_status_set"]) as streamer:
-        writer = client.open_writer(
-            start=sy.TimeStamp.now(),
+        with client.open_writer(
+            start=sy.Timestamp.now(),
             channels=cmd_keys + index_keys,
             name=writer_name,
             enable_auto_commit=True,
-        )
-        try:
+        ) as writer:
             writer.write(
                 {
                     **dict.fromkeys(cmd_keys, value),
-                    **{k: sy.TimeStamp.now() for k in index_keys},
+                    **{k: sy.Timestamp.now() for k in index_keys},
                 }
             )
-        finally:
-            writer.close()
 
         timer = sy.Timer()
         while timer.elapsed() < timeout:
@@ -107,7 +108,7 @@ def _assert_driver_rejects_value(
                     status = sy.task.Status.model_validate(raw)
                 except ValidationError:
                     continue
-                if status.details is None or status.details.task != task_key:
+                if status.owner != sy.task.resource_id(task_key):
                     continue
                 if status.variant in ("warning", "error"):
                     return
@@ -123,7 +124,7 @@ class NIDigitalWriteInvalidData(NIDigitalWriteTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.DOChannel]:
         return _do_channels(client, devices)
 
@@ -141,8 +142,38 @@ class NIDigitalWriteInvalidData(NIDigitalWriteTaskCase):
         self.log("Driver correctly rejected invalid digital data")
 
 
+class _AOPair(TypedDict):
+    cmd_channel: int
+    state_channel: int
+
+
+def _ao_pair(
+    client: sy.Synnax,
+    prefix: str,
+    port: int,
+    cmd_idx: sy.Channel,
+    state_idx: sy.Channel,
+) -> _AOPair:
+    """Create the float64 channels <prefix>_cmd_<port> and <prefix>_state_<port> of an
+    analog output, and return them as the cmd_channel and state_channel arguments."""
+    return _AOPair(
+        cmd_channel=create_channel(
+            client,
+            name=f"{prefix}_cmd_{port}",
+            data_type=sy.DataType.FLOAT64,
+            index=cmd_idx.key,
+        ),
+        state_channel=create_channel(
+            client,
+            name=f"{prefix}_state_{port}",
+            data_type=sy.DataType.FLOAT64,
+            index=state_idx.key,
+        ),
+    )
+
+
 def _ao_voltage_channels(
-    client: sy.Synnax, devices: dict[str, sy.Device]
+    client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
 ) -> list[sy.ni.AOVoltageChannel]:
     """Create three voltage output channels on E102Mod4 (NI 9263).
 
@@ -167,63 +198,30 @@ def _ao_voltage_channels(
         scaled_units="Volts",
     )
     map_scaled = sy.ni.AOVoltageChannel(
-        cmd_channel=create_channel(
-            client,
-            name="ni_ao_volt_cmd_0",
-            data_type=sy.DataType.FLOAT64,
-            index=cmd_idx.key,
-        ),
-        state_channel=create_channel(
-            client,
-            name="ni_ao_volt_state_0",
-            data_type=sy.DataType.FLOAT64,
-            index=state_idx.key,
-        ),
+        device=devices["E102Mod4"].key,
+        **_ao_pair(client, "ni_ao_volt", 0, cmd_idx, state_idx),
         port=0,
-        min_val=0,
-        max_val=100,
+        range=spatial.ClosedBounds(lower=0, upper=100),
         custom_scale=map_scale,
     )
     nominal = sy.ni.AOVoltageChannel(
-        cmd_channel=create_channel(
-            client,
-            name="ni_ao_volt_cmd_1",
-            data_type=sy.DataType.FLOAT64,
-            index=cmd_idx.key,
-        ),
-        state_channel=create_channel(
-            client,
-            name="ni_ao_volt_state_1",
-            data_type=sy.DataType.FLOAT64,
-            index=state_idx.key,
-        ),
+        device=devices["E102Mod4"].key,
+        **_ao_pair(client, "ni_ao_volt", 1, cmd_idx, state_idx),
         port=1,
-        min_val=-10,
-        max_val=10,
+        range=spatial.ClosedBounds(lower=-10, upper=10),
     )
     lin_scaled = sy.ni.AOVoltageChannel(
-        cmd_channel=create_channel(
-            client,
-            name="ni_ao_volt_cmd_2",
-            data_type=sy.DataType.FLOAT64,
-            index=cmd_idx.key,
-        ),
-        state_channel=create_channel(
-            client,
-            name="ni_ao_volt_state_2",
-            data_type=sy.DataType.FLOAT64,
-            index=state_idx.key,
-        ),
+        device=devices["E102Mod4"].key,
+        **_ao_pair(client, "ni_ao_volt", 2, cmd_idx, state_idx),
         port=2,
-        min_val=0,
-        max_val=100,
+        range=spatial.ClosedBounds(lower=0, upper=100),
         custom_scale=lin_scale,
     )
     return [map_scaled, nominal, lin_scaled]
 
 
 def _ao_current_channels(
-    client: sy.Synnax, devices: dict[str, sy.Device]
+    client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
 ) -> list[sy.ni.AOCurrentChannel]:
     """Create three current output channels on E102Mod5 (NI 9265).
 
@@ -248,56 +246,23 @@ def _ao_current_channels(
         scaled_units="Amps",
     )
     map_scaled = sy.ni.AOCurrentChannel(
-        cmd_channel=create_channel(
-            client,
-            name="ni_ao_curr_cmd_0",
-            data_type=sy.DataType.FLOAT64,
-            index=cmd_idx.key,
-        ),
-        state_channel=create_channel(
-            client,
-            name="ni_ao_curr_state_0",
-            data_type=sy.DataType.FLOAT64,
-            index=state_idx.key,
-        ),
+        device=devices["E102Mod5"].key,
+        **_ao_pair(client, "ni_ao_curr", 0, cmd_idx, state_idx),
         port=0,
-        min_val=0,
-        max_val=100,
+        range=spatial.ClosedBounds(lower=0, upper=100),
         custom_scale=map_scale,
     )
     nominal = sy.ni.AOCurrentChannel(
-        cmd_channel=create_channel(
-            client,
-            name="ni_ao_curr_cmd_1",
-            data_type=sy.DataType.FLOAT64,
-            index=cmd_idx.key,
-        ),
-        state_channel=create_channel(
-            client,
-            name="ni_ao_curr_state_1",
-            data_type=sy.DataType.FLOAT64,
-            index=state_idx.key,
-        ),
+        device=devices["E102Mod5"].key,
+        **_ao_pair(client, "ni_ao_curr", 1, cmd_idx, state_idx),
         port=1,
-        min_val=0.004,
-        max_val=0.020,
+        range=spatial.ClosedBounds(lower=0.004, upper=0.020),
     )
     lin_scaled = sy.ni.AOCurrentChannel(
-        cmd_channel=create_channel(
-            client,
-            name="ni_ao_curr_cmd_2",
-            data_type=sy.DataType.FLOAT64,
-            index=cmd_idx.key,
-        ),
-        state_channel=create_channel(
-            client,
-            name="ni_ao_curr_state_2",
-            data_type=sy.DataType.FLOAT64,
-            index=state_idx.key,
-        ),
+        device=devices["E102Mod5"].key,
+        **_ao_pair(client, "ni_ao_curr", 2, cmd_idx, state_idx),
         port=2,
-        min_val=0,
-        max_val=100,
+        range=spatial.ClosedBounds(lower=0, upper=100),
         custom_scale=lin_scale,
     )
     return [map_scaled, nominal, lin_scaled]
@@ -310,7 +275,7 @@ class _NIAnalogWriteVoltageBase(NIAnalogWriteTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AOVoltageChannel]:
         return _ao_voltage_channels(client, devices)
 
@@ -322,7 +287,7 @@ class _NIAnalogWriteCurrentBase(NIAnalogWriteTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AOCurrentChannel]:
         return _ao_current_channels(client, devices)
 
@@ -363,25 +328,27 @@ def _send_oob_and_assert_state_clamped(
     writes OOB command values, then reads the state channels and asserts
     the actual state does NOT match the commanded OOB values.
     """
-    cmd_keys = [ch.cmd_channel for ch in tsk.config.channels]
-    state_keys = [ch.state_channel for ch in tsk.config.channels]
+    commanded = [
+        ch for ch in tsk.config.channels if not isinstance(ch, sy.ni.AOFuncGenChannel)
+    ]
+    cmd_keys = [ch.cmd_channel for ch in commanded]
+    state_keys = [ch.state_channel for ch in commanded]
 
     channels = client.channels.retrieve(cmd_keys)
     index_keys = list({ch.index for ch in channels if ch.index != 0})
     all_writer_keys = cmd_keys + index_keys
 
     with client.open_streamer(state_keys) as streamer:
-        writer = client.open_writer(
-            start=sy.TimeStamp.now(),
+        with client.open_writer(
+            start=sy.Timestamp.now(),
             channels=all_writer_keys,
             name=f"{task_name}_oob_writer",
             enable_auto_commit=True,
-        )
-        try:
+        ) as writer:
             cmd_frame = {
                 key: float(v) for key, v in zip(cmd_keys, oob_values, strict=True)
             }
-            cmd_frame.update({k: sy.TimeStamp.now() for k in index_keys})
+            cmd_frame.update({k: sy.Timestamp.now() for k in index_keys})
             writer.write(cmd_frame)
 
             received: dict[int, float] = {}
@@ -411,8 +378,6 @@ def _send_oob_and_assert_state_clamped(
                         f"matches OOB command {oob_val} — expected "
                         f"clamped value"
                     )
-        finally:
-            writer.close()
 
 
 class _NIAnalogWriteOOBBase(NIAnalogWriteTaskCase):

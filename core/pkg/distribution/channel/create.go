@@ -14,20 +14,20 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
-	"github.com/synnaxlabs/synnax/pkg/storage/ts"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 )
 
-// Create assigns local keys to the provided new channels (those with a zero LocalKey)
-// by routing to each channel's leaseholder to draw from that node's key counter, and
-// creates the corresponding storage channels there. The returned channels carry their
-// assigned keys, in the same order as the input. Free channels draw their keys from
-// the bootstrapper and are never registered in storage. A channel with an unspecified
-// (zero) leaseholder defaults to the host node.
-func (s *Service) Create(ctx context.Context, channels []Channel) ([]Channel, error) {
+// Allocate assigns local keys to the provided new channels (those with a zero
+// LocalKey). The returned channels carry their assigned keys, in the same order as the
+// input. Free channels draw their keys from a separate counter. A channel with an
+// unspecified (zero) leaseholder defaults to the host node. Allocate returns a
+// query.ErrNotFound error for a leaseholder that is neither the host node nor
+// node.KeyFree. It creates no storage channels.
+func (s *Service) Allocate(ctx context.Context, channels []Channel) ([]Channel, error) {
 	out := make([]Channel, len(channels))
 	copy(out, channels)
-	host := s.cfg.HostResolver.HostKey()
+	host := s.cfg.HostKey
 	for i := range out {
 		if out[i].Leaseholder == 0 {
 			out[i].Leaseholder = host
@@ -42,13 +42,11 @@ func (s *Service) Create(ctx context.Context, channels []Channel) ([]Channel, er
 		var err error
 		switch {
 		case target == host:
-			err = s.allocateGateway(ctx, chs)
-		case target.IsFree() && host.IsBootstrapper():
-			err = s.allocateFree(ctx, chs)
-		case target.IsFree():
-			err = s.allocateRemote(ctx, node.KeyBootstrapper, chs)
+			err = assignKeys(ctx, s.leasedCounter, chs)
+		case target.Free():
+			err = assignKeys(ctx, s.freeCounter, chs)
 		default:
-			err = s.allocateRemote(ctx, target, chs)
+			err = errors.Wrapf(query.ErrNotFound, "node %d", target)
 		}
 		if err != nil {
 			return nil, err
@@ -60,15 +58,43 @@ func (s *Service) Create(ctx context.Context, channels []Channel) ([]Channel, er
 	return out, nil
 }
 
-func (s *Service) createHandler(
-	ctx context.Context,
-	msg CreateMessage,
-) (CreateMessage, error) {
-	allocated, err := s.Create(ctx, msg.Channels)
-	if err != nil {
-		return CreateMessage{}, err
+// Reserve raises the counter of the host node, so that no later Allocate returns a key
+// in keys. A free key or a key of another node raises nothing.
+func (s *Service) Reserve(ctx context.Context, keys Keys) error {
+	var highest LocalKey
+	for _, k := range keys {
+		if k.Lease() == s.cfg.HostKey {
+			highest = max(highest, k.LocalKey())
+		}
 	}
-	return CreateMessage{Channels: allocated}, nil
+	return s.leasedCounter.raise(ctx, highest)
+}
+
+// Issued reports whether no later Allocate can return key k. A key leased to the host
+// node or free counts once storage holds its counter at or past its local key. A key of
+// another node counts, since Allocate issues only host and free keys. A key with lease
+// 0 never counts, since node keys start at 1. A key of a deleted channel counts.
+func (s *Service) Issued(k Key) bool {
+	switch {
+	case k.Free():
+		return s.freeCounter.issued(k.LocalKey())
+	case k.Lease() == s.cfg.HostKey:
+		return s.leasedCounter.issued(k.LocalKey())
+	}
+	return k.Lease() != 0
+}
+
+// IssuedAtFirstOpen reports whether Issued(k) held at the first open of the service on
+// its storage, before any Allocate. Later opens keep the answer, so a start that stops
+// before it finishes does not change it.
+func (s *Service) IssuedAtFirstOpen(k Key) bool {
+	switch {
+	case k.Free():
+		return s.freeCounter.issuedAtFirstOpen(k.LocalKey())
+	case k.Lease() == s.cfg.HostKey:
+		return s.leasedCounter.issuedAtFirstOpen(k.LocalKey())
+	}
+	return k.Lease() != 0
 }
 
 // assignKeys draws len(channels with a zero LocalKey) values from the provided counter
@@ -95,48 +121,5 @@ func assignKeys(ctx context.Context, c *counter, channels []Channel) error {
 			channels[i].LocalIndex = channels[i].LocalKey
 		}
 	}
-	return nil
-}
-
-func (s *Service) allocateGateway(ctx context.Context, channels []Channel) error {
-	if err := assignKeys(ctx, s.leasedCounter, channels); err != nil {
-		return err
-	}
-	return s.cfg.TS.CreateChannel(
-		ctx,
-		lo.Map(channels, func(c Channel, _ int) ts.Channel {
-			return c.Storage()
-		})...,
-	)
-}
-
-// allocateFree assigns keys to free channels from the bootstrapper's counter. Free
-// channels have no storage registration; their writes flow through the distribution
-// relay rather than the storage engine.
-func (s *Service) allocateFree(ctx context.Context, channels []Channel) error {
-	return assignKeys(ctx, s.freeCounter, channels)
-}
-
-func (s *Service) allocateRemote(
-	ctx context.Context,
-	target node.Key,
-	channels []Channel,
-) error {
-	addr, err := s.cfg.HostResolver.Resolve(target)
-	if err != nil {
-		return err
-	}
-	res, err := s.cfg.Transport.CreateClient().
-		Send(ctx, addr, CreateMessage{Channels: channels})
-	if err != nil {
-		return err
-	}
-	if len(res.Channels) != len(channels) {
-		return errors.Newf(
-			"allocator received %d channels from %v, expected %d",
-			len(res.Channels), target, len(channels),
-		)
-	}
-	copy(channels, res.Channels)
 	return nil
 }

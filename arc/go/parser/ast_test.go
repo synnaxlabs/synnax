@@ -10,6 +10,8 @@
 package parser_test
 
 import (
+	"testing"
+
 	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -21,6 +23,64 @@ var _ = Describe("AST Utilities", func() {
 	parseExpr := func(code string) parser.IExpressionContext {
 		return MustSucceed(parser.ParseExpression(code))
 	}
+
+	// holdText stores the text of each token under t in the token, so a read of the
+	// text does not allocate.
+	var holdText func(t antlr.Tree)
+	holdText = func(t antlr.Tree) {
+		if term, ok := t.(antlr.TerminalNode); ok {
+			term.GetSymbol().SetText(term.GetText())
+		}
+		for i := range t.GetChildCount() {
+			holdText(t.GetChild(i))
+		}
+	}
+
+	Describe("SoleOperand", func() {
+		DescribeTable("Should remove parentheses and minus signs",
+			func(code, name string, expected bool) {
+				primary, negated := parser.SoleOperand(parseExpr(code))
+				Expect(primary).ToNot(BeNil())
+				Expect(primary.GetText()).To(Equal(name))
+				Expect(negated).To(Equal(expected))
+			},
+			Entry("bare name", "x", "x", false),
+			Entry("qualified name", "math.nan", "math.nan", false),
+			Entry("parentheses", "(x)", "x", false),
+			Entry("nested parentheses", "((x))", "x", false),
+			Entry("minus", "-x", "x", true),
+			Entry("double minus", "--x", "x", false),
+			Entry("minus on parentheses", "-(x)", "x", true),
+			Entry("minus in parentheses", "(-x)", "x", true),
+			Entry("minus on both sides", "-(-x)", "x", false),
+			Entry("literal", "1.5", "1.5", false),
+			Entry("f32 cast", "f32(x)", "x", false),
+			Entry("f64 cast", "f64(-x)", "x", true),
+			Entry("minus on a cast", "-f64((x))", "x", true),
+			Entry("f64 cast with a unit", "f64 psi(x)", "x", false),
+			Entry("integer cast", "i64(x)", "i64(x)", false),
+			Entry("integer cast with a unit", "i64 ns(x)", "i64ns(x)", false),
+		)
+
+		DescribeTable("Should reject any other operator",
+			func(code string) {
+				primary, negated := parser.SoleOperand(parseExpr(code))
+				Expect(primary).To(BeNil())
+				Expect(negated).To(BeFalse())
+			},
+			Entry("not", "not x"),
+			Entry("not in parentheses", "(not x)"),
+			Entry("minus on not", "-(not x)"),
+			Entry("addition", "x + y"),
+			Entry("multiplication", "x * y"),
+			Entry("power", "x ^ 2"),
+			Entry("equality", "x == y"),
+			Entry("comparison", "x < y"),
+			Entry("logical", "x and y"),
+			Entry("call", "f(x)"),
+			Entry("index", "x[0]"),
+		)
+	})
 
 	Describe("IsLiteral", func() {
 		DescribeTable(
@@ -266,10 +326,49 @@ var _ = Describe("AST Utilities", func() {
 		})
 	})
 
-	Describe("CollectIdentifiers", func() {
-		DescribeTable("collects primary-expression identifiers",
+	Describe("ExpressionName", func() {
+		DescribeTable("returns the name of a lone name",
+			func(code, head, tail string) {
+				Expect(parser.ExpressionName(parseExpr(code))).
+					To(And(HaveField("Head", head), HaveField("Tail", tail)))
+			},
+			Entry("bare name", "x", "x", ""),
+			Entry("qualified name", "m.doubled", "m", "doubled"),
+			Entry("operator", "x + 1", "", ""),
+			Entry("call", "foo()", "", ""),
+			Entry("call with arguments", `len("abc")`, "", ""),
+			Entry("qualified call", "m.f()", "", ""),
+			Entry("index", "x[0]", "", ""),
+			Entry("parenthesized", "(x)", "", ""),
+			Entry("literal", "42", "", ""),
+			Entry("negation", "-x", "", ""),
+		)
+
+		DescribeTable("Should allocate only what GetPrimaryExpression allocates",
+			func(code string, text float64) {
+				expr := parseExpr(code)
+				holdText(expr)
+				descent := testing.AllocsPerRun(100, func() {
+					parser.GetPrimaryExpression(expr)
+				})
+				Expect(testing.AllocsPerRun(100, func() {
+					parser.ExpressionName(expr)
+				})).To(Equal(descent + text))
+			},
+			Entry("bare name", "x", 0.0),
+			Entry("qualified name, plus its text", "m.doubled", 1.0),
+		)
+	})
+
+	Describe("CollectNamedPrimaries", func() {
+		DescribeTable("collects the names an expression reads",
 			func(code string, expected []string) {
-				Expect(parser.CollectIdentifiers(parseExpr(code))).To(Equal(expected))
+				primaries := parser.CollectNamedPrimaries(parseExpr(code), nil)
+				names := make([]string, len(primaries))
+				for i, pe := range primaries {
+					names[i] = parser.PrimaryName(pe).String()
+				}
+				Expect(names).To(Equal(expected))
 			},
 			Entry("single identifier", "x", []string{"x"}),
 			Entry("deduplicates repeats", "x + x", []string{"x"}),
@@ -278,11 +377,27 @@ var _ = Describe("AST Utilities", func() {
 				[]string{"a", "b", "c", "i", "d"}),
 			Entry("function call name and args", "foo(a, b)",
 				[]string{"foo", "a", "b"}),
-			Entry("literal only", "42", nil),
-			Entry("format string braces are token text, not identifiers",
-				`f"hi {x}"`, nil),
-			Entry("qualified names are excluded", "math.avg + x", []string{"x"}),
+			Entry("literal only", "42", []string{}),
+			Entry("format string that is not in the table",
+				`f"hi {x}"`, []string{}),
+			Entry("qualified names", "m.doubled + x", []string{"m.doubled", "x"}),
 		)
+
+		It("Should collect the names that format string placeholders read", func() {
+			expr := parseExpr(`f"{a} and {b}"`)
+			term := parser.StringTerminal(parser.GetLiteral(expr))
+			fmtStrings := parser.FmtStrings{term: {
+				{Text: "a", Expr: parseExpr("a + x")},
+				{Text: " and "},
+				{Text: "b", Expr: parseExpr("b * a")},
+			}}
+			primaries := parser.CollectNamedPrimaries(expr, fmtStrings)
+			names := make([]string, len(primaries))
+			for i, pe := range primaries {
+				names[i] = parser.PrimaryName(pe).String()
+			}
+			Expect(names).To(Equal([]string{"a", "x", "b"}))
+		})
 	})
 
 	Describe("StringTerminal", func() {
@@ -330,7 +445,7 @@ var _ = Describe("AST Utilities", func() {
 			if fn, ok := t.(parser.IFunctionContext); ok {
 				return fn
 			}
-			for i := 0; i < t.GetChildCount(); i++ {
+			for i := range t.GetChildCount() {
 				if found := findFunction(t.GetChild(i)); found != nil {
 					return found
 				}
@@ -366,7 +481,28 @@ var _ = Describe("AST Utilities", func() {
 		})
 	})
 
-	Describe("PrimaryNameParts and PrimaryName", func() {
+	Describe("IdentifierName", func() {
+		identifierOf := func(code string) parser.IIdentifierContext {
+			GinkgoHelper()
+			prog := MustSucceed(parser.Parse(code))
+			return prog.TopLevelItem(0).FlowStatement().FlowNode(1).Identifier()
+		}
+
+		It("Should return the bare name with an empty tail", func() {
+			Expect(parser.IdentifierName(identifierOf("trig -> out"))).
+				To(Equal(parser.Name{Head: "out"}))
+		})
+
+		It("Should split a qualified identifier", func() {
+			Expect(parser.IdentifierName(identifierOf("trig -> m.f"))).To(And(
+				HaveField("Head", "m"),
+				HaveField("Tail", "f"),
+				HaveField("Callee", false),
+			))
+		})
+	})
+
+	Describe("PrimaryName", func() {
 		primaryOf := func(code string) parser.IPrimaryExpressionContext {
 			primary := parser.GetPrimaryExpression(parseExpr(code))
 			Expect(primary).ToNot(BeNil())
@@ -374,27 +510,84 @@ var _ = Describe("AST Utilities", func() {
 		}
 
 		It("Should return the bare name with an empty tail", func() {
-			head, tail := parser.PrimaryNameParts(primaryOf("x"))
-			Expect(head).To(Equal("x"))
-			Expect(tail).To(Equal(""))
+			Expect(parser.PrimaryName(primaryOf("x"))).To(Equal(parser.Name{Head: "x"}))
 		})
 
 		It("Should split a qualified identifier", func() {
-			head, tail := parser.PrimaryNameParts(primaryOf("math.avg"))
-			Expect(head).To(Equal("math"))
-			Expect(tail).To(Equal("avg"))
+			Expect(parser.PrimaryName(primaryOf("math.avg"))).To(And(
+				HaveField("Head", "math"),
+				HaveField("Tail", "avg"),
+				HaveField("Callee", false),
+			))
 		})
 
-		It("Should return empty parts for a non-identifier primary", func() {
-			head, tail := parser.PrimaryNameParts(primaryOf("42"))
-			Expect(head).To(Equal(""))
-			Expect(tail).To(Equal(""))
+		It("Should join a qualified name with no allocation", func() {
+			n := parser.PrimaryName(primaryOf("stand.sensors.pt_01"))
+			Expect(testing.AllocsPerRun(100, func() { _ = n.String() })).To(BeZero())
+			Expect(n.String()).To(Equal("stand.sensors.pt_01"))
 		})
 
-		It("Should join or blank the name to match the parts", func() {
-			Expect(parser.PrimaryName(primaryOf("x"))).To(Equal("x"))
-			Expect(parser.PrimaryName(primaryOf("math.avg"))).To(Equal("math.avg"))
-			Expect(parser.PrimaryName(primaryOf("42"))).To(Equal(""))
+		It("Should return the zero Name for a primary that is not a name", func() {
+			Expect(parser.PrimaryName(primaryOf("42"))).To(BeZero())
 		})
+
+		DescribeTable("Should allocate at most the text of a qualified name",
+			func(code string, allocs float64) {
+				primary := primaryOf(code)
+				holdText(primary)
+				Expect(testing.AllocsPerRun(100, func() {
+					parser.PrimaryName(primary)
+				})).To(Equal(allocs))
+			},
+			Entry("bare name", "x", 0.0),
+			Entry("qualified name", "math.avg", 1.0),
+			Entry("path of three segments", "stand.sensors.pt_01", 1.0),
+		)
+	})
+
+	Describe("AssignmentName", func() {
+		DescribeTable("Should return the name of the target",
+			func(code string) {
+				stmt := MustSucceed(parser.ParseStatement(code))
+				Expect(parser.AssignmentName(stmt.Assignment())).
+					To(Equal(parser.Name{Head: "valve"}))
+			},
+			Entry("an assignment", "valve = 1"),
+			Entry("a compound assignment", "valve += 1"),
+			Entry("an indexed assignment", "valve[0] = 1"),
+		)
+	})
+
+	Describe("AuthorityEntryName", func() {
+		entryOf := func(code string) parser.IAuthorityEntryContext {
+			GinkgoHelper()
+			prog := MustSucceed(parser.Parse(code))
+			return prog.TopLevelItem(0).AuthorityBlock().AuthorityEntry(0)
+		}
+
+		It("Should return the channel that an entry names", func() {
+			Expect(parser.AuthorityEntryName(entryOf("authority (valve 200)"))).
+				To(Equal(parser.Name{Head: "valve"}))
+		})
+
+		It("Should return the zero Name for the default entry", func() {
+			Expect(parser.AuthorityEntryName(entryOf("authority (100)"))).To(BeZero())
+		})
+	})
+
+	Describe("Name", func() {
+		DescribeTable(
+			"Should join the head and the tail",
+			func(n parser.Name, joined string) {
+				Expect(n.String()).To(Equal(joined))
+			},
+			Entry("a bare name", parser.Name{Head: "x"}, "x"),
+			Entry(
+				"a qualified name",
+				parser.Name{Head: "math", Tail: "avg"},
+				"math.avg",
+			),
+			Entry("the zero Name", parser.Name{}, ""),
+		)
 	})
 })

@@ -40,8 +40,8 @@ type StreamServer[RQ, RS Payload] interface {
 	// form of an 'Details' struct field in the response type RS.
 	//
 	// Fatal errors (errors that prevent the server from processing any future requests)
-	// should be returned from the handle function itself (f). If the handle function
-	// returns nil, the server will close the stream, returning a final freighter.EOF
+	// should be returned from the handle function itself (handler). If the handle
+	// function returns nil, the server will close the stream, returning a final io.EOF
 	// error to the client. If the handle function returns an error, the server will
 	// close the stream and return the error to the client.
 	//
@@ -60,7 +60,7 @@ type ClientStream[RQ, RS Payload] interface {
 	// Failure Behavior:
 	//
 	// 1. If the server closed the stream -> If the server closed the
-	// stream with a nil error, returns freighter.EOF. Otherwise, returns
+	// stream with a nil error, returns io.EOF. Otherwise, returns
 	// the error the server closed with.
 	//
 	// 2. If the client called CloseSend -> Has no effect on the behavior of Receive.
@@ -82,12 +82,11 @@ type ClientStream[RQ, RS Payload] interface {
 	//
 	// Failure Behavior:
 	//
-	// 1. If the server closed the stream -> Returns a freighter.EOF error
+	// 1. If the server closed the stream -> Returns a io.EOF error
 	// regardless of the error the server exited with (even a nil error).
 	// The caller can discover the error by calling Receive.
 	//
-	// 2. If the client called CloseSend -> Returns a freighter.StreamClosed
-	// error.
+	// 2. If the client called CloseSend -> Returns a freighter.ErrStreamClosed error.
 	//
 	// 3. If the transport fails -> Returns the error that caused the transport
 	// to fail.
@@ -95,10 +94,9 @@ type ClientStream[RQ, RS Payload] interface {
 	// If the client continues to call Send after receiving an error,
 	// Send will continue to return the same error.
 	//
-	// CloseSend lets the server know it's time to shut down. If the client attempts
-	// to call Send after CloseSend, Send will return StreamClosed. The
-	// client is free to continue receiving messages from the server after
-	// calling CloseSend.
+	// CloseSend lets the server know it's time to shut down. If the client attempts to
+	// call Send after CloseSend, Send will return ErrStreamClosed. The client is free
+	// to continue receiving messages from the server after calling CloseSend.
 	StreamSenderCloser[RQ]
 }
 
@@ -111,14 +109,14 @@ type ServerStream[RQ, RS Payload] interface {
 	//
 	// Failure Behavior:
 	//
-	// 1. If the client called CloseSend -> Returns a freighter.EOF error.
+	// 1. If the client called CloseSend -> Returns a io.EOF error.
 	//
 	// 2. If the server handler has returned -> This is most likely a programming
 	// error where a separate goroutine is writing to the stream after the handler
 	// returns. In this case, the server will return a context.Canceled error.
 	//
 	// 2. If the transport fails -> Returns the error that caused the transport
-	//to fail.
+	// to fail.
 	//
 	// Repeated calls to Receive will immediately return the same error.
 	StreamReceiver[RQ]
@@ -129,15 +127,15 @@ type ServerStream[RQ, RS Payload] interface {
 	//
 	// 1. If the client called CloseSend -> Has no effect on the behavior of Send.
 	//
-	// 2. If the server handler has returned -> This is most likely a programming
-	// error where a separate goroutine is writing to the stream after the handler
-	// returns. In this case, the server will return either a context.Canceled
-	// or freighter.StreamClosed error.
+	// 2. If the server handler has returned -> This is most likely a programming error
+	// where a separate goroutine is writing to the stream after the handler returns. In
+	// this case, the server will return either a context.Canceled or
+	// freighter.ErrStreamClosed error.
 	//
 	// 3. If the transport fails -> Returns the error that caused the transport
 	// to fail.
 	//
-	// Repeated calls to Receive will immediately return the same error.
+	// Repeated calls to Send will immediately return the same error.
 	StreamSender[RS]
 }
 
@@ -148,7 +146,7 @@ type StreamReceiver[P Payload] interface {
 
 // StreamSender is an entity that can send payloads.
 type StreamSender[P Payload] interface {
-	Send(P) error
+	Send(payload P) error
 }
 
 // StreamSenderCloser is a type that can send messages as well as close the
@@ -164,5 +162,5 @@ type StreamSenderCloser[P Payload] interface {
 // side code.
 type SenderNopCloser[P Payload] struct{ StreamSender[P] }
 
-// CloseSend implements the StreamCloser interface.
+// CloseSend implements the StreamSenderCloser interface.
 func (SenderNopCloser[P]) CloseSend() error { return nil }

@@ -7,12 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package patch applies path actions to the JSON form of a record. A segment of a path
-// into an object names a field, and a segment into a list names the key of an entry,
-// never an index. Actions change the document in place. An action whose guards fail, or
-// whose path goes through a missing list entry, does nothing. An action the document
-// cannot hold, or a path that names __proto__, returns an error that wraps
-// validate.ErrValidation.
+// Package patch applies path actions to the JSON form of a record, or to a typed record
+// with a generated Patch method. A segment of a path into an object names a field, and
+// a segment into a list names the key of an entry, never an index. The key of an object
+// entry is its string key field, and the key of a string entry is the string. Actions
+// change the document in place. An action whose guards fail, or whose path goes through
+// a missing list entry, does nothing. An action the document cannot hold, or a path
+// that names __proto__, returns an error that wraps validate.ErrValidation. A generated
+// Patch method accepts only the actions that give the same result on the JSON form of
+// its record, writes only memory that the record owns, and leaves the record unchanged
+// on error.
 package patch
 
 import (
@@ -60,7 +64,7 @@ func (s Set) Apply(doc map[string]any) error {
 			if keyOf(value) != last {
 				return nil, errors.Wrapf(
 					validate.ErrValidation,
-					"%s: the entry must be an object with the key %s",
+					"%s: the entry must have the key %s",
 					format(s.Path), last,
 				)
 			}
@@ -117,7 +121,7 @@ func (ins Insert) Apply(doc map[string]any) error {
 	if key == "" {
 		return errors.Wrapf(
 			validate.ErrValidation,
-			"%s: the entry must be an object with a string key",
+			"%s: the entry must be a string or an object with a string key",
 			format(ins.Path),
 		)
 	}
@@ -306,13 +310,17 @@ func entryIndex(list []any, key string) int {
 	return slices.IndexFunc(list, func(e any) bool { return keyOf(e) == key })
 }
 
+// keyOf returns the key of a list entry, or the empty string for an entry without one.
 func keyOf(entry any) string {
-	m, ok := entry.(map[string]any)
-	if !ok {
-		return ""
+	switch e := entry.(type) {
+	case string:
+		return e
+	case map[string]any:
+		if key, ok := e[keyField].(string); ok {
+			return key
+		}
 	}
-	key, _ := m[keyField].(string)
-	return key
+	return ""
 }
 
 func format(path []string) string { return "[" + strings.Join(path, ", ") + "]" }

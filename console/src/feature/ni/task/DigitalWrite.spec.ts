@@ -7,11 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type task } from "@synnaxlabs/client";
+import { ni, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Text } from "@synnaxlabs/lyra/text";
 import { id } from "@synnaxlabs/x";
-import { act, screen, waitFor } from "@testing-library/react";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { NI } from "@/feature/ni";
@@ -21,10 +22,14 @@ import {
   commitFieldInput,
   createWithHook,
   deployAndAwaitTask,
+  findChannelListItem,
+  preloadForms,
 } from "@/platform/task/testutil";
-import { awaitTextEditing, commitTextEdit, uniqueName } from "@/testutil";
+import { awaitTextEditing, commitTextEdit } from "@/testutil";
 
 const client = createTestClient();
+
+preloadForms(NI.Task.FORMS);
 
 interface CreateChannelOverrides extends Partial<NI.Task.DOChannel> {}
 
@@ -56,17 +61,18 @@ const renderDigitalWrite = async (
   config: task.Payload<NI.Task.DigitalWriteSchemas>["config"],
 ) => {
   const draft = await createDraft(config);
-  const rendered = await renderNITaskForm(NI.Task.DigitalWrite, {
+  const rendered = await renderNITaskForm(NI.Task.FORMS[NI.Task.DIGITAL_WRITE_TYPE], {
     client,
     taskKey: draft.key,
   });
   return { ...rendered, draft };
 };
 
-const createConfig = (
-  channels: NI.Task.DOChannel[],
-  device = "placeholder_device",
-) => ({ ...NI.Task.DIGITAL_WRITE_SCHEMAS.config.parse({}), device, channels });
+// Channels without a device of their own take the given one.
+const createConfig = (channels: NI.Task.DOChannel[], device?: string) => ({
+  ...NI.Task.DIGITAL_WRITE_SCHEMAS.config.parse({}),
+  channels: channels.map((c) => ({ ...c, device: c.device ?? device })),
+});
 
 describe("DigitalWrite", () => {
   it("should write edits to a channel's line number back into the form", async () => {
@@ -104,23 +110,50 @@ describe("DigitalWrite", () => {
     const state = await client.channels.retrieve(c1.stateChannel);
     expect(state.name).toBe(`${identifier}_do_0_1_state`);
 
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: NI.Device.SCHEMAS,
-    });
-    expect(updated.properties.digitalOutput.channels["0l0"]).toEqual({
+    const [updated] = await NI.Device.retrieveTargets(
+      client,
+      [dev.key],
+      "digitalOutput",
+    );
+    expect(updated.channels.channels["0l0"]).toEqual({
       command: c0.cmdChannel,
       state: c0.stateChannel,
     });
-    expect(updated.properties.digitalOutput.channels["0l1"]).toEqual({
+    expect(updated.channels.channels["0l1"]).toEqual({
       command: c1.cmdChannel,
       state: c1.stateChannel,
     });
-    const stateIndex = await client.channels.retrieve(
-      updated.properties.digitalOutput.stateIndex,
-    );
+    const stateIndex = await client.channels.retrieve(updated.channels.stateIndex);
     expect(stateIndex.name).toBe(`${identifier}_do_state_time`);
     expect(stateIndex.isIndex).toBe(true);
+  });
+
+  it("should create the command and state channels of each device on deploy", async () => {
+    const a = await createNIDevice(client);
+    const b = await createNIDevice(client, { rack: a.rack });
+    const rendered = await renderDigitalWrite(
+      createConfig([
+        createChannel(0, 0, { device: a.key }),
+        createChannel(0, 0, { device: b.key }),
+      ]),
+    );
+    const { config } = await deployAndAwaitTask(
+      client,
+      rendered.container,
+      rendered.draft.key,
+      NI.Task.DIGITAL_WRITE_SCHEMAS,
+    );
+    const [onA, onB] = config.channels;
+    expect(onA.cmdChannel).not.toBe(onB.cmdChannel);
+    const targets = await NI.Device.retrieveTargets(
+      client,
+      [a.key, b.key],
+      "digitalOutput",
+    );
+    const mapped = (key: string) =>
+      targets.find((t) => t.key === key)?.channels.channels["0l0"];
+    expect(mapped(a.key)).toEqual({ command: onA.cmdChannel, state: onA.stateChannel });
+    expect(mapped(b.key)).toEqual({ command: onB.cmdChannel, state: onB.stateChannel });
   });
 
   // A row still showing the channel its old line mapped would rename that channel
@@ -240,6 +273,48 @@ describe("DigitalWrite", () => {
     });
   });
 
+  // The command channels hold indexes of their own, so a new state index must leave
+  // them bound. Recreating them fails on their names, which they still hold.
+  it("should keep the command channels when the state index is recreated", async () => {
+    const dev = await createNIDevice(client);
+    const config = createConfig([createChannel(0, 0)], dev.key);
+    const first = await renderDigitalWrite(config);
+    await deployAndAwaitTask(client, first.container, first.draft.key);
+    const firstTask = await client.tasks.retrieve({
+      key: first.draft.key,
+      schemas: NI.Task.DIGITAL_WRITE_SCHEMAS,
+    });
+    first.unmount();
+    const [{ cmdChannel, stateChannel }] = firstTask.config.channels;
+    const [deployed] = await NI.Device.retrieveTargets(
+      client,
+      [dev.key],
+      "digitalOutput",
+    );
+    const { stateIndex } = deployed.channels;
+    await client.tasks.delete(first.draft.key);
+    // The Core refuses to delete a channel that the device holds, so clear it first.
+    await client.ni.devices.dispatch(
+      dev.key,
+      ni.device.set({
+        path: ["digital_output"],
+        value: { 0: { lines: { 0: { command: cmdChannel } } } },
+      }),
+    );
+    await client.channels.delete(stateChannel);
+    await client.channels.delete(stateIndex);
+    const second = await renderDigitalWrite(config);
+    await deployAndAwaitTask(client, second.container, second.draft.key);
+    await waitFor(async () => {
+      const again = await client.tasks.retrieve({
+        key: second.draft.key,
+        schemas: NI.Task.DIGITAL_WRITE_SCHEMAS,
+      });
+      expect(again.config.channels[0].cmdChannel).toBe(cmdChannel);
+      expect(again.config.channels[0].stateChannel).not.toBe(stateChannel);
+    });
+  });
+
   it("should create the task with one channel", async () => {
     const tsk = await createWithHook(
       NI.Task.useCreateDigitalWrite,
@@ -269,5 +344,51 @@ describe("DigitalWrite disabled channels", () => {
     first.unmount();
     const second = await renderDigitalWrite(config);
     await deployAndAwaitTask(client, second.container, second.draft.key);
+  });
+});
+
+describe("DigitalWrite channel names", () => {
+  it("should show the names deploying gives each channel in the list", async () => {
+    const dev = await createNIDevice(client);
+    await renderDigitalWrite(createConfig([createChannel(0, 2)], dev.key));
+    const { identifier } = dev.properties;
+    const item = await findChannelListItem(`${identifier}_do_0_2_cmd`);
+    expect(within(item).getByText(`${identifier}_do_0_2_state`)).toBeTruthy();
+    expect(within(item).getAllByRole("img", { name: "New channel" })).toHaveLength(2);
+  });
+
+  it("should let a disabled channel be renamed", async () => {
+    const dev = await createNIDevice(client);
+    const ch = createChannel(0, 2, { disabled: true });
+    const { draft } = await renderDigitalWrite(createConfig([ch], dev.key));
+    await findChannelListItem(`${dev.properties.identifier}_do_0_2_cmd`);
+    const editID = Task.getChannelNameID(ch.key, "cmd");
+    act(() => Text.edit(editID));
+    const el = await awaitTextEditing(editID);
+    act(() => commitTextEdit(el, "spare_cmd"));
+    await waitFor(async () => {
+      const saved = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: NI.Task.DIGITAL_WRITE_SCHEMAS,
+      });
+      expect(saved.config.channels[0].cmdChannelName).toBe("spare_cmd");
+    });
+  });
+
+  it("should not mark a disabled channel on a line another channel uses as new", async () => {
+    const dev = await createNIDevice(client);
+    await renderDigitalWrite(
+      createConfig(
+        [
+          createChannel(0, 2, { disabled: true, cmdChannelName: "spare_cmd" }),
+          createChannel(0, 2, { cmdChannelName: "main_cmd" }),
+        ],
+        dev.key,
+      ),
+    );
+    const main = await findChannelListItem("main_cmd");
+    expect(within(main).getAllByRole("img", { name: "New channel" })).toHaveLength(2);
+    const spare = await findChannelListItem("spare_cmd");
+    expect(within(spare).queryByRole("img", { name: "New channel" })).toBeNull();
   });
 });

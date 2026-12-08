@@ -7,19 +7,56 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import click
+import argparse
+import sys
+from collections.abc import Callable, Sequence
 
-from .check_timing import check_timing
-from .ingest import ingest
-from .login import login
-from .ts_convert import tsconvert
+from synnax.cli.login import log_in
+from synnax.cli.logout import log_out
+from synnax.version import VERSION
+
+_COMMANDS: dict[str, Callable[[], bool]] = {"login": log_in, "logout": log_out}
 
 
-@click.group()
-def synnax() -> None: ...
+def parser() -> argparse.ArgumentParser:
+    """Returns the parser for the sy command."""
+    root = argparse.ArgumentParser(prog="sy", description="The Synnax command line.")
+    root.add_argument(
+        "--version",
+        action="version",
+        version=f"synnax {VERSION}",
+        help="Print the version of the installed Python client and exit.",
+    )
+    commands = root.add_subparsers(dest="command", required=True)
+    commands.add_parser(
+        "login",
+        help="Log in to a Core and save an API key for scripts on this computer.",
+        description=(
+            "Prompts for the address and credentials of a Core, creates an API key, "
+            "and saves the key and the address."
+        ),
+    )
+    commands.add_parser(
+        "logout",
+        help="Delete the saved Core and its API key from this computer.",
+        description=(
+            "Deletes the address of the saved Core from the config file and its API "
+            "key from the keychain. The key stays valid on the Core."
+        ),
+    )
+    return root
 
 
-synnax.add_command(ingest)
-synnax.add_command(login)
-synnax.add_command(tsconvert)
-synnax.add_command(check_timing)
+def synnax(argv: Sequence[str] | None = None) -> None:
+    """Runs the sy command. Exits with a non-zero code when the command fails."""
+    args = parser().parse_args(argv)
+    try:
+        ok = _COMMANDS[args.command]()
+    except KeyboardInterrupt:
+        print(file=sys.stderr)
+        sys.exit(130)
+    except EOFError:
+        print("\nNo input. Cancelled.", file=sys.stderr)
+        sys.exit(1)
+    if not ok:
+        sys.exit(1)

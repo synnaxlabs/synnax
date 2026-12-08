@@ -7,11 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package channels gives Arc programs access to Synnax channels. It defines the on and
+// write flow nodes and the host functions that read and write channel values.
 package channels
 
 import (
 	"context"
+	"fmt"
 	"slices"
+	"sort"
 
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
@@ -140,12 +144,25 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 		return nil, err
 	}
 	if isSource {
+		if len(cfg.Node.Outputs) != 1 {
+			return nil, errors.Newf(
+				"on node %s has %d outputs, not 1",
+				cfg.Node.Key,
+				len(cfg.Node.Outputs),
+			)
+		}
+		out := cfg.Node.Outputs[0].Type
+		dataType, ok := out.ToTelem()
+		if !ok {
+			panic("arc: on node output type " + out.String() + " has no data type")
+		}
 		return &source{
 			State:      cfg.State,
 			key:        inputs.Channel,
 			currKey:    inputs.Channel,
 			channelIdx: channelIdx,
 			state:      h.state,
+			dataType:   dataType,
 		}, nil
 	}
 	inputIdx, err := cfg.State.ResolveInput(ir.DefaultInputParam)
@@ -190,14 +207,47 @@ type source struct {
 	key     uint32
 	currKey uint32
 	// channelIdx is the channel ref input's index; -1 when not alias-bound.
-	channelIdx    int
+	channelIdx int
+	// dataType is the type of the output, which each series converts to.
+	dataType      telem.DataType
 	highWaterMark telem.Alignment
+	// entryStamp is the cycle stamp of the last Reset. Samples stamped earlier were
+	// taken before the stage was entered and are dropped.
+	entryStamp telem.TimeStamp
+}
+
+// tail returns the samples of s from index from to the end.
+func tail(s telem.Series, from int) telem.Series {
+	offset := int64(from) * int64(s.DataType.Density())
+	if s.DataType.IsVariable() {
+		offset = 0
+		for range from {
+			_, n := telem.UnmarshalVariableSample(s.Data[offset:])
+			offset += int64(n)
+		}
+	}
+	return telem.Series{
+		TimeRange:         s.TimeRange,
+		DataType:          s.DataType,
+		Data:              s.Data[offset:],
+		Alignment:         s.Alignment + telem.Alignment(uint32(from)*s.Multiple()),
+		AlignmentMultiple: s.AlignmentMultiple,
+		Clock:             s.Clock,
+	}
+}
+
+// firstAtOrAfter returns the index of the first stamp in time at or after stamp, or
+// time.Len() when every stamp is earlier.
+func firstAtOrAfter(time telem.Series, stamp telem.TimeStamp) int {
+	return sort.Search(int(time.Len()), func(i int) bool {
+		return time.ValueAt[telem.TimeStamp](i) >= stamp
+	})
 }
 
 func (s *source) Init(node.Context) {}
 
 // rebindTo re-points the source at key. A rebind is not a value:
-// only values arriving afterward fire
+// only values arriving afterward fire.
 func (s *source) rebindTo(key uint32) {
 	s.currKey = key
 	s.highWaterMark = 0
@@ -215,11 +265,12 @@ func (s *source) raiseWaterMark() {
 	}
 }
 
-// Reset advances the high water mark to the current channel alignment,
-// ensuring that when a stage is (re-)activated it only responds to
-// data that arrives after activation rather than stale pre-existing data.
+// Reset advances the high water mark to the current channel alignment and the entry
+// stamp to the current cycle, so a (re-)activated stage only responds to samples
+// taken and arriving after activation.
 func (s *source) Reset(ctx node.Context) {
 	s.State.Reset(ctx)
+	s.entryStamp = ctx.Now
 	if key := boundKey(s.State, s.channelIdx, s.key); key != s.currKey {
 		s.rebindTo(key)
 		return
@@ -242,31 +293,18 @@ func (s *source) Next(ctx node.Context) {
 			continue
 		}
 		var timeSeries telem.Series
-		if indexData.DataType() == telem.UnknownT {
+		if len(indexData.Series) == 0 {
 			n := int(ser.Len())
 			timeSeries = telem.Arrange(ctx.ReserveStamps(n), n, 1*telem.NanosecondTS)
 			timeSeries.Alignment = ser.Alignment
-		} else {
-			// Match by alignment, not position: a shared index also buffers other
-			// channels' series, so position i no longer pairs to the right timestamp.
-			// A data series can cover only part of the index series that holds it.
-			i := slices.IndexFunc(indexData.Series, func(idx telem.Series) bool {
-				b := idx.AlignmentBounds()
-				return b.Lower <= ab.Lower && ab.Upper <= b.Upper
-			})
-			if i == -1 {
-				continue
-			}
-			timeSeries = indexData.Series[i]
-			if timeSeries.AlignmentBounds() != ab {
-				var (
-					density = int64(timeSeries.DataType.Density())
-					start   = int64(ser.Alignment-timeSeries.Alignment) * density
-				)
-				timeSeries.Data = timeSeries.Data[start : start+ser.Len()*density]
-				timeSeries.Alignment = ser.Alignment
-				timeSeries.TimeRange = ser.TimeRange
-			}
+		} else if ser, timeSeries, ok = s.alignToIndex(ser, indexData); !ok {
+			continue
+		}
+		var err error
+		if ser, err = telem.Convert(ser, s.dataType); err != nil {
+			ctx.ReportError(s.state.readError(s.currKey, err))
+			s.highWaterMark = ab.Upper
+			continue
 		}
 		*s.Output(0) = ser
 		*s.OutputTime(0) = timeSeries
@@ -274,6 +312,47 @@ func (s *source) Next(ctx node.Context) {
 		s.Emit(ctx, 0)
 		return
 	}
+}
+
+// alignToIndex returns ser and its timestamps from the index series that holds it,
+// trimmed to the samples at or after the entry stamp. It returns false when no index
+// series holds ser, or when no sample is at or after the entry stamp; then it also
+// moves the high water mark past ser.
+func (s *source) alignToIndex(
+	ser telem.Series,
+	indexData telem.MultiSeries,
+) (telem.Series, telem.Series, bool) {
+	ab := ser.AlignmentBounds()
+	// Match by alignment, not position: a shared index also buffers other
+	// channels' series, so position i no longer pairs to the right timestamp.
+	// A data series can cover only part of the index series that holds it.
+	i := slices.IndexFunc(indexData.Series, func(idx telem.Series) bool {
+		b := idx.AlignmentBounds()
+		return b.Lower <= ab.Lower && ab.Upper <= b.Upper
+	})
+	if i == -1 {
+		return telem.Series{}, telem.Series{}, false
+	}
+	timeSeries := indexData.Series[i]
+	if timeSeries.AlignmentBounds() != ab {
+		var (
+			density = int64(timeSeries.DataType.Density())
+			start   = int64(ser.Alignment-timeSeries.Alignment) * density
+		)
+		timeSeries.Data = timeSeries.Data[start : start+ser.Len()*density]
+		timeSeries.Alignment = ser.Alignment
+		timeSeries.TimeRange = ser.TimeRange
+	}
+	first := firstAtOrAfter(timeSeries, s.entryStamp)
+	if first == int(ser.Len()) {
+		s.highWaterMark = ab.Upper
+		return telem.Series{}, telem.Series{}, false
+	}
+	if first > 0 {
+		ser = tail(ser, first)
+		timeSeries = tail(timeSeries, first)
+	}
+	return ser, timeSeries, true
 }
 
 type sink struct {
@@ -306,19 +385,58 @@ func (s *sink) Next(ctx node.Context) {
 		))
 		return
 	}
-	s.state.writeChannel(key, data, time)
+	if err := s.state.writeChannel(key, data, time); err != nil {
+		ctx.ReportError(err)
+		return
+	}
 	lastTS := time.ValueAt[telem.TimeStamp](-1)
 	out := s.Output(0)
-	out.Resize(1)
+	*out = out.Resized(1)
 	out.SetValueAt[uint8](0, 1)
 	out.Alignment = data.Alignment
 	out.TimeRange = data.TimeRange
 	outTime := s.OutputTime(0)
-	outTime.Resize(1)
+	*outTime = outTime.Resized(1)
 	outTime.SetValueAt(0, lastTS)
 	outTime.Alignment = data.Alignment
 	outTime.TimeRange = data.TimeRange
 	s.Emit(ctx, 0)
+}
+
+// last returns the last sample of series, the latest read of channel chID, as T. It
+// panics with the conversion error, which the node that called it reports, when the
+// sample has no value of T.
+func last[T telem.NumericSample](ps *ProgramState, chID uint32, series telem.Series) T {
+	v, err := telem.ValueAs[T](series, -1)
+	if err != nil {
+		panic(ps.readError(chID, err))
+	}
+	return v
+}
+
+// ReadError is the error of a read of a channel.
+type ReadError struct {
+	// Key is the key of the channel.
+	Key uint32
+	// Name is the name of the channel, or empty when the program does not hold it.
+	Name string
+	// Err is the cause.
+	Err error
+}
+
+// Error implements error.
+func (e ReadError) Error() string {
+	if e.Name != "" {
+		return fmt.Sprintf("channel %s (%d): %v", e.Name, e.Key, e.Err)
+	}
+	return fmt.Sprintf("channel %d: %v", e.Key, e.Err)
+}
+
+// Unwrap returns the cause.
+func (e ReadError) Unwrap() error { return e.Err }
+
+func (ps *ProgramState) readError(key uint32, err error) ReadError {
+	return ReadError{Key: key, Name: ps.names[key], Err: err}
 }
 
 type i32Compatible interface {
@@ -336,7 +454,7 @@ func bindI32[T i32Compatible](
 			if !ok || series.Len() == 0 {
 				return 0
 			}
-			return uint32(series.ValueAt[T](-1))
+			return uint32(last[T](ps, chID, series))
 		}).Export("read_" + suffix)
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, chID, val uint32) {
@@ -360,7 +478,7 @@ func bindI64[T i64Compatible](
 			if !ok || series.Len() == 0 {
 				return 0
 			}
-			return uint64(series.ValueAt[T](-1))
+			return uint64(last[T](ps, chID, series))
 		}).Export("read_" + suffix)
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, chID uint32, val uint64) {
@@ -379,7 +497,11 @@ func bindBool(
 			if !ok || series.Len() == 0 {
 				return 0
 			}
-			if series.ValueAt[bool](-1) {
+			v, err := telem.ValueAsBool(series, -1)
+			if err != nil {
+				panic(ps.readError(chID, err))
+			}
+			if v {
 				return 1
 			}
 			return 0
@@ -401,7 +523,7 @@ func bindF32(
 			if !ok || series.Len() == 0 {
 				return 0
 			}
-			return series.ValueAt[float32](-1)
+			return last[float32](ps, chID, series)
 		}).Export("read_f32")
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, chID uint32, val float32) {
@@ -420,7 +542,7 @@ func bindF64(
 			if !ok || series.Len() == 0 {
 				return 0
 			}
-			return series.ValueAt[float64](-1)
+			return last[float64](ps, chID, series)
 		}).Export("read_f64")
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, chID uint32, val float64) {
@@ -439,6 +561,10 @@ func bindStr(
 			series, ok := ps.ReadValue(chID)
 			if !ok || series.Len() == 0 {
 				return 0
+			}
+			series, err := telem.Convert(series, telem.StringT)
+			if err != nil {
+				panic(ps.readError(chID, err))
 			}
 			unmarshaled := series.Unmarshal[string]()
 			if len(unmarshaled) == 0 {

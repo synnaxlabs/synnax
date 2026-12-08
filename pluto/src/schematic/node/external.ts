@@ -7,14 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export { BUILTINS } from "@/schematic/node/builtins";
 export * from "@/schematic/node/common/border";
 export * from "@/schematic/node/common/control";
 export * from "@/schematic/node/common/custom";
 export * from "@/schematic/node/common/form";
 export * from "@/schematic/node/common/grid";
-export { DRAG_HANDLE_CLASS } from "@/schematic/node/common/grid/Grid";
 export * from "@/schematic/node/common/handle";
 export * from "@/schematic/node/common/label";
+export * from "@/schematic/node/common/options";
 export * from "@/schematic/node/common/orientation";
 export * from "@/schematic/node/common/primitive";
 export * from "@/schematic/node/common/region";
@@ -24,3 +25,5 @@ export * from "@/schematic/node/group";
 export * from "@/schematic/node/groupBox";
 export * from "@/schematic/node/registry";
 export * from "@/schematic/node/spec";
+export * from "@/schematic/node/Thumbnail";
+export { Junction, JUNCTION_SIZE } from "@/schematic/node/vessels/Junction";

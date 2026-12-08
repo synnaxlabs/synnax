@@ -7,8 +7,9 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import Literal, Unpack
+from typing import Unpack
 
+import synnax as sy
 from console.layout import LayoutClient
 from console.task.channels.analog import Analog, Options
 
@@ -20,32 +21,21 @@ class Current(Analog):
     Supported kwargs (in addition to Analog base kwargs):
         shunt_resistor (str): "Default", "Internal", "External"
         resistance (float): Shunt resistance value
-
-    Base kwargs from Analog:
-        port (int): Physical port number
-        terminal_config (str): "Default", "Differential", etc.
-        min_val (float): Minimum value
-        max_val (float): Maximum value
-        custom_scale (str): "None", "Linear", "Map", "Table"
     """
+
+    chan_type = "Current"
 
     def __init__(
         self,
-        *,
         layout: LayoutClient,
         name: str,
         device: str,
-        shunt_resistor: Literal["DefaultInternalExternal"] | None = None,
+        *,
+        shunt_resistor: sy.ni.ShuntResistorLocation | None = None,
         resistance: float | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Current",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Shunt resistor location", shunt_resistor)
         self._configure_input("Shunt resistance", resistance)

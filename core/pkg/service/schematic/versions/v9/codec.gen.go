@@ -16,6 +16,7 @@ import (
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v2"
 	border "github.com/synnaxlabs/x/border/versions/v0"
 	color "github.com/synnaxlabs/x/color/versions/v1"
+	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
@@ -47,9 +48,13 @@ func (csc *ControlStateConfig) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		if present {
-			var hv uint8
-			if hv, err = r.Uint8(); err != nil {
-				return err
+			var hv control.Authority
+			{
+				rawV, err := r.Uint8()
+				if err != nil {
+					return err
+				}
+				hv = control.Authority(rawV)
 			}
 			csc.Authority = &hv
 		}
@@ -177,11 +182,11 @@ func (ec EdgeConfig) EncodeOrc(w *orc.Writer) error {
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (ec *EdgeConfig) DecodeOrc(r *orc.Reader) error {
-	tag, err := r.String()
+	tag, err := r.StringBytes()
 	if err != nil {
 		return err
 	}
-	switch tag {
+	switch string(tag) {
 	case "pipe":
 		var v PipeEdgeConfig
 		if err := v.SegmentedEdgeConfig.DecodeOrc(r); err != nil {
@@ -253,12 +258,12 @@ func (ec ElementConfig) EncodeOrc(w *orc.Writer) error {
 		if err := v.StaticSymbolConfig.EncodeOrc(w); err != nil {
 			return err
 		}
-	case IsoCapElementConfig:
+	case ISOCapElementConfig:
 		w.String("iso_cap")
 		if err := v.StaticSymbolConfig.EncodeOrc(w); err != nil {
 			return err
 		}
-	case IsoFilterElementConfig:
+	case ISOFilterElementConfig:
 		w.String("iso_filter")
 		if err := v.StaticSymbolConfig.EncodeOrc(w); err != nil {
 			return err
@@ -1023,7 +1028,7 @@ func (ec ElementConfig) EncodeOrc(w *orc.Writer) error {
 		if err := v.StaticSymbolConfig.EncodeOrc(w); err != nil {
 			return err
 		}
-	case IsoBurstDiscElementConfig:
+	case ISOBurstDiscElementConfig:
 		w.String("iso_burst_disc")
 		if err := v.StaticSymbolConfig.EncodeOrc(w); err != nil {
 			return err
@@ -1093,7 +1098,7 @@ func (ec ElementConfig) EncodeOrc(w *orc.Writer) error {
 		if err := v.ToggleSymbolConfig.EncodeOrc(w); err != nil {
 			return err
 		}
-	case IsoCheckValveElementConfig:
+	case ISOCheckValveElementConfig:
 		w.String("iso_check_valve")
 		if err := v.StaticSymbolConfig.EncodeOrc(w); err != nil {
 			return err
@@ -1371,11 +1376,11 @@ func (ec ElementConfig) EncodeOrc(w *orc.Writer) error {
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (ec *ElementConfig) DecodeOrc(r *orc.Reader) error {
-	tag, err := r.String()
+	tag, err := r.StringBytes()
 	if err != nil {
 		return err
 	}
-	switch tag {
+	switch string(tag) {
 	case "cap":
 		var v CapElementConfig
 		if err := v.StaticSymbolConfig.DecodeOrc(r); err != nil {
@@ -1401,13 +1406,13 @@ func (ec *ElementConfig) DecodeOrc(r *orc.Reader) error {
 		}
 		ec.Variant = v
 	case "iso_cap":
-		var v IsoCapElementConfig
+		var v ISOCapElementConfig
 		if err := v.StaticSymbolConfig.DecodeOrc(r); err != nil {
 			return err
 		}
 		ec.Variant = v
 	case "iso_filter":
-		var v IsoFilterElementConfig
+		var v ISOFilterElementConfig
 		if err := v.StaticSymbolConfig.DecodeOrc(r); err != nil {
 			return err
 		}
@@ -2664,7 +2669,7 @@ func (ec *ElementConfig) DecodeOrc(r *orc.Reader) error {
 		}
 		ec.Variant = v
 	case "iso_burst_disc":
-		var v IsoBurstDiscElementConfig
+		var v ISOBurstDiscElementConfig
 		if err := v.StaticSymbolConfig.DecodeOrc(r); err != nil {
 			return err
 		}
@@ -2748,7 +2753,7 @@ func (ec *ElementConfig) DecodeOrc(r *orc.Reader) error {
 		}
 		ec.Variant = v
 	case "iso_check_valve":
-		var v IsoCheckValveElementConfig
+		var v ISOCheckValveElementConfig
 		if err := v.StaticSymbolConfig.DecodeOrc(r); err != nil {
 			return err
 		}
@@ -3292,12 +3297,12 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		if err := v.StaticSymbolConfig.EncodeOrc(w); err != nil {
 			return err
 		}
-	case IsoCapNodeConfig:
+	case ISOCapNodeConfig:
 		w.String("iso_cap")
 		if err := v.StaticSymbolConfig.EncodeOrc(w); err != nil {
 			return err
 		}
-	case IsoFilterNodeConfig:
+	case ISOFilterNodeConfig:
 		w.String("iso_filter")
 		if err := v.StaticSymbolConfig.EncodeOrc(w); err != nil {
 			return err
@@ -4062,7 +4067,7 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		if err := v.StaticSymbolConfig.EncodeOrc(w); err != nil {
 			return err
 		}
-	case IsoBurstDiscNodeConfig:
+	case ISOBurstDiscNodeConfig:
 		w.String("iso_burst_disc")
 		if err := v.StaticSymbolConfig.EncodeOrc(w); err != nil {
 			return err
@@ -4132,7 +4137,7 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		if err := v.ToggleSymbolConfig.EncodeOrc(w); err != nil {
 			return err
 		}
-	case IsoCheckValveNodeConfig:
+	case ISOCheckValveNodeConfig:
 		w.String("iso_check_valve")
 		if err := v.StaticSymbolConfig.EncodeOrc(w); err != nil {
 			return err
@@ -4375,11 +4380,11 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
-	tag, err := r.String()
+	tag, err := r.StringBytes()
 	if err != nil {
 		return err
 	}
-	switch tag {
+	switch string(tag) {
 	case "cap":
 		var v CapNodeConfig
 		if err := v.StaticSymbolConfig.DecodeOrc(r); err != nil {
@@ -4405,13 +4410,13 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 		}
 		nc.Variant = v
 	case "iso_cap":
-		var v IsoCapNodeConfig
+		var v ISOCapNodeConfig
 		if err := v.StaticSymbolConfig.DecodeOrc(r); err != nil {
 			return err
 		}
 		nc.Variant = v
 	case "iso_filter":
-		var v IsoFilterNodeConfig
+		var v ISOFilterNodeConfig
 		if err := v.StaticSymbolConfig.DecodeOrc(r); err != nil {
 			return err
 		}
@@ -5668,7 +5673,7 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 		}
 		nc.Variant = v
 	case "iso_burst_disc":
-		var v IsoBurstDiscNodeConfig
+		var v ISOBurstDiscNodeConfig
 		if err := v.StaticSymbolConfig.DecodeOrc(r); err != nil {
 			return err
 		}
@@ -5752,7 +5757,7 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 		}
 		nc.Variant = v
 	case "iso_check_valve":
-		var v IsoCheckValveNodeConfig
+		var v ISOCheckValveNodeConfig
 		if err := v.StaticSymbolConfig.DecodeOrc(r); err != nil {
 			return err
 		}

@@ -9,8 +9,9 @@
 
 """Symbol Editor modal client for creating and editing custom symbols."""
 
-from playwright.sync_api import Locator
-from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+import re
+
+from playwright.sync_api import Locator, TimeoutError as PlaywrightTimeoutError
 
 from console import color
 from console.layout import LayoutClient
@@ -26,13 +27,13 @@ class SymbolEditor:
     @property
     def modal(self) -> Locator:
         """Get the symbol editor modal locator."""
-        return self.page.locator(".console-schematic__symbol-create-layout")
+        return self.page.locator(".console-symbol-editor")
 
     @property
     def drop_zone(self) -> Locator:
         """Get the SVG drop zone locator."""
         return self.page.get_by_text(
-            "Click to select an SVG file or drag and drop it here"
+            "Drop an SVG file here, or choose one from your computer."
         )
 
     def wait_for_open(self) -> None:
@@ -63,8 +64,7 @@ class SymbolEditor:
         This must be called before setting the name or other properties,
         as the form only appears after an SVG is uploaded.
 
-        Args:
-            svg_path: Path to the SVG file to upload.
+        :param svg_path: Path to the SVG file to upload.
         """
         import os
 
@@ -85,7 +85,9 @@ class SymbolEditor:
                 const dropZone = document.querySelector('.console-file-drop');
                 if (!dropZone) throw new Error('Drop zone not found');
 
-                const fiberKey = Object.keys(dropZone).find(k => k.startsWith('__reactFiber$'));
+                const fiberKey = Object.keys(dropZone).find(
+                    k => k.startsWith('__reactFiber$'),
+                );
                 if (!fiberKey) throw new Error('React fiber not found');
 
                 let fiber = dropZone[fiberKey];
@@ -101,88 +103,115 @@ class SymbolEditor:
 
                 if (!onContentsChange) throw new Error('onContentsChange not found');
                 onContentsChange(svgContent, properName);
-            }""",  # noqa: E501
+            }""",
             [svg_content, proper_name],
         )
         self.wait_for_form_visible()
 
-    def _region_rows(self) -> Locator:
-        """Locate the region rows (the only list items carrying color swatches)."""
-        return self.page.locator(".lyra-list__item").filter(
-            has=self.page.locator(".lyra-color-swatch")
+    def _show_tab(self, name: str) -> None:
+        """Show the tab of the lists with the name, "Drawing" or "Data"."""
+        self.modal.get_by_role("tab", name=name, exact=True).click()
+
+    def _part_rows(self) -> Locator:
+        """Locate the parts in the part tree, without the whole drawing and without the
+        shapes under an open part.
+        """
+        self._show_tab("Drawing")
+        return self.modal.get_by_role("treeitem", level=1).filter(
+            has_not_text="Whole drawing"
         )
 
-    def region_count(self) -> int:
-        """Return the number of detected regions."""
-        return self._region_rows().count()
+    def part_count(self) -> int:
+        """Return the number of parts."""
+        return self._part_rows().count()
 
-    def region_rows_fit(self) -> bool:
-        """Return whether every region row fits its width without overflowing."""
+    def part_rows_fit(self) -> bool:
+        """Return whether every part item fits its width without overflowing."""
         return bool(
-            self._region_rows().evaluate_all(
+            self._part_rows().evaluate_all(
                 "(rows) => rows.every((row) => row.scrollWidth <= row.clientWidth)"
             )
         )
 
-    def _region_swatch(self, swatch_index: int, region_index: int) -> Locator:
-        return (
-            self._region_rows()
-            .nth(region_index)
-            .locator(".lyra-color-swatch")
-            .nth(swatch_index)
+    def _paint(self, label: str, part_index: int) -> Locator:
+        """Select a part and locate its paint button in the inspector, "Fill" or
+        "Stroke".
+        """
+        self._part_rows().nth(part_index).click()
+        self._inspector.get_by_placeholder("Part name").wait_for(
+            state="visible", timeout=5000
+        )
+        return self._inspector.get_by_role("button", name=label, exact=True)
+
+    def _pick_paint_kind(self, paint: Locator, kind: str) -> Locator:
+        """Open the dialog of a paint button, pick a kind, and return the dialog."""
+        paint.click()
+        dialog = self.page.locator(".console-symbol-editor__paint-dialog")
+        dialog.wait_for(state="visible", timeout=2000)
+        dialog.get_by_role("menuitem", name=kind, exact=True).click()
+        return dialog
+
+    def _close_paint(self, dialog: Locator) -> None:
+        self.page.keyboard.press("Escape")
+        dialog.wait_for(state="hidden", timeout=2000)
+
+    def _set_paint_color(self, paint: Locator, hex_color: str) -> None:
+        dialog = self._pick_paint_kind(paint, "Color")
+        picker = dialog.locator(".lyra-color-picker")
+        picker.wait_for(state="visible", timeout=2000)
+        color.enter(self.page, picker, hex_color=hex_color)
+        self._close_paint(dialog)
+
+    def set_part_stroke_color(self, hex_color: str, *, part_index: int = 0) -> None:
+        """Set the stroke color for a part.
+
+        :param hex_color: Hex color string (e.g., "#FF0000" or "FF0000").
+        :param part_index: Index of the part (0-based).
+        """
+        self._set_paint_color(self._paint("Stroke", part_index), hex_color)
+
+    def set_part_fill_color(self, hex_color: str, *, part_index: int = 0) -> None:
+        """Set the fill color for a part.
+
+        :param hex_color: Hex color string (e.g., "#FF0000" or "FF0000").
+        :param part_index: Index of the part (0-based).
+        """
+        self._set_paint_color(self._paint("Fill", part_index), hex_color)
+
+    def clear_part_fill_color(self, *, part_index: int = 0) -> None:
+        """Set the fill of a part back to Drawing, so the SVG's own fill paints.
+
+        :param part_index: Index of the part (0-based).
+        """
+        self._close_paint(
+            self._pick_paint_kind(self._paint("Fill", part_index), "Drawing")
         )
 
-    def _set_region_color(
-        self, swatch_index: int, hex_color: str, region_index: int
-    ) -> None:
-        color.pick(
-            self.page,
-            self._region_swatch(swatch_index, region_index),
-            hex_color=hex_color,
+    def get_part_fill_button_color(self, *, part_index: int = 0) -> str:
+        """Return the color the swatch of a part's fill button shows, e.g. "#ff0000",
+        or an empty string when the button shows an icon.
+
+        :param part_index: Index of the part (0-based).
+        """
+        swatch = self._paint("Fill", part_index).locator(
+            ".console-symbol-editor__swatch"
         )
-
-    def set_region_stroke_color(self, hex_color: str, *, region_index: int = 0) -> None:
-        """Set the stroke color for a region (the first swatch in the row).
-
-        Args:
-            hex_color: Hex color string (e.g., "#FF0000" or "FF0000").
-            region_index: Index of the region (0-based).
-        """
-        self._set_region_color(0, hex_color, region_index)
-
-    def set_region_fill_color(self, hex_color: str, *, region_index: int = 0) -> None:
-        """Set the fill color for a region (the second swatch in the row).
-
-        Args:
-            hex_color: Hex color string (e.g., "#FF0000" or "FF0000").
-            region_index: Index of the region (0-based).
-        """
-        self._set_region_color(1, hex_color, region_index)
-
-    def clear_region_fill_color(self, *, region_index: int = 0) -> None:
-        """Set the fill color for a region back to Auto, so the SVG's own fill paints.
-
-        Args:
-            region_index: Index of the region (0-based).
-        """
-        color.pick_auto(self.page, self._region_swatch(1, region_index))
-
-    def get_region_fill_swatch_color(self, *, region_index: int = 0) -> str:
-        """Return the color a region's fill swatch shows, e.g. "rgba(255, 0, 0, 1)".
-
-        Args:
-            region_index: Index of the region (0-based).
-        """
-        swatch = self._region_swatch(1, region_index)
+        if swatch.count() == 0:
+            return ""
         return str(
-            swatch.evaluate("(el) => el.style.getPropertyValue('--pluto-swatch-color')")
+            swatch.evaluate(
+                """(el) => '#' + getComputedStyle(el).backgroundColor
+                    .match(/\\d+/g)
+                    .slice(0, 3)
+                    .map((v) => Number(v).toString(16).padStart(2, '0'))
+                    .join('')"""
+            )
         )
 
     def get_preview_fill(self, selector: str) -> str:
         """Return the computed fill (e.g. "rgb(255, 0, 0)") of a rendered preview shape.
 
-        Args:
-            selector: A CSS selector resolved within the rendered preview SVG.
+        :param selector: A CSS selector resolved within the rendered preview SVG.
         """
         el = self.page.locator(f".console-preview svg {selector}").first
         el.wait_for(state="attached", timeout=5000)
@@ -193,9 +222,8 @@ class SymbolEditor:
     ) -> None:
         """Wait until a rendered preview shape resolves to the expected computed fill.
 
-        Args:
-            selector: A CSS selector resolved within the rendered preview SVG.
-            expected_rgb: The expected computed fill, e.g. "rgb(255, 0, 0)".
+        :param selector: A CSS selector resolved within the rendered preview SVG.
+        :param expected_rgb: The expected computed fill, e.g. "rgb(255, 0, 0)".
         """
         self.page.wait_for_function(
             """([sel, exp]) => {
@@ -220,33 +248,76 @@ class SymbolEditor:
 
     def add_handle(self) -> None:
         """Add a new connection handle."""
-        handles_header = self.page.locator(".lyra-header").filter(has_text="Handles")
-        add_handle_btn = handles_header.locator("button").first
-        add_handle_btn.click()
+        self._add_item("handle")
 
     def set_default_scale(self, scale_percent: int) -> None:
         """Set the default scale percentage for the symbol.
 
-        Args:
-            scale_percent: Scale percentage (e.g., 100 for 100%, 150 for 150%).
-                           Valid range is 5 to 1001.
+        :param scale_percent: Scale percentage (e.g., 100 for 100%, 150 for 150%). Valid
+            range is 5 to 1001.
         """
-        properties_header = self.page.locator(".lyra-header").filter(
-            has_text="Properties"
-        )
-        properties_section = properties_header.locator("..").locator("..")
-        scale_input = properties_section.locator("input[type='text']").first
+        # The inspector shows the scale only while the whole drawing is selected.
+        self._select_whole_drawing()
+        scale_input = self._inspector.get_by_label("Scale", exact=True)
         scale_input.click(click_count=3)
         scale_input.fill(str(scale_percent))
         self.page.keyboard.press("Enter")
 
-    def set_state(self, state: str) -> None:
-        """Set the symbol state type (Static or Actuator).
+    @property
+    def _inspector(self) -> Locator:
+        return self.modal.locator(".console-symbol-editor__inspector")
 
-        Args:
-            state: The state type - "Static" or "Actuator"
+    def _select_whole_drawing(self) -> None:
+        """Select the whole drawing in the part tree, so the inspector edits it."""
+        self._show_tab("Drawing")
+        self.modal.get_by_role("treeitem", name="Whole drawing", exact=True).click()
+        self._inspector.get_by_placeholder("Symbol name").wait_for(
+            state="visible", timeout=5000
+        )
+
+    def _add_item(self, noun: str, name: str | None = None) -> None:
+        """Click the add button of the list of the noun, such as "state", and name the
+        new item when the list names its items.
         """
-        self.modal.get_by_role("button", name=state, exact=True).click()
+        self._show_tab("Drawing" if noun in ("part", "handle") else "Data")
+        self.modal.get_by_role("tabpanel").get_by_role(
+            "button", name=f"Add {noun}", exact=True
+        ).click()
+        if name is None:
+            return
+        editable = self.modal.locator(self.layout.EDITABLE_SELECTOR)
+        editable.wait_for(state="visible", timeout=5000)
+        editable.fill(name)
+        self.page.keyboard.press("Enter")
+        self.layout.wait_for_hidden(editable)
+
+    def add_command(self, name: str, *, state: str, value: str) -> None:
+        """Add a command that sends a fixed value on a state.
+
+        :param name: Name of the command, such as "On".
+        :param state: Name of the state that the command changes, such as "State",
+            which a new symbol has.
+        :param value: Name of the value that the command sends, such as "Active". A
+            state with no enumeration names 0 "Base" and 1 "Active".
+        """
+        self._add_item("command", name)
+        self.modal.get_by_role("tabpanel").get_by_role("option").filter(
+            has=self.page.get_by_text(name, exact=True)
+        ).click()
+        self._inspector.get_by_role("heading", name=name, exact=True).wait_for(
+            state="visible", timeout=5000
+        )
+        self._inspector.get_by_role("button", name=re.compile(r"^State")).click()
+        self.layout.select_from_dropdown(state, exact=True)
+        self._inspector.get_by_role("button", name=re.compile(r"^Fixed value")).click()
+        self.layout.select_from_dropdown(value, exact=True)
+
+    def add_toggle_click(self) -> None:
+        """Make a click on the whole drawing toggle between the first command and the
+        other command on its state.
+        """
+        self._select_whole_drawing()
+        self._inspector.get_by_role("button", name="Toggle", exact=True).click()
 
     def save(self) -> None:
         """Click Save/Create button to save the symbol."""

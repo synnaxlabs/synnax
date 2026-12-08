@@ -10,57 +10,66 @@
 import "schemas/synnax/versions/channel/v0"
 import "schemas/synnax/versions/device/v0"
 import "schemas/synnax/versions/task/v2"
+import "schemas/x/versions/control/v0"
+import "schemas/x/versions/payload/v0"
 import "schemas/x/versions/telem/v0"
 
 QoS enum {
-    at_most_once  = "at_most_once"
-    at_least_once = "at_least_once"
-    exactly_once  = "exactly_once"
+    at_most_once  = "at_most_once" {
+        @doc value "is level 0, which delivers a message at most once."
+    }
+    at_least_once = "at_least_once" {
+        @doc value "is level 1, which delivers a message at least once."
+    }
+    exactly_once  = "exactly_once" {
+        @doc value "is level 2, which delivers a message exactly once."
+    }
 
     @doc value """
         is the MQTT quality of service of a subscription or a publish: level 0, 1, or 2.
     """
 }
 
-TimeFormat enum {
-    iso8601  = "iso8601"
-    unix_sec = "unix_sec"
-    unix_ms  = "unix_ms"
-    unix_us  = "unix_us"
-    unix_ns  = "unix_ns"
-
-    @doc value "is the encoding of a timestamp value within a JSON payload."
-}
-
-EnumEntry struct {
-    label string = "" {
-        @doc value "is the string label in the JSON payload."
-    }
-    value float64 = 0 {
-        @doc value "is the numeric channel value the label maps to."
-    }
-
-    @doc value  """
-        maps a string label in a JSON payload to a numeric channel value for enum-style
-        parsing (e.g. "ON" -> 1, "OFF" -> 0).
-    """
-    @go marshal
-}
-
 SparkplugDataType enum {
-    int8      = "int8"
-    int16     = "int16"
-    int32     = "int32"
-    int64     = "int64"
-    uint8     = "uint8"
-    uint16    = "uint16"
-    uint32    = "uint32"
-    uint64    = "uint64"
-    float     = "float"
-    double    = "double"
-    boolean   = "boolean"
-    string    = "string"
-    date_time = "date_time"
+    int8      = "int8" {
+        @doc value "is a signed 8-bit integer."
+    }
+    int16     = "int16" {
+        @doc value "is a signed 16-bit integer."
+    }
+    int32     = "int32" {
+        @doc value "is a signed 32-bit integer."
+    }
+    int64     = "int64" {
+        @doc value "is a signed 64-bit integer."
+    }
+    uint8     = "uint8" {
+        @doc value "is an unsigned 8-bit integer."
+    }
+    uint16    = "uint16" {
+        @doc value "is an unsigned 16-bit integer."
+    }
+    uint32    = "uint32" {
+        @doc value "is an unsigned 32-bit integer."
+    }
+    uint64    = "uint64" {
+        @doc value "is an unsigned 64-bit integer."
+    }
+    float     = "float" {
+        @doc value "is a 32-bit floating point number."
+    }
+    double    = "double" {
+        @doc value "is a 64-bit floating point number."
+    }
+    boolean   = "boolean" {
+        @doc value "is a true or false value."
+    }
+    string    = "string" {
+        @doc value "is a string."
+    }
+    date_time = "date_time" {
+        @doc value "is a point in time, as milliseconds since the Unix epoch."
+    }
 
     @doc value "is the Sparkplug B data type of a tag."
 }
@@ -79,7 +88,7 @@ ReadField struct {
     channel     channel.Key = 0 {
         @doc value "is the Synnax channel the extracted value is written to."
     }
-    pointer     string = "" {
+    pointer     payload.Pointer = "" {
         @doc value """
             is the JSON Pointer to the value within the payload. An empty pointer takes
             the whole payload.
@@ -88,13 +97,13 @@ ReadField struct {
     data_type   telem.DataType = "float64" {
         @doc value "is the data type of the extracted value."
     }
-    time_format TimeFormat?    {
+    time_format payload.TimeFormat? {
         @doc value """
             is the encoding of the JSON value when the target channel holds timestamps.
             Required for timestamp channels.
         """
     }
-    enum_values EnumEntry[]    {
+    enum_values payload.EnumEntry[] {
         @doc value "maps string labels in the payload to numeric channel values."
     }
 
@@ -186,35 +195,21 @@ ReadConfig struct extends task.PersistConfig {
         configures an MQTT read task, which subscribes to topics and Sparkplug B tags on
         a broker device and writes their values to Synnax channels.
     """
+    @go entry   "mqtt_read_config"
     @go imex    body
     @go marshal
     @go migrate
 }
 
-JSONType enum {
-    number  = "number"
-    string  = "string"
-    boolean = "boolean"
-
-    @doc value "is the JSON type a channel value is serialized as in a payload."
-}
-
-GeneratorType enum {
-    uuid      = "uuid"
-    timestamp = "timestamp"
-
-    @doc value "is the kind of value produced for a generated write field."
-}
-
 ChannelField struct {
-    pointer     string = "" {
+    pointer     payload.Pointer = "" {
         @doc value """
             is the JSON Pointer where the channel value is placed in the payload. An
             empty pointer sends the bare value as the entire payload, in which case the
             target may not declare any additional fields.
         """
     }
-    json_type   JSONType = number {
+    json_type   payload.JSONType = number {
         @doc value "is the JSON type the channel value is serialized as."
     }
     channel     channel.Key = 0 {
@@ -226,13 +221,13 @@ ChannelField struct {
     data_type   telem.DataType = "float64" {
         @doc value "is the data type of the command channel."
     }
-    time_format TimeFormat?    {
+    time_format payload.TimeFormat? {
         @doc value """
             is the output encoding when the command channel holds timestamps. An unset
             format is ISO 8601.
         """
     }
-    enum_values EnumEntry[]    {
+    enum_values payload.EnumEntry[] {
         @doc value """
             maps numeric channel values to string labels. Only valid when json_type is
             'string'.
@@ -248,7 +243,7 @@ BaseWriteField struct {
         @doc value "uniquely identifies the field within the target."
         @key
     }
-    pointer string = "" {
+    pointer payload.Pointer = "" {
         @doc value "is the JSON Pointer where the value is placed in the payload."
     }
 
@@ -258,20 +253,20 @@ BaseWriteField struct {
 
 WriteField union on type extends BaseWriteField {
     static {
-        json_type JSONType = number {
+        json_type payload.JSONType = number {
             @doc value "is the JSON type the value is serialized as."
         }
-        value     any      {
+        value     any              {
             @doc value "is the fixed JSON value placed at the pointer."
         }
 
         @doc value "places a fixed value in the payload."
     }
     generated {
-        generator   GeneratorType = uuid {
+        generator   payload.GeneratorType = uuid {
             @doc value "is the generator that produces a fresh value per publish."
         }
-        time_format TimeFormat?   {
+        time_format payload.TimeFormat?   {
             @doc value """
                 is the output encoding for timestamp generators. Defaults to iso8601.
             """
@@ -365,6 +360,7 @@ WriteConfig struct extends task.StartConfig {
         configures an MQTT write task, which publishes a message whenever a value is
         written to the command channel of a target.
     """
+    @go entry   "mqtt_write_config"
     @go imex    body
     @go marshal
     @go migrate
@@ -372,6 +368,7 @@ WriteConfig struct extends task.StartConfig {
 
 ScanConfig struct extends task.ScanConfig {
     @doc value  "configures an MQTT scan task."
+    @go entry   "mqtt_scan_config"
     @go imex    body
     @go marshal
     @go migrate
@@ -421,13 +418,13 @@ EdgeConfig struct extends task.StartConfig {
     edge_node string = "" {
         @doc value "is the Sparkplug edge node ID."
     }
-    authority uint8 = 0 {
+    authority control.Authority = 0 {
         @doc value """
             is the control authority, from 0 to 255, of the writes that inbound tag
             commands make.
         """
     }
-    tags      EdgeTag[]  {
+    tags      EdgeTag[]         {
         @doc value "contains the tags the edge node publishes."
     }
 
@@ -435,6 +432,7 @@ EdgeConfig struct extends task.StartConfig {
         configures a Sparkplug B edge node task, which publishes Synnax channels as the
         tags of one edge node and writes inbound tag commands to Synnax channels.
     """
+    @go entry   "mqtt_sparkplug_edge_config"
     @go imex    body
     @go marshal
     @go migrate

@@ -7,61 +7,72 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  NotFoundError,
-  ontology,
-  query,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
+import { NotFoundError, resource, type Synnax as Client } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { context } from "@synnaxlabs/lyra/context";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { useCombinedStateAndRef, useInitializerRef } from "@synnaxlabs/lyra/hooks";
+import { useCombinedRefs, useCombinedStateAndRef } from "@synnaxlabs/lyra/hooks";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
+import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as Base } from "@synnaxlabs/lyra/tree";
-import { Access, Ontology, Synnax } from "@synnaxlabs/pluto";
-import { array, type destructor, type observe } from "@synnaxlabs/x";
+import { Access, Synnax } from "@synnaxlabs/pluto";
+import { array, state as xstate } from "@synnaxlabs/x";
 import {
-  type DragEvent,
   type FC,
+  type KeyboardEvent,
   type ReactElement,
   type ReactNode,
+  type RefObject,
   useEffect,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
-import { useStore } from "react-redux";
 
+import { Clipboard } from "@/platform/clipboard";
 import { ContextMenu } from "@/platform/context-menu";
-import { Errors } from "@/platform/errors";
-import { Panel } from "@/platform/panel";
-import { DefaultContextMenu } from "@/platform/tree/DefaultContextMenu";
-import { DefaultItem, type Item } from "@/platform/tree/item";
-import { MultipleSelectionContextMenu } from "@/platform/tree/MultipleSelectionContextMenu";
-import { useItems } from "@/platform/tree/Provider";
+import { CSS } from "@/platform/css";
+import type { Source } from "@/platform/tree/children";
 import {
-  type BaseProps,
-  type ContextMenuProps,
-  type GetResource,
-  type TreeState,
+  type MenuCommands,
+  MenuCommandsContext,
+  useContextMenus,
+  useItems,
+} from "@/platform/tree/context";
+import { LIMIT } from "@/platform/tree/createSearch";
+import { type DragAndDrop, useDragAndDrop } from "@/platform/tree/dragAndDrop";
+import { DefaultItem, type Item } from "@/platform/tree/item";
+import { useMenu } from "@/platform/tree/menu";
+import { MatchProvider, type Search, type SearchAnswer } from "@/platform/tree/search";
+import { Store } from "@/platform/tree/store";
+import type {
+  GetResource,
+  Resource,
+  RootContextMenuProps,
+  TreeState,
 } from "@/platform/tree/types";
-import { useResources } from "@/platform/tree/useResource";
-import { type Action, type State } from "@/session/store";
+import { useCopy } from "@/platform/tree/useCopy";
 
-interface InternalProps {
-  root: ontology.ID;
+interface InternalProps extends Pick<List.ScrollProps, "ref" | "onKeyDown"> {
+  client: Client;
+  root: resource.ID;
+  /**
+   * Lists the children of the root. Defaults to the children the item of the root's
+   * type lists, for a root that is a resource.
+   */
+  listRoot?: (client: Client) => Source[];
   emptyContent?: ReactNode;
+  /** The menu for a right-click on empty space. Defaults to the provider's menu. */
+  rootContextMenu?: FC<RootContextMenuProps>;
+  results?: Store.Results;
+  className?: string;
 }
 
-interface ContextValue {
-  onDrop: (key: string, props: Haul.OnDropProps) => Haul.Item[];
-  onDragStart: (itemKey: string) => void;
-  onDragEnd: (e: DragEvent) => void;
-  subscribeLoading: (handler: () => void) => destructor.Destructor;
-  getLoading: () => string | false;
+interface ContextValue extends DragAndDrop {
+  store: Store.Store;
 }
 
 const [Context, useContext] = context.create<ContextValue>({
@@ -69,35 +80,38 @@ const [Context, useContext] = context.create<ContextValue>({
   providerName: "Tree.Tree",
 });
 
-const FallbackContextMenu = (): ReactElement => (
-  <ContextMenu.Menu>
-    <ContextMenu.ReloadConsoleItem />
-  </ContextMenu.Menu>
-);
-
-interface SelectionContextMenuProps extends ContextMenuProps {
-  menu: FC<ContextMenuProps>;
-}
-
-// A resource deleted while its menu is open stays in the selection. A menu reads every
-// selected resource as present.
-const SelectionContextMenu = ({ menu: M, ...props }: SelectionContextMenuProps) => {
-  const resources = useResources(props.state, props.selection.ids);
-  if (resources.length < props.selection.ids.length) return <FallbackContextMenu />;
-  return <M {...props} />;
+// Loads the next page of its folder on a click, or on Enter, which double-clicks it.
+const MoreItem = ({ onDrop: _, ...rest }: Base.ItemProps<string>) => {
+  const { itemKey } = rest;
+  const { store } = useContext("Tree.MoreItem");
+  const loading = useSyncExternalStore(
+    (handler) => store.subscribeKey(handler, itemKey),
+    () => store.isLoading(itemKey),
+  );
+  const handleMore = () => store.more(itemKey);
+  return (
+    <Base.Item
+      {...rest}
+      onClick={handleMore}
+      onDoubleClick={handleMore}
+      loading={loading}
+    >
+      <Text.Text level="small" color={9}>
+        Show more
+      </Text.Text>
+    </Base.Item>
+  );
 };
 
-const TreeItem = ({ onDrop: _, ...rest }: Base.ItemProps<string>) => {
+const ResourceItem = ({ onDrop: _, ...rest }: Base.ItemProps<string>) => {
   const { itemKey } = rest;
-  const id = ontology.parseID(itemKey);
-  const resource = List.useItem<string, ontology.Resource>(itemKey);
+  const id = resource.parseID(itemKey);
+  const treeResource = List.useItem<string, Resource>(itemKey);
   const Item = useItems()[id.type] ?? DefaultItem;
-  const { onDrop, subscribeLoading, getLoading, onDragStart, onDragEnd } =
-    useContext("Tree.itemRenderProp");
-  const handleDragStart = () => onDragStart(itemKey);
+  const { store, onDrop, onDragStart, onDragEnd } = useContext("Tree.itemRenderProp");
   const loading = useSyncExternalStore(
-    subscribeLoading,
-    () => getLoading() === itemKey,
+    (handler) => store.subscribeKey(handler, itemKey),
+    () => store.isLoading(itemKey),
   );
   // A drop re-parents the dragged items, so the grant is read on them and not on the
   // destination. The item itself carries the same grant to leave its parent.
@@ -115,430 +129,283 @@ const TreeItem = ({ onDrop: _, ...rest }: Base.ItemProps<string>) => {
       if (source.type !== Base.HAUL_TYPE || keys.includes(itemKey)) return false;
       return Access.updateGranted({
         client,
-        id: Base.filterHaulItems(entities).map(({ key }) => ontology.idZ.parse(key)),
+        id: Base.filterHaulItems(entities).map(({ key }) => resource.idZ.parse(key)),
       });
     },
-    onDrop: (props) => onDrop(itemKey, props) ?? [],
+    onDrop: (props) => onDrop(itemKey, props),
     onDragOver: () => setDraggingOver(true),
   });
 
   // The virtualizer has already reserved this row's slot. Rendering nothing would
   // leave a gap, so the row stays empty until the resource loads.
-  if (resource == null) return <Base.Item {...rest} />;
+  if (treeResource == null) return <Base.Item {...rest} />;
 
   return (
     <Item
       {...rest}
       draggingOver={draggingOver}
-      onDragStart={handleDragStart}
+      onDragStart={(e) => onDragStart(itemKey, e)}
       draggable={canMove}
       {...onDropDrops}
       onDragLeave={() => setDraggingOver(false)}
       onDragEnd={onDragEnd}
-      resource={resource}
+      resource={treeResource}
       loading={loading}
     />
   );
 };
 
+const TreeItem = (props: Base.ItemProps<string>) =>
+  Store.isMoreKey(props.itemKey) ? (
+    <MoreItem {...props} />
+  ) : (
+    <ResourceItem {...props} />
+  );
+
 const itemRenderProp = Component.renderProp(TreeItem);
 
-// Returns the keys that sit inside another key in the same set. Depth cannot answer
-// this: two nodes at different depths are often unrelated.
-const findContainedKeys = (tree: Base.Node<string>[], keys: string[]): Set<string> => {
-  const all = new Set(keys);
-  const contained = new Set<string>();
-  keys.forEach((key) => {
-    const node = Base.findNode({ tree, key });
-    if (node?.children == null) return;
-    Base.getDescendants(...node.children).forEach(({ key: descendant }) => {
-      if (all.has(descendant)) contained.add(descendant);
-    });
-  });
-  return contained;
+const MENU_COMMANDS: MenuCommands = {
+  copy: Shortcut.COPY_COMMAND,
+  rename: ContextMenu.RENAME_COMMAND,
 };
 
-// A parent's child list says nothing about each child's own subtree, so a node
-// that is already in the tree keeps the children it has already loaded.
-const keepLoadedChildren = (
-  prev: Base.Node<string>[],
-  next: Base.Node<string>[],
-): Base.Node<string>[] =>
-  next.map((node) => {
-    const existing = prev.find(({ key }) => key === node.key);
-    return existing == null ? node : { ...node, children: existing.children };
-  });
+interface RenameCommandProps {
+  /** Renames the selected item. Without it, the command renames nothing. */
+  onRename?: () => void;
+}
 
-const toNodes = (
-  resources: ontology.Resource[],
-  resolveItem: (type: ontology.ResourceType) => Item,
-): Base.Node<string>[] =>
-  resources
-    .filter((r) => {
-      const svc = resolveItem(r.id.type);
-      return svc.visible == null || svc.visible(r);
-    })
-    .map((r) => ({
-      key: ontology.idToString(r.id),
-      children: resolveItem(r.id.type).hasChildren ? [] : undefined,
-    }));
-
-const Internal = ({ root, emptyContent }: InternalProps): ReactElement => {
-  const items = useItems();
-  const resolveItem = (type: ontology.ResourceType): Item => items[type] ?? DefaultItem;
-  const [selected, setSelected, selectedRef] = useCombinedStateAndRef<string[]>([]);
-  const loadingRef = useRef<string | false>(false);
-  const handleError = Status.useErrorHandler();
-  const client = Synnax.use();
-  // The retained answer seeds the first render, not an effect: an effect runs
-  // after the commit paints, so the tree would still show one empty frame.
-  const [seed] = useState<Base.Node<string>[] | null>(() => {
-    const cached = client?.ontology.children.getCached({ ids: root });
-    return query.isLive(cached) ? toNodes(cached, resolveItem) : null;
+// A press inside a name that is being edited renames nothing.
+const RenameCommand = ({ onRename }: RenameCommandProps): null => {
+  Shortcut.useCommand(ContextMenu.RENAME_COMMAND, () => {
+    const { activeElement } = document;
+    if (activeElement instanceof HTMLElement && activeElement.isContentEditable) return;
+    onRename?.();
   });
-  const [nodes, setNodes, nodesRef] = useCombinedStateAndRef<Base.Node<string>[]>(
-    seed ?? [],
+  return null;
+};
+
+interface RenameKeysProps extends RenameCommandProps {
+  treeRef: RefObject<HTMLDivElement | null>;
+}
+
+// Provides the rename command while the tree has the focus, even with nothing to
+// rename, so that the key never renames the focused tab from inside the tree.
+const RenameKeys = ({ treeRef, onRename }: RenameKeysProps): ReactElement => (
+  <Shortcut.Area active focus={treeRef}>
+    <RenameCommand onRename={onRename} />
+  </Shortcut.Area>
+);
+
+interface SelectedRenameKeysProps extends Pick<RenameKeysProps, "treeRef"> {
+  id: resource.ID;
+  store: Store.Store;
+  onRename: (resource: Resource) => void;
+}
+
+// Renames the one selected item when the user may rename it.
+const SelectedRenameKeys = ({
+  id,
+  store,
+  treeRef,
+  onRename,
+}: SelectedRenameKeysProps): ReactElement => {
+  const canRename = Access.useUpdateGranted(id);
+  const handleRename = () => {
+    const renamed = store.get(resource.idToString(id));
+    if (renamed != null) onRename(renamed);
+  };
+  return (
+    <RenameKeys treeRef={treeRef} onRename={canRename ? handleRename : undefined} />
   );
-  // An unanswered root has no children yet and no empty content: they are the
-  // same node list, and only the answer tells them apart.
-  const [answered, setAnswered] = useState(seed != null);
-  const loadingListenersRef = useInitializerRef(() => new Set<observe.Handler<void>>());
+};
 
-  // Placeholder resources back tree items (e.g. a just-created group awaiting its
-  // inline rename) before the Core delivers the real resource.
-  const placeholders = List.useMapData<string, ontology.Resource>();
+interface CreateStoreParams extends Pick<
+  InternalProps,
+  "client" | "root" | "listRoot" | "results"
+> {
+  resolveItem: (type: resource.Type) => Item;
+  handleError: Status.ErrorHandler;
+}
 
-  const getResourceByKey = (key: string): ontology.Resource | undefined =>
-    client?.ontology.cache.resources.get(key) ?? placeholders.getItem(key);
+const createStore = ({
+  client,
+  root,
+  listRoot,
+  results,
+  resolveItem,
+  handleError,
+}: CreateStoreParams): Store.Store =>
+  new Store.Store({
+    root,
+    list: (id) => {
+      if (listRoot != null && resource.idsEqual(id, root)) return listRoot(client);
+      const { children } = resolveItem(id.type);
+      if (children == null) throw new Error(`no children resolver for ${id.type}`);
+      return children({ client, id, root });
+    },
+    hasChildren: (type) => resolveItem(type).hasChildren,
+    isFolder: (type) => resolveItem(type).folder,
+    onError: (e) => handleError(e, "Failed to retrieve resources"),
+    results,
+  });
 
-  const subscribeResource = (
-    handler: () => void,
-    key: string,
-  ): destructor.Destructor => {
-    const releasePlaceholder = placeholders.subscribe(handler, key);
-    const releaseCached = client?.ontology.cache.resources.subscribe(handler, key);
-    return () => {
-      releasePlaceholder();
-      releaseCached?.();
-    };
-  };
+const Internal = ({
+  client,
+  root,
+  listRoot,
+  emptyContent,
+  rootContextMenu,
+  results,
+  className,
+  ref,
+  onKeyDown,
+}: InternalProps): ReactElement => {
+  const items = useItems();
+  const contextMenus = useContextMenus();
+  const resolveItem = (type: resource.Type): Item => items[type] ?? DefaultItem;
+  const handleError = Status.useErrorHandler();
+  const rootKey = resource.idToString(root);
+  const create = () =>
+    createStore({ client, root, listRoot, results, resolveItem, handleError });
+  // The store reads cached lists as it is made, so the first render paints them.
+  const [held, setHeld] = useState(() => ({ client, store: create() }));
+  let { store } = held;
+  if (held.client !== client) {
+    store = create();
+    setHeld({ client, store });
+  }
+  const nodes = useSyncExternalStore(store.subscribe, store.getNodes);
+  const expanded = useSyncExternalStore(store.subscribe, store.getExpanded);
+  const [selected, setSelected, selectedRef] = useCombinedStateAndRef<string[]>([]);
 
-  const applyAnswer = (parent: ontology.ID, resources: ontology.Resource[]) => {
-    const next = toNodes(resources, resolveItem);
-    const nextKeys = new Set(next.map(({ key }) => key));
-    // A placeholder stands in only until the Core delivers the real resource, which
-    // the answer carries.
-    const settled = ontology
-      .idToString(resources.map(({ id }) => id))
-      .filter(placeholders.hasItem);
-    if (settled.length > 0) placeholders.deleteItem(settled);
-    // The answer is the authority on its parent's membership. A node it omits
-    // survives only while a placeholder backs it, since an optimistic row the Core
-    // has not heard about yet cannot be in any answer.
-    const merge = (prevChildren: Base.Node<string>[]): Base.Node<string>[] => [
-      ...prevChildren.filter(
-        ({ key }) => !nextKeys.has(key) && placeholders.hasItem(key),
-      ),
-      ...keepLoadedChildren(prevChildren, next),
-    ];
-    if (ontology.idsEqual(parent, root)) {
-      setNodes(merge);
-      setAnswered(true);
-      return;
-    }
-    setNodes((prevNodes) => [
-      // The children subscription can outlive the parent's presence in the
-      // tree; a missing parent means the update is stale.
-      ...Base.updateNodeChildren({
-        tree: prevNodes,
-        parent: ontology.idToString(parent),
-        throwOnMissing: false,
-        updater: merge,
-      }),
-    ]);
-  };
+  const handleExpandedChange = (arg: xstate.SetArg<string[]>) =>
+    store.setExpanded(xstate.resolve(arg, store.getExpanded()));
 
-  const subscribeLoading = (handler: () => void) => {
-    loadingListenersRef.current.add(handler);
-    return () => {
-      loadingListenersRef.current.delete(handler);
-    };
-  };
-
-  const getLoading = () => loadingRef.current;
-
-  const setLoading = (key: string | false) => {
-    loadingRef.current = key;
-    loadingListenersRef.current.forEach((callback) => callback());
-  };
-
-  /** Live children subscriptions, keyed by the parent they answer for. */
-  const watchedRef = useInitializerRef(() => new Map<string, destructor.Destructor>());
-
-  const watchChildren = async (parent: ontology.ID): Promise<void> => {
-    if (client == null) return;
-    const key = ontology.idToString(parent);
-    // An already-watched parent has nothing to wait for, and no fetch will come
-    // along to end the wait.
-    if (watchedRef.current.has(key)) {
-      if (loadingRef.current === key) setLoading(false);
-      return;
-    }
-    // Subscribe before fetching. A change landing between the two would
-    // otherwise reach neither the answer nor the tree.
-    watchedRef.current.set(
-      key,
-      client.ontology.children.onChange({ ids: parent }, (answer) => {
-        if (query.isLive(answer)) applyAnswer(parent, answer);
-      }),
-    );
-    // A retained answer paints before the fetch that reconfirms it.
-    const cached = client.ontology.children.getCached({ ids: parent });
-    if (query.isLive(cached)) applyAnswer(parent, cached);
-    try {
-      const resources = await client.ontology.children.retrieve({ ids: parent });
-      // A release during the fetch means the answer is no longer wanted.
-      if (watchedRef.current.has(key)) applyAnswer(parent, resources);
-    } catch (e) {
-      handleError(e, "Failed to retrieve resources");
-    }
-    if (loadingRef.current === key) setLoading(false);
-  };
-
-  const releaseChildren = (keys: string[]) => {
-    keys.forEach((key) => {
-      watchedRef.current.get(key)?.();
-      watchedRef.current.delete(key);
-    });
-  };
+  useEffect(() => store.start(), [store]);
 
   useEffect(() => {
-    void watchChildren(root);
-    return () => releaseChildren([...watchedRef.current.keys()]);
-  }, [client, ontology.idToString(root)]);
+    if (results != null) store.setResults(results);
+  }, [store, results]);
 
   // Selection drives the context menu, and a key with no node poisons every later
   // right-click, so a node that leaves the tree leaves the selection with it.
   useEffect(() => {
     setSelected((prev) => {
-      const next = prev.filter((key) => Base.findNode({ tree: nodes, key }) != null);
+      const next = prev.filter((key) => store.getParent(key) != null);
       return next.length === prev.length ? prev : next;
     });
   }, [nodes, setSelected]);
 
-  const handleExpand = ({ action, clicked }: Base.HandleExpandProps) => {
-    if (action === "contract") {
-      // A hidden subtree needs no maintenance. Its answers stay cached, so a
-      // re-expand paints from them.
-      const node = Base.findNode({ tree: nodesRef.current, key: clicked });
-      if (node != null)
-        releaseChildren(Base.getDescendants(node).map(({ key }) => key));
-      return;
-    }
-    setLoading(clicked);
-    void watchChildren(ontology.parseID(clicked));
-  };
-
-  const getResource = ((id: ontology.ID | ontology.ID[] | string | string[]) => {
-    const isSingle = !Array.isArray(id);
-    const ids = array.toArray(id);
-    const resources = ontology
-      .idToString(ids)
-      .map(getResourceByKey)
-      .filter((r) => r != null);
-    if (isSingle) {
-      if (resources[0] == null)
-        throw new NotFoundError(`Resource ${ontology.idToString(id)} not found`);
-      return resources[0];
-    }
-
-    return resources;
-  }) as GetResource;
-
-  const getItem = List.createGetItem<string, ontology.Resource>(
-    getResourceByKey,
-    (keys) => keys.map(getResourceByKey).filter((r) => r != null),
-  );
-
-  const sort = (a: Base.Node<string>, b: Base.Node<string>) => {
-    const aResource = getResourceByKey(a.key);
-    const bResource = getResourceByKey(b.key);
-    if (aResource == null && bResource == null) return 0;
-    if (aResource == null) return 1;
-    if (bResource == null) return -1;
-    if (aResource.id.type === "group" && bResource.id.type !== "group") return -1;
-    if (aResource.id.type !== "group" && bResource.id.type === "group") return 1;
-    return aResource.name.localeCompare(bResource.name);
-  };
-
   const treeProps = Base.use({
     nodes,
-    onExpand: handleExpand,
     selected,
     onSelectedChange: setSelected,
-    sort,
+    expanded,
+    onExpandedChange: handleExpandedChange,
   });
   const { shape, expand, contract } = treeProps;
-  // A placeholder's row stays mounted, so its rename can start out of view. Focusing
-  // the editable then scrolls the row into view.
-  const pinned = shape.keys.filter(placeholders.hasItem);
+
+  const getResource = ((id: resource.ID | resource.ID[] | string | string[]) => {
+    const ids = array.toArray(id);
+    const resources = resource
+      .idToString(ids)
+      .map(store.get)
+      .filter((r) => r != null);
+    if (Array.isArray(id)) return resources;
+    if (resources[0] == null)
+      throw new NotFoundError(`Resource ${resource.idToString(id)} not found`);
+    return resources[0];
+  }) as GetResource;
+
+  const getItem = List.createGetItem<string, Resource>(store.get, (keys) =>
+    keys.map(store.get).filter((r) => r != null),
+  );
 
   const state: TreeState = {
-    nodes,
     shape,
-    setNodes,
+    getChildren: (key) => store.getChildren(key),
+    getParent: (key) => store.getParent(key),
+    addDraft: (draft) => store.addDraft(draft),
+    getResource,
+    subscribeResource: store.subscribeKey,
+    setSelection: setSelected,
     expand,
     contract,
-    setResource: placeholders.setItem,
-    getResource,
-    subscribeResource,
-    setSelection: setSelected,
   };
 
-  const openTab = Panel.useOpenTab();
-  const addStatus = Status.useAdder();
-  const store = useStore<State, Action>();
-
-  const { update: moveChildren } = Ontology.useMoveChildren({});
-
-  const getBaseProps = (client: Client): BaseProps => ({
+  const dragAndDrop = useDragAndDrop({
     client,
     store,
-    openTab,
-    addStatus,
+    root,
+    resolveItem,
+    selectedRef,
+    contract,
+    getResource,
     handleError,
   });
-
-  const handleDrop = (
-    key: string,
-    { source, items }: Haul.OnDropProps,
-  ): Haul.Item[] => {
-    const nodesSnapshot = nodesRef.current;
-    const dropped = Base.filterHaulItems(items);
-    const isValidDrop = dropped.length > 0 && source.type === Base.HAUL_TYPE;
-    if (!isValidDrop) return [];
-    const destination = ontology.parseID(key);
-    const svc = resolveItem(destination.type);
-    if (!svc.canDrop({ source, items })) return [];
-
-    // An item inside another dragged item travels with it. Moving it explicitly
-    // would re-parent it onto the destination as a sibling of its own parent.
-    const droppedKeys = dropped.map(({ key }) => key);
-    const contained = findContainedKeys(nodesSnapshot, droppedKeys);
-    const moved = dropped.filter(({ key }) => !contained.has(key));
-    if (moved.length === 0) return [];
-
-    // Each item leaves its own parent: a selection can span several.
-    const bySource = new Map<string, ontology.ID[]>();
-    moved.forEach(({ key }) => {
-      const parent = Base.findNodeParent({ tree: nodesSnapshot, key });
-      const sourceKey = parent?.key ?? ontology.idToString(root);
-      const ids = bySource.get(sourceKey) ?? [];
-      ids.push(ontology.parseID(key));
-      bySource.set(sourceKey, ids);
-    });
-    contract(...moved.map(({ key }) => key));
-    bySource.forEach((ids, sourceKey) =>
-      moveChildren({
-        source: ontology.parseID(sourceKey),
-        destination,
-        ids,
-      }),
-    );
-    return moved;
-  };
-
-  const { startDrag, onDragEnd } = Haul.useDrag({ type: Base.HAUL_TYPE });
-
-  const handleDragStart = (itemKey: string) => {
-    if (selectedRef.current.includes(itemKey)) {
-      const selectedHaulItems = getResource(selectedRef.current).flatMap((res) => {
-        const items: Haul.Item[] = [Base.createHaulItem(ontology.idToString(res.id))];
-        const svcItems = resolveItem(res.id.type).haulItems(res);
-        if (svcItems != null) items.push(...svcItems);
-        return items;
-      });
-      return startDrag(selectedHaulItems);
-    }
-    const haulItems = resolveItem(ontology.parseID(itemKey).type).haulItems(
-      getResource(itemKey),
-    );
-    startDrag([Base.createHaulItem(itemKey), ...haulItems]);
-  };
-
-  const renderContextMenu = ({ keys }: Menu.ContextMenuMenuProps) => {
-    if (client == null) return <FallbackContextMenu />;
-    if (keys.length === 0) return <DefaultContextMenu root={root} state={state} />;
-    const rightClickedButNotSelected = keys.find((v) => !selected.includes(v));
-    // In the case where we right clicked the menu, but it's not in the current
-    // selection, we only display a context menu for that item.
-    if (rightClickedButNotSelected != null) keys = [rightClickedButNotSelected];
-    // Because we're using a virtualized tree, the keys from the context menu
-    // might not actually be accurate (because we're missing DOM elements), so instead
-    // we pull directly from the list selected state.
-    else keys = selected;
-
-    const ids = keys.map((key) => ontology.parseID(key));
-
-    // We want to find the parent of the node with the lowest depth, since we
-    // might be selecting nodes AND their children.
-    const [shallowest] = keys.toSorted(Base.compareDepth(shape));
-    // TODO: we might be selecting two nodes that are not ascendants or descendants of
-    // the other ones. We need to change this function to implement recursion.
-    const parent = Base.findNodeParent({ tree: nodes, key: shallowest });
-
-    const parentID = parent == null ? root : ontology.parseID(parent.key);
-
-    const firstID = ontology.parseID(shallowest);
-
-    const props: ContextMenuProps = {
-      selection: {
-        rootID: root,
-        parentID,
-        ids,
-      },
-      state,
-      ...getBaseProps(client),
-    };
-
-    const allSameType = ids.every((id) => id.type === firstID.type);
-    const M = allSameType
-      ? resolveItem(firstID.type).ContextMenu
-      : MultipleSelectionContextMenu;
-    return M == null ? (
-      <FallbackContextMenu />
-    ) : (
-      <SelectionContextMenu menu={M} {...props} />
-    );
-  };
-  const handleContextMenu = (props: Menu.ContextMenuMenuProps) => (
-    <Errors.SuspenseBoundary loading={null}>
-      {renderContextMenu(props)}
-    </Errors.SuspenseBoundary>
-  );
+  const renderMenu = useMenu({
+    client,
+    store,
+    root,
+    selected,
+    state,
+    rootContextMenu: rootContextMenu ?? contextMenus.root,
+    mixedContextMenu: contextMenus.mixed,
+    resolveItem,
+    handleError,
+  });
   const menuProps = Menu.useContextMenu();
-  const contextValue = {
-    onDrop: handleDrop,
-    subscribeLoading,
-    getLoading,
-    onDragStart: handleDragStart,
-    onDragEnd,
-  };
+  const { content } = useCopy();
+  const copyProps = Clipboard.useItemCopy(() => {
+    const resources = getItem(selectedRef.current);
+    return resources.length === 0 ? null : content(resources);
+  });
+  const treeRef = useRef<HTMLDivElement>(null);
+  const combinedRef = useCombinedRefs(ref, treeRef);
+  const renameID =
+    selected.length === 1 && !Store.isMoreKey(selected[0])
+      ? resource.parseID(selected[0])
+      : null;
+  const RenameItem = renameID == null ? null : resolveItem(renameID.type);
 
   return (
-    <Context value={contextValue}>
-      <Menu.ContextMenu menu={handleContextMenu} {...menuProps} />
-      <Base.Tree<string, ontology.Resource>
+    <Context value={{ store, ...dragAndDrop }}>
+      <MenuCommandsContext value={MENU_COMMANDS}>
+        <Menu.ContextMenu menu={renderMenu} {...menuProps} />
+      </MenuCommandsContext>
+      {renameID != null && RenameItem?.renamable === true ? (
+        <RenameItem.OnRename>
+          {(onRename) => (
+            <SelectedRenameKeys
+              id={renameID}
+              store={store}
+              treeRef={treeRef}
+              onRename={onRename}
+            />
+          )}
+        </RenameItem.OnRename>
+      ) : (
+        <RenameKeys treeRef={treeRef} />
+      )}
+      <Base.Tree<string, Resource>
         {...treeProps}
         showRules
         shape={shape}
-        subscribe={subscribeResource}
+        subscribe={store.subscribeKey}
         // Not getResource: it throws, and a resource may not be cached before
         // the tree attempts to render it.
         getItem={getItem}
-        emptyContent={answered ? emptyContent : null}
-        pinned={pinned}
+        // The root's children are unknown until its lists answer, and an empty answer
+        // alone shows the empty content.
+        emptyContent={store.getChildren(rootKey) == null ? null : emptyContent}
+        className={className}
+        // A draft's row stays mounted, so its rename can start out of view. Focusing
+        // the editable then scrolls the row into view.
+        pinned={shape.keys.filter(store.isDraft)}
         onContextMenu={menuProps.open}
+        {...copyProps}
+        ref={combinedRef}
+        onKeyDown={onKeyDown}
       >
         {itemRenderProp}
       </Base.Tree>
@@ -546,12 +413,119 @@ const Internal = ({ root, emptyContent }: InternalProps): ReactElement => {
   );
 };
 
-export interface TreeProps {
-  root?: ontology.ID | null;
-  emptyContent?: ReactNode;
+interface NoMatchesProps {
+  noun: string;
+  term: string;
 }
 
-export const Tree = ({ root, ...rest }: TreeProps): ReactElement | null => {
-  if (root == null) return null;
-  return <Internal root={root} {...rest} />;
+const NoMatches = ({ noun, term }: NoMatchesProps): ReactElement => (
+  <Text.Text level="small" color={9} className={CSS.BE("tree-search", "message")}>
+    No {noun} match “{term}”
+  </Text.Text>
+);
+
+interface AnswerProps extends Pick<
+  Search,
+  "noun" | "layout" | "fieldRef" | "resultsRef"
+> {
+  client: Client;
+  root: resource.ID;
+  answer: SearchAnswer;
+}
+
+const Answer = ({
+  client,
+  root,
+  noun,
+  layout,
+  answer,
+  fieldRef,
+  resultsRef,
+}: AnswerProps): ReactElement => {
+  // A second Escape, in the field, closes the search.
+  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "Escape" || e.target !== e.currentTarget) return;
+    e.stopPropagation();
+    fieldRef.current?.focus();
+  };
+  if (answer.variant === "error")
+    return (
+      <Status.Summary
+        className={CSS.BE("tree-search", "message")}
+        variant="error"
+        message={`Failed to search ${noun}`}
+        description={answer.description}
+      />
+    );
+  return (
+    <MatchProvider value={answer.match}>
+      <Internal
+        key={layout}
+        client={client}
+        root={root}
+        results={answer.results}
+        ref={resultsRef}
+        onKeyDown={handleKeyDown}
+        emptyContent={<NoMatches noun={noun} term={answer.match.term} />}
+      />
+      {answer.more && (
+        <Text.Text level="small" color={9} className={CSS.BE("tree-search", "more")}>
+          Showing the first {LIMIT} matches. Type more to narrow the search.
+        </Text.Text>
+      )}
+    </MatchProvider>
+  );
+};
+
+export interface TreeProps {
+  root?: resource.ID | null;
+  /**
+   * Lists the children of the root. Defaults to the children the item of the root's
+   * type lists, for a root that is a resource.
+   */
+  listRoot?: (client: Client) => Source[];
+  emptyContent?: ReactNode;
+  /** The menu for a right-click on empty space. Defaults to the provider's menu. */
+  rootContextMenu?: FC<RootContextMenuProps>;
+  /** Shows the search answer in place of the tree while the search has one. */
+  search?: Search;
+}
+
+export const Tree = ({
+  root,
+  listRoot,
+  emptyContent,
+  rootContextMenu,
+  search,
+}: TreeProps): ReactElement | null => {
+  const client = Synnax.use();
+  if (root == null || client == null) return null;
+  const rootKey = resource.idToString(root);
+  return (
+    <>
+      {/* The results come ahead of the hidden tree, so a lookup by item ID, such as
+          the start of a rename, finds the result first. */}
+      {search?.answer != null && (
+        <Answer
+          client={client}
+          root={root}
+          noun={search.noun}
+          layout={search.layout}
+          answer={search.answer}
+          fieldRef={search.fieldRef}
+          resultsRef={search.resultsRef}
+        />
+      )}
+      <Internal
+        key={rootKey}
+        client={client}
+        root={root}
+        listRoot={listRoot}
+        ref={search?.treeRef}
+        emptyContent={emptyContent}
+        rootContextMenu={rootContextMenu}
+        className={search?.answer != null ? CSS.BM("tree", "hidden") : undefined}
+      />
+    </>
+  );
 };

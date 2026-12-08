@@ -7,18 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package kv exposes the key-value pairs of ranges to clients of the Core API.
 package kv
 
 import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/auth"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
@@ -28,26 +28,16 @@ type Pair = kv.Pair
 
 // ServiceConfig is the configuration for the range key-value API service.
 type ServiceConfig struct {
-	// RBAC enforces access control on every request.
-	//
-	// [REQUIRED]
-	RBAC *rbac.Service
 	// KV stores and retrieves key-value pairs on ranges.
 	//
 	// [REQUIRED]
 	KV *kv.Service
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the range key-value API
-	// service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
-	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.KV = override.Nil(c.KV, other.KV)
 	return c
 }
@@ -55,46 +45,51 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
 	v := validate.New("api.ranger.kv")
-	v.NotNil("rbac", c.RBAC)
 	v.NotNil("kv", c.KV)
 	return v.Error()
 }
 
 type Service struct {
-	access *rbac.Service
-	kv     *kv.Service
+	kv *kv.Service
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
 	return &Service{
-		access: cfg.RBAC,
-		kv:     cfg.KV,
+		kv: cfg.KV,
 	}, nil
 }
 
 type (
-	GetRequest struct {
-		Keys  []string   `json:"keys"  msgpack:"keys"`
-		Range ranger.Key `json:"range" msgpack:"range"`
+	// RetrieveRequest selects the pairs of a range.
+	RetrieveRequest struct {
+		// Keys are the keys of the pairs. Empty selects every pair of the range.
+		Keys  []string   `json:"keys"`
+		Range ranger.Key `json:"range"`
 	}
-	GetResponse struct {
-		Pairs []kv.Pair `json:"pairs" msgpack:"pairs"`
+	RetrieveResponse struct {
+		Pairs []kv.Pair `json:"pairs"`
 	}
 )
 
-func (s *Service) Get(ctx context.Context, req GetRequest) (GetResponse, error) {
-	if err := s.access.NewEnforcer(nil).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionRetrieve,
-		Objects: []ontology.ID{ranger.OntologyID(req.Range)},
-	}); err != nil {
-		return GetResponse{}, err
-	}
-	reader := s.kv.NewReader(nil)
+var _ bind.Named = RetrieveRequest{}
+
+// Named implements bind.Named. It names the range that holds the pairs.
+func (r RetrieveRequest) Named() []resource.ID {
+	return []resource.ID{ranger.ResourceID(r.Range)}
+}
+
+// Retrieve returns the pairs that the request selects. It returns a not-found error
+// when a requested key matches no pair.
+func (s *Service) Retrieve(
+	ctx context.Context,
+	snap bind.Snapshot,
+	req RetrieveRequest,
+) (RetrieveResponse, error) {
+	reader := s.kv.NewReader(snap)
 	var (
 		pairs []kv.Pair
 		err   error
@@ -105,48 +100,72 @@ func (s *Service) Get(ctx context.Context, req GetRequest) (GetResponse, error) 
 		pairs, err = reader.GetMany(ctx, req.Range, req.Keys)
 	}
 	if err != nil {
-		return GetResponse{}, err
+		return RetrieveResponse{}, err
 	}
-	return GetResponse{Pairs: pairs}, nil
+	return RetrieveResponse{Pairs: pairs}, nil
 }
 
-type SetRequest struct {
-	Pairs []kv.Pair  `json:"pairs" msgpack:"pairs"`
-	Range ranger.Key `json:"range" msgpack:"range"`
-}
+type (
+	CreateRequest struct {
+		// Pairs are the pairs to create. Each pair names its own range.
+		Pairs []kv.Pair `json:"pairs"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
+	}
+	CreateResponse struct {
+		Pairs []kv.Pair `json:"pairs"`
+	}
+)
 
-func (s *Service) Set(
+// Create creates the pairs. It returns a validation error when a pair with the same
+// range and key exists. Change the value of a pair with Dispatch.
+func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
-	req SetRequest,
-) (struct{}, error) {
-	if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionUpdate,
-		Objects: []ontology.ID{ranger.OntologyID(req.Range)},
-	}); err != nil {
-		return struct{}{}, err
+	req CreateRequest,
+) (CreateResponse, error) {
+	if err := s.kv.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		Create(ctx, req.Pairs...); err != nil {
+		return CreateResponse{}, err
 	}
-	return struct{}{}, s.kv.NewWriter(tx).SetMany(ctx, req.Pairs)
+	return CreateResponse{Pairs: req.Pairs}, nil
+}
+
+// DispatchRequest carries a sequence of actions to apply to the pair with the Gorp key
+// Key.
+type DispatchRequest = actions.DispatchRequest[string, kv.Action]
+
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[kv.Action]
+
+// Dispatch applies the action sequence to the pair in tx.
+func (s *Service) Dispatch(
+	ctx context.Context,
+	tx gorp.Tx,
+	req DispatchRequest,
+) (DispatchResponse, error) {
+	return actions.NoneAdded[kv.Action](
+		s.kv.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 type DeleteRequest struct {
-	Keys  []string   `json:"keys"  msgpack:"keys"`
-	Range ranger.Key `json:"range" msgpack:"range"`
+	Keys  []string   `json:"keys"`
+	Range ranger.Key `json:"range"`
 }
 
+// Delete deletes the pairs with the given keys from the range. A key that matches no
+// pair is ignored.
 func (s *Service) Delete(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DeleteRequest,
 ) (struct{}, error) {
-	if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionUpdate,
-		Objects: []ontology.ID{ranger.OntologyID(req.Range)},
-	}); err != nil {
-		return struct{}{}, err
-	}
 	w := s.kv.NewWriter(tx)
 	for _, key := range req.Keys {
 		if err := w.Delete(ctx, req.Range, key); err != nil {

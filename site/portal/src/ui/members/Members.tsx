@@ -16,10 +16,11 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type ReactElement } from "react";
+import { deep } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 import { z } from "zod";
 
-import { type Invitation, type Organization } from "@/server/db/schema";
+import type { schema } from "@/server/db";
 import {
   ADMIN_ROLE,
   type Member,
@@ -29,20 +30,22 @@ import {
 } from "@/server/directory";
 import { invitationPath } from "@/shell";
 import { post, reload } from "@/ui/api";
-import { date } from "@/ui/format";
 import { Modal } from "@/ui/modal";
 import { Empty, Page, Section } from "@/ui/Page";
 import { Row, Table } from "@/ui/Table";
 import { useAction } from "@/ui/useAction";
+import { useClock } from "@/ui/useClock";
+
+const path = deep.path<z.infer<typeof inviteSchema>>();
 
 const MEMBER_COLUMNS = "minmax(0, 2fr) minmax(0, 2fr) 16rem 4rem";
 const INVITATION_COLUMNS = "minmax(0, 4fr) 16rem 14rem 8rem";
 
 export interface MembersProps {
-  organization: Organization;
+  organization: schema.Organization;
   roster: Member[];
   /** invitations are the team's invitations, shown to an admin only. */
-  invitations: Invitation[];
+  invitations: schema.Invitation[];
   /** userID is the signed-in user. */
   userID: string;
   now: Date;
@@ -133,7 +136,7 @@ export const Roster = ({
 );
 
 interface EntryProps {
-  organization: Organization;
+  organization: schema.Organization;
   member: Member;
   /** editable lets the viewer change the member's role or remove them. */
   editable: boolean;
@@ -172,7 +175,7 @@ const Entry = ({
       </Text.Text>
       {editable ? (
         <Select.Simple<string>
-          resourceName="Role"
+          resourceName="role"
           value={m.role}
           onChange={changeRole.run}
           disabled={changeRole.loading}
@@ -208,12 +211,13 @@ const Entry = ({
 };
 
 interface SentProps {
-  organization: Organization;
-  invitation: Invitation;
+  organization: schema.Organization;
+  invitation: schema.Invitation;
   now: Date;
 }
 
 const Sent = ({ organization, invitation: inv, now }: SentProps): ReactElement => {
+  const clock = useClock();
   const path = `/api/organizations/${organization.key}`;
   const resend = useAction(async () => {
     await post(`${path}/invite`, { email: inv.email, role: inv.role });
@@ -239,7 +243,7 @@ const Sent = ({ organization, invitation: inv, now }: SentProps): ReactElement =
         {roleName(inv.role)}
       </Text.Text>
       <Text.Text level="p" color={10} status={expired ? "error" : undefined}>
-        {expired ? "Expired" : date(inv.expiresAt)}
+        {expired ? "Expired" : clock.date(inv.expiresAt)}
       </Text.Text>
       <Flex.Box x justify="end" gap="tiny">
         <Button.Copy
@@ -281,7 +285,7 @@ const inviteSchema = z.object({
 });
 
 export interface InviteDialogProps {
-  organization: Organization;
+  organization: schema.Organization;
 }
 
 /** InviteDialog emails someone an invitation to join the team. */
@@ -318,14 +322,14 @@ const InviteContent = ({ organization }: InviteDialogProps): ReactElement => {
         They get an email with a link to join. Admins manage the team; members use its
         licenses.
       </Text.Text>
-      <Form.Field<string> path="email" label="Email">
+      <Form.Field path={path.email} label="Email">
         {(p) => (
           <Input.Text {...p} type="email" autoFocus placeholder="name@company.com" />
         )}
       </Form.Field>
-      <Form.Field<string> path="role" label="Role">
+      <Form.Field path={path.role} label="Role">
         {(p) => (
-          <Select.Simple<string> {...p} resourceName="Role">
+          <Select.Simple<string> {...p} resourceName="role">
             {ROLES.map(({ key, name }) => (
               <Select.Item key={key} itemKey={key}>
                 {name}

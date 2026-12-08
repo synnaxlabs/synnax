@@ -7,35 +7,39 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type log, type Synnax as Client } from "@synnaxlabs/client";
+import type { log, Synnax as Client } from "@synnaxlabs/client";
 import { RoleClients } from "@synnaxlabs/client/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { Properties } from "@/feature/log/toolbar/Properties";
+import { Toolbar } from "@/feature/log/toolbar";
 import { client, renderLog } from "@/feature/log/toolbar/testutil";
 
 const roles = new RoleClients(client);
 
 const renderProperties = async (overrides: Partial<log.New> = {}, as?: Client) => {
-  const { key, result } = await renderLog(Properties, { log: overrides, as });
+  const { key, result } = await renderLog(Toolbar, { log: overrides, as });
+  fireEvent.click(await screen.findByText("Properties"));
   const checkboxes = () =>
     result.container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
   // The switches render in document order: index 0 is Show Receipt Timestamp, the last
-  // is Show Channel Names (Receipt Timestamp Precision is a numeric input, not a switch).
+  // is Show Channel Names (Timestamp Precision is a numeric input, not a switch).
   return {
     key,
-    showReceiptTimestamp: () => checkboxes()[0],
+    showTimestamps: () => checkboxes()[0],
     showChannelNames: () => checkboxes()[checkboxes().length - 1],
   };
 };
 
-describe("log/toolbar/Properties", () => {
+const isUTCDisabled = () =>
+  screen.getByText("UTC").closest("button")?.getAttribute("aria-disabled") === "true";
+
+describe("Log toolbar properties tab", () => {
   it("renders the property controls", async () => {
     await renderProperties();
     expect(await screen.findByText("Show channel names")).toBeDefined();
-    expect(screen.getByText("Receipt timestamp precision")).toBeDefined();
-    expect(screen.getByText("Show receipt timestamp")).toBeDefined();
+    expect(screen.getByText("Timestamp precision")).toBeDefined();
+    expect(screen.getByText("Show timestamps")).toBeDefined();
   });
 
   it("reflects showChannelNames from the server", async () => {
@@ -43,11 +47,20 @@ describe("log/toolbar/Properties", () => {
     await waitFor(() => expect(showChannelNames().checked).toBe(false));
   });
 
-  it("reflects showReceiptTimestamp from the server", async () => {
-    const { showReceiptTimestamp } = await renderProperties({
-      receiptTimestampHidden: true,
+  it("reflects showTimestamps from the server", async () => {
+    const { showTimestamps } = await renderProperties({
+      timestampsHidden: true,
     });
-    await waitFor(() => expect(showReceiptTimestamp().checked).toBe(false));
+    await waitFor(() => expect(showTimestamps().checked).toBe(false));
+  });
+
+  it("disables the timestamp precision while timestamps are hidden", async () => {
+    const { showTimestamps } = await renderProperties({ timestampsHidden: true });
+    await waitFor(() => expect(showTimestamps().disabled).toBe(false));
+    const precision = screen.getByRole<HTMLInputElement>("textbox");
+    expect(precision.disabled).toBe(true);
+    fireEvent.click(showTimestamps());
+    await waitFor(() => expect(precision.disabled).toBe(false));
   });
 
   it("toggles showChannelNames through the server", async () => {
@@ -62,27 +75,48 @@ describe("log/toolbar/Properties", () => {
     );
   });
 
-  it("toggles showReceiptTimestamp through the server", async () => {
-    const { key, showReceiptTimestamp } = await renderProperties({
-      receiptTimestampHidden: false,
+  it("toggles showTimestamps through the server", async () => {
+    const { key, showTimestamps } = await renderProperties({
+      timestampsHidden: false,
     });
-    await waitFor(() => expect(showReceiptTimestamp().disabled).toBe(false));
-    fireEvent.click(showReceiptTimestamp());
-    await waitFor(() => expect(showReceiptTimestamp().checked).toBe(false));
+    await waitFor(() => expect(showTimestamps().disabled).toBe(false));
+    fireEvent.click(showTimestamps());
+    await waitFor(() => expect(showTimestamps().checked).toBe(false));
     await waitFor(async () =>
-      expect((await client.logs.retrieve(key)).receiptTimestampHidden).toBe(true),
+      expect((await client.logs.retrieve(key)).timestampsHidden).toBe(true),
     );
   });
 });
 
-describe("log/toolbar/Properties permissions", () => {
+describe("Log toolbar properties tab time zone", () => {
+  it("sets the log's time zone through the server", async () => {
+    const { key, showTimestamps } = await renderProperties();
+    await waitFor(() => expect(showTimestamps().disabled).toBe(false));
+    await waitFor(() => expect(isUTCDisabled()).toBe(false));
+    fireEvent.click(screen.getByText("UTC"));
+    await waitFor(async () =>
+      expect((await client.logs.retrieve(key)).timeZone).toBe("UTC"),
+    );
+  });
+
+  it("disables the time zone while timestamps are hidden", async () => {
+    const { showTimestamps } = await renderProperties({ timestampsHidden: true });
+    await waitFor(() => expect(showTimestamps().disabled).toBe(false));
+    expect(isUTCDisabled()).toBe(true);
+    fireEvent.click(showTimestamps());
+    await waitFor(() => expect(isUTCDisabled()).toBe(false));
+  });
+});
+
+describe("Log toolbar properties tab permissions", () => {
   it("should freeze every control for a viewer", async () => {
-    const { showChannelNames, showReceiptTimestamp } = await renderProperties(
+    const { showChannelNames, showTimestamps } = await renderProperties(
       {},
       await roles.get("Viewer"),
     );
     await screen.findByText("Show channel names");
     await waitFor(() => expect(showChannelNames().disabled).toBe(true));
-    expect(showReceiptTimestamp().disabled).toBe(true);
+    expect(showTimestamps().disabled).toBe(true);
+    expect(isUTCDisabled()).toBe(true);
   });
 });

@@ -9,17 +9,16 @@
 
 import "@/feature/ni/task/PortsView.css";
 
-import { type device, type rack } from "@synnaxlabs/client";
+import type { device, rack } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device as PDevice } from "@synnaxlabs/pluto";
-import { type MouseEvent, type ReactElement, type ReactNode } from "react";
+import type { MouseEvent, ReactElement, ReactNode } from "react";
 
-import { type Device, MAKE } from "@/feature/ni/device/types";
-import { type LinePlacement } from "@/feature/ni/task/createChannel";
+import { Device } from "@/feature/ni/device";
+import type { Channel } from "@/feature/ni/task/channel";
 import {
   claimsOf,
   digitalPorts,
@@ -28,25 +27,27 @@ import {
   lineName,
   type PortKind,
 } from "@/feature/ni/task/ports";
-import { type DigitalChannel } from "@/feature/ni/task/types";
+import type { DigitalChannel } from "@/feature/ni/task/types";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Task } from "@/platform/task";
-
-const CHANNELS_PATH = "config.channels";
 
 const DEVICE_MENU_KEY = "device";
 
 const lineKey = (port: number, line: number): string => `${port}/${line}`;
 
+const LINES_PER_ROW = 8;
+
 interface DeviceSectionProps {
-  device: Device;
+  device: Device.View;
   /** What the device's ports hold, such as "3 of 16 ports used". */
   usage: string;
   editable: boolean;
   /** Adds a channel on the free cell with the key, or on the lowest free port. */
   onAdd: (cell?: string) => void;
   onRemove?: () => void;
+  /** The title on one line, for a map above a list. */
+  compact?: boolean;
   /** The device's grid, given the handler that opens the menu of a free cell. */
   children: (onContextMenu?: (e: MouseEvent) => void) => ReactNode;
 }
@@ -61,6 +62,7 @@ const DeviceSection = ({
   editable,
   onAdd,
   onRemove,
+  compact = false,
   children,
 }: DeviceSectionProps): ReactElement => {
   const menu = Menu.useContextMenu();
@@ -87,19 +89,35 @@ const DeviceSection = ({
   const open = editable ? menu.open : undefined;
   return (
     <Menu.ContextMenu {...menu} menu={renderMenu}>
-      <Flex.Box y gap="medium">
+      <Flex.Box y gap={compact ? "small" : "medium"}>
         <Flex.Box
-          y
-          gap="tiny"
+          x
+          justify="between"
+          align={compact ? "center" : "start"}
+          gap="small"
           className={Menu.CONTEXT_TARGET}
           data-menu-key={DEVICE_MENU_KEY}
           onContextMenu={open}
         >
-          <Text.Text level="p" weight={500} color={11}>
-            {device.model}
-          </Text.Text>
-          <Text.Text level="small" color={9} className={CSS.BE("ni-ports", "usage")}>
-            {`${device.location} · ${usage}`}
+          <Flex.Box
+            direction={compact ? "x" : "y"}
+            wrap={compact}
+            align={compact ? "center" : undefined}
+            gap={compact ? "small" : "tiny"}
+          >
+            <Text.Text
+              level={compact ? "small" : "p"}
+              weight={500}
+              color={compact ? 10 : 11}
+            >
+              {device.model}
+            </Text.Text>
+            <Text.Text level="small" color={9} variant="numeric">
+              {usage}
+            </Text.Text>
+          </Flex.Box>
+          <Text.Text level="small" className={CSS.BE("ni-ports", "location")}>
+            {device.location}
           </Text.Text>
         </Flex.Box>
         {children(open)}
@@ -108,8 +126,11 @@ const DeviceSection = ({
   );
 };
 
-interface DevicePortsProps<C extends Task.Channel> extends Task.Views.PortsProps {
-  device: Device;
+interface DevicePortsProps<C extends Task.Channel> extends Omit<
+  Task.Views.PortsProps<C>,
+  "path"
+> {
+  device: Device.View;
   kind: PortKind<C>;
   channels: C[];
   editable: boolean;
@@ -127,13 +148,12 @@ const DevicePorts = <C extends Task.Channel>({
   onAdd,
   onRemove,
 }: DevicePortsProps<C>): ReactElement => {
-  const { hardware } = device.properties;
+  const { hardware } = device;
   const ports = hardware == null ? [] : kind.ports(hardware);
   const claims = claimsOf(kind, channels, hardware);
   const names = ports.map(({ port }) => `${kind.prefix}${port}`);
-  const handleClick = (cell: Task.Port.Cell) => {
-    if (cell.channel != null) onSelect([cell.channel]);
-    else if (editable) onAdd(Number(cell.key));
+  const handleClick = ({ channel }: Task.Port.Cell) => {
+    if (channel != null) onSelect([channel]);
   };
   return (
     <DeviceSection
@@ -159,6 +179,7 @@ const DevicePorts = <C extends Task.Channel>({
               describe: Task.Port.describer(channels, (c) => kind.name(c, device)),
             })}
             onClick={handleClick}
+            onAdd={editable ? ({ key }) => onAdd(Number(key)) : undefined}
             onContextMenu={onContextMenu}
           />
         )
@@ -174,34 +195,30 @@ interface AddDeviceProps {
 }
 
 const AddDevice = ({ rack, exclude, onAdd }: AddDeviceProps): ReactElement => (
-  <PDevice.SelectSingle
+  <Device.SelectSingle
     value={undefined}
-    onChange={(key: device.Key) => onAdd(key)}
-    initialQuery={{ makes: [MAKE], racks: [rack] }}
-    filter={(d) =>
-      d.make === MAKE && d.rack === rack && d.configured && !exclude.includes(d.key)
-    }
-    emptyContent="No other NI devices on this rack"
+    onChange={onAdd}
+    rack={rack}
+    filter={(d) => d.identifier != null && !exclude.includes(d.key)}
+    emptyContent="No other NI devices on this Driver"
     className={CSS.BE("ni-ports", "add")}
     triggerProps={{
       placeholder: "Add device",
       variant: "text",
+      size: "small",
       icon: <Icon.Add />,
       hideCaret: true,
-      className: CSS.cls(
-        CSS.B("create-list-item"),
-        CSS.M("small"),
-        CSS.BE("ni-ports", "trigger"),
-      ),
+      className: CSS.BE("ni-ports", "trigger"),
     }}
   />
 );
 
-export interface PortsViewProps<C extends Task.Channel> extends Task.Views.PortsProps {
+export interface PortsViewProps<C extends Task.Channel> extends Task.Views
+  .PortsProps<C> {
   kind: PortKind<C>;
   /** The devices the task uses. They show in the order of their first channels. */
-  devices: Device[];
-  deviceOf: (channel: C) => device.Key;
+  devices: Device.View[];
+  deviceOf: (channel: C) => device.Key | undefined;
   /** Creates a channel on the device, on the port or the lowest free one. */
   create: (channels: C[], device: device.Key, port?: number) => C;
   /**
@@ -217,6 +234,7 @@ export interface PortsViewProps<C extends Task.Channel> extends Task.Views.Ports
  * click on a free port adds a channel on it.
  */
 export const PortsView = <C extends Task.Channel>({
+  path,
   kind,
   devices,
   deviceOf,
@@ -226,11 +244,11 @@ export const PortsView = <C extends Task.Channel>({
   onSelect,
 }: PortsViewProps<C>): ReactElement => {
   const { get } = Form.useContext();
-  const { push, remove } = Form.useFieldList<string, C>(CHANNELS_PATH);
-  const channels = Form.useFieldValue<C[]>(CHANNELS_PATH);
+  const { push, remove } = Form.useFieldList(path);
+  const channels = Form.useFieldValue(path);
   const editable = !Task.useIsPreview();
   const add = (device: device.Key, port?: number) => {
-    const channel = create(get<C[]>(CHANNELS_PATH).value, device, port);
+    const channel = create(get(path).value, device, port);
     push(channel);
     onSelect([channel.key]);
   };
@@ -268,42 +286,32 @@ export const PortsView = <C extends Task.Channel>({
   );
 };
 
-export interface LinesViewProps<C extends DigitalChannel>
-  extends Task.Views.PortsProps {
-  device: Device;
+interface DeviceLinesProps<C extends DigitalChannel> extends Omit<
+  Task.Views.PortsProps<C>,
+  "path"
+> {
+  device: Device.View;
   direction: "input" | "output";
-  /** Creates a channel on the line, or on the lowest free line. */
-  create: (channels: C[], placement: LinePlacement) => C;
-  /** The name a channel shows by. */
-  name: (channel: C, device: Device) => string;
+  channels: C[];
+  editable: boolean;
+  onAdd: (placement?: Channel.LinePlacement) => void;
+  name: (channel: C, device: Device.View) => string;
 }
 
-/**
- * A digital task's channels by line: one row of lines for each port of the device. A
- * click on a used line selects its channel, and a click on a free line adds a channel
- * on it.
- */
-export const LinesView = <C extends DigitalChannel>({
+const DeviceLines = <C extends DigitalChannel>({
   device,
   direction,
-  create,
+  channels,
+  editable,
+  onAdd,
   name,
   selected,
   onSelect,
-}: LinesViewProps<C>): ReactElement => {
-  const { get } = Form.useContext();
-  const { push } = Form.useFieldList<string, C>(CHANNELS_PATH);
-  const channels = Form.useFieldValue<C[]>(CHANNELS_PATH);
-  const editable = !Task.useIsPreview();
-  const { hardware } = device.properties;
+}: DeviceLinesProps<C>): ReactElement => {
+  const { hardware } = device;
   const ports = hardware == null ? [] : digitalPorts(hardware, direction);
   const claims = lineClaims(channels);
-  const add = (placement: LinePlacement = {}) => {
-    const channel = create(get<C[]>(CHANNELS_PATH).value, placement);
-    push(channel);
-    onSelect([channel.key]);
-  };
-  const parse = (cell: string): LinePlacement => {
+  const parse = (cell: string): Channel.LinePlacement => {
     const [port, line] = cell.split("/").map(Number);
     return { port, line };
   };
@@ -312,61 +320,110 @@ export const LinesView = <C extends DigitalChannel>({
     Task.Port.cell({
       key: lineKey(port, line),
       labels: [String(line)],
-      row: 1,
-      column: line + 1,
+      row: Math.floor(line / LINES_PER_ROW) + 1,
+      column: (line % LINES_PER_ROW) + 1,
       ports: [lineName(port, line)],
       claims,
       selected,
       describe,
     });
-  const handleClick = ({ key, channel }: Task.Port.Cell) => {
+  const handleClick = ({ channel }: Task.Port.Cell) => {
     if (channel != null) onSelect([channel]);
-    else if (editable) add(parse(key));
   };
   const lines = ports.flatMap(({ port, lines: n }) =>
     Array.from({ length: n }, (_, line) => lineName(port, line)),
   );
   const used = Task.Port.usedCount(lines, claims);
   return (
-    <Flex.Box y empty className={CSS.B("ni-ports")}>
-      <DeviceSection
-        device={device}
-        usage={
-          hardware == null
-            ? "No port list yet"
-            : `${used} of ${lines.length} lines used`
-        }
-        editable={editable}
-        onAdd={(c) => add(c == null ? undefined : parse(c))}
-      >
-        {(onContextMenu) => (
-          <Flex.Box y gap="small">
-            {ports.map(({ port, lines: n }) => (
-              <Flex.Box key={port} x align="center" gap="medium">
-                <Text.Text
-                  level="small"
-                  color={9}
-                  className={CSS.BE("ni-ports", "port")}
-                >
-                  {`port${port}`}
-                </Text.Text>
-                <Task.Port.Grid
-                  label={`port${port} lines`}
-                  groups={[
-                    {
-                      key: "lines",
-                      columns: n,
-                      cells: Array.from({ length: n }, (_, line) => cell(port, line)),
-                    },
-                  ]}
-                  onClick={handleClick}
-                  onContextMenu={onContextMenu}
-                />
-              </Flex.Box>
-            ))}
-          </Flex.Box>
-        )}
-      </DeviceSection>
+    <DeviceSection
+      device={device}
+      compact
+      usage={
+        hardware == null ? "No port list yet" : `${used} of ${lines.length} lines used`
+      }
+      editable={editable}
+      onAdd={(c) => onAdd(c == null ? undefined : parse(c))}
+    >
+      {(onContextMenu) => (
+        <Task.Port.Rows>
+          {ports.map(({ port, lines: n }) => (
+            <Task.Port.Row key={port} label={`port${port}`}>
+              <Task.Port.Grid
+                label={`port${port} lines`}
+                groups={[
+                  {
+                    key: String(port),
+                    columns: Math.min(LINES_PER_ROW, n),
+                    cells: Array.from({ length: n }, (_, line) => cell(port, line)),
+                  },
+                ]}
+                onClick={handleClick}
+                onAdd={editable ? ({ key }) => onAdd(parse(key)) : undefined}
+                onContextMenu={onContextMenu}
+              />
+            </Task.Port.Row>
+          ))}
+        </Task.Port.Rows>
+      )}
+    </DeviceSection>
+  );
+};
+
+export interface LinesViewProps<C extends DigitalChannel> extends Task.Views
+  .PortsProps<C> {
+  /** The devices the task uses. They show in the order of their first channels. */
+  devices: Device.View[];
+  direction: "input" | "output";
+  /** Creates a channel on the line, or on the lowest free line of the device. */
+  create: (channels: C[], placement: Channel.LinePlacement) => C;
+  /** The name a channel shows by. */
+  name: (channel: C, device: Device.View) => string;
+}
+
+/**
+ * A digital task's channels by line, as a map above its list: each device's ports in
+ * a line, eight lines to a row. A click on a used line selects its channel, and a
+ * click on a free line adds a channel on it.
+ */
+export const LinesView = <C extends DigitalChannel>({
+  path,
+  devices,
+  direction,
+  create,
+  name,
+  selected,
+  onSelect,
+}: LinesViewProps<C>): ReactElement => {
+  const { get } = Form.useContext();
+  const { push } = Form.useFieldList(path);
+  const channels = Form.useFieldValue(path);
+  const editable = !Task.useIsPreview();
+  const add = (device: device.Key, placement: Channel.LinePlacement = {}) => {
+    const channel = create(get(path).value, { ...placement, device });
+    push(channel);
+    onSelect([channel.key]);
+  };
+  const first = (key: device.Key) => channels.findIndex((c) => c.device === key);
+  const ordered = [...devices].sort((a, b) => first(a.key) - first(b.key));
+  return (
+    <Flex.Box
+      y
+      empty
+      className={CSS.cls(CSS.B("ni-ports"), CSS.BM("ni-ports", "compact"))}
+    >
+      {ordered.map((device) => (
+        <DeviceLines<C>
+          key={device.key}
+          device={device}
+          direction={direction}
+          channels={channels.filter((c) => c.device === device.key)}
+          editable={editable}
+          onAdd={(placement) => add(device.key, placement)}
+          name={name}
+          selected={selected}
+          onSelect={onSelect}
+        />
+      ))}
     </Flex.Box>
   );
 };

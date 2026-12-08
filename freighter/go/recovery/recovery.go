@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package recovery provides panic-recovery boundaries for freighter request handlers.
+// Package recovery provides panic-recovery boundaries for Freighter request handlers.
 // A panic in a handler would otherwise unwind through the transport, where nothing
 // recovers it, and take down the entire process. Middleware converts such a panic into
 // a generic error returned to the caller, records the panic and stack trace
 // server-side, and keeps the node running. LogPanic and ErrPanic are exported for
-// transport-specific recovery boundaries (e.g. the gRPC interceptors in the freighter
+// transport-specific recovery boundaries (e.g. the gRPC interceptors in the Freighter
 // grpc package) so panic handling stays consistent across transports.
 package recovery
 
@@ -29,6 +29,27 @@ import (
 // intentionally generic: the panic value and stack trace are recorded in the server
 // logs and never sent over the wire, to avoid leaking internal detail to clients.
 var ErrPanic = errors.New("the server encountered an unexpected internal error")
+
+const errorType = "sy.internal"
+
+func encodeErr(_ *errors.Codec, err error) (errors.Payload, bool) {
+	if errors.CheapIs(err, ErrPanic) {
+		return errors.Payload{Type: errorType, Data: err.Error()}, true
+	}
+	return errors.Payload{}, false
+}
+
+func decodeErr(_ *errors.Codec, pld errors.Payload) (error, bool) {
+	if pld.Type == errorType {
+		return ErrPanic, true
+	}
+	return nil, false
+}
+
+// ErrorProvider encodes and decodes ErrPanic for an errors.Codec.
+func ErrorProvider() errors.Provider {
+	return errors.Provider{Encode: encodeErr, Decode: decodeErr}
+}
 
 // Middleware returns a freighter.Middleware that recovers from panics in any
 // downstream middleware or in the handler itself, converting them into ErrPanic so the

@@ -14,22 +14,36 @@ export {
   type TableConfig,
 } from "@/query/cache";
 export { Deleted } from "@/query/deleted";
-export { type DeriveWatch, deriveWatch } from "@/query/derived";
+export { type DeriveTrigger, deriveTrigger } from "@/query/derived";
 export { LookupIndex } from "@/query/indexes";
+export { list } from "@/query/list";
+export { isOffline } from "@/query/offline";
 export {
   type Cached,
   type ChangeHandler,
   hash,
   isLive,
+  type Live,
   requireCorpse,
   type Retrieves,
-  type SpaceConfig,
-  type Watch,
-  watch,
+  type Trigger,
+  trigger,
 } from "@/query/query";
-export { keyListZ, Retriever, type RetrieverParams } from "@/query/retriever";
-export { type Listener } from "@/query/streamer";
 export {
+  addressesOne,
+  dropOne,
+  keyListZ,
+  keysRequest,
+  keysRequestZ,
+  type OneInput,
+  type RequestInput,
+  Retriever,
+  type RetrieverParams,
+} from "@/query/retriever";
+export type { space } from "@/query/space";
+export type { Listener } from "@/query/streamer";
+export {
+  type Answer,
   createDeleteListener,
   createFetchListener,
   createSetListener,
@@ -37,19 +51,23 @@ export {
   type HydrateMode,
   type IngestOptions,
   type Interceptor,
+  isChange,
   type Keyed,
+  keyedZ,
   type ListenerSpec,
   partialUpdate,
+  type SetOrigin,
   type Stamp,
   Table,
   type TableEvent,
   type TableParams,
   type TableSubscriber,
 } from "@/query/table";
+export type { Data, FetchOptions, Params, WriteOptions } from "@/query/types";
+export { REFERENCE_CHANGE_CHANNEL_NAME, Uses, type UsesConfig } from "@/query/uses";
 export {
-  type Data,
-  type FetchOptions,
-  type Params,
-  type WriteOptions,
-} from "@/query/types";
-export { optimistic, type OptimisticParams } from "@/query/write";
+  optimistic,
+  optimisticDelete,
+  type OptimisticDeleteParams,
+  type OptimisticParams,
+} from "@/query/write";

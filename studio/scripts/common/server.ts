@@ -7,26 +7,30 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Locator } from "playwright";
+import type { Locator } from "playwright";
 
 import { capture, fixtures } from "@/index";
 
-import { DRIVER, fieldItem, recordTask, type TaskShot } from "./task";
+import { DRIVER, fieldItem, rackItem, recordTask, type TaskShot } from "./task";
 
-/** A simulated server and how to connect it from the Console. */
-export interface Server {
-  /** The simulated server the Driver connects to. */
-  server: fixtures.SimulatorOptions;
+/** A device and how to connect it from the Console. */
+export interface Connection {
+  /** The name of the rack that connects to the server. Defaults to the Driver. */
+  rack?: string;
   /** The palette command that opens the connect dialog. */
   command: string;
   /** The entry of the server in the dialog that the devices toolbar opens. */
   title: string;
-  /** The name the dialog starts with, which is also its placeholder. */
-  defaultName: string;
   /** The name to give the server. */
   name: string;
   /** Fills the fields of the protocol. */
   fill: (session: capture.CaptureSession, modal: Locator) => Promise<void>;
+}
+
+/** A simulated server and how to connect it from the Console. */
+export interface Server extends Connection {
+  /** The simulated server that the rack connects to. */
+  server: fixtures.SimulatorOptions;
 }
 
 /**
@@ -34,6 +38,10 @@ export interface Server {
  * finds no hardware on the computer that records it.
  */
 export const INTEGRATIONS = ["opc", "modbus", "http"];
+
+/** nameInput returns the name input at the top of a connect form. */
+export const nameInput = (modal: Locator): Locator =>
+  modal.getByRole("textbox", { name: "Name", exact: true }).first();
 
 /** checkboxField returns the checkbox with the given label. */
 const checkboxField = (modal: Locator, label: string): Locator =>
@@ -43,10 +51,9 @@ export const MODBUS: Server = {
   server: { protocol: "modbus", port: 5020 },
   command: "Connect Modbus server",
   title: "Modbus server",
-  defaultName: "Modbus server",
   name: "Pump skid PLC",
   fill: async (session, modal) => {
-    await session.click(modal.getByPlaceholder("localhost").first());
+    await session.click(modal.getByLabel(/^Host/).first());
     await session.type("127.0.0.1");
     await session.hold(300);
     await session.click(fieldItem(modal, "Port").locator("input").first());
@@ -59,7 +66,6 @@ export const OPCUA: Server = {
   server: { protocol: "opcua", port: 4840 },
   command: "Connect OPC UA server",
   title: "OPC UA server",
-  defaultName: "OPC UA server",
   name: "Furnace controller",
   fill: async (session, modal) => {
     await session.click(fieldItem(modal, "Endpoint").locator("input").first());
@@ -72,10 +78,9 @@ export const HTTP: Server = {
   server: { protocol: "http", port: 8080 },
   command: "Connect HTTP server",
   title: "HTTP server",
-  defaultName: "HTTP server",
   name: "Weather station",
   fill: async (session, modal) => {
-    await session.click(modal.getByPlaceholder("www.example.com").first());
+    await session.click(fieldItem(modal, "Host").locator("input").first());
     await session.type("127.0.0.1:8080");
     await session.hold(300);
     await session.click(checkboxField(modal, "HTTPS"));
@@ -83,10 +88,37 @@ export const HTTP: Server = {
     await session.click(modal.getByRole("tab", { name: "Health check" }), {
       text: true,
     });
-    const path = modal.getByPlaceholder("/health").first();
+    const path = fieldItem(modal, "Path").locator("input").first();
     await session.waitFor(path);
     await session.click(path);
     await session.type("/health");
+  },
+};
+
+/** The rack of the Core, which runs the MQTT, Kafka, and Sift tasks. */
+export const CORE_RACK = "Node 1";
+
+export const MQTT: Server = {
+  server: { protocol: "mqtt", port: 1883 },
+  rack: CORE_RACK,
+  command: "Connect an MQTT broker",
+  title: "MQTT broker",
+  name: "Plant broker",
+  fill: async (session, modal) => {
+    await session.click(modal.getByLabel(/^Host/).first());
+    await session.type("127.0.0.1");
+  },
+};
+
+export const KAFKA: Server = {
+  server: { protocol: "kafka", port: 9092 },
+  rack: CORE_RACK,
+  command: "Connect Kafka cluster",
+  title: "Kafka cluster",
+  name: "Plant cluster",
+  fill: async (session, modal) => {
+    await session.click(modal.getByLabel("Broker").first());
+    await session.type("localhost:9092");
   },
 };
 
@@ -121,20 +153,22 @@ export const browseNodes =
 const fillForm = async (
   session: capture.CaptureSession,
   modal: Locator,
-  { defaultName, name, fill }: Server,
+  { name, fill, rack = DRIVER }: Connection,
 ): Promise<void> => {
-  const nameInput = modal.getByPlaceholder(defaultName).first();
-  await session.waitFor(nameInput);
+  const input = nameInput(modal);
+  await session.waitFor(input);
   await session.zoom(modal);
   await session.hold(800);
 
-  await session.click(nameInput, { text: true });
+  await session.click(input, { text: true });
   await session.press("ControlOrMeta+a");
   await session.type(name);
   await session.hold(400);
 
   await fill(session, modal);
-  await session.waitFor(fieldItem(modal, "Connect from").getByText(DRIVER));
+  await session.waitFor(
+    fieldItem(modal, "Connect from").getByText(rack, { exact: true }),
+  );
   await session.hold(800);
 
   await capture.clickButton(session, "Connect");
@@ -143,9 +177,9 @@ const fillForm = async (
 };
 
 /** connect connects a server through its palette command. */
-const connect = async (
+export const connect = async (
   session: capture.CaptureSession,
-  server: Server,
+  server: Connection,
 ): Promise<void> => {
   await capture.commandPalette(session, server.command);
   await fillForm(session, session.page.locator(capture.MODAL).first(), server);
@@ -160,27 +194,33 @@ export const serverTaskScript =
   async (session: capture.CaptureSession): Promise<void> => {
     const sim = await fixtures.simulator(server.server);
     try {
-      await capture.login(session);
+      await capture.logIn(session);
       await capture.clearPanel(session);
       await connect(session, server);
-      await recordTask(session, { device: server.name, ...shot });
+      await recordTask(session, { device: server.name, rack: server.rack, ...shot });
     } finally {
       await sim.stop();
     }
   };
 
 /**
- * connectServerScript returns a script that connects a simulated server on camera from
- * the devices toolbar. The server then shows under the Driver. The script module must
- * export `driver = true`.
+ * connectServerScript returns a script that connects a server on camera from the
+ * devices toolbar, with its simulator running when it has one. The server then shows
+ * under its rack. `open` reaches the Console before recording, and defaults to the
+ * login form. The script module must export `driver = true` when the server connects
+ * from the Driver.
  */
 export const connectServerScript =
-  (server: Server) =>
+  (
+    server: Connection | Server,
+    open: (session: capture.CaptureSession) => Promise<void> = capture.logIn,
+  ) =>
   async (session: capture.CaptureSession): Promise<void> => {
-    const sim = await fixtures.simulator(server.server);
+    // The serial, TCP, and UDP dialogs save a device untested, so they need no server.
+    const sim = "server" in server ? await fixtures.simulator(server.server) : null;
     try {
       const { page } = session;
-      await capture.login(session);
+      await open(session);
       await capture.clearPanel(session);
       await session.moveTo({ x: 800, y: 450 });
 
@@ -199,13 +239,13 @@ export const connectServerScript =
       await fillForm(session, modal, server);
       await session.hold(600);
 
-      const driver = capture.treeItem(page, "rack:", DRIVER);
-      await session.waitFor(driver);
-      await session.click(driver, { text: true });
+      const rack = rackItem(page, server.rack ?? DRIVER);
+      await session.waitFor(rack);
+      await session.click(rack, { text: true });
       await session.waitFor(capture.treeItem(page, "device:", server.name));
       await session.moveTo({ x: 1000, y: 500 });
       await session.hold(3000);
     } finally {
-      await sim.stop();
+      await sim?.stop();
     }
   };

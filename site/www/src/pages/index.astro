@@ -20,7 +20,6 @@ import CalcChannels from "@/components/stream/CalcChannels.astro";
 import Alarms from "@/components/stream/Alarms.astro";
 import Contact from "@/components/contact/Contact.astro";
 import RigettiBanner from "@/components/rigetti/Banner.astro";
-import { enabled } from "@/flags";
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import logo from "@synnaxlabs/lyra/static/logo/icon-white-favicon.svg";
@@ -44,11 +43,13 @@ const structuredData = {
         organization,
         {
             "@type": "SoftwareApplication",
-            name: "Synnax",
+            name: "Synnax Desktop",
             description: DESCRIPTION,
             applicationCategory: "DeveloperApplication",
-            operatingSystem: "Windows, macOS, Linux",
+            operatingSystem: "macOS, Windows",
             url: "https://www.synnaxlabs.com",
+            downloadUrl: "https://docs.synnaxlabs.com/releases/desktop/download",
+            offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
             softwareHelp: {
                 "@type": "CreativeWork",
                 url: "https://docs.synnaxlabs.com",
@@ -67,11 +68,9 @@ const structuredData = {
     />
     <Hero />
     <Divider.Divider direction="x" />
-    {enabled("rigetti") && (
-        <div class="partnership-placement" id="partnership">
-            <RigettiBanner />
-        </div>
-    )}
+    <div class="partnership-placement" id="partnership">
+        <RigettiBanner />
+    </div>
     <Visualize />
     <Divider.Divider direction="x" />
     <Automate />

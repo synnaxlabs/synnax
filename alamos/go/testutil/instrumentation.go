@@ -12,7 +12,6 @@ package testutil
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -24,8 +23,11 @@ import (
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/testutil"
-	"github.com/uptrace/uptrace-go/uptrace"
-	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/sdk/resource"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -53,27 +55,45 @@ func (c InstrumentationConfig) Override(
 	return c
 }
 
-var defaultInstrumentationConfig = InstrumentationConfig{
-	Trace:  new(false),
-	Log:    new(false),
-	Report: new(false),
-}
-
 func serviceName() string { return lo.Must(os.Hostname()) }
 
-const devDSN = "http://synnax_dev@localhost:14317/2"
+// devDSN names the project of the dev Uptrace collector, which takes OTLP over HTTP at
+// devEndpoint.
+const (
+	devDSN      = "http://synnax_dev@localhost:14317/2"
+	devEndpoint = "localhost:14318"
+)
 
+// newTracer returns a Tracer that exports to the dev collector.
 func newTracer(serviceName string) *alamos.Tracer {
 	ginkgo.GinkgoHelper()
 	commit := testutil.MustSucceed(exec.Command("git", "rev-parse", "HEAD").Output())
-	uptrace.ConfigureOpentelemetry(
-		uptrace.WithDSN(devDSN),
-		uptrace.WithServiceName(serviceName),
-		uptrace.WithServiceVersion(strings.TrimSpace(string(commit))),
+	exporter := testutil.MustSucceed(otlptracehttp.New(
+		context.Background(),
+		otlptracehttp.WithEndpoint(devEndpoint),
+		otlptracehttp.WithInsecure(),
+		otlptracehttp.WithHeaders(map[string]string{"uptrace-dsn": devDSN}),
+		otlptracehttp.WithCompression(otlptracehttp.GzipCompression),
+	))
+	provider := sdktrace.NewTracerProvider(
+		sdktrace.WithBatcher(exporter),
+		sdktrace.WithResource(resource.NewSchemaless(
+			attribute.String("service.name", serviceName),
+			attribute.String("service.version", strings.TrimSpace(string(commit))),
+		)),
 	)
+	// The dev collector does not run during tests, so the final flush fails.
+	ginkgo.DeferCleanup(func(ctx context.Context) {
+		if err := provider.Shutdown(ctx); err != nil {
+			ginkgo.GinkgoWriter.Printf("failed to flush telemetry: %v\n", err)
+		}
+	})
 	return testutil.MustSucceed(alamos.NewTracer(alamos.TracingConfig{
-		OtelProvider:   otel.GetTracerProvider(),
-		OtelPropagator: otel.GetTextMapPropagator(),
+		OtelProvider: provider,
+		OtelPropagator: propagation.NewCompositeTextMapPropagator(
+			propagation.TraceContext{},
+			propagation.Baggage{},
+		),
 	}))
 }
 
@@ -90,25 +110,22 @@ func newReports() *alamos.Reporter {
 }
 
 // Instrumentation builds Instrumentation from the given config. When tracing is enabled
-// it configures the process-global OpenTelemetry SDK and registers a Ginkgo
-// DeferCleanup that shuts the SDK back down when the enclosing node finishes, releasing
-// the SDK's background goroutines so they do not leak. It must therefore be called from
-// within a Ginkgo node (a spec, BeforeEach, BeforeAll, BeforeSuite, etc.).
+// it registers a Ginkgo DeferCleanup that shuts the tracer down when the enclosing node
+// finishes, so its goroutines do not leak. It must therefore be called from within a
+// Ginkgo node (a spec, BeforeEach, BeforeAll, BeforeSuite, etc.).
 func Instrumentation(key string, cfgs ...InstrumentationConfig) alamos.Instrumentation {
 	ginkgo.GinkgoHelper()
-	cfg, err := config.New(defaultInstrumentationConfig, cfgs...)
+	cfg, err := config.New(InstrumentationConfig{
+		Trace:  new(false),
+		Log:    new(false),
+		Report: new(false),
+	}, cfgs...)
 	if err != nil {
 		zap.S().Fatal(err)
 	}
 	var options []alamos.Option
 	if *cfg.Trace {
 		options = append(options, alamos.WithTracer(newTracer(serviceName())))
-		// uptrace.Shutdown flushes buffered spans and metrics to the dev collector
-		// (devDSN) as it stops the SDK. That collector is not running during tests, so
-		// the flush fails with a connection error — but the SDK's background goroutines
-		// stop regardless, which is all this cleanup needs. Drop the upload error so a
-		// clean teardown does not fail the suite.
-		ginkgo.DeferCleanup(func(ctx context.Context) { _ = uptrace.Shutdown(ctx) })
 	}
 	if *cfg.Log {
 		options = append(options, alamos.WithLogger(newLogger()))
@@ -141,7 +158,7 @@ func PanicLogger() alamos.Instrumentation {
 	cfg.Level.SetLevel(zap.PanicLevel)
 	l := testutil.MustSucceed(alamos.NewLogger(alamos.LoggerConfig{ZapConfig: cfg}))
 	return alamos.New(
-		fmt.Sprintf("synnax-testing-%s", uuid.New().String()),
+		"synnax-testing-"+uuid.New().String(),
 		alamos.WithLogger(l),
 	)
 }

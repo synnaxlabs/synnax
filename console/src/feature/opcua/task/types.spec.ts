@@ -7,33 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { OPCUA } from "@/feature/opcua";
-import { SERVER_CERTIFICATE } from "@/feature/opcua/testutil";
-
-describe("OPC UA Scan Task Types", () => {
-  it("should parse null scan config as empty object", () => {
-    const result = OPCUA.Task.SCAN_SCHEMAS.config.safeParse(null);
-    expect(result.success).toBe(true);
-    expect(result.data).toEqual({});
-  });
-
-  it("should parse undefined scan config as empty object", () => {
-    const result = OPCUA.Task.SCAN_SCHEMAS.config.safeParse(undefined);
-    expect(result.success).toBe(true);
-    expect(result.data).toEqual({});
-  });
-
-  it("should accept null statusData", () => {
-    expect(z.validate(OPCUA.Task.SCAN_SCHEMAS.statusData, null)).toBe(true);
-  });
-
-  it("should accept undefined statusData", () => {
-    expect(z.validate(OPCUA.Task.SCAN_SCHEMAS.statusData, undefined)).toBe(true);
-  });
-});
 
 describe("OPC UA Write Task Types", () => {
   it("should validate the write config", () => {
@@ -49,7 +27,7 @@ describe("OPC UA Write Task Types", () => {
           nodeName: "test",
         },
       ],
-      device: "1",
+      device: uuid.create(),
     };
     const result = OPCUA.Task.WRITE_SCHEMAS.config.safeParse(config);
     expect(result.success).toBe(true);
@@ -59,8 +37,8 @@ describe("OPC UA Write Task Types", () => {
 
 describe("OPC UA Read Task Config Validation", () => {
   const createConfig = (channels: Partial<OPCUA.Task.ReadChannel>[]) => ({
-    device: "dev",
-    arrayMode: false,
+    device: uuid.create(),
+    sampling: { type: "unary" },
     sampleRate: 50,
     streamRate: 25,
     channels: channels.map((overrides, i) => ({
@@ -82,33 +60,68 @@ describe("OPC UA Read Task Config Validation", () => {
     );
   });
 
-  it("should reject a node ID used by multiple channels", () => {
+  it("should warn at each node ID used by multiple channels", () => {
     const result = OPCUA.Task.deployReadConfigZ.safeParse(
       createConfig([{ nodeId: "ns=1;s=dup" }, { nodeId: "ns=1;s=dup" }]),
     );
     expect(result.success).toBe(false);
-    expect(
-      result.error?.issues.some(({ message }) => message.includes("already been used")),
-    ).toBe(true);
+    expect(result.error?.issues).toEqual(
+      [0, 1].map((i) =>
+        expect.objectContaining({
+          path: ["channels", i, "nodeId"],
+          message: "This node ID has already been used elsewhere in the configuration",
+          params: { variant: "warning" },
+        }),
+      ),
+    );
   });
 
-  it("should reject multiple channels marked as index", () => {
+  it("should accept channels that read different fields of one node", () => {
+    const result = OPCUA.Task.deployReadConfigZ.safeParse(
+      createConfig([
+        { nodeId: "ns=1;s=motor", field: "Speed" },
+        { nodeId: "ns=1;s=motor", field: "Position.Y" },
+      ]),
+    );
+    expect(result.success).toBe(true);
+  });
+
+  it("should warn at each channel that reads the same field of one node", () => {
+    const result = OPCUA.Task.deployReadConfigZ.safeParse(
+      createConfig([
+        { nodeId: "ns=1;s=motor", field: "Speed" },
+        { nodeId: "ns=1;s=motor", field: "Speed" },
+      ]),
+    );
+    expect(result.error?.issues).toEqual(
+      [0, 1].map((i) =>
+        expect.objectContaining({
+          path: ["channels", i, "nodeId"],
+          message: "This field has already been used elsewhere in the configuration",
+        }),
+      ),
+    );
+  });
+
+  it("should reject each channel marked as index when there are several", () => {
     const result = OPCUA.Task.deployReadConfigZ.safeParse(
       createConfig([{ isIndex: true }, { isIndex: true }]),
     );
     expect(result.success).toBe(false);
-    expect(
-      result.error?.issues.some(({ message }) =>
-        message.includes("Only one channel can be marked as an index"),
+    expect(result.error?.issues).toEqual(
+      [0, 1].map((i) =>
+        expect.objectContaining({
+          path: ["channels", i, "isIndex"],
+          message: "Only one channel can be marked as an index channel",
+        }),
       ),
-    ).toBe(true);
+    );
   });
 
   it("should reject an array size larger than the sample rate", () => {
     const config = {
       ...createConfig([{}]),
-      arrayMode: true,
-      arraySize: 100,
+      sampling: { type: "array", size: 100 },
     };
     const result = OPCUA.Task.deployReadConfigZ.safeParse(config);
     expect(result.success).toBe(false);
@@ -119,19 +132,43 @@ describe("OPC UA Read Task Config Validation", () => {
     ).toBe(true);
   });
 
-  it("should reject a non-positive array size", () => {
+  it("should reject an enabled structure field channel in array mode", () => {
+    const result = OPCUA.Task.deployReadConfigZ.safeParse({
+      ...createConfig([{ field: "Speed" }, { field: "Speed", disabled: true }, {}]),
+      sampling: { type: "array", size: 5 },
+    });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({
+        path: ["channels", 0, "nodeId"],
+        message: "Array sampling cannot read structure fields",
+      }),
+    ]);
+  });
+
+  it.each([0, 1.5])("should reject an array size of %d", (size) => {
     const config = {
       ...createConfig([{}]),
-      arrayMode: true,
-      arraySize: 0,
+      sampling: { type: "array", size },
     };
     const result = OPCUA.Task.deployReadConfigZ.safeParse(config);
     expect(result.success).toBe(false);
-    expect(
-      result.error?.issues.some(({ message }) =>
-        message.includes("Array size must be a positive integer"),
-      ),
-    ).toBe(true);
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({
+        path: ["sampling", "size"],
+        message: "Array size must be a positive integer",
+      }),
+    ]);
+  });
+
+  it("should require a server before deploy", () => {
+    const result = OPCUA.Task.deployReadConfigZ.safeParse({
+      ...createConfig([{}]),
+      device: undefined,
+    });
+    expect(result.error?.issues).toContainEqual(
+      expect.objectContaining({ path: ["device"], message: "Device is required" }),
+    );
   });
 
   it("should reject a stream rate outside of (0, 10000]", () => {
@@ -145,6 +182,19 @@ describe("OPC UA Read Task Config Validation", () => {
         message.includes("Stream rate must be between 0 and 10000"),
       ),
     ).toBe(true);
+  });
+
+  it("should check the stream rate when a node ID warning shows", () => {
+    const result = OPCUA.Task.deployReadConfigZ.safeParse({
+      ...createConfig([{ nodeId: "ns=1;s=dup" }, { nodeId: "ns=1;s=dup" }]),
+      streamRate: 100,
+    });
+    expect(result.error?.issues).toContainEqual(
+      expect.objectContaining({
+        path: ["streamRate"],
+        message: "Stream rate must be less than or equal to the sample rate",
+      }),
+    );
   });
 });
 
@@ -160,7 +210,7 @@ describe("OPC UA Write Task Config Validation", () => {
       name: "",
     });
     const result = OPCUA.Task.deployWriteConfigZ.safeParse({
-      device: "dev",
+      device: uuid.create(),
       channels: [channel(0, 55), channel(1, 55)],
     });
     expect(result.success).toBe(false);
@@ -169,35 +219,6 @@ describe("OPC UA Write Task Config Validation", () => {
         message.includes("used for multiple channels"),
       ),
     ).toBe(true);
-  });
-});
-
-describe("Scanned Nodes", () => {
-  it("should default a scanned node's key to its node ID", () => {
-    const result = OPCUA.Task.SCAN_SCHEMAS.statusData.parse({
-      channels: [
-        {
-          dataType: "float32",
-          isArray: false,
-          name: "Node A",
-          nodeClass: "Variable",
-          nodeId: "ns=2;s=A",
-        },
-      ],
-    });
-    expect(result).toMatchObject({ channels: [{ key: "ns=2;s=A" }] });
-  });
-});
-
-describe("Scan command replies", () => {
-  it("should parse a certificate reply", () => {
-    const reply = { current: SERVER_CERTIFICATE, next: SERVER_CERTIFICATE };
-    expect(OPCUA.Task.SCAN_SCHEMAS.statusData.parse(reply)).toEqual(reply);
-  });
-
-  it("should parse a failed test connection reply with the server certificate", () => {
-    const reply = { serverCertificate: SERVER_CERTIFICATE };
-    expect(OPCUA.Task.SCAN_SCHEMAS.statusData.parse(reply)).toEqual(reply);
   });
 });
 

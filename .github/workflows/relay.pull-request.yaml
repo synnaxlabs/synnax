@@ -1,0 +1,195 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Starts the workflows that act on a pull request. Those hold write access or secrets,
+# so they run from the default branch through a dispatch, never from a pull request
+# event. This file runs from the pull request, and a token can dispatch only for a
+# branch of this repository, so a fork reaches none of them. CONTRIBUTING.md says what a
+# maintainer does for a fork. A member dispatches the review of a fork, and Sedosaur
+# reviews only a head that a maintainer approved.
+
+name: Relay - Pull request
+run-name: ${{ github.event.pull_request.number }}
+
+on:
+  pull_request:
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - edited
+      - ready_for_review
+      - converted_to_draft
+      - labeled
+      - unlabeled
+      - review_requested
+      - auto_merge_enabled
+
+permissions: {}
+
+jobs:
+  relay:
+    name: Relay pull request
+    # The gate and auto-merge read only the review/ labels, the draft state, the base,
+    # and the head. Sedosaur edits the body after each review, so an edit that keeps the
+    # base starts nothing. Auto-merge turning on starts only Merge - Auto, which updates
+    # a behind release pull request.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository && github.actor
+      != 'dependabot[bot]' && (!contains(fromJSON('["labeled", "unlabeled", "edited",
+      "review_requested"]'), github.event.action) || startsWith(github.event.label.name,
+      'review/') || github.event.label.name == 'agent/needs-human' ||
+      github.event.changes.base)
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+      issues: read
+      pull-requests: read
+    env:
+      AGENT_LOGINS: ${{ vars.AGENT_LOGINS }}
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      REF: ${{ github.event.repository.default_branch }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the default branch scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Start Check - Review
+        if: github.event.action != 'auto_merge_enabled'
+        run: |
+          .github/scripts/gh_api.sh \
+            "repos/$GH_REPO/actions/workflows/check.review.yaml/dispatches" \
+            -X POST -f ref="$REF" -f "inputs[pr]=$PR"
+
+      - name: Start Merge - Auto
+        run: |
+          .github/scripts/gh_api.sh \
+            "repos/$GH_REPO/actions/workflows/merge.auto.yaml/dispatches" \
+            -X POST -f ref="$REF" -f "inputs[pr]=$PR"
+
+      - name: Start Agent - Shepherd
+        if:
+          github.event.action == 'unlabeled' && github.event.label.name ==
+          'agent/needs-human'
+        run: |
+          verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd 1)
+          echo "Gate: $verdict"
+          [ "${verdict%% *}" != skip ] || exit 0
+          .github/scripts/gh_api.sh \
+            "repos/$GH_REPO/actions/workflows/agent.shepherd.yaml/dispatches" \
+            -X POST -f ref="$REF" -f "inputs[pr]=$PR"
+
+  sedosaur:
+    name: Relay review request
+    # Asks Sedosaur for a review when a pull request opens, reopens, leaves draft, gets a
+    # push, or gets a new base. The request waits two minutes, and a newer push replaces
+    # it, so a burst of pushes gets one review.
+    if: >-
+      contains(fromJSON('["opened", "reopened", "ready_for_review", "synchronize",
+      "edited"]'), github.event.action) && !github.event.pull_request.draft &&
+      !github.event.pull_request.head.repo.fork && github.actor != 'dependabot[bot]' &&
+      (github.event.action != 'edited' || github.event.changes.base)
+    concurrency:
+      group: relay-sedosaur-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      REF: ${{ github.event.repository.default_branch }}
+    steps:
+      - name: Checkout the default branch scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      # A newer run replaces a queued one, so a request made while a repeat waits is a
+      # repeat too. A dispatch that fails with a 5xx can still start a run, so a failed
+      # dispatch is sent again only when no run for this request started since.
+      - name: Start Review - Sedosaur
+        run: |
+          sleep 120
+          runs=repos/$GH_REPO/actions/workflows/review.sedosaur.yaml/runs
+          waiting=$(.github/scripts/gh_api.sh "$runs?per_page=100" --jq '
+            [.workflow_runs[] | select(.display_title == "\(env.PR) repeat" and
+              .status != "in_progress" and .status != "completed")] | length')
+          repeat=false
+          export TITLE=$PR
+          if [ "$waiting" -gt 0 ]; then
+            repeat=true
+            TITLE="$PR repeat"
+          fi
+          export SINCE
+          # A minute early, in case the clock of the runner is ahead of GitHub.
+          SINCE=$(date -u -d '-1 minute' +%Y-%m-%dT%H:%M:%SZ)
+          for attempt in 1 2 3 4; do
+            if gh workflow run review.sedosaur.yaml --ref "$REF" -f pr="$PR" \
+              -f repeat="$repeat"; then
+              exit 0
+            fi
+            sleep $((attempt * 15))
+            # The created filter of the API lags, so the runs are filtered here.
+            started=$(.github/scripts/gh_api.sh "$runs?per_page=100" --jq '
+              [.workflow_runs[] | select(.display_title == env.TITLE and
+                .created_at >= env.SINCE)] | length')
+            if [ "$started" -gt 0 ]; then
+              echo "The failed dispatch started a review"
+              exit 0
+            fi
+          done
+          echo "Could not dispatch the review after 4 attempts" >&2
+          exit 1
+
+  dismiss:
+    name: Relay new review request
+    # Only a request from the person who wrote the pull request dismisses the change
+    # requests of a reviewer. An agent cannot lift the block of a person, and a team
+    # request or another writer's request starts nothing.
+    if: >-
+      github.event.action == 'review_requested' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.requested_reviewer.login != '' && github.event.sender.login ==
+      github.event.pull_request.user.login && !contains(fromJSON(vars.AGENT_LOGINS ||
+      '["synnax-claude-code[bot]", "synnax-codex[bot]"]'), github.event.sender.login)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      REF: ${{ github.event.repository.default_branch }}
+      REVIEWER: ${{ github.event.requested_reviewer.login }}
+    steps:
+      - name: Checkout the default branch scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Start Dismiss - Review
+        run: |
+          .github/scripts/gh_api.sh \
+            "repos/$GH_REPO/actions/workflows/dismiss.review.yaml/dispatches" \
+            -X POST -f ref="$REF" -f "inputs[pr]=$PR" -f "inputs[reviewer]=$REVIEWER"

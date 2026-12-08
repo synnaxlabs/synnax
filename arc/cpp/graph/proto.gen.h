@@ -62,7 +62,11 @@ inline std::pair<::arc::graph::pb::Edge, x::errors::Error> Edge::to_proto() cons
         if (err) return {{}, err};
         *pb.mutable_target() = v;
     }
-    pb.set_kind(static_cast<::arc::ir::pb::EdgeKind>(this->kind));
+    {
+        auto [v, err] = ::arc::ir::edge_kind_to_pb(this->kind);
+        if (err) return {{}, err};
+        pb.set_kind(v);
+    }
     pb.set_key(this->key);
     return {pb, x::errors::NIL};
 }
@@ -80,7 +84,11 @@ Edge::from_proto(const ::arc::graph::pb::Edge &pb) {
         if (err) return {{}, err};
         cpp.target = v;
     }
-    cpp.kind = static_cast<::arc::ir::EdgeKind>(pb.kind());
+    {
+        auto [v, err] = ::arc::ir::edge_kind_from_pb(pb.kind());
+        if (err) return {{}, err};
+        cpp.kind = v;
+    }
     cpp.key = pb.key();
     return {cpp, x::errors::NIL};
 }

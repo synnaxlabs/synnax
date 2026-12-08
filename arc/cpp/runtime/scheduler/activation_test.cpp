@@ -7,6 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <array>
+#include <cstring>
+#include <new>
+
 #include "gtest/gtest.h"
 
 #include "x/cpp/telem/telem.h"
@@ -22,16 +26,8 @@ using namespace testutil;
 TEST_F(SchedulerTest, GatedScopeDoesNotExecuteBeforeActivation) {
     auto &trigger = mock("trigger");
     auto &stage_node = mock("stage_node");
-    ir::Handle act{"trigger", "output"};
-    auto gated = parallel_scope("stage", {stratum_of({ir::node_member("stage_node")})});
-    gated.activations = {{.on = act, .kind = ir::EdgeKind::Conditional}};
-    auto ir = program_of(
-        {ir_node("trigger", {"output"}), ir_node("stage_node")},
-        {},
-        root_scope({ir::node_member("trigger"), ir::scope_member(std::move(gated))})
-    );
-    const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    const auto s = build(gated_stage());
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(trigger.next_called, 1);
     EXPECT_EQ(stage_node.next_called, 0);
 }
@@ -39,42 +35,23 @@ TEST_F(SchedulerTest, GatedScopeDoesNotExecuteBeforeActivation) {
 TEST_F(SchedulerTest, GatedScopeActivatesOnceHandleFires) {
     mock("trigger", {true});
     auto &stage_node = mock("stage_node");
-    ir::Handle act{"trigger", "output"};
-    auto gated = parallel_scope("stage", {stratum_of({ir::node_member("stage_node")})});
-    gated.activations = {{.on = act, .kind = ir::EdgeKind::Conditional}};
-    auto ir = program_of(
-        {ir_node("trigger", {"output"}), ir_node("stage_node")},
-        {},
-        root_scope({ir::node_member("trigger"), ir::scope_member(std::move(gated))})
-    );
-    const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    const auto s = build(gated_stage());
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(stage_node.next_called, 1);
     EXPECT_EQ(stage_node.reset_called, 1);
     // Stays active without re-activating; the entry member fired once.
-    s->next(
-        {.elapsed = 2 * x::telem::MILLISECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MILLISECOND));
     EXPECT_EQ(stage_node.next_called, 1);
     EXPECT_EQ(stage_node.reset_called, 1);
 }
 
-// Stopping a program calls Scheduler::reset outside any cycle, so the context it
-// hands nodes still holds the last cycle's stamp. The stage re-activation on the
-// next run resets the node again from inside a cycle, so nothing carries the old
-// stamp into a value a downstream node can read.
+// Stopping a program calls Scheduler::reset outside any cycle, which hands nodes a
+// zero cycle instead of the last cycle's stamp. The stage re-activation on the next
+// run resets the node again from inside that cycle.
 TEST_F(SchedulerTest, ReactivationAfterResetStampsFromTheNewCycle) {
     mock("trigger", {true});
     auto &stage_node = mock("stage_node");
-    ir::Handle act{"trigger", "output"};
-    auto gated = parallel_scope("stage", {stratum_of({ir::node_member("stage_node")})});
-    gated.activations = {{.on = act, .kind = ir::EdgeKind::Conditional}};
-    auto ir = program_of(
-        {ir_node("trigger", {"output"}), ir_node("stage_node")},
-        {},
-        root_scope({ir::node_member("trigger"), ir::scope_member(std::move(gated))})
-    );
-    const auto s = build(std::move(ir));
+    const auto s = build(gated_stage());
 
     const auto first = x::telem::TimeStamp(5 * x::telem::SECOND);
     s->next(
@@ -86,7 +63,7 @@ TEST_F(SchedulerTest, ReactivationAfterResetStampsFromTheNewCycle) {
     EXPECT_EQ(stage_node.reset_now[0], first);
 
     (*s).reset();
-    EXPECT_EQ(stage_node.reset_now.back(), first);
+    EXPECT_EQ(stage_node.reset_now.back(), x::telem::TimeStamp(0));
 
     const auto second = x::telem::TimeStamp(9 * x::telem::SECOND);
     s->next(
@@ -95,6 +72,20 @@ TEST_F(SchedulerTest, ReactivationAfterResetStampsFromTheNewCycle) {
          .reason = node::RunReason::TimerTick}
     );
     EXPECT_EQ(stage_node.reset_now.back(), second);
+}
+
+// A build activates the root before any cycle runs. On reused heap memory, a stamp left
+// unset would reach every top-level source as an entry stamp no sample can pass.
+TEST_F(SchedulerTest, BuildActivatesRootWithZeroCycle) {
+    auto &n = mock("n");
+    auto ir = program_of({ir_node("n")}, {}, root_scope({ir::node_member("n")}));
+    alignas(Scheduler) std::array<unsigned char, sizeof(Scheduler)> storage{};
+    std::memset(storage.data(), 0x7F, storage.size());
+    auto *s = new (storage.data()) Scheduler(std::move(ir), this->nodes);
+    const auto reset_now = n.reset_now;
+    s->~Scheduler();
+    ASSERT_EQ(reset_now.size(), 1);
+    EXPECT_EQ(reset_now[0], x::telem::TimeStamp(0));
 }
 
 // Anonymous top-level scopes cannot be referenced by `=>` from source, so the
@@ -109,7 +100,7 @@ TEST_F(SchedulerTest, AnonymousTopLevelAlwaysScopeAutoActivates) {
         root_scope({ir::scope_member(std::move(anon))})
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(n.reset_called, 1);
     EXPECT_EQ(n.next_called, 1);
 }
@@ -127,7 +118,7 @@ TEST_F(SchedulerTest, NamedTopLevelGatedScopeWithoutHandleStaysInert) {
         root_scope({ir::scope_member(std::move(gated))})
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(n.reset_called, 0);
     EXPECT_EQ(n.next_called, 0);
 }
@@ -151,7 +142,7 @@ TEST_F(SchedulerTest, CascadeResetsNestedAlwaysScopeOnActivation) {
         root_scope({ir::node_member("trigger"), ir::scope_member(std::move(outer))})
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(inner.reset_called, 1);
     EXPECT_EQ(inner.next_called, 1);
 }
@@ -176,7 +167,7 @@ TEST_F(SchedulerTest, CascadeThroughNestedAlwaysScopesAtDepth) {
         root_scope({ir::scope_member(std::move(outer))})
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(leaf.reset_called, 1);
     EXPECT_EQ(leaf.next_called, 1);
 }
@@ -208,7 +199,7 @@ TEST_F(SchedulerTest, IndependentTopLevelGatedScopes) {
         )
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(a.next_called, 1);
     EXPECT_EQ(b.next_called, 0);
 }
@@ -231,7 +222,7 @@ TEST_F(SchedulerTest, MixedContinuousAndConditionalInSameGraph) {
         )
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(b.next_called, 1);
     EXPECT_EQ(c.next_called, 1);
 }

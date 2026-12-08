@@ -10,6 +10,7 @@
 import { log as clientLog, type log, type Synnax as Client } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Log, Panel as PlutoPanel } from "@synnaxlabs/pluto";
+import type { aether } from "@synnaxlabs/pluto/ether";
 import { id } from "@synnaxlabs/x";
 import { act, render, within } from "@testing-library/react";
 import {
@@ -29,7 +30,7 @@ let projectKey: string | undefined;
 const project = async (): Promise<string> =>
   (projectKey ??= (await client.projects.create({ name: id.create() })).key);
 
-// loadLog primes key's flux cache through the production retrieve path. The single-hook
+// loadLog primes key's Flux cache through the production retrieve path. The single-hook
 // bootstrap keeps the suspending useEnsure from being followed by other hooks,
 // a shape that trips a React 19 concurrent-replay error.
 const loadLog = async (Wrapper: FC<PropsWithChildren>, key: string): Promise<void> => {
@@ -54,28 +55,37 @@ export interface RenderLogOptions {
   preloadedState?: (key: string) => ConsolePreloadedState;
   /** The client the component renders against; defaults to the root client. */
   as?: Client;
+  /** Extra Aether components, for a component that needs the worker. */
+  additionalRegistry?: aether.ComponentRegistry;
 }
 
 // renderLog creates a log on the server, mounts Component inside the panel and tab
 // scopes of a seeded resource tab (the way the mosaic renders a tab) with the log
-// loaded into the flux cache, and returns the render result plus the Redux store and
+// loaded into the Flux cache, and returns the render result plus the Redux store and
 // log key.
 export const renderLog = async (
   Component: ComponentType,
-  { log: logOverrides, preloadedState, as = client }: RenderLogOptions = {},
+  {
+    log: logOverrides,
+    preloadedState,
+    as = client,
+    additionalRegistry,
+  }: RenderLogOptions = {},
 ) => {
-  const created = await client.logs.create(await project(), {
+  const created = await client.logs.create({
+    project: await project(),
     name: "Test Log",
     ...logOverrides,
   });
   const { wrapper: Wrapper, store } = await createConsoleWrapper({
     client: as,
     preloadedState: preloadedState?.(created.key),
+    additionalRegistry,
   });
   await loadLog(Wrapper, created.key);
   const { panelKey, tabKey } = await createResourceTab(
     client,
-    clientLog.ontologyID(created.key),
+    clientLog.resourceID(created.key),
   );
   await primePanel(Wrapper, panelKey);
   // The toolbar suspends on channel fetches; a tree that suspends inside a sync

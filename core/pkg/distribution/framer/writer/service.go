@@ -7,41 +7,34 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package writer exposes the Synnax cluster for framed writes as a monolithic data
-// space. It provides a Writer interface that automatically handles the distribution of
-// writes across the cluster. It also provides a StreamWriter interface that enables the
-// user to optimize the concurrency of writes by passing requests and receiving
-// responses through a channel (implementing the confluence.Segment interface).
-//
-// As Synnax is in its early stages, the writer package still has a number of issues,
-// the most relevant of which is a lack of proper distributed transaction support. This
-// means that commits that succeed on one node may fail on another. Caveat emptor.
+// Package writer writes frames to channels. It provides a Writer with a method-based
+// interface, and a StreamWriter that passes requests and responses through streams
+// (implementing the confluence.Segment interface).
 package writer
 
 import (
 	"context"
+	"slices"
 	"sync/atomic"
 	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/cluster"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
-	"github.com/synnaxlabs/synnax/pkg/distribution/proxy"
-	"github.com/synnaxlabs/synnax/pkg/storage/ts"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
+	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -73,11 +66,13 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	Sync *bool
-	// ControlSubject is an identifier for the writer.
+	// ControlSubject identifies the writer in control transfers.
+	//
+	// [REQUIRED] - The name is required. The key defaults to a new UUID.
 	ControlSubject control.Subject
 	// Keys are the channel keys to write to. At least one key must be provided. All
 	// Frames written to the Writer must have a array specified for each key, and all
-	// series must be the same length (i.e. calls Frame.Even must return true).
+	// series must be the same length.
 	//
 	// [REQUIRED]
 	Keys channel.Keys
@@ -95,23 +90,22 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Start telem.TimeStamp
-	// AutoIndexPersistInterval is the interval at which commits to the index will be
-	// persisted. To persist every commit to guarantee minimal loss of data, set
-	// AutoIndexPersistInterval to AlwaysAutoPersist.
+	// AutoIndexPersistInterval is the least time between two syncs of auto commits. To
+	// sync every auto commit, so that no committed sample is lost, set it to
+	// AlwaysIndexPersistOnAutoCommit. A writer that does not auto commit syncs every
+	// commit.
 	//
 	// [OPTIONAL] - Defaults to 1s.
 	AutoIndexPersistInterval telem.TimeSpan
-	// Mode sets the persistence and streaming mode for the writer. The default mode is
-	// WriterModePersistStream.
+	// Mode sets whether the writer persists its frames, streams them, or both.
 	//
-	// [OPTIONAL] - Defaults to WriterModePersistStream.
+	// [OPTIONAL] - Defaults to ModePersistStream.
 	Mode Mode
-	// AutoIndex causes each leaseholder to generate timestamps for any index channel
-	// local to it (and in the writer's Keys) whose series is omitted from a Write
-	// frame. The first sample in each Write call is stamped with telem.Now() on the
-	// leaseholder that owns the index; remaining samples in the same call are spaced
-	// 1ns apart. A per-leaseholder high-water mark guarantees strict monotonicity
-	// across Write calls for indexes owned by that leaseholder.
+	// AutoIndex causes the writer to generate timestamps for any index channel in its
+	// Keys whose series is omitted from a Write frame. The first sample in each Write
+	// call is stamped with telem.Now(), or 1ns after Start or after the last auto stamp
+	// of the index when either is later; remaining samples in the same call are spaced
+	// 1ns apart.
 	//
 	// When AutoIndex is true and the caller's Keys reference data channels whose index
 	// channels are not also in Keys, those index channels are implicitly added to the
@@ -120,29 +114,6 @@ type Config struct {
 	// [OPTIONAL] - Defaults to false.
 	AutoIndex *bool
 }
-
-func (c Config) setKeyAuthorities(authorities []keyAuthority) Config {
-	c.Authorities = make([]control.Authority, len(authorities))
-	c.Keys = make([]channel.Key, len(authorities))
-	for i, authority := range authorities {
-		c.Authorities[i] = authority.authority
-		c.Keys[i] = authority.key
-	}
-	return c
-}
-
-// keyAuthority is a temporary struct that lets us shard channel keys across multiple
-// nodes in the cluster. Most importantly, it implements proxy.Entry so that we can
-// correctly split by host.
-type keyAuthority struct {
-	key       channel.Key
-	authority control.Authority
-}
-
-var _ proxy.Entry = keyAuthority{}
-
-// Lease implements proxy.Entry.
-func (k keyAuthority) Lease() node.Key { return k.key.Lease() }
 
 var _ config.Config[Config] = Config{}
 
@@ -154,7 +125,7 @@ func DefaultConfig() Config {
 		ControlSubject:           control.Subject{Key: uuid.New().String()},
 		Authorities:              []control.Authority{control.AuthorityAbsolute},
 		ErrOnUnauthorized:        new(false),
-		Mode:                     ts.WriterModePersistStream,
+		Mode:                     ModePersistStream,
 		EnableAutoCommit:         new(true),
 		AutoIndexPersistInterval: 1 * telem.Second,
 		Sync:                     new(false),
@@ -162,44 +133,56 @@ func DefaultConfig() Config {
 	}
 }
 
-// keyAuthorities returns a slice of keyAuthority structs that can be used to shard
-// channel keys across multiple nodes in the cluster. This method should only be called
-// after the config has been validated.
-func (c Config) keyAuthorities() []keyAuthority {
-	authorities := make([]keyAuthority, len(c.Keys))
+// split returns a copy of c holding only the channels that Cesium stores, a copy
+// holding only the leased virtual channels in virtual, and the keys of the free
+// channels. Each copy gives each of its channels its own authority. It must only be
+// called after c has been validated.
+func (c Config) split(
+	virtual set.Set[channel.Key],
+) (stored, leased Config, free channel.Keys) {
+	stored, leased = c, c
+	stored.Keys = make(channel.Keys, 0, len(c.Keys))
+	stored.Authorities = make([]control.Authority, 0, len(c.Keys))
+	leased.Keys, leased.Authorities = nil, nil
 	for i, key := range c.Keys {
-		authorities[i] = keyAuthority{
-			key:       key,
-			authority: c.Authorities[i%len(c.Authorities)],
+		auth := c.Authorities[i%len(c.Authorities)]
+		switch {
+		case key.Free():
+			free = append(free, key)
+		case virtual.Contains(key):
+			leased.Keys = append(leased.Keys, key)
+			leased.Authorities = append(leased.Authorities, auth)
+		default:
+			stored.Keys = append(stored.Keys, key)
+			stored.Authorities = append(stored.Authorities, auth)
 		}
 	}
-	return authorities
+	return stored, leased, free
 }
 
-func (c Config) toStorage() ts.WriterConfig {
-	return ts.WriterConfig{
-		ControlSubject:           c.ControlSubject,
-		Channels:                 c.Keys.Storage(),
-		Start:                    c.Start,
-		Authorities:              c.Authorities,
-		ErrOnUnauthorized:        c.ErrOnUnauthorized,
-		Mode:                     c.Mode,
-		EnableAutoCommit:         c.EnableAutoCommit,
-		AutoIndexPersistInterval: c.AutoIndexPersistInterval,
-		Sync:                     c.Sync,
-		AutoIndex:                c.AutoIndex,
-	}
+// controlled returns c without its free channels, which have no control.
+func (c Config) controlled() Config {
+	controlled, _, _ := c.split(nil)
+	return controlled
 }
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
 	v := validate.New("distribution.framer.writer")
 	v.NotEmptySlice("keys", c.Keys)
-	v.NotEmptyString("control_subject.key", c.ControlSubject.Key)
+	v.Exec(func() error {
+		return validate.PathedError(c.ControlSubject.Validate(), "control_subject")
+	})
 	v.NotNil("enable_auto_commit", c.EnableAutoCommit)
 	v.NotNil("sync", c.Sync)
 	v.NotNil("err_on_unauthorized", c.ErrOnUnauthorized)
 	v.NotNil("auto_index", c.AutoIndex)
+	v.Ternaryf(
+		"mode",
+		c.Mode < ModePersistStream || c.Mode > ModeStreamOnly,
+		"unknown writer mode %d",
+		c.Mode,
+	)
 	v.Ternaryf(
 		"authorities",
 		len(c.Authorities) != 1 && len(c.Authorities) != len(c.Keys),
@@ -239,25 +222,27 @@ func (c Config) Override(other Config) Config {
 
 // ServiceConfig is the configuration for opening a Writer Service.
 type ServiceConfig struct {
-	// Transport is the network transport for sending and receiving writes from other
-	// nodes in the cluster.
+	// Writes is where writers send every frame they write, for the relay to stream.
 	//
 	// [REQUIRED]
-	Transport Transport
-	// FreeWrites is the write pipeline where samples from free channels should be
-	// written.
+	Writes confluence.Inlet[relay.Response]
+	// RelayStopped closes when the relay stops. Writes then skip the relay.
 	//
 	// [REQUIRED]
-	FreeWrites confluence.Inlet[relay.Response]
-	// HostResolver is used to resolve the host address for nodes in the cluster in
-	// order to route writes.
-	//
-	// [REQUIRED]
-	HostResolver cluster.HostResolver
+	RelayStopped <-chan struct{}
 	// TS is the local time series store to write to.
 	//
 	// [REQUIRED]
-	TS *ts.DB
+	TS *cesium.DB
+	// PointerLogEnabled is true when TS is on its pointer log layout. The sessions on a
+	// clock then share one writer, and on the old layout each keeps its own.
+	//
+	// [OPTIONAL] - Defaults to false.
+	PointerLogEnabled *bool
+	// Clock times the AutoIndexPersistInterval of each writer. It must be monotonic.
+	//
+	// [OPTIONAL] - Defaults to xtime.Real.
+	Clock xtime.Clock
 	// Instrumentation is for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -269,87 +254,100 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 // Validate implements config.Config.
 func (cfg ServiceConfig) Validate() error {
 	v := validate.New("distribution.framer.writer")
-	v.NotNil("transport", cfg.Transport)
-	v.NotNil("free_writes", cfg.FreeWrites)
-	v.NotNil("host_resolver", cfg.HostResolver)
+	v.NotNil("writes", cfg.Writes)
+	v.NotNil("relay_stopped", cfg.RelayStopped)
 	v.NotNil("ts", cfg.TS)
+	v.NotNil("pointer_log_enabled", cfg.PointerLogEnabled)
+	v.NotNil("clock", cfg.Clock)
 	return v.Error()
 }
 
 // Override implements config.Config.
 func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
-	cfg.Transport = override.Nil(cfg.Transport, other.Transport)
-	cfg.FreeWrites = override.Nil(cfg.FreeWrites, other.FreeWrites)
-	cfg.HostResolver = override.Nil(cfg.HostResolver, other.HostResolver)
+	cfg.Writes = override.Nil(cfg.Writes, other.Writes)
+	cfg.RelayStopped = override.Nil(cfg.RelayStopped, other.RelayStopped)
 	cfg.TS = override.Nil(cfg.TS, other.TS)
+	cfg.PointerLogEnabled = override.Nil(cfg.PointerLogEnabled, other.PointerLogEnabled)
+	cfg.Clock = override.Nil(cfg.Clock, other.Clock)
 	cfg.Instrumentation = override.Zero(cfg.Instrumentation, other.Instrumentation)
 	return cfg
 }
 
-// FreeIndexResolver resolves the index channels of free channels, whose records live
-// above the distribution layer. The service-layer channel service implements this
-// interface and is registered via Service.SetFreeIndexResolver.
-type FreeIndexResolver interface {
-	// ResolveFreeIndexes returns the index channel key for each free channel in keys
-	// that has an index. Free frames are stamped with per-index alignments derived from
-	// this map. Any error is propagated to the caller opening the writer.
-	ResolveFreeIndexes(
-		context.Context, channel.Keys,
-	) (map[channel.Key]channel.Key, error)
-}
-
 // Service is the central service for the writer package, allowing the caller to open
-// Writers and StreamWriters for writing data to the cluster.
+// Writers and StreamWriters for writing data to channels.
 type Service struct {
-	server *server
 	// freeWriteAlignments tracks per-index alignment counters shared across all writers
 	// opened on this service, so concurrent free writers stamp distinct alignment
 	// domains.
 	freeWriteAlignments *freeWriteAlignments
-	// resolver looks up free channel indexes at open time. Set once at startup via
-	// SetFreeIndexResolver; opening a writer on free channels fails until it is set.
-	resolver atomic.Pointer[FreeIndexResolver]
+	// resolver looks up the records of free and virtual channels at open time.
+	resolver atomic.Pointer[channel.Resolver]
+	claims   *claims
+	controls *controls
 	cfg      ServiceConfig
 }
 
-// SetFreeIndexResolver injects the resolver used to look up free channel indexes when
-// a writer is opened. It must be called before opening writers on free channels; the
-// service layer registers its channel service here at startup.
-func (s *Service) SetFreeIndexResolver(r FreeIndexResolver) { s.resolver.Store(&r) }
+// ControlStates returns the state of control over each channel that a writer controls.
+func (s *Service) ControlStates() []ControlState { return s.controls.states() }
 
-// NewService opens the writer service using the given configuration. Also binds a
-// server to the given transport for receiving writes from other nodes in the cluster.
+// OnControlUpdate calls handler with each batch of control transfers between writers.
+func (s *Service) OnControlUpdate(
+	handler func(context.Context, ControlUpdate),
+) observe.Disconnect {
+	return s.controls.updates.OnChange(handler)
+}
+
+// ClaimDelete claims keys, which are stored or leased virtual channels, for a delete
+// and returns the function that releases the claim, which the caller calls once. While
+// the claim holds, a writer open on one of keys waits. ClaimDelete fails with an error
+// that wraps cesium.ErrOpen when a writer holds one of keys.
+func (s *Service) ClaimDelete(keys channel.Keys) (release func(), err error) {
+	return s.claims.claim(keys)
+}
+
+// NameHolder returns err with a refusal of a time range that a writer holds rewritten
+// to name that writer and the part of the time range it holds, as the refusal of a
+// writer open does.
+func (s *Service) NameHolder(err error) error {
+	return s.controls.nameHolder(err)
+}
+
+// SetChannelResolver injects the resolver used to look up the records of free and
+// virtual channels when a writer is opened. It must be called before opening writers on
+// such channels.
+func (s *Service) SetChannelResolver(r channel.Resolver) { s.resolver.Store(&r) }
+
+// NewService opens the writer service using the given configuration.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(ServiceConfig{}, cfgs...)
+	cfg, err := config.New(
+		ServiceConfig{Clock: xtime.Real, PointerLogEnabled: new(false)},
+		cfgs...,
+	)
 	if err != nil {
 		return nil, err
 	}
 	return &Service{
-		cfg:    cfg,
-		server: startServer(cfg),
+		cfg:      cfg,
+		claims:   newClaims(),
+		controls: newControls(cfg.Instrumentation),
 		freeWriteAlignments: &freeWriteAlignments{
-			counters: make(map[channel.Key]*cesium.AlignmentCounter),
+			counters: make(map[channel.Key]*telem.AlignmentCounter),
 		},
 	}, nil
 }
 
 const (
-	synchronizerAddr      = address.Address("synchronizer")
-	peerSenderAddr        = address.Address("peer_sender")
-	gatewayWriterAddr     = address.Address("gateway_writer")
-	freeWriterAddr        = address.Address("free_writer")
-	peerGatewaySwitchAddr = address.Address("peer_gateway_free_switch")
-	sequencerAddr         = address.Address("sequencer")
+	synchronizerAddr  = address.Address("synchronizer")
+	storageWriterAddr = address.Address("storage_writer")
+	freeWriterAddr    = address.Address("free_writer")
+	switchAddr        = address.Address("switch")
+	sequencerAddr     = address.Address("sequencer")
 )
 
 // Open a new writer using the given configuration. The provided context is used to
 // control the lifetime of goroutines spawned by the writer. If the given context is
 // cancelled, the writer will immediately abort all pending writes and return an error.
 func (s *Service) Open(ctx context.Context, cfgs ...Config) (*Writer, error) {
-	sCtx, cancel := signal.WithCancel(
-		ctx,
-		signal.WithInstrumentation(s.cfg.Instrumentation),
-	)
 	cfg, err := config.New(DefaultConfig(), cfgs...)
 	if err != nil {
 		return nil, err
@@ -358,6 +356,10 @@ func (s *Service) Open(ctx context.Context, cfgs ...Config) (*Writer, error) {
 	if err != nil {
 		return nil, err
 	}
+	sCtx, cancel := signal.WithCancel(
+		ctx,
+		signal.WithInstrumentation(s.cfg.Instrumentation),
+	)
 	req := confluence.NewStream[Request]()
 	res := confluence.NewStream[Response]()
 	seg.InFrom(req)
@@ -385,123 +387,251 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 		return nil, err
 	}
 
+	stored, virtual, records, err := s.resolve(ctx, cfg.Keys)
+	if err != nil {
+		return nil, err
+	}
+	var virtualKeys set.Set[channel.Key]
+	if len(virtual) > 0 {
+		virtualKeys = make(set.Set[channel.Key], len(virtual))
+		for _, ch := range virtual {
+			virtualKeys.Add(channel.Key(ch.Key))
+		}
+	}
 	var (
-		hostKey = s.cfg.HostResolver.HostKey()
-		batch   = proxy.BatchFactory[keyAuthority](
-			hostKey,
-		).Batch(cfg.keyAuthorities())
+		storedCfg, leased, freeKeys = cfg.split(virtualKeys)
+		hasStorage                  = len(storedCfg.Keys) > 0
+		// A writer with stored channels gates and writes its leased virtual channels in
+		// its session, so that each command makes one control update.
+		freeLeased        = !hasStorage && len(leased.Keys) > 0
+		hasFree           = len(freeKeys) > 0 || freeLeased
 		pipe              = plumber.New()
 		receiverAddresses []address.Address
 		routeSequencerTo  address.Address
-		hasPeer           = len(batch.Peers) > 0
-		hasGateway        = len(batch.Gateway) > 0
-		hasFree           = len(batch.Free) > 0
+		freeIndexes       map[channel.Key]channel.Key
+		alignments        map[channel.Key]telem.Alignment
+		releaseLeased     func()
 	)
 
-	// Resolve free channel indexes and alignments before any pipeline resources are
-	// opened, so a failure requires no cleanup.
-	var (
-		freeIndexes    map[channel.Key]channel.Key
-		freeAlignments map[channel.Key]telem.Alignment
-	)
-	if hasFree {
-		rp := s.resolver.Load()
-		if rp == nil || *rp == nil {
-			return nil, errors.New(
-				"cannot open a writer on free channels: no free index resolver configured",
-			)
-		}
-		freeKeys := lo.Map(batch.Free, func(ka keyAuthority, _ int) channel.Key {
-			return ka.key
-		})
-		if freeIndexes, err = (*rp).ResolveFreeIndexes(ctx, freeKeys); err != nil {
+	// Reserve the write alignments before any pipeline resources are opened, so a
+	// failure requires no cleanup.
+	if len(freeKeys) > 0 {
+		freeIndexes = freeIndexesOf(freeKeys, records)
+	}
+	if len(freeKeys) > 0 || len(leased.Keys) > 0 {
+		if alignments, err = s.freeWriteAlignments.reserve(
+			slices.Concat(freeKeys, leased.Keys),
+			freeIndexes,
+		); err != nil {
 			return nil, err
 		}
-		freeAlignments, err = s.freeWriteAlignments.reserve(freeIndexes)
-		if err != nil {
+	}
+	// The hold comes before the Cesium open, and the gates after it, so that no other
+	// session's transfer or write waits on either.
+	if len(leased.Keys) > 0 {
+		if releaseLeased, err = s.holdLeased(ctx, leased); err != nil {
 			return nil, err
 		}
 	}
 
 	pipe.SetSegment(sequencerAddr, &sequencer{})
 	pipe.SetSegment(synchronizerAddr, newSynchronizer(
-		len(batch.Peers)+lo.Ternary(hasGateway, 1, 0)+lo.Ternary(hasFree, 1, 0),
+		lo.Ternary(hasStorage, 1, 0)+lo.Ternary(hasFree, 1, 0),
+		*cfg.Sync,
 		s.cfg.Instrumentation,
 	))
 
-	switchTargets := make([]address.Address, 0, 3)
-	var peerSenders map[address.Address]freighter.StreamSenderCloser[Request]
-	if hasPeer {
-		routeSequencerTo = peerSenderAddr
-		switchTargets = append(switchTargets, peerSenderAddr)
-		sender, receivers, _receiverAddresses, senders, err := s.openManyPeers(
-			ctx,
-			cfg,
-			batch.Peers,
-		)
+	if hasStorage {
+		routeSequencerTo = storageWriterAddr
+		w, err := s.newStorage(ctx, storedCfg, cfg.controlled(), stored, leasedChannels{
+			keys:     leased.Keys,
+			channels: virtual,
+			aligner:  newAligner(leased.Keys, nil, alignments),
+			release:  releaseLeased,
+		})
 		if err != nil {
+			if releaseLeased != nil {
+				releaseLeased()
+			}
 			return nil, err
 		}
-		peerSenders = senders
-		pipe.SetSink(peerSenderAddr, sender)
-		receiverAddresses = _receiverAddresses
-		for i, receiver := range receivers {
-			pipe.SetSource(_receiverAddresses[i], receiver)
-		}
-	}
-
-	if hasGateway {
-		routeSequencerTo = gatewayWriterAddr
-		switchTargets = append(switchTargets, gatewayWriterAddr)
-		w, err := s.newGateway(ctx, cfg.setKeyAuthorities(batch.Gateway))
-		if err != nil {
-			// The peer streams already opened remote writers that hold control over
-			// their channels; close them so that control is released.
-			return nil, s.closePeerClients(peerSenders, err)
-		}
-		pipe.SetSegment(gatewayWriterAddr, w)
-		receiverAddresses = append(receiverAddresses, gatewayWriterAddr)
+		pipe.SetSegment(storageWriterAddr, w)
+		receiverAddresses = append(receiverAddresses, storageWriterAddr)
 	}
 
 	if hasFree {
 		routeSequencerTo = freeWriterAddr
-		switchTargets = append(switchTargets, freeWriterAddr)
+		var (
+			keys = freeKeys
+			g    *gates
+		)
+		if freeLeased {
+			keys = slices.Concat(freeKeys, leased.Keys)
+			var transfers []transfer
+			if g, transfers, err = s.controls.openGates(leased, virtual); err != nil {
+				releaseLeased()
+				return nil, err
+			}
+			s.controls.notify(transfers)
+		}
 		w := s.newFree(
 			cfg.Mode,
 			*cfg.Sync,
-			freeIndexes,
-			freeAlignments,
+			newAligner(keys, freeIndexes, alignments),
 			cfg.ControlSubject.Group,
+			g,
+			lo.Ternary(freeLeased, releaseLeased, nil),
 		)
 		pipe.SetSegment(freeWriterAddr, w)
 		receiverAddresses = append(receiverAddresses, freeWriterAddr)
 	}
 
-	if len(switchTargets) > 1 {
-		routeSequencerTo = peerGatewaySwitchAddr
+	var sw func(context.Context, Request, map[address.Address]Request) error
+	if hasStorage && hasFree {
+		routeSequencerTo = switchAddr
+		sw = switchFree
+	}
+	return newSegment(pipe, receiverAddresses, routeSequencerTo, sw), nil
+}
+
+// holdLeased holds the channels of leased against a delete. The hold waits out a delete
+// claim, so it reads the records of the channels again once it holds them: a channel
+// that a delete removed fails as not found. It returns the function that releases the
+// hold.
+func (s *Service) holdLeased(ctx context.Context, leased Config) (func(), error) {
+	release, err := s.claims.hold(ctx, leased.Keys)
+	if err != nil {
+		return nil, err
+	}
+	if _, _, _, err = s.resolve(ctx, leased.Keys); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
+}
+
+// resolve returns the Cesium channels of the keys that Cesium stores, the channels of
+// the leased virtual keys, and the records of the free and leased virtual keys.
+func (s *Service) resolve(
+	ctx context.Context,
+	keys channel.Keys,
+) (
+	stored, virtual []cesium.Channel,
+	records map[channel.Key]channel.Channel,
+	err error,
+) {
+	var (
+		unresolved channel.Keys
+		notFound   map[channel.Key]error
+	)
+	stored = make([]cesium.Channel, 0, len(keys))
+	for _, k := range keys {
+		if k.Free() {
+			unresolved = append(unresolved, k)
+			continue
+		}
+		ch, err := s.cfg.TS.RetrieveChannel(ctx, uint32(k))
+		if errors.Is(err, cesium.ErrChannelNotFound) {
+			if notFound == nil {
+				notFound = make(map[channel.Key]error)
+			}
+			unresolved = append(unresolved, k)
+			notFound[k] = err
+			continue
+		}
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		stored = append(stored, ch)
+	}
+	if len(unresolved) == 0 {
+		return stored, nil, nil, nil
+	}
+	rp := s.resolver.Load()
+	if rp == nil || *rp == nil {
+		return nil, nil, nil, errors.New(
+			"cannot open a writer on free or virtual channels: no channel resolver " +
+				"configured",
+		)
+	}
+	if records, err = (*rp).Resolve(ctx, unresolved); err != nil {
+		return nil, nil, nil, err
+	}
+	for _, k := range unresolved {
+		if k.Free() {
+			continue
+		}
+		r, ok := records[k]
+		if !ok || !r.LeasedVirtual() {
+			return nil, nil, nil, notFound[k]
+		}
+		virtual = append(virtual, cesium.Channel{Key: uint32(k), Virtual: true})
+	}
+	return stored, virtual, records, nil
+}
+
+// freeIndexesOf returns the index of each free channel in keys whose record has one.
+func freeIndexesOf(
+	keys channel.Keys,
+	records map[channel.Key]channel.Channel,
+) map[channel.Key]channel.Key {
+	indexes := make(map[channel.Key]channel.Key)
+	for _, k := range keys {
+		if r, ok := records[k]; ok && r.Index() != 0 {
+			indexes[k] = r.Index()
+		}
+	}
+	return indexes
+}
+
+// newSegment connects the sequencer to routeSequencerTo and the receivers to the
+// synchronizer, then returns pipe as a segment from the sequencer to the synchronizer.
+// When routeSequencerTo is the switch, it also routes the switch sw to the receivers.
+func newSegment(
+	pipe *plumber.Pipeline,
+	receiverAddresses []address.Address,
+	routeSequencerTo address.Address,
+	sw func(context.Context, Request, map[address.Address]Request) error,
+) *plumber.Segment[Request, Response] {
+	if routeSequencerTo == switchAddr {
 		pipe.SetSegment(
-			peerGatewaySwitchAddr,
-			newPeerGatewayFreeSwitch(hostKey, hasPeer, hasGateway, hasFree),
+			switchAddr,
+			&confluence.BatchSwitch[Request, Request]{Switch: sw},
 		)
 		plumber.MultiRouter[Request]{
-			SourceTargets: []address.Address{peerGatewaySwitchAddr},
-			SinkTargets:   switchTargets,
+			SourceTargets: []address.Address{switchAddr},
+			SinkTargets:   receiverAddresses,
 			Stitch:        plumber.StitchWeave,
-			Capacity:      len(switchTargets) * 5,
+			Capacity:      len(receiverAddresses) * 5,
 		}.MustRoute(pipe)
 	}
-
 	pipe.MustConnect[Request](sequencerAddr, routeSequencerTo, 30)
-
 	plumber.MultiRouter[Response]{
 		SourceTargets: receiverAddresses,
 		SinkTargets:   []address.Address{synchronizerAddr},
 		Stitch:        plumber.StitchUnary,
 		Capacity:      len(receiverAddresses),
 	}.MustRoute(pipe)
-
 	seg := &plumber.Segment[Request, Response]{Pipeline: pipe}
 	lo.Must0(seg.RouteInletTo(sequencerAddr))
 	lo.Must0(seg.RouteOutletFrom(synchronizerAddr))
-	return seg, nil
+	return seg
+}
+
+// sendWrite sends res to writes, and skips it once relayStopped closes, so a write
+// never waits on a relay that stopped.
+func sendWrite(
+	ctx context.Context,
+	writes confluence.Inlet[relay.Response],
+	relayStopped <-chan struct{},
+	res relay.Response,
+) error {
+	select {
+	case writes.Inlet() <- res:
+		return nil
+	case <-relayStopped:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }

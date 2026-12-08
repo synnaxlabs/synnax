@@ -39,22 +39,25 @@ const (
 type Aggregation int32
 
 const (
-	Aggregation_AGGREGATION_MIN_MAX  Aggregation = 0
-	Aggregation_AGGREGATION_AVERAGE  Aggregation = 1
-	Aggregation_AGGREGATION_DECIMATE Aggregation = 2
+	Aggregation_AGGREGATION_UNSPECIFIED Aggregation = 0
+	Aggregation_AGGREGATION_MIN_MAX     Aggregation = 1
+	Aggregation_AGGREGATION_AVERAGE     Aggregation = 2
+	Aggregation_AGGREGATION_DECIMATE    Aggregation = 3
 )
 
 // Enum value maps for Aggregation.
 var (
 	Aggregation_name = map[int32]string{
-		0: "AGGREGATION_MIN_MAX",
-		1: "AGGREGATION_AVERAGE",
-		2: "AGGREGATION_DECIMATE",
+		0: "AGGREGATION_UNSPECIFIED",
+		1: "AGGREGATION_MIN_MAX",
+		2: "AGGREGATION_AVERAGE",
+		3: "AGGREGATION_DECIMATE",
 	}
 	Aggregation_value = map[string]int32{
-		"AGGREGATION_MIN_MAX":  0,
-		"AGGREGATION_AVERAGE":  1,
-		"AGGREGATION_DECIMATE": 2,
+		"AGGREGATION_UNSPECIFIED": 0,
+		"AGGREGATION_MIN_MAX":     1,
+		"AGGREGATION_AVERAGE":     2,
+		"AGGREGATION_DECIMATE":    3,
 	}
 )
 
@@ -83,6 +86,80 @@ func (x Aggregation) Number() protoreflect.EnumNumber {
 // Deprecated: Use Aggregation.Descriptor instead.
 func (Aggregation) EnumDescriptor() ([]byte, []int) {
 	return file_x_go_telem_pb_telem_proto_rawDescGZIP(), []int{0}
+}
+
+// NumericDataType is a fixed-width integer or float data type.
+type NumericDataType int32
+
+const (
+	NumericDataType_NUMERIC_DATA_TYPE_UNSPECIFIED NumericDataType = 0
+	NumericDataType_NUMERIC_DATA_TYPE_FLOAT_64    NumericDataType = 1
+	NumericDataType_NUMERIC_DATA_TYPE_FLOAT_32    NumericDataType = 2
+	NumericDataType_NUMERIC_DATA_TYPE_INT_64      NumericDataType = 3
+	NumericDataType_NUMERIC_DATA_TYPE_INT_32      NumericDataType = 4
+	NumericDataType_NUMERIC_DATA_TYPE_INT_16      NumericDataType = 5
+	NumericDataType_NUMERIC_DATA_TYPE_INT_8       NumericDataType = 6
+	NumericDataType_NUMERIC_DATA_TYPE_UINT_64     NumericDataType = 7
+	NumericDataType_NUMERIC_DATA_TYPE_UINT_32     NumericDataType = 8
+	NumericDataType_NUMERIC_DATA_TYPE_UINT_16     NumericDataType = 9
+	NumericDataType_NUMERIC_DATA_TYPE_UINT_8      NumericDataType = 10
+)
+
+// Enum value maps for NumericDataType.
+var (
+	NumericDataType_name = map[int32]string{
+		0:  "NUMERIC_DATA_TYPE_UNSPECIFIED",
+		1:  "NUMERIC_DATA_TYPE_FLOAT_64",
+		2:  "NUMERIC_DATA_TYPE_FLOAT_32",
+		3:  "NUMERIC_DATA_TYPE_INT_64",
+		4:  "NUMERIC_DATA_TYPE_INT_32",
+		5:  "NUMERIC_DATA_TYPE_INT_16",
+		6:  "NUMERIC_DATA_TYPE_INT_8",
+		7:  "NUMERIC_DATA_TYPE_UINT_64",
+		8:  "NUMERIC_DATA_TYPE_UINT_32",
+		9:  "NUMERIC_DATA_TYPE_UINT_16",
+		10: "NUMERIC_DATA_TYPE_UINT_8",
+	}
+	NumericDataType_value = map[string]int32{
+		"NUMERIC_DATA_TYPE_UNSPECIFIED": 0,
+		"NUMERIC_DATA_TYPE_FLOAT_64":    1,
+		"NUMERIC_DATA_TYPE_FLOAT_32":    2,
+		"NUMERIC_DATA_TYPE_INT_64":      3,
+		"NUMERIC_DATA_TYPE_INT_32":      4,
+		"NUMERIC_DATA_TYPE_INT_16":      5,
+		"NUMERIC_DATA_TYPE_INT_8":       6,
+		"NUMERIC_DATA_TYPE_UINT_64":     7,
+		"NUMERIC_DATA_TYPE_UINT_32":     8,
+		"NUMERIC_DATA_TYPE_UINT_16":     9,
+		"NUMERIC_DATA_TYPE_UINT_8":      10,
+	}
+)
+
+func (x NumericDataType) Enum() *NumericDataType {
+	p := new(NumericDataType)
+	*p = x
+	return p
+}
+
+func (x NumericDataType) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (NumericDataType) Descriptor() protoreflect.EnumDescriptor {
+	return file_x_go_telem_pb_telem_proto_enumTypes[1].Descriptor()
+}
+
+func (NumericDataType) Type() protoreflect.EnumType {
+	return &file_x_go_telem_pb_telem_proto_enumTypes[1]
+}
+
+func (x NumericDataType) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use NumericDataType.Descriptor instead.
+func (NumericDataType) EnumDescriptor() ([]byte, []int) {
+	return file_x_go_telem_pb_telem_proto_rawDescGZIP(), []int{1}
 }
 
 // TimeRange is a time interval defined by a start and end timestamp. The range is
@@ -231,7 +308,7 @@ func (x *ReductionLimitPayload) GetAggregation() Aggregation {
 	if x != nil {
 		return x.Aggregation
 	}
-	return Aggregation_AGGREGATION_MIN_MAX
+	return Aggregation_AGGREGATION_UNSPECIFIED
 }
 
 func (x *ReductionLimitPayload) GetPointLimit() uint32 {
@@ -342,11 +419,25 @@ const file_x_go_telem_pb_telem_proto_rawDesc = "" +
 	"\tReduction\x12<\n" +
 	"\x06stride\x18\x01 \x01(\v2\".x.telem.pb.ReductionStridePayloadH\x00R\x06stride\x129\n" +
 	"\x05limit\x18\x02 \x01(\v2!.x.telem.pb.ReductionLimitPayloadH\x00R\x05limitB\t\n" +
-	"\avariant*Y\n" +
-	"\vAggregation\x12\x17\n" +
-	"\x13AGGREGATION_MIN_MAX\x10\x00\x12\x17\n" +
-	"\x13AGGREGATION_AVERAGE\x10\x01\x12\x18\n" +
-	"\x14AGGREGATION_DECIMATE\x10\x02B\x88\x01\n" +
+	"\avariant*v\n" +
+	"\vAggregation\x12\x1b\n" +
+	"\x17AGGREGATION_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13AGGREGATION_MIN_MAX\x10\x01\x12\x17\n" +
+	"\x13AGGREGATION_AVERAGE\x10\x02\x12\x18\n" +
+	"\x14AGGREGATION_DECIMATE\x10\x03*\xe6\x02\n" +
+	"\x0fNumericDataType\x12!\n" +
+	"\x1dNUMERIC_DATA_TYPE_UNSPECIFIED\x10\x00\x12\x1e\n" +
+	"\x1aNUMERIC_DATA_TYPE_FLOAT_64\x10\x01\x12\x1e\n" +
+	"\x1aNUMERIC_DATA_TYPE_FLOAT_32\x10\x02\x12\x1c\n" +
+	"\x18NUMERIC_DATA_TYPE_INT_64\x10\x03\x12\x1c\n" +
+	"\x18NUMERIC_DATA_TYPE_INT_32\x10\x04\x12\x1c\n" +
+	"\x18NUMERIC_DATA_TYPE_INT_16\x10\x05\x12\x1b\n" +
+	"\x17NUMERIC_DATA_TYPE_INT_8\x10\x06\x12\x1d\n" +
+	"\x19NUMERIC_DATA_TYPE_UINT_64\x10\a\x12\x1d\n" +
+	"\x19NUMERIC_DATA_TYPE_UINT_32\x10\b\x12\x1d\n" +
+	"\x19NUMERIC_DATA_TYPE_UINT_16\x10\t\x12\x1c\n" +
+	"\x18NUMERIC_DATA_TYPE_UINT_8\x10\n" +
+	"B\x88\x01\n" +
 	"\x0ecom.x.telem.pbB\n" +
 	"TelemProtoP\x01Z github.com/synnaxlabs/x/telem/pb\xa2\x02\x03XTP\xaa\x02\n" +
 	"X.Telem.Pb\xca\x02\n" +
@@ -364,19 +455,20 @@ func file_x_go_telem_pb_telem_proto_rawDescGZIP() []byte {
 	return file_x_go_telem_pb_telem_proto_rawDescData
 }
 
-var file_x_go_telem_pb_telem_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_x_go_telem_pb_telem_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
 var file_x_go_telem_pb_telem_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_x_go_telem_pb_telem_proto_goTypes = []any{
 	(Aggregation)(0),               // 0: x.telem.pb.Aggregation
-	(*TimeRange)(nil),              // 1: x.telem.pb.TimeRange
-	(*ReductionStridePayload)(nil), // 2: x.telem.pb.ReductionStridePayload
-	(*ReductionLimitPayload)(nil),  // 3: x.telem.pb.ReductionLimitPayload
-	(*Reduction)(nil),              // 4: x.telem.pb.Reduction
+	(NumericDataType)(0),           // 1: x.telem.pb.NumericDataType
+	(*TimeRange)(nil),              // 2: x.telem.pb.TimeRange
+	(*ReductionStridePayload)(nil), // 3: x.telem.pb.ReductionStridePayload
+	(*ReductionLimitPayload)(nil),  // 4: x.telem.pb.ReductionLimitPayload
+	(*Reduction)(nil),              // 5: x.telem.pb.Reduction
 }
 var file_x_go_telem_pb_telem_proto_depIdxs = []int32{
 	0, // 0: x.telem.pb.ReductionLimitPayload.aggregation:type_name -> x.telem.pb.Aggregation
-	2, // 1: x.telem.pb.Reduction.stride:type_name -> x.telem.pb.ReductionStridePayload
-	3, // 2: x.telem.pb.Reduction.limit:type_name -> x.telem.pb.ReductionLimitPayload
+	3, // 1: x.telem.pb.Reduction.stride:type_name -> x.telem.pb.ReductionStridePayload
+	4, // 2: x.telem.pb.Reduction.limit:type_name -> x.telem.pb.ReductionLimitPayload
 	3, // [3:3] is the sub-list for method output_type
 	3, // [3:3] is the sub-list for method input_type
 	3, // [3:3] is the sub-list for extension type_name
@@ -398,7 +490,7 @@ func file_x_go_telem_pb_telem_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_x_go_telem_pb_telem_proto_rawDesc), len(file_x_go_telem_pb_telem_proto_rawDesc)),
-			NumEnums:      1,
+			NumEnums:      2,
 			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   0,

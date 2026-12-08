@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan } from "@synnaxlabs/x";
+import { breaker, TimeSpan } from "@synnaxlabs/x";
 import { z } from "zod";
 
 export type Product = "console" | "core" | "driver" | "desktop";
@@ -25,6 +25,10 @@ const TAG = /^(console|core|driver|desktop)\/v(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?
 /** Builds the tag a product release carries, such as `console/v0.59.0`. */
 export const tag = (product: Product, version: string): string =>
   `${product}/v${version}`;
+
+/** Returns the train of a version, such as `0.61` for `0.61.4`. */
+export const train = (version: string): string =>
+  version.split(".").slice(0, 2).join(".");
 
 /** Builds the download URL of an asset on a product release. */
 export const assetURL = (product: Product, version: string, asset: string): string =>
@@ -74,15 +78,34 @@ const releaseZ = z.object({
   tag_name: z.string(),
   draft: z.boolean(),
   prerelease: z.boolean(),
+  /** An ISO 8601 time, or null on a draft. */
+  published_at: z.string().nullable(),
 });
 const listingZ = z.array(releaseZ);
 
 export type Release = z.infer<typeof releaseZ>;
 
+const trainOf = ({ order: [major, minor] }: Parsed): string => `${major}.${minor}`;
+
+const published = function* (
+  releases: Release[],
+  product: Product,
+  channel: Channel,
+): Generator<Parsed> {
+  for (const release of releases) {
+    if (release.draft) continue;
+    const parsed = parse(release.tag_name);
+    if (parsed == null || parsed.product !== product) continue;
+    if (channel === "stable" && (parsed.candidate || release.prerelease)) continue;
+    yield parsed;
+  }
+};
+
 /**
  * Finds the highest version among the listed releases of a product. Semver order,
  * never release date, so a hotfix on an old train never outranks the current one.
  * @param channel - `stable` skips candidates; `next` ranks candidates with stables.
+ * @param train - Keeps to one train, such as `0.61`.
  * @returns The version without the tag prefix, such as `0.59.0`, or null if the
  * product has no published release on the channel.
  */
@@ -90,26 +113,47 @@ export const highest = (
   releases: Release[],
   product: Product,
   channel: Channel,
+  train?: string,
 ): string | null => {
   let best: Parsed | null = null;
-  for (const release of releases) {
-    if (release.draft) continue;
-    const parsed = parse(release.tag_name);
-    if (parsed == null || parsed.product !== product) continue;
-    if (channel === "stable" && (parsed.candidate || release.prerelease)) continue;
+  for (const parsed of published(releases, product, channel)) {
+    if (train != null && trainOf(parsed) !== train) continue;
     if (best == null || compare(parsed.order, best.order) > 0) best = parsed;
   }
   return best?.version ?? null;
 };
 
+const trains = (releases: Release[], product: Product): string[] => {
+  const orders = new Map<string, number[]>();
+  for (const parsed of published(releases, product, "stable"))
+    orders.set(trainOf(parsed), parsed.order);
+  return [...orders].sort(([, a], [, b]) => compare(b, a)).map(([train]) => train);
+};
+
 export interface Options {
-  /** Raises the GitHub API rate limit. Unauthenticated lookups still work. */
-  token?: string;
+  /**
+   * Resolves to a GitHub token that raises the API rate limit. Unauthenticated lookups
+   * still work.
+   */
+  token?: () => Promise<string>;
   /** How long one listing serves lookups. Defaults to five minutes. */
   ttl?: TimeSpan;
+  /** The train the docs describe, such as `0.61`. `documented` keeps to it. */
+  train?: string;
+  /**
+   * Paces the retries of a page that fails with a 5xx status. Defaults to three
+   * retries over seven seconds.
+   */
+  retry?: breaker.Config;
   fetch?: typeof fetch;
   now?: () => number;
 }
+
+const DEFAULT_RETRY: breaker.Config = {
+  baseInterval: TimeSpan.seconds(1),
+  maxRetries: 3,
+  scale: 2,
+};
 
 interface Listing {
   releases: Promise<Release[]>;
@@ -118,8 +162,10 @@ interface Listing {
 
 /** Looks up the latest product versions from GitHub releases, caching the listing. */
 export class Releases {
-  private readonly token?: string;
+  private readonly token?: () => Promise<string>;
   private readonly ttl: number;
+  private readonly train?: string;
+  private readonly retry: breaker.Config;
   private readonly fetcher: typeof fetch;
   private readonly now: () => number;
   private listing: Listing | null = null;
@@ -127,11 +173,15 @@ export class Releases {
   constructor({
     token,
     ttl = TimeSpan.minutes(5),
+    train,
+    retry = DEFAULT_RETRY,
     fetch: fetcher = globalThis.fetch,
     now = Date.now,
   }: Options = {}) {
     this.token = token;
     this.ttl = ttl.milliseconds;
+    this.train = train;
+    this.retry = retry;
     this.fetcher = fetcher;
     this.now = now;
   }
@@ -146,6 +196,72 @@ export class Releases {
     if (version == null)
       throw new Error(`GitHub lists no ${channel} ${product} release`);
     return version;
+  }
+
+  /**
+   * Returns the newest stable release of a product that the docs describe. Desktop has
+   * its own version line, so it takes the newest stable release.
+   * @throws {Error} if the API is unreachable or lists no such release.
+   */
+  async documented(product: Product): Promise<string> {
+    if (product === "desktop" || this.train == null) return await this.latest(product);
+    return await this.onTrain(product, this.train);
+  }
+
+  /**
+   * Returns the newest stable release of a product on the train before the documented
+   * one, such as `0.61.4` when the docs describe `0.62`.
+   * @throws {Error} if the API is unreachable or lists no earlier train.
+   */
+  async previous(product: Product): Promise<string> {
+    const current = train(await this.documented(product));
+    const listed = await this.trains(product);
+    const index = listed.indexOf(current);
+    const earlier = index < 0 ? undefined : listed[index + 1];
+    if (earlier == null)
+      throw new Error(`GitHub lists no stable ${product} release before ${current}`);
+    return await this.onTrain(product, earlier);
+  }
+
+  /**
+   * Returns the newest release of a product on a train, such as `0.60`.
+   * @param channel - `stable` (default) or `next`, which includes candidates.
+   * @throws {Error} if the API is unreachable or lists no such release.
+   */
+  async onTrain(
+    product: Product,
+    train: string,
+    channel: Channel = "stable",
+  ): Promise<string> {
+    const version = highest(await this.list(), product, channel, train);
+    if (version == null)
+      throw new Error(
+        `GitHub lists no ${channel} ${product} release on train ${train}`,
+      );
+    return version;
+  }
+
+  /**
+   * Lists the trains with a stable release of a product, newest first.
+   * @throws {Error} if the API is unreachable.
+   */
+  async trains(product: Product): Promise<string[]> {
+    return trains(await this.list(), product);
+  }
+
+  /**
+   * Returns when the stable release of a product version was published, or null if the
+   * version has no stable release.
+   * @param version - The version without the tag prefix, such as `0.59.0`.
+   * @throws {Error} if the API is unreachable.
+   */
+  async publishedAt(product: Product, version: string): Promise<Date | null> {
+    const name = tag(product, version);
+    if (parse(name)?.candidate !== false) return null;
+    const release = (await this.list()).find(
+      ({ tag_name, draft, prerelease }) => tag_name === name && !draft && !prerelease,
+    );
+    return release?.published_at == null ? null : new Date(release.published_at);
   }
 
   private list(): Promise<Release[]> {
@@ -166,11 +282,14 @@ export class Releases {
   // legacy one, so the walk stops at the first page without a product release.
   private async fetchListing(): Promise<Release[]> {
     const headers: Record<string, string> = { Accept: "application/vnd.github+json" };
-    if (this.token != null) headers.Authorization = `Bearer ${this.token}`;
+    if (this.token != null) headers.Authorization = `Bearer ${await this.token()}`;
     const releases: Release[] = [];
     let url: string | null = API_URL;
     for (let page = 0; url != null && page < MAX_PAGES; page++) {
-      const response: Response = await this.fetcher(url, { headers });
+      const retries = new breaker.Breaker(this.retry);
+      let response: Response = await this.fetcher(url, { headers });
+      while (response.status >= 500 && (await retries.wait()))
+        response = await this.fetcher(url, { headers });
       if (!response.ok)
         throw new Error(`GitHub releases API returned ${response.status}`);
       const listed = listingZ.safeParse(await response.json());

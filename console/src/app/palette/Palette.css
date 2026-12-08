@@ -14,8 +14,16 @@
     --pluto-dialog-max-width: 1200px;
     --pluto-dialog-overflow: visible;
 
-    max-height: 500px;
+    /* The outline and every divider inside the palette share one bright line. */
+    --console-palette-line-color: var(--pluto-gray-l8);
+
+    /* The room a short window leaves the body: the background pads 3rem above and
+       below, and the input with its line and the outline take 51 px. */
+    --console-palette-room: calc(100dvh - 6rem - 51px);
+
+    container: palette / inline-size;
     width: 95vw;
+    border-color: var(--console-palette-line-color);
 
     & .lyra-list__scroll--empty {
         min-height: 20rem;

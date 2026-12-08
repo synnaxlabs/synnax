@@ -11,15 +11,14 @@
 
 from __future__ import annotations
 
-from typing import Literal, TypeAlias
-from typing import override as _override
+from typing import Any, Literal, TypeAlias, TypedDict, override as _override
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import node
-from synnax import status as status_
-from synnax.ontology.payload import ID
-from x import control, telem
+from synnax import group as group_, node, resource, status as status_
+from synnax.resource import ID
+from x import control, filter, telem
+from x.filter import shorthand
 
 Key: TypeAlias = int
 
@@ -35,6 +34,18 @@ OPERATION_TYPE_DERIVATIVE: Literal["derivative"] = "derivative"
 
 
 OperationType = Literal["min", "max", "avg", "none", "derivative"]
+
+DIRECTION_READ: Literal["read"] = "read"
+
+DIRECTION_WRITE: Literal["write"] = "write"
+
+
+Direction = Literal["read", "write"]
+
+ORDER_FIELD_NAME: Literal["name"] = "name"
+
+
+OrderField = Literal["name"]
 
 Name: TypeAlias = str
 
@@ -61,6 +72,131 @@ class Operation(BaseModel):
     )
 
 
+class CommandStatePair(BaseModel):
+    """Is the pair of channels that writes to one port.
+
+    Attributes:
+        command: Is the channel that commands the port.
+        state: Is the channel that holds the state of the port.
+    """
+
+    command: Key = Field(gt=0, le=4294967295)
+    state: Key | None = Field(default=None, ge=0, le=4294967295)
+
+
+class Use(BaseModel):
+    """Is a record that reads or writes a channel.
+
+    Attributes:
+        id: Is the record that uses the channel.
+        direction: Is how the record uses the channel.
+    """
+
+    id: resource.ID
+    direction: Direction
+
+
+class CountLimitedResponse(BaseModel):
+    """Holds the count of the channels that count against the license channel limit (not
+    built-in, not virtual).
+
+    Attributes:
+        count: Is how many channels count against the license channel limit.
+    """
+
+    count: int = Field(ge=0, le=4294967295)
+
+
+class Where(BaseModel):
+    """Is a filter that selects channels.
+
+    Attributes:
+        and_: Matches when every child matches.
+        or_: Matches when any child matches.
+        not_: Matches when the child does not match.
+        key: Selects by key.
+        name: Selects by name.
+        leaseholder: Selects by leaseholder.
+        data_type: Selects by data_type.
+        is_index: Selects by is_index.
+        builtin: Matches the built-in channels, or every other channel when false.
+        virtual: Matches virtual channels that are not calculated, or every other
+            channel when false.
+        path: Matches the channels at full paths: the names of the folders from the top,
+            then the channel's name, joined by '.'.
+        groups: Matches the channels in any of the given groups.
+        grouped: Matches the channels in a group, or in no group when false.
+    """
+
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    and_: list[Where] | None = Field(default=None, alias="and")
+    or_: list[Where] | None = Field(default=None, alias="or")
+    not_: Where | None = Field(default=None, alias="not")
+    key: filter.Set[Key] | None = None
+    name: filter.String | None = None
+    leaseholder: filter.Set[node.Key] | None = None
+    data_type: filter.Set[telem.DataType] | None = None
+    is_index: filter.Bool | None = None
+    builtin: filter.Bool | None = None
+    virtual: bool | None = None
+    path: filter.Set[str] | None = None
+    groups: list[group_.Key] | None = None
+    grouped: bool | None = None
+
+    @field_validator("groups", mode="before")
+    @classmethod
+    def _read_lists(cls, value: Any) -> Any:
+        return shorthand.read_list(value)
+
+
+# WhereInput is a Where written as a partial record.
+# A plain value or a list stands for an operator.
+WhereInput = TypedDict(
+    "WhereInput",
+    {
+        "and": list["WhereInput"],
+        "or": list["WhereInput"],
+        "not": "WhereInput",
+        "key": filter.SetInput[Key],
+        "name": filter.StringInput,
+        "leaseholder": filter.SetInput[node.Key],
+        "data_type": filter.SetInput[telem.DataType],
+        "is_index": filter.BoolInput,
+        "builtin": filter.BoolInput,
+        "virtual": bool,
+        "path": filter.SetInput[str],
+        "groups": group_.Key | list[group_.Key],
+        "grouped": bool,
+    },
+    total=False,
+)
+
+
+class Order(BaseModel):
+    """Is a sort of channels.
+
+    Attributes:
+        field: Is the field to sort by. Records with equal values sort in storage order.
+        descending: Sorts from the greatest value to the least.
+    """
+
+    field: OrderField
+    descending: bool = False
+
+
+class Cursor(BaseModel):
+    """Is a position in an order of channels: the sort value and the key of a channel.
+
+    Attributes:
+        key: Is the key of the channel at the position.
+        name: Is the name of the channel at the position, when the order sorts by it.
+    """
+
+    key: Key = Field(ge=0, le=4294967295)
+    name: Name | None = None
+
+
 class Payload(BaseModel):
     """Is a logical collection of samples emitted by or representing values from a
     single source. Channels are the fundamental unit of telemetry storage and streaming
@@ -79,10 +215,9 @@ class Payload(BaseModel):
             commonly Unix nanosecond timestamps.
         index: Is the channel used to index this channel's values, associating each
             value with a timestamp.
-        alias: Is an optional alternate name for the channel within a specific context.
         virtual: Is true if this channel does not store data in the database but can
             still be used for streaming purposes.
-        internal: Is true if this is a system channel hidden from normal user queries.
+        builtin: Is true for a channel that a Core service makes for its own work.
         expression: Is an Arc expression for calculated channels. If set, the channel is
             automatically configured as virtual.
         operations: Contains optional aggregation operations (min, max, avg, derivative)
@@ -90,29 +225,146 @@ class Payload(BaseModel):
         concurrency: Sets the policy for concurrent writes to the channel's data. Only
             virtual channels can have a policy of shared concurrency.
         status: Is the current operational status of the channel.
+        group: Is the group the channel sits in, if any.
+        uses: Are the records that read or write the channel and that the caller can
+            retrieve, filled only when a retrieve request asks for them. A task config
+            shows as its task.
+        path: Is the names of the channel's folders from the top, then its name, joined
+            by '.'. It is filled only when a retrieve request asks for it, and only when
+            the caller can retrieve every folder on it.
+        description: Is free text that says what the channel holds.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
-    name: Name
+    name: Name = Field(min_length=1)
     leaseholder: node.Key = Field(default=node.Key(0), ge=0, le=4095)
     data_type: telem.DataType
     is_index: bool = False
     index: Key = Field(default=Key(0), ge=0, le=4294967295)
-    alias: str | None = None
     virtual: bool = False
-    internal: bool = False
+    builtin: bool = False
     expression: str = ""
     operations: list[Operation] = Field(default_factory=list)
     concurrency: control.Concurrency = control.Concurrency.exclusive
     status: Status | None = None
+    group: group_.Key | None = None
+    uses: list[Use] | None = None
+    path: str | None = None
+    description: str = Field(max_length=1024, default="")
 
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
 
 
-ONTOLOGY_TYPE = ID(type="channel")
+class RetrieveRequest(BaseModel):
+    """Is a request to retrieve channels.
+
+    Attributes:
+        where: Selects the channels to retrieve. An absent where selects all of them.
+        search_term: Keeps the channels that match the term, closest match first.
+        order: Sorts the channels. An absent order returns them in no set order.
+        after: Starts the channels strictly past this position in their order.
+        limit: Is the most channels to return.
+        include_status: Includes the status of each record.
+        include_uses: Includes the uses of each record.
+        include_path: Includes the path of each record.
+        strict: Looks up each key, name, and path of the where as the Core does: a name
+            is the channel of that name at the top level, and a missing one fails as not
+            found. A strict where holds only key, name, and path matches, at the top
+            level or as the branches of one or. A strict retrieve takes no search term,
+            order, cursor, or limit.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    where: Where | None = None
+    search_term: str = ""
+    order: Order | None = None
+    after: Cursor | None = None
+    limit: int | None = Field(default=None, ge=0, le=4294967295)
+    include_status: bool = False
+    include_uses: bool = False
+    include_path: bool = False
+    strict: bool = False
 
 
-def ontology_id(key: Key) -> ID:
+class New(BaseModel):
+    """Contains parameters for creating a new channel.
+
+    Attributes:
+        key: Is the unique identifier for this channel, automatically assigned by
+            Synnax.
+        name: Is the human-readable channel name.
+        leaseholder: Is the node that holds the lease for this channel. Mostly for
+            internal use.
+        data_type: Is the data type of samples stored in this channel. A calculated
+            channel leaves it out, and the Core derives it from the expression.
+        is_index: Is true if this is an index channel. Index channels must have int64
+            values (TIMESTAMP data type) written in ascending order, and are most
+            commonly Unix nanosecond timestamps.
+        index: Is the channel used to index this channel's values, associating each
+            value with a timestamp.
+        virtual: Is true if this channel does not store data in the database but can
+            still be used for streaming purposes.
+        builtin: Is true for a channel that a Core service makes for its own work.
+        expression: Is an Arc expression for calculated channels. If set, the channel is
+            automatically configured as virtual.
+        operations: Contains optional aggregation operations (min, max, avg, derivative)
+            applied to channel data over time or triggered by a reset channel.
+        concurrency: Sets the policy for concurrent writes to the channel's data. Only
+            virtual channels can have a policy of shared concurrency.
+        status: Is the current operational status of the channel.
+        group: Is the group the channel sits in, if any.
+        uses: Are the records that read or write the channel and that the caller can
+            retrieve, filled only when a retrieve request asks for them. A task config
+            shows as its task.
+        path: Is the names of the channel's folders from the top, then its name, joined
+            by '.'. It is filled only when a retrieve request asks for it, and only when
+            the caller can retrieve every folder on it.
+        description: Is free text that says what the channel holds.
+    """
+
+    key: Key = Field(default=Key(0), ge=0, le=4294967295)
+    name: Name = Field(min_length=1)
+    leaseholder: node.Key = Field(default=node.Key(0), ge=0, le=4095)
+    data_type: telem.DataType | None = None
+    is_index: bool = False
+    index: Key = Field(default=Key(0), ge=0, le=4294967295)
+    virtual: bool = False
+    builtin: bool = Field(default=False, exclude=True)
+    expression: str = ""
+    operations: list[Operation] = Field(default_factory=list)
+    concurrency: control.Concurrency = control.Concurrency.exclusive
+    status: Status | None = Field(default=None, exclude=True)
+    group: group_.Key | None = None
+    uses: list[Use] | None = Field(default=None, exclude=True)
+    path: str | None = Field(default=None, exclude=True)
+    description: str = Field(max_length=1024, default="")
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
+
+
+class RetrieveResponse(BaseModel):
+    """Holds the channels a RetrieveRequest selects.
+
+    Attributes:
+        channels: Are the channels the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
+    """
+
+    channels: list[Payload] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
+
+
+Where.model_rebuild()
+
+
+TYPE_RESOURCE_ID = ID(type="channel")
+
+
+def resource_id(key: Key) -> ID:
     return ID(type="channel", key=str(key))

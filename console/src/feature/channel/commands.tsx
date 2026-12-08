@@ -13,10 +13,10 @@ import { Access, Channel as PChannel } from "@synnaxlabs/pluto";
 import { Channel as PlatformChannel } from "@/platform/channel";
 import { Command } from "@/platform/command";
 
-const useVisible = () => Access.useCreateGranted(channel.TYPE_ONTOLOGY_ID);
+const useVisible = () => Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
 
 const CreateCommand = Command.create({
-  key: "create_channel",
+  key: "channel_create",
   name: "Create channel",
   icon: <PChannel.CreateIcon />,
   useOnSelect: PlatformChannel.useCreateModal,
@@ -24,7 +24,7 @@ const CreateCommand = Command.create({
 });
 
 const CreateCalculatedCommand = Command.create({
-  key: "create_calculated_channel",
+  key: "channel_create_calculated",
   name: "Create calculated channel",
   icon: <PChannel.CreateCalculatedIcon />,
   useOnSelect: PlatformChannel.useCalculatedModal,

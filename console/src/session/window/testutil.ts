@@ -10,14 +10,14 @@
 import {
   type Action,
   combineReducers,
-  configureStore,
   type Middleware,
   type Reducer,
 } from "@reduxjs/toolkit";
 import { Drift, MAIN_WINDOW } from "@synnaxlabs/drift";
 import { deep } from "@synnaxlabs/x";
 
-import { type Documents } from "@/session/window/keyed";
+import type { Documents } from "@/session/window/keyed";
+import { createMinimalStore } from "@/testutil";
 
 /**
  * The documents map for one window, defaulting to the main window a spec dispatches
@@ -35,7 +35,9 @@ export const documentIn = <Doc>(
   windowKey: string = MAIN_WINDOW,
 ): Doc | undefined => slice.windows[windowKey]?.[key];
 
-/** Drift state naming the main window, for specs building a window-keyed store state. */
+/**
+ * Drift state naming the main window, for specs building a window-keyed store state.
+ */
 export const DRIFT_STATE: Drift.StoreState = {
   [Drift.SLICE_NAME]: Drift.ZERO_SLICE_STATE,
 };
@@ -44,7 +46,7 @@ export const DRIFT_STATE: Drift.StoreState = {
  * Drift state naming the main window and one torn-off window, for specs that open or
  * close a second window.
  * @param key - The window's key, which window-keyed slices store their state under.
- * @param label - The runtime label drift addresses the window by.
+ * @param label - The runtime label Drift addresses the window by.
  */
 export const createDriftStateWithWindow = (
   key: string,
@@ -79,7 +81,7 @@ export interface SliceStoreParams<Name extends string, S> {
 }
 
 /**
- * A store holding one window-keyed slice plus the drift slice its selectors read the
+ * A store holding one window-keyed slice plus the Drift slice its selectors read the
  * current window from, running the slice's own middleware.
  */
 export const createSliceStore = <Name extends string, S, A extends Action = Action>({
@@ -88,7 +90,7 @@ export const createSliceStore = <Name extends string, S, A extends Action = Acti
   preloadedState,
   middleware = [],
 }: SliceStoreParams<Name, S>) =>
-  configureStore<Record<Name, S> & Drift.StoreState, A>({
+  createMinimalStore<Record<Name, S> & Drift.StoreState, A>({
     reducer: combineReducers({
       [name]: reducer,
       [Drift.SLICE_NAME]: Drift.reducer,

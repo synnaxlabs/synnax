@@ -13,12 +13,14 @@ import { Ranger } from "@synnaxlabs/pluto";
 
 import { Panel } from "@/platform/panel";
 
-const TAB: Panel.Tab = {
+const TAB = {
+  title: "Range",
   Content: Panel.lazyComponent(
     () => import("@/feature/range/overview/Overview"),
     "Overview",
   ),
   Icon: Icon.Range,
+  iconKey: "range",
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Name: Panel.createEditableTabName(
     {
@@ -29,13 +31,13 @@ const TAB: Panel.Tab = {
     <Icon.Range />,
   ),
   restore: async ({ client, resource }) => {
-    const corpse = query.requireCorpse(client.ranges.getCached(resource.key));
+    const corpse = query.requireCorpse(client.ranges.watch(resource.key).getCached());
     await client.ranges.create(corpse.payload);
   },
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Guard: Panel.createGuard({ useTombstone: Ranger.useTombstone }),
-};
+} satisfies Panel.Tab;
 
-export const TABS: Panel.Tabs = {
-  [ranger.TYPE_ONTOLOGY_ID.type]: TAB,
-};
+export const TABS = {
+  [ranger.TYPE_RESOURCE_ID.type]: TAB,
+} satisfies Panel.Tabs;

@@ -7,7 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import json
 import os
 import subprocess
 from collections.abc import Callable
@@ -15,32 +14,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from scripts_common import FakeGH
 
 SCRIPT = Path(__file__).resolve().parents[1] / "auto_merge.sh"
 BOT = "synnax-claude-code[bot]"
 
 Run = Callable[[dict[str, Any]], tuple[str, list[str]]]
-
-# Stands in for gh: serves the pull request from FAKE_GH_DIR with the requested jq
-# expression, and records every `gh pr merge` call.
-FAKE_GH = """#!/usr/bin/env bash
-set -euo pipefail
-if [ "$1" = pr ]; then
-    echo "$*" >> "$FAKE_GH_DIR/merge-calls"
-    exit 0
-fi
-EXPR="."
-while [ $# -gt 0 ]; do
-    case "$1" in
-        --jq)
-            EXPR=$2
-            shift 2
-            ;;
-        *) shift ;;
-    esac
-done
-jq -r "$EXPR" "$FAKE_GH_DIR/pull.json"
-"""
 
 
 def pull(
@@ -50,8 +29,10 @@ def pull(
     draft: bool = False,
     base: str = "main",
     stacked: bool = False,
+    state: str = "open",
 ) -> dict[str, Any]:
     return {
+        "state": state,
         "stack": {"number": 3980, "position": 1, "size": 2} if stacked else None,
         "labels": [{"name": n} for n in labels],
         "draft": draft,
@@ -62,30 +43,38 @@ def pull(
     }
 
 
+def listed(*, enabled_by: str) -> dict[str, Any]:
+    return {
+        "number": 7,
+        "head": {"sha": "head7"},
+        "auto_merge": {"enabled_by": {"login": enabled_by}},
+    }
+
+
 @pytest.fixture
-def run(tmp_path: Path) -> Run:
-    data = tmp_path / "gh"
-    data.mkdir()
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    gh = bin_dir / "gh"
-    gh.write_text(FAKE_GH)
-    gh.chmod(0o755)
-    env = {
+def gh(tmp_path: Path) -> FakeGH:
+    return FakeGH(tmp_path)
+
+
+@pytest.fixture
+def env(gh: FakeGH) -> dict[str, str]:
+    return {
         **os.environ,
-        "PATH": f"{bin_dir}:{os.environ['PATH']}",
-        "FAKE_GH_DIR": str(data),
+        "PATH": f"{gh.bin_dir}:{os.environ['PATH']}",
         "GITHUB_REPOSITORY": "synnaxlabs/synnax",
     }
 
+
+@pytest.fixture
+def run(gh: FakeGH, env: dict[str, str]) -> Run:
+    gh.serve("pr merge")
+
     def run(pr: dict[str, Any]) -> tuple[str, list[str]]:
-        (data / "pull.json").write_text(json.dumps(pr))
-        calls = data / "merge-calls"
-        calls.unlink(missing_ok=True)
+        gh.serve("api */pulls/7", pr)
         out = subprocess.run(
             [str(SCRIPT), "7"], env=env, capture_output=True, text=True, check=True
         )
-        made = calls.read_text().splitlines() if calls.exists() else []
+        made = [" ".join(c) for c in gh.calls() if c[:2] == ["pr", "merge"]]
         return out.stdout.strip(), made
 
     return run
@@ -98,11 +87,65 @@ class TestAutoMerge:
         assert decision == "enabled"
         assert calls == ["pr merge 7 --repo synnaxlabs/synnax --auto --squash"]
 
-    def test_turns_on_for_a_release_branch(self, run: Run) -> None:
+    def test_turns_on_for_a_release_branch(self, gh: FakeGH, run: Run) -> None:
         """Should turn auto-merge on for a review/bot pull request into a release
-        branch."""
-        decision, _ = run(pull(["review/bot"], base="release/core-0.60"))
-        assert decision == "enabled"
+        branch, then check it is up to date."""
+        gh.serve("api */pulls", [listed(enabled_by=BOT)])
+        gh.serve("api */compare/*", {"behind_by": 0})
+        decision, _ = run(pull(["review/bot"], base="release/0.60"))
+        assert decision == "enabled\n#7 unchanged: the pull request is up to date"
+
+    @pytest.mark.parametrize("enabled_by", [None, BOT, "emilbon99"])
+    def test_updates_a_behind_release_pull_request(
+        self, gh: FakeGH, run: Run, enabled_by: str | None
+    ) -> None:
+        """Should update a qualifying release pull request that is behind, whether
+        auto-merge was on before or not."""
+        gh.serve("api */pulls", [listed(enabled_by=enabled_by or BOT)])
+        gh.serve("api */compare/*", {"behind_by": 3})
+        gh.serve("api */update-branch")
+        decision, _ = run(
+            pull(["review/bot"], base="release/0.60", enabled_by=enabled_by)
+        )
+        assert decision.endswith("#7 updated")
+        compare = [c[1] for c in gh.calls() if "/compare/" in c[1]]
+        assert compare == ["repos/synnaxlabs/synnax/compare/release/0.60...head7"]
+
+    def test_updates_a_person_auto_merge_release_pull_request(
+        self, gh: FakeGH, run: Run
+    ) -> None:
+        """Should update a behind review/human release pull request whose auto-merge a
+        person turned on, and leave its auto-merge on."""
+        gh.serve("api */pulls", [listed(enabled_by="emilbon99")])
+        gh.serve("api */compare/*", {"behind_by": 1})
+        gh.serve("api */update-branch")
+        pr = pull(["review/human"], base="release/0.60", enabled_by="emilbon99")
+        decision, calls = run(pr)
+        assert decision == "unchanged\n#7 updated"
+        assert calls == []
+
+    def test_leaves_a_release_pull_request_without_auto_merge(
+        self, gh: FakeGH, run: Run
+    ) -> None:
+        """Should not update a behind release pull request without auto-merge."""
+        gh.serve("api */pulls", [])
+        decision, _ = run(pull(["review/human"], base="release/0.60"))
+        assert decision == "unchanged"
+        assert not any(c[1].endswith("/update-branch") for c in gh.calls())
+
+    @pytest.mark.parametrize(
+        "pr",
+        [
+            pull(["review/bot"], base="release/0.60", stacked=True),
+            pull(["review/bot"], base="release/0.60", state="closed"),
+        ],
+    )
+    def test_never_updates_other_release_pull_requests(
+        self, gh: FakeGH, run: Run, pr: dict[str, Any]
+    ) -> None:
+        """Should not read or update a stacked or closed release pull request."""
+        run(pr)
+        assert not any(c[1].endswith("/pulls") for c in gh.calls())
 
     def test_leaves_a_bot_tier_pull_request_already_on(self, run: Run) -> None:
         """Should not call gh when auto-merge is already on."""
@@ -145,3 +188,38 @@ class TestAutoMerge:
         decision, calls = run(pull(["review/human"], enabled_by="emilbon99"))
         assert decision == "unchanged"
         assert calls == []
+
+    @pytest.mark.parametrize(
+        "pr",
+        [
+            pull(["review/bot"], enabled_by=BOT, base="feature", state="closed"),
+            pull(["review/bot", "review/human"], enabled_by=BOT, state="closed"),
+            pull(["review/bot"], state="closed"),
+        ],
+    )
+    def test_leaves_a_closed_pull_request(self, run: Run, pr: dict[str, Any]) -> None:
+        """Should not call gh for a merged or closed pull request, whose stale
+        auto_merge field GitHub keeps."""
+        decision, calls = run(pr)
+        assert decision == "unchanged: the pull request is closed"
+        assert calls == []
+
+    def test_fails_when_an_open_pull_request_rejects_the_change(
+        self, gh: FakeGH, env: dict[str, str]
+    ) -> None:
+        """Should fail when gh rejects the change on an open pull request."""
+        gh.serve("api */pulls/7", pull(["review/human"], enabled_by=BOT))
+        out = subprocess.run(
+            [str(SCRIPT), "7"], env=env, capture_output=True, text=True, check=False
+        )
+        assert out.returncode != 0
+        assert out.stdout == ""
+
+    def test_retries_an_empty_read(
+        self, gh: FakeGH, env: dict[str, str], run: Run
+    ) -> None:
+        """Should decide from the retry when GitHub answers the read with nothing."""
+        env["GH_API_RETRY_DELAY"] = "0"
+        gh.fail("api */pulls/7", "unexpected end of JSON input")
+        decision, _ = run(pull(["review/bot"]))
+        assert decision == "enabled"

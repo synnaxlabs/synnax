@@ -1,0 +1,61 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.pluto-lines {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1px;
+    height: 1px;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.pluto-lines__core {
+    stroke: var(--pluto-gray-l0);
+}
+
+.pluto-lines__hub {
+    fill: var(--pluto-gray-l0);
+}
+
+.pluto-lines__highlight {
+    stroke: var(--pluto-primary-z);
+    stroke-opacity: 0.55;
+}
+
+.pluto-lines__label,
+.pluto-diagram-edge__label {
+    font-family: var(--pluto-font-family);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-anchor: middle;
+}
+
+.pluto-lines__guide line {
+    stroke: var(--pluto-primary-z);
+    stroke-width: 1px;
+    vector-effect: non-scaling-stroke;
+}
+
+.pluto-lines__guide--align line {
+    stroke-dasharray: 3 3;
+}
+
+.pluto-lines__guide circle {
+    fill: var(--pluto-primary-z);
+}
+
+.pluto-lines--drawing,
+.pluto-lines--drawing .react-flow__pane,
+.pluto-lines--drawing .react-flow__node {
+    cursor: crosshair;
+}

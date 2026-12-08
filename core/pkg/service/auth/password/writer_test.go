@@ -14,34 +14,55 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/union"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Writer", func() {
 	var (
 		svc   *password.Service
-		w     password.Writer
-		alice ontology.ID
+		alice resource.ID
 		name  string
 	)
 	BeforeEach(func(ctx SpecContext) {
-		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
-		w = svc.NewWriter(nil)
+		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			DB:         db,
+			WeakHashes: new(true),
+		}))
 		alice = subject()
 		name = uuid.New().String()
-		Expect(w.Set(ctx, alice, auth.Credentials{Username: name, Password: "p"})).
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Set(ctx, alice, name, hash(svc, "p"))
+		})).
 			To(Succeed())
 	})
-	retrieve := func(ctx SpecContext, subject ontology.ID) password.Password {
+	retrieve := func(ctx SpecContext, subject resource.ID) password.Password {
 		GinkgoHelper()
 		var p password.Password
 		Expect(svc.NewRetrieve().Where(password.MatchSubjects(subject)).Entry(&p).
-			Exec(ctx, nil)).To(Succeed())
+			Exec(ctx, db)).To(Succeed())
 		return p
+	}
+	setHash := func(ctx SpecContext, subject resource.ID, h password.Hash) error {
+		return db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).SetHash(ctx, subject, h)
+		})
+	}
+	apply := func(ctx SpecContext, key password.Key, acts ...password.Action) error {
+		return db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Apply(ctx, key, acts...)
+		})
+	}
+	setUsername := func(username string) password.Action {
+		return password.NewSetUsernameAction(
+			password.SetUsernamePayload{Username: username},
+		)
 	}
 	Describe("Set", func() {
 		It("Should store one password per subject", func(ctx SpecContext) {
@@ -55,40 +76,54 @@ var _ = Describe("Writer", func() {
 			func(ctx SpecContext) {
 				before := retrieve(ctx, alice)
 				renamed := uuid.New().String()
-				Expect(
-					w.Set(
-						ctx,
-						alice,
-						auth.Credentials{Username: renamed, Password: "q"},
-					),
-				).
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Set(ctx, alice, renamed, hash(svc, "q"))
+				})).
 					To(Succeed())
 				after := retrieve(ctx, alice)
 				Expect(after.Key).To(Equal(before.Key))
 				Expect(after.Username).To(Equal(renamed))
 				Expect(after.Hash).ToNot(Equal(before.Hash))
 				Expect(svc.NewRetrieve().Where(password.MatchSubjects(alice)).
-					Count(ctx, nil)).To(Equal(1))
+					Count(ctx, db)).To(Equal(1))
 				MustSucceed(svc.Authenticate(ctx, proof(renamed, "q")))
 				Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().
 					To(MatchError(auth.ErrInvalidCredentials))
 			},
 		)
 		It("Should reject a username another subject holds", func(ctx SpecContext) {
-			Expect(
-				w.Set(ctx, subject(), auth.Credentials{Username: name, Password: "p"}),
-			).
+			other := subject()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Set(ctx, other, name, hash(svc, "p"))
+			})).
 				To(MatchError(auth.ErrRepeatedUsername))
 		})
-		It("Should reject empty credentials", func(ctx SpecContext) {
-			Expect(w.Set(ctx, alice, auth.Credentials{Username: name})).
-				To(MatchError(ContainSubstring("password: required")))
+		It("Should reject an empty username", func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Set(ctx, alice, "", hash(svc, "p"))
+			})).
+				To(MatchError(ContainSubstring("username: required")))
+		})
+		It("Should refuse a hash proven against a password that changed", func(
+			ctx SpecContext,
+		) {
+			stale := MustSucceed(svc.HashProven(
+				ctx,
+				auth.PasswordProof{Username: name, Password: "p"},
+				"stale",
+			))
+			Expect(setHash(ctx, alice, hash(svc, "q"))).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Set(ctx, alice, name, stale)
+			})).
+				To(MatchError(auth.ErrInvalidCredentials))
+			MustSucceed(svc.Authenticate(ctx, proof(name, "q")))
 		})
 	})
-	Describe("ChangePassword", func() {
+	Describe("SetHash", func() {
 		It("Should replace the hash and keep the username", func(ctx SpecContext) {
 			before := retrieve(ctx, alice)
-			Expect(w.ChangePassword(ctx, alice, "q")).To(Succeed())
+			Expect(setHash(ctx, alice, hash(svc, "q"))).To(Succeed())
 			after := retrieve(ctx, alice)
 			Expect(after.Key).To(Equal(before.Key))
 			Expect(after.Username).To(Equal(name))
@@ -97,55 +132,101 @@ var _ = Describe("Writer", func() {
 			Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
-		It("Should reject an empty password", func(ctx SpecContext) {
-			Expect(w.ChangePassword(ctx, alice, "")).
-				To(MatchError(ContainSubstring("password: required")))
-		})
-		It(
-			"Should return not found for a subject without a password",
-			func(ctx SpecContext) {
-				Expect(
-					w.ChangePassword(ctx, subject(), "q"),
-				).To(MatchError(query.ErrNotFound))
-			},
-		)
-	})
-	Describe("Rename", func() {
-		It("Should change the username", func(ctx SpecContext) {
-			renamed := uuid.New().String()
-			Expect(w.Rename(ctx, alice, renamed)).To(Succeed())
-			MustSucceed(svc.Authenticate(ctx, proof(renamed, "p")))
-			Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().
+		It("Should refuse a hash proven against a password that changed", func(
+			ctx SpecContext,
+		) {
+			stale := MustSucceed(svc.HashProven(
+				ctx,
+				auth.PasswordProof{Username: name, Password: "p"},
+				"stale",
+			))
+			Expect(setHash(ctx, alice, hash(svc, "q"))).To(Succeed())
+			Expect(setHash(ctx, alice, stale)).
 				To(MatchError(auth.ErrInvalidCredentials))
-		})
-		It("Should reject a username another subject holds", func(ctx SpecContext) {
-			bob := subject()
-			taken := uuid.New().String()
-			Expect(w.Set(ctx, bob, auth.Credentials{Username: taken, Password: "p"})).
-				To(Succeed())
-			Expect(w.Rename(ctx, alice, taken)).To(MatchError(auth.ErrRepeatedUsername))
+			MustSucceed(svc.Authenticate(ctx, proof(name, "q")))
 		})
 		It(
 			"Should return not found for a subject without a password",
 			func(ctx SpecContext) {
-				Expect(w.Rename(ctx, subject(), uuid.New().String())).
+				Expect(setHash(ctx, subject(), hash(svc, "q"))).
 					To(MatchError(query.ErrNotFound))
 			},
 		)
 	})
-	Describe("DeleteFor", func() {
-		It("Should remove the passwords of the given subjects", func(ctx SpecContext) {
-			bob := subject()
-			Expect(w.Set(ctx, bob, auth.Credentials{
-				Username: uuid.New().String(),
-				Password: "p",
-			})).To(Succeed())
-			Expect(w.DeleteFor(ctx, alice, bob)).To(Succeed())
-			Expect(svc.NewRetrieve().Where(password.MatchSubjects(alice, bob)).
-				Exists(ctx, nil)).To(BeFalse())
+	Describe("Apply", func() {
+		It("Should change the username and keep the hash", func(ctx SpecContext) {
+			before := retrieve(ctx, alice)
+			renamed := uuid.New().String()
+			Expect(apply(ctx, before.Key, setUsername(renamed))).To(Succeed())
+			after := retrieve(ctx, alice)
+			Expect(after.Username).To(Equal(renamed))
+			Expect(after.Hash).To(Equal(before.Hash))
+			Expect(after.Created).To(Equal(before.Created))
+			MustSucceed(svc.Authenticate(ctx, proof(renamed, "p")))
+			Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
 		})
-		It("Should succeed for a subject without a password", func(ctx SpecContext) {
-			Expect(w.DeleteFor(ctx, subject())).To(Succeed())
+		It("Should apply the actions in order", func(ctx SpecContext) {
+			key := retrieve(ctx, alice).Key
+			last := uuid.New().String()
+			Expect(apply(
+				ctx,
+				key,
+				setUsername(uuid.New().String()),
+				setUsername(last),
+			)).To(Succeed())
+			Expect(retrieve(ctx, alice).Username).To(Equal(last))
+		})
+		It("Should allow the username the password holds", func(ctx SpecContext) {
+			Expect(apply(ctx, retrieve(ctx, alice).Key, setUsername(name))).
+				To(Succeed())
+		})
+		It("Should reject an empty username", func(ctx SpecContext) {
+			Expect(apply(ctx, retrieve(ctx, alice).Key, setUsername(""))).
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("username: required")),
+				))
+			Expect(retrieve(ctx, alice).Username).To(Equal(name))
+		})
+		It("Should reject a username another subject holds", func(ctx SpecContext) {
+			bob := subject()
+			taken := uuid.New().String()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Set(ctx, bob, taken, hash(svc, "p"))
+			})).
+				To(Succeed())
+			Expect(apply(ctx, retrieve(ctx, alice).Key, setUsername(taken))).
+				To(MatchError(auth.ErrRepeatedUsername))
+			Expect(retrieve(ctx, alice).Username).To(Equal(name))
+		})
+		It("Should reject an unknown action", func(ctx SpecContext) {
+			Expect(apply(
+				ctx,
+				retrieve(ctx, alice).Key,
+				password.Action{Type: "unknown"},
+			)).To(MatchError(union.ErrUnknownVariant))
+		})
+		It("Should return not found for a key without a password", func(
+			ctx SpecContext,
+		) {
+			Expect(apply(ctx, uuid.New(), setUsername(uuid.New().String()))).
+				To(MatchError(query.ErrNotFound))
+		})
+	})
+	Describe("Set", func() {
+		It("Should refuse a subject that does not exist", func(ctx SpecContext) {
+			missing := resource.ID{Type: resource.TypeUser, Key: uuid.New().String()}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).
+					Set(ctx, missing, uuid.New().String(), hash(svc, "p"))
+			})).To(
+				MatchError(
+					ContainSubstring(
+						"subject: user " + missing.Key + " does not exist",
+					),
+				),
+			)
 		})
 	})
 })

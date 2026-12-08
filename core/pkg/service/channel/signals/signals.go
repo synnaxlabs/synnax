@@ -7,40 +7,34 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package signals configures the signal channels that announce each set and delete in
+// the channel table.
 package signals
 
 import (
-	"context"
 	"encoding/json/v2"
-	"io"
 
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
-	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/unsafe"
 )
 
-func Publish(
-	ctx context.Context,
-	provider *signals.Provider,
-	obs observe.Observable[gorp.TxReader[channel.Key, channel.Channel]],
-) (io.Closer, error) {
-	cfg := signals.GorpPublisherConfig[channel.Key, channel.Channel]{
-		Observable:     obs,
-		DeleteDataType: telem.Uint32T,
-		SetDataType:    telem.JSONT,
-		MarshalDelete: func(k channel.Key) ([]byte, error) {
-			return unsafe.CastToBytes(k), nil
-		},
+// TableConfig returns the configuration of the set and delete channels of the channel
+// table, which sends each channel as its payload, with builtin true for a built-in.
+func TableConfig(
+	svc *channel.Service,
+) signals.TableConfig[channel.Key, channel.Channel] {
+	return signals.TableConfig[channel.Key, channel.Channel]{
+		Changes:  svc.Changes,
+		Resource: channel.ResourceID,
 		MarshalSet: func(c channel.Channel) ([]byte, error) {
-			v, err := json.Marshal(c.ToPayload())
+			p := c.ToPayload()
+			p["builtin"] = svc.IsBuiltin(c.Key())
+			v, err := json.Marshal(p)
 			if err != nil {
 				return nil, err
 			}
 			return telem.MarshalVariableSample(v), nil
 		},
 	}
-	return provider.PublishFromGorp(ctx, cfg)
 }

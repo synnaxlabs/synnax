@@ -7,13 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { describe, expect, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { act, fireEvent, render } from "@testing-library/react";
+import { Profiler } from "react";
+import { assert, describe, expect, it, vi } from "vitest";
+import { page, userEvent } from "vitest/browser";
 
 import { Button } from "@/button";
+import { Color } from "@/color";
 import { CSS } from "@/css";
+import { Dialog } from "@/dialog";
+import { Icon } from "@/icon";
 import { Input } from "@/input";
-import { computed, height, renderThemed, resolve } from "@/styletest";
+import { Shortcut } from "@/shortcut";
+import { computed, height, renderThemed, resolve, withMotionAsync } from "@/styletest";
 
 const renderInput = async (
   props: Partial<Input.TextProps> = {},
@@ -26,6 +33,10 @@ const renderInput = async (
 };
 
 const background = (el: Element): string => computed(el, "background-color");
+
+// The left edge of the text, past the input's own padding.
+const textStart = (input: Element): number =>
+  input.getBoundingClientRect().left + parseFloat(computed(input, "padding-left"));
 
 describe("Input", () => {
   it("should paint from the outlined rest tokens", async () => {
@@ -75,6 +86,175 @@ describe("Input", () => {
     );
   });
 
+  it("should clip a placeholder wider than the input and fade its end", async () => {
+    const { container } = await renderThemed(
+      <div style={{ width: "10rem" }}>
+        <Input.Text
+          value=""
+          onChange={() => {}}
+          placeholder={<>A placeholder far wider than its input</>}
+        />
+      </div>,
+    );
+    const placeholder = container.querySelector(`.${CSS.BE("input", "placeholder")}`)!;
+    expect(placeholder.scrollWidth).toBeGreaterThan(placeholder.clientWidth);
+    expect(computed(placeholder, "overflow-x")).toBe("hidden");
+    await withMotionAsync(async () => {
+      await expect
+        .poll(() => computed(placeholder, "mask-image"))
+        .toContain("gradient");
+    });
+  });
+
+  describe("start icon", () => {
+    const renderIconInputs = async () => {
+      const { getByPlaceholder } = await renderThemed(
+        <>
+          <Input.Text value="" onChange={() => {}} placeholder="text" variant="text" />
+          <Input.Text
+            value=""
+            onChange={() => {}}
+            placeholder="text icon"
+            variant="text"
+            startContent={<Icon.Search />}
+          />
+          <Input.Text
+            value=""
+            onChange={() => {}}
+            placeholder="outlined icon"
+            startContent={<Icon.Search />}
+          />
+        </>,
+      );
+      const parts = (placeholder: string) => {
+        const input = getByPlaceholder(placeholder, { exact: true }).element();
+        const box = input.closest(`.${CSS.B("input")}`)!;
+        const icon = box.querySelector("svg")?.getBoundingClientRect();
+        return { input, left: box.getBoundingClientRect().left, icon };
+      };
+      return {
+        text: parts("text"),
+        textIcon: parts("text icon"),
+        outlinedIcon: parts("outlined icon"),
+      };
+    };
+
+    it("should sit in a text variant where its text sits without one", async () => {
+      const { text, textIcon } = await renderIconInputs();
+      expect(textIcon.icon!.left - textIcon.left).toBe(
+        textStart(text.input) - text.left,
+      );
+    });
+
+    it("should keep a text variant's text as clear as an outlined one", async () => {
+      const { textIcon, outlinedIcon } = await renderIconInputs();
+      expect(textStart(textIcon.input) - textIcon.icon!.right).toBe(
+        textStart(outlinedIcon.input) - outlinedIcon.icon!.right,
+      );
+    });
+  });
+
+  describe("slot button", () => {
+    const renderSlotButton = async (props: Partial<Input.TextProps> = {}) => {
+      let pressed = 0;
+      const { getByRole } = await renderThemed(
+        <Input.Text
+          value=""
+          onChange={() => {}}
+          placeholder="Name"
+          {...props}
+          startContent={
+            <Button.Button aria-label="Pick color" onClick={() => pressed++}>
+              <Icon.Add />
+            </Button.Button>
+          }
+        />,
+      );
+      return {
+        button: getByRole("button", { name: "Pick color" }),
+        input: () => getByRole("textbox").element(),
+        pressed: () => pressed,
+      };
+    };
+
+    it("should take a click on a button in the start content", async () => {
+      const { button, pressed } = await renderSlotButton();
+      await userEvent.click(button);
+      expect(pressed()).toBe(1);
+    });
+
+    it("should leave a slot button of a preview input inert", async () => {
+      const { button, pressed } = await renderSlotButton({ preview: true });
+      await userEvent.click(button, { force: true });
+      expect(pressed()).toBe(0);
+    });
+
+    it("should leave a slot button of a disabled input inert", async () => {
+      const { button, pressed } = await renderSlotButton({ disabled: true });
+      await userEvent.click(button, { force: true });
+      expect(pressed()).toBe(0);
+    });
+
+    it("should not focus the input on a press of a slot button", async () => {
+      const { button, input } = await renderSlotButton();
+      await userEvent.click(button);
+      expect(document.activeElement).not.toBe(input());
+    });
+
+    it("should leave a press in a dialog that a slot button opens to the dialog", async () => {
+      const { getByRole } = await renderThemed(
+        <Shortcut.Provider>
+          <Input.Text
+            value=""
+            onChange={() => {}}
+            placeholder="Name"
+            startContent={
+              <Color.Swatch
+                value="#ff0000"
+                onChange={() => {}}
+                aria-label="Pick color"
+              />
+            }
+          />
+        </Shortcut.Provider>,
+      );
+      await userEvent.click(getByRole("button", { name: "Pick color" }));
+      const hex = page.getByRole("textbox", { name: "Hex" });
+      await userEvent.click(hex);
+      expect(document.activeElement).toBe(hex.element());
+    });
+  });
+
+  // A render in the callback of an input's ResizeObserver flushes pending updates
+  // inside the observer loop. One that resizes an observed ancestor fails the loop.
+  it("should mark a value that a resize cuts without a render", async () => {
+    const onRender = vi.fn();
+    const { getByRole } = await renderThemed(
+      <Profiler id="input" onRender={onRender}>
+        <Input.Text value="A long value" onChange={() => {}} />
+      </Profiler>,
+    );
+    const input = getByRole("textbox").element();
+    assert(input instanceof HTMLElement);
+    input.style.width = "40rem";
+    await expect.poll(() => input.classList.contains(CSS.M("cut"))).toBe(false);
+    onRender.mockClear();
+    input.style.width = "4rem";
+    await expect.poll(() => input.classList.contains(CSS.M("cut"))).toBe(true);
+    expect(onRender).not.toHaveBeenCalled();
+  });
+
+  it("should keep the fade of a cut value through a render", async () => {
+    const props = { value: "A long value", onChange: () => {} };
+    const { getByRole, rerender } = await renderThemed(<Input.Text {...props} />);
+    const input = getByRole("textbox").element();
+    assert(input instanceof HTMLElement);
+    input.style.width = "4rem";
+    await expect.poll(() => computed(input, "mask-image")).toContain("gradient");
+    await rerender(<Input.Text {...props} className="other" />);
+    expect(computed(input, "mask-image")).toContain("gradient");
+  });
+
   it("should stack above the packed button beside it", async () => {
     const { getByRole } = await renderThemed(
       <Input.Text value="" onChange={() => {}} placeholder="Name">
@@ -88,5 +268,172 @@ describe("Input", () => {
     expect(Number(computed(box, "z-index"))).toBeGreaterThan(
       Number(computed(button, "z-index")),
     );
+  });
+
+  describe("joined buttons", () => {
+    const renderJoined = async (props: Partial<Input.TextProps> = {}) => {
+      const { getByRole } = await renderThemed(
+        <Input.Text value="" onChange={() => {}} placeholder="Key" full="x" {...props}>
+          <Button.Button variant="outlined" aria-label="Load">
+            <Icon.Add />
+          </Button.Button>
+          <Button.Button variant="outlined" disabled>
+            Activate
+          </Button.Button>
+        </Input.Text>,
+      );
+      const input = getByRole("textbox").element();
+      return {
+        box: input.closest(`.${CSS.B("input")}`)!,
+        load: getByRole("button", { name: "Load" }).element(),
+        activate: getByRole("button", { name: "Activate" }).element(),
+      };
+    };
+
+    it("should draw one border at each join", async () => {
+      const { box, load, activate } = await renderJoined();
+      expect(computed(load, "border-left-width")).toBe("0px");
+      expect(computed(activate, "border-left-width")).toBe("0px");
+      expect(load.getBoundingClientRect().left).toBeCloseTo(
+        box.getBoundingClientRect().right,
+        1,
+      );
+    });
+
+    it("should keep the field's border on a disabled button", async () => {
+      const { box, activate } = await renderJoined();
+      expect(computed(activate, "border-top-color")).toBe(
+        computed(box, "border-top-color"),
+      );
+    });
+
+    it("should match a disabled field's own border on its buttons", async () => {
+      const { box, activate } = await renderJoined({ disabled: true });
+      expect(computed(box, "border-top-color")).toBe(resolve("var(--pluto-gray-l4)"));
+      expect(computed(activate, "border-top-color")).toBe(
+        computed(box, "border-top-color"),
+      );
+    });
+
+    it("should keep the left border of a button beside a shadow input", async () => {
+      const { load } = await renderJoined({ variant: "shadow" });
+      expect(computed(load, "border-left-width")).toBe("1px");
+    });
+  });
+
+  describe("time editor", () => {
+    it("should close on Enter and give the focus to the trigger", async () => {
+      await renderThemed(
+        <Shortcut.Provider>
+          <Input.DateTime
+            value={TimeStamp.now().nanoseconds}
+            onChange={() => {}}
+            aria-label="Start"
+          />
+        </Shortcut.Provider>,
+      );
+      const trigger = page.getByRole("button", { name: "Start" }).element();
+      assert(trigger instanceof HTMLElement);
+      trigger.focus();
+      await userEvent.keyboard("{Enter}");
+      await expect.element(page.getByRole("textbox")).toHaveFocus();
+      await expect.element(page.getByRole("menuitem").first()).toBeVisible();
+      await userEvent.keyboard("{Enter}");
+      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(trigger);
+    });
+
+    it("should stay closed after a click on a reading of an inline editor", async () => {
+      await renderThemed(
+        <Shortcut.Provider>
+          <Input.TimeSpan
+            inline
+            value={TimeSpan.HOUR.nanoseconds}
+            onChange={() => {}}
+            aria-label="Period"
+          />
+        </Shortcut.Provider>,
+      );
+      await userEvent.click(page.getByRole("textbox", { name: "Period" }));
+      const reading = page.getByRole("menuitem").first();
+      await expect.element(reading).toBeVisible();
+      await userEvent.click(reading);
+      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+      expect(page.getByRole("textbox", { name: "Period" }).element()).not.toBe(
+        document.activeElement,
+      );
+    });
+
+    it("should keep the edit when the field takes the focus back", async () => {
+      await renderThemed(
+        <Shortcut.Provider>
+          <Input.TimeSpan
+            inline
+            value={TimeSpan.HOUR.nanoseconds}
+            onChange={() => {}}
+            aria-label="Period"
+          />
+        </Shortcut.Provider>,
+      );
+      const field = page.getByRole("textbox", { name: "Period" });
+      await userEvent.click(field);
+      await userEvent.fill(field, "90s");
+      await userEvent.click(page.getByRole("dialog"), { position: { x: 1, y: 1 } });
+      await userEvent.click(field);
+      await expect.element(field).toHaveValue("90s");
+    });
+  });
+});
+
+describe("Input", () => {
+  describe("Text", () => {
+    describe("keyboard handlers", () => {
+      it("should close a modal on one Escape from an input in it", () => {
+        const c = render(
+          <Shortcut.Provider>
+            <Dialog.Frame variant="modal">
+              <Dialog.Trigger>Open</Dialog.Trigger>
+              <Dialog.Dialog>
+                <Input.Text value="" onChange={vi.fn()} aria-label="Name" />
+              </Dialog.Dialog>
+            </Dialog.Frame>
+          </Shortcut.Provider>,
+        );
+        fireEvent.click(c.getByText("Open"));
+        const input = c.getByLabelText("Name");
+        act(() => input.focus());
+        fireEvent.keyDown(input, { key: "Escape", code: "Escape" });
+        expect(c.queryByLabelText("Name")).toBeNull();
+      });
+
+      it("should close only a dropdown in a modal on Escape from its search", () => {
+        const c = render(
+          <Shortcut.Provider>
+            <Dialog.Frame variant="modal">
+              <Dialog.Trigger>Open</Dialog.Trigger>
+              <Dialog.Dialog>
+                <p>Modal content</p>
+                <Dialog.Frame variant="connected">
+                  <Dialog.Trigger>Pick</Dialog.Trigger>
+                  <Dialog.Dialog>
+                    <Input.Search value="" onChange={vi.fn()} aria-label="Search" />
+                  </Dialog.Dialog>
+                </Dialog.Frame>
+              </Dialog.Dialog>
+            </Dialog.Frame>
+          </Shortcut.Provider>,
+        );
+        fireEvent.click(c.getByText("Open"));
+        fireEvent.click(c.getByText("Pick"));
+        const search = c.getByLabelText("Search");
+        act(() => search.focus());
+        fireEvent.keyDown(search, { key: "Escape", code: "Escape" });
+        fireEvent.keyUp(document.body, { key: "Escape", code: "Escape" });
+        expect(c.queryByLabelText("Search")).toBeNull();
+        const content = c.getByText("Modal content");
+        fireEvent.keyDown(content, { key: "Escape", code: "Escape" });
+        expect(c.queryByText("Modal content")).toBeNull();
+      });
+    });
   });
 });

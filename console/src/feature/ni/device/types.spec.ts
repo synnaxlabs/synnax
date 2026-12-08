@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { describe, expect, it } from "vitest";
+
 import { NI } from "@/feature/ni";
 import { testPropertiesSchema } from "@/platform/device/testutil";
 
@@ -72,4 +74,28 @@ testPropertiesSchema("NI", NI.Device.propertiesZ, NI.Device.ZERO_PROPERTIES, [
       digitalOutput: { portCount: 0, lineCounts: [], stateIndex: 0, channels: {} },
     },
   ],
+  [
+    "hardware with product fields and without rates, negatives, or defaults",
+    {
+      identifier: "Dev1",
+      hardware: {
+        productCategory: "m_series_daq",
+        productType: "PCI-6221",
+        analogInputs: [{ port: 0, terminalConfigs: ["RSE"], types: ["ai_voltage"] }],
+      },
+    },
+  ],
 ]);
+
+describe("NI propertiesZ hardware", () => {
+  it("should read an aiMinRate of 0 from a Driver before v0.63 as no minimum", () => {
+    const props = NI.Device.propertiesZ.parse({
+      hardware: {
+        terminals: ["PFI0"],
+        aiMinRate: 0,
+      },
+    });
+    expect(props.hardware?.terminals).toEqual(["PFI0"]);
+    expect(props.hardware?.aiMinRate).toBeUndefined();
+  });
+});

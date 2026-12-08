@@ -19,10 +19,17 @@ import "x/go/control/pb/control.proto";
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/api/channel/pb";
 
+// OrderField is a field that channels can be sorted by.
+enum OrderField {
+  ORDER_FIELD_UNSPECIFIED = 0;
+  ORDER_FIELD_NAME = 1;
+}
+
 // Channel is a logical collection of samples emitted by or representing values from a
 // single source. Channels are the fundamental unit of telemetry storage and streaming
 // in Synnax.
 message Channel {
+  reserved 14;
   // key is the unique identifier for this channel, automatically assigned by Synnax.
   uint32 key = 1;
   // name is the human-readable channel name.
@@ -40,22 +47,79 @@ message Channel {
   // index is the channel used to index this channel's values, associating each value
   // with a timestamp.
   uint32 index = 6;
-  // alias is an optional alternate name for the channel within a specific context.
-  optional string alias = 7;
   // virtual is true if this channel does not store data in the database but can still
   // be used for streaming purposes.
-  bool virtual = 8;
-  // internal is true if this is a system channel hidden from normal user queries.
-  bool internal = 9;
+  bool virtual = 7;
+  // builtin is true for a channel that a Core service makes for its own work.
+  bool builtin = 8;
   // expression is an Arc expression for calculated channels. If set, the channel is
   // automatically configured as virtual.
-  string expression = 10;
+  string expression = 9;
   // operations contains optional aggregation operations (min, max, avg, derivative)
   // applied to channel data over time or triggered by a reset channel.
-  repeated .service.channel.pb.Operation operations = 11;
+  repeated .service.channel.pb.Operation operations = 10;
   // concurrency sets the policy for concurrent writes to the channel's data. Only
   // virtual channels can have a policy of shared concurrency.
-  .x.control.pb.Concurrency concurrency = 12;
+  .x.control.pb.Concurrency concurrency = 11;
   // status is the current operational status of the channel.
-  optional .service.status.pb.Status status = 13;
+  optional .service.status.pb.Status status = 12;
+  // group is the group the channel sits in, if any.
+  optional string group = 13;
+  // path is the names of the channel's folders from the top, then its name, joined by
+  // '.'. It is filled only when a retrieve request asks for it, and only when the
+  // caller can retrieve every folder on it.
+  optional string path = 15;
+  // description is free text that says what the channel holds.
+  string description = 16;
+}
+
+// Cursor is a position in an order of channels: the sort value and the key of a
+// channel.
+message Cursor {
+  // key is the key of the channel at the position.
+  uint32 key = 1;
+  // name is the name of the channel at the position, when the order sorts by it.
+  optional string name = 2;
+}
+
+// Order is a sort of channels.
+message Order {
+  // field is the field to sort by. Records with equal values sort in storage order.
+  OrderField field = 1;
+  // descending sorts from the greatest value to the least.
+  bool descending = 2;
+}
+
+// RetrieveRequest is a request to retrieve channels.
+message RetrieveRequest {
+  reserved 7;
+  // where selects the channels to retrieve. An absent where selects all of them.
+  optional .service.channel.pb.Where where = 1;
+  // search_term keeps the channels that match the term, closest match first.
+  string search_term = 2;
+  // order sorts the channels. An absent order returns them in no set order.
+  optional Order order = 3;
+  // after starts the channels strictly past this position in their order.
+  optional Cursor after = 4;
+  // limit is the most channels to return.
+  optional uint32 limit = 5;
+  // include_status includes the status of each record.
+  bool include_status = 6;
+  // include_path includes the path of each record.
+  bool include_path = 8;
+  // strict looks up each key, name, and path of the where as the Core does: a name is
+  // the channel of that name at the top level, and a missing one fails as not found. A
+  // strict where holds only key, name, and path matches, at the top level or as the
+  // branches of one or. A strict retrieve takes no search term, order, cursor, or
+  // limit.
+  bool strict = 9;
+}
+
+// RetrieveResponse holds the channels a RetrieveRequest selects.
+message RetrieveResponse {
+  // channels are the channels the request selects.
+  repeated Channel channels = 1;
+  // seq is the number of the last commit that the retrieve reads. The response holds
+  // each action batch with a seq at or below it.
+  uint64 seq = 2;
 }

@@ -24,11 +24,11 @@ program
 topLevelItem
     : importStatement
     | authorityBlock
-    | functionDeclaration
+    | EXPORT? functionDeclaration
     | flowStatement
-    | sequenceDeclaration
-    | stageDeclaration
-    | variableDeclaration
+    | EXPORT? sequenceDeclaration
+    | EXPORT? stageDeclaration
+    | EXPORT? variableDeclaration
     | assignment
     ;
 
@@ -68,6 +68,7 @@ authorityBlock
 authorityEntry
     : INTEGER_LITERAL
     | IDENTIFIER INTEGER_LITERAL
+    | qualifiedIdentifier INTEGER_LITERAL
     ;
 
 // =============================================================================
@@ -177,6 +178,8 @@ routingTable
     : LBRACE routingEntry (COMMA routingEntry)* COMMA? RBRACE
     ;
 
+// SY-5483: a routingTable at the head of a flowStatement (an input table) and the
+// trailing `COLON IDENTIFIER` on an entry parse but are unsupported and undocumented.
 routingEntry
     : routingKey COLON flowNode (flowOperator flowNode)* (COLON IDENTIFIER)?
     ;
@@ -203,6 +206,7 @@ flowNode
 
 identifier
     : IDENTIFIER
+    | qualifiedIdentifier
     ;
 
 function
@@ -215,7 +219,7 @@ function
 // member name (stable.for). Without these alternatives the lexer
 // tokenizes them as keywords and the IDENTIFIER-only rule rejects them.
 qualifiedIdentifier
-    : IDENTIFIER DOT IDENTIFIER
+    : IDENTIFIER (DOT IDENTIFIER)+
     | IDENTIFIER DOT FOR
     | AUTHORITY DOT IDENTIFIER
     ;
@@ -281,6 +285,8 @@ assignment
     | IDENTIFIER indexOrSlice ASSIGN expression
     | IDENTIFIER compoundOp expression
     | IDENTIFIER indexOrSlice compoundOp expression
+    | qualifiedIdentifier ASSIGN expression
+    | qualifiedIdentifier compoundOp expression
     ;
 
 compoundOp

@@ -9,25 +9,62 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 
+import { Configure } from "@/feature/ethercat/device/Configure";
+import { formatLocation } from "@/feature/ethercat/device/location";
+import { ScanAction } from "@/feature/ethercat/device/ScanAction";
 import {
-  INTEGRATION,
+  INTEGRATION_KEY,
+  isConfigured,
+  isConnected,
   MAKE,
-  ZERO_SLAVE_PROPERTIES,
+  SLAVE_MODEL,
 } from "@/feature/ethercat/device/types";
-import { SCAN_TYPE } from "@/feature/ethercat/task/types";
-import { type Device } from "@/platform/device";
+import { useRetrieveMultiple as useMasters } from "@/feature/ethercat/master/queries";
+import { slotOf } from "@/feature/ethercat/slave/hardware";
+import { useRetrieveMultiple } from "@/feature/ethercat/slave/queries";
+import { SCAN_TYPE } from "@/feature/ethercat/types";
+import type { Device } from "@/platform/device";
+
+const ALL = {};
+
+const useFound = (): Device.Found[] | undefined => {
+  const slaves = useRetrieveMultiple(ALL).data;
+  const masters = useMasters(ALL).data;
+  if (slaves == null || masters == null) return undefined;
+  return slaves.map((s) => {
+    const master = masters.find(({ key }) => key === s.master);
+    const slot = master == null ? null : slotOf(master, s.key);
+    return {
+      key: s.key,
+      name: s.name,
+      model: SLAVE_MODEL,
+      rack: s.rack,
+      location: slot == null ? "" : formatLocation("", slot),
+      configured: isConfigured(s),
+      connected: isConnected(s),
+      status: s.status,
+    };
+  });
+};
+
+const ListFound = ({ children }: Device.ListFoundProps) => children(useFound());
 
 export const HARDWARE: Device.Hardware = {
-  key: INTEGRATION,
+  key: INTEGRATION_KEY,
   name: "EtherCAT",
   title: "EtherCAT network",
-  description: "Slaves on an EtherCAT network adapter.",
+  description: "Modules on an EtherCAT network adapter.",
   icon: <Icon.Logo.EtherCAT />,
   make: MAKE,
   scanType: SCAN_TYPE,
-  zeroProperties: ZERO_SLAVE_PROPERTIES,
+  location: { shape: "slot" },
+  Configure,
+  ScanAction,
+  ListFound,
+  modelNames: { [SLAVE_MODEL]: "Module" },
   checks: [
-    "The Driver can open the adapter. On Linux, this needs root or CAP_NET_RAW.",
-    "The slaves have power and a cable to that adapter.",
+    "The Driver can open the adapter. On Windows, this needs Npcap, installed with " +
+      "the default options. On Linux, it needs root or CAP_NET_RAW.",
+    "The modules have power and a cable to that adapter.",
   ],
 };

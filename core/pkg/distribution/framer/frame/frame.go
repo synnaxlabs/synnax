@@ -7,19 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package frame defines the distribution layer frame: a map of channel keys to
+// telemetry series.
 package frame
 
 import (
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
-	"github.com/synnaxlabs/synnax/pkg/storage/ts"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
 // Frame is a record that maps channel keys to telemetry series. It wraps the base
-// telem.Frame type with channel.Key as the key type, providing distribution-specific
-// functionality for handling telemetry data across nodes.
+// telem.Frame type with channel.Key as the key type.
 type Frame struct{ telem.Frame[channel.Key] }
 
 // Append adds a new key-series pair to the frame and returns the updated frame. The key
@@ -43,51 +43,28 @@ func NewMulti(keys []channel.Key, series []telem.Series) Frame {
 // Alloc allocates a new frame with a capacity that can hold up to the specified number
 // of series before a re-allocation, This is useful for pre-allocating frames when the
 // expected number of series is known.
-func Alloc(cap int) Frame { return Frame{telem.AllocFrame[channel.Key](cap)} }
-
-// SplitByLeaseholder splits the frame into multiple frames based on the leaseholder
-// node of each channel. Returns a map where each key is a node key and the value is a
-// frame containing all series for channels leased by that node.
-func (f Frame) SplitByLeaseholder() map[node.Key]Frame {
-	frames := make(map[node.Key]Frame)
-	for key, ser := range f.Entries() {
-		nodeKey := key.Lease()
-		frames[nodeKey] = frames[nodeKey].Append(key, ser)
-	}
-	return frames
-}
-
-// SplitByHost splits the frame into three frames based on the leaseholder of each
-// channel:
-//   - local: contains series for channels leased by the specified host
-//   - remote: contains series for channels leased by other hosts
-//   - free: contains series for channels that are not leased by any host
-func (f Frame) SplitByHost(host node.Key) (local, remote, free Frame) {
-	for key, series := range f.Entries() {
-		if key.Lease() == host {
-			local = local.Append(key, series)
-		} else if key.Free() {
-			free = free.Append(key, series)
-		} else {
-			remote = remote.Append(key, series)
-		}
-	}
-	return local, remote, free
-}
+func Alloc(capacity int) Frame { return Frame{telem.AllocFrame[channel.Key](capacity)} }
 
 // Extend appends the keys and series from another frame to this frame.
 func (f Frame) Extend(frame Frame) Frame { return Frame{f.Frame.Extend(frame.Frame)} }
 
 // ToStorage converts the frame to the storage layer frame format. This is used when
 // persisting the frame to storage.
-func (f Frame) ToStorage() ts.Frame {
-	return f.UnsafeReinterpretKeysAs[ts.ChannelKey]()
+func (f Frame) ToStorage() cesium.Frame {
+	return f.UnsafeReinterpretKeysAs[cesium.ChannelKey]()
 }
 
 // KeepKeys returns a new frame containing only the series for the keys in the given
 // set. The original frame is not modified.
 func (f Frame) KeepKeys(keys set.Set[channel.Key]) Frame {
 	return Frame{Frame: f.Frame.KeepKeys(keys)}
+}
+
+// KeepTimed returns a new frame containing only the series of keys and the time series
+// that they name as their clock, unless untimed holds their key. The original frame is
+// not modified.
+func (f Frame) KeepTimed(keys, untimed set.Set[channel.Key]) Frame {
+	return Frame{Frame: f.Frame.KeepTimed(keys, untimed)}
 }
 
 func (f Frame) ExcludeKeys(keys channel.Keys) Frame {
@@ -120,6 +97,6 @@ func Merge(frames []Frame) Frame {
 }
 
 // NewFromStorage creates a new distribution layer frame from a storage layer frame.
-func NewFromStorage(frame ts.Frame) Frame {
+func NewFromStorage(frame cesium.Frame) Frame {
 	return Frame{frame.UnsafeReinterpretKeysAs[channel.Key]()}
 }

@@ -8,6 +8,7 @@
 # included in the file licenses/APL.txt.
 
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 cc_library(
     name = "hardware",
@@ -21,5 +22,15 @@ cc_library(
         "//driver/common",
         "//driver/ni/daqmx",
         "@abseil-cpp//absl/log",
+    ],
+)
+
+cc_test(
+    name = "hardware_test",
+    srcs = ["hardware_test.cpp"],
+    deps = [
+        ":hardware",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
     ],
 )

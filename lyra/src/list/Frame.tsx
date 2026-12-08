@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { bounds, type location, type record } from "@synnaxlabs/x";
+import { bounds, type destructor, type location, type record } from "@synnaxlabs/x";
 import {
   defaultRangeExtractor,
+  observeElementOffset,
   type Range,
   useVirtualizer,
   type Virtualizer,
@@ -18,7 +19,9 @@ import {
   type PropsWithChildren,
   type ReactElement,
   type RefCallback,
+  type RefObject,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -26,7 +29,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import { memo } from "@/component/memo";
+import { Component } from "@/component";
 import { context } from "@/context";
 import { useCombinedRefs, useInitializerRef, useSyncedRef } from "@/hooks";
 import { type Elements, ElementsContext, ItemsContext } from "@/list/scope";
@@ -93,6 +96,10 @@ export interface UtilContextValue<
   subscribe?: (callback: () => void, key: K) => () => void;
   scrollToIndex: (index: number, direction?: location.Y) => void;
   itemHeight?: number;
+  /** Reads the keys as they are now. It keeps its identity as the keys change. */
+  getData: () => K[];
+  /** Calls the listener after each commit that changes the keys. */
+  subscribeData: (listener: () => void) => destructor.Destructor;
 }
 
 const [DataContext, useDataContext] = context.create<DataContextValue>({
@@ -111,7 +118,9 @@ export const useUtilContext = <
 >(): UtilContextValue<K, E> =>
   useUtilCtx("List.useUtilContext") as unknown as UtilContextValue<K, E>;
 
-/** Props for {@link Frame}. A data hook such as `useStaticData` supplies most of them. */
+/**
+ * Props for {@link Frame}. A data hook such as `useStaticData` supplies most of them.
+ */
 export interface FrameProps<
   K extends record.Key = record.Key,
   E extends record.Keyed<K> | undefined = record.Keyed<K> | undefined,
@@ -183,9 +192,16 @@ export const useData = <
   const { data, items, totalSize, sentinelRef } = useDataContext(
     "List.useData",
   ) as DataContextValue<K>;
-  const { ref, itemsRef, getItem, scrollToIndex, subscribe, itemHeight } = useUtilCtx(
-    "List.useData",
-  ) as unknown as UtilContextValue<K, E>;
+  const {
+    ref,
+    itemsRef,
+    getItem,
+    scrollToIndex,
+    subscribe,
+    itemHeight,
+    getData,
+    subscribeData,
+  } = useUtilCtx("List.useData") as unknown as UtilContextValue<K, E>;
   return {
     data,
     items,
@@ -196,18 +212,28 @@ export const useData = <
     scrollToIndex,
     subscribe,
     itemHeight,
+    getData,
+    subscribeData,
     sentinelRef,
   };
 };
 
-/** @returns a ref for the scroll container that fetches once when it first mounts. */
-const useFetchMoreRefCallback = (onFetchMore?: () => void) => {
+/**
+ * @returns a ref for the scroll container that fetches when it first mounts, and again
+ * on each new mount while the list is empty, so reopening a failed list retries it.
+ */
+const useFetchMoreRefCallback = (
+  onFetchMore: (() => void) | undefined,
+  empty: boolean,
+) => {
   const onFetchMoreRef = useSyncedRef(onFetchMore);
-  const initialFetchCalledRef = useRef(false);
+  // A frame that opts out of memoization passes the same container on every render.
+  const containerRef = useRef<HTMLDivElement | null>(null);
   return (el: HTMLDivElement | null) => {
-    if (el == null || initialFetchCalledRef.current) return;
-    initialFetchCalledRef.current = true;
-    onFetchMoreRef.current?.();
+    if (el == null || el === containerRef.current) return;
+    const first = containerRef.current == null;
+    containerRef.current = el;
+    if (first || empty) onFetchMoreRef.current?.();
   };
 };
 
@@ -271,14 +297,48 @@ const useIntersectionFetchMore = (
   return { containerRef, sentinelRef };
 };
 
-const useElements = (pin: Elements["pin"]): Elements => {
-  const elementsRef = useInitializerRef(() => new Map<record.Key, HTMLElement>());
+// The data context changes with the keys, and React re-renders its readers under a
+// nested frame too. A reader that needs the keys only when it acts uses this instead.
+const useDataReader = <K extends record.Key>(
+  data: K[],
+): Pick<UtilContextValue<K>, "getData" | "subscribeData"> => {
+  const dataRef = useSyncedRef(data);
+  const listenersRef = useInitializerRef(() => new Set<() => void>());
+  // React cleans up every effect of a commit before it runs any, so a listener that
+  // changes in the same commit as the keys never runs with its old closure.
+  useEffect(() => {
+    listenersRef.current.forEach((listener) => listener());
+  }, [data]);
+  return {
+    getData: () => dataRef.current,
+    subscribeData: (listener) => {
+      listenersRef.current.add(listener);
+      return () => {
+        listenersRef.current.delete(listener);
+      };
+    },
+  };
+};
+
+// Returns the key of the mounted item that holds the focus, or null.
+const focusedKey = (elements: Map<record.Key, HTMLElement>): record.Key | null => {
+  const { activeElement } = document;
+  if (activeElement == null) return null;
+  for (const [key, element] of elements)
+    if (element.contains(activeElement)) return key;
+  return null;
+};
+
+const useElements = (
+  elementsRef: RefObject<Map<record.Key, HTMLElement>>,
+  pin: Elements["pin"],
+): Elements => {
   const setElement = (key: record.Key, element: HTMLElement | null) => {
     if (element == null) elementsRef.current.delete(key);
     else elementsRef.current.set(key, element);
   };
-  const click = (key: record.Key) => elementsRef.current.get(key)?.click();
-  return { setElement, click, pin };
+  const getElement = (key: record.Key) => elementsRef.current.get(key);
+  return { setElement, getElement, pin };
 };
 
 // A static frame mounts every item, so nothing needs pinning.
@@ -287,6 +347,23 @@ const NO_PIN = (): void => {};
 const INITIAL_WINDOW_HEIGHT = 800;
 
 const NO_INDEXES: ReadonlySet<number> = new Set();
+
+// A browser resets the scroll offset of an element that leaves the document, such as
+// the content of a hidden tab, with no scroll event. The element's size drops to zero
+// and comes back, so a resize reads the offset again.
+const observeOffset: typeof observeElementOffset = (instance, cb) => {
+  const unobserve = observeElementOffset(instance, cb);
+  const el = instance.scrollElement;
+  if (el == null) return unobserve;
+  const resize = new ResizeObserver(() => {
+    if (el.scrollTop !== instance.scrollOffset) cb(el.scrollTop, false);
+  });
+  resize.observe(el);
+  return () => {
+    unobserve?.();
+    resize.disconnect();
+  };
+};
 
 const VirtualFrame = <
   K extends record.Key = record.Key,
@@ -332,10 +409,11 @@ const VirtualFrame = <
       mutation.disconnect();
     };
   }, []);
-  const fetchMoreRef = useFetchMoreRefCallback(onFetchMore);
+  const fetchMoreRef = useFetchMoreRefCallback(onFetchMore, data.length === 0);
   const refCallback = useCombinedRefs<HTMLDivElement>(fetchMoreRef, setScrollEl);
   const dataRef = useSyncedRef(data);
   const pinnedRef = useRef<record.Key | null>(null);
+  const elementsRef = useInitializerRef(() => new Map<record.Key, HTMLElement>());
   // The indexes of the rows that are mounted only because they are pinned.
   const pinnedOutsideRef = useRef<ReadonlySet<number>>(NO_INDEXES);
   const indexesRef = useRef<number[]>([]);
@@ -350,13 +428,17 @@ const VirtualFrame = <
         outside.add(index);
       };
       if (pinnedRef.current != null) addPinned(pinnedRef.current);
+      // The item that holds the focus stays mounted, so rows that land above it cannot
+      // push it out of the window before a scroll to it lands, such as during a rename.
+      const focused = focusedKey(elementsRef.current);
+      if (focused != null) addPinned(focused);
       pinned?.forEach(addPinned);
       if (outside != null) indexes = [...indexes, ...outside].sort((a, b) => a - b);
       pinnedOutsideRef.current = outside ?? NO_INDEXES;
       indexesRef.current = indexes;
       return indexes;
     },
-    [],
+    [elementsRef],
   );
   // The virtualizer extracts the range again only when an input changes, so a new
   // extractor mounts a pinned row that is out of view.
@@ -393,6 +475,7 @@ const VirtualFrame = <
     // The container has no measured rect until an effect runs, and an unmeasured
     // window renders nothing. Assuming one keeps the mount commit from painting empty.
     initialRect: { width: 0, height: INITIAL_WINDOW_HEIGHT },
+    observeElementOffset: observeOffset,
     overscan,
     scrollMargin,
     rangeExtractor,
@@ -411,7 +494,8 @@ const VirtualFrame = <
     (index: number) => virtualizer.scrollToIndex(index),
     [virtualizer],
   );
-  const elements = useElements(pin);
+  const elements = useElements(elementsRef, pin);
+  const { getData, subscribeData } = useDataReader(data);
   const virtualItems = virtualizer.getVirtualItems();
   const totalSize = virtualizer.getTotalSize();
   const dataCtxValue = useMemo<DataContextValue<K>>(
@@ -435,8 +519,19 @@ const VirtualFrame = <
       scrollToIndex,
       subscribe,
       itemHeight,
+      getData,
+      subscribeData,
     }),
-    [refCallback, itemsRef, scrollToIndex, getItem, subscribe, itemHeight],
+    [
+      refCallback,
+      itemsRef,
+      scrollToIndex,
+      getItem,
+      subscribe,
+      itemHeight,
+      getData,
+      subscribeData,
+    ],
   );
 
   /* eslint-enable no-restricted-syntax */
@@ -477,9 +572,11 @@ const StaticFrame = <
     if (child != null)
       child.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
   };
-  const elements = useElements(NO_PIN);
+  const elementsRef = useInitializerRef(() => new Map<record.Key, HTMLElement>());
+  const elements = useElements(elementsRef, NO_PIN);
+  const { getData, subscribeData } = useDataReader(data);
 
-  const initialFetchCallback = useFetchMoreRefCallback(onFetchMore);
+  const initialFetchCallback = useFetchMoreRefCallback(onFetchMore, data.length === 0);
   const { containerRef: intersectionContainerRef, sentinelRef } =
     useIntersectionFetchMore(onFetchMore, data.length);
   const refCallback = useCombinedRefs(initialFetchCallback, intersectionContainerRef);
@@ -496,6 +593,8 @@ const StaticFrame = <
     scrollToIndex,
     subscribe,
     itemHeight,
+    getData,
+    subscribeData,
   };
   return (
     <DataContext value={dataCtxValue}>
@@ -531,4 +630,4 @@ export const BaseFrame = <
  *   </List.Scroll>
  * </List.Frame>
  */
-export const Frame = memo(BaseFrame);
+export const Frame = Component.memo(BaseFrame);

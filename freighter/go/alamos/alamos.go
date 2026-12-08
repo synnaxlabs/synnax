@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package alamos gives Freighter middleware that adds Alamos traces and logs to
+// requests and carries trace context between client and server.
 package alamos
 
 import (
@@ -19,56 +21,60 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
+	"go.opentelemetry.io/otel/propagation"
 	"go.uber.org/zap"
 )
 
 // Config is the configuration for the instrumentation Middleware.
 type Config struct {
 	// EnableTracing sets whether the middleware starts traces. Defaults to true.
+	//
 	// [OPTIONAL]
 	EnableTracing *bool
 	// EnablePropagation sets whether the middleware propagates any traces attached
 	// to the request context. Defaults to true.
+	//
 	// [OPTIONAL]
 	EnablePropagation *bool
 	// EnableLogging sets whether the middleware logs the trace. Defaults to true.
+	//
 	// [OPTIONAL]
 	EnableLogging *bool
 	alamos.Instrumentation
-	// Level is the level of the trace. Defaults to alamos.Prod.
+	// Level is the level of the trace. Defaults to alamos.EnvironmentProd.
+	//
 	// [OPTIONAL]
 	Level alamos.Environment
 }
 
-// Validate implements config.Config
+// Validate implements config.Config.
 func (cfg Config) Validate() error {
 	v := validate.New("falamos.config")
 	v.NotNil("instrumentation", cfg.Instrumentation)
 	return v.Error()
 }
 
-// Override implements config.Config
+// Override implements config.Config.
 func (cfg Config) Override(other Config) Config {
 	cfg.Instrumentation = override.Zero(cfg.Instrumentation, other.Instrumentation)
-	cfg.EnablePropagation = override.Nil(cfg.EnableLogging, other.EnableLogging)
-	cfg.EnableLogging = override.Nil(cfg.EnablePropagation, other.EnablePropagation)
+	cfg.EnablePropagation = override.Nil(cfg.EnablePropagation, other.EnablePropagation)
+	cfg.EnableLogging = override.Nil(cfg.EnableLogging, other.EnableLogging)
 	cfg.EnableTracing = override.Nil(cfg.EnableTracing, other.EnableTracing)
+	cfg.Level = override.Numeric(cfg.Level, other.Level)
 	return cfg
 }
 
 var _ config.Config[Config] = Config{}
 
-var defaultConfig = Config{
-	Level:             alamos.EnvironmentProd,
-	EnableTracing:     new(true),
-	EnablePropagation: new(true),
-	EnableLogging:     new(true),
-}
-
 // Middleware adds traces and logs to incoming and outgoing requests and ensures
 // that they are propagated across the network.
 func Middleware(configs ...Config) (freighter.Middleware, error) {
-	cfg, err := config.New(defaultConfig, configs...)
+	cfg, err := config.New(Config{
+		Level:             alamos.EnvironmentProd,
+		EnableTracing:     new(true),
+		EnablePropagation: new(true),
+		EnableLogging:     new(true),
+	}, configs...)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +106,7 @@ func Middleware(configs ...Config) (freighter.Middleware, error) {
 		}
 
 		if *cfg.EnableTracing {
-			_ = span.EndWith(err)
+			err = span.EndWith(err)
 		}
 
 		return oCtx, err
@@ -109,7 +115,7 @@ func Middleware(configs ...Config) (freighter.Middleware, error) {
 
 type carrier struct{ freighter.Context }
 
-var _ alamos.TraceCarrier = carrier{}
+var _ propagation.TextMapCarrier = carrier{}
 
 const keyPrefix = "alamos"
 

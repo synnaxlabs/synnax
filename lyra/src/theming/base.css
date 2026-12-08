@@ -95,6 +95,18 @@ th,
     font-weight: var(--pluto-p-weight);
 }
 
+/* Undoes the browser's centered popover box, so a popover keeps the place and box its
+   own rules give it. */
+[popover] {
+    inset: auto;
+    margin: 0;
+    padding: 0;
+    border: none;
+    overflow: visible;
+    color: inherit;
+    background-color: transparent;
+}
+
 @keyframes fade-in-zoom {
     0% {
         opacity: 0;
@@ -118,6 +130,10 @@ th,
     --pluto-fill-rest: var(--pluto-gray-l3);
     --pluto-fill-hover: var(--pluto-gray-l4);
     --pluto-fill-press: var(--pluto-gray-l5);
+
+    /* Half steps, for a raised surface that a full gray step makes too heavy. */
+    --pluto-gray-l1-l2: color-mix(in oklab, var(--pluto-gray-l1), var(--pluto-gray-l2));
+    --pluto-gray-l2-l3: color-mix(in oklab, var(--pluto-gray-l2), var(--pluto-gray-l3));
 
     /* The selection tiers. Every selected state speaks exactly one; never hand-roll a
        selection fill. */
@@ -144,14 +160,17 @@ th,
     --pluto-selected-subtle-border-color: var(--pluto-gray-l7);
     --pluto-selected-subtle-color: var(--pluto-gray-l11);
 
-    /* List tier: rows (list, menu, tree). Text color is deliberately untouched,
-       since rows carry multi-color content. */
-    --pluto-selected-list-bg: oklch(from var(--pluto-gray-l5-70) l calc(c + 0.025) h);
+    /* List tier: rows (list, menu, tree). Text color is deliberately untouched, since
+       rows carry multi-color content. The hue is fixed: Chrome 157 reads a near-neutral
+       gray as having no hue, which draws as red. */
+    --pluto-selected-list-bg: oklch(
+        from var(--pluto-gray-l5-70) l calc(c + 0.025) 261deg
+    );
     --pluto-selected-list-hover-bg: oklch(
-        from var(--pluto-gray-l5-85) l calc(c + 0.025) h
+        from var(--pluto-gray-l5-85) l calc(c + 0.025) 261deg
     );
     --pluto-selected-list-active-bg: oklch(
-        from var(--pluto-gray-l6) l calc(c + 0.025) h
+        from var(--pluto-gray-l6) l calc(c + 0.025) 261deg
     );
     --pluto-selected-list-border-color: transparent;
 
@@ -190,6 +209,21 @@ th,
     --pluto-frost: blur(3.5rem) saturate(140%);
     --pluto-focus-ring-offset: 2px;
     --pluto-focus-ring-inset: -2px;
+}
+
+/* The theme switch crossfades the whole page as one snapshot. */
+::view-transition-group(root),
+::view-transition-old(root),
+::view-transition-new(root) {
+    animation-duration: 0.15s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    ::view-transition-group(root),
+    ::view-transition-old(root),
+    ::view-transition-new(root) {
+        animation: none;
+    }
 }
 
 @media (resolution >= 2dppx) {

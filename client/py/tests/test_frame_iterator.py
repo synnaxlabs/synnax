@@ -19,6 +19,12 @@ from x.strings import random_name
 from x.telem import seconds_linspace
 
 
+def _write_ten(idx_ch: sy.Channel, data_ch: sy.Channel) -> None:
+    """Writes the values 1 to 10 to data_ch at seconds 1 to 10."""
+    idx_ch.write(sy.TimeSpan.SECOND * 1, seconds_linspace(1, count=10))
+    data_ch.write(sy.TimeSpan.SECOND * 1, np.arange(1, 11))
+
+
 @pytest.mark.framer
 @pytest.mark.iterator
 class TestIterator:
@@ -88,6 +94,20 @@ class TestIterator:
 
             assert not i.prev(sy.framer.AUTO_SPAN)
 
+    def test_time_of_a_read(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should give the time of a channel that the iterator reads."""
+        idx_ch, data_ch = indexed_pair
+        stamps = seconds_linspace(1, count=3)
+        with client.open_writer(start=sy.TimeSpan.SECOND, channels=indexed_pair) as w:
+            w.write({idx_ch.key: stamps, data_ch.key: np.arange(3.0)})
+            w.commit()
+        with client.open_iterator(sy.TimeRange.MAX, data_ch.key) as i:
+            assert i.seek_first()
+            assert i.next(sy.framer.AUTO_SPAN)
+            assert list(i.value.time(data_ch.key)) == list(stamps)
+
     def test_advanced_iterate(
         self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
     ) -> None:
@@ -95,11 +115,11 @@ class TestIterator:
         for block in ([0, 1, 2, 3, 4, 5], [10, 11, 12, 13], [15, 16, 17, 18, 19]):
             seconds = np.array(block).astype(np.int64)
             client.write(
-                sy.TimeStamp(block[0] * sy.TimeSpan.SECOND),
+                sy.Timestamp(block[0] * sy.TimeSpan.SECOND),
                 {idx_ch.key: seconds * int(sy.TimeSpan.SECOND), data_ch.key: seconds},
             )
         with client.open_iterator(sy.TimeRange.MAX, data_ch.key) as i:
-            assert i.seek_ge(sy.TimeStamp(16 * sy.TimeSpan.SECOND))
+            assert i.seek_ge(sy.Timestamp(16 * sy.TimeSpan.SECOND))
             assert i.next(4 * sy.TimeSpan.SECOND)
             values = i.value[data_ch.key].to_numpy().tolist()
             assert values == [16, 17, 18, 19]
@@ -113,13 +133,13 @@ class TestIterator:
             values = i.value[data_ch.key].to_numpy().tolist()
             assert values == [5, 10, 11, 12, 13, 15]
 
-            assert i.seek_le(sy.TimeStamp(6 * sy.TimeSpan.SECOND))
+            assert i.seek_le(sy.Timestamp(6 * sy.TimeSpan.SECOND))
             assert i.prev(3 * sy.TimeSpan.SECOND)
             values = i.value[data_ch.key].to_numpy().tolist()
             assert values == [3, 4, 5]
 
-            assert not i.seek_le(sy.TimeStamp(-1))
-            assert not i.seek_ge(sy.TimeStamp(20 * sy.TimeSpan.SECOND))
+            assert not i.seek_le(sy.Timestamp(-1))
+            assert not i.seek_ge(sy.Timestamp(20 * sy.TimeSpan.SECOND))
 
     def def_test_calculated_channel(
         self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
@@ -139,10 +159,7 @@ class TestIterator:
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
     ) -> None:
         idx_ch, data_ch = indexed_pair
-        time_data = seconds_linspace(1, count=10)
-        data = np.arange(1, 11)
-        idx_ch.write(sy.TimeSpan.SECOND * 1, time_data)
-        data_ch.write(sy.TimeSpan.SECOND * 1, data)
+        _write_ten(idx_ch, data_ch)
         latest = client.read_latest(data_ch.key, n=3)
         assert np.array_equal(latest, np.array([8, 9, 10]))
 
@@ -151,8 +168,7 @@ class TestIterator:
     ) -> None:
         """Should return a MultiSeries for a single name"""
         idx_ch, data_ch = indexed_pair
-        idx_ch.write(sy.TimeSpan.SECOND * 1, seconds_linspace(1, count=10))
-        data_ch.write(sy.TimeSpan.SECOND * 1, np.arange(1, 11))
+        _write_ten(idx_ch, data_ch)
         latest = client.read_latest(data_ch.name, n=3)
         assert isinstance(latest, sy.MultiSeries)
         assert np.array_equal(latest, np.array([8, 9, 10]))
@@ -162,10 +178,10 @@ class TestIterator:
     ) -> None:
         """Should return a Frame for a list with one key"""
         idx_ch, data_ch = indexed_pair
-        idx_ch.write(sy.TimeSpan.SECOND * 1, seconds_linspace(1, count=10))
-        data_ch.write(sy.TimeSpan.SECOND * 1, np.arange(1, 11))
+        _write_ten(idx_ch, data_ch)
         frame = client.read_latest([data_ch.key], n=3)
         assert isinstance(frame, sy.Frame)
+        assert frame.channels == [data_ch.key]
         assert np.array_equal(frame[data_ch.key], np.array([8, 9, 10]))
 
     def test_read_latest_one_name_list(
@@ -173,20 +189,27 @@ class TestIterator:
     ) -> None:
         """Should return a Frame for a list with one name"""
         idx_ch, data_ch = indexed_pair
-        idx_ch.write(sy.TimeSpan.SECOND * 1, seconds_linspace(1, count=10))
-        data_ch.write(sy.TimeSpan.SECOND * 1, np.arange(1, 11))
+        _write_ten(idx_ch, data_ch)
         frame = client.read_latest([data_ch.name], n=3)
         assert isinstance(frame, sy.Frame)
+        assert np.array_equal(frame[data_ch.name], np.array([8, 9, 10]))
+
+    def test_read_latest_keys_and_names(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should return a Frame for a list that mixes keys and names"""
+        idx_ch, data_ch = indexed_pair
+        _write_ten(idx_ch, data_ch)
+        frame = client.read_latest([idx_ch.key, data_ch.name], n=3)
+        assert isinstance(frame, sy.Frame)
+        assert frame.channels == [idx_ch.key, data_ch.name]
         assert np.array_equal(frame[data_ch.name], np.array([8, 9, 10]))
 
     def test_read_latest_frame(
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
     ) -> None:
         idx_ch, data_ch = indexed_pair
-        time_data = seconds_linspace(1, count=10)
-        data = np.arange(1, 11)
-        idx_ch.write(sy.TimeSpan.SECOND * 1, time_data)
-        data_ch.write(sy.TimeSpan.SECOND * 1, data)
+        _write_ten(idx_ch, data_ch)
         frame = client.read_latest([idx_ch.key, data_ch.key], n=3)
         assert np.array_equal(frame[data_ch.key], np.array([8, 9, 10]))
         assert np.array_equal(
@@ -242,10 +265,7 @@ class TestIterator:
     ) -> None:
         """Test reading latest with n=0."""
         idx_ch, data_ch = indexed_pair
-        time_data = seconds_linspace(1, count=10)
-        data = np.arange(1, 11)
-        idx_ch.write(sy.TimeSpan.SECOND * 1, time_data)
-        data_ch.write(sy.TimeSpan.SECOND * 1, data)
+        _write_ten(idx_ch, data_ch)
 
         # n=0 should return empty result
         result = client.read_latest(data_ch.key, n=0)
@@ -258,10 +278,7 @@ class TestIterator:
     ) -> None:
         """Test reading latest with negative n (should handle gracefully)."""
         idx_ch, data_ch = indexed_pair
-        time_data = seconds_linspace(1, count=10)
-        data = np.arange(1, 11)
-        idx_ch.write(sy.TimeSpan.SECOND * 1, time_data)
-        data_ch.write(sy.TimeSpan.SECOND * 1, data)
+        _write_ten(idx_ch, data_ch)
 
         # Negative n might be treated as 0 or raise an error
         try:
@@ -362,77 +379,46 @@ class TestIterator:
     ) -> None:
         """Test reading latest with default n=1."""
         idx_ch, data_ch = indexed_pair
-        time_data = seconds_linspace(1, count=10)
-        data = np.arange(1, 11)
-        idx_ch.write(sy.TimeSpan.SECOND * 1, time_data)
-        data_ch.write(sy.TimeSpan.SECOND * 1, data)
+        _write_ten(idx_ch, data_ch)
 
         # Call without specifying n (should default to 1)
         result = client.read_latest(data_ch.key)
         assert np.array_equal(result, np.array([10]))
 
-    def test_stride_factor_2(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    @pytest.mark.parametrize(
+        ("factor", "expected"),
+        [
+            (0, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]),
+            (1, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]),
+            (2, [1.0, 3.0, 5.0, 7.0]),
+            (3, [1.0, 4.0, 7.0]),
+        ],
+    )
+    def test_stride_factor(
+        self,
+        factor: int,
+        expected: list[float],
+        indexed_pair: tuple[sy.Channel, sy.Channel],
+        client: sy.Synnax,
     ) -> None:
-        """Should keep every second sample and report a multiple of 2"""
+        """Should keep every factor-th sample and report the factor as the multiple,
+        and keep every sample under a factor of 0 or 1"""
         idx_ch, data_ch = indexed_pair
-        time_data = seconds_linspace(1, count=8)
-        data = np.array([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], dtype=np.float32)
-        idx_ch.write(sy.TimeSpan.SECOND * 1, time_data)
-        data_ch.write(sy.TimeSpan.SECOND * 1, data)
-
+        idx_ch.write(sy.TimeSpan.SECOND * 1, seconds_linspace(1, count=8))
+        data_ch.write(
+            sy.TimeSpan.SECOND * 1,
+            np.array([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], dtype=np.float32),
+        )
         with client.open_iterator(
             sy.TimeRange.MAX,
             [idx_ch.key, data_ch.key],
-            reduction=sy.StrideReduction(factor=2),
+            reduction=sy.StrideReduction(factor=factor),
         ) as i:
             assert i.seek_first()
             assert i.next(sy.framer.AUTO_SPAN)
             series = i.value[data_ch.key]
-            assert np.array_equal(series.to_numpy(), np.array([1.0, 3.0, 5.0, 7.0]))
-            assert series.series[0].alignment_multiple == 2
-
-    def test_stride_factor_3(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
-        """Should keep every third sample under a factor of 3"""
-        idx_ch, data_ch = indexed_pair
-        time_data = seconds_linspace(1, count=9)
-        data = np.array([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0], dtype=np.float32)
-        idx_ch.write(sy.TimeSpan.SECOND * 1, time_data)
-        data_ch.write(sy.TimeSpan.SECOND * 1, data)
-
-        with client.open_iterator(
-            sy.TimeRange.MAX,
-            [idx_ch.key, data_ch.key],
-            reduction=sy.StrideReduction(factor=3),
-        ) as i:
-            assert i.seek_first()
-            assert i.next(sy.framer.AUTO_SPAN)
-            result = i.value[data_ch.key].to_numpy()
-            assert np.array_equal(result, np.array([1.0, 4.0, 7.0]))
-
-    @pytest.mark.parametrize("factor", [0, 1])
-    def test_stride_factor_lte_1(
-        self,
-        factor: int,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
-        client: sy.Synnax,
-    ) -> None:
-        """Should keep every sample under a factor of 0 or 1"""
-        idx_ch, data_ch = indexed_pair
-        time_data = seconds_linspace(1, count=4)
-        data = np.array([1.0, 2.0, 3.0, 4.0], dtype=np.float32)
-        idx_ch.write(sy.TimeSpan.SECOND * 1, time_data)
-        data_ch.write(sy.TimeSpan.SECOND * 1, data)
-
-        with client.open_iterator(
-            sy.TimeRange.MAX, data_ch.key, reduction=sy.StrideReduction(factor=factor)
-        ) as i:
-            assert i.seek_first()
-            assert i.next(sy.framer.AUTO_SPAN)
-            result = i.value[data_ch.key].to_numpy()
-            assert np.array_equal(result, np.array([1.0, 2.0, 3.0, 4.0]))
+            assert np.array_equal(series.to_numpy(), np.array(expected))
+            assert series.series[0].alignment_multiple == max(factor, 1)
 
     def test_stride_multiple_domains(self, client: sy.Synnax) -> None:
         """Should keep every factor-th sample of each domain"""

@@ -26,6 +26,18 @@ export class StreamClosed extends FreighterError.sub("stream_closed") {
   }
 }
 
+/** Error thrown when a stream holds more unread messages than its limit allows. */
+export class ReceiveOverflow extends FreighterError.sub("receive_overflow") {}
+
+/** Thrown when a target sends no response within the timeout. */
+export class Timeout extends FreighterError.sub("timeout") {}
+
+/**
+ * Thrown when the target stops while it handles a request. The request may or may not
+ * have taken effect, so it is not safe to resend it.
+ */
+export class Interrupted extends FreighterError.sub("interrupted") {}
+
 /** Arguments for constructing an Unreachable error */
 export interface UnreachableParams {
   message?: string;
@@ -33,18 +45,98 @@ export interface UnreachableParams {
   /** Underlying error that caused the target to be unreachable (e.g. the original fetch
    * failure). Preserved on Error.cause for stack-trace continuity. */
   cause?: unknown;
+  /** True when the target received the request, so a resend could repeat it. */
+  delivered?: boolean;
+  /** A possible cause and what to do, which the message ends with. */
+  hint?: string;
 }
 
 /** Thrown when a network target is unreachable. */
 export class Unreachable extends FreighterError.sub("unreachable") {
   url: url.URL;
+  /** True when the target received the request, so a resend could repeat it. */
+  readonly delivered: boolean;
+  /** A possible cause and what to do, which the message ends with. */
+  readonly hint?: string;
 
   constructor(params: UnreachableParams = {}) {
-    const { message = "Unreachable", url: endpoint = url.URL.UNKNOWN, cause } = params;
-    super(message, cause !== undefined ? { cause } : undefined);
+    const {
+      message = "Unreachable",
+      url: endpoint = url.URL.UNKNOWN,
+      cause,
+      delivered = false,
+      hint,
+    } = params;
+    super(
+      hint == null ? message : `${message}. ${hint}`,
+      cause !== undefined ? { cause } : undefined,
+    );
     this.url = endpoint;
+    this.delivered = delivered;
+    this.hint = hint;
   }
 }
+
+/** Thrown when the runtime does not trust the certificate of a target. */
+export class UntrustedCertificate extends FreighterError.sub("untrusted_certificate") {}
+
+/** Thrown when a client that uses TLS reaches a target that does not. */
+export class NoTLS extends FreighterError.sub("no_tls") {}
+
+// Node and Bun give an OpenSSL code. Deno gives only a message.
+const UNTRUSTED_CODES = new Set([
+  "CERT_UNTRUSTED",
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "SELF_SIGNED_CERT_IN_CHAIN",
+  "UNABLE_TO_GET_ISSUER_CERT",
+  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+]);
+const UNTRUSTED_MESSAGE = "invalid peer certificate: UnknownIssuer";
+// OpenSSL codes for a TLS client that reads plain bytes as a TLS record. Node 22.22
+// reports an HTTP/1.1 response as a record that is too long.
+const NO_TLS_CODES = new Set([
+  "ERR_SSL_WRONG_VERSION_NUMBER",
+  "ERR_SSL_PACKET_LENGTH_TOO_LONG",
+]);
+
+const causedBy = (err: unknown, matches: (err: object) => boolean): boolean => {
+  if (typeof err !== "object" || err === null) return false;
+  return matches(err) || ("cause" in err && causedBy(err.cause, matches));
+};
+
+const isUntrusted = (err: object): boolean =>
+  ("code" in err && typeof err.code === "string" && UNTRUSTED_CODES.has(err.code)) ||
+  ("message" in err &&
+    typeof err.message === "string" &&
+    err.message.includes(UNTRUSTED_MESSAGE));
+
+const isNoTLS = (err: object): boolean =>
+  "code" in err && typeof err.code === "string" && NO_TLS_CODES.has(err.code);
+
+/**
+ * @returns an UntrustedCertificate for the target when the error, or a cause of it, is
+ * a certificate that the runtime does not trust, or a NoTLS when it is a target that
+ * does not use TLS. Otherwise null.
+ */
+export const asTLSFailure = (
+  err: unknown,
+  target: url.URL,
+): UntrustedCertificate | NoTLS | null => {
+  if (causedBy(err, isUntrusted))
+    return new UntrustedCertificate(
+      `The certificate of ${target.toString()} is not trusted. Set caCert to the ` +
+        "CA certificate that signed it.",
+      { cause: err },
+    );
+  if (causedBy(err, isNoTLS))
+    return new NoTLS(
+      `The Core at ${target.host}:${target.port} does not use TLS. If it runs with ` +
+        "--insecure, set secure: false or SYNNAX_SECURE=false.",
+      { cause: err },
+    );
+  return null;
+};
 
 const freighterErrorEncoder: errors.Encoder = (error: errors.Typed) => {
   if (!error.type.startsWith(FreighterError.TYPE)) return null;
@@ -53,6 +145,14 @@ const freighterErrorEncoder: errors.Encoder = (error: errors.Typed) => {
     return { type: StreamClosed.TYPE, data: "StreamClosed" };
   if (Unreachable.matches(error))
     return { type: Unreachable.TYPE, data: "Unreachable" };
+  if (UntrustedCertificate.matches(error))
+    return { type: UntrustedCertificate.TYPE, data: error.message };
+  if (NoTLS.matches(error)) return { type: NoTLS.TYPE, data: error.message };
+  if (ReceiveOverflow.matches(error))
+    return { type: ReceiveOverflow.TYPE, data: error.message };
+  if (Timeout.matches(error)) return { type: Timeout.TYPE, data: error.message };
+  if (Interrupted.matches(error))
+    return { type: Interrupted.TYPE, data: error.message };
   throw new Error(`Unknown error type: ${error.type}: ${error.message}`);
 };
 
@@ -65,6 +165,16 @@ const freighterErrorDecoder: errors.Decoder = (encoded: errors.Payload) => {
       return new StreamClosed();
     case Unreachable.TYPE:
       return new Unreachable();
+    case UntrustedCertificate.TYPE:
+      return new UntrustedCertificate(encoded.data);
+    case NoTLS.TYPE:
+      return new NoTLS(encoded.data);
+    case ReceiveOverflow.TYPE:
+      return new ReceiveOverflow(encoded.data);
+    case Timeout.TYPE:
+      return new Timeout(encoded.data);
+    case Interrupted.TYPE:
+      return new Interrupted(encoded.data);
     default:
       throw new errors.Unknown(`Unknown error type: ${encoded.data}`);
   }

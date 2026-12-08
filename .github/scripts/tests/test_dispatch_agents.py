@@ -10,7 +10,6 @@
 import io
 import json
 import sys
-import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -21,7 +20,6 @@ import dispatch_agents
 from dispatch_agents import (
     Issue,
     agent_fields,
-    linear_token,
     open_pr_keys,
     parse_issue,
     select,
@@ -35,6 +33,20 @@ Phase 2 of the RFC.
 
 - RFC: `docs/tech/rfc/0090-foo.md`
 - Phase: 2
+"""
+
+RECORDING = "https://us.posthog.com/project/621680/replay/0190a000?t=132"
+BUG = f"""## Problem
+
+The dialog freezes.
+
+## Agent
+
+- Cause: `console/src/task/Dialog.tsx:132`
+
+## Recordings
+
+- {RECORDING}
 """
 
 
@@ -115,6 +127,10 @@ class TestAgentFields:
             "RFC": "docs/tech/rfc/0090-foo.md",
             "Phase": "2",
         }
+
+    def test_should_read_the_cause_of_a_bug(self) -> None:
+        """Should read the Cause item that the recording triage writes."""
+        assert agent_fields(BUG) == {"Cause": "console/src/task/Dialog.tsx:132"}
 
     def test_should_return_nothing_without_an_agent_section(self) -> None:
         """Should not read items that sit outside an agent section."""
@@ -199,6 +215,51 @@ class TestSelect:
         assert dispatches == []
         assert skipped == ["SY-1: no RFC and Phase under ## Agent"]
 
+    def test_should_skip_an_issue_with_no_project_and_no_cause(self) -> None:
+        """Should keep skipping an issue with no project unless it is a bug."""
+        dispatches, skipped = select(
+            [issue(1, project=None, description="## Why\n")], open_prs=set(), cap=3
+        )
+        assert dispatches == []
+        assert skipped == ["SY-1: no project"]
+
+    def test_should_keep_the_project_rule_for_a_phase_with_a_cause(self) -> None:
+        """Should skip an RFC phase with no project even when it names a cause."""
+        description = f"{AGENT}- Cause: `console/src/task/Dialog.tsx:132`\n"
+        dispatches, skipped = select(
+            [issue(1, project=None, description=description)], open_prs=set(), cap=3
+        )
+        assert dispatches == []
+        assert skipped == ["SY-1: no project"]
+
+    def test_should_dispatch_a_bug_with_no_project(self) -> None:
+        """Should start a bug that names its cause and has no RFC or project."""
+        dispatches, skipped = select(
+            [issue(1, project=None, description=BUG)], open_prs=set(), cap=3
+        )
+        assert skipped == []
+        entry = dispatches[0].matrix_entry()
+        assert entry["title"] == "SY-1: Add part 1"
+        assert "Fix Linear issue SY-1: Add part 1" in entry["prompt"]
+        assert "The cause is at `console/src/task/Dialog.tsx:132`" in entry["prompt"]
+        assert "a spec that fails before the fix" in entry["prompt"]
+        assert "never write a recording" in entry["prompt"]
+        assert "The dialog freezes" not in entry["prompt"]
+        assert RECORDING not in entry["prompt"]
+
+    def test_should_cap_bugs_with_no_project_together(self) -> None:
+        """Should count the issues with no project against one shared cap."""
+        issues = [
+            issue(1, state="started", project=None, description=BUG),
+            issue(2, project=None, description=BUG),
+            issue(3, project=None, description=BUG),
+            issue(4, state="started"),
+            issue(5),
+        ]
+        dispatches, skipped = select(issues, open_prs=set(), cap=2)
+        assert [d.issue.key for d in dispatches] == ["SY-2", "SY-5"]
+        assert skipped == ["SY-3: no project has 2 in flight"]
+
     def test_should_build_the_agent_workflow_inputs(self) -> None:
         """Should name the issue and the RFC in the prompt and title the PR."""
         dispatches, _ = select([issue(1)], open_prs=set(), cap=3)
@@ -212,71 +273,6 @@ class TestSelect:
         """Should read the agent fields when Linear stores bullets as stars."""
         description = AGENT.replace("- ", "* ")
         assert keys([issue(1, description=description)]) == ["SY-1"]
-
-
-Request = tuple[str, dict[str, str]]
-
-
-class TestLinearToken:
-    @pytest.fixture
-    def requests(self, monkeypatch: pytest.MonkeyPatch) -> list[Request]:
-        sent: list[Request] = []
-
-        def urlopen(url: str, data: bytes, timeout: float) -> io.BytesIO:
-            sent.append((url, dict(urllib.parse.parse_qsl(data.decode()))))
-            return io.BytesIO(b'{"access_token": "tok"}')
-
-        monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-        monkeypatch.setenv("LINEAR_CLIENT_ID", "id")
-        monkeypatch.setenv("LINEAR_CLIENT_SECRET", "secret")
-        monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
-        return sent
-
-    def test_should_request_a_client_credentials_token_and_revoke_it(
-        self, requests: list[Request]
-    ) -> None:
-        with linear_token() as token:
-            assert token == "tok"
-            assert requests == [
-                (
-                    "https://api.linear.app/oauth/token",
-                    {
-                        "grant_type": "client_credentials",
-                        "client_id": "id",
-                        "client_secret": "secret",
-                        "scope": "read,write",
-                    },
-                )
-            ]
-        assert requests[1] == (
-            "https://api.linear.app/oauth/revoke",
-            {"token": "tok", "token_type_hint": "access_token"},
-        )
-
-    def test_should_revoke_the_token_when_the_block_raises(
-        self, requests: list[Request]
-    ) -> None:
-        with pytest.raises(RuntimeError), linear_token():
-            raise RuntimeError
-        assert requests[-1][0] == "https://api.linear.app/oauth/revoke"
-
-    def test_should_mask_the_token_in_github_actions(
-        self,
-        requests: list[Request],
-        monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        monkeypatch.setenv("GITHUB_ACTIONS", "true")
-        with linear_token():
-            pass
-        assert capsys.readouterr().out == "::add-mask::tok\n"
-
-    def test_should_print_nothing_outside_github_actions(
-        self, requests: list[Request], capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        with linear_token():
-            pass
-        assert capsys.readouterr().out == ""
 
 
 class FakeLinear:

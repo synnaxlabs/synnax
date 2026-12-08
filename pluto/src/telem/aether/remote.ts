@@ -7,13 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, framer, status as cstatus } from "@synnaxlabs/client";
+import {
+  type channel,
+  framer,
+  NotFoundError,
+  query,
+  status as cstatus,
+} from "@synnaxlabs/client";
 import {
   type Aggregation,
   aggregationZ,
   bounds,
   type breaker,
   DataType,
+  type destructor,
   MultiSeries,
   primitive,
   resolveWindow,
@@ -25,10 +32,12 @@ import {
 } from "@synnaxlabs/x";
 import { z } from "zod";
 
-import { type status } from "@/status/aether";
-import { type CreateOptions } from "@/telem/aether/factory";
+import type { status } from "@/status/aether";
+import type { CreateOptions } from "@/telem/aether/factory";
 import {
   AbstractSource,
+  DELETED_STATUS,
+  type Edge,
   LOADING_STATUS,
   type NumberSourceSpec,
   type Result,
@@ -45,9 +54,10 @@ import {
 
 /** The slice of a Synnax client that remote telemetry sources consume. */
 export interface Client {
-  feed: Pick<framer.Feed, "subscribe">;
+  feed: Pick<framer.Feed, "subscribe" | "firstTime">;
   channels: {
     retrieve: (ch: channel.Key | channel.Name) => Promise<channel.Channel>;
+    watch: (key: channel.Key) => Pick<query.Live<channel.Channel>, "onChange">;
   };
   /** @returns the current time on the Core's clock, which stamps every sample. */
   now: () => TimeStamp;
@@ -68,8 +78,23 @@ export class FailureReporter {
   status?: cstatus.Status;
   constructor(private readonly onStatusChange?: status.Adder) {}
 
-  report(e: unknown, message: string): void {
+  /**
+   * Posts e. A channel the Core does not hold is deleted, which posts nothing and which
+   * the source does not retry.
+   * @returns true when the channel is deleted.
+   */
+  report(e: unknown, message: string): boolean {
+    if (NotFoundError.matches(e)) {
+      this.delete();
+      return true;
+    }
     this.post(cstatus.fromException(e, message));
+    return false;
+  }
+
+  /** Reports the source's channel as deleted, which posts nothing. */
+  delete(): void {
+    this.status = DELETED_STATUS;
   }
 
   /** Posts a subscription's status when it is an error, and resets on any other. */
@@ -139,6 +164,7 @@ class ChannelValue<V>
   private readonly onStatusChange?: status.Adder;
   private readonly failures: FailureReporter;
   private subscription: framer.Subscription | null = null;
+  private unwatch: destructor.Destructor | null = null;
   private key: channel.Key | null = null;
   private converted: Converted<V> | null = null;
   // notified is the value listeners last heard of. A read can convert a new sample
@@ -170,14 +196,16 @@ class ChannelValue<V>
       return { data: empty, status: sourceStatus(this.loading, this.failures) };
     const snapshot = subscription.value(key);
     this.convert(snapshot);
-    const { status, time, appended } = snapshot;
-    return { data: this.converted?.value ?? empty, status, time, appended };
+    const { status, end, appended } = snapshot;
+    return { data: this.converted?.value ?? empty, status, end, appended };
   }
 
-  cleanup(): void {
+  override cleanup(): void {
     this.generation++;
     this.subscription?.close();
     this.subscription = null;
+    this.unwatch?.();
+    this.unwatch = null;
     this.key = null;
     this.converted = null;
     this.notified = null;
@@ -204,7 +232,22 @@ class ChannelValue<V>
     };
   }
 
-  /** Never rejects: a failure invalidates the source and reaches onStatusChange. */
+  // Stops streaming a channel the Core deleted. The source stays valid, so it never
+  // retrieves the channel again.
+  private delete(): void {
+    this.subscription?.close();
+    this.subscription = null;
+    this.key = null;
+    this.converted = null;
+    this.loading = false;
+    this.failures.delete();
+    this.observer.notify();
+  }
+
+  /**
+   * Never rejects. A failure invalidates the source and reaches onStatusChange. A
+   * deleted channel leaves the source valid and posts nothing.
+   */
   private async resolve(): Promise<void> {
     const generation = this.generation;
     this.valid = true;
@@ -222,6 +265,9 @@ class ChannelValue<V>
         limit: { variant: "latest", count: 1 },
       });
       [this.subscription, this.key] = [subscription, key];
+      this.unwatch = client.channels.watch(key).onChange((r) => {
+        if (query.Deleted.matches(r)) this.delete();
+      });
       subscription.onChange(() => {
         const snapshot = subscription.value(key);
         this.failures.observe(snapshot.status);
@@ -230,18 +276,18 @@ class ChannelValue<V>
         // redraws. Consumers that count arrivals compare its appended count.
         if (this.converted === this.notified) return;
         this.notified = this.converted;
-        this.notify();
+        this.observer.notify();
       });
     } catch (e) {
       if (generation !== this.generation) return;
-      this.valid = false;
       this.loading = false;
-      this.failures.report(e, "Failed to stream channel value");
+      this.valid = this.failures.report(e, "Failed to stream channel value");
+      if (this.valid) this.observer.notify();
     }
   }
 }
 
-type SelectedChannelProperties = Pick<channel.Payload, "key" | "dataType">;
+type SelectedChannelProperties = Pick<channel.Payload, "key" | "dataType" | "isIndex">;
 
 // A channel with no index draws itself, so the cache reports why it cannot draw.
 const fetchChannelProperties = async (
@@ -251,8 +297,8 @@ const fetchChannelProperties = async (
 ): Promise<SelectedChannelProperties> => {
   const c = await client.channels.retrieve(ch);
   if (!fetchIndex || c.isIndex || c.index === 0)
-    return { key: c.key, dataType: c.dataType };
-  return { key: c.index, dataType: DataType.TIMESTAMP };
+    return { key: c.key, dataType: c.dataType, isIndex: c.isIndex };
+  return { key: c.index, dataType: DataType.TIMESTAMP, isIndex: true };
 };
 
 const channelDataPropsZ = z.object({
@@ -260,7 +306,7 @@ const channelDataPropsZ = z.object({
   useIndexOfChannel: z.boolean().default(false),
   /** The line's x channel, or zero when x is the index of the line's y channel. */
   xChannel: z.number().or(z.string()).default(0),
-  /** The home view: a fixed range, or a span that ends now for a live line. */
+  /** The home view: a fixed range, or a span that ends at the newest sample. */
   window: windowZ,
   aggregation: aggregationZ.default("min_max"),
 });
@@ -270,8 +316,25 @@ export type ChannelDataProps = z.input<typeof channelDataPropsZ>;
 // The points a line draws before a read gives its own.
 const DEFAULT_POINTS = 1000;
 
-const viewRange = ({ lower, upper }: bounds.Bounds): TimeRange =>
-  new TimeRange(BigInt(Math.max(Math.floor(lower), 0)), BigInt(Math.ceil(upper)));
+// Returns the time range of a view, or undefined for a view with no finite span.
+const viewRange = (view: bounds.Bounds): TimeRange | undefined => {
+  if (!bounds.isFinite(view) || bounds.span(view) <= 0) return undefined;
+  const { lower, upper } = view;
+  return new TimeRange(
+    BigInt(Math.max(Math.floor(lower), 0)),
+    BigInt(Math.ceil(upper)),
+  );
+};
+
+// Returns the time range of a span, or undefined for a span with no finite edge.
+const spanRange = (span: bounds.Bounds): TimeRange | undefined => {
+  const { lower, upper } = span;
+  if (!Number.isFinite(lower) && !Number.isFinite(upper)) return undefined;
+  return new TimeRange(
+    Number.isFinite(lower) ? BigInt(Math.max(Math.floor(lower), 0)) : TimeStamp.MIN,
+    Number.isFinite(upper) ? BigInt(Math.ceil(upper)) : TimeStamp.MAX,
+  );
+};
 
 /**
  * A series source that draws a channel across the view passed to value(), or across
@@ -286,7 +349,6 @@ export class ChannelData
   schema = channelDataPropsZ;
 
   private readonly client: Client | null;
-  private readonly now: () => TimeStamp;
   private readonly onStatusChange?: status.Adder;
   private generation = 0;
   private valid = false;
@@ -300,14 +362,18 @@ export class ChannelData
   private drawStatus?: cstatus.Status;
   private bounds: framer.Subscription | null = null;
   private boundsStatus?: cstatus.Status;
-  // The view, points, and settling of the draw's last request, and the points of the
-  // bounds' last request. An equal read sends no request.
+  // The view, points, and settling of the draw's last request, and the view and points
+  // of the bounds' last request. An equal read sends no request.
   private drawView?: bounds.Bounds;
   private drawPoints = 0;
   private drawSettling = false;
+  private drawSpan?: bounds.Bounds;
+  private boundsView?: bounds.Bounds;
   private boundsPoints = 0;
   // boundsRead is true when a bounds read ran since the last draw.
   private boundsRead = false;
+  // streaming is true when the last snapshot said the window takes streamed samples.
+  private streaming = false;
   // drawn holds the series of the last draw snapshot. The line buffers them to the GPU,
   // and releasing a series' last reference frees its buffer.
   private drawn = new MultiSeries();
@@ -321,22 +387,43 @@ export class ChannelData
     client: Client | null,
     props: unknown,
     options?: CreateOptions,
-    now: () => TimeStamp = client?.now ?? (() => TimeStamp.now()),
     breakerConfig?: breaker.Config,
   ) {
     super(props);
     this.client = client;
-    this.now = now;
     this.onStatusChange = options?.onStatusChange;
     this.failures = new FailureReporter(options?.onStatusChange);
     this.breaker = framer.retry.createBreaker(this.retryNotifier, breakerConfig);
+  }
+
+  /**
+   * Takes props that draw the same channels in place, so the line keeps its samples
+   * while those of a new window or aggregation load.
+   */
+  update(props: unknown): boolean {
+    const next = this.parseProps(props);
+    const { channel, useIndexOfChannel, xChannel } = this.props;
+    if (
+      next.channel !== channel ||
+      next.useIndexOfChannel !== useIndexOfChannel ||
+      next.xChannel !== xChannel
+    )
+      return false;
+    this.setProps(next);
+    const key = this.channel?.key;
+    if (key == null) return true;
+    this.draw?.update(
+      this.drawRequest(key, this.drawView, this.drawSettling, this.drawSpan),
+    );
+    this.bounds?.update(this.boundsRequest(key, this.boundsView));
+    return true;
   }
 
   private get live(): boolean {
     return this.props.window.variant === "dynamic";
   }
 
-  value({ bounds: view, points, extremesKept = false }: ValueProps = {}): Result<
+  value({ bounds: view, points, extremesKept = false, span }: ValueProps = {}): Result<
     [bounds.Bounds, MultiSeries]
   > {
     if (points != null) this.points = points;
@@ -350,16 +437,21 @@ export class ChannelData
         status: sourceStatus(this.loading, this.failures),
         aggregation: this.aggregation(),
       };
-    const { series, time } =
+    const { series, end, streaming } =
       extremesKept && !this.xy
-        ? this.readBounds(client, ch.key)
-        : this.readDraw(client, ch.key, view, points != null);
+        ? this.readBounds(client, ch.key, view)
+        : this.readDraw(client, ch.key, view, points != null, span);
+    this.streaming = streaming === true;
     const status = this.status();
     this.failures.observe(status);
+    const timestamps = ch.dataType.equals(DataType.TIMESTAMP) && !this.xy;
+    // Cesium finds time in an index channel by binary search, so its samples ascend.
     return {
-      data: [this.dataBounds(ch, series, time), series],
+      data: [timestamps ? this.windowBounds(end) : series.bounds, series],
       status,
       aggregation: this.aggregation(),
+      sorted: ch.isIndex,
+      edge: timestamps ? this.edge() : undefined,
     };
   }
 
@@ -371,19 +463,22 @@ export class ChannelData
     key: channel.Key,
     view: bounds.Bounds | undefined,
     draws: boolean,
+    span: bounds.Bounds | undefined,
   ): framer.Snapshot {
     const settling = !draws && view != null;
     const target = draws || settling ? view : undefined;
+    const targetSpan = draws || settling ? span : undefined;
     if (
       this.draw == null ||
-      ((draws || settling) && this.drawChanged(target, settling))
+      ((draws || settling) && this.drawChanged(target, settling, targetSpan))
     ) {
-      const request = this.drawRequest(key, target, settling);
+      const request = this.drawRequest(key, target, settling, targetSpan);
       if (this.draw == null) this.draw = this.subscribe(client, request);
       else this.draw.update(request);
       this.drawView = target && { ...target };
       this.drawPoints = this.points;
       this.drawSettling = settling;
+      this.drawSpan = targetSpan && { ...targetSpan };
     }
     // A line that stops reading its bounds closes them at its next draw.
     if (draws) {
@@ -396,13 +491,19 @@ export class ChannelData
     return snapshot;
   }
 
-  private drawChanged(view: bounds.Bounds | undefined, settling: boolean): boolean {
+  private drawChanged(
+    view: bounds.Bounds | undefined,
+    settling: boolean,
+    span: bounds.Bounds | undefined,
+  ): boolean {
     const last = this.drawView;
     return (
       settling !== this.drawSettling ||
       this.points !== this.drawPoints ||
       view?.lower !== last?.lower ||
-      view?.upper !== last?.upper
+      view?.upper !== last?.upper ||
+      span?.lower !== this.drawSpan?.lower ||
+      span?.upper !== this.drawSpan?.upper
     );
   }
 
@@ -410,6 +511,7 @@ export class ChannelData
     key: channel.Key,
     view: bounds.Bounds | undefined,
     settling: boolean,
+    span: bounds.Bounds | undefined,
   ): framer.PointsRequest {
     const { window, aggregation } = this.props;
     if (this.xy)
@@ -423,29 +525,35 @@ export class ChannelData
       count: this.points,
       aggregation,
     };
-    if (view != null && bounds.isFinite(view) && bounds.span(view) > 0)
-      limit.view = viewRange(view);
+    const range = view == null ? undefined : viewRange(view);
+    if (range != null) limit.view = range;
+    const boundary = span == null ? undefined : spanRange(span);
+    if (boundary != null) limit.bound = boundary;
     if (settling) limit.settling = true;
     return { keys: [key], window, limit };
   }
 
-  // Reads the samples that bound the home view, reduced with min_max so they keep the
-  // extremes that other aggregations drop. The draw serves until the first ones load.
-  private readBounds(client: Client, key: channel.Key): framer.Snapshot {
+  // Reads the samples that bound the view the caller passes, or the home view when it
+  // passes none, reduced with min_max so they keep the extremes that other aggregations
+  // drop. A line can draw past its window, so the view can too. The draw serves until
+  // the first ones load.
+  private readBounds(
+    client: Client,
+    key: channel.Key,
+    view: bounds.Bounds | undefined,
+  ): framer.Snapshot {
     this.boundsRead = true;
-    if (this.bounds == null || this.points !== this.boundsPoints) {
-      const request: framer.PointsRequest = {
-        keys: [key],
-        window: this.props.window,
-        limit: {
-          variant: "points",
-          count: this.points,
-          aggregation: this.props.aggregation,
-          extremesKept: true,
-        },
-      };
+    const range = view == null ? undefined : viewRange(view);
+    const target = range == null ? undefined : view;
+    if (
+      this.bounds == null ||
+      this.points !== this.boundsPoints ||
+      !bounds.equals(target, this.boundsView)
+    ) {
+      const request = this.boundsRequest(key, target);
       if (this.bounds == null) this.bounds = this.subscribe(client, request);
       else this.bounds.update(request);
+      this.boundsView = target && { ...target };
       this.boundsPoints = this.points;
     }
     let snapshot = this.bounds.value(key);
@@ -453,6 +561,21 @@ export class ChannelData
       snapshot = this.draw?.value(key) ?? snapshot;
     this.boundsStatus = snapshot.status;
     return snapshot;
+  }
+
+  private boundsRequest(
+    key: channel.Key,
+    view: bounds.Bounds | undefined,
+  ): framer.PointsRequest {
+    const limit: framer.PointsLimit = {
+      variant: "points",
+      count: this.points,
+      aggregation: this.props.aggregation,
+      extremesKept: true,
+    };
+    const range = view == null ? undefined : viewRange(view);
+    if (range != null) limit.view = range;
+    return { keys: [key], window: this.props.window, limit };
   }
 
   private closeBounds(): void {
@@ -466,7 +589,7 @@ export class ChannelData
     request: framer.PointsRequest,
   ): framer.Subscription {
     const subscription = client.feed.subscribe(request);
-    subscription.onChange(() => this.notify());
+    subscription.onChange(() => this.observer.notify());
     return subscription;
   }
 
@@ -485,21 +608,29 @@ export class ChannelData
     return this.xy ? "decimate" : this.props.aggregation;
   }
 
-  private dataBounds(
-    ch: SelectedChannelProperties,
-    series: MultiSeries,
-    time: TimeStamp | undefined,
-  ): bounds.Bounds {
-    if (!ch.dataType.equals(DataType.TIMESTAMP) || this.xy) return series.bounds;
-    const home = resolveWindow(this.props.window, this.now());
-    if (!this.live) return home.numericBounds;
-    const upper = Number((time ?? home.end).valueOf());
-    return { lower: upper - Number(home.span.valueOf()), upper };
+  // A window that streams ends at the channel's newest sample, so one with none has no
+  // bounds. A static window that stopped streaming resolves the same at any time.
+  private windowBounds(end: TimeStamp | undefined): bounds.Bounds {
+    const { window } = this.props;
+    if (!this.live && !this.streaming)
+      return resolveWindow(window, TimeStamp.ZERO).numericBounds;
+    if (end == null) return bounds.INVALID;
+    const home = resolveWindow(window, end);
+    if (this.live) return home.numericBounds;
+    return new TimeRange(home.start, TimeStamp.min(home.end, end)).numericBounds;
+  }
+
+  // A dynamic window keeps its span as samples arrive. A static window that streams
+  // keeps its start.
+  private edge(): Edge | undefined {
+    if (this.live) return "rolling";
+    return this.streaming ? "growing" : undefined;
   }
 
   /**
    * Never rejects. A connectivity failure retries under the breaker, and a definitive
-   * rejection parks the source. Every distinct failure reaches onStatusChange.
+   * rejection parks the source. Every distinct failure reaches onStatusChange, except
+   * a deleted channel, which posts nothing.
    */
   private async resolve(): Promise<void> {
     const generation = this.generation;
@@ -508,7 +639,7 @@ export class ChannelData
     if (client == null) {
       this.loading = false;
       this.onStatusChange?.(DISCONNECTED_STATUS);
-      return this.notify();
+      return this.observer.notify();
     }
     const { channel, useIndexOfChannel, xChannel } = this.props;
     while (generation === this.generation)
@@ -521,20 +652,21 @@ export class ChannelData
         [this.channel, this.xy] = [ch, xy];
         this.breaker.reset();
         this.failures.reset();
-        return this.notify();
+        return this.observer.notify();
       } catch (e) {
         if (generation !== this.generation) return;
-        this.failures.report(e, "Failed to read channel data");
+        const deleted = this.failures.report(e, "Failed to read channel data");
         // Retries never hold loading, so a failure wakes observers of the status.
         if (this.loading) {
           this.loading = false;
-          this.notify();
+          this.observer.notify();
         }
-        if (framer.retry.isDefinitive(e) || !(await this.breaker.wait())) return;
+        if (deleted || framer.retry.isDefinitive(e) || !(await this.breaker.wait()))
+          return;
       }
   }
 
-  cleanup(): void {
+  override cleanup(): void {
     this.generation++;
     this.retryNotifier.notify();
     this.draw?.close();
@@ -542,6 +674,7 @@ export class ChannelData
     this.drawStatus = undefined;
     this.closeBounds();
     this.boundsRead = false;
+    this.streaming = false;
     this.hold(new MultiSeries());
     this.valid = false;
     this.channel = null;

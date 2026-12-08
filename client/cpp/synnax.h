@@ -10,20 +10,39 @@
 #pragma once
 
 #include <memory>
+#include <optional>
+#include <string>
+#include <utility>
 
 #include "absl/log/log.h"
 
 #include "client/cpp/arc/arc.h"
+#include "client/cpp/certificate/certificate.h"
 #include "client/cpp/channel/channel.h"
 #include "client/cpp/connection/checker.h"
 #include "client/cpp/control/control.h"
 #include "client/cpp/device/device.h"
+#include "client/cpp/enumeration/enumeration.h"
+#include "client/cpp/ethercat/client.h"
 #include "client/cpp/framer/framer.h"
+#include "client/cpp/http/client.h"
+#include "client/cpp/icd/icd.h"
+#include "client/cpp/labjack/client.h"
+#include "client/cpp/modbus/client.h"
+#include "client/cpp/ni/client.h"
+#include "client/cpp/opcua/client.h"
 #include "client/cpp/rack/rack.h"
 #include "client/cpp/ranger/ranger.h"
+#include "client/cpp/secret/secret.h"
+#include "client/cpp/serial/client.h"
 #include "client/cpp/status/status.h"
+#include "client/cpp/tcp/client.h"
 #include "client/cpp/transport.h"
+#include "client/cpp/udp/client.h"
 #include "client/cpp/version/version.h"
+#include "freighter/cpp/grpc/grpc.h"
+#include "x/cpp/env/env.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/log/log.h"
 
@@ -41,6 +60,32 @@ inline void check_little_endian() {
 }
 }
 
+/// @brief reads the CA certificate path from SYNNAX_CLIENT_CA_CERT. Only when it is
+/// unset or empty, reads the deprecated SYNNAX_CA_CERT and logs a warning once per
+/// process. A Core also reads SYNNAX_CA_CERT as its --ca-cert.
+/// @returns the path, or an empty string when neither variable is set.
+inline std::string env_ca_cert() {
+    x::env::Parser client_env("SYNNAX_CLIENT");
+    if (auto ca_cert = client_env.field("ca_cert", std::string()); !ca_cert.empty())
+        return ca_cert;
+    x::env::Parser deprecated_env("SYNNAX");
+    auto deprecated = deprecated_env.field("ca_cert", std::string());
+    if (!deprecated.empty())
+        LOG_FIRST_N(WARNING, 1)
+            << "SYNNAX_CA_CERT is deprecated. Use SYNNAX_CLIENT_CA_CERT, or "
+               "SYNNAX_DRIVER_CA_CERT for the Driver";
+    return deprecated;
+}
+
+/// @brief how a client secures its connection to a Core.
+struct TLS {
+    /// @brief whether the client connects with TLS.
+    bool enabled = false;
+    /// @brief the path to a PEM file that verifies the Core's certificate. Empty for
+    /// the default trust anchors.
+    std::string ca_cert;
+};
+
 /// @brief Configuration for opening a Synnax client.
 /// @see Synnax
 struct Config {
@@ -52,9 +97,13 @@ struct Config {
     std::string username = "synnax";
     /// @brief the password to use when authenticating with the Core.
     std::string password = "seldon";
-    /// @brief use TLS encryption. The system trust store verifies the Core's
-    /// certificate.
-    bool secure = false;
+    /// @brief whether to use TLS. When unset, the client uses TLS only if a CA
+    /// certificate is set. See tls.
+    std::optional<bool> secure;
+    /// @brief the path to a PEM file of CA certificates that sign the Core's
+    /// certificate. When both it and secure are unset, the Synnax constructor reads
+    /// SYNNAX_CLIENT_CA_CERT. See tls.
+    std::string ca_cert;
     /// @brief sets the clock skew threshold at which a warning will be logged.
     x::telem::TimeSpan clock_skew_threshold = x::telem::SECOND * 1;
     /// @brief sets the maximum number of login retries before giving up.
@@ -63,17 +112,26 @@ struct Config {
     /// ignored.
     std::string api_key;
 
+    /// @brief overrides each field that parser sets. secure and ca_cert are a pair: a
+    /// parser that sets either one replaces both.
     template<typename ParserT>
     void override(ParserT &parser) {
         this->host = parser.field("host", this->host);
         this->port = parser.field("port", this->port);
         this->username = parser.field("username", this->username);
         this->password = parser.field("password", this->password);
-        this->secure = parser.field("secure", this->secure);
-        this->clock_skew_threshold = x::telem::TimeSpan(parser.field(
+        const auto secure = parser.field("secure", std::optional<bool>());
+        const auto ca_cert = parser.field("ca_cert", std::string());
+        if (secure.has_value() || !ca_cert.empty()) {
+            this->secure = secure;
+            this->ca_cert = ca_cert;
+        }
+        this->clock_skew_threshold = x::telem::span_field(
+            parser,
             "clock_skew_threshold",
-            this->clock_skew_threshold.nanoseconds()
-        ));
+            this->clock_skew_threshold,
+            x::telem::NANOSECOND
+        );
         this->max_retries = parser.field("max_retries", this->max_retries);
         this->api_key = parser.field("api_key", this->api_key);
     }
@@ -88,7 +146,10 @@ struct Config {
            << "  " << x::log::SHALE() << "api key" << x::log::RESET() << ": "
            << x::log::sensitive_string(cfg.api_key) << "\n"
            << "  " << x::log::SHALE() << "secure" << x::log::RESET() << ": "
-           << x::log::bool_to_str(cfg.secure);
+           << (cfg.secure.has_value() ? x::log::bool_to_str(*cfg.secure) : "unset");
+        if (!cfg.ca_cert.empty())
+            os << "\n  " << x::log::SHALE() << "ca cert" << x::log::RESET() << ": "
+               << cfg.ca_cert;
         return os;
     }
 
@@ -98,19 +159,62 @@ struct Config {
         return this->host + ":" + std::to_string(this->port);
     }
 
+    /// @brief applies env_ca_cert as the lowest source of the secure and ca_cert pair:
+    /// it reads the environment only when neither field is set.
+    void override_tls_default() {
+        if (this->secure.has_value() || !this->ca_cert.empty()) return;
+        this->ca_cert = env_ca_cert();
+    }
+
+    /// @brief resolves how the client secures its connection. A CA certificate turns
+    /// TLS on when secure is unset.
+    /// @returns the TLS settings, or a validation error when secure is false and a CA
+    /// certificate is set.
+    [[nodiscard]] std::pair<TLS, x::errors::Error> tls() const {
+        if (this->ca_cert.empty())
+            return {TLS{.enabled = this->secure.value_or(false)}, x::errors::NIL};
+        if (this->secure == false)
+            return {
+                TLS{},
+                x::errors::Error(
+                    x::errors::VALIDATION,
+                    "secure is false, but the CA certificate " + this->ca_cert +
+                        " is set. Set secure to true, or remove the CA certificate"
+                )
+            };
+        return {TLS{.enabled = true, .ca_cert = this->ca_cert}, x::errors::NIL};
+    }
+
     [[nodiscard]] x::json::json to_json() const {
-        return {
+        x::json::json j = {
             {"host", this->host},
             {"port", this->port},
             {"username", this->username},
             {"password", this->password},
-            {"secure", this->secure},
+            {"ca_cert", this->ca_cert},
             {"clock_skew_threshold", this->clock_skew_threshold.nanoseconds()},
             {"max_retries", this->max_retries},
             {"api_key", this->api_key}
         };
+        if (this->secure.has_value()) j["secure"] = *this->secure;
+        return j;
     }
 };
+
+namespace details {
+/// @brief returns the connection pool for cfg, with SYNNAX_CLIENT_CA_CERT applied as
+/// the lowest source of the TLS pair. A pool for an invalid TLS configuration fails
+/// every call with the reason.
+inline std::shared_ptr<freighter::grpc::Pool> new_pool(Config cfg) {
+    cfg.override_tls_default();
+    const auto [tls, tls_err] = cfg.tls();
+    if (tls_err) return std::make_shared<freighter::grpc::Pool>(tls_err);
+    if (!tls.enabled) return std::make_shared<freighter::grpc::Pool>();
+    auto [creds, err] = freighter::grpc::ssl_credentials(tls.ca_cert);
+    if (err) return std::make_shared<freighter::grpc::Pool>(err);
+    return std::make_shared<freighter::grpc::Pool>(creds);
+}
+}
 
 /// @brief Client to perform operations against a Synnax Core.
 class Synnax {
@@ -121,7 +225,7 @@ public:
     channel::Client channels;
     std::shared_ptr<auth::Middleware> auth;
     /// @brief Client for creating, listing, and deleting API keys.
-    auth::KeyClient api_keys;
+    auth::apikey::Client api_keys;
     /// @brief Connectivity checker that polls the Core for health and clock skew.
     std::shared_ptr<connection::Checker> connectivity;
     /// @brief Client for creating, retrieving, and performing operations on ranges from
@@ -134,22 +238,48 @@ public:
     rack::Client racks;
     /// @brief Client for managing devices.
     device::Client devices;
+    /// @brief Clients for managing LabJack devices.
+    ::synnax::labjack::Client labjack;
+    /// @brief Clients for managing NI devices and chassis.
+    ::synnax::ni::Client ni;
+    /// @brief Clients for managing EtherCAT masters and slaves.
+    ::synnax::ethercat::Client ethercat;
+    /// @brief Clients for managing OPC UA servers.
+    ::synnax::opcua::Client opcua;
+    /// @brief Clients for managing HTTP servers.
+    ::synnax::http::Client http;
+    /// @brief Clients for managing Modbus servers.
+    ::synnax::modbus::Client modbus;
+    /// @brief Clients for managing TCP servers.
+    ::synnax::tcp::Client tcp;
+    /// @brief Clients for managing serial ports.
+    ::synnax::serial::Client serial;
+    /// @brief Clients for managing UDP sockets.
+    ::synnax::udp::Client udp;
     /// @brief Client for managing statuses.
     status::Client statuses;
+    /// @brief Client for reading secrets.
+    secret::Client secrets;
+    /// @brief Client for reading and writing certificates.
+    certificate::Client certificates;
     /// @brief Client for managing Arc automation programs.
     arc::Client arcs;
     /// @brief Client for reading the control state of channels.
     control::Client control;
+    /// @brief Client for creating and retrieving ICDs.
+    icd::Client icds;
+    /// @brief Client for retrieving enumerations.
+    enumeration::Client enumerations;
 
-    /// @brief constructs the Synnax client from the provided configuration.
+    /// @brief constructs the Synnax client from the provided configuration. When cfg
+    /// sets neither secure nor ca_cert, the client reads the CA certificate from
+    /// SYNNAX_CLIENT_CA_CERT.
     explicit Synnax(const Config &cfg):
-        t(cfg.port, cfg.host, cfg.secure),
+        t(cfg.port, cfg.host, details::new_pool(cfg)),
         channels(this->t.chan_retrieve, this->t.chan_create),
         auth([&]() -> std::shared_ptr<auth::Middleware> {
             auto mw = std::make_shared<auth::Middleware>(
                 std::move(this->t.auth_session_create),
-                std::move(this->t.auth_session_renew),
-                std::move(this->t.auth_session_retrieve),
                 std::move(this->t.auth_session_delete),
                 cfg.api_key.empty() ? auth::password_proof(cfg.username, cfg.password)
                                     : auth::api_key_proof(cfg.api_key)
@@ -158,9 +288,9 @@ public:
             return mw;
         }()),
         api_keys(
-            std::move(this->t.auth_key_create),
-            std::move(this->t.auth_key_retrieve),
-            std::move(this->t.auth_key_delete)
+            std::move(this->t.auth_api_key_create),
+            std::move(this->t.auth_api_key_retrieve),
+            std::move(this->t.auth_api_key_delete)
         ),
         connectivity(
             std::make_shared<connection::Checker>(
@@ -174,14 +304,14 @@ public:
         ranges(
             std::move(this->t.range_retrieve),
             std::move(this->t.range_create),
-            std::move(this->t.range_set_end),
-            ranger::kv::Client(
-                this->t.range_kv_get,
-                this->t.range_kv_set,
-                this->t.range_kv_delete
-            )
+            std::move(this->t.range_dispatch)
         ),
-        tasks(this->t.task_create, this->t.task_retrieve, this->t.task_delete),
+        tasks(
+            this->t.task_create,
+            this->t.task_retrieve,
+            this->t.task_delete,
+            this->t.task_dispatch
+        ),
         telem(
             std::move(this->t.frame_stream),
             std::move(this->t.frame_write),
@@ -191,21 +321,107 @@ public:
             std::move(this->t.rack_create_client),
             std::move(this->t.rack_retrieve),
             std::move(this->t.rack_delete),
+            std::move(this->t.rack_dispatch),
             this->tasks
         ),
         devices(
             std::move(this->t.device_create),
             std::move(this->t.device_retrieve),
-            std::move(this->t.device_delete)
+            std::move(this->t.device_delete),
+            std::move(this->t.device_dispatch)
         ),
+        labjack{
+            .devices = ::synnax::labjack::device::Client(
+                std::move(this->t.labjack_device_create),
+                std::move(this->t.labjack_device_retrieve),
+                std::move(this->t.labjack_device_dispatch),
+                std::move(this->t.labjack_device_delete)
+            ),
+        },
+        ni{
+            .devices = ::synnax::ni::device::Client(
+                std::move(this->t.ni_device_create),
+                std::move(this->t.ni_device_retrieve),
+                std::move(this->t.ni_device_dispatch),
+                std::move(this->t.ni_device_delete)
+            ),
+            .chassis = ::synnax::ni::chassis::Client(
+                std::move(this->t.ni_chassis_create),
+                std::move(this->t.ni_chassis_retrieve),
+                std::move(this->t.ni_chassis_dispatch),
+                std::move(this->t.ni_chassis_delete)
+            ),
+        },
+        ethercat{
+            .masters = ::synnax::ethercat::master::Client(
+                std::move(this->t.ethercat_master_create),
+                std::move(this->t.ethercat_master_retrieve),
+                std::move(this->t.ethercat_master_dispatch),
+                std::move(this->t.ethercat_master_delete)
+            ),
+            .slaves = ::synnax::ethercat::slave::Client(
+                std::move(this->t.ethercat_slave_create),
+                std::move(this->t.ethercat_slave_retrieve),
+                std::move(this->t.ethercat_slave_dispatch),
+                std::move(this->t.ethercat_slave_delete)
+            ),
+        },
+        opcua{
+            .servers = ::synnax::opcua::server::Client(
+                std::move(this->t.opcua_server_create),
+                std::move(this->t.opcua_server_retrieve),
+                std::move(this->t.opcua_server_dispatch),
+                std::move(this->t.opcua_server_delete)
+            ),
+        },
+        http{
+            .servers = ::synnax::http::server::Client(
+                std::move(this->t.http_server_create),
+                std::move(this->t.http_server_retrieve)
+            ),
+        },
+        modbus{
+            .servers = ::synnax::modbus::server::Client(
+                std::move(this->t.modbus_server_create),
+                std::move(this->t.modbus_server_retrieve)
+            ),
+        },
+        tcp{
+            .servers = ::synnax::tcp::server::Client(
+                std::move(this->t.tcp_server_create),
+                std::move(this->t.tcp_server_retrieve)
+            ),
+        },
+        serial{
+            .ports = ::synnax::serial::port::Client(
+                std::move(this->t.serial_port_create),
+                std::move(this->t.serial_port_retrieve)
+            ),
+        },
+        udp{
+            .sockets = ::synnax::udp::socket::Client(
+                std::move(this->t.udp_socket_create),
+                std::move(this->t.udp_socket_retrieve)
+            ),
+        },
         statuses(
             this->t.status_retrieve,
             this->t.status_set,
             this->t.status_delete,
             this->t.status_set_by_key_or_name
         ),
-        arcs(this->t.arc_retrieve, this->t.arc_create, this->t.arc_delete),
-        control(this->t.control_retrieve) {
+        secrets(this->t.secret_retrieve, this->t.secret_resolve),
+        certificates(
+            this->t.certificate_retrieve,
+            this->t.certificate_create,
+            this->t.certificate_refresh,
+            this->t.certificate_dispatch,
+            this->t.certificate_delete
+        ),
+        arcs(this->t.arc_retrieve, this->t.arc_create, this->t.arc_calculations),
+        control(this->t.control_retrieve),
+        icds(this->t.icd_create, this->t.icd_retrieve, this->t.icd_shapes),
+        enumerations(this->t.enumeration_retrieve) {
         details::check_little_endian();
     }
 
@@ -216,7 +432,7 @@ public:
         if (this->connectivity) this->connectivity->stop();
         // The destructor is the client's close, so the session ends here. It cannot
         // report a failure, and a session it cannot reach idles out on its own.
-        if (this->auth) this->auth->logout();
+        if (this->auth) this->auth->log_out();
     }
 };
 }

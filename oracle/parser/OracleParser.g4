@@ -51,12 +51,14 @@ fileDomain
 // Definitions
 // =============================================================================
 
-// Top-level definitions are structs, enums, type definitions, or discriminated unions
+// Top-level definitions are structs, enums, type definitions, discriminated unions, or
+// filters
 definition
     : structDef
     | enumDef
     | typeDefDef
     | unionDef
+    | filterDef
     ;
 
 // =============================================================================
@@ -134,8 +136,15 @@ domainOmit
 //   action Rename extends Named {
 //       @doc value "renames the resource"
 //   }
+// An action may instead alias a struct as its payload. It takes the struct's doc,
+// unless an optional body of domains gives its own:
+//   action Set = patch.Set
+//   action Set = patch.Set {
+//       @doc value "replaces the value at a path in the cells."
+//   }
 actionDef
     : ACTION IDENT (EXTENDS typeRefList)? nl* LBRACE nl* actionBody RBRACE
+    | ACTION IDENT EQUALS typeRef aliasBody?
     ;
 
 // Action body contains payload fields and/or action-level domains
@@ -170,11 +179,13 @@ fieldDef
     : IDENT (typeRef | typeModifiers)? (EQUALS fieldDefault)? (inlineDomain | domainOmit)* fieldBody?
     ;
 
-// A field default is a scalar/ident literal, an array literal, or a struct
-// literal.
-// Examples: = 0, = "v", = volts, = [], = [1, 2, 3], = { x = 0, y = 1 }
+// A field default is a scalar/ident literal, a duration, a rate, an array literal, or
+// a struct literal.
+// Examples: = 0, = "v", = volts, = 5s, = 25Hz, = [], = [1, 2, 3], = { x = 0, y = 1 }
 fieldDefault
     : expressionValue
+    | DURATION_LIT
+    | RATE_LIT
     | arrayDefault
     | structDefault
     ;
@@ -285,8 +296,10 @@ qualifiedIdent
 //   default "untitled"          (identifier + string)
 //   target label.Label          (identifier + qualified ident)
 //   cardinality many_to_many    (identifier + identifier)
+//   multiple_of 1s              (identifier + duration)
+//   min 1Hz                     (identifier + rate)
 expression
-    : IDENT expressionValue*
+    : IDENT (expressionValue | DURATION_LIT | RATE_LIT)*
     ;
 
 // Expression values can be various literal types or identifiers
@@ -309,8 +322,21 @@ expressionValue
 // An enum may extend one or more other enums, taking the union of their
 // members (and optionally adding its own):
 //   AxisKey enum extends XAxisKey, YAxisKey {}
+// An enum may instead narrow another enum with the soft keyword `of`, keeping only the
+// members its body names. Each member is bare and takes its value from the superset:
+//   DataType enum of telem.DataType {
+//       int16
+//       float32
+//   }
+// The soft keyword `omit` after the superset makes the body name the members to leave
+// out instead:
+//   DataType enum of telem.DataType omit {
+//       json
+//       bytes
+//   }
 enumDef
-    : IDENT ENUM (EXTENDS typeRefList)? nl* LBRACE nl* enumBody RBRACE
+    : IDENT ENUM (IDENT typeRef IDENT?)? (EXTENDS typeRefList)? nl*
+      LBRACE nl* enumBody RBRACE
     ;
 
 // Enum body contains values and/or enum-level domains
@@ -318,10 +344,11 @@ enumBody
     : ((enumValue | domain) nl*)*
     ;
 
-// Enum values require explicit values (integer or string)
+// Enum values carry explicit values (integer or string), except in an enum that
+// narrows another, where each member is bare.
 // Optional body block for value-level domains (e.g., @doc)
 enumValue
-    : IDENT EQUALS (INT_LIT | STRING_LIT) enumValueBody?
+    : IDENT (EQUALS (INT_LIT | STRING_LIT))? enumValueBody?
     ;
 
 // Optional body for enum values (domains only)
@@ -379,9 +406,15 @@ unionDef
     : IDENT UNION IDENT IDENT typeRef? (EXTENDS typeRefList)? nl* LBRACE nl* unionBody RBRACE
     ;
 
-// Union body contains variants and/or union-level domains
+// Union body contains variants, variant omissions, actions, and/or union-level domains
 unionBody
-    : ((unionVariant | domain) nl*)*
+    : ((actionDef | unionVariant | variantOmit | domain) nl*)*
+    ;
+
+// Variant omission: remove a variant from the earlier version that the union patches
+// Example: -legacy_variant
+variantOmit
+    : MINUS variantName
     ;
 
 // Single variant: discriminator value + struct type + optional per-variant domains
@@ -396,10 +429,10 @@ unionBody
 //   }
 //   empty {}
 //
-// variantName accepts IDENT or any Oracle keyword so that discriminator string
-// values that collide with reserved words (e.g. "map" in NI's Scale union)
-// can be expressed without quoting. The value carried is always the raw
-// token text.
+// variantName accepts IDENT or any Oracle keyword except `action`, which starts an
+// action in a union body, so that discriminator string values that collide with
+// reserved words (e.g. "map" in NI's Scale union) can be expressed without quoting.
+// The value carried is always the raw token text.
 unionVariant
     : variantName typeRef unionVariantBody?                               # NamedVariant
     | variantName (EXTENDS typeRefList)? nl* LBRACE nl* structBody RBRACE # InlineVariant
@@ -413,10 +446,32 @@ variantName
     | ENUM
     | EXTENDS
     | IMPORT
-    | ACTION
     ;
 
 // Optional body for union variants (domains only)
 unionVariantBody
     : nl* LBRACE nl* (domain nl*)* RBRACE
+    ;
+
+// =============================================================================
+// Filter Definitions
+// =============================================================================
+
+// Name-first filter definition over a target struct or union:
+//   Where filter Range {
+//       key
+//       name
+//       overlaps telem.TimeRange
+//   }
+//
+// A bare line names a field of the target. A typed line declares a matcher written by
+// hand, with the type of its argument. `filter` is a soft keyword validated by the
+// analyzer, as `on` is for unions, so schemas may keep fields named `filter`.
+filterDef
+    : IDENT IDENT typeRef nl* LBRACE nl* filterBody RBRACE
+    ;
+
+// Filter body contains lines and/or filter-level domains
+filterBody
+    : ((fieldDef | domain) nl*)*
     ;

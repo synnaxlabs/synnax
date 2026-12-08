@@ -16,14 +16,18 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// Helper to get StructFullContext from a struct definition
+// Helper to get StructFullContext from a struct definition.
 func asStructFull(structDef parser.IStructDefContext) *parser.StructFullContext {
-	return structDef.(*parser.StructFullContext)
+	full, ok := structDef.(*parser.StructFullContext)
+	Expect(ok).To(BeTrue())
+	return full
 }
 
-// Helper to get TypeRefNormalContext from a type reference
+// Helper to get TypeRefNormalContext from a type reference.
 func asTypeRefNormal(typeRef parser.ITypeRefContext) *parser.TypeRefNormalContext {
-	return typeRef.(*parser.TypeRefNormalContext)
+	normal, ok := typeRef.(*parser.TypeRefNormalContext)
+	Expect(ok).To(BeTrue())
+	return normal
 }
 
 var _ = Describe("Parser", func() {
@@ -251,6 +255,102 @@ var _ = Describe("Parser", func() {
 			Expect(
 				asTypeRefNormal(refs[1]).QualifiedIdent().IDENT(0).GetText(),
 			).To(Equal("B"))
+		})
+
+		It("Should parse an action that aliases a struct", func() {
+			schema := MustSucceed(parser.Parse(`
+				Schematic struct {
+					key uuid
+
+					action Set = patch.Set
+
+					action Rename {
+						name string
+					}
+				}
+			`))
+			structDef := asStructFull(schema.Definition(0).StructDef())
+			actions := structDef.StructBody().AllActionDef()
+			Expect(actions).To(HaveLen(2))
+			Expect(actions[0].IDENT().GetText()).To(Equal("Set"))
+			Expect(actions[0].ActionBody()).To(BeNil())
+			qi := asTypeRefNormal(actions[0].TypeRef()).QualifiedIdent()
+			Expect(qi.IDENT(0).GetText()).To(Equal("patch"))
+			Expect(qi.IDENT(1).GetText()).To(Equal("Set"))
+			Expect(actions[1].TypeRef()).To(BeNil())
+		})
+
+		It("Should parse the doc body of an action alias", func() {
+			schema := MustSucceed(parser.Parse(`
+				Schematic struct {
+					action Set = patch.Set {
+						@doc value "sets a value."
+					}
+				}
+			`))
+			structDef := asStructFull(schema.Definition(0).StructDef())
+			action := structDef.StructBody().ActionDef(0)
+			Expect(action.TypeRef().GetText()).To(Equal("patch.Set"))
+			domains := action.AliasBody().AllDomain()
+			Expect(domains).To(HaveLen(1))
+			Expect(domains[0].IDENT().GetText()).To(Equal("doc"))
+			Expect(domains[0].DomainContent().GetText()).
+				To(Equal(`value"sets a value."`))
+		})
+
+		It("Should reject a field in the body of an action alias", func() {
+			_, diag := parser.Parse(`
+				Schematic struct {
+					action Set = patch.Set {
+						name string
+					}
+				}
+			`)
+			Expect(diag).To(MatchError(ContainSubstring(
+				"extraneous input 'name' expecting {'}', '@', NEWLINE}",
+			)))
+			Expect(diag.Ok()).To(BeFalse())
+		})
+
+		It("Should parse actions in a union body beside its variants", func() {
+			schema := MustSucceed(parser.Parse(`
+				Shape union on type {
+					circle {
+						radius float64
+					}
+					square Square
+
+					action Rename {
+						name string
+					}
+
+					action Move extends Offset {}
+				}
+			`))
+			body := schema.Definition(0).UnionDef().UnionBody()
+			Expect(body.AllUnionVariant()).To(HaveLen(2))
+			actions := body.AllActionDef()
+			Expect(actions).To(HaveLen(2))
+			Expect(actions[0].IDENT().GetText()).To(Equal("Rename"))
+			Expect(actions[1].IDENT().GetText()).To(Equal("Move"))
+			Expect(actions[1].EXTENDS()).NotTo(BeNil())
+		})
+
+		It("Should parse a union action with only domains as an action", func() {
+			schema := MustSucceed(parser.Parse(`
+				Shape union on type {
+					circle {}
+
+					action Reset {
+						@doc value "resets the shape."
+					}
+				}
+			`))
+			body := schema.Definition(0).UnionDef().UnionBody()
+			Expect(body.AllUnionVariant()).To(HaveLen(1))
+			actions := body.AllActionDef()
+			Expect(actions).To(HaveLen(1))
+			Expect(actions[0].IDENT().GetText()).To(Equal("Reset"))
 		})
 	})
 
@@ -486,7 +586,7 @@ var _ = Describe("Parser", func() {
 			Expect(schema.AllDefinition()).To(HaveLen(1))
 			enumDef := schema.Definition(0).EnumDef()
 			Expect(enumDef).NotTo(BeNil())
-			Expect(enumDef.IDENT().GetText()).To(Equal("TaskState"))
+			Expect(enumDef.IDENT(0).GetText()).To(Equal("TaskState"))
 
 			values := enumDef.EnumBody().AllEnumValue()
 			Expect(values).To(HaveLen(4))
@@ -536,11 +636,66 @@ var _ = Describe("Parser", func() {
 
 			// Second value also has a body
 			Expect(values[1].IDENT().GetText()).To(Equal("running"))
-			Expect(values[1].EnumValueBody()).NotTo(BeNil())
+			domains1 := values[1].EnumValueBody().AllDomain()
+			Expect(domains1).To(HaveLen(1))
+			Expect(domains1[0].IDENT().GetText()).To(Equal("doc"))
 
 			// Third value has no body
 			Expect(values[2].IDENT().GetText()).To(Equal("completed"))
 			Expect(values[2].EnumValueBody()).To(BeNil())
+		})
+	})
+
+	Describe("Duration Defaults", func() {
+		DescribeTable("Should lex a duration literal as one token",
+			func(lit string) {
+				schema := MustSucceed(parser.Parse(
+					"Cfg struct {\n    t telem.TimeSpan = " + lit + "\n}",
+				))
+				structDef := asStructFull(schema.Definition(0).StructDef())
+				def := structDef.StructBody().FieldDef(0).FieldDefault()
+				Expect(def.DURATION_LIT().GetText()).To(Equal(lit))
+			},
+			Entry("one unit", "5s"),
+			Entry("a two-letter unit", "250ms"),
+			Entry("a fraction", "1.5us"),
+			Entry("a compound", "1h2m3s4ms5us6ns"),
+			Entry("a negative", "-2m"),
+		)
+
+		It("Should lex a number with no unit as an integer", func() {
+			schema := MustSucceed(parser.Parse("Cfg struct {\n    t int64 = 5\n}"))
+			structDef := asStructFull(schema.Definition(0).StructDef())
+			def := structDef.StructBody().FieldDef(0).FieldDefault()
+			Expect(def.DURATION_LIT()).To(BeNil())
+			Expect(def.ExpressionValue().INT_LIT().GetText()).To(Equal("5"))
+		})
+	})
+
+	Describe("Rate Defaults", func() {
+		DescribeTable("Should lex a rate literal as one token",
+			func(lit string) {
+				schema := MustSucceed(parser.Parse(
+					"Cfg struct {\n    r telem.Rate = " + lit + "\n}",
+				))
+				structDef := asStructFull(schema.Definition(0).StructDef())
+				def := structDef.StructBody().FieldDef(0).FieldDefault()
+				Expect(def.RATE_LIT().GetText()).To(Equal(lit))
+			},
+			Entry("hertz", "25Hz"),
+			Entry("kilohertz", "1kHz"),
+			Entry("megahertz", "2MHz"),
+			Entry("a fraction", "0.2Hz"),
+		)
+
+		It("Should lex a rate rule value as one token", func() {
+			schema := MustSucceed(parser.Parse(
+				"Cfg struct {\n    r telem.Rate { @validate max 50kHz }\n}",
+			))
+			structDef := asStructFull(schema.Definition(0).StructDef())
+			field := structDef.StructBody().FieldDef(0)
+			expr := field.FieldBody().AllDomain()[0].DomainContent().Expression()
+			Expect(expr.RATE_LIT(0).GetText()).To(Equal("50kHz"))
 		})
 	})
 
@@ -587,7 +742,7 @@ var _ = Describe("Parser", func() {
 						self
 					}
 
-					@ontology type "range"
+					@resource type "range"
 				}
 			`))
 			Expect(schema.AllImportStmt()).To(HaveLen(1))
@@ -614,14 +769,46 @@ var _ = Describe("Parser", func() {
 			Expect(diag.Ok()).To(BeFalse())
 		})
 
-		It("Should report errors for invalid enum value", func() {
+		It("Should report errors for an enum value without a literal", func() {
 			_, diag := parser.Parse(`
 				State enum {
-					pending
+					pending =
 				}
-			`) // missing = value
-			Expect(diag).To(MatchError(ContainSubstring("expecting '='")))
+			`)
+			Expect(
+				diag,
+			).To(MatchError(ContainSubstring("missing {STRING_LIT, INT_LIT}")))
 			Expect(diag.Ok()).To(BeFalse())
+		})
+
+		It("Should parse an enum that omits members of another enum", func() {
+			schema := MustSucceed(parser.Parse(`
+				DataType enum of telem.DataType omit {
+					json
+					bytes
+				}
+			`))
+			enumDef := schema.Definition(0).EnumDef()
+			Expect(enumDef.IDENT(2).GetText()).To(Equal("omit"))
+			Expect(enumDef.EnumBody().AllEnumValue()).To(HaveLen(2))
+		})
+
+		It("Should parse an enum that narrows another enum", func() {
+			schema := MustSucceed(parser.Parse(`
+				DataType enum of telem.DataType {
+					int16
+					float32 { @doc value "is a 32-bit float." }
+				}
+			`))
+			enumDef := schema.Definition(0).EnumDef()
+			Expect(enumDef.IDENT(1).GetText()).To(Equal("of"))
+			Expect(enumDef.TypeRef().GetText()).To(Equal("telem.DataType"))
+			values := enumDef.EnumBody().AllEnumValue()
+			Expect(values).To(HaveLen(2))
+			Expect(values[0].EQUALS()).To(BeNil())
+			domains := values[1].EnumValueBody().AllDomain()
+			Expect(domains).To(HaveLen(1))
+			Expect(domains[0].IDENT().GetText()).To(Equal("doc"))
 		})
 
 		It("Should parse an enum that extends other enums", func() {

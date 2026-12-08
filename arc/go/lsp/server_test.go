@@ -10,7 +10,9 @@
 package lsp_test
 
 import (
+	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -27,6 +29,20 @@ import (
 	"go.lsp.dev/uri"
 )
 
+// initializeParams returns the params of an initialize request from a client that sets
+// workspace.semanticTokens.refreshSupport to refresh.
+func initializeParams(refresh bool) *protocol.InitializeParams {
+	return &protocol.InitializeParams{
+		Capabilities: protocol.ClientCapabilities{
+			Workspace: &protocol.WorkspaceClientCapabilities{
+				SemanticTokens: &protocol.SemanticTokensWorkspaceClientCapabilities{
+					RefreshSupport: new(refresh),
+				},
+			},
+		},
+	}
+}
+
 var _ = Describe("Server Diagnostics", func() {
 	var (
 		server *lsp.Server
@@ -36,6 +52,57 @@ var _ = Describe("Server Diagnostics", func() {
 
 	BeforeEach(func() {
 		server, docURI, client = SetupTestServerWithClient()
+	})
+
+	Describe("Module documents", func() {
+		moduleURI := uri.URI("arc://module/test")
+
+		It("Should analyze a module document as a module", func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, moduleURI, "export func f() i64 { return 1 }")
+			Expect(client.Diagnostics()).To(BeEmpty())
+		})
+
+		It("Should apply the module rules to a module document", func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, moduleURI, "authority 255")
+			Expect(client.Diagnostics()).To(HaveLen(1))
+			Expect(DiagnosticMessage(client.Diagnostics()[0])).To(
+				ContainSubstring("a module cannot have an authority block"),
+			)
+		})
+
+		It(
+			"Should reject export in a document that is not a module",
+			func(ctx SpecContext) {
+				OpenArcDocument(server, ctx, docURI, "export func f() i64 { return 1 }")
+				Expect(client.Diagnostics()).To(HaveLen(1))
+				Expect(DiagnosticMessage(client.Diagnostics()[0])).To(
+					ContainSubstring("export is only valid in a module"),
+				)
+			},
+		)
+	})
+
+	Describe("Code link", func() {
+		It("Should link a diagnostic to the entry of its code", func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, docURI, "export func f() i64 { return 1 }")
+			Expect(client.Diagnostics()).To(ConsistOf(
+				HaveField("CodeDescription.Href", Equal(uri.URI(
+					"https://docs.synnaxlabs.com/reference/control/arc/reference/"+
+						"errors#e4008",
+				))),
+			))
+		})
+
+		It("Should give no link to a diagnostic with no code", func(ctx SpecContext) {
+			server, docURI, client := SetupTestServerWithClient(lsp.Config{
+				NewRoot: func() *symbol.Symbol { panic("analyzer failure") },
+			})
+			OpenArcDocument(server, ctx, docURI, "func test() {}")
+			Expect(client.Diagnostics()).To(ConsistOf(SatisfyAll(
+				WithTransform(DiagnosticCode, BeEmpty()),
+				HaveField("CodeDescription", BeZero()),
+			)))
+		})
 	})
 
 	Describe("Diagnostic Range", func() {
@@ -166,7 +233,22 @@ var _ = Describe("Server Diagnostics", func() {
 				)
 
 				Expect(client.Diagnostics()).To(HaveLen(1))
-				Expect(DiagnosticCode(client.Diagnostics()[0])).To(Equal("ARC3001"))
+				Expect(DiagnosticCode(client.Diagnostics()[0])).To(Equal("E3001"))
+			},
+		)
+
+		It(
+			"Should include error code for an extra function argument",
+			func(ctx SpecContext) {
+				OpenArcDocument(
+					server,
+					ctx,
+					docURI,
+					"func add() {x i64} i64 { return x }\nfunc test() { z := add(1, 2) }",
+				)
+
+				Expect(client.Diagnostics()).To(HaveLen(1))
+				Expect(DiagnosticCode(client.Diagnostics()[0])).To(Equal("E3002"))
 			},
 		)
 
@@ -181,7 +263,7 @@ var _ = Describe("Server Diagnostics", func() {
 				)
 
 				Expect(client.Diagnostics()).To(HaveLen(1))
-				Expect(DiagnosticCode(client.Diagnostics()[0])).To(Equal("ARC3002"))
+				Expect(DiagnosticCode(client.Diagnostics()[0])).To(Equal("E2001"))
 			},
 		)
 	})
@@ -271,6 +353,7 @@ var _ = Describe("Debounced Diagnostics", func() {
 	It(
 		"Should refresh semantic tokens after debounced analysis",
 		func(ctx SpecContext) {
+			MustSucceed(server.Initialize(ctx, initializeParams(true)))
 			OpenArcDocument(server, ctx, docURI, "func test() {}")
 			baseline := client.SemanticRefreshCount()
 
@@ -449,7 +532,7 @@ var _ = Describe("External Change Notifications", func() {
 			Expect(
 				DiagnosticMessage(client.Diagnostics()[0]),
 			).To(ContainSubstring("undefined symbol: my_channel"))
-			resolver.Add(symbol.Symbol{
+			resolver = resolver.With(symbol.Symbol{
 				Name: "my_channel",
 				Kind: symbol.KindChannel,
 				Type: types.Chan(types.F32()),
@@ -462,12 +545,32 @@ var _ = Describe("External Change Notifications", func() {
 	)
 
 	It(
+		"Should republish diagnostics after the context of the change ends",
+		func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, docURI, "func test() {\n\tx := my_channel\n}")
+			Expect(client.Diagnostics()).To(HaveLen(1))
+			resolver = resolver.With(symbol.Symbol{
+				Name: "my_channel",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F32()),
+			})
+			changeCtx, cancel := context.WithCancel(ctx)
+			cancel()
+			observer.Notify(changeCtx, struct{}{})
+			Eventually(
+				func() []protocol.Diagnostic { return client.Diagnostics() },
+			).Should(BeEmpty())
+		},
+	)
+
+	It(
 		"Should refresh semantic tokens when external state changes",
 		func(ctx SpecContext) {
+			MustSucceed(server.Initialize(ctx, initializeParams(true)))
 			OpenArcDocument(server, ctx, docURI, "func test() {\n\tx := my_channel\n}")
 			baseline := client.SemanticRefreshCount()
 
-			resolver.Add(symbol.Symbol{
+			resolver = resolver.With(symbol.Symbol{
 				Name: "my_channel",
 				Kind: symbol.KindChannel,
 				Type: types.Chan(types.F32()),
@@ -480,17 +583,43 @@ var _ = Describe("External Change Notifications", func() {
 		},
 	)
 
+	DescribeTable(
+		"Should not refresh semantic tokens for a client that does not take them",
+		func(ctx SpecContext, params *protocol.InitializeParams) {
+			if params != nil {
+				MustSucceed(server.Initialize(ctx, params))
+			}
+			OpenArcDocument(server, ctx, docURI, "func test() {\n\tx := my_channel\n}")
+			published := client.PublishCount()
+			observer.Notify(ctx, struct{}{})
+			Eventually(client.PublishCount).Should(BeNumerically(">", published))
+			Consistently(client.SemanticRefreshCount).Should(BeZero())
+		},
+		Entry("a client that sent no initialize", nil),
+		Entry("a client with no workspace capabilities", &protocol.InitializeParams{}),
+		Entry("a client that declares no refresh support", initializeParams(false)),
+	)
+
+	It(
+		"Should not refresh semantic tokens when no document is open",
+		func(ctx SpecContext) {
+			MustSucceed(server.Initialize(ctx, initializeParams(true)))
+			observer.Notify(ctx, struct{}{})
+			Consistently(client.SemanticRefreshCount).Should(BeZero())
+		},
+	)
+
 	It(
 		"Should show errors when a previously valid symbol is removed",
 		func(ctx SpecContext) {
-			resolver.Add(symbol.Symbol{
+			resolver = resolver.With(symbol.Symbol{
 				Name: "sensor",
 				Kind: symbol.KindChannel,
 				Type: types.Chan(types.F64()),
 			})
 			OpenArcDocument(server, ctx, docURI, "func test() {\n\tx := sensor\n}")
 			Expect(client.Diagnostics()).To(BeEmpty())
-			resolver.Remove("sensor")
+			resolver = resolver.Without("sensor")
 			observer.Notify(ctx, struct{}{})
 			Eventually(func() int { return len(client.Diagnostics()) }).Should(Equal(1))
 			Expect(
@@ -506,12 +635,12 @@ var _ = Describe("External Change Notifications", func() {
 			OpenArcDocument(server, ctx, docURI, "func test1() {\n\tx := channel_a\n}")
 			OpenArcDocument(server, ctx, docURI2, "func test2() {\n\ty := channel_b\n}")
 			Expect(client.Diagnostics()).To(HaveLen(1))
-			resolver.Add(symbol.Symbol{
+			resolver = resolver.With(symbol.Symbol{
 				Name: "channel_a",
 				Kind: symbol.KindChannel,
 				Type: types.Chan(types.I32()),
 			})
-			resolver.Add(symbol.Symbol{
+			resolver = resolver.With(symbol.Symbol{
 				Name: "channel_b",
 				Kind: symbol.KindChannel,
 				Type: types.Chan(types.I64()),
@@ -526,7 +655,7 @@ var _ = Describe("External Change Notifications", func() {
 	It(
 		"Should not race feature queries against a concurrent republish",
 		func(ctx SpecContext) {
-			resolver.Add(symbol.Symbol{
+			resolver = resolver.With(symbol.Symbol{
 				Name: "my_channel",
 				Kind: symbol.KindChannel,
 				Type: types.Chan(types.F32()),
@@ -539,6 +668,7 @@ var _ = Describe("External Change Notifications", func() {
 			wg.Add(workers)
 			for range workers {
 				go func() {
+					defer GinkgoRecover()
 					defer wg.Done()
 					params := &protocol.PrepareRenameParams{
 						TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
@@ -549,9 +679,9 @@ var _ = Describe("External Change Notifications", func() {
 						case <-done:
 							return
 						default:
-							// Errors are irrelevant here; the assertion is the race
-							// detector observing no concurrent access to the IR.
-							_, _ = server.PrepareRename(ctx, params)
+							// The race detector checks that no query reads the IR as it
+							// changes.
+							MustSucceed(server.PrepareRename(ctx, params))
 						}
 					}
 				}()
@@ -563,6 +693,77 @@ var _ = Describe("External Change Notifications", func() {
 			wg.Wait()
 		},
 	)
+})
+
+var _ = Describe("Analysis Panics", func() {
+	It(
+		"Should publish an error diagnostic when analysis panics during a republish",
+		func(ctx SpecContext) {
+			var panicking atomic.Bool
+			observer := observe.New[struct{}]()
+			server, docURI, client := SetupTestServerWithClient(lsp.Config{
+				NewRoot: func() *symbol.Symbol {
+					if panicking.Load() {
+						panic("analyzer failure")
+					}
+					return NewRoot(StaticResolver{})
+				},
+				OnExternalChange: observer,
+			})
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(server.Shutdown(ctx)).To(Succeed())
+			})
+			OpenArcDocument(server, ctx, docURI, "func test() {}")
+			Expect(client.Diagnostics()).To(BeEmpty())
+			panicking.Store(true)
+			observer.Notify(ctx, struct{}{})
+			Eventually(client.Diagnostics).Should(ConsistOf(
+				WithTransform(DiagnosticMessage, ContainSubstring("internal error")),
+			))
+		},
+	)
+
+	It("Should return an error when completion panics", func(ctx SpecContext) {
+		var panicking atomic.Bool
+		server, docURI := SetupTestServer(lsp.Config{
+			NewRoot: func() *symbol.Symbol {
+				if panicking.Load() {
+					panic("analyzer failure")
+				}
+				return NewRoot(StaticResolver{})
+			},
+		})
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(server.Shutdown(ctx)).To(Succeed())
+		})
+		OpenArcDocument(server, ctx, docURI, "func test() {\n\tx := \n}")
+		panicking.Store(true)
+		Expect(server.Completion(ctx, &protocol.CompletionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
+			Position:     protocol.Position{Line: 1, Character: 6},
+		})).Error().To(MatchError(lsp.ErrAnalysisPanic))
+	})
+
+	It("Should return an error when hover panics", func(ctx SpecContext) {
+		var panicking atomic.Bool
+		server, docURI := SetupTestServer(lsp.Config{
+			NewRoot: func() *symbol.Symbol {
+				if panicking.Load() {
+					panic("analyzer failure")
+				}
+				return NewRoot(StaticResolver{})
+			},
+		})
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(server.Shutdown(ctx)).To(Succeed())
+		})
+		OpenArcDocument(server, ctx, docURI, "func test( {\n\tmy_value\n}")
+		panicking.Store(true)
+		Expect(server.Hover(ctx, &protocol.HoverParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
+			Position:     protocol.Position{Line: 1, Character: 3},
+		})).Error().To(MatchError(lsp.ErrAnalysisPanic))
+	})
 })
 
 var _ = Describe("Server Lifecycle", func() {
@@ -649,4 +850,110 @@ var _ = Describe("Server Lifecycle", func() {
 			})).To(Succeed())
 		})
 	})
+})
+
+var _ = Describe("Republish Races", func() {
+	var (
+		server    *lsp.Server
+		docURI    uri.URI
+		client    *MockClient
+		observer  observe.Observer[struct{}]
+		resolver  atomic.Pointer[StaticResolver]
+		gated     atomic.Bool
+		entered   chan struct{}
+		release   func()
+		myChannel = symbol.Symbol{
+			Name: "my_channel",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.F32()),
+		}
+	)
+
+	BeforeEach(func() {
+		gated.Store(false)
+		resolver.Store(&StaticResolver{})
+		entered = make(chan struct{})
+		released := make(chan struct{})
+		release = sync.OnceFunc(func() { close(released) })
+		observer = observe.New[struct{}]()
+		server, docURI, client = SetupTestServerWithClient(lsp.Config{
+			NewRoot: func() *symbol.Symbol {
+				r := *resolver.Load()
+				// The first analysis after the gate opens waits for release, then
+				// returns the root of the state it read before the wait.
+				if gated.CompareAndSwap(true, false) {
+					close(entered)
+					<-released
+				}
+				return NewRoot(r)
+			},
+			OnExternalChange: observer,
+			DebounceDelay:    time.Millisecond,
+		})
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(server.Shutdown(ctx)).To(Succeed())
+		})
+		// Runs before the shutdown, so a failed spec does not leave an analysis
+		// waiting.
+		DeferCleanup(func() { release() })
+	})
+
+	startRepublish := func(ctx context.Context) {
+		GinkgoHelper()
+		gated.Store(true)
+		observer.Notify(ctx, struct{}{})
+		Eventually(entered).Should(BeClosed())
+	}
+
+	It(
+		"Should not publish diagnostics of content that changed during a republish",
+		func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, docURI, "func test() {\n\tx := my_channel\n}")
+			Expect(client.Diagnostics()).To(HaveLen(1))
+			startRepublish(ctx)
+			baseline := client.PublishCount()
+			ChangeDocument(server, ctx, docURI, "func test() {}", 2)
+			Eventually(client.PublishCount).Should(BeNumerically(">", baseline))
+			Expect(client.Diagnostics()).To(BeEmpty())
+			release()
+			Consistently(client.Diagnostics, 200*time.Millisecond).Should(BeEmpty())
+		},
+	)
+
+	It(
+		"Should not publish diagnostics of a document closed during a republish",
+		func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, docURI, "func test() {\n\tx := my_channel\n}")
+			Expect(client.Diagnostics()).To(HaveLen(1))
+			startRepublish(ctx)
+			Expect(server.DidClose(ctx, &protocol.DidCloseTextDocumentParams{
+				TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
+			})).To(Succeed())
+			Expect(client.Diagnostics()).To(BeEmpty())
+			release()
+			Consistently(client.Diagnostics, 200*time.Millisecond).Should(BeEmpty())
+		},
+	)
+
+	It(
+		"Should not publish diagnostics of an analysis that read old external state",
+		func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, docURI, "func test() {\n\tx := my_channel\n}")
+			Expect(client.Diagnostics()).To(HaveLen(1))
+			gated.Store(true)
+			ChangeDocument(
+				server,
+				ctx,
+				docURI,
+				"func test() {\n\ty := my_channel\n}",
+				2,
+			)
+			Eventually(entered).Should(BeClosed())
+			resolver.Store(new(resolver.Load().With(myChannel)))
+			observer.Notify(ctx, struct{}{})
+			Eventually(client.Diagnostics).Should(BeEmpty())
+			release()
+			Consistently(client.Diagnostics, 200*time.Millisecond).Should(BeEmpty())
+		},
+	)
 })

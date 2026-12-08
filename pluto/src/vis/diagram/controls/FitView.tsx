@@ -9,16 +9,17 @@
 
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { location } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { Viewport as BaseViewport } from "@/viewport";
-import { diagram } from "@/vis/diagram/aether";
 import { useContext } from "@/vis/diagram/Context";
-import { useFitView } from "@/vis/diagram/useFitView";
+import { View } from "@/vis/diagram/view";
 
-const FIT_VIEW_TRIGGER = BaseViewport.ZOOM_DEFAULT_TRIGGERS.modes.zoomReset[0];
+const FIT_VIEW_BINDING = BaseViewport.bindingOf(
+  BaseViewport.ZOOM_GESTURES.zoomReset[0],
+);
 
 export interface FitViewProps extends Omit<
   Button.ToggleProps,
@@ -26,15 +27,16 @@ export interface FitViewProps extends Omit<
 > {}
 
 export const FitView = ({ onClick, ...rest }: FitViewProps): ReactElement => {
-  const fitView = useFitView();
-  const { fitViewOnResize, setFitViewOnResize } = useContext();
+  const fitView = View.useFit();
+  const { fitViewOnResize, setFitViewOnResize, fitViewOptions } = useContext();
   return (
     <Button.Toggle
       onClick={(e) => {
-        fitView(diagram.FIT_VIEW_OPTIONS);
+        fitView(fitViewOptions);
         onClick?.(e);
       }}
       tooltip={tooltip}
+      aria-label="Fit view to contents"
       tooltipLocation={location.BOTTOM_LEFT}
       size="small"
       {...rest}
@@ -47,7 +49,7 @@ export const FitView = ({ onClick, ...rest }: FitViewProps): ReactElement => {
 };
 
 const tooltip = (
-  <Triggers.Text trigger={FIT_VIEW_TRIGGER} level="small">
+  <Shortcut.Text binding={FIT_VIEW_BINDING} level="small">
     Fit view to contents
-  </Triggers.Text>
+  </Shortcut.Text>
 );

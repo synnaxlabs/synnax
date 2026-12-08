@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -16,7 +17,12 @@ import {
   renderLinePlot,
 } from "@/feature/lineplot/testutil";
 import { Toolbar } from "@/feature/lineplot/toolbar";
-import { getIconButton, getInputItem, getLabeledInput, uniqueName } from "@/testutil";
+import {
+  findIconButton,
+  getInputItem,
+  getLabeledInput,
+  queryIconButton,
+} from "@/testutil";
 
 const renderAxesTab = async () => {
   const name = uniqueName("plot");
@@ -38,6 +44,14 @@ describe("lineplot/toolbar/Axes", () => {
     expect(screen.queryByText("Y2")).toBeNull();
   });
 
+  it("shows the side of the plot each axis sits on", async () => {
+    await renderAxesTab();
+    const x1 = screen.getByRole("tab", { name: "X1" });
+    const y1 = screen.getByRole("tab", { name: "Y1" });
+    expect(x1.querySelector(".lyra-icon--axis-bottom")).not.toBeNull();
+    expect(y1.querySelector(".lyra-icon--axis-left")).not.toBeNull();
+  });
+
   it("persists an axis label edit to the server", async () => {
     const { key } = await renderAxesTab();
     const input = getLabeledInput("Label");
@@ -55,26 +69,89 @@ describe("lineplot/toolbar/Axes", () => {
     fireEvent.blur(input);
     await waitFor(async () => {
       const plot = await client.lineplots.retrieve(key);
-      expect(plot.axes.x1.bounds.lower).toBe(-5);
+      expect(plot.axes.x1.bounds?.lower).toBe(-5);
       expect(plot.axes.x1.manualBounds.lower).toBe(true);
     });
   });
 
-  it("re-enables auto bounding when the auto button is clicked", async () => {
+  it("shows an auto bound as an empty field with an auto chip", async () => {
+    await renderAxesTab();
+    const input = getLabeledInput("Lower bound");
+    expect(input.value).toBe("");
+    expect(input.placeholder).toBe("Enter a value to override");
+    const item = getInputItem("Lower bound");
+    expect(within(item).getByText("Auto")).toBeDefined();
+    expect(queryIconButton(item, "auto")).toBeNull();
+  });
+
+  it("returns the lower bound to auto with the auto button", async () => {
     const { key } = await renderAxesTab();
     const input = getLabeledInput("Lower bound");
     fireEvent.change(input, { target: { value: "-5" } });
     fireEvent.blur(input);
-    await waitFor(async () => {
-      const plot = await client.lineplots.retrieve(key);
-      expect(plot.axes.x1.manualBounds.lower).toBe(true);
-    });
-    const autoButton = getIconButton(getInputItem("Lower bound"), "auto");
-    await waitFor(() => expect(autoButton.disabled).toBe(false));
-    fireEvent.click(autoButton);
+    fireEvent.click(await findIconButton(getInputItem("Lower bound"), "auto"));
     await waitFor(async () => {
       const plot = await client.lineplots.retrieve(key);
       expect(plot.axes.x1.manualBounds.lower).toBe(false);
+    });
+    expect(getLabeledInput("Lower bound").value).toBe("");
+  });
+
+  it("returns the lower bound to auto when its field is cleared", async () => {
+    const { key } = await renderAxesTab();
+    const input = getLabeledInput("Lower bound");
+    fireEvent.change(input, { target: { value: "-5" } });
+    fireEvent.blur(input);
+    await findIconButton(getInputItem("Lower bound"), "auto");
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.blur(input);
+    await waitFor(async () => {
+      const plot = await client.lineplots.retrieve(key);
+      expect(plot.axes.x1.manualBounds.lower).toBe(false);
+    });
+  });
+
+  const setBound = async (label: string, value: string): Promise<void> => {
+    const input = getLabeledInput(label);
+    fireEvent.change(input, { target: { value } });
+    fireEvent.blur(input);
+    await findIconButton(getInputItem(label), "auto");
+  };
+
+  it("moves the auto upper bound above a manual lower bound", async () => {
+    const { key } = await renderAxesTab();
+    await setBound("Lower bound", "500");
+    await waitFor(async () => {
+      const { bounds } = (await client.lineplots.retrieve(key)).axes.x1;
+      expect(bounds?.lower).toBe(500);
+      expect(bounds?.upper).toBeGreaterThan(500);
+    });
+  });
+
+  it("refuses a manual lower bound at or above the manual upper bound", async () => {
+    const { key } = await renderAxesTab();
+    await setBound("Upper bound", "10");
+    await setBound("Lower bound", "0");
+    const input = getLabeledInput("Lower bound");
+    fireEvent.change(input, { target: { value: "10" } });
+    fireEvent.blur(input);
+    expect(getLabeledInput("Lower bound").value).toBe("0");
+    await waitFor(async () => {
+      const { bounds } = (await client.lineplots.retrieve(key)).axes.x1;
+      expect(bounds).toEqual({ lower: 0, upper: 10 });
+    });
+  });
+
+  it("clears the bounds when both edges return to auto", async () => {
+    const { key } = await renderAxesTab();
+    await setBound("Lower bound", "0");
+    await setBound("Upper bound", "10");
+    fireEvent.click(await findIconButton(getInputItem("Lower bound"), "auto"));
+    fireEvent.click(await findIconButton(getInputItem("Upper bound"), "auto"));
+    await waitFor(async () => {
+      const axis = (await client.lineplots.retrieve(key)).axes.x1;
+      expect(axis.manualBounds).toEqual({ lower: false, upper: false });
+      expect(axis.bounds).toBeUndefined();
     });
   });
 
@@ -96,7 +173,7 @@ describe("lineplot/toolbar/Axes", () => {
     fireEvent.blur(input);
     await waitFor(async () => {
       const plot = await client.lineplots.retrieve(key);
-      expect(plot.axes.x1.bounds.upper).toBe(50);
+      expect(plot.axes.x1.bounds?.upper).toBe(50);
       expect(plot.axes.x1.manualBounds.upper).toBe(true);
     });
   });

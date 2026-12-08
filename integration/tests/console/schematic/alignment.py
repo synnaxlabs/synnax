@@ -8,19 +8,18 @@
 #  included in the file licenses/APL.txt.
 
 import math
-from typing import Literal
 
 from playwright.sync_api import FloatRect
 
 import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import (
+    AlignmentType,
+    DistributionType,
     Schematic,
     Setpoint,
     Symbol,
     Valve,
-    ValveThreeWay,
-    ValveThreeWayBall,
 )
 from console.schematic.symbol import (
     box_bottom,
@@ -30,12 +29,10 @@ from console.schematic.symbol import (
     box_right,
     box_top,
 )
+from framework.utils import create_time_index
+from x.spatial import AngularDirection
 
 CHANNEL_NAME = "alignment_command_channel"
-
-AlignmentType = Literal["vertical", "horizontal", "left", "right", "top", "bottom"]
-DistributionType = Literal["horizontal", "vertical"]
-RotationType = Literal["clockwise", "counterclockwise"]
 
 ALIGNMENT_EXTRACTORS = {
     "left": box_left,
@@ -81,60 +78,37 @@ def assert_distribution(
     symbols: list[Symbol],
     distribution: DistributionType,
     *,
-    tolerance: float | None = None,
+    tolerance: float = 7.0,
 ) -> None:
-    """Assert that symbols are evenly distributed along the specified axis."""
+    """Assert that symbols are evenly distributed along the specified axis. Space
+    evenly lands handles on the 6 px grid, so the gaps differ by up to one grid step."""
     if len(symbols) < 3:
         raise ValueError("At least 3 symbols are required for distribution assertion")
 
-    if tolerance is None:
-        tolerance = 3.0 if distribution == "horizontal" else 20.0
-
-    positions = [symbol.position for symbol in symbols]
+    positions = [
+        symbol.position if distribution == "horizontal" else symbol.extent
+        for symbol in symbols
+    ]
 
     if distribution == "horizontal":
-        sorted_data = sorted(
-            zip(symbols, positions, strict=True), key=lambda x: box_left(x[1])
-        )
-        sorted_symbols = [item[0] for item in sorted_data]
-        sorted_positions = [item[1] for item in sorted_data]
-
-        gaps = []
-        for i in range(len(sorted_positions) - 1):
-            current_right = box_right(sorted_positions[i])
-            next_left = box_left(sorted_positions[i + 1])
-            gaps.append(next_left - current_right)
-
-        first_gap = gaps[0]
-        for i, gap in enumerate(gaps):
-            diff = abs(gap - first_gap)
-            assert diff <= tolerance, (
-                f"Horizontal gap {i} is not equal to first gap!\n"
-                f"Expected gap: {first_gap} (±{tolerance})\n"
-                f"Actual gap: {gap}\n"
-                f"Difference: {diff}\n"
-                f"Gap between '{sorted_symbols[i].label}' and "
-                f"'{sorted_symbols[i + 1].label}'"
-            )
-        return
-
+        start, end, axis = box_left, box_right, "Horizontal"
+    else:
+        start, end, axis = box_top, box_bottom, "Vertical"
     sorted_data = sorted(
-        zip(symbols, positions, strict=True), key=lambda x: box_top(x[1])
+        zip(symbols, positions, strict=True), key=lambda x: start(x[1])
     )
     sorted_symbols = [item[0] for item in sorted_data]
     sorted_positions = [item[1] for item in sorted_data]
-
-    gaps = []
-    for i in range(len(sorted_positions) - 1):
-        current_bottom = box_bottom(sorted_positions[i])
-        next_top = box_top(sorted_positions[i + 1])
-        gaps.append(next_top - current_bottom)
+    gaps = [
+        start(sorted_positions[i + 1]) - end(sorted_positions[i])
+        for i in range(len(sorted_positions) - 1)
+    ]
 
     first_gap = gaps[0]
     for i, gap in enumerate(gaps):
         diff = abs(gap - first_gap)
         assert diff <= tolerance, (
-            f"Vertical gap {i} is not equal to first gap!\n"
+            f"{axis} gap {i} is not equal to first gap!\n"
             f"Expected gap: {first_gap} (±{tolerance})\n"
             f"Actual gap: {gap}\n"
             f"Difference: {diff}\n"
@@ -147,7 +121,7 @@ def assert_rotation(
     symbols: list[Symbol],
     *,
     initial_positions: list[FloatRect],
-    direction: RotationType,
+    direction: AngularDirection,
     group: bool = False,
     tolerance: float = 5.0,
 ) -> None:
@@ -163,17 +137,15 @@ def assert_rotation(
         - Checks that the spatial arrangement has changed according to 90-degree
           rotation
 
-    Args:
-        symbols: List of symbols that were rotated
-        initial_positions: List of Box objects before rotation (from symbol.position)
-        direction: The rotation direction ('clockwise' or 'counterclockwise')
-        group: If True, expects group rotation. If False, expects individual rotation.
-        tolerance: Maximum allowed difference in pixels for position comparisons
-            (default: 3.0)
-
-    Raises:
-        ValueError: If the number of symbols doesn't match initial_positions
-        AssertionError: If rotation was not applied correctly
+    :param symbols: List of symbols that were rotated
+    :param initial_positions: List of Box objects before rotation (from symbol.position)
+    :param direction: The rotation direction ('clockwise' or 'counterclockwise')
+    :param group: If True, expects group rotation. If False, expects individual
+        rotation.
+    :param tolerance: Maximum allowed difference in pixels for position comparisons
+        (default: 3.0)
+    :raises ValueError: If the number of symbols doesn't match initial_positions
+    :raises AssertionError: If rotation was not applied correctly
     """
     if len(symbols) != len(initial_positions):
         raise ValueError(
@@ -192,7 +164,7 @@ def assert_rotation(
             symbols, initial_positions, current_positions, direction, tolerance
         )
     else:
-        _assert_individual_rotation_ordering(
+        _assert_individual_rotation_anchors(
             symbols, initial_positions, current_positions
         )
 
@@ -251,78 +223,36 @@ def _assert_individual_rotation_dimensions(
             )
 
 
-def _assert_individual_rotation_ordering(
+def _assert_individual_rotation_anchors(
     symbols: list[Symbol],
     initial_positions: list[FloatRect],
     current_positions: list[FloatRect],
 ) -> None:
-    """Assert that relative ordering is preserved after individual rotation.
+    """Assert that individual rotation leaves the top left of each symbol in place.
 
-    Only checks ordering for symbols that are clearly separated (>15px). Symbols close
-    together are allowed to swap due to center position shifts during rotation.
+    Rotation swaps width and height around that corner, so a symbol's center moves by
+    half the change in size. Centers can therefore change order, but corners cannot.
     """
-    ordering_separation_threshold = 15.0  # pixels
+    anchor_tolerance = 1.0  # pixels
 
-    def check_axis_ordering(alignment: AlignmentType) -> None:
-        extractor = ALIGNMENT_EXTRACTORS[alignment]
-        violations: list[dict[str, int | float]] = []
-        for i in range(len(symbols)):
-            for j in range(i + 1, len(symbols)):
-                initial_i_val = extractor(initial_positions[i])
-                initial_j_val = extractor(initial_positions[j])
-                current_i_val = extractor(current_positions[i])
-                current_j_val = extractor(current_positions[j])
-
-                initial_diff = initial_j_val - initial_i_val
-                current_diff = current_j_val - current_i_val
-
-                if abs(initial_diff) > ordering_separation_threshold and (
-                    (initial_diff > 0 and current_diff < 0)
-                    or (initial_diff < 0 and current_diff > 0)
-                ):
-                    violations.append(
-                        {
-                            "i": i,
-                            "j": j,
-                            "initial_i": initial_i_val,
-                            "initial_j": initial_j_val,
-                            "current_i": current_i_val,
-                            "current_j": current_j_val,
-                        }
-                    )
-
-        if violations:
-            msg = (
-                f"{alignment.capitalize()} ordering changed for well-separated "
-                "symbols!\n"
-            )
-            for v in violations:
-                i_idx = int(v["i"])
-                j_idx = int(v["j"])
-                i_name = type(symbols[i_idx]).__name__
-                j_name = type(symbols[j_idx]).__name__
-                initial_diff = abs(float(v["initial_j"]) - float(v["initial_i"]))
-                current_diff = abs(float(v["current_j"]) - float(v["current_i"]))
-                msg += f"  Symbols {i_idx} ({i_name}) and {j_idx} ({j_name}) swapped:\n"
-                msg += (
-                    f"    Initial: {v['initial_i']:.1f} vs {v['initial_j']:.1f} "
-                    f"(diff: {initial_diff:.1f}px)\n"
-                )
-                msg += (
-                    f"    Current: {v['current_i']:.1f} vs {v['current_j']:.1f} "
-                    f"(diff: {current_diff:.1f}px)\n"
-                )
-            raise AssertionError(msg)
-
-    check_axis_ordering("horizontal")
-    check_axis_ordering("vertical")
+    for i, symbol in enumerate(symbols):
+        x_diff = abs(current_positions[i]["x"] - initial_positions[i]["x"])
+        y_diff = abs(current_positions[i]["y"] - initial_positions[i]["y"])
+        assert x_diff <= anchor_tolerance and y_diff <= anchor_tolerance, (
+            f"Symbol {i} ({type(symbol).__name__}) moved during rotation!\n"
+            f"Initial: x={initial_positions[i]['x']:.1f}, "
+            f"y={initial_positions[i]['y']:.1f}\n"
+            f"Current: x={current_positions[i]['x']:.1f}, "
+            f"y={current_positions[i]['y']:.1f}\n"
+            f"Tolerance: {anchor_tolerance}px"
+        )
 
 
 def _assert_group_rotation_transform(
     symbols: list[Symbol],
     initial_positions: list[FloatRect],
     current_positions: list[FloatRect],
-    direction: RotationType,
+    direction: AngularDirection,
     tolerance: float,
 ) -> None:
     """Assert that group rotation correctly transformed symbol positions.
@@ -330,7 +260,6 @@ def _assert_group_rotation_transform(
     Uses angular displacement to verify rotation. Each symbol should have
     rotated by approximately ±90 degrees around the group center.
     """
-    # Calculate initial center
     initial_center_x = sum(box_center_x(pos) for pos in initial_positions) / len(
         initial_positions
     )
@@ -338,7 +267,6 @@ def _assert_group_rotation_transform(
         initial_positions
     )
 
-    # Calculate current center
     current_center_x = sum(box_center_x(pos) for pos in current_positions) / len(
         current_positions
     )
@@ -391,11 +319,7 @@ class Alignment(ConsoleCase):
 
     def setup(self) -> None:
         super().setup()
-        index_ch = self.client.channels.create(
-            name=INDEX_NAME,
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
+        index_ch = create_time_index(self.client, INDEX_NAME)
         self.client.channels.create(
             name=CHANNEL_NAME,
             data_type=sy.DataType.FLOAT64,
@@ -410,21 +334,22 @@ class Alignment(ConsoleCase):
         schematic = console.pages.create(Schematic, "set_output_schematic")
         self._cleanup_pages.append(schematic.page_name)
 
-        # Set up Symbols
         valve_threeway = schematic.create_symbol(
-            ValveThreeWay(
+            Valve(
                 label=CHANNEL_NAME,
                 state_channel=CHANNEL_NAME,
                 command_channel=CHANNEL_NAME,
+                symbol_type="Three way",
             )
         )
         valve_threeway.move(delta_x=-150, delta_y=0)
 
         valve_threeway_ball = schematic.create_symbol(
-            ValveThreeWayBall(
+            Valve(
                 label=CHANNEL_NAME,
                 state_channel=CHANNEL_NAME,
                 command_channel=CHANNEL_NAME,
+                symbol_type="Three-way ball",
             )
         )
         valve_threeway_ball.move(delta_x=150, delta_y=-20)
@@ -454,8 +379,10 @@ class Alignment(ConsoleCase):
         assert_distribution(symbols, "horizontal")
 
         self.log("Align Horizontal")
+        # Room for the labels and badges, so a neighbor's slot never covers the center
+        # of a symbol that a later step drags. The group rotation needs the room above.
         valve_threeway.move(delta_x=0, delta_y=-100)
-        valve_threeway_ball.move(delta_x=0, delta_y=100)
+        valve_threeway_ball.move(delta_x=0, delta_y=150)
         schematic.align(symbols, "horizontal")
         assert_alignment(symbols, "horizontal")
 

@@ -18,8 +18,8 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
+	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channelgraph "github.com/synnaxlabs/synnax/pkg/service/channel/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
@@ -35,7 +35,6 @@ import (
 type (
 	Frame                   = framer.Frame
 	Iterator                = iterator.Iterator
-	IteratorCommand         = iterator.Command
 	IteratorResponseVariant = iterator.ResponseVariant
 	IteratorRequest         = iterator.Request
 	IteratorResponse        = iterator.Response
@@ -55,32 +54,33 @@ type (
 )
 
 const (
-	IteratorResponseVariantAck  = iterator.ResponseVariantAck
-	IteratorResponseVariantData = iterator.ResponseVariantData
-	IteratorCommandNext         = iterator.CommandNext
-	IteratorCommandPrev         = iterator.CommandPrev
-	IteratorCommandSeekFirst    = iterator.CommandSeekFirst
-	IteratorCommandSeekLast     = iterator.CommandSeekLast
-	IteratorCommandSeekLE       = iterator.CommandSeekLE
-	IteratorCommandSeekGE       = iterator.CommandSeekGE
-	IteratorCommandValid        = iterator.CommandValid
-	IteratorCommandError        = iterator.CommandError
-	IteratorCommandSetBounds    = iterator.CommandSetBounds
-	IteratorAutoSpan            = iterator.AutoSpan
-	WriterCommandOpen           = writer.CommandOpen
-	WriterCommandWrite          = writer.CommandWrite
-	WriterCommandCommit         = writer.CommandCommit
-	WriterCommandSetAuthority   = writer.CommandSetAuthority
-	WriterCommandEndDomain      = writer.CommandEndDomain
-	WriterModePersistStream     = writer.ModePersistStream
-	WriterModePersistOnly       = writer.ModePersistOnly
-	WriterModeStreamOnly        = writer.ModeStreamOnly
+	IteratorResponseVariantAck     = iterator.ResponseVariantAck
+	IteratorResponseVariantData    = iterator.ResponseVariantData
+	IteratorCommandNext            = iterator.CommandNext
+	IteratorCommandPrev            = iterator.CommandPrev
+	IteratorCommandSeekFirst       = iterator.CommandSeekFirst
+	IteratorCommandSeekLast        = iterator.CommandSeekLast
+	IteratorCommandSeekLE          = iterator.CommandSeekLE
+	IteratorCommandSeekGE          = iterator.CommandSeekGE
+	IteratorCommandValid           = iterator.CommandValid
+	IteratorCommandError           = iterator.CommandError
+	IteratorCommandSetBounds       = iterator.CommandSetBounds
+	IteratorAutoSpan               = iterator.AutoSpan
+	WriterCommandOpen              = writer.CommandOpen
+	WriterCommandWrite             = writer.CommandWrite
+	WriterCommandCommit            = writer.CommandCommit
+	WriterCommandSetAuthority      = writer.CommandSetAuthority
+	WriterCommandEndDomain         = writer.CommandEndDomain
+	WriterModePersistStream        = writer.ModePersistStream
+	WriterModePersistOnly          = writer.ModePersistOnly
+	WriterModeStreamOnly           = writer.ModeStreamOnly
+	AlwaysIndexPersistOnAutoCommit = writer.AlwaysIndexPersistOnAutoCommit
 )
 
 // ServiceConfig is the configuration for opening a framer Service. All fields are
 // required except the embedded Instrumentation.
 type ServiceConfig struct {
-	// DB opens the transactions that calculation status writes run in.
+	// DB holds the channels, and stores the statuses of calculations.
 	//
 	// [REQUIRED]
 	DB *gorp.DB
@@ -88,7 +88,7 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Framer *framer.Service
-	// Channel is used to resolve channel metadata.
+	// Channel resolves channel metadata.
 	//
 	// [REQUIRED]
 	Channel *channel.Service
@@ -96,7 +96,12 @@ type ServiceConfig struct {
 	// The calculation service subscribes to it and reports through it.
 	//
 	// [REQUIRED]
-	ChannelGraph *channelgraph.Graph
+	ChannelGraph *calcgraph.Graph
+	// Reserved reports whether only the Core writes a channel. OpenWriter and
+	// NewStreamWriter refuse a reserved channel.
+	//
+	// [OPTIONAL] - no channel is reserved.
+	Reserved func(channel.Key) bool
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -122,18 +127,20 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.ChannelGraph = override.Nil(c.ChannelGraph, other.ChannelGraph)
+	c.Reserved = override.Nil(c.Reserved, other.Reserved)
 	return c
 }
 
 // Service is the service-layer entry point for reading, writing, streaming, and
-// deleting telemetry against a Synnax cluster. It composes the writer, iterator,
-// streamer, and calculation services behind a single handle.
+// deleting telemetry. It composes the writer, iterator, streamer, and calculation
+// services behind a single handle.
 type Service struct {
-	closer   io.MultiCloser
-	streamer *streamer.Service
-	iterator *iterator.Service
-	writer   *writer.Service
-	cfg      ServiceConfig
+	closer      io.MultiCloser
+	calculation *calculation.Service
+	streamer    *streamer.Service
+	iterator    *iterator.Service
+	writer      *writer.Service
+	cfg         ServiceConfig
 }
 
 // OpenService opens a framer Service from the provided configuration. All fields are
@@ -150,25 +157,26 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Instrumentation: cfg.Child("writer"),
 		Framer:          cfg.Framer,
 		Channel:         cfg.Channel,
+		DB:              cfg.DB,
+		Reserved:        cfg.Reserved,
 	}); !ok(err, nil) {
 		return nil, err
 	}
-	var calcSvc *calculation.Service
-	if calcSvc, err = calculation.OpenService(ctx, calculation.ServiceConfig{
+	if s.calculation, err = calculation.OpenService(ctx, calculation.ServiceConfig{
 		Instrumentation: cfg.Child("calculation"),
 		DB:              cfg.DB,
 		Channel:         cfg.Channel,
 		Framer:          cfg.Framer,
 		Writer:          s.writer,
 		ChannelGraph:    cfg.ChannelGraph,
-	}); !ok(err, calcSvc) {
+	}); !ok(err, s.calculation) {
 		return nil, err
 	}
 	if s.streamer, err = streamer.NewService(streamer.ServiceConfig{
 		Instrumentation: cfg.Child("streamer"),
 		Framer:          cfg.Framer,
 		Channel:         cfg.Channel,
-		Calculation:     calcSvc,
+		Calculation:     s.calculation,
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -176,6 +184,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Instrumentation: cfg.Child("iterator"),
 		Framer:          cfg.Framer,
 		Channel:         cfg.Channel,
+		DB:              cfg.DB,
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -184,14 +193,16 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 
 // OpenWriter opens a buffered Writer for the channels in cfg starting at cfg.Start. The
 // caller must Close the returned Writer to release its control over the written region.
-// It returns an error if cfg is invalid or any channel in cfg.Keys cannot be resolved.
+// It returns an error if cfg is invalid, any channel in cfg.Keys cannot be resolved, or
+// any channel in cfg.Keys is reserved.
 func (s *Service) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, error) {
 	return s.writer.Open(ctx, cfg)
 }
 
 // NewStreamWriter opens a StreamWriter for the channels in cfg, driven through
-// confluence inlet requests and outlet responses. It returns an error if cfg is invalid
-// or any channel in cfg.Keys cannot be resolved.
+// confluence inlet requests and outlet responses. It returns an error if cfg is
+// invalid, any channel in cfg.Keys cannot be resolved, or any channel in cfg.Keys is
+// reserved.
 func (s *Service) NewStreamWriter(
 	ctx context.Context, cfg WriterConfig,
 ) (StreamWriter, error) {
@@ -199,8 +210,9 @@ func (s *Service) NewStreamWriter(
 }
 
 // OpenIterator opens a buffered Iterator that reads telemetry from the channels in cfg
-// over cfg.Bounds. The caller must Close the returned Iterator. It returns an error if
-// cfg is invalid or any channel in cfg.Keys cannot be resolved.
+// over cfg.Bounds. The caller must Close the returned Iterator, which stops when ctx
+// ends. It returns an error if cfg is invalid or any channel in cfg.Keys cannot be
+// resolved.
 func (s *Service) OpenIterator(
 	ctx context.Context, cfg IteratorConfig,
 ) (*Iterator, error) {
@@ -236,6 +248,12 @@ func (s *Service) DeleteTimeRange(
 	return s.cfg.Framer.DeleteTimeRange(ctx, keys, tr)
 }
 
+// Run runs the calculations that streamers request until ctx ends. A calculation
+// requested before Run starts runs when Run starts. A second Run, or a Run after Close,
+// returns an error.
+func (s *Service) Run(ctx context.Context) error { return s.calculation.Run(ctx) }
+
 // Close releases the resources held by the Service and its underlying streaming,
-// iteration, and calculation sub-services.
+// iteration, and calculation sub-services. Call it after Run returns: while Run runs,
+// Close returns an error.
 func (s *Service) Close() error { return s.closer.Close() }

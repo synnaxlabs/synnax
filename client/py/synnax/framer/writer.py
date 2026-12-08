@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Literal, TypeAlias, cast, overload
+from typing import Literal, NoReturn, TypeAlias, overload, override
 from uuid import uuid4
 
 from pydantic import BaseModel
@@ -20,11 +20,10 @@ from freighter import (
     EOF,
     ExceptionPayload,
     Stream,
-    WebsocketClient,
+    StreamClient,
 )
 from freighter.transport import P
 from freighter.websocket import Message
-from synnax.exceptions import UnexpectedError
 from synnax.framer.adapter import WriteFrameAdapter
 from synnax.framer.codec import (
     HIGH_PERF_SPECIAL_CHAR,
@@ -32,10 +31,11 @@ from synnax.framer.codec import (
     WSCodec,
 )
 from synnax.framer.frame import CrudeFrame, FramePayload, K
-from synnax.telem import CrudeSeries, CrudeTimeStamp, TimeSpan, TimeStamp
-from x.control import Authority, CrudeAuthority, Subject
+from synnax.telem import CrudeSeries, CrudeTimestamp, TimeSpan, Timestamp
+from x.control import Authority, CrudeAuthority
 from x.exceptions import Error, Registry
 from x.lists import normalize
+from x.params import deprecate_positional
 
 
 class WriterCommand(int, Enum):
@@ -60,10 +60,19 @@ CrudeWriterMode: TypeAlias = (
 )
 
 
+class WriterSubject(BaseModel):
+    """The control subject that a writer opens with. The Core names a subject that has
+    no name after the user or API key that the client logged in with."""
+
+    key: str
+    name: str = ""
+    group: int = 0
+
+
 class WriterConfig(BaseModel):
     authorities: list[int] = [Authority.ABSOLUTE]
-    control_subject: Subject = Subject(name="", key=str(uuid4()))
-    start: TimeStamp | None = None
+    control_subject: WriterSubject | None = None
+    start: Timestamp | None = None
     keys: list[channel.Key]
     mode: WriterMode = WriterMode.PERSIST_STREAM
     err_on_unauthorized: bool = False
@@ -80,11 +89,25 @@ class WriterRequest(BaseModel):
 
 class WriterResponse(BaseModel):
     command: WriterCommand
-    end: TimeStamp | None
+    end: Timestamp
     err: ExceptionPayload
+    authorized: bool
+
+
+class CommitResult(BaseModel):
+    """The result of a commit."""
+
+    end: Timestamp
+    """The end of the committed time range. Zero if the commit lacked control or if the
+    writer writes only virtual channels."""
+    authorized: bool
+    """False if the writer lacked control of a channel with samples to commit, or if
+    the Core refused a write since the last commit. Each refused write is reported at
+    one commit only. The writer stays open so that it can regain control."""
 
 
 class _WSWriterCodec(WSCodec):
+    @override
     def encode(self, data: BaseModel) -> bytes:
         if not isinstance(data, Message):
             raise TypeError(f"expected Message, got {type(data)}")
@@ -99,13 +122,13 @@ class _WSWriterCodec(WSCodec):
         buf[0] = HIGH_PERF_SPECIAL_CHAR
         return bytes(buf)
 
+    @override
     def decode(self, data: bytes, pld_t: type[P]) -> P:
-        if data[0] == LOW_PERF_SPECIAL_CHAR:
-            return self.lower_perf_codec.decode(data[1:], pld_t)
-        frame = self.codec.decode(data, offset=1)
-        msg: Message[WriterRequest] = Message(type="data")
-        msg.payload = WriterRequest(command=WriterCommand.WRITE, frame=frame)
-        return cast(P, msg)
+        if data[0] != LOW_PERF_SPECIAL_CHAR:
+            raise ValueError(
+                "received a high-performance data frame on the writer response stream"
+            )
+        return self.lower_perf_codec.decode(data[1:], pld_t)
 
 
 def _parse_writer_mode(mode: CrudeWriterMode) -> WriterMode:
@@ -123,9 +146,6 @@ def _parse_writer_mode(mode: CrudeWriterMode) -> WriterMode:
         except ValueError:
             pass
     raise ValueError(f"invalid writer mode {mode}")
-
-
-_ALWAYS_INDEX_PERSIST_ON_AUTO_COMMIT: TimeSpan = TimeSpan(-1)
 
 
 class WriterClosed(Error): ...
@@ -178,13 +198,13 @@ class Writer:
     _registry: Registry
     _close_exc: Exception | None = None
 
-    start: CrudeTimeStamp | None
+    start: CrudeTimestamp | None
 
     def __init__(
         self,
         *,
-        start: CrudeTimeStamp | None,
-        client: WebsocketClient,
+        start: CrudeTimestamp | None,
+        client: StreamClient,
         registry: Registry,
         adapter: WriteFrameAdapter,
         name: str = "",
@@ -202,9 +222,9 @@ class Writer:
         client = client.with_codec(_WSWriterCodec(adapter.codec))
         self._stream = client.stream("/frame/write", WriterRequest, WriterResponse)
         config = WriterConfig(
-            control_subject=Subject(name=name, key=str(uuid4()), group=group),
+            control_subject=WriterSubject(name=name, key=str(uuid4()), group=group),
             keys=self._adapter.keys,
-            start=None if self.start is None else TimeStamp(self.start),
+            start=None if self.start is None else Timestamp(self.start),
             authorities=normalize(authorities),
             mode=_parse_writer_mode(mode),
             err_on_unauthorized=err_on_unauthorized,
@@ -263,7 +283,7 @@ class Writer:
             1. Have exactly one array for each key in the list of keys provided to the
             writer's open method.
             2. Have equal length arrays for each key.
-            3. When writing to an index (i.e. TimeStamp) channel, the values must be
+            3. When writing to an index (i.e. Timestamp) channel, the values must be
             monotonically increasing.
 
         :raises: If the writer has accumulated an error. Once write throws,
@@ -312,6 +332,7 @@ class Writer:
         :param value: A dictionary mapping channel keys/names to their authority levels.
         """
 
+    @deprecate_positional("authority")
     def set_authority(
         self,
         value: (
@@ -379,7 +400,7 @@ class Writer:
             )
         self._exec(WriterRequest(command=WriterCommand.SET_AUTHORITY, config=cfg))
 
-    def commit(self) -> TimeStamp:
+    def commit(self) -> Timestamp:
         """Commits the written frames to the database. Commit is synchronous, meaning
         that it will not return until all frames have been committed to the database.
 
@@ -388,28 +409,30 @@ class Writer:
             methods have thrown an exception. Once commit fails, the writer must be
             closed and re-opened to continue use.
         """
+        return self.commit_result().end
+
+    def commit_result(self) -> CommitResult:
+        """Commits like commit, and also reports whether the Core refused data.
+
+        :returns: The result of the commit.
+        :raises WriterClosed: If the writer was closed before the commit.
+        :raises EOF: If the Core ends the stream during the commit.
+        :raises ValidationError: If the Core rejects the commit.
+        """
         if self._close_exc is not None:
             raise self._close_exc
         res = self._exec(WriterRequest(command=WriterCommand.COMMIT))
-        if res is None:
-            raise UnexpectedError("commit did not receive a response")
-        if res.end is None:
-            raise UnexpectedError("commit response missing end timestamp")
-        return res.end
+        return CommitResult(end=res.end, authorized=res.authorized)
 
     def close(self) -> None:
         """Closes the writer, raising any accumulated error encountered during
         operation. A writer MUST be closed after use, and this method should probably
         be placed in a 'finally' block.
         """
-        return self._close(None)
-
-    def _close(self, exc: Exception | None) -> None:
         if self._close_exc is not None:
             if isinstance(self._close_exc, WriterClosed):
                 return
             raise self._close_exc
-        self._close_exc = exc
         self._stream.close_send()
         while True:
             if self._close_exc is not None:
@@ -426,31 +449,31 @@ class Writer:
                 continue
             self._close_exc = self._registry.decode(res.err)
 
-    def _exec(
-        self, req: WriterRequest, timeout: int | None = None
-    ) -> WriterResponse | None:
+    def _exec(self, req: WriterRequest, timeout: int | None = None) -> WriterResponse:
         try:
             self._stream.send(req)
         except Exception as send_exc:
-            self._close(send_exc)
-            return None
+            self._fail(send_exc)
         while True:
             try:
                 res = self._stream.receive(timeout=timeout)
             except TimeoutError:
                 raise
             except Exception as recv_exc:
-                self._close(recv_exc)
-                return None
+                self._fail(recv_exc)
             decoded_exc = self._registry.decode(res.err)
             if decoded_exc is not None:
-                self._close(decoded_exc)
-                return None
+                self._fail(decoded_exc)
             if res.command == req.command:
                 return res
+
+    def _fail(self, exc: Exception) -> NoReturn:
+        self._close_exc = exc
+        self._stream.close_send()
+        raise exc
 
     def __enter__(self) -> Writer:
         return self
 
-    def __exit__(self, exc_type: object, exc_value: object, traceback: object) -> None:
+    def __exit__(self, *_: object) -> None:
         self.close()

@@ -13,11 +13,11 @@ import random
 import shutil
 import zipfile
 
-from playwright.sync_api import Locator, expect
-from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+from playwright.sync_api import Locator, TimeoutError as PlaywrightTimeoutError, expect
 
 from console.base import ResourceClient
 from console.layout import LayoutClient
+from console.notifications import click_past
 
 
 class ProjectClient(ResourceClient):
@@ -75,7 +75,7 @@ class ProjectClient(ResourceClient):
         try:
             self.layout.show_resource_toolbar("Projects")
         except PlaywrightTimeoutError:
-            # Deleting the active project drops the console to the Splash screen, and
+            # Deleting the active project drops the Console to the Splash screen, and
             # that transition can land after the check above, taking the nav with it.
             if self.on_splash():
                 return
@@ -159,19 +159,11 @@ class ProjectClient(ResourceClient):
         else:
             self.layout.close_left_toolbar()
             self._selector_trigger().click(timeout=5000)
-            self.layout.page.locator("button.console-create-list-item").filter(
+            self.layout.page.locator("button.lyra-create-list-item").filter(
                 has_text="New project"
             ).click(timeout=5000)
 
-        name_input = self.layout.page.locator(
-            ".lyra-modal input[placeholder='Project name']"
-        )
-        name_input.wait_for(state="visible", timeout=5000)
-        name_input.fill(name)
-        self.layout.page.get_by_role("button", name="Create", exact=True).click(
-            timeout=5000
-        )
-        name_input.wait_for(state="hidden", timeout=5000)
+        self._submit_create_modal(name)
         self.layout.show_resource_toolbar("Projects")
         self.get_item(name).wait_for(state="visible", timeout=5000)
         self.layout.close_left_toolbar()
@@ -267,9 +259,7 @@ class ProjectClient(ResourceClient):
 
         delete_btn = self.layout.page.get_by_role("button", name="Delete", exact=True)
         delete_btn.wait_for(state="visible", timeout=5000)
-        # Notifications stack over the confirmation dialog and swallow the click.
-        self.notifications.close_all()
-        delete_btn.click(timeout=5000)
+        click_past(delete_btn)
         self.wait_for_removed(name)
         if self._active_project == name:
             self._active_project = None
@@ -357,11 +347,9 @@ class ProjectClient(ResourceClient):
         self._active_project = name
         return True
 
-    def _create_from_splash(self, name: str) -> None:
-        """Create ``name`` via the Splash New Project action."""
-        self.layout.page.locator(
-            ".console-project-splash button.console-create-list-item"
-        ).click(timeout=5000)
+    def _submit_create_modal(self, name: str) -> None:
+        """Enter name in the open create project modal, submit it, and wait for the
+        modal to close."""
         name_input = self.layout.page.locator(
             ".lyra-modal input[placeholder='Project name']"
         )
@@ -371,4 +359,11 @@ class ProjectClient(ResourceClient):
             timeout=5000
         )
         name_input.wait_for(state="hidden", timeout=5000)
+
+    def _create_from_splash(self, name: str) -> None:
+        """Create ``name`` via the Splash New Project action."""
+        self.layout.page.locator(
+            ".console-project-splash button.lyra-create-list-item"
+        ).click(timeout=5000)
+        self._submit_create_modal(name)
         self._active_project = name

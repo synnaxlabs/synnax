@@ -15,6 +15,7 @@ package scheduler
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/arc/ir"
 	rnode "github.com/synnaxlabs/arc/runtime/node"
@@ -62,6 +63,9 @@ type node struct {
 	// entry marks a node with no incoming edges and no channel reads. Entry
 	// nodes fire once per activation.
 	entry bool
+	// once marks an entry node whose fired flag survives scope reset, so it
+	// fires on the first activation only.
+	once bool
 	// done is the markedFlags index of the node's ir.DoneParam pseudo-output, -1
 	// when no transition waits on it.
 	done int
@@ -144,8 +148,9 @@ type Scheduler struct {
 	// replay on the next cycle. Cleared when the replay runs or when the
 	// owning member is deactivated.
 	selfChangedFlags []uint8
-	// firedFlags[i] is set when node i runs and cleared on (re)activation. An
-	// entry node with the flag set skips the unconditional stratum-0 dispatch.
+	// firedFlags[i] is set when node i runs and cleared on (re)activation, except
+	// for a once node. An entry node with the flag set skips the unconditional
+	// stratum-0 dispatch.
 	firedFlags []uint8
 	// markedFlags[i] is set when the (node, output) pair behind transition handle i
 	// fired this cycle. Cleared at end of cycle so transitions fire on fresh marks,
@@ -169,6 +174,18 @@ type Scheduler struct {
 	cycleNow telem.TimeStamp
 	// nextStamp is the first stamp ReserveStamps has not handed out this cycle.
 	nextStamp telem.TimeStamp
+	// scopeHandler receives the active paths after a cycle that changed them; nil
+	// drops them.
+	scopeHandler ScopeHandler
+	// scopesChanged is set when a scope starts, changes step, or stops, and cleared
+	// at the end of the cycle.
+	scopesChanged bool
+	// paths are the active paths the scope handler last received.
+	paths [][]string
+	// pathsReported is true once the scope handler has received paths.
+	pathsReported bool
+	// scoped is true when the program has a top-level scope.
+	scoped bool
 }
 
 // ErrorHandler receives errors raised by node execution.
@@ -182,6 +199,56 @@ type ErrorHandlerFunc func(ctx context.Context, nodeKey string, err error)
 // HandleError implements ErrorHandler.
 func (f ErrorHandlerFunc) HandleError(ctx context.Context, nodeKey string, err error) {
 	f(ctx, nodeKey, err)
+}
+
+// ScopeHandler receives the path of each active top-level scope of a program, in
+// program order. A path is the key of the top-level scope, then the key of each active
+// step below it, down to a step that is not a sequence.
+type ScopeHandler func(ctx context.Context, paths [][]string)
+
+// SetScopeHandler configures the handler that receives the active paths at the end of
+// the first cycle after it is set, and at the end of each cycle that changes them. A
+// cycle that changes no path does not call the handler, and a program with no
+// top-level scope never calls it.
+func (s *Scheduler) SetScopeHandler(handler ScopeHandler) {
+	s.scopeHandler = handler
+	s.scopesChanged, s.pathsReported = true, false
+}
+
+func (s *Scheduler) activePaths() [][]string {
+	var paths [][]string
+	for i := range s.root.members {
+		top := s.root.members[i].scope
+		if top == nil || !top.active {
+			continue
+		}
+		path := []string{top.ir.Key}
+		for sc := top; sc.ir.Mode == ir.ScopeModeSequential && sc.activeStep >= 0; {
+			step := &sc.members[sc.activeStep]
+			if step.scope == nil {
+				break
+			}
+			path = append(path, step.key)
+			sc = step.scope
+		}
+		paths = append(paths, path)
+	}
+	return paths
+}
+
+// reportScopes passes the active paths to the scope handler when a scope changed this
+// cycle and the paths differ from the last ones it received.
+func (s *Scheduler) reportScopes(ctx context.Context) {
+	if !s.scopesChanged || s.scopeHandler == nil || !s.scoped {
+		return
+	}
+	s.scopesChanged = false
+	paths := s.activePaths()
+	if s.pathsReported && slices.EqualFunc(s.paths, paths, slices.Equal) {
+		return
+	}
+	s.paths, s.pathsReported = paths, true
+	s.scopeHandler(ctx, paths)
 }
 
 // SetErrorHandler configures the handler for node execution errors.
@@ -215,6 +282,7 @@ func (s *Scheduler) Next(ctx context.Context, cycle rnode.Cycle) telem.TimeStamp
 	}
 	clear(s.changedFlags)
 	clear(s.markedFlags)
+	s.reportScopes(ctx)
 	if s.nextStamp == s.cycleNow {
 		return 0
 	}
@@ -369,11 +437,14 @@ func (s *Scheduler) exit(ss *scope, i int) {
 	s.settled = false
 }
 
-// resetLeafNode clears selfChanged and fired and calls Reset on m's node.
+// resetLeafNode clears selfChanged and fired and calls Reset on m's node. A once
+// node keeps its fired flag.
 func (s *Scheduler) resetLeafNode(m *member) {
 	if n := m.node; m.isNode() && n != nil {
 		s.selfChangedFlags[n.idx] = 0
-		s.firedFlags[n.idx] = 0
+		if !n.once {
+			s.firedFlags[n.idx] = 0
+		}
 		n.Reset(s.nodeCtx)
 	}
 }
@@ -385,6 +456,7 @@ func (s *Scheduler) resetLeafNode(m *member) {
 // (used for named top-level scopes awaiting an external trigger).
 func (s *Scheduler) activateScope(ss *scope) {
 	ss.active = true
+	s.scopesChanged = true
 	if ss.ir.Mode == ir.ScopeModeSequential {
 		for i := len(ss.ir.Steps); i < len(ss.members); i++ {
 			s.resetLeafNode(&ss.members[i])
@@ -410,6 +482,7 @@ func (s *Scheduler) activateScope(ss *scope) {
 // (or cascade-activates) that step.
 func (s *Scheduler) activateSequentialStep(ss *scope, idx int) {
 	ss.activeStep = idx
+	s.scopesChanged = true
 	m := &ss.members[idx]
 	if m.isNode() {
 		s.resetLeafNode(m)
@@ -454,6 +527,7 @@ func (s *Scheduler) deactivateScope(ss *scope) {
 		s.deactivateMember(&ss.members[i])
 	}
 	ss.active = false
+	s.scopesChanged = true
 }
 
 // markChanged propagates the current node's output to downstream nodes, records a fresh
@@ -498,14 +572,14 @@ func (s *Scheduler) markDone() {
 	}
 }
 
-// reportError forwards err to the error handler, tagged with the
-// currently-executing node's key. No-op if no handler is set.
 func (s *Scheduler) reserveStamps(n int) telem.TimeStamp {
 	first := s.nextStamp
 	s.nextStamp += telem.TimeStamp(n)
 	return first
 }
 
+// reportError forwards err to the error handler, tagged with the
+// currently-executing node's key. No-op if no handler is set.
 func (s *Scheduler) reportError(err error) {
 	if s.errorHandler != nil {
 		s.errorHandler.HandleError(s.nodeCtx.Context, s.currNode.key, err)

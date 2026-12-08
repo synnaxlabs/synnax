@@ -15,10 +15,35 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/analyzers/must"
+	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/analysistest"
 )
 
+// fixTexts runs the analyzer on the testdata package pkg and returns the new text of
+// each edit that its suggested fixes make.
+func fixTexts(pkg string) []string {
+	GinkgoHelper()
+	results := analysistest.Run(GinkgoT(), analysistest.TestData(), must.Analyzer, pkg)
+	Expect(results).ToNot(BeEmpty())
+	var texts []string
+	for _, r := range results {
+		for _, d := range r.Diagnostics {
+			for _, fix := range d.SuggestedFixes {
+				for _, edit := range fix.TextEdits {
+					texts = append(texts, string(edit.NewText))
+				}
+			}
+		}
+	}
+	return texts
+}
+
 var _ = Describe("Analyzer", func() {
+	It("Should keep a nil-accepting matcher's meaning through Error()", func() {
+		succeed := func() (int, error) { return 1, nil }
+		Expect(succeed()).Error().To(Or(Succeed(), MatchError("unreachable")))
+	})
+
 	It("Should detect Expect(err).ToNot(HaveOccurred()) patterns", func() {
 		testdata := analysistest.TestData()
 		results := analysistest.Run(
@@ -28,22 +53,28 @@ var _ = Describe("Analyzer", func() {
 	})
 
 	It("Should not duplicate the testutil import when it already exists", func() {
-		testdata := analysistest.TestData()
-		results := analysistest.Run(
-			GinkgoT(), testdata, must.Analyzer, "hasimport",
+		Expect(fixTexts("hasimport")).
+			ToNot(ContainElement(ContainSubstring("testutil")))
+	})
+
+	It("Should qualify MustSucceed with a testutil import that has no dot", func() {
+		analysistest.RunWithSuggestedFixes(
+			GinkgoT(), analysistest.TestData(), must.Analyzer, "namedimport",
 		)
-		Expect(results).ToNot(BeEmpty())
-		for _, r := range results {
-			for _, d := range r.Diagnostics {
-				for _, fix := range d.SuggestedFixes {
-					for _, edit := range fix.TextEdits {
-						Expect(string(edit.NewText)).ToNot(
-							ContainSubstring("testutil"),
-						)
-					}
-				}
-			}
-		}
+	})
+
+	It("Should qualify MustSucceed and MustSucceed2 with a testutil alias", func() {
+		analysistest.RunWithSuggestedFixes(
+			GinkgoT(), analysistest.TestData(), must.Analyzer, "aliasimport",
+		)
+	})
+
+	It("Should add a dot import when testutil is only a blank import", func() {
+		texts := fixTexts("blankimport")
+		Expect(texts).To(ContainElements(
+			"result := MustSucceed(returnsValErr())",
+			"\t. \"github.com/synnaxlabs/x/testutil\"\n",
+		))
 	})
 
 	It("Should add testutil import when it does not exist", func() {
@@ -154,26 +185,43 @@ var _ = Describe("Analyzer", func() {
 		},
 	)
 
+	It("Should assert a captured error inline", func() {
+		texts := fixTexts("example")
+		Expect(texts).To(ContainElements(
+			"Expect(returnsValErr()).Error().To(MatchError(errSentinel))",
+			"Expect(returnsErr()).Should(Equal(errSentinel))",
+			"Expect(returnsErr()).To(Succeed())",
+			"Expect(returnsValErr()).Error().To(SatisfyAll(MatchError(errSentinel)))",
+			"Expect(returnsValErr()).Error().To(SatisfyAny(MatchError(errSentinel), Equal(errSentinel)))",
+			"Expect(returnsValErr()).Error().To(And(MatchError(errSentinel)))",
+			"Expect(returnsValErr()).Error().Should(Or(Succeed(), MatchError(errSentinel)))",
+		))
+	})
+
 	It("Should remove LHS and assignment when all LHS vars are blank", func() {
-		testdata := analysistest.TestData()
+		Expect(fixTexts("example")).To(ContainElement(BeElementOf(
+			"MustSucceed(returnsValErr())",
+			"MustSucceed2(returnsTwoValErr())",
+		)))
+	})
+
+	It("Should assign a result that is already declared with =", func() {
+		texts := fixTexts("example")
+		Expect(texts).To(ContainElement("r = MustSucceed(returnsValErr())"))
+	})
+
+	It("Should not treat Expect on a Gomega value as the global Expect", func() {
+		analysistest.Run(GinkgoT(), analysistest.TestData(), must.Analyzer, "gomega")
+	})
+
+	It("Should report without a fix when deleting the binding breaks the code", func() {
 		results := analysistest.Run(
-			GinkgoT(), testdata, must.Analyzer, "example",
+			GinkgoT(), analysistest.TestData(), must.Analyzer, "kept",
 		)
-		Expect(results).ToNot(BeEmpty())
-		foundBlankFix := false
+		var diagnostics []analysis.Diagnostic
 		for _, r := range results {
-			for _, d := range r.Diagnostics {
-				for _, fix := range d.SuggestedFixes {
-					for _, edit := range fix.TextEdits {
-						text := string(edit.NewText)
-						if text == "MustSucceed(returnsValErr())" ||
-							text == "MustSucceed2(returnsTwoValErr())" {
-							foundBlankFix = true
-						}
-					}
-				}
-			}
+			diagnostics = append(diagnostics, r.Diagnostics...)
 		}
-		Expect(foundBlankFix).To(BeTrue())
+		Expect(diagnostics).To(HaveEach(HaveField("SuggestedFixes", BeEmpty())))
 	})
 })

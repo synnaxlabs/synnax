@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
@@ -40,6 +39,12 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	FIPS *bool
+	// WeakHashes makes each new hash take the least work its algorithm allows, so specs
+	// that hash many passwords run fast. A weak hash is easy to crack, so a Core never
+	// sets it.
+	//
+	// [OPTIONAL] - Defaults to false.
+	WeakHashes *bool
 	// Instrumentation is for logging, tracing, metrics, etc.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -53,6 +58,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.FIPS = override.Nil(c.FIPS, other.FIPS)
+	c.WeakHashes = override.Nil(c.WeakHashes, other.WeakHashes)
 	return c
 }
 
@@ -61,6 +67,7 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New("password")
 	v.NotNil("db", c.DB)
 	v.NotNil("fips", c.FIPS)
+	v.NotNil("weak_hashes", c.WeakHashes)
 	return v.Error()
 }
 
@@ -77,15 +84,19 @@ var _ auth.Authenticator = (*Service)(nil)
 
 // OpenService opens a [Service] with the given configurations.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(ServiceConfig{FIPS: new(false)}, cfgs...)
+	cfg, err := config.New(
+		ServiceConfig{FIPS: new(false), WeakHashes: new(false)},
+		cfgs...,
+	)
 	if err != nil {
 		return nil, err
 	}
 	s := &Service{cfg: cfg, indexes: newIndexes()}
-	s.current, s.accepted = hashers(*cfg.FIPS)
+	s.current, s.accepted = hashers(*cfg.FIPS, *cfg.WeakHashes)
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Password]{
 		DB:              cfg.DB,
 		Indexes:         s.indexes.all(),
+		References:      s.indexes.references(),
 		Instrumentation: cfg.Instrumentation,
 	}); err != nil {
 		return nil, err
@@ -98,12 +109,12 @@ func (s *Service) Close() error { return s.table.Close() }
 
 // NewRetrieve opens a query for stored passwords.
 func (s *Service) NewRetrieve() Retrieve {
-	return Retrieve{gorp: s.table.NewRetrieve(), baseTX: s.cfg.DB, indexes: s.indexes}
+	return Retrieve{gorp: s.table.NewRetrieve(), indexes: s.indexes}
 }
 
 // NewWriter opens a [Writer] that runs in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
-	return Writer{svc: s, tx: gorp.OverrideTx(s.cfg.DB, tx)}
+	return Writer{svc: s, tx: tx}
 }
 
 // Authenticate implements [auth.Authenticator]. An unknown username and a wrong
@@ -122,27 +133,8 @@ func (s *Service) Authenticate(
 			proof.Variant,
 		)
 	}
-	if err := creds.Validate(); err != nil {
-		return auth.Identity{}, err
-	}
-	var p Password
-	if err := s.NewRetrieve().
-		Where(MatchUsernames(creds.Username)).
-		Entry(&p).
-		Exec(ctx, nil); err != nil {
-		if errors.Is(err, query.ErrNotFound) {
-			return auth.Identity{}, auth.ErrInvalidCredentials
-		}
-		return auth.Identity{}, err
-	}
-	h, ok := s.verifierFor(p.Hash)
-	if !ok {
-		return auth.Identity{}, errors.Wrap(
-			auth.ErrInvalidCredentials,
-			"the stored hash uses an algorithm this Core does not accept",
-		)
-	}
-	if err := h.verify(p.Hash, creds.Password); err != nil {
+	p, h, err := s.verify(ctx, creds)
+	if err != nil {
 		return auth.Identity{}, err
 	}
 	if h != s.current {
@@ -150,31 +142,129 @@ func (s *Service) Authenticate(
 			return auth.Identity{}, err
 		}
 	}
-	return auth.Identity{
-		Subject:    p.Subject,
-		Credential: p.Key,
-		Version:    p.Created,
-	}, nil
+	return identityOf(p), nil
 }
 
-// DeleteFor implements [auth.Authenticator].
-func (s *Service) DeleteFor(
+// verify checks the password after its snapshot closes, since a check is slow.
+func (s *Service) verify(
 	ctx context.Context,
-	tx gorp.Tx,
-	subjects ...ontology.ID,
-) error {
-	return s.NewWriter(tx).DeleteFor(ctx, subjects...)
+	creds auth.PasswordProof,
+) (Password, verifier, error) {
+	var p Password
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+		p, err = s.find(ctx, snap, creds)
+		return err
+	}); err != nil {
+		return Password{}, nil, err
+	}
+	h, err := s.check(p, creds)
+	if err != nil {
+		return Password{}, nil, err
+	}
+	return p, h, nil
+}
+
+func (s *Service) find(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	creds auth.PasswordProof,
+) (Password, error) {
+	if err := creds.Validate(); err != nil {
+		return Password{}, err
+	}
+	var p Password
+	err := s.NewRetrieve().
+		Where(MatchUsernames(creds.Username)).
+		Entry(&p).
+		Exec(ctx, snap)
+	if errors.Is(err, query.ErrNotFound) {
+		return Password{}, auth.ErrInvalidCredentials
+	}
+	if err != nil {
+		return Password{}, err
+	}
+	return p, nil
+}
+
+func (s *Service) check(p Password, creds auth.PasswordProof) (verifier, error) {
+	h, ok := s.verifierFor(p.Hash)
+	if !ok {
+		return nil, errors.Wrap(
+			auth.ErrInvalidCredentials,
+			"the stored hash uses an algorithm this Core does not accept",
+		)
+	}
+	if err := h.verify(p.Hash, creds.Password); err != nil {
+		return nil, err
+	}
+	return h, nil
+}
+
+// Hash is a password hash made outside any write transaction, since hashing is slow.
+// Only Service.Hash and Service.HashProven make one.
+type Hash struct {
+	value []byte
+	// proven is the identity whose password a proof matched before the hash, or nil.
+	proven *auth.Identity
+}
+
+// check returns auth.ErrInvalidCredentials when a proof came before h and stored is no
+// longer the password it proved.
+func (h Hash) check(stored Password) error {
+	if h.proven == nil ||
+		(h.proven.Credential == stored.Key && h.proven.Version == stored.Created) {
+		return nil
+	}
+	return errors.Wrap(
+		auth.ErrInvalidCredentials,
+		"the password changed after its proof",
+	)
+}
+
+// Hash hashes plaintext with the current algorithm. It returns a validation error when
+// plaintext is empty.
+func (s *Service) Hash(plaintext string) (Hash, error) {
+	if plaintext == "" {
+		return Hash{}, errors.Wrap(validate.ErrValidation, "password: required")
+	}
+	value, err := s.current.hash(plaintext)
+	return Hash{value: value}, err
+}
+
+// HashProven checks proof against the stored passwords, then hashes plaintext. A write
+// of the hash returns auth.ErrInvalidCredentials when the proven password changes
+// first. HashProven returns the errors of Authenticate and Hash.
+func (s *Service) HashProven(
+	ctx context.Context,
+	proof auth.PasswordProof,
+	plaintext string,
+) (Hash, error) {
+	p, _, err := s.verify(ctx, proof)
+	if err != nil {
+		return Hash{}, err
+	}
+	identity := identityOf(p)
+	h, err := s.Hash(plaintext)
+	if err != nil {
+		return Hash{}, err
+	}
+	h.proven = &identity
+	return h, nil
+}
+
+func identityOf(p Password) auth.Identity {
+	return auth.Identity{Subject: p.Subject, Credential: p.Key, Version: p.Created}
 }
 
 // Version implements [auth.Authenticator]. A password's version changes each time the
 // password is set.
 func (s *Service) Version(
 	ctx context.Context,
-	tx gorp.Tx,
+	snap gorp.Snapshot,
 	credential uuid.UUID,
 ) (telem.TimeStamp, error) {
 	var p Password
-	err := s.NewRetrieve().Where(MatchKeys(credential)).Entry(&p).Exec(ctx, tx)
+	err := s.NewRetrieve().Where(MatchKeys(credential)).Entry(&p).Exec(ctx, snap)
 	return p.Created, err
 }
 

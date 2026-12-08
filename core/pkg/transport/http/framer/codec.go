@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package framer encodes telemetry frames for the HTTP transport. It holds the
+// WebSocket frame codec and the encoders that write frame reads as CSV, TDMS, or binary
+// records.
 package framer
 
 import (
@@ -54,20 +57,24 @@ const (
 // frameContentType is the media type of the binary frame encoding.
 const frameContentType = "application/vnd.synnax.frame"
 
+// Codec encodes and decodes the WebSocket messages of one framer stream.
 type Codec struct {
-	*codec.Codec
-	LowerPerfCodec encoding.Codec
+	ctx   context.Context
+	frame *codec.Codec
+	// opened is true once the open request of a streamer has passed.
+	opened bool
 }
 
 var _ encoding.Codec = (*Codec)(nil)
 
-func (c *Codec) Decode(
-	ctx context.Context,
-	data []byte,
-	value any,
-) error {
-	r := bytes.NewReader(data)
-	return c.DecodeStream(ctx, r, value)
+// NewCodec returns a Codec that encodes frames with frame. ctx bounds the channel
+// lookups that frame runs while the Codec encodes and decodes.
+func NewCodec(ctx context.Context, frame *codec.Codec) *Codec {
+	return &Codec{ctx: ctx, frame: frame}
+}
+
+func (c *Codec) Decode(data []byte, value any) error {
+	return c.DecodeStream(bytes.NewReader(data), value)
 }
 
 var (
@@ -75,24 +82,20 @@ var (
 	lowPerfSpecialChar  byte = 254
 )
 
-func (c *Codec) DecodeStream(
-	ctx context.Context,
-	r io.Reader,
-	value any,
-) error {
+func (c *Codec) DecodeStream(r io.Reader, value any) error {
 	switch v := value.(type) {
 	case *http.WSMessage[WriterRequest]:
-		return c.decodeWriteRequest(ctx, r, v)
+		return c.decodeWriteRequest(r, v)
 	case *http.WSMessage[WriterResponse]:
-		return c.decodeWriteResponse(ctx, r, v)
+		return c.decodeWriteResponse(r, v)
 	case *http.WSMessage[StreamerRequest]:
-		return c.decodeStreamRequest(ctx, r, v)
+		return c.decodeStreamRequest(r, v)
 	case *http.WSMessage[StreamerResponse]:
-		return c.decodeStreamResponse(ctx, r, v)
+		return c.decodeStreamResponse(r, v)
 	case *http.WSMessage[IteratorRequest]:
-		return c.decodeIteratorRequest(ctx, r, v)
+		return c.decodeIteratorRequest(r, v)
 	case *http.WSMessage[IteratorResponse]:
-		return c.decodeIteratorResponse(ctx, r, v)
+		return c.decodeIteratorResponse(r, v)
 	default:
 		err := errors.Newf(
 			"[api.Codec] incompatible type %T provided to framer codec",
@@ -103,28 +106,28 @@ func (c *Codec) DecodeStream(
 	}
 }
 
-func (c *Codec) Encode(ctx context.Context, value any) ([]byte, error) {
+func (c *Codec) Encode(value any) ([]byte, error) {
 	wr := &bytes.Buffer{}
-	if err := c.EncodeStream(ctx, wr, value); err != nil {
+	if err := c.EncodeStream(wr, value); err != nil {
 		return nil, err
 	}
 	return wr.Bytes(), nil
 }
 
-func (c *Codec) EncodeStream(ctx context.Context, w io.Writer, value any) error {
+func (c *Codec) EncodeStream(w io.Writer, value any) error {
 	switch v := value.(type) {
 	case http.WSMessage[WriterRequest]:
-		return c.encodeWriteRequest(ctx, w, v)
+		return c.encodeWriteRequest(w, v)
 	case http.WSMessage[WriterResponse]:
-		return c.lowPerfEncode(ctx, true, w, v)
+		return c.lowPerfEncode(true, w, v)
 	case http.WSMessage[StreamerRequest]:
-		return c.lowPerfEncode(ctx, false, w, v)
+		return c.lowPerfEncode(false, w, v)
 	case http.WSMessage[StreamerResponse]:
-		return c.encodeStreamResponse(ctx, w, v)
+		return c.encodeStreamResponse(w, v)
 	case http.WSMessage[IteratorRequest]:
-		return c.lowPerfEncode(ctx, false, w, v)
+		return c.lowPerfEncode(false, w, v)
 	case http.WSMessage[IteratorResponse]:
-		return c.encodeIteratorResponse(ctx, w, v)
+		return c.encodeIteratorResponse(w, v)
 	default:
 		err := errors.Newf(
 			"[api.Codec] incompatible type %T provided to framer codec",
@@ -135,18 +138,13 @@ func (c *Codec) EncodeStream(ctx context.Context, w io.Writer, value any) error 
 	}
 }
 
-func (c *Codec) lowPerfEncode(
-	ctx context.Context,
-	addSpecialChar bool,
-	w io.Writer,
-	value any,
-) error {
+func (c *Codec) lowPerfEncode(addSpecialChar bool, w io.Writer, value any) error {
 	if addSpecialChar {
 		if _, err := w.Write([]byte{lowPerfSpecialChar}); err != nil {
 			return err
 		}
 	}
-	b, err := c.LowerPerfCodec.Encode(ctx, value)
+	b, err := json.Codec.Encode(value)
 	if err != nil {
 		return err
 	}
@@ -164,7 +162,6 @@ func (c *Codec) decodeIsLowPerf(r io.Reader) (bool, error) {
 }
 
 func (c *Codec) decodeWriteResponse(
-	ctx context.Context,
 	r io.Reader,
 	v *http.WSMessage[WriterResponse],
 ) error {
@@ -177,15 +174,14 @@ func (c *Codec) decodeWriteResponse(
 			"[api.Codec] unexpected high performance codec special character",
 		)
 	}
-	return c.lowPerfDecode(ctx, r, v)
+	return c.lowPerfDecode(r, v)
 }
 
-func (c *Codec) lowPerfDecode(ctx context.Context, r io.Reader, value any) error {
-	return c.LowerPerfCodec.DecodeStream(ctx, r, value)
+func (c *Codec) lowPerfDecode(r io.Reader, value any) error {
+	return json.Codec.DecodeStream(r, value)
 }
 
 func (c *Codec) decodeWriteRequest(
-	ctx context.Context,
 	r io.Reader,
 	v *http.WSMessage[WriterRequest],
 ) error {
@@ -194,19 +190,19 @@ func (c *Codec) decodeWriteRequest(
 		return err
 	}
 	if isLowPerf {
-		if err := c.lowPerfDecode(ctx, r, v); err != nil {
+		if err := c.lowPerfDecode(r, v); err != nil {
 			return err
 		}
 		if v.Type != http.WSMessageTypeData {
 			return nil
 		}
 		if v.Payload.Command == framer.WriterCommandOpen {
-			return c.Update(ctx, v.Payload.Config.Keys)
+			return c.frame.Update(c.ctx, v.Payload.Config.Keys)
 		}
 		return nil
 	}
 	v.Type = http.WSMessageTypeData
-	fr, err := c.Codec.DecodeStream(r)
+	fr, err := c.frame.DecodeStream(r)
 	if err != nil {
 		return err
 	}
@@ -216,22 +212,20 @@ func (c *Codec) decodeWriteRequest(
 }
 
 func (c *Codec) encodeWriteRequest(
-	ctx context.Context,
 	w io.Writer,
 	v http.WSMessage[WriterRequest],
 ) error {
 	if v.Type != http.WSMessageTypeData ||
 		v.Payload.Command != framer.WriterCommandWrite {
-		return c.lowPerfEncode(ctx, true, w, v)
+		return c.lowPerfEncode(true, w, v)
 	}
 	if _, err := w.Write([]byte{highPerfSpecialChar}); err != nil {
 		return err
 	}
-	return c.Codec.EncodeStream(ctx, w, v.Payload.Frame)
+	return c.frame.EncodeStream(c.ctx, w, v.Payload.Frame)
 }
 
 func (c *Codec) decodeStreamResponse(
-	ctx context.Context,
 	r io.Reader,
 	v *http.WSMessage[StreamerResponse],
 ) error {
@@ -240,10 +234,10 @@ func (c *Codec) decodeStreamResponse(
 		return err
 	}
 	if isLowPerf {
-		return c.lowPerfDecode(ctx, r, v)
+		return c.lowPerfDecode(r, v)
 	}
 	v.Type = http.WSMessageTypeData
-	fr, err := c.Codec.DecodeStream(r)
+	fr, err := c.frame.DecodeStream(r)
 	if err != nil {
 		return err
 	}
@@ -252,42 +246,49 @@ func (c *Codec) decodeStreamResponse(
 }
 
 func (c *Codec) encodeStreamResponse(
-	ctx context.Context,
 	w io.Writer,
 	v http.WSMessage[StreamerResponse],
 ) error {
+	if err := c.frame.Apply(v.Payload.Applied); err != nil {
+		return err
+	}
 	if v.Type != http.WSMessageTypeData || v.Payload.Frame.Empty() {
-		return c.lowPerfEncode(ctx, true, w, v)
+		return c.lowPerfEncode(true, w, v)
 	}
 	if _, err := w.Write([]byte{highPerfSpecialChar}); err != nil {
 		return err
 	}
-	return c.Codec.EncodeStream(ctx, w, v.Payload.Frame)
+	return c.frame.EncodeStream(c.ctx, w, v.Payload.Frame)
 }
 
 func (c *Codec) decodeStreamRequest(
-	ctx context.Context,
 	r io.Reader,
 	v *http.WSMessage[StreamerRequest],
 ) error {
-	if err := c.lowPerfDecode(ctx, r, v); err != nil {
+	if err := c.lowPerfDecode(r, v); err != nil {
 		return err
 	}
 	if v.Type != http.WSMessageTypeData {
 		return nil
 	}
+	opened := c.opened
+	c.opened = true
+	// The relay applies the keys of the open request before its first frame, and those
+	// of each later request at the first response whose Applied counts it.
+	if opened {
+		return c.frame.Stage(c.ctx, v.Payload.Keys)
+	}
 	if len(v.Payload.Keys) == 0 {
 		return nil
 	}
-	return c.Update(ctx, v.Payload.Keys)
+	return c.frame.Update(c.ctx, v.Payload.Keys)
 }
 
 func (c *Codec) decodeIteratorRequest(
-	ctx context.Context,
 	r io.Reader,
 	v *http.WSMessage[IteratorRequest],
 ) error {
-	if err := c.lowPerfDecode(ctx, r, v); err != nil {
+	if err := c.lowPerfDecode(r, v); err != nil {
 		return err
 	}
 	if v.Type != http.WSMessageTypeData {
@@ -296,11 +297,10 @@ func (c *Codec) decodeIteratorRequest(
 	if len(v.Payload.Keys) == 0 {
 		return nil
 	}
-	return c.Update(ctx, v.Payload.Keys)
+	return c.frame.Update(c.ctx, v.Payload.Keys)
 }
 
 func (c *Codec) decodeIteratorResponse(
-	ctx context.Context,
 	r io.Reader,
 	v *http.WSMessage[IteratorResponse],
 ) error {
@@ -309,10 +309,10 @@ func (c *Codec) decodeIteratorResponse(
 		return err
 	}
 	if isLowPerf {
-		return c.lowPerfDecode(ctx, r, v)
+		return c.lowPerfDecode(r, v)
 	}
 	v.Type = http.WSMessageTypeData
-	fr, err := c.Codec.DecodeStream(r)
+	fr, err := c.frame.DecodeStream(r)
 	if err != nil {
 		return err
 	}
@@ -322,32 +322,36 @@ func (c *Codec) decodeIteratorResponse(
 }
 
 func (c *Codec) encodeIteratorResponse(
-	ctx context.Context,
 	w io.Writer,
 	v http.WSMessage[IteratorResponse],
 ) error {
 	if v.Type != http.WSMessageTypeData ||
 		v.Payload.Variant != framer.IteratorResponseVariantData ||
 		v.Payload.Frame.Empty() {
-		return c.lowPerfEncode(ctx, true, w, v)
+		return c.lowPerfEncode(true, w, v)
 	}
 	if _, err := w.Write([]byte{highPerfSpecialChar}); err != nil {
 		return err
 	}
-	return c.Codec.EncodeStream(ctx, w, v.Payload.Frame)
+	return c.frame.EncodeStream(c.ctx, w, v.Payload.Frame)
 }
 
 // WithCodec returns a StreamServerOption that registers the WS framer codec on a
 // streaming server. A fresh codec instance is constructed per connection because the
-// framer codec is stateful (it tracks the channel keys for the active stream).
-func WithCodec(channelResolver codec.ChannelResolver) http.StreamServerOption {
+// framer codec is stateful (it tracks the channel keys for the active stream). Each
+// codec resolves channel keys under the context of the connection it serves, and it
+// rejects a frame that decodes to more than decodeLimit bytes.
+func WithCodec(
+	channelResolver codec.ChannelResolver,
+	decodeLimit int64,
+) http.StreamServerOption {
 	return http.WithAdditionalCodec(
 		frameContentType,
-		func() encoding.Codec {
-			return &Codec{
-				LowerPerfCodec: json.Codec,
-				Codec:          codec.NewDynamic(channelResolver),
-			}
+		func(ctx context.Context) encoding.Codec {
+			return NewCodec(
+				ctx,
+				codec.NewDynamic(channelResolver, codec.WithDecodeLimit(decodeLimit)),
+			)
 		},
 	)
 }

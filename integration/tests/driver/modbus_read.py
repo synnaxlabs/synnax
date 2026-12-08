@@ -14,25 +14,55 @@ from tests.driver.modbus_task import ModbusReadTaskCase
 from tests.driver.task import assert_streamed_values, create_channel, create_index
 
 
+def _register_channels(
+    client: sy.Synnax,
+    idx: sy.Channel,
+    cls: type[sy.modbus.InputRegisterReadChannel]
+    | type[sy.modbus.HoldingRegisterReadChannel],
+    name: str,
+) -> list[sy.modbus.ReadChannel]:
+    """Returns channels that read the uint8 registers at addresses 0 and 1 into the
+    channels <name>_0 and <name>_1, indexed by idx."""
+    return [
+        cls(
+            channel=create_channel(
+                client, name=f"{name}_{i}", data_type=sy.DataType.UINT8, index=idx.key
+            ),
+            address=i,
+            data_type=sy.DataType.UINT8,
+        )
+        for i in range(2)
+    ]
+
+
+def _bit_channels(
+    client: sy.Synnax,
+    idx: sy.Channel,
+    cls: type[sy.modbus.DiscreteInputReadChannel] | type[sy.modbus.CoilReadChannel],
+    name: str,
+) -> list[sy.modbus.ReadChannel]:
+    """Returns channels that read the bits at addresses 0 and 1 into the channels
+    <name>_0 and <name>_1, indexed by idx."""
+    return [
+        cls(
+            channel=create_channel(
+                client, name=f"{name}_{i}", data_type=sy.DataType.UINT8, index=idx.key
+            ),
+            address=i,
+        )
+        for i in range(2)
+    ]
+
+
 class ModbusReadInputRegister(ModbusReadTaskCase):
     task_name = "Modbus Read Input Register"
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.modbus.ReadChannel]:
         idx = create_index(client, "input_register_index")
-        return [
-            sy.modbus.InputRegisterReadChannel(
-                channel=create_channel(
-                    client,
-                    name=f"input_register_{i}",
-                    data_type=sy.DataType.UINT8,
-                    index=idx.key,
-                ),
-                address=i,
-                data_type=sy.DataType.UINT8,
-            )
-            for i in range(2)
-        ]
+        return _register_channels(
+            client, idx, sy.modbus.InputRegisterReadChannel, "input_register"
+        )
 
 
 class ModbusReadHoldingRegister(ModbusReadTaskCase):
@@ -41,19 +71,9 @@ class ModbusReadHoldingRegister(ModbusReadTaskCase):
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.modbus.ReadChannel]:
         idx = create_index(client, "holding_register_index")
-        return [
-            sy.modbus.HoldingRegisterReadChannel(
-                channel=create_channel(
-                    client,
-                    name=f"holding_register_{i}",
-                    data_type=sy.DataType.UINT8,
-                    index=idx.key,
-                ),
-                address=i,
-                data_type=sy.DataType.UINT8,
-            )
-            for i in range(2)
-        ]
+        return _register_channels(
+            client, idx, sy.modbus.HoldingRegisterReadChannel, "holding_register"
+        )
 
 
 class ModbusReadDiscreteInput(ModbusReadTaskCase):
@@ -62,18 +82,9 @@ class ModbusReadDiscreteInput(ModbusReadTaskCase):
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.modbus.ReadChannel]:
         idx = create_index(client, "discrete_input_index")
-        return [
-            sy.modbus.DiscreteInputReadChannel(
-                channel=create_channel(
-                    client,
-                    name=f"discrete_input_{i}",
-                    data_type=sy.DataType.UINT8,
-                    index=idx.key,
-                ),
-                address=i,
-            )
-            for i in range(2)
-        ]
+        return _bit_channels(
+            client, idx, sy.modbus.DiscreteInputReadChannel, "discrete_input"
+        )
 
 
 class ModbusReadCoil(ModbusReadTaskCase):
@@ -82,18 +93,7 @@ class ModbusReadCoil(ModbusReadTaskCase):
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.modbus.ReadChannel]:
         idx = create_index(client, "coil_input_index")
-        return [
-            sy.modbus.CoilReadChannel(
-                channel=create_channel(
-                    client,
-                    name=f"coil_input_{i}",
-                    data_type=sy.DataType.UINT8,
-                    index=idx.key,
-                ),
-                address=i,
-            )
-            for i in range(2)
-        ]
+        return _bit_channels(client, idx, sy.modbus.CoilReadChannel, "coil_input")
 
 
 class ModbusReadMixed(ModbusReadTaskCase):
@@ -102,31 +102,12 @@ class ModbusReadMixed(ModbusReadTaskCase):
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.modbus.ReadChannel]:
         idx = create_index(client, "modbus_mixed_index")
-        registers = [
-            sy.modbus.InputRegisterReadChannel(
-                channel=create_channel(
-                    client,
-                    name=f"input_register_{i}",
-                    data_type=sy.DataType.UINT8,
-                    index=idx.key,
-                ),
-                address=i,
-                data_type=sy.DataType.UINT8,
-            )
-            for i in range(2)
-        ]
-        inputs = [
-            sy.modbus.DiscreteInputReadChannel(
-                channel=create_channel(
-                    client,
-                    name=f"discrete_input_{i}",
-                    data_type=sy.DataType.UINT8,
-                    index=idx.key,
-                ),
-                address=i,
-            )
-            for i in range(2)
-        ]
+        registers = _register_channels(
+            client, idx, sy.modbus.InputRegisterReadChannel, "input_register"
+        )
+        inputs = _bit_channels(
+            client, idx, sy.modbus.DiscreteInputReadChannel, "discrete_input"
+        )
         return [*registers, *inputs]
 
 
@@ -233,7 +214,7 @@ class ModbusReadString(ModbusReadTaskCase):
     def create_channels(client: sy.Synnax) -> list[sy.modbus.ReadChannel]:
         idx = create_index(client, "modbus_string_index")
         return [
-            HR(
+            sy.modbus.HoldingRegisterStringReadChannel(
                 channel=create_channel(
                     client,
                     name=f"modbus_{name}",
@@ -241,8 +222,7 @@ class ModbusReadString(ModbusReadTaskCase):
                     index=idx.key,
                 ),
                 address=STRING_START,
-                data_type=sy.DataType.STRING,
-                string_length=length,
+                length=length,
                 bytes_swapped=swapped,
             )
             for name, length, swapped, _ in STRING_VALUES

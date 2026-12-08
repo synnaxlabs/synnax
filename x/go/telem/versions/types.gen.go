@@ -28,9 +28,13 @@ type TimeSpan = v0.TimeSpan
 // predictable boundary handling.
 type TimeRange = v0.TimeRange
 
-// Window is a window of time: a rolling span that ends now, or a fixed range.
+// Window is a window of time: a rolling span or a fixed range.
 type Window = v0.Window
+
+// WindowVariant is implemented by every Window variant.
 type WindowVariant = v0.WindowVariant
+
+// WindowType is the "variant" value that selects a variant of Window.
 type WindowType = v0.WindowType
 
 const (
@@ -47,7 +51,8 @@ type DynamicWindow = v0.DynamicWindow
 type StaticWindow = v0.StaticWindow
 
 // Rate is a data sampling rate expressed in Hertz (Hz). Used to specify acquisition
-// frequencies and calculate sample counts over time intervals.
+// frequencies and calculate sample counts over time intervals. A rate is never
+// negative.
 type Rate = v0.Rate
 
 // Size is a byte measurement used for storage capacity and data volume representation.
@@ -59,23 +64,130 @@ type Size = v0.Size
 // variable-density types (String, JSON, Bytes) for flexible data storage.
 type DataType = v0.DataType
 
+// DataTypeName names a data type.
+type DataTypeName = v0.DataTypeName
+
+const (
+	// DataTypeNameFloat64 is a 64-bit float.
+	DataTypeNameFloat64 DataTypeName = v0.DataTypeNameFloat64
+	// DataTypeNameFloat32 is a 32-bit float.
+	DataTypeNameFloat32 DataTypeName = v0.DataTypeNameFloat32
+	// DataTypeNameInt64 is a signed 64-bit integer.
+	DataTypeNameInt64 DataTypeName = v0.DataTypeNameInt64
+	// DataTypeNameInt32 is a signed 32-bit integer.
+	DataTypeNameInt32 DataTypeName = v0.DataTypeNameInt32
+	// DataTypeNameInt16 is a signed 16-bit integer.
+	DataTypeNameInt16 DataTypeName = v0.DataTypeNameInt16
+	// DataTypeNameInt8 is a signed 8-bit integer.
+	DataTypeNameInt8 DataTypeName = v0.DataTypeNameInt8
+	// DataTypeNameUint64 is an unsigned 64-bit integer.
+	DataTypeNameUint64 DataTypeName = v0.DataTypeNameUint64
+	// DataTypeNameUint32 is an unsigned 32-bit integer.
+	DataTypeNameUint32 DataTypeName = v0.DataTypeNameUint32
+	// DataTypeNameUint16 is an unsigned 16-bit integer.
+	DataTypeNameUint16 DataTypeName = v0.DataTypeNameUint16
+	// DataTypeNameUint8 is an unsigned 8-bit integer.
+	DataTypeNameUint8 DataTypeName = v0.DataTypeNameUint8
+	// DataTypeNameTimestamp is a nanosecond timestamp in 64 bits.
+	DataTypeNameTimestamp DataTypeName = v0.DataTypeNameTimestamp
+	// DataTypeNameUUID is a 128-bit UUID.
+	DataTypeNameUUID DataTypeName = v0.DataTypeNameUUID
+	// DataTypeNameBoolean is a boolean in 8 bits.
+	DataTypeNameBoolean DataTypeName = v0.DataTypeNameBoolean
+	// DataTypeNameString is a UTF-8 string of any length.
+	DataTypeNameString DataTypeName = v0.DataTypeNameString
+	// DataTypeNameJSON is a JSON document of any length.
+	DataTypeNameJSON DataTypeName = v0.DataTypeNameJSON
+	// DataTypeNameBytes is a byte array of any length.
+	DataTypeNameBytes DataTypeName = v0.DataTypeNameBytes
+)
+
+// FixedWidthDataType is a data type whose samples all have the same byte size.
+type FixedWidthDataType = v0.FixedWidthDataType
+
+const (
+	// FixedWidthDataTypeFloat64 is a 64-bit float.
+	FixedWidthDataTypeFloat64 FixedWidthDataType = v0.FixedWidthDataTypeFloat64
+	// FixedWidthDataTypeFloat32 is a 32-bit float.
+	FixedWidthDataTypeFloat32 FixedWidthDataType = v0.FixedWidthDataTypeFloat32
+	// FixedWidthDataTypeInt64 is a signed 64-bit integer.
+	FixedWidthDataTypeInt64 FixedWidthDataType = v0.FixedWidthDataTypeInt64
+	// FixedWidthDataTypeInt32 is a signed 32-bit integer.
+	FixedWidthDataTypeInt32 FixedWidthDataType = v0.FixedWidthDataTypeInt32
+	// FixedWidthDataTypeInt16 is a signed 16-bit integer.
+	FixedWidthDataTypeInt16 FixedWidthDataType = v0.FixedWidthDataTypeInt16
+	// FixedWidthDataTypeInt8 is a signed 8-bit integer.
+	FixedWidthDataTypeInt8 FixedWidthDataType = v0.FixedWidthDataTypeInt8
+	// FixedWidthDataTypeUint64 is an unsigned 64-bit integer.
+	FixedWidthDataTypeUint64 FixedWidthDataType = v0.FixedWidthDataTypeUint64
+	// FixedWidthDataTypeUint32 is an unsigned 32-bit integer.
+	FixedWidthDataTypeUint32 FixedWidthDataType = v0.FixedWidthDataTypeUint32
+	// FixedWidthDataTypeUint16 is an unsigned 16-bit integer.
+	FixedWidthDataTypeUint16 FixedWidthDataType = v0.FixedWidthDataTypeUint16
+	// FixedWidthDataTypeUint8 is an unsigned 8-bit integer.
+	FixedWidthDataTypeUint8 FixedWidthDataType = v0.FixedWidthDataTypeUint8
+	// FixedWidthDataTypeTimestamp is a nanosecond timestamp in 64 bits.
+	FixedWidthDataTypeTimestamp FixedWidthDataType = v0.FixedWidthDataTypeTimestamp
+	// FixedWidthDataTypeUUID is a 128-bit UUID.
+	FixedWidthDataTypeUUID FixedWidthDataType = v0.FixedWidthDataTypeUUID
+	// FixedWidthDataTypeBoolean is a boolean in 8 bits.
+	FixedWidthDataTypeBoolean FixedWidthDataType = v0.FixedWidthDataTypeBoolean
+)
+
+// NumericDataType is a fixed-width integer or float data type.
+type NumericDataType = v0.NumericDataType
+
+const (
+	// NumericDataTypeFloat64 is a 64-bit float.
+	NumericDataTypeFloat64 NumericDataType = v0.NumericDataTypeFloat64
+	// NumericDataTypeFloat32 is a 32-bit float.
+	NumericDataTypeFloat32 NumericDataType = v0.NumericDataTypeFloat32
+	// NumericDataTypeInt64 is a signed 64-bit integer.
+	NumericDataTypeInt64 NumericDataType = v0.NumericDataTypeInt64
+	// NumericDataTypeInt32 is a signed 32-bit integer.
+	NumericDataTypeInt32 NumericDataType = v0.NumericDataTypeInt32
+	// NumericDataTypeInt16 is a signed 16-bit integer.
+	NumericDataTypeInt16 NumericDataType = v0.NumericDataTypeInt16
+	// NumericDataTypeInt8 is a signed 8-bit integer.
+	NumericDataTypeInt8 NumericDataType = v0.NumericDataTypeInt8
+	// NumericDataTypeUint64 is an unsigned 64-bit integer.
+	NumericDataTypeUint64 NumericDataType = v0.NumericDataTypeUint64
+	// NumericDataTypeUint32 is an unsigned 32-bit integer.
+	NumericDataTypeUint32 NumericDataType = v0.NumericDataTypeUint32
+	// NumericDataTypeUint16 is an unsigned 16-bit integer.
+	NumericDataTypeUint16 NumericDataType = v0.NumericDataTypeUint16
+	// NumericDataTypeUint8 is an unsigned 8-bit integer.
+	NumericDataTypeUint8 NumericDataType = v0.NumericDataTypeUint8
+)
+
 // TimestampFormat is the rendered form of a timestamp displayed alongside a sample.
 type TimestampFormat = v0.TimestampFormat
 
 const (
-	TimestampFormatISO         TimestampFormat = v0.TimestampFormatISO
-	TimestampFormatISODate     TimestampFormat = v0.TimestampFormatISODate
-	TimestampFormatTime        TimestampFormat = v0.TimestampFormatTime
+	// TimestampFormatISO renders the full ISO 8601 timestamp.
+	TimestampFormatISO TimestampFormat = v0.TimestampFormatISO
+	// TimestampFormatISODate renders only the date of the ISO 8601 form.
+	TimestampFormatISODate TimestampFormat = v0.TimestampFormatISODate
+	// TimestampFormatTime renders the time of day to the second.
+	TimestampFormatTime TimestampFormat = v0.TimestampFormatTime
+	// TimestampFormatPreciseTime renders the time of day to the millisecond.
 	TimestampFormatPreciseTime TimestampFormat = v0.TimestampFormatPreciseTime
-	TimestampFormatDate        TimestampFormat = v0.TimestampFormatDate
+	// TimestampFormatDate renders the short month and the day.
+	TimestampFormatDate TimestampFormat = v0.TimestampFormatDate
+	// TimestampFormatPreciseDate renders the short month, the day, and the time to the
+	// millisecond.
 	TimestampFormatPreciseDate TimestampFormat = v0.TimestampFormatPreciseDate
-	TimestampFormatDateTime    TimestampFormat = v0.TimestampFormatDateTime
+	// TimestampFormatDateTime renders the short month, the day, and the time to the
+	// second.
+	TimestampFormatDateTime TimestampFormat = v0.TimestampFormatDateTime
 )
 
 // TimeZone is the time zone used when rendering timestamps.
 type TimeZone = v0.TimeZone
 
 const (
+	// TimeZoneLocal renders the time in the local time zone.
 	TimeZoneLocal TimeZone = v0.TimeZoneLocal
-	TimeZoneUTC   TimeZone = v0.TimeZoneUTC
+	// TimeZoneUTC renders the time in UTC.
+	TimeZoneUTC TimeZone = v0.TimeZoneUTC
 )

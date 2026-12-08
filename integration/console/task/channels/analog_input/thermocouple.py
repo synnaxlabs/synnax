@@ -9,6 +9,7 @@
 
 from typing import Literal, Unpack
 
+import synnax as sy
 from console.layout import LayoutClient
 from console.task.channels.analog import Analog, Options
 
@@ -18,50 +19,35 @@ class Thermocouple(Analog):
     Thermocouple channel type for NI analog read tasks.
 
     Supported kwargs (in addition to Analog base kwargs):
-        temperature_units (str): "Celsius", "Fahrenheit", "Kelvin", "Rankine"
+        temperature_units (str): "DegC", "DegF", "Kelvins", "DegR"
         thermocouple_type (str): "B", "E", "J", "K", "N", "R", "S", "T"
-        cjc_source (str): "Built in", "Constant value", "Channel"
-        cjc_value (float): CJC value when using "Constant value" source
-        cjc_port (int): CJC port when using "Channel" source
-
-    Base kwargs from Analog:
-        port (int): Physical port number
-        terminal_config (str): "Default", "Differential", etc.
-        min_val (float): Minimum value
-        max_val (float): Maximum value
-        custom_scale (str): "None", "Linear", "Map", "Table"
+        cjc_source (str): "builtin", "const_val", "chan"
+        cjc_value (float): CJC value when using "const_val" source
+        cjc_port (int): CJC port when using "chan" source
     """
+
+    chan_type = "Thermocouple"
 
     def __init__(
         self,
-        *,
         layout: LayoutClient,
         name: str,
         device: str,
-        temperature_units: (
-            Literal["Celsius", "Fahrenheit", "Kelvin", "Rankine"] | None
-        ) = None,
-        thermocouple_type: (
-            Literal["B", "E", "J", "K", "N", "R", "S", "T"] | None
-        ) = None,
-        cjc_source: Literal["Built in", "Constant value", "Channel"] | None = None,
+        *,
+        temperature_units: sy.ni.TemperatureUnits | None = None,
+        thermocouple_type: sy.ni.ThermocoupleType | None = None,
+        cjc_source: Literal["builtin", "const_val", "chan"] | None = None,
         cjc_value: float | None = None,
         cjc_port: int | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Thermocouple",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Temperature units", temperature_units)
         self._configure_dropdown("Thermocouple type", thermocouple_type)
         self._configure_dropdown("CJC source", cjc_source)
 
-        if cjc_source == "Constant value":
+        if cjc_source == "const_val":
             self._configure_input("CJC value", cjc_value)
-        elif cjc_source == "Channel":
+        elif cjc_source == "chan":
             self._configure_input("CJC port", cjc_port)

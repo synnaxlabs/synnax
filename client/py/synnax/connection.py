@@ -19,9 +19,8 @@ from pydantic import BaseModel
 
 from freighter import UnaryClient
 from freighter.transport import Empty
-from synnax.license import State as LicenseState
-from synnax.util.send_required import send_required
-from x.telem import CrudeTimeSpan, TimeSpan, TimeStamp
+from synnax import license as license_
+from x.telem import CrudeTimeSpan, TimeSpan, Timestamp
 from x.telem.clock_skew import ClockSkewCalculator
 
 _logger = logging.getLogger(__name__)
@@ -40,14 +39,14 @@ class State:
     node_version: str = ""
     clock_skew: TimeSpan = dataclasses.field(default_factory=lambda: TimeSpan(0))
     clock_skew_exceeded: bool = False
-    license: LicenseState | None = None
+    license: license_.State | None = None
 
 
 class _CheckResponse(BaseModel):
     cluster_key: str = ""
     node_version: str = ""
-    node_time: TimeStamp = TimeStamp(0)
-    license: LicenseState = "ok"
+    node_time: Timestamp = Timestamp(0)
+    license: license_.State = "ok"
 
 
 def _parse_version(v: str) -> tuple[int, int] | None:
@@ -79,6 +78,20 @@ def _client_is_newer(client_version: str, node_version: str) -> bool:
 _TROUBLESHOOTING_URL = "https://docs.synnaxlabs.com/reference/client/troubleshooting"
 
 
+def _create_embedded_version_warning(node_version: str, client_version: str) -> str:
+    pin = ".".join(node_version.split(".")[:2])
+    install = f'pip install "synnax~={pin}.0"'
+    fix = (
+        f"Update Synnax Desktop, or run {install}"
+        if _client_is_newer(client_version, node_version)
+        else f"Run {install}"
+    )
+    return (
+        f"Synnax Desktop runs Core version {node_version}, which does not match "
+        f"client version {client_version}. {fix}."
+    )
+
+
 def _create_version_warning(
     node_version: str | None,
     client_version: str,
@@ -107,13 +120,19 @@ class Checker:
         client_version: str = "",
         name: str | None = None,
         clock_skew_threshold: CrudeTimeSpan = TimeSpan.SECOND,
+        embedded: bool = False,
     ) -> None:
+        """Checks the connection to the Core now, then on every poll.
+
+        :param embedded: Whether the Core is the one that Synnax Desktop runs, which
+            changes the advice of a version warning.
+        """
         self._client = client
+        self._embedded = embedded
         self._poll_freq = TimeSpan(poll_freq)
         self._client_version = client_version
         self._name = name
         self._clock_skew_threshold = TimeSpan(abs(TimeSpan(clock_skew_threshold)))
-        self._skew_calc = ClockSkewCalculator()
         self._state = State(client_version=client_version)
         self._lock = threading.Lock()
         self._on_change_handlers: list[Callable[[State], None]] = []
@@ -136,11 +155,10 @@ class Checker:
             prev_skew_exceeded = self._state.clock_skew_exceeded
             prev_license = self._state.license
 
-        self._skew_calc.start()
+        skew_calc = ClockSkewCalculator()
+        skew_calc.start()
         try:
-            res = send_required(
-                self._client, "/connectivity/check", Empty(), _CheckResponse
-            )
+            res = self._client.send("/connectivity/check", Empty(), _CheckResponse)
         except Exception as e:
             with self._lock:
                 self._state.status = "failed"
@@ -148,22 +166,20 @@ class Checker:
                 self._state.message = str(e)
                 state = dataclasses.replace(self._state)
         else:
-            self._skew_calc.end(res.node_time)
+            skew_calc.end(res.node_time)
             with self._lock:
-                self._state.clock_skew = self._skew_calc.skew
-                self._state.clock_skew_exceeded = self._skew_calc.exceeds(
+                self._state.clock_skew = skew_calc.skew
+                self._state.clock_skew_exceeded = skew_calc.exceeds(
                     self._clock_skew_threshold
                 )
                 if self._state.clock_skew_exceeded:
-                    direction = (
-                        "ahead of" if int(self._skew_calc.skew) > 0 else "behind"
-                    )
+                    direction = "ahead of" if int(skew_calc.skew) > 0 else "behind"
                     _logger.warning(
                         "Measured excessive clock skew between this host and "
                         "the Synnax Core. This host is %s the Synnax Core "
                         "by approximately %s.",
                         direction,
-                        abs(self._skew_calc.skew),
+                        abs(skew_calc.skew),
                     )
                 node_version = res.node_version
                 if not node_version:
@@ -179,7 +195,11 @@ class Checker:
                     self._state.client_server_compatible = False
                     if not self._version_warned:
                         _logger.warning(
-                            _create_version_warning(
+                            _create_embedded_version_warning(
+                                node_version, self._client_version
+                            )
+                            if self._embedded
+                            else _create_version_warning(
                                 node_version,
                                 self._client_version,
                                 client_is_newer=_client_is_newer(

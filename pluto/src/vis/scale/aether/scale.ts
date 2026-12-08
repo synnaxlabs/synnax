@@ -15,6 +15,7 @@ import {
   color,
   type dimensions,
   direction,
+  endpoints,
   location,
   notation,
   scale,
@@ -24,24 +25,25 @@ import {
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
+import { color as aetherColor } from "@/color/aether";
 import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
-import { newTickFactory, type Tick, type TickFactory } from "@/vis/axis/ticks";
-import { type Element } from "@/vis/diagram/aether/Diagram";
-import { Draw2D } from "@/vis/draw2d";
-import { domRadii } from "@/vis/draw2d/canvas";
+import { axis } from "@/vis/axis";
+import type { diagram } from "@/vis/diagram/aether";
+import { domRadii, Draw2D } from "@/vis/draw2d";
 import { render } from "@/vis/render";
 import { staleness } from "@/vis/staleness/aether";
 
-export const scaleStateZ = staleness.configZ.extend({
+export const scaleStateZ = staleness.stateZ.extend({
   box: box.box,
   telem: telem.numberSourceSpecZ.default(telem.noopNumericSourceSpec),
-  bounds: bounds.boundsZ().default(bounds.construct(0, 100)),
-  color: color.colorZ.default(color.ZERO),
-  // Colors the bar outline, the spine, and the tick marks. Zero uses the theme.
-  axisColor: color.colorZ.default(color.ZERO),
-  // Colors the tick labels. Zero uses the theme.
-  textColor: color.colorZ.default(color.ZERO),
+  bounds: endpoints.endpointsZ.default({ lower: 0, upper: 100 }),
+  // Colors the fill. Absent uses the theme.
+  color: color.colorZ.optional(),
+  // Colors the bar outline, the spine, and the tick marks. Absent uses the theme.
+  axisColor: color.colorZ.optional(),
+  // Colors the tick labels. Absent uses the theme.
+  textColor: color.colorZ.optional(),
   direction: direction.directionZ.default("y"),
   // Fills the bar up to the value. Independent of the caret, so a symbol can show
   // either, both, or neither.
@@ -51,13 +53,11 @@ export const scaleStateZ = staleness.configZ.extend({
   showScale: z.boolean().default(true),
   // The side of the bar on which tick marks and labels are drawn.
   side: location.outerZ.default("right"),
-  // The direction the readout is offset from the value. A side along the bar has no edge
-  // to clear, so the readout sits inside the bar beside the fill edge.
+  // The direction the readout is offset from the value. A side along the bar has no
+  // edge to clear, so the readout sits inside the bar beside the fill edge.
   caretSide: location.outerZ.default("right"),
   // Appended to the readout, after the value.
   units: z.string().default(""),
-  // Colors the fill, the caret, and the readout once the source stops sending.
-  stalenessColor: color.colorZ.optional(),
   // Formatting of the readout value.
   notation: notation.notationZ.default("standard"),
   precision: z.number().default(2),
@@ -87,9 +87,14 @@ export const gutter = ({
   externalScale?: boolean;
 }): number => (showScale && !externalScale ? GUTTER : 0);
 
-/** @returns the level color a scale paints while its color is absent. */
-export const levelColorFallback = (theme: baseTheme.Theme): color.Color =>
-  theme.colors.visualization.palettes.default[0];
+/**
+ * @returns the level color a scale paints while its color is absent: the first series
+ * color, or transparent while the series colors load.
+ */
+export const levelColorFallback = (
+  _theme: baseTheme.Theme,
+  colors: color.Color[],
+): color.Color => colors.at(0) ?? color.TRANSPARENT;
 
 /** @returns the axis and tick color a scale paints while its axis color is absent. */
 export const axisColorFallback = (theme: baseTheme.Theme): color.Color =>
@@ -116,39 +121,32 @@ interface InternalState {
   render: render.Context;
   telem: telem.NumberSource;
   staleness: staleness.Registration;
-  stale: boolean;
   stopListening?: () => void;
   requestRender: render.Requestor | null;
   fillColor: color.Color;
   axisColor: color.Color;
   textColor: color.Color;
-  tickFactory: TickFactory;
-  minorTickFactory: TickFactory;
-  ticks: Tick[];
-  minorTicks: Tick[];
+  tickFactory: axis.TickFactory;
+  minorTickFactory: axis.TickFactory;
+  ticks: axis.Tick[];
+  minorTicks: axis.Tick[];
   tickLevel: text.Level;
 }
 
 export class Scale
   extends aether.Leaf<typeof scaleStateZ, InternalState>
-  implements Element
+  implements diagram.Element
 {
   static readonly TYPE = "scale";
   static readonly z = scaleStateZ;
-  schema = Scale.z;
+  override schema = Scale.z;
 
-  afterUpdate(ctx: aether.Context): void {
+  override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
     i.render = render.Context.use(ctx);
     i.theme = theming.use(ctx);
     i.telem = telem.useSource(ctx, this.state.telem, i.telem);
-    i.staleness = staleness.useInternalRegistration(
-      ctx,
-      i.staleness,
-      this,
-      i.telem,
-      () => this.requestRender(),
-    );
+    i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.telem);
     i.stopListening?.();
     i.stopListening = i.telem.onChange(() => {
       i.staleness.received();
@@ -156,18 +154,22 @@ export class Scale
     });
     i.requestRender = render.useOptionalRequestor(ctx);
 
-    i.fillColor = color.isZero(this.state.color)
-      ? levelColorFallback(i.theme)
-      : this.state.color;
     const { axisColor, textColor } = this.state;
-    i.axisColor = color.isZero(axisColor) ? axisColorFallback(i.theme) : axisColor;
-    i.textColor = color.isZero(textColor) ? textColorFallback(i.theme) : textColor;
+    i.fillColor =
+      this.state.color ?? levelColorFallback(i.theme, aetherColor.useSeries(ctx));
+    i.axisColor = axisColor ?? axisColorFallback(i.theme);
+    i.textColor = textColor ?? textColorFallback(i.theme);
     i.tickLevel = this.state.level;
 
     const { lower, upper } = this.state.bounds;
-    const decimalToDataScale = scale.Scale.scale<number>(0, 1).scale(lower, upper);
-    i.tickFactory ??= newTickFactory({ type: "linear" });
-    i.minorTickFactory ??= newTickFactory({
+    const decimal = scale.Transform.scale<number>(0, 1);
+    // Transform.scale orders its bounds, so an inverted scale flips the decimal first.
+    const decimalToDataScale = (lower > upper ? decimal.invert() : decimal).scale(
+      lower,
+      upper,
+    );
+    i.tickFactory ??= axis.newTickFactory({ type: "linear" });
+    i.minorTickFactory ??= axis.newTickFactory({
       type: "linear",
       tickSpacing: MINOR_TICK_SPACING,
     });
@@ -180,7 +182,7 @@ export class Scale
     this.requestRender();
   }
 
-  afterDelete(): void {
+  override afterDelete(): void {
     const { internal: i } = this;
     i.stopListening?.();
     i.staleness?.cleanup();
@@ -300,13 +302,13 @@ export class Scale
     const draw = new Draw2D(i.render.upper2d.applyScale(viewportScale), i.theme);
 
     const bar = this.barRegion;
-    const value = i.telem.value().data;
+    const { data: value, status } = i.telem.value();
     const { lower, upper } = this.state.bounds;
     const range = upper - lower;
     const ratio =
       range === 0 || Number.isNaN(value)
         ? 0
-        : (bounds.clamp(this.state.bounds, value) - lower) / range;
+        : (bounds.clamp(bounds.construct(this.state.bounds), value) - lower) / range;
 
     if (this.state.showFill) {
       // The fill goes on the lower canvas so a symbol's own container paints over it.
@@ -323,12 +325,14 @@ export class Scale
         width: 1,
       });
     if (this.state.showScale) this.renderTicks(draw, bar);
-    if (this.state.showCaret) this.renderValue(draw, bar, ratio, this.valueText(value));
+    // A deleted channel has no value to point at.
+    if (this.state.showCaret && status !== telem.DELETED_STATUS)
+      this.renderValue(draw, bar, ratio, this.valueText(value));
   }
 
   private renderFill(draw: Draw2D, bar: box.Box, ratio: number): void {
     const { borderRadius } = this.state;
-    const fillColor = this.valueColor;
+    const { fillColor } = this.internal;
     const zero = this.zeroEdge(bar);
     const value = this.valuePosition(bar, ratio);
     const start = Math.min(zero, value);
@@ -372,15 +376,6 @@ export class Scale
   }
 
   /**
-   * Color of the parts that carry the value: the fill, the caret, and the readout. It
-   * turns to the staleness color once the source stops sending.
-   */
-  private get valueColor(): color.Color {
-    const { fillColor, stale, theme } = this.internal;
-    return stale ? staleness.resolveColor(this.state.stalenessColor, theme) : fillColor;
-  }
-
-  /**
    * Color of the caret. A caret offset toward the origin sits on the fill, so it takes
    * the readout's background to stay legible against it.
    */
@@ -388,7 +383,7 @@ export class Scale
     const { showFill, caretSide } = this.state;
     const onFill =
       showFill && this.caretAlongBar && this.outwardOf(caretSide) === -this.fillGrowth;
-    return onFill ? this.internal.theme.colors.gray.l1 : this.valueColor;
+    return onFill ? this.internal.theme.colors.gray.l1 : this.internal.fillColor;
   }
 
   /** The caret readout. Empty when the source has no value yet. */
@@ -477,12 +472,10 @@ export class Scale
   ): void {
     if (valueText.length === 0) return;
     const { units } = this.state;
-    const { theme, tickLevel, stale } = this.internal;
-    const valueColor = this.valueColor;
+    const { theme, tickLevel, fillColor } = this.internal;
     const ctx = draw.canvas;
-    ctx.font = baseTheme.fontString(theme, { level: tickLevel, code: true });
+    ctx.font = baseTheme.fontString(theme, { level: tickLevel, variant: "numeric" });
     const value = ctx.textDimensions(valueText, { useAtlas: true });
-    // The units are drawn separately so they sit tighter than a monospace space.
     const unitsWidth =
       units.length === 0
         ? 0
@@ -495,7 +488,7 @@ export class Scale
       region,
       rounded: true,
       borderRadius: 2,
-      borderColor: valueColor,
+      borderColor: fillColor,
       borderWidth: 1,
       backgroundColor: theme.colors.gray.l1,
     });
@@ -512,8 +505,7 @@ export class Scale
         justify: "left",
         align: "alphabetic",
         shade: 11,
-        color: stale ? valueColor : undefined,
-        code: true,
+        variant: "numeric",
         useAtlas: true,
       });
     text(valueText, left);
@@ -558,7 +550,7 @@ export class Scale
         color: textColor,
         align: vertical ? "center" : dir > 0 ? "top" : "bottom",
         justify: vertical ? (dir > 0 ? "left" : "right") : "center",
-        code: true,
+        variant: "numeric",
         useAtlas: true,
       });
     });

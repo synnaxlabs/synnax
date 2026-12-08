@@ -13,7 +13,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	apilabel "github.com/synnaxlabs/synnax/pkg/api/label"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 )
 
@@ -21,7 +20,6 @@ var _ = Describe("ServiceConfig", func() {
 	full := func() apilabel.ServiceConfig {
 		return apilabel.ServiceConfig{
 			Label: &label.Service{},
-			RBAC:  &rbac.Service{},
 		}
 	}
 
@@ -32,20 +30,15 @@ var _ = Describe("ServiceConfig", func() {
 
 		DescribeTable(
 			"Should fail when a service is missing",
-			func(clear func(*apilabel.ServiceConfig), msg string) {
+			func(unset func(*apilabel.ServiceConfig), msg string) {
 				cfg := full()
-				clear(&cfg)
+				unset(&cfg)
 				Expect(cfg.Validate()).To(MatchError(msg))
 			},
 			Entry(
 				"label",
 				func(c *apilabel.ServiceConfig) { c.Label = nil },
 				"label: must be non-nil",
-			),
-			Entry(
-				"rbac",
-				func(c *apilabel.ServiceConfig) { c.RBAC = nil },
-				"rbac: must be non-nil",
 			),
 		)
 	})
@@ -55,14 +48,12 @@ var _ = Describe("ServiceConfig", func() {
 			cfg := full()
 			merged := apilabel.ServiceConfig{}.Override(cfg)
 			Expect(merged.Label).To(BeIdenticalTo(cfg.Label))
-			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 		})
 
 		It("Should keep the receiver's services when the other's are nil", func() {
 			cfg := full()
 			merged := cfg.Override(apilabel.ServiceConfig{})
 			Expect(merged.Label).To(BeIdenticalTo(cfg.Label))
-			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 		})
 	})
 })

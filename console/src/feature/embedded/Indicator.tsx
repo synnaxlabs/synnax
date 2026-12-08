@@ -10,7 +10,7 @@
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Synnax } from "@synnaxlabs/pluto";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { Connection } from "@/platform/connection";
 
@@ -20,8 +20,7 @@ import { Connection } from "@/platform/connection";
  */
 export const Indicator = (): ReactElement | null => {
   const { variant } = Synnax.useConnectionStatus();
-  if (variant === "success" || variant === "info" || variant === "disabled")
-    return null;
+  if (variant !== "loading" && variant !== "error") return null;
   return (
     <Flex.Box x align="center" gap="small" role="status">
       <Connection.Indicator />

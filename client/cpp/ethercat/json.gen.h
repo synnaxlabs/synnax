@@ -17,11 +17,12 @@
 #include <vector>
 
 #include "client/cpp/channel/json.gen.h"
-#include "client/cpp/device/key.h"
+#include "client/cpp/ethercat/slave/json.gen.h"
 #include "client/cpp/ethercat/types.gen.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/types.gen.h"
+#include "x/cpp/telem/data_type.h"
+#include "x/cpp/telem/rate.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace synnax::ethercat {
@@ -35,17 +36,17 @@ inline BaseReadChannel BaseReadChannel::parse(x::json::Parser parser) {
             "channel",
             ::synnax::channel::Key(0)
         ),
-        .device = parser.field<::synnax::device::Key>("device", ""),
+        .device = parser.field<std::optional<::synnax::ethercat::slave::Key>>("device"),
     };
 }
 
 inline x::json::json BaseReadChannel::to_json() const {
-    x::json::json j;
+    x::json::json j = x::json::json::object();
     j["key"] = this->key;
     j["name"] = this->name;
     j["disabled"] = this->disabled;
     j["channel"] = this->channel;
-    j["device"] = this->device;
+    if (this->device.has_value()) j["device"] = this->device->to_json();
     return j;
 }
 
@@ -64,12 +65,12 @@ inline BaseWriteChannel BaseWriteChannel::parse(x::json::Parser parser) {
         ),
         .cmd_channel_name = parser.field<std::string>("cmd_channel_name", ""),
         .state_channel_name = parser.field<std::string>("state_channel_name", ""),
-        .device = parser.field<::synnax::device::Key>("device", ""),
+        .device = parser.field<std::optional<::synnax::ethercat::slave::Key>>("device"),
     };
 }
 
 inline x::json::json BaseWriteChannel::to_json() const {
-    x::json::json j;
+    x::json::json j = x::json::json::object();
     j["key"] = this->key;
     j["name"] = this->name;
     j["disabled"] = this->disabled;
@@ -77,7 +78,7 @@ inline x::json::json BaseWriteChannel::to_json() const {
     j["state_channel"] = this->state_channel;
     j["cmd_channel_name"] = this->cmd_channel_name;
     j["state_channel_name"] = this->state_channel_name;
-    j["device"] = this->device;
+    if (this->device.has_value()) j["device"] = this->device->to_json();
     return j;
 }
 
@@ -94,19 +95,24 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
             });
         return result;
     }();
+    result.startup_parameters = parser.field<std::vector<SlaveStartupParameters>>(
+        "startup_parameters",
+        std::vector<SlaveStartupParameters>{}
+    );
     return result;
 }
 
 inline x::json::json ReadConfig::to_json() const {
-    x::json::json j;
-    for (auto &[k, v]: ::synnax::task::ReadConfig::to_json().items())
-        j[k] = v;
+    x::json::json j = x::json::json::object();
+    if (const auto parent = ::synnax::task::ReadConfig::to_json(); parent.is_object())
+        j.update(parent);
     {
         auto arr = x::json::json::array();
         for (const auto &item: this->channels)
             arr.push_back(::synnax::ethercat::to_json(item));
         j["channels"] = arr;
     }
+    j["startup_parameters"] = x::json::to_array(this->startup_parameters);
     return j;
 }
 
@@ -131,13 +137,18 @@ inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
             });
         return result;
     }();
+    if (!parser.field_has_err("state_rate") && result.state_rate.hz() <= 0)
+        parser.field_err("state_rate", "must be greater than 0");
+    if (!parser.field_has_err("execution_rate") && result.execution_rate.hz() <= 0)
+        parser.field_err("execution_rate", "must be greater than 0");
     return result;
 }
 
 inline x::json::json WriteConfig::to_json() const {
-    x::json::json j;
-    for (auto &[k, v]: ::synnax::task::PersistConfig::to_json().items())
-        j[k] = v;
+    x::json::json j = x::json::json::object();
+    if (const auto parent = ::synnax::task::PersistConfig::to_json();
+        parent.is_object())
+        j.update(parent);
     j["state_rate"] = this->state_rate;
     j["execution_rate"] = this->execution_rate;
     {
@@ -158,9 +169,46 @@ inline ScanConfig ScanConfig::parse(x::json::Parser parser) {
 }
 
 inline x::json::json ScanConfig::to_json() const {
-    x::json::json j;
-    for (auto &[k, v]: ::synnax::task::ScanConfig::to_json().items())
-        j[k] = v;
+    x::json::json j = x::json::json::object();
+    if (const auto parent = ::synnax::task::ScanConfig::to_json(); parent.is_object())
+        j.update(parent);
+    return j;
+}
+
+inline StartupParameter StartupParameter::parse(x::json::Parser parser) {
+    return StartupParameter{
+        .index = parser.field<std::uint16_t>("index"),
+        .sub_index = parser.field<std::uint8_t>("sub_index"),
+        .data_type = parser.field<::x::telem::DataType>("data_type"),
+        .value = parser.field<double>("value"),
+        .name = parser.field<std::string>("name", ""),
+    };
+}
+
+inline x::json::json StartupParameter::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["index"] = this->index;
+    j["sub_index"] = this->sub_index;
+    j["data_type"] = this->data_type;
+    j["value"] = this->value;
+    j["name"] = this->name;
+    return j;
+}
+
+inline SlaveStartupParameters SlaveStartupParameters::parse(x::json::Parser parser) {
+    return SlaveStartupParameters{
+        .device = parser.field<std::optional<::synnax::ethercat::slave::Key>>("device"),
+        .parameters = parser.field<std::vector<StartupParameter>>(
+            "parameters",
+            std::vector<StartupParameter>{}
+        ),
+    };
+}
+
+inline x::json::json SlaveStartupParameters::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (this->device.has_value()) j["device"] = this->device->to_json();
+    j["parameters"] = x::json::to_array(this->parameters);
     return j;
 }
 
@@ -169,18 +217,29 @@ inline EntryReadChannel EntryReadChannel::parse(x::json::Parser parser) {
     static_cast<BaseReadChannel &>(result) = BaseReadChannel::parse(parser);
     result.index = parser.field<std::uint16_t>("index");
     result.sub_index = parser.field<std::uint8_t>("sub_index");
-    result.data_type = parser.field<::x::telem::DataType>("data_type");
+    result.data_type = parser.field<std::optional<::x::telem::DataType>>("data_type");
+    result.calibrated = parser.field<bool>("calibrated", false);
+    result.scale = parser.has("scale")
+                     ? ::synnax::task::parse_scale(parser.child("scale"))
+                     : ::synnax::task::Scale{
+                           std::in_place_type<::synnax::task::NoneScale>
+                       };
     result.type = parser.field<std::string>("type");
+    if (result.data_type.has_value() && !parser.field_has_err("data_type") &&
+        result.data_type->name().empty())
+        parser.field_err("data_type", "This field is required");
     return result;
 }
 
 inline x::json::json EntryReadChannel::to_json() const {
-    x::json::json j;
-    for (auto &[k, v]: BaseReadChannel::to_json().items())
-        j[k] = v;
+    x::json::json j = x::json::json::object();
+    if (const auto parent = BaseReadChannel::to_json(); parent.is_object())
+        j.update(parent);
     j["index"] = this->index;
     j["sub_index"] = this->sub_index;
-    j["data_type"] = this->data_type;
+    if (this->data_type.has_value()) j["data_type"] = *this->data_type;
+    j["calibrated"] = this->calibrated;
+    j["scale"] = ::synnax::task::to_json(this->scale);
     j["type"] = this->type;
     return j;
 }
@@ -194,9 +253,9 @@ inline UnresolvedReadChannel UnresolvedReadChannel::parse(x::json::Parser parser
 }
 
 inline x::json::json UnresolvedReadChannel::to_json() const {
-    x::json::json j;
-    for (auto &[k, v]: BaseReadChannel::to_json().items())
-        j[k] = v;
+    x::json::json j = x::json::json::object();
+    if (const auto parent = BaseReadChannel::to_json(); parent.is_object())
+        j.update(parent);
     j["pdo"] = this->pdo;
     j["type"] = this->type;
     return j;
@@ -207,18 +266,23 @@ inline EntryWriteChannel EntryWriteChannel::parse(x::json::Parser parser) {
     static_cast<BaseWriteChannel &>(result) = BaseWriteChannel::parse(parser);
     result.index = parser.field<std::uint16_t>("index");
     result.sub_index = parser.field<std::uint8_t>("sub_index");
-    result.data_type = parser.field<::x::telem::DataType>("data_type");
+    result.data_type = parser.field<std::optional<::x::telem::DataType>>("data_type");
+    result.stop_value = parser.field<double>("stop_value", 0);
     result.type = parser.field<std::string>("type");
+    if (result.data_type.has_value() && !parser.field_has_err("data_type") &&
+        result.data_type->name().empty())
+        parser.field_err("data_type", "This field is required");
     return result;
 }
 
 inline x::json::json EntryWriteChannel::to_json() const {
-    x::json::json j;
-    for (auto &[k, v]: BaseWriteChannel::to_json().items())
-        j[k] = v;
+    x::json::json j = x::json::json::object();
+    if (const auto parent = BaseWriteChannel::to_json(); parent.is_object())
+        j.update(parent);
     j["index"] = this->index;
     j["sub_index"] = this->sub_index;
-    j["data_type"] = this->data_type;
+    if (this->data_type.has_value()) j["data_type"] = *this->data_type;
+    j["stop_value"] = this->stop_value;
     j["type"] = this->type;
     return j;
 }
@@ -232,9 +296,9 @@ inline UnresolvedWriteChannel UnresolvedWriteChannel::parse(x::json::Parser pars
 }
 
 inline x::json::json UnresolvedWriteChannel::to_json() const {
-    x::json::json j;
-    for (auto &[k, v]: BaseWriteChannel::to_json().items())
-        j[k] = v;
+    x::json::json j = x::json::json::object();
+    if (const auto parent = BaseWriteChannel::to_json(); parent.is_object())
+        j.update(parent);
     j["pdo"] = this->pdo;
     j["type"] = this->type;
     return j;

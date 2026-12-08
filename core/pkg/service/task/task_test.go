@@ -11,104 +11,390 @@ package task_test
 
 import (
 	"context"
+	"fmt"
+	"maps"
 	"math"
 	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	kafkaversions "github.com/synnaxlabs/synnax/pkg/service/kafka/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
+	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/search"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
 )
 
-const testType = pagerduty.AlertTaskType
+const (
+	testType = pagerduty.AlertTaskType
+	// namedType is a task type whose config hook records the task name it receives.
+	namedType = "named"
+	// watchedType is a task type whose config hash covers the message of the status
+	// that its device field names.
+	watchedType = "watched"
+)
+
+// routingKey1 and routingKey2 are secret keys for the routing keys of alert configs.
+const (
+	routingKey1 = "6c1f4f6e-2b0a-4b8e-9d55-0e3c5f1a7b01"
+	routingKey2 = "6c1f4f6e-2b0a-4b8e-9d55-0e3c5f1a7b02"
+)
+
+// errorPath returns the path of err, or nil when err is not a path error.
+func errorPath(err error) []string {
+	pathErr, _ := errors.AsType[validate.PathError](err)
+	return pathErr.Path
+}
+
+// errorPaths returns the path of each member of a joined error.
+func errorPaths(err error) [][]string {
+	members := errors.UnwrapMulti(err)
+	if members == nil {
+		return [][]string{errorPath(err)}
+	}
+	var paths [][]string
+	for _, member := range members {
+		paths = append(paths, errorPaths(member)...)
+	}
+	return paths
+}
+
+// createRoutingKeys creates a stored secret under each key, so that an alert config
+// can name it.
+func createRoutingKeys(
+	ctx context.Context,
+	db *gorp.DB,
+	secrets *secret.Service,
+	keys ...string,
+) {
+	GinkgoHelper()
+	for _, key := range keys {
+		s := secret.Secret{Variant: secret.StoredSecret{
+			Base: secret.Base{Key: uuid.MustParse(key), Name: key},
+		}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return secrets.NewWriter(tx).Create(ctx, &s, []byte(key))
+		})).To(Succeed())
+	}
+}
+
+// brokenMessage is the status message that no watched config fits.
+const brokenMessage = "broken"
+
+// detachMessage is the status message that removes the targets of a watched config.
+const detachMessage = "detach"
+
+// openWatched opens the config store of watchedType on db, as newWatchedConfig
+// configures it, and closes it when the spec ends.
+func openWatched(
+	ctx context.Context,
+	db *gorp.DB,
+	stat *status.Service,
+) *config.Service[kafka.WriteConfig] {
+	GinkgoHelper()
+	return MustOpen(config.OpenService(ctx, newWatchedConfig(db, stat)))
+}
+
+// newWatchedConfig returns the config of the watchedType store on db. Its hash covers
+// the message of the status, read through stat, that the device field of a config
+// names. A config does not fit a status whose message is brokenMessage or no status at
+// all, and loses its targets to one whose message is detachMessage.
+func newWatchedConfig(
+	db *gorp.DB,
+	stat *status.Service,
+) config.ServiceConfig[kafka.WriteConfig] {
+	w := watchedRefs{stat: stat}
+	return config.ServiceConfig[kafka.WriteConfig]{
+		DB:          db,
+		Type:        watchedType,
+		Ladder:      kafkaversions.WriteConfigLadder,
+		SetEntryKey: (*kafka.WriteConfig).SetKey,
+		PatchEntry:  (*kafka.WriteConfig).Patch,
+		HashEntry:   (*kafka.WriteConfig).HashContent,
+		References: []gorp.Reference[uuid.UUID, kafka.WriteConfig]{
+			gorp.NewKeyReference(
+				gorp.KeyReferenceConfig[uuid.UUID, kafka.WriteConfig, string]{
+					Name:     "device",
+					Table:    "status",
+					OnDelete: gorp.Detach,
+					Kind:     gorp.Use,
+					Targets: func(c *kafka.WriteConfig) []string {
+						if c.Device == "" {
+							return nil
+						}
+						return []string{c.Device}
+					},
+					Locate: func(c *kafka.WriteConfig, t string) []string {
+						if c.Device != t {
+							return nil
+						}
+						return []string{"device"}
+					},
+					Detach: func(c *kafka.WriteConfig, _ string) { c.Device = "" },
+				},
+			),
+		},
+		HashedTables:     []string{"status"},
+		HashReferences:   w.hash,
+		CheckReferences:  w.check,
+		DetachReferences: w.detach,
+	}
+}
+
+// watchedRefs checks a watched config against the status that its device field names.
+type watchedRefs struct{ stat *status.Service }
+
+func (w watchedRefs) status(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	c *kafka.WriteConfig,
+) (status.Status[any], error) {
+	var st status.Status[any]
+	err := w.stat.NewRetrieve[any]().
+		Where(status.MatchKeys[any](c.Device)).
+		Entry(&st).
+		Exec(ctx, snap)
+	return st, err
+}
+
+func (w watchedRefs) hash(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	c *kafka.WriteConfig,
+	h *content.Hash,
+) error {
+	if c.Device == "" {
+		return nil
+	}
+	st, err := w.status(ctx, snap, c)
+	if err != nil {
+		return err
+	}
+	h.String(st.Message)
+	return nil
+}
+
+func (w watchedRefs) check(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	c *kafka.WriteConfig,
+) error {
+	if c.Device == "" {
+		return validate.PathedError(
+			validate.Errorf("the device names no status"),
+			"device",
+		)
+	}
+	st, err := w.status(ctx, snap, c)
+	if err != nil {
+		return err
+	}
+	if st.Message == brokenMessage {
+		return validate.PathedError(
+			validate.Errorf("the status of the device is broken"),
+			"device",
+		)
+	}
+	return nil
+}
+
+func (w watchedRefs) detach(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	c *kafka.WriteConfig,
+) (bool, error) {
+	if c.Device == "" {
+		return false, nil
+	}
+	st, err := w.status(ctx, snap, c)
+	if err != nil {
+		return false, err
+	}
+	if st.Message != detachMessage || len(c.Targets) == 0 {
+		return false, nil
+	}
+	c.Targets = nil
+	return true, nil
+}
+
+// setStatus stores an info status under key with the given message.
+func setStatus(
+	ctx context.Context,
+	db *gorp.DB,
+	stat *status.Service,
+	key, message string,
+) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return stat.NewWriter(tx).Set(ctx, &status.Status[any]{
+			Key:     key,
+			Name:    key,
+			Message: message,
+			Variant: status.VariantInfo,
+			Time:    telem.Now(),
+		})
+	})).To(Succeed())
+}
 
 var _ = Describe("Task", Ordered, func() {
 	var (
 		db          *gorp.DB
 		svc         *task.Service
-		otg         *ontology.Ontology
 		w           task.Writer
 		tx          gorp.Tx
 		rackService *rack.Service
 		testRack    *rack.Rack
 		stat        *status.Service
 		configs     config.Registry
+		testArc     arc.Key
+		names       []string
+		// frozenNow pins the clock of the rack monitor when it is not zero.
+		frozenNow atomic.Int64
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		db = DeferClose(gorp.Wrap(memkv.New()))
-		otg = MustOpen(ontology.Open(ctx, ontology.Config{DB: db}))
-		g := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:       db,
-			Ontology: otg,
-		}))
-		labelSvc := MustOpen(label.OpenService(ctx, label.ServiceConfig{
-			DB:       db,
-			Ontology: otg,
-			Group:    g,
+		StartRun(db.Run)
+		MustOpen(label.OpenService(ctx, label.ServiceConfig{
+			DB: db,
 		}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{
-			Ontology: otg,
-			DB:       db,
-			Group:    g,
-			Label:    labelSvc,
+			DB: db,
+		}))
+		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{
+			DB: db,
 		}))
 		rackService = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
 			DB:                  db,
-			Ontology:            otg,
-			Group:               g,
-			HostProvider:        testutil.NewStaticHostProvider(1),
+			HostKey:             1,
 			Status:              stat,
 			HealthCheckInterval: 10 * telem.Millisecond,
-			DriverRole:          MustSucceed(racktestutil.CreateDriverRole(ctx, otg)),
+			Now: func() telem.TimeStamp {
+				if t := frozenNow.Load(); t != 0 {
+					return telem.TimeStamp(t)
+				}
+				return telem.Now()
+			},
+			DriverRole: MustSucceed(
+				racktestutil.CreateDriverRole(ctx, db, roleSvc),
+			),
 		}))
-		pd := MustOpen(pagerduty.OpenService(ctx, pagerduty.ServiceConfig{DB: db}))
+		StartRun(rackService.Run)
+		secrets := secrettestutil.OpenService(ctx, db)
+		createRoutingKeys(ctx, db, secrets, routingKey1, routingKey2)
+		pd := MustOpen(pagerduty.OpenService(ctx, pagerduty.ServiceConfig{
+			DB:     db,
+			Secret: secrets,
+			Rack:   secrettestutil.CoreRack,
+		}))
+		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
+		a := arc.Arc{
+			Variant: arc.AutomationArc{
+				Base: arc.Base{
+					Key:    uuid.New(),
+					Name:   "Test Arc",
+					Source: arc.Source{Variant: arc.TextSource{}},
+				},
+			},
+		}
+		Expect(gorp.NewCreate[arc.Key, arc.Arc]().Entry(&a).Exec(ctx, db)).
+			To(Succeed())
+		testArc = a.Base().Key
 		at := MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{DB: db}))
-		lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{DB: db}))
-		configs = MustSucceed(config.NewRegistry(
-			slices.Concat(pd.Stores(), at.Stores(), lj.Stores())...,
-		))
+		lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
+			DB:     db,
+			Status: stat,
+			Device: MustOpen(device.OpenService(ctx, device.ServiceConfig{
+				DB:     db,
+				Status: stat,
+				Rack:   rackService,
+			})),
+		}))
+		named := MustOpen(
+			config.OpenService(ctx, config.ServiceConfig[kafka.ReadConfig]{
+				DB:          db,
+				Type:        namedType,
+				Ladder:      kafkaversions.ReadConfigLadder,
+				SetEntryKey: (*kafka.ReadConfig).SetKey,
+				PatchEntry:  (*kafka.ReadConfig).Patch,
+				HashEntry:   (*kafka.ReadConfig).HashContent,
+				ResolveEntry: func(
+					_ context.Context,
+					_ gorp.Snapshot,
+					name string,
+					_, _ *kafka.ReadConfig,
+				) (func(context.Context, gorp.Tx) error, error) {
+					names = append(names, name)
+					return nil, nil
+				},
+			}),
+		)
+		watched := openWatched(ctx, db, stat)
+		configs = MustSucceed(config.NewRegistry(slices.Concat(
+			pd.Stores(),
+			at.Stores(),
+			lj.Stores(),
+			[]config.Store{named, watched},
+		)...))
 		svc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
-			DB:       db,
-			Ontology: otg,
-			Group:    g,
-			Rack:     rackService,
-			Status:   stat,
-			ImEx:     imex.NewService(),
-			Configs:  configs,
+			DB:      db,
+			Rack:    rackService,
+			Status:  stat,
+			ImEx:    imex.NewService(),
+			Configs: configs,
 		}))
 		testRack = &rack.Rack{Name: "Test Rack"}
-		Expect(rackService.NewWriter(db).Create(ctx, testRack)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return rackService.NewWriter(tx).Create(ctx, testRack)
+		})).To(Succeed())
+		for _, k := range []status.Key{"st-1", "st-2", "st-a", "st-b"} {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return stat.NewWriter(tx).Set(ctx, &status.Status[any]{
+					Key:     k,
+					Name:    k,
+					Variant: status.VariantInfo,
+					Time:    telem.Now(),
+				})
+			})).To(Succeed())
+		}
 	})
-	BeforeEach(func(ctx SpecContext) {
-		tx = db.OpenTx()
+	openTx := func() {
+		tx = DeferClose(db.OpenTx())
 		w = svc.NewWriter(tx)
-	})
-	AfterEach(func(ctx SpecContext) {
-		Expect(tx.Close()).To(Succeed())
-	})
+	}
 	type frame = actions.Scoped[task.Key, task.Action]
 	collect := func() *[]frame {
 		GinkgoHelper()
@@ -121,27 +407,28 @@ var _ = Describe("Task", Ordered, func() {
 	Describe("CommandChannelKey", func() {
 		It(
 			"Should return zero when no channel service is configured",
-			func(ctx SpecContext) {
+			func() {
 				Expect(svc.CommandChannelKey()).To(Equal(channel.Key(0)))
 			},
 		)
 	})
 	Describe("StatusDetails msgpack round-trip", func() {
-		It("Should round-trip a UUID task key", func(ctx SpecContext) {
+		It("Should round-trip the details", func() {
 			original := task.StatusDetails{
-				Task:    uuid.New(),
+				Rack:    testRack.Key,
 				Running: true,
 				Cmd:     "start",
 			}
-			data := MustSucceed(msgpack.Codec.Encode(ctx, original))
+			data := MustSucceed(msgpack.Codec.Encode(original))
 			var decoded task.StatusDetails
-			Expect(msgpack.Codec.Decode(ctx, data, &decoded)).To(Succeed())
+			Expect(msgpack.Codec.Decode(data, &decoded)).To(Succeed())
 			Expect(decoded).To(Equal(original))
 		})
 	})
 
 	Describe("Create", func() {
 		It("Should mint a unique key when none is provided", func(ctx SpecContext) {
+			openTx()
 			m := &task.Task{
 				Type: testType,
 				Rack: testRack.Key,
@@ -151,7 +438,19 @@ var _ = Describe("Task", Ordered, func() {
 			Expect(m.Key).ToNot(Equal(uuid.Nil()))
 			Expect(m.Name).To(Equal("Test Task"))
 		})
+		It("Should give the config hook the name of the task", func(ctx SpecContext) {
+			openTx()
+			names = nil
+			Expect(w.Create(ctx, &task.Task{
+				Type:   namedType,
+				Rack:   testRack.Key,
+				Name:   "Created",
+				Config: msgpack.EncodedJSON{"group": "pumps"},
+			})).To(Succeed())
+			Expect(names).To(Equal([]string{"Created"}))
+		})
 		It("Should preserve a client-provided key", func(ctx SpecContext) {
+			openTx()
 			key := uuid.New()
 			m := &task.Task{
 				Type: testType,
@@ -163,12 +462,14 @@ var _ = Describe("Task", Ordered, func() {
 			Expect(m.Key).To(Equal(key))
 		})
 		It("Should create a rackless draft", func(ctx SpecContext) {
+			openTx()
 			m := &task.Task{Type: testType, Name: "Draft Task"}
 			Expect(w.Create(ctx, m)).To(Succeed())
 			Expect(m.Key).ToNot(Equal(uuid.Nil()))
 			Expect(m.Rack.IsZero()).To(BeTrue())
 		})
 		It("Should reject a task with an empty name", func(ctx SpecContext) {
+			openTx()
 			m := &task.Task{Type: testType, Rack: testRack.Key}
 			Expect(w.Create(ctx, m)).To(MatchError(ContainSubstring("name: required")))
 		})
@@ -182,7 +483,7 @@ var _ = Describe("Task", Ordered, func() {
 					Type:   testType,
 					Rack:   testRack.Key,
 					Name:   "Broadcast",
-					Config: msgpack.EncodedJSON{"routing_key": "rk-1"},
+					Config: msgpack.EncodedJSON{"routing_key": routingKey1},
 				}
 				Expect(svc.NewWriter(createTx).
 					WithDispatchKey("dk-create").
@@ -215,6 +516,7 @@ var _ = Describe("Task", Ordered, func() {
 	})
 
 	Describe("ConfigHash", func() {
+		BeforeEach(openTx)
 		create := func(ctx context.Context, config msgpack.EncodedJSON) string {
 			GinkgoHelper()
 			t := &task.Task{
@@ -228,17 +530,17 @@ var _ = Describe("Task", Ordered, func() {
 		}
 		It("Should assign a hash on create", func(ctx SpecContext) {
 			Expect(
-				create(ctx, msgpack.EncodedJSON{"routing_key": "rk-1"}),
+				create(ctx, msgpack.EncodedJSON{"routing_key": routingKey1}),
 			).ToNot(BeEmpty())
 		})
 		It(
 			"Should hash equal configs equally regardless of key order",
 			func(ctx SpecContext) {
 				first := create(ctx, msgpack.EncodedJSON{
-					"routing_key": "rk-1", "auto_start": true,
+					"routing_key": routingKey1, "auto_start": true,
 				})
 				second := create(ctx, msgpack.EncodedJSON{
-					"auto_start": true, "routing_key": "rk-1",
+					"auto_start": true, "routing_key": routingKey1,
 				})
 				Expect(first).To(Equal(second))
 			},
@@ -250,10 +552,10 @@ var _ = Describe("Task", Ordered, func() {
 				return map[string]any{"key": key, "status": "st-1"}
 			}
 			first := create(ctx, msgpack.EncodedJSON{
-				"routing_key": "rk-1", "alerts": []any{alert("a-1")},
+				"routing_key": routingKey1, "alerts": []any{alert("a-1")},
 			})
 			second := create(ctx, msgpack.EncodedJSON{
-				"routing_key": "rk-1", "alerts": []any{alert("a-2")},
+				"routing_key": routingKey1, "alerts": []any{alert("a-2")},
 			})
 			Expect(first).To(Equal(second))
 		})
@@ -268,8 +570,8 @@ var _ = Describe("Task", Ordered, func() {
 			Expect(first).ToNot(Equal(second))
 		})
 		It("Should hash differing configs differently", func(ctx SpecContext) {
-			first := create(ctx, msgpack.EncodedJSON{"routing_key": "rk-1"})
-			second := create(ctx, msgpack.EncodedJSON{"routing_key": "rk-2"})
+			first := create(ctx, msgpack.EncodedJSON{"routing_key": routingKey1})
+			second := create(ctx, msgpack.EncodedJSON{"routing_key": routingKey2})
 			Expect(first).ToNot(Equal(second))
 		})
 		It("Should hash a nil and an empty config identically", func(ctx SpecContext) {
@@ -302,16 +604,25 @@ var _ = Describe("Task", Ordered, func() {
 					Type:   testType,
 					Rack:   testRack.Key,
 					Name:   "Test Task",
-					Config: msgpack.EncodedJSON{"routing_key": "rk-1"},
+					Config: msgpack.EncodedJSON{"routing_key": routingKey1},
 				}
 				Expect(w.Create(ctx, t)).To(Succeed())
 				original := t.ConfigHash
-				t.Config = msgpack.EncodedJSON{"routing_key": "rk-2"}
-				Expect(w.Create(ctx, t)).To(Succeed())
-				Expect(t.ConfigHash).ToNot(Equal(original))
-				t.Config = msgpack.EncodedJSON{"routing_key": "rk-1"}
-				Expect(w.Create(ctx, t)).To(Succeed())
-				Expect(t.ConfigHash).To(Equal(original))
+				setRoutingKey := func(routingKey string) string {
+					GinkgoHelper()
+					MustSucceed(w.Apply(ctx, t.Key, task.NewSetAction(task.SetPayload{
+						Path:  []string{"config", "routing_key"},
+						Value: routingKey,
+					})))
+					var stored task.Task
+					Expect(svc.NewRetrieve().
+						Where(task.MatchKeys(t.Key)).
+						Entry(&stored).
+						Exec(ctx, tx)).To(Succeed())
+					return stored.ConfigHash
+				}
+				Expect(setRoutingKey(routingKey2)).ToNot(Equal(original))
+				Expect(setRoutingKey(routingKey1)).To(Equal(original))
 			},
 		)
 		It("Should ignore a client-provided hash", func(ctx SpecContext) {
@@ -319,13 +630,13 @@ var _ = Describe("Task", Ordered, func() {
 				Type:       testType,
 				Rack:       testRack.Key,
 				Name:       "Test Task",
-				Config:     msgpack.EncodedJSON{"routing_key": "rk-1"},
+				Config:     msgpack.EncodedJSON{"routing_key": routingKey1},
 				ConfigHash: "deadbeefdeadbeef",
 			}
 			Expect(w.Create(ctx, t)).To(Succeed())
 			Expect(t.ConfigHash).ToNot(Equal("deadbeefdeadbeef"))
 			Expect(t.ConfigHash).To(Equal(
-				create(ctx, msgpack.EncodedJSON{"routing_key": "rk-1"}),
+				create(ctx, msgpack.EncodedJSON{"routing_key": routingKey1}),
 			))
 		})
 		// A NaN cannot encode to JSON, so the config store must reject it before
@@ -344,7 +655,7 @@ var _ = Describe("Task", Ordered, func() {
 				Type:   testType,
 				Rack:   testRack.Key,
 				Name:   "Test Task",
-				Config: msgpack.EncodedJSON{"routing_key": "rk-1"},
+				Config: msgpack.EncodedJSON{"routing_key": routingKey1},
 			}
 			Expect(w.Create(ctx, t)).To(Succeed())
 			var retrieved task.Task
@@ -354,37 +665,111 @@ var _ = Describe("Task", Ordered, func() {
 				Exec(ctx, tx)).To(Succeed())
 			Expect(retrieved.ConfigHash).To(Equal(t.ConfigHash))
 		})
-		It(
-			"Should keep the existing hash when a snapshot's config is retained",
-			func(ctx SpecContext) {
-				t := &task.Task{
-					Type:   testType,
-					Rack:   testRack.Key,
-					Name:   "Test Task",
-					Config: msgpack.EncodedJSON{"routing_key": "rk-1"},
-				}
-				Expect(w.Create(ctx, t)).To(Succeed())
-				snap := MustSucceed(w.Copy(ctx, t.Key, "Snapshot", true))
-				Expect(snap.ConfigHash).To(Equal(t.ConfigHash))
-				edited := snap
-				edited.Config = msgpack.EncodedJSON{"routing_key": "rk-999"}
-				Expect(w.Create(ctx, &edited)).To(Succeed())
-				var retrieved task.Task
-				Expect(svc.NewRetrieve().
-					Where(task.MatchKeys(snap.Key)).
-					Entry(&retrieved).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(retrieved.ConfigHash).To(Equal(t.ConfigHash))
-			},
-		)
 	})
 
 	Describe("Config storage", func() {
+		BeforeEach(openTx)
 		It("Should reject a task with an unregistered type", func(ctx SpecContext) {
 			t := &task.Task{Type: "made_up", Rack: testRack.Key, Name: "Bad"}
 			Expect(w.Create(ctx, t)).To(MatchError(validate.ErrValidation))
 			Expect(w.Create(ctx, t)).To(MatchError(ContainSubstring("made_up")))
 		})
+		// LabJack read checks its stream rate on validation, and an alert checks its
+		// secret on write.
+		DescribeTable(
+			"Should root a refused config at the config of the task",
+			func(ctx SpecContext, taskType string, cfg msgpack.EncodedJSON, field string) {
+				Expect(w.Create(ctx, &task.Task{
+					Type:   taskType,
+					Rack:   testRack.Key,
+					Name:   "Refused Task",
+					Config: cfg,
+				})).To(WithTransform(errorPath, Equal([]string{"config", field})))
+			},
+			Entry("on validation", "labjack_read",
+				msgpack.EncodedJSON{"stream_rate": -5}, "stream_rate"),
+			Entry("on write", testType,
+				msgpack.EncodedJSON{"routing_key": uuid.New().String()}, "routing_key"),
+		)
+		DescribeTable("Should root a refused config edit at the config of the task",
+			func(
+				ctx SpecContext,
+				taskType string,
+				cfg msgpack.EncodedJSON,
+				field string,
+				value any,
+			) {
+				t := &task.Task{
+					Type:   taskType,
+					Rack:   testRack.Key,
+					Name:   "Edited Task",
+					Config: cfg,
+				}
+				Expect(w.Create(ctx, t)).To(Succeed())
+				Expect(w.Apply(ctx, t.Key, task.NewSetAction(task.SetPayload{
+					Path:  []string{"config", field},
+					Value: value,
+				}))).Error().To(WithTransform(errorPath, Equal([]string{"config", field})))
+			},
+			Entry("on validation", "labjack_read",
+				msgpack.EncodedJSON{"sample_rate": 50}, "stream_rate", -5),
+			Entry("on write", testType,
+				msgpack.EncodedJSON{"routing_key": routingKey1}, "routing_key",
+				uuid.New().String()),
+		)
+		It(
+			"Should keep a config edit error that names no path as it is",
+			func(ctx SpecContext) {
+				t := &task.Task{
+					Type:   testType,
+					Rack:   testRack.Key,
+					Name:   "Edited Task",
+					Config: msgpack.EncodedJSON{"routing_key": routingKey1},
+				}
+				Expect(w.Create(ctx, t)).To(Succeed())
+				Expect(w.Apply(ctx, t.Key, task.NewSetAction(task.SetPayload{
+					Path:  []string{"config", "made_up"},
+					Value: 1,
+				}))).Error().To(SatisfyAll(
+					MatchError(ContainSubstring("the path names no editable field")),
+					WithTransform(errorPath, BeNil()),
+				))
+			},
+		)
+		DescribeTable(
+			"Should refuse an action whose payload does not match its type",
+			func(ctx SpecContext, act task.Action, msg string) {
+				t := &task.Task{
+					Type:   testType,
+					Rack:   testRack.Key,
+					Name:   "Edited Task",
+					Config: msgpack.EncodedJSON{"routing_key": routingKey1},
+				}
+				Expect(w.Create(ctx, t)).To(Succeed())
+				Expect(w.Apply(ctx, t.Key, act)).Error().
+					To(MatchError(ContainSubstring(msg)))
+				var stored task.Task
+				Expect(svc.NewRetrieve().
+					Where(task.MatchKeys(t.Key)).
+					Entry(&stored).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(stored.Config).To(HaveKeyWithValue("routing_key", routingKey1))
+			},
+			Entry("a create that carries a set", task.Action{
+				Type: task.ActionTypeCreate,
+				Set: &task.SetPayload{
+					Path:  []string{"config", "routing_key"},
+					Value: routingKey2,
+				},
+			}, `variant "create"`),
+			Entry("a set that carries a remove", task.Action{
+				Type: task.ActionTypeSet,
+				Remove: &task.RemovePayload{
+					Path: []string{"config"},
+					Key:  "routing_key",
+				},
+			}, `variant "set"`),
+		)
 		It(
 			"Should store the config as a record under the task's key",
 			func(ctx SpecContext) {
@@ -392,51 +777,43 @@ var _ = Describe("Task", Ordered, func() {
 					Type:   testType,
 					Rack:   testRack.Key,
 					Name:   "Stored Config Task",
-					Config: msgpack.EncodedJSON{"routing_key": "rk-stored"},
+					Config: msgpack.EncodedJSON{"routing_key": routingKey1},
 				}
 				Expect(w.Create(ctx, t)).To(Succeed())
 				store := MustBeOk(configs.Store(testType))
 				data := MustSucceed(store.Read(ctx, tx, t.Key))
-				Expect(data).To(HaveKeyWithValue("routing_key", "rk-stored"))
-				Expect(t.Config).To(HaveKeyWithValue("routing_key", "rk-stored"))
+				Expect(data).To(HaveKeyWithValue("routing_key", routingKey1))
+				Expect(t.Config).To(HaveKeyWithValue("routing_key", routingKey1))
 			},
 		)
-		It(
-			"Should overwrite the record when a task is re-configured",
-			func(ctx SpecContext) {
-				t := &task.Task{
-					Type:   testType,
-					Rack:   testRack.Key,
-					Name:   "Reused Record Task",
-					Config: msgpack.EncodedJSON{"routing_key": "rk-1"},
-				}
-				Expect(w.Create(ctx, t)).To(Succeed())
-				t.Config = msgpack.EncodedJSON{"routing_key": "rk-2"}
-				Expect(w.Create(ctx, t)).To(Succeed())
-				store := MustBeOk(configs.Store(testType))
-				data := MustSucceed(store.Read(ctx, tx, t.Key))
-				Expect(data).To(HaveKeyWithValue("routing_key", "rk-2"))
-			},
-		)
-		It(
-			"Should keep the old record when a type change's config is rejected",
-			func(ctx SpecContext) {
-				t := &task.Task{
-					Type:   testType,
-					Rack:   testRack.Key,
-					Name:   "Type Change Task",
-					Config: msgpack.EncodedJSON{"routing_key": "rk-keep"},
-				}
-				Expect(w.Create(ctx, t)).To(Succeed())
-				changed := *t
-				changed.Type = arc.TaskType
-				changed.Config = msgpack.EncodedJSON{"text": math.NaN()}
-				Expect(w.Create(ctx, &changed)).To(MatchError(validate.ErrValidation))
-				store := MustBeOk(configs.Store(testType))
-				data := MustSucceed(store.Read(ctx, tx, t.Key))
-				Expect(data).To(HaveKeyWithValue("routing_key", "rk-keep"))
-			},
-		)
+		It("Should refuse a task whose key exists", func(ctx SpecContext) {
+			t := &task.Task{
+				Type:   testType,
+				Rack:   testRack.Key,
+				Name:   "Existing Task",
+				Config: msgpack.EncodedJSON{"routing_key": routingKey1},
+			}
+			Expect(w.Create(ctx, t)).To(Succeed())
+			again := &task.Task{
+				Key:    t.Key,
+				Type:   testType,
+				Rack:   testRack.Key,
+				Name:   "Again",
+				Config: msgpack.EncodedJSON{"routing_key": routingKey2},
+			}
+			Expect(w.Create(ctx, again)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("task %s already exists", t.Key)),
+			))
+			var res task.Task
+			Expect(svc.NewRetrieve().
+				Where(task.MatchKeys(t.Key)).
+				Entry(&res).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(res.Name).To(Equal("Existing Task"))
+			Expect(res.ConfigHash).To(Equal(t.ConfigHash))
+			Expect(res.Config).To(HaveKeyWithValue("routing_key", routingKey1))
+		})
 		It(
 			"Should compose the stored config on retrieve",
 			func(ctx SpecContext) {
@@ -444,7 +821,7 @@ var _ = Describe("Task", Ordered, func() {
 					Type:   testType,
 					Rack:   testRack.Key,
 					Name:   "Composed Task",
-					Config: msgpack.EncodedJSON{"routing_key": "rk-composed"},
+					Config: msgpack.EncodedJSON{"routing_key": routingKey1},
 				}
 				Expect(w.Create(ctx, t)).To(Succeed())
 				var res task.Task
@@ -452,7 +829,7 @@ var _ = Describe("Task", Ordered, func() {
 					Where(task.MatchKeys(t.Key)).
 					Entry(&res).
 					Exec(ctx, tx)).To(Succeed())
-				Expect(res.Config).To(HaveKeyWithValue("routing_key", "rk-composed"))
+				Expect(res.Config).To(HaveKeyWithValue("routing_key", routingKey1))
 				Expect(res.Config).To(HaveKey("key"))
 			},
 		)
@@ -463,7 +840,7 @@ var _ = Describe("Task", Ordered, func() {
 					Type:   testType,
 					Rack:   testRack.Key,
 					Name:   "Deleted Record Task",
-					Config: msgpack.EncodedJSON{"routing_key": "rk-del"},
+					Config: msgpack.EncodedJSON{"routing_key": routingKey1},
 				}
 				Expect(w.Create(ctx, t)).To(Succeed())
 				Expect(w.Delete(ctx, t.Key, false)).To(Succeed())
@@ -473,70 +850,10 @@ var _ = Describe("Task", Ordered, func() {
 				).Error().To(MatchError(query.ErrNotFound))
 			},
 		)
-		It(
-			"Should copy the config record when a task is copied",
-			func(ctx SpecContext) {
-				t := &task.Task{
-					Type:   testType,
-					Rack:   testRack.Key,
-					Name:   "Copy Source Task",
-					Config: msgpack.EncodedJSON{"routing_key": "rk-copy"},
-				}
-				Expect(w.Create(ctx, t)).To(Succeed())
-				copied := MustSucceed(w.Copy(ctx, t.Key, "Copied", false))
-				Expect(copied.Config).To(
-					HaveKeyWithValue("routing_key", "rk-copy"),
-				)
-				Expect(copied.Key).ToNot(Equal(t.Key))
-				store := MustBeOk(configs.Store(testType))
-				data := MustSucceed(store.Read(ctx, tx, copied.Key))
-				Expect(data).To(HaveKeyWithValue("routing_key", "rk-copy"))
-			},
-		)
-		It(
-			"Should give an internal task a resource but no group parent",
-			func(ctx SpecContext) {
-				t := &task.Task{
-					Type:     testType,
-					Rack:     testRack.Key,
-					Name:     "Internal Resource Task",
-					Internal: true,
-				}
-				Expect(w.Create(ctx, t)).To(Succeed())
-				Expect(otg.NewRetrieve().
-					WhereIDs(t.OntologyID()).
-					Exists(ctx, tx)).To(BeTrue())
-				var parents []ontology.Resource
-				Expect(otg.NewRetrieve().
-					WhereIDs(t.OntologyID()).
-					TraverseTo(ontology.ParentsTraverser).
-					Entries(&parents).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(parents).To(BeEmpty())
-			},
-		)
-		It(
-			"Should give a regular task a group parent",
-			func(ctx SpecContext) {
-				t := &task.Task{
-					Type: testType,
-					Rack: testRack.Key,
-					Name: "Parented Task",
-				}
-				Expect(w.Create(ctx, t)).To(Succeed())
-				var parents []ontology.Resource
-				Expect(otg.NewRetrieve().
-					WhereIDs(t.OntologyID()).
-					TraverseTo(ontology.ParentsTraverser).
-					Entries(&parents).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(parents).To(HaveLen(1))
-				Expect(parents[0].ID.Type).To(Equal(ontology.ResourceTypeGroup))
-			},
-		)
 	})
 
 	Describe("CreateMany", func() {
+		BeforeEach(openTx)
 		It("Should create multiple tasks", func(ctx SpecContext) {
 			tasks := []task.Task{
 				{
@@ -561,81 +878,70 @@ var _ = Describe("Task", Ordered, func() {
 		})
 	})
 
-	Describe("Copy", func() {
-		It("Should copy a task", func(ctx SpecContext) {
-			m := &task.Task{
-				Type: testType,
-				Rack: testRack.Key,
-				Name: "Test Task",
-			}
-			Expect(w.Create(ctx, m)).To(Succeed())
-			Expect(m.Name).To(Equal("Test Task"))
-			t := MustSucceed(w.Copy(ctx, m.Key, "Copied Task", false))
-			Expect(t.Key).ToNot(Equal(uuid.Nil()))
-			Expect(t.Key).ToNot(Equal(m.Key))
-		})
-
-		It("Should create a snapshot of an existing task", func(ctx SpecContext) {
-			m := &task.Task{
-				Type: testType,
-				Rack: testRack.Key,
-				Name: "Test Task",
-			}
-			Expect(w.Create(ctx, m)).To(Succeed())
-			Expect(m.Name).To(Equal("Test Task"))
-			t := MustSucceed(w.Copy(ctx, m.Key, "Snapshotted Task", true))
-			Expect(t.Key).ToNot(Equal(m.Key))
-			Expect(t.Snapshot).To(BeTrue())
-		})
-
-		It("Should reject a copy with an empty name", func(ctx SpecContext) {
-			m := &task.Task{Type: testType, Rack: testRack.Key, Name: "Test Task"}
-			Expect(w.Create(ctx, m)).To(Succeed())
-			Expect(w.Copy(ctx, m.Key, "", false)).Error().
-				To(MatchError(ContainSubstring("name: required")))
-		})
-
+	Describe("Create from a retrieved config", func() {
 		It(
-			"Should broadcast a create of the copy after the commit",
+			"Should create the same config from a retrieved task",
 			func(ctx SpecContext) {
-				m := &task.Task{
+				create := func(t *task.Task) {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.NewWriter(tx).Create(ctx, t)
+					})).To(Succeed())
+					DeferCleanup(func(ctx SpecContext) {
+						Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+							return svc.NewWriter(tx).Delete(ctx, t.Key, true)
+						})).To(Succeed())
+					})
+				}
+				retrieveConfig := func(key task.Key) msgpack.EncodedJSON {
+					GinkgoHelper()
+					var t task.Task
+					Expect(svc.NewRetrieve().
+						Where(task.MatchKeys(key)).
+						Entry(&t).
+						Exec(ctx, db)).To(Succeed())
+					delete(t.Config, "key")
+					return t.Config
+				}
+				orig := &task.Task{
+					Type: testType,
+					Rack: testRack.Key,
+					Name: "Original",
+					Config: msgpack.EncodedJSON{
+						"plain_routing_key": "plain-key",
+						"alerts": []any{
+							map[string]any{"key": "a", "status": "st-a"},
+						},
+					},
+				}
+				create(orig)
+				stored := retrieveConfig(orig.Key)
+				Expect(stored).ToNot(HaveKey("plain_routing_key"))
+				Expect(stored).To(HaveKey("routing_key"))
+				copied := &task.Task{
 					Type:   testType,
 					Rack:   testRack.Key,
-					Name:   "Original",
-					Config: msgpack.EncodedJSON{"routing_key": "rk-1"},
+					Name:   "Copied",
+					Config: maps.Clone(stored),
 				}
-				Expect(svc.NewWriter(db).Create(ctx, m)).To(Succeed())
-				frames := collect()
-				copied := MustSucceed(w.WithDispatchKey("dk-copy").
-					Copy(ctx, m.Key, "Copied", false))
-				Expect(*frames).To(BeEmpty())
-				Expect(tx.Commit(ctx)).To(Succeed())
-				DeferCleanup(func(ctx SpecContext) {
-					Expect(svc.NewWriter(db).Delete(ctx, m.Key, true)).To(Succeed())
-					Expect(
-						svc.NewWriter(db).Delete(ctx, copied.Key, true),
-					).To(Succeed())
-				})
-				Expect(*frames).To(HaveLen(1))
-				f := (*frames)[0]
-				Expect(f.Key).To(Equal(copied.Key))
-				Expect(f.DispatchKey).To(Equal("dk-copy"))
-				Expect(f.Actions).To(Equal([]task.Action{
-					task.NewCreateAction(task.CreatePayload{Task: copied}),
-				}))
-				Expect(copied.Config).To(HaveKeyWithValue("routing_key", "rk-1"))
+				create(copied)
+				Expect(retrieveConfig(copied.Key)).To(Equal(stored))
 			},
 		)
 	})
 
 	Describe("Dispatch", func() {
-		// Dispatch commits on its own, so its tasks commit too and are deleted after
-		// each spec.
+		// Each dispatch commits in a transaction of its own, so its tasks commit too
+		// and are deleted after each spec.
 		createCommitted := func(ctx context.Context, t *task.Task) {
 			GinkgoHelper()
-			Expect(svc.NewWriter(db).Create(ctx, t)).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, t)
+			})).To(Succeed())
 			DeferCleanup(func(ctx SpecContext) {
-				Expect(svc.NewWriter(db).Delete(ctx, t.Key, true)).To(Succeed())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Delete(ctx, t.Key, true)
+				})).To(Succeed())
 			})
 		}
 		var alerts *task.Task
@@ -645,7 +951,7 @@ var _ = Describe("Task", Ordered, func() {
 				Rack: testRack.Key,
 				Name: "Alerts",
 				Config: msgpack.EncodedJSON{
-					"routing_key": "rk-1",
+					"routing_key": routingKey1,
 					"alerts":      []any{map[string]any{"key": "a", "status": "st-a"}},
 				},
 			}
@@ -654,13 +960,30 @@ var _ = Describe("Task", Ordered, func() {
 		set := func(path []string, value any) task.Action {
 			return task.NewSetAction(task.SetPayload{Path: path, Value: value})
 		}
+		dispatch := func(
+			ctx context.Context,
+			key task.Key,
+			dispatchKey string,
+			acts []task.Action,
+		) ([]task.Action, error) {
+			var added []task.Action
+			if err := db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				added, err = svc.NewWriter(tx).
+					WithDispatchKey(dispatchKey).
+					Apply(ctx, key, acts...)
+				return err
+			}); err != nil {
+				return nil, err
+			}
+			return added, nil
+		}
 		retrieve := func(ctx context.Context, key task.Key) task.Task {
 			GinkgoHelper()
 			var res task.Task
 			Expect(svc.NewRetrieve().
 				Where(task.MatchKeys(key)).
 				Entry(&res).
-				Exec(ctx, nil)).To(Succeed())
+				Exec(ctx, db)).To(Succeed())
 			return res
 		}
 		expectUnchanged := func(ctx context.Context) {
@@ -671,27 +994,45 @@ var _ = Describe("Task", Ordered, func() {
 			Expect(res.ConfigHash).To(Equal(alerts.ConfigHash))
 		}
 
+		It("Should give the config hook the name that the batch sets", func(
+			ctx SpecContext,
+		) {
+			named := &task.Task{
+				Type:   namedType,
+				Rack:   testRack.Key,
+				Name:   "Before",
+				Config: msgpack.EncodedJSON{"group": "pumps"},
+			}
+			createCommitted(ctx, named)
+			names = nil
+			MustSucceed(dispatch(ctx, named.Key, "dk", []task.Action{
+				set([]string{"name"}, "After"),
+				set([]string{"config", "group"}, "valves"),
+			}))
+			Expect(names).To(Equal([]string{"After"}))
+		})
+
 		It("Should store the new config and its hash", func(ctx SpecContext) {
-			MustSucceed(svc.Dispatch(ctx, alerts.Key, "dk", []task.Action{
-				set([]string{"config", "routing_key"}, "rk-2"),
+			MustSucceed(dispatch(ctx, alerts.Key, "dk", []task.Action{
+				set([]string{"config", "routing_key"}, routingKey2),
 			}))
 			res := retrieve(ctx, alerts.Key)
-			Expect(res.Config["routing_key"]).To(Equal("rk-2"))
+			Expect(res.Config["routing_key"]).To(Equal(routingKey2))
 			Expect(res.ConfigHash).ToNot(Equal(alerts.ConfigHash))
 		})
 
 		It("Should hash the config as a create of the same config does", func(
 			ctx SpecContext,
 		) {
-			MustSucceed(svc.Dispatch(ctx, alerts.Key, "dk", []task.Action{
-				set([]string{"config", "routing_key"}, "rk-2"),
+			MustSucceed(dispatch(ctx, alerts.Key, "dk", []task.Action{
+				set([]string{"config", "routing_key"}, routingKey2),
 			}))
 			same := &task.Task{
 				Type: testType,
 				Rack: testRack.Key,
 				Name: "Same",
 				Config: msgpack.EncodedJSON{
-					"routing_key": "rk-2",
+					"routing_key": routingKey2,
 					"alerts":      []any{map[string]any{"key": "a", "status": "st-a"}},
 				},
 			}
@@ -700,7 +1041,7 @@ var _ = Describe("Task", Ordered, func() {
 		})
 
 		It("Should apply list actions to the config", func(ctx SpecContext) {
-			MustSucceed(svc.Dispatch(ctx, alerts.Key, "dk", []task.Action{
+			MustSucceed(dispatch(ctx, alerts.Key, "dk", []task.Action{
 				task.NewInsertAction(task.InsertPayload{
 					Path:  []string{"config", "alerts"},
 					Value: map[string]any{"key": "b", "status": "st-b"},
@@ -721,25 +1062,61 @@ var _ = Describe("Task", Ordered, func() {
 			))
 		})
 
+		It("Should set a field of a list entry by its key", func(ctx SpecContext) {
+			MustSucceed(dispatch(ctx, alerts.Key, "dk", []task.Action{
+				set([]string{"config", "alerts", "a", "status"}, "st-b"),
+			}))
+			Expect(retrieve(ctx, alerts.Key).Config["alerts"]).To(HaveExactElements(
+				SatisfyAll(
+					HaveKeyWithValue("key", "a"),
+					HaveKeyWithValue("status", "st-b"),
+				),
+			))
+		})
+
+		It("Should do nothing for a path through a missing list entry", func(
+			ctx SpecContext,
+		) {
+			computed := MustSucceed(dispatch(ctx, alerts.Key, "dk", []task.Action{
+				set([]string{"config", "alerts", "z", "status"}, "st-b"),
+			}))
+			Expect(computed).To(Equal([]task.Action{
+				set([]string{"config_hash"}, alerts.ConfigHash),
+			}))
+			expectUnchanged(ctx)
+		})
+
+		It("Should leave the config and its hash alone for a rename", func(
+			ctx SpecContext,
+		) {
+			computed := MustSucceed(dispatch(ctx, alerts.Key, "dk", []task.Action{
+				set([]string{"name"}, "Renamed"),
+			}))
+			Expect(computed).To(BeEmpty())
+			res := retrieve(ctx, alerts.Key)
+			Expect(res.Config).To(Equal(alerts.Config))
+			Expect(res.ConfigHash).To(Equal(alerts.ConfigHash))
+		})
+
 		It("Should rename the task and its status", func(ctx SpecContext) {
-			MustSucceed(svc.Dispatch(ctx, alerts.Key, "dk", []task.Action{
+			MustSucceed(dispatch(ctx, alerts.Key, "dk", []task.Action{
 				set([]string{"name"}, "Renamed"),
 			}))
 			Expect(retrieve(ctx, alerts.Key).Name).To(Equal("Renamed"))
 			var renamed task.Status
 			Expect(stat.NewRetrieve[task.StatusDetails]().
-				Where(status.MatchKeys[task.StatusDetails](
-					alerts.OntologyID().String(),
-				)).
+				Where(status.MatchOwners[task.StatusDetails](alerts.ResourceID())).
 				Entry(&renamed).
-				Exec(ctx, nil)).To(Succeed())
+				Exec(ctx, db)).To(Succeed())
 			Expect(renamed.Name).To(Equal("Renamed"))
 		})
 
 		It("Should rename a task that has no status", func(ctx SpecContext) {
-			Expect(stat.NewWriter(db).Delete(ctx, alerts.OntologyID().String())).
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return stat.NewWriter(tx).DeleteOwned(ctx, alerts.ResourceID())
+			})).
 				To(Succeed())
-			MustSucceed(svc.Dispatch(ctx, alerts.Key, "dk", []task.Action{
+			MustSucceed(dispatch(ctx, alerts.Key, "dk", []task.Action{
 				set([]string{"name"}, "Renamed"),
 			}))
 			Expect(retrieve(ctx, alerts.Key).Name).To(Equal("Renamed"))
@@ -747,21 +1124,23 @@ var _ = Describe("Task", Ordered, func() {
 
 		It("Should move the task to another rack", func(ctx SpecContext) {
 			other := &rack.Rack{Name: "Other Rack"}
-			Expect(rackService.NewWriter(db).Create(ctx, other)).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return rackService.NewWriter(tx).Create(ctx, other)
+			})).To(Succeed())
 			DeferCleanup(func(ctx SpecContext) {
-				Expect(
-					rackService.NewWriter(db).DeleteGuard(ctx, other.Key, nil),
-				).To(Succeed())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return rackService.NewWriter(tx).Delete(ctx, nil, other.Key)
+				})).To(Succeed())
 			})
-			MustSucceed(svc.Dispatch(ctx, alerts.Key, "dk", []task.Action{
+			MustSucceed(dispatch(ctx, alerts.Key, "dk", []task.Action{
 				set([]string{"rack"}, other.Key),
 			}))
 			Expect(retrieve(ctx, alerts.Key).Rack).To(Equal(other.Key))
 		})
 
 		It("Should apply none of the actions when one fails", func(ctx SpecContext) {
-			Expect(svc.Dispatch(ctx, alerts.Key, "dk", []task.Action{
-				set([]string{"config", "routing_key"}, "rk-2"),
+			Expect(dispatch(ctx, alerts.Key, "dk", []task.Action{
+				set([]string{"config", "routing_key"}, routingKey2),
 				set([]string{"type"}, "arc"),
 			})).Error().To(MatchError(validate.ErrValidation))
 			expectUnchanged(ctx)
@@ -770,11 +1149,11 @@ var _ = Describe("Task", Ordered, func() {
 		It("Should reject a member the config does not declare", func(
 			ctx SpecContext,
 		) {
-			Expect(svc.Dispatch(ctx, alerts.Key, "dk", []task.Action{
-				set([]string{"config", "routng_key"}, "rk-2"),
+			Expect(dispatch(ctx, alerts.Key, "dk", []task.Action{
+				set([]string{"config", "routng_key"}, routingKey2),
 			})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(`unknown object member name "routng_key"`)),
+				MatchError(ContainSubstring("the path names no editable field")),
 			))
 			expectUnchanged(ctx)
 		})
@@ -784,69 +1163,36 @@ var _ = Describe("Task", Ordered, func() {
 				Type:   arctask.Type,
 				Rack:   testRack.Key,
 				Name:   "Arc",
-				Config: msgpack.EncodedJSON{"arc_key": uuid.New().String()},
+				Config: msgpack.EncodedJSON{"arc_key": testArc.String()},
 			}
 			createCommitted(ctx, arcTask)
-			Expect(svc.Dispatch(ctx, arcTask.Key, "dk", []task.Action{
+			Expect(dispatch(ctx, arcTask.Key, "dk", []task.Action{
 				set([]string{"config", "performance"}, "BOGUS"),
-			})).Error().To(MatchError(ContainSubstring("invalid performance: BOGUS")))
+			})).Error().
+				To(MatchError(ContainSubstring("invalid performance: BOGUS")))
 		})
 
 		It("Should reject an empty name", func(ctx SpecContext) {
-			Expect(svc.Dispatch(ctx, alerts.Key, "dk", []task.Action{
+			Expect(dispatch(ctx, alerts.Key, "dk", []task.Action{
 				set([]string{"name"}, ""),
 			})).Error().To(MatchError(ContainSubstring("name: required")))
 			expectUnchanged(ctx)
 		})
 
 		It("Should reject a create", func(ctx SpecContext) {
-			Expect(svc.Dispatch(ctx, alerts.Key, "dk", []task.Action{
-				task.NewCreateAction(task.CreatePayload{Task: *alerts}),
+			overwritten := *alerts
+			overwritten.Name = "Overwritten"
+			Expect(dispatch(ctx, alerts.Key, "dk", []task.Action{
+				task.NewCreateAction(task.CreatePayload{Task: overwritten}),
 			})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("only the Core dispatches a task create")),
 			))
-		})
-
-		It("Should rename a snapshot, keeping its config", func(ctx SpecContext) {
-			snap := &task.Task{
-				Type:     testType,
-				Rack:     testRack.Key,
-				Name:     "Snapshot",
-				Snapshot: true,
-			}
-			createCommitted(ctx, snap)
-			MustSucceed(svc.Dispatch(ctx, snap.Key, "dk", []task.Action{
-				set([]string{"name"}, "Renamed"),
-			}))
-			res := retrieve(ctx, snap.Key)
-			Expect(res.Name).To(Equal("Renamed"))
-			Expect(res.Snapshot).To(BeTrue())
-			Expect(res.ConfigHash).To(Equal(snap.ConfigHash))
-		})
-
-		It("Should reject any other edit to a snapshot", func(ctx SpecContext) {
-			snap := &task.Task{
-				Type:     testType,
-				Rack:     testRack.Key,
-				Name:     "Snapshot",
-				Snapshot: true,
-			}
-			createCommitted(ctx, snap)
-			Expect(svc.Dispatch(ctx, snap.Key, "dk", []task.Action{
-				set([]string{"name"}, "Renamed"),
-				set([]string{"config", "routing_key"}, "rk-2"),
-			})).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(
-					ContainSubstring("is a snapshot, so only its name can change"),
-				),
-			))
-			Expect(retrieve(ctx, snap.Key).Name).To(Equal("Snapshot"))
+			expectUnchanged(ctx)
 		})
 
 		It("Should return not found for a missing task", func(ctx SpecContext) {
-			Expect(svc.Dispatch(ctx, uuid.New(), "dk", []task.Action{
+			Expect(dispatch(ctx, uuid.New(), "dk", []task.Action{
 				set([]string{"name"}, "Renamed"),
 			})).Error().To(MatchError(query.ErrNotFound))
 		})
@@ -855,8 +1201,8 @@ var _ = Describe("Task", Ordered, func() {
 			ctx SpecContext,
 		) {
 			frames := collect()
-			acts := []task.Action{set([]string{"config", "routing_key"}, "rk-2")}
-			computed := MustSucceed(svc.Dispatch(ctx, alerts.Key, "dk-1", acts))
+			acts := []task.Action{set([]string{"config", "routing_key"}, routingKey2)}
+			computed := MustSucceed(dispatch(ctx, alerts.Key, "dk-1", acts))
 			hash := retrieve(ctx, alerts.Key).ConfigHash
 			Expect(
 				computed,
@@ -866,7 +1212,7 @@ var _ = Describe("Task", Ordered, func() {
 			Expect(f.Key).To(Equal(alerts.Key))
 			Expect(f.DispatchKey).To(Equal("dk-1"))
 			Expect(f.Seq).To(BeNumerically(">", 0))
-			Expect(f.Actions).To(Equal(append(acts, computed...)))
+			Expect(f.Actions).To(Equal(slices.Concat(acts, computed)))
 		})
 
 		It(
@@ -879,14 +1225,17 @@ var _ = Describe("Task", Ordered, func() {
 					Rack: testRack.Key,
 					Name: "Arc",
 					Config: msgpack.EncodedJSON{
-						"arc_key":     uuid.New().String(),
+						"arc_key":     testArc.String(),
 						"performance": "high",
 					},
 				}
 				createCommitted(ctx, arcTask)
 				frames := collect()
-				acts := []task.Action{set([]string{"config", "performance"}, "")}
-				computed := MustSucceed(svc.Dispatch(ctx, arcTask.Key, "dk", acts))
+				acts := []task.Action{task.NewRemoveAction(task.RemovePayload{
+					Path: []string{"config"},
+					Key:  "performance",
+				})}
+				computed := MustSucceed(dispatch(ctx, arcTask.Key, "dk", acts))
 				stored := retrieve(ctx, arcTask.Key)
 				Expect(stored.Config).To(HaveKeyWithValue("performance", "auto"))
 				Expect(computed).To(Equal([]task.Action{
@@ -894,20 +1243,367 @@ var _ = Describe("Task", Ordered, func() {
 					set([]string{"config_hash"}, stored.ConfigHash),
 				}))
 				Expect(*frames).To(HaveLen(1))
-				Expect((*frames)[0].Actions).To(Equal(append(acts, computed...)))
+				Expect((*frames)[0].Actions).To(Equal(slices.Concat(acts, computed)))
 			},
 		)
 
 		It("Should not broadcast a rejected dispatch", func(ctx SpecContext) {
 			frames := collect()
-			Expect(svc.Dispatch(ctx, alerts.Key, "dk", []task.Action{
+			Expect(dispatch(ctx, alerts.Key, "dk", []task.Action{
 				set([]string{"type"}, "arc"),
 			})).Error().To(MatchError(validate.ErrValidation))
 			Expect(*frames).To(BeEmpty())
 		})
+
+		It("Should hash and broadcast a config that a status delete detaches", func(
+			ctx SpecContext,
+		) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return stat.NewWriter(tx).Set(ctx, &status.Status[any]{
+					Key:     "st-detach",
+					Name:    "st-detach",
+					Variant: status.VariantInfo,
+					Time:    telem.Now(),
+				})
+			})).To(Succeed())
+			detached := &task.Task{
+				Type: testType,
+				Rack: testRack.Key,
+				Name: "Detached",
+				Config: msgpack.EncodedJSON{
+					"routing_key": routingKey1,
+					"alerts": []any{
+						map[string]any{"key": "a", "status": "st-detach"},
+					},
+				},
+			}
+			createCommitted(ctx, detached)
+			frames := collect()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return stat.NewWriter(tx).Delete(ctx, "st-detach")
+			})).To(Succeed())
+			stored := retrieve(ctx, detached.Key)
+			Expect(stored.Config["alerts"]).To(HaveExactElements(
+				HaveKeyWithValue("status", ""),
+			))
+			twin := &task.Task{
+				Type:   testType,
+				Rack:   testRack.Key,
+				Name:   "Twin",
+				Config: stored.Config,
+			}
+			Expect(svc.NewWriter(DeferClose(db.OpenTx())).Create(ctx, twin)).
+				To(Succeed())
+			Expect(stored.ConfigHash).To(Equal(twin.ConfigHash))
+			Expect(stored.ConfigHash).ToNot(Equal(detached.ConfigHash))
+			Expect(*frames).To(HaveLen(1))
+			Expect((*frames)[0].Key).To(Equal(detached.Key))
+			Expect((*frames)[0].Actions).To(Equal([]task.Action{
+				set([]string{"config"}, stored.Config),
+				set([]string{"config_hash"}, stored.ConfigHash),
+			}))
+		})
+
+		Describe("A config whose hash covers a record it uses", func() {
+			var (
+				watched *task.Task
+				store   config.Store
+			)
+			stored := func(ctx context.Context) string {
+				GinkgoHelper()
+				return retrieve(ctx, watched.Key).ConfigHash
+			}
+			current := func(ctx context.Context) string {
+				GinkgoHelper()
+				return MustSucceed(store.Hash(ctx, db, watched.Key))
+			}
+			BeforeEach(func(ctx SpecContext) {
+				store = MustBeOk(configs.Store(watchedType))
+				setStatus(ctx, db, stat, "st-watch", "a")
+				watched = &task.Task{
+					Type:   watchedType,
+					Rack:   testRack.Key,
+					Name:   "Watched",
+					Config: msgpack.EncodedJSON{"device": "st-watch"},
+				}
+				createCommitted(ctx, watched)
+			})
+
+			It("Should store a hash that covers the record on create", func(
+				ctx SpecContext,
+			) {
+				Expect(stored(ctx)).To(Equal(current(ctx)))
+			})
+
+			It("Should store a hash that covers the record on a config edit", func(
+				ctx SpecContext,
+			) {
+				setStatus(ctx, db, stat, "st-other", "b")
+				Expect(dispatch(ctx, watched.Key, "dk", []task.Action{
+					set([]string{"config", "device"}, "st-other"),
+				})).Error().ToNot(HaveOccurred())
+				Expect(stored(ctx)).ToNot(Equal(watched.ConfigHash))
+				Expect(stored(ctx)).To(Equal(current(ctx)))
+			})
+
+			It("Should store and broadcast a new hash when the record changes", func(
+				ctx SpecContext,
+			) {
+				frames := collect()
+				setStatus(ctx, db, stat, "st-watch", "b")
+				Expect(stored(ctx)).ToNot(Equal(watched.ConfigHash))
+				Expect(stored(ctx)).To(Equal(current(ctx)))
+				Expect(*frames).To(HaveLen(1))
+				Expect((*frames)[0].Key).To(Equal(watched.Key))
+				Expect((*frames)[0].Actions).To(Equal([]task.Action{
+					set([]string{"config_hash"}, stored(ctx)),
+				}))
+			})
+
+			It("Should not broadcast when the record's change leaves the hash", func(
+				ctx SpecContext,
+			) {
+				frames := collect()
+				setStatus(ctx, db, stat, "st-watch", "a")
+				Expect(stored(ctx)).To(Equal(watched.ConfigHash))
+				Expect(*frames).To(BeEmpty())
+			})
+
+			// taskStatus returns the status of the watched task.
+			taskStatus := func(ctx context.Context) task.Status {
+				GinkgoHelper()
+				var st task.Status
+				Expect(stat.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](watched.ResourceID())).
+					Entry(&st).
+					Exec(ctx, db)).To(Succeed())
+				return st
+			}
+			// setTaskStatus stores st as the status of the watched task.
+			setTaskStatus := func(ctx context.Context, st task.Status) {
+				GinkgoHelper()
+				st.Key = taskStatus(ctx).Key
+				st.Owner = new(watched.ResourceID())
+				st.Name = watched.Name
+				st.Time = telem.Now()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return stat.NewWriter(tx).Set(ctx, &st)
+				})).To(Succeed())
+			}
+			const unfitDescription = "The status of the device is broken. Change " +
+				"the config, then deploy the task."
+
+			It("Should report a record write that the config no longer fits on the "+
+				"task status", func(ctx SpecContext) {
+				frames := collect()
+				setStatus(ctx, db, stat, "st-watch", brokenMessage)
+				Expect(stored(ctx)).To(Equal(current(ctx)))
+				Expect(*frames).To(HaveLen(1))
+				st := taskStatus(ctx)
+				Expect(st.Variant).To(Equal(status.VariantError))
+				Expect(st.Message).To(Equal("Task cannot start"))
+				Expect(st.Description).To(Equal(unfitDescription))
+			})
+
+			It("Should report a config edit that does not fit on a task that was "+
+				"never deployed", func(ctx SpecContext) {
+				setStatus(ctx, db, stat, "st-other", brokenMessage)
+				Expect(dispatch(ctx, watched.Key, "dk", []task.Action{
+					set([]string{"config", "device"}, "st-other"),
+				})).Error().ToNot(HaveOccurred())
+				st := taskStatus(ctx)
+				Expect(st.Variant).To(Equal(status.VariantError))
+				Expect(st.Message).To(Equal("Task cannot start"))
+				Expect(st.Description).To(Equal(unfitDescription))
+				Expect(st.Details.ConfigHash).To(BeEmpty())
+			})
+
+			It("Should keep the details of a running instance in the error", func(
+				ctx SpecContext,
+			) {
+				// A running status that names the test rack ends its outage, so the
+				// monitor copies a new outage onto running tasks. The frozen clock
+				// holds it off until the checks end, and the wait keeps it out of later
+				// specs.
+				frozenNow.Store(int64(telem.Now()))
+				DeferCleanup(func() { frozenNow.Store(0) })
+				details := task.StatusDetails{
+					Running:    true,
+					ConfigHash: watched.ConfigHash,
+					Rack:       testRack.Key,
+				}
+				setTaskStatus(ctx, task.Status{
+					Variant: status.VariantSuccess,
+					Message: "Task running",
+					Details: details,
+				})
+				setStatus(ctx, db, stat, "st-watch", brokenMessage)
+				st := taskStatus(ctx)
+				Expect(st.Variant).To(Equal(status.VariantError))
+				Expect(st.Description).To(Equal(
+					"The task still runs its last deployed config. " + unfitDescription,
+				))
+				Expect(st.Details).To(Equal(details))
+				frozenNow.Store(0)
+				Eventually(func(g Gomega) {
+					g.Expect(taskStatus(ctx).Message).
+						To(Equal("Task stopped responding"))
+				}).Should(Succeed())
+			})
+
+			It("Should restore the placeholder once the config of a task that was "+
+				"never deployed fits again", func(ctx SpecContext) {
+				setStatus(ctx, db, stat, "st-watch", brokenMessage)
+				setStatus(ctx, db, stat, "st-watch", "c")
+				st := taskStatus(ctx)
+				Expect(st.Variant).To(Equal(status.VariantDisabled))
+				Expect(st.Message).To(Equal("Task not deployed"))
+			})
+
+			DescribeTable("Should name the state of a deployed task once its config "+
+				"fits again",
+				func(
+					ctx SpecContext,
+					running bool,
+					message string,
+					variant status.Variant,
+					expected, description string,
+				) {
+					setTaskStatus(ctx, task.Status{
+						Variant: status.VariantSuccess,
+						Message: "Task running",
+						Details: task.StatusDetails{
+							Running:    running,
+							ConfigHash: watched.ConfigHash,
+						},
+					})
+					setStatus(ctx, db, stat, "st-watch", brokenMessage)
+					setStatus(ctx, db, stat, "st-watch", message)
+					st := taskStatus(ctx)
+					Expect(st.Variant).To(Equal(variant))
+					Expect(st.Message).To(Equal(expected))
+					Expect(st.Description).To(Equal(description))
+					Expect(st.Details.Running).To(Equal(running))
+				},
+				Entry("running its current config", true, "a",
+					status.VariantSuccess, "Task running", ""),
+				Entry("running an older config", true, "c",
+					status.VariantSuccess, "Task running",
+					"The task still runs its last deployed config. Deploy the task "+
+						"to run the new one."),
+				Entry("stopped", false, "c", status.VariantInfo, "Task can start",
+					"Deploy the task to run the new config."),
+			)
+
+			It("Should report a record delete that the config no longer fits, in "+
+				"place of an earlier error", func(ctx SpecContext) {
+				setStatus(ctx, db, stat, "st-watch", brokenMessage)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return stat.NewWriter(tx).Delete(ctx, "st-watch")
+				})).To(Succeed())
+				Expect(MustSucceed(store.Read(ctx, db, watched.Key))["device"]).
+					To(BeEmpty())
+				st := taskStatus(ctx)
+				Expect(st.Variant).To(Equal(status.VariantError))
+				Expect(st.Description).To(Equal("The device names no status. Change " +
+					"the config, then deploy the task."))
+			})
+
+			It("Should store, return, and broadcast the error status of a created "+
+				"config that cannot start", func(ctx SpecContext) {
+				setStatus(ctx, db, stat, "st-watch", brokenMessage)
+				frames := collect()
+				created := &task.Task{
+					Type:   watchedType,
+					Rack:   testRack.Key,
+					Name:   "Created",
+					Config: msgpack.EncodedJSON{"device": "st-watch"},
+					Status: &task.Status{
+						Variant: status.VariantSuccess,
+						Message: "Task running",
+						Time:    telem.Now(),
+					},
+				}
+				createCommitted(ctx, created)
+				var st task.Status
+				Expect(stat.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](created.ResourceID())).
+					Entry(&st).
+					Exec(ctx, db)).To(Succeed())
+				Expect(st.Variant).To(Equal(status.VariantError))
+				Expect(st.Message).To(Equal("Task cannot start"))
+				Expect(st.Description).To(Equal(unfitDescription))
+				Expect(created.Status).To(HaveValue(Equal(st)))
+				Expect(*frames).To(HaveExactElements(HaveField(
+					"Actions",
+					HaveExactElements(
+						HaveField("Create.Task.Status", HaveValue(Equal(st))),
+					),
+				)))
+			})
+
+			It("Should replace the error when a config edit makes the config fit",
+				func(ctx SpecContext) {
+					setStatus(ctx, db, stat, "st-watch", brokenMessage)
+					setStatus(ctx, db, stat, "st-other", "b")
+					Expect(dispatch(ctx, watched.Key, "dk", []task.Action{
+						set([]string{"config", "device"}, "st-other"),
+					})).Error().ToNot(HaveOccurred())
+					Expect(taskStatus(ctx).Message).To(Equal("Task not deployed"))
+				},
+			)
+
+			It("Should leave the status of a task whose config fits", func(
+				ctx SpecContext,
+			) {
+				before := taskStatus(ctx)
+				setStatus(ctx, db, stat, "st-watch", "b")
+				Expect(taskStatus(ctx)).To(Equal(before))
+			})
+
+			It("Should remove the parts of the config that the record no longer "+
+				"holds, and broadcast the config", func(ctx SpecContext) {
+				Expect(dispatch(ctx, watched.Key, "dk", []task.Action{
+					set([]string{"config", "targets"}, []any{map[string]any{
+						"key": "t", "topic": "plant",
+					}}),
+				})).Error().ToNot(HaveOccurred())
+				frames := collect()
+				setStatus(ctx, db, stat, "st-watch", detachMessage)
+				cfg := MustSucceed(store.Read(ctx, db, watched.Key))
+				Expect(cfg["targets"]).To(BeEmpty())
+				Expect(stored(ctx)).To(Equal(current(ctx)))
+				Expect(*frames).To(HaveLen(1))
+				Expect((*frames)[0].Actions).To(Equal([]task.Action{
+					set([]string{"config"}, cfg),
+					set([]string{"config_hash"}, stored(ctx)),
+				}))
+			})
+		})
+	})
+
+	It("Should retrieve a task and its config through a snapshot", func(
+		ctx SpecContext,
+	) {
+		t := &task.Task{
+			Type:   testType,
+			Rack:   testRack.Key,
+			Name:   "Snapshot Task",
+			Config: msgpack.EncodedJSON{"routing_key": routingKey1},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, t)
+		})).To(Succeed())
+		var res task.Task
+		Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+			return svc.NewRetrieve().Where(task.MatchKeys(t.Key)).Entry(&res).
+				Exec(ctx, snap)
+		})).To(Succeed())
+		Expect(res.Config).To(HaveKeyWithValue("routing_key", routingKey1))
 	})
 
 	Describe("Retrieve", func() {
+		BeforeEach(openTx)
 		It("Should correctly retrieve a task", func(ctx SpecContext) {
 			m := &task.Task{
 				Type: testType,
@@ -929,68 +1625,48 @@ var _ = Describe("Task", Ordered, func() {
 			Expect(res).To(Equal(expected))
 		})
 
-		It("Should filter tasks by snapshot status", func(ctx SpecContext) {
-			regular := &task.Task{
-				Type: testType,
-				Rack: testRack.Key,
-				Name: "Regular Task",
+		It("Should resume strictly past the key", func(ctx SpecContext) {
+			keys := make([]task.Key, 3)
+			for i := range keys {
+				t := &task.Task{Type: testType, Rack: testRack.Key, Name: "Paged"}
+				Expect(w.Create(ctx, t)).To(Succeed())
+				keys[i] = t.Key
 			}
-			Expect(w.Create(ctx, regular)).To(Succeed())
-			snapshot := &task.Task{
-				Type:     testType,
-				Rack:     testRack.Key,
-				Name:     "Snapshot Task",
-				Snapshot: true,
-			}
-			Expect(w.Create(ctx, snapshot)).To(Succeed())
-			var snapshots []task.Task
-			Expect(
-				svc.NewRetrieve().
-					Where(task.MatchSnapshot(true)).
-					Entries(&snapshots).
-					Exec(ctx, tx),
-			).To(Succeed())
-			Expect(snapshots).To(HaveLen(1))
-			Expect(snapshots[0].Name).To(Equal("Snapshot Task"))
-			Expect(snapshots[0].Snapshot).To(BeTrue())
-			var regulars []task.Task
-			Expect(
-				svc.NewRetrieve().
-					Where(task.MatchSnapshot(false)).
-					Entries(&regulars).
-					Exec(ctx, tx),
-			).To(Succeed())
-			Expect(regulars).ToNot(BeEmpty())
-			for _, t := range regulars {
-				Expect(t.Snapshot).To(BeFalse())
-			}
+			// Each key's cursor drops it and the keys before it in storage order.
+			counts := lo.Map(keys, func(k task.Key, _ int) int {
+				var res []task.Task
+				Expect(svc.NewRetrieve().
+					Where(task.MatchKeys(keys...)).
+					After(k).
+					Entries(&res).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(res).NotTo(ContainElement(HaveField("Key", k)))
+				return len(res)
+			})
+			Expect(counts).To(ConsistOf(0, 1, 2))
 		})
 
-		It("Should combine MatchSnapshot with other filters", func(ctx SpecContext) {
-			snapshot1 := &task.Task{
-				Type:     testType,
-				Rack:     testRack.Key,
-				Name:     "Snapshot Task 1",
-				Snapshot: true,
-			}
-			Expect(w.Create(ctx, snapshot1)).To(Succeed())
-			snapshot2 := &task.Task{
-				Type:     testType,
-				Rack:     testRack.Key,
-				Name:     "Snapshot Task 2",
-				Snapshot: true,
-			}
-			Expect(w.Create(ctx, snapshot2)).To(Succeed())
-			var res task.Task
-			Expect(
-				svc.NewRetrieve().
-					Where(task.And(task.MatchSnapshot(true), task.MatchNames("Snapshot Task 1"))).
-					Entry(&res).
-					Exec(ctx, tx),
-			).To(Succeed())
-			Expect(res.Name).To(Equal("Snapshot Task 1"))
-			Expect(res.Snapshot).To(BeTrue())
-		})
+		It(
+			"Should fail to filter by Arc on a service that cannot match Arcs",
+			func(ctx SpecContext) {
+				Expect(svc.NewRetrieve().
+					Where(task.MatchArcs(testArc)).
+					Entries(&[]task.Task{}).
+					Exec(ctx, tx)).
+					To(MatchError("this task service cannot filter tasks by Arc"))
+			},
+		)
+
+		It(
+			"Should fail to filter by ICD on a service that cannot match ICDs",
+			func(ctx SpecContext) {
+				Expect(svc.NewRetrieve().
+					Where(task.MatchICDs(uuid.New())).
+					Entries(&[]task.Task{}).
+					Exec(ctx, tx)).
+					To(MatchError("this task service cannot filter tasks by ICD"))
+			},
+		)
 
 		It("Should filter tasks by internal status", func(ctx SpecContext) {
 			regular := &task.Task{
@@ -1057,6 +1733,7 @@ var _ = Describe("Task", Ordered, func() {
 	})
 
 	Describe("Delete", func() {
+		BeforeEach(openTx)
 		It(
 			"Should correctly delete a task and its associated status",
 			func(ctx SpecContext) {
@@ -1070,10 +1747,9 @@ var _ = Describe("Task", Ordered, func() {
 				Expect(
 					svc.NewRetrieve().Where(task.MatchKeys(m.Key)).Exec(ctx, tx),
 				).To(MatchError(query.ErrNotFound))
-				var deletedStatus task.Status
-				Expect(stat.NewRetrieve[task.StatusDetails]().
-					Where(status.MatchKeys[task.StatusDetails](m.OntologyID().String())).
-					Entry(&deletedStatus).
+				Expect(stat.NewRetrieve[any]().
+					Where(status.MatchOwners[any](m.ResourceID())).
+					Entry(new(status.Status[any])).
 					Exec(ctx, tx)).To(MatchError(query.ErrNotFound))
 			},
 		)
@@ -1083,7 +1759,7 @@ var _ = Describe("Task", Ordered, func() {
 				Type:   testType,
 				Rack:   testRack.Key,
 				Name:   "Config Record Task",
-				Config: msgpack.EncodedJSON{"routing_key": "rk-delete"},
+				Config: msgpack.EncodedJSON{"routing_key": routingKey1},
 			}
 			Expect(w.Create(ctx, m)).To(Succeed())
 			store := MustBeOk(configs.Store(testType))
@@ -1095,50 +1771,127 @@ var _ = Describe("Task", Ordered, func() {
 		})
 	})
 
-	Describe("DeleteByRacks", func() {
+	Describe("Rack", func() {
+		BeforeEach(openTx)
+		createRack := func(ctx context.Context) rack.Rack {
+			GinkgoHelper()
+			r := rack.Rack{Name: "Other Rack"}
+			Expect(rackService.NewWriter(tx).Create(ctx, &r)).To(Succeed())
+			return r
+		}
+		exists := func(ctx context.Context, key task.Key) bool {
+			GinkgoHelper()
+			return MustSucceed(svc.NewRetrieve().
+				Where(task.MatchKeys(key)).
+				Exists(ctx, tx))
+		}
+
+		It("Should delete the internal tasks of a deleted rack", func(ctx SpecContext) {
+			r := createRack(ctx)
+			internal := &task.Task{
+				Type:     testType,
+				Rack:     r.Key,
+				Name:     "Internal Scan Task",
+				Internal: true,
+			}
+			elsewhere := &task.Task{Type: testType, Rack: testRack.Key, Name: "Kept"}
+			Expect(w.Create(ctx, internal)).To(Succeed())
+			Expect(w.Create(ctx, elsewhere)).To(Succeed())
+			Expect(w.DeleteRacks(ctx, r.Key)).To(Succeed())
+			Expect(exists(ctx, internal.Key)).To(BeFalse())
+			Expect(exists(ctx, elsewhere.Key)).To(BeTrue())
+		})
+
 		It(
-			"Should delete every task on the rack with its config record",
+			"Should delete the config records of the tasks of a deleted rack",
 			func(ctx SpecContext) {
-				other := &rack.Rack{Name: "Other Rack"}
-				Expect(rackService.NewWriter(tx).Create(ctx, other)).To(Succeed())
-				onRack := &task.Task{
+				r := createRack(ctx)
+				t := &task.Task{
 					Type:     testType,
-					Rack:     testRack.Key,
+					Rack:     r.Key,
 					Name:     "Internal Scan Task",
 					Internal: true,
 				}
-				elsewhere := &task.Task{
-					Type: testType,
-					Rack: other.Key,
-					Name: "Untouched Task",
-				}
-				Expect(w.Create(ctx, onRack)).To(Succeed())
-				Expect(w.Create(ctx, elsewhere)).To(Succeed())
-				Expect(w.DeleteByRacks(ctx, testRack.Key)).To(Succeed())
+				Expect(w.Create(ctx, t)).To(Succeed())
 				store := MustBeOk(configs.Store(testType))
-				Expect(
-					svc.NewRetrieve().Where(task.MatchKeys(onRack.Key)).Exec(ctx, tx),
-				).To(MatchError(query.ErrNotFound))
-				Expect(
-					store.Read(ctx, tx, onRack.Key),
-				).Error().To(MatchError(query.ErrNotFound))
-				Expect(
-					svc.NewRetrieve().
-						Where(task.MatchKeys(elsewhere.Key)).
-						Exec(ctx, tx),
-				).To(Succeed())
-				Expect(store.Read(ctx, tx, elsewhere.Key)).Error().ToNot(HaveOccurred())
+				MustSucceed(store.Read(ctx, tx, t.Key))
+				Expect(w.DeleteRacks(ctx, r.Key)).To(Succeed())
+				Expect(store.Read(ctx, tx, t.Key)).Error().
+					To(MatchError(query.ErrNotFound))
 			},
 		)
 
-		It("Should succeed when the rack has no tasks", func(ctx SpecContext) {
-			empty := &rack.Rack{Name: "Empty Rack"}
-			Expect(rackService.NewWriter(tx).Create(ctx, empty)).To(Succeed())
-			Expect(w.DeleteByRacks(ctx, empty.Key)).To(Succeed())
+		It(
+			"Should refuse to delete a rack that holds a task that is not internal",
+			func(ctx SpecContext) {
+				r := createRack(ctx)
+				t := &task.Task{Type: testType, Rack: r.Key, Name: "User Task"}
+				Expect(w.Create(ctx, t)).To(Succeed())
+				Expect(w.DeleteRacks(ctx, r.Key)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"cannot delete rack Other Rack because it still holds tasks",
+					)),
+				))
+				Expect(exists(ctx, t.Key)).To(BeTrue())
+				Expect(rackService.NewRetrieve().
+					Where(rack.MatchKeys(r.Key)).
+					Exists(ctx, tx)).To(BeTrue())
+			},
+		)
+
+		It("Should refuse a task on a rack that does not exist", func(ctx SpecContext) {
+			t := &task.Task{Type: testType, Rack: rack.NewKey(1, 999), Name: "Lost"}
+			Expect(w.Create(ctx, t)).To(MatchError(fmt.Sprintf(
+				"rack: rack %d does not exist: validation error",
+				rack.NewKey(1, 999),
+			)))
+		})
+
+		It("Should store a draft on rack zero", func(ctx SpecContext) {
+			t := &task.Task{Type: testType, Name: "Draft"}
+			Expect(w.Create(ctx, t)).To(Succeed())
+			Expect(exists(ctx, t.Key)).To(BeTrue())
+		})
+
+		It("Should find the drafts with rack zero", func(ctx SpecContext) {
+			r := createRack(ctx)
+			draft := &task.Task{Type: testType, Name: "Draft"}
+			onRack := &task.Task{Type: testType, Rack: r.Key, Name: "On Rack"}
+			Expect(w.Create(ctx, draft)).To(Succeed())
+			Expect(w.Create(ctx, onRack)).To(Succeed())
+			keysOn := func(racks ...rack.Key) []task.Key {
+				GinkgoHelper()
+				var res []task.Task
+				Expect(svc.NewRetrieve().
+					Where(task.MatchRacks(racks...)).
+					Entries(&res).
+					Exec(ctx, tx)).To(Succeed())
+				return lo.Map(res, func(t task.Task, _ int) task.Key { return t.Key })
+			}
+			Expect(keysOn(0)).To(And(
+				ContainElement(draft.Key),
+				Not(ContainElement(onRack.Key)),
+			))
+			Expect(keysOn(0, r.Key)).To(ContainElements(draft.Key, onRack.Key))
+		})
+
+		It("Should find the tasks on a rack", func(ctx SpecContext) {
+			r := createRack(ctx)
+			t := &task.Task{Type: testType, Rack: r.Key, Name: "On Rack"}
+			Expect(w.Create(ctx, t)).To(Succeed())
+			var res []task.Task
+			Expect(svc.NewRetrieve().
+				Where(task.MatchRacks(r.Key)).
+				Entries(&res).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(res).To(HaveLen(1))
+			Expect(res[0].Key).To(Equal(t.Key))
 		})
 	})
 
 	Describe("Status", func() {
+		BeforeEach(openTx)
 		It(
 			"Should create a not-deployed status when creating a task",
 			func(ctx SpecContext) {
@@ -1151,14 +1904,14 @@ var _ = Describe("Task", Ordered, func() {
 
 				var taskStatus task.Status
 				Expect(stat.NewRetrieve[task.StatusDetails]().
-					Where(status.MatchKeys[task.StatusDetails](m.OntologyID().String())).
+					Where(status.MatchOwners[task.StatusDetails](m.ResourceID())).
 					Entry(&taskStatus).
 					Exec(ctx, tx)).To(Succeed())
 				Expect(taskStatus.Variant).To(Equal(status.VariantDisabled))
 				Expect(
 					taskStatus.Message,
 				).To(Equal("Task not deployed"))
-				Expect(taskStatus.Details.Task).To(Equal(m.Key))
+				Expect(taskStatus.Owner).To(HaveValue(Equal(m.ResourceID())))
 			},
 		)
 
@@ -1184,18 +1937,15 @@ var _ = Describe("Task", Ordered, func() {
 
 				var taskStatus task.Status
 				Expect(stat.NewRetrieve[task.StatusDetails]().
-					Where(status.MatchKeys[task.StatusDetails](m.OntologyID().String())).
+					Where(status.MatchOwners[task.StatusDetails](m.ResourceID())).
 					Entry(&taskStatus).
 					Exec(ctx, tx)).To(Succeed())
 				Expect(taskStatus.Variant).To(Equal(status.VariantSuccess))
 				Expect(taskStatus.Message).To(Equal("Custom task status"))
 				Expect(taskStatus.Description).To(Equal("Task is running"))
-				// Key should be auto-assigned
-				Expect(taskStatus.Key).To(Equal(m.OntologyID().String()))
+				Expect(taskStatus.Owner).To(HaveValue(Equal(m.ResourceID())))
 				// Name should be auto-filled
 				Expect(taskStatus.Name).To(Equal(m.Name))
-				// Details.Task should be auto-filled
-				Expect(taskStatus.Details.Task).To(Equal(m.Key))
 				// Provided details should be preserved
 				Expect(taskStatus.Details.Running).To(BeTrue())
 			},
@@ -1221,65 +1971,39 @@ var _ = Describe("Task", Ordered, func() {
 			},
 		)
 		It(
-			"Should restore a missing status row when the task is re-configured",
+			"Should not write a provided status over the status of another task",
 			func(ctx SpecContext) {
-				t := &task.Task{
+				a := &task.Task{Type: testType, Rack: testRack.Key, Name: "A"}
+				Expect(w.Create(ctx, a)).To(Succeed())
+				b := &task.Task{
 					Type: testType,
 					Rack: testRack.Key,
-					Name: "Self Heal Task",
-				}
-				Expect(w.Create(ctx, t)).To(Succeed())
-
-				Expect(stat.NewWriter(tx).
-					Delete(ctx, t.OntologyID().String())).To(Succeed())
-				Expect(stat.NewRetrieve[task.StatusDetails]().
-					Where(status.MatchKeys[task.StatusDetails](t.OntologyID().String())).
-					Exec(ctx, tx)).To(MatchError(query.ErrNotFound))
-
-				reconfigured := &task.Task{Key: t.Key, Name: t.Name, Type: testType}
-				Expect(w.Create(ctx, reconfigured)).To(Succeed())
-
-				var healed task.Status
-				Expect(stat.NewRetrieve[task.StatusDetails]().
-					Where(status.MatchKeys[task.StatusDetails](t.OntologyID().String())).
-					Entry(&healed).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(healed.Details.Task).To(Equal(t.Key))
-				Expect(healed.Variant).To(Equal(status.VariantWarning))
-				Expect(healed.Message).To(Equal("Task status unknown"))
-			},
-		)
-
-		It(
-			"Should not clobber a live status row on a no-op re-configure",
-			func(ctx SpecContext) {
-				t := &task.Task{
-					Type: testType,
-					Rack: testRack.Key,
-					Name: "Live Status Task",
+					Name: "B",
 					Status: &task.Status{
+						Key:     a.Status.Key,
 						Variant: status.VariantSuccess,
-						Message: "Task is running",
+						Message: "forged",
 						Time:    telem.Now(),
 					},
 				}
-				Expect(w.Create(ctx, t)).To(Succeed())
-
-				reconfigured := &task.Task{Key: t.Key, Name: t.Name, Type: testType}
-				Expect(w.Create(ctx, reconfigured)).To(Succeed())
-
-				var preserved task.Status
+				Expect(w.Create(ctx, b)).To(Succeed())
+				var aStatus, bStatus task.Status
 				Expect(stat.NewRetrieve[task.StatusDetails]().
-					Where(status.MatchKeys[task.StatusDetails](t.OntologyID().String())).
-					Entry(&preserved).
+					Where(status.MatchOwners[task.StatusDetails](a.ResourceID())).
+					Entry(&aStatus).
 					Exec(ctx, tx)).To(Succeed())
-				Expect(preserved.Variant).To(Equal(status.VariantSuccess))
-				Expect(preserved.Message).To(Equal("Task is running"))
+				Expect(aStatus.Message).To(Equal("Task not deployed"))
+				Expect(stat.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](b.ResourceID())).
+					Entry(&bStatus).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(bStatus.Message).To(Equal("forged"))
+				Expect(bStatus.Key).ToNot(Equal(aStatus.Key))
 			},
 		)
 
 		It(
-			"Should rename a live status row when a re-configure renames the task",
+			"Should keep a live status when an apply renames the task",
 			func(ctx SpecContext) {
 				t := &task.Task{
 					Type: testType,
@@ -1293,17 +2017,14 @@ var _ = Describe("Task", Ordered, func() {
 				}
 				Expect(w.Create(ctx, t)).To(Succeed())
 
-				reconfigured := &task.Task{
-					Key:  t.Key,
-					Name: "After Task",
-					Type: testType,
-				}
-				Expect(w.Create(ctx, reconfigured)).To(Succeed())
-				Expect(reconfigured.Status.Name).To(Equal("After Task"))
+				MustSucceed(w.Apply(ctx, t.Key, task.NewSetAction(task.SetPayload{
+					Path:  []string{"name"},
+					Value: "After Task",
+				})))
 
 				var renamed task.Status
 				Expect(stat.NewRetrieve[task.StatusDetails]().
-					Where(status.MatchKeys[task.StatusDetails](t.OntologyID().String())).
+					Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
 					Entry(&renamed).
 					Exec(ctx, tx)).To(Succeed())
 				Expect(renamed.Name).To(Equal("After Task"))
@@ -1325,57 +2046,7 @@ var _ = Describe("Task", Ordered, func() {
 				Expect(
 					m.Status.Message,
 				).To(Equal("Task not deployed"))
-				Expect(m.Status.Details.Task).To(Equal(m.Key))
-			},
-		)
-
-		It(
-			"Should return the live status on a re-configure rather than a placeholder",
-			func(ctx SpecContext) {
-				t := &task.Task{
-					Type: testType,
-					Rack: testRack.Key,
-					Name: "Live Returned Status Task",
-					Status: &task.Status{
-						Variant: status.VariantSuccess,
-						Message: "Task is running",
-						Time:    telem.Now(),
-						Details: task.StatusDetails{Running: true},
-					},
-				}
-				Expect(w.Create(ctx, t)).To(Succeed())
-
-				reconfigured := &task.Task{Key: t.Key, Name: t.Name, Type: testType}
-				Expect(w.Create(ctx, reconfigured)).To(Succeed())
-				Expect(reconfigured.Status).ToNot(BeNil())
-				Expect(reconfigured.Status.Variant).To(Equal(status.VariantSuccess))
-				Expect(reconfigured.Status.Message).To(Equal("Task is running"))
-				Expect(reconfigured.Status.Details.Running).To(BeTrue())
-			},
-		)
-
-		It(
-			"Should create a not-deployed status when copying a task",
-			func(ctx SpecContext) {
-				m := &task.Task{
-					Type: testType,
-					Rack: testRack.Key,
-					Name: "Original Task",
-				}
-				Expect(w.Create(ctx, m)).To(Succeed())
-
-				copied := MustSucceed(w.Copy(ctx, m.Key, "Copied Task", false))
-
-				var copiedStatus task.Status
-				Expect(stat.NewRetrieve[task.StatusDetails]().
-					Where(status.MatchKeys[task.StatusDetails](copied.OntologyID().String())).
-					Entry(&copiedStatus).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(copiedStatus.Variant).To(Equal(status.VariantDisabled))
-				Expect(
-					copiedStatus.Message,
-				).To(Equal("Task not deployed"))
-				Expect(copiedStatus.Details.Task).To(Equal(copied.Key))
+				Expect(m.Status.Owner).To(HaveValue(Equal(m.ResourceID())))
 			},
 		)
 	})
@@ -1385,9 +2056,9 @@ var _ = Describe("Task", Ordered, func() {
 			GinkgoHelper()
 			var got task.Status
 			Expect(stat.NewRetrieve[task.StatusDetails]().
-				Where(status.MatchKeys[task.StatusDetails](t.OntologyID().String())).
+				Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
 				Entry(&got).
-				Exec(ctx, nil)).To(Succeed())
+				Exec(ctx, db)).To(Succeed())
 			return got
 		}
 
@@ -1420,9 +2091,9 @@ var _ = Describe("Task", Ordered, func() {
 				Eventually(func(g Gomega) {
 					var taskStatus task.Status
 					g.Expect(stat.NewRetrieve[task.StatusDetails]().
-						Where(status.MatchKeys[task.StatusDetails](t.OntologyID().String())).
+						Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
 						Entry(&taskStatus).
-						Exec(ctx, nil)).To(Succeed())
+						Exec(ctx, db)).To(Succeed())
 					g.Expect(taskStatus.Message).To(Equal("Task stopped responding"))
 					g.Expect(taskStatus.Variant).To(Equal(status.VariantWarning))
 					g.Expect(taskStatus.Name).To(Equal("Test Task"))
@@ -1430,9 +2101,253 @@ var _ = Describe("Task", Ordered, func() {
 						"The Core lost contact with the Driver on suspect rack " +
 							"while the task was running.",
 					))
+					g.Expect(taskStatus.Owner).To(HaveValue(Equal(t.ResourceID())))
 					g.Expect(taskStatus.Details).To(Equal(task.StatusDetails{
-						Task:       t.Key,
 						Running:    false,
+						ConfigHash: "deployed",
+						Rack:       r.Key,
+					}))
+				}).Should(Succeed())
+			},
+		)
+
+		It(
+			"Should keep a task running while its Driver reports it before a heartbeat",
+			func(ctx SpecContext) {
+				now := telem.Now()
+				frozenNow.Store(int64(now))
+				DeferCleanup(func() { frozenNow.Store(0) })
+				createTx := db.OpenTx()
+				defer func() { Expect(createTx.Close()).To(Succeed()) }()
+				r := rack.Rack{Name: "reconnecting rack"}
+				Expect(rackService.NewWriter(createTx).Create(ctx, &r)).To(Succeed())
+				t := &task.Task{Type: testType, Rack: r.Key, Name: "Reported Task"}
+				Expect(svc.NewWriter(createTx).Create(ctx, t)).To(Succeed())
+				Expect(createTx.Commit(ctx)).To(Succeed())
+				for range 4 {
+					now = now.Add(rackService.HealthCheckInterval / 2)
+					frozenNow.Store(int64(now))
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return stat.NewWriter(tx).Set(ctx, &task.Status{
+							Owner:   new(t.ResourceID()),
+							Name:    t.Name,
+							Time:    now,
+							Variant: status.VariantSuccess,
+							Message: "Task started",
+							Details: task.StatusDetails{Running: true, Rack: r.Key},
+						})
+					})).To(Succeed())
+				}
+				Consistently(func(g Gomega) {
+					g.Expect(retrieveStatus(ctx, t).Message).To(Equal("Task started"))
+				}, 50*time.Millisecond, 5*time.Millisecond).Should(Succeed())
+
+				By("Marking the task once its Driver stops reporting")
+				frozenNow.Store(int64(now.Add(rackService.HealthCheckInterval)))
+				Eventually(func(g Gomega) {
+					g.Expect(retrieveStatus(ctx, t).Message).
+						To(Equal("Task stopped responding"))
+				}).Should(Succeed())
+			},
+		)
+
+		It(
+			"Should not overwrite a running status written while it copies an outage",
+			func(ctx SpecContext) {
+				// Every stored rack goes silent first, so only the outage below is
+				// copied.
+				now := telem.Now().Add(telem.Hour)
+				frozenNow.Store(int64(now))
+				DeferCleanup(func() { frozenNow.Store(0) })
+				Eventually(func(g Gomega) {
+					silent := []rack.Key{testRack.Key, rackService.EmbeddedKey}
+					for _, k := range silent {
+						var s rack.Status
+						g.Expect(stat.NewRetrieve[rack.StatusDetails]().
+							Where(
+								status.MatchOwners[rack.StatusDetails](k.ResourceID()),
+							).
+							Entry(&s).
+							Exec(ctx, db)).To(Succeed())
+						g.Expect(s.Message).To(Equal("Driver not running"))
+					}
+				}).Should(Succeed())
+				r := rack.Rack{Name: "copied rack"}
+				t := &task.Task{Type: testType, Name: "Copied Task"}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := rackService.NewWriter(tx).Create(ctx, &r); err != nil {
+						return err
+					}
+					t.Rack = r.Key
+					return svc.NewWriter(tx).Create(ctx, t)
+				})).To(Succeed())
+				setRunning := func(at telem.TimeStamp, hash string) {
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return stat.NewWriter(tx).Set(ctx, &task.Status{
+							Owner:   new(t.ResourceID()),
+							Name:    t.Name,
+							Time:    at,
+							Variant: status.VariantSuccess,
+							Message: "Task started",
+							Details: task.StatusDetails{
+								Running:    true,
+								Rack:       r.Key,
+								ConfigHash: hash,
+							},
+						})
+					})).To(Succeed())
+				}
+				setRunning(now, "old")
+				// Once the outage commits, a held transaction blocks the copy. The
+				// Driver's report then queues behind the copy's read, which is where a
+				// copy that reads and writes in two transactions lets it in.
+				reported := make(chan struct{})
+				var once sync.Once
+				DeferCleanup(stat.Observe().OnChange(func(
+					_ context.Context,
+					changes gorp.TxReader[status.Key, status.Status[any]],
+				) {
+					for ch := range changes {
+						if ch.Value.Owner == nil || *ch.Value.Owner != r.ResourceID() ||
+							ch.Value.Message != "Driver not running" {
+							continue
+						}
+						once.Do(func() {
+							held := make(chan struct{})
+							go func() {
+								defer GinkgoRecover()
+								tx := db.OpenTx()
+								close(held)
+								time.Sleep(50 * time.Millisecond)
+								go func() {
+									defer GinkgoRecover()
+									defer close(reported)
+									setRunning(now.Add(telem.Millisecond), "new")
+								}()
+								time.Sleep(50 * time.Millisecond)
+								Expect(tx.Close()).To(Succeed())
+							}()
+							<-held
+						})
+					}
+				}))
+				frozenNow.Store(int64(now.Add(rackService.HealthCheckInterval)))
+				Eventually(reported).Should(BeClosed())
+				Consistently(func(g Gomega) {
+					g.Expect(retrieveStatus(ctx, t).Details.ConfigHash).To(Equal("new"))
+				}, 100*time.Millisecond, 5*time.Millisecond).Should(Succeed())
+			},
+		)
+
+		It(
+			"Should keep a running status reported after the outage before the copy",
+			func(ctx SpecContext) {
+				now := telem.Now().Add(2 * telem.Hour)
+				frozenNow.Store(int64(now))
+				DeferCleanup(func() { frozenNow.Store(0) })
+				r := rack.Rack{Name: "reported rack"}
+				t := &task.Task{Type: testType, Name: "Reported Task"}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := rackService.NewWriter(tx).Create(ctx, &r); err != nil {
+						return err
+					}
+					t.Rack = r.Key
+					return svc.NewWriter(tx).Create(ctx, t)
+				})).To(Succeed())
+				setRunning := func(tx gorp.Tx, at telem.TimeStamp, hash string) error {
+					return stat.NewWriter(tx).Set(ctx, &task.Status{
+						Owner:   new(t.ResourceID()),
+						Name:    t.Name,
+						Time:    at,
+						Variant: status.VariantSuccess,
+						Message: "Task started",
+						Details: task.StatusDetails{
+							Running:    true,
+							Rack:       r.Key,
+							ConfigHash: hash,
+						},
+					})
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return setRunning(tx, now, "old")
+				})).To(Succeed())
+				// The report commits in a transaction that blocks the copy, so it lands
+				// after the monitor captures the outage and before the copy reads.
+				reported := make(chan struct{})
+				var once sync.Once
+				DeferCleanup(stat.Observe().OnChange(func(
+					_ context.Context,
+					changes gorp.TxReader[status.Key, status.Status[any]],
+				) {
+					for ch := range changes {
+						if ch.Value.Owner == nil || *ch.Value.Owner != r.ResourceID() ||
+							ch.Value.Message != "Driver not running" {
+							continue
+						}
+						once.Do(func() {
+							held := make(chan struct{})
+							go func() {
+								defer GinkgoRecover()
+								defer close(reported)
+								tx := db.OpenTx()
+								close(held)
+								time.Sleep(50 * time.Millisecond)
+								Expect(setRunning(
+									tx,
+									now.Add(telem.Millisecond),
+									"new",
+								)).To(Succeed())
+								Expect(tx.Commit(ctx)).To(Succeed())
+								Expect(tx.Close()).To(Succeed())
+							}()
+							<-held
+						})
+					}
+				}))
+				frozenNow.Store(int64(now.Add(rackService.HealthCheckInterval)))
+				Eventually(reported).Should(BeClosed())
+				Consistently(func(g Gomega) {
+					g.Expect(retrieveStatus(ctx, t).Message).To(Equal("Task started"))
+				}, 100*time.Millisecond, 5*time.Millisecond).Should(Succeed())
+			},
+		)
+
+		It(
+			"Should fail a task that was starting when its rack went silent",
+			func(ctx SpecContext) {
+				// The rack and its tasks commit together, so the rack cannot go silent
+				// before the tasks exist.
+				createTx := db.OpenTx()
+				defer func() { Expect(createTx.Close()).To(Succeed()) }()
+				r := rack.Rack{Name: "suspect rack"}
+				Expect(rackService.NewWriter(createTx).Create(ctx, &r)).To(Succeed())
+				t := &task.Task{
+					Type: testType,
+					Rack: r.Key,
+					Name: "Starting Task",
+					Status: &task.Status{
+						Variant: status.VariantLoading,
+						Message: "Starting task",
+						Time:    telem.Now(),
+						Details: task.StatusDetails{ConfigHash: "deployed"},
+					},
+				}
+				Expect(svc.NewWriter(createTx).Create(ctx, t)).To(Succeed())
+				Expect(createTx.Commit(ctx)).To(Succeed())
+
+				Eventually(func(g Gomega) {
+					var taskStatus task.Status
+					g.Expect(stat.NewRetrieve[task.StatusDetails]().
+						Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
+						Entry(&taskStatus).
+						Exec(ctx, db)).To(Succeed())
+					g.Expect(taskStatus.Message).To(Equal("Failed to start task"))
+					g.Expect(taskStatus.Variant).To(Equal(status.VariantError))
+					g.Expect(taskStatus.Description).To(Equal(
+						"The Core lost contact with the Driver on suspect rack " +
+							"while the task was starting.",
+					))
+					g.Expect(taskStatus.Details).To(Equal(task.StatusDetails{
 						ConfigHash: "deployed",
 						Rack:       r.Key,
 					}))
@@ -1480,11 +2395,11 @@ var _ = Describe("Task", Ordered, func() {
 				Eventually(func(g Gomega) {
 					var taskStatus task.Status
 					g.Expect(stat.NewRetrieve[task.StatusDetails]().
-						Where(status.MatchKeys[task.StatusDetails](
-							running.OntologyID().String(),
+						Where(status.MatchOwners[task.StatusDetails](
+							running.ResourceID(),
 						)).
 						Entry(&taskStatus).
-						Exec(ctx, nil)).To(Succeed())
+						Exec(ctx, db)).To(Succeed())
 					g.Expect(taskStatus.Message).To(Equal("Task stopped responding"))
 				}).Should(Succeed())
 
@@ -1502,7 +2417,7 @@ var _ = Describe("Task", Ordered, func() {
 		Describe("String", func() {
 			It(
 				"Should return a string representation of the command",
-				func(ctx SpecContext) {
+				func() {
 					k := uuid.New()
 					c := &task.Command{
 						Key:  "cmd",
@@ -1518,15 +2433,13 @@ var _ = Describe("Task", Ordered, func() {
 	})
 
 	Describe("NewStatusDetails", func() {
-		It("Should echo the task's key, config hash, and rack", func() {
-			k := uuid.New()
+		It("Should echo the task's config hash and rack", func() {
 			t := task.Task{
-				Key:        k,
+				Key:        uuid.New(),
 				Rack:       testRack.Key,
 				ConfigHash: "hash1",
 			}
 			Expect(task.NewStatusDetails(t, true)).To(Equal(task.StatusDetails{
-				Task:       k,
 				Running:    true,
 				ConfigHash: "hash1",
 				Rack:       testRack.Key,
@@ -1561,11 +2474,12 @@ var _ = Describe("Task", Ordered, func() {
 	})
 
 	Describe("Search", func() {
-		create := func(ctx SpecContext, name string) ontology.ID {
+		BeforeEach(openTx)
+		create := func(ctx SpecContext, name string) resource.ID {
 			GinkgoHelper()
 			t := task.Task{Type: testType, Rack: testRack.Key, Name: name}
 			Expect(w.Create(ctx, &t)).To(Succeed())
-			return task.OntologyID(t.Key)
+			return task.ResourceID(t.Key)
 		}
 
 		It(
@@ -1573,16 +2487,19 @@ var _ = Describe("Task", Ordered, func() {
 			func(ctx SpecContext) {
 				a := create(ctx, "turbopump test")
 				b := create(ctx, "turbopump")
-				Expect(MustSucceed(svc.Search(ctx, tx, "turbopump", 0)).Keys).
-					To(Equal([]ontology.ID{b, a}))
-				Expect(MustSucceed(svc.Search(ctx, tx, "turbopump", 1)).Keys).
-					To(Equal([]ontology.ID{b}))
+				q := search.Query[resource.ID]{Term: "turbopump"}
+				Expect(MustSucceed(svc.Resources().Search(ctx, tx, q)).Keys).
+					To(Equal([]resource.ID{b, a}))
+				q.Limit = 1
+				Expect(MustSucceed(svc.Resources().Search(ctx, tx, q)).Keys).
+					To(Equal([]resource.ID{b}))
 			},
 		)
 
 		It("Should match a task by its type", func(ctx SpecContext) {
 			id := create(ctx, "igniter")
-			Expect(MustSucceed(svc.Search(ctx, tx, testType, 0)).Keys).
+			q := search.Query[resource.ID]{Term: testType}
+			Expect(MustSucceed(svc.Resources().Search(ctx, tx, q)).Keys).
 				To(ContainElement(id))
 		})
 
@@ -1590,10 +2507,513 @@ var _ = Describe("Task", Ordered, func() {
 			"Should not match a staged task outside its transaction",
 			func(ctx SpecContext) {
 				create(ctx, "injector")
+				q := search.Query[resource.ID]{Term: "injector"}
 				Expect(
-					MustSucceed(svc.Search(ctx, db, "injector", 0)).Keys,
+					MustSucceed(svc.Resources().Search(ctx, db, q)).Keys,
 				).To(BeEmpty())
 			},
 		)
 	})
+})
+
+var _ = Describe("SyncConfigs", func() {
+	const (
+		device            = "st-watch"
+		reportMessage     = "Removed deleted fields from the task"
+		reportDescription = "The ICD of this task no longer holds some fields that " +
+			"the task used, so the upgrade removed them from the task. Open the task, " +
+			"and add a field for each channel that still needs data."
+	)
+	var (
+		db    *gorp.DB
+		stat  *status.Service
+		racks *rack.Service
+	)
+	BeforeEach(func(ctx SpecContext) {
+		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
+		racks = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+			DB:         db,
+			HostKey:    1,
+			Status:     stat,
+			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roles)),
+		}))
+	})
+	// start opens the task service and the watched config store, as a Core does at
+	// start, runs f, then closes both. Nothing reacts to a write between two starts, as
+	// when a migration writes before the services open.
+	start := func(
+		ctx context.Context,
+		f func(svc *task.Service, watched *config.Service[kafka.WriteConfig]),
+	) {
+		GinkgoHelper()
+		watched := MustSucceed(config.OpenService(ctx, newWatchedConfig(db, stat)))
+		defer func() { Expect(watched.Close()).To(Succeed()) }()
+		svc := MustSucceed(task.OpenService(ctx, task.ServiceConfig{
+			DB:      db,
+			Rack:    racks,
+			Status:  stat,
+			ImEx:    imex.NewService(),
+			Configs: MustSucceed(config.NewRegistry(watched)),
+		}))
+		defer func() { Expect(svc.Close()).To(Succeed()) }()
+		f(svc, watched)
+	}
+	create := func(ctx context.Context, name string, cfg msgpack.EncodedJSON) task.Task {
+		GinkgoHelper()
+		t := task.Task{Type: watchedType, Name: name, Config: cfg}
+		start(ctx, func(svc *task.Service, _ *config.Service[kafka.WriteConfig]) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+		})
+		return t
+	}
+	sync := func(ctx context.Context) {
+		GinkgoHelper()
+		start(ctx, func(svc *task.Service, _ *config.Service[kafka.WriteConfig]) {
+			Expect(svc.SyncConfigs(ctx)).To(Succeed())
+		})
+	}
+	retrieve := func(ctx context.Context, key task.Key) task.Task {
+		GinkgoHelper()
+		var res task.Task
+		Expect(gorp.NewRetrieve[task.Key, task.Task]().
+			Where(gorp.MatchKeys[task.Key, task.Task](key)).
+			Entry(&res).
+			Exec(ctx, db)).To(Succeed())
+		return res
+	}
+	// stored returns the targets of the stored config of the task with key, and whether
+	// its stored hash is the hash of that config.
+	stored := func(ctx context.Context, key task.Key) (targets []any, hashed bool) {
+		GinkgoHelper()
+		start(ctx, func(_ *task.Service, watched *config.Service[kafka.WriteConfig]) {
+			targets, _ = MustSucceed(watched.Read(ctx, db, key))["targets"].([]any)
+			hashed = retrieve(ctx, key).ConfigHash ==
+				MustSucceed(watched.Hash(ctx, db, key))
+		})
+		return targets, hashed
+	}
+	// reports returns the statuses that SyncConfigs writes: no resource owns them, and
+	// they are not the status that the config names.
+	reports := func(ctx context.Context) []status.Status[any] {
+		GinkgoHelper()
+		var all []status.Status[any]
+		Expect(stat.NewRetrieve[any]().Entries(&all).Exec(ctx, db)).To(Succeed())
+		return lo.Filter(all, func(s status.Status[any], _ int) bool {
+			return s.Owner == nil && s.Key != device
+		})
+	}
+	taskStatus := func(ctx context.Context, t task.Task) task.Status {
+		GinkgoHelper()
+		var st task.Status
+		Expect(stat.NewRetrieve[task.StatusDetails]().
+			Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
+			Entry(&st).
+			Exec(ctx, db)).To(Succeed())
+		return st
+	}
+	targets := []any{map[string]any{"key": "t", "topic": "plant"}}
+
+	It("Should store the current config hash of each task", func(ctx SpecContext) {
+		setStatus(ctx, db, stat, device, "a")
+		t := create(ctx, "Watched", msgpack.EncodedJSON{"device": device})
+		row := t
+		row.Config, row.Status, row.ConfigHash = nil, nil, "stale"
+		Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&row).Exec(ctx, db)).
+			To(Succeed())
+		sync(ctx)
+		Expect(retrieve(ctx, t.Key).ConfigHash).To(Equal(t.ConfigHash))
+		_, hashed := stored(ctx, t.Key)
+		Expect(hashed).To(BeTrue())
+	})
+
+	It("Should remove each part of a config that references a deleted part of a "+
+		"record, and report the task in a status with no owner", func(ctx SpecContext) {
+		setStatus(ctx, db, stat, device, detachMessage)
+		t := create(
+			ctx, "Watched", msgpack.EncodedJSON{"device": device, "targets": targets},
+		)
+		before, _ := stored(ctx, t.Key)
+		Expect(before).To(HaveLen(1))
+		sync(ctx)
+		after, hashed := stored(ctx, t.Key)
+		Expect(after).To(BeEmpty())
+		Expect(hashed).To(BeTrue())
+		Expect(reports(ctx)).To(HaveExactElements(SatisfyAll(
+			HaveField("Name", "Watched"),
+			HaveField("Variant", status.VariantWarning),
+			HaveField("Message", reportMessage),
+			HaveField("Description", reportDescription),
+		)))
+	})
+
+	DescribeTable("Should say in the report when another task has the same name",
+		func(
+			ctx SpecContext,
+			other string,
+			repaired bool,
+			reported int,
+			description string,
+		) {
+			setStatus(ctx, db, stat, device, detachMessage)
+			create(
+				ctx, "Pump", msgpack.EncodedJSON{"device": device, "targets": targets},
+			)
+			cfg := msgpack.EncodedJSON{"device": device}
+			if repaired {
+				cfg["targets"] = targets
+			}
+			create(ctx, other, cfg)
+			sync(ctx)
+			Expect(reports(ctx)).To(HaveLen(reported))
+			Expect(reports(ctx)).To(HaveEach(SatisfyAll(
+				HaveField("Name", "Pump"),
+				HaveField("Description", description),
+			)))
+		},
+		Entry("two repaired tasks with one name",
+			"Pump",
+			true,
+			2,
+			reportDescription+` Another task is also named "Pump", so check each `+
+				"task with this name.",
+		),
+		Entry("a repaired task and a task that loses nothing, with one name",
+			"Pump",
+			false,
+			1,
+			reportDescription+` Another task is also named "Pump", so check each `+
+				"task with this name.",
+		),
+		Entry("a repaired task with a name of its own",
+			"Fan",
+			false,
+			1,
+			reportDescription,
+		),
+	)
+
+	It("Should write no status when a second start finds nothing to remove", func(
+		ctx SpecContext,
+	) {
+		setStatus(ctx, db, stat, device, detachMessage)
+		t := create(
+			ctx, "Watched", msgpack.EncodedJSON{"device": device, "targets": targets},
+		)
+		sync(ctx)
+		before, own := reports(ctx), taskStatus(ctx, t)
+		sync(ctx)
+		Expect(reports(ctx)).To(Equal(before))
+		Expect(taskStatus(ctx, t)).To(Equal(own))
+	})
+
+	It("Should write no status for a task whose config fits and loses nothing", func(
+		ctx SpecContext,
+	) {
+		setStatus(ctx, db, stat, device, "a")
+		t := create(
+			ctx, "Watched", msgpack.EncodedJSON{"device": device, "targets": targets},
+		)
+		own := taskStatus(ctx, t)
+		sync(ctx)
+		Expect(reports(ctx)).To(BeEmpty())
+		Expect(taskStatus(ctx, t)).To(Equal(own))
+		after, _ := stored(ctx, t.Key)
+		Expect(after).To(HaveLen(1))
+	})
+
+	It("Should report a task whose config no longer fits as unable to start", func(
+		ctx SpecContext,
+	) {
+		setStatus(ctx, db, stat, device, "a")
+		t := create(ctx, "Watched", msgpack.EncodedJSON{"device": device})
+		setStatus(ctx, db, stat, device, brokenMessage)
+		Expect(taskStatus(ctx, t).Message).ToNot(Equal("Task cannot start"))
+		sync(ctx)
+		Expect(taskStatus(ctx, t).Message).To(Equal("Task cannot start"))
+		Expect(reports(ctx)).To(BeEmpty())
+	})
+})
+
+var _ = Describe("MatchArcs", func() {
+	It(
+		"Should filter tasks by Arc through the configured matcher",
+		func(ctx SpecContext) {
+			db := DeferClose(gorp.Wrap(memkv.New()))
+			StartRun(db.Run)
+			pd := MustOpen(pagerduty.OpenService(ctx, pagerduty.ServiceConfig{
+				DB:     db,
+				Secret: secrettestutil.OpenService(ctx, db),
+				Rack:   secrettestutil.CoreRack,
+			}))
+			var (
+				want  task.Key
+				asked []arc.Key
+			)
+			tasks := MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
+				DB:     db,
+				Stores: pd.Stores(),
+				MatchArcs: func(arcs ...arc.Key) task.Filter {
+					asked = append(asked, arcs...)
+					return task.MatchKeys(want)
+				},
+			}))
+			create := func() task.Key {
+				GinkgoHelper()
+				return MustSucceed(tasks.Create(ctx, pd.Alert, msgpack.EncodedJSON{}))
+			}
+			want = create()
+			create()
+			arcKey := uuid.New()
+			var res []task.Task
+			Expect(tasks.NewRetrieve().
+				Where(task.MatchArcs(arcKey)).
+				Entries(&res).
+				Exec(ctx, db)).To(Succeed())
+			Expect(lo.Map(res, func(t task.Task, _ int) task.Key { return t.Key })).
+				To(Equal([]task.Key{want}))
+			Expect(asked).To(Equal([]arc.Key{arcKey}))
+		},
+	)
+})
+
+var _ = Describe("MatchICDs", func() {
+	var (
+		db      *gorp.DB
+		stat    *status.Service
+		racks   *rack.Service
+		icds    *icd.Service
+		configs config.Registry
+	)
+	BeforeEach(func(ctx SpecContext) {
+		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
+		racks = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+			DB:         db,
+			HostKey:    1,
+			Status:     stat,
+			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roles)),
+		}))
+		icds = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
+			DB:   db,
+			ImEx: imex.NewService(),
+			Enumeration: MustOpen(enumeration.OpenService(
+				ctx,
+				enumeration.ServiceConfig{DB: db},
+			)),
+		}))
+		writes := MustOpen(
+			config.OpenService(ctx, config.ServiceConfig[kafka.WriteConfig]{
+				DB:          db,
+				Type:        kafka.WriteTaskType,
+				Ladder:      kafkaversions.WriteConfigLadder,
+				SetEntryKey: (*kafka.WriteConfig).SetKey,
+				PatchEntry:  (*kafka.WriteConfig).Patch,
+				HashEntry:   (*kafka.WriteConfig).HashContent,
+				References: []gorp.Reference[uuid.UUID, kafka.WriteConfig]{
+					gorp.NewKeyReference(
+						gorp.KeyReferenceConfig[uuid.UUID, kafka.WriteConfig, icd.Key]{
+							Name:     "targets.icd",
+							Table:    "icd",
+							OnDelete: gorp.Restrict,
+							Kind:     gorp.Use,
+							Targets: func(c *kafka.WriteConfig) []icd.Key {
+								return lo.Map(
+									c.Targets,
+									func(t kafka.WriteTarget, _ int) icd.Key {
+										return t.ICD
+									},
+								)
+							},
+						},
+					),
+				},
+			}),
+		)
+		configs = MustSucceed(config.NewRegistry(writes))
+	})
+	openService := func(ctx SpecContext, holders *config.Holders) *task.Service {
+		GinkgoHelper()
+		return MustOpen(task.OpenService(ctx, task.ServiceConfig{
+			DB:      db,
+			Rack:    racks,
+			Status:  stat,
+			ImEx:    imex.NewService(),
+			Configs: configs,
+			ICDUses: icds.Uses,
+			Holders: holders,
+		}))
+	}
+	It("Should keep the tasks and drafts whose config uses the ICDs", func(
+		ctx SpecContext,
+	) {
+		svc := openService(ctx, config.NewHolders())
+		createICD := func() icd.Key {
+			GinkgoHelper()
+			ic := icd.ICD{Name: "Plant"}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icds.NewWriter(tx).Create(ctx, &ic)
+			})).To(Succeed())
+			return ic.Key
+		}
+		createUsing := func(ic icd.Key, r rack.Key) task.Key {
+			GinkgoHelper()
+			t := task.Task{
+				Type: kafka.WriteTaskType,
+				Rack: r,
+				Name: "Setpoints",
+				Config: msgpack.EncodedJSON{"targets": []any{
+					map[string]any{"key": "plant", "icd": ic.String()},
+				}},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			return t.Key
+		}
+		used := createICD()
+		saved := createUsing(used, racks.EmbeddedKey)
+		draft := createUsing(used, 0)
+		createUsing(createICD(), racks.EmbeddedKey)
+		var res []task.Task
+		Expect(svc.NewRetrieve().
+			Where(task.MatchICDs(used)).
+			Entries(&res).
+			Exec(ctx, db)).To(Succeed())
+		Expect(lo.Map(res, func(t task.Task, _ int) task.Key { return t.Key })).
+			To(ConsistOf(saved, draft))
+	})
+
+	It("Should fail to filter by ICD on a service with no holders", func(
+		ctx SpecContext,
+	) {
+		Expect(openService(ctx, nil).NewRetrieve().
+			Where(task.MatchICDs(uuid.New())).
+			Entries(&[]task.Task{}).
+			Exec(ctx, db)).
+			To(MatchError("this task service cannot filter tasks by ICD"))
+	})
+})
+
+var _ = Describe("Writer in concurrent transactions", func() {
+	var (
+		db       *gorp.DB
+		svc      *task.Service
+		testRack rack.Rack
+		hashes   map[string]string
+	)
+	routingKey := func(i int) string {
+		return fmt.Sprintf("6c1f4f6e-2b0a-4b8e-9d55-0e3c5f1a7c%02d", i)
+	}
+	newTask := func(key task.Key, i int) task.Task {
+		return task.Task{
+			Key:    key,
+			Type:   testType,
+			Rack:   testRack.Key,
+			Name:   "Concurrent",
+			Config: msgpack.EncodedJSON{"routing_key": routingKey(i)},
+		}
+	}
+	BeforeEach(func(ctx SpecContext) {
+		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		MustOpen(label.OpenService(ctx, label.ServiceConfig{
+			DB: db,
+		}))
+		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{
+			DB: db,
+		}))
+		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{
+			DB: db,
+		}))
+		racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+			DB:         db,
+			HostKey:    1,
+			Status:     stat,
+			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
+		}))
+		secrets := secrettestutil.OpenService(ctx, db)
+		createRoutingKeys(ctx, db, secrets, lo.Times(4, routingKey)...)
+		pd := MustOpen(pagerduty.OpenService(ctx, pagerduty.ServiceConfig{
+			DB:     db,
+			Secret: secrets,
+			Rack:   secrettestutil.CoreRack,
+		}))
+		svc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
+			DB:      db,
+			Rack:    racks,
+			Status:  stat,
+			ImEx:    imex.NewService(),
+			Configs: MustSucceed(config.NewRegistry(pd.Stores()...)),
+		}))
+		testRack = rack.Rack{Name: "Test Rack"}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return racks.NewWriter(tx).Create(ctx, &testRack)
+		})).To(Succeed())
+		hashes = make(map[string]string)
+		for i := range 4 {
+			t := newTask(uuid.New(), i)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			hashes[routingKey(i)] = t.ConfigHash
+		}
+	})
+	expectStoredHash := func(ctx context.Context, key task.Key) {
+		GinkgoHelper()
+		var t task.Task
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewRetrieve().Where(task.MatchKeys(key)).Entry(&t).Exec(ctx, tx)
+		})).To(Succeed())
+		rawKey, ok := t.Config["routing_key"].(string)
+		Expect(ok).To(BeTrue())
+		Expect(t.ConfigHash).To(Equal(hashes[rawKey]))
+	}
+	applyUntil := func(ctx context.Context, done *atomic.Bool, key task.Key) func() {
+		return func() {
+			defer GinkgoRecover()
+			for i := 0; !done.Load(); i++ {
+				set := task.NewSetAction(task.SetPayload{
+					Path:  []string{"config"},
+					Value: newTask(key, i%len(hashes)).Config,
+				})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := svc.NewWriter(tx).Apply(ctx, key, set)
+					return err
+				})).To(Succeed())
+			}
+		}
+	}
+
+	It(
+		"Should store the hash of the stored config during concurrent applies",
+		func(ctx SpecContext) {
+			t := newTask(uuid.New(), 0)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			var (
+				wg   sync.WaitGroup
+				done atomic.Bool
+			)
+			for range 4 {
+				wg.Go(applyUntil(ctx, &done, t.Key))
+			}
+			wg.Go(func() {
+				defer GinkgoRecover()
+				defer done.Store(true)
+				for range 200 {
+					expectStoredHash(ctx, t.Key)
+				}
+			})
+			wg.Wait()
+			expectStoredHash(ctx, t.Key)
+		},
+	)
 })

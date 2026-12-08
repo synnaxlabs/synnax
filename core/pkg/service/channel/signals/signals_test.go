@@ -14,10 +14,12 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -38,13 +40,13 @@ func openStreamer(
 	Expect(channelSvc.NewRetrieve().
 		Where(channel.MatchNames(name)).
 		Entry(&sigCh).
-		Exec(ctx, nil),
+		Exec(ctx, db),
 	).To(Succeed())
 	streamer := MustSucceed(framerSvc.NewStreamer(ctx, framer.StreamerConfig{
 		Keys:        channel.Keys{sigCh.Key()},
 		SendOpenAck: true,
 	}))
-	requests, responses := confluence.Attach(streamer, 2)
+	requests, responses := confluencetestutil.Attach(streamer, 2)
 	sCtx, cancel := signal.Isolated()
 	streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 	DeferClose(signal.NewHardShutdown(sCtx, cancel))
@@ -76,7 +78,9 @@ var _ = Describe("Signals", func() {
 		ch := channel.Channel{
 			Name: UniqueChannelName(), DataType: telem.TimestampT, IsIndex: true,
 		}
-		Expect(channelSvc.NewWriter(nil).Create(ctx, &ch)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
 		receiveSeries(responses, func(g Gomega, s telem.Series) {
 			g.Expect(s.DecodeJSON[channelPayload]()).
 				To(ContainElement(HaveField("Name", ch.Name)))
@@ -90,7 +94,9 @@ var _ = Describe("Signals", func() {
 			ch := channel.Channel{
 				Name: UniqueChannelName(), DataType: telem.TimestampT, IsIndex: true,
 			}
-			Expect(channelSvc.NewWriter(nil).Create(ctx, &ch)).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
 			var payloads []map[string]any
 			receiveSeries(responses, func(g Gomega, s telem.Series) {
 				g.Expect(s.DecodeJSON[map[string]any]()).To(ContainElement(
@@ -102,15 +108,56 @@ var _ = Describe("Signals", func() {
 		},
 	)
 
+	DescribeTable(
+		"Should mark a set channel as built-in only when a Core service declared it",
+		func(
+			ctx SpecContext,
+			write func(context.Context, channel.Writer, *channel.Channel) error,
+			builtin bool,
+		) {
+			responses := openStreamer(ctx, "sy_channel_set")
+			ch := channel.Channel{
+				Name: UniqueChannelName(), DataType: telem.TimestampT, IsIndex: true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return write(ctx, channelSvc.NewWriter(tx), &ch)
+			})).To(Succeed())
+			receiveSeries(responses, func(g Gomega, s telem.Series) {
+				g.Expect(s.DecodeJSON[map[string]any]()).To(ContainElement(SatisfyAll(
+					HaveKeyWithValue("name", ch.Name),
+					HaveKeyWithValue("builtin", builtin),
+				)))
+			})
+		},
+		Entry(
+			"a created channel",
+			func(ctx context.Context, w channel.Writer, ch *channel.Channel) error {
+				return w.Create(ctx, ch)
+			},
+			false,
+		),
+		Entry(
+			"a declared channel",
+			func(ctx context.Context, w channel.Writer, ch *channel.Channel) error {
+				return w.Declare(ctx, ch)
+			},
+			true,
+		),
+	)
+
 	It(
 		"Should propagate a channel deletion to the delete channel",
 		func(ctx SpecContext) {
 			ch := channel.Channel{
 				Name: UniqueChannelName(), DataType: telem.TimestampT, IsIndex: true,
 			}
-			Expect(channelSvc.NewWriter(nil).Create(ctx, &ch)).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
 			responses := openStreamer(ctx, "sy_channel_delete")
-			Expect(channelSvc.NewWriter(nil).Delete(ctx, ch.Key(), false)).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Delete(ctx, ch.Key(), false)
+			})).To(Succeed())
 			receiveSeries(responses, func(g Gomega, s telem.Series) {
 				g.Expect(s.Unmarshal[uint32]()).To(ContainElement(uint32(ch.Key())))
 			})

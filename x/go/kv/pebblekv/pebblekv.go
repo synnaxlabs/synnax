@@ -22,73 +22,25 @@ import (
 
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/x/change"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
-	"github.com/synnaxlabs/x/observe"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
 
 type db struct {
-	observe.Observer[kv.TxReader]
 	*pebble.DB
+	logger pebble.Logger
 }
 
 var _ kv.DB = (*db)(nil)
 
-var defaultWriteOpts = pebble.Sync
-
-func parseOpts(opts []any) *pebble.WriteOptions {
-	if len(opts) > 0 {
-		for _, o := range opts {
-			if o, ok := o.(*pebble.WriteOptions); ok {
-				return o
-			}
-		}
-	}
-	return defaultWriteOpts
-}
-
-type openOptions struct {
-	enableObserver bool
-}
-
-// OpenOption configures behavior when wrapping a pebble.DB.
-type OpenOption func(*openOptions)
-
-// DisableObservation disables the observer pattern, preventing change notifications.
-// This improves performance when observation is not needed. When observation is
-// disabled, OnChange is a safe no-op: registered handlers are never invoked and the
-// returned Disconnect is a no-op as well.
-func DisableObservation() OpenOption {
-	return func(o *openOptions) { o.enableObserver = false }
-}
-
-// Wrap wraps a pebble.DB to satisfy the kv.db interface.
-func Wrap(base *pebble.DB, opts ...OpenOption) kv.DB {
-	o := &openOptions{enableObserver: true}
-	for _, opt := range opts {
-		opt(o)
-	}
-	wrapped := &db{DB: base}
-	if o.enableObserver {
-		wrapped.Observer = observe.New[kv.TxReader]()
-	}
-	return wrapped
-}
-
-// OnChange implements kv.Observable. When observation has been disabled via
-// DisableObservation, OnChange is a no-op: the supplied handler is never invoked,
-// and the returned Disconnect is itself a no-op.
-func (d db) OnChange(
-	handler func(context.Context, kv.TxReader),
-) observe.Disconnect {
-	if d.Observer == nil {
-		return func() {}
-	}
-	return d.Observer.OnChange(handler)
+// Wrap wraps a pebble.DB to satisfy the kv.DB interface. logger receives the fatal
+// errors of the DB, and should be the Logger that opened base.
+func Wrap(base *pebble.DB, logger pebble.Logger) kv.DB {
+	return &db{DB: base, logger: logger}
 }
 
 type logger struct{ alamos.Instrumentation }
@@ -96,7 +48,7 @@ type logger struct{ alamos.Instrumentation }
 var _ pebble.Logger = (*logger)(nil)
 
 // NewLogger wraps the provided instrumentation to create a pebble compatible logger for
-// communicating events through the alamos logging infrastructure as opposed to the
+// communicating events through the Alamos logging infrastructure as opposed to the
 // internal pebble logger.
 func NewLogger(ins alamos.Instrumentation) pebble.Logger {
 	ins.L = ins.L.WithOptions(zap.AddCallerSkip(2))
@@ -125,9 +77,6 @@ func (d db) OpenTx() kv.Tx { return &tx{Batch: d.NewIndexedBatch(), db: d} }
 // Commit implements kv.DB.
 func (d db) Commit(context.Context, ...any) error { return nil }
 
-// NewReader implement kv.DB.
-func (d db) NewReader() kv.TxReader { return d.OpenTx().NewReader() }
-
 func (d db) withTx(ctx context.Context, f func(tx kv.Tx) error) (err error) {
 	tx := d.OpenTx()
 	defer func() {
@@ -141,33 +90,19 @@ func (d db) withTx(ctx context.Context, f func(tx kv.Tx) error) (err error) {
 }
 
 // Set implement kv.DB.
-func (d db) Set(ctx context.Context, key, value []byte, opts ...any) error {
-	// Hot path: if we don't need to notify observers of changes, then go straight
-	// to the underlying DB.
-	if d.Observer == nil {
-		return translateError(d.DB.Set(key, value, parseOpts(opts)))
-	}
-	return d.withTx(ctx, func(tx kv.Tx) error {
-		return tx.Set(ctx, key, value, opts...)
-	})
+func (d db) Set(ctx context.Context, key, value []byte) error {
+	return d.withTx(ctx, func(tx kv.Tx) error { return tx.Set(ctx, key, value) })
 }
 
 // Get implement kv.DB.
-func (d db) Get(_ context.Context, key []byte, _ ...any) ([]byte, io.Closer, error) {
+func (d db) Get(key []byte, _ ...any) ([]byte, io.Closer, error) {
 	b, c, err := d.DB.Get(key)
 	return b, c, translateError(err)
 }
 
 // Delete implement kv.DB.
-func (d db) Delete(ctx context.Context, key []byte, opts ...any) error {
-	// Hot path: if we don't need to notify observers of changes, then go straight
-	// to the underlying DB.
-	if d.Observer == nil {
-		return translateError(d.DB.Delete(key, parseOpts(opts)))
-	}
-	return d.withTx(ctx, func(tx kv.Tx) error {
-		return tx.Delete(ctx, key, opts...)
-	})
+func (d db) Delete(ctx context.Context, key []byte) error {
+	return d.withTx(ctx, func(tx kv.Tx) error { return tx.Delete(ctx, key) })
 }
 
 // OpenIterator implement kv.DB.
@@ -175,17 +110,23 @@ func (d db) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
 	return d.NewIter(parseIterOpts(opts))
 }
 
-func (d db) apply(ctx context.Context, txn *tx) error {
-	err := d.Apply(txn.Batch, nil)
-	if err != nil {
+// apply runs the OnApplied hooks before it waits for the WAL sync. Commits that wait at
+// the same time share one sync.
+func (d db) apply(txn *tx, opts []any) error {
+	if err := d.ApplyNoSyncWait(txn.Batch, pebble.Sync); err != nil {
 		return translateError(err)
 	}
-	if d.Observer != nil {
-		// We need to notify with a generator so that each subscriber gets a fresh
-		// reader.
-		d.NotifyGenerator(ctx, txn.NewReader)
+	for _, o := range opts {
+		if applied, ok := o.(kv.OnApplied); ok {
+			applied()
+		}
 	}
-	return nil
+	err := txn.SyncWait()
+	if err != nil {
+		// Readers already see the batch, and Pebble cannot recover a failed WAL sync.
+		d.logger.Fatalf("failed to sync the WAL: %v", err)
+	}
+	return err
 }
 
 // Report implement alamos.ReportProvider.
@@ -194,7 +135,7 @@ func (d db) Report() alamos.Report {
 }
 
 // Size implements kv.DB.
-func (d db) Size() telem.Size { return telem.Size(d.DB.Metrics().DiskSpaceUsage()) }
+func (d db) Size() telem.Size { return xmath.MustNarrow[telem.Size](d.DB.Metrics().DiskSpaceUsage()) }
 
 // Close implement io.Closer.
 func (d db) Close() error { return d.DB.Close() }
@@ -208,83 +149,39 @@ type tx struct {
 var _ kv.Tx = (*tx)(nil)
 
 // Set implements kv.Writer.
-func (txn *tx) Set(_ context.Context, key, value []byte, opts ...any) error {
-	return translateError(txn.Batch.Set(key, value, parseOpts(opts)))
+func (txn *tx) Set(_ context.Context, key, value []byte) error {
+	return translateError(txn.Batch.Set(key, value, nil))
 }
 
-// Get implements kv.Writer.
-func (txn *tx) Get(
-	_ context.Context,
-	key []byte,
-	_ ...any,
-) ([]byte, io.Closer, error) {
+// Get implements kv.Reader.
+func (txn *tx) Get(key []byte, _ ...any) ([]byte, io.Closer, error) {
 	b, closer, err := txn.Batch.Get(key)
 	return b, closer, translateError(err)
 }
 
 // Delete implements kv.Writer.
-func (txn *tx) Delete(
-	_ context.Context,
-	key []byte,
-	opts ...any,
-) error {
-	return translateError(txn.Batch.Delete(key, parseOpts(opts)))
+func (txn *tx) Delete(_ context.Context, key []byte) error {
+	return translateError(txn.Batch.Delete(key, nil))
 }
 
-// OpenIterator implements kv.Writer.
+// OpenIterator implements kv.Reader.
 func (txn *tx) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
 	return txn.NewIter(parseIterOpts(opts))
 }
 
-// Commit implements kv.Writer.
-func (txn *tx) Commit(ctx context.Context, opts ...any) error {
+// Commit implements kv.Tx.
+func (txn *tx) Commit(_ context.Context, opts ...any) error {
 	txn.committed = true
-	return txn.db.apply(ctx, txn)
+	return txn.db.apply(txn, opts)
 }
 
 func (txn *tx) Close() error {
-	// In our codebase, Close should be called regardless of whether the transaction was
-	// committed or not. Pebble does not follow the same semantics, so we need to make
-	// sure that we don't close the underlying batch if it was already committed.
+	// Callers close every transaction, committed or not, but Pebble must not close a
+	// committed batch.
 	if !txn.committed {
 		return txn.Batch.Close()
 	}
 	return nil
-}
-
-// NewReader implements kv.Writer.
-func (txn *tx) NewReader() kv.TxReader {
-	return func(yield func(kv.Change) bool) {
-		r := txn.Reader()
-		for {
-			kind, k, v, ok, err := r.Next()
-			if err != nil {
-				zap.S().DPanic("unexpected error reading batch", zap.Error(err))
-				return
-			}
-			if !ok {
-				return
-			}
-			variant, ok := kindToVariant(kind)
-			if !ok {
-				continue
-			}
-			if !yield(kv.Change{Variant: variant, Key: k, Value: v}) {
-				return
-			}
-		}
-	}
-}
-
-func kindToVariant(kind pebble.InternalKeyKind) (change.Variant, bool) {
-	switch kind {
-	case pebble.InternalKeyKindSet:
-		return change.VariantSet, true
-	case pebble.InternalKeyKindDelete:
-		return change.VariantDelete, true
-	default:
-		return 0, false
-	}
 }
 
 func parseIterOpts(opts kv.IteratorOptions) *pebble.IterOptions {
@@ -296,7 +193,7 @@ func parseIterOpts(opts kv.IteratorOptions) *pebble.IterOptions {
 
 func translateError(err error) error {
 	if errors.Is(err, pebble.ErrNotFound) {
-		return errors.WithStack(query.ErrNotFound)
+		return query.ErrNotFound
 	}
 	return err
 }

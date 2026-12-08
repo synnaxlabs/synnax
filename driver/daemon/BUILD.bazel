@@ -30,13 +30,19 @@ cc_library(
             "common.h",
             "daemon_linux.cpp",
         ],
-        "//conditions:default": ["daemon_noop.cpp"],
+        "@platforms//os:macos": [
+            "common.cpp",
+            "common.h",
+            "daemon_darwin.cpp",
+        ],
+        "@platforms//os:windows": ["daemon_windows.cpp"],
     }),
     hdrs = ["daemon.h"],
     linkopts = select({
-        ":nilinuxrt": [],
-        "@platforms//os:linux": [
-            "-lsystemd",
+        "@platforms//os:windows": [
+            "/DEFAULTLIB:advapi32.lib",
+            "/DEFAULTLIB:ole32.lib",
+            "/DEFAULTLIB:shell32.lib",
         ],
         "//conditions:default": [],
     }),
@@ -44,14 +50,14 @@ cc_library(
     deps = [
         "//x/cpp/env",
         "//x/cpp/errors",
-        "//x/cpp/os",
+        "//x/cpp/shutdown",
         "//x/cpp/thread",
         "@abseil-cpp//absl/log",
     ],
 )
 
 # Exercises the systemd sd_notify protocol, so it only runs where daemon_linux.cpp is
-# the selected implementation: Linux, excluding the NI Linux RT configuration.
+# the selected implementation: Linux, excluding the NI Linux Real-Time configuration.
 cc_test(
     name = "daemon_test",
     size = "small",
@@ -63,6 +69,25 @@ cc_test(
     }),
     deps = [
         ":daemon",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "common_test",
+    size = "small",
+    srcs = [
+        "common.h",
+        "common_test.cpp",
+    ],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":daemon",
+        "//x/cpp/errors",
+        "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],
 )

@@ -20,6 +20,25 @@ TEST(SubjectTest, Equality) {
     ASSERT_NE(a.key, c.key);
 }
 
+/// @brief it should reject a subject with an empty name.
+TEST(SubjectTest, ParseRejectsEmptyName) {
+    x::json::Parser parser(std::string(R"({"key": "k", "name": ""})"));
+    Subject::parse(parser);
+    const auto errs = parser.error_json()["errors"];
+    ASSERT_EQ(errs.size(), 1);
+    ASSERT_EQ(errs[0]["path"], "name");
+    ASSERT_EQ(errs[0]["message"], "This field is required");
+}
+
+/// @brief it should reject a subject with no name.
+TEST(SubjectTest, ParseRejectsMissingName) {
+    x::json::Parser parser(std::string(R"({"key": "k"})"));
+    Subject::parse(parser);
+    const auto errs = parser.error_json()["errors"];
+    ASSERT_EQ(errs.size(), 1);
+    ASSERT_EQ(errs[0]["path"], "name");
+}
+
 TEST(StateTest, Parse) {
     const std::string json =
         R"({"resource": 42, "subject": {"key": "writer-1", "name": "Writer"}, "authority": 200})";
@@ -87,6 +106,19 @@ TEST(TransferTest, ParseHandoff) {
     ASSERT_TRUE(transfer.to.has_value());
     ASSERT_EQ(transfer.from.value().subject.key, "s1");
     ASSERT_EQ(transfer.to.value().subject.key, "s2");
+}
+
+/// @brief it should write an empty transfer as an empty object that parses back.
+TEST(TransferTest, RoundTripEmpty) {
+    using Resource = x::json::json::object_t;
+    const Transfer<Resource> transfer;
+    const auto j = transfer.to_json();
+    ASSERT_EQ(j, x::json::json::object());
+    x::json::Parser parser(j);
+    const auto parsed = Transfer<Resource>::parse(parser);
+    ASSERT_TRUE(parser.ok()) << parser.error_json().dump();
+    ASSERT_FALSE(parsed.from.has_value());
+    ASSERT_FALSE(parsed.to.has_value());
 }
 
 TEST(UpdateTest, ParseMultipleTransfers) {

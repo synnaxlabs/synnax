@@ -13,3 +13,16 @@
 .lyra-dialog__frame:has(> .lyra-dialog__trigger.pluto-channel__trigger) {
     --pluto-control-width: 64rem;
 }
+
+/* The name fades last, after the folders that follow it. */
+.pluto-channel__name {
+    min-width: 0;
+}
+
+/* The folders in a trigger follow the name and take only the room that it leaves, so a
+   long folder never widens the trigger. */
+.pluto-channel__trigger {
+    --pluto-select-label-grow: 0;
+    --pluto-select-end-flex: 1 1 0;
+    --pluto-select-end-contain: inline-size;
+}

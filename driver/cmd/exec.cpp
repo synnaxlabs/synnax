@@ -9,6 +9,8 @@
 
 #include <iostream>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "absl/log/globals.h"
 #include "absl/log/log.h"
@@ -19,13 +21,14 @@
 
 #include "driver/cmd/cmd.h"
 #include "driver/daemon/daemon.h"
+#include "driver/rack/rack.h"
 
 namespace driver::cmd {
 // Subcommands are defined in sibling files, one per command.
 namespace sub {
 int clear(x::args::Parser &args);
 int internal_start(x::args::Parser &args);
-int login(x::args::Parser &args);
+int log_in(x::args::Parser &args);
 int service_install(x::args::Parser &args);
 int service_restart(x::args::Parser &args);
 int service_start(x::args::Parser &args);
@@ -62,9 +65,15 @@ void print_usage() {
 
 int exec(const int argc, char *argv[]) {
     x::crash::install("synnax-driver");
-    auto args = x::args::Parser(argc, argv);
+    std::vector<std::string> argv_vec(argv, argv + argc);
+    // The service reads the state of the computer. While it is installed, and during
+    // install, every command uses that state, so a login reaches the service.
+    const bool installed = daemon::installed() ||
+                           (argc > 1 && std::string(argv[1]) == "install");
+    if (installed) argv_vec.push_back(rack::MACHINE_STATE_FLAG);
+    auto args = x::args::Parser(std::move(argv_vec));
     // Color only when stderr is a terminal so ANSI codes never land in redirected log
-    // files (systemd journal, /var/log/synnax-driver.log on NI Linux RT).
+    // files (systemd journal, /var/log/synnax-driver.log on NI Linux Real-Time).
     x::log::init(!args.flag("--no-color") && x::log::stderr_is_terminal());
     if (args.flag("--debug")) absl::SetGlobalVLogLevel(2);
     VLOG(1) << "debug logging enabled";
@@ -84,11 +93,11 @@ int exec(const int argc, char *argv[]) {
         if (args.flag("--standalone", "-s")) return sub::start(args);
         return sub::service_start(args);
     }
-    // Run by the service manager (systemd ExecStart); omitted from the usage text.
+    // Run by the service manager; omitted from the usage text.
     if (command == "internal-start") return sub::internal_start(args);
     if (command == "stop") return sub::service_stop(args);
     if (command == "restart") return sub::service_restart(args);
-    if (command == "login") return sub::login(args);
+    if (command == "login") return sub::log_in(args);
     if (command == "install") return sub::service_install(args);
     if (command == "uninstall") return sub::service_uninstall(args);
     if (command == "logs") return sub::service_view_logs(args);

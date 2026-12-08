@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type UnaryClient } from "@synnaxlabs/freighter";
-import { array, primitive, zod } from "@synnaxlabs/x";
+import type { UnaryClient } from "@synnaxlabs/freighter";
+import { array, filter, zod } from "@synnaxlabs/x";
 import z from "zod";
 
 import { actions } from "@/actions";
@@ -19,10 +19,25 @@ import {
   dispatchResZ,
   scopedActionZ,
 } from "@/label/actions.gen";
-import { LABELED_BY_ONTOLOGY_RELATIONSHIP_TYPE } from "@/label/payload";
-import { matchLabeledBy } from "@/label/store";
-import { type Key, keyZ, type Label, labelZ, type New } from "@/label/types.gen";
-import { ontology } from "@/ontology";
+import {
+  type Key,
+  keyZ,
+  type Label,
+  labelZ,
+  type New,
+  type RetrieveRequest,
+  retrieveRequestZ,
+  retrieveResponseZ,
+} from "@/label/types.gen";
+import {
+  compareCursors,
+  cursor,
+  LIST_FIELDS,
+  matches,
+  retrieveInputZ,
+  serverComputed,
+  shortcutZ,
+} from "@/label/where.gen";
 import { query } from "@/query";
 
 export const ACTION_CHANNEL_NAME = "sy_label_action_set";
@@ -31,50 +46,27 @@ export const DELETE_CHANNEL_NAME = "sy_label_delete";
 const createReqZ = z.object({ labels: labelZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ labels: labelZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
-const setReqZ = z.object({
-  id: ontology.idZ,
-  labels: keyZ.array(),
-  replace: z.boolean().optional(),
-});
-
-interface SetReq extends z.infer<typeof setReqZ> {}
-/** Options for `Client.set`. Set `replace` to swap the whole label set at once. */
-export interface SetOptions extends Pick<SetReq, "replace"> {}
-
-const removeReqZ = setReqZ.omit({ replace: true });
 const emptyResZ = z.object({});
 
-const retrieveRequestZ = z.object({
-  keys: keyZ.array().optional(),
-  names: z.string().array().optional(),
-  for: ontology.idZ.optional(),
-  searchTerm: z.string().optional(),
-  offset: z.int().optional(),
-  limit: z.int().optional(),
-  ignoreNotFoundError: z.boolean().optional(),
-});
-const retrieveMultiParamsZ = retrieveRequestZ.or(query.keyListZ(keyZ));
+const retrieveMultiParamsZ = filter.requestInputZ(
+  retrieveRequestZ,
+  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
+);
 
 /** Names one label. */
 export type RetrieveSingleParams = { key: Key };
-/** Everything a multi-label retrieval can filter on, including the resource labeled. */
-export type RetrieveMultipleParams = z.input<typeof retrieveRequestZ>;
+/** Everything a multi-label retrieval can filter on. */
+export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
 /** Params for a label retrieval, single or multiple. */
 export type RetrieveParams = RetrieveSingleParams | RetrieveMultipleParams;
-
-interface RetrieveRequest extends z.infer<typeof retrieveRequestZ> {}
 
 /** Config for {@link Client}. */
 export interface ClientConfig {
   unary: UnaryClient;
   cache: query.Cache;
-  ontology: ontology.Client;
 }
 
-/**
- * Creates, reads, deletes, and attaches labels on a Core. Reach it through
- * `client.labels`.
- */
+/** Creates, reads, and deletes labels on a Core. Reach it through `client.labels`. */
 export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Label> {
   readonly type: string = "label";
   /** The label record table; injected into sibling clients at wiring. */
@@ -83,19 +75,20 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, La
   private readonly dispatcher: actions.Controller<Key, Label, Action>;
 
   constructor(cfg: ClientConfig) {
-    const { cache, ontology: ontologyClient } = cfg;
-    const { relationships } = ontologyClient.cache;
+    const { cache } = cfg;
     const store = cache.createTable<Key, Label>({
       name: "labels",
-      fetch: async (keys) =>
-        await this.execRetrieve({ keys, ignoreNotFoundError: true }),
+      fetch: async (keys) => await this.execRetrieve(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });
     // Every write to a label reaches the client as actions.
     const dispatcher = new actions.Controller<Key, Label, Action>({
       store,
+      listed: (action) => actions.changesField(action, LIST_FIELDS),
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
+      onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(cfg.unary, "/label/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       encode,
@@ -105,77 +98,18 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, La
     super(cache, {
       name: "label",
       table: store,
+      shortcut: shortcutZ,
       request: {
+        list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await this.execRetrieve(req),
-        matches: (label, req) => this.requestFilter(req)(label),
-        watch: [
-          query.watch(relationships, (event, req: RetrieveRequest) => {
-            if (req.for == null) return null;
-            const rel =
-              event.variant === "set"
-                ? event.value
-                : ontology.relationshipZ.parse(event.key);
-            if (!matchLabeledBy(rel, req.for)) return null;
-            return [rel.to.key];
-          }),
-        ],
+        matches: (label, req) => matches(label, req.where),
+        serverComputed: (req) => serverComputed(req.where),
       },
     });
     this.cfg = cfg;
     this.store = store;
     this.dispatcher = dispatcher;
-  }
-
-  async label(
-    id: ontology.ID,
-    labels: Key[],
-    opts: SetOptions & query.WriteOptions = {},
-  ): Promise<void> {
-    await query.optimistic({
-      rollbacks: [
-        ...(opts.replace === true
-          ? [this.cfg.ontology.cache.relationships.delete((r) => matchLabeledBy(r, id))]
-          : []),
-        ...labels.map((key) => {
-          const rel = labeledByRel(id, key);
-          return this.cfg.ontology.cache.relationships.set(
-            ontology.relationshipToString(rel),
-            rel,
-          );
-        }),
-      ],
-      onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/label/set",
-          { id, labels, replace: opts.replace },
-          setReqZ,
-          emptyResZ,
-        ),
-    });
-  }
-
-  async remove(
-    id: ontology.ID,
-    labels: Key[],
-    opts: query.WriteOptions = {},
-  ): Promise<void> {
-    await query.optimistic({
-      rollbacks: [
-        this.cfg.ontology.cache.relationships.delete(
-          (r) => matchLabeledBy(r, id) && labels.includes(r.to.key),
-        ),
-      ],
-      onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/label/remove",
-          { id, labels },
-          removeReqZ,
-          emptyResZ,
-        ),
-    });
   }
 
   async create(label: New, opts?: query.WriteOptions<Label[]>): Promise<Label>;
@@ -208,8 +142,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, La
   }
 
   /**
-   * Applies actions to the cached label and sends them to the Core. Returns false
-   * without side effects when the label is not cached.
+   * Applies actions to the cached label and sends them to the Core.
+   * @throws {NotCachedError} if the label is not cached, before any change.
    * @throws {Error} if the label cannot hold an action, before any send.
    * @throws {Error} if the send fails, after the cached label drops the actions.
    */
@@ -217,76 +151,31 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, La
     return await this.dispatcher.dispatch(key, array.toArray(actions));
   }
 
-  /** Stages actions that commit atomically as one dispatch. */
+  /**
+   * Stages actions that commit atomically as one dispatch.
+   * @throws {NotCachedError} if the document is not cached.
+   */
   beginTransaction(key: Key): actions.Transaction<Action> {
     return this.dispatcher.transaction(key);
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [
-      this.store.delete(keysArr),
-      this.cfg.ontology.cache.relationships.delete(
-        (r) =>
-          r.type === LABELED_BY_ONTOLOGY_RELATIONSHIP_TYPE &&
-          r.to.type === "label" &&
-          keysArr.includes(r.to.key),
-      ),
-    ];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/label/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/label/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
-  private async execRetrieve(params: RetrieveMultipleParams): Promise<Label[]> {
+  private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<Label>> {
     const res = await this.cfg.unary.send(
       "/label/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.labels;
-  }
-
-  /**
-   * Client-side matching for a request: key sets, names, and labeled-entity
-   * membership via the relationship table. Server-computed shapes (search,
-   * limit/offset) never reach this filter; they refetch instead.
-   */
-  private requestFilter(req: RetrieveRequest): (l: Label) => boolean {
-    const keySet = primitive.isNonZero(req.keys) ? new Set(req.keys) : undefined;
-    const nameSet = primitive.isNonZero(req.names) ? new Set(req.names) : undefined;
-    return (l) => {
-      if (keySet != null && !keySet.has(l.key)) return false;
-      if (nameSet != null && !nameSet.has(l.name)) return false;
-      if (req.for != null && !this.isLabelOf(req.for, l.key)) return false;
-      return true;
-    };
-  }
-
-  private isLabelOf(id: ontology.ID, key: Key): boolean {
-    return this.cfg.ontology.cache.relationships.has(
-      ontology.relationshipToString(labeledByRel(id, key)),
-    );
+    return { records: res.labels, seq: res.seq };
   }
 }
-
-const retrieveResponseZ = z.object({ labels: labelZ.array().default(() => []) });
-
-const labeledByRel = (id: ontology.ID, key: Key): ontology.Relationship => ({
-  from: id,
-  type: LABELED_BY_ONTOLOGY_RELATIONSHIP_TYPE,
-  to: ontologyID(key),
-});
-
-export const ontologyID = ontology.createIDFactory<Key>("label");
-export const TYPE_ONTOLOGY_ID = ontologyID("");

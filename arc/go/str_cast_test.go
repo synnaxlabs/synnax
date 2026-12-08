@@ -30,6 +30,48 @@ var _ = Describe("str() typecast end-to-end runtime", func() {
 		return vals[len(vals)-1]
 	}
 
+	sensorLog := func(
+		ctx SpecContext,
+		program string,
+		sensorType types.Type,
+		telemDT telem.DataType,
+		ingestFn func(*runtimeHarness),
+	) string {
+		GinkgoHelper()
+		resolver := channelSymbols(map[string]channelDef{
+			"sensor": {sensorType, 100},
+			"log":    {types.String(), 101},
+		})
+		h := newRuntimeHarness(ctx, program, resolver,
+			channels.Digest{Key: 100, DataType: telemDT},
+			channels.Digest{Key: 101, DataType: telem.StringT},
+		)
+		defer h.Close(ctx)
+		ingestFn(h)
+		for range 5 {
+			h.Tick(ctx, telem.Millisecond)
+			h.channelState.ClearReads()
+		}
+		out, _ := h.Flush()
+		return lastString(out, 101)
+	}
+
+	expectIntervalLog := func(ctx SpecContext, source, expected string) {
+		resolver := channelSymbols(map[string]channelDef{
+			"log_mem": {types.String(), 101},
+		})
+		h := newRuntimeHarness(ctx,
+			`import time
+time.interval(50ms) -> `+source+` -> log_mem`, resolver,
+			channels.Digest{Key: 101, DataType: telem.StringT},
+		)
+		defer h.Close(ctx)
+		h.Tick(ctx, 75*telem.Millisecond)
+		h.channelState.ClearReads()
+		out, _ := h.Flush()
+		Expect(lastString(out, 101)).To(Equal(expected))
+	}
+
 	DescribeTable(
 		"compiles, runs, and writes the expected string to a string channel",
 		func(ctx SpecContext, source, expected string) {
@@ -108,26 +150,13 @@ var _ = Describe("str() typecast end-to-end runtime", func() {
 	DescribeTable(
 		"reads a numeric channel value, converts via str(), and writes the result to a string channel",
 		func(ctx SpecContext, arcType string, sensorType types.Type, telemDT telem.DataType, ingestFn func(*runtimeHarness), expected string) {
-			resolver := channelSymbols(map[string]channelDef{
-				"sensor": {sensorType, 100},
-				"log":    {types.String(), 101},
-			})
-			h := newRuntimeHarness(ctx,
+			Expect(sensorLog(ctx,
 				`func emit() {val `+arcType+`} {
 				    log = str(val)
 				}
-				sensor -> emit()`, resolver,
-				channels.Digest{Key: 100, DataType: telemDT},
-				channels.Digest{Key: 101, DataType: telem.StringT},
-			)
-			defer h.Close(ctx)
-			ingestFn(h)
-			for range 5 {
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
-			}
-			out, _ := h.Flush()
-			Expect(lastString(out, 101)).To(Equal(expected))
+				sensor -> emit()`,
+				sensorType, telemDT, ingestFn,
+			)).To(Equal(expected))
 		},
 		Entry(
 			"f32 channel 3.1 (ghost precision case)",
@@ -196,20 +225,20 @@ var _ = Describe("str() typecast end-to-end runtime", func() {
 			"NaN",
 		),
 		Entry(
-			"f64 channel +Inf",
+			"f64 channel Infinity",
 			"f64",
 			types.F64(),
 			telem.Float64T,
 			func(h *runtimeHarness) { h.Ingest(100, telem.NewSeriesV(math.Inf(1))) },
-			"+Inf",
+			"Infinity",
 		),
 		Entry(
-			"f64 channel -Inf",
+			"f64 channel -Infinity",
 			"f64",
 			types.F64(),
 			telem.Float64T,
 			func(h *runtimeHarness) { h.Ingest(100, telem.NewSeriesV(math.Inf(-1))) },
-			"-Inf",
+			"-Infinity",
 		),
 		Entry(
 			"i32 channel -42 (negative)",
@@ -248,26 +277,13 @@ var _ = Describe("str() typecast end-to-end runtime", func() {
 	DescribeTable(
 		"concatenates str() of a numeric channel value with a string suffix",
 		func(ctx SpecContext, arcType string, sensorType types.Type, telemDT telem.DataType, suffix string, ingestFn func(*runtimeHarness), expected string) {
-			resolver := channelSymbols(map[string]channelDef{
-				"sensor": {sensorType, 100},
-				"log":    {types.String(), 101},
-			})
-			h := newRuntimeHarness(ctx,
+			Expect(sensorLog(ctx,
 				`func emit() {val `+arcType+`} {
 				    log = str(val) + "`+suffix+`"
 				}
-				sensor -> emit()`, resolver,
-				channels.Digest{Key: 100, DataType: telemDT},
-				channels.Digest{Key: 101, DataType: telem.StringT},
-			)
-			defer h.Close(ctx)
-			ingestFn(h)
-			for range 5 {
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
-			}
-			out, _ := h.Flush()
-			Expect(lastString(out, 101)).To(Equal(expected))
+				sensor -> emit()`,
+				sensorType, telemDT, ingestFn,
+			)).To(Equal(expected))
 		},
 		Entry(
 			"f32 channel 42.5 + ' psi'",
@@ -363,22 +379,7 @@ var _ = Describe("str() typecast end-to-end runtime", func() {
 
 	DescribeTable(
 		"uses str() as an inline typecast stage in a flow chain",
-		func(ctx SpecContext, source, expected string) {
-			resolver := channelSymbols(map[string]channelDef{
-				"log_mem": {types.String(), 101},
-			})
-			h := newRuntimeHarness(ctx,
-				`import time
-time.interval(50ms) -> `+source+` -> log_mem`, resolver,
-				channels.Digest{Key: 101, DataType: telem.StringT},
-			)
-			defer h.Close(ctx)
-
-			h.Tick(ctx, 75*telem.Millisecond)
-			h.channelState.ClearReads()
-			out, _ := h.Flush()
-			Expect(lastString(out, 101)).To(Equal(expected))
-		},
+		expectIntervalLog,
 		Entry("str(1.234) (literal float)", "str(1.234)", "1.234"),
 		Entry("str(3.1) (ghost-precision literal)", "str(3.1)", "3.1"),
 		Entry("str(42) (integer literal)", "str(42)", "42"),
@@ -394,23 +395,10 @@ time.interval(50ms) -> `+source+` -> log_mem`, resolver,
 	DescribeTable(
 		"uses str() as a flow stage to convert a numeric channel to a string channel",
 		func(ctx SpecContext, sensorType types.Type, telemDT telem.DataType, ingestFn func(*runtimeHarness), expected string) {
-			resolver := channelSymbols(map[string]channelDef{
-				"sensor": {sensorType, 100},
-				"log":    {types.String(), 101},
-			})
-			h := newRuntimeHarness(ctx,
-				`sensor -> str(sensor) -> log`, resolver,
-				channels.Digest{Key: 100, DataType: telemDT},
-				channels.Digest{Key: 101, DataType: telem.StringT},
-			)
-			defer h.Close(ctx)
-			ingestFn(h)
-			for range 5 {
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
-			}
-			out, _ := h.Flush()
-			Expect(lastString(out, 101)).To(Equal(expected))
+			Expect(sensorLog(ctx,
+				`sensor -> str(sensor) -> log`,
+				sensorType, telemDT, ingestFn,
+			)).To(Equal(expected))
 		},
 		Entry(
 			"f32 channel 3.1",
@@ -444,21 +432,7 @@ time.interval(50ms) -> `+source+` -> log_mem`, resolver,
 
 	DescribeTable(
 		"concatenates a prefix and suffix around str() of a literal in a flow chain",
-		func(ctx SpecContext, expr, expected string) {
-			resolver := channelSymbols(map[string]channelDef{
-				"log_mem": {types.String(), 101},
-			})
-			h := newRuntimeHarness(ctx,
-				`import time
-time.interval(50ms) -> `+expr+` -> log_mem`, resolver,
-				channels.Digest{Key: 101, DataType: telem.StringT},
-			)
-			defer h.Close(ctx)
-			h.Tick(ctx, 75*telem.Millisecond)
-			h.channelState.ClearReads()
-			out, _ := h.Flush()
-			Expect(lastString(out, 101)).To(Equal(expected))
-		},
+		expectIntervalLog,
 		Entry(`"prefix " + str(1.234) + " suffix"`,
 			`"prefix " + str(1.234) + " suffix"`, "prefix 1.234 suffix"),
 		Entry(`"value=" + str(42)`,
@@ -472,23 +446,10 @@ time.interval(50ms) -> `+expr+` -> log_mem`, resolver,
 	DescribeTable(
 		"concatenates a prefix and suffix around str() of a channel value in a flow chain",
 		func(ctx SpecContext, sensorType types.Type, telemDT telem.DataType, ingestFn func(*runtimeHarness), expected string) {
-			resolver := channelSymbols(map[string]channelDef{
-				"sensor": {sensorType, 100},
-				"log":    {types.String(), 101},
-			})
-			h := newRuntimeHarness(ctx,
-				`sensor -> "prefix " + str(sensor) + " suffix" -> log`, resolver,
-				channels.Digest{Key: 100, DataType: telemDT},
-				channels.Digest{Key: 101, DataType: telem.StringT},
-			)
-			defer h.Close(ctx)
-			ingestFn(h)
-			for range 5 {
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
-			}
-			out, _ := h.Flush()
-			Expect(lastString(out, 101)).To(Equal(expected))
+			Expect(sensorLog(ctx,
+				`sensor -> "prefix " + str(sensor) + " suffix" -> log`,
+				sensorType, telemDT, ingestFn,
+			)).To(Equal(expected))
 		},
 		Entry("f32 channel 3.1", types.F32(), telem.Float32T,
 			func(h *runtimeHarness) { h.Ingest(100, telem.NewSeriesV[float32](3.1)) },

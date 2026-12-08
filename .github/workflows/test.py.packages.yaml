@@ -7,8 +7,8 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Builds the Python packages that Deploy - Python publishes, the same way it does, and
-# checks the distributions before a release can ship them.
+# Builds the Python packages that Release publishes, the same way it does, and checks
+# the distributions before a release can ship them.
 
 name: Test - Python packages
 
@@ -23,43 +23,109 @@ jobs:
   test:
     name: Check distributions
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.3.0
+      - &checkout
+        name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          version: latest-known
+          persist-credentials: false
 
-      - name: Pin internal dependency constraints
-        run: .github/scripts/pin_internal_deps.sh
+      - &install_uv
+        name: Install uv
+        uses: ./.github/actions/setup-uv
 
-      - name: Build
+      # A version other than 0.0.0 shows that the build writes it into
+      # synnax/version.py.
+      - name: Stamp a test version
+        run: .github/scripts/stamp_versions.sh py 1.2.3
+
+      # The oldest Python is the lower bound of requires-python, and the newest is the
+      # one the workspace runs.
+      - name: Check the wheels in a clean environment
         run: |
-          for package in alamos/py x/py freighter/py client/py; do
-            uv build "$package" --out-dir dist
-          done
+          oldest=$(sed -n 's/^requires-python = ">=\([0-9.]*\).*/\1/p' \
+            client/py/pyproject.toml)
+          scripts/check_wheels_py.sh "$RUNNER_TEMP/wheels" "$oldest" \
+            "$(cat .python-version)"
 
       # W002 flags files with the same content, which every __init__.py that holds only
       # the copyright header is.
       - name: Check wheel contents
+        working-directory: ${{ runner.temp }}/wheels
         run: uvx check-wheel-contents@0.6.3 --ignore W002 dist/*.whl
 
       - name: Check metadata
+        working-directory: ${{ runner.temp }}/wheels
         run: uvx twine@7.0.0 check --strict dist/*
 
+      # hatch_build.py copies these files into each package, and license-files skips a
+      # file that is missing.
+      - name: Check the licenses in the packages
+        working-directory: ${{ runner.temp }}/wheels
+        run: |
+          for package in dist/*.whl dist/*.tar.gz; do
+            case "$package" in
+              *.whl) files=$(unzip -Z1 "$package") ;;
+              *) files=$(tar -tzf "$package") ;;
+            esac
+            for license in LICENSE licenses/BSL.txt licenses/APL.txt; do
+              if ! grep -q "/$license\$" <<< "$files"; then
+                echo "::error::$package has no $license."
+                exit 1
+              fi
+            done
+          done
+
       - name: Check that the synnax sdist leaves out examples
+        working-directory: ${{ runner.temp }}/wheels
         run: |
           if tar -tzf dist/synnax-*.tar.gz | grep /examples/; then
             echo "::error::The synnax sdist ships examples."
             exit 1
           fi
 
-      - name: Import the wheels in a clean environment
-        working-directory: ${{ runner.temp }}
+  alpine:
+    name: Check the client on Alpine Linux (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *install_uv
+
+      - name: Build the packages
+        run: .github/scripts/build_py.sh "$RUNNER_TEMP/dist"
+
+      # --only-binary fails when a dependency has no musllinux wheel. Nothing listens on
+      # the port, so the client must fail as unreachable. The fail backend makes any
+      # keyring read raise.
+      - name: Check the client
+        env:
+          IMAGE: python:3.13-alpine@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
         run: |
-          uv venv --python 3.12 venv
-          uv pip install --python venv "$GITHUB_WORKSPACE"/dist/*.whl
-          venv/bin/python -I -c "import alamos, freighter, synnax, x"
-          venv/bin/sy --help
+          cat > "$RUNNER_TEMP/dist/check.py" << 'EOF'
+          from freighter.exceptions import Unreachable
+
+          import synnax as sy
+
+          try:
+              sy.Synnax()
+          except Unreachable:
+              pass
+          else:
+              raise SystemExit("The client connected to a Core that does not exist.")
+          EOF
+          docker run --rm --volume "$RUNNER_TEMP/dist:/dist:ro" \
+            --env SYNNAX_HOST=localhost --env SYNNAX_PORT=9090 \
+            --env SYNNAX_API_KEY=key \
+            --env PYTHON_KEYRING_BACKEND=keyring.backends.fail.Keyring \
+            "$IMAGE" sh -euc '
+              pip install --quiet --root-user-action=ignore \
+                --disable-pip-version-check --only-binary :all: /dist/*.whl
+              python -I -c "import synnax"
+              python -I /dist/check.py
+            '

@@ -8,15 +8,22 @@
 // included in the file licenses/APL.txt.
 
 #include <condition_variable>
+#include <cstddef>
+#include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <string_view>
 #include <thread>
 
 #include "absl/log/log.h"
+#include <sys/socket.h>
 #include <sys/stat.h>
-#include <systemd/sd-daemon.h>
+#include <sys/un.h>
+#include <unistd.h>
 
+#include "x/cpp/env/env.h"
 #include "x/cpp/thread/thread.h"
 
 #include "driver/daemon/common.h"
@@ -27,7 +34,13 @@ namespace fs = std::filesystem;
 namespace driver::daemon {
 const std::string SYSTEMD_SERVICE_PATH = "/etc/systemd/system/synnax-driver.service";
 
-const auto *const SYSTEMD_SERVICE_TEMPLATE = R"([Unit]
+/// @brief root owns the folder of the binary, so the service user cannot replace the
+/// binary that root runs through LINK_PATH.
+const fs::path BINARY_DIR = "/var/lib/synnax-driver/bin";
+const fs::path BINARY_PATH = BINARY_DIR / "synnax-driver";
+const fs::path LINK_PATH = "/usr/local/bin/synnax-driver";
+
+const std::string SYSTEMD_SERVICE = R"([Unit]
 Description=Synnax Driver Service
 Documentation=https://docs.synnaxlabs.com/reference/enterprise/driver/install
 After=network-online.target
@@ -37,7 +50,8 @@ StartLimitBurst=3
 
 [Service]
 Type=notify
-ExecStart=/usr/local/bin/synnax-driver internal-start --disable-stdin-stop
+ExecStart=)" + BINARY_PATH.string() +
+                                    R"( internal-start --disable-stdin-stop
 User=synnax
 Group=synnax
 EnvironmentFile=-/etc/synnax/driver.env
@@ -48,8 +62,8 @@ AmbientCapabilities=CAP_NET_RAW
 # Watchdog configuration
 WatchdogSec=30s
 
-# State directory
-StateDirectory=synnax
+# State directory. The service user owns data, and root keeps synnax-driver.
+StateDirectory=synnax synnax-driver/data
 ConfigurationDirectory=synnax
 CacheDirectory=synnax
 LogsDirectory=synnax
@@ -128,22 +142,53 @@ x::errors::Error install_udev_rule(
     return apply_udev_rules(match);
 }
 
+/// @brief installs the running binary in BINARY_DIR, owned by root, and points
+/// LINK_PATH at it. Takes back a BINARY_DIR that the service user owns.
+x::errors::Error install_service_binary() {
+    std::error_code ec;
+    fs::create_directories(BINARY_DIR, ec);
+    if (ec)
+        return x::errors::Error("Failed to create binary directory: " + ec.message());
+    if (chown(BINARY_DIR.c_str(), 0, 0) != 0 ||
+        chmod(BINARY_DIR.c_str(), S_IRWXU | S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH) != 0)
+        return x::errors::Error("Failed to give binary directory to root");
+    if (auto err = install_binary("/proc/self/exe", BINARY_PATH, 0, 0)) return err;
+    LOG(INFO) << "Linking " << LINK_PATH << " to " << BINARY_PATH;
+    fs::path tmp_path = LINK_PATH;
+    tmp_path += "." + std::to_string(getpid()) + ".tmp";
+    fs::create_directories(LINK_PATH.parent_path(), ec);
+    fs::remove(tmp_path, ec);
+    fs::create_symlink(BINARY_PATH, tmp_path, ec);
+    if (!ec) fs::rename(tmp_path, LINK_PATH, ec);
+    if (ec) {
+        const auto msg = ec.message();
+        fs::remove(tmp_path, ec);
+        return x::errors::Error("Failed to link binary: " + msg);
+    }
+    return x::errors::NIL;
+}
+
+bool installed() {
+    return fs::exists(SYSTEMD_SERVICE_PATH);
+}
+
+x::errors::Error load_env() {
+    return x::env::load_file(ENV_FILE);
+}
+
 x::errors::Error install_service() {
-    // Check if service exists and is running
     LOG(INFO) << "Checking for existing service";
     if (fs::exists(SYSTEMD_SERVICE_PATH)) {
         LOG(INFO) << "Existing service found, stopping and removing it";
         if (int result = system("systemctl stop synnax-driver"); result != 0)
             LOG(WARNING) << "Failed to stop existing service (may not be running)";
-        // Give it a moment to stop
         std::this_thread::sleep_for(std::chrono::seconds(2));
-        // Uninstall the existing service
         if (auto err = uninstall_service()) return err;
     }
 
     if (auto err = create_system_user()) return err;
     if (auto err = create_env_file()) return err;
-    if (auto err = install_binary()) return err;
+    if (auto err = install_service_binary()) return err;
     if (auto err = install_udev_rule(LATENCY_RULE_PATH, LATENCY_RULE, LATENCY_MATCH))
         LOG(WARNING) << "Arc tasks at high performance cannot keep CPU cores awake: "
                      << err;
@@ -159,7 +204,7 @@ x::errors::Error install_service() {
     std::ofstream service_file(SYSTEMD_SERVICE_PATH.c_str());
     if (!service_file) return x::errors::Error("Failed to create service file");
 
-    service_file << SYSTEMD_SERVICE_TEMPLATE;
+    service_file << SYSTEMD_SERVICE;
     service_file.close();
 
     if (chmod(SYSTEMD_SERVICE_PATH.c_str(), S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH) != 0)
@@ -192,9 +237,37 @@ x::errors::Error uninstall_service() {
     if (system("systemctl daemon-reload") != 0)
         return x::errors::Error("Failed to reload systemd");
 
-    // Note: We intentionally don't remove the binary or user
-    // in case there are existing configurations or data we want to preserve
+    // The binary and the user stay, since configurations or data can depend on them.
     return x::errors::NIL;
+}
+
+/// @brief sends state to the service manager as one datagram on $NOTIFY_SOCKET, per
+/// sd_notify(3). A leading "@" names an abstract socket. Does nothing when the variable
+/// is unset, as when the Driver runs outside systemd.
+void notify(const std::string &state) {
+    const char *socket_path = std::getenv("NOTIFY_SOCKET");
+    if (socket_path == nullptr) return;
+    const std::string_view path = socket_path;
+    sockaddr_un addr{};
+    if (path.empty() || path.size() >= sizeof(addr.sun_path)) return;
+    if (path.front() != '/' && path.front() != '@') return;
+    addr.sun_family = AF_UNIX;
+    std::memcpy(addr.sun_path, path.data(), path.size());
+    if (path.front() == '@') addr.sun_path[0] = '\0';
+    const auto len = static_cast<socklen_t>(
+        offsetof(sockaddr_un, sun_path) + path.size()
+    );
+    const int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return;
+    sendto(
+        fd,
+        state.data(),
+        state.size(),
+        MSG_NOSIGNAL,
+        reinterpret_cast<const sockaddr *>(&addr),
+        len
+    );
+    close(fd);
 }
 
 void update_status(Status status, const std::string &message) {
@@ -223,14 +296,14 @@ void update_status(Status status, const std::string &message) {
         status_msg += "\nREADY=1";
     else if (status == Status::STOPPING)
         status_msg += "\nSTOPPING=1";
-    sd_notify(0, status_msg.c_str());
+    notify(status_msg);
 }
 
 void notify_watchdog() {
-    sd_notify(0, "WATCHDOG=1");
+    notify("WATCHDOG=1");
 }
 
-void run(const Config &config) {
+int run(const Config &config) {
     std::mutex mtx;
     std::condition_variable cv;
     bool should_stop = false;
@@ -250,8 +323,9 @@ void run(const Config &config) {
     update_status(Status::READY, "Daemon ready");
 
     bool failed = false;
+    int code = 1;
     try {
-        config.callback();
+        code = config.callback();
     } catch (const std::exception &e) {
         failed = true;
         update_status(Status::ERROR_, e.what());
@@ -261,7 +335,7 @@ void run(const Config &config) {
     // Cleanup. On failure, send STOPPING=1 alone so the error stays visible as the
     // unit's STATUS instead of being overwritten with "Stopping".
     if (failed)
-        sd_notify(0, "STOPPING=1");
+        notify("STOPPING=1");
     else
         update_status(Status::STOPPING, "Stopping daemon");
     {
@@ -270,6 +344,7 @@ void run(const Config &config) {
     }
     cv.notify_all();
     watchdog.join();
+    return code;
 }
 
 x::errors::Error start_service() {
@@ -294,12 +369,11 @@ x::errors::Error restart_service() {
 }
 
 std::string get_log_file_path() {
-    // For systemd, logs are in the journal
+    // systemd keeps the logs in the journal.
     return "";
 }
 
 x::errors::Error view_logs() {
-    // For systemd, we use journalctl
     int result = system("journalctl -fu synnax-driver");
     // Exit code 130 indicates Ctrl+C termination
     if (result != 0 && WEXITSTATUS(result) != 130)

@@ -14,51 +14,46 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Retrieve", func() {
-	var sym1, sym2, sym3 symbol.Symbol
+	var (
+		tx               gorp.Tx
+		sym1, sym2, sym3 symbol.Symbol
+	)
 
-	BeforeEach(func(ctx SpecContext) {
-		sym1 = symbol.Symbol{
+	createSymbols := func(ctx SpecContext) {
+		tx = DeferClose(db.OpenTx())
+		sym1 = defaults.Fill(symbol.Symbol{
 			Name: "symbol-1",
 			Data: symbol.Spec{
-				SVG:     "<svg>1</svg>",
-				Variant: "valve",
-				States:  []symbol.State{{Key: "default", Name: "default"}},
+				Drawing: svg("<svg>1</svg>"),
 			},
-		}
-		sym2 = symbol.Symbol{
+		})
+		sym2 = defaults.Fill(symbol.Symbol{
 			Name: "symbol-2",
 			Data: symbol.Spec{
-				SVG:     "<svg>2</svg>",
-				Variant: "valve",
-				States: []symbol.State{
-					{Key: "default", Name: "default"},
-					{Key: "active", Name: "active"},
-				},
+				Drawing: svg("<svg>2</svg>"),
 			},
-		}
-		sym3 = symbol.Symbol{
+		})
+		sym3 = defaults.Fill(symbol.Symbol{
 			Name: "symbol-3",
 			Data: symbol.Spec{
-				SVG:     "<svg>3</svg>",
-				Variant: "valve",
-				States: []symbol.State{
-					{Key: "default", Name: "default"},
-					{Key: "active", Name: "active"},
-					{Key: "error", Name: "error"},
-				},
+				Drawing: svg("<svg>3</svg>"),
 			},
-		}
-		Expect(svc.NewWriter(tx).Create(ctx, &sym1, proj.OntologyID())).To(Succeed())
-		Expect(svc.NewWriter(tx).Create(ctx, &sym2, proj.OntologyID())).To(Succeed())
-		Expect(svc.NewWriter(tx).Create(ctx, &sym3, proj.OntologyID())).To(Succeed())
-	})
+		})
+		Expect(svc.NewWriter(tx).Create(ctx, &sym1)).To(Succeed())
+		Expect(svc.NewWriter(tx).Create(ctx, &sym2)).To(Succeed())
+		Expect(svc.NewWriter(tx).Create(ctx, &sym3)).To(Succeed())
+	}
 
 	Describe("WhereKeys", func() {
+		BeforeEach(createSymbols)
 		It("Should retrieve a single symbol by key", func(ctx SpecContext) {
 			var retrieved symbol.Symbol
 			Expect(svc.NewRetrieve().
@@ -67,7 +62,7 @@ var _ = Describe("Retrieve", func() {
 				Exec(ctx, tx)).To(Succeed())
 			Expect(retrieved.Key).To(Equal(sym1.Key))
 			Expect(retrieved.Name).To(Equal(sym1.Name))
-			Expect(retrieved.Data.SVG).To(Equal(sym1.Data.SVG))
+			Expect(retrieved.Data.Drawing).To(Equal(sym1.Data.Drawing))
 		})
 
 		It("Should retrieve multiple symbols by keys", func(ctx SpecContext) {
@@ -84,16 +79,16 @@ var _ = Describe("Retrieve", func() {
 
 		It("Should return error when symbol not found", func(ctx SpecContext) {
 			var retrieved symbol.Symbol
-			err := svc.NewRetrieve().
+			Expect(svc.NewRetrieve().
 				Where(symbol.MatchKeys(uuid.New())).
 				Entry(&retrieved).
-				Exec(ctx, tx)
-			Expect(err).To(MatchError(query.ErrNotFound))
+				Exec(ctx, tx)).To(MatchError(query.ErrNotFound))
 		})
 	})
 
 	Describe("Exec", func() {
 		It("Should execute with provided transaction", func(ctx SpecContext) {
+			createSymbols(ctx)
 			var retrieved symbol.Symbol
 			Expect(svc.NewRetrieve().
 				Where(symbol.MatchKeys(sym1.Key)).
@@ -103,28 +98,29 @@ var _ = Describe("Retrieve", func() {
 		})
 
 		It("Should execute without transaction", func(ctx SpecContext) {
-			// Create a symbol without transaction
-			symNoTx := symbol.Symbol{
+			symNoTx := defaults.Fill(symbol.Symbol{
 				Name: "no-tx-symbol",
-				Data: symbol.Spec{SVG: "<svg>no-tx</svg>", Variant: "valve"},
-			}
-			Expect(
-				svc.NewWriter(nil).Create(ctx, &symNoTx, proj.OntologyID()),
-			).To(Succeed())
+				Data: symbol.Spec{Drawing: svg("<svg>no-tx</svg>")},
+			})
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &symNoTx)
+			})).To(Succeed())
 
 			var retrieved symbol.Symbol
 			Expect(svc.NewRetrieve().
 				Where(symbol.MatchKeys(symNoTx.Key)).
 				Entry(&retrieved).
-				Exec(ctx, nil)).To(Succeed())
+				Exec(ctx, db)).To(Succeed())
 			Expect(retrieved.Key).To(Equal(symNoTx.Key))
 
-			// Clean up
-			Expect(svc.NewWriter(nil).Delete(ctx, symNoTx.Key)).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Delete(ctx, symNoTx.Key)
+			})).To(Succeed())
 		})
 	})
 
 	Describe("Complex Queries", func() {
+		BeforeEach(createSymbols)
 		It("Should retrieve all symbols created", func(ctx SpecContext) {
 			var allSymbols []symbol.Symbol
 			Expect(svc.NewRetrieve().
@@ -132,34 +128,31 @@ var _ = Describe("Retrieve", func() {
 				Exec(ctx, tx)).To(Succeed())
 			Expect(allSymbols).To(HaveLen(3))
 
-			names := []string{}
-			for _, s := range allSymbols {
-				names = append(names, s.Name)
+			names := make([]string, len(allSymbols))
+			for i, s := range allSymbols {
+				names[i] = s.Name
 			}
 			Expect(names).To(ContainElements("symbol-1", "symbol-2", "symbol-3"))
 		})
 
 		It("Should handle large data correctly", func(ctx SpecContext) {
 			largeData := symbol.Spec{
-				SVG:     "<svg>" + string(make([]byte, 10000)) + "</svg>",
-				Variant: "valve",
+				Drawing: svg("<svg>" + string(make([]byte, 10000)) + "</svg>"),
 			}
 			for i := range 100 {
-				largeData.States = append(largeData.States, symbol.State{
-					Key:  "state" + string(rune(i)),
-					Name: "state" + string(rune(i)),
-					Regions: []symbol.Region{
-						{Key: "region" + string(rune(i)), Name: "input"},
-					},
+				largeData.Parts = append(largeData.Parts, symbol.Part{
+					Key:       "part" + string(rune(i)),
+					Name:      "input",
+					Selectors: []string{},
 				})
 			}
 
-			largeSym := symbol.Symbol{
+			largeSym := defaults.Fill(symbol.Symbol{
 				Name: "large-symbol",
 				Data: largeData,
-			}
+			})
 			Expect(
-				svc.NewWriter(tx).Create(ctx, &largeSym, proj.OntologyID()),
+				svc.NewWriter(tx).Create(ctx, &largeSym),
 			).To(Succeed())
 
 			var retrieved symbol.Symbol
@@ -167,7 +160,7 @@ var _ = Describe("Retrieve", func() {
 				Where(symbol.MatchKeys(largeSym.Key)).
 				Entry(&retrieved).
 				Exec(ctx, tx)).To(Succeed())
-			Expect(retrieved.Data.SVG).To(Equal(largeData.SVG))
+			Expect(retrieved.Data.Drawing).To(Equal(largeData.Drawing))
 		})
 	})
 })

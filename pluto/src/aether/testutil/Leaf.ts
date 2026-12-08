@@ -21,24 +21,24 @@ export interface UpdateCall {
   prevState: LeafState;
 }
 
-/** Bundled aether `Leaf` stub for tests. Registered in a test registry under any type
+/** Bundled Aether `Leaf` stub for tests. Registered in a test registry under any type
  * name; records every lifecycle invocation for later assertion. The schema accepts any
  * record-shaped state. */
 export class Leaf extends aether.Leaf<typeof leafStateZ> {
   static readonly TYPE: string = "aetherTest.Leaf";
   static readonly stateZ = leafStateZ;
-  schema = Leaf.stateZ;
+  override schema = Leaf.stateZ;
 
   /** Every call to {@link afterUpdate}, in order. */
   readonly updateCalls: UpdateCall[] = [];
   /** Number of `afterDelete` invocations. */
   deleteCallCount = 0;
 
-  afterUpdate(): void {
+  override afterUpdate(): void {
     this.updateCalls.push({ state: this.state, prevState: this.prevState });
   }
 
-  afterDelete(): void {
+  override afterDelete(): void {
     this.deleteCallCount += 1;
   }
 }

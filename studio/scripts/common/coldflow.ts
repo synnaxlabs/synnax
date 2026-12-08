@@ -7,8 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type ontology, panel, TimeRange, TimeSpan } from "@synnaxlabs/client";
-import { type Locator } from "playwright";
+import {
+  panel,
+  type ranger,
+  type resource,
+  type Synnax,
+  TimeRange,
+  TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/client";
+import type { Locator } from "playwright";
 
 import { capture, type fixtures } from "@/index";
 
@@ -70,21 +78,63 @@ export const startColdflow = async (
   await session.settle(500);
   await session.click(capture.control(page, "circle"));
   await session.settle(800);
-  const start = session.now();
+  const start = world.now();
   await session.click(diagram.getByRole("button", { name: "Start Sequence" }).first());
   await session.waitFor(() => world.logged.includes("OX MPV open"), 3600);
-  const flowing = session.now();
+  const flowing = world.now();
   await client.ranges.create([
     {
       name: "Pressurization",
-      color: "#3774D0",
+      color: { type: "fixed", value: "#3774D0" },
       timeRange: new TimeRange(start, flowing),
     },
     {
       name: "Coldflow",
-      color: "#F5C400",
+      color: { type: "fixed", value: "#F5C400" },
       timeRange: new TimeRange(flowing, flowing.add(TimeSpan.seconds(30))),
     },
+  ]);
+};
+
+/** changes returns the times at which a valve on the stand changes state during tr. */
+const changes = async (
+  client: Synnax,
+  tr: TimeRange,
+  valve: string,
+): Promise<TimeStamp[]> => {
+  const times = Array.from(await client.read(tr, "daq_time"));
+  const states = Array.from(await client.read(tr, `${valve}_state`));
+  return states.flatMap((s, i) =>
+    i > 0 && s !== states[i - 1] ? [new TimeStamp(times[i] as bigint)] : [],
+  );
+};
+
+/**
+ * createPhases saves the Pressurization, Flow, and Safing phases of a coldflow test
+ * as its child ranges, from the valve states the stand recorded.
+ */
+export const createPhases = async (
+  client: Synnax,
+  test: ranger.Range,
+): Promise<ranger.Range[]> => {
+  const tr = test.timeRange;
+  const [closed] = await changes(client, tr, "ox_vent");
+  const [opened, shut] = await changes(client, tr, "ox_mpv");
+  const phase = (
+    name: string,
+    color: string,
+    start: TimeStamp,
+    end: TimeStamp,
+  ): ranger.New => ({
+    name,
+    color: { type: "fixed", value: color },
+    timeRange: new TimeRange(start, end),
+    parent: test.key,
+  });
+  return await client.ranges.create([
+    phase("Pressurization", "#3774D0", closed, opened),
+    phase("Flow", "#F5C400", opened, shut),
+    phase("Safing", "#10B061", shut, tr.end),
   ]);
 };
 
@@ -106,18 +156,19 @@ export interface Layout {
 export const operationsLayout = async (
   client: ReturnType<typeof fixtures.connect>,
 ): Promise<Layout> => {
-  const resources = await client.ontology.retrieve({
-    types: ["panel", "lineplot", "schematic", "table", "log"],
-  });
-  const id = (name: string): ontology.ID => {
-    const resource = resources.find((r) => r.name === name);
-    if (resource == null) throw new Error(`the TPC world has no "${name}"`);
-    return resource.id;
+  const id = async (name: string): Promise<resource.ID> => {
+    const found = await client.resources.search({
+      searchTerm: name,
+      types: ["panel", "lineplot", "schematic", "table", "log"],
+    });
+    const match = found.find((r) => r.name === name);
+    if (match == null) throw new Error(`the TPC world has no "${name}"`);
+    return match.id;
   };
-  const key = id(PANEL).key;
+  const { key } = await id(PANEL);
   const leaf = async (name: string): Promise<{ tab: string; path: number }> => {
     const { root } = await client.panels.retrieve(key);
-    const tab = panel.findTabByResource(root, id(name));
+    const tab = panel.findTabByResource(root, await id(name));
     const path = tab == null ? undefined : panel.tabLeafPath(root, tab.key);
     if (tab == null || path == null) throw new Error(`${PANEL} has no "${name}" tab`);
     return { tab: tab.key, path };

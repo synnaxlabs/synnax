@@ -14,34 +14,25 @@ import (
 	. "github.com/onsi/gomega"
 	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Pointer", func() {
-	doc := map[string]any{
-		"temperature": 23.5,
-		"nested":      map[string]any{"a/b": "slash", "m~n": "tilde", "": "empty"},
-		"list":        []any{"zero", map[string]any{"k": "one"}},
-	}
-
 	Describe("ParsePointer", func() {
-		It("Should reject a pointer that does not start with a slash", func() {
-			Expect(xjson.ParsePointer("temperature")).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(`must be empty or start with "/"`)),
-			))
-		})
-		It("Should reject a tilde that does not form an escape", func() {
-			Expect(xjson.ParsePointer("/a~2b")).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(`"~" must be followed by "0" or "1"`)),
-			))
-		})
-		It("Should reject a trailing tilde", func() {
-			Expect(xjson.ParsePointer("/a~")).Error().To(
-				MatchError(validate.ErrValidation),
-			)
-		})
+		DescribeTable("Should reject text that is not a JSON Pointer",
+			func(text, expected string) {
+				Expect(xjson.ParsePointer(text)).Error().
+					To(MatchError(expected + ": validation error"))
+			},
+			Entry("no leading slash", "temperature",
+				`json pointer "temperature" must be empty or start with "/"`,
+			),
+			Entry("a tilde that does not form an escape", "/a~2b",
+				`json pointer "/a~2b" is malformed: "~" must be followed by "0" or "1"`,
+			),
+			Entry("a trailing tilde", "/a~",
+				`json pointer "/a~" is malformed: "~" must be followed by "0" or "1"`,
+			),
+		)
 	})
 
 	Describe("String", func() {
@@ -56,78 +47,38 @@ var _ = Describe("Pointer", func() {
 		)
 	})
 
-	Describe("Get", func() {
-		DescribeTable("Should resolve a value",
-			func(text string, expected any) {
-				p := MustSucceed(xjson.ParsePointer(text))
-				Expect(MustBeOk(p.Get(doc))).To(Equal(expected))
+	Describe("HasArrayIndex", func() {
+		DescribeTable("Should return whether a token is an array index",
+			func(pointer string, expected bool) {
+				Expect(MustSucceed(xjson.ParsePointer(pointer)).HasArrayIndex()).
+					To(Equal(expected))
 			},
-			Entry("the whole document", "", doc),
-			Entry("a top-level key", "/temperature", 23.5),
-			Entry("an escaped slash", "/nested/a~1b", "slash"),
-			Entry("an escaped tilde", "/nested/m~0n", "tilde"),
-			Entry("an empty key", "/nested/", "empty"),
-			Entry("an array element", "/list/0", "zero"),
-			Entry("a key inside an array element", "/list/1/k", "one"),
-		)
-		DescribeTable("Should report a missing value",
-			func(text string) {
-				p := MustSucceed(xjson.ParsePointer(text))
-				_, ok := p.Get(doc)
-				Expect(ok).To(BeFalse())
-			},
-			Entry("a missing key", "/pressure"),
-			Entry("an index past the end", "/list/2"),
-			Entry("a negative index", "/list/-1"),
-			Entry("the append marker", "/list/-"),
-			Entry("an index with a leading zero", "/list/01"),
-			Entry("a non-numeric index", "/list/first"),
-			Entry("a path through a scalar", "/temperature/unit"),
+			Entry("zero", "/a/0", true),
+			Entry("an index after a member", "/a/12/b", true),
+			Entry("the root", "", false),
+			Entry("members only", "/a/b", false),
+			Entry("a leading zero", "/a/01", false),
+			Entry("a sign", "/a/-1", false),
+			Entry("an empty token", "/a/", false),
+			Entry("digits past an int", "/a/99999999999999999999", false),
 		)
 	})
 
-	Describe("Set", func() {
-		set := func(doc, pointer, value string) string {
-			GinkgoHelper()
-			var root any
-			if doc != "" {
-				root = decode(doc)
-			}
-			p := MustSucceed(xjson.ParsePointer(pointer))
-			out := MustSucceed(p.Set(root, decode(value)))
-			return string(MustSucceed(xjson.Marshal(out)))
-		}
-		DescribeTable("Should place a value",
-			func(doc, pointer, value, expected string) {
-				Expect(set(doc, pointer, value)).To(MatchJSON(expected))
-			},
-			Entry("the root of an empty document", "", "", `42`, `42`),
-			Entry("a new key of an empty document", "", "/a", `1`, `{"a":1}`),
-			Entry("a nested path of an empty document",
-				"", "/a/b/c", `"x"`, `{"a":{"b":{"c":"x"}}}`),
-			Entry("a new key next to an existing one",
-				`{"a":1}`, "/b", `2`, `{"a":1,"b":2}`),
-			Entry("an existing key", `{"a":1}`, "/a", `2`, `{"a":2}`),
-			Entry("a key below an existing object",
-				`{"a":{"b":1}}`, "/a/c", `2`, `{"a":{"b":1,"c":2}}`),
-			Entry("an element of an array", `{"a":[1,2]}`, "/a/1", `9`, `{"a":[1,9]}`),
-			Entry("an appended element", `{"a":[1]}`, "/a/-", `2`, `{"a":[1,2]}`),
-			Entry("an escaped key", "", "/a~1b", `1`, `{"a/b":1}`),
-		)
-		DescribeTable("Should reject a blocked path",
-			func(doc, pointer, message string) {
+	Describe("HasPrefix", func() {
+		DescribeTable("Should return whether a pointer equals or leads into a prefix",
+			func(pointer, prefix string, expected bool) {
 				p := MustSucceed(xjson.ParsePointer(pointer))
-				Expect(p.Set(decode(doc), 1)).Error().To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(message)),
-				))
+				Expect(p.HasPrefix(MustSucceed(xjson.ParsePointer(prefix)))).
+					To(Equal(expected))
 			},
-			Entry("a scalar in the path",
-				`{"a":1}`, "/a/b", "cannot set /a/b: a scalar value blocks the path"),
-			Entry("an index past the end of an array",
-				`{"a":[1]}`, "/a/3", `"3" is not an index of an array of 1 elements`),
-			Entry("a key into an array",
-				`{"a":[1]}`, "/a/b", `"b" is not an index of an array of 1 elements`),
+			Entry("the same pointer", "/a/b", "/a/b", true),
+			Entry("a pointer into the prefix", "/a/b/c", "/a/b", true),
+			Entry("any pointer and the root", "/a", "", true),
+			Entry("the root and itself", "", "", true),
+			Entry("a pointer that holds the prefix", "/a", "/a/b", false),
+			Entry("a sibling", "/a/c", "/a/b", false),
+			Entry("a longer token", "/ab", "/a", false),
+			Entry("the root and a key", "", "/a", false),
 		)
 	})
 })

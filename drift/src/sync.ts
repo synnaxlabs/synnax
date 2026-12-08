@@ -7,12 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Dispatch, type PayloadAction } from "@reduxjs/toolkit";
+import type { Dispatch, PayloadAction } from "@reduxjs/toolkit";
 import { dimensions, unique } from "@synnaxlabs/x";
 
 import { group, groupEnd, log } from "@/debug";
-import { type MainChecker, type Manager, type Properties } from "@/runtime";
+import type { MainChecker, Manager, Properties } from "@/runtime";
 import {
+  closeWindow,
+  type CloseWindowPayload,
   runtimeSetWindowProps,
   type RuntimeSetWindowProsPayload,
   type SliceState,
@@ -25,6 +27,10 @@ import {
 } from "@/window";
 
 type RequiredRuntime = Manager & MainChecker & Properties;
+
+type SyncDispatch = Dispatch<
+  PayloadAction<RuntimeSetWindowProsPayload | CloseWindowPayload>
+>;
 
 const purgeWinStateToProps = (
   window: WindowState & { prerenderLabel?: string },
@@ -45,7 +51,7 @@ const purgeWinStateToProps = (
 
 export const syncInitial = async (
   state: SliceState,
-  dispatch: Dispatch<PayloadAction<RuntimeSetWindowProsPayload>>,
+  dispatch: SyncDispatch,
   runtime: RequiredRuntime,
   debug: boolean,
 ): Promise<void> => {
@@ -57,16 +63,14 @@ export const syncInitial = async (
   log(debug, "existing windows in runtime", runtimeLabels.sort());
   log(debug, "non-main windows in state", nonMain.sort());
   groupEnd(debug);
-  // Create windows that are not in runtime, delete windows that are not in state
   const allLabels = unique.unique([...runtimeLabels, ...nonMain]);
   for (const label of allLabels)
     if (!runtimeLabels.includes(label) && runtime.isMain()) {
       log(debug, "state window not in runtime, creating", label);
-      await createRuntimeWindow(runtime, label, state.windows[label], debug);
+      await createRuntimeWindow(runtime, dispatch, label, state.windows[label], debug);
     } else if (!nonMain.includes(label)) {
       log(debug, "runtime window not in state, closing", label);
-      // We're safe to close the window even if we're not in the main runtime
-      // because there's no state to maintain.
+      // A window missing from state holds nothing to keep, so any runtime closes it.
       await closeRuntimeWindow(runtime, label, debug);
     }
   const label = runtime.label();
@@ -82,11 +86,12 @@ export const syncInitial = async (
 export const sync = async (
   prev: SliceState,
   next: SliceState,
+  dispatch: SyncDispatch,
   runtime: RequiredRuntime,
   debug: boolean,
 ): Promise<void> => {
   log(debug, "sync", prev, next);
-  if (runtime.isMain()) await syncMain(prev, next, runtime, debug);
+  if (runtime.isMain()) await syncMain(prev, next, dispatch, runtime, debug);
   const prevWin = prev.windows[runtime.label()];
   const nextWin = next.windows[runtime.label()];
   if (prevWin == null || nextWin == null) return;
@@ -253,6 +258,7 @@ const syncCurrent = async (
 const syncMain = async (
   prev: SliceState,
   next: SliceState,
+  dispatch: SyncDispatch,
   runtime: RequiredRuntime,
   debug: boolean,
 ): Promise<void> => {
@@ -262,9 +268,8 @@ const syncMain = async (
   if (isMain && removed.length > 0)
     for (const label of removed) {
       log(debug, "syncMain", "closing", label);
-      // Close all other windows. It's important to note that we aren't
-      // actually removing these windows from state. This is because we
-      // may persist old window state when we restart the main window.
+      // Close all other windows. This does not remove them from state, as old window
+      // state may persist when the main window restarts.
       if (label === MAIN_WINDOW)
         await Promise.all(
           Object.keys(next.windows)
@@ -275,17 +280,25 @@ const syncMain = async (
     }
   if (isMain && added.length > 0)
     for (const label of added)
-      await createRuntimeWindow(runtime, label, next.windows[label], debug);
+      await createRuntimeWindow(runtime, dispatch, label, next.windows[label], debug);
 };
 
+// A window that fails to create is logged and removed from state, so a later create
+// with the same key or a new prerender can replace it.
 const createRuntimeWindow = async (
   runtime: Manager,
+  dispatch: SyncDispatch,
   label: string,
   window: WindowState & { prerenderLabel?: string },
   debug: boolean,
 ): Promise<void> => {
   log(debug, "createWindow", window);
-  return await runtime.create(label, purgeWinStateToProps(window));
+  try {
+    await runtime.create(label, purgeWinStateToProps(window));
+  } catch (err) {
+    console.error(`failed to create window ${label}`, err);
+    dispatch(closeWindow({ key: label }));
+  }
 };
 
 const closeRuntimeWindow = async (

@@ -7,23 +7,26 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type EnhancedStore } from "@reduxjs/toolkit";
+import type { EnhancedStore } from "@reduxjs/toolkit";
 import {
   type access,
   type connection,
-  type ontology,
   panel,
   type project,
+  type resource,
   type Synnax as Client,
   type SynnaxParams,
 } from "@synnaxlabs/client";
 import { Drift } from "@synnaxlabs/drift";
+import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Haul } from "@synnaxlabs/lyra/haul";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { Access, Synnax } from "@synnaxlabs/pluto";
+import { Theming } from "@synnaxlabs/lyra/theming";
+import { Access, Code, Synnax } from "@synnaxlabs/pluto";
 import { type aether, eraser } from "@synnaxlabs/pluto/ether";
-import { deep, id, uuid } from "@synnaxlabs/x";
+import { deep, id, type runtime, TimeSpan, uuid } from "@synnaxlabs/x";
+import { assertDefined } from "@synnaxlabs/x/testutil";
 import {
   act,
   render,
@@ -35,10 +38,19 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { type FC, type PropsWithChildren, type ReactElement, useEffect } from "react";
+import {
+  type CSSProperties,
+  type FC,
+  type PropsWithChildren,
+  type ReactElement,
+  useLayoutEffect,
+} from "react";
 import { Provider } from "react-redux";
 import { assert } from "vitest";
 
+import { FileBrowser } from "@/platform/file-browser";
+import { Portal } from "@/platform/portal";
+import { createTestPortal } from "@/platform/portal/testutil";
 import { Session } from "@/session";
 import {
   createAsyncSynnaxWrapper,
@@ -46,12 +58,9 @@ import {
   disableActEnvironment,
 } from "@/testutil/Synnax";
 
-/**
- * Generates a unique, Core-safe resource name: letters, digits, and underscores only,
- * prefixed so failures are traceable back to tests.
- */
-export const uniqueName = (prefix: string = "test"): string =>
-  `${prefix}_${id.create().replace(/-/g, "_")}`;
+/** Generates a unique search term that the Core search keeps as one word. */
+export const uniqueToken = (): string =>
+  `tok${id.create().replace(/[^a-zA-Z0-9]/g, "")}`;
 
 /**
  * Creates a UUID whose last six bytes repeat the given hex nibble. Gorp lists
@@ -62,19 +71,7 @@ export const createKeyEndingIn = (nibble: string): string =>
   `${uuid.create().slice(0, 24)}${nibble.repeat(12)}`;
 
 /**
- * Throws when value is null or undefined, narrowing it for subsequent use.
- * Excludes void as well as null and undefined: NonNullable leaves `void & {}`
- * behind, which drops every property off a `T | void` return.
- */
-export function assertDefined<T>(
-  value: T,
-  message = "expected value to be defined",
-): asserts value is Exclude<T, null | undefined | void> {
-  assert(value != null, message);
-}
-
-/**
- * Waits for and returns the trigger button of the (single) mounted pluto dialog-based
+ * Waits for and returns the trigger button of the (single) mounted Pluto dialog-based
  * select, which renders no accessible role or stable text.
  */
 export const findDialogTrigger = async (): Promise<HTMLElement> =>
@@ -84,7 +81,7 @@ export const findDialogTrigger = async (): Promise<HTMLElement> =>
     return el;
   });
 
-/** Finds the close button of the rendered pluto tag whose text matches name. */
+/** Finds the close button of the rendered Pluto tag whose text matches name. */
 export const findTagCloseButton = (name: string): HTMLElement => {
   const btn = screen
     .getByText(name)
@@ -158,13 +155,18 @@ export interface CaptureStatusesProps {
   onStatuses: (statuses: Status.NotificationSpec[]) => void;
 }
 
+// Longer than any spec runs, so a status never drops off while a spec reads it.
+const CAPTURE_EXPIRATION = TimeSpan.hours(1);
+
 /**
- * Reports the current status notifications to onStatuses on every change. Mount
- * alongside the UI under test to observe statuses raised during a component render.
+ * Reports the status notifications to onStatuses on every change. Mount alongside the
+ * UI under test to observe statuses raised during a component render. Unlike a toast,
+ * a captured status stays until it is silenced. The report lands in the commit that
+ * changed them, so it is current once a `findBy*` query sees that commit.
  */
 export const CaptureStatuses = ({ onStatuses }: CaptureStatusesProps): null => {
-  const { statuses } = Status.useNotifications();
-  useEffect(() => {
+  const { statuses } = Status.useNotifications({ expiration: CAPTURE_EXPIRATION });
+  useLayoutEffect(() => {
     onStatuses(statuses);
   }, [onStatuses, statuses]);
   return null;
@@ -197,43 +199,72 @@ export interface ConsoleTestProviderOptions {
 }
 
 /**
- * Builds the console test store the same way the app builds its store: the full root
- * reducer wired through drift's middleware, but with a NoopRuntime in place of the Tauri
- * runtime. Window actions (Drift.focusWindow, createWindow) resolve their labels exactly
- * as they do in production. Async because Drift.configureStore awaits runtime setup. This
- * is the one console store — every render helper below is backed by it.
+ * Builds the Console test store with the app's createStore, but with a NoopRuntime in
+ * place of the Tauri runtime and no persistence. Window actions (Drift.focusWindow,
+ * createWindow) resolve their labels exactly as they do in production. This is the one
+ * Console store — every render helper below is backed by it.
  */
 export const createTestStore = async (options: ConsoleTestProviderOptions = {}) => {
   const { preloadedState, windowLabel } = options;
-  return await Drift.configureStore({
+  return await Session.createStore({
     runtime: new Drift.NoopRuntime(windowLabel),
-    reducer: Session.reducer,
     preloadedState: deep.copy({ ...Session.ZERO_STATE, ...preloadedState }),
-    // The checks still run. Only their timing warnings, which track machine load, go.
-    middleware: (getDefault) =>
-      getDefault({
-        serializableCheck: { warnAfter: Infinity },
-        immutableCheck: { warnAfter: Infinity },
-      }).concat(...Session.BASE_MIDDLEWARE),
+    enablePersistence: false,
     enablePrerender: false,
   });
 };
 
 export type TestStore = Awaited<ReturnType<typeof createTestStore>>;
 
+/** @returns the range the session added under key, or undefined. */
+export const selectRange = (
+  state: Session.Range.StoreState,
+  key: string,
+): Session.Range.State | undefined =>
+  state[Session.Range.SLICE_NAME].ranges.find((r) => r.key === key);
+
 const ADDITIONAL_REGISTRY = eraser.REGISTRY;
+
+// A browser lays the specs out, so they get a box the size of a window. A form or list
+// in a box of no height draws nothing.
+const WINDOW_STYLE: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  width: 1280,
+  height: 800,
+};
+
+const NO_BINDINGS: Record<string, string[]> = {};
+
+/** The platform of every spec's Shortcut.Provider, so Mod is Ctrl wherever it runs. */
+export const SHORTCUT_OS: runtime.OS = "Linux";
 
 const composeConsole = (
   SynnaxWrapper: FC<PropsWithChildren>,
   store: EnhancedStore,
+  portal: Portal.Client = createTestPortal().client,
+  bindings: Record<string, string[]> = NO_BINDINGS,
+  os: runtime.OS = SHORTCUT_OS,
 ): FC<PropsWithChildren> => {
   const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <SynnaxWrapper>
-      <Triggers.Provider>
-        <Provider store={store}>
-          <Session.Modals.Context>{children}</Session.Modals.Context>
-        </Provider>
-      </Triggers.Provider>
+      <Portal.Provider client={portal}>
+        <Theming.Provider theme={Theming.SYNNAX_LIGHT}>
+          {/* No languages: a grammar starts Monaco's background tokenizer, which throws
+              when a spec unmounts its editor before the first tokens arrive. */}
+          <Code.Provider>
+            <FileBrowser.Provider>
+              <Shortcut.Provider bindings={bindings} os={os}>
+                <Provider store={store}>
+                  <Session.Modals.Context>
+                    <div style={WINDOW_STYLE}>{children}</div>
+                  </Session.Modals.Context>
+                </Provider>
+              </Shortcut.Provider>
+            </FileBrowser.Provider>
+          </Code.Provider>
+        </Theming.Provider>
+      </Portal.Provider>
     </SynnaxWrapper>
   );
   return Wrapper;
@@ -258,17 +289,20 @@ export const renderSuspended = async (
 export interface RenderWithConsoleOptions extends RenderOptions {
   preloadedState?: ConsolePreloadedState;
   store?: TestStore;
+  /** Defaults to a portal that cannot be reached. */
+  portal?: Portal.Client;
 }
 
 export const renderWithConsole = async (
   ui: ReactElement,
   options: RenderWithConsoleOptions = {},
 ): Promise<RenderResult & { store: TestStore }> => {
-  const { preloadedState, store, ...rest } = options;
+  const { preloadedState, store, portal, ...rest } = options;
   const resolvedStore = store ?? (await createTestStore({ preloadedState }));
   const Wrapper = composeConsole(
     createSynnaxWrapper({ client: null, additionalRegistry: ADDITIONAL_REGISTRY }),
     resolvedStore,
+    portal,
   );
   return {
     ...(await renderSuspended(ui, { wrapper: Wrapper, ...rest })),
@@ -279,17 +313,20 @@ export const renderWithConsole = async (
 export interface RenderLinkHookOptions {
   client?: Client | null;
   preloadedState?: ConsolePreloadedState;
+  /** Defaults to a portal that cannot be reached. */
+  portal?: Portal.Client;
 }
 
 export const renderLinkHook = async <H,>(
   useHook: () => H,
   options: RenderLinkHookOptions = {},
 ): Promise<{ handler: H; store: TestStore; modals: Session.Modals.Store }> => {
-  const { client = null, preloadedState } = options;
+  const { client = null, preloadedState, portal } = options;
   const store = await createTestStore({ preloadedState });
   const Wrapper = composeConsole(
     createSynnaxWrapper({ client, additionalRegistry: ADDITIONAL_REGISTRY }),
     store,
+    portal,
   );
   const useHandle = () => ({
     handler: useHook(),
@@ -299,21 +336,48 @@ export const renderLinkHook = async <H,>(
   return { handler: result.current.handler, store, modals: result.current.modals };
 };
 
+/**
+ * Runs the handler of useLink for the key, and renders the modal it opens in a dialog.
+ * @throws if the handler opens no modal.
+ */
+export const renderLinkedModal = async (
+  useLink: () => (params: { client: Client; key: string }) => Promise<void>,
+  client: Client,
+  key: string,
+): Promise<void> => {
+  const { handler, modals } = await renderLinkHook(useLink);
+  await handler({ client, key });
+  const [entry] = modals.getState();
+  assertDefined(entry);
+  const { wrapper } = await createConsoleWrapper({ client });
+  await act(async () => {
+    render(
+      <Dialog.Frame variant="modal" visible>
+        {entry.render()}
+      </Dialog.Frame>,
+      { wrapper },
+    );
+  });
+};
+
 export interface RenderHookWithConsoleOptions<Props> extends RenderHookOptions<Props> {
   preloadedState?: ConsolePreloadedState;
   store?: TestStore;
   client?: Client | null;
+  /** Defaults to a portal that cannot be reached. */
+  portal?: Portal.Client;
 }
 
 export const renderHookWithConsole = async <Result, Props>(
   cb: (props: Props) => Result,
   options: RenderHookWithConsoleOptions<Props> = {},
 ): Promise<RenderHookResult<Result, Props> & { store: TestStore }> => {
-  const { preloadedState, store, client = null, ...rest } = options;
+  const { preloadedState, store, client = null, portal, ...rest } = options;
   const resolvedStore = store ?? (await createTestStore({ preloadedState }));
   const Wrapper = composeConsole(
     createSynnaxWrapper({ client, additionalRegistry: ADDITIONAL_REGISTRY }),
     resolvedStore,
+    portal,
   );
   return { ...renderHook(cb, { wrapper: Wrapper, ...rest }), store: resolvedStore };
 };
@@ -322,8 +386,16 @@ export interface CreateConsoleWrapperParams {
   client: Client | null;
   preloadedState?: ConsolePreloadedState;
   store?: TestStore;
-  /** Extra aether components merged over the default (eraser) test registry. */
+  /** Extra Aether components merged over the default (eraser) test registry. */
   additionalRegistry?: aether.ComponentRegistry;
+  /** Defaults to a portal that cannot be reached. */
+  portal?: Portal.Client;
+  /** Leaves the permissions unloaded, for a spec of a failed permissions load. */
+  skipPermissionLoad?: boolean;
+  /** The keys of each command. Defaults to none. */
+  bindings?: Record<string, string[]>;
+  /** The platform of the Shortcut.Provider. Defaults to {@link SHORTCUT_OS}. */
+  os?: runtime.OS;
 }
 
 export const createConsoleWrapper = async ({
@@ -331,17 +403,27 @@ export const createConsoleWrapper = async ({
   preloadedState,
   store,
   additionalRegistry,
+  portal,
+  skipPermissionLoad = false,
+  bindings,
+  os,
 }: CreateConsoleWrapperParams): Promise<{
   wrapper: FC<PropsWithChildren>;
   store: TestStore;
 }> => {
   const resolvedStore = store ?? (await createTestStore({ preloadedState }));
+  // The Console renders nothing before the permissions load, so no item that a
+  // permission gates mounts after the first render.
+  if (client != null && !skipPermissionLoad) {
+    const { role } = await client.users.current.retrieve();
+    await client.access.policies.watch({ roles: [role] }).retrieve();
+  }
   const SynnaxWrapper = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: { ...ADDITIONAL_REGISTRY, ...additionalRegistry },
   });
   return {
-    wrapper: composeConsole(SynnaxWrapper, resolvedStore),
+    wrapper: composeConsole(SynnaxWrapper, resolvedStore, portal, bindings, os),
     store: resolvedStore,
   };
 };
@@ -353,7 +435,7 @@ export const createConsoleWrapper = async ({
  */
 export const awaitGranted = async (
   client: Client,
-  id: ontology.ID,
+  id: resource.ID,
   action: access.Action = "create",
 ): Promise<void> => {
   const { wrapper } = await createConsoleWrapper({ client });
@@ -365,12 +447,12 @@ export const awaitGranted = async (
 };
 
 export interface CreateConnectedConsoleWrapperParams extends CreateConsoleWrapperParams {
-  /** Connection parameters handed to the production pluto Synnax.Provider. */
+  /** Connection parameters handed to the production Pluto Synnax.Provider. */
   connParams: SynnaxParams;
 }
 
 /**
- * Like createConsoleWrapper, but nests the production pluto Synnax.Provider inside the
+ * Like createConsoleWrapper, but nests the production Pluto Synnax.Provider inside the
  * stack, so Synnax.useConnectionStatus reflects a live connection to the Core at
  * connParams, the same wiring the app uses in production.
  */
@@ -409,6 +491,7 @@ export const createStatusConsoleWrapper = async ({
   wrapper: FC<PropsWithChildren>;
   store: TestStore;
 }> => {
+  if (client != null) disableActEnvironment();
   const { wrapper: Console, store } = await createConsoleWrapper({
     ...args,
     client: null,
@@ -424,8 +507,40 @@ export const createStatusConsoleWrapper = async ({
   return { wrapper: Wrapper, store };
 };
 
+export interface StatusHarness {
+  store: TestStore;
+  /** Changes the connection status the Synnax context reports. */
+  setStatus: (status?: connection.Status) => void;
+}
+
+/**
+ * Renders the UI the way {@link createStatusConsoleWrapper} wraps it, and lets the spec
+ * change the status afterwards.
+ */
+export const renderWithStatus = async (
+  ui: ReactElement,
+  { client, status, ...args }: CreateStatusConsoleWrapperParams,
+): Promise<StatusHarness> => {
+  if (client != null) disableActEnvironment();
+  const { wrapper, store } = await createConsoleWrapper({ ...args, client: null });
+  const withStatus = (current?: connection.Status): ReactElement => (
+    <Synnax.TestProvider client={client} status={current}>
+      {ui}
+    </Synnax.TestProvider>
+  );
+  const { rerender } = render(withStatus(status), { wrapper });
+  return { store, setStatus: (next) => rerender(withStatus(next)) };
+};
+
 const SessionSynnaxProvider = ({ children }: PropsWithChildren): ReactElement => {
-  const connParams = Session.Core.useSelectConnParams();
+  const core = Session.Core.useSelectSelected();
+  // The provider compares params by value, so the cached cluster key, user, and last
+  // token save must not count.
+  let connParams: SynnaxParams | undefined;
+  if (core != null) {
+    const { clusterKey: _, user: __, lastTokenSave: ___, ...params } = core;
+    connParams = params;
+  }
   return <Synnax.Provider connParams={connParams}>{children}</Synnax.Provider>;
 };
 SessionSynnaxProvider.displayName = "SessionSynnaxProvider";
@@ -447,4 +562,14 @@ export const createSessionConsoleWrapper = async (
   );
   Wrapper.displayName = "SessionConsoleWrapper";
   return { wrapper: Wrapper, store };
+};
+
+/** Creates a wrapper that provides only the Redux store, for slice and selector
+ * specs. */
+export const createStoreWrapper = (store: EnhancedStore): FC<PropsWithChildren> => {
+  const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
+    <Provider store={store}>{children}</Provider>
+  );
+  Wrapper.displayName = "StoreWrapper";
+  return Wrapper;
 };

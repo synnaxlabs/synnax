@@ -13,18 +13,16 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/cluster"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/deleter"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
-	"github.com/synnaxlabs/synnax/pkg/storage/ts"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
-	"github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -34,11 +32,10 @@ import (
 // for writing data, iterators for reading historical data, and streamers for consuming
 // real-time data.
 //
-// To create a new service, call Open with a valid ServiceConfig. The framer service
-// must be closed after used.
+// To create a new service, call OpenService with a valid ServiceConfig. Streamers
+// need Run to run.
 type Service struct {
 	relay    *relay.Relay
-	closer   io.MultiCloser
 	writer   *writer.Service
 	iterator *iterator.Service
 	deleter  *deleter.Service
@@ -47,19 +44,15 @@ type Service struct {
 
 // ServiceConfig is the configuration for the Service.
 type ServiceConfig struct {
-	// Transport is the network transport for moving telemetry across Cores.
-	//
-	// [REQUIRED]
-	Transport Transport
-	// HostResolver is used to resolve address information about hosts on the network.
-	//
-	// [REQUIRED]
-	HostResolver cluster.HostResolver
 	// TS is the underlying storage time-series database for reading and writing
 	// telemetry.
 	//
 	// [REQUIRED]
-	TS *ts.DB
+	TS *cesium.DB
+	// PointerLogEnabled is true when TS is on its pointer log layout.
+	//
+	// [OPTIONAL] - Defaults to false.
+	PointerLogEnabled *bool
 	// Instrumentation is used for logging, tracing, etc.
 	//
 	// [OPTIONAL]
@@ -72,8 +65,6 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 func (c ServiceConfig) Validate() error {
 	v := validate.New("distribution.framer")
 	v.NotNil("ts", c.TS)
-	v.NotNil("transport", c.Transport)
-	v.NotNil("host_resolver", c.HostResolver)
 	return v.Error()
 }
 
@@ -81,12 +72,11 @@ func (c ServiceConfig) Validate() error {
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.TS = override.Nil(c.TS, other.TS)
-	c.Transport = override.Nil(c.Transport, other.Transport)
-	c.HostResolver = override.Nil(c.HostResolver, other.HostResolver)
+	c.PointerLogEnabled = override.Nil(c.PointerLogEnabled, other.PointerLogEnabled)
 	return c
 }
 
-const freeWritePipelineBuffer = 4000
+const writePipelineBuffer = 4000
 
 // OpenService opens a new service using the provided configuration(s). Fields defined
 // in each subsequent configuration override those in previous configurations. See the
@@ -94,56 +84,53 @@ const freeWritePipelineBuffer = 4000
 //
 // Returns the Service and a nil error if opened successfully, and a nil Service and
 // non-nil error if the configuration is invalid or another error occurs.
-//
-// The Service must be closed after use.
-func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
+func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
-	s = &Service{cfg: cfg}
-	cleanup, ok := service.NewOpener(ctx, &s.closer)
-	defer func() { err = cleanup(err) }()
+	s := &Service{cfg: cfg}
 	if s.iterator, err = iterator.NewService(iterator.ServiceConfig{
 		Instrumentation: cfg.Child("iterator"),
 		TS:              cfg.TS,
-		HostResolver:    cfg.HostResolver,
-		Transport:       cfg.Transport.Iterator(),
-	}); !ok(err, nil) {
+	}); err != nil {
 		return nil, err
 	}
-	freeWrites := confluence.NewStream[relay.Response](freeWritePipelineBuffer)
+	writes := confluence.NewStream[relay.Response](writePipelineBuffer)
 	if s.relay, err = relay.Open(relay.Config{
 		Instrumentation: cfg.Child("relay"),
-		TS:              cfg.TS,
-		HostResolver:    cfg.HostResolver,
-		Transport:       cfg.Transport.Relay(),
-		FreeWrites:      freeWrites,
-	}); !ok(err, s.relay) {
+		Writes:          writes,
+	}); err != nil {
 		return nil, err
 	}
 	if s.writer, err = writer.NewService(writer.ServiceConfig{
-		Instrumentation: cfg.Child("writer"),
-		TS:              cfg.TS,
-		HostResolver:    cfg.HostResolver,
-		Transport:       cfg.Transport.Writer(),
-		FreeWrites:      freeWrites,
-	}); !ok(err, nil) {
+		Instrumentation:   cfg.Child("writer"),
+		TS:                cfg.TS,
+		PointerLogEnabled: cfg.PointerLogEnabled,
+		Writes:            writes,
+		RelayStopped:      s.relay.Stopped(),
+	}); err != nil {
 		return nil, err
 	}
 	if s.deleter, err = deleter.NewService(deleter.ServiceConfig{
-		HostResolver: cfg.HostResolver,
-		TSChannel:    cfg.TS,
-		Transport:    cfg.Transport.Deleter(),
-	}); !ok(err, nil) {
+		TS: cfg.TS,
+	}); err != nil {
 		return nil, err
 	}
 	return s, nil
 }
 
-// OpenIterator opens a new iterator for reading historical data from a Synnax cluster.
-// If the returned error is nil, the iterator must be closed after use. For information
-// on configuration parameters, see the IteratorConfig struct.
+// Run runs the relay that streamers read from until ctx ends, then stops every
+// streamer and returns. A second Run returns an error.
+func (s *Service) Run(ctx context.Context) error { return s.relay.Run(ctx) }
+
+// Close fails streamers that wait for a Run that has not started, and makes a later
+// Run fail. Close while Run runs returns an error.
+func (s *Service) Close() error { return s.relay.Close() }
+
+// OpenIterator opens a new iterator for reading historical data from channels. If the
+// returned error is nil, the iterator must be closed after use. For information on
+// configuration parameters, see the IteratorConfig struct.
 //
 // The returned iterator uses a synchronous, method-based model. For a channel-based
 // iterator model, use NewStreamIterator.
@@ -154,10 +141,10 @@ func (s *Service) OpenIterator(
 	return s.iterator.Open(ctx, cfg)
 }
 
-// NewStreamIterator returns an iterator for reading historical data from a Synnax
-// cluster. The returned StreamIterator is a confluence.Segment that uses a
-// channel-based interface, where requests are sent through an input stream, and
-// responses are received through an output stream.
+// NewStreamIterator returns an iterator for reading historical data from channels. The
+// returned StreamIterator is a confluence.Segment that uses a channel-based interface,
+// where requests are sent through an input stream, and responses are received through
+// an output stream.
 func (s *Service) NewStreamIterator(
 	ctx context.Context,
 	cfg IteratorConfig,
@@ -165,8 +152,8 @@ func (s *Service) NewStreamIterator(
 	return s.iterator.NewStream(ctx, cfg)
 }
 
-// OpenWriter opens a new writer for writing data to a Synnax cluster. If the returned
-// error is nil, the writer must be closed after use. For information on configuration
+// OpenWriter opens a new writer for writing data to channels. If the returned error is
+// nil, the writer must be closed after use. For information on configuration
 // parameters, see the WriterConfig struct.
 //
 // The returned writer uses a synchronous, method-based model. For a channel-based
@@ -175,10 +162,9 @@ func (s *Service) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, er
 	return s.writer.Open(ctx, cfg)
 }
 
-// NewStreamWriter returns a writer for writing data to a Synnax cluster. The returned
-// writer is a confluence.Segment that uses a channel-based interface, where requests
-// are sent through an input stream, and responses are received through an output
-// stream.
+// NewStreamWriter returns a writer for writing data to channels. The returned writer is
+// a confluence.Segment that uses a channel-based interface, where requests are sent
+// through an input stream, and responses are received through an output stream.
 func (s *Service) NewStreamWriter(
 	ctx context.Context,
 	cfg WriterConfig,
@@ -194,21 +180,41 @@ func (s *Service) NewStreamer(cfg StreamerConfig) (Streamer, error) {
 	return s.relay.NewStreamer(cfg)
 }
 
-// SetFreeIndexResolver injects the resolver the writer service uses to look up free
-// channel indexes at open time. It must be called before opening writers on free
-// channels; the service layer registers its channel service here at startup.
-func (s *Service) SetFreeIndexResolver(resolver writer.FreeIndexResolver) {
-	s.writer.SetFreeIndexResolver(resolver)
+// SetChannelResolver injects the resolver that the writer and deleter services use to
+// look up the records of channels that Cesium does not store. It must be called before
+// opening writers on such channels or deleting time ranges of channels that are not
+// free.
+func (s *Service) SetChannelResolver(resolver channel.Resolver) {
+	s.writer.SetChannelResolver(resolver)
+	s.deleter.SetChannelResolver(resolver)
 }
 
-// DeleteTimeRange deletes a time range in the specified channels.
+// ClaimDelete claims keys, the stored and leased virtual channels of a delete, and
+// returns the function that releases the claim, which the caller calls once. While the
+// claim holds, a writer open on one of keys waits. ClaimDelete fails with an error that
+// wraps cesium.ErrOpen when a writer holds one of keys.
+func (s *Service) ClaimDelete(keys channel.Keys) (release func(), err error) {
+	return s.writer.ClaimDelete(keys)
+}
+
+// ControlStates returns the state of control over each channel that a writer controls.
+func (s *Service) ControlStates() []writer.ControlState {
+	return s.writer.ControlStates()
+}
+
+// OnControlUpdate calls handler with each batch of control transfers between writers.
+func (s *Service) OnControlUpdate(
+	handler func(context.Context, writer.ControlUpdate),
+) observe.Disconnect {
+	return s.writer.OnControlUpdate(handler)
+}
+
+// DeleteTimeRange deletes a time range in the specified channels. It fails with
+// control.ErrUnauthorized, naming the writer, when a writer holds part of tr.
 func (s *Service) DeleteTimeRange(
 	ctx context.Context,
 	keys channel.Keys,
 	tr telem.TimeRange,
 ) error {
-	return s.deleter.DeleteTimeRange(ctx, keys, tr)
+	return s.writer.NameHolder(s.deleter.DeleteTimeRange(ctx, keys, tr))
 }
-
-// Close closes the Service.
-func (s *Service) Close() error { return s.closer.Close() }

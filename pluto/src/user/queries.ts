@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { access, ontology, user } from "@synnaxlabs/client";
-import { array, uuid, verbs } from "@synnaxlabs/x";
+import { type access, user } from "@synnaxlabs/client";
+import { array, deep, errors, verbs } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { Flux } from "@/flux";
@@ -38,34 +38,51 @@ export interface RenameParams extends Pick<user.User, "key" | "name"> {}
 export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   name: RESOURCE_NAME,
   verbs: verbs.RENAME,
-  update: async ({ client, data, onOptimisticComplete }) => {
+  update: async ({ client, data }) => {
     const { key, name } = data;
-    await client.users.rename(key, name, {
-      onOptimistic: async () => await onOptimisticComplete(data),
-    });
+    await client.users.rename(key, name);
     return data;
   },
 });
 
-export type UseRetrieveGroupParams = Record<string, never>;
+export interface SetRoleParams {
+  key: user.Key;
+  role: access.role.Key;
+}
 
-export const { use: useGroupID } = Flux.createRetrieve<
-  UseRetrieveGroupParams,
-  ontology.ID | undefined
->({
-  name: "user group",
-  retrieve: async ({ client }) => {
-    const res = await client.ontology.children.retrieve({ ids: ontology.ROOT_ID });
-    return res.find((r) => r.name === "Users")?.id;
+export const { useUpdate: useSetRole } = Flux.createUpdate<SetRoleParams>({
+  name: "user role",
+  verbs: { present: "change", past: "changed", participle: "changing" },
+  update: async ({ client, data }) => {
+    await client.users.setRole(data.key, data.role);
+    return data;
   },
 });
 
-export const formSchema = user.newZ.extend({
-  username: z.string().min(1, "username is required"),
-  password: z.string().min(1, "Password is required"),
-  name: z.string().min(1, "Name is required"),
-  role: access.role.keyZ,
-});
+export const formSchema = user.userZ
+  .pick({ role: true })
+  .extend({
+    key: user.keyZ.optional(),
+    username: z.string(),
+    password: z.string(),
+    name: z.string().min(1, "Name is required"),
+  })
+  .superRefine(({ username, password }, ctx) => {
+    if (username !== "" && password === "")
+      ctx.addIssue({
+        code: "custom",
+        path: ["password"],
+        message: "Password is required",
+      });
+    if (password !== "" && username === "")
+      ctx.addIssue({
+        code: "custom",
+        path: ["username"],
+        message: "Username is required",
+      });
+  });
+
+export const formPath = deep.path<z.infer<typeof formSchema>>();
 
 export type FormQuery = {
   key: user.Key;
@@ -82,14 +99,22 @@ export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   name: "user",
   schema: formSchema,
   initialValues: ZERO_FORM_VALUES,
-  update: async ({ client, value }) => {
-    const v = value();
-    const createdUser = await client.users.create({ key: uuid.create(), ...v });
-    if (v.role == null) return;
-    await client.access.roles.assign({
-      user: createdUser.key,
-      role: v.role,
-    });
+  update: async ({ client, value, set }) => {
+    const { username, password, name, role } = value();
+    const created = await client.users.create({ name, role });
+    if (password !== "")
+      try {
+        await client.auth.passwords.create({
+          subject: user.resourceID(created.key),
+          username,
+          password,
+        });
+      } catch (e) {
+        // the caller asked for a login, so a user without it is removed
+        await client.users.delete(created.key).catch(console.error);
+        throw errors.fromUnknown(e);
+      }
+    set(formPath.key, created.key);
   },
 });
 
@@ -104,10 +129,12 @@ export const { use, useResult, createResultSelector } = Flux.createRetrieve<
       : await client.users.retrieve(key),
   onChange: ({ client, query: { key } }, handler) =>
     key == null
-      ? client.users.current.onChange(handler)
-      : client.users.onChange(key, handler),
+      ? client.users.current.watch().onChange(handler)
+      : client.users.watch(key).onChange(handler),
   getCached: ({ client, query: { key } }) =>
-    key == null ? client.users.current.getCached() : client.users.getCached(key),
+    key == null
+      ? client.users.current.watch().getCached()
+      : client.users.watch(key).getCached(),
 });
 
 export const useResultKey = createResultSelector(({ key }) => key);

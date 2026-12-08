@@ -23,6 +23,7 @@ import tempfile
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from urllib.parse import parse_qs, urlparse
 
 from pydantic import JsonValue, TypeAdapter
 
@@ -89,7 +90,7 @@ _INLINE_CHANNEL_PLACEHOLDER = re.compile(r"\{\{channel:([^}\"]+)\}\}")
 
 
 def resolve_channel_placeholders(client: sy.Synnax, text: str) -> str:
-    """Substitute ``{{channel:<name>}}`` placeholders with live channel keys.
+    """Substitute ``{{channel:<path>}}`` placeholders with live channel keys.
 
     Fixtures must not pin numeric channel keys: built-in channels shift keys
     across Core versions as new ones are added.
@@ -97,7 +98,7 @@ def resolve_channel_placeholders(client: sy.Synnax, text: str) -> str:
     :param client: The Synnax client to resolve names through.
     :param text: Raw fixture JSON text.
     :returns: The text with each placeholder replaced by the channel's key.
-    :raises NotFoundError: If a named channel does not exist.
+    :raises NotFoundError: If no channel is at a path.
     """
 
     def key(m: re.Match[str]) -> str:
@@ -111,19 +112,31 @@ def resolve_channel_placeholders(client: sy.Synnax, text: str) -> str:
 def get_fixture_path(filename: str) -> str:
     """Get the full path for a test fixture file.
 
-    Args:
-        filename: Name of the fixture file (e.g., "test_valve.svg")
-
-    Returns:
-        Full path to the fixture file.
-
-    Raises:
-        FileNotFoundError: If the fixture file doesn't exist.
+    :param filename: Name of the fixture file (e.g., "test_valve.svg")
+    :returns: Full path to the fixture file.
+    :raises FileNotFoundError: If the fixture file doesn't exist.
     """
     path = os.path.join(_FIXTURES_DIR, filename)
     if not os.path.exists(path):
         raise FileNotFoundError(f"Test fixture not found: {path}")
     return path
+
+
+def hold(duration: sy.CrudeTimeSpan, *, reason: str) -> None:
+    """Block for a fixed duration.
+
+    This is the one sleep that tests may call. Use it only when a test needs the time
+    itself: to check that nothing changes over a window, to pace writes, or to sample
+    for a set period. To wait for a condition, poll with a helper such as wait_for_eq.
+
+    :param duration: The time to block. A float or int is a number of seconds.
+    :param reason: Why the test needs a fixed time and not a condition. It is required
+        so that every fixed wait states its purpose where a reviewer reads the call.
+    :raises ValueError: If reason is blank.
+    """
+    if not reason.strip():
+        raise ValueError("hold needs a reason")
+    sy.sleep(duration)
 
 
 def read_latest_value(client: sy.Synnax, channel_name: str) -> float | None:
@@ -142,7 +155,7 @@ def read_latest_value(client: sy.Synnax, channel_name: str) -> float | None:
             latest = client.read_latest(channel_name)
             if len(latest) > 0:
                 return to_float(latest[-1])
-            now = sy.TimeStamp.now()
+            now = sy.Timestamp.now()
             recent_range = sy.TimeRange(now - sy.TimeSpan.SECOND * 3, now)
             frame = client.read(recent_range, channel_name)
             if len(frame) > 0:
@@ -241,30 +254,24 @@ def create_indexed_pair(
     return create_indexed_channel(client, name, data_type=data_type, index_key=idx.key)
 
 
-_LINK_PATTERN = re.compile(r"^synnax://cluster/([^/]+)/([^/]+)/([^/]+)$")
-
-
 def assert_link_format(
     link: str, *, resource_type: str, resource_id: str | None = None
 ) -> None:
-    """Assert that a synnax:// link matches the expected format.
+    """Assert that a web link from the browser Console names the expected resource.
+
+    A web link is the Console's address with the resource's type and key as the query
+    parameters ``type`` and ``key``.
 
     :param link: The link to validate.
     :param resource_type: The resource type (e.g., "lineplot", "log", "channel").
     :param resource_id: Optional specific resource ID to match. If None, validates as
         UUID.
     """
-    match = _LINK_PATTERN.match(link)
-    assert match, f"Link should match synnax://cluster/<uuid>/<type>/<id>, got: {link}"
-
-    cluster_id, actual_type, actual_id = match.groups()
-
-    try:
-        uuid.UUID(cluster_id)
-    except ValueError:
-        raise AssertionError(
-            f"Cluster ID should be a valid UUID, got: {cluster_id}"
-        ) from None
+    url = urlparse(link)
+    assert url.scheme in ("http", "https"), f"Link should be a web address: {link}"
+    params = parse_qs(url.query)
+    actual_type = params.get("type", [""])[0]
+    actual_id = params.get("key", [""])[0]
 
     assert actual_type == resource_type, (
         f"Resource type should be '{resource_type}', got: {actual_type}"

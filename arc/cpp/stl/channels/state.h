@@ -110,10 +110,15 @@ class State {
     stamp_alone(types::ChannelKey key, types::ChannelKey idx, x::telem::TimeStamp now);
 
     /// @brief appends key's body writes to its timestamped samples. When the shared
-    /// index has no timestamps yet, stamps one per sample of key, starting at now.
+    /// index has no timestamps yet, stamps one per sample of key, starting at the
+    /// later of now and 1ns after the last timestamp of the index.
     /// @returns the last timestamp it synthesized, or zero when it synthesized none.
     x::telem::TimeStamp
     stamp_group(types::ChannelKey key, types::ChannelKey idx, x::telem::TimeStamp now);
+
+    /// @brief raises the last stamp of idx to the highest timestamp written to idx this
+    /// cycle.
+    void record_last_stamp(types::ChannelKey idx);
 
 public:
     template<typename T>
@@ -148,6 +153,8 @@ public:
     void write_channel_f64(types::ChannelKey key, double value);
     void write_channel_bool(types::ChannelKey key, bool value);
 
+    /// @brief returns the buffered series of key, the time series of the clocks they
+    /// carry, and whether key has data and each clock has time.
     std::tuple<x::telem::MultiSeries, x::telem::MultiSeries, bool>
     read_series(types::ChannelKey key);
 
@@ -158,7 +165,7 @@ public:
     /// order. Its body writes take the later of now and 1ns after the last timestamp of
     /// the index. Samples with equal timestamps keep the order the program wrote them
     /// in, and each moves 1ns after the one before it. Channels that share an index are
-    /// stamped from now, and only when none of them supplied timestamps.
+    /// stamped from that same time, and only when none of them supplied timestamps.
     /// @returns the highest timestamp it synthesized, so the caller's clock can resume
     /// above it. Zero when nothing was synthesized.
     x::telem::TimeStamp flush_into(x::telem::Frame &out, x::telem::TimeStamp now);

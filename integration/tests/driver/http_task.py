@@ -15,7 +15,44 @@ from examples.http_sim import HTTPSim
 
 import synnax as sy
 from tests.driver.simulator_case import SimulatorCase
-from tests.driver.task import ReadTaskCase, WriteTaskCase, assert_sample_counts_in_range
+from tests.driver.task import (
+    ReadTaskCase,
+    WriteTaskCase,
+    assert_sample_counts_in_range,
+    collect_samples,
+    create_json_read,
+)
+from x import http
+
+
+def create_read_endpoint(
+    client: sy.Synnax,
+    *,
+    path: str,
+    bindings: list[tuple[sy.icd.JSONField, int]],
+    method: http.Method = "GET",
+    index: sy.icd.JSONField | None = None,
+) -> sy.http.ReadEndpoint:
+    """Create an ICD with one JSON message, named after path, that holds the fields of
+    bindings. Return an endpoint at path that reads its response as that message.
+
+    :param bindings: Each field of the message, with the channel it writes to.
+    :param index: The field of bindings whose channel indexes the others. None stamps
+        each sample with the time of the request.
+    """
+    icd, message = create_json_read(client, path, bindings, index)
+    return sy.http.ReadEndpoint(path=path, method=method, icd=icd, messages=[message])
+
+
+def read_channel_keys(task: sy.http.ReadTask) -> list[int]:
+    """Return the channel of each binding of each endpoint of task."""
+    return [
+        b.channel
+        for ep in task.config.endpoints
+        for rm in ep.messages
+        for b in rm.bindings
+        if b.channel != 0
+    ]
 
 
 class HTTPReadTaskCase(SimulatorCase, ReadTaskCase[sy.http.ReadTask]):
@@ -51,13 +88,7 @@ class HTTPReadTaskCase(SimulatorCase, ReadTaskCase[sy.http.ReadTask]):
         )
 
     def _channel_keys(self, task: sy.http.ReadTask) -> list[int]:
-        """Extract channel keys from HTTP read task config."""
-        return [
-            field.channel
-            for ep in task.config.endpoints
-            for field in ep.fields
-            if field.channel != 0
-        ]
+        return read_channel_keys(task)
 
     def assert_sample_count(
         self,
@@ -73,20 +104,12 @@ class HTTPReadTaskCase(SimulatorCase, ReadTaskCase[sy.http.ReadTask]):
         """
         channel_keys = self._channel_keys(task)
 
-        def collect() -> sy.TimeStamp:
-            with self.client.open_streamer(channel_keys) as streamer:
-                frame = streamer.read(timeout=30)
-                if frame is None:
-                    raise AssertionError("Task did not start — no data received")
-            sy.sleep(1)
-            start = sy.TimeStamp.now()
-            sy.sleep(duration.seconds * 1.25)
-            return start
-
         with task.run():
-            start_time = collect()
+            start_time = collect_samples(
+                self.client, channel_keys, duration=duration * 1.25, frame_size=1
+            )
 
-        end_time = sy.TimeStamp.now()
+        end_time = sy.Timestamp.now()
         expected_samples = int(task.config.rate * duration.seconds)
         time_range = sy.TimeRange(start_time, end_time)
         for key in channel_keys:
@@ -138,4 +161,10 @@ class HTTPWriteTaskCase(SimulatorCase, WriteTaskCase[sy.http.WriteTask]):
 
     def _channel_keys(self, task: sy.http.WriteTask) -> list[int]:
         """Extract command channel keys from HTTP write task config."""
-        return [ep.channel.channel for ep in task.config.endpoints]
+        return [
+            b.channel
+            for ep in task.config.endpoints
+            if ep.message is not None
+            for b in ep.message.bindings
+            if isinstance(b, sy.icd.ChannelWriteBinding)
+        ]

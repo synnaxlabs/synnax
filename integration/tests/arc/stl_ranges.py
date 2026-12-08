@@ -15,14 +15,17 @@ from tests.arc.arc import ArcCase
 
 DONE = "ranges_done"
 FLOW_PARENT_KEY_OUT = "flow_parent_key_out"
+COMPUTED_KEY_OUT = "computed_key_out"
 
-# ranges.end sets the end to now, so end ~= start instead of TimeStampMax.
+# ranges.end sets the end to now, so end ~= start instead of TimestampMax.
 END_NOW_TOLERANCE = 200 * sy.TimeSpan.MILLISECOND
 # Start-time window slack for scheduling and driver/test clock skew.
 START_SLACK = 500 * sy.TimeSpan.MILLISECOND
 # flow_capture_seq waits out two 100ms stages between creating RangeFlow_Parent
 # and ending it.
 FLOW_END_DELAY = 200 * sy.TimeSpan.MILLISECOND
+# How long the Driver may take to send its queued range calls to the Core.
+SENT_TIMEOUT = 10 * sy.TimeSpan.SECOND
 
 ARC_STL_RANGES_SOURCE = """
 import ranges
@@ -73,9 +76,15 @@ start_stl_ranges_cmd -> ranges.create(name="RangeFlow_RGB_2", color="rgb(0, 255,
 start_stl_ranges_cmd -> ranges.create(name="RangeFlow_RGB_3", color="rgb(0, 0, 255)")
 
 // RGBA
-start_stl_ranges_cmd -> ranges.create(name="RangeFlow_RGBA_1", color="rgba(255, 0, 0, 0.5)")
-start_stl_ranges_cmd -> ranges.create(name="RangeFlow_RGBA_2", color="rgba(0, 255, 0, 0.25)")
-start_stl_ranges_cmd -> ranges.create(name="RangeFlow_RGBA_3", color="rgba(0, 0, 255, 0.75)")
+start_stl_ranges_cmd -> ranges.create(
+    name="RangeFlow_RGBA_1", color="rgba(255, 0, 0, 0.5)"
+)
+start_stl_ranges_cmd -> ranges.create(
+    name="RangeFlow_RGBA_2", color="rgba(0, 255, 0, 0.25)"
+)
+start_stl_ranges_cmd -> ranges.create(
+    name="RangeFlow_RGBA_3", color="rgba(0, 0, 255, 0.75)"
+)
 
 // Hex
 start_stl_ranges_cmd -> ranges.create(name="RangeFlow_Hex_1", color="#112233")
@@ -94,7 +103,9 @@ sequence flow_capture_seq {
         time.wait(100ms) -> next
     }
     stage create_children {
-        1 -> ranges.create(name="RangeFlow_Child", parent=fp_key, color="rgb(10, 20, 30)")
+        1 -> ranges.create(
+            name="RangeFlow_Child", parent=fp_key, color="rgb(10, 20, 30)"
+        )
         1 -> ranges.create(name="RangeFlow_Child_NoColor", parent=fp_key)
         time.wait(100ms) -> next
     }
@@ -115,7 +126,15 @@ sequence one_shot_seq {
         range_one_shot_tick -> range_one_shot_echo // For verification
     }
 }
-"""  # noqa: E501
+
+// ──────────────────── Computed Key Variable ─────────────────────
+start_stl_ranges_cmd => computed_key_seq
+
+sequence computed_key_seq {
+    ck_key := ranges.create("RangeFlow_Computed")
+    ck_key -> computed_key_out // For verification
+}
+"""
 
 
 class Case(NamedTuple):
@@ -123,7 +142,7 @@ class Case(NamedTuple):
 
     color is the expected sy.Color or None when the range has no color. ends_now is True
     when ranges.end closed the range (end ~= start), False when the range is left open
-    (end == TimeStampMax). end_delay is the time the program deliberately spends between
+    (end == TimestampMax). end_delay is the time the program deliberately spends between
     the create and the end, and is zero when the end follows the create directly.
     """
 
@@ -162,6 +181,7 @@ CASES: list[Case] = [
     Case("RangeFlow_Child", sy.Color("rgb(10, 20, 30)"), False),
     Case("RangeFlow_Child_NoColor", None, False),
     Case("RangeOneShot", None, False),
+    Case("RangeFlow_Computed", None, False),
 ]
 
 # Each Arc-created parent range and the children its captured key must parent.
@@ -181,7 +201,12 @@ class StlRanges(ArcCase):
     arc_source = ARC_STL_RANGES_SOURCE
     arc_name_prefix = "ArcStlRanges"
     start_cmd_channel = "start_stl_ranges_cmd"
-    subscribe_channels = [DONE, FLOW_PARENT_KEY_OUT, "range_one_shot_echo"]
+    subscribe_channels = [
+        DONE,
+        FLOW_PARENT_KEY_OUT,
+        "range_one_shot_echo",
+        COMPUTED_KEY_OUT,
+    ]
     collect_task_status = True
 
     def setup(self) -> None:
@@ -195,11 +220,14 @@ class StlRanges(ArcCase):
         create_virtual_channel(
             self.client, "range_one_shot_echo", data_type=sy.DataType.UINT8
         )
+        create_virtual_channel(
+            self.client, COMPUTED_KEY_OUT, data_type=sy.DataType.STRING
+        )
         # A leftover row from a prior run would break the one-shot count.
         leftover = self.client.ranges.retrieve(names=["RangeOneShot"])
         if leftover:
             self.client.ranges.delete([r.key for r in leftover])
-        self._before = sy.TimeStamp.now()
+        self._before = sy.Timestamp.now()
         super().setup()
 
     def teardown(self) -> None:
@@ -213,24 +241,41 @@ class StlRanges(ArcCase):
         super().teardown()
 
     def _retrieve_ranges(self) -> dict[str, sy.Range]:
-        found = {r.name: r for r in self.client.ranges.retrieve(names=NAMES)}
-        missing = [n for n in NAMES if n not in found]
-        if missing:
-            self.fail(f"ranges not created: {missing}")
+        """Waits until the Core holds every range and RangeFlow_Parent has its end,
+        since the Driver sends range calls after the nodes return."""
+        found: dict[str, sy.Range] = {}
+
+        def all_sent() -> dict[str, sy.Range] | None:
+            nonlocal found
+            found = {r.name: r for r in self.client.ranges.retrieve(names=NAMES)}
+            if any(n not in found for n in NAMES):
+                return None
+            if int(found["RangeFlow_Parent"].time_range.end) == int(sy.Timestamp.MAX):
+                return None
+            return found
+
+        if sy.poll(all_sent, timeout=SENT_TIMEOUT, interval=0.1) is None:
+            missing = [n for n in NAMES if n not in found]
+            self.fail(f"ranges not created or ended: missing {missing}")
         return found
 
     def verify_sequence_execution(self) -> None:
         self.log("Waiting for range_test to create every range")
         self.wait_for_eq(DONE, 1)
-        after = sy.TimeStamp.now()
+        after = sy.Timestamp.now()
         found = self._retrieve_ranges()
 
         for case in CASES:
             self._verify_range(case, found[case.name], self._before, after)
 
         self._verify_parents(found)
+        self._verify_computed_key(found)
         self._verify_invalid_color_rejected()
         self._verify_entry_one_shot()
+
+    def _verify_computed_key(self, found: dict[str, sy.Range]) -> None:
+        # A computed := initializer holds the key the create returned.
+        self.wait_for_eq(COMPUTED_KEY_OUT, str(found["RangeFlow_Computed"].key))
 
     def _verify_entry_one_shot(self) -> None:
         self.log("Driving extra passes: the untriggered create must not fire again")
@@ -257,17 +302,15 @@ class StlRanges(ArcCase):
         self.wait_for_eq(FLOW_PARENT_KEY_OUT, str(found["RangeFlow_Parent"].key))
         for parent_name, child_names in CHILDREN_BY_PARENT.items():
             parent = found[parent_name]
-            children = self.client.ontology.retrieve_children(parent.ontology_id)
-            keys = {res.key for res in children}
             for name in child_names:
-                if str(found[name].key) not in keys:
+                if found[name].parent != parent.key:
                     self.fail(
                         f"{name} not parented under {parent_name}; "
-                        f"parent's children = {keys}"
+                        f"its parent is {found[name].parent}"
                     )
 
     def _verify_range(
-        self, case: Case, rng: sy.Range, before: sy.TimeStamp, after: sy.TimeStamp
+        self, case: Case, rng: sy.Range, before: sy.Timestamp, after: sy.Timestamp
     ) -> None:
         start = int(rng.time_range.start)
         end = int(rng.time_range.end)
@@ -286,9 +329,9 @@ class StlRanges(ArcCase):
                     f"{case.name}: expected end ~= start + {case.end_delay} (within "
                     f"{END_NOW_TOLERANCE}), got end-start={end - start}ns"
                 )
-        elif end != int(sy.TimeStamp.MAX):
+        elif end != int(sy.Timestamp.MAX):
             self.fail(
-                f"{case.name}: expected open range (end == TimeStampMax), got {end}"
+                f"{case.name}: expected open range (end == TimestampMax), got {end}"
             )
 
         self._verify_color(case, rng)
@@ -298,12 +341,9 @@ class StlRanges(ArcCase):
             if rng.color is not None:
                 self.fail(f"{case.name}: expected no color, got {rng.color}")
             return
-        if rng.color is None:
-            self.fail(f"{case.name}: expected color {case.color}, got none")
-        same_rgb = (rng.color.r, rng.color.g, rng.color.b) == (
-            case.color.r,
-            case.color.g,
-            case.color.b,
-        )
-        if not same_rgb or abs(rng.color.a - case.color.a) > 1e-6:
+        if not isinstance(rng.color, sy.color.FixedRef):
             self.fail(f"{case.name}: expected color {case.color}, got {rng.color}")
+        got = rng.color.value
+        same_rgb = (got.r, got.g, got.b) == (case.color.r, case.color.g, case.color.b)
+        if not same_rgb or abs(got.a - case.color.a) > 1e-6:
+            self.fail(f"{case.name}: expected color {case.color}, got {got}")

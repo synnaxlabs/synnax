@@ -10,28 +10,66 @@
 import gc
 import subprocess
 import sys
+import threading
 import time
 import weakref
+from typing import override
+
+import pytest
+from pydantic import BaseModel
 
 import synnax as sy
 from freighter.exceptions import Unreachable
 from freighter.mock import MockUnaryClient
 from synnax.connection import Checker, State, _CheckResponse, _versions_compatible
 from synnax.license import State as LicenseState
-from x.telem import TimeSpan, TimeStamp
+from x.telem import TimeSpan, Timestamp
 
 
 def _make_response(
-    node_time: TimeStamp | None = None,
+    node_time: Timestamp | None = None,
     node_version: str = "0.54.0",
     license: LicenseState = "ok",
 ) -> _CheckResponse:
     return _CheckResponse(
         cluster_key="test-cluster",
         node_version=node_version,
-        node_time=node_time or TimeStamp.now(),
+        node_time=node_time or Timestamp.now(),
         license=license,
     )
+
+
+class _InSyncClient(MockUnaryClient):
+    """Answers each check with the midpoint of its own call, as a Core with a clock in
+    sync with the host would. The second call blocks until the third call ends."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._lock = threading.Lock()
+        self._calls = 0
+        self.second_entered = threading.Event()
+        self._third_done = threading.Event()
+
+    @override
+    def send[RQ: BaseModel, RS: BaseModel](
+        self, target: str, req: RQ, res_t: type[RS]
+    ) -> RS:
+        start = int(Timestamp.now())
+        with self._lock:
+            self._calls += 1
+            call = self._calls
+        if call == 2:
+            self.second_entered.set()
+            self._third_done.wait()
+        end = int(Timestamp.now())
+        with self._lock:
+            self.responses.append(
+                _make_response(node_time=Timestamp(start + (end - start) // 2))
+            )
+            res = super().send(target, req, res_t)
+        if call == 3:
+            self._third_done.set()
+        return res
 
 
 class TestVersionsCompatible:
@@ -77,12 +115,12 @@ class TestChecker:
             client_version="0.54.0",
         )
         assert checker.state.status == "failed"
-        assert checker.state.error is not None
+        assert isinstance(checker.state.error, Unreachable)
         checker.stop()
 
     def test_clock_skew_exceeded(self) -> None:
         """Should detect clock skew when server time is far from local time."""
-        far_future = TimeStamp.now() + TimeSpan.HOUR
+        far_future = Timestamp.now() + TimeSpan.HOUR
         mock = MockUnaryClient(
             responses=[_make_response(node_time=far_future), _make_response()]
         )
@@ -93,6 +131,28 @@ class TestChecker:
             clock_skew_threshold=TimeSpan.SECOND,
         )
         assert checker.state.clock_skew_exceeded is True
+        checker.stop()
+
+    def test_concurrent_checks_measure_their_own_skew(self) -> None:
+        """Should measure the skew of each check from its own start when two checks
+        run at once."""
+        client = _InSyncClient()
+        checker = Checker(
+            client=client,
+            poll_freq=TimeSpan.SECOND * 30,
+            client_version="0.54.0",
+            clock_skew_threshold=TimeSpan.MILLISECOND * 100,
+        )
+        slow: list[State] = []
+        thread = threading.Thread(target=lambda: slow.append(checker.check()))
+        thread.start()
+        client.second_entered.wait()
+        time.sleep(0.3)
+        fast = checker.check()
+        thread.join()
+        assert abs(fast.clock_skew) < TimeSpan.MILLISECOND * 50
+        assert abs(slow[0].clock_skew) < TimeSpan.MILLISECOND * 50
+        assert slow[0].clock_skew_exceeded is False
         checker.stop()
 
     def test_clock_skew_within_threshold(self) -> None:
@@ -185,6 +245,33 @@ class TestChecker:
         assert checker.state.client_server_compatible is False
         checker.stop()
 
+    def test_embedded_version_warning_pins_the_core_minor(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Should tell a user of an older client which client matches Synnax
+        Desktop.
+        """
+        mock = MockUnaryClient(responses=[_make_response(node_version="0.61.2")])
+        checker = Checker(client=mock, client_version="0.60.0", embedded=True)
+        checker.stop()
+        assert caplog.messages == [
+            "Synnax Desktop runs Core version 0.61.2, which does not match client "
+            'version 0.60.0. Run pip install "synnax~=0.61.0".'
+        ]
+
+    def test_embedded_version_warning_offers_a_desktop_update(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Should offer a Synnax Desktop update to a user of a newer client."""
+        mock = MockUnaryClient(responses=[_make_response(node_version="0.59.0")])
+        checker = Checker(client=mock, client_version="0.60.0", embedded=True)
+        checker.stop()
+        assert caplog.messages == [
+            "Synnax Desktop runs Core version 0.59.0, which does not match client "
+            "version 0.60.0. Update Synnax Desktop, or run pip install "
+            '"synnax~=0.59.0".'
+        ]
+
     def test_version_compatible(self) -> None:
         """Should report compatible versions when major.minor matches."""
         mock = MockUnaryClient(
@@ -206,7 +293,7 @@ class TestClientShutdown:
         script = (
             "import synnax as sy\n"
             f"sy.Synnax(host={host!r}, port={port}, username={username!r}, "
-            f"password={password!r})\n"
+            f"password={password!r}, secure=False)\n"
         )
         proc = subprocess.run(
             [sys.executable, "-c", script], capture_output=True, timeout=15
@@ -218,8 +305,12 @@ class TestClientShutdown:
     ) -> None:
         """Should stop the polling thread when an unclosed client is collected."""
         host, port, username, password = login_info
-        client = sy.Synnax(host=host, port=port, username=username, password=password)
+        client = sy.Synnax(
+            host=host, port=port, username=username, password=password, secure=False
+        )
         thread = client.connectivity._thread
+        # Sub-clients refer back to the client, so building one must not pin it.
+        assert client.channels is not None
         ref = weakref.ref(client)
         del client
         gc.collect()
@@ -230,7 +321,9 @@ class TestClientShutdown:
     def test_close_idempotent(self, login_info: tuple[str, int, str, str]) -> None:
         """Should tolerate repeated close calls."""
         host, port, username, password = login_info
-        client = sy.Synnax(host=host, port=port, username=username, password=password)
+        client = sy.Synnax(
+            host=host, port=port, username=username, password=password, secure=False
+        )
         client.close()
         client.close()
         assert not client.connectivity._thread.is_alive()

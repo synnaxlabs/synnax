@@ -8,8 +8,8 @@
 # included in the file licenses/APL.txt.
 
 # The code scanning rule on main blocks a pull request until it has an analysis for each
-# category main has. A pull request that changes no C++ input uploads an empty C++
-# analysis instead of a scan. Every other run scans all languages. A changed category
+# category main has. A pull request uploads an empty analysis for each language whose
+# inputs it does not change. Every other run scans all languages. A changed category
 # orphans the alerts filed under the old one.
 
 name: CodeQL
@@ -19,14 +19,19 @@ on:
     branches: [main, release/**]
   pull_request:
     branches: [main, release/**]
+  merge_group:
   schedule:
     - cron: "0 6 * * 1" # 6am UTC on Monday
   workflow_dispatch:
 
-# A new push to a pull request cancels the scan it replaces.
+# A new push to a pull request cancels the scan it replaces. Pushes to a branch scan one
+# at a time, and a newer push replaces the one that waits, so a burst of merges scans
+# only the first and last commit.
 concurrency:
-  group: codeql-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
+  group:
+    codeql-${{ github.event.pull_request.number || github.event_name == 'push' &&
+    github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -39,11 +44,29 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    # Keyed by CodeQL language, so analyze looks each one up by its matrix value.
     outputs:
-      cpp: ${{ steps.filter.outputs.codeql_cpp }}
+      actions: ${{ steps.filter.outputs.codeql_actions }}
+      c-cpp: ${{ steps.filter.outputs.codeql_cpp }}
+      go: ${{ steps.filter.outputs.codeql_go }}
+      javascript-typescript: ${{ steps.filter.outputs.codeql_ts }}
+      python: ${{ steps.filter.outputs.codeql_python }}
+      rust: ${{ steps.filter.outputs.codeql_rust }}
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: dorny/paths-filter@v4
+      # GitHub can send the event after the pull request merges, with the base branch as
+      # the ref. The analyses would then replace those of the base branch.
+      - name: Fail without the merge ref
+        if: ${{ !startsWith(github.ref, 'refs/pull/') }}
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          echo "::error::The run is on $REF, not on the merge ref of a pull request."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
         id: filter
         with:
           filters: .github/filters.yaml
@@ -51,7 +74,9 @@ jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     needs: changes
-    if: ${{ !cancelled() && needs.changes.result != 'failure' }}
+    if:
+      ${{ !cancelled() && needs.changes.result != 'failure' && github.event_name !=
+      'merge_group' }}
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -61,41 +86,167 @@ jobs:
       fail-fast: false
       matrix:
         language: [actions, c-cpp, go, javascript-typescript, python, rust]
+    # A pull request that leaves a language unchanged uploads an empty analysis for it,
+    # so the code scanning rule still finds a result for every language.
     env:
       PLACEHOLDER:
-        ${{ matrix.language == 'c-cpp' && github.event_name == 'pull_request' &&
-        needs.changes.outputs.cpp != 'true' }}
+        ${{ github.event_name == 'pull_request' &&
+        needs.changes.outputs[matrix.language] != 'true' }}
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       # The proxy drops streams at times, so a failed fetch falls back to the source.
       - name: Download the Go modules
-        if: matrix.language == 'go'
+        if: matrix.language == 'go' && env.PLACEHOLDER != 'true'
         env:
           GOPROXY: https://proxy.golang.org|direct
         run: |
-          .github/scripts/go_mod_download.sh alamos/go arc/go aspen cesium core \
-            freighter/go freighter/integration gorp oracle x/go
-      - uses: github/codeql-action/init@v4
+          .github/scripts/go_mod_download.sh alamos/go arc/go cesium core freighter/go \
+            freighter/integration gorp oracle x/go
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         if: env.PLACEHOLDER != 'true'
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.language == 'go' && 'autobuild' || 'none' }}
-      - uses: github/codeql-action/analyze@v4
+          queries: security-extended
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         if: env.PLACEHOLDER != 'true'
         with:
           category: /language:${{ matrix.language }}
-      - name: Write an empty C++ analysis
+      - name: Write an empty analysis
         if: env.PLACEHOLDER == 'true'
         run: |
-          cat > "$RUNNER_TEMP/c-cpp.sarif" <<'EOF'
+          cat > "$RUNNER_TEMP/placeholder.sarif" <<'EOF'
           {
             "version": "2.1.0",
             "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
             "runs": [{ "tool": { "driver": { "name": "CodeQL" } }, "results": [] }]
           }
           EOF
-      - uses: github/codeql-action/upload-sarif@v4
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         if: env.PLACEHOLDER == 'true'
         with:
-          sarif_file: ${{ runner.temp }}/c-cpp.sarif
-          category: /language:c-cpp
+          sarif_file: ${{ runner.temp }}/placeholder.sarif
+          category: /language:${{ matrix.language }}
+
+  # The CodeQL check fails on new alerts in changed lines that the main ruleset blocks.
+  # GitHub sends no event to the default branch for it, so this job also waits for it.
+  shepherd:
+    name: Wake the shepherd
+    needs: [analyze, gate]
+    if:
+      ${{ !cancelled() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository && github.actor
+      != 'dependabot[bot]' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+      issues: read
+      pull-requests: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the default branch scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Start Agent - Shepherd when the CodeQL check or gate fails
+        shell: bash
+        env:
+          AGENT_LOGINS: ${{ vars.AGENT_LOGINS }}
+          GATE: ${{ needs.gate.result }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REF: ${{ github.event.repository.default_branch }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd 1)
+          echo "Gate: $verdict"
+          [ "${verdict%% *}" != skip ] || exit 0
+          CHECKS="repos/$GH_REPO/commits/$SHA/check-runs?check_name=CodeQL"
+          for _ in {1..30}; do
+            CHECK=$(.github/scripts/gh_api.sh "$CHECKS" \
+              --jq '.check_runs[0] | "\(.status) \(.conclusion)"')
+            read -r STATUS CONCLUSION <<< "$CHECK"
+            [ "$STATUS" != completed ] || break
+            sleep 10
+          done
+          echo "CodeQL check: $STATUS $CONCLUSION"
+          # GitHub makes no CodeQL check for a pull request that closed first.
+          if [ "$STATUS" != completed ]; then
+            STATE=$(.github/scripts/gh_api.sh "repos/$GH_REPO/pulls/$PR" --jq .state)
+            [ "$STATE" = open ] && exit 1
+            echo "Pull request #$PR is $STATE, so it gets no CodeQL check."
+            exit 0
+          fi
+          [ "$CONCLUSION" = failure ] || [ "$GATE" = failure ] || exit 0
+          .github/scripts/gh_api.sh \
+            "repos/$GH_REPO/actions/workflows/agent.shepherd.yaml/dispatches" \
+            -X POST -f ref="$REF" -f "inputs[pr]=$PR"
+
+  # The CodeQL check fails only on new alerts in the lines a pull request changes. This
+  # gate fails on each alert open on the pull request that is not open on its base. A
+  # merge group passes, because each of its pull requests passed.
+  gate:
+    name: CodeQL gate
+    needs: analyze
+    if:
+      ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name ==
+      'merge_group') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: read
+    timeout-minutes: 70
+    steps:
+      - name: Pass the merge group
+        if: github.event_name == 'merge_group'
+        run: echo "The gate ran on each pull request of the merge group."
+
+      # Without each analysis, the gate would wait for one that does not come.
+      - name: Fail when an analysis did not finish
+        if: github.event_name == 'pull_request' && needs.analyze.result != 'success'
+        env:
+          RESULT: ${{ needs.analyze.result }}
+        run: |
+          echo "::error::The CodeQL analysis ended with $RESULT. Rerun the failed jobs."
+          exit 1
+
+      - name: Checkout the scripts
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      # The analyses of the merge ref carry the merge commit, not the head. The
+      # categories match the analyze matrix.
+      - name: Fail on alerts that are not open on the base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          python3 .github/scripts/codeql_new_alerts.py "refs/pull/$PR/merge" \
+            "refs/heads/$BASE" "$GITHUB_SHA" /language:actions /language:c-cpp \
+            /language:go /language:javascript-typescript /language:python \
+            /language:rust
+
+  relay-failure:
+    name: Relay the failure
+    needs: [changes, analyze, gate, shepherd]
+    if:
+      always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure')
+    permissions:
+      actions: write
+    uses: ./.github/workflows/relay.failure.yaml
+    with:
+      report: true

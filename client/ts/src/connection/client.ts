@@ -7,15 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Middleware, type UnaryClient } from "@synnaxlabs/freighter";
+import { type Middleware, type UnaryClient, Unreachable } from "@synnaxlabs/freighter";
 import {
   breaker,
   ClockSkewCalculator,
   type CrudeTimeSpan,
   type destructor,
   errors,
-  migrate,
   observe,
+  semver,
   sync,
   TimeSpan,
   TimeStamp,
@@ -24,20 +24,21 @@ import {
 import { z } from "zod";
 
 import { auth } from "@/auth";
+import { lifecycle } from "@/connection/lifecycle";
 import {
-  advance,
   awaitConnected,
   type Config,
-  createInitialStatus,
   DEFAULT_ESCALATE_AFTER,
-  type Event,
   type Handle,
   type Info,
-  isSelfHealing,
-  reduce,
   type Status,
 } from "@/connection/status";
-import { AccessDeniedError, DisconnectedError, errorsMiddleware } from "@/errors";
+import {
+  AuthError,
+  DisconnectedError,
+  errorsMiddleware,
+  InternalError,
+} from "@/errors";
 import { license } from "@/license";
 import { Transport } from "@/transport";
 
@@ -53,8 +54,8 @@ const checkResZ = z.object({
 
 /**
  * Runs a single connectivity check, measuring clock skew across the round trip.
- * The transport must carry the full middleware chain, auth included, so that a
- * response proves authentication.
+ * A response proves authentication only when the transport carries the auth
+ * middleware.
  * @throws {AuthError} if the cluster rejects the client's credentials.
  * @throws {Unreachable} if the cluster cannot be reached.
  */
@@ -87,9 +88,9 @@ export interface CheckParams {
  * result into a status. Never throws: failures land in the returned status.
  */
 export const check = async (params: CheckParams): Promise<Status> => {
-  const { host, port, secure = false, name } = params;
+  const { host, port, secure = true, name } = params;
   const endpoint = new url.URL({ host, port: Number(port) });
-  const transport = new Transport(endpoint, {}, secure);
+  const transport = new Transport({ url: endpoint, secure });
   transport.use(errorsMiddleware);
   const cfg: Config = {
     clientVersion: __VERSION__,
@@ -98,13 +99,13 @@ export const check = async (params: CheckParams): Promise<Status> => {
     requiresStream: false,
     name,
   };
-  const initial = createInitialStatus(cfg);
+  const initial = lifecycle.createInitialStatus(cfg);
   try {
     const info = await sendCheck(transport.unaryNoRetry);
-    return reduce(initial, { type: "check.success", info }, cfg);
+    return lifecycle.reduce(initial, { type: "check.success", info }, cfg);
   } catch (err) {
     const error = errors.fromUnknown(err);
-    return reduce(initial, { type: "check.failure", error, attempt: 1 }, cfg);
+    return lifecycle.reduce(initial, { type: "check.failure", error, attempt: 1 }, cfg);
   }
 };
 
@@ -121,7 +122,7 @@ const modeFor = ({ variant, details }: Status): Mode => {
     case "disabled":
       return "idle";
     case "error":
-      return isSelfHealing(details.reason) ? "checking" : "idle";
+      return lifecycle.isSelfHealing(details.reason) ? "checking" : "idle";
     default:
       return "checking";
   }
@@ -142,7 +143,7 @@ const DEFAULT_RETRY: breaker.Config = {
  * (check results, retry scheduling) the client observes itself.
  */
 export type FactEvent = Extract<
-  Event,
+  lifecycle.Event,
   {
     type:
       | "auth.success"
@@ -158,18 +159,24 @@ export type FactEvent = Extract<
 /** Heartbeats between re-probes of a denied change stream. */
 const DEFAULT_DENIED_STREAM_PROBE_AFTER = 10;
 
-const STREAM_DENIED = "cannot stream changes: live updates are unavailable";
-
 export interface ClientParams {
   /**
    * Check transport. Must carry the full middleware chain, auth included, so
    * that a check response proves authentication.
    */
   unary: UnaryClient;
+  /**
+   * Check transport without auth. When a Core answers a check with an error, a check
+   * through it tells whether the Core is incompatible, since a login to such a Core
+   * can fail first.
+   */
+  tokenless?: UnaryClient;
   /** Cluster address, used in error messages. */
   address: string;
   /** Human-readable cluster name for status messages. */
   name?: string;
+  /** Version checked against the Core's. Defaults to this package's version. */
+  clientVersion?: string;
   /** Consecutive check failures before escalating to error(unreachable). */
   escalateAfter?: number;
   clockSkewThreshold?: TimeSpan;
@@ -196,6 +203,12 @@ export interface ClientParams {
   };
   /** Receives errors with no caller to throw to. Defaults to console logging. */
   onInternalError?: (error: Error) => void;
+  /**
+   * Receives each warning about clock skew or an incompatible Core version, and the
+   * notice that the clock is in sync again. An error it throws goes to
+   * onInternalError. Defaults to console.warn.
+   */
+  onWarning?: (message: string) => void;
 }
 
 /**
@@ -206,6 +219,7 @@ export interface ClientParams {
  */
 export class Client implements Handle {
   private readonly unary: UnaryClient;
+  private readonly tokenless?: UnaryClient;
   private readonly address: string;
   private readonly config: Config;
   private readonly retry: breaker.Config;
@@ -213,6 +227,7 @@ export class Client implements Handle {
   private readonly deniedStreamProbeAfter: number;
   private readonly stream?: ClientParams["stream"];
   private readonly onInternalError: (error: Error) => void;
+  private readonly onWarning: (message: string) => void;
   private readonly observer = new observe.Observer<Status>();
   private readonly notifier = new sync.Notifier();
   private readonly loop: Promise<void>;
@@ -224,11 +239,15 @@ export class Client implements Handle {
   private probeCountdown = 0;
   private brk: breaker.Breaker | null = null;
   private versionWarned = false;
+  // The Core this host last warned about clock skew with, or null when in sync.
+  private skewedCluster: string | null = null;
 
   constructor({
     unary,
+    tokenless,
     address,
     name,
+    clientVersion = __VERSION__,
     escalateAfter = DEFAULT_ESCALATE_AFTER,
     clockSkewThreshold = TimeSpan.seconds(1),
     requiresStream = false,
@@ -237,11 +256,13 @@ export class Client implements Handle {
     deniedStreamProbeAfter = DEFAULT_DENIED_STREAM_PROBE_AFTER,
     stream,
     onInternalError = console.error,
+    onWarning = console.warn,
   }: ClientParams) {
     this.unary = unary;
+    this.tokenless = tokenless;
     this.address = address;
     this.config = {
-      clientVersion: __VERSION__,
+      clientVersion,
       name,
       escalateAfter,
       clockSkewThreshold,
@@ -252,9 +273,16 @@ export class Client implements Handle {
     this.deniedStreamProbeAfter = deniedStreamProbeAfter;
     this.stream = stream;
     this.onInternalError = onInternalError;
-    this.current = createInitialStatus(this.config);
+    this.onWarning = (message) => {
+      try {
+        onWarning(message);
+      } catch (err) {
+        this.onInternalError(new Error("onWarning failed", { cause: err }));
+      }
+    };
+    this.current = lifecycle.createInitialStatus(this.config);
     this.loop = this.run().catch((err: unknown) =>
-      this.onInternalError(new Error("connection check loop failed", { cause: err })),
+      this.onInternalError(new InternalError("connectionCheck", { cause: err })),
     );
   }
 
@@ -269,8 +297,8 @@ export class Client implements Handle {
   }
 
   /**
-   * Resets the retry backoff and checks immediately. Auth and incompatibility
-   * errors are not cleared: those rest until the user supplies something new.
+   * Resets the retry backoff and checks immediately. Auth errors are not cleared: those
+   * rest until the user supplies new credentials.
    */
   retryNow(): void {
     this.dispatch({ type: "retry.requested" });
@@ -289,16 +317,10 @@ export class Client implements Handle {
 
   /** Folds an outside fact into the connection status. */
   notify(event: FactEvent): void {
-    const wasDenied = this.current.details.streamDenied;
     this.dispatch(event);
-    if (event.type === "stream.denied") {
+    // The denied status reports the refusal, so it is not an internal error.
+    if (event.type === "stream.denied")
       this.probeCountdown = this.deniedStreamProbeAfter;
-      // every probe hits the same refusal; only the first is news
-      if (!wasDenied)
-        this.onInternalError(
-          new AccessDeniedError(STREAM_DENIED, { cause: event.error }),
-        );
-    }
     // a reopened stream may lead to a replaced cluster, and new credentials
     // deserve an immediate verdict: both check right away
     if (event.type === "stream.live" || event.type === "credentials.replaced")
@@ -346,10 +368,10 @@ export class Client implements Handle {
    * Folds the event into the status, notifies observers, and applies the
    * transition's side effects.
    */
-  private dispatch(event: Event): void {
+  private dispatch(event: lifecycle.Event): void {
     if (this.closed) return;
     const prev = this.current;
-    const [next, changed] = advance(prev, event, this.config);
+    const [next, changed] = lifecycle.advance(prev, event, this.config);
     this.current = next;
     if (changed) this.observer.notify(next);
     // a new cluster at the connection's address voids everything learned from
@@ -358,19 +380,30 @@ export class Client implements Handle {
       prev.details.clusterKey !== "" &&
       next.details.clusterKey !== prev.details.clusterKey
     )
-      this.resetStream().catch((err: unknown) =>
-        this.onInternalError(
-          new Error("failed to reset cache after cluster replacement", { cause: err }),
-        ),
-      );
+      void this.resetStream();
     this.setMode(modeFor(next));
   }
 
-  /** Drops everything cached from the replaced cluster, then brings the stream up. */
+  /**
+   * Drops everything cached from the replaced cluster, then brings the stream up. Never
+   * rejects: it reports each failure as an internal error.
+   */
   private async resetStream(): Promise<void> {
-    await this.stream?.reset();
+    try {
+      await this.stream?.reset();
+    } catch (err) {
+      this.onInternalError(new InternalError("previousCore", { cause: err }));
+      return;
+    }
     // an unlicensed Core refuses the stream; the check after activation brings it up
-    if (this.current.details.license === "ok") await this.stream?.ensure();
+    if (this.current.details.license !== "ok") return;
+    try {
+      await this.stream?.ensure();
+    } catch (err) {
+      // the auth observer or the transition into denied already reported it
+      if (AuthError.matches(err)) return;
+      this.onInternalError(new InternalError("liveUpdates", { cause: err }));
+    }
   }
 
   /** Discards in-flight checks and wakes the loop for an immediate check. */
@@ -408,13 +441,17 @@ export class Client implements Handle {
     return true;
   }
 
-  private async runCheck(): Promise<void> {
+  /**
+   * Runs one check. Returns whether the Core answered healthy and the connection
+   * waits only on the change stream.
+   */
+  private async runCheck(): Promise<boolean> {
     const generation = this.generation;
     const prevKey = this.current.details.clusterKey;
     this.dispatch({ type: "check.started" });
     try {
       const info = await sendCheck(this.unary);
-      if (generation !== this.generation || this.closed) return;
+      if (generation !== this.generation || this.closed) return false;
       this.attempts = 0;
       this.dispatch({ type: "check.success", info });
       this.warn(this.current.details);
@@ -430,20 +467,39 @@ export class Client implements Handle {
         this.takeStreamProbe()
       )
         this.stream?.ensure().catch((err: unknown) => {
-          // the transition into denied already reported it
-          if (AccessDeniedError.matches(err)) return;
-          this.onInternalError(
-            new Error("failed to bring up change stream", { cause: err }),
-          );
+          // the auth observer or the transition into denied already reported it
+          if (AuthError.matches(err)) return;
+          this.onInternalError(new InternalError("liveUpdates", { cause: err }));
         });
+      return this.current.variant === "loading";
     } catch (err) {
-      if (generation !== this.generation || this.closed) return;
+      if (generation !== this.generation || this.closed) return false;
+      const info = await this.checkTokenless(err);
+      if (generation !== this.generation || this.closed) return false;
       this.attempts += 1;
       this.dispatch({
         type: "check.failure",
         error: errors.fromUnknown(err),
         attempt: this.attempts,
+        info,
       });
+      // an incompatible Core answered, so its checks do not count toward escalation
+      const { variant, details } = this.current;
+      if (variant === "error" && details.reason === "incompatible") this.attempts = 0;
+      return false;
+    }
+  }
+
+  // A Core that answered with neither a network nor an auth error may be one whose
+  // responses this client cannot parse.
+  private async checkTokenless(err: unknown): Promise<Info | undefined> {
+    if (this.tokenless == null || Unreachable.matches(err) || AuthError.matches(err))
+      return undefined;
+    try {
+      return await sendCheck(this.tokenless);
+    } catch {
+      // the failed authenticated check already carries the error to report
+      return undefined;
     }
   }
 
@@ -465,10 +521,11 @@ export class Client implements Handle {
     this.brk = brk;
     while (!this.closed)
       if (this.mode === "checking") {
-        await this.runCheck();
+        const awaitingStream = await this.runCheck();
         if (this.closed) return;
         if (this.mode !== "checking") continue;
-        if (await brk.wait()) continue;
+        // a healthy Core with a dark stream backs off without using the budget
+        if (await brk.wait({ exempt: awaitingStream })) continue;
         // finite budget exhausted: park until retryNow or a mode change
         this.dispatch({ type: "retry.exhausted" });
         if (this.closed) return;
@@ -482,26 +539,31 @@ export class Client implements Handle {
   }
 
   private warn({
+    clusterKey,
     clockSkew,
     clockSkewExceeded,
     clientServerCompatible,
     clientVersion,
     nodeVersion,
   }: Status["details"]): void {
-    if (clockSkewExceeded) {
+    if (clockSkewExceeded && this.skewedCluster !== clusterKey) {
+      this.skewedCluster = clusterKey;
       const direction = clockSkew.valueOf() > 0n ? "ahead of" : "behind";
-      console.warn(
+      this.onWarning(
         `Measured excessive clock skew between this host and the Synnax Core. ` +
           `This host is ${direction} the Synnax Core by approximately ` +
           `${clockSkew.abs().toString()}.`,
       );
+    } else if (!clockSkewExceeded && this.skewedCluster != null) {
+      this.skewedCluster = null;
+      this.onWarning("The clock of this host is back in sync with the Synnax Core.");
     }
     if (clientServerCompatible || this.versionWarned) return;
     this.versionWarned = true;
     const clientIsNewer =
-      nodeVersion == null || migrate.semVerNewer(clientVersion, nodeVersion);
+      nodeVersion == null || semver.newer(clientVersion, nodeVersion);
     const toUpgrade = clientIsNewer ? "Core" : "client";
-    console.warn(
+    this.onWarning(
       `The Synnax Core version ${nodeVersion != null ? `${nodeVersion} ` : ""}is too ` +
         `${clientIsNewer ? "old" : "new"} for client version ${clientVersion}.\n` +
         `  This may cause compatibility issues. We recommend updating the ${toUpgrade}. For more information, see\n` +

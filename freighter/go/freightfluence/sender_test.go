@@ -236,10 +236,10 @@ var _ = Describe("Sender", func() {
 		})
 	})
 	Context("Multiple Streams", func() {
+		const nStreams = 5
 		var (
 			sCtx            signal.Context
 			cancel          context.CancelFunc
-			nStreams        = 5
 			senderStream    *confluence.Stream[int]
 			receiverStreams map[address.Address]*confluence.Stream[int]
 			clientSender    freightfluence.MapTargetedSender[int]
@@ -294,6 +294,27 @@ var _ = Describe("Sender", func() {
 				senderStream.Inlet() <- 2
 				Expect(<-receiverStreams["localhost:2"].Outlet()).To(Equal(2))
 				Expect(<-receiverStreams["localhost:3"].Outlet()).To(Equal(3))
+				senderStream.Close()
+				Expect(sCtx.Wait()).To(Succeed())
+			})
+			It("Should send each value only to the targets of its own batch", func() {
+				sender := &freightfluence.BatchSwitchSender[int, int]{}
+				sender.Senders = clientSender
+				sender.Switch = func(ctx context.Context, v int, o map[address.Address]int) error {
+					o[address.Newf("localhost:%v", v)] = v
+					return nil
+				}
+				sender.InFrom(senderStream)
+				sender.Flow(sCtx)
+				senderStream.Inlet() <- 1
+				Eventually(receiverStreams["localhost:1"].Outlet()).
+					Should(Receive(Equal(1)))
+				senderStream.Inlet() <- 2
+				Eventually(receiverStreams["localhost:2"].Outlet()).
+					Should(Receive(Equal(2)))
+				Consistently(receiverStreams["localhost:1"].Outlet()).
+					WithTimeout(50 * time.Millisecond).
+					ShouldNot(Receive())
 				senderStream.Close()
 				Expect(sCtx.Wait()).To(Succeed())
 			})

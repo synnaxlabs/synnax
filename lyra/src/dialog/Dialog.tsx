@@ -9,33 +9,150 @@
 
 import "@/dialog/Dialog.css";
 
+import {
+  type AriaAttributes,
+  type KeyboardEvent,
+  type PropsWithChildren,
+  type ReactElement,
+  type SyntheticEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 
 import { CSS } from "@/css";
-import { Background } from "@/dialog/Background";
-import { useContext, useInternalContext } from "@/dialog/Frame";
+import { SURFACE_CLASS, useContext, useInternalContext } from "@/dialog/Frame";
+import { trapTab } from "@/dialog/tabOrder";
 import { PORTAL_OWNER_ATTR } from "@/dialog/useClickOutside";
+import { useDropdownFocus } from "@/dialog/useDropdownFocus";
 import { Flex } from "@/flex";
-import { getRootElement } from "@/util/rootElement";
+import { useCombinedRefs, usePopover } from "@/hooks";
+import { Portal } from "@/portal";
+import { Shortcut } from "@/shortcut";
+import { getRootElement } from "@/util";
 
-/** Props for {@link Dialog}. */
-export interface DialogProps extends Flex.BoxProps<"div"> {
-  /** Keeps the children mounted and hidden while closed, instead of unmounting them. */
-  passthrough?: boolean;
+/** The class of the native modal dialog around a modal surface. */
+const BACKGROUND_CLASS = CSS.BE("dialog", "bg");
+
+/** Whether the nearest dialog around the element is a modal. */
+export const inModal = (el: Element): boolean =>
+  el.closest(`.${SURFACE_CLASS}`)?.classList.contains(CSS.M("modal")) === true;
+
+const notifyModalChange = (): void => {
+  document.dispatchEvent(new Event(Portal.MODAL_CHANGE_EVENT));
+};
+
+/** The props that name and describe a dialog to assistive technology. */
+type NameProps = Pick<
+  AriaAttributes,
+  "aria-label" | "aria-labelledby" | "aria-describedby"
+>;
+
+interface ModalProps extends PropsWithChildren, NameProps {
+  /** The id of the frame, so a click or focus in the modal counts as inside it. */
+  owner: string;
+  /** Called when the browser closes this dialog. */
+  onClose: () => void;
+  onKeyDown: (e: KeyboardEvent<HTMLDialogElement>) => void;
 }
 
 /**
- * The floating surface of a {@link Frame}. It mounts only while open, unless
- * `passthrough` is set, and portals itself to the document root when modal.
+ * The native modal dialog. Overlays in the modal portal into it. Its children mount
+ * only after `showModal()`, so the browser keeps the opener to give the focus back to,
+ * and a field with autoFocus can take the focus.
+ */
+const Modal = ({ children, owner, onClose, ...rest }: ModalProps): ReactElement => {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [shown, setShown] = useState<HTMLDialogElement | null>(null);
+  const [nativeCloses, setNativeCloses] = useState(0);
+  // React runs this cleanup before it removes the dialog, so close() gives the focus
+  // back to the opener.
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (dialog == null) return;
+    // The cancel command closes the modal on Escape. The browser must not also send
+    // cancel, since Chromium closes the dialog on a repeated cancel.
+    const handleKeyDown = (e: globalThis.KeyboardEvent): void => {
+      if (e.key === "Escape" && e.target instanceof Node && dialog.contains(e.target))
+        e.preventDefault();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    dialog.showModal();
+    notifyModalChange();
+    setShown(dialog);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      dialog.close();
+      notifyModalChange();
+    };
+  }, []);
+  // The owner kept the frame open after the browser closed the dialog.
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (nativeCloses === 0 || dialog == null || dialog.open) return;
+    dialog.showModal();
+    notifyModalChange();
+  }, [nativeCloses]);
+  // The cancel command closes the modal, so the browser's cancel does nothing.
+  const handleCancel = (e: SyntheticEvent<HTMLDialogElement>): void =>
+    e.preventDefault();
+  // React passes close up through a nested modal, so each modal acts only on its own.
+  const handleClose = (e: SyntheticEvent<HTMLDialogElement>): void => {
+    if (e.target !== e.currentTarget) return;
+    notifyModalChange();
+    setNativeCloses((n) => n + 1);
+    onClose();
+  };
+  return (
+    <Flex.Box<"dialog">
+      el="dialog"
+      ref={ref}
+      className={BACKGROUND_CLASS}
+      empty
+      align="center"
+      tabIndex={-1}
+      onCancel={handleCancel}
+      onClose={handleClose}
+      {...rest}
+      {...{ [PORTAL_OWNER_ATTR]: owner }}
+    >
+      {shown != null && <Portal.Target element={shown}>{children}</Portal.Target>}
+    </Flex.Box>
+  );
+};
+
+/** Props for {@link Dialog}. */
+export interface DialogProps extends Flex.BoxProps<"div"> {}
+
+interface CancelProps {
+  onCancel: () => void;
+}
+
+// Provides cancel in the area of the surface, so the dialog on top wins Escape.
+const Cancel = ({ onCancel }: CancelProps): null => {
+  Shortcut.useCommand(Shortcut.CANCEL_COMMAND, onCancel);
+  return null;
+};
+
+/**
+ * The floating surface of a {@link Frame}. It mounts only while open and portals itself
+ * into the nearest `Portal.Target`, or the document root outside one. A modal renders
+ * in a native modal `<dialog>`, and the overlays in the modal portal into it. Any other
+ * dialog shows in the top layer and takes the place right after its trigger in the tab
+ * order.
  */
 export const Dialog = ({
+  ref: propsRef,
   style,
-  background = 0,
   className,
   bordered = true,
   rounded = "small",
-  passthrough = false,
   children,
+  onKeyDown,
+  "aria-label": ariaLabel,
+  "aria-labelledby": ariaLabelledBy,
+  "aria-describedby": ariaDescribedBy,
   ...rest
 }: DialogProps) => {
   const {
@@ -45,49 +162,72 @@ export const Dialog = ({
     dialogCorner,
     style: ctxStyle,
     modalPosition,
+    trigger,
   } = useInternalContext("Dialog.Dialog");
-  const { visible, variant } = useContext();
+  const { visible, placed, variant, close } = useContext();
+  const modal = variant === "modal";
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const portalTarget = Portal.useTarget();
+  const dropdown = useDropdownFocus(!modal, trigger, close);
+  const combinedRef = useCombinedRefs(propsRef, ref, surfaceRef, dropdown.ref);
+  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+    onKeyDown?.(e);
+    dropdown.onKeyDown(e);
+  };
+  const handleModalKeyDown = (e: KeyboardEvent<HTMLDialogElement>): void => {
+    if (surfaceRef.current != null) trapTab(e, surfaceRef.current);
+  };
+  usePopover(surfaceRef, visible && !modal, portalTarget);
   const dialogStyle = { ...ctxStyle, ...style };
-  if (!visible && !passthrough) return null;
-  const actuallyVisible =
-    visible && (Object.keys(ctxStyle).length > 0 || variant === "modal");
-  let dialog = (
+  // The element with the dialog role carries the name: the native dialog of a modal, or
+  // the surface of any other dialog.
+  const name: NameProps = {
+    "aria-label": ariaLabel,
+    "aria-labelledby": ariaLabelledBy,
+    "aria-describedby": ariaDescribedBy,
+  };
+  if (!visible) return null;
+  const dialog = (
     <Flex.Box
       pack
-      ref={ref}
+      ref={combinedRef}
       y
-      background={background}
       className={CSS.cls(
-        CSS.BE("dialog", "dialog"),
+        SURFACE_CLASS,
         CSS.loc(targetCorner.x),
         CSS.loc(targetCorner.y),
         CSS.BEM("dialog", "dialog", dialogCorner.x),
         CSS.BEM("dialog", "dialog", dialogCorner.y),
-        CSS.visible(actuallyVisible),
-        passthrough && CSS.BM("dialog", "passthrough"),
+        CSS.visible(placed),
         CSS.M(variant),
-        variant === "modal" &&
-          CSS.BM("dialog", "modal", "position", modalPosition.toString()),
+        modal && CSS.BM("dialog", "modal", "position", modalPosition.toString()),
         className,
       )}
       rounded={rounded}
-      role="dialog"
+      role={modal ? undefined : "dialog"}
+      popover={modal ? undefined : "manual"}
+      tabIndex={modal ? undefined : -1}
       empty
       bordered={bordered}
       align="stretch"
       style={dialogStyle}
+      onKeyDown={handleKeyDown}
+      {...(modal ? undefined : name)}
       {...rest}
       {...{ [PORTAL_OWNER_ATTR]: id }}
     >
-      {children}
+      <Shortcut.Area active overlay>
+        <Cancel onCancel={close} />
+        {children}
+      </Shortcut.Area>
     </Flex.Box>
   );
-  if (variant === "modal")
-    dialog = (
-      <Background empty align="center" visible={visible}>
-        {dialog}
-      </Background>
-    );
-  if (passthrough) return dialog;
-  return createPortal(dialog, getRootElement());
+  const target = portalTarget ?? getRootElement();
+  if (!modal) return createPortal(dialog, target);
+  return createPortal(
+    <Modal onClose={close} onKeyDown={handleModalKeyDown} owner={id} {...name}>
+      {dialog}
+    </Modal>,
+    target,
+  );
 };

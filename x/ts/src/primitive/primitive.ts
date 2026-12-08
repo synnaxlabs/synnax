@@ -10,46 +10,8 @@
 /** Union of types that are primitive values or can be converted to primitive values */
 export type Value = string | number | bigint | boolean | Stringer | null | undefined;
 
-export type CrudeValueExtension<V extends NonNullable<Value>> = {
-  value: V;
-};
-
-export const isCrudeValueExtension = <V extends NonNullable<Value>>(
-  value: unknown,
-): value is CrudeValueExtension<V> =>
-  value != null && typeof value === "object" && "value" in value;
-
 /**
- * ValueExtension is a utility class that can be extended in order to implement objects
- * that pseudo-extend a primitive value with additional functionality.
- */
-export class ValueExtension<V extends NonNullable<Value>> {
-  /** The underlying primitive value */
-  protected readonly value: V;
-
-  constructor(value: V) {
-    this.value = value;
-  }
-
-  /** Overrides the JS default valueOf() function to return the primitive value. */
-  valueOf(): V {
-    return this.value;
-  }
-
-  /** toJSON ensures that only the primitive value gets encoded during JSON
-   * stringification. */
-  toJSON(): V {
-    return this.value;
-  }
-
-  /** @returns a string representation of the item. */
-  toString(): string {
-    return this.value.toString();
-  }
-}
-
-/**
- * Stringer is a type that implements a toString() method in order to return a string
+ * Stringer is a type that implements a toString() method to return a string
  * representation of itself.
  */
 export interface Stringer {
@@ -57,25 +19,35 @@ export interface Stringer {
   toString: () => string;
 }
 
-/** @returns true if the value implements primitive.Stringer, otherwise returns false. */
-export const isStringer = (value: unknown): boolean =>
-  value != null && typeof value === "object" && "toString" in value;
+/**
+ * @returns true if the value is an object, other than an array or a typed array, that
+ * defines its own toString in place of Object.prototype.toString.
+ */
+export const isStringer = (value: unknown): value is Stringer =>
+  value != null &&
+  typeof value === "object" &&
+  !Array.isArray(value) &&
+  !ArrayBuffer.isView(value) &&
+  typeof value.toString === "function" &&
+  value.toString !== Object.prototype.toString;
 
 /**
  * Hashable is a duck-typed protocol for class instances that can produce a stable,
  * canonical string representation of themselves. Implementers commit to: (1) the
  * returned string uniquely identifies the value's logical content, and (2) two
  * instances representing the same logical value return equal strings. Used by cache-key
- * derivation paths (e.g. flux queryCache) so non-primitive query fields hash to a
- * stable identifier rather than relying on enumerable own-property iteration, which is
- * fragile for class instances.
+ * derivation paths (e.g. the client's query.hash) so non-primitive query fields hash to
+ * a stable identifier rather than relying on enumerable own-property iteration, which
+ * is fragile for class instances.
  */
 export interface Hashable {
   /** @returns a stable, canonical string representation of the value. */
   hash: () => string;
 }
 
-/** @returns true if the value implements primitive.Hashable, otherwise returns false. */
+/**
+ * @returns true if the value implements primitive.Hashable, otherwise returns false.
+ */
 export const isHashable = (value: unknown): value is Hashable =>
   value != null &&
   typeof value === "object" &&
@@ -94,7 +66,6 @@ export type NonZeroValue = Exclude<Value, ZeroValue>;
  * false For objects value == null For undefined returns true
  */
 export const isZero = <V extends Value>(value: V): value is V & ZeroValue => {
-  if (isStringer(value)) return value?.toString().length === 0;
   switch (typeof value) {
     case "string":
       return value.length === 0;
@@ -107,6 +78,7 @@ export const isZero = <V extends Value>(value: V): value is V & ZeroValue => {
     case "undefined":
       return true;
     case "object":
+      if (isStringer(value)) return value.toString().length === 0;
       return value == null;
     default:
       return false;

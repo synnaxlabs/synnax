@@ -11,41 +11,84 @@ package framer
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
-	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/signals"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
-
-// RecordOf returns the record that a sample of a channel carries.
-type RecordOf func(sample []byte) (ontology.ID, error)
 
 // recordSender sends a stream's responses without the samples of record channels that
 // its subject cannot read.
 type recordSender struct {
 	freighter.StreamSender[StreamerResponse]
 	ctx     context.Context
-	subject ontology.ID
+	subject resource.ID
 	service *Service
+	// held holds each policy that the subject's roles held at a check since the stream
+	// opened.
+	held set.Set[resource.ID]
+	// policies are the policies of the subject's roles at the last check.
+	policies []policy.Policy
+	// missedRequested sets whether a change of access sends a missed marker.
+	missedRequested bool
 }
 
-// Send implements freighter.StreamSender. A frame left with no samples is not sent.
-func (s recordSender) Send(res StreamerResponse) error {
+func (s *Service) newRecordSender(
+	ctx context.Context,
+	subject resource.ID,
+	missedRequested bool,
+	sender freighter.StreamSender[StreamerResponse],
+) (*recordSender, error) {
+	r := &recordSender{
+		StreamSender:    sender,
+		ctx:             ctx,
+		subject:         subject,
+		service:         s,
+		held:            make(set.Set[resource.ID]),
+		missedRequested: missedRequested,
+	}
+	if _, _, err := r.allowed(); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// Send implements freighter.StreamSender. It reads the policies of the subject again
+// for each frame that holds record samples, so a policy change applies from the next
+// such frame. The delete of a policy that the subject's roles held at any such check is
+// also sent, because the delete removes what let the subject read it. A frame left with
+// no samples is not sent. When the policies grant other access than at the last check,
+// Send then sends a missed marker to a stream that asked for one, since the stream did
+// not carry the changes to records that the subject could not read.
+func (s *recordSender) Send(res StreamerResponse) error {
 	if !s.carriesRecords(res.Frame) {
 		return s.StreamSender.Send(res)
 	}
+	allowed, changed, err := s.allowed()
+	if err != nil {
+		return err
+	}
+	deleted := func(id resource.ID) bool { return allowed(id) || s.held.Contains(id) }
 	var (
 		keys   channel.Keys
 		series []telem.Series
 	)
 	for key, sr := range res.Frame.Entries() {
-		if recordOf, ok := s.service.records[key]; ok {
-			var err error
-			if sr, err = s.keepReadable(sr, recordOf); err != nil {
+		if record, ok := s.service.records[key]; ok {
+			keep := allowed
+			if record.Deleted {
+				keep = deleted
+			}
+			if sr, err = keepAllowed(sr, record.Of, keep); err != nil {
 				return err
 			}
 			if sr.Size() == 0 {
@@ -55,14 +98,53 @@ func (s recordSender) Send(res StreamerResponse) error {
 		keys = append(keys, key)
 		series = append(series, sr)
 	}
-	if len(keys) == 0 {
+	res.Frame = frame.NewMulti(keys, series)
+	if !res.Frame.Empty() {
+		if err = s.StreamSender.Send(res); err != nil {
+			return err
+		}
+	}
+	if !changed || !s.missedRequested {
 		return nil
 	}
-	res.Frame = frame.NewMulti(keys, series)
-	return s.StreamSender.Send(res)
+	return s.StreamSender.Send(
+		StreamerResponse{Missed: true, MissedRanges: s.missedRanges()},
+	)
 }
 
-func (s recordSender) carriesRecords(fr Frame) bool {
+// missedRanges maps each record channel to the zero range, because a change of access
+// can hide a change on any of them, and record channels store no samples.
+func (s *recordSender) missedRanges() map[channel.Key]telem.TimeRange {
+	ranges := make(map[channel.Key]telem.TimeRange, len(s.service.records))
+	for key := range s.service.records {
+		ranges[key] = telem.TimeRange{}
+	}
+	return ranges
+}
+
+// allowed returns the check of the subject's current policies, adds them to held, and
+// returns whether they grant other access than the policies of the last check.
+func (s *recordSender) allowed() (func(resource.ID) bool, bool, error) {
+	var policies []policy.Policy
+	if err := s.service.db.WithSnapshot(s.ctx, func(snap gorp.Snapshot) (err error) {
+		policies, err = s.service.access.NewEnforcer(snap).Policies(s.ctx, s.subject)
+		return err
+	}); err != nil {
+		return nil, false, err
+	}
+	// The policies come in no fixed order, and SameAccess compares them in order.
+	slices.SortFunc(policies, func(a, b policy.Policy) int {
+		return a.Key.Compare(b.Key)
+	})
+	for _, p := range policies {
+		s.held.Add(p.ResourceID())
+	}
+	changed := !rbac.SameAccess(s.policies, policies)
+	s.policies = policies
+	return rbac.Allows(s.subject, policies, access.ActionRetrieve), changed, nil
+}
+
+func (s *recordSender) carriesRecords(fr Frame) bool {
 	for key := range fr.Keys() {
 		if _, ok := s.service.records[key]; ok {
 			return true
@@ -71,31 +153,33 @@ func (s recordSender) carriesRecords(fr Frame) bool {
 	return false
 }
 
-// keepReadable returns a copy of the series with only the samples that the subject can
-// read. Streams share the series they receive, so it never changes them.
-func (s recordSender) keepReadable(
+// keepAllowed returns a copy of the series with only the samples whose record allowed
+// accepts. Streams share the series they receive, so it never changes them.
+func keepAllowed(
 	series telem.Series,
-	recordOf RecordOf,
+	recordOf signals.RecordOf,
+	allowed func(resource.ID) bool,
 ) (telem.Series, error) {
-	var kept []byte
+	kept := telem.Series{
+		TimeRange:         series.TimeRange,
+		DataType:          series.DataType,
+		Alignment:         series.Alignment,
+		AlignmentMultiple: series.AlignmentMultiple,
+		Clock:             series.Clock,
+	}
+	variable := series.DataType.IsVariable()
 	for sample := range series.Samples() {
 		record, err := recordOf(sample)
 		if err != nil {
 			return telem.Series{}, err
 		}
-		err = s.service.access.NewEnforcer(nil).Enforce(s.ctx, access.Request{
-			Subject: s.subject,
-			Action:  access.ActionRetrieve,
-			Objects: []ontology.ID{record},
-		})
-		if errors.Is(err, access.ErrDenied) {
+		if !allowed(record) {
 			continue
 		}
-		if err != nil {
-			return telem.Series{}, err
+		if variable {
+			sample = telem.MarshalVariableSample(sample)
 		}
-		kept = append(kept, telem.MarshalVariableSample(sample)...)
+		kept.Data = append(kept.Data, sample...)
 	}
-	series.Data = kept
-	return series, nil
+	return kept, nil
 }

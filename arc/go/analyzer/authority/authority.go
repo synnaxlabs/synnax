@@ -14,12 +14,17 @@ import (
 	"strconv"
 
 	"github.com/antlr4-go/antlr/v4"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
+	"github.com/synnaxlabs/arc/formatter"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/x/diagnostics"
-	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/errors"
 )
+
+const removeTitle = "Remove authority"
 
 // Analyze validates authority blocks in a program and returns the Authorities.
 // It checks:
@@ -35,7 +40,6 @@ func Analyze(
 		config          ir.Authorities
 		seenDeclaration bool
 		hasDefault      bool
-		seenChannels    = make(set.Set[string])
 	)
 	for _, item := range ctx.AST.AllTopLevelItem() {
 		authBlock := item.AuthorityBlock()
@@ -48,7 +52,7 @@ func Analyze(
 			continue
 		}
 		if seenDeclaration {
-			ctx.Diagnostics.Add(diagnostics.Errorf(
+			ctx.Diagnostics.Add(codes.AuthorityPlacement.Atf(
 				authBlock,
 				"authority declaration must appear before function, flow, and sequence declarations",
 			))
@@ -58,10 +62,10 @@ func Analyze(
 		// Simple form: authority 200
 		if lit := authBlock.INTEGER_LITERAL(); lit != nil {
 			if hasDefault {
-				ctx.Diagnostics.Add(diagnostics.Errorf(
+				ctx.Diagnostics.Add(codes.AuthorityDefault.Atf(
 					authBlock,
 					"multiple default authority values",
-				))
+				).WithEdits(removeTitle, formatter.RemoveStatement(authBlock)))
 				continue
 			}
 			v, ok := parseAuthorityValue(ctx.Diagnostics, authBlock, lit.GetText())
@@ -74,7 +78,7 @@ func Analyze(
 
 		// Grouped form: authority ( ... )
 		for _, entry := range authBlock.AllAuthorityEntry() {
-			analyzeEntry(ctx, entry, &config, &hasDefault, seenChannels)
+			analyzeEntry(ctx, entry, &config, &hasDefault)
 		}
 	}
 	return config
@@ -85,59 +89,74 @@ func analyzeEntry(
 	entry parser.IAuthorityEntryContext,
 	config *ir.Authorities,
 	hasDefault *bool,
-	seenChannels set.Set[string],
 ) {
-	if id := entry.IDENTIFIER(); id != nil {
-		name := id.GetText()
-		if seenChannels.Contains(name) {
-			ctx.Diagnostics.Add(diagnostics.Errorf(
-				entry,
-				"duplicate authority for '%s'",
-				name,
-			))
-			return
-		}
-		sym, err := ctx.Resolve(name)
-		if err != nil {
-			ctx.Diagnostics.Add(diagnostics.Errorf(
-				entry,
-				"channel '%s' not found",
-				name,
-			))
-			return
-		}
-		v, ok := parseAuthorityValue(
-			ctx.Diagnostics,
-			entry,
-			entry.INTEGER_LITERAL().GetText(),
-		)
-		if !ok {
-			return
-		}
-		seenChannels.Add(name)
-		if config.Channels == nil {
-			config.Channels = make(map[uint32]uint8)
-		}
-		config.Channels[uint32(sym.ID)] = v
-	} else {
-		if *hasDefault {
-			ctx.Diagnostics.Add(diagnostics.Errorf(
-				entry,
-				"multiple default authority values",
-			))
-			return
-		}
-		v, ok := parseAuthorityValue(
-			ctx.Diagnostics,
-			entry,
-			entry.INTEGER_LITERAL().GetText(),
-		)
-		if !ok {
-			return
-		}
-		*hasDefault = true
-		config.Default = &v
+	if n := parser.AuthorityEntryName(entry); n.Head != "" {
+		analyzeChannelEntry(ctx, entry, n, config)
+		return
 	}
+	if *hasDefault {
+		ctx.Diagnostics.Add(codes.AuthorityDefault.Atf(
+			entry,
+			"multiple default authority values",
+		).WithEdits(removeTitle, formatter.RemoveStatement(entry)))
+		return
+	}
+	v, ok := parseAuthorityValue(
+		ctx.Diagnostics,
+		entry,
+		entry.INTEGER_LITERAL().GetText(),
+	)
+	if !ok {
+		return
+	}
+	*hasDefault = true
+	config.Default = &v
+}
+
+func analyzeChannelEntry(
+	ctx acontext.Context[parser.IProgramContext],
+	entry parser.IAuthorityEntryContext,
+	n parser.Name,
+	config *ir.Authorities,
+) {
+	name := n.String()
+	sym, err := ctx.ResolveName(n)
+	_, undefined := errors.AsType[*symbol.UndefinedSymbolError](err)
+	switch {
+	// A clash and a path that names nothing each report their own error.
+	case err != nil && (!undefined || n.Tail != ""):
+		ctx.Diagnostics.Add(diagnostics.Error(err, entry))
+		return
+	// A bare name binds any symbol, as v0.62 bound it. A path must name a channel.
+	case err != nil || (n.Tail != "" && sym.Kind != symbol.KindChannel):
+		ctx.Diagnostics.Add(codes.SymbolUndefined.Atf(
+			entry,
+			"channel '%s' not found",
+			name,
+		))
+		return
+	}
+	// A bare name and a path can name one channel, so entries compare by key.
+	if _, ok := config.Channels[uint32(sym.ID)]; ok {
+		ctx.Diagnostics.Add(codes.AuthorityDuplicate.Atf(
+			entry,
+			"duplicate authority: '%s'",
+			name,
+		).WithEdits(removeTitle, formatter.RemoveStatement(entry)))
+		return
+	}
+	v, ok := parseAuthorityValue(
+		ctx.Diagnostics,
+		entry,
+		entry.INTEGER_LITERAL().GetText(),
+	)
+	if !ok {
+		return
+	}
+	if config.Channels == nil {
+		config.Channels = make(map[uint32]uint8)
+	}
+	config.Channels[uint32(sym.ID)] = v
 }
 
 func parseAuthorityValue(
@@ -147,7 +166,7 @@ func parseAuthorityValue(
 ) (uint8, bool) {
 	v, err := strconv.ParseUint(text, 10, 64)
 	if err != nil || v > 255 {
-		diag.Add(diagnostics.Errorf(
+		diag.Add(codes.AuthorityValue.Atf(
 			node,
 			"authority value must be an integer in range 0-255, got '%s'",
 			text,

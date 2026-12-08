@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package runtime holds what Arc tasks and calculated channels need to run a compiled
+// Arc program: the channels it reads and writes, and its loop budget.
 package runtime
 
 import (
@@ -16,7 +18,9 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
 	stlchannels "github.com/synnaxlabs/arc/stl/channels"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -32,10 +36,16 @@ type Dependencies struct {
 	// ChannelDigests holds the key, data type, and index for every channel the program
 	// touches.
 	ChannelDigests []stlchannels.Digest
+	// Names holds the name of every channel the program touches.
+	Names map[channel.Key]string
+	// Shared holds each channel the program touches whose writers share control: every
+	// virtual channel, and each channel of shared concurrency.
+	Shared set.Set[channel.Key]
 }
 
 func retrieveChannels(
 	ctx context.Context,
+	snap gorp.Snapshot,
 	channelSvc *channel.Service,
 	keys []channel.Key,
 ) ([]channel.Channel, error) {
@@ -43,7 +53,7 @@ func retrieveChannels(
 	if err := channelSvc.NewRetrieve().
 		Where(channel.MatchKeys(keys...)).
 		Entries(&channels).
-		Exec(ctx, nil); err != nil {
+		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
 	indexes := lo.FilterMap(channels, func(
@@ -55,7 +65,7 @@ func retrieveChannels(
 	indexChannels := make([]channel.Channel, 0, len(indexes))
 	if err := channelSvc.NewRetrieve().
 		Where(channel.MatchKeys(indexes...)).
-		Entries(&indexChannels).Exec(ctx, nil); err != nil {
+		Entries(&indexChannels).Exec(ctx, snap); err != nil {
 		return nil, err
 	}
 	return slices.Concat(channels, indexChannels), nil
@@ -63,9 +73,11 @@ func retrieveChannels(
 
 // NewDependencies derives the read/write channel sets and digests for a compiled
 // program. Non-virtual channels pull in their index channels so the executor can align
-// samples. It returns an error if any referenced channel cannot be retrieved.
+// samples. It looks up channels in snap, and returns an error if any referenced channel
+// cannot be retrieved.
 func NewDependencies(
 	ctx context.Context,
+	snap gorp.Snapshot,
 	channelSvc *channel.Service,
 	prog arc.Program,
 ) (Dependencies, error) {
@@ -86,6 +98,7 @@ func NewDependencies(
 	}
 	channels, err := retrieveChannels(
 		ctx,
+		snap,
 		channelSvc,
 		slices.Concat(reads.Slice(), writes.Slice()),
 	)
@@ -93,9 +106,16 @@ func NewDependencies(
 		return Dependencies{}, err
 	}
 	channelDigests := make([]stlchannels.Digest, 0, len(channels))
+	names := make(map[channel.Key]string, len(channels))
+	shared := make(set.Set[channel.Key])
 	for _, ch := range channels {
+		names[ch.Key()] = ch.Name
+		if ch.Virtual || ch.Concurrency == control.ConcurrencyShared {
+			shared.Add(ch.Key())
+		}
 		channelDigests = append(channelDigests, stlchannels.Digest{
 			Key:      uint32(ch.Key()),
+			Name:     ch.Name,
 			DataType: ch.DataType,
 			Index:    uint32(ch.Index()),
 		})
@@ -110,5 +130,7 @@ func NewDependencies(
 		Reads:          reads,
 		Writes:         writes,
 		ChannelDigests: lo.Uniq(channelDigests),
+		Names:          names,
+		Shared:         shared,
 	}, nil
 }

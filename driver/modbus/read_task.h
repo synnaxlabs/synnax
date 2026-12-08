@@ -13,7 +13,6 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
-#include <variant>
 
 #include "client/cpp/modbus/json.gen.h"
 
@@ -188,47 +187,23 @@ public:
     }
 };
 
-/// @brief checks the data type and string length of a register value channel.
-/// @returns false and records a field error on ch if the channel is invalid.
-inline bool valid_value(
-    x::json::Parser &ch,
-    const ::synnax::modbus::RegisterValue &value,
-    const std::int32_t string_length
-) {
-    if (value.data_type == x::telem::STRING_T) {
-        if (string_length <= 0 ||
-            std::cmp_greater(string_length, channel::MAX_STRING_LENGTH)) {
-            ch.field_err(
-                "string_length",
-                "must be from 1 to " + std::to_string(channel::MAX_STRING_LENGTH)
-            );
-            return false;
-        }
-        return true;
-    }
-    if (!channel::is_register_type(value.data_type)) {
-        ch.field_err("data_type", "unsupported data type: " + value.data_type.name());
-        return false;
-    }
-    return true;
-}
-
-/// @brief checks the bit index of a register bit channel.
-/// @returns false and records a field error on ch if the bit is past 15.
-inline bool valid_bit(x::json::Parser &ch, const ::synnax::modbus::RegisterBit &bit) {
-    if (bit.bit < 16) return true;
-    ch.field_err("bit", "must be from 0 to 15");
+/// @brief checks the data type of a register value channel.
+/// @returns false and records a field error on ch if the data type is unsupported.
+inline bool
+valid_value(x::json::Parser &ch, const ::synnax::modbus::RegisterValue &value) {
+    if (channel::is_register_type(value.data_type)) return true;
+    ch.field_err("data_type", "unsupported data type: " + value.data_type.name());
     return false;
 }
 
-/// @brief configuration for a modbus read task.
+/// @brief configuration for a Modbus read task.
 struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// @brief the total number of data channels in the task.
     size_t data_channel_count{0};
     /// @brief the key of the device to read from.
     std::string device_key;
     /// @brief the indexes of all data channels in the task.
-    /// Dynamically populated by querying the core.
+    /// Dynamically populated by querying the Core.
     std::set<synnax::channel::Key> indexes;
     /// @brief the list of readers to use for reading data from the device.
     std::vector<std::unique_ptr<Reader>> readers;
@@ -264,7 +239,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
 
         auto [dev, dev_err] = client->devices.retrieve(this->device_key);
         if (dev_err) {
-            cfg.field_err("device", dev_err.data);
+            cfg.field_err("device", dev_err.data());
             return;
         }
 
@@ -286,8 +261,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             [max_registers](x::json::Parser &ch, const channel::InputRegister &reg) {
                 if (reg.width() <= max_registers) return true;
                 ch.field_err(
-                    reg.value_type == x::telem::STRING_T ? "string_length"
-                                                         : "data_type",
+                    reg.value_type == x::telem::STRING_T ? "length" : "data_type",
                     "needs " + std::to_string(reg.width()) +
                         " registers, but the device reads at most " +
                         std::to_string(max_registers) + " per request"
@@ -296,12 +270,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             };
         cfg.iter("channels", [&, this](x::json::Parser &ch) {
             const auto parsed = ::synnax::modbus::parse_read_channel(ch);
-            const auto &base = std::visit(
-                [](const auto &c) -> const ::synnax::modbus::BaseReadChannel & {
-                    return c;
-                },
-                parsed
-            );
+            const auto &base = ::synnax::modbus::base(parsed);
             if (base.disabled) return;
             if (base.channel == 0) {
                 ch.field_err("channel", "channel must be specified");
@@ -314,32 +283,48 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             auto *bound = &bindings;
             if (const auto *c = std::get_if<
                     ::synnax::modbus::HoldingRegisterReadChannel>(&parsed)) {
-                if (!valid_value(ch, *c, c->string_length)) return;
+                if (!valid_value(ch, *c)) return;
                 channel::InputRegister reg(*c, this->props.connection);
                 if (!fits(ch, reg)) return;
-                if (c->data_type == x::telem::STRING_T) bound = &strings;
                 holding_registers.push_back(std::move(reg));
             } else if (
                 const auto *c = std::get_if<::synnax::modbus::InputRegisterReadChannel>(
                     &parsed
                 )
             ) {
-                if (!valid_value(ch, *c, c->string_length)) return;
+                if (!valid_value(ch, *c)) return;
                 channel::InputRegister reg(*c, this->props.connection);
                 if (!fits(ch, reg)) return;
-                if (c->data_type == x::telem::STRING_T) bound = &strings;
+                input_registers.push_back(std::move(reg));
+            } else if (
+                const auto *c = std::get_if<
+                    ::synnax::modbus::HoldingRegisterStringReadChannel>(&parsed)
+            ) {
+                if (ch.field_has_err("length")) return;
+                channel::InputRegister reg(*c, this->props.connection);
+                if (!fits(ch, reg)) return;
+                bound = &strings;
+                holding_registers.push_back(std::move(reg));
+            } else if (
+                const auto *c = std::get_if<
+                    ::synnax::modbus::InputRegisterStringReadChannel>(&parsed)
+            ) {
+                if (ch.field_has_err("length")) return;
+                channel::InputRegister reg(*c, this->props.connection);
+                if (!fits(ch, reg)) return;
+                bound = &strings;
                 input_registers.push_back(std::move(reg));
             } else if (
                 const auto *c = std::get_if<
                     ::synnax::modbus::HoldingRegisterBitReadChannel>(&parsed)
             ) {
-                if (!valid_bit(ch, *c)) return;
+                if (ch.field_has_err("bit")) return;
                 holding_registers.emplace_back(*c);
             } else if (
                 const auto *c = std::get_if<
                     ::synnax::modbus::InputRegisterBitReadChannel>(&parsed)
             ) {
-                if (!valid_bit(ch, *c)) return;
+                if (ch.field_has_err("bit")) return;
                 input_registers.emplace_back(*c);
             } else if (
                 const auto *c = std::get_if<::synnax::modbus::CoilReadChannel>(&parsed)
@@ -361,7 +346,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             std::vector(keys.begin(), keys.end())
         );
         if (err) {
-            cfg.field_err("channels", err.data);
+            cfg.field_err("channels", err.data());
             return;
         }
         std::unordered_map<synnax::channel::Key, synnax::channel::Channel> by_key;
@@ -478,7 +463,7 @@ public:
     ):
         config(std::move(cfg)), devs(devs), sample_clock(this->config.sample_rate) {}
 
-    x::errors::Error start() override {
+    x::errors::Error start(const std::string &, x::breaker::Breaker &) override {
         auto [d, err] = this->devs->acquire(
             this->config.props.connection,
             this->config.props.requests
@@ -491,6 +476,10 @@ public:
     x::errors::Error stop() override {
         this->dev.reset();
         return x::errors::NIL;
+    }
+
+    void interrupt() override {
+        if (this->dev != nullptr) this->dev->interrupt();
     }
 
     common::ReadResult
@@ -512,7 +501,11 @@ public:
             size_t offset = 0;
             const auto start = this->sample_clock.wait(breaker);
             for (const auto &op: this->config.readers)
-                if (res.error = op->read(this->dev, fr, offset); res.error) return res;
+                if (res.error = op->read(this->dev, fr, offset); res.error) {
+                    if (!breaker.running())
+                        res.error = driver::errors::NOMINAL_SHUTDOWN_ERROR;
+                    return res;
+                }
             const auto end = this->sample_clock.end();
             for (size_t j = offset; j < this->config.indexes.size() + offset; ++j)
                 fr.series->at(j).write(x::telem::TimeStamp(end - (end - start) / 2));

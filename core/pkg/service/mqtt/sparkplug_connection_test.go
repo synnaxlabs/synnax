@@ -24,8 +24,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 const stateTopic = "spBv1.0/STATE/synnax"
@@ -51,7 +51,7 @@ func newTimedFactory(rebirthInterval, birthGrace time.Duration) driver.Factory {
 		Device:  deviceSvc,
 		Channel: channelSvc,
 		Framer:  framerSvc,
-		DB:      db, Status: statusSvc,
+		DB:      db, Status: statusSvc, ICD: icdSvc,
 		RebirthInterval: rebirthInterval,
 		BirthGrace:      birthGrace,
 	}))
@@ -73,7 +73,7 @@ var _ = Describe("Sparkplug B host session", func() {
 	// run configures and starts a read task.
 	run := func(ctx context.Context, cfg msgpack.EncodedJSON) (driver.Task, task.Task) {
 		GinkgoHelper()
-		t := newTask(rackKey, mqtt.ReadTaskType, cfg)
+		t := newTask(ctx, rackKey, mqtt.ReadTaskType, cfg)
 		configured := configure(ctx, factory, t)
 		Expect(configured.Exec(ctx, task.Command{Type: "start", Key: "start"})).
 			To(Succeed())
@@ -101,7 +101,7 @@ var _ = Describe("Sparkplug B host session", func() {
 				_, data := createIndexed(ctx, telem.Float64T)
 				before := int64(telem.Now() / telem.MillisecondTS)
 				configured, _ := run(ctx, readConfig(
-					dev, plainEntry("plant/state", field("v", data[0], "")),
+					ctx, dev, plainEntry("plant/state", field("v", data[0], "")),
 				))
 				Eventually(func(g Gomega) {
 					g.Expect(broker.retained(stateTopic)).To(HaveLen(1))
@@ -112,7 +112,7 @@ var _ = Describe("Sparkplug B host session", func() {
 					BeNumerically(">=", before),
 					BeNumerically("<=", int64(telem.Now()/telem.MillisecondTS)),
 				))
-				Expect(configured.Stop(false)).To(Succeed())
+				Expect(configured.Stop()).To(Succeed())
 				offline := retainedState()
 				Expect(offline.Online).To(BeFalse())
 				Expect(offline.Timestamp).To(BeNumerically(">=", online.Timestamp))
@@ -126,11 +126,11 @@ var _ = Describe("Sparkplug B host session", func() {
 			dev := createBrokerDevice(ctx, rackKey, broker.port, nil)
 			_, data := createIndexed(ctx, telem.Float64T)
 			configured, _ := run(ctx, readConfig(
-				dev, plainEntry("plant/state", field("v", data[0], "")),
+				ctx, dev, plainEntry("plant/state", field("v", data[0], "")),
 			))
 			Eventually(broker.subscriptions).Should(Equal(1))
 			Expect(broker.retained("spBv1.0/STATE/+")).To(BeEmpty())
-			Expect(configured.Stop(false)).To(Succeed())
+			Expect(configured.Stop()).To(Succeed())
 			Eventually(broker.clientCount).Should(BeZero())
 			Expect(broker.retained("spBv1.0/STATE/+")).To(BeEmpty())
 		})
@@ -142,19 +142,24 @@ var _ = Describe("Sparkplug B host session", func() {
 					ctx, rackKey, broker.port, hostProperties("syn/nax"),
 				)
 				_, data := createIndexed(ctx, telem.Float64T)
-				t := newTask(rackKey, mqtt.ReadTaskType, readConfig(
-					dev, plainEntry("plant/state", field("v", data[0], "")),
+				t := newTask(ctx, rackKey, mqtt.ReadTaskType, readConfig(
+					ctx, dev, plainEntry("plant/state", field("v", data[0], "")),
 				))
-				message := "invalid broker properties: sparkplug.host_id: syn/nax " +
-					"must not hold /, +, or #"
-				Expect(factory.ConfigureTask(ctx, t, "configure")).Error().To(And(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(message)),
-				))
+				const description = "Host ID syn/nax must not hold /, +, or #. Edit " +
+					"the broker settings."
+				Expect(
+					factory.ConfigureTask(ctx, t, "configure"),
+				).Error().
+					To(MatchError(
+						driver.Failure{
+							Message:     "Invalid broker settings",
+							Description: description,
+						},
+					))
 				stat := taskStatus(ctx, t)
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to configure task"))
-				Expect(stat.Description).To(ContainSubstring(message))
+				Expect(stat.Description).To(Equal(description))
 			},
 		)
 
@@ -163,9 +168,10 @@ var _ = Describe("Sparkplug B host session", func() {
 				broker.collect(stateTopic)
 				states := func() []hostState {
 					GinkgoHelper()
-					var out []hostState
-					for _, m := range broker.collected() {
-						out = append(out, parseHostState(m.payload))
+					collected := broker.collected()
+					out := make([]hostState, len(collected))
+					for i, m := range collected {
+						out[i] = parseHostState(m.payload)
 					}
 					return out
 				}
@@ -174,7 +180,7 @@ var _ = Describe("Sparkplug B host session", func() {
 				)
 				_, data := createIndexed(ctx, telem.Float64T)
 				_, t := run(ctx, readConfig(
-					dev, plainEntry("plant/state", field("v", data[0], "")),
+					ctx, dev, plainEntry("plant/state", field("v", data[0], "")),
 				))
 				Eventually(states).Should(HaveLen(1))
 				broker.dropClients()
@@ -226,13 +232,13 @@ var _ = Describe("Sparkplug B host session", func() {
 					},
 				)
 				_, first := run(ctx, readConfig(
-					dev, tagEntry("plant", "line1", "", "temperature", a[0]),
+					ctx, dev, tagEntry("plant", "line1", "", "temperature", a[0]),
 				))
 				Eventually(func() int64 { return stored(ctx, a[0]).Len() }).
 					Should(BeEquivalentTo(1))
 				Expect(node.births()).To(Equal(1))
 				_, second := run(ctx, readConfig(
-					dev, tagEntry("plant", "line1", "", "pressure", b[0]),
+					ctx, dev, tagEntry("plant", "line1", "", "pressure", b[0]),
 				))
 				Eventually(node.births).Should(Equal(2))
 				Expect(broker.clientCount()).To(Equal(1))
@@ -246,9 +252,9 @@ var _ = Describe("Sparkplug B host session", func() {
 				Eventually(func() int64 { return stored(ctx, b[0]).Len() }).
 					Should(BeEquivalentTo(2))
 				Expect(stored(ctx, a[0])).
-					To(telem.MatchSeriesData(telem.NewSeriesV(1.5, 3.5)))
+					To(MatchSeriesData(telem.NewSeriesV(1.5, 3.5)))
 				Expect(stored(ctx, b[0])).
-					To(telem.MatchSeriesData(telem.NewSeriesV(2.5, 4.5)))
+					To(MatchSeriesData(telem.NewSeriesV(2.5, 4.5)))
 				Expect(taskStatus(ctx, first).Variant).To(Equal(status.VariantSuccess))
 				Expect(taskStatus(ctx, second).Variant).To(Equal(status.VariantSuccess))
 				Expect(node.births()).To(Equal(2))
@@ -257,19 +263,22 @@ var _ = Describe("Sparkplug B host session", func() {
 
 		It("Should hold a rebirth request until the rebirth interval has passed",
 			func(ctx SpecContext) {
-				factory = newTimedFactory(300*time.Millisecond, time.Second)
+				// The second task must start inside the interval that follows the
+				// first request, after a start and a write, which take hundreds of
+				// milliseconds on a loaded runner.
+				factory = newTimedFactory(time.Second, 2*time.Second)
 				_, a := createIndexed(ctx, telem.Float64T)
 				_, b := createIndexed(ctx, telem.Float64T)
 				node.setTags("", tagValue{
 					name: "temperature", alias: 1, value: 1.5, timestamp: 1700000000000,
 				})
 				first := configure(ctx, factory, newTask(
-					rackKey, mqtt.ReadTaskType, readConfig(
-						dev, tagEntry("plant", "line1", "", "temperature", a[0]),
+					ctx, rackKey, mqtt.ReadTaskType, readConfig(
+						ctx, dev, tagEntry("plant", "line1", "", "temperature", a[0]),
 					),
 				))
-				secondTask := newTask(rackKey, mqtt.ReadTaskType, readConfig(
-					dev, tagEntry("plant", "line1", "", "temperature", b[0]),
+				secondTask := newTask(ctx, rackKey, mqtt.ReadTaskType, readConfig(
+					ctx, dev, tagEntry("plant", "line1", "", "temperature", b[0]),
 				))
 				second := configure(ctx, factory, secondTask)
 				Expect(first.Exec(ctx, task.Command{Type: "start", Key: "start"})).
@@ -285,12 +294,12 @@ var _ = Describe("Sparkplug B host session", func() {
 					150*time.Millisecond,
 					10*time.Millisecond,
 				).Should(Equal(1))
-				Eventually(node.births, 2*time.Second).Should(Equal(2))
+				Eventually(node.births, 3*time.Second).Should(Equal(2))
 				requests := node.rebirthRequests()
 				Expect(requests).To(HaveLen(2))
 				sent := func(c command) uint64 { return c.payload.GetTimestamp() }
 				Expect(sent(requests[1]) - sent(requests[0])).
-					To(BeNumerically(">=", 250))
+					To(BeNumerically(">=", 950))
 				Eventually(func() int64 { return stored(ctx, b[0]).Len() }).
 					Should(BeEquivalentTo(1))
 				// The held request is no missing birth.
@@ -306,7 +315,9 @@ var _ = Describe("Sparkplug B host session", func() {
 					name: "uptime", alias: 1, value: 1.0, timestamp: 1700000000000,
 				})
 				run(ctx, readConfig(
-					dev, tagEntry("plant", "line1", "boiler", "temperature", data[0]),
+					ctx,
+					dev,
+					tagEntry("plant", "line1", "boiler", "temperature", data[0]),
 				))
 				Eventually(node.births).Should(Equal(1))
 				// The device comes online without a DBIRTH that the host saw.
@@ -320,7 +331,7 @@ var _ = Describe("Sparkplug B host session", func() {
 				Eventually(func() int64 { return stored(ctx, data[0]).Len() }).
 					Should(BeEquivalentTo(1))
 				Expect(stored(ctx, data[0])).
-					To(telem.MatchSeriesData(telem.NewSeriesV(2.5)))
+					To(MatchSeriesData(telem.NewSeriesV(2.5)))
 			},
 		)
 
@@ -331,7 +342,7 @@ var _ = Describe("Sparkplug B host session", func() {
 					name: "temperature", alias: 1, value: 1.0, timestamp: 1700000000000,
 				})
 				_, t := run(ctx, readConfig(
-					dev, tagEntry("plant", "line1", "", "temperature", data[0]),
+					ctx, dev, tagEntry("plant", "line1", "", "temperature", data[0]),
 				))
 				Eventually(func() int64 { return stored(ctx, data[0]).Len() }).
 					Should(BeEquivalentTo(1))
@@ -354,7 +365,7 @@ var _ = Describe("Sparkplug B host session", func() {
 				Eventually(func() int64 { return stored(ctx, data[0]).Len() }).
 					Should(BeEquivalentTo(2))
 				Expect(stored(ctx, data[0])).
-					To(telem.MatchSeriesData(telem.NewSeriesV(1.0, 2.0)))
+					To(MatchSeriesData(telem.NewSeriesV(1.0, 2.0)))
 				Eventually(func() status.Variant { return taskStatus(ctx, t).Variant }).
 					Should(Equal(status.VariantSuccess))
 			},
@@ -367,7 +378,7 @@ var _ = Describe("Sparkplug B host session", func() {
 					name: "temperature", alias: 1, value: 1.0, timestamp: 1700000000000,
 				})
 				_, t := run(ctx, readConfig(
-					dev, tagEntry("plant", "line1", "", "temperature", data[0]),
+					ctx, dev, tagEntry("plant", "line1", "", "temperature", data[0]),
 				))
 				Eventually(node.births).Should(Equal(1))
 				broker.dropClients()
@@ -387,29 +398,29 @@ var _ = Describe("Sparkplug B host session", func() {
 				// A plain task keeps the connection open while no task follows the edge
 				// node.
 				run(ctx, readConfig(
-					dev, plainEntry("plant/keeper", field("v", plain[0], "")),
+					ctx, dev, plainEntry("plant/keeper", field("v", plain[0], "")),
 				))
 				node.setTags("", tagValue{
 					name: "temperature", alias: 1, value: 1.0, timestamp: 1700000000000,
 				})
 				first, _ := run(ctx, readConfig(
-					dev, tagEntry("plant", "line1", "", "temperature", a[0]),
+					ctx, dev, tagEntry("plant", "line1", "", "temperature", a[0]),
 				))
 				Eventually(func() int64 { return stored(ctx, a[0]).Len() }).
 					Should(BeEquivalentTo(1))
-				Expect(first.Stop(false)).To(Succeed())
+				Expect(first.Stop()).To(Succeed())
 				Expect(broker.clientCount()).To(Equal(1))
 				node.setTags("", tagValue{
 					name: "temperature", alias: 1, value: 2.0, timestamp: 1700000001000,
 				})
 				_, second := run(ctx, readConfig(
-					dev, tagEntry("plant", "line1", "", "temperature", b[0]),
+					ctx, dev, tagEntry("plant", "line1", "", "temperature", b[0]),
 				))
 				Eventually(node.births).Should(Equal(2))
 				Eventually(func() int64 { return stored(ctx, b[0]).Len() }).
 					Should(BeEquivalentTo(1))
 				Expect(stored(ctx, b[0])).
-					To(telem.MatchSeriesData(telem.NewSeriesV(2.0)))
+					To(MatchSeriesData(telem.NewSeriesV(2.0)))
 				node.data("", tagValue{alias: 1, value: 3.0, timestamp: 1700000002000})
 				Eventually(func() int64 { return stored(ctx, b[0]).Len() }).
 					Should(BeEquivalentTo(2))
@@ -434,7 +445,7 @@ var _ = Describe("Sparkplug B host session", func() {
 					timestamp: 1700000000000,
 				})
 				_, t := run(ctx, readConfig(
-					dev,
+					ctx, dev,
 					plainEntry("plant/mixed", field("v", plain[0], "")),
 					tagEntry("plant", "line1", "", "temperature", tag[0]),
 				))
@@ -444,9 +455,9 @@ var _ = Describe("Sparkplug B host session", func() {
 				Eventually(func() int64 { return stored(ctx, plain[0]).Len() }).
 					Should(BeEquivalentTo(1))
 				Expect(stored(ctx, tag[0])).
-					To(telem.MatchSeriesData(telem.NewSeriesV(23.5)))
+					To(MatchSeriesData(telem.NewSeriesV(23.5)))
 				Expect(stored(ctx, plain[0])).
-					To(telem.MatchSeriesData(telem.NewSeriesV(7.0)))
+					To(MatchSeriesData(telem.NewSeriesV(7.0)))
 				Expect(broker.clientCount()).To(Equal(1))
 				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
 			},
@@ -460,7 +471,7 @@ var _ = Describe("Sparkplug B host session", func() {
 					Device:  deviceSvc,
 					Channel: channelSvc,
 					Framer:  framerSvc,
-					DB:      db, Status: statusSvc,
+					DB:      db, Status: statusSvc, ICD: icdSvc,
 					RebirthInterval: rebirthInterval,
 					BirthGrace:      birthGrace,
 				})).Error().To(MatchError(ContainSubstring(message)))

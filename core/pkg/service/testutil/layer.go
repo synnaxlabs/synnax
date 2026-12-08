@@ -16,11 +16,18 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/onsi/ginkgo/v2"
+	"github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 const keyID = "test"
@@ -81,6 +88,36 @@ func OpenLayer(
 			Key:     signer.Sign(NewLicense()),
 			Anchors: signer.Anchors,
 		},
+		// A fixed key lets a test reopen a layer on the same node.
+		SecretsKey:         secret.EncryptionKey{1},
+		WeakPasswordHashes: new(true),
 	}
 	return service.OpenLayer(ctx, append([]service.LayerConfig{base}, cfgs...)...)
 }
+
+// StartLayer opens a layer as OpenLayer does, runs it with StartRun, and returns once
+// its Driver has configured the stored tasks of its rack. The goroutines of those tasks
+// are then in the baseline of a later leak check. The layer logs to an observer, so an
+// Instrumentation set on cfgs has no effect.
+func StartLayer(
+	ctx context.Context,
+	node disttestutil.Node,
+	cfgs ...service.LayerConfig,
+) *service.Layer {
+	ginkgo.GinkgoHelper()
+	core, logs := observer.New(zap.InfoLevel)
+	logger := testutil.MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+		ZapLogger: zap.New(core),
+	}))
+	l := testutil.MustOpenContext(OpenLayer(ctx, node, append(cfgs, service.LayerConfig{
+		Instrumentation: alamos.New("layer", alamos.WithLogger(logger)),
+	})...))
+	testutil.StartRun(l.Run)
+	gomega.Eventually(l.Signals.Ready()).Should(gomega.BeClosed())
+	gomega.Eventually(func() int {
+		return logs.FilterMessage("configured existing tasks").Len()
+	}).WithTimeout(configureTimeout).Should(gomega.Equal(1))
+	return l
+}
+
+const configureTimeout = 10 * time.Second

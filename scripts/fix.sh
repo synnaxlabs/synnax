@@ -16,7 +16,9 @@
 #   scripts/fix.sh --staged   staged files, then stages the fixes again
 #   scripts/fix.sh <file...>  the files given
 #
-# A missing formatter is skipped with a warning. With --staged, a partially staged file
+# A missing Prettier fails the run for a file CI checks with it: one that is not Go,
+# Python, C++, or go.sum, and that no .prettierignore or .gitignore ignores. Another
+# missing formatter is skipped with a warning. With --staged, a partially staged file
 # has its staged copy fixed and staged, and its working copy fixed but not staged. A
 # fixer that fails on the working copy does not fail the run.
 
@@ -59,14 +61,19 @@ skip() {
 
 # Fixers write through a symlink to its target, so links are not fixed.
 fix() {
-    local f files=() go=() py=() cpp=()
+    local f files=() pretty=() go=() py=() cpp=()
     for f in "$@"; do
         [ -L "$f" ] && continue
         files+=("$f")
         case "$f" in
+            # A module run of golangci-lint fmt skips testdata, but a file argument does
+            # not. Analyzer fixtures need their long lines for their want comments.
+            testdata/*.go | */testdata/*.go) ;;
             *.go) go+=("$f") ;;
             *.py | *.pyi) py+=("$f") ;;
             *.cpp | *.hpp | *.h | *.cc) cpp+=("$f") ;;
+            go.sum | */go.sum | go.work.sum | */go.work.sum) ;;
+            *) pretty+=("$f") ;;
         esac
     done
     [ ${#files[@]} -gt 0 ] || return 0
@@ -74,8 +81,16 @@ fix() {
     if [ -x node_modules/.bin/prettier ]; then
         node_modules/.bin/prettier --write --ignore-unknown --log-level warn -- \
             "${files[@]}"
-    else
-        skip "Prettier (run pnpm install)" "TypeScript, Markdown, and config"
+    elif [ ${#pretty[@]} -gt 0 ]; then
+        local source pattern path
+        while IFS= read -r -d '' source && IFS= read -r -d '' _ \
+            && IFS= read -r -d '' pattern && IFS= read -r -d '' path; do
+            [ -z "$source" ] || [[ $pattern == '!'* ]] || continue
+            echo "fix.sh: Prettier not found. Run pnpm install to format $path." >&2
+            return 1
+        done < <(printf '%s\0' "${pretty[@]}" \
+            | git -c core.excludesFile=.prettierignore check-ignore --no-index -z -n -v \
+                --stdin || true)
     fi
     if [ ${#go[@]} -gt 0 ]; then
         if command -v golangci-lint > /dev/null; then
@@ -87,8 +102,9 @@ fix() {
     if [ ${#py[@]} -gt 0 ]; then
         if command -v uv > /dev/null; then
             local ruff=(uv run --quiet --frozen --package synnax-scripts ruff)
-            "${ruff[@]}" check --quiet --select I --fix --exit-zero -- "${py[@]}"
-            "${ruff[@]}" format --quiet -- "${py[@]}"
+            "${ruff[@]}" check --quiet --force-exclude --select I --fix --exit-zero \
+                -- "${py[@]}"
+            "${ruff[@]}" format --quiet --force-exclude -- "${py[@]}"
         else
             skip "uv" "Python"
         fi

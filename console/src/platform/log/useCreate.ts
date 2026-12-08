@@ -12,7 +12,7 @@ import { Log } from "@synnaxlabs/pluto";
 import { useDispatch } from "react-redux";
 
 import { Panel } from "@/platform/panel";
-import { useMaybeChange } from "@/platform/project/useMaybeChange";
+import { Project } from "@/platform/project";
 import { Session } from "@/session";
 
 export interface UseCreateProps {
@@ -24,15 +24,17 @@ export const useCreate = ({ project, tabKey }: UseCreateProps = {}): ((
   params?: Partial<log.New>,
 ) => void) => {
   const getActiveProject = Session.Project.useGetSelected();
-  const maybeChangeProject = useMaybeChange();
+  const maybeChangeProject = Project.useMaybeChange();
   const openTab = Panel.useOpenTab();
   const dispatch = useDispatch();
   const { update } = Log.useCreate({
     afterOptimistic: ({ data: { key } }) => {
       maybeChangeProject(project ?? getActiveProject());
       dispatch(Session.Log.create({ key }));
-      openTab({ variant: "resource", resource: log.ontologyID(key), key: tabKey });
     },
+    // A refused create must not leave a tab for a log that does not exist.
+    afterSuccess: ({ data: { key } }) =>
+      openTab({ variant: "resource", resource: log.resourceID(key), key: tabKey }),
   });
   return (params = {}) =>
     update({ name: "Log", ...params, project: project ?? getActiveProject() });

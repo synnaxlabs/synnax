@@ -10,55 +10,54 @@
 package task
 
 import (
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
-	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/x/patch"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // Handle returns an error wrapping validate.ErrValidation, as only the Core creates a
 // task.
 func (CreatePayload) Handle(Task) (Task, error) {
-	return Task{}, errors.Wrap(
-		validate.ErrValidation, "only the Core dispatches a task create",
-	)
+	return Task{}, actions.CoreOnlyError("a task create")
 }
 
-// Handle applies the set to the task's name, rack, or config.
+// Handle applies the set to the task's name or rack.
 func (p SetPayload) Handle(t Task) (Task, error) {
-	return edit(t, patch.Set(p).Apply)
+	return patch.Apply(t, patch.Set(p))
 }
 
-// Handle applies the remove to the task's name, rack, or config.
+// Handle applies the remove to the task's name or rack.
 func (p RemovePayload) Handle(t Task) (Task, error) {
-	return edit(t, patch.Remove(p).Apply)
+	return patch.Apply(t, patch.Remove(p))
 }
 
-// Handle applies the insert to the task's name, rack, or config.
+// Handle applies the insert to the task's name or rack.
 func (p InsertPayload) Handle(t Task) (Task, error) {
-	return edit(t, patch.Insert(p).Apply)
+	return patch.Apply(t, patch.Insert(p))
 }
 
-// Handle applies the move to the task's name, rack, or config.
+// Handle applies the move to the task's name or rack.
 func (p MovePayload) Handle(t Task) (Task, error) {
-	return edit(t, patch.Move(p).Apply)
+	return patch.Apply(t, patch.Move(p))
 }
 
-// document is the part of a task that path actions edit.
-type document struct {
-	Name   string              `json:"name"`
-	Rack   rack.Key            `json:"rack"`
-	Config msgpack.EncodedJSON `json:"config"`
-}
-
-// edit applies a path action to a copy of the task's document. A document that gains a
-// member it does not declare, such as a path to the task's type, is rejected.
-func edit(t Task, apply func(map[string]any) error) (Task, error) {
-	d, err := patch.Edit(document{Name: t.Name, Rack: t.Rack, Config: t.Config}, apply)
-	if err != nil {
-		return Task{}, err
+// cursor returns the cursor of a path action, and false for a create or for an action
+// with no payload of its type, which Reduce refuses.
+func (a Action) cursor() (patch.Cursor, bool, error) {
+	var (
+		c   patch.Cursor
+		err error
+	)
+	switch {
+	case a.Type == ActionTypeSet && a.Set != nil:
+		c, err = patch.Begin(patch.Set(*a.Set))
+	case a.Type == ActionTypeRemove && a.Remove != nil:
+		c, err = patch.Begin(patch.Remove(*a.Remove))
+	case a.Type == ActionTypeInsert && a.Insert != nil:
+		c, err = patch.Begin(patch.Insert(*a.Insert))
+	case a.Type == ActionTypeMove && a.Move != nil:
+		c, err = patch.Begin(patch.Move(*a.Move))
+	default:
+		return patch.Cursor{}, false, nil
 	}
-	t.Name, t.Rack, t.Config = d.Name, d.Rack, d.Config
-	return t, nil
+	return c, true, err
 }

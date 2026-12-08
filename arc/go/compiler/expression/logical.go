@@ -47,16 +47,11 @@ func compileLogicalOrImpl(
 
 	normalizeBoolean(ctx)
 
-	// Process remaining operands with short-circuit evaluation
+	// The stack holds 0 or 1. A 1 short-circuits, so the right operand runs only on 0.
 	for i := 1; i < len(ands); i++ {
-		// The stack has the current boolean value (0 or 1)
-		// If it's true (1), we skip evaluation of the right operand
-		// Use if-else block for short-circuit evaluation
 		ctx.Writer.WriteIf(wasm.BlockTypeI32)
-		// True case: value is already 1, keep it
 		ctx.Writer.WriteI32Const(1)
 		ctx.Writer.WriteOpcode(wasm.OpElse)
-		// False case: evaluate right operand
 		if _, err := compileLogicalAnd(ctx.Child(ands[i])); err != nil {
 			return types.Type{}, err
 		}
@@ -95,24 +90,17 @@ func compileLogicalAndImpl(
 		return types.Series(types.Bool()), nil
 	}
 
-	// Normalize the first operand
 	normalizeBoolean(ctx)
 
-	// Process remaining operands with short-circuit evaluation
+	// The stack holds 0 or 1. A 0 short-circuits, so the right operand runs only on 1.
 	for i := 1; i < len(eqs); i++ {
-		// The stack has the current boolean value (0 or 1)
-		// If it's false (0), we skip evaluation of the right operand
-		// Use if-else block for short-circuit evaluation
-		ctx.Writer.WriteOpcode(wasm.OpI32Eqz) // Invert: 0 -> 1, 1 -> 0
+		ctx.Writer.WriteOpcode(wasm.OpI32Eqz)
 		ctx.Writer.WriteIf(wasm.BlockTypeI32)
-		// True case (was zero): result is 0
 		ctx.Writer.WriteI32Const(0)
 		ctx.Writer.WriteOpcode(wasm.OpElse)
-		// False case (was non-zero): evaluate right operand
 		if _, err := compileEquality(ctx.Child(eqs[i])); err != nil {
 			return types.Type{}, err
 		}
-		// Normalize the result
 		normalizeBoolean(ctx)
 		ctx.Writer.WriteOpcode(wasm.OpEnd)
 	}
@@ -120,11 +108,8 @@ func compileLogicalAndImpl(
 	return types.Bool(), nil
 }
 
-// normalizeBoolean converts any non-zero i32 value to 1
+// normalizeBoolean converts any non-zero i32 value to 1.
 func normalizeBoolean[ASTNode antlr.ParserRuleContext](ctx context.Context[ASTNode]) {
-	// Convert any non-zero value to 1
-	// value != 0 ? 1 : 0
-	// This is equivalent to: (value != 0)
 	ctx.Writer.WriteI32Const(0)
 	ctx.Writer.WriteOpcode(wasm.OpI32Ne)
 }

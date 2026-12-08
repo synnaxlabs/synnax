@@ -1,25 +1,30 @@
-Go development rules for this module: @../docs/claude/toolchains/go.md
+Go development rules for this module: @../docs/agents/toolchains/go.md
+
+Stored data and link principles: @../docs/agents/stored-data.md
+
+Domain model decisions: @../docs/agents/domain-model.md
+
+Status text: @../docs/agents/status.md
 
 # Core server
 
-The Synnax server: composes Cesium (time-series) and Aspen (distributed KV) into a
-clustered telemetry engine, exposed over Freighter transports.
+The Synnax server: composes Cesium (time-series) and Gorp (typed KV) into a telemetry
+engine, exposed over Freighter transports.
 
 ## Layered architecture (`core/pkg/`)
 
-Five strictly-ordered layers, each with a `layer.go` composition root. Dependencies flow
+Four strictly-ordered layers, each with a `layer.go` composition root. Dependencies flow
 downward only — a layer never imports one above it:
 
-1. **`storage/`** (lowest) — engine management: Cesium (`ts/`) for telemetry frames +
-   Pebble KV. Single-node, no cluster awareness.
-2. **`distribution/`** — makes storage cluster-transparent: channels, framer
-   (reads/writes routed between nodes), node membership via Aspen. Data here is
-   addressable cluster-wide.
-3. **`service/`** — business logic on top of distribution: ontology (resource graph),
-   group, auth, access, user, ranger, hardware (task/rack/device), arc, workspace items
-   (schematic, lineplot, log, table, panel, view), label, status.
+1. **`storage/`** (lowest) — engine management: Cesium for telemetry frames + Pebble KV.
+   Single-node, no cluster awareness.
+2. **`distribution/`** — turns storage into the data plane: the Core's identity,
+   channels with node-aware keys, and the framer (reads, writes, and streams).
+3. **`service/`** — business logic on top of distribution: resource (search and names
+   across types), group, auth, access, user, ranger, hardware (task/rack/device), arc,
+   workspace items (schematic, lineplot, log, table, panel, view), label, status.
 4. **`api/`** (highest) — transport-agnostic client interface: request/response types,
-   validation, freighter-compatible service definitions.
+   validation, Freighter-compatible service definitions.
 
 Supporting packages outside the stack:
 
@@ -33,6 +38,6 @@ Supporting packages outside the stack:
 ## Placement rule
 
 New functionality goes in the lowest layer that can implement it: needs only local
-storage → storage; needs cluster routing → distribution; needs Synnax business concepts
-→ service; only shapes requests/responses → api. An api handler must stay thin — logic
-in api that belongs in service is a defect.
+storage → storage; needs channel keys or frame flow → distribution; needs Synnax
+business concepts → service; only shapes requests/responses → api. An api handler must
+stay thin — logic in api that belongs in service is a defect.

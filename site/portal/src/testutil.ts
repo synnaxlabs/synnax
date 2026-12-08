@@ -9,29 +9,19 @@
 
 import { generateKeyPairSync, verify } from "node:crypto";
 
-import { type APIContext } from "astro";
+import type { APIContext } from "astro";
 import { expect } from "vitest";
 
-import { type Portal } from "@/portal";
+import type { Portal } from "@/portal";
 import {
   type Analytics,
   type Capture,
   memory as analytics,
   type Session,
 } from "@/server/analytics";
-import {
-  type Activation,
-  activation,
-  type Invitation,
-  invitation,
-  type License,
-  license,
-  type Organization,
-  organization,
-  type Referral,
-  referral,
-} from "@/server/db/schema";
-import { type Memory } from "@/server/db/testutil";
+import { type Audience, type Contact, memory as audience } from "@/server/audience";
+import { schema } from "@/server/db";
+import type { Memory } from "@/server/db/testutil";
 import { type Directory, memory as directory, type Records } from "@/server/directory";
 import { local } from "@/server/license/sign";
 import { NOW } from "@/server/license/testutil";
@@ -45,12 +35,13 @@ export const WEBHOOK_SECRET = `whsec_${Buffer.from("secret").toString("base64")}
 
 const { privateKey, publicKey } = generateKeyPairSync("ml-dsa-44");
 
-/** Harness is a portal on an in-memory store, directory, and mailer. */
+/** Harness is a portal on an in-memory store, directory, mailer, and audience. */
 export interface Harness {
   portal: Portal;
   store: Memory;
   directory: Directory & Records;
   mail: Mailer & { sent: Message[] };
+  audience: Audience & { contacts: Map<string, Contact> };
   slack: Slack & { posted: Note[] };
   analytics: Analytics & { recorded: Session[]; captured: Capture[] };
   /** signIn makes later sessions resolve as the user, or as nobody for null. */
@@ -61,6 +52,7 @@ export interface Harness {
 export const createHarness = (store: Memory): Harness => {
   const dir = directory();
   const mail = mailer();
+  const list = audience();
   const notes = slack();
   const sessions = analytics();
   let userID: string | null = null;
@@ -68,6 +60,7 @@ export const createHarness = (store: Memory): Harness => {
     store,
     directory: dir,
     mail,
+    audience: list,
     slack: notes,
     analytics: sessions,
     signIn: (id) => {
@@ -77,6 +70,7 @@ export const createHarness = (store: Memory): Harness => {
       store,
       signer: local(privateKey, "test"),
       mail,
+      audience: list,
       slack: notes,
       analytics: sessions,
       directory: dir,
@@ -167,12 +161,23 @@ export const createAPIContext = (
 export const body = async <T = Record<string, unknown>>(res: Response): Promise<T> =>
   (await res.json()) as T;
 
+/** expectError checks that res has the status and an error body with the error code. */
+export const expectError = async (
+  res: Response,
+  status: number,
+  error: string,
+  code?: string,
+): Promise<void> => {
+  expect(res.status).toBe(status);
+  expect(await body(res)).toEqual(code == null ? { error } : { error, code });
+};
+
 export const createOrganization = async (
   store: Memory,
-  values: Partial<Organization> & Pick<Organization, "kind">,
-): Promise<Organization> => {
+  values: Partial<schema.Organization> & Pick<schema.Organization, "kind">,
+): Promise<schema.Organization> => {
   const [row] = await store.query
-    .insert(organization)
+    .insert(schema.organization)
     .values({ name: values.kind === "team" ? "Acme" : "Ada Lovelace", ...values })
     .returning();
   return row;
@@ -180,10 +185,10 @@ export const createOrganization = async (
 
 export const createLicense = async (
   store: Memory,
-  values: Partial<License> & Pick<License, "organization">,
-): Promise<License> => {
+  values: Partial<schema.License> & Pick<schema.License, "organization">,
+): Promise<schema.License> => {
   const [row] = await store.query
-    .insert(license)
+    .insert(schema.license)
     .values({
       edition: "enterprise",
       term: "subscription",
@@ -202,10 +207,11 @@ export const createLicense = async (
 /** createInvitation saves an invitation sent at {@link NOW} that is open for a day. */
 export const createInvitation = async (
   store: Memory,
-  values: Partial<Invitation> & Pick<Invitation, "organization" | "email">,
-): Promise<Invitation> => {
+  values: Partial<schema.Invitation> &
+    Pick<schema.Invitation, "organization" | "email">,
+): Promise<schema.Invitation> => {
   const [row] = await store.query
-    .insert(invitation)
+    .insert(schema.invitation)
     .values({
       role: "org:member",
       sentAt: NOW,
@@ -219,10 +225,10 @@ export const createInvitation = async (
 /** createReferral saves a referral that `user_staff` made at {@link NOW}. */
 export const createReferral = async (
   store: Memory,
-  values: Partial<Referral> = {},
-): Promise<Referral> => {
+  values: Partial<schema.Referral> = {},
+): Promise<schema.Referral> => {
   const [row] = await store.query
-    .insert(referral)
+    .insert(schema.referral)
     .values({
       key: "Ada-link-001",
       recipient: "Ada",
@@ -236,10 +242,11 @@ export const createReferral = async (
 
 export const createActivation = async (
   store: Memory,
-  values: Partial<Activation> & Pick<Activation, "license" | "fingerprint">,
-): Promise<Activation> => {
+  values: Partial<schema.Activation> &
+    Pick<schema.Activation, "license" | "fingerprint">,
+): Promise<schema.Activation> => {
   const [row] = await store.query
-    .insert(activation)
+    .insert(schema.activation)
     .values({ firstSeen: NOW, lastSeen: NOW, ...values })
     .returning();
   return row;

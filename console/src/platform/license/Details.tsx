@@ -15,21 +15,26 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, License } from "@synnaxlabs/pluto";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 import { describeChannels, describeTerm, editionLabel } from "@/platform/license/term";
-import { ACCOUNT_URL } from "@/platform/license/urls";
+import { Portal } from "@/platform/portal";
 import { Session } from "@/session";
+
+const lowerFirst = (text: string): string =>
+  text.charAt(0).toLowerCase() + text.slice(1);
+
+const summarize = ({ state, license: lic }: license.Info): string =>
+  lic == null || state !== "ok"
+    ? license.STATE_MESSAGES[state]
+    : `${editionLabel(lic)} license, ${lowerFirst(describeTerm(lic))}`;
 
 const GrantedSummary = (): ReactElement | null => {
   const { data } = License.useResult({});
   if (data == null) return null;
-  const { state, warning, license: lic } = data;
-  const label =
-    lic == null || state !== "ok"
-      ? license.STATE_MESSAGES[state]
-      : `${editionLabel(lic)} license, ${describeTerm(lic).toLowerCase()}`;
+  const { state, warning } = data;
+  const label = summarize(data);
   return (
     <>
       <Text.Text
@@ -92,6 +97,7 @@ const GrantedDetails = (): ReactElement | null => {
 
 /** The account a Synnax Desktop machine is linked to, with a way to the hub. */
 const Account = (): ReactElement | null => {
+  const portal = Portal.use();
   const email = Session.Account.useSelectEmail();
   if (email == null) return null;
   return (
@@ -99,7 +105,12 @@ const Account = (): ReactElement | null => {
       <Text.Text level="small" color={10} overflow="fade">
         Logged in as {email}
       </Text.Text>
-      <Button.Button variant="text" size="small" href={ACCOUNT_URL} target="_blank">
+      <Button.Button
+        variant="text"
+        size="small"
+        href={portal.accountURL}
+        target="_blank"
+      >
         <Icon.OpenExternal />
         Manage in your account
       </Button.Button>
@@ -112,14 +123,14 @@ const Account = (): ReactElement | null => {
  * nothing when the user may not read the license.
  */
 export const Summary = (): ReactElement | null =>
-  Access.useRetrieveGranted(license.ONTOLOGY_ID) ? <GrantedSummary /> : null;
+  Access.useRetrieveGranted(license.RESOURCE_ID) ? <GrantedSummary /> : null;
 
 /**
  * The account the machine is linked to, and the license in full, for the version info
  * modal. The license shows only when the user may read it.
  */
 export const Details = (): ReactElement => {
-  const granted = Access.useRetrieveGranted(license.ONTOLOGY_ID);
+  const granted = Access.useRetrieveGranted(license.RESOURCE_ID);
   return (
     <Flex.Box y gap="small" className={CSS.B("license")}>
       <Account />

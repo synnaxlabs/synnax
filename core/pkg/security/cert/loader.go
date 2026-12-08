@@ -47,14 +47,15 @@ type LoaderConfig struct {
 
 var (
 	_ config.Config[LoaderConfig] = LoaderConfig{}
-	// DefaultLoaderConfig is the default configuration for a Loader.
+	// DefaultLoaderConfig is the default configuration for a Loader. Its FS creates
+	// the certificates directory as 0700 and the files in it as 0600.
 	DefaultLoaderConfig = LoaderConfig{
 		CertsDir:     "/usr/local/synnax/certs",
 		CAKeyPath:    "ca.key",
 		CACertPath:   "ca.crt",
 		NodeKeyPath:  "node.key",
 		NodeCertPath: "node.crt",
-		FS:           xfs.Default,
+		FS:           xfs.NewDefault(xfs.UserRWX, xfs.UserRW),
 	}
 )
 
@@ -187,6 +188,9 @@ func (l *Loader) TrustAnchorsPEM() ([]byte, error) {
 		b, err := l.readAll(p)
 		if err != nil {
 			return nil, err
+		}
+		if len(anchors) > 0 && anchors[len(anchors)-1] != '\n' {
+			anchors = append(anchors, '\n')
 		}
 		anchors = append(anchors, b...)
 	}

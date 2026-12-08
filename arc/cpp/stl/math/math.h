@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <type_traits>
 #include <vector>
 
 #include "wasmtime.hh"
@@ -23,6 +24,7 @@
 #include "x/cpp/telem/telem.h"
 
 #include "arc/cpp/ir/ir.h"
+#include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/node/node.h"
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/stl/stl.h"
@@ -33,35 +35,28 @@ namespace arc::stl::math {
 inline constexpr const char *MODULE_NAME = "math";
 inline constexpr const char *RESET_INPUT_PARAM = "reset";
 
+/// @brief raises base to exp in O(log exp) steps. The result wraps on overflow. A
+/// negative exp truncates 1/base^-exp toward zero, and 0 to a negative exp gives 0.
 template<typename T>
 T int_pow(T base, T exp) {
-    if (exp == 0) return 1;
-    T result = 1;
-    for (T i = 0; i < exp; ++i)
-        result *= base;
-    return result;
-}
-
-struct WindowInputs {
-    x::telem::TimeSpan duration{0};
-    int64_t count = 0;
-
-    static std::pair<WindowInputs, x::errors::Error>
-    create(const types::Params &params) {
-        WindowInputs inputs;
-        for (const auto &p: params) {
-            if (p.name == "duration") {
-                auto sv = types::to_sample_value(p.value, p.type);
-                if (sv.has_value())
-                    inputs.duration = x::telem::TimeSpan(x::telem::cast<int64_t>(*sv));
-            } else if (p.name == "count") {
-                auto sv = types::to_sample_value(p.value, p.type);
-                if (sv.has_value()) inputs.count = x::telem::cast<int64_t>(*sv);
-            }
+    if constexpr (std::is_signed_v<T>)
+        if (exp < 0) {
+            if (base == 1) return 1;
+            if (base == -1) return exp % 2 == 0 ? 1 : -1;
+            return 0;
         }
-        return {inputs, x::errors::NIL};
+    // Unsigned math wraps instead of overflowing, and unsigned int stops a narrow type
+    // from promoting to int.
+    using N = std::make_unsigned_t<T>;
+    using U = std::common_type_t<N, unsigned>;
+    U result = 1;
+    auto b = static_cast<U>(static_cast<N>(base));
+    for (auto e = static_cast<N>(exp); e > 0; e >>= 1) {
+        if ((e & 1U) != 0) result *= b;
+        b *= b;
     }
-};
+    return static_cast<T>(result);
+}
 
 /// @brief Aggregator is a reduction node that computes running statistics (avg, min,
 /// max) over input data with optional reset via duration, count, or signal.
@@ -73,8 +68,9 @@ private:
     runtime::state::Node state;
     types::Kind kind;
     Op op;
-    WindowInputs inputs;
     int64_t sample_count = 0;
+    /// @brief the running sum of an average, cleared when the count restarts.
+    double sum = 0;
     x::telem::TimeStamp start_time{0};
     x::telem::TimeStamp last_reset_time{0};
     size_t input_idx;
@@ -85,14 +81,12 @@ public:
         runtime::state::Node &&state,
         types::Kind kind,
         Op op,
-        WindowInputs inputs,
         size_t input_idx,
         std::optional<size_t> reset_idx
     ):
         state(std::move(state)),
         kind(kind),
         op(op),
-        inputs(inputs),
         input_idx(input_idx),
         reset_idx(reset_idx) {}
 
@@ -118,17 +112,19 @@ public:
                 );
         }
 
-        if (this->inputs.duration > x::telem::TimeSpan(0) && !input_time->empty()) {
+        const auto duration = x::telem::TimeSpan(
+            this->state.numeric_input<int64_t>("duration")
+        );
+        if (duration > x::telem::TimeSpan(0) && !input_time->empty()) {
             auto current_time = x::telem::TimeStamp(input_time->at<int64_t>(-1));
-            if (x::telem::TimeSpan(current_time - this->start_time) >=
-                this->inputs.duration) {
+            if (x::telem::TimeSpan(current_time - this->start_time) >= duration) {
                 should_reset = true;
                 this->start_time = current_time;
             }
         }
 
-        if (this->inputs.count > 0 && this->sample_count >= this->inputs.count)
-            should_reset = true;
+        const auto count = this->state.numeric_input<int64_t>("count");
+        if (count > 0 && this->sample_count >= count) should_reset = true;
 
         if (should_reset) {
             this->sample_count = 0;
@@ -217,8 +213,7 @@ private:
     template<typename T>
     void reduce(const runtime::state::Series &input_data) {
         const auto n = static_cast<int64_t>(input_data->size());
-        auto &output = this->state.output(0);
-        const bool fresh = output->empty();
+        const bool fresh = this->sample_count == 0;
         switch (this->op) {
             case Op::Avg:
                 this->reduce_avg<T>(input_data, n, fresh);
@@ -235,22 +230,13 @@ private:
 
     template<typename T>
     void reduce_avg(const runtime::state::Series &input_data, int64_t n, bool fresh) {
-        double new_sum = 0;
+        if (fresh) this->sum = 0;
         for (int64_t i = 0; i < n; i++)
-            new_sum += static_cast<double>(input_data->at<T>(i));
-        auto &output = this->state.output(0);
-        if (fresh) {
-            *output = x::telem::Series(
-                static_cast<T>(new_sum / static_cast<double>(n))
-            );
-        } else {
-            auto prev_avg = static_cast<double>(output->at<T>(0));
-            auto total = static_cast<double>(this->sample_count + n);
-            auto result = (prev_avg * static_cast<double>(this->sample_count) +
-                           new_sum) /
-                          total;
-            *output = x::telem::Series(static_cast<T>(result));
-        }
+            this->sum += static_cast<double>(input_data->at<T>(i));
+        const auto total = this->sample_count + n;
+        *this->state.output(0) = x::telem::Series(
+            static_cast<T>(this->sum / static_cast<double>(total))
+        );
     }
 
     template<typename T>
@@ -419,39 +405,44 @@ public:
         if (!this->state.refresh_inputs()) return x::errors::NIL;
         const auto &lhs = this->state.input(this->lhs_idx);
         const auto &rhs = this->state.input(this->rhs_idx);
+        x::errors::Error err;
         switch (this->kind) {
             case types::Kind::F64:
-                this->compute<double>(lhs, rhs);
+                err = this->compute<double>(lhs, rhs);
                 break;
             case types::Kind::F32:
-                this->compute<float>(lhs, rhs);
+                err = this->compute<float>(lhs, rhs);
                 break;
             case types::Kind::I64:
-                this->compute<int64_t>(lhs, rhs);
+                err = this->compute<int64_t>(lhs, rhs);
                 break;
             case types::Kind::I32:
-                this->compute<int32_t>(lhs, rhs);
+                err = this->compute<int32_t>(lhs, rhs);
                 break;
             case types::Kind::I16:
-                this->compute<int16_t>(lhs, rhs);
+                err = this->compute<int16_t>(lhs, rhs);
                 break;
             case types::Kind::I8:
-                this->compute<int8_t>(lhs, rhs);
+                err = this->compute<int8_t>(lhs, rhs);
                 break;
             case types::Kind::U64:
-                this->compute<uint64_t>(lhs, rhs);
+                err = this->compute<uint64_t>(lhs, rhs);
                 break;
             case types::Kind::U32:
-                this->compute<uint32_t>(lhs, rhs);
+                err = this->compute<uint32_t>(lhs, rhs);
                 break;
             case types::Kind::U16:
-                this->compute<uint16_t>(lhs, rhs);
+                err = this->compute<uint16_t>(lhs, rhs);
                 break;
             case types::Kind::U8:
-                this->compute<uint8_t>(lhs, rhs);
+                err = this->compute<uint8_t>(lhs, rhs);
                 break;
             default:
                 break;
+        }
+        if (err) {
+            ctx.report_error(err);
+            return x::errors::NIL;
         }
         auto &output = this->state.output(0);
         auto &output_time = this->state.output_time(0);
@@ -482,7 +473,16 @@ public:
 
 private:
     template<typename T>
-    void compute(const runtime::state::Series &lhs, const runtime::state::Series &rhs) {
+    x::errors::Error
+    compute(const runtime::state::Series &lhs, const runtime::state::Series &rhs) {
+        if constexpr (std::is_integral_v<T>)
+            if (this->op == Op::Divide || this->op == Op::Mod)
+                for (size_t i = 0; i < rhs->size(); i++)
+                    if (rhs->at<T>(static_cast<int>(i)) == 0)
+                        return x::errors::Error(
+                            runtime::errors::DIVIDE_BY_ZERO,
+                            "The node divided an integer by zero."
+                        );
         const auto n = std::max(lhs->size(), rhs->size());
         auto &output = this->state.output(0);
         output->resize(n);
@@ -501,7 +501,7 @@ private:
                     result = a * b;
                     break;
                 case Op::Divide:
-                    result = a / b;
+                    result = div_impl(a, b);
                     break;
                 case Op::Mod:
                     result = mod_impl(a, b);
@@ -509,6 +509,17 @@ private:
             }
             output->set(static_cast<int>(i), result);
         }
+        return x::errors::NIL;
+    }
+
+    /// @brief divides a by b. A signed integer divided by -1 wraps, so the minimum
+    /// value divided by -1 is itself instead of a hardware trap.
+    template<typename T>
+    static T div_impl(T a, T b) {
+        if constexpr (std::is_integral_v<T> && std::is_signed_v<T>)
+            if (b == -1)
+                return static_cast<T>(-static_cast<std::make_unsigned_t<T>>(a));
+        return a / b;
     }
 
     template<typename T>
@@ -517,6 +528,8 @@ private:
             return static_cast<T>(
                 std::fmod(static_cast<double>(a), static_cast<double>(b))
             );
+        else if constexpr (std::is_signed_v<T>)
+            return b == -1 ? T{0} : static_cast<T>(a % b);
         else
             return a % b;
     }
@@ -618,6 +631,11 @@ public:
                node_type == "divide" || node_type == "mod" || node_type == "neg";
     }
 
+    /// @brief handles the operators and the deprecated bare reductions.
+    [[nodiscard]] bool handles_bare(const std::string &node_type) const override {
+        return this->handles(node_type);
+    }
+
     std::pair<std::unique_ptr<runtime::node::Node>, x::errors::Error>
     create(runtime::node::Config &&cfg) override {
         if (!this->handles(cfg.node.type)) return {nullptr, x::errors::NOT_FOUND};
@@ -671,9 +689,6 @@ public:
             };
         }
 
-        auto [inputs, err] = WindowInputs::create(cfg.node.inputs);
-        if (err) return {nullptr, err};
-
         auto op = Aggregator::Op::Max;
         if (cfg.node.type == "avg")
             op = Aggregator::Op::Avg;
@@ -696,17 +711,14 @@ public:
             );
         }
 
-        return {
-            std::make_unique<Aggregator>(
-                std::move(cfg.state),
-                kind,
-                op,
-                inputs,
-                input_idx,
-                reset_idx
-            ),
-            x::errors::NIL
-        };
+        auto node = std::make_unique<Aggregator>(
+            std::move(cfg.state),
+            kind,
+            op,
+            input_idx,
+            reset_idx
+        );
+        return {std::move(node), x::errors::NIL};
     }
 
 private:

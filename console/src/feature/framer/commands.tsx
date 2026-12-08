@@ -15,11 +15,11 @@ import { useDeleteDataModal } from "@/feature/framer/useDeleteDataModal";
 import { Command } from "@/platform/command";
 
 const DeleteDataCommand = Command.create({
-  key: "delete_data",
+  key: "data_delete",
   name: "Delete data",
   icon: <Icon.Delete />,
   useOnSelect: useDeleteDataModal,
-  useVisible: () => Access.useDeleteGranted(framer.TYPE_ONTOLOGY_ID),
+  useVisible: () => Access.useDeleteGranted(framer.TYPE_RESOURCE_ID),
 });
 
 export const COMMANDS = [DeleteDataCommand];

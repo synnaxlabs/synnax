@@ -24,9 +24,8 @@ class OffPageReference(Symbol):
     ):
         """Initialize an off-page reference symbol.
 
-        Args:
-            label: Display label for the symbol
-            page_name: Name of the target schematic page to navigate to
+        :param label: Display label for the symbol
+        :param page_name: Name of the target schematic page to navigate to
         """
         super().__init__(label=label, symbol_type="Off page", rotatable=False)
         self._page_name = page_name
@@ -34,7 +33,7 @@ class OffPageReference(Symbol):
     def set_label(self, label: str) -> None:
         """Set the label via the Properties panel.
 
-        The off-page reference form has a flat layout with the Label field
+        The off-page reference form has a flat layout with the Text field
         directly in Properties (no "Style" tab like other symbols).
         """
         self.click()
@@ -42,7 +41,7 @@ class OffPageReference(Symbol):
         selected_node.wait_for(state="visible", timeout=5000)
         self.layout.show_visualization_toolbar()
         self.open_properties_tab()
-        self.layout.fill_input_field("Label", label)
+        self.layout.fill_input_field("Text", label)
         self.label = label
 
     def _apply_properties(self) -> None:
@@ -55,8 +54,7 @@ class OffPageReference(Symbol):
     ) -> None:
         """Set off-page reference properties.
 
-        Args:
-            page_name: Name of the target schematic page to link to.
+        :param page_name: Name of the target schematic page to link to.
         """
         self.click()
 

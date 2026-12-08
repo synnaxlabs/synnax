@@ -25,7 +25,7 @@ describe("label", () => {
       });
       const randomLabel = await client.labels.create({
         name: "test",
-        color: "#E774D0",
+        color: { type: "fixed", value: "#E774D0" },
       });
       await expect(userClient.labels.retrieve(randomLabel.key)).rejects.toSatisfy(
         AccessDeniedError.matches,
@@ -35,12 +35,12 @@ describe("label", () => {
     it("should allow the caller to retrieve labels with the correct policy", async () => {
       const userClient = await createTestClientWithPolicy(client, {
         name: "test",
-        objects: [label.ontologyID("")],
+        objects: [label.resourceID("")],
         actions: ["retrieve"],
       });
       const randomLabel = await client.labels.create({
         name: "test",
-        color: "#E774D0",
+        color: { type: "fixed", value: "#E774D0" },
       });
       const retrieved = await userClient.labels.retrieve(randomLabel.key);
       expect(retrieved.key).toBe(randomLabel.key);
@@ -51,25 +51,25 @@ describe("label", () => {
     it("should allow the caller to create labels with the correct policy", async () => {
       const userClient = await createTestClientWithPolicy(client, {
         name: "test",
-        objects: [label.ontologyID("")],
+        objects: [label.resourceID("")],
         actions: ["create"],
       });
       await userClient.labels.create({
         name: "test",
-        color: "#E774D0",
+        color: { type: "fixed", value: "#E774D0" },
       });
     });
 
     it("should deny access when no create policy exists", async () => {
       const userClient = await createTestClientWithPolicy(client, {
         name: "test",
-        objects: [label.ontologyID("")],
+        objects: [label.resourceID("")],
         actions: [],
       });
       await expect(
         userClient.labels.create({
           name: "test",
-          color: "#E774D0",
+          color: { type: "fixed", value: "#E774D0" },
         }),
       ).rejects.toSatisfy(AccessDeniedError.matches);
     });
@@ -77,12 +77,12 @@ describe("label", () => {
     it("should allow the caller to delete labels with the correct policy", async () => {
       const userClient = await createTestClientWithPolicy(client, {
         name: "test",
-        objects: [label.ontologyID("")],
-        actions: ["delete"],
+        objects: [label.resourceID("")],
+        actions: ["delete", "retrieve"],
       });
       const randomLabel = await client.labels.create({
         name: "test",
-        color: "#E774D0",
+        color: { type: "fixed", value: "#E774D0" },
       });
       await userClient.labels.delete(randomLabel.key);
       await expect(userClient.labels.retrieve(randomLabel.key)).rejects.toThrow(
@@ -93,12 +93,12 @@ describe("label", () => {
     it("should deny access when no delete policy exists", async () => {
       const userClient = await createTestClientWithPolicy(client, {
         name: "test",
-        objects: [label.ontologyID("")],
+        objects: [label.resourceID("")],
         actions: [],
       });
       const randomLabel = await client.labels.create({
         name: "test",
-        color: "#E774D0",
+        color: { type: "fixed", value: "#E774D0" },
       });
       await expect(userClient.labels.delete(randomLabel.key)).rejects.toSatisfy(
         AccessDeniedError.matches,

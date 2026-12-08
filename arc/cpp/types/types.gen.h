@@ -22,7 +22,7 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
 
 #include "arc/go/types/pb/types.pb.h"
 
@@ -246,7 +246,7 @@ struct Type : public FunctionProperties {
     [[nodiscard]] bool is_valid() const;
     [[nodiscard]] bool is_timestamp() const;
     [[nodiscard]] std::string to_string() const;
-    [[nodiscard]] x::telem::DataType telem() const;
+    [[nodiscard]] std::optional<x::telem::DataType> telem() const;
     friend std::ostream &operator<<(std::ostream &os, const Type &t);
 };
 

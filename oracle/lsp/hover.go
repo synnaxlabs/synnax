@@ -13,6 +13,7 @@ import (
 	"context"
 	"strings"
 
+	xlsp "github.com/synnaxlabs/x/lsp"
 	"go.lsp.dev/protocol"
 )
 
@@ -29,6 +30,8 @@ var hoverDocs = map[string]string{
 	"extends": "**extends**\n\nInherits the fields of another struct.",
 	"action": "**action**\n\nDeclares a wire mutation on a struct. Actions are " +
 		"never persisted.",
+	"filter": "**filter**\n\nDeclares the filter tree of a struct or union.\n\n" +
+		"```oracle\nWhere filter Range {\n    name\n    labels uuid[]\n}\n```",
 
 	"uuid":    "**uuid**\n\nUniversally unique identifier (128-bit).",
 	"string":  "**string**\n\nUTF-8 encoded text.",
@@ -48,39 +51,65 @@ var hoverDocs = map[string]string{
 	"record":  "**record**\n\nUntyped key-value record (map of string to any).",
 	"bytes":   "**bytes**\n\nByte array / binary data.",
 
-	"key": "**@key**\n\nMarks the field as the struct's primary key.",
-	"doc": "**@doc**\n\nDocumentation for the declaration.\n\nUse " +
+	"@key": "**@key**\n\nMarks the field as the struct's primary key. On a distinct " +
+		"type, such as `Key uint32`, marks a key type, which filters select by value.",
+	"@doc": "**@doc**\n\nDocumentation for the declaration.\n\nUse " +
 		"`@doc value \"...\"` on fields and declarations.",
-	"validate": "**@validate**\n\nValidation constraints.\n\nExpressions: " +
-		"`required`, `skip`, `min_length`, `max_length`, `min`, `max`, `pattern`",
-	"filter": "**@filter**\n\nRetrieve requests can filter on this field.",
-	"search": "**@search**\n\nRetrieve requests can search the text of this field.",
-	"index": "**@index**\n\nIndex configuration for the field.\n\n" +
-		"Expressions: `lookup`, `sorted`",
-	"ontology": "**@ontology**\n\nOntology resource type.\n\nUse " +
-		"`@ontology type \"name\"`.",
-	"go": "**@go**\n\nGo output configuration.\n\nUse `output \"path\"` " +
+	"@validate": "**@validate**\n\nValidation constraints.\n\nExpressions: " +
+		"`required`, `skip`, `min_length`, `max_length`, `max_bytes`, `min`, " +
+		"`gt`, `max`, `multiple_of`, `pattern`, `finite`, `unique`",
+	"@filter": "**@filter**\n\nRetrieve requests can filter on this field.",
+	"@search": "**@search**\n\nRetrieve requests can search the text of this field." +
+		"\n\nExpressions: `secondary` (its matches rank below the other @search fields)",
+	"@request": "**@request**\n\nAdds a retrieve option to a filter's request: a " +
+		"bool that is false by default.\n\nUse `@request <name> \"<doc>\"`.",
+	"@response": "**@response**\n\nSets the record type of a filter's retrieve " +
+		"response.\n\nUse `@response type <Type>`.",
+	"@include": "**@include**\n\nRetrieve requests can ask the Core to fill this " +
+		"field.",
+	"@index": "**@index**\n\nIndex configuration for the field.\n\n" +
+		"Expressions: `lookup`, `sorted`, `unique`",
+	"@ref": "**@ref**\n\nThe field holds the keys of other resources.\n\n" +
+		"Expressions: `on_delete cascade|restrict|detach|inline|weak` (required), " +
+		"`kind place|use` (required), `types` (required for resource IDs), " +
+		"`unique`, `acyclic`, `direction read|write`. A `@ref` with only a " +
+		"`direction` sets it for the references below the field.",
+	"@resource": "**@resource**\n\nResource type.\n\nUse `@resource type \"name\"`.",
+	"@go": "**@go**\n\nGo output configuration.\n\nUse `output \"path\"` " +
 		"to set the output directory; `marshal` to generate a codec; " +
-		"`migrate` to generate migrations.",
-	"ts": "**@ts**\n\nTypeScript output configuration.\n\nExpressions:\n- " +
+		"`migrate` to generate migrations; `request_output \"path\"` to place " +
+		"a filter's retrieve request.",
+	"@ts": "**@ts**\n\nTypeScript output configuration.\n\nExpressions:\n- " +
 		"`output \"path\"` - Output directory\n- `use_input` - Use `z.input` " +
 		"instead of `z.infer`\n- `name \"TypeName\"` - Override the " +
 		"generated name",
-	"py":  "**@py**\n\nPython output configuration.",
-	"cpp": "**@cpp**\n\nC++ output configuration.",
-	"pb":  "**@pb**\n\nProtobuf output configuration.",
+	"@py":  "**@py**\n\nPython output configuration.",
+	"@cpp": "**@cpp**\n\nC++ output configuration.",
+	"@pb":  "**@pb**\n\nProtobuf output configuration.",
 
-	"required":   "**required**\n\nField must be set.",
-	"skip":       "**skip**\n\nSkip validation for this field.",
-	"min_length": "**min_length** *value*\n\nMinimum string length.",
+	"required": "**required**\n\nField must be set.",
+	"skip":     "**skip**\n\nSkip validation for this field.",
+	"min_length": "**min_length** *value*\n\nMinimum string length, or minimum " +
+		"number of items of a list.",
+	"increasing": "**increasing** *[field]*\n\nEach item of a list is greater than " +
+		"the item before it, compared by the named field of a struct item.",
 	"max_length": "**max_length** *value*\n\nMaximum string length.",
-	"pattern":    "**pattern** *\"regex\"*\n\nRegex pattern constraint.",
+	"max_bytes":  "**max_bytes** *value*\n\nMaximum UTF-8 byte length of a string.",
+	"multiple_of": "**multiple_of** *value*\n\nAn integer or a telem.TimeSpan must be " +
+		"a whole multiple of this positive step. A telem.TimeSpan step may be a " +
+		"duration, such as 1s.",
+	"unique": "**unique**\n\nOn `@validate unique field`: no two items of a list " +
+		"share the value of this field of the item. On `@index unique`: no two " +
+		"records hold the same value, and a record without a value holds none.",
+	"pattern": "**pattern** *\"regex\"*\n\nRegex pattern constraint.",
 	"use_input": "**use_input**\n\nUse `z.input` instead of `z.infer` for the " +
 		"generated TypeScript type.",
 	"name":   "**name** *\"TypeName\"*\n\nOverride the generated type name.",
 	"lookup": "**lookup**\n\nLookup index for exact-match queries.",
 	"sorted": "**sorted**\n\nSorted index for range queries.",
 	"output": "**output** *\"path\"*\n\nOutput path for generated code.",
+	"request_output": "**request_output** *\"path\"*\n\nOutput path for a " +
+		"filter's retrieve request and response.",
 }
 
 func (s *Server) Hover(
@@ -115,7 +144,7 @@ func getWordAtPosition(content string, pos protocol.Position) string {
 		return ""
 	}
 	line := lines[pos.Line]
-	col := min(int(pos.Character), len(line))
+	col := xlsp.CharacterToByte(line, pos.Character)
 
 	start := col
 	for start > 0 && isWordChar(line[start-1]) {
@@ -126,8 +155,13 @@ func getWordAtPosition(content string, pos protocol.Position) string {
 		end++
 	}
 
-	if start == end {
+	// A namespace, such as filter in filter.String, has no doc.
+	if start == end || (end < len(line) && line[end] == '.') {
 		return ""
+	}
+	// A domain name keeps its sigil, so @filter and the filter keyword differ.
+	if start > 0 && line[start-1] == '@' {
+		start--
 	}
 	return line[start:end]
 }

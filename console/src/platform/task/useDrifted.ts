@@ -7,10 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type rack, task } from "@synnaxlabs/client";
+import { task } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
-import { type z } from "zod";
+import type { z } from "zod";
 
+import { formPath } from "@/platform/task/types";
 import { useStatus } from "@/platform/task/useStatus";
 
 /**
@@ -20,8 +21,20 @@ import { useStatus } from "@/platform/task/useStatus";
 export const useDrifted = <Schema extends z.ZodType>(
   ctx?: Form.ContextValue<Schema>,
 ): boolean => {
-  const configHash = Form.useFieldValue<string>("configHash", { ctx });
-  const rack = Form.useFieldValue<rack.Key>("rack", { ctx });
+  const configHash = Form.useFieldValue(formPath.configHash, { ctx });
+  const rack = Form.useFieldValue(formPath.rack, { ctx });
   const status = useStatus(ctx);
   return task.drifted({ configHash, rack, status });
+};
+
+/**
+ * Whether a start deploys the config and rack that the form holds, because the task
+ * has no instance built from them.
+ */
+export const useUndeployed = (): boolean => {
+  const configHash = Form.useFieldValue(formPath.configHash);
+  const rack = Form.useFieldValue(formPath.rack);
+  const status = useStatus();
+  if (status == null) return true;
+  return status.details.configHash !== configHash || status.details.rack !== rack;
 };

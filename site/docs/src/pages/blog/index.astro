@@ -8,7 +8,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { enabled } from "@/flags";
 import Root from "@/layouts/Root.astro";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import IndexHero from "@/components/hero/Index.astro";
@@ -16,6 +15,8 @@ import BlogArtwork from "@/components/hero/BlogArtwork.astro";
 import OneBillionRowsTile from "@/components/blog/OneBillionRowsTile.astro";
 import ArcTile from "@/components/blog/ArcTile.astro";
 import RigettiTile from "@/components/blog/RigettiTile.astro";
+import LabJackTile from "@/components/blog/LabJackTile.astro";
+import DesktopTile from "@/components/blog/DesktopTile.astro";
 ---
 
 <Root
@@ -34,7 +35,9 @@ import RigettiTile from "@/components/blog/RigettiTile.astro";
                 <BlogArtwork slot="art" />
             </IndexHero>
             <Flex.Box direction="y" className="blog-entries" gap={6}>
-                {enabled("rigetti") && <RigettiTile />}
+                <RigettiTile />
+                <LabJackTile />
+                <DesktopTile />
                 <ArcTile />
                 <OneBillionRowsTile />
             </Flex.Box>

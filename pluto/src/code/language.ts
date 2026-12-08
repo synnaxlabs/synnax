@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import type * as Monaco from "@codingame/monaco-vscode-editor-api";
-import { type Synnax } from "@synnaxlabs/client";
+import type { Synnax } from "@synnaxlabs/client";
 
-import { type LSPStream } from "@/code/lsp";
+import type { LSPStream } from "@/code/lsp";
 
 /** EditorExtension attaches language-specific behavior to a Monaco editor instance,
  * returning a disposable that detaches it when the editor is torn down. */
@@ -27,7 +27,8 @@ export interface TextMateRule {
 
 /** LanguageTheme declares how a language's tokens are colored, split by editor theme
  * (`dark`/`light`). `semanticTokenColors` maps semantic token types to colors;
- * `textMateRules` colors raw TextMate scopes for languages without a semantic provider. */
+ * `textMateRules` colors raw TextMate scopes for languages without a semantic provider.
+ */
 export interface LanguageTheme {
   semanticTokenColors?: {
     dark: Record<string, string>;
@@ -40,8 +41,9 @@ export interface LanguageTheme {
 }
 
 /** BASE_THEMES are the settings ids of the VS Code themes that a language with a theme
- * builds on. VS Code renames these between releases, and a stale id silently drops every
- * token color, so `language.spec.ts` pins them against the installed theme extension. */
+ * builds on. VS Code renames these between releases, and a stale id silently drops
+ * every token color, so `language.spec.ts` pins them against the installed theme
+ * extension. */
 export const BASE_THEMES = { dark: "Dark+", light: "Light+" } as const;
 
 /** Language is the declarative contribution a consumer passes to Code.Provider. It is
@@ -52,7 +54,9 @@ export interface Language {
   name: string;
   /** aliases are display names for the language. */
   aliases?: string[];
-  /** extensions are the file extensions associated with the language (e.g. [".arc"]). */
+  /**
+   * extensions are the file extensions associated with the language (e.g. [".arc"]).
+   */
   extensions?: string[];
   /** configuration is the raw language-configuration.json contents (comments, brackets,
    * folding, indentation rules). */
@@ -71,7 +75,8 @@ export interface Language {
   languageServer?: (client: Synnax) => Promise<LSPStream>;
 }
 
-const toDataURL = (raw: string): string => `data:application/json;base64,${btoa(raw)}`;
+const toDataURL = (raw: string): string =>
+  `data:application/json,${encodeURIComponent(raw)}`;
 
 const applyTheme = async (theme: LanguageTheme): Promise<void> => {
   try {
@@ -108,7 +113,7 @@ export const registerLanguage = async (language: Language): Promise<void> => {
     await import("@codingame/monaco-vscode-api/extensions");
   const grammarPath = `./${language.name}.tmLanguage.json`;
   const configPath = `./${language.name}.language-configuration.json`;
-  const { registerFileUrl } = registerExtension(
+  const extension = registerExtension(
     {
       name: `${language.name}-language`,
       publisher: "synnaxlabs",
@@ -134,7 +139,10 @@ export const registerLanguage = async (language: Language): Promise<void> => {
     },
     ExtensionHostKind.LocalProcess,
   );
-  registerFileUrl(grammarPath, toDataURL(language.grammar.raw));
-  registerFileUrl(configPath, toDataURL(language.configuration));
+  extension.registerFileUrl(grammarPath, toDataURL(language.grammar.raw));
+  extension.registerFileUrl(configPath, toDataURL(language.configuration));
+  // Until the extension is ready, Monaco does not know the language and shows it as
+  // plain text.
+  await extension.whenReady();
   if (language.theme != null) await applyTheme(language.theme);
 };

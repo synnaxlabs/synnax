@@ -8,39 +8,33 @@
 // included in the file licenses/APL.txt.
 
 import { lineplot } from "@synnaxlabs/client";
-import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
-import { Direction, LinePlot } from "@synnaxlabs/pluto";
-import { type text } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import { Direction, LinePlot, Properties } from "@synnaxlabs/pluto";
+import type { closedBounds, text } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 
 export const Axes = (): ReactElement => {
   const axisKeys = LinePlot.useAxisKeys();
   return (
-    <Tabs.Frame
-      className={CSS.BE("line-plot", "toolbar", "axes-tabs")}
+    <Properties.Rail
+      tabs={axisKeys.map((key) => ({
+        key,
+        name: LinePlot.axisLabel(key),
+        icon: LinePlot.axisIcon(key),
+      }))}
       initialValue={axisKeys[0]}
-      grow
     >
-      <Tabs.Selector size="small">
-        {axisKeys.map((key) => (
-          <Tabs.Tab key={key} itemKey={key}>
-            {key.toUpperCase()}
-          </Tabs.Tab>
-        ))}
-      </Tabs.Selector>
       {axisKeys.map((key) => (
         <Tabs.Content key={key} itemKey={key}>
           <LinePlotAxisControls axisKey={key} />
         </Tabs.Content>
       ))}
-    </Tabs.Frame>
+    </Properties.Rail>
   );
 };
 
@@ -48,24 +42,72 @@ export interface LinePlotAxisControlsProps {
   axisKey: lineplot.AxisKey;
 }
 
-interface AutoBoundButtonProps extends Omit<Button.ButtonProps, "children"> {
-  enabled: boolean;
+const AXES_BOUNDS_DRAG_SCALE = { x: 0.1, y: 0.1 };
+
+type Edge = keyof closedBounds.ClosedBounds;
+
+/**
+ * @returns the bounds after setting the edge manually, or undefined when the other edge
+ * is manual and the pair would not hold a lower below its upper. An auto edge means
+ * nothing to the plot, so it takes any value that keeps the pair valid.
+ */
+const setManualEdge = (
+  { bounds, manualBounds }: lineplot.Axis,
+  edge: Edge,
+  value: number,
+): closedBounds.ClosedBounds | undefined => {
+  const next = {
+    lower: bounds?.lower ?? value,
+    upper: bounds?.upper ?? value,
+    [edge]: value,
+  };
+  if (next.lower < next.upper) return next;
+  if (edge === "lower" ? manualBounds.upper : manualBounds.lower) return undefined;
+  return edge === "lower"
+    ? { lower: value, upper: value + step(value) }
+    : { lower: value - step(value), upper: value };
+};
+
+// A step of 1 is lost above 2^53, which nanosecond timestamps pass.
+const step = (value: number): number =>
+  Math.max(1, Math.abs(value) * 2 * Number.EPSILON);
+
+/** @returns the bounds after returning the given edge to auto. */
+const setAutoEdge = (
+  { bounds, manualBounds }: lineplot.Axis,
+  edge: Edge,
+): { bounds?: closedBounds.ClosedBounds; manualBounds: lineplot.ManualBounds } => {
+  const nextManual = { ...manualBounds, [edge]: false };
+  if (!nextManual.lower && !nextManual.upper) return { manualBounds: nextManual };
+  return { bounds, manualBounds: nextManual };
+};
+
+interface BoundInputProps {
+  value: number;
+  manual: boolean;
+  onChange: (value: number) => void;
+  onAuto: () => void;
 }
 
-const AutoBoundButton = ({ enabled, ...rest }: AutoBoundButtonProps): ReactElement => (
-  <Button.Button
-    {...rest}
-    variant="outlined"
-    disabled={enabled}
-    tooltip={
-      enabled ? "Manually enter value to disable auto bounding" : "Enable auto bounding"
-    }
+// An auto bound lives only in the plot, so the field shows no number while auto.
+const BoundInput = ({
+  value,
+  manual,
+  onChange,
+  onAuto,
+}: BoundInputProps): ReactElement => (
+  <Input.Numeric
+    value={manual ? value : undefined}
+    placeholder="Enter a value to override"
+    endContent={manual ? undefined : <Input.AutoBadge />}
+    onChange={onChange}
+    onClear={onAuto}
+    resetValue={0}
+    dragScale={AXES_BOUNDS_DRAG_SCALE}
   >
-    <Icon.Auto />
-  </Button.Button>
+    {manual && <Input.AutoButton onClick={onAuto} />}
+  </Input.Numeric>
 );
-
-const AXES_BOUNDS_DRAG_SCALE = { x: 0.1, y: 0.1 };
 
 const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElement => {
   const dispatch = LinePlot.useSingleDispatch();
@@ -74,41 +116,23 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
   const handleLabelChange: Input.Control<string>["onChange"] = (value) =>
     dispatch(lineplot.setAxisLabel({ key: axisKey, label: value }));
 
-  const handleLowerBoundChange: Input.Control<number>["onChange"] = (value) =>
-    dispatch(
-      lineplot.setAxisBounds({
-        key: axisKey,
-        bounds: { ...axis.bounds, lower: value },
-        manualBounds: { ...axis.manualBounds, lower: true },
-      }),
-    );
+  const handleBoundChange =
+    (edge: Edge): Input.Control<number>["onChange"] =>
+    (value) => {
+      const bounds = setManualEdge(axis, edge, value);
+      // A manual edge that passes the other manual edge is refused.
+      if (bounds == null) return;
+      dispatch(
+        lineplot.setAxisBounds({
+          key: axisKey,
+          bounds,
+          manualBounds: { ...axis.manualBounds, [edge]: true },
+        }),
+      );
+    };
 
-  const handleLowerAutoBoundEnable = (): void =>
-    dispatch(
-      lineplot.setAxisBounds({
-        key: axisKey,
-        bounds: axis.bounds,
-        manualBounds: { ...axis.manualBounds, lower: false },
-      }),
-    );
-
-  const handleUpperBoundChange: Input.Control<number>["onChange"] = (value) =>
-    dispatch(
-      lineplot.setAxisBounds({
-        key: axisKey,
-        bounds: { ...axis.bounds, upper: value },
-        manualBounds: { ...axis.manualBounds, upper: true },
-      }),
-    );
-
-  const handleUpperAutoBoundEnable = (): void =>
-    dispatch(
-      lineplot.setAxisBounds({
-        key: axisKey,
-        bounds: axis.bounds,
-        manualBounds: { ...axis.manualBounds, upper: false },
-      }),
-    );
+  const handleAutoBoundEnable = (edge: Edge) => (): void =>
+    dispatch(lineplot.setAxisBounds({ key: axisKey, ...setAutoEdge(axis, edge) }));
 
   const handleLabelDirectionChange: Input.Control<"x" | "y">["onChange"] = (value) =>
     dispatch(lineplot.setAxisLabelDirection({ key: axisKey, labelDirection: value }));
@@ -123,36 +147,27 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
     <Flex.Box y className={CSS.BE("line-plot", "toolbar", "axes")} gap="small">
       <Flex.Box x>
         <Input.Item label="Lower bound" y grow>
-          <Input.Numeric
-            value={axis.bounds.lower}
-            onChange={handleLowerBoundChange}
-            resetValue={0}
-            dragScale={AXES_BOUNDS_DRAG_SCALE}
-          >
-            <AutoBoundButton
-              enabled={!axis.manualBounds.lower}
-              onClick={handleLowerAutoBoundEnable}
-            />
-          </Input.Numeric>
+          <BoundInput
+            value={axis.bounds?.lower ?? 0}
+            manual={axis.manualBounds.lower}
+            onChange={handleBoundChange("lower")}
+            onAuto={handleAutoBoundEnable("lower")}
+          />
         </Input.Item>
         <Input.Item label="Upper bound" grow>
-          <Input.Numeric
-            value={axis.bounds.upper}
-            onChange={handleUpperBoundChange}
-            resetValue={0}
-            dragScale={AXES_BOUNDS_DRAG_SCALE}
-          >
-            <AutoBoundButton
-              enabled={!axis.manualBounds.upper}
-              onClick={handleUpperAutoBoundEnable}
-            />
-          </Input.Numeric>
+          <BoundInput
+            value={axis.bounds?.upper ?? 0}
+            manual={axis.manualBounds.upper}
+            onChange={handleBoundChange("upper")}
+            onAuto={handleAutoBoundEnable("upper")}
+          />
         </Input.Item>
         <Input.Item label="Tick spacing" grow>
           <Input.Numeric
             resetValue={75}
             dragScale={AXES_BOUNDS_DRAG_SCALE}
             bounds={{ lower: 1, upper: 200 }}
+            integer
             value={axis.tickSpacing}
             onChange={handleTickSpacingChange}
             endContent="px"

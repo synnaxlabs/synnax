@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/alignment"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -153,17 +152,26 @@ var _ = Describe("Alignment", func() {
 								)
 							}
 							return stamps
+						case telem.StringT:
+							stamps := make([]telem.TimeStamp, 0, s.Len())
+							for _, v := range s.Unmarshal[string]() {
+								stamps = append(
+									stamps,
+									telem.TimeStamp(
+										MustSucceed(strconv.Atoi(v)),
+									)*telem.SecondTS,
+								)
+							}
+							return stamps
+						case telem.Uint8T, telem.Uint16T,
+							telem.Uint32T, telem.Uint64T, telem.Int8T, telem.Int16T,
+							telem.Float32T, telem.Float64T, telem.UUIDT, telem.BytesT,
+							telem.JSONT, telem.BooleanT:
+							fallthrough
+						default:
+							Fail("unexpected data type " + string(s.DataType))
+							return nil
 						}
-						stamps := make([]telem.TimeStamp, 0, s.Len())
-						for _, v := range s.Unmarshal[string]() {
-							stamps = append(
-								stamps,
-								telem.TimeStamp(
-									MustSucceed(strconv.Atoi(v)),
-								)*telem.SecondTS,
-							)
-						}
-						return stamps
 					}
 					// write commits run three samples at a time, so the file size cap
 					// forces rollovers.
@@ -175,6 +183,7 @@ var _ = Describe("Alignment", func() {
 						GinkgoHelper()
 						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 							Channels: keys,
+							Clock:    idxKey,
 							Start:    run.start,
 						}))
 						for chunk := range slices.Chunk(run.stamps(), 3) {
@@ -182,9 +191,8 @@ var _ = Describe("Alignment", func() {
 							for i, k := range keys {
 								s[i] = series(k, chunk)
 							}
-							Expect(MustSucceed(
-								w.Write(telem.MultiFrame(keys, s)),
-							)).To(BeTrue())
+							mustWrite(ctx, w, telem.MultiFrame(keys, s))
+							mustCommit(ctx, w)
 						}
 						Expect(w.Close()).To(Succeed())
 					}
@@ -203,25 +211,21 @@ var _ = Describe("Alignment", func() {
 							ctx,
 							cesium.Channel{
 								Key:      idxKey,
-								Name:     "Amundsen",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      i64Key,
-								Name:     "Scott",
 								Index:    idxKey,
 								DataType: telem.Int64T,
 							},
 							cesium.Channel{
 								Key:      i32Key,
-								Name:     "Nansen",
 								Index:    idxKey,
 								DataType: telem.Int32T,
 							},
 							cesium.Channel{
 								Key:      strKey,
-								Name:     "Peary",
 								Index:    idxKey,
 								DataType: telem.StringT,
 							},
@@ -255,7 +259,7 @@ var _ = Describe("Alignment", func() {
 					})
 					DescribeTable(
 						"Reading",
-						func(ctx SpecContext, r alignmentRead) {
+						func(r alignmentRead) {
 							i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 								Bounds: r.bounds,
 								Channels: append(
@@ -469,8 +473,8 @@ var _ = Describe("Alignment", func() {
 
 var _ = Describe("NewAlignmentCounter", func() {
 	It("Should hand out leading domains after the zero leading alignment", func() {
-		c := cesium.NewAlignmentCounter()
-		Expect(c.Next()).To(Equal(alignment.Leading(1, 0)))
-		Expect(c.Next()).To(Equal(alignment.Leading(2, 0)))
+		c := telem.NewAlignmentCounter(telem.LeadingDomain)
+		Expect(c.Next()).To(Equal(telem.NewAlignment(telem.LeadingDomain+1, 0)))
+		Expect(c.Next()).To(Equal(telem.NewAlignment(telem.LeadingDomain+2, 0)))
 	})
 })

@@ -13,11 +13,13 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -42,9 +44,9 @@ func csvRows(body []byte) []string {
 }
 
 var _ = Describe("CSV", func() {
-	Describe("CSVEncoder", func() {
-		It("Should emit the CSV media type", func() {
-			Expect(framer.CSVEncoder.ContentType()).To(Equal("text/csv"))
+	Describe("NewCSVEncoder", func() {
+		It("Should emit the CSV media type", func(ctx SpecContext) {
+			Expect(framer.NewCSVEncoder(ctx).ContentType()).To(Equal("text/csv"))
 		})
 
 		It("Should write a header and a row per sample", func(ctx SpecContext) {
@@ -58,13 +60,243 @@ var _ = Describe("CSV", func() {
 				telem.NewSeriesV[int64](10, 20, 30),
 			)
 			b := MustSucceed(
-				framer.CSVEncoder.Encode(ctx, read(ctx, index, channels...)),
+				framer.NewCSVEncoder(ctx).Encode(read(ctx, index, channels...)),
 			)
 			Expect(string(b)).To(Equal(fmt.Sprintf(
-				"%s,%s,%s\n1000000000,1.5,10\n2000000000,2.25,20\n3000000000,3,30\n",
-				index.Name,
+				"time,%s,%s\n1000000000,1.5,10\n2000000000,2.25,20\n3000000000,3,30\n",
 				channels[0].Name,
 				channels[1].Name,
+			)))
+		})
+
+		It("Should pair each channel with the time of its own clock", func(
+			ctx SpecContext,
+		) {
+			first, a := createIndexed(ctx, telem.Float32T)
+			second, b := createIndexed(ctx, telem.Float32T)
+			write(
+				ctx,
+				first,
+				telem.NewSeriesSecondsTSV(1, 3),
+				a,
+				telem.NewSeriesV[float32](10, 30),
+			)
+			write(
+				ctx,
+				second,
+				telem.NewSeriesSecondsTSV(2, 4),
+				b,
+				telem.NewSeriesV[float32](20, 40),
+			)
+			res := response(
+				append(slices.Clone(a), b...),
+				[]svcchannel.Channel{first, second},
+				svcframer.IteratorConfig{},
+			)
+			Expect(
+				csvRows(MustSucceed(framer.NewCSVEncoder(ctx).Encode(res))),
+			).To(Equal(
+				[]string{
+					"1000000000,10,",
+					"2000000000,,20",
+					"3000000000,30,",
+					"4000000000,,40",
+				},
+			))
+		})
+
+		It("Should encode the newest rows of a latest read", func(ctx SpecContext) {
+			index, channels := createIndexed(ctx, telem.Float32T)
+			write(
+				ctx,
+				index,
+				telem.NewSeriesSecondsTSV(1, 2),
+				channels,
+				telem.NewSeriesV[float32](1, 2),
+			)
+			write(
+				ctx,
+				index,
+				telem.NewSeriesSecondsTSV(3, 4),
+				channels,
+				telem.NewSeriesV[float32](3, 4),
+			)
+			res := response(
+				channels,
+				[]svcchannel.Channel{index},
+				svcframer.IteratorConfig{ChunkSize: 3},
+			)
+			res.Latest = 3
+			b := MustSucceed(framer.NewCSVEncoder(ctx).Encode(res))
+			Expect(string(b)).To(Equal(fmt.Sprintf(
+				"time,%s\n2000000000,2\n3000000000,3\n4000000000,4\n",
+				channels[0].Name,
+			)))
+		})
+
+		It("Should encode the oldest rows of an earliest read", func(ctx SpecContext) {
+			index, channels := createIndexed(ctx, telem.Float32T)
+			write(
+				ctx,
+				index,
+				telem.NewSeriesSecondsTSV(1, 2, 3, 4),
+				channels,
+				telem.NewSeriesV[float32](1, 2, 3, 4),
+			)
+			res := response(
+				channels,
+				[]svcchannel.Channel{index},
+				svcframer.IteratorConfig{ChunkSize: 2},
+			)
+			res.Earliest = 2
+			b := MustSucceed(framer.NewCSVEncoder(ctx).Encode(res))
+			Expect(string(b)).To(Equal(fmt.Sprintf(
+				"time,%s\n1000000000,1\n2000000000,2\n",
+				channels[0].Name,
+			)))
+		})
+
+		It("Should leave empty the cells of a channel that lags a latest read", func(
+			ctx SpecContext,
+		) {
+			index, channels := createIndexed(ctx, telem.Float32T)
+			write(ctx, index, telem.NewSeriesSecondsTSV(1, 2, 3, 4), nil)
+			writeData(
+				ctx,
+				channels[0],
+				telem.SecondTS,
+				telem.NewSeriesV[float32](1, 2, 3),
+			)
+			res := response(
+				channels,
+				[]svcchannel.Channel{index},
+				svcframer.IteratorConfig{ChunkSize: 2},
+			)
+			res.Latest = 2
+			b := MustSucceed(framer.NewCSVEncoder(ctx).Encode(res))
+			Expect(string(b)).To(Equal(fmt.Sprintf(
+				"time,%s\n3000000000,3\n4000000000,\n",
+				channels[0].Name,
+			)))
+		})
+
+		It("Should take the newest rows of every index together in a latest read", func(
+			ctx SpecContext,
+		) {
+			firstIndex, first := createIndexed(ctx, telem.Float32T)
+			secondIndex, second := createIndexed(ctx, telem.Float32T)
+			write(
+				ctx,
+				firstIndex,
+				telem.NewSeriesSecondsTSV(1, 2, 3),
+				first,
+				telem.NewSeriesV[float32](1, 2, 3),
+			)
+			write(
+				ctx,
+				secondIndex,
+				telem.NewSeriesSecondsTSV(5, 6),
+				second,
+				telem.NewSeriesV[float32](5, 6),
+			)
+			res := response(
+				append(first, second...),
+				[]svcchannel.Channel{firstIndex, secondIndex},
+				svcframer.IteratorConfig{ChunkSize: 3},
+			)
+			res.Latest = 3
+			b := MustSucceed(framer.NewCSVEncoder(ctx).Encode(res))
+			Expect(csvRows(b)).To(Equal([]string{
+				"3000000000,3,",
+				"5000000000,,5",
+				"6000000000,,6",
+			}))
+		})
+
+		DescribeTable(
+			"Should leave out a write that lands after the read finds its rows",
+			func(
+				ctx SpecContext,
+				latest, earliest uint32,
+				stamp float64,
+				rows []string,
+			) {
+				firstIndex, first := createIndexed(ctx, telem.Float32T)
+				secondIndex, second := createIndexed(ctx, telem.Float32T)
+				write(
+					ctx,
+					firstIndex,
+					telem.NewSeriesSecondsTSV(1, 2, 3),
+					first,
+					telem.NewSeriesV[float32](1, 2, 3),
+				)
+				write(
+					ctx,
+					secondIndex,
+					telem.NewSeriesSecondsTSV(5, 6),
+					second,
+					telem.NewSeriesV[float32](5, 6),
+				)
+				res := response(
+					append(first, second...),
+					[]svcchannel.Channel{firstIndex, secondIndex},
+					svcframer.IteratorConfig{ChunkSize: int64(max(latest, earliest))},
+				)
+				res.Latest, res.Earliest = latest, earliest
+				open, written := res.OpenIterator, false
+				res.OpenIterator = func(
+					iterCtx context.Context,
+					keys svcchannel.Keys,
+					bounds telem.TimeRange,
+					untimed svcchannel.Keys,
+				) (*svcframer.Iterator, error) {
+					if len(untimed) > 0 && !written {
+						written = true
+						write(
+							ctx,
+							firstIndex,
+							telem.NewSeriesV(
+								telem.TimeStamp(stamp*float64(telem.Second)),
+							),
+							first,
+							telem.NewSeriesV(float32(stamp)),
+						)
+					}
+					return open(iterCtx, keys, bounds, untimed)
+				}
+				b := MustSucceed(framer.NewCSVEncoder(ctx).Encode(res))
+				Expect(written).To(BeTrue())
+				Expect(csvRows(b)).To(Equal(rows))
+			},
+			Entry("in a latest read", uint32(3), uint32(0), 4.0, []string{
+				"3000000000,3,",
+				"5000000000,,5",
+				"6000000000,,6",
+			}),
+			Entry(
+				"in a latest read whose rows hold no stamp of the index",
+				uint32(2), uint32(0), 5.5,
+				[]string{"5000000000,,5", "6000000000,,6"},
+			),
+			Entry("in an earliest read", uint32(0), uint32(5), 4.0, []string{
+				"1000000000,1,",
+				"2000000000,2,",
+				"3000000000,3,",
+				"5000000000,,5",
+				"6000000000,,6",
+			}),
+		)
+
+		It("Should encode only a header for a latest read with no data", func(
+			ctx SpecContext,
+		) {
+			index, channels := createIndexed(ctx, telem.Float32T)
+			res := read(ctx, index, channels...)
+			res.Latest = 2
+			b := MustSucceed(framer.NewCSVEncoder(ctx).Encode(res))
+			Expect(string(b)).To(Equal(fmt.Sprintf(
+				"time,%s\n",
+				channels[0].Name,
 			)))
 		})
 
@@ -78,11 +310,10 @@ var _ = Describe("CSV", func() {
 				telem.NewSeriesV("ok", "a,b"),
 			)
 			b := MustSucceed(
-				framer.CSVEncoder.Encode(ctx, read(ctx, index, channels...)),
+				framer.NewCSVEncoder(ctx).Encode(read(ctx, index, channels...)),
 			)
 			Expect(string(b)).To(Equal(fmt.Sprintf(
-				"%s,%s\n1000000000,ok\n2000000000,\"a,b\"\n",
-				index.Name,
+				"time,%s\n1000000000,ok\n2000000000,\"a,b\"\n",
 				channels[0].Name,
 			)))
 		})
@@ -98,11 +329,10 @@ var _ = Describe("CSV", func() {
 				telem.NewSeriesV[int64](7, 8),
 			)
 			b := MustSucceed(
-				framer.CSVEncoder.Encode(ctx, read(ctx, index, channels...)),
+				framer.NewCSVEncoder(ctx).Encode(read(ctx, index, channels...)),
 			)
 			Expect(string(b)).To(Equal(fmt.Sprintf(
-				"%s,%s,%s\n1000000000,\"say \"\"hi\"\"\",7\n2000000000,\"line\nbreak\",8\n",
-				index.Name,
+				"time,%s,%s\n1000000000,\"say \"\"hi\"\"\",7\n2000000000,\"line\nbreak\",8\n",
 				channels[0].Name,
 				channels[1].Name,
 			)))
@@ -121,11 +351,10 @@ var _ = Describe("CSV", func() {
 				telem.NewSeriesV([]byte{}),
 			)
 			b := MustSucceed(
-				framer.CSVEncoder.Encode(ctx, read(ctx, index, channels...)),
+				framer.NewCSVEncoder(ctx).Encode(read(ctx, index, channels...)),
 			)
 			Expect(string(b)).To(Equal(fmt.Sprintf(
-				"%s,%s,%s\n1000000000,\"\",\"\"\n",
-				index.Name,
+				"time,%s,%s\n1000000000,\"\",\"\"\n",
 				channels[0].Name,
 				channels[1].Name,
 			)))
@@ -145,11 +374,10 @@ var _ = Describe("CSV", func() {
 				telem.NewSeriesV([]byte{0, 255}),
 			)
 			b := MustSucceed(
-				framer.CSVEncoder.Encode(ctx, read(ctx, index, channels...)),
+				framer.NewCSVEncoder(ctx).Encode(read(ctx, index, channels...)),
 			)
 			Expect(string(b)).To(Equal(fmt.Sprintf(
-				"%s,%s,%s\n1000000000,%s,AP8=\n",
-				index.Name,
+				"time,%s,%s\n1000000000,%s,AP8=\n",
 				channels[0].Name,
 				channels[1].Name,
 				id,
@@ -177,19 +405,16 @@ var _ = Describe("CSV", func() {
 				channels := append(first, second...)
 				indexes := []svcchannel.Channel{firstIndex, secondIndex}
 				b := MustSucceed(
-					framer.CSVEncoder.Encode(
-						ctx,
+					framer.NewCSVEncoder(ctx).Encode(
 						response(channels, indexes, svcframer.IteratorConfig{}),
 					),
 				)
 				Expect(string(b)).To(Equal(fmt.Sprintf(
-					"%s,%s,%s,%s\n"+
-						"1000000000,1,,\n"+
-						",,2000000000,3\n"+
-						"3000000000,2,,\n",
-					firstIndex.Name,
+					"time,%s,%s\n"+
+						"1000000000,1,\n"+
+						"2000000000,,3\n"+
+						"3000000000,2,\n",
 					first[0].Name,
-					secondIndex.Name,
 					second[0].Name,
 				)))
 			},
@@ -207,8 +432,7 @@ var _ = Describe("CSV", func() {
 				telem.NewSeriesV[float32](1),
 			)
 			Expect(
-				framer.CSVEncoder.Encode(
-					ctx,
+				framer.NewCSVEncoder(ctx).Encode(
 					response(channels, nil, svcframer.IteratorConfig{}),
 				),
 			).Error().
@@ -240,7 +464,7 @@ var _ = Describe("CSV", func() {
 				},
 			)
 			var buf bytes.Buffer
-			Expect(framer.CSVEncoder.EncodeStream(ctx, &buf, res)).To(And(
+			Expect(framer.NewCSVEncoder(ctx).EncodeStream(&buf, res)).To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("cannot take a limit reduction")),
 			))
@@ -274,11 +498,13 @@ var _ = Describe("CSV", func() {
 			res.OpenIterator = func(
 				ctx context.Context,
 				keys svcchannel.Keys,
+				bounds telem.TimeRange,
+				untimed svcchannel.Keys,
 			) (*svcframer.Iterator, error) {
 				opened = append(opened, keys)
-				return open(ctx, keys)
+				return open(ctx, keys, bounds, untimed)
 			}
-			b := MustSucceed(framer.CSVEncoder.Encode(ctx, res))
+			b := MustSucceed(framer.NewCSVEncoder(ctx).Encode(res))
 			Expect(opened).To(ConsistOf(
 				svcchannel.Keys{firstIndex.Key()},
 				svcchannel.Keys{first[0].Key()},
@@ -286,14 +512,12 @@ var _ = Describe("CSV", func() {
 				svcchannel.Keys{second[0].Key()},
 			))
 			Expect(string(b)).To(Equal(fmt.Sprintf(
-				"%s,%s,%s,%s\n"+
-					"1000000000,1,,\n"+
-					"2000000000,2,,\n"+
-					",,10000000000,10\n"+
-					",,11000000000,11\n",
-				firstIndex.Name,
+				"time,%s,%s\n"+
+					"1000000000,1,\n"+
+					"2000000000,2,\n"+
+					"10000000000,,10\n"+
+					"11000000000,,11\n",
 				first[0].Name,
-				secondIndex.Name,
 				second[0].Name,
 			)))
 		})
@@ -301,15 +525,14 @@ var _ = Describe("CSV", func() {
 		It("Should order the rows of groups that advance at different rates", func(
 			ctx SpecContext,
 		) {
-			var (
-				channels []svcchannel.Channel
-				indexes  []svcchannel.Channel
-			)
-			for _, seconds := range [][]float64{
+			rates := [][]float64{
 				{1, 2, 3, 4, 5, 6},
 				{1.5, 3.5, 5.5},
 				{0.5, 6.5},
-			} {
+			}
+			channels := make([]svcchannel.Channel, 0, len(rates))
+			indexes := make([]svcchannel.Channel, 0, len(rates))
+			for _, seconds := range rates {
 				index, group := createIndexed(ctx, telem.Float32T)
 				timestamps := make([]telem.TimeStamp, len(seconds))
 				values := make([]float32, len(seconds))
@@ -328,23 +551,22 @@ var _ = Describe("CSV", func() {
 				indexes = append(indexes, index)
 			}
 			b := MustSucceed(
-				framer.CSVEncoder.Encode(
-					ctx,
+				framer.NewCSVEncoder(ctx).Encode(
 					response(channels, indexes, svcframer.IteratorConfig{ChunkSize: 2}),
 				),
 			)
 			Expect(csvRows(b)).To(Equal([]string{
-				",,,,500000000,0.5",
-				"1000000000,1,,,,",
-				",,1500000000,1.5,,",
-				"2000000000,2,,,,",
-				"3000000000,3,,,,",
-				",,3500000000,3.5,,",
-				"4000000000,4,,,,",
-				"5000000000,5,,,,",
-				",,5500000000,5.5,,",
-				"6000000000,6,,,,",
-				",,,,6500000000,6.5",
+				"500000000,,,0.5",
+				"1000000000,1,,",
+				"1500000000,,1.5,",
+				"2000000000,2,,",
+				"3000000000,3,,",
+				"3500000000,,3.5,",
+				"4000000000,4,,",
+				"5000000000,5,,",
+				"5500000000,,5.5,",
+				"6000000000,6,,",
+				"6500000000,,,6.5",
 			}))
 		})
 
@@ -361,15 +583,14 @@ var _ = Describe("CSV", func() {
 			)
 			writeData(ctx, channels[1], telem.SecondTS, telem.NewSeriesV("a", "b"))
 			b := MustSucceed(
-				framer.CSVEncoder.Encode(ctx, read(ctx, index, channels...)),
+				framer.NewCSVEncoder(ctx).Encode(read(ctx, index, channels...)),
 			)
 			Expect(string(b)).To(Equal(fmt.Sprintf(
-				"%s,%s,%s\n"+
+				"time,%s,%s\n"+
 					"1000000000,,a\n"+
 					"2000000000,,b\n"+
 					"3000000000,1.5,\n"+
 					"4000000000,2.5,\n",
-				index.Name,
 				channels[0].Name,
 				channels[1].Name,
 			)))
@@ -388,8 +609,7 @@ var _ = Describe("CSV", func() {
 				telem.NewSeriesV[float32](5, 6),
 			)
 			b := MustSucceed(
-				framer.CSVEncoder.Encode(
-					ctx,
+				framer.NewCSVEncoder(ctx).Encode(
 					response(
 						channels,
 						[]svcchannel.Channel{index},
@@ -425,7 +645,7 @@ var _ = Describe("CSV", func() {
 					telem.NewSeriesV[float32](10, 11),
 				)
 				b := MustSucceed(
-					framer.CSVEncoder.Encode(ctx, read(ctx, index, channels...)),
+					framer.NewCSVEncoder(ctx).Encode(read(ctx, index, channels...)),
 				)
 				Expect(csvRows(b)).To(Equal([]string{
 					"1000000000,",
@@ -434,6 +654,87 @@ var _ = Describe("CSV", func() {
 					"10000000000,10",
 					"11000000000,11",
 					"12000000000,",
+				}))
+			},
+		)
+
+		Context("On the pointer log layout", func() {
+			onPointerLog()
+
+			It(
+				"Should not pair a backfill of the index with the samples of a later write",
+				func(ctx SpecContext) {
+					index, channels := createIndexed(ctx, telem.Float32T)
+					write(
+						ctx,
+						index,
+						telem.NewSeriesSecondsTSV(10, 11),
+						channels,
+						telem.NewSeriesV[float32](10, 11),
+					)
+					write(ctx, index, telem.NewSeriesSecondsTSV(1, 2), nil)
+					b := MustSucceed(
+						framer.NewCSVEncoder(ctx).Encode(read(ctx, index, channels...)),
+					)
+					Expect(csvRows(b)).To(Equal([]string{
+						"1000000000,",
+						"2000000000,",
+						"10000000000,10",
+						"11000000000,11",
+					}))
+				},
+			)
+		})
+
+		It("Should give its key to a data channel named time", func(ctx SpecContext) {
+			index, channels := createIndexed(ctx, telem.Float32T)
+			write(
+				ctx,
+				index,
+				telem.NewSeriesSecondsTSV(1),
+				channels,
+				telem.NewSeriesV[float32](1),
+			)
+			channels[0].Name = "time"
+			b := MustSucceed(framer.NewCSVEncoder(ctx).Encode(response(
+				channels,
+				[]svcchannel.Channel{index},
+				svcframer.IteratorConfig{},
+			)))
+			Expect(string(b)).To(Equal(
+				fmt.Sprintf("time,time (%s)\n1000000000,1\n", channels[0].Key()),
+			))
+		})
+
+		It("Should take the oldest rows of every index together in an earliest read",
+			func(ctx SpecContext) {
+				firstIndex, first := createIndexed(ctx, telem.Float32T)
+				secondIndex, second := createIndexed(ctx, telem.Float32T)
+				write(
+					ctx,
+					firstIndex,
+					telem.NewSeriesSecondsTSV(1, 3),
+					first,
+					telem.NewSeriesV[float32](1, 3),
+				)
+				write(
+					ctx,
+					secondIndex,
+					telem.NewSeriesSecondsTSV(2, 4),
+					second,
+					telem.NewSeriesV[float32](2, 4),
+				)
+				res := response(
+					append(first, second...),
+					[]svcchannel.Channel{firstIndex, secondIndex},
+					svcframer.IteratorConfig{ChunkSize: 3},
+				)
+				res.Earliest = 3
+				b := MustSucceed(framer.NewCSVEncoder(ctx).Encode(res))
+				Expect(csvRows(b)).To(Equal([]string{
+					"1000000000,1,",
+					"2000000000,,2",
+					"3000000000,3,",
 				}))
 			},
 		)
@@ -450,18 +751,17 @@ var _ = Describe("CSV", func() {
 			channels := append(first, second...)
 			indexes := []svcchannel.Channel{firstIndex, secondIndex}
 			b := MustSucceed(
-				framer.CSVEncoder.Encode(
-					ctx,
+				framer.NewCSVEncoder(ctx).Encode(
 					response(channels, indexes, svcframer.IteratorConfig{ChunkSize: 1}),
 				),
 			)
 			Expect(csvRows(b)).To(Equal([]string{
-				"1000000000,,,",
-				",,2000000000,2",
-				"3000000000,3,,",
-				",,4000000000,",
-				"5000000000,5,,",
-				",,6000000000,",
+				"1000000000,,",
+				"2000000000,,2",
+				"3000000000,3,",
+				"4000000000,,",
+				"5000000000,5,",
+				"6000000000,,",
 			}))
 		})
 
@@ -477,8 +777,7 @@ var _ = Describe("CSV", func() {
 				telem.NewSeriesV[float32](2, 3, 4, 5, 6),
 			)
 			b := MustSucceed(
-				framer.CSVEncoder.Encode(
-					ctx,
+				framer.NewCSVEncoder(ctx).Encode(
 					response(
 						channels,
 						[]svcchannel.Channel{index},
@@ -508,25 +807,23 @@ var _ = Describe("CSV", func() {
 				telem.SecondTS*3,
 				telem.NewSeriesV[float32](3, 4),
 			)
-			calculated := svcchannel.Channel{
+			calculated := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float32T,
 				Expression: "return " + channels[0].Name + " * 2",
-			}
-			Expect(channelWriter.Create(ctx, &calculated)).To(Succeed())
+			}))
 			var calculatedIndex svcchannel.Channel
 			Expect(channelSvc.NewRetrieve().
 				Entry(&calculatedIndex).
 				Where(svcchannel.MatchKeys(calculated.Index())).
-				Exec(ctx, nil)).To(Succeed())
-			b := MustSucceed(framer.CSVEncoder.Encode(
-				ctx,
+				Exec(ctx, db)).To(Succeed())
+			b := MustSucceed(framer.NewCSVEncoder(ctx).Encode(
 				read(ctx, calculatedIndex, calculated),
 			))
 			Expect(csvRows(b)).To(Equal([]string{"3000000000,6", "4000000000,8"}))
 		})
 
-		It("Should return an error when a sample has no index sample", func(
+		It("Should return an error when a channel's samples are on another clock", func(
 			ctx SpecContext,
 		) {
 			index, _ := createIndexed(ctx)
@@ -548,8 +845,7 @@ var _ = Describe("CSV", func() {
 			misindexed := channels[0]
 			misindexed.LocalIndex = index.LocalKey
 			Expect(
-				framer.CSVEncoder.Encode(
-					ctx,
+				framer.NewCSVEncoder(ctx).Encode(
 					response(
 						[]svcchannel.Channel{misindexed},
 						[]svcchannel.Channel{index},
@@ -558,10 +854,30 @@ var _ = Describe("CSV", func() {
 				),
 			).Error().
 				To(MatchError(fmt.Sprintf(
-					"[api.Read] channel %s has a sample at alignment 0-5 with no index sample",
+					"[api.Read] channel %s has samples that do not pair with the time of "+
+						"its index channel %s",
 					misindexed.Name,
-				),
-				))
+					index.Name,
+				)))
+		})
+
+		It("Should write each sample in the data type of its series", func(
+			ctx SpecContext,
+		) {
+			index, channels := createIndexed(ctx, telem.Int16T)
+			write(
+				ctx,
+				index,
+				telem.NewSeriesSecondsTSV(1, 2),
+				channels,
+				telem.NewSeriesV[int16](-1, 300),
+			)
+			// The record declares a type that no stored sample has.
+			declared := channels[0]
+			declared.DataType = telem.Float64T
+			Expect(csvRows(MustSucceed(
+				framer.NewCSVEncoder(ctx).Encode(read(ctx, index, declared)),
+			))).To(Equal([]string{"1000000000,-1", "2000000000,300"}))
 		})
 
 		It("Should write a large read in bounded pieces", func(ctx SpecContext) {
@@ -582,8 +898,7 @@ var _ = Describe("CSV", func() {
 			)
 			var w writeSizes
 			Expect(
-				framer.CSVEncoder.EncodeStream(
-					ctx,
+				framer.NewCSVEncoder(ctx).EncodeStream(
 					&w,
 					response(
 						channels,
@@ -596,20 +911,74 @@ var _ = Describe("CSV", func() {
 			Expect(w).To(HaveEach(BeNumerically("<", 70<<10)))
 		})
 
+		It("Should write one header and the rows of each time range in order", func(
+			ctx SpecContext,
+		) {
+			index, channels := createIndexed(ctx, telem.Float32T)
+			write(
+				ctx,
+				index,
+				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6, 7, 8),
+				channels,
+				telem.NewSeriesV[float32](1, 2, 3, 4, 5, 6, 7, 8),
+			)
+			res := read(ctx, index, channels...)
+			res.TimeRanges = splitRanges
+			b := MustSucceed(framer.NewCSVEncoder(ctx).Encode(res))
+			Expect(string(b)).To(Equal(fmt.Sprintf(
+				"time,%s\n1000000000,1\n2000000000,2\n6000000000,6\n7000000000,7\n",
+				channels[0].Name,
+			)))
+		})
+
+		It("Should merge the rows of two indexes across time ranges", func(
+			ctx SpecContext,
+		) {
+			fastIndex, fast := createIndexed(ctx, telem.Int64T)
+			slowIndex, slow := createIndexed(ctx, telem.Int64T)
+			write(
+				ctx,
+				fastIndex,
+				telem.NewSeriesSecondsTSV(1, 2, 6, 7),
+				fast,
+				telem.NewSeriesV[int64](1, 2, 6, 7),
+			)
+			write(
+				ctx,
+				slowIndex,
+				telem.NewSeriesSecondsTSV(2, 7),
+				slow,
+				telem.NewSeriesV[int64](20, 70),
+			)
+			res := response(
+				slices.Concat(fast, slow),
+				[]svcchannel.Channel{fastIndex, slowIndex},
+				svcframer.IteratorConfig{},
+			)
+			res.TimeRanges = splitRanges
+			Expect(csvRows(MustSucceed(framer.NewCSVEncoder(ctx).Encode(res)))).
+				To(Equal([]string{
+					"1000000000,1,",
+					"2000000000,2,20",
+					"6000000000,6,",
+					"7000000000,7,70",
+				}))
+		})
+
 		It("Should write only a header for a read with no data", func(ctx SpecContext) {
 			index, channels := createIndexed(ctx, telem.Float32T)
 			b := MustSucceed(
-				framer.CSVEncoder.Encode(ctx, read(ctx, index, channels...)),
+				framer.NewCSVEncoder(ctx).Encode(read(ctx, index, channels...)),
 			)
 			Expect(string(b)).
-				To(Equal(fmt.Sprintf("%s,%s\n", index.Name, channels[0].Name)))
+				To(Equal(fmt.Sprintf("time,%s\n", channels[0].Name)))
 		})
 
 		It("Should return an error when the value is not a read response", func(
 			ctx SpecContext,
 		) {
 			var buf bytes.Buffer
-			Expect(framer.CSVEncoder.EncodeStream(ctx, &buf, 42)).
+			Expect(framer.NewCSVEncoder(ctx).EncodeStream(&buf, 42)).
 				To(MatchError(ContainSubstring("cannot encode a value of type int")))
 		})
 	})

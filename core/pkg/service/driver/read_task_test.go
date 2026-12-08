@@ -18,8 +18,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
-	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
@@ -27,10 +27,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	servicetestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -88,20 +88,24 @@ var _ = Describe("ReadTask", func() {
 
 	BeforeEach(func(ctx SpecContext) {
 		t = task.Task{Key: uuid.New(), Name: "read-task-test", Type: "mock"}
+		createTask(ctx, t)
 		src = newQueueSource()
-		w := channelSvc.NewWriter(nil)
 		idxCh = channel.Channel{
 			Name:     UniqueChannelName(),
 			DataType: telem.TimestampT,
 			IsIndex:  true,
 		}
-		Expect(w.Create(ctx, &idxCh)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &idxCh)
+		})).To(Succeed())
 		dataCh = channel.Channel{
 			Name:       UniqueChannelName(),
 			DataType:   telem.Float32T,
 			LocalIndex: idxCh.LocalKey,
 		}
-		Expect(w.Create(ctx, &dataCh)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &dataCh)
+		})).To(Succeed())
 	})
 
 	openWithBreaker := func(brk breaker.Config) *driver.ReadTask {
@@ -110,11 +114,13 @@ var _ = Describe("ReadTask", func() {
 			Source: src,
 			DB:     db, Status: statusSvc,
 			Framer:   framerSvc,
+			Channel:  channelSvc,
 			Channels: channel.Keys{idxCh.Key(), dataCh.Key()},
 			Task:     t,
 			Breaker:  brk,
 		}))
-		DeferCleanup(func() { Expect(rt.Stop(false)).To(Succeed()) })
+		DeferCleanup(func() { Expect(rt.Stop()).To(Succeed()) })
+		StartRun(rt.Run)
 		return rt
 	}
 
@@ -128,13 +134,11 @@ var _ = Describe("ReadTask", func() {
 
 	retrieve := func(ctx context.Context) task.Status {
 		GinkgoHelper()
-		return retrieveStatus[task.StatusDetails](ctx, t.OntologyID().String())
+		return retrieveStatus[task.StatusDetails](ctx, t.ResourceID())
 	}
 
-	// name formats ch as an error message names it.
-	name := func(ch channel.Channel) string {
-		return fmt.Sprintf("[%s]<%d>", ch.Name, ch.Key())
-	}
+	// name formats ch as a task status names it.
+	name := func(ch channel.Channel) string { return fmt.Sprintf("%q", ch.Name) }
 
 	// written returns every sample committed to ch.
 	written := func(
@@ -194,6 +198,7 @@ var _ = Describe("ReadTask", func() {
 	Describe("NewReadTask", func() {
 		It("Should reject a configuration with no source", func() {
 			Expect(driver.NewReadTask(driver.ReadTaskConfig{
+				Channel:  channelSvc,
 				DB:       db,
 				Status:   statusSvc,
 				Framer:   framerSvc,
@@ -203,16 +208,18 @@ var _ = Describe("ReadTask", func() {
 		})
 		It("Should reject a task with no key", func() {
 			Expect(driver.NewReadTask(driver.ReadTaskConfig{
-				Source: src,
-				DB:     db, Status: statusSvc,
+				Channel: channelSvc,
+				Source:  src,
+				DB:      db, Status: statusSvc,
 				Framer:   framerSvc,
 				Channels: channel.Keys{idxCh.Key()},
 			})).Error().To(MatchError(ContainSubstring("task: must have a key")))
 		})
 		It("Should reject a breaker whose base interval exceeds its maximum", func() {
 			Expect(driver.NewReadTask(driver.ReadTaskConfig{
-				Source: src,
-				DB:     db, Status: statusSvc,
+				Channel: channelSvc,
+				Source:  src,
+				DB:      db, Status: statusSvc,
 				Framer:   framerSvc,
 				Channels: channel.Keys{idxCh.Key()},
 				Task:     t,
@@ -248,7 +255,7 @@ var _ = Describe("ReadTask", func() {
 				Expect(stopped.Details.Cmd).To(Equal("cmd-2"))
 				Expect(src.closes.Load()).To(BeEquivalentTo(1))
 				Expect(written(ctx, framerSvc, dataCh)).
-					To(telem.MatchWrittenSeries(telem.NewSeriesV[float32](1, 2, 3)))
+					To(MatchWrittenSeries(telem.NewSeriesV[float32](1, 2, 3)))
 			},
 		)
 
@@ -260,84 +267,35 @@ var _ = Describe("ReadTask", func() {
 				held.heldUntilStop = true
 				src.results <- held
 				Eventually(src.results).Should(BeEmpty())
-				Expect(rt.Stop(false)).To(Succeed())
+				Expect(rt.Stop()).To(Succeed())
 				Expect(written(ctx, framerSvc, dataCh)).
-					To(telem.MatchWrittenSeries(telem.NewSeriesV[float32](1, 2)))
-			},
-		)
-
-		It("Should write a frame that another node leads during a stop",
-			func(ctx SpecContext) {
-				cluster := disttestutil.NewCluster(ctx, 0)
-				local, peer := cluster.Provision(ctx), cluster.Provision(ctx)
-				svc := MustOpen(servicetestutil.OpenLayer(ctx, local))
-				w := svc.Channel.NewWriter(nil)
-				peerIdx := channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.TimestampT,
-					IsIndex:     true,
-					Leaseholder: peer.Cluster.HostKey(),
-				}
-				Expect(w.Create(ctx, &peerIdx)).To(Succeed())
-				peerData := channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.Float32T,
-					LocalIndex:  peerIdx.LocalKey,
-					Leaseholder: peer.Cluster.HostKey(),
-				}
-				Expect(w.Create(ctx, &peerData)).To(Succeed())
-				keys := channel.Keys{peerIdx.Key(), peerData.Key()}
-				// Channels leased by the peer reach the local Core by gossip.
-				Eventually(func(g Gomega) {
-					var res []channel.Channel
-					g.Expect(svc.Channel.NewRetrieve().
-						Where(channel.MatchKeys(keys...)).
-						Entries(&res).
-						Exec(ctx, nil)).To(Succeed())
-					g.Expect(res).To(HaveLen(len(keys)))
-				}).Should(Succeed())
-				rt := MustSucceed(driver.NewReadTask(driver.ReadTaskConfig{
-					Source:   src,
-					DB:       local.DB,
-					Status:   svc.Status,
-					Framer:   svc.Framer,
-					Channels: keys,
-					Task:     t,
-				}))
-				Expect(rt.Start(ctx, driver.NoCommand)).To(Succeed())
-				src.results <- readResult{
-					frame: frame.NewMulti(keys, []telem.Series{
-						telem.NewSeriesSecondsTSV(1, 2),
-						telem.NewSeriesV[float32](1, 2),
-					}),
-					heldUntilStop: true,
-				}
-				Eventually(src.results).Should(BeEmpty())
-				Expect(rt.Stop(false)).To(Succeed())
-				Expect(written(ctx, svc.Framer, peerData)).
-					To(telem.MatchWrittenSeries(telem.NewSeriesV[float32](1, 2)))
+					To(MatchWrittenSeries(telem.NewSeriesV[float32](1, 2)))
 			},
 		)
 
 		It("Should write a first frame whose second index starts before its first",
 			func(ctx SpecContext) {
-				w := channelSvc.NewWriter(nil)
 				earlyIdx := channel.Channel{
 					Name:     UniqueChannelName(),
 					DataType: telem.TimestampT,
 					IsIndex:  true,
 				}
-				Expect(w.Create(ctx, &earlyIdx)).To(Succeed())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &earlyIdx)
+				})).To(Succeed())
 				earlyData := channel.Channel{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Float32T,
 					LocalIndex: earlyIdx.LocalKey,
 				}
-				Expect(w.Create(ctx, &earlyData)).To(Succeed())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &earlyData)
+				})).To(Succeed())
 				keys := channel.Keys{
 					idxCh.Key(), dataCh.Key(), earlyIdx.Key(), earlyData.Key(),
 				}
 				rt := MustSucceed(driver.NewReadTask(driver.ReadTaskConfig{
+					Channel:  channelSvc,
 					Source:   src,
 					DB:       db,
 					Status:   statusSvc,
@@ -345,7 +303,8 @@ var _ = Describe("ReadTask", func() {
 					Channels: keys,
 					Task:     t,
 				}))
-				DeferCleanup(func() { Expect(rt.Stop(false)).To(Succeed()) })
+				DeferCleanup(func() { Expect(rt.Stop()).To(Succeed()) })
+				StartRun(rt.Run)
 				Expect(rt.Start(ctx, driver.NoCommand)).To(Succeed())
 				src.results <- readResult{frame: frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesSecondsTSV(5, 6),
@@ -354,32 +313,36 @@ var _ = Describe("ReadTask", func() {
 					telem.NewSeriesV[float32](1, 2),
 				})}
 				Eventually(src.results).Should(BeEmpty())
-				Expect(rt.Stop(false)).To(Succeed())
+				Expect(rt.Stop()).To(Succeed())
 				Expect(written(ctx, framerSvc, dataCh)).
-					To(telem.MatchWrittenSeries(telem.NewSeriesV[float32](5, 6)))
+					To(MatchWrittenSeries(telem.NewSeriesV[float32](5, 6)))
 				Expect(written(ctx, framerSvc, earlyData)).
-					To(telem.MatchWrittenSeries(telem.NewSeriesV[float32](1, 2)))
+					To(MatchWrittenSeries(telem.NewSeriesV[float32](1, 2)))
 			},
 		)
 
 		It("Should write an index that starts inside the stored data of another index",
 			func(ctx SpecContext) {
-				w := channelSvc.NewWriter(nil)
 				behindIdx := channel.Channel{
 					Name:     UniqueChannelName(),
 					DataType: telem.TimestampT,
 					IsIndex:  true,
 				}
-				Expect(w.Create(ctx, &behindIdx)).To(Succeed())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &behindIdx)
+				})).To(Succeed())
 				behindData := channel.Channel{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Float32T,
 					LocalIndex: behindIdx.LocalKey,
 				}
-				Expect(w.Create(ctx, &behindData)).To(Succeed())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &behindData)
+				})).To(Succeed())
 				stored := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:  channel.Keys{idxCh.Key(), dataCh.Key()},
-					Start: telem.SecondTS,
+					Keys:           channel.Keys{idxCh.Key(), dataCh.Key()},
+					Start:          telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				Expect(stored.Write(samples(1, 10).frame)).To(BeTrue())
 				Expect(stored.Close()).To(Succeed())
@@ -387,6 +350,7 @@ var _ = Describe("ReadTask", func() {
 					idxCh.Key(), dataCh.Key(), behindIdx.Key(), behindData.Key(),
 				}
 				rt := MustSucceed(driver.NewReadTask(driver.ReadTaskConfig{
+					Channel:  channelSvc,
 					Source:   src,
 					DB:       db,
 					Status:   statusSvc,
@@ -394,7 +358,8 @@ var _ = Describe("ReadTask", func() {
 					Channels: keys,
 					Task:     t,
 				}))
-				DeferCleanup(func() { Expect(rt.Stop(false)).To(Succeed()) })
+				DeferCleanup(func() { Expect(rt.Stop()).To(Succeed()) })
+				StartRun(rt.Run)
 				Expect(rt.Start(ctx, driver.NoCommand)).To(Succeed())
 				src.results <- readResult{frame: frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesSecondsTSV(20, 21),
@@ -403,11 +368,11 @@ var _ = Describe("ReadTask", func() {
 					telem.NewSeriesV[float32](5, 6),
 				})}
 				Eventually(src.results).Should(BeEmpty())
-				Expect(rt.Stop(false)).To(Succeed())
+				Expect(rt.Stop()).To(Succeed())
 				Expect(written(ctx, framerSvc, dataCh)).
-					To(telem.MatchWrittenSeries(telem.NewSeriesV[float32](1, 10, 20, 21)))
+					To(MatchWrittenSeries(telem.NewSeriesV[float32](1, 10, 20, 21)))
 				Expect(written(ctx, framerSvc, behindData)).
-					To(telem.MatchWrittenSeries(telem.NewSeriesV[float32](5, 6)))
+					To(MatchWrittenSeries(telem.NewSeriesV[float32](5, 6)))
 			},
 		)
 
@@ -415,23 +380,24 @@ var _ = Describe("ReadTask", func() {
 			"Should end domains after it writes the frame of their batch",
 			func(ctx SpecContext, results func() []readResult) {
 				rt := open(0)
-				DeferCleanup(func() { Expect(rt.Stop(false)).To(Succeed()) })
+				DeferCleanup(func() { Expect(rt.Stop()).To(Succeed()) })
 				Expect(rt.Start(ctx, driver.NoCommand)).To(Succeed())
 				for _, r := range results() {
 					src.results <- r
 				}
 				Eventually(src.results).Should(BeEmpty())
-				Expect(rt.Stop(false)).To(Succeed())
+				Expect(rt.Stop()).To(Succeed())
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 					Keys:              channel.Keys{idxCh.Key(), dataCh.Key()},
 					Start:             5 * telem.SecondTS,
 					Mode:              framer.WriterModePersistOnly,
 					ErrOnUnauthorized: new(true),
+					ControlSubject:    testSubject,
 				}))
 				Expect(w.Write(samples(5).frame)).To(BeTrue())
 				Expect(w.Close()).To(Succeed())
 				Expect(written(ctx, framerSvc, dataCh)).To(
-					telem.MatchWrittenSeries(telem.NewSeriesV[float32](1, 5, 10)),
+					MatchWrittenSeries(telem.NewSeriesV[float32](1, 5, 10)),
 				)
 			},
 			Entry("in a batch with a frame", func() []readResult {
@@ -468,19 +434,31 @@ var _ = Describe("ReadTask", func() {
 			Expect(src.closes.Load()).To(BeZero())
 		})
 
-		It("Should answer the start with the error of a source that fails to open",
-			func(ctx SpecContext) {
-				src.openErr = errors.New("broker refused the connection")
+		DescribeTable("Should answer the start with the error of a source that fails "+
+			"to open",
+			func(ctx SpecContext, openErr error, description string) {
+				src.openErr = openErr
 				rt := open(breaker.InfiniteRetries)
 				Expect(rt.Exec(ctx, task.Command{Type: "start", Key: "cmd-5"})).
-					To(MatchError("broker refused the connection"))
+					To(Succeed())
 				stat := retrieve(ctx)
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to start task"))
-				Expect(stat.Description).To(Equal("broker refused the connection"))
+				Expect(stat.Description).To(Equal(description))
 				Expect(stat.Details.Cmd).To(Equal("cmd-5"))
 				Expect(stat.Details.Running).To(BeFalse())
 			},
+			Entry("the text of an error",
+				errors.New("broker refused the connection"),
+				"broker refused the connection",
+			),
+			Entry("the description of a Failure",
+				driver.Failure{
+					Message:     "Invalid broker settings",
+					Description: "The port must be 1 to 65535. Edit the broker settings.",
+				},
+				"The port must be 1 to 65535. Edit the broker settings.",
+			),
 		)
 
 		It("Should reject a command it does not support", func(ctx SpecContext) {
@@ -491,10 +469,10 @@ var _ = Describe("ReadTask", func() {
 	})
 
 	Describe("Stop", func() {
-		It("Should write no status when told not to", func(ctx SpecContext) {
+		It("Should write no status when stopped", func(ctx SpecContext) {
 			rt := open(breaker.InfiniteRetries)
 			Expect(rt.Start(ctx, "cmd-6")).To(Succeed())
-			Expect(rt.Stop(false)).To(Succeed())
+			Expect(rt.Stop()).To(Succeed())
 			Expect(src.closes.Load()).To(BeEquivalentTo(1))
 			stat := retrieve(ctx)
 			Expect(stat.Message).To(Equal("Started task"))
@@ -547,9 +525,9 @@ var _ = Describe("ReadTask", func() {
 				Eventually(func(g Gomega) {
 					g.Expect(retrieve(ctx).Variant).To(Equal(status.VariantSuccess))
 				}).Should(Succeed())
-				Expect(rt.Stop(false)).To(Succeed())
+				Expect(rt.Stop()).To(Succeed())
 				Expect(written(ctx, framerSvc, dataCh)).
-					To(telem.MatchWrittenSeries(telem.NewSeriesV[float32](1, 2)))
+					To(MatchWrittenSeries(telem.NewSeriesV[float32](1, 2)))
 			},
 		)
 
@@ -568,7 +546,8 @@ var _ = Describe("ReadTask", func() {
 				}
 				Eventually(func() status.Variant { return retrieve(ctx).Variant }).
 					Should(Equal(status.VariantWarning))
-				Expect(rt.Stop(true)).To(Succeed())
+				Expect(rt.Exec(ctx, task.Command{Type: "stop", Key: "cmd-stop"})).
+					To(Succeed())
 				stat := retrieve(ctx)
 				Expect(stat.Variant).To(Equal(status.VariantSuccess))
 				Expect(stat.Details.Running).To(BeFalse())
@@ -630,9 +609,9 @@ var _ = Describe("ReadTask", func() {
 					g.Expect(stat.Variant).To(Equal(status.VariantError))
 					g.Expect(stat.Message).To(Equal("Failed to run task"))
 					g.Expect(stat.Description).To(Equal(fmt.Sprintf(
-						"frame must have exactly one series for each data channel "+
-							"associated with index %s, but is missing a series for "+
-							"channel %s: validation error",
+						"channel %s: frame must have exactly one series for each "+
+							"data channel of the index: channel %s: frame has no "+
+							"series for the channel: validation error",
 						name(idxCh), name(dataCh),
 					)))
 					g.Expect(stat.Details.Running).To(BeFalse())

@@ -12,17 +12,21 @@ package expression_test
 import (
 	stdcontext "context"
 	"fmt"
+	"math"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
+	"github.com/synnaxlabs/arc/analyzer/expression"
 	"github.com/synnaxlabs/arc/analyzer/testutil"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.lsp.dev/protocol"
 )
 
 // expectOperatorTypeError validates that code fails with an error mentioning
@@ -746,6 +750,15 @@ var _ = Describe("Expressions", func() {
 					result := identity(identity(identity(5)))
 				}
 			`),
+			Entry("a call added to a literal", `
+				func identity() {x f64} f64 {
+					return x
+				}
+
+				func testFunc() {
+					result := 2.0 + identity(5.0)
+				}
+			`),
 		)
 
 		DescribeTable(
@@ -866,6 +879,49 @@ var _ = Describe("Expressions", func() {
 					return x()
 				}
 			`, "cannot call non-function"),
+			Entry("calling an integer literal", `
+				func identity() {x i32} i32 {
+					return x
+				}
+
+				func testFunc() {
+					result := 1 + 2(identity(5))
+				}
+			`, "cannot call non-function 2"),
+			Entry("calling a float literal", `
+				func identity() {x f64} f64 {
+					return x
+				}
+
+				func testFunc() {
+					result := 2.0 + 1.0(identity(5.0))
+				}
+			`, "cannot call non-function 1.0"),
+			Entry("calling a parenthesized expression", `
+				func testFunc() {
+					result := (1 + 2)(3)
+				}
+			`, "cannot call non-function (1+2)"),
+			Entry("calling a type cast", `
+				func testFunc() {
+					result := f32(1)(2)
+				}
+			`, "cannot call non-function f32(1)"),
+			Entry("calling the result of a call", `
+				func identity() {x i32} i32 {
+					return x
+				}
+
+				func testFunc() {
+					result := identity(1)(2)
+				}
+			`, "cannot call non-function identity(1)"),
+			Entry("calling an indexed value", `
+				func testFunc() {
+					s series i32 := [1, 2, 3]
+					result := s[0](2)
+				}
+			`, "cannot call non-function s[0]"),
 		)
 
 		It(
@@ -949,6 +1005,48 @@ var _ = Describe("Expressions", func() {
 				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 				fn := MustSucceed(ctx.Scope.Resolve(ctx, "f"))
 				Expect(fn.Channels.Read).ToNot(BeEmpty())
+			},
+		)
+
+		It("Should record a channel read in a series literal element", func(
+			specCtx SpecContext,
+		) {
+			ast := MustSucceed(parser.Parse(`
+			func f() f32 {
+				y := [ch + 1.0]
+				return y[0]
+			}`))
+			ctx := context.NewRoot(specCtx, ast, NewRoot(nil, symbol.Symbol{
+				Name: "ch",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F32()),
+				ID:   10,
+			}))
+			analyzer.AnalyzeProgram(ctx)
+			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			fn := MustSucceed(ctx.Scope.Resolve(ctx, "f"))
+			Expect(fn.Channels.Read).To(HaveKey(uint32(10)))
+		})
+
+		It(
+			"Should record a call in a series literal element",
+			func(specCtx SpecContext) {
+				ast := MustSucceed(parser.Parse(`
+			func g() f32 {
+				return 1.0
+			}
+			func f() f32 {
+				y := [g()]
+				return y[0]
+			}`))
+				ctx := context.NewRoot(specCtx, ast, NewRoot(nil))
+				analyzer.AnalyzeProgram(ctx)
+				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				calls := make([]string, 0, len(*ctx.CallEdges))
+				for _, edge := range *ctx.CallEdges {
+					calls = append(calls, edge.Caller.Name+"->"+edge.Callee.Name)
+				}
+				Expect(calls).To(ContainElement("f->g"))
 			},
 		)
 
@@ -1119,6 +1217,49 @@ var _ = Describe("Expressions", func() {
 					x := arr[1:3]
 				}
 			`),
+			Entry("index with an i64 variable", `
+				func testFunc() {
+					arr series i32 := [1, 2, 3]
+					idx i64 := 1
+					x := arr[idx]
+				}
+			`),
+			Entry("index with a u8 variable", `
+				func testFunc() {
+					arr series i32 := [1, 2, 3]
+					idx u8 := 1
+					x := arr[idx]
+				}
+			`),
+			Entry("index with len", `
+				func testFunc() {
+					arr series i32 := [1, 2, 3]
+					x := arr[len(arr) - 1]
+				}
+			`),
+		)
+
+		DescribeTable("should reject a non-integer index or slice bound",
+			func(ctx SpecContext, index, got string) {
+				expectFailure(ctx, fmt.Sprintf(`
+				func testFunc() {
+					arr series i32 := [1, 2, 3]
+					f f64 := 1.0
+					g f32 := 1.0
+					b bool := true
+					s str := "a"
+					x := arr[%s]
+				}
+			`, index), nil, "series index must be an integer type, got "+got)
+			},
+			Entry("f64 variable", "f", "f64"),
+			Entry("f32 variable", "g", "f32"),
+			Entry("fractional literal", "1.5", ""),
+			Entry("integer-valued float literal", "1.0", ""),
+			Entry("bool", "b", "bool"),
+			Entry("string", "s", "str"),
+			Entry("slice start", "f:2", "f64"),
+			Entry("slice end", "0:g", "f32"),
 		)
 
 		It("Should reject index with undefined variable", func(ctx SpecContext) {
@@ -1373,6 +1514,30 @@ var _ = Describe("Expressions", func() {
 			`),
 		)
 
+		DescribeTable(
+			"Should reject a non-numeric power operand",
+			func(ctx SpecContext, expr, message string) {
+				expectFailure(
+					ctx,
+					"func f() {n f64} {\n    flags := [true]\n    words := [\"a\"]\n"+
+						"    nums := [1.0]\n    y := "+expr+"\n}",
+					nil,
+					message,
+				)
+			},
+			Entry("a bool base", "true ^ 2", "cannot use bool in ^ operation"),
+			Entry("a bool exponent", "n ^ false", "cannot use bool in ^ operation"),
+			Entry("a string base", `"a" ^ 2`, "cannot use str in ^ operation"),
+			Entry("a bool series", "flags ^ flags", "cannot use bool in ^ operation"),
+			Entry("a string series", "words ^ 2", "cannot use str in ^ operation"),
+			Entry("a numeric series base", "nums ^ 2.0", "cannot use series f64 in ^"),
+			Entry(
+				"a numeric series exponent",
+				"n ^ nums",
+				"cannot use series f64 in ^",
+			),
+		)
+
 		DescribeTable("invalid power expressions",
 			func(ctx SpecContext, code, expectedErrSubstring string) {
 				expectFailure(ctx, code, nil, expectedErrSubstring)
@@ -1576,6 +1741,10 @@ var _ = Describe("Expressions", func() {
 				Expect(warnings).To(HaveLen(warningCount))
 				for _, w := range warnings {
 					Expect(w.Message).To(ContainSubstring("is experimental"))
+					Expect(w.Code).To(Equal(codes.BoolCast.Code))
+					Expect(w.Fixes).To(HaveLen(1))
+					Expect(w.Fixes[0].Edits).To(HaveLen(1))
+					Expect(w.Fixes[0].Edits[0].NewText).To(Equal("u8(x)"))
 				}
 			},
 			Entry("u8 is the blessed target", "u8", 0),
@@ -1586,6 +1755,18 @@ var _ = Describe("Expressions", func() {
 			Entry("f32", "f32", 1),
 			Entry("f64", "f64", 1),
 		)
+
+		It("Should give no warning for a bool cast through u8", func(ctx SpecContext) {
+			ast := MustSucceed(parser.Parse(`
+				func testFunc() {
+					x bool := true
+					y := i32(u8(x))
+				}
+			`))
+			aCtx := context.NewRoot(ctx, ast, buildExpressionRoot(nil))
+			analyzer.AnalyzeProgram(aCtx)
+			Expect(*aCtx.Diagnostics).To(BeEmpty(), aCtx.Diagnostics.String())
+		})
 
 		DescribeTable("rejected boolean conversions",
 			func(ctx SpecContext, code string) {
@@ -1621,6 +1802,157 @@ var _ = Describe("Expressions", func() {
 			`),
 		)
 
+		DescribeTable(
+			"Should give a fix that changes a boolean conversion to a comparison",
+			func(ctx SpecContext, value, title, fixed string) {
+				format := "func f(x i32, y f64) {\n    z := %s\n}\n"
+				source := fmt.Sprintf(format, value)
+				aCtx := context.NewRoot(
+					ctx,
+					MustSucceed(parser.Parse(source)),
+					buildExpressionRoot(nil),
+				)
+				analyzer.AnalyzeProgram(aCtx)
+				errs := aCtx.Diagnostics.Errors()
+				Expect(errs).To(HaveLen(1))
+				Expect(errs[0].Code).To(Equal(codes.InvalidCast.Code))
+				Expect(errs[0].Fixes).ToNot(BeEmpty())
+				Expect(errs[0].Fixes[0].Title).To(Equal("Change to `" + title + "`"))
+				result := testutil.ApplyFix(source, errs[0].Fixes[0])
+				Expect(result).To(Equal(fmt.Sprintf(format, fixed)))
+				expectSuccess(ctx, result, nil)
+			},
+			Entry("integer", "bool(x)", "x != 0", "x != 0"),
+			Entry("float", "bool(y)", "y != 0", "y != 0"),
+			Entry("arithmetic", "bool(x + 1)", "x + 1 != 0", "x + 1 != 0"),
+			Entry("in parentheses", "(bool(x))", "x != 0", "(x != 0)"),
+			Entry("operand of not", "not bool(x)", "(x != 0)", "not (x != 0)"),
+			Entry(
+				"operand of and",
+				"bool(x) and y > 1.0",
+				"(x != 0)",
+				"(x != 0) and y > 1.0",
+			),
+			Entry("argument of a cast", "u8(bool(x))", "x != 0", "u8(x != 0)"),
+		)
+
+		DescribeTable(
+			"Should give a second fix with math.abs for a float",
+			func(ctx SpecContext, value, title, fixed string) {
+				format := "import math\nfunc f(x i32, y f64) {\n    z := %s\n}\n"
+				source := fmt.Sprintf(format, value)
+				aCtx := context.NewRoot(
+					ctx,
+					MustSucceed(parser.Parse(source)),
+					buildExpressionRoot(nil),
+				)
+				analyzer.AnalyzeProgram(aCtx)
+				errs := aCtx.Diagnostics.Errors()
+				Expect(errs).To(HaveLen(1))
+				Expect(errs[0].Code).To(Equal(codes.InvalidCast.Code))
+				Expect(errs[0].Fixes).To(HaveLen(2))
+				Expect(errs[0].Fixes[1].Title).To(Equal("Change to `" + title + "`"))
+				result := testutil.ApplyFix(source, errs[0].Fixes[1])
+				Expect(result).To(Equal(fmt.Sprintf(format, fixed)))
+				expectSuccess(ctx, result, nil)
+			},
+			Entry(
+				"float",
+				"bool(y)",
+				"math.abs(y - 1) < 0.01",
+				"math.abs(y - 1) < 0.01",
+			),
+			Entry(
+				"arithmetic",
+				"bool(y * 2.0)",
+				"math.abs(y * 2.0 - 1) < 0.01",
+				"math.abs(y * 2.0 - 1) < 0.01",
+			),
+			Entry(
+				"operand of not",
+				"not bool(y)",
+				"(math.abs(y - 1) < 0.01)",
+				"not (math.abs(y - 1) < 0.01)",
+			),
+			Entry(
+				"argument of a cast",
+				"u8(bool(y))",
+				"math.abs(y - 1) < 0.01",
+				"u8(math.abs(y - 1) < 0.01)",
+			),
+		)
+
+		DescribeTable(
+			"Should give a math.abs fix that fits the import of math",
+			func(ctx SpecContext, imports, title, fixed string) {
+				source := imports + "func f(y f64) {\n    z := bool(y)\n}\n"
+				aCtx := context.NewRoot(
+					ctx,
+					MustSucceed(parser.Parse(source)),
+					buildExpressionRoot(nil),
+				)
+				analyzer.AnalyzeProgram(aCtx)
+				errs := aCtx.Diagnostics.Errors()
+				Expect(errs).To(HaveLen(1))
+				Expect(errs[0].Fixes).To(HaveLen(2))
+				Expect(errs[0].Fixes[1].Title).To(Equal("Change to `" + title + "`"))
+				result := testutil.ApplyFix(source, errs[0].Fixes[1])
+				Expect(result).To(Equal(fixed))
+				expectSuccess(ctx, result, nil)
+			},
+			Entry(
+				"no import",
+				"",
+				"math.abs(y - 1) < 0.01",
+				"import math\n\nfunc f(y f64) {\n    z := math.abs(y - 1) < 0.01\n}\n",
+			),
+			Entry(
+				"an alias",
+				"import math as m\n",
+				"m.abs(y - 1) < 0.01",
+				"import math as m\nfunc f(y f64) {\n    z := m.abs(y - 1) < 0.01\n}\n",
+			),
+			Entry(
+				"an import of another module",
+				"import time\n",
+				"math.abs(y - 1) < 0.01",
+				"import (\n    time\n    math\n)\n\nfunc f(y f64) {\n    z := math.abs(y - 1) < 0.01\n}\n",
+			),
+		)
+
+		It("Should give no math.abs fix for an integer", func(ctx SpecContext) {
+			source := "import math\nfunc f(x i32) {\n    z := bool(x)\n}\n"
+			aCtx := context.NewRoot(
+				ctx,
+				MustSucceed(parser.Parse(source)),
+				buildExpressionRoot(nil),
+			)
+			analyzer.AnalyzeProgram(aCtx)
+			errs := aCtx.Diagnostics.Errors()
+			Expect(errs).To(HaveLen(1))
+			Expect(errs[0].Fixes).To(HaveLen(1))
+			Expect(errs[0].Fixes[0].Title).To(Equal("Change to `x != 0`"))
+		})
+
+		DescribeTable(
+			"Should give no fix for a boolean conversion of a bool or a string",
+			func(ctx SpecContext, declaration string) {
+				source := "func f() {\n    " + declaration + "\n    z := bool(x)\n}\n"
+				aCtx := context.NewRoot(
+					ctx,
+					MustSucceed(parser.Parse(source)),
+					buildExpressionRoot(nil),
+				)
+				analyzer.AnalyzeProgram(aCtx)
+				errs := aCtx.Diagnostics.Errors()
+				Expect(errs).To(HaveLen(1))
+				Expect(errs[0].Code).To(Equal(codes.InvalidCast.Code))
+				Expect(errs[0].Fixes).To(BeEmpty())
+			},
+			Entry("bool", "x bool := true"),
+			Entry("string", `x str := "hello"`),
+		)
+
 		DescribeTable("accepted bool to numeric casts",
 			func(ctx SpecContext, code string) {
 				expectSuccess(ctx, code, nil)
@@ -1640,7 +1972,7 @@ var _ = Describe("Expressions", func() {
 		)
 
 		It(
-			"Should reject the outer cast of a nested boolean conversion",
+			"Should report a nested boolean conversion one time",
 			func(ctx SpecContext) {
 				ast := MustSucceed(parser.Parse(`
 					func testFunc() {
@@ -1651,12 +1983,9 @@ var _ = Describe("Expressions", func() {
 				analyzer.AnalyzeProgram(aCtx)
 				Expect(aCtx.Diagnostics.Ok()).To(BeFalse())
 				errs := aCtx.Diagnostics.Errors()
-				Expect(errs).To(HaveLen(2))
+				Expect(errs).To(HaveLen(1))
 				Expect(errs[0].Message).To(
 					ContainSubstring("boolean conversions are not supported"),
-				)
-				Expect(errs[1].Message).To(
-					ContainSubstring("cannot cast invalid to str"),
 				)
 			},
 		)
@@ -1696,6 +2025,43 @@ var _ = Describe("Expressions", func() {
 				Entry("bool() of a literal", `bool(1) -> flag_out`),
 				Entry("bool() of a channel", `bool(sensor) -> flag_out`),
 				Entry("bool() nested in str()", `str(bool(sensor)) -> log_out`),
+			)
+
+			It("Should give a fix that makes the flow valid", func(ctx SpecContext) {
+				source := "bool(sensor) -> flag_out\n"
+				aCtx := context.NewRoot(
+					ctx,
+					MustSucceed(parser.Parse(source)),
+					buildExpressionRoot(flowChannels),
+				)
+				analyzer.AnalyzeProgram(aCtx)
+				errs := aCtx.Diagnostics.Errors()
+				Expect(errs).To(HaveLen(1))
+				Expect(errs[0].Fixes).To(HaveLen(2))
+				result := testutil.ApplyFix(source, errs[0].Fixes[0])
+				Expect(result).To(Equal("sensor != 0 -> flag_out\n"))
+				expectSuccess(ctx, result, flowChannels)
+			})
+
+			It(
+				"Should give a math.abs fix that makes the flow valid",
+				func(ctx SpecContext) {
+					source := "import math\nbool(sensor) -> flag_out\n"
+					aCtx := context.NewRoot(
+						ctx,
+						MustSucceed(parser.Parse(source)),
+						buildExpressionRoot(flowChannels),
+					)
+					analyzer.AnalyzeProgram(aCtx)
+					errs := aCtx.Diagnostics.Errors()
+					Expect(errs).To(HaveLen(1))
+					Expect(errs[0].Fixes).To(HaveLen(2))
+					result := testutil.ApplyFix(source, errs[0].Fixes[1])
+					Expect(result).To(Equal(
+						"import math\nmath.abs(sensor - 1) < 0.01 -> flag_out\n",
+					))
+					expectSuccess(ctx, result, flowChannels)
+				},
 			)
 
 			It("Should allow str() of a bool channel", func(ctx SpecContext) {
@@ -1916,15 +2282,253 @@ var _ = Describe("Expressions", func() {
 		)
 	})
 
+	Describe("Empty series operands", func() {
+		It("Should bind empty series to an arithmetic operator", func(ctx SpecContext) {
+			expectSuccess(ctx, "func f() {\na := []\nb := []\nz := a * b\n}", nil)
+		})
+
+		It("Should reject an empty series with a bool series", func(ctx SpecContext) {
+			expectFailure(
+				ctx,
+				"func f() {\nflags series bool := [true]\nz := [] * flags\n}",
+				nil,
+				"cannot use bool",
+			)
+		})
+	})
+
+	Describe("math.abs", func() {
+		extras := []symbol.Symbol{
+			{Name: "pressure", Kind: symbol.KindChannel, Type: types.Chan(types.F64())},
+		}
+		body := func(statement string) string {
+			return "import math\nfunc f(v f64, w f32, n i32, u u8) {\n" +
+				statement + "\n}"
+		}
+
+		DescribeTable(
+			"Should accept",
+			func(ctx SpecContext, statement string) {
+				expectSuccess(ctx, body(statement), extras)
+			},
+			Entry("f64", "a f64 := math.abs(v)"),
+			Entry("f32", "a f32 := math.abs(w)"),
+			Entry("a signed integer", "a i32 := math.abs(n)"),
+			Entry("an unsigned integer", "a u8 := math.abs(u)"),
+			Entry("a channel", "a f64 := math.abs(pressure)"),
+			Entry("an expression", "a f64 := math.abs(v - 1.5)"),
+			Entry("an integer literal", "a := math.abs(-3)"),
+			Entry("a float literal", "a := math.abs(-2.5)"),
+			Entry("a variable", "x := v * 2.0\na := math.abs(x)"),
+			Entry("a nested call", "a f64 := math.abs(math.abs(v) - 1.5)"),
+			Entry(
+				"two types in one function",
+				"a f64 := math.abs(v)\nb i32 := math.abs(n)",
+			),
+		)
+
+		DescribeTable(
+			"Should reject",
+			func(ctx SpecContext, statement, message string) {
+				expectFailure(ctx, body(statement), extras, message)
+			},
+			Entry("a bool", "a := math.abs(true)", "is not compatible"),
+			Entry("a string", "a := math.abs(\"x\")", "is not compatible"),
+			Entry("two arguments", "a := math.abs(v, v)", "too many arguments"),
+			Entry("no argument", "a := math.abs()", "missing required argument"),
+			Entry(
+				"a result of the wrong type",
+				"a i32 := math.abs(v)",
+				"type mismatch",
+			),
+		)
+	})
+
+	Describe("NaN and infinity", func() {
+		extras := []symbol.Symbol{
+			{Name: "nan", Kind: symbol.KindChannel, Type: types.Chan(types.F64())},
+			{Name: "inf", Kind: symbol.KindChannel, Type: types.Chan(types.F32())},
+		}
+		body := func(statement string) string {
+			return "import math\nfunc f() {v f64, w f32, n i32} {\n" +
+				"used := math.is_nan(v)\n" + statement + "\n}"
+		}
+
+		DescribeTable("Should accept",
+			func(ctx SpecContext, statement string) {
+				expectSuccess(ctx, body(statement), extras)
+			},
+			Entry("is_nan f64", "a := math.is_nan(v)"),
+			Entry("is_infinite f32", "a := math.is_infinite(w)"),
+			Entry("is_finite of a channel", "a := math.is_finite(nan)"),
+			Entry("is_nan in a boolean", "a := not math.is_nan(v) and v > 1.0"),
+			Entry("integer literal", "a := math.is_nan(3)"),
+			Entry("negated integer literal", "a := math.is_finite(-3)"),
+			Entry("integer arithmetic", "a := math.is_infinite(1 + 2)"),
+			Entry("f32 constant", "a f32 := math.inf"),
+			Entry("f64 constant", "a f64 := -math.inf"),
+			Entry("default f64", "a := math.nan\nb f64 := a"),
+			Entry("f32 and f64 uses", "a := w < math.inf and v < math.inf"),
+			Entry("f32 and f64 checks", "a := math.is_nan(w) and math.is_nan(v)"),
+			Entry("channels named nan and inf", "a := nan > 1.0 and inf < 2.0"),
+		)
+
+		DescribeTable("Should reject",
+			func(ctx SpecContext, statement, message string) {
+				expectFailure(ctx, body(statement), extras, message)
+			},
+			Entry("i32 argument", "a := math.is_nan(n)", "is not compatible"),
+			Entry("bool argument", "a := math.is_infinite(true)", "is not compatible"),
+			Entry("series argument",
+				"a := math.is_finite([1.5, 2.5])", "is not compatible"),
+			Entry("two arguments", "a := math.is_nan(v, v)", "too many arguments"),
+			Entry("i32 constant", "a i32 := math.inf", "not compatible with i32"),
+			Entry("i64 constant", "a i64 := -math.nan", "not compatible with i64"),
+			Entry("i32 comparison", "a := n < math.inf", "not compatible with i32"),
+			Entry("a call", "a := math.inf()", "cannot call non-function"),
+			Entry(
+				"an i32 cast",
+				"a := i32(math.nan)",
+				"cannot cast math.nan to i32: NaN and infinity have no integer value",
+			),
+			Entry("a negated i64 cast", "a := i64(-math.inf)", "no integer value"),
+			Entry("a member that does not exist", "a := math.nope", "undefined symbol"),
+		)
+
+		DescribeTable(
+			"Should reject a comparison with math.nan",
+			func(ctx SpecContext, expr, message string) {
+				ast := MustSucceed(parser.Parse(body("a := " + expr)))
+				aCtx := context.NewRoot(ctx, ast, buildExpressionRoot(extras))
+				analyzer.AnalyzeProgram(aCtx)
+				diags := aCtx.Diagnostics
+				if message == "" {
+					Expect(diags.Ok()).To(BeTrue(), diags.String())
+					return
+				}
+				Expect(*diags).To(HaveLen(1), diags.String())
+				d := (*diags)[0]
+				Expect(d.Code).To(Equal(codes.NaNComparison.Code))
+				Expect(d.Severity).To(Equal(protocol.DiagnosticSeverityError))
+				Expect(d.Message).To(ContainSubstring(message))
+				Expect(d.Message).To(ContainSubstring("math.is_nan"))
+			},
+			Entry(
+				"==",
+				"v == math.nan",
+				"comparison with NaN: == with math.nan is always false",
+			),
+			Entry(
+				"!=",
+				"v != math.nan",
+				"comparison with NaN: != with math.nan is always true, use not math.is_nan instead",
+			),
+			Entry(
+				"<",
+				"v < math.nan",
+				"comparison with NaN: < with math.nan is always false",
+			),
+			Entry(
+				">",
+				"math.nan > v",
+				"comparison with NaN: > with math.nan is always false",
+			),
+			Entry(
+				"<=",
+				"v <= -math.nan",
+				"comparison with NaN: <= with math.nan is always false",
+			),
+			Entry(
+				">=",
+				"w >= f32(math.nan)",
+				"comparison with NaN: >= with math.nan is always false",
+			),
+			Entry("not on an ordered comparison with math.inf", "v < math.inf", ""),
+			Entry("left side", "math.nan == w", "always false"),
+			Entry("parentheses on the left", "(math.nan) == v", "always false"),
+			Entry("parentheses on the right", "v == (math.nan)", "always false"),
+			Entry("nested parentheses", "v != ((math.nan))", "always true"),
+			Entry("negated", "v == -math.nan", "always false"),
+			Entry("negated in parentheses", "(-(math.nan)) == v", "always false"),
+			Entry("an f32 cast", "w == f32(math.nan)", "always false"),
+			Entry("an f64 cast", "f64(-math.nan) != v", "always true"),
+			Entry("an f64 cast with a unit", "v == f64 psi(math.nan)", "always false"),
+			Entry("not on is_nan", "math.is_nan(v)", ""),
+			Entry(
+				"the operator the compiler runs",
+				"v != math.nan == v",
+				"always false",
+			),
+			Entry("not on an operand the compiler skips", "v == 1.0 == math.nan", ""),
+			Entry("not on math.inf", "v == math.inf", ""),
+			Entry("not on -math.inf", "(v) == -(math.inf)", ""),
+			Entry("not on a channel named nan", "v == nan", ""),
+			Entry("not on v != v", "v != v", ""),
+		)
+
+		DescribeTable("Should give the check to write as the fix",
+			func(ctx SpecContext, expr, fix string) {
+				ast := MustSucceed(parser.Parse(body("a := " + expr)))
+				aCtx := context.NewRoot(ctx, ast, buildExpressionRoot(extras))
+				analyzer.AnalyzeProgram(aCtx)
+				Expect(*aCtx.Diagnostics).To(HaveLen(1), aCtx.Diagnostics.String())
+				d := (*aCtx.Diagnostics)[0]
+				if fix == "" {
+					Expect(d.Fixes).To(BeEmpty())
+					return
+				}
+				Expect(d.Fixes).To(HaveLen(1))
+				Expect(d.Fixes[0].Edits).To(HaveLen(1))
+				Expect(d.Fixes[0].Edits[0].NewText).To(Equal(fix))
+			},
+			Entry("==", "v == math.nan", "math.is_nan(v)"),
+			Entry("!=", "v != math.nan", "not math.is_nan(v)"),
+			Entry("the constant on the left", "math.nan == w", "math.is_nan(w)"),
+			Entry("a calculation", "v + 1.0 == math.nan", "math.is_nan(v + 1.0)"),
+			Entry("no fix for an ordered comparison", "v < math.nan", ""),
+		)
+
+		DescribeTable("Should name the module the code wrote",
+			func(ctx SpecContext, source, message string) {
+				custom := symbol.Symbol{Name: "custom", Kind: symbol.KindModule}
+				custom.AddChild(&symbol.Symbol{
+					Name:         "missing",
+					Kind:         symbol.KindConstant,
+					Type:         types.F64(),
+					DefaultValue: math.NaN(),
+				})
+				ast := MustSucceed(parser.Parse(source))
+				aCtx := context.NewRoot(ctx, ast, buildExpressionRoot(
+					[]symbol.Symbol{custom},
+				))
+				analyzer.AnalyzeProgram(aCtx)
+				Expect(*aCtx.Diagnostics).To(HaveLen(1), aCtx.Diagnostics.String())
+				Expect((*aCtx.Diagnostics)[0].Code).To(Equal(codes.NaNComparison.Code))
+				Expect((*aCtx.Diagnostics)[0].Message).To(Equal(message))
+			},
+			Entry(
+				"an import alias",
+				"import math as m\nfunc f() {v f64} {\n    a := v == m.nan\n}",
+				"comparison with NaN: == with m.nan is always false, use m.is_nan instead",
+			),
+			Entry(
+				"a module without is_nan",
+				"import custom\nfunc f() {v f64} {\n    a := v != custom.missing\n}",
+				"comparison with NaN: != with custom.missing is always true, "+
+					"use not is_nan from the math module instead",
+			),
+		)
+	})
+
 	Describe("Qualified Identifier Analysis", func() {
 		DescribeTable("valid qualified function calls",
 			func(ctx SpecContext, code string) { expectSuccess(ctx, code, nil) },
 			Entry("time.now()", `
 				import time
-				func testFunc() i64 { return time.now() }
+				func testFunc() i64 ns { return time.now() }
 			`),
 			Entry("bare now() (deprecated)", `
-				func testFunc() i64 { return now() }
+				func testFunc() i64 ns { return now() }
 			`),
 		)
 
@@ -1940,5 +2544,50 @@ var _ = Describe("Expressions", func() {
 				func testFunc() { x := time.nonexistent() }
 			`, "undefined symbol"),
 		)
+	})
+})
+
+var _ = Describe("TruthyCondition", func() {
+	DescribeTable("Should warn with the bool to write as the fix",
+		func(condition string, t types.Type, fix string) {
+			expr := MustSucceed(parser.ParseExpression(condition))
+			d := MustBeOk(expression.TruthyCondition(expr, expr, t))
+			Expect(d.Code).To(Equal(codes.TruthyCondition.Code))
+			Expect(d.Severity).To(Equal(protocol.DiagnosticSeverityWarning))
+			Expect(d.Message).To(Equal(
+				"non-boolean condition: deprecated, use an explicit " +
+					"comparison like x != 0",
+			))
+			Expect(d.Fixes).To(HaveLen(1))
+			Expect(d.Fixes[0].Edits).To(Equal([]protocol.TextEdit{
+				{Range: d.Range, NewText: fix},
+			}))
+		},
+		Entry("a nonzero integer", "1", types.I64(), "true"),
+		Entry("a nonzero float", "1.5", types.F64(), "true"),
+		Entry("a negative integer", "-3", types.I64(), "true"),
+		Entry("a unit literal", "5s", types.I64(), "true"),
+		Entry("a zero integer", "0", types.I64(), "false"),
+		Entry("a zero float", "0.0", types.F64(), "false"),
+		Entry("a zero unit literal", "0s", types.I64(), "false"),
+		Entry("a string", `"a"`, types.String(), "true"),
+		Entry("an empty string", `""`, types.String(), "false"),
+		Entry("a format string", `f"{x}"`, types.String(), `f"{x}" != ""`),
+		Entry("a number name", "x", types.I64(), "x != 0"),
+		Entry("a string name", "s", types.String(), `s != ""`),
+		Entry("a calculation", "x + 1", types.I64(), "x + 1 != 0"),
+	)
+
+	It("Should compare a condition that is not an expression with zero", func() {
+		condition := MustSucceed(parser.ParseExpression("gate"))
+		d := MustBeOk(expression.TruthyCondition(condition, nil, types.U8()))
+		Expect(d.Fixes).To(HaveLen(1))
+		Expect(d.Fixes[0].Edits[0].NewText).To(Equal("gate != 0"))
+	})
+
+	It("Should give no warning for a bool", func() {
+		expr := MustSucceed(parser.ParseExpression("true"))
+		_, ok := expression.TruthyCondition(expr, expr, types.Bool())
+		Expect(ok).To(BeFalse())
 	})
 })

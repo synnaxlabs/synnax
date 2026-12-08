@@ -7,27 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type log } from "@synnaxlabs/client";
-import { type Menu } from "@synnaxlabs/lyra/menu";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { primitive, TimeSpan } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import type { log } from "@synnaxlabs/client";
+import type { Menu } from "@synnaxlabs/lyra/menu";
+import type { ReactElement } from "react";
 
-import { streamMultiChannelLog } from "@/log/aether/telem/sources";
+import { streamMultiChannelLog } from "@/log/aether";
 import { Base, type BaseProps } from "@/log/Base";
 import { use, useRedo, useUndo } from "@/log/queries";
 import { useKey } from "@/log/Suspended";
 
-const DEFAULT_RETENTION = TimeSpan.days(7);
-const PRELOAD = TimeSpan.seconds(30);
-
-const useUndoRedo = (
-  key: log.Key,
-  enabled?: Triggers.Condition,
-): Menu.UndoRedoItemsProps => {
+const useUndoRedo = (key: log.Key): Menu.UndoRedoItemsProps => {
   const { undo, canUndo } = useUndo({ key });
   const { redo, canRedo } = useRedo({ key });
-  Triggers.useUndoRedo({ undo, redo, enabled });
   return { undo, redo, canUndo, canRedo };
 };
 
@@ -36,40 +27,37 @@ export interface LogProps extends Omit<
   | "channels"
   | "telem"
   | "channelNamesHidden"
-  | "receiptTimestampHidden"
+  | "timestampsHidden"
   | "timestampPrecision"
+  | "timeZone"
 > {}
 
 // Log is the connected log visualization. It reads the full log document from the
 // Pluto flux store keyed by the surrounding Log scope, builds the streaming telemetry
-// source internally, and renders the Base primitive. Cmd+Z / Cmd+Shift+Z are wired to
-// undo and redo, gated by enableTriggers. The component suspends until the record is in
-// cache, so callers must render it within a Log.Suspended boundary.
-export const Log = ({ enableTriggers, ...rest }: LogProps): ReactElement | null => {
+// source internally, and renders the Base primitive with undo and redo for the log. The
+// component suspends until the record is in cache, so callers must render it within a
+// Log.Suspended boundary.
+export const Log = (props: LogProps): ReactElement | null => {
   const key = useKey();
-  const { channels, channelNamesHidden, receiptTimestampHidden, timestampPrecision } =
-    use({
-      key,
-    });
-  const undoRedo = useUndoRedo(key, enableTriggers);
-  // A channel entry with key 0 is an unconfigured placeholder row; the telem source
-  // must not subscribe to it.
-  const activeChannels = channels.filter((e) => !primitive.isZero(e.channel));
-  const telem = streamMultiChannelLog({
-    channels: [],
-    timeSpan: PRELOAD,
-    keepFor: DEFAULT_RETENTION,
-  });
+  const {
+    channels,
+    channelNamesHidden,
+    timestampsHidden,
+    timestampPrecision,
+    timeZone,
+  } = use({ key });
+  const undoRedo = useUndoRedo(key);
+  const telem = streamMultiChannelLog({ channels: [] });
   return (
     <Base
       telem={telem}
-      channels={activeChannels}
+      channels={channels}
       channelNamesHidden={channelNamesHidden}
-      receiptTimestampHidden={receiptTimestampHidden}
+      timestampsHidden={timestampsHidden}
       timestampPrecision={timestampPrecision}
-      enableTriggers={enableTriggers}
+      timeZone={timeZone}
       undoRedo={undoRedo}
-      {...rest}
+      {...props}
     />
   );
 };

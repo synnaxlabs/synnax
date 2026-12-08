@@ -9,20 +9,19 @@
 
 import { alamos } from "@synnaxlabs/alamos";
 
-import { type status } from "@/status/aether";
-import { type CanvasVariant } from "@/vis/render/context";
+import type { status } from "@/status/aether";
+import type { CanvasVariant } from "@/vis/render/context";
 
 /**
- * A function that executes the render in the loop. This function can return an
- * optional cleanup that is executed before the next render. This cleanup function will
- * be passed the signature of the previous render request.
+ * Renders a component. It can return a cleanup, which runs before the next render with
+ * the same key.
  */
 export interface Renderer {
   (): Cleanup | void;
 }
 
 /**
- * A request to render a component in the aether visualization tree. Submit a complete
+ * A request to render a component in the Aether visualization tree. Submit a complete
  * version of this request to the {@link Loop} to render a component.
  */
 export interface Request {
@@ -39,16 +38,12 @@ export interface Request {
   priority: Priority;
   /**
    * A list of canvases that the component is requesting to render to. This provides
-   * information to cleanup functions about which canvases to clear. The component should
-   * ONLY render to these canvases, otherwise the cleanup function may unnecessarily
-   * clear canvases that should persist.
+   * information to cleanup functions about which canvases to clear. The component
+   * should ONLY render to these canvases, otherwise the cleanup function may
+   * unnecessarily clear canvases that should persist.
    */
   canvases: CanvasVariant[];
-  /**
-   * An async function that performs the render. This function can return an optional
-   * cleanup that is executed before the next render. This cleanup function will be
-   * passed the signature of the previous render request.
-   */
+  /** Draws the component. See {@link Renderer}. */
   render: Renderer;
 }
 
@@ -82,11 +77,13 @@ const add = (requests: Map<string, Request>, req: Request): void => {
 interface LoopParams {
   handleError: status.ErrorHandler;
   afterRender?: () => void;
+  /** Runs after every frame, even an empty one, with the canvases that it drew on. */
+  present?: (drawn: Set<CanvasVariant>) => void;
   instrumentation?: alamos.Instrumentation;
 }
 
 /**
- * Implements the main rendering loop for Synnax's aether components, accepting requests
+ * Implements the main rendering loop for Synnax's Aether components, accepting requests
  * into a queue and rendering them in sync with the browser animation frame.
  */
 export class Loop {
@@ -98,9 +95,10 @@ export class Loop {
   private readonly cleanups = new Map<string, PendingCleanup[]>();
   /** A callback to run after each render call. */
   private readonly afterRender?: () => void;
+  private readonly present?: (drawn: Set<CanvasVariant>) => void;
   /** Instrumentation for logging, tracing, metrics, etc. */
   private readonly instrumentation: alamos.Instrumentation;
-  /** A function to add status to the status bar. */
+  /** Reports an error that a render throws. */
   private readonly handleError: status.ErrorHandler;
   /**
    * While true, the loop holds back afterRender and every request that draws on the GL
@@ -110,10 +108,12 @@ export class Loop {
 
   constructor({
     afterRender,
+    present,
     instrumentation = alamos.Instrumentation.NOOP,
     handleError,
   }: LoopParams) {
     this.afterRender = afterRender;
+    this.present = present;
     this.instrumentation = instrumentation;
     this.handleError = handleError;
     this.start();
@@ -131,7 +131,6 @@ export class Loop {
     add(this.requests, req);
   }
 
-  /** Execute the render. */
   private render(): void {
     const { requests, held } = this;
     if (this.glLost)
@@ -145,11 +144,15 @@ export class Loop {
       held.forEach((req, key) => requests.set(key, req));
       held.clear();
     }
-    if (requests.size === 0) return;
-    this.runCleanupsSync();
-    this.renderSync();
-    requests.clear();
-    if (!this.glLost) this.afterRender?.();
+    const drawn = new Set<CanvasVariant>();
+    requests.forEach((req) => req.canvases.forEach((c) => drawn.add(c)));
+    if (requests.size > 0) {
+      this.runCleanupsSync();
+      this.renderSync();
+      requests.clear();
+      if (!this.glLost) this.afterRender?.();
+    }
+    this.present?.(drawn);
   }
 
   private runCleanupsSync(): void {
@@ -170,7 +173,6 @@ export class Loop {
   }
 
   private renderSync() {
-    /** Render components. */
     const { requests } = this;
     requests.forEach((req) => {
       try {
@@ -186,7 +188,6 @@ export class Loop {
     });
   }
 
-  /** Starts the rendering loop. */
   private start(): void {
     const render = () => {
       try {

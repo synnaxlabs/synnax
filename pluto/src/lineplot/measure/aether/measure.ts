@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type theme } from "@synnaxlabs/lyra/theme";
+import type { theme } from "@synnaxlabs/lyra/theme";
 import {
   bounds,
   box,
@@ -22,8 +22,9 @@ import { z } from "zod";
 
 import { aether } from "@/aether/aether";
 import { theming } from "@/theming/aether";
+import { axis } from "@/vis/axis";
 import { Draw2D } from "@/vis/draw2d";
-import { type FindResult } from "@/vis/line/aether/line";
+import type { line } from "@/vis/line/aether";
 import { render } from "@/vis/render";
 
 export const modeZ = z.enum(["one", "two"]);
@@ -38,15 +39,16 @@ export const measureStateZ = z.object({
     .union([
       color.colorZ,
       z.object({
-        verticalLine: color.colorZ.default(color.ZERO),
-        horizontalLine: color.colorZ.default(color.ZERO),
-        obliqueLine: color.colorZ.default(color.ZERO),
+        verticalLine: color.colorZ.optional(),
+        horizontalLine: color.colorZ.optional(),
+        obliqueLine: color.colorZ.optional(),
       }),
     ])
-    .optional()
-    .default(color.ZERO),
+    .optional(),
   strokeWidth: z.number().default(1),
   strokeDash: z.number().default(2),
+  /** True when x is a span from a zero, shown as T+ time. */
+  relative: z.boolean().default(false),
 });
 
 interface InternalState {
@@ -133,16 +135,18 @@ const POINT_LABEL_SPACING = 8;
 const TIME_FORMAT_THRESHOLD = TimeSpan.milliseconds(10);
 
 export interface MeasureProps {
-  findByXDecimal: (target: number) => FindResult[];
-  findByXValue: (target: number) => FindResult[];
+  findByXDecimal: (target: number) => line.FindResult[];
+  findByXValue: (target: number) => line.FindResult[];
+  /** @returns true when a closed break lies between the points one and two. */
+  closedBetween: (one: line.FindResult, two: line.FindResult) => boolean;
   region: box.Box;
 }
 
 export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
   static readonly TYPE = "measure";
-  schema = measureStateZ;
+  override schema = measureStateZ;
 
-  afterUpdate(ctx: aether.Context): void {
+  override afterUpdate(ctx: aether.Context): void {
     const renderCtx = render.Context.use(ctx);
     this.internal.theme = theming.use(ctx);
     this.internal.renderCtx = renderCtx;
@@ -152,39 +156,28 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
     this.internal.dotColorContrast = this.internal.theme.colors.textInverted;
   }
 
-  afterDelete(ctx: aether.Context): void {
+  override afterDelete(ctx: aether.Context): void {
     render.request(ctx, "layout");
   }
 
-  private get verticalLineColor(): color.Color {
-    if (color.isColor(this.state.color)) {
-      if (color.isZero(this.state.color)) return this.internal.theme.colors.gray.l9;
-      return this.state.color;
-    }
+  private lineColor(
+    line: "verticalLine" | "horizontalLine" | "obliqueLine",
+  ): color.Color {
+    const c = this.state.color;
+    const lineColor = c == null || color.isColor(c) ? c : c[line];
+    return lineColor ?? this.internal.theme.colors.gray.l9;
+  }
 
-    if (color.isZero(this.state.color.verticalLine))
-      return this.internal.theme.colors.gray.l9;
-    return this.state.color.verticalLine;
+  private get verticalLineColor(): color.Color {
+    return this.lineColor("verticalLine");
   }
 
   private get horizontalLineColor(): color.Color {
-    if (color.isColor(this.state.color)) {
-      if (color.isZero(this.state.color)) return this.internal.theme.colors.gray.l9;
-      return this.state.color;
-    }
-    if (color.isZero(this.state.color.horizontalLine))
-      return this.internal.theme.colors.gray.l9;
-    return this.state.color.horizontalLine;
+    return this.lineColor("horizontalLine");
   }
 
   private get obliqueLineColor(): color.Color {
-    if (color.isColor(this.state.color)) {
-      if (color.isZero(this.state.color)) return this.internal.theme.colors.gray.l9;
-      return this.state.color;
-    }
-    if (color.isZero(this.state.color.obliqueLine))
-      return this.internal.theme.colors.gray.l9;
-    return this.state.color.obliqueLine;
+    return this.lineColor("obliqueLine");
   }
 
   private findPoint(
@@ -193,11 +186,10 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
     cachedData: xy.XY | null,
     cachedClick: xy.XY | null,
     s: scale.XY,
-  ): FindResult | null {
+  ): line.FindResult | null {
     const clickChanged = cachedClick != null && !xy.equals(clickPos, cachedClick);
 
     if (cachedData != null && !clickChanged) {
-      // We have cached data AND click hasn't changed - use cached data only
       const results = props
         .findByXValue(cachedData.x)
         .filter((r) => Number.isFinite(r.value.x) && Number.isFinite(r.value.y));
@@ -208,7 +200,6 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
       return null;
     }
 
-    // Either no cached data OR click changed - search by decimal position
     const scaled = s.pos(clickPos);
     const values = props
       .findByXDecimal(scaled.x)
@@ -219,7 +210,7 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
     )[0];
   }
 
-  private find(props: MeasureProps): [FindResult, FindResult] | null {
+  private find(props: MeasureProps): [line.FindResult, line.FindResult] | null {
     const { one, two } = this.state;
     if (one == null || two == null) return null;
     const { dataOne, dataTwo, clickOne, clickTwo } = this.internal;
@@ -278,7 +269,7 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
       position: xy.translate(box.topRight(region), [-padding.x - 1, padding.y - 1]),
       level: "small",
       justify: "right",
-      code: true,
+      variant: "numeric",
       shade: 10,
     });
   }
@@ -287,7 +278,7 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
     position: xy.XY,
     xValue: string,
     yValue: string,
-    slopeValue: string,
+    slopeValue: string | null,
     viewRegion: box.Box,
     centered: boolean,
   ): void {
@@ -295,11 +286,16 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
     const padding = xy.construct(LABEL_CONTAINER_PADDING);
 
     const labelWidth = LABEL_CHAR_WIDTH * 5; // "Slope" is longest at 5 chars
-    const maxValueLength = Math.max(xValue.length, yValue.length, slopeValue.length);
+    const maxValueLength = Math.max(
+      xValue.length,
+      yValue.length,
+      slopeValue?.length ?? 0,
+    );
     const width =
       labelWidth + maxValueLength * VALUE_CHAR_WIDTH + padding.x * LABEL_VALUE_SPACING;
     const lineHeight = LABEL_CONTAINER_HEIGHT;
-    const height = lineHeight * 3 + padding.y * 2;
+    const rows = slopeValue == null ? 2 : 3;
+    const height = lineHeight * rows + padding.y * 2;
 
     let region: box.Box;
     if (centered) {
@@ -308,7 +304,7 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
     } else {
       region = box.construct(position, width, height);
 
-      // Check if label goes outside the view region on the right, if so flip it to the left
+      // A label past the right of the view region flips to the left.
       if (box.right(region) > box.right(viewRegion)) {
         const flippedPos = xy.translateX(
           position,
@@ -341,6 +337,7 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
       leftOffset: 0,
     });
 
+    if (slopeValue == null) return;
     this.drawPointLabelRow({
       region,
       label: "Slope",
@@ -374,7 +371,7 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
       ]),
       level: "small",
       justify: "right",
-      code: true,
+      variant: "numeric",
       shade: 10,
     });
   }
@@ -384,7 +381,9 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
       params;
     const { draw, theme } = this.internal;
     const ts = new TimeStamp(value.x);
-    const xValue = ts.toString(ts.formatBySpan(xDist), "local");
+    const xValue = this.state.relative
+      ? axis.formatRelativeTime(value.x, Number(TimeSpan.MILLISECOND.valueOf()))
+      : ts.toString(ts.formatBySpan(xDist), "local");
     const yValue = `${math.smartRound(value.y, bounds)} ${units ?? ""}`;
 
     const pointText = `${pointNumber}`;
@@ -456,12 +455,12 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
   private drawPointMarker(position: xy.XY, pointColor: color.Color): void {
     const { draw } = this.internal;
     draw.circle({
-      fill: color.setAlpha(pointColor, POINT_CIRCLE_ALPHA_OUTER),
+      fill: color.setOpacity(pointColor, POINT_CIRCLE_ALPHA_OUTER),
       radius: POINT_CIRCLE_RADIUS_OUTER,
       position,
     });
     draw.circle({
-      fill: color.setAlpha(pointColor, POINT_CIRCLE_ALPHA_MID),
+      fill: color.setOpacity(pointColor, POINT_CIRCLE_ALPHA_MID),
       radius: POINT_CIRCLE_RADIUS_MID,
       position,
     });
@@ -528,7 +527,7 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
 
     const position = s.reverse().pos(v.position);
     draw.circle({
-      stroke: color.setAlpha(v.color, 1),
+      stroke: color.setOpacity(v.color, 1),
       strokeWidth: HOVER_CIRCLE_STROKE_WIDTH,
       lineDash: HOVER_CIRCLE_LINE_DASH,
       radius: HOVER_CIRCLE_OUTER_RADIUS,
@@ -560,13 +559,13 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
     const onePos = s.pos(oneValue.position);
     const twoPos = s.pos(twoValue.position);
 
-    const xDistRaw = Math.abs(oneValue.value.x - twoValue.value.x);
+    const xDistRaw = twoValue.value.x - oneValue.value.x;
     const yDistRaw = twoValue.value.y - oneValue.value.y;
     const yDist = Math.abs(yDistRaw);
     if (!Number.isFinite(xDistRaw) || !Number.isFinite(yDist)) return;
 
-    const xDist = new TimeSpan(xDistRaw);
-    const slope = yDistRaw / xDist.seconds;
+    const xDist = new TimeSpan(Math.abs(xDistRaw));
+    const slope = yDistRaw / new TimeSpan(xDistRaw).seconds;
 
     const xPixelDist = Math.abs(onePos.x - twoPos.x);
     const yPixelDist = Math.abs(onePos.y - twoPos.y);
@@ -591,13 +590,16 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
       lineWidth: strokeWidth,
     });
 
-    draw.line({
-      start: xy.construct(onePos.x, onePos.y),
-      end: xy.construct(twoPos.x, twoPos.y),
-      stroke: this.obliqueLineColor,
-      lineDash: strokeDash,
-      lineWidth: strokeWidth,
-    });
+    // No line joins data across a closed break, so neither does the oblique line.
+    const broken = props.closedBetween(oneValue, twoValue);
+    if (!broken)
+      draw.line({
+        start: xy.construct(onePos.x, onePos.y),
+        end: xy.construct(twoPos.x, twoPos.y),
+        stroke: this.obliqueLineColor,
+        lineDash: strokeDash,
+        lineWidth: strokeWidth,
+      });
 
     this.drawPointMarker(onePos, oneValue.color);
     this.drawPointMarker(twoPos, twoValue.color);
@@ -606,27 +608,31 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
     const trunc = xDist.lessThan(TIME_FORMAT_THRESHOLD)
       ? TimeSpan.MICROSECOND
       : TimeSpan.MILLISECOND;
-    const xValue = xDist.truncate(trunc).toString();
-    let slopeValue = math
-      .smartRound(slope, bounds.construct(Math.abs(slope)))
-      .toString();
-    if (oneValue.units != null && oneValue.units.length > 0)
+    let xValue = xDist.truncate(trunc).toString();
+    if (broken) xValue += " //";
+    let slopeValue: string | null = broken
+      ? null
+      : math.smartRound(slope, bounds.construct(Math.abs(slope))).toString();
+    if (slopeValue != null && oneValue.units != null && oneValue.units.length > 0)
       slopeValue += ` ${oneValue.units} / s`;
 
     if (isVeryClose) {
-      // Draw combined label when points are very close
       const centerPos = xy.construct(
         (onePos.x + twoPos.x) / 2,
         (onePos.y + twoPos.y) / 2,
       );
 
-      // Calculate combined label dimensions
       const labelWidth = LABEL_CHAR_WIDTH * 6; // "Slope" is longest at 6 chars, "ΔX" and "ΔY" are 2 chars each
-      const maxValueLength = Math.max(xValue.length, yValue.length, slopeValue.length);
+      const maxValueLength = Math.max(
+        xValue.length,
+        yValue.length,
+        slopeValue?.length ?? 0,
+      );
       const padding = LABEL_CONTAINER_PADDING;
       const combinedWidth =
         labelWidth + maxValueLength * VALUE_CHAR_WIDTH + padding * LABEL_VALUE_SPACING;
-      const combinedHeight = LABEL_CONTAINER_HEIGHT * 3 + padding * 2;
+      const combinedHeight =
+        LABEL_CONTAINER_HEIGHT * (slopeValue == null ? 2 : 3) + padding * 2;
 
       const centeredCombinedRegion = box.construct(
         xy.translate(centerPos, [-combinedWidth / 2, -combinedHeight / 2]),
@@ -634,7 +640,7 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
         combinedHeight,
       );
 
-      // Calculate point label regions (same logic as drawPointLabel)
+      // The point label regions use the logic of drawPointLabel.
       const oneIsTop = onePos.y < twoPos.y;
       const pointLabelWidth = 150; // Approximate conservative estimate
       const pointLabelHeight = LABEL_CONTAINER_HEIGHT * 2 + padding * 2;
@@ -657,7 +663,6 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
         pointLabelHeight,
       );
 
-      // Check if centered combined label would overlap with point labels
       const overlapsOne =
         box.area(box.intersection(centeredCombinedRegion, oneLabelRegion)) > 0;
       const overlapsTwo =
@@ -694,15 +699,17 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
       );
       this.drawLabelValue("ΔX", xValue, xy.translateX(xLabelPos, -15), xLabelColor);
 
-      const slopeLabelPos = this.calculateSlopeLabelPosition({
-        basePos: xy.construct((onePos.x + twoPos.x) / 2, (onePos.y + twoPos.y) / 2),
-        yLabelPos,
-        isVeryClose,
-        isHorizontal,
-        xPixelDist,
-        yPixelDist,
-      });
-      this.drawLabelValue("Slope", slopeValue, slopeLabelPos, slopeLabelColor);
+      if (slopeValue != null) {
+        const slopeLabelPos = this.calculateSlopeLabelPosition({
+          basePos: xy.construct((onePos.x + twoPos.x) / 2, (onePos.y + twoPos.y) / 2),
+          yLabelPos,
+          isVeryClose,
+          isHorizontal,
+          xPixelDist,
+          yPixelDist,
+        });
+        this.drawLabelValue("Slope", slopeValue, slopeLabelPos, slopeLabelColor);
+      }
     }
 
     const oneIsTop = onePos.y < twoPos.y;

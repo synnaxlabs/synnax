@@ -9,19 +9,18 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import { useCreateRead } from "@/feature/opcua/task/Read";
-import { useCreateWrite } from "@/feature/opcua/task/Write";
+import { useCreateRead, useCreateWrite } from "@/feature/opcua/task/create";
 import { Task } from "@/platform/task";
 
 const CreateReadCommand = Task.createCommand({
-  key: "opc_ua_create_read_task",
+  key: "opcua_create_read_task",
   name: "Create OPC UA read task",
   icon: <Icon.Logo.OPCUA />,
   useOnSelect: useCreateRead,
 });
 
 const CreateWriteCommand = Task.createCommand({
-  key: "opc_ua_create_write_task",
+  key: "opcua_create_write_task",
   name: "Create OPC UA write task",
   icon: <Icon.Logo.OPCUA />,
   useOnSelect: useCreateWrite,

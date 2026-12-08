@@ -10,21 +10,25 @@
 package ranger_test
 
 import (
+	"context"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 func TestRanger(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Ranger Suite", SuiteConfig())
 }
 
@@ -32,29 +36,45 @@ var (
 	db       *gorp.DB
 	svc      *ranger.Service
 	w        ranger.Writer
-	otg      *ontology.Ontology
 	tx       gorp.Tx
 	labelSvc *label.Service
+	colorSvc *color.Service
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	db = DeferClose(gorp.Wrap(memkv.New()))
-	otg = MustOpen(ontology.Open(ctx, ontology.Config{DB: db}))
+	StartRun(db.Run)
 	g := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB: db, Ontology: otg,
+		NameRules: channeltestutil.NameRules(),
+		DB:        db,
 	}))
 	labelSvc = MustOpen(label.OpenService(ctx, label.ServiceConfig{
-		DB: db, Ontology: otg, Group: g,
+		DB: db,
+	}))
+	colorSvc = MustOpen(color.OpenService(ctx, color.ServiceConfig{
+		DB: db, Group: g,
 	}))
 	svc = MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
-		DB: db, Ontology: otg, Group: g, Label: labelSvc,
+		DB: db, Group: g,
 	}))
 })
 
-var _ = BeforeEach(func() {
+func openTx() {
 	tx = DeferClose(db.OpenTx())
 	w = svc.NewWriter(tx)
-})
+}
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+// dispatch runs Writer.Apply in a transaction of its own.
+func dispatch(
+	ctx context.Context,
+	key ranger.Key,
+	dispatchKey string,
+	acts []ranger.Action,
+) error {
+	return db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.NewWriter(tx).WithDispatchKey(dispatchKey).Apply(ctx, key, acts...)
+	})
+}

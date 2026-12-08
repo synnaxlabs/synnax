@@ -11,143 +11,203 @@ package gorp
 
 import (
 	"context"
-	"io"
-	"iter"
+	"slices"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp/internal/key"
-	"github.com/synnaxlabs/x/change"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/kv"
-	"github.com/synnaxlabs/x/observe"
-	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/types"
 	"go.uber.org/zap"
 )
 
 // TableConfig configures a Table opened via OpenTable.
 type TableConfig[K Key, E Entry[K]] struct {
-	// DB is the gorp DB the Table is backed by.
+	// DB is the Gorp DB the Table is backed by.
 	DB *DB
 	// Migrations is the ordered set of versioned migrations to run before the Table is
 	// usable. Already-applied migrations are skipped.
 	Migrations []Migration
-	// Indexes is the set of secondary indexes to register on this table. Each index is
-	// populated at open time from the current table contents, then kept in sync via the
-	// table's observer pipeline for the lifetime of the table. See NewLookupIndex,
-	// NewSortedIndex, and NewSearchIndex for constructing index values.
+	// Indexes is the set of secondary indexes to register on this table. DB.Run
+	// populates each index from one scan of the table after OpenTable returns, then
+	// every write to the table's entries keeps it in sync while the table is open. See
+	// NewLookupIndex, NewSortedIndex, and NewSearchIndex for constructing index values.
 	Indexes []Index[K, E]
+	// Name names the table for references. A Reference names its target tables by
+	// this name, and two open tables on one DB cannot share it. Defaults to the name
+	// of E.
+	Name string
+	// References are the fields of E that hold the keys of other entries. See
+	// NewKeyReference and NewTargetReference.
+	References []Reference[K, E]
+	// OnRewrite runs in the transaction of each delete that detaches, drops, or inlines
+	// a target in an entry of the table, and of each Retarget that moves an entry to a
+	// new target, after Gorp writes the entry. It gets the entry as written. An error
+	// fails the delete or the Retarget.
+	OnRewrite func(ctx context.Context, tx Tx, e E) error
+	// OnTargetSet maps the name of a table to a hook. The hook runs in the transaction
+	// of each write that sets an entry of that table which an entry of this table holds
+	// through a Use reference, or through a chain of them, after Gorp writes it, with
+	// the holding entry. Hooks of nearer holders run first. A holding entry's hook runs
+	// once for each entry that the write sets, so a hook must be idempotent. An error
+	// fails the write.
+	OnTargetSet map[string]func(ctx context.Context, tx Tx, e E) error
+	// Issued reports whether the table issued key k: a deleted entry's key counts, and
+	// a key the table has not issued yet does not. A Weak reference may point at the
+	// table only when Issued is set.
+	Issued func(k K) bool
 	// Instrumentation is used for migration and populate logging.
 	alamos.Instrumentation
 }
 
 // Table provides a strongly typed interface for a specific entry type within a Gorp DB.
 type Table[K Key, E Entry[K]] struct {
-	// db is the gorp DB the Table reads and writes through.
+	// db is the Gorp DB the Table reads and writes through.
 	db *DB
-	// keyPrefix is the gorp key prefix for entry type E.
+	// keyPrefix is the Gorp key prefix for entry type E.
 	keyPrefix []byte
-	// indexes is the set of secondary indexes registered on the Table.
+	// indexes is the set of secondary indexes registered on the Table, references
+	// included.
 	indexes []Index[K, E]
-	// disconnectObserver releases the index observer subscription. Nil when no observer
-	// was installed.
-	disconnectObserver func()
-	// populateShutdown cancels the populate context and waits for the populate routine
-	// to exit. Nil when the table has no indexes.
-	populateShutdown io.Closer
+	// name is the name of the table in the DB's registry.
+	name string
+	// references are the references registered on the Table.
+	references []Reference[K, E]
+	// uniques are the unique indexes of the Table, which its checked writes check.
+	uniques []checkedIndex[K, E]
+	// registered is true when the table is in the DB's registry.
+	registered bool
+	// closing closes when Close starts, to stop the populate of the indexes. Nil when
+	// the table has no indexes.
+	closing chan struct{}
+	// populated closes when the populate of the indexes returns.
+	populated chan struct{}
+	// onRewrite is TableConfig.OnRewrite.
+	onRewrite func(ctx context.Context, tx Tx, e E) error
+	// onTargetSet is TableConfig.OnTargetSet.
+	onTargetSet map[string]func(ctx context.Context, tx Tx, e E) error
+	// issuedKey is TableConfig.Issued.
+	issuedKey func(k K) bool
 }
 
-// Close disconnects the table's index observer, cancels any running populate goroutine,
-// waits for it to exit, and releases related resources.
+// Close stops the populate of the indexes of the table, waits for it to return, and
+// releases related resources.
 func (t *Table[K, E]) Close() error {
-	var err error
-	if t.populateShutdown != nil {
-		err = t.populateShutdown.Close()
-		t.populateShutdown = nil
+	t.unregister()
+	if len(t.indexes) > 0 {
+		t.db.registry.removeIndexed(t.keyPrefix, t)
 	}
-	if t.disconnectObserver != nil {
-		t.disconnectObserver()
-		t.disconnectObserver = nil
+	if t.closing != nil {
+		close(t.closing)
+		<-t.populated
+		t.closing = nil
 	}
-	return err
+	return nil
 }
 
-// OpenTable creates or opens a table for the given entry type. It runs any provided
-// versioned migrations followed by key migrations to ensure entries are stored under
-// the current prefix and key encoding format. After migrations complete, OpenTable
-// returns immediately; any secondary indexes in cfg.Indexes are populated
-// asynchronously by a background goroutine that scans the table once and feeds every
-// index from the same scan.
+// OpenTable creates or opens a table for the given entry type. It runs the migrations
+// in cfg.Migrations that have not yet run. After migrations complete, OpenTable
+// returns immediately; DB.Run populates any secondary indexes in cfg.Indexes from one
+// scan of the table. For a table with indexes or references, OpenTable waits for DB.Run
+// to start, and returns an error when ctx ends first or DB.Run has stopped.
 //
-// idx.Filter inside Retrieve blocks the query until the index has finished populating.
-// After populate completes the index serves queries normally. If populate fails,
-// idx.Filter falls back to a sequential scan with a synthesized predicate so queries
-// continue to return correct results, and the failure is logged via
-// cfg.Instrumentation.
+// idx.Filter and SortedIndex.FilterRange inside Retrieve block the query until the
+// index has finished populating. After populate completes the index serves queries
+// normally. If populate fails, the failure is logged via cfg.Instrumentation, and
+// idx.Filter, SortedIndex.FilterRange, and Referenced fall back to a sequential scan so
+// queries continue to return correct results. Every other read of a failed index
+// returns ErrIndexInvalid: idx.Get, Dependents, and the reference checks of each write
+// and delete.
 func OpenTable[K Key, E Entry[K]](
 	ctx context.Context,
 	cfg TableConfig[K, E],
 ) (*Table[K, E], error) {
+	t := &Table[K, E]{
+		db:          cfg.DB,
+		keyPrefix:   key.Prefix[E](),
+		indexes:     slices.Clone(cfg.Indexes),
+		name:        cfg.Name,
+		references:  cfg.References,
+		onRewrite:   cfg.OnRewrite,
+		onTargetSet: cfg.OnTargetSet,
+		issuedKey:   cfg.Issued,
+	}
+	if t.name == "" {
+		t.name = types.Name[E]()
+	}
+	for _, idx := range cfg.Indexes {
+		if u, ok := idx.(checkedIndex[K, E]); ok {
+			t.uniques = append(t.uniques, u)
+		}
+	}
+	// The migrations of other tables can write references to the table while its own
+	// migrations run.
+	if err := t.register(cfg.Name != ""); err != nil {
+		return nil, err
+	}
 	if err := Migrate(ctx, MigrateConfig{
 		DB:              cfg.DB,
 		Namespace:       types.Name[E](),
-		Migrations:      cfg.Migrations,
+		Migrations:      t.bindDangling(cfg.Migrations),
 		Instrumentation: cfg.Instrumentation,
 	}); err != nil {
+		t.unregister()
 		return nil, err
 	}
-	t := &Table[K, E]{db: cfg.DB, keyPrefix: key.Prefix[E](), indexes: cfg.Indexes}
-	if len(cfg.Indexes) == 0 {
+	if len(t.indexes)+len(t.references) == 0 {
 		return t, nil
 	}
-	// Acquire each index's populate lock synchronously before attaching the observer.
-	// If the observer were attached first, a remote write replicated through aspen
-	// could race the goroutine and apply via idx.set() before populate locks mu,
-	// leaving the bulk-load path to double-insert when the iterator later sees the same
-	// row.
 	var (
-		inserts  = make([]func(E), 0, len(cfg.Indexes))
-		finishes = make([]func(error), 0, len(cfg.Indexes))
+		inserts   []func(*E)
+		finishes  []func(error)
+		locked    = make(chan struct{})
+		closing   = make(chan struct{})
+		populated = make(chan struct{})
 	)
-	for _, idx := range cfg.Indexes {
+	if err := cfg.DB.goPopulate(ctx, func(ctx context.Context) {
+		defer close(populated)
+		<-locked
+		t.runPopulate(ctx, closing, cfg.Instrumentation, inserts, finishes)
+	}); err != nil {
+		t.unregister()
+		return nil, err
+	}
+	if err := t.registerIndexes(); err != nil {
+		close(closing)
+		close(locked)
+		<-populated
+		t.unregister()
+		return nil, err
+	}
+	// Acquire each index's populate lock before OpenTable returns, so that no commit
+	// reaches an index before the scan that would insert the same entry again.
+	for _, idx := range t.indexes {
 		insert, finish := idx.populate()
 		inserts = append(inserts, insert)
 		finishes = append(finishes, finish)
 	}
-	t.disconnectObserver = cfg.DB.attachIndexObserver(
-		override.Nil[observe.Observable[kv.TxReader]](cfg.DB, cfg.DB.IndexObservable),
-		cfg.Indexes,
-	)
-	// Populate runs on an isolated signal context: the caller's ctx is the
-	// open-operation ctx (may be short-lived, e.g. an open timeout), but populate must
-	// run for the Table's full lifetime. Termination flows through Table.Close().
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(cfg.Instrumentation))
-	t.populateShutdown = signal.NewHardShutdown(sCtx, cancel)
-	sCtx.Go(
-		func(ctx context.Context) error {
-			t.runPopulate(ctx, cfg.Instrumentation, inserts, finishes)
-			return nil
-		},
-		signal.WithKey("gorp_index_populate"),
-	)
+	// From here on, a writer that no table binds stages its writes against the indexes.
+	cfg.DB.registry.addIndexed(t.keyPrefix, t)
+	close(locked)
+	t.closing, t.populated = closing, populated
 	return t, nil
 }
 
 // runPopulate scans the table once and feeds every registered index from the same scan.
-// Populate failures are recoverable: queries fall back to sequential scan, and the
-// terminal scan error is logged and passed to each index's finish closure.
+// It stops when ctx ends or closing closes. It logs the terminal scan error and passes
+// it to each index's finish closure.
 func (t *Table[K, E]) runPopulate(
 	ctx context.Context,
+	closing <-chan struct{},
 	ins alamos.Instrumentation,
-	inserts []func(E),
+	inserts []func(*E),
 	finishes []func(error),
 ) {
 	var scanErr error
 	defer func() {
 		if scanErr != nil {
 			ins.L.Error(
-				"gorp index populate failed; queries fall back to sequential scan",
+				"gorp index populate failed; filters fall back to a sequential scan, and "+
+					"reference checks fail",
 				zap.Error(scanErr),
 			)
 		}
@@ -155,45 +215,34 @@ func (t *Table[K, E]) runPopulate(
 			f(scanErr)
 		}
 	}()
-	reader := wrapReader[K, E](t.db, t.keyPrefix)
-	nexter, closer, openErr := reader.OpenNexter(ctx)
+	// The iterator decodes each entry into one buffer, so the scan allocates no copy
+	// per entry.
+	it, openErr := wrapReader[K, E](t.db, t.keyPrefix).OpenIterator(IterOptions{})
 	if openErr != nil {
 		scanErr = openErr
 		return
 	}
-	defer func() { scanErr = errors.Combine(scanErr, closer.Close()) }()
-	for e := range nexter {
-		if ctx.Err() != nil {
+	defer func() {
+		scanErr = errors.Combine(scanErr, errors.Combine(it.err, it.Close()))
+	}()
+	for it.First(); it.Valid(); it.Next() {
+		e := it.Value()
+		if e == nil {
+			continue
+		}
+		select {
+		case <-ctx.Done():
 			scanErr = ctx.Err()
 			return
+		case <-closing:
+			scanErr = errors.New("[gorp] - table closed")
+			return
+		default:
 		}
 		for _, insert := range inserts {
 			insert(e)
 		}
 	}
-}
-
-// attachIndexObserver subscribes to src and propagates every set and delete change into
-// every registered index. The returned function unregisters the subscription.
-func (db *DB) attachIndexObserver[K Key, E Entry[K]](
-	src observe.Observable[kv.TxReader],
-	indexes []Index[K, E],
-) func() {
-	return db.newObservable[K, E](src).
-		OnChange(func(_ context.Context, changes iter.Seq[change.Change[K, E]]) {
-			for ch := range changes {
-				switch ch.Variant {
-				case change.VariantSet:
-					for _, idx := range indexes {
-						idx.set(ch.Value)
-					}
-				case change.VariantDelete:
-					for _, idx := range indexes {
-						idx.delete(ch.Key)
-					}
-				}
-			}
-		})
 }
 
 // NewCreate returns a Create query builder bound to this Table. Writes through the
@@ -202,8 +251,16 @@ func (db *DB) attachIndexObserver[K Key, E Entry[K]](
 func (t *Table[K, E]) NewCreate() Create[K, E] {
 	c := NewCreate[K, E]()
 	c.keyPrefix = t.keyPrefix
-	c.indexes = t.indexes
+	c.table = t
 	return c
+}
+
+// NewUncheckedWriter returns a Writer that keeps the table's indexes current and skips
+// its reference checks, unique checks, and delete plans. Use it only in a migration
+// that writes before a target of the table's references opens.
+func (t *Table[K, E]) NewUncheckedWriter(tx Tx) *Writer[K, E] {
+	w := t.writer(tx, 0)
+	return &w
 }
 
 // NewRetrieve returns a Retrieve query builder bound to this Table.
@@ -219,7 +276,7 @@ func (t *Table[K, E]) NewRetrieve() Retrieve[K, E] {
 func (t *Table[K, E]) NewUpdate() Update[K, E] {
 	u := NewUpdate[K, E]()
 	u.retrieve.keyPrefix = t.keyPrefix
-	u.indexes = t.indexes
+	u.table = t
 	return u
 }
 
@@ -229,6 +286,6 @@ func (t *Table[K, E]) NewUpdate() Update[K, E] {
 func (t *Table[K, E]) NewDelete() Delete[K, E] {
 	d := NewDelete[K, E]()
 	d.retrieve.keyPrefix = t.keyPrefix
-	d.indexes = t.indexes
+	d.table = t
 	return d
 }

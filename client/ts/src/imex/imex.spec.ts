@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, uuid, zod } from "@synnaxlabs/x";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { z } from "zod";
 
 import { project } from "@/project";
@@ -49,13 +49,13 @@ describe("Imex", () => {
   describe("import", () => {
     it("should import from a Blob", async () => {
       const name = `imex-${id.create()}`;
-      const ontologyID = await client.imex.import(toBlob(logEnvelope(name)), {
+      const resourceID = await client.imex.import(toBlob(logEnvelope(name)), {
         encoding: "JSON",
-        fileName: `${name}.json`,
-        parent: project.ontologyID(projectKey),
+        filename: `${name}.json`,
+        parent: project.resourceID(projectKey),
       });
-      expect(ontologyID.type).toEqual("log");
-      expect(ontologyID.key).not.toHaveLength(0);
+      expect(resourceID.type).toEqual("log");
+      expect(resourceID.key).not.toHaveLength(0);
     });
     it("should throw an error if the envelope cannot be decoded", async () => {
       const envelope = logEnvelope("invalid");
@@ -63,31 +63,45 @@ describe("Imex", () => {
       await expect(
         client.imex.import(toBlob(envelope), {
           encoding: "JSON",
-          fileName: "invalid.json",
-          parent: project.ontologyID(projectKey),
+          filename: "invalid.json",
+          parent: project.resourceID(projectKey),
         }),
       ).rejects.toThrow("failed to decode");
     });
 
     it("should name the resource after the file when the envelope has no name", async () => {
       const { name: _, ...nameless } = logEnvelope("unused");
-      const fileName = `imex-file-${id.create()}`;
+      const filename = `imex-file-${id.create()}`;
       const oid = await client.imex.import(toBlob(nameless), {
         encoding: "JSON",
-        fileName: `${fileName}.json`,
-        parent: project.ontologyID(projectKey),
+        filename: `${filename}.json`,
+        parent: project.resourceID(projectKey),
       });
       const stream = await client.imex.export(oid, { encoding: "JSON" });
       const parsed = await new Response(stream).json();
-      expect(parsed.name).toEqual(fileName);
+      expect(parsed.name).toEqual(filename);
     });
 
-    it("should prefer the envelope's name over the file name", async () => {
+    it("should name the resource after the deprecated fileName option", async () => {
+      const { name: _, ...nameless } = logEnvelope("unused");
+      const filename = `imex-deprecated-${id.create()}`;
+      const legacy = { fileName: `${filename}.json` };
+      const oid = await client.imex.import(toBlob(nameless), {
+        encoding: "JSON",
+        ...legacy,
+        parent: project.resourceID(projectKey),
+      });
+      const stream = await client.imex.export(oid, { encoding: "JSON" });
+      const parsed = await new Response(stream).json();
+      expect(parsed.name).toEqual(filename);
+    });
+
+    it("should prefer the envelope's name over the filename", async () => {
       const name = `imex-${id.create()}`;
       const oid = await client.imex.import(toBlob(logEnvelope(name)), {
         encoding: "JSON",
-        fileName: "Some Other Name.json",
-        parent: project.ontologyID(projectKey),
+        filename: "Some Other Name.json",
+        parent: project.resourceID(projectKey),
       });
       const stream = await client.imex.export(oid, { encoding: "JSON" });
       const parsed = await new Response(stream).json();
@@ -98,55 +112,72 @@ describe("Imex", () => {
       // A legacy Console log state: version-stamped, no type, no name. The Core
       // recognizes it by its frozen channels-array marker.
       const state = { version: "0.0.0", channels: [1, 2, 3], remoteCreated: false };
-      const fileName = `imex-legacy-${id.create()}`;
+      const filename = `imex-legacy-${id.create()}`;
       const oid = await client.imex.import(toBlob(state), {
         encoding: "JSON",
-        fileName: `${fileName}.json`,
-        parent: project.ontologyID(projectKey),
+        filename: `${filename}.json`,
+        parent: project.resourceID(projectKey),
       });
       expect(oid.type).toEqual("log");
       const stream = await client.imex.export(oid, { encoding: "JSON" });
       const parsed = await new Response(stream).json();
-      expect(parsed.name).toEqual(fileName);
+      expect(parsed.name).toEqual(filename);
     });
 
     it("should migrate a legacy task config", async () => {
       // A legacy Console task export: the camelCase config with only a type marker.
+      // Its plain routing key moves into a new secret.
       const legacy = {
         type: "pagerduty_alert",
         routingKey: "R016395AF23B4E62B7A2BF7B24C1EF31",
         autoStart: true,
         alerts: [],
       };
-      const fileName = `imex-pd-${id.create()}`;
+      const filename = `imex-pd-${id.create()}`;
       const oid = await client.imex.import(toBlob(legacy), {
         encoding: "JSON",
-        fileName: `${fileName}.json`,
-        parent: project.ontologyID(projectKey),
+        filename: `${filename}.json`,
+        parent: project.resourceID(projectKey),
       });
       const created = await client.tasks.retrieve({
         key: oid.key,
         schemas: {
           type: z.literal("pagerduty_alert"),
-          config: z.looseObject({ routingKey: z.string(), autoStart: z.boolean() }),
+          config: z.looseObject({ routingKey: z.uuid(), autoStart: z.boolean() }),
           statusData: z.unknown(),
         },
       });
-      expect(created.name).toEqual(fileName);
+      const routingKey = await client.secrets.retrieve(created.config.routingKey);
+      onTestFinished(async () => {
+        await client.tasks.delete(created.key);
+        await client.secrets.delete(routingKey.key);
+      });
+      expect(created.name).toEqual(filename);
       expect(created.rack).toBe(0);
-      expect(created.config.routingKey).toBe("R016395AF23B4E62B7A2BF7B24C1EF31");
+      expect(routingKey.name).toBe(`${filename} routing key`);
+      expect(routingKey.source).toBe("stored");
       expect(created.config.autoStart).toBe(true);
     });
 
-    it("should reject an empty file name before the request is sent", async () => {
+    it("should reject an empty filename before the request is sent", async () => {
       const { name: _, ...nameless } = logEnvelope("unused");
       await expect(
         client.imex.import(toBlob(nameless), {
           encoding: "JSON",
-          fileName: "",
-          parent: project.ontologyID(projectKey),
+          filename: "",
+          parent: project.resourceID(projectKey),
         }),
       ).rejects.toSatisfy(zod.ParseError.matches);
+    });
+
+    it("should reject a missing filename before the request is sent", async () => {
+      const { name: _, ...nameless } = logEnvelope("unused");
+      // A JavaScript caller can leave out the name that the types require.
+      const untyped = Reflect.apply(client.imex.import.bind(client.imex), undefined, [
+        toBlob(nameless),
+        { encoding: "JSON" },
+      ]);
+      await expect(untyped).rejects.toSatisfy(zod.ParseError.matches);
     });
 
     it("should reject a parent that is not a project before the core stores anything", async () => {
@@ -154,26 +185,41 @@ describe("Imex", () => {
       await expect(
         client.imex.import(toBlob(logEnvelope(name)), {
           encoding: "JSON",
-          fileName: `${name}.json`,
+          filename: `${name}.json`,
           parent: { type: "group", key: uuid.create() },
         }),
       ).rejects.toThrow("parent: must be a project");
     });
 
-    it("should parent the imported resource under the given parent", async () => {
+    it("should put the imported resource in the given project", async () => {
       const proj = await client.projects.create({
         name: `imex-proj-${id.create()}`,
       });
       const name = `imex-${id.create()}`;
       const oid = await client.imex.import(toBlob(logEnvelope(name)), {
         encoding: "JSON",
-        fileName: `${name}.json`,
-        parent: project.ontologyID(proj.key),
+        filename: `${name}.json`,
+        parent: project.resourceID(proj.key),
       });
-      const children = await client.ontology.children.retrieve({
-        ids: project.ontologyID(proj.key),
+      const logs = await client.logs.retrieve({ projects: [proj.key] });
+      expect(logs.map(({ key }) => key)).toContain(oid.key);
+    });
+
+    it("should put the imported resource in the given group", async () => {
+      const proj = await client.projects.create({ name: `imex-proj-${id.create()}` });
+      const g = await client.groups.create({
+        parent: project.resourceID(proj.key),
+        name: `imex-group-${id.create()}`,
       });
-      expect(children.map((child) => child.id.key)).toContain(oid.key);
+      const name = `imex-${id.create()}`;
+      const oid = await client.imex.import(toBlob(logEnvelope(name)), {
+        encoding: "JSON",
+        filename: `${name}.json`,
+        parent: project.resourceID(proj.key),
+        group: g.key,
+      });
+      const l = await client.logs.retrieve({ key: oid.key });
+      expect(l.group).toEqual(g.key);
     });
 
     it("should throw an error when the parent does not exist", async () => {
@@ -181,10 +227,10 @@ describe("Imex", () => {
       await expect(
         client.imex.import(toBlob(logEnvelope(name)), {
           encoding: "JSON",
-          fileName: `${name}.json`,
-          parent: project.ontologyID(uuid.create()),
+          filename: `${name}.json`,
+          parent: project.resourceID(uuid.create()),
         }),
-      ).rejects.toThrow("not found");
+      ).rejects.toThrow("does not exist");
     });
   });
 
@@ -193,8 +239,8 @@ describe("Imex", () => {
       const name = `imex-${id.create()}`;
       const oid = await client.imex.import(toBlob(logEnvelope(name)), {
         encoding: "JSON",
-        fileName: `${name}.json`,
-        parent: project.ontologyID(projectKey),
+        filename: `${name}.json`,
+        parent: project.resourceID(projectKey),
       });
       const stream = await client.imex.export(oid, { encoding: "JSON" });
       const parsed = await new Response(stream).json();

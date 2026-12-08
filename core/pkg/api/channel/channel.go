@@ -7,38 +7,45 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package channel exposes channels to clients of the Core API.
 package channel
 
 import (
 	"context"
-	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/codec"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/node"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
-	"github.com/synnaxlabs/synnax/pkg/service/ranger"
-	"github.com/synnaxlabs/synnax/pkg/service/ranger/alias"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
-type Key = channel.Key
-
 // ServiceConfig is the configuration for the channel API service.
 type ServiceConfig struct {
-	// RBAC enforces access control on every request.
+	// DB opens the snapshots that codec lookups read.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
+	// RBAC checks that the subject can read the inputs of each calculated channel that
+	// a create writes.
 	//
 	// [REQUIRED]
 	RBAC *rbac.Service
@@ -46,67 +53,78 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
-	// Ranger stores and retrieves ranges.
-	//
-	// [REQUIRED]
-	Ranger *ranger.Service
-	// Alias stores and retrieves channel aliases on ranges.
-	//
-	// [REQUIRED]
-	Alias *alias.Service
 	// Status stores and retrieves statuses.
 	//
 	// [REQUIRED]
 	Status *status.Service
+	// Holders maps the holder of each use to the record it stands for, so a use that a
+	// task's records hold names the task.
+	//
+	// [REQUIRED]
+	Holders *taskconfig.Holders
+	// Impact applies channel deletes and the changes they make to the records that hold
+	// the channels.
+	//
+	// [REQUIRED]
+	Impact *impact.Service
+	// Tree applies dispatched actions and heals the tombstones at the new paths that
+	// they give.
+	//
+	// [REQUIRED]
+	Tree *tree.Service
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the channel API service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
+	c.DB = override.Nil(c.DB, other.DB)
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.Channel = override.Nil(c.Channel, other.Channel)
-	c.Ranger = override.Nil(c.Ranger, other.Ranger)
-	c.Alias = override.Nil(c.Alias, other.Alias)
 	c.Status = override.Nil(c.Status, other.Status)
+	c.Holders = override.Nil(c.Holders, other.Holders)
+	c.Impact = override.Nil(c.Impact, other.Impact)
+	c.Tree = override.Nil(c.Tree, other.Tree)
 	return c
 }
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
 	v := validate.New("api.channel")
+	v.NotNil("db", c.DB)
 	v.NotNil("rbac", c.RBAC)
 	v.NotNil("channel", c.Channel)
-	v.NotNil("ranger", c.Ranger)
-	v.NotNil("alias", c.Alias)
 	v.NotNil("status", c.Status)
+	v.NotNil("holders", c.Holders)
+	v.NotNil("impact", c.Impact)
+	v.NotNil("tree", c.Tree)
 	return v.Error()
 }
 
 // Service is the central service for all things Channel related.
 type Service struct {
+	db       *gorp.DB
 	access   *rbac.Service
 	internal *channel.Service
-	ranger   *ranger.Service
-	alias    *alias.Service
 	status   *status.Service
+	holders  *taskconfig.Holders
+	impact   *impact.Service
+	tree     *tree.Service
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
 	return &Service{
+		db:       cfg.DB,
 		access:   cfg.RBAC,
 		internal: cfg.Channel,
-		ranger:   cfg.Ranger,
-		alias:    cfg.Alias,
 		status:   cfg.Status,
+		holders:  cfg.Holders,
+		impact:   cfg.Impact,
+		tree:     cfg.Tree,
 	}, nil
 }
 
@@ -121,14 +139,20 @@ func (s *Service) RetrieveDataTypes(
 	keys channel.Keys,
 ) ([]telem.DataType, error) {
 	var channels []channel.Channel
-	if err := s.internal.NewRetrieve().
-		Where(channel.MatchKeys(keys...)).
-		Entries(&channels).
-		Exec(ctx, nil); err != nil {
+	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.internal.NewRetrieve().
+			Where(channel.MatchKeys(keys...)).
+			Entries(&channels).
+			Exec(ctx, snap)
+	}); err != nil {
 		return nil, err
 	}
-	return lo.Map(channels, func(ch channel.Channel, _ int) telem.DataType {
-		return ch.DataType
+	dataTypes := make(map[channel.Key]telem.DataType, len(channels))
+	for _, ch := range channels {
+		dataTypes[ch.Key()] = ch.DataType
+	}
+	return lo.Map(keys, func(k channel.Key, _ int) telem.DataType {
+		return dataTypes[k]
 	}), nil
 }
 
@@ -136,10 +160,12 @@ func (s *Service) RetrieveDataTypes(
 // the given key, returning an empty string if no channel with the key exists.
 func (s *Service) RetrieveName(ctx context.Context, key channel.Key) string {
 	var ch channel.Channel
-	if err := s.internal.NewRetrieve().
-		Where(channel.MatchKeys(key)).
-		Entry(&ch).
-		Exec(ctx, nil); err != nil {
+	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.internal.NewRetrieve().
+			Where(channel.MatchKeys(key)).
+			Entry(&ch).
+			Exec(ctx, snap)
+	}); err != nil {
 		return ""
 	}
 	return ch.Name
@@ -148,34 +174,46 @@ func (s *Service) RetrieveName(ctx context.Context, key channel.Key) string {
 // CreateRequest is a request to create a Channel in the cluster.
 type CreateRequest struct {
 	// Channels is a template for the Channels to create.
-	Channels             []Channel `json:"channels"                msgpack:"channels"`
-	RetrieveIfNameExists bool      `json:"retrieve_if_name_exists" msgpack:"retrieve_if_name_exists"`
+	Channels             []Channel `json:"channels"`
+	RetrieveIfNameExists bool      `json:"retrieve_if_name_exists"`
 }
 
 // CreateResponse is the response returned after a set of channels have
 // successfully been created in the cluster.
 type CreateResponse struct {
-	Channels []Channel `json:"channels" msgpack:"channels"`
+	Channels []Channel `json:"channels"`
 }
 
-// Create creates a Channel based on the parameters given in the request.
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns, so a create that returns an existing channel needs
+// retrieve on it.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Channels, func(ch Channel, _ int) resource.ID {
+		return channel.ResourceID(ch.Key)
+	})
+}
+
+// Create creates the channels of the request in tx. A create at the path of a deleted
+// channel moves the links of displays to the new channel, so it needs update on each
+// display.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	translated, err := translateChannelsBackward(req.Channels)
+	translated := translateChannelsBackward(req.Channels)
+	inputs, err := s.internal.CalculationInputs(ctx, tx, translated)
 	if err != nil {
 		return CreateResponse{}, err
 	}
-	for i := range translated {
-		translated[i].Internal = false
-	}
-	if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionCreate,
-		Objects: []ontology.ID{{Type: ontology.ResourceTypeChannel}},
-	}); err != nil {
+	if err = EnforceData(
+		ctx,
+		tx,
+		s.access,
+		auth.GetSubject(ctx),
+		inputs,
+	); err != nil {
 		return CreateResponse{}, err
 	}
 	opts := []channel.CreateOption{}
@@ -186,183 +224,399 @@ func (s *Service) Create(
 		CreateMany(ctx, &translated, opts...); err != nil {
 		return CreateResponse{}, err
 	}
-	return CreateResponse{Channels: translateChannelsForward(translated)}, nil
+	return CreateResponse{
+		Channels: translateChannelsForward(translated, s.internal.IsBuiltin),
+	}, nil
 }
 
-// RetrieveRequest is a request for retrieving information about a Channel from the
-// cluster.
-type RetrieveRequest struct {
-	// Virtual filters for channels that are virtual if true, or are not virtual if
-	// false.
-	Virtual *bool `json:"virtual" msgpack:"virtual"`
-	// IsIndex filters for channels that are indexes if true, or are not indexes if
-	// false.
-	IsIndex *bool `json:"is_index" msgpack:"is_index"`
-	// Internal filters for channels that are internal if true, or are not internal if
-	// false.
-	Internal *bool `json:"internal" msgpack:"internal"`
-	// SearchTerm is an optional search parameter that fuzzy matches a Channel's
-	// properties.
-	SearchTerm string `json:"search_term" msgpack:"search_term"`
-	// Keys is an optional parameter that queries a Channel by its key.
-	Keys channel.Keys `json:"keys" msgpack:"keys"`
-	// Names is an optional parameter that queries a Channel by its name.
-	Names []string `json:"names" msgpack:"names"`
-	// DataTypes filters for channels whose DataType attribute matches the provided data
-	// types.
-	DataTypes []telem.DataType `json:"data_types" msgpack:"data_types"`
-	// NotDataTypes filters for channels whose DataType attribute does not match the
-	// provided data types.
-	NotDataTypes []telem.DataType `json:"not_data_types" msgpack:"not_data_types"`
-	// Limit limits the number of results returned.
-	Limit int `json:"limit" msgpack:"limit"`
-	// Offset offsets the results returned.
-	Offset int `json:"offset" msgpack:"offset"`
-	// NodeKey is an optional parameter that queries a Channel by its node key.
-	NodeKey node.Key `json:"node_key" msgpack:"node_key"`
-	// RangeKey is used for fetching aliases.
-	RangeKey ranger.Key `json:"range_key" msgpack:"range_key"`
-	// IncludeStatus attaches each channel's status row (e.g. calculation status) to the
-	// returned channels when true. Channels with no status row are returned with a nil
-	// status.
-	IncludeStatus bool `json:"include_status" msgpack:"include_status"`
+var _ bind.Named = RetrieveRequest{}
+
+// Named implements bind.Named. It returns the channels that the top level of Where
+// selects by key.
+func (r RetrieveRequest) Named() []resource.ID {
+	if r.Where == nil {
+		return nil
+	}
+	return bind.Keys(r.Where.Key, channel.ResourceID)
 }
 
-// RetrieveResponse is the response for a RetrieveRequest.
-type RetrieveResponse struct {
-	// Channels is a slice of Channels matching the request.
-	Channels []Channel `json:"channels" msgpack:"channels"`
-}
-
-// Retrieve retrieves a Channel based on the parameters given in the request. If no
-// parameters are specified, retrieves all channels.
+// Retrieve retrieves the channels that the request selects and that the subject can
+// retrieve. A channel that the top level of Where names by exact name or path, or that
+// an or of key, name, and path lookups names, needs retrieve, as a named key does,
+// whatever else the request holds.
 func (s *Service) Retrieve(
 	ctx context.Context,
+	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var (
-		resChannels     []channel.Channel
-		aliasChannels   []channel.Channel
-		q               = s.internal.NewRetrieve().Entries(&resChannels)
-		hasNames        = len(req.Names) > 0
-		hasKeys         = len(req.Keys) > 0
-		hasSearch       = len(req.SearchTerm) > 0
-		hasDataTypes    = len(req.DataTypes) > 0
-		hasNotDataTypes = len(req.NotDataTypes) > 0
-	)
-
-	var resRng ranger.Range
-	if req.RangeKey != uuid.Nil() {
-		err := s.ranger.NewRetrieve().
-			Where(ranger.MatchKeys(req.RangeKey)).
-			Entry(&resRng).
-			Exec(ctx, nil)
-		isNotFound := errors.Is(err, query.ErrNotFound)
-		if err != nil && !isNotFound {
-			return RetrieveResponse{}, err
-		}
-		// We can still do a best effort search without the range even if we don't
-		// find it.
-		if !isNotFound && hasSearch {
-			keys, err := s.alias.NewReader(nil).Search(ctx, resRng.Key, req.SearchTerm)
-			if err != nil {
-				return RetrieveResponse{}, err
-			}
-			aliasChannels = make([]channel.Channel, 0, len(keys))
-			if err := s.internal.NewRetrieve().
-				Where(channel.MatchKeys(keys...)).
-				Entries(&aliasChannels).
-				Exec(ctx, nil); err != nil {
-				return RetrieveResponse{}, err
-			}
-		}
-	}
-	if hasKeys {
-		q = q.Where(channel.MatchKeys(req.Keys...))
-	}
-	if hasNames {
-		q = q.Where(channel.MatchNames(req.Names...))
-	}
-	if hasSearch {
-		q = q.Search(req.SearchTerm)
-	}
-	if req.NodeKey != 0 {
-		q = q.Where(channel.MatchLeaseholders(req.NodeKey))
-	}
-	if hasDataTypes {
-		q = q.Where(channel.MatchDataTypes(req.DataTypes...))
-	}
-	if hasNotDataTypes {
-		q = q.Where(channel.Not(channel.MatchDataTypes(req.NotDataTypes...)))
-	}
-	if req.Limit > 0 {
-		q = q.Limit(req.Limit)
-	}
-	if req.Offset > 0 {
-		q = q.Offset(req.Offset)
-	}
-	if req.Virtual != nil {
-		q = q.Where(channel.MatchVirtual(*req.Virtual))
-	}
-	if req.IsIndex != nil {
-		q = q.Where(channel.MatchIsIndex(*req.IsIndex))
-	}
-	if req.Internal != nil {
-		q = q.Where(channel.MatchInternal(*req.Internal))
-	}
-	if err := q.Exec(ctx, nil); err != nil {
+	resChannels, err := s.retrieve(ctx, snap, req)
+	if err != nil {
 		return RetrieveResponse{}, err
 	}
-	if len(aliasChannels) > 0 {
-		aliasKeys := channel.KeysFromChannels(aliasChannels)
-		resChannels = append(
-			aliasChannels,
-			lo.Filter(resChannels, func(ch channel.Channel, _ int) bool {
-				return !aliasKeys.Contains(ch.Key())
-			})...,
-		)
-	}
-	oChannels := translateChannelsForward(resChannels)
-	if resRng.Key != uuid.Nil() {
-		aliasReader := s.alias.NewReader(nil)
-		for i, ch := range resChannels {
-			al, err := aliasReader.Retrieve(ctx, resRng.Key, ch.Key())
-			if err == nil {
-				oChannels[i].Alias = &al
-			}
-		}
+	res := RetrieveResponse{
+		Channels: translateChannelsForward(resChannels, s.internal.IsBuiltin),
+		Seq:      snap.Seq(),
 	}
 	if req.IncludeStatus {
-		ids := channel.OntologyIDsFromChannels(resChannels)
-		statuses := make([]Status, 0, len(resChannels))
-		// Most channels have no status row, so a missing key is not an error.
-		if err := s.status.NewRetrieve[struct{}]().
-			Where(status.MatchKeys[struct{}](ontology.IDsToKeys(ids)...)).
-			Entries(&statuses).
-			Exec(ctx, nil); errors.Skip(err, query.ErrNotFound) != nil {
+		statuses, err := s.status.Join[struct{}](
+			ctx,
+			snap,
+			channel.ResourceIDsFromChannels(resChannels),
+		)
+		if err != nil {
 			return RetrieveResponse{}, err
 		}
-		statusByKey := make(map[string]Status, len(statuses))
-		for _, stat := range statuses {
-			statusByKey[stat.Key] = stat
-		}
-		for i := range oChannels {
-			if stat, ok := statusByKey[ids[i].String()]; ok {
-				oChannels[i].Status = &stat
-			}
+		for i, st := range statuses {
+			res.Channels[i].Status = st
 		}
 	}
-	if err := s.access.NewEnforcer(nil).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionRetrieve,
-		Objects: channel.OntologyIDsFromChannels(resChannels),
-	}); err != nil {
-		return RetrieveResponse{}, err
+	if req.IncludePath {
+		if err = fillPaths(ctx, snap, resChannels, res.Channels); err != nil {
+			return RetrieveResponse{}, err
+		}
 	}
-	return RetrieveResponse{Channels: oChannels}, nil
+	if req.IncludeUses {
+		if err = s.fillUses(ctx, snap, res.Channels); err != nil {
+			return RetrieveResponse{}, err
+		}
+	}
+	return res, nil
 }
 
-func translateChannelsForward(channels []channel.Channel) []Channel {
+// fillPaths sets the path of each of channels, the API forms of stored, when the
+// subject can retrieve every folder on it.
+func fillPaths(
+	ctx context.Context,
+	snap bind.Snapshot,
+	stored []channel.Channel,
+	channels []Channel,
+) error {
+	paths, err := channel.Paths(ctx, snap, stored)
+	if err != nil {
+		return err
+	}
+	// Each folder is checked once, though many paths pass it.
+	checked, allowed := make(set.Set[group.Key]), make(set.Set[group.Key])
+	visible := func(g group.Group) bool {
+		if !checked.Contains(g.Key) {
+			checked.Add(g.Key)
+			if snap.Allowed(g.ResourceID()) {
+				allowed.Add(g.Key)
+			}
+		}
+		return allowed.Contains(g.Key)
+	}
+	text := channel.PathTexts(paths)
+	for i, p := range paths {
+		if lo.EveryBy(p.Folders, visible) {
+			channels[i].Path = &text[i]
+		}
+	}
+	return nil
+}
+
+// fillUses sets the uses of each channel, leaving out the records the subject cannot
+// retrieve. A channel with no readable uses gets empty uses, so the response tells it
+// apart from a channel whose uses were not asked for.
+func (s *Service) fillUses(
+	ctx context.Context,
+	snap bind.Snapshot,
+	channels []Channel,
+) error {
+	keys := lo.Map(channels, func(ch Channel, _ int) channel.Key { return ch.Key })
+	uses, err := s.internal.Uses(ctx, snap, keys)
+	if err != nil {
+		return err
+	}
+	type holder struct {
+		id      resource.ID
+		allowed bool
+	}
+	holders := make(map[gorp.Target]holder)
+	total := 0
+	for _, u := range uses {
+		total += len(u)
+	}
+	// One array backs the uses of every channel.
+	backing := make([]Use, 0, total)
+	for i := range channels {
+		start := len(backing)
+		for _, u := range uses[i] {
+			h, ok := holders[u.Holder]
+			if !ok {
+				h.id = s.holders.RecordOf(u.Holder)
+				h.allowed = snap.Allowed(h.id)
+				holders[u.Holder] = h
+			}
+			if h.allowed {
+				backing = append(backing, Use{ID: h.id, Direction: u.Direction})
+			}
+		}
+		channels[i].Uses = backing[start:len(backing):len(backing)]
+	}
+	return nil
+}
+
+func (s *Service) retrieve(
+	ctx context.Context,
+	snap bind.Snapshot,
+	req RetrieveRequest,
+) ([]channel.Channel, error) {
+	var res []channel.Channel
+	if req.Where != nil {
+		where := channel.NormalizeWhere(*req.Where)
+		req.Where = &where
+	}
+	if req.Strict {
+		if err := checkStrict(req); err != nil {
+			return nil, err
+		}
+		return s.lookUp(ctx, snap, req.Where)
+	}
+	q, err := ApplyRetrieve(
+		req,
+		s.internal.NewRetrieve().AllowFolders(snap.Allowed).Entries(&res),
+	)
+	if err != nil {
+		return nil, err
+	}
+	if lookups := exactLookups(req.Where); len(lookups) > 0 {
+		if err = s.enforceLookups(ctx, snap, lookups); err != nil {
+			return nil, err
+		}
+	} else {
+		q = q.Where(bind.Filter(snap, channel.Match))
+	}
+	if err = q.Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+// enforceLookups returns access denied when the subject of snap cannot retrieve a
+// channel that one of lookups finds. Each lookup finds its channels alone, so the
+// denial does not depend on the other matches of the where that holds them.
+func (s *Service) enforceLookups(
+	ctx context.Context,
+	snap bind.Snapshot,
+	lookups []channel.Where,
+) error {
+	f, err := channel.MatchWhere(channel.Where{Or: lookups})
+	if err != nil {
+		return validate.PathedError(err, "where")
+	}
+	var found []channel.Channel
+	if err = s.internal.NewRetrieve().
+		AllowFolders(snap.Allowed).
+		SkipMissingKeys().
+		Where(f).
+		Entries(&found).
+		Exec(ctx, snap); err != nil {
+		return err
+	}
+	return snap.Enforce(channel.ResourceIDsFromChannels(found)...)
+}
+
+// refuseNamed returns the error of the strict lookups that missed with notFound. The
+// first lookup that finds no channel through folders that the subject of snap can see
+// fails as not found, whatever the other lookups find. Otherwise, it returns access
+// denied when the subject cannot retrieve a channel that a lookup finds, and notFound
+// when it can. It names no channel that the subject cannot see in the error.
+func (s *Service) refuseNamed(
+	ctx context.Context,
+	snap bind.Snapshot,
+	lookups []string,
+	notFound error,
+) error {
+	foldersOnly := func(id resource.ID) bool {
+		return id.Type == resource.TypeChannel || snap.Allowed(id)
+	}
+	named := make(channel.Keys, 0, len(lookups))
+	for _, l := range lookups {
+		keys, err := s.internal.KeysByPaths(ctx, snap, foldersOnly, []string{l})
+		if errors.Is(err, query.ErrNotFound) {
+			_, err = s.internal.KeysByPaths(ctx, snap, snap.Allowed, []string{l})
+			return err
+		}
+		if err != nil {
+			return err
+		}
+		named = append(named, keys...)
+	}
+	if err := snap.Enforce(channel.ResourceIDsFromKeys(named)...); err != nil {
+		return err
+	}
+	return notFound
+}
+
+// checkStrict returns a validation error when the strict retrieve req holds a search
+// term, an order, a cursor, or a limit, since a strict retrieve returns each channel
+// that it looks up.
+func checkStrict(req RetrieveRequest) error {
+	for _, f := range []struct {
+		path, name string
+		set        bool
+	}{
+		{"search_term", "search term", req.SearchTerm != ""},
+		{"order", "order", req.Order != nil},
+		{"after", "cursor", req.After != nil},
+		{"limit", "limit", req.Limit != nil},
+	} {
+		if f.set {
+			return validate.PathedError(
+				validate.Errorf("a strict retrieve takes no %s", f.name),
+				f.path,
+			)
+		}
+	}
+	return nil
+}
+
+// lookUp returns the channel at each key, name, and path of the strict where, as the
+// subject of snap sees them (channel.Service.KeysByPaths): a name is the channel of
+// that name at the top level. It returns one channel for each lookup, a repeat
+// included, in the order of the branches of the or and, within a branch, its keys, then
+// its names, then its paths, so a caller can pair each lookup with its channel. A
+// channel that a lookup finds and the subject cannot retrieve fails with access denied,
+// and a path through a folder that the subject cannot see fails as not found. It
+// returns a validation error when where holds a match other than a key, name, or path,
+// at the top level or as the branches of one or.
+func (s *Service) lookUp(
+	ctx context.Context,
+	snap bind.Snapshot,
+	where *channel.Where,
+) ([]channel.Channel, error) {
+	lookups, err := strictLookups(where)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := s.internal.KeysByPaths(ctx, snap, snap.Allowed, lookups)
+	if errors.Is(err, query.ErrNotFound) {
+		return nil, s.refuseNamed(ctx, snap, lookups, err)
+	}
+	if err != nil {
+		return nil, err
+	}
+	var found []channel.Channel
+	if err = s.internal.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		Entries(&found).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	byKey := lo.KeyBy(found, func(ch channel.Channel) channel.Key { return ch.Key() })
+	return lo.Map(keys, func(k channel.Key, _ int) channel.Channel {
+		return byKey[k]
+	}), nil
+}
+
+// strictLookups returns each key, name, and path that a strict where looks up, a key as
+// its digits, and a validation error when where holds a match other than a key, name,
+// or path.
+func strictLookups(where *channel.Where) ([]string, error) {
+	refuse := validate.PathedError(
+		validate.Errorf("a strict retrieve takes only key, name, and path matches"),
+		"where",
+	)
+	if where == nil {
+		return nil, refuse
+	}
+	branches := []channel.Where{*where}
+	if len(where.Or) > 0 {
+		if !lookupsOnly(*where) || where.Key != nil || where.Name != nil ||
+			where.Path != nil {
+			return nil, refuse
+		}
+		branches = where.Or
+	}
+	var lookups []string
+	for _, b := range branches {
+		var ok bool
+		if lookups, ok = appendBranchLookups(lookups, b); !ok {
+			return nil, refuse
+		}
+	}
+	return lookups, nil
+}
+
+// appendBranchLookups appends to lookups each key, name, and path that one branch of a
+// strict where looks up, and returns false when the branch holds any other match.
+func appendBranchLookups(lookups []string, b channel.Where) ([]string, bool) {
+	if !isLookup(b) {
+		return nil, false
+	}
+	if k := b.Key; k != nil {
+		for _, key := range k.In {
+			lookups = append(lookups, key.String())
+		}
+		if k.Eq != nil {
+			lookups = append(lookups, k.Eq.String())
+		}
+	}
+	if n := b.Name; n != nil {
+		lookups = append(lookups, n.In...)
+		if n.Eq != nil {
+			lookups = append(lookups, *n.Eq)
+		}
+	}
+	if p := b.Path; p != nil {
+		lookups = append(lookups, p.In...)
+		if p.Eq != nil {
+			lookups = append(lookups, *p.Eq)
+		}
+	}
+	return lookups, true
+}
+
+// isLookup reports whether b looks up keys, names, or paths and holds no other match.
+func isLookup(b channel.Where) bool {
+	if n := b.Name; n != nil && (n.Contains != nil || n.StartsWith != nil ||
+		n.Regex != nil || n.CaseInsensitive) {
+		return false
+	}
+	return lookupsOnly(b) && len(b.Or) == 0 && looksUp(b)
+}
+
+// looksUp reports whether w holds a key, name, or path to look up.
+func looksUp(w channel.Where) bool {
+	return w.Key != nil && (w.Key.Eq != nil || len(w.Key.In) > 0) ||
+		w.Name != nil && (w.Name.Eq != nil || len(w.Name.In) > 0) ||
+		w.Path != nil && (w.Path.Eq != nil || len(w.Path.In) > 0)
+}
+
+// lookupsOnly reports whether w holds no match but key, name, path, and or.
+func lookupsOnly(w channel.Where) bool {
+	return len(w.And) == 0 && w.Not == nil && w.Leaseholder == nil &&
+		w.DataType == nil && w.IsIndex == nil && w.Builtin == nil &&
+		w.Virtual == nil && len(w.Groups) == 0 && w.Grouped == nil
+}
+
+// exactLookups returns a where for each line of where that names channels: an exact
+// name or path line of its top level, and each key, name, and path line of the branches
+// of an or whose every branch looks up. Clients name channels by name or path as they
+// do by key, so each match needs retrieve. Named holds the keys of the top level.
+func exactLookups(where *channel.Where) []channel.Where {
+	if where == nil {
+		return nil
+	}
+	lines := []channel.Where{{Name: where.Name}, {Path: where.Path}}
+	if len(where.Or) > 0 && lo.EveryBy(where.Or, isLookup) {
+		for _, b := range where.Or {
+			lines = append(
+				lines,
+				channel.Where{Key: b.Key},
+				channel.Where{Name: b.Name},
+				channel.Where{Path: b.Path},
+			)
+		}
+	}
+	return lo.Filter(lines, func(l channel.Where, _ int) bool { return looksUp(l) })
+}
+
+func translateChannelsForward(
+	channels []channel.Channel,
+	builtin func(channel.Key) bool,
+) []Channel {
 	translated := make([]Channel, len(channels))
 	for i, ch := range channels {
 		translated[i] = Channel{
@@ -373,9 +627,12 @@ func translateChannelsForward(channels []channel.Channel) []Channel {
 			IsIndex:     ch.IsIndex,
 			Index:       ch.Index(),
 			Virtual:     ch.Virtual,
-			Internal:    ch.Internal,
+			Concurrency: ch.Concurrency,
+			Builtin:     builtin(ch.Key()),
 			Expression:  ch.Expression,
 			Operations:  ch.Operations,
+			Group:       ch.Group,
+			Description: ch.Description,
 		}
 	}
 	return translated
@@ -383,22 +640,22 @@ func translateChannelsForward(channels []channel.Channel) []Channel {
 
 // translateChannelsBackward translates a slice of api channel structs to a
 // slice of internal channel structs.
-func translateChannelsBackward(
-	channels []Channel,
-) ([]channel.Channel, error) {
+func translateChannelsBackward(channels []Channel) []channel.Channel {
 	translated := make([]channel.Channel, len(channels))
 	for i, ch := range channels {
 		tCh := channel.Channel{
 			Name:        ch.Name,
-			Leaseholder: node.Key(ch.Leaseholder),
+			Leaseholder: ch.Leaseholder,
 			DataType:    ch.DataType,
 			IsIndex:     ch.IsIndex,
 			LocalIndex:  ch.Index.LocalKey(),
 			LocalKey:    ch.Key.LocalKey(),
 			Virtual:     ch.Virtual,
-			Internal:    ch.Internal,
+			Concurrency: ch.Concurrency,
 			Expression:  ch.Expression,
 			Operations:  ch.Operations,
+			Group:       ch.Group,
+			Description: ch.Description,
 		}
 		if ch.IsIndex {
 			tCh.LocalIndex = tCh.LocalKey
@@ -406,91 +663,175 @@ func translateChannelsBackward(
 
 		translated[i] = tCh
 	}
-	return translated, nil
+	return translated
+}
+
+// CountLimitedRequest is a request for the count of the channels that count against the
+// license channel limit.
+type CountLimitedRequest struct{}
+
+var _ bind.Named = CountLimitedRequest{}
+
+// Named implements bind.Named. The count covers every channel, so it names the channel
+// type.
+func (CountLimitedRequest) Named() []resource.ID {
+	return []resource.ID{{Type: resource.TypeChannel}}
+}
+
+// CountLimited returns how many channels count against the license channel limit (not
+// built-in, not virtual).
+func (s *Service) CountLimited(
+	context.Context,
+	bind.Snapshot,
+	CountLimitedRequest,
+) (CountLimitedResponse, error) {
+	return CountLimitedResponse{Count: s.internal.CountLimited()}, nil
 }
 
 type DeleteRequest struct {
-	Keys  channel.Keys `json:"keys"  msgpack:"keys"`
-	Names []string     `json:"names" msgpack:"names"`
+	Keys  channel.Keys `json:"keys"`
+	Names []string     `json:"names"`
 }
 
+// DeleteResponse holds the key of each channel that a delete removed.
+type DeleteResponse struct {
+	// Keys are the keys of the request, the keys of its paths, and the index of each
+	// deleted calculated channel that no other channel uses.
+	Keys channel.Keys `json:"keys" msgpack:"keys"`
+}
+
+// Delete deletes the channels that the request names by key, then those it names by
+// path (channel.Service.KeysByPaths) as the subject of ctx sees them, in two impact
+// deletes with the default of each record that holds them. It returns the key of each
+// channel that it deletes. Deleting a built-in channel is a validation error, and a
+// task that uses a channel refuses the delete.
 func (s *Service) Delete(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DeleteRequest,
-) (struct{}, error) {
-	w := s.internal.NewWriter(tx)
-	if len(req.Keys) > 0 {
-		if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
-			Subject: auth.GetSubject(ctx),
-			Action:  access.ActionDelete,
-			Objects: channel.OntologyIDsFromKeys(req.Keys),
-		}); err != nil {
-			return struct{}{}, err
-		}
-		if err := w.DeleteMany(ctx, req.Keys, false); err != nil {
-			return struct{}{}, err
-		}
+) (DeleteResponse, error) {
+	named, err := LookUpToAct(
+		ctx,
+		tx,
+		s.access,
+		s.internal,
+		access.ActionDelete,
+		resource.TypeChannel,
+		req.Names,
+	)
+	if err != nil {
+		return DeleteResponse{}, err
 	}
-	if len(req.Names) > 0 {
-		res := make([]channel.Channel, 0, len(req.Names))
-		if err := s.internal.NewRetrieve().
-			Where(channel.MatchNames(req.Names...)).
-			Entries(&res).
-			Exec(ctx, tx); err != nil {
-			return struct{}{}, err
+	var res DeleteResponse
+	for _, keys := range []channel.Keys{req.Keys, named} {
+		if len(keys) == 0 {
+			continue
 		}
-		if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
-			Subject: auth.GetSubject(ctx),
-			Action:  access.ActionDelete,
-			Objects: channel.OntologyIDsFromChannels(res),
-		}); err != nil {
-			return struct{}{}, err
+		removed, _, err := s.internal.PlanDelete(ctx, tx, keys)
+		if err != nil {
+			return DeleteResponse{}, err
 		}
-		return struct{}{}, w.DeleteManyByNames(ctx, req.Names, false)
+		if _, err = s.impact.Apply(
+			ctx,
+			tx,
+			channel.ResourceIDsFromKeys(keys),
+			impact.ApplyOptions{},
+		); err != nil {
+			return DeleteResponse{}, err
+		}
+		res.Keys = append(res.Keys, removed...)
 	}
-	return struct{}{}, nil
+	res.Keys = lo.Uniq(res.Keys)
+	return res, nil
 }
 
-type RenameRequest struct {
-	Keys  channel.Keys `json:"keys"  msgpack:"keys"`
-	Names []string     `json:"names" msgpack:"names"`
-}
-
-func (s *Service) Rename(
+// LookUpToAct returns the key of the channel at each of paths
+// (channel.Service.KeysByPaths), as the subject of ctx sees tx to take action on the
+// resources of type object that have the keys of the channels. A channel counts when
+// the subject can retrieve it or take action on its resource of type object. A folder
+// counts when the subject can retrieve it or take action on it. It returns no keys for
+// no paths.
+func LookUpToAct(
 	ctx context.Context,
 	tx gorp.Tx,
-	req RenameRequest,
-) (struct{}, error) {
-	if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionUpdate,
-		Objects: channel.OntologyIDsFromKeys(req.Keys),
-	}); err != nil {
-		return struct{}{}, err
+	rbacSvc *rbac.Service,
+	channels *channel.Service,
+	action access.Action,
+	object resource.Type,
+	paths []string,
+) (channel.Keys, error) {
+	if len(paths) == 0 {
+		return nil, nil
 	}
-	return struct{}{}, s.internal.NewWriter(tx).RenameMany(
-		ctx, req.Keys, req.Names, false,
-	)
+	subject := auth.GetSubject(ctx)
+	policies, err := rbacSvc.NewEnforcer(tx).Policies(ctx, subject)
+	if err != nil {
+		return nil, err
+	}
+	retrieve := rbac.Allows(subject, policies, access.ActionRetrieve)
+	act := rbac.Allows(subject, policies, action)
+	return channels.KeysByPaths(ctx, tx, func(id resource.ID) bool {
+		if retrieve(id) {
+			return true
+		}
+		if id.Type == resource.TypeChannel {
+			id.Type = object
+		}
+		return act(id)
+	}, paths)
 }
 
-type RetrieveGroupRequest struct{}
-
-type RetrieveGroupResponse struct {
-	Group group.Group `json:"group" msgpack:"group"`
-}
-
-func (s *Service) RetrieveGroup(
+// EnforceData returns an error wrapping access.ErrDenied when subject cannot retrieve
+// the data of a channel among keys, by the policies in snap. The error names the data
+// of a channel only when subject can retrieve the channel. It returns nil for no keys.
+func EnforceData(
 	ctx context.Context,
-	_ RetrieveGroupRequest,
-) (RetrieveGroupResponse, error) {
-	g := s.internal.Group()
-	if err := s.access.NewEnforcer(nil).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionRetrieve,
-		Objects: []ontology.ID{g.OntologyID()},
-	}); err != nil {
-		return RetrieveGroupResponse{}, err
+	snap gorp.Snapshot,
+	rbacSvc *rbac.Service,
+	subject resource.ID,
+	keys channel.Keys,
+) error {
+	if len(keys) == 0 {
+		return nil
 	}
-	return RetrieveGroupResponse{Group: g}, nil
+	enforcer := rbacSvc.NewEnforcer(snap)
+	err := enforcer.Enforce(ctx, access.Request{
+		Subject: subject,
+		Action:  access.ActionRetrieve,
+		Objects: framer.ResourceIDs(keys),
+	})
+	if !errors.Is(err, access.ErrDenied) {
+		return err
+	}
+	allowed, aErr := enforcer.Allowed(ctx, subject, access.ActionRetrieve)
+	if aErr != nil {
+		return aErr
+	}
+	return bind.Redact(err, func(id resource.ID) bool {
+		return allowed(resource.ID{Type: resource.TypeChannel, Key: id.Key})
+	})
+}
+
+// DispatchRequest carries an action sequence to apply to a single channel. DispatchKey
+// is a client-generated identifier for the batch, echoed on the broadcast so the sender
+// recognizes its own echo.
+type DispatchRequest = actions.DispatchRequest[channel.Key, channel.Action]
+
+// DispatchResponse carries the actions that the Core added to a dispatch, such as a set
+// of the data type that an expression edit infers.
+type DispatchResponse = actions.DispatchResponse[channel.Action]
+
+// Dispatch applies the action sequence to the target channel atomically, and heals the
+// tombstone at each new path that it gives with the defaults. Subscribers to the
+// channel action channel receive the sequence after the transaction commits.
+func (s *Service) Dispatch(
+	ctx context.Context,
+	tx gorp.Tx,
+	req DispatchRequest,
+) (DispatchResponse, error) {
+	computed, err := s.tree.Dispatch(ctx, tx, req.DispatchKey, req.Key, req.Actions...)
+	if err != nil {
+		return DispatchResponse{}, err
+	}
+	return DispatchResponse{Actions: computed}, nil
 }

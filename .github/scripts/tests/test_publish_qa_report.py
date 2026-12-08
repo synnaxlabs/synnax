@@ -7,24 +7,18 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import hashlib
 import os
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from scripts_common import FakeBlob, FakeGH
 
 SCRIPT = Path(__file__).resolve().parents[1] / "publish_qa_report.py"
-
-# Records its arguments and the body file, then prints an issue URL.
-FAKE_GH = """#!/usr/bin/env bash
-echo "$*" > "$FAKE_DIR/args"
-while [ $# -gt 0 ]; do
-    if [ "$1" = --body-file ]; then cp "$2" "$FAKE_DIR/body"; fi
-    shift
-done
-echo https://github.com/synnaxlabs/synnax/issues/1
-"""
+SCRIPTS = Path(__file__).resolve().parents[3] / "scripts"
 
 REPORT = """# Console QA: 1 finding
 
@@ -33,34 +27,32 @@ REPORT = """# Console QA: 1 finding
 ![legend](images/legend.png)
 """
 
-
-def git(cwd: Path, *args: str) -> str:
-    return subprocess.run(
-        ["git", *args], cwd=cwd, check=True, capture_output=True, text=True
-    ).stdout.strip()
+DIGEST = hashlib.sha256(b"png").hexdigest()
 
 
 @pytest.fixture
-def env(tmp_path: Path) -> dict[str, str]:
-    origin = tmp_path / "origin.git"
-    git(tmp_path, "init", "-q", "--bare", str(origin))
-    clone = tmp_path / "clone"
-    git(tmp_path, "init", "-q", str(clone))
-    git(clone, "remote", "add", "origin", str(origin))
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    gh = bin_dir / "gh"
-    gh.write_text(FAKE_GH)
-    gh.chmod(0o755)
+def gh(tmp_path: Path) -> FakeGH:
+    gh = FakeGH(tmp_path)
+    gh.serve("issue create", "https://github.com/synnaxlabs/synnax/issues/1")
+    return gh
+
+
+@pytest.fixture
+def blob() -> Iterator[FakeBlob]:
+    blob = FakeBlob()
+    yield blob
+    blob.close()
+
+
+@pytest.fixture
+def env(gh: FakeGH, blob: FakeBlob) -> dict[str, str]:
     base = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}
     return {
         **base,
-        "PATH": f"{bin_dir}{os.pathsep}{base['PATH']}",
-        "FAKE_DIR": str(tmp_path),
-        "GIT_AUTHOR_NAME": "ci",
-        "GIT_AUTHOR_EMAIL": "ci@synnaxlabs.com",
-        "GIT_COMMITTER_NAME": "ci",
-        "GIT_COMMITTER_EMAIL": "ci@synnaxlabs.com",
+        "PATH": f"{gh.bin_dir}{os.pathsep}{base['PATH']}",
+        "PYTHONPATH": str(SCRIPTS),
+        "BLOB_READ_WRITE_TOKEN": "token",
+        "VERCEL_BLOB_API_URL": blob.url,
         "GITHUB_REPOSITORY": "synnaxlabs/synnax",
         "GITHUB_RUN_ID": "42",
     }
@@ -80,7 +72,7 @@ def publish(
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, str(SCRIPT), str(qa), *args],
-        cwd=Path(env["FAKE_DIR"]) / "clone",
+        cwd=qa.parent,
         env=env,
         capture_output=True,
         text=True,
@@ -89,56 +81,60 @@ def publish(
 
 class TestPublish:
     def test_should_open_an_issue_with_hosted_images(
-        self, env: dict[str, str], report: Path, tmp_path: Path
+        self, env: dict[str, str], report: Path, gh: FakeGH, blob: FakeBlob
     ) -> None:
         done = publish(env, report)
         assert done.returncode == 0, done.stderr
         assert done.stdout.strip() == "https://github.com/synnaxlabs/synnax/issues/1"
-        args = (tmp_path / "args").read_text()
+        call = gh.calls()[-1]
+        args = " ".join(call)
         assert "--title Console QA: 1 finding" in args
         assert "--label console-qa" in args
-        body = (tmp_path / "body").read_text()
-        commit = git(tmp_path / "origin.git", "rev-parse", "agent-assets")
-        url = f"https://raw.githubusercontent.com/synnaxlabs/synnax/{commit}"
-        assert f"]({url}/console-qa-42/legend.png)" in body
+        body = Path(call[call.index("--body-file") + 1]).read_text()
+        assert f"](https://blob.test/console-qa/{DIGEST}.png)" in body
         assert "actions/runs/42" in body
-        tree = git(tmp_path / "origin.git", "ls-tree", "-r", "--name-only", commit)
-        assert tree == "console-qa-42/legend.png"
 
-    def test_should_keep_earlier_images_on_the_assets_branch(
-        self, env: dict[str, str], report: Path, tmp_path: Path
+    def test_should_store_each_image_as_a_public_blob(
+        self, env: dict[str, str], report: Path, blob: FakeBlob
     ) -> None:
         assert publish(env, report).returncode == 0
-        env["GITHUB_RUN_ID"] = "43"
-        done = publish(env, report)
-        assert done.stdout == "https://github.com/synnaxlabs/synnax/issues/1\n"
-        commit = git(tmp_path / "origin.git", "rev-parse", "agent-assets")
-        tree = git(tmp_path / "origin.git", "ls-tree", "-r", "--name-only", commit)
-        assert tree.split() == ["console-qa-42/legend.png", "console-qa-43/legend.png"]
+        [put] = blob.puts
+        assert put.pathname == f"console-qa/{DIGEST}.png"
+        assert put.body == b"png"
+        assert put.headers["authorization"] == "Bearer token"
+        assert put.headers["x-vercel-blob-access"] == "public"
+        assert put.headers["x-content-type"] == "image/png"
+        assert put.headers["x-allow-overwrite"] == "1"
 
-    def test_should_retry_a_rejected_push(
-        self, env: dict[str, str], report: Path, tmp_path: Path
+    def test_should_fail_when_the_blob_api_rejects_an_upload(
+        self, env: dict[str, str], report: Path, gh: FakeGH, blob: FakeBlob
     ) -> None:
-        hook = tmp_path / "origin.git" / "hooks" / "pre-receive"
-        reject = tmp_path / "reject"
-        hook.write_text(f'#!/bin/sh\nif rm "{reject}" 2> /dev/null; then exit 1; fi\n')
-        hook.chmod(0o755)
-        reject.touch()
+        blob.failures = [403]
         done = publish(env, report)
-        assert done.returncode == 0, done.stderr
-        assert not reject.exists()
-        assert git(tmp_path / "origin.git", "branch", "--list") == "agent-assets"
+        assert done.returncode != 0
+        assert "403" in done.stderr
+        assert gh.calls() == []
+
+    def test_should_fail_without_a_blob_token(
+        self, env: dict[str, str], report: Path, gh: FakeGH, blob: FakeBlob
+    ) -> None:
+        del env["BLOB_READ_WRITE_TOKEN"]
+        done = publish(env, report)
+        assert done.returncode != 0
+        assert "BLOB_READ_WRITE_TOKEN" in done.stderr
+        assert blob.puts == []
+        assert gh.calls() == []
 
     def test_should_write_the_issue_to_a_file_in_a_dry_run(
-        self, env: dict[str, str], report: Path, tmp_path: Path
+        self, env: dict[str, str], report: Path, gh: FakeGH, blob: FakeBlob
     ) -> None:
         done = publish(env, report, "--dry-run")
         assert done.returncode == 0, done.stderr
         issue = (report / "issue.md").read_text()
         assert issue.startswith("# Console QA: 1 finding\n")
         assert "](images/legend.png)" in issue
-        assert not (tmp_path / "args").exists()
-        assert git(tmp_path / "origin.git", "branch", "--list") == ""
+        assert gh.calls() == []
+        assert blob.puts == []
 
     def test_should_reject_a_report_without_a_title(
         self, env: dict[str, str], report: Path

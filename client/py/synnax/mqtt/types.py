@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from pydantic import JsonValue
 
-from synnax import device, task
+from synnax import device, rack as rack_, task
 from synnax.mqtt.types_gen import (
     EdgeConfig,
     EdgeTag,
@@ -20,6 +20,7 @@ from synnax.mqtt.types_gen import (
     WriteConfig,
     WriteTarget,
 )
+from x import control
 
 MAKE = "mqtt"
 MODEL = "MQTT broker"
@@ -129,7 +130,7 @@ class EdgeTask(
         name: str = "",
         group: str = "",
         edge_node: str = "",
-        authority: int = 0,
+        authority: control.CrudeAuthority = 0,
         auto_start: bool = False,
         tags: list[EdgeTag] | None = None,
     ) -> None:
@@ -142,7 +143,7 @@ class EdgeTask(
             device=device,
             group=group,
             edge_node=edge_node,
-            authority=authority,
+            authority=control.Authority(authority),
             auto_start=auto_start,
             tags=tags if tags is not None else [],
         )
@@ -151,8 +152,8 @@ class EdgeTask(
 class Device(device.Device):
     """An MQTT broker device.
 
-    MQTT tasks run on the driver inside the Core. Create the device on the rack of
-    that driver::
+    MQTT tasks run on the Driver inside the Core. Create the device on the rack of
+    that Driver::
 
         rack = client.racks.retrieve(integration=sy.mqtt.INTEGRATION)[0]
         broker = sy.mqtt.Device(host="127.0.0.1", rack=rack.key, name="Broker")
@@ -175,7 +176,7 @@ class Device(device.Device):
         STATE message under this ID. Empty makes the Core a passive host.
     :param groups: Sparkplug B group IDs to browse. Empty browses every group.
     :param name: Human-readable name for the device.
-    :param rack: Key of the rack of the driver inside the Core.
+    :param rack: Key of the rack of the Driver inside the Core.
     :param key: Unique key. Auto-generated if empty.
     :param configured: Whether the device has been configured.
     :raises ValueError: If port or keep_alive is out of range.
@@ -198,8 +199,8 @@ class Device(device.Device):
         host_id: str = "",
         groups: list[str] | None = None,
         name: str = "",
-        rack: int = 0,
-        key: str = "",
+        rack: rack_.Key = 0,
+        key: device.Key = "",
         configured: bool = True,
     ):
         if not key:

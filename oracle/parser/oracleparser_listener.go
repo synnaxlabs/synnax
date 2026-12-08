@@ -148,6 +148,9 @@ type OracleParserListener interface {
 	// EnterUnionBody is called when entering the unionBody production.
 	EnterUnionBody(c *UnionBodyContext)
 
+	// EnterVariantOmit is called when entering the variantOmit production.
+	EnterVariantOmit(c *VariantOmitContext)
+
 	// EnterNamedVariant is called when entering the NamedVariant production.
 	EnterNamedVariant(c *NamedVariantContext)
 
@@ -159,6 +162,12 @@ type OracleParserListener interface {
 
 	// EnterUnionVariantBody is called when entering the unionVariantBody production.
 	EnterUnionVariantBody(c *UnionVariantBodyContext)
+
+	// EnterFilterDef is called when entering the filterDef production.
+	EnterFilterDef(c *FilterDefContext)
+
+	// EnterFilterBody is called when entering the filterBody production.
+	EnterFilterBody(c *FilterBodyContext)
 
 	// ExitSchema is called when exiting the schema production.
 	ExitSchema(c *SchemaContext)
@@ -292,6 +301,9 @@ type OracleParserListener interface {
 	// ExitUnionBody is called when exiting the unionBody production.
 	ExitUnionBody(c *UnionBodyContext)
 
+	// ExitVariantOmit is called when exiting the variantOmit production.
+	ExitVariantOmit(c *VariantOmitContext)
+
 	// ExitNamedVariant is called when exiting the NamedVariant production.
 	ExitNamedVariant(c *NamedVariantContext)
 
@@ -303,4 +315,10 @@ type OracleParserListener interface {
 
 	// ExitUnionVariantBody is called when exiting the unionVariantBody production.
 	ExitUnionVariantBody(c *UnionVariantBodyContext)
+
+	// ExitFilterDef is called when exiting the filterDef production.
+	ExitFilterDef(c *FilterDefContext)
+
+	// ExitFilterBody is called when exiting the filterBody production.
+	ExitFilterBody(c *FilterBodyContext)
 }

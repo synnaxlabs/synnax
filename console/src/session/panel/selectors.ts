@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type panel } from "@synnaxlabs/client";
+import type { panel } from "@synnaxlabs/client";
 import { Drift } from "@synnaxlabs/drift";
-import { Panel } from "@synnaxlabs/pluto";
+import { Panel, User } from "@synnaxlabs/pluto";
 import { useStore } from "react-redux";
 
 import {
@@ -43,11 +43,14 @@ export const selectActiveWindow = (state: StoreState): ActiveWindow | null => {
 };
 
 /**
- * @returns the panel state for the active Drift window, or the zero window state when
- * the window has no panel state yet.
+ * @returns the panel state for a Drift window, or the zero window state when the window
+ * has no panel state yet.
+ * @param windowKey - the key of the window. Defaults to the active window.
  */
-const selectWindowState = (state: StoreState): WindowState =>
-  selectActiveWindow(state)?.state ?? ZERO_WINDOW_STATE;
+const selectWindowState = (state: StoreState, windowKey?: string): WindowState => {
+  if (windowKey == null) return selectActiveWindow(state)?.state ?? ZERO_WINDOW_STATE;
+  return selectSliceState(state).windows[windowKey] ?? ZERO_WINDOW_STATE;
+};
 
 const selectState = (state: StoreState, key?: panel.Key): State => {
   const win = selectWindowState(state);
@@ -77,12 +80,13 @@ export const selectOrder = (state: StoreState): panel.Key[] => state[SLICE_NAME]
 const useSelectOrder = (): panel.Key[] => Select.useMemo(selectOrder, []);
 
 /**
- * @returns the selected project's panels in the strip's order. Every surface listing
- * panels reads it, so the order the user set in the strip is the order they see
- * everywhere. Suspends until the project's panels resolve.
+ * @returns the selected project's shared panels and the user's drafts, in the strip's
+ * order. Every surface listing panels reads it, so the order the user set in the strip
+ * is the order they see everywhere. Suspends until the panels resolve.
  */
 export const useSelectOrderedKeys = (): panel.Key[] => {
-  const keys = Panel.useKeysByProject({ project: Project.useSelectSelected() });
+  const { key: user } = User.use({});
+  const keys = Panel.useKeysByProject({ project: Project.useSelectSelected(), user });
   const order = useSelectOrder();
   // The query answers membership, the session answers order. A key the session has
   // not reconciled yet lands at the end in answer order: the sort is stable and
@@ -119,7 +123,7 @@ const selectIsSelected = (state: StoreState, key?: panel.Key): boolean => {
 
 /**
  * @returns a panel's selected tabs, as {@link selectSelectedTabs}.
- * @param key the panel to read. Defaults to the surrounding Panel scope, then to the
+ * @param key - the panel to read. Defaults to the surrounding Panel scope, then to the
  * active window's selected panel.
  */
 export const useSelectSelectedTabs = (key?: panel.Key): panel.TabKey[] => {
@@ -130,19 +134,13 @@ export const useSelectSelectedTabs = (key?: panel.Key): panel.TabKey[] => {
   );
 };
 
-/** @returns a getter for whether any tab is overlaid on the active window. */
-export const useGetIsOverlaid = (): (() => boolean) => {
-  const store = useStore<StoreState>();
-  return () => selectOverlaid(store.getState());
-};
-
 /**
  * @returns true if the given tab is the overlaid tab on the active window: the window
  * is overlaid and the tab is the focused tab of the window's selected panel.
- * @param key the panel to read. Defaults to the surrounding Panel scope, then to the
+ * @param key - the panel to read. Defaults to the surrounding Panel scope, then to the
  * window's selected panel.
- * @param tabKey the tab to check. Defaults to the surrounding Tab scope. Returns false
- * when no tab resolves.
+ * @param tabKey - the tab to check. Defaults to the surrounding Tab scope. Returns
+ * false when no tab resolves.
  */
 export const useSelectIsTabOverlaid = (
   key?: panel.Key,
@@ -170,7 +168,7 @@ export const useSelectSelected = (): panel.Key | undefined =>
 /**
  * @returns the focused tab of a panel: the first key of its exact selection, or
  * undefined when the panel has no tabs.
- * @param key the panel to read. Defaults to the surrounding Panel scope, then to the
+ * @param key - the panel to read. Defaults to the surrounding Panel scope, then to the
  * window's selected panel.
  */
 export const useSelectFocusedTab = (key?: panel.Key): panel.TabKey | undefined =>
@@ -204,10 +202,10 @@ const selectIsTabFocused = (
 /**
  * @returns true if the given tab is the focused tab of its panel and that panel is the
  * window's selected panel.
- * @param key the panel to read. Defaults to the surrounding Panel scope, then to the
+ * @param key - the panel to read. Defaults to the surrounding Panel scope, then to the
  * window's selected panel.
- * @param tabKey the tab to check. Defaults to the surrounding Tab scope. Returns false
- * when no tab resolves.
+ * @param tabKey - the tab to check. Defaults to the surrounding Tab scope. Returns
+ * false when no tab resolves.
  */
 export const useSelectIsTabFocused = (
   key?: panel.Key,
@@ -239,25 +237,49 @@ export const useGetTabIsFocused = (): ((
   ) => selectIsTabFocused(store.getState(), key, tabKey);
 };
 
+/** The tabs that a window renders. */
+export interface VisibleTabs {
+  /** The window's selected panel. */
+  panel: panel.Key;
+  tabs: panel.TabKey[];
+}
+
+/**
+ * @returns the tabs that a window renders: the selected tabs of its selected panel, or
+ * only the focused one when the window is overlaid. Null when no panel is selected.
+ * @param windowKey - the key of the window. Defaults to the active window.
+ */
+export const selectVisibleTabs = (
+  state: StoreState,
+  windowKey?: string,
+): VisibleTabs | null => {
+  const { selected, isOverlaid, panels } = selectWindowState(state, windowKey);
+  if (selected == null) return null;
+  const { selectedTabs } = panels[selected] ?? ZERO_STATE;
+  return {
+    panel: selected,
+    tabs: isOverlaid ? selectedTabs.slice(0, 1) : selectedTabs,
+  };
+};
+
 const selectIsTabVisible = (
   state: StoreState,
   key?: panel.Key,
   tabKey?: panel.TabKey,
 ): boolean => {
-  if (tabKey == null || !selectIsSelected(state, key)) return false;
-  const selected = selectSelectedTabs(state, key);
-  if (selectOverlaid(state)) return selected[0] === tabKey;
-  return selected.includes(tabKey);
+  const visible = selectVisibleTabs(state);
+  if (tabKey == null || visible == null) return false;
+  return (key == null || key === visible.panel) && visible.tabs.includes(tabKey);
 };
 
 /**
  * @returns true if the given tab is rendered: its panel is the window's selected
  * panel, and it is one of that panel's selected tabs, or the focused one when the
  * window is overlaid.
- * @param key the panel to read. Defaults to the surrounding Panel scope, then to the
+ * @param key - the panel to read. Defaults to the surrounding Panel scope, then to the
  * window's selected panel.
- * @param tabKey the tab to check. Defaults to the surrounding Tab scope. Returns false
- * when no tab resolves.
+ * @param tabKey - the tab to check. Defaults to the surrounding Tab scope. Returns
+ * false when no tab resolves.
  */
 export const useSelectIsTabVisible = (
   key?: panel.Key,

@@ -7,28 +7,71 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Arc } from "@/feature/arc";
 import { Channel } from "@/feature/channel";
-import { Core } from "@/feature/core";
 import { Device } from "@/feature/device";
+import { EtherCAT } from "@/feature/ethercat";
+import { HTTP } from "@/feature/http";
+import { Kafka } from "@/feature/kafka";
+import { LabJack } from "@/feature/labjack";
+import { MQTT } from "@/feature/mqtt";
+import { NI } from "@/feature/ni";
 import { Rack } from "@/feature/rack";
+import { Sift } from "@/feature/sift";
 import { Task } from "@/feature/task";
+import { FLAGS } from "@/flags";
+import { FileBrowser } from "@/platform/file-browser";
 import { Notifications } from "@/platform/notifications";
+import { Panel } from "@/platform/panel";
 import { Version } from "@/platform/version";
 
 const NOTIFICATIONS: Notifications.Notification[] = [
-  ...(DESKTOP ? [] : Core.NOTIFICATIONS),
+  ...EtherCAT.Device.NOTIFICATIONS,
+  ...EtherCAT.Slave.NOTIFICATIONS,
   ...Device.NOTIFICATIONS,
+  ...NI.Device.NOTIFICATIONS,
+  ...(FLAGS.typedLabJackDevices ? LabJack.Device.NOTIFICATIONS : []),
   ...Version.NOTIFICATIONS,
 ];
 
+// The status of a hardware resource is the state that the Driver reports.
+const HARDWARE_RULE: Notifications.Rule = {
+  kind: () => "state",
+  warningsDelayed: true,
+};
+
 const RULES: Notifications.Rules = {
+  ethercat_master: HARDWARE_RULE,
+  ethercat_slave: EtherCAT.Slave.NOTIFICATION_RULE,
+  http_server: HARDWARE_RULE,
+  kafka_cluster: HARDWARE_RULE,
+  labjack_device: FLAGS.typedLabJackDevices
+    ? LabJack.Device.NOTIFICATION_RULE
+    : HARDWARE_RULE,
+  modbus_server: HARDWARE_RULE,
+  mqtt_broker: HARDWARE_RULE,
+  ni_chassis: HARDWARE_RULE,
+  opcua_server: HARDWARE_RULE,
+  serial_port: HARDWARE_RULE,
+  sift_environment: HARDWARE_RULE,
+  udp_socket: HARDWARE_RULE,
+  arc: Arc.NOTIFICATION_RULE,
   channel: Channel.NOTIFICATION_RULE,
   device: Device.NOTIFICATION_RULE,
+  ni_device: NI.Device.NOTIFICATION_RULE,
   rack: Rack.NOTIFICATION_RULE,
-  task: Task.createNotificationRule(Device.INTEGRATIONS),
+  task: Task.createNotificationRule(Device.INTEGRATIONS, [
+    FileBrowser.TASK_TYPE,
+    HTTP.Device.SCAN_TYPE,
+    Kafka.Device.SCAN_TYPE,
+    MQTT.Device.SCAN_TYPE,
+  ]),
 };
+
+const KEY_RULES: Notifications.KeyRules = Sift.NOTIFICATION_KEY_RULES;
 
 export const Feed = () => <Notifications.Feed notifications={NOTIFICATIONS} />;
 
 /** Notifies the status writes that the Core streams by the rules of each feature. */
-export const useForward = (): void => Notifications.useForward(RULES);
+export const useForward = (): void =>
+  Notifications.useForward(RULES, KEY_RULES, Panel.useGetIsShown());

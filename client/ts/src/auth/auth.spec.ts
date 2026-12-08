@@ -7,20 +7,29 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Context } from "@synnaxlabs/freighter";
-import { errors, id, url } from "@synnaxlabs/x";
-import { describe, expect, it, test } from "vitest";
+import type { Context, UnaryClient } from "@synnaxlabs/freighter";
+import { errors, id, url, uuid } from "@synnaxlabs/x";
+import { describe, expect, it, onTestFinished, test, vi } from "vitest";
 
 import { auth } from "@/auth";
 import {
+  APIKeyUnavailableError,
   AuthError,
   ExpiredTokenError,
+  InvalidCredentialsError,
   InvalidTokenError,
+  MissingCredentialsError,
   SessionEndedError,
-} from "@/errors";
-import { createTestClient, TEST_CLIENT_PARAMS, TEST_CREDENTIALS } from "@/testutil";
+} from "@/index";
+import {
+  createEmptyRole,
+  createTestClient,
+  createTestUser,
+  holdResponses,
+  TEST_CREDENTIALS,
+  testClientParams,
+} from "@/testutil";
 import { Transport } from "@/transport";
-import { user } from "@/user";
 
 const DUMMY_CTX: Context = {
   target: "test",
@@ -31,12 +40,13 @@ const DUMMY_CTX: Context = {
 
 describe("auth", () => {
   test("valid credentials", async () => {
-    const transport = new Transport(
-      new url.URL({
-        host: TEST_CLIENT_PARAMS.host,
-        port: Number(TEST_CLIENT_PARAMS.port),
+    const transport = new Transport({
+      url: new url.URL({
+        host: testClientParams().host,
+        port: Number(testClientParams().port),
       }),
-    );
+      secure: false,
+    });
     const client = new auth.Client(transport.unary, { credentials: TEST_CREDENTIALS });
     const mw = client.middleware();
     const res = await mw(DUMMY_CTX, async () => DUMMY_CTX);
@@ -44,32 +54,39 @@ describe("auth", () => {
   });
 
   test("invalid credentials", async () => {
-    const transport = new Transport(
-      new url.URL({
-        host: TEST_CLIENT_PARAMS.host,
-        port: Number(TEST_CLIENT_PARAMS.port),
+    const transport = new Transport({
+      url: new url.URL({
+        host: testClientParams().host,
+        port: Number(testClientParams().port),
       }),
-    );
+      secure: false,
+    });
     const client = new auth.Client(transport.unary, {
       credentials: { username: TEST_CREDENTIALS.username, password: "wrong" },
     });
     const mw = client.middleware();
-    await expect(mw(DUMMY_CTX, async () => DUMMY_CTX)).rejects.toThrow(AuthError);
+    await expect(mw(DUMMY_CTX, async () => DUMMY_CTX)).rejects.toThrow(
+      InvalidCredentialsError,
+    );
   });
 
   describe("token retry", () => {
     const ERROR_TYPES = [InvalidTokenError, ExpiredTokenError];
     ERROR_TYPES.forEach((ErrorType) => {
       it(`should re-authenticate and retry the request for ${ErrorType.name}`, async () => {
-        const transport = new Transport(
-          new url.URL({
-            host: TEST_CLIENT_PARAMS.host,
-            port: Number(TEST_CLIENT_PARAMS.port),
+        const transport = new Transport({
+          url: new url.URL({
+            host: testClientParams().host,
+            port: Number(testClientParams().port),
           }),
-        );
-        const client = new auth.Client(transport.unary, {
-          credentials: TEST_CREDENTIALS,
+          secure: false,
         });
+        const onFailure = vi.fn();
+        const client = new auth.Client(
+          transport.unary,
+          { credentials: TEST_CREDENTIALS },
+          { onFailure },
+        );
         const mw = client.middleware();
         let isFirst = true;
         let tkOne: string | undefined;
@@ -86,25 +103,120 @@ describe("auth", () => {
         expect(res).toEqual(DUMMY_CTX);
         expect(tkOne).toBeDefined();
         expect(tkTwo).toBeDefined();
+        expect(onFailure).not.toHaveBeenCalled();
       });
     });
 
-    it("should fail after MAX_RETRIES", async () => {
-      const transport = new Transport(
-        new url.URL({
-          host: TEST_CLIENT_PARAMS.host,
-          port: Number(TEST_CLIENT_PARAMS.port),
+    it("should fail and report the failure after MAX_RETRIES", async () => {
+      const transport = new Transport({
+        url: new url.URL({
+          host: testClientParams().host,
+          port: Number(testClientParams().port),
         }),
-      );
-      const client = new auth.Client(transport.unary, {
-        credentials: TEST_CREDENTIALS,
+        secure: false,
       });
+      const onFailure = vi.fn();
+      const client = new auth.Client(
+        transport.unary,
+        { credentials: TEST_CREDENTIALS },
+        { onFailure },
+      );
       const mw = client.middleware();
       await expect(
         mw(DUMMY_CTX, async () => {
           throw new InvalidTokenError();
         }),
       ).rejects.toThrow(InvalidTokenError);
+      expect(onFailure).toHaveBeenCalledOnce();
+      expect(InvalidTokenError.matches(onFailure.mock.calls[0][0])).toBe(true);
+    });
+
+    it("should not report a rejected session that new credentials replaced", async () => {
+      const transport = new Transport({
+        url: new url.URL({
+          host: testClientParams().host,
+          port: Number(testClientParams().port),
+        }),
+        secure: false,
+      });
+      const onFailure = vi.fn();
+      const client = new auth.Client(
+        transport.unary,
+        { credentials: TEST_CREDENTIALS },
+        { onFailure },
+      );
+      const mw = client.middleware();
+      await expect(
+        mw(DUMMY_CTX, async () => {
+          client.setCredentials(TEST_CREDENTIALS);
+          throw new InvalidTokenError();
+        }),
+      ).rejects.toThrow(InvalidTokenError);
+      expect(onFailure).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("retrieveMethods", () => {
+    const client = auth.createTokenlessClient({
+      host: testClientParams().host,
+      port: Number(testClientParams().port),
+      secure: false,
+    });
+    it("should list the methods the Core accepts without logging in", async () => {
+      const methods = await auth.retrieveMethods(client);
+      expect(methods.toSorted()).toEqual(["api_key", "password"]);
+    });
+    it("should serve repeated requests through one client", async () => {
+      const [first, second] = await Promise.all([
+        auth.retrieveMethods(client),
+        auth.retrieveMethods(client),
+      ]);
+      expect(second).toEqual(first);
+      expect(await auth.retrieveMethods(client)).toEqual(first);
+    });
+    it("should use TLS when secure is left out", async () => {
+      const { host, port } = testClientParams();
+      const tls = auth.createTokenlessClient({ host, port });
+      await expect(auth.retrieveMethods(tls)).rejects.toThrow();
+    });
+  });
+
+  describe("createSession", () => {
+    const tokenless = auth.createTokenlessClient({
+      host: testClientParams().host,
+      port: Number(testClientParams().port),
+      secure: false,
+    });
+    it("should open a session without a logged-in client", async () => {
+      const { token, session } = await auth.createSession(tokenless, {
+        method: "password",
+        ...TEST_CREDENTIALS,
+      });
+      expect(token.startsWith("sys_")).toBe(true);
+      expect(session.subject.type).toBe("user");
+    });
+
+    it("should reject a wrong password", async () => {
+      await expect(
+        auth.createSession(tokenless, {
+          method: "password",
+          username: TEST_CREDENTIALS.username,
+          password: "x",
+        }),
+      ).rejects.toThrow(InvalidCredentialsError);
+    });
+  });
+
+  describe("retrieveProviders", () => {
+    it("should list no providers when the Core sets none", async () => {
+      const providers = await auth.retrieveProviders(
+        auth.createTokenlessClient({
+          host: testClientParams().host,
+          port: Number(testClientParams().port),
+          secure: false,
+        }),
+      );
+      expect(providers).toEqual([]);
     });
   });
 
@@ -113,28 +225,30 @@ describe("auth", () => {
       credentials: auth.Credentials = TEST_CREDENTIALS,
       observer: auth.Observer = {},
     ) => {
-      const transport = new Transport(
-        new url.URL({
-          host: TEST_CLIENT_PARAMS.host,
-          port: Number(TEST_CLIENT_PARAMS.port),
+      const transport = new Transport({
+        url: new url.URL({
+          host: testClientParams().host,
+          port: Number(testClientParams().port),
         }),
-      );
+        secure: false,
+      });
       const client = new auth.Client(transport.unary, { credentials }, observer);
       transport.use(client.middleware());
       return client;
     };
     const makeResumed = (token: string, observer: auth.Observer = {}) => {
-      const transport = new Transport(
-        new url.URL({
-          host: TEST_CLIENT_PARAMS.host,
-          port: Number(TEST_CLIENT_PARAMS.port),
+      const transport = new Transport({
+        url: new url.URL({
+          host: testClientParams().host,
+          port: Number(testClientParams().port),
         }),
-      );
+        secure: false,
+      });
       const client = new auth.Client(transport.unary, { token }, observer);
       transport.use(client.middleware());
       return client;
     };
-    const login = async (client: auth.Client) => {
+    const logIn = async (client: auth.Client) => {
       await client.middleware()(DUMMY_CTX, async () => DUMMY_CTX);
     };
 
@@ -151,119 +265,133 @@ describe("auth", () => {
       const key = client.session?.key;
       expect(key).toBeDefined();
       await client.renew();
-      const before = await client.retrieveSessions();
+      const before = await client.sessions.retrieve();
       expect(before.map((s) => s.key)).toContain(key);
-      await client.logout();
+      await client.logOut();
       expect(client.authenticated).toBe(false);
       const observer = makeClient();
-      const after = await observer.retrieveSessions();
+      const after = await observer.sessions.retrieve();
       expect(after.map((s) => s.key)).not.toContain(key);
+    });
+
+    it("should end its session through the deprecated logout alias", async () => {
+      const client = makeClient();
+      await logIn(client);
+      const legacy: { logout: () => Promise<void> } = client;
+      await legacy.logout();
+      expect(client.authenticated).toBe(false);
     });
 
     it("should stay logged out until new credentials are set", async () => {
       const client = makeClient();
-      await login(client);
-      await client.logout();
-      await expect(client.retrieveSessions()).rejects.toThrow(
+      await logIn(client);
+      await client.logOut();
+      await expect(client.sessions.retrieve()).rejects.toThrow(
         "no credentials, API key, token, or cookie",
       );
       expect(client.authenticated).toBe(false);
       client.setCredentials(TEST_CREDENTIALS);
-      await login(client);
+      await logIn(client);
       expect(client.authenticated).toBe(true);
-      await client.logout();
+      await client.logOut();
     });
 
     it("should forget the credentials when logging out before a login", async () => {
       const client = makeClient();
-      await client.logout();
-      await expect(client.retrieveSessions()).rejects.toThrow(
+      await client.logOut();
+      await expect(client.sessions.retrieve()).rejects.toThrow(
         "no credentials, API key, token, or cookie",
       );
     });
 
     it("should forget a saved token when logging out before a resume", async () => {
       const owner = makeClient();
-      await login(owner);
+      await logIn(owner);
       const token = owner.token;
       if (token == null) throw new Error("expected a token");
       const resumed = makeResumed(token);
-      await resumed.logout();
-      await expect(resumed.retrieveSessions()).rejects.toThrow(
+      await resumed.logOut();
+      await expect(resumed.sessions.retrieve()).rejects.toThrow(
         "no credentials, API key, token, or cookie",
       );
-      await owner.logout();
+      await owner.logOut();
     });
 
     it("should not open a new session when logging out of an ended session", async () => {
       const admin = createTestClient();
-      const credentials = { username: id.create(), password: "seldon" };
-      await admin.users.create(credentials);
+      const { key: role } = await createEmptyRole(admin);
+      const { username, password } = await createTestUser(admin, {
+        role,
+        password: "seldon",
+      });
+      const credentials = { username, password };
       const ending = makeClient(credentials);
       const other = makeClient(credentials);
-      await login(ending);
-      await login(other);
+      await logIn(ending);
+      await logIn(other);
       const key = ending.session?.key;
       if (key == null) throw new Error("expected a session");
-      await other.deleteSessions(key);
-      await ending.logout();
+      await other.sessions.delete(key);
+      await ending.logOut();
       expect(ending.authenticated).toBe(false);
-      const sessions = await other.retrieveSessions();
+      const sessions = await other.sessions.retrieve();
       expect(sessions.map((s) => s.key)).toEqual([other.session?.key]);
       await admin.close();
     });
 
     it("should end a session whose resume is still in flight", async () => {
       const owner = makeClient();
-      await login(owner);
+      await logIn(owner);
       const token = owner.token;
       if (token == null) throw new Error("expected a token");
       const resumed = makeResumed(token);
-      const resuming = login(resumed);
-      await resumed.logout();
+      const resuming = logIn(resumed);
+      await resumed.logOut();
       await resuming;
       expect(resumed.authenticated).toBe(false);
       const observer = makeClient();
-      const keys = (await observer.retrieveSessions()).map((s) => s.key);
+      const keys = (await observer.sessions.retrieve()).map((s) => s.key);
       expect(keys).not.toContain(owner.session?.key);
-      await observer.logout();
+      await observer.logOut();
     });
 
     it("should end each session when two logouts overlap", async () => {
       const client = makeClient();
-      await login(client);
+      await logIn(client);
       const first = client.session?.key;
-      const firstLogout = client.logout();
+      const firstLogout = client.logOut();
       client.setCredentials(TEST_CREDENTIALS);
-      await login(client);
+      await logIn(client);
       const second = client.session?.key;
-      await Promise.all([firstLogout, client.logout()]);
+      await Promise.all([firstLogout, client.logOut()]);
       expect(second).not.toEqual(first);
       const observer = makeClient();
-      const keys = (await observer.retrieveSessions()).map((s) => s.key);
+      const keys = (await observer.sessions.retrieve()).map((s) => s.key);
       expect(keys).not.toContain(first);
       expect(keys).not.toContain(second);
-      await observer.logout();
+      await observer.logOut();
     });
 
-    it("should keep a session another request opened during the logout", async () => {
-      const client = makeClient();
-      await login(client);
-      const first = client.session?.key;
-      const logout = client.logout();
-      // A rejected token makes the middleware log in again while the delete is
-      // still in flight.
-      await expect(
-        client.middleware()(DUMMY_CTX, async () => {
-          throw new InvalidTokenError();
-        }),
-      ).rejects.toThrow(InvalidTokenError);
+    it("should not log in again for a request that fails during the logout", async () => {
+      const client = createTestClient();
+      // registered before the hold, so it runs after the hold releases
+      onTestFinished(async () => await client.close());
+      await client.connect();
+      const deleting = holdResponses(
+        client,
+        "/auth/session/delete",
+        "transport",
+        "unaryNoRetry",
+      );
+      const logout = client.auth.logOut();
+      // The Core ended the session, so this request fails on its token and retries.
+      await deleting.responded;
+      await expect(client.channels.retrieve(["no-such-channel"])).rejects.toThrow(
+        MissingCredentialsError,
+      );
+      deleting.release();
       await logout;
-      expect(client.authenticated).toBe(true);
-      expect(client.session?.key).toBeDefined();
-      expect(client.session?.key).not.toEqual(first);
-      await client.logout();
-      expect(client.authenticated).toBe(false);
+      expect(client.auth.authenticated).toBe(false);
     });
 
     it("should resume a session from its token", async () => {
@@ -271,12 +399,13 @@ describe("auth", () => {
       await first.middleware()(DUMMY_CTX, async () => DUMMY_CTX);
       const token = first.token;
       expect(token).toBeDefined();
-      const transport = new Transport(
-        new url.URL({
-          host: TEST_CLIENT_PARAMS.host,
-          port: Number(TEST_CLIENT_PARAMS.port),
+      const transport = new Transport({
+        url: new url.URL({
+          host: testClientParams().host,
+          port: Number(testClientParams().port),
         }),
-      );
+        secure: false,
+      });
       let succeeded = false;
       let username: string | undefined;
       const resumed = new auth.Client(
@@ -298,12 +427,13 @@ describe("auth", () => {
     });
 
     it("should report a dead token as a credential failure", async () => {
-      const transport = new Transport(
-        new url.URL({
-          host: TEST_CLIENT_PARAMS.host,
-          port: Number(TEST_CLIENT_PARAMS.port),
+      const transport = new Transport({
+        url: new url.URL({
+          host: testClientParams().host,
+          port: Number(testClientParams().port),
         }),
-      );
+        secure: false,
+      });
       let failure: Error | undefined;
       const client = new auth.Client(
         transport.unary,
@@ -319,7 +449,12 @@ describe("auth", () => {
     });
 
     it("should keep a saved token when the Core cannot be reached", async () => {
-      const transport = new Transport(new url.URL({ host: "localhost", port: 1 }));
+      // A browser reports the blocked port as an unreachable Core, which retries.
+      const transport = new Transport({
+        url: new url.URL({ host: "localhost", port: 1 }),
+        retry: { maxRetries: 0 },
+        secure: false,
+      });
       let failure: Error | undefined;
       const client = new auth.Client(
         transport.unary,
@@ -341,22 +476,37 @@ describe("auth", () => {
       const attempt = async () =>
         await client.middleware()(DUMMY_CTX, async () => DUMMY_CTX);
       await expect(attempt()).rejects.toSatisfy((e) => AuthError.matches(e));
-      await expect(attempt()).rejects.toThrow(
-        "no credentials, API key, token, or cookie",
-      );
+      await expect(attempt()).rejects.toThrow(MissingCredentialsError);
+    });
+
+    it("should report a cookie resume with no cookie as missing credentials", async () => {
+      const transport = new Transport({
+        url: new url.URL({
+          host: testClientParams().host,
+          port: Number(testClientParams().port),
+        }),
+        secure: false,
+      });
+      const client = new auth.Client(transport.unary, { cookie: true });
+      await expect(
+        client.middleware()(DUMMY_CTX, async () => DUMMY_CTX),
+      ).rejects.toThrow(MissingCredentialsError);
     });
 
     it("should let the newest login win when two interleave", async () => {
       const admin = createTestClient();
-      const second = { username: id.create(), password: "seldon" };
-      await admin.users.create(second);
+      const { key: role } = await createEmptyRole(admin);
+      const { username: secondUsername, password } = await createTestUser(admin, {
+        role,
+      });
+      const second = { username: secondUsername, password };
       let username: string | undefined;
       const client = makeClient(TEST_CREDENTIALS, {
         onUser: (u) => (username = u?.name),
       });
       const first = client.middleware()(DUMMY_CTX, async () => DUMMY_CTX);
       client.setCredentials(second);
-      await login(client);
+      await logIn(client);
       await first;
       expect(username).toEqual(second.username);
       await admin.close();
@@ -364,17 +514,20 @@ describe("auth", () => {
 
     it("should keep a newer login when an older renew answers late", async () => {
       const admin = createTestClient();
-      const second = { username: id.create(), password: "seldon" };
-      await admin.users.create(second);
+      const { key: role } = await createEmptyRole(admin);
+      const { username: secondUsername, password } = await createTestUser(admin, {
+        role,
+      });
+      const second = { username: secondUsername, password };
       let username: string | undefined;
       const client = makeClient(TEST_CREDENTIALS, {
         onUser: (u) => (username = u?.name),
       });
-      await login(client);
+      await logIn(client);
       const first = client.session?.key;
       const renewing = client.renew();
       client.setCredentials(second);
-      await login(client);
+      await logIn(client);
       const newer = client.session?.key;
       await renewing;
       expect(newer).not.toEqual(first);
@@ -385,13 +538,16 @@ describe("auth", () => {
 
     it("should keep a newer login when an older request is rejected late", async () => {
       const admin = createTestClient();
-      const second = { username: id.create(), password: "seldon" };
-      await admin.users.create(second);
+      const { key: role } = await createEmptyRole(admin);
+      const { username: secondUsername, password } = await createTestUser(admin, {
+        role,
+      });
+      const second = { username: secondUsername, password };
       let username: string | undefined;
       const client = makeClient(TEST_CREDENTIALS, {
         onUser: (u) => (username = u?.name),
       });
-      await login(client);
+      await logIn(client);
       let reject: (() => void) | undefined;
       let calls = 0;
       const late = client.middleware()(DUMMY_CTX, async (ctx) => {
@@ -402,7 +558,7 @@ describe("auth", () => {
       });
       await expect.poll(() => reject).toBeDefined();
       client.setCredentials(second);
-      await login(client);
+      await logIn(client);
       const newer = client.session?.key;
       reject?.();
       await late;
@@ -413,22 +569,23 @@ describe("auth", () => {
 
     it("should end its own session when released", async () => {
       const client = makeClient();
-      await login(client);
+      await logIn(client);
       const key = client.session?.key;
       await client.release();
       expect(client.authenticated).toBe(false);
       const observer = makeClient();
-      const sessions = await observer.retrieveSessions();
+      const sessions = await observer.sessions.retrieve();
       expect(sessions.map((s) => s.key)).not.toContain(key);
     });
 
     it("should end a session whose login is still in flight when released", async () => {
-      const transport = new Transport(
-        new url.URL({
-          host: TEST_CLIENT_PARAMS.host,
-          port: Number(TEST_CLIENT_PARAMS.port),
+      const transport = new Transport({
+        url: new url.URL({
+          host: testClientParams().host,
+          port: Number(testClientParams().port),
         }),
-      );
+        secure: false,
+      });
       let key: string | undefined;
       const client = new auth.Client(
         transport.unary,
@@ -436,45 +593,46 @@ describe("auth", () => {
         { onSuccess: () => (key = client.session?.key) },
       );
       transport.use(client.middleware());
-      const logging = login(client);
+      const logging = logIn(client);
       await client.release();
       await logging;
       expect(client.authenticated).toBe(false);
       expect(key).toBeDefined();
       const observer = makeClient();
-      const sessions = await observer.retrieveSessions();
+      const sessions = await observer.sessions.retrieve();
       expect(sessions.map((s) => s.key)).not.toContain(key);
     });
 
     it("should leave a persistent session open when released", async () => {
-      const transport = new Transport(
-        new url.URL({
-          host: TEST_CLIENT_PARAMS.host,
-          port: Number(TEST_CLIENT_PARAMS.port),
+      const transport = new Transport({
+        url: new url.URL({
+          host: testClientParams().host,
+          port: Number(testClientParams().port),
         }),
-      );
+        secure: false,
+      });
       const client = new auth.Client(transport.unary, {
         credentials: TEST_CREDENTIALS,
         persistent: true,
       });
       transport.use(client.middleware());
-      await login(client);
+      await logIn(client);
       const token = client.token;
       if (token == null) throw new Error("expected a token");
       await client.release();
       const resumed = makeResumed(token);
-      await login(resumed);
+      await logIn(resumed);
       expect(resumed.authenticated).toBe(true);
-      await resumed.logout();
+      await resumed.logOut();
     });
 
     it("should leave a resumed session open when released", async () => {
       const owner = makeClient();
-      await login(owner);
+      await logIn(owner);
       const token = owner.token;
       if (token == null) throw new Error("expected a token");
       const resumed = makeResumed(token);
-      await login(resumed);
+      await logIn(resumed);
       await resumed.release();
       expect(resumed.authenticated).toBe(false);
       await expect(owner.renew().then((s) => s.key)).resolves.toEqual(
@@ -484,7 +642,7 @@ describe("auth", () => {
 
     it("should keep a newer session when a request on an older one fails", async () => {
       const client = makeClient();
-      await login(client);
+      await logIn(client);
       let newer: string | undefined;
       let failed = false;
       await client.middleware()(DUMMY_CTX, async (ctx) => {
@@ -501,7 +659,7 @@ describe("auth", () => {
       });
       expect(newer).toBeDefined();
       expect(client.token).toEqual(newer);
-      await client.logout();
+      await client.logOut();
     });
 
     it("should decode a session ended error", () => {
@@ -513,108 +671,180 @@ describe("auth", () => {
     });
   });
 
-  describe("setPassword", () => {
-    const makeClient = (authority: auth.Authority, observer?: auth.Observer) => {
-      const transport = new Transport(
-        new url.URL({
-          host: TEST_CLIENT_PARAMS.host,
-          port: Number(TEST_CLIENT_PARAMS.port),
-        }),
-      );
-      const client = new auth.Client(transport.unary, authority, observer);
-      transport.use(client.middleware());
-      return client;
+  describe("OpenID Connect login", () => {
+    const CODE: auth.OIDCCredentials = {
+      provider: "idp",
+      code: "code",
+      verifier: "verifier",
+      redirectUri: "http://127.0.0.1:4242/callback",
     };
-    const createUser = async () => {
-      const username = `set-password-${id.create()}`;
-      const u = await createTestClient().users.create({
-        username,
-        password: "old",
-        name: "Set Password",
-      });
-      return { username, subject: user.ontologyID(u.key) };
+    const SESSION = {
+      key: uuid.create(),
+      subject: { type: "user", key: uuid.create() },
+      credential: uuid.create(),
+      lastActive: 0,
     };
 
-    it("should let an owner set another user's password", async () => {
-      const { username, subject } = await createUser();
-      const owner = makeClient({ credentials: TEST_CREDENTIALS });
-      await owner.setPassword({ subject, password: "new" });
-      await makeClient({
-        credentials: { username, password: "new" },
-      }).retrieveSessions();
-      await expect(
-        makeClient({ credentials: { username, password: "old" } }).retrieveSessions(),
-      ).rejects.toThrow(AuthError);
-    });
+    // records each request and answers a login or a renewal like a Core would, after
+    // failing the first `unreachable` requests as a refused connection does
+    const createRecordingUnary = (unreachable = 0) => {
+      const sent: { target: string; req: unknown; params?: Record<string, string> }[] =
+        [];
+      let failures = unreachable;
+      const unary: UnaryClient = {
+        use: () => {},
+        send: async (target, req, _, resSchema, params) => {
+          sent.push({ target, req, params });
+          if (failures > 0) {
+            failures -= 1;
+            throw new Error("connection refused");
+          }
+          return resSchema.parse(
+            target.endsWith("/auth/session/create")
+              ? { token: "sys_token", session: SESSION }
+              : { session: SESSION },
+          );
+        },
+      };
+      return { unary, sent };
+    };
 
-    it("should switch to a new session when setting its own password", async () => {
-      const { username } = await createUser();
-      const successes: string[] = [];
-      const self = makeClient(
-        { credentials: { username, password: "old" } },
-        { onSuccess: (key) => successes.push(key) },
-      );
-      await expect(self.setPassword({ password: "new" })).rejects.toThrow();
-      await self.retrieveSessions();
-      const old = self.session?.key;
-      const before = successes.length;
-      await self.setPassword({ password: "new", currentPassword: "old" });
-      expect(successes).toHaveLength(before + 1);
-      expect(self.session?.key).toBeDefined();
-      expect(successes.at(-1)).toEqual(self.session?.key);
-      expect(self.session?.key).not.toEqual(old);
-      const sessions = await self.retrieveSessions();
-      expect(sessions.map((s) => s.key)).not.toContain(old);
-      await makeClient({
-        credentials: { username, password: "new" },
-      }).retrieveSessions();
-    });
-
-    it("should keep new credentials set while a password change runs", async () => {
-      const first = await createUser();
-      const second = await createUser();
-      const client = makeClient({
-        credentials: { username: first.username, password: "old" },
+    it("should end the session that replaces its own when released", async () => {
+      const replacement = { ...SESSION, key: uuid.create() };
+      const sent: { target: string; req: unknown }[] = [];
+      const unary: UnaryClient = {
+        use: () => {},
+        send: async (target, req, _, resSchema) => {
+          sent.push({ target, req });
+          if (target.endsWith("/auth/session/create"))
+            return resSchema.parse({ token: "sys_token", session: SESSION });
+          if (target.endsWith("/auth/password/set"))
+            return resSchema.parse({ token: "sys_new", session: replacement });
+          return resSchema.parse({});
+        },
+      };
+      const client = new auth.Client(unary, { oidc: CODE });
+      await client.middleware()(DUMMY_CTX, async (ctx) => ctx);
+      await client.passwords.set({ password: "new" });
+      await client.release();
+      expect(sent.at(-1)).toEqual({
+        target: "/auth/session/delete",
+        req: { keys: [replacement.key] },
       });
-      await client.retrieveSessions();
-      const change = client.setPassword({ password: "new", currentPassword: "old" });
-      client.setCredentials({ username: second.username, password: "old" });
-      await change;
-      await client.retrieveSessions();
-      expect(client.subject?.key).toEqual(second.subject.key);
     });
 
-    it("should keep working after a resumed client sets its own password", async () => {
-      const { username } = await createUser();
-      const opener = makeClient({ credentials: { username, password: "old" } });
-      await opener.retrieveSessions();
-      const token = opener.token;
-      if (token == null) throw new Error("no token");
-      const resumed = makeClient({ token });
-      await resumed.setPassword({ password: "new", currentPassword: "old" });
-      expect(resumed.token).not.toEqual(token);
-      await resumed.retrieveSessions();
-      await expect(opener.retrieveSessions()).rejects.toThrow(AuthError);
+    it("should log in once with the code, then resume its session", async () => {
+      const { unary, sent } = createRecordingUnary();
+      const client = new auth.Client(unary, { oidc: CODE });
+      const mw = client.middleware();
+      let failed = false;
+      await mw(DUMMY_CTX, async (ctx) => {
+        if (failed) return ctx;
+        failed = true;
+        throw new InvalidTokenError("expired");
+      });
+      expect(sent.map((r) => r.target)).toEqual([
+        "/auth/session/create",
+        "/auth/session/renew",
+      ]);
+      expect(sent[0].req).toEqual({ proof: { method: "oidc", ...CODE } });
+      expect(sent[1].params).toEqual({ "synnax-own-token": "sys_token" });
     });
 
-    it("should keep the owner's session when setting another's password", async () => {
-      const { subject } = await createUser();
-      const owner = makeClient({ credentials: TEST_CREDENTIALS });
-      await owner.retrieveSessions();
-      const before = owner.session?.key;
-      await owner.setPassword({ subject, password: "new" });
-      expect(owner.session?.key).toEqual(before);
+    it("should keep the code through a login that never reached the Core", async () => {
+      const { unary, sent } = createRecordingUnary(1);
+      const client = new auth.Client(unary, { oidc: CODE });
+      const mw = client.middleware();
+      await expect(mw(DUMMY_CTX, async (ctx) => ctx)).rejects.toThrow(
+        "connection refused",
+      );
+      await mw(DUMMY_CTX, async (ctx) => ctx);
+      expect(sent.map((r) => r.req)).toEqual([
+        { proof: { method: "oidc", ...CODE } },
+        { proof: { method: "oidc", ...CODE } },
+      ]);
+    });
+
+    it("should not resume a code login that a newer login replaced", async () => {
+      const sent: { target: string; req: unknown; params?: Record<string, string> }[] =
+        [];
+      let answerCode: (() => void) | undefined;
+      const unary: UnaryClient = {
+        use: () => {},
+        send: async (target, req, _, resSchema, params) => {
+          sent.push({ target, req, params });
+          if (!target.endsWith("/auth/session/create"))
+            return resSchema.parse(
+              target.endsWith("/auth/session/renew") ? { session: SESSION } : {},
+            );
+          const { proof } = req as { proof: { method: string } };
+          if (proof.method === "oidc")
+            await new Promise<void>((resolve) => (answerCode = resolve));
+          return resSchema.parse({ token: `sys_${proof.method}`, session: SESSION });
+        },
+      };
+      const client = new auth.Client(unary, { oidc: CODE });
+      const stale = client.middleware()(DUMMY_CTX, async (ctx) => ctx);
+      await expect.poll(() => answerCode).toBeDefined();
+      client.setCredentials(TEST_CREDENTIALS);
+      await client.middleware()(DUMMY_CTX, async (ctx) => ctx);
+      await client.logOut();
+      answerCode?.();
+      await expect(stale).rejects.toThrow("no credentials, API key, token, or cookie");
+      await expect(client.middleware()(DUMMY_CTX, async (ctx) => ctx)).rejects.toThrow(
+        "no credentials, API key, token, or cookie",
+      );
+      expect(sent.filter((r) => r.target.endsWith("/auth/session/renew"))).toEqual([]);
+    });
+
+    it("should forget the code when logging out before a login", async () => {
+      const { unary, sent } = createRecordingUnary();
+      const client = new auth.Client(unary, { oidc: CODE });
+      await client.logOut();
+      await expect(client.middleware()(DUMMY_CTX, async (ctx) => ctx)).rejects.toThrow(
+        "no credentials, API key, token, or cookie",
+      );
+      expect(sent).toEqual([]);
+    });
+
+    it("should end the session it opened after resuming it", async () => {
+      const { unary, sent } = createRecordingUnary();
+      const client = new auth.Client(unary, { oidc: CODE });
+      const mw = client.middleware();
+      let failed = false;
+      await mw(DUMMY_CTX, async (ctx) => {
+        if (failed) return ctx;
+        failed = true;
+        throw new InvalidTokenError("expired");
+      });
+      await client.release();
+      expect(sent.map((r) => r.target)).toEqual([
+        "/auth/session/create",
+        "/auth/session/renew",
+        "/auth/session/delete",
+      ]);
+    });
+
+    it("should reject an OpenID Connect code given with an API key", () => {
+      expect(
+        () =>
+          new auth.Client(createRecordingUnary().unary, {
+            oidc: CODE,
+            apiKey: "syk_key",
+          }),
+      ).toThrow(/one of a username and password, an API key, or an OpenID Connect/);
     });
   });
 
-  describe("API keys", () => {
+  describe("API key login", () => {
     const makeClient = (authority: auth.Authority) => {
-      const transport = new Transport(
-        new url.URL({
-          host: TEST_CLIENT_PARAMS.host,
-          port: Number(TEST_CLIENT_PARAMS.port),
+      const transport = new Transport({
+        url: new url.URL({
+          host: testClientParams().host,
+          port: Number(testClientParams().port),
         }),
-      );
+        secure: false,
+      });
       const client = new auth.Client(transport.unary, authority);
       transport.use(client.middleware());
       return client;
@@ -622,76 +852,142 @@ describe("auth", () => {
 
     it("should forget an API key when logging out before a login", async () => {
       const keyed = makeClient({ apiKey: `syk_${id.create()}secret` });
-      await keyed.logout();
-      await expect(keyed.retrieveSessions()).rejects.toThrow(
+      await keyed.logOut();
+      await expect(keyed.sessions.retrieve()).rejects.toThrow(
         "no credentials, API key, token, or cookie",
       );
-    });
-
-    it("should create a key, log in with it, list it, and delete it", async () => {
-      const owner = makeClient({ credentials: TEST_CREDENTIALS });
-      const { token, key } = await owner.createKey({ name: "spec" });
-      expect(token.startsWith("syk_")).toBe(true);
-      expect(key.name).toEqual("spec");
-      expect(key.subject).toEqual(owner.subject);
-      const keyed = makeClient({ apiKey: token });
-      await keyed.retrieveSessions();
-      expect(keyed.session?.credential).toEqual(key.key);
-      expect(keyed.subject).toEqual(owner.subject);
-      expect((await owner.retrieveKeys()).map((k) => k.key)).toContain(key.key);
-      await owner.deleteKeys(key.key);
-      expect((await owner.retrieveKeys()).map((k) => k.key)).not.toContain(key.key);
-    });
-
-    it("should fail the next request of a client whose key was deleted", async () => {
-      const owner = makeClient({ credentials: TEST_CREDENTIALS });
-      const { token, key } = await owner.createKey({ name: "deleted" });
-      const keyed = makeClient({ apiKey: token });
-      await keyed.retrieveSessions();
-      await owner.deleteKeys(key.key);
-      await expect(keyed.retrieveSessions()).rejects.toThrow(AuthError);
     });
 
     it("should forget its key on logout", async () => {
       const owner = makeClient({ credentials: TEST_CREDENTIALS });
-      const { token, key } = await owner.createKey({ name: "logout" });
+      const { token, key } = await owner.apiKeys.create({ name: "logout" });
       const keyed = makeClient({ apiKey: token });
-      await keyed.retrieveSessions();
-      await keyed.logout();
-      await expect(keyed.retrieveSessions()).rejects.toThrow(
+      await keyed.sessions.retrieve();
+      await keyed.logOut();
+      await expect(keyed.sessions.retrieve()).rejects.toThrow(
         "no credentials, API key, token, or cookie",
       );
-      await owner.deleteKeys(key.key);
+      await owner.apiKeys.delete(key.key);
+    });
+
+    it("should log in with a key it loads", async () => {
+      const owner = makeClient({ credentials: TEST_CREDENTIALS });
+      const { token, key } = await owner.apiKeys.create({ name: "loaded" });
+      const keyed = makeClient({ loadAPIKey: async () => token });
+      await keyed.sessions.retrieve();
+      expect(keyed.session?.credential).toEqual(key.key);
+      await owner.apiKeys.delete(key.key);
+    });
+
+    it("should load the key again after a load fails", async () => {
+      const loadAPIKey = vi
+        .fn<() => Promise<string>>()
+        .mockRejectedValueOnce(new Error("helper failed"))
+        .mockResolvedValue(`syk_${id.create()}secret`);
+      const keyed = makeClient({ loadAPIKey });
+      await expect(keyed.sessions.retrieve()).rejects.toThrow("helper failed");
+      await expect(keyed.sessions.retrieve()).rejects.toThrow(InvalidCredentialsError);
+      expect(loadAPIKey).toHaveBeenCalledTimes(2);
+    });
+
+    it("should load the key again after the Core rejects it", async () => {
+      const unary: UnaryClient = {
+        use: () => {},
+        send: async () => {
+          throw new InvalidCredentialsError("invalid API key");
+        },
+      };
+      const loadAPIKey = vi
+        .fn<() => Promise<string>>()
+        .mockResolvedValueOnce("syk_old")
+        .mockResolvedValue("syk_new");
+      const mw = new auth.Client(unary, { loadAPIKey }).middleware();
+      await expect(mw(DUMMY_CTX, async () => DUMMY_CTX)).rejects.toThrow(
+        InvalidCredentialsError,
+      );
+      await expect(mw(DUMMY_CTX, async () => DUMMY_CTX)).rejects.toThrow(
+        InvalidCredentialsError,
+      );
+      expect(loadAPIKey).toHaveBeenCalledTimes(2);
+    });
+
+    it("should fail the login with the error of a load", async () => {
+      const keyed = makeClient({
+        loadAPIKey: async () => {
+          throw new Error("no keychain");
+        },
+      });
+      await expect(keyed.sessions.retrieve()).rejects.toThrow(
+        new APIKeyUnavailableError("no keychain"),
+      );
     });
 
     it("should reject a key the Core never issued", async () => {
       const keyed = makeClient({ apiKey: `syk_${id.create()}secret` });
-      await expect(keyed.retrieveSessions()).rejects.toThrow(AuthError);
+      await expect(keyed.sessions.retrieve()).rejects.toThrow(InvalidCredentialsError);
     });
 
     it("should connect a Synnax client with a key", async () => {
       const owner = createTestClient();
-      const { token, key } = await owner.auth.createKey({ name: "client" });
+      const { token, key } = await owner.auth.apiKeys.create({ name: "client" });
       const keyed = createTestClient({
         username: undefined,
         password: undefined,
         apiKey: token,
       });
-      await keyed.auth.retrieveSessions();
+      await keyed.auth.sessions.retrieve();
       expect(keyed.auth.subject).toEqual(key.subject);
-      await owner.auth.deleteKeys(key.key);
+      // An open client keeps asking the Core, and the delete ends its session.
+      await keyed.close();
+      await owner.auth.apiKeys.delete(key.key);
     });
 
     it("should reject an API key given with a username and password", () => {
       expect(() => createTestClient({ apiKey: "syk_key" })).toThrow(
-        /either an API key or a username and password/,
+        /one of a username and password, an API key, or an OpenID Connect code/,
       );
     });
 
     it("should reject an auth client given both credentials and an API key", () => {
       expect(() =>
         makeClient({ credentials: TEST_CREDENTIALS, apiKey: "syk_key" }),
-      ).toThrow(/either an API key or a username and password/);
+      ).toThrow(
+        /one of a username and password, an API key, or an OpenID Connect code/,
+      );
+    });
+  });
+
+  describe("setCredentials", () => {
+    it("should log in again for a request waiting on a login it made stale", async () => {
+      const admin = createTestClient();
+      const { key: role } = await createEmptyRole(admin);
+      const { username: secondUsername, password } = await createTestUser(admin, {
+        role,
+      });
+      const second = { username: secondUsername, password };
+      const transport = new Transport({
+        url: new url.URL({
+          host: testClientParams().host,
+          port: Number(testClientParams().port),
+        }),
+        secure: false,
+      });
+      let username: string | undefined;
+      const client = new auth.Client(
+        transport.unary,
+        { credentials: TEST_CREDENTIALS },
+        { onUser: (u) => (username = u?.name) },
+      );
+      transport.use(client.middleware());
+      const next = vi.fn(async (ctx: Context) => ctx);
+      const sent = client.middleware()({ ...DUMMY_CTX, params: {} }, next);
+      client.setCredentials(second);
+      await sent;
+      expect(username).toEqual(second.username);
+      expect(next.mock.calls[0][0].params.Authorization).toEqual(
+        `Bearer ${client.token}`,
+      );
+      await admin.close();
     });
   });
 });

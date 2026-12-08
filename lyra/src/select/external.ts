@@ -9,6 +9,7 @@
 
 export { Body, type BodyProps } from "@/select/Body";
 export * from "@/select/Buttons";
+export * from "@/select/component";
 export * from "@/select/Context";
 export * from "@/select/Dialog";
 export * from "@/select/flex";
@@ -19,11 +20,13 @@ export * from "@/select/Label";
 export * from "@/select/List";
 export * from "@/select/Multiple";
 export * from "@/select/MultipleTrigger";
+export { useKeyboard } from "@/select/scope";
 export * from "@/select/Search";
 export * from "@/select/Simple";
 export * from "@/select/Single";
 export * from "@/select/SingleTrigger";
 export * from "@/select/text";
+export * from "@/select/TriggerClear";
 export type * from "@/select/use";
 export { hasModifier } from "@/select/use";
-export type * from "@/select/useHover";
+export * from "@/select/useCursor";

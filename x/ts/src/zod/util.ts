@@ -7,26 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type z } from "zod";
-import {
-  type $ZodFunction,
-  type $ZodFunctionIn,
-  type $ZodFunctionOut,
-  type $ZodType,
-  type $ZodTypeDef,
-  getDiscriminatedOption,
-} from "zod/v4/core";
+import type { z } from "zod";
+import { type $ZodType, type $ZodTypeDef, getDiscriminatedOption } from "zod/v4/core";
 
 import { deep } from "@/deep";
 import { narrow } from "@/narrow";
-
-export const functionOutput = <
-  In extends $ZodFunctionIn,
-  Out extends $ZodFunctionOut,
-  Func extends $ZodFunction<In, Out>,
->(
-  schema: $ZodFunction<In, Out>,
-): Func["_zod"]["def"]["output"] => schema._zod.def.output;
 
 /** Options for {@link getFieldSchema}. */
 export interface GetFieldSchemaOptions<
@@ -42,10 +27,14 @@ export interface GetFieldSchemaOptions<
 }
 
 export interface GetFieldSchema {
-  (schema: z.ZodType, path: string, options?: GetFieldSchemaOptions<false>): z.ZodType;
   (
     schema: z.ZodType,
-    path: string,
+    path: string | string[],
+    options?: GetFieldSchemaOptions<false>,
+  ): z.ZodType;
+  (
+    schema: z.ZodType,
+    path: string | string[],
     options?: GetFieldSchemaOptions<boolean | undefined>,
   ): z.ZodType | null;
 }
@@ -112,20 +101,20 @@ const walk = (
   values: unknown,
   found: Discriminator[],
 ): $ZodType | NotFound => {
-  if (index >= parts.length) return schema;
+  const part = parts[index];
+  if (part == null) return schema;
   schema = unwrap(schema);
   const def = schema._zod.def as $ZodTypeDef & Record<string, unknown>;
-  const part = parts[index];
   switch (def.type) {
     case "unknown":
     case "any":
       return schema;
     case "object": {
       const shape = def.shape as Record<string, $ZodType>;
-      const best = deep.findBestKey(shape, parts.slice(index));
+      const best = deep.step(shape, parts, index);
       if (best != null) {
-        const [key, consumed] = best;
-        return walk(shape[key], parts, index + consumed, child(values, key), found);
+        const value = child(values, String(best.key));
+        return walk(best.value as $ZodType, parts, best.end, value, found);
       }
       if (def.catchall == null) return NOT_FOUND;
       const catchall = def.catchall as $ZodType;
@@ -185,27 +174,33 @@ const walk = (
 };
 
 /**
- * Finds the schema of the field at a dot-separated path.
+ * Finds the schema of the field at a dot-separated path, or at a list of segments when
+ * a segment can hold a dot.
  *
  * A segment may name an object key, the key or index of an array element, a tuple
- * index, or a record key. Wrappers such as optional, default, and pipe are transparent. Inside a
- * discriminated union the member is chosen by the discriminator `values` holds there;
- * inside a plain union, by the first member that contains the path. A `z.unknown()` or
- * `z.any()` accepts any remaining path.
+ * index, or a record key. Wrappers such as optional, default, and pipe are transparent.
+ * Inside a discriminated union the member is chosen by the discriminator `values` holds
+ * there; inside a plain union, by the first member that contains the path. A
+ * `z.unknown()` or `z.any()` accepts any remaining path.
  *
  * @throws {Error} if the schema does not contain the path and `optional` is not set. A
  * discriminated union with no discriminator in `values` contains no path.
  */
 export const getFieldSchema: GetFieldSchema = ((
   schema: z.ZodType,
-  path: string,
+  path: string | string[],
   { optional = false, values }: GetFieldSchemaOptions = {},
 ): z.ZodType | null => {
-  if (path === "") return schema;
-  const res = walk(schema, path.split(deep.SEPARATOR), 0, values, []);
+  const parts = Array.isArray(path)
+    ? path
+    : path === ""
+      ? []
+      : path.split(deep.SEPARATOR);
+  if (parts.length === 0) return schema;
+  const res = walk(schema, parts, 0, values, []);
   if (res !== NOT_FOUND) return res as z.ZodType;
   if (optional) return null;
-  throw new Error(`Schema does not contain the path ${path}`);
+  throw new Error(`Schema does not contain the path ${parts.join(deep.SEPARATOR)}`);
 }) as GetFieldSchema;
 
 /**

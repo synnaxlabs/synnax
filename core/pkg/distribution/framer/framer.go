@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package framer reads, writes, and streams telemetry frames in the distribution layer.
+// The service layer and the API use it to move channel data in and out of storage.
 package framer
 
 import (
@@ -22,9 +24,9 @@ type (
 	Iterator                = iterator.Iterator
 	StreamIterator          = iterator.StreamIterator
 	IteratorConfig          = iterator.Config
+	IteratorPipeline        = iterator.Pipeline
 	IteratorRequest         = iterator.Request
 	IteratorResponse        = iterator.Response
-	IteratorCommand         = iterator.Command
 	IteratorResponseVariant = iterator.ResponseVariant
 
 	Streamer         = relay.Streamer

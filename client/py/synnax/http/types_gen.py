@@ -11,208 +11,13 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
 from typing import override as _override
 from uuid import uuid4
 
-from pydantic import BaseModel, Field, JsonValue
+from pydantic import BaseModel, Field
 
-from synnax import channel as channel_
-from synnax import device as device_
-from synnax import task
-from x import telem
-
-TIME_FORMAT_ISO8601: Literal["iso8601"] = "iso8601"
-
-TIME_FORMAT_UNIX_SEC: Literal["unix_sec"] = "unix_sec"
-
-TIME_FORMAT_UNIX_MS: Literal["unix_ms"] = "unix_ms"
-
-TIME_FORMAT_UNIX_US: Literal["unix_us"] = "unix_us"
-
-TIME_FORMAT_UNIX_NS: Literal["unix_ns"] = "unix_ns"
-
-
-TimeFormat = Literal["iso8601", "unix_sec", "unix_ms", "unix_us", "unix_ns"]
-
-METHOD_GET: Literal["GET"] = "GET"
-
-METHOD_HEAD: Literal["HEAD"] = "HEAD"
-
-METHOD_POST: Literal["POST"] = "POST"
-
-METHOD_PUT: Literal["PUT"] = "PUT"
-
-METHOD_DELETE: Literal["DELETE"] = "DELETE"
-
-METHOD_PATCH: Literal["PATCH"] = "PATCH"
-
-METHOD_OPTIONS: Literal["OPTIONS"] = "OPTIONS"
-
-METHOD_TRACE: Literal["TRACE"] = "TRACE"
-
-METHOD_CONNECT: Literal["CONNECT"] = "CONNECT"
-
-
-Method = Literal[
-    "GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "TRACE", "CONNECT"
-]
-
-JSON_TYPE_NUMBER: Literal["number"] = "number"
-
-JSON_TYPE_STRING: Literal["string"] = "string"
-
-JSON_TYPE_BOOLEAN: Literal["boolean"] = "boolean"
-
-
-JSONType = Literal["number", "string", "boolean"]
-
-GENERATOR_TYPE_UUID: Literal["uuid"] = "uuid"
-
-GENERATOR_TYPE_TIMESTAMP: Literal["timestamp"] = "timestamp"
-
-
-GeneratorType = Literal["uuid", "timestamp"]
-
-
-class Header(BaseModel):
-    """Is a single HTTP header sent with a request.
-
-    Attributes:
-        name: Is the header name, unique within a request.
-        value: Is the header value.
-    """
-
-    name: str = ""
-    value: str = ""
-
-
-class QueryParam(BaseModel):
-    """Is a single URL query parameter sent with a request.
-
-    Attributes:
-        parameter: Is the parameter name, unique within a request.
-        value: Is the parameter value.
-    """
-
-    parameter: str = ""
-    value: str = ""
-
-
-class EnumEntry(BaseModel):
-    """Maps a string label in a JSON body to a numeric channel value for enum-style
-    parsing (e.g. "ON" -> 1, "OFF" -> 0).
-
-    Attributes:
-        label: Is the string label in the JSON body.
-        value: Is the numeric channel value the label maps to.
-    """
-
-    label: str = ""
-    value: float = 0
-
-
-class BaseWriteField(BaseModel):
-    """Carries the fields every write body field shares.
-
-    Attributes:
-        key: Uniquely identifies the field within the endpoint.
-        pointer: Is the JSON Pointer where the value is placed in the body.
-    """
-
-    key: str = Field(default_factory=lambda: str(uuid4()))
-    pointer: str = ""
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
-
-
-class ScanConfig(task.ScanConfig):
-    """Configures an HTTP scan task."""
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
-
-
-class ReadField(BaseModel):
-    """Is a single value extracted from an endpoint's JSON response.
-
-    Attributes:
-        key: Uniquely identifies the field within the endpoint.
-        name: Is the human-readable field name.
-        disabled: Is true when the field is excluded from polling.
-        channel: Is the Synnax channel the extracted value is written to.
-        pointer: Is the JSON Pointer to the value within the response body.
-        data_type: Is the data type of the extracted value.
-        time_format: Is the encoding of the JSON value when the target channel holds
-            timestamps. Required for timestamp channels.
-        enum_values: Maps string labels in the response to numeric channel values.
-    """
-
-    key: str = Field(default_factory=lambda: str(uuid4()))
-    name: str = ""
-    disabled: bool = False
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    pointer: str = ""
-    data_type: telem.DataType = telem.DataType("float64")
-    time_format: TimeFormat | None = None
-    enum_values: list[EnumEntry] = Field(default_factory=list)
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
-
-
-class ChannelField(BaseModel):
-    """Is the command channel value placed into a write endpoint's body.
-
-    Attributes:
-        pointer: Is the JSON Pointer where the channel value is placed in the body. An
-            empty pointer sends the bare value as the entire body, in which case the
-            endpoint may not declare any additional fields.
-        json_type: Is the JSON type the channel value is serialized as.
-        channel: Is the Synnax command channel that triggers the request.
-        name: Is the human-readable name of the command channel.
-        data_type: Is the data type of the command channel.
-        time_format: Is the output encoding when the command channel holds timestamps.
-            An unset format is ISO 8601.
-        enum_values: Maps numeric channel values to string labels. Only valid when
-            json_type is 'string'.
-    """
-
-    pointer: str = ""
-    json_type: JSONType = "number"
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    name: str = ""
-    data_type: telem.DataType = telem.DataType("float64")
-    time_format: TimeFormat | None = None
-    enum_values: list[EnumEntry] = Field(default_factory=list)
-
-
-class StaticWriteField(BaseWriteField):
-    """Places a fixed value in the request body."""
-
-    type: Literal["static"] = "static"
-    json_type: JSONType = "number"
-    value: JsonValue
-
-
-class GeneratedWriteField(BaseWriteField):
-    """Places a freshly generated UUID or timestamp in the body."""
-
-    type: Literal["generated"] = "generated"
-    generator: GeneratorType = "uuid"
-    time_format: TimeFormat | None = None
-
-
-# Is an additional body field on a write endpoint. The type field selects whether
-# the value is fixed or generated per request.
-WriteField = Annotated[
-    StaticWriteField | GeneratedWriteField,
-    Field(discriminator="type"),
-]
+from synnax import device as device_, icd as icd_, task
+from x import http, telem
 
 
 class ReadEndpoint(BaseModel):
@@ -220,24 +25,26 @@ class ReadEndpoint(BaseModel):
 
     Attributes:
         key: Uniquely identifies the endpoint within the task.
+        disabled: Is true when the endpoint is excluded from the task.
         method: Is the HTTP method used to poll the endpoint.
         path: Is the URL path appended to the device's base URL.
         headers: Contains additional headers merged into the request.
         query_params: Contains query parameters appended to the request URL.
         body: Is a static body sent with each request. Empty sends no body.
-        fields: Contains the values to extract from the response.
-        index: Is the key of the field whose channel indexes the others. Empty when the
-            task stamps samples on arrival.
+        icd: Is the key of the ICD that holds the messages of the endpoint. Absent when
+            the endpoint reads no messages.
+        messages: Are the messages that the response body is read as.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
-    method: Method = "GET"
-    path: str = ""
-    headers: list[Header] = Field(default_factory=list)
-    query_params: list[QueryParam] = Field(default_factory=list)
+    disabled: bool = False
+    method: http.Method = "GET"
+    path: http.Path = ""
+    headers: list[http.Header] = Field(default_factory=list)
+    query_params: list[http.QueryParam] = Field(default_factory=list)
     body: str = ""
-    fields: list[ReadField] = Field(default_factory=list)
-    index: str = ""
+    icd: icd_.Key | None = None
+    messages: list[icd_.ReadMessage] = Field(default_factory=list)
 
     @_override
     def __hash__(self) -> int:
@@ -254,18 +61,28 @@ class WriteEndpoint(BaseModel):
         path: Is the URL path appended to the device's base URL.
         headers: Contains additional headers merged into the request.
         query_params: Contains query parameters appended to the request URL.
-        channel: Is the command channel whose writes trigger this endpoint.
-        fields: Contains additional static or generated body fields.
+        icd: Is the key of the ICD that holds the message of the endpoint. Absent when
+            the endpoint sends no message.
+        message: Is the message whose document is the request body. A command on any
+            bound channel sends one request.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
     disabled: bool = False
-    method: Method = "POST"
-    path: str = ""
-    headers: list[Header] = Field(default_factory=list)
-    query_params: list[QueryParam] = Field(default_factory=list)
-    channel: ChannelField = Field(default_factory=lambda: ChannelField())
-    fields: list[WriteField] = Field(default_factory=list)
+    method: http.Method = "POST"
+    path: http.Path = ""
+    headers: list[http.Header] = Field(default_factory=list)
+    query_params: list[http.QueryParam] = Field(default_factory=list)
+    icd: icd_.Key | None = None
+    message: icd_.WriteMessage | None = None
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
+
+
+class ScanConfig(task.ScanConfig):
+    """Configures an HTTP scan task."""
 
     @_override
     def __hash__(self) -> int:
@@ -286,7 +103,7 @@ class ReadConfig(task.PersistConfig):
     """
 
     device: device_.Key = ""
-    rate: telem.Rate = telem.Rate(1)
+    rate: telem.Rate = Field(default=telem.Rate(1), gt=0, le=10000, allow_inf_nan=False)
     endpoints: list[ReadEndpoint] = Field(default_factory=list)
     nan_fill_enabled: bool = False
 

@@ -17,6 +17,7 @@ package task
 
 import (
 	context "context"
+	pb "github.com/synnaxlabs/synnax/pkg/api/task/pb"
 	grpc "google.golang.org/grpc"
 	codes "google.golang.org/grpc/codes"
 	status "google.golang.org/grpc/status"
@@ -136,7 +137,7 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type TaskRetrieveServiceClient interface {
-	Exec(ctx context.Context, in *RetrieveRequest, opts ...grpc.CallOption) (*RetrieveResponse, error)
+	Exec(ctx context.Context, in *RetrieveRequest, opts ...grpc.CallOption) (*pb.RetrieveResponse, error)
 }
 
 type taskRetrieveServiceClient struct {
@@ -147,9 +148,9 @@ func NewTaskRetrieveServiceClient(cc grpc.ClientConnInterface) TaskRetrieveServi
 	return &taskRetrieveServiceClient{cc}
 }
 
-func (c *taskRetrieveServiceClient) Exec(ctx context.Context, in *RetrieveRequest, opts ...grpc.CallOption) (*RetrieveResponse, error) {
+func (c *taskRetrieveServiceClient) Exec(ctx context.Context, in *RetrieveRequest, opts ...grpc.CallOption) (*pb.RetrieveResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(RetrieveResponse)
+	out := new(pb.RetrieveResponse)
 	err := c.cc.Invoke(ctx, TaskRetrieveService_Exec_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
@@ -161,7 +162,7 @@ func (c *taskRetrieveServiceClient) Exec(ctx context.Context, in *RetrieveReques
 // All implementations should embed UnimplementedTaskRetrieveServiceServer
 // for forward compatibility.
 type TaskRetrieveServiceServer interface {
-	Exec(context.Context, *RetrieveRequest) (*RetrieveResponse, error)
+	Exec(context.Context, *RetrieveRequest) (*pb.RetrieveResponse, error)
 }
 
 // UnimplementedTaskRetrieveServiceServer should be embedded to have
@@ -171,7 +172,7 @@ type TaskRetrieveServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedTaskRetrieveServiceServer struct{}
 
-func (UnimplementedTaskRetrieveServiceServer) Exec(context.Context, *RetrieveRequest) (*RetrieveResponse, error) {
+func (UnimplementedTaskRetrieveServiceServer) Exec(context.Context, *RetrieveRequest) (*pb.RetrieveResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Exec not implemented")
 }
 func (UnimplementedTaskRetrieveServiceServer) testEmbeddedByValue() {}
@@ -329,99 +330,99 @@ var TaskDeleteService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	TaskCopyService_Exec_FullMethodName = "/grpc.task.TaskCopyService/Exec"
+	TaskDispatchService_Exec_FullMethodName = "/grpc.task.TaskDispatchService/Exec"
 )
 
-// TaskCopyServiceClient is the client API for TaskCopyService service.
+// TaskDispatchServiceClient is the client API for TaskDispatchService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
-type TaskCopyServiceClient interface {
-	Exec(ctx context.Context, in *CopyRequest, opts ...grpc.CallOption) (*CopyResponse, error)
+type TaskDispatchServiceClient interface {
+	Exec(ctx context.Context, in *DispatchRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 }
 
-type taskCopyServiceClient struct {
+type taskDispatchServiceClient struct {
 	cc grpc.ClientConnInterface
 }
 
-func NewTaskCopyServiceClient(cc grpc.ClientConnInterface) TaskCopyServiceClient {
-	return &taskCopyServiceClient{cc}
+func NewTaskDispatchServiceClient(cc grpc.ClientConnInterface) TaskDispatchServiceClient {
+	return &taskDispatchServiceClient{cc}
 }
 
-func (c *taskCopyServiceClient) Exec(ctx context.Context, in *CopyRequest, opts ...grpc.CallOption) (*CopyResponse, error) {
+func (c *taskDispatchServiceClient) Exec(ctx context.Context, in *DispatchRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(CopyResponse)
-	err := c.cc.Invoke(ctx, TaskCopyService_Exec_FullMethodName, in, out, cOpts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, TaskDispatchService_Exec_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-// TaskCopyServiceServer is the server API for TaskCopyService service.
-// All implementations should embed UnimplementedTaskCopyServiceServer
+// TaskDispatchServiceServer is the server API for TaskDispatchService service.
+// All implementations should embed UnimplementedTaskDispatchServiceServer
 // for forward compatibility.
-type TaskCopyServiceServer interface {
-	Exec(context.Context, *CopyRequest) (*CopyResponse, error)
+type TaskDispatchServiceServer interface {
+	Exec(context.Context, *DispatchRequest) (*emptypb.Empty, error)
 }
 
-// UnimplementedTaskCopyServiceServer should be embedded to have
+// UnimplementedTaskDispatchServiceServer should be embedded to have
 // forward compatible implementations.
 //
 // NOTE: this should be embedded by value instead of pointer to avoid a nil
 // pointer dereference when methods are called.
-type UnimplementedTaskCopyServiceServer struct{}
+type UnimplementedTaskDispatchServiceServer struct{}
 
-func (UnimplementedTaskCopyServiceServer) Exec(context.Context, *CopyRequest) (*CopyResponse, error) {
+func (UnimplementedTaskDispatchServiceServer) Exec(context.Context, *DispatchRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method Exec not implemented")
 }
-func (UnimplementedTaskCopyServiceServer) testEmbeddedByValue() {}
+func (UnimplementedTaskDispatchServiceServer) testEmbeddedByValue() {}
 
-// UnsafeTaskCopyServiceServer may be embedded to opt out of forward compatibility for this service.
-// Use of this interface is not recommended, as added methods to TaskCopyServiceServer will
+// UnsafeTaskDispatchServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to TaskDispatchServiceServer will
 // result in compilation errors.
-type UnsafeTaskCopyServiceServer interface {
-	mustEmbedUnimplementedTaskCopyServiceServer()
+type UnsafeTaskDispatchServiceServer interface {
+	mustEmbedUnimplementedTaskDispatchServiceServer()
 }
 
-func RegisterTaskCopyServiceServer(s grpc.ServiceRegistrar, srv TaskCopyServiceServer) {
-	// If the following call panics, it indicates UnimplementedTaskCopyServiceServer was
+func RegisterTaskDispatchServiceServer(s grpc.ServiceRegistrar, srv TaskDispatchServiceServer) {
+	// If the following call panics, it indicates UnimplementedTaskDispatchServiceServer was
 	// embedded by pointer and is nil.  This will cause panics if an
 	// unimplemented method is ever invoked, so we test this at initialization
 	// time to prevent it from happening at runtime later due to I/O.
 	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
 		t.testEmbeddedByValue()
 	}
-	s.RegisterService(&TaskCopyService_ServiceDesc, srv)
+	s.RegisterService(&TaskDispatchService_ServiceDesc, srv)
 }
 
-func _TaskCopyService_Exec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(CopyRequest)
+func _TaskDispatchService_Exec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DispatchRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(TaskCopyServiceServer).Exec(ctx, in)
+		return srv.(TaskDispatchServiceServer).Exec(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: TaskCopyService_Exec_FullMethodName,
+		FullMethod: TaskDispatchService_Exec_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(TaskCopyServiceServer).Exec(ctx, req.(*CopyRequest))
+		return srv.(TaskDispatchServiceServer).Exec(ctx, req.(*DispatchRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-// TaskCopyService_ServiceDesc is the grpc.ServiceDesc for TaskCopyService service.
+// TaskDispatchService_ServiceDesc is the grpc.ServiceDesc for TaskDispatchService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
-var TaskCopyService_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "grpc.task.TaskCopyService",
-	HandlerType: (*TaskCopyServiceServer)(nil),
+var TaskDispatchService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "grpc.task.TaskDispatchService",
+	HandlerType: (*TaskDispatchServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
 			MethodName: "Exec",
-			Handler:    _TaskCopyService_Exec_Handler,
+			Handler:    _TaskDispatchService_Exec_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

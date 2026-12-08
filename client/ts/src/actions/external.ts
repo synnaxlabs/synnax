@@ -9,10 +9,11 @@
 
 export * from "@/actions/actions";
 export {
+  type CommitOptions,
   Controller,
   type ControllerParams,
   type Domain,
-  type Edit,
+  type Frame,
   type Options,
   type Preprocess,
   type Reducer,

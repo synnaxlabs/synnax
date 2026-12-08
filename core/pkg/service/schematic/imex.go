@@ -12,15 +12,22 @@ package schematic
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
+	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
+	v14 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var _ imex.ImportExporter = (*Service)(nil)
+
+// Type implements imex.ImportExporter.
+func (s *Service) Type() resource.Type { return resource.TypeSchematic }
 
 // Match reports whether body is a legacy Console schematic state, which persists the
 // document inline under nodes and props. The markers are frozen historical file shapes.
@@ -30,25 +37,141 @@ func (*Service) Match(body map[string]any) bool {
 	return hasNodes && hasProps
 }
 
-// Import decodes env into a Schematic created under opts.Parent, which must be a
-// project. The key on the wire is discarded so every import mints a new resource. An
-// unknown envelope version is a path-scoped validation error.
-func (s *Service) Import(
-	ctx context.Context,
-	tx gorp.Tx,
-	env imex.Envelope,
-	opts imex.ImportOptions,
-) (ontology.ID, error) {
-	proj, err := project.KeyFromOntologyID(opts.Parent)
-	if err != nil {
-		return ontology.ID{}, validate.PathedError(err, "parent")
-	}
+// Decode decodes env into a Schematic that its Write creates under opts.Parent, which
+// must be a project. A group must be in the parent project. The key on the wire is
+// discarded so every import mints a new resource. Each select and state indicator of a
+// file older than v14 gets an enumeration for its options, as at upgrade, shared with
+// equal lists of the same file. Each light of such a file with an on color gets an
+// enumeration with On in that color. Each custom node of such a file with state
+// overrides gets the enumeration or symbol copy that the upgrade gives it, and each
+// custom actuator whose symbol does not actuate gets a copy that does, when
+// opts.Retrievable allows the symbol and each enumeration that the node needs. A copy
+// goes in the group of its symbol, so the import needs create on symbols and update on
+// that group. The schematic clears each channel key the Core never issued. It drops
+// each named color and each enumeration that the Core does not hold, so a select or
+// state indicator that loses its enumeration draws no states. A node whose custom
+// symbol the Core does not hold draws a missing symbol with the same key, and every
+// other node drops the bindings that its symbol orphans. An unknown envelope version is
+// a path-scoped validation error.
+func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	sch, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
-		return ontology.ID{}, err
+		return nil, err
 	}
-	if err = s.NewWriter(tx).Create(ctx, proj, &sch); err != nil {
-		return ontology.ID{}, err
+	old, isOld, err := versions.DecodeV13(ctx, env)
+	if err != nil {
+		return nil, err
 	}
-	return OntologyID(sch.Key), nil
+	return func(
+		ctx context.Context,
+		tx gorp.Tx,
+		opts imex.ImportOptions,
+	) (resource.ID, error) {
+		proj, err := project.KeyFromResourceID(opts.Parent)
+		if err != nil {
+			return resource.ID{}, validate.PathedError(err, "parent")
+		}
+		if err = project.ValidateGroup(
+			ctx, tx, proj, opts.Group, resource.TypeSchematic,
+		); err != nil {
+			return resource.ID{}, err
+		}
+		sch.Group, sch.Project = nil, nil
+		if isOld {
+			if err = s.importOld(ctx, tx, &sch, old, opts.Retrievable); err != nil {
+				return resource.ID{}, err
+			}
+		}
+		if err = s.fitNodes(ctx, tx, &sch); err != nil {
+			return resource.ID{}, err
+		}
+		if _, err = s.table.DropDangling(ctx, tx, &sch); err != nil {
+			return resource.ID{}, err
+		}
+		sch.Group, sch.Project = opts.Group, &proj
+		if err = s.NewWriter(tx).Create(ctx, &sch); err != nil {
+			return resource.ID{}, err
+		}
+		return ResourceID(sch.Key), nil
+	}, nil
+}
+
+// importOld gives sch, lifted from the old schematic old, the enumerations and symbol
+// copies that its selects, state indicators, lights, and custom nodes need. Each import
+// makes its own records. A node keeps its symbol when retrievable rejects the symbol or
+// an enumeration that the node needs, and a nil retrievable rejects all.
+func (s *Service) importOld(
+	ctx context.Context,
+	tx gorp.Tx,
+	sch *Schematic,
+	old v13.Schematic,
+	retrievable func(resource.ID) bool,
+) error {
+	intern := s.cfg.Enumeration.NewWriter(tx).NewInterner().Intern
+	if err := v14.InternStates(
+		ctx,
+		sch,
+		old,
+		intern,
+		s.cfg.Instrumentation,
+	); err != nil {
+		return err
+	}
+	if err := v14.InternLights(ctx, sch, old, intern); err != nil {
+		return err
+	}
+	return v14.ImportCustomNodes(
+		ctx,
+		tx,
+		sch,
+		old,
+		func(id resource.ID) bool { return retrievable != nil && retrievable(id) },
+		intern,
+		func(ctx context.Context, sym *symbol.Symbol) error {
+			return s.Symbol.NewWriter(tx).Create(ctx, sym)
+		},
+	)
+}
+
+// fitNodes makes each node of sch whose custom symbol tx lacks draw a missing symbol
+// with the same key, so DropDangling keeps the node, and drops the bindings that the
+// symbol of each other node orphans.
+func (s *Service) fitNodes(ctx context.Context, tx gorp.Tx, sch *Schematic) error {
+	held, err := s.NewWriter(tx).customSymbols(ctx, customKeys(*sch))
+	if err != nil {
+		return err
+	}
+	for i, n := range sch.Nodes {
+		cfg, ok := n.Config.Variant.(SymbolNodeConfig)
+		if !ok {
+			continue
+		}
+		switch ref := cfg.Spec.Variant.(type) {
+		case symbol.BuiltinRef:
+			if b, ok := s.builtins[ref.Name]; ok {
+				cfg, _ = dropOrphans(cfg, b.States, b.Commands)
+			}
+		case symbol.CustomRef:
+			if sym, ok := held[ref.Key]; ok {
+				cfg, _ = dropOrphans(cfg, sym.Data.States, sym.Data.Commands)
+			} else {
+				cfg.Spec = symbol.Ref{Variant: symbol.MissingRef{Key: ref.Key.String()}}
+			}
+		}
+		sch.Nodes[i].Config.Variant = cfg
+	}
+	return nil
+}
+
+// customKeys returns the keys of the custom symbols that the nodes of s draw.
+func customKeys(s Schematic) []symbol.Key {
+	var keys []symbol.Key
+	for _, n := range s.Nodes {
+		if cfg, ok := n.Config.Variant.(SymbolNodeConfig); ok {
+			if ref, ok := cfg.Spec.Variant.(symbol.CustomRef); ok {
+				keys = append(keys, ref.Key)
+			}
+		}
+	}
+	return lo.Uniq(keys)
 }

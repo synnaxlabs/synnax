@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v2 holds the frozen version 2 format of the Modbus task configs. Migrations
+// and task imports read it to upgrade older configs.
 package v2
 
 import (
@@ -34,19 +36,6 @@ func MigrateRegisterValue(
 		v.WordsSwapped = new(true)
 	}
 	return v, nil
-}
-
-// MigrateReadChannel lifts a v1 read channel to v2. Every v1 variant exists in v2.
-func MigrateReadChannel(ctx context.Context, old v1.ReadChannel) (ReadChannel, error) {
-	return autoMigrateReadChannel(ctx, old)
-}
-
-// MigrateWriteChannel lifts a v1 write channel to v2. Every v1 variant exists in v2.
-func MigrateWriteChannel(
-	ctx context.Context,
-	old v1.WriteChannel,
-) (WriteChannel, error) {
-	return autoMigrateWriteChannel(ctx, old)
 }
 
 // MigrateReadConfig lifts a v1 read config to v2.

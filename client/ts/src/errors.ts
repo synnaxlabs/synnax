@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Middleware, Unreachable } from "@synnaxlabs/freighter";
-import { array, errors } from "@synnaxlabs/x";
+import { type Middleware, Timeout, Unreachable } from "@synnaxlabs/freighter";
+import { array, errors, strings } from "@synnaxlabs/x";
 import { z } from "zod";
 
 export class SynnaxError extends errors.createTyped("sy") {}
@@ -36,7 +36,7 @@ export class PathError extends ValidationError.sub("path") {
     return new PathError(decoded.path, errors.decode(decoded.error) as Error);
   }
 
-  static matchExact(e: unknown): e is PathError {
+  static override matchExact(e: unknown): e is PathError {
     return (
       e != null &&
       typeof e === "object" &&
@@ -49,8 +49,37 @@ export class PathError extends ValidationError.sub("path") {
   }
 }
 
+/** Raised when a user already has an account of a provider linked. */
+export class ProviderLinkedError extends ValidationError.sub("provider_linked") {}
+
+/** Raised when a provider account is linked to another user. */
+export class AccountLinkedError extends ValidationError.sub("account_linked") {}
+
+/**
+ * Raised by an apply whose plan changed after the caller planned it. `impact.planOf`
+ * parses the plan as it is now.
+ */
+export class PlanChangedError extends SynnaxError.sub("impact.plan_changed") {
+  /** plan is the plan as it is now, as the Core sent it. */
+  readonly plan: string;
+
+  constructor(plan: string) {
+    super("the records that the change touches changed");
+    this.plan = plan;
+  }
+}
+
 /** AuthError is raised when an authentication error occurs. */
 export class AuthError extends SynnaxError.sub("auth") {}
+
+/** Raised when the Core matches no user to a username and password. */
+export class InvalidCredentialsError extends AuthError.sub("invalid-credentials") {}
+
+/** Raised when a request or login has no credentials, API key, token, or cookie. */
+export class MissingCredentialsError extends AuthError.sub("missing_credentials") {}
+
+/** Raised when the client cannot load an API key, such as from Synnax Desktop. */
+export class APIKeyUnavailableError extends AuthError.sub("api_key_unavailable") {}
 
 /** InvalidTokenError is raised when an authentication token is invalid. */
 export class InvalidTokenError extends AuthError.sub("invalid_token") {}
@@ -114,11 +143,134 @@ export class DisconnectedError extends SynnaxError.sub("disconnected") {
 }
 
 /**
- * Whether the error means the Core could not be reached: a request that failed on
- * the wire, or one short-circuited while the connection is known unreachable.
+ * Whether the error means the Core could not be reached: a request that failed on the
+ * wire or got no response in time, or one short-circuited while the connection is known
+ * unreachable.
  */
 export const isConnectionError = (err: unknown): boolean =>
-  Unreachable.matches(err) || DisconnectedError.matches(err);
+  Unreachable.matches(err) || Timeout.matches(err) || DisconnectedError.matches(err);
+
+// The status text of each kind of InternalError: what failed, then what the user loses
+// and what to do now.
+const INTERNAL_STATUSES = {
+  connectionCheck: {
+    message: "Stopped checking the connection to the Core",
+    description:
+      "The connection status no longer updates, and a lost connection does not " +
+      "recover on its own. Reload the window to check again.",
+  },
+  previousCore: {
+    message: "Failed to clear data from the previous Core",
+    description:
+      "A different Core now runs at this address, so some values may come from the " +
+      "old one. Reload the window to clear them.",
+  },
+  liveUpdates: {
+    message: "Failed to start live updates",
+    description:
+      "Lists and values do not update until live updates start. The connection " +
+      "check tries again on its own.",
+  },
+  cacheRefresh: {
+    message: "Failed to refresh cached data",
+    description:
+      "Some lists and values may be out of date until they change again. Reload " +
+      "the window to fetch them again.",
+  },
+} as const;
+
+const refreshesOnItsOwn = (records: string) =>
+  `Views of ${records} refresh from the Core on their own. No action is needed.`;
+
+// The status text of each kind of InternalError that one kind of record loses, such as
+// "ranges".
+const RECORD_STATUSES = {
+  notify: {
+    message: "Failed to show a change",
+    description: (records: string) =>
+      `Views of ${records} may not show the latest data. Reload the window to ` +
+      "refresh them.",
+  },
+  viewRefresh: {
+    message: "Failed to keep a view current",
+    description: (records: string) =>
+      `Views of ${records} may show old data until it changes again. Reload the ` +
+      "window to fetch it again.",
+  },
+  recordLoad: {
+    message: "Failed to load some records",
+    description: (records: string) =>
+      `Views of ${records} may leave out records that they should show. Reload the ` +
+      "window to fetch them again.",
+  },
+  documentChange: {
+    message: "Failed to apply a change",
+    description: refreshesOnItsOwn,
+  },
+  remoteChange: {
+    message: "Failed to apply a change from another session",
+    description: refreshesOnItsOwn,
+  },
+  documentFetch: {
+    message: "Failed to fetch the latest version",
+    description: (records: string) =>
+      `Views of ${records} may be out of date until they change again. Reload the ` +
+      "window to fetch them again.",
+  },
+} as const;
+
+/** The options of an InternalError that one kind of record loses. */
+interface RecordErrorOptions extends ErrorOptions {
+  /** The records, in the plural words the Console uses, such as "ranges". */
+  records: string;
+}
+
+type InternalKind = keyof typeof INTERNAL_STATUSES;
+type RecordKind = keyof typeof RECORD_STATUSES;
+
+const isRecordKind = (kind: InternalKind | RecordKind): kind is RecordKind =>
+  kind in RECORD_STATUSES;
+
+/**
+ * Raised for a failure of work that the client runs on its own, with no caller to
+ * return it to, such as keeping its caches current. Its message names what failed, its
+ * description says what the user loses and what to do, and its cause is the raw error.
+ */
+export class InternalError extends SynnaxError.sub("internal") {
+  readonly description: string;
+  /** The kind of record that the failure belongs to, such as "Ranges". */
+  readonly subject?: string;
+
+  /**
+   * @param kind - What failed.
+   * @param options - The raw error as the cause, and for a kind that one kind of record
+   * loses, the records in the plural words the Console uses, such as "ranges".
+   */
+  constructor(kind: RecordKind, options: RecordErrorOptions);
+  constructor(kind: InternalKind, options: ErrorOptions);
+  constructor(kind: InternalKind | RecordKind, options: ErrorOptions) {
+    super(
+      isRecordKind(kind)
+        ? RECORD_STATUSES[kind].message
+        : INTERNAL_STATUSES[kind].message,
+      {
+        cause: options.cause,
+      },
+    );
+    if (isRecordKind(kind)) {
+      const { records } = options as RecordErrorOptions;
+      this.description = RECORD_STATUSES[kind].description(records);
+      this.subject = strings.capitalize(records);
+    } else this.description = INTERNAL_STATUSES[kind].description;
+  }
+
+  static override matchExact(e: unknown): e is InternalError {
+    return super.matchExact(e) && "description" in e;
+  }
+}
+
+/** Raised when an edit targets a document that is not in the client's cache. */
+export class NotCachedError extends SynnaxError.sub("not_cached") {}
 
 /** Raised when time-series data is not contiguous. */
 export class ContiguityError extends SynnaxError.sub("contiguity") {}
@@ -145,10 +297,20 @@ const decode = (payload: errors.Payload): Error | null => {
   if (!payload.type.startsWith(SynnaxError.TYPE)) return null;
   if (payload.type.startsWith(ValidationError.TYPE)) {
     if (payload.type === PathError.TYPE) return PathError.decode(payload);
+    if (payload.type === ProviderLinkedError.TYPE)
+      return new ProviderLinkedError(payload.data);
+    if (payload.type === AccountLinkedError.TYPE)
+      return new AccountLinkedError(payload.data);
     return new ValidationError(payload.data);
   }
 
   if (payload.type.startsWith(AuthError.TYPE)) {
+    if (payload.type.startsWith(InvalidCredentialsError.TYPE))
+      return new InvalidCredentialsError(payload.data);
+    if (payload.type.startsWith(MissingCredentialsError.TYPE))
+      return new MissingCredentialsError(payload.data);
+    if (payload.type.startsWith(APIKeyUnavailableError.TYPE))
+      return new APIKeyUnavailableError(payload.data);
     if (payload.type.startsWith(InvalidTokenError.TYPE))
       return new InvalidTokenError(payload.data);
     if (payload.type.startsWith(ExpiredTokenError.TYPE))
@@ -179,6 +341,10 @@ const decode = (payload: errors.Payload): Error | null => {
     return new ControlError(payload.data);
   }
 
+  if (payload.type === PlanChangedError.TYPE) return new PlanChangedError(payload.data);
+  if (payload.type.startsWith(NotCachedError.TYPE))
+    return new NotCachedError(payload.data);
+
   if (payload.type.startsWith(RouteError.TYPE))
     return new RouteError(payload.data, payload.data);
 
@@ -208,6 +374,8 @@ const encode: errors.Encoder = (error) => {
       data: JSON.stringify({ path, error: errors.encode(cause) }),
     };
   }
+  if (error instanceof PlanChangedError)
+    return { type: PlanChangedError.TYPE, data: error.plan };
   return { type: error.type, data: error.message };
 };
 
@@ -217,12 +385,10 @@ export const errorsMiddleware: Middleware = async (ctx, next) => {
   try {
     return await next(ctx);
   } catch (err) {
-    if (err instanceof Unreachable)
-      throw new Unreachable({
-        message: `Cannot reach Core at ${err.url.host}:${err.url.port}`,
-        url: err.url,
-        cause: err.cause ?? err,
-      });
+    if (err instanceof Unreachable) {
+      const message = `Cannot reach Core at ${err.url.host}:${err.url.port}`;
+      err.message = err.hint == null ? message : `${message}. ${err.hint}`;
+    }
     throw errors.fromUnknown(err);
   }
 };

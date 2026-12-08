@@ -9,6 +9,7 @@
 
 from typing import Literal, Unpack
 
+import synnax as sy
 from console.layout import LayoutClient
 from console.task.channels.counter import Counter, Options
 
@@ -24,37 +25,27 @@ class Frequency(Counter):
         edge (str): "Rising" or "Falling"
         units (str): "Hz", "Ticks", or "Custom"
         terminal (str): Input terminal (e.g., "PFI0", "PFI1", etc.)
-        meas_method (str): "One counter (low frequency)",
+        meas_method (str): "LowFreq1Ctr",
             "Two counters (high frequency)", "Two counters (large range)",
             "Dynamic averaging"
     """
 
+    chan_type = "Frequency"
+
     def __init__(
         self,
-        *,
         layout: LayoutClient,
         name: str,
         device: str,
-        edge: Literal["Rising", "Falling"] | None = None,
-        units: Literal["Hz", "Ticks", "Custom"] | None = None,
+        *,
+        edge: sy.ni.CIEdge | None = None,
+        units: sy.ni.CIFreqUnits | Literal["Custom"] | None = None,
         terminal: str | None = None,
-        meas_method: Literal[
-            "One counter (low frequency)",
-            "Two counters (high frequency)",
-            "Two counters (large range)",
-            "Dynamic averaging",
-        ]
-        | None = None,
+        meas_method: sy.ni.CIMeasMethod | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
         """Initialize frequency channel with configuration."""
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Frequency",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Starting edge", edge)
         self._configure_dropdown("Units", units)

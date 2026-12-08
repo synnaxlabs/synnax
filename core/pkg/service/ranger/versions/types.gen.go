@@ -11,30 +11,49 @@
 
 package versions
 
-import "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v1"
+import "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v5"
 
 // Key is a unique identifier for a range, represented as a UUID.
-type Key = v1.Key
+type Key = v5.Key
 
 // Range is a user-defined region of time in the Synnax cluster. Ranges act as a method
 // for labeling and categorizing telemetry data within specific time periods.
-type Range = v1.Range
+type Range = v5.Range
+
+// Where is a filter that selects ranges.
+type Where = v5.Where
+
+// Stage is where a range stands against the current time.
+type Stage = v5.Stage
+
+const (
+	// StageToDo is a range that has not started.
+	StageToDo Stage = v5.StageToDo
+	// StageInProgress is a range that has started and not ended.
+	StageInProgress Stage = v5.StageInProgress
+	// StageCompleted is a range that has ended.
+	StageCompleted Stage = v5.StageCompleted
+)
 
 // Ref is the range a visualization shows: a range saved in the Core, or an inline
 // window.
-type Ref = v1.Ref
-type RefVariant = v1.RefVariant
-type RefType = v1.RefType
+type Ref = v5.Ref
+
+// RefVariant is implemented by every Ref variant.
+type RefVariant = v5.RefVariant
+
+// RefType is the "variant" value that selects a variant of Ref.
+type RefType = v5.RefType
 
 const (
 	// KeyRefType is a range saved in the Core.
-	KeyRefType RefType = v1.KeyRefType
+	KeyRefType RefType = v5.KeyRefType
 	// WindowRefType is a window carried inline: rolling or fixed.
-	WindowRefType RefType = v1.WindowRefType
+	WindowRefType RefType = v5.WindowRefType
 )
 
 // KeyRef is a range saved in the Core.
-type KeyRef = v1.KeyRef
+type KeyRef = v5.KeyRef
 
 // WindowRef is a window carried inline: rolling or fixed.
-type WindowRef = v1.WindowRef
+type WindowRef = v5.WindowRef

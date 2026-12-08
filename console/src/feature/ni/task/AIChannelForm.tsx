@@ -7,19 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type ni } from "@synnaxlabs/client";
+import type { ni } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Select as PSelect } from "@synnaxlabs/lyra/select";
-import { record } from "@synnaxlabs/x";
-import { type FC } from "react";
+import { deep, record } from "@synnaxlabs/x";
+import type { FC } from "react";
 
-import { Select } from "@/feature/ni/device/Select";
-import { CoefficientsField } from "@/feature/ni/task/CoefficientsField";
+import { Device } from "@/feature/ni/device";
+import { createTypeFields } from "@/feature/ni/task/createTypeFields";
 import { CustomScaleSection } from "@/feature/ni/task/CustomScaleForm";
 import { MinMaxValueFields } from "@/feature/ni/task/MinMaxValueFields";
 import { PortField } from "@/feature/ni/task/PortField";
 import { accepts, ANALOG_INPUT } from "@/feature/ni/task/ports";
+import { aiRangeUnits } from "@/feature/ni/task/rangeUnits";
 import {
   channelTypeItems,
   SelectAIChannelTypeField,
@@ -60,12 +61,12 @@ import {
 } from "@/feature/ni/task/usePort";
 import { Task } from "@/platform/task";
 
-interface FormProps {
-  prefix: string;
+type Variant<K extends AIChannelType> = Extract<AIChannel, { type: K }>;
+interface FormProps<K extends AIChannelType = AIChannelType> {
+  path: deep.Path<Variant<K>>;
 }
 
 const SelectTerminalConfigField = Form.buildSelectField<TerminalConfig>({
-  fieldKey: "terminalConfig",
   fieldProps: { label: "Terminal configuration" },
   inputProps: {
     resourceName: "terminal configuration",
@@ -75,27 +76,34 @@ const SelectTerminalConfigField = Form.buildSelectField<TerminalConfig>({
 });
 
 // The configurations the port takes, and "Default" named by what it gives there.
-const terminalConfigItems = (port: ni.AnalogInputPort, current: TerminalConfig) =>
+const terminalConfigItems = (
+  port: ni.device.AnalogInputPort,
+  current: TerminalConfig,
+) =>
   TERMINAL_CONFIGS.filter(
     (c) => c === "Cfg_Default" || c === current || accepts(port.terminalConfigs, c),
   ).map((c) => {
-    const resolved = c === "Cfg_Default" ? port.defaultTerminalConfig : undefined;
+    const resolved = port.defaultTerminalConfig;
     return (
       <PSelect.Item<TerminalConfig> key={c} itemKey={c}>
-        {resolved == null
+        {c !== "Cfg_Default" || resolved == null
           ? TERMINAL_CONFIG_NAMES[c]
           : `${TERMINAL_CONFIG_NAMES[c]} (${TERMINAL_CONFIG_NAMES[resolved]})`}
       </PSelect.Item>
     );
   });
 
-const TerminalConfigField = ({ path }: { path: string }) => {
+const TerminalConfigField = ({
+  path,
+}: {
+  path: deep.Path<{ terminalConfig: TerminalConfig; device?: string; port: number }>;
+}) => {
   const port = useAnalogInputPort(path);
-  const current = Form.useFieldValue<TerminalConfig>(`${path}.terminalConfig`);
-  if (port == null) return <SelectTerminalConfigField path={path} />;
+  const current = Form.useFieldValue(path.terminalConfig);
+  if (port == null) return <SelectTerminalConfigField path={path.terminalConfig} />;
   return (
     <SelectTerminalConfigField
-      path={path}
+      path={path.terminalConfig}
       inputProps={{ children: terminalConfigItems(port, current) }}
     />
   );
@@ -108,7 +116,6 @@ const ACCEL_UNITS_NAMES = {
 } as const satisfies Record<AccelUnits, string>;
 
 const AccelUnitsField = Form.buildSelectField<AccelUnits>({
-  fieldKey: "units",
   fieldProps: { label: "Acceleration units" },
   inputProps: {
     resourceName: "acceleration units",
@@ -123,7 +130,6 @@ const ACCEL_SENSITIVITY_UNITS_NAMES = {
 } as const satisfies Record<AccelSensitivityUnits, string>;
 
 const AccelSensitivityUnitsField = Form.buildSelectField<AccelSensitivityUnits>({
-  fieldKey: "sensitivityUnits",
   fieldProps: { label: "Sensitivity units" },
   inputProps: {
     resourceName: "sensitivity units",
@@ -140,7 +146,6 @@ const ACCEL_CHARGE_SENSITIVITY_UNITS_NAMES = {
 
 const AccelChargeSensitivityUnitsField =
   Form.buildSelectField<AccelChargeSensitivityUnits>({
-    fieldKey: "sensitivityUnits",
     fieldProps: { label: "Sensitivity units" },
     inputProps: {
       resourceName: "sensitivity units",
@@ -156,7 +161,6 @@ const EXCIT_SOURCE_NAMES = {
 } as const satisfies Record<ExcitationSource, string>;
 
 const ExcitSourceField = Form.buildSelectField<ExcitationSource>({
-  fieldKey: "excitSource",
   fieldProps: { label: "Excitation source" },
   inputProps: {
     resourceName: "excitation source",
@@ -172,7 +176,6 @@ const BRIDGE_CONFIG_NAMES = {
 } as const satisfies Record<BridgeConfig, string>;
 
 const BridgeConfigField = Form.buildSelectField<BridgeConfig>({
-  fieldKey: "bridgeConfig",
   fieldProps: { label: "Bridge configuration" },
   inputProps: {
     resourceName: "bridge configuration",
@@ -188,7 +191,6 @@ const SHUNT_RESISTOR_LOC_NAMES = {
 } as const satisfies Record<ShuntResistorLoc, string>;
 
 const ShuntResistorLocField = Form.buildSelectField<ShuntResistorLoc>({
-  fieldKey: "shuntResistorLoc",
   fieldProps: { label: "Shunt resistor location" },
   inputProps: {
     resourceName: "shunt resistor location",
@@ -204,7 +206,6 @@ const RESISTANCE_CONFIG_NAMES = {
 } as const satisfies Record<ResistanceConfig, string>;
 
 const ResistanceConfigField = Form.buildSelectField<ResistanceConfig>({
-  fieldKey: "resistanceConfig",
   fieldProps: { label: "Resistance configuration" },
   inputProps: {
     resourceName: "resistance configuration",
@@ -224,7 +225,6 @@ const STRAIN_CONFIG_NAMES = {
 } as const satisfies Record<StrainConfig, string>;
 
 const StrainConfigField = Form.buildSelectField<StrainConfig>({
-  fieldKey: "strainConfig",
   fieldProps: { label: "Strain configuration" },
   inputProps: {
     resourceName: "strain configuration",
@@ -233,8 +233,12 @@ const StrainConfigField = Form.buildSelectField<StrainConfig>({
   },
 });
 
+const VOLTS = { unit: "V" } as const;
+const AMPS = { unit: "A" } as const;
+const OHMS = { unit: "Ω" } as const;
+const MV_PER_PA = { unit: "mV/Pa" } as const;
+
 const SensitivityField = Form.buildNumericField({
-  fieldKey: "sensitivity",
   fieldProps: { label: "Sensitivity" },
   inputProps: {},
 });
@@ -248,7 +252,6 @@ const FORCE_UNITS_NAMES = {
 const IEPE_FORCE_UNITS_NAMES = record.omit(FORCE_UNITS_NAMES, "KilogramForce");
 
 const ForceUnitsField = Form.buildSelectField<ForceUnits>({
-  fieldKey: "units",
   fieldProps: { label: "Force units" },
   inputProps: {
     resourceName: "force units",
@@ -262,7 +265,6 @@ const ELECTRICAL_UNITS_NAMES = {
 } as const satisfies Record<ElectricalUnits, string>;
 
 const ElectricalUnitsField = Form.buildSelectField<ElectricalUnits>({
-  fieldKey: "electricalUnits",
   fieldProps: { label: "Electrical units" },
   inputProps: {
     resourceName: "electrical units",
@@ -277,7 +279,6 @@ const CHARGE_UNITS_NAMES = {
 } as const satisfies Record<ChargeUnits, string>;
 
 const ChargeUnitsField = Form.buildSelectField<ChargeUnits>({
-  fieldKey: "units",
   fieldProps: { label: "Charge units" },
   inputProps: {
     resourceName: "charge units",
@@ -292,7 +293,6 @@ const PRESSURE_UNITS_NAMES = {
 } as const satisfies Record<PressureUnits, string>;
 
 const PressureUnitsField = Form.buildSelectField<PressureUnits>({
-  fieldKey: "units",
   fieldProps: { label: "Pressure units" },
   inputProps: {
     resourceName: "pressure units",
@@ -308,15 +308,7 @@ const TEMPERATURE_UNITS_NAMES = {
   DegR: "Rankine",
 } as const satisfies Record<TemperatureUnits, string>;
 
-const TEMPERATURE_UNIT_SYMBOLS = {
-  DegC: "°C",
-  DegF: "°F",
-  Kelvins: "K",
-  DegR: "°R",
-} as const satisfies Record<TemperatureUnits, string>;
-
 const TemperatureUnitsField = Form.buildSelectField<TemperatureUnits>({
-  fieldKey: "units",
   fieldProps: { label: "Temperature units" },
   inputProps: {
     resourceName: "temperature units",
@@ -324,6 +316,20 @@ const TemperatureUnitsField = Form.buildSelectField<TemperatureUnits>({
     children: Task.selectItems(TEMPERATURE_UNITS_NAMES),
   },
 });
+
+/** The Range section, or nothing for a channel type without a range. */
+const RangeSection = ({ path }: { path: deep.Path<AIChannel> }) => {
+  const channel = Form.useFieldValue(path);
+  if (!("range" in channel)) return null;
+  return (
+    <Form.Section title="Range">
+      <MinMaxValueFields
+        path={deep.variant(path, "type", channel.type)}
+        {...aiRangeUnits(channel)}
+      />
+    </Form.Section>
+  );
+};
 
 const THERMOCOUPLE_TYPE_NAMES = {
   B: "B",
@@ -337,7 +343,6 @@ const THERMOCOUPLE_TYPE_NAMES = {
 } as const satisfies Record<ThermocoupleType, string>;
 
 const ThermocoupleTypeField = Form.buildSelectField<ThermocoupleType>({
-  fieldKey: "thermocoupleType",
   fieldProps: { label: "Thermocouple type" },
   inputProps: {
     resourceName: "thermocouple type",
@@ -354,7 +359,6 @@ const TORQUE_UNITS_NAMES = {
 } as const satisfies Record<TorqueUnits, string>;
 
 const TorqueUnitsField = Form.buildSelectField<TorqueUnits>({
-  fieldKey: "units",
   fieldProps: { label: "Torque units" },
   inputProps: {
     resourceName: "torque units",
@@ -368,7 +372,6 @@ const FORCE_SENSITIVITY_UNITS_NAMES = {
 } as const satisfies Record<ForceSensitivityUnits, string>;
 
 const ForceSensitivityUnitsField = Form.buildSelectField<ForceSensitivityUnits>({
-  fieldKey: "sensitivityUnits",
   fieldProps: { label: "Sensitivity units" },
   inputProps: {
     resourceName: "sensitivity units",
@@ -387,7 +390,6 @@ const R_T_D_TYPE_NAMES = {
 } as const satisfies Record<RTDType, string>;
 
 const RTDTypeField = Form.buildSelectField<RTDType>({
-  fieldKey: "rtdType",
   fieldProps: { label: "RTD type" },
   inputProps: {
     resourceName: "RTD type",
@@ -396,25 +398,18 @@ const RTDTypeField = Form.buildSelectField<RTDType>({
 });
 
 const ZERO_CJCS: Record<CJCType, CJC> = {
-  built_in: { source: "built_in" },
+  builtin: { source: "builtin" },
   const_val: { source: "const_val", val: 0 },
   chan: { source: "chan", port: 0 },
 };
 
-const CJCSourceField = Form.buildSelectField<CJCType>({
-  fieldKey: "cjc.source",
-  fieldProps: {
-    label: "CJC source",
-    onChange: (value, { get, set, path }) => {
-      if (get<CJCType>(path).value === value) return;
-      set(path.slice(0, path.lastIndexOf(".")), ZERO_CJCS[value]);
-    },
-  },
+const SelectCJCSource = Form.buildSelectField<CJCType>({
+  fieldProps: { label: "CJC source" },
   inputProps: {
     resourceName: "CJC source",
     children: (
       <>
-        <PSelect.Item itemKey="built_in">
+        <PSelect.Item itemKey="builtin">
           <Icon.Device />
           Built in
         </PSelect.Item>
@@ -431,13 +426,51 @@ const CJCSourceField = Form.buildSelectField<CJCType>({
   },
 });
 
+interface BridgeFieldsProps {
+  path: deep.Path<{
+    bridgeConfig: BridgeConfig;
+    nominalBridgeResistance: number;
+    voltageExcitSource: ExcitationSource;
+    voltageExcitVal: number;
+  }>;
+}
+
+const BridgeFields = ({ path }: BridgeFieldsProps) => (
+  <>
+    <BridgeConfigField path={path.bridgeConfig} />
+    <Form.NumericField
+      path={path.nominalBridgeResistance}
+      label="Nominal bridge resistance"
+      inputProps={OHMS}
+    />
+    <ExcitSourceField
+      path={path.voltageExcitSource}
+      label="Voltage excitation source"
+    />
+    <Form.NumericField
+      path={path.voltageExcitVal}
+      label="Voltage excitation value"
+      inputProps={VOLTS}
+    />
+  </>
+);
+
+const CJCSourceField = ({ path }: { path: deep.Path<CJC> }) => (
+  <SelectCJCSource
+    path={path.source}
+    onChange={(value, { get, set }) => {
+      if (get(path.source).value === value) return;
+      set(path, ZERO_CJCS[value]);
+    }}
+  />
+);
+
 const VELOCITY_UNITS_NAMES = {
   MetersPerSecond: "m/s",
   InchesPerSecond: "in/s",
 } as const satisfies Record<VelocityUnits, string>;
 
 const VelocityUnitsField = Form.buildSelectField<VelocityUnits>({
-  fieldKey: "units",
   fieldProps: { label: "Velocity units" },
   inputProps: {
     resourceName: "velocity units",
@@ -452,7 +485,6 @@ const VELOCITY_SENSITIVITY_UNITS_NAMES = {
 } as const satisfies Record<VelocitySensitivityUnits, string>;
 
 const VelocitySensitivityUnitsField = Form.buildSelectField<VelocitySensitivityUnits>({
-  fieldKey: "sensitivityUnits",
   fieldProps: { label: "Sensitivity units" },
   inputProps: {
     resourceName: "sensitivity units",
@@ -461,45 +493,43 @@ const VelocitySensitivityUnitsField = Form.buildSelectField<VelocitySensitivityU
   },
 });
 
-const ThermocoupleForm: FC<FormProps> = ({ prefix }) => {
-  const cjcSource = Form.useFieldValue<CJCType>(`${prefix}.cjc.source`, {
-    optional: true,
-  });
-  const units = Form.useFieldValue<TemperatureUnits>(`${prefix}.units`, {
+const ThermocoupleForm: FC<FormProps<"ai_thermocouple">> = ({ path }) => {
+  const cjcSource = Form.useFieldValue(path.cjc.source, {
     optional: true,
   });
   return (
     <>
-      <ThermocoupleTypeField path={prefix} />
-      <CJCSourceField path={prefix} />
+      <ThermocoupleTypeField path={path.thermocoupleType} />
+      <CJCSourceField path={path.cjc} />
       {cjcSource === "const_val" && (
-        <Form.NumericField path={`${prefix}.cjc.val`} label="CJC value" />
+        <Form.NumericField
+          path={deep.variant(path.cjc, "source", "const_val").val}
+          label="CJC value"
+        />
       )}
       {cjcSource === "chan" && (
-        <Form.NumericField path={`${prefix}.cjc.port`} label="CJC port" />
+        <Form.NumericField
+          path={deep.variant(path.cjc, "source", "chan").port}
+          label="CJC port"
+        />
       )}
-      <TemperatureUnitsField path={prefix} />
-      <MinMaxValueFields
-        path={prefix}
-        units={units == null ? undefined : TEMPERATURE_UNIT_SYMBOLS[units]}
-      />
+      <TemperatureUnitsField path={path.units} />
     </>
   );
 };
 
-const CHANNEL_FORMS: Record<AIChannelType, FC<FormProps>> = {
-  ai_accel: ({ prefix }) => (
+const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
+  ai_accel: ({ path }) => (
     <>
-      <TerminalConfigField path={prefix} />
-      <MinMaxValueFields path={prefix} />
-      <AccelUnitsField path={prefix} />
+      <TerminalConfigField path={path} />
+      <AccelUnitsField path={path.units} />
       <SensitivityField
-        path={prefix}
+        path={path.sensitivity}
         inputProps={{
           showDragHandle: false,
           children: (
             <AccelSensitivityUnitsField
-              path={prefix}
+              path={path.sensitivityUnits}
               showLabel={false}
               showHelpText={false}
             />
@@ -507,28 +537,27 @@ const CHANNEL_FORMS: Record<AIChannelType, FC<FormProps>> = {
         }}
       />
       <ExcitSourceField
-        path={prefix}
-        fieldKey="currentExcitSource"
+        path={path.currentExcitSource}
         label="Current excitation source"
       />
       <Form.NumericField
-        path={`${prefix}.currentExcitVal`}
+        path={path.currentExcitVal}
         label="Current excitation value"
+        inputProps={AMPS}
       />
     </>
   ),
-  ai_accel_4_wire_dc_voltage: ({ prefix }) => (
+  ai_accel_4_wire_dc_voltage: ({ path }) => (
     <>
-      <TerminalConfigField path={prefix} />
-      <MinMaxValueFields path={prefix} />
-      <AccelUnitsField path={prefix} />
+      <TerminalConfigField path={path} />
+      <AccelUnitsField path={path.units} />
       <SensitivityField
-        path={prefix}
+        path={path.sensitivity}
         inputProps={{
           showDragHandle: false,
           children: (
             <AccelSensitivityUnitsField
-              path={prefix}
+              path={path.sensitivityUnits}
               showLabel={false}
               showHelpText={false}
             />
@@ -536,32 +565,31 @@ const CHANNEL_FORMS: Record<AIChannelType, FC<FormProps>> = {
         }}
       />
       <ExcitSourceField
-        path={prefix}
-        fieldKey="voltageExcitSource"
+        path={path.voltageExcitSource}
         label="Voltage excitation source"
       />
       <Form.NumericField
-        path={`${prefix}.voltageExcitVal`}
+        path={path.voltageExcitVal}
         label="Voltage excitation value"
+        inputProps={VOLTS}
       />
       <Form.CheckboxField
-        path={`${prefix}.scaledByExcitation`}
+        path={path.scaledByExcitation}
         label="Use excitation for scaling"
       />
     </>
   ),
-  ai_accel_charge: ({ prefix }) => (
+  ai_accel_charge: ({ path }) => (
     <>
-      <TerminalConfigField path={prefix} />
-      <MinMaxValueFields path={prefix} />
-      <AccelUnitsField path={prefix} />
+      <TerminalConfigField path={path} />
+      <AccelUnitsField path={path.units} />
       <SensitivityField
-        path={prefix}
+        path={path.sensitivity}
         inputProps={{
           showDragHandle: false,
           children: (
             <AccelChargeSensitivityUnitsField
-              path={prefix}
+              path={path.sensitivityUnits}
               showLabel={false}
               showHelpText={false}
             />
@@ -570,159 +598,97 @@ const CHANNEL_FORMS: Record<AIChannelType, FC<FormProps>> = {
       />
     </>
   ),
-  ai_bridge: ({ prefix }) => (
+  ai_bridge: ({ path }) => (
     <>
-      <MinMaxValueFields path={prefix} />
-      <ElectricalUnitsField path={prefix} fieldKey="units" />
-      <BridgeConfigField path={prefix} />
-      <Form.NumericField
-        path={`${prefix}.nominalBridgeResistance`}
-        label="Nominal bridge resistance"
-      />
-      <ExcitSourceField
-        path={prefix}
-        fieldKey="voltageExcitSource"
-        label="Voltage excitation source"
-      />
-      <Form.NumericField
-        path={`${prefix}.voltageExcitVal`}
-        label="Voltage excitation value"
-      />
+      <ElectricalUnitsField path={path.units} />
+      <BridgeFields path={path} />
     </>
   ),
-  ai_charge: ({ prefix }) => (
+  ai_charge: ({ path }) => (
     <>
-      <TerminalConfigField path={prefix} />
-      <MinMaxValueFields path={prefix} />
-      <ChargeUnitsField path={prefix} />
+      <TerminalConfigField path={path} />
+      <ChargeUnitsField path={path.units} />
     </>
   ),
-  ai_current: ({ prefix }) => (
+  ai_current: ({ path }) => (
     <>
-      <TerminalConfigField path={prefix} />
-      <MinMaxValueFields path={prefix} />
-      <ShuntResistorLocField path={prefix} />
+      <TerminalConfigField path={path} />
+      <ShuntResistorLocField path={path.shuntResistorLoc} />
       <Form.NumericField
-        path={`${prefix}.extShuntResistorVal`}
+        path={path.extShuntResistorVal}
         label="Shunt resistance"
+        inputProps={OHMS}
       />
     </>
   ),
-  ai_current_rms: ({ prefix }) => (
+  ai_current_rms: ({ path }) => (
     <>
-      <TerminalConfigField path={prefix} />
-      <MinMaxValueFields path={prefix} />
-      <ShuntResistorLocField path={prefix} />
+      <TerminalConfigField path={path} />
+      <ShuntResistorLocField path={path.shuntResistorLoc} />
       <Form.NumericField
-        path={`${prefix}.extShuntResistorVal`}
+        path={path.extShuntResistorVal}
         label="Shunt resistance"
+        inputProps={OHMS}
       />
     </>
   ),
-  ai_force_bridge_polynomial: ({ prefix }) => (
+  ai_force_bridge_polynomial: ({ path }) => (
     <>
-      <MinMaxValueFields path={prefix} />
-      <ForceUnitsField path={prefix} />
-      <BridgeConfigField path={prefix} />
-      <Form.NumericField
-        path={`${prefix}.nominalBridgeResistance`}
-        label="Nominal bridge resistance"
-      />
+      <ForceUnitsField path={path.units} />
+      <BridgeFields path={path} />
+      <ForceUnitsField path={path.physicalUnits} label="Physical units" />
+      <ElectricalUnitsField path={path.electricalUnits} />
+      <Task.CoefficientsField path={path.forwardCoeffs} label="Forward coefficients" />
+      <Task.CoefficientsField path={path.reverseCoeffs} label="Reverse coefficients" />
+    </>
+  ),
+  ai_force_bridge_table: ({ path }) => (
+    <>
+      <ForceUnitsField path={path.units} />
+      <BridgeFields path={path} />
+      <ForceUnitsField path={path.physicalUnits} label="Physical units" />
+      <ElectricalUnitsField path={path.electricalUnits} />
+    </>
+  ),
+  ai_force_bridge_two_point_lin: ({ path }) => (
+    <>
+      <ForceUnitsField path={path.units} />
       <ExcitSourceField
-        path={prefix}
-        fieldKey="voltageExcitSource"
+        path={path.voltageExcitSource}
         label="Voltage excitation source"
       />
       <Form.NumericField
-        path={`${prefix}.voltageExcitVal`}
+        path={path.voltageExcitVal}
         label="Voltage excitation value"
+        inputProps={VOLTS}
       />
-      <ForceUnitsField path={prefix} fieldKey="physicalUnits" label="Physical units" />
-      <ElectricalUnitsField path={prefix} />
-      <CoefficientsField
-        path={`${prefix}.forwardCoeffs`}
-        label="Forward coefficients"
-      />
-      <CoefficientsField
-        path={`${prefix}.reverseCoeffs`}
-        label="Reverse coefficients"
-      />
-    </>
-  ),
-  ai_force_bridge_table: ({ prefix }) => (
-    <>
-      <MinMaxValueFields path={prefix} />
-      <ForceUnitsField path={prefix} />
-      <BridgeConfigField path={prefix} />
+      <BridgeConfigField path={path.bridgeConfig} />
       <Form.NumericField
-        path={`${prefix}.nominalBridgeResistance`}
+        path={path.nominalBridgeResistance}
         label="Nominal bridge resistance"
+        inputProps={OHMS}
       />
-      <ExcitSourceField
-        path={prefix}
-        fieldKey="voltageExcitSource"
-        label="Voltage excitation source"
-      />
-      <Form.NumericField
-        path={`${prefix}.voltageExcitVal`}
-        label="Voltage excitation value"
-      />
-      <ForceUnitsField path={prefix} fieldKey="physicalUnits" label="Physical units" />
-      <ElectricalUnitsField path={prefix} />
+      <ForceUnitsField path={path.physicalUnits} label="Physical units" />
+      <ElectricalUnitsField path={path.electricalUnits} />
+      <Form.NumericField path={path.firstPhysicalVal} label="Physical value one" />
+      <Form.NumericField path={path.secondPhysicalVal} label="Physical value two" />
+      <Form.NumericField path={path.firstElectricalVal} label="Electrical value one" />
+      <Form.NumericField path={path.secondElectricalVal} label="Electrical value two" />
     </>
   ),
-  ai_force_bridge_two_point_lin: ({ prefix }) => (
+  ai_force_iepe: ({ path }) => (
     <>
-      <ForceUnitsField path={prefix} />
-      <MinMaxValueFields path={prefix} />
-      <ExcitSourceField
-        path={prefix}
-        fieldKey="voltageExcitSource"
-        label="Voltage excitation source"
-      />
-      <Form.NumericField
-        path={`${prefix}.voltageExcitVal`}
-        label="Voltage excitation value"
-      />
-      <BridgeConfigField path={prefix} />
-      <Form.NumericField
-        path={`${prefix}.nominalBridgeResistance`}
-        label="Nominal bridge resistance"
-      />
-      <ForceUnitsField path={prefix} fieldKey="physicalUnits" label="Physical units" />
-      <ElectricalUnitsField path={prefix} />
-      <Form.NumericField
-        path={`${prefix}.firstPhysicalVal`}
-        label="Physical value one"
-      />
-      <Form.NumericField
-        path={`${prefix}.secondPhysicalVal`}
-        label="Physical value two"
-      />
-      <Form.NumericField
-        path={`${prefix}.firstElectricalVal`}
-        label="Electrical value one"
-      />
-      <Form.NumericField
-        path={`${prefix}.secondElectricalVal`}
-        label="Electrical value two"
-      />
-    </>
-  ),
-  ai_force_iepe: ({ prefix }) => (
-    <>
-      <TerminalConfigField path={prefix} />
-      <MinMaxValueFields path={prefix} />
+      <TerminalConfigField path={path} />
       <ForceUnitsField
-        path={prefix}
+        path={path.units}
         inputProps={{ children: Task.selectItems(IEPE_FORCE_UNITS_NAMES) }}
       />
       <SensitivityField
-        path={prefix}
+        path={path.sensitivity}
         inputProps={{
           children: (
             <ForceSensitivityUnitsField
-              path={prefix}
+              path={path.sensitivityUnits}
               showLabel={false}
               showHelpText={false}
             />
@@ -730,357 +696,236 @@ const CHANNEL_FORMS: Record<AIChannelType, FC<FormProps>> = {
         }}
       />
       <ExcitSourceField
-        path={prefix}
-        fieldKey="currentExcitSource"
+        path={path.currentExcitSource}
         label="Current excitation source"
       />
       <Form.NumericField
-        path={`${prefix}.currentExcitVal`}
+        path={path.currentExcitVal}
         label="Current excitation value"
+        inputProps={AMPS}
       />
     </>
   ),
 
-  ai_freq_voltage: ({ prefix }) => (
+  ai_freq_voltage: ({ path }) => (
     <>
-      <MinMaxValueFields path={prefix} />
-      <Form.NumericField path={`${prefix}.thresholdLevel`} label="Threshold level" />
-      <Form.NumericField path={`${prefix}.hysteresis`} label="Hysteresis" />
+      <Form.NumericField
+        path={path.thresholdLevel}
+        label="Threshold level"
+        inputProps={VOLTS}
+      />
+      <Form.NumericField path={path.hysteresis} label="Hysteresis" inputProps={VOLTS} />
     </>
   ),
-  ai_microphone: ({ prefix }) => (
+  ai_microphone: ({ path }) => (
     <>
-      <TerminalConfigField path={prefix} />
+      <TerminalConfigField path={path} />
       <Form.NumericField
-        path={`${prefix}.micSensitivity`}
+        path={path.micSensitivity}
         label="Microphone sensitivity"
+        inputProps={MV_PER_PA}
       />
       <Form.NumericField
-        path={`${prefix}.maxSndPressLevel`}
+        path={path.maxSndPressLevel}
         label="Max sound pressure level"
       />
       <ExcitSourceField
-        path={prefix}
-        fieldKey="currentExcitSource"
+        path={path.currentExcitSource}
         label="Current excitation source"
       />
       <Form.NumericField
-        path={`${prefix}.currentExcitVal`}
+        path={path.currentExcitVal}
         label="Current excitation value"
+        inputProps={AMPS}
       />
     </>
   ),
-  ai_pressure_bridge_polynomial: ({ prefix }) => (
+  ai_pressure_bridge_polynomial: ({ path }) => (
     <>
-      <MinMaxValueFields path={prefix} />
-      <PressureUnitsField path={prefix} />
-      <BridgeConfigField path={prefix} />
-      <Form.NumericField
-        path={`${prefix}.nominalBridgeResistance`}
-        label="Nominal bridge resistance"
-      />
+      <PressureUnitsField path={path.units} />
+      <BridgeFields path={path} />
+      <PressureUnitsField path={path.physicalUnits} label="Physical units" />
+      <ElectricalUnitsField path={path.electricalUnits} />
+      <Task.CoefficientsField path={path.forwardCoeffs} label="Forward coefficients" />
+      <Task.CoefficientsField path={path.reverseCoeffs} label="Reverse coefficients" />
+    </>
+  ),
+  ai_pressure_bridge_table: ({ path }) => (
+    <>
+      <PressureUnitsField path={path.units} />
+      <BridgeConfigField path={path.bridgeConfig} />
       <ExcitSourceField
-        path={prefix}
-        fieldKey="voltageExcitSource"
+        path={path.voltageExcitSource}
         label="Voltage excitation source"
       />
       <Form.NumericField
-        path={`${prefix}.voltageExcitVal`}
+        path={path.voltageExcitVal}
         label="Voltage excitation value"
-      />
-      <PressureUnitsField
-        path={prefix}
-        fieldKey="physicalUnits"
-        label="Physical units"
-      />
-      <ElectricalUnitsField path={prefix} />
-      <CoefficientsField
-        path={`${prefix}.forwardCoeffs`}
-        label="Forward coefficients"
-      />
-      <CoefficientsField
-        path={`${prefix}.reverseCoeffs`}
-        label="Reverse coefficients"
-      />
-    </>
-  ),
-  ai_pressure_bridge_table: ({ prefix }) => (
-    <>
-      <MinMaxValueFields path={prefix} />
-      <PressureUnitsField path={prefix} />
-      <BridgeConfigField path={prefix} />
-      <ExcitSourceField
-        path={prefix}
-        fieldKey="voltageExcitSource"
-        label="Voltage excitation source"
+        inputProps={VOLTS}
       />
       <Form.NumericField
-        path={`${prefix}.voltageExcitVal`}
-        label="Voltage excitation value"
-      />
-      <Form.NumericField
-        path={`${prefix}.nominalBridgeResistance`}
+        path={path.nominalBridgeResistance}
         label="Nominal bridge resistance"
+        inputProps={OHMS}
       />
-      <PressureUnitsField
-        path={prefix}
-        fieldKey="physicalUnits"
-        label="Physical units"
-      />
-      <ElectricalUnitsField path={prefix} />
+      <PressureUnitsField path={path.physicalUnits} label="Physical units" />
+      <ElectricalUnitsField path={path.electricalUnits} />
     </>
   ),
-  ai_pressure_bridge_two_point_lin: ({ prefix }) => (
+  ai_pressure_bridge_two_point_lin: ({ path }) => (
     <>
-      <MinMaxValueFields path={prefix} />
-      <PressureUnitsField path={prefix} />
-      <BridgeConfigField path={prefix} />
-      <Form.NumericField
-        path={`${prefix}.nominalBridgeResistance`}
-        label="Nominal bridge resistance"
-      />
-      <ExcitSourceField
-        path={prefix}
-        fieldKey="voltageExcitSource"
-        label="Voltage excitation source"
-      />
-      <Form.NumericField
-        path={`${prefix}.voltageExcitVal`}
-        label="Voltage excitation value"
-      />
-      <PressureUnitsField
-        path={prefix}
-        fieldKey="physicalUnits"
-        label="Physical units"
-      />
-      <ElectricalUnitsField path={prefix} />
-      <Form.NumericField
-        path={`${prefix}.firstPhysicalVal`}
-        label="Physical value one"
-      />
-      <Form.NumericField
-        path={`${prefix}.secondPhysicalVal`}
-        label="Physical value two"
-      />
-      <Form.NumericField
-        path={`${prefix}.firstElectricalVal`}
-        label="Electrical value one"
-      />
-      <Form.NumericField
-        path={`${prefix}.secondElectricalVal`}
-        label="Electrical value two"
-      />
+      <PressureUnitsField path={path.units} />
+      <BridgeFields path={path} />
+      <PressureUnitsField path={path.physicalUnits} label="Physical units" />
+      <ElectricalUnitsField path={path.electricalUnits} />
+      <Form.NumericField path={path.firstPhysicalVal} label="Physical value one" />
+      <Form.NumericField path={path.secondPhysicalVal} label="Physical value two" />
+      <Form.NumericField path={path.firstElectricalVal} label="Electrical value one" />
+      <Form.NumericField path={path.secondElectricalVal} label="Electrical value two" />
     </>
   ),
-  ai_resistance: ({ prefix }) => (
+  ai_resistance: ({ path }) => (
     <>
-      <MinMaxValueFields path={prefix} />
-      <ResistanceConfigField path={prefix} />
+      <ResistanceConfigField path={path.resistanceConfig} />
       <ExcitSourceField
-        path={prefix}
-        fieldKey="currentExcitSource"
+        path={path.currentExcitSource}
         label="Current excitation source"
       />
       <Form.NumericField
-        path={`${prefix}.currentExcitVal`}
+        path={path.currentExcitVal}
         label="Current excitation value"
+        inputProps={AMPS}
       />
     </>
   ),
-  ai_rtd: ({ prefix }) => (
+  ai_rtd: ({ path }) => (
     <>
-      <MinMaxValueFields path={prefix} />
-      <TemperatureUnitsField path={prefix} />
-      <RTDTypeField path={prefix} />
-      <ResistanceConfigField path={prefix} />
+      <TemperatureUnitsField path={path.units} />
+      <RTDTypeField path={path.rtdType} />
+      <ResistanceConfigField path={path.resistanceConfig} />
       <ExcitSourceField
-        path={prefix}
-        fieldKey="currentExcitSource"
+        path={path.currentExcitSource}
         label="Current excitation source"
       />
       <Form.NumericField
-        path={`${prefix}.currentExcitVal`}
+        path={path.currentExcitVal}
         label="Current excitation value"
+        inputProps={AMPS}
       />
-      <Form.NumericField path={`${prefix}.r0`} label="R0 resistance" />
+      <Form.NumericField path={path.r0} label="R0 resistance" inputProps={OHMS} />
     </>
   ),
-  ai_strain_gauge: ({ prefix }) => (
+  ai_strain_gauge: ({ path }) => (
     <>
-      <StrainConfigField path={prefix} />
+      <StrainConfigField path={path.strainConfig} />
       <ExcitSourceField
-        path={prefix}
-        fieldKey="voltageExcitSource"
+        path={path.voltageExcitSource}
         label="Voltage excitation source"
       />
       <Form.NumericField
-        path={`${prefix}.voltageExcitVal`}
+        path={path.voltageExcitVal}
         label="Voltage excitation value"
-        inputProps={{ endContent: "V" }}
+        inputProps={{ endContent: "V", unit: "V" }}
       />
-      <Form.NumericField path={`${prefix}.gageFactor`} label="Gage factor" />
+      <Form.NumericField path={path.gageFactor} label="Gage factor" />
       <Form.NumericField
-        path={`${prefix}.nominalGageResistance`}
+        path={path.nominalGageResistance}
         label="Nominal gage resistance"
-        inputProps={{ endContent: "Ω" }}
+        inputProps={{ endContent: "Ω", unit: "Ω" }}
       />
-      <Form.NumericField path={`${prefix}.poissonRatio`} label="Poisson's ratio" />
+      <Form.NumericField path={path.poissonRatio} label="Poisson's ratio" />
       <Form.NumericField
-        path={`${prefix}.leadWireResistance`}
+        path={path.leadWireResistance}
         label="Lead wire resistance"
-        inputProps={{ endContent: "Ω" }}
+        inputProps={{ endContent: "Ω", unit: "Ω" }}
       />
       <Form.NumericField
-        path={`${prefix}.initialBridgeVoltage`}
+        path={path.initialBridgeVoltage}
         label="Initial bridge voltage"
-        inputProps={{ endContent: "V" }}
+        inputProps={{ endContent: "V", unit: "V" }}
       />
-      <MinMaxValueFields path={prefix} units="strain" />
     </>
   ),
-  ai_temp_builtin: ({ prefix }) => <TemperatureUnitsField path={prefix} />,
-  ai_thermistor_iex: ({ prefix }) => (
+  ai_temp_builtin: ({ path }) => <TemperatureUnitsField path={path.units} />,
+  ai_thermistor_iex: ({ path }) => (
     <>
-      <MinMaxValueFields path={prefix} />
-      <TemperatureUnitsField path={prefix} />
-      <ResistanceConfigField path={prefix} />
+      <TemperatureUnitsField path={path.units} />
+      <ResistanceConfigField path={path.resistanceConfig} />
       <ExcitSourceField
-        path={prefix}
-        fieldKey="currentExcitSource"
+        path={path.currentExcitSource}
         label="Current excitation source"
       />
       <Form.NumericField
-        path={`${prefix}.currentExcitVal`}
+        path={path.currentExcitVal}
         label="Current excitation value"
+        inputProps={AMPS}
       />
-      <Form.NumericField path={`${prefix}.a`} label="Steinhart-Hart A" />
-      <Form.NumericField path={`${prefix}.b`} label="Steinhart-Hart B" />
-      <Form.NumericField path={`${prefix}.c`} label="Steinhart-Hart C" />
+      <Form.NumericField path={path.a} label="Steinhart-Hart A" />
+      <Form.NumericField path={path.b} label="Steinhart-Hart B" />
+      <Form.NumericField path={path.c} label="Steinhart-Hart C" />
     </>
   ),
-  ai_thermistor_vex: ({ prefix }) => (
+  ai_thermistor_vex: ({ path }) => (
     <>
-      <MinMaxValueFields path={prefix} />
-      <TemperatureUnitsField path={prefix} />
-      <ResistanceConfigField path={prefix} />
+      <TemperatureUnitsField path={path.units} />
+      <ResistanceConfigField path={path.resistanceConfig} />
       <ExcitSourceField
-        path={prefix}
-        fieldKey="voltageExcitSource"
+        path={path.voltageExcitSource}
         label="Voltage excitation source"
       />
       <Form.NumericField
-        path={`${prefix}.voltageExcitVal`}
+        path={path.voltageExcitVal}
         label="Voltage excitation value"
+        inputProps={VOLTS}
       />
-      <Form.NumericField path={`${prefix}.a`} label="Steinhart-Hart A" />
-      <Form.NumericField path={`${prefix}.b`} label="Steinhart-Hart B" />
-      <Form.NumericField path={`${prefix}.c`} label="Steinhart-Hart C" />
-      <Form.NumericField path={`${prefix}.r1`} label="Reference resistor" />
+      <Form.NumericField path={path.a} label="Steinhart-Hart A" />
+      <Form.NumericField path={path.b} label="Steinhart-Hart B" />
+      <Form.NumericField path={path.c} label="Steinhart-Hart C" />
+      <Form.NumericField path={path.r1} label="Reference resistor" inputProps={OHMS} />
     </>
   ),
   ai_thermocouple: ThermocoupleForm,
-  ai_torque_bridge_polynomial: ({ prefix }) => (
+  ai_torque_bridge_polynomial: ({ path }) => (
     <>
-      <MinMaxValueFields path={prefix} />
-      <TorqueUnitsField path={prefix} />
-      <BridgeConfigField path={prefix} />
-      <Form.NumericField
-        path={`${prefix}.nominalBridgeResistance`}
-        label="Nominal bridge resistance"
-      />
-      <ExcitSourceField
-        path={prefix}
-        fieldKey="voltageExcitSource"
-        label="Voltage excitation source"
-      />
-      <Form.NumericField
-        path={`${prefix}.voltageExcitVal`}
-        label="Voltage excitation value"
-      />
-      <TorqueUnitsField path={prefix} fieldKey="physicalUnits" label="Physical units" />
-      <ElectricalUnitsField path={prefix} />
-      <CoefficientsField
-        path={`${prefix}.forwardCoeffs`}
-        label="Forward coefficients"
-      />
-      <CoefficientsField
-        path={`${prefix}.reverseCoeffs`}
-        label="Reverse coefficients"
-      />
+      <TorqueUnitsField path={path.units} />
+      <BridgeFields path={path} />
+      <TorqueUnitsField path={path.physicalUnits} label="Physical units" />
+      <ElectricalUnitsField path={path.electricalUnits} />
+      <Task.CoefficientsField path={path.forwardCoeffs} label="Forward coefficients" />
+      <Task.CoefficientsField path={path.reverseCoeffs} label="Reverse coefficients" />
     </>
   ),
-  ai_torque_bridge_table: ({ prefix }) => (
+  ai_torque_bridge_table: ({ path }) => (
     <>
-      <MinMaxValueFields path={prefix} />
-      <TorqueUnitsField path={prefix} />
-      <BridgeConfigField path={prefix} />
-      <Form.NumericField
-        path={`${prefix}.nominalBridgeResistance`}
-        label="Nominal bridge resistance"
-      />
-      <ExcitSourceField
-        path={prefix}
-        fieldKey="voltageExcitSource"
-        label="Voltage excitation source"
-      />
-      <Form.NumericField
-        path={`${prefix}.voltageExcitVal`}
-        label="Voltage excitation value"
-      />
-      <TorqueUnitsField path={prefix} fieldKey="physicalUnits" label="Physical units" />
-      <ElectricalUnitsField path={prefix} />
+      <TorqueUnitsField path={path.units} />
+      <BridgeFields path={path} />
+      <TorqueUnitsField path={path.physicalUnits} label="Physical units" />
+      <ElectricalUnitsField path={path.electricalUnits} />
     </>
   ),
-  ai_torque_bridge_two_point_lin: ({ prefix }) => (
+  ai_torque_bridge_two_point_lin: ({ path }) => (
     <>
-      <MinMaxValueFields path={prefix} />
-      <TorqueUnitsField path={prefix} />
-      <BridgeConfigField path={prefix} />
-      <Form.NumericField
-        path={`${prefix}.nominalBridgeResistance`}
-        label="Nominal bridge resistance"
-      />
-      <ExcitSourceField
-        path={prefix}
-        fieldKey="voltageExcitSource"
-        label="Voltage excitation source"
-      />
-      <Form.NumericField
-        path={`${prefix}.voltageExcitVal`}
-        label="Voltage excitation value"
-      />
-      <TorqueUnitsField path={prefix} fieldKey="physicalUnits" label="Physical units" />
-      <ElectricalUnitsField path={prefix} />
-      <Form.NumericField
-        path={`${prefix}.firstPhysicalVal`}
-        label="Physical value one"
-      />
-      <Form.NumericField
-        path={`${prefix}.secondPhysicalVal`}
-        label="Physical value two"
-      />
-      <Form.NumericField
-        path={`${prefix}.firstElectricalVal`}
-        label="Electrical value one"
-      />
-      <Form.NumericField
-        path={`${prefix}.secondElectricalVal`}
-        label="Electrical value two"
-      />
+      <TorqueUnitsField path={path.units} />
+      <BridgeFields path={path} />
+      <TorqueUnitsField path={path.physicalUnits} label="Physical units" />
+      <ElectricalUnitsField path={path.electricalUnits} />
+      <Form.NumericField path={path.firstPhysicalVal} label="Physical value one" />
+      <Form.NumericField path={path.secondPhysicalVal} label="Physical value two" />
+      <Form.NumericField path={path.firstElectricalVal} label="Electrical value one" />
+      <Form.NumericField path={path.secondElectricalVal} label="Electrical value two" />
     </>
   ),
-  ai_velocity_iepe: ({ prefix }) => (
+  ai_velocity_iepe: ({ path }) => (
     <>
-      <TerminalConfigField path={prefix} />
-      <MinMaxValueFields path={prefix} />
-      <VelocityUnitsField path={prefix} />
+      <TerminalConfigField path={path} />
+      <VelocityUnitsField path={path.units} />
       <Form.NumericField
-        path={`${prefix}.sensitivity`}
+        path={path.sensitivity}
         label="Sensitivity"
         inputProps={{
           children: (
             <VelocitySensitivityUnitsField
-              path={prefix}
+              path={path.sensitivityUnits}
               showLabel={false}
               showHelpText={false}
               inputProps={{
@@ -1093,73 +938,63 @@ const CHANNEL_FORMS: Record<AIChannelType, FC<FormProps>> = {
         }}
       />
       <ExcitSourceField
-        path={prefix}
-        fieldKey="currentExcitSource"
+        path={path.currentExcitSource}
         label="Current excitation source"
       />
       <Form.NumericField
-        path={`${prefix}.currentExcitVal`}
+        path={path.currentExcitVal}
         label="Current excitation value"
+        inputProps={AMPS}
       />
     </>
   ),
-  ai_voltage: ({ prefix }) => (
+  ai_voltage: ({ path }) => <TerminalConfigField path={path} />,
+  ai_voltage_rms: ({ path }) => <TerminalConfigField path={path} />,
+  ai_voltage_with_excit: ({ path }) => (
     <>
-      <TerminalConfigField path={prefix} />
-      <MinMaxValueFields path={prefix} />
-    </>
-  ),
-  ai_voltage_rms: ({ prefix }) => (
-    <>
-      <TerminalConfigField path={prefix} />
-      <MinMaxValueFields path={prefix} />
-    </>
-  ),
-  ai_voltage_with_excit: ({ prefix }) => (
-    <>
-      <TerminalConfigField path={prefix} />
-      <MinMaxValueFields path={prefix} />
-      <BridgeConfigField path={prefix} />
+      <TerminalConfigField path={path} />
+      <BridgeConfigField path={path.bridgeConfig} />
       <ExcitSourceField
-        path={prefix}
-        fieldKey="voltageExcitSource"
+        path={path.voltageExcitSource}
         label="Voltage excitation source"
       />
       <Form.NumericField
-        path={`${prefix}.voltageExcitVal`}
+        path={path.voltageExcitVal}
         label="Voltage excitation value"
+        inputProps={VOLTS}
       />
       <Form.CheckboxField
-        path={`${prefix}.scaledByExcitation`}
+        path={path.scaledByExcitation}
         label="Use excitation for scaling"
       />
     </>
   ),
 };
 
+const AI_CHANNEL_TYPES = record.keys(AI_CHANNEL_TYPE_NAMES);
+const PORTLESS_TYPES: AIChannelType[] = ["ai_temp_builtin"];
+const deviceOf = (c: AIChannel) => c.device;
 export interface AIChannelFormProps {
   type: AIChannelType;
-  prefix: string;
+  path: deep.Path<AIChannel>;
+  /** The path of the task's channels. */
+  channelsPath: deep.Target<AIChannel[]>;
 }
 
-const AI_CHANNEL_TYPES = record.keys(AI_CHANNEL_TYPE_NAMES);
+const TypeFields = createTypeFields<AIChannel>(CHANNEL_FORMS);
 
-const PORTLESS_TYPES: AIChannelType[] = ["ai_temp_builtin"];
-
-const deviceOf = (c: AIChannel) => c.device;
-
-export const AIChannelForm = ({ type, prefix }: AIChannelFormProps) => {
-  const TypeForm = CHANNEL_FORMS[type];
-  const device = useChannelDevice(prefix);
-  const port = useAnalogInputPort(prefix);
+export const AIChannelForm = ({ type, path, channelsPath }: AIChannelFormProps) => {
+  const device = useChannelDevice(path);
+  const port = useAnalogInputPort(path);
   const types = allowedTypes(AI_CHANNEL_TYPES, type, port, PORTLESS_TYPES);
   return (
     <Form.Sections>
       <Form.Section title="Source">
-        <Select path={`${prefix}.device`} />
+        <Device.Select path={path.device} />
         {type !== "ai_temp_builtin" && (
           <PortField
-            path={prefix}
+            path={deep.variant(path, "type", type)}
+            channelsPath={channelsPath}
             device={device}
             kind={ANALOG_INPUT}
             deviceOf={deviceOf}
@@ -1168,12 +1003,14 @@ export const AIChannelForm = ({ type, prefix }: AIChannelFormProps) => {
       </Form.Section>
       <Form.Section title="Signal">
         <SelectAIChannelTypeField
-          path={prefix}
+          path={path}
+          hardware={device?.hardware}
           inputProps={{ allowNone: false, children: channelTypeItems(types) }}
         />
-        <TypeForm prefix={prefix} />
+        <TypeFields type={type} path={path} />
       </Form.Section>
-      <CustomScaleSection prefix={prefix} />
+      <CustomScaleSection path={path} />
+      <RangeSection path={path} />
     </Form.Sections>
   );
 };

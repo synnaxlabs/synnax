@@ -15,19 +15,19 @@ import { Command } from "@/platform/command";
 import { Range } from "@/platform/range";
 
 const CreateCommand = Command.create({
-  key: "define_range",
+  key: "range_create",
   name: "Create range",
   icon: <Ranger.CreateIcon />,
   useOnSelect: Range.useCreateModal,
-  useVisible: () => Access.useCreateGranted(ranger.TYPE_ONTOLOGY_ID),
+  useVisible: () => Access.useCreateGranted(ranger.TYPE_RESOURCE_ID),
 });
 
 const OpenExplorerCommand = Command.create({
-  key: "open_explorer",
+  key: "range_explorer_open",
   name: "Open range explorer",
   icon: <Ranger.ExplorerIcon />,
   useOnSelect: Explorer.useOpenTab,
-  useVisible: () => Access.useRetrieveGranted(ranger.TYPE_ONTOLOGY_ID),
+  useVisible: () => Access.useRetrieveGranted(ranger.TYPE_RESOURCE_ID),
 });
 
 export const COMMANDS = [CreateCommand, OpenExplorerCommand];

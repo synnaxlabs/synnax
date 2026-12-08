@@ -7,32 +7,38 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package driver runs tasks inside the Core, on the rack of the Core. Integrations such
+// as Sift, PagerDuty, and files give it factories that build their tasks.
 package driver
 
 import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"runtime/pprof"
 	"sync"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/change"
+	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
 )
 
 // Driver is the Go task executor that handles task lifecycle and command processing.
@@ -40,8 +46,25 @@ type Driver struct {
 	cfg    Config
 	closer io.MultiCloser
 	rack   rack.Rack
-	mu     struct {
+	// deleted wakes Run to stop the instances of deleted tasks.
+	deleted chan struct{}
+	// ready closes once Run takes commands.
+	ready chan struct{}
+	// runs holds the Run of each live task. Run waits for them before it returns.
+	runs sync.WaitGroup
+	// guard orders Run against Close.
+	guard lifetime.Guard
+	mu    struct {
 		instances map[task.Key]instance
+		// failures holds the error of each task that this Driver failed to deploy.
+		failures map[task.Key]error
+		// stopping holds a channel for each task whose deleted instance is stopping.
+		// The channel closes when the stop returns. A deploy of the task waits for it.
+		stopping map[task.Key]chan struct{}
+		// booting holds a channel for each stored task that Run configures at boot. The
+		// channel closes when that configure returns. A command for the task waits for
+		// it.
+		booting map[task.Key]chan struct{}
 		sync.RWMutex
 	}
 }
@@ -51,6 +74,27 @@ type Driver struct {
 type instance struct {
 	task Task
 	hash string
+	// deleted is true once a commit deletes the task. A deleted instance takes no
+	// commands, a start deploys a new one, and stopDeleted stops it.
+	deleted bool
+	run     *taskRun
+}
+
+// taskRun is a started Run of a task.
+type taskRun struct {
+	cancel context.CancelCauseFunc
+	// done closes when Run returns.
+	done chan struct{}
+}
+
+// errTaskStopped is the cause of a task Run that the Driver stops.
+var errTaskStopped = errors.New("task stopped")
+
+// stop cancels the Run of i and waits for it to return, then stops the task.
+func (i instance) stop() error {
+	i.run.cancel(errTaskStopped)
+	<-i.run.done
+	return i.task.Stop()
 }
 
 // commandSink is a confluence sink that processes incoming command frames.
@@ -58,47 +102,137 @@ type commandSink struct {
 	confluence.UnarySink[framer.StreamerResponse]
 	driver *Driver
 	// open is closed on the streamer's open acknowledgment.
-	open chan struct{}
+	open chan<- struct{}
 }
 
-// Open creates and starts a new Go driver. The driver is fully initialized and ready to
-// receive task changes when this function returns. Background goroutines for command
-// streaming are started automatically.
+// Open registers the rack of the Driver. It returns the error of ctx when ctx ends
+// before Open returns. The Driver configures the stored tasks of the rack and takes
+// commands only while Run runs.
 func Open(ctx context.Context, cfgs ...Config) (d *Driver, err error) {
 	cfg, err := config.New(DefaultConfig, cfgs...)
 	if err != nil {
 		return nil, err
 	}
-	d = &Driver{cfg: cfg}
+	d = &Driver{cfg: cfg, deleted: make(chan struct{}, 1), ready: make(chan struct{})}
 	d.mu.instances = make(map[task.Key]instance)
+	d.mu.failures = make(map[task.Key]error)
+	d.mu.stopping = make(map[task.Key]chan struct{})
+	d.mu.booting = make(map[task.Key]chan struct{})
 	cleanup, ok := service.NewOpener(ctx, &d.closer)
 	defer func() { err = cleanup(err) }()
 
-	integrations := make([]string, len(cfg.Factories))
-	for i, f := range cfg.Factories {
-		integrations[i] = f.Name()
-	}
-
-	if d.rack, err = cfg.Rack.RetrieveOrCreateEmbedded(
-		ctx,
-		fmt.Sprintf("Node %d", cfg.Host.HostKey()),
-		func(r *rack.Rack) { r.Integrations = integrations },
-	); !ok(err, nil) {
+	if err = d.registerRack(ctx); !ok(err, nil) {
 		return nil, err
 	}
-	cfg.L.Info("created Core driver rack", zap.Stringer("key", d.rack.Key))
 
 	if err = d.createInitialTasks(ctx); !ok(err, nil) {
 		return nil, err
 	}
-	d.startHeartbeat()
-	d.configureExistingTasks(ctx)
-	disconnect := cfg.Task.Observe().OnChange(d.handleTaskChange)
-	ok(nil, io.NoFailCloserFunc(disconnect))
-	if err = d.startCommandStreaming(ctx); !ok(err, nil) {
+	ok(nil, d.watchDeleted())
+	if err = ctx.Err(); !ok(err, nil) {
 		return nil, err
 	}
 	return d, nil
+}
+
+// Run configures the stored tasks of the rack, takes task commands, runs the live
+// tasks, and stops the instances of deleted tasks until ctx ends. It returns once the
+// Run of each task returns. Once it takes commands, it reports the Driver as running on
+// each HeartbeatInterval. It returns the error of a failed command stream, else nil. A
+// second Run, or a Run after Close, returns an error.
+func (d *Driver) Run(ctx context.Context) (err error) {
+	if err = d.guard.Begin(); err != nil {
+		return err
+	}
+	defer d.guard.End()
+	pprof.Do(ctx, pprof.Labels("routine", "driver"), func(ctx context.Context) {
+		err = d.run(ctx)
+	})
+	return err
+}
+
+// Ready returns a channel that closes once Run takes commands. The framer drops a
+// command sent before then.
+func (d *Driver) Ready() <-chan struct{} { return d.ready }
+
+func (d *Driver) run(ctx context.Context) error {
+	g, gCtx := errgroup.WithContext(ctx)
+	// The stored tasks configure while the Driver beats, so a slow factory does not
+	// make the rack look down. A start that writes a status must come after the
+	// replace.
+	tasks := d.existingTasks(gCtx)
+	g.Go(func() error {
+		d.configureExistingTasks(gCtx, tasks)
+		return nil
+	})
+	g.Go(func() error { return d.streamCommands(gCtx) })
+	g.Go(func() error {
+		d.beat(gCtx)
+		return nil
+	})
+	g.Go(func() error {
+		// A reader of a commit must not wait for a task to stop, so markDeleted only
+		// marks the instances of deleted tasks, and this loop stops them.
+		for {
+			select {
+			case <-gCtx.Done():
+				return nil
+			case <-d.deleted:
+			}
+			d.stopDeleted()
+		}
+	})
+	err := g.Wait()
+	d.runs.Wait()
+	if ctx.Err() == nil {
+		return err
+	}
+	return nil
+}
+
+// registerRack writes the Driver's integrations and version to its rack and reads the
+// rack back.
+func (d *Driver) registerRack(ctx context.Context) error {
+	integrations := make([]string, len(d.cfg.Factories))
+	for i, f := range d.cfg.Factories {
+		integrations[i] = f.Name()
+	}
+	return d.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		if err := d.cfg.Rack.NewWriter(tx).Apply(
+			ctx,
+			d.cfg.RackKey,
+			rack.NewSetAction(rack.SetPayload{
+				Path:  []string{"integrations"},
+				Value: integrations,
+			}),
+			rack.NewSetAction(rack.SetPayload{
+				Path:  []string{"version"},
+				Value: version.Get(),
+			}),
+		); err != nil {
+			return err
+		}
+		return d.cfg.Rack.NewRetrieve().
+			Where(rack.MatchKeys(d.cfg.RackKey)).
+			Entry(&d.rack).
+			Exec(ctx, tx)
+	})
+}
+
+// watchDeleted marks the instances of deleted tasks and wakes Run to stop them. Closing
+// the returned closer stops watching task changes.
+func (d *Driver) watchDeleted() io.NoFailCloserFunc {
+	return io.NoFailCloserFunc(d.cfg.Task.Observe().OnChange(func(
+		_ context.Context,
+		r gorp.TxReader[task.Key, task.Task],
+	) {
+		if d.markDeleted(r) {
+			select {
+			case d.deleted <- struct{}{}:
+			default:
+			}
+		}
+	}))
 }
 
 func (d *Driver) createInitialTasks(ctx context.Context) error {
@@ -126,45 +260,60 @@ func (d *Driver) createInitialTasks(ctx context.Context) error {
 	})
 }
 
-func (d *Driver) startHeartbeat() {
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(d.cfg.Instrumentation))
-	d.closer = append(d.closer, signal.NewHardShutdown(sCtx, cancel))
-	signal.GoTick(
-		sCtx,
-		d.cfg.HeartbeatInterval,
-		func(ctx context.Context, _ time.Time) error {
-			if err := d.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				// Reading the rack each beat means a rename that races a beat is
-				// overwritten for at most that one beat.
-				var r rack.Rack
-				if err := d.cfg.Rack.NewRetrieve().
-					Where(rack.MatchKeys(d.rack.Key)).
-					Entry(&r).
-					Exec(ctx, tx); err != nil {
-					return err
-				}
-				return d.cfg.Status.NewWriter(tx).Set(ctx, &rack.Status{
-					Key:     rack.StatusKey(d.rack.Key),
-					Name:    r.Name,
-					Time:    telem.Now(),
-					Variant: status.VariantSuccess,
-					Message: "Driver is running",
-					Details: rack.StatusDetails{Rack: d.rack.Key},
-				})
-			}); err != nil {
-				d.cfg.L.Error("failed to update rack status", zap.Error(err))
-			}
-			return nil
-		},
-	)
+// beat reports the Driver as running once it is ready, and then on each
+// HeartbeatInterval, until ctx ends.
+func (d *Driver) beat(ctx context.Context) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-d.ready:
+	}
+	ticker := time.NewTicker(d.cfg.HeartbeatInterval)
+	defer ticker.Stop()
+	for {
+		// An error from a stop in the middle of a beat is not a failure.
+		if err := d.reportRunning(ctx); err != nil && ctx.Err() == nil {
+			d.cfg.L.Error("failed to update rack status", zap.Error(err))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
-// startCommandStreaming initializes the command channel streamer. This is optional and
-// will log warnings if the command channel doesn't exist or streaming fails.
-func (d *Driver) startCommandStreaming(ctx context.Context) error {
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(d.cfg.Instrumentation))
-	d.closer = append(d.closer, signal.NewGracefulShutdown(sCtx, cancel))
-	streamer, err := d.cfg.Framer.NewStreamer(ctx, framer.StreamerConfig{
+func (d *Driver) reportRunning(ctx context.Context) error {
+	return d.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		// Reading the rack each beat means a rename that races a beat is overwritten
+		// for at most that one beat.
+		var r rack.Rack
+		if err := d.cfg.Rack.NewRetrieve().
+			Where(rack.MatchKeys(d.rack.Key)).
+			Entry(&r).
+			Exec(ctx, tx); err != nil {
+			return err
+		}
+		return d.cfg.Status.NewWriter(tx).Set(ctx, &rack.Status{
+			Owner:   new(d.rack.Key.ResourceID()),
+			Name:    r.Name,
+			Time:    telem.Now(),
+			Variant: status.VariantSuccess,
+			Message: "Driver is running",
+			Details: rack.StatusDetails{Running: true},
+		})
+	})
+}
+
+// streamCommands runs each command on the command channel of the tasks until ctx ends.
+// It closes ready once the stream takes commands.
+func (d *Driver) streamCommands(ctx context.Context) error {
+	sCtx, cancel := signal.WithCancel(
+		ctx,
+		signal.WithInstrumentation(d.cfg.Instrumentation),
+	)
+	defer cancel()
+	streamer, err := d.cfg.Framer.NewStreamer(sCtx, framer.StreamerConfig{
 		Keys:        channel.Keys{d.cfg.Task.CommandChannelKey()},
 		SendOpenAck: true,
 	})
@@ -173,14 +322,12 @@ func (d *Driver) startCommandStreaming(ctx context.Context) error {
 	}
 	p := plumber.New()
 	p.SetSegment[framer.StreamerRequest, framer.StreamerResponse]("streamer", streamer)
-	open := make(chan struct{})
-	sink := &commandSink{driver: d, open: open}
+	sink := &commandSink{driver: d, open: d.ready}
 	sink.Sink = sink.process
 	p.SetSink[framer.StreamerResponse]("driver", sink)
 	p.MustConnect[framer.StreamerResponse]("streamer", "driver", 10)
-	streamerRequests := confluence.NewStream[framer.StreamerRequest]()
-	streamer.InFrom(streamerRequests)
-	d.closer = append(d.closer, io.NoFailCloserFunc(streamerRequests.Close))
+	requests := confluence.NewStream[framer.StreamerRequest]()
+	streamer.InFrom(requests)
 	p.Flow(
 		sCtx,
 		confluence.CloseOutputInletsOnExit(),
@@ -188,10 +335,13 @@ func (d *Driver) startCommandStreaming(ctx context.Context) error {
 	)
 	select {
 	case <-ctx.Done():
-		return ctx.Err()
-	case <-open:
-		return nil
+	case <-sCtx.Stopped():
 	}
+	requests.Close()
+	if err = sCtx.Wait(); err == nil {
+		err = errors.New("command stream closed unexpectedly")
+	}
+	return err
 }
 
 func (s *commandSink) process(ctx context.Context, res framer.StreamerResponse) error {
@@ -205,12 +355,22 @@ func (s *commandSink) process(ctx context.Context, res framer.StreamerResponse) 
 }
 
 func (d *Driver) processCommand(ctx context.Context, frame framer.Frame) {
-	var cmd task.Command
 	for series := range frame.Series() {
 		for s := range series.Samples() {
+			var cmd task.Command
 			if err := json.Unmarshal(s, &cmd); err != nil {
 				d.cfg.L.Error("failed to unmarshal command", zap.Error(err))
 				continue
+			}
+			d.mu.RLock()
+			booting := d.mu.booting[cmd.Task]
+			d.mu.RUnlock()
+			if booting != nil {
+				select {
+				case <-booting:
+				case <-ctx.Done():
+					return
+				}
 			}
 			if cmd.Type == startCommandType {
 				d.handleStart(ctx, cmd)
@@ -220,21 +380,15 @@ func (d *Driver) processCommand(ctx context.Context, frame framer.Frame) {
 			// instance, even when the stored row has moved to another rack.
 			d.mu.RLock()
 			inst, ok := d.mu.instances[cmd.Task]
+			deployErr := d.mu.failures[cmd.Task]
 			d.mu.RUnlock()
-			if !ok {
-				var tsk task.Task
-				if err := d.cfg.Task.NewRetrieve().
-					Where(task.MatchKeys(cmd.Task)).
-					Entry(&tsk).
-					Exec(ctx, nil); err == nil && tsk.Rack == d.rack.Key {
-					d.cfg.L.Warn(
-						"received command for unknown task",
-						zap.Stringer("task", cmd.Task),
-					)
-				}
+			if ok && !inst.deleted {
+				d.exec(ctx, inst.task, cmd)
 				continue
 			}
-			d.exec(ctx, inst.task, cmd)
+			if cmd.Key != NoCommand {
+				d.refuseCommand(ctx, cmd, deployErr)
+			}
 		}
 	}
 }
@@ -251,10 +405,12 @@ const (
 // whose hash differs from the stored config's is refused.
 func (d *Driver) handleStart(ctx context.Context, cmd task.Command) {
 	var tsk task.Task
-	if err := d.cfg.Task.NewRetrieve().
-		Where(task.MatchKeys(cmd.Task)).
-		Entry(&tsk).
-		Exec(ctx, nil); err != nil {
+	if err := d.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return d.cfg.Task.NewRetrieve().
+			Where(task.MatchKeys(cmd.Task)).
+			Entry(&tsk).
+			Exec(ctx, snap)
+	}); err != nil {
 		// A not-found task was deleted: a status written now would recreate the
 		// one the delete removed. Other errors answer the start so the sender
 		// does not wait forever.
@@ -263,18 +419,17 @@ func (d *Driver) handleStart(ctx context.Context, cmd task.Command) {
 				zap.Stringer("task", cmd.Task),
 				zap.Error(err),
 			)
-			d.ackFailure(ctx, task.Task{Key: cmd.Task}, cmd, err)
+			d.ackFailure(
+				ctx, task.Task{Key: cmd.Task}, cmd, "Failed to start task", err.Error(),
+			)
 		}
-		return
-	}
-	if tsk.Snapshot {
 		return
 	}
 	if tsk.Rack != d.rack.Key {
 		// The task moved racks: the start deploys it on the new rack, and doubles
-		// as the teardown signal for the instance this driver still holds. The
-		// teardown is silent: the new rack's driver owns status reporting.
-		if d.release(cmd.Task, false) {
+		// as the teardown signal for the instance this Driver still holds. The
+		// teardown is silent: the new rack's Driver owns status reporting.
+		if d.release(cmd.Task) {
 			d.cfg.L.Info("stopped task moved to another rack",
 				zap.Stringer("task", cmd.Task),
 			)
@@ -288,8 +443,13 @@ func (d *Driver) handleStart(ctx context.Context, cmd task.Command) {
 	d.mu.RLock()
 	inst, ok := d.mu.instances[cmd.Task]
 	d.mu.RUnlock()
-	if !ok || inst.hash != tsk.ConfigHash {
+	if !ok || inst.deleted || inst.hash != tsk.ConfigHash {
 		if err := d.configure(ctx, tsk, cmd.Key); err != nil {
+			// A stop cancels the configure. The Driver is not running, so it answers
+			// nothing.
+			if ctx.Err() != nil {
+				return
+			}
 			d.cfg.L.Error("failed to configure task",
 				zap.Stringer("task", tsk),
 				zap.Error(err),
@@ -297,9 +457,19 @@ func (d *Driver) handleStart(ctx context.Context, cmd task.Command) {
 			// Factories answer their own failures. Neither of these reaches one:
 			// an unhandled type never gets to a factory, and a factory that ran
 			// out of time has no live context to write with.
-			if errors.Is(err, ErrTaskNotHandled) ||
-				errors.Is(err, context.DeadlineExceeded) {
-				d.ackFailure(ctx, tsk, cmd, err)
+			switch {
+			case errors.Is(err, ErrTaskNotHandled):
+				d.ackFailure(ctx, tsk, cmd, "Failed to configure task", fmt.Sprintf(
+					"No integration on this Core runs '%s' tasks. Move the task to a "+
+						"Driver that has the integration. %s",
+					tsk.Type, err,
+				))
+			case errors.Is(err, context.DeadlineExceeded):
+				ConfigReporter{
+					DB:              d.cfg.DB,
+					Status:          d.cfg.Status,
+					Instrumentation: d.cfg.Instrumentation,
+				}.Report(ctx, tsk, cmd.Key, err)
 			}
 			return
 		}
@@ -313,57 +483,147 @@ func (d *Driver) handleStart(ctx context.Context, cmd task.Command) {
 	d.exec(ctx, inst.task, cmd)
 }
 
+// startRun starts the Run of t, the task of key, on ctx.
+func (d *Driver) startRun(ctx context.Context, key task.Key, t Task) *taskRun {
+	runCtx, cancel := context.WithCancelCause(ctx)
+	run := &taskRun{cancel: cancel, done: make(chan struct{})}
+	d.runs.Go(func() {
+		defer close(run.done)
+		defer cancel(nil)
+		if err := t.Run(runCtx); err != nil {
+			d.cfg.L.Error("task run failed", zap.Stringer("task", key), zap.Error(err))
+		}
+	})
+	return run
+}
+
+// discard runs t on an ended ctx, so that t releases what it holds, then stops t.
+func discard(ctx context.Context, t Task) error {
+	runCtx, cancel := context.WithCancelCause(ctx)
+	cancel(errTaskStopped)
+	return errors.Combine(t.Run(runCtx), t.Stop())
+}
+
 // ackFailure acknowledges a start command whose deploy failed without a factory
-// reporting it.
+// reporting it, with an error status of message and description.
 func (d *Driver) ackFailure(
 	ctx context.Context,
 	t task.Task,
 	cmd task.Command,
-	err error,
+	message, description string,
 ) {
+	// No instance runs, so the status carries no config hash.
+	t.ConfigHash = ""
 	if sErr := NewStatusHandler(d.cfg.DB, d.cfg.Status, t).Send(
 		ctx,
 		cmd.Key,
 		status.VariantError,
 		false,
-		"Failed to start task",
-		err.Error(),
+		message,
+		description,
 	); sErr != nil {
 		d.cfg.L.Error("failed to write start failure status", zap.Error(sErr))
 	}
 }
 
 // refusePinnedStart answers a pinned start whose config changed after the sender saw
-// it. The live instance runs on as it was, so the status keeps the stored running state
-// and config hash.
+// it. The live instance runs on as it was.
 func (d *Driver) refusePinnedStart(ctx context.Context, t task.Task, cmd task.Command) {
-	stat := task.Status{
-		Key:     t.OntologyID().String(),
-		Name:    t.Name,
-		Variant: status.VariantWarning,
-		Message: "Config changed",
-		Description: "The task config changed after you saw it. Review the task, " +
-			"then start it again.",
-		Details: task.StatusDetails{Task: t.Key, Rack: t.Rack, Cmd: cmd.Key},
-	}
-	if err := d.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		var stored task.Status
-		if err := d.cfg.Status.NewRetrieve[task.StatusDetails]().
-			Where(status.MatchKeys[task.StatusDetails](stat.Key)).
-			Entry(&stored).
-			Exec(ctx, tx); err == nil {
-			stat.Details.Running = stored.Details.Running
-			stat.Details.ConfigHash = stored.Details.ConfigHash
-		} else if !errors.Is(err, query.ErrNotFound) {
-			return err
-		}
-		stat.Time = telem.Now()
-		return d.cfg.Status.NewWriter(tx).Set(ctx, &stat)
+	if err := d.answer(ctx, t, cmd.Key, func(stat *task.Status) {
+		stat.Variant = status.VariantWarning
+		stat.Message = "Config changed"
+		stat.Description = "The task config changed after you saw it. Review the " +
+			"task, then start it again."
 	}); err != nil {
 		d.cfg.L.Error("failed to write refused start status", zap.Error(err))
 	}
 }
 
+// refuseCommand answers cmd for a task with no live instance here. deployErr is the
+// error of a failed deploy here, or nil. It leaves cmd to other drivers when the task
+// is on another rack, or when the task moved here while another driver still runs it.
+func (d *Driver) refuseCommand(
+	ctx context.Context,
+	cmd task.Command,
+	deployErr error,
+) {
+	var tsk task.Task
+	if err := d.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return d.cfg.Task.NewRetrieve().
+			Where(task.MatchKeys(cmd.Task)).
+			Entry(&tsk).
+			Exec(ctx, snap)
+	}); err != nil {
+		// A status written for a deleted task would recreate the one the delete
+		// removed. A stop cancels the retrieve.
+		if !errors.Is(err, query.ErrNotFound) && ctx.Err() == nil {
+			d.cfg.L.Error("failed to retrieve task for refused command", zap.Error(err))
+		}
+		return
+	}
+	if tsk.Rack != d.rack.Key {
+		return
+	}
+	description := "The task is not running on this Driver. Start the task first."
+	if deployErr != nil {
+		description = deployErr.Error()
+	} else {
+		var stat task.Status
+		if err := d.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+			return d.cfg.Status.NewRetrieve[task.StatusDetails]().
+				Where(status.MatchOwners[task.StatusDetails](tsk.ResourceID())).
+				Entry(&stat).
+				Exec(ctx, snap)
+		}); err != nil && !errors.Is(err, query.ErrNotFound) {
+			d.cfg.L.Error(
+				"failed to retrieve status for refused command",
+				zap.Error(err),
+			)
+			return
+		}
+		// The task moved here while another driver still runs it.
+		if stat.Details.Running {
+			return
+		}
+	}
+	if err := d.answer(ctx, tsk, cmd.Key, func(stat *task.Status) {
+		stat.Variant = status.VariantError
+		stat.Message = "Task is not running"
+		stat.Description = description
+		stat.Details.Running = false
+	}); err != nil {
+		d.cfg.L.Error("failed to write refused command status", zap.Error(err))
+	}
+}
+
+// answer writes a status for t that answers cmdKey. It starts from the stored status,
+// so the name, running state, and config hash stay as they were, and edit sets the
+// rest.
+func (d *Driver) answer(
+	ctx context.Context,
+	t task.Task,
+	cmdKey string,
+	edit func(*task.Status),
+) error {
+	return d.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		stat := task.Status{Owner: new(t.ResourceID()), Name: t.Name}
+		if err := d.cfg.Status.NewRetrieve[task.StatusDetails]().
+			Where(status.MatchOwners[task.StatusDetails](*stat.Owner)).
+			Entry(&stat).
+			Exec(ctx, tx); err != nil && !errors.Is(err, query.ErrNotFound) {
+			return err
+		}
+		edit(&stat)
+		stat.Details.Rack = t.Rack
+		stat.Details.Cmd = cmdKey
+		stat.Details.Data = nil
+		stat.Time = telem.Now()
+		return d.cfg.Status.NewWriter(tx).Set(ctx, &stat)
+	})
+}
+
+// exec runs cmd on t. A task answers the commands it runs, so an error from t means no
+// one answered cmd, and exec answers it.
 func (d *Driver) exec(ctx context.Context, t Task, cmd task.Command) {
 	sCtx, cancel := signal.WithTimeout(
 		ctx,
@@ -375,56 +635,116 @@ func (d *Driver) exec(ctx context.Context, t Task, cmd task.Command) {
 		func(ctx context.Context) error { return t.Exec(ctx, cmd) },
 		signal.RecoverWithErrOnPanic(),
 	)
-	if err := sCtx.Wait(); err != nil {
-		if errors.Is(err, ErrUnsupportedCommand) {
-			d.cfg.L.Warn(
-				"unsupported command",
-				zap.Stringer("command", cmd),
-				zap.Stringer("task", cmd.Task),
-			)
-			return
-		}
+	// A stop cancels the command. The Driver is not running, so it answers nothing.
+	err := sCtx.Wait()
+	if err == nil || ctx.Err() != nil {
+		return
+	}
+	description := err.Error()
+	switch {
+	case errors.Is(err, ErrUnsupportedCommand):
+		d.cfg.L.Warn(
+			"unsupported command",
+			zap.Stringer("command", cmd),
+			zap.Stringer("task", cmd.Task),
+		)
+		description = unsupportedDescription(cmd.Type)
+	case errors.Is(err, context.DeadlineExceeded):
+		d.cfg.L.Error("command timed out", zap.Stringer("command", cmd))
+		description = fmt.Sprintf(
+			"The task did not finish the command within %s.",
+			d.cfg.TaskTimeout,
+		)
+	default:
 		d.cfg.L.Error("failed to execute command",
 			zap.Stringer("command", cmd),
 			zap.Error(err),
 		)
 	}
-}
-
-// handleTaskChange stops live instances of deleted tasks. Sets are ignored:
-// configs deploy on start, and a rack move leaves the old live instance running
-// until the task is redeployed.
-func (d *Driver) handleTaskChange(
-	_ context.Context,
-	reader gorp.TxReader[task.Key, task.Task],
-) {
-	for ch := range reader {
-		if ch.Variant == change.VariantDelete {
-			d.delete(ch.Key)
+	var tsk task.Task
+	if err = d.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return d.cfg.Task.NewRetrieve().
+			Where(task.MatchKeys(cmd.Task)).
+			Entry(&tsk).
+			Exec(ctx, snap)
+	}); err != nil {
+		// A status written for a deleted task would recreate the one the delete
+		// removed.
+		if !errors.Is(err, query.ErrNotFound) {
+			d.cfg.L.Error("failed to retrieve task for command failure", zap.Error(err))
 		}
-	}
-}
-
-func (d *Driver) configureExistingTasks(ctx context.Context) {
-	var tasks []task.Task
-	if err := d.cfg.Task.NewRetrieve().
-		Where(task.And(task.MatchRacks(d.rack.Key), task.MatchSnapshot(false))).
-		Entries(&tasks).
-		Exec(ctx, nil); err != nil {
-		d.cfg.L.Error("failed to retrieve existing tasks", zap.Error(err))
 		return
 	}
+	if err = d.answer(ctx, tsk, cmd.Key, func(stat *task.Status) {
+		stat.Variant = status.VariantError
+		stat.Message = failureMessage(cmd.Type)
+		stat.Description = description
+	}); err != nil {
+		d.cfg.L.Error("failed to write command failure status", zap.Error(err))
+	}
+}
+
+// failureMessage returns the message of an error status that answers a command of
+// cmdType.
+func failureMessage(cmdType string) string {
+	switch cmdType {
+	case startCommandType:
+		return "Failed to start task"
+	case stopCommandType:
+		return "Failed to stop task"
+	default:
+		return "Failed to execute command"
+	}
+}
+
+// unsupportedDescription returns the description of an error status that answers a
+// command of cmdType, which the task does not support.
+func unsupportedDescription(cmdType string) string {
+	return fmt.Sprintf("The task does not accept the '%s' command.", cmdType)
+}
+
+// existingTasks returns the stored tasks of the rack, marks them booting, and replaces
+// the statuses that show them running since before the Core restarted.
+func (d *Driver) existingTasks(ctx context.Context) []task.Task {
+	var tasks []task.Task
+	if err := d.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return d.cfg.Task.NewRetrieve().
+			Where(task.MatchRacks(d.rack.Key)).
+			Entries(&tasks).
+			Exec(ctx, snap)
+	}); err != nil {
+		d.cfg.L.Error("failed to retrieve existing tasks", zap.Error(err))
+		return nil
+	}
+	if err := d.replaceInterrupted(ctx, tasks); err != nil {
+		d.cfg.L.Error("failed to replace interrupted task statuses", zap.Error(err))
+	}
+	d.mu.Lock()
+	for _, t := range tasks {
+		d.mu.booting[t.Key] = make(chan struct{})
+	}
+	d.mu.Unlock()
+	return tasks
+}
+
+func (d *Driver) configureExistingTasks(ctx context.Context, tasks []task.Task) {
 	d.cfg.L.Info("configuring existing tasks", zap.Int("count", len(tasks)))
-	sCtx, cancel := signal.WithTimeout(
+	sCtx, cancel := signal.WithCancel(
 		ctx,
-		d.cfg.TaskTimeout,
 		signal.WithInstrumentation(d.cfg.Instrumentation),
 	)
 	defer cancel()
 	for _, t := range tasks {
+		// The Run of each task outlives sCtx, so configure takes ctx.
 		sCtx.Go(
-			func(ctx context.Context) error {
-				if err := d.configure(ctx, t, NoCommand); err != nil {
+			func(context.Context) error {
+				err := d.configure(ctx, t, NoCommand)
+				d.mu.Lock()
+				close(d.mu.booting[t.Key])
+				delete(d.mu.booting, t.Key)
+				d.mu.Unlock()
+				canceled := ctx.Err() != nil && errors.Is(err, context.Canceled)
+				if err != nil && !canceled {
 					d.cfg.L.Error("failed to configure task",
 						zap.Stringer("task", t),
 						zap.Error(err),
@@ -436,22 +756,56 @@ func (d *Driver) configureExistingTasks(ctx context.Context) {
 		)
 	}
 	if err := sCtx.Wait(); err != nil {
-		d.cfg.L.Error("timed out configuring existing tasks", zap.Error(err))
+		d.cfg.L.Error("failed to configure existing tasks", zap.Error(err))
 	}
+	d.cfg.L.Info("configured existing tasks", zap.Int("count", len(tasks)))
 }
 
+// replaceInterrupted replaces the stored status of each of tasks that shows the task
+// running on this rack, since the Core stopped while the task ran.
+func (d *Driver) replaceInterrupted(ctx context.Context, tasks []task.Task) error {
+	return d.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		var stats []task.Status
+		if err := d.cfg.Status.NewRetrieve[task.StatusDetails]().
+			Where(status.MatchOwners[task.StatusDetails](
+				task.ResourceIDsFromTasks(tasks)...,
+			)).
+			Entries(&stats).
+			Exec(ctx, tx); err != nil {
+			return err
+		}
+		// A task moved here runs on its old rack until a start arrives.
+		stats = lo.Filter(stats, func(s task.Status, _ int) bool {
+			return s.Details.Running && s.Details.Rack == d.rack.Key
+		})
+		if len(stats) == 0 {
+			return nil
+		}
+		for i := range stats {
+			stats[i].Time = telem.Now()
+			stats[i].Variant = status.VariantWarning
+			stats[i].Message = "Task stopped"
+			stats[i].Description = "The Core restarted while the task was running. " +
+				"Start the task again."
+			stats[i].Details.Running = false
+		}
+		return d.cfg.Status.NewWriter(tx).SetMany(ctx, &stats)
+	})
+}
+
+// configure builds t within TaskTimeout and replaces the live instance of t with it,
+// whose Run runs on ctx. The live instance runs until the build succeeds, and runs on
+// when it fails.
 func (d *Driver) configure(ctx context.Context, t task.Task, cmdKey string) error {
 	d.mu.Lock()
-	existing, hadExisting := d.mu.instances[t.Key]
-	delete(d.mu.instances, t.Key)
+	delete(d.mu.failures, t.Key)
+	stopping := d.mu.stopping[t.Key]
 	d.mu.Unlock()
-
-	if hadExisting {
-		if err := existing.task.Stop(false); err != nil {
-			d.cfg.L.Error("failed to stop existing task for reconfiguration",
-				zap.Stringer("task", t),
-				zap.Error(err),
-			)
+	if stopping != nil {
+		select {
+		case <-stopping:
+		case <-ctx.Done():
+			return ctx.Err()
 		}
 	}
 
@@ -460,45 +814,133 @@ func (d *Driver) configure(ctx context.Context, t task.Task, cmdKey string) erro
 	)
 	defer cancel()
 
-	sCtx.Go(func(ctx context.Context) error {
-		for _, f := range d.cfg.Factories {
-			newTask, err := f.ConfigureTask(ctx, t, cmdKey)
-			if errors.Is(err, ErrTaskNotHandled) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			d.mu.Lock()
-			d.mu.instances[t.Key] = instance{task: newTask, hash: t.ConfigHash}
-			d.mu.Unlock()
-			d.cfg.L.Info("configured task", zap.Stringer("task", t))
-			return nil
-		}
-		return errors.Wrapf(ErrTaskNotHandled, "task type '%s'", t.Type)
+	sCtx.Go(func(deployCtx context.Context) error {
+		return d.deploy(deployCtx, ctx, t, cmdKey)
 	}, signal.RecoverWithErrOnPanic())
-	return sCtx.Wait()
+	err := sCtx.Wait()
+	if err != nil {
+		d.mu.Lock()
+		d.mu.failures[t.Key] = err
+		d.mu.Unlock()
+	}
+	return err
 }
 
-func (d *Driver) delete(key task.Key) {
-	// The teardown is silent: deleting a task deletes its status, and a terminal
-	// status written afterwards would resurrect it for a task that no longer exists.
-	if d.release(key, false) {
+// deploy builds t with the first factory that handles it, stores the instance, starts
+// its Run on runCtx, and stops the instance that it replaces.
+func (d *Driver) deploy(
+	ctx context.Context,
+	runCtx context.Context,
+	t task.Task,
+	cmdKey string,
+) error {
+	// A factory can start the task, and a canceled Run stops no task.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for _, f := range d.cfg.Factories {
+		newTask, err := f.ConfigureTask(ctx, t, cmdKey)
+		if errors.Is(err, ErrTaskNotHandled) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		// A commit that deleted the task during the deploy marked no instance. The lock
+		// orders this check before markDeleted of any later delete.
+		d.mu.Lock()
+		exists, err := d.cfg.Task.NewRetrieve().
+			Where(task.MatchKeys(t.Key)).
+			Exists(ctx, d.cfg.DB)
+		old, replaced := d.mu.instances[t.Key]
+		if exists {
+			d.mu.instances[t.Key] = instance{
+				task: newTask,
+				hash: t.ConfigHash,
+				run:  d.startRun(runCtx, t.Key, newTask),
+			}
+		}
+		d.mu.Unlock()
+		if err != nil || !exists {
+			return errors.Combine(err, discard(ctx, newTask))
+		}
+		if replaced {
+			if err := old.stop(); err != nil {
+				d.cfg.L.Error("failed to stop replaced task",
+					zap.Stringer("task", t),
+					zap.Error(err),
+				)
+			}
+		}
+		d.cfg.L.Info("configured task", zap.Stringer("task", t))
+		return nil
+	}
+	return errors.Wrapf(ErrTaskNotHandled, "task type '%s'", t.Type)
+}
+
+// markDeleted marks the instance of each task that r deletes and forgets a failed
+// deploy of it. It reports whether it marked an instance.
+func (d *Driver) markDeleted(r gorp.TxReader[task.Key, task.Task]) bool {
+	marked := false
+	for ch := range r {
+		if ch.Kind != gorp.ChangeDelete {
+			continue
+		}
+		d.mu.Lock()
+		if inst, ok := d.mu.instances[ch.Key]; ok {
+			inst.deleted = true
+			d.mu.instances[ch.Key] = inst
+			marked = true
+		}
+		delete(d.mu.failures, ch.Key)
+		d.mu.Unlock()
+	}
+	return marked
+}
+
+// stopDeleted stops and forgets every instance that markDeleted marked. The stop is
+// silent: a terminal status written for a deleted task would recreate its status.
+func (d *Driver) stopDeleted() {
+	stops := make(map[task.Key]instance)
+	d.mu.Lock()
+	for key, inst := range d.mu.instances {
+		if inst.deleted {
+			stops[key] = inst
+			delete(d.mu.instances, key)
+			d.mu.stopping[key] = make(chan struct{})
+		}
+	}
+	d.mu.Unlock()
+	for key, inst := range stops {
+		err := inst.stop()
+		d.mu.Lock()
+		close(d.mu.stopping[key])
+		delete(d.mu.stopping, key)
+		d.mu.Unlock()
+		if err != nil {
+			d.cfg.L.Error(
+				"failed to stop task",
+				zap.Stringer("task", key),
+				zap.Error(err),
+			)
+			continue
+		}
 		d.cfg.L.Info("deleted task", zap.Stringer("task", key))
 	}
 }
 
-// release stops and forgets the live instance for key, reporting whether one
-// existed.
-func (d *Driver) release(key task.Key, sendStatus bool) bool {
+// release stops and forgets the live instance for key, reporting whether one existed.
+// It also forgets a failed deploy of key.
+func (d *Driver) release(key task.Key) bool {
 	d.mu.Lock()
 	inst, ok := d.mu.instances[key]
 	delete(d.mu.instances, key)
+	delete(d.mu.failures, key)
 	d.mu.Unlock()
 	if !ok {
 		return false
 	}
-	if err := inst.task.Stop(sendStatus); err != nil {
+	if err := inst.stop(); err != nil {
 		d.cfg.L.Error(
 			"failed to stop task",
 			zap.Stringer("task", key),
@@ -508,10 +950,20 @@ func (d *Driver) release(key task.Key, sendStatus bool) bool {
 	return true
 }
 
+// Close stops each live task. The stops write no status: the next boot reports each
+// task that was running. Call Close after Run returns: while Run runs, Close returns an
+// error and stops nothing.
 func (d *Driver) Close() error {
+	if first, err := d.guard.Close(); !first || err != nil {
+		return err
+	}
+	err := d.closer.Close()
 	d.mu.Lock()
-	for key, inst := range d.mu.instances {
-		if err := inst.task.Stop(true); err != nil {
+	instances := d.mu.instances
+	d.mu.instances = make(map[task.Key]instance)
+	d.mu.Unlock()
+	for key, inst := range instances {
+		if err := inst.stop(); err != nil {
 			d.cfg.L.Error(
 				"failed to stop task during shutdown",
 				zap.Stringer("task", key),
@@ -519,7 +971,5 @@ func (d *Driver) Close() error {
 			)
 		}
 	}
-	clear(d.mu.instances)
-	d.mu.Unlock()
-	return d.closer.Close()
+	return err
 }

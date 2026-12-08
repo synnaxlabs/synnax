@@ -19,7 +19,7 @@ class MosaicOperations(ConsoleCase):
     def setup(self) -> None:
         super().setup()
         self.shared_page_name = "Shared Layout Plot"
-        self.console.pages.create_by_type("Line plot", self.shared_page_name)
+        self.console.pages.create_by_type("lineplot", self.shared_page_name)
         self._cleanup_pages.append(self.shared_page_name)
 
     def run(self) -> None:
@@ -47,38 +47,33 @@ class MosaicOperations(ConsoleCase):
         self.log("test_rename_tab: Creating and renaming a tab")
         console = self.console
 
-        # Create a page
         original_name = "Original Tab Name"
-        console.pages.create_by_type("Line plot", original_name)
+        console.pages.create_by_type("lineplot", original_name)
         self._cleanup_pages.append(original_name)
 
-        # Rename the tab
         new_name = "Renamed Tab"
         console.layout.rename_tab(old_name=original_name, new_name=new_name)
         self._cleanup_pages.remove(original_name)
         self._cleanup_pages.append(new_name)
 
-        # Verify the new name is visible
         new_tab = console.layout.get_tab(new_name)
         assert new_tab.is_visible(), f"Tab '{new_name}' should be visible after rename"
 
-        # Clean up
         console.layout.close_tab(new_name)
 
     def _split_and_drag(self, direction: str) -> None:
         """Split a leaf, drag a tab to the new pane, and verify positioning.
 
-        Args:
-            direction: "horizontal" or "vertical".
+        :param direction: "horizontal" or "vertical".
         """
         console = self.console
         horizontal = direction == "horizontal"
         first_name = "Left Plot" if horizontal else "Top Plot"
         second_name = "Right Plot" if horizontal else "Bottom Plot"
 
-        console.pages.create_by_type("Line plot", first_name)
+        console.pages.create_by_type("lineplot", first_name)
         self._cleanup_pages.append(first_name)
-        console.pages.create_by_type("Line plot", second_name)
+        console.pages.create_by_type("lineplot", second_name)
         self._cleanup_pages.append(second_name)
 
         if horizontal:
@@ -147,7 +142,6 @@ class MosaicOperations(ConsoleCase):
 
         overlay = console.layout.locator(LayoutClient.FOCUS_SELECTOR)
 
-        # Focus via context menu
         console.layout.focus(self.shared_page_name)
         console.layout.wait_for_visible(overlay)
 

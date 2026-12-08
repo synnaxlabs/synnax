@@ -12,14 +12,16 @@ package channel
 import (
 	"context"
 	"fmt"
-	"strconv"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/statement"
 	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
@@ -30,18 +32,26 @@ type resolver struct {
 	arc.SymbolResolver
 	temp struct {
 		names map[string]*symbol.Symbol
-		keys  map[int]*symbol.Symbol
+		// unstored holds analyzed channels that are not stored yet. A stored channel
+		// with the same name resolves first.
+		unstored map[string]*symbol.Symbol
 	}
 	unresolved set.Set[string]
+	readErr    error
 }
 
 // CalculationAnalyzer parses and type-checks calculated channel expressions. It caches
 // previously analyzed channels so that later expressions can reference them by name
-// without hitting the backing symbol resolver. CalculationAnalyzer is not safe for
-// concurrent use.
+// without hitting the backing symbol resolver. A name that a stored channel holds
+// resolves to that channel before an analyzed channel that is not stored yet.
+// CalculationAnalyzer is not safe for concurrent use.
 type CalculationAnalyzer struct {
+	symbols  arc.SymbolResolver
 	resolver *resolver
 	cfg      parser.Config
+	// stl holds the Arc standard library symbols, built on the first analysis.
+	// symbol.NewRoot copies them into each analysis, so later analyses reuse them.
+	stl []*symbol.Symbol
 }
 
 // NewCalculationAnalyzer returns an Analyzer that falls back to symbolResolver for
@@ -50,28 +60,46 @@ func NewCalculationAnalyzer(
 	symbolResolver arc.SymbolResolver,
 	cfgs ...parser.Config,
 ) *CalculationAnalyzer {
-	r := &resolver{SymbolResolver: symbolResolver}
-	r.temp.keys = make(map[int]*symbol.Symbol)
+	r := &resolver{}
 	r.temp.names = make(map[string]*symbol.Symbol)
-	return &CalculationAnalyzer{resolver: r, cfg: parser.ConfigOf(cfgs...)}
+	r.temp.unstored = make(map[string]*symbol.Symbol)
+	return &CalculationAnalyzer{
+		symbols:  symbolResolver,
+		resolver: r,
+		cfg:      parser.ConfigOf(cfgs...),
+	}
 }
 
 func (r *resolver) Resolve(ctx context.Context, name string) (*symbol.Symbol, error) {
-	i, err := strconv.Atoi(name)
-	if err == nil {
-		if s, ok := r.temp.keys[i]; ok {
-			return s, nil
-		}
-	} else {
-		if s, ok := r.temp.names[name]; ok {
-			return s, nil
-		}
+	if s, ok := r.temp.names[name]; ok {
+		return s, nil
 	}
 	sym, resolveErr := r.SymbolResolver.Resolve(ctx, name)
 	if errors.Is(resolveErr, query.ErrNotFound) {
+		if s, ok := r.temp.unstored[name]; ok {
+			return s, nil
+		}
 		r.unresolved.Add(name)
+	} else if resolveErr != nil && r.readErr == nil {
+		r.readErr = resolveErr
 	}
-	return sym, resolveErr
+	if resolveErr != nil {
+		return nil, resolveErr
+	}
+	return sym, nil
+}
+
+// NewCalculationRoot returns the root that a calculation's expression resolves in: the
+// channels that resolver gives and the standard library with no module that a program
+// can import, since a calculation imports none. cfg is how the expression is lexed.
+func NewCalculationRoot(resolver arc.SymbolResolver, cfg parser.Config) *symbol.Symbol {
+	return symbol.NewRoot(resolver, calculationSymbols(), symbol.WithParserConfig(cfg))
+}
+
+func calculationSymbols() []*symbol.Symbol {
+	return lo.Reject(stl.NewSymbols(), func(s *symbol.Symbol, _ int) bool {
+		return s.Kind == symbol.KindModule && !s.Internal
+	})
 }
 
 // CalculationAnalysisResult holds the output of a calculation analysis. On error,
@@ -91,34 +119,51 @@ type CalculationAnalysisResult struct {
 
 // Analyze parses the channel's expression, infers its return type, and extracts the set
 // of channel dependencies. The analyzed channel is cached so that subsequent calls can
-// reference it by name or key.
+// reference it by name. An expression that fails analysis returns
+// *diagnostics.Diagnostics. A channel read that fails returns its error.
 func (a *CalculationAnalyzer) Analyze(
 	ctx context.Context,
 	ch Channel,
 ) (CalculationAnalysisResult, error) {
+	a.resolver.SymbolResolver = NewConsistentResolver(a.symbols)
 	a.resolver.unresolved = make(set.Set[string])
+	a.resolver.readErr = nil
 	t, err := parser.ParseBlock(fmt.Sprintf("{%s}", ch.Expression), a.cfg)
 	if err != nil {
 		return CalculationAnalysisResult{}, err
 	}
-	aCtx := acontext.NewRoot(ctx, t, arc.NewRoot(a.resolver)).WithConfig(a.cfg)
+	if a.stl == nil {
+		a.stl = calculationSymbols()
+	}
+	root := symbol.NewRoot(a.resolver, a.stl, symbol.WithParserConfig(a.cfg))
+	aCtx := acontext.NewRoot(ctx, t, root).WithConfig(a.cfg)
 	dataType := statement.AnalyzeFunctionBody(aCtx)
+	if a.resolver.readErr != nil {
+		return CalculationAnalysisResult{}, a.resolver.readErr
+	}
 	if !aCtx.Diagnostics.Ok() {
 		return CalculationAnalysisResult{
 			Unresolved: a.resolver.unresolved.Slice(),
 		}, aCtx.Diagnostics
+	}
+	inferredDataType, ok := dataType.ToTelem()
+	if !ok {
+		aCtx.Diagnostics.Add(diagnostics.Errorf(
+			t, "the expression of calculated channel %q returns no value", ch.Name,
+		))
+		return CalculationAnalysisResult{}, aCtx.Diagnostics
 	}
 	s := &symbol.Symbol{
 		Name: ch.Name,
 		Kind: symbol.KindChannel,
 		Type: types.Chan(dataType),
 	}
-	if ch.Key() != 0 {
-		intKey := int(ch.Key())
-		s.ID = intKey
-		a.resolver.temp.keys[intKey] = s
+	if ch.LocalKey == 0 {
+		a.resolver.temp.unstored[s.Name] = s
+	} else {
+		s.ID = int(ch.Key())
+		a.resolver.temp.names[s.Name] = s
 	}
-	a.resolver.temp.names[s.Name] = s
 	var deps Keys
 	funcScope, scopeErr := aCtx.Scope.GetChildByParserRule(t)
 	if scopeErr == nil {
@@ -126,9 +171,9 @@ func (a *CalculationAnalyzer) Analyze(
 			deps = append(deps, Key(k))
 		}
 	}
-	inferredDataType := dataType.ToTelem()
-	if len(ch.Operations) > 0 &&
-		ch.Operations[len(ch.Operations)-1].Type == OperationTypeDerivative {
+	if lo.ContainsBy(ch.Operations, func(op Operation) bool {
+		return op.Type == OperationTypeDerivative
+	}) {
 		inferredDataType = telem.Float64T
 	}
 	return CalculationAnalysisResult{

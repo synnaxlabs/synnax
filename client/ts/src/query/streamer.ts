@@ -8,31 +8,43 @@
 // included in the file licenses/APL.txt.
 
 import { EOF } from "@synnaxlabs/freighter";
-import { type breaker, DataType, errors, zod } from "@synnaxlabs/x";
+import { type breaker, caseconv, DataType, errors, zod } from "@synnaxlabs/x";
 import type z from "zod";
 
-import { isConnectionError, NotFoundError } from "@/errors";
-import { type framer } from "@/framer";
+import { InternalError, NotFoundError } from "@/errors";
+import type { framer } from "@/framer";
 import { HardenedStreamer, ObservableStreamer } from "@/framer/hardened";
+import { isOffline } from "@/query/offline";
 
 /**
- * A raw channel reaction: parses frames from the channel with the schema and invokes
- * onChange once per frame with every parsed value, in order. Mirror listeners bind to
- * this shape internally; domains register reactions via the cache's listen.
+ * A raw channel reaction: parses each sample from the channel with the schema and
+ * invokes onChange once per frame with every value that parses, in order. Mirror
+ * listeners bind to this shape internally; domains register reactions via the cache's
+ * listen.
  */
 export interface Listener<Z extends z.ZodType = z.ZodType> {
   /** The name of the Synnax channel to listen to */
   channel: string;
+  /**
+   * The records that the listener keeps current, in the plural words the Console uses,
+   * such as "ranges". A failed change names them.
+   */
+  records: string;
   /** Zod schema for parsing and validating channel data */
   schema: Z;
   /** Receives the frame's parsed values for the channel as one batch. */
   onChange(this: void, changed: z.output<Z>[]): Promise<unknown> | unknown;
+  /**
+   * Receives each sample that fails the schema, as the schema received it, before
+   * onChange gets the frame's valid values. The streamer reports the first error of
+   * each frame too.
+   */
+  onInvalid?(this: void, raw: unknown, error: Error): void;
 }
 
 /**
- * Sorts channel names to ensure deletions are processed before other changes. This
- * ensures that modifications to things like relationships (delete followed by create)
- * are processed in the correct order.
+ * Sorts channel names so deletions are processed before other changes, so a delete and
+ * a re-create of one record in the same frame apply in order.
  * @returns Sort order (-1, 0, or 1)
  */
 const channelNameSort = (a: string, b: string) => {
@@ -61,12 +73,18 @@ export interface StreamerParams {
    */
   onReopen?: () => void;
   /**
-   * Called whenever the stream goes live: after the initial open and before every
-   * onReopen, so reconciliation fetches never race a stale liveness verdict.
+   * Called whenever the stream goes live, before onOpen and every onReopen, so
+   * reconciliation fetches never race a stale liveness verdict.
    */
   onLive?: () => void;
   /** Called when the underlying stream fails and reconnection begins. */
   onDrop?: (error: Error) => void;
+  /**
+   * Called when the stream misses changes, because it fell behind or because the
+   * caller's access changed. The stream stays open, and the missed changes never
+   * arrive.
+   */
+  onMissed?: () => void;
   /** Receives each failed reconnect attempt. Defaults to console.warn. */
   onRetry?: (error: Error) => void;
   /**
@@ -87,8 +105,13 @@ export interface Streamer {
    * once streaming is live. Safe to call concurrently and repeatedly.
    */
   demand: () => Promise<void>;
-  /** Closes the stream. A no-op when the stream was never demanded. */
+  /**
+   * Closes the stream, then waits for the changes it already received to finish
+   * handling. A no-op when the stream was never demanded.
+   */
   close: () => Promise<void>;
+  /** Resolves once the listeners have handled each change received so far. */
+  applied: () => Promise<void>;
 }
 
 /**
@@ -105,18 +128,31 @@ export const createStreamer = ({
   onReopen,
   onLive,
   onDrop,
+  onMissed,
   onRetry,
   onDead,
 }: StreamerParams): Streamer => {
   let opened: Promise<ObservableStreamer> | null = null;
   let hardened: HardenedStreamer | null = null;
   let closed = false;
-  const report = (exc: unknown, message: string) => {
+  // A listener can await, so each frame waits for the one before it to apply.
+  let applied: Promise<void> = Promise.resolve();
+  const report = (exc: unknown, message: string, records: string) => {
     if (NotFoundError.matches(exc)) return;
-    // A connectivity failure mid-change is repaired by the reconcile that
-    // follows the stream's reopen, so it is churn, not a defect.
-    if (isConnectionError(exc)) return;
-    onError(new Error(message, { cause: exc }));
+    if (isOffline(exc)) return;
+    onError(
+      new InternalError("notify", {
+        cause: new Error(message, { cause: exc }),
+        records,
+      }),
+    );
+  };
+  const deliver = async (fn: () => unknown, message: string, records: string) => {
+    try {
+      await fn();
+    } catch (exc) {
+      report(exc, message, records);
+    }
   };
   const open = async (): Promise<ObservableStreamer> => {
     if (closed) throw new EOF();
@@ -124,11 +160,9 @@ export const createStreamer = ({
     const channels = Array.from(listenersForChannels.keys());
     const h = new HardenedStreamer(
       openStreamer,
-      { channels },
+      { channels, onMissed },
       {
         breaker: breakerConfig,
-        // onLive first: onReopen's reconcile fetches must not hit a stale liveness short
-        // circuit
         onReopen: () => {
           onLive?.();
           onReopen?.();
@@ -142,35 +176,50 @@ export const createStreamer = ({
     hardened = h;
     await h.start();
     // ObservableStreamer construction below starts reads, so onOpen precedes any frame.
-    onOpen?.();
     onLive?.();
+    onOpen?.();
     const handleChange = (frame: framer.Frame) => {
       const namesInFrame = frame.uniqueNames.sort(channelNameSort);
-      void (async () => {
+      applied = applied.then(async () => {
         for (const name of namesInFrame) {
           const series = frame.get(name);
           const listeners = listenersForChannels.get(name);
           if (listeners == null) continue;
+          const json = series.dataType?.equals(DataType.JSON) === true;
+          const samples: unknown[] = json ? series.toStrings() : Array.from(series);
           const parseOpts = { label: `${name} sample` };
-          for (const { onChange, schema } of listeners) {
-            let parsed: z.output<typeof schema>[];
-            try {
-              if (!series.dataType.equals(DataType.JSON))
-                parsed = Array.from(series).map((s) => zod.parse(schema, s, parseOpts));
-              else parsed = series.parseJSON(schema);
-            } catch (exc) {
-              report(exc, `failed to parse streamer change for ${name}`);
-              continue;
+          for (const { onChange, onInvalid, schema, records } of listeners) {
+            const parsed: z.output<typeof schema>[] = [];
+            let reported = false;
+            for (const sample of samples) {
+              let raw = sample;
+              try {
+                // Decoded here so onInvalid gets the value that the schema rejected.
+                if (json)
+                  raw = caseconv.snakeToCamel(JSON.parse(sample as string), { schema });
+                parsed.push(zod.parse(schema, raw, parseOpts));
+              } catch (exc) {
+                // One report per frame, so a frame of bad samples cannot flood onError.
+                if (!reported)
+                  report(exc, `failed to parse streamer change for ${name}`, records);
+                reported = true;
+                if (onInvalid != null)
+                  await deliver(
+                    () => onInvalid(raw, errors.fromUnknown(exc)),
+                    `failed to handle invalid streamer change for ${name}`,
+                    records,
+                  );
+              }
             }
-            if (parsed.length === 0) continue;
-            try {
-              await onChange(parsed);
-            } catch (exc) {
-              report(exc, `failed to handle streamer change for ${name}`);
-            }
+            if (parsed.length > 0)
+              await deliver(
+                () => onChange(parsed),
+                `failed to handle streamer change for ${name}`,
+                records,
+              );
           }
         }
-      })();
+      });
     };
     const stream = new ObservableStreamer(h, undefined, (error) => {
       // drop the memoized stream so the next demand opens a fresh one
@@ -203,11 +252,19 @@ export const createStreamer = ({
     },
     close: async () => {
       closed = true;
-      // Interrupts an in-flight open's retry loop; opened then settles.
-      hardened?.close();
-      if (opened == null) return;
-      const streamer = await opened.catch(() => null);
+      try {
+        // Interrupts an in-flight open's retry loop; opened then settles.
+        hardened?.close();
+      } catch (exc) {
+        // The read loop can wait forever on a socket that failed to close, so only the
+        // changes already received are awaited.
+        await applied;
+        throw errors.fromUnknown(exc);
+      }
+      const streamer = await opened?.catch(() => null);
       if (streamer != null) await streamer.close();
+      await applied;
     },
+    applied: async () => await applied,
   };
 };

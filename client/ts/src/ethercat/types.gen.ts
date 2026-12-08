@@ -13,7 +13,7 @@ import { id, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { channel } from "@/channel";
-import { device } from "@/device";
+import { etherCATSlave } from "@/ethercat/slave";
 import { task } from "@/task";
 
 /** BaseReadChannel carries the fields every EtherCAT read channel shares. */
@@ -26,8 +26,8 @@ export const baseReadChannelZ = z.object({
   disabled: z.boolean().default(false),
   /** channel is the Synnax channel that raw samples are written to. */
   channel: channel.keyZ.default(0),
-  /** device is the key of the slave device the channel reads from. */
-  device: device.keyZ.default(""),
+  /** device is the key of the slave the channel reads from, if any. */
+  device: etherCATSlave.keyZ.optional(),
 });
 export interface BaseReadChannel extends z.infer<typeof baseReadChannelZ> {}
 
@@ -47,13 +47,31 @@ export const baseWriteChannelZ = z.object({
   cmdChannelName: z.string().default(""),
   /** stateChannelName is the human-readable name of the state channel. */
   stateChannelName: z.string().default(""),
-  /** device is the key of the slave device the channel writes to. */
-  device: device.keyZ.default(""),
+  /** device is the key of the slave the channel writes to, if any. */
+  device: etherCATSlave.keyZ.optional(),
 });
 export interface BaseWriteChannel extends z.infer<typeof baseWriteChannelZ> {}
 
 export const scanConfigZ = task.scanConfigZ;
 export interface ScanConfig extends z.infer<typeof scanConfigZ> {}
+
+/**
+ * StartupParameter is a CoE object that the Driver writes to a slave in PRE-OP, before
+ * the slave moves to SAFE-OP.
+ */
+export const startupParameterZ = z.object({
+  /** index is the CoE object dictionary index of the object. */
+  index: zod.uint16,
+  /** subIndex is the CoE object dictionary sub-index of the object. */
+  subIndex: zod.uint8,
+  /** dataType is the data type of the object, which sets the size of the write. */
+  dataType: z.string(),
+  /** value is the value written to the object. */
+  value: z.number(),
+  /** name is what the parameter sets, for display. */
+  name: z.string().default(""),
+});
+export interface StartupParameter extends z.infer<typeof startupParameterZ> {}
 
 /** EntryReadChannel addresses a PDO entry by its CoE index and sub-index. */
 export const entryReadChannelZ = baseReadChannelZ.extend({
@@ -62,8 +80,18 @@ export const entryReadChannelZ = baseReadChannelZ.extend({
   index: zod.uint16,
   /** subIndex is the CoE object dictionary sub-index of the PDO entry. */
   subIndex: zod.uint8,
-  /** dataType is the data type of the PDO entry. */
-  dataType: z.string(),
+  /** dataType is the data type of the PDO entry. Absent until an entry is picked. */
+  dataType: z.string().min(1).optional(),
+  /**
+   * calibrated is true when the Driver turns the raw counts of the entry into physical
+   * values, with the gain and offset that the slave stores for the entry.
+   */
+  calibrated: z.boolean().default(false),
+  /**
+   * scale is the scale applied to raw samples after acquisition. A scaled channel
+   * writes to a float Synnax channel.
+   */
+  scale: task.scaleZ.prefault({ type: "none" }),
 });
 export interface EntryReadChannel extends z.infer<typeof entryReadChannelZ> {}
 
@@ -106,8 +134,13 @@ export const entryWriteChannelZ = baseWriteChannelZ.extend({
   index: zod.uint16,
   /** subIndex is the CoE object dictionary sub-index of the PDO entry. */
   subIndex: zod.uint8,
-  /** dataType is the data type of the PDO entry. */
-  dataType: z.string(),
+  /** dataType is the data type of the PDO entry. Absent until an entry is picked. */
+  dataType: z.string().min(1).optional(),
+  /**
+   * stopValue is the value the entry takes when the task stops. The bus sends it before
+   * the slaves leave OP.
+   */
+  stopValue: z.number().default(0),
 });
 export interface EntryWriteChannel extends z.infer<typeof entryWriteChannelZ> {}
 
@@ -145,14 +178,29 @@ export const WRITE_CHANNEL_SCHEMAS: {
   unresolved: unresolvedWriteChannelZ,
 };
 
-export const readConfigZ = task.readConfigZ.extend({
-  channels: readChannelZ.array().default(() => []),
+/**
+ * SlaveStartupParameters holds the startup parameters that a read task writes to one
+ * slave.
+ */
+export const slaveStartupParametersZ = z.object({
+  /** device is the key of the slave the parameters are written to, if any. */
+  device: etherCATSlave.keyZ.optional(),
+  /** parameters are the parameters written to the slave, in order. */
+  parameters: startupParameterZ.array().default(() => []),
 });
-export interface ReadConfig extends z.infer<typeof readConfigZ> {}
+export interface SlaveStartupParameters extends z.infer<
+  typeof slaveStartupParametersZ
+> {}
 
 export const writeConfigZ = task.persistConfigZ.extend({
-  stateRate: z.number().default(25),
-  executionRate: z.number().default(1000),
+  stateRate: z.number().gt(0).default(25),
+  executionRate: z.number().gt(0).default(1000),
   channels: writeChannelZ.array().default(() => []),
 });
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
+
+export const readConfigZ = task.readConfigZ.extend({
+  channels: readChannelZ.array().default(() => []),
+  startupParameters: slaveStartupParametersZ.array().default(() => []),
+});
+export interface ReadConfig extends z.infer<typeof readConfigZ> {}

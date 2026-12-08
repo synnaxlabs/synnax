@@ -11,50 +11,108 @@
 
 package v0
 
+import (
+	"strconv"
+
+	"github.com/synnaxlabs/x/validate"
+)
+
 // Kind is the type category for Arc's type system, including primitives, compound
 // types, and meta-types.
 type Kind uint8
 
-//go:generate stringer -type=Kind
+//go:generate go tool stringer -type=Kind
 
 const (
-	KindInvalid Kind = iota
-	KindU8
-	KindU16
-	KindU32
-	KindU64
-	KindI8
-	KindI16
-	KindI32
-	KindI64
-	KindF32
-	KindF64
-	KindString
-	KindChan
-	KindSeries
-	KindVariable
-	KindNumericConstant
-	KindIntegerConstant
-	KindFloatConstant
-	KindExactIntegerFloatConstant
-	KindFunction
-	KindSequence
-	KindStage
-	KindVarRef
-	KindBool
+	// KindInvalid marks a type that Arc cannot represent.
+	KindInvalid Kind = 0
+	// KindU8 is an unsigned 8-bit integer.
+	KindU8 Kind = 1
+	// KindU16 is an unsigned 16-bit integer.
+	KindU16 Kind = 2
+	// KindU32 is an unsigned 32-bit integer.
+	KindU32 Kind = 3
+	// KindU64 is an unsigned 64-bit integer.
+	KindU64 Kind = 4
+	// KindI8 is a signed 8-bit integer.
+	KindI8 Kind = 5
+	// KindI16 is a signed 16-bit integer.
+	KindI16 Kind = 6
+	// KindI32 is a signed 32-bit integer.
+	KindI32 Kind = 7
+	// KindI64 is a signed 64-bit integer.
+	KindI64 Kind = 8
+	// KindF32 is a 32-bit float.
+	KindF32 Kind = 9
+	// KindF64 is a 64-bit float.
+	KindF64 Kind = 10
+	// KindString is a text string.
+	KindString Kind = 11
+	// KindChan is a channel of the element type.
+	KindChan Kind = 12
+	// KindSeries is an array of the element type.
+	KindSeries Kind = 13
+	// KindVariable is a generic type parameter.
+	KindVariable Kind = 14
+	// KindNumericConstant constrains a type parameter to any numeric type.
+	KindNumericConstant Kind = 15
+	// KindIntegerConstant constrains a type parameter to an integer literal, which can
+	// resolve to any numeric type.
+	KindIntegerConstant Kind = 16
+	// KindFloatConstant constrains a type parameter to any floating-point type.
+	KindFloatConstant Kind = 17
+	// KindExactIntegerFloatConstant constrains a type parameter to a float literal that
+	// holds an exact integer, which can resolve to any numeric type.
+	KindExactIntegerFloatConstant Kind = 18
+	// KindFunction is a function type.
+	KindFunction Kind = 19
+	// KindSequence is a state machine.
+	KindSequence Kind = 20
+	// KindStage is a stage within a sequence.
+	KindStage Kind = 21
+	// KindVarRef is a reference to the variable of a node.
+	KindVarRef Kind = 22
+	// KindBool is a boolean.
+	KindBool Kind = 23
 )
+
+// IsValid reports whether k is one of the defined Kind
+// values.
+func (k Kind) IsValid() bool {
+	switch k {
+	case KindInvalid, KindU8, KindU16, KindU32, KindU64, KindI8, KindI16, KindI32, KindI64, KindF32, KindF64, KindString, KindChan, KindSeries, KindVariable, KindNumericConstant, KindIntegerConstant, KindFloatConstant, KindExactIntegerFloatConstant, KindFunction, KindSequence, KindStage, KindVarRef, KindBool:
+		return true
+	default:
+		return false
+	}
+}
 
 // ChanDirection indicates read/write direction for channel-typed parameters.
 type ChanDirection uint8
 
-//go:generate stringer -type=ChanDirection
+//go:generate go tool stringer -type=ChanDirection
 
 const (
-	ChanDirectionNone ChanDirection = iota
-	ChanDirectionRead
-	ChanDirectionWrite
-	ChanDirectionReadWrite
+	// ChanDirectionNone has no direction set.
+	ChanDirectionNone ChanDirection = 0
+	// ChanDirectionRead reads from the channel.
+	ChanDirectionRead ChanDirection = 1
+	// ChanDirectionWrite writes to the channel.
+	ChanDirectionWrite ChanDirection = 2
+	// ChanDirectionReadWrite reads from and writes to the channel.
+	ChanDirectionReadWrite ChanDirection = 3
 )
+
+// IsValid reports whether c is one of the defined ChanDirection
+// values.
+func (c ChanDirection) IsValid() bool {
+	switch c {
+	case ChanDirectionNone, ChanDirectionRead, ChanDirectionWrite, ChanDirectionReadWrite:
+		return true
+	default:
+		return false
+	}
+}
 
 // FunctionProperties contains common parameter definitions for function-like types.
 type FunctionProperties struct {
@@ -64,6 +122,22 @@ type FunctionProperties struct {
 	Outputs Params `json:"outputs" msgpack:"outputs"`
 	// Config contains configuration parameter definitions.
 	Config Params `json:"config" msgpack:"config"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (f FunctionProperties) Validate() error {
+	v := validate.New("FunctionProperties")
+	for i := range f.Inputs {
+		v.Exec(func() error { return validate.PathedError(f.Inputs[i].Validate(), "inputs", strconv.Itoa(i)) })
+	}
+	for i := range f.Outputs {
+		v.Exec(func() error { return validate.PathedError(f.Outputs[i].Validate(), "outputs", strconv.Itoa(i)) })
+	}
+	for i := range f.Config {
+		v.Exec(func() error { return validate.PathedError(f.Config[i].Validate(), "config", strconv.Itoa(i)) })
+	}
+	return v.Error()
 }
 
 // Type is a type in Arc's type system with optional element type for compounds,
@@ -86,6 +160,22 @@ type Type struct {
 	ChanDirection ChanDirection `json:"chan_direction" msgpack:"chan_direction"`
 }
 
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (t Type) Validate() error {
+	v := validate.New("Type")
+	v.Ternaryf("kind", !t.Kind.IsValid(), "invalid kind: %v", t.Kind)
+	v.Ternaryf("chan_direction", !t.ChanDirection.IsValid(), "invalid chan_direction: %v", t.ChanDirection)
+	v.Exec(t.FunctionProperties.Validate)
+	if t.Elem != nil {
+		v.Exec(func() error { return validate.PathedError(t.Elem.Validate(), "elem") })
+	}
+	if t.Constraint != nil {
+		v.Exec(func() error { return validate.PathedError(t.Constraint.Validate(), "constraint") })
+	}
+	return v.Error()
+}
+
 // Param is a named, typed parameter with optional default value.
 type Param struct {
 	// Name is the parameter name.
@@ -94,6 +184,14 @@ type Param struct {
 	Type Type `json:"type" msgpack:"type"`
 	// Value is an optional default value.
 	Value any `json:"value" msgpack:"value"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (p Param) Validate() error {
+	v := validate.New("Param")
+	v.Exec(func() error { return validate.PathedError(p.Type.Validate(), "type") })
+	return v.Error()
 }
 
 // Params is a collection of named, typed parameters for function inputs, outputs, or

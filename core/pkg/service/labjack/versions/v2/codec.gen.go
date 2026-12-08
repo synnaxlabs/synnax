@@ -125,9 +125,9 @@ func (rc ReadChannel) EncodeOrc(w *orc.Writer) error {
 		}
 		w.String(string(v.ThermocoupleType))
 		w.Int32(int32(v.NegChan))
-		w.String(v.CjcSource)
-		w.Float64(float64(v.CjcSlope))
-		w.Float64(float64(v.CjcOffset))
+		w.String(v.CJCSource)
+		w.Float64(float64(v.CJCSlope))
+		w.Float64(float64(v.CJCOffset))
 		w.String(string(v.Units))
 		if err := v.Scale.EncodeOrc(w); err != nil {
 			return err
@@ -140,11 +140,11 @@ func (rc ReadChannel) EncodeOrc(w *orc.Writer) error {
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (rc *ReadChannel) DecodeOrc(r *orc.Reader) error {
-	tag, err := r.String()
+	tag, err := r.StringBytes()
 	if err != nil {
 		return err
 	}
-	switch tag {
+	switch string(tag) {
 	case "analog":
 		var v AnalogReadChannel
 		if err := v.BaseReadChannel.DecodeOrc(r); err != nil {
@@ -181,13 +181,13 @@ func (rc *ReadChannel) DecodeOrc(r *orc.Reader) error {
 		if v.NegChan, err = r.Int32(); err != nil {
 			return err
 		}
-		if v.CjcSource, err = r.String(); err != nil {
+		if v.CJCSource, err = r.String(); err != nil {
 			return err
 		}
-		if v.CjcSlope, err = r.Float64(); err != nil {
+		if v.CJCSlope, err = r.Float64(); err != nil {
 			return err
 		}
-		if v.CjcOffset, err = r.Float64(); err != nil {
+		if v.CJCOffset, err = r.Float64(); err != nil {
 			return err
 		}
 		{
@@ -286,67 +286,6 @@ func (rc *ReadConfig) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
-func (s Scale) EncodeOrc(w *orc.Writer) error {
-	switch v := s.Variant.(type) {
-	case LinearScale:
-		w.String("linear")
-		w.Float64(float64(v.Slope))
-		w.Float64(float64(v.Offset))
-	case MapScale:
-		w.String("map")
-		w.Float64(float64(v.PreScaledMin))
-		w.Float64(float64(v.PreScaledMax))
-		w.Float64(float64(v.ScaledMin))
-		w.Float64(float64(v.ScaledMax))
-	case NoneScale:
-		w.String("none")
-	default:
-		return errors.Newf("Scale: nil or unknown variant %T", s.Variant)
-	}
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (s *Scale) DecodeOrc(r *orc.Reader) error {
-	tag, err := r.String()
-	if err != nil {
-		return err
-	}
-	switch tag {
-	case "linear":
-		var v LinearScale
-		if v.Slope, err = r.Float64(); err != nil {
-			return err
-		}
-		if v.Offset, err = r.Float64(); err != nil {
-			return err
-		}
-		s.Variant = v
-	case "map":
-		var v MapScale
-		if v.PreScaledMin, err = r.Float64(); err != nil {
-			return err
-		}
-		if v.PreScaledMax, err = r.Float64(); err != nil {
-			return err
-		}
-		if v.ScaledMin, err = r.Float64(); err != nil {
-			return err
-		}
-		if v.ScaledMax, err = r.Float64(); err != nil {
-			return err
-		}
-		s.Variant = v
-	case "none":
-		var v NoneScale
-		s.Variant = v
-	default:
-		return errors.Newf("Scale: unknown variant %q", tag)
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
 func (sc ScanConfig) EncodeOrc(w *orc.Writer) error {
 	w.Write(sc.Key[:])
 	w.Float64(float64(sc.Rate))
@@ -398,11 +337,11 @@ func (wc WriteChannel) EncodeOrc(w *orc.Writer) error {
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (wc *WriteChannel) DecodeOrc(r *orc.Reader) error {
-	tag, err := r.String()
+	tag, err := r.StringBytes()
 	if err != nil {
 		return err
 	}
-	switch tag {
+	switch string(tag) {
 	case "analog":
 		var v AnalogWriteChannel
 		if err := v.BaseWriteChannel.DecodeOrc(r); err != nil {

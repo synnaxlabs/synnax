@@ -25,29 +25,36 @@
 namespace driver::daemon {
 namespace {
 /// @brief stands in for the notification socket systemd provides to Type=notify
-/// services: binds an abstract unix datagram socket and points NOTIFY_SOCKET at it (the
-/// "@" prefix selects the abstract namespace, per sd_notify(3)). Abstract sockets avoid
-/// filesystem paths, which can exceed sun_path's 108-byte limit under Bazel test
-/// directories.
+/// services: binds a unix datagram socket and points NOTIFY_SOCKET at it. An abstract
+/// socket gets the "@" prefix, per sd_notify(3). A filesystem socket lives in /tmp,
+/// because Bazel test directories can exceed sun_path's 108-byte limit.
 class NotifySocket {
 public:
-    explicit NotifySocket(const std::string &suffix):
-        name("synnax-daemon-test-" + std::to_string(getpid()) + "-" + suffix),
+    explicit NotifySocket(const std::string &suffix, const bool abstract = true):
+        abstract(abstract),
+        path(
+            (abstract ? "" : "/tmp/") + std::string("synnax-daemon-test-") +
+            std::to_string(getpid()) + "-" + suffix
+        ),
         fd(socket(AF_UNIX, SOCK_DGRAM, 0)) {
+        const std::size_t offset = this->abstract ? 1 : 0;
         sockaddr_un addr{};
         addr.sun_family = AF_UNIX;
-        std::memcpy(addr.sun_path + 1, this->name.c_str(), this->name.size());
+        std::memcpy(addr.sun_path + offset, this->path.c_str(), this->path.size());
         const auto len = static_cast<socklen_t>(
-            offsetof(sockaddr_un, sun_path) + 1 + this->name.size()
+            offsetof(sockaddr_un, sun_path) + offset + this->path.size()
         );
+        if (!this->abstract) unlink(this->path.c_str());
         this->bound = this->fd >= 0 &&
                       bind(this->fd, reinterpret_cast<sockaddr *>(&addr), len) == 0;
-        setenv("NOTIFY_SOCKET", ("@" + this->name).c_str(), 1);
+        const auto env = this->abstract ? "@" + this->path : this->path;
+        setenv("NOTIFY_SOCKET", env.c_str(), 1);
     }
 
     ~NotifySocket() {
         unsetenv("NOTIFY_SOCKET");
         if (this->fd >= 0) close(this->fd);
+        if (!this->abstract) unlink(this->path.c_str());
     }
 
     [[nodiscard]] bool ok() const { return this->bound; }
@@ -76,8 +83,9 @@ public:
     }
 
 private:
-    /// @brief abstract socket name, without the leading NUL/"@".
-    std::string name;
+    bool abstract;
+    /// @brief the filesystem path, or the abstract name without the leading NUL/"@".
+    std::string path;
     int fd;
     bool bound = false;
     /// @brief accumulated datagrams, so waiting for one message never discards another.
@@ -85,8 +93,8 @@ private:
 };
 }
 
-/// @brief it should run the callback and report READY, watchdog liveness, and STOPPING
-/// to the service manager.
+/// @brief it should run the callback, report READY, watchdog liveness, and STOPPING to
+/// the service manager, and return the exit code of the callback.
 TEST(Daemon, testRunNotifiesServiceManager) {
     NotifySocket sock("notify");
     ASSERT_TRUE(sock.ok());
@@ -95,27 +103,42 @@ TEST(Daemon, testRunNotifiesServiceManager) {
     // The watchdog thread stops pinging once the callback returns, so observe a ping
     // before returning: an instantly-returning callback can win the race against the
     // watchdog thread's first iteration, leaving no WATCHDOG=1 on the socket.
-    config.callback = [&] { EXPECT_TRUE(sock.wait_for("WATCHDOG=1")); };
-    run(config);
+    config.callback = [&] {
+        EXPECT_TRUE(sock.wait_for("WATCHDOG=1"));
+        return 3;
+    };
+    ASSERT_EQ(run(config), 3);
     const auto &msgs = sock.drain();
     EXPECT_NE(msgs.find("READY=1"), std::string::npos);
     EXPECT_NE(msgs.find("STOPPING=1"), std::string::npos);
 }
 
-/// @brief it should report an error status when the callback throws, and still return
+/// @brief it should report an error status when the callback throws, and return 1
 /// instead of propagating.
 TEST(Daemon, testRunReportsCallbackError) {
     NotifySocket sock("error");
     ASSERT_TRUE(sock.ok());
     Config config;
     config.watchdog_interval = 1;
-    config.callback = [] { throw std::runtime_error("boom"); };
-    run(config);
+    config.callback = []() -> int { throw std::runtime_error("boom"); };
+    ASSERT_EQ(run(config), 1);
     const auto &msgs = sock.drain();
     EXPECT_NE(msgs.find("STATUS=Error: boom"), std::string::npos);
     EXPECT_NE(msgs.find("STOPPING=1"), std::string::npos);
     // The error must remain the unit's STATUS: shutdown sends STOPPING=1 without a
     // STATUS=Stopping line that would overwrite it.
     EXPECT_EQ(msgs.find("STATUS=Stopping"), std::string::npos);
+}
+
+/// @brief it should notify a service manager whose socket has a filesystem path.
+TEST(Daemon, testRunNotifiesFilesystemSocket) {
+    NotifySocket sock("path", false);
+    ASSERT_TRUE(sock.ok());
+    Config config;
+    config.callback = [] { return 0; };
+    ASSERT_EQ(run(config), 0);
+    const auto &msgs = sock.drain();
+    EXPECT_NE(msgs.find("READY=1"), std::string::npos);
+    EXPECT_NE(msgs.find("STOPPING=1"), std::string::npos);
 }
 }

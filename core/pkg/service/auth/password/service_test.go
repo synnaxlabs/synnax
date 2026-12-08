@@ -11,6 +11,7 @@ package password_test
 
 import (
 	"context"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -18,16 +19,13 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/crypto/bcrypt"
 )
-
-func subject() ontology.ID {
-	return ontology.ID{Type: ontology.ResourceTypeUser, Key: uuid.New().String()}
-}
 
 func proof(username, pwd string) auth.Proof {
 	return auth.Proof{Variant: auth.PasswordProof{
@@ -38,12 +36,12 @@ func proof(username, pwd string) auth.Proof {
 func storedHash(
 	ctx context.Context,
 	svc *password.Service,
-	subject ontology.ID,
+	subject resource.ID,
 ) []byte {
 	GinkgoHelper()
 	var p password.Password
 	Expect(svc.NewRetrieve().Where(password.MatchSubjects(subject)).Entry(&p).
-		Exec(ctx, nil)).To(Succeed())
+		Exec(ctx, db)).To(Succeed())
 	return p.Hash
 }
 
@@ -51,7 +49,7 @@ func storedHash(
 func createHash(
 	ctx context.Context,
 	db *gorp.DB,
-	subject ontology.ID,
+	subject resource.ID,
 	username string,
 	hash []byte,
 ) {
@@ -69,18 +67,20 @@ func createHash(
 var _ = Describe("ServiceConfig", func() {
 	var cfg password.ServiceConfig
 	BeforeEach(func() {
-		cfg = password.ServiceConfig{DB: db, FIPS: new(true)}
+		cfg = password.ServiceConfig{DB: db, FIPS: new(true), WeakHashes: new(true)}
 	})
 	Describe("Override", func() {
 		It("Should take each field from the override when the base is zero", func() {
 			result := password.ServiceConfig{}.Override(cfg)
 			Expect(result.DB).To(Equal(db))
 			Expect(*result.FIPS).To(BeTrue())
+			Expect(*result.WeakHashes).To(BeTrue())
 		})
 		It("Should keep each field from the base when the override is zero", func() {
 			result := cfg.Override(password.ServiceConfig{})
 			Expect(result.DB).To(Equal(db))
 			Expect(*result.FIPS).To(BeTrue())
+			Expect(*result.WeakHashes).To(BeTrue())
 		})
 	})
 	Describe("Validate", func() {
@@ -99,6 +99,12 @@ var _ = Describe("ServiceConfig", func() {
 				cfg.Validate(),
 			).To(MatchError(ContainSubstring("fips: must be non-nil")))
 		})
+		It("Should return an error when WeakHashes is nil", func() {
+			cfg.WeakHashes = nil
+			Expect(
+				cfg.Validate(),
+			).To(MatchError(ContainSubstring("weak_hashes: must be non-nil")))
+		})
 	})
 })
 
@@ -112,16 +118,18 @@ var _ = Describe("OpenService", func() {
 var _ = Describe("Service", func() {
 	var (
 		svc      *password.Service
-		alice    ontology.ID
+		alice    resource.ID
 		username string
 	)
 	BeforeEach(func(ctx SpecContext) {
-		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
+		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			DB:         db,
+			WeakHashes: new(true),
+		}))
 		alice = subject()
 		username = uuid.New().String()
-		Expect(svc.NewWriter(nil).Set(ctx, alice, auth.Credentials{
-			Username: username,
-			Password: "secret",
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Set(ctx, alice, username, hash(svc, "secret"))
 		})).To(Succeed())
 	})
 	Describe("Authenticate", func() {
@@ -130,7 +138,7 @@ var _ = Describe("Service", func() {
 			Expect(identity.Subject).To(Equal(alice))
 			var p password.Password
 			Expect(svc.NewRetrieve().Where(password.MatchSubjects(alice)).Entry(&p).
-				Exec(ctx, nil)).To(Succeed())
+				Exec(ctx, db)).To(Succeed())
 			Expect(identity.Credential).To(Equal(p.Key))
 			Expect(identity.Version).To(Equal(p.Created))
 		})
@@ -161,7 +169,7 @@ var _ = Describe("Service", func() {
 				createHash(ctx, db, bob, uuid.New().String(), hash)
 				var p password.Password
 				Expect(svc.NewRetrieve().Where(password.MatchSubjects(bob)).Entry(&p).
-					Exec(ctx, nil)).To(Succeed())
+					Exec(ctx, db)).To(Succeed())
 				Expect(
 					MustSucceed(svc.Authenticate(ctx, proof(p.Username, "p"))).Subject,
 				).
@@ -191,22 +199,62 @@ var _ = Describe("Service", func() {
 			Entry("bcrypt with a bad body", "$2a$garbage"),
 		)
 	})
+	It(
+		"Should check and replace a PBKDF2 hash from a Core with FIPS",
+		func(ctx SpecContext) {
+			bob := subject()
+			name := uuid.New().String()
+			fipsDB := DeferClose(gorp.Wrap(memkv.New()))
+			StartRun(fipsDB.Run)
+			fips := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+				DB:         fipsDB,
+				FIPS:       new(true),
+				WeakHashes: new(true),
+			}))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Set(ctx, bob, name, hash(fips, "p"))
+			})).To(Succeed())
+			Expect(storedHash(ctx, svc, bob)).To(HavePrefix("$pbkdf2-sha256$"))
+			MustSucceed(svc.Authenticate(ctx, proof(name, "p")))
+			Expect(storedHash(ctx, svc, bob)).To(HavePrefix("$argon2id$"))
+		},
+	)
+	Describe("Hash", func() {
+		It("Should return a validation error for an empty password", func() {
+			Expect(svc.Hash("")).Error().To(MatchError(validate.ErrValidation))
+		})
+	})
+	Describe("HashProven", func() {
+		credentials := func(password string) auth.PasswordProof {
+			return auth.PasswordProof{Username: username, Password: password}
+		}
+		It("Should reject a wrong proof", func(ctx SpecContext) {
+			Expect(svc.HashProven(ctx, credentials("wrong"), "new")).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should return a zero hash for an empty new password", func(
+			ctx SpecContext,
+		) {
+			Expect(svc.HashProven(ctx, credentials("secret"), "")).Error().
+				To(MatchError(validate.ErrValidation))
+		})
+	})
 	Describe("NewRetrieve", func() {
-		var bob ontology.ID
+		var bob resource.ID
 		BeforeEach(func(ctx SpecContext) {
 			bob = subject()
-			Expect(svc.NewWriter(nil).Set(ctx, bob, auth.Credentials{
-				Username: uuid.New().String(),
-				Password: "secret",
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).
+					Set(ctx, bob, uuid.New().String(), hash(svc, "secret"))
 			})).To(Succeed())
 		})
 		It("Should find a password by key", func(ctx SpecContext) {
 			var p password.Password
 			Expect(svc.NewRetrieve().Where(password.MatchSubjects(alice)).Entry(&p).
-				Exec(ctx, nil)).To(Succeed())
+				Exec(ctx, db)).To(Succeed())
 			var byKey password.Password
 			Expect(svc.NewRetrieve().Where(password.MatchKeys(p.Key)).Entry(&byKey).
-				Exec(ctx, nil)).To(Succeed())
+				Exec(ctx, db)).To(Succeed())
 			Expect(byKey).To(Equal(p))
 		})
 		It("Should compose filters", func(ctx SpecContext) {
@@ -214,17 +262,17 @@ var _ = Describe("Service", func() {
 			Expect(svc.NewRetrieve().Where(password.Or(
 				password.MatchSubjects(alice),
 				password.MatchSubjects(bob),
-			)).Entries(&ps).Exec(ctx, nil)).To(Succeed())
+			)).Entries(&ps).Exec(ctx, db)).To(Succeed())
 			Expect(ps).To(HaveLen(2))
 			Expect(svc.NewRetrieve().Where(password.And(
 				password.MatchSubjects(alice),
 				password.Not(password.MatchSubjects(alice)),
-			)).Count(ctx, nil)).To(Equal(0))
+			)).Count(ctx, db)).To(Equal(0))
 			Expect(svc.NewRetrieve().Where(password.Match(
 				func(_ gorp.Context, _ password.Retrieve, p *password.Password) (bool, error) {
 					return p.Subject == bob, nil
 				},
-			)).Count(ctx, nil)).To(Equal(1))
+			)).Count(ctx, db)).To(Equal(1))
 		})
 		It("Should page through passwords", func(ctx SpecContext) {
 			both := password.Or(
@@ -233,10 +281,10 @@ var _ = Describe("Service", func() {
 			)
 			var first, second []password.Password
 			Expect(svc.NewRetrieve().Where(both).Limit(1).Entries(&first).
-				Exec(ctx, nil)).To(Succeed())
-			Expect(svc.NewRetrieve().Where(both).Limit(1).Offset(1).Entries(&second).
-				Exec(ctx, nil)).To(Succeed())
+				Exec(ctx, db)).To(Succeed())
 			Expect(first).To(HaveLen(1))
+			Expect(svc.NewRetrieve().Where(both).Limit(1).After(first[0].Key).
+				Entries(&second).Exec(ctx, db)).To(Succeed())
 			Expect(second).To(HaveLen(1))
 			Expect(first[0].Key).ToNot(Equal(second[0].Key))
 		})
@@ -244,48 +292,77 @@ var _ = Describe("Service", func() {
 	Describe("Version", func() {
 		It("Should move each time the password is set", func(ctx SpecContext) {
 			identity := MustSucceed(svc.Authenticate(ctx, proof(username, "secret")))
-			w := svc.NewWriter(nil)
-			Expect(w.ChangePassword(ctx, alice, "changed")).To(Succeed())
-			changed := MustSucceed(svc.Version(ctx, nil, identity.Credential))
-			Expect(changed).To(BeNumerically(">", identity.Version))
-			Expect(w.Set(ctx, alice, auth.Credentials{
-				Username: username,
-				Password: "again",
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).
+					SetHash(ctx, alice, hash(svc, "changed"))
 			})).To(Succeed())
-			Expect(svc.Version(ctx, nil, identity.Credential)).
+			changed := MustSucceed(svc.Version(ctx, db, identity.Credential))
+			Expect(changed).To(BeNumerically(">", identity.Version))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Set(ctx, alice, username, hash(svc, "again"))
+			})).To(Succeed())
+			Expect(svc.Version(ctx, db, identity.Credential)).
 				To(BeNumerically(">", changed))
 		})
 		It(
 			"Should return a not found error for an unknown credential",
 			func(ctx SpecContext) {
-				Expect(svc.Version(ctx, nil, uuid.New())).Error().
+				Expect(svc.Version(ctx, db, uuid.New())).Error().
 					To(MatchError(query.ErrNotFound))
 			},
 		)
 	})
-	Describe("DeleteFor", func() {
-		It("Should remove the subject's password", func(ctx SpecContext) {
-			Expect(svc.DeleteFor(ctx, nil, alice)).To(Succeed())
+	Describe("Subject", func() {
+		It("Should delete the password when the subject is deleted", func(
+			ctx SpecContext,
+		) {
+			deleteSubject(ctx, alice)
 			Expect(svc.Authenticate(ctx, proof(username, "secret"))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 	})
 })
 
+var _ = Describe("Hash strength", func() {
+	DescribeTable(
+		"Should store the parameters of each new hash",
+		func(ctx SpecContext, fips bool, weak *bool, params string) {
+			svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+				DB:         db,
+				FIPS:       new(fips),
+				WeakHashes: weak,
+			}))
+			alice := subject()
+			name := uuid.New().String()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Set(ctx, alice, name, hash(svc, "p"))
+			})).To(Succeed())
+			parts := strings.Split(string(storedHash(ctx, svc, alice)), "$")
+			Expect(parts[len(parts)-3]).To(Equal(params))
+			Expect(MustSucceed(svc.Authenticate(ctx, proof(name, "p"))).Subject).
+				To(Equal(alice))
+		},
+		Entry("Argon2id at the OWASP parameters", false, nil, "m=19456,t=2,p=1"),
+		Entry("PBKDF2 at the OWASP iteration count", true, nil, "i=600000"),
+		Entry("weak Argon2id", false, new(true), "m=8,t=1,p=1"),
+		Entry("weak PBKDF2", true, new(true), "i=1"),
+	)
+})
+
 var _ = Describe("Service with FIPS", func() {
 	var svc *password.Service
 	BeforeEach(func(ctx SpecContext) {
 		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
-			DB:   db,
-			FIPS: new(true),
+			DB:         db,
+			FIPS:       new(true),
+			WeakHashes: new(true),
 		}))
 	})
 	It("Should hash new passwords with PBKDF2", func(ctx SpecContext) {
 		alice := subject()
 		name := uuid.New().String()
-		Expect(svc.NewWriter(nil).Set(ctx, alice, auth.Credentials{
-			Username: name,
-			Password: "secret",
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Set(ctx, alice, name, hash(svc, "secret"))
 		})).To(Succeed())
 		Expect(storedHash(ctx, svc, alice)).To(HavePrefix("$pbkdf2-sha256$"))
 		Expect(MustSucceed(svc.Authenticate(ctx, proof(name, "secret"))).Subject).
@@ -305,28 +382,18 @@ var _ = Describe("Service with FIPS", func() {
 	It("Should refuse an Argon2id hash", func(ctx SpecContext) {
 		alice := subject()
 		name := uuid.New().String()
-		plain := MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
-		Expect(plain.NewWriter(nil).Set(ctx, alice, auth.Credentials{
-			Username: name,
-			Password: "p",
+		plainDB := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(plainDB.Run)
+		plain := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			DB:         plainDB,
+			WeakHashes: new(true),
+		}))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Set(ctx, alice, name, hash(plain, "p"))
 		})).To(Succeed())
 		Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().To(SatisfyAll(
 			MatchError(auth.ErrInvalidCredentials),
 			MatchError(ContainSubstring("does not accept")),
 		))
 	})
-	It(
-		"Should let a Core without FIPS check and replace a PBKDF2 hash",
-		func(ctx SpecContext) {
-			alice := subject()
-			name := uuid.New().String()
-			Expect(svc.NewWriter(nil).Set(ctx, alice, auth.Credentials{
-				Username: name,
-				Password: "p",
-			})).To(Succeed())
-			plain := MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
-			MustSucceed(plain.Authenticate(ctx, proof(name, "p")))
-			Expect(storedHash(ctx, plain, alice)).To(HavePrefix("$argon2id$"))
-		},
-	)
 })

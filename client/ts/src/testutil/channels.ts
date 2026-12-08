@@ -9,11 +9,15 @@
 
 import { DataType, id } from "@synnaxlabs/x";
 
-import { type channel } from "@/channel";
+import { channel } from "@/channel";
 import type Synnax from "@/client";
+import { group } from "@/group";
+import type { RequestCount, spyOnSend } from "@/testutil/client";
 
+/** @returns a new index channel and a data channel of dataType that it indexes. */
 export const newIndexedPair = async (
   client: Synnax,
+  dataType: DataType = DataType.FLOAT64,
 ): Promise<[channel.Channel, channel.Channel]> => {
   const index = await client.channels.create({
     leaseholder: 1,
@@ -24,38 +28,36 @@ export const newIndexedPair = async (
   const data = await client.channels.create({
     leaseholder: 1,
     name: id.create(),
-    dataType: DataType.FLOAT64,
+    dataType,
     index: index.key,
   });
   return [index, data];
 };
 
-export const newIndexedBoolPair = async (
+/** @returns a new virtual channel, in folder when given, or at the top. */
+export const newVirtualChannel = async (
   client: Synnax,
-): Promise<[channel.Channel, channel.Channel]> => {
-  const index = await client.channels.create({
-    leaseholder: 1,
-    name: id.create(),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-  });
-  const data = await client.channels.create({
-    leaseholder: 1,
-    name: id.create(),
-    dataType: DataType.BOOLEAN,
-    index: index.key,
-  });
-  return [index, data];
-};
-
-export const newVirtualChannel = async (client: Synnax): Promise<channel.Channel> => {
+  folder?: group.Group,
+): Promise<channel.Channel> => {
   const ch = await client.channels.create({
     name: id.create(),
     dataType: DataType.FLOAT64,
     virtual: true,
+    group: folder?.key,
   });
   return ch;
 };
+
+/** @returns a new channel folder, in parent when given, or at the top. */
+export const createChannelGroup = async (
+  client: Synnax,
+  parent?: group.Group,
+): Promise<group.Group> =>
+  await client.groups.create(
+    parent == null
+      ? { name: id.create(), scope: "channel" }
+      : { name: id.create(), parent: group.resourceID(parent.key) },
+  );
 
 export const newVirtualBoolChannel = async (
   client: Synnax,
@@ -67,3 +69,34 @@ export const newVirtualBoolChannel = async (
   });
   return ch;
 };
+
+/** @returns whether a request is a client's fetch of the built-in channel keys. */
+export const isBuiltinsFetch = (target: string, req: unknown): boolean =>
+  target === "/channel/retrieve" &&
+  (req as channel.RetrieveRequest).where?.builtin?.eq === true;
+
+/**
+ * @returns the response of each fetch of the built-in channel keys that send saw, in
+ * the order the client sent them.
+ */
+export const builtinsFetches = (
+  send: ReturnType<typeof spyOnSend>,
+): Promise<unknown>[] =>
+  send.mock.calls.flatMap(([target, req], i) =>
+    isBuiltinsFetch(target, req)
+      ? [send.mock.results[i].value as Promise<unknown>]
+      : [],
+  );
+
+/**
+ * @returns the channel retrieves in count that can name one of keys: each one not by
+ * key, and each one by key that names one of them. A client fetches a channel that it
+ * does not hold when another spec file renames or moves it, so a retrieve of other keys
+ * alone does not count.
+ * @throws {CacheReconciledError} where {@link RequestCount.to} does.
+ */
+export const retrievesOf = (count: RequestCount, keys: channel.Key[]): unknown[] =>
+  count.to("/channel/retrieve").filter((req) => {
+    const named = channel.retrieveRequestZ.parse(req).where?.key?.in;
+    return named == null || named.some((key) => keys.includes(key));
+  });

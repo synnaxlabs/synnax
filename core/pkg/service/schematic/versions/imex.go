@@ -11,6 +11,7 @@ package versions
 
 import (
 	"context"
+	"encoding/json/v2"
 	"uuid"
 
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -27,47 +28,18 @@ func DecodeImExEnvelope(ctx context.Context, env imex.Envelope) (Schematic, erro
 		sch Schematic
 		err error
 	)
-	switch {
-	case env.Version > legacy.LastVersion:
+	if env.Version > legacy.LastVersion {
 		sch, err = autoDecodeEnvelope(ctx, env)
-	case env.Version == legacy.LastVersion:
-		// The v0.56 Console export: the typed schematic it retrieved from the Core,
-		// written back out in camelCase under the Console's own version stamp.
-		var body msgpack.EncodedJSON
-		if body, err = env.Decode[msgpack.EncodedJSON](ctx); err != nil {
-			break
-		}
-		if err = imex.RequireFields(
-			body, "a schematic", "nodes", "configs",
-		); err != nil {
-			break
-		}
-		var doc legacy.Export
-		if doc, err = env.Decode[legacy.Export](ctx); err == nil {
-			sch, err = liftFirst(ctx, v7.SchematicFromConsole(doc))
-		}
-	default:
-		// Console states embed the document inline: ride the storage lift, which
-		// dispatches on the version stamped inside the body.
-		var body msgpack.EncodedJSON
-		if body, err = env.Decode[msgpack.EncodedJSON](ctx); err != nil {
-			break
-		}
-		if err = imex.RequireFields(
-			body, "a schematic", "nodes", "props",
-		); err != nil {
-			break
-		}
-		snapshot, _ := body["snapshot"].(bool)
+	} else {
 		var s7 v7.Schematic
-		if s7, err = v7.MigrateSchematic(ctx, v0.Schematic{
-			Name: env.Name, Snapshot: snapshot, Data: body,
-		}); err != nil {
-			break
+		if s7, err = decodeConsole(ctx, env); err == nil {
+			sch, err = liftFirst(ctx, s7)
 		}
-		sch, err = liftFirst(ctx, s7)
 	}
 	if err != nil {
+		return Schematic{}, err
+	}
+	if sch, err = positiveScales(sch); err != nil {
 		return Schematic{}, err
 	}
 	// Importing always materializes a new resource, so any key on the wire is dropped
@@ -77,8 +49,77 @@ func DecodeImExEnvelope(ctx context.Context, env imex.Envelope) (Schematic, erro
 	// fallback the imex service applies. Console-era decodes drop it, so it is stamped
 	// here for every path.
 	sch.Name = env.Name
-	// The newest-format arm decodes straight into the current shape, so it is the one
-	// path that has not already filled defaults through a migration step.
-	sch.ApplyDefaults()
 	return sch, nil
+}
+
+// decodeConsole decodes env, a file that the Console wrote, as the first exported
+// shape.
+func decodeConsole(ctx context.Context, env imex.Envelope) (v7.Schematic, error) {
+	body, err := env.Decode[msgpack.EncodedJSON]()
+	if err != nil {
+		return v7.Schematic{}, err
+	}
+	if env.Version == legacy.LastVersion {
+		// The v0.56 Console export: the typed schematic it retrieved from the Core,
+		// written back out in camelCase under the Console's own version stamp.
+		if err = imex.RequireFields(
+			body,
+			"a schematic",
+			"nodes",
+			"configs",
+		); err != nil {
+			return v7.Schematic{}, err
+		}
+		var doc legacy.Export
+		if doc, err = env.Decode[legacy.Export](); err != nil {
+			return v7.Schematic{}, err
+		}
+		return v7.SchematicFromConsole(doc), nil
+	}
+	// Console states embed the document inline: ride the storage lift, which dispatches
+	// on the version stamped inside the body.
+	if err = imex.RequireFields(body, "a schematic", "nodes", "props"); err != nil {
+		return v7.Schematic{}, err
+	}
+	return v7.MigrateSchematic(ctx, v0.Schematic{Name: env.Name, Data: body})
+}
+
+// positiveScales sets every scale of sch that is not positive to 1, as the
+// v59_positive_scale migration does for stored schematics. A Core before that migration
+// could export a zero scale, which sizes a symbol to nothing.
+func positiveScales(sch Schematic) (Schematic, error) {
+	for i := range sch.Nodes {
+		cfg, err := positiveScale(sch.Nodes[i].Config)
+		if err != nil {
+			return Schematic{}, err
+		}
+		sch.Nodes[i].Config = cfg
+	}
+	return sch, nil
+}
+
+// positiveScale returns cfg with a scale of 1 when its scale is not positive.
+func positiveScale[C any](cfg C) (C, error) {
+	var zero C
+	b, err := json.Marshal(cfg)
+	if err != nil {
+		return zero, err
+	}
+	var fields map[string]any
+	if err = json.Unmarshal(b, &fields); err != nil {
+		return zero, err
+	}
+	scale, ok := fields["scale"].(float64)
+	if !ok || scale > 0 {
+		return cfg, nil
+	}
+	fields["scale"] = 1.0
+	if b, err = json.Marshal(fields); err != nil {
+		return zero, err
+	}
+	var out C
+	if err = json.Unmarshal(b, &out); err != nil {
+		return zero, err
+	}
+	return out, nil
 }

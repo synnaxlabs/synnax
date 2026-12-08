@@ -28,16 +28,31 @@ var _ = Describe("ToPascalCase", func() {
 		Entry("http acronym", "http_server", "HTTPServer"),
 		Entry("url acronym", "base_url", "BaseURL"),
 		Entry("json acronym", "json_data", "JSONData"),
+		Entry("oidc acronym", "oidc_link", "OIDCLink"),
 		Entry("uuid acronym", "my_uuid", "MyUUID"),
 		Entry("multiple acronyms", "http_url", "HTTPURL"),
 		Entry("acronym at start", "id", "ID"),
+		Entry("acronym prefix of a word", "identifier", "Identifier"),
+		Entry("acronym prefix mid-name", "bus_identifier", "BusIdentifier"),
 		Entry("iso acronym", "iso", "ISO"),
 		Entry("utc acronym", "utc", "UTC"),
+		Entry("usb acronym", "usb", "USB"),
+		Entry("file format acronyms", "csv_dbc_xlsx", "CSVDBCXLSX"),
 		Entry("word starting with an acronym", "slave", "Slave"),
 		Entry("word containing an acronym", "ratio", "Ratio"),
 		Entry("plural acronym", "ids", "IDs"),
 		Entry("acronym with a digit suffix", "iso8601", "ISO8601"),
 		Entry("utf8 acronym", "utf8", "UTF8"),
+		Entry("icd acronym", "icd_hash", "ICDHash"),
+		Entry("leading domain acronym", "ai_min_rate", "AIMinRate"),
+		Entry("domain acronym before a plural", "ao_voltage_ranges", "AOVoltageRanges"),
+		Entry("rtd acronym", "rtd_type", "RTDType"),
+		Entry("cjc acronym", "cjc_source", "CJCSource"),
+		Entry("can acronym", "can", "CAN"),
+		Entry("brand spelling", "ethercat_master", "EtherCATMaster"),
+		Entry("mixed-case spelling", "nan_fill_enabled", "NaNFillEnabled"),
+		Entry("unit spelling", "hz", "Hz"),
+		Entry("word that is an initialism", "to_do", "ToDO"),
 	)
 
 	DescribeTable("should pass screaming-case identifiers through unchanged",
@@ -117,6 +132,15 @@ var _ = Describe("DerivePackageAlias", func() {
 			naming.DerivePackageAlias("arc/go/types/versions/v1", "v2"),
 		).To(Equal("types"))
 	})
+
+	It("should alias only the version packages under a legacy directory", func() {
+		Expect(
+			naming.DerivePackageAlias("core/pkg/service/legacy/device", "modbus"),
+		).To(Equal("device"))
+		Expect(
+			naming.DerivePackageAlias("core/pkg/service/task/legacy/v1", "task"),
+		).To(Equal("task"))
+	})
 })
 
 var _ = Describe("DeriveVersionedAlias", func() {
@@ -151,11 +175,11 @@ var _ = Describe("DeriveVersionedAlias", func() {
 	})
 })
 
-var _ = Describe("VersionAliases", func() {
+var _ = Describe("ImportAliases", func() {
 	const current = "github.com/synnaxlabs/arc/graph/versions/v1"
 
 	It("Should give the newest version the bare name and older ones a suffix", func() {
-		Expect(naming.VersionAliases([]string{
+		Expect(naming.ImportAliases([]string{
 			"github.com/synnaxlabs/arc/types/versions/v1",
 			"github.com/synnaxlabs/arc/ir/versions/v0",
 			"github.com/synnaxlabs/arc/types/versions/v0",
@@ -169,7 +193,7 @@ var _ = Describe("VersionAliases", func() {
 	})
 
 	It("Should compare versions by number, not text", func() {
-		Expect(naming.VersionAliases([]string{
+		Expect(naming.ImportAliases([]string{
 			"github.com/synnaxlabs/x/color/versions/v10",
 			"github.com/synnaxlabs/x/color/versions/v9",
 		}, current)).To(Equal(map[string]string{
@@ -179,7 +203,7 @@ var _ = Describe("VersionAliases", func() {
 	})
 
 	It("Should suffix every version when the resource's root is imported", func() {
-		Expect(naming.VersionAliases([]string{
+		Expect(naming.ImportAliases([]string{
 			"github.com/synnaxlabs/synnax/core/status",
 			"github.com/synnaxlabs/synnax/core/status/versions/v1",
 		}, current)).To(Equal(map[string]string{
@@ -188,7 +212,7 @@ var _ = Describe("VersionAliases", func() {
 	})
 
 	It("Should prefix resources that share a name with their parent directory", func() {
-		Expect(naming.VersionAliases([]string{
+		Expect(naming.ImportAliases([]string{
 			"github.com/synnaxlabs/synnax/core/arc/task/versions/v0",
 			"github.com/synnaxlabs/synnax/core/arc/task/versions/v1",
 			"github.com/synnaxlabs/synnax/core/rack/task/versions/v0",
@@ -202,7 +226,7 @@ var _ = Describe("VersionAliases", func() {
 	})
 
 	It("Should prefix a shared name even when one resource has one version", func() {
-		Expect(naming.VersionAliases([]string{
+		Expect(naming.ImportAliases([]string{
 			"github.com/synnaxlabs/synnax/core/arc/task/versions/v0",
 			"github.com/synnaxlabs/synnax/core/rack/task/versions/v1",
 		}, current)).To(Equal(map[string]string{
@@ -212,7 +236,7 @@ var _ = Describe("VersionAliases", func() {
 	})
 
 	It("Should suffix every version when another package takes the name", func() {
-		Expect(naming.VersionAliases([]string{
+		Expect(naming.ImportAliases([]string{
 			"github.com/synnaxlabs/pluto/color",
 			"github.com/synnaxlabs/x/color/versions/v0",
 		}, current)).To(Equal(map[string]string{
@@ -220,15 +244,26 @@ var _ = Describe("VersionAliases", func() {
 		}))
 	})
 
+	It("Should prefix packages that share a name with their parent directory", func() {
+		Expect(naming.ImportAliases([]string{
+			"github.com/synnaxlabs/synnax/pkg/service/color",
+			"github.com/synnaxlabs/x/color",
+			"github.com/synnaxlabs/x/telem",
+		}, current)).To(Equal(map[string]string{
+			"github.com/synnaxlabs/synnax/pkg/service/color": "servicecolor",
+			"github.com/synnaxlabs/x/color":                  "xcolor",
+		}))
+	})
+
 	It("Should leave out a resource imported at one version", func() {
-		Expect(naming.VersionAliases([]string{
+		Expect(naming.ImportAliases([]string{
 			"github.com/synnaxlabs/x/color/versions/v0",
 			"github.com/synnaxlabs/x/encoding/orc",
 		}, current)).To(BeEmpty())
 	})
 
 	It("Should leave out the predecessors of the file's own resource", func() {
-		Expect(naming.VersionAliases([]string{
+		Expect(naming.ImportAliases([]string{
 			"github.com/synnaxlabs/arc/graph/versions/v0",
 			"github.com/synnaxlabs/arc/ir/versions/v0",
 		}, current)).To(BeEmpty())
@@ -284,6 +319,30 @@ var _ = Describe("GetGoName", func() {
 			},
 		}
 		Expect(naming.GetGoName(t)).To(Equal("CustomName"))
+	})
+})
+
+var _ = Describe("GetEnumValueName", func() {
+	It("should return PascalCase of the member name by default", func() {
+		v := resolution.EnumValue{Name: "ni_chassis"}
+		Expect(naming.GetEnumValueName(v)).To(Equal("NIChassis"))
+	})
+
+	It("should use the go name override when present", func() {
+		v := resolution.EnumValue{
+			Name: "to_do",
+			Domains: map[string]resolution.Domain{
+				"go": {
+					Expressions: []resolution.Expression{
+						{
+							Name:   "name",
+							Values: []resolution.ExpressionValue{{StringValue: "ToDo"}},
+						},
+					},
+				},
+			},
+		}
+		Expect(naming.GetEnumValueName(v)).To(Equal("ToDo"))
 	})
 })
 

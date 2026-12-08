@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package security holds the TLS policy of the Core. Other components read it to build
+// listener TLS configurations and to check served certificates.
 package security
 
 import (
@@ -19,38 +21,33 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// TLSProvider assembles listener TLS configurations for services that require them.
-type TLSProvider interface {
+// Provider provides security information and services for the node. It's important to
+// note that Provider itself does not implement any security mechanisms, but rather
+// provides configuration and information for other components to implement them.
+type Provider interface {
 	// TLSConfigFor combines the node-wide TLS policy with the certificate served by
 	// src, producing the tls.Config for a single listener. It returns nil in insecure
 	// mode. The returned config's behavior may change over time as src reloads its
 	// certificate.
-	TLSConfigFor(cert.Source) *tls.Config
-	// NodeClientConfig returns the tls.Config the node uses when dialing peers, backed
-	// by the node's own certificate. It returns nil in insecure mode.
-	NodeClientConfig() *tls.Config
+	TLSConfigFor(src cert.Source) *tls.Config
 	// VerifyCertHost confirms src serves a certificate valid for host, the hostname
 	// check every client performs when dialing this node. It does not check the issuer:
 	// an externally issued certificate is a valid choice. No-op in insecure mode.
 	VerifyCertHost(src cert.Source, host string) error
-	// VerifyCertCoreCA confirms src serves a certificate chaining to the Core CA. Only
-	// peers need it, since they trust that CA alone. No-op in insecure mode.
-	VerifyCertCoreCA(cert.Source) error
 	// VerifyCertTrustAnchors confirms src serves a certificate chaining to one of the
 	// Core's trust anchors, the list the embedded Driver verifies against. No-op in
 	// insecure mode.
-	VerifyCertTrustAnchors(cert.Source) error
+	VerifyCertTrustAnchors(src cert.Source) error
 }
-
-// Provider provides security information and services for the node. It's important to
-// note that Provider itself does not implement any security mechanisms, but rather
-// provides configuration and information for other components to implement them.
-type Provider interface{ TLSProvider }
 
 // ProviderConfig is the configuration for creating a new Provider.
 type ProviderConfig struct {
 	// Insecure indicates whether the node should run in insecure mode.
 	Insecure *bool
+	// HybridKeyExchangeRequired limits TLS key exchange to X25519MLKEM768, so that
+	// each listener refuses a client that cannot use hybrid post-quantum key exchange.
+	// The Provider logs one warning for each remote host that it refuses.
+	HybridKeyExchangeRequired *bool
 	cert.LoaderConfig
 }
 
@@ -60,6 +57,10 @@ var _ config.Config[ProviderConfig] = ProviderConfig{}
 func (pc ProviderConfig) Override(other ProviderConfig) ProviderConfig {
 	pc.LoaderConfig = pc.LoaderConfig.Override(other.LoaderConfig)
 	pc.Insecure = override.Nil(pc.Insecure, other.Insecure)
+	pc.HybridKeyExchangeRequired = override.Nil(
+		pc.HybridKeyExchangeRequired,
+		other.HybridKeyExchangeRequired,
+	)
 	return pc
 }
 
@@ -67,6 +68,7 @@ func (pc ProviderConfig) Override(other ProviderConfig) ProviderConfig {
 func (pc ProviderConfig) Validate() error {
 	v := validate.New("security.provider")
 	v.NotNil("insecure", pc.Insecure)
+	v.NotNil("hybrid_key_exchange_required", pc.HybridKeyExchangeRequired)
 	v.Exec(pc.LoaderConfig.Validate)
 	return v.Error()
 }
@@ -74,8 +76,9 @@ func (pc ProviderConfig) Validate() error {
 // NewProvider opens a new security Provider using the given configuration.
 func NewProvider(configs ...ProviderConfig) (Provider, error) {
 	cfg, err := config.New(ProviderConfig{
-		LoaderConfig: cert.DefaultLoaderConfig,
-		Insecure:     new(true),
+		LoaderConfig:              cert.DefaultLoaderConfig,
+		Insecure:                  new(true),
+		HybridKeyExchangeRequired: new(false),
 	}, configs...)
 	if err != nil {
 		return nil, err

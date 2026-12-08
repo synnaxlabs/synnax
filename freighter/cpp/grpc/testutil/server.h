@@ -9,11 +9,11 @@
 
 #pragma once
 
-#include <condition_variable>
+#include <cstdint>
 #include <fstream>
-#include <iostream>
-#include <mutex>
+#include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 
 #include <grpc/grpc.h>
@@ -25,17 +25,6 @@
 #include "freighter/cpp/grpc/testutil/freighter/cpp/grpc/testutil/service.grpc.pb.h"
 
 namespace freighter::grpc::testutil {
-/// @brief Used to awake main thread when we are
-/// done processing messages.
-// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): every mock server
-// thread, and the test that stops them, share this state.
-inline std::mutex mut;
-inline std::condition_variable cond;
-inline bool end_session = false;
-/// @brief the number of servers currently accepting connections.
-inline int running = 0;
-// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
-
 /// @brief Implements .proto generated interface Unary.
 class unaryServiceImpl final : public test::UnaryMessageService::Service {
 public:
@@ -63,12 +52,17 @@ class myStreamServiceImpl final : public test::StreamMessageService::Service {
         ::grpc::ServerContext *context,
         ::grpc::ServerReaderWriter<test::Message, test::Message> *stream
     ) override {
-        // Send initial metadata
         context->AddInitialMetadata("test", "dog");
+        // Echoes a requested error, as the Core does when a stream fails to open.
+        const auto err = context->client_metadata().find("error");
+        if (err != context->client_metadata().end())
+            context->AddInitialMetadata(
+                "error",
+                std::string(err->second.data(), err->second.size())
+            );
         stream->SendInitialMetadata();
         test::Message request;
         while (stream->Read(&request)) {
-            std::unique_lock<std::mutex> lock(mut);
             test::Message res;
             std::string rep("Read request: ");
             res.set_payload(rep + request.payload());
@@ -79,46 +73,6 @@ class myStreamServiceImpl final : public test::StreamMessageService::Service {
     }
 };
 
-/// @brief serves the unary and stream services on target with the given credentials
-/// until stop_servers is called. Meant to run in its own thread.
-inline void serve(
-    const std::string &target,
-    const std::shared_ptr<::grpc::ServerCredentials> &credentials
-) {
-    unaryServiceImpl u_service;
-    myStreamServiceImpl s_service;
-
-    ::grpc::ServerBuilder builder;
-    builder.AddListeningPort(target, credentials);
-    builder.RegisterService(&u_service);
-    builder.RegisterService(&s_service);
-
-    std::unique_ptr<::grpc::Server> server(builder.BuildAndStart());
-
-    std::unique_lock<std::mutex> lck(mut);
-    running++;
-    cond.notify_all();
-    while (!end_session)
-        cond.wait(lck);
-    running--;
-    // The last server to leave clears the stop flag for the next batch.
-    if (running == 0) end_session = false;
-    lck.unlock();
-    server->Shutdown();
-}
-
-/// @brief blocks until count servers are accepting connections.
-inline void wait_for_servers(const int count = 1) {
-    std::unique_lock<std::mutex> lck(mut);
-    while (running < count)
-        cond.wait(lck);
-}
-
-/// @brief serves in plaintext on target until stop_servers is called.
-inline void server(const std::string &target) {
-    serve(target, ::grpc::InsecureServerCredentials());
-}
-
 inline std::string read_file(const std::string &path) {
     std::ifstream file(path);
     std::stringstream buf;
@@ -126,24 +80,57 @@ inline std::string read_file(const std::string &path) {
     return buf.str();
 }
 
-/// @brief serves over TLS on target with the PEM certificate and key at the given paths
-/// until stop_servers is called.
-inline void tls_server(
-    const std::string &target,
-    const std::string &cert_path,
-    const std::string &key_path
-) {
+/// @brief serves the unary and stream services on a free port of 127.0.0.1 from
+/// construction until destruction.
+class Server {
+    unaryServiceImpl unary;
+    myStreamServiceImpl stream;
+    std::unique_ptr<::grpc::Server> server;
+
+public:
+    /// @brief the port that the server listens on.
+    std::uint16_t port = 0;
+    /// @brief the 127.0.0.1:port address that the server listens on.
+    std::string target;
+
+    /// @throws std::runtime_error if the server fails to start.
+    explicit Server(
+        const std::shared_ptr<::grpc::ServerCredentials> &credentials =
+            ::grpc::InsecureServerCredentials()
+    ) {
+        int port = 0;
+        ::grpc::ServerBuilder builder;
+        // Accepts frequent pings, so a GOAWAY for too many pings never ends a
+        // keepalive spec.
+        builder.AddChannelArgument(
+            GRPC_ARG_HTTP2_MIN_RECV_PING_INTERVAL_WITHOUT_DATA_MS,
+            0
+        );
+        builder.AddChannelArgument(GRPC_ARG_HTTP2_MAX_PING_STRIKES, 0);
+        builder.AddListeningPort("127.0.0.1:0", credentials, &port);
+        builder.RegisterService(&this->unary);
+        builder.RegisterService(&this->stream);
+        this->server = builder.BuildAndStart();
+        if (this->server == nullptr || port == 0)
+            throw std::runtime_error("failed to start the test gRPC server");
+        this->port = static_cast<std::uint16_t>(port);
+        this->target = "127.0.0.1:" + std::to_string(port);
+    }
+
+    ~Server() { this->server->Shutdown(); }
+
+    Server(const Server &) = delete;
+    Server &operator=(const Server &) = delete;
+};
+
+/// @brief returns TLS credentials with the PEM certificate and key at the given paths.
+inline std::shared_ptr<::grpc::ServerCredentials>
+tls_credentials(const std::string &cert_path, const std::string &key_path) {
     ::grpc::SslServerCredentialsOptions opts;
     opts.pem_key_cert_pairs.push_back({read_file(key_path), read_file(cert_path)});
-    serve(target, ::grpc::SslServerCredentials(opts));
+    return ::grpc::SslServerCredentials(opts);
 }
 
-/// @brief stops every running server.
-inline void stop_servers() {
-    {
-        std::lock_guard<std::mutex> lock(mut);
-        end_session = true;
-    }
-    cond.notify_all();
-}
+/// @brief an address that no server listens on.
+const std::string UNREACHABLE_TARGET = "localhost:1";
 }

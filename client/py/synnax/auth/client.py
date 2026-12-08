@@ -7,7 +7,10 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import asyncio
 import base64
+import threading
+import warnings
 from contextvars import ContextVar
 from uuid import UUID
 
@@ -22,12 +25,11 @@ from freighter import (
     Next,
     UnaryClient,
 )
-from synnax import ontology
-from synnax.auth.types_gen import Proof, Session, SessionKey
+from synnax import resource
+from synnax.auth import apikey, password, session
+from synnax.auth.types_gen import PasswordProof, Proof, Session
 from synnax.exceptions import ExpiredToken, InvalidToken, SessionEnded
-from synnax.user.payload import User
-from synnax.util.send_required import send_required
-from x.telem import TimeStamp
+from synnax.user.types_gen import User
 
 _API_KEY_PREFIX = "syk_"
 
@@ -49,6 +51,10 @@ def api_key_id(token: str) -> UUID:
     return UUID(bytes=raw[:16])
 
 
+class _MethodsResponse(BaseModel):
+    methods: list[str]
+
+
 class _SessionCreateRequest(BaseModel):
     proof: Proof
 
@@ -64,60 +70,9 @@ class _SessionRenewResponse(BaseModel):
     user: User | None = None
 
 
-class _SessionRetrieveRequest(BaseModel):
-    subjects: list[ontology.ID] = []
-
-
-class _SessionRetrieveResponse(BaseModel):
-    sessions: list[Session] = []
-
-
-class _SessionDeleteRequest(BaseModel):
-    keys: list[SessionKey] = []
-
-
-class APIKey(BaseModel):
-    """An API key as the API returns it: the stored record without its hash."""
-
-    key: UUID
-    """The unique identifier for this API key."""
-    subject: ontology.ID
-    """The user or rack the key logs in as."""
-    name: str
-    """A label that tells the subject's keys apart."""
-    created: TimeStamp
-    """When the key was created."""
-
-
-class _KeyCreateRequest(BaseModel):
-    subject: ontology.ID | None = None
-    name: str
-
-
-class _KeyCreateResponse(BaseModel):
-    token: str
-    key: APIKey
-
-
-class _KeyRetrieveRequest(BaseModel):
-    subjects: list[ontology.ID] = []
-
-
-class _KeyRetrieveResponse(BaseModel):
-    keys: list[APIKey] = []
-
-
-class _KeyDeleteRequest(BaseModel):
-    keys: list[UUID] = []
-
-
+_METHODS_ENDPOINT = "/auth/methods"
 _SESSION_CREATE_ENDPOINT = "/auth/session/create"
 _SESSION_RENEW_ENDPOINT = "/auth/session/renew"
-_SESSION_RETRIEVE_ENDPOINT = "/auth/session/retrieve"
-_SESSION_DELETE_ENDPOINT = "/auth/session/delete"
-_KEY_CREATE_ENDPOINT = "/auth/key/create"
-_KEY_RETRIEVE_ENDPOINT = "/auth/key/retrieve"
-_KEY_DELETE_ENDPOINT = "/auth/key/delete"
 
 _AUTHORIZATION_HEADER = "Authorization"
 _RETRY_ON_ERRORS = (InvalidToken, ExpiredToken, SessionEnded)
@@ -148,6 +103,10 @@ class Client:
         self.session = None
         self.user = None
         self.authenticated = False
+        self._login_lock = threading.Lock()
+        self.api_keys = apikey.Client(transport)
+        self.sessions = session.Client(transport)
+        self.passwords = password.Client(transport, self._on_username)
         # Scoped to the caller's thread or task, so only the logout's own request
         # carries the ended token.
         self._logout_token: ContextVar[str | None] = ContextVar(
@@ -156,8 +115,7 @@ class Client:
 
     def authenticate(self) -> None:
         """Opens a session with the stored proof."""
-        res = send_required(
-            self.client,
+        res = self.client.send(
             _SESSION_CREATE_ENDPOINT,
             _SessionCreateRequest(proof=self.proof),
             _SessionCreateResponse,
@@ -167,8 +125,12 @@ class Client:
         self.user = res.user
         self.authenticated = True
 
+    def retrieve_methods(self) -> list[str]:
+        """Returns the login methods the Core accepts. Needs no session."""
+        return self.client.send(_METHODS_ENDPOINT, Empty(), _MethodsResponse).methods
+
     @property
-    def subject(self) -> ontology.ID | None:
+    def subject(self) -> resource.ID | None:
         """The subject the client logged in as, once logged in."""
         return None if self.session is None else self.session.subject
 
@@ -176,72 +138,17 @@ class Client:
         """Reports activity on the session so it does not idle out, and returns the
         session the Core sees.
         """
-        res = send_required(
-            self.client, _SESSION_RENEW_ENDPOINT, Empty(), _SessionRenewResponse
-        )
+        res = self.client.send(_SESSION_RENEW_ENDPOINT, Empty(), _SessionRenewResponse)
         self.session = res.session
         self.user = res.user
         return res.session
 
-    def retrieve_sessions(
-        self, subjects: list[ontology.ID] | None = None
-    ) -> list[Session]:
-        """Lists the caller's sessions, or those of the given subjects when the caller
-        may retrieve them.
-        """
-        res = send_required(
-            self.client,
-            _SESSION_RETRIEVE_ENDPOINT,
-            _SessionRetrieveRequest(subjects=subjects or []),
-            _SessionRetrieveResponse,
-        )
-        return res.sessions
+    def _on_username(self, key: password.Key, username: str) -> None:
+        own = self.session is not None and self.session.credential == key
+        if own and isinstance(self.proof, PasswordProof):
+            self.proof = self.proof.model_copy(update={"username": username})
 
-    def delete_sessions(self, *keys: SessionKey) -> None:
-        """Ends the given sessions. Unknown keys are ignored."""
-        send_required(
-            self.client,
-            _SESSION_DELETE_ENDPOINT,
-            _SessionDeleteRequest(keys=list(keys)),
-            Empty,
-        )
-
-    def create_key(
-        self, name: str, subject: ontology.ID | None = None
-    ) -> tuple[str, APIKey]:
-        """Creates an API key for the subject, or for the caller when none is given.
-
-        :returns: the token to log in with, the only copy of its secret, and the key.
-        :raises AccessDenied: if the caller may not create a key for the subject.
-        :raises NotFoundError: if the subject does not exist.
-        """
-        res = send_required(
-            self.client,
-            _KEY_CREATE_ENDPOINT,
-            _KeyCreateRequest(subject=subject, name=name),
-            _KeyCreateResponse,
-        )
-        return res.token, res.key
-
-    def retrieve_keys(self, subjects: list[ontology.ID] | None = None) -> list[APIKey]:
-        """Lists the caller's API keys, or those of the given subjects when the caller
-        may retrieve them.
-        """
-        res = send_required(
-            self.client,
-            _KEY_RETRIEVE_ENDPOINT,
-            _KeyRetrieveRequest(subjects=subjects or []),
-            _KeyRetrieveResponse,
-        )
-        return res.keys
-
-    def delete_keys(self, *keys: UUID) -> None:
-        """Deletes API keys and ends their sessions. Unknown keys are ignored."""
-        send_required(
-            self.client, _KEY_DELETE_ENDPOINT, _KeyDeleteRequest(keys=list(keys)), Empty
-        )
-
-    def logout(self) -> None:
+    def log_out(self) -> None:
         """Ends the client's own session and forgets it. A later request logs in
         again. A session the Core already ended counts as logged out.
         """
@@ -252,37 +159,53 @@ class Client:
         self.token = ""
         self.session = None
         try:
-            self.delete_sessions(key)
+            self.sessions.delete(key)
         except _RETRY_ON_ERRORS:
             pass
         finally:
             self._logout_token.reset(reset)
 
+    def logout(self) -> None:
+        """Deprecated: use log_out. The next minor release removes it."""
+        warnings.warn(
+            "auth.Client.logout is deprecated. Use log_out.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        self.log_out()
+
     def _forget(self, token: str) -> None:
         # A failure on an older session must not erase one logged in since.
-        if self.token == token:
-            self.authenticated = False
+        with self._login_lock:
+            if self.token == token:
+                self.authenticated = False
+
+    def _log_in(self) -> None:
+        """Logs in unless a concurrent renewal already did."""
+        with self._login_lock:
+            if not self.authenticated:
+                self.authenticate()
 
     def _prepare(self, ctx: Context) -> bool:
-        """Attaches the token and reports whether a rejected token may log in again."""
+        """Attaches a logout's token. Reports whether the request needs a session."""
         target = ctx.target.rstrip("/")
-        # The login request itself carries no token, and must not trigger a login.
-        if target.endswith(_SESSION_CREATE_ENDPOINT):
+        # The Core serves these without a token, so they must not trigger a login.
+        if target.endswith((_METHODS_ENDPOINT, _SESSION_CREATE_ENDPOINT)):
             return False
         # A logout ends the session its token belongs to; a dead one must not log in
         # again.
         logout_token = self._logout_token.get()
-        if logout_token is not None and target.endswith(_SESSION_DELETE_ENDPOINT):
+        if logout_token is not None and target.endswith(session.DELETE_ENDPOINT):
             ctx.set(_AUTHORIZATION_HEADER, _TOKEN_PREFIX + logout_token)
             return False
-        if not self.authenticated:
-            self.authenticate()
-        ctx.set(_AUTHORIZATION_HEADER, _TOKEN_PREFIX + self.token)
         return True
 
     def middleware(self) -> Middleware:
         def mw(ctx: Context, _next: Next) -> Context:
             retry = self._prepare(ctx)
+            if retry:
+                self._log_in()
+                ctx.set(_AUTHORIZATION_HEADER, _TOKEN_PREFIX + self.token)
             sent = self.token
             try:
                 return _next(ctx)
@@ -297,13 +220,19 @@ class Client:
     def async_middleware(self) -> AsyncMiddleware:
         async def mw(ctx: Context, _next: AsyncNext) -> Context:
             retry = self._prepare(ctx)
+            if retry:
+                # The login is a blocking request, so it runs off the event loop.
+                if not self.authenticated:
+                    await asyncio.to_thread(self._log_in)
+                ctx.set(_AUTHORIZATION_HEADER, _TOKEN_PREFIX + self.token)
             sent = self.token
             try:
                 return await _next(ctx)
             except _RETRY_ON_ERRORS:
                 if not retry:
                     raise
-                self._forget(sent)
+                # A login can hold the lock that _forget waits on.
+                await asyncio.to_thread(self._forget, sent)
                 return await mw(ctx, _next)
 
         return mw

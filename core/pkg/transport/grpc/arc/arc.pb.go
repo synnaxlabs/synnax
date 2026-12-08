@@ -16,10 +16,10 @@
 package arc
 
 import (
+	pb1 "github.com/synnaxlabs/synnax/pkg/api/arc/pb"
 	pb "github.com/synnaxlabs/synnax/pkg/service/arc/pb"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
-	emptypb "google.golang.org/protobuf/types/known/emptypb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -122,12 +122,7 @@ func (x *CreateResponse) GetArcs() []*pb.Arc {
 
 type RetrieveRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Keys          []string               `protobuf:"bytes,1,rep,name=keys,proto3" json:"keys,omitempty"`
-	Names         []string               `protobuf:"bytes,2,rep,name=names,proto3" json:"names,omitempty"`
-	SearchTerm    string                 `protobuf:"bytes,3,opt,name=search_term,json=searchTerm,proto3" json:"search_term,omitempty"`
-	Limit         int32                  `protobuf:"varint,4,opt,name=limit,proto3" json:"limit,omitempty"`
-	Offset        int32                  `protobuf:"varint,5,opt,name=offset,proto3" json:"offset,omitempty"`
-	Compile       bool                   `protobuf:"varint,7,opt,name=compile,proto3" json:"compile,omitempty"`
+	Request       *pb1.RetrieveRequest   `protobuf:"bytes,8,opt,name=request,proto3" json:"request,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -162,69 +157,34 @@ func (*RetrieveRequest) Descriptor() ([]byte, []int) {
 	return file_core_pkg_transport_grpc_arc_arc_proto_rawDescGZIP(), []int{2}
 }
 
-func (x *RetrieveRequest) GetKeys() []string {
+func (x *RetrieveRequest) GetRequest() *pb1.RetrieveRequest {
 	if x != nil {
-		return x.Keys
+		return x.Request
 	}
 	return nil
 }
 
-func (x *RetrieveRequest) GetNames() []string {
-	if x != nil {
-		return x.Names
-	}
-	return nil
-}
-
-func (x *RetrieveRequest) GetSearchTerm() string {
-	if x != nil {
-		return x.SearchTerm
-	}
-	return ""
-}
-
-func (x *RetrieveRequest) GetLimit() int32 {
-	if x != nil {
-		return x.Limit
-	}
-	return 0
-}
-
-func (x *RetrieveRequest) GetOffset() int32 {
-	if x != nil {
-		return x.Offset
-	}
-	return 0
-}
-
-func (x *RetrieveRequest) GetCompile() bool {
-	if x != nil {
-		return x.Compile
-	}
-	return false
-}
-
-type RetrieveResponse struct {
+type CalculationsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Arcs          []*pb.Arc              `protobuf:"bytes,1,rep,name=arcs,proto3" json:"arcs,omitempty"`
+	Channels      []uint32               `protobuf:"varint,1,rep,packed,name=channels,proto3" json:"channels,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *RetrieveResponse) Reset() {
-	*x = RetrieveResponse{}
+func (x *CalculationsRequest) Reset() {
+	*x = CalculationsRequest{}
 	mi := &file_core_pkg_transport_grpc_arc_arc_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *RetrieveResponse) String() string {
+func (x *CalculationsRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*RetrieveResponse) ProtoMessage() {}
+func (*CalculationsRequest) ProtoMessage() {}
 
-func (x *RetrieveResponse) ProtoReflect() protoreflect.Message {
+func (x *CalculationsRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_core_pkg_transport_grpc_arc_arc_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -236,39 +196,41 @@ func (x *RetrieveResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use RetrieveResponse.ProtoReflect.Descriptor instead.
-func (*RetrieveResponse) Descriptor() ([]byte, []int) {
+// Deprecated: Use CalculationsRequest.ProtoReflect.Descriptor instead.
+func (*CalculationsRequest) Descriptor() ([]byte, []int) {
 	return file_core_pkg_transport_grpc_arc_arc_proto_rawDescGZIP(), []int{3}
 }
 
-func (x *RetrieveResponse) GetArcs() []*pb.Arc {
+func (x *CalculationsRequest) GetChannels() []uint32 {
 	if x != nil {
-		return x.Arcs
+		return x.Channels
 	}
 	return nil
 }
 
-type DeleteRequest struct {
+type CalculationsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Keys          []string               `protobuf:"bytes,1,rep,name=keys,proto3" json:"keys,omitempty"`
+	Calculations  []*pb.Calculation      `protobuf:"bytes,1,rep,name=calculations,proto3" json:"calculations,omitempty"`
+	Channels      []uint32               `protobuf:"varint,2,rep,packed,name=channels,proto3" json:"channels,omitempty"`
+	Omitted       []uint32               `protobuf:"varint,3,rep,packed,name=omitted,proto3" json:"omitted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *DeleteRequest) Reset() {
-	*x = DeleteRequest{}
+func (x *CalculationsResponse) Reset() {
+	*x = CalculationsResponse{}
 	mi := &file_core_pkg_transport_grpc_arc_arc_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *DeleteRequest) String() string {
+func (x *CalculationsResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*DeleteRequest) ProtoMessage() {}
+func (*CalculationsResponse) ProtoMessage() {}
 
-func (x *DeleteRequest) ProtoReflect() protoreflect.Message {
+func (x *CalculationsResponse) ProtoReflect() protoreflect.Message {
 	mi := &file_core_pkg_transport_grpc_arc_arc_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -280,14 +242,28 @@ func (x *DeleteRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use DeleteRequest.ProtoReflect.Descriptor instead.
-func (*DeleteRequest) Descriptor() ([]byte, []int) {
+// Deprecated: Use CalculationsResponse.ProtoReflect.Descriptor instead.
+func (*CalculationsResponse) Descriptor() ([]byte, []int) {
 	return file_core_pkg_transport_grpc_arc_arc_proto_rawDescGZIP(), []int{4}
 }
 
-func (x *DeleteRequest) GetKeys() []string {
+func (x *CalculationsResponse) GetCalculations() []*pb.Calculation {
 	if x != nil {
-		return x.Keys
+		return x.Calculations
+	}
+	return nil
+}
+
+func (x *CalculationsResponse) GetChannels() []uint32 {
+	if x != nil {
+		return x.Channels
+	}
+	return nil
+}
+
+func (x *CalculationsResponse) GetOmitted() []uint32 {
+	if x != nil {
+		return x.Omitted
 	}
 	return nil
 }
@@ -296,29 +272,25 @@ var File_core_pkg_transport_grpc_arc_arc_proto protoreflect.FileDescriptor
 
 const file_core_pkg_transport_grpc_arc_arc_proto_rawDesc = "" +
 	"\n" +
-	"%core/pkg/transport/grpc/arc/arc.proto\x12\bgrpc.arc\x1a!core/pkg/service/arc/pb/arc.proto\x1a\x1bgoogle/protobuf/empty.proto\"8\n" +
+	"%core/pkg/transport/grpc/arc/arc.proto\x12\bgrpc.arc\x1a\x1dcore/pkg/api/arc/pb/arc.proto\x1a!core/pkg/service/arc/pb/arc.proto\"8\n" +
 	"\rCreateRequest\x12'\n" +
 	"\x04arcs\x18\x01 \x03(\v2\x13.service.arc.pb.ArcR\x04arcs\"9\n" +
 	"\x0eCreateResponse\x12'\n" +
-	"\x04arcs\x18\x01 \x03(\v2\x13.service.arc.pb.ArcR\x04arcs\"\xba\x01\n" +
-	"\x0fRetrieveRequest\x12\x12\n" +
-	"\x04keys\x18\x01 \x03(\tR\x04keys\x12\x14\n" +
-	"\x05names\x18\x02 \x03(\tR\x05names\x12\x1f\n" +
-	"\vsearch_term\x18\x03 \x01(\tR\n" +
-	"searchTerm\x12\x14\n" +
-	"\x05limit\x18\x04 \x01(\x05R\x05limit\x12\x16\n" +
-	"\x06offset\x18\x05 \x01(\x05R\x06offset\x12\x18\n" +
-	"\acompile\x18\a \x01(\bR\acompileJ\x04\b\x06\x10\aR\x0einclude_status\";\n" +
-	"\x10RetrieveResponse\x12'\n" +
-	"\x04arcs\x18\x01 \x03(\v2\x13.service.arc.pb.ArcR\x04arcs\"#\n" +
-	"\rDeleteRequest\x12\x12\n" +
-	"\x04keys\x18\x01 \x03(\tR\x04keys2O\n" +
+	"\x04arcs\x18\x01 \x03(\v2\x13.service.arc.pb.ArcR\x04arcs\"\xb4\x01\n" +
+	"\x0fRetrieveRequest\x125\n" +
+	"\arequest\x18\b \x01(\v2\x1b.api.arc.pb.RetrieveRequestR\arequestJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06J\x04\b\x06\x10\aJ\x04\b\a\x10\bR\x04keysR\x05namesR\vsearch_termR\x05limitR\x06offsetR\x0einclude_statusR\acompile\"1\n" +
+	"\x13CalculationsRequest\x12\x1a\n" +
+	"\bchannels\x18\x01 \x03(\rR\bchannels\"\x8d\x01\n" +
+	"\x14CalculationsResponse\x12?\n" +
+	"\fcalculations\x18\x01 \x03(\v2\x1b.service.arc.pb.CalculationR\fcalculations\x12\x1a\n" +
+	"\bchannels\x18\x02 \x03(\rR\bchannels\x12\x18\n" +
+	"\aomitted\x18\x03 \x03(\rR\aomitted2O\n" +
 	"\x10ArcCreateService\x12;\n" +
-	"\x04Exec\x12\x17.grpc.arc.CreateRequest\x1a\x18.grpc.arc.CreateResponse\"\x002U\n" +
-	"\x12ArcRetrieveService\x12?\n" +
-	"\x04Exec\x12\x19.grpc.arc.RetrieveRequest\x1a\x1a.grpc.arc.RetrieveResponse\"\x002M\n" +
-	"\x10ArcDeleteService\x129\n" +
-	"\x04Exec\x12\x17.grpc.arc.DeleteRequest\x1a\x16.google.protobuf.Empty\"\x00B\x8e\x01\n" +
+	"\x04Exec\x12\x17.grpc.arc.CreateRequest\x1a\x18.grpc.arc.CreateResponse\"\x002W\n" +
+	"\x12ArcRetrieveService\x12A\n" +
+	"\x04Exec\x12\x19.grpc.arc.RetrieveRequest\x1a\x1c.api.arc.pb.RetrieveResponse\"\x002a\n" +
+	"\x16ArcCalculationsService\x12G\n" +
+	"\x04Exec\x12\x1d.grpc.arc.CalculationsRequest\x1a\x1e.grpc.arc.CalculationsResponse\"\x00B\x8e\x01\n" +
 	"\fcom.grpc.arcB\bArcProtoP\x01Z3github.com/synnaxlabs/synnax/pkg/transport/grpc/arc\xa2\x02\x03GAX\xaa\x02\bGrpc.Arc\xca\x02\bGrpc\\Arc\xe2\x02\x14Grpc\\Arc\\GPBMetadata\xea\x02\tGrpc::Arcb\x06proto3"
 
 var (
@@ -335,29 +307,32 @@ func file_core_pkg_transport_grpc_arc_arc_proto_rawDescGZIP() []byte {
 
 var file_core_pkg_transport_grpc_arc_arc_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_core_pkg_transport_grpc_arc_arc_proto_goTypes = []any{
-	(*CreateRequest)(nil),    // 0: grpc.arc.CreateRequest
-	(*CreateResponse)(nil),   // 1: grpc.arc.CreateResponse
-	(*RetrieveRequest)(nil),  // 2: grpc.arc.RetrieveRequest
-	(*RetrieveResponse)(nil), // 3: grpc.arc.RetrieveResponse
-	(*DeleteRequest)(nil),    // 4: grpc.arc.DeleteRequest
-	(*pb.Arc)(nil),           // 5: service.arc.pb.Arc
-	(*emptypb.Empty)(nil),    // 6: google.protobuf.Empty
+	(*CreateRequest)(nil),        // 0: grpc.arc.CreateRequest
+	(*CreateResponse)(nil),       // 1: grpc.arc.CreateResponse
+	(*RetrieveRequest)(nil),      // 2: grpc.arc.RetrieveRequest
+	(*CalculationsRequest)(nil),  // 3: grpc.arc.CalculationsRequest
+	(*CalculationsResponse)(nil), // 4: grpc.arc.CalculationsResponse
+	(*pb.Arc)(nil),               // 5: service.arc.pb.Arc
+	(*pb1.RetrieveRequest)(nil),  // 6: api.arc.pb.RetrieveRequest
+	(*pb.Calculation)(nil),       // 7: service.arc.pb.Calculation
+	(*pb1.RetrieveResponse)(nil), // 8: api.arc.pb.RetrieveResponse
 }
 var file_core_pkg_transport_grpc_arc_arc_proto_depIdxs = []int32{
 	5, // 0: grpc.arc.CreateRequest.arcs:type_name -> service.arc.pb.Arc
 	5, // 1: grpc.arc.CreateResponse.arcs:type_name -> service.arc.pb.Arc
-	5, // 2: grpc.arc.RetrieveResponse.arcs:type_name -> service.arc.pb.Arc
-	0, // 3: grpc.arc.ArcCreateService.Exec:input_type -> grpc.arc.CreateRequest
-	2, // 4: grpc.arc.ArcRetrieveService.Exec:input_type -> grpc.arc.RetrieveRequest
-	4, // 5: grpc.arc.ArcDeleteService.Exec:input_type -> grpc.arc.DeleteRequest
-	1, // 6: grpc.arc.ArcCreateService.Exec:output_type -> grpc.arc.CreateResponse
-	3, // 7: grpc.arc.ArcRetrieveService.Exec:output_type -> grpc.arc.RetrieveResponse
-	6, // 8: grpc.arc.ArcDeleteService.Exec:output_type -> google.protobuf.Empty
-	6, // [6:9] is the sub-list for method output_type
-	3, // [3:6] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	6, // 2: grpc.arc.RetrieveRequest.request:type_name -> api.arc.pb.RetrieveRequest
+	7, // 3: grpc.arc.CalculationsResponse.calculations:type_name -> service.arc.pb.Calculation
+	0, // 4: grpc.arc.ArcCreateService.Exec:input_type -> grpc.arc.CreateRequest
+	2, // 5: grpc.arc.ArcRetrieveService.Exec:input_type -> grpc.arc.RetrieveRequest
+	3, // 6: grpc.arc.ArcCalculationsService.Exec:input_type -> grpc.arc.CalculationsRequest
+	1, // 7: grpc.arc.ArcCreateService.Exec:output_type -> grpc.arc.CreateResponse
+	8, // 8: grpc.arc.ArcRetrieveService.Exec:output_type -> api.arc.pb.RetrieveResponse
+	4, // 9: grpc.arc.ArcCalculationsService.Exec:output_type -> grpc.arc.CalculationsResponse
+	7, // [7:10] is the sub-list for method output_type
+	4, // [4:7] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_transport_grpc_arc_arc_proto_init() }

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package ranges provides the Arc ranges module, which lets Arc programs create ranges
+// and end them.
 package ranges
 
 import (
@@ -14,6 +16,7 @@ import (
 	"fmt"
 	"uuid"
 
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
@@ -23,6 +26,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/internal/taskreporter"
+	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/color"
@@ -181,13 +185,15 @@ func NewModule(ctx context.Context, cfg ModuleConfig) (node.Factory, error) {
 				)
 				return 0
 			}
-			return heap.Create(dispatchEnd(ctx, m.rng, m.report, key))
+			return heap.Create(dispatchEnd(ctx, m.db, m.rng, m.report, key))
 		}).Export(endMemberName)
 	if _, err := builder.Instantiate(ctx); err != nil {
 		return nil, err
 	}
 	return m, nil
 }
+
+func (*module) ModuleName() string { return moduleName }
 
 func (m *module) Create(cfg node.Config) (node.Node, error) {
 	switch cfg.Node.Type {
@@ -206,7 +212,7 @@ func (m *module) Create(cfg node.Config) (node.Node, error) {
 		if err := endSchema.Validate(cfg.Node.Inputs.ValueMap()); err != nil {
 			return nil, errors.Wrap(err, "ranges.end inputs")
 		}
-		return &endNode{State: cfg.State, rng: m.rng, report: m.report}, nil
+		return &endNode{State: cfg.State, db: m.db, rng: m.rng, report: m.report}, nil
 	default:
 		return nil, query.ErrNotFound
 	}
@@ -248,9 +254,9 @@ func dispatchCreate(
 	report taskreporter.Reporter,
 	name, parent, colorHex string,
 ) string {
-	var c *color.Color
+	var c *servicecolor.Ref
 	if colorHex != "" {
-		parsed, err := color.FromCSS(colorHex)
+		parsed, err := color.Parse(colorHex)
 		if err != nil {
 			report(
 				ctx,
@@ -260,7 +266,7 @@ func dispatchCreate(
 			)
 			return ""
 		}
-		c = &parsed
+		c = &servicecolor.Ref{Variant: servicecolor.FixedRef{Value: parsed}}
 	}
 	r := ranger.Range{
 		Name:      name,
@@ -278,7 +284,7 @@ func dispatchCreate(
 			)
 			return ""
 		}
-		r.Parent = &ranger.Range{Key: uid}
+		r.Parent = &uid
 	}
 	if err := db.WithTx(ctx, func(tx gorp.Tx) error {
 		return rng.NewWriter(tx).Create(ctx, &r)
@@ -295,12 +301,13 @@ var endSchema = zyn.Object(map[string]zyn.Schema{
 
 type endNode struct {
 	*node.State
+	db     *gorp.DB
 	rng    *ranger.Service
 	report taskreporter.Reporter
 }
 
 func (n *endNode) Next(ctx node.Context) {
-	key := dispatchEnd(ctx, n.rng, n.report, n.StringInput("key"))
+	key := dispatchEnd(ctx, n.db, n.rng, n.report, n.StringInput("key"))
 	*n.Output(0) = telem.NewSeriesV(key)
 	*n.OutputTime(0) = telem.NewSeriesV(ctx.Now)
 	n.Emit(ctx, 0)
@@ -310,6 +317,7 @@ func (n *endNode) Next(ctx node.Context) {
 // failures as warnings so the task keeps running.
 func dispatchEnd(
 	ctx context.Context,
+	db *gorp.DB,
 	rng *ranger.Service,
 	report taskreporter.Reporter,
 	key string,
@@ -324,11 +332,11 @@ func dispatchEnd(
 		)
 		return ""
 	}
-	if err := rng.Dispatch(ctx, uid, "", []ranger.Action{
-		ranger.NewSetAction(ranger.SetPayload{
+	if err := db.WithTx(ctx, func(tx gorp.Tx) error {
+		return rng.NewWriter(tx).Apply(ctx, uid, ranger.NewSetAction(ranger.SetPayload{
 			Path:  []string{"time_range", "end"},
 			Value: telem.Now(),
-		}),
+		}))
 	}); err != nil {
 		report(ctx, status.VariantWarning, endFailed, err.Error())
 		return ""
@@ -371,7 +379,7 @@ func checkColorLiteral(diags *diagnostics.Diagnostics, expr parser.IExpressionCo
 	if value == "" {
 		return
 	}
-	if _, err := color.FromCSS(value); err != nil {
-		diags.Add(diagnostics.Errorf(expr, "%v", err))
+	if _, err := color.Parse(value); err != nil {
+		diags.Add(codes.FuncArgValue.Atf(expr, "%v", err))
 	}
 }

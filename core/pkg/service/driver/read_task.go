@@ -81,6 +81,10 @@ type ReadTaskConfig struct {
 	//
 	// [REQUIRED]
 	Framer *framer.Service
+	// Channel names the channels in the errors that the statuses of the task show.
+	//
+	// [REQUIRED]
+	Channel *channel.Service
 	alamos.Instrumentation
 	// Channels are the keys of every channel the source writes to.
 	//
@@ -121,6 +125,7 @@ func (c ReadTaskConfig) Override(other ReadTaskConfig) ReadTaskConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Framer = override.Nil(c.Framer, other.Framer)
+	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Channels = override.Slice(c.Channels, other.Channels)
 	if other.Task.Key != uuid.Nil() {
 		c.Task = other.Task
@@ -164,6 +169,7 @@ func NewReadTask(cfgs ...ReadTaskConfig) (*ReadTask, error) {
 	t.Runner, err = NewRunner(RunnerConfig{
 		DB:              cfg.DB,
 		Status:          cfg.Status,
+		Channel:         cfg.Channel,
 		Instrumentation: cfg.Instrumentation,
 		Task:            cfg.Task,
 		Open:            t.open,
@@ -199,12 +205,14 @@ func (t *ReadTask) run(ctx context.Context, r Reader) (err error) {
 	}()
 	// stopped returns the error of a run whose reads are cancelled: nil for a stop.
 	stopped := func() error {
-		if ctx.Err() != nil {
+		select {
+		case <-ctx.Done():
 			return nil
+		default:
+			return context.Cause(readCtx)
 		}
-		return context.Cause(readCtx)
 	}
-	brk, err := breaker.NewBreaker(readCtx, t.cfg.Breaker)
+	brk, err := breaker.NewBreaker(t.cfg.Breaker)
 	if err != nil {
 		return err
 	}
@@ -218,7 +226,7 @@ func (t *ReadTask) run(ctx context.Context, r Reader) (err error) {
 		}
 		if errors.Is(err, ErrTemporary) {
 			t.Report(ctx, "Failed to read data", err)
-			if !brk.Wait() {
+			if !brk.Wait(readCtx) {
 				if readCtx.Err() != nil {
 					return stopped()
 				}
@@ -269,8 +277,7 @@ func (t *ReadTask) openWriter(
 	)
 	sw.InFrom(requests)
 	sw.OutTo(responses)
-	// A routine never starts under a cancelled context, and then never closes its
-	// outlets. The writer runs apart from ctx, so that close always ends it.
+	// The writer runs apart from ctx. Closing the requests stops it.
 	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(t.cfg.Instrumentation))
 	sw.Flow(
 		sCtx, confluence.CloseOutputInletsOnExit(), confluence.RecoverWithErrOnPanic(),

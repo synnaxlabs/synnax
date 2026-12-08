@@ -9,43 +9,144 @@
 
 import "@/schematic/edge/common/segmented/Segmented.css";
 
-import { Color } from "@synnaxlabs/lyra/color";
-import { Flex } from "@synnaxlabs/lyra/flex";
+import type { color, schematic } from "@synnaxlabs/client";
+import { Button } from "@synnaxlabs/lyra/button";
 import { Form as Base } from "@synnaxlabs/lyra/form";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Theming } from "@synnaxlabs/lyra/theming";
-import { type CSSProperties, type ReactElement } from "react";
+import { Text } from "@synnaxlabs/lyra/text";
+import { deep, type xy } from "@synnaxlabs/x";
+import type { ReactElement, ReactNode } from "react";
 
 import { CSS } from "@/css";
-import { type Variant } from "@/schematic/edge/registry";
+import type { Variant } from "@/schematic/edge/registry";
+import { Form as NodeForm } from "@/schematic/node/common/form";
 
-const SELECT_STYLE: CSSProperties = { width: "25rem" };
+const path = deep.path<{
+  strokeColor?: color.Ref;
+  strokeWidth: number;
+  variant: Variant;
+  bends: xy.XY[];
+  segments: schematic.Segment[];
+  label: schematic.EdgeLabel;
+}>();
 
-interface SelectVariantProps extends Omit<
+const LABEL_INPUT_PROPS: Partial<Input.TextProps> = { selectOnFocus: true };
+
+/** Props for the input of a line's width. */
+export const WIDTH_INPUT_PROPS: Partial<Input.NumericProps> = {
+  dragScale: { y: 0.1, x: 0.02 },
+  bounds: { lower: 1, upper: 20 },
+  integer: true,
+  endContent: "px",
+};
+
+export interface SelectVariantProps extends Omit<
   Select.SingleSimpleProps<Variant>,
   "children" | "resourceName"
 > {}
 
-const SelectVariant = (props: SelectVariantProps): ReactElement => (
-  <Select.Simple<Variant> {...props} resourceName="edge type" style={SELECT_STYLE}>
+/** Selects the type of a line. */
+export const SelectVariant = (props: SelectVariantProps): ReactElement => (
+  <Select.Simple<Variant>
+    {...props}
+    resourceName="line type"
+    className={CSS.BE("schematic-edge-form", "type")}
+  >
     <Select.Item itemKey="pipe">Pipe</Select.Item>
-    <Select.Item itemKey="electric">Electrical</Select.Item>
-    <Select.Item itemKey="secondary">Secondary</Select.Item>
+    <Select.Item itemKey="hose">Hose</Select.Item>
     <Select.Item itemKey="jacketed">Jacketed</Select.Item>
-    <Select.Item itemKey="hydraulic">Hydraulic</Select.Item>
-    <Select.Item itemKey="pneumatic">Pneumatic</Select.Item>
+    <Select.Item itemKey="connection">Connection</Select.Item>
+    <Select.Item itemKey="capillary">Capillary</Select.Item>
+    <Select.Item itemKey="electric">Electric signal</Select.Item>
+    <Select.Item itemKey="pneumatic">Pneumatic signal</Select.Item>
+    <Select.Item itemKey="hydraulic">Hydraulic signal</Select.Item>
     <Select.Item itemKey="data">Data</Select.Item>
   </Select.Simple>
 );
 
-export const Form = (): ReactElement => {
-  const theme = Theming.use();
-  return (
-    <Flex.Box className={CSS.B("schematic-edge-form")} align="start" x>
-      <Color.Field path="strokeColor" label="Stroke" fallback={theme.colors.gray.l11} />
-      <Base.Field<Variant> path="variant" label="Variant" padHelpText={false}>
+export interface RouteSectionProps {
+  /** Whether a person drew or dragged any part of the path. Absent when mixed. */
+  manual?: boolean;
+  /** Called when the person resets the path so that the router draws it. */
+  onReset: () => void;
+  /** Shown in the header before the reset button. */
+  note?: ReactNode;
+}
+
+/** Tells whether the router draws the path of one or more lines, and resets it. */
+export const RouteSection = ({
+  manual,
+  onReset,
+  note,
+}: RouteSectionProps): ReactElement => (
+  <Base.Section
+    title="Route"
+    actions={
+      <>
+        {note}
+        {manual !== false && (
+          <Button.Button
+            variant="text"
+            size="small"
+            onClick={onReset}
+            tooltip="Let the router draw the path"
+          >
+            <Icon.Reset />
+            Reset
+          </Button.Button>
+        )}
+      </>
+    }
+  >
+    <Input.Item label="Path" padHelpText={false}>
+      <Text.Text level="p" className={CSS.BE("schematic-edge-form", "route")}>
+        {manual == null ? "Mixed" : manual ? "Manual" : "Automatic"}
+      </Text.Text>
+    </Input.Item>
+  </Base.Section>
+);
+
+const Route = (): ReactElement => {
+  const { set } = Base.useContext();
+  const drawn = Base.useFieldValue(path.bends).length > 0;
+  const dragged = Base.useFieldValue(path.segments).length > 0;
+  const handleReset = () => {
+    set(path.bends, []);
+    set(path.segments, []);
+  };
+  return <RouteSection manual={drawn || dragged} onReset={handleReset} />;
+};
+
+/** Edits a line: its type, color, and width, its label, and its path. */
+export const Form = (): ReactElement => (
+  <Base.Sections x>
+    <Base.Section title="Style">
+      <Base.Field path={path.variant} label="Type" padHelpText={false}>
         {(p) => <SelectVariant {...p} />}
       </Base.Field>
-    </Flex.Box>
-  );
-};
+      <NodeForm.ColorField path={path.strokeColor} label="Color" />
+      <Base.NumericField
+        path={path.strokeWidth}
+        label="Width"
+        padHelpText={false}
+        inputProps={WIDTH_INPUT_PROPS}
+      />
+    </Base.Section>
+    <Base.Section title="Label">
+      <Base.TextField
+        path={path.label.text}
+        label="Text"
+        padHelpText={false}
+        inputProps={LABEL_INPUT_PROPS}
+      />
+      <Base.Field path={path.label.level} label="Size" padHelpText={false}>
+        {({ value, onChange }) => (
+          <Select.Text.Level value={value} onChange={onChange} />
+        )}
+      </Base.Field>
+    </Base.Section>
+    <Route />
+  </Base.Sections>
+);

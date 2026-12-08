@@ -134,6 +134,21 @@ func main() {
 			).To(Equal(uint32(1)))
 			// Line 1: count u32 $= 0
 		})
+
+		It("should jump to a dashed variable declaration", func(ctx SpecContext) {
+			server = MustSucceed(lsp.New(lsp.Config{
+				NewRoot:          func() *symbol.Symbol { return NewRoot(nil) },
+				AllowDashedNames: true,
+			}))
+			server.SetClient(&MockClient{})
+			OpenArcDocument(server, ctx, uri, "func test() {\n"+
+				"    ox-pt-1 f64 := 1.0\n"+
+				"    y := ox-pt-1 + 1.0\n"+
+				"}")
+			locations := Definition(server, ctx, uri, 2, 13)
+			Expect(locations).To(HaveLen(1))
+			Expect(locations[0].Range.Start.Line).To(Equal(uint32(1)))
+		})
 	})
 
 	Describe("Parameter Definitions", func() {
@@ -218,6 +233,28 @@ func main() {
 				// no AST
 				locations := Definition(server, ctx, uri, 1, 12) // myGl|obal
 				Expect(locations).To(BeNil())
+			},
+		)
+	})
+
+	Describe("User modules", func() {
+		It(
+			"should not jump into the module's text for a member at the top level",
+			func(ctx SpecContext) {
+				// The flow sits on lines that f spans in the module's own text.
+				sources := map[string]string{
+					"lib.m": "\n\n\nexport func f() i64 {\n\n\n\n\n    return 1\n}",
+				}
+				server = MustSucceed(lsp.New(lsp.Config{NewRoot: func() *symbol.Symbol {
+					return NewModuleRoot(sources)
+				}}))
+				server.SetClient(&MockClient{})
+				content := "import lib.m\n\n\n\n\ninterval(period=100ms) -> m.f()"
+				OpenArcDocument(server, ctx, uri, content)
+				Expect(Definition(server, ctx, uri, 5, 28)).To(BeNil()) // m.|f
+				locations := Definition(server, ctx, uri, 5, 26)        // |m.f
+				Expect(locations).To(HaveLen(1))
+				Expect(locations[0].Range.Start.Line).To(Equal(uint32(0)))
 			},
 		)
 	})

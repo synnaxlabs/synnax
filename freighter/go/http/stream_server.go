@@ -11,7 +11,9 @@ package http
 
 import (
 	"context"
+	"io"
 	"os"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -24,8 +26,10 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding"
+	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/http"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
 
@@ -36,16 +40,16 @@ import (
 // codecs don't need to carry it on every instance.
 type additionalCodec struct {
 	contentType string
-	new         func() encoding.Codec
+	new         func(context.Context) encoding.Codec
 }
 
 // streamServerOptions configures a streaming HTTP server. Stream handlers can register
-// stateful codecs whose state lives for the duration of a single websocket connection;
+// stateful codecs whose state lives for the duration of a single WebSocket connection;
 // per-request construction is supported.
 type streamServerOptions struct {
-	// additionalCodecs are codecs registered alongside the defaults. They are matched
-	// by content type before the default registry, with a fresh codec instance
-	// constructed per request via the registered factory.
+	// additionalCodecs are the codecs the server can negotiate, matched by content type
+	// in order. JSON is registered first. Each connection gets a fresh codec from the
+	// registered factory.
 	additionalCodecs []additionalCodec
 }
 
@@ -54,17 +58,17 @@ type StreamServerOption func(*streamServerOptions)
 
 // WithAdditionalCodec registers a stream-server codec for the given content type. The
 // constructor is invoked once per matching connection so the codec may be stateful and
-// hold per-stream state. The factory returns an encoding.Codec because the content type
-// is supplied here at registration — stateful codecs don't need a ContentType method on
-// every instance.
+// hold per-stream state. It receives the context of the connection. The factory returns
+// an encoding.Codec because the content type is supplied here at registration —
+// stateful codecs don't need a ContentType method on every instance.
 func WithAdditionalCodec(
 	contentType string,
-	new func() encoding.Codec,
+	newCodec func(context.Context) encoding.Codec,
 ) StreamServerOption {
 	return func(o *streamServerOptions) {
 		o.additionalCodecs = append(o.additionalCodecs, additionalCodec{
 			contentType: contentType,
-			new:         new,
+			new:         newCodec,
 		})
 	}
 }
@@ -72,15 +76,13 @@ func WithAdditionalCodec(
 func withCodec(c http.Codec) StreamServerOption {
 	return WithAdditionalCodec(
 		c.ContentType(),
-		func() encoding.Codec { return c },
+		func(context.Context) encoding.Codec { return c },
 	)
 }
 
 func newStreamServerOptions(opts []StreamServerOption) streamServerOptions {
 	so := streamServerOptions{}
-	for _, c := range defaultCodecs {
-		withCodec(c)(&so)
-	}
+	withCodec(json.Codec)(&so)
 	for _, opt := range opts {
 		opt(&so)
 	}
@@ -91,15 +93,18 @@ type streamServer[RQ, RS freighter.Payload] struct {
 	alamos.Instrumentation
 	serverCtx context.Context
 	streamServerOptions
+	errs    *errors.Codec
 	handler func(context.Context, freighter.ServerStream[RQ, RS]) error
 	wg      *sync.WaitGroup
 	path    string
 	freighter.MiddlewareCollector
-	writeDeadline time.Duration
+	writeDeadline    time.Duration
+	messageSizeLimit int64
+	partSize         int
 }
 
 // Report describes the stream server's protocol and the content types it can negotiate
-// at websocket upgrade time. Content types come from the codecs registered via
+// at WebSocket upgrade time. Content types come from the codecs registered via
 // WithAdditionalCodec.
 func (s *streamServer[RQ, RS]) Report() alamos.Report {
 	encs := lo.Map(s.additionalCodecs, func(ac additionalCodec, _ int) string {
@@ -113,10 +118,10 @@ func (s *streamServer[RQ, RS]) Report() alamos.Report {
 
 func (s *streamServer[RQ, RS]) resolveStreamCodec(
 	contentType string,
-) (encoding.Codec, bool) {
+) (func(context.Context) encoding.Codec, bool) {
 	for _, ac := range s.additionalCodecs {
 		if ac.contentType == contentType {
-			return ac.new(), true
+			return ac.new, true
 		}
 	}
 	return nil, false
@@ -128,34 +133,39 @@ func (s *streamServer[RQ, RS]) BindHandler(
 	s.handler = handler
 }
 
-// fiberHandler handles the incoming websocket connection and upgrades the connection to
-// a websocket connection.
+// fiberHandler handles the incoming WebSocket connection and upgrades the connection to
+// a WebSocket connection.
 func (s *streamServer[RQ, RS]) fiberHandler(upgradeCtx fiber.Ctx) error {
 	// If the caller is hitting this endpoint with a standard HTTP request, tell them
-	// they can only use websockets.
+	// they can only use WebSockets.
 	if !fiberws.IsWebSocketUpgrade(upgradeCtx) {
 		return fiber.ErrUpgradeRequired
 	}
-	// Parse the incoming request context. Used to pull various headers and parameters
-	// from the request (e.g., content-type or authorization). upgradeCtx is only valid
-	// for the lifetime of this function. As this function will exit long before the
-	// stream stops processing values, we need to use the underlying server ctx as the
-	// valid context instead of the fiber context itself.
-	iCtx := parseRequestCtx(s.serverCtx, upgradeCtx, address.Address(s.path), true)
-	headerContentType := iCtx.GetDefault(fiber.HeaderContentType, "").(string)
-	codec, ok := s.resolveStreamCodec(headerContentType)
+	// upgradeCtx is only valid for the lifetime of this function, but its user context
+	// outlives it.
+	iCtx := parseRequestCtx(
+		upgradeCtx.Context(),
+		upgradeCtx,
+		address.Address(s.path),
+		true,
+	)
+	headerContentType, ok := iCtx.GetDefault(fiber.HeaderContentType, "").(string)
 	if !ok {
 		return upgradeCtx.SendStatus(fiber.StatusUnsupportedMediaType)
 	}
-	// Upgrade the connection to a websocket connection.
-	return fiberws.New(func(c *fiberws.Conn) { s.handleSocket(iCtx, codec, c) })(
-		upgradeCtx,
-	)
+	newCodec, ok := s.resolveStreamCodec(headerContentType)
+	if !ok {
+		return upgradeCtx.SendStatus(fiber.StatusUnsupportedMediaType)
+	}
+	return fiberws.New(
+		func(c *fiberws.Conn) { s.handleSocket(iCtx, newCodec, c) },
+		fiberws.Config{Subprotocols: []string{subprotocol}},
+	)(upgradeCtx)
 }
 
 func (s *streamServer[RQ, RS]) handleSocket(
 	ctx freighter.Context,
-	codec encoding.Codec,
+	newCodec func(context.Context) encoding.Codec,
 	c *fiberws.Conn,
 ) {
 	var (
@@ -164,11 +174,18 @@ func (s *streamServer[RQ, RS]) handleSocket(
 		handlerCtx context.Context
 	)
 	defer close(exited)
+	streamCtx, cancel := context.WithCancel(ctx.Context)
+	defer cancel()
+	defer context.AfterFunc(s.serverCtx, cancel)()
+	ctx.Context = streamCtx
+	codec := newCodec(streamCtx)
+	c.SetReadLimit(s.messageSizeLimit)
 	stream := &serverStream[RQ, RS]{streamCore: newStreamCore[RQ, RS](
 		streamCoreConfig{
 			writeDeadline: s.writeDeadline,
 			conn:          c.Conn,
 			codec:         codec,
+			errs:          s.errs,
 			forced:        forced,
 			cause: func() error {
 				if handlerCtx == nil {
@@ -189,10 +206,23 @@ func (s *streamServer[RQ, RS]) handleSocket(
 			oCtx.Params = make(freighter.Params)
 			handlerCtx = ctx.Context
 			go watchForcedEnd(ctx.Context, forced, exited)
-			// Send a confirmation message to the client that the stream is open.
-			if err := stream.send(WSMessage[RS]{Type: WSMessageTypeOpen}); err != nil {
+			interval, err := parseKeepAlive(ctx.Params)
+			if err != nil {
 				return oCtx, err
 			}
+			// A keep-alive before the open ack tells the client that this server
+			// sends them, so the client can start its deadline. Only a client that
+			// asks for keep-alives can join parts.
+			if interval > 0 {
+				stream.parts = partWriter{size: s.partSize, send: stream.sendPart}
+				if err = stream.sendKeepAlive(); err != nil {
+					return oCtx, err
+				}
+			}
+			if err = stream.send(WSMessage[RS]{Type: WSMessageTypeOpen}); err != nil {
+				return oCtx, err
+			}
+			defer stream.keepAlive(interval)()
 			return oCtx, s.handler(ctx, stream)
 		}),
 	)
@@ -226,7 +256,164 @@ func watchForcedEnd(
 	}
 }
 
-type serverStream[RQ, RS freighter.Payload] struct{ streamCore[RQ, RS] }
+// keepAliveParam is the request parameter in which a client asks for keep-alive
+// messages, as an interval in nanoseconds. Zero or no parameter asks for none.
+const keepAliveParam = "keep_alive"
+
+// minKeepAlive keeps a client from making the server send at a high rate.
+const minKeepAlive = time.Second
+
+// keepAlivePrefix starts a keep-alive, which goes out as a text frame. Every other
+// message is a binary frame, so a client can tell a keep-alive apart without decoding
+// it. The elapsed field is the nanoseconds since the first keep-alive of the stream, on
+// a monotonic clock, so the client can age a keep-alive that it receives late.
+const keepAlivePrefix = `{"type":"keep_alive","elapsed":`
+
+func parseKeepAlive(params freighter.Params) (time.Duration, error) {
+	raw, ok := params.Get(keepAliveParam)
+	if !ok {
+		return 0, nil
+	}
+	str, isString := raw.(string)
+	ns, err := strconv.ParseInt(str, 10, 64)
+	v := validate.New("stream")
+	if v.Ternary(
+		keepAliveParam,
+		!isString || err != nil,
+		"must be an integer of nanoseconds",
+	) {
+		return 0, v.Error()
+	}
+	interval := time.Duration(ns)
+	if interval != 0 && v.GreaterThanEq(keepAliveParam, interval, minKeepAlive) {
+		return 0, v.Error()
+	}
+	return interval, nil
+}
+
+// partMarker goes out as a text frame before each part of a message but the last. It
+// says that the next binary frame is a part, and that more parts follow it.
+var partMarker = []byte(`{"type":"part"}`)
+
+// partWriter buffers what it is written into parts of at most size bytes, and passes
+// each full part to send when more bytes follow it.
+type partWriter struct {
+	send func(part []byte) error
+	buf  []byte
+	size int
+}
+
+func (w *partWriter) Write(p []byte) (int, error) {
+	n := len(p)
+	for len(p) > 0 {
+		if len(w.buf) == w.size {
+			if err := w.send(w.buf); err != nil {
+				return n - len(p), err
+			}
+			w.buf = w.buf[:0]
+		}
+		k := min(len(p), w.size-len(w.buf))
+		w.buf = append(w.buf, p[:k]...)
+		p = p[k:]
+	}
+	return n, nil
+}
+
+type serverStream[RQ, RS freighter.Payload] struct {
+	// start is when the first keep-alive went out.
+	start time.Time
+	streamCore[RQ, RS]
+	// parts holds the part of a message that has not gone out yet. It is guarded by
+	// sendMu.
+	parts partWriter
+	// sendMu keeps a message whole: the handler sends one message at a time.
+	sendMu sync.Mutex
+	// mu serializes writes from the handler and the keep-alive ticker. A keep-alive can
+	// go out between the parts of a message.
+	mu sync.Mutex
+}
+
+func (s *serverStream[RQ, RS]) send(msg WSMessage[RS]) error {
+	s.sendMu.Lock()
+	defer s.sendMu.Unlock()
+	if s.parts.size == 0 {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.streamCore.send(msg)
+	}
+	s.parts.buf = s.parts.buf[:0]
+	if err := s.codec.EncodeStream(&s.parts, msg); err != nil {
+		return err
+	}
+	return s.writeFrame(s.parts.buf, false)
+}
+
+func (s *serverStream[RQ, RS]) sendPart(part []byte) error {
+	return s.writeFrame(part, true)
+}
+
+func (s *serverStream[RQ, RS]) writeFrame(data []byte, marked bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.setWriteDeadline(); err != nil {
+		return err
+	}
+	if marked {
+		if err := s.conn.WriteMessage(ws.TextMessage, partMarker); err != nil {
+			return err
+		}
+	}
+	return s.conn.WriteMessage(ws.BinaryMessage, data)
+}
+
+func (s *serverStream[RQ, RS]) sendKeepAlive() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.setWriteDeadline(); err != nil {
+		return err
+	}
+	now := time.Now()
+	if s.start.IsZero() {
+		s.start = now
+	}
+	msg := strconv.AppendInt([]byte(keepAlivePrefix), int64(now.Sub(s.start)), 10)
+	return s.conn.WriteMessage(ws.TextMessage, append(msg, '}'))
+}
+
+// keepAlive sends a keep-alive every interval until the returned function is called.
+// The returned function waits for the last send to finish.
+func (s *serverStream[RQ, RS]) keepAlive(interval time.Duration) (stop func()) {
+	if interval == 0 {
+		return func() {}
+	}
+	var (
+		done   = make(chan struct{})
+		exited = make(chan struct{})
+	)
+	go func() {
+		defer close(exited)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				if err := s.sendKeepAlive(); err != nil {
+					// Ends a handler blocked in Receive. The connection keeps the write
+					// error for its next Send.
+					err = errors.Combine(err, s.conn.SetReadDeadline(time.Now()))
+					s.L.Debug("stopped sending keep-alives", zap.Error(err))
+					return
+				}
+			}
+		}
+	}()
+	return func() {
+		close(done)
+		<-exited
+	}
+}
 
 // Send implements the freighter.ServerStream interface.
 func (s *serverStream[RQ, RS]) Send(res RS) error {
@@ -242,20 +429,20 @@ func (s *serverStream[RQ, RS]) close(err error) (closeErr error) {
 		closeErr = errors.Combine(closeErr, s.streamCore.close())
 	}()
 	if err == nil {
-		err = freighter.EOF
+		err = io.EOF
 	}
 	closeCode := contextCancelledCloseCode
 	if !errors.Is(err, context.Canceled) {
 		closeCode = ws.CloseNormalClosure
 		if err = s.send(WSMessage[RS]{
 			Type: WSMessageTypeClose,
-			Err:  errors.Encode(context.TODO(), err, false),
+			Err:  s.errs.Encode(err, false),
 		}); err != nil {
 			return err
 		}
 	}
 
-	s.peerCloseErr = freighter.ErrStreamClosed
+	s.setPeerError(freighter.ErrStreamClosed)
 
 	// Tell the client we're closing the connection. Make sure to include a write
 	// deadline here in-case the client is stuck.

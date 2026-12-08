@@ -20,23 +20,23 @@ to create disconnect tests like:
         pass
 
 The base class provides the run() method that tests:
-1. Device deletion while task exists
-2. Device reconnection
-3. Task operation after reconnection
-4. Simulator crash and restart
-5. Task operation after simulator restart
+1. The Core refuses to delete a device that a task uses
+2. Task operation after the refused delete
+3. Simulator crash and restart
+4. Task operation after simulator restart
 """
 
 from abc import ABC
+from uuid import UUID
 
 import synnax as sy
 from tests.driver.modbus_read import ModbusReadMixed
 from tests.driver.opcua_read import OPCUAReadMixed
 from tests.driver.simulator_case import SimulatorCase
-from tests.driver.task import ReadTaskCase, ReadTaskT
+from tests.driver.task import ReadTask, ReadTaskCase
 
 
-class DisconnectTask(SimulatorCase, ReadTaskCase[ReadTaskT], ABC):
+class DisconnectTask[ReadTaskT: ReadTask](SimulatorCase, ReadTaskCase[ReadTaskT], ABC):
     """
     Abstract base class providing disconnect/reconnect test behavior.
 
@@ -50,7 +50,6 @@ class DisconnectTask(SimulatorCase, ReadTaskCase[ReadTaskT], ABC):
 
     The class uses these methods from TaskCase:
     - self.assert_sample_count(): Verify task operation
-    - self.assert_device_deleted(): Verify device deletion
     - self.assert_device_exists(): Verify device existence
     - self.fail(): Fail the test with a message
     - self.log(): Log test progress
@@ -63,6 +62,18 @@ class DisconnectTask(SimulatorCase, ReadTaskCase[ReadTaskT], ABC):
     - self.simulator_process: Running simulator process
     """
 
+    def device_key(self) -> str:
+        """Return the key of the device that the task uses."""
+        return self.client.devices.retrieve(name=self.device_name).key
+
+    def delete_device(self, key: str) -> None:
+        """Delete the device that the task uses."""
+        self.client.devices.delete([key])
+
+    def assert_device_kept(self, key: str) -> None:
+        """Assert that the device that the task uses still exists."""
+        self.assert_device_exists(device_key=key)
+
     def run(self) -> None:
         """Execute the disconnect/reconnect test sequence."""
         if self.tsk is None:
@@ -70,41 +81,51 @@ class DisconnectTask(SimulatorCase, ReadTaskCase[ReadTaskT], ABC):
 
         client = self.client
         tsk = self.tsk
-        device = client.devices.retrieve(name=self.device_name)
+        device_key = self.device_key()
 
-        self.log("Test 1 - Delete Device")
-        client.devices.delete([device.key])
-        self.assert_device_deleted(device_key=device.key)
+        self.log("Test 1 - Delete Device Used by Task")
+        try:
+            self.delete_device(device_key)
+        except sy.ValidationError as e:
+            assert "because task" in str(e), f"Refusal should name the task, got {e}"
+            self.log(f"  Correctly refused: {e}")
+        else:
+            self.fail("Core deleted a device that a task uses")
+        self.assert_device_kept(device_key)
 
-        self.log("Test 2 - Reconnect Device")
-        reconnected_device = client.devices.create(device)
-        self.assert_device_exists(device_key=reconnected_device.key)
-        sy.sleep(3)  # Give the driver time to reconnect
-
-        self.log("Test 3 - Run Task After Device Reconnection")
+        self.log("Test 2 - Run Task After Refused Delete")
         client.tasks.configure(tsk)
         self.assert_sample_count(task=tsk, strict=False)
 
-        self.log("Test 4 - Kill Simulator")
+        self.log("Test 3 - Kill Simulator")
         if self.simulator_process is None:
             self.fail("Simulator process not found")
         self.cleanup_simulator()
 
-        self.log("Test 5 - Restart Simulator")
+        self.log("Test 4 - Restart Simulator")
         self.start_simulator()
 
-        self.log("Test 6 - Run Task")
+        self.log("Test 5 - Run Task")
         client.tasks.configure(tsk)
         self.assert_sample_count(task=tsk, strict=False)
-
-        client.devices.delete([reconnected_device.key])
-        self.assert_device_deleted(device_key=reconnected_device.key)
 
 
 class DisconnectOpcua(DisconnectTask[sy.opcua.ReadTask], OPCUAReadMixed):
     """
     OPC UA disconnect/reconnect test.
     """
+
+    def device_key(self) -> str:
+        return str(self.client.opcua.servers.retrieve(name=self.device_name).key)
+
+    def delete_device(self, key: str) -> None:
+        self.client.opcua.servers.delete([UUID(key)])
+
+    def assert_device_kept(self, key: str) -> None:
+        try:
+            self.client.opcua.servers.retrieve(key=UUID(key))
+        except sy.NotFoundError as e:
+            raise AssertionError(f"Server {key} does not exist") from e
 
 
 class DisconnectModbus(DisconnectTask[sy.modbus.ReadTask], ModbusReadMixed):

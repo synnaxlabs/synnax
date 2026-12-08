@@ -8,40 +8,48 @@
 #  included in the file licenses/APL.txt.
 
 
-from console.schematic.symbol import Option, Symbol
+from console.schematic.symbol import Symbol
 
 
 class Select(Symbol):
     """Schematic select symbol (dropdown, Set button, and optional read-back)"""
 
     _symbol_group: str | None = "General"
+    _enumeration_tab: str = "control"
 
     def __init__(
         self,
         *,
         label: str,
         channel_name: str,
-        options: list[Option] | None = None,
+        state_channel_name: str | None = None,
+        enumeration: str | None = None,
     ):
         """Initialize a select symbol with configuration.
 
-        Args:
-            label: Display label for the symbol
-            channel_name: Channel name for the select output
-            options: List of option dicts with "name" and "value" keys
+        :param label: Display label for the symbol
+        :param channel_name: Channel name for the select output
+        :param state_channel_name: Channel name for the read-back (optional)
+        :param enumeration: Name of the enumeration whose entries the symbol draws
         """
         super().__init__(label=label, symbol_type="Select", rotatable=False)
         self.channel_name = channel_name
-        self.options = options or []
+        self.state_channel_name = state_channel_name
+        self.enumeration = enumeration
 
     def _apply_properties(self) -> None:
-        self.set_properties(channel_name=self.channel_name, options=self.options)
+        self.set_properties(
+            channel_name=self.channel_name,
+            state_channel_name=self.state_channel_name,
+        )
+        if self.enumeration is not None:
+            self.set_enumeration(self.enumeration)
 
     def set_properties(
         self,
         *,
         channel_name: str | None = None,
-        options: list[Option] | None = None,
+        state_channel_name: str | None = None,
     ) -> None:
         self.click()
         self.notifications.close_all()
@@ -52,29 +60,15 @@ class Select(Symbol):
             self.page.get_by_text("Control").last.dispatch_event("click")
             self.set_channel(section="Command", channel_name=channel_name)
 
-        if options is not None and len(options) > 0:
-            self.click()
+        if state_channel_name is not None:
             self.page.get_by_text("Properties").dispatch_event("click")
-            self.page.get_by_text("Options", exact=True).dispatch_event("click")
-            for i, option in enumerate(options):
-                if i == 0:
-                    self.page.get_by_text("Add an option").dispatch_event("click")
-                else:
-                    self.page.get_by_text("Add option", exact=True).dispatch_event(
-                        "click"
-                    )
-                items = self.page.locator(".lyra-list__item").all()
-                last_item = items[-1]
-                name_input = last_item.locator("input").first
-                name_input.fill(option["name"])
-                value_input = last_item.locator("input").nth(1)
-                value_input.fill(str(option["value"]))
+            self.page.get_by_text("Control").last.dispatch_event("click")
+            self.set_channel(section="State", channel_name=state_channel_name)
 
     def send(self, option_name: str) -> None:
         """Select an option from the dropdown and click Set.
 
-        Args:
-            option_name: The display name of the option to select
+        :param option_name: The display name of the option to select
         """
         self._disable_edit_mode()
         self.notifications.close_all()

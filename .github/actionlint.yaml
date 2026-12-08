@@ -9,30 +9,51 @@
 
 self-hosted-runner:
   labels:
+    - hitl
     - macos-build-bot
-    - ubuntu-agent-bot
+    - review
     - ubuntu-build-bot
+    - ubuntu-cpp-bot
     - ubuntu-test-bot
     - windows-build-bot
     - windows-test-bot
 
 config-variables:
   - AGENT_DEFAULT
+  - AGENT_REVIEWER
   - AGENT_LOGINS
   - AGENT_RUNNER_ROLE_ARN
+  - AGENT_TRANSCRIPT_PUBLIC_KEY
   - BAZEL_REMOTE_CACHE_GRPC_URL
+  - CLAUDE_CODE_CLIENT_ID
+  - CODEX_CLIENT_ID
   - NIGHTLY_TRIAGE_ENABLED
+  - PREVIEW_DEVICES
   - PREVIEW_DOMAIN
   - PREVIEW_INSTANCE_ID
   - PREVIEW_REGION
   - PREVIEW_ROLE_ARN
+  - PREVIEW_SKIP_CORE_BUILD
+  - RELEASE_CLIENT_ID
+  - RUNNERS_GH_CLIENT_ID
   - S3_CACHE_BUCKET
   - S3_CACHE_REGION
+  - SECURITY_REPORT_PUBLIC_KEY
+  - SEDOSAUR_CLIENT_ID
   - TURBO_TEAM
-  - WINDOWS_TEST_BOTS
+  - UBUNTU_TEST_BOTS
 
 paths:
+  .github/workflows/build.synnax.yaml:
+    ignore:
+      # sign-ml-dsa reads the secret from the release-signing environment, which a
+      # caller cannot pass and actionlint does not know.
+      - 'property "release_ml_dsa_key" is not defined'
   .github/workflows/cancel.merge-group.yaml:
     ignore:
       # GitHub sends the destroyed type, but actionlint knows only checks_requested.
       - 'invalid activity type "destroyed"'
+  .github/workflows/deploy.docs.yaml:
+    ignore:
+      # GitHub accepts queue: max, but actionlint does not know the key.
+      - 'unexpected key "queue" for "concurrency" section'

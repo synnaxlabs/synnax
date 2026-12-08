@@ -23,7 +23,7 @@ var _ = Describe("StructurallyEqual", func() {
 		GinkgoHelper()
 		table := resolution.NewTable()
 		diag := analyzer.AnalyzeSeeded(
-			GinkgoT().Context(), source,
+			source,
 			"schemas/synnax/channel.oracle", "channel",
 			testutil.NewMockFileLoader(), table,
 		)
@@ -99,6 +99,29 @@ var _ = Describe("StructurallyEqual", func() {
 		)).To(BeTrue())
 	})
 
+	It("Should equate a duration default with its nanoseconds", func() {
+		loader := testutil.NewMockFileLoader()
+		loader.Files["schemas/x/telem"] = "TimeSpan int64"
+		analyzeSpan := func(def string) *resolution.Table {
+			GinkgoHelper()
+			table := resolution.NewTable()
+			diag := analyzer.AnalyzeSeeded(
+				"import \"schemas/x/telem\"\nRow struct {\n\tt telem.TimeSpan = "+
+					def+"\n}\n",
+				"schemas/synnax/channel.oracle", "channel", loader, table,
+			)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			return table
+		}
+		a, b, c := analyzeSpan("5000000000"), analyzeSpan("5s"), analyzeSpan("6s")
+		Expect(schemadiff.StructurallyEqual(
+			typeOf(a, "Row"), typeOf(b, "Row"), a, b,
+		)).To(BeTrue())
+		Expect(schemadiff.StructurallyEqual(
+			typeOf(b, "Row"), typeOf(c, "Row"), b, c,
+		)).To(BeFalse())
+	})
+
 	It("Should distinguish enums by member list", func() {
 		a := analyze("State enum {\n\tidle = 0\n}\n")
 		b := analyze("State enum {\n\tidle = 0\n\trunning = 1\n}\n")
@@ -113,5 +136,52 @@ var _ = Describe("StructurallyEqual", func() {
 		Expect(schemadiff.StructurallyEqual(
 			typeOf(a, "State"), typeOf(b, "State"), a, b,
 		)).To(BeTrue())
+	})
+
+	Describe("Field types from another resource", func() {
+		const state = "State enum {\n\tidle = 0\n\trunning = 1\n}\n"
+		analyzeWithShared := func(source string) *resolution.Table {
+			GinkgoHelper()
+			table := resolution.NewTable()
+			loader := testutil.NewMockFileLoader().Add("schemas/synnax/shared", state)
+			diag := analyzer.AnalyzeSeeded(
+				source,
+				"schemas/synnax/channel.oracle", "channel", loader, table,
+			)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			return table
+		}
+
+		It("Should distinguish a field whose type moves to another resource", func() {
+			a := analyzeWithShared(state + "Channel struct {\n\tstate State\n}\n")
+			b := analyzeWithShared(
+				"import \"schemas/synnax/shared\"\n\n" +
+					"Channel struct {\n\tstate shared.State\n}\n",
+			)
+			Expect(schemadiff.StructurallyEqual(
+				typeOf(a, "Channel"), typeOf(b, "Channel"), a, b,
+			)).To(BeFalse())
+		})
+
+		It("Should distinguish a list whose element moves to another resource", func() {
+			a := analyzeWithShared(state + "Channel struct {\n\tstates State[]\n}\n")
+			b := analyzeWithShared(
+				"import \"schemas/synnax/shared\"\n\n" +
+					"Channel struct {\n\tstates shared.State[]\n}\n",
+			)
+			Expect(schemadiff.StructurallyEqual(
+				typeOf(a, "Channel"), typeOf(b, "Channel"), a, b,
+			)).To(BeFalse())
+		})
+
+		It("Should equate fields that name the same imported type", func() {
+			source := "import \"schemas/synnax/shared\"\n\n" +
+				"Channel struct {\n\tstate shared.State\n}\n"
+			a := analyzeWithShared(source)
+			b := analyzeWithShared(source)
+			Expect(schemadiff.StructurallyEqual(
+				typeOf(a, "Channel"), typeOf(b, "Channel"), a, b,
+			)).To(BeTrue())
+		})
 	})
 })

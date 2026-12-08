@@ -34,12 +34,13 @@ import (
 	"github.com/synnaxlabs/arc/stl/wasm"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
-	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
 )
@@ -79,6 +80,7 @@ var _ = Describe("ConvertLiteralValue", func() {
 // testHarness encapsulates common test setup for wasm module tests.
 type testHarness struct {
 	factory      node.Factory
+	module       *wasm.Module
 	state        *node.ProgramState
 	wasmRT       wazero.Runtime
 	guest        api.Module
@@ -100,39 +102,53 @@ func newHarness(
 	channelDigests ...channels.Digest,
 ) *testHarness {
 	GinkgoHelper()
+	return newHarnessOn(
+		ctx, wazero.NewRuntimeConfigCompiler(), g, chans, channelDigests...,
+	)
+}
+
+// newHarnessOn creates a test harness whose guest runs on a runtime with cfg.
+func newHarnessOn(
+	ctx context.Context,
+	cfg wazero.RuntimeConfig,
+	g arc.Graph,
+	chans []symbol.Symbol,
+	channelDigests ...channels.Digest,
+) *testHarness {
+	GinkgoHelper()
 	prog := MustSucceed(arc.CompileGraph(ctx, g, NewRoot(nil, chans...)))
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil, chans...))
 	Expect(diagnostics.Ok()).To(BeTrue())
-	s := node.New(analyzed)
+	s := MustSucceed(node.New(analyzed))
 
 	stringsState := stlstrings.NewProgramState()
 	seriesState := series.NewProgramState()
 	channelState := channels.NewProgramState(channelDigests)
 
-	wasmRT := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler())
+	wasmRT := wazero.NewRuntimeWithConfig(ctx, cfg)
 	statefulMod := MustSucceed(stateful.NewHost(ctx, wasmRT, seriesState, stringsState))
-	_, _ = series.NewHost(ctx, wasmRT, seriesState)
+	MustSucceed(series.NewHost(ctx, wasmRT, seriesState))
 	stringsMod := MustSucceed(stlstrings.NewHost(ctx, wasmRT, stringsState, nil))
 	mathMod := MustSucceed(stlmath.NewHost(ctx, wasmRT))
 	errorsMod := MustSucceed(stlerrors.NewHost(ctx, wasmRT, nil))
-	_, _ = stltime.NewHost(ctx, wasmRT)
-	channelMod, _ := channels.NewHost(ctx, wasmRT, channelState, stringsState)
+	MustSucceed(stltime.NewHost(ctx, wasmRT, stringsState, discardReport))
+	channelMod := MustSucceed(channels.NewHost(ctx, wasmRT, channelState, stringsState))
 
 	guest := MustSucceed(wasmRT.Instantiate(ctx, prog.WASM))
 	stringsMod.SetMemory(guest.Memory())
 	errorsMod.SetMemory(guest.Memory())
 
-	factory := node.CompoundFactory{
-		&wasm.Module{
-			Module:        guest,
-			Memory:        guest.Memory(),
-			Strings:       stringsState,
-			NodeKeySetter: statefulMod,
-		},
-		channelMod,
-		mathMod,
+	module := &wasm.Module{
+		Module:        guest,
+		Memory:        guest.Memory(),
+		Strings:       stringsState,
+		Channels:      channelState,
+		NodeKeySetter: statefulMod,
+		BatchCapacity: wasm.DefaultBatchCapacity,
 	}
+	factory := node.CompoundFactory{module, channelMod, mathMod}
 	return &testHarness{
+		module:       module,
 		graph:        g,
 		prog:         prog,
 		analyzed:     analyzed,
@@ -224,16 +240,13 @@ func newTextHarness(
 	channelDigests ...channels.Digest,
 ) *testHarness {
 	GinkgoHelper()
-	parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 	root := symbol.NewRoot(nil, stl.NewSymbols())
 	for i := range chans {
 		s := chans[i]
 		root.Parent.AddChild(&s)
 	}
-	analyzed, diagnostics := text.Analyze(ctx, parsedText, root)
-	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-	prog := MustSucceed(text.Compile(ctx, analyzed))
-	s := node.New(analyzed)
+	prog := MustSucceed(arc.CompileText(ctx, arc.Text{Raw: source}, root))
+	s := MustSucceed(node.New(prog.IR))
 
 	stringsState := stlstrings.NewProgramState()
 	seriesState := series.NewProgramState()
@@ -241,30 +254,30 @@ func newTextHarness(
 
 	wasmRT := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler())
 	statefulMod := MustSucceed(stateful.NewHost(ctx, wasmRT, seriesState, stringsState))
-	_, _ = series.NewHost(ctx, wasmRT, seriesState)
+	MustSucceed(series.NewHost(ctx, wasmRT, seriesState))
 	stringsMod := MustSucceed(stlstrings.NewHost(ctx, wasmRT, stringsState, nil))
 	mathMod := MustSucceed(stlmath.NewHost(ctx, wasmRT))
 	errorsMod := MustSucceed(stlerrors.NewHost(ctx, wasmRT, nil))
-	_, _ = stltime.NewHost(ctx, wasmRT)
-	channelMod, _ := channels.NewHost(ctx, wasmRT, channelState, stringsState)
+	MustSucceed(stltime.NewHost(ctx, wasmRT, stringsState, discardReport))
+	channelMod := MustSucceed(channels.NewHost(ctx, wasmRT, channelState, stringsState))
 
 	guest := MustSucceed(wasmRT.Instantiate(ctx, prog.WASM))
 	stringsMod.SetMemory(guest.Memory())
 	errorsMod.SetMemory(guest.Memory())
 
-	factory := node.CompoundFactory{
-		&wasm.Module{
-			Module:        guest,
-			Memory:        guest.Memory(),
-			Strings:       stringsState,
-			NodeKeySetter: statefulMod,
-		},
-		channelMod,
-		mathMod,
+	module := &wasm.Module{
+		Module:        guest,
+		Memory:        guest.Memory(),
+		Strings:       stringsState,
+		Channels:      channelState,
+		NodeKeySetter: statefulMod,
+		BatchCapacity: wasm.DefaultBatchCapacity,
 	}
+	factory := node.CompoundFactory{module, channelMod, mathMod}
 	return &testHarness{
+		module:       module,
 		prog:         prog,
-		analyzed:     analyzed,
+		analyzed:     prog.IR,
 		state:        s,
 		wasmRT:       wasmRT,
 		guest:        guest,
@@ -483,7 +496,7 @@ var _ = Describe("WASM", func() {
 				).To(Equal([]int64{11, 22, 13, 24, 15}))
 				Expect(
 					h.OutputTime("add", 0),
-				).To(telem.MatchSeries(telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5)))
+				).To(MatchSeries(telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5)))
 			},
 		)
 
@@ -608,9 +621,9 @@ var _ = Describe("WASM", func() {
 			)
 			h.Execute(ctx, "div")
 			Expect(h.Errors()).To(HaveLen(1))
-			Expect(h.Errors()[0]).To(MatchError(ContainSubstring(
-				"WASM execution failed in node div",
-			)))
+			Expect(h.Errors()[0]).To(MatchError(
+				"WASM execution failed in node div at sample 0/1: integer divide by zero",
+			))
 			Expect(h.Done()).To(BeFalse())
 		})
 	})
@@ -1050,6 +1063,51 @@ var _ = Describe("WASM", func() {
 			).To(Equal([]float64{25.0, 50.0}))
 		})
 
+		It("Should decode a stored non-finite parameter", func(ctx SpecContext) {
+			g := arc.Graph{
+				Functions: []ir.Function{
+					{
+						Key: "scale",
+						Inputs: types.Params{
+							{Name: "value", Type: types.F64()},
+							{Name: "factor", Type: types.F64(), Value: "-Infinity"},
+						},
+						Outputs: types.Params{
+							{Name: ir.DefaultOutputParam, Type: types.F64()},
+						},
+						Body: ir.Body{Raw: `{ return value * factor }`},
+					},
+					{
+						Key: "value",
+						Outputs: types.Params{
+							{Name: ir.DefaultOutputParam, Type: types.F64()},
+						},
+						Body: ir.Body{Raw: `{ return 1.0 }`},
+					},
+				},
+				Nodes: []graph.Node{{Key: "value"}, {Key: "scale"}},
+				Inputs: map[string]msgpack.EncodedJSON{
+					"value": {"type": "value"},
+					"scale": {"type": "scale"},
+				},
+				Edges: graph.Edges{
+					{
+						Source: ir.Handle{
+							Node:  "value",
+							Param: ir.DefaultOutputParam,
+						},
+						Target: ir.Handle{Node: "scale", Param: "value"},
+					},
+				},
+			}
+			h := newHarness(ctx, g, nil)
+			DeferCleanup(h.Close)
+			h.SetInput("value", 0, telem.NewSeriesV(2.0), telem.NewSeriesSecondsTSV(1))
+			h.Execute(ctx, "scale")
+			Expect(h.Output("scale", 0).Unmarshal[float64]()).
+				To(Equal([]float64{math.Inf(-1)}))
+		})
+
 		It(
 			"Should allow overriding optional parameter with connected edge",
 			func(ctx SpecContext) {
@@ -1156,7 +1214,7 @@ var _ = Describe("WASM", func() {
 				}
 
 				source := `
-func emit_period(period i64 ns) {trigger f32} i64 {
+func emit_period(period i64 ns) {trigger f32} i64 ns {
     return period
 }
 
@@ -2875,7 +2933,7 @@ sequence main {
 						Flush(telem.Frame[uint32]{}, flushNow)
 					Expect(changed).To(BeTrue())
 					Expect(fr.Get(100).Series).To(HaveLen(1))
-					Expect(fr.Get(100).Series[0]).To(telem.MatchSeriesDataV[int32](42))
+					Expect(fr.Get(100).Series[0]).To(MatchSeriesDataV[int32](42))
 				},
 			)
 		})
@@ -2909,7 +2967,7 @@ sequence main {
 						Flush(telem.Frame[uint32]{}, flushNow)
 					Expect(changed).To(BeTrue())
 					Expect(fr.Get(100).Series).To(HaveLen(1))
-					Expect(fr.Get(100).Series[0]).To(telem.MatchSeriesDataV[int32](99))
+					Expect(fr.Get(100).Series[0]).To(MatchSeriesDataV[int32](99))
 					Expect(fr.Get(101).Series).To(HaveLen(1))
 					Expect(fr.Get(101).Series[0].Len()).To(Equal(int64(1)))
 					ts := fr.Get(101).Series[0].Unmarshal[telem.TimeStamp]()
@@ -2946,11 +3004,11 @@ sequence main {
 						flushNow,
 					)
 					Expect(changed).To(BeTrue())
-					Expect(highest).To(Equal(telem.TimeStamp(flushNow)))
+					Expect(highest).To(Equal(flushNow))
 					Expect(fr.Get(201).Series).To(HaveLen(1))
 					Expect(
 						fr.Get(201).Series[0],
-					).To(telem.MatchSeries(telem.NewSeriesV(telem.TimeStamp(flushNow))))
+					).To(MatchSeries(telem.NewSeriesV(flushNow)))
 				},
 			)
 
@@ -2989,10 +3047,10 @@ sequence main {
 						Flush(telem.Frame[uint32]{}, flushNow)
 					Expect(changed).To(BeTrue())
 					Expect(fr.Get(10).Series).To(HaveLen(1))
-					Expect(fr.Get(10).Series[0]).To(telem.MatchSeriesDataV[int32](15))
+					Expect(fr.Get(10).Series[0]).To(MatchSeriesDataV[int32](15))
 					Expect(fr.Get(11).Series).To(HaveLen(1))
 					Expect(fr.Get(20).Series).To(HaveLen(1))
-					Expect(fr.Get(20).Series[0]).To(telem.MatchSeriesDataV[int32](100))
+					Expect(fr.Get(20).Series[0]).To(MatchSeriesDataV[int32](100))
 					Expect(fr.Get(21).Series).To(HaveLen(1))
 				},
 			)
@@ -3076,7 +3134,7 @@ sequence main {
 					Flush(telem.Frame[uint32]{}, flushNow)
 				Expect(changed).To(BeTrue())
 				Expect(fr.Get(700).Series).To(HaveLen(1))
-				Expect(fr.Get(700).Series[0]).To(telem.MatchSeriesDataV[int32](-50000))
+				Expect(fr.Get(700).Series[0]).To(MatchSeriesDataV[int32](-50000))
 				Expect(fr.Get(701).Series).To(HaveLen(1))
 			})
 
@@ -3106,7 +3164,7 @@ sequence main {
 					Flush(telem.Frame[uint32]{}, flushNow)
 				Expect(changed).To(BeTrue())
 				Expect(fr.Get(800).Series).To(HaveLen(1))
-				Expect(fr.Get(800).Series[0]).To(telem.MatchSeriesDataV[uint8](255))
+				Expect(fr.Get(800).Series[0]).To(MatchSeriesDataV[uint8](255))
 				Expect(fr.Get(801).Series).To(HaveLen(1))
 			})
 		})
@@ -3138,7 +3196,7 @@ sequence main {
 					Flush(telem.Frame[uint32]{}, flushNow)
 				Expect(changed).To(BeTrue())
 				Expect(fr.Get(1100).Series).To(HaveLen(1))
-				Expect(fr.Get(1100).Series[0]).To(telem.MatchSeriesDataV(3.14159))
+				Expect(fr.Get(1100).Series[0]).To(MatchSeriesDataV(3.14159))
 				Expect(fr.Get(1101).Series).To(HaveLen(1))
 			})
 
@@ -3170,7 +3228,7 @@ sequence main {
 				Expect(fr.Get(1200).Series).To(HaveLen(1))
 				Expect(
 					fr.Get(1200).Series[0],
-				).To(telem.MatchSeriesDataV[float32](2.718))
+				).To(MatchSeriesDataV[float32](2.718))
 				Expect(fr.Get(1201).Series).To(HaveLen(1))
 			})
 		})
@@ -3220,6 +3278,142 @@ sequence main {
 					Expect(fr.Get(0).Series).To(BeEmpty())
 				},
 			)
+		})
+
+		DescribeTable(
+			"Should refuse to create a node without a required state",
+			func(m *wasm.Module, msg string) {
+				Expect(m.Create(node.Config{})).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(msg),
+				))
+			},
+			Entry(
+				"strings",
+				&wasm.Module{
+					Channels:      channels.NewProgramState(nil),
+					BatchCapacity: wasm.DefaultBatchCapacity,
+				},
+				"strings: must be non-nil",
+			),
+			Entry(
+				"channels",
+				&wasm.Module{
+					Strings:       stlstrings.NewProgramState(),
+					BatchCapacity: wasm.DefaultBatchCapacity,
+				},
+				"channels: must be non-nil",
+			),
+		)
+
+		Describe("Writes that do not convert", func() {
+			const badErr = `write to channel 950: value "not-a-uuid" of a string ` +
+				`series is not a uuid`
+			chans := []symbol.Symbol{
+				{
+					Name: "bad_ch",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.String()),
+					ID:   950,
+				},
+				{
+					Name: "later_ch",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F32()),
+					ID:   951,
+				},
+			}
+			digests := []channels.Digest{
+				{Key: 950, DataType: telem.UUIDT},
+				{Key: 951, DataType: telem.Float32T},
+			}
+			f32Out := types.Params{{Name: ir.DefaultOutputParam, Type: types.F32()}}
+
+			DescribeTable(
+				"Should drop the write, report it, and run the rest of the call",
+				func(ctx SpecContext, in telem.Series) {
+					g := arc.Graph{
+						Functions: []ir.Function{
+							{
+								Key:     "write",
+								Inputs:  types.Params{{Name: "x", Type: types.F32()}},
+								Outputs: f32Out,
+								Body: ir.Body{Raw: `{
+									bad_ch = "not-a-uuid"
+									later_ch = x
+									return x
+								}`},
+							},
+							{
+								Key:     "src",
+								Outputs: f32Out,
+								Body:    ir.Body{Raw: `{ return 1.0 }`},
+							},
+						},
+						Nodes: []graph.Node{{Key: "src"}, {Key: "write"}},
+						Inputs: map[string]msgpack.EncodedJSON{
+							"src":   {"type": "src"},
+							"write": {"type": "write"},
+						},
+						Edges: graph.Edges{{
+							Source: ir.Handle{
+								Node:  "src",
+								Param: ir.DefaultOutputParam,
+							},
+							Target: ir.Handle{Node: "write", Param: "x"},
+						}},
+					}
+					h := newHarness(ctx, g, chans, digests...)
+					DeferCleanup(h.Close)
+					h.SetInput("src", 0, in, stamps(in.Len()))
+					h.Execute(ctx, "write")
+					Expect(h.Errors()).To(HaveExactElements(MatchError(badErr)))
+					Expect(h.Done()).To(BeTrue())
+					Expect(h.Output("write", 0).Data).To(Equal(in.Data))
+					fr, _, _ := h.ChannelState().Flush(telem.Frame[uint32]{}, flushNow)
+					Expect(fr.Get(950).Series).To(BeEmpty())
+					var later []byte
+					for _, s := range fr.Get(951).Series {
+						later = append(later, s.Data...)
+					}
+					Expect(later).To(Equal(in.Data))
+				},
+				Entry("per-sample", telem.NewSeriesV[float32](7)),
+				Entry("batched", telem.NewSeriesV[float32](7, 8, 9)),
+			)
+
+			It("Should report the write only to the node that made it", func(
+				ctx SpecContext,
+			) {
+				g := arc.Graph{
+					Functions: []ir.Function{
+						{
+							Key:     "bad",
+							Outputs: f32Out,
+							Body: ir.Body{Raw: `{
+								bad_ch = "not-a-uuid"
+								return 1.0
+							}`},
+						},
+						{
+							Key:     "good",
+							Outputs: f32Out,
+							Body:    ir.Body{Raw: `{ return 2.0 }`},
+						},
+					},
+					Nodes: []graph.Node{{Key: "bad"}, {Key: "good"}},
+					Inputs: map[string]msgpack.EncodedJSON{
+						"bad":  {"type": "bad"},
+						"good": {"type": "good"},
+					},
+				}
+				h := newHarness(ctx, g, chans, digests...)
+				DeferCleanup(h.Close)
+				h.Execute(ctx, "bad")
+				Expect(h.Errors()).To(HaveExactElements(MatchError(badErr)))
+				h.Execute(ctx, "good")
+				Expect(h.Errors()).To(BeEmpty())
+			})
 		})
 
 		Describe("Comparison with Declarative Writes", func() {
@@ -3393,7 +3587,7 @@ sequence main {
 				fr, _, changed := h.ChannelState().
 					Flush(telem.Frame[uint32]{}, flushNow)
 				Expect(changed).To(BeTrue())
-				Expect(fr.Get(100).Series[0]).To(telem.MatchSeriesDataV[int32](1))
+				Expect(fr.Get(100).Series[0]).To(MatchSeriesDataV[int32](1))
 
 				h.SetInput(
 					"trigger_source",
@@ -3404,7 +3598,7 @@ sequence main {
 				n.Next(nCtx)
 				fr, _, changed = h.ChannelState().Flush(telem.Frame[uint32]{}, flushNow)
 				Expect(changed).To(BeTrue())
-				Expect(fr.Get(100).Series[0]).To(telem.MatchSeriesDataV[int32](2))
+				Expect(fr.Get(100).Series[0]).To(MatchSeriesDataV[int32](2))
 			},
 		)
 	})
@@ -4326,7 +4520,7 @@ input_ch -> writer(output=write_target) -> sink_ch
 					Flush(telem.Frame[uint32]{}, flushNow)
 				Expect(changed).To(BeTrue())
 				Expect(fr.Get(200).Series).To(HaveLen(1))
-				Expect(fr.Get(200).Series[0]).To(telem.MatchSeriesDataV[float32](50.0))
+				Expect(fr.Get(200).Series[0]).To(MatchSeriesDataV[float32](50.0))
 			},
 		)
 
@@ -4391,7 +4585,7 @@ input_ch -> writer(output=write_target) -> sink_ch
 					Flush(telem.Frame[uint32]{}, flushNow)
 				Expect(changed).To(BeTrue())
 				Expect(fr.Get(200).Series).To(HaveLen(1))
-				Expect(fr.Get(200).Series[0]).To(telem.MatchSeriesDataV[float32](30.0))
+				Expect(fr.Get(200).Series[0]).To(MatchSeriesDataV[float32](30.0))
 			},
 		)
 
@@ -4452,7 +4646,7 @@ input_ch -> writer() -> sink_ch
 					Flush(telem.Frame[uint32]{}, flushNow)
 				Expect(changed).To(BeTrue())
 				Expect(fr.Get(200).Series).To(HaveLen(1))
-				Expect(fr.Get(200).Series[0]).To(telem.MatchSeriesDataV[float32](20.0))
+				Expect(fr.Get(200).Series[0]).To(MatchSeriesDataV[float32](20.0))
 			},
 		)
 
@@ -4516,7 +4710,7 @@ input_ch -> writer() -> sink_ch
 					Flush(telem.Frame[uint32]{}, flushNow)
 				Expect(changed).To(BeTrue())
 				Expect(fr.Get(200).Series).To(HaveLen(1))
-				Expect(fr.Get(200).Series[0]).To(telem.MatchSeriesDataV[float32](20.0))
+				Expect(fr.Get(200).Series[0]).To(MatchSeriesDataV[float32](20.0))
 			},
 		)
 
@@ -4586,7 +4780,7 @@ input_ch -> writer() -> sink_ch
 				Expect(fr.Get(200).Series).To(HaveLen(1))
 				Expect(
 					fr.Get(200).Series[0],
-				).To(telem.MatchSeriesDataV[float32](20.0, 30.0))
+				).To(MatchSeriesDataV[float32](20.0, 30.0))
 			},
 		)
 

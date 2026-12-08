@@ -18,11 +18,28 @@ import "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
 type Performance = versions.Performance
 
 const (
-	PerformanceAuto   Performance = versions.PerformanceAuto
-	PerformanceLow    Performance = versions.PerformanceLow
+	// PerformanceAuto spins the timer for the default time of the platform.
+	PerformanceAuto Performance = versions.PerformanceAuto
+	// PerformanceLow never spins the timer.
+	PerformanceLow Performance = versions.PerformanceLow
+	// PerformanceMedium spins the timer for up to 1 millisecond before a deadline.
 	PerformanceMedium Performance = versions.PerformanceMedium
-	PerformanceHigh   Performance = versions.PerformanceHigh
+	// PerformanceHigh spins the timer for the whole of each wait.
+	PerformanceHigh Performance = versions.PerformanceHigh
 )
 
 // Config configures an Arc task, which runs a compiled Arc module.
 type Config = versions.Config
+
+// Scope is a top-level sequence or stage of the program that runs.
+type Scope struct {
+	// Path is the key of a top-level sequence or stage, then the key of each active
+	// step below it, down to a step that is not a sequence.
+	Path []string `json:"path" msgpack:"path"`
+}
+
+// StatusData is the status data of an Arc task.
+type StatusData struct {
+	// Scopes are the top-level scopes that run, in program order.
+	Scopes []Scope `json:"scopes" msgpack:"scopes"`
+}

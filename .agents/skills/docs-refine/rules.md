@@ -15,6 +15,8 @@ line.
 - Content patterns that worked
 - Content principles from page review
 
+<!-- R-eebf7a inherited -->
+
 ## Prose
 
 - ASD-STE100 Simplified Technical English, as the root `AGENTS.md` Prose section says.
@@ -40,6 +42,10 @@ line.
   materials: the website (`site/www`), the README, `llms.txt`, and the blog. Never a
   generic category label such as "a platform for hardware data". Say the concrete work:
   acquire, control, visualize, review, and automate.
+- Positioning words (source-available, the product category, the website voice) follow
+  `site/AGENTS.md`.
+
+<!-- R-400eef inherited -->
 
 ## Section and page structure
 
@@ -58,18 +64,23 @@ line.
   Those belong in the Enterprise section. A reference page may link to a CLI flag.
 - Desktop is the default reader. Pages lead with the Console, and the Console tab comes
   first.
-- The restructured site ships together with Synnax Desktop. Do not hide Desktop pages or
-  content behind a flag, and do not write a fallback for a site without Desktop.
+- The restructured site ships together with Synnax Desktop. Do not write a fallback for
+  a site without Desktop.
+
+<!-- R-0edd97 inherited -->
 
 ## Editions and clients
 
 - The nav (`PageNavNode.edition`) marks whole pages and groups as Enterprise or Desktop.
   Never put an edition in front matter.
 - Content that only applies to the Python or TypeScript client goes inside that client's
-  tab. The tab already carries the Enterprise badge, so it needs no `Edition.Enterprise`
-  block. Repeating a sentence in two tabs is acceptable.
-- `Edition.Enterprise` blocks are for Enterprise-only content outside the client tabs,
-  such as the users toolbar.
+  tab. Repeating a sentence in two tabs is acceptable.
+- The client tabs apply to both editions, because a script on the same computer connects
+  to Synnax Desktop. Mark content Enterprise only when it needs a remote Core, users, or
+  TLS. Use an `Edition.Enterprise` block for such content inside a page, such as the
+  Users page of Settings.
+
+<!-- R-165835 inherited -->
 
 ## Presentation
 
@@ -81,6 +92,8 @@ line.
 - A new component or CSS change gets a look in Chrome before the user sees it. Visual
   choices the user has not approved get one real prototype on the real page.
 
+<!-- R-f872cb inherited -->
+
 ## Components and front matter
 
 - Every page starts with the `mdxOverrides` boilerplate:
@@ -89,10 +102,11 @@ line.
 - Import components by path. There is no `@/components` barrel. Do not use `client:load`
   or `client:only`.
 - Files that start with `_` are partials, not routes.
-- Front matter: `title`, `description`, `layout: "@/layouts/Reference.astro"`, and
-  optional `heading` (the displayed title when it differs from `title`). Never `prev`,
-  `next`, or `edition`: order and edition come from the nav.
-- A page behind a flag has `flag:` in front matter and on its nav node.
+- Pages live in `site/docs/src/docs`. Front matter: `title`, `description`, and optional
+  `heading` (the displayed title when it differs from `title`). The `reference`
+  collection in `src/content.config.ts` lists the other fields. Never `prev`, `next`, or
+  `edition`: order and edition come from the nav.
+- Docs for an unreleased feature merge to `main` and show only on the `next` site.
 - Every page is in the nav. `check-site` fails an orphan page.
 - Tabs: `Client.Tabs` (slots `console`, `python`, `typescript`, `arc`; `exclude` to drop
   one), `Platform.Tabs` (slots `Linux`, `Windows`, `macOS`, `Docker`). The Arc tab shows
@@ -102,6 +116,8 @@ line.
   names.
 - `Note.Note` variants are `info`, `warning`, and `error` only. Use notes rarely.
 - `<Video id>` and `<Image id>` resolve to `-light` and `-dark` files on the CDN.
+
+<!-- R-7a11c1 inherited -->
 
 ## Links and moves
 
@@ -114,6 +130,8 @@ line.
   client docstrings.
 - Never move anything under `/releases/`: the Console updater reads it.
 
+<!-- R-26df77 inherited -->
+
 ## Content patterns that worked
 
 Use these when they fit. Each came from prior art and the user accepted it.
@@ -125,6 +143,8 @@ Use these when they fit. Each came from prior art and the user accepted it.
 - Name rule, then convention, then bad and good pairs (Prometheus, Tailscale).
 - A limits table (Cloudflare).
 - Symptom-first troubleshooting, then an FAQ (QuestDB).
+
+<!-- R-dbe962 inherited -->
 
 ## Content principles from page review
 

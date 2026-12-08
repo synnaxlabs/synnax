@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package user exposes users to clients of the Core API.
 package user
 
 import (
@@ -14,21 +15,24 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
-	svcauth "github.com/synnaxlabs/synnax/pkg/service/auth"
-	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
 
 // ServiceConfig is the configuration for the user API service.
 type ServiceConfig struct {
-	// RBAC enforces access control on every request.
+	// DB opens the snapshots that access checks read.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
+	// RBAC checks the user writes that it must check before they run.
 	//
 	// [REQUIRED]
 	RBAC *rbac.Service
@@ -36,266 +40,167 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	User *user.Service
-	// Password stores passwords and checks proofs of them.
-	//
-	// [REQUIRED]
-	Password *password.Service
-	// Auth logs subjects in and checks their session tokens.
-	//
-	// [REQUIRED]
-	Auth *svcauth.Service
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the user API service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
+	c.DB = override.Nil(c.DB, other.DB)
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.User = override.Nil(c.User, other.User)
-	c.Password = override.Nil(c.Password, other.Password)
-	c.Auth = override.Nil(c.Auth, other.Auth)
 	return c
 }
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
 	v := validate.New("api.user")
+	v.NotNil("db", c.DB)
 	v.NotNil("rbac", c.RBAC)
 	v.NotNil("user", c.User)
-	v.NotNil("password", c.Password)
-	v.NotNil("auth", c.Auth)
 	return v.Error()
 }
 
-// Service is the core authentication service for the Synnax API.
+// Service is the API that creates, changes, retrieves, and deletes users.
 type Service struct {
+	db       *gorp.DB
 	access   *rbac.Service
 	internal *user.Service
-	password *password.Service
-	auth     *svcauth.Service
 }
 
-// NewService creates a new Service that allows for registering, updating, and removing
-// users.
+// NewService opens a Service with the given configurations.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
 	return &Service{
+		db:       cfg.DB,
 		access:   cfg.RBAC,
 		internal: cfg.User,
-		password: cfg.Password,
-		auth:     cfg.Auth,
 	}, nil
-}
-
-// NewUser is the create-request payload for a single user. It bundles the user-record
-// fields and the credentials the auth service will store. An empty Name defaults to the
-// username.
-type NewUser struct {
-	svcauth.Credentials
-	Name string   `json:"name" msgpack:"name"`
-	Key  user.Key `json:"key"  msgpack:"key"`
 }
 
 type (
 	CreateRequest struct {
-		Users []NewUser `json:"users" msgpack:"users"`
+		Users []user.User `json:"users"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
 	}
 	CreateResponse struct {
-		Users []user.User `json:"users" msgpack:"users"`
+		Users []user.User `json:"users"`
 	}
 )
 
-// Create registers the new users with the provided credentials. If successful, Create
-// returns a slice of the new users.
+// Create creates users and returns them. A user with a zero key gets a new one. It
+// returns a validation error for a root user, a missing role, or a key that already
+// exists. A new user has no login method until it is given a password, API key, or
+// provider link.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionCreate,
-		Objects: []ontology.ID{{Type: ontology.ResourceTypeUser}},
-	}); err != nil {
-		return CreateResponse{}, err
-	}
-	passwordW := s.password.NewWriter(tx)
-	userW := s.internal.NewWriter(tx)
-	newUsers := make([]user.User, len(req.Users))
-	for i, nu := range req.Users {
-		name := nu.Name
-		if name == "" {
-			name = nu.Username
-		}
-		u, err := userW.Create(ctx, user.User{Name: name, Key: nu.Key})
-		if err != nil {
+	w := s.internal.NewWriter(tx).WithDispatchKey(req.DispatchKey)
+	created := make([]user.User, len(req.Users))
+	for i, u := range req.Users {
+		var err error
+		if created[i], err = w.Create(ctx, u); err != nil {
 			return CreateResponse{}, err
 		}
-		if err := passwordW.Set(ctx, u.OntologyID(), nu.Credentials); err != nil {
-			return CreateResponse{}, err
-		}
-		newUsers[i] = u
 	}
-	return CreateResponse{Users: newUsers}, nil
+	return CreateResponse{Users: created}, nil
 }
 
-type ChangeUsernameRequest struct {
-	Username string   `json:"username" msgpack:"username"`
-	Key      user.Key `json:"key"      msgpack:"key"`
-}
+// DispatchRequest carries an action sequence to apply to a single user. DispatchKey is
+// a client-generated identifier for the batch, echoed on the broadcast so the sender
+// recognizes its own echo.
+type DispatchRequest = actions.DispatchRequest[user.Key, user.Action]
 
-// ChangeUsername changes the username of the password held by the user with the given
-// key.
-func (s *Service) ChangeUsername(
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[user.Action]
+
+// Dispatch applies the action sequence to the target user atomically. It returns
+// access.ErrDenied when the subject cannot update the user, checked before the write
+// reads the user, and the errors of user.Writer.Apply.
+func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
-	req ChangeUsernameRequest,
-) (struct{}, error) {
-	subject := auth.GetSubject(ctx)
-	if subject.Key == req.Key.String() {
-		return struct{}{}, errors.New(
-			"you cannot change your own username through the user service",
-		)
+	req DispatchRequest,
+) (DispatchResponse, error) {
+	if err := s.enforceOnUsers(
+		ctx,
+		access.ActionUpdate,
+		[]user.Key{req.Key},
+	); err != nil {
+		return DispatchResponse{}, err
 	}
-	var p password.Password
-	if err := s.password.NewRetrieve().
-		Where(password.MatchSubjects(user.OntologyID(req.Key))).
-		Entry(&p).
-		Exec(ctx, tx); err != nil {
-		return struct{}{}, err
-	}
-	if p.Username == req.Username {
-		return struct{}{}, nil
-	}
-	if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
-		Subject: subject,
-		Action:  access.ActionUpdate,
-		Objects: []ontology.ID{user.OntologyID(req.Key)},
-	}); err != nil {
-		return struct{}{}, err
-	}
-	return struct{}{}, s.password.NewWriter(tx).
-		Rename(ctx, user.OntologyID(req.Key), req.Username)
+	return actions.NoneAdded[user.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
-type RenameRequest struct {
-	Name string   `json:"name" msgpack:"name"`
-	Key  user.Key `json:"key"  msgpack:"key"`
+var _ bind.Named = RetrieveRequest{}
+
+// Named implements bind.Named. It returns the users that the top level of Where selects
+// by key.
+func (r RetrieveRequest) Named() []resource.ID {
+	if r.Where == nil {
+		return nil
+	}
+	return bind.Keys(r.Where.Key, user.ResourceID)
 }
 
-// Rename changes the name of the user with the provided key.
-func (s *Service) Rename(
-	ctx context.Context,
-	tx gorp.Tx,
-	req RenameRequest,
-) (struct{}, error) {
-	if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionUpdate,
-		Objects: []ontology.ID{user.OntologyID(req.Key)},
-	}); err != nil {
-		return struct{}{}, err
-	}
-	return struct{}{}, s.internal.NewWriter(tx).
-		ChangeName(ctx, req.Key, req.Name)
-}
-
-type (
-	RetrieveRequest struct {
-		Keys      []user.Key `json:"keys"      msgpack:"keys"`
-		Usernames []string   `json:"usernames" msgpack:"usernames"`
-	}
-	RetrieveResponse struct {
-		Users []user.User `json:"users" msgpack:"users"`
-	}
-)
-
-// Retrieve returns the users with the provided keys or the provided usernames of their
-// passwords.
+// Retrieve returns the users that req selects and that the subject can retrieve.
 func (s *Service) Retrieve(
 	ctx context.Context,
+	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	q := s.internal.NewRetrieve()
-	if len(req.Keys) > 0 {
-		q = q.Where(user.MatchKeys(req.Keys...))
-	}
-	if len(req.Usernames) > 0 {
-		keys, err := s.keysByUsername(ctx, req.Usernames)
-		if err != nil {
-			return RetrieveResponse{}, err
-		}
-		if len(keys) == 0 {
-			return RetrieveResponse{Users: []user.User{}}, nil
-		}
-		q = q.Where(user.MatchKeys(keys...))
-	}
-	var users []user.User
-	if err := q.Entries(&users).Exec(ctx, nil); err != nil {
+	res := RetrieveResponse{Seq: snap.Seq()}
+	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Users))
+	if err != nil {
 		return RetrieveResponse{}, err
 	}
-	if err := s.access.NewEnforcer(nil).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionRetrieve,
-		Objects: user.OntologyIDsFromUsers(users),
-	}); err != nil {
+	if err = q.Where(bind.Filter(snap, user.Match)).Exec(ctx, snap); err != nil {
 		return RetrieveResponse{}, err
 	}
-	return RetrieveResponse{Users: users}, nil
-}
-
-func (s *Service) keysByUsername(
-	ctx context.Context,
-	usernames []string,
-) ([]user.Key, error) {
-	var passwords []password.Password
-	if err := s.password.NewRetrieve().
-		Where(password.MatchUsernames(usernames...)).
-		Entries(&passwords).
-		Exec(ctx, nil); err != nil {
-		return nil, err
-	}
-	keys := make([]user.Key, 0, len(passwords))
-	for _, p := range passwords {
-		if p.Subject.Type != ontology.ResourceTypeUser {
-			continue
-		}
-		key, err := user.KeyFromOntologyID(p.Subject)
-		if err != nil {
-			return nil, err
-		}
-		keys = append(keys, key)
-	}
-	return keys, nil
+	return res, nil
 }
 
 type DeleteRequest struct {
-	Keys []user.Key `json:"keys" msgpack:"keys"`
+	Keys []user.Key `json:"keys"`
 }
 
-// Delete removes the users with the provided keys from the Synnax cluster.
+// Delete deletes the users with the provided keys, with their passwords, API keys, and
+// sessions. It returns access.ErrDenied when the subject cannot delete the users, and
+// an error when a user is a root user.
 func (s *Service) Delete(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DeleteRequest,
 ) (struct{}, error) {
-	if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
+	if err := s.enforceOnUsers(ctx, access.ActionDelete, req.Keys); err != nil {
+		return struct{}{}, err
+	}
+	return struct{}{}, s.internal.NewWriter(tx).Delete(ctx, req.Keys...)
+}
+
+// enforceOnUsers checks the action on the users with the provided keys before a write
+// reads them, so a subject without access learns nothing from the root-user guard. It
+// reads committed policies, so a policy staged in the same transaction grants nothing.
+func (s *Service) enforceOnUsers(
+	ctx context.Context,
+	action access.Action,
+	keys []user.Key,
+) error {
+	return s.access.NewEnforcer(s.db).Enforce(ctx, access.Request{
 		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionDelete,
-		Objects: user.OntologyIDsFromKeys(req.Keys),
-	}); err != nil {
-		return struct{}{}, err
-	}
-	if err := s.internal.NewWriter(tx).Delete(ctx, req.Keys...); err != nil {
-		return struct{}{}, err
-	}
-	return struct{}{}, s.auth.NewWriter(tx).
-		DeleteFor(ctx, user.OntologyIDsFromKeys(req.Keys)...)
+		Action:  action,
+		Objects: user.ResourceIDsFromKeys(keys),
+	})
 }

@@ -7,17 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type text } from "@synnaxlabs/x";
+import type { text } from "@synnaxlabs/x";
 
-import { type Component } from "@/component";
-import { isSize } from "@/component/size";
-import { SIZE_TEXT_LEVELS } from "@/component/text";
-import { type ThemeSpec } from "@/theme/theme";
+import { Component } from "@/component";
+import type { ThemeSpec } from "@/theme/theme";
+
+/** The canvas face: Inter, Inter with tabular digits ("Inter Tabular"), or code. */
+export type FontVariant = "prose" | "numeric" | "code";
 
 interface FontStringOptions {
   level: text.Level | Component.Size;
   weight?: text.Weight;
-  code?: boolean;
+  variant?: FontVariant;
 }
 
 type FontThreshold = {
@@ -27,8 +28,8 @@ type FontThreshold = {
 };
 
 const thresholds: FontThreshold[] = [
-  { weight: 200, style: "light", value: "Inter 200, sans-serif" },
-  { weight: 300, value: "Inter Threee, sans-serif" },
+  { weight: 200, style: "light", value: "Inter Two, sans-serif" },
+  { weight: 300, value: "Inter Three, sans-serif" },
   { weight: 400, value: "Inter Four, sans-serif" },
   { weight: 500, value: "Inter Five, sans-serif" },
   { weight: 600, value: "Inter Six, sans-serif" },
@@ -37,31 +38,34 @@ const thresholds: FontThreshold[] = [
   { weight: 900, style: "bold", value: "Inter Nine, sans-serif" },
 ];
 
+const NUMERIC_FAMILY = "Inter Tabular, sans-serif";
+
 const matchThreshold = (weight: text.Weight): FontThreshold | undefined =>
   thresholds.find((t, i) => {
-    const isLast = i === thresholds.length - 1;
-    if (isLast) return true;
-    if (typeof weight === "number")
-      return weight >= t.weight && weight < thresholds[i + 1].weight;
-    return t.style === weight;
+    if (typeof weight !== "number") return t.style === weight;
+    const next = thresholds[i + 1];
+    return weight >= t.weight && (next == null || weight < next.weight);
   });
 
 export const fontString = (
   theme: ThemeSpec,
-  { level, weight, code }: FontStringOptions,
+  { level, weight, variant = "prose" }: FontStringOptions,
 ): string => {
   const {
     typography,
     sizes: { base },
   } = theme;
   let fmly = typography.family;
-  if (code) fmly = typography.codeFamily;
+  if (variant === "code") fmly = typography.codeFamily;
+  else if (variant === "numeric") fmly = NUMERIC_FAMILY;
   else if (weight != null) {
+    // A weight that no pinned face covers keeps the theme's family.
     const threshold = matchThreshold(weight);
     if (threshold != null) fmly = threshold.value;
-    else fmly = "Inter Light, sans-serif";
   }
-  const size = typography[isSize(level) ? SIZE_TEXT_LEVELS[level] : level].size;
+  const size =
+    typography[Component.isSize(level) ? Component.SIZE_TEXT_LEVELS[level] : level]
+      .size;
   const sizePx = (base * size).toFixed(1);
   const [family, serif] = fmly.split(", ");
   if (weight != null) return ` ${weight} ${sizePx}px ${family}, ${serif}`;

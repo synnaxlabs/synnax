@@ -14,20 +14,29 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	apilabel "github.com/synnaxlabs/synnax/pkg/api/label"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 func createLabel(ctx SpecContext) label.Label {
 	GinkgoHelper()
-	l := label.Label{Name: "Nominal"}
-	Expect(svc.Label.NewWriter(nil).Create(ctx, &l)).To(Succeed())
+	l := label.Label{Name: "Nominal", Color: labelColor}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.Label.NewWriter(tx).Create(ctx, &l)
+	})).To(Succeed())
 	return l
 }
 
@@ -37,8 +46,72 @@ func retrieveLabel(ctx SpecContext, key label.Key) label.Label {
 	Expect(svc.Label.NewRetrieve().
 		Where(label.MatchKeys(key)).
 		Entry(&l).
-		Exec(ctx, nil)).To(Succeed())
+		Exec(ctx, db)).To(Succeed())
 	return l
+}
+
+func labelExists(ctx SpecContext, key label.Key) bool {
+	GinkgoHelper()
+	return MustSucceed(
+		svc.Label.NewRetrieve().Where(label.MatchKeys(key)).Exists(ctx, db),
+	)
+}
+
+func createRange(ctx SpecContext, labels ...label.Key) ranger.Range {
+	GinkgoHelper()
+	r := ranger.Range{
+		Name:      "Hot fire",
+		TimeRange: telem.NewRangeSeconds(1, 2),
+		Labels:    labels,
+	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.Ranger.NewWriter(tx).Create(ctx, &r)
+	})).To(Succeed())
+	DeferCleanup(func(ctx SpecContext) {
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Ranger.NewWriter(tx).Delete(ctx, r.Key)
+		})).To(Succeed())
+	})
+	return r
+}
+
+func rangeLabels(ctx SpecContext, key ranger.Key) []label.Key {
+	GinkgoHelper()
+	var r ranger.Range
+	Expect(svc.Ranger.NewRetrieve().
+		Where(ranger.MatchKeys(key)).
+		Entry(&r).
+		Exec(ctx, db)).To(Succeed())
+	return r.Labels
+}
+
+func createStatus(ctx SpecContext, labels ...label.Key) status.Status[any] {
+	GinkgoHelper()
+	s := status.Status[any]{
+		Name:    "Alarm",
+		Variant: status.VariantInfo,
+		Time:    telem.Now(),
+		Labels:  labels,
+	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.Status.NewWriter(tx).Set(ctx, &s)
+	})).To(Succeed())
+	DeferCleanup(func(ctx SpecContext) {
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Status.NewWriter(tx).Delete(ctx, s.Key)
+		})).To(Succeed())
+	})
+	return s
+}
+
+func statusLabels(ctx SpecContext, key status.Key) []label.Key {
+	GinkgoHelper()
+	var s status.Status[any]
+	Expect(svc.Status.NewRetrieve[any]().
+		Where(status.MatchKeys[any](key)).
+		Entry(&s).
+		Exec(ctx, db)).To(Succeed())
+	return s.Labels
 }
 
 var _ = Describe("Dispatch", func() {
@@ -47,33 +120,30 @@ var _ = Describe("Dispatch", func() {
 		Value: "Anomaly",
 	})}
 	It("Should apply the actions when update is granted", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		l := createLabel(ctx)
-		grant(ctx, access.ActionUpdate, u.OntologyID(), l.OntologyID())
-		MustSucceed(apiSvc.Dispatch(
+		grant(ctx, access.ActionUpdate, u.ResourceID(), l.ResourceID())
+		MustSucceed(dispatch(
 			AuthedCtx(ctx, u),
-			nil,
 			apilabel.DispatchRequest{Key: l.Key, DispatchKey: "dk", Actions: rename},
 		))
 		Expect(retrieveLabel(ctx, l.Key).Name).To(Equal("Anomaly"))
 	})
 	It("Should reject the request when update is not granted", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		l := createLabel(ctx)
-		Expect(apiSvc.Dispatch(
+		Expect(dispatch(
 			AuthedCtx(ctx, u),
-			nil,
 			apilabel.DispatchRequest{Key: l.Key, DispatchKey: "dk", Actions: rename},
 		)).Error().To(MatchError(access.ErrDenied))
 		Expect(retrieveLabel(ctx, l.Key).Name).To(Equal("Nominal"))
 	})
 	It("Should return the dispatch error", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		key := uuid.New()
-		grant(ctx, access.ActionUpdate, u.OntologyID(), label.OntologyID(key))
-		Expect(apiSvc.Dispatch(
+		grant(ctx, access.ActionUpdate, u.ResourceID(), label.ResourceID(key))
+		Expect(dispatch(
 			AuthedCtx(ctx, u),
-			nil,
 			apilabel.DispatchRequest{Key: key, DispatchKey: "dk", Actions: rename},
 		)).Error().To(MatchError(query.ErrNotFound))
 	})
@@ -83,15 +153,15 @@ var _ = Describe("Create", func() {
 	It(
 		"Should stamp the dispatch key onto the create broadcast",
 		func(ctx SpecContext) {
-			u := createUser(ctx)
-			grant(ctx, access.ActionCreate, u.OntologyID(), ontology.ID{
-				Type: ontology.ResourceTypeLabel,
+			u := CreateUser(ctx, db, svc)
+			grant(ctx, access.ActionCreate, u.ResourceID(), resource.ID{
+				Type: resource.TypeLabel,
 			})
 			rec := &Recorder[label.Key, label.Action]{}
-			DeferCleanup(svc.Label.ObserveActions().OnChange(rec.Record))
+			DeferCleanup(svc.Label.Actions().OnChange(rec.Record))
 			res := MustSucceed(
-				apiSvc.Create(AuthedCtx(ctx, u), nil, apilabel.CreateRequest{
-					Labels:      []label.Label{{Name: "Created"}},
+				create(AuthedCtx(ctx, u), apilabel.CreateRequest{
+					Labels:      []label.Label{{Name: "Created", Color: labelColor}},
 					DispatchKey: "dk-create",
 				}),
 			)
@@ -101,4 +171,99 @@ var _ = Describe("Create", func() {
 			Expect(frames[0].DispatchKey).To(Equal("dk-create"))
 		},
 	)
+
+	It("Should refuse a create without create on the label", func(ctx SpecContext) {
+		u := CreateUser(ctx, db, svc)
+		l := label.Label{Key: uuid.New(), Name: "Denied", Color: labelColor}
+		Expect(create(AuthedCtx(ctx, u), apilabel.CreateRequest{
+			Labels: []label.Label{l},
+		})).Error().To(Denied(u, access.ActionCreate, l.ResourceID()))
+		Expect(labelExists(ctx, l.Key)).To(BeFalse())
+	})
+
+	It("Should refuse a label whose key exists", func(ctx SpecContext) {
+		u := CreateUser(ctx, db, svc)
+		grant(ctx, access.ActionCreate, u.ResourceID(), resource.ID{
+			Type: resource.TypeLabel,
+		})
+		stored := createLabel(ctx)
+		Expect(create(AuthedCtx(ctx, u), apilabel.CreateRequest{
+			Labels: []label.Label{
+				{Key: stored.Key, Name: "Overwritten", Color: labelColor},
+			},
+		})).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("label %s already exists", stored.Key)),
+		))
+		Expect(retrieveLabel(ctx, stored.Key).Name).To(Equal("Nominal"))
+	})
 })
+
+var _ = Describe("Delete", func() {
+	var (
+		u user.User
+		l label.Label
+		r ranger.Range
+		s status.Status[any]
+	)
+	BeforeEach(func(ctx SpecContext) {
+		u = CreateUser(ctx, db, svc)
+		l = createLabel(ctx)
+		r = createRange(ctx, l.Key)
+		s = createStatus(ctx, l.Key)
+		grant(ctx, access.ActionDelete, u.ResourceID(), l.ResourceID())
+	})
+	deleteAs := func(ctx SpecContext) (struct{}, error) {
+		return del(AuthedCtx(ctx, u), apilabel.DeleteRequest{
+			Keys: []label.Key{l.Key},
+		})
+	}
+	rangeID := func() resource.ID { return r.ResourceID() }
+	statusID := func() resource.ID { return s.ResourceID() }
+	DescribeTable(
+		"Should refuse the delete and keep the label",
+		func(ctx SpecContext, granted, refused func() resource.ID) {
+			grant(ctx, access.ActionUpdate, u.ResourceID(), granted())
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), refused())
+			Expect(deleteAs(ctx)).Error().
+				To(Denied(u, access.ActionUpdate, refused()))
+			Expect(labelExists(ctx, l.Key)).To(BeTrue())
+			Expect(rangeLabels(ctx, r.Key)).To(Equal([]label.Key{l.Key}))
+		},
+		Entry("without update on a range that holds it", statusID, rangeID),
+		Entry("without update on a status that holds it", rangeID, statusID),
+	)
+	It("Should refuse the delete without delete on the label", func(ctx SpecContext) {
+		v := CreateUser(ctx, db, svc)
+		grant(ctx, access.ActionUpdate, v.ResourceID(), rangeID(), statusID())
+		Expect(del(AuthedCtx(ctx, v), apilabel.DeleteRequest{
+			Keys: []label.Key{l.Key},
+		})).Error().To(Denied(v, access.ActionDelete, l.ResourceID()))
+		Expect(labelExists(ctx, l.Key)).To(BeTrue())
+	})
+	It(
+		"Should delete the label with update on each range and status that holds it",
+		func(ctx SpecContext) {
+			grant(ctx, access.ActionUpdate, u.ResourceID(), rangeID(), statusID())
+			MustSucceed(deleteAs(ctx))
+			Expect(labelExists(ctx, l.Key)).To(BeFalse())
+			Expect(rangeLabels(ctx, r.Key)).To(BeEmpty())
+			Expect(statusLabels(ctx, s.Key)).To(BeEmpty())
+		},
+	)
+})
+
+var _ = Describe("Retrieve", func() {
+	It("Should leave out the labels that the subject cannot retrieve", func(
+		ctx SpecContext,
+	) {
+		u := CreateUser(ctx, db, svc)
+		granted := createLabel(ctx)
+		createLabel(ctx)
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), granted.ResourceID())
+		res := MustSucceed(retrieve(AuthedCtx(ctx, u), apilabel.RetrieveRequest{}))
+		Expect(res.Labels).To(HaveExactElements(HaveField("Key", granted.Key)))
+	})
+})
+
+var labelColor = servicecolor.Ref{Variant: servicecolor.FixedRef{}}

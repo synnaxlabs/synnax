@@ -7,11 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package lsp is the Oracle language server. It gives editors diagnostics, hover,
+// completion, semantic tokens, and formatting for schema files.
 package lsp
 
 import (
 	"context"
 	"io"
+	"log"
 	"strings"
 	"sync"
 
@@ -21,6 +24,7 @@ import (
 	"github.com/synnaxlabs/oracle/paths"
 	"github.com/synnaxlabs/oracle/resolution"
 	xlsp "github.com/synnaxlabs/x/lsp"
+	xmath "github.com/synnaxlabs/x/math"
 	"go.lsp.dev/jsonrpc2"
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
@@ -32,6 +36,7 @@ type Server struct {
 	capabilities protocol.ServerCapabilities
 	documents    map[uri.URI]*document
 	client       protocol.Client
+	logger       *log.Logger
 	mu           sync.RWMutex
 }
 
@@ -43,9 +48,11 @@ type document struct {
 
 var _ protocol.Server = (*Server)(nil)
 
-// New creates a new Oracle LSP server.
-func New() *Server {
+// New creates an Oracle LSP server that logs the errors it cannot return to the client
+// to logger.
+func New(logger *log.Logger) *Server {
 	return &Server{
+		logger:    logger,
 		documents: make(map[uri.URI]*document),
 		capabilities: protocol.ServerCapabilities{
 			TextDocumentSync: &protocol.TextDocumentSyncOptions{
@@ -79,7 +86,7 @@ func (g *gatedStream) Read(ctx context.Context) (jsonrpc2.Message, int64, error)
 	return g.Stream.Read(ctx)
 }
 
-// Serve starts the LSP server on the given ReadWriteCloser (typically xos.StdIO).
+// Serve starts the LSP server on rwc.
 func (s *Server) Serve(ctx context.Context, rwc io.ReadWriteCloser) error {
 	stream := &gatedStream{Stream: jsonrpc2.NewStream(rwc), ready: make(chan struct{})}
 	conn, client := xlsp.NewConn(ctx, s, stream)
@@ -161,11 +168,7 @@ func (s *Server) DidClose(
 	s.mu.Lock()
 	delete(s.documents, docURI)
 	s.mu.Unlock()
-	// A notification handler error fails the jsonrpc2 v1 connection; drop it instead.
-	_ = s.client.PublishDiagnostics(ctx, &protocol.PublishDiagnosticsParams{
-		URI:         docURI,
-		Diagnostics: []protocol.Diagnostic{},
-	})
+	s.publish(ctx, docURI, []protocol.Diagnostic{})
 	return nil
 }
 
@@ -184,10 +187,7 @@ func (s *Server) publishDiagnostics(
 
 	_, parseDiag := parser.Parse(content)
 	if parseDiag != nil && !parseDiag.Ok() {
-		_ = s.client.PublishDiagnostics(ctx, &protocol.PublishDiagnosticsParams{
-			URI:         docURI,
-			Diagnostics: xlsp.TranslateDiagnostics(*parseDiag, translateSource),
-		})
+		s.publish(ctx, docURI, xlsp.TranslateDiagnostics(*parseDiag, translateSource))
 		return
 	}
 	namespace := deriveNamespaceFromURI(docURI)
@@ -196,20 +196,29 @@ func (s *Server) publishDiagnostics(
 	filePath := strings.TrimPrefix(string(docURI), "file://")
 	table := resolution.NewTable()
 	analyzeDiag := analyzer.AnalyzeSeeded(
-		ctx, content, filePath, namespace, noopLoader{}, table,
+		content, filePath, namespace, noopLoader{}, table,
 	)
 	if analyzeDiag != nil {
 		flat := analyzeDiag.Flat()
-		_ = s.client.PublishDiagnostics(ctx, &protocol.PublishDiagnosticsParams{
-			URI:         docURI,
-			Diagnostics: xlsp.TranslateDiagnostics(flat, translateSource),
-		})
+		s.publish(ctx, docURI, xlsp.TranslateDiagnostics(flat, translateSource))
 		return
 	}
-	_ = s.client.PublishDiagnostics(ctx, &protocol.PublishDiagnosticsParams{
+	s.publish(ctx, docURI, []protocol.Diagnostic{})
+}
+
+// publish sends diagnostics to the client. A notification handler error fails the
+// jsonrpc2 v1 connection, so publish logs the error instead.
+func (s *Server) publish(
+	ctx context.Context,
+	docURI uri.URI,
+	diagnostics []protocol.Diagnostic,
+) {
+	if err := s.client.PublishDiagnostics(ctx, &protocol.PublishDiagnosticsParams{
 		URI:         docURI,
-		Diagnostics: []protocol.Diagnostic{},
-	})
+		Diagnostics: diagnostics,
+	}); err != nil {
+		s.logger.Printf("failed to publish diagnostics for %s: %v", docURI, err)
+	}
 }
 
 // deriveNamespaceFromURI extracts a namespace from the document URI. A version file's
@@ -255,10 +264,10 @@ func (s *Server) Formatting(
 
 	// Return a single edit that replaces the entire document
 	lines := strings.Split(doc.Content, "\n")
-	lastLine := uint32(len(lines) - 1)
+	lastLine := xmath.MustNarrow[uint32](len(lines) - 1)
 	lastChar := uint32(0)
 	if len(lines) > 0 {
-		lastChar = uint32(len(lines[lastLine]))
+		lastChar = xmath.MustNarrow[uint32](len(lines[lastLine]))
 	}
 
 	return []protocol.TextEdit{

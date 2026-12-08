@@ -11,33 +11,34 @@ package task
 
 import (
 	"context"
-	"reflect"
+	"maps"
 	"slices"
 	"uuid"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
 type Writer struct {
 	tx         gorp.Tx
-	otgWriter  ontology.Writer
-	otg        *ontology.Ontology
-	group      group.Group
 	status     status.Writer
+	statuses   *status.Service
 	table      *gorp.Table[Key, Task]
 	configs    config.Registry
 	dispatcher actions.Dispatcher[Key, Action]
+	racks      rack.Writer
+	guardRack  gorp.GuardFunc[rack.Key, rack.Rack]
+	rackOf     func(context.Context, gorp.Tx, gorp.Target) (rack.Key, bool, error)
 }
 
 // WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
@@ -47,67 +48,36 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
-// resolveStatus returns the status to persist for t. Without a provided status, a task
-// created for the first time provably has no live instance, so it gets a quiet "not
-// deployed" placeholder; an existing task can be running, so its placeholder stays a
-// "status unknown" warning.
-func resolveStatus(t *Task, provided *Status, existed bool) *Status {
+// notDeployedMessage is the message of the status of a task with no live instance.
+const notDeployedMessage = "Task not deployed"
+
+// resolveStatus returns the status to persist for t. Without a provided status, a new
+// task has no live instance, so it gets a quiet "not deployed" placeholder. The owner
+// selects the status, so a provided key is ignored.
+func resolveStatus(t *Task, provided *Status) *Status {
 	if provided == nil {
-		message := "Task status unknown"
-		variant := status.VariantWarning
-		if !existed {
-			message = "Task not deployed"
-			variant = status.VariantDisabled
-		}
 		return &Status{
-			Key:     t.OntologyID().String(),
+			Owner:   new(t.ResourceID()),
 			Time:    telem.Now(),
 			Name:    t.Name,
-			Message: message,
-			Variant: variant,
-			Details: StatusDetails{Task: t.Key},
+			Message: notDeployedMessage,
+			Variant: status.VariantDisabled,
 		}
 	}
-	provided.Key = t.OntologyID().String()
-	provided.Details.Task = t.Key
+	provided.Key = ""
+	provided.Owner = new(t.ResourceID())
 	provided.Name = t.Name
 	return provided
 }
 
-// healStatus returns the task's effective status, writing stat first if no row exists.
-// Tasks are re-created on every scan cycle, so on a no-op update the placeholder must
-// not overwrite a status the driver has already reported. An existing row takes the
-// task's current name.
-func (w Writer) healStatus(ctx context.Context, stat *Status) (*Status, error) {
-	var existing Status
-	err := gorp.NewRetrieve[string, Status]().
-		Where(gorp.MatchKeys[string, Status](stat.Key)).
-		Entry(&existing).
-		Exec(ctx, w.tx)
-	if err == nil {
-		if existing.Name != stat.Name {
-			if err = w.status.Rename(ctx, existing.Key, stat.Name); err != nil {
-				return nil, err
-			}
-			existing.Name = stat.Name
-		}
-		return &existing, nil
-	}
-	if !errors.Is(err, query.ErrNotFound) {
-		return nil, err
-	}
-	if err := w.status.Set(ctx, stat); err != nil {
-		return nil, err
-	}
-	return stat, nil
-}
-
-// Create creates or updates a task. The task's config is stored as a record keyed by
-// the task's key in its type's config store; the task row itself carries only the
-// config hash. A provided status is persisted as given. Without one, a new task gets
-// a "not deployed" placeholder, and an existing task keeps its reported status (healed
-// to "status unknown" if the row is missing). After the transaction commits, Create
-// broadcasts a create action that carries the stored task.
+// Create creates a task. The task's config is stored as a record keyed by the task's
+// key in its type's config store; the task row itself carries only the config hash.
+// Create puts the task on the rack of the devices that its config uses. It returns an
+// error wrapping validate.ErrValidation when a task with the key exists or when those
+// devices sit on more than one rack. A provided status is persisted as given. Without
+// one, the task gets a "not deployed" placeholder. A config that cannot start replaces
+// either with an error status. After the transaction commits, Create broadcasts a
+// create action that carries the stored task.
 func (w Writer) Create(ctx context.Context, t *Task) error {
 	if t.Key == uuid.Nil() {
 		t.Key = uuid.New()
@@ -119,100 +89,61 @@ func (w Writer) Create(ctx context.Context, t *Task) error {
 	if !ok {
 		return errors.Wrapf(validate.ErrValidation, "unknown task type %q", t.Type)
 	}
-	var existing Task
-	existed := true
-	if err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Task](t.Key)).
-		Entry(&existing).
-		Exec(ctx, w.tx); err != nil {
-		if !errors.Is(err, query.ErrNotFound) {
-			return err
-		}
-		existed = false
+	record, err := store.Prepare(ctx, w.tx, t.Key, t.Name, t.Config)
+	if err != nil {
+		return configError(err)
 	}
-	otgID := t.OntologyID()
-	if existed && existing.Snapshot {
-		t.ConfigHash = existing.ConfigHash
-		existingStore, ok := w.configs.Store(existing.Type)
-		if !ok {
-			return errors.Wrapf(
-				validate.ErrValidation, "unknown task type %q", existing.Type,
-			)
-		}
-		data, err := existingStore.Read(ctx, w.tx, t.Key)
-		if err != nil {
-			if !errors.Is(err, query.ErrNotFound) {
-				return err
-			}
-		} else {
-			t.Config = data
-		}
-	} else {
-		stored, err := store.Write(ctx, w.tx, t.Key, t.Config)
-		if err != nil {
-			return err
-		}
-		t.Config = stored
-		if t.ConfigHash, err = hashConfig(configContent(stored)); err != nil {
-			return err
-		}
-		// Delete the old type's record only after the new config is stored, so a
-		// rejected config cannot destroy the prior one. Records of different types
-		// live in different tables, so the same key never collides.
-		if existed && existing.Type != t.Type {
-			if oldStore, ok := w.configs.Store(existing.Type); ok {
-				if err := oldStore.Delete(ctx, w.tx, t.Key); err != nil {
-					return err
-				}
-			}
-		}
+	if t.Config, err = record.Data(); err != nil {
+		return err
 	}
+	t.ConfigHash = record.Hash()
 	cfg := t.Config // Restored after the row write; rows do not store config.
 	providedStatus := t.Status
 	t.Config, t.Status = nil, nil
-	err := w.table.NewCreate().Entry(t).Exec(ctx, w.tx)
+	err = w.table.NewCreate().Exclusive().Entry(t).Exec(ctx, w.tx)
 	t.Config = cfg
 	if err != nil {
 		return err
 	}
-	stat := resolveStatus(t, providedStatus, existed)
-	if providedStatus != nil {
-		if err := w.status.Set(ctx, stat); err != nil {
-			return err
-		}
-	} else if stat, err = w.healStatus(ctx, stat); err != nil {
+	if err = record.Write(ctx, w.tx); err != nil {
+		return configError(err)
+	}
+	placed := t.Rack
+	if err = w.place(ctx, t); err != nil {
 		return err
 	}
-	t.Status = stat
-	w.dispatcher.NotifyOnCommit(
-		ctx,
+	// The hash also covers the records that the config references, which the write of
+	// the record can create.
+	rewritten, err := w.storeHash(ctx, store, t)
+	if err != nil {
+		return err
+	}
+	if !rewritten && t.Rack != placed {
+		if err = w.writeRow(ctx, *t); err != nil {
+			return err
+		}
+	}
+	t.Status = resolveStatus(t, providedStatus)
+	if err = w.status.Set(ctx, t.Status); err != nil {
+		return err
+	}
+	reported, err := w.reportFit(ctx, *t, store)
+	if err != nil {
+		return err
+	}
+	if reported != nil {
+		t.Status = reported
+	}
+	w.dispatcher.Attach(
 		w.tx,
 		t.Key,
 		NewCreateAction(CreatePayload{Task: *t}),
 	)
-	exists, err := w.otg.NewRetrieve().WhereIDs(otgID).Exists(ctx, w.tx)
-	if err != nil {
-		return err
-	}
-	if !exists {
-		if err = w.otgWriter.DefineResources(ctx, otgID); err != nil {
-			return err
-		}
-	}
-	// Internal tasks get no group parent, keeping them out of the resource tree.
-	if t.Internal || exists {
-		return nil
-	}
-	return w.otgWriter.DefineRelationships(
-		ctx,
-		w.group.OntologyID(),
-		ontology.RelationshipTypeParentOf,
-		otgID,
-	)
+	return nil
 }
 
-// CreateMany creates the given tasks. If tasks with the same key already exist, they
-// will be overwritten.
+// CreateMany creates the given tasks. It returns an error wrapping
+// validate.ErrValidation when a task with one of their keys exists.
 func (w Writer) CreateMany(ctx context.Context, tasks *[]Task) error {
 	for i := range *tasks {
 		if err := w.Create(ctx, &(*tasks)[i]); err != nil {
@@ -223,16 +154,34 @@ func (w Writer) CreateMany(ctx context.Context, tasks *[]Task) error {
 }
 
 func (w Writer) renameStatus(ctx context.Context, key Key, name string) error {
-	// A missing status row is valid: the next Create heals it.
+	// The status API can delete the status of a task that still exists.
 	return errors.Skip(
-		w.status.Rename(ctx, OntologyID(key).String(), name),
+		w.status.RenameOwned(ctx, ResourceID(key), name),
 		query.ErrNotFound,
 	)
 }
 
+// Apply applies the actions to the task with the given key and attaches them to the
+// transaction of w, so its commit broadcasts them with the dispatch key of w, then a
+// set of the stored config when storing changed it, such as by filling a default, then
+// a set of the new config hash, then a set of the rack when the edited config moves the
+// task to the rack of its devices. Apply returns the sets it added. Apply returns an
+// error wrapping validate.ErrValidation when an action is a create, the result fails
+// to decode or validate, or the devices of the config sit on more than one rack, and
+// an error wrapping query.ErrNotFound when no task has the key.
+func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
+	added, err := w.apply(ctx, key, acts)
+	if err != nil {
+		return nil, err
+	}
+	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
+	return added, nil
+}
+
 // apply applies the actions to the task with the given key and stores the result. It
-// returns the actions that only the Core computes: a set of the stored config when
-// storing changed it, such as by filling a default, then a set of the new config hash.
+// returns the actions that only the Core computes for an edit of the config: a set of
+// the stored config when storing changed it, such as by filling a default, then a set
+// of the new config hash, then a set of the rack when the task moves.
 func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, error) {
 	var prev Task
 	if err := w.table.NewRetrieve().
@@ -241,50 +190,33 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 		Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}
-	if prev.Snapshot && !renamesOnly(acts) {
-		return nil, errors.Wrapf(
-			validate.ErrValidation,
-			"task %s is a snapshot, so only its name can change",
-			key,
-		)
-	}
-	store, ok := w.configs.Store(prev.Type)
-	if !ok {
-		return nil, errors.Wrapf(
-			validate.ErrValidation,
-			"unknown task type %q",
-			prev.Type,
-		)
-	}
-	var err error
-	if prev.Config, err = store.Read(ctx, w.tx, key); err != nil {
+	others, cursors, err := splitConfig(acts)
+	if err != nil {
 		return nil, err
 	}
-	next, err := Reduce(prev, acts...)
+	next, err := Reduce(prev, others...)
 	if err != nil {
 		return nil, err
 	}
 	if err = next.Validate(); err != nil {
 		return nil, err
 	}
-	stored, err := store.WriteStrict(ctx, w.tx, key, next.Config)
-	if err != nil {
-		return nil, err
+	var computed []Action
+	if len(cursors) > 0 {
+		if computed, err = w.editConfig(ctx, &next, cursors); err != nil {
+			return nil, err
+		}
+		placed := next.Rack
+		if err = w.place(ctx, &next); err != nil {
+			return nil, err
+		}
+		if next.Rack != placed {
+			computed = append(computed, NewSetAction(SetPayload{
+				Path:  []string{"rack"},
+				Value: next.Rack,
+			}))
+		}
 	}
-	if next.ConfigHash, err = hashConfig(configContent(stored)); err != nil {
-		return nil, err
-	}
-	computed := []Action{NewSetAction(SetPayload{
-		Path:  []string{"config_hash"},
-		Value: next.ConfigHash,
-	})}
-	if !reflect.DeepEqual(stored, next.Config) {
-		computed = slices.Insert(computed, 0, NewSetAction(SetPayload{
-			Path:  []string{"config"},
-			Value: stored,
-		}))
-	}
-	next.Config = nil
 	if err = w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}
@@ -296,110 +228,334 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 	return computed, nil
 }
 
-func renamesOnly(acts []Action) bool {
-	return lo.EveryBy(acts, func(a Action) bool {
-		return a.Type == ActionTypeSet &&
-			a.Set != nil &&
-			slices.Equal(a.Set.Path, []string{"name"})
+// splitConfig returns the actions that do not edit the task's config, then the cursors
+// of the actions that do, each past the segment that names the config.
+func splitConfig(acts []Action) ([]Action, []patch.Cursor, error) {
+	var (
+		others  []Action
+		cursors []patch.Cursor
+	)
+	for _, a := range acts {
+		c, ok, err := a.cursor()
+		if err != nil {
+			return nil, nil, err
+		}
+		if ok && c.Segment() == "config" {
+			cursors = append(cursors, c.Next())
+		} else {
+			others = append(others, a)
+		}
+	}
+	return others, cursors, nil
+}
+
+// editConfig applies the cursors to the config of t, stores it, and sets the config
+// hash of t. It returns a set of the stored config when storing changed it, then a set
+// of the hash.
+func (w Writer) editConfig(
+	ctx context.Context,
+	t *Task,
+	cursors []patch.Cursor,
+) ([]Action, error) {
+	store, ok := w.configs.Store(t.Type)
+	if !ok {
+		return nil, errors.Wrapf(validate.ErrValidation, "unknown task type %q", t.Type)
+	}
+	rec, changed, err := store.Edit(ctx, w.tx, t.Key, t.Name, cursors)
+	if err != nil {
+		return nil, configError(err)
+	}
+	if err = rec.Write(ctx, w.tx); err != nil {
+		return nil, configError(err)
+	}
+	if t.ConfigHash, err = store.Hash(ctx, w.tx, t.Key); err != nil {
+		return nil, err
+	}
+	if _, err = w.reportFit(ctx, *t, store); err != nil {
+		return nil, err
+	}
+	var computed []Action
+	if changed {
+		stored, err := rec.Data()
+		if err != nil {
+			return nil, err
+		}
+		computed = append(computed, NewSetAction(SetPayload{
+			Path:  []string{"config"},
+			Value: stored,
+		}))
+	}
+	return append(computed, NewSetAction(SetPayload{
+		Path:  []string{"config_hash"},
+		Value: t.ConfigHash,
+	})), nil
+}
+
+// configError roots a path error of a config store, whose path starts inside the
+// config, at the config of the task. It returns any other error as it is.
+func configError(err error) error {
+	if _, ok := errors.AsType[validate.PathError](err); ok {
+		return validate.PathedError(err, "config")
+	}
+	return err
+}
+
+// syncConfig stores the hash of the config stored for the task with the given key, and
+// attaches a set of the stored config, then a set of the hash. It then reports on the
+// status of the task whether the config still fits.
+func (w Writer) syncConfig(ctx context.Context, key Key) error {
+	var t Task
+	if err := w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, Task](key)).
+		Entry(&t).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	store, ok := w.configs.Store(t.Type)
+	if !ok {
+		return errors.Wrapf(validate.ErrValidation, "unknown task type %q", t.Type)
+	}
+	stored, err := store.Read(ctx, w.tx, key)
+	if err != nil {
+		return err
+	}
+	if t.ConfigHash, err = store.Hash(ctx, w.tx, key); err != nil {
+		return err
+	}
+	if err = w.table.NewCreate().Entry(&t).Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(
+		w.tx,
+		key,
+		NewSetAction(SetPayload{Path: []string{"config"}, Value: stored}),
+		NewSetAction(SetPayload{Path: []string{"config_hash"}, Value: t.ConfigHash}),
+	)
+	_, err = w.reportFit(ctx, t, store)
+	return err
+}
+
+// targetSet runs when a record that the config of the task with the given key
+// references is written. It removes from the config each part that references a part
+// that the record no longer holds, stores the hash of the config, and attaches a set of
+// each that changed. It then reports on the status of the task whether the config still
+// fits. It returns whether it removed a part of the config.
+func (w Writer) targetSet(ctx context.Context, key Key) (bool, error) {
+	t, store, err := w.withStore(ctx, key)
+	if err != nil {
+		return false, err
+	}
+	detached, err := store.Detach(ctx, w.tx, key)
+	if err != nil {
+		return false, err
+	}
+	rehashed, err := w.storeHash(ctx, store, &t)
+	if err != nil {
+		return false, err
+	}
+	var acts []Action
+	if detached {
+		stored, err := store.Read(ctx, w.tx, key)
+		if err != nil {
+			return false, err
+		}
+		acts = append(
+			acts,
+			NewSetAction(SetPayload{Path: []string{"config"}, Value: stored}),
+		)
+	}
+	if rehashed {
+		acts = append(acts, NewSetAction(SetPayload{
+			Path:  []string{"config_hash"},
+			Value: t.ConfigHash,
+		}))
+	}
+	if len(acts) > 0 {
+		w.dispatcher.Attach(w.tx, key, acts...)
+	}
+	_, err = w.reportFit(ctx, t, store)
+	return detached, err
+}
+
+// unfitMessage is the message of the status that reportFit sets on a task whose config
+// does not fit a record that it references.
+const unfitMessage = "Task cannot start"
+
+// storedStatus returns the status of t, or the zero status when t has none.
+func (w Writer) storedStatus(ctx context.Context, t Task) (Status, error) {
+	joined, err := w.statuses.Join[StatusDetails](
+		ctx,
+		w.tx,
+		[]resource.ID{t.ResourceID()},
+	)
+	if err != nil || joined[0] == nil {
+		return Status{}, err
+	}
+	return *joined[0], nil
+}
+
+// reportFit sets an error status on t when its config does not fit a record that it
+// references, and replaces that status once the config fits again. Either status keeps
+// the details of the deployed instance. reportFit returns the status it set, or nil
+// when it left the status of t as it was.
+func (w Writer) reportFit(
+	ctx context.Context,
+	t Task,
+	store config.Store,
+) (*Status, error) {
+	unfit := store.Check(ctx, w.tx, t.Key)
+	if unfit != nil && !errors.Is(unfit, validate.ErrValidation) {
+		return nil, unfit
+	}
+	prev, err := w.storedStatus(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	deployed := prev.Details.ConfigHash != ""
+	next := Status{
+		Key:     prev.Key,
+		Owner:   new(t.ResourceID()),
+		Time:    telem.Now(),
+		Name:    t.Name,
+		Details: prev.Details,
+	}
+	switch {
+	case unfit != nil:
+		next.Variant = status.VariantError
+		next.Message = unfitMessage
+		next.Description = unfitDescription(unfit, prev.Details.Running)
+		if prev.Variant == next.Variant && prev.Message == next.Message &&
+			prev.Description == next.Description {
+			return nil, nil
+		}
+	case prev.Message != unfitMessage:
+		return nil, nil
+	case !deployed:
+		next.Variant = status.VariantDisabled
+		next.Message = notDeployedMessage
+	case prev.Details.Running:
+		next.Variant = status.VariantSuccess
+		next.Message = "Task running"
+		if prev.Details.ConfigHash != t.ConfigHash {
+			next.Description = "The task still runs its last deployed config. " +
+				"Deploy the task to run the new one."
+		}
+	default:
+		next.Variant = status.VariantInfo
+		next.Message = "Task can start"
+		if prev.Details.ConfigHash != t.ConfigHash {
+			next.Description = "Deploy the task to run the new config."
+		}
+	}
+	if err = w.status.Set(ctx, &next); err != nil {
+		return nil, err
+	}
+	return &next, nil
+}
+
+// unfitDescription returns the description of the error status of a task whose config
+// does not fit, for the validation error unfit. running says whether the task still
+// runs.
+func unfitDescription(unfit error, running bool) string {
+	if running {
+		return "The task still runs its last deployed config. " + Describe(unfit)
+	}
+	return Describe(unfit)
+}
+
+// withStore returns the task with the given key and the config store of its type.
+func (w Writer) withStore(ctx context.Context, key Key) (Task, config.Store, error) {
+	var t Task
+	if err := w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, Task](key)).
+		Entry(&t).
+		Exec(ctx, w.tx); err != nil {
+		return Task{}, nil, err
+	}
+	store, ok := w.configs.Store(t.Type)
+	if !ok {
+		return Task{}, nil, errors.Wrapf(
+			validate.ErrValidation,
+			"unknown task type %q",
+			t.Type,
+		)
+	}
+	return t, store, nil
+}
+
+// storeHash sets the config hash of t to the hash of its stored config and writes the
+// task row when the hash changed. It reports whether it changed.
+func (w Writer) storeHash(
+	ctx context.Context,
+	store config.Store,
+	t *Task,
+) (bool, error) {
+	hash, err := store.Hash(ctx, w.tx, t.Key)
+	if err != nil || hash == t.ConfigHash {
+		return false, err
+	}
+	t.ConfigHash = hash
+	return true, w.writeRow(ctx, *t)
+}
+
+func (w Writer) writeRow(ctx context.Context, row Task) error {
+	row.Config, row.Status = nil, nil
+	return w.table.NewCreate().Entry(&row).Exec(ctx, w.tx)
+}
+
+// place moves t onto the rack of the records that its stored config uses. It returns
+// a validation error when those records sit on more than one rack.
+func (w Writer) place(ctx context.Context, t *Task) error {
+	if w.rackOf == nil {
+		return nil
+	}
+	links, err := gorp.LinksOf(ctx, w.tx, gorp.Target{
+		Table: config.TableName(t.Type),
+		Key:   gorp.FormatKey(t.Key),
 	})
+	if err != nil {
+		return err
+	}
+	racks := make(set.Set[rack.Key])
+	for _, l := range links {
+		if l.Kind != gorp.Use {
+			continue
+		}
+		r, ok, err := w.rackOf(ctx, w.tx, l.Target)
+		if err != nil {
+			return err
+		}
+		if ok {
+			racks.Add(r)
+		}
+	}
+	switch len(racks) {
+	case 0:
+		return nil
+	case 1:
+		t.Rack = racks.Slice()[0]
+		return nil
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"the devices of task %s must be on one rack, but they are on racks %v",
+			t.Name,
+			slices.Sorted(maps.Keys(racks)),
+		)
+	}
 }
 
 // Delete deletes the task with the given key, its config record, and its associated
 // status.
 func (w Writer) Delete(ctx context.Context, key Key, allowInternal bool) error {
-	var t Task
-	found := true
-	if err := w.table.NewRetrieve().
+	return w.table.NewDelete().
 		Where(gorp.MatchKeys[Key, Task](key)).
-		Entry(&t).
-		Exec(ctx, w.tx); err != nil {
-		if !errors.Is(err, query.ErrNotFound) {
-			return err
-		}
-		found = false
-	}
-	if found {
-		if store, ok := w.configs.Store(t.Type); ok {
-			if err := store.Delete(ctx, w.tx, key); err != nil {
-				return err
-			}
-		}
-	}
-	if err := w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Task](key)).
-		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	if err := w.otgWriter.DeleteResources(ctx, OntologyID(key)); err != nil {
-		return err
-	}
-	return w.status.Delete(ctx, OntologyID(key).String())
+		Exec(ctx, w.tx)
 }
 
-// DeleteByRacks deletes every task attached to the given racks, along with each task's
-// config record and status. It is the caller's job to reject the delete when a rack
-// still holds tasks the user must remove first.
-func (w Writer) DeleteByRacks(ctx context.Context, keys ...rack.Key) error {
-	var tasks []Task
-	if err := w.table.NewRetrieve().
-		Where(gorp.Match(func(_ gorp.Context, t *Task) (bool, error) {
-			return lo.Contains(keys, t.Rack), nil
-		})).
-		Entries(&tasks).
-		Exec(ctx, w.tx); err != nil && !errors.Is(err, query.ErrNotFound) {
-		return err
-	}
-	for _, t := range tasks {
-		if err := w.Delete(ctx, t.Key, true); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// Copy stores a copy of the task with the given key under a new key and name, with its
-// config. After the transaction commits, Copy broadcasts a create action that carries
-// the copy. It returns query.ErrNotFound if no task with the key exists.
-func (w Writer) Copy(
-	ctx context.Context,
-	key Key,
-	name string,
-	snapshot bool,
-) (Task, error) {
-	newKey := uuid.New()
-	var res Task
-	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Task](key)).
-		ChangeErr(func(_ gorp.Context, t Task) (Task, error) {
-			t.Key = newKey
-			t.Name = name
-			t.Snapshot = snapshot
-			res = t
-			return t, t.Validate()
-		}).
-		Exec(ctx, w.tx); err != nil {
-		return Task{}, err
-	}
-	if err := w.status.Set(ctx, resolveStatus(&res, nil, false)); err != nil {
-		return Task{}, err
-	}
-	if err := w.otgWriter.DefineResources(ctx, OntologyID(newKey)); err != nil {
-		return Task{}, err
-	}
-	if store, ok := w.configs.Store(res.Type); ok {
-		if err := store.Copy(ctx, w.tx, key, newKey); err == nil {
-			if res.Config, err = store.Read(ctx, w.tx, newKey); err != nil {
-				return Task{}, err
-			}
-		} else if !errors.Is(err, query.ErrNotFound) {
-			return Task{}, err
-		}
-	}
-	w.dispatcher.NotifyOnCommit(
-		ctx,
-		w.tx,
-		newKey,
-		NewCreateAction(CreatePayload{Task: res}),
-	)
-	return res, nil
+// DeleteRacks deletes the racks with keys, their statuses, and the internal tasks they
+// hold. It returns a validation error when a rack holds a device or a task that is not
+// internal, or when it is embedded and is not the rack of a disabled embedded Driver.
+func (w Writer) DeleteRacks(ctx context.Context, keys ...rack.Key) error {
+	return w.racks.Delete(ctx, w.guardRack, keys...)
 }

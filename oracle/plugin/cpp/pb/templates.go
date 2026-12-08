@@ -48,6 +48,18 @@ namespace {{.Namespace}} {
 {{- range .EnumTranslators}}
 {{$enum := .}}
 
+{{- if .IsIntEnum}}
+
+inline std::pair<{{.PBNamespace}}::{{.Name}}, x::errors::Error> {{.FuncName}}_to_pb(const {{.CppName}} cpp) {
+    switch (cpp) {
+{{- range .Values}}
+    case {{.CppValue}}: return {{lbrace}}{{$enum.PBNamespace}}::{{.PBValue}}, x::errors::NIL};
+{{- end}}
+    default: return {{lbrace}}{{lbrace}}}, x::errors::Error("unrecognized {{.Name}} value: " + std::to_string(static_cast<std::int64_t>(cpp)))};
+    }
+}
+{{- else}}
+
 inline std::pair<{{.PBNamespace}}::{{.Name}}, x::errors::Error> {{.FuncName}}_to_pb(const std::string& cpp) {
     static const std::unordered_map<std::string, {{.PBNamespace}}::{{.Name}}> kMap = {
 {{- range .Values}}
@@ -58,14 +70,38 @@ inline std::pair<{{.PBNamespace}}::{{.Name}}, x::errors::Error> {{.FuncName}}_to
     if (it == kMap.end()) return {{lbrace}}{{lbrace}}}, x::errors::Error("unrecognized {{.Name}} value: " + cpp)};
     return {it->second, x::errors::NIL};
 }
+{{- end}}
 
-inline std::pair<std::string, x::errors::Error> {{.FuncName}}_from_pb({{.PBNamespace}}::{{.Name}} pb) {
+inline std::pair<{{if .IsIntEnum}}{{.CppName}}{{else}}std::string{{end}}, x::errors::Error> {{.FuncName}}_from_pb({{.PBNamespace}}::{{.Name}} pb) {
     switch (pb) {
 {{- range .Values}}
     case {{$enum.PBNamespace}}::{{.PBValue}}: return {{lbrace}}{{.CppValue}}, x::errors::NIL};
 {{- end}}
-    default: return {{lbrace}}"", x::errors::Error("unrecognized {{.Name}} protobuf value")};
+    default: return {{lbrace}}{{lbrace}}}, x::errors::Error("unrecognized {{.Name}} protobuf value")};
     }
+}
+{{- end}}
+{{- range .InstanceTranslators}}
+
+inline std::pair<{{.PBType}}, x::errors::Error> {{.Name}}_to_proto(const {{.CppType}}& self);
+inline std::pair<{{.CppType}}, x::errors::Error> {{.Name}}_from_proto(const {{.PBType}}& pb);
+{{- end}}
+{{- range .InstanceTranslators}}
+
+inline std::pair<{{.PBType}}, x::errors::Error> {{.Name}}_to_proto(const {{.CppType}}& self) {
+    {{.PBType}} pb;
+{{- range .Fields}}
+    {{.ForwardExpr}}{{if needsSemicolon .ForwardExpr}};{{end}}
+{{- end}}
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<{{.CppType}}, x::errors::Error> {{.Name}}_from_proto(const {{.PBType}}& pb) {
+    {{.CppType}} cpp;
+{{- range .Fields}}
+    {{.BackwardExpr}}{{if needsSemicolon .BackwardExpr}};{{end}}
+{{- end}}
+    return {cpp, x::errors::NIL};
 }
 {{- end}}
 {{- range .Translators}}

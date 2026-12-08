@@ -28,7 +28,7 @@ class RackLifecycle(HardwareCase, ConsoleCase):
         self.test_rack_visible_in_toolbar()
         self.test_rack_status_display()
         self.test_rename_rack()
-        self.test_copy_rack_properties()
+        self.test_copy_rack_as_json()
         self.test_delete_rack()
 
     def test_rack_visible_in_toolbar(self) -> None:
@@ -42,10 +42,10 @@ class RackLifecycle(HardwareCase, ConsoleCase):
         """Test that rack status is displayed correctly."""
         self.log("Testing: Rack status display")
         status = self.console.devices.get_status(self.rack_name)
-        assert status["variant"] in [
+        assert status.variant in [
             "disabled",
             "warning",
-        ], f"Expected disabled/warning status without driver, got {status['variant']}"
+        ], f"Expected disabled/warning status without driver, got {status.variant}"
 
     def test_rename_rack(self) -> None:
         """Test renaming a rack via context menu."""
@@ -54,13 +54,12 @@ class RackLifecycle(HardwareCase, ConsoleCase):
         self.console.devices.rename_rack(old_name=self.rack_name, new_name=new_name)
         self.console.devices.rename_rack(old_name=new_name, new_name=self.rack_name)
 
-    def test_copy_rack_properties(self) -> None:
-        """Test copying rack properties via context menu."""
-        self.log("Testing: Copy rack properties")
-        props = self.console.devices.copy_rack_properties(self.rack_name)
-        assert props, "Should have copied rack properties"
-        assert str(self.test_rack.key) in str(props), (
-            f"Properties should contain rack key {self.test_rack.key}"
+    def test_copy_rack_as_json(self) -> None:
+        """Test copying a rack as JSON via context menu."""
+        self.log("Testing: Copy rack as JSON")
+        props = self.console.devices.copy_rack_as_json(self.rack_name)
+        assert props.key == self.test_rack.key, (
+            f"Properties should contain rack key {self.test_rack.key}, got {props.key}"
         )
 
     def test_delete_rack(self) -> None:

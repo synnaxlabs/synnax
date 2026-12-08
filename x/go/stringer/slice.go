@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package stringer formats long slices as short strings that show only the first and
+// last elements.
 package stringer
 
 import (
@@ -27,7 +29,12 @@ func TruncateAndFormatSlice[T any](
 	if len(last) == 0 {
 		return fmt.Sprintf("%v", first)
 	}
-	firstStr := strings.Trim(fmt.Sprintf("%v", first), "[]")
-	lastStr := strings.Trim(fmt.Sprintf("%v", last), "[]")
+	firstStr := unwrap(fmt.Sprintf("%v", first))
+	lastStr := unwrap(fmt.Sprintf("%v", last))
 	return fmt.Sprintf("[%s ... %s]", firstStr, lastStr)
+}
+
+// unwrap removes the one pair of brackets that formatting a slice adds.
+func unwrap(s string) string {
+	return strings.TrimSuffix(strings.TrimPrefix(s, "["), "]")
 }

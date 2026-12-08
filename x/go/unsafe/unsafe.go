@@ -11,6 +11,8 @@
 // operations assume little-endian memory layout.
 //go:build 386 || amd64 || arm || arm64 || loong64 || mips64le || mipsle || ppc64le || riscv64 || wasm
 
+// Package unsafe reinterprets slices, maps, and values of one type as another type
+// without a copy.
 package unsafe
 
 import (
@@ -23,9 +25,7 @@ import (
 
 // ReinterpretSlice re-interprets a slice of one type as a slice of another type that
 // has the same size. A and B must have the same size (i.e. float32 -> uint32,
-// int64 -> uint64) in order to work. Panics if sizes don't match.
-//
-// IF YOU DON'T KNOW WHAT YOU'RE DOING, DON'T USE THIS.
+// int64 -> uint64). Panics if sizes don't match.
 func ReinterpretSlice[A, B types.Sized](in []A) []B {
 	var a A
 	var b B
@@ -50,9 +50,8 @@ func ReinterpretSlice[A, B types.Sized](in []A) []B {
 // reinterpreting data between types of different densities (e.g., []float64 to
 // []uint8).
 //
-// IMPORTANT: This function operates at the byte level and does not perform type
-// conversion. The total byte count must be evenly divisible by the target type size. IF
-// YOU DON'T KNOW WHAT YOU'RE DOING, DON'T USE THIS.
+// It reinterprets bytes and does no type conversion. The total byte count must divide
+// evenly by the target type size.
 func CastSlice[A, B types.Sized](in []A) []B {
 	if len(in) == 0 {
 		return nil
@@ -76,8 +75,7 @@ func CastSlice[A, B types.Sized](in []A) []B {
 	}
 	newLen := int(totalBytes / sizeB)
 	ptr := unsafe.Pointer(&in[0])
-	// Hot path: types have perfect memory alignment, so we can just do a cast of the
-	// underlying slice instead of a deep copy.
+	// An aligned slice casts in place, with no copy.
 	if uintptr(ptr)%unsafe.Alignof(b) == 0 {
 		return unsafe.Slice((*B)(ptr), newLen)
 	}
@@ -91,8 +89,7 @@ func CastSlice[A, B types.Sized](in []A) []B {
 // CastBytes reinterprets a byte slice as a single value of type T. Returns an error if
 // the byte slice is shorter than sizeof(T).
 //
-// IMPORTANT: This function operates at the byte level and does not perform type
-// conversion. IF YOU DON'T KNOW WHAT YOU'RE DOING, DON'T USE THIS.
+// It reinterprets bytes and does no type conversion.
 func CastBytes[T types.Sized](bytes []byte) (T, error) {
 	var t T
 	if uintptr(len(bytes)) < unsafe.Sizeof(t) {
@@ -109,9 +106,8 @@ func CastBytes[T types.Sized](bytes []byte) (T, error) {
 // CastToBytes reinterprets a single value of type T as a byte slice. This is the
 // inverse of CastBytes. The returned slice will have length sizeof(T).
 //
-// IMPORTANT: This function operates at the byte level and does not perform type
-// conversion. The byte order is platform-dependent (little-endian on x86/ARM64). IF YOU
-// DON'T KNOW WHAT YOU'RE DOING, DON'T USE THIS.
+// It reinterprets bytes and does no type conversion. The byte order is that of the
+// platform (little-endian on x86 and ARM64).
 func CastToBytes[T types.Sized](in T) []byte {
 	size := int(unsafe.Sizeof(in))
 	out := make([]byte, size)
@@ -122,8 +118,6 @@ func CastToBytes[T types.Sized](in T) []byte {
 // ReinterpretMapKeys re-interprets a map's keys from one type to another while
 // preserving values of any type. A and B must have the same memory layout (e.g., uint32
 // -> type alias).
-//
-// IF YOU DON'T KNOW WHAT YOU'RE DOING, DON'T USE THIS.
 func ReinterpretMapKeys[A, B types.Sized, V any](in map[A]V) map[B]V {
 	if len(in) == 0 {
 		return nil
@@ -134,8 +128,6 @@ func ReinterpretMapKeys[A, B types.Sized, V any](in map[A]V) map[B]V {
 // ReinterpretMapValues re-interprets a map's values from one type to another while
 // preserving keys of any comparable type. A and B must have the same memory layout
 // (e.g., uint64 -> type alias).
-//
-// IF YOU DON'T KNOW WHAT YOU'RE DOING, DON'T USE THIS.
 func ReinterpretMapValues[K comparable, A, B types.Sized](in map[K]A) map[K]B {
 	if len(in) == 0 {
 		return nil

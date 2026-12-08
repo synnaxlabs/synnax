@@ -10,6 +10,7 @@
 package codegen_test
 
 import (
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -49,6 +50,43 @@ func fixture() string {
 	)).To(Succeed())
 	return root
 }
+
+var _ = Describe("FindPbGoFiles", func() {
+	It("Should find buf outputs and skip other files and directories", func() {
+		root := GinkgoT().TempDir()
+		write := func(rel string) {
+			GinkgoHelper()
+			full := filepath.Join(root, rel)
+			Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
+			Expect(os.WriteFile(full, []byte("package x\n"), 0o644)).To(Succeed())
+		}
+		write("x/a.pb.go")
+		write("x/a_grpc.pb.go")
+		write("x/a.go")
+		write("x/a.pb.ts")
+		write("vendor/v.pb.go")
+		write("node_modules/n.pb.go")
+		write(".oracle/o.pb.go")
+		Expect(codegen.FindPbGoFiles(root)).To(ConsistOf(
+			filepath.Join(root, "x/a.pb.go"),
+			filepath.Join(root, "x/a_grpc.pb.go"),
+		))
+	})
+
+	It("Should find buf outputs when the repo root is named build", func() {
+		root := filepath.Join(GinkgoT().TempDir(), "build")
+		full := filepath.Join(root, "x", "a.pb.go")
+		Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
+		Expect(os.WriteFile(full, []byte("package x\n"), 0o644)).To(Succeed())
+		Expect(codegen.FindPbGoFiles(root)).To(ConsistOf(full))
+	})
+
+	It("Should return an error for a missing directory", func() {
+		missing := filepath.Join(GinkgoT().TempDir(), "missing")
+		Expect(codegen.FindPbGoFiles(missing)).Error().
+			To(MatchError(fs.ErrNotExist))
+	})
+})
 
 var _ = Describe("RunBufGenerate", func() {
 	BeforeEach(func() {
@@ -106,4 +144,43 @@ var _ = Describe("RunBufGenerate", func() {
 			Expect(result.Cached).To(BeFalse())
 		},
 	)
+})
+
+var _ = Describe("FormatBufOutputs", func() {
+	var (
+		root string
+		dir  *os.Root
+		r    *format.Registry
+	)
+
+	BeforeEach(func() {
+		root = GinkgoT().TempDir()
+		dir = MustSucceed(os.OpenRoot(root))
+		DeferCleanup(dir.Close)
+		Expect(dir.Mkdir("x", 0o755)).To(Succeed())
+		r = format.NewRegistry()
+		r.Register(".go", format.NewGo())
+	})
+
+	write := func(rel, content string) {
+		GinkgoHelper()
+		Expect(dir.WriteFile(rel, []byte(content), 0o644)).To(Succeed())
+	}
+
+	It("Should rewrite only the outputs that change", func(ctx SpecContext) {
+		write("x/a.pb.go", "package x\n\nvar  A = 1\n")
+		write("x/b.pb.go", "package x\n\nvar B = 1\n")
+		Expect(codegen.FormatBufOutputs(ctx, root, r, 1)).To(Equal(1))
+		Expect(dir.ReadFile("x/a.pb.go")).To(Equal([]byte("package x\n\nvar A = 1\n")))
+		Expect(dir.ReadFile("x/b.pb.go")).To(Equal([]byte("package x\n\nvar B = 1\n")))
+	})
+
+	It("Should return an error when an output does not format", func(ctx SpecContext) {
+		write("x/a.pb.go", "package x\n\nvar = \n")
+		Expect(codegen.FormatBufOutputs(ctx, root, r, 1)).Error().To(MatchError(And(
+			ContainSubstring("format buf outputs"),
+			ContainSubstring(filepath.Join(root, "x", "a.pb.go")),
+		)))
+		Expect(dir.ReadFile("x/a.pb.go")).To(Equal([]byte("package x\n\nvar = \n")))
+	})
 })

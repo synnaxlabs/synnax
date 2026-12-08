@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from synnax.labjack import device
+from synnax.labjack.client import Client
 from synnax.labjack.types import (
     MAKE,
     SUPPORTED_MODELS,
@@ -24,18 +26,22 @@ from synnax.labjack.types_gen import (
     BaseWriteChannel,
     DigitalReadChannel,
     DigitalWriteChannel,
-    LinearScale,
-    MapScale,
-    NoneScale,
     ReadChannel,
     ReadConfig,
-    Scale,
     ScanConfig,
     TemperatureUnits,
     ThermocoupleReadChannel,
     ThermocoupleType,
     WriteChannel,
     WriteConfig,
+)
+from synnax.task import (
+    LinearScale,
+    MapScale,
+    NoneScale,
+    PolynomialScale,
+    Scale,
+    TableScale,
 )
 
 __all__ = [
@@ -48,21 +54,25 @@ __all__ = [
     "AnalogWriteChannel",
     "BaseReadChannel",
     "BaseWriteChannel",
+    "Client",
     "Device",
     "DigitalReadChannel",
     "DigitalWriteChannel",
     "LinearScale",
     "MapScale",
     "NoneScale",
+    "PolynomialScale",
     "ReadChannel",
     "ReadConfig",
     "ReadTask",
     "Scale",
     "ScanConfig",
+    "TableScale",
     "TemperatureUnits",
     "ThermocoupleReadChannel",
     "ThermocoupleType",
     "WriteChannel",
     "WriteConfig",
     "WriteTask",
+    "device",
 ]

@@ -25,12 +25,43 @@ func newIndex(texts map[string]string) *search.Index[string] {
 	return idx
 }
 
+// describedTexts holds a name that matches "pump inlet", two names that match one word
+// each, and a name with a description that matches both words.
+var describedTexts = map[string]search.Text{
+	"named": {Primary: []string{"pump inlet"}},
+	"pump":  {Primary: []string{"pump"}},
+	"inlet": {Primary: []string{"inlet"}},
+	"described": {
+		Primary:   []string{"zz"},
+		Secondary: []string{"inlet pump"},
+	},
+}
+
+// splitDescribed returns one index that holds every entry of describedTexts, one that
+// holds only "named", and one that holds the rest.
+func splitDescribed() (one, named, rest *search.Index[string]) {
+	one, named, rest = search.New[string](), search.New[string](), search.New[string]()
+	for key, text := range describedTexts {
+		one.SetText(key, text)
+		if key == "named" {
+			named.SetText(key, text)
+		} else {
+			rest.SetText(key, text)
+		}
+	}
+	return one, named, rest
+}
+
 var _ = Describe("Result", func() {
 	Describe("Merge", func() {
 		It("Should rank the keys of every result together", func() {
 			a := newIndex(map[string]string{"a1": "pressure", "a2": "pressures"})
 			b := newIndex(map[string]string{"b1": "pressure feed", "b2": "pressur"})
-			merged := search.Merge(0, a.Search("pressure", 0), b.Search("pressure", 0))
+			merged := search.Merge(
+				0,
+				a.Search(search.Query[string]{Term: "pressure"}),
+				b.Search(search.Query[string]{Term: "pressure"}),
+			)
 			Expect(merged.Keys).To(Equal([]string{"a1", "b1", "a2", "b2"}))
 		})
 
@@ -42,8 +73,8 @@ var _ = Describe("Result", func() {
 				Expect(
 					search.Merge(
 						0,
-						a.Search("blob tree", 0),
-						b.Search("blob tree", 0),
+						a.Search(search.Query[string]{Term: "blob tree"}),
+						b.Search(search.Query[string]{Term: "blob tree"}),
 					).Keys,
 				).
 					To(Equal([]string{"b1"}))
@@ -58,8 +89,8 @@ var _ = Describe("Result", func() {
 				Expect(
 					search.Merge(
 						0,
-						a.Search("blob tree", 0),
-						b.Search("blob tree", 0),
+						a.Search(search.Query[string]{Term: "blob tree"}),
+						b.Search(search.Query[string]{Term: "blob tree"}),
 					).Keys,
 				).
 					To(ConsistOf("a1", "b1"))
@@ -69,7 +100,13 @@ var _ = Describe("Result", func() {
 		It("Should keep the order of results for equal matches", func() {
 			a := newIndex(map[string]string{"a1": "valve"})
 			b := newIndex(map[string]string{"b1": "valve"})
-			Expect(search.Merge(0, b.Search("valve", 0), a.Search("valve", 0)).Keys).
+			Expect(
+				search.Merge(
+					0,
+					b.Search(search.Query[string]{Term: "valve"}),
+					a.Search(search.Query[string]{Term: "valve"}),
+				).Keys,
+			).
 				To(Equal([]string{"b1", "a1"}))
 		})
 
@@ -77,8 +114,18 @@ var _ = Describe("Result", func() {
 			a := newIndex(map[string]string{"a1": "pressure feed"})
 			b := newIndex(map[string]string{"b1": "pressure"})
 			c := newIndex(map[string]string{"c1": "pressures"})
-			ab := search.Merge(0, a.Search("pressure", 0), b.Search("pressure", 0))
-			Expect(search.Merge(0, c.Search("pressure", 0), ab).Keys).
+			ab := search.Merge(
+				0,
+				a.Search(search.Query[string]{Term: "pressure"}),
+				b.Search(search.Query[string]{Term: "pressure"}),
+			)
+			Expect(
+				search.Merge(
+					0,
+					c.Search(search.Query[string]{Term: "pressure"}),
+					ab,
+				).Keys,
+			).
 				To(Equal([]string{"b1", "a1", "c1"}))
 		})
 
@@ -94,8 +141,8 @@ var _ = Describe("Result", func() {
 			Expect(
 				search.Merge(
 					limit,
-					a.Search("pressure", 0),
-					b.Search("pressure", 0),
+					a.Search(search.Query[string]{Term: "pressure"}),
+					b.Search(search.Query[string]{Term: "pressure"}),
 				).Keys,
 			).To(Equal(expected))
 		},
@@ -104,13 +151,55 @@ var _ = Describe("Result", func() {
 		Entry("every match", 0, []string{"a1", "b1", "a2", "b2"}),
 	)
 
+	DescribeTable("Should keep a full secondary match of a result that has no full "+
+		"name match, as one index holding every entry does",
+		func(limit int, expected []string) {
+			one, named, rest := splitDescribed()
+			q := search.Query[string]{Term: "pump inlet", Limit: limit}
+			Expect(one.Search(q).Keys).To(Equal(expected))
+			Expect(
+				search.Merge(limit, named.Search(q), rest.Search(q)).Keys,
+			).To(Equal(expected))
+			Expect(
+				search.Merge(limit, rest.Search(q), named.Search(q)).Keys,
+			).To(Equal(expected))
+		},
+		Entry("every match", 0, []string{"named", "described"}),
+		Entry("a limit of 1", 1, []string{"named"}),
+		Entry("a limit that two name matches fill", 2, []string{"named", "described"}),
+	)
+
+	It("Should keep the full secondary matches of results that merge again", func() {
+		one, named, _ := splitDescribed()
+		pump, other := search.New[string](), search.New[string]()
+		for key, text := range describedTexts {
+			if key == "pump" {
+				pump.SetText(key, text)
+			} else if key != "named" {
+				other.SetText(key, text)
+			}
+		}
+		q := search.Query[string]{Term: "pump inlet", Limit: 2}
+		Expect(
+			search.Merge(
+				2,
+				named.Search(q),
+				search.Merge(2, pump.Search(q), other.Search(q)),
+			).Keys,
+		).To(Equal(one.Search(q).Keys))
+	})
+
 	It("Should keep the rank of each match a limited search kept", func() {
 		a := newIndex(map[string]string{
 			"a": "pressure", "b": "pressure feed", "c": "pressures",
 		})
 		other := newIndex(map[string]string{"d": "pressure inlet feed"})
 		Expect(
-			search.Merge(0, a.Search("pressure", 2), other.Search("pressure", 0)).Keys,
+			search.Merge(
+				0,
+				a.Search(search.Query[string]{Term: "pressure", Limit: 2}),
+				other.Search(search.Query[string]{Term: "pressure"}),
+			).Keys,
 		).
 			To(Equal([]string{"a", "b", "d"}))
 	})
@@ -121,10 +210,32 @@ var _ = Describe("Result", func() {
 			a.Set(1, "pressure feed")
 			a.Set(2, "pressure")
 			b := newIndex(map[string]string{"1.5": "pressures"})
-			mapped := search.MapKeys(a.Search("pressure", 0), strconv.Itoa)
+			mapped := search.MapKeys(
+				a.Search(search.Query[int]{Term: "pressure"}),
+				strconv.Itoa,
+			)
 			Expect(mapped.Keys).To(Equal([]string{"2", "1"}))
-			Expect(search.Merge(0, b.Search("pressure", 0), mapped).Keys).
+			Expect(
+				search.Merge(
+					0,
+					b.Search(search.Query[string]{Term: "pressure"}),
+					mapped,
+				).Keys,
+			).
 				To(Equal([]string{"2", "1", "1.5"}))
+		})
+
+		It("Should keep the full secondary matches of a result", func() {
+			one, named, rest := splitDescribed()
+			q := search.Query[string]{Term: "pump inlet", Limit: 2}
+			mark := func(key string) string { return key + "!" }
+			Expect(
+				search.Merge(
+					2,
+					search.MapKeys(named.Search(q), mark),
+					search.MapKeys(rest.Search(q), mark),
+				).Keys,
+			).To(Equal(search.MapKeys(one.Search(q), mark).Keys))
 		})
 	})
 })

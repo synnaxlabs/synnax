@@ -9,14 +9,18 @@
 
 import { type channel, DataType } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { id } from "@synnaxlabs/x";
+import { deep, id } from "@synnaxlabs/x";
 import { fireEvent, waitFor } from "@testing-library/react";
-import { type FC, type PropsWithChildren } from "react";
+import type { FC, PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
+import type { z } from "zod";
 
-import { configZ } from "@/arc/graph/node/source/config";
-import { Form } from "@/arc/graph/node/source/Form";
+import { Source } from "@/arc/graph/node/source";
 import { createAsyncSynnaxWrapper, renderForm } from "@/testutil";
+
+const path = deep.path<z.infer<typeof Source.configZ>>();
+
+const Form = Source.REGISTRY.on.Form;
 
 const client = createTestClient();
 
@@ -36,10 +40,10 @@ describe("source.Form", () => {
     const { findByLabelText, value } = renderForm(
       <Form />,
       { type: "on", channel: ch.key },
-      configZ,
+      Source.configZ,
       wrapper,
     );
     fireEvent.click(await findByLabelText(`Clear ${ch.name}`));
-    await waitFor(() => expect(value("channel")).toBe(0));
+    await waitFor(() => expect(value(path.channel)).toBe(0));
   });
 });

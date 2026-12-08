@@ -7,21 +7,20 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import Any
+from typing import Any, override
 from uuid import uuid4
 
-from pydantic import BaseModel, JsonValue
+from pydantic import BaseModel, field_validator
 
-from synnax import device, task
+from synnax import device, icd, rack as rack_, task
 from synnax.http.types_gen import (
-    Header,
-    QueryParam,
     ReadConfig,
     ReadEndpoint,
     WriteConfig,
     WriteEndpoint,
 )
 from synnax.telem import CrudeRate, Rate
+from x.http import Header, QueryParam
 
 MAKE = "http"
 MODEL = "HTTP server"
@@ -44,7 +43,7 @@ class ExpectedResponse(BaseModel):
 class HealthCheck(BaseModel):
     """Health check configuration for an HTTP device.
 
-    The driver periodically pings each HTTP device using this config. If the request
+    The Driver periodically pings each HTTP device using this config. If the request
     fails or the response does not match, the device is marked unhealthy.
 
     :param method: HTTP method for the health check ("GET" or "POST").
@@ -61,6 +60,21 @@ class HealthCheck(BaseModel):
     query_params: list[QueryParam] | None = None
     body: str | None = None
     response: ExpectedResponse | None = None
+
+    @field_validator("headers", "query_params", mode="before")
+    @classmethod
+    def _drop_blank_rows(cls, rows: Any) -> Any:
+        """Drop the stored rows with no name, which the Driver skipped."""
+        if not isinstance(rows, list):
+            return rows
+        return [
+            r
+            for r in rows
+            if not (
+                isinstance(r, dict)
+                and (r.get("name") == "" or r.get("parameter") == "")
+            )
+        ]
 
 
 class ReadTask(
@@ -109,24 +123,6 @@ class ReadTask(
             nan_fill_enabled=nan_fill_enabled,
         )
         task.assign_keys(self.config.endpoints)
-        for ep in self.config.endpoints:
-            task.assign_keys(ep.fields)
-
-    def update_device_properties(self, device_client: device.Client) -> device.Device:
-        """Sync channel mappings to device properties."""
-        dev = device_client.retrieve(key=self.config.device)
-        props = dict(dev.properties)
-        read = device.ensure_object(props, "read")
-        for ep in self.config.endpoints:
-            channels: dict[str, JsonValue] = {}
-            index_key = 0
-            for field in ep.fields:
-                channels[field.pointer] = field.channel
-                if ep.index != "" and field.key == ep.index:
-                    index_key = field.channel
-            read[ep.path] = {"index": index_key, "channels": channels}
-        dev.properties = props
-        return device_client.create(dev)
 
 
 class WriteTask(
@@ -163,18 +159,29 @@ class WriteTask(
             endpoints=endpoints if endpoints is not None else [],
         )
         task.assign_keys(self.config.endpoints)
-        for ep in self.config.endpoints:
-            task.assign_keys(ep.fields)
 
+    @override
     def update_device_properties(self, device_client: device.Client) -> device.Device:
-        """Sync channel mappings to device properties."""
+        """Sync the command channel of each field of each enabled endpoint to device
+        properties, keyed by "METHOD path#field", so each task on the device that sends
+        to the same method and path shares the channel."""
         dev = device_client.retrieve(key=self.config.device)
         props = dict(dev.properties)
         write = device.ensure_object(props, "write")
         for ep in self.config.endpoints:
-            write[ep.path] = ep.channel.channel
+            if ep.disabled or ep.message is None:
+                continue
+            for binding in ep.message.bindings:
+                if (
+                    isinstance(binding, icd.ChannelWriteBinding)
+                    and binding.channel != 0
+                ):
+                    write[f"{ep.method} {ep.path}#{binding.field}"] = binding.channel
         dev.properties = props
-        return device_client.create(dev)
+        device_client.dispatch(
+            dev.key, device.set(device.SetPayload(path=["properties"], value=props))
+        )
+        return dev
 
 
 class Device(device.Device):
@@ -230,8 +237,8 @@ class Device(device.Device):
         auth: dict[str, Any] | None = None,
         health_check: HealthCheck | None = None,
         name: str = "",
-        rack: int = 0,
-        key: str = "",
+        rack: rack_.Key = 0,
+        key: device.Key = "",
         configured: bool = True,
     ):
         if not key:

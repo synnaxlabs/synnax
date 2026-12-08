@@ -19,16 +19,19 @@ Label struct {
         @key
     }
     name  string      {
-        @doc value "is a human-readable name for the label."
+        @doc value           "is a human-readable name for the label."
+        @validate min_length 1
     }
     color color.Color {
         @doc value "is the display color for visual identification of the label."
     }
 
-    @doc value  """
+    @doc value     """
         is a tagging and categorization entity with a name and associated color. Labels
         can be attached to resources like ranges for organization and filtering.
     """
+    @go entry
     @go marshal
     @go migrate
+    @resource type "label"
 }

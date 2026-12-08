@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package goroutineleak is a golangci-lint plugin that makes every Ginkgo suite check
+// for goroutine leaks. It requires the per-spec leak check and a leak check at the
+// start of each BeforeSuite and BeforeAll node.
 package goroutineleak
 
 import (
@@ -45,10 +48,7 @@ This analyzer enforces two conventions from github.com/synnaxlabs/x/testutil:
 
   2. Every BeforeSuite and BeforeAll node must call ShouldNotLeakGoroutines() as its
      first statement, so the goroutine snapshot is taken before the node creates its
-     fixtures and the matching AfterSuite/AfterAll teardown is verified to release them.
-
-A node that legitimately needs to opt out (e.g. a suite that deliberately leaves a
-process-global daemon running) can be exempted with a //nolint:goroutineleak comment.`,
+     fixtures and the matching AfterSuite/AfterAll teardown is verified to release them.`,
 	Run: run,
 }
 

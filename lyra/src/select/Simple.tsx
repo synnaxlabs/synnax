@@ -7,14 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { caseconv, type record } from "@synnaxlabs/x";
-import { type ReactElement, type ReactNode } from "react";
+import { type record, strings } from "@synnaxlabs/x";
+import type { ReactElement, ReactNode } from "react";
 
 import { Dialog } from "@/dialog";
-import { EmptyContent } from "@/select/Body";
+import { BorderedList, EmptyContent } from "@/select/Body";
 import { Dialog as SelectDialog } from "@/select/Dialog";
 import { Frame, type MultipleFrameProps, type SingleFrameProps } from "@/select/Frame";
-import { List } from "@/select/List";
 import { MultipleTrigger, type MultipleTriggerProps } from "@/select/MultipleTrigger";
 import { plural, searchPlaceholder, usePlaceholder } from "@/select/placeholder";
 import { useVisibleCount } from "@/select/registry";
@@ -31,7 +30,8 @@ type FrameOmitted =
   | "virtual"
   | "itemHeight"
   | "overscan"
-  | "onFetchMore";
+  | "onFetchMore"
+  | "selectedFirst";
 
 interface BaseSimpleProps
   extends
@@ -42,10 +42,17 @@ interface BaseSimpleProps
   resourceName: string;
   /** Singular name for the search field. It defaults to `resourceName`. */
   searchName?: string;
+  /** Leaves out the search field, for a list short enough to scan. */
+  searchHidden?: boolean;
   /** The options, as {@link Item}s. */
   children: ReactNode;
   /** Shown when the search hides every option. */
   emptyContent?: ReactNode;
+  /**
+   * Pinned below the options. A {@link Item} in it is a pinned option, which the
+   * search never hides.
+   */
+  footer?: ReactNode;
   variant?: Dialog.FrameProps["variant"];
   /** Whether to render the trigger flat and inert, for use inside a preview. */
   preview?: boolean;
@@ -66,6 +73,7 @@ export interface MultipleSimpleProps<K extends record.Key>
     Omit<MultipleFrameProps<K, undefined>, FrameOmitted | "replaceOnSingle"> {
   multiple: true;
   triggerProps?: MultipleTriggerProps<K, undefined>;
+  onReselect?: never;
 }
 
 /** Props for {@link Simple}. Set `multiple` to select any number of options. */
@@ -97,16 +105,19 @@ const Empty = (props: EmptyProps): ReactNode =>
 export const Simple = <K extends record.Key>({
   resourceName,
   searchName = resourceName,
+  searchHidden,
   value,
   onChange,
   multiple,
   allowNone,
   autoSelectOnNone,
   initialHover,
-  enableTriggers,
+  keysActive,
   closeDialogOnSelect,
+  onReselect,
   children,
   emptyContent,
+  footer,
   haulType,
   disabled,
   icon,
@@ -125,7 +136,7 @@ export const Simple = <K extends record.Key>({
     placeholder,
     disabled,
     preview,
-    "aria-label": caseconv.capitalize(
+    "aria-label": strings.capitalize(
       multiple === true ? plural(resourceName) : resourceName,
     ),
   };
@@ -133,16 +144,16 @@ export const Simple = <K extends record.Key>({
     allowNone,
     autoSelectOnNone,
     initialHover,
-    enableTriggers,
+    keysActive,
     closeDialogOnSelect: closeDialogOnSelect ?? multiple !== true,
   };
   const dialog = (
     <SelectDialog {...dialogProps}>
-      <Search placeholder={searchPlaceholder(searchName)} />
-      <List bordered borderColor={6} grow rounded full="x">
+      {!searchHidden && <Search placeholder={searchPlaceholder(searchName)} />}
+      <BorderedList footer={footer}>
         {children}
         <Empty resourceName={resourceName} emptyContent={emptyContent} />
-      </List>
+      </BorderedList>
     </SelectDialog>
   );
   return (
@@ -153,7 +164,12 @@ export const Simple = <K extends record.Key>({
           {dialog}
         </Frame>
       ) : (
-        <Frame<K, undefined> value={value} onChange={onChange} {...selection}>
+        <Frame<K, undefined>
+          value={value}
+          onChange={onChange}
+          onReselect={onReselect}
+          {...selection}
+        >
           <SingleTrigger {...triggerBase} clearable={allowNone} {...triggerProps} />
           {dialog}
         </Frame>

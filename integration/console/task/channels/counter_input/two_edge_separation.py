@@ -7,8 +7,9 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import Literal, Unpack
+from typing import Unpack
 
+import synnax as sy
 from console.layout import LayoutClient
 from console.task.channels.counter import Counter, Options
 
@@ -26,25 +27,21 @@ class TwoEdgeSeparation(Counter):
         second_edge (Literal["Rising", "Falling"]): Second edge
     """
 
+    chan_type = "Two edge separation"
+
     def __init__(
         self,
-        *,
         layout: LayoutClient,
         name: str,
         device: str,
-        units: Literal["Seconds", "Ticks"] | None = None,
-        first_edge: Literal["Rising", "Falling"] | None = None,
-        second_edge: Literal["Rising", "Falling"] | None = None,
+        *,
+        units: sy.ni.CITimeUnits | None = None,
+        first_edge: sy.ni.CIEdge | None = None,
+        second_edge: sy.ni.CIEdge | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
         """Initialize two edge separation channel with configuration."""
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Two edge separation",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Scaled units", units)
         self._configure_dropdown("Edge 1", first_edge)

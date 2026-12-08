@@ -9,10 +9,10 @@
 
 import json
 
-import msgpack
-from pydantic import BaseModel, ConfigDict, Field
+import pytest
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from x.codec import Bytes, JSONCodec, MessagePackCodec
+from x.codec import Bytes, JSONCodec
 
 
 class PayloadWithAlias(BaseModel):
@@ -35,13 +35,19 @@ class PayloadWithOptional(BaseModel):
     limit: int | None = None
 
 
+class PayloadWithBoundedBytes(BaseModel):
+    """Payload with a binary field of exactly three bytes."""
+
+    data: Bytes = Field(min_length=3, max_length=3)
+
+
 class PayloadWithBytes(BaseModel):
     """Payload with a binary field."""
 
     data: Bytes
 
 
-BINARY = b"\x00asm\xff"
+BINARY = b"\xfb\xff\x00asm\xff"
 
 
 class TestJSONCodec:
@@ -80,36 +86,28 @@ class TestJSONCodec:
         """Should send binary data as base64 text and decode it back to bytes."""
         codec = JSONCodec()
         encoded = codec.encode(PayloadWithBytes(data=BINARY))
-        assert json.loads(encoded) == {"data": "AGFzbf8="}
+        assert json.loads(encoded) == {"data": "+/8AYXNt/w=="}
         assert codec.decode(encoded, PayloadWithBytes).data == BINARY
 
+    @pytest.mark.parametrize("wire", ['"+/8AYXNt/w"', '"-_8AYXNt_w=="', "[251, 255]"])
+    def test_bytes_reject_invalid_base64(self, wire: str) -> None:
+        """Should reject binary data that is not standard, padded base64 text."""
+        with pytest.raises(ValidationError):
+            JSONCodec().decode(f'{{"data": {wire}}}'.encode(), PayloadWithBytes)
 
-class TestMessagePackCodec:
-    def test_encode_decode_basic(self) -> None:
-        """Should encode and decode a basic payload."""
-        codec = MessagePackCodec()
-        original = PayloadWithAlias(from_="source", to="destination")
-        encoded = codec.encode(original)
-        decoded = codec.decode(encoded, PayloadWithAlias)
-        assert decoded.from_ == "source"
-        assert decoded.to == "destination"
+    def test_bytes_bounds_count_decoded_bytes(self) -> None:
+        """Should bound binary data by its decoded bytes, not its base64 text."""
+        codec = JSONCodec()
+        decoded = codec.decode(b'{"data": "AQID"}', PayloadWithBoundedBytes)
+        assert decoded.data == b"\x01\x02\x03"
 
-    def test_encode_uses_alias(self) -> None:
-        """Should serialize field with alias name, not Python attribute name."""
-
-        codec = MessagePackCodec()
-        payload = PayloadWithAlias(from_="source", to="destination")
-        encoded = codec.encode(payload)
-        data = msgpack.unpackb(encoded)
-        assert isinstance(data, dict)
-        # The key should be "from" (the alias), not "from_" (the Python attribute)
-        assert "from" in data
-        assert "from_" not in data
-        assert data["from"] == "source"
-
-    def test_bytes_cross_raw(self) -> None:
-        """Should send binary data as raw bytes and decode it unchanged."""
-        codec = MessagePackCodec()
-        encoded = codec.encode(PayloadWithBytes(data=BINARY))
-        assert msgpack.unpackb(encoded) == {"data": BINARY}
-        assert codec.decode(encoded, PayloadWithBytes).data == BINARY
+    @pytest.mark.parametrize(
+        ("text", "error"), [("AQI=", "bytes_too_short"), ("AQIDBA==", "bytes_too_long")]
+    )
+    def test_bytes_bounds_reject(self, text: str, error: str) -> None:
+        """Should reject binary data outside its bounds, whatever its text length."""
+        with pytest.raises(ValidationError) as exc:
+            JSONCodec().decode(
+                f'{{"data": "{text}"}}'.encode(), PayloadWithBoundedBytes
+            )
+        assert exc.value.errors()[0]["type"] == error

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { destructor, type record } from "@synnaxlabs/x";
-import { type PropsWithChildren, type ReactElement } from "react";
+import type { PropsWithChildren, ReactElement } from "react";
 
 import { context } from "@/context";
 import { Store } from "@/store";
@@ -47,7 +47,10 @@ export interface ContextProps<K extends record.Key = record.Key>
     PropsWithChildren,
     Partial<Pick<ContextValue<K>, "onSelect" | "setSelected" | "clear">>,
     SelectionState<K> {
-  /** True when clicking the sole selected item changes nothing. */
+  /**
+   * True when a click on the sole selected item, or on the head of the selection,
+   * changes nothing.
+   */
   reselectNoop?: boolean;
   /** Moves the hover onto the item under the pointer. */
   setHover?: (key: K) => void;
@@ -87,9 +90,10 @@ const [SetHover, useSetHover] = context.create<(key: record.Key) => void>({
 });
 
 /**
- * Context distributes a controlled selection to keyed item consumers. Membership, focus,
- * and hover are held in independent stores, so an item re-renders only for the dimensions
- * it reads via useItemState. Focus tracks the head of an ordered multi-selection.
+ * Context distributes a controlled selection to keyed item consumers. Membership,
+ * focus, and hover are held in independent stores, so an item re-renders only for the
+ * dimensions it reads via useItemState. Focus tracks the head of an ordered
+ * multi-selection.
  */
 export const Context = <K extends record.Key = record.Key>({
   value,
@@ -122,8 +126,9 @@ export const Context = <K extends record.Key = record.Key>({
 );
 
 /**
- * useReselectNoop returns whether the enclosing frame turns a click on an
- * already-selected item into a no-op. See {@link ContextProps.reselectNoop}.
+ * useReselectNoop returns whether the enclosing frame turns a click on the sole
+ * selected item, or on the head of the selection, into a no-op. See
+ * {@link ContextProps.reselectNoop}.
  */
 export const useReselectNoop = (): boolean => useReselectNoopContext();
 
@@ -144,8 +149,8 @@ export const useContext = <K extends record.Key = record.Key>(): ContextValue<K>
 };
 
 /**
- * useItemState subscribes a single keyed item to the enclosing Context, re-rendering only
- * when that key's selected, focused, or hovered state flips.
+ * useItemState subscribes a single keyed item to the enclosing Context, re-rendering
+ * only when that key's selected, focused, or hovered state flips.
  */
 /**
  * Reads one key's place in the enclosing selection. The caller re-renders only when
@@ -170,14 +175,21 @@ export const useItemState = <K extends record.Key>(key: K): UseItemStateReturn =
 };
 
 /**
- * useSelectedAmong returns the selected key among the given keys, or undefined when none
- * of them is selected. It subscribes only to the given keys, so consumers stay isolated
- * from changes to the rest of the selection. When more than one of the keys is selected,
- * the earliest in the selection's order wins.
+ * useSelectedAmong returns the selected key among the given keys, or undefined when
+ * none of them is selected. It subscribes only to the given keys, so consumers stay
+ * isolated from changes to the rest of the selection. When more than one of the keys is
+ * selected, the earliest in the selection's order wins.
  */
 export const useSelectedAmong = <K extends record.Key = record.Key>(
   keys: K[],
 ): K | undefined => Members.useMemberAmong(keys) as K | undefined;
+
+/**
+ * Returns the hovered key of the enclosing select, or undefined when nothing is
+ * hovered. The caller re-renders each time the hover moves.
+ */
+export const useHovered = <K extends record.Key = record.Key>(): K | undefined =>
+  Hover.usePresent() as K | undefined;
 
 /** useSelected returns the currently selected keys. */
 export const useSelected = <K extends record.Key = record.Key>(): K[] =>

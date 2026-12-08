@@ -14,7 +14,7 @@ from console.task.mqtt import MQTTTask
 from console.task_page import TaskPage
 from synnax import mqtt
 from tests.console.task.task_case import ConsoleTaskCase
-from tests.driver.mqtt_task import CORE_RACK_NAME
+from tests.driver.simulator_case import CORE_RACK_NAME
 from tests.driver.task import assert_sample_counts_in_range, collect_samples
 
 _Source = (
@@ -65,16 +65,21 @@ class MQTTCase(ConsoleTaskCase):
             return [k for k in keys if k != 0]
         for source in _sources(task):
             if isinstance(source, mqtt.PlainReadEntry):
-                keys.extend(f.channel for f in source.fields)
+                keys.extend(b.channel for m in source.messages for b in m.bindings)
             elif isinstance(source, mqtt.PlainWriteTarget):
-                keys.append(source.channel.channel)
+                keys.extend(
+                    b.channel
+                    for b in source.message.bindings
+                    if isinstance(b, sy.icd.ChannelWriteBinding)
+                )
             else:
                 keys.append(source.channel)
         return [k for k in keys if k != 0]
 
     @staticmethod
     def data_channel_keys(task: sy.Task) -> list[int]:
-        """Return the channels of the enabled entries and fields of a read task."""
+        """Return the channels of the enabled entries and bound fields of a read
+        task."""
         keys: list[int] = []
         for entry in mqtt.ReadTask(task).config.entries:
             if entry.disabled:
@@ -82,7 +87,7 @@ class MQTTCase(ConsoleTaskCase):
             if isinstance(entry, mqtt.SparkplugReadEntry):
                 keys.append(entry.channel)
                 continue
-            keys.extend(f.channel for f in entry.fields if not f.disabled)
+            keys.extend(b.channel for m in entry.messages for b in m.bindings)
         return [k for k in keys if k != 0]
 
     @staticmethod
@@ -111,7 +116,7 @@ class MQTTCase(ConsoleTaskCase):
             self.client, keys, duration=self.TASK_DURATION, frame_size=1
         )
         self.stop(page)
-        time_range = sy.TimeRange(start, sy.TimeStamp.now())
+        time_range = sy.TimeRange(start, sy.Timestamp.now())
         expected = int(float(self.SAMPLE_RATE) * self.TASK_DURATION.seconds)
         for key in keys:
             assert_sample_counts_in_range(

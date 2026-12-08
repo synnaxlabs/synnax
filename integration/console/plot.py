@@ -15,15 +15,21 @@ from playwright.sync_api import Locator, expect
 import synnax as sy
 from console.channels import ChannelClient
 from console.layout import LayoutClient
+from console.notifications import click_past
 from console.page import ConsolePage, PageType
+from console.range.toolbar import Toolbar as RangeToolbar
 
-Axis = Literal["Y1", "Y2", "X1"]
+Axis = Literal["x1", "y1", "y2"]
+"""The keys of `sy.lineplot.AxisKey` that the Console toolbar offers."""
+
+# The middle of the range strip's first lane: 4 px of padding, then a 20 px lane.
+_FIRST_LANE_CENTER = 14
 
 
 class Plot(ConsolePage):
     """Plot page management interface"""
 
-    page_type: PageType = "Line plot"
+    page_type: PageType = "lineplot"
     pluto_label: str = ".pluto-line-plot"
 
     def __init__(
@@ -35,7 +41,7 @@ class Plot(ConsolePage):
         pane_locator: Locator,
     ) -> None:
         """Initialize a Plot page wrapper (see ConsolePage.__init__ for details)."""
-        self.data: dict[str, list[str]] = {"Y1": [], "Y2": [], "X1": [], "Ranges": []}
+        self.data: dict[str, list[str]] = {"y1": [], "y2": [], "x1": [], "Ranges": []}
         super().__init__(
             layout=layout, client=client, page_name=page_name, pane_locator=pane_locator
         )
@@ -46,7 +52,7 @@ class Plot(ConsolePage):
         data_tab = self.page.get_by_role("tab", name="Data", exact=True)
         data_tab.click(timeout=5000)
 
-        axis_label = self.page.locator("label").filter(has_text=axis)
+        axis_label = self.page.locator("label").filter(has_text=axis.upper())
         axis_label.wait_for(state="visible", timeout=5000)
         trigger = axis_label.locator("..").locator(".lyra-dialog__trigger")
         trigger.click(timeout=5000)
@@ -59,23 +65,13 @@ class Plot(ConsolePage):
 
         self.layout.press_escape()
 
-    def add_ranges(
-        self,
-        ranges: list[
-            Literal[
-                "Rolling 30s",
-                "Rolling 1min",
-                "Rolling 5min",
-                "Rolling 15min",
-                "Rolling 30min",
-            ]
-        ],
-    ) -> None:
-        """Add time ranges to the plot."""
-        ranges_label = self.page.locator("label").filter(has_text="Ranges")
-        trigger = ranges_label.locator("..").locator(".lyra-dialog__trigger")
-        trigger.click(timeout=5000)
+    def add_ranges(self, ranges: list[str]) -> None:
+        """Add ranges to the plot from its range picker.
 
+        :param ranges: The names of saved ranges, or rolling windows such as
+            "Rolling 30s".
+        """
+        self._range_picker().click(timeout=5000)
         for range_value in ranges:
             if range_value not in self.data["Ranges"]:
                 self.layout.select_from_dropdown(range_value)
@@ -83,17 +79,30 @@ class Plot(ConsolePage):
 
         self.layout.press_escape()
 
+    def remove_range(self, range_name: str) -> None:
+        """Remove a range from the plot with the remove button of its tag.
+
+        :param range_name: The name of the range.
+        """
+        remove_btn = self.get_range_tag(range_name).get_by_role(
+            "button", name=f"Remove {range_name}"
+        )
+        # The button takes the pointer only while its tag is hovered.
+        remove_btn.dispatch_event("click")
+        remove_btn.wait_for(state="detached", timeout=5000)
+        # A new plot shows a rolling window that this wrapper did not add.
+        if range_name in self.data["Ranges"]:
+            self.data["Ranges"].remove(range_name)
+
     def download_csv(self) -> str:
         """Download the plot data as a CSV file.
 
         The file is saved to the tests/results directory with the plot name.
 
-        Returns:
-            The CSV file contents as a string.
+        :returns: The CSV file contents as a string.
         """
-        self.notifications.close_all()
         self.layout.show_visualization_toolbar()
-        self.page.get_by_role("button", name="Download as CSV", exact=True).click()
+        click_past(self.page.get_by_role("button", name="Download as CSV", exact=True))
 
         self.page.get_by_text("Download data for").wait_for(
             state="visible", timeout=5000
@@ -115,11 +124,9 @@ class Plot(ConsolePage):
 
         Note: Setting the title also updates the tab name.
 
-        Args:
-            title: The new title for the plot
+        :param title: The new title for the plot
         """
-        self.notifications.close_all()
-        self.page.get_by_role("tab", name="Properties", exact=True).click(timeout=5000)
+        click_past(self.page.get_by_role("tab", name="Properties", exact=True))
 
         title_input = (
             self.page.locator("label:has-text('Title')")
@@ -133,11 +140,9 @@ class Plot(ConsolePage):
     def set_line_thickness(self, thickness: int) -> None:
         """Set the stroke width for the first line via the Lines tab.
 
-        Args:
-            thickness: Stroke width (1-10)
+        :param thickness: Stroke width (1-10)
         """
-        self.notifications.close_all()
-        self.page.get_by_role("tab", name="Lines", exact=True).click(timeout=5000)
+        click_past(self.page.get_by_role("tab", name="Lines", exact=True))
 
         lines_container = self.page.locator(".console-line-plot__toolbar-lines")
         if lines_container.count() == 0:
@@ -158,11 +163,9 @@ class Plot(ConsolePage):
     def set_line_label(self, label: str) -> None:
         """Set the label for the first line via the Lines tab.
 
-        Args:
-            label: New label for the line
+        :param label: New label for the line
         """
-        self.notifications.close_all()
-        self.page.get_by_role("tab", name="Lines", exact=True).click(timeout=5000)
+        click_past(self.page.get_by_role("tab", name="Lines", exact=True))
 
         lines_container = self.page.locator(".console-line-plot__toolbar-lines")
         lines_container.wait_for(state="visible", timeout=5000)
@@ -177,11 +180,9 @@ class Plot(ConsolePage):
     def get_line_thickness(self) -> int:
         """Get the stroke width for the first line from the Lines tab.
 
-        Returns:
-            The current stroke width
+        :returns: The current stroke width
         """
-        self.notifications.close_all()
-        self.page.get_by_role("tab", name="Lines", exact=True).click(timeout=5000)
+        click_past(self.page.get_by_role("tab", name="Lines", exact=True))
 
         lines_container = self.page.locator(".console-line-plot__toolbar-lines")
         line_item = lines_container.locator(".lyra-list__item").first
@@ -191,12 +192,10 @@ class Plot(ConsolePage):
     def get_line_labels(self) -> list[str]:
         """Get labels for all lines from the Lines tab.
 
-        Returns:
-            List of line label strings.
+        :returns: List of line label strings.
         """
-        self.notifications.close_all()
         self.layout.show_visualization_toolbar()
-        self.page.get_by_role("tab", name="Lines", exact=True).click(timeout=5000)
+        click_past(self.page.get_by_role("tab", name="Lines", exact=True))
 
         lines_container = self.page.locator(".console-line-plot__toolbar-lines")
         line_items = lines_container.locator(".lyra-list__item")
@@ -210,9 +209,8 @@ class Plot(ConsolePage):
     ) -> None:
         """Drag a channel from the sidebar onto the plot canvas.
 
-        Args:
-            channel_name: Name of the channel to drag
-            channels: ChannelClient for showing/hiding channels sidebar
+        :param channel_name: Name of the channel to drag
+        :param channels: ChannelClient for showing/hiding channels sidebar
         """
         channels.show_channels()
 
@@ -226,17 +224,20 @@ class Plot(ConsolePage):
         self.layout.drag(channel_item, self.pane_locator)
         channels.hide_channels()
 
-        self.data["Y1"].append(channel_name)
+        self.data["y1"].append(channel_name)
 
     def drag_channel_to_toolbar(
-        self, channel_name: str, *, channels: ChannelClient, axis: Axis = "Y1"
+        self,
+        channel_name: str,
+        *,
+        channels: ChannelClient,
+        axis: Axis = "y1",
     ) -> None:
         """Drag a channel from the sidebar onto the toolbar data section.
 
-        Args:
-            channel_name: Name of the channel to drag
-            channels: ChannelClient for showing/hiding channels sidebar
-            axis: Target axis (Y1, Y2, or X1)
+        :param channel_name: Name of the channel to drag
+        :param channels: ChannelClient for showing/hiding channels sidebar
+        :param axis: Target axis
         """
         self.notifications.close_all()
         channels.show_channels()
@@ -249,46 +250,83 @@ class Plot(ConsolePage):
         data_tab = self.page.get_by_role("tab", name="Data", exact=True)
         data_tab.click(timeout=5000)
 
-        axis_section = self.page.locator(f"label:has-text('{axis}')").locator("..")
-        axis_section.wait_for(state="visible", timeout=5000)
+        # The axis row lays out as cells of the tab's grid and has no box of its own.
+        axis_field = self.page.locator(f"label:has-text('{axis.upper()}') + *")
+        axis_field.wait_for(state="visible", timeout=5000)
 
-        self.layout.drag(channel_item, axis_section)
+        self.layout.drag(channel_item, axis_field)
         channels.hide_channels()
 
         self.data[axis].append(channel_name)
 
-    def create_range_from_selection(self, range_name: str) -> None:
-        """Create a range by selecting a region on the plot and using the context menu.
+    def _range_picker(self) -> Locator:
+        """The range picker in the Data tab of the visualization toolbar."""
+        self.layout.show_visualization_toolbar()
+        self.page.get_by_role("tab", name="Data", exact=True).click(timeout=5000)
+        label = self.page.locator("label").filter(has_text="Ranges")
+        return label.locator("..").locator(".lyra-dialog__trigger")
 
-        Args:
-            range_name: Name for the new range
+    def drag_range_to_toolbar(self, range_name: str, *, ranges: RangeToolbar) -> None:
+        """Drag a range from the ranges toolbar onto the plot's range picker.
+
+        :param range_name: The name of a favorite range.
+        :param ranges: The ranges toolbar to drag the range from.
+        """
+        self.notifications.close_all()
+        picker = self._range_picker()
+        ranges.show()
+        ranges.expand("Favorites")
+        line = ranges.get_item(range_name, group="Favorites")
+        line.wait_for(state="visible", timeout=5000)
+        self.layout.drag(line, picker)
+        self.data["Ranges"].append(range_name)
+
+    def get_range_tag(self, range_name: str) -> Locator:
+        """The tag of a range in the plot's range picker.
+
+        :param range_name: The name of the range.
+        """
+        return (
+            self._range_picker()
+            .locator(".lyra-tag")
+            .filter(has_text=re.compile(f"^{re.escape(range_name)}$"))
+        )
+
+    def select_region(self) -> dict[str, float]:
+        """Select the middle half of the plot with an Alt drag.
+
+        :returns: The center of the selection, in page pixels.
         """
         if not self.pane_locator:
             raise RuntimeError("Plot pane locator not available")
-
         box = self.pane_locator.bounding_box()
         if not box:
             raise RuntimeError("Could not get plot bounding box")
-
         start_x = box["x"] + box["width"] * 0.25
         end_x = box["x"] + box["width"] * 0.75
         center_y = box["y"] + box["height"] / 2
-
-        # Alt+drag to create selection
         self.page.keyboard.down("Alt")
         self.page.mouse.move(start_x, center_y)
         self.page.mouse.down()
         self.page.mouse.move(end_x, center_y, steps=10)
         self.page.mouse.up()
         self.page.keyboard.up("Alt")
-        self.page.mouse.click((start_x + end_x) / 2, center_y, button="right")
+        return {"x": (start_x + end_x) / 2, "y": center_y}
+
+    def create_range_from_selection(self, range_name: str) -> None:
+        """Create a range by selecting a region on the plot and using the context menu.
+
+        :param range_name: Name for the new range
+        """
+        center = self.select_region()
+        self.page.mouse.click(center["x"], center["y"], button="right")
 
         self.page.get_by_text("Create range from selection").click(timeout=5000)
         self.page.get_by_role("textbox", name="Name").wait_for(
             state="visible", timeout=5000
         )
         self.page.get_by_role("textbox", name="Name").fill(range_name)
-        self.page.get_by_role("button", name="Save to Core").click()
+        self.page.get_by_role("button", name="Create", exact=True).click()
 
     def get_annotation_toggle(self) -> Locator:
         """Return the range-annotation visibility toggle button.
@@ -324,12 +362,118 @@ class Plot(ConsolePage):
         else:
             toggle.not_to_have_class(pattern, timeout=timeout)
 
+    def get_breaks_toggle(self) -> Locator:
+        """Return the button that hides and shows the breaks between ranges.
+
+        The button only exists while the plot has a break, shown or hidden.
+        """
+        if not self.pane_locator:
+            raise RuntimeError("Plot pane locator not available")
+        return self.pane_locator.locator(
+            ".console-controls button:has(.lyra-icon--split-x)"
+        )
+
+    def toggle_breaks(self) -> None:
+        """Click the button that hides and shows the breaks."""
+        self.get_breaks_toggle().click(timeout=5000)
+
+    def expect_breaks_shown(self, *, shown: bool = True, timeout: int = 5000) -> None:
+        """Assert the breaks toggle shows, and that it is on when shown is True."""
+        pattern = re.compile(r"lyra--selected")
+        toggle = expect(self.get_breaks_toggle())
+        if shown:
+            toggle.to_have_class(pattern, timeout=timeout)
+        else:
+            toggle.not_to_have_class(pattern, timeout=timeout)
+
+    def expect_no_breaks_toggle(self, *, timeout: int = 5000) -> None:
+        """Assert the plot shows no breaks toggle."""
+        expect(self.get_breaks_toggle()).to_have_count(0, timeout=timeout)
+
+    def _open_menu(self) -> None:
+        """Open the plot menu over the left quarter of the plot, clear of the seam
+        between two ranges of equal length."""
+        if not self.pane_locator:
+            raise RuntimeError("Plot pane locator not available")
+        box = self.pane_locator.bounding_box()
+        if box is None:
+            raise RuntimeError("Could not get plot bounding box")
+        self.layout.ctx_menu.open_on(
+            self.pane_locator,
+            position={"x": box["width"] * 0.25, "y": box["height"] * 0.6},
+        )
+
+    def expect_menu_option(
+        self, option: str, *, offered: bool = True, timeout: int = 5000
+    ) -> None:
+        """Open the plot menu and assert whether it offers an option."""
+        self._open_menu()
+        menu = self.page.get_by_role("menu").first
+        items = menu.get_by_role("menuitem").filter(has_text=option)
+        expect(items).to_have_count(1 if offered else 0, timeout=timeout)
+        self.layout.ctx_menu.close()
+
+    def select_menu_option(self, option: str) -> None:
+        """Open the plot menu and click an option."""
+        self._open_menu()
+        self.layout.ctx_menu.click_option(option)
+
+    def reload_console(self) -> None:
+        """Reload the Console from the plot menu and wait for the plot to show."""
+        with self.page.expect_navigation(wait_until="load", timeout=30000):
+            self.select_menu_option("Reload Console")
+        if not self.pane_locator:
+            raise RuntimeError("Plot pane locator not available")
+        self.pane_locator.wait_for(state="visible", timeout=10000)
+
+    def get_range_strip(self) -> Locator:
+        """Return the strip above the plot that shows the plot's ranges."""
+        if not self.pane_locator:
+            raise RuntimeError("Plot pane locator not available")
+        return self.pane_locator.locator(".pluto-lineplot-range-provider")
+
+    def click_range(self, *, button: Literal["left", "right"] = "left") -> None:
+        """Click the range in the strip's first lane, at the middle of the plot.
+
+        Waits for the strip to report the range under the cursor before the click,
+        since the plot finds that range on its next render.
+        """
+        strip = self.get_range_strip()
+        box = strip.bounding_box()
+        if box is None:
+            raise RuntimeError("Range strip not visible")
+        x = box["x"] + box["width"] / 2
+        y = box["y"] + _FIRST_LANE_CENTER
+        self.page.mouse.move(x, y)
+        expect(strip).to_have_class(re.compile(r"pluto--hovered"), timeout=5000)
+        self.page.mouse.click(x, y, button=button)
+
+    def get_pause_toggle(self) -> Locator:
+        """Return the button that pauses and resumes live plotting."""
+        if not self.pane_locator:
+            raise RuntimeError("Plot pane locator not available")
+        return self.pane_locator.locator(
+            ".console-controls button:has(.lyra-icon--pause), "
+            ".console-controls button:has(.lyra-icon--play)"
+        )
+
+    def expect_paused(self, *, paused: bool = True, timeout: int = 5000) -> None:
+        """Assert the plot is paused, or plotting live when paused is False."""
+        pattern = re.compile(r"lyra--selected")
+        toggle = expect(self.get_pause_toggle())
+        if paused:
+            toggle.to_have_class(pattern, timeout=timeout)
+        else:
+            toggle.not_to_have_class(pattern, timeout=timeout)
+
     def has_channel(self, axis: Axis, channel_name: str) -> bool:
         """Check if a channel is shown on the specified axis in the toolbar."""
         self.layout.get_tab(self.page_name).click()
         self.layout.show_visualization_toolbar()
         self.page.get_by_role("tab", name="Data", exact=True).click(timeout=5000)
-        axis_section = self.page.locator("label").filter(has_text=axis).locator("..")
+        axis_section = (
+            self.page.locator("label").filter(has_text=axis.upper()).locator("..")
+        )
         return axis_section.get_by_text(channel_name).count() > 0
 
     def focus(self) -> None:

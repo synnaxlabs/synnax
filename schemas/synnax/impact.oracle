@@ -1,0 +1,82 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/resource"
+
+@go output "core/pkg/service/impact"
+@py output "client/py/synnax/impact"
+@ts output "client/ts/src/impact"
+
+Effect enum {
+    restrict    = "restrict"
+    cascade     = "cascade"
+    detach      = "detach"
+    rename      = "rename"
+    cancel      = "cancel"
+    delete      = "delete"
+    drop        = "drop"
+    retarget    = "retarget"
+    keep        = "keep"
+    update_text = "update_text"
+
+    @doc value """
+        is what a change does to a record that it touches, and what a pick asks it to
+        do. Restrict, cascade, detach, and rename are only effects. Cancel, which stops
+        the whole change, is only a pick. Delete, drop, retarget, keep, and update_text
+        are both.
+    """
+}
+
+Entry struct {
+    record  resource.ID {
+        @doc value """
+            is the record that the change touches. A pick names it in text form.
+        """
+    }
+    effect  Effect      {
+        @doc value "is what the change does to the record."
+    }
+    choices Effect[]    {
+        @doc value "are the picks the caller may make, empty when it has none."
+    }
+    default Effect?     {
+        @doc value "is the pick that applies when the caller makes none."
+    }
+    path    string?     {
+        @doc value """
+            is the path of the deleted channel of a tombstone entry, with its segments
+            joined by a dot. Absent on other entries.
+        """
+    }
+
+    @doc value "is one record that a change touches."
+}
+
+Plan struct {
+    entries Entry[]       {
+        @doc value "are the records that the change touches, sorted by record."
+    }
+    kept    uint32        {
+        @doc value """
+            is the number of records that hold a deleted record and keep it with no
+            change. They need no pick, so they are not entries.
+        """
+    }
+    token   string        {
+        @doc value """
+            is the hex form of a hash of the change and each entry, with the caller's
+            picks. Apply refuses a token that no longer matches.
+        """
+    }
+    records resource.ID[] {
+        @doc value "are the records that the change names."
+    }
+
+    @doc value "is every record that a change touches, with the picks for each."
+}

@@ -7,20 +7,74 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from importlib.metadata import version as _version
+# On Python 3.15 and later, each submodule below loads on first use of a name it
+# exports, so `import synnax` loads only what a script uses. Older versions ignore
+# this list.
+__lazy_modules__ = [
+    "freighter.exceptions",
+    "synnax",
+    "synnax.access.policy",
+    "synnax.access.role",
+    "synnax.arc",
+    "synnax.channel",
+    "synnax.control",
+    "synnax.device",
+    "synnax.enumeration",
+    "synnax.exceptions",
+    "synnax.framer",
+    "synnax.icd",
+    "synnax.label",
+    "synnax.lineplot",
+    "synnax.log",
+    "synnax.options",
+    "synnax.panel",
+    "synnax.project",
+    "synnax.rack",
+    "synnax.ranger",
+    "synnax.schematic",
+    "synnax.status",
+    "synnax.synnax",
+    "synnax.table",
+    "synnax.task",
+    "synnax.telem",
+    "synnax.timing",
+    "synnax.transport",
+    "synnax.user",
+    "synnax.view",
+    "x",
+    "x.color",
+    "x.exceptions",
+]
 
+from freighter.exceptions import Timeout, Unreachable
 from synnax import (
+    bus,
+    can,
+    color,
+    enumeration,
     ethercat,
+    group,
     http,
+    impact,
+    kafka,
+    label,
     labjack,
     license,
+    lineplot,
+    log,
     modbus,
     mqtt,
     ni,
     node,
     opcua,
     pagerduty,
+    resource,
+    serial,
+    sift,
     status,
+    tcp,
+    tls,
+    udp,
 )
 from synnax.access.policy import Policy
 from synnax.access.role import Role
@@ -63,6 +117,7 @@ from synnax.exceptions import (
 )
 from synnax.framer import (
     AUTO_SPAN,
+    CommitResult,
     Frame,
     Iterator,
     Streamer,
@@ -70,12 +125,19 @@ from synnax.framer import (
     WriterClosed,
     WriterMode,
 )
+from synnax.icd import ICD
+from synnax.label import Label
+from synnax.lineplot import LinePlot
+from synnax.log import Log
 from synnax.options import Options
+from synnax.panel import Panel
 from synnax.project import Project
 from synnax.rack import Rack
 from synnax.ranger import Range
+from synnax.schematic import Schematic
 from synnax.status import Status
 from synnax.synnax import Synnax
+from synnax.table import Table
 from synnax.task import Task
 from synnax.telem import (
     Aggregation,
@@ -90,6 +152,7 @@ from synnax.telem import (
     CrudeSeries,
     CrudeTimeSpan,
     CrudeTimeStamp,
+    CrudeTimestamp,
     DataType,
     Density,
     LimitReduction,
@@ -104,21 +167,24 @@ from synnax.telem import (
     TimeSpan,
     TimeSpanUnits,
     TimeStamp,
+    Timestamp,
     convert_time_units,
     elapsed_seconds,
 )
 from synnax.timing import Loop, Timer, poll, sleep
-from synnax.user.payload import User
+from synnax.transport import PostQuantumTLSWarning
+from synnax.user import User
+from synnax.version import VERSION
 from synnax.view import View
-from x import color
+from x import filter as filter
 from x.color import Color
 from x.exceptions import ContiguityError, Error
 
-__version__ = _version("synnax")
-
+__version__ = VERSION
 
 __all__ = [
     "AUTO_SPAN",
+    "ICD",
     "AccessDenied",
     "Aggregation",
     "Alignment",
@@ -128,6 +194,7 @@ __all__ = [
     "Bounds",
     "Channel",
     "Color",
+    "CommitResult",
     "ConfigurationError",
     "ContiguityError",
     "ControlError",
@@ -140,6 +207,7 @@ __all__ = [
     "CrudeSeries",
     "CrudeTimeSpan",
     "CrudeTimeStamp",
+    "CrudeTimestamp",
     "DataType",
     "Density",
     "Device",
@@ -155,20 +223,25 @@ __all__ = [
     "InvalidLicense",
     "InvalidToken",
     "Iterator",
+    "Label",
     "LicenseEditionMismatch",
     "LicenseError",
     "LicenseFingerprintMismatch",
     "LicenseLimitExceeded",
     "LimitReduction",
+    "LinePlot",
+    "Log",
     "Loop",
     "MissingLicense",
     "MultiSeries",
     "MultipleFoundError",
     "NotFoundError",
     "Options",
+    "Panel",
     "PathError",
     "Policy",
     "Position",
+    "PostQuantumTLSWarning",
     "Project",
     "QueryError",
     "Rack",
@@ -178,6 +251,7 @@ __all__ = [
     "Role",
     "RouteError",
     "SampleValue",
+    "Schematic",
     "Series",
     "SessionEnded",
     "Size",
@@ -185,37 +259,54 @@ __all__ = [
     "Streamer",
     "StrideReduction",
     "Synnax",
+    "Table",
     "Task",
     "Text",
     "TimeRange",
     "TimeSpan",
     "TimeSpanUnits",
     "TimeStamp",
+    "Timeout",
     "Timer",
+    "Timestamp",
     "UnauthorizedError",
     "UnexpectedError",
+    "Unreachable",
     "User",
     "ValidationError",
     "View",
     "Writer",
     "WriterClosed",
     "WriterMode",
+    "bus",
+    "can",
     "color",
     "convert_time_units",
     "elapsed_seconds",
+    "enumeration",
     "ethercat",
     "group",
     "http",
+    "impact",
+    "kafka",
+    "label",
     "labjack",
     "license",
+    "lineplot",
+    "log",
     "modbus",
     "mqtt",
     "ni",
     "node",
-    "ontology",
     "opcua",
     "pagerduty",
     "poll",
+    "resource",
+    "serial",
+    "sift",
     "sleep",
     "status",
+    "tcp",
+    "tls",
+    "udp",
 ]

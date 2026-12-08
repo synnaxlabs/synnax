@@ -7,14 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, uuid } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { describe, expect, test } from "vitest";
 
-import { group } from "@/group";
 import { NotFoundError } from "@/index";
 import { log } from "@/log";
 import { project } from "@/project";
-import { createTestClient } from "@/testutil";
+import { createTestClient, waitForStreamLive } from "@/testutil";
 
 const client = createTestClient();
 
@@ -27,6 +26,18 @@ describe("Project", () => {
       expect(proj.name).toEqual("Schematic");
       expect(proj.key).not.toEqual(uuid.ZERO);
     });
+    test("rename sent right after the create goes after it", async () => {
+      const key = uuid.create();
+      const created = client.projects.create(
+        { key, name: "Schematic" },
+        { onOptimistic: async () => await sleep.sleep(TimeSpan.milliseconds(50)) },
+      );
+      const renamed = client.projects.rename(key, "Right after");
+      await created;
+      await renamed;
+      const res = await client.projects.retrieve(key);
+      expect(res.name).toEqual("Right after");
+    });
   });
   describe("rename", () => {
     test("rename one", async () => {
@@ -36,6 +47,17 @@ describe("Project", () => {
       await client.projects.rename(proj.key, "Schematic2");
       const res = await client.projects.retrieve(proj.key);
       expect(res.name).toEqual("Schematic2");
+    });
+  });
+  describe("dispatch", () => {
+    test("should apply the action to the project", async () => {
+      const proj = await client.projects.create({ name: "Schematic" });
+      const name = `project-${id.create()}`;
+      await client.projects.dispatch(
+        proj.key,
+        project.set({ path: ["name"], value: name }),
+      );
+      expect((await createTestClient().projects.retrieve(proj.key)).name).toEqual(name);
     });
   });
   describe("delete", () => {
@@ -52,25 +74,20 @@ describe("Project", () => {
       const prefix = `searchable-project-${id.create()}`;
       const names = [`${prefix}-1`, `${prefix}-2`];
       await client.projects.create(names.map((name) => ({ name })));
-      await expect
-        .poll(async () => {
-          const results = await client.projects.retrieve({ searchTerm: prefix });
-          return results.map((p) => p.name).sort();
-        })
-        .toEqual(names);
+      const results = await client.projects.retrieve({ searchTerm: prefix });
+      expect(results.map((p) => p.name).sort()).toEqual(names);
     });
-    test("omit missing keys when ignoring not found", async () => {
+    test("throw a NotFoundError for a missing key in a key list", async () => {
       const proj = await client.projects.create({ name: "survivor" });
-      const res = await client.projects.retrieve({
-        keys: [proj.key, uuid.create()],
-        ignoreNotFoundError: true,
-      });
-      expect(res.map(({ key }) => key)).toEqual([proj.key]);
-    });
-    test("throw on a missing key when not ignoring not found", async () => {
-      await expect(client.projects.retrieve({ keys: [uuid.create()] })).rejects.toThrow(
-        NotFoundError,
+      const missing = uuid.create();
+      await expect(client.projects.retrieve([proj.key, missing])).rejects.toThrow(
+        new NotFoundError(`project with key ${missing} not found`),
       );
+    });
+    test("omit missing keys from a filter on keys", async () => {
+      const proj = await client.projects.create({ name: "survivor" });
+      const res = await client.projects.retrieve({ key: [proj.key, uuid.create()] });
+      expect(res.map(({ key }) => key)).toEqual([proj.key]);
     });
   });
   describe("export", () => {
@@ -83,18 +100,18 @@ describe("Project", () => {
 
     test("export documents and panels as a zip bundle", async () => {
       const proj = await client.projects.create({ name: `export-${id.create()}` });
-      const l = await client.logs.create(proj.key, { name: "Metrics Log" });
+      const l = await client.logs.create({ project: proj.key, name: "Metrics Log" });
       await client.panels.create({
         key: uuid.create(),
         name: "Controls",
-        parent: project.ontologyID(proj.key),
+        project: proj.key,
         root: {
           variant: "leaf",
           tabs: [
             {
               key: uuid.create(),
               variant: "resource",
-              resource: log.ontologyID(l.key),
+              resource: log.resourceID(l.key),
             },
           ],
         },
@@ -109,23 +126,19 @@ describe("Project", () => {
     test("grouped members export into directories", async () => {
       const proj = await client.projects.create({ name: `export-${id.create()}` });
       const g = await client.groups.create({
-        parent: project.ontologyID(proj.key),
+        parent: project.resourceID(proj.key),
         name: "Propulsion",
       });
-      const l = await client.logs.create(proj.key, { name: "Pressure" });
-      await client.ontology.moveChildren(
-        project.ontologyID(proj.key),
-        group.ontologyID(g.key),
-        log.ontologyID(l.key),
-      );
+      const l = await client.logs.create({ project: proj.key, name: "Pressure" });
+      await client.batch.send(client.logs.setGroupRequest(l.key, g.key));
       const archive = await download(proj.key);
       expect(archive).toContain("Propulsion/Pressure.json");
     });
 
-    test("suffixes the second of two members taking one file name", async () => {
+    test("suffixes the second of two members taking one filename", async () => {
       const proj = await client.projects.create({ name: `export-${id.create()}` });
-      await client.logs.create(proj.key, { name: "Pressure" });
-      await client.logs.create(proj.key, { name: "pressure" });
+      await client.logs.create({ project: proj.key, name: "Pressure" });
+      await client.logs.create({ project: proj.key, name: "pressure" });
       const archive = await download(proj.key);
       expect(archive).toContain("Pressure.json");
       expect(archive).toContain("pressure (1).json");
@@ -134,18 +147,18 @@ describe("Project", () => {
   describe("import", () => {
     test("imports an exported bundle back as a fresh project", async () => {
       const src = await client.projects.create({ name: `import-${id.create()}` });
-      const l = await client.logs.create(src.key, { name: "Metrics" });
+      const l = await client.logs.create({ project: src.key, name: "Metrics" });
       await client.panels.create({
         key: uuid.create(),
         name: "Controls",
-        parent: project.ontologyID(src.key),
+        project: src.key,
         root: {
           variant: "leaf",
           tabs: [
             {
               key: uuid.create(),
               variant: "resource",
-              resource: log.ontologyID(l.key),
+              resource: log.resourceID(l.key),
             },
           ],
         },
@@ -153,40 +166,46 @@ describe("Project", () => {
       const stream = await client.projects.export(src.key, { encoding: "JSON" });
       const bundle = new Uint8Array(await new Response(stream).arrayBuffer());
       const imported = await client.projects.import(bundle, {
-        fileName: `${src.name}.zip`,
+        filename: `${src.name}.zip`,
       });
       expect(imported.key).not.toEqual(src.key);
       expect(imported.name).toEqual(src.name);
-      const children = await client.ontology.retrieveChildren(
-        project.ontologyID(imported.key),
-      );
-      expect(children.map(({ name }) => name).sort()).toEqual(["Controls", "Metrics"]);
+      const logs = await client.logs.retrieve({ projects: [imported.key] });
+      const panels = await client.panels.retrieve({ projects: [imported.key] });
+      expect([...logs, ...panels].map(({ name }) => name).sort()).toEqual([
+        "Controls",
+        "Metrics",
+      ]);
+    });
+
+    test("accepts the deprecated fileName option", async () => {
+      const src = await client.projects.create({ name: `import-${id.create()}` });
+      const stream = await client.projects.export(src.key, { encoding: "JSON" });
+      const bundle = new Uint8Array(await new Response(stream).arrayBuffer());
+      const legacy = { fileName: `${src.name}.zip` };
+      const imported = await client.projects.import(bundle, legacy);
+      expect(imported.name).toEqual(src.name);
     });
 
     test("recreates group directories as groups", async () => {
       const src = await client.projects.create({ name: `import-${id.create()}` });
       const g = await client.groups.create({
-        parent: project.ontologyID(src.key),
+        parent: project.resourceID(src.key),
         name: "Propulsion",
       });
-      const l = await client.logs.create(src.key, { name: "Pressure" });
-      await client.ontology.moveChildren(
-        project.ontologyID(src.key),
-        group.ontologyID(g.key),
-        log.ontologyID(l.key),
-      );
+      const l = await client.logs.create({ project: src.key, name: "Pressure" });
+      await client.batch.send(client.logs.setGroupRequest(l.key, g.key));
       const stream = await client.projects.export(src.key, { encoding: "JSON" });
       const bundle = new Uint8Array(await new Response(stream).arrayBuffer());
       const imported = await client.projects.import(bundle, {
-        fileName: `${src.name}.zip`,
+        filename: `${src.name}.zip`,
       });
-      const children = await client.ontology.retrieveChildren(
-        project.ontologyID(imported.key),
-      );
-      expect(children).toHaveLength(1);
-      expect(children[0].name).toEqual("Propulsion");
-      const grandChildren = await client.ontology.retrieveChildren(children[0].id);
-      expect(grandChildren.map(({ name }) => name)).toEqual(["Pressure"]);
+      const groups = await client.groups.retrieve({
+        parents: [project.resourceID(imported.key)],
+      });
+      expect(groups.map(({ name }) => name)).toEqual(["Propulsion"]);
+      const logs = await client.logs.retrieve({ groups: [groups[0].key] });
+      expect(logs.map(({ name }) => name)).toEqual(["Pressure"]);
     });
 
     test("rejects a bundle without a manifest", async () => {
@@ -194,8 +213,22 @@ describe("Project", () => {
       const emptyArchive = new Uint8Array(22);
       emptyArchive.set([0x50, 0x4b, 0x05, 0x06]);
       await expect(
-        client.projects.import(emptyArchive, { fileName: "Empty.zip" }),
+        client.projects.import(emptyArchive, { filename: "Empty.zip" }),
       ).rejects.toThrow("bundle holds no manifest.json");
+    });
+  });
+
+  describe("cache", () => {
+    test("should report a project that another client deletes", async () => {
+      const created = await client.projects.create({ name: `deleted-${id.create()}` });
+      const other = createTestClient();
+      await other.projects.retrieve(created.key);
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.projects.onDelete((key) => deleted.push(key));
+      await client.projects.delete(created.key);
+      await expect.poll(() => deleted).toContain(created.key);
+      stop();
     });
   });
 });

@@ -7,52 +7,34 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device } from "@synnaxlabs/client";
-import { Form } from "@synnaxlabs/lyra/form";
-import { type ReactElement } from "react";
+import type { ethercat } from "@synnaxlabs/client";
+import type { deep } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
 import { HARDWARE } from "@/feature/ethercat/device/hardware";
-import { useCommonNetwork } from "@/feature/ethercat/device/queries";
-import {
-  MAKE,
-  SLAVE_MODEL,
-  type SlaveProperties,
-} from "@/feature/ethercat/device/types";
-import { type Channel } from "@/feature/ethercat/task/types";
+import { MAKE, SLAVE_MODEL } from "@/feature/ethercat/device/types";
+import { SELECT_SOURCE } from "@/feature/ethercat/slave/Select";
 import { Device } from "@/platform/device";
 
-export interface SelectSlaveProps {
-  /** Path to the slave device field in the form. */
-  path: string;
-  /** Path to the channels array to get already-selected slaves. */
-  channelsPath?: string;
+export interface SelectSlaveProps extends Pick<Device.SelectProps, "onChange"> {
+  /** Path to the slave field in the form. */
+  path: deep.Target<ethercat.slave.Key | undefined>;
 }
 
-const filterByNetwork = (d: device.Device, network: string) =>
-  network === "" || (d.properties as SlaveProperties | undefined)?.network === network;
-
-export const SelectSlave = ({
-  path,
-  channelsPath = "config.channels",
-}: SelectSlaveProps): ReactElement => {
-  const channels = Form.useFieldValue<Channel[]>(channelsPath) ?? [];
-  const network = useCommonNetwork(channels);
+export const SelectSlave = ({ path, onChange }: SelectSlaveProps): ReactElement => {
   const configure = Device.useConfigureModal();
-  const find = Device.useFindModal();
-  const filter = (d: device.Device) => filterByNetwork(d, network);
   return (
     <Device.Select
       path={path}
-      label="Slave device"
+      label="Device"
+      source={SELECT_SOURCE}
       onConfigure={(deviceKey) => configure({ deviceKey, hardware: HARDWARE })}
-      emptyContent="No EtherCAT slaves discovered"
+      emptyContent="No EtherCAT devices discovered"
       make={MAKE}
       model={SLAVE_MODEL}
-      filter={filter}
-      connect={{
-        title: HARDWARE.title,
-        open: () => find({ hardware: HARDWARE, filter }),
-      }}
+      icon={HARDWARE.icon}
+      locationFormat={HARDWARE.location}
+      onChange={onChange}
     />
   );
 };

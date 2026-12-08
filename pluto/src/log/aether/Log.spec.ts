@@ -9,18 +9,14 @@
 
 import { log as clientLog } from "@synnaxlabs/client";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, TimeStamp } from "@synnaxlabs/x";
+import { box, color, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Log, logStateZ, SELECT_ALL_END } from "@/log/aether/Log";
-import {
-  MockLogSource,
-  mockLogSourceSpec,
-  registerMockLogSource,
-} from "@/log/aether/telem/mock";
-import { type LogEntry } from "@/log/aether/telem/types";
+import { log, type LogEntry } from "@/log/aether";
+import { logTest } from "@/log/aether/testutil";
 import { telem } from "@/telem/aether";
-import { renderAether } from "@/testutil/renderAether";
+import { renderAether } from "@/testutil/internal";
+import { render } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
 
 const THEME: theme.Theme = theme.themeZ.parse(theme.SYNNAX_DARK);
@@ -32,6 +28,25 @@ const makeEntry = (i: number, channelKey: number = 1): LogEntry => ({
   timestamp: TimeStamp.milliseconds(i * 1000),
   value: String(i),
 });
+
+const SCROLLBAR_WIDTH = 6;
+
+// The thumb is the only rounded rect drawn at the scrollbar width; selection bands are
+// unrounded and span the full region.
+const findThumb = (recorder: ReturnType<typeof canvasTest.record>) => {
+  const call = recorder.lower2d.calls.findLast(
+    ({ op, args }) => op === "roundRect" && args[2] === SCROLLBAR_WIDTH,
+  );
+  if (call == null) return null;
+  const [x, y, width, height] = call.args as number[];
+  return { x, y, width, height };
+};
+
+const selectedText = (leaf: log.Log): string =>
+  leaf
+    .selection()
+    .lines.map(({ text }) => text)
+    .join("\n");
 
 let testIdCounter = 0;
 
@@ -45,7 +60,7 @@ const baseInput = (
   scrolling: false,
   empty: true,
   visible: true,
-  telem: mockLogSourceSpec(testId),
+  telem: logTest.mockSourceSpec(testId),
   ...overrides,
 });
 
@@ -59,24 +74,24 @@ const setup = (
   theme: theme.Theme = THEME,
 ) => {
   const testId = `log-test-${++testIdCounter}`;
-  const source = new MockLogSource();
-  registerMockLogSource(testId, source);
+  const source = new logTest.MockSource();
+  logTest.registerMockSource(testId, source);
   const recorder = canvasTest.record();
   const input = baseInput(testId, region, stateOverrides);
-  const h = renderAether(Log, {
-    state: logStateZ.parse(input),
+  const h = renderAether(log.Log, {
+    state: log.logStateZ.parse(input),
     theming: { theme, fontURLs: [] },
     render: recorder,
   });
   source.push(...entries);
-  h.setState(() => logStateZ.parse(input));
+  h.setState(() => log.logStateZ.parse(input));
   return {
     h,
-    log: h.component,
+    leaf: h.component,
     source,
     recorder,
     updateState: (overrides: Record<string, unknown>) =>
-      h.setState(() => logStateZ.parse(baseInput(testId, region, overrides))),
+      h.setState(() => log.logStateZ.parse(baseInput(testId, region, overrides))),
   };
 };
 
@@ -87,80 +102,174 @@ describe("log/aether/Log", () => {
 
   describe("lineHeight", () => {
     it("should calculate from theme typography and base size", () => {
-      const { log } = setup();
-      const expected = THEME.typography[log.state.font].size * THEME.sizes.base;
-      expect(log.lineHeight).toBe(expected);
-      expect(log.lineHeight).toBeGreaterThan(0);
+      const { leaf } = setup();
+      const expected = THEME.typography[leaf.state.font].size * THEME.sizes.base;
+      expect(leaf.lineHeight).toBe(expected);
+      expect(leaf.lineHeight).toBeGreaterThan(0);
+    });
+  });
+
+  describe("code font measures", () => {
+    const metrics = (ascent: number, descent: number) => ({
+      width: 24,
+      actualBoundingBoxAscent: ascent,
+      actualBoundingBoxDescent: descent,
+      fontBoundingBoxAscent: 10,
+    });
+
+    // Remeasures the Log with metrics, then renders it with its first entry selected.
+    const measure = (m: ReturnType<typeof metrics>) => {
+      const overrides = { selectionStart: 0, selectionEnd: 0 };
+      const s = setup([makeEntry(0)], REGION_500, overrides);
+      s.recorder.lower2d.measureText = vi.fn(() => m);
+      s.updateState(overrides);
+      s.recorder.clear();
+      s.leaf.render();
+      return s;
+    };
+
+    const selectionY = (recorder: ReturnType<typeof canvasTest.record>): number => {
+      const band = recorder.lower2d.calls.find(
+        ({ op, args }) => op === "rect" && args[2] === box.width(REGION_500),
+      );
+      assert(band != null);
+      return Number(band.args[1]);
+    };
+
+    it("should place the value one character width per prefix character", () => {
+      const { recorder } = measure(metrics(8, 2));
+      const [prefix, value] = recorder.lower2d.calls.filter(
+        ({ op }) => op === "fillText",
+      );
+      expect(Number(value.args[1]) - Number(prefix.args[1])).toEqual(
+        String(prefix.args[0]).length * 24,
+      );
+    });
+
+    it("should center the ink box within the row", () => {
+      const { leaf, recorder } = measure(metrics(8, 2));
+      // inkTop = fontAscent - actualAscent = 10 - 8 = 2
+      // inkHeight = actualAscent + actualDescent = 8 + 2 = 10
+      expect(selectionY(recorder)).toBeCloseTo(6 + 2 - (leaf.lineHeight - 10) / 2);
+    });
+
+    it("should offset by the ink top when the row exactly fits the ink", () => {
+      const { leaf } = setup();
+      const { recorder } = measure(metrics(leaf.lineHeight - 2, 2));
+      expect(selectionY(recorder)).toBeCloseTo(6 + 12 - leaf.lineHeight);
+    });
+
+    it("should set the code font before measuring", () => {
+      const { leaf, recorder, updateState } = setup();
+      const fonts: string[] = [];
+      recorder.lower2d.measureText = vi.fn(() => {
+        fonts.push(String(recorder.lower2d.font));
+        return metrics(8, 2);
+      });
+      updateState({});
+      expect(fonts).toContain(
+        theme.fontString(THEME, { level: leaf.state.font, variant: "code" }),
+      );
     });
   });
 
   describe("visibleLineCount", () => {
     it("should calculate how many lines fit in the region", () => {
       const entries = Array.from({ length: 50 }, (_, i) => makeEntry(i));
-      const { log } = setup(entries);
+      const { leaf } = setup(entries);
       const regionHeight = box.height(REGION_500);
       const expected = Math.min(
-        Math.floor((regionHeight - 12) / log.lineHeight),
+        Math.floor((regionHeight - 12) / leaf.lineHeight),
         entries.length,
       );
-      expect(log.visibleLineCount).toBe(expected);
+      expect(leaf.visibleLineCount).toBe(expected);
     });
 
     it("should be capped at entry count when fewer entries than viewport", () => {
       const entries = [makeEntry(0)];
-      const { log } = setup(entries);
-      expect(log.visibleLineCount).toBe(1);
+      const { leaf } = setup(entries);
+      expect(leaf.visibleLineCount).toBe(1);
     });
   });
 
   describe("totalHeight", () => {
     it("should be entries.length * lineHeight", () => {
       const entries = Array.from({ length: 10 }, (_, i) => makeEntry(i));
-      const { log } = setup(entries);
-      expect(log.totalHeight).toBeCloseTo(entries.length * log.lineHeight);
+      const { leaf } = setup(entries);
+      expect(leaf.totalHeight).toBeCloseTo(entries.length * leaf.lineHeight);
     });
   });
 
   describe("empty state detection", () => {
     it("should set empty to false when entries arrive", () => {
       const entries = [makeEntry(0)];
-      const { log } = setup(entries);
-      expect(log.state.empty).toBe(false);
+      const { leaf } = setup(entries);
+      expect(leaf.state.empty).toBe(false);
     });
 
     it("should keep empty true when no entries", () => {
-      const { log } = setup([]);
-      expect(log.state.empty).toBe(true);
+      const { leaf } = setup([]);
+      expect(leaf.state.empty).toBe(true);
     });
 
     it("should set empty to false while the source loads", () => {
-      const { log, source } = setup([]);
+      const { leaf, source } = setup([]);
       source.status = telem.LOADING_STATUS;
       source.notify();
-      expect(log.state.empty).toBe(false);
+      expect(leaf.state.empty).toBe(false);
+    });
+
+    it("should be blank only while loading with no entries", () => {
+      const { leaf, source } = setup([]);
+      source.status = telem.LOADING_STATUS;
+      source.notify();
+      expect(leaf.state.blank).toBe(true);
+      source.push(makeEntry(0));
+      source.notify();
+      expect(leaf.state.blank).toBe(false);
+      expect(leaf.state.loading).toBe(true);
+    });
+
+    it("should set loading while the source loads", () => {
+      const { leaf, source } = setup([]);
+      expect(leaf.state.loading).toBe(false);
+      source.status = telem.LOADING_STATUS;
+      source.notify();
+      expect(leaf.state.loading).toBe(true);
+      source.status = telem.SUCCESS_STATUS;
+      source.notify();
+      expect(leaf.state.loading).toBe(false);
+    });
+
+    it("should set loading while it holds entries", () => {
+      const { leaf, source } = setup([makeEntry(0)]);
+      source.status = telem.LOADING_STATUS;
+      source.notify();
+      expect(leaf.state.loading).toBe(true);
+      expect(leaf.state.empty).toBe(false);
     });
 
     it("should set empty to true when the source loads no entries", () => {
-      const { log, source } = setup([]);
+      const { leaf, source } = setup([]);
       source.status = telem.LOADING_STATUS;
       source.notify();
       source.status = telem.SUCCESS_STATUS;
       source.notify();
-      expect(log.state.empty).toBe(true);
+      expect(leaf.state.empty).toBe(true);
     });
   });
 
   describe("scrollback", () => {
     it("should initialize scrollState with zero values", () => {
-      const { log } = setup();
-      expect(log.scrollState.offset).toBe(0);
-      expect(log.scrollState.offsetRef).toBe(0);
-      expect(log.scrollState.scrollRef).toBe(0);
+      const { leaf } = setup();
+      expect(leaf.scrollState.offset).toBe(0);
+      expect(leaf.scrollState.tail).toBe(0);
+      expect(leaf.scrollState.scrollRef).toBe(0);
     });
 
     it("should enter scrollback when scrolling transitions from false to true", () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
-      const { log, updateState } = setup(entries);
+      const { leaf, updateState } = setup(entries);
 
       updateState({
         region: REGION_500,
@@ -178,80 +287,179 @@ describe("log/aether/Log", () => {
         visible: true,
       });
 
-      expect(log.scrollState.offset).toBe(entries.length);
-      expect(log.scrollState.offsetRef).toBe(entries.length);
-      expect(log.scrollState.scrollRef).toBe(100);
+      expect(leaf.scrollState.offset).toBe(entries.length);
+      expect(leaf.scrollState.tail).toBe(0);
+      expect(leaf.scrollState.scrollRef).toBe(100);
     });
 
     it("should not carry scrollback state into a later log", () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
       // A log mounted already paused runs the scrollback branch on its first update.
       setup(entries, REGION_500, { scrolling: true, empty: false });
-      const { log } = setup(entries);
-      expect(log.scrollState).toEqual({
+      const { leaf } = setup(entries);
+      expect(leaf.scrollState).toEqual({
         offset: 0,
-        offsetRef: 0,
+        tail: 0,
         scrollRef: 0,
+        moved: 0,
         awayFromEnd: false,
       });
     });
 
     it("should stay paused while new entries arrive after a pause at the newest entry", () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
-      const { log, source, updateState } = setup(entries);
+      const { leaf, source, updateState } = setup(entries);
       updateState({ scrolling: false, empty: false });
       updateState({ scrolling: true, empty: false });
       source.push(...Array.from({ length: 20 }, (_, i) => makeEntry(100 + i)));
       updateState({ scrolling: true, empty: false });
-      expect(log.state.scrolling).toBe(true);
-      expect(log.scrollState.offset).toBe(100);
+      expect(leaf.state.scrolling).toBe(true);
+      expect(leaf.scrollState.offset).toBe(100);
     });
 
     it("should stay paused when the pause begins at the newest entry", () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
-      const { log, updateState } = setup(entries);
+      const { leaf, updateState } = setup(entries);
       updateState({ scrolling: false, empty: false });
       updateState({ scrolling: true, empty: false });
       updateState({ scrolling: true, empty: false });
-      expect(log.state.scrolling).toBe(true);
+      expect(leaf.state.scrolling).toBe(true);
     });
 
     it("should resume once the viewport returns to the newest entry", () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
-      const { log, updateState } = setup(entries);
+      const { leaf, updateState } = setup(entries);
       updateState({ scrolling: false, empty: false });
       updateState({ scrolling: true, empty: false, wheelPos: 0 });
       updateState({ scrolling: true, empty: false, wheelPos: 300 });
-      expect(log.state.scrolling).toBe(true);
+      expect(leaf.state.scrolling).toBe(true);
       updateState({ scrolling: true, empty: false, wheelPos: 0 });
-      expect(log.state.scrolling).toBe(false);
+      expect(leaf.state.scrolling).toBe(false);
+    });
+
+    it("should stay paused after a drag selects to the newest entry", () => {
+      const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
+      const { leaf, updateState } = setup(entries);
+      updateState({ scrolling: false, empty: false });
+      updateState({ scrolling: true, empty: false, wheelPos: 300 });
+      updateState({ scrolling: true, empty: false, wheelPos: 0, selecting: true });
+      expect(leaf.state.scrolling).toBe(true);
+      updateState({ scrolling: true, empty: false, wheelPos: 0 });
+      expect(leaf.state.scrolling).toBe(true);
+    });
+
+    it("should resume the source when it resumes on its own", () => {
+      const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
+      const { source, updateState } = setup(entries);
+      updateState({ scrolling: false, empty: false });
+      updateState({ scrolling: true, empty: false, wheelPos: 0 });
+      updateState({ scrolling: true, empty: false, wheelPos: 300 });
+      expect(source.resumeCalls).toBe(0);
+      updateState({ scrolling: true, empty: false, wheelPos: 0 });
+      expect(source.resumeCalls).toBeGreaterThan(0);
+    });
+
+    it("should clear the loading state of a read that resuming cancels", () => {
+      const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
+      const { leaf, source, updateState } = setup(entries);
+      updateState({ scrolling: false, empty: false });
+      updateState({ scrolling: true, empty: false, wheelPos: 0 });
+      updateState({ scrolling: true, empty: false, wheelPos: 300 });
+      const { status } = source;
+      source.status = { ...status, variant: "loading" };
+      source.resume = () => {
+        source.status = status;
+      };
+      updateState({ scrolling: true, empty: false, wheelPos: 0 });
+      expect(leaf.state.loading).toBe(false);
     });
 
     it("should stamp resumedAt only when it resumes on its own", () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
-      const { log, updateState } = setup(entries);
+      const { leaf, updateState } = setup(entries);
       updateState({ scrolling: false, empty: false });
       updateState({ scrolling: true, empty: false, wheelPos: 0 });
       updateState({ scrolling: true, empty: false, wheelPos: 300 });
-      expect(log.state.resumedAt).toBe(0);
+      expect(leaf.state.resumedAt).toBe(0);
       updateState({ scrolling: true, empty: false, wheelPos: 0 });
-      expect(log.state.resumedAt).toBeGreaterThan(0);
+      expect(leaf.state.resumedAt).toBeGreaterThan(0);
+    });
+  });
+
+  describe("newLines", () => {
+    const pausedAfter = (streamedLines: number) => {
+      const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
+      const result = setup(entries);
+      result.source.streamedLines = streamedLines;
+      result.updateState({ scrolling: false, empty: false });
+      result.updateState({ scrolling: true, empty: false });
+      return result;
+    };
+
+    it("should count the lines that stream in while paused", () => {
+      const { leaf, source } = pausedAfter(40);
+      expect(leaf.state.newLines).toBe(0);
+      source.streamedLines = 47;
+      source.notify();
+      expect(leaf.state.newLines).toBe(7);
+    });
+
+    it("should stay at zero while live", () => {
+      const { leaf, source, updateState } = setup([makeEntry(0)]);
+      updateState({ scrolling: false, empty: false });
+      source.streamedLines = 5;
+      source.notify();
+      expect(leaf.state.newLines).toBe(0);
+    });
+
+    it("should clear the count on resume", () => {
+      const { leaf, source, updateState } = pausedAfter(0);
+      source.streamedLines = 3;
+      source.notify();
+      updateState({ scrolling: false, empty: false });
+      expect(leaf.state.newLines).toBe(0);
+    });
+
+    it("should count from a source that replaces the one it paused on", () => {
+      const { h } = pausedAfter(40);
+      const testId = `log-test-${++testIdCounter}`;
+      const replaced = new logTest.MockSource();
+      logTest.registerMockSource(testId, replaced);
+      h.setState(() =>
+        log.logStateZ.parse(
+          baseInput(testId, REGION_500, { scrolling: true, empty: false }),
+        ),
+      );
+      replaced.streamedLines = 3;
+      replaced.notify();
+      expect(h.component.state.newLines).toBe(3);
+    });
+
+    it("should count from the next pause after a resume", () => {
+      const { leaf, source, updateState } = pausedAfter(0);
+      source.streamedLines = 3;
+      source.notify();
+      updateState({ scrolling: false, empty: false });
+      updateState({ scrolling: true, empty: false });
+      source.streamedLines = 5;
+      source.notify();
+      expect(leaf.state.newLines).toBe(2);
     });
   });
 
   describe("entries", () => {
     it("should store entries from telem source", () => {
       const entries = Array.from({ length: 5 }, (_, i) => makeEntry(i));
-      const { log } = setup(entries);
-      expect(log.entries).toHaveLength(5);
-      expect(log.entries[0].value).toBe("0");
-      expect(log.entries[4].value).toBe("4");
+      const { leaf } = setup(entries);
+      expect(leaf.entries).toHaveLength(5);
+      expect(leaf.entries[0].value).toBe("0");
+      expect(leaf.entries[4].value).toBe("4");
     });
   });
 
-  describe("logStateZ schema", () => {
+  describe("log.logStateZ schema", () => {
     it("should provide defaults for new selection fields", () => {
-      const parsed = logStateZ.parse({
+      const parsed = log.logStateZ.parse({
         region: REGION_500,
         wheelPos: 0,
         scrolling: false,
@@ -260,13 +468,11 @@ describe("log/aether/Log", () => {
       });
       expect(parsed.selectionStart).toBe(-1);
       expect(parsed.selectionEnd).toBe(-1);
-      expect(parsed.selectedText).toBe("");
-      expect(parsed.selectedLines).toEqual([]);
       expect(parsed.computedLineHeight).toBe(0);
     });
 
     it("should provide defaults for channel-related fields", () => {
-      const parsed = logStateZ.parse({
+      const parsed = log.logStateZ.parse({
         region: REGION_500,
         wheelPos: 0,
         scrolling: false,
@@ -280,7 +486,7 @@ describe("log/aether/Log", () => {
     });
 
     it("should accept explicit channel config values", () => {
-      const parsed = logStateZ.parse({
+      const parsed = log.logStateZ.parse({
         region: REGION_500,
         wheelPos: 0,
         scrolling: false,
@@ -289,10 +495,10 @@ describe("log/aether/Log", () => {
         channels: [
           clientLog.channelEntryZ.parse({
             channel: 1,
-            color: color.construct("#ff0000"),
+            color: { type: "fixed", value: "#ff0000" },
             precision: 3,
           }),
-          clientLog.channelEntryZ.parse({ channel: 2, color: color.ZERO }),
+          clientLog.channelEntryZ.parse({ channel: 2 }),
         ],
         channelNamesHidden: true,
         timestampPrecision: 2,
@@ -300,20 +506,63 @@ describe("log/aether/Log", () => {
       expect(parsed.channelNamesHidden).toBe(true);
       expect(parsed.timestampPrecision).toBe(2);
       expect(parsed.channels).toHaveLength(2);
-      expect(parsed.channels[0].color).toEqual([255, 0, 0, 1]);
+      expect(parsed.channels[0].color).toEqual({
+        type: "fixed",
+        value: [255, 0, 0, 255],
+      });
       expect(parsed.channels[0].precision).toBe(3);
     });
   });
 
   describe("timestampPrecision", () => {
-    it("should default to 0 and produce 8-char timestamps", () => {
-      const { log } = setup();
-      expect(log.state.timestampPrecision).toBe(0);
+    const lineTime = (timestampPrecision: number, stamp = 1_123_456_789n): string => {
+      const entries: LogEntry[] = [
+        { channelKey: 1, timestamp: new TimeStamp(stamp), value: "v" },
+      ];
+      const { leaf } = setup(entries, REGION_500, {
+        timestampPrecision,
+        timeZone: "UTC",
+        channelNamesHidden: true,
+        selectionStart: 0,
+        selectionEnd: 0,
+      });
+      leaf.render();
+      return selectedText(leaf).split(" ")[1];
+    };
+
+    it("should show whole seconds at a precision of 0", () => {
+      expect(lineTime(0)).toBe("00:00:01");
     });
 
-    it("should accept precision values 0-3", () => {
-      const { log } = setup([], REGION_500, { timestampPrecision: 3 });
-      expect(log.state.timestampPrecision).toBe(3);
+    it("should show milliseconds at a precision of 3", () => {
+      expect(lineTime(3)).toBe("00:00:01.123");
+    });
+
+    it("should show microseconds at a precision of 6", () => {
+      expect(lineTime(6)).toBe("00:00:01.123456");
+    });
+
+    it("should show nanoseconds at a precision of 9", () => {
+      expect(lineTime(9)).toBe("00:00:01.123456789");
+    });
+
+    it("should show the fraction of a timestamp before 1970", () => {
+      expect(lineTime(3, -1_123_456_789n)).toBe("23:59:58.876");
+    });
+
+    it("should pad leading zeros in the fraction", () => {
+      const entries: LogEntry[] = [
+        { channelKey: 1, timestamp: new TimeStamp(1_000_000_042n), value: "v" },
+      ];
+      const { leaf } = setup(entries, REGION_500, {
+        timestampPrecision: 9,
+        timeZone: "UTC",
+        channelNamesHidden: true,
+        selectionStart: 0,
+        selectionEnd: 0,
+      });
+      leaf.render();
+      expect(selectedText(leaf)).toMatch(/ 00:00:01\.000000042 /);
     });
   });
 
@@ -321,9 +570,9 @@ describe("log/aether/Log", () => {
     it("should pass channel keys to telem source", () => {
       const { source } = setup([], REGION_500, {
         channels: [
-          clientLog.channelEntryZ.parse({ channel: 1, color: color.ZERO }),
-          clientLog.channelEntryZ.parse({ channel: 2, color: color.ZERO }),
-          clientLog.channelEntryZ.parse({ channel: 3, color: color.ZERO }),
+          clientLog.channelEntryZ.parse({ channel: 1 }),
+          clientLog.channelEntryZ.parse({ channel: 2 }),
+          clientLog.channelEntryZ.parse({ channel: 3 }),
         ],
       });
       // afterUpdate calls setChannels on the source. Verify the filter works
@@ -338,13 +587,13 @@ describe("log/aether/Log", () => {
 
   describe("color handling", () => {
     it("should use gray.l11 as text color when no custom color is set", () => {
-      const { log } = setup([makeEntry(0)]);
-      expect(color.isZero(log.state.color)).toBe(true);
+      const { leaf } = setup([makeEntry(0)]);
+      expect(leaf.state.color).toBeUndefined();
     });
 
     it("should accept a custom text color", () => {
-      const { log } = setup([], REGION_500, { color: "#ff0000" });
-      expect(color.isZero(log.state.color)).toBe(false);
+      const { leaf } = setup([], REGION_500, { color: "#ff0000" });
+      expect(leaf.state.color).toEqual(color.construct("#ff0000"));
     });
   });
 
@@ -386,12 +635,21 @@ describe("log/aether/Log", () => {
       source.notify();
       expect(recorder.loopCalls.length).toBeGreaterThan(before);
     });
+
+    // A paused log whose entries all fit clamps its wheel position on every update.
+    it("should request a render to erase a paused log when it hides", () => {
+      const { h, recorder } = setup([makeEntry(0)]);
+      h.setState((s) => ({ ...s, scrolling: true }));
+      recorder.clear();
+      h.setState((s) => ({ ...s, visible: false }));
+      expect(recorder.loopCalls).toHaveLength(1);
+    });
   });
 
   describe("scrollback with continued scrolling", () => {
     it("should adjust offset based on wheel position delta", () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
-      const { log, updateState } = setup(entries);
+      const { leaf, updateState } = setup(entries);
 
       updateState({
         region: REGION_500,
@@ -409,7 +667,7 @@ describe("log/aether/Log", () => {
         visible: true,
       });
 
-      const initialOffset = log.scrollState.offset;
+      const initialOffset = leaf.scrollState.offset;
       expect(initialOffset).toBe(entries.length);
 
       updateState({
@@ -420,13 +678,13 @@ describe("log/aether/Log", () => {
         visible: true,
       });
 
-      expect(log.scrollState.offset).toBeLessThanOrEqual(entries.length);
-      expect(log.scrollState.offset).toBeGreaterThan(0);
+      expect(leaf.scrollState.offset).toBeLessThanOrEqual(entries.length);
+      expect(leaf.scrollState.offset).toBeGreaterThan(0);
     });
 
     it("should exit scrollback when offset reaches entry count", () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
-      const { log, updateState } = setup(entries);
+      const { leaf, updateState } = setup(entries);
 
       updateState({
         region: REGION_500,
@@ -452,14 +710,14 @@ describe("log/aether/Log", () => {
         visible: true,
       });
 
-      expect(log.state.scrolling).toBe(false);
+      expect(leaf.state.scrolling).toBe(false);
     });
   });
 
   describe("selection anchoring", () => {
     it("should adjust selection indices when entries are evicted", () => {
       const entries = Array.from({ length: 20 }, (_, i) => makeEntry(i));
-      const { log, source, updateState } = setup(entries);
+      const { leaf, source, updateState } = setup(entries);
 
       updateState({
         region: REGION_500,
@@ -474,13 +732,13 @@ describe("log/aether/Log", () => {
       source.setEntries(entries.slice(3));
       source.notify();
 
-      expect(log.state.selectionStart).toBe(2);
-      expect(log.state.selectionEnd).toBe(7);
+      expect(leaf.state.selectionStart).toBe(2);
+      expect(leaf.state.selectionEnd).toBe(7);
     });
 
     it("should clear selection when all selected entries are evicted", () => {
       const entries = Array.from({ length: 20 }, (_, i) => makeEntry(i));
-      const { log, source, updateState } = setup(entries);
+      const { leaf, source, updateState } = setup(entries);
 
       updateState({
         region: REGION_500,
@@ -495,14 +753,14 @@ describe("log/aether/Log", () => {
       source.setEntries(entries.slice(5));
       source.notify();
 
-      expect(log.state.selectionStart).toBe(-1);
-      expect(log.state.selectionEnd).toBe(-1);
-      expect(log.state.selectedText).toBe("");
+      expect(leaf.state.selectionStart).toBe(-1);
+      expect(leaf.state.selectionEnd).toBe(-1);
+      expect(leaf.selection().lines).toEqual([]);
     });
 
     it("should not modify selection when no entries are evicted", () => {
       const entries = Array.from({ length: 20 }, (_, i) => makeEntry(i));
-      const { log, source, updateState } = setup(entries);
+      const { leaf, source, updateState } = setup(entries);
 
       updateState({
         region: REGION_500,
@@ -516,13 +774,13 @@ describe("log/aether/Log", () => {
 
       source.notify();
 
-      expect(log.state.selectionStart).toBe(5);
-      expect(log.state.selectionEnd).toBe(10);
+      expect(leaf.state.selectionStart).toBe(5);
+      expect(leaf.state.selectionEnd).toBe(10);
     });
 
     it("should clamp selectionStart to 0 when partially evicted", () => {
       const entries = Array.from({ length: 20 }, (_, i) => makeEntry(i));
-      const { log, source, updateState } = setup(entries);
+      const { leaf, source, updateState } = setup(entries);
 
       updateState({
         region: REGION_500,
@@ -538,13 +796,13 @@ describe("log/aether/Log", () => {
       source.setEntries(entries.slice(4));
       source.notify();
 
-      expect(log.state.selectionStart).toBe(0);
-      expect(log.state.selectionEnd).toBe(4);
+      expect(leaf.state.selectionStart).toBe(0);
+      expect(leaf.state.selectionEnd).toBe(4);
     });
 
     it("should anchor a selection end past the last entry to the last entry", () => {
       const entries = Array.from({ length: 20 }, (_, i) => makeEntry(i));
-      const { log, source, updateState } = setup(entries);
+      const { leaf, source, updateState } = setup(entries);
       updateState({
         region: REGION_500,
         wheelPos: 0,
@@ -556,13 +814,100 @@ describe("log/aether/Log", () => {
       });
       source.setEntries(entries.slice(3));
       source.notify();
-      expect(log.state.selectionStart).toBe(2);
-      expect(log.state.selectionEnd).toBe(16);
+      expect(leaf.state.selectionStart).toBe(2);
+      expect(leaf.state.selectionEnd).toBe(16);
+    });
+
+    it("should end a selection at the top row of a scrolled view", () => {
+      const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
+      const { leaf, updateState } = setup(entries);
+      updateState({ scrolling: true, empty: false });
+      updateState({
+        scrolling: true,
+        empty: false,
+        wheelPos: 10 * leaf.lineHeight,
+        selectionStart: 90,
+        selectionEnd: log.selectRow(0),
+      });
+      leaf.render();
+      expect(leaf.state.selectionEnd).toBe(leaf.state.rowEntries[0]);
+      expect(leaf.state.rowEntries.at(-1)).toBe(89);
+    });
+
+    it("should keep a row end following the view until the drag ends", () => {
+      const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
+      const { leaf, updateState } = setup(entries);
+      updateState({ scrolling: true, empty: false });
+      const drag = {
+        scrolling: true,
+        empty: false,
+        selecting: true,
+        selectionStart: 90,
+        selectionEnd: log.selectRow(0),
+      };
+      updateState({ ...drag, wheelPos: 5 * leaf.lineHeight });
+      leaf.render();
+      const firstTop = leaf.state.rowEntries[0];
+      expect(leaf.state.selectionEnd).toBe(log.selectRow(0));
+      updateState({ ...drag, wheelPos: 10 * leaf.lineHeight });
+      leaf.render();
+      const top = leaf.state.rowEntries[0];
+      expect(top).toBeLessThan(firstTop);
+      expect(leaf.selection().lines).toHaveLength(90 - top + 1);
+      updateState({ ...drag, wheelPos: 10 * leaf.lineHeight, selecting: false });
+      leaf.render();
+      expect(leaf.state.selectionEnd).toBe(top);
+    });
+
+    it("should end a selection at the last row for a row past it", () => {
+      const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
+      const { leaf, updateState } = setup(entries);
+      updateState({
+        empty: false,
+        selectionStart: 50,
+        selectionEnd: log.selectRow(1_000),
+      });
+      leaf.render();
+      expect(leaf.state.selectionEnd).toBe(99);
+    });
+
+    it("should end a selection at a row inside the view", () => {
+      const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
+      const { leaf, updateState } = setup(entries);
+      updateState({ empty: false, selectionStart: 50, selectionEnd: log.selectRow(3) });
+      leaf.render();
+      expect(leaf.state.selectionEnd).toBe(leaf.state.rowEntries[3]);
+    });
+
+    it("should keep select-all open while rendering", () => {
+      const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
+      const { leaf, updateState } = setup(entries);
+      updateState({
+        empty: false,
+        selectionStart: 0,
+        selectionEnd: log.SELECT_ALL_END,
+      });
+      leaf.render();
+      expect(leaf.state.selectionEnd).toBe(log.SELECT_ALL_END);
+    });
+
+    it("should keep a selection end at a row open while entries arrive", () => {
+      const entries = Array.from({ length: 20 }, (_, i) => makeEntry(i));
+      const { leaf, source, updateState } = setup(entries);
+      updateState({
+        empty: false,
+        selectionStart: 5,
+        selectionEnd: log.selectRow(1_000),
+      });
+      source.setEntries([...entries, makeEntry(20)]);
+      source.notify();
+      leaf.render();
+      expect(leaf.state.selectionEnd).toBe(20);
     });
 
     it("should keep select-all open while entries are evicted", () => {
       const entries = Array.from({ length: 20 }, (_, i) => makeEntry(i));
-      const { log, source, updateState } = setup(entries);
+      const { leaf, source, updateState } = setup(entries);
       updateState({
         region: REGION_500,
         wheelPos: 0,
@@ -570,17 +915,28 @@ describe("log/aether/Log", () => {
         empty: true,
         visible: true,
         selectionStart: 0,
-        selectionEnd: SELECT_ALL_END,
+        selectionEnd: log.SELECT_ALL_END,
       });
       source.setEntries([...entries.slice(3), makeEntry(20)]);
       source.notify();
-      expect(log.state.selectionStart).toBe(0);
-      expect(log.state.selectionEnd).toBe(SELECT_ALL_END);
+      expect(leaf.state.selectionStart).toBe(0);
+      expect(leaf.state.selectionEnd).toBe(log.SELECT_ALL_END);
+    });
+
+    it("should keep select-all on every entry when older entries land", () => {
+      const entries = Array.from({ length: 20 }, (_, i) => makeEntry(i + 5));
+      const { leaf, source, updateState } = setup(entries);
+      updateState({ selectionStart: 0, selectionEnd: log.SELECT_ALL_END });
+      const older = Array.from({ length: 5 }, (_, i) => makeEntry(i));
+      source.setEntries([...older, ...entries]);
+      source.notify();
+      expect(leaf.state.selectionStart).toBe(0);
+      expect(leaf.selection().lines).toHaveLength(25);
     });
 
     it("should follow the selected entries when an entry lands before them", () => {
       const entries = Array.from({ length: 20 }, (_, i) => makeEntry(i));
-      const { log, source, updateState } = setup(entries);
+      const { leaf, source, updateState } = setup(entries);
       updateState({
         region: REGION_500,
         wheelPos: 0,
@@ -593,15 +949,15 @@ describe("log/aether/Log", () => {
       const earlier = { ...makeEntry(2), value: "earlier" };
       source.setEntries([...entries.slice(0, 3), earlier, ...entries.slice(3)]);
       source.notify();
-      expect(log.state.selectionStart).toBe(6);
-      expect(log.state.selectionEnd).toBe(11);
+      expect(leaf.state.selectionStart).toBe(6);
+      expect(leaf.state.selectionEnd).toBe(11);
     });
   });
 
   describe("scrollback anchoring", () => {
     it("should reduce scroll offset when entries are evicted during scrollback", () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
-      const { log, source, updateState } = setup(entries);
+      const { leaf, source, updateState } = setup(entries);
 
       updateState({
         region: REGION_500,
@@ -619,17 +975,17 @@ describe("log/aether/Log", () => {
         visible: true,
       });
 
-      const offsetBeforeEviction = log.scrollState.offset;
+      const offsetBeforeEviction = leaf.scrollState.offset;
 
       source.setEntries(entries.slice(10));
       source.notify();
 
-      expect(log.scrollState.offset).toBe(offsetBeforeEviction - 10);
+      expect(leaf.scrollState.offset).toBe(offsetBeforeEviction - 10);
     });
 
     it("should keep the paused view on its entries when an entry lands before them", () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
-      const { log, source, updateState } = setup(entries);
+      const { leaf, source, updateState } = setup(entries);
       updateState({
         region: REGION_500,
         wheelPos: 0,
@@ -644,11 +1000,158 @@ describe("log/aether/Log", () => {
         empty: false,
         visible: true,
       });
-      const before = log.scrollState.offset;
+      const before = leaf.scrollState.offset;
       const earlier = { ...makeEntry(10), value: "earlier" };
       source.setEntries([...entries.slice(0, 11), earlier, ...entries.slice(11)]);
       source.notify();
-      expect(log.scrollState.offset).toBe(before + 1);
+      expect(leaf.scrollState.offset).toBe(before + 1);
+    });
+  });
+
+  describe("older entries", () => {
+    const pause = (wheelPos: number) => {
+      const entries = Array.from({ length: 1000 }, (_, i) => makeEntry(i));
+      const { source, updateState } = setup(entries);
+      const base = { region: REGION_500, empty: false, visible: true };
+      updateState({ ...base, wheelPos: 0, scrolling: false });
+      updateState({ ...base, wheelPos: 0, scrolling: true });
+      updateState({ ...base, wheelPos, scrolling: true });
+      return source;
+    };
+
+    it("should not read older entries while the view is far from the oldest", () => {
+      expect(pause(0).loadOlderCalls).toBe(0);
+    });
+
+    it("should read older entries when the paused view nears the oldest", () => {
+      expect(pause(20_000).loadOlderCalls).toBeGreaterThan(0);
+    });
+
+    it("should read newer entries when the paused view nears the newest", () => {
+      expect(pause(0).loadNewerCalls).toBeGreaterThan(0);
+    });
+
+    it("should not read newer entries after the view moves far from the newest", () => {
+      expect(pause(20_000).loadNewerCalls).toBe(1);
+    });
+
+    it("should stay paused at the newest entry of a source that is not live", () => {
+      const entries = Array.from({ length: 1000 }, (_, i) => makeEntry(i));
+      const { leaf, source, updateState } = setup(entries);
+      source.live = false;
+      const base = { region: REGION_500, empty: false, visible: true };
+      updateState({ ...base, wheelPos: 0, scrolling: false });
+      updateState({ ...base, wheelPos: 0, scrolling: true });
+      updateState({ ...base, wheelPos: 200, scrolling: true });
+      updateState({ ...base, wheelPos: 0, scrolling: true });
+      expect(leaf.state.scrolling).toBe(true);
+    });
+
+    it("should resume the source when the log leaves its paused view", () => {
+      const entries = Array.from({ length: 1000 }, (_, i) => makeEntry(i));
+      const { source, updateState } = setup(entries);
+      const base = { region: REGION_500, empty: false, visible: true };
+      updateState({ ...base, wheelPos: 0, scrolling: false });
+      updateState({ ...base, wheelPos: 0, scrolling: true });
+      expect(source.resumeCalls).toBe(0);
+      updateState({ ...base, wheelPos: 0, scrolling: false });
+      expect(source.resumeCalls).toBe(1);
+    });
+
+    it("should not read older entries while live", () => {
+      const entries = Array.from({ length: 10 }, (_, i) => makeEntry(i));
+      const { source } = setup(entries);
+      source.notify();
+      expect(source.loadOlderCalls).toBe(0);
+    });
+  });
+
+  describe("position", () => {
+    const entries = Array.from({ length: 200 }, (_, i) => makeEntry(i));
+    const positionOf = ({ timestamp }: LogEntry): string =>
+      timestamp.valueOf().toString();
+
+    it("should return a log that mounts paused to its position", () => {
+      const { leaf, source } = setup(entries, REGION_500, {
+        scrolling: true,
+        position: positionOf(entries[120]),
+      });
+      source.notify();
+      expect(leaf.scrollState).toMatchObject({ offset: 121, tail: 0 });
+    });
+
+    it("should stay at the last entry of a time that entries share", () => {
+      const shared = [...entries.slice(0, 121), makeEntry(120), ...entries.slice(121)];
+      const { leaf, source } = setup(shared, REGION_500, {
+        scrolling: true,
+        position: positionOf(entries[120]),
+      });
+      source.notify();
+      expect(leaf.scrollState.offset).toBe(122);
+    });
+
+    it("should load older entries until they reach the position", () => {
+      const { leaf, source } = setup(entries.slice(50), REGION_500, {
+        scrolling: true,
+        position: positionOf(entries[100]),
+      });
+      source.setEntries(entries.slice(150));
+      source.notify();
+      expect(source.loadOlderCalls).toBeGreaterThan(0);
+      source.setEntries([...entries]);
+      source.notify();
+      expect(leaf.scrollState.offset).toBe(101);
+    });
+
+    it("should show the oldest entries when no stored sample reaches back", () => {
+      const { leaf, source } = setup(entries.slice(150), REGION_500, {
+        scrolling: true,
+        position: positionOf(entries[100]),
+      });
+      source.exhausted = true;
+      source.notify();
+      leaf.render();
+      const bottom = leaf.state.rowEntries.at(-1) ?? -1;
+      expect(leaf.state.position).toBe(positionOf(entries[150 + bottom]));
+    });
+
+    it("should leave the view to a wheel that moves while the log waits", () => {
+      const { h, leaf, source } = setup(entries.slice(150), REGION_500, {
+        scrolling: true,
+        position: positionOf(entries[100]),
+      });
+      source.notify();
+      h.setState((s) => ({ ...s, wheelPos: s.wheelPos - leaf.lineHeight }));
+      source.setEntries([...entries]);
+      source.notify();
+      expect(leaf.scrollState.offset).not.toBe(101);
+    });
+
+    it("should ignore the position of a log that is not paused", () => {
+      const { leaf, source } = setup(entries, REGION_500, {
+        position: positionOf(entries[120]),
+      });
+      source.notify();
+      leaf.render();
+      expect(leaf.state.rowEntries.at(-1)).toBe(199);
+      expect(leaf.state.position).toBe("");
+    });
+
+    it("should report the entry at the bottom of a paused view", () => {
+      const { h, leaf } = setup(entries);
+      h.setState((s) => ({ ...s, scrolling: true }));
+      h.setState((s) => ({ ...s, wheelPos: s.wheelPos + leaf.lineHeight * 3 }));
+      leaf.render();
+      expect(leaf.state.position).toBe(positionOf(entries[196]));
+    });
+
+    it("should clear the position when the log resumes", () => {
+      const { h, leaf } = setup(entries);
+      h.setState((s) => ({ ...s, scrolling: true }));
+      leaf.render();
+      h.setState((s) => ({ ...s, scrolling: false }));
+      leaf.render();
+      expect(leaf.state.position).toBe("");
     });
   });
 
@@ -676,46 +1179,64 @@ describe("log/aether/Log", () => {
   describe("render", () => {
     it("should return undefined for zero-area region", () => {
       const zeroRegion = box.construct({ x: 0, y: 0 }, { width: 0, height: 0 });
-      const { log } = setup([makeEntry(0)], zeroRegion);
-      const result = log.render();
+      const { leaf } = setup([makeEntry(0)], zeroRegion);
+      const result = leaf.render();
       expect(result).toBeUndefined();
     });
 
     it("should return a cleanup function when not visible", () => {
-      const { log } = setup([makeEntry(0)], REGION_500, {
+      const { leaf } = setup([makeEntry(0)], REGION_500, {
         visible: false,
       });
-      const result = log.render();
+      const result = leaf.render();
       expect(result).toBeTypeOf("function");
     });
 
     it("should return a cleanup function when visible with entries", () => {
       const entries = Array.from({ length: 10 }, (_, i) => makeEntry(i));
-      const { log } = setup(entries);
-      const result = log.render();
+      const { leaf } = setup(entries);
+      const result = leaf.render();
       expect(result).toBeTypeOf("function");
     });
 
     it("should update visibleStart state during render", () => {
       const entries = Array.from({ length: 50 }, (_, i) => makeEntry(i));
-      const { log } = setup(entries);
-      log.render();
-      const expectedStart = Math.max(0, entries.length - log.visibleLineCount);
-      expect(log.state.visibleStart).toBe(expectedStart);
+      const { leaf } = setup(entries);
+      leaf.render();
+      const expectedStart = entries.length - leaf.visibleLineCount + 1;
+      expect(leaf.state.visibleStart).toBe(expectedStart);
     });
 
     it("should update computedLineHeight state during render", () => {
       const entries = Array.from({ length: 10 }, (_, i) => makeEntry(i));
-      const { log } = setup(entries);
-      log.render();
-      expect(log.state.computedLineHeight).toBe(log.lineHeight);
+      const { leaf } = setup(entries);
+      leaf.render();
+      expect(leaf.state.computedLineHeight).toBe(leaf.lineHeight);
     });
   });
 
   describe("render with scrollback", () => {
+    it("should render a paused log whose new source has fewer entries", () => {
+      const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
+      const { leaf, h, updateState } = setup(entries);
+      updateState({ empty: false, wheelPos: 0 });
+      updateState({ empty: false, wheelPos: 0, scrolling: true });
+      const testId = `log-test-${++testIdCounter}`;
+      const source = new logTest.MockSource();
+      source.push(makeEntry(0), makeEntry(1));
+      logTest.registerMockSource(testId, source);
+      h.setState(() =>
+        log.logStateZ.parse(
+          baseInput(testId, REGION_500, { empty: false, wheelPos: 0, scrolling: true }),
+        ),
+      );
+      expect(leaf.render()).toBeTypeOf("function");
+      expect(leaf.state.rowEntries).toEqual([0, 0, 1]);
+    });
+
     it("should render the correct slice when scrolled back", () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
-      const { log, updateState } = setup(entries);
+      const { leaf, updateState } = setup(entries);
 
       updateState({
         region: REGION_500,
@@ -733,35 +1254,81 @@ describe("log/aether/Log", () => {
         visible: true,
       });
 
-      const result = log.render();
+      const result = leaf.render();
       expect(result).toBeTypeOf("function");
-      expect(log.state.visibleStart).toBeLessThan(entries.length);
+      expect(leaf.state.visibleStart).toBeLessThan(entries.length);
     });
   });
 
   describe("channel configs and formatting", () => {
     it("should format entries with channel names when channelNamesHidden is false", () => {
       const entries = Array.from({ length: 5 }, (_, i) => makeEntry(i, 1));
-      const { log } = setup(entries, REGION_500, {
+      const { leaf } = setup(entries, REGION_500, {
         channelNamesHidden: false,
-        channels: [clientLog.channelEntryZ.parse({ channel: 1, color: color.ZERO })],
+        channels: [clientLog.channelEntryZ.parse({ channel: 1 })],
         channelNames: { "1": "Sensor1" },
         selectionStart: 0,
         selectionEnd: 0,
       });
-      log.render();
-      expect(log.state.selectedText).toContain("Sensor1");
+      leaf.render();
+      expect(selectedText(leaf)).toContain("Sensor1");
     });
 
     it("should format entries without channel names when channelNamesHidden is true", () => {
       const entries = Array.from({ length: 5 }, (_, i) => makeEntry(i, 1));
-      const { log } = setup(entries, REGION_500, {
+      const { leaf } = setup(entries, REGION_500, {
         channelNamesHidden: true,
         selectionStart: 0,
         selectionEnd: 0,
       });
-      log.render();
-      expect(log.state.selectedText).not.toContain("Sensor1");
+      leaf.render();
+      expect(selectedText(leaf)).not.toContain("Sensor1");
+    });
+
+    it("should put two spaces after the time and three before the value", () => {
+      const entries: LogEntry[] = [
+        { channelKey: 1, timestamp: TimeStamp.milliseconds(1000), value: "v" },
+      ];
+      const { leaf } = setup(entries, REGION_500, {
+        channelNamesHidden: false,
+        channels: [clientLog.channelEntryZ.parse({ channel: 1 })],
+        channelNames: { "1": "log" },
+        selectionStart: 0,
+        selectionEnd: 0,
+      });
+      leaf.render();
+      expect(selectedText(leaf)).toMatch(/\d{2}:\d{2}:\d{2} {2}log {3}v$/);
+    });
+
+    describe("timestamp channels", () => {
+      const NANOS = BigInt(TimeStamp.seconds(1).valueOf());
+      const copied = (channels: clientLog.ChannelEntry[]): string => {
+        const entries = [
+          { channelKey: 1, timestamp: TimeStamp.seconds(1), value: String(NANOS) },
+        ];
+        const { leaf } = setup(entries, REGION_500, {
+          channels,
+          channelDataTypes: { "1": "timestamp" },
+          timestampsHidden: true,
+          channelNamesHidden: true,
+          selectionStart: 0,
+          selectionEnd: 0,
+        });
+        leaf.render();
+        return leaf.selection().lines[0].text;
+      };
+
+      it("should format the value with the channel's timestamp config", () => {
+        const entry = clientLog.channelEntryZ.parse({
+          channel: 1,
+          timestampConfig: { format: "ISO", timeZone: "UTC" },
+        });
+        expect(copied([entry])).toBe(new TimeStamp(NANOS).toString("ISO", "UTC"));
+      });
+
+      it("should use the default format for a channel with no entry", () => {
+        expect(copied([])).toBe(new TimeStamp(NANOS).toString("preciseDate", "local"));
+      });
     });
 
     it("should apply precision formatting when channelConfig has precision", () => {
@@ -772,19 +1339,19 @@ describe("log/aether/Log", () => {
           value: "3.14159265",
         },
       ];
-      const { log } = setup(entries, REGION_500, {
+      const { leaf } = setup(entries, REGION_500, {
         channels: [
           clientLog.channelEntryZ.parse({
             channel: 1,
-            color: color.ZERO,
             precision: 2,
           }),
         ],
+        channelDataTypes: { "1": "float64" },
         selectionStart: 0,
         selectionEnd: 0,
       });
-      log.render();
-      expect(log.state.selectedText).toContain("3.14");
+      leaf.render();
+      expect(selectedText(leaf)).toContain("3.14");
     });
 
     it("should show the value as it arrives when the precision is absent", () => {
@@ -795,13 +1362,13 @@ describe("log/aether/Log", () => {
           value: "3.14159265",
         },
       ];
-      const { log } = setup(entries, REGION_500, {
-        channels: [clientLog.channelEntryZ.parse({ channel: 1, color: color.ZERO })],
+      const { leaf } = setup(entries, REGION_500, {
+        channels: [clientLog.channelEntryZ.parse({ channel: 1 })],
         selectionStart: 0,
         selectionEnd: 0,
       });
-      log.render();
-      expect(log.state.selectedText).toContain("3.14159265");
+      leaf.render();
+      expect(selectedText(leaf)).toContain("3.14159265");
     });
 
     it("should apply scientific notation when configured", () => {
@@ -812,21 +1379,21 @@ describe("log/aether/Log", () => {
           value: "12345",
         },
       ];
-      const { log } = setup(entries, REGION_500, {
+      const { leaf } = setup(entries, REGION_500, {
         channels: [
           clientLog.channelEntryZ.parse({
             channel: 1,
-            color: color.ZERO,
             notation: "scientific",
             precision: 2,
           }),
         ],
+        channelDataTypes: { "1": "float64" },
         selectionStart: 0,
         selectionEnd: 0,
       });
-      log.render();
+      leaf.render();
       // Should contain scientific notation (uses unicode ᴇ)
-      expect(log.state.selectedText).toMatch(/[eEᴇ]/);
+      expect(selectedText(leaf)).toMatch(/[eEᴇ]/);
     });
 
     it("should render continuation entries without name/timestamp but aligned to the value column", () => {
@@ -840,23 +1407,23 @@ describe("log/aether/Log", () => {
         },
         { channelKey: 1, timestamp: TimeStamp.milliseconds(2000), value: "again" },
       ];
-      const { log } = setup(entries, REGION_500, {
+      const { leaf } = setup(entries, REGION_500, {
         channelNamesHidden: false,
-        receiptTimestampHidden: true,
-        channels: [clientLog.channelEntryZ.parse({ channel: 1, color: color.ZERO })],
+        timestampsHidden: true,
+        channels: [clientLog.channelEntryZ.parse({ channel: 1 })],
         channelNames: { "1": "log" },
         selectionStart: 0,
         selectionEnd: 2,
       });
-      log.render();
-      const lines = log.state.selectedLines.map((l) => l.text);
-      expect(lines[0]).toContain("[log]");
+      leaf.render();
+      const lines = leaf.selection().lines.map((l) => l.text);
+      expect(lines[0]).toContain("log");
       expect(lines[0]).toContain("hello");
-      // Continuation: no [log], but leading whitespace preserves value alignment.
-      expect(lines[1]).not.toContain("[log]");
+      // Continuation: no name, but leading whitespace preserves value alignment.
+      expect(lines[1]).not.toContain("log");
       expect(lines[1]).toMatch(/^\s+world$/);
       expect(lines[1].indexOf("world")).toBe(lines[0].indexOf("hello"));
-      expect(lines[2]).toContain("[log]");
+      expect(lines[2]).toContain("log");
       expect(lines[2]).toContain("again");
     });
 
@@ -864,17 +1431,17 @@ describe("log/aether/Log", () => {
       const entries: LogEntry[] = [
         { channelKey: 1, timestamp: TimeStamp.milliseconds(1000), value: "" },
       ];
-      const { log } = setup(entries, REGION_500, {
+      const { leaf } = setup(entries, REGION_500, {
         channelNamesHidden: false,
-        receiptTimestampHidden: true,
-        channels: [clientLog.channelEntryZ.parse({ channel: 1, color: color.ZERO })],
+        timestampsHidden: true,
+        channels: [clientLog.channelEntryZ.parse({ channel: 1 })],
         channelNames: { "1": "log" },
         selectionStart: 0,
         selectionEnd: 0,
       });
-      log.render();
-      const [line] = log.state.selectedLines.map((l) => l.text);
-      expect(line).toContain("[log]");
+      leaf.render();
+      const [line] = leaf.selection().lines.map((l) => l.text);
+      expect(line).toContain("log");
     });
 
     it("should render a three-line continuation group with consistent alignment", () => {
@@ -893,22 +1460,22 @@ describe("log/aether/Log", () => {
           continuation: true,
         },
       ];
-      const { log } = setup(entries, REGION_500, {
+      const { leaf } = setup(entries, REGION_500, {
         channelNamesHidden: false,
-        receiptTimestampHidden: false,
-        channels: [clientLog.channelEntryZ.parse({ channel: 1, color: color.ZERO })],
+        timestampsHidden: false,
+        channels: [clientLog.channelEntryZ.parse({ channel: 1 })],
         channelNames: { "1": "sensor" },
         selectionStart: 0,
         selectionEnd: 2,
       });
-      log.render();
-      const lines = log.state.selectedLines.map((l) => l.text);
-      expect(lines[0]).toContain("[sensor]");
+      leaf.render();
+      const lines = leaf.selection().lines.map((l) => l.text);
+      expect(lines[0]).toContain("sensor");
       expect(lines[0]).toContain("first");
       const valueCol = lines[0].indexOf("first");
-      expect(lines[1]).not.toContain("[sensor]");
+      expect(lines[1]).not.toContain("sensor");
       expect(lines[1].indexOf("second")).toBe(valueCol);
-      expect(lines[2]).not.toContain("[sensor]");
+      expect(lines[2]).not.toContain("sensor");
       expect(lines[2].indexOf("third")).toBe(valueCol);
     });
 
@@ -922,15 +1489,15 @@ describe("log/aether/Log", () => {
           continuation: true,
         },
       ];
-      const { log } = setup(entries, REGION_500, {
+      const { leaf } = setup(entries, REGION_500, {
         channelNamesHidden: true,
-        receiptTimestampHidden: true,
-        channels: [clientLog.channelEntryZ.parse({ channel: 1, color: color.ZERO })],
+        timestampsHidden: true,
+        channels: [clientLog.channelEntryZ.parse({ channel: 1 })],
         selectionStart: 0,
         selectionEnd: 1,
       });
-      log.render();
-      const lines = log.state.selectedLines.map((l) => l.text);
+      leaf.render();
+      const lines = leaf.selection().lines.map((l) => l.text);
       expect(lines[0]).toBe("line1");
       expect(lines[1]).toBe("line2");
     });
@@ -952,26 +1519,26 @@ describe("log/aether/Log", () => {
           continuation: true,
         },
       ];
-      const { log } = setup(entries, REGION_500, {
+      const { leaf } = setup(entries, REGION_500, {
         channelNamesHidden: false,
-        receiptTimestampHidden: true,
+        timestampsHidden: true,
         channels: [
-          clientLog.channelEntryZ.parse({ channel: 1, color: color.ZERO }),
-          clientLog.channelEntryZ.parse({ channel: 2, color: color.ZERO }),
+          clientLog.channelEntryZ.parse({ channel: 1 }),
+          clientLog.channelEntryZ.parse({ channel: 2 }),
         ],
         channelNames: { "1": "chA", "2": "chB" },
         selectionStart: 0,
         selectionEnd: 3,
       });
-      log.render();
-      const lines = log.state.selectedLines.map((l) => l.text);
-      expect(lines[0]).toContain("[chA]");
+      leaf.render();
+      const lines = leaf.selection().lines.map((l) => l.text);
+      expect(lines[0]).toContain("chA");
       expect(lines[0]).toContain("a1");
-      expect(lines[1]).not.toContain("[chA]");
+      expect(lines[1]).not.toContain("chA");
       expect(lines[1]).toContain("a2");
-      expect(lines[2]).toContain("[chB]");
+      expect(lines[2]).toContain("chB");
       expect(lines[2]).toContain("b1");
-      expect(lines[3]).not.toContain("[chB]");
+      expect(lines[3]).not.toContain("chB");
       expect(lines[3]).toContain("b2");
     });
 
@@ -985,143 +1552,551 @@ describe("log/aether/Log", () => {
           continuation: true,
         },
       ];
-      const { log } = setup(entries, REGION_500, {
+      const { leaf } = setup(entries, REGION_500, {
         channelNamesHidden: false,
-        receiptTimestampHidden: true,
-        channels: [clientLog.channelEntryZ.parse({ channel: 1, color: color.ZERO })],
+        timestampsHidden: true,
+        channels: [clientLog.channelEntryZ.parse({ channel: 1 })],
         channelNames: { "1": "log" },
         selectionStart: 0,
         selectionEnd: 1,
       });
-      log.render();
-      const lines = log.state.selectedLines.map((l) => l.text);
-      expect(lines[0]).toContain("[log]");
+      leaf.render();
+      const lines = leaf.selection().lines.map((l) => l.text);
+      expect(lines[0]).toContain("log");
       expect(lines[0]).toContain("data");
-      expect(lines[1]).not.toContain("[log]");
+      expect(lines[1]).not.toContain("log");
       expect(lines[1]).toMatch(/^\s*$/);
       expect(lines[1].length).toBe(lines[0].indexOf("data"));
     });
   });
 
-  describe("selectedText and selectedLines", () => {
-    it("should clear selectedText when selection is negative", () => {
-      const entries = Array.from({ length: 5 }, (_, i) => makeEntry(i));
-      const { log } = setup(entries, REGION_500, {
-        selectionStart: -1,
-        selectionEnd: -1,
-      });
-      log.render();
-      expect(log.state.selectedText).toBe("");
-      expect(log.state.selectedLines).toEqual([]);
+  describe("number formatting", () => {
+    // Returns the value drawn for a sample of a channel with the given settings.
+    const shown = (
+      value: string,
+      dataType: string | undefined,
+      overrides: Partial<clientLog.ChannelEntry>,
+    ): string => {
+      const { leaf, recorder } = setup(
+        [{ ...makeEntry(0), value }],
+        box.construct({ x: 0, y: 0 }, { width: 1000, height: 500 }),
+        {
+          channels: [
+            clientLog.channelEntryZ.parse({
+              channel: 1,
+              ...overrides,
+            }),
+          ],
+          channelDataTypes: dataType == null ? {} : { "1": dataType },
+          channelNamesHidden: true,
+          timestampsHidden: true,
+        },
+      );
+      recorder.clear();
+      leaf.render();
+      return recorder.lower2d.calls
+        .filter(({ op }) => op === "fillText")
+        .map(({ args }) => String(args[0]))
+        .join("");
+    };
+
+    it("should keep the text of a string channel with a precision", () => {
+      expect(shown("12 volts", "string", { precision: 2 })).toBe("12 volts");
     });
 
-    it("should set selectedText for a single selected entry", () => {
-      const entries = Array.from({ length: 10 }, (_, i) => makeEntry(i));
-      const { log } = setup(entries, REGION_500, {
+    it("should keep the text of a string channel with a notation", () => {
+      expect(shown("1234", "string", { notation: "scientific" })).toBe("1234");
+    });
+
+    it("should keep the value of a boolean channel with a precision", () => {
+      expect(shown("true", "boolean", { precision: 2 })).toBe("true");
+    });
+
+    it("should keep a float sample of a channel that became an integer", () => {
+      expect(shown("3.14", "int32", { precision: 2 })).toBe("3.14");
+    });
+
+    it("should keep text of a channel that became a float", () => {
+      expect(shown("12 volts", "float32", { precision: 2 })).toBe("12 volts");
+    });
+
+    it("should keep a blank line of a channel that became a float", () => {
+      expect(shown("  ", "float32", { precision: 2 })).toBe("  ");
+    });
+
+    it("should show the raw value before the data type loads", () => {
+      expect(shown("3.14159", undefined, { precision: 2 })).toBe("3.14159");
+    });
+
+    it("should apply a precision to a float channel", () => {
+      expect(shown("3.14159", "float64", { precision: 2 })).toBe("3.14");
+    });
+
+    it("should keep every digit at auto precision in scientific notation", () => {
+      expect(shown("1234.5", "float64", { notation: "scientific" })).toBe("1.2345ᴇ3");
+    });
+
+    it("should keep every digit at auto precision in engineering notation", () => {
+      expect(shown("12345.6", "float64", { notation: "engineering" })).toBe(
+        "12.3456ᴇ3",
+      );
+    });
+
+    it("should keep every digit of a large integer at a precision", () => {
+      expect(shown("9007199254740993", "int64", { precision: 1 })).toBe(
+        "9007199254740993.0",
+      );
+    });
+
+    it("should keep every digit of a large integer at auto precision", () => {
+      expect(shown("18446744073709551615", "uint64", { notation: "scientific" })).toBe(
+        "1.8446744073709551615ᴇ19",
+      );
+    });
+  });
+
+  describe("time-based scrollbar", () => {
+    const paused = (wheelPos: number, region: box.Box = REGION_500) => {
+      const entries = Array.from({ length: 200 }, (_, i) => makeEntry(i));
+      const { leaf, recorder, source, updateState } = setup(entries, region);
+      source.timeRange = new TimeRange(
+        TimeStamp.milliseconds(-1_000_000),
+        entries[199].timestamp,
+      );
+      updateState({ scrolling: false, empty: false });
+      updateState({ scrolling: true, empty: false, wheelPos: 0 });
+      if (wheelPos !== 0) updateState({ scrolling: true, empty: false, wheelPos });
+      recorder.clear();
+      leaf.render();
+      return findThumb(recorder);
+    };
+
+    it("should pin the thumb to the bottom at the newest time", () => {
+      const thumb = paused(0);
+      assert(thumb != null);
+      expect(thumb.y + thumb.height).toBeCloseTo(box.bottom(REGION_500), 0);
+    });
+
+    it("should keep the thumb inside a track shorter than its minimum height", () => {
+      const region = box.construct({ x: 0, y: 0 }, { width: 400, height: 30 });
+      const thumb = paused(0, region);
+      assert(thumb != null);
+      expect(thumb.y).toBeGreaterThanOrEqual(0);
+      expect(thumb.height).toBeLessThanOrEqual(30);
+    });
+
+    it("should keep the thumb when the view spans the times but hides lines", () => {
+      const entries = Array.from({ length: 200 }, (_, i) => ({
+        ...makeEntry(i),
+        timestamp: TimeStamp.milliseconds(i === 199 ? 2_000 : 1_000),
+      }));
+      const { leaf, recorder, source, updateState } = setup(entries);
+      source.timeRange = new TimeRange(entries[0].timestamp, entries[199].timestamp);
+      updateState({ scrolling: false, empty: false });
+      updateState({ scrolling: true, empty: false, wheelPos: 0 });
+      recorder.clear();
+      leaf.render();
+      expect(findThumb(recorder)).not.toBeNull();
+    });
+
+    it("should sit by time, not by the lines held", () => {
+      // The oldest entry held is most of the way down the stored times.
+      const thumb = paused(100_000);
+      assert(thumb != null);
+      expect(thumb.y).toBeGreaterThan(box.height(REGION_500) * 0.75);
+    });
+  });
+
+  describe("wide characters", () => {
+    const rowsOf = (value: string): number => {
+      const { leaf } = setup([{ ...makeEntry(0), value }]);
+      leaf.render();
+      return leaf.state.rowEntries.length;
+    };
+
+    it("should keep an empty value at every width", () => {
+      for (let width = 20; width <= 160; width += 2) {
+        const region = box.construct({ x: 0, y: 0 }, { width, height: 500 });
+        const { leaf } = setup([{ ...makeEntry(0), value: "" }], region);
+        leaf.render();
+        expect(leaf.state.rowEntries).toContain(0);
+      }
+    });
+
+    it("should give a wide character two columns", () => {
+      const ascii = rowsOf("a".repeat(2_000));
+      const wide = rowsOf("日".repeat(1_000));
+      expect(Math.abs(wide - ascii)).toBeLessThanOrEqual(1);
+    });
+
+    it("should keep every character of a wide value", () => {
+      const value = "日本語a".repeat(60);
+      const { leaf, recorder } = setup([{ ...makeEntry(0), value }], REGION_500);
+      recorder.clear();
+      leaf.render();
+      const drawn = recorder.lower2d.calls
+        .filter(({ op }) => op === "fillText")
+        .map(({ args }) => String(args[0]))
+        .filter((text) => /[日本語]/.test(text));
+      expect(drawn.length).toBeGreaterThan(1);
+      expect(drawn.join("")).toBe(value);
+    });
+  });
+
+  describe("scrolling through a wrapped value", () => {
+    const LONG = Array.from({ length: 2_000 }, (_, i) => `w${i}`).join(" ");
+    const pausedRows = (wheelPos: number) => {
+      const entries = [makeEntry(0), { ...makeEntry(1), value: LONG }, makeEntry(2)];
+      const { leaf, recorder, updateState } = setup(entries);
+      updateState({ empty: false, wheelPos: 0 });
+      updateState({ empty: false, wheelPos: 0, scrolling: true });
+      for (let wheel = 0; wheel <= wheelPos; wheel += leaf.lineHeight)
+        updateState({ empty: false, wheelPos: wheel, scrolling: true });
+      recorder.clear();
+      leaf.render();
+      return {
+        leaf,
+        recorder,
+        updateState,
+        texts: recorder.lower2d.calls
+          .filter(({ op }) => op === "fillText")
+          .map(({ args }) => String(args[0])),
+      };
+    };
+
+    it("should show the end of the value before scrolling", () => {
+      const { texts } = pausedRows(0);
+      expect(texts.some((t) => t.includes("w1999"))).toBe(true);
+      expect(texts.some((t) => t.startsWith("w0 "))).toBe(false);
+    });
+
+    it("should reach the start of the value by scrolling row by row", () => {
+      const { texts } = pausedRows(100_000);
+      expect(texts.some((t) => t.startsWith("w0 "))).toBe(true);
+    });
+
+    it("should draw a thumb that moves through one value", () => {
+      const thumbY = (wheelPos: number): number | undefined => {
+        const { recorder } = pausedRows(wheelPos);
+        return findThumb(recorder)?.y;
+      };
+      const [bottom, top] = [thumbY(0), thumbY(100_000)];
+      expect(bottom).toBeDefined();
+      expect(top).toBeLessThan(bottom!);
+    });
+
+    it("should keep scrolling after a resize shrinks the value", () => {
+      const { leaf, updateState } = pausedRows(100_000);
+      const { tail } = leaf.scrollState;
+      expect(tail).toBeGreaterThan(0);
+      leaf.entries[1] = { ...leaf.entries[1], value: "short" };
+      updateState({
+        empty: false,
+        wheelPos: 100_000 + leaf.lineHeight,
+        scrolling: true,
+      });
+      expect(leaf.scrollState.tail).toBe(0);
+    });
+
+    it("should show the entries of a log mounted paused", () => {
+      const { leaf } = setup([makeEntry(0), makeEntry(1)], REGION_500, {
+        scrolling: true,
+      });
+      leaf.render();
+      expect(leaf.state.rowEntries).toContain(1);
+    });
+
+    it("should show entries that reach a log mounted paused", () => {
+      const { leaf, source } = setup([], REGION_500, { scrolling: true });
+      source.setEntries([makeEntry(0), makeEntry(1)]);
+      source.notify();
+      leaf.render();
+      expect(leaf.state.rowEntries).toContain(1);
+    });
+
+    it("should reach the entry above the value", () => {
+      const { leaf } = pausedRows(100_000);
+      expect(leaf.state.rowEntries[0]).toBe(0);
+    });
+  });
+
+  describe("days", () => {
+    const entry = (date: string): LogEntry => ({
+      channelKey: 1,
+      timestamp: new TimeStamp(new Date(date)),
+      value: "v",
+    });
+    const shown = (recorder: ReturnType<typeof canvasTest.record>): string[] =>
+      recorder.lower2d.calls
+        .filter(({ op }) => op === "fillText")
+        .map(({ args }) => String(args[0]));
+
+    it("should name the day above the first entry", () => {
+      const { leaf, recorder } = setup([entry("2026-11-04T12:00:00")]);
+      leaf.render();
+      expect(shown(recorder)).toContain("Wed, Nov 4, 2026");
+    });
+
+    it("should show a day row where the day changes", () => {
+      const entries = [entry("2026-11-03T23:00:00"), entry("2026-11-04T01:00:00")];
+      const { leaf, recorder } = setup(entries);
+      leaf.render();
+      const texts = shown(recorder);
+      expect(texts).toContain("Tue, Nov 3, 2026");
+      expect(texts).toContain("Wed, Nov 4, 2026");
+    });
+
+    it("should show one day row for entries of one day", () => {
+      const entries = [entry("2026-11-04T01:00:00"), entry("2026-11-04T23:00:00")];
+      const { leaf, recorder } = setup(entries);
+      leaf.render();
+      expect(shown(recorder).filter((t) => t.includes("2026"))).toHaveLength(1);
+    });
+
+    describe("time zone", () => {
+      it("should split day rows at midnight in UTC", () => {
+        const entries = [entry("2026-11-03T23:00:00Z"), entry("2026-11-04T01:00:00Z")];
+        const { leaf, recorder } = setup(entries, REGION_500, { timeZone: "UTC" });
+        leaf.render();
+        const texts = shown(recorder);
+        expect(texts).toContain("Tue, Nov 3, 2026");
+        expect(texts).toContain("Wed, Nov 4, 2026");
+      });
+
+      it("should show one day row for entries of one UTC day", () => {
+        const entries = [entry("2026-11-04T01:00:00Z"), entry("2026-11-04T23:00:00Z")];
+        const { leaf, recorder } = setup(entries, REGION_500, { timeZone: "UTC" });
+        leaf.render();
+        expect(shown(recorder).filter((t) => t.includes("2026"))).toEqual([
+          "Wed, Nov 4, 2026",
+        ]);
+      });
+
+      it("should show line times and copied dates in UTC", () => {
+        const { leaf } = setup([entry("2026-01-05T01:02:03Z")], REGION_500, {
+          timeZone: "UTC",
+          selectionStart: 0,
+          selectionEnd: 0,
+        });
+        leaf.render();
+        expect(leaf.selection().lines[0].text).toMatch(/^2026-01-05 01:02:03/);
+      });
+
+      it("should default to local time", () => {
+        const { leaf } = setup([entry("2026-01-05T01:02:03")], REGION_500, {
+          selectionStart: 0,
+          selectionEnd: 0,
+        });
+        leaf.render();
+        expect(leaf.state.timeZone).toBe("local");
+        expect(leaf.selection().lines[0].text).toMatch(/^2026-01-05 01:02:03/);
+      });
+    });
+
+    it("should show no day rows when timestamps are hidden", () => {
+      const { leaf, recorder } = setup([entry("2026-11-04T12:00:00")], REGION_500, {
+        timestampsHidden: true,
+      });
+      leaf.render();
+      expect(shown(recorder).filter((t) => t.includes("2026"))).toHaveLength(0);
+    });
+
+    it("should keep the date on copied lines", () => {
+      const entries = [entry("2026-01-05T01:00:00"), entry("2026-01-05T23:00:00")];
+      const { leaf } = setup(entries, REGION_500, {
+        selectionStart: 0,
+        selectionEnd: 1,
+      });
+      leaf.render();
+      expect(leaf.selection().lines[0].text).toMatch(/^2026-01-05 01:00:00/);
+    });
+
+    it("should keep dates off copied lines when timestamps are hidden", () => {
+      const { leaf } = setup([entry("2026-01-05T12:00:00")], REGION_500, {
+        timestampsHidden: true,
+        channelNamesHidden: true,
         selectionStart: 0,
         selectionEnd: 0,
       });
-      log.render();
-      expect(log.state.selectedText.length).toBeGreaterThan(0);
-      expect(log.state.selectedLines).toHaveLength(1);
+      leaf.render();
+      expect(leaf.selection().lines[0].text).toBe("v");
+    });
+  });
+
+  describe("per-frame selection cost", () => {
+    it("should cover entries that arrive after a select-all", () => {
+      const { leaf, source, updateState } = setup([makeEntry(0)]);
+      updateState({ selectionStart: 0, selectionEnd: log.SELECT_ALL_END });
+      source.push(makeEntry(1));
+      source.notify();
+      expect(leaf.selection().lines).toHaveLength(2);
     });
 
-    it("should set selectedText for a range of selected entries", () => {
+    const countReads = (count: number) => {
+      const reads = { count: 0 };
+      const entries = Array.from({ length: count }, (_, i) =>
+        Object.defineProperty(makeEntry(i), "value", {
+          get: () => {
+            reads.count++;
+            return String(i);
+          },
+        }),
+      );
+      return { reads, entries };
+    };
+
+    it("should not read the selected entries off screen on a frame", () => {
+      const small = countReads(1_000);
+      const large = countReads(20_000);
+      const frameReads = ({ reads, entries }: typeof small): number => {
+        const { leaf } = setup(entries, REGION_500, {
+          selectionStart: 0,
+          selectionEnd: log.SELECT_ALL_END,
+        });
+        reads.count = 0;
+        leaf.render();
+        return reads.count;
+      };
+      expect(frameReads(large)).toBe(frameReads(small));
+    });
+  });
+
+  describe("selection", () => {
+    it("should be empty when selection is negative", () => {
+      const entries = Array.from({ length: 5 }, (_, i) => makeEntry(i));
+      const { leaf } = setup(entries, REGION_500, {
+        selectionStart: -1,
+        selectionEnd: -1,
+      });
+      leaf.render();
+      expect(selectedText(leaf)).toBe("");
+      expect(leaf.selection().lines).toEqual([]);
+    });
+
+    it("should return a single selected entry", () => {
       const entries = Array.from({ length: 10 }, (_, i) => makeEntry(i));
-      const { log } = setup(entries, REGION_500, {
+      const { leaf } = setup(entries, REGION_500, {
+        selectionStart: 0,
+        selectionEnd: 0,
+      });
+      leaf.render();
+      expect(selectedText(leaf).length).toBeGreaterThan(0);
+      expect(leaf.selection().lines).toHaveLength(1);
+    });
+
+    it("should return a range of selected entries", () => {
+      const entries = Array.from({ length: 10 }, (_, i) => makeEntry(i));
+      const { leaf } = setup(entries, REGION_500, {
         selectionStart: 2,
         selectionEnd: 5,
       });
-      log.render();
-      expect(log.state.selectedLines).toHaveLength(4);
-      expect(log.state.selectedText).toContain("\n");
+      leaf.render();
+      expect(leaf.selection().lines).toHaveLength(4);
+      expect(selectedText(leaf)).toContain("\n");
     });
 
     it("should clamp a select-to-end sentinel to all entries", () => {
       const entries = Array.from({ length: 10 }, (_, i) => makeEntry(i));
-      const { log } = setup(entries, REGION_500, {
+      const { leaf } = setup(entries, REGION_500, {
         selectionStart: 0,
         selectionEnd: Number.MAX_SAFE_INTEGER,
       });
-      log.render();
-      expect(log.state.selectedLines).toHaveLength(10);
+      leaf.render();
+      expect(leaf.selection().lines).toHaveLength(10);
     });
 
     it("should handle reversed selection (end < start)", () => {
       const entries = Array.from({ length: 10 }, (_, i) => makeEntry(i));
-      const { log } = setup(entries, REGION_500, {
+      const { leaf } = setup(entries, REGION_500, {
         selectionStart: 5,
         selectionEnd: 2,
       });
-      log.render();
-      expect(log.state.selectedLines).toHaveLength(4);
+      leaf.render();
+      expect(leaf.selection().lines).toHaveLength(4);
     });
 
-    it("should include color in selectedLines when channel has custom color", () => {
+    it("should include the color of a channel with a custom color", () => {
       const entries = Array.from({ length: 5 }, (_, i) => makeEntry(i));
-      const { log } = setup(entries, REGION_500, {
-        channels: [
-          clientLog.channelEntryZ.parse({
-            channel: 1,
-            color: color.construct("#ff0000"),
-          }),
-        ],
+      const { leaf } = setup(entries, REGION_500, {
+        channels: [clientLog.channelEntryZ.parse({ channel: 1 })],
+        channelColors: { 1: color.construct("#ff0000") },
         selectionStart: 0,
         selectionEnd: 0,
       });
-      log.render();
-      expect(log.state.selectedLines[0].color).not.toBe("");
+      leaf.render();
+      expect(leaf.selection().lines[0].color).not.toBe("");
     });
 
-    it("should have empty color in selectedLines when no custom color", () => {
+    it("should have an empty color when a channel has no custom color", () => {
       const entries = Array.from({ length: 5 }, (_, i) => makeEntry(i));
-      const { log } = setup(entries, REGION_500, {
+      const { leaf } = setup(entries, REGION_500, {
         selectionStart: 0,
         selectionEnd: 0,
       });
-      log.render();
-      expect(log.state.selectedLines[0].color).toBe("");
+      leaf.render();
+      expect(leaf.selection().lines[0].color).toBe("");
+    });
+  });
+
+  describe("selection partial", () => {
+    const entries = Array.from({ length: 5 }, (_, i) => makeEntry(i));
+    const SELECT_ALL = { selectionStart: 0, selectionEnd: log.SELECT_ALL_END };
+
+    it("should be true for a select-all when older values are stored", () => {
+      const { leaf } = setup(entries, REGION_500, SELECT_ALL);
+      expect(leaf.selection().partial).toBe(true);
+    });
+
+    it("should be true for a select-all when newer values are stored", () => {
+      const { leaf, source, updateState } = setup(entries, REGION_500, SELECT_ALL);
+      source.exhausted = true;
+      source.live = false;
+      updateState(SELECT_ALL);
+      expect(leaf.selection().partial).toBe(true);
+    });
+
+    it("should be false for a select-all of a log that holds every value", () => {
+      const { leaf, source, updateState } = setup(entries, REGION_500, SELECT_ALL);
+      source.exhausted = true;
+      updateState(SELECT_ALL);
+      expect(leaf.selection().partial).toBe(false);
+    });
+
+    it("should be false for a selection that is not a select-all", () => {
+      const { leaf } = setup(entries, REGION_500, {
+        selectionStart: 0,
+        selectionEnd: 4,
+      });
+      expect(leaf.selection().partial).toBe(false);
     });
   });
 
   describe("render with selection highlighting", () => {
     it("should not render selection when no selection is active", () => {
       const entries = Array.from({ length: 10 }, (_, i) => makeEntry(i));
-      const { log } = setup(entries, REGION_500, {
+      const { leaf } = setup(entries, REGION_500, {
         selectionStart: -1,
         selectionEnd: -1,
       });
-      const result = log.render();
+      const result = leaf.render();
       expect(result).toBeTypeOf("function");
     });
 
     it("should render selection highlight when selection is within visible range", () => {
       const entries = Array.from({ length: 10 }, (_, i) => makeEntry(i));
-      const { log } = setup(entries, REGION_500, {
+      const { leaf } = setup(entries, REGION_500, {
         selectionStart: 2,
         selectionEnd: 5,
       });
-      const result = log.render();
+      const result = leaf.render();
       expect(result).toBeTypeOf("function");
     });
   });
 
   describe("render scrollbar", () => {
-    const SCROLLBAR_WIDTH = 6;
     // The log never sits at the top left of the window, and the thumb is positioned in
     // canvas coordinates, so an offset region is the case that matters.
     const REGION_OFFSET = box.construct({ x: 20, y: 200 }, { width: 400, height: 500 });
-
-    // The thumb is the only rounded rect drawn at the scrollbar width; selection bands
-    // are unrounded and span the full region.
-    const findThumb = (recorder: ReturnType<typeof canvasTest.record>) => {
-      const call = recorder.lower2d.calls.findLast(
-        ({ op, args }) => op === "roundRect" && args[2] === SCROLLBAR_WIDTH,
-      );
-      if (call == null) return null;
-      const [x, y, width, height] = call.args as number[];
-      return { x, y, width, height };
-    };
 
     // Enters scrollback pinned to the bottom, then scrolls up by wheelPos.
     const scrollTo = (
@@ -1135,62 +2110,78 @@ describe("log/aether/Log", () => {
 
     it("should not draw a thumb while the log is live", () => {
       const entries = Array.from({ length: 500 }, (_, i) => makeEntry(i));
-      const { log, recorder } = setup(entries);
-      log.render();
+      const { leaf, recorder } = setup(entries);
+      leaf.render();
       expect(findThumb(recorder)).toBeNull();
     });
 
     it("should not draw a thumb when the log has no entries", () => {
-      const { log, recorder, updateState } = setup([]);
+      const { leaf, recorder, updateState } = setup([]);
       updateState({ scrolling: true, empty: true });
       recorder.clear();
-      log.render();
+      leaf.render();
       expect(findThumb(recorder)).toBeNull();
     });
 
     it("should not draw a thumb when the content barely overflows", () => {
-      const { log, recorder, updateState } = setup(
+      const { leaf, recorder, updateState } = setup(
         Array.from({ length: 33 }, (_, i) => makeEntry(i)),
       );
       scrollTo(updateState, 0);
       recorder.clear();
-      log.render();
+      leaf.render();
       // 33 lines at a 15px line height is 495px against a 500px region.
-      expect(log.totalHeight).toBeLessThan(box.height(REGION_500));
+      expect(leaf.totalHeight).toBeLessThan(box.height(REGION_500));
       expect(findThumb(recorder)).toBeNull();
     });
 
     it("should size the thumb to the visible fraction of the content", () => {
       const entries = Array.from({ length: 200 }, (_, i) => makeEntry(i));
-      const { log, recorder, updateState } = setup(entries);
+      const { leaf, recorder, updateState } = setup(entries);
       scrollTo(updateState, 0);
       recorder.clear();
-      log.render();
+      leaf.render();
       const regHeight = box.height(REGION_500);
       const thumb = findThumb(recorder);
       assert(thumb != null);
-      expect(thumb.height).toBeCloseTo((regHeight / log.totalHeight) * regHeight);
+      // The day row takes one row of the view.
+      const shown = (leaf.visibleLineCount - 1) / leaf.visibleLineCount;
+      expect(thumb.height).toBeCloseTo(
+        (regHeight / leaf.totalHeight) * regHeight * shown,
+      );
     });
 
     it("should floor the thumb height when the content dwarfs the region", () => {
       const entries = Array.from({ length: 5000 }, (_, i) => makeEntry(i));
-      const { log, recorder, updateState } = setup(entries);
+      const { leaf, recorder, updateState } = setup(entries);
       scrollTo(updateState, 0);
       recorder.clear();
-      log.render();
+      leaf.render();
       const regHeight = box.height(REGION_500);
-      expect((regHeight / log.totalHeight) * regHeight).toBeLessThan(32);
+      expect((regHeight / leaf.totalHeight) * regHeight).toBeLessThan(32);
       const thumb = findThumb(recorder);
       assert(thumb != null);
       expect(thumb.height).toBe(32);
     });
 
-    it("should pin the thumb to the bottom of the region at the newest entry", () => {
-      const entries = Array.from({ length: 200 }, (_, i) => makeEntry(i));
-      const { log, recorder, updateState } = setup(entries, REGION_OFFSET);
+    it("should keep the thumb inside a region shorter than its minimum height", () => {
+      const region = box.construct({ x: 0, y: 0 }, { width: 400, height: 30 });
+      const entries = Array.from({ length: 5000 }, (_, i) => makeEntry(i));
+      const { leaf, recorder, updateState } = setup(entries, region);
       scrollTo(updateState, 0);
       recorder.clear();
-      log.render();
+      leaf.render();
+      const thumb = findThumb(recorder);
+      assert(thumb != null);
+      expect(thumb.height).toBeLessThanOrEqual(30);
+    });
+
+    it("should pin the thumb to the bottom of the region at the newest entry", () => {
+      const entries = Array.from({ length: 200 }, (_, i) => makeEntry(i));
+      const { leaf, recorder, updateState } = setup(entries, REGION_OFFSET);
+      scrollTo(updateState, 0);
+      recorder.clear();
+      leaf.render();
       const thumb = findThumb(recorder);
       assert(thumb != null);
       expect(thumb.y + thumb.height).toBeCloseTo(box.bottom(REGION_OFFSET));
@@ -1199,11 +2190,11 @@ describe("log/aether/Log", () => {
 
     it("should pin the thumb to the top of the region at the oldest entry", () => {
       const entries = Array.from({ length: 200 }, (_, i) => makeEntry(i));
-      const { log, recorder, updateState } = setup(entries, REGION_OFFSET);
+      const { leaf, recorder, updateState } = setup(entries, REGION_OFFSET);
       scrollTo(updateState, 100_000);
       recorder.clear();
-      log.render();
-      expect(log.scrollState.offset).toBe(log.visibleLineCount);
+      leaf.render();
+      expect(leaf.scrollState.offset).toBe(leaf.visibleLineCount - 1);
       const thumb = findThumb(recorder);
       assert(thumb != null);
       expect(thumb.y).toBeCloseTo(box.top(REGION_OFFSET));
@@ -1211,13 +2202,13 @@ describe("log/aether/Log", () => {
 
     it("should keep the thumb inside the region while scrolling up", () => {
       const entries = Array.from({ length: 200 }, (_, i) => makeEntry(i));
-      const { log, recorder, updateState } = setup(entries, REGION_OFFSET);
+      const { leaf, recorder, updateState } = setup(entries, REGION_OFFSET);
       updateState({ scrolling: false, empty: false });
       updateState({ scrolling: true, empty: false, wheelPos: 0 });
       for (let wheelPos = 100; wheelPos <= 5000; wheelPos += 100) {
         updateState({ scrolling: true, empty: false, wheelPos });
         recorder.clear();
-        log.render();
+        leaf.render();
         const thumb = findThumb(recorder);
         assert(thumb != null);
         expect(thumb.y).toBeGreaterThanOrEqual(box.top(REGION_OFFSET));
@@ -1234,46 +2225,39 @@ describe("log/aether/Log", () => {
         makeEntry(2, 1),
         makeEntry(3, 3),
       ];
-      const { log } = setup(entries, REGION_500, {
+      const { leaf } = setup(entries, REGION_500, {
         channelNamesHidden: false,
         channels: [
-          clientLog.channelEntryZ.parse({ channel: 1, color: color.ZERO }),
-          clientLog.channelEntryZ.parse({ channel: 2, color: color.ZERO }),
-          clientLog.channelEntryZ.parse({ channel: 3, color: color.ZERO }),
+          clientLog.channelEntryZ.parse({ channel: 1 }),
+          clientLog.channelEntryZ.parse({ channel: 2 }),
+          clientLog.channelEntryZ.parse({ channel: 3 }),
         ],
         channelNames: { "1": "Temperature", "2": "Pressure", "3": "Humidity" },
         selectionStart: 0,
         selectionEnd: 3,
       });
-      log.render();
-      expect(log.state.selectedLines).toHaveLength(4);
-      expect(log.state.selectedText).toContain("Temperature");
-      expect(log.state.selectedText).toContain("Pressure");
-      expect(log.state.selectedText).toContain("Humidity");
+      leaf.render();
+      expect(leaf.selection().lines).toHaveLength(4);
+      expect(selectedText(leaf)).toContain("Temperature");
+      expect(selectedText(leaf)).toContain("Pressure");
+      expect(selectedText(leaf)).toContain("Humidity");
     });
 
-    it("should apply per-channel colors from channelConfigs", () => {
+    it("should apply the resolved color of each channel", () => {
       const entries = [makeEntry(0, 1), makeEntry(1, 2)];
-      const { log } = setup(entries, REGION_500, {
+      const { leaf } = setup(entries, REGION_500, {
         channels: [
-          clientLog.channelEntryZ.parse({
-            channel: 1,
-            color: color.construct("#ff0000"),
-          }),
-          clientLog.channelEntryZ.parse({
-            channel: 2,
-            color: color.construct("#00ff00"),
-          }),
+          clientLog.channelEntryZ.parse({ channel: 1 }),
+          clientLog.channelEntryZ.parse({ channel: 2 }),
         ],
+        channelColors: { 1: color.construct("#ff0000"), 2: color.construct("#00ff00") },
         selectionStart: 0,
         selectionEnd: 1,
       });
-      log.render();
-      expect(log.state.selectedLines[0].color).not.toBe("");
-      expect(log.state.selectedLines[1].color).not.toBe("");
-      expect(log.state.selectedLines[0].color).not.toBe(
-        log.state.selectedLines[1].color,
-      );
+      leaf.render();
+      expect(leaf.selection().lines[0].color).not.toBe("");
+      expect(leaf.selection().lines[1].color).not.toBe("");
+      expect(leaf.selection().lines[0].color).not.toBe(leaf.selection().lines[1].color);
     });
   });
 
@@ -1281,20 +2265,34 @@ describe("log/aether/Log", () => {
     it("should work with light theme", () => {
       const lightTheme = theme.themeZ.parse(theme.SYNNAX_LIGHT);
       const entries = Array.from({ length: 5 }, (_, i) => makeEntry(i));
-      const { log } = setup(entries, REGION_500, {}, lightTheme);
-      expect(log.lineHeight).toBeGreaterThan(0);
-      expect(log.entries).toHaveLength(5);
+      const { leaf } = setup(entries, REGION_500, {}, lightTheme);
+      expect(leaf.lineHeight).toBeGreaterThan(0);
+      expect(leaf.entries).toHaveLength(5);
     });
   });
 
   describe("afterDelete", () => {
-    it("should clean up telem and erase render region", () => {
-      const entries = Array.from({ length: 5 }, (_, i) => makeEntry(i));
-      const { h, source, recorder } = setup(entries);
+    it("should clean up telem", () => {
+      const { h, source } = setup([makeEntry(0)]);
       const cleanupSpy = vi.spyOn(source, "cleanup");
       h.unmount();
       expect(cleanupSpy).toHaveBeenCalled();
-      expect(recorder.eraseCalls.length).toBeGreaterThan(0);
+    });
+
+    it("should erase the last drawn region, and draw no render left pending", () => {
+      vi.useFakeTimers({ toFake: ["requestAnimationFrame"] });
+      const { h, recorder } = setup([makeEntry(0)]);
+      const loop = new render.Loop({ handleError: vi.fn() });
+      recorder.loop.set = (req) => loop.set(req);
+      h.setState((s) => ({ ...s }));
+      vi.advanceTimersToNextFrame();
+      h.setState((s) => ({ ...s, region: box.translate(s.region, "x", 100) }));
+      recorder.clear();
+      h.unmount();
+      vi.advanceTimersToNextFrame();
+      vi.useRealTimers();
+      expect(recorder.eraseCalls.map(({ region }) => region)).toEqual([REGION_500]);
+      expect(recorder.lower2d.calls).toEqual([]);
     });
   });
 });

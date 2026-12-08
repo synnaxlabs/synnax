@@ -10,9 +10,11 @@
 import { Button } from "@synnaxlabs/lyra/button";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { OS } from "@synnaxlabs/pluto";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
+import { Library } from "@/app/library";
 import { useBottomActions } from "@/app/nav/bar/bottom";
+import { Settings } from "@/app/settings";
 import { Toolbars } from "@/app/toolbars";
 import { Core } from "@/feature/core";
 import { Docs } from "@/feature/docs";
@@ -26,7 +28,7 @@ import { Window } from "@/platform/window";
 const BottomToggleButton = (): ReactElement => {
   const { select, toggle, pin, startHover, stopHover } = useBottomActions();
   const { onClick, onMouseEnter, onMouseLeave } = PlatformNav.useItem({
-    trigger: Toolbars.BOTTOM.trigger,
+    command: PlatformNav.toggleCommand(Toolbars.BOTTOM),
     bar: "top",
     onStartHover: startHover,
     onStopHover: stopHover,
@@ -47,7 +49,7 @@ const BottomToggleButton = (): ReactElement => {
       justify="center"
       color={9}
       weight={450}
-      triggerIndicator={Toolbars.BOTTOM.trigger}
+      shortcut={PlatformNav.toggleCommand(Toolbars.BOTTOM)}
     >
       {Toolbars.BOTTOM.icon}
       Controls
@@ -56,8 +58,9 @@ const BottomToggleButton = (): ReactElement => {
 };
 
 export interface TopProps {
-  /** Renders the trimmed secondary window variant: the controls toggle in place of the
-   * project selector and Core badge. */
+  /** Renders the bar of a secondary window: it hides the version badge, the Docs,
+   * Library, and Settings buttons, and the Core or embedded Core controls, and shows
+   * the Controls toggle on macOS and Windows. */
   secondary?: boolean;
 }
 
@@ -81,7 +84,10 @@ export const Top = ({ secondary = false }: TopProps): ReactElement => {
         ) : (
           <>
             <Version.Badge />
+            {DESKTOP && <Embedded.ConnectButton />}
             <Docs.OpenButton />
+            <Library.Button />
+            <Settings.Button />
             {DESKTOP ? <Embedded.Indicator /> : <Core.Badge />}
           </>
         )}

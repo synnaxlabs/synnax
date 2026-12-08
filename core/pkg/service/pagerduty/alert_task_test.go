@@ -17,8 +17,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	pd "github.com/synnaxlabs/synnax/pkg/service/pagerduty"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
@@ -28,15 +31,13 @@ import (
 
 var _ = Describe("AlertTask", func() {
 	var (
-		sender  *mockEventSender
-		factory driver.Factory
+		sender     *mockEventSender
+		factory    driver.Factory
+		routingKey secret.Key
 	)
 
 	validConfig := func(alerts ...pd.Alert) pd.TaskConfig {
-		return pd.TaskConfig{
-			RoutingKey: strings.Repeat("b", 32),
-			Alerts:     alerts,
-		}
+		return pd.TaskConfig{RoutingKey: &routingKey, Alerts: alerts}
 	}
 
 	configureAndStart := func(
@@ -44,13 +45,9 @@ var _ = Describe("AlertTask", func() {
 		cfg pd.TaskConfig,
 	) driver.Task {
 		GinkgoHelper()
-		t := task.Task{
-			Key:    uuid.New(),
-			Name:   "PagerDuty Test",
-			Type:   pd.AlertTaskType,
-			Config: encodeConfig(cfg),
-		}
+		t := storeTask(ctx, "PagerDuty Test", cfg)
 		tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
+		StartRun(tsk.Run)
 		Expect(tsk.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
 		return tsk
 	}
@@ -77,42 +74,41 @@ var _ = Describe("AlertTask", func() {
 		Expect(tx.Commit(ctx)).To(Succeed())
 	}
 
-	BeforeEach(func() {
+	BeforeEach(func(ctx SpecContext) {
 		sender = newMockSender()
 		factory = MustSucceed(pd.NewFactory(pd.FactoryConfig{
-			DB:     db,
-			Status: statusSvc,
-			Sender: sender,
+			Channel: channelSvc,
+			DB:      db,
+			Status:  statusSvc,
+			Secret:  secretSvc,
+			Sender:  sender,
 		}))
+		routingKey = createRoutingKey(ctx, strings.Repeat("b", 32))
 	})
 
 	Describe("Exec", func() {
 		It("Should return ErrUnsupportedCommand for unknown commands",
 			func(ctx context.Context) {
-				cfg := validConfig(pd.Alert{Status: "s1"})
-				t := task.Task{
-					Key:    uuid.New(),
-					Name:   "test",
-					Type:   pd.AlertTaskType,
-					Config: encodeConfig(cfg),
-				}
+				t := storeTask(ctx, "test", validConfig(pd.Alert{Status: "s1"}))
 				tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
-				defer func() { Expect(tsk.Stop(true)).To(Succeed()) }()
-				err := tsk.Exec(ctx, task.Command{Type: "restart"})
-				Expect(err).To(MatchError(driver.ErrUnsupportedCommand))
+				StartRun(tsk.Run)
+				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+				Expect(
+					tsk.Exec(ctx, task.Command{Type: "restart"}),
+				).To(MatchError(driver.ErrUnsupportedCommand))
 			},
 		)
 
 		DescribeTable("Should acknowledge a command that needs no work",
 			func(ctx context.Context, cmdType string, running bool) {
-				t := task.Task{
-					Key:    uuid.New(),
-					Name:   "PagerDuty Test",
-					Type:   pd.AlertTaskType,
-					Config: encodeConfig(validConfig(pd.Alert{Status: "s1"})),
-				}
+				t := storeTask(
+					ctx,
+					"PagerDuty Test",
+					validConfig(pd.Alert{Status: "s1"}),
+				)
 				tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
-				defer func() { Expect(tsk.Stop(false)).To(Succeed()) }()
+				StartRun(tsk.Run)
+				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
 				if running {
 					Expect(tsk.Exec(ctx, task.Command{
 						Type: "start",
@@ -125,8 +121,8 @@ var _ = Describe("AlertTask", func() {
 				})).To(Succeed())
 				var stat task.Status
 				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
-					Where(status.MatchKeys[task.StatusDetails](t.OntologyID().String())).
-					Entry(&stat).Exec(ctx, nil)).To(Succeed())
+					Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
+					Entry(&stat).Exec(ctx, db)).To(Succeed())
 				Expect(stat.Details.Cmd).To(Equal("cmd-again"))
 				Expect(stat.Details.Running).To(Equal(running))
 			},
@@ -141,7 +137,7 @@ var _ = Describe("AlertTask", func() {
 				tsk := configureAndStart(ctx, validConfig(
 					pd.Alert{Status: "watched-error"},
 				))
-				defer func() { Expect(tsk.Stop(true)).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
 
 				setStatus(ctx, "watched-error", status.VariantError,
 					"Something broke", nil)
@@ -166,7 +162,7 @@ var _ = Describe("AlertTask", func() {
 				tsk := configureAndStart(ctx, validConfig(
 					pd.Alert{Status: "watched-resolve"},
 				))
-				defer func() { Expect(tsk.Stop(true)).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
 
 				setStatus(ctx, "watched-resolve", status.VariantSuccess,
 					"All good", nil)
@@ -181,12 +177,41 @@ var _ = Describe("AlertTask", func() {
 			},
 		)
 
+		It("Should send one event for each of two quick changes, in order",
+			func(ctx context.Context) {
+				tsk := configureAndStart(ctx, validConfig(
+					pd.Alert{Status: "quick-blocker"},
+					pd.Alert{Status: "quick-flap"},
+				))
+				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+				release := sender.hold()
+				setStatus(ctx, "quick-blocker", status.VariantError, "Busy", nil)
+				setStatus(ctx, "quick-flap", status.VariantError, "Broke", nil)
+				setStatus(ctx, "quick-flap", status.VariantSuccess, "Fixed", nil)
+				release()
+				Eventually(func() int { return len(sender.getEvents()) }).
+					WithTimeout(2 * time.Second).
+					Should(Equal(3))
+				Expect(sender.getEvents()).To(HaveExactElements(
+					HaveField("DedupKey", "quick-blocker"),
+					And(
+						HaveField("DedupKey", "quick-flap"),
+						HaveField("Action", "trigger"),
+					),
+					And(
+						HaveField("DedupKey", "quick-flap"),
+						HaveField("Action", "resolve"),
+					),
+				))
+			},
+		)
+
 		It("Should ignore status changes for unwatched keys",
 			func(ctx context.Context) {
 				tsk := configureAndStart(ctx, validConfig(
 					pd.Alert{Status: "watched-only"},
 				))
-				defer func() { Expect(tsk.Stop(true)).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
 
 				setStatus(ctx, "unwatched-key", status.VariantError,
 					"Should be ignored", nil)
@@ -202,7 +227,7 @@ var _ = Describe("AlertTask", func() {
 				pd.Alert{Status: "disabled-alert", Disabled: true},
 				pd.Alert{Status: "enabled-alert"},
 			))
-			defer func() { Expect(tsk.Stop(true)).To(Succeed()) }()
+			defer func() { Expect(tsk.Stop()).To(Succeed()) }()
 
 			setStatus(ctx, "disabled-alert", status.VariantError,
 				"Should be ignored", nil)
@@ -217,7 +242,7 @@ var _ = Describe("AlertTask", func() {
 				tsk := configureAndStart(ctx, validConfig(
 					pd.Alert{Status: "variant-skip"},
 				))
-				defer func() { Expect(tsk.Stop(true)).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
 
 				setStatus(ctx, "variant-skip", status.VariantLoading,
 					"Loading...", nil)
@@ -233,7 +258,7 @@ var _ = Describe("AlertTask", func() {
 				tsk := configureAndStart(ctx, validConfig(
 					pd.Alert{Status: "watched-warning"},
 				))
-				defer func() { Expect(tsk.Stop(true)).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
 
 				setStatus(ctx, "watched-warning", status.VariantWarning,
 					"Watch out", nil)
@@ -251,7 +276,7 @@ var _ = Describe("AlertTask", func() {
 				tsk := configureAndStart(ctx, validConfig(
 					pd.Alert{Status: "watched-info"},
 				))
-				defer func() { Expect(tsk.Stop(true)).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
 
 				setStatus(ctx, "watched-info", status.VariantInfo, "FYI", nil)
 
@@ -260,6 +285,129 @@ var _ = Describe("AlertTask", func() {
 					Should(BeNumerically(">=", 1))
 
 				Expect(sender.getEvents()[0].Payload.Severity).To(Equal("info"))
+			},
+		)
+	})
+
+	Describe("Routing key", func() {
+		It("Should keep the value it started with until the next start",
+			func(ctx context.Context) {
+				tsk := configureAndStart(ctx, validConfig(
+					pd.Alert{Status: "replaced-key"},
+				))
+				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+				replaceRoutingKey(ctx, routingKey, strings.Repeat("c", 32))
+
+				setStatus(ctx, "replaced-key", status.VariantError, "First", nil)
+				Eventually(func() int { return len(sender.getEvents()) }).
+					WithTimeout(2 * time.Second).
+					Should(Equal(1))
+
+				Expect(tsk.Exec(ctx, task.Command{Type: "stop"})).To(Succeed())
+				Expect(tsk.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				setStatus(ctx, "replaced-key", status.VariantSuccess, "Second", nil)
+				Eventually(func() int { return len(sender.getEvents()) }).
+					WithTimeout(2 * time.Second).
+					Should(Equal(2))
+
+				events := sender.getEvents()
+				Expect(events[0].RoutingKey).To(Equal(strings.Repeat("b", 32)))
+				Expect(events[1].RoutingKey).To(Equal(strings.Repeat("c", 32)))
+			},
+		)
+
+		It("Should keep sending after the saved config picks another secret",
+			func(ctx context.Context) {
+				t := storeTask(ctx, "PagerDuty Test", validConfig(
+					pd.Alert{Status: "saved-key"},
+				))
+				tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
+				StartRun(tsk.Run)
+				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+				Expect(tsk.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				other := createRoutingKey(ctx, strings.Repeat("c", 32))
+				cfg := validConfig(pd.Alert{Status: "saved-key"})
+				cfg.RoutingKey = &other
+				rec := MustSucceed(alertSvc.Alert.Prepare(
+					ctx,
+					db,
+					t.Key,
+					t.Name,
+					encodeConfig(cfg),
+				))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return rec.Write(ctx, tx)
+				})).To(Succeed())
+
+				setStatus(ctx, "saved-key", status.VariantError, "Trigger", nil)
+				Eventually(func() int { return len(sender.getEvents()) }).
+					WithTimeout(2 * time.Second).
+					Should(Equal(1))
+				Expect(sender.getEvents()[0].RoutingKey).
+					To(Equal(strings.Repeat("b", 32)))
+			},
+		)
+
+		It("Should send an alert with a routing key from a file on the Core's rack",
+			func(ctx context.Context) {
+				routingKey = createFileRoutingKey(ctx, secrettestutil.CoreRack)
+				tsk := configureAndStart(ctx, validConfig(pd.Alert{Status: "file-key"}))
+				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+				setStatus(ctx, "file-key", status.VariantError, "Trigger", nil)
+				Eventually(func() int { return len(sender.getEvents()) }).
+					WithTimeout(2 * time.Second).
+					Should(Equal(1))
+				Expect(sender.getEvents()[0].RoutingKey).To(Equal(fileRoutingKey))
+			},
+		)
+
+		It("Should refuse a routing key from a file on another rack",
+			func(ctx context.Context) {
+				routingKey = createFileRoutingKey(ctx, otherRack)
+				t := createTask(ctx, task.Task{
+					Key:  uuid.New(),
+					Name: "PagerDuty Test",
+					Type: pd.AlertTaskType,
+				})
+				rec := MustSucceed(alertSvc.Alert.Prepare(
+					ctx,
+					db,
+					t.Key,
+					t.Name,
+					encodeConfig(validConfig()),
+				))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return rec.Write(ctx, tx)
+				})).To(MatchError(
+					`routing_key: secret "Routing key file" is a file of rack 2, ` +
+						"not of rack 1: validation error",
+				))
+			},
+		)
+
+		It("Should fail to start when the routing key is not 32 characters",
+			func(ctx context.Context) {
+				t := storeTask(
+					ctx,
+					"PagerDuty Test",
+					validConfig(pd.Alert{Status: "bad-key"}),
+				)
+				tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
+				StartRun(tsk.Run)
+				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+				replaceRoutingKey(ctx, routingKey, "tooshort")
+				Expect(tsk.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				Eventually(func(g Gomega) {
+					var stat task.Status
+					g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+						Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
+						Entry(&stat).
+						Exec(ctx, db)).To(Succeed())
+					g.Expect(stat.Variant).To(Equal(status.VariantError))
+					g.Expect(stat.Message).To(Equal("Failed to start task"))
+					g.Expect(stat.Description).
+						To(ContainSubstring("must be exactly 32 characters"))
+				}).WithTimeout(2 * time.Second).Should(Succeed())
 			},
 		)
 	})
@@ -273,7 +421,7 @@ var _ = Describe("AlertTask", func() {
 						ErrorsCritical: true,
 					},
 				))
-				defer func() { Expect(tsk.Stop(true)).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
 
 				setStatus(ctx, "critical-error", status.VariantError,
 					"Critical failure", nil)
@@ -294,7 +442,7 @@ var _ = Describe("AlertTask", func() {
 						ErrorsCritical: false,
 					},
 				))
-				defer func() { Expect(tsk.Stop(true)).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
 
 				setStatus(ctx, "normal-error", status.VariantError,
 					"Normal failure", nil)
@@ -319,7 +467,7 @@ var _ = Describe("AlertTask", func() {
 						Class:     "temperature-warning",
 					},
 				))
-				defer func() { Expect(tsk.Stop(true)).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
 
 				tx := db.OpenTx()
 				defer func() { Expect(tx.Close()).To(Succeed()) }()
@@ -361,7 +509,7 @@ var _ = Describe("AlertTask", func() {
 				tsk := configureAndStart(ctx, validConfig(
 					pd.Alert{Status: "unnamed"},
 				))
-				defer func() { Expect(tsk.Stop(true)).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
 
 				tx := db.OpenTx()
 				defer func() { Expect(tx.Close()).To(Succeed()) }()
@@ -385,7 +533,7 @@ var _ = Describe("AlertTask", func() {
 				tsk := configureAndStart(ctx, validConfig(
 					pd.Alert{Status: "no-desc"},
 				))
-				defer func() { Expect(tsk.Stop(true)).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
 
 				setStatus(ctx, "no-desc", status.VariantError, "Simple error", nil)
 
@@ -406,7 +554,7 @@ var _ = Describe("AlertTask", func() {
 				tsk := configureAndStart(ctx, validConfig(
 					pd.Alert{Status: "stop-test"},
 				))
-				Expect(tsk.Stop(true)).To(Succeed())
+				Expect(tsk.Stop()).To(Succeed())
 
 				setStatus(ctx, "stop-test", status.VariantError, "After stop", nil)
 
@@ -416,26 +564,49 @@ var _ = Describe("AlertTask", func() {
 			},
 		)
 
+		It("Should not report an error for a send that a stop cancels",
+			func(ctx context.Context) {
+				release := sender.hold()
+				defer release()
+				t := storeTask(
+					ctx,
+					"PagerDuty Test",
+					validConfig(pd.Alert{Status: "stop-in-flight"}),
+				)
+				tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
+				StartRun(tsk.Run)
+				Expect(tsk.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				setStatus(ctx, "stop-in-flight", status.VariantError, "Trigger", nil)
+				Eventually(sender.getWaiting).Should(Equal(1))
+				Expect(tsk.Stop()).To(Succeed())
+				var stat task.Status
+				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
+					Entry(&stat).
+					Exec(ctx, db)).To(Succeed())
+				Expect(stat.Message).To(Equal("Started task"))
+				Expect(stat.Variant).To(Equal(status.VariantSuccess))
+			},
+		)
+
 		It("Should set error status when sendEvent fails",
 			func(ctx context.Context) {
 				sender.setError(errors.New("simulated PagerDuty outage"))
-				t := task.Task{
-					Key:    uuid.New(),
-					Name:   "PagerDuty Test",
-					Type:   pd.AlertTaskType,
-					Config: encodeConfig(validConfig(pd.Alert{Status: "send-failure"})),
-				}
+				t := storeTask(
+					ctx,
+					"PagerDuty Test",
+					validConfig(pd.Alert{Status: "send-failure"}),
+				)
 				tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
-				defer func() { Expect(tsk.Stop(true)).To(Succeed()) }()
+				StartRun(tsk.Run)
+				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
 				Expect(tsk.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
 				retrieve := func(g Gomega) task.Status {
 					var stat task.Status
 					g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
-						Where(status.MatchKeys[task.StatusDetails](
-							t.OntologyID().String(),
-						)).
+						Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
 						Entry(&stat).
-						Exec(ctx, nil)).To(Succeed())
+						Exec(ctx, db)).To(Succeed())
 					return stat
 				}
 				const (

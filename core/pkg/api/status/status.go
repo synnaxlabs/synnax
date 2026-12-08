@@ -7,22 +7,27 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package status exposes statuses to clients of the Core API. Clients set, retrieve,
+// and delete statuses through it.
 package status
 
 import (
 	"context"
+	"encoding/json/v2"
+	"strconv"
 
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/auth"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -32,27 +37,13 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
-	// Label stores and retrieves labels.
-	//
-	// [REQUIRED]
-	Label *label.Service
-	// RBAC enforces access control on every request.
-	//
-	// [REQUIRED]
-	RBAC *rbac.Service
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the status API service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Status = override.Nil(c.Status, other.Status)
-	c.Label = override.Nil(c.Label, other.Label)
-	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	return c
 }
 
@@ -60,91 +51,143 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 func (c ServiceConfig) Validate() error {
 	v := validate.New("api.status")
 	v.NotNil("status", c.Status)
-	v.NotNil("label", c.Label)
-	v.NotNil("rbac", c.RBAC)
 	return v.Error()
 }
 
 type Service struct {
-	access   *rbac.Service
 	internal *status.Service
-	label    *label.Service
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
 	return &Service{
 		internal: cfg.Status,
-		label:    cfg.Label,
-		access:   cfg.RBAC,
 	}, nil
 }
 
-func statusAccessOntologyIDs(statuses []status.Status[any]) []ontology.ID {
-	ids := make([]ontology.ID, 0, len(statuses))
-	for _, s := range statuses {
-		ids = append(ids, s.OntologyID())
-		ids = append(ids, label.OntologyIDsFromLabels(s.Labels)...)
+func decodeDetails[D any](details any) (D, error) {
+	var decoded D
+	b, err := json.Marshal(details)
+	if err != nil {
+		return decoded, errors.Wrap(validate.ErrValidation, err.Error())
 	}
-	return ids
+	if err = json.Unmarshal(b, &decoded); err != nil {
+		var zero D
+		return zero, errors.Wrap(validate.ErrValidation, err.Error())
+	}
+	return decoded, nil
+}
+
+// resolveDetails returns an error if the owner of s cannot decode its details, since
+// such a status fails every read. A rack status takes its decoded details, so a status
+// sent without them reads as not running in every client.
+func resolveDetails(s *status.Status[any]) error {
+	if s.Owner == nil {
+		return nil
+	}
+	var err error
+	switch s.Owner.Type {
+	case resource.TypeDevice:
+		_, err = decodeDetails[device.StatusDetails](s.Details)
+	case resource.TypeTask:
+		_, err = decodeDetails[task.StatusDetails](s.Details)
+	case resource.TypeRack:
+		var details rack.StatusDetails
+		if details, err = decodeDetails[rack.StatusDetails](s.Details); err == nil {
+			s.Details = details
+		}
+	case resource.TypeChannel:
+		_, err = decodeDetails[struct{}](s.Details)
+	case resource.TypeArc, resource.TypeBuiltin, resource.TypeFramer,
+		resource.TypeGroup, resource.TypeLabel, resource.TypeLineplot, resource.TypeLog,
+		resource.TypeNode, resource.TypePanel, resource.TypePolicy,
+		resource.TypeProject, resource.TypeRange, resource.TypeRole,
+		resource.TypeSchematic, resource.TypeSchematicSymbol,
+		resource.TypeStatus, resource.TypeTable, resource.TypeUser, resource.TypeView,
+		resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
+		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
+		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
+		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
+		resource.TypeSiftEnvironment,
+		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
+		resource.TypeMqttBroker,
+		resource.TypeKafkaCluster,
+		resource.TypeTCPServer,
+		resource.TypeUDPSocket,
+		resource.TypeSerialPort:
+	}
+	return err
 }
 
 // SetRequest is a request to set (create or update) statuses in the cluster.
 type SetRequest struct {
-	// Parent is the parent ontology ID for the statuses.
-	Parent ontology.ID `json:"parent" msgpack:"parent"`
-	// Statuses are the statuses to set.
-	Statuses []status.Status[any] `json:"statuses" msgpack:"statuses"`
+	// Statuses are the statuses to set. A status with an owner goes to the status its
+	// owner holds, whatever key it carries. An update keeps the stored owner.
+	Statuses []status.Status[any] `json:"statuses"`
 }
 
 // SetResponse is a response to a SetRequest.
 type SetResponse struct {
-	// Statuses are the statuses that were set.
-	Statuses []status.Status[any] `json:"statuses" msgpack:"statuses"`
+	// Statuses are the statuses as stored, with their resolved keys and labels.
+	Statuses []status.Status[any] `json:"statuses"`
 }
 
-// Set creates or updates statuses in the cluster.
+// Set creates or updates the statuses in order. It returns a validation error if a
+// status carries details that its resolved owner cannot decode. On error, tx keeps the
+// writes of earlier statuses.
 func (s *Service) Set(
 	ctx context.Context,
 	tx gorp.Tx,
 	req SetRequest,
 ) (SetResponse, error) {
-	if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionCreate,
-		Objects: statusAccessOntologyIDs(req.Statuses),
-	}); err != nil {
-		return SetResponse{}, err
+	w := s.internal.NewWriter(tx)
+	for i := range req.Statuses {
+		st := &req.Statuses[i]
+		if err := w.Resolve(ctx, st); err != nil {
+			return SetResponse{}, err
+		}
+		if err := resolveDetails(st); err != nil {
+			return SetResponse{}, validate.PathedError(
+				err, "statuses", strconv.Itoa(i), "details",
+			)
+		}
+		if err := w.Set(ctx, st); err != nil {
+			return SetResponse{}, err
+		}
 	}
-	if err := s.internal.NewWriter(tx).SetManyWithParent(
-		ctx,
-		&req.Statuses,
-		req.Parent,
-	); err != nil {
-		return SetResponse{}, err
-	}
-	return SetResponse{Statuses: req.Statuses}, nil
+	return SetResponse(req), nil
 }
 
 // SetByKeyOrNameRequest is a request to upsert a status by key or by name.
 type SetByKeyOrNameRequest struct {
 	// KeyOrName is either an existing status key or a status name to match.
-	KeyOrName string `json:"key_or_name" msgpack:"key_or_name"`
+	KeyOrName string `json:"key_or_name"`
 	// Message is the new status message.
-	Message string `json:"message" msgpack:"message"`
+	Message string `json:"message"`
 	// Variant is the new status variant.
-	Variant status.Variant `json:"variant" msgpack:"variant"`
+	Variant status.Variant `json:"variant"`
+	// Time is when the status was set. A zero time or a time later than now means now.
+	// A set older than the stored status does not replace it.
+	Time telem.TimeStamp `json:"time"`
 }
 
 // SetByKeyOrNameResponse is a response to a SetByKeyOrNameRequest.
 type SetByKeyOrNameResponse struct {
 	// Key is the key of the upserted status.
-	Key status.Key `json:"key" msgpack:"key"`
+	Key status.Key `json:"key"`
 	// MultipleMatches reports whether multiple statuses matched by name.
-	MultipleMatches bool `json:"multiple_matches" msgpack:"multiple_matches"`
+	MultipleMatches bool `json:"multiple_matches"`
+}
+
+var _ bind.Returns = SetByKeyOrNameResponse{}
+
+// Returned implements bind.Returns, so a set that does not replace a newer status needs
+// retrieve on it.
+func (r SetByKeyOrNameResponse) Returned() []resource.ID {
+	return []resource.ID{status.ResourceID(r.Key)}
 }
 
 // SetByKeyOrName upserts a status by key or by name.
@@ -163,133 +206,77 @@ func (s *Service) SetByKeyOrName(
 	if err != nil {
 		return SetByKeyOrNameResponse{}, err
 	}
-	st := status.SetTarget(matches, req.KeyOrName, req.Message, string(req.Variant))
-	action := access.ActionUpdate
-	if len(matches) == 0 {
-		action = access.ActionCreate
-	}
-	if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  action,
-		Objects: []ontology.ID{st.OntologyID()},
-	}); err != nil {
-		return SetByKeyOrNameResponse{}, err
+	st, newer := status.SetTarget(
+		matches,
+		req.KeyOrName,
+		req.Message,
+		string(req.Variant),
+		req.Time,
+	)
+	res := SetByKeyOrNameResponse{Key: st.Key, MultipleMatches: len(matches) > 1}
+	if !newer {
+		return res, nil
 	}
 	if err := s.internal.NewWriter(tx).Set(ctx, &st); err != nil {
 		return SetByKeyOrNameResponse{}, err
 	}
-	return SetByKeyOrNameResponse{
-		Key:             st.Key,
-		MultipleMatches: len(matches) > 1,
-	}, nil
+	return res, nil
 }
 
-type RetrieveRequest struct {
-	// SearchTerm is used for fuzzy searching statuses.
-	SearchTerm string `json:"search_term" msgpack:"search_term"`
-	// Keys are the keys of the statuses to retrieve.
-	Keys []status.Key `json:"keys" msgpack:"keys"`
-	// HasLabels retrieves statuses that are labeled by one or more labels with the
-	// given keys.
-	HasLabels []label.Key `json:"has_labels" msgpack:"has_labels"`
-	// Variants filters for statuses with the given variants.
-	Variants []status.Variant `json:"variants" msgpack:"variants"`
-	// Limit is the maximum number of statuses to retrieve.
-	Limit int `json:"limit" msgpack:"limit"`
-	// Offset is the number of statuses to skip.
-	Offset int `json:"offset" msgpack:"offset"`
-	// IncludeLabels sets whether to fetch labels for the retrieved statuses.
-	IncludeLabels bool `json:"include_labels" msgpack:"include_labels"`
-	// IgnoreNotFoundError returns the statuses that do exist instead of an error when
-	// one or more of Keys names a status that does not.
-	IgnoreNotFoundError bool `json:"ignore_not_found_error" msgpack:"ignore_not_found_error"`
+var _ bind.Named = RetrieveRequest{}
+
+// Named implements bind.Named. It returns the statuses that the top level of Where
+// selects by key.
+func (r RetrieveRequest) Named() []resource.ID {
+	if r.Where == nil {
+		return nil
+	}
+	return bind.Keys(r.Where.Key, status.ResourceID)
 }
 
-type RetrieveResponse struct {
-	// Statuses are the statuses that were retrieved.
-	Statuses []status.Status[any] `json:"statuses" msgpack:"statuses"`
-}
-
+// Retrieve returns the statuses that req selects and that the subject can retrieve.
 func (s *Service) Retrieve(
 	ctx context.Context,
+	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	q := s.internal.NewRetrieve[any]()
-	resStatuses := make([]status.Status[any], 0, len(req.Keys))
-
-	if req.SearchTerm != "" {
-		q = q.Where(status.MatchSearch(req.SearchTerm))
-	}
-	if req.Limit > 0 {
-		q = q.Limit(req.Limit)
-	}
-	if req.Offset > 0 {
-		q = q.Offset(req.Offset)
-	}
-	if len(req.HasLabels) > 0 {
-		q = q.Where(status.MatchLabels[any](req.HasLabels...))
-	}
-	if len(req.Variants) > 0 {
-		q = q.Where(status.MatchVariants[any](req.Variants...))
-	}
-	if len(req.Keys) != 0 {
-		q = q.Where(status.MatchKeys[any](req.Keys...))
-	}
-	err := q.Entries(&resStatuses).Exec(ctx, nil)
-	if req.IgnoreNotFoundError && err != nil {
-		err = errors.Skip(err, query.ErrNotFound)
-	}
+	res := RetrieveResponse{Statuses: []status.Status[any]{}, Seq: snap.Seq()}
+	q, err := ApplyRetrieve(req, s.internal.NewRetrieve[any]().Entries(&res.Statuses))
 	if err != nil {
 		return RetrieveResponse{}, err
 	}
-	res := RetrieveResponse{Statuses: resStatuses}
-	ids := statusAccessOntologyIDs(res.Statuses)
-	if req.IncludeLabels {
-		for i, stat := range res.Statuses {
-			labels, err := s.label.RetrieveFor(ctx, stat.OntologyID(), nil)
-			if err != nil {
-				return RetrieveResponse{}, err
-			}
-			res.Statuses[i].Labels = labels
-		}
-	}
-	if err := s.access.NewEnforcer(nil).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionRetrieve,
-		Objects: ids,
-	}); err != nil {
+	if err = q.Where(bind.Filter(snap, status.Match[any])).Exec(ctx, snap); err != nil {
 		return RetrieveResponse{}, err
 	}
 	return res, nil
 }
 
-// RenameRequest names the status to rename and the name to give it.
-type RenameRequest struct {
-	// Name is the new name. It must not be empty.
-	Name string `json:"name" msgpack:"name"`
-	// Key selects the status to rename.
-	Key status.Key `json:"key" msgpack:"key"`
-}
+// DispatchRequest carries an action sequence to apply to a single status. DispatchKey
+// is a client-generated identifier for the batch, echoed on the broadcast so the sender
+// recognizes its own echo.
+type DispatchRequest = actions.DispatchRequest[status.Key, status.Action]
 
-// Rename renames the status. It requires update access on it.
-func (s *Service) Rename(
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as the
+// Core adds none.
+type DispatchResponse = actions.DispatchResponse[status.Action]
+
+// Dispatch applies the action sequence to the target status atomically. Subscribers to
+// the status action signals receive the sequence after the transaction commits.
+func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
-	req RenameRequest,
-) (struct{}, error) {
-	if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionUpdate,
-		Objects: []ontology.ID{status.OntologyID(req.Key)},
-	}); err != nil {
-		return struct{}{}, err
-	}
-	return struct{}{}, s.internal.NewWriter(tx).Rename(ctx, req.Key, req.Name)
+	req DispatchRequest,
+) (DispatchResponse, error) {
+	return actions.NoneAdded[status.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 type DeleteRequest struct {
 	// Keys are the keys of the statuses to delete.
-	Keys []status.Key `json:"keys" msgpack:"keys"`
+	Keys []status.Key `json:"keys"`
 }
 
 func (s *Service) Delete(
@@ -297,12 +284,5 @@ func (s *Service) Delete(
 	tx gorp.Tx,
 	req DeleteRequest,
 ) (struct{}, error) {
-	if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionDelete,
-		Objects: status.OntologyIDs(req.Keys),
-	}); err != nil {
-		return struct{}{}, err
-	}
 	return struct{}{}, s.internal.NewWriter(tx).Delete(ctx, req.Keys...)
 }

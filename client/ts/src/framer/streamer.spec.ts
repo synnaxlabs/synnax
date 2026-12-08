@@ -7,29 +7,54 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { EOF, Unreachable } from "@synnaxlabs/freighter";
+import type { AddressInfo } from "node:net";
+
+import { EOF, StreamClosed, Unreachable, WebSocketClient } from "@synnaxlabs/freighter";
 import {
+  array,
+  binary,
   DataType,
+  disposable,
   errors,
   id,
   Series,
   sleep,
+  TimeRange,
   TimeSpan,
   TimeStamp,
+  url,
 } from "@synnaxlabs/x";
-import { describe, expect, it, test, vi } from "vitest";
-
-import { type channel } from "@/channel";
-import { AuthError, ExpiredTokenError, SessionEndedError } from "@/errors";
-import { framer } from "@/framer";
-import { AccessDeniedError, MissingLicenseError } from "@/index";
 import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
+import { type WebSocket, WebSocketServer } from "ws";
+import { z } from "zod";
+
+import { channel } from "@/channel";
+import { framer } from "@/framer";
+import {
+  AccessDeniedError,
+  AuthError,
+  ExpiredTokenError,
+  MissingLicenseError,
+  SessionEndedError,
+} from "@/index";
+import {
+  countRequests,
   createProxiedTestClient,
   createTestClient,
   FAST_RETRY,
   newIndexedPair,
   newVirtualBoolChannel,
   newVirtualChannel,
+  RECONCILE_RETRY,
   secondsLinspace,
 } from "@/testutil";
 
@@ -38,12 +63,11 @@ const quiet = (): void => {};
 const client = createTestClient();
 
 const write = async (ch: channel.Channel, values: number[]): Promise<void> => {
-  const writer = await client.openWriter({ start: TimeStamp.now(), channels: ch.key });
-  try {
-    await writer.write(ch.key, new Float64Array(values));
-  } finally {
-    await writer.close();
-  }
+  await using writer = await client.openWriter({
+    start: TimeStamp.now(),
+    channels: ch.key,
+  });
+  await writer.write(ch.key, new Float64Array(values));
 };
 
 describe("Streamer", () => {
@@ -62,6 +86,101 @@ describe("Streamer", () => {
       }
       const d = await streamer.read();
       expect(Array.from(d.get(ch.key))).toEqual([1, 2, 3]);
+    });
+
+    /**
+     * @returns the first frame that a streamer opened on lookups reads after one write
+     * to a and b.
+     */
+    const streamMixed = async (
+      lookups: string[],
+      a: channel.Channel,
+      b: channel.Channel,
+    ): Promise<framer.Frame> => {
+      await using streamer = await client.openStreamer(lookups);
+      await using writer = await client.openWriter({
+        start: TimeStamp.now(),
+        channels: [a.key, b.key],
+      });
+      await writer.write({ [a.key]: [1], [b.key]: [2] });
+      return await streamer.read();
+    };
+
+    const createInFolder = async (): Promise<{ ch: channel.Channel; path: string }> => {
+      const folder = await client.groups.create({
+        name: id.create(),
+        scope: "channel",
+      });
+      const ch = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.FLOAT64,
+        virtual: true,
+        group: folder.key,
+      });
+      return { ch, path: `${folder.name}.${ch.name}` };
+    };
+
+    test("should key each column by key when the first lookup is a key", async () => {
+      const a = await newVirtualChannel(client);
+      const { ch: b, path } = await createInFolder();
+      const fr = await streamMixed([String(a.key), path], a, b);
+      expect(Array.from(fr.get(a.key))).toEqual([1]);
+      expect(Array.from(fr.get(b.key))).toEqual([2]);
+    });
+
+    test("should label each column by text when the first lookup is a path, and a key lookup by its channel's path", async () => {
+      const a = await newVirtualChannel(client);
+      const { ch: b, path } = await createInFolder();
+      const fr = await streamMixed([a.name, String(b.key)], a, b);
+      expect(Array.from(fr.get(a.name))).toEqual([1]);
+      expect(Array.from(fr.get(path))).toEqual([2]);
+    });
+
+    test(
+      "should open on cached keys with no channel retrieve",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const ch = await newVirtualChannel(client);
+        const local = createTestClient();
+        await local.channels.retrieve([ch.key]);
+        const count = await countRequests(local);
+        await using _ = await local.openStreamer([ch.key]);
+        expect(count.to("/channel/retrieve")).toHaveLength(0);
+      },
+    );
+
+    describe("dispose", () => {
+      test("should close the streamer once at the end of a using block", async () => {
+        const ch = await newVirtualChannel(client);
+        const streamer = await client.openStreamer(ch.key);
+        const close = vi.spyOn(streamer, "close");
+        {
+          using _ = streamer;
+        }
+        expect(close).toHaveBeenCalledTimes(1);
+        await expect(streamer.read()).rejects.toThrow(EOF);
+      });
+
+      test("should close the streamer once at the end of an await using block", async () => {
+        const ch = await newVirtualChannel(client);
+        const streamer = await client.openStreamer(ch.key);
+        const close = vi.spyOn(streamer, "close");
+        {
+          await using _ = streamer;
+        }
+        expect(close).toHaveBeenCalledTimes(1);
+      });
+
+      test("should dispose a streamer that was closed explicitly", async () => {
+        const ch = await newVirtualChannel(client);
+        const streamer = await client.openStreamer(ch.key);
+        const close = vi.spyOn(streamer, "close");
+        {
+          await using s = streamer;
+          s.close();
+        }
+        expect(close).toHaveBeenCalledTimes(2);
+      });
     });
 
     test("bool stream round-trip", async () => {
@@ -83,15 +202,16 @@ describe("Streamer", () => {
       const d = await streamer.read();
       expect(Array.from(d.get(ch.key))).toEqual(samples);
     });
-    test("should preserve non-zero time ranges through codec round-trip", async () => {
+    test("should stamp each sample of a virtual series 1ns apart with the Core's clock", async () => {
       const ch = await newVirtualChannel(client);
       const streamer = await client.openStreamer(ch.key);
       const writer = await client.openWriter({
         start: TimeStamp.now(),
         channels: ch.key,
       });
-      const start = new TimeStamp(1000000000n);
-      const end = new TimeStamp(6000000000n);
+      // The Core stamps with its own clock, which can drift from the client's.
+      const skew = TimeSpan.seconds(1);
+      const before = TimeStamp.now().sub(skew);
       try {
         const fr = new framer.Frame(
           [ch.key],
@@ -99,7 +219,7 @@ describe("Streamer", () => {
             new Series({
               data: new Float64Array([1, 2, 3]),
               dataType: DataType.FLOAT64,
-              timeRange: start.spanRange(TimeSpan.seconds(5)),
+              timeRange: new TimeStamp(1000000000n).spanRange(TimeSpan.seconds(5)),
             }),
           ],
         );
@@ -109,9 +229,10 @@ describe("Streamer", () => {
       }
       const d = await streamer.read();
       const series = d.series[0];
-      expect(series.timeRange).toBeDefined();
-      expect(series.timeRange?.start.valueOf()).toEqual(start.valueOf());
-      expect(series.timeRange?.end.valueOf()).toEqual(end.valueOf());
+      expect(series.timeRange.span.valueOf()).toEqual(3n);
+      expect(series.timeRange.start.afterEq(before)).toBe(true);
+      const after = TimeStamp.now().add(skew);
+      expect(series.timeRange.start.beforeEq(after)).toBe(true);
     });
     test("should deliver series stamped with the index's time range", async () => {
       const channels = await newIndexedPair(client);
@@ -153,23 +274,19 @@ describe("Streamer", () => {
     describe("update acks", () => {
       it("should deliver a write issued right after an acked update", async () => {
         const ch = await newVirtualChannel(client);
-        const streamer = await client.openStreamer([]);
+        await using streamer = await client.openStreamer([]);
+        const frame = streamer.read();
+        await streamer.update(ch.key, { waitForAck: true });
+        const writer = await client.openWriter({
+          start: TimeStamp.now(),
+          channels: ch.key,
+        });
         try {
-          const frame = streamer.read();
-          await streamer.update(ch.key, { waitForAck: true });
-          const writer = await client.openWriter({
-            start: TimeStamp.now(),
-            channels: ch.key,
-          });
-          try {
-            await writer.write(ch.key, new Float64Array([1, 2, 3]));
-          } finally {
-            await writer.close();
-          }
-          expect(Array.from((await frame).get(ch.key))).toEqual([1, 2, 3]);
+          await writer.write(ch.key, new Float64Array([1, 2, 3]));
         } finally {
-          streamer.close();
+          await writer.close();
         }
+        expect(Array.from((await frame).get(ch.key))).toEqual([1, 2, 3]);
       });
 
       it("should ack an update that leaves the channels unchanged", async () => {
@@ -187,46 +304,34 @@ describe("Streamer", () => {
 
       it("should stream samples written after an unchanged acked update", async () => {
         const ch = await newVirtualChannel(client);
-        const streamer = await client.openStreamer(ch.key);
-        try {
-          const frame = streamer.read();
-          await streamer.update(ch.key, { waitForAck: true });
-          await write(ch, [1, 2, 3]);
-          expect(Array.from((await frame).get(ch.key))).toEqual([1, 2, 3]);
-        } finally {
-          streamer.close();
-        }
+        await using streamer = await client.openStreamer(ch.key);
+        const frame = streamer.read();
+        await streamer.update(ch.key, { waitForAck: true });
+        await write(ch, [1, 2, 3]);
+        expect(Array.from((await frame).get(ch.key))).toEqual([1, 2, 3]);
       });
 
       it("should stream samples after an update to no channels and back", async () => {
         const ch = await newVirtualChannel(client);
-        const streamer = await client.openStreamer(ch.key);
-        try {
-          await streamer.update([]);
-          const frame = streamer.read();
-          await streamer.update(ch.key, { waitForAck: true });
-          await write(ch, [1, 2, 3]);
-          expect(Array.from((await frame).get(ch.key))).toEqual([1, 2, 3]);
-        } finally {
-          streamer.close();
-        }
+        await using streamer = await client.openStreamer(ch.key);
+        await streamer.update([]);
+        const frame = streamer.read();
+        await streamer.update(ch.key, { waitForAck: true });
+        await write(ch, [1, 2, 3]);
+        expect(Array.from((await frame).get(ch.key))).toEqual([1, 2, 3]);
       });
 
       it("should resolve several acked updates that wait at once", async () => {
         const ch = await newVirtualChannel(client);
-        const streamer = await client.openStreamer(ch.key);
-        try {
-          const updates = [
-            streamer.update(ch.key, { waitForAck: true }),
-            streamer.update(ch.key, { waitForAck: true }),
-          ];
-          const pending = streamer.read().catch((e: unknown) => e);
-          await Promise.all(updates);
-          streamer.close();
-          expect(EOF.matches(await pending)).toBe(true);
-        } finally {
-          streamer.close();
-        }
+        await using streamer = await client.openStreamer(ch.key);
+        const updates = [
+          streamer.update(ch.key, { waitForAck: true }),
+          streamer.update(ch.key, { waitForAck: true }),
+        ];
+        const pending = streamer.read().catch((e: unknown) => e);
+        await Promise.all(updates);
+        streamer.close();
+        expect(EOF.matches(await pending)).toBe(true);
       });
 
       it("should reject a pending acked update when the streamer closes", async () => {
@@ -399,15 +504,15 @@ describe("Streamer", () => {
           channels: ch.key,
         });
         try {
-          const startTime = Date.now();
+          const start = TimeStamp.now();
           for (let i = 0; i < 10; i++) {
             await writer.write(ch.key, new Float64Array([i]));
             await sleep.sleep(TimeSpan.milliseconds(5));
           }
 
           const receivedFrames: framer.Frame[] = [];
-          const timeout = Date.now() + 500;
-          while (Date.now() < timeout)
+          const deadline = TimeStamp.now().add(TimeSpan.milliseconds(500));
+          while (TimeStamp.now().before(deadline))
             try {
               const frame = await Promise.race([
                 streamer.read(),
@@ -420,9 +525,8 @@ describe("Streamer", () => {
             }
 
           expect(receivedFrames.length).toBeGreaterThan(0);
-          const elapsed = Date.now() - startTime;
           // Should take at least the throttle period
-          expect(elapsed).toBeGreaterThanOrEqual(16); // ~1/60Hz
+          expect(TimeStamp.since(start).milliseconds).toBeGreaterThanOrEqual(16); // ~1/60Hz
         } finally {
           await writer.close();
           streamer.close();
@@ -620,65 +724,16 @@ describe("Streamer", () => {
           streamer.close();
         }
       });
-
-      describe("legacy calculations", async () => {
-        it("should correctly execute a calculation with a requires field", async () => {
-          const timeChannel = await client.channels.create({
-            name: id.create(),
-            isIndex: true,
-            dataType: DataType.TIMESTAMP,
-          });
-
-          const [channelA, channelB] = await client.channels.create([
-            {
-              name: id.create(),
-              dataType: DataType.FLOAT64,
-              index: timeChannel.key,
-            },
-            {
-              name: id.create(),
-              dataType: DataType.FLOAT64,
-              index: timeChannel.key,
-            },
-          ]);
-
-          const calcChannel = await client.channels.create({
-            name: id.create(),
-            dataType: DataType.FLOAT64,
-            virtual: true,
-            expression: `return ${channelA.name} + ${channelB.name}`,
-          });
-
-          const streamer = await client.openStreamer(calcChannel.key);
-          await sleep.sleep(TimeSpan.milliseconds(10));
-
-          const startTime = TimeStamp.now();
-          const writer = await client.openWriter({
-            start: startTime,
-            channels: [timeChannel.key, channelA.key, channelB.key],
-          });
-
-          try {
-            await writer.write({
-              [timeChannel.key]: [startTime],
-              [channelA.key]: new Float64Array([2.5]),
-              [channelB.key]: new Float64Array([2.5]),
-            });
-
-            const frame = await streamer.read();
-
-            const calcData = Array.from(frame.get(calcChannel.key));
-            expect(calcData).toEqual([5.0]);
-          } finally {
-            await writer.close();
-            streamer.close();
-          }
-        });
-      });
     });
   });
 
   class MockStreamer implements framer.Streamer {
+    declare [Symbol.dispose]: () => void;
+    declare [Symbol.asyncDispose]: () => Promise<void>;
+    static {
+      disposable.implement(this);
+    }
+
     keys: channel.Key[] = [];
     updateMock = vi.fn();
     readMock = vi.fn();
@@ -722,81 +777,82 @@ describe("Streamer", () => {
     }
   }
 
-  // Pins silent-death detection on /frame/stream: the Core emits keep-alive responses
-  // on request, and the client fails a silent read with Unreachable instead of hanging
-  // forever, which the hardened streamer turns into a reconnect.
+  // Pins silent-death detection on /frame/stream: the client's keep-alive fails a
+  // silent read with Unreachable instead of hanging forever, which the hardened
+  // streamer turns into a reconnect.
   describe("keep alive", () => {
-    // The Core's minimum accepted cadence, so the specs pin the fastest detection a
-    // client can actually get.
-    const KEEP_ALIVE = TimeSpan.seconds(2);
-    // KEEP_ALIVE_DEADLINE_FACTOR x KEEP_ALIVE: how long a read may stay silent once
-    // armed.
-    const DEADLINE = TimeSpan.seconds(6);
-    // One keep-alive interval plus slack, so the client has seen one and armed.
-    const ARMED = TimeSpan.milliseconds(2500);
-    // Covers a full deadline trip plus the reconnect that follows it.
-    const POLL = { timeout: DEADLINE.milliseconds * 2 };
+    // The Core's minimum interval, so the specs pin the fastest detection a client can
+    // get.
+    const TIMEOUT = TimeSpan.seconds(3);
+    const KEEP_ALIVE = { interval: TimeSpan.seconds(1), timeout: TIMEOUT };
+    // A spy whose reached(n) resolves on its nth call. Only the spec timeout bounds the
+    // wait, as a slow Core delays a reconnect but does not stop it.
+    const createCounter = <Args extends unknown[]>(
+      impl: (...args: Args) => void = () => {},
+    ) => {
+      let count = 0;
+      const waiters: Array<{ n: number; resolve: () => void }> = [];
+      const fn = vi.fn((...args: Args) => {
+        impl(...args);
+        count++;
+        waiters.filter(({ n }) => count >= n).forEach(({ resolve }) => resolve());
+      });
+      const reached = async (n: number): Promise<void> => {
+        if (count >= n) return;
+        await new Promise<void>((resolve) => waiters.push({ n, resolve }));
+      };
+      return { fn, reached };
+    };
+    const createStalledClient = async () =>
+      await createProxiedTestClient({ streamKeepAlive: KEEP_ALIVE, onRetry: quiet });
 
     it("should keep keep-alives out of the frames a streamer serves", async () => {
+      const keptAlive = createTestClient({ streamKeepAlive: KEEP_ALIVE });
       const ch = await newVirtualChannel(client);
-      const streamer = await client.openStreamer({
-        channels: ch.key,
-        keepAlive: KEEP_ALIVE,
-      });
-      try {
-        // Let several keep-alives queue up so the read has to skip past them.
-        await sleep.sleep(KEEP_ALIVE.mult(2.5));
-        await write(ch, [1, 2, 3]);
-        const frame = await streamer.read();
-        expect(Array.from(frame.get(ch.key))).toEqual([1, 2, 3]);
-      } finally {
-        streamer.close();
-      }
+      await using streamer = await keptAlive.openStreamer(ch.key);
+      // Let several keep-alives arrive before the frame.
+      await sleep.sleep(KEEP_ALIVE.interval.mult(2.5));
+      await write(ch, [1, 2, 3]);
+      const frame = await streamer.read();
+      expect(Array.from(frame.get(ch.key))).toEqual([1, 2, 3]);
     });
 
     it("should reject an interval below the Core's minimum", async () => {
+      // The client's own change stream fails to open too, so it reports nothing.
+      const fast = createTestClient({
+        streamKeepAlive: { interval: TimeSpan.milliseconds(500) },
+        cache: false,
+        onInternalError: quiet,
+      });
       const ch = await newVirtualChannel(client);
-      await expect(
-        client.openStreamer({ channels: ch.key, keepAlive: TimeSpan.seconds(1) }),
-      ).rejects.toThrow("keep_alive: must be greater than or equal to 2s");
+      await expect(fast.openStreamer(ch.key)).rejects.toThrow(
+        "keep_alive: must be greater than or equal to 1s",
+      );
     });
 
-    it("should reject a silent read with Unreachable after the deadline", async () => {
-      const { proxy, client: proxied } = await createProxiedTestClient({
-        onRetry: quiet,
-      });
+    it("should reject a silent read with Unreachable after the timeout", async () => {
+      const { proxy, client: proxied } = await createStalledClient();
       const ch = await newVirtualChannel(client);
-      const streamer = await proxied.openStreamer({
-        channels: ch.key,
-        keepAlive: KEEP_ALIVE,
-      });
-      // Receive at least one keep-alive so the deadline is armed.
-      await sleep.sleep(ARMED);
+      const streamer = await proxied.openStreamer(ch.key);
       expect(proxy.blackholeStreams()).toBeGreaterThan(0);
       const started = performance.now();
       await expect(streamer.read()).rejects.toSatisfy(
         (exc) =>
           Unreachable.matches(exc) &&
-          exc.message === `streamer received no response for ${DEADLINE.toString()}`,
+          exc.message === `stream received no keep-alive for ${TIMEOUT.toString()}`,
       );
-      // The deadline must actually elapse: an instant rejection would mean the
-      // deadline armed wrong, not that silence was detected.
+      // An instant rejection would mean the deadline armed wrong, not that silence was
+      // detected.
       expect(performance.now() - started).toBeGreaterThanOrEqual(
-        DEADLINE.milliseconds - 50,
+        TIMEOUT.milliseconds - 50,
       );
       streamer.close();
     }, 30_000);
 
     it("should reject an acked update that follows a failed read", async () => {
-      const { proxy, client: proxied } = await createProxiedTestClient({
-        onRetry: quiet,
-      });
+      const { proxy, client: proxied } = await createStalledClient();
       const ch = await newVirtualChannel(client);
-      const streamer = await proxied.openStreamer({
-        channels: [],
-        keepAlive: KEEP_ALIVE,
-      });
-      await sleep.sleep(ARMED);
+      const streamer = await proxied.openStreamer({ channels: [] });
       expect(proxy.blackholeStreams()).toBeGreaterThan(0);
       const err = await streamer.read().catch((e: unknown) => e);
       expect(Unreachable.matches(err)).toBe(true);
@@ -805,45 +861,110 @@ describe("Streamer", () => {
     }, 30_000);
 
     it("should reconnect and resume streaming after a silent death", async () => {
-      const { proxy, client: proxied } = await createProxiedTestClient({
-        onRetry: quiet,
-      });
+      const { proxy, client: proxied } = await createStalledClient();
       const ch = await newVirtualChannel(client);
-      const onDrop = vi.fn();
-      const onReopen = vi.fn();
+      const onDrop = createCounter<[Error]>();
+      const onReopen = createCounter();
       const hardened = await framer.HardenedStreamer.open(
         async (cfg) => await proxied.openStreamer(cfg),
-        { channels: ch.key, keepAlive: KEEP_ALIVE },
-        { breaker: FAST_RETRY, onReopen, onDrop, onRetry: quiet },
+        { channels: ch.key },
+        {
+          breaker: FAST_RETRY,
+          onReopen: onReopen.fn,
+          onDrop: onDrop.fn,
+          onRetry: quiet,
+        },
       );
-      try {
-        await write(ch, [1]);
-        expect(Array.from((await hardened.read()).get(ch.key))).toEqual([1]);
-        await sleep.sleep(ARMED);
-        expect(proxy.blackholeStreams()).toBeGreaterThan(0);
-        // The proxy still forwards new connections, so the deadline trip inside this
-        // read reconnects and the read stays pending for the next frame.
-        const pending = hardened.read();
-        await expect.poll(() => onDrop.mock.calls.length, POLL).toBe(1);
-        expect(Unreachable.matches(onDrop.mock.calls[0][0])).toBe(true);
-        await expect.poll(() => onReopen.mock.calls.length, POLL).toBe(1);
-        await write(ch, [2]);
-        expect(Array.from((await pending).get(ch.key))).toEqual([2]);
-      } finally {
-        hardened.close();
-      }
+      // A spec that times out never leaves its body, so a using block would leave the
+      // streamer retrying.
+      onTestFinished(() => hardened.close());
+      await write(ch, [1]);
+      expect(Array.from((await hardened.read()).get(ch.key))).toEqual([1]);
+      expect(proxy.blackholeStreams()).toBeGreaterThan(0);
+      // The proxy still forwards new connections, so the deadline trip inside this
+      // read reconnects and the read stays pending for the next frame.
+      const pending = hardened.read();
+      // Closing the streamer at the end rejects a read that never got its frame.
+      pending.catch(() => {});
+      await onDrop.reached(1);
+      expect(Unreachable.matches(onDrop.fn.mock.calls[0][0])).toBe(true);
+      await onReopen.reached(1);
+      await write(ch, [2]);
+      expect(Array.from((await pending).get(ch.key))).toEqual([2]);
     }, 30_000);
 
-    it("should reject a pending update ack when the read fails", async () => {
+    it("should retry a reconnect that cannot open during a long stall", async () => {
       const { proxy, client: proxied } = await createProxiedTestClient({
         onRetry: quiet,
+        streamOpenTimeout: TimeSpan.milliseconds(500),
+        streamKeepAlive: KEEP_ALIVE,
       });
       const ch = await newVirtualChannel(client);
-      const streamer = await proxied.openStreamer({
-        channels: [],
-        keepAlive: KEEP_ALIVE,
+      const onDrop = createCounter<[Error]>();
+      const onReopen = createCounter();
+      const onRetry = createCounter<[Error]>();
+      const hardened = await framer.HardenedStreamer.open(
+        async (cfg) => await proxied.openStreamer(cfg),
+        { channels: ch.key },
+        {
+          breaker: FAST_RETRY,
+          onReopen: onReopen.fn,
+          onDrop: onDrop.fn,
+          onRetry: onRetry.fn,
+        },
+      );
+      onTestFinished(() => hardened.close());
+      const unstall = proxy.stallNewConnections();
+      expect(proxy.blackholeStreams()).toBeGreaterThan(0);
+      const pending = hardened.read();
+      pending.catch(() => {});
+      await onDrop.reached(1);
+      // Each open times out on the stalled link, and the streamer retries it.
+      await onRetry.reached(3);
+      expect(onReopen.fn).not.toHaveBeenCalled();
+      unstall();
+      await onReopen.reached(1);
+      await write(ch, [1]);
+      expect(Array.from((await pending).get(ch.key))).toEqual([1]);
+    }, 30_000);
+
+    it("should detect a stall that starts right after a reconnect", async () => {
+      const { proxy, client: proxied } = await createStalledClient();
+      const ch = await newVirtualChannel(client);
+      const onDrop = createCounter<[Error]>();
+      // The first reopen stalls at once, before its first periodic keep-alive.
+      let stallOnReopen = true;
+      const onReopen = createCounter(() => {
+        if (stallOnReopen) proxy.blackholeStreams();
       });
-      await sleep.sleep(ARMED);
+      const hardened = await framer.HardenedStreamer.open(
+        async (cfg) => await proxied.openStreamer(cfg),
+        { channels: ch.key },
+        {
+          breaker: FAST_RETRY,
+          onReopen: onReopen.fn,
+          onDrop: onDrop.fn,
+          onRetry: quiet,
+        },
+      );
+      onTestFinished(() => hardened.close());
+      expect(proxy.blackholeStreams()).toBeGreaterThan(0);
+      const pending = hardened.read();
+      pending.catch(() => {});
+      await onDrop.reached(1);
+      await onReopen.reached(1);
+      stallOnReopen = false;
+      await onDrop.reached(2);
+      expect(Unreachable.matches(onDrop.fn.mock.calls[1][0])).toBe(true);
+      await onReopen.reached(2);
+      await write(ch, [1]);
+      expect(Array.from((await pending).get(ch.key))).toEqual([1]);
+    }, 45_000);
+
+    it("should reject a pending update ack when the read fails", async () => {
+      const { proxy, client: proxied } = await createStalledClient();
+      const ch = await newVirtualChannel(client);
+      const streamer = await proxied.openStreamer({ channels: [] });
       expect(proxy.blackholeStreams()).toBeGreaterThan(0);
       const read = streamer.read().catch((e: unknown) => e);
       const update = streamer
@@ -857,17 +978,17 @@ describe("Streamer", () => {
 
     it("should leave a silent read pending when keep-alive is disabled", async () => {
       const { proxy, client: proxied } = await createProxiedTestClient({
+        streamKeepAlive: {
+          interval: TimeSpan.ZERO,
+          timeout: TimeSpan.milliseconds(100),
+        },
         onRetry: quiet,
       });
       const ch = await newVirtualChannel(client);
-      const streamer = await proxied.openStreamer({
-        channels: ch.key,
-        keepAlive: TimeSpan.ZERO,
-      });
-      await sleep.sleep(TimeSpan.milliseconds(250));
+      const streamer = await proxied.openStreamer(ch.key);
       expect(proxy.blackholeStreams()).toBeGreaterThan(0);
-      // Without keep-alives the deadline never arms, which is also how a client
-      // behaves against a Core that predates them: the read hangs, as before.
+      // Without keep-alives the read has no deadline, as against a Core that predates
+      // them, so it hangs.
       const pending = streamer.read();
       pending.catch(() => {});
       const result = await Promise.race([
@@ -904,6 +1025,28 @@ describe("Streamer", () => {
       expect(fr2).toEqual(fr);
       hardened.close();
       expect(streamer.closeMock).toHaveBeenCalled();
+    });
+
+    it("should close the wrapped streamer at the end of a using block", async () => {
+      const streamer = new MockStreamer();
+      {
+        using _ = await framer.HardenedStreamer.open(async () => streamer, {
+          channels: [1],
+        });
+      }
+      expect(streamer.closeMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("should close the wrapped streamer once when closed before disposal", async () => {
+      const streamer = new MockStreamer();
+      {
+        await using hardened = await framer.HardenedStreamer.open(
+          async () => streamer,
+          { channels: [1] },
+        );
+        hardened.close();
+      }
+      expect(streamer.closeMock).toHaveBeenCalledTimes(1);
     });
 
     it("should correctly iterate over the streamer and end after close", async () => {
@@ -964,7 +1107,7 @@ describe("Streamer", () => {
         { breaker: { baseInterval: TimeSpan.milliseconds(30), jitter: 0 } },
       );
       const pending = hardened.read().catch((e: unknown) => e);
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      await sleep.sleep(TimeSpan.milliseconds(150));
       // a hot loop would dial hundreds of times in this window
       expect(opens).toBeLessThan(6);
       hardened.close();
@@ -991,13 +1134,13 @@ describe("Streamer", () => {
       expect(await hardened.read()).toEqual(fr1);
       // drops, fails one reopen, then sleeps out the 60s backoff
       const pending = hardened.read().catch((e: unknown) => e);
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await sleep.sleep(TimeSpan.milliseconds(20));
       const start = performance.now();
       hardened.close();
       expect(EOF.matches(await pending)).toBe(true);
       expect(performance.now() - start).toBeLessThan(1000);
       const settled = opens;
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await sleep.sleep(TimeSpan.milliseconds(50));
       expect(opens).toBe(settled);
     });
 
@@ -1029,7 +1172,7 @@ describe("Streamer", () => {
       // maxInterval also sets stableAfter, so a stream older than it counts as
       // healthy: the drop skips the pre-loop backoff and reaches the retry
       // loop's own, which still sleeps the full baseInterval on its first wait.
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await sleep.sleep(TimeSpan.milliseconds(20));
       const pending = hardened.read().catch((e: unknown) => e);
       await expect.poll(() => opens).toBe(2);
       hardened.close();
@@ -1056,7 +1199,7 @@ describe("Streamer", () => {
       );
       expect(await hardened.read()).toEqual(fr1);
       const pending = hardened.read().catch((e: unknown) => e);
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await sleep.sleep(TimeSpan.milliseconds(20));
       expect(() => hardened.close()).not.toThrow();
       expect(() => hardened.close()).not.toThrow();
       expect(EOF.matches(await pending)).toBe(true);
@@ -1092,6 +1235,27 @@ describe("Streamer", () => {
       expect(fr3).toEqual(fr2);
       expect(streamer2.readMock).toHaveBeenCalledTimes(1);
       expect(openerMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("should reopen with the untimed keys of the last update", async () => {
+      const streamer1 = new MockStreamer();
+      const streamer2 = new MockStreamer();
+      const fr = new framer.Frame({ 1: new Series([1]) });
+      streamer1.responses = [[fr, new Unreachable({ message: "cat" })]];
+      streamer2.responses = [[fr, null]];
+      const configs: framer.StreamerConfig[] = [];
+      const hardened = await framer.HardenedStreamer.open(
+        async (config) => {
+          configs.push(structuredClone(config));
+          return configs.length === 1 ? streamer1 : streamer2;
+        },
+        { channels: [1, 2] },
+      );
+      await hardened.update([1, 2], { untimedKeys: [2] });
+      await hardened.read();
+      expect(configs).toHaveLength(2);
+      expect(configs[1]).toMatchObject({ channels: [1, 2], untimedKeys: [2] });
+      hardened.close();
     });
 
     it("should repeatedly try re-opening the streamer when read fails", async () => {
@@ -1423,6 +1587,32 @@ describe("Streamer", () => {
     });
   });
 
+  describe("hardened missed hook", () => {
+    it("should hand the config's onMissed to every stream it opens", async () => {
+      const configs: framer.StreamerConfig[] = [];
+      const onMissed = vi.fn();
+      const reopened = new MockStreamer();
+      reopened.responses.push([new framer.Frame(), null]);
+      const streams = [new MockStreamer(), reopened];
+      const hardened = new framer.HardenedStreamer(
+        async (config) => {
+          configs.push(config);
+          return streams.shift() ?? new MockStreamer();
+        },
+        { channels: [1], onMissed },
+        { breaker: { baseInterval: TimeSpan.milliseconds(1) } },
+      );
+      await hardened.start();
+      await hardened.read();
+      expect(configs).toHaveLength(2);
+      configs.forEach((config) => {
+        if (typeof config === "object" && "onMissed" in config) config.onMissed?.();
+      });
+      expect(onMissed).toHaveBeenCalledTimes(2);
+      hardened.close();
+    });
+  });
+
   describe("observable", () => {
     it("should notify observers when frames are received", async () => {
       const mockStreamer = new MockStreamer();
@@ -1448,6 +1638,14 @@ describe("Streamer", () => {
 
       await observable.close();
       expect(mockStreamer.closeMock).toHaveBeenCalled();
+    });
+
+    it("should close at the end of an await using block", async () => {
+      const mockStreamer = new MockStreamer();
+      {
+        await using _ = new framer.ObservableStreamer(mockStreamer);
+      }
+      expect(mockStreamer.closeMock).toHaveBeenCalledTimes(1);
     });
 
     test("should apply transform function to frames", async () => {
@@ -1585,5 +1783,193 @@ describe("Streamer", () => {
 
       expect(onDead).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("update against a local server", () => {
+  // Wire byte that marks a JSON message from the Core.
+  const LOW_PERF_SPECIAL_CHAR = 254;
+  const requestZ = z.object({
+    payload: z.object({ ackRequested: z.boolean().optional() }).optional(),
+  });
+
+  let server: WebSocketServer;
+  let connected: Promise<WebSocket>;
+
+  const retrieveChannels: framer.ChannelRetriever = async (params) =>
+    array
+      .toArray(params)
+      .map((key) =>
+        channel.payloadZ.parse({ key, name: id.create(), dataType: "float32" }),
+      );
+
+  const reply = (ws: WebSocket, msg: object): void =>
+    ws.send(
+      Buffer.concat([
+        Buffer.from([LOW_PERF_SPECIAL_CHAR]),
+        Buffer.from(JSON.stringify(msg)),
+      ]),
+    );
+
+  const replyData = (ws: WebSocket, extra: object = {}): void =>
+    reply(ws, { type: "data", payload: { frame: { keys: [], series: [] }, ...extra } });
+
+  // Calls onAckRequest for each update that asks for an ack.
+  const open = async (onAckRequest: (ws: WebSocket) => void, onMissed?: () => void) => {
+    const { port } = server.address() as AddressInfo;
+    const ws = new WebSocketClient({
+      endpoint: new url.URL({ host: "127.0.0.1", port }),
+      codec: new binary.JSONCodec(),
+    });
+    const codec = new binary.JSONCodec();
+    void connected.then((sock) =>
+      sock.on("message", (data: Buffer) => {
+        if (codec.decode(data, requestZ).payload?.ackRequested === true)
+          onAckRequest(sock);
+      }),
+    );
+    return await framer.openStreamer(retrieveChannels, ws, {
+      channels: [1],
+      onMissed,
+    });
+  };
+
+  beforeEach(async () => {
+    server = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+    connected = new Promise((resolve) =>
+      server.on("connection", (ws) => {
+        reply(ws, { type: "open", payload: null });
+        ws.once("message", () => replyData(ws));
+        resolve(ws);
+      }),
+    );
+    await new Promise((resolve) => server.on("listening", resolve));
+  });
+
+  afterEach(async () => {
+    server.clients.forEach((ws) => ws.terminate());
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  it("should resolve once the Core acks the update", async () => {
+    const streamer = await open((ws) => replyData(ws, { ack: true }));
+    const reading = streamer.read();
+    await streamer.update([2], { waitForAck: true });
+    expect(streamer.keys).toEqual([2]);
+    server.clients.forEach((ws) => ws.terminate());
+    await expect(reading).rejects.toThrow(StreamClosed);
+  });
+
+  it("should reject with the read error when the stream fails first", async () => {
+    const streamer = await open((ws) => ws.terminate());
+    const reading = streamer.read();
+    await expect(streamer.update([2], { waitForAck: true })).rejects.toThrow(
+      StreamClosed,
+    );
+    await expect(reading).rejects.toThrow(StreamClosed);
+  });
+
+  it("should ask for missed markers when onMissed is set", async () => {
+    const openRequest = async (onMissed?: () => void): Promise<unknown> => {
+      const first = connected.then(
+        async (ws) =>
+          await new Promise<Buffer>((resolve) => ws.once("message", resolve)),
+      );
+      const streamer = await open(() => {}, onMissed);
+      const data = await first;
+      streamer.close();
+      return new binary.JSONCodec().decode(data, z.object({ payload: z.unknown() }))
+        .payload;
+    };
+    expect(await openRequest(() => {})).toMatchObject({ missedRequested: true });
+  });
+
+  it("should call onMissed for a missed marker and keep reading", async () => {
+    const onMissed = vi.fn();
+    const streamer = await open(() => {}, onMissed);
+    const ws = await connected;
+    replyData(ws, { missed: true });
+    replyData(ws);
+    const frame = await streamer.read();
+    expect(onMissed).toHaveBeenCalledTimes(1);
+    expect(onMissed).toHaveBeenCalledWith(undefined);
+    expect(frame.keys).toEqual([]);
+    streamer.close();
+  });
+
+  it("should pass the lost time range of each channel to onMissed", async () => {
+    const onMissed = vi.fn();
+    const streamer = await open(() => {}, onMissed);
+    const ws = await connected;
+    replyData(ws, {
+      missed: true,
+      missed_ranges: { 1: { start: "10", end: "20" }, 2: { start: "0", end: "0" } },
+    });
+    replyData(ws);
+    await streamer.read();
+    expect(onMissed).toHaveBeenCalledWith(
+      new Map([
+        [1, new TimeRange(10, 20)],
+        [2, TimeRange.ZERO],
+      ]),
+    );
+    streamer.close();
+  });
+
+  it("should reject an update sent after close", async () => {
+    const streamer = await open(() => {});
+    streamer.close();
+    await expect(streamer.update([2], { waitForAck: true })).rejects.toThrow(
+      StreamClosed,
+    );
+    await expect(streamer.update([3])).rejects.toThrow(StreamClosed);
+  });
+});
+
+describe("open against a server that never acks", () => {
+  let server: WebSocketServer;
+  let received: string[];
+
+  beforeEach(async () => {
+    received = [];
+    server = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+    // Opens the transport with keep-alives, then goes silent and never answers the
+    // streamer's open request.
+    server.on("connection", (ws) => {
+      ws.send('{"type":"keep_alive","elapsed":0}');
+      // The leading byte marks a JSON message from the Core.
+      ws.send(Buffer.concat([Buffer.from([254]), Buffer.from('{"type":"open"}')]));
+      ws.on("message", (data: Buffer) => received.push(data.toString()));
+    });
+    await new Promise((resolve) => server.on("listening", resolve));
+  });
+
+  afterEach(async () => {
+    server.clients.forEach((ws) => ws.terminate());
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  it("should reject with Unreachable", async () => {
+    const { port } = server.address() as AddressInfo;
+    const timeout = TimeSpan.milliseconds(100);
+    const ws = new WebSocketClient({
+      endpoint: new url.URL({ host: "127.0.0.1", port }),
+      codec: new binary.JSONCodec(),
+      keepAlive: { interval: TimeSpan.milliseconds(50), timeout },
+    });
+    const retrieveChannels: framer.ChannelRetriever = async (params) =>
+      array
+        .toArray(params)
+        .map((key) =>
+          channel.payloadZ.parse({ key, name: id.create(), dataType: "float32" }),
+        );
+    await expect(
+      framer.openStreamer(retrieveChannels, ws, { channels: [1] }),
+    ).rejects.toSatisfy(
+      (exc) =>
+        Unreachable.matches(exc) &&
+        exc.message === `stream received no keep-alive for ${timeout.toString()}`,
+    );
+    expect(received.length).toBeGreaterThan(0);
   });
 });

@@ -10,6 +10,7 @@
 package node
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/synnaxlabs/alamos"
@@ -35,38 +36,59 @@ type Config struct {
 type Factory interface {
 	// Create constructs a node from the given configuration. Returns query.ErrNotFound
 	// if this factory cannot handle cfg.Node.Type.
-	Create(Config) (Node, error)
+	Create(cfg Config) (Node, error)
 }
 
-// ModuleNamer is an optional interface that factories can implement to declare which
-// module they belong to (e.g. "control", "time"). When the CompoundFactory encounters a
-// qualified node type like "time.interval", it skips factories whose module name
-// doesn't match the prefix. Factories that don't implement this interface are always
-// considered.
-type ModuleNamer interface{ ModuleName() string }
+// moduleNamer is an optional interface for a factory that belongs to a module (e.g.
+// "time"). The CompoundFactory gives such a factory only the node types that the
+// module qualifies, such as "time.interval", with the module prefix removed.
+type moduleNamer interface{ ModuleName() string }
 
-// CompoundFactory tries each factory in order until one succeeds. A factory that
-// returns query.ErrNotFound is skipped; any other error is returned immediately.
+// bareNamer is an optional interface for a module factory that also creates nodes of
+// some bare types, such as the deprecated "interval" for "time.interval".
+type bareNamer interface{ BareNames() []string }
+
+// CompoundFactory creates a node with the factories that own its type:
+//   - A type with a module prefix goes to the factories of that module, with the
+//     prefix removed. Factories without a module see the full type first, since a
+//     program function is keyed by its qualified name.
+//   - A bare type goes to the factories without a module, then to the module
+//     factories that list it as a bare name.
+//
+// Within each group, the factories are tried in order. A factory that returns
+// query.ErrNotFound is skipped; any other error is returned immediately.
 type CompoundFactory []Factory
 
 func (f CompoundFactory) Create(cfg Config) (Node, error) {
-	// Strip module prefix from the node type so factories only match bare names. The
-	// compiler emits qualified names (e.g. "time.interval", "control.set_authority")
-	// into the IR; normalizing here keeps prefix awareness out of individual factories.
-	var modulePrefix string
-	if prefix, bare, ok := strings.CutLast(cfg.Node.Type, "."); ok {
-		modulePrefix, cfg.Node.Type = prefix, bare
+	n, err := f.create(cfg, func(factory Factory) bool {
+		return moduleOf(factory) == ""
+	})
+	if !errors.Is(err, query.ErrNotFound) {
+		return n, err
 	}
+	if modulePrefix, bare, ok := strings.CutLast(cfg.Node.Type, "."); ok {
+		cfg.Node.Type = bare
+		return f.create(cfg, func(factory Factory) bool {
+			return moduleOf(factory) == modulePrefix
+		})
+	}
+	return f.create(cfg, func(factory Factory) bool {
+		namer, ok := factory.(bareNamer)
+		return ok && slices.Contains(namer.BareNames(), cfg.Node.Type)
+	})
+}
+
+func moduleOf(factory Factory) string {
+	if namer, ok := factory.(moduleNamer); ok {
+		return namer.ModuleName()
+	}
+	return ""
+}
+
+func (f CompoundFactory) create(cfg Config, owns func(Factory) bool) (Node, error) {
 	for _, factory := range f {
-		// When the IR node has a module prefix (e.g. "control" from
-		// "control.set_authority"), skip factories belonging to a different module.
-		// Factories that don't implement ModuleNamer are always considered.
-		if modulePrefix != "" {
-			if namer, ok := factory.(ModuleNamer); ok {
-				if name := namer.ModuleName(); name != "" && name != modulePrefix {
-					continue
-				}
-			}
+		if !owns(factory) {
+			continue
 		}
 		n, err := factory.Create(cfg)
 		if err == nil {

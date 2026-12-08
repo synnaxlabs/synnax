@@ -9,7 +9,7 @@
 
 import { alamos as alamosLib, type Instrumentation } from "@synnaxlabs/alamos";
 import { UnexpectedError } from "@synnaxlabs/client";
-import { type record } from "@synnaxlabs/x";
+import type { record } from "@synnaxlabs/x";
 
 import { aether } from "@/aether/aether";
 
@@ -17,7 +17,7 @@ import { aether } from "@/aether/aether";
  * with this segment. */
 export const ROOT_KEY = "root";
 
-/** Low-level handle over a worker-side aether tree. Drives state updates and deletes
+/** Low-level handle over a worker-side Aether tree. Drives state updates and deletes
  * against a real {@link aether.Root} backed by a mock comms pair, with no knowledge of
  * any particular provider. Higher-level Synnax test utilities build their provider
  * stacks on top of this. */
@@ -33,12 +33,14 @@ export interface Driver {
   update(path: readonly string[], type: string, state: record.Unknown): void;
   /** Delete the component at `path` and its descendants. */
   delete(path: readonly string[]): void;
-  /** Look up a mounted component by absolute path. Throws if no component exists there. */
+  /**
+   * Look up a mounted component by absolute path. Throws if no component exists there.
+   */
   find<T extends aether.Component = aether.Component>(path: readonly string[]): T;
 }
 
 /**
- * Create a {@link Driver} over a fresh worker-side aether tree using the given
+ * Create a {@link Driver} over a fresh worker-side Aether tree using the given
  * registry. The driver constructs components lazily through the registry the same way
  * production does — the caller never wires `parent` by hand, so every level runs its
  * real `afterUpdate` lifecycle and propagates context normally.
@@ -60,9 +62,10 @@ export const createDriver = (
     type: string,
     stateValue: record.Unknown,
   ): void => {
-    // A component retains the array it is constructed with as its `path`, and derives its
-    // `key` from the last element. Snapshot so a caller mutating its own path array (e.g.
-    // pushing the next provider key) cannot rewrite an already-mounted component's key.
+    // A component retains the array it is constructed with as its `path`, and derives
+    // its `key` from the last element. Snapshot so a caller mutating its own path array
+    // (e.g. pushing the next provider key) cannot rewrite an already-mounted
+    // component's key.
     const snapshot = [...path];
     root._updateState({
       path: snapshot,

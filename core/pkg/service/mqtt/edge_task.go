@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/change"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/observe"
@@ -54,16 +53,8 @@ func newPublishedTag(
 	channels map[channel.Key]channel.Channel,
 ) (publishedTag, sparkplug.Tag, error) {
 	t := publishedTag{name: cfg.Name, channel: cfg.Channel}
-	if cfg.Name == "" {
-		return publishedTag{}, sparkplug.Tag{}, errors.Wrap(
-			validate.ErrValidation,
-			"tag: required",
-		)
-	}
-	if sparkplug.Reserved(cfg.Name) {
-		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
-			validate.ErrValidation, "tag %s: Sparkplug B reserves the name", cfg.Name,
-		)
+	if err := validateTagName(cfg.Name); err != nil {
+		return publishedTag{}, sparkplug.Tag{}, err
 	}
 	ch, ok := channels[cfg.Channel]
 	if !ok {
@@ -91,20 +82,33 @@ func newPublishedTag(
 	if cfg.CommandChannel == 0 {
 		return t, declared, nil
 	}
+	cmd, ok := channels[cfg.CommandChannel]
+	if !ok {
+		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
+			validate.ErrValidation,
+			"tag %s: command channel %d does not exist", cfg.Name, cfg.CommandChannel,
+		)
+	}
 	command, err := newReadTag(SparkplugReadEntry{
 		Group:    node.Group,
 		EdgeNode: node.EdgeNode,
 		Tag:      cfg.Name,
 		Channel:  cfg.CommandChannel,
-	}, channels)
+	}, cmd.Index(), cmd.DataType)
 	if err != nil {
 		return publishedTag{}, sparkplug.Tag{}, errors.Wrap(err, "command channel")
+	}
+	if cmd.IsIndex {
+		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
+			validate.ErrValidation,
+			"tag %s: command channel %s is an index channel", cfg.Name, cmd.Name,
+		)
 	}
 	if !sparkplug.Compatible(command.dataType, sparkplugType) {
 		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
 			validate.ErrValidation,
 			"tag %s: command channel %s of type %s cannot take values of %s",
-			cfg.Name, channels[cfg.CommandChannel].Name, command.dataType,
+			cfg.Name, cmd.Name, command.dataType,
 			sparkplugType,
 		)
 	}
@@ -112,7 +116,21 @@ func newPublishedTag(
 	return t, declared, nil
 }
 
-// edgeHealth is the state that the Health of an edge node reports.
+// validateTagName checks that name is set and that Sparkplug B does not reserve it.
+func validateTagName(name string) error {
+	if name == "" {
+		return validate.Errorf("the tag name is empty")
+	}
+	if sparkplug.Reserved(name) {
+		return errors.Wrapf(
+			validate.ErrValidation, "tag %s: Sparkplug B reserves the name", name,
+		)
+	}
+	return nil
+}
+
+// edgeHealth is the text of the state that the Health of an edge node reports, which
+// Health compares to report each state once.
 type edgeHealth struct {
 	// commandErr is the text of the error of the last command. Empty when the command
 	// was written.
@@ -123,27 +141,16 @@ type edgeHealth struct {
 	connected  bool
 }
 
-func (h edgeHealth) err() error {
-	if h.sessionErr != "" {
-		return errors.Mark(errors.New(h.sessionErr), driver.ErrTemporary)
-	}
-	if !h.connected {
-		return errNotConnected
-	}
-	if h.commandErr != "" {
-		return errors.Mark(errors.New(h.commandErr), driver.ErrTemporary)
-	}
-	return nil
-}
-
 // edgeNode is one Sparkplug B edge node: the sink of an edge task. It publishes the
 // samples of its channels as NDATA messages on a client of its own, and writes the
 // commands it receives to the command channels of its tags.
 type edgeNode struct {
 	ins alamos.Instrumentation
 	// broker is the key of the broker device, whose edits the edge node follows.
-	broker  device.Key
-	devices *device.Service
+	broker    device.Key
+	db        *gorp.DB
+	devices   *device.Service
+	newClient clientFactory
 	// command is the topic of the NCMD messages to the edge node.
 	command   string
 	tags      map[channel.Key][]publishedTag
@@ -152,6 +159,9 @@ type edgeNode struct {
 	task      task.Task
 	authority control.Authority
 	edge      *sparkplug.Edge
+	// clock stamps commands in rising order across runs, since two writes at one
+	// timestamp conflict. Only the writeCommands of the open session uses it.
+	clock telem.MonoClock
 	// mu guards the sequence, which continues from one run to the next, and the state
 	// of the current run. A sequenced publish encodes its message and hands it to the
 	// client under mu, so messages leave the client in sequence order. The wait for the
@@ -165,9 +175,9 @@ type edgeNode struct {
 		latest map[string]sparkplug.Metric
 		// reported is the state that Health returned last.
 		reported edgeHealth
-		// commandErr is the text of the error of the last command. Empty when the
-		// command was written.
-		commandErr string
+		// commandErr is the error of the last command. Nil when the command was
+		// written.
+		commandErr error
 		// sessionErr is the error of the last session that failed to start. Nil after a
 		// session that started.
 		sessionErr error
@@ -203,7 +213,7 @@ var _ driver.Writer = (*edgeSession)(nil)
 // Open implements driver.Sink. It connects with the current properties of the broker
 // device, and returns after the first connection attempt. It returns an error when the
 // edge node cannot take those properties.
-func (n *edgeNode) Open(ctx context.Context) (driver.Writer, error) {
+func (n *edgeNode) Open(ctx context.Context, _ *driver.Skips) (driver.Writer, error) {
 	e := &edgeSession{
 		edgeNode: n,
 		commands: make(chan sparkplug.Command, commandBacklog),
@@ -221,7 +231,7 @@ func (n *edgeNode) Open(ctx context.Context) (driver.Writer, error) {
 	n.mu.Lock()
 	n.mu.cfg = cfg
 	n.mu.restart = nil
-	n.mu.commandErr = ""
+	n.mu.commandErr = nil
 	n.mu.sessionErr = nil
 	n.mu.latest = make(map[string]sparkplug.Metric)
 	n.mu.reported = edgeHealth{connected: true}
@@ -278,10 +288,12 @@ func (n *edgeNode) brokerConfig(
 	current clientConfig,
 ) (clientConfig, bool, error) {
 	var dev device.Device
-	if err := n.devices.NewRetrieve().
-		Where(device.MatchKeys(n.broker)).
-		Entry(&dev).
-		Exec(ctx, nil); err != nil {
+	if err := n.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return n.devices.NewRetrieve().
+			Where(device.MatchKeys(n.broker)).
+			Entry(&dev).
+			Exec(ctx, snap)
+	}); err != nil {
 		return clientConfig{}, false, err
 	}
 	props, err := parseProperties(dev)
@@ -311,7 +323,7 @@ func (e *edgeSession) onDeviceChange(
 	r gorp.TxReader[device.Key, device.Device],
 ) {
 	for ch := range r {
-		if ch.Variant != change.VariantSet || ch.Key != e.broker {
+		if ch.Kind == gorp.ChangeDelete || ch.Key != e.broker {
 			continue
 		}
 		select {
@@ -372,7 +384,8 @@ func (e *edgeSession) run(ctx context.Context, settle func()) {
 
 func (e *edgeSession) connect(ctx context.Context, settle func()) {
 	reconnect(ctx, e.ins, reconnectHooks{
-		options: func(lost chan<- error) *paho.ClientOptions {
+		newClient: e.newClient,
+		options: func() *paho.ClientOptions {
 			will, err := e.death()
 			if err != nil {
 				e.ins.L.DPanic("failed to encode the NDEATH message", zap.Error(err))
@@ -383,8 +396,7 @@ func (e *edgeSession) connect(ctx context.Context, settle func()) {
 			return newClientOptions(cfg).
 				SetBinaryWill(will.Topic, will.Payload, will.QoS, will.Retained).
 				SetOrderMatters(true).
-				SetDefaultPublishHandler(e.onMessage).
-				SetConnectionLostHandler(reportLost(lost))
+				SetDefaultPublishHandler(e.onMessage)
 		},
 		serve: func(ctx context.Context, client paho.Client, lost <-chan error) {
 			defer e.endSession()
@@ -458,10 +470,7 @@ func (e *edgeSession) writeCommands(ctx context.Context) {
 				return
 			}
 			e.mu.Lock()
-			e.mu.commandErr = ""
-			if err != nil {
-				e.mu.commandErr = err.Error()
-			}
+			e.mu.commandErr = err
 			e.notify()
 			e.mu.Unlock()
 		}
@@ -478,13 +487,24 @@ func (e *edgeSession) clearClient(err error) {
 	e.notify()
 }
 
-// health returns the state that the task reports. The caller holds e.mu.
-func (e *edgeSession) health() edgeHealth {
-	h := edgeHealth{connected: e.mu.client != nil, commandErr: e.mu.commandErr}
+// health returns the state that the task reports, and the error that reports it. The
+// caller holds e.mu.
+func (e *edgeSession) health() (edgeHealth, error) {
+	h := edgeHealth{connected: e.mu.client != nil}
+	if e.mu.commandErr != nil {
+		h.commandErr = e.mu.commandErr.Error()
+	}
 	if !h.connected && e.mu.sessionErr != nil {
 		h.sessionErr = e.mu.sessionErr.Error()
+		return h, errors.Mark(e.mu.sessionErr, driver.ErrTemporary)
 	}
-	return h
+	if !h.connected {
+		return h, errNotConnected
+	}
+	if e.mu.commandErr != nil {
+		return h, errors.Mark(e.mu.commandErr, driver.ErrTemporary)
+	}
+	return h, nil
 }
 
 func (e *edgeSession) notify() {
@@ -503,12 +523,12 @@ func (e *edgeSession) Health(ctx context.Context) error {
 			return ctx.Err()
 		case <-e.changed:
 			e.mu.Lock()
-			h := e.health()
+			h, err := e.health()
 			same := h == e.mu.reported
 			e.mu.reported = h
 			e.mu.Unlock()
 			if !same {
-				return h.err()
+				return err
 			}
 		}
 	}
@@ -594,7 +614,7 @@ func (e *edgeSession) writeCommand(ctx context.Context, cmd sparkplug.Command) e
 	var (
 		fr   framer.Frame
 		keys channel.Keys
-		now  = telem.Now()
+		now  = e.clock.Now()
 	)
 	for _, m := range cmd.Metrics {
 		t, ok := e.byName[m.Name]

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { scheduler } from "@synnaxlabs/x";
 import { act, fireEvent, render, type RenderResult } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -41,6 +42,13 @@ const release = (el: HTMLElement, x: number): void => {
   fireEvent.pointerUp(el, pointer(x));
 };
 
+// Loads mathjs and lets every evaluation that started settle.
+const settle = async (): Promise<void> =>
+  await act(async () => {
+    await import("mathjs");
+    await scheduler.nextTask();
+  });
+
 describe("Input.Numeric", () => {
   it("should mark its input as numeric so forms can narrow it", () => {
     const c = render(<Input.Numeric value={0} onChange={vi.fn()} />);
@@ -58,6 +66,110 @@ describe("Input.Numeric", () => {
         100 - THRESHOLD,
         200 - THRESHOLD,
       ]);
+    });
+
+    it("should keep the fraction of a drag when the input is not an integer", () => {
+      const onChange = vi.fn();
+      const c = render(
+        <Input.Numeric
+          value={0}
+          onChange={onChange}
+          dragScale={{ x: 0.01, y: 0.01 }}
+        />,
+      );
+      dragTo(dragButtonOf(c), 25);
+      expect(onChange).toHaveBeenLastCalledWith(0.1);
+    });
+
+    it("should trim float noise from a fractional drag", () => {
+      const onChange = vi.fn();
+      const c = render(
+        <Input.Numeric value={0} onChange={onChange} dragScale={{ x: 0.1, y: 0.1 }} />,
+      );
+      dragTo(dragButtonOf(c), THRESHOLD + 3);
+      expect(onChange).toHaveBeenLastCalledWith(0.3);
+    });
+
+    it("should round a drag when the input is an integer", () => {
+      const onChange = vi.fn();
+      const c = render(
+        <Input.Numeric
+          value={0}
+          onChange={onChange}
+          dragScale={{ x: 0.25, y: 0.25 }}
+          integer
+        />,
+      );
+      dragTo(dragButtonOf(c), 25);
+      expect(onChange).toHaveBeenLastCalledWith(3);
+    });
+
+    it("should report the start and the end of a drag around its changes", () => {
+      const onChange = vi.fn();
+      const onDragStart = vi.fn();
+      const onDragEnd = vi.fn();
+      const c = render(
+        <Input.Numeric
+          value={0}
+          onChange={onChange}
+          onDragStart={onDragStart}
+          onDragEnd={onDragEnd}
+          dragScale={UNIT_SCALE}
+        />,
+      );
+      const btn = dragButtonOf(c);
+      dragTo(btn, 100);
+      expect(onDragStart).toHaveBeenCalledOnce();
+      expect(onDragEnd).not.toHaveBeenCalled();
+      release(btn, 100);
+      expect(onDragEnd).toHaveBeenCalledOnce();
+      const [start] = onDragStart.mock.invocationCallOrder;
+      const [change] = onChange.mock.invocationCallOrder;
+      const [end] = onDragEnd.mock.invocationCallOrder;
+      expect(start).toBeLessThan(change);
+      expect(change).toBeLessThan(end);
+    });
+
+    it("should report no drag while disabled", () => {
+      const onDragStart = vi.fn();
+      const onDragEnd = vi.fn();
+      const c = render(
+        <Input.Numeric
+          value={0}
+          onChange={vi.fn()}
+          onDragStart={onDragStart}
+          onDragEnd={onDragEnd}
+          disabled
+        />,
+      );
+      const btn = dragButtonOf(c);
+      dragTo(btn, 100);
+      release(btn, 100);
+      expect(onDragStart).not.toHaveBeenCalled();
+      expect(onDragEnd).not.toHaveBeenCalled();
+    });
+
+    it("should reset the value on a double click", () => {
+      const onChange = vi.fn();
+      const c = render(<Input.Numeric value={2} onChange={onChange} resetValue={0} />);
+      fireEvent.doubleClick(dragButtonOf(c));
+      expect(onChange).toHaveBeenCalledWith(0);
+    });
+
+    it("should not change a mixed value on a double click with no reset value", () => {
+      const onChange = vi.fn();
+      const c = render(<Input.Numeric value={undefined} onChange={onChange} />);
+      fireEvent.doubleClick(dragButtonOf(c));
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("should not reset the value on a double click while disabled", () => {
+      const onChange = vi.fn();
+      const c = render(
+        <Input.Numeric value={2} onChange={onChange} resetValue={0} disabled />,
+      );
+      fireEvent.doubleClick(dragButtonOf(c));
+      expect(onChange).not.toHaveBeenCalled();
     });
 
     describe("onlyChangeOnBlur", () => {
@@ -123,6 +235,26 @@ describe("Input.Numeric", () => {
         release(btn, 200);
         expect(onChange).toHaveBeenCalledOnce();
         expect(onChange).toHaveBeenCalledWith(50);
+      });
+
+      it("should report the end of a drag after its change", () => {
+        const onChange = vi.fn();
+        const onDragEnd = vi.fn();
+        const c = render(
+          <Input.Numeric
+            value={0}
+            onChange={onChange}
+            onDragEnd={onDragEnd}
+            dragScale={UNIT_SCALE}
+            onlyChangeOnBlur
+          />,
+        );
+        const btn = dragButtonOf(c);
+        dragTo(btn, 100);
+        release(btn, 100);
+        const [change] = onChange.mock.invocationCallOrder;
+        const [end] = onDragEnd.mock.invocationCallOrder;
+        expect(change).toBeLessThan(end);
       });
 
       it("should emit the typed value on blur", () => {
@@ -201,13 +333,6 @@ describe("Input.Numeric", () => {
   });
 
   describe("escape", () => {
-    // Loads mathjs and lets every evaluation that started settle.
-    const settle = async (): Promise<void> =>
-      await act(async () => {
-        await import("mathjs");
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      });
-
     const enterExpression = (c: RenderResult): HTMLInputElement => {
       const input = c.getByRole("textbox") as HTMLInputElement;
       input.focus();
@@ -245,6 +370,81 @@ describe("Input.Numeric", () => {
     });
   });
 
+  describe("unit", () => {
+    const commit = (typed: string, unit?: string) => {
+      const onChange = vi.fn();
+      const c = render(<Input.Numeric value={5} onChange={onChange} unit={unit} />);
+      const input = c.getByRole("textbox") as HTMLInputElement;
+      fireEvent.change(input, { target: { value: typed } });
+      fireEvent.blur(input);
+      return { onChange, input };
+    };
+
+    it.each([
+      { typed: "1 kHz", unit: "Hz", expected: 1000 },
+      { typed: "1.1 kHz", unit: "Hz", expected: 1100 },
+      { typed: "2.2 kHz", unit: "Hz", expected: 2200 },
+      { typed: "5 ms", unit: "s", expected: 0.005 },
+      { typed: "500 mV", unit: "V", expected: 0.5 },
+      { typed: "4 mA", unit: "A", expected: 0.004 },
+      { typed: "350 Ω", unit: "Ω", expected: 350 },
+      { typed: "2 kΩ", unit: "Ω", expected: 2000 },
+      { typed: "2 kΩ", unit: "Ω", expected: 2000 },
+      { typed: "350 Ω", unit: "Ω", expected: 350 },
+      { typed: "2 kohm", unit: "Ω", expected: 2000 },
+      { typed: "1 MΩ", unit: "Ω", expected: 1e6 },
+      { typed: "0.5 rad", unit: "deg", expected: 28.6478897565 },
+      { typed: "1 V/Pa", unit: "mV/Pa", expected: 1000 },
+    ])(
+      "should commit $typed in $unit as $expected",
+      async ({ typed, unit, expected }) => {
+        const { onChange } = commit(typed, unit);
+        await settle();
+        expect(onChange).toHaveBeenCalledWith(expected);
+      },
+    );
+
+    it("should leave the shared mathjs instance without Ω", async () => {
+      commit("2 kΩ", "Ω");
+      await settle();
+      const { evaluate } = await import("mathjs");
+      expect(() => evaluate("2 kΩ")).toThrow();
+    });
+
+    it("should commit a plain number as is", () => {
+      expect(commit("20", "Hz").onChange).toHaveBeenCalledWith(20);
+    });
+
+    it("should trim float error from an expression without a unit", async () => {
+      const { onChange } = commit("3 * 0.1");
+      await settle();
+      expect(onChange).toHaveBeenCalledWith(0.3);
+    });
+
+    it.each([
+      { typed: "2^53", expected: 2 ** 53 },
+      { typed: "123456789012345+1", expected: 123456789012346 },
+    ])("should commit the integer $typed exactly", async ({ typed, expected }) => {
+      const { onChange } = commit(typed);
+      await settle();
+      expect(onChange).toHaveBeenCalledWith(expected);
+    });
+
+    it("should revert a value in a unit that does not convert", async () => {
+      const { onChange, input } = commit("5 ms", "Hz");
+      await settle();
+      expect(onChange).not.toHaveBeenCalled();
+      expect(input.value).toEqual("5");
+    });
+
+    it("should revert a value with a unit when the input has no unit", async () => {
+      const { onChange, input } = commit("1 kHz");
+      await settle();
+      expect(onChange).not.toHaveBeenCalled();
+      expect(input.value).toEqual("5");
+    });
+  });
+
   describe("bounds", () => {
     it("should clamp a typed value to bounds that moved after mount", () => {
       const onChange = vi.fn();
@@ -275,6 +475,68 @@ describe("Input.Numeric", () => {
       c.rerender(<Input.Numeric {...rest} bounds={{ lower: 0, upper: 50 }} />);
       dragTo(dragButtonOf(c), 100);
       expect(onChange).toHaveBeenLastCalledWith(50);
+    });
+  });
+
+  describe("integer", () => {
+    const commit = (typed: string, integer?: boolean) => {
+      const onChange = vi.fn();
+      const c = render(
+        <Input.Numeric
+          value={0}
+          onChange={onChange}
+          integer={integer}
+          bounds={{ lower: 1, upper: 20 }}
+        />,
+      );
+      const input = c.getByRole("textbox");
+      fireEvent.change(input, { target: { value: typed } });
+      fireEvent.blur(input);
+      return onChange;
+    };
+
+    it("should commit a typed fraction as is by default", () => {
+      expect(commit("2.4")).toHaveBeenCalledWith(2.4);
+    });
+
+    it.each([
+      { typed: "2.4", expected: 2 },
+      { typed: "2.5", expected: 3 },
+      { typed: "0.4", expected: 1 },
+      { typed: "20.6", expected: 20 },
+    ])("should round a typed $typed to $expected", ({ typed, expected }) => {
+      expect(commit(typed, true)).toHaveBeenCalledWith(expected);
+    });
+
+    it("should round an evaluated expression", async () => {
+      const onChange = commit("7 / 2", true);
+      await settle();
+      expect(onChange).toHaveBeenCalledWith(4);
+    });
+
+    it("should round a pasted fraction", () => {
+      const onChange = vi.fn();
+      const c = render(<Input.Numeric value={0} onChange={onChange} integer />);
+      const input = c.getByRole("textbox");
+      fireEvent.paste(input, { clipboardData: { getData: () => "3.7" } });
+      fireEvent.change(input, { target: { value: "3.7" } });
+      fireEvent.blur(input);
+      expect(onChange).toHaveBeenCalledWith(4);
+    });
+
+    it("should commit a dragged value as a whole number", () => {
+      const onChange = vi.fn();
+      const c = render(
+        <Input.Numeric
+          value={0}
+          onChange={onChange}
+          integer
+          dragScale={{ x: 0.5, y: 0.5 }}
+        />,
+      );
+      dragTo(dragButtonOf(c), THRESHOLD + 5);
+      for (const [v] of onChange.mock.calls) expect(Number.isInteger(v)).toBe(true);
+      expect(onChange).toHaveBeenCalled();
     });
   });
 });

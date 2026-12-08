@@ -11,15 +11,17 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { type Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
-import { type z } from "zod";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { deep } from "@synnaxlabs/x";
+import type { z } from "zod";
 
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
 import { Session } from "@/session";
+
+const path = deep.path<z.infer<typeof FORM_SCHEMA>>();
 
 export interface ConnectModalParams {
   /** The Core being edited. Absent when adding a new one. */
@@ -38,10 +40,6 @@ const ZERO_VALUES: z.infer<typeof FORM_SCHEMA> = {
   host: "",
   port: 9090,
   secure: false,
-};
-
-const HOST_FIELD_PROPS: Partial<Input.TextProps> = {
-  placeholder: "localhost",
 };
 
 const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, void>) => {
@@ -73,6 +71,7 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
           key: coreKey,
           username: existing.username,
           password: existing.password,
+          lastLogin: existing.lastLogin,
         }),
       );
     else dispatch(Session.Core.set({ ...data, username: "", password: "" }));
@@ -85,19 +84,19 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
       <Form.Form<typeof FORM_SCHEMA> {...methods}>
         <Modal.Body gap="tiny" align="stretch">
           <Form.TextField
-            path="name"
+            path={path.name}
             inputProps={{
               autoFocus: true,
               variant: "text",
               level: "h2",
-              placeholder: "Synnax Core",
+              placeholder: "Core name",
               grow: true,
             }}
           />
           <Flex.Box x align="stretch">
-            <Form.TextField path="host" grow inputProps={HOST_FIELD_PROPS} />
-            <Form.NumericField path="port" />
-            <Form.CheckboxField path="secure" />
+            <Form.TextField path={path.host} grow />
+            <Form.NumericField path={path.port} />
+            <Form.CheckboxField path={path.secure} />
           </Flex.Box>
         </Modal.Body>
       </Form.Form>
@@ -105,8 +104,8 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
         <Nav.Bar.End>
           <Button.Button
             onClick={handleSubmit}
-            trigger={Triggers.SAVE}
-            triggerIndicator
+            command={Shortcut.SUBMIT_COMMAND}
+            shortcut
             variant="filled"
           >
             {isEdit ? "Save" : "Connect"}

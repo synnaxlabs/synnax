@@ -8,6 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/label"
+import "schemas/synnax/resource"
+import "schemas/x/filter"
+import "schemas/x/patch"
 import "schemas/x/telem"
 
 @cpp output "client/cpp/status"
@@ -17,14 +20,27 @@ import "schemas/x/telem"
 @ts output  "client/ts/src/status"
 
 Variant enum {
-    success  = "success"
-    info     = "info"
-    warning  = "warning"
-    error    = "error"
-    loading  = "loading"
-    disabled = "disabled"
+    success  = "success" {
+        @doc value "reports that an operation succeeded."
+    }
+    info     = "info" {
+        @doc value "reports general information."
+    }
+    warning  = "warning" {
+        @doc value "reports a condition that needs attention."
+    }
+    error    = "error" {
+        @doc value "reports a failure."
+    }
+    loading  = "loading" {
+        @doc value "reports an operation in progress."
+    }
+    disabled = "disabled" {
+        @doc value "reports that the subject is not active."
+    }
 
-    @doc value   "is the severity or type of a status message."
+    @doc value         "is the severity or type of a status message."
+    @pb legacy_numbers
     @ts literals
 }
 
@@ -35,15 +51,19 @@ Key = string {
 Status struct<Details?, V extends Variant = Variant> {
     key         Key = create {
         @doc value """
-            is a unique identifier for this status, auto-generated if not provided.
+            is a unique identifier for this status. The Core assigns a UUID when a
+            status has no key and its owner holds no status.
         """
         @key
     }
     name        string = "" {
-        @doc value """
+        @doc value    """
             is the name of what the status is about, such as a task, device, or rack.
             Empty when the status is not about a named thing.
         """
+        @index sorted
+        @patch
+        @search
     }
     variant     V               {
         @doc value """
@@ -73,19 +93,66 @@ Status struct<Details?, V extends Variant = Variant> {
         """
         @go marshal json_only
     }
-    labels      label.Label[]?  {
-        @doc value  "contains optional labels for categorization and filtering."
-        @go marshal omit
+    labels      label.Key[] = [] {
+        @doc value     "are the keys of the labels attached to the status."
+        @patch
+        @ref kind      use
+        @ref on_delete detach
     }
+    owner       resource.ID?    {
+        @doc value     """
+            is the resource the status reports on, such as a task, device, or rack. An
+            owner holds at most one status. Empty for a status that no resource owns.
+        """
+        @ref kind      place
+        @ref on_delete cascade
+        @ref types     rack task device channel arc ni_device ni_chassis opcua_server labjack_device http_server ethercat_master ethercat_slave mqtt_broker sift_environment kafka_cluster modbus_server tcp_server udp_socket serial_port certificate
+        @ref unique
+    }
+
+    action Create {
+        status Status<any>
+
+        @doc value """
+            replaces the status with the given state. Emitted by the Core on every set
+            of the status; clients never dispatch it.
+        """
+    }
+
+    action Set = patch.Set
+
+    action Remove = patch.Remove
+
+    action Insert = patch.Insert
+
+    action Move = patch.Move
 
     @create
     @doc value         """
         is a standardized message used to communicate state across the Synnax platform.
         Statuses support different severity variants and can carry component-specific
-        details. A status is uniquely identified by a key and may carry a human-readable
-        name and labels for categorization and filtering.
+        details. A status is uniquely identified by a key, may name the resource that
+        owns it, and may carry a human-readable name and labels.
     """
+    @go entry          "Status"
     @go marshal
     @go to_any
+    @resource type     "status"
+    @retrieve indexes
     @ts concrete_types
+}
+
+Where filter Status {
+    key
+    variant
+    labels  label.Key[]   {
+        @doc value "matches statuses that have any of the given labels."
+    }
+    owners  resource.ID[] {
+        @doc value "matches the statuses that the given resources own."
+    }
+
+    @doc value         "is a filter that selects statuses."
+    @go marshal
+    @go request_output "core/pkg/api/status"
 }

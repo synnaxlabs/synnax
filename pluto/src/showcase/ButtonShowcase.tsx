@@ -10,10 +10,10 @@
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 
-import { SubcategorySection } from "./SubcategorySection";
+import { SubcategorySection } from "@/showcase/SubcategorySection";
 
 export const ButtonShowcase = () => (
   <Flex.Box y pack empty>
@@ -307,72 +307,57 @@ export const ButtonShowcase = () => (
       </SubcategorySection>
 
       <SubcategorySection
-        title="Trigger indicators"
-        description="Buttons with keyboard shortcuts displayed using showTriggerIndicator"
+        title="Keyboard shortcuts"
+        description="Buttons that show the keys of a command with the shortcut prop"
       >
         <Flex.Box y gap="medium">
           <Text.Text level="small" weight={500}>
-            Buttons with Trigger Indicators
+            Buttons with shortcuts
           </Text.Text>
           <Flex.Box x gap="medium" wrap>
-            <Button.Button trigger={["Control", "S"]} triggerIndicator>
-              Save
-            </Button.Button>
-            <Button.Button variant="filled" trigger={["Control", "N"]} triggerIndicator>
+            <Button.Button shortcut="save">Save</Button.Button>
+            <Button.Button variant="filled" shortcut="new">
               <Icon.Add />
               New
             </Button.Button>
-            <Button.Button variant="text" trigger={["Control", "D"]} triggerIndicator>
+            <Button.Button variant="text" shortcut="delete">
               Delete
             </Button.Button>
-            <Button.Button variant="outlined" trigger={Triggers.REDO} triggerIndicator>
+            <Button.Button variant="outlined" shortcut={Shortcut.REDO_COMMAND}>
               <Icon.Release />
               Redo
             </Button.Button>
-            <Button.Button size="small" trigger={["Escape"]} triggerIndicator>
+            <Button.Button size="small" shortcut="cancel">
               Cancel
             </Button.Button>
-            <Button.Button trigger={["Enter"]} triggerIndicator>
-              Confirm
-            </Button.Button>
-            <Button.Button variant="text" trigger={["T"]} triggerIndicator size="tiny">
+            <Button.Button shortcut="confirm">Confirm</Button.Button>
+            <Button.Button variant="text" shortcut="auto" size="tiny">
               <Icon.Auto />
             </Button.Button>
           </Flex.Box>
           <Text.Text level="small" weight={500}>
-            Large & Huge Sizes with Triggers
+            Large & Huge Sizes with Shortcuts
           </Text.Text>
           <Flex.Box x gap="medium" wrap>
-            <Button.Button size="large" trigger={["Control", "O"]} triggerIndicator>
+            <Button.Button size="large" shortcut="open">
               <Icon.Attachment />
               Open File
             </Button.Button>
-            <Button.Button
-              size="large"
-              variant="filled"
-              trigger={["Control", "Shift", "S"]}
-              triggerIndicator
-            >
+            <Button.Button size="large" variant="filled" shortcut="save_as">
               Save As
             </Button.Button>
-            <Button.Button size="huge" trigger={["F5"]} triggerIndicator>
+            <Button.Button size="huge" shortcut="refresh">
               <Icon.Refresh />
               Refresh
             </Button.Button>
             <Button.Button
               size="huge"
               variant="outlined"
-              trigger={Triggers.UNDO}
-              triggerIndicator
+              shortcut={Shortcut.UNDO_COMMAND}
             >
               Undo
             </Button.Button>
-            <Button.Button
-              size="large"
-              variant="text"
-              trigger={["Control", "Q"]}
-              triggerIndicator
-            >
+            <Button.Button size="large" variant="text" shortcut="quit">
               Quit
             </Button.Button>
           </Flex.Box>

@@ -7,17 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package group exposes the groups of the resource tree to clients of the Core API.
 package group
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/auth"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
@@ -25,148 +27,170 @@ import (
 
 // ServiceConfig is the configuration for the group API service.
 type ServiceConfig struct {
-	// RBAC enforces access control on every request.
-	//
-	// [REQUIRED]
-	RBAC *rbac.Service
 	// Group stores and retrieves groups.
 	//
 	// [REQUIRED]
 	Group *group.Service
+	// Tree applies dispatched actions to channel folders.
+	//
+	// [REQUIRED]
+	Tree *tree.Service
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the group API service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
-	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.Group = override.Nil(c.Group, other.Group)
+	c.Tree = override.Nil(c.Tree, other.Tree)
 	return c
 }
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
 	v := validate.New("api.group")
-	v.NotNil("rbac", c.RBAC)
 	v.NotNil("group", c.Group)
+	v.NotNil("tree", c.Tree)
 	return v.Error()
 }
 
 type Service struct {
-	access   *rbac.Service
 	internal *group.Service
+	tree     *tree.Service
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
 	return &Service{
-		access:   cfg.RBAC,
 		internal: cfg.Group,
+		tree:     cfg.Tree,
 	}, nil
 }
 
 type (
+	// CreateRequest holds the groups to create. A group with a zero key gets a new one.
 	CreateRequest struct {
-		Parent ontology.ID `json:"parent" msgpack:"parent"`
-		Name   string      `json:"name"   msgpack:"name"`
-		Key    group.Key   `json:"key"    msgpack:"key"`
+		Groups []group.Group `json:"groups"`
 	}
 	CreateResponse struct {
-		Group group.Group `json:"group" msgpack:"group"`
+		Groups []group.Group `json:"groups"`
 	}
 )
 
+// Create creates the groups, in order. It returns an error wrapping
+// validate.ErrValidation when the request holds no groups or a group with one of their
+// keys exists.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionCreate,
-		Objects: []ontology.ID{{Type: ontology.ResourceTypeGroup}},
-	}); err != nil {
-		return CreateResponse{}, err
+	if len(req.Groups) == 0 {
+		return CreateResponse{}, validate.PathedError(validate.ErrRequired, "groups")
 	}
-	g, err := s.internal.NewWriter(tx).CreateWithKey(ctx, req.Key, req.Name, req.Parent)
-	if err != nil {
-		return CreateResponse{}, err
+	w := s.internal.NewWriter(tx)
+	for i := range req.Groups {
+		if err := w.Create(ctx, &req.Groups[i]); err != nil {
+			return CreateResponse{}, err
+		}
 	}
-	return CreateResponse{Group: g}, nil
+	return CreateResponse(req), nil
 }
 
-type (
-	RetrieveRequest struct {
-		Keys []group.Key `json:"keys" msgpack:"keys"`
-	}
-	RetrieveResponse struct {
-		Groups []group.Group `json:"groups" msgpack:"groups"`
-	}
-)
+// DispatchRequest carries an action sequence to apply to a single group. DispatchKey is
+// a client-generated identifier for the batch, echoed on the broadcast so the sender
+// recognizes its own echo.
+type DispatchRequest = actions.DispatchRequest[group.Key, group.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[group.Action]
+
+// Dispatch applies the action sequence to the target group atomically. Subscribers to
+// the group action signals receive the sequence after the transaction commits. A
+// channel folder takes the actions through tree.Service.DispatchGroup.
+func (s *Service) Dispatch(
+	ctx context.Context,
+	tx gorp.Tx,
+	req DispatchRequest,
+) (DispatchResponse, error) {
+	var g group.Group
+	if err := s.internal.NewRetrieve().
+		Where(group.MatchKeys(req.Key)).
+		Entry(&g).
+		Exec(ctx, tx); err != nil {
+		return DispatchResponse{}, err
+	}
+	if g.Scope == resource.TypeChannel {
+		return actions.NoneAdded[group.Action](s.tree.DispatchGroup(
+			ctx,
+			tx,
+			req.DispatchKey,
+			req.Key,
+			req.Actions...,
+		))
+	}
+	return actions.NoneAdded[group.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
+}
+
+var _ bind.Named = RetrieveRequest{}
+
+// Named implements bind.Named. It returns the groups that the top level of Where
+// selects by key, and the groups that ancestors_of names anywhere in Where.
+func (r RetrieveRequest) Named() []resource.ID {
+	if r.Where == nil {
+		return nil
+	}
+	return append(bind.Keys(r.Where.Key, group.ResourceID), ancestorsOf(*r.Where)...)
+}
+
+// ancestorsOf returns the groups that ancestors_of names in w or any of its children.
+// A subject must be able to retrieve them, since the reply shows where they sit.
+func ancestorsOf(w group.Where) []resource.ID {
+	ids := group.ResourceIDs(w.AncestorsOf)
+	for _, c := range slices.Concat(w.And, w.Or) {
+		ids = append(ids, ancestorsOf(c)...)
+	}
+	if w.Not != nil {
+		ids = append(ids, ancestorsOf(*w.Not)...)
+	}
+	return ids
+}
+
+// Retrieve returns the groups that req selects and that the subject can retrieve.
 func (s *Service) Retrieve(
 	ctx context.Context,
+	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
-	if err := s.internal.NewRetrieve().
-		Where(group.MatchKeys(req.Keys...)).
-		Entries(&res.Groups).
-		Exec(ctx, nil); err != nil {
+	res := RetrieveResponse{Seq: snap.Seq()}
+	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Groups))
+	if err != nil {
 		return RetrieveResponse{}, err
 	}
-	if err := s.access.NewEnforcer(nil).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionRetrieve,
-		Objects: group.OntologyIDsFromGroups(res.Groups),
-	}); err != nil {
+	if err = q.Where(bind.Filter(snap, group.Match)).Exec(ctx, snap); err != nil {
 		return RetrieveResponse{}, err
 	}
 	return res, nil
 }
 
 type DeleteRequest struct {
-	Keys []group.Key `json:"keys" msgpack:"keys"`
+	Keys []group.Key `json:"keys"`
 }
 
+// Delete deletes the groups with the given keys. It returns a validation error when a
+// group holds a member or a group that the request does not name.
 func (s *Service) Delete(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DeleteRequest,
 ) (struct{}, error) {
-	if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionDelete,
-		Objects: group.OntologyIDs(req.Keys),
-	}); err != nil {
-		return struct{}{}, err
-	}
 	return struct{}{}, s.internal.NewWriter(tx).Delete(ctx, req.Keys...)
-}
-
-type RenameRequest struct {
-	Name string    `json:"name" msgpack:"name"`
-	Key  group.Key `json:"key"  msgpack:"key"`
-}
-
-func (s *Service) Rename(
-	ctx context.Context,
-	tx gorp.Tx,
-	req RenameRequest,
-) (struct{}, error) {
-	if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionUpdate,
-		Objects: []ontology.ID{group.OntologyID(req.Key)},
-	}); err != nil {
-		return struct{}{}, err
-	}
-	return struct{}{}, s.internal.NewWriter(tx).Rename(ctx, req.Key, req.Name)
 }

@@ -12,6 +12,7 @@ package mqtt_test
 import (
 	"context"
 	"math"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -20,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
@@ -69,7 +71,7 @@ var _ = Describe("Sparkplug B write targets", func() {
 
 	start := func(ctx context.Context, cfg msgpack.EncodedJSON) task.Task {
 		GinkgoHelper()
-		t := newTask(rackKey, mqtt.WriteTaskType, cfg)
+		t := newTask(ctx, rackKey, mqtt.WriteTaskType, cfg)
 		configured := configure(ctx, factory, t)
 		Expect(configured.Exec(ctx, task.Command{Type: "start", Key: "start"})).
 			To(Succeed())
@@ -83,26 +85,36 @@ var _ = Describe("Sparkplug B write targets", func() {
 		ch channel.Channel,
 		series telem.Series,
 		check func(g Gomega),
+		intervals ...time.Duration,
 	) {
 		GinkgoHelper()
 		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-			Keys:  channel.Keys{ch.Key()},
-			Start: telem.Now(),
+			Keys:           channel.Keys{ch.Key()},
+			Start:          telem.Now(),
+			ControlSubject: testSubject,
 		}))
 		defer func() { Expect(w.Close()).To(Succeed()) }()
-		Eventually(func(g Gomega) {
+		e := Eventually(func(g Gomega) {
 			g.Expect(w.Write(frame.NewUnary(ch.Key(), series))).To(BeTrue())
 			check(g)
-		}).Should(Succeed())
+		})
+		if len(intervals) > 0 {
+			e = e.WithTimeout(intervals[0])
+		}
+		if len(intervals) > 1 {
+			e = e.WithPolling(intervals[1])
+		}
+		e.Should(Succeed())
 	}
 
 	// metrics returns the one metric of each command that the edge node received.
 	metrics := func() []*pb.Payload_Metric {
 		GinkgoHelper()
-		var out []*pb.Payload_Metric
-		for _, c := range node.received() {
+		commands := node.received()
+		out := make([]*pb.Payload_Metric, len(commands))
+		for i, c := range commands {
 			Expect(c.payload.Metrics).To(HaveLen(1))
-			out = append(out, c.payload.Metrics[0])
+			out[i] = c.payload.Metrics[0]
 		}
 		return out
 	}
@@ -271,7 +283,10 @@ var _ = Describe("Sparkplug B write targets", func() {
 				plain := createVirtual(ctx, telem.Float64T)
 				tag := createVirtual(ctx, telem.Int32T)
 				start(ctx, writeConfig(dev,
-					plainTarget("plant/valve/set", plain, "/v", "number"),
+					fieldTarget(
+						ctx, "plant/valve/set", plain,
+						jsonField("v", "/v", icd.FloatJSONField{}),
+					),
 					tagTarget("plant", "line1", "", "rpm", "int32", tag),
 				))
 				command(ctx, plain, telem.NewSeriesV(0.5), func(g Gomega) {
@@ -291,8 +306,9 @@ var _ = Describe("Sparkplug B write targets", func() {
 	})
 
 	Describe("Errors while running", func() {
-		It("Should warn on a value that does not fit its data type and keep running",
+		It("Should count a value that does not fit its data type and keep running",
 			func(ctx SpecContext) {
+				factory = newShortHoldFactory()
 				ch := createVirtual(ctx, telem.Int32T)
 				t := start(ctx, writeConfig(dev, tagTarget(
 					"plant", "line1", "", "level", "int8", ch,
@@ -300,8 +316,10 @@ var _ = Describe("Sparkplug B write targets", func() {
 				command(ctx, ch, telem.NewSeriesV[int32](300), func(g Gomega) {
 					stat := taskStatus(ctx, t)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
-					g.Expect(stat.Message).To(Equal("Failed to write data"))
+					g.Expect(stat.Message).
+						To(MatchRegexp(`^Skipped [\d,]+ of [\d,]+ commands?$`))
 					g.Expect(stat.Description).To(And(
+						HavePrefix("Command for "),
 						ContainSubstring("tag level"),
 						ContainSubstring("300 as Int8"),
 						ContainSubstring("value does not fit the data type"),
@@ -313,7 +331,7 @@ var _ = Describe("Sparkplug B write targets", func() {
 					g.Expect(node.received()).ToNot(BeEmpty())
 					g.Expect(taskStatus(ctx, t).Variant).
 						To(Equal(status.VariantSuccess))
-				})
+				}, 4*shortSkipHold, 100*time.Millisecond)
 				Expect(metrics()).To(HaveEach(HaveField(
 					"Value", Equal(&pb.Payload_Metric_IntValue{IntValue: 100}),
 				)))
@@ -328,7 +346,7 @@ var _ = Describe("Sparkplug B write targets", func() {
 			message string,
 		) {
 			GinkgoHelper()
-			t := newTask(rackKey, mqtt.WriteTaskType, cfg)
+			t := newTask(ctx, rackKey, mqtt.WriteTaskType, cfg)
 			Expect(factory.ConfigureTask(ctx, t, "configure")).Error().To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(message)),
@@ -336,11 +354,12 @@ var _ = Describe("Sparkplug B write targets", func() {
 			stat := taskStatus(ctx, t)
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Message).To(Equal("Failed to configure task"))
-			Expect(stat.Description).To(ContainSubstring(message))
+			Expect(stat.Description).To(containSubstringFold(message))
 			Expect(stat.Details.Cmd).To(Equal("configure"))
 		}
 
-		DescribeTable("Should reject a target with an ID that is not valid",
+		DescribeTable(
+			"Should reject a target with an ID that is not valid",
 			func(ctx SpecContext, group, edgeNode, deviceID, tag, message string) {
 				ch := createVirtual(ctx, telem.Float64T)
 				expectRejected(
@@ -352,12 +371,19 @@ var _ = Describe("Sparkplug B write targets", func() {
 					message,
 				)
 			},
-			Entry("no group", "", "line1", "", "speed", "group: required"),
-			Entry("no edge node", "plant", "", "", "speed", "edge_node: required"),
-			Entry("no tag", "plant", "line1", "", "", "tag: required"),
+			Entry("no group", "", "line1", "", "speed", "the group ID is empty"),
+			Entry(
+				"no edge node",
+				"plant",
+				"",
+				"",
+				"speed",
+				"the edge node ID is empty",
+			),
+			Entry("no tag", "plant", "line1", "", "", "the tag name is empty"),
 			Entry("a device with a topic separator",
 				"plant", "line1", "pump/1", "speed",
-				"device: pump/1 must not hold /, +, or #",
+				"device ID pump/1 must not hold /, +, or #",
 			),
 		)
 

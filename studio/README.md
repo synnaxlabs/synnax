@@ -33,7 +33,7 @@ import { capture, fixtures } from "@/index";
 
 export default async (session: capture.CaptureSession) => {
   await fixtures.createRanges(["Hotfire 09"]);
-  await capture.login(session);
+  await capture.logIn(session);
 };
 ```
 
@@ -53,7 +53,8 @@ a second dev server built for Desktop:
 `cd console && VITE_DESKTOP=true pnpm dev-vite --port 5175`. Pass `--desktop-url` when
 it is not on localhost:5175. The page stands in for the Desktop shell and reports the
 capture core as the embedded one. A capture fails if the Console asks the shell for
-anything else.
+anything else. A script that exports `os = "Windows"` shows the Console as it looks on
+Windows, with its shortcut keys. The default is macOS.
 
 The studio manages the core itself. Each capture spawns a fresh in-memory one
 (`--no-driver`, logging to `<out>/core.log`) on the studio's port 9095, points the
@@ -70,8 +71,12 @@ to capture against a running core (9090 unless `--port` says otherwise).
 ## Producing docs videos
 
 `videos.ts` is the production manifest: one entry per docs video, keyed by the id the
-docs site's Video component uses (the CDN serves `docs/<id>-light.mp4` /
-`docs/<id>-dark.mp4`).
+docs site's Video component uses. The CDN serves `docs/<id>/<version>-light.mp4` and
+`docs/<id>/<version>-dark.mp4`, where `<version>` hashes the pair. Upload writes each
+version and size to `site/docs/src/components/media/videos.json`, where the Video
+component finds them. A new version never replaces a file that a docs site serves, so
+you can upload a video before the docs that use it ship. Commit `videos.json` with the
+docs change. Only an entry here can get a version, so every new docs video needs one.
 
 ```bash
 # use `pnpm run` for flagged invocations: the bare `pnpm <script>` shorthand
@@ -83,6 +88,11 @@ pnpm run batch --list     # show what would run
 pnpm gallery              # write out/gallery.html for batch review
 pnpm run upload --dry-run # preview the CDN upload plan
 pnpm upload ranges        # push finals (needs DO_SPACES_KEY / DO_SPACES_SECRET)
+pnpm mail <hero id>       # make a letter's hero from a still
+pnpm mail <id>:<x>,<y>,<w>  # a letter's feature image of a box of a still, in
+                          # CSS pixels of the still
+pnpm mail <id>@<s>:<x>,<y>,<w>  # a letter's shot of a video frame, from the
+                          # capture that batch --keep-frames left
 pnpm clean                # free disk: drop capture frames, keep videos
 pnpm run clean --videos   # also drop rendered videos and stamps
 pnpm run clean --all      # remove out/ entirely

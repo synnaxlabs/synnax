@@ -10,9 +10,11 @@
 package unary_test
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"runtime"
+	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -20,13 +22,13 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/x/control"
-	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -45,11 +47,9 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 				)
 				BeforeEach(func(ctx SpecContext) {
 					fs = openFS()
-					indexDB = MustSucceed(unary.Open(ctx, unary.Config{
-						FS:        MustSucceed(fs.Sub("index")),
-						MetaCodec: json.Codec,
+					indexDB = MustOpen(unary.Open(ctx, unary.Config{
+						FS: MustSucceed(fs.Sub("index")),
 						Channel: channel.Channel{
-							Name:     "Alex",
 							Key:      index,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
@@ -57,11 +57,9 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						},
 						Instrumentation: PanicLogger(),
 					}))
-					db = MustSucceed(unary.Open(ctx, unary.Config{
-						FS:        MustSucceed(fs.Sub("data")),
-						MetaCodec: json.Codec,
+					db = MustOpen(unary.Open(ctx, unary.Config{
+						FS: MustSucceed(fs.Sub("data")),
 						Channel: channel.Channel{
-							Name:     "Megos",
 							Key:      data,
 							DataType: telem.Int64T,
 							Index:    index,
@@ -69,10 +67,6 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						Instrumentation: PanicLogger(),
 					}))
 					db.SetIndex(indexDB.Index())
-				})
-				AfterEach(func() {
-					Expect(db.Close()).To(Succeed())
-					Expect(indexDB.Close()).To(Succeed())
 				})
 
 				Describe("Happy Path", func() {
@@ -248,30 +242,30 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						Expect(iter.Value().Count()).To(Equal(2))
 						Expect(
 							iter.Value().SeriesAt(0),
-						).To(telem.MatchSeriesDataV[int64](15))
+						).To(MatchSeriesDataV[int64](15))
 						Expect(
 							iter.Value().SeriesAt(1),
-						).To(telem.MatchSeriesDataV[int64](16, 17))
+						).To(MatchSeriesDataV[int64](16, 17))
 
 						// Iter window: [12*telem.SecondTS, 15*telem.SecondTS)
 						Expect(iter.Prev(ctx, 3*telem.Second)).To(BeTrue())
 						Expect(iter.Value().Count()).To(Equal(1))
 						Expect(
 							iter.Value().SeriesAt(0),
-						).To(telem.MatchSeriesDataV[int64](12, 13, 14))
+						).To(MatchSeriesDataV[int64](12, 13, 14))
 
 						// Iter window: [15*telem.SecondTS, 22*telem.SecondTS)
 						Expect(iter.Next(ctx, 7*telem.Second)).To(BeTrue())
 						Expect(iter.Value().Count()).To(Equal(3))
 						Expect(
 							iter.Value().SeriesAt(0),
-						).To(telem.MatchSeriesDataV[int64](15))
+						).To(MatchSeriesDataV[int64](15))
 						Expect(
 							iter.Value().SeriesAt(1),
-						).To(telem.MatchSeriesDataV[int64](16, 17, 18, 19))
+						).To(MatchSeriesDataV[int64](16, 17, 18, 19))
 						Expect(
 							iter.Value().SeriesAt(2),
-						).To(telem.MatchSeriesDataV[int64](20))
+						).To(MatchSeriesDataV[int64](20))
 
 						Expect(iter.Close()).To(Succeed())
 					})
@@ -296,18 +290,17 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								),
 							),
 						).To(Succeed())
-						w, _ := MustSucceed2(
+						w := MustSucceed(
 							db.OpenWriter(
 								ctx,
 								unary.WriterConfig{
-									Start:   10 * telem.SecondTS,
-									End:     17 * telem.SecondTS,
-									Subject: control.Subject{Key: "test_writer"},
+									Start: 10 * telem.SecondTS,
+									End:   17 * telem.SecondTS,
 								},
 							),
 						)
-						MustSucceed(
-							w.Write(
+						MustSucceed2(
+							w.WriteUnless(
 								telem.NewSeriesV[telem.TimeStamp](
 									10,
 									11,
@@ -317,23 +310,25 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									15,
 									16,
 								),
+								nil,
 							),
 						)
 						MustSucceed(w.Commit(ctx))
-						MustSucceed(w.Close())
+						Expect(w.Close()).To(Succeed())
 
-						w, _ = MustSucceed2(
+						w = MustSucceed(
 							db.OpenWriter(
 								ctx,
 								unary.WriterConfig{
-									Start:   17 * telem.SecondTS,
-									Subject: control.Subject{Key: "test_writer"},
+									Start: 17 * telem.SecondTS,
 								},
 							),
 						)
-						MustSucceed(w.Write(telem.NewSeriesV[int64](17, 18)))
+						MustSucceed2(
+							w.WriteUnless(telem.NewSeriesV[int64](17, 18), nil),
+						)
 						MustSucceed(w.Commit(ctx))
-						MustSucceed(w.Close())
+						Expect(w.Close()).To(Succeed())
 
 						i := MustSucceed(
 							db.OpenIterator(unary.IterRange(telem.TimeRangeMax)),
@@ -767,7 +762,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							Expect(iter.Value().Len()).To(Equal(int64(2)))
 							Expect(
 								iter.Value().SeriesAt(0),
-							).To(telem.MatchSeriesDataV[int64](5, 6))
+							).To(MatchSeriesDataV[int64](5, 6))
 							Expect(iter.Next(ctx, unary.AutoSpan)).To(BeTrue())
 							Expect(
 								iter.View(),
@@ -775,7 +770,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							Expect(iter.Value().Len()).To(Equal(int64(2)))
 							Expect(
 								iter.Value().SeriesAt(0),
-							).To(telem.MatchSeriesDataV[int64](7, 8))
+							).To(MatchSeriesDataV[int64](7, 8))
 							Expect(iter.Next(ctx, unary.AutoSpan)).To(BeFalse())
 
 							Expect(iter.SeekLast(ctx)).To(BeTrue())
@@ -1074,17 +1069,17 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							Expect(iter.Value().Len()).To(Equal(int64(3)))
 							Expect(
 								iter.Value().SeriesAt(0),
-							).To(telem.MatchSeriesDataV[int64](6, 7, 8))
+							).To(MatchSeriesDataV[int64](6, 7, 8))
 							Expect(iter.Prev(ctx, unary.AutoSpan)).To(BeTrue())
 							Expect(iter.Value().Len()).To(Equal(int64(3)))
 							Expect(
 								iter.Value().SeriesAt(0),
-							).To(telem.MatchSeriesDataV[int64](3, 4, 5))
+							).To(MatchSeriesDataV[int64](3, 4, 5))
 							Expect(iter.Prev(ctx, unary.AutoSpan)).To(BeTrue())
 							Expect(iter.Value().Len()).To(Equal(int64(2)))
 							Expect(
 								iter.Value().SeriesAt(0),
-							).To(telem.MatchSeriesDataV[int64](1, 2))
+							).To(MatchSeriesDataV[int64](1, 2))
 							Expect(iter.Prev(ctx, unary.AutoSpan)).To(BeFalse())
 							Expect(iter.Close()).To(Succeed())
 						})
@@ -1144,25 +1139,25 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								Expect(iter.Value().Len()).To(Equal(int64(3)))
 								Expect(
 									iter.Value().SeriesAt(0),
-								).To(telem.MatchSeriesDataV[int64](9, 10, 11))
+								).To(MatchSeriesDataV[int64](9, 10, 11))
 								Expect(iter.Prev(ctx, unary.AutoSpan)).To(BeTrue())
 								Expect(iter.Value().Len()).To(Equal(int64(3)))
 								Expect(
 									iter.Value().SeriesAt(0),
-								).To(telem.MatchSeriesDataV[int64](6))
+								).To(MatchSeriesDataV[int64](6))
 								Expect(
 									iter.Value().SeriesAt(1),
-								).To(telem.MatchSeriesDataV[int64](7, 8))
+								).To(MatchSeriesDataV[int64](7, 8))
 								Expect(iter.Prev(ctx, unary.AutoSpan)).To(BeTrue())
 								Expect(iter.Value().Len()).To(Equal(int64(3)))
 								Expect(
 									iter.Value().SeriesAt(0),
-								).To(telem.MatchSeriesDataV[int64](3, 4, 5))
+								).To(MatchSeriesDataV[int64](3, 4, 5))
 								Expect(iter.Prev(ctx, unary.AutoSpan)).To(BeTrue())
 								Expect(iter.Value().Len()).To(Equal(int64(2)))
 								Expect(
 									iter.Value().SeriesAt(0),
-								).To(telem.MatchSeriesDataV[int64](1, 2))
+								).To(MatchSeriesDataV[int64](1, 2))
 								Expect(iter.Prev(ctx, unary.AutoSpan)).To(BeFalse())
 								Expect(iter.Close()).To(Succeed())
 							},
@@ -1223,20 +1218,20 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								Expect(iter.Value().Len()).To(Equal(int64(3)))
 								Expect(
 									iter.Value().SeriesAt(0),
-								).To(telem.MatchSeriesDataV[int64](9, 10, 11))
+								).To(MatchSeriesDataV[int64](9, 10, 11))
 								Expect(iter.Prev(ctx, unary.AutoSpan)).To(BeTrue())
 								Expect(iter.Value().Len()).To(Equal(int64(3)))
 								Expect(
 									iter.Value().SeriesAt(0),
-								).To(telem.MatchSeriesDataV[int64](6))
+								).To(MatchSeriesDataV[int64](6))
 								Expect(
 									iter.Value().SeriesAt(1),
-								).To(telem.MatchSeriesDataV[int64](7, 8))
+								).To(MatchSeriesDataV[int64](7, 8))
 								Expect(iter.Prev(ctx, unary.AutoSpan)).To(BeTrue())
 								Expect(iter.Value().Len()).To(Equal(int64(3)))
 								Expect(
 									iter.Value().SeriesAt(0),
-								).To(telem.MatchSeriesDataV[int64](3, 4, 5))
+								).To(MatchSeriesDataV[int64](3, 4, 5))
 								Expect(iter.Prev(ctx, unary.AutoSpan)).To(BeFalse())
 								Expect(iter.Close()).To(Succeed())
 							},
@@ -1281,12 +1276,12 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								Expect(iter.Value().Len()).To(Equal(int64(3)))
 								Expect(
 									iter.Value().SeriesAt(0),
-								).To(telem.MatchSeriesDataV[int64](4, 5, 6))
+								).To(MatchSeriesDataV[int64](4, 5, 6))
 								Expect(iter.Prev(ctx, unary.AutoSpan)).To(BeTrue())
 								Expect(iter.Value().Len()).To(Equal(int64(1)))
 								Expect(
 									iter.Value().SeriesAt(0),
-								).To(telem.MatchSeriesDataV[int64](3))
+								).To(MatchSeriesDataV[int64](3))
 								Expect(iter.Prev(ctx, unary.AutoSpan)).To(BeFalse())
 								Expect(iter.Close()).To(Succeed())
 							},
@@ -1396,7 +1391,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									Expect(f.Count()).To(Equal(1))
 									Expect(
 										f.SeriesAt(0),
-									).To(telem.MatchSeriesDataV[int64](0, 1, 4, 6))
+									).To(MatchSeriesDataV[int64](0, 1, 4, 6))
 									Expect(
 										f.SeriesAt(0).TimeRange,
 									).To(Equal((0 * telem.SecondTS).Range(6*telem.SecondTS + 1)))
@@ -1414,13 +1409,13 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									Expect(f.Count()).To(Equal(2))
 									Expect(
 										f.SeriesAt(0),
-									).To(telem.MatchSeriesDataV[int64](10, 11, 12))
+									).To(MatchSeriesDataV[int64](10, 11, 12))
 									Expect(
 										f.SeriesAt(0).TimeRange,
 									).To(Equal((10 * telem.SecondTS).Range(12*telem.SecondTS + 1)))
 									Expect(
 										f.SeriesAt(1),
-									).To(telem.MatchSeriesDataV[int64](13))
+									).To(MatchSeriesDataV[int64](13))
 									Expect(
 										f.SeriesAt(1).TimeRange,
 									).To(Equal((13 * telem.SecondTS).Range(15 * telem.SecondTS)))
@@ -1432,7 +1427,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									Expect(f.Count()).To(Equal(1))
 									Expect(
 										f.SeriesAt(0),
-									).To(telem.MatchSeriesDataV[int64](15, 17))
+									).To(MatchSeriesDataV[int64](15, 17))
 									Expect(
 										f.SeriesAt(0).TimeRange,
 									).To(Equal((15 * telem.SecondTS).Range(17*telem.SecondTS + 1)))
@@ -1471,13 +1466,13 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									Expect(i.Value().Count()).To(Equal(2))
 									Expect(
 										i.Value().SeriesAt(0),
-									).To(telem.MatchSeriesDataV[int64](4, 6))
+									).To(MatchSeriesDataV[int64](4, 6))
 									Expect(
 										i.Value().SeriesAt(0).TimeRange,
 									).To(Equal((2 * telem.SecondTS).Range(6*telem.SecondTS + 1)))
 									Expect(
 										i.Value().SeriesAt(1),
-									).To(telem.MatchSeriesDataV[int64](10))
+									).To(MatchSeriesDataV[int64](10))
 									Expect(
 										i.Value().SeriesAt(1).TimeRange,
 									).To(Equal((10 * telem.SecondTS).Range(11 * telem.SecondTS)))
@@ -1488,13 +1483,13 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									Expect(i.Value().Count()).To(Equal(2))
 									Expect(
 										i.Value().SeriesAt(0),
-									).To(telem.MatchSeriesDataV[int64](11, 12))
+									).To(MatchSeriesDataV[int64](11, 12))
 									Expect(
 										i.Value().SeriesAt(0).TimeRange,
 									).To(Equal((11 * telem.SecondTS).Range(12*telem.SecondTS + 1)))
 									Expect(
 										i.Value().SeriesAt(1),
-									).To(telem.MatchSeriesDataV[int64](13))
+									).To(MatchSeriesDataV[int64](13))
 									Expect(
 										i.Value().SeriesAt(1).TimeRange,
 									).To(Equal((13 * telem.SecondTS).Range(14 * telem.SecondTS)))
@@ -1528,13 +1523,13 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								Expect(i.Value().Count()).To(Equal(2))
 								Expect(
 									i.Value().SeriesAt(0),
-								).To(telem.MatchSeriesDataV[int64](0, 1, 4, 6))
+								).To(MatchSeriesDataV[int64](0, 1, 4, 6))
 								Expect(
 									i.Value().SeriesAt(0).TimeRange,
 								).To(Equal((0 * telem.SecondTS).Range(6*telem.SecondTS + 1)))
 								Expect(
 									i.Value().SeriesAt(1),
-								).To(telem.MatchSeriesDataV[int64](10, 11, 12))
+								).To(MatchSeriesDataV[int64](10, 11, 12))
 								Expect(
 									i.Value().SeriesAt(1).TimeRange,
 								).To(Equal((10 * telem.SecondTS).Range(12*telem.SecondTS + 1)))
@@ -1545,7 +1540,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								Expect(i.Value().Count()).To(Equal(1))
 								Expect(
 									i.Value().SeriesAt(0),
-								).To(telem.MatchSeriesDataV[int64](13))
+								).To(MatchSeriesDataV[int64](13))
 								Expect(
 									i.Value().SeriesAt(0).TimeRange,
 								).To(Equal((13 * telem.SecondTS).Range(14*telem.SecondTS + 1)))
@@ -1554,7 +1549,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								Expect(i.Value().Count()).To(Equal(1))
 								Expect(
 									i.Value().SeriesAt(0),
-								).To(telem.MatchSeriesDataV[int64](15, 17))
+								).To(MatchSeriesDataV[int64](15, 17))
 								Expect(
 									i.Value().SeriesAt(0).TimeRange,
 								).To(Equal((14*telem.SecondTS + 1).Range(17*telem.SecondTS + 1)))
@@ -1589,13 +1584,13 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									Expect(i.Value().Count()).To(Equal(2))
 									Expect(
 										i.Value().SeriesAt(0),
-									).To(telem.MatchSeriesDataV[int64](11, 12))
+									).To(MatchSeriesDataV[int64](11, 12))
 									Expect(
 										i.Value().SeriesAt(0).TimeRange,
 									).To(Equal((10*telem.SecondTS + 1).Range(12*telem.SecondTS + 1)))
 									Expect(
 										i.Value().SeriesAt(1),
-									).To(telem.MatchSeriesDataV[int64](13, 15, 17))
+									).To(MatchSeriesDataV[int64](13, 15, 17))
 									Expect(
 										i.Value().SeriesAt(1).TimeRange,
 									).To(Equal((13 * telem.SecondTS).Range(17*telem.SecondTS + 1)))
@@ -1605,7 +1600,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									Expect(i.Value().Count()).To(Equal(1))
 									Expect(
 										i.Value().SeriesAt(0),
-									).To(telem.MatchSeriesDataV[int64](10))
+									).To(MatchSeriesDataV[int64](10))
 									Expect(
 										i.Value().SeriesAt(0).TimeRange,
 									).To(Equal((10 * telem.SecondTS).Range(10*telem.SecondTS + 1)))
@@ -1618,7 +1613,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									Expect(i.Value().Count()).To(Equal(1))
 									Expect(
 										i.Value().SeriesAt(0),
-									).To(telem.MatchSeriesDataV[int64](0, 1, 4, 6))
+									).To(MatchSeriesDataV[int64](0, 1, 4, 6))
 									Expect(
 										i.Value().SeriesAt(0).TimeRange,
 									).To(Equal((0 * telem.SecondTS).Range(6*telem.SecondTS + 1)))
@@ -1656,13 +1651,13 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									Expect(i.Value().Count()).To(Equal(2))
 									Expect(
 										i.Value().SeriesAt(0),
-									).To(telem.MatchSeriesDataV[int64](11, 12))
+									).To(MatchSeriesDataV[int64](11, 12))
 									Expect(
 										i.Value().SeriesAt(0).TimeRange,
 									).To(Equal((11 * telem.SecondTS).Range(12*telem.SecondTS + 1)))
 									Expect(
 										i.Value().SeriesAt(1),
-									).To(telem.MatchSeriesDataV[int64](13))
+									).To(MatchSeriesDataV[int64](13))
 									Expect(
 										i.Value().SeriesAt(1).TimeRange,
 									).To(Equal((13 * telem.SecondTS).Range(15 * telem.SecondTS)))
@@ -1673,13 +1668,13 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									Expect(i.Value().Count()).To(Equal(2))
 									Expect(
 										i.Value().SeriesAt(0),
-									).To(telem.MatchSeriesDataV[int64](4, 6))
+									).To(MatchSeriesDataV[int64](4, 6))
 									Expect(
 										i.Value().SeriesAt(0).TimeRange,
 									).To(Equal((4 * telem.SecondTS).Range(6*telem.SecondTS + 1)))
 									Expect(
 										i.Value().SeriesAt(1),
-									).To(telem.MatchSeriesDataV[int64](10))
+									).To(MatchSeriesDataV[int64](10))
 									Expect(
 										i.Value().SeriesAt(1).TimeRange,
 									).To(Equal((10 * telem.SecondTS).Range(11 * telem.SecondTS)))
@@ -1713,7 +1708,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								Expect(i.Value().Count()).To(Equal(1))
 								Expect(
 									i.Value().SeriesAt(0),
-								).To(telem.MatchSeriesDataV[int64](13, 15, 17))
+								).To(MatchSeriesDataV[int64](13, 15, 17))
 								Expect(
 									i.Value().SeriesAt(0).TimeRange,
 								).To(Equal((13 * telem.SecondTS).Range(17*telem.SecondTS + 1)))
@@ -1724,7 +1719,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								Expect(i.Value().Count()).To(Equal(1))
 								Expect(
 									i.Value().SeriesAt(0),
-								).To(telem.MatchSeriesDataV[int64](10, 11, 12))
+								).To(MatchSeriesDataV[int64](10, 11, 12))
 								Expect(
 									i.Value().SeriesAt(0).TimeRange,
 								).To(Equal((10 * telem.SecondTS).Range(12*telem.SecondTS + 1)))
@@ -1733,7 +1728,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								Expect(i.Value().Count()).To(Equal(1))
 								Expect(
 									i.Value().SeriesAt(0),
-								).To(telem.MatchSeriesDataV[int64](0, 1, 4, 6))
+								).To(MatchSeriesDataV[int64](0, 1, 4, 6))
 								Expect(
 									i.Value().SeriesAt(0).TimeRange,
 								).To(Equal((0 * telem.SecondTS).Range(6*telem.SecondTS + 1)))
@@ -1751,34 +1746,36 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						Specify(
 							"Chunk ends on the first sample it leaves out",
 							func(ctx SpecContext) {
-								iw, _ := MustSucceed2(indexDB.OpenWriter(
+								iw := MustSucceed(indexDB.OpenWriter(
 									ctx,
 									unary.WriterConfig{
-										Start:   telem.SecondTS,
-										Subject: control.Subject{Key: "index"},
+										Start: telem.SecondTS,
 									},
 								))
-								align := MustSucceed(iw.Write(
+								align, _ := MustSucceed2(iw.WriteUnless(
 									telem.NewSeriesSecondsTSV(4, 6, 8, 10, 12),
+									nil,
 								))
 								MustSucceed(iw.Commit(ctx))
-								MustSucceed(iw.Close())
-								dw, _ := MustSucceed2(db.OpenWriter(
+								Expect(iw.Close()).To(Succeed())
+								dw := MustSucceed(db.OpenWriter(
 									ctx,
 									unary.WriterConfig{
-										Start:   telem.SecondTS,
-										Subject: control.Subject{Key: "data"},
+										Start: telem.SecondTS,
 									},
 								))
-								MustSucceed(dw.WriteAt(
+								MustSucceed2(dw.WriteAtUnless(
 									telem.NewSeriesV[int64](0, 1, 2, 3, 4),
 									align,
+									nil,
 								))
-								Expect(dw.CommitWithEnd(
+								Expect(dw.CommitWithEndUnless(
 									ctx,
 									12*telem.SecondTS+1,
-								)).To(Succeed())
-								MustSucceed(dw.Close())
+									nil,
+									nil,
+								)).To(BeFalse())
+								Expect(dw.Close()).To(Succeed())
 								iter := MustSucceed(
 									db.OpenIterator(unary.IteratorConfig{
 										Bounds: (4*telem.SecondTS + 1).
@@ -1790,7 +1787,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								Expect(iter.Next(ctx, unary.AutoSpan)).To(BeTrue())
 								Expect(
 									iter.Value().SeriesAt(0),
-								).To(telem.MatchSeriesDataV[int64](1, 2))
+								).To(MatchSeriesDataV[int64](1, 2))
 								Expect(iter.View()).To(Equal(
 									(4*telem.SecondTS + 1).
 										Range(10 * telem.SecondTS),
@@ -1798,7 +1795,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								Expect(iter.Next(ctx, unary.AutoSpan)).To(BeTrue())
 								Expect(
 									iter.Value().SeriesAt(0),
-								).To(telem.MatchSeriesDataV[int64](3, 4))
+								).To(MatchSeriesDataV[int64](3, 4))
 								Expect(iter.View()).To(Equal(
 									(10 * telem.SecondTS).
 										Range(12*telem.SecondTS + 1),
@@ -1837,7 +1834,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								Expect(iter.Prev(ctx, unary.AutoSpan)).To(BeTrue())
 								Expect(
 									iter.Value().SeriesAt(0),
-								).To(telem.MatchSeriesDataV[int64](3, 4))
+								).To(MatchSeriesDataV[int64](3, 4))
 								Expect(iter.View()).To(Equal(
 									(10 * telem.SecondTS).
 										Range(12*telem.SecondTS + 1),
@@ -1845,14 +1842,14 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								Expect(iter.Prev(ctx, unary.AutoSpan)).To(BeTrue())
 								Expect(
 									iter.Value().SeriesAt(0),
-								).To(telem.MatchSeriesDataV[int64](1, 2))
+								).To(MatchSeriesDataV[int64](1, 2))
 								Expect(iter.View()).To(Equal(
 									(6 * telem.SecondTS).Range(10 * telem.SecondTS),
 								))
 								Expect(iter.Prev(ctx, unary.AutoSpan)).To(BeTrue())
 								Expect(
 									iter.Value().SeriesAt(0),
-								).To(telem.MatchSeriesDataV[int64](0))
+								).To(MatchSeriesDataV[int64](0))
 								Expect(iter.View()).To(Equal(
 									(4 * telem.SecondTS).Range(6 * telem.SecondTS),
 								))
@@ -1902,7 +1899,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								Expect(iter.Prev(ctx, unary.AutoSpan)).To(BeTrue())
 								Expect(
 									iter.Value().SeriesAt(0),
-								).To(telem.MatchSeriesDataV[int64](3, 4, 5))
+								).To(MatchSeriesDataV[int64](3, 4, 5))
 								Expect(iter.View()).To(Equal(
 									(10 * telem.SecondTS).
 										Range(12*telem.SecondTS + 1),
@@ -1910,7 +1907,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								Expect(iter.Prev(ctx, unary.AutoSpan)).To(BeTrue())
 								Expect(
 									iter.Value().SeriesAt(0),
-								).To(telem.MatchSeriesDataV[int64](0, 1, 2))
+								).To(MatchSeriesDataV[int64](0, 1, 2))
 								Expect(iter.View()).To(Equal(
 									telem.SecondTS.Range(10 * telem.SecondTS),
 								))
@@ -1927,10 +1924,8 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							GinkgoHelper()
 							faulty := WrapFaultyFS(openFS())
 							faultyIndexDB := MustOpen(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(faulty.Sub("index")),
-								MetaCodec: json.Codec,
+								FS: MustSucceed(faulty.Sub("index")),
 								Channel: channel.Channel{
-									Name:     "Shackleton",
 									Key:      index,
 									DataType: telem.TimestampT,
 									IsIndex:  true,
@@ -1939,10 +1934,8 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								Instrumentation: PanicLogger(),
 							}))
 							faultyDB := MustOpen(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(faulty.Sub("data")),
-								MetaCodec: json.Codec,
+								FS: MustSucceed(faulty.Sub("data")),
 								Channel: channel.Channel{
-									Name:     "Wild",
 									Key:      data,
 									DataType: telem.Int64T,
 									Index:    index,
@@ -2032,7 +2025,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							faulty, db, iter := openFaulty(ctx)
 							Expect(iter.Close()).To(Succeed())
 							faulty.SetOptions(WithFailReadAt())
-							prefix := fmt.Sprintf("channel [Wild]<%d>:", data)
+							prefix := fmt.Sprintf("channel <%d>:", data)
 							Expect(
 								ReadUnary(ctx, db, telem.TimeRangeMax),
 							).Error().
@@ -2048,27 +2041,136 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 				})
 
 				Describe("Regressions", func() {
-					// This spec was added due to a bug in the line plotting mechanics
-					// due to misalignment between actually-related domains. Let's say
-					// you create an index and write a domain to it
+					DescribeTable(
+						"Should read nothing outside the bounds after a seek to a "+
+							"stamp outside them, in a domain that holds the stamp",
+						func(
+							ctx SpecContext,
+							seek func(context.Context, *unary.Iterator) bool,
+							move func(*unary.Iterator, context.Context, telem.TimeSpan) bool,
+							span telem.TimeSpan,
+						) {
+							stamps := make([]telem.TimeStamp, 100)
+							for i := range stamps {
+								stamps[i] = telem.TimeStamp(i + 1)
+							}
+							Expect(unary.Write(
+								ctx,
+								indexDB,
+								telem.SecondTS,
+								telem.NewSeriesSecondsTSV(stamps...),
+							)).To(Succeed())
+							iter := MustOpen(indexDB.OpenIterator(unary.IteratorConfig{
+								Bounds: telem.TimeRangeMax,
+							}))
+							iter.SetBounds(
+								(40 * telem.SecondTS).Range(50 * telem.SecondTS),
+							)
+							Expect(seek(ctx, iter)).To(BeTrue())
+							Expect(move(iter, ctx, span)).To(BeFalse())
+							Expect(iter.Error()).To(Succeed())
+						},
+						Entry(
+							"SeekLE after the end, then Next, with an auto span",
+							func(ctx context.Context, i *unary.Iterator) bool {
+								return i.SeekLE(ctx, 80*telem.SecondTS)
+							},
+							(*unary.Iterator).Next,
+							unary.AutoSpan,
+						),
+						Entry(
+							"SeekLE after the end, then Next, with a fixed span",
+							func(ctx context.Context, i *unary.Iterator) bool {
+								return i.SeekLE(ctx, 80*telem.SecondTS)
+							},
+							(*unary.Iterator).Next,
+							telem.Second,
+						),
+						Entry(
+							"SeekGE before the start, then Prev, with an auto span",
+							func(ctx context.Context, i *unary.Iterator) bool {
+								return i.SeekGE(ctx, 20*telem.SecondTS)
+							},
+							(*unary.Iterator).Prev,
+							unary.AutoSpan,
+						),
+						Entry(
+							"SeekGE before the start, then Prev, with a fixed span",
+							func(ctx context.Context, i *unary.Iterator) bool {
+								return i.SeekGE(ctx, 20*telem.SecondTS)
+							},
+							(*unary.Iterator).Prev,
+							telem.Second,
+						),
+						Entry(
+							"SeekGE after the end, then Next, with an auto span",
+							func(ctx context.Context, i *unary.Iterator) bool {
+								return i.SeekGE(ctx, 80*telem.SecondTS)
+							},
+							(*unary.Iterator).Next,
+							unary.AutoSpan,
+						),
+						Entry(
+							"SeekGE after the end, then Next, with a fixed span",
+							func(ctx context.Context, i *unary.Iterator) bool {
+								return i.SeekGE(ctx, 80*telem.SecondTS)
+							},
+							(*unary.Iterator).Next,
+							telem.Second,
+						),
+						Entry(
+							"SeekLE before the start, then Prev, with an auto span",
+							func(ctx context.Context, i *unary.Iterator) bool {
+								return i.SeekLE(ctx, 20*telem.SecondTS)
+							},
+							(*unary.Iterator).Prev,
+							unary.AutoSpan,
+						),
+						Entry(
+							"SeekLE before the start, then Prev, with a fixed span",
+							func(ctx context.Context, i *unary.Iterator) bool {
+								return i.SeekLE(ctx, 20*telem.SecondTS)
+							},
+							(*unary.Iterator).Prev,
+							telem.Second,
+						),
+						Entry(
+							"SeekGE at the end, then Next, with an auto span",
+							func(ctx context.Context, i *unary.Iterator) bool {
+								return i.SeekGE(ctx, 50*telem.SecondTS)
+							},
+							(*unary.Iterator).Next,
+							unary.AutoSpan,
+						),
+						Entry(
+							"SeekGE at the end, then Next, with a fixed span",
+							func(ctx context.Context, i *unary.Iterator) bool {
+								return i.SeekGE(ctx, 50*telem.SecondTS)
+							},
+							(*unary.Iterator).Next,
+							telem.Second,
+						),
+					)
+
+					// A data domain must take the alignment of the index domain that it
+					// aligns with. Write a domain to an index:
 					//
 					// idx [1, 2, 3, 4]
 					//
-					// this domain will have alignment (0d0p - 0d3p). Now, if you write
-					// another domain to the index
+					// this domain has alignment (0d0p - 0d3p). Write another domain to
+					// the index:
 					//
 					// idx [1, 2, 3, 4] [5, 6, 7, 8]
 					//
-					// the new domain will have alignment (1d0p - 1d3p). Then, we write
-					// to a data channel aligned at the second domain
+					// the new domain has alignment (1d0p - 1d3p). Then write to a data
+					// channel aligned at the second domain:
 					//
 					// idx  [1, 2, 3, 4] [5, 6, 7, 8]
 					// data              [8, 9, 10, 11]
 					//
-					// the data domain will have alignment (0d0p - 0d3p), but it
-					// actually aligns with the index domain at (1d0p - 1d3p). This spec
-					// tests a fix made to ensure that the data domain has the alignment
-					// (1d0p - 1d3p)
+					// The data domain is the first domain of its channel, but it must
+					// have the alignment of the index domain, (1d0p - 1d3p), not
+					// (0d0p - 0d3p).
 					It(
 						"Should correctly define the alignment of a series when a domain has already been written to the index channel",
 						func(ctx SpecContext) {
@@ -2205,13 +2307,13 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							Expect(i.Prev(ctx, 3*telem.Second)).To(BeTrue())
 							Expect(
 								i.Value().SeriesAt(0),
-							).To(telem.MatchSeriesDataV[int64](3, 4, 5))
+							).To(MatchSeriesDataV[int64](3, 4, 5))
 
 							Expect(i.SeekGE(ctx, 7*telem.SecondTS)).To(BeTrue())
 							Expect(i.Next(ctx, 2*telem.Second)).To(BeTrue())
 							Expect(
 								i.Value().SeriesAt(0),
-							).To(telem.MatchSeriesDataV[int64](10, 11))
+							).To(MatchSeriesDataV[int64](10, 11))
 
 							Expect(i.Close()).To(Succeed())
 						},
@@ -2222,9 +2324,10 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							var (
 								iKey     = GenerateChannelKey()
 								dbKey    = GenerateChannelKey()
-								indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-									FS:        MustSucceed(fs.Sub("index")),
-									MetaCodec: json.Codec,
+								indexDB2 = MustOpen(unary.Open(ctx, unary.Config{
+									FS: MustSucceed(
+										fs.Sub(strconv.Itoa(int(iKey))),
+									),
 									Channel: channel.Channel{
 										Key:      iKey,
 										DataType: telem.TimestampT,
@@ -2235,8 +2338,9 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									FileSize:        40 * telem.Byte,
 								}))
 								dataDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-									FS:        MustSucceed(fs.Sub("data")),
-									MetaCodec: json.Codec,
+									FS: MustSucceed(
+										fs.Sub(strconv.Itoa(int(dbKey))),
+									),
 									Channel: channel.Channel{
 										Key:      dbKey,
 										DataType: telem.Int64T,
@@ -2247,26 +2351,29 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								}))
 							)
 							dataDB2.SetIndex(indexDB2.Index())
-							w, _ := MustSucceed2(
+							w := MustSucceed(
 								indexDB2.OpenWriter(
 									ctx,
 									unary.WriterConfig{
-										Start:   10 * telem.SecondTS,
-										Subject: control.Subject{Key: "test"},
+										Start: 10 * telem.SecondTS,
 									},
 								),
 							)
-							MustSucceed(
-								w.Write(
+							MustSucceed2(
+								w.WriteUnless(
 									telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
+									nil,
 								),
 							)
 							MustSucceed(w.Commit(ctx))
-							MustSucceed(
-								w.Write(telem.NewSeriesSecondsTSV(16, 17, 18, 19, 20)),
+							MustSucceed2(
+								w.WriteUnless(
+									telem.NewSeriesSecondsTSV(16, 17, 18, 19, 20),
+									nil,
+								),
 							)
 							MustSucceed(w.Commit(ctx))
-							MustSucceed(w.Close())
+							Expect(w.Close()).To(Succeed())
 							Expect(
 								unary.Write(
 									ctx,
@@ -2300,11 +2407,11 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							Expect(i.Value().Count()).To(Equal(2))
 							v := i.Value()
 							first, second := v.SeriesAt(0), v.SeriesAt(1)
-							Expect(first).To(telem.MatchSeriesDataV[int64](
+							Expect(first).To(MatchSeriesDataV[int64](
 								10, 11, 12, 13, 14, 15,
 							))
 							Expect(first.Alignment).To(Equal(telem.NewAlignment(0, 0)))
-							Expect(second).To(telem.MatchSeriesDataV[int64](16, 17))
+							Expect(second).To(MatchSeriesDataV[int64](16, 17))
 							Expect(second.Alignment).To(Equal(telem.NewAlignment(1, 0)))
 							Expect(
 								first.TimeRange.End,
@@ -2312,7 +2419,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							Expect(i.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 							Expect(
 								i.Value().SeriesAt(0),
-							).To(telem.MatchSeriesDataV[int64](18, 19, 20))
+							).To(MatchSeriesDataV[int64](18, 19, 20))
 							Expect(
 								i.Value().SeriesAt(0).Alignment,
 							).To(Equal(telem.NewAlignment(1, 2)))
@@ -2330,11 +2437,9 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						)
 						BeforeEach(func(ctx SpecContext) {
 							iKey = GenerateChannelKey()
-							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("index3")),
-								MetaCodec: json.Codec,
+							indexDB2 = MustOpen(unary.Open(ctx, unary.Config{
+								FS: MustSucceed(fs.Sub("index3")),
 								Channel: channel.Channel{
-									Name:     "Ozturk",
 									Key:      iKey,
 									DataType: telem.TimestampT,
 									IsIndex:  true,
@@ -2343,23 +2448,23 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								Instrumentation: PanicLogger(),
 								FileSize:        40 * telem.Byte,
 							}))
-							w, _ := MustSucceed2(
+							w := MustSucceed(
 								indexDB2.OpenWriter(
 									ctx,
 									unary.WriterConfig{
-										Start:   10 * telem.SecondTS,
-										Subject: control.Subject{Key: "test"},
+										Start: 10 * telem.SecondTS,
 									},
 								),
 							)
-							MustSucceed(
-								w.Write(
+							MustSucceed2(
+								w.WriteUnless(
 									telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
+									nil,
 								),
 							)
 							MustSucceed(w.Commit(ctx))
-							MustSucceed(
-								w.Write(
+							MustSucceed2(
+								w.WriteUnless(
 									telem.NewSeriesSecondsTSV(
 										16,
 										17,
@@ -2370,12 +2475,12 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 										22,
 										23,
 									),
+									nil,
 								),
 							)
 							MustSucceed(w.Commit(ctx))
-							MustSucceed(w.Close())
+							Expect(w.Close()).To(Succeed())
 						})
-						AfterEach(func() { Expect(indexDB2.Close()).To(Succeed()) })
 						// The following regression test is used to assert that upon
 						// reading the second auto-span in a domain that begins with an
 						// inexact start (cut off), the iterator behaves properly. The
@@ -2490,20 +2595,15 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 				BeforeEach(func(ctx SpecContext) {
 					fs = openFS()
 					key = GenerateChannelKey()
-					db = MustSucceed(unary.Open(ctx, unary.Config{
-						FS:        fs,
-						MetaCodec: json.Codec,
+					db = MustOpen(unary.Open(ctx, unary.Config{
+						FS: fs,
 						Channel: channel.Channel{
 							Key:      key,
-							Name:     "ludwig",
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						},
 						Instrumentation: PanicLogger(),
 					}))
-				})
-				AfterEach(func() {
-					Expect(db.Close()).To(Succeed())
 				})
 				It(
 					"Should not allow operations on a closed iterator",
@@ -2518,7 +2618,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						Expect(i.Error()).To(MatchError(unary.ErrIteratorClosed))
 						Expect(
 							i.Error(),
-						).To(MatchError(ContainSubstring("[ludwig]<%d>", key)))
+						).To(MatchError(ContainSubstring("<%d>", key)))
 						Expect(i.Valid()).To(BeFalse())
 						Expect(i.Close()).To(Succeed())
 						Expect(db.Close()).To(Succeed())
@@ -2574,10 +2674,8 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					indexFS := MustSucceed(fs.Sub("index"))
 					unaryFS := MustSucceed(fs.Sub("data"))
 					indexDB := MustSucceed(unary.Open(ctx, unary.Config{
-						FS:        indexFS,
-						MetaCodec: json.Codec,
+						FS: indexFS,
 						Channel: channel.Channel{
-							Name:     "Fred",
 							Key:      indexKey,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
@@ -2587,10 +2685,8 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						FileSize:        fileSizeLimit,
 					}))
 					db := MustSucceed(unary.Open(ctx, unary.Config{
-						FS:        unaryFS,
-						MetaCodec: json.Codec,
+						FS: unaryFS,
 						Channel: channel.Channel{
-							Name:     "Armisen",
 							Key:      dataKey,
 							DataType: telem.Float32T,
 							Index:    indexKey,
@@ -2600,39 +2696,51 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					}))
 					db.SetIndex(indexDB.Index())
 
-					indexW, _ := MustSucceed2(indexDB.OpenWriter(
+					indexW := MustSucceed(indexDB.OpenWriter(
 						ctx,
 						unary.WriterConfig{
-							Start:   1 * telem.SecondTS,
-							Subject: control.Subject{Key: "test"},
+							Start: 1 * telem.SecondTS,
 						},
 					))
-					MustSucceed(indexW.Write(telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5)))
+					MustSucceed2(
+						indexW.WriteUnless(
+							telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
+							nil,
+						),
+					)
 					MustSucceed(indexW.Commit(ctx))
-					MustSucceed(indexW.Write(telem.NewSeriesSecondsTSV(6, 7, 8)))
+					MustSucceed2(
+						indexW.WriteUnless(telem.NewSeriesSecondsTSV(6, 7, 8), nil),
+					)
 					MustSucceed(indexW.Commit(ctx))
-					MustSucceed(indexW.Close())
+					Expect(indexW.Close()).To(Succeed())
 					Expect(
 						indexFS.List("."),
-					).To(HaveLen(5 /* meta, index, counter, and 2 data files*/))
+					).To(HaveLen(4 /* index, counter, and 2 data files*/))
 
-					unaryW, _ := MustSucceed2(db.OpenWriter(
+					unaryW := MustSucceed(db.OpenWriter(
 						ctx,
 						unary.WriterConfig{
-							Start:   1 * telem.SecondTS,
-							Subject: control.Subject{Key: "test"},
+							Start: 1 * telem.SecondTS,
 						},
 					))
-					MustSucceed(unaryW.Write(telem.NewSeriesV[float32](1, 2, 3, 4, 5)))
+					MustSucceed2(
+						unaryW.WriteUnless(
+							telem.NewSeriesV[float32](1, 2, 3, 4, 5),
+							nil,
+						),
+					)
 					// Rollover 1
 					MustSucceed(unaryW.Commit(ctx))
-					MustSucceed(unaryW.Write(telem.NewSeriesV[float32](6, 7, 8)))
+					MustSucceed2(
+						unaryW.WriteUnless(telem.NewSeriesV[float32](6, 7, 8), nil),
+					)
 					MustSucceed(unaryW.Commit(ctx))
-					MustSucceed(unaryW.Close())
+					Expect(unaryW.Close()).To(Succeed())
 					// Assert that we've rolled over the correct number of files
 					Expect(
 						unaryFS.List("."),
-					).To(HaveLen(4 /* meta, index, counter, and 1 data file*/))
+					).To(HaveLen(3 /* index, counter, and 1 data file*/))
 
 					tr := telem.TimeRange{
 						Start: 7 * telem.SecondTS,
@@ -2672,10 +2780,8 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					uFS1 := MustSucceed(fs.Sub("data1"))
 					uFS2 := MustSucceed(fs.Sub("data2"))
 					indexDB := MustSucceed(unary.Open(ctx, unary.Config{
-						FS:        indexFS,
-						MetaCodec: json.Codec,
+						FS: indexFS,
 						Channel: channel.Channel{
-							Name:     "GI",
 							Key:      indexKey,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
@@ -2683,10 +2789,8 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						FileSize: fileSizeLimit,
 					}))
 					db1 := MustSucceed(unary.Open(ctx, unary.Config{
-						FS:        uFS1,
-						MetaCodec: json.Codec,
+						FS: uFS1,
 						Channel: channel.Channel{
-							Name:     "Joe",
 							Key:      data1Key,
 							DataType: telem.Float32T,
 							Index:    indexKey,
@@ -2695,10 +2799,8 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					}))
 					db1.SetIndex(indexDB.Index())
 					db2 := MustSucceed(unary.Open(ctx, unary.Config{
-						FS:        uFS2,
-						MetaCodec: json.Codec,
+						FS: uFS2,
 						Channel: channel.Channel{
-							Name:     "Jon",
 							Key:      data2Key,
 							DataType: telem.Uint8T,
 							Index:    indexKey,
@@ -2707,80 +2809,89 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					}))
 					db2.SetIndex(indexDB.Index())
 
-					indexW, _ := MustSucceed2(indexDB.OpenWriter(
+					indexW := MustSucceed(indexDB.OpenWriter(
 						ctx,
 						unary.WriterConfig{
-							Start:   1 * telem.SecondTS,
-							Subject: control.Subject{Key: "test"},
+							Start: 1 * telem.SecondTS,
 						},
 					),
 					)
-					MustSucceed(indexW.Write(telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5)))
+					MustSucceed2(
+						indexW.WriteUnless(
+							telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
+							nil,
+						),
+					)
 					// Rollover 1
 					MustSucceed(indexW.Commit(ctx))
-					MustSucceed(indexW.Write(telem.NewSeriesSecondsTSV(6, 7, 8, 9, 10)))
+					MustSucceed2(
+						indexW.WriteUnless(
+							telem.NewSeriesSecondsTSV(6, 7, 8, 9, 10),
+							nil,
+						),
+					)
 					MustSucceed(indexW.Commit(ctx))
 					// Rollover 2
-					MustSucceed(indexW.Write(telem.NewSeriesSecondsTSV(11)))
+					MustSucceed2(indexW.WriteUnless(telem.NewSeriesSecondsTSV(11), nil))
 					MustSucceed(indexW.Commit(ctx))
 
-					MustSucceed(indexW.Close())
+					Expect(indexW.Close()).To(Succeed())
 					// Assert that we've rolled over the correct number of files
 					Expect(
 						indexFS.List("."),
-					).To(HaveLen(6 /* meta, index, counter, and 3 data files*/))
+					).To(HaveLen(5 /* index, counter, and 3 data files*/))
 
 					// Write to the first data channel
-					unaryW, _ := MustSucceed2(db1.OpenWriter(
+					unaryW := MustSucceed(db1.OpenWriter(
 						ctx,
 						unary.WriterConfig{
-							Start:   1 * telem.SecondTS,
-							Subject: control.Subject{Key: "test"},
+							Start: 1 * telem.SecondTS,
 						},
 					),
 					)
 
-					MustSucceed(
-						unaryW.Write(
+					MustSucceed2(
+						unaryW.WriteUnless(
 							telem.NewSeriesV[float32](1, 2, 3, 4, 5, 6, 7, 8, 9),
+							nil,
 						),
 					)
 					// Rollover 1
 					MustSucceed(unaryW.Commit(ctx))
 					// Rollover 2
-					MustSucceed(unaryW.Write(telem.NewSeriesV[float32](10)))
+					MustSucceed2(unaryW.WriteUnless(telem.NewSeriesV[float32](10), nil))
 					MustSucceed(unaryW.Commit(ctx))
 
-					MustSucceed(unaryW.Write(telem.NewSeriesV[float32](11)))
+					MustSucceed2(unaryW.WriteUnless(telem.NewSeriesV[float32](11), nil))
 					MustSucceed(unaryW.Commit(ctx))
 
-					MustSucceed(unaryW.Close())
+					Expect(unaryW.Close()).To(Succeed())
 					// Assert that we've rolled over the correct number of files
 					Expect(
 						uFS1.List("."),
-					).To(HaveLen(5 /* meta, index, counter, and 2 data files*/))
+					).To(HaveLen(4 /* index, counter, and 2 data files*/))
 
 					// Write to the second data channel
-					unaryW, _ = MustSucceed2(db2.OpenWriter(
+					unaryW = MustSucceed(db2.OpenWriter(
 						ctx,
 						unary.WriterConfig{
-							Start:   1 * telem.SecondTS,
-							Subject: control.Subject{Key: "test"},
+							Start: 1 * telem.SecondTS,
 						},
 					),
 					)
 
-					MustSucceed(
-						unaryW.Write(
+					MustSucceed2(
+						unaryW.WriteUnless(
 							telem.NewSeriesV[uint8](1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11),
+							nil,
 						),
 					)
 					MustSucceed(unaryW.Commit(ctx))
-					MustSucceed(unaryW.Close())
+					Expect(unaryW.Close()).To(Succeed())
 					// Assert that we've rolled over the correct number of files
 					Expect(
 						uFS2.List("."),
-					).To(HaveLen(4 /* meta, index, counter, and 1 data file*/))
+					).To(HaveLen(3 /* index, counter, and 1 data file*/))
 
 					tr := telem.TimeRange{
 						Start: 11 * telem.SecondTS,
@@ -2838,22 +2949,18 @@ var _ = Describe("Downsampled Iteration", func() {
 				fs = openFS()
 				indexKey := GenerateChannelKey()
 				indexDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("index")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("index")),
 					Channel: channel.Channel{
 						Key:      indexKey,
-						Name:     "index",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 						Index:    indexKey,
 					},
 				}))
 				dataDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("data")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("data")),
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
-						Name:     "data",
 						DataType: telem.Int64T,
 						Index:    indexKey,
 					},
@@ -2863,11 +2970,9 @@ var _ = Describe("Downsampled Iteration", func() {
 				stringIns, stringLogs = ObservedInstrumentation(zapcore.ErrorLevel)
 				stringDB = MustOpen(unary.Open(ctx, unary.Config{
 					FS:              MustSucceed(fs.Sub("strings")),
-					MetaCodec:       json.Codec,
 					Instrumentation: stringIns,
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
-						Name:     "strings",
 						DataType: telem.StringT,
 						Index:    indexKey,
 					},
@@ -3069,22 +3174,18 @@ var _ = Describe("Chunked Iteration", func() {
 				fs := openFS()
 				indexKey := GenerateChannelKey()
 				indexDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("index")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("index")),
 					Channel: channel.Channel{
 						Key:      indexKey,
-						Name:     "index",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 						Index:    indexKey,
 					},
 				}))
 				dataDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("data")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("data")),
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
-						Name:     "data",
 						DataType: telem.Int64T,
 						Index:    indexKey,
 					},
@@ -3137,8 +3238,9 @@ var _ = Describe("Chunked Iteration", func() {
 
 				// values returns the samples in the frame of iter, in order.
 				values := func(iter *unary.Iterator) []int64 {
-					var out []int64
-					for _, s := range iter.Value().Get(iter.Channel.Key).Series {
+					series := iter.Value().Get(iter.Channel.Key)
+					out := make([]int64, 0, series.Len())
+					for _, s := range series.Series {
 						out = append(out, s.Unmarshal[int64]()...)
 					}
 					return out
@@ -3208,7 +3310,7 @@ var _ = Describe("Chunked Iteration", func() {
 					Expect(iter.Next(ctx, 2*telem.Second)).To(BeTrue())
 					Expect(iter.Continue(ctx, 5*telem.SecondTS)).To(BeTrue())
 					Expect(iter.Value().Get(iter.Channel.Key).Series[0]).To(
-						telem.MatchSeriesDataV[int64](3, 4),
+						MatchSeriesDataV[int64](3, 4),
 					)
 					Expect(iter.View()).To(Equal(
 						(1 * telem.SecondTS).Range(5 * telem.SecondTS),
@@ -3217,4 +3319,88 @@ var _ = Describe("Chunked Iteration", func() {
 			})
 		})
 	}
+})
+
+var _ = Describe("Iterator cache", func() {
+	var (
+		rec       *Recorder
+		dataDBs   [2]*unary.DB
+		indexKey  uint32 = 1
+		bounds           = (2 * telem.SecondTS).Range(5 * telem.SecondTS)
+		indexRead        = func() int {
+			GinkgoHelper()
+			n := rec.Count(MatchOp(OpReadAt))
+			rec.Reset()
+			return n
+		}
+	)
+	BeforeEach(func(ctx SpecContext) {
+		mem := fs.NewMem()
+		rec = NewRecorder(MustSucceed(mem.Sub("index")))
+		indexDB := MustOpen(unary.Open(ctx, unary.Config{
+			FS: rec,
+			Channel: channel.Channel{
+				Key:      indexKey,
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+				Index:    indexKey,
+			},
+			Instrumentation: PanicLogger(),
+		}))
+		Expect(unary.Write(
+			ctx,
+			indexDB,
+			1*telem.SecondTS,
+			telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6),
+		)).To(Succeed())
+		for i := range dataDBs {
+			key := indexKey + 1 + uint32(i)
+			dataDBs[i] = MustOpen(unary.Open(ctx, unary.Config{
+				FS: MustSucceed(mem.Sub(fmt.Sprintf("data_%d", key))),
+				Channel: channel.Channel{
+					Key:      key,
+					DataType: telem.Int64T,
+					Index:    indexKey,
+				},
+				Instrumentation: PanicLogger(),
+			}))
+			dataDBs[i].SetIndex(indexDB.Index())
+			Expect(unary.Write(
+				ctx,
+				dataDBs[i],
+				1*telem.SecondTS,
+				telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6),
+			)).To(Succeed())
+		}
+		rec.Reset()
+	})
+
+	// read reads bounds from the data channel at i, and returns the index reads it
+	// made.
+	read := func(ctx SpecContext, i int, cache *index.Cache) int {
+		GinkgoHelper()
+		iter := MustSucceed(dataDBs[i].OpenIterator(unary.IteratorConfig{
+			Bounds: bounds,
+			Cache:  cache,
+		}))
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+		Expect(iter.Value().SeriesAt(0)).To(MatchSeriesDataV[int64](2, 3, 4))
+		Expect(iter.Close()).To(Succeed())
+		return indexRead()
+	}
+
+	It("Should resolve the lookups of a shared index once", func(ctx SpecContext) {
+		cache := index.NewCache()
+		Expect(read(ctx, 0, cache)).To(BeNumerically(">", 0))
+		Expect(read(ctx, 1, cache)).To(BeZero())
+	})
+
+	It(
+		"Should read the index for each iterator without a cache",
+		func(ctx SpecContext) {
+			Expect(read(ctx, 0, nil)).To(BeNumerically(">", 0))
+			Expect(read(ctx, 1, nil)).To(BeNumerically(">", 0))
+		},
+	)
 })

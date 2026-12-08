@@ -8,4 +8,4 @@
 // included in the file licenses/APL.txt.
 
 export { GROUP } from "@/schematic/node/safety/group";
-export { REGISTRY } from "@/schematic/node/safety/symbols";
+export { BUILTINS, NAMES } from "@/schematic/node/safety/symbols";

@@ -7,12 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type ranger } from "@synnaxlabs/client";
-import { Ranger } from "@synnaxlabs/pluto";
-import { dynamicWindow, staticWindow, TimeRange, type Window } from "@synnaxlabs/x";
+import type { ranger } from "@synnaxlabs/client";
+import { type LinePlot, Ranger } from "@synnaxlabs/pluto";
+import {
+  type color,
+  dynamicWindow,
+  staticWindow,
+  TimeSpan,
+  TimeStamp,
+  type Window,
+} from "@synnaxlabs/x";
 
-import { useGetState } from "@/session/range/selectors";
-import { RECENT_KEY, type State } from "@/session/range/slice";
+import { BUILTIN, type State } from "@/session/range/slice";
 
 /** @returns the reference a visualization stores to show the session range. */
 export const toRef = (state: State): ranger.Ref => {
@@ -21,13 +27,11 @@ export const toRef = (state: State): ranger.Ref => {
       return { variant: "key", key: state.key };
     case "dynamic":
       return { variant: "window", window: dynamicWindow(state.span) };
-    case "static":
-      return {
-        variant: "window",
-        window: staticWindow(new TimeRange(state.timeRange)),
-      };
   }
 };
+
+/** The reference that new plots and channels show: the shortest rolling window. */
+export const RECENT_REF: ranger.Ref = toRef(BUILTIN[0]);
 
 const windowsEqual = (a: Window, b: Window): boolean => {
   if (a.variant === "dynamic")
@@ -52,16 +56,6 @@ export const refsEqual = (a: ranger.Ref, b: ranger.Ref): boolean => {
 export const findKey = (ref: ranger.Ref, states: State[]): string | undefined =>
   states.find((s) => refsEqual(toRef(s), ref))?.key;
 
-/** @returns a getter for the reference to the selected range, or to the recent one. */
-export const useGetSelectedRef = (): (() => ranger.Ref) => {
-  const getState = useGetState();
-  return () => {
-    const state = getState() ?? getState(RECENT_KEY);
-    if (state == null) throw new Error("the recent range is missing from the session");
-    return toRef(state);
-  };
-};
-
 /**
  * @returns the window each reference shows, in order. A key reference resolves to the
  * time range the Core holds for it, and is left out until the Core answers.
@@ -74,5 +68,63 @@ export const useResolveWindows = (refs: ranger.Ref[]): Window[] => {
     if (r.variant === "window") return [r.window];
     const timeRange = found.get(r.key);
     return timeRange == null ? [] : [staticWindow(timeRange)];
+  });
+};
+
+const windowKey = (w: Window): string =>
+  w.variant === "dynamic"
+    ? `window:${w.timeSpan}`
+    : `window:${w.timeRange.start}:${w.timeRange.end}`;
+
+/** @returns the key that identifies a reference among the ranges of a plot. */
+export const keyOf = (ref: ranger.Ref): string =>
+  ref.variant === "key" ? ref.key : windowKey(ref.window);
+
+const windowLabel = (w: Window): string =>
+  w.variant === "dynamic"
+    ? `Rolling ${new TimeSpan(w.timeSpan).toString("semantic")}`
+    : TimeStamp.z.parse(w.timeRange.start).toString("preciseDate", "local");
+
+/**
+ * @returns the range a line plot shows for each reference, in order. A key reference is
+ * left out until the Core answers. A range zeroes at its custom T0 or its start, and a
+ * rolling window has no zero. colors holds the color of each reference, in order.
+ */
+export const useResolveRanges = (
+  refs: ranger.Ref[],
+  colors: color.Color[],
+): LinePlot.RangeSpec[] => {
+  const keys = refs.filter((r) => r.variant === "key").map((r) => r.key);
+  const { data } = Ranger.useResultMultiple(keys.length === 0 ? null : { keys });
+  const found = new Map((data ?? []).map((r) => [r.key, r]));
+  return refs.flatMap((r, i): LinePlot.RangeSpec[] => {
+    if (r.variant === "window") {
+      const { window } = r;
+      return [
+        {
+          key: windowKey(window),
+          window,
+          label: windowLabel(window),
+          color: colors[i],
+          zero:
+            window.variant === "static"
+              ? TimeStamp.z.parse(window.timeRange.start)
+              : undefined,
+        },
+      ];
+    }
+    const range = found.get(r.key);
+    if (range == null) return [];
+    const t0 = r.t0 == null ? undefined : new TimeStamp(r.t0);
+    return [
+      {
+        key: r.key,
+        window: staticWindow(range.timeRange),
+        label: range.name,
+        color: colors[i],
+        zero: t0 ?? range.timeRange.start,
+        customZero: t0 != null,
+      },
+    ];
   });
 };

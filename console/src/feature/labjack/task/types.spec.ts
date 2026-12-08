@@ -264,7 +264,7 @@ describe("writeConfigZ", () => {
     expect(result.success).toBe(false);
     if (!result.success) {
       expect(result.error.issues.length).toBeGreaterThan(0);
-      expect(result.error.issues[0].message).toContain("used on multiple channels");
+      expect(result.error.issues[0].message).toContain("used for multiple channels");
     }
   });
 
@@ -325,7 +325,7 @@ describe("writeConfigZ", () => {
   });
 
   it("should not migrate legacy v0 cmdKey shapes", () => {
-    // The Core migrates stored configs; the console only speaks generated shapes, so
+    // The Core migrates stored configs; the Console only speaks generated shapes, so
     // legacy cmdKey/stateKey fields are stripped rather than translated.
     const v0Config = {
       device: "labjack",
@@ -384,6 +384,54 @@ describe("deploy configs", () => {
       expect.objectContaining({
         path: ["channels"],
         message: "At least one enabled channel is required",
+      }),
+    );
+  });
+});
+
+describe("deploy negative channels", () => {
+  const deploy = (port: string, negChan?: number) =>
+    LabJack.Task.deployReadConfigZ.safeParse({
+      device: "labjack",
+      sampleRate: 10,
+      streamRate: 5,
+      channels: [
+        {
+          ...LabJack.Task.createReadChannel("analog"),
+          key: "1",
+          channel: 1,
+          port,
+          negChan,
+        },
+      ],
+    });
+
+  it("should accept a port that reads against ground", () => {
+    expect(deploy("AIN3").success).toBe(true);
+  });
+
+  it("should accept a port against its pair", () => {
+    expect(deploy("AIN2", 3).success).toBe(true);
+  });
+
+  it("should refuse a negative channel above AIN127", () => {
+    expect(deploy("AIN2", 199).success).toBe(false);
+  });
+
+  it("should name the pair of a port that reads differentially", () => {
+    expect(deploy("AIN2", 5).error?.issues).toContainEqual(
+      expect.objectContaining({
+        path: ["channels", 0, "negChan"],
+        message: "Negative channel must be ground or AIN3",
+      }),
+    );
+  });
+
+  it("should refuse a differential reading on a port with no pair", () => {
+    expect(deploy("AIN3", 4).error?.issues).toContainEqual(
+      expect.objectContaining({
+        path: ["channels", 0, "negChan"],
+        message: "AIN3 can only read against ground",
       }),
     );
   });

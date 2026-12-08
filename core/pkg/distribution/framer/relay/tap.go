@@ -11,213 +11,149 @@ package relay
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"sync/atomic"
 
-	"github.com/samber/lo"
-	"github.com/synnaxlabs/freighter/freightfluence"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
-	"github.com/synnaxlabs/synnax/pkg/storage/ts"
 	"github.com/synnaxlabs/x/address"
-	"github.com/synnaxlabs/x/change"
 	"github.com/synnaxlabs/x/confluence"
-	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"go.uber.org/zap"
 )
 
-// demand represents a demand for streaming data from a specific entity. this entity
+// demand represents a demand for streaming data from a specific entity. This entity
 // should generate a unique address (preferably through address.Rand) and use it
-// throughout its lifecycle. To update the requested keys, the entity should send a
-// demand with variant Label, and to remove the demand, it should send a demand with
-// variant DeleteChannel.
+// throughout its lifecycle. To update the requested keys, the entity sends a demand
+// with its keys. To remove the demand, it sends one with removed set.
 type demand struct {
-	change.Change[address.Address, Request]
+	// addr is the address of the entity.
+	addr address.Address
+	// keys are the channels that the entity demands.
+	keys channel.Keys
+	// removed is true when the entity no longer demands any channels.
+	removed bool
 	// ack, when non-nil, is closed by the tapper after it has fully applied this demand
-	// to all local taps. It lets a streamer acknowledge an open or a key update only
-	// once the relay is actually filtering its channels in, closing the window where a
-	// write could be dropped before the demand propagates. nil for demands that need no
+	// to its taps. It lets a streamer acknowledge an open or a key update only once the
+	// relay is actually filtering its channels in, closing the window where a write
+	// could be dropped before the demand propagates. nil for demands that need no
 	// acknowledgment.
 	ack chan struct{}
+	// state is the state of the entity's demands. nil for a removal.
+	state *demandState
 }
 
-// tap is a tap into a source of frames, whether another node's distribution relay or
-// the host's local storage engine. A tap streams the frames it receives to the relay's
-// delta until closed.
-type tap struct {
-	io.Closer
-	requests confluence.Inlet[Request]
+// demandState lets an entity withdraw its demands without waiting for the tapper. Its
+// state moves once, from pending to applied or to withdrawn.
+type demandState struct{ v atomic.Int32 }
+
+const (
+	demandPending int32 = iota
+	demandApplied
+	demandWithdrawn
+)
+
+// apply marks the demands applied and reports whether the tapper must apply them.
+func (s *demandState) apply() bool {
+	s.v.CompareAndSwap(demandPending, demandApplied)
+	return s.v.Load() == demandApplied
 }
 
-// setChannels replaces the set of channels the tap subscribes to by sending a request
-// to the underlying segment. Gateway taps apply the new set to every frame written
-// after setChannels returns (the cesium streamer drains pending requests before
-// filtering each frame), which is what lets a demand acknowledged by the tapper
-// guarantee its keys are already being filtered in (see demand.ack). Peer taps apply
-// the new set asynchronously over the network and carry no such guarantee.
-func (t tap) setChannels(keys channel.Keys) {
-	t.requests.Inlet() <- Request{Keys: keys}
+// withdraw reports whether the tapper never applied a demand of the entity. When it
+// returns true, the tapper skips the entity's queued demands.
+func (s *demandState) withdraw() bool {
+	return s.v.CompareAndSwap(demandPending, demandWithdrawn)
 }
 
-// tapper tracks readers demands for channel's to stream. It uses these demands to tap
-// into the relays of other nodes and the storage layer to receive frames. It then pipes
-// these frames to an outlet, which, in this case is the relay's delta.
+// tapper tracks the channels that readers demand to stream, and filters the frames that
+// the writers of this node write down to those channels for the relay's delta.
 type tapper struct {
-	// UnarySink is where we receive demands from, using them to update the set of
-	// relay's we tap into.
+	// UnarySink receives the demands of readers.
 	confluence.UnarySink[demand]
-	// AbstractUnarySource is where we send the frames received from open taps.
 	confluence.AbstractUnarySource[Response]
-	// freeWrites is where we receive writes from free channels in the distribution
-	// write pipeline.
-	freeWrites confluence.Outlet[Response]
+	writes confluence.Outlet[Response]
 	// demands track the current channels demanded by each entity.
 	demands map[address.Address]channel.Keys
-	// taps tracks the current taps we have open.
-	taps map[node.Key]tap
-	// freeTap is the always-open tap for free (virtual) channel writes. It is held
-	// directly, rather than only through taps, so updateTaps can apply free-channel
-	// key updates synchronously and lock-free (see freeWriteTap.keys).
-	freeTap *freeWriteTap
+	// tap is the always-open tap of writes. sink applies key updates to it
+	// synchronously and lock-free (see writeTap.keys).
+	tap      *writeTap
+	closeTap io.Closer
 	Config
 }
 
 func newTapper(config Config) confluence.Segment[demand, Response] {
 	t := &tapper{
-		Config:     config,
-		demands:    make(map[address.Address]channel.Keys),
-		taps:       make(map[node.Key]tap),
-		freeWrites: config.FreeWrites,
+		Config:  config,
+		demands: make(map[address.Address]channel.Keys),
+		writes:  config.Writes,
 	}
 	t.Sink = t.sink
 	return t
 }
 
-func (t *tapper) sink(ctx context.Context, d demand) error {
-	// update our demands, so we know what channels we want from what nodes
-	nodeDemands := t.updateDemands(d)
-	// open/close any taps we need to in order to meet the new demands
-	t.updateTaps(ctx, nodeDemands)
+// sink applies d. The tap filters in the demanded channels before d's ack closes, so a
+// write issued after the ack reaches the reader.
+func (t *tapper) sink(_ context.Context, d demand) error {
+	if !d.removed && !d.state.apply() {
+		if d.ack != nil {
+			close(d.ack)
+		}
+		return nil
+	}
+	t.tap.setKeys(t.updateDemands(d))
 	if d.ack != nil {
 		close(d.ack)
 	}
 	return nil
 }
 
-// updateDemands modifies the current set of locations that the relay needs to stream
-// channel data from.
-func (t *tapper) updateDemands(d demand) map[node.Key]channel.Keys {
-	if d.Variant == change.VariantDelete {
-		delete(t.demands, d.Key)
+// updateDemands applies d to the current demands and returns every demanded channel.
+func (t *tapper) updateDemands(d demand) channel.Keys {
+	if d.removed {
+		delete(t.demands, d.addr)
 	} else {
-		t.demands[d.Key] = d.Value.Keys
+		t.demands[d.addr] = d.keys
 	}
-	nodeDemands := make(map[node.Key]channel.Keys, len(t.taps))
-	for _, d := range t.demands {
-		for _, k := range d {
-			nodeDemands[k.Lease()] = append(nodeDemands[k.Lease()], k)
-		}
+	var keys channel.Keys
+	for _, demanded := range t.demands {
+		keys = append(keys, demanded...)
 	}
-	return nodeDemands
+	return keys
 }
 
-// Flow starts the tapper goroutines, which listen for demands that update relevant taps
-// into remote nodes, the host time-series db, or the free write pipeline.
+// Flow starts the tapper goroutines, which listen for demands that update the tap of
+// writes.
 func (t *tapper) Flow(sCtx signal.Context, opts ...confluence.Option) {
-	t.taps[node.KeyFree], _ = t.tapInto(sCtx, node.KeyFree, channel.Keys{})
+	t.tap = &writeTap{writes: t.writes}
+	_, t.closeTap = t.startTap(sCtx, t.tap, "write_tap")
 	t.UnarySink.Flow(sCtx, append(opts,
-		// Order is very important here, we need to make sure the tapper deferral runs
-		// before we close the inlet to the delta.
+		// The tapper's deferral must run before the inlet to the delta closes.
 		confluence.WithClosables(t.Out),
 		confluence.Defer(t.close),
 	)...)
 }
 
 func (t *tapper) close() {
-	if len(t.taps) > 1 {
-		panic("[relay] - tapper closed with open taps")
-	}
-	if err := t.taps[node.KeyFree].Close(); err != nil {
-		t.L.Error("failed to close free write tap", zap.Error(err))
+	if err := t.closeTap.Close(); err != nil {
+		t.L.Error("failed to close write tap", zap.Error(err))
 	}
 }
 
-func (t *tapper) updateTaps(
-	ctx context.Context,
-	nodeDemands map[node.Key]channel.Keys,
-) {
-	// Apply free-channel keys synchronously and lock-free. This is what lets a
-	// streamer's readiness acknowledgment guarantee its demanded free channels are
-	// already being filtered in by the time the ack fires.
-	t.freeTap.setKeys(nodeDemands[node.KeyFree])
-
-	// Open any new taps we may need
-	for nk, keys := range nodeDemands {
-		if nk.IsFree() {
-			continue
-		}
-		if _, ok := t.taps[nk]; !ok {
-			tc, err := t.tapInto(ctx, nk, keys)
-			if err != nil {
-				t.L.Error(
-					"failed to open new tap",
-					zap.Uint16("node", uint16(nk)),
-					zap.Error(err),
-				)
-			} else {
-				t.taps[nk] = tc
-			}
-		}
-	}
-
-	// Update or close any non-free taps. The free tap is driven by setKeys above and
-	// is never opened or closed here.
-	for nk, tc := range t.taps {
-		if nk.IsFree() {
-			continue
-		}
-		if keys, ok := nodeDemands[nk]; ok {
-			// If we still need the tap, send the updated key set
-			tc.setChannels(keys)
-		} else {
-			// This does a hard shutdown on the tap, cancelling its context and causing
-			// it to immediately exit.
-			if err := tc.Close(); err != nil {
-				t.L.Error("tap failed to close", zap.Error(err))
-			}
-			// If we need this tap again, we'll just open it again.
-			delete(t.taps, nk)
-		}
-	}
-}
-
-func (t *tapper) tapInto(
-	ctx context.Context,
-	nodeKey node.Key,
-	keys channel.Keys,
-) (tap, error) {
-	if nodeKey.IsFree() {
-		return t.tapIntoFreeWrites()
-	}
-	if nodeKey == t.HostResolver.HostKey() {
-		return t.tapIntoGateway(keys)
-	}
-	return t.tapIntoPeer(ctx, nodeKey)
-}
-
-// startTap wires the given segment's frames into the tapper's outlet and starts it,
-// returning the segment's request inlet and a closer that hard-shuts it down.
+// startTap wires the given segment's frames into the tapper's outlet and starts it
+// under a child of ctx, returning the segment's request inlet and a closer that
+// hard-shuts it down.
 func (t *tapper) startTap(
+	ctx context.Context,
 	seg confluence.Segment[Request, Response],
 	tapKey string,
 ) (confluence.Inlet[Request], io.Closer) {
 	requests := confluence.NewStream[Request](1)
 	seg.InFrom(requests)
 	seg.OutTo(t.Out)
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(t.Child(tapKey)))
+	sCtx, cancel := signal.WithCancel(
+		ctx,
+		signal.WithInstrumentation(t.Child(tapKey)),
+	)
 	seg.Flow(
 		sCtx,
 		confluence.RecoverWithErrOnPanic(),
@@ -226,75 +162,26 @@ func (t *tapper) startTap(
 	return requests, signal.NewHardShutdown(sCtx, cancel)
 }
 
-// tapIntoGateway opens a new tap over the host's local storage engine, subscribed to
-// the given channels.
-func (t *tapper) tapIntoGateway(keys channel.Keys) (tap, error) {
-	str, err := t.TS.NewTranslatedStreamer(
-		ts.StreamerConfig{Channels: keys.Storage()},
-		reqToStorage,
-		resFromStorage,
-	)
-	if err != nil {
-		return tap{}, err
-	}
-	requests, closer := t.startTap(str, "gateway_tap")
-	return tap{Closer: closer, requests: requests}, nil
-}
-
-// tapIntoPeer opens a new tap that sends requests and receives responses
-// over the given stream.
-func (t *tapper) tapIntoPeer(ctx context.Context, nodeKey node.Key) (tap, error) {
-	addr, err := t.HostResolver.Resolve(nodeKey)
-	if err != nil {
-		return tap{}, err
-	}
-	stream, err := t.Transport.Client().Stream(ctx, addr)
-	if err != nil {
-		return tap{}, err
-	}
-	receiver := &freightfluence.Receiver[Response]{Receiver: stream}
-	sender := &freightfluence.Sender[Request]{Sender: stream}
-	p := plumber.New()
-	p.SetSink[Request]("sender", sender)
-	p.SetSource[Response]("receiver", receiver)
-	seg := &plumber.Segment[Request, Response]{Pipeline: p}
-	lo.Must0(seg.RouteOutletFrom("receiver"))
-	lo.Must0(seg.RouteInletTo("sender"))
-	requests, closer := t.startTap(seg, fmt.Sprintf("peer_tap_%v", nodeKey))
-	return tap{Closer: closer, requests: requests}, nil
-}
-
-// tapIntoFreeWrites opens the always-on tap that filters free-channel writes from the
-// distribution write pipeline into the relay.
-func (t *tapper) tapIntoFreeWrites() (tap, error) {
-	f := &freeWriteTap{freeWrites: t.freeWrites}
-	t.freeTap = f
-	requests, closer := t.startTap(f, "free_write_tap")
-	return tap{Closer: closer, requests: requests}, nil
-}
-
-// freeWriteTap filters writes to free channels from the distribution write pipeline
-// into the relay's delta, keeping only the channels currently demanded by streamers.
-type freeWriteTap struct {
+// writeTap filters the frames that the writers of this node write into the relay's
+// delta, keeping only the channels currently demanded by streamers and the clocks that
+// their series name.
+type writeTap struct {
 	confluence.AbstractUnarySink[Request]
 	confluence.AbstractUnarySource[Response]
-	freeWrites confluence.Outlet[Response]
-	// keys is the set of free channels currently being filtered in. It is updated
-	// synchronously by the tapper (setKeys) and read on every free write, so it is an
-	// atomic pointer: the read path takes a single lock-free atomic load and the write
-	// path publishes a new set without blocking the tapper. nil means no free channels
-	// are demanded yet, in which case all free writes are filtered out.
+	writes confluence.Outlet[Response]
+	// keys holds the demanded channels. The tapper sets it while Flow reads it, so it
+	// is an atomic pointer that Flow loads without a lock. It is nil before the first
+	// demand, and the tap then drops every write.
 	keys atomic.Pointer[set.Set[channel.Key]]
 }
 
-// setKeys publishes the set of free channels the tap should filter in. It is safe
-// to call from the tapper goroutine concurrently with the tap's own read loop.
-func (f *freeWriteTap) setKeys(keys channel.Keys) {
+// setKeys sets the channels that the tap keeps.
+func (f *writeTap) setKeys(keys channel.Keys) {
 	s := set.New(keys...)
 	f.keys.Store(&s)
 }
 
-func (f *freeWriteTap) Flow(sCtx signal.Context, opts ...confluence.Option) {
+func (f *writeTap) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(f.Out)
 	sCtx.Go(func(ctx context.Context) error {
@@ -302,22 +189,28 @@ func (f *freeWriteTap) Flow(sCtx signal.Context, opts ...confluence.Option) {
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
-			case _, ok := <-f.In.Outlet():
-				// Free-channel keys are applied via setKeys, not through this inlet;
-				// we only watch it for closure.
-				if !ok {
-					return nil
-				}
-			case req := <-f.freeWrites.Outlet():
+			case req := <-f.writes.Outlet():
 				keys := f.keys.Load()
 				if keys == nil {
 					continue
 				}
-				req.Frame = req.Frame.KeepKeys(*keys)
-				if !req.Frame.Empty() {
-					f.Out.Inlet() <- req
+				req.Frame = req.Frame.KeepTimed(*keys, nil)
+				if req.Frame.Empty() {
+					continue
+				}
+				// A non-blocking send first keeps the select off the hot path.
+				select {
+				case f.Out.Inlet() <- req:
+				default:
+					if err := signal.SendUnderContext(
+						ctx,
+						f.Out.Inlet(),
+						req,
+					); err != nil {
+						return err
+					}
 				}
 			}
 		}
-	}, append(o.Signal, signal.WithKey("free-write-tap"))...)
+	}, append(o.Signal, signal.WithKey("write-tap"))...)
 }

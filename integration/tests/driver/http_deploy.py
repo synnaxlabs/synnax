@@ -11,13 +11,13 @@
 
 Verifies that task configs deploy on the start command: a start picks up the
 latest saved config, metadata-only saves never restart a running instance, and
-a running instance survives its row moving to another rack.
+a running instance survives its device and row moving to another rack.
 """
 
 from examples.http_sim import HTTPSim
 
 import synnax as sy
-from synnax import http
+from tests.driver.http_task import create_read_endpoint, read_channel_keys
 from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import cleanup_task, create_channel, create_index
 from x import random_name
@@ -32,8 +32,9 @@ class HTTPDeployOnStart(SimulatorCase):
            unchanged config never rebuilds the instance.
         2. Rename does not restart — a metadata-only save leaves the running
            instance streaming with its config hash untouched.
-        3. Rack move keeps instance running — moving the row to another rack
-           leaves the live instance streaming, and stop still reaches it.
+        3. Rack move keeps instance running — moving the device and row to
+           another rack leaves the live instance streaming, and stop still
+           reaches it.
     """
 
     sim_classes = [HTTPSim]
@@ -54,20 +55,21 @@ class HTTPDeployOnStart(SimulatorCase):
             device=self.device.key,
             rate=rate,
             endpoints=[
-                http.ReadEndpoint(
+                create_read_endpoint(
+                    self.client,
                     path="/api/v1/data",
-                    method="GET",
-                    fields=[
-                        http.ReadField(
-                            pointer="/temperature",
-                            channel=create_channel(
+                    bindings=[
+                        (
+                            sy.icd.FloatJSONField(
+                                name="temperature", pointer="/temperature"
+                            ),
+                            create_channel(
                                 self.client,
                                 name=ch_name,
                                 data_type=sy.DataType.FLOAT64,
                                 index=idx.key,
                             ),
-                            data_type=sy.DataType.FLOAT64,
-                        ),
+                        )
                     ],
                 ),
             ],
@@ -80,16 +82,8 @@ class HTTPDeployOnStart(SimulatorCase):
             self.fail(f"start failed: {status.message}")
         return status
 
-    def _channel_keys(self, task: sy.http.ReadTask) -> list[int]:
-        return [
-            field.channel
-            for ep in task.config.endpoints
-            for field in ep.fields
-            if field.channel != 0
-        ]
-
     def _assert_streaming(self, task: sy.http.ReadTask, label: str) -> None:
-        with self.client.open_streamer(self._channel_keys(task)) as streamer:
+        with self.client.open_streamer(read_channel_keys(task)) as streamer:
             frame = streamer.read(timeout=10)
             assert frame is not None, f"task is not streaming data {label}"
 
@@ -157,7 +151,8 @@ class HTTPDeployOnStart(SimulatorCase):
             cleanup_task(self.client, task)
 
     def test_rack_move_keeps_instance_running(self) -> None:
-        """Move the row to another rack and verify the instance keeps running."""
+        """Move the device and its task to another rack and verify the instance keeps
+        running."""
         self.log("Testing: Rack move leaves the live instance running")
         task = self._make_task("HTTP Deploy Move Test", "http_deploy_move_ch", 10)
         ghost = self.client.racks.create(name=f"deploy_ghost_{random_name()}")
@@ -165,8 +160,9 @@ class HTTPDeployOnStart(SimulatorCase):
             self.client.tasks.configure(task)
             self._start(task)
 
-            task._internal.rack = ghost.key
+            self._move_device(ghost.key)
             self.client.tasks.configure(task)
+            assert task._internal.rack == ghost.key, "task did not follow its device"
             self._assert_streaming(task, "after rack move")
             self.log("  Instance kept streaming after the rack move")
 
@@ -176,3 +172,9 @@ class HTTPDeployOnStart(SimulatorCase):
             self.log("  Stop reached the live instance")
         finally:
             cleanup_task(self.client, task)
+            self._move_device(self.device.rack)
+
+    def _move_device(self, rack: sy.rack.Key) -> None:
+        self.client.devices.dispatch(
+            self.device.key, sy.device.set_rack(sy.device.SetRackPayload(rack=rack))
+        )

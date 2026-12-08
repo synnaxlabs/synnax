@@ -35,6 +35,7 @@ struct Server::Impl {
     bool secure{};
     std::string cert_path;
     std::string key_path;
+    std::string client_ca_path;
     int port = 0;
     mutable std::mutex mu;
     std::vector<ReceivedRequest> requests;
@@ -49,8 +50,7 @@ struct Server::Impl {
         if (m == "DELETE") return Method::DEL;
         if (m == "PATCH") return Method::PATCH;
         if (m == "OPTIONS") return Method::OPTIONS;
-        if (m == "TRACE") return Method::TRACE;
-        if (m == "CONNECT") return Method::CONNECT;
+        if (m == "QUERY") return Method::QUERY_METHOD;
         throw std::runtime_error("unsupported HTTP method: " + m);
     }
 
@@ -77,7 +77,8 @@ struct Server::Impl {
         if (this->secure) {
             this->svr = std::make_unique<httplib::SSLServer>(
                 this->cert_path.c_str(),
-                this->key_path.c_str()
+                this->key_path.c_str(),
+                this->client_ca_path.empty() ? nullptr : this->client_ca_path.c_str()
             );
         } else {
             this->svr = std::make_unique<httplib::Server>();
@@ -111,6 +112,25 @@ struct Server::Impl {
                 res.set_redirect(route.redirect_to, route.status_code);
                 return;
             }
+            if (route.body_delay > x::telem::TimeSpan::ZERO()) {
+                res.status = route.status_code;
+                res.set_chunked_content_provider(
+                    route.content_type,
+                    [this, route](size_t, httplib::DataSink &sink) {
+                        std::unique_lock lock(this->stop_mu);
+                        this->stop_cv.wait_for(lock, route.body_delay.chrono(), [this] {
+                            return !this->running.load();
+                        });
+                        sink.write(
+                            route.response_body.data(),
+                            route.response_body.size()
+                        );
+                        sink.done();
+                        return true;
+                    }
+                );
+                return;
+            }
             if (route.remaining_failures > 0 && counter->fetch_sub(1) <= 0) {
                 res.status = 200;
                 res.set_content(R"({"status":"ok"})", route.content_type);
@@ -141,10 +161,8 @@ struct Server::Impl {
                 break;
             case Method::HEAD:
                 throw std::runtime_error("httplib does not support HEAD methods");
-            case Method::TRACE:
-                throw std::runtime_error("httplib does not support TRACE methods");
-            case Method::CONNECT:
-                throw std::runtime_error("httplib does not support CONNECT methods");
+            case Method::QUERY_METHOD:
+                throw std::runtime_error("httplib does not support QUERY methods");
         }
     }
 };
@@ -154,6 +172,7 @@ Server::Server(const ServerConfig &config): impl(std::make_unique<Impl>()) {
     this->impl->secure = config.secure;
     this->impl->cert_path = config.cert_path;
     this->impl->key_path = config.key_path;
+    this->impl->client_ca_path = config.client_ca_path;
     this->impl->routes = config.routes;
     this->impl->create_server();
 }

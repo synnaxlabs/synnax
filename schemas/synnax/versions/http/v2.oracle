@@ -10,38 +10,71 @@
 import "schemas/synnax/versions/channel/v0"
 import "schemas/synnax/versions/device/v0"
 import "schemas/synnax/versions/task/v2"
+import "schemas/x/versions/http/v0"
+import "schemas/x/versions/payload/v0"
 import "schemas/x/versions/telem/v0"
 
 Method enum {
-    get     = "GET"
-    head    = "HEAD"
-    post    = "POST"
-    put     = "PUT"
-    delete  = "DELETE"
-    patch   = "PATCH"
-    options = "OPTIONS"
-    trace   = "TRACE"
-    connect = "CONNECT"
+    get     = "GET" {
+        @doc value "reads a resource."
+    }
+    head    = "HEAD" {
+        @doc value "reads the headers of a resource, with no body."
+    }
+    post    = "POST" {
+        @doc value "submits data to a resource."
+    }
+    put     = "PUT" {
+        @doc value "replaces a resource."
+    }
+    delete  = "DELETE" {
+        @doc value "removes a resource."
+    }
+    patch   = "PATCH" {
+        @doc value "changes part of a resource."
+    }
+    options = "OPTIONS" {
+        @doc value "asks which communication options a resource supports."
+    }
+    trace   = "TRACE" {
+        @doc value "asks the server to echo the request it receives."
+    }
+    connect = "CONNECT" {
+        @doc value "opens a tunnel to the server."
+    }
 
     @doc value "is the HTTP method used when requesting an endpoint."
 }
 
 TimeFormat enum {
-    iso8601  = "iso8601"
-    unix_sec = "unix_sec"
-    unix_ms  = "unix_ms"
-    unix_us  = "unix_us"
-    unix_ns  = "unix_ns"
+    iso8601  = "iso8601" {
+        @doc value "is an ISO 8601 string."
+    }
+    unix_sec = "unix_sec" {
+        @doc value "is a count of seconds since the Unix epoch."
+    }
+    unix_ms  = "unix_ms" {
+        @doc value "is a count of milliseconds since the Unix epoch."
+    }
+    unix_us  = "unix_us" {
+        @doc value "is a count of microseconds since the Unix epoch."
+    }
+    unix_ns  = "unix_ns" {
+        @doc value "is a count of nanoseconds since the Unix epoch."
+    }
 
     @doc value "is the encoding of a timestamp value within a JSON body."
 }
 
 Header struct {
     name  string = "" {
-        @doc value "is the header name, unique within a request."
+        @doc value         "is the header name, unique within a request."
+        @go validate       pattern "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" "Header name must be a token: letters, digits, and !#$%&'*+-.^_`|~"
+        @validate required
     }
     value string = "" {
-        @doc value "is the header value."
+        @doc value   "is the header value."
+        @go validate pattern "^([^[:cntrl:]]|[[:blank:]])*$" "Header value must not hold a line break or other control character"
     }
 
     @doc value  "is a single HTTP header sent with a request."
@@ -50,7 +83,8 @@ Header struct {
 
 QueryParam struct {
     parameter string = "" {
-        @doc value "is the parameter name, unique within a request."
+        @doc value         "is the parameter name, unique within a request."
+        @validate required
     }
     value     string = "" {
         @doc value "is the parameter value."
@@ -89,19 +123,19 @@ ReadField struct {
     channel     channel.Key = 0 {
         @doc value "is the Synnax channel the extracted value is written to."
     }
-    pointer     string = "" {
+    pointer     payload.Pointer = "" {
         @doc value "is the JSON Pointer to the value within the response body."
     }
     data_type   telem.DataType = "float64" {
         @doc value "is the data type of the extracted value."
     }
-    time_format TimeFormat?    {
+    time_format TimeFormat?     {
         @doc value """
             is the encoding of the JSON value when the target channel holds timestamps.
             Required for timestamp channels.
         """
     }
-    enum_values EnumEntry[]    {
+    enum_values EnumEntry[]     {
         @doc value "maps string labels in the response to numeric channel values."
     }
 
@@ -117,7 +151,7 @@ ReadEndpoint struct {
     method       Method = get {
         @doc value "is the HTTP method used to poll the endpoint."
     }
-    path         string = "" {
+    path         http.Path = "" {
         @doc value "is the URL path appended to the device's base URL."
     }
     headers      Header[]     {
@@ -147,7 +181,7 @@ ReadConfig struct extends task.PersistConfig {
     device    device.Key = "" {
         @doc value "is the key of the HTTP server device to poll."
     }
-    rate      telem.Rate = 1 {
+    rate      telem.Rate = 1Hz {
         @doc value "is the polling rate applied to all endpoints, in Hertz."
     }
     endpoints ReadEndpoint[] {
@@ -158,27 +192,38 @@ ReadConfig struct extends task.PersistConfig {
         configures an HTTP read task, which polls one or more endpoints on an HTTP
         server device and writes extracted JSON values to Synnax channels.
     """
+    @go entry   "http_read_config"
     @go marshal
     @go migrate
 }
 
 JSONType enum {
-    number  = "number"
-    string  = "string"
-    boolean = "boolean"
+    number  = "number" {
+        @doc value "writes the value as a JSON number."
+    }
+    string  = "string" {
+        @doc value "writes the value as a JSON string."
+    }
+    boolean = "boolean" {
+        @doc value "writes the value as a JSON boolean."
+    }
 
     @doc value "is the JSON type a channel value is serialized as in a request body."
 }
 
 GeneratorType enum {
-    uuid      = "uuid"
-    timestamp = "timestamp"
+    uuid      = "uuid" {
+        @doc value "produces a new UUID for each request."
+    }
+    timestamp = "timestamp" {
+        @doc value "produces the time of the request."
+    }
 
     @doc value "is the kind of value produced for a generated write field."
 }
 
 ChannelField struct {
-    pointer     string = "" {
+    pointer     payload.Pointer = "" {
         @doc value """
             is the JSON Pointer where the channel value is placed in the body. An empty
             pointer sends the bare value as the entire body, in which case the endpoint
@@ -197,13 +242,13 @@ ChannelField struct {
     data_type   telem.DataType = "float64" {
         @doc value "is the data type of the command channel."
     }
-    time_format TimeFormat?    {
+    time_format TimeFormat?     {
         @doc value """
             is the output encoding when the command channel holds timestamps. An unset
             format is ISO 8601.
         """
     }
-    enum_values EnumEntry[]    {
+    enum_values EnumEntry[]     {
         @doc value """
             maps numeric channel values to string labels. Only valid when json_type is
             'string'.
@@ -219,7 +264,7 @@ BaseWriteField struct {
         @doc value "uniquely identifies the field within the endpoint."
         @key
     }
-    pointer string = "" {
+    pointer payload.Pointer = "" {
         @doc value "is the JSON Pointer where the value is placed in the body."
     }
 
@@ -269,7 +314,7 @@ WriteEndpoint struct {
     method       Method = post {
         @doc value "is the HTTP method used to send the request."
     }
-    path         string = "" {
+    path         http.Path = "" {
         @doc value "is the URL path appended to the device's base URL."
     }
     headers      Header[]     {
@@ -301,6 +346,7 @@ WriteConfig struct extends task.StartConfig {
         configures an HTTP write task, which sends an HTTP request whenever a value is
         written to an endpoint's command channel.
     """
+    @go entry   "http_write_config"
     @go imex    body
     @go marshal
     @go migrate
@@ -308,6 +354,7 @@ WriteConfig struct extends task.StartConfig {
 
 ScanConfig struct extends task.ScanConfig {
     @doc value  "configures an HTTP scan task."
+    @go entry   "http_scan_config"
     @go imex    body
     @go marshal
     @go migrate

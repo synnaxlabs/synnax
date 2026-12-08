@@ -13,6 +13,7 @@ from examples.http_sim import HTTPSim
 
 import synnax as sy
 from console.case import ConsoleCase
+from tests.driver.http_task import create_read_endpoint
 from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import create_channel, create_index, delete_channels
 
@@ -82,15 +83,17 @@ class HTTPLegacyDevice(SimulatorCase, ConsoleCase):
     def test_driver_connects(self) -> None:
         """The Driver health checks the legacy device and reports it connected."""
         self.log("Testing: Driver connects the legacy device")
-        status_key = str(sy.ontology.ID(type="device", key=self.legacy.key))
-        timer = sy.Timer()
-        while True:
-            statuses = self.client.statuses.retrieve(keys=[status_key])
-            if statuses and statuses[0].variant == "success":
-                break
-            if timer.elapsed() > STATUS_TIMEOUT:
-                self.fail(f"Legacy device never connected, last status {statuses}")
-            sy.sleep(1)
+        owner = sy.device.resource_id(self.legacy.key)
+        last = "[]"
+
+        def connected() -> bool | None:
+            nonlocal last
+            statuses = self.client.statuses.retrieve(owners=[owner])
+            last = str(statuses)
+            return True if statuses and statuses[0].variant == "success" else None
+
+        if sy.poll(connected, timeout=STATUS_TIMEOUT, interval=1) is None:
+            self.fail(f"Legacy device never connected, last status {last}")
 
     def test_read_task_reads(self) -> None:
         """A read task on the legacy device delivers data with the default cap."""
@@ -108,14 +111,15 @@ class HTTPLegacyDevice(SimulatorCase, ConsoleCase):
             device=self.legacy.key,
             rate=10,
             endpoints=[
-                sy.http.ReadEndpoint(
+                create_read_endpoint(
+                    self.client,
                     path="/api/v1/data",
-                    method="GET",
-                    fields=[
-                        sy.http.ReadField(
-                            pointer="/temperature",
-                            channel=key,
-                            data_type=sy.DataType.FLOAT64,
+                    bindings=[
+                        (
+                            sy.icd.FloatJSONField(
+                                name="temperature", pointer="/temperature"
+                            ),
+                            key,
                         )
                     ],
                 )
@@ -136,7 +140,7 @@ class HTTPLegacyDevice(SimulatorCase, ConsoleCase):
         modal = self.page.locator(layout.MODAL_SELECTOR)
         modal.wait_for(state="visible", timeout=5000)
         modal.get_by_role("tab", name="Health check", exact=True).click(timeout=5000)
-        modal.get_by_placeholder("/health").wait_for(state="visible", timeout=5000)
+        modal.get_by_label("Path", exact=True).wait_for(state="visible", timeout=5000)
         assert not layout.get_toggle("Validate body"), "Validate body should be off"
         modal.get_by_role("tab", name="Advanced", exact=True).click(timeout=5000)
         cap = layout.get_input_field("Concurrent requests")

@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, type log, type project } from "@synnaxlabs/client";
-import { compare, uuid, verbs } from "@synnaxlabs/x";
+import type { channel, log, project } from "@synnaxlabs/client";
+import { array, verbs } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
 import { Scope } from "@/log/scope";
 
 const RESOURCE_NAME = "log";
+const PLURAL_RESOURCE_NAME = "logs";
 
 export type UseDeleteParams = log.Key | log.Key[];
 
@@ -24,10 +25,26 @@ export const { use, useEnsure, useTombstone, createSelector } = Flux.createRetri
   log.Log
 >({
   name: RESOURCE_NAME,
-  retrieve: async ({ client, query }) => await client.logs.retrieve(query),
-  onChange: ({ client, query }, handler) => client.logs.onChange(query, handler),
-  getCached: ({ client, query }) => client.logs.getCached(query),
+  retrieve: async ({ client, query }) => await client.logs.retrieve(query.key),
+  onChange: ({ client, query }, handler) =>
+    client.logs.watch(query.key).onChange(handler),
+  getCached: ({ client, query }) => client.logs.watch(query.key).getCached(),
   awaitCreation: true,
+});
+
+export type RetrieveMultipleQuery = {
+  keys: log.Key[];
+};
+
+export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRetrieve<
+  RetrieveMultipleQuery,
+  log.Log[]
+>({
+  name: PLURAL_RESOURCE_NAME,
+  retrieve: async ({ client, query: { keys } }) => await client.logs.retrieve(keys),
+  onChange: ({ client, query: { keys } }, handler) =>
+    client.logs.watch(keys).onChange(handler),
+  getCached: ({ client, query: { keys } }) => client.logs.watch(keys).getCached(),
 });
 
 export interface KeyParams {
@@ -44,7 +61,7 @@ export const useChannels = Scope.bindHook(createSelector(({ channels }) => chann
 export const useChannelKeys = Scope.bindHook(
   createSelector(
     ({ channels }) => channels.map((e) => e.channel),
-    (a, b) => compare.arraysEqual(a, b),
+    (a, b) => array.equal(a, b),
   ),
 );
 
@@ -69,9 +86,11 @@ export const useIsHidingChannelNames = Scope.bindHook(
   createSelector(({ channelNamesHidden }) => channelNamesHidden),
 );
 
-export const useIsHidingReceiptTimestamp = Scope.bindHook(
-  createSelector(({ receiptTimestampHidden }) => receiptTimestampHidden),
+export const useIsHidingTimestamps = Scope.bindHook(
+  createSelector(({ timestampsHidden }) => timestampsHidden),
 );
+
+export const useTimeZone = Scope.bindHook(createSelector(({ timeZone }) => timeZone));
 
 export const {
   useDispatch,
@@ -98,14 +117,14 @@ export const { useUpdate: useDelete } = Flux.createUpdate<UseDeleteParams>({
 });
 
 export interface CreateParams extends log.New {
-  project?: project.Key;
+  project: project.Key;
 }
 
 export const { useUpdate: useCreate } = Flux.createUpdate<CreateParams, log.Log>({
   name: RESOURCE_NAME,
   verbs: verbs.CREATE,
   update: async ({ client, data, onOptimisticComplete }) =>
-    await client.logs.create(data.project ?? uuid.ZERO, data, {
+    await client.logs.create(data, {
       onOptimistic: async ([optimistic]) => await onOptimisticComplete(optimistic),
     }),
 });
@@ -115,9 +134,8 @@ export interface RenameParams extends Pick<log.Log, "key" | "name"> {}
 export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   name: RESOURCE_NAME,
   verbs: verbs.RENAME,
-  update: async ({ client, data, onOptimisticComplete }) => {
+  update: async ({ client, data }) => {
     const { key, name } = data;
-    await onOptimisticComplete(data);
     await client.logs.rename(key, name);
     return data;
   },

@@ -9,29 +9,30 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import { type Group } from "@/schematic/node/group";
+import type { Group } from "@/schematic/node/group";
 
 export const GROUP: Group = {
   key: "general",
+  scope: "schematic_symbol",
   name: "General",
   Icon: Icon.Channel,
   symbols: [
-    "value",
-    "string_display",
-    "gauge",
-    "scale",
-    "setpoint",
-    "text_box",
-    "off_page_reference",
+    "box",
     "button",
-    "select",
-    "switch",
+    "circle",
+    "gauge",
     "input",
     "light",
-    "state_indicator",
-    "polygon",
-    "circle",
-    "box",
     "line",
+    "off_page_reference",
+    "polygon",
+    "scale",
+    "select",
+    "setpoint",
+    "state_indicator",
+    "string_display",
+    "switch",
+    "text_box",
+    "value",
   ],
 };

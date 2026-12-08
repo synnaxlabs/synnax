@@ -18,8 +18,8 @@ import { Session } from "@/session";
 export interface PickFilesParams {
   /** Titles the native dialog. */
   title: string;
-  /** Restricts the picker to files with this extension, without the leading dot. */
-  extension: string;
+  /** Restricts the picker to files with these extensions, without the leading dot. */
+  extension: string | string[];
   /** Whether the picker allows multiple file selection. */
   multiple?: boolean;
 }
@@ -42,14 +42,29 @@ export interface PickedFile {
 /** Reads a picked file's contents into raw bytes. */
 export const toBytes = async (
   data: Uint8Array<ArrayBuffer> | File,
-): Promise<Uint8Array<ArrayBuffer>> =>
-  data instanceof Uint8Array ? data : new Uint8Array(await data.arrayBuffer());
+): Promise<Uint8Array<ArrayBuffer>> => {
+  if (data instanceof Uint8Array) return data;
+  // WebKit can settle File.arrayBuffer() inside a ResizeObserver callback, so a render
+  // that waits on the bytes resizes elements the observer already passed. A read
+  // through the file's stream settles outside the callback.
+  return new Uint8Array(await new Response(data.stream()).arrayBuffer());
+};
+
+/** Wraps bytes in a stream, for a download. */
+export const toStream = (bytes: Uint8Array): ReadableStream<Uint8Array> =>
+  new ReadableStream({
+    start: (controller) => {
+      controller.enqueue(bytes);
+      controller.close();
+    },
+  });
 
 // The Tauri dialog wants a named filter group; the name is just the dialog's label for
-// the extension.
-const tauriFilters = (extension: string) => [
-  { name: extension.toUpperCase(), extensions: [extension] },
-];
+// the extensions.
+const tauriFilters = (extension: string | string[]) => {
+  const extensions = array.toArray(extension);
+  return [{ name: extensions.join(", ").toUpperCase(), extensions }];
+};
 
 /**
  * Resolves a settle callback after the user appears to have dismissed a file picker but
@@ -92,7 +107,10 @@ const pickFilesBrowser = ({
     const input = document.createElement("input");
     input.type = "file";
     if (multiple) input.multiple = true;
-    input.accept = `.${extension}`;
+    input.accept = array
+      .toArray(extension)
+      .map((ext) => `.${ext}`)
+      .join(",");
     let settled = false;
     const settle = (value: PickedFile[] | null) => {
       if (settled) return;

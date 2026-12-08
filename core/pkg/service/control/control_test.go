@@ -15,10 +15,12 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/control"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -29,7 +31,9 @@ import (
 func createChannel(ctx SpecContext, name string) channel.Channel {
 	GinkgoHelper()
 	ch := channel.Channel{Name: name, DataType: telem.Float64T, Virtual: true}
-	Expect(channelSvc.NewWriter(nil).Create(ctx, &ch)).To(Succeed())
+	Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return channelSvc.NewWriter(tx).Create(ctx, &ch)
+	})).To(Succeed())
 	return ch
 }
 
@@ -56,13 +60,13 @@ func openControlStreamer(ctx SpecContext) confluence.Outlet[framer.StreamerRespo
 	Expect(channelSvc.NewRetrieve().
 		Where(channel.MatchNames("sy_control")).
 		Entry(&ch).
-		Exec(ctx, nil),
+		Exec(ctx, dist.DB),
 	).To(Succeed())
 	streamer := MustSucceed(framerSvc.NewStreamer(ctx, framer.StreamerConfig{
 		Keys:        channel.Keys{ch.Key()},
 		SendOpenAck: true,
 	}))
-	requests, responses := confluence.Attach(streamer, 10)
+	requests, responses := confluencetestutil.Attach(streamer, 10)
 	sCtx, cancel := signal.Isolated()
 	shutdown := signal.NewHardShutdown(sCtx, cancel)
 	DeferCleanup(func() {
@@ -102,11 +106,11 @@ var _ = Describe("Control", func() {
 			Expect(channelSvc.NewRetrieve().
 				Where(channel.MatchNames("sy_control")).
 				Entry(&ch).
-				Exec(ctx, nil),
+				Exec(ctx, dist.DB),
 			).To(Succeed())
 			Expect(ch.Virtual).To(BeTrue())
 			Expect(ch.Free()).To(BeTrue())
-			Expect(ch.Internal).To(BeTrue())
+			Expect(channelSvc.IsBuiltin(ch.Key())).To(BeTrue())
 			Expect(ch.DataType).To(Equal(telem.JSONT))
 		})
 	})

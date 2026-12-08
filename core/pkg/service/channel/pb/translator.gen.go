@@ -12,10 +12,18 @@
 package pb
 
 import (
+	"uuid"
+
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
 	controlpb "github.com/synnaxlabs/x/control/pb"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/filter"
+	filterpb "github.com/synnaxlabs/x/filter/pb"
+	xpb "github.com/synnaxlabs/x/pb"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -34,11 +42,15 @@ func OperationToPB(r channel.Operation) (*Operation, error) {
 }
 
 // OperationFromPB converts Operation to Operation.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
 func OperationFromPB(pb *Operation) (channel.Operation, error) {
 	var r channel.Operation
 	if pb == nil {
 		return r, nil
 	}
+	defaults.Prefill(&r)
 	var err error
 	r.Type, err = OperationTypeFromPB(pb.Type)
 	if err != nil {
@@ -46,6 +58,7 @@ func OperationFromPB(pb *Operation) (channel.Operation, error) {
 	}
 	r.ResetChannel = channel.Key(pb.ResetChannel)
 	r.Duration = telem.TimeSpan(pb.Duration)
+	defaults.FillGroups(&r)
 	return r, nil
 }
 
@@ -87,27 +100,39 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 	}
 	pb := &Channel{
 		Name:        r.Name,
-		Leaseholder: uint32(r.Leaseholder),
 		DataType:    string(r.DataType),
 		IsIndex:     r.IsIndex,
 		LocalKey:    uint32(r.LocalKey),
 		LocalIndex:  uint32(r.LocalIndex),
 		Virtual:     r.Virtual,
-		Internal:    r.Internal,
 		Expression:  r.Expression,
+		Description: r.Description,
+		Leaseholder: uint32(r.Leaseholder),
 		Concurrency: concurrencyVal,
 		Operations:  operationsVal,
+	}
+	if r.Group != nil {
+		v := r.Group.String()
+		pb.Group = &v
 	}
 	return pb, nil
 }
 
 // ChannelFromPB converts Channel to Channel.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
 func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	var r channel.Channel
 	if pb == nil {
 		return r, nil
 	}
+	defaults.Prefill(&r)
 	var err error
+	r.Leaseholder, err = xpb.Narrow[node.Key](pb.Leaseholder)
+	if err != nil {
+		return channel.Channel{}, err
+	}
 	r.Concurrency, err = controlpb.ConcurrencyFromPB(pb.Concurrency)
 	if err != nil {
 		return channel.Channel{}, err
@@ -117,14 +142,21 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 		return channel.Channel{}, err
 	}
 	r.Name = pb.Name
-	r.Leaseholder = node.Key(pb.Leaseholder)
 	r.DataType = telem.DataType(pb.DataType)
 	r.IsIndex = pb.IsIndex
 	r.LocalKey = channel.LocalKey(pb.LocalKey)
 	r.LocalIndex = channel.LocalKey(pb.LocalIndex)
 	r.Virtual = pb.Virtual
-	r.Internal = pb.Internal
 	r.Expression = pb.Expression
+	r.Description = pb.Description
+	if pb.Group != nil {
+		v, err := uuid.Parse(*pb.Group)
+		if err != nil {
+			return channel.Channel{}, err
+		}
+		r.Group = &v
+	}
+	defaults.FillGroups(&r)
 	return r, nil
 }
 
@@ -147,6 +179,505 @@ func ChannelsFromPB(pbs []*Channel) ([]channel.Channel, error) {
 	for i, pb := range pbs {
 		var err error
 		result[i], err = ChannelFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// CommandStatePairToPB converts CommandStatePair to CommandStatePair.
+func CommandStatePairToPB(r channel.CommandStatePair) (*CommandStatePair, error) {
+	pb := &CommandStatePair{
+		Command: uint32(r.Command),
+	}
+	if r.State != nil {
+		v := uint32(*r.State)
+		pb.State = &v
+	}
+	return pb, nil
+}
+
+// CommandStatePairFromPB converts CommandStatePair to CommandStatePair.
+func CommandStatePairFromPB(pb *CommandStatePair) (channel.CommandStatePair, error) {
+	var r channel.CommandStatePair
+	if pb == nil {
+		return r, nil
+	}
+	r.Command = channel.Key(pb.Command)
+	if pb.State != nil {
+		v := channel.Key(*pb.State)
+		r.State = &v
+	}
+	return r, nil
+}
+
+// CommandStatePairsToPB converts a slice of CommandStatePair to CommandStatePair.
+func CommandStatePairsToPB(rs []channel.CommandStatePair) ([]*CommandStatePair, error) {
+	result := make([]*CommandStatePair, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = CommandStatePairToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// CommandStatePairsFromPB converts a slice of CommandStatePair to CommandStatePair.
+func CommandStatePairsFromPB(pbs []*CommandStatePair) ([]channel.CommandStatePair, error) {
+	result := make([]channel.CommandStatePair, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = CommandStatePairFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// KeySetToPB converts filter.Set[channel.Key] to KeySet.
+func KeySetToPB(r filter.Set[channel.Key]) (*KeySet, error) {
+	pb := &KeySet{}
+	if r.Eq != nil {
+		v := uint32(*r.Eq)
+		pb.Eq = &v
+	}
+	if r.In != nil {
+		pb.In = &KeyList{Values: lo.Map(r.In, func(v channel.Key, _ int) uint32 { return uint32(v) })}
+	}
+	return pb, nil
+}
+
+// KeySetFromPB converts KeySet to filter.Set[channel.Key].
+func KeySetFromPB(pb *KeySet) (filter.Set[channel.Key], error) {
+	var r filter.Set[channel.Key]
+	if pb == nil {
+		return r, nil
+	}
+	if pb.Eq != nil {
+		v := channel.Key(*pb.Eq)
+		r.Eq = &v
+	}
+	if pb.In != nil {
+		r.In = xpb.ListValues(lo.Map(pb.In.Values, func(v uint32, _ int) channel.Key { return channel.Key(v) }))
+	}
+	return r, nil
+}
+
+// KeySetsToPB converts a slice of filter.Set[channel.Key] to KeySet.
+func KeySetsToPB(rs []filter.Set[channel.Key]) ([]*KeySet, error) {
+	result := make([]*KeySet, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = KeySetToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// KeySetsFromPB converts a slice of KeySet to filter.Set[channel.Key].
+func KeySetsFromPB(pbs []*KeySet) ([]filter.Set[channel.Key], error) {
+	result := make([]filter.Set[channel.Key], len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = KeySetFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// NodeKeySetToPB converts filter.Set[node.Key] to NodeKeySet.
+func NodeKeySetToPB(r filter.Set[node.Key]) (*NodeKeySet, error) {
+	pb := &NodeKeySet{}
+	if r.Eq != nil {
+		v := uint32(*r.Eq)
+		pb.Eq = &v
+	}
+	if r.In != nil {
+		pb.In = &NodeKeyList{Values: lo.Map(r.In, func(v node.Key, _ int) uint32 { return uint32(v) })}
+	}
+	return pb, nil
+}
+
+// NodeKeySetFromPB converts NodeKeySet to filter.Set[node.Key].
+func NodeKeySetFromPB(pb *NodeKeySet) (filter.Set[node.Key], error) {
+	var r filter.Set[node.Key]
+	if pb == nil {
+		return r, nil
+	}
+	if pb.Eq != nil {
+		v, err := xpb.Narrow[node.Key](*pb.Eq)
+		if err != nil {
+			return filter.Set[node.Key]{}, err
+		}
+		r.Eq = &v
+	}
+	if pb.In != nil {
+		vals, err := func() ([]node.Key, error) {
+			result := make([]node.Key, len(pb.In.Values))
+			for i, v := range pb.In.Values {
+				var err error
+				if result[i], err = xpb.Narrow[node.Key](v); err != nil {
+					return nil, err
+				}
+			}
+			return result, nil
+		}()
+		if err != nil {
+			return filter.Set[node.Key]{}, err
+		}
+		r.In = xpb.ListValues(vals)
+	}
+	return r, nil
+}
+
+// NodeKeySetsToPB converts a slice of filter.Set[node.Key] to NodeKeySet.
+func NodeKeySetsToPB(rs []filter.Set[node.Key]) ([]*NodeKeySet, error) {
+	result := make([]*NodeKeySet, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = NodeKeySetToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// NodeKeySetsFromPB converts a slice of NodeKeySet to filter.Set[node.Key].
+func NodeKeySetsFromPB(pbs []*NodeKeySet) ([]filter.Set[node.Key], error) {
+	result := make([]filter.Set[node.Key], len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = NodeKeySetFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// TelemDataTypeSetToPB converts filter.Set[telem.DataType] to TelemDataTypeSet.
+func TelemDataTypeSetToPB(r filter.Set[telem.DataType]) (*TelemDataTypeSet, error) {
+	pb := &TelemDataTypeSet{}
+	if r.Eq != nil {
+		v := string(*r.Eq)
+		pb.Eq = &v
+	}
+	if r.In != nil {
+		pb.In = &TelemDataTypeList{Values: lo.Map(r.In, func(v telem.DataType, _ int) string { return string(v) })}
+	}
+	return pb, nil
+}
+
+// TelemDataTypeSetFromPB converts TelemDataTypeSet to filter.Set[telem.DataType].
+func TelemDataTypeSetFromPB(pb *TelemDataTypeSet) (filter.Set[telem.DataType], error) {
+	var r filter.Set[telem.DataType]
+	if pb == nil {
+		return r, nil
+	}
+	if pb.Eq != nil {
+		v := telem.DataType(*pb.Eq)
+		r.Eq = &v
+	}
+	if pb.In != nil {
+		r.In = xpb.ListValues(lo.Map(pb.In.Values, func(v string, _ int) telem.DataType { return telem.DataType(v) }))
+	}
+	return r, nil
+}
+
+// TelemDataTypeSetsToPB converts a slice of filter.Set[telem.DataType] to TelemDataTypeSet.
+func TelemDataTypeSetsToPB(rs []filter.Set[telem.DataType]) ([]*TelemDataTypeSet, error) {
+	result := make([]*TelemDataTypeSet, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = TelemDataTypeSetToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// TelemDataTypeSetsFromPB converts a slice of TelemDataTypeSet to filter.Set[telem.DataType].
+func TelemDataTypeSetsFromPB(pbs []*TelemDataTypeSet) ([]filter.Set[telem.DataType], error) {
+	result := make([]filter.Set[telem.DataType], len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = TelemDataTypeSetFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// StringSetToPB converts filter.Set[string] to StringSet.
+func StringSetToPB(r filter.Set[string]) (*StringSet, error) {
+	pb := &StringSet{}
+	if r.Eq != nil {
+		pb.Eq = r.Eq
+	}
+	if r.In != nil {
+		pb.In = &StringList{Values: r.In}
+	}
+	return pb, nil
+}
+
+// StringSetFromPB converts StringSet to filter.Set[string].
+func StringSetFromPB(pb *StringSet) (filter.Set[string], error) {
+	var r filter.Set[string]
+	if pb == nil {
+		return r, nil
+	}
+	if pb.Eq != nil {
+		r.Eq = pb.Eq
+	}
+	if pb.In != nil {
+		r.In = xpb.ListValues(pb.In.Values)
+	}
+	return r, nil
+}
+
+// StringSetsToPB converts a slice of filter.Set[string] to StringSet.
+func StringSetsToPB(rs []filter.Set[string]) ([]*StringSet, error) {
+	result := make([]*StringSet, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = StringSetToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// StringSetsFromPB converts a slice of StringSet to filter.Set[string].
+func StringSetsFromPB(pbs []*StringSet) ([]filter.Set[string], error) {
+	result := make([]filter.Set[string], len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = StringSetFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// WhereToPB converts Where to Where.
+func WhereToPB(r channel.Where) (*Where, error) {
+	pb := &Where{}
+	if r.And != nil {
+		vals, err := WheresToPB(r.And)
+		if err != nil {
+			return nil, err
+		}
+		pb.And = &WhereList{Values: vals}
+	}
+	if r.Or != nil {
+		vals, err := WheresToPB(r.Or)
+		if err != nil {
+			return nil, err
+		}
+		pb.Or = &WhereList{Values: vals}
+	}
+	if r.Not != nil {
+		var err error
+		pb.Not, err = WhereToPB(*r.Not)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if r.Key != nil {
+		var err error
+		pb.Key, err = KeySetToPB(*r.Key)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if r.Name != nil {
+		var err error
+		pb.Name, err = filterpb.StringToPB(*r.Name)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if r.Leaseholder != nil {
+		var err error
+		pb.Leaseholder, err = NodeKeySetToPB(*r.Leaseholder)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if r.DataType != nil {
+		var err error
+		pb.DataType, err = TelemDataTypeSetToPB(*r.DataType)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if r.IsIndex != nil {
+		var err error
+		pb.IsIndex, err = filterpb.BoolToPB(*r.IsIndex)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if r.Builtin != nil {
+		var err error
+		pb.Builtin, err = filterpb.BoolToPB(*r.Builtin)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if r.Virtual != nil {
+		pb.Virtual = r.Virtual
+	}
+	if r.Path != nil {
+		var err error
+		pb.Path, err = StringSetToPB(*r.Path)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if r.Groups != nil {
+		pb.Groups = &GroupKeyList{Values: lo.Map(r.Groups, func(u group.Key, _ int) string { return uuid.UUID(u).String() })}
+	}
+	if r.Grouped != nil {
+		pb.Grouped = r.Grouped
+	}
+	return pb, nil
+}
+
+// WhereFromPB converts Where to Where.
+func WhereFromPB(pb *Where) (channel.Where, error) {
+	var r channel.Where
+	if pb == nil {
+		return r, nil
+	}
+	if pb.And != nil {
+		vals, err := WheresFromPB(pb.And.Values)
+		if err != nil {
+			return channel.Where{}, err
+		}
+		r.And = xpb.ListValues(vals)
+	}
+	if pb.Or != nil {
+		vals, err := WheresFromPB(pb.Or.Values)
+		if err != nil {
+			return channel.Where{}, err
+		}
+		r.Or = xpb.ListValues(vals)
+	}
+	if pb.Not != nil {
+		val, err := WhereFromPB(pb.Not)
+		if err != nil {
+			return channel.Where{}, err
+		}
+		r.Not = &val
+	}
+	if pb.Key != nil {
+		val, err := KeySetFromPB(pb.Key)
+		if err != nil {
+			return channel.Where{}, err
+		}
+		r.Key = &val
+	}
+	if pb.Name != nil {
+		val, err := filterpb.StringFromPB(pb.Name)
+		if err != nil {
+			return channel.Where{}, err
+		}
+		r.Name = &val
+	}
+	if pb.Leaseholder != nil {
+		val, err := NodeKeySetFromPB(pb.Leaseholder)
+		if err != nil {
+			return channel.Where{}, err
+		}
+		r.Leaseholder = &val
+	}
+	if pb.DataType != nil {
+		val, err := TelemDataTypeSetFromPB(pb.DataType)
+		if err != nil {
+			return channel.Where{}, err
+		}
+		r.DataType = &val
+	}
+	if pb.IsIndex != nil {
+		val, err := filterpb.BoolFromPB(pb.IsIndex)
+		if err != nil {
+			return channel.Where{}, err
+		}
+		r.IsIndex = &val
+	}
+	if pb.Builtin != nil {
+		val, err := filterpb.BoolFromPB(pb.Builtin)
+		if err != nil {
+			return channel.Where{}, err
+		}
+		r.Builtin = &val
+	}
+	if pb.Virtual != nil {
+		r.Virtual = pb.Virtual
+	}
+	if pb.Path != nil {
+		val, err := StringSetFromPB(pb.Path)
+		if err != nil {
+			return channel.Where{}, err
+		}
+		r.Path = &val
+	}
+	if pb.Groups != nil {
+		vals, err := func() ([]group.Key, error) {
+			result := make([]group.Key, len(pb.Groups.Values))
+			for i, s := range pb.Groups.Values {
+				parsed, err := uuid.Parse(s)
+				if err != nil {
+					return nil, err
+				}
+				result[i] = group.Key(parsed)
+			}
+			return result, nil
+		}()
+		if err != nil {
+			return channel.Where{}, err
+		}
+		r.Groups = xpb.ListValues(vals)
+	}
+	if pb.Grouped != nil {
+		r.Grouped = pb.Grouped
+	}
+	return r, nil
+}
+
+// WheresToPB converts a slice of Where to Where.
+func WheresToPB(rs []channel.Where) ([]*Where, error) {
+	result := make([]*Where, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = WhereToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// WheresFromPB converts a slice of Where to Where.
+func WheresFromPB(pbs []*Where) ([]channel.Where, error) {
+	result := make([]channel.Where, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = WhereFromPB(pb)
 		if err != nil {
 			return nil, err
 		}

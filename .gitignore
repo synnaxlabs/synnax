@@ -24,6 +24,9 @@ oracle/lsp/extensions/vscode/out/
 .eslintcache
 .vercel
 .astro
+# Copied by scripts/pack_licenses_ts.mjs before each pack.
+/*/ts/LICENSE
+/*/ts/licenses/
 
 # |||| GO / COMPILED ||||
 
@@ -58,6 +61,9 @@ __pycache__/
 .coverage.*
 coverage.xml
 htmlcov/
+# Copied by hatch_build.py in each package at build time.
+/*/py/LICENSE
+/*/py/licenses/
 
 # |||| BAZEL ||||
 
@@ -75,10 +81,6 @@ htmlcov/
 
 # Generated clangd/IntelliSense database (e.g. Hedron compile-commands refresh).
 compile_commands.json
-
-# Lock file for the local boringssl->openssl shim module; only its MODULE.bazel matters
-# as a local_path_override target, never run bazel inside that directory.
-vendor/boringssl/MODULE.bazel.lock
 
 # |||| DATA ||||
 
@@ -102,6 +104,8 @@ integration/integration
 core/synnax
 core/pkg/driver/assets/*
 !core/pkg/driver/assets/.gitkeep
+core/pkg/console/update/*
+!core/pkg/console/update/.gitkeep
 console/src-tauri/release.tauri.conf.json
 
 # |||| PROFILING ||||

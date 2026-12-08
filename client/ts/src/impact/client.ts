@@ -1,0 +1,178 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { UnaryClient } from "@synnaxlabs/freighter";
+import { caseconv } from "@synnaxlabs/x";
+
+import { channel } from "@/channel";
+import { type PlanChangedError, ValidationError } from "@/errors";
+import type { group } from "@/group";
+import {
+  applyRequestZ,
+  type Change,
+  type Effect,
+  type Plan,
+  planRequestZ,
+  planZ,
+  responseZ,
+} from "@/impact/types.gen";
+import { resource } from "@/resource";
+
+/** A pick for the record of an entry of a plan. */
+export interface Pick {
+  /** record is the record of the entry. */
+  record: resource.ID;
+  /** effect is the pick for the record. */
+  effect: Effect;
+}
+
+/** The picks of {@link Client.plan}. */
+export interface PlanOptions {
+  /** picks has at most one pick for each record. */
+  picks?: Pick[];
+}
+
+/** The token and picks of {@link Client.apply}. A missing token skips the check. */
+export interface ApplyOptions extends PlanOptions {
+  /** token is the token of the plan that the caller saw. */
+  token?: string;
+}
+
+const wirePicks = (picks: Pick[] = []): Record<string, Effect> => {
+  const byRecord: Record<string, Effect> = {};
+  for (const { record, effect } of picks) {
+    const key = resource.idToString(record);
+    if (key in byRecord) throw new ValidationError(`two picks for the record ${key}`);
+    byRecord[key] = effect;
+  }
+  return byRecord;
+};
+
+/** The transports of a {@link Client}. */
+export interface ClientConfig {
+  /** unary sends plans, and retries one that does not reach the Core. */
+  unary: UnaryClient;
+  /** unaryNoRetry sends applies, so an apply makes one attempt. */
+  unaryNoRetry: UnaryClient;
+}
+
+/**
+ * Lists every record that a change to records touches, such as a delete, a move, or a
+ * rename, and carries the change out.
+ */
+export class Client {
+  private readonly unary: UnaryClient;
+  private readonly unaryNoRetry: UnaryClient;
+
+  constructor({ unary, unaryNoRetry }: ClientConfig) {
+    this.unary = unary;
+    this.unaryNoRetry = unaryNoRetry;
+  }
+
+  /**
+   * Returns the plan of every record that change touches with the picks of options: an
+   * entry for each record, and the token that {@link Client.apply} checks. A delete
+   * pick on a channel adds the records that hold it. Writes nothing. Throws a
+   * {@link ValidationError} when two picks name one record, and an `AccessDeniedError`
+   * that names no record when the plan holds a record that the caller cannot retrieve.
+   */
+  async plan(change: Change, { picks }: PlanOptions = {}): Promise<Plan> {
+    const res = await this.unary.send(
+      "/impact/plan",
+      { change, picks: wirePicks(picks) },
+      planRequestZ,
+      responseZ,
+    );
+    return res.plan;
+  }
+
+  /**
+   * Carries out change with the picks of options and returns the plan of the entries
+   * that it applied. With a token, it throws a {@link PlanChangedError} before any
+   * write when the plan is no longer the one that the token names. It makes one
+   * attempt, so a caller waits for at most one request. Throws a
+   * {@link ValidationError} when two picks name one record, and an `AccessDeniedError`
+   * that names no record, and writes nothing, when the plan holds a record that the
+   * caller cannot retrieve.
+   */
+  async apply(change: Change, { token, picks }: ApplyOptions = {}): Promise<Plan> {
+    const res = await this.unaryNoRetry.send(
+      "/impact/apply",
+      { change, token, picks: wirePicks(picks) },
+      applyRequestZ,
+      responseZ,
+    );
+    return res.plan;
+  }
+}
+
+/** Returns the change that deletes the channels with keys. */
+export const deleteChannels = (keys: channel.Key[]): Change => ({
+  type: "delete",
+  records: keys.map((key) => channel.resourceID(key)),
+});
+
+/**
+ * Returns the change that deletes the channel folders with keys and the tombstones in
+ * them.
+ */
+export const deleteGroups = (keys: group.Key[]): Change => ({
+  type: "delete_groups",
+  groups: keys,
+});
+
+/**
+ * Returns the change that moves the channels, folders, and tombstones in the channel
+ * folders with keys to their parents, then deletes the folders.
+ */
+export const ungroupGroups = (keys: group.Key[]): Change => ({
+  type: "ungroup_groups",
+  groups: keys,
+});
+
+/**
+ * Returns the change that moves the channels with keys to the channel folder to, or out
+ * of any folder when to is absent, and heals each tombstone at a new path.
+ */
+export const moveChannels = (keys: channel.Key[], to?: group.Key): Change => ({
+  type: "move_channels",
+  channels: keys,
+  group: to,
+});
+
+/**
+ * Returns the change that renames the channel with key to name, and heals the tombstone
+ * at its new path.
+ */
+export const renameChannel = (key: channel.Key, name: string): Change => ({
+  type: "rename_channel",
+  channel: key,
+  name,
+});
+
+/** Returns the change that renames the channel folder with key to name. */
+export const renameGroup = (key: group.Key, name: string): Change => ({
+  type: "rename_group",
+  group: key,
+  name,
+});
+
+/**
+ * Returns the change that moves the channel folders with keys into the channel folder
+ * parent, or to the top when parent is absent.
+ */
+export const moveGroups = (keys: group.Key[], parent?: group.Key): Change => ({
+  type: "move_groups",
+  groups: keys,
+  parent,
+});
+
+/** Returns the plan as it is now, which error carries. */
+export const planOf = (error: PlanChangedError): Plan =>
+  planZ.parse(caseconv.snakeToCamel(JSON.parse(error.plan), { schema: planZ }));

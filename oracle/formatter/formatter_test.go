@@ -137,6 +137,23 @@ var _ = Describe("Format", func() {
 			Expect(format(once)).To(Equal(once))
 		})
 
+		It("should format an action that aliases a struct", func() {
+			source := "Node struct {\n  action Set  =  patch.Set\n  action B {}\n}\n"
+			Expect(format(source)).To(Equal(
+				"Node struct {\n    action Set = patch.Set\n\n    action B {}\n}\n",
+			))
+		})
+
+		It("should format the doc body of an action alias", func() {
+			source := "Node struct {\n  action Set = patch.Set {\n" +
+				"  @doc value \"sets a cell.\"\n  }\n  action B {}\n}\n"
+			Expect(format(source)).To(Equal(
+				"Node struct {\n    action Set = patch.Set {\n" +
+					"        @doc value \"sets a cell.\"\n    }\n\n" +
+					"    action B {}\n}\n",
+			))
+		})
+
 		It("should preserve a single extends clause on an action", func() {
 			source := "Node struct {\n  name string\n\n  action Rename extends Named {\n    key string\n  }\n}\n"
 			result := format(source)
@@ -238,6 +255,18 @@ var _ = Describe("Format", func() {
 			).To(ContainSubstring("AxisKey enum extends XAxisKey, YAxisKey {}"))
 		})
 
+		It("should format an enum that narrows another", func() {
+			Expect(format("Kept enum of telem.DataType   omit {\n  json\n}\n")).
+				To(Equal("Kept enum of telem.DataType omit {\n    json\n}\n"))
+			Expect(format(
+				"DataType enum of telem.DataType {\n  int16\n" +
+					"  float64 { @doc value \"is a float.\" }\n}\n",
+			)).To(Equal(
+				"DataType enum of telem.DataType {\n    int16\n    float64 {\n" +
+					"        @doc value \"is a float.\"\n    }\n}\n",
+			))
+		})
+
 		It("should format an enum with domains", func() {
 			source := "Status enum {\n  ACTIVE = 1\n  INACTIVE = 2\n\n  @go output \"core/pkg/status\"\n}\n"
 			result := format(source)
@@ -286,6 +315,20 @@ var _ = Describe("Format", func() {
 			result := format(source)
 			Expect(result).To(ContainSubstring("@validate"))
 			Expect(result).To(ContainSubstring("@doc"))
+		})
+
+		It("should keep the expressions of an inline domain block", func() {
+			source := "User struct {\n    name string @validate {\n        required\n        max_length 255\n    }\n}\n"
+			Expect(format(source)).To(Equal(
+				"User struct {\n    name string {\n        @validate {\n            required\n            max_length 255\n        }\n    }\n}\n",
+			))
+		})
+
+		It("should inline an inline domain block with one expression", func() {
+			source := "User struct {\n    name string @validate {\n        required\n    }\n}\n"
+			Expect(format(source)).To(Equal(
+				"User struct {\n    name string @validate required\n}\n",
+			))
 		})
 
 		It("should format domain without content", func() {
@@ -401,6 +444,99 @@ var _ = Describe("Format", func() {
 		It("should collapse repeated blank lines between leading comments", func() {
 			result := format("// Copyright 2026\n\n\n\n// Tombstone: removed.\n")
 			Expect(result).To(Equal("// Copyright 2026\n\n// Tombstone: removed.\n"))
+		})
+
+		It("should preserve a comment on its own line before a field", func() {
+			source := "User struct {\n    // is the name.\n    name string\n}\n"
+			Expect(format(source)).To(Equal(source))
+		})
+
+		It("should preserve a comment on its own line before a definition", func() {
+			source := "A struct {}\n\n// B is a struct.\nB struct {}\n"
+			Expect(format(source)).To(Equal(source))
+		})
+
+		It("should preserve the comment of a field that follows an omission", func() {
+			source := "U struct extends P {\n    /* n */ name string\n    -key\n}\n"
+			Expect(format(source)).To(ContainSubstring("/* n */"))
+		})
+
+		It("should preserve the comment of a domain that precedes a field", func() {
+			source := "V struct {\n    /* g */ @go output \"x\"\n    name string\n}\n"
+			Expect(format(source)).To(ContainSubstring("/* g */"))
+		})
+
+		It("should not move a trailing field comment onto the next field", func() {
+			source := "User struct {\n    name string // the name\n    age int32\n}\n"
+			Expect(format(source)).ToNot(ContainSubstring("// the name\n    age"))
+		})
+
+		It("should not move a trailing definition comment onto the next one", func() {
+			source := "A struct {} // deprecated\n\nB struct {}\n"
+			Expect(format(source)).ToNot(ContainSubstring("// deprecated\nB"))
+		})
+
+		It("should keep the comment of an import with that import", func() {
+			source := "import \"a\"\nimport \"c\"\n// about b\nimport \"b\"\n"
+			Expect(format(source)).To(Equal(
+				"import \"a\"\n// about b\nimport \"b\"\nimport \"c\"\n",
+			))
+		})
+
+		DescribeTable("should keep a comment before a closing brace",
+			func(source string) {
+				Expect(format(source)).To(Equal(source))
+			},
+			Entry("struct", "A struct {\n    x int32\n    // c\n}\n"),
+			Entry("empty struct", "A struct {\n    // c\n}\n"),
+			Entry("enum", "A enum {\n    a = 1\n    // c\n}\n"),
+			Entry("empty enum", "A enum {\n    // c\n}\n"),
+			Entry(
+				"enum value",
+				"A enum {\n    a = 1 {\n        @go name \"x\"\n        // c\n    }\n}\n",
+			),
+			Entry(
+				"field body",
+				"A struct {\n    x int32 {\n        @doc value \"x\"\n        // c\n    }\n}\n",
+			),
+			Entry(
+				"action",
+				"A struct {\n    action Run {\n        x int32\n        // c\n    }\n}\n",
+			),
+			Entry("alias", "A = B {\n    @go omit\n    // c\n}\n"),
+			Entry("type definition", "A int32 {\n    @go omit\n    // c\n}\n"),
+			Entry("union", "A union on type {\n    b B\n    // c\n}\n"),
+			Entry(
+				"named variant",
+				"A union on type {\n    b B {\n        @go omit\n        // c\n    }\n}\n",
+			),
+			Entry(
+				"inline variant",
+				"A union on type {\n    b {\n        x int32\n        // c\n    }\n}\n",
+			),
+			Entry("filter", "A filter B {\n    x int32\n    // c\n}\n"),
+			Entry(
+				"empty action",
+				"A struct {\n    action Run {\n        // c\n    }\n}\n",
+			),
+			Entry("empty alias", "A = B {\n    // c\n}\n"),
+			Entry("empty type definition", "A int32 {\n    // c\n}\n"),
+			Entry("empty union", "A union on type {\n    // c\n}\n"),
+			Entry(
+				"empty named variant",
+				"A union on type {\n    b B {\n        // c\n    }\n}\n",
+			),
+			Entry(
+				"empty inline variant",
+				"A union on type {\n    b {\n        // c\n    }\n}\n",
+			),
+			Entry("empty filter", "A filter B {\n    // c\n}\n"),
+		)
+
+		It("should keep a comment at the end of the file", func() {
+			source := "A struct {}\n\n// c\n"
+			Expect(format(source)).To(Equal(source))
+			Expect(format("A struct {}\n// c\n")).To(Equal(source))
 		})
 
 		It("should leave glued leading comments glued", func() {
@@ -550,6 +686,30 @@ var _ = Describe("Format", func() {
 			Expect(result).To(ContainSubstring("count int32 = 7 {"))
 		})
 
+		It("should keep the spelling of a duration default", func() {
+			result := format("Item struct {\n  t telem.TimeSpan = 1m30s\n}\n")
+			Expect(result).To(ContainSubstring("t telem.TimeSpan = 1m30s"))
+		})
+
+		It("should keep the spelling of a duration rule value", func() {
+			result := format(
+				"Item struct {\n  t telem.TimeSpan { @validate multiple_of 1m30s }\n}\n",
+			)
+			Expect(result).To(ContainSubstring("@validate multiple_of 1m30s"))
+		})
+
+		It("should keep the spelling of a rate default", func() {
+			result := format("Item struct {\n  r telem.Rate = 1.5kHz\n}\n")
+			Expect(result).To(ContainSubstring("r telem.Rate = 1.5kHz"))
+		})
+
+		It("should keep the spelling of a rate rule value", func() {
+			result := format(
+				"Item struct {\n  r telem.Rate { @validate max 1MHz }\n}\n",
+			)
+			Expect(result).To(ContainSubstring("@validate max 1MHz"))
+		})
+
 		It("should format an empty array default", func() {
 			result := format("Item struct {\n  vals float64[] = []\n}\n")
 			Expect(result).To(ContainSubstring("vals float64[] = []"))
@@ -690,6 +850,18 @@ var _ = Describe("Format", func() {
 			Expect(format(result)).To(Equal(result))
 		})
 
+		It("should format a triple-quoted doc with blank lines in CRLF source", func() {
+			source := "Thing struct {\r\n" +
+				"    @doc value \"\"\"\r\n" +
+				"        is an example:\r\n" +
+				"\r\n" +
+				"        more text.\r\n" +
+				"    \"\"\"\r\n" +
+				"}\r\n"
+			lf := strings.ReplaceAll(source, "\r\n", "\n")
+			Expect(format(source)).To(Equal(format(lf)))
+		})
+
 		It("should re-fill short prose lines to the line limit", func() {
 			source := "Symbol struct {\n" +
 				"    key string {\n" +
@@ -724,6 +896,44 @@ var _ = Describe("Format", func() {
 		})
 	})
 
+	Describe("Filter Definitions", func() {
+		It("should format an empty filter", func() {
+			Expect(
+				format("Where filter Range {}\n"),
+			).To(Equal("Where filter Range {}\n"))
+		})
+
+		It("should align bare and typed lines", func() {
+			source := "Where   filter   Range {\n  key\n  name\n" +
+				"  overlaps telem.TimeRange\n  labels label.Key[]\n}\n"
+			Expect(format(source)).To(Equal("Where filter Range {\n" +
+				"    key\n" +
+				"    name\n" +
+				"    overlaps telem.TimeRange\n" +
+				"    labels   label.Key[]\n" +
+				"}\n"))
+		})
+
+		It("should format line and filter domains", func() {
+			source := "Where filter Range {\n  overlaps telem.TimeRange {\n" +
+				"    @doc value \"matches overlaps.\"\n  }\n" +
+				"  @response type APIRange\n}\n"
+			result := format(source)
+			Expect(result).To(ContainSubstring(
+				"    overlaps telem.TimeRange {\n" +
+					"        @doc value \"matches overlaps.\"\n    }\n",
+			))
+			Expect(result).To(ContainSubstring("\n\n    @response type APIRange\n}"))
+		})
+
+		It("should be idempotent", func() {
+			source := "Where filter Range {\n  key\n  labels label.Key[] {\n" +
+				"    @doc value \"matches labels.\"\n  }\n}\n"
+			once := format(source)
+			Expect(format(once)).To(Equal(once))
+		})
+	})
+
 	Describe("Union Definitions", func() {
 		It("should format an empty union", func() {
 			Expect(
@@ -755,6 +965,46 @@ var _ = Describe("Format", func() {
 			source := "Base struct {\n  k string\n}\nA struct {}\nB struct {}\nFoo union on type extends Base {\n  a A\n  b B\n}\n"
 			result := format(source)
 			Expect(result).To(ContainSubstring("Foo union on type extends Base {"))
+		})
+
+		It("should format actions after the variants of a union", func() {
+			source := "A struct {}\nFoo union on type {\n  action Rename {\n    name string\n  }\n  a A\n  action Reset {}\n  @doc value \"is a foo.\"\n}\n"
+			Expect(format(source)).To(Equal(
+				"A struct {}\n\nFoo union on type {\n    a A\n\n" +
+					"    action Rename {\n        name string\n    }\n\n" +
+					"    action Reset {}\n\n" +
+					"    @doc value \"is a foo.\"\n}\n",
+			))
+		})
+
+		It("should format variant omits before the variants of a union", func() {
+			source := "A struct {}\nFoo union on type extends v0.Foo {\n" +
+				"  a A\n  -b\n  -c\n}\n"
+			Expect(format(source)).To(Equal(
+				"A struct {}\n\nFoo union on type extends v0.Foo {\n" +
+					"    -b\n    -c\n    a A\n}\n",
+			))
+		})
+
+		It("should format a union that holds only variant omits", func() {
+			source := "Foo union on type extends v0.Foo {\n  -b\n}\n"
+			Expect(format(source)).To(Equal(
+				"Foo union on type extends v0.Foo {\n    -b\n}\n",
+			))
+		})
+
+		It("should keep a comment above a variant omit", func() {
+			source := "Foo union on type extends v0.Foo {\n  // b is gone.\n  -b\n}\n"
+			Expect(format(source)).To(Equal(
+				"Foo union on type extends v0.Foo {\n    // b is gone.\n    -b\n}\n",
+			))
+		})
+
+		It("should format a union that holds only actions", func() {
+			source := "Foo union on type {\n  action Reset {}\n}\n"
+			Expect(format(source)).To(Equal(
+				"Foo union on type {\n    action Reset {}\n}\n",
+			))
 		})
 
 		It("should format a union with multiple bases", func() {

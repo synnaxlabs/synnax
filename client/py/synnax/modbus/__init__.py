@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from synnax.modbus import server
+from synnax.modbus.client import Client
 from synnax.modbus.types import (
     MAKE,
     MODEL,
@@ -23,12 +25,15 @@ from synnax.modbus.types_gen import (
     HoldingRegisterBitReadChannel,
     HoldingRegisterBitWriteChannel,
     HoldingRegisterReadChannel,
+    HoldingRegisterStringReadChannel,
     HoldingRegisterWriteChannel,
     InputRegisterBitReadChannel,
     InputRegisterReadChannel,
+    InputRegisterStringReadChannel,
     ReadChannel,
     ReadConfig,
     RegisterBit,
+    RegisterString,
     RegisterValue,
     ScanConfig,
     WriteChannel,
@@ -40,6 +45,7 @@ __all__ = [
     "MODEL",
     "BaseReadChannel",
     "BaseWriteChannel",
+    "Client",
     "CoilReadChannel",
     "CoilWriteChannel",
     "Device",
@@ -47,16 +53,20 @@ __all__ = [
     "HoldingRegisterBitReadChannel",
     "HoldingRegisterBitWriteChannel",
     "HoldingRegisterReadChannel",
+    "HoldingRegisterStringReadChannel",
     "HoldingRegisterWriteChannel",
     "InputRegisterBitReadChannel",
     "InputRegisterReadChannel",
+    "InputRegisterStringReadChannel",
     "ReadChannel",
     "ReadConfig",
     "ReadTask",
     "RegisterBit",
+    "RegisterString",
     "RegisterValue",
     "ScanConfig",
     "WriteChannel",
     "WriteConfig",
     "WriteTask",
+    "server",
 ]

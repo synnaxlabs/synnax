@@ -13,7 +13,7 @@ on:
   workflow_call:
     inputs: &inputs
       browsers:
-        description: Whether the tests run in Playwright's Chromium and WebKit
+        description: Whether the tests run in Playwright's Chromium
         required: false
         type: boolean
         default: false
@@ -31,12 +31,26 @@ on:
         description: The directory containing the package
         required: true
         type: string
+      examples_package:
+        description:
+          The pnpm package whose examples script runs against the Core, or empty for
+          none
+        required: false
+        type: string
+        default: ""
       freighter_image:
         description:
           Freighter integration server image to test against, or empty for none
         required: false
         type: string
         default: ""
+      latest_runtimes:
+        description:
+          Whether the smoke test uses the latest stable Deno and Bun instead of the
+          pinned versions
+        required: false
+        type: boolean
+        default: false
       lint:
         description: Whether to check types, circular imports, and lint
         required: false
@@ -47,12 +61,33 @@ on:
         required: false
         type: boolean
         default: false
+      node_lts:
+        description:
+          Whether to also test on the oldest and newest supported Node.js LTS lines, on
+          Ubuntu
+        required: false
+        type: boolean
+        default: false
+      node_projects:
+        description:
+          The Vitest projects the Node.js LTS variants run, split by spaces, or empty
+          for the projects of the cov script; required for a package with browsers
+        required: false
+        type: string
+        default: ""
       package:
         description: The pnpm package name
         required: true
         type: string
+      packed:
+        description:
+          Whether to check the types of the packed package with attw and a strict tsc,
+          and its browser bundle size when the package has a size script
+        required: false
+        type: boolean
+        default: false
       shards:
-        description: How many jobs split the test files on each OS, from 1 to 4
+        description: How many jobs split the test files on each OS, from 1 to 5
         required: false
         type: number
         default: 1
@@ -66,18 +101,66 @@ on:
         required: false
         type: string
         default: ""
+      test_timeout:
+        description:
+          Minutes the Test step can run, at most 95; an unsharded Console needs more
+        required: false
+        type: number
+        default: 20
+      runtimes:
+        description:
+          Whether to smoke-test the packed package in Deno, Bun, and three browsers
+        required: false
+        type: boolean
+        default: false
       ubuntu:
         description: Whether to test on Ubuntu
         required: false
         type: boolean
         default: true
+      ubuntu_arm:
+        description: Whether to test on Ubuntu on ARM
+        required: false
+        type: boolean
+        default: false
+      webkit:
+        description:
+          Whether the browser tests also run in WebKit and, for a package with a firefox
+          project, Firefox
+        required: false
+        type: boolean
+        default: false
+      webkit_files_per_page:
+        description: The most WebKit spec files one page runs, or 0 for no limit
+        required: false
+        type: number
+        default: 0
       windows:
         description: Whether to test on Windows
         required: false
         type: boolean
         default: false
+      windows_arm:
+        description: Whether to test on Windows on ARM
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      CODECOV_TOKEN:
+        required: false
+      SYNNAX_LICENSE_TOKEN:
+        required: false
+      TURBO_TOKEN:
+        required: false
   workflow_dispatch:
     inputs: *inputs
+
+# A fork's run gets no secrets, so its Core would have no license. It skips the Core and
+# the tests that need one, and the merge queue runs them.
+env:
+  FORK:
+    ${{ github.event_name == 'pull_request' &&
+    github.event.pull_request.head.repo.full_name != github.repository }}
 
 # The test services pull their images from GHCR.
 permissions:
@@ -87,101 +170,457 @@ permissions:
 jobs:
   test:
     name:
-      Test (${{ matrix.os }}${{ inputs.shards > 1 && format(', {0}/{1}', matrix.shard,
-      inputs.shards) || '' }})
+      Test (${{ matrix.os }}${{ matrix.node && format(', Node {0}', matrix.node) || ''
+      }}${{ inputs.shards > 1 && format(', {0}/{1}', matrix.shard, inputs.shards) || ''
+      }})
     env:
       NODE_OPTIONS: "--max_old_space_size=4096"
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
       TURBO_TEAM: ${{ vars.TURBO_TEAM }}
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
-    # A service with an empty image does not start, so a package that needs no server
-    # leaves both inputs empty.
-    services:
-      synnax:
-        image: ${{ inputs.core_image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          [
+            macos-latest,
+            ubuntu-latest,
+            ubuntu-24.04-arm,
+            windows-latest,
+            windows-11-arm,
+          ]
+        shard: [1, 2, 3, 4, 5]
+        # An empty node is the one in devEngines. The test tooling (jsdom 31 and
+        # Stylelint 18) needs 22.22.2, so it stands in for the 22.20 floor. The smoke
+        # test runs the client on the floor of each line, 22.20 and 24.5.
+        node: ${{ fromJSON(inputs.node_lts && '["", "22.22.2", "24"]' || '[""]') }}
+        exclude:
+          - os: ${{ !inputs.macos && 'macos-latest' }}
+          - os: ${{ !inputs.ubuntu && 'ubuntu-latest' }}
+          - os: ${{ !inputs.ubuntu_arm && 'ubuntu-24.04-arm' }}
+          - os: ${{ !inputs.windows && 'windows-latest' }}
+          - os: ${{ !inputs.windows_arm && 'windows-11-arm' }}
+          - os: macos-latest
+            node: "22.22.2"
+          - os: macos-latest
+            node: "24"
+          - os: windows-latest
+            node: "22.22.2"
+          - os: windows-latest
+            node: "24"
+          - os: ubuntu-24.04-arm
+            node: "22.22.2"
+          - os: ubuntu-24.04-arm
+            node: "24"
+          - os: windows-11-arm
+            node: "22.22.2"
+          - os: windows-11-arm
+            node: "24"
+          - shard: ${{ inputs.shards < 2 && 2 }}
+          - shard: ${{ inputs.shards < 3 && 3 }}
+          - shard: ${{ inputs.shards < 4 && 4 }}
+          - shard: ${{ inputs.shards < 5 && 5 }}
+        include:
+          - os: ubuntu-latest
+            shard: 1
+            node: ""
+            lint: true
+    runs-on: ${{ matrix.os }}
+    # An expression cannot add, so a raised step bound gets the larger job bound.
+    timeout-minutes: ${{ inputs.test_timeout > 20 && 120 || 45 }}
+    steps:
+      # The matrix holds five shards, so a larger count would skip test files.
+      - name: Check the shard count
+        if: inputs.shards < 1 || inputs.shards > 5
+        run: |
+          echo "::error::shards must be from 1 to 5, not ${{ inputs.shards }}."
+          exit 1
+
+      # The job bound leaves 25 minutes for the steps before and after the tests.
+      - name: Check the test timeout
+        if: inputs.test_timeout > 95
+        env:
+          TEST_TIMEOUT: ${{ inputs.test_timeout }}
+        run: |
+          echo "::error::test_timeout must be at most 95, not $TEST_TIMEOUT."
+          exit 1
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # The service images are only for linux/amd64.
+      - name: Start Core
+        if:
+          runner.os == 'Linux' && runner.arch == 'X64' && inputs.core_image != '' &&
+          env.FORK != 'true'
+        uses: ./.github/actions/start-service
         env:
           SYNNAX_INSECURE: true
           SYNNAX_MEM: true
           SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
-        credentials:
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-        ports:
-          - 9090:9090
-      freighter:
-        image: ${{ inputs.freighter_image }}
-        credentials:
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-        ports:
-          - 8080:8080
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
-        shard: [1, 2, 3, 4]
-        exclude:
-          - os: ${{ !inputs.macos && 'macos-latest' }}
-          - os: ${{ !inputs.ubuntu && 'ubuntu-latest' }}
-          - os: ${{ !inputs.windows && 'windows-latest' }}
-          - shard: ${{ inputs.shards < 2 && 2 }}
-          - shard: ${{ inputs.shards < 3 && 3 }}
-          - shard: ${{ inputs.shards < 4 && 4 }}
-        include:
-          - os: ubuntu-latest
-            shard: 1
-            lint: true
-    runs-on: ${{ matrix.os }}
-    steps:
-      # The matrix holds four shards, so a larger count would skip test files.
-      - name: Check the shard count
-        if: inputs.shards < 1 || inputs.shards > 4
-        run: |
-          echo "::error::shards must be from 1 to 4, not ${{ inputs.shards }}."
-          exit 1
+        with:
+          name: synnax
+          image: ${{ inputs.core_image }}
+          port: 9090
+          token: ${{ github.token }}
+          variables: SYNNAX_INSECURE SYNNAX_MEM SYNNAX_LICENSE_KEY
 
-      - name: Checkout repository
-        uses: actions/checkout@v7
+      - name: Start the Freighter server
+        if: runner.os == 'Linux' && runner.arch == 'X64' && inputs.freighter_image != ''
+        uses: ./.github/actions/start-service
+        with:
+          name: freighter
+          image: ${{ inputs.freighter_image }}
+          port: 8080
+          token: ${{ github.token }}
 
       - name: Set up pnpm and Node.js
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
+        with:
+          node: ${{ matrix.node }}
 
       - name: Check types
         if: matrix.lint && inputs.lint
-        run: pnpm check-types:${{ inputs.package }}
+        shell: bash
+        env:
+          PACKAGE: ${{ inputs.package }}
+        run: pnpm check-types:"$PACKAGE"
 
       - name: Check circular dependencies
         if: matrix.lint && inputs.lint
-        run: pnpm cycles:${{ inputs.package }}
+        shell: bash
+        env:
+          PACKAGE: ${{ inputs.package }}
+        run: pnpm cycles:"$PACKAGE"
 
       - name: Lint
         if: matrix.lint && inputs.lint
-        run: pnpm lint:${{ inputs.package }}
+        shell: bash
+        env:
+          PACKAGE: ${{ inputs.package }}
+          # Typed linting of the Console needs more than 4 GB of heap.
+          NODE_OPTIONS: "--max_old_space_size=6144"
+        run: pnpm lint:"$PACKAGE"
 
+      # The packages are ES modules only, so the profile skips CommonJS and node10. A
+      # package with a size script also holds its browser bundle to a budget.
+      - name: Check the packed package
+        if: matrix.lint && inputs.packed
+        shell: bash
+        env:
+          PACKAGE: ${{ inputs.package }}
+        run: |
+          scripts/pack_ts.sh "$PACKAGE" "$RUNNER_TEMP/packed"
+          pnpm exec attw --profile esm-only "$RUNNER_TEMP/packed/$PACKAGE.tgz"
+          scripts/check_declarations_ts.sh "$PACKAGE" "$RUNNER_TEMP/packed"
+          pnpm --filter "@synnaxlabs/$PACKAGE" run --if-present size "$RUNNER_TEMP/packed"
+
+      # Without a limit, a stuck mirror holds the merge queue for up to 6 hours.
+      # The Node version changes no browser run, so a Node variant runs no browser.
       - name: Install browsers
-        if: inputs.test && inputs.browsers
-        run: >-
-          pnpm install-browsers:${{ inputs.package }} ${{ runner.os == 'Linux' &&
-          '--with-deps' || '' }}
+        if:
+          (inputs.test && inputs.browsers && !matrix.node) || (inputs.runtimes &&
+          matrix.lint)
+        uses: ./.github/actions/setup-browsers
+        timeout-minutes: 20
+        with:
+          package: ${{ inputs.package }}
 
+      # Only the x86 Linux runners start a Core, and not for a fork, so the others run
+      # only the spec files that create no test client. A spec also needs a Core when it
+      # imports a helper module that creates one.
+      - name: Skip the specs that need a Core
+        if:
+          inputs.test && inputs.core_image != '' && (runner.os != 'Linux' || runner.arch
+          != 'X64' || env.FORK == 'true')
+        shell: bash
+        working-directory: ${{ inputs.directory }}
+        run: |
+          pattern='create(Proxied)?TestClient|test(ClientParams|CoreAddress)'
+          pattern+='|CONNECTION_PARAMS'
+          while read -r helper; do
+            module=${helper#src/}
+            pattern+="|\"@/${module%.*}\""
+          done < <(git grep -l -E 'create(Proxied)?TestClient' -- 'src/*.ts' \
+            'src/*.tsx' ':!*.spec.ts' ':!*.spec.tsx')
+          specs=$(git grep -L -E "$pattern" -- '*.spec.ts' '*.spec.tsx' | tr '\n' ' ')
+          echo "SPECS=$specs" >> "$GITHUB_ENV"
+
+      # Without a limit, a hung test run holds the job for up to 6 hours. Turbo holds a
+      # task's output until the task ends, so a run that hits the limit shows nothing
+      # unless the output streams. A task prefix would break Vitest's annotations.
       - name: Test
         if: inputs.test
         # The reporters feed the coverage upload, which only vitest packages have.
-        run: >-
-          pnpm cov:${{ inputs.package }} -- ${{ inputs.coverage_flag != '' &&
-          '--coverage.reporter=text-summary --coverage.reporter=clover
-          --coverage.reporter=json' || '' }} ${{ inputs.shards > 1 &&
-          format('--shard={0}/{1}', matrix.shard, inputs.shards) || '' }} ${{
-          inputs.test_args }}
+        shell: bash
+        timeout-minutes: ${{ inputs.test_timeout }}
+        env:
+          PACKAGE: ${{ inputs.package }}
+          TEST_ARGS: ${{ inputs.test_args }}
+          COVERAGE_ARGS:
+            ${{ matrix.node && '--coverage.enabled=false' || inputs.coverage_flag != ''
+            && '--coverage.reporter=text-summary --coverage.reporter=clover
+            --coverage.reporter=json' || '' }}
+          NODE_PROJECTS: ${{ matrix.node && inputs.node_projects || '' }}
+          SHARD_ARG:
+            ${{ inputs.shards > 1 && format('--shard={0}/{1}', matrix.shard,
+            inputs.shards) || '' }}
+          # A key per job and step, so Turbo never replays a cached test run.
+          SYNNAX_TEST_CACHE_KEY:
+            ${{ format('{0}-{1}-{2}-{3}-cov', github.run_id, github.run_attempt,
+            github.job, strategy.job-index) }}
+        run: |
+          read -ra args <<< "$COVERAGE_ARGS $SHARD_ARG $TEST_ARGS $SPECS"
+          script="cov"
+          if [ -n "$NODE_PROJECTS" ]; then
+            script="test"
+            read -ra projects <<< "$NODE_PROJECTS"
+            args+=(--run "${projects[@]/#/--project=}")
+          fi
+          pnpm "$script:$PACKAGE" --log-order=stream --log-prefix=none -- "${args[@]}"
 
-      - name: Test in WebKit
-        if: inputs.test && inputs.browsers
-        run: pnpm test:${{ inputs.package }} -- --run --project webkit
+      - name: Run the examples
+        if:
+          inputs.test && inputs.examples_package != '' && runner.os == 'Linux' &&
+          runner.arch == 'X64' && inputs.core_image != '' && env.FORK != 'true' &&
+          !matrix.node
+        shell: bash
+        timeout-minutes: 5
+        env:
+          PACKAGE: ${{ inputs.examples_package }}
+        run:
+          pnpm turbo examples --filter "$PACKAGE" --log-order=stream --log-prefix=none
+
+      # V8 coverage reads only Chromium, so WebKit and Firefox run here. Vitest rejects
+      # more shards than files, so neither project takes more shards than it has spec
+      # files. Playwright's WebKit never frees the heap of a finished spec file
+      # (https://github.com/microsoft/playwright/issues/44290), so a page that runs too
+      # many files crashes. Each run starts new pages, and the step makes enough runs
+      # that a page runs at most about webkit_files_per_page files. Set it back to 0
+      # when the issue is fixed. Three pages starve the 4 CPUs they share with the Core
+      # and the dev server, so their waits time out, and the step opens two. A Vitest
+      # run closes its pages only when it ends, so Firefox gets a run of its own after
+      # the WebKit runs, with no WebKit heap left.
+      - name: Test in WebKit and Firefox
+        if: inputs.test && inputs.webkit && !matrix.node
+        shell: bash
+        timeout-minutes: 25
+        env:
+          DIRECTORY: ${{ inputs.directory }}
+          PACKAGE: ${{ inputs.package }}
+          PAGE_FILES: ${{ inputs.webkit_files_per_page }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ inputs.shards }}
+          SYNNAX_TEST_CACHE_KEY:
+            ${{ format('{0}-{1}-{2}-{3}-webkit', github.run_id, github.run_attempt,
+            github.job, strategy.job-index) }}
+          # WebKit names no URL when a module import fails, so the dev server logs the
+          # requests that fail.
+          SYNNAX_TEST_REQUEST_LOG: ${{ runner.temp }}/diagnostics/webkit-requests.log
+        # A page crash leaves no memory data in the log, so a loop samples it.
+        run: |
+          mkdir -p "$RUNNER_TEMP/diagnostics"
+          if [ "$RUNNER_OS" = Linux ]; then
+            log="$RUNNER_TEMP/diagnostics/webkit-memory.log"
+            (
+              set +e
+              while :; do
+                date -u +%FT%TZ
+                free -m
+                pids=$(pgrep -d, -f 'WebKit|WPE') \
+                  && ps -o rss=,args= --sort=-rss -p "$pids" | head -5 | cut -c1-160
+                sleep 5
+              done
+            ) &> "$log" < /dev/null &
+            monitor=$!
+            # shellcheck disable=SC2329 # The EXIT trap calls report.
+            report() {
+              kill "$monitor"
+              echo "Memory samples: $(grep -c Mem: "$log")"
+              awk '/WebProcess/ && $1 > m { m = $1 }
+                END { print "Largest WebKit page: " int(m / 1024) " MB" }' "$log"
+              if [ -n "${started:-}" ]; then
+                awk -v start="$started" '
+                  /^[0-9]+-/ { on = $1 > start; samples += on; seen = 0 }
+                  on && /^Mem:/ {
+                    if (free == "" || $4 < free) free = $4
+                    if (available == "" || $7 < available) available = $7
+                  }
+                  on && /^ *[0-9]+ / && !seen { seen = 1; webkit++ }
+                  END {
+                    if (!samples) { print "No memory samples while Firefox ran"; exit }
+                    print "While Firefox ran, in " samples " samples: lowest free " \
+                      free " MB, lowest available " available " MB"
+                    if (webkit) print "::warning::A WebKit process was alive in " \
+                      webkit " samples while Firefox ran"
+                  }' "$log"
+              fi
+            }
+            trap report EXIT
+          fi
+          read -ra specs <<< "$SPECS"
+          pages=$(node -p 'Math.min(Math.max(os.availableParallelism() - 1, 1), 2)')
+          list=$(cd "$DIRECTORY" && pnpm -s test list --filesOnly \
+            --project '*webkit' --project '*firefox' "${specs[@]}")
+          webkit_files=$(grep -c -E '^\[[^] ]*webkit[] ]' <<< "$list" || true)
+          firefox_files=$(grep -c -E '^\[[^] ]*firefox[] ]' <<< "$list" || true)
+          spec_files=$(grep -c '\.spec\.' <<< "$list" || true)
+          if ((webkit_files == 0 || webkit_files + firefox_files != spec_files)); then
+            echo "::error::Vitest listed $spec_files spec files: $webkit_files with a" \
+              "WebKit label and $firefox_files with a Firefox label. The step needs" \
+              "one or more WebKit spec files, and a WebKit or Firefox label on each" \
+              "spec file."
+            exit 1
+          fi
+          runs=1
+          if ((PAGE_FILES > 0)); then
+            per_run=$((SHARDS * pages * PAGE_FILES))
+            runs=$(((webkit_files + per_run - 1) / per_run))
+          fi
+          total=$((SHARDS * runs < webkit_files ? SHARDS * runs : webkit_files))
+          if ((PAGE_FILES > 0)); then
+            echo "$webkit_files WebKit spec files in $total runs"
+          fi
+          status=0
+          for ((run = 1; run <= runs; run++)); do
+            index=$(((SHARD - 1) * runs + run))
+            if ((index > total)); then
+              break
+            fi
+            args=()
+            if ((total > 1)); then
+              args=(--shard="$index/$total")
+            fi
+            pnpm test:"$PACKAGE" --log-order=stream --log-prefix=none -- --run \
+              --project '*webkit' --maxWorkers="$pages" "${args[@]}" "${specs[@]}" \
+              || status=1
+          done
+          firefox_shards=$((SHARDS < firefox_files ? SHARDS : firefox_files))
+          if ((SHARD <= firefox_shards)); then
+            args=()
+            if ((firefox_shards > 1)); then
+              args=(--shard="$SHARD/$firefox_shards")
+            fi
+            started=$(date -u +%FT%TZ)
+            pnpm test:"$PACKAGE" --log-order=stream --log-prefix=none -- --run \
+              --project '*firefox' --maxWorkers="$pages" "${args[@]}" "${specs[@]}" \
+              || status=1
+          fi
+          exit "$status"
+
+      - name: Set up Deno
+        if: inputs.runtimes && matrix.lint
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: ${{ inputs.latest_runtimes && 'latest' || '2.9.8' }}
+
+      - name: Set up Bun
+        if: inputs.runtimes && matrix.lint
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ inputs.latest_runtimes && 'latest' || '1.4.4' }}
+
+      # A second Core serves TLS with a certificate from a CA it makes. The image's
+      # health check reads plain HTTP, so the step polls the Core over TLS instead.
+      - name: Start a TLS Core
+        if: inputs.runtimes && matrix.lint && env.FORK != 'true'
+        timeout-minutes: 5
+        env:
+          IMAGE: ${{ inputs.core_image }}
+          SYNNAX_AUTO_CERT: true
+          SYNNAX_MEM: true
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+        run: |
+          docker run --detach --name synnax-tls --publish 9091:9090 --no-healthcheck \
+            --env SYNNAX_AUTO_CERT --env SYNNAX_MEM --env SYNNAX_LICENSE_KEY "$IMAGE"
+          ca="$RUNNER_TEMP/ca.crt"
+          for _ in $(seq 60); do
+            if docker cp synnax-tls:/usr/local/synnax/certs/ca.crt "$ca" 2> /dev/null \
+              && curl --silent --fail --cacert "$ca" --request POST \
+                --header "Content-Type: application/json" --data '{}' \
+                https://localhost:9091/api/v1/connectivity/check > /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs --tail 100 synnax-tls >&2
+          echo "The TLS Core did not start" >&2
+          exit 1
+
+      # The smoke test needs the Core, which only the Linux runner has, and not for a
+      # fork.
+      - name: Smoke-test the packed package
+        if: inputs.runtimes && matrix.lint && env.FORK != 'true'
+        shell: bash
+        timeout-minutes: 10
+        env:
+          PACKAGE: ${{ inputs.package }}
+          SYNNAX_TEST_CA_CERT_FILE: ${{ runner.temp }}/ca.crt
+          SYNNAX_TEST_TLS_PORT: 9091
+        run: pnpm --filter "@synnaxlabs/$PACKAGE" smoke
+
+      # Vitest saves a screenshot of each failed browser test in .vitest/attachments.
+      - name: Collect the failure diagnostics
+        if: failure()
+        shell: bash
+        env:
+          ATTACHMENTS: ${{ inputs.directory }}/.vitest/attachments
+        run: |
+          mkdir -p "$RUNNER_TEMP/diagnostics"
+          if [ "$RUNNER_OS" = Linux ]; then
+            echo "Kernel OOM, kill, segfault, and trap lines:"
+            { sudo dmesg 2> /dev/null || sudo journalctl -k --no-pager; } \
+              | grep -iE 'oom|killed process|segfault|traps' | tail -50 || true
+          fi
+          if [ -f "$RUNNER_TEMP/diagnostics/webkit-memory.log" ]; then
+            tail -n 40 "$RUNNER_TEMP/diagnostics/webkit-memory.log"
+          fi
+          if [ -f "$RUNNER_TEMP/diagnostics/webkit-requests.log" ]; then
+            echo "Failed dev server requests in WebKit and Firefox:"
+            tail -n 200 "$RUNNER_TEMP/diagnostics/webkit-requests.log"
+          fi
+          if [ "$RUNNER_OS" = Linux ] && docker inspect synnax &> /dev/null; then
+            docker logs synnax &> "$RUNNER_TEMP/diagnostics/core.log"
+            # The tail in the job output shows the Core side of a failure without the
+            # artifact.
+            tail -n 2000 "$RUNNER_TEMP/diagnostics/core.log"
+          fi
+          if [ "$RUNNER_OS" = Linux ] && docker inspect synnax-tls &> /dev/null; then
+            docker logs synnax-tls &> "$RUNNER_TEMP/diagnostics/core-tls.log"
+          fi
+          if [ -d "$ATTACHMENTS" ]; then
+            cp -R "$ATTACHMENTS" "$RUNNER_TEMP/diagnostics/attachments"
+          fi
+
+      - name: Upload the failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          # One run can call this workflow twice for a package, so the check run ID
+          # keeps the names apart.
+          name:
+            ${{ inputs.package }}-${{ matrix.os }}-${{ matrix.shard }}-diagnostics-${{
+            job.check_run_id }}
+          path: ${{ runner.temp }}/diagnostics
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
 
       - name: Upload coverage
-        if: inputs.test && inputs.coverage_flag != ''
-        uses: codecov/codecov-action@v7
+        if: inputs.test && inputs.coverage_flag != '' && !matrix.node
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        timeout-minutes: 10
+        continue-on-error: ${{ github.event_name == 'merge_group' }}
+        env:
+          CURL_HOME: ${{ github.workspace }}/.github/codecov
         with:
           fail_ci_if_error: true
           flags: ${{ inputs.coverage_flag }}
           directory: ${{ inputs.directory }}
+
+      - name: Stop the services
+        if: always() && runner.os == 'Linux'
+        run: docker rm --force synnax synnax-tls freighter 2> /dev/null || true

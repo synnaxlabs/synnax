@@ -7,13 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type FileTransport, type UnaryClient } from "@synnaxlabs/freighter";
-import { array, type destructor, errors, primitive, zod } from "@synnaxlabs/x";
+import type { FileTransport, UnaryClient } from "@synnaxlabs/freighter";
+import { array, type destructor, filter, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { actions } from "@/actions";
-import { type group } from "@/group";
-import { type ontology } from "@/ontology";
+import { group } from "@/group";
 import { project } from "@/project";
 import { query } from "@/query";
 import { createOf, encode, kindOf, reduceAll } from "@/schematic/actions";
@@ -21,72 +20,62 @@ import {
   type Action,
   dispatchReqZ,
   dispatchResZ,
-  rename as renameAction,
   scopedActionZ,
+  set,
 } from "@/schematic/actions.gen";
+import type { ElementConfig } from "@/schematic/element";
 import { symbol } from "@/schematic/symbol";
 import {
   type Key,
   keyZ,
   type New,
-  ontologyID,
+  type RetrieveRequest,
+  retrieveRequestZ,
+  retrieveResponseZ,
   type Schematic,
   schematicZ,
 } from "@/schematic/types.gen";
+import {
+  compareCursors,
+  cursor,
+  type Lines,
+  LIST_FIELDS,
+  matches,
+  retrieveInputZ,
+  serverComputed,
+} from "@/schematic/where.gen";
+import { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_schematic_set";
 export const DELETE_CHANNEL_NAME = "sy_schematic_delete";
 
 const deleteReqZ = z.object({ keys: keyZ.array() });
 
-const copyReqZ = z.object({
-  key: keyZ,
-  name: z.string(),
-  snapshot: z.boolean(),
-});
+const LINES: Lines = { ...group.MEMBER_LINES, ...project.MEMBER_LINES };
 
-const retrieveReqZ = z.object({
-  keys: keyZ.array(),
-  ignoreNotFoundError: z.boolean().optional(),
-});
-const retrieveMultiParamsZ = retrieveReqZ.or(query.keyListZ(keyZ));
-const singleRetrieveParamsZ = z
-  .object({ key: keyZ })
-  .transform(({ key }) => ({ keys: [key] }));
+const retrieveMultiParamsZ = z.union([
+  query.keysRequestZ(keyZ),
+  filter.requestInputZ(
+    retrieveRequestZ,
+    retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
+  ),
+]);
 
-export const retrieveParamsZ = z.union([singleRetrieveParamsZ, retrieveReqZ]);
-export type RetrieveParams = z.input<typeof retrieveParamsZ>;
-export type RetrieveSingleParams = z.input<typeof singleRetrieveParamsZ>;
-export type RetrieveMultipleParams = z.input<typeof retrieveReqZ>;
-export type CopyParams = z.input<typeof copyReqZ>;
-
-interface RetrieveRequest extends z.infer<typeof retrieveReqZ> {}
-
-const retrieveResZ = z.object({ schematics: schematicZ.array() });
+export type RetrieveParams = RetrieveSingleParams | RetrieveMultipleParams;
+export type RetrieveSingleParams = { key: Key };
+export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
 
 const createReqZ = z.object({
-  project: project.keyZ,
   dispatchKey: z.string(),
   schematics: schematicZ.array(),
 });
 const createResZ = z.object({ schematics: schematicZ.array() });
 
-const copyResZ = z.object({ schematic: schematicZ });
 const emptyResZ = z.object({});
-
-/**
- * Client-side matching for a request: exact for key sets, the only shape a
- * schematic request carries.
- */
-const requestFilter = (req: RetrieveRequest): ((s: Schematic) => boolean) => {
-  const keySet = primitive.isNonZero(req.keys) ? new Set(req.keys) : undefined;
-  return (s) => keySet == null || keySet.has(s.key);
-};
 
 export interface ClientConfig {
   unary: UnaryClient;
   file: FileTransport;
-  ontology: ontology.Client;
   cache: query.Cache;
   groupStore: query.Table<group.Key, group.Group>;
 }
@@ -99,7 +88,15 @@ export class Client extends query.Retriever<
   readonly symbols: symbol.Client;
   private readonly cfg: ClientConfig;
   private readonly store: query.Table<Key, Schematic>;
+  /**
+   * Builds requests that move schematics between groups. A move into a group of another
+   * project also moves the schematic into that project.
+   */
+  readonly setGroupRequest: group.MoveRequest<Key>;
+  /** Builds requests that move schematics out of their group and into a project. */
+  readonly setProjectRequest: project.MoveRequest<Key>;
   private readonly dispatcher: actions.Controller<Key, Schematic, Action>;
+  private readonly configs = new WeakMap<Schematic, Record<string, ElementConfig>>();
 
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
@@ -108,14 +105,16 @@ export class Client extends query.Retriever<
     const store = cache.createTable<Key, Schematic>({
       name: "schematics",
       hydrate: "if-absent",
-      fetch: async (keys) =>
-        await this.execRetrieve({ keys, ignoreNotFoundError: true }),
+      fetch: async (keys) => await this.execRetrieve(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });
     const dispatcher = new actions.Controller<Key, Schematic, Action>({
       store,
+      listed: (action) => actions.changesField(action, LIST_FIELDS),
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
+      onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       reduce: reduceAll,
       send: actions.sender(
         cfg.unary,
@@ -132,29 +131,47 @@ export class Client extends query.Retriever<
       name: "schematic",
       table: store,
       request: {
+        list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await this.execRetrieve(req),
-        matches: (schematic, req) => requestFilter(req)(schematic),
+        matches: (schematic, req) => matches(LINES, schematic, req.where),
+        serverComputed: (req) => serverComputed(LINES, req.where),
       },
     });
     this.cfg = cfg;
     this.symbols = new symbol.Client(cfg);
     this.store = store;
+    const build: group.EntryBuilder<Key> = (key, acts) =>
+      dispatcher.request("/schematic/dispatch", key, acts, dispatchResZ);
+    this.setGroupRequest = group.createMoveRequest(build);
+    this.setProjectRequest = project.createMoveRequest(build);
     this.dispatcher = dispatcher;
   }
 
+  /**
+   * @returns the config of every node and edge of the schematic, by element key. Calls
+   * with the same schematic object return the same record.
+   */
+  configsOf(schematic: Schematic): Record<string, ElementConfig> {
+    let configs = this.configs.get(schematic);
+    if (configs == null) {
+      configs = {};
+      for (const n of schematic.nodes) configs[n.key] = n.config;
+      for (const e of schematic.edges) configs[e.key] = e.config;
+      this.configs.set(schematic, configs);
+    }
+    return configs;
+  }
+
   async create(
-    project: project.Key,
     schematic: New,
     opts?: query.WriteOptions<Schematic[]>,
   ): Promise<Schematic>;
   async create(
-    project: project.Key,
     schematics: New[],
     opts?: query.WriteOptions<Schematic[]>,
   ): Promise<Schematic[]>;
   async create(
-    project: project.Key,
     schematics: New | New[],
     opts: query.WriteOptions<Schematic[]> = {},
   ): Promise<Schematic | Schematic[]> {
@@ -171,7 +188,7 @@ export class Client extends query.Retriever<
           async (dispatchKey) =>
             await this.cfg.unary.send(
               "/schematic/create",
-              { project, dispatchKey, schematics: optimistic },
+              { dispatchKey, schematics: optimistic },
               createReqZ,
               createResZ,
             ),
@@ -181,35 +198,15 @@ export class Client extends query.Retriever<
     return isMany ? res.schematics : res.schematics[0];
   }
 
-  async rename(key: Key, name: string, opts: query.WriteOptions = {}): Promise<void> {
-    // Restores only the name, so the rollback cannot undo edits made after it.
-    const rename = (): destructor.Destructor => {
-      const prev = this.store.get(key)?.name ?? name;
-      query.partialUpdate(this.store, key, { name });
-      const resource = this.cfg.ontology.cache.renameResource(ontologyID(key), name);
-      return () => {
-        query.partialUpdate(this.store, key, { name: prev });
-        resource();
-      };
-    };
-    const rollback = rename();
-    try {
-      await opts.onOptimistic?.();
-    } catch (e) {
-      rollback();
-      throw errors.fromUnknown(e);
-    }
-    await this.dispatcher.send(key, [renameAction({ name })], {
-      rollback,
-      reapply: rename,
-    });
-    rename();
+  async rename(key: Key, name: string): Promise<void> {
+    await this.dispatcher.send(key, [set({ path: ["name"], value: name })]);
   }
 
   /**
    * Applies actions to the cached document and sends them to the server, recording an
-   * undoable entry. Returns false without side effects when the document isn't cached.
-   * Rolls back the local apply and rethrows on send failure.
+   * undoable entry unless `opts.unrecorded` is true. Rolls back the local apply and
+   * rethrows on send failure.
+   * @throws {NotCachedError} if the document isn't cached, before any change.
    */
   async dispatch(
     key: Key,
@@ -253,56 +250,38 @@ export class Client extends query.Retriever<
     return this.dispatcher.onUndoStateChange(callback, key);
   }
 
-  /** Stages actions committed atomically as one undoable entry. */
+  /**
+   * Stages actions committed atomically as one undoable entry.
+   * @throws {NotCachedError} if the document is not cached.
+   */
   beginTransaction(key: Key, kind?: string): actions.Transaction<Action> {
     return this.dispatcher.transaction(key, kind);
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [
-      this.cfg.ontology.cache.deleteRelationships(ontologyID(keysArr)),
-      this.store.delete(keysArr),
-    ];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/schematic/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/schematic/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
   /** Subscribes to every schematic delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
-  async copy(params: CopyParams): Promise<Schematic> {
-    const res = await this.cfg.unary.send(
-      "/schematic/copy",
-      params,
-      copyReqZ,
-      copyResZ,
-    );
-    this.store.set(res.schematic);
-    return res.schematic;
-  }
-
-  private async execRetrieve(params: RetrieveMultipleParams): Promise<Schematic[]> {
+  private async execRetrieve(
+    params: RetrieveRequest,
+  ): Promise<query.Answer<Schematic>> {
     const res = await this.cfg.unary.send(
       "/schematic/retrieve",
       params,
-      retrieveReqZ,
-      retrieveResZ,
+      retrieveRequestZ,
+      retrieveResponseZ,
     );
-    return res.schematics;
+    return { records: res.schematics, seq: res.seq };
   }
 }

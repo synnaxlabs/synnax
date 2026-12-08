@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { group, imex, type ontology, schematic } from "@synnaxlabs/client";
+import { DisconnectedError, group, imex, schematic } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -20,9 +20,16 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Group, Schematic } from "@synnaxlabs/pluto";
+import { Access, Flux, Group, Schematic, Synnax } from "@synnaxlabs/pluto";
 import { id, uuid } from "@synnaxlabs/x";
-import { createContext, type ReactElement, use, useEffect, useState } from "react";
+import {
+  createContext,
+  type DragEvent,
+  type ReactElement,
+  use,
+  useEffect,
+  useState,
+} from "react";
 import { z } from "zod";
 
 import { Symbol } from "@/feature/schematic/symbol";
@@ -41,28 +48,87 @@ const HAUL_DRAG_PROPS: Haul.UseDragProps = {
 export interface SymbolsChangeProps {
   /** The symbol that every symbol to change draws, if they all draw the same one. */
   value?: string;
-  onChange: <V extends Schematic.Node.Variant>(input: Schematic.Node.Input<V>) => void;
+  /** Takes the picked symbol, with its spec when it draws as a symbol node. */
+  onChange: <V extends Schematic.Node.Variant>(
+    input: Schematic.Node.Input<V>,
+    spec?: schematic.symbol.Spec,
+  ) => void;
 }
 
 const ChangeContext = createContext<SymbolsChangeProps | undefined>(undefined);
 ChangeContext.displayName = "Symbols.ChangeContext";
+
+const createSymbolParams = (
+  ref: schematic.symbol.Ref,
+  label: string,
+): Schematic.AddNodeProps<"symbol"> => ({
+  key: id.create(),
+  config: { variant: "symbol", spec: ref, label: { label } },
+});
+
+/** A symbol of the toolbar that the Console holds: a built-in or another element. */
+interface StaticItem {
+  key: string;
+  name: string;
+  label: string;
+}
+
+const createStaticItem = (key: string): StaticItem => {
+  const name = Schematic.Node.builtinName(key);
+  const label = Schematic.Node.builtinLabel(key);
+  if (name != null && label != null) return { key, name, label };
+  const spec = Schematic.Node.resolveSpec(key);
+  return { key, name: spec.name, label: spec.label ?? spec.name };
+};
+
+const STATIC_ITEMS: StaticItem[] = [
+  ...new Set(Schematic.Node.GROUPS.flatMap((g) => g.symbols)),
+].map(createStaticItem);
+
+const SymbolPreview = Schematic.Node.REGISTRY.symbol.Preview;
+
+const createSymbolPreviewConfig = (ref: schematic.symbol.Ref) =>
+  Schematic.Node.createConfig({ variant: "symbol", spec: ref });
 
 const StaticListItem = (props: List.ItemProps<string>): ReactElement | null => {
   const { itemKey } = props;
   const addNode = Schematic.useAddNode();
   const { startDrag, onDragEnd } = Haul.useDrag(HAUL_DRAG_PROPS);
   const variant = itemKey as Schematic.Node.Variant;
-  const createParams = (): Schematic.AddNodeProps => ({
-    key: id.create(),
-    config: { variant },
-  });
-  const handleDragStart = () => startDrag([Schematic.createHaulItem(createParams())]);
-  const handleAddNode = () => addNode(createParams());
+  const item = List.useItem<string, StaticItem>(itemKey);
   const change = use(ChangeContext);
-  const spec = List.useItem<string, Schematic.Node.Spec>(itemKey);
-  const config = spec == null ? null : Schematic.Node.createConfig({ variant });
-  if (spec == null || config == null) return null;
-  const { name, Preview } = spec;
+  const builtin = Schematic.Node.BUILTINS.get(itemKey);
+  const paints = Schematic.Node.Custom.usePaints(builtin, 0, { builtin: true });
+  if (item == null) return null;
+  const ref: schematic.symbol.Ref = { type: "builtin", name: itemKey };
+  let preview: ReactElement;
+  let dragPreview: ReactElement;
+  if (builtin != null) {
+    preview = <SymbolPreview {...createSymbolPreviewConfig(ref)} scale={0.75} />;
+    // The drag preview renders once, so it draws the spec with no symbol node.
+    dragPreview = (
+      <Schematic.Node.Primitive.Div orientation="left">
+        <Schematic.Node.Custom.Drawing spec={builtin} paints={paints} builtin />
+      </Schematic.Node.Primitive.Div>
+    );
+  } else {
+    const { Preview } = Schematic.Node.resolveSpec(variant);
+    const config = Schematic.Node.createConfig({ variant });
+    preview = <Preview {...config} scale={0.75} />;
+    dragPreview = <Preview {...config} scale={1} />;
+  }
+  const createParams = (): Schematic.AddNodeProps<"symbol"> | Schematic.AddNodeProps =>
+    builtin != null
+      ? createSymbolParams(ref, item.label)
+      : { key: id.create(), config: { variant } };
+  const handleAddNode = () => addNode(createParams());
+  const handleDragStart = (event: DragEvent<HTMLElement>) =>
+    startDrag({
+      event,
+      items: [Schematic.createHaulItem(createParams())],
+      preview: dragPreview,
+      anchor: "corner",
+    });
   return (
     <List.Item
       className={CSS.cls(CSS.BE("schematic-symbols", "button"))}
@@ -72,13 +138,17 @@ const StaticListItem = (props: List.ItemProps<string>): ReactElement | null => {
       selected={change?.value === variant}
       onDragStart={handleDragStart}
       onDragEnd={onDragEnd}
-      onClick={change == null ? handleAddNode : () => change.onChange({ variant })}
+      onClick={
+        change == null
+          ? handleAddNode
+          : () => change.onChange(createParams().config, builtin)
+      }
       y
       {...props}
     >
-      <Text.Text level="small">{name}</Text.Text>
+      <Text.Text level="small">{item.name}</Text.Text>
       <Flex.Box align="center" justify="center" grow>
-        <Preview {...config} scale={0.75} />
+        {preview}
       </Flex.Box>
     </List.Item>
   );
@@ -90,17 +160,146 @@ export interface SymbolListProps {
   groupKey: group.Key;
 }
 
-const StaticSymbolList = ({ groupKey }: SymbolListProps): ReactElement => {
-  const g = Schematic.Node.GROUPS.find((g) => g.key === groupKey);
-  const symbols = Schematic.Node.STATIC_SPECS.filter((s) => g?.symbols.includes(s.key));
-  const { data, getItem } = List.useStaticData<string, Schematic.Node.Spec>({
-    data: symbols,
-  });
+/** useCreateGroup asks for a name and creates a custom symbol group with it. */
+const useCreateGroup = (): (() => Promise<group.Key | undefined>) => {
+  const { updateAsync } = Group.useCreate();
+  const rename = Modals.useRename();
+  return async () => {
+    const name = await rename({
+      initialValue: "",
+      allowEmpty: false,
+      title: "Schematic.Symbol.Group.Create",
+      icon: <Icon.Group />,
+    });
+    if (name == null || name.length === 0) return undefined;
+    const key = uuid.create();
+    const created = await updateAsync({
+      key,
+      name,
+      scope: schematic.symbol.TYPE_RESOURCE_ID.type,
+    });
+    return created ? key : undefined;
+  };
+};
+
+interface DuplicateToProps {
+  name: string;
+  spec: schematic.symbol.Spec;
+  onSelectGroup: (group: group.Key) => void;
+}
+
+/** DuplicateTo copies a built-in symbol into a custom group and opens the copy. */
+const DuplicateTo = ({
+  name,
+  spec,
+  onSelectGroup,
+}: DuplicateToProps): ReactElement | null => {
+  const client = Synnax.use();
+  const groups = Group.useResultList(Schematic.Symbol.GROUP_QUERY);
+  const canCreateGroup = Access.useCreateGranted(group.TYPE_RESOURCE_ID);
+  const createGroup = useCreateGroup();
+  const openEdit = Symbol.Edit.useModal();
+  const handleError = Status.useErrorHandler();
+  const duplicate = async (key: group.Key | undefined) => {
+    if (key == null) return;
+    if (client == null) throw new DisconnectedError();
+    const copy = await client.schematics.symbols.create({
+      name: `${name} (copy)`,
+      group: key,
+      data: spec,
+    });
+    onSelectGroup(key);
+    openEdit({ symbolKey: copy.key });
+  };
+  const list = groups.variant === "success" ? groups.data : [];
+  const handleDuplicate = (key?: group.Key) =>
+    handleError(
+      async () => await duplicate(key ?? (await createGroup())),
+      "Failed to duplicate symbol",
+    );
+  if (list.length === 0 && !canCreateGroup) return null;
   return (
-    <List.Frame<string, Schematic.Node.Spec> data={data} getItem={getItem}>
-      <List.Scroll x className={CSS.BE("schematic", "symbols", "group")} wrap>
-        <List.Items>{staticListItem}</List.Items>
-      </List.Scroll>
+    <Menu.Sub itemKey="duplicateTo" textValue="Duplicate to">
+      <Menu.SubTrigger>
+        <Icon.Copy />
+        Duplicate to
+      </Menu.SubTrigger>
+      <Menu.Dialog aria-label="Duplicate to">
+        <Menu.Menu gap="small">
+          {list.map((g) => (
+            <Menu.Item
+              key={g.key}
+              itemKey={g.key}
+              onClick={() => handleDuplicate(g.key)}
+            >
+              <Icon.Group />
+              {g.name}
+            </Menu.Item>
+          ))}
+          {canCreateGroup && (
+            <Menu.Item itemKey="newGroup" onClick={() => handleDuplicate()}>
+              <Icon.Add />
+              New group…
+            </Menu.Item>
+          )}
+        </Menu.Menu>
+      </Menu.Dialog>
+    </Menu.Sub>
+  );
+};
+
+interface StaticSymbolListContextMenuProps extends Menu.ContextMenuMenuProps {
+  onSelectGroup: (group: group.Key) => void;
+}
+
+const StaticSymbolListContextMenu = ({
+  keys,
+  onSelectGroup,
+}: StaticSymbolListContextMenuProps): ReactElement => {
+  const variant = keys[0];
+  const item = List.useItem<string, StaticItem>(variant);
+  const spec = Schematic.Node.BUILTINS.get(variant);
+  const canCreate = Access.useCreateGranted(schematic.symbol.TYPE_RESOURCE_ID);
+  return (
+    <ContextMenu.Menu>
+      {canCreate && item != null && spec != null && (
+        <DuplicateTo name={item.name} spec={spec} onSelectGroup={onSelectGroup} />
+      )}
+      <Menu.Divider />
+      <ContextMenu.ReloadConsoleItem />
+    </ContextMenu.Menu>
+  );
+};
+
+interface StaticSymbolListProps extends SymbolListProps {
+  onSelectGroup: (group: group.Key) => void;
+}
+
+const StaticSymbolList = ({
+  groupKey,
+  onSelectGroup,
+}: StaticSymbolListProps): ReactElement => {
+  const g = Schematic.Node.GROUPS.find((g) => g.key === groupKey);
+  const symbols = STATIC_ITEMS.filter((s) => g?.symbols.includes(s.key));
+  const { data, getItem } = List.useStaticData<string, StaticItem>({ data: symbols });
+  const menuProps = Menu.useContextMenu();
+  return (
+    <List.Frame<string, StaticItem> data={data} getItem={getItem}>
+      <Menu.ContextMenu
+        {...menuProps}
+        menu={(props) => (
+          <StaticSymbolListContextMenu {...props} onSelectGroup={onSelectGroup} />
+        )}
+      >
+        <List.Scroll
+          x
+          className={CSS.BE("schematic", "symbols", "group")}
+          onContextMenu={menuProps.open}
+          wrap
+        >
+          <List.Items>{staticListItem}</List.Items>
+        </List.Scroll>
+      </Menu.ContextMenu>
     </List.Frame>
   );
 };
@@ -110,27 +309,32 @@ export interface RemoteListItemProps extends List.ItemProps<string> {}
 const RemoteListItem = (props: RemoteListItemProps): ReactElement | null => {
   const { itemKey } = props;
   const symbol = List.useItem<string, schematic.symbol.Symbol>(itemKey);
-  const variant: Schematic.Node.CustomVariant =
-    symbol == null ? "custom_actuator" : Schematic.Node.customVariant(symbol);
-  const Preview = Schematic.Node.REGISTRY[variant].Preview as React.FC<{
-    specKey: string;
-    scale?: number;
-  }>;
+  const paints = Schematic.Node.Custom.usePaints(symbol?.data, 0);
   const addNode = Schematic.useAddNode();
   const { startDrag, onDragEnd } = Haul.useDrag(HAUL_DRAG_PROPS);
 
-  const createParams = (): Schematic.AddNodeProps<Schematic.Node.CustomVariant> => ({
-    key: id.create(),
-    config: { variant, specKey: itemKey },
-  });
-  const handleDragStart = () => startDrag([Schematic.createHaulItem(createParams())]);
-  const handleAddNode = () => addNode(createParams());
   const change = use(ChangeContext);
   const { update: rename } = Schematic.Symbol.useRename();
-  const canRename = Access.useUpdateGranted(schematic.symbol.ontologyID(itemKey));
+  const canRename = Access.useUpdateGranted(schematic.symbol.resourceID(itemKey));
   const handleRename = (name: string) => rename({ key: itemKey, name });
 
   if (symbol == null) return null;
+  const ref: schematic.symbol.Ref = { type: "custom", key: itemKey };
+  const createParams = (): Schematic.AddNodeProps<"symbol"> =>
+    createSymbolParams(ref, symbol.name);
+  const handleAddNode = () => addNode(createParams());
+  // The node's own drawing reads the symbol through a hook, which a preview cannot.
+  const handleDragStart = (event: DragEvent<HTMLElement>) =>
+    startDrag({
+      event,
+      items: [Schematic.createHaulItem(createParams())],
+      preview: (
+        <Schematic.Node.Primitive.Div orientation="left">
+          <Schematic.Node.Custom.Drawing spec={symbol.data} paints={paints} />
+        </Schematic.Node.Primitive.Div>
+      ),
+      anchor: "corner",
+    });
 
   return (
     <Select.Item
@@ -144,7 +348,7 @@ const RemoteListItem = (props: RemoteListItemProps): ReactElement | null => {
       onClick={
         change == null
           ? handleAddNode
-          : () => change.onChange({ variant, specKey: itemKey })
+          : () => change.onChange(createParams().config, symbol.data)
       }
       y
       {...props}
@@ -157,7 +361,7 @@ const RemoteListItem = (props: RemoteListItemProps): ReactElement | null => {
         onChange={canRename ? handleRename : undefined}
       />
       <Flex.Box align="center" justify="center" grow>
-        <Preview specKey={itemKey} scale={0.75} />
+        <SymbolPreview {...createSymbolPreviewConfig(ref)} scale={0.75} />
       </Flex.Box>
     </Select.Item>
   );
@@ -165,17 +369,13 @@ const RemoteListItem = (props: RemoteListItemProps): ReactElement | null => {
 
 const remoteListItem = Component.renderProp(RemoteListItem);
 
-export interface RemoteSymbolListContextMenuProps extends Menu.ContextMenuMenuProps {
-  groupKey: string;
-}
-
 const RemoteSymbolListContextMenu = ({
   ...rest
-}: RemoteSymbolListContextMenuProps): ReactElement => {
+}: Menu.ContextMenuMenuProps): ReactElement => {
   const firstKey = rest.keys[0];
   const item = List.useItem<schematic.symbol.Key, schematic.symbol.Symbol>(firstKey);
-  const canRename = Access.useUpdateGranted(schematic.symbol.ontologyID(firstKey));
-  const canDelete = Access.useDeleteGranted(schematic.symbol.ontologyID(firstKey));
+  const canRename = Access.useUpdateGranted(schematic.symbol.resourceID(firstKey));
+  const canDelete = Access.useDeleteGranted(schematic.symbol.resourceID(firstKey));
   const confirmDelete = Modals.useConfirmDelete({
     type: "Symbol",
     title: "Schematic.Symbol.Delete",
@@ -190,7 +390,7 @@ const RemoteSymbolListContextMenu = ({
     },
   });
   const handleEdit = () => {
-    openEdit({ symbolKey: firstKey, parent: group.ontologyID(rest.groupKey) });
+    openEdit({ symbolKey: firstKey });
   };
   return (
     <ContextMenu.Menu>
@@ -203,7 +403,7 @@ const RemoteSymbolListContextMenu = ({
       )}
       <Menu.Divider />
       <Export.ContextMenuItem
-        onClick={() => exportSymbol(schematic.symbol.ontologyID(firstKey))}
+        onClick={() => exportSymbol(schematic.symbol.resourceID(firstKey))}
       />
       <Menu.Divider />
       {canDelete && <ContextMenu.DeleteItem onClick={() => del.update(firstKey)} />}
@@ -216,7 +416,7 @@ const RemoteSymbolListContextMenu = ({
 const useCreateSymbol = (selectedGroup: string) => {
   const openEdit = Symbol.Edit.useModal();
   const handleCreateSymbol = () => {
-    openEdit({ parent: group.ontologyID(selectedGroup) });
+    openEdit({ group: selectedGroup });
   };
   return handleCreateSymbol;
 };
@@ -239,17 +439,20 @@ const RemoteListEmptyContent = ({
 };
 
 const RemoteSymbolList = ({ groupKey }: SymbolListProps): ReactElement => {
-  const listData = Schematic.Symbol.useList({
-    initialQuery: { parent: group.ontologyID(groupKey) },
+  const { data, getItem, subscribe, more, answered } = Schematic.Symbol.useList({
+    query: { groups: [groupKey] },
   });
-  const { fetchMore } = List.usePager({ retrieve: listData.retrieve });
-  useEffect(() => fetchMore(), [fetchMore]);
   const menuProps = Menu.useContextMenu();
   return (
-    <List.Frame<string, schematic.symbol.Symbol> {...listData}>
+    <List.Frame<string, schematic.symbol.Symbol>
+      data={data}
+      getItem={getItem}
+      subscribe={subscribe}
+      onFetchMore={more}
+    >
       <Menu.ContextMenu
         {...menuProps}
-        menu={(props) => <RemoteSymbolListContextMenu {...props} groupKey={groupKey} />}
+        menu={(props) => <RemoteSymbolListContextMenu {...props} />}
       >
         <List.Scroll
           x
@@ -258,9 +461,7 @@ const RemoteSymbolList = ({ groupKey }: SymbolListProps): ReactElement => {
           wrap
         >
           <List.Items
-            emptyContent={
-              listData.answered && <RemoteListEmptyContent groupKey={groupKey} />
-            }
+            emptyContent={answered && <RemoteListEmptyContent groupKey={groupKey} />}
           >
             {remoteListItem}
           </List.Items>
@@ -278,7 +479,7 @@ const GroupTab = ({ itemKey }: GroupTabProps): ReactElement | null => {
   // Named item rather than group so the client's group namespace stays reachable.
   const item = List.useItem<group.Key, group.Group & { Icon?: Icon.FC }>(itemKey);
   const { update: rename } = Group.useRename();
-  const canRename = Access.useUpdateGranted(group.ontologyID(itemKey));
+  const canRename = Access.useUpdateGranted(group.resourceID(itemKey));
   const handleRename = (name: string) => rename({ key: itemKey, name });
   if (item == null) return null;
   const { Icon: GroupIcon } = item;
@@ -299,53 +500,41 @@ const GroupTab = ({ itemKey }: GroupTabProps): ReactElement | null => {
   );
 };
 
-const CreateGroupIcon = Icon.createComposite(Icon.Group, {
-  bottomRight: Icon.Add,
-});
+const CreateGroupIcon = Icon.createFromPath(
+  "group-create",
+  "M21.38,7.74v11.19c0,0.41 -0.34,0.75 -0.75,0.75h-17.25c-0.41,0 -0.75,-0.34 -0.75,-0.75v-13.87c0,-0.41 0.34,-0.75 0.75,-0.75h5.96c0.05,0 0.09,0.02 0.13,0.05l2.75,2.63h8.41c0.41,0 0.75,0.34 0.75,0.75zM8,12.25v2.5h2.75v2.75h2.5v-2.75h2.75v-2.5h-2.75v-2.75h-2.5v2.75z",
+);
 
-const CreateSymbolIcon = Icon.createComposite(Icon.Schematic, {
-  bottomRight: Icon.Add,
-});
+const ImportSymbolIcon = Icon.createFromPath(
+  "schematic-import",
+  "M14.38,16.38h-12.82c-0.24,0 -0.46,-0.13 -0.58,-0.33c-0.12,-0.21 -0.12,-0.46 -0.01,-0.67l6.41,-11.47c0.12,-0.21 0.34,-0.35 0.59,-0.35c0.24,0 0.47,0.13 0.59,0.35l2.64,4.72c0.04,0.07 0.06,0.16 0.06,0.24l0,2.37c0,0.01 0,0.02 0,0.03c0,0.41 0.17,0.78 0.44,1.05c0,0 0,0 0,0c0.16,0.16 0.36,0.29 0.59,0.37c0.15,0.05 0.3,0.07 0.47,0.07h0.46c0.18,0 0.35,0.1 0.44,0.26l1.32,2.36c0.12,0.21 0.11,0.46 -0.01,0.67c-0.12,0.21 -0.34,0.33 -0.58,0.33zM20.57,13.01c0.27,0.62 0.45,1.29 0.52,2c0.35,3.44 -1.96,6.6 -5.35,7.29c-3.39,0.7 -6.76,-1.28 -7.8,-4.59h6.44c0.72,0 1.38,-0.38 1.75,-1c0.36,-0.62 0.37,-1.39 0.02,-2.01l-0.68,-1.22c-0.09,-0.15 -0.08,-0.34 0.01,-0.5c0.09,-0.15 0.25,-0.25 0.43,-0.25l4.23,0c0.19,0 0.35,0.1 0.44,0.26zM17.5,2l4.5,4.95h-3.25v4.05h-2.5v-4.05h-3.25z",
+);
 
-const ImportSymbolIcon = Icon.createComposite(Icon.Schematic, {
-  bottomRight: Icon.Import,
-});
-
-const ImportGroupIcon = Icon.createComposite(Icon.Group, {
-  bottomRight: Icon.Import,
-});
+const ImportGroupIcon = Icon.createFromPath(
+  "group-import",
+  "M21.38,7.74v11.19c0,0.41 -0.34,0.75 -0.75,0.75h-17.25c-0.41,0 -0.75,-0.34 -0.75,-0.75v-13.87c0,-0.41 0.34,-0.75 0.75,-0.75h5.96c0.05,0 0.09,0.02 0.13,0.05l2.75,2.63h8.41c0.41,0 0.75,0.34 0.75,0.75zM16,13.9l-4,-4.4l-4,4.4h2.75v3.6h2.5v-3.6z",
+);
 
 export interface ActionsProps {
-  symbolGroupID: ontology.ID;
   selectedGroup: string;
+  onSelectGroup: (group: group.Key) => void;
 }
 
-const Actions = ({ symbolGroupID, selectedGroup }: ActionsProps): ReactElement => {
-  const { updateAsync } = Group.useCreate();
-  const rename = Modals.useRename();
+const Actions = ({ selectedGroup, onSelectGroup }: ActionsProps): ReactElement => {
+  const createGroup = useCreateGroup();
   const handleError = Status.useErrorHandler();
   const openEdit = Symbol.Edit.useModal();
   const importSymbol = Symbol.useImport();
   const importGroup = Symbol.useImportGroup();
-  const hasCreateGroupPermission = Access.useCreateGranted(group.TYPE_ONTOLOGY_ID);
+  const hasCreateGroupPermission = Access.useCreateGranted(group.TYPE_RESOURCE_ID);
   const hasCreateSymbolPermission = Access.useCreateGranted(
-    schematic.symbol.TYPE_ONTOLOGY_ID,
+    schematic.symbol.TYPE_RESOURCE_ID,
   );
 
   const handleCreateGroup = () => {
     handleError(async () => {
-      const result = await rename({
-        initialValue: "",
-        allowEmpty: false,
-        title: "Schematic.Symbol.Group.Create",
-        icon: <Icon.Group />,
-      });
-      if (result == null || result.length === 0) return;
-      await updateAsync({
-        key: uuid.create(),
-        name: result,
-        parent: symbolGroupID,
-      });
+      const key = await createGroup();
+      if (key != null) onSelectGroup(key);
     }, "Failed to create group");
   };
 
@@ -353,7 +542,7 @@ const Actions = ({ symbolGroupID, selectedGroup }: ActionsProps): ReactElement =
 
   const handleCreateSymbol = () => {
     if (!isRemoteGroup) return;
-    openEdit({ parent: group.ontologyID(selectedGroup) });
+    openEdit({ group: selectedGroup });
   };
 
   return (
@@ -383,16 +572,24 @@ const Actions = ({ symbolGroupID, selectedGroup }: ActionsProps): ReactElement =
           <Button.Button
             variant="outlined"
             size="small"
-            tooltip="Create symbol"
+            tooltip={
+              isRemoteGroup
+                ? "Create symbol"
+                : "Select one of your groups to create a symbol"
+            }
             disabled={!isRemoteGroup}
             onClick={handleCreateSymbol}
           >
-            <CreateSymbolIcon />
+            <Schematic.CreateIcon />
           </Button.Button>
           <Button.Button
             variant="outlined"
             size="small"
-            tooltip="Import symbol"
+            tooltip={
+              isRemoteGroup
+                ? "Import symbol"
+                : "Select one of your groups to import a symbol"
+            }
             disabled={!isRemoteGroup}
             onClick={() => importSymbol(selectedGroup)}
           >
@@ -405,7 +602,8 @@ const Actions = ({ symbolGroupID, selectedGroup }: ActionsProps): ReactElement =
 };
 
 export interface GroupListProps extends Input.Control<group.Key> {
-  symbolGroupID?: ontology.ID;
+  /** Called on a click on the group that is already selected. */
+  onReselect?: (key: group.Key) => void;
 }
 
 const GroupListContextMenu = ({
@@ -414,8 +612,8 @@ const GroupListContextMenu = ({
   const firstKey = keys[0];
   const isRemoteGroup = z.validate(group.keyZ, firstKey);
   const item = List.useItem<group.Key, group.Group>(firstKey);
-  const canRename = Access.useUpdateGranted(group.ontologyID(firstKey));
-  const canDelete = Access.useDeleteGranted(group.ontologyID(firstKey));
+  const canRename = Access.useUpdateGranted(group.resourceID(firstKey));
+  const canDelete = Access.useDeleteGranted(group.resourceID(firstKey));
   const exportGroup = Export.use();
   const deleteSymbolGroup = Symbol.useDeleteGroup();
 
@@ -453,19 +651,20 @@ const GroupListContextMenu = ({
 
 const groupListContextMenu = Component.renderProp(GroupListContextMenu);
 
-const GroupList = ({
-  value,
-  onChange,
-  symbolGroupID,
-}: GroupListProps): ReactElement => {
+const GroupList = ({ value, onChange, onReselect }: GroupListProps): ReactElement => {
   const staticData = List.useStaticData<group.Key, group.Group>({
     data: Schematic.Node.GROUPS,
   });
-  const remoteData = Group.useList({ initialQuery: { parent: symbolGroupID } });
-  useEffect(
-    () => remoteData.retrieve({ parent: symbolGroupID }),
-    [remoteData.retrieve, symbolGroupID],
-  );
+  const remoteData = Flux.useList((client) => client.groups, {
+    name: "symbol groups",
+    query: Schematic.Symbol.GROUP_QUERY,
+    pageSize: 1000,
+    eager: true,
+  });
+  // A tab strip cannot page, so it reads on until it holds every group.
+  useEffect(() => {
+    if (remoteData.variant === "success" && !remoteData.complete) remoteData.more();
+  }, [remoteData.variant, remoteData.complete]);
   const listProps = List.useCombinedData<group.Key, group.Group>({
     first: staticData,
     second: remoteData,
@@ -476,6 +675,7 @@ const GroupList = ({
       {...listProps}
       value={value}
       onChange={onChange}
+      onReselect={onReselect}
       autoSelectOnNone
     >
       <Menu.ContextMenu {...menuProps} menu={groupListContextMenu}>
@@ -493,13 +693,21 @@ const GroupList = ({
 
 interface SearchSymbolListProps {
   searchTerm: string;
+  onSelectGroup: (group: group.Key) => void;
 }
+
+const SearchSymbolListContextMenu = (
+  props: StaticSymbolListContextMenuProps,
+): ReactElement =>
+  z.validate(schematic.symbol.keyZ, props.keys[0]) ? (
+    <RemoteSymbolListContextMenu {...props} />
+  ) : (
+    <StaticSymbolListContextMenu {...props} />
+  );
 
 const SearchListItem = (props: List.ItemProps<string>): ReactElement | null => {
   const { itemKey } = props;
-  const item = List.useItem<string, Schematic.Node.Spec | schematic.symbol.Symbol>(
-    itemKey,
-  );
+  const item = List.useItem<string, StaticItem | schematic.symbol.Symbol>(itemKey);
   if (item == null) return null;
   const isRemote = z.validate(schematic.symbol.keyZ, itemKey);
   if (isRemote) return <RemoteListItem {...props} />;
@@ -508,36 +716,44 @@ const SearchListItem = (props: List.ItemProps<string>): ReactElement | null => {
 
 const searchListItem = Component.renderProp(SearchListItem);
 
-const SearchSymbolList = ({ searchTerm }: SearchSymbolListProps): ReactElement => {
-  const remote = Schematic.Symbol.useList({
-    initialQuery: { searchTerm },
-  });
-  const staticData = List.useStaticData<string, Schematic.Node.Spec>({
-    data: Schematic.Node.STATIC_SPECS,
-  });
+const SearchSymbolList = ({
+  searchTerm,
+  onSelectGroup,
+}: SearchSymbolListProps): ReactElement => {
+  const remote = Schematic.Symbol.useList();
+  const staticData = List.useStaticData<string, StaticItem>({ data: STATIC_ITEMS });
   const { data, getItem, subscribe } = List.useCombinedData<
     string,
-    Schematic.Node.Spec | schematic.symbol.Symbol
+    StaticItem | schematic.symbol.Symbol
   >({ first: staticData, second: remote });
-  const { retrieve: retrieveRemote } = remote;
-  const { retrieve: retrieveStatic } = staticData;
-  const { search } = List.usePager({
-    retrieve: (args) => {
-      retrieveRemote(args);
-      retrieveStatic(args);
-    },
-  });
-
-  useEffect(() => search(searchTerm), [search, searchTerm]);
+  const { search: searchRemote } = remote;
+  const { search: searchStatic } = staticData;
+  useEffect(() => {
+    searchRemote(searchTerm);
+    searchStatic(searchTerm);
+  }, [searchRemote, searchStatic, searchTerm]);
+  const menuProps = Menu.useContextMenu();
   return (
-    <List.Frame<string, Schematic.Node.Spec | schematic.symbol.Symbol>
+    <List.Frame<string, StaticItem | schematic.symbol.Symbol>
       data={data}
       getItem={getItem}
       subscribe={subscribe}
     >
-      <List.Scroll x className={CSS.BE("schematic", "symbols", "group")} wrap>
-        <List.Items>{searchListItem}</List.Items>
-      </List.Scroll>
+      <Menu.ContextMenu
+        {...menuProps}
+        menu={(props) => (
+          <SearchSymbolListContextMenu {...props} onSelectGroup={onSelectGroup} />
+        )}
+      >
+        <List.Scroll
+          x
+          className={CSS.BE("schematic", "symbols", "group")}
+          onContextMenu={menuProps.open}
+          wrap
+        >
+          <List.Items>{searchListItem}</List.Items>
+        </List.Scroll>
+      </Menu.ContextMenu>
     </List.Frame>
   );
 };
@@ -551,20 +767,22 @@ export const Symbols = ({ change }: SymbolsProps): ReactElement => {
   const dispatch = Session.useDispatch();
   const key = Schematic.useKey();
   const groupKey = Session.Schematic.useSelectSelectedSymbolGroup({ key });
-  const setGroupKey = (group: group.Key) =>
-    dispatch(Session.Schematic.setSelectedSymbolGroup({ key, group }));
-  const isRemoteGroup = z.validate(group.keyZ, groupKey);
-
   const [searchTerm, setSearchTerm] = useState("");
-  const { data: symbolGroup } = Schematic.Symbol.useResultGroup({});
+  const setGroupKey = (group: group.Key) => {
+    setSearchTerm("");
+    dispatch(Session.Schematic.setSelectedSymbolGroup({ key, group }));
+  };
+  const isRemoteGroup = z.validate(group.keyZ, groupKey);
   const searchMode = searchTerm.length > 0;
-  let symbolList = <StaticSymbolList key={groupKey} groupKey={groupKey} />;
-  if (isRemoteGroup)
+  let symbolList = (
+    <StaticSymbolList key={groupKey} groupKey={groupKey} onSelectGroup={setGroupKey} />
+  );
+  if (searchMode)
+    symbolList = (
+      <SearchSymbolList searchTerm={searchTerm} onSelectGroup={setGroupKey} />
+    );
+  else if (isRemoteGroup)
     symbolList = <RemoteSymbolList key={groupKey} groupKey={groupKey} />;
-  else if (searchMode) symbolList = <SearchSymbolList searchTerm={searchTerm} />;
-  const symbolGroupKey = symbolGroup?.key;
-  const symbolGroupID =
-    symbolGroupKey == null ? undefined : group.ontologyID(symbolGroupKey);
   return (
     <ChangeContext value={change}>
       <Flex.Box
@@ -587,11 +805,9 @@ export const Symbols = ({ change }: SymbolsProps): ReactElement => {
           <GroupList
             value={groupKey}
             onChange={setGroupKey}
-            symbolGroupID={symbolGroupID}
+            onReselect={() => setSearchTerm("")}
           />
-          {symbolGroupID != null && (
-            <Actions symbolGroupID={symbolGroupID} selectedGroup={groupKey} />
-          )}
+          <Actions selectedGroup={groupKey} onSelectGroup={setGroupKey} />
         </Flex.Box>
         {symbolList}
       </Flex.Box>

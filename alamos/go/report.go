@@ -24,16 +24,11 @@ type ReportProvider interface {
 
 // ReporterConfig is the configuration for a Reporter.
 type ReporterConfig struct {
-	// Filter is a function called to determine whether a report should be included
-	// for the given key and environment. If the filter returns false, the report
-	// will not be included.
+	// Filter must be non-nil. The Reporter does not call it.
 	Filter EnvironmentFilter
 }
 
-var (
-	_                     config.Config[ReporterConfig] = ReporterConfig{}
-	defaultReporterConfig                               = ReporterConfig{}
-)
+var _ config.Config[ReporterConfig] = ReporterConfig{}
 
 // Validate implements config.Config.
 func (r ReporterConfig) Validate() error {
@@ -42,7 +37,7 @@ func (r ReporterConfig) Validate() error {
 	return v.Error()
 }
 
-// Override implement config.Properties.
+// Override implements config.Config.
 func (r ReporterConfig) Override(other ReporterConfig) ReporterConfig {
 	r.Filter = override.Nil(r.Filter, other.Filter)
 	return r
@@ -52,32 +47,16 @@ func (r ReporterConfig) Override(other ReporterConfig) ReporterConfig {
 // typically used for recording the configuration of a service.
 type Reporter struct {
 	reports map[string]ReportProvider
-	config  ReporterConfig
-	meta    InstrumentationMeta
 }
 
 // NewReporter instantiates a new Reporter using the given configurations. If no
 // configurations are provided, the function will return an error. To use a no-op
-// reporter, simply pass a nil-pointer.
+// reporter, pass a nil pointer.
 func NewReporter(configs ...ReporterConfig) (*Reporter, error) {
-	cfg, err := config.New(defaultReporterConfig, configs...)
-	if err != nil {
+	if _, err := config.New(ReporterConfig{}, configs...); err != nil {
 		return nil, err
 	}
-	return &Reporter{config: cfg}, nil
-}
-
-// Prod attaches the given ReportProvider to the Reporter with the given key in the
-// production (Prod) environment. The Report is lazily evaluated, and will only be
-// called when the instrumentation report is generated.
-func (r *Reporter) Prod(key string, report ReportProvider) {
-	if r == nil {
-		return
-	}
-	if r.reports == nil {
-		r.reports = make(map[string]ReportProvider)
-	}
-	r.reports[key] = report
+	return &Reporter{}, nil
 }
 
 // Report is key-value Metadata that can be attached to an Instrumentation. All values
@@ -100,9 +79,9 @@ func (r Report) zapFields(prefix string) []zap.Field {
 	return args
 }
 
-func (r *Reporter) sub(meta InstrumentationMeta) *Reporter {
+func (r *Reporter) sub() *Reporter {
 	if r == nil {
 		return nil
 	}
-	return &Reporter{meta: meta, reports: r.reports}
+	return &Reporter{reports: r.reports}
 }

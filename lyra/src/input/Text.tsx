@@ -12,22 +12,24 @@ import "@/input/Input.css";
 import {
   type ReactElement,
   type ReactNode,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
 
 import { Button } from "@/button";
-import { SIZE_TEXT_LEVELS } from "@/component/text";
+import { Component } from "@/component";
 import { CSS } from "@/css";
+import { Dialog } from "@/dialog";
 import { Flex } from "@/flex";
 import { Generic } from "@/generic";
 import { useCombinedRefs, useResize } from "@/hooks";
 import { ItemBoundary, useItemStatus, useLabelledBy } from "@/input/Item";
-import { type InputProps, type Variant } from "@/input/types";
-import { type Status } from "@/status";
+import type { InputProps, Variant } from "@/input/types";
+import type { Status } from "@/status";
 import { Text as BaseText } from "@/text";
-import { type Tooltip } from "@/tooltip";
+import type { Tooltip } from "@/tooltip";
 
 const NATIVE_PREVIEW_TYPES = new Set(["date", "time", "datetime-local", "password"]);
 
@@ -58,16 +60,19 @@ export interface TextProps
  * @param props.value - The value of the input.
  * @param props.onChange - A function to call when the input value changes.
  * @param props.size - The size of the input: "small" | "medium" | "large".
- * @param props.selectOnFocus - Whether the input should select its contents when focused.
+ * @param props.selectOnFocus - Whether the input should select its contents when
+ * focused. With `autoFocus`, the input selects them when it mounts.
  * @param props.centerPlaceholder - Whether the placeholder should be centered.
- * @param props.resetOnBlurIfEmpty - Whether the input should reset to its previous value if
- * blurred while empty.
- * @param props.onlyChangeOnBlur - If true, the input will only call `onChange` when the
- * user blurs the input or the user presses 'Enter'.
+ * @param props.resetOnBlurIfEmpty - Whether the input should reset to its previous
+ * value if blurred while empty.
+ * @param props.onlyChangeOnBlur - If true, the input calls `onChange` only when the
+ * user blurs it or presses 'Enter', and only when the text differs from `value`. Esc
+ * discards the typed text.
  * @param props.flush - Marks the input as its surface's sole keystroke target,
  * removing the focus ring and widening the content inset.
  * @param props.onKeyDown - Called before the input handles Escape, which blurs the
- * input and stops there unless `onKeyDown` prevents the default.
+ * input and stops there unless `onKeyDown` prevents the default. In a modal, Escape
+ * goes on to close the modal.
  */
 export const Text = ({
   size = "medium",
@@ -101,8 +106,8 @@ export const Text = ({
   bordered,
   rounded,
   tabIndex,
-  trigger,
-  triggerIndicator,
+  command,
+  shortcut,
   textColor,
   textVariant,
   preventClick,
@@ -116,25 +121,48 @@ export const Text = ({
   flush = false,
   preview,
   propagateClick,
+  autoFocus,
   ...rest
 }: TextProps): ReactElement => {
   const cachedFocusRef = useRef(value);
   const [tempValue, setTempValue] = useState<string | null>(null);
+  // Set by an Esc, so no blur commits until the next edit.
+  const discardedRef = useRef(false);
   const internalRef = useRef<HTMLInputElement>(null);
   const focusedRef = useRef(false);
+  // A focus with no pointer has no mouse up to select the text.
+  useEffect(() => {
+    if (!autoFocus || !selectOnFocus) return;
+    internalRef.current?.select();
+    focusedRef.current = true;
+  }, []);
 
   const handleBlur = (e: React.FocusEvent<HTMLInputElement>): void => {
     focusedRef.current = false;
-    if (resetOnBlurIfEmpty && e.target.value === "") onChange?.(cachedFocusRef.current);
-    else if (onlyChangeOnBlur) if (tempValue != null) onChange?.(tempValue);
+    let committed: string | null = null;
+    // Only the user's edit commits, so a change from elsewhere while focused stays.
+    if (resetOnBlurIfEmpty && e.target.value === "")
+      committed = onlyChangeOnBlur ? null : cachedFocusRef.current;
+    else if (
+      onlyChangeOnBlur &&
+      !discardedRef.current &&
+      tempValue !== cachedFocusRef.current
+    )
+      committed = tempValue;
+    if (committed != null && committed !== value) onChange?.(committed);
+    discardedRef.current = false;
     setTempValue(null);
     onBlur?.(e);
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>): void => {
     if (disabled) return;
-    if (!onlyChangeOnBlur) onChange?.(e.target.value);
-    else setTempValue(e.target.value);
+    if (!onlyChangeOnBlur) {
+      onChange?.(e.target.value);
+      return;
+    }
+    discardedRef.current = false;
+    setTempValue(e.target.value);
   };
 
   const handleFocus = (e: React.FocusEvent<HTMLInputElement>): void => {
@@ -145,10 +173,13 @@ export const Text = ({
 
   // Start and end content ignore the pointer, and a textarea leaves slack around
   // itself, so a press on the frame focuses the input. Preventing the default keeps
-  // the press from first moving focus to the body.
+  // the press from first moving focus to the body. A button in a slot, or in a dialog
+  // that it opens, keeps its own press.
   const handleFrameMouseDown = (e: React.MouseEvent<HTMLDivElement>): void => {
     if (disabled || internalRef.current == null || e.target === internalRef.current)
       return;
+    if (!(e.target instanceof Element)) return;
+    if (e.target.closest(`.${CSS.B("btn")}`) !== e.currentTarget) return;
     e.preventDefault();
     internalRef.current?.focus();
   };
@@ -164,16 +195,26 @@ export const Text = ({
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
     if (onlyChangeOnBlur && e.key === "Enter") e.currentTarget.blur();
     onKeyDown?.(e);
-    if (e.key !== "Escape" || e.defaultPrevented) return;
+    if (e.key !== "Escape") return;
+    if (onlyChangeOnBlur) {
+      discardedRef.current = true;
+      setTempValue(value);
+    }
+    if (e.defaultPrevented) return;
     e.currentTarget.blur();
+    // Escape in a field of a modal also closes the modal. Anywhere else the field takes
+    // it, so a modal around the field's dropdown stays open.
+    if (Dialog.inModal(e.currentTarget)) return;
     e.stopPropagation();
+    e.preventDefault();
   };
 
   // An input's text is no scroll container a CSS scroll timeline can watch, so the
-  // input measures itself to fade a cut value.
-  const [cut, setCut] = useState(false);
+  // input measures itself to fade a cut value. It marks the element without a render:
+  // a render in a ResizeObserver callback flushes pending updates in the observer loop.
   const measureCut = (el: HTMLElement | null): void => {
-    if (el != null && !area) setCut(el.scrollWidth > el.clientWidth);
+    if (el != null && !area)
+      el.classList.toggle(CSS.M("cut"), el.scrollWidth > el.clientWidth);
   };
   const resizeRef = useResize<HTMLInputElement>((_, el) => measureCut(el));
   useLayoutEffect(
@@ -229,7 +270,6 @@ export const Text = ({
         CSS.B("input"),
         CSS.M("focus-frozen"),
         flush && CSS.M("flush"),
-        variant === "shadow" && CSS.M("shadow"),
         CSS.disabled(disabled),
         itemStatus.status != null && CSS.M(itemStatus.status),
         className,
@@ -243,12 +283,12 @@ export const Text = ({
       borderColor={borderColor}
       borderWidth={borderWidth}
       pack
-      variant={variant === "shadow" ? "outlined" : variant}
+      variant={variant}
       preview={preview}
       rounded={rounded}
       tabIndex={tabIndex}
-      trigger={trigger}
-      triggerIndicator={triggerIndicator}
+      command={command}
+      shortcut={shortcut}
       textColor={textColor}
       textVariant={textVariant}
       preventClick={preventClick}
@@ -268,15 +308,17 @@ export const Text = ({
             CSS.BE("input", "placeholder"),
             centerPlaceholder && CSS.M("centered"),
           )}
-          level={level ?? SIZE_TEXT_LEVELS[size]}
+          level={level ?? Component.SIZE_TEXT_LEVELS[size]}
+          overflow="fade"
         >
           {placeholder}
         </BaseText.Text>
       )}
       {startContent != null && (
         <BaseText.Text
+          el="div"
           className={CSS.BE("input", "start-content")}
-          level={level ?? SIZE_TEXT_LEVELS[size]}
+          level={level ?? Component.SIZE_TEXT_LEVELS[size]}
         >
           {startContent}
         </BaseText.Text>
@@ -284,7 +326,7 @@ export const Text = ({
       {staticPreview ? (
         <BaseText.Text
           className={CSS.BE("input", "preview-value")}
-          level={level ?? SIZE_TEXT_LEVELS[size]}
+          level={level ?? Component.SIZE_TEXT_LEVELS[size]}
           overflow={area ? undefined : "nowrap"}
         >
           {value}
@@ -293,7 +335,6 @@ export const Text = ({
         <Generic.Element<"textarea" | "input">
           el={area ? "textarea" : "input"}
           ref={combinedRef}
-          className={cut ? CSS.M("cut") : undefined}
           value={tempValue ?? value ?? ""}
           role="textbox"
           onChange={handleChange}
@@ -305,6 +346,7 @@ export const Text = ({
           tabIndex={tabIndex}
           onMouseUp={handleMouseUp}
           onBlur={handleBlur}
+          autoFocus={autoFocus}
           disabled={disabled}
           placeholder={typeof placeholder === "string" ? placeholder : undefined}
           style={inputStyle}
@@ -316,8 +358,9 @@ export const Text = ({
       )}
       {endContent != null && (
         <BaseText.Text
+          el="div"
           className={CSS.BE("input", "end-content")}
-          level={level ?? SIZE_TEXT_LEVELS[size]}
+          level={level ?? Component.SIZE_TEXT_LEVELS[size]}
         >
           {endContent}
         </BaseText.Text>

@@ -8,24 +8,26 @@
 // included in the file licenses/APL.txt.
 
 import { channel, type ni } from "@synnaxlabs/client";
-import { primitive } from "@synnaxlabs/x";
+import { array, primitive } from "@synnaxlabs/x";
 
-import { type Device } from "@/feature/ni/device/types";
+import type { Device } from "@/feature/ni/device";
 import { getAIChannelSuffix } from "@/feature/ni/task/getAIChannelDeviceKey";
 import {
   type AIChannel,
+  AO_CHANNEL_TYPE_NAMES,
   type AOChannel,
   type CIChannel,
   type DIChannel,
   type DigitalChannel,
   type DOChannel,
+  isGenerated,
   type TerminalConfig,
 } from "@/feature/ni/task/types";
 import { Task } from "@/platform/task";
 
 /**
  * A port of a device, and the port a differential channel on it uses as its negative
- * input.
+ * input. The negative is absent when the port has no pair.
  */
 export interface Port {
   port: number;
@@ -53,16 +55,19 @@ export type Claims = Task.Port.Claims<Claim>;
  */
 const resolveTerminalConfig = (
   channel: AIChannel,
-  port?: ni.AnalogInputPort,
+  port?: ni.device.AnalogInputPort,
 ): TerminalConfig | null => {
   if (!("terminalConfig" in channel)) return null;
   const { terminalConfig } = channel;
-  if (terminalConfig !== "Cfg_Default") return terminalConfig;
-  return port?.defaultTerminalConfig ?? terminalConfig;
+  if (terminalConfig !== "Cfg_Default" || port == null) return terminalConfig;
+  return port.defaultTerminalConfig ?? terminalConfig;
 };
 
 /** The ports an analog input channel holds: its own, then its negative input. */
-const analogInputHolds = (channel: AIChannel, hardware?: ni.Hardware): string[] => {
+const analogInputHolds = (
+  channel: AIChannel,
+  hardware?: ni.device.Hardware,
+): string[] => {
   if (!("port" in channel)) return [];
   const port = hardware?.analogInputs.find((p) => p.port === channel.port);
   if (port?.negative == null || resolveTerminalConfig(channel, port) !== "Diff")
@@ -88,7 +93,7 @@ export const lowestFreePort = (
   }
   const found = ports.find(free);
   if (found != null) return found.port;
-  return ports.length === 0 ? 0 : Math.max(...ports.map(({ port }) => port)) + 1;
+  return (array.maxBy(ports, ({ port }) => port)?.port ?? -1) + 1;
 };
 
 const numbered = (list: { port: number }[]): Port[] =>
@@ -96,9 +101,9 @@ const numbered = (list: { port: number }[]): Port[] =>
 
 /** The digital ports that read input, or that write output. */
 export const digitalPorts = (
-  hardware: ni.Hardware,
+  hardware: ni.device.Hardware,
   direction: "input" | "output",
-): ni.DigitalPort[] => hardware.digitalPorts.filter((p) => p[direction]);
+): ni.device.DigitalPort[] => hardware.digitalPorts.filter((p) => p[direction]);
 
 /** The DAQmx name of a digital line, such as "port0/line3". */
 export const lineName = (port: number, line: number): string =>
@@ -162,20 +167,21 @@ export const groups = ({
       describe,
     });
   const negatives = new Set(
-    ports.map(({ negative }) => negative).filter((n) => n != null),
+    ports.flatMap(({ negative }) => (negative == null ? [] : [negative])),
   );
-  const positives = ports.filter(({ negative }) => negative != null);
+  const positives = ports.flatMap(({ port, negative }) =>
+    negative == null ? [] : [{ port, negative }],
+  );
   const result: Task.Port.Group[] = [];
   for (let start = 0; start < positives.length; start += PAIRED_GROUP) {
     const chunk = positives.slice(start, start + PAIRED_GROUP);
     const cells: Task.Port.Cell[] = [];
     chunk.forEach(({ port, negative }, i) => {
-      const n = negative as number;
       const differential = on(port).some(({ channel }) =>
-        on(n).some((c) => c.negative && c.channel === channel),
+        on(negative).some((c) => c.negative && c.channel === channel),
       );
-      if (differential) cells.push(cell(port, 1, i + 1, n));
-      else cells.push(cell(port, 1, i + 1), cell(n, 2, i + 1));
+      if (differential) cells.push(cell(port, 1, i + 1, negative));
+      else cells.push(cell(port, 1, i + 1), cell(negative, 2, i + 1));
     });
     result.push({ key: `pairs-${chunk[0].port}`, columns: chunk.length, cells });
   }
@@ -200,18 +206,18 @@ export const groups = ({
 export interface PortKind<C extends Task.Channel> {
   /** The prefix of a port's DAQmx name: "ai", "ao", "ctr". */
   prefix: string;
-  ports: (hardware: ni.Hardware) => Port[];
+  ports: (hardware: ni.device.Hardware) => Port[];
   /** The names of the ports the channel holds, its own port first. */
-  holds: (channel: C, hardware?: ni.Hardware) => string[];
+  holds: (channel: C, hardware?: ni.device.Hardware) => string[];
   /** The name a channel shows by. */
-  name: (channel: C, device: Device) => string;
+  name: (channel: C, device: Device.View) => string;
 }
 
 /** The claims of the channels, all on one device. */
 export const claimsOf = <C extends Task.Channel>(
   kind: PortKind<C>,
   channels: C[],
-  hardware?: ni.Hardware,
+  hardware?: ni.device.Hardware,
 ): Claims =>
   Task.Port.group(
     channels.flatMap((c) =>
@@ -232,7 +238,7 @@ export const holdState = <C extends Task.Channel>(
   kind: PortKind<C>,
   channels: C[],
   channel: C,
-  hardware?: ni.Hardware,
+  hardware?: ni.device.Hardware,
 ): Task.Port.State => {
   const claims = claimsOf(kind, channels, hardware);
   return Task.Port.stateOf(
@@ -240,8 +246,10 @@ export const holdState = <C extends Task.Channel>(
   );
 };
 
-const identifierOf = (device: Device): string =>
-  channel.escapeInvalidName(device.properties.identifier);
+// A device without an identifier names its channels from an empty prefix, as a legacy
+// device with an empty identifier does.
+const identifierOf = (device: Device.View): string =>
+  channel.escapeInvalidName(device.identifier ?? "");
 
 const named = (name: string, fallback: () => string): string =>
   primitive.isNonZero(name) ? name : fallback();
@@ -258,7 +266,10 @@ export const ANALOG_OUTPUT: PortKind<AOChannel> = {
   prefix: "ao",
   ports: (hardware) => numbered(hardware.analogOutputs),
   holds: ({ port }) => [`ao${port}`],
-  name: (c, d) => named(c.cmdChannelName, () => `${identifierOf(d)}_ao_${c.port}_cmd`),
+  name: (c, d) =>
+    isGenerated(c)
+      ? AO_CHANNEL_TYPE_NAMES[c.type]
+      : named(c.cmdChannelName, () => `${identifierOf(d)}_ao_${c.port}_cmd`),
 };
 
 export const COUNTER_INPUT: PortKind<CIChannel> = {
@@ -269,13 +280,27 @@ export const COUNTER_INPUT: PortKind<CIChannel> = {
 };
 
 /** The name an analog output channel's state channel shows by. */
-export const analogOutputStateName = (c: AOChannel, d: Device): string =>
-  named(c.stateChannelName, () => `${identifierOf(d)}_ao_${c.port}_state`);
+export const analogOutputStateName = (
+  c: Exclude<AOChannel, { type: "ao_func_gen" }>,
+  d: Device.View,
+): string => named(c.stateChannelName, () => `${identifierOf(d)}_ao_${c.port}_state`);
 
 /** The name a digital input channel shows by. */
-export const digitalInputName = (c: DIChannel, d: Device): string =>
-  named(c.name, () => `${identifierOf(d)}_di_${c.port}_${c.line}`);
+export const digitalInputName = (
+  c: Pick<DIChannel, "name" | "port" | "line">,
+  d: Device.View,
+): string => named(c.name, () => `${identifierOf(d)}_di_${c.port}_${c.line}`);
 
 /** The name a digital output channel shows by: its command channel's. */
-export const digitalOutputName = (c: DOChannel, d: Device): string =>
+export const digitalOutputName = (
+  c: Pick<DOChannel, "cmdChannelName" | "port" | "line">,
+  d: Device.View,
+): string =>
   named(c.cmdChannelName, () => `${identifierOf(d)}_do_${c.port}_${c.line}_cmd`);
+
+/** The name of a digital output channel's state channel. */
+export const digitalOutputStateName = (
+  c: Pick<DOChannel, "stateChannelName" | "port" | "line">,
+  d: Device.View,
+): string =>
+  named(c.stateChannelName, () => `${identifierOf(d)}_do_${c.port}_${c.line}_state`);

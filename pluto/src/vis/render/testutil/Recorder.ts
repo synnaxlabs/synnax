@@ -16,7 +16,7 @@ import {
   xy,
 } from "@synnaxlabs/x";
 
-import { type render } from "@/vis/render";
+import type { render } from "@/vis/render";
 
 /** A single recorded canvas method call or property assignment. */
 export interface Call {
@@ -70,9 +70,11 @@ export interface RecordingCanvas {
   /** Records the call and returns this same recording surface, so chained draw calls
    * land on the same {@link calls} list (production returns a scaled sub-context). */
   applyScale(scale: scale.XY): RecordingCanvas;
-  /** Records the call and returns a deterministic size derived from the label length, so
-   * width-dependent layout logic under test gets stable, varied inputs. */
+  /** Records the call and returns a deterministic size derived from the label length,
+   * so width-dependent layout logic under test gets stable, varied inputs. */
   textDimensions(label: string, options?: unknown): dimensions.Dimensions;
+  /** Records the call and returns a gradient that records each stop added to it. */
+  createLinearGradient(x0: number, y0: number, x1: number, y1: number): CanvasGradient;
   [op: string]: unknown;
 }
 
@@ -118,6 +120,13 @@ const buildCanvas = (width = 800, height = 600): RecordingCanvas => {
     calls.push({ op: "textDimensions", args: [label] });
     return { width: label.length * 8, height: 12 };
   };
+  target.createLinearGradient = (...args: number[]): CanvasGradient => {
+    calls.push({ op: "createLinearGradient", args });
+    return {
+      addColorStop: (...stop: unknown[]) =>
+        calls.push({ op: "addColorStop", args: stop }),
+    };
+  };
   return proxy;
 };
 
@@ -137,7 +146,7 @@ export interface EraseCall {
 
 /** A single `loop.set()` call recorded on the recorder. */
 export interface LoopCall {
-  args: unknown[];
+  args: [render.Request];
 }
 
 /** Duck-typed render context that records every component-visible call.
@@ -166,10 +175,26 @@ export class Recorder {
   private readonly restore2DHandlers = new Set<() => void>();
 
   readonly loop = {
-    set: (...args: unknown[]): void => {
-      this.loopCalls.push({ args });
+    set: (req: render.Request): void => {
+      this.loopCalls.push({ args: [req] });
     },
   };
+
+  /**
+   * Runs the render of the last loop request whose key starts with prefix.
+   * @throws if no request has such a key.
+   */
+  renderLast(prefix: string): void {
+    const req = this.loopCalls.findLast(({ args: [r] }) => r.key.startsWith(prefix));
+    if (req == null)
+      throw new Error(`no render request with a key that starts with ${prefix}`);
+    req.args[0].render();
+  }
+
+  /** The recorder as a render context, for code that runs outside an Aether tree. */
+  get context(): render.Context {
+    return this as unknown as render.Context;
+  }
 
   constructor() {
     this.upper2d = buildCanvas();
@@ -246,6 +271,6 @@ export class Recorder {
   }
 
   scaleRegion(_b: box.Box): scale.XY {
-    return new scale.XY(scale.Scale.IDENTITY, scale.Scale.IDENTITY);
+    return new scale.XY(scale.Transform.IDENTITY, scale.Transform.IDENTITY);
   }
 }

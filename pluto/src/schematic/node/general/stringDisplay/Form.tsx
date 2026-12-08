@@ -7,36 +7,35 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, type schematic } from "@synnaxlabs/client";
+import type { channel, schematic } from "@synnaxlabs/client";
 import { Form as Base } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
-import { primitive } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import { deep, primitive } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
 import { Form } from "@/schematic/node/common/form";
-import { Label } from "@/schematic/node/common/label";
-import { Orientation } from "@/schematic/node/common/orientation";
-import { type FormProps } from "@/schematic/node/spec";
+import type { FormProps } from "@/schematic/node/spec";
 import { Synnax } from "@/synnax";
 import { Properties } from "@/vis/properties";
 import { Staleness } from "@/vis/staleness";
 
+const path = deep.path<schematic.StringDisplayNodeConfig>();
+
 const TelemForm = (): ReactElement => {
   const { set } = Base.useContext();
-  const { value, onChange } =
-    Base.useField<Pick<schematic.StringDisplayNodeConfig, "channel">>("");
+  const { value, onChange } = Base.useField(path);
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
   const handleSourceChange = (key: channel.Key | null): void => {
     if (primitive.isNonZero(key) && client != null)
       handleError(async () => {
         const { name } = await client.channels.retrieve({ key });
-        set("tooltip", [name]);
+        set(path.tooltip, [name]);
       }, "Failed to retrieve channel");
-    onChange({ ...value, channel: key ?? undefined });
+    onChange({ ...value, channel: key ?? 0 });
   };
   return (
     <Base.Sections x>
@@ -44,15 +43,14 @@ const TelemForm = (): ReactElement => {
         <Input.Item label="Channel" padHelpText={false}>
           <Channel.SelectSingle
             allowNone
-            value={value.channel ?? 0}
+            value={value.channel}
             onChange={handleSourceChange}
-            // Only variable density channels (STRING, JSON, UUID) read as text.
-            filter={(ch) => ch.dataType.isVariable}
+            query={Form.VARIABLE_CHANNELS}
           />
         </Input.Item>
       </Base.Section>
       <Base.Section title="Staleness">
-        <Staleness.Fields />
+        <Staleness.TimeoutField />
       </Base.Section>
     </Base.Sections>
   );
@@ -60,28 +58,31 @@ const TelemForm = (): ReactElement => {
 
 const StyleForm = (): ReactElement => (
   <Base.Sections x>
-    <Base.Section title="Label">
-      <Label.Form path="label" />
-    </Base.Section>
     <Base.Section title="Appearance">
-      <Form.ColorField path="strokeColor" label="Stroke" />
-      <Form.ColorField path="textColor" label="Text" />
+      <Form.ColorField path={path.strokeColor} label="Stroke" />
+      <Form.ColorField path={path.textColor} label="Text" />
       <Form.LevelSizeField />
       <Base.NumericField
-        path="inlineSize"
+        path={path.inlineSize}
         label="Width"
         padHelpText={false}
         inputProps={Form.VALUE_WIDTH_INPUT_PROPS}
       />
     </Base.Section>
-    <Orientation.Section path="" hideInner />
   </Base.Sections>
 );
 
 export const StringDisplayForm = ({ tab, onTabChange }: FormProps): ReactElement => (
-  <Properties.Tabs tabs={["telemetry", "style"]} tab={tab} onTabChange={onTabChange}>
+  <Properties.Tabs
+    tabs={["telemetry", "style", "label"]}
+    tab={tab}
+    onTabChange={onTabChange}
+  >
     <Tabs.Content itemKey="style">
       <StyleForm />
+    </Tabs.Content>
+    <Tabs.Content itemKey="label">
+      <Form.LabelSections />
     </Tabs.Content>
     <Tabs.Content itemKey="telemetry">
       <TelemForm />

@@ -11,7 +11,7 @@ from examples.simulators import PressSimDAQ, SimDAQ
 
 import synnax as sy
 from console.case import ConsoleCase
-from framework.utils import create_virtual_channel
+from framework.utils import create_virtual_channel, hold
 from tests.arc.arc import ArcCase
 from x import random_name
 
@@ -56,6 +56,67 @@ func nested_write_2() {val f32} {
 }
 
 time.interval(100ms) -> nested_write_1()
+
+// Channels passed by position, alone and among literals.
+func positional_read(src chan u8) f32 {
+    if src == 1 {
+        return 1.0
+    }
+    return 0.0
+}
+
+func positional_write(dst chan f32) {
+    dst = 2.0
+}
+
+func positional_after(v f32, dst chan f32) {
+    dst = v
+}
+
+func positional_before(dst chan f32, v f32) {
+    dst = v
+}
+
+func positional_between(a f32, dst chan f32, b f32) {
+    dst = a + b
+}
+
+start_lifecycle_cmd -> positional_read(start_lifecycle_cmd) -> lifecycle_pos_read
+start_lifecycle_cmd -> positional_write(lifecycle_pos_write)
+start_lifecycle_cmd -> positional_after(3.0, lifecycle_pos_after)
+start_lifecycle_cmd -> positional_before(lifecycle_pos_before, 4.0)
+start_lifecycle_cmd -> positional_between(2.0, lifecycle_pos_between, 3.0)
+
+// Calls with no trigger run on each new value of a channel they read.
+func reactive_body() f32 {
+    return lifecycle_react_in
+}
+
+func reactive_literal(gain f32) f32 {
+    return lifecycle_react_in * gain
+}
+
+func reactive_chan(gain f32, src chan f32) f32 {
+    return src * gain
+}
+
+func reactive_bare(gain f32, src chan f32) {
+    lifecycle_react_bare = src * gain
+}
+
+reactive_body() -> lifecycle_react_body
+reactive_literal(2.0) -> lifecycle_react_literal
+reactive_chan(gain=3.0, src=lifecycle_react_in) -> lifecycle_react_named
+reactive_chan(4.0, lifecycle_react_in) -> lifecycle_react_positional
+
+start_lifecycle_cmd => reactive_main
+
+sequence reactive_main {
+    stage run {
+        1 -> lifecycle_react_ready
+        reactive_bare(5.0, lifecycle_react_in)
+    }
+}
 
 sequence main {
     stage press {
@@ -102,6 +163,32 @@ sequence signal_ctrl {
 }
 """
 
+# The second flow runs only when the Arc reads its own first write.
+ARC_OWN_WRITE_SOURCE = """
+1 -> lifecycle_own_first
+lifecycle_own_first -> lifecycle_own_second
+"""
+
+OWN_WRITE_STARTS = 5
+
+# The value each positional flow writes, by output channel.
+POSITIONAL_OUTPUTS = {
+    "lifecycle_pos_read": 1.0,
+    "lifecycle_pos_write": 2.0,
+    "lifecycle_pos_after": 3.0,
+    "lifecycle_pos_before": 4.0,
+    "lifecycle_pos_between": 5.0,
+}
+
+# The gain each reactive call applies to lifecycle_react_in, by output channel.
+REACTIVE_GAINS = {
+    "lifecycle_react_body": 1.0,
+    "lifecycle_react_literal": 2.0,
+    "lifecycle_react_named": 3.0,
+    "lifecycle_react_positional": 4.0,
+    "lifecycle_react_bare": 5.0,
+}
+
 
 class Lifecycle(ArcCase, ConsoleCase):
     """Test Arc lifecycle operations: rename, delete, status, stable_for, select.
@@ -117,6 +204,9 @@ class Lifecycle(ArcCase, ConsoleCase):
        accumulation bug where transitive channel accesses were lost)
     8. Stale virtual channel signal does not trigger stage re-entry on first
        yield activation (regression for source node watermark bug)
+    9. An Arc reads its own first write on every start
+    10. A flow passes a channel to a function by position, alone or among literals
+    11. A call with no trigger runs on each new value of a channel it reads
     """
 
     arc_source = ARC_LIFECYCLE_SOURCE
@@ -131,6 +221,9 @@ class Lifecycle(ArcCase, ConsoleCase):
         "end_test_cmd",
         "lifecycle_log",
         "signal_stage_log",
+        *POSITIONAL_OUTPUTS,
+        *REACTIVE_GAINS,
+        "lifecycle_react_ready",
     ]
     sim_daq_class: type[SimDAQ] | None = PressSimDAQ
     collect_notifications = True
@@ -151,6 +244,15 @@ class Lifecycle(ArcCase, ConsoleCase):
         create_virtual_channel(
             self.client, "bb_signal_stop_cmd", data_type=sy.DataType.UINT8
         )
+        for ch in ("lifecycle_own_first", "lifecycle_own_second"):
+            create_virtual_channel(self.client, ch, data_type=sy.DataType.UINT8)
+        for ch in POSITIONAL_OUTPUTS:
+            create_virtual_channel(self.client, ch)
+        for ch in ("lifecycle_react_in", *REACTIVE_GAINS):
+            create_virtual_channel(self.client, ch)
+        create_virtual_channel(
+            self.client, "lifecycle_react_ready", data_type=sy.DataType.UINT8
+        )
         self.client.statuses.set(
             sy.Status(
                 key="lifecycle_press_alarm",
@@ -160,6 +262,20 @@ class Lifecycle(ArcCase, ConsoleCase):
             )
         )
         super().setup()
+
+    def _verify_own_first_write(self) -> None:
+        self.log("Phase 3a: Testing that an Arc reads its own first write")
+        name = self.load_arc(
+            ARC_OWN_WRITE_SOURCE, name_prefix="ArcOwnWrite", start=False
+        )
+        task = self._arc(name).task
+        for start in range(1, OWN_WRITE_STARTS + 1):
+            # A new streamer sees no sample from an earlier start.
+            with self.client.open_streamer(["lifecycle_own_second"]) as streamer:
+                self.start_arc_task(task)
+                if streamer.read(timeout=5) is None:
+                    self.fail(f"Start {start}: the Arc did not read its first write")
+            self.stop_arc_task(task)
 
     def verify_sequence_execution(self) -> None:
         # --- 0a. Verify global constant as flow source in press stage ---
@@ -172,6 +288,11 @@ class Lifecycle(ArcCase, ConsoleCase):
         # accumulation propagates through function calls.
         self.log("Verifying transitive channel write (function call propagation)")
         self.wait_for_gt("arc_lifecycle_virt", 20)
+
+        # --- 0c. Verify channels passed to a function by position ---
+        self.log("Verifying positional channel inputs")
+        for channel, expected in POSITIONAL_OUTPUTS.items():
+            self.wait_for_near(channel, expected, tolerance=0.01)
 
         # --- 1. Verify select true branch: stable_for emits after pressure
         # stays above 25 PSI for 500ms, then select routes to warning status ---
@@ -192,6 +313,14 @@ class Lifecycle(ArcCase, ConsoleCase):
         self.log("Verifying SOME_CONST_2 *2 (-99.0) => const_output during vent stage")
         self.wait_for_near("const_output", -99.0, tolerance=0.01)
 
+        # --- 2b. Verify calls with no trigger run on each new value they read ---
+        self.log("Verifying reactive calls with no trigger")
+        self.wait_for_eq("lifecycle_react_ready", 1)
+        for value in (1.0, 2.0):
+            self.writer.write("lifecycle_react_in", value)
+            for channel, gain in REACTIVE_GAINS.items():
+                self.wait_for_near(channel, value * gain, tolerance=0.01)
+
         # --- 3. Regression: stale virtual channel must not trigger re-entry ---
         # Trigger signal_ctrl via bb_signal_start_cmd, then stop it. The yield
         # stage's source node must advance its watermark on activation so the
@@ -208,14 +337,17 @@ class Lifecycle(ArcCase, ConsoleCase):
         self.log("signal_ctrl entered yield stage")
 
         # Wait then confirm no spurious re-entry from the stale start signal.
-        sy.sleep(0.501)  #  > 2 * time.wait{250ms}
+        hold(0.501, reason="hold, > 2 * time.wait{250ms}")
         self.wait_for_eq("signal_stage_log", "yield")
 
         # Confirm a fresh start signal correctly re-enters start.
         self.writer.write("bb_signal_start_cmd", 1)
         self.wait_for_eq("signal_stage_log", "start")
 
-        # --- 4. Rename while running (triggers redeployment warning) ---
+        # --- 3a. An Arc reads its own first write on every start ---
+        self._verify_own_first_write()
+
+        # --- 4. Rename while running ---
         self.log(f"Renaming Arc from '{self.arc_name}' to '{self.new_name}'")
         old_name = self.arc_name
         self.console.arc.rename(old_name=self.arc_name, new_name=self.new_name)
@@ -227,17 +359,13 @@ class Lifecycle(ArcCase, ConsoleCase):
         old_item = self.console.arc.find_item(old_name)
         assert old_item is None, f"Old name '{old_name}' still present"
 
-        # --- 5. Re-configure and re-start with new name ---
+        # --- 5. A rename does not change the program, so the task keeps running ---
         self.log("Opening renamed Arc")
         self.console.arc.open(self.new_name)
 
-        self.log("Re-deploying with new name")
-        assert self.rack is not None
-        self.console.arc.select_rack(self.rack.name)
-        self.console.arc.deploy()
-
-        # Re-deploy auto-starts the task (auto_start is set in the task config
-        # by load_arc), so the Arc is already running with the new name here.
+        self.log("Verifying the renamed Arc runs with no redeploy")
+        self.console.arc.wait_for_running()
+        assert not self.console.arc.is_drifted(), "Rename asked for a redeploy"
 
         # --- 6. Stop, then delete and verify the tab tombstones ---
         self.log("Stopping Arc")

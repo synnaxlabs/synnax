@@ -7,83 +7,64 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { access } from "@/access";
-import { type ontology } from "@/ontology";
+import type { resource } from "@/resource";
 
-const id = (type: ontology.ResourceType, key: string): ontology.ID => ({ type, key });
+const id = (type: resource.Type, key: string): resource.ID => ({ type, key });
 
 const policy = (
-  objects: ontology.ID[],
+  objects: resource.ID[],
   actions: access.Action[],
-  key = crypto.randomUUID(),
-): access.policy.Policy => ({ key, name: "test", objects, actions, internal: false });
+  key = uuid.create(),
+): access.policy.Policy => ({
+  key,
+  name: "test",
+  objects,
+  actions,
+  internal: false,
+  role: uuid.create(),
+});
+
+/** Checks a request of user u1 against the policies. */
+const allowAsUser = (
+  action: access.Action,
+  objects: resource.ID | resource.ID[],
+  policies: access.policy.Policy[],
+): boolean =>
+  access.allowRequest({ subject: id("user", "u1"), action, objects }, policies);
 
 describe("allowRequest", () => {
   describe("single object", () => {
     it("should allow when policy has exact match", () => {
       const policies = [policy([id("channel", "1")], ["retrieve"])];
-      const allowed = access.allowRequest(
-        {
-          subject: id("user", "u1"),
-          action: "retrieve",
-          objects: id("channel", "1"),
-        },
-        policies,
-      );
+      const allowed = allowAsUser("retrieve", id("channel", "1"), policies);
       expect(allowed).toBe(true);
     });
 
     it("should allow when policy has type-level match (empty key)", () => {
       const policies = [policy([id("channel", "")], ["retrieve"])];
-      const allowed = access.allowRequest(
-        {
-          subject: id("user", "u1"),
-          action: "retrieve",
-          objects: id("channel", "42"),
-        },
-        policies,
-      );
+      const allowed = allowAsUser("retrieve", id("channel", "42"), policies);
       expect(allowed).toBe(true);
     });
 
     it("should deny when no policy matches", () => {
       const policies = [policy([id("channel", "1")], ["retrieve"])];
-      const allowed = access.allowRequest(
-        {
-          subject: id("user", "u1"),
-          action: "retrieve",
-          objects: id("channel", "2"),
-        },
-        policies,
-      );
+      const allowed = allowAsUser("retrieve", id("channel", "2"), policies);
       expect(allowed).toBe(false);
     });
 
     it("should deny when action not allowed", () => {
       const policies = [policy([id("channel", "1")], ["retrieve"])];
-      const allowed = access.allowRequest(
-        {
-          subject: id("user", "u1"),
-          action: "delete",
-          objects: id("channel", "1"),
-        },
-        policies,
-      );
+      const allowed = allowAsUser("delete", id("channel", "1"), policies);
       expect(allowed).toBe(false);
     });
 
     it("should deny when type does not match", () => {
       const policies = [policy([id("channel", "1")], ["retrieve"])];
-      const allowed = access.allowRequest(
-        {
-          subject: id("user", "u1"),
-          action: "retrieve",
-          objects: id("device", "1"),
-        },
-        policies,
-      );
+      const allowed = allowAsUser("retrieve", id("device", "1"), policies);
       expect(allowed).toBe(false);
     });
   });
@@ -91,12 +72,9 @@ describe("allowRequest", () => {
   describe("multiple objects", () => {
     it("should allow when all objects are covered", () => {
       const policies = [policy([id("channel", "1"), id("channel", "2")], ["retrieve"])];
-      const allowed = access.allowRequest(
-        {
-          subject: id("user", "u1"),
-          action: "retrieve",
-          objects: [id("channel", "1"), id("channel", "2")],
-        },
+      const allowed = allowAsUser(
+        "retrieve",
+        [id("channel", "1"), id("channel", "2")],
         policies,
       );
       expect(allowed).toBe(true);
@@ -104,12 +82,9 @@ describe("allowRequest", () => {
 
     it("should deny when some objects are not covered", () => {
       const policies = [policy([id("channel", "1")], ["retrieve"])];
-      const allowed = access.allowRequest(
-        {
-          subject: id("user", "u1"),
-          action: "retrieve",
-          objects: [id("channel", "1"), id("channel", "2")],
-        },
+      const allowed = allowAsUser(
+        "retrieve",
+        [id("channel", "1"), id("channel", "2")],
         policies,
       );
       expect(allowed).toBe(false);
@@ -117,12 +92,9 @@ describe("allowRequest", () => {
 
     it("should allow all objects with type-level policy", () => {
       const policies = [policy([id("channel", "")], ["retrieve"])];
-      const allowed = access.allowRequest(
-        {
-          subject: id("user", "u1"),
-          action: "retrieve",
-          objects: [id("channel", "1"), id("channel", "2"), id("channel", "99")],
-        },
+      const allowed = allowAsUser(
+        "retrieve",
+        [id("channel", "1"), id("channel", "2"), id("channel", "99")],
         policies,
       );
       expect(allowed).toBe(true);
@@ -135,12 +107,9 @@ describe("allowRequest", () => {
         policy([id("channel", "1")], ["retrieve"]),
         policy([id("channel", "2")], ["retrieve"]),
       ];
-      const allowed = access.allowRequest(
-        {
-          subject: id("user", "u1"),
-          action: "retrieve",
-          objects: [id("channel", "1"), id("channel", "2")],
-        },
+      const allowed = allowAsUser(
+        "retrieve",
+        [id("channel", "1"), id("channel", "2")],
         policies,
       );
       expect(allowed).toBe(true);
@@ -151,37 +120,63 @@ describe("allowRequest", () => {
         policy([id("channel", "1")], ["delete"]),
         policy([id("channel", "1")], ["retrieve"]),
       ];
-      const allowed = access.allowRequest(
-        {
-          subject: id("user", "u1"),
-          action: "retrieve",
-          objects: id("channel", "1"),
-        },
-        policies,
-      );
+      const allowed = allowAsUser("retrieve", id("channel", "1"), policies);
       expect(allowed).toBe(true);
+    });
+  });
+
+  describe("own records", () => {
+    const subject = id("user", "u1");
+
+    it("should allow the subject to retrieve itself alone", () => {
+      expect(
+        access.allowRequest({ subject, action: "retrieve", objects: subject }, []),
+      ).toBe(true);
+      expect(
+        access.allowRequest(
+          { subject, action: "retrieve", objects: [subject, id("user", "u2")] },
+          [],
+        ),
+      ).toBe(false);
+    });
+
+    it("should not allow the subject to update itself", () => {
+      expect(
+        access.allowRequest({ subject, action: "update", objects: subject }, []),
+      ).toBe(false);
+    });
+
+    it("should allow the subject to retrieve the policies of its roles alone", () => {
+      const own = policy([id("channel", "1")], ["update"]);
+      const policies = [own];
+      expect(
+        access.allowRequest(
+          { subject, action: "retrieve", objects: access.policy.resourceID(own.key) },
+          policies,
+        ),
+      ).toBe(true);
+      expect(
+        access.allowRequest(
+          {
+            subject,
+            action: "retrieve",
+            objects: access.policy.resourceID(uuid.create()),
+          },
+          policies,
+        ),
+      ).toBe(false);
     });
   });
 
   describe("edge cases", () => {
     it("should deny with empty policies", () => {
-      const allowed = access.allowRequest(
-        {
-          subject: id("user", "u1"),
-          action: "retrieve",
-          objects: id("channel", "1"),
-        },
-        [],
-      );
+      const allowed = allowAsUser("retrieve", id("channel", "1"), []);
       expect(allowed).toBe(false);
     });
 
     it("should allow with empty objects", () => {
       const policies = [policy([id("channel", "1")], ["retrieve"])];
-      const allowed = access.allowRequest(
-        { subject: id("user", "u1"), action: "retrieve", objects: [] },
-        policies,
-      );
+      const allowed = allowAsUser("retrieve", [], policies);
       expect(allowed).toBe(true);
     });
   });

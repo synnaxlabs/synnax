@@ -11,4 +11,6 @@ import { Device } from "@synnaxlabs/pluto";
 
 import { SCHEMAS } from "@/feature/mqtt/device/types";
 
-export const { use } = Device.createRetrieve(SCHEMAS);
+const retrieve = Device.createRetrieve(SCHEMAS);
+
+export const { use } = retrieve;

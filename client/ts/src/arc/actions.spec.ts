@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { crdt, type record } from "@synnaxlabs/x";
+import { crdt, type record, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -18,6 +18,14 @@ const node = (key: string, x: number, y: number): arc.graph.Node => ({
   position: { x, y },
 });
 
+/** @returns a continuous edge from the o param of source to the i param of target. */
+const edge = (key: string, source: string, target: string): arc.graph.Edge => ({
+  key,
+  source: { node: source, param: "o" },
+  target: { node: target, param: "i" },
+  kind: arc.ir.EdgeKind.continuous,
+});
+
 const cfg = (type: string, params: record.Unknown = {}): record.Unknown => ({
   type,
   ...params,
@@ -26,17 +34,52 @@ const cfg = (type: string, params: record.Unknown = {}): record.Unknown => ({
 const empty = (graph: Partial<arc.graph.Graph> = {}, name = "Test Arc"): arc.Arc =>
   arc.arcZ.parse({
     name,
-    mode: "graph",
-    graph: arc.graph.graphZ.parse(graph),
+    type: "automation",
+    source: { mode: "graph", graph: arc.graph.graphZ.parse(graph) },
   });
+
+const graphOf = (a: arc.Arc): arc.graph.Graph => {
+  if (a.source.mode !== "graph") throw new Error("expected a graph-mode Arc");
+  return a.source.graph;
+};
+
+const emptyText = (): arc.Arc =>
+  arc.arcZ.parse({ name: "Test Arc", type: "automation", source: { mode: "text" } });
+
+const textOf = (a: arc.Arc): arc.text.Text => {
+  if (a.source.mode !== "text") throw new Error("expected a text-mode Arc");
+  return a.source.text;
+};
 
 const apply = (state: arc.Arc, ...actions: arc.Action[]): arc.Arc =>
   arc.reduceAll(state, actions).next;
 
+const setName = (name: string): arc.Action => arc.set({ path: ["name"], value: name });
+
 describe("arc reducer", () => {
-  describe("rename", () => {
-    it("should set the module name to the payload name", () => {
-      expect(apply(empty({}, "old"), arc.rename({ name: "new" })).name).toEqual("new");
+  describe("mode", () => {
+    it.each([
+      ["setNode", arc.setNode({ node: node("n1", 0, 0) })],
+      ["removeNode", arc.removeNode({ key: "n1" })],
+      ["removeEdge", arc.removeEdge({ key: "e1" })],
+    ])("should reject the graph action %s on a text Arc", (_, action) => {
+      expect(() => apply(emptyText(), action)).toThrow("cannot take a graph edit");
+    });
+
+    it("should reject a text action on a graph Arc", () => {
+      const op = new crdt.Text(2).insert(0, "x")[0];
+      expect(() => apply(empty(), arc.insertChar(op))).toThrow(
+        "cannot take a text edit",
+      );
+    });
+  });
+
+  describe("set of the name", () => {
+    it("should set the module name to the value", () => {
+      expect(apply(empty({}, "old"), setName("new")).name).toEqual("new");
+    });
+    it("should set the name of a text Arc", () => {
+      expect(apply(emptyText(), setName("new")).name).toEqual("new");
     });
     it("should leave the graph untouched", () => {
       const state = empty({
@@ -50,9 +93,18 @@ describe("arc reducer", () => {
           },
         ],
       });
-      const out = apply(state, arc.rename({ name: "new" }));
-      expect(out.graph.nodes).toEqual(state.graph.nodes);
-      expect(out.graph.edges).toEqual(state.graph.edges);
+      const out = apply(state, setName("new"));
+      expect(graphOf(out).nodes).toEqual(graphOf(state).nodes);
+      expect(graphOf(out).edges).toEqual(graphOf(state).edges);
+    });
+  });
+
+  describe("setDirectory", () => {
+    it("should move the Arc into the directory", () => {
+      const directory = uuid.create();
+      expect(apply(empty(), arc.setDirectory({ directory })).directory).toEqual(
+        directory,
+      );
     });
   });
 
@@ -60,15 +112,15 @@ describe("arc reducer", () => {
     it("should append the node when no node has the same key", () => {
       const state = empty({ nodes: [node("n1", 0, 0)] });
       const out = apply(state, arc.setNode({ node: node("n2", 1, 2) }));
-      expect(out.graph.nodes).toEqual([node("n1", 0, 0), node("n2", 1, 2)]);
+      expect(graphOf(out).nodes).toEqual([node("n1", 0, 0), node("n2", 1, 2)]);
     });
     it("should replace an existing node in place, preserving slice index", () => {
       const state = empty({
         nodes: [node("n1", 0, 0), node("n2", 1, 1), node("n3", 2, 2)],
       });
       const out = apply(state, arc.setNode({ node: node("n2", 9, 9) }));
-      expect(out.graph.nodes).toHaveLength(3);
-      expect(out.graph.nodes[1]).toEqual(node("n2", 9, 9));
+      expect(graphOf(out).nodes).toHaveLength(3);
+      expect(graphOf(out).nodes[1]).toEqual(node("n2", 9, 9));
     });
   });
 
@@ -79,8 +131,8 @@ describe("arc reducer", () => {
         state,
         arc.setNodePosition({ key: "n1", position: { x: 100, y: 200 } }),
       );
-      expect(out.graph.nodes[0].position).toEqual({ x: 100, y: 200 });
-      expect(out.graph.nodes[1].position).toEqual({ x: 5, y: 5 });
+      expect(graphOf(out).nodes[0].position).toEqual({ x: 100, y: 200 });
+      expect(graphOf(out).nodes[1].position).toEqual({ x: 5, y: 5 });
     });
     it("should be a no-op when the key does not match any node", () => {
       const state = empty({ nodes: [node("n1", 0, 0)] });
@@ -100,7 +152,7 @@ describe("arc reducer", () => {
         state,
         arc.setNodeInputs({ key: "n1", inputs: cfg("constant", { value: 2 }) }),
       );
-      expect(out.graph.inputs.n1).toEqual(cfg("constant", { value: 2 }));
+      expect(graphOf(out).inputs.n1).toEqual(cfg("constant", { value: 2 }));
     });
     it("should merge the config into the existing entry, preserving absent fields", () => {
       const state = empty({
@@ -108,11 +160,11 @@ describe("arc reducer", () => {
         inputs: { n1: cfg("constant", { value: 1 }) },
       });
       const out = apply(state, arc.setNodeInputs({ key: "n1", inputs: { value: 2 } }));
-      expect(out.graph.inputs.n1).toEqual(cfg("constant", { value: 2 }));
+      expect(graphOf(out).inputs.n1).toEqual(cfg("constant", { value: 2 }));
     });
     it("should write the config even when no entry exists yet", () => {
       const out = apply(empty(), arc.setNodeInputs({ key: "n1", inputs: cfg("add") }));
-      expect(out.graph.inputs.n1).toEqual(cfg("add"));
+      expect(graphOf(out).inputs.n1).toEqual(cfg("add"));
     });
   });
 
@@ -137,9 +189,9 @@ describe("arc reducer", () => {
         inputs: { n2: cfg("add") },
       });
       const out = apply(state, arc.removeNode({ key: "n2" }));
-      expect(out.graph.nodes).toEqual([node("n1", 0, 0), node("n3", 2, 2)]);
-      expect(out.graph.edges).toEqual([]);
-      expect(out.graph.inputs.n2).toBeUndefined();
+      expect(graphOf(out).nodes).toEqual([node("n1", 0, 0), node("n3", 2, 2)]);
+      expect(graphOf(out).edges).toEqual([]);
+      expect(graphOf(out).inputs.n2).toBeUndefined();
     });
     it("should keep unrelated edges intact", () => {
       const state = empty({
@@ -154,7 +206,7 @@ describe("arc reducer", () => {
         ],
       });
       const out = apply(state, arc.removeNode({ key: "n2" }));
-      expect(out.graph.edges).toEqual([
+      expect(graphOf(out).edges).toEqual([
         {
           key: "n1n3",
           source: { node: "n1", param: "out" },
@@ -172,62 +224,25 @@ describe("arc reducer", () => {
   describe("addEdge", () => {
     it("should append an edge with new source and target handles", () => {
       const state = empty({
-        edges: [
-          {
-            key: "ab",
-            source: { node: "a", param: "o" },
-            target: { node: "b", param: "i" },
-            kind: arc.ir.EdgeKind.continuous,
-          },
-        ],
+        edges: [edge("ab", "a", "b")],
       });
       const out = apply(
         state,
         arc.addEdge({
-          edge: {
-            key: "bc",
-            source: { node: "b", param: "o" },
-            target: { node: "c", param: "i" },
-            kind: arc.ir.EdgeKind.continuous,
-          },
+          edge: edge("bc", "b", "c"),
         }),
       );
-      expect(out.graph.edges).toEqual([
-        {
-          key: "ab",
-          source: { node: "a", param: "o" },
-          target: { node: "b", param: "i" },
-          kind: arc.ir.EdgeKind.continuous,
-        },
-        {
-          key: "bc",
-          source: { node: "b", param: "o" },
-          target: { node: "c", param: "i" },
-          kind: arc.ir.EdgeKind.continuous,
-        },
-      ]);
+      expect(graphOf(out).edges).toEqual([edge("ab", "a", "b"), edge("bc", "b", "c")]);
     });
     it("should be a no-op when an edge with the same source and target exists", () => {
       const state = empty({
-        edges: [
-          {
-            key: "ab",
-            source: { node: "a", param: "o" },
-            target: { node: "b", param: "i" },
-            kind: arc.ir.EdgeKind.continuous,
-          },
-        ],
+        edges: [edge("ab", "a", "b")],
       });
       expect(
         apply(
           state,
           arc.addEdge({
-            edge: {
-              key: "ab",
-              source: { node: "a", param: "o" },
-              target: { node: "b", param: "i" },
-              kind: arc.ir.EdgeKind.continuous,
-            },
+            edge: edge("ab", "a", "b"),
           }),
         ),
       ).toBe(state);
@@ -237,41 +252,14 @@ describe("arc reducer", () => {
   describe("removeEdge", () => {
     it("should remove the edge matching the key", () => {
       const state = empty({
-        edges: [
-          {
-            key: "ab",
-            source: { node: "a", param: "o" },
-            target: { node: "b", param: "i" },
-            kind: arc.ir.EdgeKind.continuous,
-          },
-          {
-            key: "bc",
-            source: { node: "b", param: "o" },
-            target: { node: "c", param: "i" },
-            kind: arc.ir.EdgeKind.continuous,
-          },
-        ],
+        edges: [edge("ab", "a", "b"), edge("bc", "b", "c")],
       });
       const out = apply(state, arc.removeEdge({ key: "ab" }));
-      expect(out.graph.edges).toEqual([
-        {
-          key: "bc",
-          source: { node: "b", param: "o" },
-          target: { node: "c", param: "i" },
-          kind: arc.ir.EdgeKind.continuous,
-        },
-      ]);
+      expect(graphOf(out).edges).toEqual([edge("bc", "b", "c")]);
     });
     it("should be a no-op when no edge matches the key", () => {
       const state = empty({
-        edges: [
-          {
-            key: "ab",
-            source: { node: "a", param: "o" },
-            target: { node: "b", param: "i" },
-            kind: arc.ir.EdgeKind.continuous,
-          },
-        ],
+        edges: [edge("ab", "a", "b")],
       });
       expect(apply(state, arc.removeEdge({ key: "missing" }))).toBe(state);
     });
@@ -280,14 +268,7 @@ describe("arc reducer", () => {
   describe("reconnectEdge", () => {
     it("should rewrite the endpoints of the edge with the key, preserving key and kind", () => {
       const state = empty({
-        edges: [
-          {
-            key: "ab",
-            source: { node: "a", param: "o" },
-            target: { node: "b", param: "i" },
-            kind: arc.ir.EdgeKind.continuous,
-          },
-        ],
+        edges: [edge("ab", "a", "b")],
       });
       const out = apply(
         state,
@@ -297,25 +278,11 @@ describe("arc reducer", () => {
           target: { node: "c", param: "i" },
         }),
       );
-      expect(out.graph.edges).toEqual([
-        {
-          key: "ab",
-          source: { node: "a", param: "o" },
-          target: { node: "c", param: "i" },
-          kind: arc.ir.EdgeKind.continuous,
-        },
-      ]);
+      expect(graphOf(out).edges).toEqual([edge("ab", "a", "c")]);
     });
     it("should be a no-op when no edge matches the key", () => {
       const state = empty({
-        edges: [
-          {
-            key: "ab",
-            source: { node: "a", param: "o" },
-            target: { node: "b", param: "i" },
-            kind: arc.ir.EdgeKind.continuous,
-          },
-        ],
+        edges: [edge("ab", "a", "b")],
       });
       expect(
         apply(
@@ -362,7 +329,7 @@ describe("arc reducer", () => {
       const actions: arc.Action[] = [];
       for (let i = 0; i < 30; i++)
         actions.push(arc.setNodePosition({ key: "n", position: { x: i, y: i * 2 } }));
-      expect(arc.reduceAll(state, actions).next.graph.nodes[0].position).toEqual({
+      expect(graphOf(arc.reduceAll(state, actions).next).nodes[0].position).toEqual({
         x: 29,
         y: 58,
       });
@@ -383,9 +350,9 @@ describe("arc reducer", () => {
           },
         }),
       );
-      expect(out.graph.nodes).toHaveLength(2);
-      expect(out.graph.edges).toHaveLength(1);
-      expect(out.graph.inputs.src).toEqual(cfg("on", { channel: 1 }));
+      expect(graphOf(out).nodes).toHaveLength(2);
+      expect(graphOf(out).edges).toHaveLength(1);
+      expect(graphOf(out).inputs.src).toEqual(cfg("on", { channel: 1 }));
     });
     it("should leave state untouched when given an empty action list", () => {
       const state = empty({ nodes: [node("n1", 0, 0)] });
@@ -420,20 +387,30 @@ describe("arc reducer inverses", () => {
     const restored = arc.reduceAll(next, inverse).next;
     const byKey = (ns: arc.graph.Node[]) =>
       Object.fromEntries(ns.map((n) => [n.key, n]));
-    expect(byKey(restored.graph.nodes)).toEqual(byKey(state.graph.nodes));
-    expect(restored.graph.edges).toEqual(state.graph.edges);
-    expect(restored.graph.inputs).toEqual(state.graph.inputs);
+    expect(byKey(graphOf(restored).nodes)).toEqual(byKey(graphOf(state).nodes));
+    expect(graphOf(restored).edges).toEqual(graphOf(state).edges);
+    expect(graphOf(restored).inputs).toEqual(graphOf(state).inputs);
   };
 
-  describe("rename", () => {
+  describe("set of the name", () => {
     it("should invert to restore the prior name", () => {
-      expectRoundTrip(empty({}, "old"), [arc.rename({ name: "new" })]);
+      expectRoundTrip(empty({}, "old"), [setName("new")]);
     });
-    it("should report the arc key as a target", () => {
-      const state = empty({}, "a");
-      expect(arc.reduceAll(state, [arc.rename({ name: "b" })]).targets).toEqual([
-        state.key,
-      ]);
+    it("should target the name", () => {
+      expect(arc.reduceAll(empty({}, "a"), [setName("b")]).targets).toEqual(["name"]);
+    });
+  });
+
+  describe("setDirectory", () => {
+    it("should invert to restore the prior directory", () => {
+      const state = { ...empty(), directory: uuid.create() };
+      expectRoundTrip(state, [arc.setDirectory({ directory: uuid.create() })]);
+    });
+    it("should produce an empty inverse when the Arc has no directory", () => {
+      expect(
+        arc.reduceAll(empty(), [arc.setDirectory({ directory: uuid.create() })])
+          .inverse,
+      ).toEqual([]);
     });
   });
 
@@ -508,26 +485,14 @@ describe("arc reducer inverses", () => {
     it("should invert addEdge with removeEdge", () => {
       expectRoundTrip(empty(), [
         arc.addEdge({
-          edge: {
-            key: "ab",
-            source: { node: "a", param: "o" },
-            target: { node: "b", param: "i" },
-            kind: arc.ir.EdgeKind.continuous,
-          },
+          edge: edge("ab", "a", "b"),
         }),
       ]);
     });
     it("should invert removeEdge with addEdge", () => {
       expectRoundTrip(
         empty({
-          edges: [
-            {
-              key: "ab",
-              source: { node: "a", param: "o" },
-              target: { node: "b", param: "i" },
-              kind: arc.ir.EdgeKind.continuous,
-            },
-          ],
+          edges: [edge("ab", "a", "b")],
         }),
         [arc.removeEdge({ key: "ab" })],
       );
@@ -536,7 +501,7 @@ describe("arc reducer inverses", () => {
 
   describe("isUndoable", () => {
     it("should report every Arc action as undoable", () => {
-      expect(arc.isUndoable(arc.rename({ name: "x" }))).toBe(true);
+      expect(arc.isUndoable(setName("x"))).toBe(true);
       expect(arc.isUndoable(arc.setNode({ node: node("n1", 0, 0) }))).toBe(true);
       expect(
         arc.isUndoable(arc.setNodePosition({ key: "n1", position: { x: 0, y: 0 } })),
@@ -548,12 +513,7 @@ describe("arc reducer inverses", () => {
       expect(
         arc.isUndoable(
           arc.addEdge({
-            edge: {
-              key: "ab",
-              source: { node: "a", param: "o" },
-              target: { node: "b", param: "i" },
-              kind: arc.ir.EdgeKind.continuous,
-            },
+            edge: edge("ab", "a", "b"),
           }),
         ),
       ).toBe(true);
@@ -574,9 +534,9 @@ describe("arc reducer inverses", () => {
     it("appends insert_char ops so the document materializes to the typed text", () => {
       const gen = new crdt.Text(2);
       const ops = gen.insert(0, "hi").map((op) => arc.insertChar(op));
-      const { next } = arc.reduceAll(empty(), ops);
+      const { next } = arc.reduceAll(emptyText(), ops);
       const doc = new crdt.Text(3);
-      doc.load(next.text.doc);
+      doc.load(textOf(next).doc);
       expect(doc.toString()).toEqual("hi");
     });
 
@@ -584,9 +544,9 @@ describe("arc reducer inverses", () => {
       const gen = new crdt.Text(2);
       const insertOps = gen.insert(0, "hi").map((op) => arc.insertChar(op));
       const deleteOps = gen.delete(0, 1).map((op) => arc.deleteChar(op));
-      const { next } = arc.reduceAll(empty(), [...insertOps, ...deleteOps]);
+      const { next } = arc.reduceAll(emptyText(), [...insertOps, ...deleteOps]);
       const doc = new crdt.Text(3);
-      doc.load(next.text.doc);
+      doc.load(textOf(next).doc);
       expect(doc.toString()).toEqual("i");
     });
 
@@ -600,20 +560,20 @@ describe("arc reducer inverses", () => {
       const gen = new crdt.Text(2);
       const insertOps = gen.insert(0, "hi");
       const deleteOps = gen.delete(1, 1);
-      let state = arc.reduceAll(empty(), [
+      let state = arc.reduceAll(emptyText(), [
         ...insertOps.map((op) => arc.insertChar(op)),
         ...deleteOps.map((op) => arc.deleteChar(op)),
       ]).next;
-      expect(state.text.doc.inserts).toHaveLength(2);
-      expect(state.text.doc.deletes).toHaveLength(1);
+      expect(textOf(state).doc.inserts).toHaveLength(2);
+      expect(textOf(state).doc.deletes).toHaveLength(1);
 
       state = arc.reduceAll(state, [
         arc.forgetChars({ ids: deleteOps.map((op) => op.id) }),
       ]).next;
-      expect(state.text.doc.inserts).toHaveLength(1);
-      expect(state.text.doc.deletes).toHaveLength(0);
+      expect(textOf(state).doc.inserts).toHaveLength(1);
+      expect(textOf(state).doc.deletes).toHaveLength(0);
       const doc = new crdt.Text(3);
-      doc.load(state.text.doc);
+      doc.load(textOf(state).doc);
       expect(doc.toString()).toEqual("h");
     });
 
@@ -631,7 +591,7 @@ describe("arc path actions", () => {
     const { next, targets } = arc.reduceAll(state, [
       set(["graph", "inputs", "n1", "minValue"], 2),
     ]);
-    expect(next.graph.inputs.n1).toEqual(cfg("constant", { minValue: 2 }));
+    expect(graphOf(next).inputs.n1).toEqual(cfg("constant", { minValue: 2 }));
     expect(targets).toEqual(["n1"]);
   });
 

@@ -14,12 +14,12 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/filename"
 	"github.com/synnaxlabs/x/set"
 )
 
-// ManifestBaseName is the manifest's file name without an extension. The codec supplies
+// ManifestBaseName is the manifest's filename without an extension. The codec supplies
 // the extension, so every serialization has one recognition point.
 const ManifestBaseName = "manifest"
 
@@ -36,10 +36,10 @@ type Manifest struct {
 }
 
 // SortResources orders resources by name and then by ID. Bundle walks sort each
-// directory's members with it before claiming file names, so Claims assigns numeric
+// directory's members with it before claiming filenames, so Claims assigns numeric
 // suffixes deterministically across exports.
-func SortResources(resources []ontology.Resource) {
-	slices.SortFunc(resources, func(a, b ontology.Resource) int {
+func SortResources(resources []resource.Resource) {
+	slices.SortFunc(resources, func(a, b resource.Resource) int {
 		return cmp.Or(
 			cmp.Compare(a.Name, b.Name),
 			cmp.Compare(a.ID.String(), b.ID.String()),
@@ -47,14 +47,14 @@ func SortResources(resources []ontology.Resource) {
 	})
 }
 
-// Claims tracks the file names taken in one bundle directory. Names are folded before
+// Claims tracks the filenames taken in one bundle directory. Names are folded before
 // comparison so a bundle extracts safely on case-insensitive file systems.
 type Claims struct {
 	// taken holds the folded names in use, reserved or claimed.
 	taken set.Set[string]
 }
 
-// NewClaims returns a claim set for one bundle directory. reserved lists file names
+// NewClaims returns a claim set for one bundle directory. reserved lists filenames
 // that no member may take.
 func NewClaims(reserved ...string) *Claims {
 	c := &Claims{taken: make(set.Set[string], len(reserved))}
@@ -64,14 +64,14 @@ func NewClaims(reserved ...string) *Claims {
 	return c
 }
 
-// Claim records a member's file name and returns the name to export under. A name that
+// Claim records a member's filename and returns the name to export under. A name that
 // folds to a taken name gains a numeric suffix before extension, so extension must be
-// the one fileName carries; a directory passes "".
-func (c *Claims) Claim(fileName, extension string) string {
-	name := fileName
-	for n := 1; c.taken.Contains(filename.Fold(name)); n++ {
-		name = filename.WithSuffix(fileName, " ("+strconv.Itoa(n)+")", extension)
+// the one name carries; a directory passes "".
+func (c *Claims) Claim(name, extension string) string {
+	claimed := name
+	for n := 1; c.taken.Contains(filename.Fold(claimed)); n++ {
+		claimed = filename.WithSuffix(name, " ("+strconv.Itoa(n)+")", extension)
 	}
-	c.taken.Add(filename.Fold(name))
-	return name
+	c.taken.Add(filename.Fold(claimed))
+	return claimed
 }

@@ -10,44 +10,14 @@
 import random
 
 import synnax as sy
-from console.case import ConsoleCase
+from console.channels import Spec
 from console.plot import Plot
+from tests.console.channel.shared_channels_case import SharedChannelsCase
 from x import random_name
 
 
-class ChannelLifecycle(ConsoleCase):
+class ChannelLifecycle(SharedChannelsCase):
     """Test channel lifecycle operations."""
-
-    suffix: str
-    shared_index: str
-    shared_data: str
-
-    def setup(self) -> None:
-        super().setup()
-        self.suffix = random_name()
-        self._create_shared_channels()
-
-    def _create_shared_channels(self) -> None:
-        """Create shared index + data channel for read-only tests."""
-        self.shared_index = f"shared_idx_{self.suffix}"
-        self.shared_data = f"shared_data_{self.suffix}"
-
-        self.client.channels.create(
-            name=self.shared_index,
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-        self.console.channels.wait_for_channels(self.shared_index, timeout=5.0)
-        self.console.channels.create(
-            name=self.shared_data,
-            data_type=sy.DataType.FLOAT32,
-            index=self.shared_index,
-        )
-
-    def teardown(self) -> None:
-        with self._try_to("delete channels"):
-            self.console.channels.delete([self.shared_data, self.shared_index])
-        super().teardown()
 
     def run(self) -> None:
         """Run all channel operation tests."""
@@ -90,9 +60,7 @@ class ChannelLifecycle(ConsoleCase):
         data_types = random.sample(all_data_types, sample_size)
 
         index_name = f"multi_idx_{suffix}"
-        channels: list[dict[str, str | int | bool]] = [
-            {"name": index_name, "is_index": True}
-        ]
+        channels: list[Spec] = [{"name": index_name, "is_index": True}]
         channels.extend(
             {
                 "name": f"{dt!s}_ch_{suffix}",
@@ -111,7 +79,7 @@ class ChannelLifecycle(ConsoleCase):
         self.log(f"Created channels: {created}")
 
         for ch_config in channels:
-            ch_name = str(ch_config["name"])
+            ch_name = ch_config["name"]
             assert console.channels.exists(ch_name), f"Channel {ch_name} should exist"
 
             ch = client.channels.retrieve(ch_name)
@@ -125,7 +93,7 @@ class ChannelLifecycle(ConsoleCase):
                     f"Channel {ch_name} should be {expected_type}, got {ch.data_type}"
                 )
 
-        channels_to_delete = [str(ch["name"]) for ch in reversed(channels)]
+        channels_to_delete = [ch["name"] for ch in reversed(channels)]
         console.channels.delete(channels_to_delete)
 
     def test_open_channel_plot(self) -> None:

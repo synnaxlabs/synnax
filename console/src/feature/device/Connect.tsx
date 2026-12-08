@@ -9,22 +9,28 @@
 
 import "@/feature/device/Connect.css";
 
-import { type device, type rack } from "@synnaxlabs/client";
+import type { device, rack } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Pane } from "@synnaxlabs/lyra/pane";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Rack } from "@synnaxlabs/pluto";
-import { type ReactElement, useState } from "react";
+import { Rack as PRack } from "@synnaxlabs/pluto";
+import { type ReactElement, startTransition, useState } from "react";
 
 import { ConfigureHardware } from "@/feature/device/Configure";
-import { HARDWARE, type Hardware, NETWORK } from "@/feature/device/integrations";
+import {
+  CONNECT_NETWORK,
+  FIND_HARDWARE,
+  type Hardware,
+  NETWORK,
+} from "@/feature/device/integrations";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Modals } from "@/platform/modals";
-import { type Session } from "@/session";
+import { Rack } from "@/platform/rack";
+import type { Session } from "@/session";
 
 export interface ConnectModalParams {
   /** The integration to open at, instead of the picker. */
@@ -44,7 +50,9 @@ interface EntryProps {
 
 const Entry = ({ integration, reason, onSelect }: EntryProps): ReactElement => (
   <Pane.Button onClick={() => onSelect(integration.key)}>
-    <Icon.Tile>{integration.icon}</Icon.Tile>
+    <Icon.Tile>
+      <Icon.Colored>{integration.icon}</Icon.Colored>
+    </Icon.Tile>
     <Flex.Box y gap="tiny" grow align="start">
       <Text.Text level="p" weight={500} color={11}>
         {integration.title}
@@ -106,29 +114,29 @@ const Picker = ({ racks, rack: rackKey, onSelect }: PickerProps): ReactElement =
   const getReason = ({ key, name }: PlatformDevice.Integration): string | null =>
     racks == null
       ? null
-      : PlatformDevice.getBlockedReason(racks, {
+      : (Rack.getBlockedReason(racks, {
           integration: key,
           name,
           rack: rackKey,
-        });
+        })?.message ?? null);
   return (
-    <Modal.Frame className={CSS.B("device-connect")}>
+    <PlatformDevice.ConnectFrame className={CSS.B("device-connect")}>
       <Modal.Header icon={<Icon.Device />}>Device.Connect</Modal.Header>
       <Modal.Body gap="huge" justify="start">
         <Group
           title="Connect by address"
-          integrations={NETWORK}
+          integrations={CONNECT_NETWORK}
           getReason={getReason}
           onSelect={onSelect}
         />
         <Group
           title="Find hardware the Driver detects"
-          integrations={HARDWARE}
+          integrations={FIND_HARDWARE}
           getReason={getReason}
           onSelect={onSelect}
         />
       </Modal.Body>
-    </Modal.Frame>
+    </PlatformDevice.ConnectFrame>
   );
 };
 
@@ -147,12 +155,13 @@ const FindStep = ({ hardware, rack, close, onBack }: FindStepProps): ReactElemen
         hardware={hardware}
         rack={rack}
         onBack={onBack}
-        onConfigure={setConfiguring}
+        // A form that suspends would hide the list and so close its native dialog.
+        onConfigure={(key) => startTransition(() => setConfiguring(key))}
       />
     );
   return (
     <ConfigureHardware
-      integration={hardware.key}
+      hardware={hardware}
       deviceKey={configuring}
       close={() => setConfiguring(null)}
       onBack={() => setConfiguring(null)}
@@ -166,25 +175,61 @@ const Connect = ({
   rack: rackKey,
   close,
 }: Session.Modals.ContentProps<ConnectModalParams, void>): ReactElement => {
-  const { data: racks, variant } = Rack.useResultMultiple({});
+  const { data: racks, variant } = PRack.useResultMultiple({});
   const [selected, setSelected] = useState<string | null>(integration ?? null);
-  const network = NETWORK.find(({ key }) => key === selected);
+  const network = CONNECT_NETWORK.find(({ key }) => key === selected);
   // A network form reads its default rack once, so it waits while the rack list loads.
   if (selected == null || (network != null && variant === "loading"))
     return <Picker racks={racks} rack={rackKey} onSelect={setSelected} />;
   const back = () => setSelected(null);
-  if (network != null)
+  if (network != null) {
+    const { Connect: NetworkConnect } = network;
     return (
-      <network.Connect
-        rack={rackKey ?? PlatformDevice.getDefaultRack(racks ?? [], network.key)}
+      <NetworkConnect
+        rack={rackKey ?? Rack.getDefault(racks ?? [], network.key)}
         close={() => close()}
         onBack={back}
       />
     );
-  const hardware = HARDWARE.find(({ key }) => key === selected);
+  }
+  const hardware = FIND_HARDWARE.find(({ key }) => key === selected);
   if (hardware == null) throw new Error(`No integration named ${selected}`);
   return <FindStep hardware={hardware} rack={rackKey} close={close} onBack={back} />;
 };
 
 /** Opens a picker of every integration, each leading to its connect or find view. */
 export const useConnectModal = Modals.create<ConnectModalParams>(Connect);
+
+interface EditConnectionParams extends PlatformDevice.ConnectParams {
+  /** The key of an entry in {@link NETWORK}. */
+  integration: string;
+}
+
+const EditConnection = ({
+  integration,
+  ...rest
+}: Session.Modals.ContentProps<EditConnectionParams, device.Key>): ReactElement => {
+  const network = NETWORK.find(({ key }) => key === integration);
+  if (network == null) throw new Error(`No network integration named ${integration}`);
+  const { Connect: NetworkConnect } = network;
+  return <NetworkConnect {...rest} />;
+};
+
+const useEditConnectionPrompt = Modals.createPrompt<device.Key, EditConnectionParams>(
+  EditConnection,
+);
+
+/** Returns an opener for the connect form of a network integration's device. */
+export const useEditConnectionModal = (): ((
+  integration: string,
+  deviceKey: device.Key,
+) => void) => {
+  const prompt = useEditConnectionPrompt();
+  const { data: racks } = PRack.useResultMultiple({});
+  return (integration, deviceKey) =>
+    void prompt({
+      integration,
+      deviceKey,
+      rack: Rack.getDefault(racks ?? [], integration),
+    });
+};

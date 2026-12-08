@@ -9,13 +9,12 @@
 // included in the file licenses/APL.txt.
 
 // The logo is the masthead SVG from https://www.rigetti.com/, unchanged.
-import { DOCS_URL } from "astro:env/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Text } from "@synnaxlabs/lyra/text";
 import Arrow from "@/components/common/Arrow.astro";
 import logo from "./logo.svg?raw";
 
-const href = new URL("/blog/rigetti", DOCS_URL).href;
+const href = "https://docs.synnaxlabs.com/blog/rigetti";
 ---
 
 <aside class="partnership-banner" aria-label="Partnership announcement">

@@ -7,8 +7,9 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Core pull requests reuse the go test results and builds that main saves. Only this
-# workflow runs go test on main, so each merge refreshes them.
+# Core pull requests and merge groups reuse the go test results and builds that main
+# saves, and the Ginkgo runs of the Core on Ubuntu reuse the builds. Only this workflow
+# runs go test on main, so each merge refreshes them.
 name: Warm - Go
 
 on:
@@ -18,13 +19,13 @@ on:
     paths:
       - alamos/go/**
       - arc/go/**
-      - aspen/**
       - cesium/**
       - core/**
       - freighter/go/**
       - gorp/**
       - x/go/**
       - .github/scripts/pin_mtimes.py
+      - .github/workflows/build.core.cross.yaml
       - .github/workflows/test.go.yaml
       - .github/workflows/warm.go.yaml
   workflow_dispatch:
@@ -45,24 +46,37 @@ jobs:
       cached: true
       coverage_flag: core
       directory: core
-    secrets: inherit
+      os_specific: true
+      # The Core lint runs on the build bots, which restore no lint cache.
+      lint: false
+      # Each shard saves the cache of its suites, so this matches the count in ci.yaml.
+      shards: 4
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
-  # Pull requests restore only the newest cache, so the older ones only evict others.
+  # Saves the Go cache that the Core image builds of pull requests and merge groups
+  # restore.
+  core-image:
+    name: Core image
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/build.docker.yaml
+    with:
+      module: core
+      repository: ghcr.io/synnaxlabs/synnax
+      prebuilt: true
+
+  # The TLS tests reuse the build cache of the Core for each OS.
+  core-cross:
+    name: Core cross
+    uses: ./.github/workflows/build.core.cross.yaml
+
+  # A failed test job does not stop the go fix jobs, which save caches too.
   prune:
     name: Prune older caches
-    needs: core
-    runs-on: ubuntu-latest
+    needs: [core, core-cross]
+    if: ${{ !cancelled() }}
     permissions:
       actions: write
-    steps:
-      - name: Delete older Core caches
-        env:
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for prefix in go-test-Linux-core- go-lint-linux-core- \
-            go-lint-windows-core- go-lint-darwin-core-; do
-            gh cache list --ref refs/heads/main --key "$prefix" --sort created_at \
-              --order desc --limit 100 --json id --jq '.[1:][].id' |
-              xargs -r -n1 gh cache delete
-          done
+    uses: ./.github/workflows/prune.caches.yaml

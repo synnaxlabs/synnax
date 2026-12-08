@@ -12,8 +12,10 @@ package framer
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"slices"
+	"sort"
 
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/codec"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -22,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/unsafe"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -35,55 +38,63 @@ const (
 
 const recordHeaderSize = 5
 
-// FrameEncoder encodes a read as a sequence of records, each a one-byte kind, a
-// four-byte little-endian length, and that many bytes of payload. Data records hold the
-// requested channels, and only those, encoded by the frame codec. The last record is a
-// terminator: empty when the read completed, a JSON error payload when it did not. A
-// body that ends without a terminator was cut short in transit.
-var FrameEncoder frameEncoder
+// timeColumn is the name of the column that holds the stamps of a CSV or TDMS export.
+const timeColumn = "time"
 
-type frameEncoder struct{}
+// NewFrameEncoder returns an encoder that writes a read as a sequence of records, each
+// a one-byte kind, a four-byte little-endian length, and that many bytes of payload.
+// Data records hold the requested channels and the time of each timed one, encoded by
+// the frame codec. The last record is a terminator: empty when the read completed, a
+// JSON error payload when it did not. A body that ends without a terminator was cut
+// short in transit. ctx bounds the iterators the encoder opens, and errs encodes the
+// error payload.
+func NewFrameEncoder(ctx context.Context, errs *errors.Codec) xhttp.Encoder {
+	return frameEncoder{ctx: ctx, errs: errs}
+}
 
-var _ xhttp.Encoder = frameEncoder{}
+type frameEncoder struct {
+	ctx  context.Context
+	errs *errors.Codec
+}
 
 // ContentType implements http.Encoder.
 func (frameEncoder) ContentType() string { return frameContentType }
 
 // Encode implements encoding.Encoder. It holds the whole read in memory, so prefer
 // EncodeStream.
-func (e frameEncoder) Encode(ctx context.Context, value any) ([]byte, error) {
+func (e frameEncoder) Encode(value any) ([]byte, error) {
 	var buf bytes.Buffer
-	if err := e.EncodeStream(ctx, &buf, value); err != nil {
+	if err := e.EncodeStream(&buf, value); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
 }
 
 // EncodeStream implements encoding.Encoder. value must be a ReadResponse.
-func (frameEncoder) EncodeStream(ctx context.Context, w io.Writer, value any) error {
+func (e frameEncoder) EncodeStream(w io.Writer, value any) error {
 	res, err := readResponse(value)
 	if err != nil {
 		return err
 	}
 	keys, dataTypes := keysAndDataTypes(res.Channels)
-	iter, err := res.OpenIterator(ctx, keys)
+	iter, err := openRanges(e.ctx, res, keys, res.TimeRanges, nil)
 	if err != nil {
 		return err
 	}
 	c := codec.NewStatic(keys, dataTypes)
 	var buf bytes.Buffer
-	readErr := drain(iter, func(fr Frame) error {
+	write := func(fr Frame) error {
 		buf.Reset()
-		if err := c.EncodeStream(ctx, &buf, fr); err != nil {
+		if err := c.EncodeStream(e.ctx, &buf, fr); err != nil {
 			return err
 		}
 		return writeRecord(w, recordData, buf.Bytes())
-	})
+	}
+	readErr := drainer(res)(iter, write)
 	var payload []byte
 	if readErr != nil {
-		if payload, err = json.Codec.Encode(
-			ctx, errors.Encode(ctx, readErr, false),
-		); err != nil {
+		fErr := e.errs.Encode(readErr, false)
+		if payload, err = json.Codec.Encode(fErr); err != nil {
 			return err
 		}
 	}
@@ -101,10 +112,87 @@ func writeRecord(w io.Writer, kind byte, payload []byte) error {
 	return err
 }
 
-// drain seeks iter to the start of its bounds and calls f with every frame it returns,
+// rangeIterator reads a list of time ranges through one iterator, in order, as if they
+// were one range.
+type rangeIterator struct {
+	iter *svcframer.Iterator
+	// name names the channels in the errors of iter.
+	name   func(error) error
+	ranges []telem.TimeRange
+	// current is the index of the range the iterator reads.
+	current int
+}
+
+// openRanges opens an iterator over keys that reads ranges, which holds at least one
+// range, and reads the keys of untimed with no time. Its errors name their channels
+// through res.Name. The caller must close it.
+func openRanges(
+	ctx context.Context,
+	res ReadResponse,
+	keys channel.Keys,
+	ranges []telem.TimeRange,
+	untimed channel.Keys,
+) (*rangeIterator, error) {
+	name := func(err error) error { return res.Name(ctx, err) }
+	iter, err := res.OpenIterator(ctx, keys, ranges[0], untimed)
+	if err != nil {
+		return nil, name(err)
+	}
+	return &rangeIterator{iter: iter, name: name, ranges: ranges}, nil
+}
+
+// SeekFirst seeks to the first sample of the ranges, and reports whether they hold one.
+func (r *rangeIterator) SeekFirst() bool { return r.seek(0, 1) }
+
+// SeekLast seeks to the last sample of the ranges, and reports whether they hold one.
+func (r *rangeIterator) SeekLast() bool { return r.seek(len(r.ranges)-1, -1) }
+
+// Next reads the next span of samples, moving on to the next range that holds samples
+// when the current one runs out. It reports whether it read any.
+func (r *rangeIterator) Next(span telem.TimeSpan) bool {
+	for !r.iter.Next(span) {
+		if !r.seek(r.current+1, 1) {
+			return false
+		}
+	}
+	return true
+}
+
+// Prev reads the previous span of samples in the current range. It reports whether it
+// read any.
+func (r *rangeIterator) Prev(span telem.TimeSpan) bool { return r.iter.Prev(span) }
+
+// Value returns the frame of the last read.
+func (r *rangeIterator) Value() Frame { return r.iter.Value() }
+
+// Close closes the iterator and returns the error that stopped its reads.
+func (r *rangeIterator) Close() error { return r.name(r.iter.Close()) }
+
+// seek seeks to the nearest sample of the first range, from the i-th on in the
+// direction of step, that holds one, and reports whether one does. A step of 1 seeks to
+// the first sample of a range, and -1 to the last. It stops at the error that stopped
+// the iterator, and leaves it for Close to return.
+func (r *rangeIterator) seek(i, step int) bool {
+	for ; i >= 0 && i < len(r.ranges); i += step {
+		if i != r.current {
+			// Setting the bounds clears the error.
+			if r.iter.Error() != nil {
+				return false
+			}
+			r.iter.SetBounds(r.ranges[i])
+			r.current = i
+		}
+		if step > 0 && r.iter.SeekFirst() || step < 0 && r.iter.SeekLast() {
+			return true
+		}
+	}
+	return false
+}
+
+// drain seeks iter to its first sample and calls f with every frame it returns,
 // stopping at the first error. It always closes iter, and it returns the read error
 // that Close reports.
-func drain(iter *svcframer.Iterator, f func(Frame) error) error {
+func drain(iter *rangeIterator, f func(Frame) error) error {
 	var err error
 	if iter.SeekFirst() {
 		for iter.Next(IteratorAutoSpan) {
@@ -114,6 +202,40 @@ func drain(iter *svcframer.Iterator, f func(Frame) error) error {
 		}
 	}
 	return errors.Combine(err, iter.Close())
+}
+
+// drainLatest seeks iter to the end of its ranges and calls f with the frame it reads
+// back, which holds up to the chunk size of iter for each channel. It always closes
+// iter, and it returns the read error that Close reports.
+func drainLatest(iter *rangeIterator, f func(Frame) error) error {
+	var err error
+	if iter.SeekLast() && iter.Prev(IteratorAutoSpan) {
+		err = f(iter.Value())
+	}
+	return errors.Combine(err, iter.Close())
+}
+
+// drainEarliest seeks iter to its first sample and calls f with the frame it reads,
+// which holds up to the chunk size of iter for each channel. It always closes iter, and
+// it returns the read error that Close reports.
+func drainEarliest(iter *rangeIterator, f func(Frame) error) error {
+	var err error
+	if iter.SeekFirst() && iter.Next(IteratorAutoSpan) {
+		err = f(iter.Value())
+	}
+	return errors.Combine(err, iter.Close())
+}
+
+// drainer returns the drain that reads the samples res asks for.
+func drainer(res ReadResponse) func(*rangeIterator, func(Frame) error) error {
+	switch {
+	case res.Latest > 0:
+		return drainLatest
+	case res.Earliest > 0:
+		return drainEarliest
+	default:
+		return drain
+	}
 }
 
 func readResponse(value any) (ReadResponse, error) {
@@ -170,12 +292,16 @@ func groupByIndex(res ReadResponse) ([][]channel.Channel, error) {
 // iterator, one chunk at a time, so it never holds more than one chunk ahead of the
 // samples written.
 type column struct {
-	key      channel.Key
-	name     string
+	key channel.Key
+	// index is the key of the index channel that timestamps the column.
+	index channel.Key
+	name  string
+	// dataType is the data type of the first pending series.
 	dataType telem.DataType
-	// size is the byte size of one sample, or 0 for a variable-length data type.
+	// size is the byte size of one sample of the first pending series, or 0 for a
+	// variable-length data type.
 	size int
-	iter *svcframer.Iterator
+	iter *rangeIterator
 	// done is true once iter has no samples left.
 	done bool
 	// pending holds the series read for the channel that are not fully written.
@@ -187,24 +313,99 @@ type column struct {
 }
 
 func newColumn(ch channel.Channel) column {
-	c := column{key: ch.Key(), name: ch.Name, dataType: ch.DataType}
-	if !ch.DataType.IsVariable() {
-		c.size = int(ch.DataType.Density())
-	}
-	return c
+	return column{key: ch.Key(), index: ch.Index(), name: ch.Name}
 }
 
-// openColumns opens an iterator for every column. On failure, it closes the iterators
-// it opened.
+// openColumns opens an iterator for every column over the rows of its index. A column
+// whose index has no stamp in the rows gets no iterator and is done at once. On
+// failure, it closes the iterators it opened.
 func openColumns(ctx context.Context, res ReadResponse, columns []*column) error {
+	indexes := make(channel.Keys, len(columns))
+	for i, c := range columns {
+		indexes[i] = c.index
+	}
+	ranges, err := rowRanges(ctx, res, indexes.Unique())
+	if err != nil {
+		return err
+	}
 	for _, c := range columns {
-		iter, err := res.OpenIterator(ctx, channel.Keys{c.key})
+		r := ranges[c.index]
+		if len(r) == 0 {
+			c.done = true
+			continue
+		}
+		// A column takes its rows from its index, so it reads no time.
+		keys := channel.Keys{c.key}
+		iter, err := openRanges(ctx, res, keys, r, keys)
 		if err != nil {
 			return errors.Combine(err, closeColumns(columns))
 		}
 		c.iter, c.done = iter, !iter.SeekFirst()
 	}
 	return nil
+}
+
+// rowRanges returns the time ranges that the columns of each index read: the ranges of
+// res, narrowed to its newest or oldest rows when res asks for them. A row is a stamp
+// of one or more of indexes, so a latest read of n rows holds the n newest stamps of
+// all indexes together. The ranges of an index end at its last stamp in those rows, so
+// a write that lands after the read adds no rows. An index with no stamp in the rows
+// gets no ranges.
+func rowRanges(
+	ctx context.Context,
+	res ReadResponse,
+	indexes channel.Keys,
+) (map[channel.Key][]telem.TimeRange, error) {
+	ranges := make(map[channel.Key][]telem.TimeRange, len(indexes))
+	count := int(max(res.Latest, res.Earliest))
+	if count == 0 {
+		for _, index := range indexes {
+			ranges[index] = res.TimeRanges
+		}
+		return ranges, nil
+	}
+	var (
+		stamps []telem.TimeStamp
+		last   = make(map[channel.Key]telem.TimeStamp, len(indexes))
+	)
+	for _, index := range indexes {
+		iter, err := openRanges(ctx, res, channel.Keys{index}, res.TimeRanges, nil)
+		if err != nil {
+			return nil, err
+		}
+		if err = drainer(res)(iter, func(fr Frame) error {
+			for _, s := range fr.Get(index).Series {
+				read := unsafe.CastSlice[byte, telem.TimeStamp](s.Data)
+				if len(read) > 0 {
+					last[index] = read[len(read)-1]
+				}
+				stamps = append(stamps, read...)
+			}
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+		// Trim after each index, so stamps never holds more than two chunks.
+		slices.Sort(stamps)
+		stamps = slices.Compact(stamps)
+		if res.Latest > 0 {
+			stamps = stamps[max(len(stamps)-count, 0):]
+		} else {
+			stamps = stamps[:min(count, len(stamps))]
+		}
+	}
+	if len(stamps) == 0 {
+		return ranges, nil
+	}
+	start, end := stamps[0], stamps[len(stamps)-1]
+	for index, stamp := range last {
+		if stamp >= start {
+			ranges[index] = []telem.TimeRange{
+				{Start: start, End: min(stamp, end).Add(telem.Nanosecond)},
+			}
+		}
+	}
+	return ranges, nil
 }
 
 // closeColumns closes the iterator of every column and returns their read errors.
@@ -235,14 +436,60 @@ func (c *column) sample() (sample []byte, n int) {
 				return sample, n
 			}
 			c.pending, c.offset, c.position = c.pending[1:], 0, 0
+			c.head()
 		}
 		if c.done {
 			return nil, 0
 		}
 		if c.done = !c.iter.Next(IteratorAutoSpan); !c.done {
 			c.pending = c.iter.Value().Get(c.key).Series
+			c.head()
 		}
 	}
+}
+
+// head sets the data type and sample size of the column from its first pending series.
+func (c *column) head() {
+	if len(c.pending) == 0 {
+		return
+	}
+	c.dataType, c.size = c.pending[0].DataType, 0
+	if !c.dataType.IsVariable() {
+		c.size = int(c.dataType.Density())
+	}
+}
+
+// time returns the stamp of the sample an index column points at, and reports whether
+// it has one.
+func (c *column) time() (telem.TimeStamp, bool) {
+	sample, n := c.sample()
+	if n == 0 {
+		return 0, false
+	}
+	return telem.TimeStamp(telem.ByteOrder.Uint64(sample)), true
+}
+
+// countBefore returns the number of samples of the index column's series, from the one
+// it points at, that come before next, or every sample left in the series when later is
+// false. Only valid when the column has a sample, and it comes before next. It takes
+// time in the log of the count, so a short count is cheap in a long series.
+func (c *column) countBefore(next telem.TimeStamp, later bool) int {
+	k := c.remaining()
+	if !later {
+		return k
+	}
+	data := c.pending[0].Data[c.offset:]
+	before := func(i int) bool {
+		return telem.TimeStamp(telem.ByteOrder.Uint64(data[8*i:])) < next
+	}
+	lo, hi := 0, 1
+	for hi < k && before(hi) {
+		lo, hi = hi, min(2*hi, k)
+	}
+	return lo + 1 + sort.Search(
+		hi-lo-1,
+		func(i int) bool { return !before(lo + 1 + i) },
+	)
 }
 
 // alignment returns the alignment of the sample the column points at. Only valid when
@@ -270,14 +517,25 @@ func (c *column) skip(k int) {
 	c.position += uint32(k)
 }
 
-// unindexedError returns the error for a sample the column points at that sits at no
-// alignment of its index.
-func (c *column) unindexedError() error {
-	return errors.Newf(
-		"[api.Read] channel %s has a sample at alignment %s with no index sample",
-		c.name,
-		c.alignment(),
-	)
+// clockError returns an error when the series the column points at is not on the clock
+// of index, so its samples cannot pair with the samples of index. Only valid when the
+// column has a sample.
+func (c *column) clockError(index *column) error {
+	if c.pending[0].Clock != uint32(index.key) {
+		return errors.Newf(
+			"[api.Read] channel %s has samples that do not pair with the time of its "+
+				"index channel %s",
+			c.name,
+			index.name,
+		)
+	}
+	return nil
+}
+
+// keyedName returns the name of ch followed by its key, which a CSV or TDMS export
+// gives a channel whose name another column takes.
+func keyedName(ch channel.Channel) string {
+	return fmt.Sprintf("%s (%s)", ch.Name, ch.Key())
 }
 
 func keysAndDataTypes(channels []channel.Channel) (channel.Keys, []telem.DataType) {

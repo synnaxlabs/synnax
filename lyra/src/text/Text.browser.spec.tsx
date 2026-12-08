@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type text } from "@synnaxlabs/x";
+import type { text } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Icon } from "@/icon";
-import { computed, renderThemed, resolve } from "@/styletest";
+import { computed, renderThemed, resolve, treatment } from "@/styletest";
 import { Text } from "@/text";
 
 const LEVELS: text.Level[] = ["h1", "h2", "h3", "h4", "h5", "p", "small", "tiny"];
@@ -35,6 +35,33 @@ describe("Text", () => {
     },
   );
 
+  it("should give a link that is a button the look of a link", async () => {
+    const { getByText } = await renderThemed(
+      <>
+        <Text.Text variant="link" href="#">
+          Anchor
+        </Text.Text>
+        <Text.Text el="button" type="button" variant="link">
+          Button
+        </Text.Text>
+      </>,
+    );
+    const anchor = getByText("Anchor").element();
+    const button = getByText("Button").element();
+    for (const property of [
+      "color",
+      "font-family",
+      "font-size",
+      "font-weight",
+      "line-height",
+      "padding-top",
+      "border-top-width",
+      "background-color",
+      "cursor",
+    ])
+      expect(computed(button, property), property).toBe(computed(anchor, property));
+  });
+
   it("should shrink the font size at each level from h1 to tiny", async () => {
     const { getByText } = await renderThemed(
       LEVELS.map((level) => (
@@ -53,6 +80,17 @@ describe("Text", () => {
     const { getByText } = await renderThemed(<Text.Text>Label</Text.Text>);
     const el = getByText("Label").element();
     expect(computed(el, "color")).toBe(resolve("var(--pluto-text-color)"));
+  });
+
+  it.each([
+    [undefined, "prose"],
+    ["numeric", "numeric"],
+    ["code", "code"],
+  ] as const)("should draw the %s variant as %s", async (variant, want) => {
+    const { getByText } = await renderThemed(
+      <Text.Text variant={variant}>Label</Text.Text>,
+    );
+    expect(treatment(getByText("Label").element())).toBe(want);
   });
 
   describe("fade", () => {
@@ -81,6 +119,20 @@ describe("Text", () => {
       const el = getByText("A label far wider than its box").element();
       expect(computed(el, "overflow-x")).toBe("hidden");
       expect(el.scrollWidth).toBeGreaterThan(el.clientWidth);
+    });
+  });
+
+  describe("line clamp", () => {
+    it("should wrap a word wider than its box instead of clipping it", async () => {
+      const word = "hot_fire_3_lox_tank_pressurization_second_attempt";
+      const { getByText } = await renderThemed(
+        <div style={{ width: "10rem" }}>
+          <Text.Text lineClamp={2}>{word}</Text.Text>
+        </div>,
+      );
+      const el = getByText(word).element();
+      expect(el.scrollWidth).toBe(el.clientWidth);
+      expect(el.scrollHeight).toBeGreaterThan(el.clientHeight);
     });
   });
 });

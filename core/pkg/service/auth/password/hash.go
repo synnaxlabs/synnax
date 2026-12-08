@@ -53,22 +53,23 @@ func salt() ([]byte, error) {
 
 var b64 = base64.RawStdEncoding
 
-// phc splits a PHC-formatted hash, "$id$params$salt$hash", into its parts.
-func phc(hash []byte) (id, params string, salt, key []byte, err error) {
+// phc splits a PHC-formatted hash, "$id$params$salt$hash", into its params, salt,
+// and key.
+func phc(hash []byte) (params string, salt, key []byte, err error) {
 	parts := strings.Split(string(hash), "$")
 	if len(parts) == 5 {
 		parts = append(parts[:2], append([]string{""}, parts[2:]...)...)
 	}
 	if len(parts) != 6 {
-		return "", "", nil, nil, errMalformedHash
+		return "", nil, nil, errMalformedHash
 	}
 	if salt, err = b64.DecodeString(parts[4]); err != nil {
-		return "", "", nil, nil, errors.Combine(errMalformedHash, err)
+		return "", nil, nil, errors.Combine(errMalformedHash, err)
 	}
 	if key, err = b64.DecodeString(parts[5]); err != nil {
-		return "", "", nil, nil, errors.Combine(errMalformedHash, err)
+		return "", nil, nil, errors.Combine(errMalformedHash, err)
 	}
-	return parts[1], parts[3], salt, key, nil
+	return parts[3], salt, key, nil
 }
 
 func compare(stored, computed []byte) error {
@@ -78,17 +79,19 @@ func compare(stored, computed []byte) error {
 	return nil
 }
 
-// argon2id uses the parameters OWASP recommends.
-type argon2id struct{}
+// argon2id makes hashes with its memory in KiB and its time. A check reads the
+// parameters from the hash.
+type argon2id struct{ memory, time uint32 }
 
 const (
 	argon2idTag     = "$argon2id$"
-	argon2idMemory  = 19 * 1024
-	argon2idTime    = 2
 	argon2idThreads = 1
 )
 
-func (argon2id) hash(plaintext string) ([]byte, error) {
+// owaspArgon2id uses the parameters OWASP recommends.
+var owaspArgon2id = argon2id{memory: 19 * 1024, time: 2}
+
+func (a argon2id) hash(plaintext string) ([]byte, error) {
 	s, err := salt()
 	if err != nil {
 		return nil, err
@@ -96,8 +99,8 @@ func (argon2id) hash(plaintext string) ([]byte, error) {
 	key := argon2.IDKey(
 		[]byte(plaintext),
 		s,
-		argon2idTime,
-		argon2idMemory,
+		a.time,
+		a.memory,
 		argon2idThreads,
 		keyLen,
 	)
@@ -105,8 +108,8 @@ func (argon2id) hash(plaintext string) ([]byte, error) {
 		"%sv=%d$m=%d,t=%d,p=%d$%s$%s",
 		argon2idTag,
 		argon2.Version,
-		argon2idMemory,
-		argon2idTime,
+		a.memory,
+		a.time,
 		argon2idThreads,
 		b64.EncodeToString(s),
 		b64.EncodeToString(key),
@@ -114,7 +117,7 @@ func (argon2id) hash(plaintext string) ([]byte, error) {
 }
 
 func (argon2id) verify(hash []byte, plaintext string) error {
-	_, params, s, key, err := phc(hash)
+	params, s, key, err := phc(hash)
 	if err != nil {
 		return err
 	}
@@ -144,34 +147,35 @@ func (argon2id) made(hash []byte) bool {
 	return bytes.HasPrefix(hash, []byte(argon2idTag))
 }
 
-// pbkdf2SHA256 is the one password hash NIST approves, at OWASP's iteration count.
-type pbkdf2SHA256 struct{}
+// pbkdf2SHA256 is the one password hash NIST approves. It makes hashes with its
+// iteration count, and a check reads the count from the hash.
+type pbkdf2SHA256 struct{ iterations int }
 
-const (
-	pbkdf2Tag        = "$pbkdf2-sha256$"
-	pbkdf2Iterations = 600_000
-)
+const pbkdf2Tag = "$pbkdf2-sha256$"
 
-func (pbkdf2SHA256) hash(plaintext string) ([]byte, error) {
+// owaspPBKDF2 uses the iteration count OWASP recommends.
+var owaspPBKDF2 = pbkdf2SHA256{iterations: 600_000}
+
+func (p pbkdf2SHA256) hash(plaintext string) ([]byte, error) {
 	s, err := salt()
 	if err != nil {
 		return nil, err
 	}
-	key, err := pbkdf2.Key(sha256.New, plaintext, s, pbkdf2Iterations, keyLen)
+	key, err := pbkdf2.Key(sha256.New, plaintext, s, p.iterations, keyLen)
 	if err != nil {
 		return nil, err
 	}
 	return fmt.Appendf(nil,
 		"%si=%d$%s$%s",
 		pbkdf2Tag,
-		pbkdf2Iterations,
+		p.iterations,
 		b64.EncodeToString(s),
 		b64.EncodeToString(key),
 	), nil
 }
 
 func (pbkdf2SHA256) verify(hash []byte, plaintext string) error {
-	_, params, s, key, err := phc(hash)
+	params, s, key, err := phc(hash)
 	if err != nil {
 		return err
 	}
@@ -208,10 +212,16 @@ func (bcryptVerifier) made(hash []byte) bool {
 	return bytes.HasPrefix(hash, []byte("$2"))
 }
 
-// hashers allows only PBKDF2 in either role when fips is on.
-func hashers(fips bool) (current hasher, accepted []verifier) {
-	if fips {
-		return pbkdf2SHA256{}, []verifier{pbkdf2SHA256{}}
+// hashers allows only PBKDF2 in either role when fips is on. With weak on, new hashes
+// take the least work each algorithm allows.
+func hashers(fips, weak bool) (current hasher, accepted []verifier) {
+	a, p := owaspArgon2id, owaspPBKDF2
+	if weak {
+		a = argon2id{memory: 8 * argon2idThreads, time: 1}
+		p = pbkdf2SHA256{iterations: 1}
 	}
-	return argon2id{}, []verifier{argon2id{}, bcryptVerifier{}, pbkdf2SHA256{}}
+	if fips {
+		return p, []verifier{p}
+	}
+	return a, []verifier{a, bcryptVerifier{}, p}
 }

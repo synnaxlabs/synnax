@@ -7,8 +7,9 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import Literal, Unpack
+from typing import Unpack
 
+import synnax as sy
 from console.layout import LayoutClient
 from console.task.channels.counter import Counter, Options
 
@@ -26,27 +27,22 @@ class EdgeCount(Counter):
         initial_count (int): Initial count value
     """
 
+    chan_type = "Edge count"
+
     def __init__(
         self,
-        *,
         layout: LayoutClient,
         name: str,
         device: str,
-        active_edge: Literal["Rising", "Falling"] | None = None,
-        count_direction: Literal["Count up", "Count down", "Externally controlled"]
-        | None = None,
+        *,
+        active_edge: sy.ni.CIEdge | None = None,
+        count_direction: sy.ni.CICountDirection | None = None,
         terminal: str | None = None,
         initial_count: int | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
         """Initialize edge count channel with configuration."""
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Edge count",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Active edge", active_edge)
         self._configure_dropdown("Count direction", count_direction)

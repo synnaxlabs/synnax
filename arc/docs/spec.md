@@ -71,10 +71,17 @@ mask := data > 2.0 // [false, false, true] (series bool)
 
 **Rules**:
 
-- Out-of-bounds access = runtime error
+- An index or slice bound must be an integer type
+- `data[-1]` is the last element. Out-of-bounds access = runtime error
 - Binary ops require equal-length series
 - Comparisons return `series bool` elementwise
-- Empty `[]` requires type annotation
+- Empty `[]` without a type takes its element type from its first typed write or use.
+  `y[0] = n` with `n i32` gives `series i32`, `y = [true]` gives `series bool`, and
+  `not y` gives `series bool`. Number literals and arithmetic keep the element numeric:
+  `y += 1` then `y += 1.5` is valid, and an element that nothing else fixes is `f64`. A
+  value of another kind after that is an error, such as `y[0] = true` after `y[0] = 1`.
+- `w series f64 := y` with an untyped empty `y` is an error. Declare the type on the
+  literal: `y series f64 := []`.
 
 ### Strings
 
@@ -130,9 +137,10 @@ TypeCast ::= Type '(' Expression ')'
 
 - Widening (e.g., `i16(i8_val)`) is safe (sign/zero extend)
 - Narrowing (e.g., `i8(i64_val)`) truncates
-- Signed ↔ Unsigned saturates at bounds
+- Signed ↔ Unsigned keeps the bits, so `u8(i8(-1))` is `255`
 - Float → Integer truncates toward zero, saturates on overflow
-- Integer overflow uses two's-complement wrapping
+- Integer overflow uses two's-complement wrapping. An expression made only of integer
+  literals that overflows its type is a compile error (`E2007`).
 - Numeric → `bool` is `x != 0`; `bool` → numeric is `1` or `0`
 - Numeric or `bool` → `str` renders text (`"3.14"`, `"true"`); no casts from `str`
 
@@ -167,25 +175,27 @@ convert to timespan by inverting the period.
 
 ### Temporal values
 
-Timestamps and timespans are represented as `i64` with time units (nanoseconds):
+A timespan is an `i64` in the unit of its literal. A timestamp is an `i64` in
+nanoseconds:
 
 ```arc
-duration := 100ms // i64 with time units
-interval := 5s // i64 with time units
+duration := 100ms // i64 ms, holds 100
+interval := 5s // i64 s, holds 5
 timestamp := now() // i64 ns from now() builtin
 ```
 
 ### Dimensional compatibility
 
 - **Addition/Subtraction**: Operands must have compatible dimensions
-- **Multiplication/Division**: Always valid; dimensions combine
+- **Multiplication/Division**: Always valid; two values with units give no unit, and so
+  does a number divided by a value with a unit
 - **Exponentiation**: If base has dimensions, exponent must be a literal integer
 
 ```arc
 distance f64 m := 10.0
 time f64 s := 2.0
-speed := distance / time // f64 m/s (dimensions combine)
-area := distance ^ 2 // f64 m^2 (literal exponent required)
+speed := distance / time // f64 with no unit
+area := distance ^ 2 // f64 with no unit (literal exponent required)
 ```
 
 ## Variables
@@ -207,9 +217,13 @@ Assignment ::= Identifier '=' Expression
 
 A variable's kind is inferred from its initializer:
 
-- **Literal**: a held value (`gain := 2 * 3`). Resets to its initial value on each entry
-  into its declaring scope. `$=` makes a literal stateful, keeping its value across
-  entries; only literals can be stateful.
+- **Literal**: a held value (`gain := 6`). Resets to its initial value on each entry
+  into its declaring scope. `$=` makes it stateful, keeping its value across entries.
+- **Computed**: an expression that reads no channel (`start := time.now()`,
+  `gain := 2 * 3`). It runs once on each entry into its declaring scope, at the same
+  moment a literal resets, and the variable holds the result. A later `=` replaces the
+  value until the next entry. At the top level it runs once when the program starts.
+  With `$=` it runs once, on the first entry, and the value persists.
 - **Channel read**: a read-only expression over one or more channels
   (`scaled := raw * 2`). It is reactive: when any channel it reads produces new data,
   the variable updates and every flow that reads it re-runs with the new value. A flow
@@ -293,6 +307,78 @@ chars := len(msg) // 5 (i64)
 current := now() // current timestamp (i64 ns)
 ```
 
+### Stopping the task
+
+`program.exit(message="", variant="")` stops the task that runs the program. It is a
+member of the `program` module, so it needs `import program`. It is a flow sink: it is
+valid in a top-level flow, a stage, and a sequence step, but not in a function body.
+
+```arc
+import program
+
+burn_done => program.exit(message="Burn complete")
+pressure > 900 => program.exit(message="Over pressure", variant="error")
+
+sequence main {
+    stage burn {
+        burn_timer => next
+    }
+    program.exit(message="Sequence complete")
+}
+```
+
+**Rules**:
+
+- The stop acts like a stop from the Console. The writes of the cycle that calls
+  `program.exit` reach readers first, then the task releases control of its channels.
+- `message` and `variant` set the final task status. The default is a `success` status
+  with the message "Stopped task". `variant` is one of `success`, `info`, `warning`,
+  `error`, `loading`, or `disabled`; the compiler rejects any other literal.
+- Use `=>` to stop on a truthy value only. `->` stops on every value, `false` and `0`
+  included.
+- The first `program.exit` of a cycle sets the status. Later calls in the same cycle do
+  nothing.
+- Calculated channels do not have the `program` module.
+
+## NaN and infinity
+
+A float can hold NaN or infinity. NaN fails every comparison except `!=`, so `x != x` is
+true only for NaN. The `math` module has these members. They are not keywords, so a
+channel or a variable can use the name `nan` or `inf`.
+
+- `math.is_nan(x)` - Returns `true` if `x` is NaN
+- `math.is_infinite(x)` - Returns `true` if `x` is positive or negative infinity
+- `math.is_finite(x)` - Returns `true` if `x` is not NaN and not infinite
+- `math.nan` - The NaN value
+- `math.inf` - The positive infinity value. `-math.inf` is negative infinity
+
+The checks take `f32` or `f64`. A typed integer argument is a compile error. An integer
+literal is read as a float. The constants act like a float literal: they fit `f32` or
+`f64`, default to `f64`, and do not fit an integer type, so `i32(math.nan)` is a compile
+error. In a flow, a constant sends its value: `x -> math.nan -> y`. `x != math.nan` is
+always `true`, and `==`, `<`, `>`, `<=`, or `>=` with `math.nan` is always `false`, so
+each fails with error E2010: test with `math.is_nan(x)` or `not math.is_nan(x)`.
+
+```arc
+import math
+
+sequence main {
+    stage spin_down {
+        not math.is_finite(pump_speed) or pump_speed < 15 => next
+    }
+    stage stopped {
+        1 -> pump_stopped
+    }
+}
+```
+
+## Absolute value
+
+`math.abs(x)` returns the absolute value of `x` in the type of `x`. It takes any numeric
+type. An unsigned value does not change. The minimum of a signed integer type wraps and
+stays negative, so `math.abs` of an `i8` -128 is -128. A series argument is a compile
+error. In a flow it takes its value in the parentheses, as in `math.abs(x - y) -> z`.
+
 ## Functions
 
 Arc has two execution contexts with different function syntax:
@@ -374,7 +460,9 @@ func clamp() {value f64, min f64 = 0.0, max f64 = 1.0} f64 {
 - Positionally by declaration order: `filter(50.0)` sets the first input;
   `average(10ms, 100)` sets the first and second. Trailing inputs with defaults may be
   omitted.
-- Values must be literals or channel identifiers (resolved at compile time).
+- With any expression: `trigger -> f(time.now())` passes the value computed when the
+  call fires. A channel name is not an input value; read it in an expression or pass it
+  to a `chan` input.
 
 ### Triggers
 
@@ -382,8 +470,7 @@ In reactive scope, an incoming edge connects to a node. A function's **triggers*
 the parameters that edges feed:
 
 - A single upstream edge feeds the first trigger (`enable` in `controller` above,
-  `value` in `clamp`). The upstream value binds to it. An input routing table maps
-  several sources to the triggers by name (see Flow Layer).
+  `value` in `clamp`). The upstream value binds to it.
 - A function with no triggers has only inputs: the edge activates the node without
   binding a value. `func f(x f64) { }` declares an input `x`, not a trigger.
 
@@ -407,8 +494,7 @@ must touch the name:
 sensor -> controller(setpoint=100.0, sensor=temp, actuator=valve)
 ```
 
-The upstream edge feeds the function's first trigger. Mapping multiple upstream sources
-to named triggers requires routing tables (see Flow Layer).
+The upstream edge feeds the function's first trigger.
 
 ### Multi-output functions
 
@@ -426,7 +512,8 @@ func threshold() {value f64} (above f64, below f64) {
 
 ### Stateful variables
 
-Functions can declare **stateful variables** using `$=` that persist across invocations:
+Functions can declare **stateful variables** using `$=` that persist across invocations.
+They reset each time the stage, sequence, or step that calls the function starts:
 
 ```arc
 func counter() i64 {
@@ -435,9 +522,6 @@ func counter() i64 {
     return count
 }
 ```
-
-A `$=` initializer must be a literal value; only literal variables can be stateful.
-`true` and `false` are literals.
 
 ### Channel operations in functions
 
@@ -508,14 +592,14 @@ The flow layer connects functions via channels in the reactive scope.
 ### Flow statement grammar
 
 ```
-FlowStatement ::= (RoutingTable | FlowNode) (FlowOperator (RoutingTable | FlowNode))+
+FlowStatement ::= FlowNode (FlowOperator (RoutingTable | FlowNode))+
 
 FlowOperator ::= '->'       // continuous flow
                | '=>'       // conditional flow
 
 RoutingTable ::= '{' RoutingEntry (',' RoutingEntry)* '}'
 
-RoutingEntry ::= RoutingKey ':' FlowNode (('->' | '=>') FlowNode)* (':' Identifier)?
+RoutingEntry ::= RoutingKey ':' FlowNode (('->' | '=>') FlowNode)*
 
 RoutingKey ::= Identifier | 'true' | 'false'
 
@@ -529,8 +613,7 @@ FlowNode ::= Identifier           // channel, variable, stage, or sequence name
 
 An output routing entry's case body must be a full flow statement (at least two nodes)
 or an inline stage/sequence body. The routed output only decides that the entry runs; it
-feeds no value into it. A trailing `: Identifier` maps the entry's own result to a
-trigger of the function after the table.
+feeds no value into it.
 
 ### Simple pipelines
 
@@ -546,29 +629,6 @@ Branch on named outputs; the output that fires runs its entry:
 sensor -> demux() -> {
     high: true => alarm,
     low: true => all_clear
-}
-```
-
-### Input routing tables
-
-Map multiple sources to named triggers:
-
-```arc
- {
-    sensor1: a,
-    sensor2: b
-} -> combiner()
-```
-
-### Combined routing
-
-```arc
- {
-    temp1: a,
-    temp2: b
-} -> averager() -> threshold() -> {
-    above: true => alarm,
-    below: true => all_clear
 }
 ```
 
@@ -655,7 +715,8 @@ sequence main {
     }
 
     stage complete {
-        // terminal stage
+        igniter_cmd = false
+        true => next // completes main
     }
 }
 
@@ -668,42 +729,51 @@ sequence abort {
 
 ### Definition order and `next`
 
-The `next` keyword resolves to the next stage in definition order:
+The `next` keyword resolves to the next step in definition order. In the last step of a
+sequence, it completes the sequence (see [Step completion](#step-completion)):
 
 ```arc
-stage step1 {
-    true => next
-} // next = step2
-stage step2 {
-    true => next
-} // next = step3
-stage step3 {} // terminal (no outgoing transitions)
+sequence main {
+    stage step1 {
+        true => next
+    } // next = step2
+    stage step2 {
+        true => next
+    } // next = step3
+    stage step3 {
+        done => next
+    } // completes the sequence
+}
 ```
 
 **Rules**:
 
-- `next` is only valid within a stage (not in top-level flow statements)
-- Using `next` on the last stage in a sequence is a compile-time error
+- `next` is only valid within a sequence (not in top-level flow statements)
+- Because `next` follows definition order, moving a stage to the end of its sequence
+  changes its `next` from "go to the next stage" to "complete the sequence"
 
 ### Transition targets
 
-- `=> next` — Go to the next stage in definition order
+- `=> next` — Go to the next stage in definition order, or complete the sequence from
+  its last stage or step
 - `=> stage_name` — Jump to any stage in the same sequence
 - `=> sequence_name` — Jump to a different sequence (starts at its first stage)
 
 ### Step completion
 
 A sequence runs its steps in order. When a step completes, the sequence advances; when
-its last step completes, the sequence exits. A completed gated sequence can be triggered
-again.
+its last step completes, the sequence exits. A completed top-level sequence goes idle:
+the task keeps running, and the trigger of the sequence can start it again.
 
 A nested sequence is one step of its parent: when it completes, the parent advances or
 exits in turn. A sequence declared inside a stage does not advance anything when it
 completes. The stage leaves only through its own transition.
 
-A flow step completes when its final node emits a truthy output, or when that node runs
-without error if it has no outputs. Stages do not complete; they leave only through an
-explicit `=>` or `->` transition.
+A flow step completes when it writes any value to a channel or variable, when its final
+node emits a truthy output, or when that node runs without error and has no outputs. A
+stage completes only through `next` in the last stage of its sequence. Otherwise it
+leaves only through an explicit `=>` or `->` transition. Writes that the stage makes in
+the cycle it completes reach their channels.
 
 ### Reactive vs one-shot semantics
 
@@ -724,11 +794,14 @@ taking only `(...)` inputs.
 
 When entering a stage or a sequence:
 
-1. Local variables (`:=`) reset to their initial values; stateful variables (`$=`) keep
-   their state
+1. Local variables (`:=`) reset to their initial values. Stateful variables (`$=`) of
+   the stage or sequence keep their state, and the `$=` of each function that the scope
+   calls resets. The `$=` of a function that a step calls also resets each time that
+   step starts.
 2. Reactive flows start fresh; a sequence restarts at its first step
 
-Aside from stateful variables (`$=`), a scope keeps no memory between entries.
+Aside from the stateful variables (`$=`) of stages and sequences, a scope keeps no
+memory between entries.
 
 When a scope stops, every stage and sequence inside it stops too. A body that a trigger
 starts inside a stage runs again after the stage re-enters only when that trigger fires
@@ -783,26 +856,29 @@ These simplify implementation while maintaining expressiveness:
    time
 3. **No assignment in expressions**: Separate statements required
 4. **No partial function application**: Must provide all required arguments
-5. **Inputs are compile-time constants**: Only literals, global constants, or channel
-   IDs may be supplied in the `()` of a flow call
-6. **No closures**: Functions cannot capture variables from enclosing scope
-7. **No nested functions**: Functions cannot be defined inside other functions
+5. **No closures**: Functions cannot capture variables from enclosing scope
+6. **No nested functions**: Functions cannot be defined inside other functions
 
 ## Error handling
 
 ### Compile-time errors
 
-- **Type errors**: Mismatches, invalid casts, bare `[]` without type
+- **Type errors**: Mismatches, invalid casts
 - **Name resolution**: Undefined identifiers, duplicates, shadowing
 - **Structural**: Missing returns, unreachable code, wrong argument count
 - **Flow graph**: Cycles in non-transition flows, unconnected triggers, type mismatches
 - **Dimensional**: Incompatible units in operations, non-literal exponent with
   dimensioned base
 - **Operands**: Non-`bool` logical operands
+- **Constants**: An expression made only of integer literals that overflows its type
+  (`E2007`), such as `x i8 := 100 + 100`, or that divides or takes a modulo by zero
+  (`E2000`), such as `x := 1 / 0`. A negated literal is one signed value, so
+  `x i8 := -128` fits. A cast passes a constant through only when the target type holds
+  it. Float arithmetic follows IEEE 754 and is never a constant error.
 
 ### Runtime errors
 
-- **Arithmetic**: Division/modulo by zero
+- **Arithmetic**: Integer division/modulo by a zero that is not constant
 - **Array/String**: Out-of-bounds access, length mismatch in series operations
 - **Channel**: Type mismatches (if not statically verified)
 

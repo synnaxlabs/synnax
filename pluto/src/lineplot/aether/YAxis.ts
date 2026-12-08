@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { bounds, box, location, scale, xy } from "@synnaxlabs/x";
+import { bounds, box, direction, location, scale, xy } from "@synnaxlabs/x";
 
 import { type AxisRenderProps, BaseAxis, baseAxisStateZ } from "@/lineplot/aether/axis";
+import type { Layout, Trace } from "@/lineplot/aether/layout";
 import { rule } from "@/lineplot/rule/aether";
 import { line } from "@/vis/line/aether";
 
@@ -18,72 +19,84 @@ export const yAxisStateZ = baseAxisStateZ.extend({
 });
 
 export interface YAxisProps extends AxisRenderProps {
-  xDataToDecimalScale: scale.Scale;
-  /** Bounds of the parent x axis; y bounds cover only samples inside them. */
-  xBounds: bounds.Bounds;
+  /** The layout of the parent x axis. Y bounds cover only samples inside its bounds. */
+  layout: Layout;
 }
 
 type Children = line.Line | rule.Rule;
 
 const INVALID_SIZE_THRESHOLD = 2; // px;
 
-// There are certain cases where the plot box is too small or completely
-// negative. In these cases there is no visual area to render to the user,
-// so we can skip rendering the lines.
+// A plot box that is too small or negative has no area to render lines in.
 const invalidArea = (region: box.Box): boolean =>
   box.signedWidth(region) < INVALID_SIZE_THRESHOLD ||
   box.signedHeight(region) < INVALID_SIZE_THRESHOLD;
 
+// lineProps returns the props of the line of key, which draws with the scale of its
+// segment.
+const lineProps = (
+  layout: Layout,
+  region: box.Box,
+  yScale: scale.Transform,
+  key: string,
+): line.LineProps => ({
+  region,
+  dataToDecimalScale: new scale.XY(layout.segment(key).scale, yScale),
+  span: layout.span(key),
+});
+
 export class YAxis extends BaseAxis<typeof baseAxisStateZ, Children> {
   static readonly TYPE = "YAxis";
-  schema = baseAxisStateZ;
+  override schema = baseAxisStateZ;
 
-  xBounds(): line.DataBounds {
-    const all = this.visibleLines.map((el) => el.xBounds());
-    return {
-      bounds: bounds.max(all.map((b) => b.bounds).filter((b) => bounds.isFinite(b))),
-      loading: all.some((b) => b.loading),
-    };
+  /** @returns the window of each visible line. */
+  traces(): Trace[] {
+    return this.visibleLines.map((el) => ({
+      ...el.xBounds(),
+      key: el.key,
+      group: el.state.group,
+    }));
   }
 
-  bounds(hold: boolean, xBounds: bounds.Bounds): bounds.Bounds {
-    const [bound, err] = this.iBounds(hold, () => this.dataBounds(xBounds));
+  bounds(hold: boolean, layout: Layout): bounds.Bounds {
+    const [bound, err] = this.iBounds(hold, () => this.dataBounds(layout));
     if (err != null) throw err;
     return bound;
   }
 
-  render(props: YAxisProps): void {
+  /**
+   * Draws the axis, its rules, and its lines that are not raised. Adds a draw of each
+   * raised line to raised, for the plot to run after every axis draws.
+   */
+  render(props: YAxisProps, raised: Array<() => void>): void {
     if (this.deleted) return;
-    const [dataToDecimalScale, , error] = this.dataToDecimalScale(
-      props.hold,
-      () => this.dataBounds(props.xBounds),
-      props.viewport,
-    );
-    // We need to invert scale because the y-axis is inverted in decimal space.
+    const [dataToDecimalScale, error] = this.dataToDecimalScale(props);
+    // The y-axis is inverted in decimal space.
     const decimalToDataScale = dataToDecimalScale.invert().reverse();
     this.renderAxis(props, decimalToDataScale);
-    this.renderLines(props, dataToDecimalScale);
+    this.renderLines(props, dataToDecimalScale, raised);
     this.renderRules(props, decimalToDataScale);
 
-    // Throw the error we encounter here so that the user still has a visible axis.
+    // Throw after the render so that the user still has a visible axis.
     if (error != null) throw error;
   }
 
   private renderLines(
-    { xDataToDecimalScale: xScale, plot, canvases }: YAxisProps,
-    yScale: scale.Scale,
+    { layout, plot, canvases }: YAxisProps,
+    yScale: scale.Transform,
+    raised: Array<() => void>,
   ): void {
     if (!canvases.includes("gl") || invalidArea(plot)) return;
-    const props: line.LineProps = {
-      region: plot,
-      dataToDecimalScale: new scale.XY(xScale, yScale),
-    };
-    this.lines.forEach((el) => el.render(props));
+    this.lines.forEach((el) => {
+      const props = lineProps(layout, plot, yScale, el.key);
+      if (el.raised) raised.push(() => el.render(props));
+      else el.render(props);
+    });
   }
 
   private renderRules(
     { container, plot, canvases }: YAxisProps,
-    decimalToDataScale: scale.Scale,
+    decimalToDataScale: scale.Transform,
   ): void {
     if (!canvases.includes("upper2d")) return;
     const { location } = this.state;
@@ -100,28 +113,51 @@ export class YAxis extends BaseAxis<typeof baseAxisStateZ, Children> {
     clearScissor();
   }
 
-  findByXValue(
-    {
-      xDataToDecimalScale,
-      xBounds,
-      plot,
-      viewport,
-      hold,
-    }: Omit<YAxisProps, "canvases">,
-    target: number,
-  ): line.FindResult[] {
-    const [yDataToDecimalScale, , error] = this.dataToDecimalScale(
-      hold,
-      () => this.dataBounds(xBounds),
-      viewport,
-    );
-    if (error != null) throw error;
-    const dataToDecimalScale = new scale.XY(xDataToDecimalScale, yDataToDecimalScale);
-    const props: line.LineProps = { region: plot, dataToDecimalScale };
+  findByXValue(props: Omit<YAxisProps, "canvases">, target: number): line.FindResult[] {
+    const yScale = this.yScale(props);
     return this.lines.map((el) => ({
-      ...el.findByXValue(props, target),
+      ...el.findByXValue(lineProps(props.layout, props.plot, yScale, el.key), target),
       units: this.state.label,
     }));
+  }
+
+  /** @returns the point each line drew at its last render whose x is nearest target. */
+  findDrawnByXValue(
+    props: Omit<YAxisProps, "canvases">,
+    target: number,
+  ): line.FindResult[] {
+    const yScale = this.yScale(props);
+    return this.lines.map((el) => ({
+      ...el.findDrawnByXValue(
+        lineProps(props.layout, props.plot, yScale, el.key),
+        target,
+      ),
+      units: this.state.label,
+    }));
+  }
+
+  private yScale(props: Omit<YAxisProps, "canvases">): scale.Transform {
+    const [s, error] = this.dataToDecimalScale(props);
+    if (error != null) throw error;
+    return s;
+  }
+
+  // dataToDecimalScale returns the scale from the axis values to decimal positions
+  // across the viewport, with the error that the bounds of the axis met.
+  private dataToDecimalScale({
+    hold,
+    layout,
+    viewport,
+  }: Omit<YAxisProps, "canvases">): [scale.Transform, Error | null] {
+    const [b, err] = this.iBounds(hold, () => this.dataBounds(layout));
+    const dir = direction.swap(direction.construct(this.state.location));
+    return [
+      scale.Transform.scale<number>(b)
+        .scale(1)
+        .translate(-box.root(viewport)[dir])
+        .magnify(1 / box.dim(viewport, dir)),
+      err,
+    ];
   }
 
   get loading(): boolean {
@@ -132,8 +168,13 @@ export class YAxis extends BaseAxis<typeof baseAxisStateZ, Children> {
     return this.lines.some((el) => el.fetching);
   }
 
-  private dataBounds(xBounds: bounds.Bounds): line.DataBounds[] {
-    return this.visibleLines.map((el) => el.yBounds(xBounds));
+  // dataBounds returns the y bounds of each visible line over its span inside the
+  // bounds of the x axis. A line with no time there gives none.
+  private dataBounds(layout: Layout): line.DataBounds[] {
+    return this.visibleLines.flatMap((el) => {
+      const window = bounds.intersection([layout.span(el.key), layout.bounds]);
+      return window.lower < window.upper ? [el.yBounds(window)] : [];
+    });
   }
 
   private get lines(): readonly line.Line[] {

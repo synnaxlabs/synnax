@@ -7,14 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the frozen version 0 format of a stored task. Migrations read it to
+// upgrade stored tasks.
 package v0
 
 import (
 	"strconv"
 
-	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
 // String returns the key formatted as its decimal integer value.
@@ -29,18 +30,7 @@ func (k Key) LocalKey() uint32 { return uint32(uint64(k) & 0xFFFFFFFF) }
 // IsValid returns true when both the rack and local components are set.
 func (k Key) IsValid() bool { return !k.Rack().IsZero() && k.LocalKey() != 0 }
 
-// OntologyID returns the unique ontology identifier for the task.
-func (k Key) OntologyID() ontology.ID {
-	return ontology.ID{Type: ontology.ResourceTypeTask, Key: k.String()}
+// ResourceID returns the unique resource identifier for the task.
+func (k Key) ResourceID() resource.ID {
+	return resource.ID{Type: resource.TypeTask, Key: k.String()}
 }
-
-var _ gorp.Entry[Key] = Task{}
-
-// GorpKey implements gorp.Entry.
-func (t Task) GorpKey() Key { return t.Key }
-
-// SetOptions implements gorp.Entry.
-func (Task) SetOptions() []any { return nil }
-
-// OntologyID returns the unique ontology identifier for the task.
-func (t Task) OntologyID() ontology.ID { return t.Key.OntologyID() }

@@ -14,305 +14,553 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/gorp"
+	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	apiuser "github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
-// nonRootCtx returns a freighter.Context whose Subject is a freshly-created user
-// holding no roles. Every RBAC enforcement against this subject must fail with
-// access.ErrDenied. Returns both the context and the underlying user so callers can
-// assert on identity-bearing behavior (e.g., the self-rename guard).
+// nonRootCtx returns a freighter.Context whose Subject is a new user that can do
+// nothing, so every RBAC enforcement against it fails with access.ErrDenied. It also
+// returns the user, so callers can assert on identity, such as the self-rename guard.
 func nonRootCtx(ctx SpecContext) (freighter.Context, user.User) {
 	GinkgoHelper()
-	u := MustSucceed(writer.Create(ctx, user.User{Name: "non-root"}))
+	u := MustSucceed(rbactestutil.CreateUser(
+		ctx,
+		db,
+		rbacSvc,
+		userSvc,
+		user.User{Name: "non-root"},
+	))
 	fctx := freighter.Context{Context: ctx, Params: freighter.Params{}}
-	fctx.Set("Subject", u.OntologyID())
+	fctx.Set("Subject", u.ResourceID())
 	return fctx, u
 }
 
-// createUser creates a user and a password holding username.
+// createUser creates a user that holds a role with no policies, and a password holding
+// username.
 func createUser(ctx SpecContext, username string) user.User {
 	GinkgoHelper()
-	u := MustSucceed(writer.Create(ctx, user.User{Name: username}))
-	Expect(passwordSvc.NewWriter(nil).Set(ctx, u.OntologyID(), auth.Credentials{
-		Username: username,
-		Password: "p",
+	u := MustSucceed(rbactestutil.CreateUser(
+		ctx,
+		db,
+		rbacSvc,
+		userSvc,
+		user.User{Name: username},
+	))
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return passwordSvc.NewWriter(tx).
+			Set(ctx, u.ResourceID(), username, hash(passwordSvc, "p"))
 	})).To(Succeed())
 	return u
 }
 
+// grantOnUsers grants the action on every user to u.
+func grantOnUsers(ctx SpecContext, u user.User, action access.Action) {
+	GinkgoHelper()
+	MustSucceed(rbactestutil.Grant(
+		ctx,
+		db,
+		rbacSvc,
+		userSvc,
+		u.Key,
+		[]access.Action{action},
+		resource.ID{Type: resource.TypeUser},
+	))
+}
+
+// grantRoleChange grants update on every user and on the roles to u.
+func grantRoleChange(ctx SpecContext, u user.User, roles ...role.Key) {
+	GinkgoHelper()
+	MustSucceed(rbactestutil.Grant(
+		ctx,
+		db,
+		rbacSvc,
+		userSvc,
+		u.Key,
+		[]access.Action{access.ActionUpdate},
+		append([]resource.ID{{Type: resource.TypeUser}}, role.ResourceIDs(roles)...)...,
+	))
+}
+
+// createRole creates a role that holds no policies.
+func createRole(ctx SpecContext) role.Key {
+	GinkgoHelper()
+	r := &role.Role{Name: "role-" + uuid.New().String()}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return rbacSvc.Role.NewWriter(tx, true).Create(ctx, r)
+	})).To(Succeed())
+	return r.Key
+}
+
+// beDeniedUpdateOn matches the error that denies the subject update on the role.
+func beDeniedUpdateOn(r role.Key) types.GomegaMatcher {
+	return SatisfyAll(
+		MatchError(access.ErrDenied),
+		MatchError(ContainSubstring("cannot update %s", role.ResourceID(r))),
+	)
+}
+
+// setRoleOf returns a dispatch that gives the role r to the user with key.
+func setRoleOf(key user.Key, r role.Key) apiuser.DispatchRequest {
+	return apiuser.DispatchRequest{
+		Key: key,
+		Actions: []user.Action{
+			user.NewSetAction(user.SetPayload{Path: []string{"role"}, Value: r}),
+		},
+	}
+}
+
+func roleOf(ctx SpecContext, key user.Key) role.Key {
+	GinkgoHelper()
+	var u user.User
+	Expect(userSvc.NewRetrieve().
+		Where(user.MatchKeys(key)).
+		Entry(&u).
+		Exec(ctx, db)).To(Succeed())
+	return u.Role
+}
+
 var _ = Describe("Service", func() {
 	Describe("Create", func() {
-		It(
-			"Should register users and their credentials in a single call",
-			func(ctx SpecContext) {
-				username := uuid.New().String()
-				res := MustSucceed(
-					apiSvc.Create(rootCtx(ctx), db, apiuser.CreateRequest{
-						Users: []apiuser.NewUser{
-							{
-								Username: username,
-								Password: "p",
-								Name:     "First Last",
-							},
-						},
-					}),
-				)
-				Expect(res.Users).To(HaveLen(1))
-				Expect(res.Users[0].Name).To(Equal("First Last"))
-				Expect(res.Users[0].Key).ToNot(Equal(uuid.Nil()))
-				MustSucceed(login(ctx, username, "p"))
-			},
-		)
-		It("Should name a user after its username by default", func(ctx SpecContext) {
-			username := uuid.New().String()
-			res := MustSucceed(apiSvc.Create(rootCtx(ctx), db, apiuser.CreateRequest{
-				Users: []apiuser.NewUser{{
-					Username: username,
-					Password: "p",
+		It("Should create users and give each a new key", func(ctx SpecContext) {
+			viewer := rbacSvc.Builtin.ViewerKey
+			res := MustSucceed(create(rootCtx(ctx), apiuser.CreateRequest{
+				Users: []user.User{
+					{Name: "Ada", Role: viewer},
+					{Name: "Grace", Role: viewer},
+				},
+			}))
+			Expect(res.Users).To(HaveLen(2))
+			Expect(res.Users[0].Name).To(Equal("Ada"))
+			Expect(res.Users[1].Name).To(Equal("Grace"))
+			Expect(res.Users[0].Key).ToNot(Equal(uuid.Nil()))
+			Expect(res.Users[0].Key).ToNot(Equal(res.Users[1].Key))
+		})
+		It("Should stamp the dispatch key onto the create broadcast", func(
+			ctx SpecContext,
+		) {
+			rec := &Recorder[user.Key, user.Action]{}
+			DeferCleanup(userSvc.Actions().OnChange(rec.Record))
+			MustSucceed(create(rootCtx(ctx), apiuser.CreateRequest{
+				Users: []user.User{
+					{Name: "Ada", Role: rbacSvc.Builtin.ViewerKey},
+				},
+				DispatchKey: "dk-create",
+			}))
+			frames := rec.Snapshot()
+			Expect(frames).To(HaveLen(1))
+			Expect(frames[0].DispatchKey).To(Equal("dk-create"))
+		})
+		It("Should keep a key the caller gives", func(ctx SpecContext) {
+			key := uuid.New()
+			res := MustSucceed(create(rootCtx(ctx), apiuser.CreateRequest{
+				Users: []user.User{{
+					Key:  key,
+					Name: "Ada",
+					Role: rbacSvc.Builtin.ViewerKey,
 				}},
 			}))
-			Expect(res.Users[0].Name).To(Equal(username))
+			Expect(res.Users[0].Key).To(Equal(key))
+		})
+		It("Should refuse a root user", func(ctx SpecContext) {
+			Expect(create(rootCtx(ctx), apiuser.CreateRequest{
+				Users: []user.User{{
+					Name:     "root",
+					RootUser: true,
+					Role:     rbacSvc.Builtin.OwnerKey,
+				}},
+			})).Error().To(MatchError(validate.ErrValidation))
 		})
 		It(
 			"Should deny access when the subject lacks create permission",
 			func(ctx SpecContext) {
-				fctx, _ := nonRootCtx(ctx)
-				Expect(apiSvc.Create(fctx, db, apiuser.CreateRequest{
-					Users: []apiuser.NewUser{{
-						Username: "should-not-exist-" + uuid.New().String(),
-						Password: "p",
+				fctx, subject := nonRootCtx(ctx)
+				key := uuid.New()
+				Expect(create(fctx, apiuser.CreateRequest{
+					Users: []user.User{{
+						Key:  key,
+						Name: "denied",
+						Role: rbacSvc.Builtin.ViewerKey,
 					}},
-				})).Error().To(MatchError(access.ErrDenied))
-			},
-		)
-		It(
-			"Should roll back the password when user creation fails inside the tx",
-			func(ctx SpecContext) {
-				// the second user's repeated username must roll back the first
-				username := "rollback-" + uuid.New().String()
-				tx := DeferClose(db.OpenTx())
-				Expect(apiSvc.Create(rootCtx(ctx), tx, apiuser.CreateRequest{
-					Users: []apiuser.NewUser{
-						{Username: username, Password: "p"},
-						{Username: username, Password: "p"},
-					},
-				})).Error().To(MatchError(auth.ErrRepeatedUsername))
-				Expect(login(ctx, username, "p")).Error().
-					To(MatchError(auth.ErrInvalidCredentials))
+				})).Error().To(Denied(
+					subject,
+					access.ActionCreate,
+					user.ResourceID(key),
+				))
 			},
 		)
 	})
-
 	Describe("Retrieve", func() {
+		It("Should leave out the users that the subject cannot retrieve", func(
+			ctx SpecContext,
+		) {
+			fctx, u := nonRootCtx(ctx)
+			granted := createUser(ctx, "leave-out-granted-"+uuid.New().String())
+			createUser(ctx, "leave-out-denied-"+uuid.New().String())
+			MustSucceed(rbactestutil.Grant(
+				ctx,
+				db,
+				rbacSvc,
+				userSvc,
+				u.Key,
+				[]access.Action{access.ActionRetrieve},
+				granted.ResourceID(),
+			))
+			res := MustSucceed(retrieve(fctx, apiuser.RetrieveRequest{}))
+			Expect(res.Users).To(ConsistOf(
+				HaveField("Key", granted.Key),
+				HaveField("Key", u.Key),
+			))
+		})
+
+		Context("With no retrieve on users", func() {
+			var u, other user.User
+			BeforeEach(func(ctx SpecContext) {
+				u = createUser(ctx, "own-"+uuid.New().String())
+				other = createUser(ctx, "other-"+uuid.New().String())
+			})
+			It("Should retrieve the subject's own user by key", func(ctx SpecContext) {
+				res := MustSucceed(retrieve(AuthedCtx(ctx, u), apiuser.RetrieveRequest{
+					Where: &user.Where{Key: &filter.Set[user.Key]{Eq: &u.Key}},
+				}))
+				Expect(res.Users).To(ConsistOf(u))
+			})
+			It("Should retrieve the subject's own user by filter", func(
+				ctx SpecContext,
+			) {
+				res := MustSucceed(retrieve(AuthedCtx(ctx, u), apiuser.RetrieveRequest{
+					Where: &user.Where{Or: []user.Where{
+						{Key: &filter.Set[user.Key]{Eq: &u.Key}},
+					}},
+				}))
+				Expect(res.Users).To(ConsistOf(u))
+			})
+			It("Should deny another user by key", func(ctx SpecContext) {
+				Expect(retrieve(AuthedCtx(ctx, u), apiuser.RetrieveRequest{
+					Where: &user.Where{Key: &filter.Set[user.Key]{Eq: &other.Key}},
+				})).Error().To(Denied(u, access.ActionRetrieve, other.ResourceID()))
+			})
+			It("Should leave out another user by filter", func(ctx SpecContext) {
+				res := MustSucceed(retrieve(AuthedCtx(ctx, u), apiuser.RetrieveRequest{
+					Where: &user.Where{Or: []user.Where{
+						{Key: &filter.Set[user.Key]{Eq: &u.Key}},
+						{Key: &filter.Set[user.Key]{Eq: &other.Key}},
+					}},
+				}))
+				Expect(res.Users).To(ConsistOf(u))
+			})
+		})
+
 		It(
 			"Should retrieve users by key when the subject has retrieve access",
 			func(ctx SpecContext) {
 				u := createUser(ctx, "retrieve-by-key-"+uuid.New().String())
 				res := MustSucceed(
-					apiSvc.Retrieve(rootCtx(ctx), apiuser.RetrieveRequest{
-						Keys: []user.Key{u.Key},
+					retrieve(rootCtx(ctx), apiuser.RetrieveRequest{
+						Where: &user.Where{
+							Key: &filter.Set[user.Key]{In: []user.Key{u.Key}},
+						},
 					}),
 				)
 				Expect(res.Users).To(ConsistOf(u))
 			},
 		)
-		It("Should retrieve users by the username of their password", func(
-			ctx SpecContext,
-		) {
-			username := "retrieve-by-username-" + uuid.New().String()
-			u := createUser(ctx, username)
-			res := MustSucceed(apiSvc.Retrieve(rootCtx(ctx), apiuser.RetrieveRequest{
-				Usernames: []string{username},
-			}))
-			Expect(res.Users).To(ConsistOf(u))
-		})
-		It("Should match the username of the password, not the user's name", func(
-			ctx SpecContext,
-		) {
-			name := "user-name-" + uuid.New().String()
-			password := "password-name-" + uuid.New().String()
-			u := MustSucceed(writer.Create(ctx, user.User{Name: name}))
-			Expect(passwordSvc.NewWriter(nil).Set(ctx, u.OntologyID(), auth.Credentials{
-				Username: password,
-				Password: "p",
-			})).To(Succeed())
-			res := MustSucceed(apiSvc.Retrieve(rootCtx(ctx), apiuser.RetrieveRequest{
-				Usernames: []string{password},
-			}))
-			Expect(res.Users).To(HaveLen(1))
-			Expect(res.Users[0].Key).To(Equal(u.Key))
-			res = MustSucceed(apiSvc.Retrieve(rootCtx(ctx), apiuser.RetrieveRequest{
-				Usernames: []string{name},
-			}))
-			Expect(res.Users).To(BeEmpty())
-		})
-		It("Should return no users for an unknown username", func(ctx SpecContext) {
-			res := MustSucceed(apiSvc.Retrieve(rootCtx(ctx), apiuser.RetrieveRequest{
-				Usernames: []string{"unknown-" + uuid.New().String()},
-			}))
-			Expect(res.Users).To(BeEmpty())
-		})
 		It(
 			"Should deny access when the subject lacks retrieve permission on any user",
 			func(ctx SpecContext) {
 				u := createUser(ctx, "retrieve-denied-"+uuid.New().String())
 				fctx, _ := nonRootCtx(ctx)
-				Expect(apiSvc.Retrieve(fctx, apiuser.RetrieveRequest{
-					Keys: []user.Key{u.Key},
+				Expect(retrieve(fctx, apiuser.RetrieveRequest{
+					Where: &user.Where{Key: &filter.Set[user.Key]{Eq: &u.Key}},
 				})).Error().To(MatchError(access.ErrDenied))
 			},
 		)
 		It(
-			"Should return query.ErrNotFound when any requested key does not exist",
+			"Should return no users for a key that does not exist",
 			func(ctx SpecContext) {
-				Expect(apiSvc.Retrieve(rootCtx(ctx), apiuser.RetrieveRequest{
-					Keys: []user.Key{uuid.New()},
-				})).Error().To(MatchError(query.ErrNotFound))
-			},
-		)
-	})
-
-	Describe("Rename", func() {
-		It(
-			"Should update the name of the target user",
-			func(ctx SpecContext) {
-				u := MustSucceed(writer.Create(ctx, user.User{Name: "rename"}))
-				Expect(apiSvc.Rename(rootCtx(ctx), db, apiuser.RenameRequest{
-					Key:  u.Key,
-					Name: "Renamed User",
-				})).Error().ToNot(HaveOccurred())
-				var updated user.User
-				Expect(userSvc.NewRetrieve().Where(user.MatchKeys(u.Key)).
-					Entry(&updated).Exec(ctx, nil)).To(Succeed())
-				Expect(updated.Name).To(Equal("Renamed User"))
-			},
-		)
-		It(
-			"Should deny access when the subject lacks update permission",
-			func(ctx SpecContext) {
-				u := MustSucceed(writer.Create(ctx, user.User{Name: "rename-denied"}))
-				fctx, _ := nonRootCtx(ctx)
-				Expect(apiSvc.Rename(fctx, db, apiuser.RenameRequest{
-					Key:  u.Key,
-					Name: "Should Not Apply",
-				})).Error().To(MatchError(access.ErrDenied))
-			},
-		)
-	})
-
-	Describe("ChangeUsername", func() {
-		It(
-			"Should rename the user's password",
-			func(ctx SpecContext) {
-				oldName := "change-username-" + uuid.New().String()
-				newName := "change-username-new-" + uuid.New().String()
-				u := createUser(ctx, oldName)
-
-				Expect(
-					apiSvc.ChangeUsername(
-						rootCtx(ctx),
-						db,
-						apiuser.ChangeUsernameRequest{
-							Key:      u.Key,
-							Username: newName,
+				res := MustSucceed(
+					retrieve(rootCtx(ctx), apiuser.RetrieveRequest{
+						Where: &user.Where{
+							Key: &filter.Set[user.Key]{Eq: new(uuid.New())},
 						},
-					),
-				).Error().
-					ToNot(HaveOccurred())
-
-				res := MustSucceed(apiSvc.Retrieve(
-					rootCtx(ctx),
-					apiuser.RetrieveRequest{Usernames: []string{newName}},
-				))
-				Expect(res.Users).To(ConsistOf(u))
-				MustSucceed(login(ctx, newName, "p"))
-				Expect(login(ctx, oldName, "p")).Error().
-					To(MatchError(auth.ErrInvalidCredentials))
-			},
-		)
-		It(
-			"Should be a no-op when the target name already matches",
-			func(ctx SpecContext) {
-				username := "change-username-noop-" + uuid.New().String()
-				u := createUser(ctx, username)
-				Expect(
-					apiSvc.ChangeUsername(
-						rootCtx(ctx),
-						db,
-						apiuser.ChangeUsernameRequest{
-							Key:      u.Key,
-							Username: username,
-						},
-					),
-				).Error().
-					ToNot(HaveOccurred())
-			},
-		)
-		It(
-			"Should reject a self-rename through the user service",
-			func(ctx SpecContext) {
-				fctx, subject := nonRootCtx(ctx)
-				Expect(apiSvc.ChangeUsername(fctx, db, apiuser.ChangeUsernameRequest{
-					Key:      subject.Key,
-					Username: "anything",
-				})).Error().To(MatchError(ContainSubstring("change your own username")))
-			},
-		)
-		It(
-			"Should return an error when the target user does not exist",
-			func(ctx SpecContext) {
-				Expect(
-					apiSvc.ChangeUsername(
-						rootCtx(ctx),
-						db,
-						apiuser.ChangeUsernameRequest{
-							Key:      uuid.New(),
-							Username: "does-not-matter-" + uuid.New().String(),
-						},
-					),
-				).Error().
-					To(MatchError(query.ErrNotFound))
-			},
-		)
-		It(
-			"Should deny access when the subject lacks update permission",
-			func(ctx SpecContext) {
-				u := createUser(ctx, "change-username-denied-"+uuid.New().String())
-				fctx, _ := nonRootCtx(ctx)
-				Expect(apiSvc.ChangeUsername(fctx, db, apiuser.ChangeUsernameRequest{
-					Key:      u.Key,
-					Username: "should-not-apply-" + uuid.New().String(),
-				})).Error().To(MatchError(access.ErrDenied))
-			},
-		)
-		It(
-			"Should return auth.ErrRepeatedUsername when the target name is already taken",
-			func(ctx SpecContext) {
-				taken := "change-username-taken-" + uuid.New().String()
-				createUser(ctx, taken)
-				target := createUser(
-					ctx,
-					"change-username-collide-"+uuid.New().String(),
+					}),
 				)
-				Expect(
-					apiSvc.ChangeUsername(
-						rootCtx(ctx),
-						db,
-						apiuser.ChangeUsernameRequest{
-							Key:      target.Key,
-							Username: taken,
-						},
-					),
-				).Error().
-					To(MatchError(auth.ErrRepeatedUsername))
+				Expect(res.Users).To(BeEmpty())
 			},
 		)
+		It("Should search users by name", func(ctx SpecContext) {
+			name := "searchable-" + uuid.New().String()
+			u := MustSucceed(
+				rbactestutil.CreateUser(
+					ctx,
+					db,
+					rbacSvc,
+					userSvc,
+					user.User{Name: name},
+				),
+			)
+			other := MustSucceed(
+				rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{
+					Name: "hidden-" + uuid.New().String(),
+				}),
+			)
+			res := MustSucceed(retrieve(rootCtx(ctx), apiuser.RetrieveRequest{
+				Where: &user.Where{
+					Key: &filter.Set[user.Key]{In: []user.Key{u.Key, other.Key}},
+				},
+				SearchTerm: name,
+			}))
+			Expect(res.Users).To(ConsistOf(u))
+		})
+	})
+
+	Describe("Role", func() {
+		It("Should give new users the provided role", func(ctx SpecContext) {
+			viewer := rbacSvc.Builtin.ViewerKey
+			res := MustSucceed(create(rootCtx(ctx), apiuser.CreateRequest{
+				Users: []user.User{{
+					Name: "new user",
+					Role: viewer,
+				}},
+			}))
+			Expect(roleOf(ctx, res.Users[0].Key)).To(Equal(viewer))
+		})
+		It("Should refuse to create a user with no role", func(ctx SpecContext) {
+			Expect(create(rootCtx(ctx), apiuser.CreateRequest{
+				Users: []user.User{{Name: "no role"}},
+			})).Error().To(SatisfyAll(
+				BeAssignableToTypeOf(validate.PathError{}),
+				MatchError(ContainSubstring("role: must be non-zero")),
+			))
+		})
+		It(
+			"Should refuse to create a user with a role that does not exist",
+			func(ctx SpecContext) {
+				Expect(create(rootCtx(ctx), apiuser.CreateRequest{
+					Users: []user.User{{
+						Name: "new user",
+						Role: uuid.New(),
+					}},
+				})).Error().To(SatisfyAll(
+					BeAssignableToTypeOf(validate.PathError{}),
+					MatchError(ContainSubstring("does not exist")),
+				))
+			},
+		)
+		It(
+			"Should deny giving a role to a new user without update access",
+			func(ctx SpecContext) {
+				fctx, u := nonRootCtx(ctx)
+				grantOnUsers(ctx, u, access.ActionCreate)
+				Expect(create(fctx, apiuser.CreateRequest{
+					Users: []user.User{{
+						Name: "new user",
+						Role: rbacSvc.Builtin.OwnerKey,
+					}},
+				})).Error().To(MatchError(access.ErrDenied))
+			},
+		)
+		It(
+			"Should deny giving a new user a role the subject cannot update",
+			func(ctx SpecContext) {
+				fctx, u := nonRootCtx(ctx)
+				grantOnUsers(ctx, u, access.ActionCreate)
+				grantOnUsers(ctx, u, access.ActionUpdate)
+				r := createRole(ctx)
+				Expect(create(fctx, apiuser.CreateRequest{
+					Users: []user.User{{
+						Name: "new user",
+						Role: r,
+					}},
+				})).Error().To(beDeniedUpdateOn(r))
+			},
+		)
+		It(
+			"Should give a new user a role the subject can update",
+			func(ctx SpecContext) {
+				fctx, u := nonRootCtx(ctx)
+				grantOnUsers(ctx, u, access.ActionCreate)
+				r := createRole(ctx)
+				grantRoleChange(ctx, u, r)
+				res := MustSucceed(create(fctx, apiuser.CreateRequest{
+					Users: []user.User{{
+						Name: "new user",
+						Role: r,
+					}},
+				}))
+				Expect(roleOf(ctx, res.Users[0].Key)).To(Equal(r))
+			},
+		)
+		It(
+			"Should deny setting a role when the subject lacks update access",
+			func(ctx SpecContext) {
+				fctx, u := nonRootCtx(ctx)
+				before := roleOf(ctx, u.Key)
+				Expect(
+					dispatch(fctx, setRoleOf(u.Key, rbacSvc.Builtin.OwnerKey)),
+				).Error().
+					To(MatchError(access.ErrDenied))
+				Expect(roleOf(ctx, u.Key)).To(Equal(before))
+			},
+		)
+		It(
+			"Should deny giving a role the subject cannot update",
+			func(ctx SpecContext) {
+				fctx, u := nonRootCtx(ctx)
+				target := createUser(ctx, "set-role-"+uuid.New().String())
+				before := roleOf(ctx, target.Key)
+				grantRoleChange(ctx, u, before)
+				r := createRole(ctx)
+				Expect(
+					dispatch(fctx, setRoleOf(target.Key, r)),
+				).Error().
+					To(beDeniedUpdateOn(r))
+				Expect(roleOf(ctx, target.Key)).To(Equal(before))
+			},
+		)
+		It(
+			"Should deny taking away a role the subject cannot update",
+			func(ctx SpecContext) {
+				fctx, u := nonRootCtx(ctx)
+				target := createUser(ctx, "set-role-"+uuid.New().String())
+				before := roleOf(ctx, target.Key)
+				r := createRole(ctx)
+				grantRoleChange(ctx, u, r)
+				Expect(
+					dispatch(fctx, setRoleOf(target.Key, r)),
+				).Error().
+					To(beDeniedUpdateOn(before))
+				Expect(roleOf(ctx, target.Key)).To(Equal(before))
+			},
+		)
+		It(
+			"Should change the role when the subject can update the user and both roles",
+			func(ctx SpecContext) {
+				fctx, u := nonRootCtx(ctx)
+				target := createUser(ctx, "set-role-"+uuid.New().String())
+				r := createRole(ctx)
+				grantRoleChange(ctx, u, roleOf(ctx, target.Key), r)
+				Expect(
+					dispatch(fctx, setRoleOf(target.Key, r)),
+				).Error().
+					ToNot(HaveOccurred())
+				Expect(roleOf(ctx, target.Key)).To(Equal(r))
+			},
+		)
+		It("Should refuse to change the role of the root user", func(ctx SpecContext) {
+			fctx, u := nonRootCtx(ctx)
+			grantRoleChange(ctx, u, rbacSvc.Builtin.OwnerKey, rbacSvc.Builtin.ViewerKey)
+			Expect(
+				dispatch(fctx, setRoleOf(root.Key, rbacSvc.Builtin.ViewerKey)),
+			).Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"cannot change the role of root user "+root.Name,
+					)),
+				))
+			Expect(roleOf(ctx, root.Key)).To(Equal(rbacSvc.Builtin.OwnerKey))
+		})
+		It(
+			"Should not reveal the root user to a subject that cannot update it",
+			func(ctx SpecContext) {
+				fctx, u := nonRootCtx(ctx)
+				Expect(
+					dispatch(fctx, setRoleOf(root.Key, rbacSvc.Builtin.ViewerKey)),
+				).Error().
+					To(SatisfyAll(
+						Denied(u, access.ActionUpdate, root.ResourceID()),
+						Not(MatchError(ContainSubstring("root user"))),
+					))
+			},
+		)
+		It(
+			"Should give a role with no update on the roles when the role stays",
+			func(ctx SpecContext) {
+				fctx, u := nonRootCtx(ctx)
+				target := createUser(ctx, "set-role-"+uuid.New().String())
+				grantOnUsers(ctx, u, access.ActionUpdate)
+				MustSucceed(
+					dispatch(fctx, setRoleOf(target.Key, roleOf(ctx, target.Key))),
+				)
+			},
+		)
+		It("Should return not found for a user that does not exist", func(
+			ctx SpecContext,
+		) {
+			Expect(
+				dispatch(
+					rootCtx(ctx),
+					setRoleOf(uuid.New(), rbacSvc.Builtin.ViewerKey),
+				),
+			).Error().
+				To(MatchError(query.ErrNotFound))
+		})
+		It(
+			"Should move a user that is not the root user off the Owner role",
+			func(ctx SpecContext) {
+				owner := createUser(ctx, "owner-"+uuid.New().String())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return userSvc.NewWriter(tx).
+						SetRole(ctx, rbacSvc.Builtin.OwnerKey, owner.Key)
+				})).
+					To(Succeed())
+				Expect(
+					dispatch(
+						rootCtx(ctx),
+						setRoleOf(owner.Key, rbacSvc.Builtin.ViewerKey),
+					),
+				).Error().
+					ToNot(HaveOccurred())
+				Expect(roleOf(ctx, owner.Key)).To(Equal(rbacSvc.Builtin.ViewerKey))
+			},
+		)
+		It("Should retrieve the users that hold any of the roles", func(
+			ctx SpecContext,
+		) {
+			r := createRole(ctx)
+			u := createUser(ctx, "by-role-"+uuid.New().String())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return userSvc.NewWriter(tx).SetRole(ctx, r, u.Key)
+			})).To(Succeed())
+			res := MustSucceed(retrieve(rootCtx(ctx), apiuser.RetrieveRequest{
+				Where: &user.Where{Roles: []role.Key{r, uuid.New()}},
+			}))
+			Expect(res.Users).To(HaveExactElements(HaveField("Key", u.Key)))
+		})
+	})
+
+	Describe("Dispatch", func() {
+		set := func(path string, value any) user.Action {
+			return user.NewSetAction(
+				user.SetPayload{Path: []string{path}, Value: value},
+			)
+		}
+		request := func(key user.Key, acts ...user.Action) apiuser.DispatchRequest {
+			return apiuser.DispatchRequest{Key: key, Actions: acts}
+		}
+		It("Should apply the actions to the user", func(ctx SpecContext) {
+			u := createUser(ctx, "dispatch-"+uuid.New().String())
+			engineer := rbacSvc.Builtin.EngineerKey
+			MustSucceed(dispatch(
+				rootCtx(ctx),
+				request(u.Key, set("name", "Dispatched"), set("role", engineer)),
+			))
+			Expect(roleOf(ctx, u.Key)).To(Equal(engineer))
+		})
 	})
 
 	Describe("Delete", func() {
@@ -320,9 +568,8 @@ var _ = Describe("Service", func() {
 			"Should be a no-op when none of the supplied keys exist",
 			func(ctx SpecContext) {
 				Expect(
-					apiSvc.Delete(
+					del(
 						rootCtx(ctx),
-						db,
 						apiuser.DeleteRequest{Keys: []user.Key{uuid.New()}},
 					),
 				).
@@ -335,46 +582,105 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				username := uuid.New().String()
 				created := MustSucceed(
-					writer.Create(ctx, user.User{Name: username}),
+					rbactestutil.CreateUser(
+						ctx,
+						db,
+						rbacSvc,
+						userSvc,
+						user.User{Name: username},
+					),
 				)
-				Expect(passwordSvc.NewWriter(nil).Set(
-					ctx,
-					created.OntologyID(),
-					auth.Credentials{Username: username, Password: "password"},
-				)).To(Succeed())
-				Expect(apiSvc.Delete(
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return passwordSvc.NewWriter(tx).Set(
+						ctx,
+						created.ResourceID(),
+						username,
+						hash(passwordSvc, "password"),
+					)
+				})).To(Succeed())
+				Expect(del(
 					rootCtx(ctx),
-					db,
 					apiuser.DeleteRequest{Keys: []user.Key{created.Key, uuid.New()}},
 				)).Error().ToNot(HaveOccurred())
 				Expect(
 					userSvc.NewRetrieve().
 						Where(user.MatchKeys(created.Key)).
-						Exists(ctx, nil),
+						Exists(ctx, db),
 				).
 					To(BeFalse())
-				Expect(login(ctx, username, "password")).Error().
+				Expect(logIn(ctx, username, "password")).Error().
 					To(MatchError(auth.ErrInvalidCredentials))
 			},
 		)
 		It(
 			"Should deny access when the subject lacks delete permission",
 			func(ctx SpecContext) {
-				u := MustSucceed(writer.Create(ctx, user.User{Name: "delete-denied"}))
-				fctx, _ := nonRootCtx(ctx)
-				Expect(
-					apiSvc.Delete(
-						fctx,
+				u := MustSucceed(
+					rbactestutil.CreateUser(
+						ctx,
 						db,
+						rbacSvc,
+						userSvc,
+						user.User{Name: "delete-denied"},
+					),
+				)
+				fctx, subject := nonRootCtx(ctx)
+				grantRoleChange(ctx, subject, roleOf(ctx, u.Key))
+				Expect(
+					del(
+						fctx,
 						apiuser.DeleteRequest{Keys: []user.Key{u.Key}},
 					),
 				).
 					Error().
-					To(MatchError(access.ErrDenied))
+					To(Denied(subject, access.ActionDelete, u.ResourceID()))
 				Expect(
-					userSvc.NewRetrieve().Where(user.MatchKeys(u.Key)).Exists(ctx, nil),
+					userSvc.NewRetrieve().Where(user.MatchKeys(u.Key)).Exists(ctx, db),
 				).
 					To(BeTrue())
+			},
+		)
+		It("Should require delete on the user and update on its role", func(
+			ctx SpecContext,
+		) {
+			u := createUser(ctx, "delete-role-"+uuid.New().String())
+			fctx, subject := nonRootCtx(ctx)
+			grantOnUsers(ctx, subject, access.ActionDelete)
+			Expect(del(fctx, apiuser.DeleteRequest{Keys: []user.Key{u.Key}})).
+				Error().To(beDeniedUpdateOn(roleOf(ctx, u.Key)))
+			MustSucceed(rbactestutil.Grant(
+				ctx,
+				db,
+				rbacSvc,
+				userSvc,
+				subject.Key,
+				[]access.Action{access.ActionUpdate},
+				role.ResourceID(roleOf(ctx, u.Key)),
+			))
+			MustSucceed(del(fctx, apiuser.DeleteRequest{Keys: []user.Key{u.Key}}))
+			Expect(logIn(ctx, u.Name, "p")).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should refuse to delete the root user", func(ctx SpecContext) {
+			fctx, u := nonRootCtx(ctx)
+			grantOnUsers(ctx, u, access.ActionDelete)
+			Expect(del(fctx, apiuser.DeleteRequest{
+				Keys: []user.Key{root.Key},
+			})).Error().To(MatchError(ContainSubstring("cannot delete root user")))
+			Expect(
+				userSvc.NewRetrieve().Where(user.MatchKeys(root.Key)).Exists(ctx, db),
+			).To(BeTrue())
+		})
+		It(
+			"Should not reveal the root user to a subject that cannot delete it",
+			func(ctx SpecContext) {
+				fctx, u := nonRootCtx(ctx)
+				Expect(del(fctx, apiuser.DeleteRequest{
+					Keys: []user.Key{root.Key},
+				})).Error().To(SatisfyAll(
+					Denied(u, access.ActionDelete, root.ResourceID()),
+					Not(MatchError(ContainSubstring("root user"))),
+				))
 			},
 		)
 	})

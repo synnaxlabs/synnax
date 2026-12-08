@@ -11,16 +11,23 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
+import { deep } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 import { z } from "zod";
 
-import { type Invited } from "@/server/invitation";
+import type { Invited } from "@/server/invitation";
 import { Card } from "@/ui/auth/Card";
+import { Fields } from "@/ui/auth/Fields";
 import { OAuth } from "@/ui/auth/OAuth";
 import { withTarget } from "@/ui/auth/redirect";
+import { ReleaseNotes } from "@/ui/auth/ReleaseNotes";
 import { start } from "@/ui/auth/session";
 import { useClerk } from "@/ui/clerk";
 import { useAction } from "@/ui/useAction";
+
+const path = deep.path<z.infer<typeof schema>>();
+
+const codePath = deep.path<z.infer<typeof codeSchema>>();
 
 const schema = z.object({
   firstName: z.string().trim().min(1, "Enter your first name"),
@@ -91,24 +98,25 @@ export const SignUp = ({ target, invited }: SignUpProps): ReactElement => {
         error={verify.error}
       >
         <Form.Form<typeof codeSchema> {...codeMethods}>
-          <Form.TextField
-            path="code"
-            label="Code"
-            required={false}
-            padHelpText={false}
-            inputProps={{ autoFocus: true, autoComplete: "one-time-code" }}
-          />
-          <Button.Button
-            variant="filled"
-            size="large"
-            full="x"
-            justify="center"
-            onClick={verify.run}
-            status={verify.loading ? "loading" : undefined}
-            trigger={["Enter"]}
-          >
-            Verify
-          </Button.Button>
+          <Fields onSubmit={verify.run} disabled={verify.loading}>
+            <Form.TextField
+              path={codePath.code}
+              label="Code"
+              required={false}
+              padHelpText={false}
+              inputProps={{ autoFocus: true, autoComplete: "one-time-code" }}
+            />
+            <Button.Button
+              type="submit"
+              variant="filled"
+              size="large"
+              full="x"
+              justify="center"
+              status={verify.loading ? "loading" : undefined}
+            >
+              Verify
+            </Button.Button>
+          </Fields>
         </Form.Form>
       </Card>
     );
@@ -123,47 +131,52 @@ export const SignUp = ({ target, invited }: SignUpProps): ReactElement => {
       }
       error={create.error ?? oauthError}
       footer={
-        <Text.Text level="small" color={9}>
-          Already have an account?{" "}
-          <Text.Text
-            el="a"
-            level="small"
-            variant="link"
-            href={withTarget("/login", target)}
-          >
-            Log in
+        <>
+          <ReleaseNotes />
+          <Text.Text level="small" color={9}>
+            Already have an account?{" "}
+            <Text.Text
+              el="a"
+              level="small"
+              variant="link"
+              href={withTarget("/login", target)}
+            >
+              Log in
+            </Text.Text>
           </Text.Text>
-        </Text.Text>
+        </>
       }
     >
       <OAuth mode="sign-up" target={target} onError={setOAuthError} />
       <Form.Form<typeof schema> {...methods}>
-        <Names />
-        <Form.TextField
-          path="email"
-          label="Email"
-          required={false}
-          padHelpText={false}
-          inputProps={{
-            type: "email",
-            autoComplete: "email",
-            disabled: invited != null,
-          }}
-        />
-        <Password />
-        <div id="clerk-captcha" />
-        <Button.Button
-          variant="filled"
-          size="large"
-          full="x"
-          justify="center"
-          onClick={create.run}
-          disabled={clerk == null}
-          status={create.loading ? "loading" : undefined}
-          trigger={["Enter"]}
-        >
-          Create account
-        </Button.Button>
+        <Fields onSubmit={create.run} disabled={clerk == null || create.loading}>
+          <Names />
+          <Form.TextField
+            path={path.email}
+            label="Email"
+            required={false}
+            padHelpText={false}
+            inputProps={{
+              type: "email",
+              autoComplete: "username",
+              // Password managers skip a disabled field.
+              readOnly: invited != null,
+            }}
+          />
+          <Password />
+          <div id="clerk-captcha" />
+          <Button.Button
+            type="submit"
+            variant="filled"
+            size="large"
+            full="x"
+            justify="center"
+            disabled={clerk == null}
+            status={create.loading ? "loading" : undefined}
+          >
+            Create account
+          </Button.Button>
+        </Fields>
       </Form.Form>
     </Card>
   );
@@ -172,7 +185,7 @@ export const SignUp = ({ target, invited }: SignUpProps): ReactElement => {
 const Names = (): ReactElement => (
   <Flex.Box x gap="medium">
     <Form.TextField
-      path="firstName"
+      path={path.firstName}
       label="First name"
       required={false}
       padHelpText={false}
@@ -180,7 +193,7 @@ const Names = (): ReactElement => (
       inputProps={{ autoComplete: "given-name", autoFocus: true }}
     />
     <Form.TextField
-      path="lastName"
+      path={path.lastName}
       label="Last name"
       required={false}
       padHelpText={false}
@@ -192,7 +205,7 @@ const Names = (): ReactElement => (
 
 const Password = (): ReactElement => (
   <Form.TextField
-    path="password"
+    path={path.password}
     label="Password"
     required={false}
     padHelpText={false}

@@ -85,13 +85,15 @@ func (g *groupSizer) decimate(
 			sizes = nil
 		}
 	}()
-	if !iter.SeekFirst() || !iter.Next(telem.TimeSpanMax) {
-		return sizes, iter.Error()
+	if iter.SeekFirst() && iter.Next(telem.TimeSpanMax) {
+		for key, s := range iter.Value().Entries() {
+			sizes[key] = max(sizes[key], s.Multiple())
+		}
 	}
-	for key, s := range iter.Value().Entries() {
-		sizes[key] = max(sizes[key], s.Multiple())
+	if err = iter.Error(); err != nil {
+		return nil, err
 	}
-	return sizes, iter.Error()
+	return sizes, nil
 }
 
 // reducer reduces the series of each response with the group size of its channel. The
@@ -137,7 +139,7 @@ func (r *reducer) Flow(sCtx signal.Context, opts ...confluence.Option) {
 				if !ok {
 					return nil
 				}
-				if err := r.process(res); err != nil {
+				if err := r.process(ctx, res); err != nil {
 					return err
 				}
 			}
@@ -145,7 +147,7 @@ func (r *reducer) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	}, o.Signal...)
 }
 
-func (r *reducer) process(res Response) error {
+func (r *reducer) process(ctx context.Context, res Response) error {
 	if res.Variant == ResponseVariantData {
 		fr, err := r.reduce(res.Frame)
 		if err != nil {
@@ -153,20 +155,21 @@ func (r *reducer) process(res Response) error {
 		}
 		if fr.Count() > 0 {
 			res.Frame = fr
-			r.Out.Inlet() <- res
+			return signal.SendUnderContext(ctx, r.Out.Inlet(), res)
 		}
 		return nil
 	}
 	if len(r.waiting) > 0 {
-		r.Out.Inlet() <- Response{
+		if err := signal.SendUnderContext(ctx, r.Out.Inlet(), Response{
 			Variant: ResponseVariantData,
 			Command: res.Command,
 			SeqNum:  res.SeqNum,
 			Frame:   r.flush(),
+		}); err != nil {
+			return err
 		}
 	}
-	r.Out.Inlet() <- res
-	return nil
+	return signal.SendUnderContext(ctx, r.Out.Inlet(), res)
 }
 
 // reduce reduces the series of fr and returns the series that no longer wait.
@@ -250,6 +253,12 @@ func (p *requestPlanner) transform(
 			return Request{}, false, err
 		}
 		p.reducer.groupSizes.Store(&sizes)
+	case CommandSeekFirst,
+		CommandSeekLast,
+		CommandSeekLE,
+		CommandSeekGE,
+		CommandValid,
+		CommandError:
 	}
 	return req, true, nil
 }

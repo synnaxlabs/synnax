@@ -11,6 +11,7 @@
 
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/testutil/testutil.h"
 
 namespace synnax::task {
 /// @brief it should parse the generated StartConfig with auto_start present.
@@ -65,13 +66,13 @@ TEST(PersistConfig, testParseWithDataSavingDisabledOnly) {
 }
 
 /// @brief it should mint a record key for a config that carries none, so a config
-/// written by the driver still parses.
+/// written by the Driver still parses.
 TEST(StartConfig, testParseWithoutKey) {
     const auto json = nlohmann::json{{"auto_start", true}};
     auto parser = x::json::Parser(json);
     const auto config = StartConfig::parse(parser);
 
-    EXPECT_FALSE(parser.error()) << parser.error().message();
+    ASSERT_NIL(parser.error());
     EXPECT_FALSE(config.key.is_nil());
 }
 

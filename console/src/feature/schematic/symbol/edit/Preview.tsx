@@ -9,79 +9,189 @@
 
 import "@/feature/schematic/symbol/edit/Edit.css";
 
-import { type schematic } from "@synnaxlabs/client";
+import type { schematic } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming as Base } from "@synnaxlabs/lyra/theming";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { Schematic, Theming, TimeSpan } from "@synnaxlabs/pluto";
-import { id, type xy } from "@synnaxlabs/x";
-import { type ReactElement, useEffect, useRef, useState } from "react";
+import { Diagram, Schematic, Theming } from "@synnaxlabs/pluto";
+import { bounds, type color, deep, dimensions, type xy } from "@synnaxlabs/x";
+import {
+  type CSSProperties,
+  type ReactElement,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { FileDrop } from "@/feature/schematic/symbol/edit/FileDrop";
 import { HandleOverlay } from "@/feature/schematic/symbol/edit/Handles";
-import {
-  FLATTENED_ZOOM_TRIGGERS,
-  ZOOM_TRIGGERS,
-} from "@/feature/schematic/symbol/edit/triggers";
+import { useHitBoxes } from "@/feature/schematic/symbol/edit/useHitBoxes";
+import { Spec } from "@/feature/schematic/symbol/spec";
 import { CSS } from "@/platform/css";
 
+const path = Schematic.Symbol.formPath;
+
 const ZOOM_OUT_TOOLTIP = (
-  <Triggers.Text trigger={ZOOM_TRIGGERS.modes.out[0]} level="small">
+  <Shortcut.Text command={Diagram.ZOOM_COMMANDS.out} level="small">
     Zoom out
-  </Triggers.Text>
+  </Shortcut.Text>
 );
 
 const ZOOM_IN_TOOLTIP = (
-  <Triggers.Text trigger={ZOOM_TRIGGERS.modes.in[0]} level="small">
+  <Shortcut.Text command={Diagram.ZOOM_COMMANDS.in} level="small">
     Zoom in
-  </Triggers.Text>
+  </Shortcut.Text>
 );
 
-const RESET_ZOOM_TOOLTIP = (
-  <Triggers.Text trigger={ZOOM_TRIGGERS.modes.reset[0]} level="small">
-    Reset zoom
-  </Triggers.Text>
+const FIT_TOOLTIP = (
+  <Shortcut.Text command={Diagram.ZOOM_COMMANDS.fit} level="small">
+    Fit drawing
+  </Shortcut.Text>
 );
+
+// The share of the preview that a fit drawing fills.
+const FIT_SHARE = 0.6;
 
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 5;
 const ZOOM_STEP = 1.2;
-const ZOOM_REPEAT = TimeSpan.milliseconds(70);
 
-const ZOOM_PATH = "data.previewViewport.zoom";
+// gridSize returns the spacing of the canvas dots: five units of the drawing, doubled
+// or halved until the dots sit 12 to 48 pixels apart.
+const gridSize = (zoom: number): number => {
+  let size = 5 * zoom;
+  while (size < 12) size *= 2;
+  while (size > 48) size /= 2;
+  return size;
+};
+
+type Viewport = NonNullable<schematic.symbol.Spec["previewViewport"]>;
+
+// A stored symbol can have no preview viewport, so the preview starts from this one.
+const DEFAULT_VIEWPORT: Viewport = { zoom: 1, position: { x: 0, y: 0 } };
+
+const SELECTED_CLASS = CSS.BEM("schematic", "svg-region", "selected");
+const HOVERED_CLASS = CSS.BEM("schematic", "svg-region", "hovered");
+const FOCUS_CLASS = CSS.BEM("schematic", "svg-region", "focus");
+const FOCUSED_CLASS = CSS.BEM("schematic", "drawing", "focused");
+const CONTROLS_CLASS = CSS.BE("symbol-editor", "controls");
+const ZOOM_CLASS = CSS.BE("symbol-editor", "zoom");
+const HANDLE_CLASS = CSS.BE("schematic", "handle-preview");
+const LABEL_CLASS = CSS.BE("symbol-editor", "shape-label");
+// LABEL_OFFSET keeps the label of a shape clear of the pointer.
+const LABEL_OFFSET = { x: 12, y: 16 };
+// A press that moves the pointer further than PAN_SLOP pixels pans, so it selects
+// nothing.
+const PAN_SLOP = 3;
+
+/** Click is how a click on the canvas picks. */
+export interface Click {
+  /** detail counts the clicks of a double click, as a mouse event does. */
+  detail: number;
+  /** additive is true when a modifier key adds to the selection or takes from it. */
+  additive: boolean;
+}
+
+const clickOf = (e: React.MouseEvent): Click => ({
+  detail: e.detail,
+  additive: e.shiftKey || e.metaKey || e.ctrlKey,
+});
 
 interface PreviewProps {
-  selectedState: string;
+  /** value holds the state values. A state with no value draws at its default. */
+  value: Schematic.Node.Custom.StateValues;
+  /** unscoped draws only the looks of every state, with no state value in scope. */
+  unscoped?: boolean;
   selectedHandle?: string;
-  onElementClick: (selector: string) => void;
+  /** selected is a selector list of the selected shapes, which the preview marks. */
+  selected?: string;
+  /** hovered is a selector list of shapes that a list hover lights. */
+  hovered?: string;
+  /**
+   * onShapeHover receives the selector of the part that holds the shape under the
+   * pointer, or undefined.
+   */
+  onShapeHover?: (selector?: string) => void;
+  /** onBackgroundClick receives a click on the canvas outside the drawing. */
+  onBackgroundClick?: (click: Click) => void;
+  /** onElementClick receives the selector of the name of the clicked shape. */
+  onElementClick: (shape: string, click: Click) => void;
+  /**
+   * onShapeContextMenu receives a right click on the canvas, with the selector of the
+   * name of the shape under the pointer, or null off the drawing.
+   */
+  onShapeContextMenu?: (shape: string | null, event: React.MouseEvent) => void;
   onContentsChange: (contents: string) => void;
   onHandleSelect: (handleKey: string) => void;
   onHandlePlace: (handleKey: string, position: { x: number; y: number }) => void;
 }
 
+interface DrawingProps {
+  spec: schematic.symbol.Spec;
+  value: Schematic.Node.Custom.StateValues;
+  nodeColor: color.Crude;
+  onMount: (drawing: SVGGElement) => void;
+  /** onPaint receives the paints on the drawing each time they change. */
+  onPaint: (paints: Schematic.Node.Custom.Paint[]) => void;
+}
+
+// Drawing renders inside the preview's theme provider, so its paints band in the
+// preview theme.
+const Drawing = ({
+  spec,
+  value,
+  nodeColor,
+  onMount,
+  onPaint,
+}: DrawingProps): ReactElement => {
+  const paints = Schematic.Node.Custom.usePaints(spec, value, { nodeColor });
+  const setDrawing = Schematic.Node.Custom.useRender({ spec, paints, onMount });
+  useEffect(() => onPaint(paints), [paints]);
+  return <g ref={setDrawing} />;
+};
+
+// useMark adds className to the shapes of drawing that selectors match.
+const useMark = (drawing: Element | null, selectors: string, className: string) =>
+  useEffect(() => {
+    if (drawing == null || selectors === "") return;
+    const shapes = Array.from(drawing.querySelectorAll(selectors));
+    for (const el of shapes) el.classList.add(className);
+    return () => {
+      for (const el of shapes) el.classList.remove(className);
+    };
+  }, [drawing, selectors, className]);
+
 export const Preview = ({
-  selectedState,
+  value,
+  unscoped = false,
   selectedHandle,
+  selected = "",
+  hovered = "",
+  onShapeHover,
+  onBackgroundClick,
   onElementClick,
+  onShapeContextMenu,
   onContentsChange,
   onHandlePlace,
   onHandleSelect,
 }: PreviewProps): ReactElement | null => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const [drawingEl, setDrawingEl] = useState<SVGGElement | null>(null);
   const svgWrapperRef = useRef<HTMLDivElement>(null);
   // State, not a ref: the theme provider takes the element as a prop, and a ref filled
   // after the first render would never re-render it into place.
   const [themeContainer, setThemeContainer] = useState<HTMLDivElement | null>(null);
-  const spec = Form.useFieldValue<schematic.symbol.Spec>("data");
-  const pan = Form.useField<xy.XY>("data.previewViewport.position");
-  const zoom = Form.useField<number>(ZOOM_PATH);
+  const spec = Form.useFieldValue(path.data);
+  const viewport =
+    Form.useFieldValue(path.data.previewViewport, { optional: true }) ??
+    DEFAULT_VIEWPORT;
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
-  const isDark = Base.use().key === "synnaxDark";
+  const { dark: isDark, colors } = Base.use();
   // The toggle holds until the app theme changes.
   const [darkMode, setDarkMode] = useState({ app: isDark, dark: isDark });
   if (darkMode.app !== isDark) setDarkMode({ app: isDark, dark: isDark });
@@ -90,75 +200,129 @@ export const Preview = ({
   const [svg, setSVG] = useState<SVGSVGElement | null>(null);
   const form = Form.useContext();
 
-  const resetViewport = () => {
-    zoom.onChange(1);
-    pan.onChange({ x: 0, y: 0 });
+  // A held key steps on each repeat, which can come before a render, so a change reads
+  // the live viewport from the form rather than the one of the last render.
+  const setViewport = (change: (current: Viewport) => Partial<Viewport>) => {
+    const current =
+      form.get(path.data.previewViewport, { optional: true })?.value ??
+      DEFAULT_VIEWPORT;
+    form.set(path.data.previewViewport, { ...current, ...change(current) });
   };
 
-  // A held chord steps on an interval, so the step reads the live zoom from the form
-  // rather than the one captured when the hold started.
-  const stepZoom = (factor: number) => {
-    const current = form.get<number>(ZOOM_PATH).value;
-    form.set(ZOOM_PATH, Math.min(Math.max(current * factor, MIN_ZOOM), MAX_ZOOM));
+  // Fit zooms so the drawing fills a share of the preview, at its center. It reads the
+  // size of the drawing itself, which a zoom still in transition does not change.
+  const fit = () => {
+    if (svg == null || themeContainer == null) return;
+    const width = svg.width.baseVal.value;
+    const height = svg.height.baseVal.value;
+    if (width === 0 || height === 0) return;
+    const room = themeContainer.getBoundingClientRect();
+    const scale = Math.min(
+      (room.width * FIT_SHARE) / width,
+      (room.height * FIT_SHARE) / height,
+    );
+    form.set(path.data.previewViewport, {
+      zoom: bounds.clamp({ lower: MIN_ZOOM, upper: MAX_ZOOM }, scale),
+      position: { x: 0, y: 0 },
+    });
   };
+
+  // A drawing that opens at the default view fits the preview instead.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current || svg == null || themeContainer == null) return;
+    opened.current = true;
+    const stored = form.get(path.data.previewViewport, { optional: true })?.value;
+    if (stored == null || deep.equal(stored, DEFAULT_VIEWPORT)) fit();
+  }, [svg, themeContainer]);
+
+  const stepZoom = (factor: number) =>
+    setViewport(({ zoom }) => ({
+      zoom: bounds.clamp({ lower: MIN_ZOOM, upper: MAX_ZOOM }, zoom * factor),
+    }));
 
   const handleZoomIn = () => stepZoom(ZOOM_STEP);
   const handleZoomOut = () => stepZoom(1 / ZOOM_STEP);
-  const handleResetZoom = () => resetViewport();
+  const handleFit = () => fit();
 
   const handleWheel = (e: React.WheelEvent) => {
     e.preventDefault();
     stepZoom(e.deltaY > 0 ? 0.9 : 1.1);
   };
 
+  // Where the last press started, so a click that ends a Shift+drag pan picks nothing.
+  const pressRef = useRef<xy.XY | null>(null);
+  const panned = (e: React.MouseEvent): boolean =>
+    pressRef.current != null &&
+    Math.hypot(e.clientX - pressRef.current.x, e.clientY - pressRef.current.y) >
+      PAN_SLOP;
   const handleMouseDown = (e: React.MouseEvent) => {
+    pressRef.current = { x: e.clientX, y: e.clientY };
     if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
       e.preventDefault();
       setIsDragging(true);
       setDragStart({
-        x: e.clientX - pan.value.x,
-        y: e.clientY - pan.value.y,
+        x: e.clientX - viewport.position.x,
+        y: e.clientY - viewport.position.y,
       });
     }
   };
 
+  // The hovered shapes, else the selected shapes, dim the shapes outside them.
+  const focused = hovered !== "" ? hovered : selected;
+  const [paints, setPaints] = useState<Schematic.Node.Custom.Paint[]>([]);
+  const { layer, shapeAt } = useHitBoxes({
+    drawing: drawingEl,
+    paints,
+    wrapper: svgWrapperRef,
+    zoom: viewport.zoom,
+    focused,
+  });
+
+  // The shape under the pointer. Its label follows the pointer through a style write,
+  // so a move renders only when the shape changes.
+  const [pointed, setPointed] = useState<Element | null>(null);
+  const held = pointed == null ? undefined : Spec.holding(spec.parts, pointed);
+  const point = (shape: Element | null) => {
+    if (shape === pointed) return;
+    setPointed(shape);
+    const selector =
+      shape == null ? undefined : Spec.holding(spec.parts, shape)?.selector;
+    if (selector !== held?.selector) onShapeHover?.(selector);
+  };
+  const labelRef = useRef<HTMLDivElement>(null);
   const handleMouseMove = (e: React.MouseEvent) => {
     if (isDragging)
-      pan.onChange({ x: e.clientX - dragStart.x, y: e.clientY - dragStart.y });
+      setViewport(() => ({
+        position: { x: e.clientX - dragStart.x, y: e.clientY - dragStart.y },
+      }));
+    const box = themeContainer?.getBoundingClientRect();
+    if (box != null && labelRef.current != null) {
+      const { style } = labelRef.current;
+      const x = e.clientX - box.left + LABEL_OFFSET.x;
+      const y = e.clientY - box.top + LABEL_OFFSET.y;
+      style.setProperty("--console-symbol-editor-label-x", `${x}px`);
+      style.setProperty("--console-symbol-editor-label-y", `${y}px`);
+    }
+    point(isDragging ? null : shapeAt(e.target as Element));
   };
 
   const handleMouseUp = () => setIsDragging(false);
-
-  const repeat = useRef<ReturnType<typeof setInterval>>(null);
-  const stopRepeat = () => {
-    if (repeat.current == null) return;
-    clearInterval(repeat.current);
-    repeat.current = null;
+  const handleMouseLeave = () => {
+    setIsDragging(false);
+    point(null);
   };
-  useEffect(() => stopRepeat, [stopRepeat]);
 
-  Triggers.use({
-    triggers: FLATTENED_ZOOM_TRIGGERS,
-    enabled: Boolean(spec.svg),
-    callback: ({ triggers, stage }: Triggers.UseEvent) => {
-      if (stage === "end") return stopRepeat();
-      if (stage !== "start") return;
-      const mode = Triggers.determineMode(ZOOM_TRIGGERS, triggers);
-      if (mode === "reset") return handleResetZoom();
-      if (mode !== "in" && mode !== "out") return;
-      const step = mode === "in" ? handleZoomIn : handleZoomOut;
-      step();
-      // A held chord keeps zooming, the way a held arrow key keeps scrolling.
-      stopRepeat();
-      repeat.current = setInterval(step, ZOOM_REPEAT.milliseconds);
-    },
-  });
-
-  const onMount = (svgElement: SVGSVGElement) => {
-    setSVG(svgElement);
+  const onMount = (drawing: SVGGElement) => {
+    setDrawingEl(drawing);
     const addInteractivity = (el: Element) => {
       if (!(el instanceof SVGElement) || el.tagName === "svg") return;
       el.classList.add(CSS.BEM("schematic", "svg-region", "hoverable"));
+      // The CSS filter of a hover or a selection replaces the filter of the drawing.
+      const own = el.style.filter || el.getAttribute("filter");
+      el.style.removeProperty("filter");
+      if (own != null && own !== "" && own !== "none")
+        el.style.setProperty("--console-schematic-own-filter", own);
       if (
         el.tagName === "line" ||
         el.tagName === "polyline" ||
@@ -172,83 +336,68 @@ export const Preview = ({
           el.style.strokeOpacity = "0.3";
         }
       }
-
-      el.addEventListener("mouseenter", () => {
-        if (el.tagName === "line" || el.tagName === "polyline")
-          el.style.filter = "drop-shadow(0 0 3px rgba(99, 102, 241, 0.8))";
-        else {
-          const fillAttr = el.getAttribute("fill");
-          const hasVisibleFill =
-            fillAttr && fillAttr !== "none" && fillAttr !== "transparent";
-          if (hasVisibleFill) el.style.filter = "brightness(1.3)";
-          else {
-            el.style.fill = "rgba(99, 102, 241, 0.2)";
-            el.style.fillOpacity = "1";
-          }
-        }
-        el.classList.add(CSS.BEM("schematic", "svg-region", "hover"));
-      });
-
-      el.addEventListener("mouseleave", () => {
-        el.style.filter = "";
-        el.style.fill = "";
-        el.style.fillOpacity = "";
-        el.classList.remove(CSS.BEM("schematic", "svg-region", "hover"));
-      });
-
-      el.addEventListener("click", () => {
-        let selector: string;
-        if (el.id) selector = `#${el.id}`;
-        else {
-          const existingDataId = el.getAttribute("data-region-id");
-          if (existingDataId) selector = `[data-region-id="${existingDataId}"]`;
-          else {
-            const newDataId = `region-${id.create()}`;
-            el.setAttribute("data-region-id", newDataId);
-            selector = `[data-region-id="${newDataId}"]`;
-          }
-        }
-        onElementClick(selector);
-      });
-
-      Array.from(el.children).forEach(addInteractivity);
+      // The spans of a text are part of its shape.
+      if (el.tagName !== "text") Array.from(el.children).forEach(addInteractivity);
     };
-    Array.from(svgElement.children[0].children).forEach(addInteractivity);
+    Array.from(drawing.children).forEach(addInteractivity);
   };
 
-  const setRenderContainer = Schematic.Node.Custom.useRender({
-    orientation: "left",
-    activeState: selectedState,
-    externalScale: 1,
-    spec,
-    onMount,
-  });
-  const setContainer = (el: HTMLDivElement | null) => {
-    containerRef.current = el;
-    setRenderContainer(el);
+  useMark(drawingEl, selected, SELECTED_CLASS);
+  useMark(drawingEl, hovered, HOVERED_CLASS);
+  useMark(drawingEl, focused, FOCUS_CLASS);
+  useEffect(() => {
+    if (drawingEl == null || focused === "") return;
+    drawingEl.classList.add(FOCUSED_CLASS);
+    return () => drawingEl.classList.remove(FOCUSED_CLASS);
+  }, [drawingEl, focused]);
+
+  // A click on a shape, or on the box of a small shape, picks the shape. A click on the
+  // canvas outside the shapes, handles, and controls goes to onBackgroundClick.
+  const handleClick = (e: React.MouseEvent) => {
+    if (panned(e)) return;
+    const target = e.target as Element;
+    const shape = shapeAt(target);
+    if (shape != null)
+      return onElementClick(Schematic.Node.Region.nameOf(shape), clickOf(e));
+    if (target instanceof SVGElement && target.tagName !== "svg") return;
+    if (target.closest(`.${CONTROLS_CLASS}, .${HANDLE_CLASS}`) != null) return;
+    onBackgroundClick?.(clickOf(e));
   };
+
+  const handleContextMenu = (e: React.MouseEvent) => {
+    const shape = shapeAt(e.target as Element);
+    onShapeContextMenu?.(shape == null ? null : Schematic.Node.Region.nameOf(shape), e);
+  };
+
+  // A schematic node gives the node color, so the preview draws a sample of it.
+  const nodeColor = colors.primary.z;
+  const dims = Schematic.Node.Region.measure(spec.drawing.markup);
 
   const handleContentsChange = (contents: string, filename?: string) => {
     const processedSVG = Schematic.Node.Region.normalizeSVG(contents);
     if (containerRef.current == null) return;
     onContentsChange(processedSVG);
 
-    if (filename != null && form.get("name").value === "") form.set("name", filename);
+    if (filename != null && form.get(path.name).value === "")
+      form.set(path.name, filename);
 
     const parser = new DOMParser();
     const svgDoc = parser.parseFromString(processedSVG, "image/svg+xml");
     const svgElement = svgDoc.documentElement as unknown as SVGElement;
-    const extractedRegions = Schematic.Node.Region.extract(svgElement);
-    const states = form.get<schematic.symbol.State[]>("data.states").value;
-    states.forEach((state) =>
-      form.set(`data.states.${state.key}.regions`, extractedRegions),
+    // The drawing keeps its own colors, so its parts need no looks.
+    const parts = Schematic.Node.Region.extract(svgElement).map(
+      ({ key, name, selectors }) => ({ key, name, selectors }),
     );
+    form.set(path.data.parts, parts);
+    form.set(path.data.looks, []);
   };
 
-  const fileDropEnabled = spec.svg.length === 0;
+  const fileDropEnabled = spec.drawing.markup.length === 0;
 
   const svgWrapperStyle = {
-    transform: `translate(${pan.value.x}px, ${pan.value.y}px) scale(${zoom.value})`,
+    transform:
+      `translate(${viewport.position.x}px, ${viewport.position.y}px) ` +
+      `scale(${viewport.zoom})`,
     transition: isDragging ? "none" : "transform 0.2s ease-out",
     cursor: isDragging ? "grabbing" : "default",
   };
@@ -258,6 +407,13 @@ export const Preview = ({
       onContentsChange={handleContentsChange}
       grow={1}
       enabled={fileDropEnabled}
+      style={
+        {
+          "--console-grid-size": `${gridSize(viewport.zoom)}px`,
+          "--console-grid-x": `calc(50% + ${viewport.position.x}px)`,
+          "--console-grid-y": `calc(50% + ${viewport.position.y}px)`,
+        } as CSSProperties
+      }
     >
       <Theming.Provider
         el={themeContainer}
@@ -273,22 +429,47 @@ export const Preview = ({
           onMouseDown={handleMouseDown}
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
-          onMouseLeave={handleMouseUp}
-          background={0}
-          rounded="small"
+          onMouseLeave={handleMouseLeave}
+          onClick={handleClick}
+          onContextMenu={handleContextMenu}
         >
-          {spec.svg.length > 0 && (
-            <Flex.Box x className={CSS.B("schematic-preview-controls")}>
-              <Text.Text level="small" color={9}>
-                {Math.round(zoom.value * 100)}%
+          <Flex.Box
+            ref={labelRef}
+            className={CSS.cls(LABEL_CLASS, pointed == null && CSS.M("hidden"))}
+          >
+            <Text.Text level="small" weight={350} color={held == null ? 9 : undefined}>
+              {held?.part.name ?? "No part"}
+            </Text.Text>
+          </Flex.Box>
+          {spec.drawing.markup.length > 0 && (
+            <Flex.Box
+              x
+              align="center"
+              gap="small"
+              role="toolbar"
+              className={CONTROLS_CLASS}
+            >
+              <Text.Text level="small" color={9} className={ZOOM_CLASS}>
+                {Math.round(viewport.zoom * 100)}%
               </Text.Text>
               <Button.Button
-                variant="text"
                 size="small"
                 onClick={() => setDarkMode({ app: isDark, dark: !isDarkMode })}
+                tooltip={isDarkMode ? "Preview in light mode" : "Preview in dark mode"}
               >
                 {isDarkMode ? <Icon.DarkMode /> : <Icon.LightMode />}
               </Button.Button>
+              <Shortcut.Handler
+                command={Diagram.ZOOM_COMMANDS.out}
+                onRun={handleZoomOut}
+                repeat
+              />
+              <Shortcut.Handler
+                command={Diagram.ZOOM_COMMANDS.in}
+                onRun={handleZoomIn}
+                repeat
+              />
+              <Shortcut.Handler command={Diagram.ZOOM_COMMANDS.fit} onRun={handleFit} />
               <Flex.Box pack x>
                 <Button.Button
                   onClick={handleZoomOut}
@@ -304,11 +485,7 @@ export const Preview = ({
                 >
                   <Icon.Add />
                 </Button.Button>
-                <Button.Button
-                  onClick={handleResetZoom}
-                  size="small"
-                  tooltip={RESET_ZOOM_TOOLTIP}
-                >
+                <Button.Button onClick={handleFit} size="small" tooltip={FIT_TOOLTIP}>
                   <Icon.Expand />
                 </Button.Button>
               </Flex.Box>
@@ -328,7 +505,33 @@ export const Preview = ({
                 onSelect={onHandleSelect}
                 onDrag={onHandlePlace}
               />
-              <div ref={setContainer} className={CSS.B("preview")}></div>
+              <div ref={containerRef} className={CSS.B("preview")}>
+                {dims != null && (
+                  <svg
+                    ref={setSVG}
+                    className={Schematic.Node.Custom.DRAWING_CLASS}
+                    xmlns="http://www.w3.org/2000/svg"
+                    viewBox={dimensions.svgViewBox(dims)}
+                    {...dimensions.scale(
+                      dims,
+                      Schematic.Node.Primitive.resolveScale(spec.scale),
+                    )}
+                  >
+                    <Drawing
+                      spec={
+                        unscoped
+                          ? { ...spec, looks: spec.looks.filter((l) => l.when == null) }
+                          : spec
+                      }
+                      value={value}
+                      nodeColor={nodeColor}
+                      onMount={onMount}
+                      onPaint={setPaints}
+                    />
+                  </svg>
+                )}
+              </div>
+              <div {...layer} />
             </div>
           </Flex.Box>
         </Flex.Box>

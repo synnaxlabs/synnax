@@ -18,7 +18,7 @@ export interface RetrieveParams<Query extends query.Params> {
 /**
  * A domain query definition: fetch = `retrieve`, live updates = `onChange`, snapshot =
  * `getCached`, all delegating to the domain client's read surface. React-free, so one
- * definition serves both the React and aether flux bindings.
+ * definition serves both the React and Aether Flux bindings.
  */
 export interface Definition<Query extends query.Params, Data extends query.Data> {
   name: string;
@@ -30,6 +30,18 @@ export interface Definition<Query extends query.Params, Data extends query.Data>
   getCached?: (params: RetrieveParams<Query>) => query.Cached<Data> | undefined;
 }
 
+/**
+ * Returns the reads of a definition whose query lists records. They read through the
+ * live list of the query, so a fetch and the cached reads share one window.
+ */
+export const listReads = <Query extends query.Params, E extends query.Data>(
+  watch: (params: RetrieveParams<Query>) => query.list.List<E, unknown>,
+): Required<Omit<Definition<Query, E[]>, "name">> => ({
+  retrieve: async (params) => (await watch(params).retrieve()).records,
+  onChange: (params, handler) => watch(params).onChange((w) => handler(w?.records)),
+  getCached: (params) => watch(params).getCached()?.records,
+});
+
 export interface RetrieveArgs<Query extends query.Params, Data extends query.Data> {
   definition: Definition<Query, Data>;
   /** Fires whenever the answer changes: a live value, a deletion, or undefined when
@@ -40,7 +52,7 @@ export interface RetrieveArgs<Query extends query.Params, Data extends query.Dat
 }
 
 /**
- * Holds one query's answer live for an aether component: seeds synchronously from the
+ * Holds one query's answer live for an Aether component: seeds synchronously from the
  * domain cache, fetches on a miss, subscribes for changes, and pushes updates through
  * `onChange`. Call {@link update} from `afterUpdate` and {@link close} from
  * `afterDelete`. Repeated updates with an equal query and client are no-ops.
@@ -85,10 +97,10 @@ export class Retrieve<Query extends query.Params, Data extends query.Data> {
     const params = { client, query: q };
     const { onChange, getCached } = this.definition;
     if (onChange != null)
-      this.disconnect = onChange(params, (result) => {
-        // An undefined push is an invalidation the maintained entry will repair.
-        // Hold the previous answer until the repair lands.
-        if (result === undefined && this.result !== undefined) return;
+      this.disconnect = onChange(params, (result, error) => {
+        // An undefined push with no error is an invalidation the maintained entry will
+        // repair. Hold the previous answer until the repair lands.
+        if (result === undefined && error == null && this.result !== undefined) return;
         this.set(result);
       });
     const cached = getCached?.(params);

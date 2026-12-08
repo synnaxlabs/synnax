@@ -13,6 +13,8 @@ import { describe, expect, it } from "vitest";
 import { ranger } from "@/ranger";
 
 const KEY = "5a7d3e1c-2f4b-4c6d-8e9f-0a1b2c3d4e5f";
+const PARENT = "6b8e4f2d-3a5c-4d7e-9fa0-1b2c3d4e5f6a";
+const LABEL = "7c9f5a3e-4b6d-4e8f-a0b1-2c3d4e5f6a7b";
 
 const createRange = (): ranger.Payload =>
   ranger.payloadZ.parse({
@@ -42,13 +44,16 @@ describe("ranger.reduceAll", () => {
 
     it("should set a color the range does not have", () => {
       const { next } = ranger.reduceAll(createRange(), [
-        ranger.set({ path: ["color"], value: "#ff0000" }),
+        ranger.set({ path: ["color"], value: { type: "fixed", value: "#ff0000" } }),
       ]);
-      expect(next.color).toEqual(color.construct("#ff0000"));
+      expect(next.color).toEqual({ type: "fixed", value: color.construct("#ff0000") });
     });
 
     it("should remove the color when a set holds null", () => {
-      const prev = { ...createRange(), color: color.construct("#00ff00") };
+      const prev = {
+        ...createRange(),
+        color: { type: "fixed" as const, value: color.construct("#00ff00") },
+      };
       const { next } = ranger.reduceAll(prev, [
         ranger.set({ path: ["color"], value: null }),
       ]);
@@ -91,7 +96,25 @@ describe("ranger.reduceAll", () => {
       expect(next.timeRange.end).toEqual(new TimeStamp(0));
     });
 
-    it("should throw for a path outside the name, time range, and color", () => {
+    it("should set the labels and return an inverse that restores them", () => {
+      const prev = createRange();
+      const { next, inverse } = ranger.reduceAll(prev, [
+        ranger.set({ path: ["labels"], value: [LABEL] }),
+      ]);
+      expect(next.labels).toEqual([LABEL]);
+      expect(ranger.reduceAll(next, inverse).next).toEqual(prev);
+    });
+
+    it("should set a parent the range does not have", () => {
+      const prev = createRange();
+      const { next, inverse } = ranger.reduceAll(prev, [
+        ranger.set({ path: ["parent"], value: PARENT }),
+      ]);
+      expect(next.parent).toBe(PARENT);
+      expect(ranger.reduceAll(next, inverse).next).toEqual(prev);
+    });
+
+    it("should throw for a path outside the fields that path actions edit", () => {
       expect(() =>
         ranger.reduceAll(createRange(), [ranger.set({ path: ["key"], value: "k" })]),
       ).toThrow(/key/);
@@ -100,21 +123,51 @@ describe("ranger.reduceAll", () => {
 
   describe("remove", () => {
     it("should remove the color", () => {
-      const prev = { ...createRange(), color: color.construct("#00ff00") };
+      const prev = {
+        ...createRange(),
+        color: { type: "fixed" as const, value: color.construct("#00ff00") },
+      };
       const { next, inverse } = ranger.reduceAll(prev, [
         ranger.remove({ path: [], key: "color" }),
       ]);
       expect(next).not.toHaveProperty("color");
       expect(ranger.reduceAll(next, inverse).next).toEqual(prev);
     });
+
+    it("should remove the parent", () => {
+      const prev = { ...createRange(), parent: PARENT };
+      const { next, inverse } = ranger.reduceAll(prev, [
+        ranger.remove({ path: [], key: "parent" }),
+      ]);
+      expect(next).not.toHaveProperty("parent");
+      expect(ranger.reduceAll(next, inverse).next).toEqual(prev);
+    });
   });
 
   describe("create", () => {
     it("should replace the range, dropping fields the created range lacks", () => {
-      const prev = { ...createRange(), color: color.construct("#00ff00") };
+      const prev = {
+        ...createRange(),
+        color: { type: "fixed" as const, value: color.construct("#00ff00") },
+      };
       const created = { ...createRange(), name: "Created" };
       const { next } = ranger.reduceAll(prev, [ranger.create({ range: created })]);
       expect(next).toEqual(created);
+    });
+
+    it("should keep the labels so a late create echo cannot undo a label write", () => {
+      const prev = { ...createRange(), labels: [LABEL] };
+      const created = { ...createRange(), name: "Created" };
+      const { next } = ranger.reduceAll(prev, [ranger.create({ range: created })]);
+      expect(next).toEqual({ ...created, labels: [LABEL] });
+    });
+
+    it("should keep hasChildren, which a create carries as false", () => {
+      const prev = { ...createRange(), hasChildren: true };
+      const { next } = ranger.reduceAll(prev, [
+        ranger.create({ range: createRange() }),
+      ]);
+      expect(next.hasChildren).toBe(true);
     });
   });
 });
@@ -158,5 +211,27 @@ describe("ranger.createOf", () => {
 
   it("should return undefined for a path action", () => {
     expect(ranger.createOf(ranger.set({ path: ["name"], value: "x" }))).toBeUndefined();
+  });
+});
+
+describe("ranger.parentOf", () => {
+  it("should return the parent of a created range", () => {
+    const range = { ...createRange(), parent: PARENT };
+    expect(ranger.parentOf(ranger.create({ range }))).toBe(PARENT);
+    expect(ranger.parentOf(ranger.create({ range: createRange() }))).toBeUndefined();
+  });
+
+  it("should return the parent that a set of the parent holds", () => {
+    expect(ranger.parentOf(ranger.set({ path: ["parent"], value: PARENT }))).toBe(
+      PARENT,
+    );
+  });
+
+  it("should return undefined for other actions", () => {
+    expect(ranger.parentOf(ranger.set({ path: ["name"], value: "x" }))).toBeUndefined();
+    expect(ranger.parentOf(ranger.remove({ key: "parent" }))).toBeUndefined();
+    expect(
+      ranger.parentOf(ranger.set({ path: ["parent"], value: null })),
+    ).toBeUndefined();
   });
 });

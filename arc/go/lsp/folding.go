@@ -13,6 +13,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/x/diagnostics"
 	"go.lsp.dev/protocol"
 )
 
@@ -34,18 +35,22 @@ func collectFoldingRanges(scope *symbol.Symbol, ranges *[]protocol.FoldingRange)
 		start := scope.AST.GetStart()
 		stop := scope.AST.GetStop()
 		if start != nil && stop != nil {
-			startLine := start.GetLine() - 1
-			endLine := stop.GetLine() - 1
-			if endLine > startLine {
+			startPos := diagnostics.TokenStart(start)
+			endPos := diagnostics.TokenEnd(stop)
+			if endPos.Line > startPos.Line {
 				*ranges = append(*ranges, protocol.FoldingRange{
-					StartLine:      uint32(startLine),
-					StartCharacter: new(uint32(start.GetColumn())),
-					EndLine:        uint32(endLine),
-					EndCharacter:   new(uint32(stop.GetColumn() + len(stop.GetText()))),
+					StartLine:      startPos.Line,
+					StartCharacter: new(startPos.Character),
+					EndLine:        endPos.Line,
+					EndCharacter:   new(endPos.Character),
 					Kind:           protocol.FoldingRangeKindRegion,
 				})
 			}
 		}
+	}
+	// An import's children are the module's members, positioned in the module's text.
+	if scope.Kind == symbol.KindModuleAlias {
+		return
 	}
 	for _, child := range scope.Children() {
 		collectFoldingRanges(child, ranges)
@@ -56,7 +61,12 @@ func isFoldableKind(kind symbol.Kind) bool {
 	switch kind {
 	case symbol.KindFunction, symbol.KindSequence, symbol.KindStage, symbol.KindLoop:
 		return true
-	default:
+	case symbol.KindVariable, symbol.KindStatefulVariable, symbol.KindChannel,
+		symbol.KindBlock, symbol.KindInput, symbol.KindOutput, symbol.KindConstant,
+		symbol.KindLoopVariable, symbol.KindModule, symbol.KindModuleAlias,
+		symbol.KindAmbient:
 		return false
+	default:
+		panic("unknown symbol kind " + kind.String())
 	}
 }

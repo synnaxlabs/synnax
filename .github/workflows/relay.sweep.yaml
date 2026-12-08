@@ -1,0 +1,155 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Starts the classifier, the review gate, and auto-merge and adds path labels for pull
+# requests the other relays cannot reach: a fork or Dependabot gets a token that cannot
+# dispatch or write. It skips a pull request that has not changed for an hour, or for a
+# day when it is a fork without review/human, because a fork's reports can arrive late.
+# It also reruns, one time, the failed CI run of an open pull request in which no job
+# other than OK failed: a GitHub outage fails such a run before OK can wake the shepherd.
+# It runs from the default branch and reads pull requests only through the API.
+
+name: Relay - Sweep
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: relay-sweep
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    name: Sweep pull requests
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    outputs:
+      prs: ${{ steps.prs.outputs.prs }}
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the default branch scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: List the pull requests
+        id: prs
+        run: |
+          hour=$(date -u -d '1 hour ago' +%FT%TZ)
+          day=$(date -u -d '1 day ago' +%FT%TZ)
+          shape='.[] | {number, author: .user.login, updatedAt: .updated_at,
+            isCrossRepository: (.head.repo.full_name != .base.repo.full_name),
+            labels: [.labels[].name], headRefOid: .head.sha}'
+          # A GitHub fault that outlasts the retries of gh_api.sh (status 75) only
+          # warns and sweeps no pull request, because the next sweep lists them again.
+          code=0
+          .github/scripts/gh_api.sh "repos/$GH_REPO/pulls?state=open&per_page=100" \
+            --paginate --jq "$shape" > "$RUNNER_TEMP/pulls.jsonl" || code=$?
+          if ((code == 75)); then
+            echo "::warning::pull request list: GitHub fault, the next sweep retries"
+          elif ((code != 0)); then
+            exit "$code"
+          fi
+          jq -s . "$RUNNER_TEMP/pulls.jsonl" > "$RUNNER_TEMP/pulls.json"
+          prs=$(jq -r ".[] | select(.isCrossRepository
+                or .author == \"dependabot[bot]\")
+              | select(.updatedAt > \"$hour\" or (.updatedAt > \"$day\"
+                and .isCrossRepository
+                and (.labels | index(\"review/human\") | not)))
+              | .number" "$RUNNER_TEMP/pulls.json")
+          {
+            echo 'prs<<EOF'
+            echo "$prs"
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Start the workflows
+        env:
+          PRS: ${{ steps.prs.outputs.prs }}
+          # A `schedule` payload includes `repository`, so this is the default branch.
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          dispatch() {
+            .github/scripts/gh_api.sh \
+              "repos/$GH_REPO/actions/workflows/$1/dispatches" -X POST \
+              -f ref="$REF" "${@:2}"
+          }
+          classify() {
+            local latest='[.workflow_runs[] | select(.conclusion != "cancelled")][0]
+              | .id // empty'
+            local runs="actions/workflows/check.classify.yaml/runs?status=completed"
+            local sha run
+            sha=$(.github/scripts/gh_api.sh "repos/$GH_REPO/pulls/$1" \
+              --jq .head.sha) &&
+              run=$(.github/scripts/gh_api.sh \
+                "repos/$GH_REPO/$runs&per_page=20&head_sha=$sha" --jq "$latest") &&
+              if [ -n "$run" ]; then
+                dispatch label.classify.yaml -f "inputs[group]=sweep-$1" \
+                  -f "inputs[run_id]=$run" -f "inputs[head_sha]=$sha" -f "inputs[pr]=$1"
+              fi
+          }
+          # A failure must not stop the rest, so the job fails only at the end. A
+          # GitHub fault (status 75) only warns, because the next sweep sends the
+          # pull request again.
+          failed=0
+          check() {
+            if (($? == 75)); then
+              echo "::warning::#$pr: GitHub fault, the next sweep retries"
+            else
+              failed=1
+            fi
+          }
+          for pr in $PRS; do
+            classify "$pr" || check
+            dispatch check.review.yaml -f "inputs[pr]=$pr" || check
+            dispatch merge.auto.yaml -f "inputs[pr]=$pr" || check
+          done
+          exit "$failed"
+
+      - name: Rerun the outage runs
+        if: ${{ !cancelled() && steps.prs.outcome == 'success' }}
+        run: python3 .github/scripts/rerun_outage.py "$RUNNER_TEMP/pulls.json"
+
+  label:
+    name: Label pull requests
+    needs: sweep
+    if: ${{ !cancelled() && needs.sweep.outputs.prs != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    timeout-minutes: 10
+    steps:
+      - name: Label from changed paths
+        uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7
+        with:
+          pr-number: ${{ needs.sweep.outputs.prs }}
+
+  relay-failure:
+    name: Relay the failure
+    needs: [sweep, label]
+    if:
+      always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure')
+    permissions:
+      actions: write
+    uses: ./.github/workflows/relay.failure.yaml
+    with:
+      report: true

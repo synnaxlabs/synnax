@@ -10,24 +10,27 @@
 import asyncio
 import threading
 import time
-from collections.abc import Callable
-from typing import cast
+from collections.abc import Callable, Iterator
 
 import numpy as np
 import pytest
 
 import freighter
 import synnax as sy
+from synnax.auth import PasswordProof
 from synnax.control import ScheduledCommand
 from synnax.control.controller import Controller, _RemainsTrueFor
 from tests.channel import RetrieveCounter
 from x.strings import random_name
+from x.testutil import assert_eventually
 
 # Seconds to wait for a cross-thread handshake. Generous, so a slow Core cannot fail the
 # test, but bounded, so a broken run fails instead of hanging CI.
 HANDSHAKE_TIMEOUT = 5
 # A wait timeout long enough that only a stopped receiver can wake the wait in time.
 BLOCKED_WAIT = 30 * sy.TimeSpan.SECOND
+# Seconds a wait gets when no frame is coming, so only the first check can end it.
+QUIET_WAIT = 0.25
 
 
 def create_valve_set(
@@ -89,6 +92,38 @@ def acknowledge_valve_cycle(
     return True
 
 
+def run_sequence_and_daq(
+    sequence: Callable[[threading.Event], None],
+    daq: Callable[[threading.Event], None],
+) -> None:
+    """Runs a sequence and a simulated DAQ in threads until both finish. Both get an
+    event that the DAQ sets once it is ready."""
+    ev = threading.Event()
+    t1 = threading.Thread(target=sequence, kwargs={"ev": ev})
+    t2 = threading.Thread(target=daq, kwargs={"ev": ev})
+    t2.start()
+    t1.start()
+    t1.join()
+    t2.join()
+
+
+def assert_echoed(auto: Controller, ch: int | str, value: float) -> None:
+    """Asserts that a command the controller wrote to ch comes back in its state.
+
+    wait_until cannot do this: it runs only on frames that arrive after it starts, and
+    the echo can arrive first.
+
+    :param auto: A controller reading and writing ch.
+    :param ch: The channel the command went to.
+    :param value: The commanded value.
+    """
+
+    def check() -> None:
+        assert auto.get(ch) == value
+
+    assert_eventually(check, timeout=HANDSHAKE_TIMEOUT)
+
+
 @pytest.mark.control
 class TestController:
     def test_valve_toggle(self, client: sy.Synnax) -> None:
@@ -124,15 +159,7 @@ class TestController:
             ) as auto:
                 acknowledge_valve_cycle(auto, press_en_cmd, press_en, ev)
 
-        ev = threading.Event()
-        t1 = threading.Thread(target=sequence, kwargs={"ev": ev})
-        t2 = threading.Thread(target=daq, kwargs={"ev": ev})
-
-        t2.start()
-        t1.start()
-
-        t1.join()
-        t2.join()
+        run_sequence_and_daq(sequence, daq)
 
         assert assertions["seq_first_ack"]
         assert assertions["seq_second_ack"]
@@ -192,15 +219,7 @@ class TestController:
                     auto[press_en.key] = True
                     auto.sleep(5 * sy.TimeSpan.MILLISECOND)
 
-        ev = threading.Event()
-        t1 = threading.Thread(target=sequence, kwargs={"ev": ev})
-        t2 = threading.Thread(target=daq, kwargs={"ev": ev})
-
-        t2.start()
-        t1.start()
-
-        t1.join()
-        t2.join()
+        run_sequence_and_daq(sequence, daq)
 
         assert assertions["seq_first_ack"]
         assert assertions["seq_second_ack"]
@@ -254,15 +273,7 @@ class TestController:
                     auto[press_en.key] = False
                     auto.sleep(5 * sy.TimeSpan.MILLISECOND)
 
-        ev = threading.Event()
-        t1 = threading.Thread(target=sequence, kwargs={"ev": ev})
-        t2 = threading.Thread(target=daq, kwargs={"ev": ev})
-
-        t2.start()
-        t1.start()
-
-        t1.join()
-        t2.join()
+        run_sequence_and_daq(sequence, daq)
 
         assert assertions["seq_first_ack"]
         assert assertions["seq_second_ack"]
@@ -337,15 +348,7 @@ class TestController:
                     i += 1
                     auto.sleep(5 * sy.TimeSpan.MILLISECOND)
 
-        ev = threading.Event()
-        t1 = threading.Thread(target=sequence, kwargs={"ev": ev})
-        t2 = threading.Thread(target=daq, kwargs={"ev": ev})
-
-        t2.start()
-        t1.start()
-
-        t1.join()
-        t2.join()
+        run_sequence_and_daq(sequence, daq)
 
         assert assertions["seq_first_ack"]
         assert assertions["seq_second_ack"]
@@ -418,15 +421,8 @@ class TestController:
                     auto.sleep(5 * sy.TimeSpan.MILLISECOND)
                 auto[press_en.key] = True
 
-        ev = threading.Event()
         observing = threading.Event()
-        t1 = threading.Thread(target=sequence, kwargs={"ev": ev})
-        t2 = threading.Thread(target=daq, kwargs={"ev": ev})
-
-        t2.start()
-        t1.start()
-        t1.join()
-        t2.join()
+        run_sequence_and_daq(sequence, daq)
 
         assert assertions["seq_first_ack"]
         assert assertions["seq_second_ack"]
@@ -445,6 +441,26 @@ class TestController:
                 v = auto[press_en.key]
                 assert v is None
 
+    def test_state_is_a_copy(self, client: sy.Synnax) -> None:
+        """Should return a copy of the state that a condition can also read."""
+        ch = client.channels.create(
+            name="control_state_is_a_copy",
+            data_type=sy.DataType.FLOAT64,
+            virtual=True,
+            retrieve_if_name_exists=True,
+        )
+        with client.control.acquire(
+            name="State Is A Copy", read=[ch.key], write=[ch.key]
+        ) as auto:
+            auto[ch.key] = 42
+            assert_echoed(auto, ch.key, 42)
+            snapshot = auto.state
+            snapshot[ch.key] = 7
+            assert auto.get(ch.key) == 42
+            assert auto.wait_until(
+                lambda c: c.state.get(ch.key) == 42, timeout=HANDSHAKE_TIMEOUT
+            )
+
     def test_set_by_attribute(self, client: sy.Synnax) -> None:
         """Should command the channel named by an assigned attribute."""
         ch = client.channels.create(
@@ -457,13 +473,11 @@ class TestController:
             name="Set By Attribute", read=[ch.key], write=[ch.key]
         ) as auto:
             auto.control_set_by_attribute = 42
-            assert auto.wait_until(
-                lambda c: c.get(ch.key) == 42, timeout=HANDSHAKE_TIMEOUT
-            )
+            assert_echoed(auto, ch.key, 42)
             assert "control_set_by_attribute" not in vars(auto)
 
     def test_acquire_raises_when_streamer_fails_to_open(
-        self, client: sy.Synnax, login_info: tuple[str, int, str, str]
+        self, client: sy.Synnax, fresh_client: sy.Synnax
     ) -> None:
         """Should raise the streamer's open error instead of hanging."""
         ch = client.channels.create(
@@ -471,10 +485,7 @@ class TestController:
             data_type=sy.DataType.FLOAT64,
             virtual=True,
         )
-        host, port, username, password = login_info
-        subject = sy.Synnax(
-            host=host, port=port, username=username, password=password, secure=False
-        )
+        subject = fresh_client
 
         async def delete_before_open(
             ctx: freighter.Context, next: freighter.AsyncNext
@@ -630,6 +641,184 @@ class TestController:
         assert assertions["seq_one_second_ack"] is True
 
 
+class ObservedLock:
+    """Wraps a lock and reports when a thread reaches it.
+
+    :param lock: The lock to wrap.
+    :param thread: The thread to watch.
+    :param reached: Set just before thread tries to take the lock.
+    """
+
+    def __init__(
+        self,
+        lock: threading.RLock,
+        thread: threading.Thread,
+        reached: threading.Event,
+    ) -> None:
+        self.lock = lock
+        self.thread = thread
+        self.reached = reached
+
+    def __enter__(self) -> None:
+        if threading.current_thread() is self.thread:
+            self.reached.set()
+        self.lock.acquire()
+
+    def __exit__(self, *_: object) -> None:
+        self.lock.release()
+
+
+@pytest.fixture
+def channel(client: sy.Synnax) -> sy.Channel:
+    return client.channels.create(
+        name=f"test_{random_name()}", virtual=True, data_type=sy.DataType.FLOAT64
+    )
+
+
+@pytest.fixture
+def held(client: sy.Synnax, channel: sy.Channel) -> Iterator[Controller]:
+    """A controller that holds 1 for channel, with no frames left to arrive."""
+    with client.control.acquire(
+        name="Held State", read=[channel.key], write=[channel.key]
+    ) as ctrl:
+        ctrl[channel.key] = 1
+
+        def check() -> None:
+            assert ctrl.get(channel.key) == 1
+
+        assert_eventually(check, timeout=HANDSHAKE_TIMEOUT)
+        yield ctrl
+
+
+@pytest.mark.control
+class TestWaitOnCurrentState:
+    """Tests that a wait checks the state the controller holds when the wait starts."""
+
+    def test_wait_until_passes_on_held_value(
+        self, held: Controller, channel: sy.Channel
+    ) -> None:
+        """Should return True on a value that arrived before the call."""
+        assert held.wait_until(lambda c: c[channel.key] == 1, timeout=QUIET_WAIT)
+
+    def test_wait_until_times_out_on_unmet_held_value(
+        self, held: Controller, channel: sy.Channel
+    ) -> None:
+        """Should keep waiting when the held value does not satisfy the condition."""
+        assert not held.wait_until(lambda c: c[channel.key] == 2, timeout=QUIET_WAIT)
+
+    def test_wait_while_returns_at_once_on_false_condition(
+        self, held: Controller, channel: sy.Channel
+    ) -> None:
+        """Should return True when the condition is false before the call."""
+        assert held.wait_while(lambda c: c[channel.key] == 2, timeout=QUIET_WAIT)
+
+    def test_wait_while_times_out_on_true_condition(
+        self, held: Controller, channel: sy.Channel
+    ) -> None:
+        """Should keep waiting while the held value keeps the condition true."""
+        assert not held.wait_while(lambda c: c[channel.key] == 1, timeout=QUIET_WAIT)
+
+    def test_wait_until_defined_passes_on_held_value(
+        self, held: Controller, channel: sy.Channel
+    ) -> None:
+        """Should return True for a channel that got its value before the call."""
+        assert held.wait_until_defined(channel.key, timeout=QUIET_WAIT)
+
+    @pytest.mark.parametrize(
+        "wait",
+        [Controller.wait_until, Controller.wait_while],
+        ids=["wait_until", "wait_while"],
+    )
+    def test_wait_raises_condition_error(
+        self, held: Controller, wait: Callable[..., bool]
+    ) -> None:
+        """Should raise an error from the check at the start of the wait."""
+
+        def cond(_: Controller) -> bool:
+            raise ValueError("bad condition")
+
+        with pytest.raises(ValueError, match="bad condition"):
+            wait(held, cond, timeout=QUIET_WAIT)
+
+    def test_wait_until_waits_for_first_value(
+        self, client: sy.Synnax, channel: sy.Channel
+    ) -> None:
+        """Should wait for a frame when the channel has no value yet."""
+        with client.control.acquire(
+            name="First Value", read=[channel.key], write=[channel.key]
+        ) as ctrl:
+            threading.Timer(QUIET_WAIT, lambda: ctrl.set(channel.key, 1)).start()
+            assert ctrl.wait_until(
+                lambda c: c[channel.key] == 1, timeout=HANDSHAKE_TIMEOUT
+            )
+
+    def test_wait_until_raises_undefined_channel_on_frame(
+        self, client: sy.Synnax, channel: sy.Channel
+    ) -> None:
+        """Should raise a KeyError from a frame, as only the first check defers it."""
+        undefined = client.channels.create(
+            name=f"test_{random_name()}", virtual=True, data_type=sy.DataType.FLOAT64
+        )
+        with client.control.acquire(
+            name="Undefined", read=[channel.key, undefined.key], write=[channel.key]
+        ) as ctrl:
+            threading.Timer(QUIET_WAIT, lambda: ctrl.set(channel.key, 1)).start()
+            with pytest.raises(KeyError, match="not found in controller state"):
+                ctrl.wait_until(
+                    lambda c: c[undefined.key] == 1, timeout=HANDSHAKE_TIMEOUT
+                )
+
+    def test_frame_during_check_is_kept(
+        self,
+        held: Controller,
+        channel: sy.Channel,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Should hold a frame back until the check ends, then run the condition on it
+        on one thread at a time.
+        """
+        receiver = held._receiver
+        frame = sy.Frame({channel.key: sy.Series([2.0], data_type=sy.DataType.FLOAT64)})
+        applier = threading.Thread(target=receiver._apply, args=(frame,), daemon=True)
+        reached = threading.Event()
+        monkeypatch.setattr(
+            receiver, "lock", ObservedLock(receiver.lock, applier, reached)
+        )
+        results: list[bool] = []
+        running = False
+        overlapped = False
+
+        def cond(c: Controller) -> bool:
+            nonlocal running, overlapped
+            overlapped = overlapped or running
+            running = True
+            if not results:
+                applier.start()
+                assert reached.wait(HANDSHAKE_TIMEOUT)
+            results.append(bool(c[channel.key] == 2))
+            running = False
+            return results[-1]
+
+        assert held.wait_until(cond, timeout=HANDSHAKE_TIMEOUT)
+        applier.join(HANDSHAKE_TIMEOUT)
+        assert results == [False, True]
+        assert not overlapped
+
+    def test_remains_true_for_ignores_held_value(
+        self, held: Controller, channel: sy.Channel
+    ) -> None:
+        """Should count only frames that arrive after the call starts."""
+        calls = 0
+
+        def cond(c: Controller) -> bool:
+            nonlocal calls
+            calls += 1
+            return bool(c[channel.key] == 1)
+
+        assert not held.remains_true_for(cond, duration=QUIET_WAIT)
+        assert calls == 0
+
+
 @pytest.mark.control
 class TestControllerChannelResolution:
     """Tests that a controller resolves its channels once, when it acquires them."""
@@ -659,7 +848,7 @@ class TestControllerChannelResolution:
     def test_access_by_numeric_string_key(
         self, counted_client: tuple[sy.Synnax, RetrieveCounter]
     ) -> None:
-        """Should treat a numeric string as a channel key, as JSON object keys are"""
+        """Should look up a numeric string in the Core once, which reads it as a key"""
         client, counter = counted_client
         cmd = client.channels.create(
             name=f"test_{random_name()}", virtual=True, data_type=sy.DataType.FLOAT64
@@ -671,10 +860,8 @@ class TestControllerChannelResolution:
             counter.count = 0
             ctrl.set_authority({key: 200})
             ctrl.set({key: 7.0})
-            assert ctrl.wait_until(
-                lambda c: c.get(key) == 7.0, timeout=HANDSHAKE_TIMEOUT
-            )
-            assert counter.count == 0
+            assert_echoed(ctrl, key, 7.0)
+            assert counter.count == 1
 
     def test_unacquired_channel_by_name(self, client: sy.Synnax) -> None:
         """Should retrieve a channel that was not acquired from the Core"""
@@ -691,15 +878,30 @@ class TestControllerChannelResolution:
             with pytest.raises(sy.NotFoundError):
                 ctrl.get(f"test_{random_name()}")
 
+    def test_special_attribute(
+        self, counted_client: tuple[sy.Synnax, RetrieveCounter]
+    ) -> None:
+        """Should raise AttributeError for a special attribute without a retrieve"""
+        client, counter = counted_client
+        read = client.channels.create(
+            name=f"test_{random_name()}", virtual=True, data_type=sy.DataType.FLOAT64
+        )
+        with client.control.acquire(
+            name="resolution", read=[read.name], write=None
+        ) as ctrl:
+            counter.count = 0
+            assert not hasattr(ctrl, "__array__")
+            assert counter.count == 0
+
 
 @pytest.mark.control
 class TestRemainsTrueForProcessor:
     """Unit tests for the _RemainsTrueFor percentage logic, independent of streaming
     timing."""
 
-    # The callbacks under test never touch the controller, so a bare sentinel stands in
-    # for it.
-    _state = cast(Controller, object())
+    # The callbacks under test never touch the controller, so an uninitialized one
+    # stands in for it.
+    _state = Controller.__new__(Controller)
 
     def _run(self, results: list[bool], percentage: float) -> _RemainsTrueFor:
         it = iter(results)
@@ -747,7 +949,7 @@ class TestRemainsTrueForProcessor:
         """Should count a truthy numeric result as one true result, not as its
         value."""
         it = iter([2, 0, 2, 0])
-        processor = _RemainsTrueFor(lambda _: cast(bool, next(it)), percentage=0.75)
+        processor = _RemainsTrueFor(lambda _: next(it), percentage=0.75)
         for _ in range(4):
             processor.process(self._state)
         assert processor.count == 4
@@ -790,12 +992,30 @@ class TestRetrieve:
             retrieve_if_name_exists=True,
         )
         with client.open_writer(
-            start=sy.TimeStamp.now(), channels=[ch.key], name="philadelphia"
+            start=sy.Timestamp.now(), channels=[ch.key], name="philadelphia"
         ):
             state = client.control.retrieve(key=ch.key)
             assert state is not None
             assert state.resource == ch.key
             assert state.subject.name == "philadelphia"
+
+    def test_retrieve_default_subject_name(self, client: sy.Synnax) -> None:
+        """Should name a writer opened without a name after the user and username."""
+        ch = client.channels.create(
+            name="control_retrieve_default_name",
+            data_type=sy.DataType.FLOAT64,
+            virtual=True,
+            retrieve_if_name_exists=True,
+        )
+        with client.open_writer(start=sy.Timestamp.now(), channels=[ch.key]):
+            state = client.control.retrieve(key=ch.key)
+            assert state is not None
+            assert client.auth.user is not None
+            assert isinstance(client.auth.proof, PasswordProof)
+            assert (
+                state.subject.name
+                == f"{client.auth.user.name} ({client.auth.proof.username})"
+            )
 
     def test_retrieve_uncontrolled_channel(self, client: sy.Synnax) -> None:
         """Should return None for a channel no subject controls."""
@@ -816,7 +1036,7 @@ class TestRetrieve:
             retrieve_if_name_exists=True,
         )
         with client.open_writer(
-            start=sy.TimeStamp.now(), channels=[ch.key], name="denver"
+            start=sy.Timestamp.now(), channels=[ch.key], name="denver"
         ):
             state = client.control.retrieve(name=ch.name)
             assert state is not None
@@ -831,7 +1051,7 @@ class TestRetrieve:
             retrieve_if_name_exists=True,
         )
         with client.open_writer(
-            start=sy.TimeStamp.now(), channels=[ch.key], name="austin"
+            start=sy.Timestamp.now(), channels=[ch.key], name="austin"
         ):
             states = client.control.retrieve()
             assert any(s.resource == ch.key for s in states)
@@ -851,7 +1071,7 @@ class TestRetrieve:
             retrieve_if_name_exists=True,
         )
         with client.open_writer(
-            start=sy.TimeStamp.now(), channels=[held.key], name="boulder"
+            start=sy.Timestamp.now(), channels=[held.key], name="boulder"
         ):
             states = client.control.retrieve(keys=[held.key, free.key])
             assert [s.resource for s in states] == [held.key]

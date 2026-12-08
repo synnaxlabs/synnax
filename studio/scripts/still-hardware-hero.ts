@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type panel, project, type Synnax } from "@synnaxlabs/client";
+import type { panel, Synnax } from "@synnaxlabs/client";
+import { uuid } from "@synnaxlabs/x";
 
 import { capture, fixtures } from "@/index";
 
@@ -60,12 +61,12 @@ export default async (session: capture.CaptureSession): Promise<void> => {
         (t) => t.variant === "resource" && t.resource.type === type,
       );
       if (tab == null) throw new Error(`the Operations panel shows no ${type}`);
-      return { variant: "leaf", tabs: [{ ...tab, key: crypto.randomUUID() }] };
+      return { variant: "leaf", tabs: [{ ...tab, key: uuid.create() }] };
     };
     await client.panels.delete(hardware.key);
     await client.panels.create({
       name: hardware.name,
-      parent: project.ontologyID(tpc.key),
+      project: tpc.key,
       root: {
         variant: "split",
         direction: "x",
@@ -81,7 +82,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       },
     });
 
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     await session.click(page.getByText("Hardware", { exact: true }).first());
     await session.waitFor(page.locator(".console-task-configure:visible").first());
     await capture.openToolbar(session, "device");

@@ -11,76 +11,80 @@ package schematic
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // Writer is used to create, update, and delete schematics within Synnax. The writer
 // executes all operations within the transaction provided to the Service.NewWriter
-// method. If no transaction is provided, the writer will execute operations directly
-// on the database.
+// method.
 type Writer struct {
 	tx         gorp.Tx
-	otgWriter  ontology.Writer
-	otg        *ontology.Ontology
 	table      *gorp.Table[Key, Schematic]
+	symbols    *symbol.Service
+	builtins   map[string]symbol.Builtin
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
-// WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the create
-// broadcasts it emits, so the client that sent the create recognizes its own echo.
+// WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
+// broadcasts it emits, so the client that sent the write recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
 	return w
 }
 
-// Create creates the given schematic within the project provided. If the
-// schematic does not have a key, a new key will be generated.
-func (w Writer) Create(
-	ctx context.Context,
-	projectKey project.Key,
-	s *Schematic,
-) (err error) {
-	var exists bool
+// Create creates the given schematic, assigning a new key when s.Key is zero. The
+// schematic must belong to a project. A schematic in a group belongs to the project
+// that holds the group. Create returns an error wrapping validate.ErrValidation when a
+// schematic with s.Key exists.
+func (w Writer) Create(ctx context.Context, s *Schematic) error {
+	if err := w.prepare(ctx, s); err != nil {
+		return err
+	}
+	if err := w.checkBindings(ctx, *s, nil); err != nil {
+		return err
+	}
+	return w.insert(ctx, s)
+}
+
+// prepare gives s a key when it has none and its group's project, then validates it.
+func (w Writer) prepare(ctx context.Context, s *Schematic) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
-	} else {
-		exists, err = w.table.NewRetrieve().
-			Where(gorp.MatchKeys[Key, Schematic](s.Key)).
-			Exists(ctx, w.tx)
+	}
+	if s.Group != nil {
+		proj, err := project.GroupProject(ctx, w.tx, s.Group, resource.TypeSchematic)
 		if err != nil {
 			return err
 		}
+		s.Project = proj
 	}
-	s.ApplyDefaults()
-	if err = s.Validate(); err != nil {
+	if err := s.Validate(); err != nil {
 		return err
 	}
-	if err = w.table.NewCreate().Entry(s).Exec(ctx, w.tx); err != nil {
+	if err := validateKeys(*s); err != nil {
 		return err
 	}
-	if !exists {
-		otgID := s.OntologyID()
-		if err := w.otgWriter.DefineResources(ctx, otgID); err != nil {
-			return err
-		}
-		if projectKey != uuid.Nil() {
-			if err := w.otgWriter.DefineRelationships(
-				ctx,
-				project.OntologyID(projectKey),
-				ontology.RelationshipTypeParentOf,
-				otgID,
-			); err != nil {
-				return err
-			}
-		}
+	if err := validateParents(*s); err != nil {
+		return err
 	}
-	w.dispatcher.NotifyOnCommit(
-		ctx,
+	return project.CheckMember(s.Project)
+}
+
+func (w Writer) insert(ctx context.Context, s *Schematic) error {
+	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(
 		w.tx,
 		s.Key,
 		NewCreateAction(CreatePayload{Schematic: *s}),
@@ -88,81 +92,44 @@ func (w Writer) Create(
 	return nil
 }
 
-// CreateMany creates the given schematics within the project provided. If schematics
-// with the same key already exist, they will be overwritten.
-func (w Writer) CreateMany(
-	ctx context.Context,
-	projectKey project.Key,
-	schematics *[]Schematic,
-) error {
-	for i := range *schematics {
-		if err := w.Create(ctx, projectKey, &(*schematics)[i]); err != nil {
-			return err
-		}
+// setProject moves the schematics with keys that are not in the project p into p, and
+// attaches a set project action for each one.
+func (w Writer) setProject(ctx context.Context, p project.Key, keys ...Key) error {
+	var moved []Key
+	if err := w.table.NewUpdate().
+		Where(gorp.And(
+			gorp.MatchKeys[Key, Schematic](keys...),
+			gorp.Match(func(_ gorp.Context, e *Schematic) (bool, error) {
+				return e.Project == nil || *e.Project != p, nil
+			}),
+		)).
+		Change(func(_ gorp.Context, e Schematic) Schematic {
+			moved = append(moved, e.Key)
+			e.Project = &p
+			return e
+		}).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	for _, k := range moved {
+		w.dispatcher.Attach(
+			w.tx,
+			k,
+			NewSetAction(SetPayload{Path: []string{"project"}, Value: p}),
+		)
 	}
 	return nil
 }
 
-func (w Writer) findParentProject(
-	ctx context.Context,
-	key Key,
-) (project.Key, bool, error) {
-	var res []ontology.Resource
-	if err := w.otg.NewRetrieve().
-		WhereIDs(OntologyID(key)).
-		TraverseTo(ontology.ParentsTraverser).
-		WhereTypes(ontology.ResourceTypeProject).
-		Entries(&res).
-		Exec(ctx, w.tx); err != nil {
-		return uuid.Nil(), false, err
+// CreateMany creates the given schematics. It returns an error wrapping
+// validate.ErrValidation when a schematic with one of their keys exists.
+func (w Writer) CreateMany(ctx context.Context, schematics *[]Schematic) error {
+	for i := range *schematics {
+		if err := w.Create(ctx, &(*schematics)[i]); err != nil {
+			return err
+		}
 	}
-	if len(res) == 0 {
-		return uuid.Nil(), false, nil
-	}
-	k, err := uuid.Parse(res[0].ID.Key)
-	return k, true, err
-}
-
-// Copy creates a copy of the schematic with the given key and name. If the
-// snapshot flag is set to true, the copy will be a snapshot and will no
-// longer be editable. The copied schematic will be bound into the result
-// parameter.
-func (w Writer) Copy(
-	ctx context.Context,
-	key Key,
-	name string,
-	snapshot bool,
-	result *Schematic,
-) error {
-	newKey := uuid.New()
-	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Schematic](key)).
-		Change(func(_ gorp.Context, s Schematic) Schematic {
-			s.Key = newKey
-			s.Name = name
-			s.Snapshot = snapshot
-			*result = s
-			return s
-		}).Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	projectKey, ok, err := w.findParentProject(ctx, key)
-	if err != nil || !ok {
-		return err
-	}
-	if err := w.otgWriter.DefineResources(ctx, OntologyID(newKey)); err != nil {
-		return err
-	}
-	// In the case of a snapshot, don't create a relationship to the project.
-	if result.Snapshot {
-		return nil
-	}
-	return w.otgWriter.DefineRelationships(
-		ctx,
-		project.OntologyID(projectKey),
-		ontology.RelationshipTypeParentOf,
-		OntologyID(newKey),
-	)
+	return nil
 }
 
 // Delete deletes the schematics with the given keys.
@@ -170,11 +137,124 @@ func (w Writer) Delete(
 	ctx context.Context,
 	keys ...Key,
 ) error {
-	err := w.table.NewDelete().
+	return w.table.NewDelete().
 		Where(gorp.MatchKeys[Key, Schematic](keys...)).
 		Exec(ctx, w.tx)
-	if err != nil {
-		return err
+}
+
+// Apply applies a sequence of actions to the schematic with the given key and attaches
+// them to the transaction of w, so its commit broadcasts them with the dispatch key of
+// w. A move into a group also moves the schematic into the project that holds the
+// group, and a move into another project moves it out of its group. Apply attaches the
+// actions of each such move after acts and returns them. It returns a validation error,
+// and stores nothing, if the actions leave the schematic invalid.
+func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
+	var added []Action
+	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, Schematic](key)).
+		ChangeErr(func(_ gorp.Context, prev Schematic) (Schematic, error) {
+			next, err := Reduce(prev, acts...)
+			if err != nil {
+				return Schematic{}, err
+			}
+			only, err := rebound(acts)
+			if err != nil {
+				return Schematic{}, err
+			}
+			var placed project.Placement
+			if placed, added, err = project.Place(
+				ctx,
+				w.tx,
+				resource.TypeSchematic,
+				project.Placement{Group: prev.Group, Project: prev.Project},
+				project.Placement{Group: next.Group, Project: next.Project},
+				newSetAction,
+				newRemoveAction,
+			); err != nil {
+				return Schematic{}, err
+			}
+			next.Group, next.Project = placed.Group, placed.Project
+			if err = next.Validate(); err != nil {
+				return Schematic{}, err
+			}
+			if err = validateKeys(next); err != nil {
+				return Schematic{}, err
+			}
+			if err = validateParents(next); err != nil {
+				return Schematic{}, err
+			}
+			if err = w.checkBindings(ctx, next, only); err != nil {
+				return Schematic{}, err
+			}
+			return next, project.CheckMember(next.Project)
+		}).Exec(ctx, w.tx); err != nil {
+		return nil, err
 	}
-	return w.otgWriter.DeleteResources(ctx, OntologyIDs(keys)...)
+	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
+	return added, nil
+}
+
+// validateKeys returns an error wrapping validate.ErrValidation when a node or edge of
+// s has the key of an earlier node or edge of s.
+func validateKeys(s Schematic) error {
+	held := make(set.Set[string], len(s.Nodes)+len(s.Edges))
+	hold := func(list string, i int, key string) error {
+		if held.Contains(key) {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"%s.%d.key: %s is the key of another element of the schematic",
+				list,
+				i,
+				key,
+			)
+		}
+		held.Add(key)
+		return nil
+	}
+	for i, n := range s.Nodes {
+		if err := hold("nodes", i, n.Key); err != nil {
+			return err
+		}
+	}
+	for i, e := range s.Edges {
+		if err := hold("edges", i, e.Key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateParents returns an error wrapping validate.ErrValidation when the parent of a
+// node of s is not a group box node of s, or when the parents of s form a cycle.
+func validateParents(s Schematic) error {
+	parentOf := make(map[string]*string)
+	for _, n := range s.Nodes {
+		if _, ok := n.Config.Variant.(GroupBoxNodeConfig); ok {
+			parentOf[n.Key] = n.Parent
+		}
+	}
+	for i, n := range s.Nodes {
+		if n.Parent == nil {
+			continue
+		}
+		if _, ok := parentOf[*n.Parent]; !ok {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"nodes.%d.parent: %s is not a group box of the schematic",
+				i,
+				*n.Parent,
+			)
+		}
+		// A chain without a cycle has at most one step for each group box.
+		for p, steps := n.Parent, 0; p != nil; p, steps = parentOf[*p], steps+1 {
+			if steps == len(parentOf) {
+				return errors.Wrapf(
+					validate.ErrValidation,
+					"nodes.%d.parent: the parents of %s form a cycle",
+					i,
+					n.Key,
+				)
+			}
+		}
+	}
+	return nil
 }

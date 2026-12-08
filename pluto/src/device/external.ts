@@ -9,4 +9,4 @@
 
 export * from "@/device/queries";
 export * from "@/device/Select";
-export * from "@/device/StatusIndicator";
+export * from "@/device/StatusBadge";

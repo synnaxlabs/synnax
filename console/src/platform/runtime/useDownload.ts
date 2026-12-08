@@ -63,8 +63,7 @@ export const useDownload = (): ((params: DownloadParams) => Promise<void>) => {
         message: "Downloaded file",
         description: `Saved to ${location}.`,
       });
-    // Case 1: we can use the browser's file stream download, which is the most
-    // performant and preferred method.
+    // The browser's file stream download is the fastest.
     if (
       "showSaveFilePicker" in window &&
       typeof (window as WindowWithShowSaveFilePicker).showSaveFilePicker === "function"
@@ -87,8 +86,7 @@ export const useDownload = (): ((params: DownloadParams) => Promise<void>) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
         throw errors.fromUnknown(error);
       }
-    // Case 2: we use Tauri's stream writer, where at least we don't have to load
-    // everything into memory.
+    // Tauri's stream writer does not load the file into memory.
     if (Session.Runtime.ENGINE === "tauri") {
       const savePath = await save({
         title: `Download ${name}`,
@@ -104,7 +102,7 @@ export const useDownload = (): ((params: DownloadParams) => Promise<void>) => {
       addFinishStatus(savePath);
       return;
     }
-    // Case 3: we load everything into memory and download it
+    // The fallback loads the file into memory.
     addStartStatus("Downloads");
     const blob = await new Response(stream).blob();
     const link = document.createElement("a");

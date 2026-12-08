@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package constant defines the internal constant node of Arc. Graph lowering emits it
+// for literal values in a flow.
 package constant
 
 import (
@@ -53,7 +55,11 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 	if cfg.Node.Type != symbolName {
 		return nil, query.ErrNotFound
 	}
-	return &constant{State: cfg.State, value: cfg.Node.Inputs[0].Value}, nil
+	input := cfg.Node.Inputs[0]
+	return &constant{
+		State: cfg.State,
+		value: types.DecodeValue(input.Value, input.Type),
+	}, nil
 }
 
 type constant struct {

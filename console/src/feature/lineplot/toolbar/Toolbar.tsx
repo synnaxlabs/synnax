@@ -15,14 +15,14 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Access, LinePlot, Panel as PlutoPanel } from "@synnaxlabs/pluto";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
+import { CSV } from "@/feature/lineplot/csv";
 import { Annotations } from "@/feature/lineplot/toolbar/Annotations";
 import { Axes } from "@/feature/lineplot/toolbar/Axes";
 import { Data } from "@/feature/lineplot/toolbar/Data";
 import { Lines } from "@/feature/lineplot/toolbar/Lines";
 import { Properties } from "@/feature/lineplot/toolbar/Properties";
-import { useDownloadPlotAsCSV } from "@/feature/lineplot/useDownloadAsCSV";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
@@ -35,7 +35,7 @@ const Internal = (): ReactElement => {
   const name = LinePlot.useName();
   const dispatch = Session.useDispatch();
   const activeTab = Session.LinePlot.useSelectActiveToolbarTab();
-  const hasUpdatePermission = Access.useUpdateGranted(lineplot.ontologyID(key));
+  const hasUpdatePermission = Access.useUpdateGranted(lineplot.resourceID(key));
   const handleTabSelect = (tabKey: string): void => {
     dispatch(
       Session.LinePlot.setActiveToolbarTab({
@@ -44,7 +44,9 @@ const Internal = (): ReactElement => {
       }),
     );
   };
-  const downloadAsCSV = useDownloadPlotAsCSV(key);
+  const downloadAsCSV = CSV.useDownloadPlot(key);
+  const x1 = LinePlot.useXAxis({ axisKey: "x1" });
+  const relative = LinePlot.isRelative(x1);
   return (
     <Base.Content className={CSS.B("line-plot-toolbar")}>
       <Tabs.Frame value={activeTab} onChange={handleTabSelect} grow>
@@ -59,18 +61,20 @@ const Internal = (): ReactElement => {
               gap="small"
               className={CSS.BE("line-plot", "toolbar", "actions")}
             >
-              <Button.Button
-                tooltip="Download as CSV"
-                size="medium"
-                variant="text"
-                onClick={downloadAsCSV}
-              >
-                <Icon.CSV />
-              </Button.Button>
-              <Export.ToolbarButton id={lineplot.ontologyID(key)} />
+              {!relative && (
+                <Button.Button
+                  tooltip="Download as CSV"
+                  size="medium"
+                  variant="text"
+                  onClick={downloadAsCSV}
+                >
+                  <Icon.CSV />
+                </Button.Button>
+              )}
+              <Export.ToolbarButton id={lineplot.resourceID(key)} />
               <Core.CopyLinkToolbarButton
                 name={name}
-                ontologyID={lineplot.ontologyID(key)}
+                resourceID={lineplot.resourceID(key)}
               />
             </Flex.Box>
             {hasUpdatePermission && (

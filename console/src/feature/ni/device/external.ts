@@ -7,8 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * from "@/feature/ni/device/ContextMenuItems";
+export * from "@/feature/ni/device/channels";
 export * from "@/feature/ni/device/hardware";
+export * from "@/feature/ni/device/identifier";
+export * from "@/feature/ni/device/link";
+export * from "@/feature/ni/device/notifications";
 export * from "@/feature/ni/device/queries";
 export * from "@/feature/ni/device/Select";
+export * from "@/feature/ni/device/SelectTyped";
 export * from "@/feature/ni/device/types";
+export * from "@/feature/ni/device/view";

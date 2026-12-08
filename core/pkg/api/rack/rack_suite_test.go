@@ -11,74 +11,67 @@ package rack_test
 
 import (
 	"testing"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apirack "github.com/synnaxlabs/synnax/pkg/api/rack"
+	apistatus "github.com/synnaxlabs/synnax/pkg/api/status"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPIRack(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Rack Suite", SuiteConfig())
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
-	svc    *service.Layer
-	apiSvc *apirack.Service
+	db        *gorp.DB
+	svc       *service.Layer
+	apiSvc    *apirack.Service
+	statusAPI *apistatus.Service
+	// create, dispatch, del, and retrieve run their routes as the API layer binds
+	// them.
+	create   freighter.UnaryHandler[apirack.CreateRequest, apirack.CreateResponse]
+	dispatch freighter.UnaryHandler[apirack.DispatchRequest, apirack.DispatchResponse]
+	del      freighter.UnaryHandler[apirack.DeleteRequest, struct{}]
+	retrieve freighter.UnaryHandler[
+		apirack.RetrieveRequest,
+		apirack.RetrieveResponse,
+	]
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
-	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	db = node.DB
+	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+	grant = apitestutil.NewGrant(db, svc)
 	apiSvc = MustSucceed(apirack.NewService(apirack.ServiceConfig{
 		Rack:   svc.Rack,
-		Device: svc.Device,
 		Task:   svc.Task,
 		Status: svc.Status,
 		RBAC:   svc.RBAC,
-		Auth:   svc.Auth,
 	}))
+	statusAPI = MustSucceed(apistatus.NewService(apistatus.ServiceConfig{
+		Status: svc.Status,
+	}))
+	binder := apitestutil.NewBinder(node.DB, svc)
+	create = bind.Write(binder, apiSvc.Create)
+	dispatch = bind.Write(binder, apiSvc.Dispatch)
+	del = bind.Write(binder, apiSvc.Delete)
+	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })
 
-// createUser creates a user with no role assignments.
-func createUser(ctx SpecContext) user.User {
-	GinkgoHelper()
-	return MustSucceed(svc.User.NewWriter(nil).Create(ctx, user.User{
-		Name: "user-" + uuid.New().String(),
-	}))
-}
-
-// grant grants the action on the given objects to the subject through a fresh role.
-func grant(
-	ctx SpecContext,
-	action access.Action,
-	subject ontology.ID,
-	objects ...ontology.ID,
-) {
-	GinkgoHelper()
-	roleWriter := svc.RBAC.Role.NewWriter(nil, true)
-	policyWriter := svc.RBAC.Policy.NewWriter(nil, true)
-	r := &role.Role{Name: "role-" + uuid.New().String(), Description: "test"}
-	Expect(roleWriter.Create(ctx, r)).To(Succeed())
-	p := &policy.Policy{
-		Name:    "policy-" + uuid.New().String(),
-		Objects: objects,
-		Actions: []access.Action{action},
-	}
-	Expect(policyWriter.Create(ctx, p)).To(Succeed())
-	Expect(policyWriter.SetOnRole(ctx, r.Key, p.Key)).To(Succeed())
-	Expect(roleWriter.AssignRole(ctx, subject, r.Key)).To(Succeed())
-}
+// grant grants the action on the objects to the subject.
+var grant apitestutil.GrantFunc

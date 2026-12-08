@@ -12,11 +12,16 @@
 
 #include <filesystem>
 #include <fstream>
-#include <thread>
+#include <sstream>
 
 #include "absl/log/log.h"
+#include <fcntl.h>
+#include <pwd.h>
 #include <signal.h>
 #include <sys/stat.h>
+#include <unistd.h>
+
+#include "x/cpp/env/env.h"
 
 #include "driver/daemon/common.h"
 #include "driver/daemon/daemon.h"
@@ -25,6 +30,7 @@ namespace fs = std::filesystem;
 
 namespace driver::daemon {
 const std::string INIT_SCRIPT_PATH = "/etc/init.d/synnax-driver";
+const std::string BINARY_PATH = "/usr/local/bin/synnax-driver";
 const std::string DRIVER_PID_FILE = "/var/run/synnax-driver/synnax-driver.pid";
 
 auto INIT_SCRIPT_TEMPLATE = R"###(#!/bin/sh
@@ -48,10 +54,11 @@ ENV_FILE="/etc/synnax/driver.env"
 START_CMD="start -s --disable-stdin-stop"
 HEALTH_CHECK_DELAY_SECONDS=2
 
-# Store additional arguments passed to start command
+# The command, then the arguments that start and supervise pass to the Driver
+COMMAND="$1"
 ADDITIONAL_ARGS=""
 if [ "$#" -gt 1 ]; then
-    shift  # Remove the first argument (which is 'start')
+    shift
     ADDITIONAL_ARGS="$@"
 fi
 
@@ -75,16 +82,14 @@ log_message() {
 VERSIONED_NAME=$($DAEMON version)
 
 do_start() {
-    # Check if the driver is already running using the official PID.
+    # Check if the Driver is already running using the official PID.
     log_message "Starting $VERSIONED_NAME at $(date)" "$BLUE"
     log_message "PID file location: $PIDFILE" "$BLUE"
 
     # Ensure PID directory exists with correct permissions
     PID_DIR=$(dirname "$PIDFILE")
-    if [ ! -d "$PID_DIR" ]; then
-        mkdir -p "$PID_DIR"
-        chmod 777 "$PID_DIR"
-    fi
+    mkdir -p "$PID_DIR"
+    chmod 755 "$PID_DIR"
 
     if [ -f "$PIDFILE" ]; then
         PID=$(cat "$PIDFILE")
@@ -106,16 +111,16 @@ do_start() {
     log_message "Starting daemon with command: $DAEMON $START_CMD $ADDITIONAL_ARGS" "$BLUE"
     log_message "Running as user: $(whoami)" "$BLUE"
 
-    # Use start-stop-daemon to properly manage the PID file
+    # The PID file holds the supervisor, so a stop ends the supervisor and the Driver.
     start-stop-daemon --start --background \
         --make-pidfile --pidfile $PIDFILE \
-        --startas /bin/bash -- -c "exec $DAEMON $START_CMD $ADDITIONAL_ARGS >> $LOGFILE 2>&1"
+        --startas /bin/bash -- "/etc/init.d/$NAME" supervise $ADDITIONAL_ARGS
 
     # Wait for health check period
     sleep $HEALTH_CHECK_DELAY_SECONDS
 
-    # Check if process is running
-    if [ -f "$PIDFILE" ] && kill -0 $(cat "$PIDFILE") 2>/dev/null; then
+    # The PID file holds the supervisor, which outlives a Driver that fails at once.
+    if [ -f "$PIDFILE" ] && pgrep -P "$(cat "$PIDFILE")" -x "$NAME" > /dev/null; then
         log_message "Process started successfully" "$GREEN"
         return 0
     else
@@ -138,9 +143,13 @@ do_stop() {
         return 0
     fi
     log_message "Stopping $PRETTY_NAME with PID $PID" "$BLUE"
+    GROUP=$(ps -o pgid= -p "$PID" | tr -d ' ')
 
     start-stop-daemon --stop --pidfile $PIDFILE --retry 30
     RETVAL=$?
+    # A Driver that takes longer than the timeout to stop outlives its supervisor, in
+    # the supervisor's process group.
+    [ -n "$GROUP" ] && kill -KILL -- "-$GROUP" 2>/dev/null
     if [ $RETVAL -eq 0 ]; then
         rm -f $PIDFILE
         log_message "$PRETTY_NAME stopped successfully" "$GREEN"
@@ -150,25 +159,58 @@ do_stop() {
     return $RETVAL
 }
 
+# Read-only, so any user can run it: it never writes the log, and it checks /proc
+# because kill -0 fails for a user that does not own the root process.
 do_status() {
     if [ -f "$PIDFILE" ]; then
         PID=$(cat "$PIDFILE")
-        if kill -0 "$PID" 2>/dev/null; then
-            log_message "$PRETTY_NAME is running (PID: $PID)" "$GREEN"
+        if [ -n "$PID" ] && [ -d "/proc/$PID" ]; then
+            echo -e "${GREEN}$PRETTY_NAME is running (PID: $PID)${NC}"
             return 0
         else
-            log_message "$PRETTY_NAME is not running (stale PID file)" "$RED"
+            echo -e "${RED}$PRETTY_NAME is not running (stale PID file)${NC}"
             return 1
         fi
     else
-        log_message "$PRETTY_NAME is not running" "$RED"
+        echo -e "${RED}$PRETTY_NAME is not running${NC}"
         return 3
     fi
 }
 
-case "$1" in
+# Starts the Driver again 5 s after it fails, as the systemd service does on Linux, and
+# does not start it when 3 starts fall in the last 60 s. A stop ends the Driver, then
+# the loop.
+do_supervise() {
+    trap 'kill -TERM "$CHILD" 2>/dev/null; wait "$CHILD"; exit 0' TERM INT
+    STARTS=""
+    while true; do
+        $DAEMON $START_CMD $ADDITIONAL_ARGS >> $LOGFILE 2>&1 &
+        CHILD=$!
+        STARTS="$STARTS $(date +%s)"
+        wait "$CHILD"
+        CODE=$?
+        [ "$CODE" -eq 0 ] && exit 0
+        log_message "$PRETTY_NAME exited with code $CODE. Starting it in 5 s." "$YELLOW"
+        sleep 5
+        NOW=$(date +%s)
+        RECENT=""
+        for T in $STARTS; do
+            [ $((NOW - T)) -lt 60 ] && RECENT="$RECENT $T"
+        done
+        STARTS="$RECENT"
+        if [ "$(echo $STARTS | wc -w)" -ge 3 ]; then
+            log_message "$PRETTY_NAME started 3 times in 60 s. Not starting it." "$RED"
+            exit 1
+        fi
+    done
+}
+
+case "$COMMAND" in
     start)
         do_start
+        ;;
+    supervise)
+        do_supervise
         ;;
     stop)
         do_stop
@@ -194,69 +236,61 @@ x::errors::Error setup_pid_file() {
     const std::string pid_dir = "/var/run/synnax-driver";
     const std::string pid_file = pid_dir + "/synnax-driver.pid";
 
-    // Check if directory exists with correct permissions
     std::error_code ec;
     if (!fs::exists(pid_dir)) {
-        // Setup PID directory
         fs::create_directories(pid_dir, ec);
         if (ec)
             return x::errors::Error(
                 "failed to create pid directory. try running with sudo: " + ec.message()
             );
         LOG(INFO) << "PID directory created";
-
-        if (chmod(pid_dir.c_str(), 0755) != 0)
-            return x::errors::Error("failed to set PID directory permissions");
-        LOG(INFO) << "PID directory permissions set";
-
-        std::string chown_dir_cmd = "chown synnax:synnax " + pid_dir;
-        if (system(chown_dir_cmd.c_str()) != 0)
-            return x::errors::Error("failed to change owner of PID directory");
-        LOG(INFO) << "PID directory ownership changed";
-    } else {
-        LOG(INFO) << "PID directory already exists";
     }
+    // Set on every call, as the directory may already exist with other modes.
+    if (chmod(pid_dir.c_str(), 0755) != 0)
+        return x::errors::Error("failed to set PID directory permissions");
+    std::string chown_dir_cmd = "chown synnax:synnax " + pid_dir;
+    if (system(chown_dir_cmd.c_str()) != 0)
+        return x::errors::Error("failed to change owner of PID directory");
 
-    // Check if PID file exists
-    if (!fs::exists(pid_file)) {
-        // Setup PID file
-        std::ofstream pid_file_stream(pid_file);
-        if (!pid_file_stream)
-            return x::errors::Error("failed to create PID file: " + pid_file);
-        pid_file_stream.close();
-        LOG(INFO) << "PID file created";
-
-        if (chmod(pid_file.c_str(), 0666) != 0)
-            return x::errors::Error("failed to set PID file permissions");
-        LOG(INFO) << "PID file permissions set";
-
-        std::string chown_file_cmd = "chown synnax:synnax " + pid_file;
-        if (system(chown_file_cmd.c_str()) != 0)
-            return x::errors::Error("failed to change owner of PID file");
-        LOG(INFO) << "PID file ownership changed";
-    } else {
-        LOG(INFO) << "PID file already exists";
+    // The entry may be a planted link. Replace anything but a regular file with one
+    // name, and never follow a link.
+    int fd = open(pid_file.c_str(), O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK, 0644);
+    struct stat st{};
+    if (fd < 0 || fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_nlink != 1) {
+        if (fd >= 0) close(fd);
+        fs::remove(pid_file, ec);
+        if (ec) return x::errors::Error("failed to remove PID file: " + ec.message());
+        fd = open(pid_file.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0644);
+        if (fd < 0) return x::errors::Error("failed to create PID file: " + pid_file);
     }
+    const passwd *user = getpwnam("synnax");
+    const bool failed = user == nullptr || fchmod(fd, 0644) != 0 ||
+                        fchown(fd, user->pw_uid, user->pw_gid) != 0;
+    close(fd);
+    if (failed) return x::errors::Error("failed to set PID file permissions");
+    LOG(INFO) << "PID directory and file permissions set";
 
     return x::errors::NIL;
 }
 
+bool installed() {
+    return fs::exists(INIT_SCRIPT_PATH);
+}
+
+x::errors::Error load_env() {
+    return x::env::load_file(ENV_FILE);
+}
+
 x::errors::Error install_service() {
-    // Check if service exists and is running
     LOG(INFO) << "checking for existing service";
     if (fs::exists(INIT_SCRIPT_PATH)) {
-        LOG(INFO) << "existing service found, stopping and removing it";
-        if (int result = system("/etc/init.d/synnax-driver stop"); result != 0)
-            LOG(WARNING) << "failed to stop existing service (may not be running)";
-        // Give it a moment to stop
-        std::this_thread::sleep_for(std::chrono::seconds(2));
-        // Uninstall the existing service
+        LOG(INFO) << "existing service found, removing it";
         if (auto err = uninstall_service()) return err;
     }
 
     if (auto err = create_system_user()) return err;
     if (auto err = create_env_file()) return err;
-    if (auto err = install_binary()) return err;
+    if (auto err = install_binary("/proc/self/exe", BINARY_PATH, 0, 0)) return err;
 
     if (auto err = setup_pid_file()) {
         LOG(ERROR) << "failed to setup PID file: " << err.message();
@@ -269,7 +303,7 @@ x::errors::Error install_service() {
     if (!log_file) return x::errors::Error("failed to create log file");
     log_file.close();
 
-    if (chmod("/var/log/synnax-driver.log", 0666) != 0)
+    if (chmod("/var/log/synnax-driver.log", 0644) != 0)
         return x::errors::Error("failed to set log file permissions");
 
     if (system("chown synnax:synnax /var/log/synnax-driver.log") != 0)
@@ -311,6 +345,10 @@ x::errors::Error install_service() {
 }
 
 x::errors::Error uninstall_service() {
+    // A running supervisor would start the Driver again.
+    if (fs::exists(INIT_SCRIPT_PATH) &&
+        system((INIT_SCRIPT_PATH + " stop").c_str()) != 0)
+        LOG(WARNING) << "failed to stop the service (may not be running)";
     LOG(INFO) << "Removing service";
     if (int result = system("update-rc.d -f synnax-driver remove"); result != 0)
         LOG(
@@ -354,16 +392,35 @@ void notify_watchdog() {
     // No-op for NILinuxRT as it doesn't have native watchdog support
 }
 
-void run(const Config &config) {
+int run(const Config &config) {
     update_status(Status::INITIALIZING, "Starting daemon");
     update_status(Status::READY, "Daemon ready");
+    int code = 1;
     try {
-        config.callback();
+        code = config.callback();
     } catch (const std::exception &e) {
         update_status(Status::ERROR_, e.what());
         LOG(ERROR) << "Application error: " << e.what();
     }
     update_status(Status::STOPPING, "Stopping daemon");
+    return code;
+}
+
+namespace {
+/// @brief returns the parent of pid, or 0 when /proc does not hold it.
+pid_t parent_pid(const pid_t pid) {
+    std::ifstream file("/proc/" + std::to_string(pid) + "/stat");
+    std::string line;
+    if (!std::getline(file, line)) return 0;
+    // The process name, in parentheses, can hold spaces and parentheses.
+    const auto name_end = line.rfind(')');
+    if (name_end == std::string::npos) return 0;
+    std::istringstream fields(line.substr(name_end + 1));
+    char state = 0;
+    pid_t parent = 0;
+    fields >> state >> parent;
+    return parent;
+}
 }
 
 x::errors::Error check_stranded_processes() {
@@ -393,8 +450,10 @@ x::errors::Error check_stranded_processes() {
     // Kill stranded processes
     bool found_stranded = false;
     for (pid_t pid: pids) {
-        if (pid != official_pid && pid != current_pid) {
-            LOG(WARNING) << "found stranded driver process with PID: " << pid;
+        // The PID file holds the supervisor, which runs the Driver of the service.
+        const bool supervised = official_pid != 0 && parent_pid(pid) == official_pid;
+        if (pid != official_pid && pid != current_pid && !supervised) {
+            LOG(WARNING) << "found stranded Driver process with PID: " << pid;
             found_stranded = true;
             if (kill(pid, SIGTERM) != 0) {
                 LOG(WARNING) << "failed to terminate process " << pid << ": "

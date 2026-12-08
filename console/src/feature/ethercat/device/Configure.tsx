@@ -1,0 +1,557 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "@/feature/ethercat/device/Configure.css";
+
+import { type ethercat, status } from "@synnaxlabs/client";
+import { Button } from "@synnaxlabs/lyra/button";
+import { Flex } from "@synnaxlabs/lyra/flex";
+import { Form } from "@synnaxlabs/lyra/form";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Input } from "@synnaxlabs/lyra/input";
+import { Modal } from "@synnaxlabs/lyra/modal";
+import { Nav } from "@synnaxlabs/lyra/nav";
+import { Select } from "@synnaxlabs/lyra/select";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Text } from "@synnaxlabs/lyra/text";
+import type { Flux } from "@synnaxlabs/pluto";
+import { TimeSpan } from "@synnaxlabs/x";
+import { type ReactElement, useEffect, useRef, useState } from "react";
+
+import {
+  type FormQuery,
+  type formSchema,
+  path,
+  useForm,
+} from "@/feature/ethercat/device/form";
+import {
+  clashMessage,
+  findClash,
+  retrieveHolders,
+} from "@/feature/ethercat/device/identifier";
+import { formatLocation, suggestIdentifiers } from "@/feature/ethercat/device/location";
+import { useRestartTasks, useRunningOnMaster } from "@/feature/ethercat/device/queries";
+import { SetupNote } from "@/feature/ethercat/device/SetupNote";
+import { SlaveSettings } from "@/feature/ethercat/device/SlaveSettings";
+import { StartupParameters } from "@/feature/ethercat/device/StartupParameters";
+import {
+  autoIndex,
+  choose,
+  describeMode,
+  describeTicks,
+  isSM,
+  isStale,
+  modeName,
+  sync0Error,
+  sync1Error,
+  takesCycles,
+} from "@/feature/ethercat/device/syncMode";
+import { isConfigured, MAKE } from "@/feature/ethercat/device/types";
+import { useRetrieve as useMaster } from "@/feature/ethercat/master/queries";
+import { slotOf } from "@/feature/ethercat/slave/hardware";
+import { Analytics } from "@/platform/analytics";
+import { CSS } from "@/platform/css";
+import { Device } from "@/platform/device";
+import { Modals } from "@/platform/modals";
+
+type OpMode = ethercat.slave.OpMode;
+type OpModeChoice = ethercat.slave.OpModeChoice;
+
+const AUTO = -1;
+const STALE = -2;
+
+const BADGE_CLASS = CSS.BE("ethercat-sync", "badge");
+
+const STALE_ERROR =
+  "The device no longer lists this mode, so the network fails to start. Pick a mode.";
+
+/** Says which mode auto runs on the device, and why. */
+const autoDescription = (modes: OpMode[], catalog: OpModeChoice | null): string => {
+  const auto = autoIndex(modes, catalog);
+  if (auto == null)
+    return "The Driver uses SM sync, because the device lists no modes.";
+  if (catalog != null)
+    return (
+      `The Driver uses ${modeName(modes[auto], auto)}, because the setup of the ` +
+      "device needs it. Best for most needs."
+    );
+  if (isSM(modes[auto]))
+    return "The Driver uses SM sync, because the device lists it. Best for most needs.";
+  return (
+    `The Driver uses ${modeName(modes[auto], auto)}, the first mode, because the ` +
+    "device lists no SM mode. Best for most needs."
+  );
+};
+
+const modeIcon = (mode: OpMode): Icon.ReactElement =>
+  isSM(mode) ? <Icon.Sync /> : <Icon.Time />;
+
+const staleLabel = ({ index, assignActivate }: OpModeChoice): string =>
+  `Mode ${index + 1} (0x${assignActivate.toString(16).padStart(4, "0").toUpperCase()})`;
+
+interface ModeSelectProps {
+  modes: OpMode[];
+  /** The choice that the catalog of the device gives, or null for none. */
+  catalog: OpModeChoice | null;
+  value: OpModeChoice | null;
+  stale: boolean;
+  onChange: (choice: OpModeChoice | null) => void;
+}
+
+const ModeSelect = ({
+  modes,
+  catalog,
+  value: choice,
+  stale,
+  onChange,
+}: ModeSelectProps): ReactElement => {
+  const auto = autoIndex(modes, catalog);
+  const autoName = auto == null ? "SM" : modeName(modes[auto], auto);
+  let value = AUTO;
+  if (stale) value = STALE;
+  else if (choice != null) value = choice.index;
+  let icon: Icon.ReactElement;
+  if (value === AUTO) icon = <Icon.Auto />;
+  else if (value === STALE) icon = <Icon.Warning />;
+  else icon = modeIcon(modes[value]);
+  return (
+    <Select.Simple<number>
+      value={value}
+      onChange={(k: number | null) => {
+        if (k == null || k === STALE) return;
+        onChange(k === AUTO ? null : choose(modes, k));
+      }}
+      resourceName="mode"
+      searchHidden
+      allowNone={false}
+      icon={icon}
+      variant="floating"
+      triggerProps={{ status: stale ? "error" : undefined }}
+      footer={
+        <Flex.Box className={CSS.BE("ethercat-sync", "auto")} full="x">
+          <Select.Item<number>
+            itemKey={AUTO}
+            textValue={autoName}
+            label={
+              <>
+                {autoName}
+                <Input.AutoBadge className={BADGE_CLASS} />
+              </>
+            }
+          >
+            <Icon.Auto />
+            <Text.Text>
+              {autoName}
+              <Input.AutoBadge className={BADGE_CLASS} />
+            </Text.Text>
+            <Select.ItemDescription>
+              {autoDescription(modes, catalog)}
+            </Select.ItemDescription>
+          </Select.Item>
+        </Flex.Box>
+      }
+    >
+      {modes.map((mode, i) => (
+        <Select.Item<number>
+          key={i}
+          itemKey={i}
+          label={modeName(mode, i)}
+          textValue={modeName(mode, i)}
+        >
+          {modeIcon(mode)}
+          {modeName(mode, i)}
+          <Select.ItemDescription>{describeMode(mode)}</Select.ItemDescription>
+        </Select.Item>
+      ))}
+      {stale && choice != null && (
+        <Select.Item<number>
+          itemKey={STALE}
+          label={staleLabel(choice)}
+          textValue="stale"
+        >
+          <Icon.Warning />
+          {staleLabel(choice)}
+          <Select.ItemDescription>
+            The device no longer lists this mode.
+          </Select.ItemDescription>
+        </Select.Item>
+      )}
+    </Select.Simple>
+  );
+};
+
+type Problem = "error" | "warning";
+
+interface CycleFieldProps {
+  label: string;
+  value: number;
+  onChange: (ns: number) => void;
+  problem?: Problem;
+}
+
+/** A cycle in nanoseconds, where 0 is the mode's own cycle. */
+const CycleField = ({
+  label,
+  value,
+  onChange,
+  problem,
+}: CycleFieldProps): ReactElement => {
+  const auto = value === 0;
+  return (
+    <Input.Item label={label} padHelpText={false}>
+      <Input.TimeSpan
+        inline
+        unit={TimeSpan.MICROSECOND}
+        precision={TimeSpan.NANOSECOND}
+        value={auto ? undefined : value}
+        onChange={onChange}
+        onClear={() => onChange(0)}
+        placeholder=""
+        status={problem}
+        aria-label={label}
+        className={CSS.BE("ethercat-sync", "cycle")}
+        endContent={auto ? <Input.AutoBadge /> : undefined}
+        after={auto ? undefined : <Input.AutoButton onClick={() => onChange(0)} />}
+      />
+    </Input.Item>
+  );
+};
+
+/**
+ * Sets a cycle on the choice. A cycle typed in auto chooses what auto runs: the choice
+ * of the catalog, else the mode at the index.
+ */
+const withCycle = (
+  modes: OpMode[],
+  choice: OpModeChoice | null,
+  auto: OpModeChoice | null,
+  index: number,
+  key: "sync0Cycle" | "sync1Cycle",
+  ns: number,
+): OpModeChoice | null => {
+  if (choice == null && ns === 0) return null;
+  return {
+    ...(choice ?? auto ?? choose(modes, index)),
+    [key]: ns === 0 ? undefined : ns,
+  };
+};
+
+interface HelpProps {
+  text: string;
+  problem?: Problem;
+}
+
+const Help = ({ text, problem }: HelpProps): ReactElement => (
+  <Text.Text level="small" color={problem == null ? 9 : undefined} status={problem}>
+    {text}
+  </Text.Text>
+);
+const OP_MODE_PATH = path.opMode;
+
+const beforeSave = async ({
+  client,
+  getStatuses,
+  setStatus,
+  value,
+}: Flux.FormBeforeSaveParams<FormQuery, typeof formSchema>): Promise<boolean> => {
+  if (getStatuses().some(({ variant }) => variant === "error")) return false;
+  const other = findClash(value(), await retrieveHolders(client));
+  if (other == null) return true;
+  setStatus(path.identifier, { variant: "error", message: clashMessage(other) });
+  return false;
+};
+
+/** @returns the slot of the slave on the bus of its master, or null. */
+const useSlot = (
+  key: ethercat.slave.Key,
+  master: ethercat.master.Key,
+): ReturnType<typeof slotOf> => {
+  const { data } = useMaster({ key: master });
+  return data == null ? null : slotOf(data, key);
+};
+
+const NAME_INPUT_PROPS = {
+  level: "h2",
+  variant: "text",
+  placeholder: "EtherCAT module",
+  "aria-label": "Name",
+} as const;
+
+const General = (): ReactElement => {
+  const key = Form.useFieldValue(path.key);
+  const master = Form.useFieldValue(path.master);
+  const slot = useSlot(key, master);
+  const { set } = Form.useContext();
+  const ideas = slot == null ? [] : suggestIdentifiers(slot);
+  return (
+    <Form.Section title="General">
+      <Form.TextField
+        path={path.identifier}
+        label="Identifier"
+        padHelpText={false}
+        required
+      />
+      <Flex.Box y gap="small">
+        <Text.Text level="small" color={9}>
+          A short prefix for every channel on this device.
+        </Text.Text>
+        {ideas.length > 0 && (
+          // The ideas wrap apart from the icon, so the icon never sits alone on a line.
+          <Flex.Box x align="start" gap="small">
+            <Flex.Box
+              x
+              align="center"
+              className={CSS.BE("ethercat-configure", "ideas-icon")}
+            >
+              <Icon.Bolt />
+            </Flex.Box>
+            <Flex.Box x align="center" wrap>
+              {ideas.map((id) => (
+                <Button.Button
+                  key={id}
+                  onClick={() => set(path.identifier, id)}
+                  size="small"
+                  variant="text"
+                >
+                  {id}
+                </Button.Button>
+              ))}
+            </Flex.Box>
+          </Flex.Box>
+        )}
+      </Flex.Box>
+    </Form.Section>
+  );
+};
+
+interface SaveOptions {
+  /** Opens a task for the slave after the save. */
+  createTask?: (deviceKey: string) => void;
+  /** Restarts the tasks that run on the bus after the save. */
+  restart?: boolean;
+}
+
+/**
+ * The form that sets the name, identifier, sync mode, settings, and startup parameters
+ * of one EtherCAT slave.
+ */
+export const Configure = ({
+  deviceKey,
+  close,
+  onBack,
+  onCreateReadTask,
+  onCreateWriteTask,
+}: Device.ConfigureProps): ReactElement => {
+  const { form, saveAsync, variant } = useForm({
+    query: { key: deviceKey },
+    beforeSave,
+  });
+  const busy = variant === "loading";
+  Modals.useBusy(busy);
+  // Save sets the identifier, so the dialog keeps the slave as it was at open.
+  const [opened] = useState(form.value);
+  const openedSlot = useSlot(opened.key, opened.master);
+  const checked = useRef(false);
+  // The checks show the platform's messages in place of the stored schema's.
+  useEffect(() => form.addCheck(path.name, Device.nameZ), [form]);
+  const modes = Form.useFieldValue(path.opModes, { ctx: form }) ?? [];
+  const choice =
+    Form.useFieldValue(OP_MODE_PATH, { ctx: form, optional: true }) ?? null;
+  const setChoice = (next: OpModeChoice | null) =>
+    form.set(OP_MODE_PATH, next ?? undefined);
+  const settings = Form.useFieldValue(path.settings, {
+    ctx: form,
+    optional: true,
+  });
+  const given = settings?.mode?.opMode ?? null;
+  // The Driver writes no startup parameters to a slave that other software sets up.
+  const shared = settings?.mode?.shared === true;
+  const pdos = Form.useFieldValue(path.pdos, { ctx: form });
+  // The bus applies the settings of each slave on it, configured or not.
+  const running = useRunningOnMaster(opened.rack, opened.master);
+  const { update: restartTasks } = useRestartTasks();
+  const catalog = given != null && !isStale(modes, given) ? given : null;
+  const { capture } = Analytics.use();
+  const stale = choice != null && isStale(modes, choice);
+  const index = choice == null ? autoIndex(modes, catalog) : choice.index;
+  // What the Driver runs: the choice, else the choice of the catalog.
+  const effective = choice ?? catalog;
+  let mode: OpMode | null = null;
+  if (!stale && index != null && takesCycles(modes[index])) mode = modes[index];
+  const sync0Problem = mode == null ? null : sync0Error(mode, effective);
+  const sync1Problem =
+    mode == null || sync0Problem != null ? null : sync1Error(mode, effective);
+  const cycleProblem = sync0Problem ?? sync1Problem;
+  // Auto fails the start too, but Save must still remove the choice.
+  const severity: Problem = choice == null ? "warning" : "error";
+  const cycleError = choice == null ? null : cycleProblem;
+  const save = async ({ createTask, restart = false }: SaveOptions = {}) => {
+    // A new slave has no identifier, so its check applies from the first Save on.
+    if (!checked.current) {
+      form.addCheck(path.identifier, Device.identifierZ);
+      checked.current = true;
+    }
+    if (stale || cycleError != null) return;
+    // A mode that takes no cycles fails the start with any cycle.
+    if (choice != null && mode == null) setChoice(choose(modes, choice.index));
+    if (!(await saveAsync())) return;
+    if (!isConfigured(opened)) capture("device_configured", { make: MAKE });
+    createTask?.(deviceKey);
+    close();
+    if (restart) restartTasks({ rack: opened.rack, master: opened.master });
+  };
+  // In auto, the Mode select says what runs. Cycles show only to fix a failed start.
+  let help: HelpProps | null = null;
+  if (stale) help = { text: STALE_ERROR, problem: "error" };
+  else if (cycleProblem != null) help = { text: cycleProblem, problem: severity };
+  else if (choice != null)
+    help = {
+      text:
+        mode == null ? describeMode(modes[choice.index]) : describeTicks(mode, choice),
+    };
+  const syncMode = (
+    <Form.Section title="Sync mode">
+      <Input.Item label="Mode" padHelpText={false}>
+        <ModeSelect
+          modes={modes}
+          catalog={catalog}
+          value={choice}
+          stale={stale}
+          onChange={setChoice}
+        />
+      </Input.Item>
+      {mode != null && index != null && (choice != null || cycleProblem != null) && (
+        <Flex.Box x>
+          <CycleField
+            label="SYNC0 cycle"
+            value={choice?.sync0Cycle ?? 0}
+            problem={sync0Problem == null ? undefined : severity}
+            onChange={(ns) =>
+              setChoice(withCycle(modes, choice, catalog, index, "sync0Cycle", ns))
+            }
+          />
+          <CycleField
+            label="SYNC1 cycle"
+            value={choice?.sync1Cycle ?? 0}
+            problem={sync1Problem == null ? undefined : severity}
+            onChange={(ns) =>
+              setChoice(withCycle(modes, choice, catalog, index, "sync1Cycle", ns))
+            }
+          />
+        </Flex.Box>
+      )}
+      {help != null && <Help {...help} />}
+    </Form.Section>
+  );
+  return (
+    <Modal.Frame
+      className={CSS.cls(
+        CSS.BE("ethercat-configure", "frame"),
+        !shared && CSS.M("wide"),
+      )}
+    >
+      <Modal.Header
+        icon={<Icon.Logo.EtherCAT />}
+        badge={
+          <Device.LocationBadge
+            value={openedSlot == null ? "" : formatLocation("", openedSlot)}
+          />
+        }
+      >
+        {["Configure", opened.name]}
+      </Modal.Header>
+      <Modal.Body align="stretch" gap="large">
+        <Form.Form<typeof formSchema> {...form}>
+          <Form.TextField
+            path={path.name}
+            showLabel={false}
+            padHelpText={false}
+            inputProps={NAME_INPUT_PROPS}
+          />
+          <SetupNote slaveKey={deviceKey} />
+          <div className={CSS.BE("ethercat-configure", "columns")}>
+            {shared ? (
+              <Form.Sections>
+                <General />
+                <SlaveSettings />
+                {syncMode}
+              </Form.Sections>
+            ) : (
+              <>
+                <Form.Sections>
+                  <General />
+                  <SlaveSettings />
+                </Form.Sections>
+                <Form.Sections>
+                  {syncMode}
+                  <Form.Section title="Startup parameters">
+                    <StartupParameters />
+                  </Form.Section>
+                </Form.Sections>
+              </>
+            )}
+          </div>
+        </Form.Form>
+      </Modal.Body>
+      <Modal.Footer>
+        <Nav.Bar.Start gap="small">
+          {onBack != null && (
+            <Button.Button variant="text" onClick={onBack} disabled={busy}>
+              <Icon.Arrow.Left />
+              Back
+            </Button.Button>
+          )}
+        </Nav.Bar.Start>
+        <Nav.Bar.End gap="small">
+          <Text.Text level="small" color={9}>
+            Changes apply after every task on this bus restarts.
+          </Text.Text>
+          {onCreateReadTask != null &&
+            !isConfigured(opened) &&
+            pdos.inputs.length > 0 && (
+              <Button.Button
+                status={status.keepVariants(variant, "loading")}
+                onClick={() => void save({ createTask: onCreateReadTask })}
+              >
+                Save and create read task
+              </Button.Button>
+            )}
+          {onCreateWriteTask != null &&
+            !isConfigured(opened) &&
+            pdos.outputs.length > 0 && (
+              <Button.Button
+                status={status.keepVariants(variant, "loading")}
+                onClick={() => void save({ createTask: onCreateWriteTask })}
+              >
+                Save and create write task
+              </Button.Button>
+            )}
+          {running.length > 0 && (
+            <Button.Button
+              status={status.keepVariants(variant, "loading")}
+              onClick={() => void save({ restart: true })}
+            >
+              Save and restart tasks
+            </Button.Button>
+          )}
+          <Button.Button
+            status={status.keepVariants(variant, "loading")}
+            onClick={() => void save()}
+            variant="filled"
+            command={Shortcut.SUBMIT_COMMAND}
+            shortcut
+            type="submit"
+          >
+            Save
+          </Button.Button>
+        </Nav.Bar.End>
+      </Modal.Footer>
+    </Modal.Frame>
+  );
+};

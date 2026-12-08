@@ -7,11 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  requestsTo,
+  spyOnSend,
+  waitForStreamLive,
+} from "@synnaxlabs/client/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { Task } from "@/platform/task";
-import { uniqueName } from "@/testutil";
 
 const client = createTestClient();
 const MISSING_KEY = 4294967295;
@@ -25,45 +30,21 @@ const createField = (
   dataType = "float64",
 ): Task.ReadChannelField => ({ key, pointer, channel: 0, name: "", dataType });
 
+/** Plans and applies the channels of one source, as deploying does. */
+const configure = async ({
+  stored,
+  ...args
+}: Omit<Task.PlanReadChannelsArgs<Task.ReadChannelField>, "planner" | "props"> & {
+  stored?: Task.StoredChannels;
+}): Promise<void> => {
+  const plan = await Task.planChannels(client, (planner) =>
+    Task.planReadChannels({ ...args, planner, props: stored?.read[stored.key] }),
+  );
+  await Task.applyReadChannels(client, plan, args.fields, stored);
+};
+
 describe("channels", () => {
-  describe("retrieveChannel", () => {
-    it("should return null for key 0 and for a missing channel", async () => {
-      expect(await Task.retrieveChannel(client, 0)).toBeNull();
-      expect(await Task.retrieveChannel(client, MISSING_KEY)).toBeNull();
-      expect(await Task.channelExists(client, MISSING_KEY)).toBe(false);
-    });
-
-    it("should return an existing channel", async () => {
-      const ch = await client.channels.create({
-        name: uniqueName("ch"),
-        dataType: "string",
-        virtual: true,
-      });
-      expect((await Task.retrieveChannel(client, ch.key))?.key).toBe(ch.key);
-      expect(await Task.channelExists(client, ch.key)).toBe(true);
-    });
-  });
-
-  describe("createChannelWithIndex", () => {
-    it("should give a fixed-density channel its own index", async () => {
-      const name = uniqueName("fixed");
-      const ch = await Task.createChannelWithIndex(client, name, "float32");
-      expect(ch.name).toBe(name);
-      expect((await client.channels.retrieve(ch.index)).name).toBe(`${name}_time`);
-    });
-
-    it("should make a variable-density channel virtual", async () => {
-      const ch = await Task.createChannelWithIndex(
-        client,
-        uniqueName("variable"),
-        "string",
-      );
-      expect(ch.virtual).toBe(true);
-      expect(ch.index).toBe(0);
-    });
-  });
-
-  describe("configureReadChannels", () => {
+  describe("applyReadChannels", () => {
     it("should create the index and a channel for each field", async () => {
       const prefix = uniqueName("src");
       const read: Record<string, Task.ReadChannelProps> = {};
@@ -72,16 +53,14 @@ describe("channels", () => {
         createField("f2", "/label", "string"),
         createField("ts", "/ts", "timestamp"),
       ];
-      await Task.configureReadChannels({
-        client,
-        read,
-        propertiesKey: "src",
+      await configure({
+        stored: { read, key: "src" },
         fields,
         namePrefix: prefix,
         indexKey: "ts",
       });
       const { index } = read.src;
-      expect((await client.channels.retrieve(index)).name).toBe(`${prefix}_time`);
+      expect((await client.channels.retrieve(index)).name).toBe(`${prefix}_ts`);
       const data = await client.channels.retrieve(fields[0].channel);
       expect(data.name).toBe(`${prefix}_temperature`);
       expect(data.index).toBe(index);
@@ -93,13 +72,156 @@ describe("channels", () => {
       });
     });
 
+    it.each([
+      { source: "a ts index field", pointer: "/ts", indexKey: "f2", name: "ts" },
+      { source: "a time index field", pointer: "/time", indexKey: "f2", name: "time" },
+      { source: "arrival time", pointer: "/ts", indexKey: "", name: "time" },
+    ])(
+      "should name a new index for $source after it",
+      async ({ pointer, indexKey, name }) => {
+        const prefix = uniqueName("src");
+        const read: Record<string, Task.ReadChannelProps> = {};
+        await configure({
+          stored: { read, key: "src" },
+          fields: [
+            createField("f1", "/temperature"),
+            createField("f2", pointer, indexKey === "" ? "float64" : "timestamp"),
+          ],
+          namePrefix: prefix,
+          indexKey,
+        });
+        expect((await client.channels.retrieve(read.src.index)).name).toBe(
+          `${prefix}_${name}`,
+        );
+      },
+    );
+
+    it("should number a new index whose name a field takes", async () => {
+      const prefix = uniqueName("src");
+      const read: Record<string, Task.ReadChannelProps> = {};
+      const fields = [createField("f1", "/time")];
+      await configure({
+        stored: { read, key: "src" },
+        fields,
+        namePrefix: prefix,
+        indexKey: "",
+      });
+      expect((await client.channels.retrieve(fields[0].channel)).name).toBe(
+        `${prefix}_time`,
+      );
+      expect((await client.channels.retrieve(read.src.index)).name).toBe(
+        `${prefix}_time_2`,
+      );
+    });
+
+    it("should number a new channel whose name the Core holds", async () => {
+      const prefix = uniqueName("src");
+      await createIndex(`${prefix}_temperature`);
+      await createIndex(`${prefix}_temperature_2`);
+      const read: Record<string, Task.ReadChannelProps> = {};
+      const fields = [createField("f1", "/temperature")];
+      await configure({
+        stored: { read, key: "src" },
+        fields,
+        namePrefix: prefix,
+        indexKey: "",
+      });
+      expect((await client.channels.retrieve(fields[0].channel)).name).toBe(
+        `${prefix}_temperature_3`,
+      );
+      expect((await client.channels.retrieve(read.src.index)).name).toBe(
+        `${prefix}_time`,
+      );
+    });
+
+    describe("replacement", () => {
+      /** Configures a field whose new channel replaces old. */
+      const replace = async (prefix: string, old: number) => {
+        const fields = [{ ...createField("f1", "/mode", "string"), replaces: old }];
+        await configure({
+          fields,
+          namePrefix: prefix,
+          indexKey: "",
+        });
+        return await client.channels.retrieve(fields[0].channel);
+      };
+
+      it("should move a replaced channel to a numbered name and keep the plain name", async () => {
+        const prefix = uniqueName("src");
+        const old = await createIndex(`${prefix}_mode`);
+        expect((await replace(prefix, old.key)).name).toBe(`${prefix}_mode`);
+        expect((await client.channels.retrieve(old.key)).name).toBe(`${prefix}_mode_2`);
+      });
+
+      it("should leave a replaced channel that the user renamed", async () => {
+        const prefix = uniqueName("src");
+        const old = await createIndex(uniqueName("custom"));
+        expect((await replace(prefix, old.key)).name).toBe(`${prefix}_mode`);
+        expect((await client.channels.retrieve(old.key)).name).toBe(old.name);
+      });
+
+      it("should number the new channel when another channel holds its name", async () => {
+        const prefix = uniqueName("src");
+        const other = await createIndex(`${prefix}_mode`);
+        const old = await createIndex(uniqueName("custom"));
+        expect((await replace(prefix, old.key)).name).toBe(`${prefix}_mode_2`);
+        expect((await client.channels.retrieve(other.key)).name).toBe(`${prefix}_mode`);
+        expect((await client.channels.retrieve(old.key)).name).toBe(old.name);
+      });
+    });
+
+    it("should create the index and the channels of a source that the device does not store", async () => {
+      const prefix = uniqueName("src");
+      const fields = [
+        createField("f1", "/temperature"),
+        createField("ts", "/ts", "timestamp"),
+      ];
+      await configure({
+        fields,
+        namePrefix: prefix,
+        indexKey: "ts",
+      });
+      const index = await client.channels.retrieve(fields[1].channel);
+      expect(index).toMatchObject({ name: `${prefix}_ts`, isIndex: true });
+      const data = await client.channels.retrieve(fields[0].channel);
+      expect(data).toMatchObject({ name: `${prefix}_temperature`, index: index.key });
+    });
+
+    it("should keep the channel of the index field when the device stores no index", async () => {
+      const prefix = uniqueName("src");
+      const index = await createIndex(`${prefix}_time`);
+      const fields = [
+        createField("f1", "/temperature"),
+        { ...createField("ts", "/ts", "timestamp"), channel: index.key },
+      ];
+      await configure({ fields, namePrefix: prefix, indexKey: "ts" });
+      expect(fields[1].channel).toBe(index.key);
+      expect((await client.channels.retrieve(fields[0].channel)).index).toBe(index.key);
+    });
+
+    it("should create an index when the channel of the index field is not one", async () => {
+      const prefix = uniqueName("src");
+      const time = await client.channels.create({
+        name: `${prefix}_ts`,
+        dataType: "timestamp",
+        virtual: true,
+      });
+      const fields = [
+        createField("f1", "/temperature"),
+        { ...createField("ts", "/ts", "timestamp"), channel: time.key },
+      ];
+      await configure({ fields, namePrefix: prefix, indexKey: "ts" });
+      const index = await client.channels.retrieve(fields[1].channel);
+      expect(index.key).not.toBe(time.key);
+      expect(index.isIndex).toBe(true);
+      expect((await client.channels.retrieve(fields[0].channel)).index).toBe(index.key);
+    });
+
     it("should create no channel or index for a disabled field", async () => {
       const read: Record<string, Task.ReadChannelProps> = {};
       const fields = [{ ...createField("f1", "/temperature"), disabled: true }];
-      await Task.configureReadChannels({
-        client,
-        read,
-        propertiesKey: "src",
+      await configure({
+        stored: { read, key: "src" },
         fields,
         namePrefix: uniqueName("src"),
         indexKey: "",
@@ -127,10 +249,8 @@ describe("channels", () => {
         { ...createField("f1", "/own"), channel: own.key },
         createField("f2", "/stored"),
       ];
-      await Task.configureReadChannels({
-        client,
-        read,
-        propertiesKey: "src",
+      await configure({
+        stored: { read, key: "src" },
         fields,
         namePrefix: uniqueName("src"),
         indexKey: "",
@@ -153,10 +273,8 @@ describe("channels", () => {
         src: { index: MISSING_KEY, channels: { "/stored": stored.key } },
       };
       const fields = [createField("f1", "/new")];
-      await Task.configureReadChannels({
-        client,
-        read,
-        propertiesKey: "src",
+      await configure({
+        stored: { read, key: "src" },
         fields,
         namePrefix: uniqueName("src"),
         indexKey: "",
@@ -179,10 +297,8 @@ describe("channels", () => {
         { ...createField("f1", "/own"), channel: own.key },
         createField("f2", "/new"),
       ];
-      await Task.configureReadChannels({
-        client,
-        read,
-        propertiesKey: "src",
+      await configure({
+        stored: { read, key: "src" },
         fields,
         namePrefix: uniqueName("src"),
         indexKey: "",
@@ -194,17 +310,16 @@ describe("channels", () => {
     });
 
     it("should leave the index alone when no field takes it or needs a new channel", async () => {
-      const own = await Task.createChannelWithIndex(
-        client,
-        uniqueName("own"),
-        "float64",
-      );
+      const ownIndex = await createIndex(uniqueName("own_time"));
+      const own = await client.channels.create({
+        name: uniqueName("own"),
+        dataType: "float64",
+        index: ownIndex.key,
+      });
       const read: Record<string, Task.ReadChannelProps> = {};
       const fields = [{ ...createField("f1", "/own"), channel: own.key }];
-      await Task.configureReadChannels({
-        client,
-        read,
-        propertiesKey: "src",
+      await configure({
+        stored: { read, key: "src" },
         fields,
         namePrefix: uniqueName("src"),
         indexKey: "",
@@ -213,23 +328,226 @@ describe("channels", () => {
     });
 
     it("should skip the index when no field counts as indexed", async () => {
-      const own = await Task.createChannelWithIndex(
-        client,
-        uniqueName("own"),
-        "timestamp",
-      );
+      const ownIndex = await createIndex(uniqueName("own_time"));
+      const own = await client.channels.create({
+        name: uniqueName("own"),
+        dataType: "timestamp",
+        index: ownIndex.key,
+      });
       const read: Record<string, Task.ReadChannelProps> = {};
       const fields = [{ ...createField("f1", "/ts", "timestamp"), channel: own.key }];
-      await Task.configureReadChannels({
-        client,
-        read,
-        propertiesKey: "src",
+      await configure({
+        stored: { read, key: "src" },
         fields,
         namePrefix: uniqueName("src"),
         indexKey: "",
         indexed: () => false,
       });
       expect(read).toEqual({});
+    });
+  });
+
+  describe("planReadChannels", () => {
+    it("should plan the channels of a source without writing to the Core", async () => {
+      const prefix = uniqueName("src");
+      await createIndex(`${prefix}_temperature`);
+      const props: Task.ReadChannelProps = { index: 0, channels: {} };
+      const fields = [
+        createField("f1", "/temperature"),
+        createField("ts", "/ts", "timestamp"),
+      ];
+      const plan = await Task.planChannels(client, (planner) =>
+        Task.planReadChannels({
+          planner,
+          props,
+          fields,
+          namePrefix: prefix,
+          indexKey: "ts",
+        }),
+      );
+      expect(plan).toEqual({
+        props: { index: 0, channels: {} },
+        newIndex: `${prefix}_ts`,
+        indexField: "ts",
+        channels: {},
+        creates: [{ key: "f1", name: `${prefix}_temperature_2`, indexed: true }],
+        renames: [],
+      });
+      expect(fields.map(({ channel }) => channel)).toEqual([0, 0]);
+      expect(props).toEqual({ index: 0, channels: {} });
+      expect(
+        await client.channels.retrieve([`${prefix}_temperature_2`, `${prefix}_ts`]),
+      ).toEqual([]);
+    });
+
+    it("should plan to move a replaced channel off the name of its replacement", async () => {
+      const prefix = uniqueName("src");
+      const old = await createIndex(`${prefix}_mode`);
+      const fields = [{ ...createField("f1", "/mode", "string"), replaces: old.key }];
+      const plan = await Task.planChannels(client, (planner) =>
+        Task.planReadChannels({ planner, fields, namePrefix: prefix, indexKey: "" }),
+      );
+      expect(plan.renames).toEqual([{ key: old.key, name: `${prefix}_mode_2` }]);
+      expect(plan.creates).toEqual([
+        { key: "f1", name: `${prefix}_mode`, indexed: false },
+      ]);
+      expect((await client.channels.retrieve(old.key)).name).toBe(`${prefix}_mode`);
+    });
+    it("should move the replaced channel of the index field off the name of the new index", async () => {
+      const prefix = uniqueName("src");
+      const old = await client.channels.create({
+        name: `${prefix}_ts`,
+        dataType: "string",
+        virtual: true,
+      });
+      const fields = [
+        createField("f1", "/temperature"),
+        { ...createField("ts", "/ts", "timestamp"), replaces: old.key },
+      ];
+      const plan = await Task.planChannels(client, (planner) =>
+        Task.planReadChannels({ planner, fields, namePrefix: prefix, indexKey: "ts" }),
+      );
+      expect(plan.renames).toEqual([{ key: old.key, name: `${prefix}_ts_2` }]);
+      expect(plan.newIndex).toBe(`${prefix}_ts`);
+    });
+
+    it("should plan a new channel for a field whose channel is gone", async () => {
+      const prefix = uniqueName("src");
+      const plan = await Task.planChannels(client, (planner) =>
+        Task.planReadChannels({
+          planner,
+          fields: [{ ...createField("v", "/v", "string"), channel: MISSING_KEY }],
+          namePrefix: prefix,
+          indexKey: "",
+        }),
+      );
+      expect(plan.channels).toEqual({});
+      expect(plan.creates).toEqual([{ key: "v", name: `${prefix}_v`, indexed: false }]);
+    });
+
+    it("should number a name that an earlier plan of the same planner claims", async () => {
+      const name = uniqueName("temperature");
+      const plans = await Task.planChannels(client, (planner) =>
+        ["a", "b"].map((source) =>
+          Task.planReadChannels({
+            planner,
+            fields: [{ ...createField("f1", "/temperature"), name }],
+            namePrefix: source,
+            indexKey: "",
+          }),
+        ),
+      );
+      expect(plans.map(({ creates }) => creates)).toEqual([
+        [{ key: "f1", name, indexed: true }],
+        [{ key: "f1", name: `${name}_2`, indexed: true }],
+      ]);
+    });
+  });
+
+  describe("planChannels", () => {
+    it("should retrieve channels at most 3 times for a task with many sources", async () => {
+      const prefix = uniqueName("src");
+      const index = await createIndex(`${prefix}_index`);
+      const takenIndex = await createIndex(`${prefix}_taken_index`);
+      const taken = await client.channels.create({
+        name: `${prefix}_s0_v`,
+        dataType: "float64",
+        index: takenIndex.key,
+      });
+      const sources = Array.from({ length: 20 }, (_, i) => ({
+        props: { index: index.key, channels: { "/v": i === 1 ? taken.key : 0 } },
+        fields: [createField("v", "/v")],
+        namePrefix: `${prefix}_s${i}`,
+      }));
+      const fresh = createTestClient();
+      try {
+        await waitForStreamLive(fresh.connection);
+        const send = spyOnSend(fresh);
+        const plans = await Task.planChannels(fresh, (planner) =>
+          sources.map((s) => Task.planReadChannels({ ...s, planner, indexKey: "" })),
+        );
+        expect(requestsTo(send, "/channel/retrieve")).toHaveLength(3);
+        expect(plans[0].creates).toEqual([
+          { key: "v", name: `${prefix}_s0_v_2`, indexed: true },
+        ]);
+        expect(plans[1].channels).toEqual({ v: taken.key });
+        expect(plans[19].creates).toEqual([
+          { key: "v", name: `${prefix}_s19_v`, indexed: true },
+        ]);
+      } finally {
+        await fresh.close();
+      }
+    });
+
+    it("should load the index of each channel that a plan reads", async () => {
+      const index = await createIndex(uniqueName("index"));
+      const data = await client.channels.create({
+        name: uniqueName("data"),
+        dataType: "float64",
+        index: index.key,
+      });
+      const planned = await Task.planChannels(client, (planner) =>
+        planner.retrieve(planner.retrieve(data.key)?.index ?? 0),
+      );
+      expect(planned?.key).toBe(index.key);
+    });
+
+    it("should throw when a plan reads a key only after the load", async () => {
+      const [data, other] = await client.channels.create([
+        { name: uniqueName("data"), dataType: "float64", virtual: true },
+        { name: uniqueName("other"), dataType: "float64", virtual: true },
+      ]);
+      await expect(
+        Task.planChannels(client, (planner) =>
+          planner.retrieve(data.key) == null ? null : planner.retrieve(other.key),
+        ),
+      ).rejects.toThrow(
+        `a channel plan read keys [${other.key}] and names [] only after its load`,
+      );
+    });
+  });
+
+  describe("planCommandChannels", () => {
+    it("should plan the name that deploying gives each new command channel, in deploy order", async () => {
+      const held = uniqueName("cmd");
+      await client.channels.create({ name: held, dataType: "float64", virtual: true });
+      const free = uniqueName("cmd");
+      const specs = ["/a", "/b", "/c"].map((propertiesKey, i) => ({
+        propertiesKey,
+        channel: 0,
+        name: i === 0 ? held : free,
+        dataType: "float64",
+      }));
+      const planned = await Task.planChannels(client, (planner) =>
+        Task.planCommandChannels(planner, {}, specs),
+      );
+      expect(planned).toEqual(
+        new Map([
+          ["/a", { creates: `${held}_2` }],
+          ["/b", { creates: free }],
+          ["/c", { creates: `${free}_2` }],
+        ]),
+      );
+      const write: Record<string, number> = {};
+      for (const spec of specs) await Task.configureCommandChannel(client, write, spec);
+      for (const [key, plan] of planned)
+        expect((await client.channels.retrieve(write[key])).name).toBe(
+          Task.newCommandChannelName(plan),
+        );
+    });
+
+    it("should plan to keep the stored channel of a target with no channel", async () => {
+      const ch = await client.channels.create({
+        name: uniqueName("cmd"),
+        dataType: "string",
+        virtual: true,
+      });
+      const planned = await Task.planChannels(client, (planner) =>
+        Task.planCommandChannels(planner, { "/cmd": ch.key }, [
+          { propertiesKey: "/cmd", channel: 0, name: ch.name, dataType: "string" },
+        ]),
+      );
+      expect(planned).toEqual(new Map([["/cmd", { keeps: ch.key }]]));
     });
   });
 
@@ -274,7 +592,7 @@ describe("channels", () => {
       const write = { "/cmd": MISSING_KEY };
       const key = await Task.configureCommandChannel(client, write, {
         propertiesKey: "/cmd",
-        channel: MISSING_KEY,
+        channel: 0,
         name,
         dataType: "uint8",
       });
@@ -282,6 +600,274 @@ describe("channels", () => {
       const ch = await client.channels.retrieve(key);
       expect(ch.name).toBe(name);
       expect((await client.channels.retrieve(ch.index)).name).toBe(`${name}_time`);
+    });
+
+    it("should give a new channel the first free number when another target holds its name", async () => {
+      const name = uniqueName("cmd");
+      const held = await Task.configureCommandChannel(
+        client,
+        {},
+        { propertiesKey: "/a", channel: 0, name, dataType: "float64" },
+      );
+      const write: Record<string, number> = {};
+      const key = await Task.configureCommandChannel(client, write, {
+        propertiesKey: "/b",
+        channel: 0,
+        name,
+        dataType: "float64",
+      });
+      expect(key).not.toBe(held);
+      expect(write).toEqual({ "/b": key });
+      const ch = await client.channels.retrieve(key);
+      expect(ch.name).toBe(`${name}_2`);
+      expect((await client.channels.retrieve(ch.index)).name).toBe(`${name}_2_time`);
+    });
+
+    it("should keep the former channel that has the name of a new one and suits", async () => {
+      const name = uniqueName("cmd");
+      const former = await Task.configureCommandChannel(
+        client,
+        {},
+        { propertiesKey: "/old", channel: 0, name, dataType: "float64" },
+      );
+      const spec = {
+        propertiesKey: "/new",
+        channel: 0,
+        name,
+        dataType: "float64",
+        dataTypes: ["float64"],
+        former: [former],
+      };
+      expect(
+        await Task.planChannels(client, (planner) =>
+          Task.planCommandChannels(planner, {}, [spec]),
+        ),
+      ).toEqual(new Map([["/new", { keeps: former }]]));
+      const write: Record<string, number> = {};
+      expect(await Task.configureCommandChannel(client, write, spec)).toBe(former);
+      expect(write).toEqual({ "/new": former });
+    });
+
+    it("should create a channel when no former channel has its name and suits", async () => {
+      const name = uniqueName("cmd");
+      const former = await Promise.all(
+        [
+          { propertiesKey: "/a", name: uniqueName("cmd"), dataType: "float64" },
+          { propertiesKey: "/b", name, dataType: "string" },
+        ].map(
+          async (spec) =>
+            await Task.configureCommandChannel(client, {}, { ...spec, channel: 0 }),
+        ),
+      );
+      const key = await Task.configureCommandChannel(
+        client,
+        {},
+        {
+          propertiesKey: "/new",
+          channel: 0,
+          name,
+          dataType: "float64",
+          dataTypes: ["float64"],
+          former,
+        },
+      );
+      expect(former).not.toContain(key);
+      expect((await client.channels.retrieve(key)).name).toBe(`${name}_2`);
+    });
+
+    it("should give a former channel to the first of two targets that take it", async () => {
+      const name = uniqueName("cmd");
+      const former = await Task.configureCommandChannel(
+        client,
+        {},
+        { propertiesKey: "/old", channel: 0, name, dataType: "float64" },
+      );
+      const specs = ["/a", "/b"].map((propertiesKey) => ({
+        propertiesKey,
+        channel: 0,
+        name,
+        dataType: "float64",
+        dataTypes: ["float64"],
+        former: [former],
+      }));
+      const plans = await Task.planChannels(client, (planner) =>
+        Task.planCommandChannels(planner, {}, specs),
+      );
+      expect(plans.get("/a")).toEqual({ keeps: former });
+      expect(plans.get("/b")).toEqual({ creates: `${name}_2` });
+      const write: Record<string, number> = {};
+      const [a, b] = await Task.configureCommandChannels(client, write, specs);
+      expect(a).toBe(former);
+      expect((await client.channels.retrieve(b)).name).toBe(`${name}_2`);
+      expect(write).toEqual({ "/a": former, "/b": b });
+    });
+
+    it("should replace a channel that does not suit the target, and move it", async () => {
+      const name = uniqueName("cmd");
+      const write: Record<string, number> = {};
+      const old = await client.channels.retrieve(
+        await Task.configureCommandChannel(client, write, {
+          propertiesKey: "/cmd",
+          channel: 0,
+          name,
+          dataType: "int64",
+        }),
+      );
+      const key = await Task.configureCommandChannel(client, write, {
+        propertiesKey: "/cmd",
+        channel: old.key,
+        name,
+        dataType: "float64",
+        dataTypes: ["float32", "float64"],
+      });
+      expect(key).not.toBe(old.key);
+      expect(write).toEqual({ "/cmd": key });
+      const ch = await client.channels.retrieve(key);
+      expect([ch.name, ch.dataType.toString()]).toEqual([name, "float64"]);
+      const [moved, movedIndex] = await client.channels.retrieve([old.key, old.index]);
+      expect([moved.name, movedIndex.name]).toEqual([`${name}_2`, `${name}_2_time`]);
+    });
+
+    it("should replace a stored channel that does not suit the target", async () => {
+      const storedName = uniqueName("cmd");
+      const stored = await client.channels.create({
+        name: storedName,
+        dataType: "int64",
+        virtual: true,
+      });
+      const write = { "/cmd": stored.key };
+      const key = await Task.configureCommandChannel(client, write, {
+        propertiesKey: "/cmd",
+        channel: 0,
+        name: uniqueName("cmd"),
+        dataType: "float64",
+        dataTypes: ["float32", "float64"],
+      });
+      expect(key).not.toBe(stored.key);
+      expect(write).toEqual({ "/cmd": key });
+      expect((await client.channels.retrieve(stored.key)).name).toBe(storedName);
+    });
+
+    it("should move a stored channel that holds the name when the current one differs", async () => {
+      const name = uniqueName("cmd");
+      const write: Record<string, number> = {};
+      const stored = await client.channels.retrieve(
+        await Task.configureCommandChannel(client, write, {
+          propertiesKey: "/cmd",
+          channel: 0,
+          name,
+          dataType: "int64",
+        }),
+      );
+      const pickedName = uniqueName("picked");
+      const picked = await client.channels.create({
+        name: pickedName,
+        dataType: "int64",
+        virtual: true,
+      });
+      const key = await Task.configureCommandChannel(client, write, {
+        propertiesKey: "/cmd",
+        channel: picked.key,
+        name,
+        dataType: "float64",
+        dataTypes: ["float32", "float64"],
+      });
+      expect((await client.channels.retrieve(key)).name).toBe(name);
+      const [moved, movedIndex, kept] = await client.channels.retrieve([
+        stored.key,
+        stored.index,
+        picked.key,
+      ]);
+      expect([moved.name, movedIndex.name, kept.name]).toEqual([
+        `${name}_2`,
+        `${name}_2_time`,
+        pickedName,
+      ]);
+    });
+
+    it("should replace a deleted channel of the target with a new one", async () => {
+      const name = uniqueName("cmd");
+      const write: Record<string, number> = {};
+      const old = await client.channels.retrieve(
+        await Task.configureCommandChannel(client, write, {
+          propertiesKey: "/cmd",
+          channel: 0,
+          name,
+          dataType: "float64",
+        }),
+      );
+      await client.channels.delete(old.key);
+      await client.channels.delete(old.index);
+      const key = await Task.configureCommandChannel(client, write, {
+        propertiesKey: "/cmd",
+        channel: old.key,
+        name,
+        dataType: "float64",
+        dataTypes: ["float32", "float64"],
+      });
+      expect(key).not.toBe(old.key);
+      expect(write).toEqual({ "/cmd": key });
+      expect((await client.channels.retrieve(key)).name).toBe(name);
+    });
+
+    it("should replace a deleted channel of a target that takes any data type", async () => {
+      const name = uniqueName("cmd");
+      const write: Record<string, number> = {};
+      const old = await client.channels.retrieve(
+        await Task.configureCommandChannel(client, write, {
+          propertiesKey: "/cmd",
+          channel: 0,
+          name,
+          dataType: "float64",
+        }),
+      );
+      await client.channels.delete([old.key, old.index]);
+      const key = await Task.configureCommandChannel(client, write, {
+        propertiesKey: "/cmd",
+        channel: old.key,
+        name,
+        dataType: "float64",
+      });
+      expect(key).not.toBe(old.key);
+      expect(write).toEqual({ "/cmd": key });
+      expect((await client.channels.retrieve(key)).name).toBe(name);
+    });
+
+    it("should fall back to the stored channel when the current one was deleted", async () => {
+      const current = await client.channels.create({
+        name: uniqueName("cmd"),
+        dataType: "float64",
+        virtual: true,
+      });
+      const stored = await client.channels.create({
+        name: uniqueName("cmd"),
+        dataType: "float64",
+        virtual: true,
+      });
+      await client.channels.delete(current.key);
+      const write = { "/cmd": stored.key };
+      expect(
+        await Task.configureCommandChannel(client, write, {
+          propertiesKey: "/cmd",
+          channel: current.key,
+          name: "unused",
+          dataType: "float64",
+          dataTypes: ["float32", "float64"],
+        }),
+      ).toBe(stored.key);
+    });
+
+    it("should create a virtual channel for a variable-density type", async () => {
+      const write = {};
+      const key = await Task.configureCommandChannel(client, write, {
+        propertiesKey: "/cmd",
+        channel: 0,
+        name: uniqueName("cmd"),
+        dataType: "string",
+      });
+      const ch = await client.channels.retrieve(key);
+      expect(ch.virtual).toBe(true);
+      expect(ch.index).toBe(0);
     });
   });
 });

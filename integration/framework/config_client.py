@@ -17,11 +17,18 @@ import os
 import sys
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
 
-from framework.target_filter import TargetFilter
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    ValidationInfo,
+    field_validator,
+)
+
+from framework.target_filter import TargetFilter, any_match
 from framework.test_case import TestCase
 
 _DEFAULT_TIMEOUT = 300.0
@@ -29,31 +36,31 @@ _DEFAULT_TIMEOUT = 300.0
 definition sets `timeout`."""
 
 
-def _timeout(case: str, value: Any) -> float:
-    """:raises ValueError: If value is not a finite, positive number of seconds."""
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not math.isfinite(value)
-        or value <= 0
-    ):
-        raise ValueError(
-            f"Test '{case}' has timeout {value!r}; it must be a positive number of "
-            "seconds"
-        )
-    return float(value)
-
-
-@dataclass
-class TestDefinition:
+class TestDefinition(BaseModel):
     """A test case definition from a sequence configuration file."""
 
     case: str
     name: str | None = None
-    parameters: dict[str, Any | list[Any]] = field(default_factory=dict)
-    matrix: dict[str, list[Any]] | None = None
+    parameters: dict[str, JsonValue] = Field(default_factory=dict)
+    matrix: dict[str, list[JsonValue]] | None = None
     timeout: float = _DEFAULT_TIMEOUT
     """Seconds the test may run before the conductor marks it TIMEOUT."""
+
+    @field_validator("timeout", mode="before")
+    @classmethod
+    def _validate_timeout(cls, value: JsonValue, info: ValidationInfo) -> float:
+        """:raises ValueError: If value is not a finite, positive number of seconds."""
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or value <= 0
+        ):
+            raise ValueError(
+                f"Test '{info.data.get('case')}' has timeout {value!r}; it must be a "
+                "positive number of seconds"
+            )
+        return float(value)
 
     @property
     def display_name(self) -> str:
@@ -66,14 +73,26 @@ class TestDefinition:
         return self.case
 
 
-@dataclass
-class Sequence:
+class Sequence(BaseModel):
     """A named group of test definitions with an execution order."""
 
-    name: str
-    order: str  # "sequential" | "random" | "asynchronous"
-    pool_size: int
-    tests: list[TestDefinition]
+    model_config = ConfigDict(populate_by_name=True)
+
+    name: str = Field(default="", validation_alias="sequence_name")
+    order: str = Field(default="sequential", validation_alias="sequence_order")
+    """One of "sequential", "random", or "asynchronous"."""
+    pool_size: int = -1
+    isolated: bool = False
+    """Runs on the first Core after every other sequence ends, with nothing else
+    running, as a timing test needs."""
+    independent: bool = False
+    """No test needs another test of the sequence, so shards can split it and a retry
+    runs only its failed tests."""
+    tests: list[TestDefinition] = Field(default_factory=list)
+
+
+class _TestFile(BaseModel):
+    sequences: list[JsonValue] = Field(default_factory=list)
 
 
 class ConfigClient:
@@ -98,12 +117,9 @@ class ConfigClient:
     ) -> tuple[list[Sequence], list[TestDefinition]]:
         """Load, filter, expand, and return sequences and a flat test list.
 
-        Args:
-            target_filter: Filter controlling which files, sequences, and
-                cases to include.
-
-        Returns:
-            A tuple of (sequences, all_test_definitions).
+        :param target_filter: Filter controlling which files, sequences, and cases to
+            include.
+        :returns: A tuple of (sequences, all_test_definitions).
         """
         raw_sequences = self._load_json(target_filter.file_filter)
         sequences = self._process_sequences(raw_sequences, target_filter)
@@ -130,12 +146,11 @@ class ConfigClient:
                 )
             seen[key] = td
 
-    # ----- JSON loading -----
-
-    def _load_json(self, file_filter: list[str] | None) -> list[dict[str, Any]]:
+    def _load_json(self, file_filter: list[str] | None) -> list[Sequence]:
         """Load raw sequence dicts from JSON files."""
         if not file_filter:
-            test_files = glob.glob(str(self._tests_dir / "*_tests.json"))
+            # Sorted, as shards split the suite by its order and must agree on it.
+            test_files = sorted(glob.glob(str(self._tests_dir / "*_tests.json")))
             if not test_files:
                 raise FileNotFoundError(
                     "No *_tests.json files found for auto-discovery"
@@ -143,7 +158,7 @@ class ConfigClient:
         else:
             test_files = [f"{f}_tests.json" for f in file_filter]
 
-        all_sequences: list[dict[str, Any]] = []
+        all_sequences: list[Sequence] = []
         for test_file in test_files:
             file_path = Path(test_file)
             if not file_path.exists():
@@ -153,15 +168,13 @@ class ConfigClient:
 
             try:
                 with open(file_path, encoding="utf-8") as f:
-                    file_data = json.load(f)
-                if "sequences" in file_data:
-                    for i, seq in enumerate(file_data["sequences"]):
-                        if not isinstance(seq, dict):
-                            raise ValueError(
-                                f"Sequence {i} in test file '{test_file}' is not "
-                                "an object"
-                            )
-                        all_sequences.append(seq)
+                    file_data = _TestFile.model_validate(json.load(f))
+                for i, seq in enumerate(file_data.sequences):
+                    if not isinstance(seq, dict):
+                        raise ValueError(
+                            f"Sequence {i} in test file '{test_file}' is not an object"
+                        )
+                    all_sequences.append(Sequence.model_validate(seq))
             except FileNotFoundError:
                 raise FileNotFoundError(f"Test file not found: {test_file}") from None
             except json.JSONDecodeError as e:
@@ -172,59 +185,43 @@ class ConfigClient:
 
         return all_sequences
 
-    # ----- Sequence processing -----
-
     def _process_sequences(
         self,
-        sequences_array: list[dict[str, Any]],
+        sequences_array: list[Sequence],
         target_filter: TargetFilter,
     ) -> list[Sequence]:
         sequences: list[Sequence] = []
 
         for seq_idx, seq_dict in enumerate(sequences_array):
-            seq_name = seq_dict.get("sequence_name", f"Sequence_{seq_idx + 1}")
-            seq_order: str = seq_dict.get("sequence_order", "sequential").lower()
-            pool_size: int = seq_dict.get("pool_size", -1)
-            raw_tests: list[dict[str, Any]] = seq_dict.get("tests", [])
+            seq_name = seq_dict.name or f"Sequence_{seq_idx + 1}"
+            seq_order = seq_dict.order.lower()
+            raw_tests = seq_dict.tests
 
             seq_name_matches = target_filter.matches_sequence(seq_name)
 
             expanded_tests: list[TestDefinition] = []
             for test in raw_tests:
-                case_path: str = test["case"]
-                if not seq_name_matches and (
-                    target_filter.case_filter is None
-                    or not target_filter.matches_case(case_path)
-                ):
+                case_path = test.case
+                if not seq_name_matches:
                     continue
 
-                test_def = TestDefinition(
-                    case=case_path,
-                    name=test.get("name", None),
-                    parameters=test.get("parameters", {}),
-                    matrix=test.get("matrix", None),
-                    timeout=_timeout(case_path, test.get("timeout", _DEFAULT_TIMEOUT)),
-                )
-
-                class_defs = self._expand_test_classes(test_def)
+                class_defs = self._expand_test_classes(test)
                 for class_def in class_defs:
                     # -f matches against both the file path (e.g. "driver/ni_read") and
                     # the class name (e.g. "NIAnalogReadScaled"), so you can filter into
                     # individual classes: `tc driver/ni -f Scaled` matches one class.
                     expanded = self._expand_parameters(class_def)
-                    if target_filter.case_filter is not None:
-                        matches_case = target_filter.matches_case(case_path)
-                        matches_class = (
+                    for patterns in target_filter.case_filters:
+                        if any_match(patterns, case_path) or (
                             class_def.name is not None
-                            and target_filter.matches_case(class_def.name)
-                        )
-                        if not matches_case and not matches_class:
-                            expanded = [
-                                t
-                                for t in expanded
-                                if t.name is not None
-                                and target_filter.matches_case(t.name)
-                            ]
+                            and any_match(patterns, class_def.name)
+                        ):
+                            continue
+                        expanded = [
+                            t
+                            for t in expanded
+                            if t.name is not None and any_match(patterns, t.name)
+                        ]
                     expanded_tests.extend(expanded)
 
             if target_filter.exclude is not None:
@@ -237,22 +234,22 @@ class ConfigClient:
                     )
                 ]
 
-            if not seq_name_matches and not expanded_tests:
-                continue
-
             if expanded_tests:
-                seq = Sequence(
-                    name=seq_name,
-                    order=seq_order,
-                    pool_size=pool_size,
-                    tests=expanded_tests,
+                seq = seq_dict.model_copy(
+                    update={
+                        "name": seq_name,
+                        "order": seq_order,
+                        "tests": expanded_tests,
+                    }
                 )
                 sequences.append(seq)
 
                 original_count = len(raw_tests)
                 num_expanded = len(expanded_tests)
-                if target_filter.case_filter:
-                    filter_desc = ",".join(target_filter.case_filter)
+                if target_filter.case_filters:
+                    filter_desc = "' and '".join(
+                        ",".join(f) for f in target_filter.case_filters
+                    )
                     self._log(
                         f"Loaded sequence '{seq_name}' with {num_expanded} tests "
                         f"matching '{filter_desc}' ({seq_order})"
@@ -272,20 +269,17 @@ class ConfigClient:
             parts: list[str] = []
             if target_filter.sequence_filter:
                 parts.append(f"sequence='{target_filter.sequence_filter}'")
-            if target_filter.case_filter:
-                parts.append(f"case='{','.join(target_filter.case_filter)}'")
+            parts.extend(f"case='{','.join(f)}'" for f in target_filter.case_filters)
             raise ValueError(f"No tests found matching filters: {', '.join(parts)}")
 
         return sequences
-
-    # ----- Parameter expansion -----
 
     def _expand_parameters(self, test_def: TestDefinition) -> list[TestDefinition]:
         if not test_def.parameters:
             return [test_def]
 
-        single_params: dict[str, Any] = {}
-        multi_params: dict[str, list[Any]] = {}
+        single_params: dict[str, JsonValue] = {}
+        multi_params: dict[str, list[JsonValue]] = {}
 
         for key, value in test_def.parameters.items():
             if isinstance(value, list):
@@ -310,17 +304,16 @@ class ConfigClient:
             generated_name = f"{base_name}_{matrix_suffix}"
 
             expanded.append(
-                replace(
-                    test_def,
-                    name=generated_name,
-                    parameters=merged_params,
-                    matrix=None,
+                test_def.model_copy(
+                    update={
+                        "name": generated_name,
+                        "parameters": merged_params,
+                        "matrix": None,
+                    }
                 )
             )
 
         return expanded
-
-    # ----- Test class expansion -----
 
     def _expand_test_classes(self, test_def: TestDefinition) -> list[TestDefinition]:
         try:
@@ -330,10 +323,11 @@ class ConfigClient:
                 return [test_def]
 
             return [
-                replace(
-                    test_def,
-                    name=test_class.__name__,
-                    parameters=test_def.parameters.copy(),
+                test_def.model_copy(
+                    update={
+                        "name": test_class.__name__,
+                        "parameters": test_def.parameters.copy(),
+                    }
                 )
                 for test_class in test_classes
             ]
@@ -342,8 +336,6 @@ class ConfigClient:
             raise ImportError(
                 f"Failed to expand test classes for {test_def.case}"
             ) from e
-
-    # ----- Dynamic class loading -----
 
     def _load_test_classes(self, test_def: TestDefinition) -> list[type[TestCase]]:
         """Dynamically load TestCase subclass(es) from a case identifier."""
@@ -407,7 +399,7 @@ class ConfigClient:
                 if spec.loader is not None:
                     spec.loader.exec_module(module)
 
-            def is_valid_test_case(obj: Any) -> bool:
+            def is_valid_test_case(obj: object) -> bool:
                 try:
                     return (
                         isinstance(obj, type)
@@ -453,3 +445,11 @@ class ConfigClient:
         """Load a single test class (first match) from a case identifier."""
         classes = self._load_test_classes(test_def)
         return classes[0]
+
+    def resources_of(self, test_def: TestDefinition) -> frozenset[str]:
+        """Returns the resources the test holds while it runs. A case that cannot
+        load holds nothing, so it fails with its error only when it runs."""
+        try:
+            return self.load_test_class(test_def).resources()
+        except Exception:
+            return frozenset()

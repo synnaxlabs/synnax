@@ -12,81 +12,15 @@ package frame_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
-	"github.com/synnaxlabs/synnax/pkg/storage/ts"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 )
 
 var _ = Describe("Frame", func() {
-	Describe("SplitByLeaseholder", func() {
-		It(
-			"Should split the frame into separate frames by the channels leaseholder",
-			func() {
-				node1ch1 := channel.NewKey(1, 1)
-				node1ch2 := channel.NewKey(1, 1)
-				node2ch1 := channel.NewKey(2, 1)
-				node2ch2 := channel.NewKey(2, 1)
-				f := frame.NewMulti(
-					[]channel.Key{node1ch1, node1ch2, node2ch1, node2ch2},
-					[]telem.Series{
-						telem.NewSeriesV[int64](1, 2, 3),
-						telem.NewSeriesV[int64](4, 5, 6),
-						telem.NewSeriesV[int64](7, 8, 9),
-						telem.NewSeriesV[int64](10, 11, 12),
-					},
-				)
-				frames := f.SplitByLeaseholder()
-				Expect(frames).To(HaveLen(2))
-				Expect(frames[1]).To(Equal(frame.NewMulti(
-					[]channel.Key{node1ch1, node1ch2},
-					[]telem.Series{
-						telem.NewSeriesV[int64](1, 2, 3),
-						telem.NewSeriesV[int64](4, 5, 6),
-					},
-				)))
-				Expect(frames[2]).To(Equal(frame.NewMulti(
-					[]channel.Key{node2ch1, node2ch2},
-					[]telem.Series{
-						telem.NewSeriesV[int64](7, 8, 9),
-						telem.NewSeriesV[int64](10, 11, 12),
-					},
-				)))
-			},
-		)
-	})
-
-	Describe("SplitByHost", func() {
-		It("Should split a frame into a local, remote, and free frame", func() {
-			localNodeCh := channel.NewKey(1, 1)
-			remoteNodeCh := channel.NewKey(2, 1)
-			freeNodeCh := channel.NewKey(node.KeyFree, 1)
-			f := frame.NewMulti(
-				[]channel.Key{localNodeCh, remoteNodeCh, freeNodeCh},
-				[]telem.Series{
-					telem.NewSeriesV[int64](1, 2, 3),
-					telem.NewSeriesV[int64](4, 5, 6),
-					telem.NewSeriesV[int64](7, 8, 9),
-				},
-			)
-			local, remote, free := f.SplitByHost(1)
-			Expect(local).To(Equal(frame.NewUnary(
-				localNodeCh,
-				telem.NewSeriesV[int64](1, 2, 3),
-			)))
-			Expect(remote).To(Equal(frame.NewUnary(
-				remoteNodeCh,
-				telem.NewSeriesV[int64](4, 5, 6),
-			)))
-			Expect(free).To(Equal(frame.NewUnary(
-				freeNodeCh,
-				telem.NewSeriesV[int64](7, 8, 9),
-			)))
-		})
-	})
-
 	Describe("ToStorage", func() {
 		It("Should convert to storage frame", func() {
 			f := frame.NewMulti(
@@ -97,7 +31,7 @@ var _ = Describe("Frame", func() {
 				},
 			)
 			sf := f.ToStorage()
-			Expect(sf.KeysSlice()).To(Equal([]ts.ChannelKey{1, 2}))
+			Expect(sf.KeysSlice()).To(Equal([]cesium.ChannelKey{1, 2}))
 			Expect(sf.SeriesSlice()).To(Equal(f.SeriesSlice()))
 		})
 	})
@@ -122,6 +56,25 @@ var _ = Describe("Frame", func() {
 				telem.NewSeriesV[int64](4, 5, 6),
 			})
 			Expect(f.KeepKeys(set.New[channel.Key]()).Count()).To(Equal(0))
+		})
+	})
+
+	Describe("KeepTimed", func() {
+		It("Should keep each key and the time series that a timed key names", func() {
+			stamps := telem.NewSeriesSecondsTSV(1, 2)
+			timed := telem.NewSeriesV[int64](1, 2)
+			timed.Clock = 9
+			untimed := telem.NewSeriesV[int64](3, 4)
+			untimed.Clock = 8
+			f := frame.NewMulti([]channel.Key{9, 1, 8, 2}, []telem.Series{
+				stamps,
+				timed,
+				telem.NewSeriesSecondsTSV(3, 4),
+				untimed,
+			})
+			kept := f.KeepTimed(set.New[channel.Key](1, 2), set.New[channel.Key](2))
+			Expect(kept.KeysSlice()).To(Equal([]channel.Key{9, 1, 2}))
+			Expect(kept.SeriesAt(0)).To(Equal(stamps))
 		})
 	})
 
@@ -297,7 +250,7 @@ var _ = Describe("Frame", func() {
 
 	Describe("NewFromStorage", func() {
 		It("Should create a new frame from its storage later representation", func() {
-			storageFrame := telem.UnaryFrame[ts.ChannelKey](
+			storageFrame := telem.UnaryFrame[cesium.ChannelKey](
 				1,
 				telem.NewSeriesV[float32](1, 2, 3, 4),
 			)
@@ -307,7 +260,7 @@ var _ = Describe("Frame", func() {
 			Expect(distFrame.KeysSlice()[0]).To(Equal(channel.Key(1)))
 			Expect(
 				distFrame.SeriesAt(0),
-			).To(telem.MatchSeries(telem.NewSeriesV[float32](1, 2, 3, 4)))
+			).To(MatchSeries(telem.NewSeriesV[float32](1, 2, 3, 4)))
 		})
 	})
 

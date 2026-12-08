@@ -8,7 +8,10 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <cstdint>
+#include <limits>
 #include <string>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -274,6 +277,22 @@ TEST(ConnectionConfigTest, BaseURLRejectsBareHTTPSScheme) {
     EXPECT_FALSE(parser.ok());
 }
 
+/// @brief it should reject a base URL with a port out of range.
+TEST(ConnectionConfigTest, BaseURLRejectsOutOfRangePort) {
+    x::json::json j = {{"base_url", "http://localhost:99999"}};
+    x::json::Parser parser(j);
+    ConnectionConfig config(parser);
+    EXPECT_FALSE(parser.ok());
+}
+
+/// @brief it should reject a base URL with a non-numeric port.
+TEST(ConnectionConfigTest, BaseURLRejectsNonNumericPort) {
+    x::json::json j = {{"base_url", "http://localhost:abc"}};
+    x::json::Parser parser(j);
+    ConnectionConfig config(parser);
+    EXPECT_FALSE(parser.ok());
+}
+
 TEST(ConnectionConfigTest, MissingBaseURLErrors) {
     x::json::json j = {{"timeout_ms", 5000}};
     x::json::Parser parser(j);
@@ -327,6 +346,37 @@ TEST(ConnectionConfigTest, ZeroMaxConcurrentRequestsErrors) {
     EXPECT_FALSE(parser.ok());
 }
 
+/// @brief it should default max_response_size to DEFAULT_MAX_RESPONSE_SIZE.
+TEST(ConnectionConfigTest, MaxResponseSizeDefault) {
+    x::json::Parser parser(x::json::json{{"base_url", "http://localhost"}});
+    ConnectionConfig config(parser);
+    EXPECT_TRUE(parser.ok());
+    EXPECT_EQ(config.max_response_size, DEFAULT_MAX_RESPONSE_SIZE);
+}
+
+/// @brief it should reject a max_response_size that is not positive.
+TEST(ConnectionConfigTest, ZeroMaxResponseSizeErrors) {
+    for (const auto size: {0LL, -1LL}) {
+        x::json::Parser parser(
+            x::json::json{{"base_url", "http://localhost"}, {"max_response_size", size}}
+        );
+        ConnectionConfig config(parser);
+        EXPECT_FALSE(parser.ok());
+    }
+}
+
+/// @brief it should reject a max_response_size too large for a signed 64-bit value.
+TEST(ConnectionConfigTest, MaxResponseSizeOverflowErrors) {
+    x::json::Parser parser(
+        x::json::json{
+            {"base_url", "http://localhost"},
+            {"max_response_size", std::numeric_limits<std::uint64_t>::max()},
+        }
+    );
+    ConnectionConfig config(parser);
+    EXPECT_FALSE(parser.ok());
+}
+
 TEST(ConnectionConfigTest, EmptyJSONErrors) {
     x::json::json j = x::json::json::object();
     x::json::Parser parser(j);
@@ -339,7 +389,7 @@ TEST(RetrieveConnectionTest, SecureDefaultBaseURL) {
     auto r = synnax::rack::Rack{.name = "test_rack"};
     ASSERT_NIL(client.racks.create(r));
     synnax::device::Device dev{
-        .key = "retrieve-conn-test-secure",
+        .key = make_unique_channel_name("retrieve-conn-test-secure"),
         .rack = r.key,
         .location = "192.168.1.100:8080",
         .make = "http",
@@ -359,7 +409,7 @@ TEST(RetrieveConnectionTest, InsecureBaseURL) {
     auto r = synnax::rack::Rack{.name = "test_rack"};
     ASSERT_NIL(client.racks.create(r));
     synnax::device::Device dev{
-        .key = "retrieve-conn-test-insecure",
+        .key = make_unique_channel_name("retrieve-conn-test-insecure"),
         .rack = r.key,
         .location = "10.0.0.1:9090",
         .make = "http",
@@ -390,7 +440,52 @@ TEST(BuildRequestTest, MergesURLAndPath) {
     EXPECT_EQ(r.url, "http://example.com/api/data");
     EXPECT_EQ(r.method, Method::GET);
     EXPECT_EQ(r.timeout, conn.timeout);
-    EXPECT_EQ(r.verify_ssl, true);
+    EXPECT_FALSE(r.tls.verification_disabled);
+}
+
+/// @brief it should disable TLS verification for a connection that turns off
+/// verify_ssl.
+TEST(BuildRequestTest, DisablesVerification) {
+    auto conn = ConnectionConfig(
+        x::json::Parser(
+            json{{"base_url", "https://example.com"}, {"verify_ssl", false}}
+        )
+    );
+    const auto r = build_request(conn, RequestConfig{.method = Method::GET});
+    EXPECT_TRUE(r.tls.verification_disabled);
+}
+
+/// @brief it should append the request path to the base URL's path.
+TEST(BuildRequestTest, AppendsPathToBasePath) {
+    auto conn = ConnectionConfig(
+        x::json::Parser(json{{"base_url", "http://example.com/v2"}})
+    );
+    RequestConfig req{.method = Method::GET, .path = "/api/data"};
+    EXPECT_EQ(build_request(conn, req).url, "http://example.com/v2/api/data");
+}
+
+/// @brief it should join a base path with a trailing slash using one slash.
+TEST(BuildRequestTest, AppendsPathToBasePathWithTrailingSlash) {
+    auto conn = ConnectionConfig(
+        x::json::Parser(json{{"base_url", "http://example.com/v2/"}})
+    );
+    RequestConfig req{.method = Method::GET, .path = "/api/data"};
+    EXPECT_EQ(build_request(conn, req).url, "http://example.com/v2/api/data");
+}
+
+/// @brief it should send the same URL for a query in the path and the same query as
+/// query parameters, which the Core's upgrade repair relies on.
+TEST(BuildRequestTest, InlineQueryMatchesQueryParams) {
+    auto conn = ConnectionConfig(
+        x::json::Parser(json{{"base_url", "http://example.com/v2"}})
+    );
+    RequestConfig inline_req{.method = Method::GET, .path = "/data?a=1&units=si"};
+    RequestConfig params_req{
+        .method = Method::GET,
+        .path = "/data",
+        .query_params = {{"a", "1"}, {"units", "si"}},
+    };
+    EXPECT_EQ(build_request(conn, inline_req).url, build_request(conn, params_req).url);
 }
 
 TEST(BuildRequestTest, CarriesBaseURLAndCap) {
@@ -406,6 +501,17 @@ TEST(BuildRequestTest, CarriesBaseURLAndCap) {
     auto r = build_request(conn, req);
     EXPECT_EQ(r.base_url, "http://example.com");
     EXPECT_EQ(r.max_concurrent_requests, 3);
+}
+
+/// @brief it should copy max_response_size from the connection to the request.
+TEST(BuildRequestTest, CarriesMaxResponseSize) {
+    auto conn = ConnectionConfig(
+        x::json::Parser(
+            json{{"base_url", "http://example.com"}, {"max_response_size", 1024}}
+        )
+    );
+    RequestConfig req{.method = Method::GET, .path = "/api/data"};
+    EXPECT_EQ(build_request(conn, req).max_response_size, 1024);
 }
 
 TEST(BuildRequestTest, PreservesDoubleSlashInPath) {
@@ -593,5 +699,57 @@ TEST(BuildRequestTest, ContentTypeForGETIfRequestContentTypeIsSet) {
     };
     auto r = build_request(conn, req);
     EXPECT_EQ(find_header(r.headers, "Content-Type"), "Content-Type: application/xml");
+}
+
+/// @brief it should send a Content-Type header that the user sets in place of the
+/// content type of the request body.
+TEST(BuildRequestTest, UserContentTypeWinsOverRequestContentType) {
+    auto conn = ConnectionConfig(
+        x::json::Parser(json{{"base_url", "http://example.com"}})
+    );
+    RequestConfig req{
+        .method = Method::POST,
+        .path = "/",
+        .headers = {{"Content-Type", "application/x-www-form-urlencoded"}},
+        .request_content_type = "text/plain",
+    };
+    auto r = build_request(conn, req);
+    EXPECT_EQ(
+        r.headers,
+        std::vector<std::string>{"Content-Type: application/x-www-form-urlencoded"}
+    );
+}
+
+/// @brief it should match a Content-Type header that the user sets in any letter case.
+TEST(BuildRequestTest, UserContentTypeMatchesInAnyCase) {
+    auto conn = ConnectionConfig(
+        x::json::Parser(json{{"base_url", "http://example.com"}})
+    );
+    RequestConfig req{
+        .method = Method::POST,
+        .path = "/",
+        .headers = {{"content-TYPE", "application/x-www-form-urlencoded"}},
+        .request_content_type = "text/plain",
+    };
+    auto r = build_request(conn, req);
+    EXPECT_EQ(
+        r.headers,
+        std::vector<std::string>{"content-TYPE: application/x-www-form-urlencoded"}
+    );
+}
+
+/// @brief it should send a Content-Type header that the user sets on a request with no
+/// body.
+TEST(BuildRequestTest, UserContentTypeOnRequestWithNoBody) {
+    auto conn = ConnectionConfig(
+        x::json::Parser(json{{"base_url", "http://example.com"}})
+    );
+    RequestConfig req{
+        .method = Method::GET,
+        .path = "/",
+        .headers = {{"Content-Type", "application/json"}},
+    };
+    auto r = build_request(conn, req);
+    EXPECT_EQ(r.headers, std::vector<std::string>{"Content-Type: application/json"});
 }
 }

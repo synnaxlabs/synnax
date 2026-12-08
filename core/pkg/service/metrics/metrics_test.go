@@ -12,17 +12,24 @@ package metrics_test
 import (
 	"context"
 	"fmt"
+	"math"
+	"os"
+	"runtime"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/metrics"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -32,79 +39,78 @@ var _ = Describe("Metrics", func() {
 	Describe("Service Creation", func() {
 		It("Should create a service with valid configuration", func(ctx SpecContext) {
 			svc := MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
+				Status:             statusSvc,
 				Channel:            channelSvc,
 				Group:              groupSvc,
-				Ontology:           otg,
 				Framer:             framerSvc,
 				DB:                 dist.DB,
-				HostProvider:       dist.Cluster,
+				HostKey:            dist.Identity.HostKey,
 				Storage:            dist.Storage,
-				CollectionInterval: 5 * time.Second,
+				CollectionInterval: 100 * time.Millisecond,
 			}))
 			Expect(svc.Close()).To(Succeed())
 		})
 		It("Should fail with missing Channel service", func(ctx SpecContext) {
 			Expect(metrics.OpenService(ctx, metrics.ServiceConfig{
-				Framer:       framerSvc,
-				HostProvider: dist.Cluster,
-				Storage:      dist.Storage,
+				Status:  statusSvc,
+				Framer:  framerSvc,
+				HostKey: dist.Identity.HostKey,
+				Storage: dist.Storage,
 			})).Error().To(MatchError(ContainSubstring("channel: must be non-nil")))
 		})
 		It("Should fail with missing Framer service", func(ctx SpecContext) {
 			Expect(metrics.OpenService(ctx, metrics.ServiceConfig{
-				Channel:      channelSvc,
-				HostProvider: dist.Cluster,
-				Storage:      dist.Storage,
+				Status:  statusSvc,
+				Channel: channelSvc,
+				HostKey: dist.Identity.HostKey,
+				Storage: dist.Storage,
 			})).Error().To(MatchError(ContainSubstring("framer: must be non-nil")))
 		})
-		It("Should fail with missing HostProvider", func(ctx SpecContext) {
+		It("Should fail with a missing host key", func(ctx SpecContext) {
 			Expect(metrics.OpenService(ctx, metrics.ServiceConfig{
+				Status:  statusSvc,
 				Channel: channelSvc,
 				Framer:  framerSvc,
 				Storage: dist.Storage,
-			})).Error().To(MatchError(ContainSubstring("host_provider: must be non-nil")))
+			})).Error().To(MatchError(ContainSubstring("host_key: must be non-zero")))
 		})
 		It("Should fail with missing Storage", func(ctx SpecContext) {
 			Expect(metrics.OpenService(ctx, metrics.ServiceConfig{
-				Channel:      channelSvc,
-				Framer:       framerSvc,
-				HostProvider: dist.Cluster,
+				Status:  statusSvc,
+				Channel: channelSvc,
+				Framer:  framerSvc,
+				HostKey: dist.Identity.HostKey,
 			})).Error().To(MatchError(ContainSubstring("storage: must be non-nil")))
 		})
-		It("Should apply default collection interval", func(ctx SpecContext) {
+		It("Should apply default collection interval", func() {
 			cfg := metrics.DefaultServiceConfig.Override(metrics.ServiceConfig{
-				Channel:      channelSvc,
-				Framer:       framerSvc,
-				HostProvider: dist.Cluster,
-				Storage:      dist.Storage,
+				Status:  statusSvc,
+				Channel: channelSvc,
+				Framer:  framerSvc,
+				HostKey: dist.Identity.HostKey,
+				Storage: dist.Storage,
 			})
 			Expect(cfg.CollectionInterval).To(Equal(2 * time.Second))
 		})
 	})
 	Describe("Channel Creation", func() {
-		var (
-			svc   *metrics.Service
-			names []string
-		)
-		// context.Background() is used because svc is stored in a shared var
-		// used by It blocks, so the context must outlive JustBeforeEach.
+		var names []string
+		// context.Background() is used because the service must outlive
+		// JustBeforeEach.
 		JustBeforeEach(func() {
-			svc = MustSucceed(
+			MustOpen(
 				metrics.OpenService(context.Background(), metrics.ServiceConfig{
+					Status:             statusSvc,
 					Channel:            channelSvc,
 					Group:              groupSvc,
-					Ontology:           otg,
 					Framer:             framerSvc,
-					HostProvider:       dist.Cluster,
+					HostKey:            dist.Identity.HostKey,
 					DB:                 dist.DB,
 					Storage:            dist.Storage,
 					CollectionInterval: 100 * time.Millisecond,
 				}),
 			)
-			names = getNames(dist.Cluster.HostKey())
-		})
-		JustAfterEach(func(ctx SpecContext) {
-			Expect(svc.Close()).To(Succeed())
+			names = getNames(dist.Identity.HostKey)
 		})
 		It("Should create index channel with correct naming", func(ctx SpecContext) {
 			expectedName := names[0]
@@ -112,7 +118,7 @@ var _ = Describe("Metrics", func() {
 			Expect(channelSvc.NewRetrieve().
 				Where(channel.MatchNames(expectedName)).
 				Entry(&ch).
-				Exec(ctx, nil),
+				Exec(ctx, dist.DB),
 			).To(Succeed())
 			Expect(ch.Name).To(Equal(expectedName))
 			Expect(ch.DataType).To(Equal(telem.TimestampT))
@@ -124,7 +130,7 @@ var _ = Describe("Metrics", func() {
 			Expect(channelSvc.NewRetrieve().
 				Where(channel.MatchNames(expectedName)).
 				Entry(&ch).
-				Exec(ctx, nil),
+				Exec(ctx, dist.DB),
 			).To(Succeed())
 			Expect(ch.Name).To(Equal(expectedName))
 			Expect(ch.DataType).To(Equal(telem.Float32T))
@@ -136,7 +142,7 @@ var _ = Describe("Metrics", func() {
 			Expect(channelSvc.NewRetrieve().
 				Where(channel.MatchNames(expectedName)).
 				Entry(&ch).
-				Exec(ctx, nil),
+				Exec(ctx, dist.DB),
 			).To(Succeed())
 			Expect(ch.Name).To(Equal(expectedName))
 			Expect(ch.DataType).To(Equal(telem.Float32T))
@@ -150,7 +156,7 @@ var _ = Describe("Metrics", func() {
 				Expect(channelSvc.NewRetrieve().
 					Where(channel.MatchNames(expectedName)).
 					Entry(&ch).
-					Exec(ctx, nil),
+					Exec(ctx, dist.DB),
 				).To(Succeed())
 				Expect(ch.Name).To(Equal(expectedName))
 				Expect(ch.DataType).To(Equal(telem.Float32T))
@@ -163,7 +169,7 @@ var _ = Describe("Metrics", func() {
 			Expect(channelSvc.NewRetrieve().
 				Where(channel.MatchNames(expectedName)).
 				Entry(&ch).
-				Exec(ctx, nil),
+				Exec(ctx, dist.DB),
 			).To(Succeed())
 			Expect(ch.Name).To(Equal(expectedName))
 			Expect(ch.DataType).To(Equal(telem.Float32T))
@@ -175,7 +181,7 @@ var _ = Describe("Metrics", func() {
 			Expect(channelSvc.NewRetrieve().
 				Where(channel.MatchNames(expectedName)).
 				Entry(&ch).
-				Exec(ctx, nil),
+				Exec(ctx, dist.DB),
 			).To(Succeed())
 			Expect(ch.Name).To(Equal(expectedName))
 			Expect(ch.DataType).To(Equal(telem.Float32T))
@@ -183,11 +189,11 @@ var _ = Describe("Metrics", func() {
 		})
 		It("Should reuse existing channels", func(ctx SpecContext) {
 			svc2 := MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
+				Status:             statusSvc,
 				Channel:            channelSvc,
 				Group:              groupSvc,
-				Ontology:           otg,
 				Framer:             framerSvc,
-				HostProvider:       dist.Cluster,
+				HostKey:            dist.Identity.HostKey,
 				DB:                 dist.DB,
 				Storage:            dist.Storage,
 				CollectionInterval: 100 * time.Millisecond,
@@ -197,200 +203,277 @@ var _ = Describe("Metrics", func() {
 				NewRetrieve().
 				Where(channel.MatchNames(names...)).
 				Entries(&channels).
-				Exec(ctx, nil),
+				Exec(ctx, dist.DB),
 			).To(Succeed())
 			Expect(channels).To(HaveLen(len(names)))
 			Expect(svc2.Close()).To(Succeed())
 		})
 	})
-	Describe("Group Relationship Persistence", func() {
-		It(
-			"Should not re-attach a channel to the metrics group if it was moved to a different group",
-			func(ctx SpecContext) {
-				names := getNames(dist.Cluster.HostKey())
-				svc := MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
-					Channel:            channelSvc,
-					Group:              groupSvc,
-					Ontology:           otg,
-					Framer:             framerSvc,
-					HostProvider:       dist.Cluster,
-					DB:                 dist.DB,
-					Storage:            dist.Storage,
-					CollectionInterval: 100 * time.Millisecond,
-				}))
-
-				var cpuChannel channel.Channel
-				Expect(channelSvc.NewRetrieve().
-					Where(channel.MatchNames(names[1])).
-					Entry(&cpuChannel).
-					Exec(ctx, nil),
-				).To(Succeed())
-
-				newGroup := MustSucceed(groupSvc.CreateOrRetrieve(
-					ctx, "Custom Metrics Group", channelSvc.Group().OntologyID(),
-				))
-
-				metricsGroup := MustSucceed(groupSvc.CreateOrRetrieve(
-					ctx, "Metrics", channelSvc.Group().OntologyID(),
-				))
-				otgWriter := otg.NewWriter(nil)
-				Expect(otgWriter.DeleteRelationships(ctx, ontology.Relationship{
-					From: metricsGroup.OntologyID(),
-					Type: ontology.RelationshipTypeParentOf,
-					To:   cpuChannel.OntologyID(),
-				})).To(Succeed())
-
-				Expect(otgWriter.DefineRelationships(
-					ctx,
-					newGroup.OntologyID(),
-					ontology.RelationshipTypeParentOf,
-					cpuChannel.OntologyID(),
-				)).To(Succeed())
-
-				var parents []ontology.Resource
-				Expect(otg.NewRetrieve().
-					WhereIDs(cpuChannel.OntologyID()).
-					TraverseTo(ontology.ParentsTraverser).
-					WhereTypes(ontology.ResourceTypeGroup).
-					Entries(&parents).
-					Exec(ctx, nil),
-				).To(Succeed())
-				Expect(parents).To(HaveLen(1))
-				Expect(parents[0].ID).To(Equal(newGroup.OntologyID()))
-
-				Expect(svc.Close()).To(Succeed())
-
-				svc = MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
-					Channel:            channelSvc,
-					Group:              groupSvc,
-					Ontology:           otg,
-					Framer:             framerSvc,
-					HostProvider:       dist.Cluster,
-					DB:                 dist.DB,
-					Storage:            dist.Storage,
-					CollectionInterval: 100 * time.Millisecond,
-				}))
-
-				var parentsAfterReopen []ontology.Resource
-				Expect(otg.NewRetrieve().
-					WhereIDs(cpuChannel.OntologyID()).
-					TraverseTo(ontology.ParentsTraverser).
-					WhereTypes(ontology.ResourceTypeGroup).
-					Entries(&parentsAfterReopen).
-					Exec(ctx, nil),
-				).To(Succeed())
-				Expect(parentsAfterReopen).To(HaveLen(1))
-				Expect(parentsAfterReopen[0].ID).To(Equal(newGroup.OntologyID()))
-
-				Expect(svc.Close()).To(Succeed())
-			},
-		)
-		It(
-			"Should attach channels to the metrics group if they have no group relationship",
-			func(ctx SpecContext) {
-				names := getNames(dist.Cluster.HostKey())
-				svc := MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
-					Channel:            channelSvc,
-					Group:              groupSvc,
-					Ontology:           otg,
-					Framer:             framerSvc,
-					HostProvider:       dist.Cluster,
-					DB:                 dist.DB,
-					Storage:            dist.Storage,
-					CollectionInterval: 100 * time.Millisecond,
-				}))
-
-				var memChannel channel.Channel
-				Expect(channelSvc.NewRetrieve().
-					Where(channel.MatchNames(names[2])).
-					Entry(&memChannel).
-					Exec(ctx, nil),
-				).To(Succeed())
-
-				metricsGroup := MustSucceed(groupSvc.CreateOrRetrieve(
-					ctx, "Metrics", channelSvc.Group().OntologyID(),
-				))
-
-				otgWriter := otg.NewWriter(nil)
-				Expect(otgWriter.DeleteRelationships(ctx, ontology.Relationship{
-					From: metricsGroup.OntologyID(),
-					Type: ontology.RelationshipTypeParentOf,
-					To:   memChannel.OntologyID(),
-				})).To(Succeed())
-
-				var parentsBefore []ontology.Resource
-				Expect(otg.NewRetrieve().
-					WhereIDs(memChannel.OntologyID()).
-					TraverseTo(ontology.ParentsTraverser).
-					WhereTypes(ontology.ResourceTypeGroup).
-					Entries(&parentsBefore).
-					Exec(ctx, nil),
-				).To(Succeed())
-				Expect(parentsBefore).To(BeEmpty())
-
-				Expect(svc.Close()).To(Succeed())
-
-				svc = MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
-					Channel:            channelSvc,
-					Group:              groupSvc,
-					Ontology:           otg,
-					Framer:             framerSvc,
-					HostProvider:       dist.Cluster,
-					DB:                 dist.DB,
-					Storage:            dist.Storage,
-					CollectionInterval: 100 * time.Millisecond,
-				}))
-
-				var parentsAfterReopen []ontology.Resource
-				Expect(otg.NewRetrieve().
-					WhereIDs(memChannel.OntologyID()).
-					TraverseTo(ontology.ParentsTraverser).
-					WhereTypes(ontology.ResourceTypeGroup).
-					Entries(&parentsAfterReopen).
-					Exec(ctx, nil),
-				).To(Succeed())
-				Expect(parentsAfterReopen).To(HaveLen(1))
-				Expect(parentsAfterReopen[0].ID).To(Equal(metricsGroup.OntologyID()))
-
-				Expect(svc.Close()).To(Succeed())
-			},
-		)
-	})
-	Describe("Writer Control Subject", func() {
-		It("Should name the writer after the host node", func(ctx SpecContext) {
-			MustOpen(metrics.OpenService(ctx, metrics.ServiceConfig{
+	Describe("Group", func() {
+		open := func(ctx context.Context) *metrics.Service {
+			GinkgoHelper()
+			return MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
+				Status:             statusSvc,
 				Channel:            channelSvc,
 				Group:              groupSvc,
-				Ontology:           otg,
 				Framer:             framerSvc,
-				HostProvider:       dist.Cluster,
+				HostKey:            dist.Identity.HostKey,
 				DB:                 dist.DB,
 				Storage:            dist.Storage,
 				CollectionInterval: 100 * time.Millisecond,
 			}))
-			Eventually(func() []string {
-				states := dist.Storage.TS.ControlStates()
-				holders := make([]string, 0, len(states.Transfers))
-				for _, t := range states.Transfers {
-					if t.To != nil {
-						holders = append(holders, t.To.Subject.Name)
-					}
+		}
+		retrieve := func(ctx context.Context, name string) channel.Channel {
+			GinkgoHelper()
+			var ch channel.Channel
+			Expect(channelSvc.NewRetrieve().
+				Where(channel.MatchNames(name)).
+				Entry(&ch).
+				Exec(ctx, dist.DB)).To(Succeed())
+			return ch
+		}
+
+		It(
+			"Should create its channels in a top-level Metrics channel group",
+			func(ctx SpecContext) {
+				svc := open(ctx)
+				metricsGroup := MustSucceed(
+					groupSvc.CreateOrRetrieve(ctx, "Metrics", resource.TypeChannel),
+				)
+				Expect(retrieve(ctx, getNames(dist.Identity.HostKey)[1]).Group).
+					To(Equal(&metricsGroup.Key))
+				Expect(svc.Close()).To(Succeed())
+			},
+		)
+
+		It(
+			"Should create its index channels in the Metrics group",
+			func(ctx SpecContext) {
+				DeferCleanup(open(ctx).Close)
+				metricsGroup := MustSucceed(
+					groupSvc.CreateOrRetrieve(ctx, "Metrics", resource.TypeChannel),
+				)
+				names := getNames(dist.Identity.HostKey)
+				for _, name := range []string{names[0], names[3] + "_time"} {
+					Expect(retrieve(ctx, name).Group).To(Equal(&metricsGroup.Key), name)
 				}
-				return holders
-			}).Should(ContainElement(fmt.Sprintf(
-				"Node %v Metrics Writer", dist.Cluster.HostKey(),
-			)))
+			},
+		)
+
+		It("Should keep a channel in the group it was moved to", func(ctx SpecContext) {
+			names := getNames(dist.Identity.HostKey)
+			svc := open(ctx)
+			mem := retrieve(ctx, names[2])
+			custom := MustSucceed(groupSvc.CreateOrRetrieve(
+				ctx, "Custom Metrics Group", resource.TypeChannel,
+			))
+			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).SetGroup(ctx, &custom.Key, mem.Key())
+			})).
+				To(Succeed())
+			Expect(svc.Close()).To(Succeed())
+			svc = open(ctx)
+			Expect(retrieve(ctx, names[2]).Group).To(Equal(&custom.Key))
+			Expect(svc.Close()).To(Succeed())
+		})
+
+		It("Should report one status while a calculated metric does not compile, and "+
+			"clear it once the metric compiles", func(ctx SpecContext) {
+			names := getNames(dist.Identity.HostKey)
+			Expect(open(ctx).Close()).To(Succeed())
+			ts := retrieve(ctx, names[4])
+			total := retrieve(ctx, names[3])
+			text := channel.Channel{
+				Name:       ts.Name,
+				DataType:   telem.StringT,
+				LocalIndex: ts.LocalIndex,
+			}
+			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				w := channelSvc.NewWriter(tx)
+				if err := w.Delete(ctx, ts.Key(), false); err != nil {
+					return err
+				}
+				if err := w.Delete(ctx, total.Key(), false); err != nil {
+					return err
+				}
+				return w.Create(ctx, &text)
+			})).To(Succeed())
+			deleteText := func(ctx SpecContext) {
+				GinkgoHelper()
+				Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Delete(ctx, text.Key(), false)
+				})).To(Succeed())
+			}
+			DeferCleanup(func(ctx SpecContext) {
+				deleteText(ctx)
+				Expect(open(ctx).Close()).To(Succeed())
+			})
+			failures := func(ctx SpecContext) []status.Status[any] {
+				GinkgoHelper()
+				var all []status.Status[any]
+				Expect(statusSvc.NewRetrieve[any]().Entries(&all).Exec(ctx, dist.DB)).
+					To(Succeed())
+				return lo.Filter(all, func(s status.Status[any], _ int) bool {
+					return s.Message == "Failed to create calculated metrics"
+				})
+			}
+			Expect(open(ctx).Close()).To(Succeed())
+			Expect(open(ctx).Close()).To(Succeed())
+			st := failures(ctx)
+			Expect(st).To(HaveLen(1))
+			Expect(st[0].Variant).To(Equal(status.VariantError))
+			Expect(st[0].Description).To(ContainSubstring(
+				"type mismatch: cannot use str and f32 in + operation",
+			))
+			deleteText(ctx)
+			Expect(open(ctx).Close()).To(Succeed())
+			Expect(failures(ctx)).To(BeEmpty())
+		})
+	})
+	Describe("Run", func() {
+		var svc *metrics.Service
+		BeforeEach(func(ctx SpecContext) {
+			svc = MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
+				Status:             statusSvc,
+				Channel:            channelSvc,
+				Group:              groupSvc,
+				Framer:             framerSvc,
+				HostKey:            dist.Identity.HostKey,
+				DB:                 dist.DB,
+				Storage:            dist.Storage,
+				CollectionInterval: 10 * time.Millisecond,
+			}))
+		})
+		It("Should return an error when called twice", func(ctx SpecContext) {
+			stop := StartRun(svc.Run)
+			Expect(svc.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+			stop()
+			Expect(svc.Close()).To(Succeed())
+		})
+		It("Should return an error when called after Close", func(ctx SpecContext) {
+			Expect(svc.Close()).To(Succeed())
+			Expect(svc.Run(ctx)).
+				To(MatchError(ContainSubstring("run called after close")))
+		})
+		It("Should keep the metrics it wrote after Close", func(ctx SpecContext) {
+			var idx channel.Channel
+			Expect(channelSvc.NewRetrieve().
+				Where(channel.MatchNames(getNames(dist.Identity.HostKey)[0])).
+				Entry(&idx).
+				Exec(ctx, dist.DB)).To(Succeed())
+			tr := telem.TimeRange{Start: telem.Now(), End: telem.TimeStampMax}
+			read := func() int64 {
+				return MustSucceed(
+					dist.Storage.TS.Read(ctx, tr, uint32(idx.Key())),
+				).Len()
+			}
+			errs := make(chan error, 1)
+			go func() { errs <- svc.Run(ctx) }()
+			Eventually(read).Should(BeNumerically(">", 0))
+			Expect(svc.Close()).To(Succeed())
+			Eventually(errs).Should(Receive(BeNil()))
+			Expect(read()).To(BeNumerically(">", 0))
+		})
+		It("Should return nil when ctx ends before it starts", func(ctx SpecContext) {
+			runCtx, cancel := context.WithCancel(ctx)
+			cancel()
+			Expect(svc.Run(runCtx)).To(Succeed())
+			Expect(svc.Close()).To(Succeed())
+		})
+	})
+	Describe("Close", func() {
+		It(
+			"Should write each collected frame before Close returns",
+			func(ctx SpecContext) {
+				ticks := make(chan time.Time)
+				svc := MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
+					Channel:            channelSvc,
+					Group:              groupSvc,
+					Framer:             framerSvc,
+					HostKey:            dist.Identity.HostKey,
+					DB:                 dist.DB,
+					Storage:            dist.Storage,
+					Status:             statusSvc,
+					CollectionInterval: 10 * time.Millisecond,
+					NewTicker: func(time.Duration) (<-chan time.Time, func()) {
+						return ticks, func() {}
+					},
+				}))
+				var idx channel.Channel
+				Expect(channelSvc.NewRetrieve().
+					Where(channel.MatchNames(getNames(dist.Identity.HostKey)[0])).
+					Entry(&idx).
+					Exec(ctx, dist.DB)).To(Succeed())
+				tr := telem.TimeRange{Start: telem.Now(), End: telem.TimeStampMax}
+				errs := make(chan error, 1)
+				go func() { errs <- svc.Run(ctx) }()
+				const count = 5
+				for range count {
+					ticks <- time.Time{}
+				}
+				Expect(svc.Close()).To(Succeed())
+				Eventually(errs).Should(Receive(BeNil()))
+				Expect(
+					MustSucceed(dist.Storage.TS.Read(ctx, tr, uint32(idx.Key()))).Len(),
+				).
+					To(BeEquivalentTo(count))
+			},
+		)
+	})
+	Describe("Writer Control Subject", func() {
+		var (
+			svc    *metrics.Service
+			holder string
+		)
+		holders := func() []string {
+			states := dist.Framer.ControlStates()
+			names := make([]string, 0, len(states))
+			for _, s := range states {
+				names = append(names, s.Subject.Name)
+			}
+			return names
+		}
+		BeforeEach(func(ctx SpecContext) {
+			svc = MustOpen(metrics.OpenService(ctx, metrics.ServiceConfig{
+				Status:             statusSvc,
+				Channel:            channelSvc,
+				Group:              groupSvc,
+				Framer:             framerSvc,
+				HostKey:            dist.Identity.HostKey,
+				DB:                 dist.DB,
+				Storage:            dist.Storage,
+				CollectionInterval: 100 * time.Millisecond,
+			}))
+			holder = fmt.Sprintf("Node %v Metrics Writer", dist.Identity.HostKey)
+		})
+		It("Should name the writer after the host node", func() {
+			StartRun(svc.Run)
+			Eventually(holders).Should(ContainElement(holder))
+		})
+		It("Should hold control only while Run runs", func() {
+			Expect(holders()).ToNot(ContainElement(holder))
+			stop := StartRun(svc.Run)
+			Eventually(holders).Should(ContainElement(holder))
+			stop()
+			Expect(holders()).ToNot(ContainElement(holder))
+		})
+		It("Should stop Run and release control on Close", func(ctx SpecContext) {
+			errs := make(chan error, 1)
+			go func() { errs <- svc.Run(ctx) }()
+			Eventually(holders).Should(ContainElement(holder))
+			Expect(svc.Close()).To(Succeed())
+			Eventually(errs).Should(Receive(BeNil()))
+			Expect(holders()).ToNot(ContainElement(holder))
 		})
 	})
 	Describe("Metric Collection", func() {
 		var (
-			svc       *metrics.Service
 			streamer  framer.Streamer
 			requests  confluence.Inlet[framer.StreamerRequest]
 			responses confluence.Outlet[framer.StreamerResponse]
 		)
-		// context.Background() is used because svc, streamer, etc. are stored in
-		// shared vars used by It blocks, so the context must outlive BeforeEach.
+		// context.Background() is used because the service and streamer are used by It
+		// blocks, so the context must outlive BeforeEach.
 		BeforeEach(func() {
 			ctx := context.Background()
 			// Write some data to time-series database so disk size metrics are non-zero
@@ -399,20 +482,25 @@ var _ = Describe("Metrics", func() {
 				DataType: telem.TimestampT,
 				IsIndex:  true,
 			}
-			Expect(channelSvc.NewWriter(nil).Create(
-				ctx, indexCh, channel.RetrieveIfNameExists(),
-			)).To(Succeed())
+			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(
+					ctx, indexCh, channel.RetrieveIfNameExists(),
+				)
+			})).To(Succeed())
 			dataCh := &channel.Channel{
 				Name:       "metrics_test_data",
 				DataType:   telem.Float32T,
 				LocalIndex: indexCh.LocalKey,
 			}
-			Expect(channelSvc.NewWriter(nil).Create(
-				ctx, dataCh, channel.RetrieveIfNameExists(),
-			)).To(Succeed())
+			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(
+					ctx, dataCh, channel.RetrieveIfNameExists(),
+				)
+			})).To(Succeed())
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  []channel.Key{indexCh.Key(), dataCh.Key()},
+				Start:          telem.Now(),
+				Keys:           []channel.Key{indexCh.Key(), dataCh.Key()},
+				ControlSubject: testSubject,
 			}))
 			now := telem.Now()
 			fr := frame.NewUnary(indexCh.Key(), telem.NewSeriesV(now, now+telem.MillisecondTS, now+2*telem.MillisecondTS)).
@@ -420,43 +508,44 @@ var _ = Describe("Metrics", func() {
 			MustSucceed(w.Write(fr))
 			Expect(w.Close()).To(Succeed())
 
-			svc = MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
+			svc := MustOpen(metrics.OpenService(ctx, metrics.ServiceConfig{
+				Status:             statusSvc,
 				Channel:            channelSvc,
 				Group:              groupSvc,
-				Ontology:           otg,
 				DB:                 dist.DB,
 				Framer:             framerSvc,
-				HostProvider:       dist.Cluster,
+				HostKey:            dist.Identity.HostKey,
 				Storage:            dist.Storage,
 				CollectionInterval: 50 * time.Millisecond,
 			}))
+			StartRun(svc.Run)
 			var channels []channel.Channel
-			names := getNames(dist.Cluster.HostKey())
+			names := getNames(dist.Identity.HostKey)
 			Expect(channelSvc.NewRetrieve().
 				Where(channel.MatchNames(names...)).
 				Entries(&channels).
-				Exec(ctx, nil),
+				Exec(ctx, dist.DB),
 			).To(Succeed())
 			Expect(channels).To(HaveLen(len(names)))
 			streamer = MustSucceed(framerSvc.NewStreamer(ctx, framer.StreamerConfig{
 				Keys: channel.KeysFromChannels(channels),
 			}))
-			sCtx := signal.Wrap(ctx)
-			requests, responses = confluence.Attach(streamer)
+			sCtx, cancel := signal.WithCancel(ctx)
+			DeferCleanup(cancel)
+			requests, responses = confluencetestutil.Attach(streamer)
 			streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 		})
-		AfterEach(func(ctx SpecContext) {
+		AfterEach(func() {
 			requests.Close()
 			Eventually(responses.Outlet()).Should(BeClosed())
-			Expect(svc.Close()).To(Succeed())
 		})
 		It("Should write metrics at configured interval", func(ctx SpecContext) {
-			names := getNames(dist.Cluster.HostKey())
+			names := getNames(dist.Identity.HostKey)
 			var channels []channel.Channel
 			Expect(channelSvc.NewRetrieve().
 				Where(channel.MatchNames(names...)).
 				Entries(&channels).
-				Exec(ctx, nil),
+				Exec(ctx, dist.DB),
 			).To(Succeed())
 			keyByName := make(map[string]channel.Key, len(channels))
 			for _, ch := range channels {
@@ -517,6 +606,78 @@ var _ = Describe("Metrics", func() {
 			totalSize := totalSizeSeries.ValueAt[float32](0)
 			Expect(totalSize).To(BeNumerically("~", tsSize+kvSize, 0.0001))
 		})
+	})
+
+	Describe("Collection Failure", func() {
+		It(
+			"Should keep writing metrics after a metric fails to collect",
+			func(ctx SpecContext) {
+				if runtime.GOOS != "linux" {
+					Skip("gopsutil reads HOST_PROC only on Linux")
+				}
+				// gopsutil reads the host's process files from HOST_PROC, so an empty
+				// directory makes the CPU and memory metrics fail.
+				Expect(os.Setenv("HOST_PROC", GinkgoT().TempDir())).To(Succeed())
+				DeferCleanup(os.Unsetenv, "HOST_PROC")
+				names := getNames(dist.Identity.HostKey)
+				svc := MustOpen(metrics.OpenService(ctx, metrics.ServiceConfig{
+					Status:             statusSvc,
+					Channel:            channelSvc,
+					Group:              groupSvc,
+					DB:                 dist.DB,
+					Framer:             framerSvc,
+					HostKey:            dist.Identity.HostKey,
+					Storage:            dist.Storage,
+					CollectionInterval: 20 * time.Millisecond,
+				}))
+				StartRun(svc.Run)
+				var channels []channel.Channel
+				Expect(channelSvc.NewRetrieve().
+					Where(channel.MatchNames(names[1], names[2], names[4])).
+					Entries(&channels).
+					Exec(ctx, dist.DB)).To(Succeed())
+				Expect(channels).To(HaveLen(3))
+				keyByName := make(map[string]channel.Key, len(channels))
+				for _, ch := range channels {
+					keyByName[ch.Name] = ch.Key()
+				}
+				streamer := MustSucceed(
+					framerSvc.NewStreamer(ctx, framer.StreamerConfig{
+						Keys: channel.KeysFromChannels(channels),
+					}),
+				)
+				sCtx, cancel := signal.WithCancel(context.Background())
+				DeferCleanup(cancel)
+				requests, responses := confluencetestutil.Attach(streamer)
+				streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+				DeferCleanup(func() {
+					requests.Close()
+					Eventually(responses.Outlet()).Should(BeClosed())
+				})
+				value := func(g Gomega, fr framer.Frame, name string) float32 {
+					s := fr.Get(keyByName[name])
+					g.Expect(s.Series).ToNot(BeEmpty())
+					return s.Series[0].ValueAt[float32](0)
+				}
+				Eventually(func(g Gomega) {
+					var res framer.StreamerResponse
+					g.Eventually(responses.Outlet()).Should(Receive(&res))
+					g.Expect(math.IsNaN(float64(value(g, res.Frame, names[1])))).
+						To(BeTrue())
+					g.Expect(math.IsNaN(float64(value(g, res.Frame, names[2])))).
+						To(BeTrue())
+					g.Expect(value(g, res.Frame, names[4])).To(BeNumerically(">", 0))
+				}).Should(Succeed())
+				Expect(os.Unsetenv("HOST_PROC")).To(Succeed())
+				Eventually(func(g Gomega) {
+					var res framer.StreamerResponse
+					g.Eventually(responses.Outlet()).Should(Receive(&res))
+					mem := value(g, res.Frame, names[2])
+					g.Expect(mem).To(BeNumerically(">=", 0))
+					g.Expect(mem).To(BeNumerically("<=", 100))
+				}).Should(Succeed())
+			},
+		)
 	})
 })
 

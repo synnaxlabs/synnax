@@ -42,7 +42,7 @@ TimeRange struct {
 Window union on variant {
     dynamic {
         time_span TimeSpan = 0 {
-            @doc value "is the span of the window, which ends now."
+            @doc value "is the span of the window, which ends at the newest sample."
         }
 
         @doc value "is a rolling window."
@@ -55,15 +55,17 @@ Window union on variant {
         @doc value "is a fixed window."
     }
 
-    @doc value  "is a window of time: a rolling span that ends now, or a fixed range."
+    @doc value  "is a window of time: a rolling span or a fixed range."
     @go marshal
 }
 
 Rate float64 {
-    @doc value """
+    @doc value    """
         is a data sampling rate expressed in Hertz (Hz). Used to specify acquisition
-        frequencies and calculate sample counts over time intervals.
+        frequencies and calculate sample counts over time intervals. A rate is never
+        negative.
     """
+    @validate min 0
 }
 
 Size int64 {
@@ -81,21 +83,125 @@ DataType string {
     """
 }
 
+DataTypeName enum {
+    float64   = "float64" {
+        @doc value "is a 64-bit float."
+    }
+    float32   = "float32" {
+        @doc value "is a 32-bit float."
+    }
+    int64     = "int64" {
+        @doc value "is a signed 64-bit integer."
+    }
+    int32     = "int32" {
+        @doc value "is a signed 32-bit integer."
+    }
+    int16     = "int16" {
+        @doc value "is a signed 16-bit integer."
+    }
+    int8      = "int8" {
+        @doc value "is a signed 8-bit integer."
+    }
+    uint64    = "uint64" {
+        @doc value "is an unsigned 64-bit integer."
+    }
+    uint32    = "uint32" {
+        @doc value "is an unsigned 32-bit integer."
+    }
+    uint16    = "uint16" {
+        @doc value "is an unsigned 16-bit integer."
+    }
+    uint8     = "uint8" {
+        @doc value "is an unsigned 8-bit integer."
+    }
+    timestamp = "timestamp" {
+        @doc value "is a nanosecond timestamp in 64 bits."
+    }
+    uuid      = "uuid" {
+        @doc value "is a 128-bit UUID."
+    }
+    boolean   = "boolean" {
+        @doc value "is a boolean in 8 bits."
+    }
+    string    = "string" {
+        @doc value "is a UTF-8 string of any length."
+    }
+    json      = "json" {
+        @doc value "is a JSON document of any length."
+    }
+    bytes     = "bytes" {
+        @doc value "is a byte array of any length."
+    }
+
+    @doc value "names a data type."
+}
+
+FixedWidthDataType enum of DataTypeName {
+    float64
+    float32
+    int64
+    int32
+    int16
+    int8
+    uint64
+    uint32
+    uint16
+    uint8
+    timestamp
+    uuid
+    boolean
+
+    @doc value "is a data type whose samples all have the same byte size."
+}
+
+NumericDataType enum of FixedWidthDataType {
+    float64
+    float32
+    int64
+    int32
+    int16
+    int8
+    uint64
+    uint32
+    uint16
+    uint8
+
+    @doc value "is a fixed-width integer or float data type."
+}
+
 TimestampFormat enum {
-    iso         = "ISO"
-    isoDate     = "ISODate"
-    time        = "time"
-    preciseTime = "preciseTime"
-    date        = "date"
-    preciseDate = "preciseDate"
-    dateTime    = "dateTime"
+    iso         = "ISO" {
+        @doc value "renders the full ISO 8601 timestamp."
+    }
+    isoDate     = "ISODate" {
+        @doc value "renders only the date of the ISO 8601 form."
+    }
+    time        = "time" {
+        @doc value "renders the time of day to the second."
+    }
+    preciseTime = "preciseTime" {
+        @doc value "renders the time of day to the millisecond."
+    }
+    date        = "date" {
+        @doc value "renders the short month and the day."
+    }
+    preciseDate = "preciseDate" {
+        @doc value "renders the short month, the day, and the time to the millisecond."
+    }
+    dateTime    = "dateTime" {
+        @doc value "renders the short month, the day, and the time to the second."
+    }
 
     @doc value "is the rendered form of a timestamp displayed alongside a sample."
 }
 
 TimeZone enum {
-    local = "local"
-    utc   = "UTC"
+    local = "local" {
+        @doc value "renders the time in the local time zone."
+    }
+    utc   = "UTC" {
+        @doc value "renders the time in UTC."
+    }
 
     @doc value "is the time zone used when rendering timestamps."
 }

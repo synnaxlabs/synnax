@@ -7,91 +7,24 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ontology, table } from "@synnaxlabs/client";
+import { table } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Menu } from "@synnaxlabs/lyra/menu";
-import { Access, Mosaic, Table as Base } from "@synnaxlabs/pluto";
-import { array } from "@synnaxlabs/x";
+import { Table as Base } from "@synnaxlabs/pluto";
 
-import { ContextMenu } from "@/platform/context-menu";
-import { Core } from "@/platform/core";
-import { Export } from "@/platform/export";
+import { ContextMenu } from "@/feature/table/ContextMenu";
 import { Group } from "@/platform/group";
-import { Link } from "@/platform/link";
-import { Panel } from "@/platform/panel";
-import { Tree } from "@/platform/tree";
-import { Session } from "@/session";
+import type { Tree } from "@/platform/tree";
 
-const useDelete = Tree.createUseDelete({
-  type: "Table",
-  useUpdate: Base.useDelete,
-  convertKey: String,
-  beforeUpdate: async ({ data, store }) => {
-    store.dispatch(Session.Table.remove({ keys: array.toArray(data) }));
-    return data;
-  },
-});
-
-const useRename = Tree.createUseRename({
-  useUpdate: Base.useRename,
-  ontologyID: table.ontologyID,
-  convertKey: String,
-});
-
-const TreeContextMenu: Tree.ContextMenu = (props) => {
-  const {
-    selection: { ids, rootID },
-    state: { getResource, shape },
-  } = props;
-  const handleDelete = useDelete(props);
-  const handleLink = Core.useCopyLinkToClipboard();
-  const handleExport = Export.useResource();
-  const rename = useRename(props);
-  const group = Group.useCreateFromSelection();
-  const hasUpdatePermission = Access.useUpdateGranted(ids);
-  const hasDeletePermission = Access.useDeleteGranted(ids);
-  const firstID = ids[0];
-  const isSingle = ids.length === 1;
-  return (
-    <ContextMenu.Menu>
-      {hasUpdatePermission && (
-        <>
-          {isSingle && <ContextMenu.RenameItem onClick={rename} />}
-          <Group.ContextMenuItem
-            ids={ids}
-            shape={shape}
-            rootID={rootID}
-            onClick={() => group(props)}
-          />
-        </>
-      )}
-      <Menu.Divider />
-      {isSingle && (
-        <>
-          <Export.ContextMenuItem onClick={() => handleExport(firstID)} />
-          <Link.CopyContextMenuItem
-            onClick={() =>
-              handleLink({ name: getResource(firstID).name, ontologyID: firstID })
-            }
-          />
-          <Tree.CopyPropertiesContextMenuItem {...props} />
-        </>
-      )}
-      <Menu.Divider />
-      {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
-      <Menu.Divider />
-      <ContextMenu.ReloadConsoleItem />
-    </ContextMenu.Menu>
-  );
-};
-
-const TreeItem = Tree.createItem({
+const tree = Group.createPanelTree({
   type: "table",
+  typeName: "Table",
   icon: <Icon.Table />,
-  hasChildren: false,
-  useOnSelect: Panel.useOpenResource,
-  haulItems: ({ id }) => [Mosaic.createTabCreateHaulItem(ontology.idToString(id))],
-  ContextMenu: TreeContextMenu,
+  resourceID: table.resourceID,
+  useUpdate: Base.useRename,
+  ContextMenu,
+  retriever: (client) => client.tables,
 });
 
-export const TREE_ITEMS = { table: TreeItem } satisfies Tree.Items;
+export const GROUP_MEMBER = tree.GROUP_MEMBER;
+
+export const TREE_ITEMS = { table: tree.TreeItem } satisfies Tree.Items;

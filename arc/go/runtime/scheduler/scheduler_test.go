@@ -85,13 +85,9 @@ func (m *MockNode) IsOutputTruthy(idx int) bool {
 	return m.OutputTruthy[idx]
 }
 
-// markOnNext returns an OnNext callback that calls MarkChanged for the
-// given ordinal each time Next runs. Replaces the symbolic
-// MarkOnNext("name") form — the ordinal comes from the test's IR
-// declaration.
-func markOnNext(ordinal int) func(node.Context) {
-	return func(ctx node.Context) { ctx.MarkChanged(ordinal) }
-}
+// markOnNext is an OnNext callback that marks the first output changed each time Next
+// runs.
+func markOnNext(ctx node.Context) { ctx.MarkChanged(0) }
 
 // MockErrorHandler collects scheduler-reported errors for assertion.
 type MockErrorHandler struct {
@@ -108,11 +104,9 @@ func (h *MockErrorHandler) HandleError(_ context.Context, nodeKey string, err er
 	}{err, nodeKey})
 }
 
-// ----- IR construction helpers -----
-
 // stratum builds a Members slice from the given member list, representing
 // one execution stratum within a parallel scope.
-func stratum(members ...ir.Member) ir.Members { return ir.Members(members) }
+func stratum(members ...ir.Member) ir.Members { return members }
 
 // parallelScope composes a parallel+gated Scope from one or more strata.
 func parallelScope(key string, strata ...ir.Members) ir.Scope {
@@ -285,6 +279,13 @@ var _ = Describe("Scheduler", func() {
 	})
 
 	Describe("Construction", func() {
+		It("Should panic when a non-empty scope has no mode", func() {
+			prog := ir.IR{Root: ir.Scope{Key: "main"}}
+			Expect(func() { MustSucceed(scheduler.New(prog, nodes)) }).To(
+				PanicWith("scope main has no mode"),
+			)
+		})
+
 		It(
 			"Should run Next on an empty program without panicking",
 			func(ctx SpecContext) {
@@ -397,7 +398,7 @@ var _ = Describe("Scheduler", func() {
 			func(ctx SpecContext) {
 				nodeA := mock("A")
 				nodeB := mock("B")
-				nodeA.OnNext = markOnNext(0)
+				nodeA.OnNext = markOnNext
 				prog := programOf(
 					[]ir.Node{irNode("A", "output"), irNode("B")},
 					[]ir.Edge{continuousEdge("A", "output", "B", "input")},
@@ -1387,7 +1388,7 @@ var _ = Describe("Scheduler", func() {
 				nodeB := mock("B")
 				nodeC := mock("C")
 				// A declares two outputs ("x", "y"); only "x" (ordinal 0) fires.
-				nodeA.OnNext = markOnNext(0)
+				nodeA.OnNext = markOnNext
 				prog := programOf(
 					[]ir.Node{irNode("A", "x", "y"), irNode("B"), irNode("C")},
 					[]ir.Edge{
@@ -1421,7 +1422,7 @@ var _ = Describe("Scheduler", func() {
 				nodeA := mock("A")
 				nodeB := mock("B")
 				nodeC := mock("C")
-				nodeA.OnNext = markOnNext(0)
+				nodeA.OnNext = markOnNext
 				prog := programOf(
 					[]ir.Node{irNode("A", "output"), irNode("B"), irNode("C")},
 					[]ir.Edge{
@@ -1455,8 +1456,8 @@ var _ = Describe("Scheduler", func() {
 				nodeA := mock("A")
 				nodeB := mock("B")
 				nodeC := mock("C")
-				nodeA.OnNext = markOnNext(0)
-				nodeB.OnNext = markOnNext(0)
+				nodeA.OnNext = markOnNext
+				nodeB.OnNext = markOnNext
 				prog := programOf(
 					[]ir.Node{
 						irNode("A", "output"),
@@ -1495,8 +1496,8 @@ var _ = Describe("Scheduler", func() {
 				nodeA := mock("A")
 				nodeB := mock("B")
 				nodeC := mock("C")
-				nodeA.OnNext = markOnNext(0)
-				nodeB.OnNext = markOnNext(0)
+				nodeA.OnNext = markOnNext
+				nodeB.OnNext = markOnNext
 				prog := programOf(
 					[]ir.Node{
 						irNode("A", "output"),
@@ -1528,9 +1529,9 @@ var _ = Describe("Scheduler", func() {
 		)
 
 		It("Should execute a diamond graph's sink exactly once", func(ctx SpecContext) {
-			mock("A").OnNext = markOnNext(0)
-			mock("B").OnNext = markOnNext(0)
-			mock("C").OnNext = markOnNext(0)
+			mock("A").OnNext = markOnNext
+			mock("B").OnNext = markOnNext
+			mock("C").OnNext = markOnNext
 			nodeD := mock("D")
 			prog := programOf(
 				[]ir.Node{
@@ -1564,7 +1565,7 @@ var _ = Describe("Scheduler", func() {
 			func(ctx SpecContext) {
 				nodeA := mock("A")
 				nodeB := mock("B")
-				nodeA.OnNext = markOnNext(0)
+				nodeA.OnNext = markOnNext
 				prog := programOf(
 					[]ir.Node{irNode("A", "output"), irNode("B")},
 					nil,
@@ -1671,7 +1672,7 @@ var _ = Describe("Scheduler", func() {
 				// propagate the change.
 				nodeA := mock("A")
 				nodeB := mock("B")
-				nodeA.OnNext = markOnNext(0)
+				nodeA.OnNext = markOnNext
 				prog := programOf(
 					[]ir.Node{irNode("A", "output"), irNode("B")},
 					[]ir.Edge{continuousEdge("A", "output", "B", "in")},
@@ -2129,7 +2130,7 @@ var _ = Describe("Scheduler", func() {
 
 		It("Should tolerate a self-loop edge in phase 0", func(ctx SpecContext) {
 			nodeA := mock("A")
-			nodeA.OnNext = markOnNext(0)
+			nodeA.OnNext = markOnNext
 			prog := programOf(
 				[]ir.Node{irNode("A", "output")},
 				[]ir.Edge{continuousEdge("A", "output", "A", "in")},
@@ -2305,6 +2306,72 @@ var _ = Describe("Scheduler", func() {
 				)
 				Expect(nodeB.NextCalled).To(Equal(1))
 				Expect(nodeC.NextCalled).To(Equal(1))
+			},
+		)
+
+		It(
+			"Should not re-fire a once entry node when its scope re-activates",
+			func(ctx SpecContext) {
+				// Trigger marks on cycles 1 and 3; each mark activates main.
+				trigger := mock("trigger", true)
+				trigger.SuppressAutoMark = true
+				once := mock("once_node", true)
+				cycle := 0
+				trigger.OnNext = func(c node.Context) {
+					cycle++
+					c.MarkSelfChanged()
+					if cycle == 1 || cycle == 3 {
+						c.MarkChanged(0)
+					}
+				}
+				first := parallelScope(
+					"first",
+					stratum(ir.Member{NodeKey: new("once_node")}),
+				)
+				main := sequentialScope("main",
+					[]ir.Member{{Scope: &first}},
+					ir.Transition{
+						On:     ir.Handle{Node: "once_node", Param: "output"},
+						Kind:   ir.EdgeKindConditional,
+						Target: exitTarget(),
+					},
+				)
+				main.Activations = []ir.Activation{{
+					On:   ir.Handle{Node: "trigger", Param: "output"},
+					Kind: ir.EdgeKindConditional,
+				}}
+				// An entry node feeding a stateful variable's f0 is a once node.
+				register := ir.Node{
+					Key:    "reg",
+					Type:   "stateful_variable",
+					Inputs: types.Params{{Name: "f0"}},
+				}
+				mock("reg")
+				prog := programOf(
+					[]ir.Node{
+						irNode("trigger", "output"),
+						irNode("once_node", "output"),
+						register,
+					},
+					[]ir.Edge{{
+						Source: ir.Handle{Node: "once_node", Param: "output"},
+						Target: ir.Handle{Node: "reg", Param: "f0"},
+						Kind:   ir.EdgeKindContinuous,
+					}},
+					rootScope(
+						ir.Member{NodeKey: new("trigger")},
+						ir.Member{Scope: new(main)},
+					),
+				)
+				s := build(prog)
+				for i := 1; i <= 3; i++ {
+					s.Next(ctx, node.Cycle{
+						Elapsed: telem.TimeSpan(i) * telem.Microsecond,
+						Reason:  node.ReasonTimerTick,
+					})
+				}
+				Expect(once.ResetCalled).To(Equal(2), "main activated twice")
+				Expect(once.NextCalled).To(Equal(1), "a once node never re-fires")
 			},
 		)
 
@@ -2741,8 +2808,8 @@ var _ = Describe("Scheduler", func() {
 			func(ctx SpecContext) {
 				nodeA := mock("A")
 				nodeB := mock("B")
-				nodeA.OnNext = markOnNext(0)
-				nodeB.OnNext = markOnNext(0)
+				nodeA.OnNext = markOnNext
+				nodeB.OnNext = markOnNext
 				prog := programOf(
 					[]ir.Node{irNode("A", "output"), irNode("B", "output")},
 					[]ir.Edge{
@@ -2782,7 +2849,7 @@ var _ = Describe("Scheduler", func() {
 			"Should not re-pass when a node marks itself through a self-loop",
 			func(ctx SpecContext) {
 				nodeA := mock("A")
-				nodeA.OnNext = markOnNext(0)
+				nodeA.OnNext = markOnNext
 				prog := programOf(
 					[]ir.Node{irNode("A", "output")},
 					[]ir.Edge{continuousEdge("A", "output", "A", "in")},
@@ -2813,8 +2880,8 @@ var _ = Describe("Scheduler", func() {
 			func(ctx SpecContext) {
 				nodeA := mock("A")
 				nodeB := mock("B")
-				nodeA.OnNext = markOnNext(0)
-				nodeB.OnNext = markOnNext(0)
+				nodeA.OnNext = markOnNext
+				nodeB.OnNext = markOnNext
 				prog := programOf(
 					[]ir.Node{irNode("A", "output"), irNode("B", "output")},
 					[]ir.Edge{
@@ -3647,7 +3714,7 @@ var _ = Describe("Scheduler", func() {
 			"Should fire a transition on a falsy output only when it is continuous",
 			func(ctx SpecContext, kind ir.EdgeKind, secondRuns int) {
 				mock("trigger", true)
-				mock("first_node").OnNext = markOnNext(0)
+				mock("first_node").OnNext = markOnNext
 				second := mock("second_node")
 				build(twoStepSeq(kind)).Next(ctx, cycle)
 				Expect(second.NextCalled).To(Equal(secondRuns))
@@ -3659,7 +3726,7 @@ var _ = Describe("Scheduler", func() {
 		DescribeTable(
 			"Should activate a scope on a falsy output only when it is continuous",
 			func(ctx SpecContext, kind ir.EdgeKind, stageRuns int) {
-				mock("trigger").OnNext = markOnNext(0)
+				mock("trigger").OnNext = markOnNext
 				stage := mock("stage_node")
 				build(gatedStage(kind)).Next(ctx, cycle)
 				Expect(stage.NextCalled).To(Equal(stageRuns))
@@ -3753,11 +3820,13 @@ var _ = Describe("Scheduler", func() {
 		}
 		// program puts trigger first in the root, then scopes in the given order.
 		program := func(nodeKeys []string, scopes ...ir.Scope) ir.IR {
-			irNodes := []ir.Node{irNode("trigger", "output")}
+			irNodes := make([]ir.Node, 0, 1+len(nodeKeys))
+			irNodes = append(irNodes, irNode("trigger", "output"))
 			for _, k := range nodeKeys {
 				irNodes = append(irNodes, irNode(k, "output"))
 			}
-			members := []ir.Member{{NodeKey: new("trigger")}}
+			members := make([]ir.Member, 0, 1+len(scopes))
+			members = append(members, ir.Member{NodeKey: new("trigger")})
 			for i := range scopes {
 				members = append(members, ir.Member{Scope: new(scopes[i])})
 			}
@@ -4005,6 +4074,136 @@ var _ = Describe("Scheduler", func() {
 				ir.ScopeModeSequential,
 				"scope s has a transition with no target: on s_node/output => exit",
 			),
+		)
+	})
+	Describe("Scope paths", func() {
+		var reports [][][]string
+
+		// buildSeq builds main, a triggered sequence of the stages first and second.
+		// The node of each stage runs every cycle, and its truthy output leaves the
+		// stage. second leaves through an exit.
+		buildSeq := func() (*scheduler.Scheduler, *MockNode, *MockNode) {
+			GinkgoHelper()
+			mock("trigger", true)
+			first := mock("first_node")
+			second := mock("second_node")
+			for _, m := range []*MockNode{first, second} {
+				m.OnNext = func(c node.Context) { c.MarkSelfChanged() }
+			}
+			firstScope := parallelScope(
+				"first",
+				stratum(ir.Member{NodeKey: new("first_node")}),
+			)
+			secondScope := parallelScope(
+				"second",
+				stratum(ir.Member{NodeKey: new("second_node")}),
+			)
+			main := sequentialScope("main",
+				[]ir.Member{{Scope: &firstScope}, {Scope: &secondScope}},
+				ir.Transition{
+					On:     ir.Handle{Node: "first_node", Param: "output"},
+					Kind:   ir.EdgeKindConditional,
+					Target: stepKeyTarget("second"),
+				},
+				ir.Transition{
+					On:     ir.Handle{Node: "second_node", Param: "output"},
+					Kind:   ir.EdgeKindConditional,
+					Target: exitTarget(),
+				},
+			)
+			main.Activations = []ir.Activation{{
+				On:   ir.Handle{Node: "trigger", Param: "output"},
+				Kind: ir.EdgeKindConditional,
+			}}
+			s := build(programOf(
+				[]ir.Node{
+					irNode("trigger", "output"),
+					irNode("first_node", "output"),
+					irNode("second_node", "output"),
+				},
+				nil,
+				rootScope(ir.Member{NodeKey: new("trigger")}, ir.Member{Scope: &main}),
+			))
+			return s, first, second
+		}
+
+		record := func(_ context.Context, paths [][]string) {
+			reports = append(reports, paths)
+		}
+
+		tick := func(ctx SpecContext, s *scheduler.Scheduler) {
+			s.Next(
+				ctx,
+				node.Cycle{Elapsed: telem.Microsecond, Reason: node.ReasonTimerTick},
+			)
+		}
+
+		BeforeEach(func() { reports = nil })
+
+		It(
+			"Should report each start, stage change, and end of a sequence",
+			func(ctx SpecContext) {
+				s, first, second := buildSeq()
+				s.SetScopeHandler(record)
+				tick(ctx, s)
+				first.SetTruthy(0)
+				tick(ctx, s)
+				second.SetTruthy(0)
+				tick(ctx, s)
+				Expect(reports).To(Equal([][][]string{
+					{{"main", "first"}},
+					{{"main", "second"}},
+					nil,
+				}))
+			},
+		)
+
+		It("Should not report a cycle that changes no path", func(ctx SpecContext) {
+			s, _, _ := buildSeq()
+			s.SetScopeHandler(record)
+			for range 5 {
+				tick(ctx, s)
+			}
+			Expect(reports).To(HaveLen(1))
+		})
+
+		It(
+			"Should report the paths to a handler set after cycles ran",
+			func(ctx SpecContext) {
+				s, _, _ := buildSeq()
+				tick(ctx, s)
+				tick(ctx, s)
+				s.SetScopeHandler(record)
+				tick(ctx, s)
+				Expect(reports).To(Equal([][][]string{{{"main", "first"}}}))
+			},
+		)
+
+		It(
+			"Should report the paths to a handler that replaces another",
+			func(ctx SpecContext) {
+				s, _, _ := buildSeq()
+				s.SetScopeHandler(func(context.Context, [][]string) {})
+				tick(ctx, s)
+				s.SetScopeHandler(record)
+				tick(ctx, s)
+				Expect(reports).To(Equal([][][]string{{{"main", "first"}}}))
+			},
+		)
+
+		It(
+			"Should not report a program with no top-level scope",
+			func(ctx SpecContext) {
+				mock("a")
+				s := build(programOf(
+					[]ir.Node{irNode("a")},
+					nil,
+					rootScope(ir.Member{NodeKey: new("a")}),
+				))
+				s.SetScopeHandler(record)
+				tick(ctx, s)
+				Expect(reports).To(BeEmpty())
+			},
 		)
 	})
 })

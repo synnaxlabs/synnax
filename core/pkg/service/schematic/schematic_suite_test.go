@@ -10,68 +10,109 @@
 package schematic_test
 
 import (
+	"context"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
-	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	xcolor "github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 func TestSchematic(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Schematic Suite", SuiteConfig())
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
-	db      *gorp.DB
-	otg     *ontology.Ontology
-	proj    project.Project
-	svc     *schematic.Service
-	imexSvc *imex.Service
-	tx      gorp.Tx
+	db         *gorp.DB
+	enumSvc    *enumeration.Service
+	groupSvc   *group.Service
+	colorSvc   *color.Service
+	proj       project.Project
+	projectSvc *project.Service
+	svc        *schematic.Service
+	imexSvc    *imex.Service
+	channelSvc *channel.Service
+	// ch1 to ch3 are channels that the specs bind symbols to.
+	ch1, ch2, ch3 channel.Key
 )
 
-var (
-	_ = BeforeSuite(func(ctx SpecContext) {
-		ShouldNotLeakGoroutines()
-		db = DeferClose(gorp.Wrap(memkv.New()))
-		otg = MustOpen(ontology.Open(ctx, ontology.Config{DB: db}))
-		var (
-			groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				DB:       db,
-				Ontology: otg,
-			}))
-			panelSvc = MustOpen(panel.OpenService(ctx, panel.ServiceConfig{
-				DB:       db,
-				Ontology: otg,
-			}))
-		)
-		imexSvc = imex.NewService()
-		projectSvc := MustOpen(project.OpenService(ctx, project.ServiceConfig{
-			DB:       db,
-			Ontology: otg,
-			Group:    groupSvc,
-			ImEx:     imexSvc,
-			Panel:    panelSvc,
-		}))
-		svc = MustOpen(schematic.OpenService(ctx, schematic.ServiceConfig{
-			DB:       db,
-			Ontology: otg,
-			Group:    groupSvc,
-			ImEx:     imexSvc,
-		}))
-		proj.Name = "test-project"
-		Expect(projectSvc.NewWriter(nil).Create(ctx, &proj)).To(Succeed())
+var _ = BeforeSuite(func(ctx SpecContext) {
+	ShouldNotLeakGoroutines()
+	node := testutil.NewNode(ctx)
+	db = node.DB
+	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		NameRules: channeltestutil.NameRules(),
+		DB:        db,
+	}))
+	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+		Channel: node.Channel,
+		TS:      node.Storage.TS,
+		Framer:  node.Framer,
+		DB:      db,
+		HostKey: node.Identity.HostKey,
+		Status:  statusSvc,
+		Group:   groupSvc,
+	}))
+	keys := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 3))
+	ch1, ch2, ch3 = keys[0], keys[1], keys[2]
+	enumSvc = MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{
+		DB: db,
+	}))
+	colorSvc = MustOpen(color.OpenService(ctx, color.ServiceConfig{
+		DB:    db,
+		Group: groupSvc,
+	}))
+	imexSvc = imex.NewService()
+	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{
+		DB: db,
+	}))
+	svc = MustOpen(schematic.OpenService(ctx, schematic.ServiceConfig{
+		DB:          db,
+		Group:       groupSvc,
+		ImEx:        imexSvc,
+		Enumeration: enumSvc,
+	}))
+	proj.Name = "test-project"
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return projectSvc.NewWriter(tx).Create(ctx, &proj)
+	})).To(Succeed())
+})
+
+// dispatch runs Writer.Apply in a transaction of its own.
+func dispatch(
+	ctx context.Context,
+	key schematic.Key,
+	dispatchKey string,
+	acts []schematic.Action,
+) error {
+	return db.WithTx(ctx, func(tx gorp.Tx) error {
+		_, err := svc.NewWriter(tx).
+			WithDispatchKey(dispatchKey).
+			Apply(ctx, key, acts...)
+		return err
 	})
-	_ = BeforeEach(func() { tx = DeferClose(db.OpenTx()) })
-)
+}
+
+// fixedColor returns a fixed color reference to the color that hex names.
+func fixedColor(hex string) *color.Ref {
+	GinkgoHelper()
+	return &color.Ref{Variant: color.FixedRef{Value: MustSucceed(xcolor.Parse(hex))}}
+}

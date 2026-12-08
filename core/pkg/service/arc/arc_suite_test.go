@@ -10,30 +10,41 @@
 package arc_test
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/graph"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/ontology"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
 func TestArc(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Arc Suite", SuiteConfig())
 }
 
@@ -41,87 +52,263 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
 	db         *gorp.DB
-	otg        *ontology.Ontology
 	svc        *arc.Service
-	writer     arc.Writer
+	groupSvc   *group.Service
 	channelSvc *channel.Service
-	tx         gorp.Tx
 	taskSvc    *task.Service
+	arcTaskSvc *arctask.Service
 	statusSvc  *status.Service
 	rackSvc    *rack.Service
 	testRack   *rack.Rack
 	imexSvc    *imex.Service
-	arcClock   = telem.Now
+	arcTable   *arc.Table
+	clock      *timetestutil.Clock
 )
 
-var (
-	_ = BeforeSuite(func(ctx SpecContext) {
-		ShouldNotLeakGoroutines()
-		node := testutil.NewNode(ctx)
-		db = node.DB
-		otg = MustOpen(ontology.Open(ctx, ontology.Config{DB: db}))
-		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:       db,
-			Ontology: otg,
-		}))
-		labelSvc := MustOpen(label.OpenService(ctx, label.ServiceConfig{
-			DB:       db,
-			Ontology: otg,
-			Group:    groupSvc,
-		}))
-		statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
-			DB:       db,
-			Ontology: otg,
-			Group:    groupSvc,
-			Label:    labelSvc,
-		}))
-		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel:      node.Channel,
-			DB:           node.DB,
-			HostProvider: node.Cluster,
-			Ontology:     otg,
-			Group:        groupSvc,
-			Status:       statusSvc,
-		}))
-		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:                  db,
-			Ontology:            otg,
-			Group:               groupSvc,
-			HostProvider:        testutil.NewStaticHostProvider(1),
-			Status:              statusSvc,
-			HealthCheckInterval: 10 * telem.Millisecond,
-			DriverRole:          MustSucceed(racktestutil.CreateDriverRole(ctx, otg)),
-		}))
-		imexSvc = imex.NewService()
-		arcTaskSvc := MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{
-			DB: db,
-		}))
-		configs := MustSucceed(taskconfig.NewRegistry(arcTaskSvc.Stores()...))
-		taskSvc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
-			DB:           db,
-			Ontology:     otg,
-			Group:        groupSvc,
-			Rack:         rackSvc,
-			Status:       statusSvc,
-			ImEx:         imexSvc,
-			Configs:      configs,
-			ImExExcluded: []string{arctask.Type},
-		}))
-		testRack = &rack.Rack{Name: "Test Rack"}
-		Expect(rackSvc.NewWriter(db).Create(ctx, testRack)).To(Succeed())
-		svc = MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
-			DB:                  db,
-			Ontology:            otg,
-			Channel:             channelSvc,
-			Task:                taskSvc,
-			Status:              statusSvc,
-			ImEx:                imexSvc,
-			TextSweepQuiescence: 5 * telem.Second,
-			TextSweepThreshold:  1,
-			TaskSyncDebounce:    5 * telem.Millisecond,
-			Now:                 func() telem.TimeStamp { return arcClock() },
-		}))
-		writer = svc.NewWriter(nil)
+var _ = BeforeSuite(func(ctx SpecContext) {
+	ShouldNotLeakGoroutines()
+	node := testutil.NewNode(ctx)
+	clock = timetestutil.NewClock(time.Now())
+	db = node.DB
+	groupSvc = MustOpen(
+		group.OpenService(
+			ctx,
+			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+		),
+	)
+	MustOpen(label.OpenService(ctx, label.ServiceConfig{
+		DB: db,
+	}))
+	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
+		DB: db,
+	}))
+	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+		Channel: node.Channel,
+		TS:      node.Storage.TS,
+		Framer:  node.Framer,
+		DB:      node.DB,
+		HostKey: node.Identity.HostKey,
+		Status:  statusSvc,
+		Group:   groupSvc,
+	}))
+	roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{
+		DB: db,
+	}))
+	rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+		DB:                  db,
+		HostKey:             1,
+		Status:              statusSvc,
+		HealthCheckInterval: 10 * telem.Millisecond,
+		DriverRole: MustSucceed(
+			racktestutil.CreateDriverRole(ctx, db, roleSvc),
+		),
+	}))
+	imexSvc = imex.NewService()
+	arcTable = MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
+	arcTaskSvc = MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{
+		DB: db,
+	}))
+	configs := MustSucceed(taskconfig.NewRegistry(arcTaskSvc.Stores()...))
+	taskSvc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
+		DB:           db,
+		Rack:         rackSvc,
+		Status:       statusSvc,
+		ImEx:         imexSvc,
+		Configs:      configs,
+		ImExExcluded: []string{arctask.Type},
+	}))
+	testRack = &rack.Rack{Name: "Test Rack"}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return rackSvc.NewWriter(tx).Create(ctx, testRack)
+	})).To(Succeed())
+	svc = MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
+		DB:                  db,
+		Table:               arcTable,
+		Channel:             channelSvc,
+		Group:               groupSvc,
+		Task:                taskSvc,
+		MatchTasks:          arcTaskSvc.MatchArcs,
+		Status:              statusSvc,
+		ImEx:                imexSvc,
+		TextSweepQuiescence: 5 * telem.Second,
+		TextSweepThreshold:  1,
+		TaskSyncDebounce:    5 * telem.Millisecond,
+		Now: func() telem.TimeStamp {
+			return telem.NewTimeStamp(clock.Now())
+		},
+	}))
+})
+
+// rootDirectory returns the directory that holds every Arc.
+func rootDirectory(ctx SpecContext, tx gorp.Tx) directory.Directory {
+	GinkgoHelper()
+	var root directory.Directory
+	Expect(svc.NewDirectoryRetrieve().
+		Where(directory.MatchNested(false)).
+		Entry(&root).
+		Exec(ctx, tx)).To(Succeed())
+	return root
+}
+
+// newAutomation returns an automation that holds b.
+func newAutomation(b arc.Base) arc.Arc {
+	return arc.Arc{Variant: arc.AutomationArc{Base: b}}
+}
+
+// newModule returns a module that holds b.
+func newModule(b arc.Base) arc.Arc { return arc.Arc{Variant: arc.ModuleArc{Base: b}} }
+
+// readAll is an LSP access read that lets the subject retrieve every record.
+func readAll(context.Context) (func(resource.ID) bool, error) {
+	return func(resource.ID) bool { return true }, nil
+}
+
+// noRename is an LSP rename for specs that never rename. It returns an error.
+func noRename(context.Context, channel.Key, string) error {
+	return errors.New("unexpected rename")
+}
+
+// lspConfig lets the LSP subject retrieve every record and rejects every rename.
+var lspConfig = arc.LSPConfig{Allowed: readAll, Rename: noRename}
+
+// newArc returns an Arc of type t that holds b.
+func newArc(t arc.Type, b arc.Base) arc.Arc {
+	if t == arc.TypeModule {
+		return newModule(b)
+	}
+	return newAutomation(b)
+}
+
+// textOf returns the text of the text-mode Arc b, failing the spec otherwise.
+func textOf(b arc.Base) text.Text {
+	GinkgoHelper()
+	src, ok := b.Source.Variant.(arc.TextSource)
+	Expect(ok).To(BeTrue(), "expected a text source, got %T", b.Source.Variant)
+	return src.Text
+}
+
+// graphOf returns the graph of the graph-mode Arc b, failing the spec otherwise.
+func graphOf(b arc.Base) graph.Graph {
+	GinkgoHelper()
+	src, ok := b.Source.Variant.(arc.GraphSource)
+	Expect(ok).To(BeTrue(), "expected a graph source, got %T", b.Source.Variant)
+	return src.Graph
+}
+
+// dispatch runs Writer.Apply in a transaction of its own.
+func dispatch(
+	ctx context.Context,
+	key arc.Key,
+	dispatchKey string,
+	acts []arc.Action,
+) error {
+	return db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.NewWriter(tx).WithDispatchKey(dispatchKey).Apply(ctx, key, acts...)
 	})
-	_ = BeforeEach(func() { tx = DeferClose(db.OpenTx()) })
-)
+}
+
+// write runs fn with a writer of the Arc service in a transaction of db.
+func write(ctx context.Context, fn func(arc.Writer) error) error {
+	return db.WithTx(ctx, func(tx gorp.Tx) error { return fn(svc.NewWriter(tx)) })
+}
+
+// deploy binds the Arc with key to a task on the test rack and takes its program as
+// the embedded Driver's configure does.
+func deploy(ctx SpecContext, key arc.Key) task.Key {
+	GinkgoHelper()
+	var tsk *task.Task
+	Expect(write(ctx, func(w arc.Writer) (err error) {
+		tsk, err = w.UpdateTask(ctx, key, arc.TaskUpdate{Rack: new(testRack.Key)})
+		return err
+	})).To(Succeed())
+	MustSucceed(svc.DeployProgram(ctx, key, testRack.Key))
+	return tsk.Key
+}
+
+// retrieveTask retrieves the task with key from snap.
+func retrieveTask(ctx SpecContext, snap gorp.Snapshot, key task.Key) task.Task {
+	GinkgoHelper()
+	var tsk task.Task
+	Expect(taskSvc.NewRetrieve().
+		Where(task.MatchKeys(key)).
+		Entry(&tsk).
+		Exec(ctx, snap)).To(Succeed())
+	return tsk
+}
+
+// newChannel creates a virtual float64 channel named name.
+func newChannel(ctx SpecContext, name string) channel.Channel {
+	GinkgoHelper()
+	ch := channel.Channel{Name: name, Virtual: true, DataType: telem.Float64T}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return channelSvc.NewWriter(tx).Create(ctx, &ch)
+	})).To(Succeed())
+	return ch
+}
+
+// want returns the reads and writes lists of an Arc that reads r and writes w.
+func want(r, w channel.Channel) [2][]channel.Key {
+	return [2][]channel.Key{{r.Key()}, {w.Key()}}
+}
+
+// uses returns the holders of each use of ch.
+func uses(ctx SpecContext, ch channel.Channel) []gorp.Target {
+	GinkgoHelper()
+	held := MustSucceed(channelSvc.Uses(ctx, db, []channel.Key{ch.Key()}))
+	targets := make([]gorp.Target, len(held[0]))
+	for i, u := range held[0] {
+		targets[i] = u.Holder
+	}
+	return targets
+}
+
+// arcTarget returns the target of the Arc with key.
+func arcTarget(key arc.Key) gorp.Target {
+	return gorp.NewTarget(string(resource.TypeArc), key)
+}
+
+// deployed returns a function that reads the reads and writes of the program that
+// the Arc with key last deployed.
+func deployed(ctx SpecContext, key arc.Key) func() [2][]channel.Key {
+	return func() [2][]channel.Key {
+		rec := MustSucceed(svc.RetrieveDrift(ctx, db, key))[key]
+		return [2][]channel.Key{rec.Reads, rec.Writes}
+	}
+}
+
+// running returns a status that reports the task with key, read from snap, as running
+// the config it holds, as the Driver does.
+func running(ctx SpecContext, snap gorp.Snapshot, key task.Key) *task.Status {
+	GinkgoHelper()
+	return &task.Status{
+		Owner:   new(task.ResourceID(key)),
+		Name:    "running",
+		Variant: status.VariantSuccess,
+		Time:    telem.Now(),
+		Details: task.StatusDetails{
+			Running:    true,
+			ConfigHash: retrieveTask(ctx, snap, key).ConfigHash,
+		},
+	}
+}
+
+// run reports the task with key as running the config it holds.
+func run(ctx SpecContext, key task.Key) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return statusSvc.NewWriter(tx).Set(ctx, running(ctx, tx, key))
+	})).To(Succeed())
+}
+
+// createDeleted creates a and deletes it when the spec ends.
+func createDeleted(ctx SpecContext, a arc.Arc) arc.Arc {
+	GinkgoHelper()
+	Expect(write(ctx, func(w arc.Writer) error { return w.Create(ctx, &a) })).
+		To(Succeed())
+	DeferCleanup(func(ctx SpecContext) {
+		Expect(write(ctx, func(w arc.Writer) error {
+			return w.Delete(ctx, a.Base().Key)
+		})).To(Succeed())
+	})
+	return a
+}

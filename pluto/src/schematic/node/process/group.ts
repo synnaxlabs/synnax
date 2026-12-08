@@ -9,23 +9,24 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import { type Group } from "@/schematic/node/group";
+import type { Group } from "@/schematic/node/group";
 
 export const GROUP: Group = {
   key: "process",
+  scope: "schematic_symbol",
   name: "Process",
   Icon: Icon.Process,
   symbols: [
+    "agitator",
+    "cross_beam_agitator",
+    "flat_blade_agitator",
     "heat_exchanger_general",
     "heat_exchanger_m",
     "heat_exchanger_straight_tube",
-    "static_mixer",
-    "rotary_mixer",
-    "agitator",
-    "propeller_agitator",
-    "flat_blade_agitator",
-    "paddle_agitator",
-    "cross_beam_agitator",
     "helical_agitator",
+    "paddle_agitator",
+    "propeller_agitator",
+    "rotary_mixer",
+    "static_mixer",
   ],
 };

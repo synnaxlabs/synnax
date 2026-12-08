@@ -1,0 +1,35 @@
+{
+  "$schema": "test_schema.json",
+  "sequences": [
+    {
+      "sequence_name": "cDAQ",
+      "isolated": true,
+      "tests": [{ "case": "hitl/ni_cdaq_perf" }]
+    },
+    {
+      "sequence_name": "EtherCAT",
+      "isolated": true,
+      "tests": [{ "case": "hitl/ethercat_perf" }]
+    },
+    {
+      "sequence_name": "LabJack",
+      "isolated": true,
+      "tests": [{ "case": "hitl/labjack_perf" }]
+    },
+    {
+      "sequence_name": "T7",
+      "isolated": true,
+      "tests": [{ "case": "hitl/server2_labjack_perf" }]
+    },
+    {
+      "sequence_name": "cRIO",
+      "isolated": true,
+      "tests": [{ "case": "hitl/crio_perf" }]
+    },
+    {
+      "sequence_name": "Arc timing",
+      "isolated": true,
+      "tests": [{ "case": "hitl/arc_timing", "timeout": 600 }]
+    }
+  ]
+}

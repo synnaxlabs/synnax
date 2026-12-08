@@ -7,20 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, NotFoundError } from "@synnaxlabs/client";
+import { channel, type ni, NotFoundError, type Synnax } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { Icon } from "@synnaxlabs/lyra/icon";
-import { errors, primitive } from "@synnaxlabs/x";
-import { type FC } from "react";
+import { deep, errors, primitive, unique } from "@synnaxlabs/x";
+import type { FC } from "react";
 
-import { useFromConfig } from "@/feature/ni/device/queries";
-import { Select } from "@/feature/ni/device/Select";
-import { MAKE, SCHEMAS } from "@/feature/ni/device/types";
+import { Device } from "@/feature/ni/device";
 import { AOChannelForm } from "@/feature/ni/task/AOChannelForm";
+import { Channel } from "@/feature/ni/task/channel";
 import { analogWriteHardwareZ } from "@/feature/ni/task/checks";
-import { createNextAOChannel } from "@/feature/ni/task/createChannel";
 import { DetailsTitle as Title } from "@/feature/ni/task/DetailsTitle";
 import {
   ANALOG_OUTPUT,
@@ -30,78 +27,102 @@ import {
 import { PortsView } from "@/feature/ni/task/PortsView";
 import {
   ANALOG_WRITE_SCHEMAS,
-  ANALOG_WRITE_TYPE,
-  analogWriteConfigZ,
+  type analogWriteConfigZ,
   type AnalogWriteSchemas,
   AO_CHANNEL_TYPE_ICONS,
   AO_CHANNEL_TYPE_NAMES,
   type AOChannel,
-  type AOChannelType,
   deployAnalogWriteConfigZ,
+  isGenerated,
 } from "@/feature/ni/task/types";
+import { useChannelDevice } from "@/feature/ni/task/usePort";
 import { Device as PlatformDevice } from "@/platform/device";
-import { Selector } from "@/platform/selector";
 import { Task } from "@/platform/task";
 
+const root = deep.path<Task.Values<AnalogWriteSchemas>>();
+
+// Each device has its own ports.
+const portOf = (c: AOChannel): string => `${c.device}/${c.port}`;
+
+type CommandedChannel = Exclude<AOChannel, ni.AOFuncGenChannel>;
+
+const isCommanded = (c: AOChannel): c is CommandedChannel => !isGenerated(c);
+
+const contextMenuItems = (props: Task.ContextMenuItemProps<AOChannel>) => {
+  const channel = props.channels.find(({ key }) => key === props.keys[0]);
+  if (channel == null || isGenerated(channel)) return null;
+  return Task.writeChannelContextMenuItems(props);
+};
+
 const Properties = () => (
-  <>
-    <Select />
-    <Flex.Box x>
-      <Task.Fields.StateUpdateRate />
-    </Flex.Box>
-  </>
+  <Flex.Box x>
+    <Task.Fields.StateUpdateRate />
+  </Flex.Box>
 );
 
 const ChannelListItem = (props: Task.ChannelListItemProps) => {
   const { itemKey } = props;
-  const path = `config.channels.${itemKey}`;
-  const item = PForm.useFieldValue<AOChannel>(path);
-  const device = useFromConfig();
+  const entry = root.config.channels[itemKey];
+  const item = PForm.useFieldValue(entry);
+  const device = useChannelDevice(entry);
+  const skipped = Task.useSkipped(root.config.channels, itemKey, portOf, isCommanded);
   if (item == null) return null;
-  const { port, cmdChannel, stateChannel, type } = item;
-  const Icon = AO_CHANNEL_TYPE_ICONS[type];
+  const Icon = AO_CHANNEL_TYPE_ICONS[item.type];
+  const names = isGenerated(item)
+    ? {}
+    : {
+        channel: item.cmdChannel,
+        defaultName: device == null ? undefined : ANALOG_OUTPUT.name(item, device),
+        stateChannel: item.stateChannel,
+        stateDefaultName:
+          device == null ? undefined : analogOutputStateName(item, device),
+      };
   return (
     <Task.Views.ListAndDetailsChannelItem
       {...props}
-      port={port}
-      hasTareButton={false}
-      channel={cmdChannel}
-      defaultName={device == null ? undefined : ANALOG_OUTPUT.name(item, device)}
-      stateChannel={stateChannel}
-      stateDefaultName={
-        device == null ? undefined : analogOutputStateName(item, device)
-      }
+      {...names}
+      port={item.port}
+      skipped={skipped}
       portMaxChars={2}
-      canTare={false}
-      path={path}
-      icon={{ icon: <Icon />, name: AO_CHANNEL_TYPE_NAMES[type] }}
+      path={entry}
+      icon={{ icon: <Icon />, name: AO_CHANNEL_TYPE_NAMES[item.type] }}
     />
   );
 };
 
-const ChannelDetails = ({ path }: Task.Views.DetailsProps) => {
-  const type = PForm.useFieldValue<AOChannelType>(`${path}.type`);
-  return <AOChannelForm type={type} path={path} />;
+const ChannelDetails = ({ path }: Task.Views.DetailsProps<AOChannel>) => {
+  const type = PForm.useFieldValue(path.type);
+  return <AOChannelForm type={type} path={path} channelsPath={root.config.channels} />;
 };
 
 const channelDetails = Component.renderProp(ChannelDetails);
 
-const DetailsTitle = ({ path }: Task.Views.DetailsProps) => {
-  const value = PForm.useFieldValue<AOChannel>(path);
-  const channels = PForm.useFieldValue<AOChannel[]>("config.channels");
-  const device = useFromConfig();
+const DetailsTitle = ({ path }: Task.Views.DetailsProps<AOChannel>) => {
+  const value = PForm.useFieldValue(path);
+  const channels = PForm.useFieldValue(root.config.channels);
+  const device = useChannelDevice(path);
+  const own = channels.filter((c) => c.device === value.device);
+  const skipped = Task.useSkipped(root.config.channels, value.key, portOf, isCommanded);
   const Icon = AO_CHANNEL_TYPE_ICONS[value.type];
   return (
     <Title
       port={{
         label: String(value.port),
-        state: holdState(ANALOG_OUTPUT, channels, value, device?.properties.hardware),
+        state: holdState(ANALOG_OUTPUT, own, value, device?.hardware),
         disabled: value.disabled,
       }}
       type={{ icon: <Icon />, name: AO_CHANNEL_TYPE_NAMES[value.type] }}
-      channel={value.cmdChannel}
-      namePath={`${path}.cmdChannelName`}
-      defaultName={device == null ? undefined : ANALOG_OUTPUT.name(value, device)}
+      name={
+        isGenerated(value)
+          ? undefined
+          : {
+              channel: value.cmdChannel,
+              path: deep.variant(path, "type", value.type).cmdChannelName,
+              defaultName:
+                device == null ? undefined : ANALOG_OUTPUT.name(value, device),
+            }
+      }
+      skipped={skipped}
       model={device?.model}
     />
   );
@@ -110,70 +131,70 @@ const DetailsTitle = ({ path }: Task.Views.DetailsProps) => {
 const detailsTitle = Component.renderProp(DetailsTitle);
 const channelListItem = Component.renderProp(ChannelListItem);
 
+const deviceOf = (c: AOChannel) => c.device;
+
 const Form: FC = () => {
-  const dev = useFromConfig();
-  PForm.useCheck("config", analogWriteHardwareZ(dev));
+  const devices = Device.useTargets(
+    Task.useChannelDeviceKeys(root.config.channels),
+    "analogOutput",
+  );
+  PForm.useCheck(root.config, analogWriteHardwareZ(devices ?? []));
   const resolve = (ch: AOChannel) => {
-    if (dev == null) return null;
+    const dev = devices?.find(({ key }) => key === ch.device);
+    if (dev == null || isGenerated(ch)) return null;
     const pair =
-      dev.properties.analogOutput.channels[ch.port.toString()] ??
+      dev.channels.channels[ch.port.toString()] ??
       PlatformDevice.ZERO_COMMAND_STATE_PAIR;
     return { cmdChannel: pair.command, stateChannel: pair.state };
   };
   const ports =
-    dev?.properties.hardware == null
-      ? undefined
-      : (props: Task.Views.PortsProps) => (
+    devices != null && devices.some(({ hardware }) => hardware != null)
+      ? (props: Task.Views.PortsProps<AOChannel>) => (
           <PortsView<AOChannel>
             {...props}
             kind={ANALOG_OUTPUT}
-            devices={[dev]}
-            deviceOf={() => dev.key}
-            create={(channels, _, port) => createNextAOChannel(channels, { port }, dev)}
+            devices={devices}
+            deviceOf={deviceOf}
+            create={(channels, device, port) =>
+              Channel.createNextAO(channels, { device, port }, devices)
+            }
+            rack={devices[0].rack}
           />
-        );
+        )
+      : undefined;
   return (
     <Task.Views.ListAndDetails<AOChannel>
+      path={root.config.channels}
       listItem={channelListItem}
       details={channelDetails}
       detailsTitle={detailsTitle}
-      createChannel={(channels, copy) => createNextAOChannel(channels, { copy }, dev)}
-      contextMenuItems={Task.writeChannelContextMenuItems}
+      createChannel={(channels, copy) =>
+        Channel.createNextAO(channels, { copy }, devices)
+      }
+      contextMenuItems={contextMenuItems}
       resolve={resolve}
       ports={ports}
     />
   );
 };
 
-const getInitialValues: Task.GetInitialValues<AnalogWriteSchemas> = ({
-  deviceKey,
-  config,
-}) => {
-  const cfg = analogWriteConfigZ.parse(config ?? {});
-  if (deviceKey != null) cfg.device = deviceKey;
-  if (config == null) cfg.channels = [createNextAOChannel([])];
-  return { name: "NI analog write task", type: ANALOG_WRITE_TYPE, config: cfg };
-};
-
-const onConfigure: Task.OnConfigure<typeof analogWriteConfigZ> = async (
-  client,
-  config,
-) => {
-  const dev = await client.devices.retrieve({
-    key: config.device,
-    schemas: SCHEMAS,
-  });
-  PlatformDevice.checkConfigured(dev);
+const configureDevice = async (
+  client: Synnax,
+  dev: Device.Target<"analogOutput">,
+  commanded: CommandedChannel[],
+): Promise<void> => {
+  const ao = dev.channels;
+  const before = deep.copy(ao);
   let modified = false;
-  let shouldCreateStateIndex = primitive.isZero(dev.properties.analogOutput.stateIndex);
+  let shouldCreateStateIndex = primitive.isZero(ao.stateIndex);
   if (!shouldCreateStateIndex)
     try {
-      await client.channels.retrieve(dev.properties.analogOutput.stateIndex);
+      await client.channels.retrieve(ao.stateIndex);
     } catch (e) {
       if (NotFoundError.matches(e)) shouldCreateStateIndex = true;
       else throw errors.fromUnknown(e);
     }
-  const identifier = channel.escapeInvalidName(dev.properties.identifier);
+  const identifier = channel.escapeInvalidName(dev.identifier ?? "");
   try {
     if (shouldCreateStateIndex) {
       modified = true;
@@ -182,18 +203,13 @@ const onConfigure: Task.OnConfigure<typeof analogWriteConfigZ> = async (
         dataType: "timestamp",
         isIndex: true,
       });
-      dev.properties.analogOutput.stateIndex = stateIndex.key;
-      dev.properties.analogOutput.channels = {};
+      ao.stateIndex = stateIndex.key;
+      for (const pair of Object.values(ao.channels)) pair.state = 0;
     }
-    const commandsToCreate: AOChannel[] = [];
-    const statesToCreate: AOChannel[] = [];
-    // Channels on one port share its data channel, named by an enabled one if any.
-    const seen = new Set<string>();
-    for (const channel of Task.enabledFirst(config.channels)) {
-      const key = channel.port.toString();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const exPair = dev.properties.analogOutput.channels[key];
+    const commandsToCreate: CommandedChannel[] = [];
+    const statesToCreate: CommandedChannel[] = [];
+    for (const channel of Task.firstPerPort(commanded, portOf)) {
+      const exPair = ao.channels[channel.port.toString()];
       if (exPair == null) {
         commandsToCreate.push(channel);
         statesToCreate.push(channel);
@@ -218,15 +234,14 @@ const onConfigure: Task.OnConfigure<typeof analogWriteConfigZ> = async (
       const states = await client.channels.create(
         statesToCreate.map((c) => ({
           name: analogOutputStateName(c, dev),
-          index: dev.properties.analogOutput.stateIndex,
+          index: ao.stateIndex,
           dataType: "float32",
         })),
       );
       states.forEach((s, i) => {
         const key = statesToCreate[i].port.toString();
-        if (!(key in dev.properties.analogOutput.channels))
-          dev.properties.analogOutput.channels[key] = { state: s.key, command: 0 };
-        else dev.properties.analogOutput.channels[key].state = s.key;
+        if (!(key in ao.channels)) ao.channels[key] = { state: s.key, command: 0 };
+        else ao.channels[key].state = s.key;
       });
     }
     if (commandsToCreate.length > 0) {
@@ -249,19 +264,41 @@ const onConfigure: Task.OnConfigure<typeof analogWriteConfigZ> = async (
       );
       commands.forEach((s, i) => {
         const key = commandsToCreate[i].port.toString();
-        if (!(key in dev.properties.analogOutput.channels))
-          dev.properties.analogOutput.channels[key] = { state: 0, command: s.key };
-        else dev.properties.analogOutput.channels[key].command = s.key;
+        if (!(key in ao.channels)) ao.channels[key] = { state: 0, command: s.key };
+        else ao.channels[key].command = s.key;
       });
     }
   } finally {
-    if (modified) await client.devices.create(dev, SCHEMAS);
+    if (modified)
+      await Device.writeChannels(client, dev.key, "analogOutput", before, ao);
+  }
+};
+
+const onConfigure: Task.OnConfigure<typeof analogWriteConfigZ> = async (
+  client,
+  config,
+) => {
+  const keys = unique.unique(
+    config.channels.map((c) => c.device).filter((key) => key != null),
+  );
+  if (keys.length === 0) throw new Error("No devices selected");
+  const targets = await Device.retrieveTargets(client, keys, "analogOutput");
+  PlatformDevice.checkFound(keys, targets);
+  for (const dev of targets) {
+    PlatformDevice.checkConfigured(dev);
+    const commanded = config.channels.filter(
+      (c): c is CommandedChannel => isCommanded(c) && c.device === dev.key,
+    );
+    if (commanded.length > 0) await configureDevice(client, dev, commanded);
   }
   config.channels = config.channels.map((c) => {
-    const pair = dev.properties.analogOutput.channels[c.port.toString()];
+    if (isGenerated(c)) return c;
+    const dev = targets.find(({ key }) => key === c.device);
+    const pair = dev?.channels.channels[c.port.toString()];
+    if (pair == null) return c;
     return { ...c, cmdChannel: pair.command, stateChannel: pair.state };
   });
-  return [config, dev.rack];
+  return [config, targets[0].rack];
 };
 
 export const AnalogWrite = Task.wrapForm({
@@ -271,16 +308,4 @@ export const AnalogWrite = Task.wrapForm({
   deployConfigZ: deployAnalogWriteConfigZ,
   type: "ni_analog_write",
   onConfigure,
-});
-
-export const useCreateAnalogWrite = Task.createUseCreate({
-  getInitialValues,
-  deviceMake: MAKE,
-});
-
-export const AnalogWriteSelectable = Selector.createSelectable({
-  type: ANALOG_WRITE_TYPE,
-  title: "NI analog write task",
-  icon: <Icon.Logo.NI />,
-  useOnSelect: useCreateAnalogWrite,
 });

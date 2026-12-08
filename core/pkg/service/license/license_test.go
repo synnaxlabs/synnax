@@ -10,12 +10,14 @@
 package license_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/mldsa"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net"
 	"net/url"
 	"reflect"
@@ -28,11 +30,16 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
+	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 	"golang.org/x/crypto/argon2"
 )
 
@@ -57,7 +64,64 @@ func (p *pausedDB) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
 		close(p.paused)
 		<-p.resume
 	}
-	return iter, err
+	if err != nil {
+		return nil, err
+	}
+	return iter, nil
+}
+
+var errFault = errors.New("fault")
+
+// legacyKey is where Cores before signed license keys stored a numeric key.
+var legacyKey = []byte("bGljZW5zZUtleQ==")
+
+type faultyCloser struct{}
+
+func (faultyCloser) Close() error { return errFault }
+
+type faultyIterator struct{ kv.Iterator }
+
+func (i faultyIterator) Close() error { return errors.Combine(i.Iterator.Close(), errFault) }
+
+// faultyDB fails the step that fault names when the service removes numeric keys.
+type faultyDB struct {
+	kv.DB
+	fault string
+}
+
+func (f *faultyDB) Get(key []byte, opts ...any) ([]byte, io.Closer, error) {
+	value, closer, err := f.DB.Get(key, opts...)
+	if !bytes.Equal(key, legacyKey) {
+		return value, closer, err
+	}
+	switch f.fault {
+	case "get":
+		return nil, nil, errors.Combine(closer.Close(), errFault)
+	case "release":
+		return value, faultyCloser{}, errors.Combine(err, closer.Close())
+	}
+	return value, closer, err
+}
+
+func (f *faultyDB) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
+	switch f.fault {
+	case "iterate":
+		return nil, errFault
+	case "close":
+		iter, err := f.DB.OpenIterator(opts)
+		if err != nil {
+			return nil, err
+		}
+		return faultyIterator{Iterator: iter}, nil
+	}
+	return f.DB.OpenIterator(opts)
+}
+
+func (f *faultyDB) Delete(ctx context.Context, key []byte) error {
+	if f.fault == "delete" {
+		return errFault
+	}
+	return f.DB.Delete(ctx, key)
 }
 
 // numericKey is an unsigned numeric license key.
@@ -123,9 +187,14 @@ var _ = Describe("License", func() {
 	Describe("ServiceConfig", func() {
 		DescribeTable(
 			"should reject a missing field",
-			func(field string, clear func(c *license.ServiceConfig)) {
-				c := license.DefaultServiceConfig.Override(cfg)
-				clear(&c)
+			func(field string, unset func(c *license.ServiceConfig)) {
+				c := cfg
+				c.CheckInterval = time.Hour
+				c.WarningTime = time.Hour
+				c.Grace = time.Hour
+				c.Rollback = time.Hour
+				c.Loopback = new(false)
+				unset(&c)
 				Expect(c.Validate()).To(MatchError(ContainSubstring(field)))
 			},
 			Entry("db", "db", func(c *license.ServiceConfig) { c.DB = nil }),
@@ -147,11 +216,11 @@ var _ = Describe("License", func() {
 			Entry("loopback", "loopback",
 				func(c *license.ServiceConfig) { c.Loopback = nil }),
 		)
-		It("should keep defaults the override leaves zero", func() {
-			c := license.DefaultServiceConfig.Override(cfg)
-			Expect(c.Grace).To(Equal(license.DefaultServiceConfig.Grace))
-			Expect(c.Rollback).To(Equal(license.DefaultServiceConfig.Rollback))
-			Expect(c.Validate()).To(Succeed())
+		It("should keep the values the override leaves zero", func() {
+			base := license.ServiceConfig{Grace: time.Hour, Rollback: time.Minute}
+			c := base.Override(cfg)
+			Expect(c.Grace).To(Equal(time.Hour))
+			Expect(c.Rollback).To(Equal(time.Minute))
 		})
 	})
 
@@ -330,13 +399,20 @@ var _ = Describe("License", func() {
 			},
 		)
 		DescribeTable(
-			"should ignore and keep a numeric key an earlier Core stored",
+			"should remove a numeric key an earlier Core stored",
 			func(ctx SpecContext, key []byte) {
 				Expect(db.Set(ctx, key, []byte(numericKey))).To(Succeed())
-				Expect(open(ctx).Retrieve().State).To(Equal(license.StateMissing))
-				value, closer := MustSucceed2(db.Get(ctx, key))
-				Expect(string(value)).To(Equal(numericKey))
-				Expect(closer.Close()).To(Succeed())
+				store(ctx, newLicense())
+				core, logs := observer.New(zapcore.WarnLevel)
+				logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+					ZapLogger: zap.New(core),
+				}))
+				svc := open(ctx, license.ServiceConfig{
+					Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+				})
+				Expect(svc.Retrieve().State).To(Equal(license.StateOk))
+				Expect(logs.All()).To(BeEmpty())
+				Expect(db.Get(key)).Error().To(MatchError(query.ErrNotFound))
 			},
 			Entry(
 				"at the key Cores used before signed keys",
@@ -346,6 +422,20 @@ var _ = Describe("License", func() {
 				"under the license prefix",
 				append([]byte("license/"), uuid.New().String()...),
 			),
+		)
+		DescribeTable(
+			"should fail to open when it cannot remove numeric keys",
+			func(ctx SpecContext, fault string) {
+				Expect(db.Set(ctx, legacyKey, []byte(numericKey))).To(Succeed())
+				Expect(license.OpenService(ctx, cfg, license.ServiceConfig{
+					DB: &faultyDB{DB: db, fault: fault},
+				})).Error().To(MatchError(errFault))
+			},
+			Entry("on a failed read", "get"),
+			Entry("on a failed release of the read", "release"),
+			Entry("on a failed scan", "iterate"),
+			Entry("on a failed close of the scan", "close"),
+			Entry("on a failed delete", "delete"),
 		)
 		It("should prefer a covering entry over an expired one", func(ctx SpecContext) {
 			expired := newLicense()
@@ -458,10 +548,10 @@ var _ = Describe("License", func() {
 		state := func(svc *license.Service) func() license.State {
 			return func() license.State { return svc.Retrieve().State }
 		}
-		mark := func(ctx SpecContext) func() int64 {
+		mark := func() func() int64 {
 			return func() int64 {
 				GinkgoHelper()
-				raw, closer := MustSucceed2(db.Get(ctx, []byte("highWater")))
+				raw, closer := MustSucceed2(db.Get([]byte("highWater")))
 				Expect(closer.Close()).To(Succeed())
 				return int64(binary.LittleEndian.Uint64(raw))
 			}
@@ -473,6 +563,7 @@ var _ = Describe("License", func() {
 				Expect(svc.Close()).To(Succeed())
 				clock.Store(now.Add(-2 * day).UnixNano())
 				svc = open(ctx, clocked)
+				StartRun(svc.Run)
 				Expect(svc.Retrieve().State).To(Equal(license.StateExpired))
 				clock.Store(now.Add(time.Hour).UnixNano())
 				Eventually(state(svc)).Should(Equal(license.StateOk))
@@ -486,18 +577,21 @@ var _ = Describe("License", func() {
 				Expect(svc.Close()).To(Succeed())
 				clock.Store(now.Add(-2 * day).UnixNano())
 				svc = open(ctx, clocked)
+				StartRun(svc.Run)
 				keys := announcements(svc)
 				clock.Store(now.Add(time.Hour).UnixNano())
-				Eventually(keys).Should(Receive(Equal(license.OntologyKey)))
+				Eventually(keys).Should(Receive(Equal(license.ResourceKey)))
 			},
 		)
 		It("should never move the recorded time back", func(ctx SpecContext) {
 			svc := open(ctx, clocked, license.ServiceConfig{Key: sign(newLicense())})
-			Expect(mark(ctx)()).To(Equal(now.UnixNano()))
+			stop := StartRun(svc.Run)
+			Expect(mark()()).To(Equal(now.UnixNano()))
 			clock.Store(now.Add(-2 * day).UnixNano())
-			Consistently(mark(ctx)).
+			Consistently(mark()).
 				WithTimeout(100 * time.Millisecond).
 				Should(Equal(now.UnixNano()))
+			stop()
 			Expect(svc.Close()).To(Succeed())
 			svc = open(ctx, clocked)
 			Expect(svc.Retrieve().State).To(Equal(license.StateExpired))
@@ -529,6 +623,28 @@ var _ = Describe("License", func() {
 				Expect(info.Warning).To(ContainSubstring("clock"))
 			},
 		)
+	})
+
+	Describe("Run", func() {
+		It("Should return an error when called twice", func(ctx SpecContext) {
+			svc := open(ctx)
+			StartRun(svc.Run)
+			Expect(svc.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+		})
+		It("Should not close while Run runs", func(ctx SpecContext) {
+			svc := open(ctx)
+			stop := StartRun(svc.Run)
+			Expect(svc.Close()).
+				To(MatchError(ContainSubstring("close called while Run runs")))
+			stop()
+			Expect(svc.Close()).To(Succeed())
+		})
+		It("Should return an error when called after Close", func(ctx SpecContext) {
+			svc := open(ctx)
+			Expect(svc.Close()).To(Succeed())
+			Expect(svc.Run(ctx)).
+				To(MatchError(ContainSubstring("run called after close")))
+		})
 	})
 
 	Describe("Activate", func() {
@@ -761,7 +877,7 @@ var _ = Describe("License", func() {
 		It("should announce an activated license", func(ctx SpecContext) {
 			keys := announcements(svc)
 			MustSucceed(svc.Activate(ctx, sign(newLicense())))
-			Expect(keys).To(Receive(Equal(license.OntologyKey)))
+			Expect(keys).To(Receive(Equal(license.ResourceKey)))
 		})
 		It("should not announce a refused license key", func(ctx SpecContext) {
 			keys := announcements(svc)
@@ -780,13 +896,12 @@ var _ = Describe("License", func() {
 			lic := newLicense()
 			lic.Channels = 10
 			MustSucceed(svc.Activate(ctx, sign(lic)))
-			pld := errors.Encode(ctx, svc.CheckChannelLimit(11), false)
+			codec := errors.NewCodec(license.ErrorProvider())
+			pld := codec.Encode(svc.CheckChannelLimit(11), false)
 			Expect(pld.Type).To(Equal("sy.license.too_many"))
-			Expect(pld.Data).To(Equal(
-				"limit is 10 channels: using more channels than allowed by the " +
-					"license: license error",
-			))
-			Expect(errors.Decode(ctx, pld)).To(And(
+			Expect(pld.Data).To(ContainSubstring("limit is 10 channels"))
+			Expect(pld.Data).To(ContainSubstring(license.ErrTooMany.Error()))
+			Expect(codec.Decode(pld)).To(And(
 				MatchError(license.ErrTooMany),
 				MatchError(ContainSubstring("limit is 10 channels")),
 			))
@@ -841,7 +956,42 @@ var _ = Describe("License", func() {
 			MustSucceed(svc.Activate(ctx, sign(lic)))
 			keys := announcements(svc)
 			MustSucceed(svc.Deactivate(ctx, lic.Jti))
-			Expect(keys).To(Receive(Equal(license.OntologyKey)))
+			Expect(keys).To(Receive(Equal(license.ResourceKey)))
 		})
+	})
+
+	Describe("CheckUpdate", func() {
+		// expired returns a license whose term ended and that covers versions up to
+		// ceiling.
+		expired := func(ceiling string) *license.License {
+			lic := newLicense()
+			lic.Exp = seconds(now.Add(-100 * day))
+			lic.MaxVersion = new(ceiling)
+			return &lic
+		}
+		It(
+			"should refuse an update from a version that only the license covers",
+			func(ctx SpecContext) {
+				store(ctx, *expired("0.59"))
+				Expect(open(ctx).CheckUpdate("0.59.3")).To(And(
+					MatchError(license.ErrExpired),
+					MatchError(ContainSubstring(
+						"license covers versions up to 0.59, this Core is 0.60.1",
+					)),
+				))
+			},
+		)
+		DescribeTable(
+			"should allow an update that keeps the license",
+			func(ctx SpecContext, lic *license.License) {
+				if lic != nil {
+					store(ctx, *lic)
+				}
+				Expect(open(ctx).CheckUpdate("0.59.3")).To(Succeed())
+			},
+			Entry("with a license that covers this Core", new(newLicense())),
+			Entry("with a license that covered neither version", expired("0.58")),
+			Entry("without a license", nil),
+		)
 	})
 })

@@ -7,20 +7,23 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type PropsWithChildren, type ReactElement, type ReactNode } from "react";
-import { afterEach } from "vitest";
+import { scheduler } from "@synnaxlabs/x";
+import type { PropsWithChildren, ReactElement, ReactNode } from "react";
+import { afterEach, beforeEach } from "vitest";
 import { userEvent } from "vitest/browser";
 import { render, type RenderResult } from "vitest-browser-react";
 
 import { Theming } from "@/theming";
 
 // Every host sets border-box on every element (console/src/app/App.css), and Lyra's
-// layout depends on it. A spec reads a computed style at once, so a transition would
-// leave it mid-way.
-const HOST_RULES = `
-  * { box-sizing: border-box; }
-  *, *::before, *::after { transition: none !important; animation: none !important; }
-`;
+// layout depends on it.
+const HOST_RULES = "* { box-sizing: border-box; }";
+
+// A spec reads a computed style at once, so a transition would leave it mid-way.
+const MOTION_RULES =
+  "*, *::before, *::after { transition: none !important; animation: none !important; }";
+
+const MOTION_ATTRIBUTE = "data-styletest-motion";
 
 /**
  * Prepares the document for style specs. Call it once from a Vitest browser setup file.
@@ -28,16 +31,42 @@ const HOST_RULES = `
 export const setupBrowser = (): void => {
   const host = document.createElement("style");
   host.textContent = HOST_RULES;
-  document.head.appendChild(host);
+  const motion = document.createElement("style");
+  motion.setAttribute(MOTION_ATTRIBUTE, "");
+  motion.textContent = MOTION_RULES;
+  document.head.append(host, motion);
   // The pointer stays where a spec left it, so the next spec's element would render
-  // hovered.
+  // hovered. WebKit answers a hover only after its next frame and can draw none for
+  // seconds, so the pointer moves only when a spec moved it.
+  let pointerMoved = true;
+  const onPointer = (e: Event): void => {
+    if (e.isTrusted) pointerMoved = true;
+  };
+  for (const type of ["pointermove", "pointerdown", "pointerout"])
+    window.addEventListener(type, onPointer, { capture: true });
+  let spec = 0;
+  beforeEach(() => {
+    spec++;
+  });
   afterEach(async () => {
+    if (!pointerMoved) return;
+    const parked = spec;
     const corner = document.createElement("div");
+    // The id keeps the selector of the hover unique while a late render adds elements.
+    corner.id = "styletest-corner";
     corner.style.cssText =
       "position: fixed; right: 0; bottom: 0; width: 1px; height: 1px";
     document.body.appendChild(corner);
-    await userEvent.hover(corner, { force: true });
-    corner.remove();
+    try {
+      await userEvent.hover(corner, { force: true });
+    } finally {
+      corner.remove();
+    }
+    // WebKit can draw no frames for seconds after the first pointer move, and a forced
+    // hover does not wait for them. The next spec then waits on a frame that is late.
+    await scheduler.nextFrame();
+    // A park that outlives its hook timeout ends during a later spec.
+    if (spec === parked) pointerMoved = false;
   });
 };
 
@@ -70,5 +99,85 @@ export const resolve = (value: string, property: string = "color"): string => {
 export const computed = (el: Element, property: string): string =>
   getComputedStyle(el).getPropertyValue(property);
 
+/** A text treatment: Inter, Inter with tabular digits, or monospace. */
+export type Treatment = "prose" | "numeric" | "code";
+
+/**
+ * @returns the text treatment the element renders with.
+ * @throws {Error} if the theme sets one font for prose and code, or if the element
+ * uses neither.
+ */
+export const treatment = (el: Element): Treatment => {
+  const prose = resolve("var(--pluto-font-family)", "font-family");
+  const code = resolve("var(--pluto-code-font-family)", "font-family");
+  if (prose === code) throw new Error("The theme sets one font for prose and code");
+  const family = computed(el, "font-family");
+  if (family === code) return "code";
+  if (family !== prose) throw new Error(`Unknown font family ${family}`);
+  return computed(el, "font-variant-numeric") === "tabular-nums" ? "numeric" : "prose";
+};
+
 /** @returns the rendered height of the element in pixels. */
 export const height = (el: Element): number => el.getBoundingClientRect().height;
+
+const motionSheet = (): CSSStyleSheet => {
+  const sheet = document.head.querySelector<HTMLStyleElement>(
+    `style[${MOTION_ATTRIBUTE}]`,
+  )?.sheet;
+  if (sheet == null) throw new Error("setupBrowser has not run");
+  return sheet;
+};
+
+/**
+ * Runs fn with transitions and animations on, so that it can read the motion an element
+ * declares.
+ * @throws {Error} if {@link setupBrowser} has not run.
+ */
+export const withMotion = <T,>(fn: () => T): T => {
+  const sheet = motionSheet();
+  sheet.disabled = true;
+  try {
+    return fn();
+  } finally {
+    sheet.disabled = false;
+  }
+};
+
+/**
+ * Runs fn with transitions and animations on until the promise it returns settles, so
+ * that it can read motion across frames.
+ * @throws {Error} if {@link setupBrowser} has not run.
+ */
+export const withMotionAsync = async <T,>(fn: () => Promise<T>): Promise<T> => {
+  const sheet = motionSheet();
+  sheet.disabled = true;
+  try {
+    return await fn();
+  } finally {
+    sheet.disabled = false;
+  }
+};
+
+/** Runs fn while the body turns selection off, as the Console does. */
+export const withBodySelectionOff = async <T,>(fn: () => Promise<T>): Promise<T> => {
+  const { style } = document.body;
+  style.setProperty("-webkit-user-select", "none");
+  style.setProperty("user-select", "none");
+  try {
+    return await fn();
+  } finally {
+    style.removeProperty("-webkit-user-select");
+    style.removeProperty("user-select");
+  }
+};
+
+/**
+ * @returns the text that a triple click on the element selects while the body turns
+ * selection off, as the Console does.
+ */
+export const selectedByTripleClick = async (el: Element): Promise<string> =>
+  await withBodySelectionOff(async () => {
+    getSelection()?.removeAllRanges();
+    await userEvent.tripleClick(el);
+    return getSelection()?.toString() ?? "";
+  });
