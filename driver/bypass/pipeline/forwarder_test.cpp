@@ -1648,7 +1648,8 @@ TEST_F(ForwarderSpoolTest, SpoolsFramesBeforeAChangeWithTheFilterBeforeIt) {
         {.channels = {1}},
         {.forward_interval = x::telem::HOUR,
          .breaker = {.base_interval = x::telem::HOUR},
-         .open_segment = this->open_segment(),
+         .spool = this->spool,
+         .segment_header = segment_header(),
          .filter = [handed_off](const x::telem::Frame &fr) {
              if (handed_off->load()) return x::telem::Frame();
              return fr.shallow_copy();
