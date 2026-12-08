@@ -119,7 +119,7 @@ class KafkaUpgrade(KafkaCase):
         assert_sample_counts_in_range(
             self.client,
             channel_keys=keys,
-            time_range=sy.TimeRange(start, sy.TimeStamp.now()),
+            time_range=sy.TimeRange(start, sy.Timestamp.now()),
             expected_samples=int(float(self.SAMPLE_RATE) * DURATION.seconds),
             task_name=tsk.name,
         )
@@ -139,7 +139,7 @@ class KafkaUpgrade(KafkaCase):
         topic = file["topic"]
         with open_consumer() as consumer, tsk.run():
             start = watermarks(consumer, topic)[1]
-            sent = sy.TimeStamp.now()
+            sent = sy.Timestamp.now()
             with self.client.open_writer(start=sent, channels=[idx.key, cmd]) as w:
                 w.write({idx.key: sent, cmd: COMMAND})
             # The 0.62 record sends the value, the channel name, and the write time.

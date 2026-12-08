@@ -42,7 +42,6 @@ class NIAnalogReadForms(NIRackCase):
 
         self.create_test_ni_rack(rack_name, device_name=device_name)
 
-        # All available channel type verifiers
         all_verifiers = [
             self.verify_voltage_inputs,
             self.verify_accel_inputs,
@@ -64,7 +63,6 @@ class NIAnalogReadForms(NIRackCase):
             self.verify_velocity_iepe_inputs,
         ]
 
-        # Select random 1/8 of verifiers
         sample_size = max(1, len(all_verifiers) // 8)
         selected = random.sample(all_verifiers, sample_size)
 
@@ -72,7 +70,6 @@ class NIAnalogReadForms(NIRackCase):
         for verifier in selected:
             verifier(ni_ai, device_name=device_name)
 
-        # Assert the set values with form state
         ch_names = ni_ai.channels_by_name.copy()
         random.shuffle(ch_names)
         self.log(f"Asserting {len(ch_names)} channel forms in random order")

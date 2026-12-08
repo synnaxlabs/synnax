@@ -113,24 +113,106 @@ func moduleNotFoundGetter(
 
 var errCommit = errors.New("commit failed")
 
-var _ = Describe("Task", Ordered, func() {
-	var (
-		db         *gorp.DB
-		statusSvc  *status.Service
-		channelSvc *channel.Service
-		calcSvc    *calculation.Service
-		framerSvc  *framer.Service
-		rangerSvc  *ranger.Service
-		taskSvc    *task.Service
-		// storageTS stores the samples of the channels in faultyFS, so a spec can drop
-		// a channel from storage alone or fail its writes.
-		storageTS  *cesium.DB
-		faultyFS   *fstestutil.FaultyFS
-		controlSvc *dcontrol.Service
-		// hookedKV stores every key of db, so a spec can fail the commit of one key.
-		hookedKV *hookkv.DB
-	)
+var (
+	db         *gorp.DB
+	statusSvc  *status.Service
+	channelSvc *channel.Service
+	calcSvc    *calculation.Service
+	framerSvc  *framer.Service
+	rangerSvc  *ranger.Service
+	taskSvc    *task.Service
+	// storageTS stores the samples of the channels in faultyFS, so a spec can drop
+	// a channel from storage alone or fail its writes.
+	storageTS  *cesium.DB
+	faultyFS   *fstestutil.FaultyFS
+	controlSvc *dcontrol.Service
+	// hookedKV stores every key of db, so a spec can fail the commit of one key.
+	hookedKV *hookkv.DB
+)
 
+var _ = BeforeSuite(func(ctx SpecContext) {
+	ShouldNotLeakGoroutines()
+	st := DeferClose(storagetestutil.OpenLayer(GinkgoT().Context()))
+	faultyFS = fstestutil.WrapFaultyFS(xfs.NewMem())
+	storageTS = DeferClose(MustSucceed(
+		cesium.Open(ctx, "", cesium.WithFS(faultyFS)),
+	))
+	StartRun(storageTS.Run)
+	hookedKV = hookkv.Wrap(st.KV)
+	hookedDB := gorp.Wrap(hookedKV)
+	StartRun(hookedDB.Run)
+	node := testutil.NewNode(ctx, distribution.LayerConfig{
+		Storage: &storage.Layer{KV: hookedKV, TS: storageTS, Gorp: hookedDB},
+	})
+	db = node.DB
+	controlSvc = node.Control
+	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		NameRules: channeltestutil.NameRules(),
+		DB:        node.DB,
+	}))
+	MustOpen(label.OpenService(ctx, label.ServiceConfig{
+		DB: node.DB,
+	}))
+	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
+		DB: node.DB,
+	}))
+	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+		Channel: node.Channel,
+		TS:      node.Storage.TS,
+		Framer:  node.Framer,
+		DB:      node.DB,
+		HostKey: node.Identity.HostKey,
+		Status:  statusSvc,
+		Group:   groupSvc,
+	}))
+	calcSvc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
+		DB:      node.DB,
+		Channel: channelSvc,
+	}))
+	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
+		DB:          node.DB,
+		Calculation: calcSvc,
+		Channel:     channelSvc,
+		Status:      statusSvc,
+		Group:       groupSvc,
+	}))
+	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
+		DB:           node.DB,
+		Framer:       node.Framer,
+		Channel:      channelSvc,
+		Calculation:  calcSvc,
+		ChannelGraph: channelGraph,
+	}))
+	StartRun(framerSvc.Run)
+	rangerSvc = MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
+		DB:    node.DB,
+		Group: groupSvc,
+	}))
+	roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{
+		DB: node.DB,
+	}))
+	rackSvc := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+		DB:         node.DB,
+		HostKey:    node.Identity.HostKey,
+		Status:     statusSvc,
+		DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
+		// No Driver reports for the rack, so a check would overwrite task statuses.
+		HealthCheckInterval: telem.Hour,
+	}))
+	arcTaskSvc := MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{
+		DB: node.DB,
+	}))
+	taskSvc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
+		DB:      node.DB,
+		Rack:    rackSvc,
+		Status:  statusSvc,
+		Channel: channelSvc,
+		ImEx:    imex.NewService(),
+		Configs: MustSucceed(taskconfig.NewRegistry(arcTaskSvc.Stores()...)),
+	}))
+})
+
+var _ = Describe("Task", func() {
 	oneStatusRow := func(ctx context.Context, name string) func(Gomega) {
 		return func(g Gomega) {
 			GinkgoHelper()
@@ -164,88 +246,6 @@ var _ = Describe("Task", Ordered, func() {
 		Expect(w.Close()).To(Succeed())
 		Consistently(oneRow).Should(Succeed())
 	}
-
-	BeforeAll(func(ctx SpecContext) {
-		ShouldNotLeakGoroutines()
-		st := DeferClose(storagetestutil.OpenLayer(GinkgoT().Context()))
-		faultyFS = fstestutil.WrapFaultyFS(xfs.NewMem())
-		storageTS = DeferClose(MustSucceed(
-			cesium.Open(ctx, "", cesium.WithFS(faultyFS)),
-		))
-		StartRun(storageTS.Run)
-		hookedKV = hookkv.Wrap(st.KV)
-		hookedDB := gorp.Wrap(hookedKV)
-		StartRun(hookedDB.Run)
-		node := testutil.NewNode(ctx, distribution.LayerConfig{
-			Storage: &storage.Layer{KV: hookedKV, TS: storageTS, Gorp: hookedDB},
-		})
-		db = node.DB
-		controlSvc = node.Control
-		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			NameRules: channeltestutil.NameRules(),
-			DB:        node.DB,
-		}))
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{
-			DB: node.DB,
-		}))
-		statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
-			DB: node.DB,
-		}))
-		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      node.DB,
-			HostKey: node.Identity.HostKey,
-			Status:  statusSvc,
-			Group:   groupSvc,
-		}))
-		calcSvc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-			DB:      node.DB,
-			Channel: channelSvc,
-		}))
-		channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
-			DB:          node.DB,
-			Calculation: calcSvc,
-			Channel:     channelSvc,
-			Status:      statusSvc,
-			Group:       groupSvc,
-		}))
-		framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
-			DB:           node.DB,
-			Framer:       node.Framer,
-			Channel:      channelSvc,
-			Calculation:  calcSvc,
-			ChannelGraph: channelGraph,
-		}))
-		StartRun(framerSvc.Run)
-		rangerSvc = MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
-			DB:    node.DB,
-			Group: groupSvc,
-		}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{
-			DB: node.DB,
-		}))
-		rackSvc := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         node.DB,
-			HostKey:    node.Identity.HostKey,
-			Status:     statusSvc,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
-			// No Driver reports for the rack, so a check would overwrite task statuses.
-			HealthCheckInterval: telem.Hour,
-		}))
-		arcTaskSvc := MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{
-			DB: node.DB,
-		}))
-		taskSvc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
-			DB:      node.DB,
-			Rack:    rackSvc,
-			Status:  statusSvc,
-			Channel: channelSvc,
-			ImEx:    imex.NewService(),
-			Configs: MustSucceed(taskconfig.NewRegistry(arcTaskSvc.Stores()...)),
-		}))
-	})
 
 	// createTask stores t so that it can own a status. It skips task.Writer, which
 	// writes a status of its own, so a spec sees only the statuses the factory writes.

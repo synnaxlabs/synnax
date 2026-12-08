@@ -73,7 +73,7 @@ import {
   serverComputed,
 } from "@/channel/where.gen";
 import type { Writer } from "@/channel/writer";
-import { NotFoundError, ValidationError } from "@/errors";
+import { InternalError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
 import { group } from "@/group";
 import { query } from "@/query";
@@ -463,7 +463,7 @@ export class Client extends query.Retriever<
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     const composed = cache.derive<Key, Channel, Channel>({
-      name: "channel.composed",
+      name: "channels",
       source: store,
       compose: (record) => this.compose(record.payload, { status: true, uses: false }),
       equal: (a, b) => deep.equal(a.payload, b.payload),
@@ -502,7 +502,12 @@ export class Client extends query.Retriever<
         .catch((exc: unknown) => {
           // The next connection fetches the built-in keys again.
           if (query.isOffline(exc)) return;
-          cache.onError(new Error("failed to fetch built-in channels", { cause: exc }));
+          cache.onError(
+            new InternalError("recordLoad", {
+              cause: new Error("failed to fetch built-in channels", { cause: exc }),
+              records: store.name,
+            }),
+          );
         });
     });
     const lines = createLines(() => builtins);

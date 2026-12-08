@@ -111,6 +111,12 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 500 milliseconds.
 	TaskSyncDebounce telem.TimeSpan
+	// LocalChannelLimit is the most program-local channels that the Arc's own program
+	// can have, not counting imported modules. Each top-level variable takes one. It
+	// must be at most symbol.DefaultLocalChannelLimit.
+	//
+	// [OPTIONAL] - Defaults to symbol.DefaultLocalChannelLimit.
+	LocalChannelLimit int
 	// Now returns the current cluster time. It gates the text sweeper's quiescence
 	// check and is injectable for testing.
 	//
@@ -155,6 +161,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 		other.TextSweepThreshold,
 	)
 	c.TaskSyncDebounce = override.Numeric(c.TaskSyncDebounce, other.TaskSyncDebounce)
+	c.LocalChannelLimit = override.Numeric(c.LocalChannelLimit, other.LocalChannelLimit)
 	c.Now = override.Nil(c.Now, other.Now)
 	c.Compile = override.Nil(c.Compile, other.Compile)
 	return c
@@ -172,6 +179,12 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("status", c.Status)
 	v.NotNil("imex", c.ImEx)
 	v.Positive("task_sync_debounce", c.TaskSyncDebounce)
+	v.Positive("local_channel_limit", c.LocalChannelLimit)
+	v.LessThanEq(
+		"local_channel_limit",
+		c.LocalChannelLimit,
+		symbol.DefaultLocalChannelLimit,
+	)
 	return v.Error()
 }
 
@@ -242,6 +255,7 @@ func (s *Service) newRoot(
 		standardSymbols(),
 		symbol.WithModules(modules),
 		symbol.WithParserConfig(cfg),
+		symbol.WithLocalChannelLimit(s.cfg.LocalChannelLimit),
 	)
 }
 
@@ -747,6 +761,7 @@ func OpenService(
 		TextSweepQuiescence: 5 * telem.Second,
 		TextSweepThreshold:  128,
 		TaskSyncDebounce:    500 * telem.Millisecond,
+		LocalChannelLimit:   symbol.DefaultLocalChannelLimit,
 		Now:                 telem.Now,
 		Compile:             compileSource,
 	}, configs...)

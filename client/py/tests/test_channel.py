@@ -57,7 +57,7 @@ class TestChannel:
             )
 
     def test_create_index_no_data_type_provided(self, client: sy.Synnax) -> None:
-        """Should infer the data type as TimeStamp when creating an index channel
+        """Should infer the data type as Timestamp when creating an index channel
         without a data type
         """
         ch = client.channels.create(name=channel_name(), is_index=True)
@@ -1348,7 +1348,7 @@ class TestChannelGroup:
             group=g.key,
         )
         idx_path, data_path = f"{g.name}.{idx.name}", f"{g.name}.{data.name}"
-        start = sy.TimeStamp.now()
+        start = sy.Timestamp.now()
         with client.open_writer(start=start, channels=[idx_path, data_path]) as w:
             w.write({idx_path: [start], data_path: [1.5]})
         frame = client.read(

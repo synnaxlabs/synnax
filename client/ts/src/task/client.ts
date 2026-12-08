@@ -442,6 +442,7 @@ export class Client extends query.Retriever<
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     cache.listen({
       channel: COMMAND_CHANNEL_NAME,
+      records: store.name,
       schema: commandZ,
       onChange: (commands) =>
         statusStore.batch(() =>
@@ -482,7 +483,7 @@ export class Client extends query.Retriever<
       );
     });
     const composed = cache.derive<Key, Omit<Task, "status">, Task>({
-      name: "task.composed",
+      name: "tasks",
       source: store,
       compose: (record) => this.compose(record),
       equal: (a, b) => deep.equal(a.payload, b.payload),
@@ -1260,9 +1261,9 @@ const formatTimeoutError = async (
     const formattedName = strings.naturalLanguageJoin(names);
     return new Error(`Command to ${formattedName} timed out after ${formattedTimeout}`);
   } catch (e) {
-    console.error("Failed to retrieve task name for timeout error:", e);
     return new Error(
       `Command to task with key ${strings.naturalLanguageJoin(array.toArray(key).map((k) => k.toString()))} timed out after ${formattedTimeout}`,
+      { cause: e },
     );
   }
 };

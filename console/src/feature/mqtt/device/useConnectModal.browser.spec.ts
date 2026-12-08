@@ -31,7 +31,7 @@ const renderConnectModal = async () => {
     [{ rack: rack.key }],
     { client },
   );
-  await screen.findByPlaceholderText("broker.example.com");
+  await screen.findByLabelText(/^Host( \*)?$/);
   return { ...handle, rack };
 };
 
@@ -39,12 +39,12 @@ const renderEditModal = async (deviceKey: device.Key) => {
   const handle = await renderModalOpener(MQTT.Device.useConnectModal, [{ deviceKey }], {
     client,
   });
-  await screen.findByPlaceholderText("broker.example.com");
+  await screen.findByLabelText(/^Host( \*)?$/);
   return handle;
 };
 
 const fillHost = () =>
-  fireEvent.change(screen.getByPlaceholderText("broker.example.com"), {
+  fireEvent.change(screen.getByLabelText(/^Host( \*)?$/), {
     target: { value: "localhost" },
   });
 
@@ -65,6 +65,9 @@ describe("MQTT.Device.useConnectModal", () => {
     await renderConnectModal();
     expect(screen.getByPlaceholderText<HTMLInputElement>("1883").value).toBe("");
     expect(screen.getByPlaceholderText<HTMLInputElement>("30s").value).toBe("");
+    expect(screen.getByLabelText<HTMLInputElement>(/^Client ID/).placeholder).toBe(
+      "Auto",
+    );
   });
 
   it("should reveal the certificate fields and the TLS port when TLS is on", async () => {
@@ -73,8 +76,15 @@ describe("MQTT.Device.useConnectModal", () => {
     fireEvent.click(getSwitchInput("TLS"));
     await screen.findByText("CA file");
     expect(screen.getByText("Skip verification")).toBeTruthy();
-    expect(screen.getByText("Client certificate")).toBeTruthy();
-    expect(screen.getByText("Client key")).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>(/^CA file/).placeholder).toBe(
+      "System roots",
+    );
+    expect(
+      screen.getByLabelText<HTMLInputElement>(/^Client certificate/).placeholder,
+    ).toBe("None");
+    expect(screen.getByLabelText<HTMLInputElement>(/^Client key/).placeholder).toBe(
+      "None",
+    );
     expect(screen.getByText(/paths on the Core host/)).toBeTruthy();
     expect(screen.getByPlaceholderText("8883")).toBeTruthy();
     fireEvent.click(getSwitchInput("TLS"));
