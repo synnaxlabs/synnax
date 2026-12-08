@@ -17,7 +17,7 @@ import synnax as sy
 from framework.utils import create_indexed_channel, create_time_index
 from framework.websocket import suppress_websocket_errors
 
-Sample: TypeAlias = int | float | sy.TimeStamp
+Sample: TypeAlias = int | float | sy.Timestamp
 """A value that a telemetry dict holds for one channel."""
 
 
@@ -30,7 +30,7 @@ class TelemetryWriter:
         client: sy.Synnax,
         tlm: dict[str, Sample],
         channels: sy.channel.Params,
-        update: Callable[[dict[str, Sample], sy.TimeStamp, float], None],
+        update: Callable[[dict[str, Sample], sy.Timestamp, float], None],
         should_stop: Callable[[], bool],
         rate: sy.Rate | sy.TimeSpan = 200 * sy.TimeSpan.MILLISECOND,
         name: str | None = None,
@@ -64,7 +64,7 @@ class TelemetryWriter:
 
     def _loop(self) -> None:
         loop = sy.Loop(self._rate)
-        start_time = sy.TimeStamp.now()
+        start_time = sy.Timestamp.now()
         writer = None
 
         try:
@@ -78,7 +78,7 @@ class TelemetryWriter:
             for _ in loop:
                 if self._should_stop():
                     break
-                now = sy.TimeStamp.now()
+                now = sy.Timestamp.now()
                 uptime = (now - start_time) / sy.TimeSpan.SECOND
                 self._update(self._tlm, now, uptime)
                 try:
@@ -101,7 +101,7 @@ class TelemetryWriter:
         finally:
             if writer is not None:
                 with suppress_websocket_errors():
-                    now = sy.TimeStamp.now()
+                    now = sy.Timestamp.now()
                     uptime = (now - start_time) / sy.TimeSpan.SECOND
                     self._update(self._tlm, now, uptime)
                     writer.write(self._tlm)
@@ -146,7 +146,7 @@ class TelemetryClient:
         )
 
         self.tlm: dict[str, Sample] = {
-            self._ch_time: sy.TimeStamp.now(),
+            self._ch_time: sy.Timestamp.now(),
             self._ch_uptime: 0,
             self._ch_state: get_state().value,
             self._ch_test_case_count: 0,
@@ -164,7 +164,7 @@ class TelemetryClient:
         )
 
     def _update_tlm(
-        self, tlm: dict[str, Sample], now: sy.TimeStamp, uptime: float
+        self, tlm: dict[str, Sample], now: sy.Timestamp, uptime: float
     ) -> None:
         tlm[self._ch_time] = now
         tlm[self._ch_uptime] = uptime

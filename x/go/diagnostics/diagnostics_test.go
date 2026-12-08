@@ -661,6 +661,23 @@ var _ = Describe("Diagnostics", func() {
 			Expect(d.String()).To(Equal("1:0 error: m"))
 		})
 
+		It("Should give a token with no place in the source an empty range", func() {
+			ctx := ruleCtxAt(&fakeToken{line: 0, column: -1, text: "<EOF>"}, nil)
+			Expect(diagnostics.Errorf(ctx, "m").Range).To(Equal(protocol.Range{}))
+		})
+
+		It("Should end at the start when the stop has no place in the source", func() {
+			ctx := ruleCtxAt(
+				&fakeToken{line: 4, column: 2, text: "x"},
+				&fakeToken{line: 0, column: -1, text: "<missing ';'>"},
+			)
+			start := protocol.Position{Line: 3, Character: 2}
+			Expect(diagnostics.Errorf(ctx, "m").Range).To(Equal(protocol.Range{
+				Start: start,
+				End:   start,
+			}))
+		})
+
 		It("Should keep the position set by WithRange", func() {
 			var d diagnostics.Diagnostics
 			d.Add(diagnostics.Error(errors.New("m"), nil).WithRange(
@@ -1122,6 +1139,36 @@ var _ = Describe("Diagnostics", func() {
 			Expect(start).To(Equal(protocol.Position{Line: 1, Character: 1}))
 		})
 	})
+
+	DescribeTable("TokenStart",
+		func(line, column int, expected protocol.Position) {
+			t := &fakeToken{line: line, column: column, text: "x"}
+			Expect(diagnostics.TokenStart(t)).To(Equal(expected))
+		},
+		Entry("Should drop the 1-indexed line by one", 3, 4,
+			protocol.Position{Line: 2, Character: 4}),
+		Entry("Should start a token at line 0 at line 0", 0, 4,
+			protocol.Position{Character: 4}),
+		Entry("Should start a token at column -1 at character 0", 3, -1,
+			protocol.Position{Line: 2}),
+		Entry("Should start a token with no place in the source at 0", 0, -1,
+			protocol.Position{}),
+	)
+
+	DescribeTable("TokenEnd",
+		func(line, column int, text string, expected protocol.Position) {
+			t := &fakeToken{line: line, column: column, text: text}
+			Expect(diagnostics.TokenEnd(t)).To(Equal(expected))
+		},
+		Entry("Should count the code points of the text", 3, 4, "é1",
+			protocol.Position{Line: 2, Character: 6}),
+		Entry("Should end a text with a newline on its last line", 3, 4, "a\nbc",
+			protocol.Position{Line: 3, Character: 2}),
+		Entry("Should end a token with no place in the source at its start", 0, -1,
+			"<EOF>", protocol.Position{}),
+		Entry("Should end a token at column -1 at its start", 3, -1, "<EOF>",
+			protocol.Position{Line: 2}),
+	)
 
 	Describe("Diagnostic.WithRange", func() {
 		It("Should override Start and End regardless of prior values", func() {

@@ -9,7 +9,7 @@
 
 import { actions, rack, resource, tcp } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
+import { deep, primitive, type record, uuid, verbs } from "@synnaxlabs/x";
 import { z } from "zod";
 
 const RESOURCE_NAME = "TCP server";
@@ -31,6 +31,21 @@ export const { useResult: useRetrieve } = Flux.createRetrieve<
   getCached: ({ client, query }) => client.tcp.servers.watch(query).getCached(),
 });
 
+export const { useUpdate: useRename } = Flux.createUpdate<
+  record.KeyedNamed<tcp.server.Key>
+>({
+  name: RESOURCE_NAME,
+  verbs: verbs.RENAME,
+  update: async ({ client, data }) => {
+    const { key, name } = data;
+    await client.tcp.servers.dispatch(
+      key,
+      tcp.server.set({ path: ["name"], value: name }),
+    );
+    return data;
+  },
+});
+
 export type DeleteParams = tcp.server.Key | tcp.server.Key[];
 
 export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
@@ -48,7 +63,7 @@ const PICKED = { rack: true, name: true, address: true } as const;
 
 /** The fields of a server that its connect form edits. An empty key is a new server. */
 export const formSchema = tcp.server.serverZ.pick(PICKED).extend({
-  rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
+  rack: rack.keyZ.refine((v) => v !== 0, "Driver is required"),
   key: tcp.server.keyZ.or(z.literal("")),
   status: tcp.server.statusZ.optional(),
 });

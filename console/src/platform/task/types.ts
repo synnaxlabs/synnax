@@ -20,6 +20,11 @@ export const formPath = deep.path<Values>();
 
 export type Command = "start" | "stop";
 
+/** The status data of a task whose config the Driver rejected, one error per field. */
+export const fieldErrorsZ = z.object({
+  errors: z.array(z.object({ path: z.string(), message: z.string() })),
+});
+
 // Deploy-time only: shape schemas keep device lax so drafts round-trip.
 export const deviceKeyZ = z
   .string({ error: "Device is required" })

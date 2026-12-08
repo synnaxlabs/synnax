@@ -11,38 +11,63 @@
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Button } from "@synnaxlabs/lyra/button";
-import logoUCLA from "@/components/sponsorships/ucla.svg";
-import logoMichigan from "@/components/sponsorships/michigan.svg";
-import logoSDSU from "@/components/sponsorships/sdsu.svg";
-import logoPurdue from "@/components/sponsorships/purdue.svg";
-import logoMelbourne from "@/components/sponsorships/melbourne.svg";
-import logoYale from "@/components/sponsorships/yale.svg";
+import logoUCLA from "@/components/sponsorships/rocket-project-ucla.png";
+import logoMASA from "@/components/sponsorships/masa.png";
+import logoSDSU from "@/components/sponsorships/sdsu-rocket-project.png";
+import logoPURPL from "@/components/sponsorships/purpl.png";
+import logoPSPLiquids from "@/components/sponsorships/psp-liquids.png";
+import logoARES from "@/components/sponsorships/ares-rocketry.png";
+import logoYUAA from "@/components/sponsorships/yuaa.png";
 import logoUCF from "@/components/sponsorships/ucf.svg";
-import logoASU from "@/components/sponsorships/asu.svg";
-import logoDrexel from "@/components/sponsorships/drexel.svg";
-import logoConcordia from "@/components/sponsorships/concordia.svg";
+import logoSunDevil from "@/components/sponsorships/sun-devil-rocketry.png";
+import logoDrexel from "@/components/sponsorships/drexel-rocket-team.png";
+import logoBeachLaunch from "@/components/sponsorships/beach-launch-team.png";
+import logoRPL from "@/components/sponsorships/rocket-propulsion-lab.png";
+import logoConcordia from "@/components/sponsorships/space-concordia.png";
+import logoAPL from "@/components/sponsorships/apl.png";
+import logoNJIT from "@/components/sponsorships/njit-rocketry.png";
+import logoEmbryRiddle from "@/components/sponsorships/embry-riddle.png";
+import logoLRI from "@/components/sponsorships/liquid-rocketry-illinois.png";
+import logoBluebird from "@/components/sponsorships/bluebird.png";
+import logoLaunchCanada from "@/components/sponsorships/launch-canada.png";
 import CdnPicture from "@synnaxlabs/site-common/CdnPicture.astro";
+import { Picture } from "astro:assets";
 import { cdn } from "@/cdn";
 
-const universities = [
-    { name: "UCLA", logo: logoUCLA.src },
-    { name: "University of Michigan", logo: logoMichigan.src },
-    { name: "San Diego State", logo: logoSDSU.src, scale: 1.3 },
-    { name: "Purdue University", logo: logoPurdue.src },
-    { name: "University of Melbourne", logo: logoMelbourne.src, scale: 1.3 },
-    { name: "Yale University", logo: logoYale.src },
-    { name: "UCF", logo: logoUCF.src, scale: 1.2 },
-    { name: "Arizona State University", logo: logoASU.src, scale: 0.85 },
-    { name: "Drexel University", logo: logoDrexel.src, scale: 1.2 },
-    { name: "Cal State Long Beach", path: "images/csulb.png", scale: 1.2 },
-    { name: "UC San Diego", path: "images/ucsd.png", scale: 0.7 },
-    { name: "Concordia University", logo: logoConcordia.src },
+const teams = [
+    { name: "Rocket Project at UCLA", image: logoUCLA },
+    {
+        name: "Michigan Aeronautical Science Association",
+        image: logoMASA,
+        scale: 1.5,
+    },
+    { name: "SDSU Rocket Project", image: logoSDSU, scale: 1.5 },
+    { name: "Purdue Undergraduate Rocket Propulsion Lab", image: logoPURPL },
+    { name: "Purdue Space Program Liquids", image: logoPSPLiquids },
+    { name: "ARES Rocketry", image: logoARES, scale: 1.4 },
+    { name: "Yale Project Liquid", image: logoYUAA, scale: 1.2 },
+    { name: "University of Central Florida", logo: logoUCF.src, scale: 1.2 },
+    { name: "Sun Devil Rocketry", image: logoSunDevil, scale: 0.85 },
+    { name: "Drexel Rocket Team", image: logoDrexel, scale: 1.5 },
+    { name: "Beach Launch Team", image: logoBeachLaunch, scale: 1.5 },
+    { name: "Rocket Propulsion Laboratory", image: logoRPL, scale: 1.5 },
+    { name: "Space Concordia", image: logoConcordia, scale: 1.5 },
     { name: "Florida Rocket Lab", path: "images/frl.png" },
     {
         name: "Cincinnati Aerospace Society",
         path: "images/cincinnati-aerospace.png",
         scale: 1.5,
     },
+    { name: "Aerospace Propulsion Lab", image: logoAPL, scale: 1.3 },
+    {
+        name: "New Jersey Institute of Technology Rocketry",
+        image: logoNJIT,
+        scale: 1.5,
+    },
+    { name: "Icarus Sounding Rocket Program", image: logoEmbryRiddle, scale: 0.75 },
+    { name: "Liquid Rocketry at Illinois", image: logoLRI, scale: 1.5 },
+    { name: "Bluebird Aerospace", image: logoBluebird, scale: 1.4 },
+    { name: "Launch Canada", image: logoLaunchCanada, scale: 1.5 },
 ];
 ---
 
@@ -55,9 +80,9 @@ const universities = [
         gap={4}
     >
         <Text.Text level="h3" el="h1">
-            Synnax sponsors student engineering teams at universities around the world,
-            providing free software licenses and support to help them build the hardware
-            that pushes boundaries.
+            Synnax sponsors student engineering teams around the world, providing free
+            software licenses and support to help them build the hardware that pushes
+            boundaries.
         </Text.Text>
         <Button.Button href="/#contact" level="p" size="large" variant="filled">
             Become a Sponsored Team -&gt;
@@ -65,12 +90,20 @@ const universities = [
     </Flex.Box>
     <Flex.Box direction="y" gap={4} className="sponsorships-universities">
         <Text.Text level="h5" variant="code" className="sponsorships-label">
-            Sponsored universities
+            Sponsored teams
         </Text.Text>
         <div class="sponsorships-grid">
-            {universities.map(({ name, logo, path, scale = 1 }) => (
+            {teams.map(({ name, logo, image, path, scale = 1 }) => (
                 <div class="sponsorships-cell" style={`--logo-scale: ${scale};`}>
-                    {path == null ? (
+                    {image != null ? (
+                        <Picture
+                            src={image}
+                            alt={name}
+                            formats={["avif", "webp"]}
+                            widths={[300, 600]}
+                            sizes="300px"
+                        />
+                    ) : path == null ? (
                         <img src={logo} alt={name} />
                     ) : (
                         <CdnPicture src={cdn(path)} alt={name} sizes="300px" />
@@ -81,7 +114,7 @@ const universities = [
                 </div>
             ))}
             <a class="sponsorships-cell sponsorships-cell--cta" href="/#contact">
-                <span class="sponsorships-cta-label">+ Your university</span>
+                <span class="sponsorships-cta-label">+ Your team</span>
             </a>
         </div>
     </Flex.Box>
@@ -154,9 +187,9 @@ const universities = [
     }
 
     .sponsorships-cell__name {
-        color: var(--pluto-gray-l7) !important;
+        color: var(--pluto-text-color) !important;
         text-align: center;
-        white-space: nowrap;
+        text-wrap: balance;
     }
 
     .sponsorships-cell--cta {
@@ -166,6 +199,23 @@ const universities = [
 
         &:hover {
             background: var(--pluto-gray-l2);
+        }
+    }
+
+    /* Stretch the CTA across whatever is left of the last row. */
+    @media (width > 900px) {
+        .sponsorships-cell--cta:nth-child(3n + 1) {
+            grid-column: span 3;
+        }
+
+        .sponsorships-cell--cta:nth-child(3n + 2) {
+            grid-column: span 2;
+        }
+    }
+
+    @media (width <= 900px) {
+        .sponsorships-cell--cta:nth-child(2n + 1) {
+            grid-column: span 2;
         }
     }
 

@@ -75,7 +75,9 @@ const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
 };
 
 const useDelete = Tree.createUseDelete({
-  type: "Rack",
+  type: "Driver",
+  plural: "Drivers",
+  icon: "Rack",
   useUpdate: Rack.useDelete,
   convertKey: Number,
 });
@@ -215,15 +217,11 @@ const TreeItem = Tree.createItem({
       { where: { rack: { eq: Number(id.key) } } },
       Tree.toResource("ni_device"),
     ),
-    ...(FLAGS.typedOPCUAServers
-      ? [
-          Tree.createSource(
-            client.opcua.servers,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("opcua_server"),
-          ),
-        ]
-      : []),
+    Tree.createSource(
+      client.opcua.servers,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("opcua_server"),
+    ),
     ...(FLAGS.typedMQTTBrokers
       ? [
           Tree.createSource(

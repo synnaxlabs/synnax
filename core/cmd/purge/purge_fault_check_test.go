@@ -19,15 +19,16 @@ import (
 )
 
 var _ = Describe("Purge beside a skipped directory", func() {
-	It("Should purge another channel, then list and purge the directory that the open "+
-		"skips", func(ctx SpecContext) {
+	It("Should purge another channel, leave the empty skipped directory out of the "+
+		"list, and purge it by its key", func(ctx SpecContext) {
 		dir := createKept(ctx)
 		skipped := filepath.Join(dir, "cesium", "77")
 		Expect(os.Mkdir(skipped, 0o700)).To(Succeed())
 		Expect(MustSucceed(runPurge(dir, "12"))).
 			To(ContainSubstring("Removed the data of channel 12."))
 		Expect(MustSucceed(runPurge(dir))).To(SatisfyAll(
-			MatchRegexp(`(?m)^77 +0$`),
+			ContainSubstring("No channel holds data without a channel record."),
+			Not(MatchRegexp(`(?m)^77 `)),
 			Not(MatchRegexp(`(?m)^12 `)),
 		))
 		Expect(MustSucceed(runPurge(dir, "77"))).

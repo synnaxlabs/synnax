@@ -1587,7 +1587,7 @@ describe("Schematic editing", () => {
     });
 
     it("should skip the lines of a custom symbol that has not loaded, and convert them at the next edit", async () => {
-      const data = Schematic.Node.BUILT_INS.get("valve");
+      const data = Schematic.Node.BUILTINS.get("valve");
       if (data == null) throw new Error("no built-in valve");
       const symbol = await client.schematics.symbols.create({
         name: `valve_${uuid.create()}`,

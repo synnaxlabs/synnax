@@ -135,25 +135,21 @@ const RequestSection: FC<RequestSectionProps> = ({ path, actions, children }) =>
         resourceName="parameter"
         label="Query parameters"
         keyField="parameter"
-        keyPlaceholder="limit"
-        valuePlaceholder="100"
       />
       <PlatformForm.KeyValueEditor
         path={path.headers}
         resourceName="header"
         label="Headers"
         keyField="name"
-        keyPlaceholder="Content-Type"
-        valuePlaceholder="application/json"
       />
     </PForm.Section>
   );
 };
 
-const PATH_INPUT_PROPS = { placeholder: "/api/data" } as const;
+const PATH_INPUT_PROPS = { placeholder: "None" } as const;
 
 const REQUEST_BODY_INPUT_PROPS = {
-  placeholder: '{"query": "latest"}',
+  placeholder: "None",
   area: true,
   className: CSS.B("request-body"),
 } as const;

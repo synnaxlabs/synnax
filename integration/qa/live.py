@@ -23,7 +23,7 @@ HISTORY = sy.TimeSpan.HOUR
 STEP = int(sy.TimeSpan.SECOND) // RATE
 
 
-def stamps(start: sy.TimeStamp, count: int) -> np.ndarray:
+def stamps(start: sy.Timestamp, count: int) -> np.ndarray:
     """Returns count exact stamps from start, RATE per second."""
     return int(start) + np.arange(count, dtype=np.int64) * STEP
 
@@ -58,7 +58,7 @@ def main(port: int, history: bool) -> None:
             data_type=data.dtype,
             retrieve_if_name_exists=True,
         )
-    end = sy.TimeStamp.now()
+    end = sy.Timestamp.now()
     if history:
         start = end - HISTORY
         count = int(HISTORY.seconds * RATE)
@@ -67,7 +67,7 @@ def main(port: int, history: bool) -> None:
     loop = sy.Loop(sy.Rate.HZ * RATE)
     with client.open_writer(end, list(first)) as writer:
         while loop.wait():
-            writer.write(frame(np.array([int(sy.TimeStamp.now())], dtype=np.int64)))
+            writer.write(frame(np.array([int(sy.Timestamp.now())], dtype=np.int64)))
 
 
 if __name__ == "__main__":

@@ -50,3 +50,23 @@ export const createChannelTelem = (values: Record<number, number> = {}) => {
   };
   return { sources, sinks, factory };
 };
+
+type ResizeHandler = (e: unknown, d: { width: number; height: number }) => void;
+
+/** resizeHandlers holds the resize callback of each NodeResizeControl that renders. */
+export const resizeHandlers: ResizeHandler[] = [];
+
+/**
+ * @returns React Flow with a NodeResizeControl that keeps its resize callback in
+ * resizeHandlers. React Flow resizes a node by pointer drags that jsdom cannot run, so
+ * a spec calls the callback. Pass it the importOriginal of a vi.mock factory.
+ */
+export const mockResizeControl = async (
+  importOriginal: () => Promise<Record<string, unknown>>,
+): Promise<Record<string, unknown>> => ({
+  ...(await importOriginal()),
+  NodeResizeControl: ({ onResize }: { onResize: ResizeHandler }) => {
+    resizeHandlers.push(onResize);
+    return null;
+  },
+});

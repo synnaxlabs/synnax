@@ -122,6 +122,10 @@ bool Acquisition::wait_to_reopen(Run &run, const x::errors::Error &err) {
     return this->breaker.wait_unlimited(err);
 }
 
+void Acquisition::waiting(const x::errors::Error &err) {
+    this->source->waiting_for_core(err);
+}
+
 bool Acquisition::run_once(Run &run) {
     auto &fr = run.fr;
     auto &authorities = run.authorities;

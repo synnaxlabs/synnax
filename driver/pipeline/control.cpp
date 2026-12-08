@@ -71,6 +71,10 @@ Control::set_channels(const std::vector<synnax::channel::Key> &channels) {
     return x::errors::NIL;
 }
 
+void Control::waiting(const x::errors::Error &err) {
+    this->sink->waiting_for_core(err);
+}
+
 bool Control::run_once() {
     synnax::framer::StreamerConfig config;
     {
@@ -106,7 +110,15 @@ bool Control::run_once() {
         return false;
     }
     this->breaker.reset_unlimited();
+    // A streamer that opened only its local half reports its Core error after this,
+    // so the sink never takes the open for a Core that it has not reached.
     this->sink->opened();
+    this->streamer->watch_core([sink = this->sink](const x::errors::Error &err) {
+        if (err)
+            sink->waiting_for_core(err);
+        else
+            sink->core_reopened();
+    });
 
     x::errors::Error sink_err = x::errors::NIL;
     while (breaker.running()) {

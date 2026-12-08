@@ -10,9 +10,10 @@
 # included in the file licenses/APL.txt.
 
 # Installs agent_boot.py at a commit on an Ubuntu runner and restarts the agent. Also
-# installs start-runner.sh and github-runner.service for the runner name prefix and
-# labels of the runner's pool. A running GitHub runner keeps running. With --no-runner
-# <name>, it installs the agent alone.
+# installs start-runner.sh, the job-started.sh hook, and github-runner.service for the
+# runner name prefix and labels of the runner's pool, and swap compressed in RAM. A
+# running GitHub runner keeps running until its next start. With --no-runner <name>, it
+# installs the agent alone.
 
 set -euo pipefail
 
@@ -37,7 +38,7 @@ flags="--host $host --secure"
 if [[ -n $name ]]; then
     flags+=" --runner-name $name --no-runner"
 else
-    files+=(start-runner.sh)
+    files+=(start-runner.sh job-started.sh)
     [[ -x $runner/config.sh ]] || {
         echo "no GitHub runner in $runner" >&2
         exit 1
@@ -61,9 +62,11 @@ for file in "${files[@]}"; do
 done
 if [[ -z $name ]]; then
     # A rename gives a new inode, so a running runner keeps reading the old script.
-    install -m 755 "$staging/start-runner.sh" "$runner/start-runner.sh.new"
-    mv "$runner/start-runner.sh.new" "$runner/start-runner.sh"
-    rm "$staging/start-runner.sh"
+    for script in start-runner.sh job-started.sh; do
+        install -m 755 "$staging/$script" "$runner/$script.new"
+        mv "$runner/$script.new" "$runner/$script"
+        rm "$staging/$script"
+    done
     cat > /etc/systemd/system/github-runner.service << EOF
 [Unit]
 Description=GitHub Actions Runner
@@ -81,6 +84,7 @@ User=ubuntu
 WorkingDirectory=$runner
 EnvironmentFile=/etc/github-runner.env
 Environment="RUNNER_PREFIX=$prefix" "RUNNER_LABELS=$labels"
+Environment="ACTIONS_RUNNER_HOOK_JOB_STARTED=$runner/job-started.sh"
 ExecStart=$runner/start-runner.sh
 Restart=always
 RestartSec=10
@@ -91,6 +95,43 @@ EOF
     # The agent starts the GitHub runner, so the runner must not start at boot.
     if systemctl is-enabled --quiet github-runner.service 2> /dev/null; then
         systemctl disable github-runner.service
+    fi
+    # Without swap, a job near the memory limit makes the kernel drop the page cache
+    # of every process, and the runner goes silent until GitHub fails the job. Swap
+    # compressed in RAM keeps the runner responsive.
+    cat > /usr/local/sbin/zram-swap << 'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+swapon --show=NAME --noheadings | grep -q '^/dev/zram' && exit 0
+# udev can hold a new zram0 open, which fails the reset that zramctl does first, so
+# sysfs sets the device up. A failed earlier start can leave it set up already.
+modprobe zram
+if [[ $(< /sys/block/zram0/disksize) == 0 ]]; then
+    echo zstd > /sys/block/zram0/comp_algorithm
+    free -b | awk '/^Mem/ {print $2}' > /sys/block/zram0/disksize
+fi
+mkswap /dev/zram0 > /dev/null
+swapon --priority 100 /dev/zram0
+EOF
+    chmod 755 /usr/local/sbin/zram-swap
+    echo "vm.swappiness = 180" > /etc/sysctl.d/90-zram-swap.conf
+    sysctl -q -p /etc/sysctl.d/90-zram-swap.conf
+    cat > /etc/systemd/system/zram-swap.service << EOF
+[Unit]
+Description=Swap compressed in RAM
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/zram-swap
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    systemctl daemon-reload
+    if ! systemctl enable --now zram-swap.service; then
+        journalctl --unit zram-swap.service --boot --no-pager --lines 20
+        exit 1
     fi
 fi
 mv "$staging"/* "$dir/"

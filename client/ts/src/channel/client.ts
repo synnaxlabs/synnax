@@ -73,7 +73,7 @@ import {
   serverComputed,
 } from "@/channel/where.gen";
 import type { Writer } from "@/channel/writer";
-import { NotFoundError, ValidationError } from "@/errors";
+import { InternalError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
 import { group } from "@/group";
 import { query } from "@/query";
@@ -428,7 +428,7 @@ export class Client extends query.Retriever<
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     const composed = cache.derive<Key, Channel, Channel>({
-      name: "channel.composed",
+      name: "channels",
       source: store,
       compose: (record) => this.compose(record.payload, { status: true, uses: false }),
       equal: (a, b) => deep.equal(a.payload, b.payload),
@@ -455,19 +455,24 @@ export class Client extends query.Retriever<
     // Each connection asks the Core for the built-in channels, and the Core checks the
     // built-in line until the first answer lands. A reconnect keeps the last keys until
     // the next answer, since a list that checks the line itself needs them.
-    let builtIns: Set<Key> | null = null;
+    let builtins: Set<Key> | null = null;
     cache.onEpoch(() => {
       this.execRetrieve({ where: { builtin: { eq: true } } })
         .then(({ records: channels }) => {
-          builtIns = new Set(channels.map(({ key }) => key));
+          builtins = new Set(channels.map(({ key }) => key));
         })
         .catch((exc: unknown) => {
           // The next connection fetches the built-in keys again.
           if (query.isOffline(exc)) return;
-          cache.onError(new Error("failed to fetch built-in channels", { cause: exc }));
+          cache.onError(
+            new InternalError("recordLoad", {
+              cause: new Error("failed to fetch built-in channels", { cause: exc }),
+              records: store.name,
+            }),
+          );
         });
     });
-    const lines = createLines(() => builtIns);
+    const lines = createLines(() => builtins);
     // A query ranks as a search only for a line that stays the Core's. The built-in
     // line waits for the built-in keys instead, so its list pages by key.
     const lasting = createLines(() => new Set());

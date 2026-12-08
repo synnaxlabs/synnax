@@ -11,8 +11,10 @@ import type { APIRoute } from "astro";
 import { eq } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { POST as banRoute } from "@/pages/api/users/[id]/ban";
 import { POST as channelsRoute } from "@/pages/api/users/[id]/channels";
 import { POST as deleteRoute } from "@/pages/api/users/[id]/delete";
+import { POST as unbanRoute } from "@/pages/api/users/[id]/unban";
 import { schema } from "@/server/db";
 import { type Memory, openMemory } from "@/server/db/testutil";
 import { ADMIN_ROLE, type Team } from "@/server/directory";
@@ -293,6 +295,56 @@ describe("user routes", () => {
         404,
         "Personal organization not found",
       );
+    });
+  });
+
+  describe("POST /api/users/[id]/ban and unban", () => {
+    const post = async (route: APIRoute, action: string, id = ADA) =>
+      await call(route, { params: { id }, path: `/api/users/${id}/${action}` });
+    const ban = async (id = ADA) => await post(banRoute, "ban", id);
+    const unban = async (id = ADA) => await post(unbanRoute, "unban", id);
+
+    const bannedAt = async (org: schema.Organization) =>
+      (
+        await store.query
+          .select()
+          .from(schema.organization)
+          .where(eq(schema.organization.key, org.key))
+      )[0].bannedAt;
+
+    it("should reject a visitor who is not logged in", async () => {
+      await createDesktop(ADA);
+      await expectError(await ban(), 401, "Log in first");
+      await expectError(await unban(), 401, "Log in first");
+    });
+
+    it("should reject a member who is not staff", async () => {
+      const personal = await createDesktop(ADA);
+      h.signIn(BOB);
+      await expectError(await ban(), 403, "Staff only");
+      await expectError(await unban(), 403, "Staff only");
+      expect(await bannedAt(personal)).toBeNull();
+    });
+
+    it("should ban the user and lift the ban", async () => {
+      const personal = await createDesktop(ADA);
+      h.signIn(STAFF);
+      expect((await ban()).status).toBe(204);
+      expect(await bannedAt(personal)).toEqual(h.portal.now());
+      expect((await unban()).status).toBe(204);
+      expect(await bannedAt(personal)).toBeNull();
+    });
+
+    it("should send no mail", async () => {
+      await createDesktop(ADA);
+      h.signIn(STAFF);
+      await ban();
+      expect(h.mail.sent).toEqual([]);
+    });
+
+    it("should answer 404 for a user who never visited the portal", async () => {
+      h.signIn(STAFF);
+      await expectError(await ban(), 404, "Personal organization not found");
     });
   });
 });

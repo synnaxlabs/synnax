@@ -72,6 +72,9 @@ type logWriter struct {
 	// it the records of an entry before it answers the Append. free holds the Commits
 	// to fill again.
 	logged, spent, free []*log.Commit
+	// pendingSeals holds each Seal that w added to an entry since the last flush that
+	// the log took, so a sync that loses the entry can log them again.
+	pendingSeals []log.Seal
 }
 
 // logRecord is a commit record in progress, with the keys of its slots.
@@ -206,6 +209,7 @@ func (w *logWriter) openState(
 		stateCfg.Start = telem.NewTimeStamp(db.clock.Now())
 	}
 	stateCfg.Bounded = cfg.Bounded
+	stateCfg.Holder = cfg.Holder
 	st, err := db.engine.state.OpenWriter(ctx, stateCfg)
 	if err != nil {
 		return err
@@ -224,6 +228,7 @@ func (w *logWriter) openState(
 			return errors.Join(err, st.Close())
 		}
 		w.entry.Add(&seal)
+		w.pendingSeals = append(w.pendingSeals, seal)
 	}
 	return nil
 }
@@ -445,7 +450,11 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 		if err != nil {
 			return err
 		}
-		lk.h, lk.w, lk.id, lk.committed = h, segment.NewWriter(h, cfg), id, 0
+		sw, err := segment.NewWriter(h, cfg)
+		if err != nil {
+			return errors.Join(err, h.Close())
+		}
+		lk.h, lk.w, lk.id, lk.committed = h, sw, id, 0
 	}
 	if err := lk.w.Write(p); err != nil {
 		return err
@@ -707,6 +716,7 @@ func (w *logWriter) seal(lk *logKey) error {
 		return err
 	}
 	w.entry.Add(&seal)
+	w.pendingSeals = append(w.pendingSeals, seal)
 	w.sealed = append(w.sealed, lk.h)
 	lk.h, lk.w = nil, nil
 	return nil
@@ -726,11 +736,10 @@ func (w *logWriter) endStretch(
 }
 
 // sync syncs every segment with unsynced bytes, then logs the records since the last
-// sync and waits until they are durable. A failed sync takes the samples that no
-// durable record covers out of view, reports their time ranges to history, and logs
-// only the Seals of each segment at its durable length. After an entry that the log
-// refuses, it takes those samples back too, but logs no Seals: each segment stays open
-// in the durable view until the next restart.
+// sync and waits until they are durable. A failed segment sync, or an entry that the
+// log refuses, takes the samples that no durable record covers out of view, reports
+// their time ranges to history, and logs the Seal of each segment at its durable length
+// and each Seal of the lost entry again, in the delete reserve.
 func (w *logWriter) sync(ctx context.Context) error {
 	handles := slices.Clone(w.sealed)
 	for _, lk := range w.keys {
@@ -740,13 +749,8 @@ func (w *logWriter) sync(ctx context.Context) error {
 	}
 	err := w.e.budget.Sync(handles)
 	if err != nil {
-		seals, taken, takeErr := w.st.TakeBack()
-		w.reportTaken(ctx, taken)
 		w.resetEntry()
-		for i := range seals {
-			w.entry.Add(&seals[i])
-		}
-		err = errors.Join(err, takeErr)
+		err = errors.Join(err, w.takeBack(ctx))
 	} else {
 		for _, lk := range w.keys {
 			lk.dirty = false
@@ -761,15 +765,31 @@ func (w *logWriter) sync(ctx context.Context) error {
 		flushErr = errors.Join(flushErr, takeErr)
 	default:
 		// The log took none of the entry, so the clock write goes back.
-		_, taken, takeErr := w.st.TakeBack()
-		w.reportTaken(ctx, taken)
-		flushErr = errors.Join(flushErr, takeErr)
+		flushErr = errors.Join(flushErr, w.takeBack(ctx), w.flush())
 	}
 	err = errors.Join(err, flushErr)
 	for _, h := range w.sealed {
 		err = errors.Join(err, h.Close())
 	}
 	w.sealed = w.sealed[:0]
+	return err
+}
+
+// takeBack takes back the samples of w that no durable record covers after a lost
+// entry, reports their time ranges to history, and adds the Seals of their segments to
+// the entry, then each Seal of the lost entry again. The entry may use the delete
+// reserve, since a full log refuses a fenced Seal.
+func (w *logWriter) takeBack(ctx context.Context) error {
+	seals, taken, err := w.st.TakeBack()
+	w.reportTaken(ctx, taken)
+	for i := range seals {
+		w.entry.AddDeleteSeal(&seals[i])
+	}
+	// Each goes in as a copy, since the log hands the records of an entry to the state.
+	for _, seal := range w.pendingSeals {
+		w.entry.AddDeleteSeal(&seal)
+	}
+	w.pendingSeals = append(w.pendingSeals, seals...)
 	return err
 }
 
@@ -788,13 +808,15 @@ func (w *logWriter) flush() error {
 	ack := w.e.log.Append(&w.entry)
 	w.resetEntry()
 	_, err := ack.Wait()
+	if err == nil {
+		w.pendingSeals = w.pendingSeals[:0]
+	}
 	return err
 }
 
 // close syncs, releases the claims of w, and closes its segment files. An unstored
 // writer holds none of them. After the engine closes, close only closes the files, and
-// returns ErrDBClosed. A failed unlink of a dead segment goes to the error handler,
-// since no write of w depends on it.
+// returns ErrDBClosed.
 func (w *logWriter) close() error {
 	if w.e.closed.Load() {
 		return errors.Join(ErrDBClosed, w.closeFiles())
@@ -806,9 +828,6 @@ func (w *logWriter) close() error {
 	err = errors.Join(err, w.st.Close(), w.closeFiles())
 	// A Delete of a key that w claims waits for this close.
 	w.e.askDelete()
-	if reapErr := w.e.reap(); reapErr != nil {
-		w.e.errorHandler(reapErr)
-	}
 	return err
 }
 

@@ -50,6 +50,10 @@ export const ENTERPRISE_NAV: Nav.PageNavNode = {
           href: "/reference/enterprise/listeners",
           name: "Serve multiple listeners",
         },
+        {
+          href: "/reference/enterprise/cryptography",
+          name: "Cryptography",
+        },
       ],
     },
     {

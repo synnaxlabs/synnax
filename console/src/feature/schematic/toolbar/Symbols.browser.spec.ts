@@ -324,7 +324,7 @@ describe("Schematic toolbar Symbols", () => {
     fireEvent.click(within(await openDuplicateTo()).getByText(grp.name));
     const copy = await findCopy(grp.key);
     expect(copy.name).toBe("Ball (copy)");
-    expect(copy.data).toEqual(Schematic.Node.BUILT_INS.get("ball_valve"));
+    expect(copy.data).toEqual(Schematic.Node.BUILTINS.get("ball_valve"));
     await waitFor(() =>
       expect(
         documentIn(store.getState()[Session.Schematic.SLICE_NAME], key)?.toolbar

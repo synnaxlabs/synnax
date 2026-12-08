@@ -43,7 +43,10 @@ const (
 	flagClean     uint32 = 1
 )
 
-var fileMagic = []byte("CSPTRLOG")
+var (
+	fileMagic  = []byte("CSPTRLOG")
+	frameBytes = binary.LittleEndian.AppendUint32(nil, frameMagic)
+)
 
 // Header is the header of a log file.
 type Header struct {
@@ -195,6 +198,22 @@ func FrameSize(b []byte) (int, bool) {
 		return 0, false
 	}
 	return FrameHeaderSize + int(size), true
+}
+
+// NextMagic returns the first offset from at on that is a multiple of 8 and where a
+// frame magic starts, in b, the bytes of a log from offset base on. It returns -1 when
+// b holds no such offset. at must not be below base.
+func NextMagic(b []byte, base, at int64) int64 {
+	for at = (at + 7) &^ 7; at-base < int64(len(b)); at = (at + 7) &^ 7 {
+		i := bytes.Index(b[at-base:], frameBytes)
+		if i < 0 {
+			return -1
+		}
+		if at += int64(i); at&7 == 0 {
+			return at
+		}
+	}
+	return -1
 }
 
 // DecodeFrame decodes the frame at offset of the log of generation in database db from

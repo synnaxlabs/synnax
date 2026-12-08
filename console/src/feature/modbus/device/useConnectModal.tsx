@@ -347,7 +347,7 @@ const NAME_INPUT_PROPS = {
   "aria-label": "Name",
 } as const;
 
-const HOST_INPUT_PROPS = { autoFocus: true, placeholder: "localhost" } as const;
+const HOST_INPUT_PROPS = { autoFocus: true } as const;
 
 const PORT_INPUT_PROPS = {
   bounds: { lower: 1, upper: 65535 },
@@ -355,10 +355,7 @@ const PORT_INPUT_PROPS = {
   showDragHandle: false,
 } as const;
 
-const SERIAL_PORT_INPUT_PROPS = {
-  autoFocus: true,
-  placeholder: "/dev/ttyUSB0",
-} as const;
+const SERIAL_PORT_INPUT_PROPS = { autoFocus: true } as const;
 
 const UNIT_ID_INPUT_PROPS = {
   tcp: { bounds: { lower: 0, upper: 255 }, integer: true },

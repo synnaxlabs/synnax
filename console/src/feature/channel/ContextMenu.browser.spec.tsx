@@ -45,10 +45,10 @@ describe("Channel.ContextMenu", () => {
 
   it("should leave Rename out for a built-in channel", async () => {
     // Clients cannot create built-in channels, so this reads one the Core made.
-    const [builtIn] = await client.channels.retrieve({ builtin: true, limit: 1 });
-    assertDefined(builtIn);
+    const [builtin] = await client.channels.retrieve({ builtin: true, limit: 1 });
+    assertDefined(builtin);
     await renderResourceMenu(
-      <Channel.ContextMenu keys={[builtIn.key]} onRename={() => {}} />,
+      <Channel.ContextMenu keys={[builtin.key]} onRename={() => {}} />,
       { client },
     );
     expect(await screen.findByText("Copy link")).toBeTruthy();

@@ -1404,6 +1404,67 @@ Members = Member[]
 			},
 			nil,
 		),
+		Entry("migrates the union elements of an alias-of-array element-wise",
+			"board",
+			`Tab union on variant {
+	link {
+		name string
+	}
+
+	@go marshal
+}
+
+Tabs = Tab[]
+
+Board struct {
+	key uuid @key
+	tabs map<string, Tabs>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Tab union on variant {
+	link {
+		name string
+	}
+
+	@go marshal
+}
+
+Tabs = Tab[]
+
+Board struct {
+	key uuid @key
+	tabs map<string, Tabs>
+	color string
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Tab union on variant {
+	link {
+		name string
+	}
+}
+
+Tabs = Tab[]
+
+Board struct {
+	key uuid @key
+	tabs map<string, Tabs>
+	color string
+}
+`,
+			true,
+			[]string{
+				"lo.MapErr(old, func(v v0.Tab, _ int) (Tab, error)",
+				"autoMigrateTab(ctx, v)",
+				"func autoMigrateTab(",
+			},
+			[]string{"Tab(v)"},
+		),
 		Entry("migrates a distinct-of-array element-wise",
 			"keyset",
 			`Member struct {

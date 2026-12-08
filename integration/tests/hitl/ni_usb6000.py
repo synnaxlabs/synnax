@@ -195,13 +195,13 @@ def _loop_back(
             write.run(timeout=timeout),
             client.open_streamer([input_key]) as streamer,
             client.open_writer(
-                sy.TimeStamp.now(),
+                sy.Timestamp.now(),
                 [output.cmd_channel, cmd_index],
                 enable_auto_commit=True,
             ) as writer,
         ):
             for level in _LEVELS:
-                writer.write({output.cmd_channel: level, cmd_index: sy.TimeStamp.now()})
+                writer.write({output.cmd_channel: level, cmd_index: sy.Timestamp.now()})
                 _wait_for_level(streamer, input_key, level, level_of)
     finally:
         # The Core refuses to delete a channel that a task uses.

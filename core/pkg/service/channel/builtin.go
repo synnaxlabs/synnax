@@ -26,15 +26,15 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// builtInSet holds the keys of the built-in channels, shaped so that a key needs one
+// builtinSet holds the keys of the built-in channels, shaped so that a key needs one
 // bit test or two compares: a bit for each local key of a free built-in channel, and
 // the few leased built-in channels in ascending order.
-type builtInSet struct {
+type builtinSet struct {
 	free   []uint64
 	leased []Key
 }
 
-func (b *builtInSet) contains(k Key) bool {
+func (b *builtinSet) contains(k Key) bool {
 	if k.Free() {
 		local := uint32(k.LocalKey())
 		word := int(local / 64)
@@ -49,8 +49,8 @@ func (b *builtInSet) contains(k Key) bool {
 }
 
 // with returns a copy of b that holds k.
-func (b *builtInSet) with(k Key) *builtInSet {
-	next := &builtInSet{free: b.free, leased: b.leased}
+func (b *builtinSet) with(k Key) *builtinSet {
+	next := &builtinSet{free: b.free, leased: b.leased}
 	if !k.Free() {
 		if i, found := slices.BinarySearch(b.leased, k); !found {
 			next.leased = slices.Insert(slices.Clone(b.leased), i, k)
@@ -68,8 +68,8 @@ func (b *builtInSet) with(k Key) *builtInSet {
 }
 
 // without returns a copy of b that does not hold k.
-func (b *builtInSet) without(k Key) *builtInSet {
-	next := &builtInSet{free: b.free, leased: b.leased}
+func (b *builtinSet) without(k Key) *builtinSet {
+	next := &builtinSet{free: b.free, leased: b.leased}
 	if !k.Free() {
 		if i, found := slices.BinarySearch(b.leased, k); found {
 			next.leased = slices.Delete(slices.Clone(b.leased), i, i+1)
@@ -84,7 +84,7 @@ func (b *builtInSet) without(k Key) *builtInSet {
 	return next
 }
 
-func (b *builtInSet) keys() []Key {
+func (b *builtinSet) keys() []Key {
 	keys := slices.Clone(b.leased)
 	for word, mask := range b.free {
 		for ; mask != 0; mask &= mask - 1 {
@@ -95,9 +95,9 @@ func (b *builtInSet) keys() []Key {
 	return keys
 }
 
-// IsBuiltIn reports whether a Core service declared the channel with key k for its own
+// IsBuiltin reports whether a Core service declared the channel with key k for its own
 // work through Writer.Declare.
-func (s *Service) IsBuiltIn(k Key) bool { return s.builtIns.Load().contains(k) }
+func (s *Service) IsBuiltin(k Key) bool { return s.builtins.Load().contains(k) }
 
 // Declare finds the channel named ch.Name or creates ch, and makes its key a built-in
 // channel when the transaction commits. A channel of that name at the root, with the
@@ -142,7 +142,7 @@ func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 			return err
 		}
 		if err := w.Create(ctx, ch, func(o *createOptions) {
-			o.builtIn = true
+			o.builtin = true
 		}); err != nil {
 			return err
 		}
@@ -152,9 +152,9 @@ func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 	gorp.BeforeCommit(w.tx, func(context.Context) error {
 		w.svc.mu.Lock()
 		defer w.svc.mu.Unlock()
-		set := w.svc.builtIns.Load()
+		set := w.svc.builtins.Load()
 		if added = !set.contains(key); added {
-			w.svc.builtIns.Store(set.with(key))
+			w.svc.builtins.Store(set.with(key))
 		}
 		return nil
 	})
@@ -164,7 +164,7 @@ func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 		if committed {
 			w.svc.mu.externalNonVirtualSet.Remove(key)
 		} else if added {
-			w.svc.builtIns.Store(w.svc.builtIns.Load().without(key))
+			w.svc.builtins.Store(w.svc.builtins.Load().without(key))
 		}
 	})
 	return nil
@@ -173,7 +173,7 @@ func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 // rehome renames h, a channel that holds the name of a built-in, with the first free
 // suffix and writes a warning status that says so.
 func (w Writer) rehome(ctx context.Context, h Channel) error {
-	if w.svc.IsBuiltIn(h.Key()) {
+	if w.svc.IsBuiltin(h.Key()) {
 		return errors.Newf(
 			"built-in channel %q has another data type or virtual flag",
 			h.Name,

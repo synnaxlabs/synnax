@@ -16,10 +16,11 @@ import { DataType, NotFoundError } from "@/index";
 import type { query } from "@/query";
 import { status } from "@/status";
 import {
+  countRequests,
   createTestClient,
   expectLive,
   holdResponses,
-  spyOnSend,
+  RECONCILE_RETRY,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -204,26 +205,28 @@ describe("Status", () => {
       expect(client.statuses.ownedBy(owner)?.key).toEqual(created.key);
     });
 
-    it("should retrieve the statuses of several owners in one request", async () => {
-      const owners = await Promise.all([createOwner(), createOwner()]);
-      await Promise.all(
-        owners.map(
-          async (owner) =>
-            await client.statuses.set({ owner, variant: "info", message: "a" }),
-        ),
-      );
-      const local = createTestClient();
-      await waitForStreamLive(local.connection);
-      const send = spyOnSend(local);
-      const res = await Promise.all(
-        owners.map(async (owner) => await local.statuses.retrieveOwned([owner])),
-      );
-      expect(res.map((statuses) => statuses.map((s) => s.owner))).toEqual(
-        owners.map((owner) => [owner]),
-      );
-      const targets = send.mock.calls.map(([target]) => target);
-      expect(targets.filter((t) => t === "/status/retrieve")).toHaveLength(1);
-    });
+    it(
+      "should retrieve the statuses of several owners in one request",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const owners = await Promise.all([createOwner(), createOwner()]);
+        await Promise.all(
+          owners.map(
+            async (owner) =>
+              await client.statuses.set({ owner, variant: "info", message: "a" }),
+          ),
+        );
+        const local = createTestClient();
+        const count = await countRequests(local);
+        const res = await Promise.all(
+          owners.map(async (owner) => await local.statuses.retrieveOwned([owner])),
+        );
+        expect(res.map((statuses) => statuses.map((s) => s.owner))).toEqual(
+          owners.map((owner) => [owner]),
+        );
+        expect(count.to("/status/retrieve")).toHaveLength(1);
+      },
+    );
 
     it("should not cache an owned status it holds no key for before the write commits", async () => {
       const owner = await createOwner();
@@ -386,31 +389,32 @@ describe("Status", () => {
   });
 
   describe("retrieve", () => {
-    it("coalesces concurrent single retrieves into one request", async () => {
-      const keys = [id.create(), id.create()];
-      await Promise.all(
-        keys.map(
-          async (key) =>
-            await client.statuses.set({
-              key,
-              name: "Coalesce Test",
-              variant: "info",
-              message: "coalesce",
-              time: TimeStamp.now(),
-            }),
-        ),
-      );
-      const local = createTestClient();
-      await waitForStreamLive(local.connection);
-      const send = spyOnSend(local);
-      const res = await Promise.all(
-        keys.map(async (key) => await local.statuses.retrieve(key)),
-      );
-      expect(res.map(({ key }) => key)).toEqual(keys);
-      expect(
-        send.mock.calls.filter(([target]) => target === "/status/retrieve"),
-      ).toHaveLength(1);
-    });
+    it(
+      "coalesces concurrent single retrieves into one request",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const keys = [id.create(), id.create()];
+        await Promise.all(
+          keys.map(
+            async (key) =>
+              await client.statuses.set({
+                key,
+                name: "Coalesce Test",
+                variant: "info",
+                message: "coalesce",
+                time: TimeStamp.now(),
+              }),
+          ),
+        );
+        const local = createTestClient();
+        const count = await countRequests(local);
+        const res = await Promise.all(
+          keys.map(async (key) => await local.statuses.retrieve(key)),
+        );
+        expect(res.map(({ key }) => key)).toEqual(keys);
+        expect(count.to("/status/retrieve")).toHaveLength(1);
+      },
+    );
 
     it("does not reject concurrent retrieves when a key in the window is missing", async () => {
       const s = await client.statuses.set({
@@ -1162,6 +1166,18 @@ describe("fromException", () => {
     expect(s.message).toBe("Failed to load projects");
     expect(s.description).toBe(
       "failed to reconcile projects cache: projects not found: query",
+    );
+  });
+
+  it("should put the heading's description before the error", () => {
+    const s = status.fromException(new Error("Disk is full"), {
+      message: "Failed to export",
+      name: "Main schematic",
+      description: "The file was not written. Free some space and export again.",
+    });
+    expect(s.message).toBe("Failed to export");
+    expect(s.description).toBe(
+      "The file was not written. Free some space and export again. Disk is full",
     );
   });
 

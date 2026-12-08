@@ -44,7 +44,7 @@ import {
 } from "@/testutil";
 
 const WORKSPACE = "workspace";
-const TITLE = "Console 0.61.0 cannot work with Core 0.60.1";
+const TITLE = "Console v0.61.0 cannot work with Core v0.60.1";
 const CORE_NAME = "Local";
 const USERNAME_LABEL = "Username";
 
@@ -166,7 +166,7 @@ describe("Version.Guard", () => {
     mockUpdater({ version: "0.61.0", served: "0.60.2" });
     await renderGuard(INCOMPATIBLE_STATUS, true);
     fireEvent.click(await screen.findByRole("button", { name: "Update Console" }));
-    expect(await screen.findByText("Version 0.60.2 available")).toBeTruthy();
+    expect(await screen.findByText("Version v0.60.2 available")).toBeTruthy();
   });
 
   it("should explain that it cannot downgrade over an insecure connection", async () => {
@@ -177,7 +177,7 @@ describe("Version.Guard", () => {
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "Core 0.60.1 is older than Console 0.61.0. Install Console 0.60.1 by hand, or connect to the Core over TLS to downgrade.",
+        "Core v0.60.1 is older than Console v0.61.0. Install Console v0.60.1 by hand, or connect to the Core over TLS to downgrade.",
       ),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Update Console" })).toBeNull();

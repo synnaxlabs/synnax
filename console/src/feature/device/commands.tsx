@@ -9,7 +9,7 @@
 
 import { device, rack } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Access } from "@synnaxlabs/pluto";
+import { Access, Rack as PRack } from "@synnaxlabs/pluto";
 
 import { useConnectModal } from "@/feature/device/Connect";
 import { HARDWARE } from "@/feature/device/integrations";
@@ -51,8 +51,8 @@ export const CONNECT_COMMANDS: Command.Command[] = [
 
 export const CREATE_RACK_COMMAND = Command.create({
   key: "rack_create",
-  name: "Create rack",
-  icon: <Icon.Rack />,
+  name: "Create Driver",
+  icon: <PRack.CreateIcon />,
   useOnSelect: Rack.useCreateModal,
   useVisible: () => Access.useCreateGranted(rack.TYPE_RESOURCE_ID),
 });

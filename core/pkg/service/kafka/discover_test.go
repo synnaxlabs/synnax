@@ -79,6 +79,14 @@ var _ = Describe("Discover", func() {
 		StartRun(dt.Run)
 	})
 
+	// useShortStages runs the scan task again on a factory from newShortStageFactory.
+	useShortStages := func(ctx SpecContext) {
+		GinkgoHelper()
+		Expect(dt.Stop()).To(Succeed())
+		dt = MustSucceed(newShortStageFactory().ConfigureTask(ctx, t, driver.NoCommand))
+		StartRun(dt.Run)
+	}
+
 	// command runs a command of typ with args, decodes the data that answers it into
 	// res, and returns the status that answers it. The scan task is not running, so it
 	// has no status until the answer.
@@ -170,7 +178,7 @@ var _ = Describe("Discover", func() {
 		GinkgoHelper()
 		Expect(stat.Variant).To(Equal(status.VariantError))
 		Expect(stat.Message).To(Equal("Broker did not answer"))
-		Expect(stat.Description).To(Equal("The broker did not answer within 5s. " +
+		Expect(stat.Description).To(Equal("The broker did not answer within 1s. " +
 			"Check that the TLS and SASL settings match the listener of the broker."))
 	}
 
@@ -412,6 +420,7 @@ var _ = Describe("Discover", func() {
 		})
 
 		It("Should say that the broker did not answer", func(ctx SpecContext) {
+			useShortStages(ctx)
 			dev := createDevice(
 				ctx,
 				kafka.Properties{Brokers: newMuteCluster().ListenAddrs()},
@@ -997,6 +1006,7 @@ var _ = Describe("Discover", func() {
 		})
 
 		It("Should say that the broker did not answer", func(ctx SpecContext) {
+			useShortStages(ctx)
 			dev := createDevice(
 				ctx,
 				kafka.Properties{Brokers: newMuteCluster().ListenAddrs()},

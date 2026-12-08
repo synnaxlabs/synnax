@@ -16,6 +16,7 @@ import (
 	"maps"
 	"os"
 	"path"
+	"runtime"
 	"slices"
 	"sync"
 
@@ -88,6 +89,31 @@ func (m *indexImager) take(step string) {
 			step: fmt.Sprintf("%s, crash %d", step, i),
 		})
 	}
+}
+
+// eachImage calls f on each of images, on GOMAXPROCS goroutines, and returns once every
+// call returns.
+func eachImage(images []indexImage, f func(indexImage)) {
+	GinkgoHelper()
+	var (
+		wg   sync.WaitGroup
+		next = make(chan indexImage)
+	)
+	for range runtime.GOMAXPROCS(0) {
+		wg.Go(func() {
+			for img := range next {
+				func() {
+					defer GinkgoRecover()
+					f(img)
+				}()
+			}
+		})
+	}
+	for _, img := range images {
+		next <- img
+	}
+	close(next)
+	wg.Wait()
 }
 
 // isIndex reports whether name is the index file or the temporary file that replaces
@@ -354,7 +380,7 @@ var _ = Describe("Torn index", func() {
 			Expect(db.Close()).To(Succeed())
 			Expect(m.err).ToNot(HaveOccurred())
 			Expect(m.images).ToNot(BeEmpty())
-			for _, img := range m.images {
+			eachImage(m.images, func(img indexImage) {
 				read := readAll(ctx, img.disk, img.step)
 				for _, d := range read {
 					if slices.Contains(c.may, d) {
@@ -374,20 +400,21 @@ var _ = Describe("Torn index", func() {
 						img.step,
 					)
 				}
+				kept := set.New(read...)
 				for i := range c.plain {
 					if i == c.gone {
 						continue
 					}
-					Expect(read).To(
-						ContainElement(
-							readDomain{tr: rangeOf(i), data: string(dataOf(i))},
-						),
+					Expect(kept.Contains(
+						readDomain{tr: rangeOf(i), data: string(dataOf(i))},
+					)).To(
+						BeTrue(),
 						"lost durable domain %d after a crash at %s",
 						i,
 						img.step,
 					)
 				}
-			}
+			})
 		},
 		Entry("of a write before the last domain", tornCase{
 			plain:   400,

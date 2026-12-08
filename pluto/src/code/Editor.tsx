@@ -88,7 +88,8 @@ const applyMinimalEdit = (model: Monaco.editor.ITextModel, next: string): void =
 export interface EditorHandle {
   /** setValue reconciles the editor's model to next as a minimal edit, preserving the
    * local cursor and selection. It is a no-op when the model already holds next, and
-   * does not fire onChange, since the edit did not originate from the user. */
+   * does not call onValueChange or onEdit, since the edit did not come from the user.
+   */
   setValue: (next: string) => void;
 }
 

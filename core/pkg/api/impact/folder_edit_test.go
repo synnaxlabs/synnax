@@ -48,9 +48,10 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 		db = node.DB
 		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 		svc := MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
-			RBAC:   layer.RBAC,
-			Impact: layer.Impact,
-			Tree:   layer.Tree,
+			RBAC:    layer.RBAC,
+			Impact:  layer.Impact,
+			Tree:    layer.Tree,
+			Channel: layer.Channel,
 		}))
 		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
 			Holders: layer.TaskHolders,

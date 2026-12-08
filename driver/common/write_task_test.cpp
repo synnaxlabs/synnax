@@ -103,6 +103,23 @@ public:
     }
 };
 
+/// @brief holds the opens of a test factory until release.
+class Gate {
+    std::promise<void> promise;
+    bool released = false;
+
+public:
+    /// @brief the future that the factory waits on before each open.
+    std::shared_future<void> future = this->promise.get_future().share();
+
+    /// @brief lets the opens through. Later calls do nothing.
+    void release() {
+        if (this->released) return;
+        this->released = true;
+        this->promise.set_value();
+    }
+};
+
 /// @brief set_state should use the last sample from a multi-sample series.
 TEST(TestCommonWriteTask, testSetStateUsesLastSample) {
     x::breaker::Breaker cancel;
@@ -476,26 +493,20 @@ TEST(TestCommonWriteTask, StartAnsweredAfterStreamerOpens) {
         std::vector<synnax::channel::Key>{1},
         std::make_shared<std::vector<x::telem::Frame>>()
     );
-    std::promise<void> open;
-    streamer_factory->open_gate = open.get_future().share();
+    Gate open;
+    streamer_factory->open_gate = open.future;
     auto ctx = create_context();
     MockSink *sink = nullptr;
     auto write_task = create_write_task(ctx, streamer_factory, sink);
 
-    bool released = false;
-    const auto release = [&] {
-        if (released) return;
-        released = true;
-        open.set_value();
-    };
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
     x::defer::defer stop([&] {
-        release();
+        open.release();
         write_task->stop("", false);
     });
     ASSERT_FALSE(write_task->start("start_cmd_2", cancel));
     EXPECT_TRUE(ctx->snapshot().empty());
-    release();
+    open.release();
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     const auto statuses = ctx->snapshot();
     EXPECT_EQ(statuses[0].details.cmd, "start_cmd");
@@ -822,12 +833,12 @@ std::unique_ptr<WriteTask> create_state_write_task(
 TEST(TestCommonWriteTask, StateWriterOpenErrorFailsStart) {
     x::breaker::Breaker cancel;
     auto ctx = create_context();
-    std::promise<void> open;
+    Gate open;
     const auto writer_factory = std::make_shared<pipeline::testutil::WriterFactory>(
         std::make_shared<x::sync::List<x::telem::Frame>>(),
         std::vector{OPEN_ERR}
     );
-    writer_factory->open_gate = open.get_future().share();
+    writer_factory->open_gate = open.future;
     auto write_task = create_state_write_task(
         ctx,
         writer_factory,
@@ -836,20 +847,14 @@ TEST(TestCommonWriteTask, StateWriterOpenErrorFailsStart) {
         std::make_shared<std::vector<x::errors::Error>>()
     );
 
-    bool released = false;
-    const auto release = [&] {
-        if (released) return;
-        released = true;
-        open.set_value();
-    };
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
     x::defer::defer stop([&] {
-        release();
+        open.release();
         write_task->stop("stop_cmd", true);
     });
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
     EXPECT_EQ(ctx->snapshot()[0].message, "Started task");
-    release();
+    open.release();
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     const auto status = ctx->snapshot()[1];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
@@ -861,12 +866,12 @@ TEST(TestCommonWriteTask, StateWriterOpenErrorFailsStart) {
 TEST(TestCommonWriteTask, CommandErrorWhileStateWriterOpens) {
     x::breaker::Breaker cancel;
     auto ctx = create_context();
-    std::promise<void> open;
+    Gate open;
     const auto cmd_reads = std::make_shared<std::vector<x::telem::Frame>>();
     cmd_reads->emplace_back(1, x::telem::Series(static_cast<uint8_t>(1)));
     const auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
     const auto writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
-    writer_factory->open_gate = open.get_future().share();
+    writer_factory->open_gate = open.future;
     auto write_task = create_state_write_task(
         ctx,
         writer_factory,
@@ -877,20 +882,14 @@ TEST(TestCommonWriteTask, CommandErrorWhileStateWriterOpens) {
         )
     );
 
-    bool released = false;
-    const auto release = [&] {
-        if (released) return;
-        released = true;
-        open.set_value();
-    };
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
     x::defer::defer stop([&] {
-        release();
+        open.release();
         write_task->stop("stop_cmd", true);
     });
     ASSERT_EVENTUALLY_GE(writes->size(), 1);
     // The failed command stops the task, which waits for the state writer to open.
-    release();
+    open.release();
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     const auto status = ctx->snapshot()[1];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
@@ -913,8 +912,8 @@ TEST(TestCommonWriteTask, StateWriterReopenErrorFailsWrite) {
     );
     // A writer error before the command streamer opens fails the start, so the writer
     // opens only after the start answer.
-    std::promise<void> open;
-    writer_factory->open_gate = open.get_future().share();
+    Gate open;
+    writer_factory->open_gate = open.future;
     auto write_task = create_state_write_task(
         ctx,
         writer_factory,
@@ -923,20 +922,14 @@ TEST(TestCommonWriteTask, StateWriterReopenErrorFailsWrite) {
         std::make_shared<std::vector<x::errors::Error>>()
     );
 
-    bool released = false;
-    const auto release = [&] {
-        if (released) return;
-        released = true;
-        open.set_value();
-    };
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
     x::defer::defer stop([&] {
-        release();
+        open.release();
         write_task->stop("stop_cmd", true);
     });
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
     EXPECT_EQ(ctx->snapshot()[0].message, "Started task");
-    release();
+    open.release();
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     const auto status = ctx->snapshot()[1];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
@@ -1465,5 +1458,215 @@ TEST(BaseWriteTaskConfigTest, testEmptyDevice) {
     auto p = x::json::Parser(j);
     [[maybe_unused]] auto _ = BaseWriteTaskConfig(p);
     ASSERT_MATCHES(p.error(), x::errors::VALIDATION);
+}
+
+/// @brief it should show a license warning while its state writer waits for a license,
+/// and clear it once the writer has stayed open for the warning delay.
+TEST(TestCommonWriteTask, WarnsWhileStateWriterWaitsForALicense) {
+    x::breaker::Breaker cancel;
+    synnax::channel::Channel state_index;
+    state_index.key = 2;
+    state_index.data_type = x::telem::TIMESTAMP_T;
+    state_index.index = 2;
+    synnax::channel::Channel state;
+    state.key = 3;
+    state.data_type = x::telem::UINT8_T;
+    state.index = 2;
+    auto sink = std::make_unique<MockSink>(
+        x::telem::HERTZ * 100,
+        std::vector<Sink::Output>{{1, state}},
+        false,
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::make_shared<std::vector<x::errors::Error>>()
+    );
+    auto writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
+    // Enough failed opens that the wait outlasts the status flusher.
+    writer_factory->open_errors = std::vector(300, synnax::errors::LICENSE_MISSING);
+    auto streamer_factory = pipeline::testutil::simple_streamer_factory(
+        std::vector<synnax::channel::Key>{1},
+        std::make_shared<std::vector<x::telem::Frame>>()
+    );
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    ctx->warning_delay = x::telem::MILLISECOND * 50;
+    WriteTask write_task(
+        task,
+        ctx,
+        x::breaker::Config{
+            .name = "license",
+            .base_interval = x::telem::MILLISECOND,
+            .max_retries = x::breaker::RETRY_INFINITELY,
+            .scale = 1,
+        },
+        std::move(sink),
+        writer_factory,
+        streamer_factory
+    );
+    ASSERT_TRUE(write_task.start("cmd", cancel));
+    x::defer::defer stop([&] { write_task.stop("stop", true); });
+    const auto showed = [&] {
+        return std::ranges::any_of(ctx->snapshot(), [](const auto &s) {
+            return s.message == "Waiting for a license";
+        });
+    };
+    const auto shows = [&] {
+        const auto statuses = ctx->snapshot();
+        return !statuses.empty() && statuses.back().message == "Waiting for a license";
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        showed(),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    // A status that answers no command goes out at most once per second.
+    ASSERT_EVENTUALLY_FALSE_WITH_TIMEOUT(
+        shows(),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+}
+
+/// @brief it should show a license warning while its command streamer reopens into a
+/// Core with no license, and clear it when the streamer opens, since no state loop
+/// runs.
+TEST(TestCommonWriteTask, WarnsWhileCommandStreamerWaitsForALicense) {
+    x::breaker::Breaker cancel;
+    auto sink = std::make_unique<MockSink>(
+        x::telem::HERTZ * 100,
+        std::vector<Sink::Output>{{1, std::nullopt}},
+        false,
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::make_shared<std::vector<x::errors::Error>>()
+    );
+    // The first streamer loses the Core after the start, and the reopens then wait
+    // for a license. The start answer waits for the first open, so a wait before it
+    // shows nothing.
+    const auto lost = std::make_shared<std::vector<x::telem::Frame>>();
+    lost->emplace_back();
+    auto streamer_factory = std::make_shared<pipeline::testutil::StreamerFactory>(
+        // Enough failed reopens that the wait outlasts the status flusher.
+        [] {
+            std::vector<x::errors::Error> errs(301, synnax::errors::LICENSE_MISSING);
+            errs[0] = x::errors::NIL;
+            return errs;
+        }(),
+        std::make_shared<std::vector<pipeline::testutil::StreamerConfig>>(
+            std::vector<pipeline::testutil::StreamerConfig>{
+                {lost,
+                 std::make_shared<std::vector<x::errors::Error>>(
+                     std::vector{freighter::UNREACHABLE}
+                 ),
+                 freighter::UNREACHABLE},
+                {std::make_shared<std::vector<x::telem::Frame>>(),
+                 nullptr,
+                 x::errors::NIL},
+                {std::make_shared<std::vector<x::telem::Frame>>(),
+                 nullptr,
+                 x::errors::NIL},
+                {std::make_shared<std::vector<x::telem::Frame>>(),
+                 nullptr,
+                 x::errors::NIL},
+            }
+        )
+    );
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    WriteTask write_task(
+        task,
+        ctx,
+        x::breaker::Config{
+            .name = "license",
+            .base_interval = x::telem::MILLISECOND,
+            .max_retries = x::breaker::RETRY_INFINITELY,
+            .scale = 1,
+        },
+        std::move(sink),
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        streamer_factory
+    );
+    ASSERT_TRUE(write_task.start("cmd", cancel));
+    x::defer::defer stop([&] { write_task.stop("stop", true); });
+    const auto showed = [&] {
+        return std::ranges::any_of(ctx->snapshot(), [](const auto &s) {
+            return s.message == "Waiting for a license";
+        });
+    };
+    const auto shows = [&] {
+        const auto statuses = ctx->snapshot();
+        return !statuses.empty() && statuses.back().message == "Waiting for a license";
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        showed(),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    ASSERT_EVENTUALLY_FALSE_WITH_TIMEOUT(
+        shows(),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+}
+
+/// @brief it should keep the Core warning of a task with no state channels while its
+/// command streamer opens and then fails again before the delay.
+TEST(TestCommonWriteTask, KeepsCoreWarningThroughShortOpens) {
+    x::breaker::Breaker cancel;
+    auto sink = std::make_unique<MockSink>(
+        x::telem::HERTZ * 100,
+        std::vector<Sink::Output>{{1, std::nullopt}},
+        false,
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::make_shared<std::vector<x::errors::Error>>()
+    );
+    // Each streamer opens, then loses the Core at its first read.
+    auto streamer_factory = std::make_shared<pipeline::testutil::StreamerFactory>(
+        std::vector<x::errors::Error>{},
+        std::make_shared<std::vector<pipeline::testutil::StreamerConfig>>(
+            std::vector<pipeline::testutil::StreamerConfig>{
+                {std::make_shared<std::vector<x::telem::Frame>>(),
+                 std::make_shared<std::vector<x::errors::Error>>(
+                     std::vector{freighter::UNREACHABLE}
+                 ),
+                 freighter::UNREACHABLE},
+            }
+        )
+    );
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    ctx->warning_delay = x::telem::MILLISECOND * 50;
+    WriteTask write_task(
+        task,
+        ctx,
+        x::breaker::Config{
+            .name = "flap",
+            .base_interval = x::telem::MILLISECOND * 5,
+            .max_retries = x::breaker::RETRY_INFINITELY,
+            .scale = 1,
+        },
+        std::move(sink),
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        streamer_factory
+    );
+    ASSERT_TRUE(write_task.start("cmd", cancel));
+    const auto first_warning = [&]() -> std::optional<size_t> {
+        const auto statuses = ctx->snapshot();
+        for (size_t i = 0; i < statuses.size(); i++)
+            if (statuses[i].message == "Failed to reach the Core") return i;
+        return std::nullopt;
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        first_warning().has_value(),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    // Longer than the status window, so a cleared warning would go out.
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    const auto statuses = ctx->snapshot();
+    for (auto i = first_warning().value_or(statuses.size()); i < statuses.size(); i++)
+        ASSERT_EQ(statuses[i].message, "Failed to reach the Core");
+    ASSERT_TRUE(write_task.stop("stop", true));
 }
 }

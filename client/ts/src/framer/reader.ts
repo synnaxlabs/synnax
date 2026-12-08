@@ -51,9 +51,9 @@ export interface ReadOptions {
 export interface ReadFileOptions {
   /** Keeps every factor-th sample of each channel. */
   reduction?: StrideReduction;
-  /** Reads only the newest count of rows of each index. */
+  /** Reads only the newest count of rows. */
   latest?: number;
-  /** Reads only the oldest count of rows of each index. */
+  /** Reads only the oldest count of rows. */
   earliest?: number;
 }
 
@@ -108,9 +108,10 @@ export class Reader {
   }
 
   /**
-   * Reads every sample the given channels hold within tr as CSV text. Channels are
-   * grouped by the index channel that timestamps them, and each group contributes its
-   * index column followed by one column per channel.
+   * Reads every sample the given channels hold within tr as CSV text. The header names
+   * a `time` column, then each channel. An index channel has no column of its own: its
+   * timestamps are in the `time` column. Each row holds one timestamp, and a cell is
+   * empty where its channel has no sample at that timestamp.
    *
    * @param tr - the time range to read, or a list of time ranges in any order. The CSV
    * has one header, then the rows of every range in time order.
@@ -130,10 +131,11 @@ export class Reader {
   }
 
   /**
-   * Reads every sample the given channels hold within tr as an NI TDMS file. Each index
-   * channel heads a group, followed by the float channels it timestamps, which hold NaN
-   * where they have no sample. Every other channel gets a group of its own, holding the
-   * timestamps of its samples, then the samples.
+   * Reads every sample the given channels hold within tr as an NI TDMS file. The `time`
+   * group holds a `time` channel with one timestamp per row, then the float channels,
+   * which hold NaN where they have no sample. An index channel has no channel of its
+   * own: its timestamps are in the `time` channel. Every other channel gets a group of
+   * its own, holding the timestamps of its samples, then the samples.
    *
    * @param tr - the time range to read, or a list of time ranges in any order. The file
    * holds the samples of every range in time order.

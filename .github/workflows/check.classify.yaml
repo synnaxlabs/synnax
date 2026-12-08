@@ -90,7 +90,7 @@ jobs:
         include:
           - surface: oracle
             title: Oracle schemas
-            paths: schemas oracle x/go licenses
+            paths: schemas oracle x/go alamos/go licenses
             go: oracle/go.mod
           - surface: client-ts
             title: TypeScript client API
@@ -117,7 +117,7 @@ jobs:
             uv: true
           - surface: core
             title: Core flags and config keys
-            paths: core x/go
+            paths: core x/go alamos/go arc/go cesium freighter/go gorp
             go: core/go.mod
           # The Core builds its service commands for Windows only.
           - surface: core-windows

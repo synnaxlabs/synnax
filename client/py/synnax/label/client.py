@@ -24,7 +24,7 @@ from synnax.label.types_gen import (
     Where,
     WhereInput,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 
@@ -35,10 +35,6 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     labels: list[Label]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class Client:
@@ -209,4 +205,6 @@ class Client:
 
         :param keys: A single label key or a list of keys to delete.
         """
-        self._client.send("/label/delete", _DeleteRequest(keys=normalize(keys)), Empty)
+        self._client.send(
+            "/label/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
+        )

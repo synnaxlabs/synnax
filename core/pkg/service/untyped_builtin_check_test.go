@@ -32,7 +32,7 @@ var _ = Describe("Untyped built-in holders at start", func() {
 		c.DataType = ""
 		c.Expression = "x f32 := 1.0"
 	}
-	expectBuiltIn := func(
+	expectBuiltin := func(
 		ctx SpecContext,
 		n testutil.Node,
 		l *service.Layer,
@@ -44,7 +44,7 @@ var _ = Describe("Untyped built-in holders at start", func() {
 			Where(channel.MatchNames(name)).
 			Entry(&ch).
 			Exec(ctx, n.DB)).To(Succeed())
-		Expect(l.Channel.IsBuiltIn(ch.Key())).To(BeTrue())
+		Expect(l.Channel.IsBuiltin(ch.Key())).To(BeTrue())
 	}
 
 	It("Should start on untyped calculations that hold two built-in names",
@@ -61,8 +61,8 @@ var _ = Describe("Untyped built-in holders at start", func() {
 				},
 			)
 			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
-			expectBuiltIn(ctx, n, l, taskCmd)
-			expectBuiltIn(ctx, n, l, lineplotSet)
+			expectBuiltin(ctx, n, l, taskCmd)
+			expectBuiltin(ctx, n, l, lineplotSet)
 			Expect(namesOf(ctx, n, stored)).To(Equal(map[channel.Key]string{
 				stored[0].Key(): taskCmd + "_2",
 				stored[1].Key(): lineplotSet + "_2",
@@ -81,7 +81,7 @@ var _ = Describe("Untyped built-in holders at start", func() {
 				func(cs []channelv1.Channel) { untypedCalc(&cs[0]) },
 			)
 			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
-			expectBuiltIn(ctx, n, l, taskCmd)
+			expectBuiltin(ctx, n, l, taskCmd)
 			Expect(namesOf(ctx, n, stored)).To(Equal(map[channel.Key]string{
 				stored[0].Key(): taskCmd + "_3",
 				stored[1].Key(): taskCmd + "_2",
@@ -93,7 +93,7 @@ var _ = Describe("Untyped built-in holders at start", func() {
 			n := testutil.NewNode(ctx)
 			stored := storeV062(ctx, n, []string{taskCmd}, edit, folder(taskCmd+"_2"))
 			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
-			expectBuiltIn(ctx, n, l, taskCmd)
+			expectBuiltin(ctx, n, l, taskCmd)
 			Expect(namesOf(ctx, n, stored)).
 				To(HaveKeyWithValue(stored[0].Key(), taskCmd+"_3"))
 			Expect(renameStatuses(ctx, n)).To(HaveKey(taskCmd + "_3"))
@@ -152,7 +152,7 @@ var _ = Describe("Untyped built-in holders at start", func() {
 				folders...,
 			)
 			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
-			expectBuiltIn(ctx, n, l, taskCmd)
+			expectBuiltin(ctx, n, l, taskCmd)
 			Expect(namesOf(ctx, n, stored)).
 				To(HaveKeyWithValue(stored[0].Key(), at.want))
 			Expect(renameStatuses(ctx, n)).To(HaveKey(at.want))
@@ -222,8 +222,8 @@ var _ = Describe("Untyped built-in holders at start", func() {
 			return len(statuses)
 		}
 		first := MustSucceed(svctestutil.OpenLayer(ctx, n))
-		expectBuiltIn(ctx, n, first, taskCmd)
-		expectBuiltIn(ctx, n, first, lineplotSet)
+		expectBuiltin(ctx, n, first, taskCmd)
+		expectBuiltin(ctx, n, first, lineplotSet)
 		Expect(folderName(ctx, n, cmd.Key)).To(Equal(taskCmd + "_2"))
 		Expect(folderName(ctx, n, set.Key)).To(Equal(lineplotSet + "_2"))
 		Expect(renameStatuses(ctx, n)).
@@ -231,8 +231,8 @@ var _ = Describe("Untyped built-in holders at start", func() {
 		Expect(folderWarnings()).To(Equal(2))
 		Expect(first.Close(ctx)).To(Succeed())
 		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
-		expectBuiltIn(ctx, n, l, taskCmd)
-		expectBuiltIn(ctx, n, l, lineplotSet)
+		expectBuiltin(ctx, n, l, taskCmd)
+		expectBuiltin(ctx, n, l, lineplotSet)
 		Expect(folderName(ctx, n, cmd.Key)).To(Equal(taskCmd + "_2"))
 		Expect(folderName(ctx, n, set.Key)).To(Equal(lineplotSet + "_2"))
 		Expect(folderWarnings()).To(Equal(2))

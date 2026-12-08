@@ -83,12 +83,6 @@
     {
       "module": "cesium",
       "package": "github.com/synnaxlabs/cesium/internal/log",
-      "name": "Cut",
-      "caller": "sy-6568-18b-tombstones"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/log",
       "name": "Pointer",
       "caller": "sy-6571-18e1-replace-state"
     },
@@ -97,12 +91,6 @@
       "package": "github.com/synnaxlabs/cesium/internal/log",
       "name": "Replace",
       "caller": "sy-6571-18e1-replace-state"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/log",
-      "name": "Tombstone",
-      "caller": "sy-6568-18b-tombstones"
     },
     {
       "module": "cesium",
@@ -118,18 +106,6 @@
     },
     {
       "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/segment",
-      "name": "BlockSize",
-      "caller": "sy-6568-18b-tombstones"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/segment",
-      "name": "VariableTrailer",
-      "caller": "sy-6568-18b-tombstones"
-    },
-    {
-      "module": "cesium",
       "package": "github.com/synnaxlabs/cesium/internal/state",
       "receiver": "State",
       "name": "Err",
@@ -141,6 +117,12 @@
       "receiver": "Service",
       "name": "DeviceMigration",
       "caller": "sy-5127-device-migration-cut"
+    },
+    {
+      "module": "core",
+      "package": "github.com/synnaxlabs/synnax/pkg/release",
+      "name": "VerifyStatement",
+      "caller": "sy-7345-require-both-signatures-in-synnax-update"
     },
     {
       "module": "x/go",

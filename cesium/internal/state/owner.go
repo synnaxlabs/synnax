@@ -12,6 +12,7 @@ package state
 import (
 	"context"
 	"maps"
+	"runtime"
 	"sync"
 	"sync/atomic"
 
@@ -49,10 +50,10 @@ type Config struct {
 	//
 	// [REQUIRED]
 	OnHead func(generation uint64, s *Snapshot)
-	// OnDead runs on a step of the owner when an applied entry takes a segment out of
-	// the state, so that the caller takes the dead segments. It must return at once. A
-	// nil OnDead gets nothing.
-	OnDead func()
+	// OnDead gets the Deads of the segments that a request or a replayed entry took out
+	// of the state, once it ends, on a step of the owner. It must return at once. A nil
+	// OnDead gets nothing.
+	OnDead func(dead []Dead)
 }
 
 // validate returns an error that wraps validate.ErrValidation when a field of c is not
@@ -107,6 +108,8 @@ type State struct {
 	parked []request
 	// grown holds the views that the records of the commit in check leave.
 	grown []grown
+	// deletes holds each delete whose entry is in the log.
+	deletes []*Delete
 }
 
 // Open returns the state of the durable state head, in replay mode. Readers see the
@@ -127,6 +130,7 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 		return nil, err
 	}
 	s.storeKeys()
+	s.core.count.end()
 	s.step = s.run
 	return s, nil
 }
@@ -135,6 +139,8 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 // Run. It returns an error that wraps ErrRefused for a record that breaks a rule, or
 // log.ErrUnknown for one this binary does not apply.
 func (s *State) Replay(sequence uint64, records []log.Record) error {
+	defer s.pushDead()
+	defer s.core.count.end()
 	return s.core.apply(sequence, records)
 }
 
@@ -142,10 +148,17 @@ func (s *State) Replay(sequence uint64, records []log.Record) error {
 // see the replayed state before Run. It returns the durable state that replay built.
 // Replay must not follow it.
 func (s *State) EndReplay() *Snapshot {
+	s.endReplay()
+	return s.core.snapshot()
+}
+
+// endReplay ends replay mode and publishes the visible state of every key, in one
+// publish.
+func (s *State) endReplay() {
 	s.core.endReplay()
 	s.storeKeys()
+	s.core.count.end()
 	s.replayed = true
-	return s.core.snapshot()
 }
 
 // Run ends replay mode unless EndReplay did, publishes the visible state of every key,
@@ -156,8 +169,7 @@ func (s *State) EndReplay() *Snapshot {
 func (s *State) Run(ctx context.Context) error {
 	defer close(s.exit)
 	if !s.replayed {
-		s.core.endReplay()
-		s.storeKeys()
+		s.endReplay()
 	}
 	s.nextID = max(s.core.limits.Segments, 1)
 	s.nextAlign = max(s.core.limits.Alignments, 1)
@@ -195,7 +207,8 @@ func (s *State) drain() {
 	s.failParked(err)
 }
 
-// run is one step of the owner: it runs every queued request.
+// run is one step of the owner: it runs every queued request, and ends the publish
+// count after each.
 func (s *State) run() {
 	s.mu.Lock()
 	queue, closed := s.mu.queue, s.mu.closed
@@ -207,6 +220,8 @@ func (s *State) run() {
 			continue
 		}
 		r.run(s)
+		s.core.count.end()
+		s.pushDead()
 	}
 	clear(queue)
 	s.spare = queue[:0]
@@ -216,6 +231,19 @@ func (s *State) run() {
 		s.failParked(errClosed)
 	}
 	s.stepped <- closed
+}
+
+// pushDead hands the Deads of the request that just ended to OnDead. Only the owner
+// calls it.
+func (s *State) pushDead() {
+	if len(s.core.dead) == 0 {
+		return
+	}
+	dead := s.core.dead
+	s.core.dead = nil
+	if s.cfg.OnDead != nil {
+		s.cfg.OnDead(dead)
+	}
 }
 
 // enqueue queues r, or returns the error that refuses it.
@@ -279,14 +307,16 @@ func (s *State) storeKeysIfChanged() {
 
 // storeKeys publishes the map of keys for readers. Only the owner calls it.
 func (s *State) storeKeys() {
+	s.core.count.begin()
 	s.core.keysChanged = false
 	m := maps.Clone(s.core.channels)
 	s.keys.Store(&m)
 }
 
-// Channel returns the visible state of key, or nil when the state holds no segment of
-// it. Until Run ends replay, that is the state of the head that Open loaded. It takes
-// no lock, and the Channel never changes.
+// Channel returns the visible state of key, or nil for a key that the state does not
+// hold: one it has not published yet, or one that a Drop took out. The Channel of a key
+// with no segment holds no segment. Until Run ends replay, that is the state of the
+// head that Open loaded. It takes no lock, and the Channel never changes.
 func (s *State) Channel(key uint32) *Channel {
 	ch, ok := (*s.keys.Load())[key]
 	if !ok {
@@ -294,6 +324,31 @@ func (s *State) Channel(key uint32) *Channel {
 	}
 	return ch.pub.Load()
 }
+
+// Load sets each of chs to the visible state of the key of keys at its index, from one
+// request of the owner, or to nil for a key that the state does not hold. It loads them
+// all again while the owner publishes between its loads. It returns the publish count
+// of the loads, which is at or past a Count read before the call. chs must be as long
+// as keys.
+func (s *State) Load(keys []uint32, chs []*Channel) uint64 {
+	for {
+		count := s.core.count.n.Load()
+		if count%2 == 1 {
+			runtime.Gosched()
+			continue
+		}
+		for i, key := range keys {
+			chs[i] = s.Channel(key)
+		}
+		if s.core.count.n.Load() == count {
+			return count
+		}
+	}
+}
+
+// Count returns the publish count of the owner, which is odd while a request publishes
+// and grows by two with each request that publishes. It takes no lock.
+func (s *State) Count() uint64 { return s.core.count.n.Load() }
 
 type durableRequest struct {
 	sequence uint64
@@ -303,14 +358,12 @@ type durableRequest struct {
 func (*durableRequest) fail(error) {}
 
 func (r *durableRequest) run(s *State) {
-	dead := len(s.core.dead)
 	if err := s.core.apply(r.sequence, r.records); err != nil {
 		s.fail(err)
 		return
 	}
-	if len(s.core.dead) > dead && s.cfg.OnDead != nil {
-		s.cfg.OnDead()
-	}
+	s.sealDeleted(r.records)
+	s.endDeletes(r.records, nil)
 	if invariants.Enabled {
 		s.checkCommits(r.records)
 	}
@@ -318,6 +371,61 @@ func (r *durableRequest) run(s *State) {
 		s.unpark()
 	}
 	s.storeKeysIfChanged()
+}
+
+// sealDeleted logs the Seal of each open segment that no writer holds and that a
+// Tombstone of records left with no live pointer, so its file goes once the Seal is
+// durable. The entry may use the delete reserve, since on a full disk no switch comes
+// to seal the segment. A segment that is sealed in the visible view has its Seal logged
+// or in flight.
+func (s *State) sealDeleted(records []log.Record) {
+	var e log.Entry
+	for _, rec := range records {
+		r, ok := rec.(*log.Tombstone)
+		if !ok {
+			continue
+		}
+		ch := s.core.channels[r.Key]
+		if ch == nil {
+			continue
+		}
+		sealed := false
+		for _, seg := range ch.segs {
+			if seg.holder != nil || seg.vis.Sealed || !seg.dur.created ||
+				len(seg.dur.pointers) > 0 || len(seg.vis.Pointers) > 0 {
+				continue
+			}
+			ch.seal(seg)
+			sealed = true
+			e.AddDeleteSeal(&log.Seal{
+				Segment: seg.vis.ID,
+				Length:  seg.dur.length,
+				TailCRC: seg.dur.tailCRC,
+			})
+		}
+		if sealed {
+			ch.publish()
+		}
+	}
+	if e.Len() > 0 {
+		s.cfg.Append(&e)
+	}
+}
+
+type settleRequest struct{ done chan error }
+
+func (r *settleRequest) fail(err error) { r.done <- err }
+
+func (r *settleRequest) run(*State) { r.done <- nil }
+
+// Settle returns once the owner ran every request queued before the call, or with the
+// error of a failed or closed state.
+func (s *State) Settle() error {
+	r := &settleRequest{done: make(chan error, 1)}
+	if err := s.enqueue(r); err != nil {
+		return err
+	}
+	return wait(s, r.done)
 }
 
 // Drops returns the count of the Drop records that the state applied.
@@ -341,37 +449,9 @@ type Dead struct {
 	// Sequence is the entry whose record took the segment out of the state, or 0 when
 	// no durable record named the segment.
 	Sequence uint64
-}
-
-type deadRequest struct {
-	dead []Dead
-	done chan error
-}
-
-func (r *deadRequest) fail(err error) { r.done <- err }
-
-func (r *deadRequest) run(s *State) {
-	r.dead, s.core.dead = s.core.dead, nil
-	s.core.hasDead.Store(false)
-	r.done <- nil
-}
-
-// HasDead reports whether TakeDead has segments to return. It is safe to call from any
-// goroutine.
-func (s *State) HasDead() bool { return s.core.hasDead.Load() }
-
-// TakeDead returns the segments that left the state since the last call, by a Seal or a
-// Restart that left them sealed with no durable pointer, or with no durable byte. The
-// database unlinks their files.
-func (s *State) TakeDead() ([]Dead, error) {
-	r := &deadRequest{done: make(chan error, 1)}
-	if err := s.enqueue(r); err != nil {
-		return nil, err
-	}
-	if err := wait(s, r.done); err != nil {
-		return nil, err
-	}
-	return r.dead, nil
+	// Count is the publish count from which no Load sees the segment: the count at the
+	// end of the request of the owner that took it out of what readers see.
+	Count uint64
 }
 
 func (s *State) checkCommits(records []log.Record) {

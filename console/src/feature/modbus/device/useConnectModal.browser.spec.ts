@@ -84,7 +84,7 @@ describe("Modbus.Device.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(screen.getByPlaceholderText("localhost"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "gateway.local" },
     });
     commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("255"), "12");
@@ -176,7 +176,7 @@ describe("Modbus.Device.useConnectModal", () => {
     expect(screen.getByText("9600")).toBeTruthy();
     expect(screen.getByText("Even")).toBeTruthy();
     expect(unitId().value).toBe("1");
-    expect(screen.queryByPlaceholderText("localhost")).toBeNull();
+    expect(screen.queryByLabelText(/^Host/)).toBeNull();
   });
 
   it("should reset the unit but keep the byte order on a new transport", async () => {
@@ -190,7 +190,7 @@ describe("Modbus.Device.useConnectModal", () => {
     fireEvent.click(screen.getByText("Serial"));
     await waitFor(() => expect(unitId().value).toBe("1"));
     expect(screen.getByText("Little-endian")).toBeTruthy();
-    expect(screen.queryByPlaceholderText("localhost")).toBeNull();
+    expect(screen.queryByLabelText(/^Host/)).toBeNull();
   });
 
   it("should keep the unit ID of a serial device from 1 to 247", async () => {
@@ -215,7 +215,7 @@ describe("Modbus.Device.useConnectModal", () => {
         [{ rack: rack.key }],
         { client },
       );
-      fireEvent.change(screen.getByPlaceholderText("localhost"), {
+      fireEvent.change(screen.getByLabelText(/^Host/), {
         target: { value: host },
       });
       const { answered } = await answerNextCommand(client, scan);
@@ -241,7 +241,7 @@ describe("Modbus.Device.useConnectModal", () => {
       { client },
     );
     fireEvent.click(await screen.findByText("Serial"));
-    fireEvent.change(await screen.findByPlaceholderText("/dev/ttyUSB0"), {
+    fireEvent.change(await screen.findByLabelText(/^Serial port/), {
       target: { value: "/dev/ttyUSB1" },
     });
     fireEvent.click(screen.getByText("19200"));
@@ -281,7 +281,7 @@ describe("Modbus.Device.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(screen.getByPlaceholderText("localhost"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "localhost" },
     });
     const { answered } = await answerNextCommand(client, scan);
@@ -304,7 +304,7 @@ describe("Modbus.Device.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(screen.getByPlaceholderText("localhost"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "localhost" },
     });
     const { answered } = await answerNextCommand(client, scan);
@@ -328,7 +328,7 @@ describe("Modbus.Device.useConnectModal", () => {
       client,
       analytics,
     });
-    fireEvent.change(screen.getByPlaceholderText("localhost"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "localhost" },
     });
     const { answered } = await answerNextCommand(client, scan);
@@ -351,7 +351,7 @@ describe("Modbus.Device.useConnectModal", () => {
     await renderModalOpener(Modbus.Device.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    fireEvent.change(screen.getByPlaceholderText("localhost"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "localhost" },
     });
     const { answered } = await answerNextCommand(client, scan, {

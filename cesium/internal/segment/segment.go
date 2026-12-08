@@ -14,11 +14,11 @@ package segment
 
 import (
 	"encoding/binary"
-	"io"
 	"math"
 
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -27,15 +27,20 @@ const (
 	BlockSize = 65_536
 	// fixedTrailer is the size of the trailer of a block of a fixed-density type.
 	fixedTrailer = 4
-	// VariableTrailer is the size of the trailer of a block of a variable-density type:
+	// variableTrailer is the size of the trailer of a block of a variable-density type:
 	// first_pos, first_off, crc, and tcrc.
-	VariableTrailer = 16
+	variableTrailer = 16
 	// noStart is the first_off of a block in which no sample starts.
 	noStart uint32 = 0xFFFFFFFF
 	// version is the segment format version that this package writes.
 	version uint16 = 1
 	// lengthSize is the size of the length that starts each variable-density sample.
 	lengthSize = 4
+	// stampSize is the size of a stamp of a clock segment.
+	stampSize = 8
+	// maxLength is the default and the largest Config.MaxLength. A log record and the
+	// state hold a stream length in 32 bits.
+	maxLength = math.MaxUint32
 )
 
 // Config is the identity of a segment, which every checksum of its blocks binds, and
@@ -62,6 +67,10 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Variable bool
+	// MaxLength is the longest stream of the segment, in bytes. A write past it fails.
+	//
+	// [OPTIONAL] Default: 4 GiB less one byte, the largest.
+	MaxLength int64
 }
 
 func (c Config) place(offset int64) place.Place {
@@ -70,7 +79,7 @@ func (c Config) place(offset int64) place.Place {
 
 func (c Config) trailer() int64 {
 	if c.Variable {
-		return VariableTrailer
+		return variableTrailer
 	}
 	return fixedTrailer
 }
@@ -80,25 +89,12 @@ func (c Config) FileOffset(x int64) int64 { return x + c.trailer()*(x/BlockSize)
 
 // BlockOffset returns the file offset of the n stream bytes at stream offset off, and
 // true, when they lie in one block, so that one read of the file holds them. It
-// inlines, so that read skips the call and the block loop of ReadAt.
+// inlines, so that read skips the call and the block loop of Committed.ReadStored.
 func (c Config) BlockOffset(off int64, n int) (int64, bool) {
 	if off%BlockSize+int64(n) > BlockSize {
 		return 0, false
 	}
 	return c.FileOffset(off), true
-}
-
-// ReadAt reads len(p) stream bytes from stream offset off of the segment in r, with no
-// check, and leaves out the trailers.
-func (c Config) ReadAt(r io.ReaderAt, p []byte, off int64) error {
-	for len(p) > 0 {
-		n := min(BlockSize-int(off%BlockSize), len(p))
-		if _, err := r.ReadAt(p[:n], c.FileOffset(off)); err != nil {
-			return errors.Wrapf(err, "read of %d bytes at stream offset %d", n, off)
-		}
-		p, off = p[n:], off+int64(n)
-	}
-	return nil
 }
 
 // cursor is the position of a writer in its stream.
@@ -124,26 +120,37 @@ type Writer struct {
 	buf       []byte
 }
 
-// NewWriter returns the writer of the empty segment of cfg in h.
-func NewWriter(h *Handle, cfg Config) *Writer {
+// NewWriter returns the writer of the empty segment of cfg in h. It returns an error
+// that wraps validate.ErrValidation when cfg.MaxLength is negative or past 4 GiB less
+// one byte.
+func NewWriter(h *Handle, cfg Config) (*Writer, error) {
+	cfg.MaxLength = override.Numeric(int64(maxLength), cfg.MaxLength)
+	v := validate.New("segment.Config")
+	v.Positive("max_length", cfg.MaxLength)
+	v.LessThanEq("max_length", cfg.MaxLength, maxLength)
+	if err := v.Error(); err != nil {
+		return nil, err
+	}
 	w := &Writer{cfg: cfg, handle: h}
 	w.at = cursor{crc: cfg.place(0).Start(), blockOff: noStart}
 	w.committed = w.at
-	return w
+	return w, nil
 }
 
 // Write appends p to the stream, with the trailer of each block that p fills, and no
 // sync. p holds whole samples. Write stages at most one block and its trailer, so a
 // large write takes one write call per block. A failed write puts the writer back to
 // its last commit. A write that ends inside a variable-density sample, or that would
-// grow the stream past 4 GiB, fails with validate.ErrValidation and changes nothing.
+// grow the stream past Config.MaxLength, fails with validate.ErrValidation and changes
+// nothing.
 func (w *Writer) Write(p []byte) error {
-	if w.at.length+int64(len(p)) > math.MaxUint32 {
+	if w.at.length+int64(len(p)) > w.cfg.MaxLength {
 		return errors.Wrapf(
 			validate.ErrValidation,
-			"segment of %d stream bytes cannot grow by %d past 4 GiB",
+			"segment of %d stream bytes cannot grow by %d past its limit of %d",
 			w.at.length,
 			len(p),
+			w.cfg.MaxLength,
 		)
 	}
 	if w.cfg.Variable {
@@ -170,7 +177,7 @@ func (w *Writer) Write(p []byte) error {
 	for i := 0; i < len(p); {
 		inBlock := int(w.at.length % BlockSize)
 		n := min(BlockSize-inBlock, len(p)-i)
-		if len(w.buf)+n+int(w.cfg.trailer()) > BlockSize+VariableTrailer {
+		if len(w.buf)+n+int(w.cfg.trailer()) > BlockSize+variableTrailer {
 			if err := flush(); err != nil {
 				return err
 			}
@@ -219,7 +226,7 @@ func (w *Writer) appendTrailer(dst []byte) []byte {
 		dst = binary.LittleEndian.AppendUint32(dst, w.at.blockPos)
 		dst = binary.LittleEndian.AppendUint32(dst, w.at.blockOff)
 		dst = binary.LittleEndian.AppendUint32(dst, w.at.crc)
-		tcrc := w.cfg.place(next - VariableTrailer).Sum(dst[t:])
+		tcrc := w.cfg.place(next - variableTrailer).Sum(dst[t:])
 		dst = binary.LittleEndian.AppendUint32(dst, tcrc)
 		w.at.blockPos, w.at.blockOff = w.at.samples, noStart
 	} else {

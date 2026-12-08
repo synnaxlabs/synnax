@@ -200,6 +200,16 @@ describe("rack tree item", () => {
     });
   });
 
+  it("should call several racks Drivers in the delete confirmation", async () => {
+    const a = await createRack();
+    const b = await createRack();
+    await renderMenu([a, b], client, () => {});
+    fireEvent.click(await screen.findByText("Delete"));
+    expect(
+      await screen.findByText("Are you sure you want to delete 2 Drivers?"),
+    ).toBeTruthy();
+  });
+
   it("should bind an automation created from the context menu to the rack", async () => {
     const r = await createArcRack();
     const name = uniqueName("arc");

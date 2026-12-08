@@ -29,6 +29,7 @@ on:
       - labeled
       - unlabeled
       - review_requested
+      - auto_merge_enabled
 
 permissions: {}
 
@@ -37,7 +38,8 @@ jobs:
     name: Relay pull request
     # The gate and auto-merge read only the review/ labels, the draft state, the base,
     # and the head. Sedosaur edits the body after each review, so an edit that keeps the
-    # base starts nothing.
+    # base starts nothing. Auto-merge turning on starts only Merge - Auto, which updates
+    # a behind release pull request.
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository && github.actor
       != 'dependabot[bot]' && (!contains(fromJSON('["labeled", "unlabeled", "edited",
@@ -66,6 +68,7 @@ jobs:
           sparse-checkout: .github/scripts
 
       - name: Start Check - Review
+        if: github.event.action != 'auto_merge_enabled'
         run: |
           .github/scripts/gh_api.sh \
             "repos/$GH_REPO/actions/workflows/check.review.yaml/dispatches" \

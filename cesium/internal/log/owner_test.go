@@ -13,7 +13,6 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
-	"io"
 	"os"
 	"sync"
 	"time"
@@ -113,7 +112,7 @@ func deleteEntry(n int) *log.Entry {
 // fill adds Restart records of 8 bytes to e until it is n bytes long.
 func fill(e *log.Entry, n int) *log.Entry {
 	GinkgoHelper()
-	for len(e.Bytes()) < n {
+	for range (n - len(e.Bytes())) / 8 {
 		e.Add(&log.Restart{})
 	}
 	Expect(e.Bytes()).To(HaveLen(n))
@@ -141,7 +140,9 @@ func logBytes(fs xfs.FS, gen uint64) []byte {
 	GinkgoHelper()
 	f := MustSucceed(fs.Open(log.Name(gen), os.O_RDONLY))
 	defer func() { Expect(f.Close()).To(Succeed()) }()
-	return MustSucceed(io.ReadAll(f))
+	b := make([]byte, MustSucceed(f.Stat()).Size())
+	Expect(f.ReadAt(b, 0)).To(Equal(len(b)))
+	return b
 }
 
 // walk returns the frames of a log file in order. It looks for each next frame at the
@@ -642,6 +643,16 @@ var _ = Describe("Log", func() {
 				Entry("a Drop", &log.Drop{Key: 1}),
 				Entry("a Restart", &log.Restart{}),
 			)
+
+			It("Should take the Seal of a delete in the delete reserve", func() {
+				open(logSize)
+				DeferCleanup(closeLog)
+				n := logSize - log.DeleteReserve - log.FramesStart - 24
+				var e log.Entry
+				e.AddDeleteSeal(&log.Seal{Segment: 1, Length: 8})
+				Expect(l.Append(fill(&e, n)).Wait()).To(Equal(uint64(5)))
+				Expect(hook.refusals()).To(BeEmpty())
+			})
 
 			It("Should take a delete in the delete reserve from an entry reset after "+
 				"a Commit", func() {

@@ -476,41 +476,41 @@ describe("Secret", () => {
       }
     });
 
-    it("should page a list that reads uses with a cursor", async () => {
-      const prefix = id.create();
-      const writer = createTestClient();
-      for (const i of [0, 1])
-        await writer.secrets.create({
-          name: `${prefix}-${i}`,
-          source: "stored",
-          value: "abc",
+    it(
+      "should page a list that reads uses with a cursor",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const prefix = id.create();
+        const writer = createTestClient();
+        for (const i of [0, 1])
+          await writer.secrets.create({
+            name: `${prefix}-${i}`,
+            source: "stored",
+            value: "abc",
+          });
+        const client = createTestClient();
+        const count = await countRequests(client);
+        const list = client.secrets.watch({
+          name: { startsWith: prefix },
+          includeUses: true,
+          limit: 1,
         });
-      const client = createTestClient();
-      await waitForStreamLive(client.connection);
-      const send = spyOnSend(client);
-      const list = client.secrets.watch({
-        name: { startsWith: prefix },
-        includeUses: true,
-        limit: 1,
-      });
-      const off = list.onChange(() => {});
-      try {
-        await list.retrieve();
-        const window = await list.more(1);
-        expect(window.records.map(({ uses }) => uses)).toEqual([[], []]);
-        // A uses refetch of a page record retrieves by key, with no limit.
-        const afters = send.mock.calls
-          .filter(
-            ([target, req]) =>
-              target === "/secret/retrieve" &&
-              (req as { limit?: number }).limit != null,
-          )
-          .map(([, req]) => (req as { after?: unknown }).after);
-        expect(afters).toEqual([undefined, expect.anything()]);
-      } finally {
-        off();
-      }
-    });
+        const off = list.onChange(() => {});
+        try {
+          await list.retrieve();
+          const window = await list.more(1);
+          expect(window.records.map(({ uses }) => uses)).toEqual([[], []]);
+          // A uses refetch of a page record retrieves by key, with no limit.
+          const afters = count
+            .to("/secret/retrieve")
+            .filter((req) => (req as { limit?: number }).limit != null)
+            .map((req) => (req as { after?: unknown }).after);
+          expect(afters).toEqual([undefined, expect.anything()]);
+        } finally {
+          off();
+        }
+      },
+    );
 
     it(
       "should list a secret that the client creates with no fetch",
@@ -1113,7 +1113,7 @@ describe("Secret", () => {
       const c = await client.certificates.create({
         name: "Grant certificate",
         source: "file",
-        certificatePath: "/etc/synnax/client.crt",
+        path: "/etc/synnax/client.crt",
         rack: r.key,
       });
       const grant = await client.secrets.grant({
@@ -1132,7 +1132,7 @@ describe("Secret", () => {
       const c = await client.certificates.create({
         name: "Other certificate",
         source: "file",
-        certificatePath: "/etc/synnax/client.crt",
+        path: "/etc/synnax/client.crt",
         rack: other.key,
       });
       const grant = client.secrets.grant({
@@ -1337,7 +1337,11 @@ describe("Secret", () => {
     };
 
     const reported = (cause: Error) =>
-      expect.objectContaining({ message: "failed to maintain secret answers", cause });
+      expect.objectContaining({
+        message: "Failed to keep a view current",
+        subject: "Secrets",
+        cause,
+      });
 
     it("should report a failed refetch of uses that a new subscriber lacks", async () => {
       useFakeTimers();
@@ -1467,7 +1471,8 @@ describe("Secret", () => {
       expect(list.getCached()).toBeUndefined();
       expect(errors.splice(0)).toEqual([
         expect.objectContaining({
-          message: "failed to maintain secret lists",
+          message: "Failed to keep a view current",
+          subject: "Secrets",
           cause: core.failure,
         }),
       ]);

@@ -184,7 +184,7 @@ var _ = Describe("Create", func() {
 		))
 		Expect(res.Racks).To(HaveLen(2))
 		Expect(res.Racks[0].Status.Owner).To(HaveValue(Equal(readable.ResourceID())))
-		Expect(res.Racks[0].Status.Message).To(Equal("Rack status unknown"))
+		Expect(res.Racks[0].Status.Message).To(Equal("Driver status unknown"))
 		Expect(res.Racks[1].Status).To(BeNil())
 	})
 	It("Should let a rack with the Driver role edit itself", func(ctx SpecContext) {

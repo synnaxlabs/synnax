@@ -234,7 +234,7 @@ var _ = Describe("References across holders", Ordered, func() {
 		ctx SpecContext,
 	) {
 		prefix := "search_" + UniqueChannelName()
-		builtIn := channel.Channel{
+		builtin := channel.Channel{
 			Name:     prefix + "_builtin",
 			DataType: telem.JSONT,
 			Virtual:  true,
@@ -246,7 +246,7 @@ var _ = Describe("References across holders", Ordered, func() {
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := layer.Channel.NewWriter(tx)
-			if err := w.Declare(ctx, &builtIn); err != nil {
+			if err := w.Declare(ctx, &builtin); err != nil {
 				return err
 			}
 			return w.Create(ctx, &user)
@@ -257,7 +257,7 @@ var _ = Describe("References across holders", Ordered, func() {
 				To(ContainElement(HaveField("ID", int(user.Key()))))
 		}).Should(Succeed())
 		Expect(r.Search(ctx, prefix)).
-			ToNot(ContainElement(HaveField("ID", int(builtIn.Key()))))
+			ToNot(ContainElement(HaveField("ID", int(builtin.Key()))))
 	})
 
 	It(

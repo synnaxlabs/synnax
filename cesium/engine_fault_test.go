@@ -15,7 +15,6 @@ import (
 	"os"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -251,35 +250,30 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 	)
 })
 
-var _ = Describe("Writer Close on the pointer log, with a failed unlink of the dead "+
-	"segments it reaps", func() {
-	It("Should close the writer, hand the fault to the error handler, and try to "+
-		"unlink every dead segment", func(ctx SpecContext) {
+var _ = Describe("Dead segments on the pointer log, with a failed unlink", func() {
+	It("Should hand each fault to the error handler, and try to unlink every dead "+
+		"segment", func(ctx SpecContext) {
 		var (
-			faults = &syncFaults{}
-			gone   = GenerateChannelKey()
-			other  = GenerateChannelKey()
-			idx    = GenerateChannelKey()
-			data   = GenerateChannelKey()
-			keys   = []cesium.ChannelKey{idx, data}
-			// The held removal of gone keeps Run in removeDeleted, so only the Close
-			// of a writer reaps.
-			hold = removeHoldFS{
-				FS:      xfs.NewMem(),
-				name:    strconv.Itoa(int(gone)) + "/channel",
-				err:     xerrors.New("the held removal failed"),
-				held:    new(atomic.Bool),
-				entered: make(chan struct{}, 1),
-				fail:    make(chan struct{}),
+			faults  = &syncFaults{}
+			other   = GenerateChannelKey()
+			idx     = GenerateChannelKey()
+			data    = GenerateChannelKey()
+			keys    = []cesium.ChannelKey{idx, data}
+			handled struct {
+				sync.Mutex
+				errs []error
 			}
-			release = sync.OnceFunc(func() { close(hold.fail) })
-			handled = make(chan error, 8)
-			db      = MustSucceed(cesium.Open(
+			db = MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(syncFaultFS{FS: hold, faults: faults}),
+				cesium.WithFS(syncFaultFS{FS: xfs.NewMem(), faults: faults}),
 				cesium.WithPointerLog(),
-				cesium.WithErrorHandler(func(err error) { handled <- err }),
+				cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+				cesium.WithErrorHandler(func(err error) {
+					handled.Lock()
+					defer handled.Unlock()
+					handled.errs = append(handled.errs, err)
+				}),
 			))
 			runCtx, cancel = context.WithCancel(ctx)
 			stop           = GoRun(runCtx, db.Run)
@@ -287,16 +281,12 @@ var _ = Describe("Writer Close on the pointer log, with a failed unlink of the d
 		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
 		DeferCleanup(func() { Expect(stop()).To(Succeed()) })
 		DeferCleanup(cancel)
-		DeferCleanup(release)
 		Expect(db.CreateChannel(
 			ctx,
-			cesium.Channel{Key: gone, IsIndex: true, DataType: telem.TimestampT},
 			cesium.Channel{Key: other, IsIndex: true, DataType: telem.TimestampT},
 			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
 			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
 		)).To(Succeed())
-		Expect(db.Delete([]cesium.ChannelKey{gone})).To(Succeed())
-		Eventually(hold.entered).Should(Receive())
 		write := func(w *cesium.Writer, frame telem.Frame[cesium.ChannelKey]) {
 			GinkgoHelper()
 			MustSucceed2(w.Write(ctx, frame, nil))
@@ -311,8 +301,9 @@ var _ = Describe("Writer Close on the pointer log, with a failed unlink of the d
 			write(clean, telem.UnaryFrame(other, telem.NewSeriesSecondsTSV(s)))
 			Expect(clean.Sync()).To(Succeed())
 		}
-		// A failed directory sync discards both new segments of faulted, as dead
-		// segments that the next Close of a writer reaps.
+		// A failed directory sync discards both new segments of faulted. Once the log
+		// covers the discard, which the next commit of clean makes sure of, the
+		// executor unlinks them, in one batch or more.
 		faulted := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Clock:    idx,
@@ -322,22 +313,31 @@ var _ = Describe("Writer Close on the pointer log, with a failed unlink of the d
 			telem.NewSeriesSecondsTSV(1),
 			telem.NewSeriesV[int64](1),
 		}))
+		faults.segmentRemoves.Store(true)
 		faults.dirs.Store(true)
 		Expect(faulted.Sync()).To(MatchError(errSyncFault))
 		faults.dirs.Store(false)
-		faults.segmentRemoves.Store(true)
 		write(clean, telem.UnaryFrame(other, telem.NewSeriesSecondsTSV(3)))
 		Expect(clean.Close()).To(Succeed())
+		unlinkFault := func(key cesium.ChannelKey) types.GomegaMatcher {
+			return SatisfyAll(
+				beMarked(cesium.ErrCleanFailed),
+				MatchError(errRemoveFault),
+				MatchError(ContainSubstring(
+					"failed to unlink the file of a dead segment",
+				)),
+				MatchError(ContainSubstring(fmt.Sprintf("of channel %d", key))),
+			)
+		}
+		Eventually(func() []error {
+			handled.Lock()
+			defer handled.Unlock()
+			return append([]error(nil), handled.errs...)
+		}).Should(SatisfyAll(
+			ContainElement(unlinkFault(idx)),
+			ContainElement(unlinkFault(data)),
+		))
 		faults.segmentRemoves.Store(false)
-		Expect(handled).To(Receive(SatisfyAll(
-			beMarked(cesium.ErrCleanFailed),
-			MatchError(errRemoveFault),
-			MatchError(ContainSubstring(
-				"failed to unlink the file of a dead segment",
-			)),
-			MatchError(ContainSubstring(fmt.Sprintf("of channel %d", idx))),
-			MatchError(ContainSubstring(fmt.Sprintf("of channel %d", data))),
-		)))
 		Expect(faulted.Close()).To(MatchError(errSyncFault))
 	})
 })

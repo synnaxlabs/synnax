@@ -183,7 +183,9 @@ class Client:
         :param keys: Keeps servers with one of these keys.
         :param search_term: Keeps the servers whose names match, closest match first.
         :param limit: The most servers to return.
-        :param after: Retrieves the servers past this key.
+        :param after: Retrieves the servers past this position in the order: the key of
+            the last one on the page before, and its name when the order sorts by
+            name.
         :param include_status: Whether to fill the status of each server.
         :param one: Returns one server for any filter.
         :returns: One server for a plain ``key`` or ``name`` or when ``one`` is set,

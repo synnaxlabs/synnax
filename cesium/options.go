@@ -54,6 +54,8 @@ type options struct {
 	executor    func(f func())
 	// pointerLog opens the database on the pointer log layout.
 	pointerLog bool
+	// readsChecked makes each data read of the pointer log check its blocks.
+	readsChecked bool
 }
 
 func (o *options) Report() alamos.Report { return alamos.Report{"dirname": o.dirname} }
@@ -81,7 +83,7 @@ func newMetaCodec() encoding.Codec {
 }
 
 // maxSegmentSize is the largest file size cap of the pointer log layout. A segment
-// holds its length and its sample count in 32 bits.
+// holds at most 4 GiB, and a commit can take a segment past the cap.
 const maxSegmentSize = 1 << 30
 
 func mergeAndValidateOptions(o *options) error {
@@ -110,6 +112,12 @@ func mergeAndValidateOptions(o *options) error {
 			o.logFileSize,
 			log.BlockSize,
 			log.MinFileSize,
+		)
+	}
+	if o.readsChecked && !o.pointerLog {
+		return errors.Wrap(
+			validate.ErrValidation,
+			"read checks need the pointer log layout",
 		)
 	}
 	gcCfg := GCConfig{
@@ -163,6 +171,12 @@ func WithExecutor(exec func(f func())) Option {
 // one log and syncs them, in place of the old layout.
 func WithPointerLog() Option { return func(o *options) { o.pointerLog = true } }
 
+// WithReadsChecked makes each data read of the pointer log check every block that it
+// reads against the checksum that the write stored, and refuse a block that fails two
+// reads. Without it, a data read reads only the bytes it needs and checks nothing. Open
+// refuses it without WithPointerLog.
+func WithReadsChecked() Option { return func(o *options) { o.readsChecked = true } }
+
 // WithGCConfig sets the garbage collection configuration for the DB. See the GCConfig
 // struct for more details.
 func WithGCConfig(gcCfg GCConfig) Option { return func(o *options) { o.gcCfg = gcCfg } }
@@ -183,8 +197,8 @@ func WithFileSizeCap(size telem.Size) Option {
 
 // WithErrorHandler sets the handler of the errors that no call returns, such as a
 // skipped channel directory, a failed removal, or a storage fault of the pointer log
-// that the DB survives. Open, background routines, and Writer.Close call it, so it must
-// not block or call into the DB. Defaults to logging the error.
+// that the DB survives. Open and background routines call it, so it must not block or
+// call into the DB. Defaults to logging the error.
 func WithErrorHandler(h func(error)) Option {
 	return func(o *options) { o.errorHandler = h }
 }

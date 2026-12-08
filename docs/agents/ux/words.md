@@ -27,7 +27,8 @@
     looks, interactions, and handles, never "ports". A "component" is a group of
     schematic items, never a piece of a drawing.
   - The panel pill menu item is "Change icon".
-  - To users a rack is the Driver, while the UI says Rack.
+  - To users a rack is a Driver, and the UI says "Driver". Code, schemas, routes, and
+    the resource type say "rack".
   - A range stage names which times exist: To do has no start (or a planned start
     ahead), In progress has a start and no end, and Completed has both. Never say
     "Ongoing".

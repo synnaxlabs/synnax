@@ -50,12 +50,12 @@ public:
     /// @brief reads the next result from the source, returning an error if
     /// encountered. The source is in charge of regulating the rate at which frames
     /// are read. It should block using sleep or a similar mechanism. If the source
-    /// returns an error matching driver::TEMPORARY_HARDWARE_ERROR, the acquisition
-    /// pipeline will trigger a breaker (temporary backoff), and then retry the read
-    /// operation. Any other error type will be considered a permanent error and the
-    /// pipeline will exit. It's recommended that the caller return a sub-error of
-    /// driver::CRITICAL_HARDWARE_ERROR for any error that is not recoverable, as
-    /// this improved traceability.
+    /// returns an error matching driver::errors::TEMPORARY_HARDWARE_ERROR, the
+    /// acquisition pipeline will trigger a breaker (temporary backoff), and then retry
+    /// the read operation. Any other error type will be considered a permanent error
+    /// and the pipeline will exit. It's recommended that the caller return a sub-error
+    /// of driver::errors::CRITICAL_HARDWARE_ERROR for any error that is not
+    /// recoverable, as this improved traceability.
     [[nodiscard]] virtual x::errors::Error read(
         x::breaker::Breaker &breaker,
         x::telem::Frame &fr,
@@ -74,6 +74,9 @@ public:
 
     /// @brief called on the pipeline thread each time the writer opens.
     virtual void writer_opened() {}
+
+    /// @brief called on the pipeline thread before each wait for the Core after err.
+    virtual void waiting_for_core(const x::errors::Error &err) {}
 
     /// @brief unblocks a read when the pipeline stops. Called on the stopping thread
     /// after the breaker stops, and before the pipeline joins its thread. It can come
@@ -232,6 +235,9 @@ class Acquisition final : public Base {
     /// @returns true when the Core was temporarily unavailable and the breaker allows
     /// another run.
     bool run_once(Run &run);
+
+protected:
+    void waiting(const x::errors::Error &err) override;
 
 public:
     /// @brief construct an acquisition pipeline that opens writers on a Synnax

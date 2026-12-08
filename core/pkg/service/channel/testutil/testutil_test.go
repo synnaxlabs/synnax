@@ -95,17 +95,17 @@ var _ = Describe("Service helpers", func() {
 		})
 
 		It("Should refuse a built-in channel", func(ctx SpecContext) {
-			builtIn := channel.Channel{
+			builtin := channel.Channel{
 				Name:        UniqueChannelName(),
 				DataType:    telem.TimestampT,
 				IsIndex:     true,
 				Leaseholder: 1,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Declare(ctx, &builtIn)
+				return svc.NewWriter(tx).Declare(ctx, &builtin)
 			})).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return Delete(ctx, svc, tx, builtIn.Key())
+				return Delete(ctx, svc, tx, builtin.Key())
 			})).To(MatchError(ContainSubstring("can't delete built-in channel")))
 		})
 

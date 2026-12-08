@@ -91,7 +91,7 @@ const FlowControlField = Form.buildSelectField<serial.port.FlowControl>({
 });
 
 /** The connect form of a typed serial port. Closes with the key of the port. */
-const Connect = ({
+export const Connect = ({
   deviceKey,
   rack: defaultRack,
   close,

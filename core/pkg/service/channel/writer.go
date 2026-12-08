@@ -59,13 +59,13 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 
 type createOptions struct {
 	retrieveIfNameExists bool
-	// builtIn is true when Declare creates the channels, which the channel limit does
+	// builtin is true when Declare creates the channels, which the channel limit does
 	// not count.
-	builtIn bool
+	builtin bool
 }
 
 // limited reports whether the channel limit counts ch.
-func (o createOptions) limited(ch Channel) bool { return !o.builtIn && !ch.Virtual }
+func (o createOptions) limited(ch Channel) bool { return !o.builtin && !ch.Virtual }
 
 // CreateOption configures the behavior of a Create or CreateMany call.
 type CreateOption func(*createOptions)
@@ -163,7 +163,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 // checkGroup checks that next, an edit of prev, sits in a group that holds channels,
 // and that a built-in channel stays in its group.
 func (w Writer) checkGroup(ctx context.Context, prev, next Channel) error {
-	if !sameGroup(prev.Group, next.Group) && w.svc.IsBuiltIn(prev.Key()) {
+	if !sameGroup(prev.Group, next.Group) && w.svc.IsBuiltin(prev.Key()) {
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"can't move built-in channel %q",
@@ -245,9 +245,9 @@ func (w Writer) CreateMany(
 // calculated-channel DataTypes it derives via a cross-channel fixpoint: the graph is
 // their source of truth, so re-deriving them here — as CreateMany would — is both
 // redundant and, for interdependent channels analyzed in one pass against pre-update
-// storage, incorrect. It returns validate.Error if the target channel is not
-// calculated, since a non-calculated channel's DataType is fixed by its persistent
-// storage. It attaches a set of the data type.
+// storage, incorrect. It returns an error that wraps validate.ErrValidation if the
+// target channel is not calculated, since a non-calculated channel's DataType is fixed
+// by its persistent storage. It attaches a set of the data type.
 func (w Writer) ChangeDataType(
 	ctx context.Context, key Key, dataType telem.DataType,
 ) error {
@@ -275,19 +275,19 @@ func (w Writer) ChangeDataType(
 }
 
 // Delete deletes the channel with the given key, along with its storage. Unless
-// allowBuiltIn is true, deleting a built-in channel returns an error. When a writer
+// allowBuiltin is true, deleting a built-in channel returns an error. When a writer
 // holds the channel, the commit of the transaction fails with an error that wraps
 // cesium.ErrOpen.
-func (w Writer) Delete(ctx context.Context, key Key, allowBuiltIn bool) error {
-	return w.deleteMany(ctx, []Key{key}, allowBuiltIn)
+func (w Writer) Delete(ctx context.Context, key Key, allowBuiltin bool) error {
+	return w.deleteMany(ctx, []Key{key}, allowBuiltin)
 }
 
 // deleteMany deletes the channels with the given keys, along with their storage. It
 // also deletes the index of each deleted calculated channel that no other channel uses.
-// Unless allowBuiltIn is true, deleting any built-in channel returns an error and no
+// Unless allowBuiltin is true, deleting any built-in channel returns an error and no
 // channels are deleted.
-func (w Writer) deleteMany(ctx context.Context, keys []Key, allowBuiltIn bool) error {
-	keys, err := w.svc.deletion(ctx, w.tx, keys, allowBuiltIn)
+func (w Writer) deleteMany(ctx context.Context, keys []Key, allowBuiltin bool) error {
+	keys, err := w.svc.deletion(ctx, w.tx, keys, allowBuiltin)
 	if err != nil {
 		return err
 	}
@@ -308,11 +308,11 @@ func (w Writer) DeletePlanned(
 }
 
 // DeleteManyByNames deletes the channels with the given names, compared in NFC. Unless
-// allowBuiltIn is true, deleting any built-in channel returns an error and no channels
+// allowBuiltin is true, deleting any built-in channel returns an error and no channels
 // are deleted. When a writer holds one of the channels, the commit of the transaction
 // fails with an error that wraps cesium.ErrOpen.
 func (w Writer) DeleteManyByNames(
-	ctx context.Context, names []string, allowBuiltIn bool,
+	ctx context.Context, names []string, allowBuiltin bool,
 ) error {
 	var res []Channel
 	if err := w.svc.NewRetrieve().
@@ -321,18 +321,18 @@ func (w Writer) DeleteManyByNames(
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	return w.deleteMany(ctx, KeysFromChannels(res), allowBuiltIn)
+	return w.deleteMany(ctx, KeysFromChannels(res), allowBuiltin)
 }
 
 // deletion returns the keys of the channels that a delete of keys removes, as snap
 // holds them: keys and the index of each calculated channel in keys that no channel
-// outside keys uses. Unless allowBuiltIn is true, it fails with a validation error when
+// outside keys uses. Unless allowBuiltin is true, it fails with a validation error when
 // keys holds a built-in channel.
 func (s *Service) deletion(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	keys Keys,
-	allowBuiltIn bool,
+	allowBuiltin bool,
 ) (Keys, error) {
 	var deleted []Channel
 	if err := s.table.NewRetrieve().
@@ -345,7 +345,7 @@ func (s *Service) deletion(
 	deleting := set.New(keys...)
 	indexes := set.New[Key]()
 	for _, c := range deleted {
-		if !allowBuiltIn && s.IsBuiltIn(c.Key()) {
+		if !allowBuiltin && s.IsBuiltin(c.Key()) {
 			return nil, errors.Wrapf(
 				validate.ErrValidation,
 				"can't delete built-in channel %q",
@@ -393,24 +393,24 @@ func (s *Service) usedIndexes(
 }
 
 // Rename renames the channel with the given key to newName, and checks only newName, as
-// RenameMany does. Unless allowBuiltIn is true, renaming a built-in channel returns an
+// RenameMany does. Unless allowBuiltin is true, renaming a built-in channel returns an
 // error.
 func (w Writer) Rename(
-	ctx context.Context, key Key, newName string, allowBuiltIn bool,
+	ctx context.Context, key Key, newName string, allowBuiltin bool,
 ) error {
-	return w.RenameMany(ctx, []Key{key}, []string{newName}, allowBuiltIn)
+	return w.RenameMany(ctx, []Key{key}, []string{newName}, allowBuiltin)
 }
 
 // RenameMany renames the channels with the given keys to the corresponding entries in
 // newNames, which must be parallel to keys, and attaches a rename action for each one.
-// Unless allowBuiltIn is true, renaming any built-in channel returns an error. It
+// Unless allowBuiltin is true, renaming any built-in channel returns an error. It
 // checks only the new names, so it also renames a stored channel that a newer rule
 // refuses, such as one with no data type.
 func (w Writer) RenameMany(
-	ctx context.Context, keys []Key, newNames []string, allowBuiltIn bool,
+	ctx context.Context, keys []Key, newNames []string, allowBuiltin bool,
 ) error {
 	newNames = normalizeNames(newNames)
-	if err := w.rename(ctx, keys, newNames, allowBuiltIn); err != nil {
+	if err := w.rename(ctx, keys, newNames, allowBuiltin); err != nil {
 		return err
 	}
 	for i, k := range keys {
@@ -1263,7 +1263,7 @@ func (w Writer) rename(
 	ctx context.Context,
 	keys Keys,
 	names []string,
-	allowBuiltIn bool,
+	allowBuiltin bool,
 ) error {
 	if len(keys) != len(names) {
 		return errors.Wrap(
@@ -1286,7 +1286,7 @@ func (w Writer) rename(
 		ChangeErr(func(_ gorp.Context, c Channel) (Channel, error) {
 			i := at[c.Key()]
 			next := names[i]
-			if err := w.checkRename(c, next, allowBuiltIn); err != nil {
+			if err := w.checkRename(c, next, allowBuiltin); err != nil {
 				return Channel{}, validate.PathedError(err, strconv.Itoa(i))
 			}
 			c.Name = next
@@ -1302,8 +1302,8 @@ func (w Writer) rename(
 // only the name, so a rename keeps each other field that a newer rule refuses. A stored
 // name that the rule refuses stays writable while a rename keeps it, in any normal
 // form.
-func (w Writer) checkRename(c Channel, next string, allowBuiltIn bool) error {
-	if !allowBuiltIn && w.svc.IsBuiltIn(c.Key()) {
+func (w Writer) checkRename(c Channel, next string, allowBuiltin bool) error {
+	if !allowBuiltin && w.svc.IsBuiltin(c.Key()) {
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"can't rename built-in channel %q",

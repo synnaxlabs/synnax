@@ -120,7 +120,7 @@ export class Client extends query.Retriever<
       statuses.ownerKeys(event, "udp_socket");
     // The status table is the single home of statuses.
     const store = cache.createTable<Key, Stored>({
-      name: "udp.sockets",
+      name: "UDP sockets",
       fetch: async (keys) =>
         (
           await this.fetchThrough({ ...query.keysRequest(keys), includeStatus: true })
@@ -149,7 +149,7 @@ export class Client extends query.Retriever<
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     const composed = cache.derive<Key, Stored, Socket>({
-      name: "udp.socket.composed",
+      name: "UDP sockets",
       source: store,
       compose: (record) => this.compose(record, true),
       triggers: [query.deriveTrigger(statusStore, (event) => affectedKeys(event))],

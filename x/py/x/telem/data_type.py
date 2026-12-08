@@ -19,7 +19,7 @@ from pydantic import GetCoreSchemaHandler
 from pydantic_core import core_schema
 
 from x.telem.density import Density
-from x.telem.timestamp import TimeStamp
+from x.telem.timestamp import Timestamp
 from x.telem.types_gen import (
     DATA_TYPE_NAME_BOOLEAN,
     DATA_TYPE_NAME_BYTES,
@@ -121,7 +121,7 @@ class DataType(StrEnum):
             return DataType.BYTES
         if isinstance(value, dict):
             return DataType.JSON
-        if isinstance(value, TimeStamp):
+        if isinstance(value, Timestamp):
             return DataType.TIMESTAMP
         if isinstance(value, (bool, np.bool_)):
             return DataType.BOOLEAN
