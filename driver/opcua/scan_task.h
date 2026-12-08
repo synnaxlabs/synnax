@@ -25,6 +25,7 @@
 #include "client/cpp/opcua/server/server.h"
 #include "client/cpp/secret/secret.h"
 #include "client/cpp/task/task.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/telem.h"
 

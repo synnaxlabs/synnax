@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "client/cpp/task/task.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/thread/rt/rt.h"
 

@@ -23,7 +23,10 @@
 #include "wasmtime.hh"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
+#include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 

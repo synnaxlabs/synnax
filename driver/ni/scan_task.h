@@ -18,7 +18,10 @@
 #include "client/cpp/channel/channel.h"
 #include "client/cpp/device/device.h"
 #include "client/cpp/task/task.h"
+#include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/lib/lazy.h"
+#include "x/cpp/telem/series.h"
 
 #include "driver/common/scan_task.h"
 #include "driver/ni/daqmx/sugared.h"

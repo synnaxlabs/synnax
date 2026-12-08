@@ -16,6 +16,8 @@
 #include "absl/log/log_sink_registry.h"
 #include "gtest/gtest.h"
 
+#include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 

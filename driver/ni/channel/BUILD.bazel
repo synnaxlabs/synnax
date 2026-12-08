@@ -25,6 +25,7 @@ cc_library(
         "//client/cpp/ni",
         "//client/cpp/ni/device",
         "//driver/ni/daqmx",
+        "//x/cpp/errors",
         "//x/cpp/json",
     ],
 )

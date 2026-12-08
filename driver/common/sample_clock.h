@@ -13,7 +13,9 @@
 
 #include "client/cpp/channel/channel.h"
 #include "x/cpp/breaker/breaker.h"
+#include "x/cpp/log/log.h"
 #include "x/cpp/loop/loop.h"
+#include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/mono_clock.h"
 #include "x/cpp/telem/series.h"
 
