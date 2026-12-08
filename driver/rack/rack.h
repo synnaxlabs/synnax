@@ -18,12 +18,14 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "absl/log/log.h"
@@ -61,11 +63,22 @@ namespace driver::rack {
 /// @brief the persisted state file or its directory cannot be used safely, such as
 /// when either is a symbolic link.
 inline const x::errors::Error STATE_ERROR = x::errors::SY.sub("driver").sub("state");
-/// @brief the Core is now another cluster, or became compatible or incompatible with
-/// this Driver. The Driver must start again to load it.
+/// @brief the Core is now another cluster, or became compatible with this Driver. The
+/// Driver must start again to load it.
 inline const x::errors::Error CORE_CHANGED = x::errors::SY.sub("driver").sub(
     "core_changed"
 );
+/// @brief the Core now runs another minor than this Driver, which started on a
+/// compatible Core.
+inline const x::errors::Error NEEDS_UPDATE = x::errors::SY.sub("driver").sub(
+    "needs_update"
+);
+
+/// @brief the message of the rack status while the Core runs another minor.
+const std::string NEEDS_UPDATE_MSG = "Driver needs an update";
+
+/// @brief returns true when this Driver can work with a Core of the given version.
+using Compatible = std::function<bool(const std::string &core_version)>;
 
 /// @brief the directory in the state directory that holds OPC UA certificates. The
 /// Linux service user owns it.
@@ -250,6 +263,9 @@ struct Config {
     /// @brief the warning of a spool that failed to open or lost frames, which the
     /// rack status reports.
     std::shared_ptr<status::Alert> spool_alert = std::make_shared<status::Alert>();
+    /// @brief what the rack status needs while the rack holds the Core calls of tasks.
+    /// Rack::run sets its client.
+    status::Hold hold;
     /// @brief the warning of a stuck outbox, which the rack status reports.
     std::shared_ptr<status::Alert> outbox_alert = std::make_shared<status::Alert>();
     /// @brief the warning of a fault in the status keys file, which the rack status
@@ -545,9 +561,12 @@ struct Config {
     [[nodiscard]] x::errors::Error load_remote();
 
     /// @brief checks the Core again, after the Driver lost it.
-    /// @returns CORE_CHANGED when the Core is now another cluster, or became compatible
-    /// or incompatible with this Driver, or the error of a check that failed.
-    [[nodiscard]] x::errors::Error check_core() const;
+    /// @param compatible returns true when this Driver can work with a Core of the
+    /// given version.
+    /// @returns NEEDS_UPDATE when the Core became incompatible,
+    /// CORE_CHANGED when the Core is now another cluster or became compatible, or the
+    /// error of a check that failed.
+    [[nodiscard]] x::errors::Error check_core(const Compatible &compatible) const;
 };
 
 /// @brief clears the persisted state file, removing all cached information.
@@ -613,6 +632,8 @@ class Rack {
     std::unique_ptr<task::Manager> task_manager;
     x::breaker::Breaker breaker;
     x::errors::Error run_err = x::errors::NIL;
+    /// @brief checks the version of the Core at each check of the Core.
+    const Compatible compatible;
     /// @brief the warning that the rack status shows while the task manager waits.
     WaitWarning wait_warning{task::DEFAULT_CORE_WARNING_DELAY};
 
@@ -643,16 +664,19 @@ public:
     /// breaker_config. Before its first run, it waits within the startup_timeout of its
     /// config. After that, it waits with no limit.
     explicit Rack(
-        const x::breaker::Config &breaker_config =
-            {
-                .name = "driver",
-                .base_interval = x::telem::SECOND,
-                .max_retries = x::breaker::RETRY_INFINITELY,
-                .scale = 1.1f,
-                .max_interval = x::telem::MINUTE,
-            }
-    ):
-        breaker(breaker_config) {}
+        const x::breaker::Config &breaker_config = {
+            .name = "driver",
+            .base_interval = x::telem::SECOND,
+            .max_retries = x::breaker::RETRY_INFINITELY,
+            .scale = 1.1f,
+            .max_interval = x::telem::MINUTE,
+        }
+    );
+
+    /// @brief creates a rack as above that checks the version of the Core with
+    /// compatible after each loss of the Core.
+    Rack(const x::breaker::Config &breaker_config, Compatible compatible):
+        breaker(breaker_config), compatible(std::move(compatible)) {}
 
     /// @brief destructor ensures thread is properly joined
     ~Rack();

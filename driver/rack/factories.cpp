@@ -81,7 +81,8 @@ void configure_state(const Config &config, FactoryList &factories) {
                                    "ranges fail to start.",
                 },
                 std::vector<std::shared_ptr<status::Alert>>{},
-                std::vector{config.spool_alert}
+                std::vector{config.spool_alert},
+                config.hold
             )
         );
         return;
@@ -91,7 +92,8 @@ void configure_state(const Config &config, FactoryList &factories) {
             std::make_unique<status::Factory>(
                 status::Health{},
                 std::vector{config.outbox_alert, config.keys_alert},
-                std::vector{config.spool_alert}
+                std::vector{config.spool_alert},
+                config.hold
             )
         );
         return;
@@ -99,11 +101,16 @@ void configure_state(const Config &config, FactoryList &factories) {
     const auto message = mismatch_message(*config.incompatible_core_version);
     LOG(ERROR) << message << ". " << MISMATCH_DESCRIPTION;
     factories.push_back(
-        std::make_unique<status::Factory>(status::Health{
-            .variant = synnax::status::VARIANT_ERROR,
-            .message = message,
-            .description = MISMATCH_DESCRIPTION,
-        })
+        std::make_unique<status::Factory>(
+            status::Health{
+                .variant = synnax::status::VARIANT_ERROR,
+                .message = message,
+                .description = MISMATCH_DESCRIPTION,
+            },
+            std::vector<std::shared_ptr<status::Alert>>{},
+            std::vector<std::shared_ptr<status::Alert>>{},
+            config.hold
+        )
     );
 }
 

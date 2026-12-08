@@ -13,6 +13,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "absl/log/log.h"
 
@@ -274,10 +275,17 @@ public:
     /// @brief constructs the Synnax client from the provided configuration. When cfg
     /// sets neither secure nor ca_cert, the client reads the CA certificate from
     /// SYNNAX_CLIENT_CA_CERT.
-    explicit Synnax(const Config &cfg):
+    /// @param middleware runs, in order, before authentication on each call except
+    /// login and the connectivity check.
+    explicit Synnax(
+        const Config &cfg,
+        const std::vector<std::shared_ptr<freighter::Middleware>> &middleware = {}
+    ):
         t(cfg.port, cfg.host, details::new_pool(cfg)),
         channels(this->t.chan_retrieve, this->t.chan_create),
         auth([&]() -> std::shared_ptr<auth::Middleware> {
+            for (const auto &m: middleware)
+                this->t.use(m);
             auto mw = std::make_shared<auth::Middleware>(
                 std::move(this->t.auth_session_create),
                 std::move(this->t.auth_session_delete),

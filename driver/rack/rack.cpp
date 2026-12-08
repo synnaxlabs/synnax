@@ -11,7 +11,9 @@
 
 #include "absl/log/log.h"
 
+#include "client/cpp/connection/checker.h"
 #include "client/cpp/errors/errors.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/thread/rt/rt.h"
 #include "x/cpp/thread/thread.h"
@@ -299,6 +301,30 @@ void Rack::reached_core() {
     );
 }
 
+namespace {
+/// @returns the rack status while the Core runs another minor, which err describes.
+status::Health needs_update(const x::errors::Error &err) {
+    return {
+        .variant = synnax::status::VARIANT_ERROR,
+        .message = NEEDS_UPDATE_MSG,
+        .description =
+            sentence(err) +
+            " The Driver keeps its running tasks and starts no new ones. The "
+            "Console cannot stop the tasks until the Driver restarts. "
+            "Install the Driver release that matches the Core, then restart "
+            "the Driver.",
+    };
+}
+}
+
+Rack::Rack(const x::breaker::Config &breaker_config):
+    Rack(breaker_config, [](const std::string &core_version) {
+        return synnax::connection::versions_compatible(
+            SYNNAX_DRIVER_VERSION,
+            core_version
+        );
+    }) {}
+
 Rack::~Rack() {
     this->stop();
     // A detached worker still uses the task manager, so it lives until the process
@@ -329,7 +355,12 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     }
     VLOG(1) << "loaded config. starting task manager";
     const auto rt_manager = std::make_shared<x::thread::rt::Manager>();
-    const auto client = cfg.new_client();
+    const auto gate = cfg.hold.gate;
+    const auto client = std::make_shared<synnax::Synnax>(
+        cfg.connection,
+        std::vector<std::shared_ptr<freighter::Middleware>>{gate}
+    );
+    cfg.hold.client = cfg.new_client();
     auto outbox = open_outbox(cfg, client);
     const auto spool = open_spool(cfg);
     // Destroyed after the task manager closes, which stops the forwarders that spool.
@@ -381,16 +412,28 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     x::defer::defer close([this] { this->task_manager->close(); });
     while (true) {
         const auto err = this->task_manager->run([this]() { this->reached_core(); });
+        // Tasks reach the Core again only after a check passes, so none writes to a
+        // Core on another minor.
+        gate->close();
         if (this->should_exit(err, on_shutdown, true) || !this->breaker.running())
             return;
-        // The factories hold the Core version and cluster from startup, so a new one
-        // needs a new Driver process. No run starts before a check passes.
-        while (const auto check_err = cfg.check_core()) {
+        // The factories hold the Core version and cluster from startup, so a new
+        // cluster, or a Core that became compatible, needs a new Driver process.
+        while (const auto check_err = cfg.check_core(this->compatible)) {
+            if (check_err.matches(NEEDS_UPDATE)) {
+                if (cfg.hold.update->get() == std::nullopt)
+                    LOG(ERROR) << NEEDS_UPDATE_MSG << ". " << check_err.data();
+                cfg.hold.update->raise(needs_update(check_err));
+                if (this->breaker.wait_unlimited(check_err)) continue;
+                return;
+            }
             if (check_err.matches(CORE_CHANGED))
                 LOG(ERROR) << "Core changed cluster or version, restarting: "
                            << check_err.data();
             if (this->should_exit(check_err, on_shutdown, true)) return;
         }
+        cfg.hold.update->clear();
+        gate->open();
     }
 }
 
