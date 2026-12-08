@@ -32,9 +32,8 @@ func BenchmarkOpenWriter(b *testing.B) {
 }
 
 // BenchmarkOpenWriterTakeover opens a writer on the pointer log that takes over the
-// open
-// segments of an index and a string channel, whose last session wrote 30,000 one-byte
-// strings, and closes it.
+// open segments of an index and a string channel, whose last session wrote 30,000
+// one-byte strings, and closes it.
 func BenchmarkOpenWriterTakeover(b *testing.B) {
 	db := openBenchDB(b, true, cesium.WithPointerLog())
 	keys := []cesium.ChannelKey{1, 2}
