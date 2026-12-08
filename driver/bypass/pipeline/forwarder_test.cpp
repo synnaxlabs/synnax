@@ -1938,6 +1938,47 @@ TEST_F(ForwarderSpoolTest, WaitsForTheDiskWhenTheSpillIsFull) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
+/// @brief it should end a write that waits for the disk at spill_size on interrupt(),
+/// and still deliver every frame.
+TEST_F(ForwarderSpoolTest, EndsASpillWaitOnInterrupt) {
+    const auto server = std::make_shared<GatedFactory>();
+    std::promise<void> disk;
+    const auto disk_ready = disk.get_future().share();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .forward_interval = x::telem::TimeSpan(0),
+         .spool = this->spool,
+         .segment_header =
+             [disk_ready] {
+                 disk_ready.wait();
+                 return segment_header()();
+             },
+         .spill_size = 2 * FRAME_SIZE}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    constexpr int frames = 20;
+    std::atomic<int> returned = 1;
+    std::thread writer([&] {
+        for (int i = 1; i < frames; i++) {
+            ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+            returned++;
+        }
+    });
+    ASSERT_EVENTUALLY_EQ(returned.load(), 6);
+    forwarder.interrupt();
+    ASSERT_EVENTUALLY_EQ(returned.load(), frames);
+    writer.join();
+    disk.set_value();
+    server->allow(frames);
+    ASSERT_EVENTUALLY_EQ(server->written.load(), frames);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
 /// @brief it should count the frames of a spill that the spool refuses as unspooled,
 /// and deliver the frames that the queue took.
 TEST_F(ForwarderSpoolTest, CountsASpillThatTheSpoolRefuses) {
@@ -2166,6 +2207,8 @@ TEST_F(ForwarderSpoolTest, MarksTheUnconfirmedFramesOfALostReplay) {
     EXPECT_GT(marked, 0);
 }
 
+#ifndef _WIN32
+// Windows has no file permission that keeps the replay from reading the segment.
 /// @brief it should stop a replay at a spill segment that it cannot read, so no later
 /// frame reaches the Core before the frames of that segment.
 TEST_F(ForwarderSpoolTest, StopsAReplayAtAnUnreadSegment) {
@@ -2206,6 +2249,7 @@ TEST_F(ForwarderSpoolTest, StopsAReplayAtAnUnreadSegment) {
     ASSERT_EQ(delivered.size(), frames);
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
+#endif
 
 /// @brief it should commit a replay on the Core once forward_size bytes and
 /// commit_interval pass, so the rest of the replay starts after the confirmed frames.
