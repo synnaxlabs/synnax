@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
-#include <set>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -42,26 +41,6 @@ bool retries(const x::errors::Error &err) {
     return synnax::errors::classify(err) != synnax::errors::Kind::REJECTED ||
            err.matches(x::errors::UNAUTHORIZED) || err.matches(synnax::auth::ERR);
 }
-}
-
-std::optional<x::telem::TimeStamp>
-first_timestamp(const Header &header, const x::telem::Frame &fr) {
-    std::set<std::uint32_t> indexes;
-    for (std::size_t i = 0; i < header.channels.size(); i++)
-        if (header.indexes[i] == header.channels[i]) indexes.insert(header.channels[i]);
-    std::optional<x::telem::TimeStamp> first;
-    std::optional<x::telem::TimeStamp> range_start;
-    for (std::size_t i = 0; i < fr.size(); i++) {
-        const auto &series = fr.series->at(i);
-        if (indexes.contains(fr.channels->at(i)) && !series.empty()) {
-            const auto ts = x::telem::TimeStamp(series.at<std::int64_t>(0));
-            if (!first || ts < *first) first = ts;
-        }
-        const auto start = series.time_range.start;
-        if (start != x::telem::TimeStamp(0) && (!range_start || start < *range_start))
-            range_start = start;
-    }
-    return first ? first : range_start;
 }
 
 Drainer::Drainer(DrainerConfig cfg): cfg(std::move(cfg)) {
