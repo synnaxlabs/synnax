@@ -424,6 +424,35 @@ TEST_F(SpoolTest, HoldsSegmentsUntilShared) {
     ASSERT_EQ(this->open_spool()->segments().size(), 3);
 }
 
+/// @brief it should sync a held writer at sync_bytes unless it is buffered, which
+/// syncs only when its segment ends.
+TEST_F(SpoolTest, SyncsAHeldWriterUnlessBuffered) {
+    auto syncs = std::make_shared<int>(0);
+    const auto spool = ASSERT_NIL_P(
+        Spool::open({
+            .dir = this->dir,
+            .sync_bytes = 1,
+            .on_sync = [syncs](const x::errors::Error &err) {
+                ++*syncs;
+                return err;
+            },
+        })
+    );
+    // The first write opens the segment file, which syncs it.
+    const auto held = ASSERT_NIL_P(spool->open_writer(header_of(1), true));
+    ASSERT_NIL(held->write(frame_of(0)));
+    *syncs = 0;
+    for (int i = 1; i < 4; i++)
+        ASSERT_NIL(held->write(frame_of(static_cast<float>(i))));
+    EXPECT_EQ(*syncs, 3);
+    const auto buffered = ASSERT_NIL_P(spool->open_writer(header_of(1), true, true));
+    ASSERT_NIL(buffered->write(frame_of(0)));
+    *syncs = 0;
+    for (int i = 1; i < 4; i++)
+        ASSERT_NIL(buffered->write(frame_of(static_cast<float>(i))));
+    EXPECT_EQ(*syncs, 0);
+}
+
 /// @brief it should reject a header with a data type it does not know.
 TEST_F(SpoolTest, RejectsUnknownDataType) {
     const auto spool = this->open_spool();
@@ -937,7 +966,7 @@ TEST_F(SpoolTest, KeepsLastCommitOfTwoReaders) {
 /// the write of the buffer fails, and remove the segment when no frame is left.
 TEST_F(SpoolTest, RefusesTheBufferedFramesOfAFailedWrite) {
     const auto spool = this->open_spool();
-    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true));
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true, true));
     const x::telem::Frame frame{1, x::telem::Series(std::vector<float>(25000, 1.5f))};
     int written = 0;
     x::errors::Error err;
