@@ -97,10 +97,12 @@ TEST(TestAPIKeys, Rotate) {
         keyed_client(created.token).auth->authenticate(),
         ERR_INVALID_CREDENTIALS
     );
+    const auto again = ASSERT_NIL_P(keyed.api_keys.rotate());
+    ASSERT_NE(again.token, rotated.token);
     ASSERT_NIL(keyed.auth->log_out());
     ASSERT_NIL(keyed.auth->authenticate());
-    ASSERT_EQ(keyed.auth->current_session().credential, rotated.key.key);
-    ASSERT_NIL(client.api_keys.del({rotated.key.key}));
+    ASSERT_EQ(keyed.auth->current_session().credential, again.key.key);
+    ASSERT_NIL(client.api_keys.del({again.key.key}));
 }
 
 /// @brief it should refuse to rotate when the client logged in with a password.

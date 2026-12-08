@@ -86,6 +86,7 @@ const createResZ = z.object({ token: z.string(), key: apiKeyZ });
 const retrieveReqZ = z.object({ subjects: resource.idZ.array().optional() });
 const retrieveResZ = z.object({ keys: apiKeyZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
+const rotateReqZ = z.object({ token: z.string() });
 const emptyResZ = z.object({});
 
 const CREATE_ENDPOINT = "/auth/api-key/create";
@@ -102,13 +103,20 @@ export interface Rotated {
 
 export class Client {
   private readonly client: UnaryClient;
+  private readonly token: () => string | undefined;
   private readonly onRotate: (rotated: Rotated) => void;
 
   /**
+   * @param token - returns the API key token that the client logs in with, if any.
    * @param onRotate - receives the new token and the key after each rotation.
    */
-  constructor(client: UnaryClient, onRotate: (rotated: Rotated) => void = () => {}) {
+  constructor(
+    client: UnaryClient,
+    token: () => string | undefined,
+    onRotate: (rotated: Rotated) => void,
+  ) {
     this.client = client;
+    this.token = token;
     this.onRotate = onRotate;
   }
 
@@ -138,7 +146,12 @@ export class Client {
    * @throws {AuthError} when the key has expired.
    */
   async rotate(): Promise<Rotated> {
-    const rotated = await this.client.send(ROTATE_ENDPOINT, {}, emptyResZ, createResZ);
+    const rotated = await this.client.send(
+      ROTATE_ENDPOINT,
+      { token: this.token() ?? "" },
+      rotateReqZ,
+      createResZ,
+    );
     this.onRotate(rotated);
     return rotated;
   }

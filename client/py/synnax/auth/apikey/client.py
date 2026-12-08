@@ -53,6 +53,10 @@ class _RetrieveResponse(BaseModel):
     keys: list[APIKey] = []
 
 
+class _RotateRequest(BaseModel):
+    token: str
+
+
 class _DeleteRequest(BaseModel):
     keys: list[Key] = []
 
@@ -67,17 +71,22 @@ class Client:
     """Creates, lists, rotates, and deletes API keys."""
 
     _client: UnaryClient
+    _token: Callable[[], str]
     _on_rotate: Callable[[str, APIKey], None]
 
     def __init__(
         self,
         transport: UnaryClient,
-        on_rotate: Callable[[str, APIKey], None] = lambda _token, _key: None,
+        token: Callable[[], str],
+        on_rotate: Callable[[str, APIKey], None],
     ) -> None:
         """
+        :param token: returns the API key token that the client logs in with, or an
+            empty string when it logs in another way.
         :param on_rotate: receives the new token and the key after each rotation.
         """
         self._client = transport
+        self._token = token
         self._on_rotate = on_rotate
 
     def create(
@@ -118,7 +127,9 @@ class Client:
         :raises ValidationError: if the client did not log in with an API key.
         :raises AuthError: if the key has expired.
         """
-        res = self._client.send(_ROTATE_ENDPOINT, Empty(), _CreateResponse)
+        res = self._client.send(
+            _ROTATE_ENDPOINT, _RotateRequest(token=self._token()), _CreateResponse
+        )
         self._on_rotate(res.token, res.key)
         return res.token, res.key
 

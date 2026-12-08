@@ -40,7 +40,7 @@ using DeleteClient = freighter::
     UnaryClient<grpc::auth::APIKeyDeleteRequest, google::protobuf::Empty>;
 /// @brief transport that rotates the API key of the caller's session.
 using RotateClient = freighter::
-    UnaryClient<google::protobuf::Empty, grpc::auth::APIKeyCreateResponse>;
+    UnaryClient<grpc::auth::APIKeyRotateRequest, grpc::auth::APIKeyCreateResponse>;
 
 /// @brief returns the API key in a gRPC message. Returns an error when its key is not
 /// a UUID.
@@ -89,6 +89,8 @@ class Client {
     std::unique_ptr<RetrieveClient> retrieve_client;
     std::unique_ptr<DeleteClient> delete_client;
     std::unique_ptr<RotateClient> rotate_client;
+    /// @brief returns the token that the client logs in with.
+    std::function<std::string()> token;
     /// @brief receives the token of each rotated key, so later logins use it.
     std::function<void(const std::string &)> on_rotate;
 
@@ -98,12 +100,14 @@ public:
         std::unique_ptr<RetrieveClient> retrieve_client,
         std::unique_ptr<DeleteClient> delete_client,
         std::unique_ptr<RotateClient> rotate_client,
+        std::function<std::string()> token,
         std::function<void(const std::string &)> on_rotate
     ):
         create_client(std::move(create_client)),
         retrieve_client(std::move(retrieve_client)),
         delete_client(std::move(delete_client)),
         rotate_client(std::move(rotate_client)),
+        token(std::move(token)),
         on_rotate(std::move(on_rotate)) {}
 
     /// @brief creates an API key for the subject, or for the caller when the subject
@@ -135,7 +139,8 @@ public:
     /// validation error when the client did not log in with an API key, and
     /// ERR_INVALID_CREDENTIALS when the key has expired.
     [[nodiscard]] std::pair<New, x::errors::Error> rotate() const {
-        google::protobuf::Empty req;
+        grpc::auth::APIKeyRotateRequest req;
+        req.set_token(this->token());
         auto [res, err] = this->rotate_client->send("/auth/api-key/rotate", req);
         if (err) return {{}, err};
         auto [rotated, rotated_err] = new_from_pb(res);

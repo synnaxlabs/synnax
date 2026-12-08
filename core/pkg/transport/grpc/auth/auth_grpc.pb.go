@@ -536,7 +536,7 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type AuthAPIKeyRotateServiceClient interface {
-	Exec(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*APIKeyCreateResponse, error)
+	Exec(ctx context.Context, in *APIKeyRotateRequest, opts ...grpc.CallOption) (*APIKeyCreateResponse, error)
 }
 
 type authAPIKeyRotateServiceClient struct {
@@ -547,7 +547,7 @@ func NewAuthAPIKeyRotateServiceClient(cc grpc.ClientConnInterface) AuthAPIKeyRot
 	return &authAPIKeyRotateServiceClient{cc}
 }
 
-func (c *authAPIKeyRotateServiceClient) Exec(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*APIKeyCreateResponse, error) {
+func (c *authAPIKeyRotateServiceClient) Exec(ctx context.Context, in *APIKeyRotateRequest, opts ...grpc.CallOption) (*APIKeyCreateResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(APIKeyCreateResponse)
 	err := c.cc.Invoke(ctx, AuthAPIKeyRotateService_Exec_FullMethodName, in, out, cOpts...)
@@ -561,7 +561,7 @@ func (c *authAPIKeyRotateServiceClient) Exec(ctx context.Context, in *emptypb.Em
 // All implementations should embed UnimplementedAuthAPIKeyRotateServiceServer
 // for forward compatibility.
 type AuthAPIKeyRotateServiceServer interface {
-	Exec(context.Context, *emptypb.Empty) (*APIKeyCreateResponse, error)
+	Exec(context.Context, *APIKeyRotateRequest) (*APIKeyCreateResponse, error)
 }
 
 // UnimplementedAuthAPIKeyRotateServiceServer should be embedded to have
@@ -571,7 +571,7 @@ type AuthAPIKeyRotateServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedAuthAPIKeyRotateServiceServer struct{}
 
-func (UnimplementedAuthAPIKeyRotateServiceServer) Exec(context.Context, *emptypb.Empty) (*APIKeyCreateResponse, error) {
+func (UnimplementedAuthAPIKeyRotateServiceServer) Exec(context.Context, *APIKeyRotateRequest) (*APIKeyCreateResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Exec not implemented")
 }
 func (UnimplementedAuthAPIKeyRotateServiceServer) testEmbeddedByValue() {}
@@ -595,7 +595,7 @@ func RegisterAuthAPIKeyRotateServiceServer(s grpc.ServiceRegistrar, srv AuthAPIK
 }
 
 func _AuthAPIKeyRotateService_Exec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(emptypb.Empty)
+	in := new(APIKeyRotateRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
@@ -607,7 +607,7 @@ func _AuthAPIKeyRotateService_Exec_Handler(srv interface{}, ctx context.Context,
 		FullMethod: AuthAPIKeyRotateService_Exec_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AuthAPIKeyRotateServiceServer).Exec(ctx, req.(*emptypb.Empty))
+		return srv.(AuthAPIKeyRotateServiceServer).Exec(ctx, req.(*APIKeyRotateRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }

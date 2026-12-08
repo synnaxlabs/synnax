@@ -191,6 +191,8 @@ describe("apiKey", () => {
       expect(keyed.session?.credential).toEqual(rotated.key.key);
       const old = createTestAuthClient({ apiKey: token });
       await expect(old.sessions.retrieve()).rejects.toThrow(InvalidCredentialsError);
+      const again = await keyed.apiKeys.rotate();
+      expect(again.token).not.toEqual(rotated.token);
       await owner.apiKeys.delete(rotated.key.key);
     });
 

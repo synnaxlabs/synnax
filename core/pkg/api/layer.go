@@ -95,7 +95,7 @@ type Transport struct {
 	AuthAPIKeyCreate    freighter.UnaryServer[apikey.CreateRequest, apikey.CreateResponse]
 	AuthAPIKeyRetrieve  freighter.UnaryServer[apikey.RetrieveRequest, apikey.RetrieveResponse]
 	AuthAPIKeyDelete    freighter.UnaryServer[apikey.DeleteRequest, struct{}]
-	AuthAPIKeyRotate    freighter.UnaryServer[struct{}, apikey.CreateResponse]
+	AuthAPIKeyRotate    freighter.UnaryServer[apikey.RotateRequest, apikey.CreateResponse]
 	// AuthOIDCLink links a provider account to the caller.
 	AuthOIDCLink freighter.UnaryServer[oidc.LinkRequest, oidc.LinkResponse]
 	// AuthOIDCRetrieve lists provider links.

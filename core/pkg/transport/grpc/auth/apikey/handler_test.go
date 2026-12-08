@@ -161,6 +161,15 @@ var _ = Describe("APIKey", func() {
 		})
 	})
 
+	Describe("APIKeyRotateRequest", func() {
+		It("Should translate the token", func(ctx SpecContext) {
+			Expect(MustSucceed(keyRotate.RequestTranslator.Backward(
+				ctx,
+				&grpcauth.APIKeyRotateRequest{Token: "syk_old"},
+			)).Token).To(Equal("syk_old"))
+		})
+	})
+
 	Describe("APIKeyRotateResponse", func() {
 		It("Should translate the token and new key", func(ctx SpecContext) {
 			pb := MustSucceed(keyRotate.ResponseTranslator.Forward(

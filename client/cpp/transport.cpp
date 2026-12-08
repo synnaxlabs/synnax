@@ -86,7 +86,7 @@ Transport::Transport(
         google::protobuf::Empty,
         grpc::auth::AuthAPIKeyDeleteService>>(pool, base_target);
     this->auth_api_key_rotate = std::make_unique<freighter::grpc::UnaryClient<
-        google::protobuf::Empty,
+        grpc::auth::APIKeyRotateRequest,
         grpc::auth::APIKeyCreateResponse,
         grpc::auth::AuthAPIKeyRotateService>>(pool, base_target);
     this->frame_stream = std::make_unique<freighter::grpc::StreamClient<

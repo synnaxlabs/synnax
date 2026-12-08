@@ -153,7 +153,7 @@ class Middleware final : public freighter::PassthroughMiddleware {
     std::unique_ptr<SessionDeleteClient> delete_client;
     grpc::auth::Proof proof;
     /// Guards token, session, and proof.
-    std::mutex mu;
+    mutable std::mutex mu;
     /// Guards logging_in, so that one thread logs in at a time.
     std::mutex login_mu;
     std::condition_variable login_cv;
@@ -226,6 +226,13 @@ public:
     void set_proof(grpc::auth::Proof proof) {
         std::lock_guard lock(mu);
         this->proof = std::move(proof);
+    }
+
+    /// @brief returns the API key in the proof that later logins send, or an empty
+    /// string when the proof is not an API key.
+    [[nodiscard]] std::string api_key() const {
+        std::lock_guard lock(mu);
+        return this->proof.key();
     }
 
     /// @brief opens a session with the proof provided when constructing the Synnax

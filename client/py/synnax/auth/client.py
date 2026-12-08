@@ -105,7 +105,7 @@ class Client:
         self.user = None
         self.authenticated = False
         self._login_lock = threading.Lock()
-        self.api_keys = apikey.Client(transport, self._on_rotate)
+        self.api_keys = apikey.Client(transport, self._api_key, self._on_rotate)
         self.sessions = session.Client(transport)
         self.passwords = password.Client(transport, self._on_username)
         # Scoped to the caller's thread or task, so only the logout's own request
@@ -143,6 +143,9 @@ class Client:
         self.session = res.session
         self.user = res.user
         return res.session
+
+    def _api_key(self) -> str:
+        return self.proof.key if isinstance(self.proof, APIKeyProof) else ""
 
     def _on_rotate(self, token: str, key: APIKey) -> None:
         self.proof = APIKeyProof(key=token)

@@ -42,7 +42,7 @@ service AuthAPIKeyDeleteService {
 }
 
 service AuthAPIKeyRotateService {
-  rpc Exec(google.protobuf.Empty) returns (APIKeyCreateResponse);
+  rpc Exec(APIKeyRotateRequest) returns (APIKeyCreateResponse);
 }
 
 // Proof is what a subject presents to log in. The method selects which fields apply.
@@ -120,4 +120,9 @@ message APIKeyRetrieveResponse {
 
 message APIKeyDeleteRequest {
   repeated string keys = 1;
+}
+
+// APIKeyRotateRequest proves that the caller holds the API key it rotates.
+message APIKeyRotateRequest {
+  string token = 1;
 }

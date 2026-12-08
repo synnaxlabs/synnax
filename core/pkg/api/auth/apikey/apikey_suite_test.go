@@ -65,7 +65,7 @@ var (
 		apiapikey.RetrieveResponse,
 	]
 	deleteKeys freighter.UnaryHandler[apiapikey.DeleteRequest, struct{}]
-	rotateKey  freighter.UnaryHandler[struct{}, apiapikey.CreateResponse]
+	rotateKey  freighter.UnaryHandler[apiapikey.RotateRequest, apiapikey.CreateResponse]
 	root       user.User
 	creds      = auth.Credentials{Username: "api-apikey-suite-root", Password: "p"}
 )
