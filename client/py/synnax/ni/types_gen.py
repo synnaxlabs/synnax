@@ -733,10 +733,10 @@ class CommandedAOChannel(BaseModel):
     state_channel_name: str = ""
 
 
-class BuiltInCJC(BaseModel):
+class BuiltinCJC(BaseModel):
     """Reads the reference temperature from the device's own sensor."""
 
-    source: Literal["built_in"] = "built_in"
+    source: Literal["builtin"] = "builtin"
 
 
 class ConstValCJC(BaseModel):
@@ -756,7 +756,7 @@ class ChanCJC(BaseModel):
 # Is the cold-junction compensation for a thermocouple. The source selects where
 # the reference temperature comes from.
 CJC = Annotated[
-    BuiltInCJC | ConstValCJC | ChanCJC,
+    BuiltinCJC | ConstValCJC | ChanCJC,
     Field(discriminator="source"),
 ]
 
@@ -992,7 +992,7 @@ class AIThermocoupleChannel(BaseAIChannel, MinMaxVal):
     type: Literal["ai_thermocouple"] = "ai_thermocouple"
     units: TemperatureUnits = "DegC"
     thermocouple_type: ThermocoupleType = "J"
-    cjc: CJC = Field(default_factory=lambda: BuiltInCJC(source="built_in"))
+    cjc: CJC = Field(default_factory=lambda: BuiltinCJC(source="builtin"))
 
 
 class AITorqueBridgeTableChannel(

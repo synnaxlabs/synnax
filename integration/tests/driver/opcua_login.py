@@ -159,7 +159,7 @@ class OPCUAGrantLogin(SimulatorCase):
             c = self.client.certificates.create(
                 certificate.FileCertificate(
                     name=f"OPC UA file login test {name}",
-                    certificate_path=str(CERT_DIR / "client-certificate.der"),
+                    path=str(CERT_DIR / "client-certificate.der"),
                     private_key_file=name,
                     rack=self.rack.key,
                 )

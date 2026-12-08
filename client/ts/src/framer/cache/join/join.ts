@@ -605,12 +605,13 @@ export class Joins {
       const block = this.store.raw(m.key, span.block);
       let { from, offset } = span;
       const { to } = span;
-      const held = block.coveredCount - offset;
+      const count = block.count(s.clock);
+      const held = count - offset;
       if (held >= to - from) continue;
       if (held >= 0) {
         from += held;
         offset += held;
-      } else if (!m.historyless || block.coveredCount !== 0) {
+      } else if (!m.historyless || count !== 0) {
         m.from = Math.min(m.from ?? span.block, span.block);
         return false;
       }

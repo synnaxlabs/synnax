@@ -174,6 +174,8 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
 /// connection that acquire gives with the other tasks on the device.
 /// @param cfg the options of the task.
 /// @param datagram true when each write on the connection sends one datagram.
+/// @param header gives the header of each message of a transport with a header of its
+/// own, as in Sender::create. Empty for a transport with no header.
 /// @returns the error of the retrieve of the ICDs of targets or their channels, and the
 /// error of Sender::create.
 std::pair<common::ConfigureResult, x::errors::Error> configure_targets(
@@ -182,6 +184,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_targets(
     const synnax::task::StartConfig &cfg,
     const std::vector<synnax::bus::WriteTarget> &targets,
     Acquire acquire,
-    bool datagram
+    bool datagram,
+    const Header &header = nullptr
 );
 }

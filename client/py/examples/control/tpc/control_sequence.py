@@ -228,7 +228,7 @@ def execute_auto(params: TPCParameters, *, wait_for_confirm: bool = False) -> sy
                 time_range=sy.TimeRange(start, sy.TimeStamp.now()),
                 color="#bada55",
             )
-            rng.meta_data.create(
+            rng.metadata.create(
                 {
                     "l_stand_press_target": f"{params.l_stand_press_target} PSI",
                     "scuba_press_target": f"{params.scuba_press_target} PSI",
@@ -271,7 +271,7 @@ def perform_analysis(params: TPCParameters, rng: sy.Range) -> TPCParameters:
     fuel_pt = rng[FUEL_TANK_PT].to_numpy()
     peaks, _ = find_peaks(fuel_pt, height=params.tpc_upper_bound)
     avg_diff = np.mean(fuel_pt[peaks] - params.tpc_upper_bound)
-    rng.meta_data.create("overshoot_avg", f"{avg_diff} PSI")
+    rng.metadata.create("overshoot_avg", f"{avg_diff} PSI")
     tpc_upper_bound = params.tpc_upper_bound - avg_diff
     return TPCParameters(
         l_stand_press_target=params.l_stand_press_target,
