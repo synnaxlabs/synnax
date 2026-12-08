@@ -20,6 +20,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/synnaxlabs/x/errors"
@@ -35,8 +36,10 @@ type Database struct {
 	locations map[string]*time.Location
 }
 
-// Open reads the embedded zone database.
-func Open() (*Database, error) {
+// readIndex decodes the embedded zone database once per process. The index it returns
+// is never written, and zip.File.Open is safe for concurrent use, so every Database
+// shares it.
+var readIndex = sync.OnceValues(func() (map[string]*zip.File, error) {
 	data, err := base64.StdEncoding.DecodeString(zoneinfo)
 	if err != nil {
 		return nil, err
@@ -45,14 +48,20 @@ func Open() (*Database, error) {
 	if err != nil {
 		return nil, err
 	}
-	db := &Database{
-		files:     make(map[string]*zip.File, len(r.File)),
-		locations: make(map[string]*time.Location),
-	}
+	files := make(map[string]*zip.File, len(r.File))
 	for _, f := range r.File {
-		db.files[strings.ToLower(f.Name)] = f
+		files[strings.ToLower(f.Name)] = f
 	}
-	return db, nil
+	return files, nil
+})
+
+// Open reads the embedded zone database.
+func Open() (*Database, error) {
+	files, err := readIndex()
+	if err != nil {
+		return nil, err
+	}
+	return &Database{files: files, locations: make(map[string]*time.Location)}, nil
 }
 
 // Load returns the location for the zone name, matched without regard to case. It

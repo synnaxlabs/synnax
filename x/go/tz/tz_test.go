@@ -139,6 +139,27 @@ var _ = Describe("Database", func() {
 		)
 	})
 
+	Describe("Open", func() {
+		It("Should let two databases load zones at the same time", func() {
+			other := MustSucceed(tz.Open())
+			done := make(chan *time.Location)
+			go func() {
+				defer GinkgoRecover()
+				done <- MustSucceed(other.Load("Asia/Tokyo"))
+			}()
+			berlin := MustSucceed(db.Load("Europe/Berlin"))
+			tokyo := <-done
+			Expect(berlin.String()).To(Equal("Europe/Berlin"))
+			Expect(tokyo.String()).To(Equal("Asia/Tokyo"))
+		})
+
+		It("Should keep the loaded locations of each database apart", func() {
+			other := MustSucceed(tz.Open())
+			Expect(db.Load("UTC")).
+				ToNot(BeIdenticalTo(MustSucceed(other.Load("UTC"))))
+		})
+	})
+
 	Describe("Names", func() {
 		It("Should list every zone in sorted order", func() {
 			names := db.Names()
