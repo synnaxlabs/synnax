@@ -328,6 +328,10 @@ class Spool {
     void close(std::uint64_t key, std::uint64_t size, bool held);
     std::uint64_t take_key();
     void count_cut(std::uint64_t key, std::uint64_t bytes);
+    /// @returns the header of the segment, read without a Reader, so a claim never
+    /// counts as a reader.
+    [[nodiscard]] std::pair<std::optional<Header>, x::errors::Error>
+    segment_header(std::uint64_t key) const;
     [[nodiscard]] bool is_closed(std::uint64_t key) const;
     x::errors::Error remove_files(std::uint64_t key);
     x::errors::Error recover(const std::filesystem::path &path);

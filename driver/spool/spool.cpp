@@ -1041,11 +1041,13 @@ std::vector<std::uint64_t>
 Spool::claim(const std::function<bool(const Header &)> &match) {
     std::vector<std::uint64_t> claimed;
     for (const auto key: this->segments()) {
-        auto [reader, err] = this->open_reader(key);
+        const auto [header, err] = this->segment_header(key);
         // The drainer handles a segment that cannot open.
-        if (err || !match(reader->header)) continue;
+        if (err || !header || !match(*header)) continue;
         std::lock_guard lock(this->mu);
-        if (this->held.contains(key) || this->readers[key] > 1) continue;
+        if (!this->closed.contains(key) || this->held.contains(key) ||
+            this->readers.contains(key))
+            continue;
         this->held.insert(key);
         claimed.push_back(key);
     }
@@ -1214,6 +1216,13 @@ Spool::open_reader(const std::uint64_t key, const bool shared) {
     }
     reader->file = std::move(file);
     return {std::move(reader), x::errors::NIL};
+}
+
+std::pair<std::optional<Header>, x::errors::Error>
+Spool::segment_header(const std::uint64_t key) const {
+    auto [file, err] = open_segment(this->segment_path(key));
+    if (err) return {std::nullopt, err};
+    return read_header(*file);
 }
 
 bool Spool::is_closed(const std::uint64_t key) const {
