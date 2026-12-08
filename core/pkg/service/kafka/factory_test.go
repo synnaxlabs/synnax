@@ -142,6 +142,10 @@ var _ = Describe("Factory", func() {
 				"stage_timeout: must be positive",
 			),
 		)
+
+		It("Should default the stage timeout to 5 seconds", func() {
+			Expect(kafka.DefaultFactoryConfig.StageTimeout).To(Equal(5 * telem.Second))
+		})
 	})
 
 	It("Should be named after the device make", func() {
