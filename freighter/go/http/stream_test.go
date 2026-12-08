@@ -602,10 +602,13 @@ var _ = Describe("Stream", func() {
 			short = testutil.Response{ID: 2}
 		})
 
-		// serve sends msgs on each stream, then waits for the client to close it.
-		serve := func(
+		// serveHandler serves handler on its own router.
+		serveHandler := func(
 			cfg fhttp.RouterConfig,
-			msgs ...testutil.Response,
+			handler func(
+				context.Context,
+				freighter.ServerStream[testutil.Request, testutil.Response],
+			) error,
 		) address.Address {
 			GinkgoHelper()
 			// The router outlives this node, so it cannot take its context.
@@ -616,7 +619,19 @@ var _ = Describe("Stream", func() {
 			ownServer := router.NewStreamServer[testutil.Request, testutil.Response](
 				"/",
 			)
-			ownServer.BindHandler(func(
+			ownServer.BindHandler(handler)
+			ownApp, ownAddr := serveRouter(router)
+			DeferCleanup(func() { Expect(ownApp.Shutdown()).To(Succeed()) })
+			return ownAddr
+		}
+
+		// serve sends msgs on each stream, then waits for the client to close it.
+		serve := func(
+			cfg fhttp.RouterConfig,
+			msgs ...testutil.Response,
+		) address.Address {
+			GinkgoHelper()
+			return serveHandler(cfg, func(
 				_ context.Context,
 				stream freighter.ServerStream[testutil.Request, testutil.Response],
 			) error {
@@ -628,9 +643,6 @@ var _ = Describe("Stream", func() {
 				_, err := stream.Receive()
 				return err
 			})
-			ownApp, ownAddr := serveRouter(router)
-			DeferCleanup(func() { Expect(ownApp.Shutdown()).To(Succeed()) })
-			return ownAddr
 		}
 
 		dial := func(ctx context.Context, addr address.Address, query string) *ws.Conn {
@@ -745,20 +757,30 @@ var _ = Describe("Stream", func() {
 		It("Should apply the write deadline to each part", func(ctx SpecContext) {
 			huge := testutil.Response{Message: strings.Repeat("a", 16<<20)}
 			size := 256 << 10
-			// Each part waits about one pause for room in the socket buffers, far
-			// below the deadline. The parts that do not fit in the buffers take
-			// longer than the deadline in total.
 			deadline := time.Second
-			addr := serve(fhttp.RouterConfig{
+			sent := make(chan time.Duration, 1)
+			addr := serveHandler(fhttp.RouterConfig{
 				StreamPartSize:      size,
 				StreamWriteDeadline: deadline,
-			}, huge)
+			}, func(
+				_ context.Context,
+				stream freighter.ServerStream[testutil.Request, testutil.Response],
+			) error {
+				start := time.Now()
+				if err := stream.Send(huge); err != nil {
+					return err
+				}
+				sent <- time.Since(start)
+				_, err := stream.Receive()
+				return err
+			})
 			conn := dial(ctx, addr, keepAlive)
 			read(conn, size, 0)
-			start := time.Now()
+			// Each part waits about one pause for room in the socket buffers, far below
+			// the deadline.
 			r := read(conn, size, 50*time.Millisecond)
 			Expect(r.msg.Payload).To(Equal(huge))
-			Expect(time.Since(start)).To(BeNumerically(">", deadline))
+			Expect(<-sent).To(BeNumerically(">", deadline))
 		})
 
 		It("Should default the part size to 1 MiB", func(ctx SpecContext) {
